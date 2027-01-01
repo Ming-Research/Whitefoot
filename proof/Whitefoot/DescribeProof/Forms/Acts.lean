@@ -31,9 +31,10 @@ theorem supply_nil (v : SValuation) : v.supply [] = v := rfl
 /-- An act that takes no input of its own is taken where every valuation the
 run admits takes it. -/
 theorem taken_here {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior : SValuation → Prop}
-    (here : ∀ v, prior v → CoversUnder σ st a v → ActTaken σ st v a b act) :
+    (here : ∀ v, prior v → CoversUnder σ st a v → ActTaken σ st v a b act)
+    (permit : ExchangeOrigin.Permit st act a b prior := by exact .ordinary trivial) :
     ActsTaken σ st [act] a b prior (FromAct st act a b prior) :=
-  taken_one fun v holds covers => ⟨[], fun _ _ => rfl, by rw [supply_nil]; exact here v holds covers⟩
+  taken_one (fun v holds covers => ⟨[], fun _ _ => rfl, by rw [supply_nil]; exact here v holds covers⟩) permit
 
 /-! ## A root leaves scope -/
 

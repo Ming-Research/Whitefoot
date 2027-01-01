@@ -26,7 +26,7 @@ theorem taken_without : ∀ (acts : List (Act σ)) (st : State σ) (b : ArrivalA
       (fun _ from_ => by
         obtain ⟨u, _, holds, _⟩ := from_
         exact no u holds)
-    exact ⟨out, .cons st act acts b b b prior out (fun v holds _ => (no v holds).elim) rest, none_⟩
+    exact ⟨out, .cons st act acts b b b prior out (permit := .vacuous fun v holds _ => no v holds) (fun v holds _ => (no v holds).elim) rest, none_⟩
 
 /-- With no valuation at the arrival, a first act and those after it lead to any other. -/
 theorem taken_anywhere {st : State σ} {a : ArrivalAt σ} {prior : SValuation → Prop} (act : Act σ) (acts : List (Act σ))
@@ -35,7 +35,7 @@ theorem taken_anywhere {st : State σ} {a : ArrivalAt σ} {prior : SValuation �
   obtain ⟨out, rest, none_⟩ := taken_without acts (st.perform act) b (FromAct st act a b prior) (fun _ from_ => by
     obtain ⟨u, _, holds, covers, _⟩ := from_
     exact no u holds covers)
-  exact ⟨out, .cons st act acts a b b prior out (fun v holds covers => (no v holds covers).elim) rest, none_⟩
+  exact ⟨out, .cons st act acts a b b prior out (permit := .vacuous no) (fun v holds covers => (no v holds covers).elim) rest, none_⟩
 
 /-- So the walk that gives a value takes them, whatever is said of the value. -/
 theorem walk_without {P α : Type} {hist : Array Event → σ.History} (validity : ReadsTrace σ hist) {m : Machine P}

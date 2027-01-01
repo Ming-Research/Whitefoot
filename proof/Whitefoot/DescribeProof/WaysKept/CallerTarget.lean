@@ -116,7 +116,7 @@ theorem body_target (h : DescribePremises w permits src env start received)
   obtain ⟨i, _, recorded, _⟩ := ExitHistory.recordedAt ((h.runsAt free reach).owned).1 _ _ _ atRoot refers
   have bound := ((quiet_through_return h free ex (List.suffix_cons m prior) row ends).1 root).trans recorded
   have still : refValid atEnd.trace (.binding act root) = true := by
-    rw [← (h.validity atEnd.trace _).1, ← leaves.1]
+    rw [← (h.validity atEnd.trace _).1, ← leaves.1.1]
     exact valid2
   refine slots_of_history h.laws still bound heads here there along ?_
   intro u t c d z k leads left right element slot pre

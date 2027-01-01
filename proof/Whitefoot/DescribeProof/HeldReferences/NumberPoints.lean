@@ -198,7 +198,7 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
           (each _ (List.mem_of_getElem? (JoinStages.mem_liveInputs live)))).1 (r, x) (mem_of_lookup _ at_)
       obtain ⟨A, al, _⟩ := lasts_join laws joined wfs place roots prev (made := []) (by obtain ⟨A, al⟩ := old.1; exact ⟨A, al, by simp⟩) covers
       exact ⟨⟨A, al⟩, fun hp => typed_join laws joined wfs place (old.2 hp) covers⟩
-  | headerEnter _ _ acts info st _ _ _ out into at_ taken =>
+  | headerEnter _ _ acts info st _ _ _ out into at_ taken unmarked =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
@@ -209,9 +209,9 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
       exact ⟨u, hu⟩
     have sep := (FormalsApart.acts_apart laws taken (wf _ _ at_) ok some_).2 (apart st at_)
     have grown := (Identities.acts_ok laws acts st (wf _ _ at_) ok).2
-    exact entering_header laws (R.derives src) grown formedH own (List.all_eq_true.1 describes _ List.mem_cons_self)
+    exact entering_header laws (R.derives src) unmarked grown formedH own (List.all_eq_true.1 describes _ List.mem_cons_self)
       stay sep (incoming_points know accepts types (q := q) (.headerEnter info into) at_ taken start) from_ covers
-  | headerNext _ _ e acts eacts info st est _ _ _ out into next entering at_ taken =>
+  | headerNext _ _ e acts eacts info st est _ _ _ out into next entering at_ taken unmarked =>
     rw [into] at made formedIn
     simp only [transferRule, entering, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, entering, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
@@ -225,7 +225,7 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
     have sep := (FormalsApart.acts_apart laws taken (wf _ _ at_) good some_).2 (apart st at_)
     have origin := (point_entry know e est entering).acts laws ok
     have grown := (Identities.acts_ok laws acts st (wf _ _ at_) good).2
-    exact returning_header laws (R.derives src) origin grown formedH own mem (List.all_eq_true.1 kept _ mem)
+    exact returning_header laws (R.derives src) unmarked origin grown formedH own mem (List.all_eq_true.1 kept _ mem)
       (List.all_eq_true.1 describes _ (List.mem_cons_of_mem _ mem)) stay
       sep (incoming_points know accepts types (q := q) (.headerNext e eacts info into next) at_ taken start) from_ covers
   | invariant _ _ acts inv site st _ _ _ out into at_ taken =>
@@ -302,7 +302,7 @@ theorem continuation_points (know : FormalsApart.RunsKnown R src) (accepts : R.A
   refine ⟨?_, fun hp => typed_call laws grown call keeps (survives_typed kept cv al callBack.1.2.1 valid hp)⟩
   have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
     params result v u A hv callBack given entry cv al keeps hu cu
-  have restored := restore_numbers grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
+  have restored := restore_numbers grown ended.unmarked cv al callBack.1.1 callBack.1.2.1 valid kept empty
     (fun r x z g root formal own place before still content => by
       obtain rfl := Option.some.inj (place.symm.trans (binding r own))
       exact (keep s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken params result returned

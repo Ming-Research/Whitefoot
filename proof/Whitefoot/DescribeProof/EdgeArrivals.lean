@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.CallPoints
 public import Whitefoot.DescribeProof.Continued
 public import Whitefoot.DescribeProof.Entries
 public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.Forms.Unmarked
 public import Whitefoot.DescribeProof.GuardPassed
 public import Whitefoot.DescribeProof.Moments
 public import Whitefoot.DescribeProof.SiteRows
@@ -185,6 +186,31 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine Sou
     R.ReachedFrom src m prior s f (SPt.of g.point) := by
   obtain ⟨fn, e, st0, first, gone, a, out, found, among, dst, call, exit_, state, standing, started, gives, split,
     taken, scopes, _, holds, leaves, endsKept, placeKept, opened, same, after⟩ := edge
+  -- The arrival saves nothing: a header on the way asks it.
+  obtain ⟨a, out, unmarked, gives, taken, holds, leaves, placeKept, opened, same, after⟩ :
+      ∃ (b : ArrivalAt (R.setting src)) (less : SValuation → Prop), b.saved = none ∧
+        R.StartGives src n s g (st0.applyAll e.acts) less ∧
+        ActsTaken (R.setting src) st0 first (R.reading src n later s g) b inputs less ∧
+        Reader.holdsAt (st0.applyAll first) t.store b = true ∧
+        (∀ gone' : List (Act (R.setting src)), gone'.Perm gone →
+          ∃ c, LeavesIn g1.readAct t.trace ends (st0.applyAll first) gone' b c) ∧
+        (∀ r, e.opens.any (·.1 == r) = false → b.place r = (R.reading src n later s g).place r) ∧
+        (∀ r ∈ e.opens, ∃ o ∈ st1.holding, b.place r.1 = some { root := .state o, path := [] } ∧
+          referredPlace m1.store g1.readAct r.2 = b.place r.1) ∧
+        StrandLocal.SameOn (ReadUnder (st0.applyAll e.acts) b) b.store (m1.store.emptied st1.owedPlaces) ∧
+        ∀ v, less v → CoversUnder (R.setting src) (st0.applyAll first) b v →
+          let b1 := { b with store := m1.store.emptied st1.owedPlaces }
+          versionsFollow (R.setting src) (st0.applyAll e.acts) v b1 = true ∧
+            slotsAgree (R.setting src) (st0.applyAll e.acts) v b1 g1.readAct
+              (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+                (Code.rowAt (R.code src) g1.point g1.act) g1.point g1.readAct) = true := by
+    obtain ⟨less, run, fewer⟩ := taken_unmarked taken rfl
+    refine ⟨a.unmark, less, rfl, ?_, run, holds, fun gone' perm => ?_, placeKept, opened, same,
+      fun v hv cover => after v (fewer v hv) cover⟩
+    · intro strand store events entry args dest next rel there row acts info start y x h named passed v hv
+      exact gives strand store events entry args dest next rel there row acts info start y x h named passed v (fewer v hv)
+    · obtain ⟨c, left⟩ := leaves gone' perm
+      exact ⟨c.unmark, leavesIn_unmark left⟩
   have own : g.readAct = f.readAct := left.2.2.1
   have exn := execution_suffix (m :: prior) n later ex (sub.trans (List.suffix_cons _ _))
   have statementF : PointReading.statement f.point = f.point := (SourcePt.reading_plain plainF).2.1
@@ -245,7 +271,7 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine Sou
         (a' := { a with store := m1.store.emptied st1.owedPlaces }) rfl rfl same (leaves_covers all cover)
         fun r mem p at_ => ?_).symm.trans follows
       rw [whole]
-      exact .inr ⟨r, mem, p, at_, rfl⟩)
+      exact .inr ⟨r, mem, p, at_, rfl⟩) unmarked
   -- The record.
   have exPrior : Execution (R.started src start received) env prior := by
     cases prior with

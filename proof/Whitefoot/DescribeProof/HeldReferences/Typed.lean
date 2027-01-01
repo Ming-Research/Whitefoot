@@ -281,7 +281,7 @@ theorem typed_through (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
   have writes := through_writable formed one
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨⟨has, _⟩, _⟩, _⟩, _⟩, _⟩, known⟩ := formed
-  obtain ⟨tp, led⟩ := through_led laws wf cover al (has_of_isVal has) valid resolves known one under writes attr
+  obtain ⟨tp, led⟩ := through_led laws wf cover al (has_of_isVal has) resolves known valid one under writes attr
   refine typed_put laws wf after.wellFormed adds.nodes output.1 cover same al was led put apart
     (gone_of_gives coded gives) hist (part t p y tp one under gives put led) ?_
   intro r name mem

@@ -25,7 +25,7 @@ variable {σ : StateSetting} {st : State σ} {info : CallInfo σ}
 
 theorem direct (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
     (typed : ResultEntry σ info result) (put : a.store.put p (some result.held) = some b.store)
-    (same : a.sameBut b) {root : String} :
+    (same : a.sameBut b) (unmarked : b.saved = none) {root : String} :
     let S := callContinuation σ st info
     let d : Act σ := .write root path (.value info.result) ver
     let prior := FromCall st info a1 a result.held args
@@ -35,7 +35,7 @@ theorem direct (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.
       S.formal? root = none ∧ placeUnder σ S v root path = some p ∧ WriteBackApart S v a d) →
     ActsTaken σ S [d] a b prior (FromAct S d a b prior) := by
   intro S d prior ok known history resolves
-  apply taken_here
+  refine taken_here ?_
   intro v hv cov
   obtain ⟨own, goes, check⟩ := resolves v hv cov
   obtain ⟨attributed, apart⟩ := check p goes
@@ -48,7 +48,7 @@ theorem direct (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.
     (direct_typed laws well cov own known at_ (by intro eq; cases eq) (by rintro _ eq; cases eq; exact value)
       put same.2.1)
   refine ⟨p, some result.held, by simp [formalValid, own], goes, gives, put, same, attributed, apart, stored,
-    history, by simp [leadsAlike, own], ?_⟩
+    history, by simp [leadsAlike, own], ?_, savedAfter_none unmarked, fun _ => unmarked⟩
   obtain ⟨_, old, _, _, _, _, _, _, W⟩ := OwnWriteApart.written_wrote laws well cov ok at_ (r := root) rfl put
   have mem := mem_of_lookup _ W.rootVer
   obtain ⟨p0, hp0, _⟩ := cov.2.2.2.1 (root, old) mem
@@ -63,7 +63,7 @@ When it is a formal, the parameter's own observations are checked at
 their entry positions. -/
 theorem through (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
     (typed : ResultEntry σ info result) (put : a.store.put p (some result.held) = some b.store)
-    (same : a.sameBut b) {ref : String} :
+    (same : a.sameBut b) (unmarked : b.saved = none) {ref : String} :
     let S := callContinuation σ st info
     let d : Act σ := .through ref path (.value info.result) ver
     let prior := FromCall st info a1 a result.held args
@@ -76,7 +76,7 @@ theorem through (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info
         TargetStorage S a v ref t.root ∧ TargetRegions S a t.root) →
     ActsTaken σ S [d] a b prior (FromAct S d a b prior) := by
   intro S d prior ok known history resolves
-  apply taken_here
+  refine taken_here ?_ (.ordinary fun v hv cov => (resolves v hv cov).2.1)
   intro v hv cov
   obtain ⟨check, valid, temp, t, only, goes, storage, regions⟩ := resolves v hv cov
   obtain ⟨attributed, apart⟩ := check t p only goes
@@ -93,8 +93,8 @@ theorem through (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info
     (through_typed laws well cov rooted goes known content.symm value owned storage regions put same.1 same.2.1)
   have picked := List.mem_filter.mp (only.symm ▸ List.mem_singleton_self t :
     t ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)))
-  refine ⟨t, p, some result.held, picked.1, picked.2, only, valid, goes, gives, put, same, attributed,
-    apart, stored, history, temp, ?_⟩
+  refine ⟨t, p, some result.held, picked.1, picked.2, only, .inl valid, goes, gives, put, same, attributed,
+    apart, stored, history, temp, ?_, savedAfter_none unmarked, fun _ => unmarked⟩
   obtain ⟨c, rty, hc, hrty, sel⟩ := through_parts goes
   obtain ⟨there, _⟩ := storage c rty hc hrty
   obtain ⟨_, _, _, tq, _, _, pathed, _⟩ := selected_led laws sel there

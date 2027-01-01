@@ -75,7 +75,7 @@ theorem owned_declaration (laws : StateLaws σ) (wf : T.WellFormed = true)
       contentIn (evalAll σ v T) (T.canon val) = some (.owned u) ∧ ValueTyped T v val)
     (past : σ.History) :
     let b' : ArrivalAt σ :=
-      { b with store := b.store.setRoot (.binding act root) (some (.owned u)), history := past }
+      { b with store := b.store.setRoot (.binding act root) (some (.owned u)), history := past, saved := none }
     let d : Act σ := .declare x root val ver
     historyAfter T b b' (Place.binding act root) (some (.owned u)) (.write (Place.binding act root)) = true →
     ActsTaken σ T [d] b b' prior (FromAct T d b b' prior) := by
@@ -87,7 +87,7 @@ theorem owned_declaration (laws : StateLaws σ) (wf : T.WellFormed = true)
     rfl rfl fresh
   exact ⟨Place.binding act root, place, (congrArg (b.store.put (Place.binding act root)) content).trans put, rfl, rfl,
     fun _ _ => rfl, OwnWriteTaken.kept_constants put rfl, fresh, stored, by rw [content]; exact changed, rfl,
-    fun _ loc => Option.some.inj (place.symm.trans loc)⟩
+    fun _ loc => Option.some.inj (place.symm.trans loc), rfl⟩
 
 /-- A binding takes an owned value. `t'` is the trace after, which has the
 write and may have events that concern none of the references. -/
@@ -106,7 +106,7 @@ theorem Stands.declare (laws : StateLaws σ) (trace : ReadsTrace σ hist) (S : S
         refValid t (.binding act r.1) = true → ∀ i ts base, lastBind t (.binding act r.1) = some (i, ts, base) →
           lastBind t' (.binding act r.1) = some (i, ts, base)) :
     let b' : ArrivalAt σ :=
-      { b with store := b.store.setRoot (.binding act root) (some (.owned u)), history := hist t' }
+      { b with store := b.store.setRoot (.binding act root) (some (.owned u)), history := hist t', saved := none }
     let d : Act σ := .declare x root val ver
     ActsTaken σ T [d] b b' prior (FromAct T d b b' prior) ∧
       Stands hist act (T.perform d) b' t' (FromAct T d b b' prior) := by
@@ -273,7 +273,7 @@ private theorem same_trans {a b c : ArrivalAt σ} (h : a.sameBut b) (h' : b.same
 
 /-- Binding an owned value changes nothing the comparison leaves out. -/
 private theorem same_bound {b : ArrivalAt σ} {x : String} {h : Option Held} {past : σ.History} :
-    b.sameBut { b with store := b.store.setRoot (.binding act x) h, history := past } :=
+    b.sameBut { b with store := b.store.setRoot (.binding act x) h, history := past, saved := none } :=
   ⟨rfl, rfl, rfl, OwnWriteTaken.kept_constants (p := Place.binding act x) (h := h) rfl rfl⟩
 
 /-- Every field in turn: the arrival ends with the results at their bindings,

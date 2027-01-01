@@ -99,7 +99,7 @@ theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
   have fresh := (placementFresh_parts checks.1.1.1.2).2.1
   refine ⟨p, ⟨ite_eq_left rfl, apart, .inr rfl⟩, read.trans base.symm, rfl, rfl, fun r ne => ite_eq_right ne, fun _ _ => rfl,
     fun _ _ _ _ => rfl, nodes, atomic_store laws well.wellFormed after shape fresh rooted cover read typed,
-    atomic_facts laws well.wellFormed after formed v typed constants alike meets, kept, path, same⟩
+    atomic_facts laws well.wellFormed after formed v typed constants alike meets, kept, path, same, rfl⟩
 
 /-- The reference to the whole state names the place of the state, and carries no
 key set, as no reference leads to an ordinary root. -/
@@ -161,7 +161,8 @@ theorem binding_taken (laws : StateLaws σ) {y x : String} (well : Extend.WF st)
     (typed : ∀ ty, st.tyOf (st.canon x) = some ty → typedHeld σ h ty = true) (path : p.path = [])
     (constant : p.root.isConstant = false) (free : FreshPlacement st a p) {b : ArrivalAt σ}
     (put : a.store.put p (some h) = some b.store) (entry : b.entry = a.entry) (place : b.place = a.place)
-    (took : b.took = a.took) (after : historyAfter st a b p (some h) (.write p) = true) :
+    (took : b.took = a.took) (unmarked : b.saved = none)
+    (after : historyAfter st a b p (some h) (.write p) = true) :
     ActTaken σ st v a b (.declare y root x ver) := by
   have fresh : (st.fresh ver && st.placementFresh root && st.readsVal x) = true := formed
   simp only [Bool.and_eq_true] at fresh
@@ -203,6 +204,6 @@ theorem binding_taken (laws : StateLaws σ) {y x : String} (well : Extend.WF st)
   rw [← content] at put after
   exact ⟨p, by rw [place]; exact at_, put, entry, took, fun _ _ => by rw [place],
     DescribeProof.OwnWriteTaken.kept_constants put constant, free, stored, after, path,
-    fun _ at_q => Option.some.inj (at_.symm.trans at_q)⟩
+    fun _ at_q => Option.some.inj (at_.symm.trans at_q), unmarked⟩
 
 end Kernel.FormsProof

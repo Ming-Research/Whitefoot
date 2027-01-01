@@ -283,7 +283,7 @@ theorem entry_present (ha : EntryArrival σ sig a) (cover : CoversUnder σ (entr
   rintro w rfl
   cases captured
 
-theorem entry_alive_at (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
+theorem entry_alive_at (laws : StateLaws σ) (unmarked : a.saved = none) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (entryRoots σ sig) a v) (args : ArgumentsLed σ sig a)
     (own : ∀ p ∈ sig.params, referentBinding p.1 = none) (separate : FormalsApart.Separate (entryRoots σ sig) a) :
     ∀ T : Root → Option σ.Ty,
@@ -294,7 +294,8 @@ theorem entry_alive_at (laws : StateLaws σ) (beside : WordsApart σ) (ha : Entr
       Alive σ (entryRoots σ sig) v a (EntryPlaces σ sig a v T) := by
   intro T roots given
   refine ⟨fun u tu x tx one two => aligned_led laws T a.store u tu x tx one.2 two.2,
-    fun x _ here => ⟨x, here.1, covers_self x⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    fun x _ here => ⟨x, here.1, covers_self x⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    fun _ _ eq => by rw [unmarked] at eq; cases eq⟩
   · intro r ver p ty mem ordinary place typed
     obtain ⟨t, b, hp, eq⟩ := entry_ordinary ha.1 mem ordinary
     obtain rfl := Option.some.inj (typed.symm.trans eq)
@@ -346,13 +347,13 @@ theorem entry_alive_at (laws : StateLaws σ) (beside : WordsApart σ) (ha : Entr
     rw [held]
     rfl
 
-theorem entry_lasts (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
+theorem entry_lasts (laws : StateLaws σ) (unmarked : a.saved = none) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (entryRoots σ sig) a v) (args : ArgumentsLed σ sig a)
     (own : ∀ p ∈ sig.params, referentBinding p.1 = none) (separate : FormalsApart.Separate (entryRoots σ sig) a) :
     Lasts σ (entryRoots σ sig) v a [] := by
   obtain ⟨T, roots, given⟩ := args.1
   refine ⟨EntryPlaces σ sig a v T, ?_, fun _ mem => nomatch mem⟩
-  exact entry_alive_at laws beside ha cover args own separate T roots given
+  exact entry_alive_at laws unmarked beside ha cover args own separate T roots given
 
 open StateProof.Growing
 
@@ -402,14 +403,14 @@ theorem entry_cover (laws : StateLaws σ) (hf : sig.formed = true) {st : State �
       have found := has_of_isVer (entryRoots_root_mem hf (entryRoots_root_param hf hp)).2
       exact content_cases v w w' sub (.inl found)
 
-theorem lasts_entry (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
+theorem lasts_entry (laws : StateLaws σ) (unmarked : a.saved = none) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (stateAtEntry σ sig).readMeasures a v) (args : ArgumentsLed σ sig a)
     (own : ∀ p ∈ sig.params, referentBinding p.1 = none) (separate : FormalsApart.Separate (entryRoots σ sig) a) :
     Lasts σ (stateAtEntry σ sig).readMeasures v a [] := by
   have like := entry_state laws ha.1
   have initial := entry_cover laws ha.1 like cover
   exact lasts_quiet (entryRoots_wellFormed laws ha.1) like.2.wellFormed like.1
-    (fun _ _ => rfl) initial cover (entry_lasts laws beside ha initial args own separate)
+    (fun _ _ => rfl) initial cover (entry_lasts laws unmarked beside ha initial args own separate)
 
 /-- The first machine of this activation supplies its placement and
 the separation of its incoming references, also at a later machine. -/
@@ -470,7 +471,10 @@ theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits 
   have own : ∀ x ∈ sig.params, referentBinding x.1 = none := fun x mem =>
     (FormsProof.params_own know.reads hg x.1 (by rw [← names]; exact List.mem_map_of_mem mem)).1
   obtain ⟨_, types⟩ := h.places
-  refine lasts_entry know.laws types.apart arrival cover (enters s act p sig a into arrival begins) own ?_
+  have unmarked : a.saved = none := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, rfl, _⟩ := begins
+    rfl
+  refine lasts_entry know.laws unmarked types.apart arrival cover (enters s act p sig a into arrival begins) own ?_
   obtain ⟨place, outside⟩ := begins_outside h free noTail ex begins
   exact FormalsApart.entry_separate arrival place outside own
 

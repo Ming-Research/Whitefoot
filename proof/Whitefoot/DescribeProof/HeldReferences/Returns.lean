@@ -127,14 +127,15 @@ theorem anchor_tags {S : State σ} {v : SValuation} {s t : Store} {h : Held} {tg
       exact (held e List.mem_cons_self).upper (run.each e List.mem_cons_self).1
 
 theorem restoreWith {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A : Place → σ.Ty → Prop}
-    (wf : S.WellFormed = true) (cover : CoversUnder σ S a v) {tr out : String → Prop} (al : AliveWith σ S v a A tr)
+    (wf : S.WellFormed = true) (unmarked : b.saved = none) (cover : CoversUnder σ S a v) {tr out : String → Prop} (al : AliveWith σ S v a A tr)
     (entry : b.entry = a.entry) (place : b.place = a.place) (prior : ValidBefore S a b)
     (held : ∀ r ver p, (r, ver) ∈ S.roots → a.place r = some p → σ.refValid b.history p.root = true → out ver)
     (tags : ∀ r ver p g, (r, ver) ∈ S.roots → S.formal? r = none → referentBinding r = none →
       a.place r = some p → σ.refValid a.history p.root = true → σ.refValid b.history p.root = true →
       contentIn (evalAll σ v S) ver = some g → ∀ x ∈ heldPlaces g, TagsAbove a.store b.store x) :
     AliveWith σ S v b (UnchangedAbove a.store b.store A) out := by
-  refine ⟨aligned_return al.aligned, ?_, ?_, ?_, ?_, al.refers, al.clean, al.plain, al.own, ?_, al.filled⟩
+  refine ⟨aligned_return al.aligned, ?_, ?_, ?_, ?_, al.refers, al.clean, al.plain, al.own, ?_, al.filled,
+    fun _ _ eq => by rw [unmarked] at eq; cases eq⟩
   · intro x tx hx
     obtain ⟨y, mem, above⟩ := al.inside x tx hx.1
     exact ⟨y, (cover_places place).2 mem, above⟩
@@ -167,14 +168,14 @@ theorem restoreWith {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A : Pl
     exact al.apart
 
 theorem restore_places {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A : Place → σ.Ty → Prop}
-    (wf : S.WellFormed = true) (cover : CoversUnder σ S a v) (al : Alive σ S v a A)
+    (wf : S.WellFormed = true) (unmarked : b.saved = none) (cover : CoversUnder σ S a v) (al : Alive σ S v a A)
     (entry : b.entry = a.entry) (place : b.place = a.place) (prior : ValidBefore S a b)
     (kept : Survives P S v a b A) (empty : EmptyTags S v a b)
     (tags : ∀ r ver p g, (r, ver) ∈ S.roots → S.formal? r = none → referentBinding r = none →
       a.place r = some p → σ.refValid a.history p.root = true → σ.refValid b.history p.root = true →
       contentIn (evalAll σ v S) ver = some g → ∀ x ∈ heldPlaces g, TagsAbove a.store b.store x) :
     Alive σ S v b (UnchangedAbove a.store b.store A) := by
-  refine restoreWith wf cover al entry place prior ?_ tags
+  refine restoreWith wf unmarked cover al entry place prior ?_ tags
   · intro r ver p mem at_ valid g t ty content typed ref known
     cases own : referentBinding r with
     | some d =>
@@ -188,14 +189,14 @@ theorem restore_places {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A :
       exact empty r ver p base ks t ty mem own at_ before valid content typed ref known
 
 theorem restore_numbers {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A : Place → σ.Ty → Prop}
-    (wf : S.WellFormed = true) (cover : CoversUnder σ S a v) (al : AliveNumbers S v a A)
+    (wf : S.WellFormed = true) (unmarked : b.saved = none) (cover : CoversUnder σ S a v) (al : AliveNumbers S v a A)
     (entry : b.entry = a.entry) (place : b.place = a.place) (prior : ValidBefore S a b)
     (kept : NumberSurvives P S v a b) (empty : EmptyTags S v a b)
     (tags : ∀ r ver p g, (r, ver) ∈ S.roots → S.formal? r = none → referentBinding r = none →
       a.place r = some p → σ.refValid a.history p.root = true → σ.refValid b.history p.root = true →
       contentIn (evalAll σ v S) ver = some g → ∀ x ∈ heldPlaces g, TagsAbove a.store b.store x) :
     AliveNumbers S v b (UnchangedAbove a.store b.store A) := by
-  refine restoreWith wf cover al entry place prior ?_ tags
+  refine restoreWith wf unmarked cover al entry place prior ?_ tags
   intro r ver p mem at_ valid
   by_cases ok : ∃ g t ty, contentIn (evalAll σ v S) ver = some g ∧ S.tyOf ver = some t ∧
       σ.referent t = some ty ∧ S.placesKnown ver = true
@@ -277,7 +278,20 @@ theorem aliveWith_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ}
     rcases call_root_version laws wf formed mem with old | ⟨_, _, y, root, ty⟩
     · exact ⟨x, old, (tyOf_cases wf well sub (.inl (has_of_isVer (wf_rootVer wf _ old)))).symm⟩
     exact ⟨y, mem_of_lookup _ root, ty.symm⟩
-  refine ⟨al.aligned, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨al.aligned, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    fun x rs eq => ?_⟩
+  rotate_right
+  · obtain ⟨within, kept⟩ := al.saved x rs eq
+    have less : ∀ r, (T.rootVer r).isSome = true → (S.rootVer r).isSome = true := by
+      intro r some_
+      obtain ⟨z, here⟩ := Option.isSome_iff_exists.1 some_
+      obtain ⟨y, old, _⟩ := older r z (mem_of_lookup _ here)
+      cases e : S.rootVer r with
+      | some _ => rfl
+      | none => exact absurd e (lookup_ne_none (x := r) (b := y) _ old)
+    refine ⟨fun r some_ => within r (less r some_), fun all => ?_⟩
+    obtain ⟨has, one⟩ := kept fun r mem => less r (all r mem)
+    exact ⟨has_of_sub sub has, move well sub formal forward x has one⟩
   · intro x tx hx
     obtain ⟨y, mem, over⟩ := al.inside x tx hx
     refine ⟨y, cover_kept wf well sub inputs ?_ mem, over⟩
@@ -724,6 +738,13 @@ def ReturningEmptyTags (R : Reader) (src : SourceProgram) (ms : List (Machine So
     CoversUnder (R.setting src) (callContinuation (R.setting src) T info) a2 w →
     EmptyTags T v a1 a2
 
+/-- A call leaves its caller an arrival that saves nothing. -/
+theorem _root_.Kernel.Reader.CallEnded.unmarked {ms : List (Machine SourcePt)} {s : StrandId} {act : ActId}
+    {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
+    (ended : R.CallEnded src s act ms p q a a1 args a2) : a2.saved = none := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, leaves, _⟩ := ended
+  exact leaves.1.2
+
 theorem call_binding (reads : R.Reads src) {ms : List (Machine SourcePt)} {s : StrandId} {act : ActId}
     {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
     (ended : R.CallEnded src s act ms p q a a1 args a2)
@@ -798,7 +819,7 @@ theorem Ordinary.continuation_points (know : FormalsApart.RunsKnown R src) (acce
   refine ⟨?_, fun hp => typed_call laws grown call keeps (kept.typed cv al callBack.1.2.1 valid hp)⟩
   have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
     params result v u A hv callBack given entry cv al keeps hu cu
-  have restored := restore_places grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
+  have restored := restore_places grown ended.unmarked cv al callBack.1.1 callBack.1.2.1 valid kept empty
     (fun r x z g root formal own place before still content => by
       obtain rfl := Option.some.inj (place.symm.trans (binding r own))
       exact (keep s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken params result returned

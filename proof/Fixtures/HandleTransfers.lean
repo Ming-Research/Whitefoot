@@ -109,7 +109,7 @@ private def laterOffset : Option Bool := do
 -- valuation. This does not assert that such inputs arise in Standing.
 example {σ : StateSetting} (st : State σ) (a b : ArrivalAt σ) (act : Act σ) :
     ∃ out, ActsTaken σ st [act] a b (fun _ => False) out :=
-  ⟨_, .cons st act [] a b b _ _ (fun _ impossible => impossible.elim) (.nil ..)⟩
+  ⟨_, .cons st act [] a b b _ _ (permit := .vacuous fun _ no _ => no) (fun _ impossible => impossible.elim) (.nil ..)⟩
 
 private def occupied (m : Machine SourcePt) : Option Bool := do
   let child ← m.strand? [0]

@@ -422,6 +422,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
            reads := reads_of_emptied (info := info) (params := parameters k.act info passed) (kept under running)
              fun e he read p hp => ⟨(places e he read).1 p (List.mem_append_left _ hp), (places e he read).2.1 p hp⟩
            written := fun v hv cov => (taken v hv cov).taken
+           saved := restored.saved
            counts := fun cl tag hc use mem yes => (countSource u hu cu cl tag hc use mem yes).2
            ends := ends
            returned := rfl

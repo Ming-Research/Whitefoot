@@ -2591,6 +2591,7 @@ public import Whitefoot.DescribeProof.Forms.CountedHeader
 public import Whitefoot.DescribeProof.Forms.Resumed
 public import Whitefoot.DescribeProof.Forms.Slots
 public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.Forms.Unmarked
 public import Whitefoot.DescribeProof.Forms.Stores
 public import Whitefoot.DescribeProof.Forms.Unreferred
 public import Whitefoot.DescribeProof.Forms.Acts

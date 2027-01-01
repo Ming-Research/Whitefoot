@@ -128,14 +128,14 @@ theorem TracksEither.wait (track : TracksEither st v s A x) (laws : StateLaws σ
       ⟨(counted tg mem).1, fun z eq => wordlike_shared same inside ((counted tg mem).2 z eq)⟩⟩
   · exact .inr (.inr (here.map fun _ _ _ _ was => was.shared laws cover same inside))
 
-theorem aliveNumbers_wait (laws : StateLaws σ) {a b : ArrivalAt σ} (cover : CoversUnder σ st b v)
+theorem aliveNumbers_wait (laws : StateLaws σ) {a b : ArrivalAt σ} (unmarked : b.saved = none) (cover : CoversUnder σ st b v)
     (entry : b.entry = a.entry) (place : b.place = a.place) (same : Shared (coverPlaces σ st v a) a.store b.store)
     (valid : ∀ r ver p, (r, ver) ∈ st.roots → referentBinding r = none → a.place r = some p →
       σ.refValid b.history p.root = true → σ.refValid a.history p.root = true)
     (al : AliveNumbers st v a A)
     (tables : ∀ r ver p, (r, ver) ∈ st.roots → a.place r = some p → σ.refValid b.history p.root = true →
       NumberTables st v a.store b.store ver) : AliveNumbers st v b A := by
-  refine aliveWith_settled entry place same valid al ?_ ?_
+  refine aliveWith_settled unmarked entry place same valid al ?_ ?_
   · intro r ver mem referent
     apply Inactive.either
     intro h u ty _ typed ref known
@@ -287,7 +287,10 @@ theorem numberPoint_wait (know : FormalsApart.RunsKnown R src) {strand : StrandI
   obtain ⟨before, same, prior⟩ := settled_from know trace settled valid took read.read state cover
   obtain ⟨⟨A, al⟩, typed⟩ := was S state u hu before
   have keep := tables S state u hu before cover A al
-  refine ⟨⟨A, aliveNumbers_wait know.laws cover settled.1 settled.2.1 same prior al keep⟩, ?_⟩
+  have unmarked : b.saved = none := by
+    obtain ⟨_, _, _, _, rfl⟩ := read.read
+    rfl
+  refine ⟨⟨A, aliveNumbers_wait know.laws unmarked cover settled.1 settled.2.1 same prior al keep⟩, ?_⟩
   intro hp r ver q h t ty mem at_ still content type ref known
   rw [settled.2.1] at at_
   cases own : referentBinding r with

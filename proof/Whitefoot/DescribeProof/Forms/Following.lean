@@ -311,10 +311,10 @@ theorem more_follow {origin : ArrivalAt (R.setting src)} (laws : StateLaws (R.se
         (∀ v, out v → FromAct (st0.applyAll before) act b b' mid v) ∧
         ActsTaken (R.setting src) ((st0.applyAll before).perform act) todo b' a out held := by
       cases rest with
-      | cons _ _ _ _ b' _ _ _ taken tail =>
-        exact ⟨b', _, .cons _ _ _ _ _ _ _ _ taken (.nil _ _ _), fun _ h => h, tail⟩
-      | known _ _ _ _ b' _ _ x h _ value taken tail =>
-        exact ⟨b', _, .known _ _ _ _ _ _ _ x h _ value taken (.nil _ _ _), fun _ h => h.1, tail⟩
+      | @cons _ _ _ _ b' _ _ _ permit taken tail =>
+        exact ⟨b', _, .cons _ _ _ _ _ _ _ _ (permit := permit) taken (.nil _ _ _), fun _ h => h, tail⟩
+      | @known _ _ _ _ b' _ _ x h _ permit value taken tail =>
+        exact ⟨b', _, .known _ _ _ _ _ _ _ x h _ (permit := permit) value taken (.nil _ _ _), fun _ h => h.1, tail⟩
     have eq : st0.applyAll (before ++ [act]) = (st0.applyAll before).perform act := by
       rw [State.applyAll_append]
       rfl

@@ -110,7 +110,7 @@ theorem through_filled_at_cut {σ : StateSetting} {T : State σ} {b c : ArrivalA
     (taken : ActTaken σ T v b c (.through ref path what ver)) :
     ThroughFilled T v b ref path what := by
   intro t p h under gives
-  obtain ⟨_, _, actual, _, _, _, valid, _, wrote, _, _, _, _, _, _, resolves, leaves⟩ := taken
+  obtain ⟨_, _, actual, _, _, _, valid, _, wrote, _, _, _, _, _, _, resolves, leaves, _⟩ := taken
   have supply : actual = h ∧ h.isSome = true := by
     cases what with
     | value => exact ⟨wrote.1.trans gives.1.symm, gives.2⟩
@@ -122,7 +122,8 @@ theorem through_filled_at_cut {σ : StateSetting} {T : State σ} {b c : ArrivalA
   have known : T.placesKnown ref = true := by
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     exact formed.2
-  have there := used_there laws wf cover al was valid resolves known content typed refers
+  have there := valid.elim (fun valid => used_there laws wf cover al was valid resolves known content typed refers)
+    fun saved => savedTarget_there saved content typed refers
   obtain ⟨_, _, _, tp, _, _, atPath, old, occupied, ok⟩ := OwnWriteTyped.selected_led laws sel there
   obtain ⟨ty', type, fits⟩ := leaves new found
   rw [typed, Option.bind_some, refers, Option.bind_some] at type

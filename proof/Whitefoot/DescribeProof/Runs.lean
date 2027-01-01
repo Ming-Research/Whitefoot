@@ -35,8 +35,8 @@ theorem return_run {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] {c 
     SymRun σ c derives good q b after := by
   cases back with
   | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ acts returned entry posts invs rest =>
-    exact .continuation q p pre post info st a a1 a2 b before args after params result into at_ run acts.edge returned
-      entry posts invs rest.edge
+    exact .continuation q p pre post info st a a1 a2 b before args after params result into at_ run acts returned
+      entry posts invs rest
 
 theorem traced_run {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {p : SPt}
     {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (h : R.Traced src s act ms p a inputs) :
@@ -59,7 +59,7 @@ theorem exit_run {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : S
   · exact traced_run traced
   obtain ⟨_, _, _, _, _, _, _, _, q, _, _, _, _, _, _, _, _, traced, _, _, _, _, _, back,
     acts, state, into, at_, taken⟩ := direct
-  exact SymRun.step q p acts state _ _ _ _ into at_ (return_run (traced_run traced) back) taken.edge
+  exact SymRun.step q p acts state _ _ _ _ into at_ (return_run (traced_run traced) back) taken
 
 /-! ## The stretch of a run since a visit -/
 

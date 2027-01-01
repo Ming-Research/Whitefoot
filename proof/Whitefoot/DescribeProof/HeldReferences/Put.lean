@@ -178,6 +178,23 @@ theorem valid_beside {S : State σ} {a b : ArrivalAt σ} {written r ver : String
   obtain ⟨was, kept⟩ := valid_beside_event apart hist memS off formal at_ held refers still
   exact ⟨was, spares_of_event gone kept⟩
 
+/-- What a write saves of a reference is of an ordinary binding, valid before the write. -/
+theorem savedAfter_source {st : State σ} {a b : ArrivalAt σ} {p : Place} {h : Option Held} {x : String}
+    {rs : List String} (after : savedAfter st a b p h = true) (eq : b.saved = some (x, rs)) :
+    rs = st.roots.map (·.1) ∧ ∃ r q g, (r, x) ∈ st.roots ∧ st.formal? r = none ∧ a.place r = some q ∧
+      σ.refValid a.history q.root = true ∧ a.store.get? q = some g ∧ g.spared p h.isNone = true := by
+  unfold savedAfter at after
+  rw [eq, Option.all_some] at after
+  obtain ⟨names, after⟩ := Bool.and_eq_true_iff.1 after
+  refine ⟨eq_of_beq names, ?_⟩
+  obtain ⟨⟨r, ver⟩, mem, one⟩ := List.any_eq_true.1 after
+  rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at one
+  obtain ⟨⟨rfl, formal⟩, one⟩ := one
+  obtain ⟨q, at_, one⟩ := (Option.any_eq_true _ _).1 one
+  obtain ⟨still, one⟩ := Bool.and_eq_true_iff.1 one
+  obtain ⟨g, held, spared⟩ := (Option.any_eq_true _ _).1 one
+  exact ⟨r, q, g, mem, formal, at_, still, held, spared⟩
+
 theorem aliveWith_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
     (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (formals : ∀ r, T.formal? r = S.formal? r) {u w : SValuation}
     (keeps : KeepsInputs S u w) (took : w.took = u.took) (place : w.place = u.place) {a b : ArrivalAt σ}
@@ -193,15 +210,31 @@ theorem aliveWith_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed 
       (S.has ver = false ∧ (∃ old, (r, old) ∈ S.roots ∧ S.tyOf old = T.tyOf ver) ∧
         BoundWith σ T w after r ver))
     (empty : ∀ ver, Inactive T w ver → after ver)
-    (move : ∀ x, S.has x = true → (∀ h, contentIn (evalAll σ u S) x = some h → h.endedBy (k.event p) = false) →
-      before x → after x) :
+    (move : ∀ x, S.has x = true → (∀ h, contentIn (evalAll σ u S) x = some h → Spares p y (some h)) →
+      before x → after x)
+    (saved : savedAfter S a b p y = true) :
     AliveWith σ T w b (Spared p A) after := by
   obtain ⟨entry, places, _, _⟩ := same
   have ordinary := carried_put laws wS wT sub formals keeps took place entry types al.aligned led put
   have carried : CarriedWith σ S u a A T w b (Spared p A) (fun h => h.endedBy (k.event p) = false) before after :=
-    ⟨wT, sub, keeps, entry, move, fun h kept => ordinary.placed h (spares_of_event gone kept)⟩
+    ⟨wT, sub, keeps, entry, fun x has kept => move x has fun h eq => spares_of_event gone (kept h eq), fun h kept => ordinary.placed h (spares_of_event gone kept)⟩
   have spot : ∀ x ty, x.path = [] → A x ty → Spared p A x ty := fun x ty empty one => ⟨one, root_covered empty⟩
-  refine aliveWith_next wS cover empty al carried (spared_aligned al.aligned put) ?_ ?_ ?_ ?_ ?_
+  refine aliveWith_next wS cover empty al carried (spared_aligned al.aligned put) ?_ ?_ ?_ ?_ ?_ ?_
+  rotate_right
+  · intro x rs eq
+    obtain ⟨names, r, q, g, mem, formal, at_, still, held, spared⟩ :=
+      savedAfter_source saved eq
+    refine ⟨fun r some_ => ?_, fun _ => ?_⟩
+    · obtain ⟨z, here⟩ := Option.isSome_iff_exists.1 some_
+      rw [names]
+      rcases roots r z (mem_of_lookup _ here) with ⟨old, _⟩ | ⟨_, ⟨_, old, _⟩, _⟩
+      · exact List.mem_map_of_mem old
+      · exact List.mem_map_of_mem old
+    have has := has_of_isVer (wf_rootVer wS _ mem)
+    refine ⟨has, move x has (fun h content => ?_) (al.held r x q mem at_ still)⟩
+    have eq' := (ordinary_held cover mem formal at_).1.symm.trans held
+    obtain rfl := Option.some.inj (content.symm.trans eq')
+    exact spares_of_spared spared
   · intro x tx one
     obtain ⟨z, mem, over⟩ := al.inside x tx one.1
     exact ⟨z, cover_kept wS wT sub keeps (fun r ver root => .inr ⟨stay r ver root, formals r, by rw [places]⟩) mem, over⟩
@@ -267,13 +300,14 @@ theorem alive_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed = tr
     (stay : ∀ r ver, (r, ver) ∈ S.roots → ∃ ver', (r, ver') ∈ T.roots)
     (roots : ∀ r ver, (r, ver) ∈ T.roots → ((r, ver) ∈ S.roots ∧ r ≠ written) ∨
       (S.has ver = false ∧ (∃ old, (r, old) ∈ S.roots ∧ S.tyOf old = T.tyOf ver) ∧
-        Bound σ T w b.store (Spared p A) r ver)) :
+        Bound σ T w b.store (Spared p A) r ver))
+    (saved : savedAfter S a b p y = true) :
     Alive σ T w b (Spared p A) := by
   refine aliveWith_put laws wS wT sub formals keeps took place cover same al types led put apart gone hist
-    entries stay roots (fun _ => Inactive.tracked) ?_
+    entries stay roots (fun _ => Inactive.tracked) ?_ saved
   intro x has kept was
   exact (carried_put laws wS wT sub formals keeps took place same.1 types al.aligned led put).tracked
-    x has (fun h eq => spares_of_event gone (kept h eq)) was
+    x has kept was
 
 end HeldReferences
 end DescribeProof

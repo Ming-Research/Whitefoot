@@ -50,40 +50,31 @@ theorem acts_ok (hl : StateLaws σ) : ∀ (acts : List (Act σ)) (st : State σ)
     obtain ⟨hs2, hw2⟩ := acts_ok hl acts (st.perform act) hw' hf.2
     exact ⟨fun n hn => hs2 n (hs n hn), hw2⟩
 
-private theorem cut_keep (hl : StateLaws σ) {a b : ExchangeOrigin.Cut σ} {acts : List (Act σ)}
-    (run : ActsTaken.At a acts b) :
-    a.st.WellFormed = true → a.st.actsFormed acts = true →
-    ∀ w, b.admits w → ∃ v, a.admits v ∧ KeepsInputs a.st v w := by
-  induction acts generalizing a with
-  | nil =>
-    cases run.empty
-    exact fun _ _ w hw => ⟨w, hw, keeps_refl _ w⟩
-  | cons act acts ih =>
-    intro hw hf w ho
-    obtain ⟨op, mid, rfl, step, tail⟩ := run.uncons
-    obtain ⟨_, advance, empty⟩ := step.head
-    cases empty
-    simp only [State.actsFormed, Bool.and_eq_true] at hf
-    obtain ⟨hs, hw'⟩ := perform_ok hl hw hf.1
-    obtain ⟨u, hu, hk⟩ := ih tail (by rw [advance.state]; exact hw') (by rw [advance.state]; exact hf.2) w ho
-    rw [advance.state] at hk
-    obtain ⟨v, batch, hv, _, hfresh, _, hout⟩ := step.from_one hu
-    refine ⟨v, hv, fun n hn => ?_⟩
-    have h1 := hout.1 n hn
-    rw [evalAll_supply v a.st batch hfresh] at h1
-    exact h1.trans (keeps_down hw hw' hs hk n hn)
-
-theorem edge_keep (hl : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a a' : ArrivalAt σ}
-    {prior out : SValuation → Prop} (h : ActsTaken.Edge σ st acts a a' prior out) :
-    st.WellFormed = true → st.actsFormed acts = true → ∀ w, out w → ∃ v, prior v ∧ KeepsInputs st v w :=
-  cut_keep hl h
-
 /-- A valuation the acts of an edge leave came from one that has the same
 values in the state before them. -/
 theorem acts_keep (hl : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a a' : ArrivalAt σ}
     {prior out : SValuation → Prop} (h : ActsTaken σ st acts a a' prior out) :
     st.WellFormed = true → st.actsFormed acts = true → ∀ w, out w → ∃ v, prior v ∧ KeepsInputs st v w := by
-  exact edge_keep hl h.edge
+  induction h with
+  | nil st a prior => exact fun _ _ w hw => ⟨w, hw, keeps_refl st w⟩
+  | cons st act acts a a' a'' prior out _ _ ih =>
+    intro hw hf w ho
+    simp only [State.actsFormed, Bool.and_eq_true] at hf
+    obtain ⟨hs, hw'⟩ := perform_ok hl hw hf.1
+    obtain ⟨u, ⟨v, batch, hv, _, hfresh, _, hout⟩, hk⟩ := ih hw' hf.2 w ho
+    refine ⟨v, hv, fun n hn => ?_⟩
+    have h1 := hout.1 n hn
+    rw [evalAll_supply v st batch hfresh] at h1
+    exact h1.trans (keeps_down hw hw' hs hk n hn)
+  | known st act acts a a' a'' prior y g out _ _ _ ih =>
+    intro hw hf w ho
+    simp only [State.actsFormed, Bool.and_eq_true] at hf
+    obtain ⟨hs, hw'⟩ := perform_ok hl hw hf.1
+    obtain ⟨u, ⟨⟨v, batch, hv, _, hfresh, _, hout⟩, _⟩, hk⟩ := ih hw' hf.2 w ho
+    refine ⟨v, hv, fun n hn => ?_⟩
+    have h1 := hout.1 n hn
+    rw [evalAll_supply v st batch hfresh] at h1
+    exact h1.trans (keeps_down hw hw' hs hk n hn)
 
 theorem keeps_atJoin {st : State σ} {j : String} (hj : st.namesJoin j = false) (v : SValuation) (a : ArrivalAt σ)
     (i : Nat) : KeepsInputs st v (v.atJoin st a j i) := by
@@ -149,7 +140,7 @@ theorem headIdentitiesKept : HeadIdentitiesKept := by
   | entry _ sig _ hinto => exact Or.inl ⟨sig, hinto⟩
   | step p _ acts st b _ prior _ hinto hst hr hacts =>
     refine Or.inr fun w hw => ?_
-    obtain ⟨v, hv, hk⟩ := edge_keep hl hacts (formed hr hst) (hf.step _ _ _ _ hinto hst) w hw
+    obtain ⟨v, hv, hk⟩ := acts_keep hl hacts (formed hr hst) (hf.step _ _ _ _ hinto hst) w hw
     exact pack hr hv (.edge p st (by rw [hinto]; exact List.mem_singleton.2 rfl) hst) hk
   | join _ j fork ins i p acts st b b' prior out hinto hi hst hr hacts =>
     refine Or.inr fun w hw => ?_
@@ -157,7 +148,7 @@ theorem headIdentitiesKept : HeadIdentitiesKept := by
     have hm := List.mem_of_getElem? hi
     obtain ⟨h1, h2⟩ := hf.join _ _ _ _ _ _ _ hinto hm hst
     obtain ⟨hs, hw'⟩ := acts_ok hl acts st (formed hr hst) h1
-    obtain ⟨v, hv, hk⟩ := edge_keep hl hacts (formed hr hst) h1 u hu
+    obtain ⟨v, hv, hk⟩ := acts_keep hl hacts (formed hr hst) h1 u hu
     exact pack hr hv (.edge p st (by rw [hinto]; exact List.mem_map_of_mem (f := Prod.fst) hm) hst)
       (keeps_trans hk (keeps_down (formed hr hst) hw' hs (keeps_atJoin h2 u b' i)))
   | headerEnter _ p acts h st b _ prior out hinto hst hr hacts =>
@@ -165,7 +156,7 @@ theorem headIdentitiesKept : HeadIdentitiesKept := by
     obtain ⟨u, hu, _, hk', _⟩ := hw
     have h1 := hf.header _ _ _ _ _ hinto hst
     obtain ⟨hs, hw'⟩ := acts_ok hl acts st (formed hr hst) h1
-    obtain ⟨v, hv, hk⟩ := edge_keep hl hacts (formed hr hst) h1 u hu
+    obtain ⟨v, hv, hk⟩ := acts_keep hl hacts (formed hr hst) h1 u hu
     exact pack hr hv (.edge p st (by rw [hinto]; exact List.mem_singleton.2 rfl) hst)
       (keeps_trans hk (keeps_down (formed hr hst) hw' hs hk'))
   | headerNext _ p e acts eacts h st est prev b _ last prior out hinto _ hest _ hprev _ _ _ _ _ _ _ hsum =>
@@ -178,8 +169,8 @@ theorem headIdentitiesKept : HeadIdentitiesKept := by
     obtain ⟨h1, h2, h3⟩ := hf.call _ _ _ _ _ _ hinto hst
     obtain ⟨hs, hw'⟩ := acts_ok hl before st (formed hr hst) h1
     have hc := (transfersExtend σ (fun _ _ => false) hl).2.2.2.2.1 (st.applyAll before) info hw' h2
-    obtain ⟨w1, ⟨⟨v1, hv1, _, hk1⟩, _, _⟩, hk2⟩ := edge_keep hl hafter hc.2 h3 w hw
-    obtain ⟨v, hv, hk⟩ := edge_keep hl hb (formed hr hst) h1 v1 hv1
+    obtain ⟨w1, ⟨⟨v1, hv1, _, hk1⟩, _, _⟩, hk2⟩ := acts_keep hl hafter hc.2 h3 w hw
+    obtain ⟨v, hv, hk⟩ := acts_keep hl hb (formed hr hst) h1 v1 hv1
     exact pack hr hv (.edge p st (by rw [hinto]; exact List.mem_singleton.2 rfl) hst)
       (keeps_trans hk (keeps_down (formed hr hst) hw' hs (keeps_trans hk1 (keeps_down hw' hc.2 hc.1.1.1 hk2))))
   | invariant _ p acts inv site st b _ prior out hinto hst hr hacts =>
@@ -187,7 +178,7 @@ theorem headIdentitiesKept : HeadIdentitiesKept := by
     obtain ⟨u, hu, _, hk'⟩ := hw
     have h1 := hf.invariant _ _ _ _ _ _ hinto hst
     obtain ⟨hs, hw'⟩ := acts_ok hl acts st (formed hr hst) h1
-    obtain ⟨v, hv, hk⟩ := edge_keep hl hacts (formed hr hst) h1 u hu
+    obtain ⟨v, hv, hk⟩ := acts_keep hl hacts (formed hr hst) h1 u hu
     exact pack hr hv (.edge p st (by rw [hinto]; exact List.mem_singleton.2 rfl) hst)
       (keeps_trans hk (keeps_down (formed hr hst) hw' hs hk'))
   | others _ b _ _ hr =>

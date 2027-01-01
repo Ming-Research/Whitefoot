@@ -249,6 +249,10 @@ theorem Alike.reference (a : ArrivalAt σ) (ref : String) : referenceValid st a 
   unfold referenceValid heldReferenceValid
   rw [h.same]
 
+theorem Alike.savedTarget (a : ArrivalAt σ) (ref : String) : SavedTarget st a v ref ↔ SavedTarget st a w ref := by
+  unfold SavedTarget
+  rw [h.same]
+
 theorem Alike.target (s : Store) (t : RefTarget) (x : Held) (ty : σ.Ty) :
     targetAt σ st v s t x ty = targetAt σ st w s t x ty := by
   unfold targetAt
@@ -299,7 +303,7 @@ theorem Alike.taken {st : State σ} {v w : SValuation} {act : Act σ} {a b : Arr
       (h.leads _ _ _).symm.trans leads, leaves⟩
   | through ref place wk ver =>
     obtain ⟨t, p, c, mem, sel, one, valid, at_, gives, put, same, attributed, apart, typed, after, resolves, leaves⟩ := taken
-    refine ⟨t, p, c, mem, ?_, ?_, (h.reference _ _).symm.trans valid, (h.throughPlace _ _ _ _).symm.trans at_,
+    refine ⟨t, p, c, mem, ?_, ?_, valid.imp (h.reference _ _).symm.trans (h.savedTarget _ _).mp, (h.throughPlace _ _ _ _).symm.trans at_,
       h.same ▸ gives, put, same, attributed, apart, typed, after, h.resolves resolves, leaves⟩
     · rw [← h.selected, ← h.same]
       exact sel

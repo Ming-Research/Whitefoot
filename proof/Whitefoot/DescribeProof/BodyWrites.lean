@@ -201,7 +201,8 @@ theorem body_declaration {R : Reader} {src : SourceProgram}
       refValid atEnd.trace (.binding act y) = true → ∀ q ∈ h.places, KeptRoot s holding callee q.root) :
     let b := { a with
       store := a.store.setRoot (.binding act root) (some (.owned (packResults rs)))
-      history := R.history src m.trace }
+      history := R.history src m.trace
+      saved := none }
     let S := callContinuation (R.setting src) st info
     let d : Act (R.setting src) := .declare x root info.result ver
     let prior := FromCall st info a1 a result.held args

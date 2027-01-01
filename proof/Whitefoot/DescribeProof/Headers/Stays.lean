@@ -81,7 +81,7 @@ theorem act_place {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {v : SValu
   · cases act with
     | declare y root z ver =>
       obtain rfl : root = x := Option.some.inj put
-      obtain ⟨q, place, _, _, _, _, _, _, _, _, _, stays⟩ := taken
+      obtain ⟨q, place, _, _, _, _, _, _, _, _, _, stays, _⟩ := taken
       rw [place, stays p at_]
     | atomic root ver ty site => exact absurd (Option.some.inj put) (off _ _ _ _ rfl)
     | _ => cases put

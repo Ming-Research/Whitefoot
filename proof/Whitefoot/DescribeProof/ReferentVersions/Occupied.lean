@@ -19,13 +19,15 @@ theorem through_filled {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
     (cover : CoversUnder σ S a v) (point : AtPoint True S v a)
     (taken : ActTaken σ S v a b (.through ref path wk ver)) : ThroughFilled S v a ref path wk := by
   intro t p c under gives
-  obtain ⟨_, _, y, _, _, _, valid, _, gave, _, _, _, _, _, _, resolves, leaves⟩ := taken
+  obtain ⟨_, _, y, _, _, _, valid, _, gave, _, _, _, _, _, _, resolves, leaves, _⟩ := taken
   have known : S.placesKnown ref = true := by
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     exact formed.2
   obtain ⟨_, al⟩ := point.1
   obtain ⟨g, tr, ty, content, typed, refers, sel⟩ := through_parts under
-  have value := used_there laws wf cover al (point.2 trivial) valid resolves known content typed refers
+  have value := valid.elim
+    (fun valid => used_there laws wf cover al (point.2 trivial) valid resolves known content typed refers)
+    fun saved => savedTarget_there saved content typed refers
   obtain ⟨_, _, _, tq, _, _, pathed, x, hx, ok⟩ := OwnWriteTyped.selected_led laws sel value
   refine ⟨?_, by rw [hx]; rfl⟩
   have plain : σ.referent tq = none := by

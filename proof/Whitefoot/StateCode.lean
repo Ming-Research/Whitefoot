@@ -200,13 +200,6 @@ def underBinders (σ : RelSetting) (P : RelFrame σ → Prop) :
     ∀ lo hi, evalInt σ f b.lo = some lo → evalInt σ f b.hi = some hi →
       ∀ z, lo ≤ z → z < hi → underBinders σ P (f.bind b.var z) bs
 
-/-- Each of the places holds a value of the element type of `ty`. A step takes
-no value out of an element [OWN-1, WIN-3], so each element of a run a valid
-reference names has one, as the one place of a reference to a single place
-does. -/
-def ElementsHeld (σ : StateSetting) (s : Store) (ty : σ.Ty) (es : List Place) : Prop :=
-  ∃ el, σ.element ty = some el ∧ ∀ p ∈ es, ∃ w, ownedAt s p = some w ∧ typedHeld σ (.owned w) el = true
-
 theorem ElementsHeld.element {σ : StateSetting} {s : Store} {ty : σ.Ty} {es : List Place}
     (h : ElementsHeld σ s ty es) : (σ.element ty).isSome = true := by
   obtain ⟨el, he, _⟩ := h
@@ -1021,17 +1014,17 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
   | step (p q : P) (acts : List (Act σ)) (st : State σ) (a a' : ArrivalAt σ)
       (prior out : SValuation → Prop) :
       SymCode.into c q = .step p acts → stateAt c derives p = some st → SymRun σ c derives good p a prior →
-      ActsTaken.Edge σ st acts a a' prior out → SymRun σ c derives good q a' out
+      ActsTaken σ st acts a a' prior out → SymRun σ c derives good q a' out
   | join (q : P) (j : String) (fork : P) (inputs : List (P × List (Act σ))) (i : Nat) (p : P)
       (acts : List (Act σ)) (st : State σ) (a a' : ArrivalAt σ) (prior out : SValuation → Prop) :
       SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) → stateAt c derives p = some st →
-      SymRun σ c derives good p a prior → ActsTaken.Edge σ st acts a a' prior out →
+      SymRun σ c derives good p a prior → ActsTaken σ st acts a a' prior out →
       SymRun σ c derives good q { a' with took := fun x => if x == j then some i else a'.took x }
         (fun w => ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) a' v ∧ w = v.atJoin (st.applyAll acts) a' j i)
   | headerEnter (q p : P) (acts : List (Act σ)) (h : HeaderInfo) (st : State σ) (a a' : ArrivalAt σ)
       (prior out : SValuation → Prop) :
       SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives good p a prior →
-      ActsTaken.Edge σ st acts a a' prior out → BinderHolds σ h (st.applyAll acts) a' false →
+      ActsTaken σ st acts a a' prior out → BinderHolds σ h (st.applyAll acts) a' false →
       (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
         SummaryInputs σ (st.applyAll acts) (st.applyAll acts) h v a') →
       (headerValues σ derives (st.applyAll acts) h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
@@ -1048,7 +1041,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       (prev a a' : ArrivalAt σ) (last prior out : SValuation → Prop) :
       SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q →
       stateAt c derives e = some est → stateAt c derives p = some st → SymRun σ c derives good q prev last →
-      SymRun σ c derives good p a prior → ActsTaken.Edge σ st acts a a' prior out →
+      SymRun σ c derives good p a prior → ActsTaken σ st acts a a' prior out →
       UnwrittenKept σ (est.applyAll eacts) h prev a' →
       BinderHolds σ h (est.applyAll eacts) a' true → NextBinder (est.applyAll eacts) h prev a' →
       TookKept (est.applyAll eacts) prev a' →
@@ -1069,18 +1062,18 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       (a a1 a2 a' : ArrivalAt σ) (prior args out : SValuation → Prop)
       (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) :
       SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
-      SymRun σ c derives good p a prior → ActsTaken.Edge σ st before a a1 prior args →
+      SymRun σ c derives good p a prior → ActsTaken σ st before a a1 prior args →
       (∀ v, args v → CoversUnder σ (st.applyAll before) a1 v →
         CallReturned σ (st.applyAll before) info v a1 a2 params result ∧
         ReturnArgs σ (st.applyAll before) info v params) → ResultEntry σ info result →
       PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
       InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
-      ActsTaken.Edge σ (callContinuation σ (st.applyAll before) info) after a2 a'
+      ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a'
         (FromCall (st.applyAll before) info a1 a2 result.held args) out → SymRun σ c derives good q a' out
   | invariant (q p : P) (acts : List (Act σ)) (inv : LocalInvariant) (site : String) (st : State σ)
       (a a' : ArrivalAt σ) (prior out : SValuation → Prop) :
       SymCode.into c q = .invariant p acts inv site → stateAt c derives p = some st →
-      SymRun σ c derives good p a prior → ActsTaken.Edge σ st acts a a' prior out →
+      SymRun σ c derives good p a prior → ActsTaken σ st acts a a' prior out →
       (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names = true →
       ReadsAvailable σ (st.applyAll acts) a' [.rel inv.rel] out →
       ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).readsFor [.rel inv.rel]) →

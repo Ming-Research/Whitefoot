@@ -298,7 +298,8 @@ private theorem uncovered_acts (acts : List (Act σ))
       rintro ⟨_, ⟨v, _, hv, cv, _⟩, _⟩
       exact empty ⟨v, hv, cv⟩
     obtain ⟨out, taken, none_⟩ := ih noNext
-    exact ⟨out, .cons st act rest a a a held out (fun v hv cv => (empty ⟨v, hv, cv⟩).elim) taken, none_⟩
+    exact ⟨out, .cons st act rest a a a held out
+      (permit := .vacuous fun v hv cv => empty ⟨v, hv, cv⟩) (fun v hv cv => (empty ⟨v, hv, cv⟩).elim) taken, none_⟩
 
 /-- At a cut without a compatible valuation the walk needs no claim
 about which parent the base holds. Every formation has a first act. -/

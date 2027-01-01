@@ -53,12 +53,12 @@ theorem taken_split {st : State σ} (xs : List (Act σ)) {ys : List (Act σ)} {a
   | nil => exact ⟨a, prior, .nil st a prior, h⟩
   | cons x xs ih =>
     cases h with
-    | cons _ _ _ _ a' _ _ _ here rest =>
+    | @cons _ _ _ _ a' _ _ _ permit here rest =>
       obtain ⟨b, mid, one, two⟩ := ih rest
-      exact ⟨b, mid, .cons st x xs a a' b prior mid here one, two⟩
-    | known _ _ _ _ a' _ _ y h _ value here rest =>
+      exact ⟨b, mid, .cons st x xs a a' b prior mid (permit := permit) here one, two⟩
+    | @known _ _ _ _ a' _ _ y h _ permit value here rest =>
       obtain ⟨b, mid, one, two⟩ := ih rest
-      exact ⟨b, mid, .known st x xs a a' b prior y h mid value here one, two⟩
+      exact ⟨b, mid, .known st x xs a a' b prior y h mid (permit := permit) value here one, two⟩
 
 /-- The first act apart from the others. The run past it admits only valuations
 that the act leads to, whether or not it knows the content of a value the act made. -/
@@ -76,12 +76,14 @@ theorem fromAct_mono {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior 
   obtain ⟨v, batch, holds, rest⟩ := h
   exact ⟨v, batch, more v holds, rest⟩
 
-/-- One act, taken under every valuation admitted so far. -/
+/-- One act, taken under every valuation admitted so far. Only a write through a
+reference needs a permit of its own. -/
 theorem taken_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior : SValuation → Prop}
     (here : ∀ v, prior v → CoversUnder σ st a v → ∃ batch : List (String × Option Held),
-      (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken σ st (v.supply batch) a b act) :
+      (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken σ st (v.supply batch) a b act)
+    (permit : ExchangeOrigin.Permit st act a b prior := by exact .ordinary trivial) :
     ActsTaken σ st [act] a b prior (FromAct st act a b prior) :=
-  .cons st act [] a b b prior _ here (.nil _ b _)
+  .cons st act [] a b b prior _ (permit := permit) here (.nil _ b _)
 
 /-- What is admitted after one act is admitted by the act. -/
 theorem from_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop}

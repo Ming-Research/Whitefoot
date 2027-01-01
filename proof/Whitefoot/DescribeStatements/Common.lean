@@ -42,8 +42,9 @@ variable {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ]
 the arrival and of the valuations, and without what a run asks besides
 (`SymRun`): of a join, the input's index; of a header, its binder, the parts
 the loop leaves alone and the reads of its clauses; and of an invariant
-statement the reads of its relation. A call's continuation is no such
-transfer: a callee runs before it. -/
+statement the reads of its relation. A loop's header is reached with nothing saved
+between the writes of an exchange (`ArrivalAt.saved`). A call's continuation is no
+such transfer: a callee runs before it. -/
 inductive SymStep (c : C) (derives : State σ → Obligation → Bool) :
     P → ArrivalAt σ → (SValuation → Prop) → P → ArrivalAt σ → (SValuation → Prop) → Prop
   | step (p q : P) (acts : List (Act σ)) (st : State σ) (a a' : ArrivalAt σ) (prior out : SValuation → Prop) :
@@ -58,12 +59,12 @@ inductive SymStep (c : C) (derives : State σ → Obligation → Bool) :
   | headerEnter (q p : P) (acts : List (Act σ)) (h : HeaderInfo) (st : State σ) (a a' : ArrivalAt σ)
       (prior out : SValuation → Prop) :
       SymCode.into c q = .header p acts h → stateAt c derives p = some st → ActsTaken σ st acts a a' prior out →
-      SymStep c derives p a prior q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out)
+      a'.saved = none → SymStep c derives p a prior q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out)
   | headerNext (q p e : P) (acts eacts : List (Act σ)) (h : HeaderInfo) (st est : State σ)
       (a a' : ArrivalAt σ) (prior out : SValuation → Prop) :
       SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q →
       stateAt c derives e = some est → stateAt c derives p = some st → ActsTaken σ st acts a a' prior out →
-      SymStep c derives p a prior q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
+      a'.saved = none → SymStep c derives p a prior q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
   | invariant (q p : P) (acts : List (Act σ)) (inv : LocalInvariant) (site : String) (st : State σ)
       (a a' : ArrivalAt σ) (prior out : SValuation → Prop) :
       SymCode.into c q = .invariant p acts inv site → stateAt c derives p = some st →
@@ -744,7 +745,7 @@ call ended holds. Its arguments are evaluated at `a1`, under the valuations
 `args`. -/
 abbrev CallLeaves (src : SourceProgram) (from_ atEnd : Machine SourcePt) (p q : SPt)
     (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop) (a2 : ArrivalAt (R.setting src)) : Prop :=
-  a2.history = R.history src from_.trace ∧
+  (a2.history = R.history src from_.trace ∧ a2.saved = none) ∧
     ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
       R.stateAt src p = some st →
       ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →

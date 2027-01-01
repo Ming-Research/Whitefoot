@@ -133,7 +133,7 @@ theorem returns {m : Machine SourcePt} {prior : List (Machine SourcePt)} (accept
     show (R.setting src).refValid (R.history src made.trace) (.binding f.readAct x.1) =
       refValid (m.trace.push ⟨[], .scopeEnd [], [], false⟩) (.binding f.readAct x.1)
     rw [(validity made.trace _).1, SiteHistory.valid_nothing rfl, valid]
-  obtain ⟨took, to_, way, follows, joined⟩ := goes_way laws formed wf parts same (resumed.goes st at_) ⟨st, at_⟩ follow
+  obtain ⟨took, to_, way, follows, joined⟩ := goes_way laws formed wf parts same (resumed.goes st at_) ⟨st, at_⟩ follow rfl
   rw [← resumed.point] at way follows
   -- The machine's arrival is the way's last.
   have tookOne : (R.reading src m (made :: earlier) s f).took = took := by

@@ -57,7 +57,7 @@ private theorem closed_step {a : ArrivalAt (R.setting src)} {act : Act (R.settin
   · cases act <;> simp only [FormsProof.placed, reduceCtorEq, Option.some.injEq] at placed
     case declare x root y ver =>
       subst r
-      obtain ⟨p, hp, _, _, _, _, _, _, _, _, _, keep⟩ := taken
+      obtain ⟨p, hp, _, _, _, _, _, _, _, _, _, keep, _⟩ := taken
       have own : referentBinding root = none :=
         Option.isNone_iff_eq_none.mp (Option.isSome_eq_false_iff.mp shut)
       have old := (congrFun here _).trans (FormsProof.reading_place own)

@@ -73,7 +73,7 @@ theorem taken_own {st : State σ} {name : String} {ty : σ.Ty} (formed : (Act.ow
   have unmade := (fresh_parts fresh).1
   have value : (st.perform (.own name ty)).isVal name = true :=
     Extend.addValue_isVal fun made => by rw [unmade] at made; cases made
-  exact .known st _ [] a a a prior name h _ value
+  exact .known st _ [] a a a prior name h _ (permit := .ordinary trivial) value
     (fun v _ _ => ⟨_, supply_unmade unmade (some h), own_taken unmade v typed a, own_content unmade v typed⟩)
     (.nil _ a _)
 

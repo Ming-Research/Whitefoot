@@ -78,7 +78,7 @@ theorem delivered_way (h : DescribePremises w permits src env start received)
     windows (params := params) (result := result) (a2 := a2) (fun v hv cov => (returned v hv cov).1)
   obtain ⟨b, out, taken, same, landing⟩ := takes follow
   exact call_way h free known parts so.execution ready arrives row closed moment hf live source dst
-    called at_ kept.same taken same landing (fun _ _ _ _ ended => absurd ended List.not_mem_nil)
+    called at_ kept.same (kept.saved.trans at_.unmarked) taken same landing (fun _ _ _ _ ended => absurd ended List.not_mem_nil)
 
 /-- The local obligation at a body return. The destination is the one
 saved at the call. The acts deferred to the walk are scope ends. -/

@@ -80,6 +80,7 @@ structure ArgumentsAt (R : Reader) (src : SourceProgram) (made : Machine SourceP
   place : a1.place = (R.reading src made earlier s g).place
   took : a1.took = (R.reading src made earlier s g).took
   started : R.StartedHold src (made :: earlier) s g inputs
+  unmarked : a1.saved = none
 
 theorem ArgumentsAt.traced {R : Reader} {src : SourceProgram} {made : Machine SourcePt}
     {earlier : List (Machine SourcePt)} {s : StrandId} {g : Frame SourcePt} {start : SPt}
@@ -127,6 +128,7 @@ structure StoreKept (R : Reader) (src : SourceProgram) (ms : List (Machine Sourc
   reads : ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p
   written : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
     ∀ w ∈ callPlaces (R.setting src) st info v a1.store, a2.store.get? w.2 = atEnd.store.get? w.2
+  saved : a2.saved = a1.saved
 
 /-- What a call guarantees the caller: the result is one of the callee's result
 type, and the postconditions and the type invariants hold in the frame of the

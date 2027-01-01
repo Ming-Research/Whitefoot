@@ -167,7 +167,7 @@ theorem host_direct {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
     ∃ b final, ActsTaken (R.setting src) S (put :: rest) a2 b vs final ∧ a2.sameBut b ∧
       Arrivals.TakenResult R src m prior s f (S.applyAll (put :: rest)).readMeasures late b final := by
   intro S vs ok named follow
-  obtain ⟨b, same, now, agree, saved, history⟩ :=
+  obtain ⟨b, same, unmarked, now, agree, saved, history⟩ :=
     result_arrival h covered free so ready row at_ kept post acts host production replay delivery
       first puts last write given.2.2.2.2.1 writable
   have w := Extend.wellFormed_iff.1
@@ -183,7 +183,7 @@ theorem host_direct {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
     · have place : a2.place root = some (.binding f.readAct root) := by
         rw [locs, ← row.own]
         exact reading_place own
-      refine ResultDeclaration.take_result h.laws wf formed ok post.typed place ?_ saved same history
+      refine ResultDeclaration.take_result h.laws wf formed ok post.typed place ?_ saved same unmarked history
       have beforeCall := soFar_before so row.before
       have others := Others.keeps_arrivals (h.lands free beforeCall.execution) covered beforeCall
       have new := OwnWriteTaken.declared_new ok
@@ -198,7 +198,7 @@ theorem host_direct {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
       exact new r mem (Root.binding.inj eq).2
     · obtain ⟨typed, resolves⟩ := writesBack s f ready arrives made earlier g strand store events
         fn args waits dest writes next row q pre info put rest st inputs a1 out at_ given a2 params result atEnd kept post
-      refine update_taken h.laws wf formed update ok typed named post.typed saved same history ?_
+      refine update_taken h.laws wf formed update ok typed named post.typed saved same unmarked history ?_
       exact fun v hv cov => ⟨resolves v hv cov,
         write_back_apart apart reads ready arrives row at_ given kept post rfl hv cov⟩
   have roots : ∀ r ∈ (S.perform put).roots, (∃ prev ∈ st.roots, prev.1 = r.1) ∨
@@ -368,7 +368,7 @@ theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : En
       by_cases slot : RootTypes.Slot r'.1
       · exact .inl slot
       · exact .inr (want.kind slot)
-    obtain ⟨b, _, _, agree, saved, _⟩ :=
+    obtain ⟨b, _, _, _, agree, saved, _⟩ :=
       result_arrival h covered free so ready row at_ kept post lands.arguments host production replay
         delivery first puts last write given.2.2.2.2.1 writable
     have stored : a2.store.setRoot (.binding f.readAct name) (some result.held) = b.store :=

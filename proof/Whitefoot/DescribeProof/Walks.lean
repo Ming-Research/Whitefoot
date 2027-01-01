@@ -87,9 +87,10 @@ theorem ActsTaken.append {st : State σ} {xs ys : List (Act σ)} {a b c : Arriva
     (second : ActsTaken σ (st.applyAll xs) ys b c mid out) : ActsTaken σ st (xs ++ ys) a c prior out := by
   induction first with
   | nil => exact second
-  | cons st act acts a a' a'' prior out taken _ ih => exact .cons st act _ a a' c prior _ taken (ih second)
-  | known st act acts a a' a'' prior x h out value taken _ ih =>
-    exact .known st act _ a a' c prior x h _ value taken (ih second)
+  | @cons st act acts a a' a'' prior out permit taken _ ih =>
+    exact .cons st act _ a a' c prior _ (permit := permit) taken (ih second)
+  | @known st act acts a a' a'' prior x h out permit value taken _ ih =>
+    exact .known st act _ a a' c prior x h _ (permit := permit) value taken (ih second)
 
 /-- A walk whose own acts hold an undefined one is taken so beside any acts
 after them. Where the undefined act is the one that uses the place the walk was

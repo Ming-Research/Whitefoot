@@ -448,7 +448,7 @@ theorem call_recorded (h : DescribePremises w permits src env start received)
   have placed : ∀ {r : String} {p : Place}, (R.reading src made earlier s g).place r = some p →
       referentBinding r = none → p = Place.binding g.readAct r := fun at_ own =>
     Option.some.inj (at_.symm.trans (FormsProof.reading_place own))
-  refine ⟨made, c.goesOnFrom made atEnd, reached, rfl, rfl, leaves.1, ?_⟩
+  refine ⟨made, c.goesOnFrom made atEnd, reached, rfl, rfl, leaves.1.1, ?_⟩
   have entered : Entering c → ∀ {last : Machine SourcePt},
       (made.afterRow s store events).trace.toList <+: last.trace.toList →
         FrameSteps.Quiet act made.trace last.trace → Recorded pre act (R.reading src made earlier s g) made last := by

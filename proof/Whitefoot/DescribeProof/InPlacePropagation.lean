@@ -634,7 +634,7 @@ theorem exit_outcome_declaration {T : State (R.setting source)}
     (spares : Spares T f.readAct a o)
     (value : ∀ u, inputs u → CoversUnder (R.setting source) T a u →
       contentIn (evalAll (R.setting source) u T) (T.canon v) = some (.owned r) ∧ ValueTyped T u v) :
-    let b := { a with store := a.store.setRoot (.binding f.readAct o) (some (.owned r)) }
+    let b := { a with store := a.store.setRoot (.binding f.readAct o) (some (.owned r)), saved := none }
     let d : Act (R.setting source) := .declare x o v ver
     ActsTaken (R.setting source) T [d] a b inputs (FromAct T d a b inputs) := by
   intro b d
@@ -667,7 +667,8 @@ theorem exit_failure_taken {T : State (R.setting source)} {pos : SPos} {phase : 
     (packed : (R.setting source).typed (.agg false k (Parts.ofList [some y])) result = true) :
     let acts := failing (σ := R.setting source) pos phase (some (result, k)) v
     let b := { a with
-      store := a.store.setRoot (.binding f.readAct (outcomeName pos)) (some (.owned (.agg false tag parts))) }
+      store := a.store.setRoot (.binding f.readAct (outcomeName pos)) (some (.owned (.agg false tag parts)))
+      saved := none }
     ∃ out, ActsTaken (R.setting source) T acts a b inputs out ∧
       ∀ w, out w → contentIn (evalAll (R.setting source) w (T.applyAll acts))
         ((T.applyAll acts).canon s!"{pos}.0 {"failed"}") = some (.owned (.agg false k (Parts.ofList [some y]))) := by
@@ -808,7 +809,7 @@ theorem failure_ends (h : DescribePremises w permits source env start received)
   obtain ⟨out, taken, resultValue⟩ := exit_failure_taken (a := b) (inputs := fromCall)
     (f := f) h.laws more.two rooted full.1 measured variants index found part content
     (typedHeld_of_typed h.laws fits) loc mine spare' packed
-  let last := { b with store := b.store.setRoot (.binding f.readAct (outcomeName f.point.pos)) (some (.owned r)) }
+  let last := { b with store := b.store.setRoot (.binding f.readAct (outcomeName f.point.pos)) (some (.owned r)), saved := none }
   have logged := row_logged (h.runsAt free (newest_reached so.execution)) here.ready here.at_ row
   let T := S.readMeasures.applyAll (failing f.point.pos 0 (some (outer, tag)) c.info.result)
   have roots : FormsProof.RootsFrom S.readMeasures T := by

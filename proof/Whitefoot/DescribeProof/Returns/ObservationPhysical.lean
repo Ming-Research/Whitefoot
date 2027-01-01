@@ -191,7 +191,7 @@ theorem along_store {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ}
     ∀ v, out v → CoversUnder σ (st.applyAll acts) b v → inv b := by
   induction taken with
   | nil => exact initial
-  | cons st act acts a b c prior out here _ ih =>
+  | @cons st act acts a b c prior out permit here _ ih =>
     refine ih ?_ ?_
     · rintro w ⟨u, batch, given, cov, fresh, one, output⟩ after
       have old := initial u given cov
@@ -202,8 +202,8 @@ theorem along_store {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ}
           (u.supply batch) w (coversUnder_supply batch fresh cov) one output after ⟨u, batch, given, fresh, rfl⟩
     · intro pre next post eq quiet d e inputs earlier
       exact step (act :: pre) next post (congrArg (List.cons act) eq) quiet d e inputs
-        (.cons st act pre a b d prior inputs here earlier)
-  | known st act acts a b c prior x h out value here _ ih =>
+        (.cons st act pre a b d prior inputs (permit := permit) here earlier)
+  | @known st act acts a b c prior x h out permit value here _ ih =>
     refine ih ?_ ?_
     · rintro w ⟨⟨u, batch, given, cov, fresh, one, output⟩, _⟩ after
       have old := initial u given cov
@@ -214,7 +214,7 @@ theorem along_store {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ}
           (u.supply batch) w (coversUnder_supply batch fresh cov) one output after ⟨u, batch, given, fresh, rfl⟩
     · intro pre next post eq quiet d e inputs earlier
       exact step (act :: pre) next post (congrArg (List.cons act) eq) quiet d e inputs
-        (.known st act pre a b d prior x h inputs value here earlier)
+        (.known st act pre a b d prior x h inputs (permit := permit) value here earlier)
 
 /-- Argument evaluation without through-writes preserves each ordinary
 saved subtree. Direct writes reach only the caller's own bindings. -/

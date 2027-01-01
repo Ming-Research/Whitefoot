@@ -55,10 +55,11 @@ theorem act_named {st : State σ} {act : Act σ} {name : String} {a : ArrivalAt 
       ∀ batch : List (String × Option Held), (∀ n ∈ st.nodes, batch.lookup n.name = none) →
         ActTaken σ st (v.supply batch) a a act →
         P (contentIn (evalAll σ (v.supply batch) (st.perform act)) ((st.perform act).canon name)) ∧
-          (st.perform act).isVal ((st.perform act).canon name) = true) :
+          (st.perform act).isVal ((st.perform act).canon name) = true)
+    (permit : ExchangeOrigin.Permit st act a a prior := by exact .ordinary trivial) :
     ∃ last, ActsTaken σ st [act] a a prior last ∧
       ∀ w, last w → P (contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name)) := by
-  refine ⟨_, taken_one fun v holds covers => (each v holds covers).1, fun w from_ => ?_⟩
+  refine ⟨_, taken_one (fun v holds covers => (each v holds covers).1) permit, fun w from_ => ?_⟩
   obtain ⟨v, batch, holds, covers, fresh, taken, _, same⟩ := from_
   obtain ⟨has_, isVal⟩ := (each v holds covers).2 batch fresh taken
   rw [← same _ isVal]
@@ -70,12 +71,13 @@ theorem act_named_plain {st : State σ} {act : Act σ} {name : String} {a : Arri
     (each : ∀ v, prior v → CoversUnder σ st a v → ∀ batch : List (String × Option Held),
       (∀ n ∈ st.nodes, batch.lookup n.name = none) → ActTaken σ st (v.supply batch) a a act ∧
         P (contentIn (evalAll σ (v.supply batch) (st.perform act)) ((st.perform act).canon name)) ∧
-          (st.perform act).isVal ((st.perform act).canon name) = true) :
+          (st.perform act).isVal ((st.perform act).canon name) = true)
+    (permit : ExchangeOrigin.Permit st act a a prior := by exact .ordinary trivial) :
     ∃ last, ActsTaken σ st [act] a a prior last ∧
       ∀ w, last w → P (contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name)) :=
-  act_named P fun v holds covers =>
+  act_named P (fun v holds covers =>
     ⟨⟨[], fun _ _ => rfl, (each v holds covers [] fun _ _ => rfl).1⟩,
-      fun batch fresh _ => (each v holds covers batch fresh).2⟩
+      fun batch fresh _ => (each v holds covers batch fresh).2⟩) permit
 
 /-! ## The length of selected entries -/
 
@@ -112,7 +114,8 @@ theorem number_place_read_from (laws : StateLaws σ) {st : State σ} (well : st.
       (∀ n ∈ st.nodes, batch.lookup n.name = none) → ActTaken σ st (v.supply batch) a a act ∧
         contentIn (evalAll σ (v.supply batch) (st.perform act)) ((st.perform act).canon name) = some (.owned u) ∧
         (st.perform act).isVal ((st.perform act).canon name) = true by
-    refine ⟨taken_one fun v holds covers => ⟨[], fun _ _ => rfl, (all v holds covers [] fun _ _ => rfl).1⟩, ?_⟩
+    refine ⟨taken_one (fun v holds covers => ⟨[], fun _ _ => rfl, (all v holds covers [] fun _ _ => rfl).1⟩)
+      (.ordinary (ExchangeOrigin.reading_ordinary reading _ _ _)), ?_⟩
     rintro w ⟨v, batch, holds, covers, fresh, _, _, same⟩
     obtain ⟨_, content, value⟩ := all v holds covers batch fresh
     exact (same _ value).symm.trans content

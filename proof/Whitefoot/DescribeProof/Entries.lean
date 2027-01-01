@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.EntryReturnStatements
 public import Whitefoot.DescribeProof.Compose
+public import Whitefoot.DescribeProof.Forms.Unmarked
 public import Whitefoot.DescribeProof.CallerRecords
 public import Whitefoot.DescribeProof.StartedCalls
 public import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
@@ -98,7 +99,7 @@ theorem return_arguments {m : Machine SourcePt} {prior : List (Machine SourcePt)
     rw [row.own, List.cons_append, eq] at h
     exact h
   have leaves : R.CallLeaves src (c.goesOnFrom made atEnd) atEnd (SPt.of g.point) start a1 args a2 := by
-    refine ⟨kept.history, fun before' info' after' st' into state => ?_⟩
+    refine ⟨⟨kept.history, kept.saved.trans at_.unmarked⟩, fun before' info' after' st' into state => ?_⟩
     rw [at_.into] at into
     rw [at_.state] at state
     cases into
@@ -298,7 +299,9 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
         obtain ⟨st, state⟩ : ∃ st, R.stateAt src (SPt.of g.point) = some st := states _ _ _ (traced_run walked.traced)
         obtain ⟨closed, a1, args, given⟩ := taken st inputs into state walked store_ events c row evaluates
         rw [here] at closed
-        exact ⟨closed, st, a1, args, ⟨into, state, walked, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started⟩, given⟩
+        obtain ⟨a1, args, unmarked, given⟩ := FormsProof.arguments_unmarked given rfl
+        exact ⟨closed, st, a1, args,
+          ⟨into, state, walked, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started, unmarked⟩, given⟩
       -- The part that speaks of the row's control.
       suffices reached : ∃ start before info after,
           SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧

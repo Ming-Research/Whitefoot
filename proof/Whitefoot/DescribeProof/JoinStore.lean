@@ -307,6 +307,7 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
     written := fun _ _ _ _ hw => by
       rw [InPlaceCalls.places_none refs] at hw
       cases hw
+    saved := rfl
     child := child
     ends := ends
     alone := alone

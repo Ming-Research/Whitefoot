@@ -484,7 +484,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
       (binding_before h.laws taken (wellFormed_iff.mp (know.states _ _ state)) formed
         (call_operands h.reads into) ⟨v, admits, covers⟩ mem place holds refers valid1).1
     have still : refValid atEnd.trace (.binding act root) = true := by
-      rw [← (h.validity atEnd.trace _).1, ← leaves.1]
+      rw [← (h.validity atEnd.trace _).1, ← leaves.1.1]
       exact valid2
     have storage : RowEdit.storageAt (w.realized src env start received).tc store
         ((w.realized src env start received).run.rootTy strand.frames store) (y.below down) = some V := by

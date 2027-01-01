@@ -154,7 +154,7 @@ theorem body_present (h : DescribePremises w permits src env start received)
     (binding_before h.laws taken (wellFormed_iff.mp (know.states _ _ state)) formed
       (call_operands h.reads into) ⟨v, admits, covers⟩ mem place holds refers valid1).1
   have still : refValid atEnd.trace (.binding act root) = true := by
-    rw [← (h.validity atEnd.trace _).1, ← leaves.1]
+    rw [← (h.validity atEnd.trace _).1, ← leaves.1.1]
     exact valid2
   obtain ⟨sent, given, passedAt⟩ := actual.2 _ _ _ _ into state v admits covers
   refine returned_present (wellFormed_iff.mp well) (ClauseReads.continuation_formed know.formed into state)

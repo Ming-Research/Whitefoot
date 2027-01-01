@@ -168,7 +168,7 @@ theorem call_way {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     {c : SymCall (R.setting src)} (called : e.call = some c)
     {st : State (R.setting src)} {inputs args out : SValuation → Prop} {a1 a2 b : ArrivalAt (R.setting src)}
     (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 st inputs a1 args)
-    (kept : a1.sameBut a2) {result : RootEntry (R.setting src).toRelSetting}
+    (kept : a1.sameBut a2) (clean : a2.saved = none) {result : RootEntry (R.setting src).toRelSetting}
     (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll e.acts) c.info)
       (walkLeaves e c.after).2 a2 b (FromCall (st.applyAll e.acts) c.info a1 a2 result.held args) out)
     (same : a2.sameBut b)
@@ -180,6 +180,18 @@ theorem call_way {w : Witness R} {permits : HostPermits} (h : DescribePremises w
       ∀ x ∈ (S.applyAll (walkLeaves e c.after).1).roots, Root.binding f.readAct x.1 ∈ ends →
         ∃ ver, (x.1, ver) ∈ T.roots) :
     WayOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 args a2 result := by
+  obtain ⟨b, out, unmarked, taken, same, landed⟩ :
+      ∃ (z : ArrivalAt (R.setting src)) (less : SValuation → Prop), z.saved = none ∧
+        ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll e.acts) c.info)
+          (walkLeaves e c.after).2 a2 z (FromCall (st.applyAll e.acts) c.info a1 a2 result.held args) less ∧
+        a2.sameBut z ∧ TakenAt R src m prior s f
+          (((callContinuation (R.setting src) (st.applyAll e.acts) c.info).applyAll (walkLeaves e c.after).2).readMeasures)
+          (walkLeaves e c.after).1 z less t ends := by
+    obtain ⟨less, run, fewer⟩ := FormsProof.taken_unmarked taken clean
+    refine ⟨b.unmark, less, rfl, run, same, fun rest perm => ?_, landed.holds, landed.same,
+      fun v hv => landed.versions v (fewer v hv), fun v hv => landed.slots v (fewer v hv)⟩
+    obtain ⟨last, left⟩ := landed.leaves rest perm
+    exact ⟨last.unmark, FormsProof.leavesIn_unmark left⟩
   let S := ((callContinuation (R.setting src) (st.applyAll e.acts) c.info).applyAll (walkLeaves e c.after).2).readMeasures
   have stays := stated_or_stays h.accepts h.reads
   have state : R.stateAt src e.callPoint = some S := (continuation_formed h.accepts h.reads known at_).1
@@ -209,7 +221,7 @@ theorem call_way {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     (fun v hv cover => by
       change versionsFollow _ (S.applyAll gone) v b = true
       rw [whole]
-      exact landed.versions v hv cover)
+      exact landed.versions v hv cover) unmarked
   -- The activation kept its record until it resumed at this point.
   have exPrior : Execution (R.started src start received) env prior := by
     cases prior with

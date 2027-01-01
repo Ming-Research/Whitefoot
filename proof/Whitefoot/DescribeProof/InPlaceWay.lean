@@ -176,6 +176,6 @@ theorem operation_goes_on (h : DescribePremises w permits src env start received
     takes own r targs here edge result post.typed held admits follow
   rw [← held] at taken
   exact ⟨_, params, result, _, kept, post, call_way h free known parts so.execution ready arrives row closed
-    moment hf live source dst called at_ kept.same taken same landed remain⟩
+    moment hf live source dst called at_ kept.same (kept.saved.trans at_.unmarked) taken same landed remain⟩
 
 end Kernel.DescribeProof.InPlaceCalls

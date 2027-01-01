@@ -267,7 +267,7 @@ theorem write_numbers (laws : StateLaws σ) : WriteRules (σ := σ) TracksEither
   intro S T u w a b A p tp y k wf well sub formal keeps took place cover _ types al led put gone x has spare was
   have next : TracksEither S u b.store (Spared p A) x := by
     rcases spare with kept | away
-    · exact was.put laws al led put gone kept
+    · exact was.put laws al led put kept
     · exact was.put_outside laws cover al led put away
   exact next.extend wf well sub formal keeps took (fun r _ => congrFun place r) has
     (fun tg _ _ _ _ => types tg.root)

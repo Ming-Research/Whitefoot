@@ -57,7 +57,8 @@ theorem call_inputs {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
   have walks := expressions R w permits src env start received h free made earlier prefixSo
   obtain ⟨_, a1, args, given⟩ := walks.calls.calls described s g strand row.ready row.running q before info after
     st inputs into state walked store events c row.row evaluates
-  exact ⟨a1, args, ⟨into, state, walked, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started⟩, given⟩
+  obtain ⟨a1, args, unmarked, given⟩ := FormsProof.arguments_unmarked given rfl
+  exact ⟨a1, args, ⟨into, state, walked, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started, unmarked⟩, given⟩
 
 /-- A declared operation is carried by the list edge even when no body
 is entered. In the second row the expression reads the held arguments. -/

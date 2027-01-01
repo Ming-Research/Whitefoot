@@ -84,7 +84,7 @@ theorem final_step (covered : RunsCovered) (accepts : R.Accepts src) (reads : R.
     suffix, st, into, at_, taken⟩ := direct
   cases rule.symm.trans into
   have run : R.Run src q a prior :=
-    SymRun.step _ _ _ _ _ _ _ _ into at_ (return_run (traced_run prev) back) taken.edge
+    SymRun.step _ _ _ _ _ _ _ _ into at_ (return_run (traced_run prev) back) taken
   obtain ⟨settled, sig, entry, _, P, _⟩ := RootTypes.part_placed R src accepts reads laws hf
   obtain ⟨u, v, hu, _, cov, _⟩ := covered R src accepts reads laws sound _ _ _ run
   have same := Option.some.inj (hu.symm.trans state)

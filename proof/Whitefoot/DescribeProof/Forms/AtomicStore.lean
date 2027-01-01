@@ -23,7 +23,7 @@ variable {σ : StateSetting} {st t : State σ} {root ver : String} {ty : σ.Ty}
 
 /-- Place the state without changing the store or the entry snapshot. -/
 def placeState (a : ArrivalAt σ) (root : String) (p : Place) : ArrivalAt σ :=
-  { a with place := fun x => if x = root then some p else a.place x }
+  { a with place := fun x => if x = root then some p else a.place x, saved := none }
 
 private theorem older_typed (laws : StateLaws σ) (well : st.WellFormed = true)
     (after : t.WellFormed = true) (shape : AtomicShape st t root ver ty)

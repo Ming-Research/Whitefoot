@@ -398,7 +398,7 @@ theorem written_kept (h : DescribePremises w permits src env start received)
     intro v hv cov
     exact taken_after_writes h free reach row initially ended (order v hv cov) kept actual
   refine ⟨(taken u hu cu).same, given, ?_, ended, rfl, fun e _ read => (noReads.through e.name read).elim,
-    fun v hv cov => (taken v hv cov).taken⟩
+    fun v hv cov => (taken v hv cov).taken, rfl⟩
   intro v hv cov available
   have here := taken v hv cov
   obtain ⟨last, lookups, _⟩ := (apart s f ready arrived made earlier g strand store events _ row q pre info post

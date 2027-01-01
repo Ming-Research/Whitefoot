@@ -41,6 +41,7 @@ structure Restored (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
     (args : SValuation → Prop) (a1 a2 : ArrivalAt (R.setting src)) (atEnd : Machine SourcePt) : Prop where
   same : a1.sameBut a2
   history : a2.history = R.history src atEnd.trace
+  saved : a2.saved = a1.saved
   kept : ∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding act) atEnd.store
     (a2.store.emptied (c.vacated store))
   replayed : KeptOutside (fun _ => True) D a1.store a2.store
@@ -85,7 +86,7 @@ theorem arrival {m : Machine SourcePt} {under : Strand SourcePt} {D : Place → 
     intro x ty k _
     exact (replayed.apart (q := ⟨.constant x, []⟩) trivial
       fun d hd => ov_overlaps_of_root (mutableRoot d hd x)).symm
-  refine ⟨away, a2, same, rfl, ?_, replayed, ?_⟩
+  refine ⟨away, a2, same, rfl, rfl, ?_, replayed, ?_⟩
   · intro y look
     obtain rfl := Option.some.inj (look.symm.trans strand)
     exact kept

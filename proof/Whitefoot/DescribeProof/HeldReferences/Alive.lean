@@ -56,6 +56,43 @@ theorem write_apart {p x : Place} (kept : invalidates machineRel (.write p) x = 
   simp only at root same
   rw [root, same]
 
+/-- A change that spares what the reference selects (`Held.spared`) spares it. -/
+theorem spares_of_spared {p : Place} {y : Option Held} {h : Held} (kept : h.spared p y.isNone = true) :
+    Spares p y (some h) := by
+  unfold Held.spared at kept
+  rw [Bool.and_eq_true] at kept
+  obtain ⟨run, each⟩ := kept
+  have one : ∀ x ∈ heldPlaces h, p.covers x = true → p = x ∧ y.isNone = false := by
+    intro x mem over
+    have at_ := List.all_eq_true.1 each x mem
+    rw [over, Bool.not_true, Bool.false_or, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at at_
+    exact at_
+  have base : ∀ b es ks, h = .range b es ks → p.covers b.toPlace = false := by
+    rintro b es ks rfl
+    simpa using run
+  have anchor : ∀ x ∈ anchors h, x ∈ heldPlaces h ∨ p.covers x = false := by
+    cases h with
+    | owned _ => intro x mem; cases mem
+    | ref _ _ => exact fun _ mem => .inl mem
+    | range b es ks =>
+      intro x mem
+      rw [List.mem_singleton.1 mem]
+      exact .inr (base b es ks rfl)
+  refine ⟨?_, fun b es ks eq => base b es ks (Option.some.inj eq), ?_, ?_⟩
+  · rintro g ⟨⟩ x mem over
+    rcases anchor x mem with at_ | at_
+    · exact (one x at_ over).1
+    · rw [over] at at_
+      cases at_
+  · rintro g ⟨⟩ x mem over
+    exact (one x mem over).1
+  · rintro rfl g ⟨⟩ x mem
+    have off : ∀ x ∈ heldPlaces h, p.covers x = false := fun x at_ =>
+      Bool.eq_false_iff.2 fun over => nomatch (one x at_ over).2
+    rcases mem with mem | mem
+    · exact (anchor x mem).elim (off x) id
+    · exact off x mem
+
 theorem any_none {α : Type} {f : α → Bool} {l : List α} (h : l.any f = false) {x : α} (mem : x ∈ l) : f x = false := by
   refine Bool.eq_false_iff.2 fun one => ?_
   rw [List.any_eq_true.2 ⟨x, mem, one⟩] at h
@@ -409,7 +446,9 @@ through, and each valid reference it holds is settled among them.
   through a reference makes, for another version to choose [STATE-3].
 - `own`: a parameter's binding is no referent root, nor has the name of one.
 - `apart`: no parameter was passed a reference into a binding of a reference type.
-- `filled`: the version of a binding of a reference type has a content, valid or not. -/
+- `filled`: the version of a binding of a reference type has a content, valid or not.
+- `saved`: the reference the first write of an exchange saved for the second, which its
+  binding may no longer be valid for [OP-11], while the state has the roots it had there. -/
 structure AliveWith (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop)
     (track : String → Prop) :
     Prop where
@@ -434,6 +473,8 @@ structure AliveWith (σ : StateSetting) (st : State σ) (v : SValuation) (a : Ar
     (σ.referent t).isSome = true → (r', ver') ∈ st.roots → (st.formal? r').isSome = true → a.place r = some p →
     a.place r' = some p' → p.root ≠ p'.root
   filled : ∀ r ver, (r, ver) ∈ st.roots → Present σ st v ver
+  saved : ∀ x rs, a.saved = some (x, rs) → (∀ r, (st.rootVer r).isSome = true → r ∈ rs) ∧
+    ((∀ r ∈ rs, (st.rootVer r).isSome = true) → st.has x = true ∧ track x)
 
 abbrev Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop) :=
   AliveWith σ st v a A (Tracked σ st v a.store A)

@@ -166,7 +166,10 @@ theorem lasts_settled (know : FormalsApart.RunsKnown R src) {s : StrandId} {act 
   intro st state v holds cover
   obtain ⟨before, same, prior⟩ := settled_from know trace settled valid took read state cover
   obtain ⟨A, al, _⟩ := was st state v holds before
-  exact ⟨A, alive_settled cover settled.1 settled.2.1 same prior al, fun x mem => by cases mem⟩
+  have unmarked : b.saved = none := by
+    obtain ⟨_, _, _, _, rfl⟩ := read
+    rfl
+  exact ⟨A, alive_settled unmarked cover settled.1 settled.2.1 same prior al, fun x mem => by cases mem⟩
 
 end Runs
 

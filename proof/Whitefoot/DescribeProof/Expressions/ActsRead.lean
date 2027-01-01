@@ -44,13 +44,14 @@ contents one that the run admits gives the nodes, takes it, and its name stands
 for the value after it. -/
 theorem named_after {st : State σ} {act : Act σ} {name : String} {a : ArrivalAt σ} {prior : SValuation → Prop}
     {h : Held} (named : ∀ v, (∃ u, prior u ∧ CoversUnder σ st a u ∧ KeepsInputs st u v) → CoversUnder σ st a v →
-      Named st act name a v h) :
+      Named st act name a v h)
+    (permit : ExchangeOrigin.Permit st act a a prior := by exact .ordinary trivial) :
     ActsTaken σ st [act] a a prior (FromAct st act a a prior) ∧
       ∀ w, FromAct st act a a prior w →
         contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some h ∧
           TypeHolds (st.perform act) name h := by
-  refine ⟨FormsProof.taken_here fun v holds covers =>
-    (named v ⟨v, holds, covers, fun _ _ => rfl⟩ covers).taken, ?_⟩
+  refine ⟨FormsProof.taken_here (fun v holds covers =>
+    (named v ⟨v, holds, covers, fun _ _ => rfl⟩ covers).taken) permit, ?_⟩
   rintro w ⟨v, batch, holds, covers, fresh, _, _, keeps⟩
   have one := named (v.supply batch) ⟨v, holds, covers, fun n _ => by rw [evalAll_supply v st batch fresh]⟩
     (coversUnder_supply batch fresh covers)

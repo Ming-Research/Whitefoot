@@ -95,7 +95,7 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
       typed_call laws grown call keeps (WithNumbers.survives_typed kept cv al callBack.1.2.1 valid trivial), ?_⟩
     · have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
         params result v u A hv callBack given entry cv al keeps hu cu
-      have restored := restore_numbers grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
+      have restored := restore_numbers grown ended.unmarked cv al callBack.1.1 callBack.1.2.1 valid kept empty
         (fun r x z g root formal own place before still content y hy d over ne =>
           (above r x z g root formal own place before still content y hy d over ne).tag)
       exact ⟨_, aliveNumbers_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))

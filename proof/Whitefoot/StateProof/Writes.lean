@@ -1024,20 +1024,13 @@ theorem selected_split {v : SValuation} {memo : List (String × Option Held)} {t
   · simpa using hpre x hx
   · simpa using hpost' x hx
 
-/-- Coverage uses the physical edit. Permission to perform it is
-checked separately by the execution rule for the instruction. -/
-theorem through_edit_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {ref ver : String} {place : SPath}
+theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {ref ver : String} {place : SPath}
     {w : WriteKind} (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
     (hf : (Act.through ref place w ver).formedIn st = true)
-    {t : RefTarget} {p : Place} {c : Option Held}
-    (hsel : t.selected v (evalAll σ v st) = true)
-    (hone : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
-    (hp : throughPlace σ st v a.store ref t place = some p)
-    (hg : WriteGives st (evalAll σ v st) c w) (hput : a.store.put p c = some a'.store)
-    (hsame : a.sameBut a') (hattr : attributedWrite st a t.root p true = true)
-    (hapart : PlaceApart st a t.root p) (htyped : StoreTyped σ (st.perform (.through ref place w ver)) a') :
+    (hact : ActTaken σ st v a a' (.through ref place w ver)) :
     ∃ u, CoversUnder σ (st.perform (.through ref place w ver)) a' u ∧
       ActOutput st (.through ref place w ver) v u := by
+  obtain ⟨t, p, c, _, hsel, hone, _, hp, hg, hput, hsame, hattr, hapart, htyped, _⟩ := hact
   have hrooted : st.formalsRooted = true := by
     have hf' := hf
     simp only [Act.formedIn, Bool.and_eq_true] at hf'
@@ -1054,63 +1047,7 @@ theorem through_edit_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuatio
   exact ⟨_, W.covers laws hw hcu hrooted hput hsame hattr hapart htyped,
     output_of hw W.wf W.rooted.adds.nodes hn W.new⟩
 
-theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {ref ver : String} {place : SPath}
-    {w : WriteKind} (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
-    (hf : (Act.through ref place w ver).formedIn st = true)
-    (hact : ActTaken σ st v a a' (.through ref place w ver)) :
-    ∃ u, CoversUnder σ (st.perform (.through ref place w ver)) a' u ∧
-      ActOutput st (.through ref place w ver) v u := by
-  obtain ⟨t, p, c, _, hsel, hone, _, hp, hg, hput, hsame, hattr, hapart, htyped, _⟩ := hact
-  exact through_edit_covers laws hw hc hf hsel hone hp hg hput hsame hattr hapart htyped
-
-theorem finish_covers {st : State σ} {a b : ArrivalAt σ} {v : SValuation} {s : ExchangeOrigin.Site σ}
-    (laws : StateLaws σ) (wf : st.WellFormed = true) (cover : CoversUnder σ st a v)
-    (formed : s.last.formedIn st = true) (write : ExchangeOrigin.SecondWrite s st v a b) :
-    ∃ u, CoversUnder σ (st.perform s.last) b u ∧ ActOutput st s.last v u := by
-  obtain ⟨t, only, address, attributed, apart⟩ := write.address
-  have mem : t ∈ (st.targetsOf st.nodes.length s.ref).filter (RefTarget.selected v (evalAll σ v st)) := by
-    rw [only]
-    exact List.mem_singleton.2 rfl
-  exact through_edit_covers (ref := s.ref) (place := s.right.path) (ver := s.name ++ " second written")
-    (w := .value (s.name ++ " operand 0")) laws wf cover formed (List.mem_filter.mp mem).2 only address
-    write.saved write.put write.kept attributed apart write.store
-
 end Writes
-
-/-- Keep the output witness of this exact suffix, including the additional
-content required by a known result. -/
-theorem finish_input {σ : StateSetting} {s : ExchangeOrigin.Site σ} {a b : ExchangeOrigin.Cut σ} {v : SValuation}
-    (laws : StateLaws σ) (wf : a.st.WellFormed = true) (formed : s.last.formedIn a.st = true)
-    (step : ExchangeOrigin.Runs a [.finish s] b) (input : a.admits v)
-    (cover : CoversUnder σ a.st a.arrival v) :
-    ∃ u, b.admits u ∧ CoversUnder σ (a.st.perform s.last) b.arrival u ∧ KeepsInputs a.st v u ∧
-      b.arrival.entry = a.arrival.entry ∧ ConstantsKept σ.toRelSetting a.arrival.store b.arrival.store := by
-  cases step with
-  | cons _ output prepare tail =>
-    cases tail
-    obtain ⟨batch, fresh, write, _⟩ := prepare v input cover
-    simp only [ExchangeOrigin.Instruction.taken] at write
-    obtain ⟨u, after, change⟩ := Writes.finish_covers laws wf (coversUnder_supply batch fresh cover) formed write
-    refine ⟨u, ?_, after, ?_, write.kept.1, write.kept.2.2.2⟩
-    · rw [output]
-      exact ⟨v, batch, input, cover, fresh, write, change⟩
-    intro n hn
-    have same := change.1 n hn
-    rw [evalAll_supply v a.st batch fresh] at same
-    exact same
-  | known x h _ output value prepare tail =>
-    cases tail
-    obtain ⟨batch, fresh, write, known⟩ := prepare v input cover
-    simp only [ExchangeOrigin.Instruction.taken] at write
-    obtain ⟨u, after, change⟩ := Writes.finish_covers laws wf (coversUnder_supply batch fresh cover) formed write
-    refine ⟨u, ?_, after, ?_, write.kept.1, write.kept.2.2.2⟩
-    · rw [output]
-      exact ⟨⟨v, batch, input, cover, fresh, write, change⟩, (change.2 x value).symm.trans known⟩
-    intro n hn
-    have same := change.1 n hn
-    rw [evalAll_supply v a.st batch fresh] at same
-    exact same
-
 end StateProof
 
 /-- A write to a place of a root, direct or through a reference, keeps the

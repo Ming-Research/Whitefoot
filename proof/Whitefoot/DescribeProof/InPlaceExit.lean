@@ -126,8 +126,9 @@ theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
     omega
   obtain ⟨_, a1, args, given⟩ := walks.calls.calls described s f strand h.ready h.at_ q before info after
     st inputs into h.state h.walked store events (.ret rs) row rfl
+  obtain ⟨a1, args, unmarked, given⟩ := FormsProof.arguments_unmarked given rfl
   have at_ : ArgumentsAt R src m prior s f q before info after st inputs a1 args :=
-    ⟨into, h.state, h.walked, given.1, given.2.1, given.2.2.1, given.2.2.2.1, h.started⟩
+    ⟨into, h.state, h.walked, given.1, given.2.1, given.2.2.1, given.2.2.2.1, h.started, unmarked⟩
   obtain ⟨own, r, targs, ws, op, valid, ran, each⟩ := given.2.2.2.2.2
   obtain ⟨listed, owed⟩ := continuation_given pr.accepts pr.reads into five
   obtain ⟨refs, params, result, kept, held, post⟩ :=
@@ -434,7 +435,7 @@ theorem direct_leaves {σ : StateSetting} {S : State σ} {b : ArrivalAt σ} (gon
     obtain ⟨out, rest⟩ := ih (S := S.leave x) (fun y mem =>
       List.all_eq_true.2 fun r hr => List.all_eq_true.1 (each y (List.mem_cons_of_mem _ mem))
         r (mem_leave.1 hr).1) (FromAct S (.leave x) b b prior)
-    refine ⟨out, .cons _ _ _ b b b prior out ?_ rest⟩
+    refine ⟨out, .cons _ _ _ b b b prior out (permit := .ordinary trivial) ?_ rest⟩
     refine fun v _ _ => ⟨[], fun _ _ => rfl, rfl, fun n mem absent => ?_, each x List.mem_cons_self⟩
     have known : S.has n.name = true := has_of_mem (show n ∈ S.nodes from mem)
     rw [known] at absent

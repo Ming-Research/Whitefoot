@@ -228,7 +228,7 @@ theorem cover_places {st : State σ} {v : SValuation} {a b : ArrivalAt σ} (plac
     y ∈ coverPlaces σ st v b ↔ y ∈ coverPlaces σ st v a := by
   rw [cover_mem, cover_mem, place]
 
-theorem aliveWith_settled {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
+theorem aliveWith_settled {st : State σ} {v : SValuation} {a b : ArrivalAt σ} (unmarked : b.saved = none)
     (entry : b.entry = a.entry) (place : b.place = a.place) (same : Shared (coverPlaces σ st v a) a.store b.store)
     (valid : ∀ r ver p, (r, ver) ∈ st.roots → referentBinding r = none → a.place r = some p →
       σ.refValid b.history p.root = true → σ.refValid a.history p.root = true)
@@ -244,7 +244,7 @@ theorem aliveWith_settled {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
     fun r ver d p h ty mem formal entered at_ still captured typed x hx => ?_, fun r ver p mem at_ still => ?_, al.refers,
     al.clean, al.plain, al.own, fun r ver t r' ver' p p' mem formal typed ref mem' formal' at_ at' =>
       al.apart r ver t r' ver' p p' mem formal typed ref mem' formal' (by rw [← place]; exact at_) (by rw [← place]; exact at'),
-    al.filled⟩
+    al.filled, fun _ _ eq => by rw [unmarked] at eq; cases eq⟩
   · obtain ⟨y, mem, over⟩ := al.inside x tx one
     exact ⟨y, (cover_places place).2 mem, over⟩
   · rw [place] at at_
@@ -257,12 +257,12 @@ theorem aliveWith_settled {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
     | some x => exact clean r ver mem (by rw [referent]; rfl)
     | none => exact move r ver p mem at_ still (al.held r ver p mem at_ (valid r ver p mem referent at_ still))
 
-theorem alive_settled {st : State σ} {v : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ st b v)
+theorem alive_settled {st : State σ} {v : SValuation} {a b : ArrivalAt σ} (unmarked : b.saved = none) (cover : CoversUnder σ st b v)
     (entry : b.entry = a.entry) (place : b.place = a.place) (same : Shared (coverPlaces σ st v a) a.store b.store)
     (valid : ∀ r ver p, (r, ver) ∈ st.roots → referentBinding r = none → a.place r = some p →
       σ.refValid b.history p.root = true → σ.refValid a.history p.root = true)
     {A : Place → σ.Ty → Prop} (al : Alive σ st v a A) : Alive σ st v b A := by
-  refine aliveWith_settled entry place same valid al ?_ ?_
+  refine aliveWith_settled unmarked entry place same valid al ?_ ?_
   · intro r ver mem referent h t ty _ typed ref known
     rw [al.clean r ver t mem (.inr referent) typed (by rw [ref]; rfl)] at known
     cases known

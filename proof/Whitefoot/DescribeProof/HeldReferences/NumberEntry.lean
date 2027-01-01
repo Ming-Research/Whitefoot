@@ -22,7 +22,7 @@ def EntryTables (sig : EntrySig σ) (a : ArrivalAt σ) (A : Place → σ.Ty → 
     Wordlike σ a.store A (base.below [Layout.lengths])
 
 theorem entry_tables {sig : EntrySig σ} {v : SValuation} {a : ArrivalAt σ}
-    (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
+    (laws : StateLaws σ) (unmarked : a.saved = none) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (stateAtEntry σ sig).readMeasures a v)
     (located : WaysKept.ArgumentsLocated σ sig a)
     (own : ∀ p ∈ sig.params, referentBinding p.1 = none) (separate : FormalsApart.Separate (entryRoots σ sig) a) :
@@ -31,7 +31,7 @@ theorem entry_tables {sig : EntrySig σ} {v : SValuation} {a : ArrivalAt σ}
   obtain ⟨⟨T, roots, given, ranges⟩, _⟩ := located
   have like := entry_state laws ha.1
   have initial := entry_cover laws ha.1 like cover
-  have al := entry_alive_at laws beside ha initial args own separate T roots given
+  have al := entry_alive_at laws unmarked beside ha initial args own separate T roots given
   have selected : AliveNumbers (entryRoots σ sig) v a (EntryPlaces σ sig a v T) := by
     refine { al with held := fun r ver p mem hp valid => .inl ⟨al.held r ver p mem hp valid, ?_⟩ }
     intro m es ks t ty value typed ref known tg among
@@ -106,7 +106,10 @@ theorem numberEntry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {pe
   have own : ∀ x ∈ sig.params, referentBinding x.1 = none := fun x mem =>
     (FormsProof.params_own know.reads hg x.1 (by rw [← names]; exact List.mem_map_of_mem mem)).1
   obtain ⟨_, types⟩ := h.places
-  refine entry_tables know.laws types.apart arrival cover (WaysKept.enters_located h free ex noTail into arrival begins) own ?_
+  have unmarked : a.saved = none := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, rfl, _⟩ := begins
+    rfl
+  refine entry_tables know.laws unmarked types.apart arrival cover (WaysKept.enters_located h free ex noTail into arrival begins) own ?_
   obtain ⟨place, outside⟩ := begins_outside h free noTail ex begins
   exact FormalsApart.entry_separate arrival place outside own
 

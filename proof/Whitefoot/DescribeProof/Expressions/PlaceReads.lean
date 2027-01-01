@@ -172,9 +172,10 @@ of reading establish the result for every output of that act. -/
 theorem each_taken {a : ArrivalAt σ} {prior P : SValuation → Prop}
     (each : ∀ v, prior v → CoversUnder σ st a v →
       ActsTaken σ st [act] a a (fun u => u = v) (FromAct st act a a (fun u => u = v)) ∧
-      ∀ w, FromAct st act a a (fun u => u = v) w → P w) :
+      ∀ w, FromAct st act a a (fun u => u = v) w → P w)
+    (permit : ExchangeOrigin.Permit st act a a prior) :
     ∃ last, ActsTaken σ st [act] a a prior last ∧ ∀ w, last w → P w := by
-  refine ⟨_, taken_one fun v holds covers => prepare_one (each v holds covers).1 v rfl covers, ?_⟩
+  refine ⟨_, taken_one (fun v holds covers => prepare_one (each v holds covers).1 v rfl covers) permit, ?_⟩
   rintro w ⟨v, batch, holds, covers, more⟩
   exact (each v holds covers).2 w ⟨v, batch, rfl, covers, more⟩
 
@@ -361,6 +362,7 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
         cases through'
         exact (facts.number cut ref w through empty use v holds covers n).2
     obtain ⟨last, taken', content⟩ := each_taken (act := act) (prior := out)
+      (permit := .ordinary (ExchangeOrigin.reading_ordinary reading _ _ _))
       (P := fun w => contentIn (evalAll (R.setting src) w ((st.applyAll as).perform act))
         (((st.applyAll as).perform act).canon x) = some (.owned u)) fun v holds covers => by
         rcases ways v holds covers with named | number
@@ -378,7 +380,7 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
     · exact FormsProof.number_fits prem.laws well reading formed root empty through (fits ref through).2
   | none =>
     obtain ⟨taken', named⟩ := named_after (st := st.applyAll as) (act := act) (name := x) (a := c) (prior := out)
-      (h := h) fun v ⟨u, holds, before, _⟩ covers => by
+      (h := h) (permit := .ordinary (ExchangeOrigin.reading_ordinary reading _ _ _)) fun v ⟨u, holds, before, _⟩ covers => by
         obtain ⟨none_, r, root, path, place⟩ :=
           facts.whole prem.laws cut use holds before (value u holds before).1 there value_
         obtain ⟨own, _, at_place⟩ := root_ordinary given found edge_ placed taken none_ root

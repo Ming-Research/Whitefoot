@@ -192,7 +192,7 @@ structure WriteRules (tr : Tracking σ) : Prop where
     CoversUnder σ S a u → b.entry = a.entry →
     (∀ r x t, S.rootVer r = some x → S.tyOf x = some t → ∃ z, T.rootVer r = some z ∧ T.tyOf z = some t) →
     Aligned σ a.store A → Reached σ a.store A p tp → a.store.put p y = some b.store → (y = none → k = .consumed) →
-    ∀ x, S.has x = true → ((∀ h, contentIn (evalAll σ u S) x = some h → h.endedBy (k.event p) = false) ∨
+    ∀ x, S.has x = true → ((∀ h, contentIn (evalAll σ u S) x = some h → Spares p y (some h)) ∨
       (∀ h, contentIn (evalAll σ u S) x = some h → ∀ z, z ∈ anchors h ∨ z ∈ heldPlaces h → z.root ≠ p.root)) →
       tr S u a.store A x → tr T w b.store (Spared p A) x
 
@@ -208,7 +208,7 @@ theorem write_ordinary (laws : StateLaws σ) : WriteRules (σ := σ) (Tracked σ
   · intro S T u w a b A p tp y k wf well sub formal keeps took place _ entry types al led put gone x has spare
     refine (carried_put laws wf well sub formal keeps took place entry types al led put).tracked x has ?_
     intro h eq
-    exact spare.elim (fun ev => spares_of_event gone (ev h eq)) (fun away => spares_apart (away h eq))
+    exact spare.elim (fun sp => sp h eq) (fun away => spares_apart (away h eq))
 
 theorem aliveWith_write {tr : Tracking σ} (rules : WriteRules tr) (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {root ver : String} {place : SPath}
     {wk : WriteKind} (formed : (Act.write root place wk ver).formedIn S = true) (known_ : wk ≠ .effect)
@@ -220,7 +220,7 @@ theorem aliveWith_write {tr : Tracking σ} (rules : WriteRules tr) (laws : State
     ∃ B, AfterWith tr S u a A (.write root place wk ver) w b B := by
   have wf := wellFormed_iff.1 wS
   have wT := (perform_addsWF laws wf _ formed).2
-  obtain ⟨p, c, valid, under, gives, put, same, attributed, apart, typed, hist, alike, _⟩ := taken
+  obtain ⟨p, c, valid, under, gives, put, same, attributed, apart, typed, hist, alike, _, saved⟩ := taken
   obtain ⟨tp, led⟩ := write_led wS al cover formed valid under attributed alike
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed
@@ -280,8 +280,8 @@ theorem aliveWith_write {tr : Tracking σ} (rules : WriteRules tr) (laws : State
         exact hty⟩
   have move := rules.move wS wT.wellFormed sub formals output.1 took places cover same.1 types al.aligned led put gone
   refine ⟨Spared p A, aliveWith_put laws wS wT.wellFormed sub formals output.1 took places cover same al types led put apart
-    gone hist ?_ ?_ ?_ (fun _ => rules.ordinary) (fun x has keep => move x has (.inl keep)),
-    fun x has kept => move x has (.inl fun h content => kept h content _ ends)⟩
+    gone hist ?_ ?_ ?_ (fun _ => rules.ordinary) (fun x has keep => move x has (.inl keep)) saved.1,
+    fun x has kept => move x has (.inl fun h content => spares_of_event gone (kept h content _ ends))⟩
   · intro x here has
     by_cases eq : x = root
     · subst eq
@@ -458,14 +458,14 @@ theorem aliveWith_through {tr : Tracking σ} (rules : WriteRules tr) (laws : Sta
     (output : ActOutput S (.through ref place wk ver) u w)
     (coverT : CoversUnder σ (S.perform (.through ref place wk ver)) b w) :
     (∀ t p, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected u (evalAll σ u S)) = [t] →
-      referenceValid S a u ref = true → TemporaryResolves σ S u a ref → S.placesKnown ref = true →
+      (referenceValid S a u ref = true ∨ SavedTarget S a u ref) → TemporaryResolves σ S u a ref → S.placesKnown ref = true →
       throughPlace σ S u a.store ref t place = some p → attributedWrite S a t.root p true = true →
       ∃ tp, Reached σ a.store A p tp) →
     ∃ B, AfterWith tr S u a A (.through ref place wk ver) w b B := by
   intro path
   have wf := wellFormed_iff.1 wS
   have wT := (perform_addsWF laws wf _ formed).2.wellFormed
-  obtain ⟨t, p, c, among, _, one, valid, under, gives, put, same, attributed, apart, typed, hist, resolves, _⟩ := taken
+  obtain ⟨t, p, c, among, _, one, valid, under, gives, put, same, attributed, apart, typed, hist, resolves, _, saved⟩ := taken
   have F := through_formed wf formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, _⟩, _⟩, _⟩, knownRef⟩ := formed
@@ -500,8 +500,8 @@ theorem aliveWith_through {tr : Tracking σ} (rules : WriteRules tr) (laws : Sta
     exact ⟨n, here, typeO.trans hty⟩
   have move := rules.move wS wT sub formals output.1 took places cover same.1 types al.aligned led put gone
   refine ⟨Spared p A, aliveWith_put laws wS wT sub formals output.1 took places cover same al types led put apart gone hist
-    ?_ ?_ ?_ (fun _ => rules.ordinary) (fun x has keep => move x has (.inl keep)),
-    fun x has kept => move x has (.inl fun h content => kept h content _ ends)⟩
+    ?_ ?_ ?_ (fun _ => rules.ordinary) (fun x has keep => move x has (.inl keep)) saved.1,
+    fun x has kept => move x has (.inl fun h content => spares_of_event gone (kept h content _ ends))⟩
   · intro x here has
     obtain ⟨o, rootO, _, rfl | new⟩ := P.ver x _ here
     · exact rootO
@@ -535,7 +535,7 @@ theorem alive_through (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
   have writes := through_writable formed one
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
-  exact through_led laws wS cover al (has_of_isVal h1) valid resolves knownRef one under writes attributed
+  exact through_led laws wS cover al (has_of_isVal h1) resolves knownRef valid one under writes attributed
 
 end HeldReferences
 end DescribeProof

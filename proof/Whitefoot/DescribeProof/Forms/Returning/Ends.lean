@@ -130,7 +130,7 @@ theorem ends_at (h : Here R src m prior s f strand fn s0 st0 inputs) (laws : Sta
   obtain ⟨entry, _, place⟩ := acts_keep laws taken h.wellFormed formed h.admits
   have step : SymStep (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs y.point a
       out := .step _ _ acts st0 _ _ _ _ into h.state taken
-  have run : R.Run src y.point a out := SymRun.step _ _ acts st0 _ _ _ _ into h.state (traced_run h.walked.traced) taken.edge
+  have run : R.Run src y.point a out := SymRun.step _ _ acts st0 _ _ _ _ into h.state (traced_run h.walked.traced) taken
   refine ⟨y, there, at_, a, out, .inl (.along _ _ _ _ _ _ _ h.walked.traced step run),
     ⟨entry, fun start sig begins same x param => ?_⟩, fun st state v holds covers => ?_⟩
   · obtain ⟨off, rest⟩ := kept start sig begins same x param

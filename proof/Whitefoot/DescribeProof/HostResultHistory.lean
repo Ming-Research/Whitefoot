@@ -145,7 +145,7 @@ theorem result_arrival {R : Reader} {src : SourceProgram} {env : Env} {start : E
     (put : after.put dest (some result.held) = some m.store)
     (initially : ArgumentStoresAgree a1.store store events (.host fn args waits dest writes next))
     (writable : ∀ c, dest.root ≠ .constant c) :
-    ∃ b : ArrivalAt (R.setting src), a2.sameBut b ∧ b.history = R.history src m.trace ∧
+    ∃ b : ArrivalAt (R.setting src), a2.sameBut b ∧ b.saved = none ∧ b.history = R.history src m.trace ∧
       SameOn (Readable id s strand.holding) b.store m.store ∧
       a2.store.put dest (some result.held) = some b.store ∧
       historyAfter (callContinuation (R.setting src) (st.applyAll pre) info) a2 b dest
@@ -164,8 +164,8 @@ theorem result_arrival {R : Reader} {src : SourceProgram} {env : Env} {start : E
     cases root : dest.root with
     | constant c => exact absurd root (writable c)
     | _ => rfl
-  let b : ArrivalAt (R.setting src) := { a2 with store := u, history := R.history src m.trace }
-  refine ⟨b, ⟨rfl, rfl, rfl, OwnWriteTaken.kept_constants saved constant⟩, rfl, same, saved, ?_⟩
+  let b : ArrivalAt (R.setting src) := { a2 with store := u, history := R.history src m.trace, saved := none }
+  refine ⟨b, ⟨rfl, rfl, rfl, OwnWriteTaken.kept_constants saved constant⟩, rfl, rfl, same, saved, ?_⟩
   rw [owned]
   refine delivery.history_at h.validity kept.history rfl refs (fun _ => mine) ?_ v
   intro r _ held _ last valid q mem

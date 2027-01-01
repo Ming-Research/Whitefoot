@@ -54,8 +54,8 @@ theorem exchange_first_reached (laws : StateLaws σ) (wf : S.WellFormed = true)
     rw [throughPlace_supply fresh,place] at found
     cases found
     obtain ⟨_,_,_,_,typed,_⟩ := HeldReferences.through_parts place
-    exact number_through_led laws wf cv alive (has_of_tyOf typed) valid resolves
-      (placesKnown_act (path := l.path) rfl formed) only place (through_writable formed only) attr
+    exact number_through_led laws wf cv alive (has_of_tyOf typed) resolves
+      (placesKnown_act (path := l.path) rfl formed) (.inl valid) only place (through_writable formed only) attr
   · obtain ⟨name,at_,rfl⟩ := Option.map_eq_some_iff.1 made
     obtain ⟨z,_,valid,found,_,_,_,attr,_,_,_,alike,_⟩ := step
     rw [placeUnder_supply fresh,(dest.1 name at_).1] at found

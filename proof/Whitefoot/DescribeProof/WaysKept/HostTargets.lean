@@ -201,7 +201,7 @@ theorem host_present (h : DescribePremises w permits src env start received)
       (call_operands h.reads into) ⟨v, admits, covers⟩ mem place holds
       (held_targets (h := held) (List.mem_append_left _ hz)) valid1).1
   have still : refValid last.trace (.binding act root) = true := by
-    rw [← (h.validity last.trace _).1, ← leaves.1]
+    rw [← (h.validity last.trace _).1, ← leaves.1.1]
     exact valid2
   refine returned_present (wellFormed_iff.mp well) (ClauseReads.continuation_formed know.formed into state)
     returned arguments (leaves.2 _ _ _ _ into state v admits covers) ?_ present

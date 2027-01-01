@@ -33,11 +33,12 @@ contents of one that covers it too, takes it, and its name stands for the value
 after it. -/
 theorem named_covering {st : State σ} {act : Act σ} {name : String} {a : ArrivalAt σ} {prior : SValuation → Prop}
     {h : Held} (named : ∀ v, (∃ u, prior u ∧ CoversUnder σ st a u ∧ KeepsInputs st u v) → CoversUnder σ st a v →
-      Named st act name a v h) :
+      Named st act name a v h)
+    (permit : ExchangeOrigin.Permit st act a a prior := by exact .ordinary trivial) :
     ActsTaken σ st [act] a a prior (FromAct st act a a prior) ∧
       ∀ w, FromAct st act a a prior w →
         contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some h := by
-  obtain ⟨taken, says⟩ := named_after named
+  obtain ⟨taken, says⟩ := named_after named permit
   exact ⟨taken, fun w holds => (says w holds).1⟩
 
 /-- The version of a root whose whole read is formed. -/

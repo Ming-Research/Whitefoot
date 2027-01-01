@@ -608,22 +608,14 @@ theorem follows_write (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : Co
   obtain ⟨_, _, _, _, W⟩ := write_wrote laws hw hcu formed he hpl hp hg (fun e => absurd e known) hput
   exact follows_wrote laws W hw hcu rooted hput hattr beside after (versionsFollow_val he before)
 
-private theorem follows_edit (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
+theorem follows_through (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
     (formed : (Act.through ref place w ver).formedIn st = true) (known : w ≠ .effect)
-    {t : RefTarget} {p : Place} {c : Option Held}
-    (hone : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
-    (hp : throughPlace σ st v a.store ref t place = some p)
-    (hg : WriteGives st (evalAll σ v st) c w) (hput : a.store.put p c = some a'.store)
-    (hsame : a.sameBut a') (hattr : attributedWrite st a t.root p true = true)
-    (keeps : KeepsInputs st v u)
+    (taken : ActTaken σ st v a a' (.through ref place w ver)) (keeps : KeepsInputs st v u)
     (after : CoversUnder σ (st.perform (.through ref place w ver)) a' u)
     (beside : Beside st a)
     (before : versionsFollow σ st v a = true) :
     versionsFollow σ (st.perform (.through ref place w ver)) u a' = true := by
-  have mem : t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) := by
-    rw [hone]
-    exact List.mem_singleton.2 rfl
-  have hsel := (List.mem_filter.mp mem).2
+  obtain ⟨t, p, c, _, hsel, hone, _, hp, hg, hput, hsame, hattr, _, _, _⟩ := taken
   have he := evalAll_kept (wellFormed_iff.1 hw) keeps
   have hpl : u.place = v.place := after.2.1.trans (hsame.2.1.trans hc.2.1.symm)
   have htook : u.took = v.took := after.1.trans (hsame.2.2.1.trans hc.1.symm)
@@ -640,35 +632,6 @@ private theorem follows_edit (laws : StateLaws σ) (hw : st.WellFormed = true) (
   obtain ⟨_, _, _, _, W⟩ := through_wrote hw hcu formed hts hsel hno he hpl hholds hp hg (fun e => absurd e known) hput
   exact follows_wrote laws W hw hcu rooted hput hattr beside after
     (versionsFollow_val he before)
-
-theorem follows_through (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
-    (formed : (Act.through ref place w ver).formedIn st = true) (known : w ≠ .effect)
-    (taken : ActTaken σ st v a a' (.through ref place w ver)) (keeps : KeepsInputs st v u)
-    (after : CoversUnder σ (st.perform (.through ref place w ver)) a' u)
-    (beside : Beside st a)
-    (before : versionsFollow σ st v a = true) :
-    versionsFollow σ (st.perform (.through ref place w ver)) u a' = true := by
-  obtain ⟨t, p, c, _, _, hone, _, hp, hg, hput, hsame, hattr, _, _, _⟩ := taken
-  exact follows_edit laws hw hc formed known hone hp hg hput hsame hattr keeps after beside before
-
-/-- The pending write updates the referent versions using the selected
-target in the intermediate store. The predecessor of a known output
-is extracted under the very same cut as for an ordinary output. -/
-theorem follows_finish {s : ExchangeOrigin.Site σ} {mid out} (pending : ExchangeOrigin.Pending s mid out)
-    {last : ExchangeOrigin.Cut σ} (laws : StateLaws σ) (wf : pending.cut.st.WellFormed = true)
-    (formed : s.last.formedIn pending.cut.st = true) (beside : Beside pending.cut.st mid)
-    (run : ExchangeOrigin.Runs pending.cut [.finish s] last)
-    (before : ∀ z, out z → CoversUnder σ pending.cut.st mid z → versionsFollow σ pending.cut.st z mid = true)
-    (input : last.admits u) (after : CoversUnder σ (pending.cut.st.perform s.last) last.arrival u) :
-    versionsFollow σ (pending.cut.st.perform s.last) u last.arrival = true := by
-  obtain ⟨z, batch, hz, cover, fresh, write, output⟩ := run.from_one input
-  simp only [ExchangeOrigin.Instruction.taken] at write
-  obtain ⟨t, only, address, attributed, _⟩ := write.address
-  have supplied := coversUnder_supply batch fresh cover
-  have was := versionsFollow_val (evalAll_supply z pending.cut.st batch fresh) (before z hz cover)
-  exact follows_edit (ref := s.ref) (place := s.right.path) (ver := s.name ++ " second written")
-    (w := .value (s.name ++ " operand 0")) laws wf supplied formed (by intro bad; cases bad)
-    only address write.saved write.put write.kept attributed output.1 after beside was
 
 /-- A declared binding's place is under no referent, so the store holds at each
 what it held, and each version is as it was. -/

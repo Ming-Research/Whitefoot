@@ -299,7 +299,7 @@ theorem states_leave (reads : ReadsTrace σ hist) : ∀ (bs : List (String × Ob
     obtain ⟨h, out, taken, now, keeps⟩ := states_leave reads bs (S := S.perform (.leave root)) (a := a1)
       (gone := gone ++ [o]) (prior := FromAct S (.leave root) a a1 prior) (fun x _ => (reads _ _).1) refs1
       (fun b mem => places b (List.mem_cons_of_mem _ mem))
-    refine ⟨h, out, .cons S (.leave root) _ a a1 _ prior out (fun v _ _ => ⟨[], fun _ _ => rfl, ?_⟩) taken,
+    refine ⟨h, out, .cons S (.leave root) _ a a1 _ prior out (permit := .ordinary trivial) (fun v _ _ => ⟨[], fun _ _ => rfl, ?_⟩) taken,
       fun x mem => ?_, fun w holds => .inr ?_⟩
     · rw [supply_nil]
       refine ⟨rfl, fun x mem gone => ?_, left⟩

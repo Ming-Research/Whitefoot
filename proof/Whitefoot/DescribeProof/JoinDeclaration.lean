@@ -95,7 +95,7 @@ theorem declare_return {hist : History → σ.History} (trace : ReadsTrace σ hi
     (last : RefsLast (callContinuation σ st info) act t a) (own : ∀ y, Z (.binding act y))
     (within : ∀ r ∈ (callContinuation σ st info).roots, ∀ h, a.store.get? (Place.binding act r.1) = some h →
       refValid t (.binding act r.1) = true → ∀ q ∈ h.places, Z q.root) :
-    let b := { a with store := a.store.setRoot (.binding act root) (some (.owned value)), history := hist t' }
+    let b := { a with store := a.store.setRoot (.binding act root) (some (.owned value)), history := hist t', saved := none }
     let S := callContinuation σ st info
     let d : Act σ := .declare x root info.result ver
     let prior := FromCall st info a1 a result.held args
@@ -104,7 +104,7 @@ theorem declare_return {hist : History → σ.History} (trace : ReadsTrace σ hi
   let p := Place.binding act root
   have put : a.store.put p (some result.held) = some b.store := by rw [held]; rfl
   have alike : a.sameBut b := ⟨rfl, rfl, rfl, OwnWriteTaken.kept_constants put rfl⟩
-  refine ⟨alike, take_result laws wf formed decl typed place fresh put alike ?_⟩
+  refine ⟨alike, take_result laws wf formed decl typed place fresh put alike rfl ?_⟩
   rw [held]
   exact write.history trace history rfl last own within value
 
@@ -135,7 +135,7 @@ theorem join_declaration (accepts : R.Accepts src) (reads : R.Reads src) (known 
   let d : Act (R.setting src) := .declare x root info.result ver
   let p := Place.binding g.readAct root
   let b : ArrivalAt (R.setting src) :=
-    { a with store := made.store.setRoot p.root (some (.owned value)), history := R.history src m.trace }
+    { a with store := made.store.setRoot p.root (some (.owned value)), history := R.history src m.trace, saved := none }
   have wf := known.states _ _ at_.state
   obtain ⟨_, _, formed, decl⟩ := continuation_formed accepts reads known at_
   have decl : (Act.declare x root info.result ver : Act (R.setting src)).formedIn S = true :=

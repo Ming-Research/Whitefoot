@@ -321,7 +321,7 @@ theorem return_heads (h : DescribePremises w permits src env start received)
     have know := FormalsApart.runsKnown covered formed h.static
     obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
     have still : refValid last.trace (.binding act root) = true := by
-      rw [← (h.validity last.trace _).1, ← leaves.1]
+      rw [← (h.validity last.trace _).1, ← leaves.1.1]
       exact valid2
     intro z d above hz
     by_cases over : ∃ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store, x.2.covers d = true

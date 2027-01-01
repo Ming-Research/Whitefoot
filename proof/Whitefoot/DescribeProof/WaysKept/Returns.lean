@@ -279,7 +279,7 @@ theorem return_cases (h : DescribePremises w permits src env start received)
     obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
     exact body_heads h free ex ((List.suffix_cons now prior).trans within) row ends (a := R.reading src made earlier s g)
       rfl taken (wellFormed_iff.1 (know.states _ _ state)) acts
-      (call_operands h.reads into) admits covers returned leaves.1 (leaves.2 _ _ _ _ into state v admits covers)
+      (call_operands h.reads into) admits covers returned leaves.1.1 (leaves.2 _ _ _ _ into state v admits covers)
       mem place holds valid1 valid2 above hz
   · right
     obtain ⟨targets, typed, heads⟩ := unwritten_keeps (held := held) returned none_

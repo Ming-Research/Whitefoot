@@ -106,7 +106,7 @@ theorem take_result (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : 
     {act : ActId} (place : a.place root = some (.binding act root))
     (fresh : FreshPlacement (callContinuation σ st info) a (.binding act root))
     (put : a.store.put (.binding act root) (some result.held) = some b.store)
-    (same : a.sameBut b)
+    (same : a.sameBut b) (unmarked : b.saved = none)
     (history : historyAfter (callContinuation σ st info) a b (.binding act root) (some result.held)
       (.write (.binding act root)) = true) :
     let S := callContinuation σ st info
@@ -114,13 +114,13 @@ theorem take_result (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : 
     let prior := FromCall st info a1 a result.held args
     ActsTaken σ S [d] a b prior (FromAct S d a b prior) := by
   have after := (callContinuation_wf laws (wellFormed_iff.1 wf) formed).2.wellFormed
-  apply taken_here
+  refine taken_here ?_
   intro v from_ cover
   obtain ⟨content, stands⟩ := result_value laws wf formed typed from_
   have stored := OwnWriteTyped.declare_typed laws after decl cover (call_rooted laws wf formed)
     place content.symm stands put same.1 same.2.1 fresh
   refine ⟨Place.binding act root, by rw [same.2.1, place], ?_, same.1, same.2.2.1,
-    fun _ _ => congrFun same.2.1 _, same.2.2.2, fresh, stored, ?_, rfl, fun _ loc => Option.some.inj (place.symm.trans loc)⟩
+    fun _ _ => congrFun same.2.1 _, same.2.2.2, fresh, stored, ?_, rfl, fun _ loc => Option.some.inj (place.symm.trans loc), unmarked⟩
   · rw [content]
     exact put
   · rw [content]

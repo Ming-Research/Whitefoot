@@ -65,42 +65,42 @@ theorem onward_way (laws : StateLaws (R.setting src))
     (∀ st inputs, R.stateAt src r = some st →
       ∃ out, Arriving (R.symbolic src) (R.derives src) r [] st { a with took := edgeValuation a.took log } inputs q final out) →
     ∀ inputs, (∃ st, R.stateAt src p = some st) →
-      VersionsFollowStore (R.symbolic src) (R.derives src) p a inputs →
+      VersionsFollowStore (R.symbolic src) (R.derives src) p a inputs → a.saved = none →
       ∃ to_, R.StepWay src passes p a inputs q final to_ ∧
         VersionsFollowStore (R.symbolic src) (R.derives src) q final to_ := by
   induction on generalizing a with
   | here p =>
-    intro last inputs ⟨st, at_⟩ follow
+    intro last inputs ⟨st, at_⟩ follow clean
     obtain ⟨out, goes⟩ := last st inputs at_
-    exact ⟨out, .last _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) ends,
+    exact ⟨out, .last _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs) clean) ends,
       versions_step laws formed wf (parts _ _) at_ goes fun v given cover => follow st at_ v given cover⟩
   | invariant p x r inv pos T into state tag _ ih =>
-    intro last inputs ⟨st, at_⟩ follow
+    intro last inputs ⟨st, at_⟩ follow clean
     have goes : Arriving (R.symbolic src) (R.derives src) p [] st a inputs x a
         (FromInput (st.applyAll []) a inputs) := .invariant inv s!"invariant {pos}" into
     have followed := versions_step laws formed wf (parts _ _) at_ goes
       fun v given cover => follow st at_ v given cover
-    obtain ⟨to_, way, follows⟩ := ih valid last _ ⟨T, state⟩ followed
-    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) (valid x _) tag way, follows⟩
+    obtain ⟨to_, way, follows⟩ := ih valid last _ ⟨T, state⟩ followed clean
+    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs) clean) (valid x _) tag way, follows⟩
   | join p x r j fk ins i T into slot state tag _ ih =>
-    intro last inputs ⟨st, at_⟩ follow
+    intro last inputs ⟨st, at_⟩ follow clean
     let b := { a with took := fun y => if y == j then some i else a.took y }
     have goes : Arriving (R.symbolic src) (R.derives src) p [] st a inputs x b
         (fun w => ∃ v, inputs v ∧ CoversUnder (R.setting src) (st.applyAll []) a v ∧
           w = v.atJoin (st.applyAll []) a j i) := .join j fk ins i into slot
     have followed := versions_step laws formed wf (parts _ _) at_ goes
       fun v given cover => follow st at_ v given cover
-    obtain ⟨to_, way, follows⟩ := ih (a := b) (fun q t => valid q t) last _ ⟨T, state⟩ followed
-    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) (valid x b.took) tag way, follows⟩
+    obtain ⟨to_, way, follows⟩ := ih (a := b) (fun q t => valid q t) last _ ⟨T, state⟩ followed clean
+    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs) clean) (valid x b.took) tag way, follows⟩
   | header p x r e eacts h T into next state tag _ ih =>
-    intro last inputs ⟨st, at_⟩ follow
+    intro last inputs ⟨st, at_⟩ follow clean
     obtain ⟨est, entering⟩ := header_entered formed into state
     have goes : Arriving (R.symbolic src) (R.derives src) p [] st a inputs x a
         (FromHeader (est.applyAll eacts) (st.applyAll []) h a inputs) := .headerNext e eacts h est into next entering
     have followed := versions_step laws formed wf (parts _ _) at_ goes
       fun v given cover => follow st at_ v given cover
-    obtain ⟨to_, way, follows⟩ := ih valid last _ ⟨T, state⟩ followed
-    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) (valid x _) tag way, follows⟩
+    obtain ⟨to_, way, follows⟩ := ih valid last _ ⟨T, state⟩ followed clean
+    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs) clean) (valid x _) tag way, follows⟩
 
 /-- Where an arrival goes on from one point to another past transfers that make
 no act (`GoesOn`), those are the way of a step. The arrival at its end is the
@@ -113,19 +113,19 @@ theorem goes_way (laws : StateLaws (R.setting src))
     (valid : ∀ q (took : String → Option Nat), passes q { a with took := took }) {p : SPt} {from_ d : SourcePt}
     (goes : Formed.GoesOn (R.symbolic src) (R.derives src) p from_ d) {inputs : SValuation → Prop}
     (state : ∃ st, R.stateAt src p = some st)
-    (follow : VersionsFollowStore (R.symbolic src) (R.derives src) p a inputs) :
+    (follow : VersionsFollowStore (R.symbolic src) (R.derives src) p a inputs) (clean : a.saved = none) :
     ∃ took to_, R.StepWay src passes p a inputs (SPt.of d) { a with took := took } to_ ∧
       VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of d) { a with took := took } to_ ∧
       ∃ log, (R.symbolic src).joinOf.itinerary from_ d = some log ∧ took = edgeValuation a.took log := by
   obtain ⟨_, r, log, on, ⟨into, itinerary⟩ | ⟨j, fk, ins, i, into, input, itinerary⟩⟩ := goes
   · obtain ⟨to_, way, follows⟩ := onward_way laws formed wf parts valid (q := SPt.of d)
       (final := { a with took := edgeValuation a.took log }) (valid _ _) on
-      (fun st inputs _ => ⟨inputs, .step into⟩) inputs state follow
+      (fun st inputs _ => ⟨inputs, .step into⟩) inputs state follow clean
     exact ⟨_, to_, way, follows, log, itinerary, rfl⟩
   · let after := fun x => if x == j then some i else edgeValuation a.took log x
     obtain ⟨to_, way, follows⟩ := onward_way laws formed wf parts valid (q := SPt.of d)
       (final := { a with took := after }) (valid _ _) on
-      (fun st inputs _ => ⟨_, .join j fk ins i into input⟩) inputs state follow
+      (fun st inputs _ => ⟨_, .join j fk ins i into input⟩) inputs state follow clean
     refine ⟨after, to_, way, follows, _, itinerary, ?_⟩
     unfold edgeValuation
     rw [List.foldl_append]

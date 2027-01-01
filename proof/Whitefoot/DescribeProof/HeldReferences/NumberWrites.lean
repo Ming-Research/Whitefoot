@@ -18,7 +18,7 @@ namespace Kernel.DescribeProof.HeldReferences
 open StateProof Kernel.WaysKept
 
 variable {σ : StateSetting} {s t : Store} {p q : Place} {ks : List Place}
-  {y : Option Held} {kind : WriteKind} {st : State σ} {v : SValuation} {x : String} {ty : σ.Ty}
+  {y : Option Held} {st : State σ} {v : SValuation} {x : String} {ty : σ.Ty}
 
 theorem table_of_put {w : EntriesWord} (put : s.put p y = some t)
     (off : p.overlaps (w.map.below [Layout.lengths]) = false) :
@@ -36,13 +36,13 @@ theorem length_put {w : EntriesWord} {tg : RefTarget} (length : tg.entriesLength
     (hit : targetAt σ st v s tg (.ref w.place w.keys) ty = true)
     (laws : StateLaws σ) {A : Place → σ.Ty → Prop} (al : Aligned σ s A)
     {tp : σ.Ty} (led : Reached σ s A p tp) (edit : s.put p y = some t)
-    (gone : y = none → kind = .consumed) (kept : w.held.endedBy (kind.event p) = false)
+    (kept : Spares p y (some w.held))
     (off : p.overlaps (w.map.below [Layout.lengths]) = false)
     (base : tg.path ≠ [] → ∀ r ver u g, v.place tg.root = some r → st.rootVer tg.root = some ver →
       st.tyOf ver = some u → parentIn (evalAll σ v st) (st.projectionOf tg.root) r = some g →
       ∀ z ∈ g.typedPlaces u, z.1.covers w.place = true → Placed σ s A z) :
     targetAt σ st v t tg (.ref w.place w.keys) ty = true ∧ ReferentThere σ t ty (.ref w.place w.keys) := by
-  have spares := spares_of_event gone kept
+  have spares := kept
   exact length_kept laws (q := w.place) (ks := w.keys) (tg := tg)
     (table_of_put edit off) (by
       intro r ver u g hp hr _ ht hb m walk over
@@ -58,7 +58,7 @@ theorem length_put {w : EntriesWord} {tg : RefTarget} (length : tg.entriesLength
 theorem SelectsLength.put {w : EntriesWord} (sel : SelectsLength st v s x w.place w.keys ty)
     (laws : StateLaws σ) {A : Place → σ.Ty → Prop} (al : Aligned σ s A)
     {tp : σ.Ty} (led : Reached σ s A p tp) (edit : s.put p y = some t)
-    (gone : y = none → kind = .consumed) (kept : w.held.endedBy (kind.event p) = false)
+    (kept : Spares p y (some w.held))
     (off : p.overlaps (w.map.below [Layout.lengths]) = false)
     (base : ∀ tg, (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)) = [tg] →
       tg.path ≠ [] → ∀ r ver u g, v.place tg.root = some r → st.rootVer tg.root = some ver →
@@ -66,7 +66,7 @@ theorem SelectsLength.put {w : EntriesWord} (sel : SelectsLength st v s x w.plac
       ∀ z ∈ g.typedPlaces u, z.1.covers w.place = true → Placed σ s A z) :
     SelectsLength st v t x w.place w.keys ty ∧ ReferentThere σ t ty w.held := by
   obtain ⟨tg, one, length, other, hit⟩ := sel
-  have now := length_put length other hit laws al led edit gone kept off (base tg one)
+  have now := length_put length other hit laws al led edit kept off (base tg one)
   exact ⟨⟨tg, one, length, other, now.1⟩, now.2⟩
 
 /-- For a live number the only extra separation to check is below
@@ -86,16 +86,15 @@ theorem table_apart {w : EntriesWord} (spared : Spares p y (some w.held))
 
 theorem LocalLength.put {A : Place → σ.Ty → Prop} {tg : RefTarget} {h : Held}
     (was : LocalLength σ st v s A tg h ty) (laws : StateLaws σ) (al : Aligned σ s A) {tp : σ.Ty}
-    (led : Reached σ s A p tp) (edit : s.put p y = some t) (gone : y = none → kind = .consumed)
-    (kept : h.endedBy (kind.event p) = false) : LocalLength σ st v t (Spared p A) tg h ty := by
+    (led : Reached σ s A p tp) (edit : s.put p y = some t) (kept : Spares p y (some h)) : LocalLength σ st v t (Spared p A) tg h ty := by
   obtain ⟨q, ks, rfl⟩ := was.ref
   obtain ⟨_, w, eq, _⟩ := length_word laws was.mark was.other was.hit
   obtain ⟨rfl, rfl⟩ := Held.ref.inj eq
   have beside := was.table w rfl
-  have spares := spares_of_event gone kept
+  have spares := kept
   have off := table_apart (w := w) spares (beside p tp led)
   obtain ⟨l, none_, settled⟩ := was.saved
-  refine ⟨was.mark, was.other, (length_put was.mark was.other was.hit laws al led edit gone kept off ?_).1,
+  refine ⟨was.mark, was.other, (length_put was.mark was.other was.hit laws al led edit kept off ?_).1,
     was.outside, was.recorded, fun z eq => ?_, l, none_, settled_put laws al led edit spares settled⟩
   · exact fun ne r ver u g hp hr ht hb z hz over =>
       settled.base ne r ver u g hp hr ht hb z hz ⟨w.place, List.mem_cons_self, over⟩
@@ -127,14 +126,14 @@ theorem LocalLength.put_outside {A : Place → σ.Ty → Prop} {tg : RefTarget} 
 
 theorem TracksEither.put {A : Place → σ.Ty → Prop} (was : TracksEither st v s A x)
     (laws : StateLaws σ) (al : Aligned σ s A) {tp : σ.Ty} (led : Reached σ s A p tp)
-    (edit : s.put p y = some t) (gone : y = none → kind = .consumed)
-    (kept : ∀ h, contentIn (evalAll σ v st) x = some h → h.endedBy (kind.event p) = false)
+    (edit : s.put p y = some t) 
+    (kept : ∀ h, contentIn (evalAll σ v st) x = some h → Spares p y (some h))
     : TracksEither st v t (Spared p A) x := by
   rcases was with ⟨ordinary, runs⟩ | ⟨addr, keys, value, number⟩ | here
-  · exact .inl ⟨tracked_put laws al led edit (fun h eq => spares_of_event gone (kept h eq)) ordinary,
-      runs.change fun m es ks eq _ _ _ _ _ safe => safe.put edit ((spares_of_event gone (kept _ eq)).run _ _ _ rfl)⟩
+  · exact .inl ⟨tracked_put laws al led edit kept ordinary,
+      runs.change fun m es ks eq _ _ _ _ _ safe => safe.put edit ((kept _ eq).run _ _ _ rfl)⟩
   rotate_left
-  · exact .inr (.inr (here.map fun _ h _ content was => was.put laws al led edit gone (kept h content)))
+  · exact .inr (.inr (here.map fun _ h _ content was => was.put laws al led edit (kept h content)))
   refine .inr (.inl ⟨addr, keys, value, fun u ty typed ref known => ?_⟩)
   obtain ⟨sel, counted⟩ := number u ty typed ref known
   have word : ∃ w : EntriesWord, w.held = .ref addr keys := by
@@ -148,8 +147,8 @@ theorem TracksEither.put {A : Place → σ.Ty → Prop} (was : TracksEither st v
   have beside := info.2 w rfl
   have below := beside p tp led
   have survives := kept w.held value
-  have off := table_apart (w := w) (spares_of_event gone survives) below
-  refine ⟨(sel.put (w := w) laws al led edit gone survives
+  have off := table_apart (w := w) survives below
+  refine ⟨(sel.put (w := w) laws al led edit survives
     off ?_).1, fun other mem => ⟨(counted other mem).1, fun z eq => ?_⟩⟩
   · intro other same ne
     exact (ne (counted other (by rw [same]; exact List.mem_cons_self)).1.1).elim
@@ -174,12 +173,12 @@ theorem aliveNumbers_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellForm
     (roots : ∀ r ver, (r, ver) ∈ T.roots → ((r, ver) ∈ S.roots ∧ r ≠ written) ∨
       (S.has ver = false ∧ (∃ old, (r, old) ∈ S.roots ∧ S.tyOf old = T.tyOf ver) ∧
         BoundWith σ T w (TracksEither T w b.store (Spared p A)) r ver))
-    :
+    (saved : savedAfter S a b p y = true) :
     AliveNumbers T w b (Spared p A) := by
   refine aliveWith_put laws wS wT sub formals keeps took place cover same al types led put apart gone hist
-    entries stay roots (fun _ => Inactive.either) ?_
+    entries stay roots (fun _ => Inactive.either) ?_ saved
   intro x has kept was
-  exact (was.put laws al.aligned led put gone kept).extend wS wT sub formals keeps took
+  exact (was.put laws al.aligned led put kept).extend wS wT sub formals keeps took
     (fun _ _ => by rw [place]) has (fun tg _ _ _ _ => types tg.root)
 
 

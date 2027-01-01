@@ -106,16 +106,34 @@ theorem number_reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.We
     · exact .inl ⟨y.1, y.2, up, ledFrom_self _ _ _⟩
     · exact .inr ⟨word.beside, (settled.word y mem word.beside).readOnly writes⟩
 
+theorem saved_number_spots {st : State σ} (wf : st.WellFormed = true) {v : SValuation} {a : ArrivalAt σ}
+    {A : Place → σ.Ty → Prop} (al : AliveNumbers st v a A) {ref : String} (has : st.has (st.canon ref) = true)
+    (saved : SavedTarget st a v ref) (known : st.placesKnown ref = true) {t : RefTarget}
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) {h : Held}
+    {tr ty : σ.Ty} (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
+    (typed : st.tyOf (st.canon ref) = some tr) (ref' : σ.referent tr = some ty) (writes : t.writable = true) :
+    ∀ y ∈ h.typedPlaces ty, Reached σ a.store A y.1 y.2 ∨ (Wordlike σ a.store A y.1 ∧ ReadOnly st t.root) := by
+  have track : TracksEither st v a.store A (st.canon ref) :=
+    savedTarget_tracked al saved fun _ _ was targets known types content => was.copy targets known types content
+  refine tracked_spots wf has (track.ordinary fun tg eq => ?_) known one content typed ref' writes
+  rw [targetsOf_canon _ (canon_of_has wf has), one] at eq
+  cases eq
+  exact writable_ordinary writes
+
 theorem number_through_led (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {v : SValuation} {a : ArrivalAt σ}
     (cover : CoversUnder σ st a v) {A : Place → σ.Ty → Prop} (al : AliveNumbers st v a A) {ref : String}
-    (has : st.has (st.canon ref) = true) (valid : referenceValid st a v ref = true)
+    (has : st.has (st.canon ref) = true)
     (resolves : TemporaryResolves σ st v a ref) (known : st.placesKnown ref = true) {t : RefTarget}
+    (valid : referenceValid st a v ref = true ∨ SavedTarget st a v ref)
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) {place : SPath}
     {p : Place} (at_ : throughPlace σ st v a.store ref t place = some p)
     (writes : t.writable = true) (attributed : attributedWrite st a t.root p true = true) : ∃ tp, Reached σ a.store A p tp := by
   obtain ⟨h, tr, ty, content, typed, ref', sel⟩ := through_parts at_
   obtain ⟨y, mem, el, way⟩ := source_led sel
-  rcases number_reference_spots laws wf cover al has valid resolves known one content typed ref' writes y mem with
+  have spots := valid.elim
+    (fun valid => number_reference_spots laws wf cover al has valid resolves known one content typed ref' writes)
+    fun saved => saved_number_spots wf al has saved known one content typed ref' writes
+  rcases spots y mem with
     ⟨u, tu, spot, way'⟩ | ⟨_, only⟩
   · exact ⟨el, u, tu, spot, ledFrom_trans way' way⟩
   · rw [readOnly_attributes only] at attributed
@@ -132,6 +150,6 @@ theorem number_through (laws : StateLaws σ) {S : State σ} {ref ver : String} {
   have writes := through_writable formed one
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
-  exact number_through_led laws wf cover al (has_of_isVal h1) valid resolves known one under writes attributed
+  exact number_through_led laws wf cover al (has_of_isVal h1) resolves known valid one under writes attributed
 
 end Kernel.DescribeProof.HeldReferences

@@ -257,7 +257,7 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
       rw [supply_nil]
       exact binding_taken laws well2 bind covers rooted2 (p := Place.binding act binder) (h := .ref p [])
         (show (if binder = referentName binder then some p else a.place binder) = _ from (ite_eq_right ne).trans at_binder)
-        (content v holds) refType rfl rfl free put rfl rfl rfl (after b rfl)⟩
+        (content v holds) refType rfl rfl free put rfl rfl rfl rfl (after b rfl)⟩
   refine ⟨b, _, entered.append (opened.append bound_), ?_, rfl, rfl, fun _ => rfl,
     declare_rooted bind rooted2, fun i => referents_along laws well all (away i) fun r off => ?_, fun r mem => ?_, fun r mem => ?_⟩
   · refine alike.trans ⟨fun r _ => ?_, fun _ _ _ => Iff.rfl⟩

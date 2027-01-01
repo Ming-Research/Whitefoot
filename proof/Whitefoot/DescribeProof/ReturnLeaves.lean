@@ -124,7 +124,7 @@ private theorem take_return_leaves (gone : List (Act σ)) (wf : S.WellFormed = t
       obtain ⟨y, rfl, plain, valid⟩ := each act (List.mem_cons_of_mem _ mem)
       refine ⟨y, rfl, leave_own plain, List.all_eq_true.2 fun r hr => ?_⟩
       exact List.all_eq_true.1 valid r (mem_leave.1 hr).1) (leave_follows (a' := b) wf own follow)
-    refine ⟨out, .cons S (.leave x) gone b b b inputs out ?_ rest, follows⟩
+    refine ⟨out, .cons S (.leave x) gone b b b inputs out (permit := .ordinary trivial) ?_ rest, follows⟩
     refine fun v _ _ => ⟨[], fun _ _ => rfl, rfl, fun n mem absent => ?_, left⟩
     have known : S.has n.name = true := has_of_mem (show n ∈ S.nodes from mem)
     rw [known] at absent

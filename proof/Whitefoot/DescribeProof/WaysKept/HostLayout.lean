@@ -213,7 +213,7 @@ theorem host_write (h : DescribePremises w permits src env start received)
       (call_operands h.reads into) ⟨v, admits, covers⟩ mem place holds
       targeted valid1).1
   have still : refValid last.trace (.binding act root) = true := by
-    rw [← (h.validity last.trace _).1, ← leaves.1]
+    rw [← (h.validity last.trace _).1, ← leaves.1.1]
     exact valid2
   exact (host_outcome h free ex within row given wrote atRoot still targeted listed).imp
     (fun kept => copied.trans (kept.trans before_.symm)) (fun put => put.2 z along)

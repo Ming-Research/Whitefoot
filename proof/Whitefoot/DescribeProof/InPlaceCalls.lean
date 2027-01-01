@@ -742,7 +742,8 @@ theorem kept_with_refs :
       cases hp
     written := fun u _ _ x hx => by
       rw [places_none refs] at hx
-      cases hx }, rfl, ⟨entry, posts, invariants⟩⟩
+      cases hx
+    saved := rfl }, rfl, ⟨entry, posts, invariants⟩⟩
 
 /-- A call that a row makes in place leaves its caller the arrival its
 arguments are evaluated at, with the history of the machine in which the call's

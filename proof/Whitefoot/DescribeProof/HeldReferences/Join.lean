@@ -174,6 +174,12 @@ theorem aliveWith_join {j : String} {fork : State σ} {inputs : List (State σ)}
     exact ⟨new, at_, types.trans ((tyOf_cases wf take.jwf take.sub (.inl oldHas)).trans typed)⟩
   refine aliveWith_next wf cover empty al carried al.aligned ?_ (fun r _ h => (formal r).symm.trans h) ?_
     (fun _ _ _ _ _ _ _ _ _ _ still => ⟨still, trivial⟩) ?_
+    (saved_within (fun r some_ => by
+      obtain ⟨z, at_⟩ := Option.isSome_iff_exists.1 some_
+      obtain ⟨y, here, _⟩ := join_input take (rv := (r, z)) (mem_of_lookup _ at_)
+      have here : S.rootVer r = some y := here
+      rw [here]
+      rfl) al.saved fun x has => carried.tracked x has fun _ _ => trivial)
   · intro x tx spot
     obtain ⟨y, mem, over⟩ := al.inside x tx spot
     refine ⟨y, cover_kept wf take.jwf take.sub keeps (fun r ver root => ?_) mem, over⟩

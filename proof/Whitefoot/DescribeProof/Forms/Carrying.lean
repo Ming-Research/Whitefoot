@@ -520,12 +520,12 @@ theorem legs_way (laws : StateLaws (R.setting src))
       (∀ T, R.stateAt src d = some T → ∀ x ∈ ((st.applyAll made).applyAll gone).roots,
         Root.binding act x.1 ∈ ends → ∃ ver, (x.1, ver) ∈ T.roots) →
       (∀ v, out v → CoversUnder (R.setting src) (st.applyAll made) a v →
-        versionsFollow (R.setting src) ((st.applyAll made).applyAll gone) v a = true) →
+        versionsFollow (R.setting src) ((st.applyAll made).applyAll gone) v a = true) → a.saved = none →
       ∃ used took to_, End used ∧ TookThere used a.took took ∧
         Carried R src act t ends H p a0 prior (st.applyAll made) gone a out d { b with took } to_ := by
   induction legs with
   | last p made gone d used enters headed takes ends_ =>
-    intro st a0 a b prior out at_ taken left placed holds kept versions
+    intro st a0 a b prior out at_ taken left placed holds kept versions clean
     have all := leavesIn_all left
     have split_ := State.applyAll_append st made gone
     obtain ⟨T, state⟩ := enters_stated stays at_ enters
@@ -535,7 +535,7 @@ theorem legs_way (laws : StateLaws (R.setting src))
     obtain ⟨out1, leaving⟩ := leaves_taken left (.refl _) out
     obtain ⟨took, after, there, goes⟩ := last_arrives (st := st) formed state enters takes b out1
     have valid := valid_there state narrow left placed holds (kept T state) took
-    have step := goes.transfer at_ (taken.append leaving)
+    have step := goes.transfer at_ (taken.append leaving) ((congrArg (·.saved) (leavesIn_same left)).trans clean)
     refine ⟨used.toList, took, after, ends_, ?_, .last _ _ _ _ _ _ step valid, ?_, fun T' state' w from_ cover => ?_,
       fun basis => ⟨d, _, after, step, valid, .inl ⟨rfl, rfl, rfl⟩, fun x h loops given T' state' w from_ => ?_⟩⟩
     · rw [leavesIn_same left] at there
@@ -552,7 +552,7 @@ theorem legs_way (laws : StateLaws (R.setting src))
       obtain ⟨u, hu, _, values⟩ := transfer_back laws formed wf at_ state goes leaving all (.inr (.inr basis)) w from_
       exact values x h loops (given u hu)
   | via p made now later q d choice enters headed plain tagged after_ legs ih =>
-    intro st a0 a b prior out at_ taken left placed holds kept versions
+    intro st a0 a b prior out at_ taken left placed holds kept versions clean
     have split_ := State.applyAll_append st made now
     rw [State.applyAll_append] at kept
     rw [State.applyAll_append (st.applyAll made) now later] at versions
@@ -617,13 +617,14 @@ theorem legs_way (laws : StateLaws (R.setting src))
           rw [(leaves_state allLater _).1, (leaves_state allLater _).1]
           exact nodes
     have valid := valid_there state narrow leftNow placed holds keptThere current
-    have step := goes.transfer at_ (taken.append leaving)
+    have cleanNow : c'.saved = none := (congrArg (·.saved) (leavesIn_same leftNow)).trans clean
+    have step := goes.transfer at_ (taken.append leaving) cleanNow
     obtain ⟨here, _, holds'⟩ := valid T state
     obtain ⟨used, took, to_, ends_, there, rest⟩ := ih (a := { c' with took := current }) (b := { b with took := current }) state (.nil T _ after)
       (leaves_choices (leavesIn_down leftLater narrow keptThere) current) here holds'
       (fun D stateD x mem ended => by
         obtain ⟨ver, before⟩ := (narrow.leaves allLater).roots x mem
-        exact kept D stateD (x.1, ver) before ended) follows
+        exact kept D stateD (x.1, ver) before ended) follows cleanNow
     refine ⟨choice.toList ++ used, took, to_, ends_, ?_, .more _ _ _ _ _ _ _ _ _ step valid tagged rest.way, rest.versions,
       fun D stateD w from_ cover => ?_,
       fun basis => ⟨q, _, after, step, valid, .inr ⟨tagged, rest.way⟩, fun x h loops given T' state' w from_ => ?_⟩⟩

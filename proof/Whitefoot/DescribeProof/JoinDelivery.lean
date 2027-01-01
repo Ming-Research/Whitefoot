@@ -124,6 +124,6 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
     (st := st) (inputs := inputs) (args := inputs) (a1 := a) (a2 := a) (b := b) (out := out) (result := result)
   rw [acts, walk] at way
   rw [after] at way ⊢
-  exact way decl kept.same taken alike landed (fun _ _ _ _ ended => absurd ended List.not_mem_nil)
+  exact way decl kept.same rfl taken alike landed (fun _ _ _ _ ended => absurd ended List.not_mem_nil)
 
 end Kernel.DescribeProof

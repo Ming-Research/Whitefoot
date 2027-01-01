@@ -269,14 +269,14 @@ inductive Arriving (c : SrcCode σ) (derives : State σ → Obligation → Bool)
 
 theorem Arriving.transfer {p q : SPt} {acts : List (Act σ)} {st : State σ} {a a' b : ArrivalAt σ}
     {prior out after : SValuation → Prop} (at_ : stateAt c derives p = some st)
-    (taken : ActsTaken σ st acts a a' prior out) (goes : Arriving c derives p acts st a' out q b after) :
-    SymStep c derives p a prior q b after := by
+    (taken : ActsTaken σ st acts a a' prior out) (goes : Arriving c derives p acts st a' out q b after)
+    (clean : a'.saved = none) : SymStep c derives p a prior q b after := by
   cases goes with
   | step into => exact .step _ _ _ _ _ _ _ _ into at_ taken
   | join j fork inputs i into input => exact .join _ j fork inputs i _ _ _ _ _ _ _ into input at_ taken
-  | headerEnter h into => exact .headerEnter _ _ _ h _ _ _ _ _ into at_ taken
+  | headerEnter h into => exact .headerEnter _ _ _ h _ _ _ _ _ into at_ taken clean
   | headerNext e eacts h est into next entering =>
-    exact .headerNext _ _ e _ eacts h _ est _ _ _ _ into next entering at_ taken
+    exact .headerNext _ _ e _ eacts h _ est _ _ _ _ into next entering at_ taken clean
   | invariant inv site into => exact .invariant _ _ _ inv site _ _ _ _ _ into at_ taken
 
 /-- Every step is the acts of its edge and then its transfer. -/

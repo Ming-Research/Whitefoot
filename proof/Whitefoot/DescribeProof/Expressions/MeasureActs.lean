@@ -225,7 +225,7 @@ theorem measure_names (laws : StateLaws σ)
     exact ⟨last, taken, fun w holds => ⟨content w holds, _, measuring_type laws well measuring formed,
       typedHeld_of_typed laws (sized z range)⟩⟩
   · obtain ⟨taken, named⟩ := named_after (st := st) (act := act) (name := name) (a := c) (prior := out) (h := h)
-      fun v ⟨u, holds, before, _⟩ _ => absurd ⟨u, holds, before⟩ ex
+      (permit := .vacuous fun v holds before => ex ⟨v, holds, before⟩) fun v ⟨u, holds, before, _⟩ _ => absurd ⟨u, holds, before⟩ ex
     exact ⟨_, taken, named⟩
 
 /-- The act that reads a length is taken and names what the row finds, where its reference

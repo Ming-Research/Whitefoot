@@ -906,6 +906,30 @@ def validAfter {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (skip :
     (a.store.get? q).all fun held => held.targets.isNone ||
       σ.refValid a'.history q.root == (σ.refValid a.history q.root && !held.endedBy ev)
 
+/-- Whether a change of the store at `p`, which leaves nothing there where
+`gone`, leaves every place the reference selects: the change is above none of
+them, nor above the run they are elements of. It may be of a value one of its
+selectors reads, which ends the reference and moves no target. -/
+def Held.spared (p : Place) (gone : Bool) (h : Held) : Bool :=
+  (match h with
+    | .range b _ _ => !p.covers b.toPlace
+    | _ => true) &&
+  (heldPlaces h).all fun x => !p.covers x || (p == x && !gone)
+
+/-- Whether what the arrival after a change of the store saves of a reference
+(`ArrivalAt.saved`) is of one that was valid before the change and that the change
+spares. -/
+def savedAfter {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (p : Place) (h : Option Held) : Bool :=
+  a'.saved.all fun (x, rs) => rs == st.roots.map (·.1) && st.roots.any fun (r, ver) => ver == x &&
+    (st.formal? r).isNone && (a.place r).any fun q => σ.refValid a.history q.root && (a.store.get? q).any (Held.spared p h.isNone)
+
+/-- An arrival that saves nothing makes no claim. -/
+theorem savedAfter_none {σ : StateSetting} {st : State σ} {a a' : ArrivalAt σ} {p : Place} {h : Option Held}
+    (none_ : a'.saved = none) : savedAfter st a a' p h = true := by
+  unfold savedAfter
+  rw [none_]
+  rfl
+
 /-- Which references the arrival after a change of the store at `p`, which
 left `h` there, counts as valid [REF-1, REF-2]: a reference put into a whole
 root is valid; and one any other root of the state holds is valid exactly
@@ -1140,6 +1164,34 @@ def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (a : 
       ∀ x ∈ h.typedPlaces ty, (ownedAt a.store x.1).isSome = true ∧
         ∃ u ∈ rootSpots σ st v a t, LedFrom σ a.store u.1 u.2 x.1 x.2
 
+/-- Each of the places holds a value of the element type of `ty`. A step takes
+no value out of an element [OWN-1, WIN-3], so each element of a run a valid
+reference names has one, as the one place of a reference to a single place
+does. -/
+def ElementsHeld (σ : StateSetting) (s : Store) (ty : σ.Ty) (es : List Place) : Prop :=
+  ∃ el, σ.element ty = some el ∧ ∀ p ∈ es, ∃ w, ownedAt s p = some w ∧ typedHeld σ (.owned w) el = true
+
+/-- What a reference holds refers to values of the type `ty` in the store: the
+part of `ReadUse.available` that says nothing of a path below it. -/
+def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop :=
+  ∃ w, captureContents s h = some w ∧
+    match h with
+    | .ref _ _ => typedHeld σ (.owned w) ty = true
+    | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ElementsHeld σ s ty es
+    | _ => False
+
+/-- What the second write of an exchange keeps of a reference that the first
+write ended [OP-11]: the arrival saved a version with its targets and its content, and
+the places it selects still hold values. This gives no permission to write.
+`ExchangeOrigin.Permit` does. -/
+def SavedTarget {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ref : String) : Prop :=
+  (∃ x rs, a.saved = some (x, rs) ∧ (∀ r ∈ rs, (st.rootVer r).isSome = true) ∧
+    st.targetsOf st.nodes.length (st.canon ref) = st.targetsOf st.nodes.length x ∧
+    st.placesKnown (st.canon ref) = st.placesKnown x ∧ st.tyOf (st.canon ref) = st.tyOf x ∧
+    contentIn (evalAll σ v st) (st.canon ref) = contentIn (evalAll σ v st) x) ∧
+    ∀ h rty, contentIn (evalAll σ v st) (st.canon ref) = some h →
+      (st.tyOf (st.canon ref)).bind σ.referent = some rty → ReferentThere σ a.store rty h
+
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
 write through a reference, at the place of the path whose condition holds; a
@@ -1162,7 +1214,9 @@ elements of that one. The subscripts of the path a reference is formed with are 
 of the place it names (`LeavesTyped`). A write through a reference no binding holds, such as one of the
 run of an element's place, asks that it resolves still and that steps of types lead to
 a value there still (`TemporaryResolves`): `referenceValid` asks of it only that it has a content,
-whatever was written since it was formed. A branch edge is taken where the
+whatever was written since it was formed. Only the second write of an exchange may go
+through a reference that has ended (`SavedTarget`): every other one is valid where a run
+takes it (`ExchangeOrigin.Ordinary`). A branch edge is taken where the
 condition, a value of the truth type, holds that truth; a selection's arm
 where its facts hold, and a counted binder's edge likewise, where the reads
 `valuesFor` makes of the binder and the upper endpoint hold values
@@ -1190,24 +1244,26 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
       attributedWrite st a root p true = true ∧ PlaceApart st a root p ∧
       StoreTyped σ (st.perform (.write root place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true ∧
-      leadsAlike σ st v a root place = true ∧ LeavesTyped σ (st.versionType root place) h
+      leadsAlike σ st v a root place = true ∧ LeavesTyped σ (st.versionType root place) h ∧
+      savedAfter st a a' p h = true ∧ (w = .effect → a'.saved = none)
   | .through ref place w ver =>
     ∃ t p h, t ∈ st.targetsOf st.nodes.length ref ∧ t.selected v (evalAll σ v st) = true ∧
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
-      referenceValid st a v ref = true ∧
+      (referenceValid st a v ref = true ∨ SavedTarget st a v ref) ∧
       throughPlace σ st v a.store ref t place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
       attributedWrite st a t.root p true = true ∧ PlaceApart st a t.root p ∧
       StoreTyped σ (st.perform (.through ref place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true ∧
       TemporaryResolves σ st v a ref ∧
-      LeavesTyped σ (((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · place)) h
+      LeavesTyped σ (((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · place)) h ∧
+      savedAfter st a a' p h = true ∧ (w = .effect → a'.saved = none)
   | .declare y root x ver =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
       ConstantsKept σ.toRelSetting a.store a'.store ∧
       FreshPlacement st a p ∧ StoreTyped σ (st.perform (.declare y root x ver)) a' ∧
       historyAfter st a a' p (contentIn (evalAll σ v st) (st.canon x)) (.write p) = true ∧ p.path = [] ∧
-      ∀ q, a.place root = some q → p = q
+      (∀ q, a.place root = some q → p = q) ∧ a'.saved = none
   | .branch c truth _ =>
     contentIn (evalAll σ v st) (st.canon c) = some (.owned (Owned.bool truth)) ∧
       st.tyOf (st.canon c) = some σ.truth ∧ a' = a
@@ -1300,7 +1356,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         Holds σ.toRelSetting
           (frameOf σ (st.perform (.atomic root ver ty site))
             (evalAll σ v (st.perform (.atomic root ver ty site))) a'.entry a'.store a'.history) fact.stated) ∧
-      historyKept st a a' = true ∧ p.path = [] ∧ SameStateType st a p ty
+      historyKept st a a' = true ∧ p.path = [] ∧ SameStateType st a p ty ∧ a'.saved = none
   | .measureThrough name ref path m =>
     let next := st.perform (.measureThrough name ref path m)
     a' = a ∧ NewNodesTaken σ st v (.measureThrough name ref path m) ∧ referenceValid st a v ref = true ∧
@@ -1338,34 +1394,5 @@ the state then has is `h`. -/
 def FromKnown {σ : StateSetting} (st : State σ) (act : Act σ) (a a' : ArrivalAt σ)
     (prior : SValuation → Prop) (x : String) (h : Held) (w : SValuation) : Prop :=
   FromAct st act a a' prior w ∧ contentIn (evalAll σ w (st.perform act)) x = some h
-
-/-- Every compatible incoming witness can be prepared with fresh
-inputs for this act. Its successor must respect that act's evidence.
-The empty list passes on exactly the incoming constraint.
-
-A run may know the content of a value its act makes (`known`), as a run past a
-call knows the result the call returned (`FromCall`). An object's creation and
-its share name the handle by a value of its own (`Act.own`), whose content the
-act leaves open: without this constructor the acts after it would have to hold of
-each handle, and the declaration of the root that holds the one the row made
-holds of that one alone. -/
-inductive ActsTaken (σ : StateSetting) : State σ → List (Act σ) → ArrivalAt σ → ArrivalAt σ →
-    (SValuation → Prop) → (SValuation → Prop) → Prop
-  | nil (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) :
-      ActsTaken σ st [] a a prior prior
-  | cons (st : State σ) (act : Act σ) (acts : List (Act σ)) (a a' a'' : ArrivalAt σ)
-      (prior out : SValuation → Prop) :
-      (∀ v, prior v → CoversUnder σ st a v → ∃ batch : List (String × Option Held),
-        (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken σ st (v.supply batch) a a' act) →
-      ActsTaken σ (st.perform act) acts a' a'' (FromAct st act a a' prior) out →
-      ActsTaken σ st (act :: acts) a a'' prior out
-  | known (st : State σ) (act : Act σ) (acts : List (Act σ)) (a a' a'' : ArrivalAt σ)
-      (prior : SValuation → Prop) (x : String) (h : Held) (out : SValuation → Prop) :
-      (st.perform act).isVal x = true →
-      (∀ v, prior v → CoversUnder σ st a v → ∃ batch : List (String × Option Held),
-        (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken σ st (v.supply batch) a a' act ∧
-          contentIn (evalAll σ (v.supply batch) (st.perform act)) x = some h) →
-      ActsTaken σ (st.perform act) acts a' a'' (FromKnown st act a a' prior x h) out →
-      ActsTaken σ st (act :: acts) a a'' prior out
 
 end Kernel

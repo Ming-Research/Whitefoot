@@ -92,7 +92,7 @@ theorem read_only_kept {ms earlier : List (Machine SourcePt)} {s : StrandId}
   have noRow : (R.setting src).rowOp info.callee = none := by
     rw [callee, agree.hostNoRow host names false kind]
   have empty : callWrites (R.setting src) info st.canon = [] := by simp [callWrites, noneWritten]
-  refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, given, ?_, ended, rfl, ?_, ?_⟩
+  refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, given, ?_, ended, rfl, ?_, ?_, rfl⟩
   · intro v hv cov available
     have compared := checked v hv cov
     refine InPlaceCalls.returned_unchanged typed folds empty compared

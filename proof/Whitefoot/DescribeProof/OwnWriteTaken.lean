@@ -151,7 +151,7 @@ theorem change_act (K : RowFacts R w permits src env start received m prior s f 
     (stands : WriteStands st v a act) {store : Store} (put : a.store.put p h = some store)
     (leaves : act.Leaves st h) (constant : act.writes = true → h.isSome = true → p.root.isConstant = false)
     {a1 : ArrivalAt (R.setting src)} (stored : a1.store = store) (entry : a1.entry = a.entry)
-    (place : a1.place = a.place) (took : a1.took = a.took)
+    (place : a1.place = a.place) (took : a1.took = a.took) (unmarked : a1.saved = none)
     (typed : StoreTyped (R.setting src) (st.perform act) a1)
     (after : historyAfter st a a1 p h (changeEvent p h) = true) : ActTaken (R.setting src) st v a a1 act := by
   have laws := K.premises.laws
@@ -166,7 +166,8 @@ theorem change_act (K : RowFacts R w permits src env start received m prior s f 
     have attributed : attributedWrite st a root p true = true := by simp only [attributedWrite, none_]
     refine ⟨p, h, by simp only [formalValid, none_, Option.all_none], at_.1, at_.2, put, ⟨entry, place, took,
       kept_constants put ?_⟩, attributed, write_apart K outside on placed hv cover rfl at_ rfl put attributed, typed, ?_,
-      by simp only [leadsAlike, none_, Option.isNone_none, Bool.true_or], leaves⟩
+      by simp only [leadsAlike, none_, Option.isNone_none, Bool.true_or], leaves,
+      savedAfter_none unmarked, fun _ => unmarked⟩
     · rw [value_place placed own] at hp0
       cases hp0
       rw [root_]
@@ -190,9 +191,10 @@ theorem change_act (K : RowFacts R w permits src env start received m prior s f 
       | effect => exact absurd rfl wrote
       | consumed => exact absurd rfl kind
     have attributed := attributed_through K on hv cover wf formed at_ into put
-    refine ⟨t, p, h, listed, selected, only, valid, goes, gives, put,
+    refine ⟨t, p, h, listed, selected, only, .inl valid, goes, gives, put,
       ⟨entry, place, took, kept_constants put (constant rfl value)⟩, attributed,
-      write_apart K outside on placed hv cover rfl at_ into put attributed, typed, ?_, resolves, leaves⟩
+      write_apart K outside on placed hv cover rfl at_ into put attributed, typed, ?_, resolves, leaves,
+      savedAfter_none unmarked, fun _ => unmarked⟩
     rw [event_of gives wrote]
     exact after
   | declare y root x ver =>
@@ -203,7 +205,7 @@ theorem change_act (K : RowFacts R w permits src env start received m prior s f 
     refine ⟨Place.binding f.readAct root, by rw [place]; exact at_p, by rw [← value]; exact put, entry, took,
       fun r _ => by rw [place],
       kept_constants put rfl, declared_fresh K.reach outside placed own new at_p, typed, ?_, rfl,
-      fun q at_q => Option.some.inj (at_p.symm.trans at_q)⟩
+      fun q at_q => Option.some.inj (at_p.symm.trans at_q), unmarked⟩
     obtain ⟨z, eq⟩ := Option.isSome_iff_exists.mp some_
     rw [← value]
     rw [eq] at after ⊢
@@ -286,7 +288,7 @@ theorem change_arrival (K : RowFacts R w permits src env start received m prior 
     (written : ∀ v, held v → CoversUnder (R.setting src) st a v → WrittenAt st v a p h act)
     (put : a.store.put p h = some store) :
     ∃ a1 : ArrivalAt (R.setting src), a1.store = store ∧ a1.entry = a.entry ∧ a1.place = a.place ∧
-      a1.took = a.took ∧
+      a1.took = a.took ∧ a1.saved = none ∧
       (∀ v, held v → CoversUnder (R.setting src) st a v → historyAfter st a a1 p h (changeEvent p h) = true) ∧
       ∀ t, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p h t →
         KeepsReferences (st.perform act) f.readAct t store →
@@ -322,7 +324,7 @@ theorem change_arrival (K : RowFacts R w permits src env start received m prior 
         unfold now
         rw [emit_more record]
         exact change_here value refers whole)
-    refine ⟨{ a with store := store, history := H }, rfl, rfl, rfl, rfl,
+    refine ⟨{ a with store := store, history := H, saved := none }, rfl, rfl, rfl, rfl, rfl,
       fun _ _ _ => after _ rfl, fun t row keeps => ?_⟩
     · exact validOn_of_change record (t := t) put keeps
         (makes_recorded K.premises K.attempts ready found row)
@@ -332,7 +334,7 @@ theorem change_arrival (K : RowFacts R w permits src env start received m prior 
     have same : ∀ r ∈ (st.perform act).roots,
         (R.setting src).refValid (R.history src T) (.binding f.readAct r.1) = now (.binding f.readAct r.1) :=
       fun r mem => (reads T _).1.trans (holds _ (List.mem_append_left _ (among r mem)))
-    refine ⟨{ a with store := store, history := R.history src T }, rfl, rfl, rfl, rfl,
+    refine ⟨{ a with store := store, history := R.history src T, saved := none }, rfl, rfl, rfl, rfl, rfl,
       fun v hv cover => (some_ ⟨v, hv, cover⟩).elim,
       fun t _ _ => ⟨?_, (fun _ => same), fun _ r mem =>
         (reads T _).1.trans (holds _ (List.mem_append_right _ (saved_mem r mem)))⟩⟩
@@ -360,14 +362,19 @@ theorem change_taken (K : RowFacts R w permits src env start received m prior s 
       ∀ t, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p h t →
         KeepsReferences (st.perform act) f.readAct t store →
         ValidOn m s f.readAct acc (changeRecords p h) st a (st.perform act) a1 := by
-  obtain ⟨a1, stored, entry, place, took, after, valid⟩ :=
+  obtain ⟨a1, stored, entry, place, took, unmarked, after, valid⟩ :=
     change_arrival K ready found outside row (fun v hv cv => (written v hv cv).1) put
-  refine ⟨a1, _, FormsProof.taken_here fun v hv cover => ?_, stored, place, valid⟩
+  have permit : ExchangeOrigin.Permit st act a a1 held := by
+    refine .ordinary ?_
+    cases act with
+    | through => exact fun v hv cover => (written v hv cover).2.1.2.1
+    | _ => trivial
+  refine ⟨a1, _, FormsProof.taken_here (fun v hv cover => ?_) permit, stored, place, valid⟩
   obtain ⟨at_, stands, leaves⟩ := written v hv cover
   exact change_act K outside row.1 (row.2.2 v hv cover) known hv cover at_ stands put leaves
     (fun own value => by
       obtain ⟨t, made⟩ := makes own
-      exact makes_no_constant made value) stored entry place took (typed v hv cover a1 stored entry place)
+      exact makes_no_constant made value) stored entry place took unmarked (typed v hv cover a1 stored entry place)
       (after v hv cover)
 
 open ExchangeOrigin
@@ -411,7 +418,7 @@ theorem exchange_taken (K : RowFacts R w permits src env start received m prior 
     obtain ⟨at_, resolves, _⟩ := pending.destination hv
       (fun _ _ _ _ _ _ _ _ => destination v hv cv) content
     exact ⟨at_, resolves, value⟩
-  obtain ⟨a1, stored, entry, place, took, after, valid⟩ :=
+  obtain ⟨a1, stored, entry, place, took, unmarked, after, valid⟩ :=
     change_arrival K ready found outside row (fun v hv cv => (written v hv cv).1) put
   refine ⟨a1, _, pending.take (last := a1) ?_, stored, place, valid t made kept⟩
   intro v hv cover

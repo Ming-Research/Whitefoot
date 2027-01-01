@@ -282,7 +282,7 @@ theorem write_typed (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
   obtain ⟨A, al, follows⟩ := lasts
   refine typed_write laws wf formed coded.1 kept cover al (fun x mem => (follows x mem).2) was taken output ?_
   intro p y tp under gives _ led tg h ty settled there spared
-  obtain ⟨p', y', valid, under', gives', _, _, attributed, _, _, _, alike, leaves⟩ := taken
+  obtain ⟨p', y', valid, under', gives', _, _, attributed, _, _, _, alike, leaves, _⟩ := taken
   obtain rfl := Option.some.inj (under'.symm.trans under)
   obtain ⟨tq, reached, version, whole, present⟩ := write_place laws wf params formed cover al was.1 valid under attributed alike
   obtain rfl := aligned_type (aligned_reached laws al.aligned) led reached
@@ -309,7 +309,7 @@ theorem through_typed (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
   obtain ⟨A, al, _⟩ := lasts
   refine ⟨typed_through laws wf formed coded.1 cover al was.1 taken output ?_, fun _ h => nomatch h⟩
   intro t p y tp one under gives _ led tg h ty settled there spared
-  obtain ⟨t', p', y', _, _, one', valid, under', gives', _, _, attributed, _, _, _, resolves, leaves⟩ := taken
+  obtain ⟨t', p', y', _, _, one', valid, under', gives', _, _, attributed, _, _, _, resolves, leaves, _⟩ := taken
   obtain rfl : t = t' := (List.cons.inj (one.symm.trans one')).1
   obtain rfl := Option.some.inj (under'.symm.trans under)
   have same : y' = y := by
@@ -322,10 +322,14 @@ theorem through_typed (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     exact formed.2
   obtain ⟨g, tr, ty0, content, typed0, refers, sel⟩ := through_parts under
-  have value := used_there laws wf cover al was.1 valid resolves known content typed0 refers
+  have value := valid.elim (fun valid => used_there laws wf cover al was.1 valid resolves known content typed0 refers)
+    fun saved => savedTarget_there saved content typed0 refers
   obtain ⟨z, hz, q, tq, eqp, way, pathed, x, hx, _⟩ := OwnWriteTyped.selected_led laws sel value
   have reached : Reached σ a.store A p' tq := by
-    rcases reference_spots laws wf cover al (has_of_tyOf typed0) valid resolves known one content typed0 refers (through_writable formed one) z hz with
+    have spots := valid.elim (fun valid => reference_spots laws wf cover al (has_of_tyOf typed0) valid resolves known one
+        content typed0 refers (through_writable formed one))
+      fun saved => savedTarget_spots wf al (has_of_tyOf typed0) saved known one content typed0 refers (through_writable formed one)
+    rcases spots z hz with
       ⟨u, tu, spot, way'⟩ | ⟨_, only⟩
     · exact ⟨u, tu, spot, ledFrom_trans way' ⟨q, eqp, way⟩⟩
     · rw [readOnly_attributes only] at attributed

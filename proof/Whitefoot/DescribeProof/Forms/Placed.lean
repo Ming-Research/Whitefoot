@@ -150,12 +150,12 @@ theorem declared_with {y root x ver : String} {a1 : ArrivalAt σ} {prior out : S
   cases taken with
   | cons _ _ _ _ _ _ _ _ here rest =>
     cases rest
-    refine ⟨_, .cons st _ [] a _ _ prior _ (fun v admitted covers => ?_) (.nil _ _ _)⟩
+    refine ⟨_, .cons st _ [] a _ _ prior _ (permit := .ordinary trivial) (fun v admitted covers => ?_) (.nil _ _ _)⟩
     obtain ⟨batch, fresh, act⟩ := here v admitted covers
     exact ⟨batch, fresh, swap v batch admitted covers fresh act⟩
   | known _ _ _ _ _ _ _ z h _ value here rest =>
     cases rest
-    refine ⟨_, .known st _ [] a _ _ prior z h _ value (fun v admitted covers => ?_) (.nil _ _ _)⟩
+    refine ⟨_, .known st _ [] a _ _ prior z h _ (permit := .ordinary trivial) value (fun v admitted covers => ?_) (.nil _ _ _)⟩
     obtain ⟨batch, fresh, act, content⟩ := here v admitted covers
     exact ⟨batch, fresh, swap v batch admitted covers fresh act, content⟩
 

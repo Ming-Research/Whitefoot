@@ -232,7 +232,7 @@ theorem leaves_taken {act : ActId} {t : Array Event} {ends : List Root} {S : Sta
     intro T narrow prior
     obtain ⟨out, rest⟩ := ih (T := T.perform (.leave root)) (narrow.leave root)
       (FromAct T (.leave root) a { a with history := hist } prior)
-    refine ⟨out, .cons T (.leave root) gone a _ b prior out (fun v _ _ => ⟨[], fun _ _ => rfl, ?_⟩) rest⟩
+    refine ⟨out, .cons T (.leave root) gone a _ b prior out (permit := .ordinary trivial) (fun v _ _ => ⟨[], fun _ _ => rfl, ?_⟩) rest⟩
     refine ⟨rfl, fun n mem gone => ?_, historyLeft_down narrow left⟩
     have known : T.has n.name = true := has_of_mem (show n ∈ T.nodes from mem)
     rw [known] at gone

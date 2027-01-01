@@ -108,15 +108,6 @@ def Reader.NoEntrySelections (R : Reader) (src : SourceProgram) : Prop :=
   ∀ p S acts, (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) →
     ∀ act ∈ acts, act.selectsEntries = false
 
-/-- What a reference holds refers to values of the type `ty` in the store: the
-part of `ReadUse.available` that says nothing of a path below it. -/
-def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop :=
-  ∃ w, captureContents s h = some w ∧
-    match h with
-    | .ref _ _ => typedHeld σ (.owned w) ty = true
-    | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ElementsHeld σ s ty es
-    | _ => False
-
 /-- The places an activation begins with are ones that steps of types lead to: with a
 type for each root of the store, each parameter's binding has a root to itself, of the
 parameter's type, and what is passed for a reference parameter `x` refers to places
