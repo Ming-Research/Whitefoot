@@ -105,7 +105,8 @@ theorem SelectionOrigin.formal_from_row {σ : StateSetting} {S : State σ} {v : 
       ∀ q, q ≠ [] → LandsFrom t.projection (v.place t.root)
         (t.projection.bind (contentIn (evalAll σ v S))) p q →
         (t.projection.isSome = true → ∀ i, q ≠ [i]) →
-          AlongCut row d c q ∨ ObservedAlong S v a d ty c q) :
+          AlongCut row d c q ∨ ObservedAlong S v a d ty c q ∨
+          [] ∈ d.regions σ (frozenIndex S a.entry (evalAll σ v S) d) false) :
     FormalSelection S v a t p ev d := by
   refine origin.of_referent laws cover caps formal ?_ ?_ ?_
   · intro h u actual type
@@ -130,7 +131,16 @@ theorem SelectionOrigin.formal_from_row {σ : StateSetting} {S : State σ} {v : 
     rcases under different q nonempty lands deeper with ⟨e, mem, cat, param, cut, z, path, along⟩ | seen
     · exact (value.compared e mem cat param).present path along actual
     have read := (caps _ _ _ (mem_of_lookup _ origin.1) formal).trans capture
-    exact seen.present laws cover origin.1 formal read typed there (value.base tracked) actual
+    have obs : ObservedAlong S v a d ty c q := by
+      rcases seen with obs | whole
+      · exact obs
+      apply ObservedAlong.whole whole formal origin.2.1 read lands
+      intro mode
+      have base := value.base tracked
+      rw [ReadBase, mode, if_pos rfl] at base
+      obtain ⟨el, _, he, _⟩ := base
+      exact ⟨el, he⟩
+    exact obs.present laws cover origin.1 formal read typed there (value.base tracked) actual
   obtain ⟨projected, short⟩ := Classical.not_imp.mp deeper
   obtain ⟨i, single⟩ := Classical.not_forall.mp short
   have one : q = [i] := Classical.byContradiction single

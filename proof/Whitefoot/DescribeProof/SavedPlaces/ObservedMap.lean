@@ -26,6 +26,32 @@ def ObservedAlong (S : State σ) (v : SValuation) (a : ArrivalAt σ) (d : Formal
     ∃ part ∈ observePath σ (fun x => idx (.name x)) o [] ty (captureContents a.store c) d.mode.isSome,
       part.support = false ∧ (part.path <+: q ∨ q <+: part.path ∧ part.value.isSome = true)
 
+/-- A whole observation of a projected parameter enumerates the original
+capture. Its ordinal comes from the landed place, even for a nested map. -/
+theorem ObservedAlong.whole {root : String} {projection : Option String} {p : Place}
+    (region : [] ∈ d.regions σ (frozenIndex S a.entry (evalAll σ v S) d) false)
+    (formal : S.formal? root = some d) (proj : S.projectionOf root = projection)
+    (read : contentIn (evalAll σ v S) d.capture = some c)
+    (lands : LandsFrom projection (v.place root) (projection.bind (contentIn (evalAll σ v S))) p q)
+    (elem : d.mode.isSome = true → ∃ el, σ.element ty = some el) :
+    ObservedAlong S v a d ty c q := by
+  refine ⟨[], region, fun _ => List.not_mem_nil, ?_⟩
+  cases mode : d.mode.isSome with
+  | false =>
+    rw [observe_nil]
+    exact ⟨_, List.mem_cons_self, rfl, .inl ⟨q, rfl⟩⟩
+  | true =>
+    obtain ⟨el, he⟩ := elem mode
+    rw [projection_of_formal formal, mode, if_pos rfl] at proj
+    rw [← proj] at lands
+    obtain ⟨b, es, ks, i, z, tail, parent, slot, rfl, _⟩ := lands
+    rw [Option.bind_some, read] at parent
+    have inside : i < es.length := (List.getElem?_eq_some_iff.1 slot).1
+    rw [Option.some.inj parent, captureContents, observe_elements _ [] ty el _ he]
+    have mem : i ∈ List.range (projectRange a.store es).partCount :=
+      List.mem_range.mpr (by rw [projectRange_count]; exact inside)
+    exact ⟨_, List.mem_map_of_mem mem, rfl, .inl ⟨tail, rfl⟩⟩
+
 private theorem terminal_value (laws : StateLaws σ) {w : Option Owned} {projected : Bool}
     {idx : String → Option Int} {o : ObservationPath} {part : ObservedPart}
     (base : ReadBase σ ty w projected) (plain : ∀ m, ObservationStep.measure m ∉ o)
@@ -67,9 +93,9 @@ theorem ObservedAlong.present {root ev : String} (seen : ObservedAlong S v a d t
   rcases along with ⟨tail, rfl⟩ | ⟨⟨tail, path⟩, full⟩
   · rw [HeaderPlaces.bind_at_append, ← version, store, ← HeaderPlaces.bind_at_append]
     exact actual
-  · rw [version, path, HeaderPlaces.bind_at_append] at full
-    cases h : (contentValue (evalAll σ v S) ev).bind (·.at? q) with
-    | none => rw [h] at full; cases full
+  · rw [version, ← path, HeaderPlaces.bind_at_append] at full
+    cases found : (contentValue (evalAll σ v S) ev).bind (·.at? q) with
+    | none => rw [found] at full; cases full
     | some => rfl
 
 end Kernel.DescribeProof.SavedPlaces
