@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.SiteRows
+public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
+public import Whitefoot.ConcurrencyProof.ObjectEvents
 public import Whitefoot.SafetyProof.ReaderWindows
 public import Whitefoot.SafetyProof.EdgeReleases
 
@@ -60,12 +62,65 @@ structure MemberReturns (R : Reader) (src : SourceProgram) (m : Event) (xs : Pat
     (s : StrandId) (f : Frame SourcePt) : Prop where
   empty : ∀ q pre info post,
     SymCode.into (R.symbolic src) (SPt.of f.point) = .continuation q pre info post → post = []
-  between : ∀ u prior, u :: prior <:+ m :: xs →
+  finish : ∀ u prior, u :: prior <:+ m :: xs →
     ∀ made earlier g strand store events ctl params atEnd,
     CallRow R src prior s f.readAct made earlier g strand store events ctl →
     CallEnds R src (u :: prior) s made earlier g store events params atEnd ctl →
-    made.trace.toList <+: (ctl.goesOnFrom made atEnd).trace.toList ∧
+    ∀ pre info, SymCode.into (R.symbolic src) (SPt.of f.point) =
+      .continuation (SPt.of g.point) pre info [] →
+    (∀ ys, ¬ (ctl.goesOnFrom made atEnd :: ys) <:+ m :: xs) →
       (ctl.goesOnFrom made atEnd).trace.toList <+: m.trace.toList
+
+private theorem trace_before {env : Env} {start : EntryStart} {received : start.Formed}
+    (ex : Execution (R.started src start received) env (m :: xs))
+    {n : Event} {ys : Path} (sub : n :: ys <:+ m :: xs) :
+    n.trace.toList <+: m.trace.toList :=
+  ObjectPlaces.tracePrefix (newest_reached (execution_suffix _ n ys ex sub))
+    (ObjectsMade.reaches_between xs m ex sub)
+
+/-- A joined call resumes from the joining row. The last row of a
+callee comes after the call even when it returns immediately. A waiting
+host's production belongs to the path, whereas immediate writes can
+end inside a machine step. -/
+theorem call_history_start {env : Env} {start : EntryStart} {received : start.Formed}
+    (ex : Execution (R.started src start received) env (m :: xs))
+    {made atEnd : Event} {earlier : Path} {g strand store events ctl params}
+    (row : CallRow R src xs s act made earlier g strand store events ctl)
+    (ends : CallEnds R src (m :: xs) s made earlier g store events params atEnd ctl) :
+    made.trace.toList <+: (ctl.goesOnFrom made atEnd).trace.toList := by
+  have reach := newest_reached (execution_suffix _ made earlier ex
+    (row.before.trans (List.suffix_cons _ _)))
+  have record := (FrameReach.struct_reaches reach).inv.record
+  have later : ∀ n ys, n :: ys <:+ xs → earlier.length < ys.length →
+      made.trace.toList <+: n.trace.toList := by
+    intro n ys sub lt
+    exact trace_before (execution_suffix _ n ys ex (sub.trans (List.suffix_cons _ _)))
+      (List.suffix_of_suffix_length_le row.before sub (Nat.succ_le_succ (Nat.le_of_lt lt)))
+  cases ends with
+  | joined => exact List.prefix_refl _
+  | body _ _ _ _ _ _ body _ =>
+    obtain ⟨_, n, ys, _, _, ret, lt, _⟩ := body.returns
+    obtain ⟨t, evs, _, rfl⟩ := ret.row
+    have recN := (FrameReach.struct_reaches (newest_reached
+      (execution_suffix _ n ys ex (ret.before.trans (List.suffix_cons m xs))))).inv.record
+    exact (later n ys ret.before lt).trans (HeldReferences.afterRow_grows
+      (s := s) (t := t) (evs := evs) recN)
+  | host fn args waits dest writes next st v values found _ wrote =>
+    cases waits
+    · simp only [HostWrote, Bool.false_eq_true, ↓reduceIte] at wrote
+      obtain ⟨_, _, run⟩ := wrote
+      obtain ⟨es, eq, _⟩ :=
+        (WaysKept.immediate_writes ((Machine.afterRow_record _ _ _ _).trans record) run).logs
+      exact (HeldReferences.afterRow_grows (s := s) (t := store) (evs := events) record).trans
+        ⟨es, eq.symm⟩
+    · simp only [HostWrote, ↓reduceIte, List.tail_cons] at wrote
+      obtain ⟨before, ys, _, _, sub, lt, _⟩ := wrote
+      exact later atEnd (before :: ys) sub (Nat.lt_succ_of_lt lt)
+  | inPlace c _ _ t own _ _ noJoin _ _ eq _ =>
+    have fromEnd : c.goesOnFrom made atEnd = atEnd := by
+      cases c <;> first | rfl | exact (noJoin _ _ rfl).elim
+    rw [fromEnd, eq]
+    exact HeldReferences.afterRow_grows record
 
 /-- Only bindings of fixed parameters need to be followed. A return
 with a plain point cannot end a walk at that point. -/
@@ -237,22 +292,30 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
     (steps : FixedSteps R src m xs s f.readAct x) : BindingHistory R src m xs s f x := by
   refine ⟨⟨?_⟩, ?_, ?_⟩
   · intro member ms within q b before walk a1 args a2 c out ret ended now
-    have same : c = a2 := by
+    have same : c = a2 ∧ ∃ pre info, SymCode.into (R.symbolic src) (SPt.of f.point) =
+        .continuation q pre info [] := by
       cases ret with
       | mk _ _ _ post _ _ _ _ _ _ _ _ _ _ _ into _ _ _ _ _ _ taken =>
         have empty := (returns member).empty _ _ _ _ into
         subst post
         cases taken
-        rfl
+        exact ⟨rfl, _, _, into⟩
     obtain ⟨u, prior, made, earlier, g, strand, store, events, ctl, atEnd, params,
-      sub, row, _, _, ends, _, leaves, _⟩ := ended
+      sub, row, point, _, ends, _, leaves, _⟩ := ended
     have path := sub.trans within
     have origin := row.before.trans ((List.suffix_cons u prior).trans path)
     obtain ⟨_, _, _, trace⟩ := entry_before_ready ex origin row.ready row.own walk.traced within
     obtain ⟨_, grows, quiet⟩ :=
       fixed_extension know accepts formed texts once steps ex none_ origin trace
-    obtain ⟨lo, hi⟩ := (returns member).between u prior path made earlier g strand store
-      events ctl params atEnd row ends
+    have lo := call_history_start (execution_suffix _ u prior ex path) row ends
+    obtain ⟨same, pre, info, into⟩ := same
+    rw [← point] at into
+    have hi : (ctl.goesOnFrom made atEnd).trace.toList <+: m.trace.toList := by
+      by_cases seen : ∃ ys, (ctl.goesOnFrom made atEnd :: ys) <:+ m :: xs
+      · obtain ⟨ys, sub'⟩ := seen
+        exact trace_before ex sub'
+      exact (returns member).finish u prior path made earlier g strand store events ctl params
+        atEnd row ends pre info into (fun ys h => seen ⟨ys, h⟩)
     rw [same, leaves.1, (validity _ _).1]
     exact valid_between grows quiet lo hi now
   · rintro u ys sub g ready arrives same ⟨p, a, inputs, trace⟩ t ends moment st state now
