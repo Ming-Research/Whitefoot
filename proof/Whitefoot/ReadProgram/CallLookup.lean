@@ -34,8 +34,8 @@ variable {g : Given} {src : SourceProgram}
 local notation "B" => (builtOf g src)
 local notation "O" => (outerOf B)
 
-private theorem unique_callable {c h : Callable} (hc : c ∈ B.callables)
-    (hh : h ∈ B.callables) (same : c.name = h.name) : c = h := by
+private theorem unique_callable {c h : Callable} (hc : c ∈ (B).callables)
+    (hh : h ∈ (B).callables) (same : c.name = h.name) : c = h := by
   obtain ⟨i, _, left⟩ := List.mem_filterMap.mp hc
   obtain ⟨j, _, right⟩ := List.mem_filterMap.mp hh
   obtain ⟨⟨_,_,_⟩, _, ci⟩ := Option.bind_eq_some_iff.mp left
@@ -48,11 +48,13 @@ private theorem unique_callable {c h : Callable} (hc : c ∈ B.callables)
 /-- A boundary found under a host name must have come from that callable.
 In particular, no supplied specialization can fill a missing host entry. -/
 theorem host_boundary {h : Callable} {bd : Boundary Ty RelClause}
-    (hh : h ∈ B.callables)
+    (hh : h ∈ (B).callables)
     (hit : boundaryOf (functionsOf B O (fun _ => none)) h.name = some bd) :
-    B.boundary? h = some bd := by
+    (B).boundary? h = some bd := by
   obtain ⟨fn, found, value⟩ := Option.map_eq_some_iff.mp hit
-  have name : fn.name = h.name := eq_of_beq (List.find?_some found)
+  unfold Prog.fn? at found
+  have test := List.find?_some found
+  have name : fn.name = h.name := eq_of_beq test
   rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with original | supplied
   · obtain ⟨c, hc, made⟩ := List.mem_filterMap.mp original
     unfold Built.hostFn at made
@@ -63,7 +65,7 @@ theorem host_boundary {h : Callable} {bd : Boundary Ty RelClause}
       exact read.trans (congrArg some value)
   obtain ⟨⟨a,s⟩, mem, rfl⟩ := List.mem_map.mp supplied
   have idEq := (installed_application mem).2.trans name
-  cases lookup : O.app? h.name with
+  cases lookup : (O).app? h.name with
   | none =>
     unfold Outer.app? at lookup
     have miss := List.find?_eq_none.mp lookup (a,s) mem
@@ -79,12 +81,12 @@ theorem host_boundary {h : Callable} {bd : Boundary Ty RelClause}
 skipped earlier match. This uses neither EFF-5 nor label agreement. -/
 theorem row_lookup {i : Modules.Inst} {sel : Selected} {offset : Nat}
     {target : CallTarget}
-    (row : (rowInputs B O sel).target (B.parts.name i) offset = some target) :
-    ∃ c, c ∈ O.calls ∧ c.caller = B.parts.name i ∧ c.offset = offset ∧
+    (row : (rowInputs B O sel).target ((B).parts.name i) offset = some target) :
+    ∃ c, c ∈ (O).calls ∧ c.caller = (B).parts.name i ∧ c.offset = offset ∧
       ∀ (w : Modules.CallW) (name : String) (bd : Boundary Ty RelClause),
         w.site = c.site → callTarget B O i w = some name →
         boundaryOf (functionsOf B O (fun _ => none)) name = some bd →
-        O.calls.find? (fun e => e.caller == B.parts.name i && e.site == w.site) = some c ∧
+        (O).calls.find? (fun e => e.caller == (B).parts.name i && e.site == w.site) = some c ∧
         target.name = name := by
   obtain ⟨pre, c, post, calls, absent, caller, token, result⟩ := linked_call_origin row
   refine ⟨c, by rw [calls]; simp, caller, token, ?_⟩
@@ -92,7 +94,7 @@ theorem row_lookup {i : Modules.Inst} {sel : Selected} {offset : Nat}
   unfold callTarget at resolved
   dsimp only at resolved
   rw [calls, List.find?_append, site] at resolved ⊢
-  cases prior : pre.find? (fun e => e.caller == B.parts.name i && e.site == c.site) with
+  cases prior : pre.find? (fun e => e.caller == (B).parts.name i && e.site == c.site) with
   | none =>
     refine ⟨by simp [caller], ?_⟩
     cases kind : c.called with
@@ -110,7 +112,7 @@ theorem row_lookup {i : Modules.Inst} {sel : Selected} {offset : Nat}
     rw [← caller, ← token] at absent
     obtain ⟨h, host, missing⟩ := skipped_host calls absent caller earlier
       ((eq_of_beq eq).trans caller.symm) (eq_of_beq atSite)
-    have mem : e ∈ O.calls := by rw [calls]; exact List.mem_append_left _ earlier
+    have mem : e ∈ (O).calls := by rw [calls]; exact List.mem_append_left _ earlier
     have named : h.name = name := by simpa [prior, host] using resolved
     rw [← named] at boundary
     have read := host_boundary (host_member mem host) boundary
