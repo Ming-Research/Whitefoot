@@ -408,6 +408,7 @@ def lean_file_cases(files, directory):
     cases = []
     for path, info in files.items():
         errors = [text for dep in info["needs"] for text in diagnostics.get(dep, {})]
+        errors.sort(key=lambda text: " past a failed module: " in text.split("\n", 1)[0])
         if status != "0" and (errors or not recorded or not info["built"]):
             errors.extend(diagnostics.get("", {}))
             cases.append(("proof/" + path, "failed", "\n".join(errors) or f"Lake did not finish {path}."))
@@ -2757,6 +2758,8 @@ class Tests(unittest.TestCase):
             cases = report(1)
             self.assertIn("error past a failed module: A.lean:5:0: fourth", cases["proof/A.lean"])
             self.assertIn("error: Base.lean:2:1: first", cases["proof/A.lean"])
+            # What the build itself found comes first, whatever its module.
+            self.assertLess(cases["proof/A.lean"].index("third"), cases["proof/A.lean"].index("fourth"))
             self.assertNotIn("fourth", cases["proof/B.lean"])
             os.remove(os.path.join(directory, "proof-logs/proof-build-past.log"))
             shutil.rmtree(os.path.join(directory, "parts"))
