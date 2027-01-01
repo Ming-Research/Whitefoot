@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.ReferentVersions.Occupied
 public import Whitefoot.DescribeProof.ReferentVersions.RunCases
 public import Whitefoot.SafetyProof.WalkPath
 
@@ -75,6 +76,50 @@ theorem onWay_header (know : RunsKnown R src) (sub : m :: xs <:+ history) (same 
   exact facts _ lasts values u given cover fun next =>
     steps.enteredWith know.laws know.states all into enter lasts (passed next u given cover)
 
+/-- A continuation can be checked even for a different proposed result.
+Use the actual call for reference validity and the requested input
+predicate at each write. No valuation has to exist for that predicate. -/
+theorem return_occupancy {fn : SourceFn}
+    (know : RunsKnown R src) (accepts : R.Accepts src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (keep : HeldReferences.ReturnsKeep R src (m :: xs))
+    (sources : HeldReferences.ArgumentsHeld R src (m :: xs))
+    (validity : HeldReferences.ReturningValidity R src (m :: xs))
+    (resume : HeldReferences.ReturningEmptyTags R src (m :: xs))
+    (member : fn ∈ (R.source src).fns) (name : p.fn = fn.name)
+    (trace : R.Traced src s act (m :: xs) p a before)
+    (points : HeldReferences.HoldsInState R src (HeldReferences.AtPoint True) p a before)
+    (state : R.stateAt src p = some st) {a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
+    (returned : SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 q b after)
+    (ended : R.CallEnded src s act (m :: xs) p q a a1 args a2)
+    {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (listed : SymCode.into (R.symbolic src) q = .continuation p pre info post) (value : Held) :
+    FillsAt (callContinuation (R.setting src) (st.applyAll pre) info) post a2
+      (FromCall (st.applyAll pre) info a1 a2 value args) := by
+  cases returned with
+  | mk _ _ _ _ _ original _ _ _ _ _ _ _ params result into at_ taken ret _ _ _ _ =>
+    have eq : original = st := Option.some.inj (at_.symm.trans state)
+    subst original
+    rw [listed] at into
+    cases into
+    have initial := HeldReferences.Ordinary.continuation_points know accepts plain
+      (fun _ => HeldReferences.typed_steps know accepts) keep sources validity resume trace ended listed state
+      taken ret value points
+    obtain ⟨_, ok, call⟩ := call_transfer accepts know.reads listed state
+    have grown := (Identities.acts_ok know.laws _ _ (know.states _ _ state) ok).2
+    have well := ((transfersExtend _ (R.derives src) know.laws).2.2.2.2.1 _ _ grown call).2
+    have edge := post_listed listed state
+    intro left action right splitAt writes c d inputs prefixTaken x batch present fresh cover one
+    rw [splitAt] at edge
+    have names := listed_names accepts know.reads know.laws member name edge action
+      (List.mem_append_right _ List.mem_cons_self)
+    cases action with
+    | write root path wk ver =>
+      exact ⟨names.2, write_beside accepts know.reads know.laws member name edge names.1⟩
+    | through ref path wk ver =>
+      exact ⟨names, HeldReferences.prefix_filled know accepts plain edge well initial prefixTaken present fresh cover one⟩
+    | _ => cases writes
+
 /-- The compatible return fixes the three segments and gives the cuts
 at every covered argument valuation. These cuts do not mention a result.
 The continuation does, so retain its actual value and expose exactly the
@@ -138,6 +183,51 @@ theorem walked_return {w : Witness R} {env : Env} {start : EntryStart}
       exact ⟨(known_along_source accepts know.reads know.laws member edge name).2,
         row.selected_of_regions accepts know.reads know.laws ends entries member edge name⟩
 
+/-- The return field for this function's tracking data, including
+every result admitted by the query. The restrictions on reference
+formation enter only through the current occupancy proof. -/
+theorem walked_return_of_points {w : Witness R} {env : Env} {start : EntryStart}
+    {fn : SourceFn} {body : Body R.BodyTy} {n : Machine SourcePt} {later : List (Machine SourcePt)}
+    (know : RunsKnown R src) (accepts : R.Accepts src)
+    (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+    (entries : EntryRowsListed w src) (filled : ThroughWritesFilled R src env start n later)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (keep : HeldReferences.ReturnsKeep R src (n :: later))
+    (sources : HeldReferences.ArgumentsHeld R src (n :: later))
+    (validity : HeldReferences.ReturningValidity R src (n :: later))
+    (resume : HeldReferences.ReturningEmptyTags R src (n :: later))
+    (points : HeldReferences.HoldsInState R src (HeldReferences.AtPoint True) p a before)
+    (row : FnRow R w src fn body) (member : fn ∈ (R.source src).fns) (name : p.fn = fn.name)
+    (startRow : RowStart (knownOf R src fn) body act st a)
+    (steps : TraceCases R src s act fn.name body.row (knownOf R src fn) (UsedIn R src fn.name) (m :: xs))
+    (cuts : RunCuts R src s act fn.name body.row (knownOf R src fn) (UsedIn R src fn.name) (m :: xs))
+    (sub : n :: later <:+ m :: xs) (walk : R.Walked src s act (n :: later) p a before)
+    (state : R.stateAt src p = some st) {a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
+    (returned : SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 q b after)
+    (ended : R.CallEnded src s act (n :: later) p q a a1 args a2) :
+    let track : FormalTracking := ⟨body.row, knownOf R src fn, UsedIn R src fn.name⟩
+    track.before a a1 ∧ track.before a1 a2 ∧ track.before a2 b ∧
+    ∀ pre info post, SymCode.into (R.symbolic src) q = .continuation p pre info post →
+      ActsSupport track.row act st pre a before ∧
+      ∀ u params result, args u → CoversUnder (R.setting src) (st.applyAll pre) a1 u →
+        CallReturned (R.setting src) (st.applyAll pre) info u a1 a2 params result →
+        ReturnCuts track.row (track.live a2) (st.applyAll pre) info u a1 a2 ∧
+        ActsSupport track.row act (callContinuation (R.setting src) (st.applyAll pre) info) post a2
+          (FromCall (st.applyAll pre) info a1 a2 result.held args) := by
+  obtain ⟨earlier, across, since, transfers⟩ := walked_return know accepts ends entries filled row member name
+    startRow steps cuts sub walk state returned ended
+  refine ⟨earlier, across, since, ?_⟩
+  intro pre info post into
+  obtain ⟨support, compare, _, continuation⟩ := transfers pre info post into
+  refine ⟨support, ?_⟩
+  intro u params result given cover _
+  let t : FormalTracking := ⟨body.row, knownOf R src fn, UsedIn R src fn.name⟩
+  have lasts : Lasting t.known t.used (t.live a2) a2 := fun _ d live => live.2 d
+  refine ⟨compare _ lasts u given cover, continuation result.held (.inr ?_)⟩
+  exact return_occupancy know accepts plain keep sources validity resume member name walk.traced points
+    state returned ended into result.held
+
+#print axioms walked_return_of_points
 #print axioms walked_return
 #print axioms onWay_acts
 #print axioms onWay_header

@@ -57,7 +57,7 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
   have formed := FormalsApart.formed_nexts know.formed state
   subst eq
   cases back with
-  | mk _ _ pre post info S _ _ _ _ _ _ _ params result into at_ taken returned entry _ _ rest =>
+  | mk _ _ pre post info S _ _ _ _ _ _ _ params result into at_ taken returned _ _ _ rest =>
     rw [into] at made formed
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
@@ -81,7 +81,7 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
     have startAt : NumberPoint True (S.applyAll pre) v a1 := ⟨saved.alive, fun _ => saved.typed⟩
     have binding : ∀ r, referentBinding r = none → a1.place r = some (Place.binding act r) :=
       fun _ own => call_binding know.reads ended into taken ⟨v, hv, cv⟩ own
-    obtain ⟨callBack, given⟩ := returned v hv cv
+    obtain ⟨callBack, _⟩ := returned v hv cv
     obtain ⟨A, al, written⟩ := number_call_written know accepts plain into at_ taken (fun _ act _ _ => number_act laws act)
       (fun x hx cx => (saved_at know at_ cx (point x hx cx).2 (ih S at_ x hx cx)).alive) hv cv
       callBack (sources s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv)
@@ -95,7 +95,7 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
     refine ⟨?_, captured_call laws grown call keeps saved.captured callBack.1.1 callBack.1.2.1,
       typed_call laws grown call keeps (WithNumbers.survives_typed kept cv al callBack.1.2.1 valid trivial), ?_⟩
     · have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
-        params result v u A hv callBack given entry cv al keeps hu cu
+        params result v A hv callBack cv al
       have restored := restore_numbers grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
         (fun r x z g root formal own place before still content y hy d over ne =>
           (above r x z g root formal own place before still content y hy d over ne).tag)
