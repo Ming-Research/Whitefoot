@@ -122,6 +122,14 @@ theorem judged_visit {bound : List (String × Owned)} (reads : SiteReads src prm
 
 theorem no_constants (x : String) : (siteStateSetting src).constant x = none := rfl
 
+theorem constants_stand (a : ArrivalAt (siteStateSetting src)) (x : String)
+    (is : ((siteStateSetting src).constant x).isSome = true) : (a.store.get? ⟨.constant x, []⟩).isSome = true :=
+  absurd (show false = true from is) Bool.false_ne_true
+
+theorem constants_kept (a : ArrivalAt (siteStateSetting src)) :
+    ConstantsKept (siteStateSetting src).toRelSetting a.entry a.store := fun x _ _ is =>
+  absurd (is.symm.trans (no_constants x)) (Option.some_ne_none _)
+
 section Visit
 
 variable {bound : List (String × Owned)} (reads : SiteReads src prm bound) (laws : StateLaws (siteStateSetting src))
@@ -144,8 +152,8 @@ theorem enter_reads (described : info.describesInput enter = true) (binder : Bin
     ReadsHeld _ enter b (enter.valueReads info.endpoints) ∧
       VisitReads row alive derive enter enter (baseBatchState enter info) info nexts b out
         ((baseBatchState enter info).readsFor info.stated) := by
-  obtain ⟨available, endpoints, held, sources⟩ := visit_entering laws reads.counts H (fun _ is => absurd (show false = true from is) Bool.false_ne_true)
-    (fun x _ _ is => absurd (is.symm.trans (no_constants x)) (Option.some_ne_none _)) (fun v hv cov => selecting_of (selects v hv cov) cov) uses ends binder
+  obtain ⟨available, endpoints, held, sources⟩ := visit_entering laws reads.counts H (constants_stand b) (constants_kept b)
+    (fun v hv cov => selecting_of (selects v hv cov) cov) uses ends binder
   refine ⟨endpoints, fun v hv cov => ?_, available, held, sources, cuts, tracked⟩
   exact summaryInputs_of
     { laws := laws, wf := H.wf, formed := H.formed, listed := H.stay, source := .inl rfl
@@ -171,8 +179,8 @@ theorem again_reads (mem : input ∈ nexts) (wf : input.WellFormed = true)
       (info.stated.flatMap Stated.readUses) (TracksSelection row alive (headerValues _ derive enter info))) :
     VisitReads row alive derive enter input (nextBatchState input info) info nexts b out
       ((nextBatchState input info).readsFor info.stated ++ (nextBatchState input info).valueReads info.endpoints) := by
-  obtain ⟨available, held, sources⟩ := visit_again laws reads.counts H mem wf (fun _ is => absurd (show false = true from is) Bool.false_ne_true)
-    (fun x _ _ is => absurd (is.symm.trans (no_constants x)) (Option.some_ne_none _)) (fun v hv cov => selecting_of (selects v hv cov) cov) uses ends live binder
+  obtain ⟨available, held, sources⟩ := visit_again laws reads.counts H mem wf (constants_stand b) (constants_kept b)
+    (fun v hv cov => selecting_of (selects v hv cov) cov) uses ends live binder
   have parts := headerParts_of laws H.formed
   refine ⟨fun v hv cov => ?_, available, held, sources, cuts, tracked⟩
   obtain ⟨u, a0, v0, first, keeps⟩ := back v hv cov
