@@ -1874,6 +1874,7 @@ public import Whitefoot.SuppliedConditions
 public import Whitefoot.SafetyProof
 public import Whitefoot.SafetyProof.RaceInputs
 public import Whitefoot.SafetyProof.History
+public import Whitefoot.SafetyProof.StatementHistory
 public import Whitefoot.SafetyProof.OwnReadStore
 public import Whitefoot.SafetyProof.Ordered
 public import Whitefoot.SafetyProof.PrefixMembers

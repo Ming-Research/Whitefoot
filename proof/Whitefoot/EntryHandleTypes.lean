@@ -337,6 +337,47 @@ theorem entry_frozen (agree : HandleTypeAgreement tc table number valid decision
       simpa [atp, path, startHandle, get, k] using test
     exact ⟨u, rfl, by rw [state]; rfl⟩
 
+/-- The value restriction at invocation, independent of the types chosen
+for the caller. It applies even to objects kept only by the caller. -/
+def FrozenContents (s : EntryStart) : Prop :=
+  ∀ (i : Nat) (x : StartObject), s.objects[i]? = some x → x.kind = .frozen →
+    ∀ o ∈ x.value.handles, ∀ (j : Nat) (y : StartObject),
+      o = ([], j) → s.objects[j]? = some y → y.kind ≠ .shared
+
+theorem FrozenContents.excludes (safe : FrozenContents (Code.entryStart (P := P) c))
+    {i : Nat} {x : StartObject} (get : (Code.entryStart c).objects[i]? = some x)
+    (frozen : x.kind = .frozen) :
+    (Machine.start c : Machine P).holdsShared (.owned x.value) = false := by
+  apply List.any_eq_false.mpr
+  intro o mem
+  cases found : (Machine.start c : Machine P).obj? o with
+  | none => simp
+  | some ob =>
+    obtain ⟨j, y, eq, atIndex, rfl⟩ := Machine.start_obj?_some found
+    simpa using safe i x get frozen o mem j y eq atIndex
+
+/-- One-word objects have no handles by their actual declaration and
+positive count. Only frozen contents need the invocation restriction. -/
+theorem initial_frozen (agree : HandleTypeAgreement tc table number valid decision)
+    {ct : String → T} {ot : Nat → T} {H : CreationList T}
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc entry constants (Code.entryStart (P := P) c) ct ot)
+    (types : EntryCreationTypes (Code.entryStart c) nodes ot H)
+    (held : EntryHandleTypes tc (Code.entryStart c) H ct ot entry)
+    (safe : FrozenContents (Code.entryStart c)) :
+    FrozenHoldsNoShared (Machine.start c : Machine P) := by
+  rintro r h lookup ⟨o, root⟩
+  rcases Machine.start_root?_some lookup with source | ⟨_, _, _, eq, _⟩
+  · rcases root with frozen | word
+    · obtain ⟨i, x, _, get, kind, rfl⟩ := source.objectRoot (k := .frozen) (o := o) frozen
+      exact safe.excludes get kind
+    · obtain ⟨i, x, _, get, kind, rfl⟩ := source.objectRoot (k := .word) (o := o) word
+      have fit := startValue_fits (typed.objects i x get).1
+      rw [entry_word agree (Code.entryStart_formed c) held types get kind] at fit
+      simp [Machine.holdsShared, Held.handleList, decision_empty agree fit]
+  · rw [eq] at root
+    rcases root with frozen | word <;> contradiction
+
 theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table number valid decision)
     {ct : String → T} {ot : Nat → T} {H : CreationList T}
     (formed : (Code.entryStart (P := P) c).Formed)
@@ -344,8 +385,8 @@ theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc tabl
     (typed : StartTyped tc entry constants (Code.entryStart c) ct ot)
     (types : EntryCreationTypes (Code.entryStart c) nodes ot H)
     (held : EntryHandleTypes tc (Code.entryStart c) H ct ot entry)
-    (checked : ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
-      FrozenTypeCases table number valid (ot i))
+    (checked : ∀ (i : Nat) (x : StartObject), (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
+      (Machine.start c : Machine P).holdsShared (.owned x.value) = false)
     (i : Nat) (x : StartObject) (get : (Code.entryStart c).objects[i]? = some x) :
     match x.kind with
     | .shared => True
@@ -359,7 +400,7 @@ theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc tabl
   split
   · trivial
   · rename_i frozen
-    exact ⟨walks.1 law _ fit, entry_frozen agree (checked i x get frozen) value⟩
+    exact ⟨walks.1 law _ fit, checked i x get frozen⟩
   · rename_i word
     rw [entry_word agree formed held types get word] at fit
     exact ⟨decision_empty agree fit, walks.2⟩
@@ -382,7 +423,8 @@ theorem start_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table
         (Machine.start c : Machine P).holdsShared (.owned x.value) = false
     | .word => x.value.handles = [] ∧ ∀ w : Owned, w.handles = [] → x.walk w = [] := by
   obtain ⟨_, _, _, typed, _, types, held, checked⟩ := source
-  exact chosen_lists law agree formed.formed typed types held checked i x get
+  exact chosen_lists law agree formed.formed typed types held
+    (fun j y found kind => entry_frozen agree (checked j y found kind) (typed.objects j y found).1) i x get
 
 end HandleOrigin
 
