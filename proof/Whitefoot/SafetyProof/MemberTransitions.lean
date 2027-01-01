@@ -456,6 +456,71 @@ theorem launch_agreement {c : Started SiteCode} {env : Env} {m : Machine SourceP
 #print axioms launch_place
 #print axioms launch_agreement
 
+/-- Changing any finite set of placements unused by the node
+definitions keeps the entire evaluation, including absent contents. -/
+theorem launch_eval {src : Source} (s : SiteState src) (v : SValuation)
+    (place : String → Option Place) (changed : List String)
+    (away : ∀ r ∉ changed, place r = v.place r)
+    (free : ∀ n ∈ s.nodes, ∀ r ∈ changed, r ∉ n.placeRoots) :
+    evalAll _ { v with place := place } s = evalAll _ v s := by
+  induction changed generalizing place with
+  | nil =>
+    have eq : place = v.place := funext fun r => away r (by simp)
+    subst place
+    rfl
+  | cons x xs ih =>
+    let rest := fun r => if r = x then v.place r else place r
+    have prev := ih rest (by
+      intro r off
+      by_cases h : r = x
+      · simp [rest, h]
+      · unfold rest
+        rw [if_neg h]
+        exact away r (by simp [h, off]))
+      (fun n hn r hr => free n hn r (List.mem_cons_of_mem _ hr))
+    exact (evalAll_place_fresh { v with place := rest } place (root := x)
+      (fun r ne => by simp [rest, ne]) s (fun n hn => free n hn x (by simp))).trans prev
+
+/-- Reinterpret an arrival with ordinary roots at launch. Each
+physical place is compared separately with the earlier read. Entry
+values keep their original store and branch choices are unchanged. -/
+theorem launch_coverage {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} (history : Machine SourcePt → Ledger)
+    {src : Source} {s : SiteState src} {v : SValuation} {a : ArrivalAt (siteStateSetting src)}
+    (wf : s.WellFormed = true) (covered : CoversUnder _ s a v)
+    (place : String → Option Place) (changed : List String)
+    (away : ∀ r ∉ changed, place r = a.place r)
+    (free : ∀ n ∈ s.nodes, ∀ r ∈ changed, r ∉ n.placeRoots)
+    (roots : ∀ rv ∈ s.roots, ∀ old, a.place rv.1 = some old →
+      s.formal? rv.1 = none ∧ ∃ p : Place,
+        place rv.1 = some (p.renamed (ReferenceSelection.names g)) ∧
+        openingKey g.act (ReferenceSelection.names g p.root) = false ∧
+        m.store.get? p = a.store.get? old ∧
+        (∀ h, a.store.get? old = some h → h.renamed (ReferenceSelection.names g) = h) ∧
+        (s.has (entryVerName rv.1) = true →
+          a.entry.get? (p.renamed (ReferenceSelection.names g)) = a.entry.get? old)) :
+    let w := { v with place := place }
+    CoversUnder _ s { a with
+      place := place
+      store := siteLaunchStore c env m g history
+      history := ValidityDigest.ofTrace m.trace } w ∧ KeepsInputs s v w := by
+  obtain ⟨took, placed, choices, reads, facts⟩ := covered
+  have same := launch_eval s v place changed
+    (fun r h => (away r h).trans (congrFun placed.symm r)) free
+  have kept : KeepsInputs s v { v with place := place } := fun n _ => by rw [same]
+  refine ⟨⟨took, rfl, choices, ?_, ?_⟩, kept⟩
+  · intro rv mem
+    obtain ⟨old, loc, agree⟩ := reads rv mem
+    obtain ⟨ordinary, p, atLaunch, plain, physical, stable, saved⟩ := roots rv mem old loc
+    refine ⟨_, atLaunch, ?_⟩
+    rw [same]
+    exact launch_agreement history ordinary agree plain physical stable saved
+  · exact factsHold_of_agreement wf kept (fun _ _ h => h) (fun _ _ _ _ => rfl)
+      (fun x _ _ is => absurd (is.symm.trans (no_constants (src := src) x)) (Option.some_ne_none _)) facts
+
+#print axioms launch_eval
+#print axioms launch_coverage
+
 /-- A source binder ends in its position, even for a hidden endpoint.
 It cannot be replaced by an opened state in the launch ledger. -/
 private theorem binder_ordinary (act : ActId) (x : String) (pos : SPos) :
