@@ -2,7 +2,9 @@ module
 
 public import Whitefoot.SafetyProof.SiteRows
 public import Whitefoot.SafetyProof.SiteNames
+public import Whitefoot.SafetyProof.OrdinaryFacts
 public import Whitefoot.SiteRuns
+public import Whitefoot.SiteSteps
 
 /-!
 # The joins of a member's own table are formed [STATE-4]
@@ -32,36 +34,71 @@ section Joined
 
 variable {σ : StateSetting} {s t : State σ} {j : String}
 
-/-- Two lists of states that differ in such facts, one by one. -/
-inductive AllDiffer : List (State σ) → List (State σ) → Prop
-  | nil : AllDiffer [] []
-  | cons {s t : State σ} {ss ts : List (State σ)} :
-      FactsDiffer s t → AllDiffer ss ts → AllDiffer (s :: ss) (t :: ts)
+/-- `t` is `s` with the facts of operations beside its own: each has a name of
+its own at a program point, and a condition made of choices that conditions of
+`s` name. -/
+structure RowsBeside (s t : State σ) : Prop where
+  differ : Differ RowFactId s t
+  kept : ∀ f ∈ s.facts, f ∈ t.facts
+  named : ∀ f ∈ t.facts, f ∈ s.facts ∨ Pointed f.id
+  conds : ∀ f ∈ t.facts, ∀ a ∈ f.cond, ∃ g ∈ s.facts, a ∈ g.cond
 
-theorem AllDiffer.source {ss ts : List (State σ)} (same : AllDiffer ss ts) :
-    ∀ t ∈ ts, ∃ s ∈ ss, FactsDiffer s t := by
+namespace RowsBeside
+
+theorem refl (s : State σ) : RowsBeside s s :=
+  ⟨⟨.refl s, fun _ _ => Iff.rfl⟩, fun _ h => h, fun _ h => .inl h, fun f h _ here => ⟨f, h, here⟩⟩
+
+/-- An ordinary step takes such states to such states. -/
+theorem perform (h : RowsBeside s t) {act : Act σ} (site : OrdinarySite act) :
+    RowsBeside (s.perform act) (t.perform act) := by
+  have next := h.differ.perform act
+  have left := perform_ordinary s site
+  have right := perform_ordinary t site
+  have shared : ∀ f ∈ (t.perform act).facts, f ∈ t.facts ∨ f ∈ (s.perform act).facts := fun f mem =>
+    (right.plain f mem).imp_right fun off => (next.same f off).1 mem
+  refine ⟨next, fun f mem => ?_, fun f mem => ?_, fun f mem a here => ?_⟩
+  · rcases left.plain f mem with old | off
+    · exact right.keeps f (h.kept f old)
+    · exact (next.same f off).2 mem
+  · rcases shared f mem with old | new
+    · exact (h.named f old).imp_left (left.keeps f)
+    · exact .inl new
+  · rcases shared f mem with old | new
+    · obtain ⟨g, among, there⟩ := h.conds f old a here
+      exact ⟨g, left.keeps g among, there⟩
+    · exact ⟨f, new, here⟩
+
+/-- The facts of an operation name no join that none of the others names. -/
+theorem no_join (h : RowsBeside s t) (no : s.namesJoin j = false) : t.namesJoin j = false := by
+  have conds := h.conds
+  obtain ⟨⟨F, rfl⟩, _⟩ := h.differ.facts
+  unfold State.namesJoin at no ⊢
+  simp only [Bool.or_eq_false_iff] at no ⊢
+  refine ⟨⟨no.1.1, List.any_eq_false.2 fun f mem named => ?_⟩, no.2⟩
+  obtain ⟨a, here, eq⟩ := List.any_eq_true.1 (named : f.cond.any (·.join == j) = true)
+  obtain ⟨g, among, there⟩ := conds f mem a here
+  exact List.any_eq_false.1 no.1.2 g among (List.any_eq_true.2 ⟨a, there, eq⟩)
+
+end RowsBeside
+
+/-- Two lists of states related so, one by one. -/
+inductive AllBeside : List (State σ) → List (State σ) → Prop
+  | nil : AllBeside [] []
+  | cons {s t : State σ} {ss ts : List (State σ)} :
+      RowsBeside s t → AllBeside ss ts → AllBeside (s :: ss) (t :: ts)
+
+theorem AllBeside.source {ss ts : List (State σ)} (same : AllBeside ss ts) :
+    ∀ t ∈ ts, ∃ s ∈ ss, RowsBeside s t := by
   induction same with
   | nil => exact fun _ h => by cases h
   | cons one _ ih =>
     intro t mem
     rcases List.mem_cons.1 mem with rfl | mem
     · exact ⟨_, List.mem_cons_self, one⟩
-    · obtain ⟨s, among, differ⟩ := ih t mem
-      exact ⟨s, List.mem_cons_of_mem _ among, differ⟩
+    · obtain ⟨s, among, beside⟩ := ih t mem
+      exact ⟨s, List.mem_cons_of_mem _ among, beside⟩
 
-/-- The facts of an operation name no join that none of the others names. -/
-theorem names_no_join (h : FactsDiffer s t) (no : s.namesJoin j = false) : t.namesJoin j = false := by
-  have beside := h.2
-  obtain ⟨⟨F, rfl⟩, _⟩ := h
-  unfold State.namesJoin at no ⊢
-  simp only [Bool.or_eq_false_iff] at no ⊢
-  refine ⟨⟨no.1.1, List.any_eq_false.2 fun f mem named => ?_⟩, no.2⟩
-  obtain ⟨a, here, eq⟩ := List.any_eq_true.1 (named : f.cond.any (·.join == j) = true)
-  obtain ⟨g, among, there⟩ := beside.conds f mem a here
-  exact List.any_eq_false.1 no.1.2 g among (List.any_eq_true.2 ⟨a, there, eq⟩)
-
-/-- A join's name begins what it gives a name to, so none of these begins with a
-program point. -/
+/-- No name at a program point begins with a join's name. -/
 theorem not_prefixed {x : String} (word : Worded j) (point : Pointed x) : x.startsWith (j ++ " ") = false := by
   rw [Bool.eq_false_iff]
   intro starts
@@ -73,7 +110,7 @@ theorem not_prefixed {x : String} (word : Worded j) (point : Pointed x) : x.star
 
 /-- **A join formed of states is formed of the same states with the facts of
 operations beside them.** -/
-theorem joined_differ {fork : State σ} {ss ts : List (State σ)} (same : AllDiffer ss ts)
+theorem joined_differ {fork : State σ} {ss ts : List (State σ)} (same : AllBeside ss ts)
     (word : Worded j) (formed : joinFormed j fork ss = true) : joinFormed j fork ts = true := by
   have from_ := same.source
   have some_ : ts.isEmpty = ss.isEmpty := by cases same <;> rfl
@@ -82,51 +119,140 @@ theorem joined_differ {fork : State σ} {ss ts : List (State σ)} (same : AllDif
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩ := formed
   refine ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨by rw [some_]; exact h1, h2⟩, h3⟩, fun t mem => ?_⟩, fun t mem => ?_⟩, fun t mem => ?_⟩,
     fun t mem u mem' => ?_⟩, fun t mem => ?_⟩, fun t mem => ?_⟩, fun t mem => ?_⟩, fun t mem => ?_⟩, fun t mem => ?_⟩
-  · obtain ⟨s, among, ⟨F, rfl⟩, _⟩ := from_ t mem
+  · obtain ⟨s, among, ⟨⟨⟨F, rfl⟩, _⟩, _⟩, _⟩ := from_ t mem
     exact h4 s among
-  · obtain ⟨s, among, differ⟩ := from_ t mem
-    have beside := differ.2
-    obtain ⟨⟨F, rfl⟩, _⟩ := differ
+  · obtain ⟨s, among, beside⟩ := from_ t mem
+    have kept := beside.kept
+    obtain ⟨⟨F, rfl⟩, _⟩ := beside.differ.facts
     refine ⟨⟨fun f hf => ?_, (h5 s among).1.2⟩, (h5 s among).2⟩
     obtain ⟨g, hg, eq⟩ := List.any_eq_true.1 ((h5 s among).1.1 f hf)
-    exact List.any_eq_true.2 ⟨g, beside.kept g hg, eq⟩
-  · obtain ⟨s, among, ⟨F, rfl⟩, _⟩ := from_ t mem
+    exact List.any_eq_true.2 ⟨g, kept g hg, eq⟩
+  · obtain ⟨s, among, ⟨⟨⟨F, rfl⟩, _⟩, _⟩, _⟩ := from_ t mem
     exact h6 s among
-  · obtain ⟨s, among, ⟨F, rfl⟩, _⟩ := from_ t mem
-    obtain ⟨r, among', ⟨G, rfl⟩, _⟩ := from_ u mem'
+  · obtain ⟨s, among, ⟨⟨⟨F, rfl⟩, _⟩, _⟩, _⟩ := from_ t mem
+    obtain ⟨r, among', ⟨⟨⟨G, rfl⟩, _⟩, _⟩, _⟩ := from_ u mem'
     exact h7 s among r among'
-  · obtain ⟨s, among, differ⟩ := from_ t mem
-    have named := names_no_join differ (by simpa using (h8 s among).1)
-    obtain ⟨⟨F, rfl⟩, _⟩ := differ
+  · obtain ⟨s, among, beside⟩ := from_ t mem
+    have named := beside.no_join (by simpa using (h8 s among).1)
+    obtain ⟨⟨F, rfl⟩, _⟩ := beside.differ.facts
     exact ⟨by rw [named]; rfl, (h8 s among).2⟩
-  · obtain ⟨s, among, differ⟩ := from_ t mem
-    have beside := differ.2
-    obtain ⟨⟨F, rfl⟩, _⟩ := differ
+  · obtain ⟨s, among, beside⟩ := from_ t mem
+    have named := beside.named
+    obtain ⟨⟨F, rfl⟩, _⟩ := beside.differ.facts
     refine ⟨fun f hf => ?_, (h9 s among).2⟩
-    rcases beside.ids f hf with ⟨g, hg, eq⟩ | ⟨point, _⟩
-    · rw [← eq]
-      exact (h9 s among).1 g hg
+    rcases named f hf with old | point
+    · exact (h9 s among).1 f old
     · rw [not_prefixed word point]
       rfl
-  · obtain ⟨s, among, ⟨F, rfl⟩, _⟩ := from_ t mem
+  · obtain ⟨s, among, ⟨⟨⟨F, rfl⟩, _⟩, _⟩, _⟩ := from_ t mem
     exact h10 s among
-  · obtain ⟨s, among, ⟨F, rfl⟩, _⟩ := from_ t mem
+  · obtain ⟨s, among, ⟨⟨⟨F, rfl⟩, _⟩, _⟩, _⟩ := from_ t mem
     exact h11 s among
-  · obtain ⟨s, among, ⟨F, rfl⟩, _⟩ := from_ t mem
+  · obtain ⟨s, among, ⟨⟨⟨F, rfl⟩, _⟩, _⟩, _⟩ := from_ t mem
     exact h12 s among
 
 end Joined
 
 variable {src : Source} {prm : RowParams} {f : SourceFn}
 
+/-- The source's edges give no branch, arm or counted binder a fact named as an
+operation's. -/
+theorem shaped_site {σ : StateSetting} {act : Act σ} (h : Shaped act) : OrdinarySite act := by
+  have point := h.point
+  cases act <;> first
+    | exact fun row => point row.tabled
+    | exact trivial
+
+/-- A choice in the condition of an operand's form is one of a fact's condition. -/
+private theorem operands_from {s : SiteState src} {x y : Term} {ops : List String} {c : Cond}
+    (mem : (c, y) ∈ Kernel.rowOperands s x ops) : ∀ a ∈ c, ∃ g ∈ s.facts, a ∈ g.cond := by
+  unfold Kernel.rowOperands at mem
+  rcases List.mem_cons.1 mem with eq | mem
+  · cases eq
+    exact nofun
+  · obtain ⟨f, hf, eq⟩ := List.mem_filterMap.1 mem
+    split at eq
+    · split at eq
+      · cases eq
+        exact fun a here => ⟨f, hf, here⟩
+      · cases eq
+    · cases eq
+
+private theorem applications_from {s : SiteState src} {r : String} {terms : List Term} {c : Cond} {app : Term}
+    (mem : (c, app) ∈ resultApplications s r terms) : ∀ a ∈ c, ∃ g ∈ s.facts, a ∈ g.cond := by
+  unfold resultApplications at mem
+  split at mem
+  · have eq := List.mem_singleton.1 mem
+    cases eq
+    exact nofun
+  · obtain ⟨⟨c', d⟩, there, eq⟩ := List.mem_map.1 mem
+    cases eq
+    exact operands_from there
+  · dsimp only at mem
+    obtain ⟨⟨c', u⟩, left, mem⟩ := List.mem_flatMap.1 mem
+    obtain ⟨⟨d, w⟩, right, eq⟩ := List.mem_filterMap.1 mem
+    dsimp only at eq
+    split at eq
+    · cases eq
+    · cases eq
+      intro a here
+      rcases List.mem_append.1 (List.mem_eraseDups.1 here) with here | here
+      · exact operands_from left a here
+      · exact operands_from right a here
+  · cases mem
+
+/-- What a site's step adds beside the ordinary one. -/
+theorem records_beside {t : SiteState src} {act : Act (siteStateSetting src)} {g : Fact} (shaped : Shaped act)
+    (h : Records t act g) : RowFactId g.id ∧ Pointed g.id ∧ ∀ a ∈ g.cond, ∃ k ∈ t.facts, a ∈ k.cond := by
+  have point := shaped.point
+  cases h with
+  | row _ _ _ _ _ made =>
+    cases made with
+    | result => exact ⟨result_id _ _, (Pointed.append point ":result").append _, nofun⟩
+    | application mem =>
+      exact ⟨application_id _ _, (Pointed.append point ":application").append _, applications_from mem⟩
+
+/-- **Along an edge without a withheld operation, a site's state is the ordinary
+one with the facts of operations beside it.** -/
+theorem siteActs_beside {acts : List (Act (siteStateSetting src))} {s t : SiteState src} (start : RowsBeside s t)
+    (edge : EdgeFormed t acts) (shaped : Batch acts) : RowsBeside (s.applyAll acts) (siteActs t acts) := by
+  induction acts generalizing s t with
+  | nil => exact start
+  | cons act acts ih =>
+    have here : Shaped act := shaped act List.mem_cons_self
+    refine ih ?_ edge.tail fun a mem => shaped a (List.mem_cons_of_mem _ mem)
+    have next := start.perform (shaped_site here)
+    have adds := siteAct_adds t act
+    rw [edge.ordinary] at adds
+    have keeps := (perform_ordinary s (shaped_site here)).keeps
+    have differ : FactsDiffer (t.perform act) (siteAct t act) :=
+      siteAct_differ (fun name r args ty eq => edge.kept [] name r args ty acts (by rw [eq]; rfl))
+        fun name r args ty eq => by
+          have point := here.point
+          rw [eq] at point
+          exact point
+    refine ⟨⟨next.differ.facts.trans differ, fun g off => ?_⟩, fun g mem => adds.keeps g (next.kept g mem),
+      fun g mem => ?_, fun g mem => ?_⟩
+    · refine Iff.trans ⟨fun mem => ?_, adds.keeps g⟩ (next.differ.same g off)
+      exact (adds.new g mem).resolve_right fun new => off (records_beside here new.2).1
+    · rcases adds.new g mem with old | new
+      · exact next.named g old
+      · exact .inr (records_beside here new.2).2.1
+    · rcases adds.new g mem with old | new
+      · exact next.conds g old
+      · intro a held
+        obtain ⟨k, among, there⟩ := (records_beside here new.2).2.2 a held
+        obtain ⟨l, among, there⟩ := start.conds k among a there
+        exact ⟨l, keeps l among, there⟩
+
 /-- The states a site's edges leave are those of the ordinary steps with the
 facts of the operations beside them. -/
 theorem edges_differ {lookup : SPt → Option (SiteState src)} :
     ∀ {ins : List (SPt × List (Act (siteStateSetting src)))} {ts : List (SiteState src)},
-    (∀ x ∈ ins, ∀ t, lookup x.1 = some t → FactsDiffer (t.applyAll x.2) (siteActs t x.2)) →
+    (∀ x ∈ ins, ∀ t, lookup x.1 = some t → RowsBeside (t.applyAll x.2) (siteActs t x.2)) →
     (ins.mapM fun (p, acts) => (lookup p).map fun st => siteActs st acts) = some ts →
       ∃ ss, (ins.mapM fun (p, acts) => (lookup p).map (·.applyAll acts)) = some ss ∧
-        AllDiffer ss ts
+        AllBeside ss ts
   | [], ts, _, made => by
     cases made
     exact ⟨[], rfl, .nil⟩
@@ -158,9 +284,15 @@ theorem judged_join {m : SoloMember} {ms : List SoloMember} {q fork : SPt} {j : 
   have named := ((solo_named prm src f ms).into q).2
   rw [into] at named
   obtain ⟨ss, ordinary, same⟩ := edges_differ (fun x mem t at_ => by
-    have steps := judged_steps (acts := x.2) ok (froms x mem) to inside
-      (List.mem_append_left _ (by rw [into]; exact mem)) at_
-    exact steps.differ x.2 [] (List.append_nil _).symm) states
+    have edge := List.mem_append_left (SymCode.nextInputs (soloCode prm src f ms) q)
+      (show x ∈ (SymCode.into (soloCode prm src f ms) q : Into (siteStateSetting src) SPt).edges by
+        rw [into]; exact mem)
+    have steps := judged_steps (acts := x.2) ok (froms x mem) to inside edge at_
+    have shaped : Batch x.2 := by
+      have acts := ((solo_named prm src f ms).into q).1
+      rw [into] at acts
+      exact acts x mem
+    exact siteActs_beside (.refl t) ⟨steps.formed, steps.kept⟩ shaped) states
   unfold SymCode.formedAt at here
   dsimp only at here
   rw [into] at here
@@ -171,9 +303,9 @@ theorem judged_join {m : SoloMember} {ms : List SoloMember} {q fork : SPt} {j : 
   simp only [Bool.and_eq_true] at joined
   have formed := joined_differ same named.2 joined.1.1
   refine ⟨formed, fun t mem => ?_, fun t mem => ?_⟩
-  · obtain ⟨s, among, differ⟩ := same.source t mem
+  · obtain ⟨s, among, beside⟩ := same.source t mem
     have rooted := List.all_eq_true.1 joined.1.2 s among
-    obtain ⟨⟨F, rfl⟩, _⟩ := differ
+    obtain ⟨⟨F, rfl⟩, _⟩ := beside.differ.facts
     exact rooted
   · unfold joinFormed at formed
     simp only [Bool.and_eq_true, List.all_eq_true] at formed

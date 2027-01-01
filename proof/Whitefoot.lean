@@ -3212,9 +3212,11 @@ public import Whitefoot.StateProof.NamedClauses
 public import Whitefoot.StateProof.PointedNames
 public import Whitefoot.StateProof.NewNames
 public import Whitefoot.StateProof.AddedFacts
+public import Whitefoot.StateProof.TabledNames
 public import Whitefoot.SafetyProof.SiteEdges
 public import Whitefoot.SafetyProof.SiteRows
 public import Whitefoot.SafetyProof.SiteNames
+public import Whitefoot.SafetyProof.OrdinaryFacts
 public import Whitefoot.SafetyProof.SiteJoins
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.DescribeProof.Operations

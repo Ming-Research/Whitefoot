@@ -18,8 +18,7 @@ acts are formed along the ordinary steps: `edge_formed`, `after_formed` and
 `start_formed` give this wherever the judgment checked the point the edge leads
 to, or the call the acts evaluate. No operation on it is withheld, which
 `rowKept` gives of an edge without a fault. And an operation's name begins with
-a program point, and no branch, arm or counted binder names its fact as an
-operation's (`Operated`).
+a program point.
 -/
 
 @[expose] public section
@@ -142,81 +141,18 @@ private theorem results_differ {s : SiteState src} {name : String} (point : Poin
     rw [List.forIn_cons]
     simp only [addResult]
     split
-    · exact ih (h.addRight ((point.append ":result").append (toString i)) (result_id name i) _ _ _ nofun _)
+    · exact ih (h.addRight ((point.append ":result").append (toString i)) _ _ _ _)
     · exact ih h
 
 private theorem applications_differ {s : SiteState src} {name : String} (point : Pointed name) (v : String)
-    (xs : List ((Cond × Term) × Nat)) (own : ∀ x ∈ xs, ∀ a ∈ x.1.1, ∃ g ∈ s.facts, a ∈ g.cond)
-    {t : SiteState src} (h : FactsDiffer s t) : FactsDiffer s (Id.run (forIn xs t (addApplication name v))) := by
+    (xs : List ((Cond × Term) × Nat)) {t : SiteState src} (h : FactsDiffer s t) :
+    FactsDiffer s (Id.run (forIn xs t (addApplication name v))) := by
   induction xs generalizing t with
   | nil => exact h
   | cons x xs ih =>
     obtain ⟨⟨cond, app⟩, i⟩ := x
     rw [List.forIn_cons]
-    exact ih (fun x mem => own x (List.mem_cons_of_mem _ mem))
-      (h.addRight ((point.append ":application").append (toString i)) (application_id name i) _ _ _
-        (own ((cond, app), i) List.mem_cons_self) _)
-
-/-- A choice in the condition of an operand's form is one of a fact's condition. -/
-private theorem operands_from {s : SiteState src} {x y : Term} {ops : List String} {c : Cond}
-    (mem : (c, y) ∈ Kernel.rowOperands s x ops) : ∀ a ∈ c, ∃ g ∈ s.facts, a ∈ g.cond := by
-  unfold Kernel.rowOperands at mem
-  rcases List.mem_cons.1 mem with eq | mem
-  · cases eq
-    exact nofun
-  · obtain ⟨f, hf, eq⟩ := List.mem_filterMap.1 mem
-    split at eq
-    · split at eq
-      · cases eq
-        exact fun a here => ⟨f, hf, here⟩
-      · cases eq
-    · cases eq
-
-private theorem applications_from {s : SiteState src} {r : String} {terms : List Term} {c : Cond} {app : Term}
-    (mem : (c, app) ∈ resultApplications s r terms) : ∀ a ∈ c, ∃ g ∈ s.facts, a ∈ g.cond := by
-  unfold resultApplications at mem
-  split at mem
-  · obtain eq := List.mem_singleton.1 mem
-    cases eq
-    exact nofun
-  · obtain ⟨⟨c', d⟩, there, eq⟩ := List.mem_map.1 mem
-    cases eq
-    exact operands_from there
-  · dsimp only at mem
-    obtain ⟨⟨c', u⟩, left, mem⟩ := List.mem_flatMap.1 mem
-    obtain ⟨⟨d, w⟩, right, eq⟩ := List.mem_filterMap.1 mem
-    dsimp only at eq
-    split at eq
-    · cases eq
-    · cases eq
-      intro a here
-      rcases List.mem_append.1 (List.mem_eraseDups.1 here) with here | here
-      · exact operands_from left a here
-      · exact operands_from right a here
-  · cases mem
-
-/-- The ordinary step of an operation keeps each fact. -/
-private theorem row_keeps (s : SiteState src) (name r : String) (args : List String) (ty : (siteStateSetting src).Ty) :
-    ∀ f ∈ s.facts, f ∈ (s.perform (.row name r args ty)).facts := by
-  intro f mem
-  change f ∈ (s.applyRow name r args ty).facts
-  unfold State.applyRow
-  dsimp only
-  split
-  · rw [alias_facts]
-    exact mem
-  · refine foldl_addFact_keeps (fun s x f mem => ?_) _ _ f ?_
-    · obtain ⟨g, i⟩ := x
-      exact addFact_keeps _ _ _ _ _ f mem
-    · unfold State.addValue
-      split
-      · exact mem
-      · unfold State.addTypeFacts
-        refine foldl_addFact_keeps (fun s x f mem => ?_) _ _ f ?_
-        · obtain ⟨g, i⟩ := x
-          exact addFact_keeps _ _ _ _ _ f mem
-        · rw [addNode_facts]
-          exact mem
+    exact ih (h.addRight ((point.append ":application").append (toString i)) _ _ _ _)
 
 /-- A total row that gives no integer has no facts. -/
 private def silent (op : Op) (rt : Ty) : Bool := !op.isChecked && !(rt matches .int ..)
@@ -267,18 +203,15 @@ theorem siteAct_row {st : SiteState src} {name r : String} {args : List String} 
         · next withheld => simp at withheld
         · split
           · exact .refl _
-          · refine applications_differ point _ _ (fun x mem a here => ?_) (results_differ point _ (.refl _))
-            obtain ⟨⟨c, app⟩, i⟩ := x
-            obtain ⟨g, among, there⟩ := applications_from (List.fst_mem_of_mem_zipIdx mem) a here
-            exact ⟨g, row_keeps _ _ _ _ _ g among, there⟩
+          · exact applications_differ point _ _ (results_differ point _ (.refl _))
 
 theorem siteAct_differ {st : SiteState src} {act : Act (siteStateSetting src)}
     (kept : ∀ name r args ty, act = .row name r args ty →
       siteRowFaults (siteStateParams src) rowDerives st r args = [])
-    (named : Operated act) :
+    (named : ∀ name r args ty, act = .row name r args ty → Pointed name) :
     FactsDiffer (st.perform act) (siteAct st act) := by
   cases act with
-  | row name r args ty => exact siteAct_row (kept _ _ _ _ rfl) named
+  | row name r args ty => exact siteAct_row (kept _ _ _ _ rfl) (named _ _ _ _ rfl)
   | _ => exact .refl _
 
 /-! ## An edge -/
@@ -302,7 +235,7 @@ theorem siteActs_formed {acts : List (Act (siteStateSetting src))} {s t : SiteSt
     (start : FactsDiffer s t) (formed : s.actsFormed acts = true)
     (kept : ∀ before name r args ty after, acts = before ++ .row name r args ty :: after →
       siteRowFaults (siteStateParams src) rowDerives (siteActs t before) r args = [])
-    (named : ∀ act ∈ acts, Operated act) :
+    (named : ∀ name r args ty, Act.row name r args ty ∈ acts → Pointed name) :
     (∀ before act after, acts = before ++ act :: after →
       act.formedIn (siteActs t before) = true ∧ FactsDiffer (s.applyAll before) (siteActs t before)) ∧
       FactsDiffer (s.applyAll acts) (siteActs t acts) := by
@@ -311,12 +244,12 @@ theorem siteActs_formed {acts : List (Act (siteStateSetting src))} {s t : SiteSt
   | cons act acts ih =>
     unfold State.actsFormed at formed
     rw [Bool.and_eq_true] at formed
-    have step : FactsDiffer (s.perform act) (siteAct t act) := (start.perform act (named act List.mem_cons_self)).trans
+    have step : FactsDiffer (s.perform act) (siteAct t act) := (start.perform act).trans
       (siteAct_differ (fun name r args ty eq => kept [] name r args ty acts (by rw [eq]; rfl))
-        (named act List.mem_cons_self))
+        fun name r args ty eq => named name r args ty (by rw [eq]; exact List.mem_cons_self))
     obtain ⟨each, last⟩ := ih step formed.2
       (fun before name r args ty after eq => kept (act :: before) name r args ty after (by rw [eq]; rfl))
-      (fun a mem => named a (List.mem_cons_of_mem _ mem))
+      (fun name r args ty mem => named name r args ty (List.mem_cons_of_mem _ mem))
     refine ⟨fun before act' after eq => ?_, last⟩
     cases before with
     | nil =>

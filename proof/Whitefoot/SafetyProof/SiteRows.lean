@@ -323,7 +323,7 @@ theorem edge_steps {ms : List SoloMember} {p : SPt} {s t : SiteState src} {from_
   have kept : ∀ before name r args ty after, acts = before ++ .row name r args ty :: after →
       siteRowFaults (siteStateParams src) rowDerives (siteActs t before) r args = [] :=
     fun _ _ _ _ _ _ at_ => rowKept clean at_
-  obtain ⟨each, last⟩ := siteActs_formed start formed kept fun _ mem =>
+  obtain ⟨each, last⟩ := siteActs_formed start formed kept fun _ _ _ _ mem =>
     ((solo_named prm src f ms).edge edge _ mem).point
   refine ⟨fun before act after eq => (each before act after eq).1, fun before after eq => ?_, kept⟩
   cases after with

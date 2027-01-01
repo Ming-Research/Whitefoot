@@ -12,9 +12,8 @@ public import Whitefoot.StateProof.Extend.ValuesFor
 A site's walk adds the facts of an operation's row to the state the ordinary
 step left (`siteAct`), while the formation of an edge is checked along the
 ordinary steps (`State.actsFormed`). `FactsDiffer s t` says that `t` has the
-nodes, roots, names and aliases of `s`, and every fact of `s`, and that each
-further fact is named as an operation's, at a program point (`RowFactId`). No
-ordinary step gives a fact such a name.
+nodes, roots, names and aliases of `s`, and that the names of their facts agree
+but for names that begin with a program point, as those of a row's facts do.
 A step takes such states to such states (`FactsDiffer.perform`), and an act is
 formed in the one exactly where it is in the other (`FactsDiffer.formedIn`).
 
@@ -91,130 +90,47 @@ theorem freshName_agree {U V : List String} (same : ∀ y, Worded y → (y ∈ U
 
 variable {σ : StateSetting}
 
-/-- The facts `G` are those of `F` and others, each named as a fact of an
-operation at a program point, under a condition made of choices that conditions
-of `F` name. -/
-structure Beside (F G : List Fact) : Prop where
-  kept : ∀ f ∈ F, f ∈ G
-  ids : ∀ f ∈ G, (∃ g ∈ F, g.id = f.id) ∨ Pointed f.id ∧ RowFactId f.id
-  conds : ∀ f ∈ G, ∀ a ∈ f.cond, ∃ g ∈ F, a ∈ g.cond
-
-namespace Beside
-
-variable {F G H : List Fact}
-
-theorem refl (F : List Fact) : Beside F F :=
-  ⟨fun _ h => h, fun f h => .inl ⟨f, h, rfl⟩, fun f h _ mem => ⟨f, h, mem⟩⟩
-
-theorem trans (h : Beside F G) (h' : Beside G H) : Beside F H := by
-  refine ⟨fun f mem => h'.kept f (h.kept f mem), fun f mem => ?_, fun f mem a here => ?_⟩
-  · rcases h'.ids f mem with ⟨g, among, eq⟩ | new
-    · rw [← eq]
-      exact h.ids g among
-    · exact .inr new
-  · obtain ⟨g, among, there⟩ := h'.conds f mem a here
-    exact h.conds g among a there
-
-/-- A name that begins with no program point names a fact of both or of neither. -/
-theorem worded (h : Beside F G) (y : String) (word : Worded y) : y ∈ G.map (·.id) ↔ y ∈ F.map (·.id) := by
-  constructor
-  · intro mem
-    obtain ⟨f, there, rfl⟩ := List.mem_map.1 mem
-    rcases h.ids f there with ⟨g, among, eq⟩ | ⟨point, _⟩
-    · exact List.mem_map.2 ⟨g, among, eq⟩
-    · exact absurd word point.not_worded
-  · intro mem
-    obtain ⟨f, there, rfl⟩ := List.mem_map.1 mem
-    exact List.mem_map.2 ⟨f, h.kept f there, rfl⟩
-
-theorem both (h : Beside F G) (e : Fact) : Beside (F ++ [e]) (G ++ [e]) := by
-  refine ⟨fun f mem => ?_, fun f mem => ?_, fun f mem a here => ?_⟩
-  · rcases List.mem_append.1 mem with mem | mem
-    · exact List.mem_append_left _ (h.kept f mem)
-    · exact List.mem_append_right _ mem
-  · rcases List.mem_append.1 mem with mem | mem
-    · rcases h.ids f mem with ⟨g, among, eq⟩ | new
-      · exact .inl ⟨g, List.mem_append_left _ among, eq⟩
-      · exact .inr new
-    · exact .inl ⟨f, List.mem_append_right _ mem, rfl⟩
-  · rcases List.mem_append.1 mem with mem | mem
-    · obtain ⟨g, among, there⟩ := h.conds f mem a here
-      exact ⟨g, List.mem_append_left _ among, there⟩
-    · exact ⟨f, List.mem_append_right _ mem, here⟩
-
-theorem right (h : Beside F G) {e : Fact} (point : Pointed e.id) (row : RowFactId e.id)
-    (own : ∀ a ∈ e.cond, ∃ g ∈ F, a ∈ g.cond) : Beside F (G ++ [e]) := by
-  refine ⟨fun f mem => List.mem_append_left _ (h.kept f mem), fun f mem => ?_, fun f mem => ?_⟩
-  · rcases List.mem_append.1 mem with mem | mem
-    · exact h.ids f mem
-    · obtain rfl := List.mem_singleton.1 mem
-      exact .inr ⟨point, row⟩
-  · rcases List.mem_append.1 mem with mem | mem
-    · exact h.conds f mem
-    · obtain rfl := List.mem_singleton.1 mem
-      exact own
-
-end Beside
-
-/-- `t` is `s` with further facts beside its own, as an operation's are. -/
+/-- `t` is `s` with other facts, whose names agree but for those that begin
+with a program point. -/
 def FactsDiffer (s t : State σ) : Prop :=
-  (∃ F, t = { s with facts := F }) ∧ Beside s.facts t.facts
+  (∃ F, t = { s with facts := F }) ∧ ∀ y, Worded y → (y ∈ t.facts.map (·.id) ↔ y ∈ s.facts.map (·.id))
+
+theorem addFact_ids (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
+    (route : Option (String × String)) (y : String) :
+    y ∈ (st.addFact id c s src route).facts.map (·.id) ↔ y ∈ st.facts.map (·.id) ∨ y = id := by
+  unfold State.addFact
+  split
+  · next present =>
+    obtain ⟨f, mem, eq⟩ := List.any_eq_true.1 present
+    refine ⟨Or.inl, fun h => h.elim (fun h => h) fun h => ?_⟩
+    rw [h, ← beq_iff_eq.1 eq]
+    exact List.mem_map.2 ⟨f, mem, rfl⟩
+  · simp only [List.map_append, List.map_cons, List.map_nil, List.mem_append, List.mem_singleton]
 
 namespace FactsDiffer
 
 variable {s t : State σ}
 
-theorem refl (s : State σ) : FactsDiffer s s := ⟨⟨s.facts, rfl⟩, .refl _⟩
+theorem refl (s : State σ) : FactsDiffer s s := ⟨⟨s.facts, rfl⟩, fun _ _ => Iff.rfl⟩
 
 theorem trans {u : State σ} (h : FactsDiffer s t) (h' : FactsDiffer t u) : FactsDiffer s u := by
-  refine ⟨?_, h.2.trans h'.2⟩
+  refine ⟨?_, fun y word => (h'.2 y word).trans (h.2 y word)⟩
   obtain ⟨⟨F, rfl⟩, _⟩ := h
   obtain ⟨⟨G, rfl⟩, _⟩ := h'
   exact ⟨G, rfl⟩
 
-/-- A change of both that leaves their facts. -/
-theorem change (h : FactsDiffer s t) {s' t' : State σ} (shape : ∃ F, t' = { s' with facts := F })
-    (left : s'.facts = s.facts) (right : t'.facts = t.facts) : FactsDiffer s' t' :=
-  ⟨shape, by rw [left, right]; exact h.2⟩
-
-theorem addFact (h : FactsDiffer s t) (id : String) (c : Cond) (f : Stated) (src : FactSource)
-    (route : Option (String × String)) (plain : ¬ RowFactId id) :
-    FactsDiffer (s.addFact id c f src route) (t.addFact id c f src route) := by
-  have beside := h.2
-  obtain ⟨⟨F, rfl⟩, _⟩ := h
-  unfold State.addFact
-  cases present : s.facts.any (·.id == id) with
-  | true =>
-    obtain ⟨g, mem, eq⟩ := List.any_eq_true.1 present
-    have also : F.any (·.id == id) = true := List.any_eq_true.2 ⟨g, beside.kept g mem, eq⟩
-    rw [ite_eq_left rfl, ite_eq_left also]
-    exact ⟨⟨F, rfl⟩, beside⟩
-  | false =>
-    have also : F.any (·.id == id) = false := by
-      refine List.any_eq_false.2 fun g mem same => ?_
-      have same : g.id = id := beq_iff_eq.1 same
-      rcases beside.ids g mem with ⟨k, among, eq⟩ | ⟨_, row⟩
-      · exact List.any_eq_false.1 present k among (beq_iff_eq.2 (eq.trans same))
-      · exact plain (same ▸ row)
-    rw [ite_eq_right Bool.false_ne_true, ite_eq_right (by rw [also]; exact Bool.false_ne_true)]
-    exact ⟨⟨_, rfl⟩, beside.both _⟩
-
-/-- A fact of the second alone, named as one of an operation. -/
-theorem addRight (h : FactsDiffer s t) {id : String} (point : Pointed id) (row : RowFactId id) (c : Cond)
-    (f : Stated) (src : FactSource) (own : ∀ a ∈ c, ∃ g ∈ s.facts, a ∈ g.cond)
-    (route : Option (String × String) := none) : FactsDiffer s (t.addFact id c f src route) := by
-  have beside := h.2
-  obtain ⟨⟨F, rfl⟩, _⟩ := h
-  unfold State.addFact
-  split
-  · exact ⟨⟨F, rfl⟩, beside⟩
-  · exact ⟨⟨_, rfl⟩, beside.right (e := { id, cond := c, stated := f, source := src, route }) point row own⟩
-
-theorem foldl {α : Type} {f : State σ → α → State σ}
-    (step : ∀ (s t : State σ) (a : α), FactsDiffer s t → FactsDiffer (f s a) (f t a)) :
-    ∀ (l : List α) {s t : State σ}, FactsDiffer s t → FactsDiffer (l.foldl f s) (l.foldl f t)
-  | [], _, _, h => h
-  | a :: l, _, _, h => foldl step l (step _ _ a h)
+/-- A fact of the second alone, named by a program point. -/
+theorem addRight (h : FactsDiffer s t) {id : String} (point : Pointed id) (c : Cond) (f : Stated)
+    (src : FactSource) (route : Option (String × String) := none) :
+    FactsDiffer s (t.addFact id c f src route) := by
+  refine ⟨?_, fun y word => ?_⟩
+  · obtain ⟨F, eq, _⟩ := addFact_shape t id c f src route
+    obtain ⟨⟨H, rfl⟩, _⟩ := h
+    exact ⟨F, by rw [eq]⟩
+  · rw [addFact_ids, h.2 y word]
+    refine ⟨fun h => h.elim (fun h => h) fun eq => ?_, Or.inl⟩
+    rw [eq] at word
+    exact absurd word point.not_worded
 
 /-! ### What both answer alike -/
 
@@ -376,191 +292,7 @@ theorem unused (h : FactsDiffer s t) {base : String} (word : Worded base) (extra
   unfold State.unused
   rw [h.nodes, h.aliases, h.roots]
   refine freshName_agree (fun y worded => ?_) word
-  simp only [List.mem_append, h.2.worded y worded]
-
-/-! ### Changes of both -/
-
-theorem addNode (h : FactsDiffer s t) (name : String) (k : NodeKind) (ty : σ.Ty) :
-    FactsDiffer (s.addNode name k ty) (t.addNode name k ty) := by
-  unfold State.addNode
-  rw [h.has]
-  split
-  · exact h
-  · exact h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h; exact ⟨F, rfl⟩) rfl rfl
-
-theorem alias (h : FactsDiffer s t) (name x : String) : FactsDiffer (s.alias name x) (t.alias name x) := by
-  unfold State.alias
-  rw [h.has, h.canon]
-  split
-  · exact h
-  · exact h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h; exact ⟨F, rfl⟩) rfl rfl
-
-theorem setRoot (h : FactsDiffer s t) (r ver : String) : FactsDiffer (s.setRoot r ver) (t.setRoot r ver) :=
-  h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h; exact ⟨F, rfl⟩) rfl rfl
-
-theorem withNames (h : FactsDiffer s t) (names : List (String × String)) :
-    FactsDiffer { s with names } { t with names } :=
-  h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h; exact ⟨F, rfl⟩) rfl rfl
-
-theorem addTypeFacts (h : FactsDiffer s t) (site value : String) (ty : σ.Ty) :
-    FactsDiffer (s.addTypeFacts site value ty) (t.addTypeFacts site value ty) := by
-  unfold State.addTypeFacts
-  refine foldl (fun s t a h => ?_) _ h
-  obtain ⟨f, i⟩ := a
-  exact h.addFact _ _ _ _ _ (plain_type _ _)
-
-theorem addValue (h : FactsDiffer s t) (name : String) (v : SVal) (ty : σ.Ty) :
-    FactsDiffer (s.addValue name v ty) (t.addValue name v ty) := by
-  unfold State.addValue
-  rw [h.has]
-  split
-  · exact h
-  · exact (h.addNode _ _ _).addTypeFacts _ _ _
-
-theorem readVer (h : FactsDiffer s t) (name ver : String) (path : SPath) :
-    FactsDiffer (s.readVer name ver path) (t.readVer name ver path) := by
-  unfold State.readVer
-  dsimp only
-  rw [h.canon, h.tyOf, h.nodes, h.olderRead]
-  repeat' split
-  all_goals first
-    | exact h
-    | exact (h.alias _ _).addTypeFacts _ _ _
-    | exact h.addValue _ _ _
-    | (simp_all; done)
-
-theorem addSame (h : FactsDiffer s t) (name : String) (sv : SVal) (ty : σ.Ty) :
-    FactsDiffer (s.addSame name sv ty) (t.addSame name sv ty) := by
-  unfold State.addSame
-  rw [h.nodes]
-  repeat' split
-  all_goals first
-    | exact (h.alias _ _).addTypeFacts _ _ _
-    | exact h.addValue _ _ _
-    | (simp_all; done)
-
-theorem readInto (h : FactsDiffer s t) (name root : String) (path : SPath) :
-    FactsDiffer (s.readInto name root path) (t.readInto name root path) := by
-  unfold State.readInto
-  rw [h.rootVer, h.projectionOf, h.tyOf, h.rangeSource, h.canon]
-  repeat' split
-  all_goals first
-    | exact h
-    | exact h.readVer _ _ _
-    | exact h.addValue _ _ _
-    | (simp_all; done)
-
-theorem applyRow (h : FactsDiffer s t) (name r : String) (args : List String) (ty : σ.Ty) :
-    FactsDiffer (s.applyRow name r args ty) (t.applyRow name r args ty) := by
-  unfold State.applyRow
-  dsimp only
-  rw [h.canon, h.nodes]
-  have made := h.addValue name (.row r (args.map s.canon)) ty
-  rw [made.termOf]
-  repeat' split
-  all_goals first
-    | exact h.alias _ _
-    | (refine foldl (fun s t a h => ?_) _ made
-       obtain ⟨f, i⟩ := a
-       exact h.addFact _ _ _ _ _ (plain_row _ _))
-    | (simp_all; done)
-
-theorem measureRead (h : FactsDiffer s t) (name x m : String) (linked : Bool) :
-    FactsDiffer (s.measureRead name x m linked) (t.measureRead name x m linked) := by
-  unfold State.measureRead
-  dsimp only
-  rw [h.canon, h.tyOf]
-  repeat' split
-  all_goals first
-    | exact h
-    | (refine foldl (fun s t a h => ?_) _ (h.addValue _ _ _)
-       obtain ⟨f, i⟩ := a
-       exact h.addFact _ _ _ _ _ (plain_measure _ _))
-    | (simp_all; done)
-
-theorem measureOf (h : FactsDiffer s t) (name x m : String) :
-    FactsDiffer (s.measureOf name x m) (t.measureOf name x m) := by
-  unfold State.measureOf
-  dsimp only
-  rw [h.canon, h.tyOf, (h.addSame name (.measure (s.canon x) m) (σ.int 64 false)).canon]
-  repeat' split
-  all_goals first
-    | exact h
-    | (refine foldl (fun s t a h => ?_) _ (h.addSame _ _ _)
-       obtain ⟨f, i⟩ := a
-       exact h.addFact _ _ _ _ _ (plain_measure _ _))
-    | (simp_all; done)
-
-theorem constRoot (h : FactsDiffer s t) (c : String) : FactsDiffer (s.constRoot c) (t.constRoot c) := by
-  unfold State.constRoot
-  dsimp only
-  rw [h.rootVer]
-  repeat' split
-  all_goals first
-    | exact h
-    | exact (h.addNode _ _ _).setRoot _ _
-    | (simp_all; done)
-
-theorem constRead (h : FactsDiffer s t) (name c : String) :
-    FactsDiffer (s.constRead name c) (t.constRead name c) := by
-  have read := (h.constRoot c).readInto name (State.constRootName c) []
-  unfold State.constRead
-  dsimp only
-  rw [read.canon]
-  repeat' split
-  all_goals first
-    | exact (read.addFact _ _ _ _ _ (plain_least _)).addFact _ _ _ _ _ (plain_most _)
-    | exact read
-    | (simp_all; done)
-
-theorem readPlace (h : FactsDiffer s t) (name root : String) (path : SPath) :
-    FactsDiffer (s.readPlace name root path) (t.readPlace name root path) := by
-  unfold State.readPlace
-  rw [h.versionRead, h.rootVer, h.tyOf]
-  repeat' split
-  all_goals first
-    | exact h.readInto _ _ _
-    | exact h.addValue _ _ _
-    | exact h
-    | (simp_all; done)
-
-theorem readMeasured (h : FactsDiffer s t) (name root : String) (path : SPath) (m : String) :
-    FactsDiffer (s.readMeasured name root path m) (t.readMeasured name root path m) := by
-  unfold State.readMeasured
-  dsimp only
-  rw [h.versionRead, h.measureKnown, h.rootVer, h.tyOf, h.projectionOf, h.rangeSource, h.canon, h.nodes]
-  repeat' split
-  all_goals first
-    | exact h.readPlace _ _ _
-    | exact h
-    | exact h.alias _ _
-    | exact h.addNode _ _ _
-    | (simp_all; done)
-
-theorem readThrough (h : FactsDiffer s t) (name ref : String) (path : SPath) :
-    FactsDiffer (s.readThrough name ref path) (t.readThrough name ref path) := by
-  unfold State.readThrough
-  dsimp only [Id.run, pure, bind]
-  rw [h.refReads, h.nodes]
-  repeat' split
-  all_goals first
-    | exact h
-    | exact h.readVer _ _ _
-    | exact (h.alias _ _).addTypeFacts _ _ _
-    | exact h.addValue _ _ _
-    | (simp_all; done)
-
-theorem readMeasuredThrough (h : FactsDiffer s t) (name ref : String) (path : SPath) (m : String) :
-    FactsDiffer (s.readMeasuredThrough name ref path m) (t.readMeasuredThrough name ref path m) := by
-  unfold State.readMeasuredThrough
-  rw [h.refReads, h.nodes]
-  repeat' split
-  all_goals first
-    | exact h.readThrough _ _ _
-    | exact h
-    | exact h.alias _ _
-    | exact h.addNode _ _ _
-    | (simp_all; done)
+  simp only [List.mem_append, h.2 y worded]
 
 theorem measuredName (h : FactsDiffer s t) (name : String) : t.measuredName name = s.measuredName name :=
   h.unused (worded_measured name) [name]
@@ -568,162 +300,6 @@ theorem measuredName (h : FactsDiffer s t) (name : String) : t.measuredName name
 theorem formationTarget (h : FactsDiffer s t) (name : String) :
     t.formationTarget name = s.formationTarget name :=
   h.unused (worded_target name) [name]
-
-/-- The extent a formation states of the place it selects. -/
-theorem extent (h : FactsDiffer s t) (name selected root : String) (path : SPath) (e : Term) (id : String)
-    (plain : ¬ RowFactId id) :
-    FactsDiffer
-      (((s.readPlace selected root path).measureRead
-        ((s.readPlace selected root path).unused ("length " ++ name)) selected "len").addFact id []
-          (.rel (.cmp .eq (.name ((s.readPlace selected root path).unused ("length " ++ name))) e)) .formation)
-      (((t.readPlace selected root path).measureRead
-        ((t.readPlace selected root path).unused ("length " ++ name)) selected "len").addFact id []
-          (.rel (.cmp .eq (.name ((t.readPlace selected root path).unused ("length " ++ name))) e)) .formation) := by
-  have read := h.readPlace selected root path
-  rw [read.unused (worded_length name) []]
-  exact (read.measureRead _ _ _ _).addFact _ _ _ _ _ plain
-
-theorem formRef (h : FactsDiffer s t) (name root : String) (path : SPath) (ty : σ.Ty) (e : Option Term) :
-    FactsDiffer (s.formRef name root path ty e) (t.formRef name root path ty e) := by
-  unfold State.formRef
-  dsimp only
-  rw [h.rootVer, h.canon, h.projectionOf, h.formationTarget]
-  repeat' split
-  all_goals first
-    | exact (h.addValue _ _ _).extent name _ root path _ _ (plain_formation _)
-    | exact h.addValue _ _ _
-    | exact h
-    | (simp_all; done)
-
-theorem formRange (h : FactsDiffer s t) (name length root : String) (path : SPath) (ty : σ.Ty)
-    (selector : Capture) (e : Term) :
-    FactsDiffer (s.formRange name length root path ty selector e)
-      (t.formRange name length root path ty selector e) := by
-  unfold State.formRange
-  dsimp only
-  rw [h.rootVer, h.canon, h.projectionOf]
-  repeat' split
-  all_goals first
-    | exact h
-    | exact ((h.addValue _ _ _).addValue _ _ _).addFact _ _ _ _ _ (plain_formation _)
-    | (simp_all; done)
-
-theorem slice (h : FactsDiffer s t) (name length ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty)
-    (e : Term) : FactsDiffer (s.slice name length ref mode lo hi ty e) (t.slice name length ref mode lo hi ty e) := by
-  unfold State.slice
-  dsimp only
-  rw [h.targetsOf, h.nodes, h.sliceTarget, h.canon]
-  exact ((h.addValue _ _ _).addValue _ _ _).addFact _ _ _ _ _ (plain_formation _)
-
-theorem selectEntries (h : FactsDiffer s t) (name length map set : String) (ty : σ.Ty) (e : Term) :
-    FactsDiffer (s.selectEntries name length map set ty e) (t.selectEntries name length map set ty e) := by
-  unfold State.selectEntries
-  dsimp only
-  rw [h.targetsOf, h.nodes, h.entriesTarget, h.canon]
-  exact ((h.addValue _ _ _).addValue _ _ _).addFact _ _ _ _ _ (plain_formation _)
-
-theorem refPart (h : FactsDiffer s t) (name ref : String) (path : SPath) (ty : σ.Ty) :
-    FactsDiffer (s.refPart name ref path ty) (t.refPart name ref path ty) := by
-  unfold State.refPart
-  dsimp only
-  rw [h.targetsOf, h.nodes, h.partTarget, h.canon]
-  exact h.addValue _ _ _
-
-theorem declare (h : FactsDiffer s t) (x root v ver : String) :
-    FactsDiffer (s.declare x root v ver) (t.declare x root v ver) := by
-  unfold State.declare
-  dsimp only
-  rw [h.canon, h.tyOf, h.names]
-  cases s.tyOf (s.canon v) with
-  | none => exact h
-  | some ty =>
-    exact ((h.addNode ver (.ver (.value (s.canon v))) ty).setRoot root ver).withNames ((x, root) :: s.names)
-
-theorem write (h : FactsDiffer s t) (root : String) (place : SPath) (w : WriteKind) (ver : String) :
-    FactsDiffer (s.write root place w ver) (t.write root place w ver) := by
-  unfold State.write
-  dsimp only
-  rw [h.rootVer, h.tyOf, h.writeVersion]
-  repeat' split
-  all_goals first
-    | exact h
-    | exact (h.addNode _ _ _).setRoot _ _
-    | (simp_all; done)
-
-theorem writeThrough (h : FactsDiffer s t) (ref : String) (targets : List RefTarget) (place : SPath)
-    (w : WriteKind) (ver : String) (region : State.ThroughSource) :
-    FactsDiffer (s.writeThrough ref targets place w ver region) (t.writeThrough ref targets place w ver region) := by
-  unfold State.writeThrough
-  refine foldl (fun s t a h => ?_) _ h
-  obtain ⟨target, i⟩ := a
-  dsimp only
-  rw [h.rootVer, h.tyOf, h.writeSource, h.writeVersion]
-  repeat' split
-  all_goals first
-    | exact h
-    | exact ((h.addNode _ _ _).addNode _ _ _).setRoot _ _
-    | (simp_all; done)
-
-theorem branch (h : FactsDiffer s t) (c : String) (truth : Bool) (site : String)
-    (plain : ¬ RowFactId site) :
-    FactsDiffer (s.branch c truth site) (t.branch c truth site) := by
-  unfold State.branch
-  dsimp only
-  rw [h.nodes, h.statedBy]
-  exact h.addFact _ _ _ _ _ plain
-
-theorem arm (h : FactsDiffer s t) (x : String) (arms : List ArmPattern) (k : Nat) (site : String)
-    (plain : ¬ RowFactId site) :
-    FactsDiffer (s.arm x arms k site) (t.arm x arms k site) := by
-  unfold State.arm
-  dsimp only
-  rw [h.canon]
-  generalize arms[k]? = found
-  rcases found with _ | (v | e | _)
-  · exact h
-  · exact h.addFact _ _ _ _ _ plain
-  · exact h.addFact _ _ _ _ _ plain
-  · refine foldl (fun s t a h => ?_) _ h
-    obtain ⟨p, i⟩ := a
-    cases p with
-    | variant v => exact h.addFact _ _ _ _ _ (plain_case _ _)
-    | literal e => exact h.addFact _ _ _ _ _ (plain_case _ _)
-    | other => exact h
-
-theorem addRead (h : FactsDiffer s t) (id : String) (c : Cond) (f : Stated) (src : FactSource)
-    (route : Option (String × String)) (plain : ¬ RowFactId id) :
-    FactsDiffer (s.addRead id c f src route) (t.addRead id c f src route) := by
-  unfold State.addRead
-  rw [h.readsValues, h.isVal]
-  split
-  · exact h.addFact _ _ _ _ _ plain
-  · exact h
-
-theorem leave (h : FactsDiffer s t) (root : String) : FactsDiffer (s.leave root) (t.leave root) :=
-  h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h; exact ⟨F, rfl⟩) rfl rfl
-
-theorem forget (h : FactsDiffer s t) (root : String) :
-    FactsDiffer { s with known := s.known.filter (·.1 != root) }
-      { t with known := t.known.filter (·.1 != root) } :=
-  h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h; exact ⟨F, rfl⟩) rfl rfl
-
-theorem atomicEntry (h : FactsDiffer s t) (root ver : String) (ty : σ.Ty) (site : String) :
-    FactsDiffer (s.atomicEntry root ver ty site) (t.atomicEntry root ver ty site) := by
-  have read := (((h.addNode ver (.ver .base) ty).setRoot root ver).forget root).readInto
-    (versionReadName ver []) root []
-  unfold State.atomicEntry
-  dsimp only
-  rw [read.canon]
-  refine foldl (fun s t a h => ?_) _ read
-  obtain ⟨c, i⟩ := a
-  dsimp only
-  repeat' split
-  all_goals first
-    | exact h.addRead _ _ _ _ _ (plain_invariant _ _)
-    | exact h
-    | (simp_all; done)
-
-/-! ### A counted binder's edge -/
 
 theorem readKey (h : FactsDiffer s t) (ver : String) (p : SPath) : t.readKey ver p = s.readKey ver p := by
   unfold State.readKey
@@ -733,7 +309,419 @@ theorem readKey (h : FactsDiffer s t) (ver : String) (p : SPath) : t.readKey ver
   · exact h.unused (worded_read _) []
   · rfl
 
+/-- **An act is formed in the one exactly where it is in the other.** -/
+theorem formedIn (h : FactsDiffer s t) (act : Act σ) : act.formedIn t = act.formedIn s := by
+  have targets := h.targetsOf
+  have places := h.placesKnown
+  have reads := h.refReads
+  obtain ⟨⟨F, rfl⟩, _⟩ := h
+  cases act <;> simp only [Act.formedIn, targets, places, reads] <;> rfl
+
 end FactsDiffer
+
+/-! ## The facts a step adds to both -/
+
+/-- `t` is `s` with other facts, and the two have the same facts beside those
+whose names `N` holds of. With the names of `t`'s own facts for `N`, a step adds
+to both the facts that are new to `t`. -/
+structure Differ (N : String → Prop) (s t : State σ) : Prop where
+  facts : FactsDiffer s t
+  same : ∀ f : Fact, ¬ N f.id → (f ∈ t.facts ↔ f ∈ s.facts)
+
+theorem addFact_mem (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
+    (route : Option (String × String)) (f : Fact) :
+    f ∈ (st.addFact id c s src route).facts ↔
+      f ∈ st.facts ∨
+        (f = { id, cond := c, stated := s, source := src, route } ∧ id ∉ st.facts.map (·.id)) := by
+  unfold State.addFact
+  split
+  · next present =>
+    obtain ⟨g, mem, eq⟩ := List.any_eq_true.1 present
+    exact ⟨Or.inl, fun h => h.elim (fun h => h) fun h =>
+      absurd (List.mem_map.2 ⟨g, mem, beq_iff_eq.1 eq⟩) h.2⟩
+  · next absent =>
+    have new : id ∉ st.facts.map (·.id) := fun mem => by
+      obtain ⟨g, inside, eq⟩ := List.mem_map.1 mem
+      exact absent (List.any_eq_true.2 ⟨g, inside, beq_iff_eq.2 eq⟩)
+    simp only [List.mem_append, List.mem_singleton]
+    exact ⟨fun h => h.imp_right fun h => ⟨h, new⟩, fun h => h.imp_right fun h => h.1⟩
+
+namespace Differ
+
+variable {N : String → Prop} {s t : State σ}
+
+theorem change (h : Differ N s t) {s' t' : State σ} (shape : ∃ F, t' = { s' with facts := F })
+    (left : s'.facts = s.facts) (right : t'.facts = t.facts) : Differ N s' t' :=
+  ⟨⟨shape, fun y word => by rw [left, right]; exact h.facts.2 y word⟩,
+    fun f off => by rw [left, right]; exact h.same f off⟩
+
+theorem ids (h : Differ N s t) {id : String} (off : ¬ N id) :
+    id ∈ t.facts.map (·.id) ↔ id ∈ s.facts.map (·.id) := by
+  constructor <;> intro mem
+  · obtain ⟨f, inside, rfl⟩ := List.mem_map.1 mem
+    exact List.mem_map.2 ⟨f, (h.same f off).1 inside, rfl⟩
+  · obtain ⟨f, inside, rfl⟩ := List.mem_map.1 mem
+    exact List.mem_map.2 ⟨f, (h.same f off).2 inside, rfl⟩
+
+theorem addFact (h : Differ N s t) (id : String) (c : Cond) (f : Stated) (src : FactSource)
+    (route : Option (String × String) := none) :
+    Differ N (s.addFact id c f src route) (t.addFact id c f src route) := by
+  refine ⟨⟨?_, fun y word => ?_⟩, fun g off => ?_⟩
+  · obtain ⟨F, eq, _⟩ := addFact_shape t id c f src route
+    obtain ⟨G, eq', _⟩ := addFact_shape s id c f src route
+    obtain ⟨⟨H, rfl⟩, _⟩ := h.facts
+    exact ⟨F, by rw [eq, eq']⟩
+  · rw [addFact_ids, addFact_ids, h.facts.2 y word]
+  · rw [addFact_mem, addFact_mem, h.same g off]
+    constructor <;> rintro (old | ⟨rfl, new⟩)
+    · exact .inl old
+    · exact .inr ⟨rfl, fun mem => new ((h.ids off).2 mem)⟩
+    · exact .inl old
+    · exact .inr ⟨rfl, fun mem => new ((h.ids off).1 mem)⟩
+
+theorem foldl {α : Type} {f : State σ → α → State σ}
+    (step : ∀ (s t : State σ) (a : α), Differ N s t → Differ N (f s a) (f t a)) :
+    ∀ (l : List α) {s t : State σ}, Differ N s t → Differ N (l.foldl f s) (l.foldl f t)
+  | [], _, _, h => h
+  | a :: l, _, _, h => foldl step l (step _ _ a h)
+
+/-! ### Changes of both -/
+
+theorem addNode (h : Differ N s t) (name : String) (k : NodeKind) (ty : σ.Ty) :
+    Differ N (s.addNode name k ty) (t.addNode name k ty) := by
+  unfold State.addNode
+  rw [h.facts.has]
+  split
+  · exact h
+  · exact h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h.facts; exact ⟨F, rfl⟩) rfl rfl
+
+theorem alias (h : Differ N s t) (name x : String) : Differ N (s.alias name x) (t.alias name x) := by
+  unfold State.alias
+  rw [h.facts.has, h.facts.canon]
+  split
+  · exact h
+  · exact h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h.facts; exact ⟨F, rfl⟩) rfl rfl
+
+theorem setRoot (h : Differ N s t) (r ver : String) : Differ N (s.setRoot r ver) (t.setRoot r ver) :=
+  h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h.facts; exact ⟨F, rfl⟩) rfl rfl
+
+theorem withNames (h : Differ N s t) (names : List (String × String)) :
+    Differ N { s with names } { t with names } :=
+  h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h.facts; exact ⟨F, rfl⟩) rfl rfl
+
+theorem addTypeFacts (h : Differ N s t) (site value : String) (ty : σ.Ty) :
+    Differ N (s.addTypeFacts site value ty) (t.addTypeFacts site value ty) := by
+  unfold State.addTypeFacts
+  refine foldl (fun s t a h => ?_) _ h
+  obtain ⟨f, i⟩ := a
+  exact h.addFact _ _ _ _ _
+
+theorem addValue (h : Differ N s t) (name : String) (v : SVal) (ty : σ.Ty) :
+    Differ N (s.addValue name v ty) (t.addValue name v ty) := by
+  unfold State.addValue
+  rw [h.facts.has]
+  split
+  · exact h
+  · exact (h.addNode _ _ _).addTypeFacts _ _ _
+
+theorem readVer (h : Differ N s t) (name ver : String) (path : SPath) :
+    Differ N (s.readVer name ver path) (t.readVer name ver path) := by
+  unfold State.readVer
+  dsimp only
+  rw [h.facts.canon, h.facts.tyOf, h.facts.nodes, h.facts.olderRead]
+  repeat' split
+  all_goals first
+    | exact h
+    | exact (h.alias _ _).addTypeFacts _ _ _
+    | exact h.addValue _ _ _
+    | (simp_all; done)
+
+theorem addSame (h : Differ N s t) (name : String) (sv : SVal) (ty : σ.Ty) :
+    Differ N (s.addSame name sv ty) (t.addSame name sv ty) := by
+  unfold State.addSame
+  rw [h.facts.nodes]
+  repeat' split
+  all_goals first
+    | exact (h.alias _ _).addTypeFacts _ _ _
+    | exact h.addValue _ _ _
+    | (simp_all; done)
+
+theorem readInto (h : Differ N s t) (name root : String) (path : SPath) :
+    Differ N (s.readInto name root path) (t.readInto name root path) := by
+  unfold State.readInto
+  rw [h.facts.rootVer, h.facts.projectionOf, h.facts.tyOf, h.facts.rangeSource, h.facts.canon]
+  repeat' split
+  all_goals first
+    | exact h
+    | exact h.readVer _ _ _
+    | exact h.addValue _ _ _
+    | (simp_all; done)
+
+theorem applyRow (h : Differ N s t) (name r : String) (args : List String) (ty : σ.Ty) :
+    Differ N (s.applyRow name r args ty) (t.applyRow name r args ty) := by
+  unfold State.applyRow
+  dsimp only
+  rw [h.facts.canon, h.facts.nodes]
+  have made := h.addValue name (.row r (args.map s.canon)) ty
+  rw [made.facts.termOf]
+  repeat' split
+  all_goals first
+    | exact h.alias _ _
+    | (refine foldl (fun s t a h => ?_) _ made
+       obtain ⟨f, i⟩ := a
+       exact h.addFact _ _ _ _ _)
+    | (simp_all; done)
+
+theorem measureRead (h : Differ N s t) (name x m : String) (linked : Bool) :
+    Differ N (s.measureRead name x m linked) (t.measureRead name x m linked) := by
+  unfold State.measureRead
+  dsimp only
+  rw [h.facts.canon, h.facts.tyOf]
+  repeat' split
+  all_goals first
+    | exact h
+    | (refine foldl (fun s t a h => ?_) _ (h.addValue _ _ _)
+       obtain ⟨f, i⟩ := a
+       exact h.addFact _ _ _ _ _)
+    | (simp_all; done)
+
+theorem measureOf (h : Differ N s t) (name x m : String) :
+    Differ N (s.measureOf name x m) (t.measureOf name x m) := by
+  unfold State.measureOf
+  dsimp only
+  rw [h.facts.canon, h.facts.tyOf, (h.addSame name (.measure (s.canon x) m) (σ.int 64 false)).facts.canon]
+  repeat' split
+  all_goals first
+    | exact h
+    | (refine foldl (fun s t a h => ?_) _ (h.addSame _ _ _)
+       obtain ⟨f, i⟩ := a
+       exact h.addFact _ _ _ _ _)
+    | (simp_all; done)
+
+theorem constRoot (h : Differ N s t) (c : String) : Differ N (s.constRoot c) (t.constRoot c) := by
+  unfold State.constRoot
+  dsimp only
+  rw [h.facts.rootVer]
+  repeat' split
+  all_goals first
+    | exact h
+    | exact (h.addNode _ _ _).setRoot _ _
+    | (simp_all; done)
+
+theorem constRead (h : Differ N s t) (name c : String) :
+    Differ N (s.constRead name c) (t.constRead name c) := by
+  have read := (h.constRoot c).readInto name (State.constRootName c) []
+  unfold State.constRead
+  dsimp only
+  rw [read.facts.canon]
+  repeat' split
+  all_goals first
+    | exact (read.addFact _ _ _ _ _).addFact _ _ _ _ _
+    | exact read
+    | (simp_all; done)
+
+theorem readPlace (h : Differ N s t) (name root : String) (path : SPath) :
+    Differ N (s.readPlace name root path) (t.readPlace name root path) := by
+  unfold State.readPlace
+  rw [h.facts.versionRead, h.facts.rootVer, h.facts.tyOf]
+  repeat' split
+  all_goals first
+    | exact h.readInto _ _ _
+    | exact h.addValue _ _ _
+    | exact h
+    | (simp_all; done)
+
+theorem readMeasured (h : Differ N s t) (name root : String) (path : SPath) (m : String) :
+    Differ N (s.readMeasured name root path m) (t.readMeasured name root path m) := by
+  unfold State.readMeasured
+  dsimp only
+  rw [h.facts.versionRead, h.facts.measureKnown, h.facts.rootVer, h.facts.tyOf, h.facts.projectionOf,
+    h.facts.rangeSource, h.facts.canon, h.facts.nodes]
+  repeat' split
+  all_goals first
+    | exact h.readPlace _ _ _
+    | exact h
+    | exact h.alias _ _
+    | exact h.addNode _ _ _
+    | (simp_all; done)
+
+theorem readThrough (h : Differ N s t) (name ref : String) (path : SPath) :
+    Differ N (s.readThrough name ref path) (t.readThrough name ref path) := by
+  unfold State.readThrough
+  dsimp only [Id.run, pure, bind]
+  rw [h.facts.refReads, h.facts.nodes]
+  repeat' split
+  all_goals first
+    | exact h
+    | exact h.readVer _ _ _
+    | exact (h.alias _ _).addTypeFacts _ _ _
+    | exact h.addValue _ _ _
+    | (simp_all; done)
+
+theorem readMeasuredThrough (h : Differ N s t) (name ref : String) (path : SPath) (m : String) :
+    Differ N (s.readMeasuredThrough name ref path m) (t.readMeasuredThrough name ref path m) := by
+  unfold State.readMeasuredThrough
+  rw [h.facts.refReads, h.facts.nodes]
+  repeat' split
+  all_goals first
+    | exact h.readThrough _ _ _
+    | exact h
+    | exact h.alias _ _
+    | exact h.addNode _ _ _
+    | (simp_all; done)
+
+/-- The extent a formation states of the place it selects. -/
+theorem extent (h : Differ N s t) (name selected root : String) (path : SPath) (e : Term) (id : String) :
+    Differ N
+      (((s.readPlace selected root path).measureRead
+        ((s.readPlace selected root path).unused ("length " ++ name)) selected "len").addFact id []
+          (.rel (.cmp .eq (.name ((s.readPlace selected root path).unused ("length " ++ name))) e)) .formation)
+      (((t.readPlace selected root path).measureRead
+        ((t.readPlace selected root path).unused ("length " ++ name)) selected "len").addFact id []
+          (.rel (.cmp .eq (.name ((t.readPlace selected root path).unused ("length " ++ name))) e)) .formation) := by
+  have read := h.readPlace selected root path
+  rw [read.facts.unused (worded_length name) []]
+  exact (read.measureRead _ _ _ _).addFact _ _ _ _ _
+
+theorem formRef (h : Differ N s t) (name root : String) (path : SPath) (ty : σ.Ty) (e : Option Term) :
+    Differ N (s.formRef name root path ty e) (t.formRef name root path ty e) := by
+  unfold State.formRef
+  dsimp only
+  rw [h.facts.rootVer, h.facts.canon, h.facts.projectionOf, h.facts.formationTarget]
+  repeat' split
+  all_goals first
+    | exact (h.addValue _ _ _).extent name _ root path _ _
+    | exact h.addValue _ _ _
+    | exact h
+    | (simp_all; done)
+
+theorem formRange (h : Differ N s t) (name length root : String) (path : SPath) (ty : σ.Ty)
+    (selector : Capture) (e : Term) :
+    Differ N (s.formRange name length root path ty selector e)
+      (t.formRange name length root path ty selector e) := by
+  unfold State.formRange
+  dsimp only
+  rw [h.facts.rootVer, h.facts.canon, h.facts.projectionOf]
+  repeat' split
+  all_goals first
+    | exact h
+    | exact ((h.addValue _ _ _).addValue _ _ _).addFact _ _ _ _ _
+    | (simp_all; done)
+
+theorem slice (h : Differ N s t) (name length ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty)
+    (e : Term) : Differ N (s.slice name length ref mode lo hi ty e) (t.slice name length ref mode lo hi ty e) := by
+  unfold State.slice
+  dsimp only
+  rw [h.facts.targetsOf, h.facts.nodes, h.facts.sliceTarget, h.facts.canon]
+  exact ((h.addValue _ _ _).addValue _ _ _).addFact _ _ _ _ _
+
+theorem selectEntries (h : Differ N s t) (name length map set : String) (ty : σ.Ty) (e : Term) :
+    Differ N (s.selectEntries name length map set ty e) (t.selectEntries name length map set ty e) := by
+  unfold State.selectEntries
+  dsimp only
+  rw [h.facts.targetsOf, h.facts.nodes, h.facts.entriesTarget, h.facts.canon]
+  exact ((h.addValue _ _ _).addValue _ _ _).addFact _ _ _ _ _
+
+theorem refPart (h : Differ N s t) (name ref : String) (path : SPath) (ty : σ.Ty) :
+    Differ N (s.refPart name ref path ty) (t.refPart name ref path ty) := by
+  unfold State.refPart
+  dsimp only
+  rw [h.facts.targetsOf, h.facts.nodes, h.facts.partTarget, h.facts.canon]
+  exact h.addValue _ _ _
+
+theorem declare (h : Differ N s t) (x root v ver : String) :
+    Differ N (s.declare x root v ver) (t.declare x root v ver) := by
+  unfold State.declare
+  dsimp only
+  rw [h.facts.canon, h.facts.tyOf, h.facts.names]
+  cases s.tyOf (s.canon v) with
+  | none => exact h
+  | some ty =>
+    exact ((h.addNode ver (.ver (.value (s.canon v))) ty).setRoot root ver).withNames ((x, root) :: s.names)
+
+theorem write (h : Differ N s t) (root : String) (place : SPath) (w : WriteKind) (ver : String) :
+    Differ N (s.write root place w ver) (t.write root place w ver) := by
+  unfold State.write
+  dsimp only
+  rw [h.facts.rootVer, h.facts.tyOf, h.facts.writeVersion]
+  repeat' split
+  all_goals first
+    | exact h
+    | exact (h.addNode _ _ _).setRoot _ _
+    | (simp_all; done)
+
+theorem writeThrough (h : Differ N s t) (ref : String) (targets : List RefTarget) (place : SPath)
+    (w : WriteKind) (ver : String) (region : State.ThroughSource) :
+    Differ N (s.writeThrough ref targets place w ver region) (t.writeThrough ref targets place w ver region) := by
+  unfold State.writeThrough
+  refine foldl (fun s t a h => ?_) _ h
+  obtain ⟨target, i⟩ := a
+  dsimp only
+  rw [h.facts.rootVer, h.facts.tyOf, h.facts.writeSource, h.facts.writeVersion]
+  repeat' split
+  all_goals first
+    | exact h
+    | exact ((h.addNode _ _ _).addNode _ _ _).setRoot _ _
+    | (simp_all; done)
+
+theorem branch (h : Differ N s t) (c : String) (truth : Bool) (site : String) :
+    Differ N (s.branch c truth site) (t.branch c truth site) := by
+  unfold State.branch
+  dsimp only
+  rw [h.facts.nodes, h.facts.statedBy]
+  exact h.addFact _ _ _ _ _
+
+theorem arm (h : Differ N s t) (x : String) (arms : List ArmPattern) (k : Nat) (site : String) :
+    Differ N (s.arm x arms k site) (t.arm x arms k site) := by
+  unfold State.arm
+  dsimp only
+  rw [h.facts.canon]
+  generalize arms[k]? = found
+  rcases found with _ | (v | e | _)
+  · exact h
+  · exact h.addFact _ _ _ _ _
+  · exact h.addFact _ _ _ _ _
+  · refine foldl (fun s t a h => ?_) _ h
+    obtain ⟨p, i⟩ := a
+    cases p with
+    | variant v => exact h.addFact _ _ _ _ _
+    | literal e => exact h.addFact _ _ _ _ _
+    | other => exact h
+
+theorem addRead (h : Differ N s t) (id : String) (c : Cond) (f : Stated) (src : FactSource)
+    (route : Option (String × String) := none) :
+    Differ N (s.addRead id c f src route) (t.addRead id c f src route) := by
+  unfold State.addRead
+  rw [h.facts.readsValues, h.facts.isVal]
+  split
+  · exact h.addFact _ _ _ _ _
+  · exact h
+
+theorem leave (h : Differ N s t) (root : String) : Differ N (s.leave root) (t.leave root) :=
+  h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h.facts; exact ⟨F, rfl⟩) rfl rfl
+
+theorem forget (h : Differ N s t) (root : String) :
+    Differ N { s with known := s.known.filter (·.1 != root) }
+      { t with known := t.known.filter (·.1 != root) } :=
+  h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h.facts; exact ⟨F, rfl⟩) rfl rfl
+
+theorem atomicEntry (h : Differ N s t) (root ver : String) (ty : σ.Ty) (site : String) :
+    Differ N (s.atomicEntry root ver ty site) (t.atomicEntry root ver ty site) := by
+  have read := (((h.addNode ver (.ver .base) ty).setRoot root ver).forget root).readInto
+    (versionReadName ver []) root []
+  unfold State.atomicEntry
+  dsimp only
+  rw [read.facts.canon]
+  refine foldl (fun s t a h => ?_) _ read
+  obtain ⟨c, i⟩ := a
+  dsimp only
+  repeat' split
+  all_goals first
+    | exact h.addRead _ _ _ _ _
+    | exact h
+    | (simp_all; done)
+
+end Differ
 
 /-- One name of a map that asks for no referent. -/
 theorem nameStep_unasked (ev : String → Option String) {st : State σ} {m : ReadMap} (none_ : Unasked m)
@@ -769,16 +757,16 @@ theorem nameStep_skip (ev : String → Option String) {st : State σ} {m : ReadM
     | none => simp only [at_]
     | some ver => simp only [at_, no r ver named at_, Bool.not_false, ↓reduceIte]
 
-namespace FactsDiffer
+namespace Differ
 
-variable {s t : State σ}
+variable {N : String → Prop} {s t : State σ}
 
 /-- Two walks over names that ask for no referent. -/
-def Walks (a b : State σ × ReadMap) : Prop :=
-  FactsDiffer a.1 b.1 ∧ b.2.name = a.2.name ∧ Unasked a.2 ∧ Unasked b.2
+def Walks (N : String → Prop) (a b : State σ × ReadMap) : Prop :=
+  Differ N a.1 b.1 ∧ b.2.name = a.2.name ∧ Unasked a.2 ∧ Unasked b.2
 
-theorem nameStep (ev : String → Option String) {a b : State σ × ReadMap} (h : Walks a b) (x : String) :
-    Walks (Extend.nameStep ev a x) (Extend.nameStep ev b x) := by
+theorem nameStep (ev : String → Option String) {a b : State σ × ReadMap} (h : Walks N a b) (x : String) :
+    Walks N (Extend.nameStep ev a x) (Extend.nameStep ev b x) := by
   obtain ⟨s, m⟩ := a
   obtain ⟨t, n⟩ := b
   obtain ⟨h, names, left, right⟩ := h
@@ -786,35 +774,36 @@ theorem nameStep (ev : String → Option String) {a b : State σ × ReadMap} (h 
   by_cases found : ∃ r ver, s.names.lookup x = some r ∧ s.rootVer r = some ver ∧ s.isVer ver = true
   · obtain ⟨r, ver, named, at_, version⟩ := found
     have one := nameStep_unasked ev left named at_ version
-    have two := nameStep_unasked ev (st := t) right (by rw [h.names]; exact named) (by rw [h.rootVer]; exact at_)
-      (by rw [h.isVer]; exact version)
+    have two := nameStep_unasked ev (st := t) right (by rw [h.facts.names]; exact named)
+      (by rw [h.facts.rootVer]; exact at_)
+      (by rw [h.facts.isVer]; exact version)
     have read := h.readInto (s.readKey ver []) r []
     refine ⟨?_, ?_, one.2.1, two.2.1⟩
-    · rw [one.1, two.1, h.readKey]
+    · rw [one.1, two.1, h.facts.readKey]
       exact read
-    · rw [one.2.2, two.2.2, h.readKey, read.canon, names]
+    · rw [one.2.2, two.2.2, h.facts.readKey, read.facts.canon, names]
   · have none_ : ∀ r ver, s.names.lookup x = some r → s.rootVer r = some ver → s.isVer ver = false := by
       intro r ver named at_
       cases version : s.isVer ver with
       | false => rfl
       | true => exact absurd ⟨r, ver, named, at_, version⟩ found
-    rw [nameStep_skip ev none_, nameStep_skip ev (st := t) (by rw [h.names, h.rootVer, h.isVer]; exact none_)]
+    rw [nameStep_skip ev none_, nameStep_skip ev (st := t) (by
+      rw [h.facts.names, h.facts.rootVer, h.facts.isVer]; exact none_)]
     exact ⟨h, names, left, right⟩
 
-theorem valuesFor (h : FactsDiffer s t) (xs : List String) :
-    Walks (s.valuesFor xs (fun _ => none) (some [])) (t.valuesFor xs (fun _ => none) (some [])) := by
+theorem valuesFor (h : Differ N s t) (xs : List String) :
+    Walks N (s.valuesFor xs (fun _ => none) (some [])) (t.valuesFor xs (fun _ => none) (some [])) := by
   rw [Extend.valuesFor_eq, Extend.valuesFor_eq]
-  have go : ∀ (l : List String) (a b : State σ × ReadMap), Walks a b →
-      Walks (l.foldl (Extend.nameStep fun _ => none) a) (l.foldl (Extend.nameStep fun _ => none) b) := by
+  have go : ∀ (l : List String) (a b : State σ × ReadMap), Walks N a b →
+      Walks N (l.foldl (Extend.nameStep fun _ => none) a) (l.foldl (Extend.nameStep fun _ => none) b) := by
     intro l
     induction l with
     | nil => exact fun _ _ h => h
     | cons x l ih => exact fun a b h => ih _ _ (nameStep _ h x)
   exact go _ _ _ ⟨h, rfl, ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩, ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩⟩
 
-theorem binderEdge (h : FactsDiffer s t) (x upper : String) (inside : Bool) (site : String)
-    (plain : ¬ RowFactId site) :
-    FactsDiffer (s.binderEdge x upper inside site) (t.binderEdge x upper inside site) := by
+theorem binderEdge (h : Differ N s t) (x upper : String) (inside : Bool) (site : String) :
+    Differ N (s.binderEdge x upper inside site) (t.binderEdge x upper inside site) := by
   have walks := h.valuesFor [x, upper]
   unfold State.binderEdge
   generalize s.valuesFor [x, upper] (fun _ => none) (some []) = a at walks ⊢
@@ -823,18 +812,17 @@ theorem binderEdge (h : FactsDiffer s t) (x upper : String) (inside : Bool) (sit
   obtain ⟨t', n⟩ := b
   obtain ⟨h, names, _⟩ := walks
   dsimp only at h names ⊢
-  rw [names, h.termOf]
+  rw [names, h.facts.termOf]
   repeat' split
   all_goals first
-    | exact h.addFact _ _ _ _ _ plain
+    | exact h.addFact _ _ _ _ _
     | exact h
     | (simp_all; done)
 
 /-! ## A step -/
 
-/-- **A step takes states that differ in such facts to such states.** -/
-theorem perform (h : FactsDiffer s t) (act : Act σ) (named : Operated act) :
-    FactsDiffer (s.perform act) (t.perform act) := by
+/-- **A step keeps the relation.** -/
+theorem perform (h : Differ N s t) (act : Act σ) : Differ N (s.perform act) (t.perform act) := by
   cases act with
   | lit name w ty => exact h.addValue _ _ _
   | read name root path => exact h.readPlace _ _ _
@@ -842,73 +830,77 @@ theorem perform (h : FactsDiffer s t) (act : Act σ) (named : Operated act) :
   | row name r args ty => exact h.applyRow _ _ _ _
   | construct name tag fields ty =>
     dsimp only [State.perform]
-    rw [h.canon]
+    rw [h.facts.canon]
     exact h.addValue _ _ _
   | measureThrough name ref path m =>
     dsimp only [State.perform]
-    rw [h.measuredName]
+    rw [h.facts.measuredName]
     exact (h.readMeasuredThrough _ _ _ _).measureOf _ _ _
   | measureAt name root path m =>
     dsimp only [State.perform]
-    rw [h.measuredName]
+    rw [h.facts.measuredName]
     exact (h.readMeasured _ _ _ _).measureOf _ _ _
   | lengthOf name ref =>
     dsimp only [State.perform]
-    rw [h.canon]
+    rw [h.facts.canon]
     exact h.addSame _ _ _
   | constant name c => exact h.constRead _ _
   | own name ty => exact h.addValue _ _ _
   | form name root path ty e => exact h.formRef _ _ _ _ _
   | formRange name len root path ty sel e =>
     dsimp only [State.perform]
-    rw [h.canonTerm]
+    rw [h.facts.canonTerm]
     exact h.formRange _ _ _ _ _ _ _
   | refPart name ref path ty => exact h.refPart _ _ _ _
   | slice name len ref mode lo hi ty e =>
     dsimp only [State.perform]
-    rw [h.canonTerm]
+    rw [h.facts.canonTerm]
     exact h.slice _ _ _ _ _ _ _ _
   | entries name len map set ty e =>
     dsimp only [State.perform]
-    rw [h.canonTerm]
+    rw [h.facts.canonTerm]
     exact h.selectEntries _ _ _ _ _ _
   | declare x root v ver => exact h.declare _ _ _ _
   | write root place w ver =>
     dsimp only [State.perform]
-    rw [h.canon, h.canonWrite]
+    rw [h.facts.canon, h.facts.canonWrite]
     exact h.write _ _ _ _
   | through ref place w ver =>
     dsimp only [State.perform]
-    rw [h.targetsOf, h.nodes, h.canon, h.canonWrite, h.locationsOf]
+    rw [h.facts.targetsOf, h.facts.nodes, h.facts.canon, h.facts.canonWrite, h.facts.locationsOf]
     exact h.writeThrough _ _ _ _ _ _
-  | branch c truth site => exact h.branch _ _ _ named
-  | arm x arms k site => exact h.arm _ _ _ _ named
+  | branch c truth site => exact h.branch _ _ _
+  | arm x arms k site => exact h.arm _ _ _ _
   | atomic root ver ty site => exact h.atomicEntry _ _ _ _
-  | binder x upper inside site => exact h.binderEdge _ _ _ _ named
+  | binder x upper inside site => exact h.binderEdge _ _ _ _
   | leave root => exact h.leave _
 
-theorem applyAll (h : FactsDiffer s t) (acts : List (Act σ)) (named : ∀ act ∈ acts, Operated act) :
-    FactsDiffer (s.applyAll acts) (t.applyAll acts) := by
-  induction acts generalizing s t with
-  | nil => exact h
-  | cons act acts ih =>
-    exact ih (h.perform act (named act List.mem_cons_self)) fun a mem => named a (List.mem_cons_of_mem _ mem)
+theorem applyAll (h : Differ N s t) (acts : List (Act σ)) : Differ N (s.applyAll acts) (t.applyAll acts) := by
+  unfold State.applyAll
+  exact foldl (fun _ _ a h => h.perform a) acts h
 
-/-- **An act is formed in the one exactly where it is in the other.** -/
-theorem formedIn (h : FactsDiffer s t) (act : Act σ) : act.formedIn t = act.formedIn s := by
-  have targets := h.targetsOf
-  have places := h.placesKnown
-  have reads := h.refReads
-  obtain ⟨⟨F, rfl⟩, _⟩ := h
-  cases act <;> simp only [Act.formedIn, targets, places, reads] <;> rfl
+end Differ
 
-theorem actsFormed (h : FactsDiffer s t) (acts : List (Act σ)) (named : ∀ act ∈ acts, Operated act) :
-    t.actsFormed acts = s.actsFormed acts := by
+namespace FactsDiffer
+
+variable {s t : State σ}
+
+/-- Of the names of every fact nothing more is said. -/
+theorem all (h : FactsDiffer s t) : Differ (fun _ => True) s t := ⟨h, fun _ off => absurd trivial off⟩
+
+/-- **A step takes states that differ in such facts to such states.** -/
+theorem perform (h : FactsDiffer s t) (act : Act σ) : FactsDiffer (s.perform act) (t.perform act) :=
+  (h.all.perform act).facts
+
+theorem applyAll (h : FactsDiffer s t) (acts : List (Act σ)) : FactsDiffer (s.applyAll acts) (t.applyAll acts) :=
+  (h.all.applyAll acts).facts
+
+theorem actsFormed (h : FactsDiffer s t) (acts : List (Act σ)) : t.actsFormed acts = s.actsFormed acts := by
   induction acts generalizing s t with
   | nil => rfl
   | cons act acts ih =>
     unfold State.actsFormed
-    rw [h.formedIn, ih (h.perform act (named act List.mem_cons_self)) fun a mem => named a (List.mem_cons_of_mem _ mem)]
+    rw [h.formedIn, ih (h.perform act)]
 
 end FactsDiffer
 
