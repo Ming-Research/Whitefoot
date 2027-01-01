@@ -462,6 +462,28 @@ theorem SitePremises.reachedAt (h : SitePremises w permits src env start receive
     (h.ownership.walks free) (h.ownership.starts free) h.ownership.waits (h.ownership.contents h.accepts free quiet)
     (h.ownership.frozen free quiet) (h.ownership.types free) h.ownership.literals m reach
 
+/-- Use one history for every argument evaluated by the current row.
+The registry and the typing of the handles come from its predecessors,
+including when an earlier argument has since moved its handle. -/
+theorem SitePremises.creationCount (h : SitePremises w permits src env start received)
+    (quiet : LaunchesNone (R.started src start received) env)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (live : m.ended = none) :
+    ∃ H, HandleTypes.Trail (w.realized src env start received).run m H ∧
+      StrandCount.Count (w.realized src env start received).run (fun _ => 0) m (some H) := by
+  have plain := h.memberFree quiet
+  have reached := (h.reachedAt quiet free m reach).1
+  obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches reached.2.2.1
+  have past : CountSteps.EvidenceBefore (w.realized src env start received).run m := by
+    intro u _ _ start' _ _
+    have here := h.reachedAt quiet free u (Realized.run_at.mp start')
+    exact ⟨here.1, here.2.2.1, run_rowsKeepHandles plain (h.ownership.handles free) u,
+      run_exits plain (h.ownership.walks free) u, run_hostValues plain (h.ownership.quiet free) u,
+      run_starts plain (h.ownership.starts free) u⟩
+  exact ⟨H, trail, CountSteps.trailed h.ownership.literals trail (SeqRun.ReachedOver.arrived reached)
+    past (fun u _ _ _ _ _ => run_rowsKeepHandleTypes plain (h.ownership.types free) u) live⟩
+
 /-- An execution of a described program runs no member. -/
 theorem DescribePremises.memberFree (h : DescribePremises w permits src env start received) :
     (w.realized src env start received).MemberFree :=

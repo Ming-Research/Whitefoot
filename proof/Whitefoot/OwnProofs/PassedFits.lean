@@ -194,7 +194,6 @@ structure Checked (w : Ongoing R) (before : Store) (args : List (String × Held)
   writes : ∀ c, w.chosen c → ∃ e ∈ w.body.row, e.cat = .writes ∧ ∃ h, (entryName e.path.param, h) ∈ args ∧
     c ∈ heldRowPlaces e.path (some h)
 
-omit [Code C P] in
 /-- No place the activation writes at lies strictly above a target of a
 reference whose parameter its row writes. -/
 theorem Checked.written_apart {w : Ongoing R} {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
@@ -422,7 +421,6 @@ theorem Begun.edits {w : Ongoing R} {before store : Store} {args : List (String 
   exact ⟨((FrameStep.Edits.same .refl same).trans edits).trans edits',
     fun spared => stay' q rfl spared (stay q rfl spared (.inl present))⟩
 
-omit [Code C P] in
 /-- The call compared every selector of the argument against each written entry. -/
 theorem Checked.selectors {w : Ongoing R} {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
     (h : Checked w before args rt) {x : String} {t : Ty} {v : Held}

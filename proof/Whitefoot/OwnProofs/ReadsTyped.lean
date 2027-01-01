@@ -90,7 +90,7 @@ section Run
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The data of a running frame's row that `EventReadsTyped` reads. -/
-def site (d : RowPart C P Ty) (runs : String → Option Bool) : RowSite P Ty where
+noncomputable def site (d : RowPart C P Ty) (runs : String → Option Bool) : RowSite P Ty where
   tc := d.R.tc
   pr := d.R.pr
   prog := d.R.prog
