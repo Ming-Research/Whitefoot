@@ -36,15 +36,15 @@ def replacing (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : Strand 
 variable [DecidableEq Ty]
 
 theorem replacing_at {m : Machine P} {s : StrandId} {st : Strand P} {g : Frame P}
-    {below : List (Frame P)} {fn : Nat} {b : Body Ty}
+    {below : List (Frame P)} {fn j : Nat} {b : Body Ty}
     (reach : R.run.Reached m) (run : RunningFrame R.code R.env m s st g)
-    (stack : st.frames = g :: below) (point : R.nodeOf g.point = some (fn, 0))
+    (stack : st.frames = g :: below) (point : R.nodeOf g.point = some (fn, j))
     (body : R.prog[fn]? = some b) :
     (replacing R m s st g below fn b).At m := by
   have found := run.2.2.1
   have mem := List.mem_of_find?_eq_some found
   refine ⟨body, ⟨within_writes, ⟨st, found, [], g, below, stack, rfl, fun _ h => (by cases h),
-    ?_, rfl, 0, point⟩, ?_⟩, rfl, Ongoing.drops_empty found run.2.2.2.1,
+    ?_, rfl, j, point⟩, ?_⟩, rfl, Ongoing.drops_empty found run.2.2.2.1,
     st, [], g, found, stack, rfl, fun _ h => (by cases h), fun _ => rfl, ?_⟩
   · intro f hf eq
     have order := StackOrder.activationOrder reach mem
