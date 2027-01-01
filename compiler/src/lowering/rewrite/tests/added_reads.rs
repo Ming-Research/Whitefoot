@@ -176,7 +176,10 @@ fn a_call_whose_split_reads_what_another_iteration_writes_runs_it_in_order() {
         assert!(calls(&program, name) > 0, "{name}");
         let line = line(
             &program,
-            &[&format!("  {name}  "), "`prefix_row(w: w, lo: 0_u64, n: 0_u64)`"],
+            &[
+                &format!("  {name}  "),
+                "`prefix_row(w: w, lo: 0_u64, n: 0_u64)`",
+            ],
         );
         for part in [
             "first reads the length",
@@ -317,7 +320,7 @@ fn bins(r: &Slots<Bin, 16>, made: Bin) -> result: unit writes(r) contract {
   requires r^.len < r^.cap;
 } {
   bin_row(r: r, i: 0_u64);
-  place_back(window: r, value: move made);
+  place_back(window: r, value: made);
   return unit;
 }
 

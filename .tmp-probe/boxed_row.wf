@@ -3,9 +3,10 @@ fn row(cells: &Box<Array<u64>>, lo: u64, n: u64) -> result: unit writes(cells.in
   requires n <= cells^.inner.len;
 } {
   for (j in 0_u64..200000_u64) {
-    if lo < n {
+    let part = &cells^.inner[lo..n];
+    if 0_u64 < part^.len {
       let x = j *wrap 11400714819323198485_u64;
-      set cells^.inner[lo] = cells^.inner[lo] +wrap x;
+      set part^[0_u64] = part^[0_u64] +wrap x;
     }
   }
   return unit;

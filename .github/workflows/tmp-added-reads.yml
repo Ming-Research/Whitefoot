@@ -53,6 +53,6 @@ jobs:
       - name: The forced split without the lengths
         if: matrix.side == 'after' && (success() || failure())
         run: |
-          sed -i 's/for word in (0..header).filter(|word| !below.is_empty() || named(\*word))/for word in (0..0).filter(|word| !below.is_empty() || named(*word))/' compiler/src/backend/emitter/indexed_blocks.rs
+          sed -i 's/"  {value} = load i64, ptr {from}\\n  store i64 {value}, ptr {to}"/"  {value} = load i64, ptr {from}\\n  ; {to}"/' compiler/src/backend/emitter/indexed_blocks.rs
           git diff --stat
           perl .github/run-check.pl probe/mutant cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- a_leaf_s_copy_holds && echo "MUTANT PASSED" || echo "MUTANT FAILED AS IT SHOULD"

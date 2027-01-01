@@ -1,0 +1,70 @@
+fn prefix_row(w: &Slots<u64, 64>, lo: u64, n: u64) -> result: unit writes(w[lo..n]) contract {
+  requires lo <= n;
+  requires n <= w^.len;
+} {
+  for (j in 0_u64..200000_u64) {
+    let part = &w^[lo..n];
+    if 0_u64 < part^.len {
+      let x = j *wrap 11400714819323198485_u64;
+      set part^[0_u64] = part^[0_u64] +wrap x;
+    }
+  }
+  return unit;
+}
+
+fn empty_prefix(w: &Slots<u64, 64>) -> result: unit writes(w) {
+  doc "Every iteration passes an empty range of the window one of them appends to.";
+  for (i in 0_u64..16_u64) {
+    if i == 8_u64 {
+      if w^.len < w^.cap {
+        place_back(window: w, value: 0_u64);
+        prefix_row(w: w, lo: 0_u64, n: 1_u64);
+      }
+    }
+    prefix_row(w: w, lo: 0_u64, n: 0_u64);
+  }
+  return unit;
+}
+
+fn empty_prefix_certified(w: &Slots<u64, 64>) -> result: unit writes(w) {
+  for (
+    i in 0_u64..16_u64,
+    apart(a, b) {
+    }
+  ) {
+    if i == 8_u64 {
+      if w^.len < w^.cap {
+        place_back(window: w, value: 0_u64);
+        prefix_row(w: w, lo: 0_u64, n: 1_u64);
+      }
+    }
+    prefix_row(w: w, lo: 0_u64, n: 0_u64);
+  }
+  return unit;
+}
+
+fn prefix_wrong(w: &Slots<u64, 64>, count: u64) -> wrong: Bool reads(w) {
+  if 0_u64 < w^.len {
+    let first = w^.len != count;
+    let sum = count *wrap 11050005041069808864_u64;
+    let second = w^[0_u64] != sum;
+    return bor(first, second);
+  }
+  return True();
+}
+
+fn empty_prefix_wrong() -> wrong: Bool pure {
+  let w = slots_new::<u64, 64>();
+  empty_prefix(w: &w);
+  let first = prefix_wrong(w: &w, count: 1_u64);
+  empty_prefix_certified(w: &w);
+  let second = prefix_wrong(w: &w, count: 2_u64);
+  return bor(first, second);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  if empty_prefix_wrong() {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

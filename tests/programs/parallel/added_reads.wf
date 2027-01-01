@@ -343,9 +343,10 @@ fn prefix_row(w: &Slots<u64, 64>, lo: u64, n: u64) -> result: unit writes(w[lo..
   requires n <= w^.len;
 } {
   for (j in 0_u64..200000_u64) {
-    if lo < n {
+    let part = &w^[lo..n];
+    if 0_u64 < part^.len {
       let x = j *wrap 11400714819323198485_u64;
-      set w^[lo] = w^[lo] +wrap x;
+      set part^[0_u64] = part^[0_u64] +wrap x;
     }
   }
   return unit;
