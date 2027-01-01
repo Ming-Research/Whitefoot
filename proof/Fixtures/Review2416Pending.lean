@@ -70,9 +70,9 @@ theorem nothing_saved {st : State σ} {a : ArrivalAt σ} {v : SValuation} {ref :
 /-- A write saves a version only where a root of its state holds it, validly before the
 write. -/
 theorem saved_was_valid {st : State σ} {a b : ArrivalAt σ} {p : Place} {h : Option Held} {x : String}
-    {rs : List String} (after : savedAfter st a b p h = true) (saved : b.saved = some (x, rs)) :
+    {rs : List String} (after : markKept st a b p h = true) (saved : b.saved = some (x, rs)) :
     ∃ r q, (r, x) ∈ st.roots ∧ a.place r = some q ∧ σ.refValid a.history q.root = true := by
-  unfold savedAfter at after
+  unfold markKept at after
   rw [saved] at after
   obtain ⟨_, some_⟩ := Bool.and_eq_true_iff.1 after
   obtain ⟨⟨r, ver⟩, mem, held⟩ := List.any_eq_true.1 some_
