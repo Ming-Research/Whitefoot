@@ -916,6 +916,28 @@ theorem twiceLive : Kernel.RowPlaces.Live twiceContext.machine [first, middle] l
   twiceChecked.live ⟨storedHandlesLive_of_storedHandlesLiveB (by decide +kernel),
     handlesCounted_of_handlesCountedAt (by decide +kernel)⟩
 
+/-- The first handle points to the container. It cannot justify a
+direct jump to the payload even when the payload read itself exists. -/
+theorem skippedContainer :
+    ¬ Crossing twiceContext lastRead.prior
+      (FrozenField.handleRead actor.reach handlePlace twiceStore [] ([], 2)) ([], 2) := by
+  intro crossed
+  have wrong := crossed.lookup
+  change some (Held.owned (.handle ([], 1))) = some (.owned (.handle ([], 2))) at wrong
+  cases wrong
+
+/-- The inner handle is present, but its read must precede the use. -/
+theorem omittedMiddle :
+    ¬ Crossing twiceContext [.access first none]
+      (FrozenField.handleRead actor.reach outerPlace twiceStore [.access first none] ([], 2))
+      ([], 2) := by
+  intro crossed
+  obtain ⟨tail, eq⟩ := crossed.earlier
+  change [.access first none] = [.access first none] ++ .access middle none :: tail at eq
+  cases eq
+
+#print axioms skippedContainer
+#print axioms omittedMiddle
 #print axioms twiceResult
 #print axioms twiceChecked
 #print axioms twiceLive

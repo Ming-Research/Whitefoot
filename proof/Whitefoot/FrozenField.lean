@@ -170,11 +170,14 @@ theorem Cut.crossing (cut : Cut c prm src a scope fuel p step rest k s prior o) 
 private theorem intactRead (c : FrozenBorrow.Context P) (prior : List RowEvent) (p : KeyedPlace) (ls : List Link) :
     Intact ls ((FrozenBorrow.history c (prior ++ [.access (access c.strand.reach p) none])).toList.drop
       (FrozenBorrow.history c prior).size) := by
+  let event : Event :=
+    { strand := c.strand.id
+      kind := .access (access c.strand.reach p)
+      origin := c.machine.originOf c.strand.id }
   have eq : FrozenBorrow.history c (prior ++ [.access (access c.strand.reach p) none]) =
-      FrozenBorrow.history c prior ++ #[{ strand := c.strand.id, kind := .access (access c.strand.reach p),
-                             origin := c.machine.originOf c.strand.id }] := by
+      FrozenBorrow.history c prior ++ #[event] := by
     apply Array.ext'
-    simp [FrozenBorrow.history, List.append_assoc, RowEvent.toEvKind]
+    simp [FrozenBorrow.history, List.append_assoc, RowEvent.toEvKind, event]
   rw [eq, Array.toList_append, List.drop_left' (by simp)]
   intro l _ e he
   obtain rfl := List.mem_singleton.mp he
