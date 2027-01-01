@@ -142,7 +142,7 @@ structure PlacesWritten {σ : StateSetting} (st : State σ) (info : CallInfo σ)
     Prop where
   one : ∀ w ∈ callWrites σ info st.canon, ∃ t qs, chosenTargets st c w = [t] ∧
     rowPlaces σ st c a.store w.1 t w.2 = some qs
-  edits : KeptOutside (fun _ => True) (Listed (callPlaces σ st info c a.store)) a.store b.store
+  edits : KeptOutside (fun _ => True) (Returns.Listed (callPlaces σ st info c a.store)) a.store b.store
   separate : ∀ w ∈ callPlaces σ st info c a.store, ∀ v ∈ callPlaces σ st info c a.store,
     v.2.covers w.2 = true → v.1 = w.1
   shapes : ∀ w ∈ callPlaces σ st info c a.store, ∀ i < w.2.path.length,
