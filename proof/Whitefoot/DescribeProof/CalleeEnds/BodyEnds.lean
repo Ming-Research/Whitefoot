@@ -100,7 +100,7 @@ theorem called_serving (pr : DescribePremises w permits src env start received)
 values are those the return gave, the store is that of its row, and the history
 is the one the caller's clauses read (`bodyHistory`). -/
 theorem body_ends (pr : DescribePremises w permits src env start received)
-    (rowsPass : RowsPassArguments) (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (rowsPass : RowsPassArguments) (covered : RunsCovered) (codeFormed : AcceptedCodeFormed)
     (rootsTyped : SourceRootsTyped) (others : OthersAndAtomic) (rowsTake : RowTakesActs)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
     (framesAgree : FramesAgree) (reach : ParametersReachStorage) (led : CallPlacesLed)

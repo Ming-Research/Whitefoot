@@ -36,7 +36,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 /-- A transfer's row passes its arguments to the source function the new
 activation runs, which its continuation names. -/
 theorem Replacement.passed (pr : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m earlier)
     (passes : RowPassesArguments R src env start m earlier)
     (P : Replacement w src env start received W whole m v earlier a prior st old z g k store events args rel)
@@ -104,7 +104,7 @@ structure TransferKept (R : Reader) (src : SourceProgram) (a : Machine SourcePt)
   reads : ∀ e ∈ params, info.readsThrough e.name → ReadKept R src a act last Z store atEnd.store atEnd.trace e
 
 theorem transfer_kept (pr : DescribePremises w permits src env start received)
-    (rowsPass : RowsPassArguments) (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (rowsPass : RowsPassArguments) (covered : RunsCovered) (codeFormed : AcceptedCodeFormed)
     (rootsTyped : SourceRootsTyped) (others : OthersAndAtomic) (rowsTake : RowTakesActs)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
     (frames : FramesAgree) (reach : ParametersReachStorage) (led : CallPlacesLed)

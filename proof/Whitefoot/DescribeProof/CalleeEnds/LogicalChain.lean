@@ -26,7 +26,7 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
   {h : Frame SourcePt} {rs : List Owned} {fn : SourceFn}
 
 private theorem logical_chain_aux (pr : DescribePremises w permits src env start received)
-    (rowsPass : RowsPassArguments) (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (rowsPass : RowsPassArguments) (covered : RunsCovered) (codeFormed : AcceptedCodeFormed)
     (rootsTyped : SourceRootsTyped) (others : OthersAndAtomic) (rowsTake : RowTakesActs)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
     (frames : FramesAgree) (reach : ParametersReachStorage) (led : CallPlacesLed)
@@ -156,7 +156,7 @@ private theorem logical_chain_aux (pr : DescribePremises w permits src env start
 /-- The activation whose first row ran at `a` has an end in the symbolic code,
 which the return at its depth gives it, whatever transfers came between. -/
 theorem logical_chain (pr : DescribePremises w permits src env start received)
-    (rowsPass : RowsPassArguments) (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (rowsPass : RowsPassArguments) (covered : RunsCovered) (codeFormed : AcceptedCodeFormed)
     (rootsTyped : SourceRootsTyped) (others : OthersAndAtomic) (rowsTake : RowTakesActs)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
     (frames : FramesAgree) (reach : ParametersReachStorage) (led : CallPlacesLed)

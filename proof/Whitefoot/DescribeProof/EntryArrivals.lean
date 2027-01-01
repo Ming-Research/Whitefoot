@@ -174,7 +174,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 A call or start is adjacent. A transfer can have intervening cleanup
 and steps by other strands. -/
 theorem entered {w : Witness R} {permits : HostPermits} {m last : Machine SourcePt}
-    (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered)
+    (h : LandsAt w permits src env entryStart received m) (covered : RunsCovered)
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m (last :: prior))
     (calls : ∀ made earlier, (made :: earlier) <:+ (last :: prior) → CallsTake R src env entryStart made earlier)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)

@@ -48,7 +48,7 @@ theorem leaving_roots {σ : StateSetting} : ∀ {acts : List (Act σ)}, Formed.A
 that the activation the transfer began has one. Its contract is read in its own
 entry record, the store of the last row and its own history. -/
 theorem transfer_end (pr : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered) (others : OthersAndAtomic)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : RunsCovered) (others : OthersAndAtomic)
     (codeFormed : AcceptedCodeFormed)
     (soM : DescribedSoFar (R := R) src env start received m earlier)
     (ex : Execution (R.started src start received) env (n :: later))

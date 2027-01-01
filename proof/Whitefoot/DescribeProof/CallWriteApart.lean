@@ -264,7 +264,7 @@ theorem facts_at_arguments {made : Machine SourcePt} {earlier : List (Machine So
     {st : State (R.setting src)} {inputs args : SValuation → Prop}
     {a1 : ArrivalAt (R.setting src)} {q : SPt}
     (h : DescribePremises w permits src env entryStart received)
-    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : StepStaysCovered)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
     (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received made earlier)
@@ -289,7 +289,7 @@ theorem apart_at_arguments {made : Machine SourcePt} {earlier : List (Machine So
     {st : State (R.setting src)} {inputs args : SValuation → Prop}
     {a1 : ArrivalAt (R.setting src)} {q : SPt}
     (h : DescribePremises w permits src env entryStart received)
-    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : StepStaysCovered)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
     (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received made earlier)
