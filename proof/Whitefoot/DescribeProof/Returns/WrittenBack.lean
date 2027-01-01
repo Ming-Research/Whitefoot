@@ -48,6 +48,17 @@ theorem changed_more {ws : List (String × Place)} {x : String × Place} {s t : 
       exact here
   · exact changed.above p ⟨r, old⟩ z above ne clear'
 
+/-- A place is apart from what every root but one reads, each length an element is looked
+up by included. A write of the caller's own asks this where a call's asks less
+(`PhysicalApart`). -/
+structure ReadsApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) (q : Place) : Prop where
+  ordinary : ∀ {r ver p}, (r, ver) ∈ st.roots → root ≠ r → st.formal? r = none →
+    a.place r = some p → q.overlaps p = false
+  formal : ∀ {r ver d c ty}, (r, ver) ∈ st.roots → root ≠ r → st.formal? r = some d →
+    a.capture d = some c → st.tyOf ver = some ty →
+    ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store c), ∀ z,
+      placeOf c part.path = some z → PartApart q z part
+
 /-- A place of a parameter's storage that the caller's row covers stays apart from what
 every other root reads in any store that a replay of the call's writes leaves. -/
 theorem ArgumentsMade.written_back {R : Reader} {w : Witness R} {permits : HostPermits}
@@ -66,7 +77,7 @@ theorem ArgumentsMade.written_back {R : Reader} {w : Witness R} {permits : HostP
     (around : ∀ z : Place, z.covers x.2 = true → z ≠ x.2 → SameParent c.a1.store c.a1.store z)
     {a2 : ArrivalAt (R.setting src)} {finish : Store}
     (replay : ReplayedWrites (callPlaces (R.setting src) c.state c.info v c.a1.store) c.a1 a2 finish) :
-    PhysicalApart c.state a2 x.1 x.2 := by
+    ReadsApart c.state a2 x.1 x.2 := by
   have rooted : c.state.formalsRooted = true := formed_roots (call_formed h.accepts h.reads c.at_.into c.at_.state).1
   have placed : RootsPlaced R src c.made c.earlier c.s c.g c.a1 := fun r => .inl (congrFun c.at_.place r)
   have writes : ∀ z ∈ x :: callPlaces (R.setting src) c.state c.info v c.a1.store,
@@ -83,10 +94,22 @@ theorem ArgumentsMade.written_back {R : Reader} {w : Witness R} {permits : HostP
       cases none_
     · exact K.reach.calledOnce c.q c.before c.info c.after c.st c.a1 c.args c.at_.into c.at_.state on v given cov z hz
   have changed := changed_more (changed_at_return replay.outside replay.around) around
-  exact (after_reads h.laws cov rooted replay.same changed
-    (fun z hz => .of_place (row_write_apart K outside on placed given cov rooted (writes z hz) (once z hz)))
-    (c.lookup_crossings h free so K outside on given cov rooted writes a2)
-    (covering_writes K outside on placed given writes fun z hz _ _ none_ _ _ => once z hz none_)
-    (c.written_observations h free so K outside on given cov writes a2 changed)).1 x List.mem_cons_self
+  have separate := covering_writes K outside on placed given writes fun z hz _ _ none_ _ _ => once z hz none_
+  have before : PhysicalApart c.state c.a1 x.1 x.2 := .of_place
+    (row_write_apart K outside on placed given cov rooted good (once x List.mem_cons_self))
+  constructor
+  · intro r ver p mem ne hd hp
+    rw [replay.same.2.1] at hp
+    exact before.ordinary mem ne hd hp
+  · intro r ver d held ty mem ne hd cap ht part hp z hz
+    unfold ArrivalAt.capture at cap
+    rw [replay.same.1, replay.same.2.1] at cap
+    unfold ArrivalAt.inputs at hp
+    rw [replay.same.1, replay.same.2.1] at hp
+    by_cases hit : ∃ y ∈ x :: callPlaces (R.setting src) c.state c.info v c.a1.store, y.1 = r ∧ y.2.covers z = true
+    · obtain ⟨y, hy, root, over⟩ := hit
+      exact apart_below_write separate List.mem_cons_self hy (by rw [root]; exact ne) over
+    · exact c.observed_apart h free so K outside on given cov writes a2 changed r ver d held ty mem hd cap ht part hp z hz
+        (fun y hy root over => hit ⟨y, hy, root, over⟩) x List.mem_cons_self ne
 
 end Kernel.DescribeProof.Returns

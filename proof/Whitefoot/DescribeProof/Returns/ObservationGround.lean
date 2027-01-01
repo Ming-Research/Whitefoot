@@ -346,7 +346,9 @@ private theorem argument_trail {R : Reader} {src : SourceProgram} {w : Witness R
       exact ⟨_, trail.beside laws wf formed.1 place (fun _ => False) (fun _ _ => by rw [same])
         fun _ _ _ _ _ _ h => h⟩
 
-theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits : HostPermits}
+/-- What another root reads in the store the writes leave is apart from each of them,
+unless it lies under a write of that root's own. A length looked up by counts as read. -/
+theorem ArgumentsMade.observed_apart {R : Reader} {w : Witness R} {permits : HostPermits}
     {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -359,14 +361,15 @@ theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits
     {v : SValuation} (hv : c.args v) (cov : CoversUnder (R.setting src) c.state c.a1 v) {ws : List (String × Place)}
     (good : ∀ z ∈ ws, CallWriteApart.RowWrite R w src c.made c.g fn.boundary o rt c.state c.a1 z)
     (finish : ArrivalAt (R.setting src)) (changeStore : Changed (Listed ws) c.a1.store finish.store) :
-    WrittenObservations c.state c.a1 finish ws := by
+    ∀ r ver d held ty, (r, ver) ∈ c.state.roots → c.state.formal? r = some d → c.a1.capture d = some held →
+      c.state.tyOf ver = some ty →
+      ∀ part ∈ observed c.state d (c.a1.inputs d) c.a1.entry ty (captureContents finish.store held), ∀ z,
+        placeOf held part.path = some z → (∀ y ∈ ws, y.1 = r → y.2.covers z ≠ true) →
+        ∀ w ∈ ws, w.1 ≠ r → PartApart w.2 z part := by
   letI := R.bodyTypes src
-  intro r ver d capRef ty mem hd cap ht _ _ part hp dest loc own z hz different hit
-  have conflict : ¬ PartApart z.2 dest part := by
-    intro off
-    split at hit
-    · exact Bool.false_ne_true ((partApart_covers off).symm.trans hit)
-    · exact hit off
+  intro r ver d capRef ty mem hd cap ht part hp dest loc own z hz different
+  apply Classical.byContradiction
+  intro conflict
   unfold ArgumentsMade.state at hd
   have cover := cov
   have rooted := formed_roots (call_formed K.premises.accepts K.premises.reads c.at_.into c.at_.state).1
@@ -440,6 +443,27 @@ theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits
   rw [stable, ← content]
   unfold shapeAt
   rw [content_placeOf c.made.store (c := .ref base ks) (x := q) (z := base.below q) rfl]
+
+theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received c.made c.earlier)
+    {i j : Nat} {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy}
+    {n : Nat} {o : OverlapAt R.BodyTy} {rt : Root → Option R.BodyTy}
+    (K : OwnWriteApart.RowFacts R w permits src env start received c.made c.earlier c.s c.g i j body fn b n o rt)
+    (outside : EntryRecords.OutsideRefs (R.reading src c.made c.earlier c.s c.g).entry c.g.readAct)
+    (on : OnEdge R src c.made c.earlier c.s c.g [] c.state c.a1 c.args)
+    {v : SValuation} (hv : c.args v) (cov : CoversUnder (R.setting src) c.state c.a1 v) {ws : List (String × Place)}
+    (good : ∀ z ∈ ws, CallWriteApart.RowWrite R w src c.made c.g fn.boundary o rt c.state c.a1 z)
+    (finish : ArrivalAt (R.setting src)) (changeStore : Changed (Listed ws) c.a1.store finish.store) :
+    WrittenObservations c.state c.a1 finish ws := by
+  intro r ver d held ty mem hd cap ht _ _ part hp dest loc own z hz different hit
+  have off := c.observed_apart h free so K outside on hv cov good finish changeStore r ver d held ty mem hd cap ht
+    part hp dest loc own z hz different
+  split at hit
+  · exact (Bool.false_ne_true ((partApart_covers off).symm.trans hit)).elim
+  · exact (hit off).elim
 
 #print axioms ArgumentsMade.written_observations
 

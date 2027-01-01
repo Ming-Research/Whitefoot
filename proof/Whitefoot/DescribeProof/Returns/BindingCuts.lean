@@ -104,7 +104,7 @@ private theorem through_value (accepts : R.Accepts src) (reads : R.Reads src)
 /-- The caller's formal names survive argument evaluation, the call and
 any prefix of the continuation. A name that stands for no referent is
 none of them. -/
-private theorem ordinary_at_cut (accepts : R.Accepts src) (reads : R.Reads src)
+theorem ordinary_at_cut (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src))
     (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
     {first : List (Act (R.setting src))} {r : String} (binding : referentBinding r = none)
