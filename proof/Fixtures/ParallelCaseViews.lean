@@ -291,8 +291,8 @@ says, for every view of its functions. -/
 theorem membersRealized {K : Type} (prog : Prog String K) : MembersRealized code prog real := by
   refine ⟨fun pt fn ends => ?_, fun pt fn inside => ?_, fun fn e entry => ?_, fun pt act fn i _ _ site _ _ => ?_⟩
   · obtain ⟨a, rfl | rfl⟩ := isMember_shape (marked ends).1
-    · exact ⟨by kernel_rfl, by kernel_rfl, by kernel_rfl, end_2 a⟩
-    · exact ⟨by kernel_rfl, by kernel_rfl, by kernel_rfl, end_3 a⟩
+    · exact ⟨by kernel_rfl, by kernel_rfl, by kernel_rfl, fun act => MemberEndRow.empty (end_2 a act)⟩
+    · exact ⟨by kernel_rfl, by kernel_rfl, by kernel_rfl, fun act => MemberEndRow.empty (end_3 a act)⟩
   · obtain ⟨at_, rfl⟩ := marked inside
     obtain ⟨a, rfl | rfl⟩ := isMember_shape at_
     · exact ⟨3, by kernel_rfl⟩

@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.WrapperInput
 import Fixtures.MemberProbe.Programs
 import Whitefoot.CallProof.MemberFrozen
 import Whitefoot.SoloOffsets
@@ -94,6 +95,31 @@ def checkedWrite (c : Started SiteCode) (env : Env) (m pre start : Machine Sourc
       !u.own && u.use.writes && u.place.any fun q =>
         [0, 1].any fun i => reachesWrite c env pre start g y q i a
 
+/-- `checkedWrite` at one entry of the member's listing, its place and the value
+of its offset. -/
+def checkedEntry (c : Started SiteCode) (env : Env) (m pre start : Machine SourcePt)
+    (g : Frame SourcePt) (y : StrandId) (k : MemberKey) (a : Access) (u : FootAccess SitePlace)
+    (q : SitePlace) (i : Nat) : Bool :=
+  a.writes && !a.place.root.immutableB &&
+    (m.members.all fun pair => !(pair.2.origin == k.origin && pair.2.site == k.site) ||
+      !ownRootB pair.1 a.place.root) &&
+    (!u.own && u.use.writes && u.place == some q && reachesWrite c env pre start g y q i a)
+
+theorem write_of_entry {c : Started SiteCode} {env : Env} {m pre start : Machine SourcePt}
+    {g : Frame SourcePt} {y : StrandId} {k : MemberKey} {a : Access} {u : FootAccess SitePlace} {q : SitePlace} {i : Nat}
+    (ok : checkedEntry c env m pre start g y k a u q i = true)
+    (mem : u ∈ ((c.code.launchView g.point).member k.index).accesses) (value : i ∈ [0, 1]) :
+    checkedWrite c env m pre start g y k a = true := by
+  unfold checkedEntry at ok
+  obtain ⟨front, entry⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨entry, hit⟩ := Bool.and_eq_true_iff.mp entry
+  obtain ⟨mode, placed⟩ := Bool.and_eq_true_iff.mp entry
+  unfold checkedWrite
+  refine Bool.and_eq_true_iff.mpr ⟨front, List.any_eq_true.mpr ⟨u, mem, ?_⟩⟩
+  refine Bool.and_eq_true_iff.mpr ⟨mode, ?_⟩
+  rw [eq_of_beq placed]
+  exact List.any_eq_true.mpr ⟨i, value, hit⟩
+
 section
 variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {p j t n : Nat} {y s : StrandId} {k : MemberKey} {g : Frame SourcePt}
@@ -178,6 +204,16 @@ theorem write_of_check (run : RunTo c env ms p)
       · rw [store]; exact held
       · rw [store]; exact h
 
+/-- So the very entry and offset that `nestedInputs` finds give the listing. -/
+theorem listed_of_entry {u : FootAccess SitePlace} {q : SitePlace} {i : Nat} (run : RunTo c env ms p)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (mem : u ∈ ((c.code.launchView g.point).member k.index).accesses) (value : i ∈ [0, 1])
+    (ok : checkedEntry c env (ms p) (ms j) (ms (j + 1)) g y k a u q i = true) :
+    ListedAt c.code.launchView (launchDenotes (siteReading c env)) (ms p) (ms j) g y k a :=
+  write_of_check run L (write_of_entry ok mem value)
+
+#print axioms listed_of_entry
+
 /-- Inspect every enclosing layer, including the iteration above a
 call. In these programs the callee runs on the call member itself. -/
 def checkEvent (c : Started SiteCode) (env : Env) (steps : List Turn) (m : Machine SourcePt)
@@ -227,6 +263,121 @@ theorem event_at (run : RunTo c env ms p) (recorded : Recorded c env ms p steps)
 
 variable {K : Type} [TypeSys String] [ContractReads K] {prog : Prog String K} {r : Realization String SourcePt}
 
+/-- A launch can give a member references to its caller's bindings
+without giving it any of a function's saved reference parameters. -/
+def noEntries (store : Store) (act : ActId) : Bool :=
+  store.roots.all fun (root, _) => match root with
+    | .binding owner name => owner != act || !name.startsWith "$in"
+    | _ => true
+
+omit [TypeSys String] in
+private theorem no_saved {store : Store} {act : ActId}
+    (empty : noEntries store act = true) (key : String) :
+    store.root? (.binding act (entryName key)) = none := by
+  cases h : store.root? (.binding act (entryName key)) with
+  | none => rfl
+  | some v =>
+    have missing := List.all_eq_true.mp empty _ (StrandLocal.mem_of_root? h)
+    have saved : (entryName key).startsWith "$in" = true := by
+      change ("$in" ++ key).startsWith "$in" = true
+      rw [String.startsWith_string_iff, String.toList_append]
+      exact ⟨_, rfl⟩
+    simp [saved] at missing
+
+omit [TypeSys String] in
+/-- A binding in an older activation also excludes the function branch.
+No equality between its owner and the launching frame is available. -/
+theorem installed_not_function (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (name : String) (d : ActId)
+    (bound : (bindArgs {} (y, 0) (xs[k.index]'L.index).2).root? (.binding (y, 0) ("%arg." ++ name)) =
+      some (.ref (Place.binding d name)))
+    (installed : (ms (j + 1)).store.root? (.binding (y, 0) ("%arg." ++ name)) =
+      some (.ref (Place.binding d name)))
+    (empty : noEntries (ms (j + 1)).store (y, 0) = true) :
+    ¬ FunctionAt c env ms p (y, 0) :=
+  fun h => h ⟨j, st.id, st, g, xs, cs, next, L.begins.lt, L.begins.begins, L.site,
+    k.index, _, name, d, List.getElem?_eq_getElem L.index, congrArg (fun v => (v, 0)) L.id,
+    bound, installed, no_saved empty⟩
+
+#print axioms installed_not_function
+
+omit [TypeSys String] in
+theorem outer_input (w : MemberAt) (fn : String) (pos : SPos) (phase : Nat)
+    (name : String) (owner : ActId) (outer : (name, owner) ∈ w.outer) :
+    let pt := w.next { fn := fn, pos := pos, phase := phase }
+    pt.callAct? = none ∧ ("%arg." ++ name, Held.ref (Place.binding owner name)) ∈ w.inputs :=
+  ⟨w.next_called _, List.mem_map.mpr ⟨(name, owner), outer, rfl⟩⟩
+
+omit [TypeSys String] in
+/-- The loop step in SourceSites uses next with a plain point.
+An outer input has the ordinary role even when its name also appears
+in the argument list of a sibling call. -/
+theorem iteration_input (w : MemberAt) (fn : String) (pos : SPos) (phase : Nat)
+    (name : String) (owner : ActId) (outer : (name, owner) ∈ w.outer)
+    (home : homeIn g.point.inside g.act name = owner) (bound : w.owner (y, 0) name = owner) :
+    let pt := w.next { fn := fn, pos := pos, phase := phase }
+    InputRole pt g (y, 0) owner name (swapOwner g.act (homeIn g.point.inside g.act)) ∧ pt.callAct? = none ∧
+      ("%arg." ++ name, Held.ref (Place.binding owner name)) ∈ w.inputs := by
+  refine ⟨.inr ⟨w, ?_, outer, home, bound, rfl⟩, outer_input w fn pos phase name owner outer⟩
+  unfold MemberAt.next
+  split <;> rfl
+
+#print axioms iteration_input
+
+omit [TypeSys String] in
+/-- Construct the row evidence directly from the launch and operand,
+without a Reading or a function row for the wrapper. -/
+theorem wrapper_without_entries {Q : Type} {view : LaunchReading SourcePt Q String}
+    (run : RunTo c env ms p) (jt : j < t) (lt : t < p)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (empty : noEntries (ms (j + 1)).store (y, 0) = true)
+    (route : InstalledRoute c env r view ms j t g y k.index (xs[k.index]'L.index) cs a) :
+    InstalledLayer c r env ms j st g (y, 0) t n s x a :=
+  L.wrapper_layer run jt lt ordinary (no_saved empty) route
+
+#print axioms wrapper_without_entries
+
+/-- Inspect the induction result before Reading.both. The saved-row
+branch must already be unavailable here. -/
+theorem wrapper_before_exit (F : Reading prog c r env ms p t n s x a)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (below : BegunFrom c env ms p (y, 0) x)
+    (passed : PassedTo c env r ms p (y, 0) t a.place)
+    (layer : InstalledLayer c r env ms j st g (y, 0) t n s x a) :
+    ParentPath prog c r env ms p j t s x g a := by
+  have start := L.begins.begins
+  have no := F.all.member_body L
+  rcases F.climb layer.1 below .self passed (F.over_base layer.1 (passed.under below))
+      j st.id st g start L.begins.lt with ⟨function, _⟩ | ⟨supplied, _⟩ |
+      ⟨supplied, _⟩ | ⟨_, path⟩
+  · exact (layer.not_function start L.begins.lt function).elim
+  · exact (no supplied).elim
+  · exact (no supplied).elim
+  · exact path
+
+#print axioms wrapper_before_exit
+
+/-- Test the first-store requirement independently of the name of
+the formal chosen by a proposed realization. -/
+theorem noEntries_requires_wrapper (F : Reading prog c r env ms p t n s x a)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (below : BegunFrom c env ms p (y, 0) x)
+    (empty : noEntries (ms (j + 1)).store (y, 0) = true) :
+    PassedTo c env r ms p (y, 0) t a.place →
+      InstalledLayer c r env ms j st g (y, 0) t n s x a := by
+  intro passed
+  rcases F.member ordinary L below passed with wrapper | ⟨row, _⟩
+  · exact wrapper
+  exfalso
+  obtain ⟨q, _, _, _, _, _, _, _, qt, run, _, at_, en, he, _, cov⟩ :=
+    row
+  obtain ⟨_, _, E⟩ := F.all.entry (Nat.le_trans qt (Nat.le_of_lt F.lt)) run at_ he
+  obtain ⟨_, selected, _⟩ := entry_root E cov
+  simp [rootSel, no_saved empty en.root] at selected
+
+#print axioms noEntries_requires_wrapper
 
 /-- At the call write, use the induction's earlier writes and the
 checked iteration, if present. The call's own listing is never an
@@ -235,7 +386,7 @@ theorem apply_call (I : MemberInputs c env r c.code.judges (siteReading c env) m
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberEndpoint c env c.code.judges (siteReading c env) (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c c.code.launchView (ms p)) env (ms p))
-    (inputs : CallLocal prog c env r (siteReading c env) ms p)
+    (inputs : CallLocal prog c env r (siteReading c env) ms p) (returns : CallReturnsInside prog c env r ms p)
     (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
     (history : EarlierWrites prog c r env ms p t n (Layers c env (siteReading c env) ms p))
     (recorded : Recorded c env ms p steps)
@@ -251,7 +402,7 @@ theorem apply_call (I : MemberInputs c env r c.code.judges (siteReading c env) m
   rw [beq_iff_eq.mpr actor, Bool.and_true] at checked
   simp only [checkedWrite, Bool.and_eq_true, Bool.not_eq_true'] at probe
   have mutable := probe.1.1.2
-  have call := I.mutable_step R cut end_ tails lt made named history mutable inputs
+  have call := I.mutable_step R cut end_ tails lt made named history mutable inputs returns
   have other : LayerStepAt false prog c env r (siteReading c env) ms p t n s x a := by
     intro i z f entries cells pc v l M _ _ under _ _ _ _
     have listed := write_of_check R.run M (event_at R.run recorded M under ok).2
@@ -317,6 +468,62 @@ def writes (m : Machine SourcePt) (who : StrandId) (root : Root) : Bool :=
     | .access a => a.kind == .write && a.place.root == root
     | _ => false
 
+/-- The inner call gets the loop index from its starter and the array from the
+enclosing function. One entry of its listing, with one value for the offset,
+serves both uses of the write of the array: the launch lists it
+(`checkedEntry`), and the input installed for the array is the operand it is at
+(`InputOperand`). The result names each part that fails. -/
+private def nestedInputs (code : Started SiteCode) (steps : List Turn) (m : Machine SourcePt) (y : StrandId)
+    (k : MemberKey) (a : Access) : List String := Id.run do
+  let env := taking.unordered
+  let some (turn, g) := starts steps y k | return ["launch"]
+  let some st := turn.pre.strand? turn.who | return ["starter"]
+  let .ok _ _ (.overlap members _ _) :=
+    execRow st.reach (Code.rowAt code g.point g.act) turn.pre.store [] | return ["row"]
+  let some (pt, args) := members[k.index]? | return ["member"]
+  let some w := pt.inside | return ["role"]
+  let top : ActId := ([], 0)
+  let arr := binderName "a" [0]
+  let idx := binderName "i" [2, 0]
+  let child := (y, 0)
+  let installed := fun (name : String) (home : ActId) =>
+    let slot := Root.binding child ("%arg." ++ name)
+    let value := some (Held.ref (Place.binding home name))
+    w.outer.lookup name == some home && homeIn g.point.inside g.act name == home &&
+    (bindArgs {} child args).root? slot == value && turn.post.store.root? slot == value
+  -- What an entry's place selects for the offset `i`, where `name` is at `home`.
+  let selection := fun (name : String) (home : ActId) (q : SitePlace) (i : Nat) =>
+    let names := swapOwner g.act fun x => if x == name then home else homeIn g.point.inside g.act x
+    (concretize siteCells (fun _ => i) (turn.pre.store.renamed names) g.act q.place.duringCall).map
+      (MemberSelections.renamed names)
+  let covers := fun (sel : Option Sel) => sel.any fun z => (z.accessed a.writes).any (·.covers a.place)
+  let operand := fun (name : String) (home : ActId) (q : SitePlace) (i : Nat) =>
+    installed name home && q.place.root == .binding name && covers (selection name home q i)
+  let listed := fun (u : FootAccess SitePlace) (q : SitePlace) (i : Nat) =>
+    checkedEntry code env m turn.pre turn.post g y k a u q i
+  let entries := ((code.code.launchView g.point).member k.index).accesses
+  let found := entries.zipIdx.flatMap fun (u, e) => match u.place with
+    | none => []
+    | some q => [0, 1].filterMap fun i => if listed u q i then some (e, u, q, i) else none
+  let [(e, u, q, i)] := found | return [s!"{found.length} entries list the write"]
+  let other := 1 - i
+  let rest := entries.eraseIdx e
+  let parts : List (String × Bool) := [
+    ("a launch by the iteration", g.act != top && pt.callAct?.isNone && noEntries turn.post.store child),
+    ("the offset of this iteration", (turn.pre.members.lookup k.origin).any (·.index == i)),
+    ("the operand of the same entry", operand arr top q i),
+    -- The starter for the array's home: no such input, and its store has no such array.
+    ("the starter as home", !installed arr g.act && !covers (selection arr g.act q i)),
+    -- The index's input is installed and the entry selects the element. Only the name differs.
+    ("the index for the array", installed idx g.act && covers (selection idx g.act q i) && !operand idx g.act q i),
+    -- The other offset selects an element, which is not the one written.
+    ("the other element", (selection arr top q other).isSome && !covers (selection arr top q other) &&
+      !operand arr top q other && !listed u q other),
+    -- No other entry serves either use, and one of them has a place.
+    ("another entry", rest.any (·.place.isSome) && rest.all fun v => v.place.all fun p =>
+      [0, 1].all fun n => !listed v p n && !operand arr top p n)]
+  return parts.filterMap fun (what, ok) => if ok then none else some what
+
 /-- With both sites taken, the assignment writes its own copy and
 the inner join writes its starter's copy. The call writes the array.
 Only the outer join sends the mark to the original binding. -/
@@ -341,7 +548,8 @@ def checkLayers (code : Started SiteCode) (steps : List Turn) (m : Machine Sourc
           !writes m z copy && !writes m z mark && ownRootB z target == !call &&
           ownRootB y target == !call &&
           (!call || (writesOf steps arr).any fun (actor, a) =>
-            actor == z && checkEvent code taking.unordered steps m actor a true)
+            actor == z && checkEvent code taking.unordered steps m actor a true &&
+              (nestedInputs code steps m actor l a).isEmpty)
 
 #eval show IO Unit from do
   let errors := wrong mixed
@@ -356,7 +564,10 @@ def checkLayers (code : Started SiteCode) (steps : List Turn) (m : Machine Sourc
       let events := m.trace.toList.filterMap fun e => match e.kind with
         | .access a => if a.writes then some (e.strand, a.place.root) else none
         | _ => none
-      throw <| IO.userError s!"unexpected nested writes {reprStr events} {details c steps m}"
+      let arr := Root.binding ([], 0) (binderName "a" [0])
+      let parts := (writesOf steps arr).map fun (y, a) => (y, ((m.members.lookup y).map fun k =>
+        nestedInputs c steps m y k a))
+      throw <| IO.userError s!"unexpected nested writes {reprStr events} {reprStr parts} {details c steps m}"
 
 /-- The assignment runs first in the last-strand schedule. It writes
 a different binding from the one passed to put. -/
@@ -391,6 +602,90 @@ def earlierAssignment (code : Started SiteCode) (steps : List Turn) (m : Machine
     !checkEvent code taking.unordered steps m caller first true &&
     !checkEvent code taking.unordered steps m writer first true
 
+/-- Replay the row that entered this particular put. Vary only the
+launch evidence for the earlier read, leaving the access fixed. -/
+private def readsS (code : Started SiteCode) (before : List Turn) (launch : Turn)
+    (caller : ActId) (y : StrandId) (k : MemberKey) (callee : ActId) : Bool := Id.run do
+  let name := binderName "s" [0]
+  let wrapper := (y, 0)
+  let key := Root.binding wrapper ("%arg." ++ name)
+  let some starter := launch.pre.strand? launch.who | return false
+  let some g := starter.frames.head? | return false
+  let .ok _ _ (.overlap entries _ _) :=
+    execRow starter.reach (Code.rowAt code g.point g.act) launch.pre.store [] | return false
+  let some (point, args) := entries[k.index]? | return false
+  unless g.act == caller && point.callAct? == some caller do return false
+  let sibling := before.flatMap fun t => (stepAccesses t.pre t.post).zipIdx.filterMap fun ((s, a), n) => do
+    guard (s != y && a.kind == .read && a.place == Place.binding caller name)
+    let other ← t.pre.members.lookup s
+    guard (other.origin == k.origin && other.site == k.site && other.index == 1)
+    let st ← t.pre.strand? s
+    let f ← st.frames.head?
+    let now ← rowStoreBefore code t.pre st f n
+    -- The assignment has an installed input too. Installation alone
+    -- does not identify the special call wrapper.
+    let (entry, inputs) ← entries[other.index]?
+    let act := (s, 0)
+    let slot := Root.binding act ("%arg." ++ name)
+    let .ok _ events _ := execRow st.reach (Code.rowAt code f.point f.act) t.pre.store [] | none
+    return other.taken && s == g.origin ++ [(launch.pre.counts g.origin).started + other.index] &&
+      st.actor == some act && f.act == act && f.point == entry &&
+      entry.inside.isSome && entry.callAct?.isNone &&
+      (bindArgs {} act inputs).root? slot == some (Held.ref a.place) &&
+      launch.post.store.root? slot == some (Held.ref a.place) && noEntries launch.post.store act &&
+      (RowEvent.accesses events)[n]? == some a && now.get? a.place == some (u64V 16) &&
+      !WrapperInput.checks entry inputs launch.post.store act caller name f now a &&
+      !WrapperInput.checks point args launch.post.store wrapper caller name f now a
+  unless sibling == [true] do return false
+  let hits := before.flatMap fun t => (stepAccesses t.pre t.post).zipIdx.filterMap fun ((s, a), n) => do
+    guard (s == y && a.kind == .read && a.place == Place.binding caller name)
+    let st ← t.pre.strand? s
+    let f ← st.frames.head?
+    let child ← (← t.post.strand? s).frames.head?
+    let .ok _ evs (.call ..) := execRow st.reach (Code.rowAt code f.point f.act) t.pre.store []
+      | none
+    let now ← rowStoreBefore code t.pre st f n
+    let matchesRead := fun (store : Store) =>
+      WrapperInput.checks point args store wrapper caller name f now a
+    let given := launch.post.store
+    let wrong := Place.binding caller (binderName "dst" [1])
+    return t.who == y && t.pre.members.lookup y == some k && k.index == 0 &&
+      st.actor == some wrapper && f.act == wrapper && caller != wrapper &&
+      f.point == point && f.point.pos == [4] && f.point.phase == 0 &&
+      args.lookup ("%arg." ++ name) == some (Held.ref a.place) &&
+      child.act == callee && child.point.fn == "put" &&
+      (RowEvent.accesses evs)[n]? == some a && a.place.outsideCopies &&
+      now.get? a.place == some (u64V 16) && noEntries t.pre.store wrapper &&
+      matchesRead given && !matchesRead (given.setRoot key none) &&
+      !matchesRead ((given.setRoot key none).setRoot (.binding wrapper (entryName name)) (some (.ref a.place))) &&
+      !WrapperInput.checks point args given wrapper caller name f (now.setRoot key none) a &&
+      !matchesRead (given.setRoot key (some (Held.ref wrong)))
+  return hits == [true]
+
+/-- Link the wrapper's argument read to the later write through
+the saved reference parameter of the function it entered. -/
+private def putEntries (code : Started SiteCode) (steps : List Turn) : Bool := Id.run do
+  let dst := binderName "dst" [1]
+  let place := Place.binding ([], 0) dst
+  let hits := steps.zipIdx.flatMap fun (t, i) => (stepAccesses t.pre t.post).zipIdx.filterMap fun ((s, a), n) => do
+    guard (a.kind == .write && a.place == place)
+    let k ← t.pre.members.lookup s
+    let (launch, g) ← starts steps s k
+    guard (g.point.pos == [4])
+    let st ← t.pre.strand? s
+    let f ← st.frames.head?
+    let now ← rowStoreBefore code t.pre st f n
+    let .ok _ evs _ := execRow st.reach (Code.rowAt code f.point f.act) t.pre.store [] | none
+    let wrapper := (s, 0)
+    return k.taken && !races t.pre.trace && noEntries launch.post.store wrapper &&
+      launch.post.store.root? (.binding wrapper ("%arg." ++ dst)) == some (Held.ref place) &&
+      f.act != wrapper && f.point.fn == "put" && st.actor == some f.act &&
+      (RowEvent.accesses evs)[n]? == some a && now.get? place == some (u64V 0) &&
+      t.post.store.get? place == some (u64V 16) &&
+      t.pre.store.root? (.binding f.act (entryName "s")) == some (Held.ref place) &&
+      readsS code (steps.take i) launch g.act s k f.act
+  return hits == [true]
+
 #eval show IO Unit from do
   let errors := wrong afterLoop
   unless errors.isEmpty do throw <| IO.userError (reprStr errors)
@@ -400,6 +695,8 @@ def earlierAssignment (code : Started SiteCode) (steps : List Turn) (m : Machine
   let some last := steps.getLast? | throw <| IO.userError "missing loop steps"
   unless earlierAssignment c steps last.post do
     throw <| IO.userError s!"expected a taken loop then covered assignment and call {details c steps last.post}"
+  unless putEntries c steps do
+    throw <| IO.userError s!"unexpected parameter roots at put {details c steps last.post}"
 
 /-- This control checks every access below every member, including
 callee locals and the steps that discard them. -/
@@ -462,3 +759,45 @@ def privatePair : Program :=
         (c.launchView pt).permits c.judges, privateTrace m)}"
 
 end MemberProbe.CopyCases
+
+namespace MemberProbe.ReturnSequence
+open Kernel
+
+/-- An inner member returns r to its parent and t to the original
+starter. The middle reference names a departing local. The final
+binding record has an empty target list and still carries its base. -/
+private def sequenceOK : Bool := Id.run do
+  let outer : ActId := ([], 0)
+  let parent : ActId := ([0], 0)
+  let child : ActId := ([0, 0], 0)
+  let old := Held.ref (Place.binding outer "old")
+  let dest := Place.binding outer "x"
+  let base : RunBase := ⟨Place.binding outer "array", false⟩
+  let empty := Held.range base []
+  let entry := bindArgs (bindArgs (bindArgs {} outer [("t", old)]) parent
+    [("r", old), ("s", old)]) child
+    [("r", .ref dest), ("s", .ref (Place.binding child "local")), ("t", empty)]
+  let owner := fun (key : String) => if key == "t" then outer else parent
+  let row : Row Unit := Row.handBackEach child owner ["r", "s", "t"]
+  let .ok final events (.ret []) := execRow {} row entry [] | return false
+  let [.access r none, .access wr none, .refBind first [p] support,
+       .access s none, .access t none, .access wt none, .refBind last [] rangeSupport] := events
+    | return false
+  let before := fun n => row.storeBefore {} () entry n
+  let some pre := before 1 | return false
+  let some skipped := before 2 | return false
+  let some next := before 3 | return false
+  let some write := before 4 | return false
+  return [r, wr, s, t, wt] == [HandBack.read child "r", HandBack.write parent "r",
+      HandBack.read child "s", HandBack.read child "t", HandBack.write outer "t"] &&
+    first == .binding parent "r" && p == dest && support == ⟨none, []⟩ &&
+    last == .binding outer "t" && rangeSupport == ⟨some base, []⟩ &&
+    pre.root? first == some old && skipped.root? first == some (.ref dest) &&
+    next.root? (.binding parent "s") == some old && write.root? last == some old &&
+    final.root? first == some (.ref dest) && final.root? last == some empty &&
+    final.root? (.binding parent "s") == some old
+
+#eval show IO Unit from do
+  unless sequenceOK do throw (IO.userError "wrong handback access, binding record or prefix store")
+
+end MemberProbe.ReturnSequence
