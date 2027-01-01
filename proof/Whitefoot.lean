@@ -2059,6 +2059,7 @@ public import Whitefoot.ReferenceSelection
 public import Whitefoot.ReferenceCapture
 public import Whitefoot.ReferenceRecords
 public import Whitefoot.ReferenceStorage
+public import Whitefoot.PlaceWalk
 public import Whitefoot.ReferencePrefixes
 public import Whitefoot.ReferenceEdges
 public import Whitefoot.ReferenceInputs
