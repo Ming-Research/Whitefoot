@@ -64,7 +64,9 @@ private theorem quiet_shift (ok : Valid o r m) (sh : R.Shift m s m') : ObjectPla
   have first : ObjectPlaces.Quiet o r m base := by
     cases shifts with
     | turn _ _ _ _ _ _ => exact .refl _
-    | note pt => exact (ObjectPlaces.Quiet.counts (.refl m) _ _ rfl).trans (.noteLaunch _ _ _)
+    | note pt => exact
+      (ObjectPlaces.Quiet.counts (.refl m) f.origin
+        { m.counts f.origin with sites := (m.counts f.origin).sites + 1 } rfl).trans (.noteLaunch _ _ _)
     | begins entry site i args _ _ _ _ =>
       refine ObjectPlaces.Quiet.trans (n := (inOrderMembers m f.origin site i [(entry, args)]).1) ?_ (.emit s ?_)
       · simp only [inOrderMembers]
@@ -125,7 +127,7 @@ private theorem lives_back {src : StepSource} (h : R.At m) (goes : R.Goes m src 
   | some x =>
     rw [before] at progress
     obtain ⟨_, zero, dead, _⟩ := progress
-    refine ⟨x, rfl, ?_, fun none_ => held (zero none_)⟩
+    refine ⟨x, before, ?_, fun none_ => held (zero none_)⟩
     cases alive : x.live with
     | true => rfl
     | false => rw [dead alive] at live; cases live
@@ -156,7 +158,8 @@ private theorem step_tree {src : StepSource} (reach : R.Reached m) (agreed : R.A
       have taken : stepBy R.code R.env m s = some m' := step
       have below := FrozenSteps.handles_by reach agreed taken
       obtain ⟨n, e, next, rfl⟩ := ConsumeKeeps.stepBy_commit taken
-      exact ⟨FrozenSteps.step_frozen reach agreed next living, .of_kept (.of_handles below)⟩
+      have root := FrozenSteps.step_frozen reach agreed next living
+      exact ⟨root, .of_kept (.of_handles below)⟩
     | host s => exact .of_same (FrozenSteps.production_frozen reach agreed step) rfl
     | terminate =>
       obtain ⟨_, _, _, _, _, _, same, _⟩ := stepAt_terminate step
@@ -251,7 +254,7 @@ theorem plain (reach : R.ReachedWith (Toward R M) m) : R.Reached m :=
 
 /-! ## One row -/
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- A record an atomic begin makes selects a shared state. -/
 private theorem atomic_selects {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place} {base : RefSupport}
     (h : atomicBindMatches act evs r ts base = true) {z : Sel} (pick : recordSel ts base.base = some z) :
@@ -365,7 +368,7 @@ private theorem with_row
     (res : R.result m st f = .ok u es ctl) :
     ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ Q R m st f u es ctl fn b := by
   have agreed := allAgree_of_agreeing returnAgrees R m reach
-  obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := running_agrees agreed run stack
+  obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := OpenStates.running_agrees agreed run stack
   obtain ⟨node, _, o, atNode, _, out⟩ := ExitOthers.row_node reach run res point body
   let d : RowDone C P Ty := StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store := u, events := es
@@ -422,7 +425,7 @@ private theorem entered {K : Machine P → Prop} {now : Prop} {N : Machine P} (a
   have sel : v.sel? = some z := (WritableStates.record_sel targets).symm.trans pick
   rcases named with decl | ⟨y, rfl, param⟩
   · rcases refs x v mem (by rw [targets]; rfl) with ⟨t', param⟩ | ⟨p, _, rfl⟩
-    · obtain rfl := (Prod.mk.inj (Option.some.inj ((param_decl distinct param).symm.trans decl))).1
+    · obtain rfl := (Prod.mk.inj (Option.some.inj ((StructuralRow.param_decl distinct param).symm.trans decl))).1
       exact good x _ param v mem z sel
     · exact absurd decl (entry_undeclared after body)
   · obtain ⟨w, arg, copy⟩ := copies y T param
@@ -430,6 +433,7 @@ private theorem entered {K : Machine P → Prop} {now : Prop} {N : Machine P} (a
     obtain rfl : v = w := Option.some.inj ((at_ mem).symm.trans (at_ copy))
     exact good y T param v arg z sel
 
+omit [DecidableEq Ty] in
 private theorem paired {cb : Body Ty} {args : List (String × Held)}
     (pairs : ∀ (k : Nat) (x : String) (t : Ty), cb.params[k]? = some (x, t, BindMode.ref) →
       ∃ hx hy, (x, hx) ∈ args ∧ (entryName x, hy) ∈ args ∧ hy.sameRef hx = true) :
@@ -457,6 +461,7 @@ private theorem passes {ctl : Control P} (reach : R.Reached M) (here : R.Reached
 
 /-! ## The entry -/
 
+omit [DecidableEq Ty] in
 private theorem start_value {i : Nat} {v : Held}
     (root : (Machine.start R.code : Machine P).store.root? (.frozen ([], i)) = some v) :
     ∃ x, (Code.entryStart (P := P) R.code).objects[i]? = some x ∧ x.kind = .frozen ∧ v = .owned x.value := by
@@ -598,7 +603,7 @@ private def tracking (reach : R.Reached M) : FrameSteps.Tracking R (Toward R M) 
   call here run stack res _ after _ passed _ := by
     obtain ⟨fa, cb, at_, body, good⟩ := passes reach here run stack res (.inl ⟨_, _, rfl⟩)
     obtain ⟨_, _, body', at', _, names, pairs⟩ := call_entries here.1 run res
-    obtain ⟨_, _, body'', at'', _, distinct, refs⟩ := call_refs here run res
+    obtain ⟨_, _, body'', at'', _, distinct, refs⟩ := ReferenceNames.call_refs here run res
     obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans at'))
     obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans at''))
     obtain rfl := Option.some.inj (body.symm.trans body')
@@ -613,7 +618,7 @@ private def tracking (reach : R.Reached M) : FrameSteps.Tracking R (Toward R M) 
   tail here run stack res _ after _ passed _ := by
     obtain ⟨fa, cb, at_, body, good⟩ := passes reach here run stack res (.inr ⟨_, rfl⟩)
     obtain ⟨_, _, body', at', _, names, pairs⟩ := tail_entries here.1 run res
-    obtain ⟨_, _, body'', at'', _, distinct, refs⟩ := tail_refs here run res
+    obtain ⟨_, _, body'', at'', _, distinct, refs⟩ := ReferenceNames.tail_refs here run res
     obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans at'))
     obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans at''))
     obtain rfl := Option.some.inj (body.symm.trans body')
@@ -634,14 +639,14 @@ theorem running_retained (reach : R.Reached m) (run : R.Running m s st f) (stack
   rw [stack] at ready
   simp only [FrameSteps.Stack] at ready
   have records : RecordsRetained R m m.trace f := ready.1.2.2
-  obtain ⟨ts, targets⟩ := SharedHolders.sel_targets sel
+  obtain ⟨ts, targets⟩ := SharesKept.sel_targets sel
   have named : Named b x T := by
     rcases which with ⟨_, _, _, _, decl⟩ | ⟨y, eq, param, _⟩
     · exact .inl decl
     · exact .inr ⟨y, eq, param⟩
   have sound : selectorRootsLive R.lent m.store h = true := by
     rcases which with ⟨g, hg, valid, rfl, _⟩ | ⟨y, rfl, _, _⟩
-    · obtain ⟨⟨fn', j', b', a', point', body', state', agrees⟩, _⟩ := running_agrees agreed run stack
+    · obtain ⟨⟨fn', j', b', a', point', body', state', agrees⟩, _⟩ := OpenStates.running_agrees agreed run stack
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
       obtain rfl := Option.some.inj (body.symm.trans body')
       obtain rfl := Option.some.inj (state.symm.trans state')
