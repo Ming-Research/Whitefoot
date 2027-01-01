@@ -141,7 +141,7 @@ def RangeSource.entryPart (src : RangeSource) (σ : StateSetting) (idx : String 
   | some (.range _ es _), .index x :: rest, some view =>
     (σ.entryElement view).any fun el =>
       (σ.element view).any (σ.sameTy el) &&
-      (idx x).any fun z => decide (0 ≤ z) &&
+      (idx x).any fun (z : Int) => decide (0 ≤ z) &&
         es[z.toNat]?.any fun p =>
           (src.versionPath base parent p).any fun slot =>
             match w.at? slot.dropLast with
@@ -162,8 +162,8 @@ def rangeAddress (σ : StateSetting) (st : State σ) (v : SValuation)
   let ver := (st.rootVer src.root).bind (contentValue memo)
   (src.address σ (contentIndex memo) (v.place src.root) (src.projection.bind (contentIn memo))
     (contentIn memo src.ref) (st.tyOf src.ref) ver path).bind fun r =>
-      if ver.any (fun w => w.partAt r.2 || src.entryPart σ (contentIndex memo) (v.place src.root)
-          (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (st.tyOf src.ref) path w r.2)
+      if ver.any (fun w => w.partAt r.2 || (src.projection != some src.ref && src.entryPart σ (contentIndex memo) (v.place src.root)
+          (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (st.tyOf src.ref) path w r.2))
       then some r else none
 
 /-- The place in the store a path of a root names under a valuation: the
@@ -238,6 +238,22 @@ theorem heldWithin_ordinary {σ : StateSetting} {st : State σ} {v : SValuation}
     {t : RefTarget} {ref : String} (h : heldWithin σ st v t ref = true) : t.entriesLength = false :=
   by simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 h).1
 
+/-- A whole sparse entry can hold only replacements its representation
+can encode. Match the terminal slot with the store before using the
+machine write as evidence for the version write. Interior fields have
+ordinary aggregate parents and do not require this comparison. -/
+def slotBacked (ver : Option Owned) (s : Store) (p : Place) (q : Path) : Bool :=
+  match ver.bind (·.at? q.dropLast) with
+  | some (.keyed slots) =>
+    q.getLast? == p.path.getLast? &&
+    match s.root? p.root with
+    | some (.owned w) =>
+      match w.at? p.path.dropLast with
+      | some (.keyed actual) => decide (slots.numbers = actual.numbers)
+      | _ => false
+    | _ => false
+  | _ => true
+
 /-- Resolve both the symbolic path and the actual capture. A difference
 in the offset, the layout or the suffix cannot justify a write, and neither
 can a captured place that no location of the reference names (`heldWithin`). -/
@@ -251,7 +267,8 @@ def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
   let path := path.canonical st.canon
   let p ← selectedPlace σ s (contentIndex memo) ty h path
   let q ← if t.capture == .plain then placeAtPath σ st v t.root (t.path ++ path)
-    else (rangeAddress σ st v (st.rangeSource t.root (t.capture.source r)) (t.capture.below ++ path)).map Prod.fst
+    else (rangeAddress σ st v (st.rangeSource t.root (t.capture.source r)) (t.capture.below ++ path)).bind fun a =>
+      if slotBacked ((st.rootVer t.root).bind (contentValue memo)) s a.1 a.2 then some a.1 else none
   guard (p = q)
   guard (t.capture == .plain || heldWithin σ st v t (t.capture.source r))
   return p

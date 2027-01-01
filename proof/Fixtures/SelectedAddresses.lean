@@ -98,4 +98,17 @@ private def entryCheck (h : Held) (q : Path) : Bool :=
   unless checks == [true, false, false, false] do
     throw (IO.userError s!"entry slot checks: {checks}")
 
+/-- A write to the wrong physical key or the parallel table of numbers
+cannot establish that the version accepts the replacement. -/
+#eval show IO Unit from do
+  let w := Owned.emptyMap 0
+  let store : Store := { roots := [(table.root, .owned w)] }
+  let p := table.entry [97]
+  let number := table.below [Layout.slots + 1, Sparse.index [97]]
+  let checks := [slotBacked (some w) store p p.path,
+    slotBacked (some w) store (table.entry []) p.path,
+    slotBacked (some w) store number p.path]
+  unless checks == [true, false, false] do
+    throw (IO.userError s!"backing slots: {checks}")
+
 end SelectionLoop.Addresses
