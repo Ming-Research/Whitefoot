@@ -362,7 +362,7 @@ theorem slice_run {st : State σ} {name len ref lo hi : String} {mode : RangeMod
     | cons t ts =>
       have h := List.all_eq_true.1 h9 t (by rw [hts]; exact List.mem_cons_self)
       rw [Bool.and_eq_true] at h
-      obtain ⟨ver, hv⟩ := Option.isSome_iff_exists.1 h.2
+      obtain ⟨ver, hv⟩ := Option.isSome_iff_exists.1 (Bool.and_eq_true_iff.1 h.2).1
       have mem : ({ t with ver, capture := .interval mode (st.canon lo) (st.canon hi) (some (st.canon ref)),
                            projection := st.projectionOf t.root } : RefTarget) ∈
           (st.targetsOf st.nodes.length ref).filterMap

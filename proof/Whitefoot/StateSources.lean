@@ -1883,8 +1883,9 @@ storage, still has the parameters its referents' observations read
 there, are where the parameter still has what it was passed
 (`State.passedKept`); a run of a range formal's root itself is a part of
 the run its reference names; and a part of a run is of one whose place every path
-gives, and has its type [REF-4], as a slice is. A write through a reference has no
-target that may be a length of selected entries (`RefTarget.writable`). An element access
+gives, and has its type [REF-4], as a slice is. Neither a write through a reference nor a
+run taken of one has a target that may be a length of selected entries
+(`RefTarget.writable`): a length has the type `u64`, which has no elements. An element access
 starts with an offset into the captured run, including a selection of map entries.
 No transfer checks the
 names it is given, so a step's state is only what its acts' formation
@@ -1924,7 +1925,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         let ts := st.targetsOf st.nodes.length parent
         !ts.isEmpty && st.placesKnown parent && (st.tyOf (st.canon parent)).any (σ.sameTy ty) && ts.all fun t =>
           t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode &&
-            t.cond.isEmpty && t.choice.isNone
+            t.cond.isEmpty && (t.choice.isNone && t.writable)
       | _ => (st.formal? root).isNone || st.formalsRooted && ((st.projectionOf root).isNone || !path.isEmpty))
   | .refPart name ref path ty =>
     let targets := st.targetsOf st.nodes.length ref
@@ -1936,7 +1937,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
     let targets := st.targetsOf st.nodes.length ref
     st.fresh name && st.fresh len && name != len && st.readsVal ref && [lo, hi].all st.readsVal &&
       st.termReadsValues (st.canonTerm e) && !targets.isEmpty && st.placesKnown ref &&
-      targets.all fun t => st.sliceFormed ref mode ty t && (st.rootVer t.root).isSome
+      targets.all fun t => st.sliceFormed ref mode ty t && ((st.rootVer t.root).isSome && t.writable)
   | .entries name len map set ty e =>
     let targets := st.targetsOf st.nodes.length map
     st.fresh name && st.fresh len && name != len && st.readsVal map && st.readsVal set &&

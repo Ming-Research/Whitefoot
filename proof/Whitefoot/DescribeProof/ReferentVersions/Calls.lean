@@ -118,7 +118,7 @@ structure CallCuts (σ : StateSetting) (row : List RowEntry) (d : FormalReads) (
     ∃ z, CutPath e h q z
   plain : d.mode.isSome = false → ∀ q ∈ cuts, ∃ y, (captureContents s h).bind (·.at? q) = some y ∧
     FitsPart σ ty w q y ∧ (q ≠ [] → (w.setAt q none).isSome = true) ∧
-    ∀ p, p <+: q → p ≠ q → (shapeAt (some w) p).join.isSome = true
+    ∀ p, p <+: q → p ≠ q → (writeShapeAt (some w) p).join.isSome = true
   range : d.mode.isSome = true → ∃ base es ks, h = .range base es ks
 
 variable {w x m : Owned} {Q : Path → Prop} {cuts : List Path} {s : Store}
@@ -138,7 +138,7 @@ private theorem cuts_not_above {u q : Path}
 
 theorem CallCuts.rebuild (plan : CallCuts σ row d ty h Q w s cuts) (laws : StateLaws σ)
     (before : ReadBase σ ty (some w) d.mode.isSome)
-    (above : ∀ p, (∀ q, Q q → ¬ q <+: p) → shapeAt (some m) p = shapeAt (some w) p)
+    (above : ∀ p, (∀ q, Q q → ¬ q <+: p) → writeShapeAt (some m) p = writeShapeAt (some w) p)
     (outside : ∀ p, (∀ q, Q q → ¬ q <+: p ∧ ¬ p <+: q) → m.at? p = w.at? p)
     (there : ReferentThere σ s ty h)
     (after : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → AgreesAt s e h (some m)) :
@@ -203,7 +203,7 @@ theorem CallCuts.base (plan : CallCuts σ row d ty h Q w s cuts) (laws : StateLa
     (there : ReferentThere σ s ty h)
     (after : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → AgreesAt s e h (some m)) :
     ReadBase σ ty (some m) d.mode.isSome :=
-  plan.rebuild laws before mix.above mix.beside there after
+  plan.rebuild laws before mix.parents mix.beside there after
 
 /-- The complete region fold, before the table-specific stored nodes.
 A root with unchanged content uses only its previous type and the frame. -/

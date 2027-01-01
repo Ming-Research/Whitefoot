@@ -530,7 +530,8 @@ theorem slice_roots {st : State σ} {name len ref lo hi : String} {mode : RangeM
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   refine roots_of_total formed.1.1.2 ?_
   intro t mem
-  obtain ⟨ver, eq⟩ := Option.isSome_iff_exists.1 (Bool.and_eq_true_iff.1 (List.all_eq_true.1 formed.2 t mem)).2
+  obtain ⟨ver, eq⟩ := Option.isSome_iff_exists.1 (Bool.and_eq_true_iff.1
+    (Bool.and_eq_true_iff.1 (List.all_eq_true.1 formed.2 t mem)).2).1
   unfold State.sliceTarget
   rw [eq]
   exact ⟨_, rfl, rfl⟩
