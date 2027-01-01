@@ -179,6 +179,7 @@ private theorem ordinary (c : Ctx T) (runs : String → Option Bool) (a : SAcces
       | some subj =>
         cases subj with
         | word => nofun
+        | preparation _ => split <;> first | exact binding _ _ _ | contradiction | simp_all
         | key r =>
           obtain ⟨x, i, b⟩ := r
           have no : b = none := h _ e
@@ -189,6 +190,7 @@ private theorem ordinary (c : Ctx T) (runs : String → Option Bool) (a : SAcces
     | some subj =>
       cases subj with
       | word => simp [keySymbols, e]
+      | preparation _ => simp [keySymbols, e]
       | key r =>
         obtain ⟨x, i, b⟩ := r
         have no : b = none := h _ e

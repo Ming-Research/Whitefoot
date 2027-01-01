@@ -1,4 +1,6 @@
+import Whitefoot.Attempts
 import Whitefoot.OwnProofs.CallAccess
+import Whitefoot.OwnProofs.RowPart
 import Fixtures.KeyFixture
 
 /-! # An update takes storage before a later argument forms a byte key -/

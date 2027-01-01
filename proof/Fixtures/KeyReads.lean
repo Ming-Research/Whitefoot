@@ -78,7 +78,8 @@ def passed (readsKey : Bool) : Lowered :=
 /-- The referenced element must be a byte, and a reference to an
 array does not itself denote a byte run. -/
 private def savedOrigin (t : T) (syms : List (Sym × String)) : Bool :=
-  keysTyped cells { params := [("k", t, .ref)], syms } entry
+  let b : Body T := { params := [("k", t, .ref)], syms }
+  b.offsetsFormed && keysTyped cells b entry
 
 #eval expectEq "a saved key needs one capture of a contiguous byte run"
   [savedOrigin "Range<u8>" [(5, "k")], savedOrigin "Range<u64>" [(5, "k")],
