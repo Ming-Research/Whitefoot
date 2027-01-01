@@ -1036,7 +1036,7 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
       have turn := MemberStacks.readyStep row.ready step mine live
       have record := (FrameReach.struct_reaches reach).inv.record
       obtain ⟨y, _, found, mode, _, due, _, scopes, growth, silent, ends⟩ :=
-        exit_step record row.ready row.running row.row turn
+        exit_step record (reached_bare reach) row.ready row.running row.row turn
       have path := ObjectsMade.reaches_between ys u run within
       have localSteps : FixedSteps R src u ys s f.readAct x :=
         fun v' w zs under => steps v' w zs (under.trans sub)

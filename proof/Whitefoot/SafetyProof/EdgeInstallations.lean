@@ -253,7 +253,7 @@ private theorem pending_binding {x : Strand SourcePt} (found : m.strand? x.id = 
       obtain ⟨u, _, _, released, done⟩ := ConsumeKeeps.release_step_shape step found queue
       rw [done]
       exact StoreSame.release_same (u := u) (r := .binding a name) released
-        (.other fun eq => away a name eq.symm rfl)
+        (.other fun eq => away a name eq rfl)
     | endOfLife o receiver =>
       obtain rfl : receiver = none := head
       obtain ⟨u, _, ended, done⟩ := ConsumeKeeps.endOfLife_step_shape step found queue

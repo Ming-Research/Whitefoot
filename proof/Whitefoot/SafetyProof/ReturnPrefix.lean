@@ -70,7 +70,8 @@ private theorem return_logs (ret : FrameReturns R src prior s under n later k rs
   subst st
   have turn := returning_turn reach step changed ret.running mode
   obtain ⟨store, events, ran, rfl⟩ := ret.row
-  obtain ⟨_, _, control, rfl⟩ := ReplaySteps.rowNextOf turn ret.running due mode stack ran
+  obtain ⟨_, _, control, rfl⟩ := ReplaySteps.rowNextOfBare (reached_bare reach) (appliesNoWindow_free _ _ _)
+    turn ret.running due mode stack ran
   obtain ⟨y, wrote, rfl, _, _⟩ := applyControl_ret_cons control
   let a := n.afterRow under.id store events
   have record : a.record = true :=
@@ -233,12 +234,21 @@ theorem StillRunning.events
 
 #print axioms StillRunning.events
 
+/-- The event a row makes where the machine holds no window record. -/
+def rowEvent (m : Machine SourcePt) (s : StrandId) (ev : RowEvent) : Event :=
+  { strand := s, kind := ev.toEvKind, origin := m.originOf s }
+
+theorem made_bare (m : Machine SourcePt) (s : StrandId) :
+    KeptEnds.made ⟨none, [], none⟩ m s = rowEvent m s := by
+  funext ev
+  simp only [KeptEnds.made, rowEvent, WindowStamp.kind_none]
+
 /-- For row events only shared effects could still order the two
 sides. A row contains neither joins nor atomic or lifetime ends. -/
 private theorem other_row_event {e : Event} {ev : RowEvent}
     (other : e.strand ≠ s) (started : e.kind ≠ .start s)
-    (quiet : e.shared = false ∨ (KeptEnds.made m s ev).shared = false) :
-    directE e (KeptEnds.made m s ev) = false := by
+    (quiet : e.shared = false ∨ (rowEvent m s ev).shared = false) :
+    directE e (rowEvent m s ev) = false := by
   unfold directE
   simp only [Bool.or_eq_false_iff]
   refine ⟨⟨⟨⟨beq_eq_false_iff_ne.mpr other, ?_⟩, ?_⟩, ?_⟩, ?_⟩
@@ -351,10 +361,10 @@ the common access. The following control is not part of the comparison. -/
 def ReturnSeparation (n v w : Machine SourcePt)
     (s : StrandId) (events : List RowEvent) : Prop :=
   ∀ (pre : List RowEvent) (z : Access) val post, events = pre ++ .access z val :: post →
-    post ≠ [] → (∃ other tail, stepEvents v w = pre.map (KeptEnds.made v s) ++
-      KeptEnds.made v s (.access z other) :: tail) →
+    post ≠ [] → (∃ other tail, stepEvents v w = pre.map (rowEvent v s) ++
+      rowEvent v s (.access z other) :: tail) →
     FrameStep.Written (stepEvents n v) z.place →
-      ∀ e ∈ stepEvents n v, ∀ d ∈ pre.map (KeptEnds.made v s) ++ [KeptEnds.made v s (.access z val)],
+      ∀ e ∈ stepEvents n v, ∀ d ∈ pre.map (rowEvent v s) ++ [rowEvent v s (.access z val)],
       e.shared = false ∨ d.shared = false
 
 /-- A final observation or claim of a decision word may see a
@@ -579,9 +589,12 @@ private theorem replay_pending {v w : Machine SourcePt} {ys : List (Machine Sour
     ReplaySteps.rowNext turn found due mode stack
   obtain ⟨more, _, logged, _⟩ := KeptEnds.rowEvents (FrameReach.struct_reaches reach).inv.record
     (st := under) control
+  have bare := reached_bare reach
+  rw [rowStamp_bare (R.started src start received) (Machine.bare_members bare) out
+    (Machine.bare_strand bare found) k (saved :: rest) ctl, made_bare] at logged
   have recorded : ∀ ev ∈ events, ∃ e ∈ stepEvents v w, e.kind = ev.toEvKind := by
     intro ev mem
-    refine ⟨KeptEnds.made v s ev, ?_, rfl⟩
+    refine ⟨rowEvent v s ev, ?_, rfl⟩
     rw [done, logged, ExitOthers.strand_id found]
     exact List.mem_append_left _ (List.mem_map_of_mem mem)
   rcases RowSplits.splits _ ran actual with ⟨rfl, rfl⟩ | ⟨pre, z, val, other, post, tail, eq, eq', diff⟩
@@ -595,8 +608,8 @@ private theorem replay_pending {v w : Machine SourcePt} {ys : List (Machine Sour
     · exact recorded ev (List.mem_append_left _ early)
     rw [List.mem_singleton.mp here]
     exact recorded (.access z other) (List.mem_append_right _ List.mem_cons_self)
-  have eventsAt : stepEvents v w = pre.map (KeptEnds.made v s) ++
-      KeptEnds.made v s (.access z other) :: (tail.map (KeptEnds.made v s) ++ more) := by
+  have eventsAt : stepEvents v w = pre.map (rowEvent v s) ++
+      rowEvent v s (.access z other) :: (tail.map (rowEvent v s) ++ more) := by
     rw [done, logged, eq', List.map_append, List.map_cons, ExitOthers.strand_id found]
     simp only [List.append_assoc, List.cons_append]
   have no := apart pre z val post eq final ⟨other, _, eventsAt⟩
@@ -606,7 +619,7 @@ private theorem replay_pending {v w : Machine SourcePt} {ys : List (Machine Sour
       stepAt (R.started src start received) env a source = some b →
       ∀ act name, z.place.root = .binding act name → act ∉ a.stepActs b source.concerns := by
     intro a b zs source part lo move act name root
-    have he : KeptEnds.made v s (.access z other) ∈ stepEvents v w := by
+    have he : rowEvent v s (.access z other) ∈ stepEvents v w := by
       rw [eventsAt]
       exact List.mem_append_right _ List.mem_cons_self
     exact still.foreign ex places freeV step mode he part lo move
@@ -617,8 +630,8 @@ private theorem replay_pending {v w : Machine SourcePt} {ys : List (Machine Sour
     (ObjectsMade.reaches_between _ _ ex sub)
   obtain ⟨between, append⟩ := before
   have trace : w.trace.toList = n.trace.toList ++ (stepEvents n v ++
-      (pre.map (KeptEnds.made v s) ++ KeptEnds.made v s (.access z other) ::
-        (tail.map (KeptEnds.made v s) ++ more))) := by
+      (pre.map (rowEvent v s) ++ rowEvent v s (.access z other) ::
+        (tail.map (rowEvent v s) ++ more))) := by
     rw [StepSquare.traced reach step, eventsAt, StepCounts.stepEvents_append append.symm,
       ← append, List.append_assoc]
   have ne := (different e he).1
@@ -626,7 +639,7 @@ private theorem replay_pending {v w : Machine SourcePt} {ys : List (Machine Sour
   apply free
   apply AdjacentRace.race_of_apart trace he
   · have overlap : x.overlaps z = true := over
-    simp [conflictE, kind, KeptEnds.made, RowEvent.toEvKind, ne, overlap, writes]
+    simp [conflictE, kind, rowEvent, RowEvent.toEvKind, ne, overlap, writes]
   · intro d hd r hr
     obtain ⟨otherStrand, started⟩ := different d hd
     rcases List.mem_append.mp hr with prior | here
