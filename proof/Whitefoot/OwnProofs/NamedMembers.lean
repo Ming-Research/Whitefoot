@@ -4,6 +4,8 @@ public import Whitefoot.MemberSteps
 public import Whitefoot.OwnProofs.MemberRows
 public import Whitefoot.OwnProofs.NamedStep
 public import Whitefoot.Realizes
+public import Whitefoot.RowPoints
+public import Whitefoot.StatementFrames
 
 /-!
 # A member's row as the step of the projected source
@@ -25,54 +27,61 @@ variable {P : Type} {g : Root → Root}
 
 /-! ## One control under two namings -/
 
-/-- The second control is the first under the names `g`, and where the second
-goes on at `q` the first goes on at `to q`. -/
-inductive Beside (g : Root → Root) (to : P → P) : Control P → Control P → Prop
-  | goto (q : P) : Beside g to (.goto (to q)) (.goto q)
-  | call (e : P) (args : List (String × Held)) (dests : List Place) (q : P) :
-      Beside g to (.call e args dests (to q))
-        (.call e (args.map fun x => (x.1, x.2.renamed g)) (dests.map (Place.renamed g)) q)
-  | ret (vs : List Owned) : Beside g to (.ret vs) (.ret vs)
+/-- The second control is the first under the names `g`, and `L` relates the
+points the two go on at. -/
+inductive Beside (g : Root → Root) (L : P → P → Prop) : Control P → Control P → Prop
+  | goto {q q' : P} (on : L q q') : Beside g L (.goto q) (.goto q')
+  | call (e : P) (args : List (String × Held)) (dests : List Place) {q q' : P}
+      (on : L q q') :
+      Beside g L (.call e args dests q)
+        (.call e (args.map fun x => (x.1, x.2.renamed g)) (dests.map (Place.renamed g)) q')
+  | ret (vs : List Owned) : Beside g L (.ret vs) (.ret vs)
   | tail (e : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))) :
-      Beside g to (.tail e args rel)
+      Beside g L (.tail e args rel)
         (.tail e (args.map fun x => (x.1, x.2.renamed g)) (rel.map fun x => (x.1.renamed g, x.2)))
-  | start (e : P) (args : List (String × Held)) (dest : Option Place) (q : P)
-      (walk : Option (Owned → List ObjId)) :
-      Beside g to (.start e args dest (to q) walk)
-        (.start e (args.map fun x => (x.1, x.2.renamed g)) (dest.map (Place.renamed g)) q walk)
-  | join (q : P) : Beside g to (.join (to q)) (.join q)
-  | joinOne (dest : Place) (q : P) : Beside g to (.joinOne dest (to q)) (.joinOne (dest.renamed g) q)
-  | create (kind : ObjKind) (walk : Owned → List ObjId) (v : Owned) (dest : Place) (q : P) :
-      Beside g to (.create kind walk v dest (to q)) (.create kind walk v (dest.renamed g) q)
-  | share (o : ObjId) (dest : Place) (q : P) : Beside g to (.share o dest (to q)) (.share o (dest.renamed g) q)
-  | scopeExit (ends : List String) (rel : List (Place × (Owned → List ObjId))) (q : P) :
-      Beside g to (.scopeExit ends rel (to q)) (.scopeExit ends (rel.map fun x => (x.1.renamed g, x.2)) q)
-  | atomicBegin (o : ObjId) {header header' : Atomic} (q : P) (same : header' = namedHeader g header'.test header) :
-      Beside g to (.atomicBegin o header (to q)) (.atomicBegin o header' q)
-  | atomicEnd (q : P) : Beside g to (.atomicEnd (to q)) (.atomicEnd q)
-  | host (fn : HostFn) (vs : List Owned) (waits : Bool) (dest : Place) (writes : List Place) (q : P) :
-      Beside g to (.host fn vs waits dest writes (to q))
-        (.host fn vs waits (dest.renamed g) (writes.map (Place.renamed g)) q)
+  | start (e : P) (args : List (String × Held)) (dest : Option Place)
+      (walk : Option (Owned → List ObjId)) {q q' : P} (on : L q q') :
+      Beside g L (.start e args dest q walk)
+        (.start e (args.map fun x => (x.1, x.2.renamed g)) (dest.map (Place.renamed g)) q' walk)
+  | join {q q' : P} (on : L q q') : Beside g L (.join q) (.join q')
+  | joinOne (dest : Place) {q q' : P} (on : L q q') :
+      Beside g L (.joinOne dest q) (.joinOne (dest.renamed g) q')
+  | create (kind : ObjKind) (walk : Owned → List ObjId) (v : Owned) (dest : Place) {q q' : P}
+      (on : L q q') :
+      Beside g L (.create kind walk v dest q) (.create kind walk v (dest.renamed g) q')
+  | share (o : ObjId) (dest : Place) {q q' : P} (on : L q q') :
+      Beside g L (.share o dest q) (.share o (dest.renamed g) q')
+  | scopeExit (ends : List String) (rel : List (Place × (Owned → List ObjId))) {q q' : P} (on : L q q') :
+      Beside g L (.scopeExit ends rel q) (.scopeExit ends (rel.map fun x => (x.1.renamed g, x.2)) q')
+  | atomicBegin (o : ObjId) {header header' : Atomic} {q q' : P} (on : L q q')
+      (same : header' = namedHeader g header'.test header) :
+      Beside g L (.atomicBegin o header q) (.atomicBegin o header' q')
+  | atomicEnd {q q' : P} (on : L q q') : Beside g L (.atomicEnd q) (.atomicEnd q')
+  | host (fn : HostFn) (vs : List Owned) (waits : Bool) (dest : Place) (writes : List Place)
+      {q q' : P} (on : L q q') :
+      Beside g L (.host fn vs waits dest writes q)
+        (.host fn vs waits (dest.renamed g) (writes.map (Place.renamed g)) q')
   | endExecution (fn : HostFn) (vs : List Owned) (status : Held) (dest dest' : Option Place) :
-      Beside g to (.endExecution fn vs status dest) (.endExecution fn vs status dest')
+      Beside g L (.endExecution fn vs status dest) (.endExecution fn vs status dest')
 
 /-- A called function's control, in the function's own activation. What ends
 the execution names no place. -/
-theorem beside_plain {c c' : Control P} (along : RowsAlong.ControlAlong g c c')
-    (status : ∀ fn vs v dest, c = .endExecution fn vs v dest → v.renamed g = v) : Beside g id c c' := by
+theorem beside_plain {L : P → P → Prop} {c c' : Control P} (along : RowsAlong.ControlAlong g c c')
+    (goes : ∀ q ∈ c'.continuations, L q q)
+    (status : ∀ fn vs v dest, c = .endExecution fn vs v dest → v.renamed g = v) : Beside g L c c' := by
   cases along with
-  | goto q => exact .goto q
-  | call e args dests q => exact .call e args dests q
+  | goto q => exact .goto (goes q List.mem_cons_self)
+  | call e args dests q => exact .call e args dests (goes q List.mem_cons_self)
   | ret vs => exact .ret vs
   | tail e args rel => exact .tail e args rel
-  | start e args dest q walk => exact .start e args dest q walk
-  | join q => exact .join q
-  | joinOne dest q => exact .joinOne dest q
-  | create kind walk v dest q => exact .create kind walk v dest q
-  | share o dest q => exact .share o dest q
-  | scopeExit ends rel q => exact .scopeExit ends rel q
+  | start e args dest q walk => exact .start e args dest walk (goes q List.mem_cons_self)
+  | join q => exact .join (goes q List.mem_cons_self)
+  | joinOne dest q => exact .joinOne dest (goes q List.mem_cons_self)
+  | create kind walk v dest q => exact .create kind walk v dest (goes q List.mem_cons_self)
+  | share o dest q => exact .share o dest (goes q List.mem_cons_self)
+  | scopeExit ends rel q => exact .scopeExit ends rel (goes q List.mem_cons_self)
   | @atomicBegin o header header' q head =>
-    refine .atomicBegin o q ?_
+    refine .atomicBegin o (goes q List.mem_cons_self) ?_
     obtain ⟨only, words, test, beside⟩ := header
     obtain ⟨only', words', test', beside'⟩ := header'
     obtain ⟨b, r, w, _⟩ := head
@@ -81,8 +90,8 @@ theorem beside_plain {c c' : Control P} (along : RowsAlong.ControlAlong g c c')
     change words' = words.map (Place.renamed g) at w
     subst b r w
     rfl
-  | atomicEnd q => exact .atomicEnd q
-  | host fn vs waits dest writes q => exact .host fn vs waits dest writes q
+  | atomicEnd q => exact .atomicEnd (goes q List.mem_cons_self)
+  | host fn vs waits dest writes q => exact .host fn vs waits dest writes (goes q List.mem_cons_self)
   | endExecution fn vs v dest =>
     rw [status fn vs v dest rfl]
     exact .endExecution fn vs v dest _
@@ -91,10 +100,11 @@ section Member
 
 variable (w : MemberAt) (own : ActId)
 
-/-- The controls a statement of a member can end with. A member leaves by the
-end of its region alone, and no member ends the execution [PAR-1, PAR-2]. -/
+/-- The controls a member's own statement can end with: it returns to no caller,
+ends no execution and has no contexts of its own to start or to join
+[PAR-1, PAR-2]. -/
 def staysInside : Control P → Bool
-  | .ret _ | .tail .. | .endExecution .. => false
+  | .ret _ | .tail .. | .endExecution .. | .start .. | .join _ | .joinOne .. => false
   | _ => true
 
 private theorem args_named {g f : Root → Root} (names : w.Reads own g f) (args : List (String × Held)) :
@@ -108,182 +118,266 @@ private theorem places_named {g f : Root → Root} (names : w.Reads own g f) (ps
   rw [List.map_map]
   exact List.map_congr_left fun p _ => names.place p
 
-private theorem dest_named {g f : Root → Root} (names : w.Reads own g f) (dest : Option Place) :
-    (dest.map (w.place own)).map (Place.renamed g) = dest.map (Place.renamed f) := by
-  cases dest with
-  | none => rfl
-  | some p => exact congrArg some (names.place p)
+/-! In the activation that reached the site a member names its places as the
+source does. -/
 
-private theorem left_none {ends : List String} (inner : ∀ x ∈ ends, w.isOuter x = false) (p : Place) :
-    w.leftToStarter own ends p = false := by
-  unfold MemberAt.leftToStarter
-  split
-  · rename_i a x _
-    cases here : ends.contains x with
-    | false => rw [Bool.and_false]
-    | true => rw [inner x (List.contains_iff_mem.mp here), Bool.and_false, Bool.false_and]
-  · rfl
+private theorem site_place (p : Place) : w.atSite.place w.base p = p := by
+  obtain ⟨r, path⟩ := p
+  cases r with
+  | binding a x =>
+    have home : w.atSite.home w.base x = w.base := by
+      simp [MemberAt.home, MemberAt.keeps, MemberAt.atSite, MemberAt.whole]
+    by_cases same : a = w.base
+    · subst same
+      simp [MemberAt.place, home]
+    · simp [MemberAt.place, same]
+  | _ => rfl
 
-private theorem releases_named {g f : Root → Root} (names : w.Reads own g f) {ends : List String}
-    (inner : ∀ x ∈ ends, w.isOuter x = false) (rel : List (Place × (Owned → List ObjId))) :
-    (w.releases own ends rel).map (fun x => (x.1.renamed g, x.2)) = RowsAlong.releasesRenamed f rel := by
+private theorem site_places (ps : List Place) : ps.map (w.atSite.place w.base) = ps := by
+  rw [show w.atSite.place w.base = id from funext (site_place w)]
+  exact List.map_id ps
+
+private theorem site_args (args : List (String × Held)) : w.atSite.args w.base args = args := by
+  have held : ∀ v : Held, w.atSite.held w.base v = v := fun v => by
+    cases v with
+    | owned _ => rfl
+    | ref p ks =>
+      change Held.ref (w.atSite.place w.base p) (ks.map (w.atSite.place w.base)) = .ref p ks
+      rw [site_places, site_place]
+    | range b es ks =>
+      change Held.range ⟨w.atSite.place w.base b.toPlace, b.start⟩ (es.map (w.atSite.place w.base))
+        (ks.map (w.atSite.place w.base)) = .range b es ks
+      rw [site_places, site_places, site_place]
+  unfold MemberAt.args
+  rw [show (fun a : String × Held => (a.1, w.atSite.held w.base a.2)) = id from
+    funext fun a => congrArg (Prod.mk a.1) (held a.2)]
+  exact List.map_id args
+
+private theorem lookup_keys (b : ActId) (x : String) : ∀ xs : List (String × ActId),
+    ((xs.map fun e => (e.1, b)).lookup x).isSome = (xs.lookup x).isSome
+  | [] => rfl
+  | (y, a) :: xs => by
+    rw [List.map_cons, List.lookup_cons, List.lookup_cons]
+    cases x == y with
+    | true => rfl
+    | false => exact lookup_keys b x xs
+
+private theorem site_outer (x : String) : w.atSite.isOuter x = w.isOuter x := lookup_keys w.base x w.outer
+
+/-- A release left to the starting strand is left to it under either name, where
+the row names what was declared outside in the member's own activation. -/
+private theorem left_named {f : Root → Root} (map : RootMap f)
+    (to : ∀ x, f (.binding own x) = .binding w.base x) {ends : List String} {p : Place}
+    (mine : ∀ a x, p.root = .binding a x → w.isOuter x = true → ends.contains x = true → a = own) :
+    w.atSite.leftToStarter w.base ends (p.renamed f) = w.leftToStarter own ends p := by
+  obtain ⟨r, path⟩ := p
+  cases r with
+  | binding a x =>
+    by_cases same : a = own
+    · subst same
+      show (match f (.binding a x) with
+        | .binding b y => decide (b = w.base) && w.atSite.isOuter y && ends.contains y
+        | _ => false) = (decide (a = a) && w.isOuter x && ends.contains x)
+      rw [to x]
+      show (decide (w.base = w.base) && w.atSite.isOuter x && ends.contains x) = _
+      rw [site_outer, decide_eq_true rfl, decide_eq_true rfl]
+    · obtain ⟨b, e⟩ := map.binding a x
+      show (match f (.binding a x) with
+        | .binding b y => decide (b = w.base) && w.atSite.isOuter y && ends.contains y
+        | _ => false) = (decide (a = own) && w.isOuter x && ends.contains x)
+      rw [e]
+      show (decide (b = w.base) && w.atSite.isOuter x && ends.contains x) = _
+      rw [site_outer, decide_eq_false same]
+      cases outer : w.isOuter x with
+      | false => rw [Bool.and_false, Bool.and_false]
+      | true =>
+        cases gone : ends.contains x with
+        | false => rw [Bool.and_false, Bool.and_false]
+        | true => exact absurd (mine a x rfl outer gone) same
+  | state o => simp only [MemberAt.leftToStarter, Place.renamed, map.state]
+  | constant x => simp only [MemberAt.leftToStarter, Place.renamed, map.constant]
+  | frozen o => simp only [MemberAt.leftToStarter, Place.renamed, map.frozen]
+  | word o => simp only [MemberAt.leftToStarter, Place.renamed, map.word]
+
+private theorem releases_named {g f : Root → Root} (names : w.Reads own g f) (map : RootMap f)
+    (to : ∀ x, f (.binding own x) = .binding w.base x) {ends : List String}
+    {rel : List (Place × (Owned → List ObjId))}
+    (mine : ∀ e ∈ rel, ∀ a x, e.1.root = .binding a x → w.isOuter x = true → ends.contains x = true →
+      a = own) :
+    w.atSite.releases w.base ends (RowsAlong.releasesRenamed f rel) =
+      (w.releases own ends rel).map fun x => (x.1.renamed g, x.2) := by
   unfold MemberAt.releases RowsAlong.releasesRenamed
-  rw [List.filter_eq_self.mpr fun x _ => by rw [left_none w own inner]; rfl, List.map_map]
-  exact List.map_congr_left fun x _ => congrArg (·, x.2) (names.place x.1)
+  rw [show (fun e : Place × (Owned → List ObjId) => (w.atSite.place w.base e.1, e.2)) = id from
+    funext fun e => congrArg (·, e.2) (site_place w e.1), List.map_id, List.filter_map, List.map_map]
+  have same : rel.filter ((fun e => !w.atSite.leftToStarter w.base ends e.1) ∘ fun e => (e.1.renamed f, e.2)) =
+      rel.filter fun e => !w.leftToStarter own ends e.1 :=
+    List.filter_congr fun e mem => congrArg (!·) (left_named w own map to (mine e mem))
+  rw [same]
+  exact List.map_congr_left fun x _ => congrArg (·, x.2) (names.place x.1).symm
 
-/-- A member's control. A scope that ends within the member was opened there,
-so the member ends every binding the source's row ends. -/
-theorem beside_member {g f : Root → Root} (names : w.Reads own g f) {c c' : Control SourcePt}
+/-- A member's control and its statement's in the activation that reached the
+site. Both leave to the starting strand the bindings declared outside the
+member. -/
+theorem beside_member {L : SourcePt → SourcePt → Prop} {g f : Root → Root} (names : w.Reads own g f)
+    (map : RootMap f) (to : ∀ x, f (.binding own x) = .binding w.base x) {c c' : Control SourcePt}
     (along : RowsAlong.ControlAlong f c c') (stays : staysInside c = true)
-    (inner : ∀ ends rel q, c = .scopeExit ends rel q → ∀ x ∈ ends, w.isOuter x = false) :
-    Beside g w.next (w.control own c) c' := by
+    (goes : ∀ q ∈ c'.continuations, L (w.next q) (w.atSite.next q))
+    (mine : ∀ ends rel q, c = .scopeExit ends rel q → ∀ e ∈ rel, ∀ a x, e.1.root = .binding a x →
+      w.isOuter x = true → ends.contains x = true → a = own) :
+    Beside g L (w.control own c) (w.atSite.control w.base c') := by
   cases along with
-  | goto q => exact .goto q
+  | goto q => exact .goto (goes q List.mem_cons_self)
   | call e args dests q =>
-    rw [← args_named w own names, ← places_named w own names]
-    exact .call e _ _ q
+    show Beside g L _ (.call e (w.atSite.args w.base (RowsAlong.argsRenamed f args))
+      ((dests.map (Place.renamed f)).map (w.atSite.place w.base)) (w.atSite.next q))
+    rw [site_args, site_places, ← args_named w own names, ← places_named w own names]
+    exact .call e _ _ (goes q List.mem_cons_self)
   | ret vs => cases stays
   | tail e args rel => cases stays
-  | start e args dest q walk =>
-    rw [← args_named w own names, ← dest_named w own names]
-    exact .start e _ _ q walk
-  | join q => exact .join q
-  | joinOne dest q =>
-    rw [← names.place]
-    exact .joinOne _ q
+  | start e args dest q walk => cases stays
+  | join q => cases stays
+  | joinOne dest q => cases stays
   | create kind walk v dest q =>
-    rw [← names.place]
-    exact .create kind walk v _ q
+    show Beside g L _ (.create kind walk v (w.atSite.place w.base (dest.renamed f)) (w.atSite.next q))
+    rw [site_place, ← names.place]
+    exact .create kind walk v _ (goes q List.mem_cons_self)
   | share o dest q =>
-    rw [← names.place]
-    exact .share o _ q
+    show Beside g L _ (.share o (w.atSite.place w.base (dest.renamed f)) (w.atSite.next q))
+    rw [site_place, ← names.place]
+    exact .share o _ (goes q List.mem_cons_self)
   | scopeExit ends rel q =>
-    have local_ := inner ends rel q rfl
-    have whole : (ends.filter fun x => !w.isOuter x) = ends :=
-      List.filter_eq_self.mpr fun x mem => by rw [local_ x mem]; rfl
-    rw [← releases_named w own names local_]
-    show Beside g w.next (.scopeExit (ends.filter fun x => !w.isOuter x) (w.releases own ends rel) (w.next q)) _
-    rw [whole]
-    exact .scopeExit ends _ q
+    show Beside g L _ (.scopeExit (ends.filter fun x => !w.atSite.isOuter x)
+      (w.atSite.releases w.base ends (RowsAlong.releasesRenamed f rel)) (w.atSite.next q))
+    rw [releases_named w own names map to (mine ends rel q rfl),
+      show (fun x => !w.atSite.isOuter x) = fun x => !w.isOuter x from funext fun x => congrArg (!·) (site_outer w x)]
+    exact .scopeExit _ _ (goes q List.mem_cons_self)
   | @atomicBegin o header header' q head =>
-    refine .atomicBegin o q ?_
+    refine .atomicBegin o (goes q List.mem_cons_self) ?_
     have words := head.words
     rw [← places_named w own names] at words
-    obtain ⟨only, ws, test, beside⟩ := header
-    obtain ⟨only', ws', test', beside'⟩ := header'
     have b := head.beside
     have r := head.readOnly
-    change beside' = beside at b
-    change only' = only at r
-    change ws' = (ws.map (w.place own)).map (Place.renamed g) at words
-    subst b r words
-    rfl
-  | atomicEnd q => exact .atomicEnd q
+    show ({ header' with words := header'.words.map (w.atSite.place w.base),
+        test := fun vs => w.atSite.test w.base (header'.test vs) } : Atomic) =
+      { header with words := (header.words.map (w.place own)).map (Place.renamed g),
+        test := fun vs => w.atSite.test w.base (header'.test vs) }
+    rw [site_places, words, b, r]
+  | atomicEnd q => exact .atomicEnd (goes q List.mem_cons_self)
   | host fn vs waits dest writes q =>
-    rw [← names.place, ← places_named w own names]
-    exact .host fn vs waits _ _ q
+    show Beside g L _ (.host fn vs waits (w.atSite.place w.base (dest.renamed f))
+      ((writes.map (Place.renamed f)).map (w.atSite.place w.base)) (w.atSite.next q))
+    rw [site_place, site_places, ← names.place, ← places_named w own names]
+    exact .host fn vs waits _ _ (goes q List.mem_cons_self)
   | endExecution => cases stays
 
 end Member
 
 /-! ## The stack after the control -/
 
-/-- How `k` reads the stack after a control that goes on at `to q` where the
-source's goes on at `q`, or that waits where it is. The last two are of a frame that runs a function's own
-code, which a return or a transfer leaves. -/
-structure Stacks (g : Root → Root) (to : P → P) (p : P → InOrder.Point P)
-    (k : List (Frame P) → List (Frame (InOrder.Point P)))
-    (counts : StrandId → Counts) (a : Frame P) (as : List (Frame P)) (b : Frame (InOrder.Point P))
-    (bs : List (Frame (InOrder.Point P))) (ctl : Control P) : Prop where
-  children : b.children = a.children
-  point : ∀ q ∈ ctl.continuations, p (to q) = .own q
-  waits : ∀ ch, k ({ a with children := ch } :: as) = { b with children := ch } :: bs
-  here : ∀ q ∈ ctl.continuations, ∀ ch, k ({ a with point := to q, children := ch } :: as) =
-    { b with point := .own q, children := ch } :: bs
-  calls : ∀ q ∈ ctl.continuations, ∀ e dests,
+/-- How `k` reads the stack after a control that goes on at `q` where the
+source's goes on at `q'`, or that enters a function at `e`. Only a frame that runs
+a function's own code returns, transfers, starts contexts or joins them, and
+only for it does the source's frame have the same results and contexts to wait
+for (`alone`). -/
+structure Stacks (g : Root → Root) (L : P → P → Prop) (E : P → Prop) (p : P → InOrder.Point P)
+    (k : List (Frame P) → List (Frame (InOrder.Point P))) (counts : StrandId → Counts) (a : Frame P)
+    (as : List (Frame P)) (b : Frame (InOrder.Point P)) (bs : List (Frame (InOrder.Point P))) : Prop where
+  point : ∀ q q', L q q' → p q = .own q'
+  here : ∀ q q', L q q' → k ({ a with point := q } :: as) = { b with point := .own q' } :: bs
+  calls : ∀ q q', L q q' → ∀ e, E e → ∀ dests,
     k ({ point := e, act := (a.origin, (counts a.origin).acts), dests, origin := a.origin } ::
-        { a with point := to q } :: as) =
+        { a with point := q } :: as) =
       { point := .own e, act := (a.origin, (counts a.origin).acts), dests := dests.map (Place.renamed g),
-        origin := a.origin } :: { b with point := .own q } :: bs
-  first : ∀ e child, k [contextFrame e child] = [contextFrame (.own e) child]
-  leaves : staysInside ctl = false → b.act = a.act ∧ b.dests = a.dests.map (Place.renamed g) ∧ k as = bs ∧
-    Fixed g a.act
-  again : staysInside ctl = false → ∀ e,
+        origin := a.origin } :: { b with point := .own q' } :: bs
+
+/-- What the stack of a frame of a function's own code has besides. -/
+structure Alone (g : Root → Root) (L : P → P → Prop) (E : P → Prop)
+    (k : List (Frame P) → List (Frame (InOrder.Point P))) (counts : StrandId → Counts) (a : Frame P)
+    (as : List (Frame P)) (b : Frame (InOrder.Point P)) (bs : List (Frame (InOrder.Point P))) : Prop where
+  act : b.act = a.act
+  dests : b.dests = a.dests.map (Place.renamed g)
+  children : b.children = a.children
+  below : k as = bs
+  fixed : Fixed g a.act
+  waits : ∀ ch, k ({ a with children := ch } :: as) = { b with children := ch } :: bs
+  onward : ∀ q q', L q q' → ∀ ch,
+    k ({ a with point := q, children := ch } :: as) = { b with point := .own q', children := ch } :: bs
+  first : ∀ e, E e → ∀ child, k [contextFrame e child] = [contextFrame (.own e) child]
+  again : ∀ e, E e →
     k ({ point := e, act := (a.origin, (counts a.origin).acts), dests := a.dests, origin := a.origin } :: as) =
       { point := .own e, act := (a.origin, (counts a.origin).acts), dests := b.dests, origin := a.origin } :: bs
 
 /-- The two controls lead on alike: the step theorem's condition. -/
-theorem Beside.onward {to : P → P} {p : P → InOrder.Point P} {k : List (Frame P) → List (Frame (InOrder.Point P))}
-    {test : List Held → Test} {env env' : Env} {counts : StrandId → Counts} {a : Frame P} {as : List (Frame P)}
-    {b : Frame (InOrder.Point P)} {bs : List (Frame (InOrder.Point P))} {ctl ctl' : Control P} {pt : P}
-    (beside : Beside g to ctl ctl') (S : Stacks g to p k counts a as b bs ctl')
-    (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty) (fix : Fixed g (a.origin, (counts a.origin).acts))
+theorem Beside.onward {L : P → P → Prop} {E : P → Prop} {p : P → InOrder.Point P}
+    {k : List (Frame P) → List (Frame (InOrder.Point P))} {test : List Held → Test} {env env' : Env}
+    {counts : StrandId → Counts} {a : Frame P} {as : List (Frame P)} {b : Frame (InOrder.Point P)}
+    {bs : List (Frame (InOrder.Point P))} {ctl ctl' : Control P} {pt : P} (beside : Beside g L ctl ctl')
+    (S : Stacks g L E p k counts a as b bs) (A : staysInside ctl' = false → Alone g L E k counts a as b bs)
+    (enters : ∀ e ∈ ctl'.entries, E e) (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty)
+    (fix : Fixed g (a.origin, (counts a.origin).acts))
     (fresh : Fixed g (a.origin ++ [(counts a.origin).started], 0))
     (tested : ∀ o header q, ctl' = .atomicBegin o header q → test = header.test)
     (produced : ∀ o c, env'.inputs.hostOutcome o c = (env.inputs.hostOutcome o c).renamed g)
     (written : ∀ o c, env'.inputs.hostWrites o c = (env.inputs.hostWrites o c).map (Held.renamed g)) :
     Onward g p k test env env' counts a as b bs ctl (InOrder.control pt none ctl') := by
-  obtain ⟨point, act, dests, children, origin⟩ := b
-  have same := S.children
-  change children = a.children at same
-  subst same
   cases beside with
-  | goto q => exact .goto (S.here q List.mem_cons_self a.children)
-  | call e args ds q => exact .call fix (S.calls q List.mem_cons_self e ds)
+  | goto on => exact .goto (S.here _ _ on)
+  | call e args ds on => exact .call fix (S.calls _ _ on e (enters e List.mem_cons_self) ds)
   | ret vs =>
-    obtain ⟨acts, sent, below, fixed⟩ := S.leaves rfl
+    have alone := A rfl
+    have same : b.children.isEmpty = a.children.isEmpty := by rw [alone.children]
     cases as with
     | nil =>
       have none_ : bs = [] := by
-        rw [← below]
+        rw [← alone.below]
         exact List.isEmpty_iff.mp (empty [])
-      exact .lastRet rfl none_ acts fixed rfl
+      exact .lastRet rfl none_ alone.act alone.fixed same
     | cons c cs =>
       cases bs with
       | nil =>
         have no := empty (c :: cs)
-        rw [below] at no
+        rw [alone.below] at no
         cases no
-      | cons d ds => exact .ret rfl rfl acts fixed rfl sent below
+      | cons d ds => exact .ret rfl rfl alone.act alone.fixed same alone.dests alone.below
   | tail e args rel =>
-    obtain ⟨acts, _, _, _⟩ := S.leaves rfl
-    exact .tail acts rfl fix (S.again rfl e)
-  | start e args dest q walk => exact .start fresh (S.first e _) (S.here q List.mem_cons_self _)
-  | join q =>
-    have goes := S.point q List.mem_cons_self
-    have on : Onward g p k test env env' counts a as ⟨point, act, dests, a.children, origin⟩ bs (.join (to q))
-        (.join (p (to q))) := .join rfl (S.waits [])
-    rw [goes] at on
-    exact on
-  | joinOne dest q =>
-    have goes := S.point q List.mem_cons_self
-    have on : Onward g p k test env env' counts a as ⟨point, act, dests, a.children, origin⟩ bs
-        (.joinOne dest (to q)) (.joinOne (dest.renamed g) (p (to q))) :=
-      .joinOne rfl fun i => S.waits _
-    rw [goes] at on
-    exact on
-  | create kind walk v dest q => exact .create (S.here q List.mem_cons_self a.children)
-  | share o dest q => exact .share (S.here q List.mem_cons_self a.children)
-  | scopeExit ends rel q => exact .scopeExit (S.here q List.mem_cons_self a.children)
-  | @atomicBegin o header header' q head =>
-    have goes := S.point q List.mem_cons_self
-    have on : Onward g p k test env env' counts a as ⟨point, act, dests, a.children, origin⟩ bs
-        (.atomicBegin o header (to q)) (.atomicBegin o (namedHeader g test header) (p (to q))) := .atomicBegin
-    rw [goes, tested o header' q rfl, ← head] at on
-    exact on
-  | atomicEnd q => exact .atomicEnd (S.here q List.mem_cons_self a.children)
-  | host fn vs waits dest writes q =>
-    have here := S.here q List.mem_cons_self a.children
+    have alone := A rfl
+    exact .tail alone.act (by rw [alone.children]) fix (alone.again e (enters e List.mem_cons_self))
+  | start e args dest walk on =>
+    have alone := A rfl
+    refine .start fresh (alone.first e (enters e List.mem_cons_self) _) ?_
+    rw [alone.children]
+    exact alone.onward _ _ on _
+  | @join q q' on =>
+    have alone := A rfl
+    have made : Onward g p k test env env' counts a as b bs (.join q) (.join (p q)) :=
+      .join alone.children (alone.waits [])
+    rw [S.point q q' on] at made
+    exact made
+  | @joinOne dest q q' on =>
+    have alone := A rfl
+    have made : Onward g p k test env env' counts a as b bs (.joinOne dest q) (.joinOne (dest.renamed g) (p q)) :=
+      .joinOne alone.children fun i => alone.waits _
+    rw [S.point q q' on] at made
+    exact made
+  | create kind walk v dest on => exact .create (S.here _ _ on)
+  | share o dest on => exact .share (S.here _ _ on)
+  | scopeExit ends rel on => exact .scopeExit (S.here _ _ on)
+  | @atomicBegin o header header' q q' on head =>
+    have made : Onward g p k test env env' counts a as b bs (.atomicBegin o header q)
+        (.atomicBegin o (namedHeader g test header) (p q)) := .atomicBegin
+    rw [S.point q q' on, tested o header' q' rfl, ← head] at made
+    exact made
+  | atomicEnd on => exact .atomicEnd (S.here _ _ on)
+  | @host fn vs waits dest writes q q' on =>
+    have here := S.here _ _ on
     cases waits with
     | false => exact .host produced written here
     | true =>
-      have goes := S.point q List.mem_cons_self
-      have on : Onward g p k test env env' counts a as ⟨point, act, dests, a.children, origin⟩ bs
-          (.host fn vs true dest writes (to q))
-          (.host fn vs true (dest.renamed g) (writes.map (Place.renamed g)) (p (to q))) :=
-        .hostWaits (by rw [goes]; exact here)
-      rw [goes] at on
-      exact on
+      have made : Onward g p k test env env' counts a as b bs (.host fn vs true dest writes q)
+          (.host fn vs true (dest.renamed g) (writes.map (Place.renamed g)) (p q)) :=
+        .hostWaits (by rw [S.point q q' on]; exact here)
+      rw [S.point q q' on] at made
+      exact made
   | endExecution fn vs status dest dest' => exact .endExecution
 
 /-! ## The row -/
@@ -293,8 +387,8 @@ row follows the machine's: the same accesses, and the source's control turned to
 the projected points. -/
 theorem Reading.mappedRow {Q : Type} {k : List (Frame P) → List (Frame Q)} {f : Strand P → Strand Q}
     {m : Machine P} {n : Machine Q} (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {ok : Held → Prop}
-    (owned : ∀ v, ok (.owned v)) {D : String → Control P → Prop} {C : Control P → Control P → Prop} {st : Strand P}
-    (straight : st.redirect = []) (held : ∀ r v, m.store.root? r = some v → ok v) {row row' : Row P}
+    (owned : ∀ v, ok (.owned v)) {D : String → Control P → Prop} {C : Control P → Control P → Prop}
+    {st : Strand P} (straight : st.redirect = []) (held : ∀ r v, m.store.root? r = some v → ok v) {row row' : Row P}
     (along : RowAlong g ok D C row row') {t : Store} {es : List RowEvent} {ctl : Control P} {pt : P}
     (ran : execRow st.reach row m.store [] = .ok t es ctl) :
     ∃ ctl', C ctl ctl' ∧ execRow st.reach (InOrder.row (InOrder.control pt none) row') n.store [] =
