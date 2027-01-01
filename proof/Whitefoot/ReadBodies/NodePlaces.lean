@@ -24,6 +24,13 @@ namespace Kernel.ReadBodies
 
 variable {Ty : Type}
 
+/-- A step of two words before the `n`-th of a place is a field's, so it is no
+page selector, whose type the next step would take another way. -/
+def Past (at_ : At Ty) (whole : Tree) (n : Nat) : Prop :=
+  ∀ (m : Nat) (s : Tree) (dot x : Tok) (t : Ty) (mode : BindMode), n = m + 1 → whole.kids[m + 1]? = some s →
+    s.kids = [.leaf dot, .leaf x] → at_.types.place at_.pos (at_.source whole) m = some (t, mode) →
+    (at_.types.field t x.text).isSome = true
+
 /-- The row's tables answer for the steps of a place as the types do with which
 the place was read. `Mine` holds of the trees of the statement, and `atoms` are
 those the body's symbols capture. -/
@@ -43,21 +50,23 @@ structure Tables (N : Naming Ty) (at_ : At Ty) (atoms : List (Sym × SPos × Nat
   constant : ∀ {n : Tree} {x : Tok} {steps : List Tree} {t : Ty × BindMode}, Mine n →
     n.kids = .node "pbase" [.leaf x] :: steps → at_.scope.lookup x.text = none →
     at_.types.place at_.pos (at_.source n) 0 = some t → ∃ v, N.prm.constant N.src x.text = some v
+  /-- No step goes through a frozen handle. -/
+  solid : ∀ {s : Tree}, Mine s → N.prm.throughFrozen N.src s = false
   field : ∀ {whole s : Tree} {n i : Nat} {dot x : Tok} {t : Ty} {mode : BindMode}, Mine whole →
     whole.kids[n + 1]? = some s → s.kids = [.leaf dot, .leaf x] →
-    at_.types.place at_.pos (at_.source whole) n = some (t, mode) → at_.types.field t x.text = some i →
-    N.prm.step N.src s = some i ∧ N.prm.throughFrozen N.src s = false ∧ N.prm.measure N.src s = none
+    Past at_ whole n → at_.types.place at_.pos (at_.source whole) n = some (t, mode) → at_.types.field t x.text = some i →
+    N.prm.step N.src s = some i ∧ N.prm.measure N.src s = none
   measure : ∀ {whole s : Tree} {n : Nat} {dot x : Tok} {t : Ty} {mode : BindMode} {r : MeasureRead}, Mine whole →
     whole.kids[n + 1]? = some s → s.kids = [.leaf dot, .leaf x] →
-    at_.types.place at_.pos (at_.source whole) n = some (t, mode) → at_.types.field t x.text = none →
+    Past at_ whole n → at_.types.place at_.pos (at_.source whole) n = some (t, mode) → at_.types.field t x.text = none →
     at_.types.measure t x.text = some r → N.prm.measure N.src s = some r
   payload : ∀ {whole s : Tree} {n v i : Nat} {dot tag dot' x : Tok} {t : Ty} {mode : BindMode}, Mine whole →
     whole.kids[n + 1]? = some s → s.kids = [.leaf dot, .leaf tag, .leaf dot', .leaf x] →
-    at_.types.place at_.pos (at_.source whole) n = some (t, mode) →
+    Past at_ whole n → at_.types.place at_.pos (at_.source whole) n = some (t, mode) →
     at_.types.payload t tag.text x.text = some (v, i) → N.prm.step N.src s = some i
   subscript : ∀ {whole s a : Tree} {n : Nat} {br : Tok} {more : List Tree} {t : Ty} {mode : BindMode}, Mine whole →
     whole.kids[n + 1]? = some s → s.kids = .leaf br :: a :: more → more ≠ [] →
-    at_.types.place at_.pos (at_.source whole) n = some (t, mode) → N.c.tc.keyed t = false →
+    Past at_ whole n → at_.types.place at_.pos (at_.source whole) n = some (t, mode) → N.c.tc.keyed t = false →
     N.prm.subscript N.src s = some (N.c.tc.subscript t) ∧ N.prm.key N.src s = none
   flat : ∀ t : Ty, (N.c.tc.subscript t).reads = false →
     ∀ a b j, (N.c.tc.subscript t).slot a b j = (N.c.tc.subscript t).slot 0 0 j
@@ -392,7 +401,7 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
     (∀ n q m m', (placeOf at_ fuel n).run m = .ok (q, m') → Mine n → m.Fresh → Final N.c.body atoms m' →
       Placed N S n q) ∧
     (∀ whole j p ss q m m', (stepsOf at_ fuel whole j p ss).run m = .ok (q, m') → Mine whole →
-      whole.kids.drop (j + 1) = ss → ¬ Measured p → m.Fresh → Final N.c.body atoms m' → Both N runs S p ss q) ∧
+      whole.kids.drop (j + 1) = ss → Past at_ whole j → ¬ Measured p → m.Fresh → Final N.c.body atoms m' → Both N runs S p ss q) ∧
     (∀ a i m m', (offsetOf at_ fuel a).run m = .ok (i, m') → Mine a → m.Fresh → Final N.c.body atoms m' →
       (∃ (p : RPlace Ty) (e : StepR Ty) (es : List (StepR Ty)), S (p.extend (e :: es)) ∧ i ∈ e.offsets) → NamesOffset N a i) := by
   intro fuel
@@ -410,7 +419,7 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
   | succ fuel =>
   obtain ⟨_, steps, offset⟩ := ih fuel (Nat.lt_succ_self _)
   have grows := reading_grows at_ fuel
-  refine ⟨fun n q m m' h mine fresh final => ?_, fun whole j p ss q m m' h mine drop open_ fresh final => ?_,
+  refine ⟨fun n q m m' h mine fresh final => ?_, fun whole j p ss q m m' h mine drop past open_ fresh final => ?_,
     fun a i m m' h mine fresh final asked => ?_⟩
   · rw [placeOf] at h
     split at h
@@ -425,7 +434,7 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
         exact List.cons_ne_nil _ _ (List.append_eq_nil_iff.1 no.symm).2
       split at h
       · rename_i r found
-        have both := steps _ 0 _ ss q m m' h mine rfl (root _) fresh final
+        have both := steps _ 0 _ ss q m m' h mine rfl (fun _ _ _ _ _ _ no => by cases no) (root _) fresh final
         exact both.placed fun tail => .binding (by rw [tb.scope]; exact found) tail
       · rename_i free
         replace h := bind_ok h
@@ -435,7 +444,7 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
         replace h := bind_ok h
         obtain ⟨_, m₂, add, h⟩ := h
         obtain ⟨v, value⟩ := tb.constant mine rfl free type
-        have both := steps _ 0 _ ss q m₂ m' h mine rfl (root _) (fresh.grown (Grows.constant x.text t _ _ _ add)) final
+        have both := steps _ 0 _ ss q m₂ m' h mine rfl (fun _ _ _ _ _ _ no => by cases no) (root _) (fresh.grown (Grows.constant x.text t _ _ _ add)) final
         exact both.placed fun tail => .constant (by rw [tb.scope]; exact free) value tail
     · exact (throw_ok h).elim
   · cases ss with
@@ -466,8 +475,14 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
       obtain ⟨es, eq, _⟩ := steps_extend h
       exact ⟨es, eq, .inl off⟩
     have tail : ∀ {e : StepR Ty} {u : Made Ty}, (stepsOf at_ fuel whole (j + 1) (p.extend [e]) rest).run u = .ok (q, m') →
-        (∀ k, e ≠ .measure k) → u.Fresh → Both N runs S (p.extend [e]) rest q := fun h off new =>
-      steps _ _ _ _ _ _ _ h mine drop' (unmeasured off) new final
+        (∀ k, e ≠ .measure k) → u.Fresh → Past at_ whole (j + 1) → Both N runs S (p.extend [e]) rest q :=
+      fun h off new past => steps _ _ _ _ _ _ _ h mine drop' past (unmeasured off) new final
+    -- A step of another shape than two words.
+    have shaped : (∀ x y : Tok, s.kids ≠ [.leaf x, .leaf y]) → Past at_ whole (j + 1) := by
+      intro no m s' dot x t mode eq there two _
+      cases eq
+      cases at_s.symm.trans there
+      exact absurd two (no dot x)
     -- A measure, which ends the place or leaves nothing to show.
     have measure : ∀ {k : Nat} {u : Made Ty} {x y : Tok} {r : MeasureRead},
         (stepsOf at_ fuel whole (j + 1) (p.extend [.measure k]) rest).run u = .ok (q, m') →
@@ -484,7 +499,7 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
     dsimp only at h
     split at h
     · rename_i up shape
-      refine Both.step (longer h) (fun _ => nofun) (tail h (fun _ => nofun) fresh) fun w init seen _ reads => ?_
+      refine Both.step (longer h) (fun _ => nofun) (tail h (fun _ => nofun) fresh (shaped fun _ _ two => by rw [shape] at two; cases two)) fun w init seen _ reads => ?_
       refine reads.cons (fun _ _ two => by rw [shape] at two; cases two) fun es eq one run => ?_
       obtain ⟨b, rfl, ref, leads, runs_⟩ := asks.deref (eq ▸ seen)
       refine ⟨fun _ => ?_, fun no => by cases no⟩
@@ -499,8 +514,17 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
       cases hf : at_.types.field t x.text with
       | some i =>
         simp only [hf] at h
-        obtain ⟨row, straight, plain⟩ := tb.field mine at_s shape type hf
-        refine Both.step (longer h) (fun _ => nofun) (tail h (fun _ => nofun) fresh) fun w init seen _ reads => ?_
+        obtain ⟨row, plain⟩ := tb.field mine at_s shape past type hf
+        have straight := tb.solid mine_s
+        have past' : Past at_ whole (j + 1) := by
+          intro m s' dot' x' t' mode' eq there two at_m
+          cases eq
+          cases at_s.symm.trans there
+          cases shape.symm.trans two
+          cases type.symm.trans at_m
+          rw [hf]
+          rfl
+        refine Both.step (longer h) (fun _ => nofun) (tail h (fun _ => nofun) fresh past') fun w init seen _ reads => ?_
         refine reads.cons (fun _ _ _ => plain) fun es eq one _ => ?_
         have off := asks.part (eq ▸ seen) (.inl ⟨i, rfl⟩)
         refine ⟨fun _ => .field shape row straight (one ?_), fun run => by rw [off] at run; cases run⟩
@@ -508,7 +532,7 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
       | none =>
         cases hm : at_.types.measure t x.text with
         | some r =>
-          have row := tb.measure mine at_s shape type hf hm
+          have row := tb.measure mine at_s shape past type hf hm
           cases r with
           | word ws =>
             rcases ws with _ | ⟨w, _ | ⟨_, _⟩⟩ <;> simp only [hf, hm] at h
@@ -540,8 +564,8 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
       obtain ⟨⟨k, i⟩, m₂, needed, h⟩ := h
       obtain ⟨found, rfl⟩ := need_ok needed
       dsimp only at h
-      have row := tb.payload mine at_s shape type found
-      refine Both.step (longer h) (fun _ => nofun) (tail h (fun _ => nofun) fresh) fun w init seen _ reads => ?_
+      have row := tb.payload mine at_s shape past type found
+      refine Both.step (longer h) (fun _ => nofun) (tail h (fun _ => nofun) fresh (shaped fun _ _ two => by rw [shape] at two; cases two)) fun w init seen _ reads => ?_
       refine reads.cons (fun _ _ two => by rw [shape] at two; cases two) fun es eq one _ => ?_
       have off := asks.part (eq ▸ seen) (.inr ⟨k, i, rfl⟩)
       refine ⟨fun _ => .payload shape row (one ?_), fun run => by rw [off] at run; cases run⟩
@@ -595,7 +619,7 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
           rw [shape]
           dsimp only
           rw [found]
-        refine Both.step (longer h) (fun _ => nofun) (tail h (fun _ => nofun) fresh₂) fun w init seen _ reads => ?_
+        refine Both.step (longer h) (fun _ => nofun) (tail h (fun _ => nofun) fresh₂ (shaped fun _ _ two => by rw [shape] at two; cases two)) fun w init seen _ reads => ?_
         refine reads.cons (fun _ _ two => by rw [shape] at two; cases two) fun es eq _ run => ?_
         have seen := eq ▸ seen
         obtain ⟨whole_, keyed, one, two⟩ := asks.range seen
@@ -604,7 +628,7 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
         have running : Running runs (p.extend [.range t lo hi]) = true := by simp [Running, RPlace.extend]
         refine ⟨fun off => ?_, fun on => ?_⟩
         · obtain ⟨span, flat⟩ := one off
-          exact .slice shape ranged ends (tb.subscript mine at_s shape some_ type keyed).1 whole_ (tb.flat t) flat span
+          exact .slice shape ranged ends (tb.subscript mine at_s shape some_ past type keyed).1 whole_ (tb.flat t) flat span
             names_lo names_hi (run running)
         · refine .slice ?_ ends (two on) names_lo names_hi (run running)
           rw [shape]
@@ -633,13 +657,13 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
             have fresh₁ := fresh.grown (grows.2.2.2 _ _ _ _ low)
             have final₁ := final.before (grows.2.2.1 _ _ _ _ _ _ _ h)
             have keyed : N.c.tc.keyed t = false := by rw [tc]; exact Bool.eq_false_iff.2 keyed
-            refine Both.step (longer h) (fun _ => nofun) (tail h (fun _ => nofun) fresh₁) fun w init seen _ reads => ?_
+            refine Both.step (longer h) (fun _ => nofun) (tail h (fun _ => nofun) fresh₁ (shaped fun _ _ two => by rw [shape] at two; cases two)) fun w init seen _ reads => ?_
             refine reads.cons (fun _ _ two => by rw [shape] at two; cases two) fun es eq one _ => ?_
             have seen := eq ▸ seen
             obtain ⟨whole_, first, second⟩ := asks.index seen
             have names := offset _ _ _ _ low mine_a fresh final₁ ⟨p, _, es, seen, by simp [StepR.offsets, StepR.syms]⟩
             have still : Running runs (p.extend [.index t i]) = false := by simp [Running, RPlace.extend]
-            obtain ⟨row, key⟩ := tb.subscript mine at_s shape some_ type keyed
+            obtain ⟨row, key⟩ := tb.subscript mine at_s shape some_ past type keyed
             refine ⟨fun off => ?_, fun on => ?_⟩
             · obtain ⟨slot, flat⟩ := first off
               exact .index shape single key row whole_ (tb.flat t) flat slot names (one still)

@@ -127,6 +127,14 @@ def armReads (bt : BodyTypes Ty) (pos : SPos) (s : Tree) : List (Tree × Option 
     | some t => if t.shape == .upper then some (a, (matchedType bt pos s).bind (bt.variant · t.text)) else none
     | none => none
 
+/-- Whether each number is greater than the one before it. -/
+def rising : List Nat → Bool
+  | a :: b :: rest => decide (a < b) && rising (b :: rest)
+  | _ => true
+
+/-- Whether no offset is a key twice. -/
+def onceKeyed (ks : List Nat) : Bool := rising (ks.mergeSort fun a b => decide (a ≤ b))
+
 /-- The offset a node starts at. -/
 def startOf (n : Tree) : Option Nat := n.tokens.head?.map (·.start)
 
@@ -168,16 +176,21 @@ def selectedOf (b : Built) : Selected :=
           let t ← (bt.place pos p n).map Prod.fst
           let tok ← part.tokens.getLast?
           return (tok.start, t)
-  { storage
-    steps := found.filterMap fun
-      | .inl (n, some r) => (startOf n).map (·, r)
-      | _ => none
-    arms := found.filterMap fun
-      | .inr (n, some r) => (startOf n).map (·, r)
-      | _ => none
-    unread := found.flatMap fun
-      | .inl (n, none) | .inr (n, none) => missing n
-      | _ => [] }
+  let steps := found.filterMap fun
+    | .inl (n, some r) => (startOf n).map (·, r)
+    | _ => none
+  let arms := found.filterMap fun
+    | .inr (n, some r) => (startOf n).map (·, r)
+    | _ => none
+  -- An answer is looked up by its offset, so a source with an offset under
+  -- two of them is not read.
+  let once := onceKeyed (steps.map (·.1)) && onceKeyed (arms.map (·.1)) && onceKeyed (storage.map (·.1))
+  { storage, steps, arms
+    unread := (if once then [] else
+        [{ site := ((b.units.head?).map (·.1.site)).getD default, form := .unbuiltDeclaration }]) ++
+      found.flatMap fun
+        | .inl (n, none) | .inr (n, none) => missing n
+        | _ => [] }
 
 /-! ## Callees -/
 

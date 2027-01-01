@@ -3731,6 +3731,7 @@ public import Whitefoot.ReadProgram.Parallel.Defs
 public import Whitefoot.ReadProgram.Parallel
 public import Whitefoot.ReadProgram.Hosts
 public import Whitefoot.ReadProgram.StandardInterfaces
+public import Whitefoot.ReadProgram.StepIndex
 public import Whitefoot.ReadProgram.Reader
 public import Whitefoot.ReadProgram.BoundaryProof
 public import Whitefoot.ReadProgram.ReaderProof
