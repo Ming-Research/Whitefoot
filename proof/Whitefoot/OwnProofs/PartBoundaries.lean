@@ -370,7 +370,7 @@ theorem boundary : d.Boundary pre := by
     rw [holes] at old
     exact old
   · rcases sound.selected g (by rw [state]; exact mem) valid with
-      ⟨w, selected, ⟨keysLive, _⟩, fit, slots⟩ | ⟨held, frozen, ⟨keysLive, _⟩, fit⟩
+      ⟨w, selected, ⟨keysLive, _⟩, fit, slots⟩ | ⟨held, frozen, ⟨keysLive, _⟩, fit, _⟩
     · exact .inl ⟨w, selectedIn_iff.mpr ⟨selected.root, selected.places, selected.member, selected.selection,
         selected.existsAt, selected.valid, selected.typed, fit h.begins_nothing⟩,
         selected.2.1, selected.2.2, keysLive, slots⟩
