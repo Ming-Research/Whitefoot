@@ -11,7 +11,8 @@ a launch or retirement refer to the same pair as the whole turn. -/
 
 namespace Kernel.InOrder
 
-open Numbering DescribeProof
+open _root_.Kernel.InOrder.Numbering
+open DescribeProof
 
 variable {Ty : Type} (A : Realized (Started SiteCode) SourcePt Ty) (sizes : Extra)
   (last : Machine SourcePt) (xs : List (Machine SourcePt))
@@ -45,7 +46,7 @@ theorem history_turn (sub : v :: u :: ys <:+ last :: xs)
   have direct : stepAt (Program.mk A.code) (environment (ofExtra sizes) A.env) (view u) src =
       some (view v) → Turns A sizes edges u src v :=
     fun ok => .one ⟨u, v, ys, sub, .inl ⟨timed, rfl, rfl, ok⟩⟩
-  refine project_turn A sizes edges timed direct ?_
+  refine scheduled_turn A sizes edges timed direct ?_
   intro s eq live t found active ready empty
   subst src
   refine mode_turn A sizes edges before.path timed live found active ready empty
@@ -87,10 +88,62 @@ theorem history_passes (ex : Execution A.code A.env (last :: xs))
 
 #print axioms history_passes
 
+omit [DecidableEq Ty] in
+private theorem history_start (ex : Execution A.code A.env (last :: xs)) :
+    [Machine.start A.code] <:+ last :: xs := by
+  induction xs generalizing last with
+  | nil =>
+    have eq : last = Machine.start A.code := ex
+    rw [eq]
+    exact List.suffix_refl _
+  | cons u ys ih =>
+    exact (ih (execution_tail ex).2).trans (List.suffix_cons last _)
+
+omit [DecidableEq Ty] in
+/-- The base of a projected position occurs on the given history.
+A partial launch or retirement still belongs to the earlier boundary. -/
+theorem history_position (ex : Execution A.code A.env (last :: xs))
+    {b : Machine (Point SourcePt)} (path : (Q).Passes (Machine.start (Q).code) b) :
+    ∃ y zs, y :: zs <:+ last :: xs ∧
+      (b = view y ∨ (Inside A sizes y b ∧ base (ofExtra sizes) b = y)) := by
+  let pos := fun z => ∃ y zs, y :: zs <:+ last :: xs ∧
+    (z = view y ∨ (Inside A sizes y z ∧ base (ofExtra sizes) z = y))
+  have walk : ∀ {a z}, StepPath edges a z → pos a → pos z := by
+    intro a z h
+    induction h with
+    | refl => exact id
+    | step _ _ _ _ first _ ih =>
+      intro _
+      apply ih
+      obtain ⟨u, v, ys, sub, direct | ⟨t, piece⟩⟩ := first
+      · exact ⟨v, _, sub, .inl direct.2.2.1⟩
+      rcases piece.2.2.2.2.2.1 with eq | mid
+      · exact ⟨v, _, sub, .inl eq⟩
+      · exact ⟨u, ys, (List.suffix_cons v _).trans sub, .inr ⟨mid.inside A sizes, mid.from_⟩⟩
+  exact walk path ⟨_, [], history_start A last xs ex, .inl (project_start _ _ _).symm⟩
+
+theorem history_sound (ex : Execution A.code A.env (last :: xs))
+    (timed : TimedHistory A.code A.env sizes (last :: xs))
+    (checked : ∀ y zs, y :: zs <:+ last :: xs → MemberBoundary A sizes y) :
+    (Q).Sound := by
+  apply sound_of_positions (R := A) (extra := sizes) (last := last) (goes := edges)
+  · intro a src b edge
+    obtain ⟨u, v, _, _, direct | ⟨t, piece⟩⟩ := edge
+    · exact ⟨.honest direct.2.2.2, .inl ⟨v, direct.2.2.1⟩⟩
+    have h := piece_part A sizes last (goes := edges) a src b ⟨u, t, v, piece⟩
+    exact ⟨h.1, h.2.2⟩
+  · intro b path
+    obtain ⟨y, zs, sub, pos⟩ := history_position A sizes last xs ex path
+    have here := checked y zs sub
+    exact ⟨y, here.path, ObjectsMade.reaches_between xs last ex sub, here.rows,
+      history_passes A sizes last xs ex timed checked sub, pos⟩
+
+#print axioms history_position
+#print axioms history_sound
+
 /-- Checks still needed on the projected path. There is no choice
 of an unrelated transition relation in these obligations. -/
 structure HistoryChecks : Prop where
-  sound : (Q).Sound
   checks : (Q).Static
   constants : constantsHeld (Q).tc (Q).prog (Machine.start (Q).code).store = true
   rows : ∀ y, (Q).StrictlyBefore (view last) y → (Q).RealizesAt y
@@ -103,7 +156,8 @@ theorem history_reached (ex : Execution A.code A.env (last :: xs))
     (h : HistoryChecks A sizes last xs) :
     (Q).ReachedWith (fun _ => True) (view last) := by
   have path := history_passes A sizes last xs ex timed checked (List.suffix_refl _)
-  have arrived := SeqRun.Arrived.of_past h.checks ⟨h.sound, path⟩ h.constants h.rows h.links
+  have sound := history_sound A sizes last xs ex timed checked
+  have arrived := SeqRun.Arrived.of_past h.checks ⟨sound, path⟩ h.constants h.rows h.links
   exact arrived.source h.current trivial (fun _ _ _ _ _ _ => trivial)
 
 #print axioms history_reached

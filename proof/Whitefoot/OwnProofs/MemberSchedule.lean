@@ -85,7 +85,7 @@ local notation "S" => run R (ofExtra sizes) (order last) (scheduled)
 
 /-- Project one actual step. Only the running strand case needs
 a separate argument about the mode at this source. -/
-theorem project_turn {u v : Machine P} {src : StepSource}
+theorem scheduled_turn {u v : Machine P} {src : StepSource}
     (timed : Timed R.code R.env sizes u src v)
     (single : stepAt (Program.mk R.code) (environment (ofExtra sizes) R.env) (view u) src =
       some (view v) → Turns R sizes pieces u src v)
@@ -129,7 +129,7 @@ theorem simulate
         some (view v) → Turns R sizes (scheduled) u src v := by
       intro ok
       exact .one (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ok⟩)
-    refine project_turn R sizes (scheduled) timed single ?_
+    refine scheduled_turn R sizes (scheduled) timed single ?_
     intro s eq
     subst src
     exact modeStep u s v start timed finish
