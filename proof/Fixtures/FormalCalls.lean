@@ -248,10 +248,11 @@ fn run() -> result: u64 pure {
 }
 " "public fn probe(p: &u64, q: &u64) -> result: u64 writes(p) doc \"Asks.\";\n" "" "" ""
 
-#eval show IO Unit from do
+local instance : DecidableEq Ty := Ty.decEq
+
+private def checkHostWrites : IO Unit := do
   let .ok r := readParallel given hostWrites | throw (IO.userError "missing parallel reading")
-  letI : DecidableEq Ty := Ty.decEq
-  letI := r.built.typeSys
+  let _ := r.built.typeSys
   let [link] := r.outer.formals | throw (IO.userError "expected one formal call")
   let mut hits := []
   for c in r.outer.calls do
@@ -268,12 +269,14 @@ fn run() -> result: u64 pure {
     if bound then
       let missing := { formal with row := [] }
       let wrong := { formal with row := formal.row.drop 1 }
+      let aliased := site.args.take 1 ++ site.args.take 1
       unless site.callee == link.formal && site.targetName == link.target &&
           (actual.substRow site.args).map (·.arg) == [0] &&
           (formal.substRow site.args).map (·.arg) == [0, 1] &&
           !StateProof.SuppliedComparison.matchesAt r.calls.functions link.formal site &&
           !StateProof.SuppliedComparison.agrees actual missing site.args &&
-          !StateProof.SuppliedComparison.agrees actual wrong site.args do
+          !StateProof.SuppliedComparison.agrees actual wrong site.args &&
+          !StateProof.SuppliedComparison.coveredAt actual wrong aliased do
         throw (IO.userError "wrong target, missing write or wrong parameter ordinal")
     else
       unless site.callee == t.name && site.implementation.isNone do
@@ -281,5 +284,7 @@ fn run() -> result: u64 pure {
     hits := bound :: hits
   unless hits.length == 2 && hits.contains true && hits.contains false && r.unread.isEmpty do
     throw (IO.userError "expected both calls to the same host")
+
+#eval checkHostWrites
 
 end Kernel.ReadProgram.Fixtures
