@@ -621,6 +621,46 @@ def differences (what : String) (change : Ev Ty → List (Ev Ty)) : List String 
 #eval expectEq "swapped arguments" (differences "a call of two bindings" fun
   | .call f args ws dests t => [.call f args.reverse ws dests t]
   | e => [e]) ["f [1] 0: [accessesHeld, accessesMatch]"]
+/-! The list `g(a: move p.left), h(a: move q.right)` saves, calls and
+collects. Each control takes one thing from the wrong item or phase, and the
+row at the phase named must differ from its node. -/
+
+/-- Read the binding `y` wherever an event uses the binding `x`. -/
+private def usingOther (x y : String) : Ev Ty → Ev Ty
+  | .init z (.leaf (.use p s)) => .init z (.leaf (.use (other p) s))
+  | .ret ss r => .ret (ss.map fun
+      | .leaf (.use p s) => .leaf (.use (other p) s)
+      | v => v) r
+  | .call f args ws ds t => .call f (args.map fun
+      | .own (.use p s) => .own (.use (other p) s)
+      | a => a) ws ds t
+  | e => e
+where
+  other (p : RPlace Ty) : RPlace Ty := if p.root == .binding x then { p with root := .binding y } else p
+
+private def listDiffersAt (phase : Nat) (change : Ev Ty → Ev Ty) : Bool :=
+  (differences "two parts passed to successive calls" fun e => [change e]).any
+    (·.startsWith s!"f [0] {phase}: ")
+
+#guard (differences "two parts passed to successive calls" fun e => [e]).isEmpty
+-- the operand that the other call saved
+#guard listDiffersAt 21 (usingOther "#held0@[0]@[0]" "#held0@[1]@[0]")
+#guard listDiffersAt 23 (usingOther "#held0@[1]@[0]" "#held0@[0]@[0]")
+-- the result of the neighboring item, when it is delivered and when it is collected
+#guard listDiffersAt 21 fun
+  | .call f args ws ["#list0"] t => .call f args ws ["#list1"] t
+  | e => e
+#guard listDiffersAt 17 (usingOther "#list0" "#list1")
+-- a result claimed by the row that only saves
+#guard listDiffersAt 0 fun
+  | .init "#held0@[0]@[0]" v => .init "#list0" v
+  | e => e
+-- another field, of another type, saved as the operand
+#guard listDiffersAt 0 fun
+  | .init "#held0@[0]@[0]" (.leaf (.use p s)) =>
+    .init "#held0@[0]@[0]" (.leaf (.use { p with steps := [.field 1] } s))
+  | e => e
+
 -- a length taken from the type, which reads nothing of the array
 #eval expectEq "a length read on one side" (differences "the length of an owned array" fun
   | .init x (.leaf (.use p s)) =>
