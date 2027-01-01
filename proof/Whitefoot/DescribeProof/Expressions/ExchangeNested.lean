@@ -77,7 +77,7 @@ theorem offset_read (keys : rd.key = prm.key src)
 theorem offset_measure (keys : rd.key = prm.key src)
     (atoms : ∀ m < fuel, AtomWords Q r prm src act rd m) {b : Tree} {how : MeasureRead}
     (measure : measured? prm src (.node pr ps) = some (b, how))
-    (stored : (∃ z, how = .constant z) ∨ ∃ path, how = .word path)
+    (stored : ∃ path, how = .word path)
     (made : measureActs rd name depth (.node pr ps) b how = some as)
     (kids : a.kids = [.node pr ps]) (notBorrow : pr ≠ "borrow_expr")
     (walk : Walks (Q := Q) r s (withAtom prm src act rd.names (fuel + 1) a)
@@ -99,15 +99,11 @@ theorem offset_measure (keys : rd.key = prm.key src)
   refine observed ?_ ?_
   · cases root : q.root <;> cases ref : q.through <;>
       simp [PlaceAt.measuring, root, ref] at measuring <;> subst op <;> rfl
-  · rcases stored with ⟨_, rfl⟩ | ⟨_, rfl⟩
-    · refine nested keys atoms place_ ?_ ok
-      intro x u more ran
-      cases ran
-      rfl
-    · refine nested keys atoms place_ ?_ ok
-      intro x u more ran
-      obtain ⟨_, _, done⟩ := read_ran ran
-      cases done
-      rfl
+  · obtain ⟨_, rfl⟩ := stored
+    refine nested keys atoms place_ ?_ ok
+    intro x u more ran
+    obtain ⟨_, _, done⟩ := read_ran ran
+    cases done
+    rfl
 
 end Kernel.DescribeProof.ExchangeWords

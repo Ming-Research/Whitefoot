@@ -110,11 +110,11 @@ theorem saved_target_of_holder (laws : StateLaws σ) {S T : State σ} {v w : SVa
 abbrev markedAt (st : State σ) (ver : String) (b : ArrivalAt σ) : ArrivalAt σ :=
   { b with saved := some (ver, st.roots.map (·.1)) }
 
-theorem savedAfter_marked {st : State σ} {a b : ArrivalAt σ} {r ver : String} {p q : Place} {h : Option Held} {g : Held}
+theorem markKept_marked {st : State σ} {a b : ArrivalAt σ} {r ver : String} {p q : Place} {h : Option Held} {g : Held}
     (root : (r, ver) ∈ st.roots) (formal : st.formal? r = none) (at_ : a.place r = some q)
     (still : σ.refValid a.history q.root = true) (stored : a.store.get? q = some g)
-    (spared : g.spared p h.isNone = true) : savedAfter st a (markedAt st ver b) p h = true := by
-  unfold savedAfter
+    (spared : g.spared p h.isNone = true) : markKept st a (markedAt st ver b) p h = true := by
+  unfold markKept
   refine Bool.and_eq_true_iff.2 ⟨beq_self_eq_true _, List.any_eq_true.2 ⟨(r, ver), root, ?_⟩⟩
   simp [formal, at_, still, stored, spared]
 
@@ -135,9 +135,9 @@ theorem marked_run {st : State σ} {l : PlaceAt} {right fst : String} {act : Act
   have target := written v hv cover
   have memo := evalAll_supply v st batch fresh
   have saves : ∀ h : Option Held, WriteGives st (evalAll σ (v.supply batch) st) h (.value right) →
-      savedAfter st a (markedAt st ver b) p h = true := by
+      markKept st a (markedAt st ver b) p h = true := by
     intro h gives
-    refine savedAfter_marked root formal at_ still stored ?_
+    refine markKept_marked root formal at_ still stored ?_
     cases h with
     | none => exact nomatch (gives.2 : false = true)
     | some _ => exact spared

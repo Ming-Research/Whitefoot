@@ -167,7 +167,7 @@ theorem change_act (K : RowFacts R w permits src env start received m prior s f 
     refine ⟨p, h, by simp only [formalValid, none_, Option.all_none], at_.1, at_.2, put, ⟨entry, place, took,
       kept_constants put ?_⟩, attributed, write_apart K outside on placed hv cover rfl at_ rfl put attributed, typed, ?_,
       by simp only [leadsAlike, none_, Option.isNone_none, Bool.true_or], leaves,
-      savedAfter_none unmarked, fun _ => unmarked⟩
+      markKept_none unmarked, fun _ => unmarked⟩
     · rw [value_place placed own] at hp0
       cases hp0
       rw [root_]
@@ -194,7 +194,7 @@ theorem change_act (K : RowFacts R w permits src env start received m prior s f 
     refine ⟨t, p, h, listed, selected, only, .inl valid, goes, gives, put,
       ⟨entry, place, took, kept_constants put (constant rfl value)⟩, attributed,
       write_apart K outside on placed hv cover rfl at_ into put attributed, typed, ?_, resolves, leaves,
-      savedAfter_none unmarked, fun _ => unmarked⟩
+      markKept_none unmarked, fun _ => unmarked⟩
     rw [event_of gives wrote]
     exact after
   | declare y root x ver =>

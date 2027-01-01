@@ -173,7 +173,7 @@ theorem aliveNumbers_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellForm
     (roots : ∀ r ver, (r, ver) ∈ T.roots → ((r, ver) ∈ S.roots ∧ r ≠ written) ∨
       (S.has ver = false ∧ (∃ old, (r, old) ∈ S.roots ∧ S.tyOf old = T.tyOf ver) ∧
         BoundWith σ T w (TracksEither T w b.store (Spared p A)) r ver))
-    (saved : savedAfter S a b p y = true) :
+    (saved : markKept S a b p y = true) :
     AliveNumbers T w b (Spared p A) := by
   refine aliveWith_put laws wS wT sub formals keeps took place cover same al types led put apart gone hist
     entries stay roots (fun _ => Inactive.either) ?_ saved

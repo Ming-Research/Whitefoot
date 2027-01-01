@@ -312,7 +312,7 @@ theorem SecondWrite.taken {s : Site σ} {st : State σ} {v : SValuation} {mid la
   obtain ⟨listed, selected⟩ := List.mem_filter.1 among
   refine ⟨t, s.q, some (.owned s.x), listed, selected, only, standing, address, write.saved, write.put,
     write.kept, attributed, apart, write.store, write.history, write.resolves, ?_,
-    savedAfter_none write.unmarked, nofun⟩
+    markKept_none write.unmarked, nofun⟩
   intro g same
   cases same
   exact ⟨s.ty, write.typed, write.value⟩

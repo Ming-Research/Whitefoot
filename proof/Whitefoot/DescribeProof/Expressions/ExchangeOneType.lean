@@ -82,7 +82,7 @@ theorem operand_same (places : PlacesStep) (forms : ReferencesForm) (entries : E
       exact exchange_no_set_borrow made
     obtain ⟨_, _, _, _, map, types, rooted, back⟩ := row_typed_source h.accepts h.reads h.laws fn_ edge.on listed
     exact ranged_same places forms entries selections h free reach ready found plain given listed map types rooted
-      back atom mem origin refers single measure descriptor key kids scope quiet range borrows formed gives
+      back atom mem origin refers single measure descriptor key kids scope (RunStart.of_place made kids quiet) range borrows formed gives
       through edge placed taken begins holds covers is_ there live type tables roots rootsLast tags left at_
 
 namespace ExchangeSite

@@ -121,7 +121,8 @@ private theorem range_slots (laws : StateLaws σ) {S : State σ} (w : WF S) {nam
   obtain ⟨v, batch, holds, covers, fresh, taken, output⟩ := from_
   obtain ⟨_, ver, _, _, _, _, _, _, hr, _⟩ := rangeAt_parts taken.2.2.1
   have node : (⟨name, .val (.ref [⟨[], root, ver, path.canonical S.canon,
-      (Capture.interval mode lo hi parent).canonical S.canon, S.projectionOf root, none, false, false⟩]), ty⟩ :
+      (Capture.interval mode lo hi parent).canonical S.canon, S.projectionOf root, none, false, false,
+      (S.formal? root).isNone⟩]), ty⟩ :
         SNode σ) ∈ (S.perform (.formRange name len root path ty (.interval mode lo hi parent) e)).nodes := by
     show _ ∈ (S.formRange name len root path ty (.interval mode lo hi parent) (S.canonTerm e)).nodes
     unfold State.formRange

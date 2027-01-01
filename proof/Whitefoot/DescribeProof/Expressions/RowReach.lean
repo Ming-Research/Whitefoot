@@ -559,12 +559,23 @@ theorem RunOf.reached {base run : Held} (of : RunOf base run) {path : SPath} {a 
     rfl
   · exact .inr ⟨b₁, es₁, js, i, tail, e, rel, rfl, rfl, sub e mem, rfl, long⟩
 
-/-- The steps after a range step over a base. -/
-theorem range_reach (key : ∀ s, rd.key s = prm.key source s) {name : String} {x lo hi : Tree} (range : RunStep x lo hi)
+/-- What follows a range step of a place: ordinary steps, or steps to an element and then
+another range step. The path is that of all the ordinary steps, one after the other. -/
+inductive RunTail (rd : ActReads σ) : List Tree → SPath → Prop where
+  | last {name : String} {fuel j : Nat} {steps : List Tree} {acts : List (Act σ)} {path : SPath}
+      (gives : stepsActs rd name fuel j steps = some (acts, path)) : RunTail rd steps path
+  | more {name nlo nhi l h : String} {fuel fl fu j : Nat} {i x lo hi : Tree} {mid rest : List Tree}
+      {acts ls us : List (Act σ)} {path back : SPath}
+      (gives : stepsActs rd name fuel j (i :: mid) = some (acts, path)) (range : RunStep x lo hi)
+      (lower : atomActs rd nlo fl lo = some (ls, l)) (upper : atomActs rd nhi fu hi = some (us, h))
+      (tail : RunTail rd rest back) : RunTail rd ((i :: mid) ++ x :: rest) (path ++ back)
+
+/-- The ordinary steps after a range step over a base. -/
+private theorem range_once (key : ∀ s, rd.key s = prm.key source s) {name : String} {x lo hi : Tree} (range : RunStep x lo hi)
     {steps : List Tree} {fuel fuel' j : Nat} {base : Held} {acts : List (Act σ)} {path : SPath} {s t : Store}
     {es : List RowEvent} {q : KeyedPlace} (gives : stepsActs rd name fuel' j steps = some (acts, path))
     (walk : Walks (Q := Q) r s (withRangeStep prm source act names fuel base x steps) (.gives t es q)) :
-    Reached base path q.place := by
+    path ≠ [] ∧ Reached base path q.place := by
   cases fuel with
   | zero => exact (no_stop walk fun k => withRangeStep_zero base x steps k).elim
   | succ fuel =>
@@ -594,13 +605,36 @@ theorem range_reach (key : ∀ s, rd.key s = prm.key source s) {name : String} {
   obtain ⟨s₃, made, es₃, of, walk⟩ := run_parts (V := fun run => withElement prm source act names fuel run steps)
     (fun run => ends_element fuel run steps) walk
   obtain ⟨b, ps, ks, i, tail, e, is, split, mem, rel, at_, long⟩ := element_reach key gives walk
-  exact of.reached is split mem at_ long
+  exact ⟨by rw [split]; exact List.cons_ne_nil _ _, of.reached is split mem at_ long⟩
 
-/-- The steps below what a binding's reference holds, with one range step among them. -/
-theorem referent_reach (key : ∀ s, rd.key s = prm.key source s) {name name' : String} {x lo hi : Tree}
-    (range : RunStep x lo hi) {above rest : List Tree} {fuel fuel₁ fuel₂ j j' : Nat} {h : Held} {as bs : List (Act σ)}
+/-- The steps after a range step over a base, with any number of range steps among them. -/
+theorem range_reach (key : ∀ s, rd.key s = prm.key source s) {x lo hi : Tree} (range : RunStep x lo hi)
+    {steps : List Tree} {fuel : Nat} {base : Held} {path : SPath} {s t : Store} {es : List RowEvent} {q : KeyedPlace}
+    (tail : RunTail rd steps path)
+    (walk : Walks (Q := Q) r s (withRangeStep prm source act names fuel base x steps) (.gives t es q)) :
+    Reached base path q.place := by
+  induction tail generalizing x lo hi fuel base s t es q with
+  | last gives => exact (range_once key range gives walk).2
+  | @more _ _ _ _ _ _ _ _ _ i x' _ _ mid rest _ _ _ path back gives range' _ _ _ ih =>
+    have form : (withRangeStep prm source act names fuel base x ((i :: mid) ++ x' :: rest) :
+        (KeyedPlace → Row Q) → Row Q) = fun k => withRangeStep prm source act names fuel base x (i :: mid) fun q =>
+          withRangeStep prm source act names (fuel - 1 - mid.length - 1 - 1) q.borrowed x' rest k :=
+      funext fun k => withRangeStep_next range range' i mid rest (steps_shapes gives) fuel base k
+    rw [form] at walk
+    have ends : ∀ n h y ys, Ends (P := Q) r (withRangeStep prm source act names n h y ys) := fun n h y ys =>
+      ends_of_upTo placeMark_names fun k =>
+        (UpTo.operands.operands prm source act names n).2.2.2.2.1 h y ys k _ fun h => UpTo.here h
+    obtain ⟨_, _, m, _, one, two⟩ := walk_parts
+      (V := fun q k => withRangeStep prm source act names (fuel - 1 - mid.length - 1 - 1) q.borrowed x' rest k)
+      (ends _ _ _ _) (fun _ => ends _ _ _ _) walk
+    obtain ⟨some_, first⟩ := range_once key range gives one
+    exact first.append (ks := m.keys) (ih range' two) (.inr some_)
+
+/-- The steps below what a binding's reference holds, with range steps among them. -/
+theorem referent_reach (key : ∀ s, rd.key s = prm.key source s) {name : String} {x lo hi : Tree}
+    (range : RunStep x lo hi) {above rest : List Tree} {fuel fuel₁ j : Nat} {h : Held} {as : List (Act σ)}
     {front back : SPath} {s t : Store} {es : List RowEvent} {q : KeyedPlace}
-    (first : stepsActs rd name fuel₁ j above = some (as, front)) (second : stepsActs rd name' fuel₂ j' rest = some (bs, back))
+    (first : stepsActs rd name fuel₁ j above = some (as, front)) (second : RunTail rd rest back)
     (walk : Walks (Q := Q) r s (afterReferent prm source act names fuel (above ++ x :: rest) h) (.gives t es q)) :
     Reached h (front ++ back) q.place := by
   have each : ∀ s ∈ above, TakenStep s := steps_shapes first

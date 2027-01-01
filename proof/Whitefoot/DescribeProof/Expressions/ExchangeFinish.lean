@@ -7,6 +7,7 @@ public import Whitefoot.DescribeProof.Expressions.FoundBefore
 public import Whitefoot.DescribeProof.Expressions.ExchangeRecords
 public import Whitefoot.DescribeProof.Expressions.ExchangeReads
 public import Whitefoot.DescribeProof.Expressions.RowReads
+public import Whitefoot.DescribeProof.Expressions.StaysFound
 public import Whitefoot.DescribeProof.Expressions.Walking
 public import Whitefoot.DescribeProof.Forms.Evaluating
 public import Whitefoot.DescribeProof.Forms.Names
@@ -142,7 +143,7 @@ theorem exchange_resolved {σ : StateSetting} (laws : StateLaws σ) (e : Exchang
   · refine .inl (exchange_temporary_write (b := b) wf e.writeLeft captured.right value ?_ temp write memo).2
     obtain ⟨_, shape, _⟩ := selected_below sel
     rcases shape with ⟨_, rfl⟩ | ⟨_, _, _, rfl, _⟩ <;> rfl
-  · have carry : DescribeProof.Carried e.read (e.read.perform e.put) v z :=
+  · have carry : FormsProof.Carried e.read (e.read.perform e.put) v z :=
       ⟨wf, write.wf.wellFormed, write.rooted.adds, write.rooted.known, fun _ _ => by rw [write.rooted.canon],
         fun _ _ => by rw [memo], took, places⟩
     exact .inr (saved_target_of_holder laws carry write.rooted.canon alive.plain mem value type refers

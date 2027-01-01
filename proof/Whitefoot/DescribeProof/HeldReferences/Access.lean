@@ -397,23 +397,19 @@ def PartOrdinary (S : State σ) (ref : String) (path : SPath) : Prop :=
     (t.capture.isRun && ((S.tyOf (S.canon ref)).bind σ.referent).any fun ty =>
       σ.entriesLength ty (path.canonical S.canon)) = false
 
-/-- A part that is no length of selected entries, of a reference that may not name one, is
-formed where a write through the reference would be. -/
-theorem readPlace_through {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath}
-    {p : Place} (canon : st.canon (st.canon ref) = st.canon ref) (writable : t.writable = true)
-    (part : (t.capture.isRun && ((st.tyOf (st.canon ref)).bind σ.referent).any fun ty =>
-      σ.entriesLength ty (path.canonical st.canon)) = false) (starts : t.capture.isRun = true → path ≠ [])
+/-- A part of a run that is no length of selected entries is formed where a write through the
+run would be, whatever lengths the run's target may name. -/
+theorem readPlace_run {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath}
+    {p : Place} (canon : st.canon (st.canon ref) = st.canon ref) (run : t.capture.isRun = true)
+    (part : (((st.tyOf (st.canon ref)).bind σ.referent).any fun ty =>
+      σ.entriesLength ty (path.canonical st.canon)) = false) (starts : path ≠ [])
     (h : throughReadPlace σ st v s ref t path = some p) : throughPlace σ st v s ref t path = some p := by
   unfold throughReadPlace at h
   rcases orElse_cases h with h | h
   · exact h
   exfalso
   dsimp only at h
-  obtain ⟨_, may, h⟩ := Option.bind_eq_some_iff.1 h
-  have may : (t.capture.isRun || !t.writable) = true := of_guard_some may
-  have run : t.capture.isRun = true := by
-    rw [writable] at may
-    simpa using may
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
@@ -427,7 +423,6 @@ theorem readPlace_through {st : State σ} {v : SValuation} {s : Store} {ref : St
       cases run
     | _ => exact ⟨rfl, rfl⟩
   rw [whole.1, whole.2, List.nil_append] at number
-  rw [run, Bool.true_and] at part
   have none_ := fun rootTy version => number_none (σ := σ) (rootTy := rootTy) (version := version) (src := st.rangeSource t.root (st.canon ref)) (base := v.place t.root)
     (parent := (st.rangeSource t.root (st.canon ref)).projection.bind (contentIn (evalAll σ v st)))
     (capture := contentIn (evalAll σ v st) (st.rangeSource t.root (st.canon ref)).ref)
@@ -437,8 +432,27 @@ theorem readPlace_through {st : State σ} {v : SValuation} {s : Store} {ref : St
         σ.entriesLength ty (path.canonical st.canon)) = false
       rw [canon]
       exact part)
-    (Bool.eq_false_iff.2 fun empty => starts run (canonical_nil (List.isEmpty_iff.1 empty)))
+    (Bool.eq_false_iff.2 fun empty => starts (canonical_nil (List.isEmpty_iff.1 empty)))
   exact nomatch number.symm.trans (none_ _ _)
+
+/-- A part that is no length of selected entries, of a reference that may not name one, is
+formed where a write through the reference would be. -/
+theorem readPlace_through {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath}
+    {p : Place} (canon : st.canon (st.canon ref) = st.canon ref) (writable : t.writable = true)
+    (part : (t.capture.isRun && ((st.tyOf (st.canon ref)).bind σ.referent).any fun ty =>
+      σ.entriesLength ty (path.canonical st.canon)) = false) (starts : t.capture.isRun = true → path ≠ [])
+    (h : throughReadPlace σ st v s ref t path = some p) : throughPlace σ st v s ref t path = some p := by
+  cases run : t.capture.isRun with
+  | true =>
+    rw [run, Bool.true_and] at part
+    exact readPlace_run canon run part (starts run) h
+  | false =>
+    unfold throughReadPlace at h
+    rcases orElse_cases h with h | h
+    · exact h
+    obtain ⟨_, may, _⟩ := Option.bind_eq_some_iff.1 h
+    have may : (t.capture.isRun || !t.writable) = true := of_guard_some may
+    simp [run, writable] at may
 
 /-- The place a write through a reference is at is one steps of types lead to. -/
 theorem through_led (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {v : SValuation} {a : ArrivalAt σ}

@@ -93,7 +93,7 @@ theorem typed_put (laws : StateLaws σ) {S T : State σ} (wf : S.WellFormed = tr
     obtain ⟨_, z, eq, _⟩ := length_word laws mark other hit
     obtain ⟨rfl, rfl⟩ := Held.ref.inj eq
     have beside := (counted tg (by rw [one]; exact List.mem_cons_self)).2 z rfl
-    refine (sel.put (w := z) laws al.aligned led put gone kept (table_apart (w := z) spared (beside p tp led)) ?_).2
+    refine (sel.put (w := z) laws al.aligned led put spared (table_apart (w := z) spared (beside p tp led)) ?_).2
     intro other same ne
     exact (ne (counted other (by rw [same]; exact List.mem_cons_self)).1.1).elim
   · exact new h t ty

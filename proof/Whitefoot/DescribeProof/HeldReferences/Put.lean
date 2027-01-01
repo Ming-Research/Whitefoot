@@ -179,11 +179,11 @@ theorem valid_beside {S : State σ} {a b : ArrivalAt σ} {written r ver : String
   exact ⟨was, spares_of_event gone kept⟩
 
 /-- What a write saves of a reference is of an ordinary binding, valid before the write. -/
-theorem savedAfter_source {st : State σ} {a b : ArrivalAt σ} {p : Place} {h : Option Held} {x : String}
-    {rs : List String} (after : savedAfter st a b p h = true) (eq : b.saved = some (x, rs)) :
+theorem markKept_source {st : State σ} {a b : ArrivalAt σ} {p : Place} {h : Option Held} {x : String}
+    {rs : List String} (after : markKept st a b p h = true) (eq : b.saved = some (x, rs)) :
     rs = st.roots.map (·.1) ∧ ∃ r q g, (r, x) ∈ st.roots ∧ st.formal? r = none ∧ a.place r = some q ∧
       σ.refValid a.history q.root = true ∧ a.store.get? q = some g ∧ g.spared p h.isNone = true := by
-  unfold savedAfter at after
+  unfold markKept at after
   rw [eq, Option.all_some] at after
   obtain ⟨names, after⟩ := Bool.and_eq_true_iff.1 after
   refine ⟨eq_of_beq names, ?_⟩
@@ -212,7 +212,7 @@ theorem aliveWith_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed 
     (empty : ∀ ver, Inactive T w ver → after ver)
     (move : ∀ x, S.has x = true → (∀ h, contentIn (evalAll σ u S) x = some h → Spares p y (some h)) →
       before x → after x)
-    (saved : savedAfter S a b p y = true) :
+    (saved : markKept S a b p y = true) :
     AliveWith σ T w b (Spared p A) after := by
   obtain ⟨entry, places, _, _⟩ := same
   have ordinary := carried_put laws wS wT sub formals keeps took place entry types al.aligned led put
@@ -223,7 +223,7 @@ theorem aliveWith_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed 
   rotate_right
   · intro x rs eq
     obtain ⟨names, r, q, g, mem, formal, at_, still, held, spared⟩ :=
-      savedAfter_source saved eq
+      markKept_source saved eq
     refine ⟨fun r some_ => ?_, fun _ => ?_⟩
     · obtain ⟨z, here⟩ := Option.isSome_iff_exists.1 some_
       rw [names]
@@ -301,7 +301,7 @@ theorem alive_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed = tr
     (roots : ∀ r ver, (r, ver) ∈ T.roots → ((r, ver) ∈ S.roots ∧ r ≠ written) ∨
       (S.has ver = false ∧ (∃ old, (r, old) ∈ S.roots ∧ S.tyOf old = T.tyOf ver) ∧
         Bound σ T w b.store (Spared p A) r ver))
-    (saved : savedAfter S a b p y = true) :
+    (saved : markKept S a b p y = true) :
     Alive σ T w b (Spared p A) := by
   refine aliveWith_put laws wS wT sub formals keeps took place cover same al types led put apart gone hist
     entries stay roots (fun _ => Inactive.tracked) ?_ saved

@@ -411,7 +411,7 @@ theorem ExchangePrefix.origins (c : ExchangePrefix u) (know : FormalsApart.RunsK
   obtain ⟨⟨_,_,place⟩,valid,_⟩ := second.2 c.ref c.via
   obtain ⟨g,tr,ty,content,typed,refer,sel⟩ := HeldReferences.through_parts place
   have empty : c.T.holdersOf c.ref = [] := by
-    by_contra held
+    refine Classical.byContradiction fun held => ?_
     obtain ⟨⟨holder,k⟩,mem,_,loc,_,same⟩ :=
       heldReferenceValid_source (referenceValid_held valid held) held
     have stored := (sameHeld_eq same).trans content

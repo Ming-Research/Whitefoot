@@ -176,25 +176,20 @@ theorem operand_base {o p base : Tree} (atom : o.prod = "atom") (refers : referr
 
 end Rows
 
-/-- What an operand walks after the base of its run only takes words. -/
-theorem ranged_words {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting program)} {Q : Type}
+/-- What an operand walks from the base of a run to an element and on by ordinary steps only
+takes words. -/
+private theorem once_words {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting program)} {Q : Type}
     {r : StrandReach} {prm : RowParams} {src : Source} {act : ActId} (keys : rd.key = prm.key src)
-    (measures : rd.measure = measured? prm src) (plain : r.redirect = []) {run : RunBorrow}
-    (ends : RunStep run.step run.lo run.hi) {nlo nhi name lo hi : String} {fl fu fs j : Nat}
-    {ls us as : List (Act (R.setting program))} (lower : atomActs rd nlo fl run.lo = some (ls, lo))
-    (upper : atomActs rd nhi fu run.hi = some (us, hi)) {rest : List Tree} {path : SPath}
+    (measures : rd.measure = measured? prm src) (plain : r.redirect = []) {x l h : Tree}
+    (ends : RunStep x l h) {nlo nhi name lo hi : String} {fl fu fs j : Nat}
+    {ls us as : List (Act (R.setting program))} (lower : atomActs rd nlo fl l = some (ls, lo))
+    (upper : atomActs rd nhi fu h = some (us, hi)) {rest : List Tree} {path : SPath}
     (after : stepsActs rd name fs j rest = some (as, path)) {base : Held} {m : Nat} {s t : Store} {es : List RowEvent}
-    {q : KeyedPlace}
-    (walk : Walks (Q := Q) r s (fun k => withRanged prm src act rd.names run.step rest k (base, m)) (.gives t es q)) :
+    {q : KeyedPlace} (walk : Walks (Q := Q) r s (withRangeStep prm src act rd.names m base x rest) (.gives t es q)) :
     Emptied s t := by
-  have ok : execRow r (withRanged prm src act rd.names run.step rest (fun _ => .finish (.ret [])) (base, m)) s [] =
+  have ranged : execRow r (withRangeStep prm src act rd.names m base x rest (fun _ => .finish (.ret []))) s [] =
       .ok t ([] ++ es) (Control.ret (P := Q) []) := walk (fun _ => .finish (.ret [])) []
   have atoms := fun n => ExchangeWords.atoms (Q := Q) (r := r) (act := act) keys measures plain n
-  have ranged : execRow r (withRangeStep prm src act rd.names m base run.step rest (fun _ => .finish (.ret []))) s [] =
-      .ok t ([] ++ es) (Control.ret (P := Q) []) := by
-    cases base with
-    | owned _ => cases ok
-    | ref | range => exact ok
   cases m with
   | zero => rw [withRangeStep_zero, execRow] at ranged; cases ranged
   | succ m =>
@@ -208,6 +203,29 @@ theorem ranged_words {R : Reader} {program : SourceProgram} {rd : ActReads (R.se
       rw [execRow] at done
       cases done
       exact both.emptied.trans final.emptied
+
+/-- What an operand walks after the base of its first run only takes words. -/
+theorem ranged_words {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting program)} {Q : Type}
+    {r : StrandReach} {prm : RowParams} {src : Source} {act : ActId} (keys : rd.key = prm.key src)
+    (measures : rd.measure = measured? prm src) (plain : r.redirect = []) {x l h : Tree}
+    (ends : RunStep x l h) {nlo nhi lo hi : String} {fl fu : Nat}
+    {ls us : List (Act (R.setting program))} (lower : atomActs rd nlo fl l = some (ls, lo))
+    (upper : atomActs rd nhi fu h = some (us, hi)) {rest : List Tree} {path : SPath}
+    (after : RunTail rd rest path) {base : Held} {m : Nat} {s t : Store} {es : List RowEvent}
+    {q : KeyedPlace} (walk : Walks (Q := Q) r s (withRangeStep prm src act rd.names m base x rest) (.gives t es q)) :
+    Emptied s t := by
+  induction after generalizing x l h nlo nhi lo hi fl fu ls us base m s t es q with
+  | last gives => exact once_words keys measures plain ends lower upper gives walk
+  | @more _ _ _ _ _ _ _ _ _ i x' _ _ mid rest _ _ _ path back gives range' lower' upper' _ ih =>
+    have form : (withRangeStep prm src act rd.names m base x ((i :: mid) ++ x' :: rest) :
+        (KeyedPlace → Row Q) → Row Q) = fun k => withRangeStep prm src act rd.names m base x (i :: mid) fun q =>
+          withRangeStep prm src act rd.names (m - 1 - mid.length - 1 - 1) q.borrowed x' rest k :=
+      funext fun k => withRangeStep_next ends range' i mid rest (steps_shapes gives) m base k
+    rw [form] at walk
+    obtain ⟨_, _, _, _, one, two⟩ := walk_parts
+      (V := fun q k => withRangeStep prm src act rd.names (m - 1 - mid.length - 1 - 1) q.borrowed x' rest k)
+      (ends_range _ _ _ _) (fun _ => ends_range _ _ _ _) walk
+    exact (once_words keys measures plain ends lower upper gives one).trans (ih range' lower' upper' two)
 
 end RowReach
 

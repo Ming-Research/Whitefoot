@@ -271,14 +271,15 @@ theorem base_typed (types : TypesMatch sp tc ownType) (within : StepsWithin σ t
 /-- The same of an element of a run formed of what the reference refers to itself, or of
 a run it refers to. -/
 theorem element_same (types : TypesMatch sp tc ownType) (within : StepsWithin σ tc placeTy) (law : LawfulCells tc)
-    {w e : Store} {t el : σ.Ty} {h : Held} {i : String} {tail : SPath} {pl x : Place} {js : List Place}
+    {e : Store} {t el : σ.Ty} {h : Held} {i : String} {tail : SPath} {pl x : Place}
     (here : ∀ y ∈ h.typedPlaces t, y.1.covers pl = true → TypedHere σ tc ownType placeTy T e y.1 y.2)
     (row : Reached h (.index i :: tail) pl) (elem : σ.element t = some el)
-    (sel : selectedPlace σ w idx el (.ref x js) tail = some pl) : TypedHere σ tc ownType placeTy T e x el := by
-  obtain ⟨y, above, deep, typed⟩ := element_typed types within law here row elem
+    (over : x.covers pl = true) (deep : ∀ v, Same ownType placeTy el v → pl.path.length = x.path.length + size tail) :
+    TypedHere σ tc ownType placeTy T e x el := by
+  obtain ⟨y, above, deep', typed⟩ := element_typed types within law here row elem
   obtain ⟨v, same⟩ := typed.2
-  have deep' := selected_size types within same sel
-  obtain rfl : x = y := place_same (selected_over sel) above (by omega)
+  have deep := deep v same
+  obtain rfl : x = y := place_same over above (by omega)
   exact typed
 
 end SelectedTypes

@@ -919,14 +919,14 @@ def Held.spared (p : Place) (gone : Bool) (h : Held) : Bool :=
 /-- Whether what the arrival after a change of the store saves of a reference
 (`ArrivalAt.saved`) is of one that was valid before the change and that the change
 spares. -/
-def savedAfter {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (p : Place) (h : Option Held) : Bool :=
+def markKept {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (p : Place) (h : Option Held) : Bool :=
   a'.saved.all fun (x, rs) => rs == st.roots.map (·.1) && st.roots.any fun (r, ver) => ver == x &&
     (st.formal? r).isNone && (a.place r).any fun q => σ.refValid a.history q.root && (a.store.get? q).any (Held.spared p h.isNone)
 
 /-- An arrival that saves nothing makes no claim. -/
-theorem savedAfter_none {σ : StateSetting} {st : State σ} {a a' : ArrivalAt σ} {p : Place} {h : Option Held}
-    (none_ : a'.saved = none) : savedAfter st a a' p h = true := by
-  unfold savedAfter
+theorem markKept_none {σ : StateSetting} {st : State σ} {a a' : ArrivalAt σ} {p : Place} {h : Option Held}
+    (none_ : a'.saved = none) : markKept st a a' p h = true := by
+  unfold markKept
   rw [none_]
   rfl
 
@@ -1245,7 +1245,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       attributedWrite st a root p true = true ∧ PlaceApart st a root p ∧
       StoreTyped σ (st.perform (.write root place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true ∧
       leadsAlike σ st v a root place = true ∧ LeavesTyped σ (st.versionType root place) h ∧
-      savedAfter st a a' p h = true ∧ (w = .effect → a'.saved = none)
+      markKept st a a' p h = true ∧ (w = .effect → a'.saved = none)
   | .through ref place w ver =>
     ∃ t p h, t ∈ st.targetsOf st.nodes.length ref ∧ t.selected v (evalAll σ v st) = true ∧
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
@@ -1256,7 +1256,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       StoreTyped σ (st.perform (.through ref place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true ∧
       TemporaryResolves σ st v a ref ∧
       LeavesTyped σ (((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · place)) h ∧
-      savedAfter st a a' p h = true ∧ (w = .effect → a'.saved = none)
+      markKept st a a' p h = true ∧ (w = .effect → a'.saved = none)
   | .declare y root x ver =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧

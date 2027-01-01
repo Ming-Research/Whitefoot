@@ -71,7 +71,7 @@ theorem repeated_type_refused {σ : StateSetting} (a : ArrivalAt σ) (p : Place)
   intro S b taken
   obtain ⟨q, ⟨placed, _⟩, _, _, _, _, _, _, _, _, _, _, _, matching⟩ := taken
   have eq : p = q := Option.some.inj placed
-  have same : some t = some u := matching ("first", "v") List.mem_cons_self rfl (congrArg some eq)
+  have same : some t = some u := matching.1 ("first", "v") List.mem_cons_self rfl (congrArg some eq)
   exact different (Option.some.inj same)
 
 /-- The entries among the acts of an edge, each from the arrival the one before it

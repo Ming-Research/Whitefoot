@@ -53,6 +53,7 @@ private theorem known_through_type (hl : StateLaws σ)
       · obtain ⟨_, _, hp⟩ := Option.bind_eq_some_iff.1 hp
         obtain ⟨_, _, hp⟩ := Option.bind_eq_some_iff.1 hp
         obtain ⟨_, _, hp⟩ := Option.bind_eq_some_iff.1 hp
+        obtain ⟨_, _, hp⟩ := Option.bind_eq_some_iff.1 hp
         cases hp
         cases hr
       · cases steps with
@@ -87,7 +88,7 @@ private theorem known_through_type (hl : StateLaws σ)
 formed there would give a type even for this empty choice of type. -/
 private theorem range_no_type {run : RunBorrow} (range : runBorrow? p = some run) :
     PlaceTyped rd B p none := by
-  obtain ⟨s, o, lo, rest, d, hi, last, kids, found⟩ := run_parts range
+  obtain ⟨s, o, lo, rest, d, hi, last, kids, found⟩ := _root_.Kernel.DescribeProof.run_parts range
   have tail : hasNode s.kids "range_tail" = true := by
     rw [kids]
     exact List.any_eq_true.mpr ⟨.node "range_tail" [d, hi],
@@ -121,7 +122,7 @@ private theorem range_no_type {run : RunBorrow} (range : runBorrow? p = some run
         | cons b bs =>
           have end' : (b :: bs).getLast? = some s := by simpa using end_
           exact impossible below.2 end'
-  · intro x above sub more held path r path' ty t u shape _ _ _ _ _ steps offset
+  · intro x above sub more r path' ty t u shape _ _ _ _ _ steps offset
     exfalso
     rw [shape] at last
     cases more with
@@ -401,7 +402,7 @@ theorem exchange_reference {σ : StateSetting} {src : Source} {prm : RowParams} 
       unfold exchangedTy operandTy
       rw [bare]
       exact (congrArg (fun o => Option.bind o σ.referent) val).trans (target.trans last)
-  · intro _ above s rest _ _ _ _ _ _ _ kids _ range
+  · intro _ above s rest _ _ _ _ _ kids _ _ range
     have shape : [.node "psuffix" [wordLeaf "^"]] = above ++ s :: rest := (List.cons.inj kids).2
     cases above with
     | nil =>
@@ -463,23 +464,20 @@ theorem exchange_direct {σ : StateSetting} {src : Source} {prm : RowParams} {sp
       (below.written walk.atoms suffixes) ?_ last
     rw [nameTy_scope (m := noMove) (x := x.text) rfl]
     exact start
-  · intro x above s rest held path run path' ty t u hk no range reach named forms steps offset borrow refers last
+  · intro x above s rest run path' ty t u hk start reach range named forms steps offset borrow refers last
     obtain ⟨_, suffixes, shape, word⟩ := place_shape walk.atoms fit hk
     rw [walk.scope (not_held walk.atoms word)] at named
-    have front : ∀ a ∈ above, a.prod = "psuffix" := fun a ha => suffixes a (List.mem_append_left _ ha)
     have sub := suffixes s (List.mem_append_right _ List.mem_cons_self)
     have tail : ∀ a ∈ rest, a.prod = "psuffix" := fun a ha =>
       suffixes a (List.mem_append_right _ (List.mem_cons_of_mem _ ha))
     rw [is] at forms borrow
     obtain ⟨run', forms'⟩ := run_written (q' := "place") walk.atoms sub forms
     have prod := (written_prod walk.atoms p).trans is
-    refine srcTy.run x (above.map m.written) (m.written s) (rest.map m.written) held path run' path' ty t u
-      (by rw [shape, List.map_append] <;> rfl) ?_ ((range_written walk.atoms sub).trans range)
-      (reach.written walk.atoms front) named (by rw [prod]; exact forms') (StepsAs.written walk.atoms tail steps)
+    refine srcTy.run x (above.map m.written) (m.written s) (rest.map m.written) run' path' ty t u
+      (by rw [shape, List.map_append] <;> rfl) (start.written walk.atoms suffixes)
+      (reach.written walk.atoms fun a ha => suffixes a (List.mem_append_left _ ha))
+      ((range_written walk.atoms sub).trans range) named (by rw [prod]; exact forms') (StepsAs.written walk.atoms tail steps)
       offset ?_ refers last
-    · intro a ha
-      obtain ⟨z, hz, rfl⟩ := List.mem_map.1 ha
-      exact (range_written walk.atoms (front z hz)).trans (no z hz)
     · have formed : m.written (.node "place" (.node "pbase" [.leaf x] :: (above ++ [s]))) =
           .node "place" (.node "pbase" [.leaf x] :: (above.map m.written ++ [m.written s])) := by
         rw [written_node (p := "place") (by decide) (by decide), List.map_cons, written_base, List.map_append] <;> rfl

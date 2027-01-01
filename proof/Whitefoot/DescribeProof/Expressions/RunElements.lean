@@ -2,6 +2,8 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangeThrough
 public import Whitefoot.DescribeProof.Expressions.ReachedBase
+public import Whitefoot.DescribeProof.Expressions.ReadRoutes
+public import Whitefoot.DescribeProof.HeldReferences.KeptContent
 public import Whitefoot.DescribeProof.HeldReferences.TypedRuns
 
 /-!
@@ -87,20 +89,21 @@ theorem slot_size (types : TypesMatch sp tc ownType) (within : StepsWithin σ tc
 /-- The base of a run formed below a root the source knows has its type, where the row comes
 from the reference to a place below an element. -/
 theorem known_base (types : TypesMatch sp tc ownType) (within : StepsWithin σ tc placeTy) (law : LawfulCells tc)
-    {idx' : String → Option Int} {w w' e : Store} {top t u el : σ.Ty} {h source : Held} {front path tail : SPath}
-    {i : String} {b x pl : Place} {k : Nat} {js : List Place}
+    {w e : Store} {top t u el : σ.Ty} {h source : Held} {front path tail : SPath}
+    {i : String} {b x pl : Place} {k : Nat}
     (here : ∀ x ∈ h.typedPlaces t, x.1.covers pl = true → TypedHere σ tc ownType placeTy T e x.1 x.2)
     (row : RowReach.Reached h (path ++ .index i :: tail) pl) (some_ : path ≠ [])
     (sel : selectedPlace σ w idx top source (front ++ path) = some b) (fields : KnownReferents.Unindexed front)
     (type : pathTy σ top front = some t) (last : pathTy σ t path = some u) (elem : σ.element u = some el)
     (slot : x = b.below (σ.toRelSetting.slotPath u k))
-    (goes : selectedPlace σ w' idx' el (.ref x js) tail = some pl) (tags : TagsAbove w e b) :
+    (over : x.covers pl = true)
+    (deep : ∀ v, Same ownType placeTy el v → pl.path.length = x.path.length + size tail) (tags : TagsAbove w e b) :
     TypedHere σ tc ownType placeTy T e b u := by
   subst slot
   refine base_typed types within law here row some_ sel fields type last
-    (covers_through (below_covers _ _) (selected_over goes)) (fun v same => ?_) tags
+    (covers_through (below_covers _ _) over) (fun v same => ?_) tags
   obtain ⟨v', one⟩ := element_has types within same elem
-  have deep := selected_size types within one goes
+  have deep := deep v' one
   have two := slot_size types within same elem k
   show pl.path.length = b.path.length + (2 + size tail)
   simp only [Place.below, List.length_append, two] at deep
@@ -175,7 +178,7 @@ theorem formRange_given (laws : StateLaws σ) (wf : S.WellFormed = true) {name l
   obtain ⟨_, ver, _, _, _, _, _, _, hr, _⟩ := rangeAt_parts taken.2.2.1
   have node : (S.perform (.formRange name len root path t (.interval mode lo hi parent) e)).node? name =
       some ⟨name, .val (.ref [⟨[], root, ver, path.canonical S.canon, (Capture.interval mode lo hi parent).canonical S.canon,
-        S.projectionOf root, none, false, false⟩]), t⟩ := by
+        S.projectionOf root, none, false, false, (S.formal? root).isNone⟩]), t⟩ := by
     show (S.formRange name len root path t (.interval mode lo hi parent) (S.canonTerm e)).node? name = _
     unfold State.formRange
     rw [hr]
@@ -236,6 +239,216 @@ theorem formRange_elements {name len root lo hi : String} {path : SPath} {mode :
   · rw [ite_eq_right (show ¬ (path.canonical S.canon).isEmpty = true from
       fun e => empty (StateProof.canonical_nil (List.isEmpty_iff.1 e))), hty, Option.bind_some] at hb
     exact .inr ⟨empty, hb⟩
+
+/-- A part of a run is the place its path selects from the run, and the name given to the part
+refers to it. -/
+theorem refPart_of_run (laws : StateLaws σ) (wf : S.WellFormed = true) {name ref : String} {path : SPath}
+    {t tr : σ.Ty} (formed : (Act.refPart name ref path t : Act σ).formedIn S = true)
+    (run : RootTypes.HasRun S ref tr) (starts : State.startsAtOffset path = true)
+    (taken : ActTaken σ S v a c (.refPart name ref path t)) (output : ActOutput S (.refPart name ref path t) v w) :
+    let N := S.perform (.refPart name ref path t)
+    ∃ g target ub p, contentIn (evalAll σ v S) (S.canon ref) = some g ∧ σ.referent tr = some target ∧
+      σ.referent t = some ub ∧
+      selectedPlace σ a.store (contentIndex (evalAll σ v S)) target g (path.canonical S.canon) = some p ∧
+      pathTy σ target (path.canonical S.canon) = some ub ∧ N.has name = true ∧ N.canon name = name ∧
+      N.tyOf name = some t ∧ ∀ h, contentIn (evalAll σ w N) name = some h → ∃ ks, h = .ref p ks := by
+  have ok := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at ok
+  obtain ⟨⟨⟨⟨⟨fresh, isRef⟩, sub⟩, _⟩, _⟩, each⟩ := ok
+  obtain ⟨_, _, _, tg, p, one, place, _, _, _⟩ := id taken
+  have canon : S.canon (S.canon ref) = S.canon ref := canon_of_has wf (has_of_isVal isRef)
+  obtain ⟨typed, ts, ty', found, _, runs⟩ := run
+  have mem := (node?_mem found).1
+  have targets : S.targetsOf S.nodes.length ref = ts := ReadKey.targetsOf_node wf mem
+  have among : tg ∈ S.targetsOf S.nodes.length ref :=
+    (List.mem_filter.1 (show tg ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) by
+      rw [one]; exact List.mem_cons_self)).1
+  have isRun : tg.capture.isRun = true := runs tg (targets ▸ among)
+  obtain ⟨i, rest, rfl⟩ : ∃ i rest, path = .index i :: rest := by
+    cases path with
+    | nil => cases starts
+    | cons s rest =>
+      cases s with
+      | index i => exact ⟨i, rest, rfl⟩
+      | field | payload => cases starts
+  have part_ : (((S.tyOf (S.canon ref)).bind σ.referent).any fun ty =>
+      σ.entriesLength ty (SPath.canonical (.index i :: rest) S.canon)) = false := by
+    refine Bool.eq_false_iff.2 fun yes => ?_
+    obtain ⟨_, _, yes⟩ := (Option.any_eq_true _ _).1 yes
+    have e : (SStep.index (S.canon i) :: SPath.canonical rest S.canon : SPath) = [.field "len"] := (entries_path yes).1
+    cases e
+  have through := readPlace_run canon isRun part_ (List.cons_ne_nil _ _) place
+  obtain ⟨g, tr', target, content, typed', refers, sel⟩ := HeldReferences.through_parts through
+  obtain rfl : tr' = tr := Option.some.inj (typed'.symm.trans typed)
+  have formedOne := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 each tg among)).2
+  obtain ⟨raw, isRaw, placed⟩ := (Option.any_eq_true _ _).1 formedOne
+  unfold State.partTarget at isRaw
+  obtain ⟨ver, hr, eqRaw⟩ := Option.map_eq_some_iff.1 isRaw
+  obtain ⟨part, isPart⟩ : ∃ part, S.partTarget (S.canon ref) (SPath.canonical (.index i :: rest) S.canon) tg = some part := by
+    unfold State.partTarget
+    rw [hr]
+    exact ⟨_, rfl⟩
+  have changed : ∀ x ∈ S.targetsOf S.nodes.length ref, ∀ y,
+      S.partTarget (S.canon ref) (SPath.canonical (.index i :: rest) S.canon) x = some y →
+      y.selected v (evalAll σ v S) = x.selected v (evalAll σ v S) := by
+    intro x _ y e
+    unfold State.partTarget at e
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 e
+    split <;> rfl
+  have node : (⟨name, .val (.ref ((S.targetsOf S.nodes.length ref).filterMap
+      (S.partTarget (S.canon ref) (SPath.canonical (.index i :: rest) S.canon)))), t⟩ : SNode σ) ∈
+        (S.perform (.refPart name ref (.index i :: rest) t)).nodes := by
+    show _ ∈ (S.addValue name (.ref ((S.targetsOf S.nodes.length ref).filterMap
+      (S.partTarget (S.canon ref) (SPath.canonical (.index i :: rest) S.canon)))) t).nodes
+    rw [addValue_new_nodes _ _ _ _ (fresh_name fresh).new]
+    exact List.mem_cons_self
+  obtain ⟨q, well⟩ := perform_quiet laws (wellFormed_iff.1 wf) _ formed rfl
+  have has_ := has_of_mem node
+  have isVal : (S.perform (.refPart name ref (.index i :: rest) t)).isVal name = true :=
+    isVal_iff.2 ⟨_, _, node?_of_mem (wf_parts well.wellFormed).1 node, rfl⟩
+  have at_ := Writes.throughPlace_at through
+  have source : (S.tyOf (S.canon ref)).bind σ.referent = some target := by rw [typed', Option.bind_some, refers]
+  unfold State.partTarget at isPart
+  obtain ⟨ver', hr', eq⟩ := Option.map_eq_some_iff.1 isPart
+  obtain rfl := Option.some.inj (hr.symm.trans hr')
+  obtain ⟨ub, refersB, typedMore, holds⟩ : ∃ ub, σ.referent t = some ub ∧
+      pathTy σ target (SPath.canonical (.index i :: rest) S.canon) = some ub ∧
+      ∀ h, part.given σ v (evalAll σ v S) S.tyOf name = some h → ∃ ks, h = .ref p ks := by
+    cases cap : tg.capture with
+    | plain =>
+      rw [cap] at isRun
+      cases isRun
+    | element =>
+      rw [cap] at isRun
+      cases isRun
+    | _ =>
+      rw [cap] at eq eqRaw
+      dsimp only at eq eqRaw
+      subst eqRaw
+      obtain ⟨r, at_⟩ : ∃ r, rangeAddress σ S v (S.rangeSource tg.root (S.canon ref))
+          (SPath.canonical (.index i :: rest) S.canon) = some (p, r) := by
+        rcases at_ with ⟨plain, _⟩ | ⟨_, _, r, at_⟩
+        · rw [cap] at plain
+          simp at plain
+        · rw [cap] at at_
+          exact ⟨r, at_⟩
+      unfold State.placeFormed at placed
+      dsimp only at placed
+      rw [Bool.and_eq_true] at placed
+      have full := HeldReferences.element_typed placed.2 rfl source (selected_written laws sel)
+      obtain ⟨_, _, same⟩ := (Option.any_eq_true _ _).1 full
+      obtain ⟨ub, refersB, _⟩ := (Option.any_eq_true _ _).1 same
+      refine ⟨ub, refersB, ?_, fun h given => ?_⟩
+      · rw [RootTypes.pathTy_canonical]
+        exact any_typed laws full refersB
+      · subst eq
+        exact given_part (par := S.canon ref) (below := SPath.canonical (.index i :: rest) S.canon) (t := { tg with
+            ver := ver, capture := .element (S.canon ref) (SPath.canonical (.index i :: rest) S.canon),
+            projection := S.projectionOf tg.root, entriesLength := _ }) rfl rfl hr canon at_ given
+  refine ⟨g, target, ub, p, content, refers, refersB, sel, typedMore, has_, canon_of_has well.wellFormed has_,
+    tyOf_of_mem (wf_parts well.wellFormed).1 node, fun h content => holds h ?_⟩
+  refine given_of_node wf well.wellFormed q.adds.nodes node (output.2 name isVal).symm
+    (partTarget_ok (wellFormed_iff.1 wf) isRef sub) ?_ content
+  rw [filter_changed changed, one, List.filterMap_cons_some isPart]
+  rfl
+
+/-- A run taken of a reference to one place has slots of that place for its elements. -/
+theorem slice_of_place (laws : StateLaws σ) (wf : S.WellFormed = true) {name len ref lo hi : String} {mode : RangeMode}
+    {t t0 ub : σ.Ty} {e : Term} (formed : (Act.slice name len ref mode lo hi t e : Act σ).formedIn S = true)
+    (typed : S.tyOf (S.canon ref) = some t0) (refers : σ.referent t0 = some ub) {p : Place}
+    (content : ∀ h, contentIn (evalAll σ v S) (S.canon ref) = some h → ∃ ks, h = .ref p ks)
+    (taken : ActTaken σ S v a c (.slice name len ref mode lo hi t e))
+    (output : ActOutput S (.slice name len ref mode lo hi t e) v w) :
+    let N := S.perform (.slice name len ref mode lo hi t e)
+    ∃ el b es js, σ.element ub = some el ∧ (σ.referent t).bind σ.element = some el ∧
+      (∀ x ∈ es, ∃ k, x = p.below (σ.toRelSetting.slotPath ub k)) ∧ N.has name = true ∧ N.canon name = name ∧
+      ∀ h, contentIn (evalAll σ w N) name = some h → h = .range b es js := by
+  have ok := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := ok
+  have node : (S.perform (.slice name len ref mode lo hi t e)).node? name = some ⟨name, .val (.ref
+      ((S.targetsOf S.nodes.length ref).filterMap (S.sliceTarget (S.canon ref) mode (S.canon lo) (S.canon hi)))), t⟩ :=
+    RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
+  obtain ⟨_, _, sliced, slots⟩ := id taken
+  obtain ⟨tc, b, es, js, cells, run, own⟩ : ∃ tc b es js, σ.rangeCells = some tc ∧
+      runPartOf tc a.store ((S.tyOf (S.canon ref)).bind σ.referent) mode (contentIn (evalAll σ v S)) (S.canon ref)
+        (S.canon lo) (S.canon hi) = some (.range b es js) ∧ v.own name = some (.range b es js) := by
+    unfold sliceAt at sliced
+    dsimp only at sliced
+    split at sliced
+    · next target b es js _ run =>
+      obtain ⟨tc, cells, run⟩ := Option.bind_eq_some_iff.1 run
+      simp only [Bool.and_eq_true] at sliced
+      exact ⟨tc, b, es, js, cells, run, sameHeld_eq sliced.1.2⟩
+    · cases sliced
+  obtain ⟨b1, es1, js1, l, h1, eqRun, _, _, _, _, from_⟩ := runPartOf_parts laws cells run
+  obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj eqRun
+  have place : b.toPlace = p := by
+    rcases from_ with ⟨_, _, other, _⟩ | ⟨here, _⟩
+    · obtain ⟨_, eq⟩ := content _ other
+      cases eq
+    · obtain ⟨_, eq⟩ := content _ here
+      exact (Held.ref.inj eq).1
+  obtain ⟨⟨ty1, el, b2, es2, js2, eq1, elem0, elem, own', below⟩, _⟩ := slots fun _ _ _ eq => by
+    obtain ⟨_, eq⟩ := content _ eq
+    cases eq
+  obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (Option.some.inj (own.symm.trans own'))
+  rw [typed, Option.bind_some, refers] at eq1
+  obtain rfl := Option.some.inj eq1
+  refine ⟨el, b, es, js, elem0, elem, fun x mem => ?_, run_captured laws wf formed rfl output node (fun tg mem => ?_) own⟩
+  · rw [← place]
+    exact below x mem
+  · obtain ⟨_, _, eq⟩ := List.mem_filterMap.1 mem
+    unfold State.sliceTarget at eq
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 eq
+    rfl
+
+/-- A run formed of a part of another: the part is the place its path selects from the other
+run, and the new run's elements are slots of that place. Both names hold the same at the end. -/
+theorem run_below_run (laws : StateLaws σ) (wf : S.WellFormed = true) {inner base name len lo hi : String}
+    {path : SPath} {mode : RangeMode} {baseTy t tr : σ.Ty} {e : Term}
+    (good : S.actsFormed [.refPart base inner path baseTy, .slice name len base mode lo hi t e] = true)
+    (run : RootTypes.HasRun S inner tr) (starts : State.startsAtOffset path = true) {prior out : SValuation → Prop}
+    (taken : ActsTaken σ S [.refPart base inner path baseTy, .slice name len base mode lo hi t e] a c prior out)
+    (holds : out w) :
+    let N := S.applyAll [.refPart base inner path baseTy, .slice name len base mode lo hi t e]
+    ∃ idx r0 rs rks target ub el p b es js,
+      contentIn (evalAll σ w N) (S.canon inner) = some (.range r0 rs rks) ∧ S.has inner = true ∧
+      N.has (S.canon inner) = true ∧ σ.referent tr = some target ∧
+      selectedPlace σ a.store idx target (.range r0 rs rks) (path.canonical S.canon) = some p ∧
+      pathTy σ target (path.canonical S.canon) = some ub ∧ σ.element ub = some el ∧
+      (σ.referent t).bind σ.element = some el ∧ (∀ x ∈ es, ∃ k, x = p.below (σ.toRelSetting.slotPath ub k)) ∧
+      N.has name = true ∧ N.canon name = name ∧
+      ∀ h, contentIn (evalAll σ w N) name = some h → h = .range b es js := by
+  obtain ⟨formedA, rest⟩ := Bool.and_eq_true_iff.1 good
+  have formedB := (Bool.and_eq_true_iff.1 rest).1
+  obtain ⟨c1, mid, one, two⟩ := taken_split [.refPart base inner path baseTy] taken
+  obtain ⟨u, batchB, before, _, freshB, stepB, outB⟩ := from_one two w holds
+  obtain ⟨v0, batchA, _, _, _, stepA, outA⟩ := from_one one u before
+  have addsA := perform_addsWF laws (wellFormed_iff.1 wf) _ formedA
+  have wfA : (S.perform (.refPart base inner path baseTy)).WellFormed = true := wellFormed_iff.2 addsA.2
+  have addsB := perform_addsWF laws addsA.2 _ formedB
+  have hasInner : S.has inner = true := by
+    obtain ⟨_, _, _, node, _⟩ := run
+    exact has_of_mem (node?_mem node).1
+  have hasC : S.has (S.canon inner) = true := by
+    rw [canon_of_has wf hasInner]
+    exact hasInner
+  have hasN := has_of_sub addsA.1.nodes hasC
+  obtain ⟨g, target, ub, p, content, refers, refersB, sel, leads, _, canonB, typedB, only⟩ :=
+    refPart_of_run laws wf formedA run starts stepA outA
+  obtain ⟨r0, rs, rks, rfl⟩ := run_content wf run content
+  obtain ⟨el, b, es, js, elem, elemT, slots, has_, canon_, last⟩ :=
+    slice_of_place laws wfA formedB (t0 := baseTy) (by rw [canonB]; exact typedB) refersB (p := p) (fun h here => by
+      have here : contentIn (evalAll σ (u.supply batchB) (S.perform (.refPart base inner path baseTy)))
+        ((S.perform (.refPart base inner path baseTy)).canon base) = some h := here
+      rw [canonB, evalAll_supply u _ batchB freshB] at here
+      exact only h here) stepB outB
+  refine ⟨_, r0, rs, rks, target, ub, el, p, b, es, js, ?_, hasInner, has_of_sub addsB.1.nodes hasN, refers, sel, leads,
+    elem, elemT, slots, has_, canon_, last⟩
+  refine (content_kept wfA (wellFormed_iff.2 addsB.2) addsB.1.nodes outB.1 hasN).trans ?_
+  refine (congrArg (fun memo => contentIn memo (S.canon inner)) (evalAll_supply u _ batchB freshB)).trans ?_
+  exact (content_kept wf wfA addsA.1.nodes outA.1 hasC).trans content
 
 end Formed
 

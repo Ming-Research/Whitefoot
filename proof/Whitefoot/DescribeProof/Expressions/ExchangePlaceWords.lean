@@ -89,6 +89,96 @@ private theorem keep_step {front rest xs suffix : List Tree} {step : Tree}
       exact ⟨ys, by rw [left, right.1], right.2⟩
   · exact (outside (by rw [right]; simp)).elim
 
+/-- Both endpoints and the element walk that follow a run's base. -/
+private theorem selected (keys : rd.key = prm.key src) (atoms : ∀ m < n, AtomWords Q r prm src act rd m)
+    {left : Nat} (le : left ≤ n) {name : String} {depth : Nat} {run : RunBorrow} {e : Tree}
+    {bs ls us form : List (Act (R.setting program))} {q : PlaceAt} {lo hi : String}
+    {ty : (R.setting program).Ty} {made : RunSource}
+    (parts : RunActsOf rd name depth run e bs q ls lo us hi ty made form)
+    (ends : RunStep run.step run.lo run.hi) {below : String} {f i : Nat} {rest : List Tree}
+    {as : List (Act (R.setting program))} {path : SPath}
+    (gives : stepsActs rd below f i rest = some (as, path)) {h : Held} {k : KeyedPlace → Row Q}
+    (ok : execRow r (withRangeStep prm src act rd.names left h run.step rest k) s acc = .ok t evs c) :
+    ReachedAt act (((ls ++ us) ++ form) ++ as) r s t evs c k := by
+  cases left with
+  | zero => rw [withRangeStep_zero, execRow] at ok; cases ok
+  | succ left =>
+    rw [withRangeStep_ends ends] at ok
+    unfold withEnds at ok
+    obtain ⟨v, chosen, _, both, last⟩ := endpoints (atoms left (by omega)) parts.lower parts.upper ok
+    cases left with
+    | zero => rw [withElement_zero, execRow] at last; cases last
+    | succ left =>
+      obtain ⟨w, result, events, final, done⟩ := element keys (fun m hm => atoms m (by omega)) gives last
+      exact ⟨w, result, events, (both.append (forming parts.forms)).append final, done⟩
+
+/-- The step a borrowed run ends in and the steps of its base. -/
+private theorem run_shape {pr : String} {x : Tok} {above : List Tree} {step : Tree} {run : RunBorrow}
+    (borrows : runBorrow? (.node pr ((.node "pbase" [.leaf x] :: above) ++ [step])) = some run) :
+    step = run.step ∧ RunStep run.step run.lo run.hi ∧ run.base.kids = .node "pbase" [.leaf x] :: above := by
+  obtain ⟨lastIs, ends, base_, _⟩ := run_borrow_parts borrows
+  refine ⟨?_, ends, ?_⟩
+  · have last : (Tree.node pr ((.node "pbase" [.leaf x] :: above) ++ [step])).kids.getLast? = some step :=
+      List.getLast?_concat
+    exact Option.some.inj (last.symm.trans lastIs)
+  · rw [base_]
+    exact List.dropLast_concat
+
+/-- The walk up to a range accounts for the acts of the place before
+it. An earlier range in that place selects an element, whose walk ends
+at the later one. -/
+private theorem before_range (keys : rd.key = prm.key src) (atoms : ∀ m < n, AtomWords Q r prm src act rd m)
+    {fuel : Nat} (le : fuel ≤ n) {depth : Nat} {name : String} {p : Tree} {at_ : PlaceAt}
+    {acts : List (Act (R.setting program))} (found : placeActs rd name depth p = some (acts, at_))
+    {x : Tok} {root : String} {above : List Tree} (kids : p.kids = .node "pbase" [.leaf x] :: above)
+    (scope : List.lookup x.text rd.names = some root) {step lo hi : Tree} (ends : RunStep step lo hi)
+    (range : hasNode step.kids "range_tail" = true) {pr : String} {tail : List Tree}
+    (start : RootTypes.RunStart pr x above step tail) {rest : List Tree} {k : KeyedPlace → Row Q}
+    {s t : Store} {acc evs : List RowEvent} {c : Control Q}
+    (ok : execRow r (withSteps prm src act rd.names fuel { place := Place.binding act root }
+      (above ++ step :: rest) k) s acc = .ok t evs c) :
+    ∃ u h left more, left ≤ fuel ∧ ExchangeWords act s u acts ∧
+      execRow r (withRangeStep prm src act rd.names left h step rest k) u more = .ok t evs c := by
+  cases depth with
+  | zero => rw [placeActs] at found; cases found
+  | succ depth =>
+  have plain : BaseActs rd name root above acts at_ → ∃ u h left more, left ≤ fuel ∧
+      ExchangeWords act s u acts ∧
+        execRow r (withRangeStep prm src act rd.names left h step rest k) u more = .ok t evs c := by
+    intro simple
+    rw [withSteps_ranged simple.steps ends] at ok
+    obtain ⟨u, h, left, more, lt, initial, next⟩ := ExchangeWords.base keys atoms le simple ok
+    exact ⟨u, h, left, more, Nat.le_of_lt lt, initial, ranged (rd := rd) next⟩
+  obtain ⟨_, _, _, shape, here, ways⟩ := place_cases found
+  rw [kids] at shape
+  cases shape
+  cases scope.symm.trans here
+  rcases ways with ⟨fl, read, own, direct, _⟩ | ⟨a, b, mid, ys, is_, one, read, acts_, _, through, _⟩ |
+    ⟨front, first, more, run, as, made, bs, whole, initial, earlier, borrows, formed, gives, acts_, _⟩
+  · exact plain (.inl ⟨fl, read, own, direct⟩)
+  · exact plain (.inr ⟨a, b, mid, ys, _, is_, one, read, acts_, through⟩)
+  subst whole
+  subst acts_
+  have previous := RootTypes.RunStart.of_place found kids initial
+  have sub := start.index earlier range
+  cases depth with
+  | zero => rw [runActs] at formed; cases formed
+  | succ depth =>
+  obtain ⟨cs, q, ls, lo', us, hi', ty, form, parts, rfl⟩ := run_cases formed
+  obtain ⟨rfl, ends', baseKids⟩ := run_shape borrows
+  cases more with
+  | nil => cases sub
+  | cons i mid =>
+  rw [List.append_assoc, List.cons_append] at ok
+  obtain ⟨u, h, left, events, small, words, next⟩ :=
+    before_range keys atoms le parts.base baseKids scope ends' earlier previous ok
+  rw [withRangeStep_next ends' ends i mid rest (steps_shapes gives)] at next
+  obtain ⟨v, place, last, later, done⟩ := selected keys atoms (Nat.le_trans small le) parts ends' gives next
+  refine ⟨v, place.borrowed, left - 1 - mid.length - 1 - 1, last, by omega, ?_, done⟩
+  simpa only [List.append_assoc] using words.append later
+termination_by depth
+decreasing_by omega
+
 theorem place_prefix (keys : rd.key = prm.key src) (atoms : ∀ m < n, AtomWords Q r prm src act rd m)
     {fuel : Nat} (le : fuel ≤ n) {depth : Nat} {name : String} {p : Tree} {at_ : PlaceAt}
     {acts : List (Act (R.setting program))} (found : placeActs rd name depth p = some (acts, at_))
@@ -107,7 +197,7 @@ theorem place_prefix (keys : rd.key = prm.key src) (atoms : ∀ m < n, AtomWords
       (rest := path) (kids.symm.trans cut) (fun mem => (plainEnd _ mem).2 x rfl)
     rw [withPlace_steps shape scope] at ok
     rcases ways with ⟨fl, gives, _⟩ | ⟨tok, step, rest, as, rfl, one, gives, rfl, _⟩ |
-      ⟨above, step, rest, run, as, made, tail, rfl, plain, rangeStep, borrows, formed, gives, rfl, _⟩
+      ⟨above, step, rest, run, as, made, tail, rfl, initial, rangeStep, borrows, formed, gives, rfl, _⟩
     · rw [eq] at gives
       obtain ⟨a,b,_,q,f,i,rfl,g,h⟩ := split_steps gives
       exact ⟨a,b,q,f,i,rfl,h,steps keys atoms fuel le _ _ _ _ _ _ g _ _ _ _ ok⟩
@@ -115,6 +205,7 @@ theorem place_prefix (keys : rd.key = prm.key src) (atoms : ∀ m < n, AtomWords
         (fun mem => (plainEnd _ mem).2 tok one)
       obtain ⟨a,b,_,q,f,i,rfl,g,h⟩ := split_steps gives
       exact ⟨_,b,q,f,i,rfl,h,referent keys atoms le g one ok⟩
+    have start := RootTypes.RunStart.of_place found kids initial
     obtain ⟨more,rfl,rfl⟩ := keep_step eq (fun mem => by
       have no := (plainEnd _ mem).1
       rw [rangeStep] at no
@@ -125,47 +216,12 @@ theorem place_prefix (keys : rd.key = prm.key src) (atoms : ∀ m < n, AtomWords
     | zero => rw [runActs] at formed; cases formed
     | succ depth =>
       obtain ⟨bs, q, ls, lo, us, hi, ty, form, parts, rfl⟩ := run_cases formed
-      obtain ⟨lastIs, ends, base_, _⟩ := run_borrow_parts borrows
-      have eq : step = run.step := by
-        have last : (Tree.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step])).kids.getLast? = some step :=
-          List.getLast?_concat
-        exact Option.some.inj (last.symm.trans lastIs)
-      subst step
-      have baseKids : run.base.kids = .node "pbase" [.leaf x] :: above := by
-        rw [base_]
-        exact List.dropLast_concat
-      have simple : BaseActs rd (name ++ " run") root above bs q := by
-        have first := parts.base
-        cases depth with
-        | zero => rw [placeActs] at first; cases first
-        | succ depth =>
-          obtain ⟨_, _, _, shape, here, cases_⟩ := place_cases first
-          rw [baseKids] at shape
-          cases shape
-          cases scope.symm.trans here
-          rcases cases_ with ⟨fl, read, own, direct, _⟩ | ⟨a, b, mid, ys, is_, one, read, acts_, _, through, _⟩ |
-            ⟨above', step', rest', _, _, _, _, is_, _, range', _⟩
-          · exact .inl ⟨fl, read, own, direct⟩
-          · exact .inr ⟨a, b, mid, ys, _, is_, one, read, acts_, through⟩
-          · have no := plain step' (by rw [is_]; exact List.mem_append_right _ List.mem_cons_self)
-            rw [range'] at no
-            cases no
-      rw [withSteps_ranged simple.steps ends] at ok
-      obtain ⟨u, h, left, more, lt, initial, next⟩ := ExchangeWords.base keys atoms le simple ok
-      have range := ranged (rd := rd) next
-      cases left with
-      | zero => rw [withRangeStep_zero, execRow] at range; cases range
-      | succ left =>
-        rw [withRangeStep_ends ends] at range
-        unfold withEnds at range
-        obtain ⟨v, selected, _, both, last⟩ := endpoints (atoms left (by omega)) parts.lower parts.upper range
-        cases left with
-        | zero => rw [withElement_zero, execRow] at last; cases last
-        | succ left =>
-          obtain ⟨w, result, events, final, done⟩ := element keys (fun m hm => atoms m (by omega)) g last
-          refine ⟨w, result, events, ?_, done⟩
-          rw [List.append_assoc bs ls us]
-          exact ((initial.append both).append (forming parts.forms)).append final
+      obtain ⟨rfl, ends, baseKids⟩ := run_shape borrows
+      obtain ⟨u, h, left, events, small, words, next⟩ :=
+        before_range keys atoms le parts.base baseKids scope ends rangeStep start ok
+      obtain ⟨v, place, last, later, done⟩ := selected keys atoms (Nat.le_trans small le) parts ends g next
+      refine ⟨v, place, last, ?_, done⟩
+      simpa only [List.append_assoc] using words.append later
 
 theorem place_ran (keys : rd.key = prm.key src) (atoms : ∀ m < n, AtomWords Q r prm src act rd m)
     {fuel : Nat} (le : fuel ≤ n) {depth : Nat} {name : String} {p : Tree} {at_ : PlaceAt}

@@ -193,9 +193,9 @@ theorem operand_reached (keys : ∀ s, rd.key s = prm.key source s) {o p : Tree}
     (range : RunStep s lo hi) {b : String} (scope : List.lookup x.text names = some b) (direct : r.redirect = [])
     {fuel : Nat} {u u' : Store} {es : List RowEvent} {pl : Place} {ks : List Place}
     (walk : Walks (Q := Q) r u (withAtom prm source act names fuel o) (.gives u' es (.ref pl ks)))
-    {name name' : String} {fuel₁ fuel₂ j j' : Nat} {as bs : List (Act σ)} {front back : SPath}
+    {name : String} {fuel₁ j : Nat} {as : List (Act σ)} {front back : SPath}
     (above : stepsActs rd name fuel₁ j mid = some (as, front))
-    (after : stepsActs rd name' fuel₂ j' rest = some (bs, back)) :
+    (after : RunTail rd rest back) :
     ∃ h, u.get? (Place.binding act b) = some h ∧ Reached h (front ++ back) pl := by
   obtain ⟨left, form⟩ := operand_follows atom refers single key plain kids word (by simp) scope walk
   rw [form] at walk

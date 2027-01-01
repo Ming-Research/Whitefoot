@@ -221,7 +221,7 @@ theorem filled_with_numbers (covered : RunsCovered) (formed : AcceptedCodeFormed
     have resume := returning_empty_tags h covered formed free so.execution
     have returns := WithNumbers.return_points h covered formed free so.execution (.of_ways keeps) sources types valid
     exact WithNumbers.continuation_points know h.accepts types (.of_ways keeps) sources valid resume trace ended
-      into state taken ret entry (WithNumbers.standing_points h covered free so know waits types returns
+      into state taken ret entry (WithNumbers.standing_points h free so know waits types returns
         ⟨_, trace, .inl rfl⟩)
 
 /-- A surviving binding of the original capture, possibly distinct

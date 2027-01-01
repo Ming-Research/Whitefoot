@@ -247,9 +247,44 @@ theorem base_found (places : PlacesStep) (forms : ReferencesForm) (entries : Ent
 
 /-! ## The operand -/
 
-/-- An operand below a range step: the type of its path is the one chapter 7 has at its place,
-in a store of the row with the same types of roots and the same tags above the place. -/
-theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
+/-- Each element of a run that a path goes on through has the type of the run's elements. -/
+abbrev ElementsTyped {σ : StateSetting} {Ty : Type} (tc : TypeCells Ty) (ownType placeTy : σ.Ty → Option Ty)
+    (T : Root → Option σ.Ty) (last : Store) (target : σ.Ty) (path : SPath) (elems : List Place) (pl : Place) : Prop :=
+  ∃ el, σ.element target = some el ∧ ∀ i more y, path = .index i :: more → y ∈ elems → y.covers pl = true →
+    (∀ v, Same ownType placeTy el v → pl.path.length = y.path.length + size more) →
+      TypedHere σ tc ownType placeTy T last y el
+
+/-- Steps that begin with a subscript give a path that begins with an offset. -/
+private theorem offset_path {rest : List Tree} {path : SPath} (elem : rest.head?.any runElementStep = true)
+    (as_ : StepsAs rest path) : ∃ i more, path = .index i :: more := by
+  cases rest with
+  | nil => cases elem
+  | cons k mid =>
+    have elem : runElementStep k = true := elem
+    cases path with
+    | nil => cases as_
+    | cons st path =>
+      obtain ⟨sub, _⟩ := as_
+      unfold runElementStep at elem
+      split at elem
+      · next o a ks hk =>
+        have pair := Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 elem).1
+        have wild : wildStep k = some (.index "*") := by
+          have atom := eq_of_beq pair.2
+          cases a with
+          | leaf => simp [Tree.prod] at atom
+          | node => simp [wildStep, hk, pair.1]
+        cases st with
+        | index i => exact ⟨i, path, rfl⟩
+        | field | payload =>
+          have h := sub.2.2
+          simp only [wild] at h
+          cases h
+      · cases elem
+
+/-- The elements of a run whose base has no range step have the type of the run's elements. -/
+private theorem run_typed
+    (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
     (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
@@ -271,18 +306,16 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
     (kids : p.kids = .node "pbase" [.leaf x] :: (above ++ step :: rest)) (scope : List.lookup x.text rd.names = some r)
     (quiet : ∀ k ∈ above, hasNode k.kids "range_tail" = false) (range : hasNode step.kids "range_tail" = true)
     {run : RunBorrow} (borrows : runBorrow? (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step])) = some run)
-    {depth fs fuel : Nat} {as tail later : List (Act (R.setting src))} {made : RunSource}
+    {depth fuel : Nat} {as tail later : List (Act (R.setting src))} {made : RunSource}
     (formed : runActs rd name depth run (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step]))) =
-      some (as, made)) {z : PlaceAt} {nsteps : String} {j : Nat}
-    (gives : stepsActs rd nsteps fs j rest = some (tail, z.path)) (through : z.through = some name)
+      some (as, made)) {zp : SPath} (tails : RunTail rd rest zp) (tailEmpty : EmptiesAll rd.names tail)
     {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
     (edge : EdgeOf R src m prior s f ((as ++ tail) ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
     (taken : ActsTaken (R.setting src) st (as ++ tail) b c held out) {acc es : List RowEvent} {pl : Place}
     {ks : List Place} (begins : OperandBegins R src m s f strand rd.names fuel o acc es st b c.store (.ref pl ks))
     {v : SValuation} (holds : out v) (covers : CoversUnder (R.setting src) (st.applyAll (as ++ tail)) c v)
-    (is_ : z.Is (st.applyAll (as ++ tail)) c v pl) (there : c.store.placeExists pl = true)
-    (live : (c.store.root? pl.root).isSome = true) {ty : (R.setting src).Ty}
-    (type : PathTyped (st.applyAll (as ++ tail)) z ty) {placeTy : (R.setting src).Ty → Option R.BodyTy}
+    (there : c.store.placeExists pl = true) (live : (c.store.root? pl.root).isSome = true)
+    {placeTy : (R.setting src).Ty → Option R.BodyTy}
     (tables : PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf)
     {T : Root → Option (R.setting src).Ty} {last : Store} {want : R.BodyTy}
     (roots : ∀ u, KeepsComplete u b.store →
@@ -290,8 +323,13 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
     (rootsLast : WaysKept.RootsMatch placeTy ((w.realized src env start received).run.rootTy strand.frames last) T)
     (tags : ∀ u, KeepsComplete u b.store → TagsAbove u last pl) (left : ∀ u, Emptied u c.store → TagsAbove u last pl)
     (at_ : RowEdit.selectionPlaced (R.cells src) last
-      ((w.realized src env start received).run.rootTy strand.frames last) want (.one pl) = true) :
-    Same (R.ownType src) placeTy ty want := by
+      ((w.realized src env start received).run.rootTy strand.frames last) want (.one pl) = true)
+    {tr target : (R.setting src).Ty} {rb : RunBase} {elems rks : List Place}
+    (expr : rd.exprTy (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step]))) = some tr)
+    (refersT : (R.setting src).referent tr = some target)
+    (content : contentIn (evalAll (R.setting src) v (st.applyAll (as ++ tail)))
+      ((st.applyAll (as ++ tail)).canon name) = some (.range rb elems rks)) :
+    ElementsTyped (R.cells src) (R.ownType src) placeTy T last target zp elems pl := by
   subst back
   have fn_ := given.fn_
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some fn_
@@ -316,7 +354,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
     exact (origin.kid (u := .node "borrow_expr" [sign, .node "place" pks]) List.mem_cons_self).kid
       (u := .node "place" pks) (List.mem_cons_of_mem _ List.mem_cons_self)
   have typedRun := (walkedOn_steps given isPlace (WalkedOn.of_walked isPlace (.inl (seen.2 single).2) originP) kids).2
-    above step rest rfl quiet range
+    above step rest rfl range
   obtain ⟨lastIs, ends, base_, _⟩ := run_borrow_parts borrows
   have step_ : step = run.step := by
     have last : (Tree.node "place" ((.node "pbase" [.leaf x] :: above) ++ [step])).kids.getLast? = some step :=
@@ -330,14 +368,14 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
   have baseOrigin := (origin_run (origin_range originP isPlace kids) borrows).1 baseProd
   -- the acts, part by part
   have allEmpty : EmptiesAll rd.names as := (operands_empty rd depth).run name run _ _ formed
-  have tailEmpty : EmptiesAll rd.names tail := (operands_empty rd fs).steps _ _ _ _ gives
   cases depth with
   | zero =>
     unfold runActs at formed
     cases formed
   | succ depth =>
-  obtain ⟨bs, at1, ls, lo, us, hi, tr, form, parts, whole⟩ := run_cases formed
+  obtain ⟨bs, at1, ls, lo, us, hi, tr', form, parts, whole⟩ := run_cases formed
   subst whole
+  obtain rfl : tr = tr' := Option.some.inj (expr.symm.trans parts.type)
   have way := base_way parts.base baseKids scope quiet
   have steps : BaseSteps above := by
     rcases way with ⟨_, taken_, _, _⟩ | ⟨t, k, mid, _, _, rfl, word, taken_, _⟩
@@ -349,33 +387,20 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
   have some_ : ∃ v, held v ∧ CoversUnder (R.setting src) st b v := (acts_back taken ⟨v, holds, covers⟩).1
   have rootless : Formed.Rootless ((bs ++ ls ++ us ++ form) ++ tail) := fun act mem =>
     ((allEmpty.append tailEmpty) act mem).1
-  -- the run at the end
-  obtain ⟨tr', target, idx, rb, elems, rks, expr, refersT, content, sel, reached⟩ :=
-    run_end h.laws wf formed goodRun through is_ type
-  obtain rfl : tr = tr' := Option.some.inj (parts.type.symm.trans expr)
-  suffices each : ∃ el, (R.setting src).element target = some el ∧ ∀ i more y,
-      z.path.canonical (st.applyAll ((bs ++ ls ++ us ++ form) ++ tail)).canon = .index i :: more → y ∈ elems →
-        selectedPlace (R.setting src) c.store idx el (.ref y []) more = some pl →
-          TypedHere (R.setting src) (R.cells src) (R.ownType src) placeTy T last y el by
-    obtain ⟨el, elem, each⟩ := each
-    exact run_same h.laws h.types tables.within law tables.steps tables.apart rootsLast sel elem reached each
-      (left _ (Emptied.refl _)) at_
   -- from what the row reaches the operand from, at the type of the base
   have finish : ∀ {way_ : Bool} {t0 ub : (R.setting src).Ty}, Below above way_ at1.path →
       startTy (B x.text) way_ = some t0 → pathTy (R.setting src) t0 at1.path = some ub → ∀ {g : Held},
         (∀ y ∈ g.typedPlaces ub, y.1.covers pl = true →
-          TypedHere (R.setting src) (R.cells src) (R.ownType src) placeTy T last y.1 y.2) → RowReach.Reached g z.path pl →
-          ∃ el, (R.setting src).element target = some el ∧ ∀ i more y,
-            z.path.canonical (st.applyAll ((bs ++ ls ++ us ++ form) ++ tail)).canon = .index i :: more → y ∈ elems →
-              selectedPlace (R.setting src) c.store idx el (.ref y []) more = some pl →
-                TypedHere (R.setting src) (R.cells src) (R.ownType src) placeTy T last y el := by
+          TypedHere (R.setting src) (R.cells src) (R.ownType src) placeTy T last y.1 y.2) → RowReach.Reached g zp pl →
+          ElementsTyped (R.cells src) (R.ownType src) placeTy T last target zp elems pl := by
     intro way_ t0 ub below begin_ ends_ g here row
     obtain ⟨target', el, refers', elem, elemU⟩ := run_base_element h.reads h.laws hf map types typedRun borrows expr
       below begin_ ends_
     obtain rfl : target = target' := Option.some.inj (refersT.symm.trans refers')
-    refine ⟨el, elem, fun i more y split _ goes => element_same (i := i) h.types tables.within law here ?_ elemU goes⟩
+    refine ⟨el, elem, fun i more y split _ over deep =>
+      element_same (i := i) h.types tables.within law here ?_ elemU over deep⟩
     rw [← split]
-    exact row.canonical _
+    exact row
   -- the base as the place its acts name
   have sameActs : ((bs ++ ls ++ us ++ form) ++ tail) ++ later = bs ++ (((ls ++ us) ++ form) ++ (tail ++ later)) := by
     simp only [List.append_assoc]
@@ -390,7 +415,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
       ∃ b2 out2 v2 kp, ActsTaken (R.setting src) st bs b b2 held out2 ∧ out2 v2 ∧
         CoversUnder (R.setting src) (st.applyAll bs) b2 v2 ∧ at1.Reads (st.applyAll bs) b2 v2 kp ∧
           Emptied b2.store c.store ∧ at1.InUse (st.applyAll bs) (((ls ++ us) ++ form) ++ (tail ++ later)) ∧
-            RowReach.Reached (.ref kp.place kp.keys) z.path pl := by
+            RowReach.Reached (.ref kp.place kp.keys) zp pl := by
     intro how more
     obtain ⟨F, J, u, es₁, kp, n, es₂, q', walkO, one, two, same⟩ :=
       operand_base atom refers single key ordinary kids baseKids steps more ends scope begins.walk
@@ -400,10 +425,11 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
       rw [show bs ++ ((ls ++ us) ++ form) = bs ++ ls ++ us ++ form by simp only [List.append_assoc]]
       exact good) (Formed.rootless_append ((Formed.walks_rootless rd depth).atom _ _ _ parts.lower)
         ((Formed.walks_rootless rd depth).atom _ _ _ parts.upper)) how (tail ++ later)
-    have emptied := ranged_words (reading_key listed) (reading_measure listed) plain ends parts.lower parts.upper gives two
-    have reachK : RowReach.Reached (.ref kp.place kp.keys) z.path pl := by
+    have emptied := ranged_words (base := .ref kp.place kp.keys) (m := n) (reading_key listed) (reading_measure listed) plain
+      ends parts.lower parts.upper tails two
+    have reachK : RowReach.Reached (.ref kp.place kp.keys) zp pl := by
       rw [same]
-      exact range_reach (base := .ref kp.place kp.keys) (fuel := n) keys ends gives two
+      exact range_reach (base := .ref kp.place kp.keys) (fuel := n) keys ends tails two
     obtain ⟨b2, out2, v2, taken2, store, holds2, covers2, reads2⟩ :=
       base_found (h := h) (free := free) (reach := reach) places forms entries selections given baseProd baseTyped
         baseOrigin parts.base edgeB placed stands cut one used
@@ -467,7 +493,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
   obtain ⟨rowO, k, stands, cut⟩ := begins.row
   rw [starts k] at cut
   obtain ⟨g, stored, reachG⟩ := operand_reached keys atom refers single key ordinary kids' word ends scope plain
-    begins.walk stepsMid gives
+    begins.walk stepsMid tails
   have isRef : g.targets.isNone = false := by
     rcases reachG with ⟨_, _, _, rfl, _⟩ | ⟨_, _, _, _, _, _, _, rfl, _⟩ <;> rfl
   have firstFormed : (Act.read (name ++ " reference") r [] : Act (R.setting src)).formedIn st = true := by
@@ -510,10 +536,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
       (at1.root = none ∧ made.place = none ∧ made.below = at1.path ∧ at1.path ≠ [] ∧ ∃ parent t,
         at1.through = some parent ∧ made.parent = some parent ∧
           (st.applyAll bs).tyOf ((st.applyAll bs).canon parent) = some t)) →
-      ∃ el, (R.setting src).element target = some el ∧ ∀ i more y,
-        z.path.canonical (st.applyAll ((bs ++ ls ++ us ++ form) ++ tail)).canon = .index i :: more → y ∈ elems →
-          selectedPlace (R.setting src) c.store idx el (.ref y []) more = some pl →
-            TypedHere (R.setting src) (R.cells src) (R.ownType src) placeTy T last y el := by
+      ElementsTyped (R.cells src) (R.ownType src) placeTy T last target zp elems pl := by
     intro how
     obtain ⟨b2, out2, v2, kp, taken2, holds2, covers2, reads2, emptied, used, row⟩ := located how (by
       intro a t eq
@@ -630,20 +653,334 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
     rw [(rootsB.bindings r bound verB versionB).symm.trans topB, Option.bind_some, refers0] at by_
     exact (Option.some.inj by_).symm
   subst sameT
-  refine ⟨el, elemT, fun i more y split memY goes => ?_⟩
+  refine ⟨el, elemT, fun i more y split memY over deep => ?_⟩
   obtain ⟨n, slotEq⟩ := slots y memY
   rcases way3 with ⟨empty, _⟩ | ⟨_, sel3⟩
   · exact absurd (List.append_eq_nil_iff.1 empty).2 pathNe
   rw [path_canonical_append] at sel3
   have overB : rb.toPlace.covers pl = true := by
-    have over := selected_over goes
+    have over := over
     rw [slotEq] at over
     exact ov_covers_trans (below_covers _ _) over
-  have typedBase := known_base (T := T) (e := last) h.types tables.within law here (i := i) (tail := more) (by
-      rw [← split]
-      exact reached_renamed _ _ pathNe reachG) (fun e => pathNe (StateProof.canonical_nil e)) sel3
+  have rowC := reached_renamed (st.applyAll (bs ++ ls ++ us)).canon (st.applyAll (bs ++ ls ++ us)).canon pathNe reachG
+  rw [split] at rowC
+  have typedBase := known_base (T := T) (e := last) h.types tables.within law here
+    (i := (st.applyAll (bs ++ ls ++ us)).canon i) (tail := more.canonical (st.applyAll (bs ++ ls ++ us)).canon) rowC
+    (fun e => pathNe (StateProof.canonical_nil e)) sel3
     (unindexed_canonical fields _) ((pathTy_canonical _ _ _).trans leadsF) ((pathTy_canonical _ _ _).trans leadsL) elemU
-    slotEq goes ((left _ after3.store).above overB)
+    slotEq over (fun u same => by rw [size_canonical]; exact deep u same) ((left _ after3.store).above overB)
   exact slots_typed h.types tables.within law typedBase elemU ⟨n, slotEq⟩
+
+/-- So have the elements of a run below other runs: each run is formed of a part of an element
+of the one before it. -/
+theorem runs_typed
+    (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
+    (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
+    {writes : WritesTake R src env start m prior}
+    (given : OperandPremises env start received m prior s f
+      (cutting (rowWalking (h.runsAt free reach) (h.tries free) ready found plain writes False)) fn rd q written)
+    {tree : Tree} {top : Nat} (listed : (tree, rd, top, q, written) ∈
+      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    {rootTy : String → Option (R.setting src).Ty} {pageTy : (R.setting src).Ty → Option (R.setting src).Ty}
+    {mv : PartMove} {B : String → Option (R.setting src).Ty} {st : State (R.setting src)}
+    (map : MapRead (R.params src) (R.stateParams src) (R.source src) fn rootTy pageTy)
+    (types : WalkTypes (R.params src) (R.stateParams src) (R.source src) fn q mv rd rootTy B) (rooted : Rooted rd B st)
+    (back : written = mv.written) {o p : Tree} (atom : o.prod = "atom") (mem : (q, written (atomExpr o)) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written o) (refers : referredPlace? o = some p) (single : runBorrow? p = none)
+    (measure : ∀ b, o = .node "atom" [.node "borrow_expr" [b, p]] →
+      measured? (R.params src) (R.source src) p = none)
+    (descriptor : rd.descriptorFor p = none) (key : entriesBorrow? ((R.params src).key (R.source src)) p = none)
+    {x : Tok} {r name : String} {above rest : List Tree} {step : Tree}
+    (kids : p.kids = .node "pbase" [.leaf x] :: (above ++ step :: rest)) (scope : List.lookup x.text rd.names = some r)
+    (begin_ : ∃ rest', RunStart p.prod x above step rest') (range : hasNode step.kids "range_tail" = true)
+    {run : RunBorrow} (borrows : runBorrow? (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step])) = some run)
+    {depth fuel : Nat} {as tail later : List (Act (R.setting src))} {made : RunSource}
+    (formed : runActs rd name depth run (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step]))) =
+      some (as, made)) {zp : SPath} (tails : RunTail rd rest zp) (tailEmpty : EmptiesAll rd.names tail)
+    {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
+    (edge : EdgeOf R src m prior s f ((as ++ tail) ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
+    (taken : ActsTaken (R.setting src) st (as ++ tail) b c held out) {acc es : List RowEvent} {pl : Place}
+    {ks : List Place} (begins : OperandBegins R src m s f strand rd.names fuel o acc es st b c.store (.ref pl ks))
+    {v : SValuation} (holds : out v) (covers : CoversUnder (R.setting src) (st.applyAll (as ++ tail)) c v)
+    (there : c.store.placeExists pl = true) (live : (c.store.root? pl.root).isSome = true)
+    {placeTy : (R.setting src).Ty → Option R.BodyTy}
+    (tables : PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf)
+    {T : Root → Option (R.setting src).Ty} {last : Store} {want : R.BodyTy}
+    (roots : ∀ u, KeepsComplete u b.store →
+      WaysKept.RootsMatch placeTy ((w.realized src env start received).run.rootTy strand.frames u) T)
+    (rootsLast : WaysKept.RootsMatch placeTy ((w.realized src env start received).run.rootTy strand.frames last) T)
+    (tags : ∀ u, KeepsComplete u b.store → TagsAbove u last pl) (left : ∀ u, Emptied u c.store → TagsAbove u last pl)
+    (at_ : RowEdit.selectionPlaced (R.cells src) last
+      ((w.realized src env start received).run.rootTy strand.frames last) want (.one pl) = true)
+    {tr target : (R.setting src).Ty} {rb : RunBase} {elems rks : List Place}
+    (expr : rd.exprTy (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step]))) = some tr)
+    (refersT : (R.setting src).referent tr = some target)
+    (content : contentIn (evalAll (R.setting src) v (st.applyAll (as ++ tail)))
+      ((st.applyAll (as ++ tail)).canon name) = some (.range rb elems rks)) :
+    ElementsTyped (R.cells src) (R.ownType src) placeTy T last target zp elems pl := by
+  have original := formed
+  obtain ⟨_, begin_⟩ := begin_
+  cases depth with
+  | zero =>
+    unfold runActs at formed
+    cases formed
+  | succ depth =>
+  obtain ⟨bs, at1, ls, lo, us, hi, tr', form, parts, whole⟩ := run_cases formed
+  obtain rfl : tr = tr' := Option.some.inj (expr.symm.trans parts.type)
+  obtain ⟨lastIs, ends, base_, _⟩ := run_borrow_parts borrows
+  have step_ : step = run.step := by
+    have last : (Tree.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step])).kids.getLast? = some step :=
+      List.getLast?_concat
+    exact Option.some.inj (last.symm.trans lastIs)
+  have baseKids : run.base.kids = .node "pbase" [.leaf x] :: above := by
+    rw [base_]
+    exact List.dropLast_concat
+  have baseProd : run.base.prod = p.prod := by
+    rw [base_]
+    rfl
+  cases depth with
+  | zero =>
+    have none_ := parts.base
+    unfold placeActs at none_
+    cases none_
+  | succ depth =>
+  obtain ⟨x', r', steps', kids', scope', ways⟩ := place_cases parts.base
+  rw [baseKids] at kids'
+  cases kids'
+  have single_ : (∀ k ∈ above, hasNode k.kids "range_tail" = false) →
+      ElementsTyped (R.cells src) (R.ownType src) placeTy T last target zp elems pl := fun quiet =>
+    run_typed places forms entries selections h free reach ready found plain given listed map types rooted back atom mem
+      origin refers single measure descriptor key kids scope quiet range borrows original tails tailEmpty edge placed taken
+      begins holds covers there live tables roots rootsLast tags left at_ expr refersT content
+  rcases ways with ⟨_, gives, _⟩ | ⟨t, s0, mid, _, is_, word, gives, _⟩ |
+    ⟨front, s1, rest1, run1, as1, made1, bs1, is_, cut, range1, borrows1, formed1, gives1, acts_, root1, through1, referent1⟩
+  · exact single_ fun k mem => (steps_shapes gives k mem).plain
+  · refine single_ fun k mem => ?_
+    rw [is_] at mem
+    rcases List.mem_cons.1 mem with rfl | mem
+    · rw [word]
+      rfl
+    · exact (steps_shapes gives k mem).plain
+  -- the base goes on from another run
+  clear single_ original
+  have before : RunStart run.base.prod x front s1 rest1 :=
+    RunStart.of_place parts.base (baseKids.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) is_)) cut
+  subst is_ acts_ whole
+  rw [baseProd] at before borrows1 formed1
+  have elem := begin_.index range1 range
+  obtain ⟨i1, m1, path1⟩ := offset_path elem (RootTypes.steps_as _ _ _ _ _ gives1)
+  obtain ⟨k1, mid1, rfl⟩ : ∃ k mid, rest1 = k :: mid := by
+    cases rest1 with
+    | nil => cases elem
+    | cons k mid => exact ⟨k, mid, rfl⟩
+  have pathNe : at1.path ≠ [] := by
+    rw [path1]
+    exact List.cons_ne_nil _ _
+  have tails1 : RunTail rd ((k1 :: mid1) ++ step :: rest) (at1.path ++ zp) := by
+    rw [step_]
+    exact .more gives1 ends parts.lower parts.upper tails
+  have allEmpty : EmptiesAll rd.names (as1 ++ bs1 ++ ls ++ us ++ form) := (operands_empty rd _).run name run _ _ formed
+  -- the acts that take the run of the part
+  obtain ⟨_, _, _, _, _, _, _, sources⟩ := source_cases parts.source
+  obtain ⟨baseTy, formIs⟩ : ∃ baseTy, form = [.refPart (name ++ " base") (name ++ " run") at1.path baseTy,
+      .slice name (name ++ " length") (name ++ " base") made.mode lo hi tr (.sub (.name hi) (.name lo))] := by
+    rcases sources with ⟨_, empty, _⟩ | ⟨_, ⟨_, own, _⟩ | ⟨_, _, rp, refersP, _, noRun, _⟩ |
+      ⟨_, noPlace, isBelow, parent, by_, from_⟩⟩
+    · exact absurd empty pathNe
+    · rw [root1] at own
+      cases own
+    · rw [referent1] at refersP
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 refersP
+      cases noRun
+    · obtain rfl : name ++ " run" = parent := Option.some.inj (through1.symm.trans by_)
+      have forms_ := parts.forms
+      cases forms_ with
+      | known _ _ place' => rw [noPlace] at place'; cases place'
+      | part _ _ _ empty => exact absurd (isBelow.symm.trans empty) pathNe
+      | below parent' baseTy _ from' _ _ =>
+        obtain rfl : name ++ " run" = parent' := Option.some.inj (from_.symm.trans from')
+        exact ⟨baseTy, by rw [isBelow]⟩
+  have formEmpty : EmptiesAll rd.names form := fun act mem => allEmpty act (List.mem_append_right _ mem)
+  obtain ⟨wf, goodAll⟩ := edge.on.formed h.accepts h.reads h.laws
+  have goodRun := (RootTypes.formed_append (RootTypes.formed_append goodAll).1).1
+  have goodFront : st.actsFormed (as1 ++ (bs1 ++ ls ++ us)) = true := by
+    have front := (RootTypes.formed_append goodRun).1
+    simpa only [List.append_assoc] using front
+  obtain ⟨good1, goodRest⟩ := RootTypes.formed_append goodFront
+  obtain ⟨tr1, expr1, run_⟩ := run_value h.laws formed1 (wellFormed_iff.1 wf) good1
+  have run_ := run_.keep (keeps_acts h.laws (applyAll_wf h.laws (wellFormed_iff.1 wf) good1) goodRest)
+  rw [← State.applyAll_append] at run_
+  have front_ : as1 ++ (bs1 ++ ls ++ us) = as1 ++ bs1 ++ ls ++ us := by simp only [List.append_assoc]
+  rw [front_] at run_
+  have rootless : Formed.Rootless ((as1 ++ bs1 ++ ls ++ us ++ form) ++ tail) := fun act mem =>
+    ((allEmpty.append tailEmpty) act mem).1
+  have placedEnd := placed.after taken rootless
+  have taken0 := taken
+  have split1 : (as1 ++ bs1 ++ ls ++ us ++ form) ++ tail = (as1 ++ bs1 ++ ls ++ us) ++ (form ++ tail) := by
+    simp only [List.append_assoc]
+  have end3 : st.applyAll ((as1 ++ bs1 ++ ls ++ us ++ form) ++ tail) =
+      (st.applyAll (as1 ++ bs1 ++ ls ++ us)).applyAll (form ++ tail) := by
+    rw [split1, State.applyAll_append]
+  have end4 : st.applyAll ((as1 ++ bs1 ++ ls ++ us ++ form) ++ tail) =
+      ((st.applyAll (as1 ++ bs1 ++ ls ++ us)).applyAll form).applyAll tail := by
+    rw [end3, State.applyAll_append]
+  have edgeAll : OnEdge R src m prior s f ((as1 ++ bs1 ++ ls ++ us) ++ ((form ++ tail) ++ later)) st b held := by
+    have same : ((as1 ++ bs1 ++ ls ++ us ++ form) ++ tail) ++ later =
+        (as1 ++ bs1 ++ ls ++ us) ++ ((form ++ tail) ++ later) := by
+      simp only [List.append_assoc]
+    rw [← same]
+    exact edge.on
+  rw [split1] at taken
+  obtain ⟨b3, mid3, taken3, rest3⟩ := taken_split _ taken
+  have edge3 := onEdge_after edgeAll taken3
+  obtain ⟨wf3, good3, _, _, _, _, _, _, _, after3⟩ := operands_after given edge3 rest3 (formEmpty.append tailEmpty)
+    (by rw [← end3]; exact placedEnd) holds (by rw [← end3]; exact covers)
+  obtain ⟨b4, mid4, two4, tail4⟩ := taken_split form rest3
+  have edge4 : OnEdge R src m prior s f (tail ++ later) ((st.applyAll (as1 ++ bs1 ++ ls ++ us)).applyAll form) b4 mid4 :=
+    onEdge_after (xs := form) (ys := tail ++ later) (by rw [← List.append_assoc]; exact edge3) two4
+  obtain ⟨_, _, _, _, _, v4, holds4, _, _, after4⟩ := operands_after given edge4 tail4 tailEmpty
+    (by rw [← end4]; exact placedEnd) holds (by rw [← end4]; exact covers)
+  have goodForm := (RootTypes.formed_append good3).1
+  have contentN := content
+  rw [end4] at contentN
+  have content1 : ∃ idx r0 rs rks1 target1 ub el p1,
+      contentIn (evalAll (R.setting src) v (st.applyAll ((as1 ++ bs1 ++ ls ++ us ++ form) ++ tail)))
+        ((st.applyAll ((as1 ++ bs1 ++ ls ++ us ++ form) ++ tail)).canon (name ++ " run")) = some (.range r0 rs rks1) ∧
+      (R.setting src).referent tr1 = some target1 ∧
+      selectedPlace (R.setting src) b3.store idx target1 (.range r0 rs rks1)
+        (at1.path.canonical (st.applyAll (as1 ++ bs1 ++ ls ++ us)).canon) = some p1 ∧
+      pathTy (R.setting src) target1 (at1.path.canonical (st.applyAll (as1 ++ bs1 ++ ls ++ us)).canon) = some ub ∧
+      (R.setting src).element ub = some el ∧ ((R.setting src).referent tr).bind (R.setting src).element = some el ∧
+      ∀ y ∈ elems, ∃ k, y = p1.below ((R.setting src).toRelSetting.slotPath ub k) := by
+    clear content edge taken taken0 covers allEmpty rootless placedEnd
+    subst formIs
+    obtain ⟨idx, r0, rs, rks1, target1, ub, el, p1, _, _, _, inner, hasInner, hasC, refers1, sel, leads, elem1, elemT, slots,
+      has_, canon_, only⟩ := run_below_run h.laws wf3 goodForm run_ (by rw [path1]; rfl) two4 holds4
+    rw [(after4.carried.names name (.inl has_)).trans canon_, after4.carried.content has_] at contentN
+    obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (only _ contentN)
+    refine ⟨idx, r0, rs, rks1, target1, ub, el, p1, ?_, refers1, sel, leads, elem1, elemT, slots⟩
+    rw [end3, after3.carried.names (name ++ " run") (.inl hasInner), ← end3, end4, after4.carried.content hasC]
+    exact inner
+  obtain ⟨idx, r0, rs, rks1, target1, ub, el, p1, content1, refers1, sel, leads, elem1, elemT, slots⟩ := content1
+  rw [refersT, Option.bind_some] at elemT
+  -- the elements of the run before it
+  have split2 : (as1 ++ bs1 ++ ls ++ us ++ form) ++ tail = as1 ++ (bs1 ++ ls ++ us ++ form ++ tail) := by
+    simp only [List.append_assoc]
+  rw [split2] at edge taken0 covers content1
+  obtain ⟨el1, elemR, each⟩ := runs_typed (depth := depth) places forms entries selections h free reach ready found plain
+    given listed map types rooted back atom mem origin refers single measure descriptor key
+    (above := front) (step := s1) (rest := (k1 :: mid1) ++ step :: rest)
+    (kids.trans (by simp only [List.append_assoc, List.cons_append])) scope ⟨_, before⟩ range1 borrows1 formed1 tails1
+    (fun act mem => (allEmpty.append tailEmpty) act (by rw [split2]; exact List.mem_append_right _ mem))
+    edge placed taken0 begins holds covers there live tables roots rootsLast tags left at_ expr1 refers1 content1
+  refine ⟨el, elemT, fun i more y split memY over deep => ?_⟩
+  obtain ⟨n, slotEq⟩ := slots y memY
+  have overP : p1.covers pl = true := by
+    have over := over
+    rw [slotEq] at over
+    exact ov_covers_trans (below_covers _ _) over
+  obtain ⟨i2, m2, z, el2, y1, pathIs, _, _, elem2, memS, goes⟩ := HeldReferences.selected_run.1 sel
+  obtain rfl : el1 = el2 := Option.some.inj (elemR.symm.trans elem2)
+  have leadsR : pathTy (R.setting src) el1 m2 = some ub := by
+    rw [pathIs] at leads
+    simpa only [pathTy, elemR, Option.bind_some] using leads
+  have size1 : size m2 = size m1 := by
+    have both := congrArg size pathIs
+    rw [size_canonical, path1] at both
+    have both : 2 + size m1 = 2 + size m2 := both
+    omega
+  have typed1 := each i1 (m1 ++ zp) y1 (by rw [path1]; rfl) (List.mem_of_getElem? memS)
+    (ov_covers_trans (selected_over goes) overP) (fun u same => by
+      obtain ⟨u1, sameU⟩ := selected_has h.types tables.within same goes leadsR
+      obtain ⟨u2, sameE⟩ := element_has h.types tables.within sameU elem1
+      have far := deep u2 sameE
+      have part := selected_size h.types tables.within same goes
+      have two := slot_size h.types tables.within sameU elem1 n
+      rw [slotEq] at far
+      simp only [Place.below, List.length_append, two] at far
+      have whole : size (m1 ++ zp) = size m1 + (2 + size more) := by
+        rw [size_append, split]
+        rfl
+      omega)
+  have typedP := TypedHere.selected (T := T) (e := last) h.types tables.within law (h := .ref y1 []) (fun z mem _ => by
+    obtain rfl := List.mem_singleton.1 mem
+    exact typed1) goes leadsR ((left _ after3.store).above overP)
+  exact slots_typed h.types tables.within law typedP elem1 ⟨n, slotEq⟩
+termination_by depth
+decreasing_by omega
+
+/-- An operand below range steps: the type of its path is the one chapter 7 has at its place,
+in a store of the row with the same types of roots and the same tags above the place. -/
+theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
+    (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
+    {writes : WritesTake R src env start m prior}
+    (given : OperandPremises env start received m prior s f
+      (cutting (rowWalking (h.runsAt free reach) (h.tries free) ready found plain writes False)) fn rd q written)
+    {tree : Tree} {top : Nat} (listed : (tree, rd, top, q, written) ∈
+      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    {rootTy : String → Option (R.setting src).Ty} {pageTy : (R.setting src).Ty → Option (R.setting src).Ty}
+    {mv : PartMove} {B : String → Option (R.setting src).Ty} {st : State (R.setting src)}
+    (map : MapRead (R.params src) (R.stateParams src) (R.source src) fn rootTy pageTy)
+    (types : WalkTypes (R.params src) (R.stateParams src) (R.source src) fn q mv rd rootTy B) (rooted : Rooted rd B st)
+    (back : written = mv.written) {o p : Tree} (atom : o.prod = "atom") (mem : (q, written (atomExpr o)) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written o) (refers : referredPlace? o = some p) (single : runBorrow? p = none)
+    (measure : ∀ b, o = .node "atom" [.node "borrow_expr" [b, p]] →
+      measured? (R.params src) (R.source src) p = none)
+    (descriptor : rd.descriptorFor p = none) (key : entriesBorrow? ((R.params src).key (R.source src)) p = none)
+    {x : Tok} {r name : String} {above rest : List Tree} {step : Tree}
+    (kids : p.kids = .node "pbase" [.leaf x] :: (above ++ step :: rest)) (scope : List.lookup x.text rd.names = some r)
+    (begin_ : RunStart p.prod x above step rest) (range : hasNode step.kids "range_tail" = true)
+    {run : RunBorrow} (borrows : runBorrow? (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step])) = some run)
+    {depth fs fuel : Nat} {as tail later : List (Act (R.setting src))} {made : RunSource}
+    (formed : runActs rd name depth run (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step]))) =
+      some (as, made)) {z : PlaceAt} {nsteps : String} {j : Nat}
+    (gives : stepsActs rd nsteps fs j rest = some (tail, z.path)) (through : z.through = some name)
+    {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
+    (edge : EdgeOf R src m prior s f ((as ++ tail) ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
+    (taken : ActsTaken (R.setting src) st (as ++ tail) b c held out) {acc es : List RowEvent} {pl : Place}
+    {ks : List Place} (begins : OperandBegins R src m s f strand rd.names fuel o acc es st b c.store (.ref pl ks))
+    {v : SValuation} (holds : out v) (covers : CoversUnder (R.setting src) (st.applyAll (as ++ tail)) c v)
+    (is_ : z.Is (st.applyAll (as ++ tail)) c v pl) (there : c.store.placeExists pl = true)
+    (live : (c.store.root? pl.root).isSome = true) {ty : (R.setting src).Ty}
+    (type : PathTyped (st.applyAll (as ++ tail)) z ty) {placeTy : (R.setting src).Ty → Option R.BodyTy}
+    (tables : PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf)
+    {T : Root → Option (R.setting src).Ty} {last : Store} {want : R.BodyTy}
+    (roots : ∀ u, KeepsComplete u b.store →
+      WaysKept.RootsMatch placeTy ((w.realized src env start received).run.rootTy strand.frames u) T)
+    (rootsLast : WaysKept.RootsMatch placeTy ((w.realized src env start received).run.rootTy strand.frames last) T)
+    (tags : ∀ u, KeepsComplete u b.store → TagsAbove u last pl) (left : ∀ u, Emptied u c.store → TagsAbove u last pl)
+    (at_ : RowEdit.selectionPlaced (R.cells src) last
+      ((w.realized src env start received).run.rootTy strand.frames last) want (.one pl) = true) :
+    Same (R.ownType src) placeTy ty want := by
+  obtain ⟨wf, goodAll⟩ := edge.on.formed h.accepts h.reads h.laws
+  have law := CountRows.cells_lawful ((h.runsAt free reach).owned).1
+  obtain ⟨tr, target, idx, rb, elems, rks, expr, refersT, content, sel, reached⟩ :=
+    run_end h.laws wf formed (RootTypes.formed_append goodAll).1 through is_ type
+  obtain ⟨el, elem, each⟩ := runs_typed places forms entries selections h free reach ready found plain given listed map
+    types rooted back atom mem origin refers single measure descriptor key kids scope ⟨_, begin_⟩ range borrows
+    formed (.last gives) ((operands_empty rd fs).steps _ _ _ _ gives) edge placed taken begins holds covers there live
+    tables roots
+    rootsLast tags left at_ expr refersT content
+  refine run_same h.laws h.types tables.within law tables.steps tables.apart rootsLast sel elem reached
+    (fun i more y split memY goes => ?_) (left _ (Emptied.refl _)) at_
+  cases path : z.path with
+  | nil =>
+    rw [path] at split
+    cases split
+  | cons first tail_ =>
+    rw [path] at split
+    cases first with
+    | index j =>
+      have split : (SStep.index ((st.applyAll (as ++ tail)).canon j) ::
+        tail_.canonical (st.applyAll (as ++ tail)).canon : SPath) = .index i :: more := split
+      obtain ⟨_, rfl⟩ := List.cons.inj split
+      refine each j tail_ y path memY (selected_over goes) fun u same => ?_
+      rw [selected_size h.types tables.within same goes, size_canonical]
+    | field _ => cases split
+    | payload _ _ => cases split
 
 end Kernel.DescribeProof

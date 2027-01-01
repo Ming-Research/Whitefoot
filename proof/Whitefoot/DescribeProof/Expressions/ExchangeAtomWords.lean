@@ -98,8 +98,7 @@ theorem atoms (keys : rd.key = prm.key src) (measures : rd.measure = measured? p
               obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.1 made
               cases eq
               cases how with
-              | constant n => exact offset_measure keys smaller measure (.inl ⟨n, rfl⟩) found kids notBorrow walk
-              | word path => exact offset_measure keys smaller measure (.inr ⟨path, rfl⟩) found kids notBorrow walk
+              | word path => exact offset_measure keys smaller measure ⟨path, rfl⟩ found kids notBorrow walk
               | elements => exact offset_length keys smaller measure (.inl rfl) found kids notBorrow walk
               | entries => exact offset_length keys smaller measure (.inr rfl) found kids notBorrow walk
         · cases made

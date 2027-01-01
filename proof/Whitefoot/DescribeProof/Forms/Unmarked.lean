@@ -9,7 +9,7 @@ public import Whitefoot.RowActsStatements.Forms
 
 Between the two writes of an exchange an arrival saves what the second one goes
 through (`ArrivalAt.saved`). A loop's header and a call go on from an arrival that
-saves nothing. No clause of an act but `savedAfter` reads what its arrivals save, so a
+saves nothing. No clause of an act but `markKept` reads what its arrivals save, so a
 run from such an arrival also ends at one (`taken_unmarked`), under no more
 valuations.
 -/
@@ -94,13 +94,13 @@ theorem change_unmark {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {act
   cases act with
   | write =>
     obtain ⟨p, h, formal, place, gives, put, same, attr, apart, typed, hist, alike, leaves, _, _⟩ := taken
-    exact ⟨p, h, formal, place, gives, put, same, attr, apart, typed, hist, alike, leaves, savedAfter_none rfl,
+    exact ⟨p, h, formal, place, gives, put, same, attr, apart, typed, hist, alike, leaves, markKept_none rfl,
       fun _ => rfl⟩
   | through =>
     obtain ⟨t, p, h, mem, sel, only, valid, place, gives, put, same, attr, apart, typed, hist, temp, leaves, _, _⟩ :=
       taken
     exact ⟨t, p, h, mem, sel, only, valid, place, gives, put, same, attr, apart, typed, hist, temp, leaves,
-      savedAfter_none rfl, fun _ => rfl⟩
+      markKept_none rfl, fun _ => rfl⟩
   | declare =>
     obtain ⟨p, at_, put, entry, took, others, kept, free, typed, hist, path, named, _⟩ := taken
     exact ⟨p, at_, put, entry, took, others, kept, free, typed, hist, path, named, rfl⟩
