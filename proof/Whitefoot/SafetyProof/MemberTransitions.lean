@@ -653,6 +653,78 @@ theorem launch_point {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
 #print axioms launch_coverage
 #print axioms launch_point
 
+/-- A named endpoint is an ordinary root. The two arrivals may
+locate it differently, but both read the retained version. -/
+theorem kept_endpoint {σ : StateSetting} {s : State σ} {a b : ArrivalAt σ} {v w : SValuation}
+    (first : CoversUnder σ s a v) (second : CoversUnder σ s b w) (keep : KeepsInputs s v w)
+    {x r ver : String} {ty : σ.Ty} {p : Place} (named : s.names.lookup x = some r)
+    (root : s.rootVer r = some ver) (typed : s.tyOf ver = some ty) (loc : a.place r = some p) :
+    ∃ q, b.place r = some q ∧ b.store.get? q = a.store.get? p := by
+  have mem : (r, ver) ∈ s.roots := mem_of_lookup _ root
+  obtain ⟨u, atU, left⟩ := first.2.2.2.1 _ mem
+  obtain ⟨q, atQ, right⟩ := second.2.2.2.1 _ mem
+  obtain rfl := Option.some.inj (loc.symm.trans atU)
+  dsimp only at left right
+  simp only [RootAgreement, formal?_of_name named] at left right
+  obtain ⟨n, hn, eq⟩ := node_of_has (has_of_tyOf typed)
+  have same := keep n hn
+  rw [eq] at same
+  exact ⟨q, atQ, right.1.trans (same.symm.trans left.1.symm)⟩
+
+/-- The private header still reads the same interval after moving
+the launch bindings. Neither endpoint needs a second machine read. -/
+theorem kept_range {src : Source} {s : SiteState src} {a b : ArrivalAt (siteStateSetting src)}
+    {v w : SValuation} {derive : SiteState src → Obligation → Bool} {info : HeaderInfo}
+    {n : Counted} {lo hi : Int} (rules : SiteRules src)
+    (first : CoversUnder _ s a v) (second : CoversUnder _ s b w) (keep : KeepsInputs s v w)
+    (range : CountedRange derive s a info n lo hi) : CountedRange derive s b info n lo hi := by
+  obtain ⟨formed, counter, ⟨rl, ru, pl, pu, nl, nu, ty, lp, up, low, high⟩, absent, free⟩ := range
+  have hc : (alone info).counted = some n := counter
+  obtain ⟨_, _, _, _, _, ends⟩ := HeaderBinder.countedOk_of rules.laws formed hc
+  obtain rfl := Option.some.inj (nl.symm.trans ends.nameLower)
+  obtain rfl := Option.some.inj (nu.symm.trans ends.nameUpper)
+  obtain ⟨l, left, lower⟩ := kept_endpoint first second keep nl ends.verLower ends.tyLower lp
+  obtain ⟨u, right, upper⟩ := kept_endpoint first second keep nu ends.verUpper ends.tyUpper up
+  exact ⟨formed, counter, ⟨_, _, l, u, nl, nu, ty, left, right, lower.trans low, upper.trans high⟩,
+    absent, free⟩
+
+/-- Choose the launch valuation once. Every installed index keeps
+the original inputs, including those computed before renaming. -/
+theorem launch_batch {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} (history : Machine SourcePt → Ledger)
+    {src : Source} {s : SiteState src} {v : SValuation} {a : ArrivalAt (siteStateSetting src)}
+    {row : List RowEntry} {alive : String → Prop} {prior : SValuation → Prop}
+    {derive : SiteState src → Obligation → Bool} {info : HeaderInfo} {n : Counted} {lo hi : Int}
+    (rules : SiteRules src) (point : SitePoint row alive s a prior v)
+    (range : CountedRange derive s a info n lo hi)
+    (place : String → Option Place) (changed : List String)
+    (away : ∀ r ∉ changed, place r = a.place r)
+    (free : ∀ node ∈ s.nodes, ∀ r ∈ changed, r ∉ node.placeRoots)
+    (roots : LaunchReads s a v m g place) :
+    let w := { v with place := place }
+    let b := { a with
+      place := place
+      store := siteLaunchStore c env m g history
+      history := ValidityDigest.ofTrace m.trace }
+    SitePoint row alive s b (FromLaunch s a prior) w ∧ KeepsInputs s v w ∧
+      CountedRange derive s b info n lo hi ∧
+      ∀ (y : StrandId) (z : Int), FreshPlacement s b (.binding (y,0) n.root) →
+        lo ≤ z → z < hi → 0 ≤ z → z < 2^64 →
+        let u := launchedValue w b y n z
+        SitePoint row alive (header _ derive s (alone info)).readMeasures (launchedAt b y n.root z)
+          (FromLaunch s b (FromLaunch s a prior)) u ∧ KeepsInputs s v u ∧
+          ∀ node ∈ s.nodes, node ∈ (header _ derive s (alone info)).readMeasures.nodes := by
+  obtain ⟨common, kept⟩ := launch_point (c := c) (env := env) history point place changed away free roots
+  have moved := kept_range rules point.measured.covered common.measured.covered kept range
+  refine ⟨common, kept, moved, ?_⟩
+  intro y z fresh low high zero limit
+  obtain ⟨child, next, nodes⟩ := common.launched_value rules moved fresh low high zero limit
+  exact ⟨child, fun node mem => (kept node mem).trans (next node mem), nodes⟩
+
+#print axioms kept_endpoint
+#print axioms kept_range
+#print axioms launch_batch
+
 /-- A source binder ends in its position, even for a hidden endpoint.
 It cannot be replaced by an opened state in the launch ledger. -/
 private theorem binder_ordinary (act : ActId) (x : String) (pos : SPos) :
