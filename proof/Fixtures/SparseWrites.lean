@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.SavedPlaces.EntriesOrigin
+import Whitefoot.DescribeProof.SavedPlaces.EntriesRead
 import Whitefoot.ChapterSettingProof.SelectionLayout
 import Whitefoot.DescribeProof.HeldReferences.EntryParts
 import Whitefoot.DescribeProof.SavedPlaces.Projected
@@ -69,6 +69,8 @@ open Addresses
 #print axioms DescribeProof.Returns.ArgumentLocation.of_selection
 #print axioms DescribeProof.HeldReferences.entries_parts
 #print axioms DescribeProof.SavedPlaces.entries_origin
+#print axioms DescribeProof.SavedPlaces.entries_located
+#print axioms DescribeProof.SavedPlaces.located_argument
 
 /-- A successful lookup in the captured keys suffices even when the
 table has never had a stored entry. -/
