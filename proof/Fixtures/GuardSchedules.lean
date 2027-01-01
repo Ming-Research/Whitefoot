@@ -114,6 +114,15 @@ private def attempt (c : Script) (env : Env) (taken : Bool) (m : Machine Pt) :
   let caller ← resumed.strand? []
   guard (caller.windows == prior)
   let result ← stepBy c env returning []
+  -- A missing join, a pending drop or an independent context in
+  -- place of a completed member must prevent number reuse.
+  if taken && result.shared == returning.shared then
+    let member ← returning.strand? [3]
+    guard (member.completed && member.pending.isEmpty && member.member)
+    let blocked := fun x => (stepBy c env (returning.setStrand x) []).isNone
+    guard (blocked { member with completed := false } &&
+      blocked { member with pending := [.drop ([3], 0)] } &&
+      blocked { member with member := false })
   let accesses := (result.trace.toList.drop returning.trace.size).filterMap fun e =>
     match e.kind with
     | .access x => if x.place == v ([], 0) "ready" then some x.kind else none
