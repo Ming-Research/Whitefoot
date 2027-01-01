@@ -1612,6 +1612,19 @@ example : ∀ ev ∈ stepEvents (ms (i.val+1)) (ms j), ev.kind ≠ .join st.id :
 example : ∀ ev ∈ stepEvents (ms (i.val+1)) (ms j), ev.strand ≠ st.id :=
   MemberEntry.guardOther run L stable
 
+example : ∀ a ∈ stepEvents (ms i.val) (ms (i.val+1)),
+    ∀ b ∈ stepEvents (ms (i.val+1)) (ms j), directE a b = false :=
+  MemberEntry.guardApart inputs run L atSite loop found lookup counter caller here changed stable
+
+example {bound : List (String × Owned)}
+    (reads : SiteReads code.code.base.source code.code.base.params bound)
+    (free : ¬ Race (ms j).trace) :
+    ∀ x ∈ [n.root, hiddenName "upper" site.first],
+      let d := Place.binding (homeIn inside g.act x) x
+      (ms i.val).store.get? (parent.reached d) = (ms j).store.get? d :=
+  MemberEntry.stableEndpoints inputs run L atSite loop found lookup counter caller here changed stable
+    reads free
+
 end
 
 example
