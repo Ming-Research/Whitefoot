@@ -1048,7 +1048,7 @@ private theorem validRetire {g : GuardAttempt P} (ok : Valid m)
     contradiction
   · intro z hz
     obtain ⟨old, out⟩ := List.mem_filter.mp hz
-    have safe : g.child z.id = false := Bool.not_eq_true'.mp out
+    have safe : g.child z.id = false := by simpa using out
     have prior := ok.strands z old
     refine ⟨usedRetire prior.1 safe, fun f hf => ⟨usedRetire (prior.2 f hf).1 ?_, (prior.2 f hf).2⟩⟩
     apply Bool.eq_false_iff.mpr
@@ -1078,7 +1078,8 @@ private theorem resumed {order : List StrandId} {dests : List Place} {caller : S
         let v := ({ u with store := u.store.setRoot g.result none } : Machine P).emit caller.id
           (g.resultEvents reads)
         have cut : Keeps m v :=
-          (h.store _ (h.valid.roots.set (fun _ eq => by cases eq)) h.valid.acts).emit _ _
+          (h.store (u.store.setRoot g.result none)
+            (h.valid.roots.set (fun _ eq => by cases eq)) h.valid.acts).emit _ _
         simp only [settleGuard] at step
         split at step
         · cases step
@@ -1157,7 +1158,8 @@ private theorem returned {results : List Owned} (ok : Valid m) (id : Used m t.id
     repeat' (split at step <;> try (rename_i hc; simp at hc; done))
     all_goals first
       | (cases step; done)
-      | (exact resumed (((h.emit _ _).dropOne f.act).writes ‹_›) ⟨id, rest⟩ step)
+      | (exact resumed (caller := {t with frames := g :: gs})
+          (((h.emit _ _).dropOne f.act).writes ‹_›) ⟨id, rest⟩ step)
 
 /-- The machine after its origin `o` reached one more site. -/
 def incrementSite (m : Machine P) (o : StrandId) :=

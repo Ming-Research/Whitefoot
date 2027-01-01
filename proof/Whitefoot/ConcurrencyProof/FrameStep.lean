@@ -2009,6 +2009,41 @@ theorem StepRecords.retiredKey {P : Type} {a m : Machine P} {s t : StrandId} {k 
   refine ⟨ne, ?_⟩
   simp only [strand?_setStrand_other _ other, StepWalk.strand_retire, child, ite_true]
 
+/-- An ordered member can be represented by a frame on its starter
+rather than by a separate strand. A surviving frame excludes retirement
+of its origin and every ancestor of that origin. -/
+theorem StepRecords.frameKey {P : Type} {a m : Machine P} {s t : StrandId} {k : MemberKey}
+    {z : Strand P} {f : Frame P} (h : StepRecords a m s) (old : (t, k) ∈ a.members)
+    (present : z ∈ m.strands) (frame : f ∈ z.frames) (pre : t <+: f.origin) :
+    (t, k) ∈ m.members := by
+  rcases h with rel | ⟨u, x, st, g, rel, _, _, ready, _, saved, _, _, _, rfl⟩
+  · exact rel.2.2.2 _ old
+  change (t, k) ∈ u.members.filter (fun e => !g.child e.1)
+  refine List.mem_filter.mpr ⟨rel.2.2.2 _ old, ?_⟩
+  change (!g.child t) = true
+  cases hit : g.child t with
+  | false => rfl
+  | true =>
+    have inside := StepWalk.child_below hit pre
+    simp only [GuardAttempt.canRetire, Bool.and_eq_true, Bool.not_eq_true'] at ready
+    obtain ⟨w, hw, eq⟩ := List.mem_map.mp present
+    split at eq
+    · subst z
+      rw [saved] at frame
+      have bad : g.frames.any (fun q => g.child q.origin) = true :=
+        List.any_eq_true.mpr ⟨f, frame, inside⟩
+      rw [ready.1.1.2] at bad
+      contradiction
+    · subst z
+      obtain ⟨mem, out⟩ := List.mem_filter.mp hw
+      have outside : g.child w.id = false := by simpa using out
+      have bad : u.strands.any g.usesPrivate = true := by
+        refine List.any_eq_true.mpr ⟨w, mem, ?_⟩
+        simp only [GuardAttempt.usesPrivate, outside, Bool.false_eq_true, ↓reduceIte]
+        exact List.any_eq_true.mpr ⟨f, frame, inside⟩
+      rw [ready.2] at bad
+      contradiction
+
 /-- The issuer cannot be one of the members retired by its own step. -/
 theorem StepRecords.ownKey {P : Type} {a m : Machine P} {s : StrandId} {k : MemberKey}
     (h : StepRecords a m s) (old : (s, k) ∈ a.members) : (s, k) ∈ m.members :=
