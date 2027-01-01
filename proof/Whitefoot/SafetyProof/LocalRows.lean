@@ -134,7 +134,7 @@ theorem launch_quiet {c : SiteCode} {pt : SourcePt} {act : ActId} {r : StrandRea
       cases ran
     | some s =>
       have ready : ∀ g, s.ready g pt = true := fun g => by simp only [SourceSite.ready, role]
-      simp only [SiteCode.rowAt, site, siteRow, ready, if_true] at ran
+      simp only [SiteCode.rowAt, site, siteRow, ready, ite_true] at ran
       repeat' split at ran
       all_goals first
         | (simp only [execRow, RowResult.ok.injEq] at ran
