@@ -342,7 +342,6 @@ fn phase(function: &IrFunction) -> Result<(), IrViolation> {
             && function.lock_ledger.is_empty()
             && function.counted_ranges.is_empty()
             && function.overlaps.is_empty()
-            && function.sequential_calls.is_empty()
             && (chunk || function.synthesis.is_none());
         let roots_typed = tables.roots.iter().all(|root| {
             root.ty.index() < types

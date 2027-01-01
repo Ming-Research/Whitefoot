@@ -164,8 +164,7 @@ pub(crate) fn complete<'c>(
             position,
             counted_at,
             indexed,
-            sequential,
-            notes,
+            ..
         } = outlined;
         let (families, mut reductions) = families(context, &indexed, &split.families)?;
         split.signature.families = families;
@@ -234,12 +233,6 @@ pub(crate) fn complete<'c>(
         // split, so the chunk's groups are selected as the body's, before its
         // captures are pruned.
         chunk.overlaps = groups.select(&chunk, context, symbol);
-        chunk.sequential_calls = chunk
-            .sourced_calls()
-            .into_iter()
-            .filter(|(_, _, path)| sequential.contains(path))
-            .map(|(_, result, _)| result)
-            .collect();
         let reconstructions = signature
             .captures
             .iter()
@@ -459,9 +452,6 @@ pub(crate) fn complete<'c>(
             &statement,
             &split_detail(actualization, captures.len()),
         ));
-        for note in &notes {
-            synthesis.note(split_line(symbol, &statement, note));
-        }
         completions.push((split, Completion::Kept(out)));
     }
     for (statement, detail) in declined {

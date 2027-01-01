@@ -90,9 +90,6 @@ impl IrFunction {
                 *member = remap(*member);
             }
         }
-        for call in &mut self.sequential_calls {
-            *call = remap(*call);
-        }
         for block in &mut self.blocks {
             remap_block(block, &remap);
         }
@@ -207,7 +204,6 @@ fn table_values(function: &IrFunction) -> Vec<IrValueId> {
     for overlap in &function.overlaps {
         values.extend(&overlap.members);
     }
-    values.extend(&function.sequential_calls);
     values
 }
 

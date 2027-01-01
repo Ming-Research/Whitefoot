@@ -325,20 +325,6 @@ pub(crate) fn sequential_clone_symbol(name: &str) -> String {
     format!("wf__par_seq_{name}")
 }
 
-/// The functions whose clone a marked call enters, whatever world the call
-/// is in: every one with a clone where the program marks a call, so that no
-/// clone is looked for where none is.
-pub(crate) fn entered_clone_set(program: &IrProgram) -> HashSet<u32> {
-    if program
-        .functions()
-        .iter()
-        .all(|function| function.sequential_calls.is_empty())
-    {
-        return HashSet::new();
-    }
-    sequential_clone_set(program)
-}
-
 /// The functions that need a sequential clone: every function on some path
 /// from the entry to a handed-out call.
 ///
@@ -869,7 +855,7 @@ impl FunctionEmitter<'_, '_> {
             });
         }
 
-        let callee = self.callee_symbol(target, function.name(), result);
+        let callee = self.callee_symbol(target, function.name());
         if self.sequential_clones.is_some() {
             let arguments = self.resolve_split_arguments(arguments)?;
             return self.emit_split_call(result, abi.result(), &callee, arguments);

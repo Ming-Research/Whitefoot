@@ -77,9 +77,6 @@ fn a_loop_whose_split_reads_what_another_iteration_writes_runs_in_order() {
         ("ancestor_scalar", 2),
         ("own_windows", 1),
         ("own_row", 1),
-        ("empty_prefix", 1),
-        ("empty_prefix_certified", 1),
-        ("prefix_row", 1),
         ("window_row", 1),
         ("field_row", 1),
     ] {
@@ -157,44 +154,6 @@ fn the_outer_loop_is_the_one_kept() {
         };
         assert!(at(split) < at(declined), "{split}\n{declined}");
     }
-}
-
-/// The length of a window that no iteration but the appending one counts an
-/// element of is read by the split in `prefix_row` alone. The outer loop
-/// stays, and its calls of `prefix_row` enter the sequential clone; a call
-/// elsewhere enters the splitting one.
-#[test]
-fn a_call_whose_split_reads_what_another_iteration_writes_runs_it_in_order() {
-    let calls = |program: &IrProgram, name: &str| {
-        parts(program, name)
-            .iter()
-            .map(|function| function.sequential_calls.len())
-            .sum::<usize>()
-    };
-    let program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
-    for name in ["empty_prefix", "empty_prefix_certified"] {
-        assert!(calls(&program, name) > 0, "{name}");
-        let line = line(
-            &program,
-            &[
-                &format!("  {name}  "),
-                "`prefix_row(w: w, lo: 0_u64, n: 0_u64)`",
-            ],
-        );
-        for part in [
-            "first reads the length",
-            "`place_back(window: w, value: 0_u64)`",
-        ] {
-            assert!(line.contains(part), "{part:?}: {line}");
-        }
-    }
-    assert_eq!(calls(&program, "own_windows"), 0);
-    let alone = changed(&[(
-        "  let w = slots_new::<u64, 64>();\n  empty_prefix(w: &w);\n",
-        "  let w = slots_new::<u64, 64>();\n  prefix_row(w: &w, lo: 0_u64, n: 0_u64);\n  empty_prefix(w: &w);\n",
-    )]);
-    assert_eq!(calls(&alone, "empty_prefix_wrong"), 0);
-    assert!(calls(&alone, "empty_prefix") > 0);
 }
 
 /// Without the write the same loops both split.
@@ -299,9 +258,10 @@ fn window_row(w: &Slots<u64, 64>, i: u64) -> result: unit writes(w[i]) contract 
 fn bin_row(r: &Slots<Bin, 16>, i: u64) -> result: unit writes(r[i].cells) contract {
   requires i < r^.len;
 } {
+  let cells = &r^[i].cells;
   for (j in 0_u64..200000_u64) {
     let k = j % 16_u64;
-    set r^[i].cells[k] = r^[i].cells[k] +wrap j;
+    set cells^[k] = cells^[k] +wrap j;
   }
   return unit;
 }
@@ -321,6 +281,23 @@ fn bins(r: &Slots<Bin, 16>, made: Bin) -> result: unit writes(r) contract {
 } {
   bin_row(r: r, i: 0_u64);
   place_back(window: r, value: made);
+  return unit;
+}
+
+fn appended(w: &Slots<u64, 64>) -> result: unit writes(w) contract {
+  requires 16_u64 <= w^.len;
+} {
+  for (
+    i in 0_u64..16_u64,
+    invariant low: 16_u64 <= w^.len
+  ) {
+    if i == 5_u64 {
+      if w^.len < w^.cap {
+        place_back(window: w, value: 0_u64);
+      }
+    }
+    window_row(w: w, i: i);
+  }
   return unit;
 }
 
@@ -363,7 +340,14 @@ fn a_split_beside_a_write_of_something_else_overlaps_as_before() {
             program.actualization
         );
     }
-    for (name, layers) in [("window_row", 1), ("bin_row", 1), ("written_element", 2)] {
+    for (name, layers) in [
+        ("window_row", 1),
+        ("bin_row", 1),
+        ("written_element", 2),
+        // The permission refuses this one: that `i` is in range rests on
+        // the loop's invariant, which the iteration that appends keeps.
+        ("appended", 0),
+    ] {
         assert_eq!(
             splits(&program, name),
             layers,

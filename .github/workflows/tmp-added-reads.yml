@@ -42,7 +42,6 @@ jobs:
         if: success() || failure()
         run: |
           git checkout -q HEAD -- compiler/src/backend/tests compiler/src/backend/tests.rs compiler/src/lowering/rewrite/tests compiler/src/lowering/rewrite/tests.rs compiler/src/driver/tests
-          [ ${{ matrix.side }} = after ] || sed -i 's/function.sequential_calls.len()/0/' compiler/src/lowering/rewrite/tests/added_reads.rs
           perl .github/run-check.pl probe/test cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib -- added_reads lowering::rewrite permission receipts indexed
       - name: Program test
         if: success() || failure()
@@ -50,9 +49,3 @@ jobs:
       - name: Lint
         if: matrix.side == 'after' && (success() || failure())
         run: perl .github/run-check.pl probe/lint make -C compiler lint
-      - name: The forced split without the lengths
-        if: matrix.side == 'after' && (success() || failure())
-        run: |
-          sed -i 's/"  {value} = load i64, ptr {from}\\n  store i64 {value}, ptr {to}"/"  {value} = load i64, ptr {from}\\n  ; {to}"/' compiler/src/backend/emitter/indexed_blocks.rs
-          git diff --stat
-          perl .github/run-check.pl probe/mutant cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- a_leaf_s_copy_holds && echo "MUTANT PASSED" || echo "MUTANT FAILED AS IT SHOULD"
