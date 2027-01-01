@@ -24,7 +24,11 @@ set_option maxHeartbeats 4000000
 def entry : EntryDecl := { name := "main", path := ⟨.pkg, ["main"]⟩, site := default }
 def entryWalk := walkEntry moduleParams 64 instances typedProgram entry
 
-private def probeValue := entryWalk.functions
+theorem processType :
+    DeclId.ofRef std (.decl ⟨std, ["process"]⟩ "ExitStatus") = .host "std::process::ExitStatus" := by
+  decide +kernel
+
+private def probeValue := (finishEntry moduleParams instances supplied typedProgram heapUnit entryWalk).isEmpty
 
 open Lean in
 run_meta do
@@ -44,7 +48,7 @@ run_meta do
       let some arg := w.getAppArgs[r.getMajorIdx]? | break
       e := arg
     | _ => break
-  unless heads.back? == some ``List.cons || heads.back? == some ``Option.none do
+  unless heads.back? == some ``Bool.true do
     logWarning m!"Reduction heads {heads.toList.reverse.take 12}"
 
 /-- Operations are checked at their sites. The closure visits only the
