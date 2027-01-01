@@ -391,6 +391,37 @@ private def certifiedScopes (inp : Inputs Ty) : Option Bool := do
     (programs.lookup label).bind fun text => (inputsFrom (headText ++ text)).bind certifiedScopes)
   [some true, some true]
 
+/-- Inspect the ownership pass at entry to each row. A spent operand
+stays in scope while the corresponding result becomes live. -/
+private def stagedLives (b : ReadBody Ty) (life : LifePass) : Option (List (List String × List String)) :=
+  [0, 21, 22, 23, 17].mapM fun phase => do
+    let j ← b.points.lookup ([0], phase)
+    let s ← (life.ins[j]?).bind id
+    let hidden := fun (x : String) => x.startsWith "#held" || x.startsWith "#list"
+    return (s.scope.filter hidden, s.live.filter hidden)
+
+private def stagedLifetime : Option Bool := do
+  let text ← programs.lookup "two parts passed to successive calls"
+  let inp ← inputsFrom (headText ++ text)
+  let r ← (readBodies inp).toOption
+  let b ← (r.parts.lookup "f").bind id
+  let x := "#held0@[0]@[0]"
+  let y := "#held0@[1]@[0]"
+  let expected := [([], []), ([x], [x]), ([x, "#list0"], ["#list0"]),
+    ([x, "#list0", y], ["#list0", y]), ([x, "#list0", y, "#list1"], ["#list0", "#list1"])]
+  guard ((← stagedLives b b.life) == expected)
+  let j ← b.points.lookup ([0], 21)
+  let n ← b.body.nodes[j]?
+  let changed := fun ev =>
+    let nodes := b.body.nodes.set j { n with evs := n.evs ++ [ev] }
+    stagedLives b (lifeOf { b.body with nodes })
+  let early ← changed (.scopeExit [[x]])
+  let lost ← changed (.scopeExit [["#list0"]])
+  return early != expected && lost != expected
+
+#eval expectEq "spent operands stay in scope and results stay live through packing"
+  stagedLifetime (some true)
+
 /-- Each walk sees the store left by its predecessors. In particular the
 owner is empty by the time its own release follows its last sibling. -/
 private def walkedHandles (st : Store) :

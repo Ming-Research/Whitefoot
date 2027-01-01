@@ -85,6 +85,20 @@ theorem Life.events_keep (b : Body Ty) (s : Life) (x : String) (evs : List (Ev T
     exact ih _ (s.step_keeps b x e bound fun ss eq => keep ss (List.mem_cons.mpr (.inl eq.symm)))
       fun ss mem => keep ss (.tail _ mem)
 
+/-- From the initialization emitted by a saving row to any subsequent
+point before the binding exits. The prefix may include earlier saves and
+the suffix may contain calls that consume the saved value. -/
+theorem Life.saved_in_scope (b : Body Ty) (s : Life) (x : String) (v : Src Ty)
+    (before after : List (Ev Ty))
+    (keep : ∀ ss, Ev.scopeExit ss ∈ after → x ∉ ss.flatten) :
+    x ∈ ((before ++ .init x v :: after).foldl (Life.step b) s).scope := by
+  rw [List.foldl_append, List.foldl_cons]
+  refine Life.events_keep b _ x after ?_ keep
+  simp only [Life.step, Life.bind]
+  split
+  · next h => exact List.contains_iff_mem.mp h
+  · exact List.mem_append_right _ (List.mem_singleton_self _)
+
 /-- The release query stops before the first exit. All the bindings at
 entry, including operands spent by the row, are still in its scope. -/
 theorem ReadBody.leaving_scope {b : ReadBody Ty} {j : Nat} {s : Life}
@@ -212,7 +226,8 @@ private theorem nodes_part {r : ReadBodies Ty} {pt : SourcePt} {b : ReadBody Ty}
     (nodes : r.nodesOf pt = some (b, js)) : (pt.fn, some b) ∈ r.parts := by
   unfold ReadBodies.nodesOf at nodes
   obtain ⟨⟨name, part⟩, found, rest⟩ := Option.bind_eq_some_iff.mp nodes
-  have named : name = pt.fn := eq_of_beq (List.find?_some found)
+  have matched := List.find?_some found
+  have named : name = pt.fn := by simpa using matched
   subst name
   obtain ⟨actual, present, more⟩ := Option.bind_eq_some_iff.mp rest
   change part = some actual at present
