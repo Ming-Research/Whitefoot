@@ -298,6 +298,7 @@ public import Whitefoot.StateProof.Header.Locations
 public import Whitefoot.StateProof.Header.TargetLocations
 public import Whitefoot.StateProof.Header.JoinedLocations
 public import Whitefoot.StateProof.Header.SavedInput
+public import Whitefoot.StateProof.Header.NamedEntries
 public import Whitefoot.StateProof.Header.HeldPlaces
 public import Whitefoot.StateProof.Header.KeptPlaces
 public import Whitefoot.StateProof.Header.ReturnedPlaces

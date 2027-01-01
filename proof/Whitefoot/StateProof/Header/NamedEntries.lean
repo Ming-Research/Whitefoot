@@ -1,0 +1,129 @@
+module
+
+public import Whitefoot.StateProof.Header.SavedInput
+public import Whitefoot.StateProof.Header.Written
+public import Whitefoot.StateTypes
+
+/-! # The places of a saved selection [PRE-1, REF-1, STATE-5]
+
+Follow the storage steps to the map itself. The final slot is determined
+by the captured key, including when the map has no stored cell there.
+The witness below a cover ends before that slot.
+-/
+
+@[expose] public section
+
+namespace Kernel.StateProof.NamedPlaces
+
+open HeaderPlaces
+
+variable {σ : StateSetting} {l d : HeaderLoc} {projected : Bool} {w : Owned}
+  {ty el : σ.Ty} {T : SPath} {q : Path}
+
+/-- The part of the trail before the final element of the selection. -/
+def mapTrail (l : HeaderLoc) (T : SPath) : SPath :=
+  l.storage ++ (if l.cover then T ++ shapeStorage l.suffix else [])
+
+structure NamedMap (σ : StateSetting) (l : HeaderLoc) (projected : Bool) (w : Owned)
+    (ty : σ.Ty) (T : SPath) (el : σ.Ty) (q : Path) : Prop where
+  run : l.mode = some .run
+  along : ∃ map, (q, map) ∈ wildParts σ projected (some w) ty (mapTrail l T) ∧ entryTy σ map = some el
+  slots : ∃ s, w.at? (q ++ [Layout.slots]) = some (.keyed s)
+
+theorem Named.selectEntries {map : σ.Ty} (n : Named σ l projected w ty T map q)
+    (single : l.mode = none) (typed : entryTy σ map = some el)
+    (slots : ∃ s, w.at? (q ++ [Layout.slots]) = some (.keyed s)) :
+    NamedMap σ (runLoc l [.entries] (some .run)) projected w ty T el q := by
+  refine ⟨by unfold runLoc; split <;> rfl, ⟨map, ?_, typed⟩, slots⟩
+  have eq : mapTrail (runLoc l [.entries] (some .run)) T = trail l T := by
+    by_cases cover : l.cover = true
+    · simp [mapTrail, runLoc, trail, single, cover, HeaderLoc.storage, lastOf]
+    · simp [mapTrail, runLoc, trail, single, cover, HeaderLoc.storage, storage_append, storage_runs, lastOf]
+  rw [eq]
+  exact n.along
+
+/-- The same map is named at a header that covers the incoming location. -/
+theorem NamedMap.widen (n : NamedMap σ d projected w ty T el q)
+    (takes : l.takesIn d = true) (empty : l.suffix = []) :
+    ∃ U, NamedMap σ l projected w ty U el q := by
+  obtain ⟨mode, U, path⟩ := trail_of_takes takes empty T
+  have same : mapTrail l U = mapTrail d T := by
+    have both : mapTrail l U ++ lastOf d.mode = mapTrail d T ++ lastOf d.mode := by
+      simpa only [mapTrail, List.append_assoc, mode, trail] using path
+    exact List.append_cancel_right both
+  refine ⟨U, mode.trans n.run, ?_, n.slots⟩
+  rw [same]
+  exact n.along
+
+theorem NamedMap.namesEntry (laws : StateLaws σ) (n : NamedMap σ l projected w ty T el q)
+    (i : Nat) : l.namesEntry σ projected w ty el (q ++ [Layout.slots, i]) = true := by
+  obtain ⟨map, along, typed⟩ := n.along
+  obtain ⟨s, slots⟩ := n.slots
+  unfold HeaderLoc.namesEntry
+  refine Bool.and_eq_true_iff.mpr ⟨by rw [n.run]; rfl, List.any_eq_true.2 ⟨(q, map), ?_, ?_⟩⟩
+  · unfold mapTrail at along
+    by_cases cover : l.cover = true
+    · rw [ite_eq_left cover]
+      rw [ite_eq_left cover, ← List.append_assoc] at along
+      obtain ⟨y, hy, z, hz, eq⟩ := wildParts_append _ along
+      have split : q = y.1 ++ z.1 := congrArg Prod.fst eq
+      rw [split, List.append_assoc, rel_at?_append] at slots
+      obtain ⟨v, hv, _⟩ := Option.bind_eq_some_iff.mp slots
+      have e : ((some w).bind fun a => a.at? y.1) = some v := hv
+      rw [e, ← stepsTo_isEmpty (wildParts_steps _ _ _ _ y hy)] at hz
+      exact List.mem_flatMap.2 ⟨(y.1, v, y.2), below_listed laws hy hv, List.mem_map.2 ⟨z, hz, eq.symm⟩⟩
+    · rw [ite_eq_right cover]
+      rwa [ite_eq_right cover, List.append_nil] at along
+  · obtain ⟨tc, cells, elem⟩ := Option.bind_eq_some_iff.mp typed
+    split at elem
+    · next keyed =>
+      have pre : (q ++ [Layout.slots]).isPrefixOf (q ++ [Layout.slots, i]) = true :=
+        List.isPrefixOf_iff_prefix.2 ⟨[i], by simp⟩
+      simp [cells, keyed, elem, laws.same_ty_refl, pre, slots]
+    · cases elem
+
+/-- Each element held by the selection is placed in the root's version.
+The projection, when present, changes only the path to the map. -/
+theorem NamedMap.placed (laws : StateLaws σ) {t : RefTarget} {base : Option Place}
+    {parent : Option Held} {p : Place} (apart : ApartIn parent)
+    (path : RangeSource.versionPath ⟨t.root, "", t.projection, []⟩ base parent p = some q)
+    (ordinary : t.entriesLength = false) (n : NamedMap σ l t.projection.isSome w ty T el q)
+    (keys : Prelude.KeySet) (selectors : List Place) :
+    ∀ e ∈ heldPlaces (.range p.keyedBase (keys.keys.map p.entry) selectors),
+      t.placed σ l base parent (some ty) (some w) (some el) e = true := by
+  intro e mem
+  obtain ⟨key, _, rfl⟩ := List.mem_map.1 (show e ∈ keys.keys.map p.entry from mem)
+  unfold RefTarget.placed
+  rw [ordinary, ite_eq_right Bool.false_ne_true]
+  dsimp only
+  rw [Bool.or_eq_true, Bool.or_eq_true]
+  refine .inl (.inr ?_)
+  rw [show RangeSource.versionPath ⟨t.root, "", t.projection, []⟩ base parent (p.entry key) =
+    some (q ++ [Layout.slots, Sparse.index key]) from versionPath_append apart path _]
+  exact n.namesEntry laws _
+
+end Kernel.StateProof.NamedPlaces
+
+namespace Kernel.StateProof.SavedInput
+
+open HeaderPlaces NamedPlaces HeaderSummary
+
+/-- Apply the header's own choice of location to the entire selection.
+The same argument works for the first input and each back edge. -/
+theorem placed_entries {σ : StateSetting} {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+    {r ver : String} {ls : List HeaderLoc} {l d : HeaderLoc} {t : RefTarget}
+    {base : Option Place} {parent : Option Held} {p : Place} {q : Path}
+    {w : Owned} {ty el : σ.Ty} {T : SPath}
+    (laws : StateLaws σ) (ok : HeaderFormed h E nexts) (describes : h.describesInput I = true)
+    (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : I.rootVer r = some ver)
+    (hd : d ∈ I.allLocations ver) (root : d.root = l.root) (empty : l.suffix = [])
+    (apart : ApartIn parent)
+    (path : RangeSource.versionPath ⟨t.root, "", t.projection, []⟩ base parent p = some q)
+    (ordinary : t.entriesLength = false) (n : NamedMap σ d t.projection.isSome w ty T el q)
+    (keys : Prelude.KeySet) (selectors : List Place) :
+    ∀ e ∈ heldPlaces (.range p.keyedBase (keys.keys.map p.entry) selectors),
+      t.placed σ l base parent (some ty) (some w) (some el) e = true := by
+  obtain ⟨_, wide⟩ := n.widen (takes_location ok describes hr hl hv hd root) empty
+  exact wide.placed laws apart path ordinary keys selectors
+
+end Kernel.StateProof.SavedInput

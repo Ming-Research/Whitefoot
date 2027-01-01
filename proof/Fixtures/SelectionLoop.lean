@@ -7,6 +7,7 @@ import Fixtures.StatePlacesTesting
 import Whitefoot.RowActsStatements.Common
 import Whitefoot.Safety
 import Whitefoot.StateProof.Header.Differs
+import Whitefoot.StateProof.Header.NamedEntries
 import Whitefoot.StateProof.Header.SparseOverlay
 import Whitefoot.StateTypesProof
 
@@ -262,6 +263,21 @@ private def spec (src : Source) : FactsSpec σ :=
 
 private def lent (x : String) : Place := .binding ([], 0) x
 private def table := lent "table"
+
+/- The same header path reaches an absent key and a stored one. Neither
+a slot in the lengths table nor the field below an entry is the entry. -/
+private def entryNames (cover : Bool) : List Bool :=
+  let loc : HeaderLoc := { root := "table", steps := [.run .entries], mode := some .run, cover }
+  let m := Owned.emptyMap 0
+  let q := (table.entry [97]).path
+  let names := fun w => loc.namesEntry σ false w (.owned mapT) (.owned entryT)
+  let put := m.setAt q (some (.agg false 1 (.full (.int 8 false 7) .nil)))
+  [names m q, names m (table.entry []).path, put.any (fun w => names w q),
+   names m [Layout.lengths, Sparse.index [97]], names m (q ++ [0]),
+   loc.namesEntry σ false m (.owned mapT) (.owned Ty.u8) q]
+
+#eval OwnFixture.expectEq "selected entry before and after a header cover"
+  ([false, true].map entryNames) (List.replicate 2 [true, true, true, false, false, false])
 
 /-- The caller holds two empty maps, a set `first` of two keys or of the keys given and a
 set of one, a `State` of two empty maps, and two bytes. `spare` is a set it gives away,
