@@ -142,7 +142,7 @@ theorem named_run (G : RunGround prm src f ms derive D row alive base bound)
     obtain ⟨_, point, _⟩ := run_covered_at G.rules once G.checks before G.begun st look
     obtain ⟨wf, kept⟩ := edge_name laws taken.run point.measured.wf (present st look)
     obtain rfl := made_at once here edge (raw := siteActs st acts) (by
-      change (siteAt (soloCode prm src f ms) derive p).map (fun t => siteActs t acts) = _
+      change (SiteSteps.siteAt (soloCode prm src f ms) derive p).map (fun t => siteActs t acts) = _
       rw [look]
       rfl)
     exact measured wf kept
@@ -156,16 +156,16 @@ theorem named_run (G : RunGround prm src f ms derive D row alive base bound)
     have ne : x ≠ j := fun eq => Bool.false_ne_true (fresh.symm.trans (eq ▸ kept))
     refine ⟨?_, ?_, rest⟩
     · change (if x == j then some i else b.took x) = _
-      rw [beq_eq_false_iff_ne.mpr ne, same, old]
+      rw [if_neg (by simpa using ne), same, old]
     intro s here
     obtain ⟨_, next, _⟩ := point.acts G.rules taken
     obtain ⟨t, eq, place⟩ := FormsProof.mapM_get inputs sts states i _ selected
-    change (siteAt (soloCode prm src f ms) derive p).map (fun u => siteActs u acts) = some t at eq
+    change (SiteSteps.siteAt (soloCode prm src f ms) derive p).map (fun u => siteActs u acts) = some t at eq
     rw [look, Option.map_some, Option.some.injEq] at eq
     subst t
     obtain rfl := made_at once here edge (raw := Kernel.join _ j fs sts) (by
-      change ((siteAt (soloCode prm src f ms) derive fork).bind fun f => (edgeStates (soloCode prm src f ms) derive inputs).bind fun xs =>
-        some (Kernel.join _ j f xs)) = _
+      change ((SiteSteps.siteAt (soloCode prm src f ms) derive fork).bind fun forkState =>
+        (edgeStates (soloCode prm src f ms) derive inputs).bind fun xs => some (Kernel.join _ j forkState xs)) = _
       rw [atFork, states]
       rfl)
     exact joined_names G.rules next formed wfs place fresh kept
@@ -179,7 +179,7 @@ theorem named_run (G : RunGround prm src f ms derive D row alive base bound)
     obtain ⟨wf, kept⟩ := edge_name laws taken.run point.measured.wf (present st look)
     have more := DescribeProof.RootTypes.invariant_quiet laws derive wf inv site
     obtain rfl := made_at once here edge (raw := State.localInvariant derive (siteActs st acts) inv site) (by
-      change ((siteAt (soloCode prm src f ms) derive p).map (fun t => siteActs t acts)).map _ = _
+      change ((SiteSteps.siteAt (soloCode prm src f ms) derive p).map (fun t => siteActs t acts)).map _ = _
       rw [look]
       rfl)
     exact measured more.2 (adds_name more.1.adds kept)
@@ -197,7 +197,7 @@ theorem named_run (G : RunGround prm src f ms derive D row alive base bound)
     have call := callContinuation_wf laws wf formed
     obtain ⟨afterWF, afterName⟩ := edge_name laws finish.run call.2 (adds_name call.1 kept)
     obtain rfl := made_at once here edge (raw := siteActs (callContinuation _ (siteActs st before) info) after) (by
-      change ((siteAt (soloCode prm src f ms) derive p).map (fun t => siteActs t before)).map _ = _
+      change ((SiteSteps.siteAt (soloCode prm src f ms) derive p).map (fun t => siteActs t before)).map _ = _
       rw [look]
       rfl)
     exact measured afterWF afterName
@@ -205,13 +205,13 @@ theorem named_run (G : RunGround prm src f ms derive D row alive base bound)
     obtain ⟨_, v, input, _⟩ := done
     obtain ⟨same, prev⟩ := taken.run.choices ⟨v, input⟩
     obtain ⟨old, present, rest⟩ := ih prev
-    have headerName : ∀ s, siteAt (soloCode prm src f ms) derive q = some s → s.namesJoin x = true := by
+    have headerName : ∀ s, SiteSteps.siteAt (soloCode prm src f ms) derive q = some s → s.namesJoin x = true := by
       intro s here
       obtain ⟨_, point, _⟩ := run_covered_at G.rules once G.checks before G.begun st look
       obtain ⟨wf, kept⟩ := edge_name laws taken.run point.measured.wf (present st look)
       have carry := (Carries.refl wf).header laws derive formed.formed
       obtain rfl := made_at once here edge (raw := Kernel.header _ derive (siteActs st acts) info) (by
-        change ((siteAt (soloCode prm src f ms) derive p).map (fun t => siteActs t acts)).map _ = _
+        change ((SiteSteps.siteAt (soloCode prm src f ms) derive p).map (fun t => siteActs t acts)).map _ = _
         rw [look]
         rfl)
       exact measured carry.wf (DescribeProof.Headers.names_join carry.nodes carry.records kept)
