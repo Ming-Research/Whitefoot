@@ -44,7 +44,7 @@ theorem put_keeps_vacancy {s t : Store} {p : Place} {h : Option Held} (put : s.p
       cases got
     exact (Store.root?_setRoot_other s _ ne).trans empty
 
-private theorem operand_empty {act : Act σ} {v : SValuation} (op : outsideOperand act = false)
+theorem operand_empty {act : Act σ} {v : SValuation} (op : outsideOperand act = false)
     (taken : ActTaken σ st v a b act) (empty : a.store.root? r = none) :
     b.store.root? r = none := by
   by_cases still : leavesStore act = true
