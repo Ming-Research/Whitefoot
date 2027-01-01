@@ -49,7 +49,7 @@ private theorem written_measures {t st batch : State σ} {info : CallInfo σ} {w
 
 /-- Measure typing after the original map has been extended with private
 operands. Only the actual input witnesses supply whole-value typing. -/
-theorem return_posts_typed {info : CallInfo σ} {s : State σ} {w : SValuation}
+theorem return_posts_typed (before batch : State σ) {info : CallInfo σ} {s : State σ} {w : SValuation}
     {m : ReadMap} {bs : List ContractMeasures.Binding} {f : RelFrame σ.toRelSetting}
     {entry now : Store} {history : σ.History}
     (laws : StateLaws σ) (ws : WF s) (base : MeasuresTyped σ s w)
@@ -60,13 +60,15 @@ theorem return_posts_typed {info : CallInfo σ} {s : State σ} {w : SValuation}
       u.mapped m = some y → m.length u.root = none →
       ∃ x ty, Holds1 s w y x ty ∧ typedHeld σ (.owned x) ty = true)
     (bindings : ∀ b ∈ bs, TypedName s w b.checked) :
-    MeasuresTyped σ (ContractMeasures.posts s info m bs) w := by
+    MeasuresTyped σ (ContractMeasures.posts s before batch info m bs) w := by
   let Q := fun t : State σ => t.nodes = s.nodes ∧ MeasuresTyped σ t w
-  have step : ∀ (t : State σ) (id : String) (c : Stated) (tag : Option String), Q t →
+  have step : ∀ (plain : Bool) (t : State σ) (id : String) (c : Stated) (tag : Option String), Q t →
       (c, tag) ∈ info.returnClauses → MapSource σ.toRelSetting info.returnCtx .postcondition c →
-      Q (ContractMeasures.addPost t bs id c m (tag.map fun z => (info.result, z))) := by
-    rintro t id c tag ⟨same, old⟩ member source
-    unfold ContractMeasures.addPost
+      Q (match c.checkedValues σ m ((tag.map fun z => (info.result, z)).toList.map Prod.fst) with
+        | some body => t.addRead id [] (if plain then body else ContractMeasures.stated bs body)
+            .call (tag.map fun z => (info.result, z))
+        | none => t) := by
+    rintro plain t id c tag ⟨same, old⟩ member source
     split
     · next body checked =>
       refine ⟨(addRead_nodes_eq _ _ _ _ _ _).trans same, ?_⟩
@@ -78,10 +80,8 @@ theorem return_posts_typed {info : CallInfo σ} {s : State σ} {w : SValuation}
         obtain ⟨past, revalidated⟩ := countHistory_exists laws info.contract f
         have ag := agrees (c, none) member (fun _ h => by cases h) _ _ checked past revalidated
         cases body with
-        | range => cases eq
+        | range => cases plain <;> cases eq
         | rel out =>
-          change Stated.rel (ContractMeasures.relation bs out) = Stated.rel r at eq
-          cases eq
           cases c with
           | range =>
             have impossible := (checkedValues_stable checked).1
@@ -95,13 +95,23 @@ theorem return_posts_typed {info : CallInfo σ} {s : State σ} {w : SValuation}
                 obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp sel
                 obtain ⟨_, _, held, good⟩ := selected _ member u hu b y hb hy len
                 exact typedName_of_held ws held good
-            unfold TypedName
-            rw [same, evalAll_of_nodes w same]
-            exact ContractMeasures.relation_names (P := TypedName s w) result bindings
+            cases plain with
+            | false =>
+              change Stated.rel (ContractMeasures.relation bs out) = Stated.rel r at eq
+              cases eq
+              unfold TypedName
+              rw [same, evalAll_of_nodes w same]
+              exact ContractMeasures.relation_names (P := TypedName s w) result bindings
+            | true =>
+              change Stated.rel out = Stated.rel r at eq
+              cases eq
+              unfold TypedName
+              rw [same, evalAll_of_nodes w same]
+              exact result
     · exact ⟨same, old⟩
   have postsDone : Q (info.contract.ensures.zipIdx.foldl (fun t (e,k) =>
       let (c, tag) := e.atResult info.contract.result
-      ContractMeasures.addPost t bs s!"{info.site} postcondition {k}" c m (tag.map fun z => (info.result,z))) s) := by
+      ContractMeasures.addEnsured t before batch info bs s!"{info.site} postcondition {k}" c m tag) s) := by
     refine foldl_inv Q _ ?_ s ⟨rfl,base⟩
     rintro t ⟨e,k⟩ mem prev
     have he := mem_of_mem_zipIdx mem
@@ -113,19 +123,34 @@ theorem return_posts_typed {info : CallInfo σ} {s : State σ} {w : SValuation}
     cases eq : e.atResult info.contract.result with
     | mk c tag =>
       rw [eq] at member
-      exact step t _ c tag prev member (.inr (.inl ⟨rfl,e,info.contract.result,info.resultTy,rfl,hc.1 e he,by rw [eq]⟩))
-  have allDone : Q (ContractMeasures.posts s info m bs) := by
+      have source : MapSource σ.toRelSetting info.returnCtx .postcondition c :=
+        .inr (.inl ⟨rfl,e,info.contract.result,info.resultTy,rfl,hc.1 e he,by rw [eq]⟩)
+      let id := s!"{info.site} postcondition {k}"
+      unfold ContractMeasures.addEnsured
+      split
+      · next d found =>
+        have typed := written_measures (st := before) (batch := batch) (t := t)
+          (info := info) (id := id) (body := c) (m := m) (tag := tag) (w := w) laws
+          (step true t id c tag prev member source).2
+        unfold State.addWritten at typed
+        dsimp only [id] at typed
+        rw [found] at typed
+        refine ⟨?_, typed⟩
+        unfold State.publishFact State.addFact
+        split <;> exact prev.1
+      · exact step false t id c tag prev member source
+  have allDone : Q (ContractMeasures.posts s before batch info m bs) := by
     unfold ContractMeasures.posts
     refine foldl_inv Q _ ?_ _ postsDone
     rintro t ⟨c,k⟩ mem prev
     have hc := mem_of_mem_zipIdx mem
-    exact step t _ c none prev (List.mem_append_right _ (List.mem_map_of_mem (f := fun s => (s,none)) hc))
+    exact step false t s!"{info.site} invariant {k}" c none prev (List.mem_append_right _ (List.mem_map_of_mem (f := fun s => (s,none)) hc))
       (mapSource_of_mem_carriedPosts clauses hc)
   exact allDone.2
 
 /-- Private observations introduce no new facts. A checked measure
 gets its typing from the observed part, even for a projected path. -/
-theorem prepared_posts_typed {info : CallInfo σ} {s t : State σ} {w : SValuation}
+theorem prepared_posts_typed (before : State σ) {info : CallInfo σ} {s t : State σ} {w : SValuation}
     {m : ReadMap} {bs : List ContractMeasures.Binding} {f : RelFrame σ.toRelSetting}
     {entry now : Store} {history : σ.History} {versions : String → Option String}
     (laws : StateLaws σ) (ws : WF s) (wt : WF t) (base : MeasuresTyped σ s w)
@@ -139,7 +164,7 @@ theorem prepared_posts_typed {info : CallInfo σ} {s t : State σ} {w : SValuati
     (selected : ∀ c ∈ info.returnClauses, ∀ u ∈ c.1.readUses, ∀ b y, u.selection = some b →
       u.mapped m = some y → m.length u.root = none →
       ∃ x ty, Holds1 s w y x ty ∧ typedHeld σ (.owned x) ty = true) :
-    MeasuresTyped σ (ContractMeasures.posts t info m bs) w := by
+    MeasuresTyped σ (ContractMeasures.posts t before s info m bs) w := by
   have grow : Grow s t := prepared.1
   have facts : t.facts = s.facts := prepared.2.1
   have kept : KeepsInputs s w w := fun _ _ => rfl
@@ -147,7 +172,7 @@ theorem prepared_posts_typed {info : CallInfo σ} {s t : State σ} {w : SValuati
     apply base.of_facts ws wt grow.mem kept
     intro f mem fresh
     exact (fresh (facts ▸ mem)).elim
-  refine return_posts_typed laws wt initial clauses agrees ?_
+  refine return_posts_typed before s laws wt initial clauses agrees ?_
     (ContractMeasures.Prepared.typed laws prepared wt.wellFormed realized)
   intro c member u used b y time mapped whole
   obtain ⟨x, ty, held, good⟩ := selected c member u used b y time mapped whole
@@ -197,7 +222,7 @@ by
     ContractMeasures.prepare_spec laws s m st.rootVer uses
   have wt : WF made.1 := (prepare_quiet laws ws m st.rootVer uses).2
   obtain ⟨_, _, realized, agrees⟩ := delivery made.1 made.2 prepared wt.wellFormed
-  exact prepared_posts_typed laws ws wt base clauses prepared realized agrees observed
+  exact prepared_posts_typed st laws ws wt base clauses prepared realized agrees observed
 
 theorem call_measures {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
     {v : SValuation} {prior : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)}

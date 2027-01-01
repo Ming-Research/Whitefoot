@@ -520,13 +520,18 @@ theorem keepsNames_addPost (st : State σ) (bs : List ContractMeasures.Binding) 
   · exact keepsNames_addRead _ _ _ _ _ _
   · exact .refl st
 
-theorem keepsNames_posts (st : State σ) (info : CallInfo σ) (m : ReadMap) (bs : List ContractMeasures.Binding) :
-    KeepsNames st (ContractMeasures.posts st info m bs) := by
+theorem keepsNames_posts (st before batch : State σ) (info : CallInfo σ) (m : ReadMap) (bs : List ContractMeasures.Binding) :
+    KeepsNames st (ContractMeasures.posts st before batch info m bs) := by
   unfold ContractMeasures.posts
   dsimp only
   refine KeepsNames.trans (keepsNames_foldl (fun s a => ?_) _ _) (keepsNames_foldl (fun s a => ?_) _ _)
   · obtain ⟨e, k⟩ := a
-    exact keepsNames_addPost _ _ _ _ _ _
+    dsimp only
+    unfold ContractMeasures.addEnsured
+    split
+    · unfold State.publishFact State.addFact
+      split <;> exact ⟨fun _ h => h, fun _ _ => rfl⟩
+    · exact keepsNames_addPost _ _ _ _ _ _
   · obtain ⟨c, k⟩ := a
     exact keepsNames_addPost _ _ _ _ _ _
 
@@ -542,7 +547,7 @@ theorem keepsNames_prepare (st : State σ) (m : ReadMap) (versions : String → 
 theorem keepsNames_clauses (st : State σ) (info : CallInfo σ) :
     KeepsNames (callReadMap σ st info).1 (callContinuation σ st info) :=
   (keepsNames_prepare (callReadMap σ st info).1 (callReadMap σ st info).2 st.rootVer
-    (info.returnClauses.flatMap fun p => p.1.readUses)).trans (keepsNames_posts _ info (callReadMap σ st info).2 _)
+    (info.returnClauses.flatMap fun p => p.1.readUses)).trans (keepsNames_posts _ st (callReadMap σ st info).1 info (callReadMap σ st info).2 _)
 
 theorem keepsNames_call (st : State σ) (info : CallInfo σ) : KeepsNames st (callContinuation σ st info) :=
   (keepsNames_callReadMap st info).trans (keepsNames_clauses st info)

@@ -350,10 +350,18 @@ def addPost (st : State σ) (bs : List Binding) (id : String) (s : Stated) (m : 
   | none => st
 
 /-- Written and carried postconditions use the same prepared observations. -/
-def posts (st : State σ) (info : CallInfo σ) (m : ReadMap) (bs : List Binding) : State σ :=
+def addEnsured (t before batch : State σ) (info : CallInfo σ) (bs : List Binding)
+    (id : String) (body : Stated) (m : ReadMap) (tag : Option String) : State σ :=
+  match t.checkedExit before batch info id body m tag with
+  | some d => t.publishFact (d.fact id [])
+  | none => addPost t bs id body m (tag.map fun v => (info.result, v))
+
+/-- Check written exit lengths against the original batch, before private
+observations extend it. Carried invariants keep their ordinary mapping. -/
+def posts (st before batch : State σ) (info : CallInfo σ) (m : ReadMap) (bs : List Binding) : State σ :=
   let st := info.contract.ensures.zipIdx.foldl (fun (st : State σ) (e, k) =>
     let (body, tag) := e.atResult info.contract.result
-    addPost st bs s!"{info.site} postcondition {k}" body m (tag.map fun v => (info.result, v))) st
+    addEnsured st before batch info bs s!"{info.site} postcondition {k}" body m tag) st
   info.carriedPosts.zipIdx.foldl (fun (st : State σ) (s, k) =>
     addPost st bs s!"{info.site} invariant {k}" s m) st
 
@@ -382,7 +390,7 @@ def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : 
   let read := callReadMap σ st info
   let prepared := ContractMeasures.prepare read.1 read.2 st.rootVer
     (info.returnClauses.flatMap fun p => p.1.readUses)
-  ContractMeasures.posts prepared.1 info read.2 prepared.2
+  ContractMeasures.posts prepared.1 st read.1 info read.2 prepared.2
 
 /-- Check a routed clause where it was written. Replacing its binders
 by payload paths at the call can increase the size of the expression. -/

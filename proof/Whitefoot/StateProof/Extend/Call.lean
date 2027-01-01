@@ -375,20 +375,24 @@ private theorem addPost_wf {st : State σ} (w : WF st) (bs : List ContractMeasur
 
 /-- After private operands have been prepared, installing the checked
 clauses changes only facts, including under result tags. -/
-theorem posts_wf {st : State σ} (w : WF st) (info : CallInfo σ) (m : ReadMap)
-    (bs : List ContractMeasures.Binding) : FactsWF st (ContractMeasures.posts st info m bs) := by
+theorem posts_wf {st : State σ} (w : WF st) (before batch : State σ) (info : CallInfo σ) (m : ReadMap)
+    (bs : List ContractMeasures.Binding) : FactsWF st (ContractMeasures.posts st before batch info m bs) := by
   unfold ContractMeasures.posts
   have written := factsWF_foldl w info.contract.ensures.zipIdx
     (g := fun (s : State σ) ((e, k) : Ensures × Nat) =>
       let (body, tag) := e.atResult info.contract.result
-      ContractMeasures.addPost s bs s!"{info.site} postcondition {k}" body m
-        (tag.map fun v => (info.result, v)))
+      ContractMeasures.addEnsured s before batch info bs s!"{info.site} postcondition {k}" body m tag)
     fun s _ ws a _ => by
       obtain ⟨e, k⟩ := a
       dsimp only
       generalize e.atResult info.contract.result = q
       obtain ⟨body, tag⟩ := q
-      exact addPost_wf ws _ _ _ _ _
+      unfold ContractMeasures.addEnsured
+      split
+      · next d found =>
+        obtain ⟨_, _, reads, bound, stable, source⟩ := checkedExit_some found
+        exact publishFact_wf ws ⟨reads, bound, rfl, stable, source⟩
+      · exact addPost_wf ws _ _ _ _ _
   have carried := factsWF_foldl written.2 info.carriedPosts.zipIdx
     (g := fun (s : State σ) ((c, k) : Stated × Nat) =>
       ContractMeasures.addPost s bs s!"{info.site} invariant {k}" c m)
@@ -403,7 +407,7 @@ theorem callFacts_quiet (hl : StateLaws σ) {st : State σ} (w : WF st) {info : 
     (hf : info.formedIn st = true) : QuietWF (callReadMap σ st info).1 (callContinuation σ st info) := by
   have made := prepare_quiet hl (callReadMap_inv hl w (callFormed_of hf)).2 (callReadMap σ st info).2 st.rootVer
     (info.returnClauses.flatMap fun p => p.1.readUses)
-  exact made.trans (posts_wf made.2 info (callReadMap σ st info).2 _).quiet
+  exact made.trans (posts_wf made.2 st (callReadMap σ st info).1 info (callReadMap σ st info).2 _).quiet
 
 /-- A call's continuation only adds values and facts to the state after the
 call's writes. -/

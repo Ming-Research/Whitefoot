@@ -1218,12 +1218,35 @@ private theorem addPost_covers {s : State σ} {id : String} {clause : Stated}
       coversUnder_addRead covered (newFactHolds_call same fun active =>
         (stated_holds agree body).2 (holds body checked active))⟩
 
+private theorem exit_names {st s : State σ} {info : CallInfo σ}
+    {written mapped : Stated} {d : BackExit}
+    (found : BackExit.atReturn st s info m written mapped = some d) :
+    ∀ x ∈ d.names, s.isVal x = true := by
+  unfold BackExit.atReturn at found
+  obtain ⟨op, row, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨p, first, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨⟨target, placed, front⟩, operands, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨before, entry, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨after, current, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨post, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, checked, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, nodes, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, type, found⟩ := Option.bind_eq_some_iff.mp found
+  have eq : (⟨target, post, before, after, info.result, placed, front⟩ : BackExit) = d := Option.some.inj found
+  subst d
+  exact List.all_eq_true.1 (Bool.and_eq_true_iff.mp (of_guard_some nodes)).2
+
 /-- The selected clause is needed only under its result tag. Preparing
 a checked field does not require an inactive clause to have a value. -/
-theorem posts_cover {info : CallInfo σ} (covered : CoversUnder σ t a w)
+theorem posts_cover {info : CallInfo σ} {before batch : State σ}
+    (checks : CheckedReturns before batch info m a w)
+    (original : ReturnFactsHold info m (frameOf σ batch (evalAll σ w batch) a.entry a.store a.history))
+    (grow : Grow batch t) (wf : batch.WellFormed = true) (later : t.WellFormed = true)
+    (covered : CoversUnder σ t a w)
     (realized : ∀ b ∈ bs, Realized t w (frameOf σ t (evalAll σ w t) a.entry a.store a.history) b)
     (facts : ReturnFactsHold info m (frameOf σ t (evalAll σ w t) a.entry a.store a.history)) :
-    (posts t info m bs).nodes = t.nodes ∧ CoversUnder σ (posts t info m bs) a w := by
+    (posts t before batch info m bs).nodes = t.nodes ∧ CoversUnder σ (posts t before batch info m bs) a w := by
   have agree : Agrees (frameOf σ t (evalAll σ w t) a.entry a.store a.history) bs :=
     fun b hb => (realized b hb).1
   unfold posts
@@ -1235,12 +1258,36 @@ theorem posts_cover {info : CallInfo σ} (covered : CoversUnder σ t a w)
   · intro s x hx h
     obtain ⟨e, k⟩ := x
     have post := facts.1 e (mem_of_mem_zipIdx hx)
+    have old := original.1 e (mem_of_mem_zipIdx hx)
     dsimp only
     cases hat : e.atResult info.contract.result with
     | mk body tag =>
-      rw [hat] at post
-      dsimp only at post
-      exact addPost_covers agree h.1 h.2 post
+      rw [hat] at post old
+      dsimp only at post old
+      unfold addEnsured
+      split
+      · next d found =>
+        obtain ⟨rfl, ⟨mapped, checked, link⟩, _⟩ := checkedExit_some found
+        have mem : (body, none) ∈ info.returnClauses := by
+          rw [← hat]
+          exact List.mem_append_left _ (List.mem_map_of_mem (mem_of_mem_zipIdx hx))
+        obtain ⟨eq, z, read⟩ := checks body mem mapped d link (old mapped checked (by trivial))
+        have holds := post mapped checked (by trivial)
+        rw [eq] at holds
+        have named := exit_names link
+        have same : d.read σ (contentIn (evalAll σ w t)) t.tyOf =
+            d.read σ (contentIn (evalAll σ w batch)) batch.tyOf := by
+          apply BackExit.read_congr
+          · intro x hx
+            obtain ⟨n, hn, rfl⟩ := node_of_has (has_of_isVal (named x hx))
+            exact content_sub w wf later grow.mem n hn
+          · intro x hx
+            obtain ⟨n, hn, rfl⟩ := node_of_has (has_of_isVal (named x hx))
+            rw [tyOf_of_mem (wf_parts later).1 (grow.mem n hn), tyOf_of_mem (wf_parts wf).1 hn]
+        refine ⟨?_, coversUnder_publishFact h.2 (newFactHolds_back h.1 (same.trans read) holds _)⟩
+        unfold State.publishFact State.addFact
+        split <;> exact h.1
+      · exact addPost_covers agree h.1 h.2 post
 
 end Kernel.ContractMeasures
 
@@ -1269,9 +1316,10 @@ theorem batch_posts {σ : StateSetting} (means : ReadMapMeans) (laws : StateLaws
     (agrees : ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m
       (returnFrame σ params result a.store a'.store a'.history)
       (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) info.contract c)
+    (checks : CheckedReturns st s info m a' w)
     (prepared : Prepared s m st.rootVer (info.returnClauses.flatMap fun p => p.1.readUses) (t, bs))
     (later : t.WellFormed = true) :
-    (posts t info m bs).nodes = t.nodes ∧ CoversUnder σ (posts t info m bs) a' w ∧
+    (posts t st s info m bs).nodes = t.nodes ∧ CoversUnder σ (posts t st s info m bs) a' w ∧
       (∀ b ∈ bs, Realized t w (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) b) ∧
       ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m
         (returnFrame σ params result a.store a'.store a'.history)
@@ -1280,7 +1328,9 @@ theorem batch_posts {σ : StateSetting} (means : ReadMapMeans) (laws : StateLaws
     batch_realized laws formed returned args res batch selected covered lookup agrees prepared later
   have facts := return_facts_hold (a := a) (a' := a') (w' := w) (t := t) (m := m)
     means laws formed res returned.2.2.2.2.2.2.1 postconditions invariants found clauses
-  obtain ⟨nodes, coverage⟩ := posts_cover more realized facts
+  have original := return_facts_hold (a := a) (a' := a') (w' := w) (t := s) (m := m)
+    means laws formed res returned.2.2.2.2.2.2.1 postconditions invariants lookup agrees
+  obtain ⟨nodes, coverage⟩ := posts_cover checks original prepared.1 batch.around.wf' later more realized facts
   exact ⟨nodes, coverage, realized, clauses⟩
 
 end Kernel.ContractMeasures

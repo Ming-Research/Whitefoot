@@ -745,7 +745,7 @@ private def mappedTake (p : SuppliedCallStates.Prog) : Option Bool := do
       | .name x => m.inputs.any fun i => i.atEntry && i.name == x
       | _ => false).map (·.checked) } [] | none
   let rewritten := ContractMeasures.relation bindings post
-  let delivered := ContractMeasures.posts t info m bindings
+  let delivered := ContractMeasures.posts t before st info m bindings
   let stored ← delivered.facts.find? (·.id == info.site ++ " postcondition 0")
   let .rel actual := stored.stated | none
   guard (delivered.WellFormed && delivered.nodes.length == t.nodes.length && actual.same rewritten)

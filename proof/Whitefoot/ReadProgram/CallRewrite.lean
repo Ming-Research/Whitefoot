@@ -225,7 +225,7 @@ private theorem child_rewrite {p q : String} {ks ls : List Tree} {e : Setting}
   unfold Tree.subtrees at inside
   obtain ⟨ty, args, path, atom, suffix_, call, const_, base, range_⟩ :=
     enclosing_call good mem valid ne inside kind
-  have mapped : ∃ f : Tree → Out, ∃ b children, Tree.node q ls ∈ children ∧
+  have mapped : ∃ f : Tree → Out, ∃ b, ∃ children : List Tree, Tree.node q ls ∈ children ∧
       rewrite e (fuel + 1) a (.node p ks) =
       Out.join (children.map f) ∧ f (.node q ls) = rewrite e fuel b (.node q ls) := by
     rw [rewrite]

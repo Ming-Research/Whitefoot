@@ -788,13 +788,19 @@ theorem stores_addPost (st : State σ) (bs : List ContractMeasures.Binding) (id 
   · exact stores_addRead _ _ _ _ _ _
   · exact .refl st
 
-theorem stores_posts (st : State σ) (info : CallInfo σ) (m : ReadMap) (bs : List ContractMeasures.Binding) :
-    Stores P st (ContractMeasures.posts st info m bs) := by
+theorem stores_posts (st before batch : State σ) (info : CallInfo σ) (m : ReadMap) (bs : List ContractMeasures.Binding) :
+    Stores P st (ContractMeasures.posts st before batch info m bs) := by
   unfold ContractMeasures.posts
   dsimp only
   refine Stores.trans (stores_foldl _ _ fun s a _ => ?_) (stores_foldl _ _ fun s a _ => ?_)
   · obtain ⟨e, k⟩ := a
-    exact stores_addPost _ _ _ _ _ _
+    dsimp only
+    unfold ContractMeasures.addEnsured
+    split
+    · apply stores_same
+      unfold State.publishFact State.addFact
+      split <;> rfl
+    · exact stores_addPost _ _ _ _ _ _
   · obtain ⟨c, k⟩ := a
     exact stores_addPost _ _ _ _ _ _
 
@@ -813,7 +819,7 @@ theorem stores_prepare (st : State σ) (m : ReadMap) (versions : String → Opti
 
 theorem stores_call (st : State σ) (info : CallInfo σ) : Stores P st (callContinuation σ st info) :=
   (stores_callReadMap st info).trans ((stores_prepare (callReadMap σ st info).1 (callReadMap σ st info).2 st.rootVer
-    (info.returnClauses.flatMap fun p => p.1.readUses)).trans (stores_posts _ info (callReadMap σ st info).2 _))
+    (info.returnClauses.flatMap fun p => p.1.readUses)).trans (stores_posts _ st (callReadMap σ st info).1 info (callReadMap σ st info).2 _))
 
 /-! ## A loop's header -/
 

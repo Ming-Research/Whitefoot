@@ -646,12 +646,12 @@ theorem checked_return_of_mapping {st s : State σ} {info : CallInfo σ} {a' : A
 
 /-- The original valuation suffices for each prepared return map.
 The node equality starts after the private snapshots have been taken. -/
-def ReturnDelivery (s : State σ) (m : ReadMap) (versions : String → Option String)
+def ReturnDelivery (s : State σ) (m : ReadMap) (before : State σ)
     (info : CallInfo σ) (f : RelFrame σ.toRelSetting) (a' : ArrivalAt σ) (w : SValuation) : Prop :=
-  ∀ t bs, ContractMeasures.Prepared s m versions
+  ∀ t bs, ContractMeasures.Prepared s m before.rootVer
     (info.returnClauses.flatMap fun p => p.1.readUses) (t, bs) → t.WellFormed = true →
-    (ContractMeasures.posts t info m bs).nodes = t.nodes ∧
-    CoversUnder σ (ContractMeasures.posts t info m bs) a' w ∧
+    (ContractMeasures.posts t before s info m bs).nodes = t.nodes ∧
+    CoversUnder σ (ContractMeasures.posts t before s info m bs) a' w ∧
     (∀ b ∈ bs, ContractMeasures.Realized t w (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) b) ∧
     ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f
       (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) info.contract c
@@ -674,7 +674,7 @@ theorem call_batches {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
             u.mapped (callReadMap σ st info).2 = some y → (callReadMap σ st info).2.length u.root = none →
             ∃ x ty, Holds1 s w y x ty ∧ typedHeld σ (.owned x) ty = true) ∧
           (∀ f ∈ s.facts, f ∈ st.facts ∨ TypeFactHolds s w f) ∧
-          ReturnDelivery s (callReadMap σ st info).2 st.rootVer info
+          ReturnDelivery s (callReadMap σ st info).2 st info
             (returnFrame σ params result a.store a'.store a'.history) a' w) ∧
       FromCall st info a a' result.held prior w ∧ CoversUnder σ (callContinuation σ st info) a' w ∧
       (∃ before, KeepsInputs st v before ∧ CallInputs st info a' before ∧
@@ -714,11 +714,11 @@ theorem call_batches {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
         member entry current ordinary holds inputs
   let s := (callReadMap σ st info).1
   let m := (callReadMap σ st info).2
-  have delivery : ReturnDelivery s m st.rootVer info
+  have delivery : ReturnDelivery s m st info
       (returnFrame σ params result a.store a'.store a'.history) a' w := by
     intro t bs prepared later
     exact ContractMeasures.batch_posts readMapMeans laws formed returned args res posts invs
-      witness selected reads lookup agrees prepared later
+      witness selected reads lookup agrees checks prepared later
   let uses := info.returnClauses.flatMap fun p => p.1.readUses
   let made := ContractMeasures.prepare s m st.rootVer uses
   have wellS : s.WellFormed = true := CallReads.reads_wf transfersExtend laws wf formed
