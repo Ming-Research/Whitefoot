@@ -158,7 +158,7 @@ theorem ContextFacts.locals {R : Reader} {w : Witness R} {src : SourceProgram} {
       CallProof.MemberEndpoint (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
       ∀ before last, CallProof.TraceCut (ms p) before last →
         CallProof.MemberLocals (R.functions src) (R.started src start received) env
-          (w.realization src) (w.launchReading src) ms p :=
+          (w.realization src) (R.judges src) (w.launchReading src) ms p :=
   fun ms p run endpoint before last cut =>
     h.members ms p run endpoint before last cut memberPrefixesMatch (h.prior ms p run endpoint before last cut)
 
