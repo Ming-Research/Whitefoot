@@ -9,7 +9,8 @@ use crate::driver::entry_signatures::{
 };
 use crate::driver::{
     BuildCache, CheckOutcome, CheckVerdict, MODULE_VERDICTS, ModuleCheck, composition_inputs,
-    content_digest, encode_outcome, entry_selection, entry_verdict, with_library_records,
+    content_digest, encode_outcome, entry_selection, entry_verdict, module_verdict,
+    with_library_records,
 };
 use crate::{CompilerLimits, ModuleEntry, SourceInput};
 
@@ -35,14 +36,29 @@ fn graph() -> crate::ModuleGraph {
     .expect("the graph forms")
 }
 
+/// The rejection of the same module with a fault in its body.
 fn planted() -> CheckOutcome {
-    CheckOutcome::Rejected {
-        rule: Some("TYPE-5".to_owned()),
-        failure: "planted".to_owned(),
-        diagnostics: Vec::new(),
-        tasks: Vec::new(),
-        complete: true,
-    }
+    let body = [
+        BODY,
+        b"\nfn faulty() -> result: u8 pure {\n  return unit;\n}\n".as_slice(),
+    ]
+    .concat();
+    let graph = graph();
+    let records = [("module.wfm", INTERFACE), ("body.wf", body.as_slice())];
+    let inputs = module_inputs(&graph, &records);
+    let outcome = module_verdict(
+        &graph,
+        &inputs,
+        "pkg",
+        false,
+        CompilerLimits::default(),
+        None,
+    )
+    .expect("a module verdict")
+    .outcome()
+    .clone();
+    assert!(matches!(outcome, CheckOutcome::Rejected { .. }));
+    outcome
 }
 
 fn store(cache: &BuildCache, check: &ModuleCheck<'_>, outcome: &CheckOutcome) {
@@ -78,6 +94,7 @@ fn a_composition_uses_the_verdict_held_for_its_entry_module() {
         &ModuleCheck::new(&graph, &complete, target, false),
         &planted(),
     );
+    let planted = planted();
     for entry in ENTRIES {
         let outcome = |cache, known: &[CheckVerdict]| {
             entry_verdict(&graph, &inputs, entry, limits, cache, known)
@@ -86,8 +103,8 @@ fn a_composition_uses_the_verdict_held_for_its_entry_module() {
                 .clone()
         };
         assert!(matches!(outcome(None, &[]), CheckOutcome::Accepted { .. }));
-        assert_eq!(outcome(None, &known(planted())), planted());
-        assert_eq!(outcome(Some(&cache), &[]), planted());
+        assert_eq!(outcome(None, &known(planted.clone())), planted);
+        assert_eq!(outcome(Some(&cache), &[]), planted);
     }
     // An accepted module says nothing of a function selected as its entry.
     let accepted = CheckOutcome::Accepted {
@@ -101,6 +118,27 @@ fn a_composition_uses_the_verdict_held_for_its_entry_module() {
         .expect("a composition verdict");
     assert!(matches!(verdict.outcome(),
         CheckOutcome::Rejected { rule, .. } if rule.as_deref() == Some("PROG-3")));
+}
+
+#[test]
+fn an_entry_that_does_not_fit_leaves_its_module_accepted() {
+    let limits = CompilerLimits::default();
+    let graph = graph();
+    let records = [("module.wfm", INTERFACE), ("body.wf", BODY)];
+    let inputs = module_inputs(&graph, &records);
+    let directory = CacheDirectory::new("entry-misfit");
+    let cache = directory.open();
+    let plain = ModuleEntry::Function {
+        module: "pkg",
+        function: "plain",
+    };
+    let composition = entry_verdict(&graph, &inputs, plain, limits, Some(&cache), &[])
+        .expect("a composition verdict");
+    assert!(matches!(composition.outcome(),
+        CheckOutcome::Rejected { rule, .. } if rule.as_deref() == Some("PROG-3")));
+    let module = module_verdict(&graph, &inputs, "pkg", false, limits, Some(&cache))
+        .expect("a module verdict");
+    assert!(matches!(module.outcome(), CheckOutcome::Accepted { .. }));
 }
 
 #[test]

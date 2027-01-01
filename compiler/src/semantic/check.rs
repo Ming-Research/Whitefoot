@@ -846,12 +846,8 @@ struct Checker<'check, 'unit> {
 /// Unsupported language families remain explicit compiler capability results;
 /// only a proved numbered-rule violation becomes [`SemanticOutcome::SourceIssue`].
 /// `scope` says whose verdict the check is.
-#[must_use]
-pub fn check_semantics(resolved: &ResolvedSyntaxUnit, scope: VerdictScope) -> SemanticOutcome {
-    check_semantics_with(resolved, scope, true, None)
-}
-
-/// [`check_semantics`] with proof receipts [MOD-8]: a function whose
+///
+/// `receipts` are the proof receipts [MOD-8]: a function whose
 /// analysis would read exactly what a recorded accepted analysis read takes
 /// that analysis's conclusions instead of running it again, and every
 /// function analyzed afresh and accepted is recorded. The judgments are the
@@ -860,18 +856,32 @@ pub fn check_semantics(resolved: &ResolvedSyntaxUnit, scope: VerdictScope) -> Se
 /// allocation ceilings, the operand intervals the range judgment reads and
 /// the permission evidence the permission table is judged from. So a check
 /// takes receipts whether the overlap lowering is on or off.
+///
+/// `entries` are functions of the unit that must have the process signature
+/// [PROG-3, MOD-9], which is judged as signature closure ends.
 #[must_use]
 pub(crate) fn check_semantics_with_receipts(
     resolved: &ResolvedSyntaxUnit,
     scope: VerdictScope,
-    receipts: &dyn receipts::ProofReceipts,
+    receipts: Option<&dyn receipts::ProofReceipts>,
+    entries: &[crate::EntryRequest<'_>],
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, scope, true, Some(receipts))
+    check_semantics_with(resolved, scope, true, receipts, entries)
 }
 
-/// [PROG-3, MOD-9] judges the signatures of a module's entries, stopping
-/// once signature closure is complete. The module's own verdict does not
-/// depend on which functions are entries, so this is a question of its own.
+/// [`check_semantics_with_receipts`] with no receipt and no entry.
+#[cfg(test)]
+#[must_use]
+pub(crate) fn check_semantics(
+    resolved: &ResolvedSyntaxUnit,
+    scope: VerdictScope,
+) -> SemanticOutcome {
+    check_semantics_with(resolved, scope, true, None, &[])
+}
+
+/// [PROG-3, MOD-9] judges only the signatures of a module's entries, stopping
+/// once signature closure is complete, for a module whose own verdict, which
+/// does not depend on which functions are entries, is already held.
 pub(crate) fn judge_entry_signatures(
     resolved: &ResolvedSyntaxUnit,
     scope: VerdictScope,
@@ -884,12 +894,9 @@ pub(crate) fn judge_entry_signatures(
         None,
         effect_repairs::RepairMode::Ordinary,
         |checker| {
-            checker.close_signatures(&CheckContext::default())?;
-            entries.iter().try_for_each(|entry| {
-                checker
-                    .types
-                    .check_entry_signature(entry.module, entry.name, entry.public)
-            })
+            checker
+                .close_signatures(&CheckContext::default(), entries)
+                .map(|_| ())
         },
     );
     match closed {
@@ -909,7 +916,7 @@ pub(crate) fn judge_entry_signatures(
 #[cfg(test)]
 #[must_use]
 pub(crate) fn check_semantics_dark(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::Bundle, false, None)
+    check_semantics_with(resolved, VerdictScope::Bundle, false, None, &[])
 }
 
 /// Legacy test helper selecting the one shipped semantic judgment. It remains
@@ -919,7 +926,7 @@ pub(crate) fn check_semantics_dark(resolved: &ResolvedSyntaxUnit) -> SemanticOut
 pub(crate) fn check_semantics_arithmetic_obligations(
     resolved: &ResolvedSyntaxUnit,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::Bundle, true, None)
+    check_semantics_with(resolved, VerdictScope::Bundle, true, None, &[])
 }
 
 /// Legacy test helper selecting the one shipped semantic judgment. It remains
@@ -929,7 +936,7 @@ pub(crate) fn check_semantics_arithmetic_obligations(
 pub(crate) fn check_semantics_division_obligations(
     resolved: &ResolvedSyntaxUnit,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::Bundle, true, None)
+    check_semantics_with(resolved, VerdictScope::Bundle, true, None, &[])
 }
 
 fn check_semantics_with(
@@ -937,6 +944,7 @@ fn check_semantics_with(
     scope: VerdictScope,
     reject_entailment: bool,
     receipts: Option<&dyn receipts::ProofReceipts>,
+    entries: &[crate::EntryRequest<'_>],
 ) -> SemanticOutcome {
     let result = check_semantics_attempt(
         resolved,
@@ -944,6 +952,7 @@ fn check_semantics_with(
         reject_entailment,
         receipts,
         effect_repairs::RepairMode::Ordinary,
+        entries,
     );
     let result = match result {
         Err(CheckStop::Issue(mut issue))
@@ -965,6 +974,7 @@ fn check_semantics_with(
                 reject_entailment,
                 None,
                 effect_repairs::RepairMode::Capture(HashMap::new()),
+                entries,
             ) {
                 Err(CheckStop::Issue(repaired)) if repaired.rule == SemanticRule::Eff2 => {
                     Err(CheckStop::Issue(repaired))
@@ -1011,6 +1021,7 @@ fn check_semantics_attempt(
     reject_entailment: bool,
     receipts: Option<&dyn receipts::ProofReceipts>,
     repair_mode: effect_repairs::RepairMode,
+    entries: &[crate::EntryRequest<'_>],
 ) -> Result<CheckedProgramData, CheckStop> {
     with_checker(
         resolved,
@@ -1019,7 +1030,7 @@ fn check_semantics_attempt(
         receipts,
         repair_mode,
         |checker| {
-            let result = checker.check_program(&CheckContext::default());
+            let result = checker.check_program(&CheckContext::default(), entries);
             let result = checker.analysis.match_diagnostics.finish(result);
             // A test's recording of type properties reads what this attempt
             // formed, on a stop as on success.
@@ -1431,6 +1442,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
     fn close_signatures(
         &mut self,
         check_context: &CheckContext<'_>,
+        entries: &[crate::EntryRequest<'_>],
     ) -> Result<Vec<NodeId>, CheckStop> {
         self.types.declarations.check_documentation_text()?;
         self.check_musttail_positions()?;
@@ -1444,14 +1456,19 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.complete_nominals(check_context)?;
         self.collect_deferred_nominal_constants(check_context, &items)?;
         self.collect_function_signatures(check_context, &items)?;
+        for entry in entries {
+            self.types
+                .check_entry_signature(entry.module, entry.name, entry.public)?;
+        }
         Ok(items)
     }
 
     fn check_program(
         &mut self,
         check_context: &CheckContext<'_>,
+        entries: &[crate::EntryRequest<'_>],
     ) -> Result<CheckedProgramData, CheckStop> {
-        let items = self.close_signatures(check_context)?;
+        let items = self.close_signatures(check_context, entries)?;
         self.collect_type_invariants(check_context)?;
         self.form_generic_invariants(check_context)?;
         self.types.judge_member_contracts()?;

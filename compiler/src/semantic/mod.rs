@@ -40,7 +40,8 @@ pub(crate) use check::instance_work;
 
 use crate::{NodePath, ResolutionIssue, SyntaxCoordinate};
 
-pub use check::check_semantics;
+#[cfg(test)]
+pub(crate) use check::check_semantics;
 #[cfg(test)]
 pub(crate) use check::check_semantics_arithmetic_obligations;
 #[cfg(test)]

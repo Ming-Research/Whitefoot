@@ -53,8 +53,8 @@ use crate::{
     EntryRejection, EntryRequest, FinalizeLimits, FinalizeOutcome, LexLimits, LexOutcome,
     LoweringFailure, ParseLimits, ParseOutcome, RenderOutcome, RenderedSource, ResolutionOutcome,
     ResolvedSyntaxUnit, SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
-    TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, lex, parse,
-    parse_graph, render_canonical, resolve,
+    TerminalOutcome, audit_canonical, classify_terminals, finalize, lex, parse, parse_graph,
+    render_canonical, resolve,
 };
 
 pub use crate::backend::{HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS};
@@ -1324,19 +1324,22 @@ pub fn module_verdict(
     let inputs = &with_library_records(graph, inputs);
     let target = registered_module(graph, module)?;
     let check = ModuleCheck::new(graph, inputs, target, interface_only);
-    module_verdict_using(graph, inputs, module, &check, limits, cache, None)
+    module_verdict_using(graph, inputs, (module, &check, &[]), limits, cache, None)
 }
 
+/// The module's own verdict, held or computed, once the signatures of its
+/// `entries` fit. A signature that does not is a source failure returned as
+/// an error: it is no verdict of the module, which has none of its entries.
 fn module_verdict_using(
     graph: &crate::ModuleGraph,
     inputs: &[SourceInput<'_>],
-    module: &str,
-    check: &ModuleCheck<'_>,
+    (module, check, entries): (&str, &ModuleCheck<'_>, &[EntryRequest<'_>]),
     limits: CompilerLimits,
     cache: Option<&BuildCache>,
     prepared: Option<CanonicalSyntaxUnit>,
 ) -> Result<CheckVerdict, CompilationFailure> {
     if let Some(pending) = validated_acceptance(graph, inputs, check, limits, cache)? {
+        entry_signatures::judge(graph, check, entries, limits, cache)?;
         return Ok(CheckVerdict {
             subject: module.to_owned(),
             outcome: CheckOutcome::Accepted { pending },
@@ -1349,7 +1352,7 @@ fn module_verdict_using(
         cache,
         MODULE_VERDICTS,
         (&check.material, &check.reading),
-        || match check.run_using(graph, limits, cache, prepared) {
+        || match check.run_using(graph, limits, cache, prepared, entries) {
             Ok(checked) => {
                 judged = checked;
                 let pending = judged
@@ -1358,16 +1361,23 @@ fn module_verdict_using(
                     .unwrap_or_default();
                 Ok(CheckOutcome::Accepted { pending })
             }
-            Err(failure) if failure.kind() == CompilationFailureKind::Source => {
+            Err(failure)
+                if failure.kind() == CompilationFailureKind::Source
+                    && !entry_signatures::misfit(entries, &failure) =>
+            {
                 module_rejection(graph, check, &failure, limits, cache)
             }
             Err(failure) => Err(failure),
         },
     )?;
+    if verdict.reused {
+        entry_signatures::judge(graph, check, entries, limits, cache)?;
+    }
     if let Some(cache) = cache
         && !judged.is_empty()
     {
         record_acceptances(graph, inputs, check, &judged, limits, cache);
+        entry_signatures::record(check, entries, limits, cache);
     }
     Ok(verdict)
 }
@@ -1706,13 +1716,15 @@ impl<'input> ModuleCheck<'input> {
     /// The pending declarations of an accepted module and what its check
     /// read of other modules, then the same for the interface of every
     /// module of its dependency closure, whose judgments the accepted check
-    /// also made; or the check's failure.
+    /// also made; or the check's failure. The signatures of `entries` are
+    /// judged in their place among the module's own judgments.
     fn run_using(
         &self,
         graph: &crate::ModuleGraph,
         limits: CompilerLimits,
         cache: Option<&BuildCache>,
         prepared: Option<CanonicalSyntaxUnit>,
+        entries: &[EntryRequest<'_>],
     ) -> Result<Vec<Judged>, CompilationFailure> {
         let continuation = |_: CheckedProgram, resolved: &ResolvedSyntaxUnit| {
             let reads = reads::DeclarationReads::new(resolved);
@@ -1742,6 +1754,7 @@ impl<'input> ModuleCheck<'input> {
             canonical,
             scope,
             cache.map(|cache| cache as &dyn ProofReceipts),
+            entries,
             continuation,
         )
     }
@@ -2281,21 +2294,13 @@ pub fn entry_verdict(
                 let name = module_name(graph, check.target);
                 let entries =
                     entry_signatures::signature_requests(graph, check.target, Some(&selection));
-                if let Err(failure) = entry_signatures::judge(graph, check, &entries, limits, cache)
-                {
-                    return Ok(CheckVerdict {
-                        subject: name,
-                        outcome: outcome_of(Err(failure), &check.selected)?,
-                        reused: false,
-                    });
-                }
-                match known.iter().find(|verdict| verdict.subject == name) {
-                    Some(verdict) => Ok(verdict.clone()),
+                let verdict = match known.iter().find(|verdict| verdict.subject == name) {
+                    Some(verdict) => entry_signatures::judge(graph, check, &entries, limits, cache)
+                        .map(|()| verdict.clone()),
                     None => module_verdict_using(
                         graph,
                         inputs,
-                        &name,
-                        check,
+                        (&name, check, &entries),
                         limits,
                         cache,
                         prepared
@@ -2303,6 +2308,16 @@ pub fn entry_verdict(
                             .expect("one owner per prepared module")
                             .take(),
                     ),
+                };
+                match verdict {
+                    Err(failure) if failure.kind() == CompilationFailureKind::Source => {
+                        Ok(CheckVerdict {
+                            subject: name,
+                            outcome: outcome_of(Err(failure), &check.selected)?,
+                            reused: false,
+                        })
+                    }
+                    verdict => verdict,
                 }
             });
             for verdict in verdicts {
@@ -3564,7 +3579,7 @@ where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
     let canonical = canonical_program(inputs, modules, limits)?;
-    with_canonical_program_using(canonical, scope, receipts, continuation)
+    with_canonical_program_using(canonical, scope, receipts, &[], continuation)
 }
 
 fn canonical_program(
@@ -3589,6 +3604,7 @@ fn with_canonical_program_using<T, F>(
     canonical: CanonicalSyntaxUnit,
     scope: crate::VerdictScope,
     receipts: Option<&dyn ProofReceipts>,
+    entries: &[EntryRequest<'_>],
     continuation: F,
 ) -> Result<T, CompilationFailure>
 where
@@ -3615,12 +3631,8 @@ where
             ));
         }
     };
-    let outcome = match receipts {
-        Some(receipts) => {
-            crate::semantic::check_semantics_with_receipts(&resolved, scope, receipts)
-        }
-        None => check_semantics(&resolved, scope),
-    };
+    let outcome =
+        crate::semantic::check_semantics_with_receipts(&resolved, scope, receipts, entries);
     let checked = match outcome {
         SemanticOutcome::Complete(complete) => *complete,
         SemanticOutcome::SourceIssue { issue, .. } => {
