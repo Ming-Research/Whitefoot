@@ -1565,6 +1565,14 @@ example (x : String) :
     (ms i.val).store.get? (parent.reached d) = (ms j).store.get? d :=
   MemberEntry.guardUnchanged inputs run L atSite loop found lookup counter caller here changed stable x
 
+example {bound : List (String × Owned)}
+    (reads : SiteReads code.code.base.source code.code.base.params bound) :
+    let x := hiddenName "upper" site.first
+    let d := Place.binding (homeIn inside g.act x) x
+    (∀ l, i.val < l → l < j → ∀ ev ∈ stepEvents (ms l) (ms (l+1)), ev.writesOver d = false) →
+    (ms j).store.get? d = some (.owned (.int 64 false hi)) :=
+  MemberEntry.guardUpper inputs run L atSite loop found lookup counter caller here changed stable reads
+
 end
 
 example
@@ -1573,7 +1581,8 @@ example
     (run : RunTo code env ms p) (le : i ≤ p) (look : (ms i).strand? s = some z)
     (act : ActId) (x : String)
     (moved : z.reached (Place.binding act x) ≠ Place.binding act x) :
-    ∃ l < i, ∃ (parent : Strand SourcePt) (g : Frame SourcePt) entries cells next (site : SourceSite) (fn : SourceFn),
+    ∃ l < i, ∃ (parent : Strand SourcePt) (g : Frame SourcePt),
+      ∃ entries cells next, ∃ (site : SourceSite) (fn : SourceFn),
       stepBy code env (ms l) parent.id = some (ms (l+1)) ∧
       AtSite code.code (ms l) parent g entries cells next ∧
       code.code.siteAt g.point = some site ∧ code.code.base.source.fn? site.fn = some fn ∧
@@ -1585,5 +1594,13 @@ example
           name ∈ (MemberCtx.of code.code.base.params code.code.base.source fn site.outer m).mayCell node ∧
           (scopeAt fn pos).lookup name = some x :=
   MemberEntry.redirectCandidate run le look act x moved
+
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p i : Nat} {s : StrandId} {z : Strand SourcePt} {bound : List (String × Owned)}
+    (reads : SiteReads code.code.base.source code.code.base.params bound)
+    (run : RunTo code env ms p) (le : i ≤ p) (look : (ms i).strand? s = some z)
+    (act : ActId) (label : String) (pos : SPos) :
+    z.reached (Place.binding act (hiddenName label pos)) = Place.binding act (hiddenName label pos) :=
+  MemberEntry.hiddenDirect reads run le look act label pos
 
 end LaunchRun
