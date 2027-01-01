@@ -179,19 +179,6 @@ def At.wholeMode (at_ : At Ty) (p : Tree) : Rd Ty BindMode :=
   if p.tokens.head?.any (·.text.startsWith "#") then return .own
   else do return (← at_.placeTy p 0).2
 
-/-- A `move` of the place `p`, read as `q`. A written one is a consumption,
-whose spelling [OWN-16] judges: the source of an instance holds none that
-denotes a copy [FN-2]. One that the second row of a part move takes a held
-value back with is no spelling of the source, and reads a value that has
-copy. -/
-def At.moveOf (at_ : At Ty) (p : Tree) (q : RPlace Ty) : Rd Ty Spell := do
-  if !p.tokens.head?.any (·.text.startsWith "#") then return .move
-  match q with
-  | ⟨.binding x, []⟩ =>
-    let t ← need (((← get).locals.find? (·.1 == x)).map (·.2.1)) (.untyped "a held operand")
-    return if at_.inp.tc.copy t then .bare else .move
-  | _ => throw (.form "a held operand with steps")
-
 mutual
 /-- The operand an atom gives (`withAtom`). -/
 def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
@@ -204,7 +191,9 @@ def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
       | .error why => throw (.form why)
     | [.leaf _, p] => do
       let q ← placeOf at_ fuel p
-      return .val (.use q (← at_.moveOf p q))
+      -- The instance already spells copies as reads [FN-2]. Like `withAtom`,
+      -- consume the whole temporary when a part move takes its operand back.
+      return .val (.use q .move)
     | [.node "borrow_expr" [_, p]] => return .ref (← placeOf at_ fuel p)
     | [p] => do
       let q ← placeOf at_ fuel p

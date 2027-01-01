@@ -317,6 +317,11 @@ private def mixedHeld (signature body call : String) : String := withMain
   "(p: Pair, q: Pair) -> result: Pair" "return Pair(n: q.n, h: move p.h);"
   "let r = f(p: move p, q: move q);"))
 
+-- The first row still judges the source operand that fills the temporary.
+#guard (compared (mixedHeld
+  "(p: Pair, q: Pair) -> result: Pair" "return Pair(n: move q.n, h: move p.h);"
+  "let r = f(p: move p, q: move q);")).any (·.contains "OWN-16")
+
 #eval expectNone "a held copy and a moved field in an instance" (comparedInstance (mixedHeld
   "<T: drop>(p: Pair, q: Pair, v: T) -> (n: u64, h: Shared<u64>, x: T)"
   "return q.n, move p.h, move v;"

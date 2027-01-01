@@ -485,7 +485,7 @@ def update (at_ : At Ty) (name : String) (place : Tree) (moves : Bool) (rest : L
   let (i, cb) ← calleeOf at_ name
   let p ← placeOf at_ (fuelOf place) place
   let (t, _) ← at_.placeTy place (place.kids.length - 1)
-  let sp ← if moves then at_.moveOf place p else pure .bare
+  let sp : Spell := if moves then .move else .bare
   checkUse at_ p t sp
   let args ← callArguments at_ rest
   emit (.update p i args (writesOf cb args 1))
@@ -609,7 +609,7 @@ def letNodes (at_ : At Ty) : Rd Ty Unit := do
       let _ ← declareSource at_ at_.pos b
       return (name b, ← need (at_.types.field t fld) (.untyped s!"the field {fld}"))
     let cov := (List.range (at_.inp.tc.fields t).length).filter fun i => !bs.any (·.2 == i)
-    let spell ← if hasLeaf s.kids "move" then at_.moveOf p q else pure .bare
+    let spell : Spell := if hasLeaf s.kids "move" then .move else .bare
     emit (.destructure (.use q spell) bs cov)
     go at_ at_.next (owes := spell == .move && !cov.isEmpty)
   | _, some v =>
