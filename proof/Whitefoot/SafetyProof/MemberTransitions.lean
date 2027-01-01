@@ -314,6 +314,13 @@ theorem ActiveAccess.choices {B : SPt → Prop} {here : SiteState src} {v : SVal
   obtain ⟨_, _, _, run, point, _⟩ := h.at_frame
   exact run.choices point
 
+theorem ActiveAccess.named {B : SPt → Prop} {here : SiteState src} {v : SValuation}
+    (h : ActiveAccess prm f a root B row alive bound here v) : NamedChoices root here v := by
+  obtain ⟨x, pos, _, run, point, _, look⟩ := h.at_frame
+  rw [← pos] at look
+  exact run.named look point
+
+#print axioms ActiveAccess.named
 #print axioms ActiveAccess.choices
 
 /-- Recover publication from the active run's formation evidence.
@@ -1170,6 +1177,7 @@ structure SiteEdges.InstalledHeader {src : Source} (head here : SiteState src)
   bounded : z < 2^64
   nodes : ∀ node ∈ head.nodes, node ∈ here.nodes
   kept : KeepsInputs head (launchedValue common b y n z) final
+  choices : ∀ key, head.namesJoin key = true → final.took key = common.took key ∧ here.namesJoin key = true
 
 theorem SiteEdges.ActiveAccess.installed {src : Source} {prm : RowParams} {f : SourceFn}
     {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {g : Frame SourcePt}
@@ -1181,11 +1189,14 @@ theorem SiteEdges.ActiveAccess.installed {src : Source} {prm : RowParams} {f : S
     (state : root.state = head) (value : root.value = launchedValue common b visit.strand n z)
     (low : 0 ≤ z) (high : z < 2^64) :
     InstalledHeader head here common final b visit.strand n z := by
+  have choices := h.named
   obtain ⟨_, _, _, _, _, _, _, _, _, point, begun, _⟩ := h
   obtain ⟨formed, nodes, kept⟩ := begun root rfl
   rw [state] at formed nodes kept
   rw [value] at kept
-  exact ⟨formed, point.measured.wf.wellFormed, low, high, nodes, kept⟩
+  unfold NamedChoices at choices
+  rw [state, value] at choices
+  exact ⟨formed, point.measured.wf.wellFormed, low, high, nodes, kept, choices⟩
 
 #print axioms SiteEdges.CountedSide.measuredHeader
 #print axioms SiteEdges.ActiveAccess.installed
