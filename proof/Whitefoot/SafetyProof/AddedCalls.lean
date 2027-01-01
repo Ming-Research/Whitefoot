@@ -514,11 +514,13 @@ private theorem prepareMaps (h : Differ N s t) (m : ReadMap) (entry : String →
     have same := h.measureMaps (if moment then entry else s.rootVer) ref actual path label
     generalize s.checkedBase (if moment then entry else s.rootVer) ref actual path label = a at same ⊢
     generalize t.checkedBase (if moment then entry else s.rootVer) ref actual path label = b at same ⊢
-    cases a <;> cases b <;> simp only [OptionalMaps] at same
-    · exact True.intro
-    · contradiction
-    · contradiction
-    · exact ⟨same.1, congrArg (fun x => (⟨base, label, x⟩ : Binding)) same.2⟩
+    cases a <;> cases b
+    case none.none => exact True.intro
+    case none.some => exact False.elim same
+    case some.none => exact False.elim same
+    case some.some left right =>
+      change Maps N left right at same
+      exact ⟨same.1, congrArg (fun x => (⟨base, label, x⟩ : Binding)) same.2⟩
   · exact True.intro
 
 open ContractMeasures in
@@ -535,11 +537,13 @@ private theorem prepare (h : Differ N s t) (m : ReadMap) (entry : String → Opt
   dsimp only
   generalize prepareOne a m entry u = x at checked ⊢
   generalize prepareOne b m entry u = y at checked ⊢
-  cases x <;> cases y <;> simp only [OptionalMaps] at checked
-  · exact ⟨next, rfl⟩
-  · contradiction
-  · contradiction
-  · exact ⟨checked.1, congrArg (· :: l) checked.2⟩
+  cases x <;> cases y
+  case none.none => exact ⟨next, rfl⟩
+  case none.some => exact False.elim checked
+  case some.none => exact False.elim checked
+  case some.some left right =>
+    change Maps N left right at checked
+    exact ⟨checked.1, congrArg (· :: l) checked.2⟩
 
 private theorem post (h : Differ N s t) (bs : List ContractMeasures.Binding) (id : String)
     (body : Stated) (m : ReadMap) (route : Option (String × String) := none) :
