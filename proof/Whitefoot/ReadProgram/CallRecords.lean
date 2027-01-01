@@ -54,17 +54,24 @@ theorem expr_call_origin {w : Where} {e : Tree} {c : Modules.CallW}
       rw [ht] at hit
       obtain ⟨_, read, eq⟩ := Option.map_eq_some_iff.mp hit
       cases eq
-      exact .inr ⟨rfl, t, ht, read⟩
+      exact .inr ⟨rfl, t, rfl, read⟩
     | none =>
       rw [ht] at hit
-      repeat' split at hit
-      all_goals
-        first
-        | contradiction
-        | (obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.mp hit; cases bad)
-        | (obtain ⟨_, _, more⟩ := Option.bind_eq_some_iff.mp hit
-           obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.mp more
-           cases bad)
+      cases ha : child? e "atom" with
+      | none => rw [ha] at hit; cases hit
+      | some a =>
+        simp only [ha] at hit
+        cases tail : child? e "infix_tail" with
+        | none =>
+          simp only [tail] at hit
+          obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.mp hit
+          cases bad
+        | some t =>
+          simp only [tail] at hit
+          split at hit <;> try contradiction
+          obtain ⟨_, _, more⟩ := Option.bind_eq_some_iff.mp hit
+          obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.mp more
+          cases bad
 
 theorem StmtOk.return_item {stmt : Modules.StmtW} {es : List Modules.ExprW}
     {i : Nat} {c : Modules.CallW} (ok : StmtOk stmt) (ret : stmt.kind = .ret es)
@@ -104,14 +111,7 @@ theorem RecordBody.statement_ok {g : Given} {src : SourceProgram} {f : SourceFn}
 /-- The declaration used by the final call supplies the names, while
 the expression at the original result ordinal supplies the labels.
 Keep the grammar's truth-row alternative explicit. -/
-theorem StatementReader.return_arguments {g : Given} {src : SourceProgram} {s : StatementReader}
-    {es : List Modules.ExprW} {item : Nat} {c : Modules.CallW} {use : CallUse}
-    {prior j : Nat} {callee : Boundary Ty RelClause} {site : CallSite}
-    (record : recordBody (builtOf g src) s.reader.f = some s.reader.r)
-    (selected : s.reader.r.statement s.pos = some (s.i, s.stmt))
-    (written : stmtAt s.reader.f.body s.pos = some s.tree)
-    (ret : s.stmt.kind = .ret es) (atItem : es[item]? = some (.call c))
-    (offsets : s.Offsets use j prior callee c site) :
+def ReturnArguments (item : Nat) (c : Modules.CallW) (callee : Boundary Ty RelClause) : Prop :=
     ∃ w n e, ReadRecords.Good n ∧ n.prod = "return_stmt" ∧
       (ReadRecords.children n "expr")[item]? = some e ∧ (ReadRecords.readExpr w e).1 = some (.call c) ∧
       ((∃ ck, ReadRecords.child? e "call" = some (.node "call" ck) ∧
@@ -122,7 +122,17 @@ theorem StatementReader.return_arguments {g : Given} {src : SourceProgram} {s : 
         (functionNamesAt ck (some (callee.params.map (·.name))) = some [] ↔
           (callArgs ck).map Prod.fst = (callee.params.map (·.name)).map some)) ∨
        (ReadRecords.child? e "call" = none ∧ ∃ t, ReadRecords.child? e "truth_apply" = some t ∧
-         (ReadRecords.readTruth w t).1 = some c)) := by
+         (ReadRecords.readTruth w t).1 = some c))
+
+theorem StatementReader.return_arguments {g : Given} {src : SourceProgram} {s : StatementReader}
+    {es : List Modules.ExprW} {item : Nat} {c : Modules.CallW} {use : CallUse}
+    {prior j : Nat} {callee : Boundary Ty RelClause} {site : CallSite}
+    (record : recordBody (builtOf g src) s.reader.f = some s.reader.r)
+    (selected : s.reader.r.statement s.pos = some (s.i, s.stmt))
+    (written : stmtAt s.reader.f.body s.pos = some s.tree)
+    (ret : s.stmt.kind = .ret es) (atItem : es[item]? = some (.call c))
+    (offsets : s.Offsets use j prior callee c site) :
+    ReturnArguments item c callee := by
   have fn : s.reader.r.fn = s.reader.f := by
     unfold recordBody at record
     obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
@@ -137,5 +147,63 @@ theorem StatementReader.return_arguments {g : Given} {src : SourceProgram} {s : 
     exact .inl ⟨ck, child, valid, call, span, len.symm.trans (Exists.choose_spec offsets).2.1,
       args, functionNamesAt_iff head _⟩
   · exact .inr truth
+
+/-- No label agreement is needed to recover the operand. When the
+resolved call passes GRAM-8 the very same ordinal supplies its name. -/
+theorem written_operand {w : ReadRecords.Where} {ck : List Tree} {c : Modules.CallW}
+    {callee : Boundary Ty RelClause} {i : Nat} {label : Option String} {atom : Tree}
+    (good : ReadRecords.Good (.node "call" ck))
+    (read : (ReadRecords.readCall w (.node "call" ck)).1 = some c)
+    (count : c.args.length = callee.params.length)
+    (arg : (callArgs ck)[i]? = some (label, atom)) :
+    ∃ formal a, callee.params[i]? = some formal ∧ (ReadRecords.readAtom w atom).1 = some a ∧
+      c.args[i]? = some (label.getD "", a) ∧
+      (functionNamesAt ck (some (callee.params.map (·.name))) = some [] → label = some formal.name) := by
+  obtain ⟨⟨_, head⟩, _, len, args⟩ := ReadRecords.call_arguments_at good read
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp arg
+  have inside : i < c.args.length := by rw [len]; exact lt
+  have param : i < callee.params.length := by rw [← count]; exact inside
+  have operand := args i _ arg
+  rw [List.getElem?_eq_getElem inside] at operand
+  obtain ⟨a, source, eq⟩ := Option.map_eq_some_iff.mp operand
+  refine ⟨_, a, List.getElem?_eq_getElem param, source, ?_, ?_⟩
+  · rw [List.getElem?_eq_getElem inside]
+    exact congrArg some eq.symm
+  · intro ok
+    have names := (functionNamesAt_iff head _).mp ok
+    have same := congrArg (fun xs => xs[i]?) names
+    simpa only [List.getElem?_map, arg, List.getElem?_eq_getElem param,
+      Option.map_some, Option.some.injEq] using same
+
+/-- Both the boundary ordinal and the original expression ordinal come
+from the final node. Neither a visit witness nor a successful call
+judgment is required. -/
+theorem production_arguments {g : Given} {src : SourceProgram} {sites : List SourceSite}
+    {calls : CallReading} {name : String} {body : FunctionReading} {j : Nat}
+    {node : NodeView Ty} {site : CallSite}
+    (read : readCallsChecked (builtOf g src) (outerOf (builtOf g src)) sites = .ok calls)
+    (mem : (name, body) ∈ calls.readings) (hit : body.view.nodes[j]? = some node)
+    (atSite : node.callSite? = some site) :
+    ∃ s : StatementReader, ∃ pre : List (Nat × Nat), ∃ ph post cs c prior use callee,
+      s.reader.f.name = name ∧ recordBody (builtOf g src) s.reader.f = some s.reader.r ∧
+      s.reader.points.flow.analysis = body.analysis ∧
+      s.reader.r.statement s.pos = some (s.i, s.stmt) ∧ stmtAt s.reader.f.body s.pos = some s.tree ∧
+      s.reader.r.boundaryCalls s.i s.stmt = some cs ∧
+      s.reader.subnodes s.pos = some (pre ++ (ph,j) :: post) ∧
+      cs[(pre.filter s.consumes).length]? = some c ∧
+      s.prior j = some (some prior) ∧ s.useAt j prior = some use ∧
+      callTarget (builtOf g src) (outerOf (builtOf g src)) s.reader.r.caller.inst c = some site.callee ∧
+      boundaryOf calls.functions site.callee = some callee ∧ s.Offsets use j prior callee c site ∧
+      ∀ es, s.stmt.kind = .ret es → ∃ item k : Nat, es[item]? = some (.call c) ∧
+        k = ((es.take item).flatMap itemCalls).length ∧ s.stmt.calls[k]? = some c ∧
+        ReturnArguments item c callee := by
+  obtain ⟨s, pre, ph, post, cs, c, prior, use, callee, named, record, analysis, selected,
+    written, retained, phases, ordinal, event, used, target, boundary, offsets, returns⟩ :=
+    production_offsets read mem hit atSite
+  refine ⟨s, pre, ph, post, cs, c, prior, use, callee, named, record, analysis, selected,
+    written, retained, phases, ordinal, event, used, target, boundary, offsets, ?_⟩
+  intro es ret
+  obtain ⟨item, k, here, count, original⟩ := returns es ret
+  exact ⟨item, k, here, count, original, StatementReader.return_arguments record selected written ret here offsets⟩
 
 end Kernel.ReadProgram
