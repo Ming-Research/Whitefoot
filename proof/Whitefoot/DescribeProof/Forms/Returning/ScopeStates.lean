@@ -376,13 +376,13 @@ theorem due_rooted (laws : StateLaws σ) (P : RootTypes.Placed prm sp src f sett
       exact stated hs formed (good named _ (.inr (.entry q one)) need) m
   · -- The first point.
     have here : ((SPt.of (entryOf f), .step (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1
-        (entryChain (σ := σ) (sp.localInvariant f) f).2.1.2) : SPt × Kernel.Into σ SPt) ∈
+        ((entryChain (σ := σ) (sp.localInvariant f) f).2.1.2 ++ bodyConstants σ prm src f)) : SPt × Kernel.Into σ SPt) ∈
           (buildFn prm sp src f settled).table := by
       rw [buildFn_table prm sp src f settled entry]
       exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
         (List.mem_append_right _ (List.mem_singleton.2 rfl)))))
     have same : i = .step (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1
-      (entryChain (σ := σ) (sp.localInvariant f) f).2.1.2 :=
+      ((entryChain (σ := σ) (sp.localInvariant f) f).2.1.2 ++ bodyConstants σ prm src f) :=
       congrArg Prod.snd (same_of_nodup_map (fn_nodup prm sp src f settled entry).1 _ hi _ here at')
     subst same
     have same : d = entryOf f := headsFor_same heads (.inl ⟨(entry_point f).2.1, at'⟩)
@@ -391,8 +391,10 @@ theorem due_rooted (laws : StateLaws σ) (P : RootTypes.Placed prm sp src f sett
     obtain ⟨none', named, one⟩ := entryPoint
       (passChain_parts (σ := σ) f (sp.localInvariant f) _ _ (entryWith f).2 _ 0 []).2
     have none' : (entryChain (σ := σ) (sp.localInvariant f) f).2.1.2 = [] := none'
-    rw [none'] at m
-    exact root_measured laws m (P.wf _ _ hs) (good named _ (.inr (.entry _ one)) need)
+    rw [none', List.nil_append] at m formed
+    refine root_measured laws m (applyAll_wf laws (P.wf _ _ hs) formed)
+      (runs_root laws _ (P.wf _ _ hs) formed ?_ (.inl (good named _ (.inr (.entry _ one)) need)))
+    exact bodyConstants_no_leave _ _ _ _ _
   · -- The points of the edges' walks.
     rcases assigned_stage entry edgeMem with ⟨e, he, mem', _⟩ | ⟨a, ha, point, _, _, made, row⟩
     rotate_left

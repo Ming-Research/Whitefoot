@@ -436,15 +436,7 @@ def placeActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → T
   | fuel + 1, p =>
     match p.kids with
     | .node "pbase" [.leaf x] :: steps =>
-      match rd.names.lookup x.text with
-      | none => do
-        -- The declaration supplies a single immutable version. Establish it
-        -- before evaluating offsets, including when this is a range base.
-        let _ ← σ.constant x.text
-        let (acts, path) ← stepsActs rd name fuel 0 steps
-        return (.constant (name ++ " constant") x.text :: acts,
-          { root := some (State.constRootName x.text), path })
-      | some r =>
+      (List.lookup x.text rd.names).bind fun r =>
         let above := steps.takeWhile fun s => !hasNode s.kids "range_tail"
         match steps.drop above.length with
         | s :: rest => do

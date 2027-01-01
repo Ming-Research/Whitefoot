@@ -413,7 +413,7 @@ theorem buildFn_table (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
     (buildFn prm sp src f settled).table =
       (({ fn := f.name, pos := [], tag := "entry" }, .entry sig) :: (entryChain (sp.localInvariant f) f).1 ++
           [(SPt.of (entryOf f), .step (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1
-            (entryChain (σ := σ) (sp.localInvariant f) f).2.1.2)]) ++
+            ((entryChain (σ := σ) (sp.localInvariant f) f).2.1.2 ++ bodyConstants σ prm src f))]) ++
         fnPointsOnEdges prm sp src f ++
         ((fnLoops prm sp src f).filterMap (fnHeaderPart prm sp src f settled)).flatMap (·.1) ++
         (fnJoined prm sp src f).map (·.1) ++

@@ -236,14 +236,14 @@ theorem taken_from {sig : EntrySig σ} (entry : sp.entry f = some sig) {y x : SP
         exact entryChain_class (sp := sp) (f := f) hz
     exact .inl ⟨entryOf f, .entry x one, off one (by decide)⟩
   · have here : ((SPt.of (entryOf f), .step (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1
-        (entryChain (σ := σ) (sp.localInvariant f) f).2.1.2) : SPt × Into σ SPt) ∈
+        ((entryChain (σ := σ) (sp.localInvariant f) f).2.1.2 ++ bodyConstants σ prm src f)) : SPt × Into σ SPt) ∈
           (buildFn prm sp src f settled).table := by
       rw [buildFn_table prm sp src f settled entry]
       exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
         (List.mem_append_right _ (List.mem_singleton.2 rfl)))))
     have same := congrArg Prod.snd (same_of_nodup_map (fn_nodup prm sp src f settled entry).1 _ mem _ here eq)
     have same : i = .step (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1
-      (entryChain (σ := σ) (sp.localInvariant f) f).2.1.2 := same
+      ((entryChain (σ := σ) (sp.localInvariant f) f).2.1.2 ++ bodyConstants σ prm src f) := same
     rw [same] at taken
     have at' : x = (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1 :=
       congrArg Prod.fst (List.mem_singleton.1 taken)
