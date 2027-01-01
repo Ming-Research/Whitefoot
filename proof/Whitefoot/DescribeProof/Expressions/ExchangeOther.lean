@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangeMiddle
-public import Whitefoot.DescribeProof.Expressions.ThroughFound
+public import Whitefoot.DescribeProof.Expressions.ExchangeFinish
 public import Whitefoot.DescribeProof.HeldReferences.Access
 public import Whitefoot.StateProof.Header.Locations
 
@@ -17,16 +17,104 @@ variable {σ : StateSetting} {S T : State σ} {v w : SValuation} {a b : ArrivalA
   {p q base : Place} {y : Owned} {g : Held} {ref root old : String}
   {ty bt : σ.Ty} {t : RefTarget} {steps : Path} {path : SPath}
 
-theorem exchange_other_address (wf : S.WellFormed = true)
+private theorem keyed_parent {s : Store} {r : Root} {d : Path} {m : Sparse} :
+    ownedAt s ⟨r, d⟩ = some (.keyed m) ↔
+    ∃ x, s.root? r = some (.owned x) ∧ x.at? d = some (.keyed m) := by
+  have eq := ownedAt_suffix s ⟨r, []⟩ d
+  change ownedAt s ⟨r, d⟩ = _ at eq
+  rw [eq, Option.bind_eq_some_iff]
+  exact ⟨fun ⟨x, hx, at_⟩ => ⟨x, ownedAt_get hx, at_⟩,
+    fun ⟨x, hx, at_⟩ => ⟨x, HeldReferences.ownedAt_some (p := ⟨r, []⟩) hx, at_⟩⟩
+
+/-- A put cannot change the packing of the parent table unless it
+replaces a strict ancestor of the selected slot. -/
+theorem exchange_table {s u : Store} {h : Option Held} {r : Root} {d : Path} {i : Nat} {m : Sparse}
+    (put : s.put p h = some u) (old : ownedAt s ⟨r,d⟩ = some (.keyed m))
+    (safe : p.covers ⟨r,d ++ [i]⟩ = true → p = ⟨r,d ++ [i]⟩) :
+    ∃ n, ownedAt u ⟨r,d⟩ = some (.keyed n) ∧ n.numbers = m.numbers := by
+  let parent : Place := ⟨r,d⟩
+  have off : p.covers parent = false := by
+    refine Bool.eq_false_iff.2 fun above => ?_
+    have eq := safe (HeldReferences.covers_through above (covers_iff.2 ⟨rfl, List.prefix_append _ _⟩))
+    rw [eq] at above
+    have len := (covers_iff.1 above).2.length_le
+    simp [parent] at len
+  by_cases below : parent.covers p = true
+  · obtain ⟨rootEq, tail, pathEq⟩ := covers_iff.1 below
+    have eq : p = parent.below tail := by
+      cases p
+      simp only [Place.below, Place.mk.injEq]
+      exact ⟨rootEq, pathEq.symm⟩
+    rw [eq] at put off
+    cases tail with
+    | nil => simp [Place.below, parent, covers_self] at off
+    | cons j rest =>
+      obtain ⟨_, _, _, _, prev, edit, after⟩ := HeldReferences.owned_put put
+      cases Option.some.inj (prev.symm.trans old)
+      rcases setAt_tag edit with ⟨_,bad,_⟩ | ⟨_,n,_,rfl⟩
+      · cases bad
+      exact ⟨n, after, setAt_numbers edit⟩
+  exact ⟨m, (ownedAt_put (z := parent) put (by simp [Place.overlaps, off, below])).trans old, rfl⟩
+
+private theorem entry_nonempty {src : RangeSource} {idx : String → Option Int}
+    {loc : Option Place} {parent capture : Option Held} {tr : Option σ.Ty} {x : Owned} {k : Path}
+    (entry : src.entryPart σ idx loc parent capture tr path x k = true) : k ≠ [] := by
+  rintro rfl
+  unfold RangeSource.entryPart at entry
+  split at entry
+  · obtain ⟨_, _, check⟩ := (Option.any_eq_true _ _).1 entry
+    obtain ⟨_, _, check⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 check).2
+    obtain ⟨_, _, check⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 check).2
+    obtain ⟨slot, _, check⟩ := (Option.any_eq_true _ _).1 check
+    split at check
+    · have eq : ([] : Path) = slot := eq_of_beq (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 check).1).2
+      subst slot
+      simp at check
+    · cases check
+  · cases entry
+
+theorem exchange_backed {s u : Store} {h : Option Held} {src : RangeSource} {k : Path}
+    (put : s.put p h = some u) (safe : p.covers q = true → p = q)
+    (addr : rangeAddress σ S v src path = some (q,k))
+    (backed : slotBacked ((S.rootVer src.root).bind (contentValue (evalAll σ v S))) s q k = true) :
+    slotBacked ((S.rootVer src.root).bind (contentValue (evalAll σ v S))) u q k = true := by
+  obtain ⟨x, ver, check⟩ := (Option.any_eq_true _ _).1 (rangeAddress_spec addr).2
+  unfold slotBacked at backed ⊢
+  simp only [ver, Option.bind_some] at backed ⊢
+  split at backed
+  · next m key =>
+    have nonempty : k ≠ [] := by
+      rcases Bool.or_eq_true_iff.1 check with plain | entry
+      · simp [Owned.partAt, key] at plain
+      exact entry_nonempty (Bool.and_eq_true_iff.1 entry).2
+    obtain ⟨d, i, rfl⟩ := snoc_of_ne nonempty
+    obtain ⟨index, actual⟩ := Bool.and_eq_true_iff.1 backed
+    have ne : q.path ≠ [] := by
+      intro empty
+      simp [empty] at index
+    obtain ⟨r, parts⟩ := q
+    obtain ⟨pre, j, rfl⟩ := snoc_of_ne (show parts ≠ [] from ne)
+    simp only [List.dropLast_concat] at actual
+    split at actual
+    · next w rootAt =>
+      split at actual
+      · next table here =>
+        obtain ⟨n, now, numbers⟩ := exchange_table put (keyed_parent.2 ⟨w, rootAt, here⟩) safe
+        obtain ⟨w', newRoot, newAt⟩ := keyed_parent.1 now
+        simp only [List.dropLast_concat] at key
+        simp only [List.dropLast_concat, key, newRoot, newAt, numbers]
+        exact Bool.and_eq_true_iff.2 ⟨index, actual⟩
+      · cases actual
+    · cases actual
+  · next other => split <;> first | rfl | contradiction
+
+theorem exchange_other_version_at (wf : S.WellFormed = true)
     (write : Writes.Wrote S T a w root old bt base p steps (some (.owned y)))
     (memo : evalAll σ w S = evalAll σ v S) (places : w.place = v.place) (took : w.took = v.took)
+    (put : a.store.put p (some (.owned y)) = some b.store) (safe : p.covers q = true → p = q)
     (other : t.root ≠ root) (mem : t ∈ S.targetsOf S.nodes.length ref)
     (place : throughPlace σ S v a.store ref t path = some q)
-    (chosen : t.selected w (evalAll σ w T) = true)
-    (value : contentIn (evalAll σ w T) (T.canon ref) = some g)
-    (type : (T.tyOf (T.canon ref)).bind σ.referent = some ty)
-    (sel : selectedPlace σ b.store (contentIndex (evalAll σ w T)) ty g (path.canonical T.canon) = some q) :
-    throughPlace σ T w b.store ref t path = some q := by
+    ExchangeVersion T w b.store ref t path q := by
   have holds : w.holds = v.holds := by funext c; unfold SValuation.holds; rw [took]
   have was := (Writes.throughPlace_val places holds memo a.store ref t path).trans place
   obtain ⟨_,_,_,_,typed,_,selected⟩ := HeldReferences.through_parts was
@@ -40,9 +128,9 @@ theorem exchange_other_address (wf : S.WellFormed = true)
     rcases List.mem_append.1 inside with inside | inside
     · exact each y inside
     · exact hasPath y inside
-  rcases Writes.throughPlace_at was with ⟨plain,found⟩ | ⟨nonplain,within,k,addr⟩
-  · refine through_ways chosen value type sel ?_ (by simp [plain])
-    rw [plain, ite_eq_left rfl, write.rooted.canon]
+  rcases Writes.throughPlace_backed was with ⟨plain,found⟩ | ⟨nonplain,within,k,addr,backed⟩
+  · refine .inl ⟨plain, ?_⟩
+    rw [write.rooted.canon]
     exact exchange_path_other wf write other (targetPath t.path ok.path) found
   · have source : S.has (t.capture.source (S.canon ref)) = true := by
       cases capture : t.capture with
@@ -64,15 +152,19 @@ theorem exchange_other_address (wf : S.WellFormed = true)
       cases hv : S.rootVer t.root with
       | none => simp [heldWithin,hv] at within
       | some ver => exact ⟨_,rfl⟩
-    refine through_ways chosen value type sel ?_ ?_
-    · rw [nonplain, ite_eq_right (by decide : false ≠ true), write.rooted.canon,write.rooted.rangeSource,
+    obtain ⟨new,now,content,types⟩ := exchange_version wf write other hv
+    refine .inr ⟨nonplain, ?within, k, ?address, ?backed⟩
+    case address =>
+      rw [write.rooted.canon,write.rooted.rangeSource,
         exchange_range_other wf write (src := S.rangeSource t.root (t.capture.source (S.canon ref)))
           other hv rfl (by simpa only [State.rangeSource,canon_of_has wf source] using source) (targetPath _ below),addr]
-      rfl
-    apply Bool.or_eq_true_iff.2
-    right
+    case backed =>
+      have kept := exchange_backed put safe addr backed
+      change slotBacked ((S.rootVer t.root).bind (contentValue (evalAll σ w S))) b.store q k = true at kept
+      rw [now, Option.bind_some, contentValue_eq, content]
+      rw [hv, Option.bind_some, contentValue_eq] at kept
+      exact kept
     rw [write.rooted.canon]
-    obtain ⟨new,now,content,types⟩ := exchange_version wf write other hv
     have parent : (S.projectionOf t.root).bind (contentIn (evalAll σ w T)) =
         (S.projectionOf t.root).bind (contentIn (evalAll σ w S)) := by
       cases here : S.projectionOf t.root with
@@ -85,5 +177,19 @@ theorem exchange_other_address (wf : S.WellFormed = true)
     rw [hv, canon_of_has wf source] at within
     simpa only [Option.any_some, parent, write.same.content _ source, write.same.types _ source,
       types, contentValue_eq, content] using within
+
+theorem exchange_other_address (wf : S.WellFormed = true)
+    (write : Writes.Wrote S T a w root old bt base p steps (some (.owned y)))
+    (memo : evalAll σ w S = evalAll σ v S) (places : w.place = v.place) (took : w.took = v.took)
+    (put : a.store.put p (some (.owned y)) = some b.store) (safe : p.covers q = true → p = q)
+    (other : t.root ≠ root) (mem : t ∈ S.targetsOf S.nodes.length ref)
+    (place : throughPlace σ S v a.store ref t path = some q)
+    (chosen : t.selected w (evalAll σ w T) = true)
+    (value : contentIn (evalAll σ w T) (T.canon ref) = some g)
+    (type : (T.tyOf (T.canon ref)).bind σ.referent = some ty)
+    (sel : selectedPlace σ b.store (contentIndex (evalAll σ w T)) ty g (path.canonical T.canon) = some q) :
+    throughPlace σ T w b.store ref t path = some q := by
+  exact (exchange_selected (path := path) chosen value type sel).2
+    (exchange_other_version_at (b := b) wf write memo places took put safe other mem place)
 
 end Kernel.DescribeProof

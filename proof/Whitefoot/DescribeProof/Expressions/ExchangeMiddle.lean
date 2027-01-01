@@ -82,6 +82,11 @@ theorem exchange_range_other {src : RangeSource} {steps : SPath} {ver : String}
   dsimp only
   rw [value, parent, change.same.content _ ref, change.same.types _ ref,
     address_congr src _ _ _ _ _ steps fun x mem => change.same.index (indices x mem)]
+  have eq := FormsProof.entryPart_congr (σ := σ) (idx := contentIndex (evalAll σ z T))
+    (idx' := contentIndex (evalAll σ z st)) src (z.place src.root)
+    (src.projection.bind (contentIn (evalAll σ z st))) (contentIn (evalAll σ z st) src.ref)
+    (st.tyOf src.ref) steps fun x mem => change.same.index (indices x mem)
+  simp only [eq]
 
 theorem exchange_path_other {name : String} {steps : SPath} (other : name ≠ root)
     (indices : ∀ y ∈ steps.subscripts, st.has y = true) (found : placeAtPath σ st z name steps = some q) :

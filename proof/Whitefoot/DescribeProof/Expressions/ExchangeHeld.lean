@@ -203,7 +203,7 @@ theorem exchange_held_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPar
       · have among : tg ∈ S.targetsOf S.nodes.length ref :=
           (List.mem_filter.1 (show tg ∈ (S.targetsOf S.nodes.length ref).filter
             (RefTarget.selected v (evalAll σ v S)) by rw [one]; simp)).1
-        exact exchange_other_address (b := b) wf write memo places took otherRoot among place
+        exact exchange_other_address (b := b) wf write memo places took put safe otherRoot among place
           chosen'.2 now (by rw [type]; exact refer) selected
       rcases ordinary with ordinary | ⟨whole,empty⟩
       case inr =>

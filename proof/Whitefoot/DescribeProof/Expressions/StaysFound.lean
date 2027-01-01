@@ -375,7 +375,7 @@ theorem Carried.projectionOf (h : Carried S T v w) (r : String) : T.projectionOf
 
 /-- The entry check uses the index of the selected slot. Its suffix is
 checked against the entry held by the same root version. -/
-private theorem entryPart_congr {idx idx' : String → Option Int} (src : RangeSource)
+theorem entryPart_congr {idx idx' : String → Option Int} (src : RangeSource)
     (base : Option Place) (parent capture : Option Held) (ty : Option σ.Ty) (path : SPath)
     (same : ∀ y ∈ path.subscripts, idx y = idx' y) :
     src.entryPart σ idx base parent capture ty path = src.entryPart σ idx' base parent capture ty path := by

@@ -384,7 +384,7 @@ theorem ExchangePrefix.address (c : ExchangePrefix u)
         simp only [heldWithin_ordinary inside,now,Option.any_some,RangeSource.within,Bool.not_false]
         exact Bool.and_eq_true_iff.2 ⟨rfl,Bool.or_eq_true_iff.2 (.inl (by unfold U at empty; rw [empty]; rfl))⟩
       exact srcs.within t one same ne inside empty
-  exact exchange_other_address (b := c.b) wf c.write c.memo c.places c.took same priorMem place chosen value tyEq sel
+  exact exchange_other_address (b := c.b) wf c.write c.memo c.places c.took c.put u.safe same priorMem place chosen value tyEq sel
 
 /-- The elements of the run the second operand goes through are slots of
 one place, whether or not a binding holds the run. -/
