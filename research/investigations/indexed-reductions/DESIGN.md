@@ -666,8 +666,9 @@ four workers, then once under ThreadSanitizer on four.
 | `own_windows` | the length of a window the iteration itself appended to | the same iteration | 0 | 0 | 53062160368 |
 
 `conditional_helper`, whose helper reads the length of a sibling window under
-a condition, showed 1 race before and none after in run 53064107412. The
-program as a whole showed 22 races before and none after in run 53073812274.
+a condition, was run in two forms: that whose helper's row names the whole
+array showed 1 race before, the other none, and neither showed one after (run
+53064107412). The program as a whole showed 22 races before and none after in run 53073812274.
 
 ### Repair
 

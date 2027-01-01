@@ -34,7 +34,7 @@ A handed-out call claims its lane before it builds the lane-owned frame, so a re
 - rejected: an agent proposed placing task frames in the caller's activation; the owner rejected it, because allocating at caller entry charges every recursive activation for an offer it may not make, and can exhaust the caller's stack.
 
 ### decision range-split-snapshots-box-pointers
-A range split copies a promoted `Box` owner's pointer into its frames, or its slot's address where the loop may replace the owner; inline aggregates stay addressed, and the source scope is the owner.
+A range split's frames hold a promoted `Box` owner's pointer, or its slot's address where the loop or one around it may replace it; inline aggregates stay addressed; the source scope is the owner.
 - replaced: Carrying the parent owner-slot address through every task was on main; the owner changed it, because every worker then reloaded live caller-stack storage, and the records kernel regressed at both measured parallel widths.
 
 ### decision box-array-captures-carry-element-base
