@@ -14,8 +14,8 @@
 # to merge.
 #
 # A test named proof/<path>.lean asks only for that Lake module. The job
-# lean-files runs the build or collects the parts, and keeps a partial build
-# unless it ended and was small.
+# lean-files runs the build or collects the parts. It keeps
+# partial progress unless the build ended and was small.
 # An explicit proof check covers these names too and reports them from its logs.
 # A Rust test is named by the name libtest gives it in `cargo test`'s output, the
 # name its JUnit result gives it: its module path and function joined by
@@ -597,7 +597,7 @@ jobs:
           if-no-files-found: ignore
 
   # Where a Lean check starts from, and how many machines build it. A build
-  # estimated at 600 seconds or more is divided over six or three machines, as
+  # estimated at 600 seconds or more is divided over eight, six or three machines, as
   # proof.yml divides a formal check's (decision
   # `wide-fast-lean-checks-build-on-the-machines-that-are-free` in
   # design/decisions/development/verification.md):
@@ -626,9 +626,11 @@ jobs:
     outputs:
       files: ${{ steps.names.outputs.files }}
       only_files: ${{ steps.names.outputs.only_files }}
-      key: ${{ steps.start.outputs.key }}
-      restore_keys: ${{ steps.start.outputs.restore_keys }}
-      kept: ${{ steps.start.outputs.kept }}
+      key: ${{ steps.partial.outcome == 'skipped' && steps.start.outputs.key || steps.partial.outputs.matched }}
+      # A rerun of failed jobs can keep part zero from the first attempt.
+      copy: proof-start-${{ github.run_attempt }}
+      anchor: ${{ steps.partial.outcome == 'skipped' && steps.start.outputs.anchor || steps.partial.outputs.anchor }}
+      kept: ${{ (steps.partial.outcome == 'skipped' || steps.partial.outputs.matched == steps.start.outputs.key) && steps.start.outputs.kept || 'none' }}
       began: ${{ steps.divide.outputs.began }}
       parts: ${{ steps.divide.outputs.parts || '[]' }}
       base: ${{ steps.divide.outputs.base }}
@@ -677,9 +679,7 @@ jobs:
           restore-keys: |
             proof-times-${{ runner.os }}-
 
-      # The kept build of these sources' history that leaves the least to
-      # rebuild, a passed or a failed one, with the next ones after it
-      # (.github/proof-sources.pl).
+      # A partial build can leave less work than a passed one.
       - name: Choose the kept build to start from
         if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') || steps.names.outputs.files != '' }}
         id: start
@@ -707,15 +707,18 @@ jobs:
             echo "large=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # A failed build's key names at most the roots of what it did not finish;
-      # its directory names every module.
+      - name: Take the workflow's restore action
+        run: git archive "$GITHUB_SHA" .github/actions/proof-restore | tar -xf -
+
+      # Only the source record lists every unfinished module.
       - name: Restore the failed build to start from
-        if: ${{ steps.size.outputs.large == 'true' && contains(steps.start.outputs.key, '-partial-') }}
-        uses: actions/cache/restore@v6
+        id: partial
+        if: ${{ steps.size.outputs.large == 'true' && contains(steps.start.outputs.key, '-partial-') && hashFiles('.github/actions/proof-restore/action.yml') != '' }}
+        uses: ./.github/actions/proof-restore
         with:
-          path: proof/.lake
           key: ${{ steps.start.outputs.key }}
-          restore-keys: ${{ steps.start.outputs.restore_keys }}
+          anchor: ${{ steps.start.outputs.anchor }}
+          use: fast
 
       # `room` is set where the build is divided and there are machines for it.
       # Count the proposed parts against 300 fast jobs. A wait of a minute or
@@ -728,7 +731,7 @@ jobs:
         if: ${{ steps.size.outputs.large == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          KEY: ${{ steps.start.outputs.key }}
+          KEY: ${{ steps.partial.outcome == 'skipped' && steps.start.outputs.key || steps.partial.outputs.matched }}
           FILES: ${{ !contains(fromJSON(inputs.checks || '[]'), 'proof') && steps.names.outputs.files || '' }}
         run: |
           read -r -a files <<< "$FILES"
@@ -776,6 +779,9 @@ jobs:
         part: ${{ fromJSON(needs.proof-start.outputs.parts) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 160
+    permissions:
+      contents: read
+      actions: read
     steps:
       # The build ends 5 minutes before the deadline, by minute 150
       # (.github/proof-check.sh), which leaves 10 to upload what it made.
@@ -806,6 +812,7 @@ jobs:
           mkdir "$RUNNER_TEMP/share"
           git show "$GITHUB_SHA:.github/proof-share.pl" > "$RUNNER_TEMP/proof-share.pl"
           git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/share/proof-sources.pl"
+          ln -s share/proof-sources.pl "$RUNNER_TEMP/proof-start.pl"
           mkdir -p .github/actions/proof-share/dist
           for file in action.yml dist/index.js; do
             git show "$GITHUB_SHA:.github/actions/proof-share/$file" > ".github/actions/proof-share/$file"
@@ -831,14 +838,29 @@ jobs:
           # The stage's deadline above.
           minutes: 155
 
+      - name: Take the workflow's restore action
+        run: git archive "$GITHUB_SHA" .github/actions/proof-restore | tar -xf -
+
       - name: Restore the kept Lake build directory
-        id: lake-cache
-        if: ${{ needs.proof-start.outputs.key != '' }}
-        uses: actions/cache/restore@v6
+        id: base
+        if: ${{ needs.proof-start.outputs.key != '' && hashFiles('.github/actions/proof-restore/action.yml') != '' }}
+        uses: ./.github/actions/proof-restore
         with:
-          path: proof/.lake
           key: ${{ needs.proof-start.outputs.key }}
-          restore-keys: ${{ needs.proof-start.outputs.restore_keys }}
+          anchor: ${{ needs.proof-start.outputs.anchor }}
+          use: fast
+
+      # The cache can evict the start while the parts are building.
+      - name: Send the starting difference to the join
+        if: ${{ matrix.part == 0 && steps.base.outputs.matched == needs.proof-start.outputs.key && steps.base.outputs.matched != steps.base.outputs.anchor }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.proof-start.outputs.copy }}
+          path: proof-difference
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
 
       # A machine that gets no division builds nothing: another division than
       # the others' would leave modules out.
@@ -859,7 +881,6 @@ jobs:
         id: build
         env:
           WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
-          WHITEFOOT_PROOF_CACHE: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'restored' || '' }}
         run: |
           touch "$RUNNER_TEMP/mark"
           export LEAN_NUM_THREADS=$(( $(wc -l < "$RUNNER_TEMP/share/plan") + 4 ))
@@ -1040,53 +1061,20 @@ jobs:
           restore-keys: |
             proof-times-${{ runner.os }}-
 
-      # A divided join needs the base its parts started from, not the next choice.
+      - &take-restore
+        name: Take the workflow's restore action
+        run: git archive "$GITHUB_SHA" .github/actions/proof-restore | tar -xf -
+
       - &lake-directory
         name: Restore the kept Lake build directory
-        id: lake-cache
-        if: ${{ needs.proof-start.outputs.key != '' }}
-        uses: actions/cache/restore@v6
-        with:
-          path: proof/.lake
-          key: ${{ needs.proof-start.outputs.key }}
-          restore-keys: ${{ needs.proof-start.outputs.parts == '[]' && needs.proof-start.outputs.restore_keys || '' }}
-
-      - &main-keys
-        name: Choose again where no chosen build is left
-        id: fallback
-        if: ${{ needs.proof-start.outputs.key != '' && steps.lake-cache.outputs.cache-matched-key == '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SELECTED: ${{ needs.proof-start.outputs.key }}
-          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
-        run: |
-          echo "The cache no longer holds $SELECTED. Choosing again."
-          perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" fast
-
-      - &main-build
-        name: Restore the build chosen again
-        id: main-cache
-        if: ${{ steps.fallback.outputs.key != '' }}
-        uses: actions/cache/restore@v6
-        with:
-          path: proof/.lake
-          key: ${{ steps.fallback.outputs.key }}
-          restore-keys: ${{ steps.fallback.outputs.restore_keys }}
-
-      - &matched
-        name: Name the kept build directory
         id: base
-        env:
-          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key || steps.main-cache.outputs.cache-matched-key }}
-          FALLBACK: ${{ steps.fallback.outcome }}
-        run: |
-          echo "matched=$MATCHED" >> "$GITHUB_OUTPUT"
-          if [ -n "$MATCHED" ]; then
-            echo "Restored $MATCHED"
-            echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
-          elif [ "$FALLBACK" = success ]; then
-            echo "No kept build restored. The build starts from nothing but what parts made."
-          fi
+        if: ${{ needs.proof-start.outputs.key != '' && hashFiles('.github/actions/proof-restore/action.yml') != '' }}
+        uses: ./.github/actions/proof-restore
+        with:
+          key: ${{ needs.proof-start.outputs.key }}
+          anchor: ${{ needs.proof-start.outputs.anchor }}
+          use: fast
+          copy: ${{ needs.proof-start.outputs.parts != '[]' && needs.proof-start.outputs.copy || '' }}
 
       - &join-parts
         name: Put the parts' products together
@@ -1098,7 +1086,7 @@ jobs:
           BEGAN: ${{ needs.proof-start.outputs.began }}
           PLANNED: ${{ steps.base.outputs.matched != '' && 'classify' || 'cold' }}
           START: ${{ steps.base.outputs.matched == needs.proof-start.outputs.key && 'chosen' || 'other' }}
-          FAST_FALLBACK: ${{ steps.main-cache.outputs.cache-matched-key != '' && '1' || '' }}
+          FAST_FALLBACK: ${{ steps.base.outputs.matched != '' && steps.base.outputs.matched != needs.proof-start.outputs.key && '1' || '' }}
           FAILED: ${{ needs.proof-part.result != 'success' && 'true' || 'false' }}
         run: bash "$RUNNER_TEMP/proof-join.sh"
 
@@ -1150,7 +1138,7 @@ jobs:
             mv "$finished.all" "$finished"
           fi
 
-      # A cold or broad build is kept by its sources, under one passed entry per
+      # A broad build is kept by its sources, one pass per
       # tree of `proof/`; a failed or stopped one too, with the modules it
       # finished, again when it finished more (.github/proof-sources.pl `keep`),
       # until a newer build of the same work is kept (the job `supersede`). Where
@@ -1173,22 +1161,31 @@ jobs:
 
       # The steps of .github/actions/cache-save, written out: a local action is
       # read from the checked commit, which may be older than the action.
+      - &pack-lake
+        name: Pack the build to keep
+        id: packed
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
+        continue-on-error: true
+        env:
+          KEY: ${{ steps.keep.outputs.key }}
+        run: bash .github/actions/proof-restore/lake.sh pack
+
       - &save-lake
         name: Keep the Lake build directory
-        if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
+        if: ${{ !cancelled() && steps.packed.outputs.key != '' }}
         uses: actions/cache/save@v6
         with:
-          path: proof/.lake
-          key: ${{ steps.keep.outputs.key }}
+          path: ${{ steps.packed.outputs.path }}
+          key: ${{ steps.packed.outputs.key }}
 
       - &verify-lake
         name: Look for the kept build directory
         id: kept
-        if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
+        if: ${{ !cancelled() && steps.packed.outputs.key != '' }}
         uses: actions/cache/restore@v6
         with:
-          path: proof/.lake
-          key: ${{ steps.keep.outputs.key }}
+          path: ${{ steps.packed.outputs.path }}
+          key: ${{ steps.packed.outputs.key }}
           lookup-only: true
 
       - &warn-lake
@@ -1391,10 +1388,8 @@ jobs:
           "$HOME/.elan/bin/lake" --version
 
       - *module-times
+      - *take-restore
       - *lake-directory
-      - *main-keys
-      - *main-build
-      - *matched
       - *join-parts
 
       - name: Build the named modules on one machine
@@ -1407,6 +1402,7 @@ jobs:
         run: bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
 
       - *keep-key
+      - *pack-lake
       - *save-lake
       - *verify-lake
       - *warn-lake
