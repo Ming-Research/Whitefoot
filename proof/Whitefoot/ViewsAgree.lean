@@ -401,6 +401,15 @@ def Ev.callee? : Ev T → Option Nat
   | .call f .. | .update _ f .. | .start f .. => some f
   | _ => none
 
+/-- Match the declaration that supplies the ownership write list to
+the one used for EFF-5. Starts have no such list. -/
+def sameWriteDeclaration (formal : Option Nat) (n : NodeView T) : Ev T → Bool
+  | .call f .. | .update _ f .. =>
+    (n.callSite?).any fun site =>
+      let k := formal.getD f
+      k < bodies.length && site.callee == vm.name k
+  | _ => true
+
 /-- Each event stands at the node it is one of (`sameNode`), and its callee is
 a function of the program. -/
 def nodesAgree : Bool :=
@@ -410,7 +419,8 @@ def nodesAgree : Bool :=
     | some v => (List.range b.nodes.length).all fun j =>
       match b.nodes[j]? with
       | some node => node.evs.all fun e =>
-          sameNode vm k (v.node (vm.node k j)) e && e.callee?.all (· < bodies.length)
+          sameNode vm k (v.node (vm.node k j)) e && e.callee?.all (· < bodies.length) &&
+            sameWriteDeclaration bodies vm node.formalRow (v.node (vm.node k j)) e
       | none => true
 
 /-- Whether an access chapter 7 reads at a location is one chapter 9's node

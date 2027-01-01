@@ -107,12 +107,15 @@ theorem Incoming.installed (a : Incoming w src env start received m made earlier
     rw [a.bound.stored]
     exact bindArgs_lookup a.store f.act a.args a.bound.distinct mem
 
-/-- The event's writes are exact in both directions at a call or update. -/
+/-- A call or update records the declaration's writes and includes the
+writes of the implementation. -/
 theorem Incoming.writes (a : Incoming w src env start received m made earlier s f sig)
     (call : a.starts = false) :
-    ∃ sub ws, a.e.calledRow (R.bodies src) = some (sub, ws) ∧
-      let want := sub.filterMap fun (_, cat, p) => if cat == .writes then some p else none
-      ws.all (want.contains ·) = true ∧ want.all (ws.contains ·) = true := by
+    ∃ sub ws row, a.e.calledRow (R.bodies src) = some (sub, ws) ∧
+      a.e.declaredEffects (R.bodies src) a.n.formalRow = some row ∧
+      (ws.all ((substitutedWrites row).contains ·) = true ∧
+        (substitutedWrites row).all (ws.contains ·) = true) ∧
+      (substitutedWrites sub).all (ws.contains ·) = true := by
   letI := R.bodyTypes src
   have ok := a.checked
   simp only [suppliedAt, Bool.and_eq_true] at ok

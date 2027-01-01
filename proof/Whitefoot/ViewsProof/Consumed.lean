@@ -132,7 +132,7 @@ theorem ref_param (va : ViewsAgree tc pr bodies prog states vm) (typed : callsTy
     (hi : args[i]? = some (.ref q)) :
     (callee.params.map (·.name)).Nodup ∧ ∃ p, callee.params[i]? = some p ∧ p.mode ≠ .owned := by
   have cl := clauses va.program
-  have node' := same_node cl.nodes hb hn he ca.view
+  have node' := (same_node cl.nodes hb hn he ca.view).1
   have hs := ca.makes
   have typed' := (callsTyped_at typed hb (List.mem_of_getElem? hn) he).1
   -- the callee's body and the mode of the parameter there

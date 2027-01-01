@@ -300,15 +300,7 @@ theorem call_view (va : ViewsAgree tc pr bodies prog states vm) {fn j : Nat} {b 
   have view : viewAt prog states vm fn j = some (f, v, n, o) := ca.view
   have makes := ca.makes
   have cl := clauses va.program
-  obtain ⟨hf, hv, number, _⟩ := viewAt_some view
-  have nodes := functionsAll_at cl.nodes hb hf
-  try dsimp only at nodes
-  rw [hv] at nodes
-  have one := List.all_eq_true.mp nodes j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
-  try dsimp only at one
-  rw [hn] at one
-  have same := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp one e he)).1
-  rw [← number] at same
+  have same := (same_node cl.nodes hb hn he view).1
   have name : site.targetName = vm.name fa := by
     cases e with
     | call g xs ws' d tail =>

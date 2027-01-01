@@ -362,11 +362,13 @@ theorem from_refParam {l : Loc T} {r : String} (h : l.root = .refParam r) : l.fr
     rfl
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
-/-- Each event stands at the node it is one of. -/
+/-- The event and node agree on both the execution target and the
+declaration whose substituted writes the event records. -/
 theorem same_node (h : nodesAgree bodies prog vm = true) {fn j : Nat} {b : Body T} {node : Node T} {e : Ev T}
     (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node) (he : e ∈ node.evs) {f : Fn T K} {v : BodyView T}
     {n : Nat} {o : OverlapAt T} (hv : viewAt prog states vm fn j = some (f, v, n, o)) :
-    sameNode vm fn (v.node n) e = true := by
+    sameNode vm fn (v.node n) e = true ∧
+      sameWriteDeclaration bodies vm node.formalRow (v.node n) e = true := by
   obtain ⟨hf, hbody, rfl, rfl⟩ := viewAt_some hv
   have one := functionsAll_at h hb hf
   try dsimp only at one
@@ -374,7 +376,8 @@ theorem same_node (h : nodesAgree bodies prog vm = true) {fn j : Nat} {b : Body 
   have two := List.all_eq_true.mp one j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
   try dsimp only at two
   rw [hn] at two
-  exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp two e he)).1
+  obtain ⟨event, decl⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp two e he)
+  exact ⟨(Bool.and_eq_true_iff.mp event).1, decl⟩
 
 /-- FN-10's judgment of chapter 9's view gives chapter 7's premise that a
 self-tail call's reference arguments name storage under the function's
@@ -393,7 +396,7 @@ theorem tailArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (accepts
     | true =>
       obtain ⟨f, v, n, o, site, callee, ca, _⟩ := call_at arg (g := g) (args := args) (off := 0) rfl
       have at' := node_at va hb hn ca.view
-      have node' := same_node cl.nodes hb hn he ca.view
+      have node' := (same_node cl.nodes hb hn he ca.view).1
       obtain ⟨facts, isTail⟩ : ∃ facts, v.node n = .tail site facts := by
         have hs := ca.makes
         cases hx : v.node n with

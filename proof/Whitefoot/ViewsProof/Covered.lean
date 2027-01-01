@@ -553,6 +553,8 @@ theorem under_at (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accept
             { z.access.path with steps := z.access.path.steps.take m } := by
           have static : staticSteps u.access.path.steps <+: u.access.path.steps := List.takeWhile_prefix _
           have bound := Nat.le_trans lenU static.length_le
+          change CodePath.mk u.access.path.root (u.access.path.steps.take m) =
+            CodePath.mk z.access.path.root (z.access.path.steps.take m)
           rw [take_prefix pre bound, roots]
         rw [first, path] at place
         have same := Loc.path.inj (Option.some.inj

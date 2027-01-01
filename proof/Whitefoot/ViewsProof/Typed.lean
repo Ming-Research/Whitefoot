@@ -234,7 +234,7 @@ theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accep
     have stands := List.all_eq_true.mp stands j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1)
     try dsimp only at stands
     rw [hj] at stands
-    obtain ⟨same, callee⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp stands e he)
+    obtain ⟨same, callee⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp stands e he)).1
     obtain ⟨listed, name⟩ := fn_name hf
     have judged := (accepted_function accepts listed hv).1 _ bound
     have reads := read b (List.mem_of_getElem? hb) node hnode e he

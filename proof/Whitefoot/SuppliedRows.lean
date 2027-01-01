@@ -119,7 +119,8 @@ def substitutesRow : Ev T → Bool
   | .call .. | .update .. => true
   | _ => false
 
-/-- Extract the exact two directions of writesFromRows for this event.
+/-- The declaration determines the recorded writes in both directions.
+They include the writes of the implementation.
 The presence check rules out the vacuous none case for calls and updates. -/
 theorem event_writes [TypeSys T] {tc : TypeCells T} {bs : OwnProgram T} {fs : Prog T K}
     {states : String → Nat → OverlapAt T} {vm : ViewMap} {k j : Nat}
@@ -127,9 +128,11 @@ theorem event_writes [TypeSys T] {tc : TypeCells T} {bs : OwnProgram T} {fs : Pr
     (ok : suppliedEvent tc bs fs states vm k pr j st = true)
     (body : bs[k]? = some b) (node : b.nodes[j]? = some n) (last : n.evs.getLast? = some e)
     (ordinary : substitutesRow e = true) :
-    ∃ sub ws, e.calledRow bs = some (sub, ws) ∧
-      let want := sub.filterMap fun (_, cat, p) => if cat == .writes then some p else none
-      ws.all (want.contains ·) = true ∧ want.all (ws.contains ·) = true := by
+    ∃ sub ws row, e.calledRow bs = some (sub, ws) ∧
+      e.declaredEffects bs n.formalRow = some row ∧
+      (ws.all ((substitutedWrites row).contains ·) = true ∧
+        (substitutedWrites row).all (ws.contains ·) = true) ∧
+      (substitutedWrites sub).all (ws.contains ·) = true := by
   simp only [suppliedEvent, body, node, Option.bind_some, last, Bool.and_eq_true] at ok
   have present := ok.1.1.1
   have someRow : (e.calledRow bs).isSome = true := by
@@ -140,6 +143,8 @@ theorem event_writes [TypeSys T] {tc : TypeCells T} {bs : OwnProgram T} {fs : Pr
   have here := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp all b
     (List.mem_of_getElem? body)) n (List.mem_of_getElem? node)) e (List.mem_of_getLast? last)
   rw [eq] at here
-  exact ⟨sub, ws, eq, Bool.and_eq_true_iff.mp here⟩
+  obtain ⟨declared, included⟩ := Bool.and_eq_true_iff.mp here
+  obtain ⟨row, found, exactRow⟩ := (Option.any_eq_true _ _).mp declared
+  exact ⟨sub, ws, row, eq, found, Bool.and_eq_true_iff.mp exactRow, included⟩
 
 end Kernel
