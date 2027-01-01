@@ -19,6 +19,122 @@ namespace Kernel.MemberEntry
 
 variable {C P T : Type} [Code C P] [DecidableEq T]
 
+theorem projectedKindsAtCut (d : RowDone C P T) {runs : Nat → String → Option Bool}
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (formed : referencesFormed d.R.prog runs (Code.entryStart (P := P) d.R.code).args = true)
+    {ms : Nat → Machine SourcePt} {i : Nat}
+    (bounds : ∀ j ≤ i, DescribeProof.StoreCounts (ms j).store)
+    (earlier : ∀ u, d.R.StrictlyBefore d.m u → HeaderStore ms i u.store)
+    {b : Machine P} {old : InOrder.Kept}
+    (view : b.store = (ms i).asSource.store) (carry : old.Carries b d.m)
+    (retained : RetainedAt ms i old) :
+    ReferenceKinds.Kinds d.toRowContext runs d.store := by
+  have current := projectedCounts view carry (bounds i (Nat.le_refl _)) (retained.counts bounds)
+  have counts : ∀ u, d.R.UpTo d.m u → ∀ p h, u.store.get? p = some h → h.counted := by
+    rintro u (prior | ⟨_, rfl⟩)
+    · exact (earlier u prior).counts bounds
+    · exact current
+  obtain ⟨_, live, lookup, _, _, _, stack⟩ := d.running
+  have held := ReferenceKinds.held_before (R := d.R) named formed counts d.reached live
+    lookup stack d.fn d.j d.b d.point d.body
+  exact ReferenceKinds.final d.toRowContext (RowShape.endShaped d) named
+    (runs := runs) (ReferenceKinds.events_formed formed d.body d.atWhole)
+    (ReferenceKinds.kinds_of d.toRowContext current held)
+
+#print axioms projectedKindsAtCut
+
+/-- The checked steps of a call argument cannot introduce a key list.
+A keyed selection therefore comes from the reference held at the end
+of argument evaluation, including any rebinding in this row. -/
+theorem keyedArgumentAtCut (d : RowWhole C P T)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    {callee : Nat} {pre post : List (Ev T)} {e : Ev T}
+    {args : List (Arg T)} {ws : List (RPlace T)} {i : Nat} {p : RPlace T}
+    {base : RunBase} {es : List Place}
+    (split : d.node.evs = pre ++ e :: post)
+    (call : (∃ dest tail, e = .call callee args ws dest tail) ∨
+      (∃ q, e = .update q callee args ws))
+    (arg : args[i]? = some (.ref p))
+    (selected : resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p =
+      some (.elems base es)) (keyed : base.keyed = true) :
+    ∃ x ty keys, d.b.decl? x = some (ty, .ref) ∧
+      d.store.root? (.binding d.f.act x) = some (.range base es keys) := by
+  have calls : WritableStates.Calls e := by
+    rcases call with ⟨_, _, rfl⟩ | ⟨_, rfl⟩
+    · exact .inl ⟨_, _, _, _, _, rfl⟩
+    · exact .inr ⟨_, _, _, _, rfl⟩
+  have passed : p ∈ e.refArgs := by
+    rcases call with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ <;>
+      exact List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? arg, rfl⟩
+  obtain ⟨direct, inside, _⟩ := WritableStates.argument_facts d split calls passed
+  have J := EventCut.EventJudged.of_node d.reached.1.1 d.reached.1.2.1 d.reached.1.2.2.1
+    d.reached.1.2.2.2.1 d.reached.1.2.2.2.2.2.2.2.2.1 named d.body d.atNode
+    (Realized.ins_of_stateAt d.body d.state) split
+  unfold resolveFormation at selected
+  rw [RowOperands.resolve_split] at selected
+  cases start : RowOperands.startSel d.context d.store d.f.act [] p with
+  | none =>
+    rw [start, RowOperands.foldl_none] at selected
+    cases selected
+  | some x =>
+    rw [start] at selected
+    rcases List.eq_nil_or_concat (writtenSteps d.context p).2 with nil | ⟨ss, a, eq⟩
+    · rw [nil] at selected
+      obtain rfl := Option.some.inj selected
+      cases through : holderOf d.context p with
+      | none =>
+        simp only [RowOperands.startSel, through] at start
+        rcases (J.named p inside).root with ⟨w, root⟩ | ⟨w, root⟩ <;>
+          rw [root] at start <;> cases start
+      | some r =>
+        simp only [RowOperands.startSel, through, List.lookup] at start
+        obtain ⟨h, get, hs⟩ := Option.bind_eq_some_iff.mp start
+        obtain ⟨ty, decl⟩ := RowOperands.isRef_decl (RowOperands.holder_some through).1
+        cases h with
+        | owned | ref => cases hs
+        | range b ys keys =>
+          cases hs
+          exact ⟨r, ty, keys, decl, get⟩
+    · rw [List.concat_eq_append] at eq
+      rw [eq, List.foldl_append] at selected
+      obtain ⟨y, _, step⟩ := Option.bind_eq_some_iff.mp selected
+      have no : a ≠ .deref := by
+        rintro rfl
+        exact direct (by rw [eq]; simp)
+      have run := ReferenceKinds.step_run no (RowOperands.formation_sel step)
+      have last : a ∈ p.steps :=
+        PlaceReads.written_sub (c := d.context) (by rw [eq]; simp)
+      cases a <;> simp [Sel.run?, keyed, StepR.run?] at run
+      exact absurd last (EventCut.no_keys (J.direct p inside) _)
+
+#print axioms keyedArgumentAtCut
+
+theorem keyedArgumentBound (d : RowDone C P T) {runs : Nat → String → Option Bool}
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (formed : referencesFormed d.R.prog runs (Code.entryStart (P := P) d.R.code).args = true)
+    {ms : Nat → Machine SourcePt} {n : Nat}
+    (bounds : ∀ j ≤ n, DescribeProof.StoreCounts (ms j).store)
+    (earlier : ∀ u, d.R.StrictlyBefore d.m u → HeaderStore ms n u.store)
+    {b : Machine P} {old : InOrder.Kept}
+    (view : b.store = (ms n).asSource.store) (carry : old.Carries b d.m)
+    (retained : RetainedAt ms n old)
+    {callee : Nat} {pre post : List (Ev T)} {e : Ev T}
+    {args : List (Arg T)} {ws : List (RPlace T)} {i : Nat} {p : RPlace T}
+    {base : RunBase} {es : List Place}
+    (split : d.node.evs = pre ++ e :: post)
+    (call : (∃ dest tail, e = .call callee args ws dest tail) ∨
+      (∃ q, e = .update q callee args ws))
+    (arg : args[i]? = some (.ref p))
+    (selected : resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p =
+      some (.elems base es)) (keyed : base.keyed = true) :
+    es.length < 2 ^ 64 := by
+  obtain ⟨x, ty, keys, decl, get⟩ :=
+    keyedArgumentAtCut d.toRowWhole named split call arg selected keyed
+  have kinds := projectedKindsAtCut d named formed bounds earlier view carry retained
+  exact (kinds x ty decl (.range base es keys) (.elems base es) get rfl).2
+
+#print axioms keyedArgumentBound
+
 /-- A declared reference written by an ordinary row has a bounded
 range at the end of that row. The projection uses the names of the
 running frame before the control can remove it. Only stores through
@@ -39,17 +155,7 @@ theorem writtenRangeAtCut (d : RowDone C P T) {runs : Nat → String → Option 
     {base : RunBase} {es keys : List Place}
     (hit : t.root? (.binding act name) = some (.range base es keys)) :
     es.length < 2 ^ 64 := by
-  have current := projectedCounts view carry (bounds i (Nat.le_refl _)) (retained.counts bounds)
-  have counts : ∀ u, d.R.UpTo d.m u → ∀ p h, u.store.get? p = some h → h.counted := by
-    rintro u (prior | ⟨_, rfl⟩)
-    · exact (earlier u prior).counts bounds
-    · exact current
-  obtain ⟨_, live, lookup, _, _, _, stack⟩ := d.running
-  have held := ReferenceKinds.held_before (R := d.R) named formed counts d.reached live
-    lookup stack d.fn d.j d.b d.point d.body
-  have finalKinds := ReferenceKinds.final d.toRowContext (RowShape.endShaped d) named
-    (runs := runs) (ReferenceKinds.events_formed formed d.body d.atWhole)
-    (ReferenceKinds.kinds_of d.toRowContext current held)
+  have finalKinds := projectedKindsAtCut d named formed bounds earlier view carry retained
   let rename := viewNames (ms i).running
   have read : (t.renamed rename).get? (Place.binding d.f.act x) =
       some ((Held.range base es keys).renamed rename) := by
