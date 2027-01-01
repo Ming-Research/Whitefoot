@@ -412,6 +412,46 @@ theorem TargetReading.targets_paths {env : TargetReading} {st : AState Ty} {key 
     · next test => exact beq_iff_eq.mp test
     · contradiction
 
+/-- A group with no storage must come from a folded constant. A held
+reference contributes every target at the occurrence's event prefix. -/
+theorem RecordBody.offset_origin {r : RecordBody} {I : ChapterInput} {flow : ReferenceFacts}
+    {pos : SPos} {i j prior : Nat} {positions : List (String × Sym)}
+    {captures : List (Modules.Site × Sym)} {raw : Query Ty → Bool} {use : CallUse}
+    {p : PlaceW} {actual : ActualPlaces}
+    (made : r.atUse I flow pos i j prior positions captures raw = some use)
+    (read : use.places.read p = some actual) :
+    flow.atOccurrence j prior = some use.state ∧
+      ((actual.paths = [] ∧ (r.folded i p.base).isSome) ∨
+       ∃ key suffix, (scopeAt r.fn pos).lookup p.base = some key ∧
+         (actual.paths = [⟨.binding key, suffix⟩] ∨
+          ∃ base, use.env.targets use.state key = some base ∧ base.paths ≠ [] ∧
+            actual.paths = base.paths.map fun q => { q with steps := q.steps ++ suffix })) := by
+  obtain ⟨ty, mode, base, below, binding, paths⟩ := (PlaceScope.read_parts read).2
+  unfold RecordBody.atUse at made
+  split at made
+  · contradiction
+  · next st state =>
+    cases made
+    refine ⟨state, ?_⟩
+    dsimp only [RecordBody.places] at binding
+    split at binding
+    · obtain ⟨v, folded, binding⟩ := Option.bind_eq_some_iff.mp binding
+      cases binding
+      exact .inl ⟨paths, by simp [folded]⟩
+    · next key named =>
+      refine .inr ⟨key, below, named, ?_⟩
+      obtain ⟨⟨t, m⟩, _, binding⟩ := Option.bind_eq_some_iff.mp binding
+      try dsimp only at binding
+      split at binding
+      · cases binding
+        exact .inl paths
+      · obtain ⟨a, target, binding⟩ := Option.bind_eq_some_iff.mp binding
+        obtain ⟨_, guardOk, binding⟩ := Option.bind_eq_some_iff.mp binding
+        cases binding
+        refine .inr ⟨a, target, ?_, paths⟩
+        intro empty
+        simp [empty, guard] at guardOk
+
 /-! ## From a record's written steps to ordered target groups -/
 
 mutual
