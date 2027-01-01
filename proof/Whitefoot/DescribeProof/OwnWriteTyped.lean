@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.HeldReferences.Replacement
 public import Whitefoot.DescribeProof.EntryRows
 public import Whitefoot.DescribeProof.EntryWay
 public import Whitefoot.DescribeProof.OwnWriteTaken
@@ -36,29 +37,6 @@ section Stores
 variable {σ : StateSetting}
 
 /-! ## A part of a value is replaced -/
-
-/-- A value of its type at a place is one of it still where a part that steps of the type
-lead to is replaced by a value of the part's type. -/
-theorem put_typed (laws : StateLaws σ) {s t : Store} {u : Place} {q : Path} {h : Held} {w : Owned} {tu tq : σ.Ty}
-    (put : s.put (u.below q) (some h) = some t) (old : ownedAt s u = some w) (typed : σ.typed w tu = true)
-    (there : (ownedAt s (u.below q)).isSome = true) (way : TypeLeads σ (tagsAt s u) tu q tq)
-    (part : typedHeld σ h tq = true) (owned : ∃ x, h = .owned x) :
-    ∃ w', t.get? u = some (.owned w') ∧ σ.typed w' tu = true := by
-  obtain ⟨x, rfl⟩ := owned
-  have typedX : σ.typed x tq = true := (Bool.and_eq_true_iff.1 part).2
-  rw [tagsAt_owned old] at way
-  have there : (ownedAt s ⟨u.root, u.path ++ q⟩).isSome = true := there
-  rw [ownedAt_suffix, old, Option.bind_some] at there
-  rcases store_written (s := s) (t := t) (r := u.root) (path := u.path) (q := q) put with
-    ⟨rfl, new⟩ | ⟨v, v', ne, gv, gv', set⟩
-  · rcases leads_first way with ⟨_, rfl⟩ | ⟨t', u', mid, eq, step, _⟩
-    · exact ⟨x, new, typedX⟩
-    · exact absurd (List.append_eq_nil_iff.1 eq.symm).1 (typeStep_ne_nil step)
-  · have eq : ownedAt s u = some v := by
-      rw [ownedAt_eq]
-      exact congrArg ownedOf gv
-    obtain rfl := Option.some.inj (old.symm.trans eq)
-    exact ⟨v', gv', laws.part_replaced w x v' tu tq q typed way there typedX set⟩
 
 theorem below_covers (u : Place) (q : Path) : u.covers (u.below q) = true :=
   covers_iff.2 ⟨rfl, List.prefix_append _ _⟩

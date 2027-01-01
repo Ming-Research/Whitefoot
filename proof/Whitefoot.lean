@@ -2514,6 +2514,7 @@ public import Whitefoot.DescribeProof.HeldReferences.Header
 public import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
 public import Whitefoot.DescribeProof.HeldReferences.HeaderRoots
 public import Whitefoot.DescribeProof.HeldReferences.Continuation
+public import Whitefoot.DescribeProof.HeldReferences.Replacement
 public import Whitefoot.DescribeProof.HeldReferences.Typed
 public import Whitefoot.DescribeProof.HeldReferences.TypedRuns
 public import Whitefoot.DescribeProof.HeldReferences.WriteTyped

@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.HeldReferences.Replacement
 public import Whitefoot.DescribeProof.ReferencesSelect.Leads
 public import Whitefoot.StateProof.Follows
 public import Whitefoot.DescribeProof.Expressions.RowReads
@@ -206,5 +207,45 @@ theorem exchange_storage_paths (wf : S.WellFormed = true)
   refine ⟨u, exchange_root_places wf write same atRoot, q, eq, ReferencesSelect.leads_put put ?_ leads⟩
   rw [← eq]
   exact safe x mem
+
+open HeldReferences
+
+/-- Both the selected referent and any enclosing parameter capture
+are checked against the same edit. A change to a selecting key can
+end a holder without replacing the places selected by that holder. -/
+theorem exchange_storage (laws : StateLaws σ) (wf : S.WellFormed = true)
+    (write : Writes.Wrote S T a w root old bt base p steps (some (.owned y)))
+    (same : a.sameBut b) (put : a.store.put p (some (.owned y)) = some b.store)
+    {A : Place → σ.Ty → Prop} {tp : σ.Ty} (aligned : Aligned σ a.store A)
+    (led : HeldReferences.Reached σ a.store A p tp) (occupied : (ownedAt a.store p).isSome = true)
+    (replacement : typedHeld σ (.owned y) tp = true)
+    {ref r : String} {g : Held} {ty : σ.Ty}
+    (value : contentIn (evalAll σ w T) (T.canon ref) = some g)
+    (type : (T.tyOf (T.canon ref)).bind σ.referent = some ty)
+    (was : ReferentThere σ a.store ty g)
+    (placed : ∀ x ∈ g.typedPlaces ty, Placed σ a.store A x)
+    (spared : Spares p (some (.owned y)) (some g))
+    (paths : ∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces S a r, ∃ q, x.1 = u.1.below q ∧
+      TypeLeads σ (tagsAt a.store u.1) u.2 q x.2)
+    (formal : ∀ d, S.formal? r = some d → ∃ c k t, a.capture d = some c ∧
+      S.rootVer r = some k ∧ S.tyOf k = some t ∧ ReferentThere σ a.store t c ∧
+      (∀ x ∈ c.typedPlaces t, Placed σ a.store A x) ∧ Spares p (some (.owned y)) (some c)) :
+    TargetStorage T b w ref r := by
+  intro h t content typed
+  obtain rfl := Option.some.inj (content.symm.trans value)
+  obtain rfl := Option.some.inj (typed.symm.trans type)
+  refine ⟨referent_put laws aligned placed was led put spared
+    (fun _ _ _ => ⟨occupied, y, rfl, replacement⟩), exchange_storage_paths wf write same put paths
+    (fun x mem => spared.held _ rfl x.1 (places_held mem)), ?_⟩
+  intro d c u param capture current
+  rw [formal?_of_eq write.rooted.known write.rooted.names] at param
+  obtain ⟨original, k, prior, cap, ver, oldType, there, places, safe⟩ := formal d param
+  have kept : b.capture d = a.capture d := by unfold ArrivalAt.capture; rw [same.1, same.2.1]
+  rw [kept, cap] at capture
+  cases capture
+  obtain ⟨n, now, newType⟩ := exchange_version_type wf write r k prior ver oldType
+  rw [now, Option.bind_some, newType] at current
+  cases current
+  exact referent_put laws aligned places there led put safe (fun _ _ _ => ⟨occupied, y, rfl, replacement⟩)
 
 end Kernel.DescribeProof
