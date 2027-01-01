@@ -50,11 +50,11 @@ jobs:
       - name: Test
         if: success() || failure()
         run: |
-          git checkout -q HEAD -- compiler/src/backend/tests compiler/src/backend/tests.rs
+          git checkout -q HEAD -- compiler/src/backend/tests compiler/src/backend/tests.rs compiler/src/lowering/rewrite/tests compiler/src/lowering/rewrite/tests.rs compiler/src/driver/tests
           perl .github/run-check.pl probe/test cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib -- added_reads lowering::rewrite permission receipts indexed
       - name: Program test
         if: success() || failure()
-        run: perl .github/run-check.pl probe/program cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test programs -- reads_a_split_adds
+        run: perl .github/run-check.pl probe/program cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus -- reads_a_split_adds
       - name: Lint
         if: matrix.side == 'after' && (success() || failure())
         run: perl .github/run-check.pl probe/lint make -C compiler lint
