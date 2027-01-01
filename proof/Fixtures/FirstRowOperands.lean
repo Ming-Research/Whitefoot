@@ -57,7 +57,7 @@ variant is settled before the place is used. -/
 example (T : EdgeTyping R src f fn W) (facts : EdgeFacts R src f fn W) (plain : reach.redirect = [])
     {Q : Type} {start : Row Q} {initial : Store}
     (V : ViewArrivals W f.readAct reach start initial Valid)
-    (given : EdgePremises W (viewWalking (fn := fn) T plain V) fn rd q written)
+    (reading : EdgePremises W (viewWalking (fn := fn) T plain V) fn rd q written)
     (settles : PayloadsSettledOn rd W) {p : Tree} {at_ : PlaceAt} {c : ArrivalAt (R.setting src)}
     {out : SValuation → Prop} (cut : EdgeFound W f fn rd q written p at_ later st c out)
     (direct : at_.through = none) {r : String} (root : at_.root = some r) (use : at_.InUse st later)
@@ -65,7 +65,7 @@ example (T : EdgeTyping R src f fn W) (facts : EdgeFacts R src f fn W) (plain : 
     (reached : Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v kp)
     {u : Owned} (here : ownedAt c.store (Place.binding f.readAct r) = some u) :
     (ownedAt c.store kp.place).isSome = true := by
-  obtain ⟨_, _, own⟩ := own_base given settles cut direct r root use v holds covers kp reached u here
+  obtain ⟨_, _, own⟩ := own_base reading settles cut direct r root use v holds covers kp reached u here
   rcases reached with ⟨r', _, root', says⟩ | ⟨_, goes, _⟩
   · cases root.symm.trans root'
     obtain ⟨_, _, found⟩ := steps_select facts.laws (ks := []) says own.here own.typed own.selects own.leads own.holds
