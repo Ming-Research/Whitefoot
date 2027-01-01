@@ -1809,7 +1809,8 @@ theorem atomic_steps (inv : FrameStep.Inv m) (mem : x ∈ m.strands) (hend : m.e
             let running : Strand P := { x with
               steps := x.steps + 1, mode := .run, holding := header.held o, readOnly := true
               waitStates := none, waitTurn := none
-              attempt := some { target := o, header, entry := next, frames := x.frames,
+              attempt := some {
+                target := o, header, entry := next, frames := x.frames
                 receiver := f.act, name, origin := f.origin, base := m.counts f.origin } }
             have fields := goto_fields running next
             exact Steps.keep inv mem live (X := running.goto next)

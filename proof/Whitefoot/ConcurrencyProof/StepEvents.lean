@@ -9,8 +9,7 @@ public import Whitefoot.OwnProofs.RowNext
 Each event of a step is made by the strand the step concerns, at the origin
 that strand's running activation has before the step. A step emits all its
 events before it replaces the record of its strand. The host's termination
-names the root context and makes no access. No step takes back an overlap
-site its origin counted. An event that a statement takes effect or completes, or
+names the root context and makes no access. Only retirement can rewind a private site count. An event that a statement takes effect or completes, or
 that the execution ends, tells the mode, the held object or the kind of the
 strand that makes it (`fitting`).
 
@@ -31,7 +30,9 @@ that makes it: an atomic statement takes effect where `x` has begun one that
 names the object, one completes where `x` holds its object, no member but the root ends
 the execution, and only the host terminates it. -/
 def Fits (s : StrandId) (x : Strand P) : EvKind → Prop
-  | .atomicEffect o _ => ∃ t h seen next, x.mode = .atomic t h seen next ∧ o ∈ h.held t
+  | .atomicEffect o _ =>
+    (∃ t h seen next, x.mode = .atomic t h seen next ∧ o ∈ h.held t) ∨
+    ∃ g, x.attempt = some g ∧ x.holding = g.header.held g.target ∧ o ∈ x.holding
   | .atomicEnd o => o ∈ x.holding
   | .ended => s = [] ∨ x.member = false
   | .hostTermination _ => False
@@ -92,7 +93,7 @@ theorem point {t : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P} {r
   intro k hk
   rcases List.mem_append.mp hk with hk | hk
   · obtain ⟨o, named, _, rfl⟩ := Atomic.effects_of hk
-    exact ⟨t, h, seen, next, mode, named⟩
+    exact .inl ⟨t, h, seen, next, mode, named⟩
   · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
     trivial
 
@@ -152,17 +153,26 @@ theorem mark (made : Made s x a.trace n.trace) : Made s x a.trace (n.markHost a.
 end Made
 
 /-- What a step of `s` whose record was `x` leaves of the machine `a`: the
-events are its own, and each origin counts at least the sites it counted. -/
+events are its own, and any rollback follows the saved attempt. -/
 structure After (s : StrandId) (x : Strand P) (a m : Machine P) : Prop where
+  log : Made s x a.trace m.trace
+  sites : ∀ o, (a.counts o).sites ≤ (m.counts o).sites ∨
+    ∃ g, x.attempt = some g ∧
+      ((g.child o = true ∧ m.counts o = {}) ∨ (o = g.origin ∧ m.counts o = g.base))
+
+structure Growing (s : StrandId) (x : Strand P) (a m : Machine P) : Prop where
   log : Made s x a.trace m.trace
   sites : ∀ o, (a.counts o).sites ≤ (m.counts o).sites
 
 /-- A machine a step of `s` builds from `a` before it replaces the record `x`
 of `s`. -/
-structure Before (s : StrandId) (x : Strand P) (a m : Machine P) : Prop extends After s x a m where
+structure Before (s : StrandId) (x : Strand P) (a m : Machine P) : Prop extends Growing s x a m where
   here : m.strand? s = some x
 
 namespace Before
+
+theorem toAfter (h : Before s x a m) : After s x a m :=
+  ⟨h.log, fun o => .inl (h.sites o)⟩
 
 theorem start (here : a.strand? s = some x) : Before s x a a :=
   ⟨⟨.refl, fun _ => Nat.le_refl _⟩, here⟩
@@ -228,7 +238,7 @@ theorem claims (h : Before s x a m) (as : List Access) : Before s x a (m.noteCla
     (Machine.noteClaims_origins _ _)
 
 /-- The record replaced once the events are made. -/
-theorem set (h : Before s x a m) (st : Strand P) : After s x a (m.setStrand st) := ⟨h.log, h.sites⟩
+theorem set (h : Before s x a m) (st : Strand P) : After s x a (m.setStrand st) := ⟨h.log, fun o => .inl (h.sites o)⟩
 
 theorem lastReturn (h : Before s x a m) (act : ActId) : Before s x a (m.lastReturn s act) := by
   rcases Machine.lastReturn_cases m s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
@@ -443,12 +453,61 @@ theorem inOrder (o : StrandId) (site : Nat) :
     · exact h.same rfl rfl rfl
     · exact h.sites o
 
+theorem resumed {st : Strand P} {order : List StrandId} {eff es : List Effect}
+    {ds : List Place} (ok : resumeCaller order eff m st ds = .next n es)
+    (h : Before st.id x a m) (attempt : st.attempt = x.attempt)
+    (holds : st.holding = x.holding) : After st.id x a n := by
+  unfold resumeCaller at ok
+  split at ok
+  · rename_i g found
+    split at ok
+    · split at ok
+      · rename_i held
+        have reserved : x.holding = g.header.held g.target := holds.symm.trans (eq_of_beq held)
+        have saved := attempt.symm.trans found
+        unfold finishGuard at ok
+        split at ok
+        · cases ok
+        · rename_i answer reads _
+          have cleared := (h.store (m.store.setRoot g.result none)).emit (g.resultEvents reads) (by
+            intro k hk
+            rcases List.mem_append.mp hk with read | tail
+            · obtain ⟨_, _, rfl⟩ := List.mem_map.mp read
+              trivial
+            · simp only [List.mem_cons, List.not_mem_nil, or_false] at tail
+              rcases tail with rfl | rfl <;> trivial)
+          simp only [settleGuard] at ok
+          split at ok
+          · cases ok
+            refine (cleared.emit (g.header.effects g.target) ?_).set _
+            intro k hk
+            obtain ⟨o, named, _, rfl⟩ := Atomic.effects_of hk
+            exact .inr ⟨g, saved, reserved, reserved.symm ▸ named⟩
+          · split at ok
+            · cases ok
+              refine ⟨cleared.log, fun o => ?_⟩
+              let u := ({ m with store := m.store.setRoot g.result none } : Machine P).emit
+                st.id (g.resultEvents reads)
+              change (a.counts o).sites ≤ ((g.retire u).counts o).sites ∨ _
+              have eq := StepWalk.counts_retire g u o
+              by_cases child : g.child o = true
+              · exact .inr ⟨g, saved, .inl ⟨child, eq.trans (ite_eq_left child)⟩⟩
+              by_cases same : o = g.origin
+              · exact .inr ⟨g, saved, .inr ⟨same, eq.trans (by rw [ite_eq_right child, ite_eq_left same])⟩⟩
+              left
+              rw [eq, ite_eq_right child, ite_eq_right same]
+              exact cleared.sites o
+            · cases ok
+      · cases ok
+    · cases ok; exact h.set _
+  · cases ok; exact h.set _
+
 end Before
 
 /-- A control makes its events before it replaces the record. -/
 theorem controls {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P}
     {accs : List Access} {eff es : List Effect} (h : Before st.id x a m)
-    (holds : st.holding = x.holding) (member : st.member = x.member)
+    (holds : st.holding = x.holding) (member : st.member = x.member) (attempt : st.attempt = x.attempt)
     (ok : applyControl env m st f fs ctl accs eff = .next n es) :
     After st.id x a n := by
   cases ctl <;> simp only [applyControl] at ok
@@ -466,7 +525,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
       | (cases ok; exact (h.lastReturn _).set _)
       | (cases ok; exact h.set _)
       | (rename_i hw; cases ok; exact (((h.emit _).drop _).writes hw).set _)
-      | (rename_i hw; have out := ((h.emit _).drop _).writes hw; cases ok; exact out.set _)
+      | (rename_i hw; exact Before.resumed ok (((h.emit _).drop _).writes hw) attempt holds)
   case tail =>
     repeat' split at ok
     all_goals first
@@ -590,7 +649,7 @@ theorem strandStep [Code C P] {c : C} {env : Env} {es : List Effect}
         · contradiction
         · next store evs ctl _ =>
           exact controls (st := windowStrand { x with steps := x.steps + 1 } _ ctl _)
-            (((h.store store).emit _ (Fits.stamped _ _)).claims _) rfl rfl ok
+            (((h.store store).emit _ (Fits.stamped _ _)).claims _) rfl rfl rfl ok
     · split at ok
       · contradiction
       · split at ok
@@ -650,7 +709,7 @@ theorem after [Code C P] {c : C} {env : Env} {src : StepSource} (step : stepAt c
       cases made
       cases step
       have done := ((Before.start here).emit _).writes hpairs
-      exact .inl ⟨x, here, Made.mark (a := a) (n := u) done.log, done.sites⟩
+      exact .inl ⟨x, here, Made.mark (a := a) (n := u) done.log, fun o => .inl (done.sites o)⟩
   | terminate =>
     simp only [stepAt] at step
     split at step <;> try contradiction
@@ -693,12 +752,18 @@ theorem fitting [Code C P] {c : C} {env : Env} {src : StepSource}
     exact (made.log.events he).2.2
   · exact absurd host strand
 
-/-- A step leaves each origin at least the overlap sites it counted. -/
+/-- A falling count identifies the retired attempt and the restored count. -/
 theorem sites [Code C P] {c : C} {env : Env} {src : StepSource}
-    (step : stepAt c env a src = some n) (o : StrandId) : (a.counts o).sites ≤ (n.counts o).sites := by
-  rcases after step with ⟨_, _, made⟩ | ⟨_, same, _⟩
-  · exact made.sites o
-  · unfold Machine.counts
+    (step : stepAt c env a src = some n) (o : StrandId) :
+    (a.counts o).sites ≤ (n.counts o).sites ∨
+    ∃ x g, a.strand? src.concerns = some x ∧ x.attempt = some g ∧
+      ((g.child o = true ∧ n.counts o = {}) ∨ (o = g.origin ∧ n.counts o = g.base)) := by
+  rcases after step with ⟨x, here, made⟩ | ⟨_, same, _⟩
+  · rcases made.sites o with more | ⟨g, saved, reset⟩
+    · exact .inl more
+    · exact .inr ⟨x, g, here, saved, reset⟩
+  · left
+    unfold Machine.counts
     rw [same]
     exact Nat.le_refl _
 
