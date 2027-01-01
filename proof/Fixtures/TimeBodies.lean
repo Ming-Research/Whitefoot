@@ -45,6 +45,21 @@ private def check (label text : String) (names : List String) : IO Unit := do
 #eval check "redirect" (include_str "../../tests/conformance/cases/run-sysout-redirect-same-sink-order.wf") []
 #eval check "deadline" (include_str "../../tests/conformance/cases/systime-run-deadline-ends-accept.wf") ["instant_reached"]
 
+/-- A matching filename alone, or the same text in a user file, cannot
+give a body the cancellation constructors. -/
+#eval show IO Unit from do
+  let root := Modules.Reader.stdDir
+  let (file, text) := Prelude.timeImplementation root
+  let some tree := ReadRecords.treeOf .source (bytesOf text) | throw (IO.userError "missing time record")
+  let some changed := ReadRecords.treeOf .source (bytesOf (text.replace "False()" "True()")) |
+    throw (IO.userError "invalid altered record")
+  let inv := Inventory.of []
+  let hidden := fun f t => ((ReadBodies.localInventory inv root f [(f,t)]).find?
+    (.host "std::time::CancelState")).map (·.isOpaque)
+  unless hidden file tree == some false && hidden mainFile tree == some true &&
+      hidden file changed == some true && (inv.find? (.host "std::time::CancelState")).any (·.isOpaque) do
+    throw (IO.userError "wrong visibility of the cancellation constructor")
+
 /-- Exercise the executable views of the program. The other fields of
 the fixture reader are unused here. No acceptance verdict is inferred. -/
 private def execute (src : SourceProgram) (input : EntryStart) (expected : Owned) :
