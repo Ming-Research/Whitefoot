@@ -1,9 +1,3 @@
-fn need(n: u64) -> result: unit pure contract {
-  requires n < 5_u64;
-} {
-  return unit;
-}
-
 interface Cap<const k: u64> {
   fn op(n: u64) -> r: u64 pure contract {
     ensures r <= k;
@@ -30,11 +24,12 @@ binding Nine : Cap<9> {
   op = nine;
 }
 
-fn apply<interface Cap<a>, interface Cap<b>>() -> result: unit pure {
+fn apply<interface Cap<a>, interface Cap<b>>() -> result: u64 pure contract {
+  ensures result <= a;
+} {
   let x = Cap<a>::op(n: 1_u64);
   let y = Cap<b>::op(n: 1_u64);
-  need(n: x);
-  return unit;
+  return x;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
