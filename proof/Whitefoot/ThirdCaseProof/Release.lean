@@ -120,7 +120,7 @@ private theorem accounting_responding (env : Env) (z : Int)
     (caller : List (String × Owned)) (objects : List StartObject) :
     let e := responding env z
     let s : EntryStart := { caller, objects }
-    (comparison (program e.inputs) e s).any (fun xs => accounting s xs.reverse) = true := by
+    (comparison (linkedProgram e.inputs) e s).any (fun xs => accounting s xs.reverse) = true := by
   cases caller
   · cases objects <;> run_tac do
       let goal ← Lean.Elab.Tactic.getMainGoal
@@ -130,9 +130,9 @@ private theorem accounting_responding (env : Env) (z : Int)
       goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
 
 theorem accounted (allowed : InputsAllowed env) (args : start.args = [])
-    (full : comparison (program env.inputs) env start = some run) :
+    (full : comparison (linkedProgram env.inputs) env start = some run) :
     ownership (fromStart (run.map (extend start))) [3] start = true := by
-  have checked : (comparison (program env.inputs) env start).any
+  have checked : (comparison (linkedProgram env.inputs) env start).any
       (fun xs => accounting start xs.reverse) = true := by
     obtain ⟨z, _, _, out⟩ := allowed
     obtain ⟨xs, caller, objects⟩ := start
@@ -152,7 +152,7 @@ open HeapCase
 theorem thirdCaseRelease : ThirdCaseRelease := by
   intro env allowed start _ args
   obtain ⟨run, full⟩ := Option.isSome_iff_exists.mp (comparison_complete allowed args)
-  refine ⟨program env.inputs, link_program env.inputs, ?_⟩
+  refine ⟨linkedProgram env.inputs, link_program env.inputs, ?_⟩
   intro m tail ex ended ordinary
   have p := compareExecution (fun _ _ h => (prefix_properties args full h).2.1) ex
   obtain ⟨k, x, xs, _, rfl, rfl, checked⟩ := prefix_scan args full (p.normalPrefix ordinary)

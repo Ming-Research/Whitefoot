@@ -92,7 +92,7 @@ open HeapCase
 theorem thirdCaseNeverStuck : ThirdCaseNeverStuck := by
   intro env allowed start _ args
   obtain ⟨run, full⟩ := Option.isSome_iff_exists.mp (comparison_complete allowed args)
-  refine ⟨program env.inputs, link_program env.inputs, ?_⟩
+  refine ⟨linkedProgram env.inputs, link_program env.inputs, ?_⟩
   intro m reach
   obtain ⟨xs, p⟩ := compareReach (fun _ _ h => (prefix_properties args full h).2.1) reach
   exact p.safe fun _ _ h =>
@@ -102,7 +102,7 @@ theorem thirdCaseNeverStuck : ThirdCaseNeverStuck := by
 theorem thirdCaseRaceFree : ThirdCaseRaceFree := by
   intro env allowed start _ args
   obtain ⟨run, full⟩ := Option.isSome_iff_exists.mp (comparison_complete allowed args)
-  refine ⟨program env.inputs, link_program env.inputs, ?_⟩
+  refine ⟨linkedProgram env.inputs, link_program env.inputs, ?_⟩
   intro m reach
   obtain ⟨xs, p⟩ := compareReach (fun _ _ h => (prefix_properties args full h).2.1) reach
   exact p.raceFree fun _ _ h => (prefix_properties args full h).2.2.2
@@ -110,7 +110,7 @@ theorem thirdCaseRaceFree : ThirdCaseRaceFree := by
 theorem thirdCaseProgress : ThirdCaseProgress := by
   intro env allowed start _ args
   obtain ⟨run, full⟩ := Option.isSome_iff_exists.mp (comparison_complete allowed args)
-  refine ⟨program env.inputs, link_program env.inputs, 100 + 1, ?_⟩
+  refine ⟨linkedProgram env.inputs, link_program env.inputs, 100 + 1, ?_⟩
   intro m tail ex
   have p := compareExecution (fun _ _ h => (prefix_properties args full h).2.1) ex
   exact p.progress (bound := 100) fun _ _ h =>

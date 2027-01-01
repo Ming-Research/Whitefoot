@@ -24,10 +24,10 @@ theorem linked (inputs : Inputs) : (link thirdCaseSource inputs).isSome = true :
     let goal ← Lean.Elab.Tactic.getMainGoal
     goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
 
-def program (inputs : Inputs) := (link thirdCaseSource inputs).get (linked inputs)
+def linkedProgram (inputs : Inputs) := (link thirdCaseSource inputs).get (linked inputs)
 
 theorem link_program (inputs : Inputs) :
-    link thirdCaseSource inputs = some (program inputs) :=
+    link thirdCaseSource inputs = some (linkedProgram inputs) :=
   (Option.some_get (linked inputs)).symm
 
 def rootStep (l : Linked) (env : Env) (m : M) : Option M :=
@@ -43,7 +43,7 @@ def constructorCheck (l : Linked) (env : Env) (m : M) : Bool :=
 set_option maxRecDepth 8192 in
 theorem normalConstruction :
     let env := normal 12
-    let l := program env.inputs
+    let l := linkedProgram env.inputs
     constructorCheck l env (startWith l.code {}) = true := by
   decide +kernel
 

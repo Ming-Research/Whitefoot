@@ -61,7 +61,7 @@ def finished (ms : List M) (m : M) : Bool :=
 
 private def checkNormal (node : M → Bool) (leaf : List M → M → Bool) : Bool :=
   let env := normal 12
-  let l := program env.inputs
+  let l := linkedProgram env.inputs
   let a := startWith l.code {}
   walk l.code env node collect leaf 100 [a] a
 
@@ -75,7 +75,7 @@ open HeapCase
 
 theorem thirdCaseNormal : ThirdCaseNormal := by
   let env := normal 12
-  let l := program env.inputs
+  let l := linkedProgram env.inputs
   let a := startWith l.code {}
   have checked : walk l.code env historyCheck collect finished 100 [a] a = true := normalWalk
   refine ⟨⟨12, by decide, by decide, rfl⟩, l, link_program env.inputs, ?_, ?_⟩

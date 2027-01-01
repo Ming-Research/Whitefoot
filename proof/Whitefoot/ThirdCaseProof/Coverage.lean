@@ -184,7 +184,7 @@ private theorem coverage_responding (env : Env) (z : Int)
     (caller : List (String × Owned)) (objects : List StartObject) :
     let e := responding env z
     let s : EntryStart := { caller, objects }
-    let l := program e.inputs
+    let l := linkedProgram e.inputs
     (comparison l e s).any (coverage l s) = true := by
   cases caller
   · cases objects <;> run_tac do
@@ -196,10 +196,10 @@ private theorem coverage_responding (env : Env) (z : Int)
 
 theorem coverage_complete {env : Env} (allowed : InputsAllowed env)
     {start : EntryStart} (args : start.args = []) {run : List M}
-    (full : comparison (program env.inputs) env start = some run) :
-    coverage (program env.inputs) start run = true := by
-  have checked : (comparison (program env.inputs) env start).any
-      (coverage (program env.inputs) start) = true := by
+    (full : comparison (linkedProgram env.inputs) env start = some run) :
+    coverage (linkedProgram env.inputs) start run = true := by
+  have checked : (comparison (linkedProgram env.inputs) env start).any
+      (coverage (linkedProgram env.inputs) start) = true := by
     obtain ⟨z, _, _, out⟩ := allowed
     obtain ⟨xs, caller, objects⟩ := start
     change xs = [] at args
@@ -217,7 +217,7 @@ open HeapCase
 theorem thirdCaseFactsHold : ThirdCaseFactsHold := by
   intro env allowed start _ args
   obtain ⟨run, full⟩ := Option.isSome_iff_exists.mp (comparison_complete allowed args)
-  refine ⟨program env.inputs, link_program env.inputs, ?_⟩
+  refine ⟨linkedProgram env.inputs, link_program env.inputs, ?_⟩
   intro ms ex _ x mem source
   exact execution_covered args full (coverage_complete allowed args full) ex mem source
 

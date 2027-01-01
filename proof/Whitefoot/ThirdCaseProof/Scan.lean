@@ -75,7 +75,7 @@ set_option maxRecDepth 32768 in
 private theorem comparison_responding (env : Env) (z : Int)
     (caller : List (String × Owned)) (objects : List StartObject) :
     let e := responding env z
-    (comparison (program e.inputs) e { caller, objects }).isSome = true := by
+    (comparison (linkedProgram e.inputs) e { caller, objects }).isSome = true := by
   -- The entry activation and the initial counts depend on these two
   -- emptiness tests. The kernel checks each branch with the lists open.
   cases caller with
@@ -90,7 +90,7 @@ private theorem comparison_responding (env : Env) (z : Int)
 
 theorem comparison_complete {env : Env} (allowed : InputsAllowed env)
     {start : EntryStart} (args : start.args = []) :
-    (comparison (program env.inputs) env start).isSome = true := by
+    (comparison (linkedProgram env.inputs) env start).isSome = true := by
   obtain ⟨z, _, _, out⟩ := allowed
   obtain ⟨xs, caller, objects⟩ := start
   change xs = [] at args

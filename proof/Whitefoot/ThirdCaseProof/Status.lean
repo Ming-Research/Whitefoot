@@ -45,7 +45,7 @@ def predicted (env : Env) (m : M) :=
   else (if (replies m).isEmpty then [] else called, none)
 
 def Predictions (env : Env) (start : EntryStart) : Prop :=
-  let run := comparison (program env.inputs) env start
+  let run := comparison (linkedProgram env.inputs) env start
   run.map (List.map observed) = run.map (List.map (predicted env))
 
 set_option maxHeartbeats 0 in
@@ -66,7 +66,7 @@ private theorem predictions_responding (env : Env) (z : Int)
       goal.assign (← Lean.Meta.mkEqRefl lhs)
 
 theorem predictions (allowed : InputsAllowed env) (args : start.args = [])
-    (full : comparison (program env.inputs) env start = some run) :
+    (full : comparison (linkedProgram env.inputs) env start = some run) :
     ∀ x ∈ run, observed x = predicted env x := by
   have eq : Predictions env start := by
     obtain ⟨z, _, _, out⟩ := allowed
@@ -104,7 +104,7 @@ open HeapCase
 theorem thirdCaseStatus : ThirdCaseStatus := by
   intro env allowed start _ args
   obtain ⟨run, full⟩ := Option.isSome_iff_exists.mp (comparison_complete allowed args)
-  refine ⟨program env.inputs, link_program env.inputs, ?_⟩
+  refine ⟨linkedProgram env.inputs, link_program env.inputs, ?_⟩
   intro m reach
   obtain ⟨xs, p⟩ := compareReach (fun _ _ h => (prefix_properties args full h).2.1) reach
   exact p.status fun _ _ h => prefix_answer args full (predictions allowed args full) h
