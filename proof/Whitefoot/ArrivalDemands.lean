@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.TargetIdentities
 public import Whitefoot.OwnProofs.CaptureOther
 public import Whitefoot.OwnProofs.StepSharesWaits
+public import Whitefoot.ConcurrencyProof.StrandOrigins
 
 /-! # One valuation for the capture equalities of all execution prefixes -/
 
@@ -414,12 +415,14 @@ theorem links_activation {m f u g i} (h : links R m f u g i) : g.readAct = f.rea
   · obtain ⟨_, edge, _⟩ := landing.arrives
     exact edge.activation
 
-/-- Capture equalities on steps of other strands where the activation
-being read is on the source stack. Only the source needs arrival facts. -/
-def otherLinks (run : SeqRun C P T) : Links P := fun m f u g i =>
-  links run.toRealized m f u g i ∧ run.Reached m ∧ run.Arrival m ∧ m.ended = none ∧
+/-- A step of another strand with the activation on the source stack. -/
+def OtherTurn (run : SeqRun C P T) (m : Machine P) (f : Frame P) (u : Machine P) : Prop :=
+  run.Reached m ∧ run.Arrival m ∧ m.ended = none ∧
     ∃ src s y k, stepAt run.code run.env m src = some u ∧ run.Goes m src u ∧
       m.strand? s = some y ∧ k ∈ y.frames ∧ k.act = f.readAct ∧ src.concerns ≠ s
+
+def otherLinks (run : SeqRun C P T) : Links P := fun m f u g i =>
+  links run.toRealized m f u g i ∧ OtherTurn run m f u
 
 theorem otherBinding {run : SeqRun C P T} {m f u g i} (edge : otherLinks run m f u g i)
     (name : String) :
@@ -450,11 +453,11 @@ actual join cannot use the reference slot as its destination. -/
 theorem joinReference (reach : run.Reached m) (look : m.strand? s = some y)
     (empty : y.pending = []) {ids : List StrandId} {p : P} (mode : y.mode = .joining ids [] p)
     {k : Frame P} {rest : List (Frame P)} (stack : y.frames = k :: rest)
-    {name : String} {fn j : Nat} {b : Body T} {t : T}
-    (node : run.nodeOf k.point = some (fn, j)) (body : run.prog[fn]? = some b)
-    (decl : b.decl? name = some (t, .ref))
+    {name : String} {owner : Frame P} (present : owner ∈ y.frames)
+    (slotRef : k.act = owner.act → ∃ fn j b t, run.nodeOf k.point = some (fn, j) ∧
+      run.prog[fn]? = some b ∧ b.decl? name = some (t, .ref))
     (step : stepBy run.code run.env m s = some u) :
-    u.store.root? (.binding k.act name) = m.store.root? (.binding k.act name) := by
+    u.store.root? (.binding owner.act name) = m.store.root? (.binding owner.act name) := by
   have member : y ∈ m.strands := List.mem_of_find?_eq_some look
   have shape := reached_strands reach.1 reach.2.2.1
   have strand := shape.2.2 y member
@@ -473,10 +476,9 @@ theorem joinReference (reach : run.Reached m) (look : m.strand? s = some y)
   have done := Hold.joining_done live look running more empty mode taken
   have no := StepShares.joined_frameless reach done look (by rw [stack]; exact List.cons_ne_nil _ _)
   have homes := joins.home reach.2.2.1
-  have home := (ExitHistory.frame_ids reach live member k
-    (by rw [stack]; exact List.mem_cons_self)).trans (ExitOthers.strand_id look)
+  have home := (ExitHistory.frame_ids reach live member owner present).trans (ExitOthers.strand_id look)
   obtain ⟨_, _, _, _, _, _, _, _, results, children⟩ := joins
-  change w.store.root? (.binding k.act name) = _
+  change w.store.root? (.binding owner.act name) = _
   refine Hold.joining_same (m₂ := w) live look running more empty mode strand.redirect ?_ ?_ taken
   · intro i hi x hx id d dest
     refine .other fun same => ?_
@@ -492,6 +494,7 @@ theorem joinReference (reach : run.Reached m) (look : m.strand? s = some y)
       obtain ⟨childRecord, atChild, typed⟩ := children _ hi
       have eq := Option.some.inj (found.symm.trans atChild); subst childRecord
       rw [← Option.some.inj (target.symm.trans dest)] at same
+      obtain ⟨fn, j, b, t, node, body, decl⟩ := slotRef (Root.binding.inj same).1
       have slotEq : slot = name := (Root.binding.inj same).2
       subst slot
       obtain ⟨_, _, _, _, pos, prog, own, _⟩ := typed name target
@@ -507,24 +510,28 @@ theorem joinReference (reach : run.Reached m) (look : m.strand? s = some y)
 
 /-- Keep the original equalities for other turns, and add atomic guard
 observations, acquisition, and both forms of join at a reference slot. -/
-def waitLinks (run : SeqRun C P T) (name : String) : Links P := fun m f u g i =>
-  otherLinks run m f u g i ∨
-  links run.toRealized m f u g i ∧ ∃ s y, m.strand? s = some y ∧ y.pending = [] ∧
+def WaitTurn (run : SeqRun C P T) (name : String) (m : Machine P) (f : Frame P) (u : Machine P) : Prop :=
+  OtherTurn run m f u ∨ ∃ s y, m.strand? s = some y ∧ y.pending = [] ∧
     stepBy run.code run.env m s = some u ∧
     ((∃ o hd seen p, y.mode = .atomic o hd seen p) ∨
-      (run.Reached m ∧ ∃ ids p k rest fn j b t, y.mode = .joining ids [] p ∧
-        y.frames = k :: rest ∧ k.act = f.readAct ∧ run.nodeOf k.point = some (fn, j) ∧
-        run.prog[fn]? = some b ∧ b.decl? name = some (t, .ref)))
+      (run.Reached m ∧ ∃ ids p k rest owner, y.mode = .joining ids [] p ∧
+        y.frames = k :: rest ∧ owner ∈ y.frames ∧ owner.act = f.readAct ∧
+        (k.act = owner.act → ∃ fn j b t, run.nodeOf k.point = some (fn, j) ∧
+          run.prog[fn]? = some b ∧ b.decl? name = some (t, .ref))))
+
+def waitLinks (run : SeqRun C P T) (name : String) : Links P := fun m f u g i =>
+  links run.toRealized m f u g i ∧ WaitTurn run name m f u
 
 theorem waitRanges (run : SeqRun C P T) (name : String) (n : Nat) (lo hi : Sym) :
     Compatible (waitLinks run name) (rangeDemand run.tc name n lo hi) := by
   apply rangeCompatible
   intro m f u g i edge
-  rcases edge with other | ⟨link, s, y, look, empty, step, mode⟩
-  · exact otherBinding other name
+  obtain ⟨link, turn⟩ := edge
+  rcases turn with other | ⟨s, y, look, empty, step, mode⟩
+  · exact otherBinding (run := run) (i := i) ⟨link, other⟩ name
   rw [links_activation link]
   rcases mode with ⟨o, hd, seen, p, guard⟩ |
-    ⟨reach, ids, p, k, rest, fn, j, b, t, join, stack, act, node, body, decl⟩
+    ⟨reach, ids, p, k, rest, owner, join, stack, present, act, slotRef⟩
   · obtain ⟨w, e, taken, rfl⟩ := ConsumeKeeps.stepBy_commit step
     obtain ⟨live, ⟨st, hit, running⟩, more⟩ := stepStrand_next_shape taken
     have eq := Option.some.inj (look.symm.trans hit); subst st
@@ -532,7 +539,7 @@ theorem waitRanges (run : SeqRun C P T) (name : String) (n : Nat) (lo hi : Sym) 
     change _ = w.store.root? _
     rw [stored]
   · rw [← act]
-    exact (joinReference reach look empty join stack node body decl step).symm
+    exact (joinReference reach look empty join stack present slotRef step).symm
 
 #print axioms waitRanges
 
@@ -575,9 +582,8 @@ def headerNeeds (run : SeqRun C P T) : Demand P := fun m f i n =>
 /-- Other identities have no demands here, so all their original
 equalities remain in force and the assignment defaults them to zero. -/
 def headerEdges (run : SeqRun C P T) : Links P := fun m f u g i =>
-  match i with
-  | .header _ name _ [.range] _ => waitLinks run name m f u g i
-  | _ => links run.toRealized m f u g i
+  links run.toRealized m f u g i ∧
+    ∀ j name root e, i = .header j name root [.range] e → WaitTurn run name m f u
 
 theorem headerCompatible (run : SeqRun C P T) :
     Compatible (headerEdges run) (headerNeeds run) := by
@@ -586,7 +592,8 @@ theorem headerCompatible (run : SeqRun C P T) :
   by_cases h : ∃ j name root e, i = .header j name root [.range] e
   · obtain ⟨j, name, root, e, rfl⟩ := h
     exact ⟨_, _, waitRanges run name 0 (.header j name root [.range] 0)
-      (.header j name root [.range] 1), fun _ _ _ _ edge => edge, fun _ _ _ hit => hit⟩
+      (.header j name root [.range] 1), fun _ _ _ _ edge => ⟨edge.1, edge.2 j name root e rfl⟩,
+      fun _ _ _ hit => hit⟩
   · have empty : ∀ m f n, ¬ headerNeeds run m f i n := by
       intro m f n hit
       cases i with
@@ -704,5 +711,60 @@ theorem headerRenewals (run : SeqRun C P T) :
         exact List.any_eq_true.mpr ⟨l, member, Bool.and_eq_true_iff.mpr ⟨sel, (layout rt).trans typed⟩⟩
 
 #print axioms headerRenewals
+
+/-- A single assignment across the supported landings and suspended
+frames. Only retained range identities need a wait turn at their own
+name. A caller below a join has a distinct activation, so its entire
+valuation is preserved without inspecting any of its declarations. -/
+theorem waitLandings (run : SeqRun C P T) :
+    ∃ v : Machine P → Frame P → Valuation,
+      (∀ m f u g next rb a, Landing run.toRealized m f u g next rb a →
+        (∀ h ∈ a.holders, h.invalid = none → h.name ∈ rb → DirectTargets h) →
+        (∀ j name root e, Retained rb a (.header j name root [.range] e) →
+          WaitTurn run name m f u) →
+        CapturesCarried run.tc rb a (v m f) (v u g) u.store g.readAct ∧
+          ∀ rt, HeaderLayouts run.tc rb a (v u g) u.store rt g.readAct) ∧
+      (∀ m f u g st next, Edge run.toRealized m f u g st next →
+        ∀ h rest k tail, speakers st.frames = h :: rest → f ∈ rest →
+          speakers next.frames = k :: tail → g ∈ tail →
+          (∀ name, WaitTurn run name m f u) → v u g = v m f) := by
+  obtain ⟨v, same, renew⟩ := headerRenewals run
+  refine ⟨v, ?_, ?_⟩
+  · intro m f u g next rb a land direct turns
+    obtain ⟨selected, layouts⟩ := renew m f u g next rb a land direct
+    have keep (i : Sym) (held : Retained rb a i) : v u g i = v m f i := by
+      apply same
+      refine ⟨.inr ⟨next, rb, a, land, held⟩, ?_⟩
+      intro j name root e eq
+      subst i
+      exact turns j name root e held
+    refine ⟨?_, layouts⟩
+    intro h mem valid
+    refine ⟨selected h mem valid, ?_⟩
+    intro fixed
+    exact ⟨fun l hl i hi => keep i ⟨h, mem, valid, fixed, .inl ⟨l, hl, hi⟩⟩,
+      fun d hd i hi plain => keep i ⟨h, mem, valid, fixed, .inr ⟨d, hd, hi, plain⟩⟩⟩
+  · intro m f u g st next edge h rest k tail top prior head below turn
+    exact funext fun i => same m f u g i
+      ⟨.inl ⟨st, next, edge, h, rest, k, tail, top, prior, head, below⟩, fun _ name _ _ _ => turn name⟩
+
+theorem callerJoinTurn {run : SeqRun C P T} {m u : Machine P} {f k owner : Frame P}
+    {s : StrandId} {y : Strand P} {rest : List (Frame P)} {ids : List StrandId} {p : P}
+    (reach : run.Reached m) (look : m.strand? s = some y) (empty : y.pending = [])
+    (step : stepBy run.code run.env m s = some u) (mode : y.mode = .joining ids [] p)
+    (stack : y.frames = k :: rest) (caller : owner ∈ rest)
+    (act : owner.act = f.readAct) (before : Reaches run.code run.env (Machine.start run.code) m) :
+    ∀ name, WaitTurn run name m f u := by
+  intro name
+  have nd : (y.frames.map Frame.act).Nodup :=
+    (List.nodup_append.mp (StrandOrigins.everyone before _ _ look).nodup).1
+  rw [stack, List.map_cons, List.nodup_cons] at nd
+  have apart : k.act ≠ owner.act := fun eq => nd.1 (List.mem_map.mpr ⟨owner, caller, eq.symm⟩)
+  have present : owner ∈ y.frames := by rw [stack]; exact List.mem_cons_of_mem _ caller
+  exact .inr ⟨s, y, look, empty, step, .inr ⟨reach, ids, p, k, rest, owner, mode, stack,
+    present, act, fun eq => (apart eq).elim⟩⟩
+
+#print axioms waitLandings
+#print axioms callerJoinTurn
 
 end Kernel.ArrivalValues.Histories
