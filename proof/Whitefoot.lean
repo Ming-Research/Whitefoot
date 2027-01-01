@@ -3704,9 +3704,11 @@ public import Whitefoot.ReadBodies.AtomicAuthority
 public import Whitefoot.ReadBodies.AtomicWrites
 public import Whitefoot.ReadBodies.Body
 public import Whitefoot.ReadBodies.Exprs
+public import Whitefoot.ReadBodies.Growth
 public import Whitefoot.ReadBodies.Launches
 public import Whitefoot.ReadBodies.Life
 public import Whitefoot.ReadBodies.NestedPlaces
+public import Whitefoot.ReadBodies.NodePlaces
 public import Whitefoot.ReadBodies.PlaceCuts
 public import Whitefoot.ReadBodies.PlainPlaces
 public import Whitefoot.ReadBodies.Releases
