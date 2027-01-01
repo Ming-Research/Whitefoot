@@ -6,6 +6,7 @@ public import Whitefoot.ConcurrencyProof.StepEvents
 public import Whitefoot.DescribeProof.History
 public import Whitefoot.OwnProofs.RowOuterEntry
 public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # Object states selected by a binding record (part L8, #2187)

@@ -1039,8 +1039,8 @@ theorem given : CallProof.Given prog code real judge launchReading takeAll entry
   run := run_to
   rows := stay_local _
   refs := references
-  launched _ _ g _ _ _ _ _ _ _ := permits g.point
-  runs := runs_read
+  launched _ _ _ g _ _ _ _ _ _ _ := permits g.point
+  runs _ := runs_read
   passed := CallProof.passedOn run_to (passed_stand _)
   states := states_held
   changes := changes
@@ -1057,8 +1057,12 @@ theorem beforeLaunch : RowRangesApartHoldsAt code takeAll prog real (ms 2) := by
     intro x hx
     rw [empty] at hx
     cases hx
-  exact ((given.before (q := 2) (by decide)).nextRows
-    (given.before (q := 1) (by decide)).kept ordered).2.ranges
+  -- A pending launch needs no evidence about the members it has yet to start.
+  have pending : CallProof.Given prog code real judge launchReading takeAll entryCall ms 2 :=
+    { given.before (q := 2) (by decide) with
+      launched := fun taken => (taken ordered).elim
+      runs := fun taken => (taken ordered).elim }
+  exact (pending.nextRows (pending.before (q := 1) (by decide)).kept ordered).2.ranges
 
 /-- What the statement says here: the append of member `[1]` keeps the path
 passed for `f`, which runs under member `[0]`. -/

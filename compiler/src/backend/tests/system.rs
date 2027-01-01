@@ -3,10 +3,10 @@
 //! preserved observable cases execute the same ordinary source as the corpus.
 
 use crate::{
-    CanonicalOutcome, FinalizeOutcome, IrProgram, LexOutcome,
-    OverlapLowering, ParseOutcome, ResolutionOutcome, SemanticOutcome, SourceBundle, SourceInput,
-    TerminalLimits, TerminalOutcome, audit_canonical, check_semantics, classify_terminals,
-    finalize, lex, lower_checked_with_layout, parse, resolve,
+    CanonicalOutcome, FinalizeOutcome, IrProgram, LexOutcome, OverlapLowering, ParseOutcome,
+    ResolutionOutcome, SemanticOutcome, SourceBundle, SourceInput, TerminalLimits, TerminalOutcome,
+    audit_canonical, check_semantics, classify_terminals, finalize, lex, lower_checked_with_layout,
+    parse, resolve,
 };
 
 use crate::target::TargetLayout;
@@ -276,7 +276,10 @@ fn behavior_actuals_preserve_ordinary_range_reference_calls_rows_and_contracts()
         // `requires` instead of an `ensures`.
         for (changed_formal, rule) in [
             (formal.replace(", writes(destination)", ""), "FN-4"),
-            (formal.replace("    requires end <= destination^.len;\n", ""), "REL-6"),
+            (
+                formal.replace("    requires end <= destination^.len;\n", ""),
+                "REL-6",
+            ),
         ] {
             // FN-4 checks the binding itself, before any generic caller is
             // needed. Keeping the forwarding body out of these negatives
@@ -355,8 +358,9 @@ fn generic_host_instances_call_one_host_symbol() {
 /// that silently omits its runtime call fails the ABI assertions.
 #[test]
 fn key_set_bytes_calls_the_retained_storage_bridge() {
-    let source =
-        include_bytes!("../../../../tests/conformance/cases/share-pos-key-set-bytes-read-one-object.wf");
+    let source = include_bytes!(
+        "../../../../tests/conformance/cases/share-pos-key-set-bytes-read-one-object.wf"
+    );
     let llvm = super::emit(source);
     assert!(llvm.contains("call i64 @wf__key_set_bytes(ptr "), "{llvm}");
     assert_eq!(

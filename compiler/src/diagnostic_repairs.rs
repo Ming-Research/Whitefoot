@@ -67,8 +67,10 @@ impl SeparationForm {
 
     pub(crate) const INDEX_BELOW_LENGTH: Self =
         Self::new(" requires its captured index below ", ".len after the call");
-    pub(crate) const END_AT_OR_BELOW_LENGTH: Self =
-        Self::new(" requires its captured end at or below ", ".len after the call");
+    pub(crate) const END_AT_OR_BELOW_LENGTH: Self = Self::new(
+        " requires its captured end at or below ",
+        ".len after the call",
+    );
     pub(crate) const FORMATION_LENGTH_AT_OR_BELOW_LENGTH: Self = Self::new(
         " requires the length its formation read at or below ",
         ".len after the call",

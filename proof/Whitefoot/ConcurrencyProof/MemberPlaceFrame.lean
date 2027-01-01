@@ -1154,14 +1154,6 @@ theorem Progress.lifecycle (h : Progress b m) {id : StrandId} {hs : List ObjId} 
       (h.roots.of_access hd hp) (write_mem _ _ _) rfl
   · cases ok
 
-theorem trace_note : ∀ (as : List Access) (m : Machine P), (m.noteClaims as).trace = m.trace
-  | [], _ => rfl
-  | a :: as, m => by
-    have ih := trace_note as
-    unfold Machine.noteClaims at ih ⊢
-    rw [List.foldl_cons, ih]
-    split <;> (try split) <;> rfl
-
 theorem Progress.claims (h : Progress b m) (as : List Access) : Progress b (m.noteClaims as) :=
   h.keep (Machine.noteClaims_record _ _) (Machine.noteClaims_store _ _)
     (Machine.noteClaims_origins _ _) (trace_note _ _)

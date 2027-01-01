@@ -99,7 +99,7 @@ theorem explained_source {act : ActId} (calls : CallsDeclareWaits prm src = true
       have why := entry_reason texts at' (own listed) enters
       exact ⟨why.1, fun w => why.2.2 (.inr w)⟩
     | host _ _ waits _ _ _ =>
-      obtain ⟨e, listed, host⟩ := h
+      obtain ⟨e, listed, host, _⟩ := h
       intro w
       subst waits
       exact host_reason calls hf at' (own listed) host

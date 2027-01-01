@@ -53,18 +53,6 @@ def statedShapedB : Stated → Bool
   | .rel r => relShapedB [] r
   | .range c => bindersShapedB [] c.binders && (c.guards ++ c.concl).all (relShapedB (c.binders.map (·.var)))
 
-/-- A root's version at the function's entry, where the state has it at the
-type of the root's version now. -/
-def entryVersion (st : State σ) (r : String) : Option String :=
-  let e := entryVerName r
-  if st.isVer e && match st.rootVer r with
-      | some cur =>
-        match st.tyOf e, st.tyOf cur with
-        | some a, some b => σ.sameTy a b
-        | _, _ => false
-      | none => true
-  then some e else none
-
 /-- The names a map gives that are known to hold values of their types: each
 name's own value whose type is no reference's, and the referent of a reference
 that is no range, where it is no formal's. -/
@@ -93,18 +81,6 @@ def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
         g.checkedValues σ m [] with
     | some hs', some ps', some g' => derivesValues t (mappedTyped st t m us) ps' g' hs' (mappedMade m us)
     | _, _, _ => false
-
-/-- Whether a read is the whole of a range the state resolves a reference to.
-A range is no value, so no comparison states that one is defined: the
-reference is valid wherever the obligation is asked (`frameReads`). -/
-def rangeReferent (st : State σ) (t : Term) : Bool :=
-  let made (x : String) (pick : ReadMap → String → Option String) : Bool :=
-    let (_, m) := st.valuesFor [x] (entryVersion st) (some (t.readUses []))
-    (m.length x).isSome && (pick m x).isSome
-  match t with
-  | .deref (.name x) => made x ReadMap.deref
-  | .deref (.entry (.name x)) => made x ReadMap.entryDeref
-  | _ => false
 
 /-! ## Reads through a reference parameter
 

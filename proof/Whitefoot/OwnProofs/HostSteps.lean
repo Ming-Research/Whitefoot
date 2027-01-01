@@ -256,7 +256,7 @@ theorem hostCallStepShares : HostCallStepShares := by
   intro C P Ty _ _ R m m' s st f callers store evs name args waits dest writes n hfrom hp hm hfr hres
   have run := running_of hfrom hp hm hfr
   have id : st.id = s := ExitOthers.strand_id hfrom.2.2.1
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of hfrom.1 run hres
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of_outside hfrom.1 run hres
   obtain ⟨onward, last⟩ := controlMatches_host at'.control
   obtain ⟨k, next, edge⟩ := onward.at_node at'.atNode
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres

@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Forms.AtomicStops
 public import Whitefoot.DescribeProof.Forms.Began
 public import Whitefoot.DescribeProof.Forms.ListObject
 public import Whitefoot.DescribeProof.Forms.SharingRows
+public import Whitefoot.DescribeProof.Forms.SharingJumps
 
 /-!
 # The rows of the sharing group (part L8, #2123)

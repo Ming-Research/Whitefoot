@@ -201,21 +201,23 @@ def holdsFormed (L : Ledger) (st : Store) (act : ActId) (r : String) (qs : List 
   | none => false
 
 /-- A ledger of a launching machine, as the members find it. -/
-noncomputable def launchLedger (c : Started SiteCode) (env : Env) (m₀ : Machine SourcePt) (f : Frame SourcePt) : Ledger :=
-  (ledgerAt c env m₀).atLaunch c.code.base.params c.code.base.source f
+noncomputable def launchLedger (c : Started SiteCode) (env : Env) (m₀ : Machine SourcePt) (f : Frame SourcePt)
+    (history : Machine SourcePt → Ledger := ledgerAt c env) : Ledger :=
+  (history m₀).atLaunch c.code.base.params c.code.base.source f
 
 noncomputable def siteLaunchStore (c : Started SiteCode) (env : Env) (m : Machine SourcePt)
-    (f : Frame SourcePt) : Store :=
-  siteStore c.code.base.source (launchLedger c env m f) m f
+    (f : Frame SourcePt) (history : Machine SourcePt → Ledger := ledgerAt c env) : Store :=
+  siteStore c.code.base.source (launchLedger c env m f history) m f
 
 /-- At each launch, an outer reference that a member names holds one of the
 places its view has for it, so an access through the reference reaches a place
-the view names. It follows from what a reference selects in the states (#2161) once those
-describe the machine (#1881). The separation of a launch's places does not take
-it; that each access of a member is one its view lists does (#2158, #2144). -/
-def SiteReferencesFormed (c : Started SiteCode) (env : Env) : Prop :=
+the view names. ReferenceSelection.LocalInputs.formed derives this from
+the ledger and storage along the same history (#2360). Launch separation
+does not use this result. Access coverage does (#2158, #2144). -/
+def SiteReferencesFormed (c : Started SiteCode) (env : Env)
+    (history : Machine SourcePt → Ledger := ledgerAt c env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ s, c.code.siteAt f.point = some s → ∀ x ∈ c.code.outerReferences s,
-    holdsFormed (launchLedger c env m₀ f) (siteLaunchStore c env m₀ f) f.act x.1 x.2 = true
+    holdsFormed (launchLedger c env m₀ f history) (siteLaunchStore c env m₀ f history) f.act x.1 x.2 = true
 
 section Values
 variable (c : Started SiteCode) (env : Env)
@@ -265,7 +267,7 @@ inductive OffsetsSeen (y : StrandId) (fn : String) (os : List SiteOffset) (start
   | step {u u' : Machine SourcePt} {seen : List (Option Nat)} {L : Ledger} :
       OffsetsSeen y fn os start initial u seen L → stepBy c env.solo u y = some u' →
       OffsetsSeen y fn os start initial u' (seenAt y fn os u' seen)
-        (L.step c.code.base.params c.code.base.source u (.strand y) u')
+        (L.step c.code u (.strand y) u')
 
 /-- A plain loop's first statement passes the header itself. Include this
 arrival before the row binds anything, just as at a launch. The trace
@@ -279,12 +281,13 @@ def memberOffset (prm : RowParams) (src : Source) (u : Machine SourcePt) (L : Le
 /-- The values the symbols of a place may have for member `k` of the site
 launched at `m₀`, where its own run makes the access: the run stands at the
 access's statement. Only values already fixed at launch use its ledger. -/
-def SiteValue (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) (q : SitePlace) (v : Valuation) : Prop :=
+def SiteValue (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) (q : SitePlace) (v : Valuation)
+    (history : Machine SourcePt → Ledger := ledgerAt c env) : Prop :=
   (∀ i o, q.offsets[i]? = some o → q.localOffset o = false →
-    launchOffset (launchLedger c env m₀ f) f.act o = some (v (.at i))) ∧
+    launchOffset (launchLedger c env m₀ f history) f.act o = some (v (.at i))) ∧
   ∃ y start u seen, MemberStarts c env m₀ f k y start ∧
     ∃ L, OffsetsSeen c env y q.fn q.offsets start
-      ((ledgerAt c env m₀).step c.code.base.params c.code.base.source m₀ (.strand f.act.1) start) u seen L ∧
+      ((history m₀).step c.code m₀ (.strand f.act.1) start) u seen L ∧
       standsAt y q.fn q.here u = true ∧
       ∀ i o, q.offsets[i]? = some o → q.localOffset o = true →
         memberOffset c.code.base.params c.code.base.source u L y seen i o = some (v (.at i))
@@ -341,17 +344,18 @@ theorem joinSides_second {same : List (Option Nat)} {v v' : Valuation}
 /-- How the views of a source's sites are read at their launches. What an outer
 reference was formed with is what an execution from what the entry receives
 leaves (`Ledger`), so the reading is of a code with that. -/
-noncomputable def siteReading (c : Started SiteCode) (env : Env) : LaunchReading SourcePt SitePlace String where
+noncomputable def siteReading (c : Started SiteCode) (env : Env)
+    (history : Machine SourcePt → Ledger := ledgerAt c env) : LaunchReading SourcePt SitePlace String where
   views := c.code.launchView
   cells _ := siteCells
   answers _ ask p q := siteAnswers (memberReads c.code.base.params c.code.base.source) ask p q
   never _ ask p q := siteNever (memberReads c.code.base.params c.code.base.source) ask p q
   loc _ q := some q.loc
-  value := SiteValue c env
+  value m f k p v := SiteValue c env m f k p v history
   side p q := siteSide (c.code.same p q)
   joined _ _ := joinSides
-  targets m₀ f t := headerTarget (launchLedger c env m₀ f) (siteLaunchStore c env m₀ f) f.act t.2
-  store := siteLaunchStore c env
+  targets m₀ f t := headerTarget (launchLedger c env m₀ f history) (siteLaunchStore c env m₀ f history) f.act t.2
+  store m f := siteLaunchStore c env m f history
   place pt act p := p.renamed (swapOwner act (homeIn pt.inside act))
   keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (homeIn pt.inside act)) h
   covers _ _ _ _ h := Place.renamed_covers h
@@ -365,10 +369,10 @@ def memberSelection (src : Source) (L : Ledger) (m : Machine SourcePt) (f : Fram
     sel.reach.map (Place.renamed (swapOwner f.act (homeIn f.point.inside f.act)))
 
 theorem memberSelection_iff (c : Started SiteCode) (env : Env) (m : Machine SourcePt) (f : Frame SourcePt)
-    (v : Valuation) (q : SitePlace) (x : Place) :
-    x ∈ (memberSelection c.code.base.source (launchLedger c env m f) m f v q).getD [] ↔
-      (siteReading c env).Selects m f v q.loc x := by
-  let r := siteReading c env
+    (v : Valuation) (q : SitePlace) (x : Place) (history : Machine SourcePt → Ledger := ledgerAt c env) :
+    x ∈ (memberSelection c.code.base.source (launchLedger c env m f history) m f v q).getD [] ↔
+      (siteReading c env history).Selects m f v q.loc x := by
+  let r := siteReading c env history
   change x ∈ ((q.loc.select (r.cells f.point) v (r.store m f) f.act (r.targets m f)).map
     fun sel => sel.reach.map (r.place f.point f.act)).getD [] ↔ r.Selects m f v q.loc x
   unfold LaunchReading.Selects
@@ -391,7 +395,8 @@ theorem siteCells_lawful : LawfulCells siteCells := by
   · exact (slotOf_lt (some h) c i hi).2
   · exact hi
 
-private theorem direct_of_range {t : String} (h : (siteRangeKind t).isSome = true) :
+/-- A range is formed only over storage read at its logical offsets. -/
+theorem direct_of_range {t : String} (h : (siteRangeKind t).isSome = true) :
     siteCells.subscript t = directSubscript := by
   have ne : (t == "Ring") = false := by
     by_cases e : t = "Ring"
@@ -407,8 +412,9 @@ private theorem direct_of_range {t : String} (h : (siteRangeKind t).isSome = tru
 judgment does by the derivation's answers, or those say that the two accesses are
 never both made, for every source: they are defined
 so. -/
-theorem siteCode_separatesAsOwn7 (c : Started SiteCode) (env : Env) :
-    SeparatesAsOwn7 c.code c.code.judges (siteReading c env) := by
+theorem siteCode_separatesAsOwn7 (c : Started SiteCode) (env : Env)
+    (history : Machine SourcePt → Ledger := ledgerAt c env) :
+    SeparatesAsOwn7 c.code c.code.judges (siteReading c env history) := by
   rintro pt _ _ k k' p q ask l l' ⟨_, _, _, asked, el, el'⟩
   cases el
   cases el'
@@ -497,12 +503,13 @@ makes its access (`pairMerged`), which the runs of the symbolic code describe
 the two runs stands where its access is made (`SiteValue`). The second is what
 those states say of values that [STATE-3] makes one; `SiteValue.same` proves it
 of an offset the launch itself gives. -/
-def SiteAnswersHoldAt (c : Started SiteCode) (env : Env) (m₀ : Machine SourcePt) (f : Frame SourcePt) : Prop :=
+def SiteAnswersHoldAt (c : Started SiteCode) (env : Env) (m₀ : Machine SourcePt) (f : Frame SourcePt)
+    (history : Machine SourcePt → Ledger := ledgerAt c env) : Prop :=
   ∀ p q ask l l' v v',
-    (siteReading c env).Compared c.code.judges m₀ f p q ask l l' v v' →
+    (siteReading c env history).Compared c.code.judges m₀ f p q ask l l' v v' →
       (∀ x : Query String, x.isApart = false →
         siteAnswers (memberReads c.code.base.params c.code.base.source) ask p q x = true →
-          (siteReading c env).Holds m₀ f (joinSides v v') x) ∧
+          (siteReading c env history).Holds m₀ f (joinSides v v') x) ∧
       (∀ i j, (c.code.same p q)[j]? = some (some i) → v (.at i) = v' (.at j)) ∧
       siteNever (memberReads c.code.base.params c.code.base.source) ask p q = false
 
@@ -511,8 +518,8 @@ def SiteAnswersHold (c : Started SiteCode) (env : Env) : Prop :=
 
 /-- An offset that two places both have, where neither member reads it, has one
 number for two members of one launch. -/
-theorem SiteValue.same {c : Started SiteCode} {env : Env} {m₀ : Machine SourcePt} {f : Frame SourcePt} {k k' : Nat}
-    {p q : SitePlace} {v v' : Valuation} (first : SiteValue c env m₀ f k p v) (second : SiteValue c env m₀ f k' q v')
+theorem SiteValue.same {history : Machine SourcePt → Ledger} {c : Started SiteCode} {env : Env} {m₀ : Machine SourcePt} {f : Frame SourcePt} {k k' : Nat}
+    {p q : SitePlace} {v v' : Valuation} (first : SiteValue c env m₀ f k p v history) (second : SiteValue c env m₀ f k' q v' history)
     {i j : Nat} {o : SiteOffset} (left : p.offsets[i]? = some o) (right : q.offsets[j]? = some o)
     (given : p.localOffset o = false ∧ q.localOffset o = false) : v (.at i) = v' (.at j) :=
   Option.some.inj ((first.1 i o left given.1).symm.trans (second.1 j o right given.2))
@@ -523,24 +530,25 @@ stand. Every caller proved it of the paths [EFF-5, OWN-7]. `RowApartHoldsAt`
 says it at every running frame of every machine, the launching one among them,
 for the values of one frame; here the two members have values of their own.
 The comparison at the field prefixes suffices (LaunchRows.lean). -/
-def SiteParametersApartAt (c : Started SiteCode) (env : Env) (m₀ : Machine SourcePt) (f : Frame SourcePt) : Prop :=
+def SiteParametersApartAt (c : Started SiteCode) (env : Env) (m₀ : Machine SourcePt) (f : Frame SourcePt)
+    (history : Machine SourcePt → Ledger := ledgerAt c env) : Prop :=
   ∀ p q ask l l' v v',
-    (siteReading c env).Compared c.code.judges m₀ f p q ask l l' v v' →
+    (siteReading c env history).Compared c.code.judges m₀ f p q ask l l' v v' →
       rowSeparates c.code.base.source p q = true →
-      (siteReading c env).Stands m₀ f v l.duringCall → (siteReading c env).Stands m₀ f v' l'.duringCall →
+      (siteReading c env history).Stands m₀ f v l.duringCall → (siteReading c env history).Stands m₀ f v' l'.duringCall →
       ∀ wide : Bool,
       let a := if wide then l.duringCall else l
       let b := if wide then l'.duringCall else l'
       let ps := comparedPaths (a.mapSyms (siteSide (c.code.same p q) false))
         (b.mapSyms (siteSide (c.code.same p q) true))
-      (siteReading c env).Holds m₀ f (joinSides v v') (.apart ps.1 ps.2)
+      (siteReading c env history).Holds m₀ f (joinSides v v') (.apart ps.1 ps.2)
 
 def SiteParametersApart (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → SiteParametersApartAt c env m₀ f
 
 theorem siteCode_widenedApartAt {c : Started SiteCode} {env : Env} {m₀ : Machine SourcePt} {f : Frame SourcePt}
-    (parameters : SiteParametersApartAt c env m₀ f) :
-    WidenedApartHoldsAt c.code.judges (siteReading c env) m₀ f := by
+    {history : Machine SourcePt → Ledger} (parameters : SiteParametersApartAt c env m₀ f history) :
+    WidenedApartHoldsAt c.code.judges (siteReading c env history) m₀ f := by
   intro p q ask l l' v v' compared a b answered _ stands stands'
   unfold a b
   rw [Loc.duringCall_mapSyms, Loc.duringCall_mapSyms]
@@ -555,15 +563,16 @@ def SiteReferencesHold (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → heldWellFormed (launchStore m₀ f) f.act = true
 
 theorem siteCode_launchFactsAt {c : Started SiteCode} {env : Env} {m₀ : Machine SourcePt} {f : Frame SourcePt}
-    (answers : SiteAnswersHoldAt c env m₀ f) (parameters : SiteParametersApartAt c env m₀ f)
+    {history : Machine SourcePt → Ledger}
+    (answers : SiteAnswersHoldAt c env m₀ f history) (parameters : SiteParametersApartAt c env m₀ f history)
     (references : heldWellFormed (launchStore m₀ f) f.act = true) :
-    LaunchFactsHoldAt c.code.judges (siteReading c env) m₀ f := by
+    LaunchFactsHoldAt c.code.judges (siteReading c env history) m₀ f := by
   refine ⟨siteCells_lawful, fun p q ask l l' v v' compared =>
       ⟨fun s _ => joinSides_first _ v v' s,
         fun s _ => joinSides_second (answers p q ask l l' v v' compared).2.1 s⟩,
     fun p q ask l l' v v' compared => (answers p q ask l l' v v' compared).1,
     fun p q ask l l' v v' compared => (answers p q ask l l' v v' compared).2.2, ?_,
-    siteStore_wellFormed c.code.base.source (launchLedger c env m₀ f) references⟩
+    siteStore_wellFormed c.code.base.source (launchLedger c env m₀ f history) references⟩
   intro p q ask l l' v v' compared _ _ answered stands stands'
   exact parameters p q ask l l' v v' compared answered.answer stands stands' false
 

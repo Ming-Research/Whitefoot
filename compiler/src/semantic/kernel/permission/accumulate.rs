@@ -50,8 +50,8 @@ use super::super::state::{Point, State, StateFailure};
 use super::judge::iteration_roots;
 use super::{Accumulation, Marked, Program};
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrBooleanOperation, IrInstruction, IrIntegerOperation, IrPlaceId,
-    IrRootId, IrRootKey, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrBooleanOperation, IrInstruction, IrIntegerOperation,
+    IrPlaceId, IrRootId, IrRootKey, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{CheckedType, CheckedValue};
@@ -201,9 +201,10 @@ impl<'a, 'p> Summaries<'a, 'p> {
     /// Whether each answer of `asked` is the present one; one that can no
     /// longer be worked out is not.
     pub(crate) fn stand(&mut self, asked: &Asked) -> bool {
-        asked
-            .iter()
-            .all(|((callee, position), kept)| self.summary(*callee, *position).is_ok_and(|now| now == *kept))
+        asked.iter().all(|((callee, position), kept)| {
+            self.summary(*callee, *position)
+                .is_ok_and(|now| now == *kept)
+        })
     }
 
     /// How `callee`'s body accumulates the referent of its parameter at
@@ -214,7 +215,11 @@ impl<'a, 'p> Summaries<'a, 'p> {
         let summary = match known {
             Some(known) => known,
             None => {
-                if let Some(entered) = self.visiting.iter().position(|visited| *visited == question) {
+                if let Some(entered) = self
+                    .visiting
+                    .iter()
+                    .position(|visited| *visited == question)
+                {
                     // The readings follow the function's own.
                     for reading in &mut self.readings[entered + 1..] {
                         reading.cyclic = true;
@@ -285,7 +290,9 @@ impl<'a, 'p> Summaries<'a, 'p> {
         let mut state = State::new(form, function.id, program.callees, program.types)?;
         let (mut points, mut member) = (Vec::new(), Vec::new());
         for (block, instructions) in form.blocks.iter().enumerate() {
-            let block = IrBlockId(u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?);
+            let block = IrBlockId(
+                u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?,
+            );
             if !state.reachable(block) {
                 continue;
             }
@@ -302,7 +309,12 @@ impl<'a, 'p> Summaries<'a, 'p> {
             }
         }
         let own = iteration_roots(&state, &points);
-        let tags = accumulating(&mut state, &OnceCell::new(), &[(points.as_slice(), member.as_slice(), &own)], None)?;
+        let tags = accumulating(
+            &mut state,
+            &OnceCell::new(),
+            &[(points.as_slice(), member.as_slice(), &own)],
+            None,
+        )?;
         let mut by = HashSet::new();
         let mut reads_measure = false;
         for met in &member {
@@ -345,7 +357,8 @@ impl<'a, 'p> Summaries<'a, 'p> {
 fn called(instruction: &IrInstruction) -> Option<u32> {
     match instruction {
         IrInstruction::Analysis(
-            IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. },
+            IrAnalysisInstruction::Call { call, .. }
+            | IrAnalysisInstruction::ContextStart { call, .. },
         ) => Some(call.callee.0),
         _ => None,
     }
@@ -356,7 +369,9 @@ fn called(instruction: &IrInstruction) -> Option<u32> {
 fn has_measure(value: &CheckedValue) -> bool {
     match value {
         CheckedValue::Array { .. } => true,
-        CheckedValue::Struct { fields, .. } | CheckedValue::Enum { fields, .. } => fields.iter().any(has_measure),
+        CheckedValue::Struct { fields, .. } | CheckedValue::Enum { fields, .. } => {
+            fields.iter().any(has_measure)
+        }
         _ => value.ty().measured().is_some(),
     }
 }
@@ -398,9 +413,11 @@ pub(crate) fn accumulating(
                     }
                 }
                 _ => {
-                    if let (Some(callee), Some(summaries), Some(argument)) =
-                        (called(instruction), summaries.as_deref_mut(), met.access.argument)
-                        && let Some(summary) = summaries.summary(callee, argument as usize)?
+                    if let (Some(callee), Some(summaries), Some(argument)) = (
+                        called(instruction),
+                        summaries.as_deref_mut(),
+                        met.access.argument,
+                    ) && let Some(summary) = summaries.summary(callee, argument as usize)?
                     {
                         tags.insert((met.point, met.index), summary.by);
                     }
@@ -414,7 +431,8 @@ pub(crate) fn accumulating(
         let within = Within::new(points, member);
         for met in member {
             let instruction = &form.blocks[met.point.block.index()].instructions[met.point.index];
-            let IrInstruction::Analysis(IrAnalysisInstruction::Read { result, .. }) = instruction else {
+            let IrInstruction::Analysis(IrAnalysisInstruction::Read { result, .. }) = instruction
+            else {
                 continue;
             };
             // A read accumulates only the cell it reads, by that cell's
@@ -486,17 +504,19 @@ pub(crate) fn identity_row_spelled(text: &str) -> Option<&'static str> {
 /// identity at `ty` [OP-17].
 fn identity_row(operation: &IrOperation, ty: Option<CheckedType>) -> Option<&'static str> {
     match (operation, ty?) {
-        (IrOperation::Integer { operation, .. }, CheckedType::Integer(integer)) => Some(match operation {
-            IrIntegerOperation::AddWrap => "+wrap",
-            IrIntegerOperation::MultiplyWrap => "*wrap",
-            IrIntegerOperation::AddSaturating if !integer.signed() => "+sat",
-            IrIntegerOperation::Minimum => "imin",
-            IrIntegerOperation::Maximum => "imax",
-            IrIntegerOperation::BitAnd => "iand",
-            IrIntegerOperation::BitOr => "ior",
-            IrIntegerOperation::BitXor => "ixor",
-            _ => return None,
-        }),
+        (IrOperation::Integer { operation, .. }, CheckedType::Integer(integer)) => {
+            Some(match operation {
+                IrIntegerOperation::AddWrap => "+wrap",
+                IrIntegerOperation::MultiplyWrap => "*wrap",
+                IrIntegerOperation::AddSaturating if !integer.signed() => "+sat",
+                IrIntegerOperation::Minimum => "imin",
+                IrIntegerOperation::Maximum => "imax",
+                IrIntegerOperation::BitAnd => "iand",
+                IrIntegerOperation::BitOr => "ior",
+                IrIntegerOperation::BitXor => "ixor",
+                _ => return None,
+            })
+        }
         (IrOperation::Boolean { operation, .. }, CheckedType::Bool) => Some(match operation {
             IrBooleanOperation::And => "band",
             IrBooleanOperation::Or => "bor",
@@ -509,25 +529,29 @@ fn identity_row(operation: &IrOperation, ty: Option<CheckedType>) -> Option<&'st
 
 /// Whether `value` reads no storage: built of constants, literals and whole
 /// const items alone.
-fn storage_free(
-    state: &State<'_>,
-    value: ValueId,
-    seen: &mut HashMap<ValueId, bool>,
-) -> bool {
+fn storage_free(state: &State<'_>, value: ValueId, seen: &mut HashMap<ValueId, bool>) -> bool {
     if let Some(free) = seen.get(&value) {
         return *free;
     }
     seen.insert(value, false);
     let free = match state.node(value) {
-        Node::Constant(_) | Node::Identity { .. } | Node::ConstGeneric(_) | Node::DerivedConst(_) | Node::NamedConst(_) => true,
+        Node::Constant(_)
+        | Node::Identity { .. }
+        | Node::ConstGeneric(_)
+        | Node::DerivedConst(_)
+        | Node::NamedConst(_) => true,
         Node::Operation { operands, .. } => operands
             .iter()
             .all(|operand| storage_free(state, *operand, seen)),
-        Node::Construct { fields, .. } => fields
+        Node::Construct { fields, .. } => {
+            fields.iter().all(|field| storage_free(state, *field, seen))
+        }
+        Node::Sum { terms, .. } => terms
             .iter()
-            .all(|field| storage_free(state, *field, seen)),
-        Node::Sum { terms, .. } => terms.iter().all(|(value, _)| storage_free(state, *value, seen)),
-        Node::Product(factors) => factors.iter().all(|factor| storage_free(state, *factor, seen)),
+            .all(|(value, _)| storage_free(state, *value, seen)),
+        Node::Product(factors) => factors
+            .iter()
+            .all(|factor| storage_free(state, *factor, seen)),
         Node::Opaque(defined) => literal(state, *defined).is_some(),
         _ => false,
     };
@@ -539,12 +563,16 @@ fn storage_free(
 /// one does.
 fn literal<'s>(state: &'s State<'_>, value: IrValueId) -> Option<&'s CheckedValue> {
     state.form().blocks.iter().find_map(|block| {
-        block.instructions.iter().find_map(|instruction| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Literal { result, value: checked }) if *result == value => {
-                Some(checked)
-            }
-            _ => None,
-        })
+        block
+            .instructions
+            .iter()
+            .find_map(|instruction| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Literal {
+                    result,
+                    value: checked,
+                }) if *result == value => Some(checked),
+                _ => None,
+            })
     })
 }
 
@@ -563,12 +591,17 @@ fn marked(state: &mut State<'_>, value: ValueId) -> Result<Marked, StateFailure>
         return Ok(Marked::Value(value));
     };
     let first = state.form().blocks.iter().find_map(|block| {
-        block.instructions.iter().find_map(|instruction| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Literal { result, value }) if *value == checked => {
-                Some(*result)
-            }
-            _ => None,
-        })
+        block
+            .instructions
+            .iter()
+            .find_map(|instruction| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Literal { result, value })
+                    if *value == checked =>
+                {
+                    Some(*result)
+                }
+                _ => None,
+            })
     });
     Ok(Marked::Value(state.class(first.unwrap_or(defined))?))
 }
@@ -580,35 +613,49 @@ fn constant(state: &State<'_>, value: ValueId) -> Option<CheckedValue> {
     fn fixed(value: &CheckedValue) -> bool {
         match value {
             CheckedValue::ConstGeneric { .. } | CheckedValue::NumericIdentity { .. } => false,
-            CheckedValue::Array { elements: values, .. }
-            | CheckedValue::Struct { fields: values, .. }
-            | CheckedValue::Enum { fields: values, .. } => {
-                values.iter().all(fixed)
+            CheckedValue::Array {
+                elements: values, ..
             }
-            CheckedValue::Unit | CheckedValue::Bool(_) | CheckedValue::Integer { .. } | CheckedValue::Float { .. } => true,
+            | CheckedValue::Struct { fields: values, .. }
+            | CheckedValue::Enum { fields: values, .. } => values.iter().all(fixed),
+            CheckedValue::Unit
+            | CheckedValue::Bool(_)
+            | CheckedValue::Integer { .. }
+            | CheckedValue::Float { .. } => true,
         }
     }
     let checked = match state.node(value) {
-        Node::Operation { row, operands } if operands.is_empty() => match state.operation_row(*row)? {
-            IrOperation::Constant(constant) => match *constant {
-                IrConstant::Unit => CheckedValue::Unit,
-                IrConstant::Bool(value) => CheckedValue::Bool(value),
-                IrConstant::Integer { ty, bits } | IrConstant::Float { ty, bits } => match checked_type(state, ty)? {
-                    CheckedType::Integer(ty) => CheckedValue::Integer { ty, bits },
-                    CheckedType::Float(ty) => CheckedValue::Float { ty, bits },
-                    _ => return None,
+        Node::Operation { row, operands } if operands.is_empty() => {
+            match state.operation_row(*row)? {
+                IrOperation::Constant(constant) => match *constant {
+                    IrConstant::Unit => CheckedValue::Unit,
+                    IrConstant::Bool(value) => CheckedValue::Bool(value),
+                    IrConstant::Integer { ty, bits } | IrConstant::Float { ty, bits } => {
+                        match checked_type(state, ty)? {
+                            CheckedType::Integer(ty) => CheckedValue::Integer { ty, bits },
+                            CheckedType::Float(ty) => CheckedValue::Float { ty, bits },
+                            _ => return None,
+                        }
+                    }
                 },
-            },
-            _ => return None,
-        },
+                _ => return None,
+            }
+        }
         Node::NamedConst(_) => match state.declared_values(value).as_deref() {
             Some([declared]) => (*declared).clone(),
             _ => return None,
         },
         Node::Opaque(defined) => literal(state, *defined)?.clone(),
-        Node::Construct { variant: None, fields, .. } => CheckedValue::Struct {
+        Node::Construct {
+            variant: None,
+            fields,
+            ..
+        } => CheckedValue::Struct {
             ty: state.type_of(value)?,
-            fields: fields.iter().map(|field| constant(state, *field)).collect::<Option<Vec<_>>>()?,
+            fields: fields
+                .iter()
+                .map(|field| constant(state, *field))
+                .collect::<Option<Vec<_>>>()?,
         },
         _ => return None,
     };
@@ -627,7 +674,12 @@ fn checked_type(state: &State<'_>, ty: IrType) -> Option<CheckedType> {
 
 /// Whether `value` names `target`: is it, or is computed from it, or reads a
 /// place at a subscript computed from it.
-fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<ValueId, bool>) -> bool {
+fn names(
+    state: &State<'_>,
+    value: ValueId,
+    target: ValueId,
+    seen: &mut HashMap<ValueId, bool>,
+) -> bool {
     if value == target {
         return true;
     }
@@ -637,9 +689,14 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
     seen.insert(value, false);
     let mut operands = Vec::new();
     match state.node(value) {
-        Node::Operation { operands: values, .. } => operands.extend(values.iter().copied()),
+        Node::Operation {
+            operands: values, ..
+        } => operands.extend(values.iter().copied()),
         Node::Construct { fields, .. } => operands.extend(fields.iter().copied()),
-        Node::Entry { path, .. } | Node::Leaf { path, .. } | Node::Header { path, .. } | Node::Fresh { path, .. } => {
+        Node::Entry { path, .. }
+        | Node::Leaf { path, .. }
+        | Node::Header { path, .. }
+        | Node::Fresh { path, .. } => {
             operands.extend(path.iter().flat_map(|step| step.values()));
         }
         Node::Sub { value, path } => {
@@ -678,7 +735,9 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
         #[cfg(test)]
         Node::WaitParameter(_) => {}
     }
-    let named = operands.into_iter().any(|operand| names(state, operand, target, seen));
+    let named = operands
+        .into_iter()
+        .any(|operand| names(state, operand, target, seen));
     seen.insert(value, named);
     named
 }
@@ -689,20 +748,26 @@ impl Uses {
         let form = state.form();
         let mut of: HashMap<IrValueId, Vec<Use>> = HashMap::new();
         for (block, body) in form.blocks.iter().enumerate() {
-            let Some(block) = IrBlockId::from_index(block).filter(|block| state.reachable(*block)) else {
+            let Some(block) = IrBlockId::from_index(block).filter(|block| state.reachable(*block))
+            else {
                 continue;
             };
             #[cfg(test)]
             super::alone::counted::add(body.instructions.len(), 0);
             for (index, instruction) in body.instructions.iter().enumerate() {
                 for operand in instruction.operands() {
-                    of.entry(operand).or_default().push(Use::Operand(Point { block, index }));
+                    of.entry(operand)
+                        .or_default()
+                        .push(Use::Operand(Point { block, index }));
                 }
                 let place = match instruction {
                     IrInstruction::Analysis(instruction) => instruction.place(),
                     _ => None,
                 };
-                for operand in place.into_iter().flat_map(|place| form.analysis.places[place.index()].operands()) {
+                for operand in place
+                    .into_iter()
+                    .flat_map(|place| form.analysis.places[place.index()].operands())
+                {
                     of.entry(operand).or_default().push(Use::Selects);
                 }
             }
@@ -724,7 +789,10 @@ impl<'m> Within<'m> {
         let mut anywhere = Vec::new();
         for met in member {
             match &met.access.place {
-                Accessed::Places { roots, .. } | Accessed::Unresolved { within: Some(roots) } => {
+                Accessed::Places { roots, .. }
+                | Accessed::Unresolved {
+                    within: Some(roots),
+                } => {
                     for root in roots {
                         accesses.entry(*root).or_default().push(met);
                     }
@@ -732,12 +800,21 @@ impl<'m> Within<'m> {
                 Accessed::Unresolved { within: None } => anywhere.push(met),
             }
         }
-        Self { points: points.iter().copied().collect(), accesses, anywhere }
+        Self {
+            points: points.iter().copied().collect(),
+            accesses,
+            anywhere,
+        }
     }
 
     /// The accesses that may be of `root`.
     fn accesses_of(&self, root: IrRootId) -> impl Iterator<Item = &'m Met> {
-        self.accesses.get(&root).into_iter().flatten().chain(&self.anywhere).copied()
+        self.accesses
+            .get(&root)
+            .into_iter()
+            .flatten()
+            .chain(&self.anywhere)
+            .copied()
     }
 }
 
@@ -767,7 +844,10 @@ fn reaches_only_foldings(
                 return Ok(false);
             };
             let instruction = &form.blocks[point.block.index()].instructions[point.index];
-            if matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Proof(_))) {
+            if matches!(
+                instruction,
+                IrInstruction::Analysis(IrAnalysisInstruction::Proof(_))
+            ) {
                 continue;
             }
             if !within.points.contains(&point) {
@@ -784,7 +864,10 @@ fn reaches_only_foldings(
                     }
                 }
                 IrInstruction::Analysis(IrAnalysisInstruction::Write { place, value, .. }) => {
-                    if foldings.writes.contains(&(cell, point, state.class(*value)?)) {
+                    if foldings
+                        .writes
+                        .contains(&(cell, point, state.class(*value)?))
+                    {
                         continue;
                     }
                     let place = &form.analysis.places[place.index()];
@@ -798,7 +881,9 @@ fn reaches_only_foldings(
                         #[cfg(test)]
                         super::alone::counted::add(1, 0);
                         match &form.blocks[met.point.block.index()].instructions[met.point.index] {
-                            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, .. }) => {
+                            IrInstruction::Analysis(IrAnalysisInstruction::Read {
+                                result, ..
+                            }) => {
                                 if followed.insert(*result) {
                                     next.push(*result);
                                 }

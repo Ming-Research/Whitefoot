@@ -557,7 +557,7 @@ impl core::fmt::Display for ItemHome {
 }
 
 /// The stable identity resolution mints for one item of the unit
-/// (`design/compiler/incremental-compilation.md`): the declaration that heads
+/// (`design/decisions/compiler/incremental-compilation.md`): the declaration that heads
 /// it, by home, role and spelling, or the alias it binds. Adding, removing or
 /// reordering other items changes no item's key.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

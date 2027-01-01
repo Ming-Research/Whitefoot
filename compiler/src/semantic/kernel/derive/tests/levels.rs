@@ -55,9 +55,22 @@ fn guarded_pigeons(count: u32, values: i128) -> Problem {
 fn the_levels_are_the_specification_s() {
     let specification = crate::ACTIVE_KERNEL_SPEC_TEXT;
     let numerals = ["zero", "one", "two", "three", "four"];
-    let written = format!("The decision is made at level {}", numerals[usize::from(TRIAL_LEVELS)]);
-    assert_eq!(specification.matches(written.as_str()).count(), 1, "the specification writes `{written}` once");
-    assert_eq!(specification.matches("The decision is made at level ").count(), 1, "the specification writes one level");
+    let written = format!(
+        "The decision is made at level {}",
+        numerals[usize::from(TRIAL_LEVELS)]
+    );
+    assert_eq!(
+        specification.matches(written.as_str()).count(),
+        1,
+        "the specification writes `{written}` once"
+    );
+    assert_eq!(
+        specification
+            .matches("The decision is made at level ")
+            .count(),
+        1,
+        "the specification writes one level"
+    );
 }
 
 /// [DER-1] step 4: problems refuted at a known level and at none below it.
@@ -113,7 +126,10 @@ fn facts_that_decide_a_premise_keep_a_refutation() {
         ];
         for count in 1..=2 {
             let with = level(&problem(&facts[..count]), 3);
-            assert!(with.is_some_and(|with| with <= bare), "{bare} alone, {with:?} with {count} facts");
+            assert!(
+                with.is_some_and(|with| with <= bare),
+                "{bare} alone, {with:?} with {count} facts"
+            );
         }
     }
     // An entailed premise is needed in its integer form: `x >= 1/2` entails
@@ -149,7 +165,10 @@ fn facts_that_decide_a_premise_keep_a_refutation() {
         Literal::at_most(&x(y), &x(x_)),
     ];
     let with = level(&entailed(&facts), 3);
-    assert!(with.is_some_and(|with| with <= bare), "{bare} alone, {with:?} with the facts");
+    assert!(
+        with.is_some_and(|with| with <= bare),
+        "{bare} alone, {with:?} with the facts"
+    );
 }
 
 /// [DER-1] step 4: a definition a case of which the solutions fix false
@@ -159,11 +178,20 @@ fn settling_takes_what_the_solutions_fix() {
     let (tag, value) = (0, 1);
     let choice = |kept: i128| Problem {
         atoms: plain(2),
-        given: given(vec![Literal::equal(&x(tag), &c(kept)), Literal::at_most(&c(1), &x(value))]),
+        given: given(vec![
+            Literal::equal(&x(tag), &c(kept)),
+            Literal::at_most(&c(1), &x(value)),
+        ]),
         choices: vec![Choice {
             alternatives: vec![
-                vec![Literal::equal(&x(tag), &c(0)), Literal::equal(&x(value), &c(0))],
-                vec![Literal::equal(&x(tag), &c(1)), Literal::equal(&x(value), &c(1))],
+                vec![
+                    Literal::equal(&x(tag), &c(0)),
+                    Literal::equal(&x(value), &c(0)),
+                ],
+                vec![
+                    Literal::equal(&x(tag), &c(1)),
+                    Literal::equal(&x(value), &c(1)),
+                ],
             ],
             join: None,
         }],
@@ -190,19 +218,51 @@ fn literals_added_in_parts_are_decided_as_together() {
         while from < literals.len() {
             let upto = (from + 1 + stream.next(3) as usize).min(literals.len());
             let new = literals[from..upto].iter().map(|literal| (literal, &none));
-            let consistent = from > 0 && literals[..upto].iter().all(|literal| point.holds(literal) != Some(false)) && point.clash(&atoms).is_none();
+            let consistent = from > 0
+                && literals[..upto]
+                    .iter()
+                    .all(|literal| point.holds(literal) != Some(false))
+                && point.clash(&atoms).is_none();
             spared += usize::from(consistent);
             let mut trail = Trail::default();
-            let found = held.add(new, consistent, Some(&mut trail), &mut TheoryWork::default()).is_some();
-            if !found && !consistent && let Some(read) = held.point(&trail, &mut point) {
-                let holds = literals[..upto].iter().all(|literal| read.holds(literal) != Some(false));
-                assert!(holds && read.clash(&atoms).is_none(), "{read:?} for {:?} over {atoms:?}", &literals[..upto]);
+            let found = held
+                .add(
+                    new,
+                    consistent,
+                    Some(&mut trail),
+                    &mut TheoryWork::default(),
+                )
+                .is_some();
+            if !found
+                && !consistent
+                && let Some(read) = held.point(&trail, &mut point)
+            {
+                let holds = literals[..upto]
+                    .iter()
+                    .all(|literal| read.holds(literal) != Some(false));
+                assert!(
+                    holds && read.clash(&atoms).is_none(),
+                    "{read:?} for {:?} over {atoms:?}",
+                    &literals[..upto]
+                );
                 pointed += 1;
                 point = read;
             }
-            let units = literals[..upto].iter().cloned().map(Unit::given).collect::<Vec<_>>();
-            let expected = theory.contradiction(&units, &mut TheoryWork::default()).is_some();
-            assert_eq!(found, expected, "{:?} then {:?} over {atoms:?}", &literals[..from], &literals[from..upto]);
+            let units = literals[..upto]
+                .iter()
+                .cloned()
+                .map(Unit::given)
+                .collect::<Vec<_>>();
+            let expected = theory
+                .contradiction(&units, &mut TheoryWork::default())
+                .is_some();
+            assert_eq!(
+                found,
+                expected,
+                "{:?} then {:?} over {atoms:?}",
+                &literals[..from],
+                &literals[from..upto]
+            );
             if found {
                 refuted += 1;
                 break;
@@ -210,7 +270,10 @@ fn literals_added_in_parts_are_decided_as_together() {
             from = upto;
         }
     }
-    assert!(refuted > 500 && pointed > 1000 && spared > 200, "{refuted} refuted, {pointed} points, {spared} spared");
+    assert!(
+        refuted > 500 && pointed > 1000 && spared > 200,
+        "{refuted} refuted, {pointed} points, {spared} spared"
+    );
 }
 
 /// [DER-1] step 4: a level refutes what a lower one does, a refutation
@@ -234,7 +297,10 @@ fn a_refutation_stays_at_higher_levels_and_with_literals_added() {
                 );
             }
         }
-        assert!(levels[0] <= levels[1] && levels[1] <= levels[2], "{levels:?}: {problem:#?}");
+        assert!(
+            levels[0] <= levels[1] && levels[1] <= levels[2],
+            "{levels:?}: {problem:#?}"
+        );
         let added = literals(&mut stream, problem.atoms.len(), true, 2);
         problem.given.extend(given(added));
         shuffle(&mut stream, &mut problem.given);
@@ -246,7 +312,10 @@ fn a_refutation_stays_at_higher_levels_and_with_literals_added() {
             );
         }
     }
-    assert!(refuted[0] > 200 && refuted[1] > refuted[0], "{refuted:?} refuted at levels 0 to 2");
+    assert!(
+        refuted[0] > 200 && refuted[1] > refuted[0],
+        "{refuted:?} refuted at levels 0 to 2"
+    );
 }
 
 /// [DER-1] step 4: trials nest two deep, so what is tried is at most a
@@ -267,15 +336,26 @@ fn what_is_tried_grows_with_the_square_of_the_open_cases() {
     for (kind, guarded) in [("disequalities", false), ("guarded facts", true)] {
         for count in 5..=LARGEST {
             let (integers, values) = (count as u32, count as i128 - 1);
-            let problem = if guarded { guarded_pigeons(integers, values) } else { pigeons(integers, values) };
+            let problem = if guarded {
+                guarded_pigeons(integers, values)
+            } else {
+                pigeons(integers, values)
+            };
             let cases = count * (count - 1);
             let bound = 3 * cases * cases;
             let (refuted, work) = problem.contradictory();
             assert!(!refuted, "{count} integers by {kind}");
-            assert!(work.trials <= bound, "{count} integers by {kind}: {} trials of {cases} cases", work.trials);
+            assert!(
+                work.trials <= bound,
+                "{count} integers by {kind}: {} trials of {cases} cases",
+                work.trials
+            );
             if count == LARGEST {
                 let unlimited = problem.refuted_unlimited(bound);
-                assert!(unlimited.is_none(), "{count} integers by {kind}, with no limit: {unlimited:?}");
+                assert!(
+                    unlimited.is_none(),
+                    "{count} integers by {kind}, with no limit: {unlimited:?}"
+                );
             }
         }
     }
@@ -284,13 +364,20 @@ fn what_is_tried_grows_with_the_square_of_the_open_cases() {
 fn open_premises(n: u32, first_bound: i128) -> Problem {
     Problem {
         atoms: vec![AtomKind::Plain; 2 * n as usize + 1],
-        given: given((0..n).map(|index| Literal::unequal(&x(index), &c(0))).collect()),
+        given: given(
+            (0..n)
+                .map(|index| Literal::unequal(&x(index), &c(0)))
+                .collect(),
+        ),
         rules: (0..n)
             .map(|index| Rule {
                 condition: Vec::new(),
                 under: None,
                 guards: vec![Literal::at_most(&x(n + index), &c(0))],
-                conclusions: vec![Literal::at_most(&x(2 * n), &c(first_bound + i128::from(index)))],
+                conclusions: vec![Literal::at_most(
+                    &x(2 * n),
+                    &c(first_bound + i128::from(index)),
+                )],
             })
             .collect(),
         ..Problem::default()
@@ -314,7 +401,12 @@ fn a_root_witness_checks_givens_and_entire_alternatives() {
     let mut problem = Problem {
         atoms: plain(1),
         given: given(vec![zero.clone()]),
-        choices: vec![join_choice(0, 0, vec![0], vec![vec![zero.clone()], vec![one.clone()]])],
+        choices: vec![join_choice(
+            0,
+            0,
+            vec![0],
+            vec![vec![zero.clone()], vec![one.clone()]],
+        )],
         ..Problem::default()
     };
     assert!(problem.holds_at(&point));
@@ -336,8 +428,14 @@ fn a_root_witness_checks_guarded_conclusions_and_read_congruence() {
     let mut problem = Problem {
         atoms: vec![
             AtomKind::Plain,
-            AtomKind::Read { base: 0, subscripts: vec![x(0)] },
-            AtomKind::Read { base: 0, subscripts: vec![c(1)] },
+            AtomKind::Read {
+                base: 0,
+                subscripts: vec![x(0)],
+            },
+            AtomKind::Read {
+                base: 0,
+                subscripts: vec![c(1)],
+            },
         ],
         rules: vec![Rule {
             condition: vec![one.clone()],

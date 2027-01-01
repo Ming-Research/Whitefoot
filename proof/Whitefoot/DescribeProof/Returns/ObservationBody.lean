@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Returns.ObservationOrigin
 public import Whitefoot.DescribeProof.ClauseReads.CallsKeep
+public import Whitefoot.DescribeProof.Returns.ObservationSteps
 
 /-!
 # Auxiliary contents at the end of an earlier body call

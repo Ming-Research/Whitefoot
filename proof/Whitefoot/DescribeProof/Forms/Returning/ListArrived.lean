@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.EntryRows
 public import Whitefoot.DescribeProof.Forms.Returning.ListTargets
 public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.Entries
 
 /-!
 # Which row an activation executed before it arrived in a returned list (#2124)

@@ -2,9 +2,9 @@ module
 
 public import Whitefoot.DescribeProof.Forms.AsideParts
 public import Whitefoot.DescribeProof.Forms.Destructured
-public import Whitefoot.DescribeProof.Forms.ResultMatched
-public import Whitefoot.DescribeProof.Forms.ResumedMatch
 public import Whitefoot.DescribeProof.Forms.TupleNames
+public import Whitefoot.DescribeProof.Forms.MatchTrees
+public import Whitefoot.DescribeProof.Forms.ResumedRows
 
 /-!
 # A result list a library or host function returned (part L8, #2122)
@@ -559,7 +559,7 @@ theorem tuple_after_takes
       root := by rw [store]; exact Store.root?_setRoot_self _ _ _
       own, now
       typed := typed1
-      valid := valid_of_trace history trace f.readAct _ }
+      valid := (valid_of_trace history trace f.readAct _).1 }
     have beside : Beside f.readAct [hiddenName "result" pos] a.store t0 := (past.leaves free.reserved unnamed).beside
     refine does_listed row.atReads (aside := [resultsName pos, hiddenName "result" pos]) List.mem_cons_self
       (binder_own _ _) zs along1 edgeD (fun r => (congrFun placed r).trans (places0 r)) (fun z mem => ?_)

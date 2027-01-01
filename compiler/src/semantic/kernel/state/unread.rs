@@ -141,7 +141,12 @@ impl State<'_> {
         let names = if matches!(self.node(value), Node::OverCeiling(_)) {
             None
         } else {
-            let mut names = Some(self.is_atom(value).then_some(value).into_iter().collect::<HashSet<_>>());
+            let mut names = Some(
+                self.is_atom(value)
+                    .then_some(value)
+                    .into_iter()
+                    .collect::<HashSet<_>>(),
+            );
             for part in self.parts(value) {
                 names = names.zip(self.names(part)).and_then(|(mut names, more)| {
                     names.extend(more.iter().copied());
@@ -161,7 +166,9 @@ impl State<'_> {
     fn inputs(&self, value: ValueId) -> Option<Vec<ValueId>> {
         match self.node(value) {
             Node::Select { arms, .. } => Some(arms.clone()),
-            Node::Cond { then, otherwise, .. } => Some(vec![*then, *otherwise]),
+            Node::Cond {
+                then, otherwise, ..
+            } => Some(vec![*then, *otherwise]),
             _ => None,
         }
     }
@@ -179,7 +186,10 @@ impl State<'_> {
     /// Whether a problem holds an atom for `value` itself.
     fn is_atom(&self, value: ValueId) -> bool {
         match self.node(value) {
-            Node::Constant(_) | Node::Identity { .. } | Node::Sum { .. } | Node::InIteration { .. } => false,
+            Node::Constant(_)
+            | Node::Identity { .. }
+            | Node::Sum { .. }
+            | Node::InIteration { .. } => false,
             Node::Operation { operands, .. } => !operands.is_empty(),
             _ => true,
         }
@@ -224,14 +234,21 @@ impl State<'_> {
         {
             return Ok(first);
         }
-        let join = IrBlockId(u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?);
+        let join = IrBlockId(
+            u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?,
+        );
         self.selected.insert(block);
         if arms.iter().any(|arm| self.is_open(*arm)) {
-            let value = self.values.intern(Node::OverCeiling(Unread::Joined { join, arms }));
+            let value = self
+                .values
+                .intern(Node::OverCeiling(Unread::Joined { join, arms }));
             self.open_joins.insert(value);
             return Ok(value);
         }
-        let mut shared = arms.first().map(|arm| self.ending(*arm).to_vec()).unwrap_or_default();
+        let mut shared = arms
+            .first()
+            .map(|arm| self.ending(*arm).to_vec())
+            .unwrap_or_default();
         for arm in &arms {
             let ending = self.ending(*arm);
             let same = shared
@@ -247,13 +264,16 @@ impl State<'_> {
                 *arm = self.shortened(*arm, shared.len())?;
             }
         }
-        let value = self.values.intern(Node::OverCeiling(Unread::Joined { join, arms }));
+        let value = self
+            .values
+            .intern(Node::OverCeiling(Unread::Joined { join, arms }));
         if shared.is_empty() {
             return Ok(value);
         }
-        Ok(self
-            .values
-            .intern(Node::OverCeiling(Unread::Below { value, path: shared })))
+        Ok(self.values.intern(Node::OverCeiling(Unread::Below {
+            value,
+            path: shared,
+        })))
     }
 
     /// Whether a further step may take the name `value` apart, and is not
@@ -261,7 +281,9 @@ impl State<'_> {
     fn is_open(&self, value: ValueId) -> bool {
         match self.node(value) {
             Node::Construct { .. } | Node::Leaf { .. } => true,
-            Node::Sub { value: whole, .. } => matches!(self.node(*whole), Node::Construct { .. }) || self.is_given(value),
+            Node::Sub { value: whole, .. } => {
+                matches!(self.node(*whole), Node::Construct { .. }) || self.is_given(value)
+            }
             Node::Opaque(_) => self.is_given(value),
             _ => self.open_joins.contains(&value),
         }
@@ -273,7 +295,9 @@ impl State<'_> {
             Node::Entry { path, .. }
             | Node::Fresh { path, .. }
             | Node::Sub { path, .. }
-            | Node::OverCeiling(Unread::Leaf { path, .. } | Unread::Below { path, .. }) => path.as_slice(),
+            | Node::OverCeiling(Unread::Leaf { path, .. } | Unread::Below { path, .. }) => {
+                path.as_slice()
+            }
             _ => &[],
         };
         let kept = path.iter().rev().take_while(|step| is_part(**step)).count();
@@ -297,7 +321,12 @@ impl State<'_> {
                     path: without(path),
                 };
                 let root = self.graph.content_roots.get(content).copied();
-                (node, root.map(|root| self.root_named(root)).transpose()?.flatten())
+                (
+                    node,
+                    root.map(|root| self.root_named(root))
+                        .transpose()?
+                        .flatten(),
+                )
             }
             Node::Sub { value, path } if path.len() == steps => return Ok(*value),
             Node::Sub { value, path } => {
@@ -311,7 +340,9 @@ impl State<'_> {
                 let (content, path) = (*content, without(path));
                 (Node::OverCeiling(Unread::Leaf { content, path }), None)
             }
-            Node::OverCeiling(Unread::Below { value, path }) if path.len() == steps => return Ok(*value),
+            Node::OverCeiling(Unread::Below { value, path }) if path.len() == steps => {
+                return Ok(*value);
+            }
             Node::OverCeiling(Unread::Below { value, path }) => {
                 let (value, path) = (*value, without(path));
                 (Node::OverCeiling(Unread::Below { value, path }), None)
@@ -319,9 +350,13 @@ impl State<'_> {
             node => return Err(StateFailure(format!("{node:?} ends with no step"))),
         };
         let named = match (start, &node) {
-            (Some(start), Node::Entry { path, .. } | Node::Fresh { path, .. } | Node::Sub { path, .. }) => {
-                Some(self.types.walk(start, path, |value| self.values.named(value))?)
-            }
+            (
+                Some(start),
+                Node::Entry { path, .. } | Node::Fresh { path, .. } | Node::Sub { path, .. },
+            ) => Some(
+                self.types
+                    .walk(start, path, |value| self.values.named(value))?,
+            ),
             _ => None,
         };
         let value = self.values.intern(node);
@@ -394,7 +429,9 @@ impl State<'_> {
             Node::Leaf { content, path } => self.asked(content, &joined_path(path, steps)),
             Node::OverCeiling(Unread::Leaf { content, path }) => {
                 let path = joined_path(path, steps);
-                Ok(self.values.intern(Node::OverCeiling(Unread::Leaf { content, path })))
+                Ok(self
+                    .values
+                    .intern(Node::OverCeiling(Unread::Leaf { content, path })))
             }
             Node::OverCeiling(Unread::Joined { join, arms }) if self.is_open(value) || !is_part => {
                 self.step_arms((value, steps.to_vec()), join, arms)
@@ -413,9 +450,13 @@ impl State<'_> {
             Node::Select { .. }
             | Node::Cond { .. }
             | Node::ReadBack { .. }
-            | Node::OverCeiling(Unread::Joined { .. } | Unread::Place(_) | Unread::Element { .. }) => {
+            | Node::OverCeiling(
+                Unread::Joined { .. } | Unread::Place(_) | Unread::Element { .. },
+            ) => {
                 let path = steps.to_vec();
-                Ok(self.values.intern(Node::OverCeiling(Unread::Below { value, path })))
+                Ok(self
+                    .values
+                    .intern(Node::OverCeiling(Unread::Below { value, path })))
             }
             _ => self.sub(value, steps.to_vec()),
         }
@@ -484,12 +525,9 @@ impl State<'_> {
             Some(Def::Parameter { block, slot }) => {
                 let mut contents = Vec::new();
                 for edge in self.graph.arms(block) {
-                    contents.push(
-                        *edge
-                            .arguments
-                            .get(slot)
-                            .ok_or_else(|| StateFailure(format!("a jump to block {block} lacks an argument")))?,
-                    );
+                    contents.push(*edge.arguments.get(slot).ok_or_else(|| {
+                        StateFailure(format!("a jump to block {block} lacks an argument"))
+                    })?);
                 }
                 if self.graph.is_header(block) {
                     return self.header_says(own, (content, block), &contents, path);
@@ -519,7 +557,10 @@ impl State<'_> {
                 };
                 if let Overlap::Meet { conditions, meet } = met {
                     // A write that never meets the path leaves it alone.
-                    if conditions.iter().any(|condition| never_holds(&self.values, condition)) {
+                    if conditions
+                        .iter()
+                        .any(|condition| never_holds(&self.values, condition))
+                    {
                         if let Some(previous) = self.graph.previous.get(&content).copied() {
                             return Ok(Said::Before(previous));
                         }
@@ -540,12 +581,18 @@ impl State<'_> {
                 }
             }
             IrInstruction::Analysis(
-                IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. },
+                IrAnalysisInstruction::Call { call, .. }
+                | IrAnalysisInstruction::ContextStart { call, .. },
             ) => {
                 has_parts = self.storage_row(call)?.is_some()
                     && matches!(
                         path.last(),
-                        None | Some(Step::Field(_) | Step::Payload { .. } | Step::Deref | Step::Range { .. })
+                        None | Some(
+                            Step::Field(_)
+                                | Step::Payload { .. }
+                                | Step::Deref
+                                | Step::Range { .. }
+                        )
                     );
             }
             _ => {}
@@ -561,8 +608,11 @@ impl State<'_> {
         if let Some(named) = self.place_named(content, path)? {
             self.values.note_named(value, named)?;
         }
-        let depends =
-            self.inputs(value).is_some() || matches!(self.node(value), Node::ReadBack { .. } | Node::OverCeiling(_));
+        let depends = self.inputs(value).is_some()
+            || matches!(
+                self.node(value),
+                Node::ReadBack { .. } | Node::OverCeiling(_)
+            );
         Ok(match self.node(value) {
             Node::Leaf { content: whole, .. } if *whole == content => Said::Whole,
             Node::Fresh { content: whole, .. } if *whole == content && has_parts => Said::Whole,
@@ -594,12 +644,16 @@ impl State<'_> {
                 names.push(self.asked(*entry, path)?);
             }
             match names.first() {
-                Some(first) if names.iter().all(|name| name == first) => return Ok(Said::Named(*first)),
+                Some(first) if names.iter().all(|name| name == first) => {
+                    return Ok(Said::Named(*first));
+                }
                 _ => names.iter().any(|name| self.is_open(*name)),
             }
         } else if let Some(writes) = self.loop_writes(block, root)? {
             let forms = self.read_forms(path)?;
-            forms.iter().any(|form| self.lies_above(root, form, &writes))
+            forms
+                .iter()
+                .any(|form| self.lies_above(root, form, &writes))
         } else {
             false
         };
@@ -645,7 +699,11 @@ impl State<'_> {
 
     /// The value at `path` below the join `value`, which stopped at the
     /// ceiling: what the join gives where each input is taken at that path.
-    pub(super) fn below_joined(&mut self, value: ValueId, path: &[Step]) -> Result<ValueId, StateFailure> {
+    pub(super) fn below_joined(
+        &mut self,
+        value: ValueId,
+        path: &[Step],
+    ) -> Result<ValueId, StateFailure> {
         let below = self.stepped(value, path)?;
         self.formed(below)
     }
@@ -671,7 +729,9 @@ impl State<'_> {
             _ => value,
         };
         match self.node(whole) {
-            Node::Select { join, .. } | Node::OverCeiling(Unread::Joined { join, .. }) => Some(*join),
+            Node::Select { join, .. } | Node::OverCeiling(Unread::Joined { join, .. }) => {
+                Some(*join)
+            }
             _ => None,
         }
     }
@@ -679,24 +739,39 @@ impl State<'_> {
     /// The value where the conditions of the one that gives `value` hold, and
     /// the value elsewhere, also where a part of it stopped at the ceiling;
     /// `None` where no condition gives it.
-    pub(crate) fn conditional_inputs(&mut self, value: ValueId) -> Result<Option<(ValueId, ValueId)>, StateFailure> {
-        if let Node::Cond { then, otherwise, .. } = self.node(value) {
+    pub(crate) fn conditional_inputs(
+        &mut self,
+        value: ValueId,
+    ) -> Result<Option<(ValueId, ValueId)>, StateFailure> {
+        if let Node::Cond {
+            then, otherwise, ..
+        } = self.node(value)
+        {
             return Ok(Some((*then, *otherwise)));
         }
         let Node::OverCeiling(Unread::Below { value, path }) = self.node(value) else {
             return Ok(None);
         };
-        let Node::Cond { then, otherwise, .. } = self.node(*value) else {
+        let Node::Cond {
+            then, otherwise, ..
+        } = self.node(*value)
+        else {
             return Ok(None);
         };
         let (then, otherwise, path) = (*then, *otherwise, path.clone());
-        Ok(Some((self.sub(then, path.clone())?, self.sub(otherwise, path)?)))
+        Ok(Some((
+            self.sub(then, path.clone())?,
+            self.sub(otherwise, path)?,
+        )))
     }
 
     /// The join that gives `value` and each of its inputs' values: also where
     /// it stopped at the ceiling, since what a join records of its inputs
     /// opens none of them [STATE-4]. `None` where no join gives it.
-    pub(crate) fn joined_inputs(&mut self, value: ValueId) -> Result<Option<(IrBlockId, Vec<ValueId>)>, StateFailure> {
+    pub(crate) fn joined_inputs(
+        &mut self,
+        value: ValueId,
+    ) -> Result<Option<(IrBlockId, Vec<ValueId>)>, StateFailure> {
         if let Node::Select { join, arms } = self.node(value) {
             return Ok(Some((*join, arms.clone())));
         }

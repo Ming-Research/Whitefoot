@@ -21,6 +21,18 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-29 Protect settling states through every atomic binding
+
+Rules: changed SHARE-2, OWN-1, PRE-2
+
+Summary: The owner chose operation-site refusal outside the declaring module, preserving reads through mutable handles (#2330). Consumption at such a path belongs to SHARE-2 alone. A last close can hand back an owned cancellation state. Observing true implies a prior firing and its ordering guarantee only for an initially false object, preserving general entry and creation (#2402).
+
+## 2026-12-29 Select quotient bounds in both instantiation rounds
+
+Rules: changed DER-1
+
+Summary: Each round uses the selector of each kind of fact. A comparison in a first-round instance or its opened definitions can select a second-round family bound. The owner chose this in #2359 so a nested quotient can use its inner bound, with the same two rounds and distinct-instance ceiling.
+
 ## 2026-12-27 Atomic guards may use the held states' invariants
 
 Rules: changed STATE-2

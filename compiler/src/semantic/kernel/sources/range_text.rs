@@ -11,7 +11,20 @@ use crate::diagnostic_repairs::{DESCRIBED_OPEN, described};
 use crate::semantic::kernel::relation::Meaning;
 
 /// The words of a relation that name nothing.
-const WORDS: &[&str] = &["forall", "in", "when", "is", "not", "band", "bor", "bxor", "bnot", "entry", "unchanged", "move"];
+const WORDS: &[&str] = &[
+    "forall",
+    "in",
+    "when",
+    "is",
+    "not",
+    "band",
+    "bor",
+    "bxor",
+    "bnot",
+    "entry",
+    "unchanged",
+    "move",
+];
 
 /// The bytes a definition's expansion is written out to: a longer one, and
 /// one that uses a longer one, is named instead.
@@ -26,7 +39,9 @@ fn character_literal(text: &str) -> Option<usize> {
         Some(escape) => 1 + escape.chars().next()?.len_utf8(),
         None => item.chars().next()?.len_utf8(),
     };
-    let suffix = item[length..].strip_prefix('\'').filter(|suffix| suffix.starts_with('_'))?;
+    let suffix = item[length..]
+        .strip_prefix('\'')
+        .filter(|suffix| suffix.starts_with('_'))?;
     let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
     Some(text.len() - suffix.trim_start_matches(word).len())
 }
@@ -91,7 +106,11 @@ fn names(text: &str) -> Vec<Name<'_>> {
                     && !after.starts_with("::")
                     && !WORDS.contains(&named)
                 {
-                    found.push(Name { start, end: at, text: named });
+                    found.push(Name {
+                        start,
+                        end: at,
+                        text: named,
+                    });
                 }
                 continue;
             }
@@ -153,19 +172,28 @@ pub(super) fn range_terms(text: &str) -> bool {
 
 /// The variables the range clause `text` binds.
 pub(super) fn bound_names(text: &str) -> Vec<&str> {
-    let bound = names(text).into_iter().filter(|name| text[name.end..].starts_with(" in "));
+    let bound = names(text)
+        .into_iter()
+        .filter(|name| text[name.end..].starts_with(" in "));
     bound.map(|name| name.text).collect()
 }
 
 /// The names `text` reads that its own binders do not bind.
 pub(in crate::semantic::kernel) fn free_names(text: &str) -> Vec<&str> {
     let bound = bound_names(text);
-    names(text).into_iter().map(|name| name.text).filter(|name| !bound.contains(name)).collect()
+    names(text)
+        .into_iter()
+        .map(|name| name.text)
+        .filter(|name| !bound.contains(name))
+        .collect()
 }
 
 /// The name of the range clause `text`.
 pub(super) fn clause_name(text: &str) -> Option<&str> {
-    text.trim_start().strip_prefix("forall ")?.split_once('(').map(|(name, _)| name.trim())
+    text.trim_start()
+        .strip_prefix("forall ")?
+        .split_once('(')
+        .map(|(name, _)| name.trim())
 }
 
 /// The parts of `text` between its separators `separator` outside every
@@ -182,7 +210,12 @@ fn parts<'t>(text: &'t str, separator: &str) -> Vec<&'t str> {
             _ if quoted => {}
             "(" | "[" | "{" | "\u{2039}" => depth += 1,
             "<" if previous == ":" => depth += 1,
-            ">" if previous != " " && depth > 0 && text[..at].rfind("::<").is_some_and(|open| !text[open..at].contains('>')) => {
+            ">" if previous != " "
+                && depth > 0
+                && text[..at]
+                    .rfind("::<")
+                    .is_some_and(|open| !text[open..at].contains('>')) =>
+            {
                 depth -= 1;
             }
             ")" | "]" | "}" | "\u{203a}" => depth = depth.saturating_sub(1),
@@ -215,7 +248,11 @@ pub(in crate::semantic::kernel) fn arguments(call: &str) -> Option<Vec<(&str, &s
     }
     parts(list, ",")
         .into_iter()
-        .map(|argument| argument.split_once(':').map(|(label, text)| (label.trim(), text.trim())))
+        .map(|argument| {
+            argument
+                .split_once(':')
+                .map(|(label, text)| (label.trim(), text.trim()))
+        })
         .collect()
 }
 
@@ -246,7 +283,8 @@ fn parts_open(inside: &str) -> Option<usize> {
 
 /// Whether a selection can be written after `text`: it is a path.
 pub(in crate::semantic::kernel) fn is_path(text: &str) -> bool {
-    text.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_') && !text.contains([' ', '(', '{', '"'])
+    text.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
+        && !text.contains([' ', '(', '{', '"'])
 }
 
 /// `text`, a relation written in a loop's header, with `element` written
@@ -269,8 +307,14 @@ pub(in crate::semantic::kernel) fn at_call(
         Meaning::Constant(Some(text)) => Some(text.as_str()),
         _ => None,
     });
-    let written = arguments.iter().map(|&(_, argument)| argument).chain(constants);
-    let taken = written.flat_map(names).map(|name| name.text).collect::<Vec<_>>();
+    let written = arguments
+        .iter()
+        .map(|&(_, argument)| argument)
+        .chain(constants);
+    let taken = written
+        .flat_map(names)
+        .map(|name| name.text)
+        .collect::<Vec<_>>();
     let renamed = bound_names(text)
         .into_iter()
         .filter(|bound| taken.contains(bound))
@@ -305,7 +349,10 @@ pub(in crate::semantic::kernel) fn over_fields<'o>(
     operand: &dyn Fn(&str) -> Option<&'o str>,
 ) -> Option<String> {
     let word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
-    let used = names(text).into_iter().map(|name| name.text).collect::<Vec<_>>();
+    let used = names(text)
+        .into_iter()
+        .map(|name| name.text)
+        .collect::<Vec<_>>();
     // Each field gets a name of its own in place of the binder's selection.
     let mut fields: Vec<(String, &str)> = Vec::new();
     let mut flat = String::with_capacity(text.len());
@@ -326,7 +373,10 @@ pub(in crate::semantic::kernel) fn over_fields<'o>(
         fields.push((fresh, given));
     }
     flat.push_str(&text[from..]);
-    let arguments = fields.iter().map(|(name, given)| (name.as_str(), *given)).collect::<Vec<_>>();
+    let arguments = fields
+        .iter()
+        .map(|(name, given)| (name.as_str(), *given))
+        .collect::<Vec<_>>();
     Some(at_call(&flat, meanings, &arguments).0)
 }
 
@@ -379,9 +429,15 @@ impl<'t> Substitution<'t> {
             // parentheses there.
             let before = &text[..name.start];
             let alone = before.ends_with('[') && rest.starts_with(']')
-                || before.ends_with(['(', ' ']) && before.trim_end().ends_with(['(', ',']) && rest.starts_with([',', ')']);
+                || before.ends_with(['(', ' '])
+                    && before.trim_end().ends_with(['(', ','])
+                    && rest.starts_with([',', ')']);
             let factor = |value: String| {
-                if alone { value } else { super::payloads::grouped(value) }
+                if alone {
+                    value
+                } else {
+                    super::payloads::grouped(value)
+                }
             };
             let value = if let Some((_, argument)) =
                 arguments.iter().find(|(label, _)| *label == name.text)
@@ -399,16 +455,23 @@ impl<'t> Substitution<'t> {
                             None => place.to_owned(),
                             Some((from, (low, high))) => {
                                 let below = &text[end..];
-                                let element = below.strip_prefix('[').and_then(|inside| Some(&inside[..closing(inside)?]));
+                                let element = below
+                                    .strip_prefix('[')
+                                    .and_then(|inside| Some(&inside[..closing(inside)?]));
                                 if below.starts_with(".len") && !below[4..].starts_with(is_word) {
                                     end += 4;
                                     factor(if low == "0_u64" {
                                         high.to_owned()
                                     } else {
-                                        let (high, low) = (high.to_owned(), super::payloads::grouped(low.to_owned()));
+                                        let (high, low) = (
+                                            high.to_owned(),
+                                            super::payloads::grouped(low.to_owned()),
+                                        );
                                         format!("{high} - {low}")
                                     })
-                                } else if let Some(offset) = element.filter(|offset| !offset.contains("..")) {
+                                } else if let Some(offset) =
+                                    element.filter(|offset| !offset.contains(".."))
+                                {
                                     end += offset.len() + 2;
                                     let (offset, long) = self.substituted(offset);
                                     past |= long;
@@ -416,7 +479,11 @@ impl<'t> Substitution<'t> {
                                         format!("{from}[{offset}]")
                                     } else {
                                         let grouped = super::payloads::grouped;
-                                        format!("{from}[{} + {}]", grouped(low.to_owned()), grouped(offset))
+                                        format!(
+                                            "{from}[{} + {}]",
+                                            grouped(low.to_owned()),
+                                            grouped(offset)
+                                        )
                                     }
                                 } else {
                                     described(&format!("the slice {place}"))
@@ -619,13 +686,19 @@ fn is_word(character: char) -> bool {
 pub(super) fn conclusion(clause: &str, ordinal: usize, count: usize) -> Option<String> {
     let [_, conclusions] = parts(clause, ":").try_into().ok()?;
     let conclusions = parts(conclusions, ",");
-    (conclusions.len() == count).then(|| conclusions.get(ordinal).map(|text| (*text).to_owned())).flatten()
+    (conclusions.len() == count)
+        .then(|| conclusions.get(ordinal).map(|text| (*text).to_owned()))
+        .flatten()
 }
 
 /// The place before `subscript` in the place `whole`, which writes `later`
 /// subscripts after it; `None` where `whole` is no one place, so that what
 /// stands before the subscript may be part of another expression.
-pub(super) fn subscripted_base<'t>(whole: &'t str, subscript: &str, later: usize) -> Option<&'t str> {
+pub(super) fn subscripted_base<'t>(
+    whole: &'t str,
+    subscript: &str,
+    later: usize,
+) -> Option<&'t str> {
     let whole = whole.strip_prefix('&').unwrap_or(whole);
     // Where each outermost subscript starts and ends.
     let (mut depth, mut start, mut subscripts) = (0_usize, 0, Vec::new());
@@ -644,7 +717,9 @@ pub(super) fn subscripted_base<'t>(whole: &'t str, subscript: &str, later: usize
                 }
             }
             _ if depth > 0 => {}
-            _ if symbol.chars().all(|part| part.is_alphanumeric() || matches!(part, '_' | '.' | '^')) => {}
+            _ if symbol
+                .chars()
+                .all(|part| part.is_alphanumeric() || matches!(part, '_' | '.' | '^')) => {}
             _ => return None,
         }
     }
@@ -655,7 +730,9 @@ pub(super) fn subscripted_base<'t>(whole: &'t str, subscript: &str, later: usize
 
 #[cfg(test)]
 mod tests {
-    use super::{Meaning, arguments, at_entry, conclusion, free_names, over_fields, subscripted_base};
+    use super::{
+        Meaning, arguments, at_entry, conclusion, free_names, over_fields, subscripted_base,
+    };
 
     fn at_call(text: &str, meanings: &[(String, Meaning)], call: &str) -> String {
         super::at_call(
@@ -737,12 +814,23 @@ mod tests {
         let meanings = [("n".to_owned(), Meaning::Constant(Some("m".to_owned())))];
         let at = |text: &str, construct: &str| {
             let operands = arguments(construct).expect("the operands are read");
-            let operand = |field: &str| operands.iter().find(|(label, _)| *label == field).map(|(_, text)| *text);
+            let operand = |field: &str| {
+                operands
+                    .iter()
+                    .find(|(label, _)| *label == field)
+                    .map(|(_, text)| *text)
+            };
             over_fields(text, &meanings, "it", &operand)
         };
         let same = "it.first == it.second";
-        assert_eq!(at(same, "Same<u8>(first: x, second: 1_u8)").as_deref(), Some("x == 1_u8"));
-        assert_eq!(at("it.part.value <= n", "Within(part: move p)").as_deref(), Some("p.value <= m"));
+        assert_eq!(
+            at(same, "Same<u8>(first: x, second: 1_u8)").as_deref(),
+            Some("x == 1_u8")
+        );
+        assert_eq!(
+            at("it.part.value <= n", "Within(part: move p)").as_deref(),
+            Some("p.value <= m")
+        );
         assert_eq!(at("it == it", "Same<Bool>(first: x, second: y)"), None);
         let range = "forall low(k in 0_u64..n): it^.cells[k] <= it^.top";
         assert_eq!(
@@ -776,7 +864,11 @@ mod tests {
             "forall small(k in 0_u64..end): v[k] < n"
         );
         assert_eq!(
-            at_call("value^[k + 1_u64].len < value^.length", &[], "need(value: &w^.rows[a..b], k: a - b)"),
+            at_call(
+                "value^[k + 1_u64].len < value^.length",
+                &[],
+                "need(value: &w^.rows[a..b], k: a - b)"
+            ),
             "w^.rows[a + ((a - b) + 1_u64)].len < \u{2039}the slice w^.rows[a..b]\u{203a}.length"
         );
     }
@@ -784,7 +876,11 @@ mod tests {
     #[test]
     fn a_bound_variable_keeps_clear_of_the_arguments() {
         assert_eq!(
-            at_call("forall small(k in 0_u64..n): value^[k] < n", &[], "need(value: &v[k], n: k)"),
+            at_call(
+                "forall small(k in 0_u64..n): value^[k] < n",
+                &[],
+                "need(value: &v[k], n: k)"
+            ),
             "forall small(k_inner in 0_u64..k): v[k][k_inner] < k"
         );
     }
@@ -813,24 +909,58 @@ mod tests {
     #[test]
     fn a_character_literal_is_one_symbol() {
         for literal in [
-            "','_u8", "')'_u8", "'('_u8", "'>'_u8", "'<'_u8", "']'_u8", "'['_u8", "':'_u8", "' '_u8", "'\"'_u8",
-            r"'\''_u8", r"'\\'_u8", r"'\u{e9}'_u32",
+            "','_u8",
+            "')'_u8",
+            "'('_u8",
+            "'>'_u8",
+            "'<'_u8",
+            "']'_u8",
+            "'['_u8",
+            "':'_u8",
+            "' '_u8",
+            "'\"'_u8",
+            r"'\''_u8",
+            r"'\\'_u8",
+            r"'\u{e9}'_u32",
         ] {
-            assert_eq!(arguments(&format!("need(c: {literal}, n: t)")), Some(vec![("c", literal), ("n", "t")]));
-            assert_eq!(arguments(&format!("need(n: t, c: {literal})")), Some(vec![("n", "t"), ("c", literal)]));
-            assert_eq!(arguments(&format!("need(c: {literal}, d: {literal})")), Some(vec![("c", literal), ("d", literal)]));
+            assert_eq!(
+                arguments(&format!("need(c: {literal}, n: t)")),
+                Some(vec![("c", literal), ("n", "t")])
+            );
+            assert_eq!(
+                arguments(&format!("need(n: t, c: {literal})")),
+                Some(vec![("n", "t"), ("c", literal)])
+            );
+            assert_eq!(
+                arguments(&format!("need(c: {literal}, d: {literal})")),
+                Some(vec![("c", literal), ("d", literal)])
+            );
         }
         assert_eq!(
-            at_call("forall valid(j in 0_u64..n): r^[j] < 'n'_u8, a <= '\\''_u8", &[], "need(r: &rows, n: t, a: 'j'_u8)"),
+            at_call(
+                "forall valid(j in 0_u64..n): r^[j] < 'n'_u8, a <= '\\''_u8",
+                &[],
+                "need(r: &rows, n: t, a: 'j'_u8)"
+            ),
             "forall valid(j in 0_u64..t): rows[j] < 'n'_u8, 'j'_u8 <= '\\''_u8"
         );
-        assert_eq!(conclusion("forall c(j in 0_u64..n): r[j] != ','_u8, r[j] != ':'_u8", 1, 2).as_deref(), Some("r[j] != ':'_u8"));
+        assert_eq!(
+            conclusion(
+                "forall c(j in 0_u64..n): r[j] != ','_u8, r[j] != ':'_u8",
+                1,
+                2
+            )
+            .as_deref(),
+            Some("r[j] != ':'_u8")
+        );
     }
 
     #[test]
     fn a_member_a_label_and_a_variant_are_no_names() {
         assert_eq!(
-            free_names("forall ends(j in 0_u64..steps^.len) when steps^[j] is Halt: top(value: steps^[j].next) <= limit"),
+            free_names(
+                "forall ends(j in 0_u64..steps^.len) when steps^[j] is Halt: top(value: steps^[j].next) <= limit"
+            ),
             ["steps", "steps", "steps", "limit"]
         );
     }
@@ -839,7 +969,10 @@ mod tests {
     fn a_conclusion_is_found_past_the_guards() {
         let clause = "forall both(a in 0_u64..n, b in a..n) when a != b, x[a] is Some: x[a] < y[b], min::<u64>(left: a, right: b) == 0_u64";
         assert_eq!(conclusion(clause, 0, 2).as_deref(), Some("x[a] < y[b]"));
-        assert_eq!(conclusion(clause, 1, 2).as_deref(), Some("min::<u64>(left: a, right: b) == 0_u64"));
+        assert_eq!(
+            conclusion(clause, 1, 2).as_deref(),
+            Some("min::<u64>(left: a, right: b) == 0_u64")
+        );
         assert_eq!(conclusion(clause, 0, 3), None);
     }
 

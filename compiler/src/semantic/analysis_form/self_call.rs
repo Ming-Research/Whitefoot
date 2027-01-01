@@ -12,14 +12,16 @@ use super::super::SemanticCompilerFailure;
 use super::super::calls::EntailmentCallee;
 use super::super::kernel::derive::Shortcuts;
 use super::super::kernel::sources::contracts::ContractTable;
-use super::super::kernel::sources::{self, Sources};
 use super::super::kernel::sources::contradiction::{self, Judged};
+use super::super::kernel::sources::{self, Sources};
 use super::super::model::{
-    CheckedConstant, CheckedExpression, CheckedFunction, CheckedNominal, CheckedStatement, CheckedType, CheckedValue,
-    DerivedConst, FunctionId,
+    CheckedConstant, CheckedExpression, CheckedFunction, CheckedNominal, CheckedStatement,
+    CheckedType, CheckedValue, DerivedConst, FunctionId,
 };
 use super::super::places::{PlaceSets, Places, ResolvedPlace};
-use super::{AnalysisInputs, GenericNames, FormStop, SourceNames, Taken, build, validated, within_limit};
+use super::{
+    AnalysisInputs, FormStop, GenericNames, SourceNames, Taken, build, validated, within_limit,
+};
 use crate::ir::IrFunction;
 use crate::{DeclarationId, NodePath};
 
@@ -69,7 +71,13 @@ pub(crate) fn empty_form(
             value: CheckedExpression::Constant(CheckedValue::Unit),
             drops: Vec::new(),
         }]),
-        ..CheckedFunction::declared(ALONE, declaration, crate::ModuleId::BUNDLE_ROOT, "", CheckedType::Unit)
+        ..CheckedFunction::declared(
+            ALONE,
+            declaration,
+            crate::ModuleId::BUNDLE_ROOT,
+            "",
+            CheckedType::Unit,
+        )
     };
     unnamed(inputs, |inputs| {
         let form = build(&function, inputs)?;
@@ -83,7 +91,11 @@ pub(crate) const ALONE: FunctionId = FunctionId(0);
 
 /// The callee rows an [`empty_form`] is built with: its own.
 pub(crate) fn alone() -> [EntailmentCallee; 1] {
-    [EntailmentCallee::from_signature(std::iter::empty(), &[], None)]
+    [EntailmentCallee::from_signature(
+        std::iter::empty(),
+        &[],
+        None,
+    )]
 }
 
 /// `judge` with `inputs` and no names: a judgment that spells nothing and
@@ -121,12 +133,16 @@ pub(crate) fn judge_entry(
     inputs: &AnalysisInputs<'_>,
 ) -> Result<Sources, FormStop> {
     let mut calling = calling(function, function.id, declaration);
-    calling.requirements.retain(|requirement| requirement.subject.is_some());
+    calling
+        .requirements
+        .retain(|requirement| requirement.subject.is_some());
     let form = build(&calling, inputs)?;
     validated(&calling, &form)?;
     within_limit(&calling, &form, inputs)?;
     let judged = sources::judged(&calling, &form, inputs, Shortcuts::On, super::VACUITY);
-    judged.map(|(sources, _)| sources).map_err(|why| FormStop::State(SemanticCompilerFailure::state(calling.id, why)))
+    judged
+        .map(|(sources, _)| sources)
+        .map_err(|why| FormStop::State(SemanticCompilerFailure::state(calling.id, why)))
 }
 
 /// The fact sources of `formal`, a function parameter's declaration, over the
@@ -144,7 +160,9 @@ pub(crate) fn judge_supplied(
     validated(&calling, &form)?;
     within_limit(&calling, &form, inputs)?;
     let judged = sources::judged(&calling, &form, inputs, Shortcuts::On, super::VACUITY);
-    judged.map(|(sources, _)| sources).map_err(|why| FormStop::State(SemanticCompilerFailure::state(calling.id, why)))
+    judged
+        .map(|(sources, _)| sources)
+        .map_err(|why| FormStop::State(SemanticCompilerFailure::state(calling.id, why)))
 }
 
 /// `function` with that body, whose call at `site` is of `called`, and no
@@ -167,7 +185,11 @@ fn calling(function: &CheckedFunction, called: FunctionId, site: &NodePath) -> C
         formal_effects: None,
         formal_contract: None,
         call: site.clone(),
-        argument_nodes: function.parameters.iter().map(|parameter| parameter.node_path.clone()).collect(),
+        argument_nodes: function
+            .parameters
+            .iter()
+            .map(|parameter| parameter.node_path.clone())
+            .collect(),
         arguments: function
             .parameters
             .iter()
@@ -196,6 +218,12 @@ fn calling(function: &CheckedFunction, called: FunctionId, site: &NodePath) -> C
         }]),
         reference_origins,
         place_sets: sets,
-        ..CheckedFunction::declared(function.id, function.declaration, function.module, &function.name, function.result)
+        ..CheckedFunction::declared(
+            function.id,
+            function.declaration,
+            function.module,
+            &function.name,
+            function.result,
+        )
     }
 }

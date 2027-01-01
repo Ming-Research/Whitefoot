@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Recompute the Linux columns of .github/time-budgets.txt from recorded runs.
 
-The rule is the one AGENTS.md "Checks" states: for each stage and CPU class,
+The rule is the one the head of .github/time-budgets.txt states: for each stage and CPU class,
 the budget is 1.1 times the maximum of its most recent recorded runs (at least
 20), plus that maximum's distance above the median of those runs, rounded up
 to 5 s, with a 10 s floor. This tool applies it to the stage times

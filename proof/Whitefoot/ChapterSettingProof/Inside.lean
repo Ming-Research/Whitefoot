@@ -248,6 +248,8 @@ theorem linked_measures (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chap
     intro r hr
     simp only [measureNat] at hn
     simp only [measureLink] at hr
+    split at hr
+    case isFalse => cases hr
     cases cell : I.measureCell (.owned t) m with
     | none => rw [cell] at hn; cases hn
     | some a =>

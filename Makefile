@@ -173,7 +173,7 @@ static _check-static:
 		else "$$@" || failed="$$failed $$label"; fi; \
 	}; \
 	$(SELECT_REVIEW_BASE_SH) || base=; \
-	for stage in $(STATIC_STAGES) $(if $(filter _check-static,$@),conformance performance-instrument); do \
+	for stage in $(STATIC_STAGES) $(if $(filter _check-static,$@),conformance performance-instrument rust-format); do \
 		run_stage "$$stage" $(CHECK_RUN) "$$stage" $(MAKE) --no-print-directory "$$stage" REVIEW_BASE="$$base" STATIC_BASE_SELECTED=1; \
 	done; \
 	if [ "$@" = _check-static ]; then \
@@ -181,6 +181,10 @@ static _check-static:
 	fi; \
 	for job in $$pending; do wait "$${job%%:*}" || failed="$$failed $${job#*:}"; done; \
 	if [ -n "$$failed" ]; then echo "Failed stages:$$failed" >&2; exit 1; fi
+
+.PHONY: rust-format
+rust-format:
+	@$(MAKE) -C compiler format
 
 # The checks that compare the branch with main read one base: the merge base of
 # origin/main and HEAD, chosen by .github/merge-base.sh the same way locally and
@@ -242,6 +246,7 @@ _repository-checks:
 
 _repository-cache:
 	@bash .github/test-measure-build-cache.sh
+	@bash .github/test-candidate-rust.sh
 
 _repository-locks:
 	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
@@ -383,9 +388,7 @@ safety-claims:
 # over the limit, so the list stays current: a split file leaves it in the
 # change that splits it. Only `compiler/src/*.rs` is checked: the C runtime
 # units, such as the completion bridge, and Rust files elsewhere, such as
-# compiler/tests/, are not. The limit sits above every checked source except
-# the two entailment files, each thousands of lines past it, so it asks for no
-# items the evidence does not already call for; lower it once those are split.
+# compiler/tests/, are not.
 SOURCE_LINE_LIMIT ?= 4000
 SOURCE_SIZE_LIST ?= .github/oversized-sources.txt
 source-size:

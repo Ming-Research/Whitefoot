@@ -43,7 +43,7 @@ theorem first_slot_apart {R : Reader} {src : SourceProgram} {m : Machine SourceP
   · obtain ⟨_, _, eq⟩ := slot
     rw [eq]
     exact first_key _ _
-  rcases want.kind slot with bind | ⟨y, eq⟩ | ⟨_, _, _, eq⟩
+  rcases want.kind slot with bind | ⟨y, _, eq⟩ | ⟨_, _, _, eq⟩
   · rcases binding_root reads h.mem bind with param | ⟨_, _, eq, _⟩
     · intro same
       apply param_char reads h.mem param (c := '#') (by decide)
@@ -130,7 +130,7 @@ private theorem list_slots {R : Reader} {src : SourceProgram} (reads : R.Reads s
   · rcases List.mem_append.1 early with read | returned
     · have empty : ∀ p : Place, p.root ≠ .binding act (hiddenName "result" pos) →
           y ∉ (if p = Place.binding act (hiddenName "result" pos) then
-            [(hiddenName "result" pos, s!"{pos}.0 result", (none : Option Nat))] else []) := by
+            [(hiddenName "result" pos, s!"{pos}.0 result", (none : Option (Nat × Nat)))] else []) := by
         intro p ne
         rw [ite_eq_right (fun eq => ne (congrArg Place.root eq))]
         exact List.not_mem_nil
@@ -198,6 +198,10 @@ theorem sharing_list {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
     (object : objectOf (R.params src) (R.source src) e = some (op, args)) :
     SharingRow R src env m prior s f strand := by
   have reach := newest_reached so.execution
+  by_cases ordinary : (R.code src).preparationNames f.point = none
+  case neg =>
+    obtain ⟨names, role⟩ := Option.ne_none_iff_exists'.mp ordinary
+    exact sharing_prepares h free reach H (H.preparing names role).2
   rcases H.shape with row | ⟨_, prep⟩ | ⟨header, _⟩
   rotate_left
   · exact sharing_prepares h free reach H prep
@@ -221,7 +225,7 @@ theorem sharing_list {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
   have making : Making R src f strand fn pi rd (s0.stmt.tokens.length * 4 + 8) id ak op
       s!"{f.point.pos}.{f.point.phase} {"argument"}" x key acts ty (Place.binding f.readAct "#list0")
       ((f.point.pos, 22), []) [] [(key, "#list0")] [] := by
-    refine ⟨?_, ?_, argued, .plain, gives, handle_typed h.laws handles, ?_, plain_nil,
+    refine ⟨ordinary, ?_, ?_, argued, .plain, gives, handle_typed h.laws handles, ?_, plain_nil,
       { own := fun _ mem => nomatch mem
         spends := fun _ mem => nomatch mem }⟩
     · rw [stmt, rowReads, H.stands]

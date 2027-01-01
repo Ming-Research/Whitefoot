@@ -4,7 +4,6 @@ public import Whitefoot.OwnProofs.Joins
 public import Whitefoot.OpProof.WindowFacts
 public import Whitefoot.Sparse
 public import Whitefoot.OwnProofs.RowComparison
-public import Whitefoot.OwnProofs.RowSteps
 public import Whitefoot.ConcurrencyProof.FrameStep
 
 /-!
@@ -851,7 +850,7 @@ section
 variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
-private theorem kept_positions {strand origin : StrandId} {a : Access} {w : RowSelection Ty}
+theorem kept_positions {strand origin : StrandId} {a : Access} {w : RowSelection Ty}
     (keep : keepsPathTests strand origin a w = true) (wr : a.kind ≠ .read) :
     (∀ p ∈ w.targets, a.place.covers p = true → p.path.length ≤ a.place.path.length) ∧
     (∀ b ∈ w.held.base, a.place.covers b = false) := by

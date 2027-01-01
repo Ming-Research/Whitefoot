@@ -4,12 +4,12 @@
 //! find it.
 
 use super::{Output, Representation, RewriteFailure, State};
-use crate::lowering::rewrite::storage::Storage;
 use crate::lowering::builder::field_maps;
+use crate::lowering::rewrite::storage::Storage;
 use crate::{
-    IrAddressed, IrAnalysisInstruction, IrAtomicStep, IrDrop, IrDropSubject, IrFunction, IrInstruction,
-    IrNominalKind, IrOperation, IrOwnAccess, IrPlace, IrPlaceStep, IrRecord, IrRecordKind, IrRegionId,
-    IrRegionKind, IrStep, IrTableTake, IrTerminator, IrType, IrValueId,
+    IrAddressed, IrAnalysisInstruction, IrAtomicStep, IrDrop, IrDropSubject, IrFunction,
+    IrInstruction, IrNominalKind, IrOperation, IrOwnAccess, IrPlace, IrPlaceStep, IrRecord,
+    IrRecordKind, IrRegionId, IrRegionKind, IrStep, IrTableTake, IrTerminator, IrType, IrValueId,
 };
 
 /// The access that lets the runtime remove nothing.
@@ -46,7 +46,11 @@ impl Representation<'_, '_> {
     /// where a named reference takes the entry's address when `keep`: the
     /// addresses the statement gave its calls before may still be in use,
     /// and a named reference may be valid where the checker says so.
-    pub(super) fn own_access(&self, statement: IrRegionId, keep: bool) -> Result<IrOwnAccess, RewriteFailure> {
+    pub(super) fn own_access(
+        &self,
+        statement: IrRegionId,
+        keep: bool,
+    ) -> Result<IrOwnAccess, RewriteFailure> {
         let named = match self.function.analysis.regions[statement.index()].node {
             Some(node) => {
                 let path = self.node(node)?;
@@ -68,7 +72,12 @@ impl Representation<'_, '_> {
 
     /// Whether `result`, borrowed in `block` by the match `region`, is what
     /// the match selects an arm by.
-    pub(super) fn matches_borrow(&self, block: usize, region: IrRegionId, result: IrValueId) -> bool {
+    pub(super) fn matches_borrow(
+        &self,
+        block: usize,
+        region: IrRegionId,
+        result: IrValueId,
+    ) -> bool {
         matches!(
             self.function.analysis.regions[region.index()].kind,
             IrRegionKind::Branch | IrRegionKind::Initializer(_)
@@ -96,7 +105,11 @@ impl Representation<'_, '_> {
 
     /// Whether `result`, read from `place`, moves maps out of a place that
     /// keeps them.
-    pub(super) fn reads_out_maps(&self, result: IrValueId, place: &IrPlace) -> Result<bool, RewriteFailure> {
+    pub(super) fn reads_out_maps(
+        &self,
+        result: IrValueId,
+        place: &IrPlace,
+    ) -> Result<bool, RewriteFailure> {
         self.keeps_maps(place, self.value_type(result)?)
     }
 
@@ -243,15 +256,22 @@ impl Representation<'_, '_> {
                     index: self.records,
                     kind: IrRecordKind::Cleared,
                 };
-                self.records = self.records.checked_add(1).ok_or(RewriteFailure::malformed())?;
+                self.records = self
+                    .records
+                    .checked_add(1)
+                    .ok_or(RewriteFailure::malformed())?;
                 self.cleared.insert(statement, record);
                 record
             }
         };
         let (before, after) = match &step {
             IrAtomicStep::Begin => (None, Some(IrOperation::StatementOpen { record })),
-            IrAtomicStep::Take { first: true, .. } => (None, Some(IrOperation::StatementBegin { record })),
-            IrAtomicStep::Watch { record: None, .. } => (Some(IrOperation::StatementEnd { record }), None),
+            IrAtomicStep::Take { first: true, .. } => {
+                (None, Some(IrOperation::StatementBegin { record }))
+            }
+            IrAtomicStep::Watch { record: None, .. } => {
+                (Some(IrOperation::StatementEnd { record }), None)
+            }
             IrAtomicStep::End => (None, Some(IrOperation::StatementEnd { record })),
             _ => (None, None),
         };

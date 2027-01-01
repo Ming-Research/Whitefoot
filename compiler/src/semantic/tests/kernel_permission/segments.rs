@@ -8,14 +8,36 @@ use super::{concrete, grants, kind, only_loop, report};
 fn a_segment_reference_reads_the_length_it_captures() {
     let functions = concrete(FUNCTIONS);
     let pairs = [
-        ("replaced_before_all", "swap(first: &s, second: &t)", "let run = &s.inner.all", false),
-        ("replaced_after_one", "let run = &s.inner[0_u64]", "swap(first: &s, second: &t)", false),
-        ("written_before_all", "fill(item: 4_u64", "let run = &s.inner.all", true),
-        ("written_before_another", "fill(item: 4_u64", "let run = &s.inner[1_u64]", true),
+        (
+            "replaced_before_all",
+            "swap(first: &s, second: &t)",
+            "let run = &s.inner.all",
+            false,
+        ),
+        (
+            "replaced_after_one",
+            "let run = &s.inner[0_u64]",
+            "swap(first: &s, second: &t)",
+            false,
+        ),
+        (
+            "written_before_all",
+            "fill(item: 4_u64",
+            "let run = &s.inner.all",
+            true,
+        ),
+        (
+            "written_before_another",
+            "fill(item: 4_u64",
+            "let run = &s.inner[1_u64]",
+            true,
+        ),
     ];
     let wrong = pairs
         .into_iter()
-        .filter(|(name, first, second, granted)| grants(&functions, name, first, second) != *granted)
+        .filter(|(name, first, second, granted)| {
+            grants(&functions, name, first, second) != *granted
+        })
         .map(|(name, ..)| format!("{name}: {}", report(&functions, name)))
         .collect::<Vec<_>>();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -25,7 +47,12 @@ fn a_segment_reference_reads_the_length_it_captures() {
 #[test]
 fn a_loop_forming_and_filling_its_own_segment_keeps_its_permission() {
     let functions = concrete(FUNCTIONS);
-    assert_eq!(kind(&only_loop(&functions, "each_its_own").verdict), "granted", "{}", report(&functions, "each_its_own"));
+    assert_eq!(
+        kind(&only_loop(&functions, "each_its_own").verdict),
+        "granted",
+        "{}",
+        report(&functions, "each_its_own")
+    );
 }
 
 /// The corner pairs and loops the active permission's test judges too.
@@ -33,11 +60,32 @@ fn a_loop_forming_and_filling_its_own_segment_keeps_its_permission() {
 fn the_corners_of_a_segments_length_read_are_judged_alike() {
     let functions = concrete(corners::FUNCTIONS);
     let pairs = corners::PAIRS.map(|(name, first, second, _)| {
-        (name, first, second, grants(&functions, name, &format!("{first}("), &format!("{second}(")))
+        (
+            name,
+            first,
+            second,
+            grants(
+                &functions,
+                name,
+                &format!("{first}("),
+                &format!("{second}("),
+            ),
+        )
     });
-    let loops = corners::LOOPS.map(|(name, _)| (name, kind(&only_loop(&functions, name).verdict) == "granted"));
-    let reports = corners::LOOPS.map(|(name, _)| report(&functions, name)).join("\n");
-    assert_eq!((pairs, loops), (corners::PAIRS, corners::LOOPS), "{reports}");
+    let loops = corners::LOOPS.map(|(name, _)| {
+        (
+            name,
+            kind(&only_loop(&functions, name).verdict) == "granted",
+        )
+    });
+    let reports = corners::LOOPS
+        .map(|(name, _)| report(&functions, name))
+        .join("\n");
+    assert_eq!(
+        (pairs, loops),
+        (corners::PAIRS, corners::LOOPS),
+        "{reports}"
+    );
 }
 
 /// Rows below which a loop forms references or reads lengths.
@@ -82,25 +130,95 @@ fn a_certificate_compares_the_length_a_formation_reads() {
     let replace = "    if e < out^.len {\n      set out^[e] = row();\n    }\n";
     let stamp = "    if e < out^.len {\n      set out^[e].stamp = k;\n    }\n";
     let joined = |read: &str| {
-        format!("    if 1_u64 < out^.len {{\n      let r = &out^[0_u64];\n      if left {{\n        set r = &out^[1_u64];\n      }}\n      {read}\n    }}\n{replace}")
+        format!(
+            "    if 1_u64 < out^.len {{\n      let r = &out^[0_u64];\n      if left {{\n        set r = &out^[1_u64];\n      }}\n      {read}\n    }}\n{replace}"
+        )
     };
     let paged_base = |read: &str| {
-        format!("    let page = &out^.pages[0_u64];\n    if 0_u64 < page^.len {{\n      {read}\n    }}\n{replace}")
+        format!(
+            "    let page = &out^.pages[0_u64];\n    if 0_u64 < page^.len {{\n      {read}\n    }}\n{replace}"
+        )
     };
     let first = "  requires 0_u64 < out^.len;\n";
     let one = format!("{first}  requires 0_u64 < out^[0_u64].cells.inner.len;\n");
     let page = format!("{first}  requires 0_u64 < out^[0_u64].book.inner.pages.len;\n");
     let some_page = "  requires 0_u64 < out^.pages.len;\n";
     let shapes = [
-        ("all of a fixed element", certified_rows(slots, "", &format!("    if 0_u64 < out^.len {{\n      ignore(run: &out^[0_u64].cells.inner.all);\n    }}\n{replace}")), false),
-        ("all through a joined reference", certified_rows(slots, "", &joined("ignore(run: &r^.cells.inner.all);")), false),
-        ("a length through a joined reference", certified_rows(slots, "", &joined("let seen = r^.cells.inner.len;")), false),
-        ("all below a page's element", certified_rows(paged, some_page, &paged_base("ignore(run: &page^[0_u64].cells.inner.all);")), false),
-        ("a length below a page's element", certified_rows(paged, some_page, &paged_base("let seen = page^[0_u64].cells.inner.len;")), false),
-        ("one segment beside a sibling field", certified_rows(slots, &one, &format!("    ignore(run: &out^[0_u64].cells.inner[0_u64]);\n{stamp}")), true),
-        ("one segment's written length beside a sibling field", certified_rows(slots, &one, &format!("    let seen = out^[0_u64].cells.inner[0_u64].len;\n{stamp}")), true),
-        ("a page beside a sibling field", certified_rows(slots, &page, &format!("    ignore(run: &out^[0_u64].book.inner.pages[0_u64]);\n{stamp}")), true),
-        ("every form below its own element", certified_rows(slots, "", "    if e < out^.len {\n      set out^[e] = row();\n      ignore(run: &out^[e].cells.inner.all);\n      if 0_u64 < out^[e].cells.inner.len {\n        ignore(run: &out^[e].cells.inner[0_u64]);\n        let seen = out^[e].cells.inner[0_u64].len;\n      }\n      if 0_u64 < out^[e].book.inner.pages.len {\n        ignore(run: &out^[e].book.inner.pages[0_u64]);\n      }\n    }\n"), true),
+        (
+            "all of a fixed element",
+            certified_rows(
+                slots,
+                "",
+                &format!(
+                    "    if 0_u64 < out^.len {{\n      ignore(run: &out^[0_u64].cells.inner.all);\n    }}\n{replace}"
+                ),
+            ),
+            false,
+        ),
+        (
+            "all through a joined reference",
+            certified_rows(slots, "", &joined("ignore(run: &r^.cells.inner.all);")),
+            false,
+        ),
+        (
+            "a length through a joined reference",
+            certified_rows(slots, "", &joined("let seen = r^.cells.inner.len;")),
+            false,
+        ),
+        (
+            "all below a page's element",
+            certified_rows(
+                paged,
+                some_page,
+                &paged_base("ignore(run: &page^[0_u64].cells.inner.all);"),
+            ),
+            false,
+        ),
+        (
+            "a length below a page's element",
+            certified_rows(
+                paged,
+                some_page,
+                &paged_base("let seen = page^[0_u64].cells.inner.len;"),
+            ),
+            false,
+        ),
+        (
+            "one segment beside a sibling field",
+            certified_rows(
+                slots,
+                &one,
+                &format!("    ignore(run: &out^[0_u64].cells.inner[0_u64]);\n{stamp}"),
+            ),
+            true,
+        ),
+        (
+            "one segment's written length beside a sibling field",
+            certified_rows(
+                slots,
+                &one,
+                &format!("    let seen = out^[0_u64].cells.inner[0_u64].len;\n{stamp}"),
+            ),
+            true,
+        ),
+        (
+            "a page beside a sibling field",
+            certified_rows(
+                slots,
+                &page,
+                &format!("    ignore(run: &out^[0_u64].book.inner.pages[0_u64]);\n{stamp}"),
+            ),
+            true,
+        ),
+        (
+            "every form below its own element",
+            certified_rows(
+                slots,
+                "",
+                "    if e < out^.len {\n      set out^[e] = row();\n      ignore(run: &out^[e].cells.inner.all);\n      if 0_u64 < out^[e].cells.inner.len {\n        ignore(run: &out^[e].cells.inner[0_u64]);\n        let seen = out^[e].cells.inner[0_u64].len;\n      }\n      if 0_u64 < out^[e].book.inner.pages.len {\n        ignore(run: &out^[e].book.inner.pages[0_u64]);\n      }\n    }\n",
+            ),
+            true,
+        ),
     ];
     assert_certificates(&shapes);
 }
@@ -112,7 +230,11 @@ fn assert_certificates(shapes: &[(&str, String, bool)]) {
         .iter()
         .filter_map(|(name, source, holds)| {
             let (outcome, _) = super::judged(source);
-            let as_said = if *holds { outcome == "accepted" } else { outcome.contains("rule: Par3") };
+            let as_said = if *holds {
+                outcome == "accepted"
+            } else {
+                outcome.contains("rule: Par3")
+            };
             (!as_said).then(|| format!("{name}: {outcome}"))
         })
         .collect::<Vec<_>>();
@@ -130,7 +252,9 @@ fn a_certificate_finds_a_length_read_wherever_the_iteration_makes_it() {
     let stamp = "    if e < out^.len {\n      set out^[e].stamp = k;\n    }\n";
     let first = "  requires 0_u64 < out^.len;\n";
     let two = "  requires 1_u64 < out^.len;\n";
-    let one = format!("{first}  requires 0_u64 < out^[0_u64].cells.inner.len;\n  requires 0_u64 < out^[0_u64].cells.inner[0_u64].len;\n");
+    let one = format!(
+        "{first}  requires 0_u64 < out^[0_u64].cells.inner.len;\n  requires 0_u64 < out^[0_u64].cells.inner[0_u64].len;\n"
+    );
     let helped = |source: String| {
         source.replace(
             "\nfn scatter(",
@@ -138,15 +262,72 @@ fn a_certificate_finds_a_length_read_wherever_the_iteration_makes_it() {
         )
     };
     let before = |prelude: &str, source: String| {
-        source.replace("  let count = order^.len;\n", &format!("{prelude}  let count = order^.len;\n"))
+        source.replace(
+            "  let count = order^.len;\n",
+            &format!("{prelude}  let count = order^.len;\n"),
+        )
     };
     let shapes = [
-        ("in a loop inside", certified_rows(slots, first, &format!("    for (m in 0_u64..2_u64) {{\n      ignore(run: &out^[0_u64].cells.inner.all);\n    }}\n{replace}")), false),
-        ("through a reference a loop inside rebinds", certified_rows(slots, two, &format!("    let r = &out^[0_u64];\n    for (m in 0_u64..2_u64) {{\n      ignore(run: &r^.cells.inner.all);\n      set r = &out^[1_u64];\n    }}\n{replace}")), false),
-        ("in a helper", helped(certified_rows(slots, first, &format!("    touch(s: &out^[0_u64].cells.inner);\n{replace}"))), false),
-        ("through an element named before the loop", before("  let r = &out^[0_u64];\n", certified_rows(slots, first, &format!("    ignore(run: &r^.cells.inner.all);\n{stamp}"))), true),
-        ("through a run named before the loop", before("  let c = &out^[0_u64].cells.inner;\n", certified_rows(slots, first, &format!("    ignore(run: &c^.all);\n{stamp}"))), true),
-        ("in a requirement alone", helped(certified_rows(slots, &one, &format!("    need(row: &out^[0_u64]);\n{stamp}"))), true),
+        (
+            "in a loop inside",
+            certified_rows(
+                slots,
+                first,
+                &format!(
+                    "    for (m in 0_u64..2_u64) {{\n      ignore(run: &out^[0_u64].cells.inner.all);\n    }}\n{replace}"
+                ),
+            ),
+            false,
+        ),
+        (
+            "through a reference a loop inside rebinds",
+            certified_rows(
+                slots,
+                two,
+                &format!(
+                    "    let r = &out^[0_u64];\n    for (m in 0_u64..2_u64) {{\n      ignore(run: &r^.cells.inner.all);\n      set r = &out^[1_u64];\n    }}\n{replace}"
+                ),
+            ),
+            false,
+        ),
+        (
+            "in a helper",
+            helped(certified_rows(
+                slots,
+                first,
+                &format!("    touch(s: &out^[0_u64].cells.inner);\n{replace}"),
+            )),
+            false,
+        ),
+        (
+            "through an element named before the loop",
+            before(
+                "  let r = &out^[0_u64];\n",
+                certified_rows(
+                    slots,
+                    first,
+                    &format!("    ignore(run: &r^.cells.inner.all);\n{stamp}"),
+                ),
+            ),
+            true,
+        ),
+        (
+            "through a run named before the loop",
+            before(
+                "  let c = &out^[0_u64].cells.inner;\n",
+                certified_rows(slots, first, &format!("    ignore(run: &c^.all);\n{stamp}")),
+            ),
+            true,
+        ),
+        (
+            "in a requirement alone",
+            helped(certified_rows(
+                slots,
+                &one,
+                &format!("    need(row: &out^[0_u64]);\n{stamp}"),
+            )),
+            true,
+        ),
     ];
     assert_certificates(&shapes);
 }

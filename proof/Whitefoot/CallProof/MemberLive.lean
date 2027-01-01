@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.MemberChildren
 public import Whitefoot.ConcurrencyProof.SerialFirst
+public import Whitefoot.CallProof.MemberFull
 
 /-! # The first frame during a member access [WAIT-2] -/
 

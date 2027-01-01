@@ -2,18 +2,9 @@ import Whitefoot.ReadProgram.DescriptorCells
 import Fixtures.DescriptorPrograms
 namespace Kernel.Review2424Again
 open ReadProgram ReadProgram.Fixtures DescriptorPrograms
-def setup (page : Bool) := if page then
-    "  let s = box_paged_new::<u8>(capacity: 5_u64);\n  place_back(window: &s.inner, value: 8_u8);\n  place_back(window: &s.inner, value: 9_u8);\n"
-  else
-    "  let ns = array_filled::<u64, 3>(value: 2_u64);\n  set ns[1_u64] = 0_u64;\n  let s = box_segments_filled::<u8>(lengths: &ns[0_u64..3_u64], value: 7_u8);\n"
-def variant (sel : String) (finish : String) (kind := "&[u8]") :=
-  bundle ("fn size(x: " ++ kind ++ ") -> result: u64 reads(x) {\n  return x^.len;\n}\n\nfn main() -> result: u64 pure {\n" ++
-    setup (sel.contains "pages") ++ finish.replace "$" ("&s.inner" ++ sel) ++ "\n}\n")
-def vsel := ["[2_u64]",".all",".pages[0_u64]","[1_u64]"]
 def via := "  let a = $;\n  let b = a;\n  let r = b;\n  return r^.len;"
 def slice := "  let a = $;\n  let b = &a^[0_u64..1_u64];\n  let r = b;\n  return r^.len;"
 def twice := "  let a = $;\n  let b = &a^[0_u64..1_u64];\n  let r = &b^[0_u64..1_u64];\n  return r^.len;"
-def direct := "  return size(x: $);"
 def variants := [via,direct].flatMap fun t => vsel.map fun sel => variant sel t
 def cuts := [slice,twice].flatMap fun t => (vsel.take 3).map fun sel => variant sel t
 def past := ["[3_u64]",".pages[1_u64]"].map fun sel => variant sel via

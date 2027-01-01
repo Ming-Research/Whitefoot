@@ -6,6 +6,7 @@
 
 use std::fmt::Write as _;
 
+use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof};
 use crate::semantic::kernel::derive::{Outcome, contradictory_with_no_case, interval, judge};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::Site;
@@ -15,7 +16,6 @@ use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State};
 use crate::semantic::kernel::tallies::{Counting, Tally};
-use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof};
 
 use super::redundancy::judge_unit;
 use super::{block_id, checked, formed, only_value, over_values, with_semantics};
@@ -36,7 +36,10 @@ impl Posed {
         let mut goals = Vec::new();
         for (block, body) in kept.form.blocks.iter().enumerate() {
             for (index, instruction) in body.instructions.iter().enumerate() {
-                if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) = instruction {
+                if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(
+                    IrProof::SourceProof(proof),
+                )) = instruction
+                {
                     let relation = formed(records, Site::LocalInvariant, &proof.node_path).clone();
                     goals.push((
                         proof.name.clone(),
@@ -49,7 +52,11 @@ impl Posed {
                 }
             }
         }
-        assert!(!goals.is_empty(), "{} has a local invariant", kept.function.name);
+        assert!(
+            !goals.is_empty(),
+            "{} has a local invariant",
+            kept.function.name
+        );
         Self { kept, goals }
     }
 
@@ -77,16 +84,25 @@ pub(super) fn descents(levels: usize, subscripts: bool, names: &[&str], body: &s
         if subscripts {
             root = format!("Array<{root}, 2>");
             let _ = write!(parameters, ", x{level}: u64, y{level}: u64");
-            let _ = write!(bounds, "  requires x{level} < 2_u64;\n  requires y{level} < 2_u64;\n");
+            let _ = write!(
+                bounds,
+                "  requires x{level} < 2_u64;\n  requires y{level} < 2_u64;\n"
+            );
         } else {
-            let _ = write!(text, "struct T{level} {{\n  a: {root};\n  b: {root};\n}}\n\n");
+            let _ = write!(
+                text,
+                "struct T{level} {{\n  a: {root};\n  b: {root};\n}}\n\n"
+            );
             root = format!("T{level}");
         }
     }
     if subscripts {
         bounds = format!("contract {{\n{bounds}}} ");
     }
-    let _ = writeln!(text, "fn descents(root: &{root}, n: u64{parameters}) -> result: unit writes(root) {bounds}{{");
+    let _ = writeln!(
+        text,
+        "fn descents(root: &{root}, n: u64{parameters}) -> result: unit writes(root) {bounds}{{"
+    );
     for (order, name) in names.iter().enumerate() {
         let _ = writeln!(text, "  let {name}{levels} = root;");
         for below in (0..levels).rev() {
@@ -109,11 +125,16 @@ pub(super) fn descents(levels: usize, subscripts: bool, names: &[&str], body: &s
 
 /// The work of forming the values `goal` reads in `state`, its places
 /// resolved, compared and formed, and the goal over them.
-pub(super) fn formed_with_work(posed: &Posed, state: &mut State<'_>, goal: &str) -> (usize, Point, Relation<ValueId>) {
+pub(super) fn formed_with_work(
+    posed: &Posed,
+    state: &mut State<'_>,
+    goal: &str,
+) -> (usize, Point, Relation<ValueId>) {
     let counting = Counting::start();
     let before = state.parts_resolved() + state.value_count();
     let (point, goal) = posed.goal(state, goal);
-    let work = state.parts_resolved() + state.value_count() - before + counting.of(Tally::PlacePair) as usize;
+    let work = state.parts_resolved() + state.value_count() - before
+        + counting.of(Tally::PlacePair) as usize;
     (work, point, goal)
 }
 
@@ -130,7 +151,10 @@ fn grows_with_the_levels(body: impl Fn(usize) -> String, judged: impl Fn(&Outcom
         eprintln!("{levels} levels: {work}");
         assert!(work > 0, "the read is formed at {levels} levels");
         if let Some(before) = before {
-            assert!(2 * work <= 5 * before, "{work} at {levels} levels, {before} at two fewer");
+            assert!(
+                2 * work <= 5 * before,
+                "{work} at {levels} levels, {before} at two fewer"
+            );
         }
         before = Some(work);
         let outcome = judge(&mut state, point, &goal).expect("judged").outcome;
@@ -171,15 +195,31 @@ fn a_judgment_that_opens_no_definition_does_not_read_a_value_back() {
     let items = "fn probe(n: u64) -> result: u64 pure {\n  let a = 1_u64;\n  let b = 2_u64;\n  let q = &a;\n  if n > 1_u64 {\n    set q = &b;\n  }\n  set q^ = 5_u64;\n  let x = q^;\n  let y = 0_u64;\n  if x == 5_u64 {\n    set y = 1_u64;\n  }\n  invariant same: x == 5_u64 {\n    use (x >= 5_u64);\n    use (x <= 5_u64);\n  }\n  return y;\n}\n";
     let source = format!("{items}{}", super::MAIN);
     let judged = judge_unit(|| with_semantics(source.as_bytes(), |_| ())).expect("the states form");
-    assert!(judged.stopped.is_empty() && judged.redundant.is_empty(), "{judged:?}");
-    assert_eq!(judged.admitted, 3, "two conditions and a certificate: {judged:?}");
+    assert!(
+        judged.stopped.is_empty() && judged.redundant.is_empty(),
+        "{judged:?}"
+    );
+    assert_eq!(
+        judged.admitted, 3,
+        "two conditions and a certificate: {judged:?}"
+    );
     let posed = Posed::of(items, "probe");
     let mut state = posed.kept.state().expect("the state forms");
     let (point, goal) = posed.goal(&mut state, "same");
     let range = (Some(Num::from(0)), Some(Num::from(i128::from(u64::MAX))));
-    assert_eq!(interval(&mut state, point, only_value(&goal)).expect("an interval"), Some(range));
-    assert!(!contradictory_with_no_case(&mut state, point).expect("the basis").0);
-    assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, Outcome::Proved);
+    assert_eq!(
+        interval(&mut state, point, only_value(&goal)).expect("an interval"),
+        Some(range)
+    );
+    assert!(
+        !contradictory_with_no_case(&mut state, point)
+            .expect("the basis")
+            .0
+    );
+    assert_eq!(
+        judge(&mut state, point, &goal).expect("judged").outcome,
+        Outcome::Proved
+    );
 }
 
 /// [DER-1] a write through one reference that takes one of two places at
@@ -194,8 +234,15 @@ fn a_write_through_one_descent_read_through_another_grows_with_the_places() {
         let mut state = posed.kept.state().expect("the state forms");
         let (point, goal) = posed.goal(&mut state, "same");
         let judged = judge(&mut state, point, &goal).expect("judged");
-        assert!(matches!(judged.outcome, Outcome::Open { .. }), "{:?} at {levels} levels", judged.outcome);
+        assert!(
+            matches!(judged.outcome, Outcome::Open { .. }),
+            "{:?} at {levels} levels",
+            judged.outcome
+        );
         judged.work.theory.literals
     });
-    assert!(read[0] > 0 && read.windows(2).all(|pair| pair[1] <= 5 * pair[0]), "literals read: {read:?}");
+    assert!(
+        read[0] > 0 && read.windows(2).all(|pair| pair[1] <= 5 * pair[0]),
+        "literals read: {read:?}"
+    );
 }

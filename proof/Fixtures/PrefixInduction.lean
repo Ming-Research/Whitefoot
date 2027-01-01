@@ -1,4 +1,5 @@
-import Fixtures.SecondCaseWalk
+import Fixtures.SecondCase
+import Fixtures.SecondCaseJoint
 import Whitefoot.SafetyProof.PrefixInduction
 
 namespace PrefixInduction
@@ -6,28 +7,29 @@ open Kernel Kernel.PrefixInduction ReadyArrivalsProof
 open SecondCaseRuns SecondCaseRuns.LoweredWalk OwnFixture
 
 /-- Replay only the supplied history, oldest step first. -/
-def snapshot (m : M) : List M → Snapshot
-  | [] => initial
-  | u :: us => advance (snapshot u us) m
+def snapshot (m : M) : List M → Moment
+  | [] => firstMoment
+  | u :: us => nextMoment (snapshot u us) m
 
 def follows (m : M) (xs : List M) : Prop :=
-  ∃ n, walk secondCaseLowered inputs node advance leaf n (snapshot m xs) m = true ∧
+  ∃ n, walk secondCaseLowered inputs nodeB nextMoment lastMoment n (snapshot m xs) m = true ∧
     (snapshot m xs).current = m ∧
     ∃ ms, RunTo secondCaseLowered inputs ms xs.length ∧ ms xs.length = m ∧ prior ms xs.length = xs
 
 /-- Replay the previous turn on the same sequence, including its entry. -/
 theorem replay {ms : Nat → M} {n : Nat} (run : RunTo secondCaseLowered inputs ms n)
     (none : NoneTaken (ms n)) :
-    ∃ fuel, walk secondCaseLowered inputs node advance leaf fuel (snapshot (ms n) (prior ms n)) (ms n) = true ∧
+    ∃ fuel, walk secondCaseLowered inputs nodeB nextMoment lastMoment fuel (snapshot (ms n) (prior ms n)) (ms n) = true ∧
       (snapshot (ms n) (prior ms n)).current = ms n := by
   refine indexedPrefixes (fun seq i =>
-    ∃ fuel, walk secondCaseLowered inputs node advance leaf fuel (snapshot (seq i) (prior seq i)) (seq i) = true ∧
+    ∃ fuel, walk secondCaseLowered inputs nodeB nextMoment lastMoment fuel (snapshot (seq i) (prior seq i)) (seq i) = true ∧
       (snapshot (seq i) (prior seq i)).current = seq i) ?_ run none
   intro seq i taken _ ih
   cases i with
   | zero =>
-    rw [taken.1]
-    exact ⟨128, walked, rfl⟩
+    rw [taken.1, prior, snapshot]
+    have initial : firstMoment.current = start := visit_current.1
+    exact ⟨128, enumerated, initial⟩
   | succ i =>
     obtain ⟨s, step⟩ := taken.2 i (Nat.lt_succ_self i)
     have past : RunTo secondCaseLowered inputs seq i :=
@@ -36,7 +38,7 @@ theorem replay {ms : Nat → M} {n : Nat} (run : RunTo secondCaseLowered inputs 
     obtain ⟨fuel, ok, _⟩ := ih _ _ s reach step (.refl _) seq i past rfl
     cases fuel with
     | zero => rw [walk_zero] at ok; cases ok
-    | succ fuel => exact ⟨fuel, walk_step ok step, rfl⟩
+    | succ fuel => exact ⟨fuel, walk_step ok step, visit_current.1⟩
 
 theorem second {m : M} {xs : List M} (ex : Execution secondCaseLowered inputs (m :: xs)) (none : NoneTaken m) :
     follows m xs := by

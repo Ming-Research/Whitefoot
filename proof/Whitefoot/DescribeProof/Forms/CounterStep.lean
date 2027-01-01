@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.OperationRow
 public import Whitefoot.DescribeProof.Forms.Counted
 public import Whitefoot.DescribeProof.Forms.MovedRead
+public import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
 # The update of a counted loop (part L8, #2122)
@@ -339,7 +340,8 @@ theorem for_next_takes (row : AtRow R src env entryStart m prior s f st0 strand 
             exact (valued_at (value3 v holds) type3 (holds_typed row.laws typed3)).2⟩
       have stood : Stood R src m s f st0 strand _ acc1 [.read n1 root [], .lit n2 (.int 64 false 1) ty,
           .row n3 (rowKeyOf "+" []) [n1, n2] ty] a :=
-        ⟨stood.path, fun r mem => stood.valid r (by rw [kept.roots] at mem; exact mem)⟩
+        ⟨stood.path, fun r mem => stood.valid r (by rw [kept.roots] at mem; exact mem),
+          fun r mem => stood.entries r (by rw [kept.roots] at mem; exact mem)⟩
       revert stood
       split
       · exact fun _ => does_outside fun owner => absurd owner (by decide +kernel)

@@ -1025,3 +1025,30 @@ end Row
 end RowOperands
 
 end Kernel
+
+namespace Kernel
+
+namespace PlaceReads
+
+section Static
+
+variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {p : RPlace Ty}
+
+omit [DecidableEq Ty] in
+theorem written_none (through : holderOf c p = none) : writtenSteps c p = (0, p.steps) := by
+  simp [writtenSteps, through]
+
+omit [DecidableEq Ty] in
+/-- The steps written below a reference variable, as steps of the place. -/
+theorem written_at (n : Nat) : p.steps[(writtenSteps c p).1 + n]? = (writtenSteps c p).2[n]? := by
+  cases through : holderOf c p with
+  | none => simp [written_none through]
+  | some r =>
+    obtain ⟨_, _, rest, hr⟩ := RowOperands.holder_some through
+    simp [writtenSteps, through, hr, Nat.add_comm 1 n]
+
+end Static
+
+end PlaceReads
+
+end Kernel

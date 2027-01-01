@@ -81,6 +81,8 @@
 # A build with nothing restored and no estimate may take as long as a whole
 # model takes, so its stage is given at least 2400 s whatever the workflow's
 # limit (research/investigations/test-economy/ci-check-reporting.md).
+# WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT raises the minimum for any build
+# without an estimate, including restores. The job deadline still applies.
 #
 # The build stage's label, and the row of the budget table it is held to,
 # follow what the build starts from; how much of the model a restored build
@@ -155,7 +157,7 @@
 # proof.yml and fast.yml divide a large rebuild over several machines. On each
 # of them they set WHITEFOOT_PROOF_TARGETS to the modules that machine builds, as
 # Lake's targets, and WHITEFOOT_PROOF_ESTIMATE to their estimated seconds
-# (`split` of .github/proof-sources.pl). The script then runs one stage,
+# (`assign` of .github/proof-sources.pl). The script then runs one stage,
 # `proof-build-part`, which is `lake build --wfail` of those targets, held to a
 # scaled row of its own by that estimate, and leaves no record of the sources:
 # the last machine puts the products together, records what they hold and runs
@@ -284,6 +286,12 @@ else
         echo "proof-check: ${cold#*$'\n'}"
     fi
 fi
+# A restore can still need almost a whole build when estimation fails.
+if [ "$build_label" = proof-build-unestimated ] && [ -n "${WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT:-}" ]; then
+    floor=$WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT
+    [[ $floor =~ ^[1-9][0-9]*$ ]] || { echo "proof-check: invalid unestimated build timeout: $floor" >&2; exit 1; }
+    [ "$floor" -le "${build_floor:-0}" ] || build_floor=$floor
+fi
 echo "$build_class" > "$logs/build-class"
 stages=(
     "proof-coverage lake exe coverage"
@@ -297,6 +305,15 @@ if [ -n "$part_targets" ]; then
 elif [ "${WHITEFOOT_PROOF_BUILD_ONLY:-}" = true ]; then
     stages=("$build_label lake build --wfail")
 fi
+# What the build prints, less what Lake says again of modules it did not build:
+# `ℹ [n/m] Replayed M` and the `info:` messages after it, with their indented
+# lines, such as what each `#print axioms` says. They were a sixth of what agents
+# were sent of test results. Any other line is printed, and the log keeps all.
+without_replayed() {
+    awk '/^ℹ \[[0-9]+\/[0-9]+\] Replayed / { again = 1; next }
+        again && /^(info: |[ \t])/ { next }
+        { again = 0; print; fflush() }'
+}
 failed=0
 # The stages the kernel stopped a process of for memory, and those run with
 # `--no-build`.
@@ -310,11 +327,15 @@ unbuilt_stages=
 # After a build that could not run for another reason, or that was killed, the
 # later stages still build what they need.
 no_build=
+built=
 build_stopped=
 not_run=
 for stage in "${stages[@]}"; do
     read -r -a words <<< "$stage"
     label=${words[0]}
+    # `lake exe` looks at every module again before it runs a program. After a
+    # `lake build` that passed, which builds the programs, there is nothing to look for.
+    [ -z "$built" ] || words=("$label" lake env ".lake/build/bin/${words[3]}")
     cap_option=()
     if [ -n "$deadline" ]; then
         remaining=$(( deadline - $(date +%s) ))
@@ -359,13 +380,16 @@ for stage in "${stages[@]}"; do
         fi
     fi
     if [ "$status" -eq 0 ]; then
-        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} ${cap_option[@]+"${cap_option[@]}"} ${estimate_option[@]+"${estimate_option[@]}"} perl ../.github/run-check.pl "$label" "${words[1]}" ${no_build:+"$no_build"} "${words[@]:2}") 2>&1 | tee "$logs/$label.log" || status=$?
+        shown=cat
+        [ "$label" != "$build_label" ] || shown=without_replayed
+        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} ${cap_option[@]+"${cap_option[@]}"} ${estimate_option[@]+"${estimate_option[@]}"} perl ../.github/run-check.pl "$label" "${words[1]}" ${no_build:+"$no_build"} "${words[@]:2}") 2>&1 | tee "$logs/$label.log" | "$shown" || status=$?
         # Lake exits 1 when it has tried every target and some failed. The status
         # run-check.pl prints for it says Lake ran: a stage that could not enter
         # its memory limit also ends with 1.
         if [ "$label" = "$build_label" ] && grep -q "^== END $label: .*, exit 1 ==\$" "$logs/$label.log"; then
             no_build=--no-build
         fi
+        [ "$label" != "$build_label" ] || [ "$status" -ne 0 ] || built=1
     fi
     if [ -n "$cg" ]; then
         limit_mib=$(( memory_limit / 1048576 ))

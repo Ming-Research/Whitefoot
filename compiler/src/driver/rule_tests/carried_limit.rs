@@ -10,7 +10,11 @@ const LEAF: &str = "struct Leaf {\n  v: u64;\n  invariant small(leaf): leaf.v <=
 fn fork(base: &str, levels: usize) -> String {
     (1..=levels)
         .map(|level| {
-            let part = if level == 1 { base.to_owned() } else { format!("Fork{}", level - 1) };
+            let part = if level == 1 {
+                base.to_owned()
+            } else {
+                format!("Fork{}", level - 1)
+            };
             format!("struct Fork{level} {{\n  left: {part};\n  right: {part};\n}}\n\n")
         })
         .collect()
@@ -28,7 +32,10 @@ fn refused(items: &str, cited: &str, line: &str) {
     );
     let number = usize::try_from(failure.location().expect("a location").line()).expect("a line");
     let written = source.lines().nth(number - 1).expect("the line");
-    assert!(written.contains(line), "{written:?} holds {line:?}: {failure}");
+    assert!(
+        written.contains(line),
+        "{written:?} holds {line:?}: {failure}"
+    );
 }
 
 /// [INV-2, REL-3, DIAG-1] each position that owes or gives a type's
@@ -38,7 +45,11 @@ fn refused(items: &str, cited: &str, line: &str) {
 /// and an atomic statement's target, where the function has only the handle.
 #[test]
 fn each_position_refuses_a_type_over_the_limit_at_its_node() {
-    refused("fn keep(tree: &Fork9) -> r: unit pure {\n  return unit;\n}\n", "Fork9", "tree: &Fork9");
+    refused(
+        "fn keep(tree: &Fork9) -> r: unit pure {\n  return unit;\n}\n",
+        "Fork9",
+        "tree: &Fork9",
+    );
     refused(
         "fn join(left: Fork8, right: Fork8) -> tree: Fork9 pure {\n  let tree = Fork9(left: left, right: right);\n  return tree;\n}\n",
         "Fork9",
@@ -73,13 +84,23 @@ fn each_position_refuses_a_type_over_the_limit_at_its_node() {
 #[test]
 fn a_type_over_the_limit_is_refused_where_a_contract_writes_it() {
     let calls = |result: &str| {
-        format!("fn early() -> r: unit pure {{\n  let made = plant();\n  return unit;\n}}\n\nfn plant() -> made: {result} pure {{\n  loop {{\n  }}\n}}\n")
+        format!(
+            "fn early() -> r: unit pure {{\n  let made = plant();\n  return unit;\n}}\n\nfn plant() -> made: {result} pure {{\n  loop {{\n  }}\n}}\n"
+        )
     };
     refused(&calls("Fork9"), "Fork9", "fn plant()");
     let ensures = "contract {\n  ensures r <= 3_u64;\n}";
-    refused(&format!("fn keep(tree: &Fork9) -> r: u64 pure {ensures} {{\n  return 0_u64;\n}}\n"), "Fork9", "tree: &Fork9");
+    refused(
+        &format!("fn keep(tree: &Fork9) -> r: u64 pure {ensures} {{\n  return 0_u64;\n}}\n"),
+        "Fork9",
+        "tree: &Fork9",
+    );
     let member = "contract {\n    ensures r <= 3_u64;\n  }";
-    refused(&format!("interface Keep {{\n  fn keep(tree: &Fork9) -> r: u64 pure {member};\n}}\n"), "Fork9", "tree: &Fork9");
+    refused(
+        &format!("interface Keep {{\n  fn keep(tree: &Fork9) -> r: u64 pure {member};\n}}\n"),
+        "Fork9",
+        "tree: &Fork9",
+    );
 }
 
 /// `levels` structs, each of three fields of the one before it, the first of
@@ -88,7 +109,11 @@ fn a_type_over_the_limit_is_refused_where_a_contract_writes_it() {
 fn triples(levels: usize) -> String {
     (1..=levels)
         .map(|level| {
-            let part = if level == 1 { "Leaf".to_owned() } else { format!("Triple{}", level - 1) };
+            let part = if level == 1 {
+                "Leaf".to_owned()
+            } else {
+                format!("Triple{}", level - 1)
+            };
             format!("struct Triple{level} {{\n  a: {part};\n  b: {part};\n  c: {part};\n}}\n\n")
         })
         .collect()
@@ -119,7 +144,11 @@ fn a_const_items_construction_is_a_position() {
         let (failure, at) = rejected(&source);
         assert_eq!(
             (failure.rule_id(), failure.kind_name(), at),
-            (Some("INV-2"), Some("CarriedInvariantOverLimit"), formed.as_str()),
+            (
+                Some("INV-2"),
+                Some("CarriedInvariantOverLimit"),
+                formed.as_str()
+            ),
             "{failure}"
         );
     }
@@ -131,7 +160,8 @@ fn a_const_items_construction_is_a_position() {
 /// type over it that no position is of: a shared handle owns no part.
 #[test]
 fn a_type_at_its_allowance_is_accepted() {
-    let items = "fn keep(tree: &Fork8, handle: Shared<Fork9>) -> r: unit pure {\n  return unit;\n}\n";
+    let items =
+        "fn keep(tree: &Fork8, handle: Shared<Fork9>) -> r: unit pure {\n  return unit;\n}\n";
     assert_accepted(&format!("{LEAF}{}{items}{MAIN}", fork("Leaf", 9)));
 }
 
@@ -143,7 +173,9 @@ fn a_type_at_its_allowance_is_accepted() {
 fn a_refusal_names_the_instances_the_path_and_the_counts() {
     let pair = "struct Pair<T> {\n  left: T;\n  right: T;\n}\n\n";
     let nested = (0..9).fold("Leaf".to_owned(), |part, _| format!("Pair<{part}>"));
-    let source = format!("{LEAF}{pair}fn keep(tree: &{nested}) -> r: unit pure {{\n  return unit;\n}}\n{MAIN}");
+    let source = format!(
+        "{LEAF}{pair}fn keep(tree: &{nested}) -> r: unit pure {{\n  return unit;\n}}\n{MAIN}"
+    );
     let (failure, _) = rejected(&source);
     let text = format!("{failure}\n");
     let carrying = format!("\n  carrying: {nested}\n");
@@ -164,6 +196,8 @@ fn a_refusal_names_the_instances_the_path_and_the_counts() {
     assert_eq!(failure.rule_id(), Some("INV-2"), "{failure}");
     let text = format!("{failure}\n");
     assert!(text.contains("left.strips[_]\n"), "{text}");
-    assert!(!text.contains("in one array"), "a third bound variable would lose the invariant: {text}");
+    assert!(
+        !text.contains("in one array"),
+        "a third bound variable would lose the invariant: {text}"
+    );
 }
-

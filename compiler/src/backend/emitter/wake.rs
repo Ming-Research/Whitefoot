@@ -180,7 +180,10 @@ impl FunctionEmitter<'_, '_> {
         for (index, atom) in test.atoms.iter().enumerate() {
             let at = ATOMS_AT
                 + ATOM_BYTES * u64::try_from(index).map_err(|_| BackendFailure::InvalidIr)?;
-            let field = *test.values.get(atom.field).ok_or(BackendFailure::InvalidIr)?;
+            let field = *test
+                .values
+                .get(atom.field)
+                .ok_or(BackendFailure::InvalidIr)?;
             let (llvm, width, mut flags) = self.wake_scalar(field)?;
             let offset = self.wake_offset(&state, field)?;
             self.wake_store(&storage, at, &format!("i32 {offset}"), 8)?;
@@ -206,7 +209,11 @@ impl FunctionEmitter<'_, '_> {
                         name
                     } else {
                         let extended = self.next_temporary()?;
-                        let extension = if flags & WAKE_SIGNED != 0 { "sext" } else { "zext" };
+                        let extension = if flags & WAKE_SIGNED != 0 {
+                            "sext"
+                        } else {
+                            "zext"
+                        };
                         writeln!(
                             self.output,
                             "  %{extended} = {extension} {llvm} {name} to i64"
@@ -219,7 +226,16 @@ impl FunctionEmitter<'_, '_> {
             };
             self.wake_store(&storage, at + 4, &format!("i32 {other}"), 4)?;
             self.wake_store(&storage, at + 8, &format!("i64 {value}"), 8)?;
-            let tail = [width, flags, comparison_code(atom.comparison), 0, 0, 0, 0, 0];
+            let tail = [
+                width,
+                flags,
+                comparison_code(atom.comparison),
+                0,
+                0,
+                0,
+                0,
+                0,
+            ];
             self.wake_store(&storage, at + 16, &byte_array(&tail), 8)?;
         }
         Ok(format!("ptr {storage}"))
@@ -352,7 +368,10 @@ pub(super) fn callbacks(
         let signature = Signature::new(
             callback_symbol(function.name()),
             "i32",
-            vec![Parameter::named("ptr", "%state"), Parameter::named("ptr", "%captures")],
+            vec![
+                Parameter::named("ptr", "%state"),
+                Parameter::named("ptr", "%captures"),
+            ],
         );
         module.define(signature.define(body, "")?);
         module.text("\n");

@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.FormedRows.Begin
 public import Whitefoot.FormedRows.Discard
+public import Whitefoot.FormedRows.Branches
 
 /-! # From the statement at a position to all its rows
 

@@ -10,15 +10,27 @@ use super::{c, contradictory, given, join_choice, lin, plain, verdict, x};
 
 /// Literals that make nothing near: joins' bounds and types' ranges.
 fn silent(literals: Vec<Literal>) -> Vec<Given> {
-    literals.into_iter().map(|literal| Given { literal, reaches: false }).collect()
+    literals
+        .into_iter()
+        .map(|literal| Given {
+            literal,
+            reaches: false,
+        })
+        .collect()
 }
 
 fn within(atom: u32, least: i128, most: i128) -> Vec<Literal> {
-    vec![Literal::at_most(&c(least), &x(atom)), Literal::at_most(&x(atom), &c(most))]
+    vec![
+        Literal::at_most(&c(least), &x(atom)),
+        Literal::at_most(&x(atom), &c(most)),
+    ]
 }
 
 fn read(base: u32, subscript: u32) -> AtomKind {
-    AtomKind::Read { base, subscripts: vec![x(subscript)] }
+    AtomKind::Read {
+        base,
+        subscripts: vec![x(subscript)],
+    }
 }
 
 /// The problem both `near_bounds` and `near_probe` extend: a read `r` of a
@@ -31,7 +43,10 @@ fn written_read(extra: usize) -> Problem {
     let mut atoms = plain(10 + extra);
     atoms[3] = read(2, i);
     atoms[9] = read(0, i);
-    let mut held = given(vec![Literal::at_most(&x(r), &c(1000)), Literal::at_most(&c(1), &x(g))]);
+    let mut held = given(vec![
+        Literal::at_most(&x(r), &c(1000)),
+        Literal::at_most(&c(1), &x(g)),
+    ]);
     held.extend(silent(vec![
         Literal::at_most(&lin(&[(v, 1), (w, 1)], 0), &c(0)),
         Literal::at_most(&lin(&[(v, 1), (w, -1)], 0), &c(0)),
@@ -45,7 +60,10 @@ fn written_read(extra: usize) -> Problem {
             Choice {
                 alternatives: vec![
                     vec![Literal::equal(&x(i), &x(p)), Literal::equal(&x(r), &x(v))],
-                    vec![Literal::unequal(&x(i), &x(p)), Literal::equal(&x(r), &x(old))],
+                    vec![
+                        Literal::unequal(&x(i), &x(p)),
+                        Literal::equal(&x(r), &x(old)),
+                    ],
                 ],
                 join: None,
             },
@@ -71,7 +89,9 @@ fn a_value_named_by_a_case_not_taken_keeps_its_join_near() {
     let open = written_read(0);
     assert!(!contradictory(&open));
     let mut near_bounds = open;
-    near_bounds.given.extend(given(vec![Literal::unequal(&x(2), &c(0))]));
+    near_bounds
+        .given
+        .extend(given(vec![Literal::unequal(&x(2), &c(0))]));
     assert!(contradictory(&near_bounds));
 }
 
@@ -83,8 +103,14 @@ fn a_join_is_probed_again_after_another_adds_its_case() {
     for newer in [1, 2] {
         let (w, r, i, p, old, sel, y, passed) = (2, 3, 4, 5, 9, 10, 11, 12);
         let mut problem = written_read(3);
-        problem.given.extend(given(vec![Literal::at_most(&x(y), &c(1000))]));
-        problem.choices[1].join.as_mut().expect("a join's choice").order = 1;
+        problem
+            .given
+            .extend(given(vec![Literal::at_most(&x(y), &c(1000))]));
+        problem.choices[1]
+            .join
+            .as_mut()
+            .expect("a join's choice")
+            .order = 1;
         problem.choices.push(join_choice(
             8,
             if newer == 2 { 2 } else { 0 },
@@ -156,8 +182,16 @@ fn a_value_named_only_under_a_condition_leaves_its_join_undecided() {
             0,
             vec![v],
             vec![
-                vec![Literal::equal(&x(sel), &c(0)), Literal::at_most(&c(20), &x(a)), Literal::equal(&x(v), &x(a))],
-                vec![Literal::equal(&x(sel), &c(1)), Literal::at_most(&c(20), &x(b)), Literal::equal(&x(v), &x(b))],
+                vec![
+                    Literal::equal(&x(sel), &c(0)),
+                    Literal::at_most(&c(20), &x(a)),
+                    Literal::equal(&x(v), &x(a)),
+                ],
+                vec![
+                    Literal::equal(&x(sel), &c(1)),
+                    Literal::at_most(&c(20), &x(b)),
+                    Literal::equal(&x(v), &x(b)),
+                ],
             ],
         )],
         rules: vec![Rule {
@@ -193,7 +227,10 @@ fn each_read_at_one_solved_subscript_makes_a_join_near() {
                 9,
                 1,
                 vec![named],
-                vec![vec![Literal::equal(&x(v), &c(1))], vec![Literal::equal(&x(v), &c(2))]],
+                vec![
+                    vec![Literal::equal(&x(v), &c(1))],
+                    vec![Literal::equal(&x(v), &c(2))],
+                ],
             )],
             ..Problem::default()
         };

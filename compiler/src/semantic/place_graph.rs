@@ -213,11 +213,7 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
     /// The steps down from the root of `node`'s paths, which start at one:
     /// at each point where none of them ends, the one that `follow` takes of
     /// the steps they take there, until one ends or `follow` takes none.
-    pub(crate) fn descend(
-        &self,
-        node: PlaceId,
-        follow: &dyn Fn(&[S]) -> Option<S>,
-    ) -> Vec<S> {
+    pub(crate) fn descend(&self, node: PlaceId, follow: &dyn Fn(&[S]) -> Option<S>) -> Vec<S> {
         let mut below: HashMap<PlaceId, Vec<(S, PlaceId)>> = HashMap::new();
         let mut reached = Vec::new();
         for one in self.along(node) {
@@ -325,7 +321,11 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
     ///
     /// One walk from each root passes the nodes at each position once, so no
     /// path is listed.
-    pub(crate) fn shared<K: Eq>(&self, node: PlaceId, kind: impl Fn(S) -> Option<K>) -> Vec<Shared<R, S>> {
+    pub(crate) fn shared<K: Eq>(
+        &self,
+        node: PlaceId,
+        kind: impl Fn(S) -> Option<K>,
+    ) -> Vec<Shared<R, S>> {
         let along = self.along(node);
         let ends = self.arms(node).into_iter().collect::<HashSet<_>>();
         let mut below: HashMap<PlaceId, Vec<(PlaceId, S)>> = HashMap::new();
@@ -528,7 +528,11 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
 
     /// [`Self::covering`] of the paths that pass only nodes `within` holds
     /// of; each such node but a root has one above it.
-    fn covering_within(&self, node: PlaceId, within: &dyn Fn(PlaceId) -> bool) -> Vec<OrderedSteps<R, S>> {
+    fn covering_within(
+        &self,
+        node: PlaceId,
+        within: &dyn Fn(PlaceId) -> bool,
+    ) -> Vec<OrderedSteps<R, S>> {
         /// The paths with their steps from the root and their order from it.
         fn below<R: Copy + Eq + Hash, S: Copy + Eq + Hash>(
             graph: &PlaceGraph<R, S>,
@@ -797,16 +801,27 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
         };
         let right_roots = rights.iter().filter_map(root).collect::<Vec<_>>();
         let mut pending = Vec::new();
-        for (at, asked) in lefts.iter().filter_map(root).filter(|(_, one)| judge.asks(*one)) {
+        for (at, asked) in lefts
+            .iter()
+            .filter_map(root)
+            .filter(|(_, one)| judge.asks(*one))
+        {
             compared += right_roots.len();
             let meeting = right_roots.iter();
-            let meeting = meeting.filter_map(|(other, one)| Some((*other, judge.roots(asked, *one)?)));
+            let meeting =
+                meeting.filter_map(|(other, one)| Some((*other, judge.roots(asked, *one)?)));
             pending.push((at, meeting.collect::<Vec<_>>()));
         }
-        let steps = |at: PlaceId, ends: &HashSet<PlaceId>, below: &HashMap<PlaceId, Vec<PlaceId>>| {
+        let steps = |at: PlaceId,
+                     ends: &HashSet<PlaceId>,
+                     below: &HashMap<PlaceId, Vec<PlaceId>>| {
             let below = below.get(&at).into_iter().flatten();
             let below = below.filter_map(|one| self.last(*one).map(|(_, step)| Some((*one, step))));
-            ends.contains(&at).then_some(None).into_iter().chain(below).collect::<Vec<_>>()
+            ends.contains(&at)
+                .then_some(None)
+                .into_iter()
+                .chain(below)
+                .collect::<Vec<_>>()
         };
         let mut taken = pending.iter().cloned().collect::<HashSet<_>>();
         while let Some((at, meeting)) = pending.pop() {
@@ -825,7 +840,14 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
                 let mut met = false;
                 for (state, other) in &beside {
                     compared += 1;
-                    match (judge.next(*state, next.map(|(_, step)| step), other.map(|(_, step)| step)), other) {
+                    match (
+                        judge.next(
+                            *state,
+                            next.map(|(_, step)| step),
+                            other.map(|(_, step)| step),
+                        ),
+                        other,
+                    ) {
                         (Next::Meet, _) => {
                             met = true;
                             break;
@@ -1125,7 +1147,12 @@ pub(crate) trait Meets {
 
     /// What the next step of each path makes of the pair, `None` for a path
     /// that has ended.
-    fn next(&self, above: Self::State, left: Option<Self::Step>, right: Option<Self::Step>) -> Next<Self::State>;
+    fn next(
+        &self,
+        above: Self::State,
+        left: Option<Self::Step>,
+        right: Option<Self::Step>,
+    ) -> Next<Self::State>;
 
     /// Whether a path meets itself at `step`, below a part it does.
     fn itself(&self, step: Self::Step) -> bool {
@@ -1219,7 +1246,13 @@ impl<T: Copy + Eq> Ends<T> {
     pub(crate) fn pair(&self, state: T) -> Vec<Passed<T>> {
         let mut passed = Vec::new();
         let mut at = self.finals.iter().find(|end| end.state == state).copied();
-        while let Some(Point { left, right, past, state }) = at {
+        while let Some(Point {
+            left,
+            right,
+            past,
+            state,
+        }) = at
+        {
             passed.push(Passed {
                 nodes: (left, right),
                 only: match past {
@@ -1267,12 +1300,14 @@ pub(crate) fn ends<I: Inquiry>(
             let mut kept = HashSet::new();
             for before @ (left, right, past) in graph.before(left, right, past) {
                 let states = states(inquiry, met, before)?;
-                above.extend(
-                    states
-                        .iter()
-                        .filter(|(state, _)| kept.insert(*state))
-                        .map(|(state, _)| Point { left, right, past, state: *state }),
-                );
+                above.extend(states.iter().filter(|(state, _)| kept.insert(*state)).map(
+                    |(state, _)| Point {
+                        left,
+                        right,
+                        past,
+                        state: *state,
+                    },
+                ));
             }
             let mut kept = HashSet::new();
             for point in above {
@@ -1300,17 +1335,14 @@ pub(crate) fn ends<I: Inquiry>(
         for right in &rights {
             for past in [Past::Neither, Past::Left, Past::Right] {
                 let states = states(inquiry, &mut met, (*left, *right, past))?;
-                finals.extend(
-                    states
-                        .iter()
-                        .filter(|(state, _)| kept.insert(*state))
-                        .map(|(state, _)| Point {
-                            left: *left,
-                            right: *right,
-                            past,
-                            state: *state,
-                        }),
-                );
+                finals.extend(states.iter().filter(|(state, _)| kept.insert(*state)).map(
+                    |(state, _)| Point {
+                        left: *left,
+                        right: *right,
+                        past,
+                        state: *state,
+                    },
+                ));
             }
         }
     }

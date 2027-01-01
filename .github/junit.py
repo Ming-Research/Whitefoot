@@ -1729,6 +1729,8 @@ class Tests(unittest.TestCase):
             self.assertIn("          RESULT: ${{ needs.proof-part.result }}", require)
             for result, listed, missing, said in (
                     ("success", "0 success 70\n1 success 71\n", "", None),
+                    ("success", "0 success 70\n1 unknown -\n", "", "not every Lean part passed: 1 ended in unknown"),
+                    ("success", "0 skipped -\n", "", "not every Lean part passed: 0 ended in skipped"),
                     ("cancelled", "0 success 70\n1 cancelled -\n2 failure 72\n", "",
                      "not every Lean part passed: 1 ended in cancelled, 2 ended in failure"),
                     ("failure", "", "0\n1\n", "not every Lean part passed: the parts together ended in failure; "
@@ -2609,16 +2611,21 @@ class Tests(unittest.TestCase):
             asked = asked.removeprefix("if: ${{ ").removesuffix(" }}")
             asked = asked.replace("!cancelled()", "True").replace("&&", " and ").replace("||", " or ")
             asked = asked.replace("needs.proof-part.result", repr(part))
+            asked = asked.replace("steps.join.outputs.failed", repr(outcomes.get("failed", "")))
             asked = re.sub(r"steps\.([a-z]+)\.outcome", lambda found: repr(outcomes[found.group(1)]), asked)
             return eval(asked, {"__builtins__": {}})
 
+        for part, join, failed in (("skipped", "skipped", ""), ("success", "success", "false")):
+            self.assertTrue(runs("proof", part, join=join, failed=failed), part)
+            self.assertFalse(runs("Report what the parts found", part, failed=failed), part)
         for part in ("success", "skipped"):
-            self.assertTrue(runs("proof", part), part)
-            self.assertFalse(runs("Report what the parts found", part), part)
+            self.assertFalse(runs("proof", part, join="success", failed="true"), part)
+            self.assertTrue(runs("Report what the parts found", part, failed="true"), part)
+        self.assertFalse(runs("proof", "skipped", join="success"))
         self.assertFalse(runs("Require every part", "skipped", join="skipped"))
         self.assertFalse(runs("Name the build to keep", "skipped", stage="skipped", join="skipped"))
         for part in ("failure", "cancelled"):
-            self.assertFalse(runs("proof", part), part)
+            self.assertFalse(runs("proof", part, join="success"), part)
             self.assertTrue(runs("Report what the parts found", part), part)
             self.assertTrue(runs("Name the build to keep", part, stage="skipped", join="success"), part)
             self.assertFalse(runs("Name the build to keep", part, stage="skipped", join="failure"), part)
@@ -2641,7 +2648,7 @@ class Tests(unittest.TestCase):
         # The scripts the step takes, by its own list.
         taking = step_run(steps["Take the check's scripts"])
         [driver] = re.findall(r"^ *for script in (\S+\.sh) ", taking, re.M)
-        scripts = [name for name in sorted(set(re.findall(r"[\w-]+\.(?:sh|pl|py)\b", taking)))
+        scripts = [name for name in sorted(set(re.findall(r"[\w-]+\.(?:sh|pl|py|lean)\b", taking)))
                    if os.path.exists(os.path.join(ours, name))]
         for name in ("proof/Whitefoot.lean", *(".github/" + script for script in scripts)):
             with open(os.path.join(checkout, name), "w", encoding="utf-8") as handle:

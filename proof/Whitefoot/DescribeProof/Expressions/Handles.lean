@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.GuardSite
 public import Whitefoot.DescribeProof.Expressions.Taken
+public import Whitefoot.DescribeProof.Expressions.HolderTrace
 
 /-!
 # Finding a handle again while waiting (#2182)
@@ -16,20 +17,7 @@ the validity of each reference must come from the waiting frame.
 
 namespace Kernel.DescribeProof
 
-/-- The static holder comes from the begin event. Its current trace
-validity comes from the frame at the wait. -/
-theorem holder_trace {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
-    {store : Store} {trace : History} {rootTy : Root → Option Ty} {b : Body Ty}
-    {act : ActId} {a : AState Ty} {y : String}
-    (agree : frameAgrees tc val store trace rootTy b act [] [] a = true)
-    (valid : FirstEvent.Valid a.holders y) : Kernel.refValid trace (.binding act y) = true := by
-  obtain ⟨z, found, good⟩ := valid
-  have name : z.name = y := by simpa using List.find?_some found
-  rw [← name]
-  obtain ⟨_, _, _, _, _, _, now, _⟩ := holder_of_frameAgrees agree (List.mem_of_find?_eq_some found) good
-  exact now
-
-open PlaceReads in
+open PlaceReads GuardReads in
 /-- Resolving any named handle at the waiting node cannot read a
 reference whose binding has ended. This uses the entry state of the
 node, before the guard's additional bindings. -/
@@ -46,7 +34,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
         f.act [] acc sa = true →
       ∀ y v, acc.place = Place.binding f.act y → m.store.get? acc.place = some v →
         v.targets = none ∨ Kernel.refValid m.trace (.binding f.act y) = true := by
-  obtain ⟨fn, j, b, node, a, _, x, target, guard, _, point, body, atNode, state, only, agree, _⟩ :=
+  obtain ⟨fn, j, b, node, a, _, x, target, guard, _, point, body, atNode, state, only, agree, shared⟩ :=
     GuardReads.waiting_frame reach (allAgree_of_agreeing returnAgrees R m reach) live hs hp hm hf
   refine ⟨fn, j, b, node, a, x, target, guard, point, body, atNode, state, only, ?_⟩
   rintro ⟨binder, p⟩ handle
@@ -64,22 +52,108 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
     have ok : accessRejection (ctxAt R.tc (R.pr fn) b j) a p = none :=
       List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).1 (binder, p) handle
     have checked := RowOwners.evs_check _ named body atNode input (pre := []) (post := []) only
-    simp only [Bool.and_eq_true, List.all_eq_true] at checked
-    obtain ⟨⟨⟨roots, captured⟩, _⟩, _⟩ := checked
-    have member : p ∈ (Ev.atomicBegin x target guard).places ++ (Ev.atomicBegin x target guard).guardPlaces :=
-      List.mem_append_left _ (List.mem_map.mpr ⟨(binder, p), handle, rfl⟩)
-    have rooted : (∃ z, p.root = .binding z) ∨ ∃ z, p.root = .constant z := by
-      have root := roots p member
-      split at root
-      · rename_i z hz
-        exact .inl ⟨z, hz⟩
-      · rename_i z hz
-        exact .inr ⟨z, hz⟩
-      · cases root
-    have keyed : ∀ i, .key i ∈ p.steps → ∀ z, b.keyVar? i = some z → KeyTyped (ctxAt R.tc (R.pr fn) b j) z := by
+    have member : p ∈ (Ev.atomicBegin x target guard).places :=
+      List.mem_map.mpr ⟨(binder, p), handle, rfl⟩
+    let c := ctxAt R.tc (R.pr fn) b j
+    have facts : ∀ q ∈ p :: p.innerPlaces b,
+        ((∃ z, q.root = .binding z) ∨ ∃ z, q.root = .constant z) ∧
+        accessRejection c a q = none ∧ keysTyped R.tc b q = true ∧
+        ∀ e ∈ q.steps, ∀ i ∈ e.syms, ∀ z, b.syms.find? (·.1 == i) = some z → a.readable z.2 = true := by
+      intro q hq
+      simp only [Bool.and_eq_true, List.all_eq_true] at checked
+      obtain ⟨⟨⟨⟨nested, roots⟩, captured⟩, _⟩, _⟩ := checked
+      rcases List.mem_cons.mp hq with eq | inner
+      · subst q
+        refine ⟨?_, ok, keysTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
+          (show Ev.atomicBegin x target guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _)
+          (List.mem_append_left _ member), ?_⟩
+        · have root := roots p (List.mem_append_left _ member)
+          split at root
+          · rename_i z hz
+            exact .inl ⟨z, hz⟩
+          · rename_i z hz
+            exact .inr ⟨z, hz⟩
+          · cases root
+        · intro e he i hi z hz
+          have alive := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
+            ⟨p, List.mem_append_left _ member, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
+          rw [hz] at alive
+          exact alive
+      · obtain ⟨root, valid, _, keys, syms⟩ := OffsetReads.facts (OffsetReads.inner nested member q inner)
+        exact ⟨root, valid, keys, syms⟩
+    obtain ⟨q, hq, src⟩ := OffsetReads.source (s := sa) (c := c) (a := a) (kw := kw) (p := p)
+      (List.mem_append_left _ resolving)
+    obtain ⟨rooted, ok, keys, syms⟩ := facts q hq
+    have roots : RootsExist m.store := (reach.2.2.1.placed).2.1
+    -- each live binding fits the type it declares
+    have typed : ∀ y t, R.rootTy st.frames m.store (.binding f.act y) = some t → b.decl? y = some (t, .own) := by
+      intro y t ty
+      rw [hf] at ty
+      exact decl_of_type point body ty
+    have fits : liveFit R.tc m.store b f.act [] a = true := by
+      unfold frameAgrees fitsIn at agree
+      simp only [Bool.and_eq_true] at agree
+      exact agree.1.1.1.1
+    obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
+    have owned : ∀ y ∈ a.live, b.isOwn y = true := by
+      unfold nodeFormed at formed
+      exact fun y hy => List.all_eq_true.mp (Bool.and_eq_true_iff.mp formed).2 y hy
+    have there : ∀ y ∈ a.live, m.store.placeExists (Place.binding f.act y) = true ∧
+        m.store.holds (Place.binding f.act y) = true := by
+      intro y hy
+      obtain ⟨t, decl⟩ := own_decl (owned y hy)
+      have full := holds_of_holdsFitExcept_nil (live_fit fits hy decl)
+      exact ⟨binding_exists roots full, full⟩
+    -- so does each valid reference variable, which a map's key may be read through
+    have readable : ∀ y, a.readable y = true → m.store.placeExists (Place.binding f.act y) = true ∧
+        m.store.holds (Place.binding f.act y) = true := by
+      intro y hy
+      rcases Bool.or_eq_true_iff.mp hy with alive | valid
+      · exact there y (List.contains_iff_mem.mp alive)
+      · obtain ⟨z, found, ok⟩ := any_witness valid
+        obtain ⟨v, _, root, _⟩ := holder_good agree shared (List.mem_of_find?_eq_some found)
+          (Option.isNone_iff_eq_none.mp ok)
+        have name : z.name = y := by simpa using List.find?_some found
+        rw [name] at root
+        have full : m.store.holds (Place.binding f.act y) = true := by
+          simp [Store.holds, Store.get?, Place.binding, root]
+        exact ⟨binding_exists roots full, full⟩
+    rcases List.mem_append.mp src with resolving | itself
+    rotate_left
+    · rw [valueRead_mem itself] at held
+      have ready := FirstEvent.access ok
+      have ground : Ground c m.store (R.rootTy st.frames m.store) f.act (boundSoFar f.act []) [] acc.place q := {
+        own := fun z t _ ty => by
+          show b.isOwn z = true
+          simp [Body.isOwn, typed z t ty]
+        root := fun z own => root_good rfl fun u ty =>
+          ⟨(there z (ready.2 z own)).1, live_fit fits (ready.2 z own) (typed z u ty)⟩
+        constant := fun z _ => root_good rfl fun u ty =>
+          ⟨rfl, constantsHeld_fit (reach.2.2.1.constantsHeld reach.2.2.2.1) ty⟩
+        held := fun z through => by
+          obtain ⟨r, found, valid⟩ := ready.1 z through
+          obtain ⟨v, _, root, _⟩ := holder_good agree shared (List.mem_of_find?_eq_some found) valid
+          rw [show r.name = z by simpa using List.find?_some found] at root
+          have full : m.store.holds (Place.binding f.act z) = true := by
+            simp [Store.holds, Store.get?, Place.binding, root]
+          exact ⟨binding_exists roots full, full⟩
+        selected := fun z through sel hz d hd _ _ => by
+          obtain ⟨r, found, valid⟩ := ready.1 z through
+          obtain ⟨v, _, root, selects, _, good, _⟩ := holder_good agree shared (List.mem_of_find?_eq_some found) valid
+          rw [show r.name = z by simpa using List.find?_some found] at root
+          have hz : (m.store.root? (.binding f.act z)).bind Held.sel? = some sel := hz
+          rw [root, Option.bind_some, selects] at hz
+          obtain rfl := Option.some.inj hz
+          exact .inl (good d hd).2.2
+        syms := fun e he i hi z hz => readable z.2 (syms e he i hi z hz) }
+      have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+      obtain ⟨w, owned⟩ := (place_itself (acc := acc) law ground roots (by simp)
+        (FirstAccess.no_part ok) rooted held).2.1
+      rw [owned] at get
+      cases get
+      cases targets
+    have keyed : ∀ i, .key i ∈ q.steps → ∀ z, b.keyVar? i = some z → KeyTyped c z := by
       intro i hi z var
-      have keys := keysTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
-        (show Ev.atomicBegin x target guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _) member
       unfold keysTyped at keys
       have key := List.all_eq_true.mp keys _ hi
       simp only [var, Option.bind_some] at key
@@ -94,20 +168,10 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
     have valid : FirstEvent.Valid a.holders y := by
       rcases names with through | ⟨e, he, _, i, hi, z, found⟩
       · exact named_valid ok through
-      have alive := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
-        ⟨p, member, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
-      have found : b.syms.find? (·.1 == i) = some (z, y) := found
-      rw [found] at alive
-      have alive : a.readable y = true := alive
+      have alive := syms e he i hi (z, y) found
       rcases Bool.or_eq_true_iff.mp alive with alive | valid
-      · have fits : liveFit R.tc m.store b f.act [] a = true := by
-          unfold frameAgrees fitsIn at agree
-          simp only [Bool.and_eq_true] at agree
-          exact agree.1.1.1.1
-        obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
-        unfold nodeFormed at formed
-        have mem := List.contains_iff_mem.mp alive
-        obtain ⟨_, decl⟩ := own_decl (List.all_eq_true.mp (Bool.and_eq_true_iff.mp formed).2 y mem)
+      · have mem := List.contains_iff_mem.mp alive
+        obtain ⟨_, decl⟩ := own_decl (owned y mem)
         have fit := live_fit fits mem decl
         unfold holdsFitExcept at fit
         rw [← at_, get] at fit

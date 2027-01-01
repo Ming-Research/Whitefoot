@@ -1,6 +1,7 @@
-import Fixtures.CallOperandGap
 import Fixtures.MapMeasures
 import Whitefoot.OperandsFollow
+import Fixtures.PartialRowsTesting
+import Fixtures.RowActsInstances
 
 /-!
 # Which rows' borrows follow their node (#2231)
@@ -19,7 +20,7 @@ does not evaluate yet, so a borrow of one gives no reference to compare.
 
 namespace OperandsFollow
 
-open Kernel OwnFixture OwnHost OwnStopsTesting PartialRowsTesting
+open Kernel OwnFixture OwnStopsTesting PartialRowsTesting
 
 /-! ## The source's side -/
 

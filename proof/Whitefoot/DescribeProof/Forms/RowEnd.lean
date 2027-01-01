@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Forms.Following
 public import Whitefoot.DescribeProof.Forms.Leaving
 public import Whitefoot.DescribeProof.Since
+public import Whitefoot.RowActsStatements.Forms
 
 /-!
 # What a row's end leaves for its edge (part L8, #2025)
@@ -321,7 +322,7 @@ theorem end_refs {P : Type} {σ : StateSetting} {m : Machine P} {s : StrandId} {
     intro _ _ _ kind
     cases kind
 
-private theorem release_places (rel : List (Place × (Owned → List ObjId))) :
+theorem release_places (rel : List (Place × (Owned → List ObjId))) :
     ((rel.map fun x => Pending.release (x.1.redirectBy []) x.2).filterMap fun
       | .release p _ => some p
       | _ => none) = rel.map (·.1) := by
@@ -350,11 +351,12 @@ theorem mem_gone {x : String} :
 point the edge goes to, at once or when the contexts it joins have ended. With
 the releases it owes made, the machine's store holds what the arrival's does,
 but at the hidden bindings, those only acts have and those that left scope. -/
-theorem end_step (recording : m.record = true) (ready : Ready m s f) (running : m.strand? s = some strand)
+theorem end_step {origin : Option (ArrivalAt (R.setting src))}
+    (recording : m.record = true) (ready : Ready m s f) (running : m.strand? s = some strand)
     (plain : strand.reach.redirect = [])
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (step : stepBy (R.started src entryStart received) env m s = some m1)
-    (going : Going R src m prior s f st0 inputs strand.reach e t events c made own extra roots aside a out) :
+    (going : GoingFrom R src m prior s f st0 inputs origin strand.reach e t events c made own extra roots aside a out) :
     ∃ st1 g, m1.strand? s = some st1 ∧ st1.goesOn = some g ∧ g.point = e.dst ∧ g.act = f.act ∧
       Beside f.readAct (aside ++ goneNames st0 e own roots) a.store (m1.store.emptied st1.owedPlaces) := by
   have beside := going.left.beside

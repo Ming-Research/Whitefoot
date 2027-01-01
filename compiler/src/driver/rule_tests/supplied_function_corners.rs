@@ -29,27 +29,49 @@ fn hold(programs: Vec<(&str, String, Expect)>) {
             crate::CompilerLimits::default(),
         )
         .unwrap_or_else(|failure| panic!("{name}: {failure}\n{items}"));
-        let source = format!("{}{MAIN}", std::str::from_utf8(&laid[0].bytes).expect("text"));
+        let source = format!(
+            "{}{MAIN}",
+            std::str::from_utf8(&laid[0].bytes).expect("text")
+        );
         let (verdict, mut made) = decisions(|| judge(&source));
         made.retain(|(function, _)| function.starts_with("probe"));
         let right = match (expected, &verdict) {
-            (Accept, Ok(())) => !made.is_empty() && made.iter().all(|(_, decision)| *decision == Decision::Decided { accepted: true }),
+            (Accept, Ok(())) => {
+                !made.is_empty()
+                    && made
+                        .iter()
+                        .all(|(_, decision)| *decision == Decision::Decided { accepted: true })
+            }
             (Reject(rule, cited), Err(failure)) => {
-                failure.rule_id() == Some(rule) && (cited.is_empty() || &source[span(failure)] == cited)
+                failure.rule_id() == Some(rule)
+                    && (cited.is_empty() || &source[span(failure)] == cited)
             }
             _ => false,
         };
         if !right {
-            let text = verdict.err().map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
-            wrong.push(format!("== {name}: expected {expected:?}, {made:?}\n{text}\n{source}"));
+            let text = verdict
+                .err()
+                .map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
+            wrong.push(format!(
+                "== {name}: expected {expected:?}, {made:?}\n{text}\n{source}"
+            ));
         }
     }
-    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }
 
 /// `clauses` as a contract, and nothing for none.
 fn contract(clauses: &str) -> String {
-    if clauses.is_empty() { String::new() } else { format!(" contract {{ {clauses} }}") }
+    if clauses.is_empty() {
+        String::new()
+    } else {
+        format!(" contract {{ {clauses} }}")
+    }
 }
 
 const IDLE: &str = "fn probe() -> r: unit pure { return unit; }";
@@ -71,18 +93,35 @@ fn unused(head: &str, formal: (&str, &str), actual: (&str, &str), body: &str) ->
 #[test]
 fn a_binding_nothing_uses_is_judged() {
     let head = "(n: u64) -> r: u64";
-    let entry = |formal: &str, actual: &str| unused(head, ("pure", formal), ("pure", actual), "return n;");
+    let entry =
+        |formal: &str, actual: &str| unused(head, ("pure", formal), ("pure", actual), "return n;");
     let template = |actual: &str| {
         format!(
             "fn inner<fn build(n: u64) -> r: u64 pure contract {{ requires n <= 10_u64; }}>() -> r: unit pure {{ return unit; }}\n\nfn twice(n: u64) -> r: u64 pure contract {{ requires n <= {actual}; }} {{ return n; }}\n\nfn outer<T: copy>(t: T) -> r: unit pure {{ return inner::<fn twice>(); }}\n\n{IDLE}\n"
         )
     };
     hold(vec![
-        ("an entry that holds", entry("ensures r <= n;", "ensures r == n;"), Accept),
-        ("an entry that promises less", entry("ensures r == n;", "ensures r <= n;"), Reject("REL-6", "make = keep;")),
-        ("an entry that requires more", entry("", "requires n <= 3_u64;"), Reject("REL-6", "make = keep;")),
+        (
+            "an entry that holds",
+            entry("ensures r <= n;", "ensures r == n;"),
+            Accept,
+        ),
+        (
+            "an entry that promises less",
+            entry("ensures r == n;", "ensures r <= n;"),
+            Reject("REL-6", "make = keep;"),
+        ),
+        (
+            "an entry that requires more",
+            entry("", "requires n <= 3_u64;"),
+            Reject("REL-6", "make = keep;"),
+        ),
         ("a template that holds", template("10_u64"), Accept),
-        ("a template that requires more", template("9_u64"), Reject("REL-6", "fn twice")),
+        (
+            "a template that requires more",
+            template("9_u64"),
+            Reject("REL-6", "fn twice"),
+        ),
     ]);
 }
 
@@ -102,11 +141,27 @@ fn parameters_and_results_are_matched_by_position() {
     };
     let entry = "make = keep;";
     hold(vec![
-        ("by position", program("requires m < n; ensures out == m;"), Accept),
-        ("by name", program("requires n < m; ensures out == m;"), Reject("REL-6", entry)),
-        ("the other parameter's value", program("requires m < n; ensures out <= n;"), Reject("REL-6", entry)),
+        (
+            "by position",
+            program("requires m < n; ensures out == m;"),
+            Accept,
+        ),
+        (
+            "by name",
+            program("requires n < m; ensures out == m;"),
+            Reject("REL-6", entry),
+        ),
+        (
+            "the other parameter's value",
+            program("requires m < n; ensures out <= n;"),
+            Reject("REL-6", entry),
+        ),
         ("each result", pair("ensures b == n;"), Accept),
-        ("one result twice", pair("ensures a == n;"), Reject("REL-6", entry)),
+        (
+            "one result twice",
+            pair("ensures a == n;"),
+            Reject("REL-6", entry),
+        ),
     ]);
 }
 
@@ -115,15 +170,34 @@ fn parameters_and_results_are_matched_by_position() {
 #[test]
 fn each_route_is_owed_its_own_promise() {
     let head = "(n: u64) -> r: Result<u64, u64>";
-    let body = "if n <= 4_u64 { return Ok<u64, u64>(value: n); } return Err<u64, u64>(error: 4_u64);";
+    let body =
+        "if n <= 4_u64 { return Ok<u64, u64>(value: n); } return Err<u64, u64>(error: 4_u64);";
     let both = "ensures when Ok(value: v): v <= 4_u64; ensures when Err(error: e): e < n;";
     let program = |actual: &str| unused(head, ("pure", both), ("pure", actual), body);
     let entry = "make = keep;";
     hold(vec![
-        ("both", program("ensures when Ok(value: v): v <= 3_u64 + 1_u64; ensures when Err(error: e): e + 1_u64 <= n;"), Accept),
-        ("no error route", program("ensures when Ok(value: v): v <= 4_u64;"), Reject("REL-6", entry)),
-        ("a weaker error route", program("ensures when Ok(value: v): v <= 4_u64; ensures when Err(error: e): e <= n;"), Reject("REL-6", entry)),
-        ("no value route", program("ensures when Err(error: e): e < n;"), Reject("REL-6", entry)),
+        (
+            "both",
+            program(
+                "ensures when Ok(value: v): v <= 3_u64 + 1_u64; ensures when Err(error: e): e + 1_u64 <= n;",
+            ),
+            Accept,
+        ),
+        (
+            "no error route",
+            program("ensures when Ok(value: v): v <= 4_u64;"),
+            Reject("REL-6", entry),
+        ),
+        (
+            "a weaker error route",
+            program("ensures when Ok(value: v): v <= 4_u64; ensures when Err(error: e): e <= n;"),
+            Reject("REL-6", entry),
+        ),
+        (
+            "no value route",
+            program("ensures when Err(error: e): e < n;"),
+            Reject("REL-6", entry),
+        ),
     ]);
 }
 
@@ -134,17 +208,42 @@ fn each_route_is_owed_its_own_promise() {
 fn an_element_the_function_does_not_write_keeps_its_value() {
     let head = "(v: &Array<u64, 4>, j: u64) -> r: unit";
     let program = |formal: &str| {
-        unused(head, ("writes(v)", formal), ("writes(v[j])", "requires j < 4_u64;"), "set v^[j] = 7_u64; return unit;")
+        unused(
+            head,
+            ("writes(v)", formal),
+            ("writes(v[j])", "requires j < 4_u64;"),
+            "set v^[j] = 7_u64; return unit;",
+        )
     };
     let one = "ensures v^[0_u64] == entry(v)^[0_u64];";
     let run = "ensures forall same(k in 1_u64..4_u64): v^[k] == entry(v)^[k];";
     let entry = "make = keep;";
     hold(vec![
-        ("another element", program(&format!("requires 1_u64 <= j; requires j < 4_u64; {one}")), Accept),
-        ("an element that may be it", program(&format!("requires j < 4_u64; {one}")), Reject("REL-6", entry)),
-        ("the run beside it", program(&format!("requires j == 0_u64; {run}")), Accept),
-        ("a run that may hold it", program(&format!("requires j <= 1_u64; {run}")), Reject("REL-6", entry)),
-        ("its index too large", program("requires j <= 4_u64;"), Reject("REL-6", entry)),
+        (
+            "another element",
+            program(&format!("requires 1_u64 <= j; requires j < 4_u64; {one}")),
+            Accept,
+        ),
+        (
+            "an element that may be it",
+            program(&format!("requires j < 4_u64; {one}")),
+            Reject("REL-6", entry),
+        ),
+        (
+            "the run beside it",
+            program(&format!("requires j == 0_u64; {run}")),
+            Accept,
+        ),
+        (
+            "a run that may hold it",
+            program(&format!("requires j <= 1_u64; {run}")),
+            Reject("REL-6", entry),
+        ),
+        (
+            "its index too large",
+            program("requires j <= 4_u64;"),
+            Reject("REL-6", entry),
+        ),
     ]);
 }
 
@@ -154,13 +253,26 @@ fn an_element_the_function_does_not_write_keeps_its_value() {
 fn a_write_of_one_parameter_leaves_the_other() {
     let head = "(p: &u64, q: &u64) -> r: unit";
     let program = |promise: &str| {
-        unused(head, ("writes(p), writes(q)", promise), ("writes(p)", "ensures p^ == 7_u64;"), "set p^ = 7_u64; return unit;")
+        unused(
+            head,
+            ("writes(p), writes(q)", promise),
+            ("writes(p)", "ensures p^ == 7_u64;"),
+            "set p^ = 7_u64; return unit;",
+        )
     };
     let entry = "make = keep;";
     hold(vec![
         ("the other", program("ensures q^ == entry(q)^;"), Accept),
-        ("the two related", program("ensures p^ + q^ == 7_u64 + entry(q)^;"), Accept),
-        ("the one written", program("ensures p^ == entry(p)^;"), Reject("REL-6", entry)),
+        (
+            "the two related",
+            program("ensures p^ + q^ == 7_u64 + entry(q)^;"),
+            Accept,
+        ),
+        (
+            "the one written",
+            program("ensures p^ == entry(p)^;"),
+            Reject("REL-6", entry),
+        ),
     ]);
 }
 
@@ -181,9 +293,17 @@ fn a_formal_over_const_generics_is_judged_at_the_template() {
     hold(vec![
         ("the same bound", program("k", "k"), Accept),
         ("a wider requirement", program("k", "k + 1_u64"), Accept),
-        ("a narrower requirement", program("k", "4_u64"), Reject("REL-6", "fn cap::<k>")),
+        (
+            "a narrower requirement",
+            program("k", "4_u64"),
+            Reject("REL-6", "fn cap::<k>"),
+        ),
         ("a type parameter's member", generic("first"), Accept),
-        ("the other argument", generic("second"), Reject("REL-6", "pick = second;")),
+        (
+            "the other argument",
+            generic("second"),
+            Reject("REL-6", "pick = second;"),
+        ),
     ]);
 }
 
@@ -193,16 +313,43 @@ fn a_formal_over_const_generics_is_judged_at_the_template() {
 fn a_binding_has_the_invariants_of_its_types() {
     let span = "struct Span { start: u64; end: u64; invariant ordered(s): s.start <= s.end; }\n\n";
     let program = |head: &str, promise: &str, body: &str| {
-        format!("{span}{}", unused(head, ("pure", promise), ("pure", ""), body))
+        format!(
+            "{span}{}",
+            unused(head, ("pure", promise), ("pure", ""), body)
+        )
     };
     let made = "(n: u64) -> r: Span";
     let make = "return Span(start: n, end: n);";
     let entry = "make = keep;";
     hold(vec![
-        ("the result", program(made, "ensures r.start <= r.end;", make), Accept),
-        ("more than the result's", program(made, "ensures r.end <= r.start;", make), Reject("REL-6", entry)),
-        ("a parameter", program("(s: Span) -> r: u64", "ensures s.start <= s.end;", "return s.end;"), Accept),
-        ("an element", program("(s: Array<Span, 2>) -> r: u64", "ensures s[1_u64].start <= s[1_u64].end;", "return 0_u64;"), Accept),
+        (
+            "the result",
+            program(made, "ensures r.start <= r.end;", make),
+            Accept,
+        ),
+        (
+            "more than the result's",
+            program(made, "ensures r.end <= r.start;", make),
+            Reject("REL-6", entry),
+        ),
+        (
+            "a parameter",
+            program(
+                "(s: Span) -> r: u64",
+                "ensures s.start <= s.end;",
+                "return s.end;",
+            ),
+            Accept,
+        ),
+        (
+            "an element",
+            program(
+                "(s: Array<Span, 2>) -> r: u64",
+                "ensures s[1_u64].start <= s[1_u64].end;",
+                "return 0_u64;",
+            ),
+            Accept,
+        ),
     ]);
 }
 
@@ -217,7 +364,11 @@ fn a_member_bound_through_another_binding_is_judged() {
     };
     hold(vec![
         ("what the function gives", program("r <= n + 1_u64"), Accept),
-        ("more than it gives", program("r == n"), Reject("REL-6", "high = First::low;")),
+        (
+            "more than it gives",
+            program("r == n"),
+            Reject("REL-6", "high = First::low;"),
+        ),
     ]);
 }
 
@@ -228,7 +379,9 @@ fn a_member_bound_through_another_binding_is_judged() {
 fn an_interface_of_another_module_is_judged_at_the_entry() {
     let judged = |formal: &str, actual: &str| {
         let parameters = "(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64";
-        let interface = format!("public interface Make {{\n  fn make{parameters} reads(rows) contract {{\n{formal}  }};\n}}\n");
+        let interface = format!(
+            "public interface Make {{\n  fn make{parameters} reads(rows) contract {{\n{formal}  }};\n}}\n"
+        );
         let main = format!(
             "fn keep{parameters} pure contract {{\n  ensures {actual};\n}} {{\n  return 0_u64;\n}}\n\nbinding Bound : pkg::data::Make {{\n  make = keep;\n}}\n{MAIN}"
         );
@@ -238,16 +391,26 @@ fn an_interface_of_another_module_is_judged_at_the_entry() {
         )
         .with(|graph, inputs| crate::check_module_program(graph, inputs, CompilerLimits::default()))
     };
-    let (bound, promise) = ("    requires i < 4_u64;\n", "    ensures r <= rows^[i].len;\n");
+    let (bound, promise) = (
+        "    requires i < 4_u64;\n",
+        "    ensures r <= rows^[i].len;\n",
+    );
     let holds = judged(&format!("{bound}{promise}"), "r == 0_u64");
     assert!(holds.is_ok(), "{holds:?}");
     for (name, formal, actual) in [
         ("no bound of the read", promise.to_owned(), "r == 0_u64"),
-        ("a weaker promise", format!("{bound}{promise}"), "r <= 1_u64"),
+        (
+            "a weaker promise",
+            format!("{bound}{promise}"),
+            "r <= 1_u64",
+        ),
     ] {
         let failure = judged(&formal, actual).expect_err(name);
         let text = failure.to_string();
         assert_eq!(failure.rule_id(), Some("REL-6"), "{name}: {text}");
-        assert!(text.starts_with("main.wf:") && text.contains("make = keep;"), "{name}: {text}");
+        assert!(
+            text.starts_with("main.wf:") && text.contains("make = keep;"),
+            "{name}: {text}"
+        );
     }
 }

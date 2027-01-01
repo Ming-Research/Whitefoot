@@ -313,9 +313,6 @@ theorem ends_life {r : Option Place} {ps : List Pending} (ok : endOfLife m y o r
 theorem mem_setStrand {st t : Strand P} (h : t ∈ m.strands) (ne : t.id ≠ st.id) : t ∈ (m.setStrand st).strands :=
   List.mem_map.mpr ⟨t, h, by simp [ne]⟩
 
-theorem self_setStrand {x st : Strand P} (h : x ∈ m.strands) (id : x.id = st.id) : st ∈ (m.setStrand st).strands :=
-  List.mem_map.mpr ⟨x, h, by simp [id]⟩
-
 /-- What a strand owes of the ends of life, with its next owed step taken. -/
 theorem owed_pending {x st : Strand P} {p : Pending} {es : List Effect} (nd : (a.strands.map (·.id)).Nodup)
     (h : Owed a) (hs : x ∈ a.strands) (id : st.id = x.id) (queue : x.pending = p :: st.pending)

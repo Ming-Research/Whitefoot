@@ -96,7 +96,11 @@ fn every_position_owes_the_invariant_of_every_path() {
         let mut sources = form
             .sources(&mut state, &mut Scripted::all(Outcome::Proved))
             .expect("the sources form");
-        assert_eq!(sources.unformed, [], "{function}: every obligation has a goal");
+        assert_eq!(
+            sources.unformed,
+            [],
+            "{function}: every obligation has a goal"
+        );
         let listed = PATHS.map(|path| format!("{role}:{path}"));
         assert_eq!(owed(&sources, role), listed, "{function}");
         for dropped in 0..sources.own_answers.len() {
@@ -104,8 +108,15 @@ fn every_position_owes_the_invariant_of_every_path() {
             let OwnSlot::Judged(goal) = &answer else {
                 panic!("{function}: the record {dropped} is judged: {answer:?}");
             };
-            let here = goal.carried.as_ref().is_some_and(|carried| carried.key.role.starts_with(role));
-            assert_eq!(owed(&sources, role) != listed, here, "{function} without goal {dropped}");
+            let here = goal
+                .carried
+                .as_ref()
+                .is_some_and(|carried| carried.key.role.starts_with(role));
+            assert_eq!(
+                owed(&sources, role) != listed,
+                here,
+                "{function} without goal {dropped}"
+            );
             sources.own_answers[dropped] = answer;
         }
     }
@@ -118,12 +129,22 @@ fn every_position_owes_the_invariant_of_every_path() {
 fn a_write_beside_every_path_leaves_each_obligation_derived() {
     let items = format!("{LEAVES}{EACH}");
     for (function, role) in [POSITIONS[2], POSITIONS[4]] {
-        with_sources_of(&items, function, &mut One::new(Shortcuts::On), |_, _, sources| {
-            assert_eq!(owed(sources, role).len(), PATHS.len(), "{function}");
-            for goal in sources.own_goals() {
-                assert_eq!(goal.answer.outcome, Outcome::Proved, "{function}: {:?}", goal.carried);
-            }
-        });
+        with_sources_of(
+            &items,
+            function,
+            &mut One::new(Shortcuts::On),
+            |_, _, sources| {
+                assert_eq!(owed(sources, role).len(), PATHS.len(), "{function}");
+                for goal in sources.own_goals() {
+                    assert_eq!(
+                        goal.answer.outcome,
+                        Outcome::Proved,
+                        "{function}: {:?}",
+                        goal.carried
+                    );
+                }
+            },
+        );
     }
 }
 
@@ -132,7 +153,10 @@ fn a_write_beside_every_path_leaves_each_obligation_derived() {
 #[test]
 fn a_record_of_no_owed_identity_is_listed_and_not_answered() {
     let mut forms = forms_of(RESET, &["reset"]);
-    let form = forms.iter_mut().find(|form| form.function.name == "reset").expect("reset is kept");
+    let form = forms
+        .iter_mut()
+        .find(|form| form.function.name == "reset")
+        .expect("reset is kept");
     let records = records_of(form, RecordKind::AtomicExit);
     let [record] = records.as_slice() else {
         panic!("one record of the state's invariant: {records:?}");
@@ -142,11 +166,16 @@ fn a_record_of_no_owed_identity_is_listed_and_not_answered() {
         let sources = form
             .sources(&mut state, &mut Scripted::all(Outcome::Proved))
             .expect("the sources form");
-        (sources.unmatched.clone(), owed(&sources, "carried-atomic:0"))
+        (
+            sources.unmatched.clone(),
+            owed(&sources, "carried-atomic:0"),
+        )
     };
     let owes = vec!["carried-atomic:0:-".to_owned()];
     assert_eq!(unmatched(form), (Vec::new(), owes.clone()));
-    let ObligationSubject::AtomicExit { target, .. } = &mut form.function.obligations[*record as usize].subject else {
+    let ObligationSubject::AtomicExit { target, .. } =
+        &mut form.function.obligations[*record as usize].subject
+    else {
         panic!("an atomic exit's record");
     };
     *target = 1;

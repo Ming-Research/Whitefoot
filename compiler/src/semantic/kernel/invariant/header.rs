@@ -27,12 +27,12 @@
 //! clause has none, so the walk owes it as a record of the checker's own
 //! ([`super::super::sources::own`]) in the same batch.
 
+use super::super::number::Num;
+use super::super::relation::{DomainSide, Root, Version, Written};
+use super::super::sources::contracts::{Contract, clause_measures, clause_roots, selection_goal};
+use super::super::sources::operations::{relation, sum};
 use crate::ir::analysis::LoopInputs;
 use crate::semantic::model::{BindingId, CheckedType};
-use super::super::number::Num;
-use super::super::sources::operations::{relation, sum};
-use super::super::sources::contracts::{Contract, clause_measures, clause_roots, selection_goal};
-use super::super::relation::{DomainSide, Root, Version, Written};
 
 use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Read};
@@ -44,8 +44,8 @@ use super::super::sources::{Answer, Claim, Goal, Slot, Unsupported, Walk, payloa
 use super::super::state::facts::{ClauseName, Fact};
 use super::super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
-use crate::semantic::RelationPlace;
 use crate::ir::{IrBlockId, IrTerminator};
+use crate::semantic::RelationPlace;
 use crate::semantic::model::CheckedLoopId;
 
 /// One member of a loop's batch: its shared record, where it has one, the node it is owed at, the
@@ -73,7 +73,12 @@ pub(crate) struct Batch<'c> {
 /// written order: each record's, and each range or moved invariant's, which
 /// has none. One whose relation the walk cannot form is stopped with why, or
 /// counted as unformed where it has no record.
-fn members<'c>(walk: &mut Walk<'c>, state: &State<'_>, header: IrBlockId, id: CheckedLoopId) -> Vec<Member<'c>> {
+fn members<'c>(
+    walk: &mut Walk<'c>,
+    state: &State<'_>,
+    header: IrBlockId,
+    id: CheckedLoopId,
+) -> Vec<Member<'c>> {
     let (function, contracts) = (walk.context.function, walk.context.contracts);
     let Some(ir) = state.form().blocks.get(header.index()) else {
         return Vec::new();
@@ -84,17 +89,36 @@ fn members<'c>(walk: &mut Walk<'c>, state: &State<'_>, header: IrBlockId, id: Ch
             None => walk.stop(record, Unsupported::NoContract),
             Some(contract) => match &contract.formed {
                 Err(why) => walk.stop(record, Unsupported::Unformed(why.clone())),
-                Ok(relation) => members.push(Member { record: Some(record), site, contract, relation }),
+                Ok(relation) => members.push(Member {
+                    record: Some(record),
+                    site,
+                    contract,
+                    relation,
+                }),
             },
         }
     }
-    let at = Point { block: header, index: 0 };
-    for node in function.range_facts.loops.get(&id).into_iter().flat_map(|stated| &stated.invariants) {
+    let at = Point {
+        block: header,
+        index: 0,
+    };
+    for node in function
+        .range_facts
+        .loops
+        .get(&id)
+        .into_iter()
+        .flat_map(|stated| &stated.invariants)
+    {
         match contracts.header_invariant(function.id, node) {
             None => open(walk, at, node, Unsupported::NoContract),
             Some(contract) => match &contract.formed {
                 Err(why) => open(walk, at, node, Unsupported::Unformed(why.clone())),
-                Ok(relation) => members.push(Member { record: None, site: node, contract, relation }),
+                Ok(relation) => members.push(Member {
+                    record: None,
+                    site: node,
+                    contract,
+                    relation,
+                }),
             },
         }
     }
@@ -112,8 +136,16 @@ fn open(walk: &mut Walk<'_>, at: Point, node: &NodePath, why: Unsupported) {
 
 /// The facts `members` are of the values at the start of `header`; a relation
 /// the walk cannot form is listed as unformed.
-fn facts(walk: &mut Walk<'_>, state: &mut State<'_>, header: IrBlockId, members: &[Member<'_>]) -> Result<Vec<Fact>, StateFailure> {
-    let at = Point { block: header, index: 0 };
+fn facts(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    header: IrBlockId,
+    members: &[Member<'_>],
+) -> Result<Vec<Fact>, StateFailure> {
+    let at = Point {
+        block: header,
+        index: 0,
+    };
     let binder = Binder::Body { at, results: None };
     let mut facts = Vec::new();
     for member in members {
@@ -150,12 +182,21 @@ fn after<'c>(
     }
     let mut members = members(walk, state, header, id);
     members.retain(|member| kept.contains(member.site));
-    let ends = state.form().blocks.get(header.index()).and_then(|block| match &block.terminator {
-        IrTerminator::Match { targets, .. } => targets.iter().position(|target| target.tag == 0),
-        _ => None,
-    });
+    let ends = state
+        .form()
+        .blocks
+        .get(header.index())
+        .and_then(|block| match &block.terminator {
+            IrTerminator::Match { targets, .. } => {
+                targets.iter().position(|target| target.tag == 0)
+            }
+            _ => None,
+        });
     let Some(slot) = ends else {
-        return Err(StateFailure(format!("the counted loop's header {} has no edge that ends it", header.0)));
+        return Err(StateFailure(format!(
+            "the counted loop's header {} has no edge that ends it",
+            header.0
+        )));
     };
     let facts = facts(walk, state, header, &members)?;
     Walk::publish_on_edge(state, EdgeId { from: header, slot }, facts)
@@ -192,9 +233,16 @@ fn input_goal(
 
 /// Adds `answer`, given at the input whose state ends at `point`, to the
 /// record `record`.
-fn input_answer(walk: &mut Walk<'_>, record: u32, point: Point, answer: Answer) -> Result<(), StateFailure> {
+fn input_answer(
+    walk: &mut Walk<'_>,
+    record: u32,
+    point: Point,
+    answer: Answer,
+) -> Result<(), StateFailure> {
     let Some(slot) = walk.sources.answers.get_mut(record as usize) else {
-        return Err(StateFailure(format!("record {record} is not the function's")));
+        return Err(StateFailure(format!(
+            "record {record} is not the function's"
+        )));
     };
     match slot {
         Slot::Inputs(inputs) => inputs.push((point, answer)),
@@ -226,13 +274,23 @@ fn judge_input(
             version: Version::AtPoint,
             domain: DomainSide::ProvedBefore,
         };
-        let current = state.value_of(point, &read)?.ok_or_else(|| StateFailure("missing loop binder".to_owned()))?;
-        let value = state.affine(&[(current, Num::ONE)], &Num::ONE)?.ok_or_else(|| StateFailure("missing successor".to_owned()))?;
-        let equality = relation(&sum(&[(value, 1)], 0), Written::Equal, &sum(&[(current, 1)], 1));
+        let current = state
+            .value_of(point, &read)?
+            .ok_or_else(|| StateFailure("missing loop binder".to_owned()))?;
+        let value = state
+            .affine(&[(current, Num::ONE)], &Num::ONE)?
+            .ok_or_else(|| StateFailure("missing successor".to_owned()))?;
+        let equality = relation(
+            &sum(&[(value, 1)], 0),
+            Written::Equal,
+            &sum(&[(current, 1)], 1),
+        );
         assuming.push(Fact::Relation(equality));
         // The payload of a goal at b + 1 names it by the binder.
         let mut reads = members.iter().flat_map(|member| &member.contract.reads);
-        if let Some((_, name)) = reads.find(|(noted, _)| noted.root == read.root && noted.steps.is_empty()) {
+        if let Some((_, name)) =
+            reads.find(|(noted, _)| noted.root == read.root && noted.steps.is_empty())
+        {
             let ty = match state.type_of(current) {
                 Some(CheckedType::Integer(ty)) => Some(ty),
                 _ => None,
@@ -241,17 +299,37 @@ fn judge_input(
                 .entry((value, point))
                 .or_insert_with(|| format!("{name} + {}", payloads::literal(ty, &Num::ONE)));
         }
-        Binder::Next { at: point, binder: id, value }
+        Binder::Next {
+            at: point,
+            binder: id,
+            value,
+        }
     } else {
-        Binder::Body { at: point, results: None }
+        Binder::Body {
+            at: point,
+            results: None,
+        }
     };
     let mut proved = Vec::with_capacity(members.len());
     for member in members {
         let mut bounded = true;
         for (read, selection) in member.contract.owed_selections().into_iter().enumerate() {
             let place = RelationPlace::LoopHeaderInvariant;
-            let formed = selection_goal(walk, state, &binder, place, member.contract, selection, &assuming)?;
-            bounded &= walk.own_bound(state, derivation, OwnKey::read(point, member.site, read), formed)?;
+            let formed = selection_goal(
+                walk,
+                state,
+                &binder,
+                place,
+                member.contract,
+                selection,
+                &assuming,
+            )?;
+            bounded &= walk.own_bound(
+                state,
+                derivation,
+                OwnKey::read(point, member.site, read),
+                formed,
+            )?;
         }
         let goal = match input_goal(state, member, point, &assuming, &binder)? {
             Ok(goal) => goal,
@@ -277,12 +355,22 @@ fn judge_input(
             stated: None,
         };
         let Some(record) = member.record else {
-            let outcome = walk.judge_own(state, derivation, OwnKey::clause(point, member.site), formed)?;
+            let outcome = walk.judge_own(
+                state,
+                derivation,
+                OwnKey::clause(point, member.site),
+                formed,
+            )?;
             proved.push(bounded && outcome == Some(Outcome::Proved));
             continue;
         };
         let answer = walk.answered(state, derivation, point, record, Ok(formed))?;
-        proved.push(bounded && answer.as_ref().is_some_and(|answer| answer.outcome == Outcome::Proved));
+        proved.push(
+            bounded
+                && answer
+                    .as_ref()
+                    .is_some_and(|answer| answer.outcome == Outcome::Proved),
+        );
         if let Some(answer) = answer {
             input_answer(walk, record, point, answer)?;
         }
@@ -302,8 +390,18 @@ pub(crate) fn base(
     plan: &LoopInputs,
 ) -> Result<(), StateFailure> {
     let context = walk.context;
-    let alone = context.judged_alone(state, Point { block: header, index: 0 });
-    if let Some(judged) = context.alone.as_ref().filter(|judged| judged.headers.contains(&header)) {
+    let alone = context.judged_alone(
+        state,
+        Point {
+            block: header,
+            index: 0,
+        },
+    );
+    if let Some(judged) = context
+        .alone
+        .as_ref()
+        .filter(|judged| judged.headers.contains(&header))
+    {
         return after(walk, state, header, plan.id, &judged.kept_after);
     }
     let mut members = members(walk, state, header, plan.id);
@@ -327,14 +425,34 @@ pub(crate) fn base(
     }
     if alone || derived.iter().all(|derived| *derived) {
         let facts = facts(walk, state, header, &members)?;
-        Walk::publish(state, Point { block: header, index: 0 }, facts);
+        Walk::publish(
+            state,
+            Point {
+                block: header,
+                index: 0,
+            },
+            facts,
+        );
     }
-    let inputs = plan.next.iter()
+    let inputs = plan
+        .next
+        .iter()
         .filter(|(from, _)| state.reachable(*from))
-        .map(|(from, _)| EdgeId { from: *from, slot: 0 })
+        .map(|(from, _)| EdgeId {
+            from: *from,
+            slot: 0,
+        })
         .collect::<Vec<_>>();
     if let Some(last) = inputs.iter().max_by_key(|edge| state.rank(edge.from)) {
-        walk.batches.entry(last.from.index()).or_default().push(Batch { members, inputs, binder: plan.binder, alone });
+        walk.batches
+            .entry(last.from.index())
+            .or_default()
+            .push(Batch {
+                members,
+                inputs,
+                binder: plan.binder,
+                alone,
+            });
     }
     Ok(())
 }
@@ -349,10 +467,17 @@ pub(crate) fn next(
     if let Some(batches) = walk.batches.remove(&block.index()) {
         for batch in batches {
             for edge in batch.inputs {
-                let proved = judge_input(walk, state, derivation, &batch.members, edge, batch.binder)?;
+                let proved =
+                    judge_input(walk, state, derivation, &batch.members, edge, batch.binder)?;
                 if batch.alone {
-                    let failed = batch.members.iter().zip(proved).filter(|(_, proved)| !proved);
-                    walk.sources.underived.extend(failed.map(|(member, _)| member.site.clone()));
+                    let failed = batch
+                        .members
+                        .iter()
+                        .zip(proved)
+                        .filter(|(_, proved)| !proved);
+                    walk.sources
+                        .underived
+                        .extend(failed.map(|(member, _)| member.site.clone()));
                 }
             }
         }

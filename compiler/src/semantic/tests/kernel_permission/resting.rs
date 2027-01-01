@@ -4,20 +4,35 @@
 //! another, the two are taken together only where neither rests on what an
 //! iteration before one of them establishes.
 
-use super::{MAIN, Apart, assert_holds, assert_overlaps, certified_loop, function, judged, kind, report};
+use super::{
+    Apart, MAIN, assert_holds, assert_overlaps, certified_loop, function, judged, kind, report,
+};
 
 /// Each counted loop of `name` in source order: whether it is granted, and the function's report
 /// with the checker's outcome. The checker rejects some programs here, so every inventory is read;
 /// none where it rejects one before the permissions are judged.
 fn loops(source: &str, name: &str) -> (Vec<bool>, String) {
     let (outcome, groups) = judged(&format!("{source}{MAIN}"));
-    let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+    let functions = groups
+        .into_iter()
+        .flat_map(|group| group.functions)
+        .collect::<Vec<_>>();
     if functions.iter().all(|judged| judged.function != name) {
-        return (Vec::new(), format!("{name} is not judged; the outcome is {outcome}"));
+        return (
+            Vec::new(),
+            format!("{name} is not judged; the outcome is {outcome}"),
+        );
     }
     let (_, permissions) = function(&functions, name);
-    let granted = permissions.loops.iter().map(|counted| kind(&counted.verdict) == "granted").collect();
-    (granted, format!("the outcome is {outcome}:\n{}", report(&functions, name)))
+    let granted = permissions
+        .loops
+        .iter()
+        .map(|counted| kind(&counted.verdict) == "granted")
+        .collect();
+    (
+        granted,
+        format!("the outcome is {outcome}:\n{}", report(&functions, name)),
+    )
 }
 
 /// The loops of `name` granted are those of `expected`.
@@ -519,20 +534,34 @@ fn a_loop_whose_obligation_rests_on_its_header_invariant_is_not_granted() {
     for (goal, reason) in [
         ("      let v = data^[at];\n", "the bound of a subscript"),
         ("      let v = at + 1_u64;\n", "the domain of an operation"),
-        ("      let v = need(at: at, most: data^.len);\n", "a requirement of a call"),
-        ("      invariant mid: at < data^.len;\n      let v = data^[at];\n", "the bound of a subscript `[at]`"),
+        (
+            "      let v = need(at: at, most: data^.len);\n",
+            "a requirement of a call",
+        ),
+        (
+            "      invariant mid: at < data^.len;\n      let v = data^[at];\n",
+            "the bound of a subscript `[at]`",
+        ),
     ] {
         assert_rests(&looked(goal), "looked", reason);
     }
     assert_granted(&looked("      let v = at;\n"), "looked", &[true]);
-    assert_granted(&looked("      invariant mid: at < data^.len;\n      let v = at;\n"), "looked", &[true]);
+    assert_granted(
+        &looked("      invariant mid: at < data^.len;\n      let v = at;\n"),
+        "looked",
+        &[true],
+    );
 }
 
 /// [PAR-1, INV-2] the invariant of a type is owed where a value is built, and
 /// the report names the construction, not the type's clause.
 #[test]
 fn a_construction_resting_on_the_header_invariant_is_not_granted() {
-    assert_rests(CONSTRUCTED, "built", "an invariant of a type `Zeroes(cells: cells)");
+    assert_rests(
+        CONSTRUCTED,
+        "built",
+        "an invariant of a type `Zeroes(cells: cells)",
+    );
     assert_granted(CONSTRUCTED_ALONE, "built", &[true]);
 }
 
@@ -545,7 +574,8 @@ fn an_exchange_of_values_with_invariants_leaves_the_loop_granted() {
         "    set out^[k] = here;\n",
         "    let one = Sealed(value: 1_u64);\n    let two = Sealed(value: 2_u64);\n    swap(first: &one, second: &two);\n    set out^[k] = one.value;\n",
     );
-    let sealed = "nocopy struct Sealed {\n  value: u64;\n  invariant small(it): it.value <= 30_u64;\n}\n\n";
+    let sealed =
+        "nocopy struct Sealed {\n  value: u64;\n  invariant small(it): it.value <= 30_u64;\n}\n\n";
     assert_granted(&format!("{sealed}{source}"), "kept", &[true]);
 }
 
@@ -600,7 +630,11 @@ fn a_reference_kept_through_a_write_by_the_header_invariant_alone_is_not_granted
         "struct Item {\n  value: u64;\n}\n\nfn put(items: &Array<Item, 2>, at: u64) -> result: unit writes(items[at]) contract {\n  requires at < 2_u64;\n} {\n  set items^[at] = Item(value: 3_u64);\n  return unit;\n}\n\nfn trail(",
     );
     assert_rests(&kept, "trail", "are not proved apart");
-    assert_granted(&replaced(&kept, "if at < 2_u64 {", "if at < 1_u64 {"), "trail", &[true]);
+    assert_granted(
+        &replaced(&kept, "if at < 2_u64 {", "if at < 1_u64 {"),
+        "trail",
+        &[true],
+    );
 }
 
 /// [PAR-1, STATE-5] in order the only iteration that runs is at the lower
@@ -640,7 +674,10 @@ fn an_inner_certificate_and_the_loops_it_rests_on_are_not_all_granted() {
     assert_eq!(granted[..3], [true, false, true], "{shown}");
     let (granted, shown) = loops(NESTED_CERTIFICATE, "nested");
     assert_eq!(granted[..2], [false, true], "{shown}");
-    assert!(shown.contains("is not derived without what the members before establish"), "{shown}");
+    assert!(
+        shown.contains("is not derived without what the members before establish"),
+        "{shown}"
+    );
 }
 
 /// [PAR-1, PAR-3] the outer certificate holds by an inner loop's invariant,
@@ -662,8 +699,14 @@ fn an_outer_certificate_keeps_its_permission_over_the_inner_loop_it_rests_on() {
         (&local, &[true, false]),
         (&guarded, &[true, true]),
         (EITHER_SEPARATES, &[true, true, false]),
-        (&replaced(EITHER_SEPARATES, middle, "(i in 0_u64..steps)"), &[true, true, false]),
-        (&replaced(EITHER_SEPARATES, inner, "(j in 0_u64..steps)"), &[true, false, true]),
+        (
+            &replaced(EITHER_SEPARATES, middle, "(i in 0_u64..steps)"),
+            &[true, true, false],
+        ),
+        (
+            &replaced(EITHER_SEPARATES, inner, "(j in 0_u64..steps)"),
+            &[true, false, true],
+        ),
     ] {
         assert_granted(source, "spread", expected);
     }
@@ -673,9 +716,17 @@ fn an_outer_certificate_keeps_its_permission_over_the_inner_loop_it_rests_on() {
 /// accesses are apart by the inner loop's invariant.
 #[test]
 fn a_loop_with_no_certificate_keeps_its_permission_over_the_inner_loop_it_rests_on() {
-    let plain = replaced(INNER_SEPARATES, "(\n    k in 0_u64..count,\n    apart(a, b) {\n    }\n  )", "(k in 0_u64..count)");
+    let plain = replaced(
+        INNER_SEPARATES,
+        "(\n    k in 0_u64..count,\n    apart(a, b) {\n    }\n  )",
+        "(k in 0_u64..count)",
+    );
     assert_granted(&plain, "spread", &[true, false]);
-    assert_granted(&replaced(&plain, "if at < 1000000_u64 {", "if at < 4_u64 {"), "spread", &[true, true]);
+    assert_granted(
+        &replaced(&plain, "if at < 1000000_u64 {", "if at < 4_u64 {"),
+        "spread",
+        &[true, true],
+    );
 }
 
 /// [PAR-1] a loop's invariants hold after it, where its iterations have all
@@ -690,7 +741,11 @@ fn an_invariant_read_after_its_loop_rests_on_no_iteration_before() {
     };
     let kept = source("\n      r in 0_u64..4_u64,\n      invariant small: y <= r\n    ");
     assert_granted(&kept, "settled", &[true, true]);
-    let bounded = replaced(&kept, "  requires count <= 1000_u64;\n", "  requires count <= 1000_u64;\n  requires 5_u64 <= data^.len;\n");
+    let bounded = replaced(
+        &kept,
+        "  requires count <= 1000_u64;\n",
+        "  requires count <= 1000_u64;\n  requires 5_u64 <= data^.len;\n",
+    );
     let bounded = replaced(&bounded, "= k;\n", "= data^[y];\n");
     let bounded = replaced(&bounded, "u64 writes(out)", "u64 reads(data), writes(out)");
     assert_granted(&bounded, "settled", &[true, true]);
@@ -711,11 +766,21 @@ fn a_certificate_resting_on_an_inner_invariant_the_iteration_derives_holds() {
 /// where not. `form` is an operation whose domain says the same of `v`.
 fn formed(items: &str, goal: &str, form: &str, own: bool) -> String {
     let (requires, header) = if own {
-        (String::new(), format!("    invariant forall low(x in 0_u64..k): seen^[x] {goal},\n"))
+        (
+            String::new(),
+            format!("    invariant forall low(x in 0_u64..k): seen^[x] {goal},\n"),
+        )
     } else {
-        (format!("  requires forall low(x in 0_u64..count): seen^[x] {goal};\n"), String::new())
+        (
+            format!("  requires forall low(x in 0_u64..count): seen^[x] {goal};\n"),
+            String::new(),
+        )
     };
-    let not = if goal == "== 1_u64" { "!= 1_u64" } else { "> 9_u64" };
+    let not = if goal == "== 1_u64" {
+        "!= 1_u64"
+    } else {
+        "> 9_u64"
+    };
     format!(
         "{items}fn trail(count: u64, seen: &[u64], order: &[u64], out: &[u64]) -> result: u64 reads(seen), reads(order), writes(out) contract {{\n  requires count <= seen^.len;\n  requires count <= 1000_u64;\n  requires 9_u64 <= order^.len;\n{requires}}} {{\n  for (\n    k in 0_u64..count,\n{header}    apart(i, j) {{\n    }}\n  ) {{\n    if 0_u64 < k {{\n      let before = k - 1_u64;\n      let v = seen^[before];\n{form}    }}\n    let here = seen^[k];\n    let some = order^[0_u64];\n    if here {not} {{\n      loop @spin {{\n        let idle = 0_u64;\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
     )
@@ -730,22 +795,62 @@ fn formed(items: &str, goal: &str, form: &str, own: bool) -> String {
 fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
     let wide = "      let base = k * 4294967296_u64;\n      let at = base +wrap v;\n      if at < out^.len {\n        set out^[at] = k;\n      }\n";
     let near = |form: &str| {
-        format!("      if v <= 1_u64 {{\n{form}        let at = k +wrap v;\n        if at < out^.len {{\n          set out^[at] = k;\n        }}\n      }}\n")
+        format!(
+            "      if v <= 1_u64 {{\n{form}        let at = k +wrap v;\n        if at < out^.len {{\n          set out^[at] = k;\n        }}\n      }}\n"
+        )
     };
     let limited = "fn limited(value: u64) -> result: u64 pure contract {\n  requires value <= 9_u64;\n  ensures result <= 9_u64;\n  ensures result == value;\n} {\n  return value;\n}\n\n";
     let taken = "        let own = slots_new::<u64, 4>();\n        for (\n          r in 0_u64..v,\n          invariant grown: own.len == r\n        ) {\n          place_back(window: &own, value: r);\n        }\n        let popped = take_back(window: &own);\n";
     let mut failures = Vec::new();
     for (what, items, goal, form) in [
-        ("a difference", "", "<= 9_u64", format!("      let rest = 9_u64 - v;\n{wide}")),
-        ("a conversion", "", "<= 9_u64", format!("      let narrow = cvt::<u64, u8>(v);\n{wide}")),
-        ("a range", "", "<= 9_u64", format!("      invariant within: v <= 9_u64;\n      let part = &order^[v..9_u64];\n      let n = part^.len;\n{wide}")),
-        ("a call", limited, "<= 9_u64", format!("      let same = limited(value: v);\n{wide}")),
-        ("a product", "", "<= 9_u64", format!("      invariant within: v <= 9_u64;\n      let big = v * 4294967296_u64;\n{wide}")),
-        ("a remainder", "", "== 1_u64", format!("      invariant within: v == 1_u64;\n      let rest = 5_u64 % v;\n{}", replaced(wide, "+wrap v", "+wrap rest"))),
+        (
+            "a difference",
+            "",
+            "<= 9_u64",
+            format!("      let rest = 9_u64 - v;\n{wide}"),
+        ),
+        (
+            "a conversion",
+            "",
+            "<= 9_u64",
+            format!("      let narrow = cvt::<u64, u8>(v);\n{wide}"),
+        ),
+        (
+            "a range",
+            "",
+            "<= 9_u64",
+            format!(
+                "      invariant within: v <= 9_u64;\n      let part = &order^[v..9_u64];\n      let n = part^.len;\n{wide}"
+            ),
+        ),
+        (
+            "a call",
+            limited,
+            "<= 9_u64",
+            format!("      let same = limited(value: v);\n{wide}"),
+        ),
+        (
+            "a product",
+            "",
+            "<= 9_u64",
+            format!(
+                "      invariant within: v <= 9_u64;\n      let big = v * 4294967296_u64;\n{wide}"
+            ),
+        ),
+        (
+            "a remainder",
+            "",
+            "== 1_u64",
+            format!(
+                "      invariant within: v == 1_u64;\n      let rest = 5_u64 % v;\n{}",
+                replaced(wide, "+wrap v", "+wrap rest")
+            ),
+        ),
         ("a taken element", "", "== 1_u64", near(taken)),
     ] {
         for own in [true, false] {
-            let (permission, apart, shown) = certified_loop(&formed(items, goal, &form, own), "trail");
+            let (permission, apart, shown) =
+                certified_loop(&formed(items, goal, &form, own), "trail");
             let wrong = if own {
                 !matches!(apart, Apart::Rejects { .. })
             } else {
@@ -778,10 +883,16 @@ fn a_call_through_a_function_parameter_denies_no_permission() {
     let range = "forall nonnegative(q in 0_u64..limit): 0_u64 <= q";
     for own in [single, range] {
         let before = "  let first = Make::make(value: 1_u64);\n";
-        assert_granted(&beside_formal(before, own, "    let count = i;\n"), "relay", &[true]);
+        assert_granted(
+            &beside_formal(before, own, "    let count = i;\n"),
+            "relay",
+            &[true],
+        );
         for inner in [single, range] {
             let inner = inner.replace("nonnegative", "inner");
-            let within = format!("    for (\n      j in 0_u64..2_u64,\n      invariant {inner}\n    ) {{\n      let count = j;\n    }}\n");
+            let within = format!(
+                "    for (\n      j in 0_u64..2_u64,\n      invariant {inner}\n    ) {{\n      let count = j;\n    }}\n"
+            );
             assert_granted(&beside_formal("", own, &within), "relay", &[true, true]);
             let owed = format!("    let made = Make::make(value: i);\n{within}");
             assert_granted(&beside_formal("", own, &owed), "relay", &[true, true]);
@@ -827,7 +938,11 @@ const KEPT_BETWEEN: &str = r#"fn carried(count: u64, steps: u64, seen: &[u64], d
 /// permission from either, as it takes none without the outer loop.
 #[test]
 fn a_fact_of_the_state_before_the_innermost_loop_denies_no_permission() {
-    let alone = replaced(KEPT_BETWEEN, "  for (k in 0_u64..count) {", "  if 0_u64 < count {");
+    let alone = replaced(
+        KEPT_BETWEEN,
+        "  for (k in 0_u64..count) {",
+        "  if 0_u64 < count {",
+    );
     assert_granted(&alone, "carried", &[false, true]);
     assert_granted(KEPT_BETWEEN, "carried", &[true, false, true]);
 }
@@ -849,10 +964,21 @@ fn a_fact_of_the_state_before_the_innermost_loop_keeps_a_certificate_inside_it()
 /// the loop of `j` is found with what holds after the loops around it.
 #[test]
 fn a_fact_kept_under_two_permitted_loops_denies_no_permission() {
-    let start = KEPT_BETWEEN.find("    let y = 0_u64;\n").expect("the outer loop's body is written");
-    let end = KEPT_BETWEEN.find("  }\n  return 0_u64;\n").expect("the outer loop ends");
-    let within = KEPT_BETWEEN[start..end].lines().map(|line| format!("  {line}\n")).collect::<String>();
-    let source = format!("{}    for (h in 0_u64..2_u64) {{\n{within}    }}\n{}", &KEPT_BETWEEN[..start], &KEPT_BETWEEN[end..]);
+    let start = KEPT_BETWEEN
+        .find("    let y = 0_u64;\n")
+        .expect("the outer loop's body is written");
+    let end = KEPT_BETWEEN
+        .find("  }\n  return 0_u64;\n")
+        .expect("the outer loop ends");
+    let within = KEPT_BETWEEN[start..end]
+        .lines()
+        .map(|line| format!("  {line}\n"))
+        .collect::<String>();
+    let source = format!(
+        "{}    for (h in 0_u64..2_u64) {{\n{within}    }}\n{}",
+        &KEPT_BETWEEN[..start],
+        &KEPT_BETWEEN[end..]
+    );
     assert_granted(&source, "carried", &[true, true, false, true]);
 }
 
@@ -868,9 +994,17 @@ fn an_inner_loop_that_never_completes_is_apart_for_every_binder_or_not_overlappe
             "fn placed(count: u64, n: u64, out: &[u64]) -> result: u64 writes(out) contract {{\n  requires count <= 1000_u64;\n  requires n <= 1000_u64;\n}} {{\n  for (\n    k in 0_u64..count,\n    apart(a, b) {{\n    }}\n  ) {{\n    let base = k * 4_u64;\n    for ({header}\n      apart(p, q) {{\n      }}\n    ) {{\n      let at = base + j;\n      if at < out^.len {{\n        set out^[at] = k;\n      }}\n      loop @spin {{\n        let idle = 0_u64;\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
         )
     };
-    assert_granted(&source("\n      j in 0_u64..n,\n      invariant first: j == 0_u64,"), "placed", &[true, false]);
+    assert_granted(
+        &source("\n      j in 0_u64..n,\n      invariant first: j == 0_u64,"),
+        "placed",
+        &[true, false],
+    );
     assert_granted(&source("\n      j in 0_u64..n,"), "placed", &[false, true]);
-    assert_granted(&source("\n      j in 0_u64..4_u64,"), "placed", &[true, true]);
+    assert_granted(
+        &source("\n      j in 0_u64..4_u64,"),
+        "placed",
+        &[true, true],
+    );
 }
 
 /// [PAR-1] the outer certificate rests on the first inner loop's `small` after
@@ -913,7 +1047,11 @@ fn what_an_ended_loop_leaves_is_no_fact_of_its_own_iterations() {
 #[test]
 fn a_range_requirement_resting_on_the_header_invariant_names_the_call() {
     let source = "fn first(part: &[u64], n: u64) -> result: u64 reads(part) contract {\n  requires n <= part^.len;\n  requires forall small(x in 0_u64..n): part^[x] < 4_u64;\n} {\n  if 0_u64 < n {\n    return part^[0_u64];\n  }\n  return 0_u64;\n}\n\nfn summed(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {\n  requires count <= seen^.len;\n  requires count <= out^.len;\n} {\n  for (\n    k in 0_u64..count,\n    invariant forall low(x in 0_u64..k): seen^[x] < 4_u64\n  ) {\n    let v = first(part: seen, n: k);\n    set out^[k] = v;\n    let here = seen^[k];\n    if here >= 4_u64 {\n      loop @spin {\n        let idle = 0_u64;\n      }\n    }\n  }\n  return 0_u64;\n}\n";
-    assert_rests(source, "summed", "a requirement of a call `first(part: seen, n: k)");
+    assert_rests(
+        source,
+        "summed",
+        "a requirement of a call `first(part: seen, n: k)",
+    );
     let own = replaced(
         source,
         "  requires count <= out^.len;\n",

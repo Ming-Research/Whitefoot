@@ -11,18 +11,19 @@ use std::collections::{HashMap, HashSet};
 
 use super::{CountedLoop, Decline, Layout, Regions, RewriteFailure, intern, whole_place};
 use crate::lowering::builder::{
-    accumulator_decline_detail, entered_map_decline_detail, payload_family_decline_detail, undescribed_split_decline_detail,
+    accumulator_decline_detail, entered_map_decline_detail, payload_family_decline_detail,
+    undescribed_split_decline_detail,
 };
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
-    BindingId, CheckedFunction, CheckedPlaceMap, CheckedPlaceRoot, CheckedPlaceStep, CheckedPlaces, CheckedResolvedPlace,
-    CheckedResolvedStep, CheckedStatement, CheckedType,
-    FunctionOverlap, IndexedReduction, LoopActualization, LoopOverlap, Split,
+    BindingId, CheckedFunction, CheckedPlaceMap, CheckedPlaceRoot, CheckedPlaceStep, CheckedPlaces,
+    CheckedResolvedPlace, CheckedResolvedStep, CheckedStatement, CheckedType, FunctionOverlap,
+    IndexedReduction, LoopActualization, LoopOverlap, Split,
 };
 use crate::{
-    IrAnalysisInstruction, IrBlock, IrBlockId, IrFunction, IrInstruction, IrNewContent, IrOrigin,
-    IrIndexedRun, IrParameterOf, IrPlace, IrPlaceId, IrRegionId, IrRegionKind, IrRootId, IrRootKey, IrStep,
-    IrSynthesis, IrTerminator, IrType, IrValueId, NodePath, OverlapLowering,
+    IrAnalysisInstruction, IrBlock, IrBlockId, IrFunction, IrIndexedRun, IrInstruction,
+    IrNewContent, IrOrigin, IrParameterOf, IrPlace, IrPlaceId, IrRegionId, IrRegionKind, IrRootId,
+    IrRootKey, IrStep, IrSynthesis, IrTerminator, IrType, IrValueId, NodePath, OverlapLowering,
 };
 
 /// One counted loop outlined into its chunk.
@@ -186,7 +187,9 @@ fn scope_at(
         match statement {
             // A bound spawn awaited at its block's end holds no value
             // anywhere in the block.
-            CheckedStatement::Let { binding, node_path, .. } if awaits.contains_key(node_path) => {
+            CheckedStatement::Let {
+                binding, node_path, ..
+            } if awaits.contains_key(node_path) => {
                 if let Some(Some(before)) = awaits.get(node_path) {
                     pending.push((index + *before as usize, *binding));
                 }
@@ -217,7 +220,12 @@ fn scope_of(checked: &CheckedFunction, path: &NodePath) -> Result<Vec<BindingId>
         .iter()
         .map(|parameter| parameter.binding)
         .collect::<Vec<_>>();
-    if !scope_at(checked.body.as_deref().unwrap_or_default(), path, &awaits, &mut scope) {
+    if !scope_at(
+        checked.body.as_deref().unwrap_or_default(),
+        path,
+        &awaits,
+        &mut scope,
+    ) {
         return Err(RewriteFailure::malformed());
     }
     Ok(scope)
@@ -257,10 +265,15 @@ fn resolved_place(
     path: &[CheckedPlaceStep],
     places: &CheckedPlaceMap,
 ) -> Result<CheckedResolvedPlace, RewriteFailure> {
-    let steps = path.iter().map(CheckedPlaceStep::place_step).collect::<Vec<_>>();
+    let steps = path
+        .iter()
+        .map(CheckedPlaceStep::place_step)
+        .collect::<Vec<_>>();
     match places.resolve(root, &steps).as_slice() {
         [place] => Ok(place.clone()),
-        _ => Err(RewriteFailure::unsupported("an indexed family's run that resolves to several places")),
+        _ => Err(RewriteFailure::unsupported(
+            "an indexed family's run that resolves to several places",
+        )),
     }
 }
 
@@ -305,10 +318,15 @@ fn family_place(
         steps.push(match step {
             CheckedPlaceStep::Field(field) => IrStep::Field(*field),
             CheckedPlaceStep::BoxReferent(_) => IrStep::Deref,
-            _ => return Err(RewriteFailure::unsupported("an indexed family's run below an element or a payload")),
+            _ => {
+                return Err(RewriteFailure::unsupported(
+                    "an indexed family's run below an element or a payload",
+                ));
+            }
         });
     }
-    let place = IrPlaceId::from_index(function.analysis.places.len()).ok_or(RewriteFailure::malformed())?;
+    let place =
+        IrPlaceId::from_index(function.analysis.places.len()).ok_or(RewriteFailure::malformed())?;
     function.analysis.places.push(IrPlace {
         base,
         steps,
@@ -406,10 +424,13 @@ pub(super) fn candidates<'p>(
         // A loop whose indexed family's root path steps below an enum
         // payload, and a reduction whose accumulator is kept in a slot, are
         // declined a split and lowered in place.
-        if indexed
-            .iter()
-            .any(|family| family.root.path.iter().any(|step| matches!(step, CheckedPlaceStep::Payload { .. })))
-        {
+        if indexed.iter().any(|family| {
+            family
+                .root
+                .path
+                .iter()
+                .any(|step| matches!(step, CheckedPlaceStep::Payload { .. }))
+        }) {
             declined.push((path.clone(), payload_family_decline_detail()));
             continue;
         }
@@ -428,7 +449,10 @@ pub(super) fn candidates<'p>(
             enclosing: None,
         });
     }
-    let loops = candidates.iter().map(|candidate| candidate.region).collect::<Vec<_>>();
+    let loops = candidates
+        .iter()
+        .map(|candidate| candidate.region)
+        .collect::<Vec<_>>();
     for (candidate, written) in candidates.iter_mut().zip(written_places(function, &loops)) {
         candidate.written = written;
     }
@@ -448,7 +472,10 @@ pub(super) fn candidates<'p>(
     for index in 0..candidates.len() {
         let mut parent = function.analysis.regions[candidates[index].region.index()].parent;
         while let Some(region) = parent {
-            if let Some(enclosing) = candidates.iter().position(|candidate| candidate.region == region) {
+            if let Some(enclosing) = candidates
+                .iter()
+                .position(|candidate| candidate.region == region)
+            {
                 candidates[index].enclosing = Some(enclosing);
                 break;
             }
@@ -460,8 +487,15 @@ pub(super) fn candidates<'p>(
 
 /// The statement of `region`.
 fn node_of(function: &IrFunction, region: IrRegionId) -> Result<NodePath, RewriteFailure> {
-    let node = function.analysis.regions[region.index()].node.ok_or(RewriteFailure::malformed())?;
-    function.analysis.nodes.get(node.index()).cloned().ok_or(RewriteFailure::malformed())
+    let node = function.analysis.regions[region.index()]
+        .node
+        .ok_or(RewriteFailure::malformed())?;
+    function
+        .analysis
+        .nodes
+        .get(node.index())
+        .cloned()
+        .ok_or(RewriteFailure::malformed())
 }
 
 /// Whether a chunk of `candidate`, the loop at `path`, would select entries to
@@ -477,7 +511,10 @@ fn enters_a_shared_map(
         return Ok(false);
     }
     let scope = scope_of(checked, path)?;
-    let instructions = function.blocks.iter().flat_map(|block| block.instructions.iter().zip(&block.origins));
+    let instructions = function
+        .blocks
+        .iter()
+        .flat_map(|block| block.instructions.iter().zip(&block.origins));
     Ok(instructions.into_iter().any(|(instruction, origin)| {
         matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
             writable: Some(true),
@@ -513,7 +550,15 @@ pub(super) fn outline(
     let mut outlined = Vec::new();
     for index in (0..candidates.len()).filter(|index| candidates[*index].enclosing.is_none()) {
         let chunk = u32::try_from(outlined.len()).map_err(|_| RewriteFailure::malformed())?;
-        outlined.push(outline_tree(function, &outlining, layout, index, chunk, &[], &mut removed)?);
+        outlined.push(outline_tree(
+            function,
+            &outlining,
+            layout,
+            index,
+            chunk,
+            &[],
+            &mut removed,
+        )?);
     }
     layout.chunks = outlined;
     Ok(removed)
@@ -546,9 +591,13 @@ fn outline_tree(
     // share.
     let indexed = outline_families(function, outlining.checked, candidate.indexed, inherited)?;
     let mut nested = Vec::new();
-    for inner in (0..outlining.candidates.len()).filter(|inner| outlining.candidates[*inner].enclosing == Some(index)) {
+    for inner in (0..outlining.candidates.len())
+        .filter(|inner| outlining.candidates[*inner].enclosing == Some(index))
+    {
         let number = u32::try_from(nested.len()).map_err(|_| RewriteFailure::malformed())?;
-        nested.push(outline_tree(function, outlining, layout, inner, number, &indexed, removed)?);
+        nested.push(outline_tree(
+            function, outlining, layout, inner, number, &indexed, removed,
+        )?);
     }
     outline_one(
         function,
@@ -604,9 +653,14 @@ fn outline_families(
     }
     let given = inherited.iter().filter(|family| family.owner.is_none());
     for enclosing in given.chain(inherited.iter().filter(|family| family.owner.is_some())) {
-        let own = resolved_place(enclosing.family.root.root, owner_path(&enclosing.family), &places)?;
+        let own = resolved_place(
+            enclosing.family.root.root,
+            owner_path(&enclosing.family),
+            &places,
+        )?;
         let same = listed.iter_mut().find(|listed| {
-            same_place(&listed.resolved, &enclosing.resolved) && listed.family.fields == enclosing.family.fields
+            same_place(&listed.resolved, &enclosing.resolved)
+                && listed.family.fields == enclosing.family.fields
         });
         let Some(listed) = same else {
             listed.push(Listed {
@@ -631,8 +685,13 @@ fn outline_families(
         }
     }
     let mut owners: Vec<CheckedResolvedPlace> = Vec::new();
-    let enclosing = inherited.iter().filter_map(|family| family.owner.as_ref().map(|owner| &owner.resolved));
-    let updated = listed.iter().filter(|listed| !listed.family.calls.is_empty()).map(|listed| &listed.own);
+    let enclosing = inherited
+        .iter()
+        .filter_map(|family| family.owner.as_ref().map(|owner| &owner.resolved));
+    let updated = listed
+        .iter()
+        .filter(|listed| !listed.family.calls.is_empty())
+        .map(|listed| &listed.own);
     for owner in enclosing.chain(updated) {
         if !owners.iter().any(|seen| same_place(seen, owner)) {
             owners.push(owner.clone());
@@ -649,7 +708,12 @@ fn outline_families(
     {
         // The families whose runs resolve to the same storage share one
         // run, and so its length.
-        let run = match (run, indexed.iter().find(|seen| same_place(&seen.resolved, resolved))) {
+        let run = match (
+            run,
+            indexed
+                .iter()
+                .find(|seen| same_place(&seen.resolved, resolved)),
+        ) {
             (Some(run), _) => *run,
             (None, Some(seen)) => seen.run,
             (None, None) => family_place(function, family, &family.root.path)?,
@@ -658,9 +722,12 @@ fn outline_families(
             .iter()
             .filter(|owner| {
                 owner.contains(resolved)
-                    && resolved.path[owner.path.len()..]
-                        .iter()
-                        .all(|step| matches!(step, CheckedResolvedStep::Field(_) | CheckedResolvedStep::Payload { .. }))
+                    && resolved.path[owner.path.len()..].iter().all(|step| {
+                        matches!(
+                            step,
+                            CheckedResolvedStep::Field(_) | CheckedResolvedStep::Payload { .. }
+                        )
+                    })
             })
             .min_by_key(|owner| owner.path.len());
         let owner = match block {
@@ -670,7 +737,9 @@ fn outline_families(
                     .iter()
                     .map(|step| match step {
                         CheckedResolvedStep::Field(field) => Ok(*field),
-                        _ => Err(RewriteFailure::unsupported("an indexed family below a payload of its block")),
+                        _ => Err(RewriteFailure::unsupported(
+                            "an indexed family below a payload of its block",
+                        )),
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 // The owner's place, rooted as the first family it owns by
@@ -679,10 +748,11 @@ fn outline_families(
                     .iter()
                     .position(|listed| same_place(&listed.own, block))
                     .ok_or(RewriteFailure::malformed())?;
-                let place = match indexed
-                    .iter()
-                    .find_map(|seen| seen.owner.as_ref().filter(|seen| same_place(&seen.resolved, block)))
-                {
+                let place = match indexed.iter().find_map(|seen| {
+                    seen.owner
+                        .as_ref()
+                        .filter(|seen| same_place(&seen.resolved, block))
+                }) {
                     Some(seen) => seen.place,
                     None => {
                         let first = &listed[storage].family;
@@ -711,15 +781,27 @@ fn outline_families(
 /// Whether a chunk of the loop with `scope` in scope, which writes `written`,
 /// writes through a borrow of `places` ([`narrow_borrows`]).
 fn stays_writable(places: &CheckedPlaces, scope: &[BindingId], written: &CheckedPlaces) -> bool {
-    places.each_overlaps(written, &|root| matches!(root, CheckedPlaceRoot::Binding(binding) if scope.contains(&binding)))
+    places.each_overlaps(
+        written,
+        &|root| matches!(root, CheckedPlaceRoot::Binding(binding) if scope.contains(&binding)),
+    )
 }
 
 /// [PAR-2] a chunk writes through a borrow of a place in scope at its loop,
 /// `scope`, only where every such place the borrow may name overlaps one the
 /// loop writes, `written` [OWN-7]; the chunks of the loops in it included,
 /// which lie inside the chunk.
-fn narrow_borrows(outlined: &mut IrFunction, nested: &mut [Outlined], scope: &[BindingId], written: &CheckedPlaces) {
-    for instruction in outlined.blocks.iter_mut().flat_map(|block| &mut block.instructions) {
+fn narrow_borrows(
+    outlined: &mut IrFunction,
+    nested: &mut [Outlined],
+    scope: &[BindingId],
+    written: &CheckedPlaces,
+) {
+    for instruction in outlined
+        .blocks
+        .iter_mut()
+        .flat_map(|block| &mut block.instructions)
+    {
         if let IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
             writable: writable @ Some(true),
             write_places,
@@ -731,7 +813,12 @@ fn narrow_borrows(outlined: &mut IrFunction, nested: &mut [Outlined], scope: &[B
         }
     }
     for inner in nested {
-        narrow_borrows(&mut inner.function, &mut inner.layout.chunks, scope, written);
+        narrow_borrows(
+            &mut inner.function,
+            &mut inner.layout.chunks,
+            scope,
+            written,
+        );
     }
 }
 
@@ -789,13 +876,18 @@ fn outline_one(
     // A loop nested in this one stood among its blocks and counted loops,
     // which the chunk's layout numbers from its entry.
     for inner in &mut nested {
-        if inner.position < range.start || inner.position > range.end || inner.counted_at > layout.counted.len() {
+        if inner.position < range.start
+            || inner.position > range.end
+            || inner.counted_at > layout.counted.len()
+        {
             return Err(RewriteFailure::malformed());
         }
         inner.position = inner.position - range.start + 1;
         inner.counted_at = layout.counted[..inner.counted_at]
             .iter()
-            .filter(|counted| counted.blocks.start >= range.start && counted.blocks.end <= range.end)
+            .filter(|counted| {
+                counted.blocks.start >= range.start && counted.blocks.end <= range.end
+            })
             .count();
     }
     let header = *taken.first().ok_or(RewriteFailure::malformed())?;
@@ -815,6 +907,16 @@ fn outline_one(
         .iter()
         .map(|binding| capture_root(function, *binding))
         .collect::<Result<Vec<_>, _>>()?;
+    let rewritten = scope
+        .iter()
+        .zip(&captures)
+        .filter(|(binding, _)| {
+            written
+                .whole(CheckedPlaceRoot::Binding(**binding))
+                .is_some()
+        })
+        .map(|(_, root)| *root)
+        .collect::<Vec<_>>();
     let binder = storage_root(function, *binder)?;
     let accumulator = accumulator
         .map(|binding| storage_root(function, binding))
@@ -840,7 +942,10 @@ fn outline_one(
     outlined.source_calls = Vec::new();
     outlined.counted_ranges = Vec::new();
     outlined.overlaps = Vec::new();
-    let u64_type = IrType::Checked(intern(&mut outlined, CheckedType::Integer(IntegerType::U64))?);
+    let u64_type = IrType::Checked(intern(
+        &mut outlined,
+        CheckedType::Integer(IntegerType::U64),
+    )?);
     let seed_type = match accumulator {
         Some(root) => root_type(&outlined, root),
         None => IrType::Checked(intern(&mut outlined, CheckedType::Unit)?),
@@ -858,7 +963,9 @@ fn outline_one(
     let carried = header_roles
         .iter()
         .filter_map(|role| match role.of {
-            IrParameterOf::Content(root) if root != binder && Some(root) != accumulator => Some(root),
+            IrParameterOf::Content(root) if root != binder && Some(root) != accumulator => {
+                Some(root)
+            }
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -867,10 +974,12 @@ fn outline_one(
             continue;
         }
         let result = fresh_content(&mut outlined, *root)?;
-        entry_instructions.push(IrInstruction::Analysis(IrAnalysisInstruction::EntryContent {
-            result,
-            root: *root,
-        }));
+        entry_instructions.push(IrInstruction::Analysis(
+            IrAnalysisInstruction::EntryContent {
+                result,
+                root: *root,
+            },
+        ));
         contents.insert(*root, result);
     }
     let binder_place = whole_place(&mut outlined, binder)?;
@@ -894,7 +1003,10 @@ fn outline_one(
         .map(|role| match role.of {
             IrParameterOf::Content(root) if root == binder => Ok(binder_content),
             IrParameterOf::Content(root) if Some(root) == accumulator => Ok(seed),
-            IrParameterOf::Content(root) => contents.get(&root).copied().ok_or(RewriteFailure::malformed()),
+            IrParameterOf::Content(root) => contents
+                .get(&root)
+                .copied()
+                .ok_or(RewriteFailure::malformed()),
             IrParameterOf::Delivered => Err(RewriteFailure::malformed()),
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -965,7 +1077,8 @@ fn outline_one(
             if value == upper {
                 upper_parameter
             } else {
-                if !defined.contains(&value) && !contents.values().any(|content| *content == value) {
+                if !defined.contains(&value) && !contents.values().any(|content| *content == value)
+                {
                     outside = true;
                 }
                 value
@@ -976,7 +1089,9 @@ fn outline_one(
         }
         block.terminator.remap_operands(&mut remap);
         if outside {
-            return Err(RewriteFailure::unsupported("a value from before a split loop"));
+            return Err(RewriteFailure::unsupported(
+                "a value from before a split loop",
+            ));
         }
     }
     outlined.blocks = blocks;
@@ -1027,7 +1142,9 @@ fn outline_one(
     // An exit of an atomic statement in the loop goes with it.
     for (releases, edge) in std::mem::take(&mut layout.exits) {
         if position.contains_key(&releases) && position.contains_key(&edge) {
-            chunk_layout.exits.insert(renumber(releases)?, renumber(edge)?);
+            chunk_layout
+                .exits
+                .insert(renumber(releases)?, renumber(edge)?);
         } else {
             layout.exits.insert(releases, edge);
         }
@@ -1076,6 +1193,7 @@ fn outline_one(
         lower,
         upper,
         captures,
+        replaced: rewritten,
         accumulator,
         new_contents,
         indexed: indexed
@@ -1200,7 +1318,9 @@ pub(super) fn remove_blocks(
         if removed.contains(&block) {
             numbers.push(None);
         } else {
-            numbers.push(Some(IrBlockId::from_index(next).ok_or(RewriteFailure::malformed())?));
+            numbers.push(Some(
+                IrBlockId::from_index(next).ok_or(RewriteFailure::malformed())?,
+            ));
             next += 1;
         }
     }
@@ -1225,7 +1345,11 @@ pub(super) fn remove_blocks(
     for counted in &mut layout.counted {
         counted.continuation = renumber(counted.continuation)?;
     }
-    layout.added = layout.added.iter().filter_map(|block| renumber(*block).ok()).collect();
+    layout.added = layout
+        .added
+        .iter()
+        .filter_map(|block| renumber(*block).ok())
+        .collect();
     layout.exits = std::mem::take(&mut layout.exits)
         .into_iter()
         .map(|(releases, edge)| Ok((renumber(releases)?, renumber(edge)?)))
@@ -1242,7 +1366,9 @@ pub(super) fn remove_blocks(
         });
     }
     if lost.get() {
-        return Err(RewriteFailure::unsupported("an atomic statement in a split loop"));
+        return Err(RewriteFailure::unsupported(
+            "an atomic statement in a split loop",
+        ));
     }
     for region in &mut function.analysis.regions {
         region.entry = renumber(region.entry).unwrap_or(IrBlockId(0));

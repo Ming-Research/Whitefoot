@@ -61,6 +61,8 @@ theorem calls_exprs {s : StmtW} {c : CallW} (h : c ∈ s.calls) : .call c ∈ s.
   | letProp x e => exact List.mem_singleton.mpr (call_of h).symm
   | give e => exact List.mem_singleton.mpr (call_of h).symm
   | assign t e l => exact List.mem_singleton.mpr (call_of h).symm
+  | atomicS => cases h
+  | guardS e => exact List.mem_singleton.mpr (call_of h).symm
   | ifS e i o => exact List.mem_singleton.mpr (call_of h).symm
   | matchS e arms => exact List.mem_singleton.mpr (call_of h).symm
   | letList xs x => rw [List.mem_singleton.mp h]; exact List.mem_singleton.mpr rfl
@@ -199,6 +201,39 @@ theorem gives_bare {f : FileId} {k : StmtKind} {m : Met} (fine : Fine f m)
   ⟨k, rfl, fine, fun scope site => ⟨fun x hx => (by rw [own] at hx; cases hx), (plain scope site).1, (plain scope site).2⟩,
     fun _ _ scope site => ⟨fun x hx => (by rw [own] at hx; cases hx), fun q xs bs rest src moved c =>
       absurd c (no q xs bs rest src moved)⟩⟩
+
+theorem atomicHeader_ok {w : Where} {n : Tree} (h : Good n) (k : Nat) :
+    GivesStmt w.file (atomicHeader w n k) := by
+  unfold atomicHeader
+  refine ⟨_, rfl, fine_join ?_, fun scope site => ⟨?_, trivial, trivial⟩,
+    fun _ _ _ _ => ⟨?_, fun _ _ _ _ _ _ e => by cases e⟩⟩
+  · intro m hm
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hm
+    have found := h.childIn hp
+    exact (readPlace_ok found.good found.prod).2
+  · intro e he
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp he
+    obtain ⟨⟨x, p⟩, hp, rfl⟩ := List.mem_map.mp ha
+    have found := h.childIn (List.of_mem_zip hp).2
+    refine ⟨fun b hb => ?_, fun _ e => by cases e⟩
+    obtain rfl := List.mem_singleton.mp hb
+    intro l hl
+    rw [Modules.AtomW.literals] at hl
+    exact (readPlace_ok (w := w) found.good found.prod).1 l hl
+  · intro e he
+    obtain ⟨a, _, rfl⟩ := List.mem_map.mp he
+    intro c hc
+    cases hc
+
+theorem withGuard_ok {w : Where} {n : Tree} {inside : Block} (h : Good n)
+    (ok : BlockOk w.file inside) (scope : List Nat) : BlockOk w.file (withGuard w n scope inside) := by
+  unfold withGuard
+  split
+  · exact ok
+  · rename_i g hg
+    have f := h.child hg
+    exact block_only (gives_one (readExpr_ok (w := w) f.good f.prod) .guardS (fun _ _ _ => rfl)
+      (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ _ _ _ _ => by simp)) ok scope g w
 
 theorem call_only {f : FileId} {res : Got (Option CallW)} (h : GivesCall f res) (g : CallW → StmtKind)
     (own : ∀ c scope site, StmtW.exprs { scope, kind := g c, site } = [.call c])
@@ -415,8 +450,9 @@ private theorem entryReports_ok (w : Where) (n : Tree) : Fine w.file (entryRepor
 
 theorem readProof_ok {w : Where} {n : Tree} (h : Good n) : Fine w.file (readProof w n) := by
   unfold readProof
+  refine Fine.append ?_ (entryReports_ok w n)
   split
-  · exact (readUses_ok (w := { w with role := .certificateStep }) (.inr h)).append (entryReports_ok w n)
+  · exact readUses_ok (w := { w with role := .certificateStep }) (.inr h)
   · split
     · exact readUses_ok (w := { w with role := .certificateStep }) (.inr h)
     · split
@@ -615,8 +651,8 @@ theorem blocks_ok : ∀ fuel : Nat,
         · simp only [hp, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
           exact mat w scope k n good (.inl hp) (by omega)
         · simp only [hp, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
-          exact block_met k ((fine_report (u := ⟨nodeSpan w.file n, .atomicStmt⟩) trivial).append
-            (entryReports_ok w n))
+          exact block_only (atomicHeader_ok (w := w) good k)
+            (withGuard_ok (w := w) good (inside _ _) (scope ++ [k])) scope n w
     · -- a conditional
       have e : GivesExpr w.file (exprOf w n) := by
         rcases hq with hq | hq <;> exact exprOf_ok h hq (by decide +kernel)

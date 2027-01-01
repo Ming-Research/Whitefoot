@@ -284,7 +284,7 @@ theorem Taken.joined {v : Owned} (T : Taken R m st f [] u evs (.ret r) M1 fn j b
   obtain ⟨fn₀, b₀, last, body₀, result⟩ := fits.1 T.going
   have own : lastFn R.nodeOf st.frames = some fn := by
     rw [T.row.hfr]
-    simp [lastFn, T.row.rf.point]
+    simp [lastFn, NodeMap.functionAt, T.row.rf.point]
   rw [own] at last
   obtain rfl := Option.some.inj last
   obtain rfl := Option.some.inj (T.row.rf.body.symm.trans body₀)
@@ -304,11 +304,12 @@ theorem Taken.received {g : Frame P} {rest : List (Frame P)} {v : Owned} {t₁ :
   obtain ⟨agrees, waiting⟩ := OpenStates.running_agrees T.run T.running T.row.hfr
   have after := suspendedFramesAgree C P Ty R m st.id st f (g :: rest) u evs _ T.reach T.running T.row.hfr agrees
     waiting T.run T.res
-  obtain ⟨fa, ja, b₀, t₀, point, body, result, ready⟩ :=
+  obtain ⟨fa, b₀, t₀, point, body, result, ready⟩ :=
     OpenStates.pending_of_suspended (g :: rest) _ f after [] f g rest rfl d mem
-  have point : R.nodeOf f.point = some (fa, ja) := point
+  have point : R.nodeOf.functionAt f.point = some fa := point
   have body : R.prog[fa]? = some b₀ := body
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (T.row.rf.point.symm.trans point))
+  simp only [NodeMap.functionAt, T.row.rf.point] at point
+  obtain rfl := Option.some.inj point
   obtain rfl := Option.some.inj (T.row.rf.body.symm.trans body)
   have typed := (Bool.and_eq_true_iff.mp ready).1
   rw [one] at result
@@ -773,17 +774,10 @@ theorem ret_holding (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hi
   obtain ⟨_, s0, r0, last⟩ := T.row.rf.edge
   have sh := (hold_inv T.reach).sh st T.row.hmem
   rw [T.row.hfr] at sh
-  simp only [ExitFacts.stackHolding] at sh
-  obtain ⟨fn', j', b', hn, hb, sh⟩ := sh
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (T.row.rf.point.symm.trans hn))
-  obtain rfl := Option.some.inj (T.row.rf.body.symm.trans hb)
-  split at sh
-  · split at sh
-    · exact sh.elim
-    · exact sh
-    · rename_i x eq
-      exact ((T.row.rf.quiet x eq (Ev.ret s0 r0) (List.mem_of_getLast? last)).2 s0 r0 rfl).elim
+  rcases HoldingChanges.stackHolding_node sh T.row.rf.point T.row.rf.body with ⟨_, sh⟩ | ⟨_, _, sh⟩ | ⟨x, _, eq, _⟩
   · exact sh
+  · exact sh
+  · exact ((T.row.rf.quiet x eq (Ev.ret s0 r0) (List.mem_of_getLast? last)).2 s0 r0 rfl).elim
 
 theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m₂) (outer : st.id = [])
     (hss : applyControl env M1 { st with frames := [f], steps := st.steps + 1 } f [] (.ret r)

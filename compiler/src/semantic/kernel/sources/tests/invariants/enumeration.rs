@@ -9,8 +9,8 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::forms_of;
 use super::nominal;
-use crate::semantic::kernel::invariant::limit::{CarriedSet, FACTOR};
 use crate::semantic::kernel::invariant::Carried;
+use crate::semantic::kernel::invariant::limit::{CarriedSet, FACTOR};
 use crate::semantic::kernel::relation::Step as ReadStep;
 use crate::semantic::kernel::state::recording::KeptForm;
 
@@ -204,7 +204,10 @@ fn expected(shapes: &[Shape], root: usize) -> Expected {
         .iter()
         .find(|(path, declaring, place)| !path.is_empty() && over.contains(&(*declaring, *place)))
     {
-        Some(item) => Expected::Over { item: item.clone(), ways: ways(item.1) },
+        Some(item) => Expected::Over {
+            item: item.clone(),
+            ways: ways(item.1),
+        },
         None => Expected::Within(items),
     }
 }
@@ -226,15 +229,27 @@ fn answered(form: &KeptForm, root: usize) -> Expected {
             .nominals
             .iter()
             .find(|nominal| nominal.id == carried.declaring)
-            .map(|nominal| nominal.name.trim_start_matches('S').parse().expect("a generated struct"))
+            .map(|nominal| {
+                nominal
+                    .name
+                    .trim_start_matches('S')
+                    .parse()
+                    .expect("a generated struct")
+            })
             .expect("a declaration");
         (path, name, carried.ordinal as usize)
     };
-    match &*form.contracts.carried(nominal(form, &format!("S{root}")), form.types()) {
+    match &*form
+        .contracts
+        .carried(nominal(form, &format!("S{root}")), form.types())
+    {
         CarriedSet::Within(carried) => Expected::Within(carried.iter().map(item).collect()),
         CarriedSet::Over(excess) => {
             assert_eq!(excess.allowance(), FACTOR * excess.ways);
-            Expected::Over { item: item(&excess.item), ways: excess.ways }
+            Expected::Over {
+                item: item(&excess.item),
+                ways: excess.ways,
+            }
         }
     }
 }
@@ -244,7 +259,10 @@ struct Sequence(u64);
 
 impl Sequence {
     fn below(&mut self, end: usize) -> usize {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         usize::try_from(self.0 >> 33).expect("31 bits") % end
     }
 }
@@ -280,7 +298,11 @@ fn tall(sequence: &mut Sequence) -> Vec<Shape> {
         .map(|number| Shape {
             ranged: number == 0 && sequence.below(2) == 0,
             plain: usize::from(number == 0 || sequence.below(4) == 0),
-            parts: (0..if number == 0 { 0 } else { 2 + sequence.below(5) / 4 })
+            parts: (0..if number == 0 {
+                0
+            } else {
+                2 + sequence.below(5) / 4
+            })
                 .map(|_| {
                     let below = number - 1;
                     match sequence.below(12) {
@@ -302,10 +324,17 @@ fn agree(shapes: &[Shape], from: usize) -> (usize, usize) {
     let mut items = String::new();
     for (number, shape) in shapes.iter().enumerate() {
         items.push_str(&shape.written(number));
-        items.push_str(&format!("enum Link{number} {{\n  End{number}();\n  Next{number}(part: Box<S{number}>);\n}}\n\n"));
+        items.push_str(&format!(
+            "enum Link{number} {{\n  End{number}();\n  Next{number}(part: Box<S{number}>);\n}}\n\n"
+        ));
     }
-    let parameters = (0..shapes.len()).map(|number| format!("s{number}: &S{number}")).collect::<Vec<_>>();
-    items.push_str(&format!("fn hold({}) -> r: unit pure {{\n  return unit;\n}}\n", parameters.join(", ")));
+    let parameters = (0..shapes.len())
+        .map(|number| format!("s{number}: &S{number}"))
+        .collect::<Vec<_>>();
+    items.push_str(&format!(
+        "fn hold({}) -> r: unit pure {{\n  return unit;\n}}\n",
+        parameters.join(", ")
+    ));
     let forms = forms_of(&items, &["hold"]);
     let mut counts = (0, 0);
     for root in from..shapes.len() {
@@ -344,5 +373,8 @@ fn the_refusals_of_tall_types_are_the_rules_listing() {
         let (within, over) = agree(&tall(&mut sequence), 7);
         counts = (counts.0 + within, counts.1 + over);
     }
-    assert!(counts.0 >= 3 && counts.1 >= 3, "types within and over the limit: {counts:?}");
+    assert!(
+        counts.0 >= 3 && counts.1 >= 3,
+        "types within and over the limit: {counts:?}"
+    );
 }

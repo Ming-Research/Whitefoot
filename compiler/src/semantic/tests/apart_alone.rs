@@ -619,7 +619,13 @@ fn two_statements_a_permitted_loops_invariant_separates_do_not_overlap() {
         matches!(pair.verdict, Verdict::NotGranted(_) | Verdict::Rests(_)),
         "{judged:?}"
     );
-    let both = |run: &PermittedRun| run.sites.iter().filter(|site| site.callee_name == "stamp").count() == 2;
+    let both = |run: &PermittedRun| {
+        run.sites
+            .iter()
+            .filter(|site| site.callee_name == "stamp")
+            .count()
+            == 2
+    };
     assert!(!judged.runs.iter().any(both), "{judged:?}");
     permitted(&judged, 0);
     // A loop another rule refuses is sequential, so the pair keeps what its
@@ -629,7 +635,10 @@ fn two_statements_a_permitted_loops_invariant_separates_do_not_overlap() {
         "    let p_probe = opaque_u64(value: p);\n    if p_probe == 900_u64 {\n      return 1_u64;\n    }\n    let reached = p + a;\n",
     ) + "\nfn opaque_u64(value: u64) -> result: u64 pure {\n  return value;\n}\n";
     let judged = permissions(&sequential, "nested");
-    assert_eq!(judged.loops[0].verdict, Verdict::Excluded(Exclusion::Leaves));
+    assert_eq!(
+        judged.loops[0].verdict,
+        Verdict::Excluded(Exclusion::Leaves)
+    );
     assert!(
         judged
             .pairs
@@ -704,10 +713,19 @@ fn a_certificate_over_a_ceiling_is_a_rejection() {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("expected a PAR-3 rejection, got {outcome:?}");
         };
-        let SemanticIssueKind::UndischargedApart { disposition, mechanical_fix, .. } = issue.kind() else {
+        let SemanticIssueKind::UndischargedApart {
+            disposition,
+            mechanical_fix,
+            ..
+        } = issue.kind()
+        else {
             panic!("expected an unproved certificate, got {issue:?}");
         };
-        assert_eq!(*disposition, Some(DerivedDisposition::OverInstances), "{issue:?}");
+        assert_eq!(
+            *disposition,
+            Some(DerivedDisposition::OverInstances),
+            "{issue:?}"
+        );
         assert_eq!(*mechanical_fix, None, "{issue:?}");
     });
 }

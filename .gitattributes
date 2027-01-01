@@ -10,6 +10,9 @@ governance/spec-evolution/grammar/evidence/*.patch whitespace=-blank-at-eol,-bla
 *.wfm -text
 *.wfg -text
 
+# rustfmt uses LF on every host, including Windows checkouts.
+compiler/**/*.rs text eol=lf
+
 # Generated TSV rows may end with an empty final field represented by a terminal tab.
 research/implementation/minimal-systems-capability/RUST-1.97.0-API-INVENTORY.tsv whitespace=-blank-at-eol
 

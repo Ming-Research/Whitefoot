@@ -975,7 +975,7 @@ static void wf_bridge_park(uint64_t observed_epoch, uint32_t timeout_ms) {
  * and every call a spawn starts [WAIT-3].
  *
  * A context is a chain of resumable frames
- * (design/compiler/waiting-contexts.md).  Every waiting function
+ * (design/decisions/runtime/waiting-contexts.md).  Every waiting function
  * is an LLVM coroutine: its frame comes from the running context's arena, a
  * call transfers into the callee and a finished callee back into its caller
  * without returning here, and a frame that has to wait registers its context

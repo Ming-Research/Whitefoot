@@ -8,7 +8,8 @@ use super::refusals::{assert_refused, module_verdict_of, verdict_of};
 use super::requirement_subscripts::{decided, field};
 use super::{MAIN, span};
 
-const TABLE: &str = "const table: Array<u64, 3> =[9_u64, 5_u64, 2_u64];\n\nconst at: u64 = 1_u64;\n\n";
+const TABLE: &str =
+    "const table: Array<u64, 3> =[9_u64, 5_u64, 2_u64];\n\nconst at: u64 = 1_u64;\n\n";
 
 fn assert_accepted(cases: &[(&str, String)]) {
     let missed = cases
@@ -18,7 +19,11 @@ fn assert_accepted(cases: &[(&str, String)]) {
             (!accepted).then(|| format!("{name}: {said}"))
         })
         .collect::<Vec<_>>();
-    assert!(missed.is_empty(), "not accepted by the checker:\n{}", missed.join("\n"));
+    assert!(
+        missed.is_empty(),
+        "not accepted by the checker:\n{}",
+        missed.join("\n")
+    );
 }
 
 /// `probe` over `i < 3`, whose `body` gives `x`, owing `floor <= x <= limit`.
@@ -59,16 +64,25 @@ fn a_written_copy_of_a_constant_has_what_was_written() {
     let looped = "  let t = table;\n  for (k in 0_u64..3_u64) {\n    set t[k] = 100_u64;\n  }\n";
     let read = |written: &str, index: &str| format!("{written}  let x = t[{index}];\n");
     assert_accepted(&[
-        ("the written element", bounded(&read(element, "0_u64"), 100, 100)),
+        (
+            "the written element",
+            bounded(&read(element, "0_u64"), 100, 100),
+        ),
         ("another element", bounded(&read(element, "1_u64"), 5, 5)),
         ("any element", bounded(&read(element, "i"), 2, 100)),
     ]);
     assert_refused(&[
         // i == 0 reads 100.
         ("any element", bounded(&read(element, "i"), 2, 9)),
-        ("the written element", bounded(&read(element, "0_u64"), 2, 9)),
+        (
+            "the written element",
+            bounded(&read(element, "0_u64"), 2, 9),
+        ),
         // Every element is 100 after the loop.
-        ("an element a loop wrote", bounded(&read(looped, "1_u64"), 2, 9)),
+        (
+            "an element a loop wrote",
+            bounded(&read(looped, "1_u64"), 2, 9),
+        ),
     ]);
 }
 
@@ -106,7 +120,12 @@ fn a_requirement_reads_a_constant_its_call_borrows() {
         )
     };
     let mut wrong = Vec::new();
-    for (limit, argument, valid) in [(1, "0_u64", true), (4, "i", true), (0, "0_u64", false), (3, "i", false)] {
+    for (limit, argument, valid) in [
+        (1, "0_u64", true),
+        (4, "i", true),
+        (0, "0_u64", false),
+        (3, "i", false),
+    ] {
         let (accepted, said) = module_verdict_of(types, &call(limit, argument));
         if accepted != valid || !said.contains(&format!("[Decided {{ accepted: {valid} }}]")) {
             wrong.push(format!("{argument} <= {limit}: {said}"));
@@ -120,7 +139,9 @@ fn a_requirement_reads_a_constant_its_call_borrows() {
 #[test]
 fn an_invariant_reads_a_constants_length() {
     let local = |bound: u64| {
-        format!("{TABLE}fn probe(i: u64) -> result: unit pure contract {{\n  requires i < {bound}_u64;\n}} {{\n  invariant within: i < table.len;\n  return unit;\n}}\n")
+        format!(
+            "{TABLE}fn probe(i: u64) -> result: unit pure contract {{\n  requires i < {bound}_u64;\n}} {{\n  invariant within: i < table.len;\n  return unit;\n}}\n"
+        )
     };
     assert_accepted(&[("within", local(3))]);
     // i == 3 is no position of the table.
@@ -197,7 +218,10 @@ fn a_header_s_first_failing_member_is_cited() {
     let low = "invariant low: j < 4_u64";
     let fits = "invariant fits: 0_u64 <= rows^[j].len";
     let both = |first: &str, second: &str| {
-        walked("i < 9_u64", &format!("  for (\n    k in 0_u64..9_u64,\n    {first},\n    {second}\n  ) {{\n  }}\n"))
+        walked(
+            "i < 9_u64",
+            &format!("  for (\n    k in 0_u64..9_u64,\n    {first},\n    {second}\n  ) {{\n  }}\n"),
+        )
     };
     let (at, text) = cited(&both(fits, low));
     assert_eq!(at, "[j]", "{text}");
@@ -228,14 +252,19 @@ fn each_subscript_of_a_nested_read_is_bounded() {
 #[test]
 fn a_growing_loop_keeps_only_what_growth_keeps() {
     let source = |helper: &str, body: &str, claim: &str| {
-        let row = if body.contains("other") { "writes(cell), writes(other)" } else { "writes(cell)" };
+        let row = if body.contains("other") {
+            "writes(cell), writes(other)"
+        } else {
+            "writes(cell)"
+        };
         format!(
             "{helper}fn probe(cell: &Box<Slots<u64>>, other: &Box<Slots<u64>>, capacity: u64, rounds: u64) -> result: unit {row} contract {{\n  requires cell^.inner.len == 1_u64;\n  requires cell^.inner.cap == 4_u64;\n  requires capacity >= cell^.inner.cap;\n  requires capacity >= other^.inner.cap;\n}} {{\n  for (\n    round in 0_u64..rounds,\n    invariant mine: capacity >= cell^.inner.cap,\n    invariant yours: capacity >= other^.inner.cap\n  ) {{\n{body}  }}\n  {claim};\n  return unit;\n}}\n"
         )
     };
     let grow = "    grow(cell: cell, capacity: capacity);\n";
     let nested = "    for (\n      again in 0_u64..rounds,\n      invariant within: capacity >= cell^.inner.cap\n    ) {\n      grow(cell: cell, capacity: capacity);\n    }\n";
-    let both = "    grow(cell: cell, capacity: capacity);\n    grow(cell: other, capacity: capacity);\n";
+    let both =
+        "    grow(cell: cell, capacity: capacity);\n    grow(cell: other, capacity: capacity);\n";
     let filling = "fn fill(cell: &Box<Slots<u64>>, capacity: u64) -> result: unit writes(cell) contract {\n  requires capacity >= cell^.inner.cap;\n  ensures cell^.inner.cap <= capacity;\n} {\n  grow(cell: cell, capacity: capacity);\n  if cell^.inner.len < cell^.inner.cap {\n    place_back(window: &cell^.inner, value: 7_u64);\n  }\n  return unit;\n}\n\n";
     let fill = "    fill(cell: cell, capacity: capacity);\n";
     let length = "at_most_u(value: cell^.inner.len, limit: 1_u64)";
@@ -245,7 +274,10 @@ fn a_growing_loop_keeps_only_what_growth_keeps() {
     ]);
     assert_refused(&[
         // capacity == 8 and rounds == 1 leave a capacity of 8.
-        ("the capacity", source("", grow, "at_most_u(value: cell^.inner.cap, limit: 4_u64)")),
+        (
+            "the capacity",
+            source("", grow, "at_most_u(value: cell^.inner.cap, limit: 4_u64)"),
+        ),
         // rounds == 1 leaves a length of 2.
         ("a callee that also fills", source(filling, fill, length)),
     ]);
@@ -258,8 +290,16 @@ fn a_joined_payload_s_invariant_is_its_own_variant_s() {
     let source = |arm: &str, limit: u64| {
         format!(
             "struct Leaf {{\n  v: u64;\n  invariant small(leaf): leaf.v <= 9_u64;\n}}\n\nenum Pick {{\n  Just(leaf: Leaf);\n  Raw(v: u64);\n}}\n\nfn pick(n: u64) -> p: Pick pure {{\n  if n <= 9_u64 {{\n    let leaf = Leaf(v: n);\n    return Pick::Just(leaf: leaf);\n  }}\n  return Pick::Raw(v: n);\n}}\n\nfn probe(flag: Bool, a: u64, b: u64) -> result: unit pure {{\n  let r = if flag {{\n    give pick(n: a);\n  }} else {{\n    give pick(n: b);\n  }}\n  match r {{\n    Just(leaf: got) => {{\n{}    }}\n    Raw(v: got) => {{\n{}    }}\n  }}\n  return unit;\n}}\n",
-            if arm == "Just" { format!("      at_most_u(value: got.v, limit: {limit}_u64);\n") } else { String::new() },
-            if arm == "Raw" { format!("      at_most_u(value: got, limit: {limit}_u64);\n") } else { String::new() },
+            if arm == "Just" {
+                format!("      at_most_u(value: got.v, limit: {limit}_u64);\n")
+            } else {
+                String::new()
+            },
+            if arm == "Raw" {
+                format!("      at_most_u(value: got, limit: {limit}_u64);\n")
+            } else {
+                String::new()
+            },
         )
     };
     let judged = [("Just", 9, true), ("Just", 8, false), ("Raw", 9, false)]

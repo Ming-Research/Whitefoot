@@ -4,6 +4,7 @@ public import Whitefoot.ConcurrencyProof.OwedReceivers
 public import Whitefoot.DescribeProof.ClauseReads.RootsLeft
 public import Whitefoot.DescribeProof.Forms.RowEnd
 public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.DescribeProof.GoesAtOnce
 
 /-!
 # From the machine after a row to the strand's next arrival (part L8, #2026)
@@ -264,7 +265,7 @@ theorem retire_joined {ids : List StrandId} (notMine : s ∉ ids) (holding : Lis
 
 /-- Completing either kind of join makes the waiting strand ready at the
 successor. This uses only the strand record, independently of the results. -/
-theorem join_resumes (hfrom : R.run.StepFrom m s st m') (pend : st.pending = []) {ids : List StrandId} {next : P}
+theorem join_resumes {Q : SeqRun C P Ty} (hfrom : Q.StepFrom m s st m') (pend : st.pending = []) {ids : List StrandId} {next : P}
     {g : Frame P} {callers : List (Frame P)} (frames : st.frames = g :: callers) (mode : st.mode = .joining ids [] next) :
     ∃ st', m'.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: callers ∧
       st'.pending = [] ∧ st'.holding = st.holding ∧ st'.completed = st.completed := by
@@ -286,7 +287,7 @@ theorem join_resumes (hfrom : R.run.StepFrom m s st m') (pend : st.pending = [])
 /-- The step of a strand that waits for every context its activation started:
 the results of none go to a binding, so the join writes nothing, and it ends only
 the activations those contexts began in. -/
-theorem join_ends (hfrom : R.run.StepFrom m s st m') (pend : st.pending = []) {ids : List StrandId} {next : P}
+theorem join_ends {Q : SeqRun C P Ty} (hfrom : Q.StepFrom m s st m') (pend : st.pending = []) {ids : List StrandId} {next : P}
     {g : Frame P} {callers : List (Frame P)} (frames : st.frames = g :: callers) (mode : st.mode = .joining ids [] next)
     (free : ∀ i ∈ ids, ((Strands.strandAt m.strands i).bind (·.resultTo)).isNone = true) :
     ∃ st', m'.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: callers ∧
@@ -330,9 +331,9 @@ def JoinsAll (R : Realized C P Ty) (g : Frame P) : Prop :=
 
 /-- A strand that waits at a node that joins every started context waits for
 contexts whose results go to no binding. -/
-theorem joins_free (reach : R.run.Reached m) (found : m.strand? s = some st) {ids : List StrandId} {next : P} {g : Frame P}
+theorem joins_free {Q : SeqRun C P Ty} (reach : Q.Reached m) (found : m.strand? s = some st) {ids : List StrandId} {next : P} {g : Frame P}
     {callers : List (Frame P)} (frames : st.frames = g :: callers) (mode : st.mode = .joining ids [] next)
-    (all : JoinsAll R g) : ∀ i ∈ ids, ((Strands.strandAt m.strands i).bind (·.resultTo)).isNone = true := by
+    (all : JoinsAll Q.toRealized g) : ∀ i ∈ ids, ((Strands.strandAt m.strands i).bind (·.resultTo)).isNone = true := by
   rcases ((reached_strands reach.1 reach.2.2.1).2.2 st (List.mem_of_find?_eq_some found)).mode with run |
     ⟨g', rest', ids', next', frames', mode', joins⟩ | ⟨_, _, _, _, _, _, _, mode', _⟩ | ⟨_, _, _, _, _, _, _, mode'⟩
   · cases mode.symm.trans run
@@ -431,6 +432,73 @@ theorem wait_since
 activation started, to a later one before which it did not run: it waits still,
 or runs at the point the join goes on at. What it can read is the same, and no
 reference there is ended or made. -/
+theorem join_since_on {Q : SeqRun C P Ty} (home : Q.order.home = ActOrder.machine.home)
+    {L : Machine P → List (Machine P) → Prop}
+    (back : ∀ u v xs, Execution Q.code Q.env (v :: u :: xs) → L v (u :: xs) →
+      ∃ src, stepAt Q.code Q.env u src = some v ∧ Q.Goes u src v ∧
+        L u xs ∧ Q.Reached u ∧ Q.AgreedRun u ∧ Q.Edge u src v)
+    {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (going : st.completed = false)
+    (pend : st.pending = [])
+    {ids : List StrandId} {next : P} (mode : st.mode = .joining ids [] next) {g : Frame P} {callers : List (Frame P)}
+    (frames : st.frames = g :: callers) (all : JoinsAll Q.toRealized g) :
+    ∀ (before : List (Machine P)) (y : Machine P), Execution Q.code Q.env (y :: before) → L y before →
+      (x :: later) <:+ (y :: before) → y.ended = none →
+      (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ¬ Ready n s { g with point := next }) →
+      (∃ st', y.strand? s = some st' ∧ (st' = st ∨ st'.mode = .run ∧ st'.frames = { g with point := next } :: callers ∧
+        st'.pending = [] ∧ st'.holding = st.holding ∧ st'.completed = false)) ∧
+        SameOn (Readable Q.order.home s st.holding) x.store y.store ∧
+        ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable Q.order.home s st.holding) e := by
+  have busy : st.frames ≠ [] := by
+    rw [frames]
+    exact List.cons_ne_nil _ _
+  have away : ¬ st.atHost := fun ⟨_, _, _, _, _, at'⟩ => by cases mode.symm.trans at'
+  intro before
+  induction before with
+  | nil =>
+    intro y _ _ sub _ _
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · injection eq with same _
+      rw [← same]
+      exact ⟨⟨st, found0, .inl rfl⟩, .refl _, [], by simp, fun _ h => by cases h⟩
+    · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
+  | cons y0 before ih =>
+    intro y ex lands sub live none_
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · injection eq with same _
+      rw [← same]
+      exact ⟨⟨st, found0, .inl rfl⟩, .refl _, [], by simp, fun _ h => by cases h⟩
+    have earlier := (execution_tail ex).2
+    obtain ⟨from_, step, goes, lands0, owned, agreed, after⟩ := back y0 y before ex lands
+    obtain ⟨⟨st1, found, which⟩, same, new, trace, apart⟩ :=
+      ih y0 earlier lands0 shorter (running_of_stepAt step) fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
+    have far : later.length ≤ before.length := by
+      have := shorter.length_le
+      simp only [List.length_cons] at this
+      omega
+    rcases which with rfl | ⟨run, stack, owes, _, open_⟩
+    rotate_left
+    · exact absurd ⟨running_of_stepAt step, st1, found, open_, owes, run, _, stack⟩
+        (none_ y0 before (List.suffix_refl _) far)
+    by_cases mine : from_ = .strand s
+    · subst mine
+      have fromStep : Q.StepFrom y0 s st1 y :=
+        ⟨owned, agreed.agree, found, step, agreed.share, agreed, after, goes⟩
+      obtain ⟨st2, found2, run2, frames2, pend2, holds, open2, same2, more, trace2, apart2⟩ :=
+        join_ends fromStep pend frames mode (joins_free owned found frames mode all)
+      rw [← home] at same2 apart2
+      refine ⟨⟨st2, found2, .inr ⟨run2, frames2, pend2, holds, open2.trans going⟩⟩, same.trans same2, new ++ more, ?_,
+        fun e he => ?_⟩
+      · rw [trace2, trace, Array.append_assoc]
+        simp
+      · exact (List.mem_append.mp he).elim (apart e) (apart2 e)
+    · have supplied := not_supplied (R := Q) found away step
+      obtain ⟨more, trace2, apart2⟩ := source_apart owned agreed after goes live mine supplied found busy
+      refine ⟨⟨st1, (record_kept owned found mine supplied step live).trans found, .inl rfl⟩,
+        same.trans (source_keeps owned agreed after goes mine supplied found busy), new ++ more, ?_, fun e he => ?_⟩
+      · rw [trace2, trace, Array.append_assoc]
+        simp
+      · exact (List.mem_append.mp he).elim (apart e) (apart2 e)
+
 theorem join_since {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (going : st.completed = false)
     (pend : st.pending = [])
     {ids : List StrandId} {next : P} (mode : st.mode = .joining ids [] next) {g : Frame P} {callers : List (Frame P)}
@@ -442,26 +510,12 @@ theorem join_since {x : Machine P} {later : List (Machine P)} (found0 : x.strand
         st'.pending = [] ∧ st'.holding = st.holding ∧ st'.completed = false)) ∧
         SameOn (Readable ActOrder.machine.home s st.holding) x.store y.store ∧
         ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable ActOrder.machine.home s st.holding) e := by
-  intro before y ex lands sub live none_
-  rcases wait_since found0 going pend mode frames before y ex lands sub live none_ with
-    waiting | ⟨z, rest, _, waiting, hfrom, _⟩
-  · exact ⟨⟨st, waiting.found, .inl rfl⟩, waiting.same, waiting.trace⟩
-  obtain ⟨new, trace, apart⟩ := waiting.trace
-  obtain ⟨st2, found2, run2, frames2, pend2, holds, open2, same2, more, trace2, apart2⟩ :=
-    join_ends hfrom pend frames mode (joins_free hfrom.1 waiting.found frames mode all)
-  refine ⟨⟨st2, found2, .inr ⟨run2, frames2, pend2, holds, open2.trans going⟩⟩, waiting.same.trans same2,
-    new ++ more, ?_, fun e he => ?_⟩
-  · rw [trace2, trace, Array.append_assoc]
-    simp
-  · exact (List.mem_append.mp he).elim (apart e) (apart2 e)
+  refine join_since_on (Q := R.run) (L := fun u _ => R.Landed u) rfl ?_ found0 going pend mode frames all
+  intro u v xs ex landed
+  obtain ⟨⟨src, step⟩, earlier⟩ := execution_tail ex
+  exact ⟨src, step, step, landed.back (newest_reached earlier) step⟩
 
 /-! ## How a row leaves its strand -/
-
-/-- A row whose strand goes on in the activation with only cleanup left. -/
-def GoesAtOnce : Control P → Prop
-  | .goto _ | .scopeExit .. | .start .. | .create .. | .share .. | .input .. | .atomicEnd _ => True
-  | .host _ _ waits _ _ _ => waits = false
-  | _ => False
 
 /-- After a row that goes on at once the strand runs in the activation. -/
 theorem runs_after {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store : Store} {events : List RowEvent}
@@ -539,16 +593,17 @@ theorem waits_after {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store 
   exact ⟨_, callers, there, rfl, rfl, pending, going⟩
 
 /-- The node of a row that joins every started context ends with that join. -/
-theorem joinsAll_of {g : Frame P} (reach : R.run.Reached m) (ready : Ready m s g) (running : m.strand? s = some st)
-    {store : Store} {events : List RowEvent} {next : P} (row : R.result m st g = .ok store events (.join next)) : JoinsAll R g := by
+theorem joinsAll_on {Q : SeqRun C P Ty} {g : Frame P} (reach : Q.Reached m)
+    (active : Q.idle g.point = false) (calm : Q.Calm m) (ready : Ready m s g) (running : m.strand? s = some st)
+    {store : Store} {events : List RowEvent} {next : P} (row : Q.toRealized.result m st g = .ok store events (.join next)) : JoinsAll Q.toRealized g := by
   obtain ⟨live, z, hz, going, pending, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (running.symm.trans hz)
   obtain ⟨fn, j, b, node, a, out, at'⟩ :=
-    SharesKept.at_of reach ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, running, pending, mode, callers, frames⟩ row
+    SharesKept.at_of_outside reach ⟨⟨reach.2.2.1, active, calm⟩, live, running, pending, mode, callers, frames⟩ row
   have last : node.evs.getLast? = some Ev.join := by
     have control := at'.control
     unfold controlMatches at control
-    generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = pair at control
+    generalize nodeReleases (ctxAt Q.tc (Q.pr fn) b j) a node.evs = pair at control
     obtain ⟨rels, ends⟩ := pair
     cases last : node.evs.getLast? with
     | none => simp [last] at control
@@ -561,6 +616,10 @@ theorem joinsAll_of {g : Frame P} (reach : R.run.Reached m) (ready : Ready m s g
   obtain rfl := Option.some.inj (at'.body.symm.trans body)
   obtain rfl := Option.some.inj (at'.atNode.symm.trans atNode)
   exact last
+
+theorem joinsAll_of {g : Frame P} (reach : R.run.Reached m) (ready : Ready m s g) (running : m.strand? s = some st)
+    {store : Store} {events : List RowEvent} {next : P} (row : R.result m st g = .ok store events (.join next)) : JoinsAll R g := by
+  exact joinsAll_on (Q := R.run) (g := g) reach rfl (Realized.run_calm (R := R)) ready running row
 
 end Machines
 end DescribeProof.Arrivals

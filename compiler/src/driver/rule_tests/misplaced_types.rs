@@ -10,7 +10,10 @@ fn reported(ty: &str, spelling: &str) {
     );
     let (failure, _) = rejected(&source);
     assert_eq!(failure.rule_id(), Some("TYPE-9"), "{ty}: {failure}");
-    assert!(format!("{failure}\n").contains(&format!("\n  spelling: {spelling}\n")), "{ty}: {failure}");
+    assert!(
+        format!("{failure}\n").contains(&format!("\n  spelling: {spelling}\n")),
+        "{ty}: {failure}"
+    );
 }
 
 /// The fields' order decides, not that of the type arguments: `second` takes

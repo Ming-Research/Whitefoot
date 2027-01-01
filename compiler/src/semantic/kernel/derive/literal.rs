@@ -43,7 +43,10 @@ impl Lin {
             *entry = entry.plus(&coefficient);
         }
         Self {
-            terms: merged.into_iter().filter(|(_, value)| !value.is_zero()).collect(),
+            terms: merged
+                .into_iter()
+                .filter(|(_, value)| !value.is_zero())
+                .collect(),
             constant,
         }
     }
@@ -119,7 +122,9 @@ impl Lin {
     pub(crate) fn divisor(&self) -> Num {
         self.terms
             .iter()
-            .fold(Num::ZERO, |divisor, (_, coefficient)| divisor.gcd(coefficient))
+            .fold(Num::ZERO, |divisor, (_, coefficient)| {
+                divisor.gcd(coefficient)
+            })
     }
 
     /// The expression or its negation, whichever has a positive first
@@ -241,7 +246,13 @@ impl Literal {
     pub(crate) fn domain(row: u32, operands: impl Into<Arc<[Lin]>>, positive: bool) -> Self {
         Self {
             lin: Lin::default(),
-            rel: Rel::Domain { atom: DomainOf { row, operands: operands.into() }, positive },
+            rel: Rel::Domain {
+                atom: DomainOf {
+                    row,
+                    operands: operands.into(),
+                },
+                positive,
+            },
         }
     }
 
@@ -250,7 +261,11 @@ impl Literal {
     pub(crate) fn whole(left: Lin, right: Lin, equal: bool) -> Self {
         if left == right {
             let one = Lin::constant(Num::ONE);
-            return if equal { Self::at_most(&Lin::default(), &one) } else { Self::at_most(&one, &Lin::default()) };
+            return if equal {
+                Self::at_most(&Lin::default(), &one)
+            } else {
+                Self::at_most(&one, &Lin::default())
+            };
         }
         let mut operands = [left, right];
         operands.sort_unstable();
@@ -276,7 +291,11 @@ impl Literal {
     /// and its negation that has a positive first number, so that two that
     /// swap their sides are one literal [PRF-1].
     pub(crate) fn orient(&mut self) {
-        let first = self.lin.terms.first().map_or(&self.lin.constant, |(_, coefficient)| coefficient);
+        let first = self
+            .lin
+            .terms
+            .first()
+            .map_or(&self.lin.constant, |(_, coefficient)| coefficient);
         if matches!(self.rel, Rel::Eq | Rel::Ne) && first.is_negative() {
             self.lin = self.lin.scaled(&Num::from(-1_i128));
         }
@@ -296,7 +315,10 @@ impl Literal {
                 rel: Rel::Included(set.clone()),
             },
             Rel::Le => Self {
-                lin: self.lin.scaled(&Num::from(-1_i128)).plus_constant(&Num::ONE),
+                lin: self
+                    .lin
+                    .scaled(&Num::from(-1_i128))
+                    .plus_constant(&Num::ONE),
                 rel: Rel::Le,
             },
             Rel::Ne => Self {
@@ -307,7 +329,9 @@ impl Literal {
                 lin: self.lin.clone(),
                 rel: Rel::Excluded(set.clone()),
             },
-            Rel::Domain { atom, positive } => Self::domain(atom.row, atom.operands.clone(), !positive),
+            Rel::Domain { atom, positive } => {
+                Self::domain(atom.row, atom.operands.clone(), !positive)
+            }
         }
     }
 

@@ -389,7 +389,7 @@ pub(super) fn remember_meanings(cache: &BuildCache, target: ModuleId, unit: &Can
 #[cfg(test)]
 mod tests {
     use super::{
-        Comparison, Entry, Read, RecordTable, Recorded, RECORD_MEANINGS, meaning_material,
+        Comparison, Entry, RECORD_MEANINGS, Read, RecordTable, Recorded, meaning_material,
         recorded_meaning,
     };
     use crate::SourceInput;
@@ -487,10 +487,18 @@ mod tests {
         assert_eq!(table.compare(&reordered), Comparison::Different);
         let mut moved = same.to_vec();
         moved[1].module = "pkg::other".to_owned();
-        assert_eq!(table.compare(&moved), Comparison::Different, "another module");
+        assert_eq!(
+            table.compare(&moved),
+            Comparison::Different,
+            "another module"
+        );
         let mut interface = same.to_vec();
         interface[2].role = "interface";
-        assert_eq!(table.compare(&interface), Comparison::Different, "another role");
+        assert_eq!(
+            table.compare(&interface),
+            Comparison::Different,
+            "another role"
+        );
         let exact_only = super::RecordTable {
             exact_only: true,
             ..table
@@ -522,7 +530,10 @@ mod tests {
         remember(b"first, reworded", 11);
         assert!(table.means_the_same(&[0], &selected, &cache));
         remember(b"third, reworded", 14);
-        assert!(!table.means_the_same(&[0, 2], &selected, &cache), "another meaning");
+        assert!(
+            !table.means_the_same(&[0, 2], &selected, &cache),
+            "another meaning"
+        );
         remember(b"third, reworded", 13);
         assert!(table.means_the_same(&[0, 2], &selected, &cache));
         remember(b"second, edited", 12);
@@ -566,7 +577,12 @@ mod tests {
             "kept, taken from the cache, unknown"
         );
         let untouched = RecordTable::build(&current, &selected, None, None, false);
-        assert!(untouched.records.iter().all(|entry| entry.meaning.is_none()));
+        assert!(
+            untouched
+                .records
+                .iter()
+                .all(|entry| entry.meaning.is_none())
+        );
         assert_eq!(recorded_meaning(&cache, b"fourth"), None);
         let _ = std::fs::remove_dir_all(path);
     }

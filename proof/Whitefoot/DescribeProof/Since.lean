@@ -252,7 +252,6 @@ theorem own_step {R : SeqRun C P Ty} (reach : R.Reached m) (history : R.AgreedRu
   cases due : st.pending with
   | nil => exact absurd ⟨live, st, found, running, due, mode, callers, frames⟩ waits
   | cons head tail =>
-    have origin := pendingHeadOrigin C P Ty R m s st head tail reach live found due
     cases head with
     | endOfLife o receiver =>
       obtain ⟨m₁, pend, ends, after⟩ := ConsumeKeeps.endOfLife_step_shape step found due
@@ -374,10 +373,15 @@ theorem record_kept {R : SeqRun C P Ty} (reach : R.Reached m) (found : m.strand?
 
 /-- From the machine `x`, at which the strand runs in an activation, to a later
 one before which it came to no row of it. -/
-theorem runs_since {R : Realized C P Ty} {x : Machine P} {later : List (Machine P)} {act : ActId}
+theorem runs_since_on {R : SeqRun C P Ty}
+    {L : Machine P → List (Machine P) → Prop}
+    (back : ∀ u v xs, Execution R.code R.env (v :: u :: xs) → L v (u :: xs) →
+      ∃ src, stepAt R.code R.env u src = some v ∧ R.Goes u src v ∧
+        L u xs ∧ R.Reached u ∧ R.AgreedRun u ∧ R.Edge u src v)
+    {x : Machine P} {later : List (Machine P)} {act : ActId}
     (found0 : x.strand? s = some st) (mode0 : st.mode = .run)
     {g : Frame P} {callers : List (Frame P)} (frames0 : st.frames = g :: callers) (own : g.act = act) :
-    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) → R.Landed y →
+    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) → L y before →
       (x :: later) <:+ (y :: before) → y.ended = none →
       (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ∀ h, h.act = act → ¬ Ready n s h) →
       ∃ st', y.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
@@ -404,8 +408,8 @@ theorem runs_since {R : Realized C P Ty} {x : Machine P} {later : List (Machine 
     · injection eq with same _
       rw [← same]
       exact here
-    obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
-    obtain ⟨lands0, reach, run, next⟩ := lands.back (newest_reached earlier) step
+    have earlier := (execution_tail ex).2
+    obtain ⟨from_, step, goes, lands0, reach, run, next⟩ := back y0 y before ex lands
     have live0 := running_of_stepAt step
     obtain ⟨st1, found, mode, frames, since, new, trace, quiet, owed⟩ :=
       ih y0 earlier lands0 shorter live0 fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
@@ -414,7 +418,7 @@ theorem runs_since {R : Realized C P Ty} {x : Machine P} {later : List (Machine 
       have := shorter.length_le
       simp only [List.length_cons] at this
       omega
-    have strand : R.run.order.home act.1 = s := by
+    have strand : R.order.home act.1 = s := by
       rw [← own]
       refine (ExitHistory.frame_ids reach live0 (List.mem_of_find?_eq_some found) g ?_).trans
         (ExitOthers.strand_id found)
@@ -426,7 +430,7 @@ theorem runs_since {R : Realized C P Ty} {x : Machine P} {later : List (Machine 
     by_cases mine : from_ = .strand s
     · subst mine
       obtain ⟨st2, found', mode', frames', since', more, trace', quiet', owed'⟩ :=
-        own_step (R := R.run) reach run found mode frames waits step
+        own_step (R := R) reach run found mode frames waits step
       refine ⟨st2, found', mode', frames', fun b => (since b).trans (since' _), new ++ more, ?_, fun e he => ?_,
         fun p walk mem => ?_⟩
       · rw [trace', trace, Array.append_assoc]
@@ -439,10 +443,10 @@ theorem runs_since {R : Realized C P Ty} {x : Machine P} {later : List (Machine 
           · exact .inl due
           · exact .inr ⟨e, List.mem_append_right _ he, kind⟩
         · exact .inr ⟨e, List.mem_append_left _ he, kind⟩
-    · have away := not_supplied (R := R.run) found (not_at_host mode) step
-      obtain ⟨more, trace', quiet'⟩ := source_elsewhere (R := R.run) reach run next step mine found busy
+    · have away := not_supplied (R := R) found (not_at_host mode) step
+      obtain ⟨more, trace', quiet'⟩ := source_elsewhere (R := R) reach run next goes mine found busy
       have same : y.strand? s = y0.strand? s := record_kept reach found mine away step live
-      have kept := source_keeps (R := R.run) reach run next step mine away found busy
+      have kept := source_keeps (R := R) reach run next goes mine away found busy
       refine ⟨st1, same.trans found, mode, frames, fun b => (since b).trans (.kept (kept.root _ strand)),
         new ++ more, ?_, fun e he => ?_, fun p walk mem => ?_⟩
       · rw [trace', trace, Array.append_assoc]
@@ -453,6 +457,23 @@ theorem runs_since {R : Realized C P Ty} {x : Machine P} {later : List (Machine 
       · rcases owed p walk mem with due | ⟨e, he, kind⟩
         · exact .inl due
         · exact .inr ⟨e, List.mem_append_left _ he, kind⟩
+
+/-- From the machine `x`, at which the strand runs in an activation, to a later
+one before which it came to no row of it. -/
+theorem runs_since {R : Realized C P Ty} {x : Machine P} {later : List (Machine P)} {act : ActId}
+    (found0 : x.strand? s = some st) (mode0 : st.mode = .run)
+    {g : Frame P} {callers : List (Frame P)} (frames0 : st.frames = g :: callers) (own : g.act = act) :
+    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) → R.Landed y →
+      (x :: later) <:+ (y :: before) → y.ended = none →
+      (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ∀ h, h.act = act → ¬ Ready n s h) →
+      ∃ st', y.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
+        (∀ b, RootSince (.binding act b) st.pending st'.pending x.store y.store) ∧
+        ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ (∀ e ∈ new, Elsewhere act e) ∧
+          ∀ p walk, Pending.release p walk ∈ st.pending → OwedOrMade st'.pending new p walk := by
+  refine runs_since_on (R := R.run) (L := fun u _ => R.Landed u) ?_ found0 mode0 frames0 own
+  intro u v xs ex landed
+  obtain ⟨⟨src, step⟩, earlier⟩ := execution_tail ex
+  exact ⟨src, step, step, landed.back (newest_reached earlier) step⟩
 
 end Steps
 
@@ -540,13 +561,14 @@ private theorem noteClaims_record {P : Type} (as : List Access) (m : Machine P) 
 
 /-- The step that executes a row is what the row's control does in the machine
 that has the row's store and records. -/
-theorem row_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
+theorem row_step_stack {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
     {strand : Strand P} {store : Store} {events : List RowEvent} {control : Control P} (ready : Ready n s g)
     (running : n.strand? s = some strand)
     (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events control)
     (step : stepBy c env n s = some n1) :
     strand.id = s ∧ strand.mode = .run ∧ strand.pending = [] ∧
-      ∃ callers eff N es, applyControl env (n.afterRow s store events) { strand with steps := strand.steps + 1 } g
+      ∃ callers eff N es, strand.frames = g :: callers ∧
+        applyControl env (n.afterRow s store events) { strand with steps := strand.steps + 1 } g
         callers control (RowEvent.accesses events) eff = .next N es ∧ n1 = commit N es := by
   obtain ⟨live, z, hz, going, pending, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (running.symm.trans hz)
@@ -559,7 +581,18 @@ theorem row_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandI
   simp only [frames, row] at raw
   rw [← frames] at raw
   subst sid
-  exact ⟨rfl, mode, pending, callers, _, N, es, raw, rfl⟩
+  exact ⟨rfl, mode, pending, callers, _, N, es, frames, raw, rfl⟩
+
+theorem row_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
+    {strand : Strand P} {store : Store} {events : List RowEvent} {control : Control P} (ready : Ready n s g)
+    (running : n.strand? s = some strand)
+    (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events control)
+    (step : stepBy c env n s = some n1) :
+    strand.id = s ∧ strand.mode = .run ∧ strand.pending = [] ∧
+      ∃ callers eff N es, applyControl env (n.afterRow s store events) { strand with steps := strand.steps + 1 } g
+        callers control (RowEvent.accesses events) eff = .next N es ∧ n1 = commit N es := by
+  obtain ⟨sid, mode, idle, callers, eff, N, es, _, raw, eq⟩ := row_step_stack ready running row step
+  exact ⟨sid, mode, idle, callers, eff, N, es, raw, eq⟩
 
 /-- After a row that goes on at a point the strand runs there and owes nothing,
 and the machine has the row's store and records. -/

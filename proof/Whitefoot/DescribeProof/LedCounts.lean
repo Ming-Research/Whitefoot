@@ -1,7 +1,7 @@
 module
 
-public import Whitefoot.DescribeProof.LedOrigins
 public import Whitefoot.StateProof.Join
+public import Whitefoot.DescribeProof.LedSupplied
 
 /-!
 # Offsets obtained from a measure or a run length (#2191)

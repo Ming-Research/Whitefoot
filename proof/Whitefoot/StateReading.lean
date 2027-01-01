@@ -350,6 +350,8 @@ named constants hold at the start of an execution.
   value of borrows a place: a row's operands have its types [OP-17], an aggregate
   holds no reference [TYPE-8], and an endpoint is a `u64` [REF-4]. A subscript is none
   of these, since a map takes a reference as its key [TYPE-12].
+- `returned`: no expression of a return borrows a place, since a function returns
+  owned values only [REF-3].
 - `nullary`: a construction of a struct or variant without a field writes none
   [GRAM-8].
 - `total`: a call that resolves to an operation a declaration names is a call
@@ -435,6 +437,8 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   parts : PartsMovedDirectly src
   borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f,
     ∀ a ∈ valueOperands prm src x.2, borrowedOutright (atomExpr a) = none
+  returned : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, x.2.stmt.prod = "return_stmt" →
+    ∀ e ∈ x.2.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none
   nullary : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat), x.2.kids = [.node "call" ck] →
     resolveCall prm src (.node "call" ck) = .construction tag [] → callArgs ck = []
   total : ∀ (path : List String) (row : String), prm.callee src path = .operation row →

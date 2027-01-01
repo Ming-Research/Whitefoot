@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.EffectEntries
 public import Whitefoot.OperandMoves
 public import Whitefoot.Sharing
 
@@ -33,6 +34,10 @@ structure SourceTyping where
   typeOf : String → Nat
   handle : String → SPos → Nat → HandleKind
   settles : String → SPos → Nat → Bool
+  /-- Write sites for one binding in written order, before target selection. -/
+  atomicWrites : String → SPos → Nat → List String
+  /-- Whether the body is outside the state type's declaring module. -/
+  externalState : String → SPos → Nat → Bool
   guardReaches : String → SPos → List Nat
   reachesCell : List String → Bool
   resultDrops : String → Bool
@@ -117,22 +122,39 @@ def innerNodes (f : SourceFn) (q : SPos) : List Tree :=
     | some s => s.stmt.own
     | none => []
 
-/-- What the guard of the atomic statement `s` of the function `caller` writes:
-through the exchange or a function with a reference parameter, or by a `move`,
-a consumption being a write [EXEC-3]. -/
+/-- A guard forbids every write, so substitution cannot make a nonempty
+write row admissible. For the diagnostic identify the actual argument of
+the first written formal, in the same order as callOf [EFF-5]. -/
+def guardWriteAt (c : Tree) (params : List String) (x : String) : String :=
+  let args := ((callArgs c.kids).zip params).map fun ((n, a), p) => (n.getD p, a)
+  match args.lookup x with
+  | some a => "through " ++ " ".intercalate (a.tokens.map (·.text))
+  | none => "through an unresolved argument"
+
+/-- Resolve a guard call against its own declaration or linked instance.
+An unavailable boundary gives no evidence that the call only reads. -/
+def guardCallWrite (prm : RowParams) (src : Source) (caller : String) (c : Tree) : Option String :=
+  match prm.callee src (callPath c) with
+  | .exchange => some "the exchange's places"
+  | .function name =>
+    match src.fnDecl? name with
+    | none => some s!"through an unresolved boundary of {name}"
+    | some d =>
+      ((rowEntries d).find? (·.writes)).map fun e => guardWriteAt c (readFn d).params e.param
+  | .external name =>
+    match (instanceAt prm caller c).bind (fun t => src.linked.lookup t.name) with
+    | none => some s!"through an unresolved boundary of {name}"
+    | some d =>
+      (d.effects.find? Prod.fst).map fun e => guardWriteAt c (d.params.map Prod.fst) e.2.1
+  | .unresolved why => some s!"through an unresolved call ({why})"
+  | _ => none
+
+/-- Guard calls with a write effect and consuming moves [EXEC-3, SHARE-2]. -/
 def guardWritesOf (prm : RowParams) (src : Source) (caller : String) (s : Tree) : List String :=
   match atomicGuard? s with
   | none => []
   | some g =>
-    (g.own.filter (·.prod == "call")).filterMap (fun c =>
-      match prm.callee src (callPath c) with
-      | .exchange => some "the exchange's places"
-      | .function g =>
-        if (src.fn? g).any (!·.refParams.isEmpty) then some s!"the reference arguments of {g}" else none
-      | .external g =>
-        if (instanceAt prm caller c).any (!·.referenceParams.isEmpty) then some s!"the reference arguments of {g}"
-        else none
-      | _ => none) ++
+    (g.own.filter (·.prod == "call")).filterMap (guardCallWrite prm src caller) ++
     (movesOf (s.tokens.length * 4 + 8) g).map fun a =>
       s!"the place that {" ".intercalate (a.tokens.map (·.text))} consumes"
 
@@ -147,9 +169,9 @@ one with no source body, that declares
 `waits`; whether its block holds another atomic statement; what its guard
 writes (`guardWritesOf`); the types its guard reaches and the calls in its
 guard whose
-declared boundary reaches a one-word cell, from typing. A statement on a read-only
-handle writes nothing here: the paths a call writes through its reference
-parameters [EFF-5] wait for part L6. -/
+declared boundary reaches a one-word cell, from typing. Each written ordinal
+keeps its own authority and resolved write sites, including substituted
+call effects [EFF-5], as assembled by `ReadBodies.atomicTyping`. -/
 def atomicStmtAt (prm : RowParams) (src : Source) (ty : SourceTyping) (f : SourceFn) (p : SPos) :
     Option AtomicStmt :=
   match stmtAt f.body p with
@@ -178,7 +200,9 @@ def atomicStmtAt (prm : RowParams) (src : Source) (ty : SourceTyping) (f : Sourc
           namesBinding f.body q x (binderName x (p ++ [0]))
       some { location := s!"{f.name} {p}: atomic {((targets.map (·.1)).head?).getD ""}", functionWaits := f.waits,
              handles := targets.zipIdx.map fun ((x, _), i) =>
-               { kind := ty.handle f.name p i, settles := ty.settles f.name p i, namesBinding := named x },
+               { kind := ty.handle f.name p i, settles := ty.settles f.name p i,
+                 externalSettling := ty.settles f.name p i && ty.externalState f.name p i,
+                 readOnlyWrites := ty.atomicWrites f.name p i, namesBinding := named x },
              waitingCalls := waiting,
              nested := ((positionsUnder f.body p).drop 1).any fun q =>
                (stmtAt f.body q).any (·.stmt.prod == "atomic_stmt"),

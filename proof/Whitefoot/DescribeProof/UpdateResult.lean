@@ -112,6 +112,36 @@ theorem CallerBack.put_history {q : Place}
       obtain ⟨i, _, last, _⟩ := back.loggedEnd _ held ts kept targets
       exact ⟨i, last⟩
 
+/-- The act uses the destination saved by the call. Its typing and
+resolution come from the corresponding body or host write-back judgment. -/
+theorem update_taken {σ : StateSetting} {st : State σ} {info : CallInfo σ}
+    {a1 a b : ArrivalAt σ} {args : SValuation → Prop} {result : RootEntry σ.toRelSetting}
+    {put : Act σ} {ver : String} {q : Place}
+    (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
+    (shape : (∃ root path, put = .write root path (.value info.result) ver) ∨
+      ∃ ref path, put = .through ref path (.value info.result) ver)
+    (ok : put.formedIn (callContinuation σ st info) = true)
+    (known : put.WritesTyped (callContinuation σ st info))
+    (named : FormalsNamed (callContinuation σ st info))
+    (typed : ResultEntry σ info result) (wrote : a.store.put q (some result.held) = some b.store)
+    (same : a.sameBut b)
+    (history : historyAfter (callContinuation σ st info) a b q (some result.held) (.write q) = true)
+    (writes : ∀ v, FromCall st info a1 a result.held args v →
+      CoversUnder σ (callContinuation σ st info) a v →
+        WritesBackAt (callContinuation σ st info) a v q put ∧
+        WriteBackApart (callContinuation σ st info) v a put) :
+    let S := callContinuation σ st info
+    ActsTaken σ S [put] a b (FromCall st info a1 a result.held args)
+      (FromAct S put a b (FromCall st info a1 a result.held args)) := by
+    intro S
+    rcases shape with ⟨root, path, rfl⟩ | ⟨ref, path, rfl⟩
+    · refine WriteBack.direct laws wf formed typed wrote same ok known history fun v hv cov => ?_
+      obtain ⟨⟨plain, goes⟩, apart⟩ := writes v hv cov
+      exact ⟨named.own plain, goes, apart⟩
+    · refine WriteBack.through laws wf formed typed wrote same ok known history fun v hv cov => ?_
+      obtain ⟨⟨valid, temp, leads⟩, apart⟩ := writes v hv cov
+      exact ⟨apart, valid, temp, leads⟩
+
 /-- A result written back at the target of an update. -/
 theorem CallerBack.updates {st : State (R.setting src)} {info : CallInfo (R.setting src)} {q : Place}
     {original : Store}
@@ -169,15 +199,8 @@ theorem CallerBack.updates {st : State (R.setting src)} {info : CallInfo (R.sett
     rfl
   have rootless : rooting put = false := by
     rcases shape with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
-  have acted : ActsTaken (R.setting src) S [put] a b (FromCall st info a1 a result.held args)
-      (FromAct S put a b (FromCall st info a1 a result.held args)) := by
-    rcases shape with ⟨root, path, rfl⟩ | ⟨ref, path, rfl⟩
-    · refine WriteBack.direct laws wf formed typed wrote same ok known history fun v hv cov => ?_
-      obtain ⟨⟨plain, goes⟩, apart, _⟩ := writes v hv cov
-      exact ⟨named.own plain, goes, apart⟩
-    · refine WriteBack.through laws wf formed typed wrote same ok known history fun v hv cov => ?_
-      obtain ⟨⟨valid, temp, leads⟩, apart, _⟩ := writes v hv cov
-      exact ⟨apart, valid, temp, leads⟩
+  have acted := update_taken (a1 := a1) (args := args) (b := b) laws wf formed shape ok known named
+    typed wrote same history (fun v hv cov => ⟨(writes v hv cov).1, (writes v hv cov).2.1⟩)
   have roots := act_roots rootless S
   obtain ⟨out, took, landed⟩ := back.closes (prior := prior) (first := [put]) (taken := taken) (late := late) reads laws
     acted (RootTypes.perform_wf laws w ok).wellFormed (FormalsNamed.acts laws w one named) rfl

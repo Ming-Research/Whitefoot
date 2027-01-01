@@ -6,6 +6,7 @@ public import Whitefoot.ConcurrencyProof.HeldLive
 public import Whitefoot.ConcurrencyProof.ReplayMatch
 public import Whitefoot.ConcurrencyProof.StepHistory
 public import Whitefoot.Reachability
+public import Whitefoot.ConcurrencyProof.StepUses
 
 /-!
 # The orders on handles, frozen values and words (#1931)

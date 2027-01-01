@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.RootTypes.Arrive
 public import Whitefoot.DescribeProof.RootTypes.Placed
 public import Whitefoot.DescribeProof.RootTypes.Rowed
 public import Whitefoot.SourceRootTypes
+public import Whitefoot.StateProof.ExitView
 
 /-!
 # The roots of a state have the source's types (#2031)
@@ -143,7 +144,7 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
       exact gives _ ((keeps_acts laws w f3).value val)
   · rcases want_left want off with clean | ⟨stays, some_⟩
     · exact ⟨clean.want _ _, fun _ _ => clean⟩
-    · obtain ⟨passed, here, slots⟩ := slots_carried (edge_at prm sp src f (live_edge he).1).1 stays some_
+    · obtain ⟨passed, here, slots, _⟩ := slots_carried (edge_at prm sp src f (live_edge he).1).1 stays some_
       refine ⟨?_, fun q headed => by rw [passed] at headed; cases headed⟩
       rw [here]
       exact ⟨want.binding, want.referent, want.kind, fun s => by rw [slots]; exact want.slot s⟩
@@ -170,16 +171,6 @@ theorem lists_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (
     | none => exact (R.acts called).wanted hf'
     | some c => exact R.before c called
   · exact (row_at reads laws hf map (exit_edge he).1 h).exit (exit_edge he).2 c called s
-
-theorem entry_formed (P : Placed prm sp src f settled c derives) (entry : sp.entry f = some sig) :
-    sig.formed = true := by
-  have mem : (({ fn := f.name, pos := [], tag := "entry" }, .entry sig) : SPt × Kernel.Into σ SPt) ∈
-      (buildFn prm sp src f settled).table := by
-    rw [buildFn_table prm sp src f settled entry]
-    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_append_left _ List.mem_cons_self))))
-  obtain ⟨st, hst⟩ := P.stated _ mem
-  exact (P.came mem hst).1
 
 /-! ## The program's code -/
 
@@ -230,6 +221,68 @@ theorem sourceRootsTyped : SourceRootsTyped := by
 
 /-! ## The names of the roots -/
 
+/-- A state root cannot be the binding at which the machine saves a
+parameter's incoming reference. The lexer excludes the leading dollar sign
+from source words, and the keys of binders and referents preserve that fact. -/
+theorem off_entry (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+    {r : String} (kind : Slot r ∨ Kinds f r) (x : String) : r ≠ entryName x := by
+  have keyed : ∀ (y : String) q, y.toList.head? ≠ some '$' → (binderName y q).toList.head? ≠ some '$' := by
+    intro y q free
+    rw [binder_chars]
+    cases eq : y.toList with
+    | nil => exact (by decide : some '@' ≠ some '$')
+    | cons c cs => rw [eq] at free; exact free
+  have word : ∀ {s y}, Wrote s y → Each Derived s → y.toList.head? ≠ some '$' := by
+    rintro s y ⟨u, below, t, ht, rfl⟩ d
+    have token : t.readable = true := ((d.below below).kid ht).self
+    rcases Bool.or_eq_true_iff.1 token with shaped | given
+    · exact shaped_reserved shaped (.inr rfl)
+    · rw [ReadTrees.given_head given]
+      decide
+  have binding : ∀ y ∈ bindingRoots f, y.toList.head? ≠ some '$' := by
+    intro y mem
+    rcases binding_root_by (P := fun z => z.toList.head? ≠ some '$') word reads hf mem with
+      param | ⟨w, q, rfl, hw⟩
+    · intro eq
+      obtain ⟨_, head⟩ := List.head?_eq_some_iff.mp eq
+      exact param_char reads hf param (c := '$') (by decide) (by rw [head]; exact List.mem_cons_self)
+    · apply keyed
+      rcases hw with free | capture
+      · exact free
+      · exact (show ∀ w ∈ captureWords, w.toList.head? ≠ some '$' by decide +kernel) w capture
+  have free : r.toList.head? ≠ some '$' := by
+    rcases kind with ⟨n, q, rfl⟩ | mem | ⟨y, mem, rfl⟩ | ⟨w, hw, q, rfl⟩
+    · exact keyed _ _ (by rw [held_chars]; exact (by decide : some '#' ≠ some '$'))
+    · exact binding r mem
+    · have first := binding y mem
+      rw [referentName, String.toList_append]
+      cases eq : y.toList with
+      | nil => decide +kernel
+      | cons c cs => rw [eq] at first; exact first
+    · exact keyed _ _ (by rw [machine_first _ hw]; decide)
+  intro eq
+  apply free
+  rw [eq]
+  show ("$in" ++ x).toList.head? = _
+  simp [show "$in".toList = ['$', 'i', 'n'] by decide]
+
+/-- On either side of an act, the state has no saved entry binding as a root. -/
+theorem transfer_off_entry (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) {p : SPt} {st : State (R.setting src)}
+    (pre post : List (Act (R.setting src)))
+    (mem : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) :
+    ∀ r ∈ (st.applyAll pre).roots, ∀ x, r.1 ≠ entryName x := by
+  obtain ⟨g, hg, part⟩ := transfers_parts R src mem
+  obtain ⟨_, along⟩ := (part_coded R src accepts reads laws hg).2 _ part
+  obtain ⟨wf, typed⟩ := along st rfl (transfers_formed R src accepts reads p st _ mem) pre post rfl
+  intro r found x
+  refine off_entry reads hg ?_ x
+  by_cases slot : Slot r.1
+  · exact .inl slot
+  obtain ⟨ver, hv⟩ := Option.isSome_iff_exists.1 (ExitProof.lookup_isSome_of_mem (b := r.2) found)
+  obtain ⟨ty, ht⟩ := Writes.version_typed wf (r := r.1) hv
+  exact .inr ((typed r.1 ty (rootTyOf_some (st := st.applyAll pre) (r := r.1) hv ht)).kind slot)
+
 /-- A root of a state at a point: a binding, a reference's referent, a root the
 machine makes for itself, or the slot of a value a part move holds there. -/
 def Named (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) (r : String) : Prop :=
@@ -246,7 +299,8 @@ theorem want_named {pos : SPos} {phase : Nat} {st : State σ} (w : WF st) (typed
     exact .inr (.inr (.inr ⟨m, slots_held hm, x, hx, e⟩))
   · rcases want.kind slot with h | h | h
     · exact .inl h
-    · exact .inr (.inl h)
+    · obtain ⟨b, _, eq⟩ := h
+      exact .inr (.inl ⟨b, eq⟩)
     · exact .inr (.inr (.inl h))
 
 /-- Each root of the state before a row of an accepted program, and of each

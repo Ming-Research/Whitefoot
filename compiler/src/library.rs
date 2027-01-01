@@ -90,6 +90,26 @@ pub(crate) const RECORDS: &[(&str, &str)] = &[
         "std/collections/ordered_map/ordered-map.wf",
         include_str!("../../lib/std/collections/ordered_map/ordered-map.wf"),
     ),
+    (
+        "std/float_text/module.wfm",
+        include_str!("../../lib/std/float_text/module.wfm"),
+    ),
+    (
+        "std/float_text/decimal.wf",
+        include_str!("../../lib/std/float_text/decimal.wf"),
+    ),
+    (
+        "std/float_text/digits.wf",
+        include_str!("../../lib/std/float_text/digits.wf"),
+    ),
+    (
+        "std/float_text/read.wf",
+        include_str!("../../lib/std/float_text/read.wf"),
+    ),
+    (
+        "std/float_text/write.wf",
+        include_str!("../../lib/std/float_text/write.wf"),
+    ),
 ];
 
 /// The symbol base of `release_map_reserve`, whose call needs no hold of the
@@ -113,6 +133,7 @@ pub(crate) const MODULES: &[(&str, &[&str])] = &[
     ("collections::hash_map", &[]),
     ("collections::priority_queue", &[]),
     ("collections::ordered_map", &[]),
+    ("float_text", &[]),
 ];
 
 /// The standard library's modules as registered modules: its graph's rows in
@@ -128,7 +149,9 @@ pub(crate) fn modules(offset: usize) -> Vec<crate::ModuleRecord> {
                 path(module),
                 dependencies
                     .iter()
-                    .filter_map(|dependency| MODULES.iter().position(|(other, _)| other == dependency))
+                    .filter_map(|dependency| {
+                        MODULES.iter().position(|(other, _)| other == dependency)
+                    })
                     .filter_map(|index| crate::ModuleId::from_index(offset + index))
                     .collect(),
             )
@@ -219,6 +242,28 @@ pub(crate) fn bundle_part<'input>(
     Some((all, modules))
 }
 
+/// The records of a source bundle that has `definitions` as one more
+/// implementation record of `std::time`, and a root module that uses none of
+/// them. Only that module may write a cancellation state [SHARE-2].
+#[cfg(test)]
+pub(crate) fn beside_cancellation(definitions: &str) -> [crate::SourceInput<'_>; 2] {
+    const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    // `bundle_part` places the root module first and the library after it.
+    let time = modules(1)
+        .iter()
+        .position(|module| module.is_at(crate::Package::Standard, &["time".to_owned()]))
+        .and_then(|index| crate::ModuleId::from_index(1 + index))
+        .expect("the library registers std::time");
+    [
+        crate::SourceInput::new("main.wf", MAIN.as_bytes()),
+        crate::SourceInput::new("std/time/update.wf", definitions.as_bytes())
+            .in_module(time, crate::SourceRole::Implementation),
+    ]
+}
+
 /// The records the compiler carries for the standard library modules of
 /// `modules` that `selected` admits, placed in their modules [MOD-10].
 pub(crate) fn records(
@@ -242,9 +287,7 @@ pub(crate) fn records(
 /// The host modules [PRE-2], by their paths below the standard library: the
 /// modules whose functions have no Whitefoot definition, the build supplying
 /// each from the runtime units.
-pub(crate) const HOST_MODULES: &[&str] = &[
-    "time", "io", "text", "fs", "net", "process",
-];
+pub(crate) const HOST_MODULES: &[&str] = &["time", "io", "text", "fs", "net", "process"];
 
 /// Reports whether a standard library module at `path` is a host module.
 pub(crate) fn is_host_module(path: &[String]) -> bool {
@@ -304,12 +347,19 @@ mod tests {
         aliases.sort();
         let count = aliases.len();
         aliases.dedup_by(|later, earlier| later.split(' ').nth(1) == earlier.split(' ').nth(1));
-        assert_eq!(aliases.len(), count, "each module's first declaration has its own name");
+        assert_eq!(
+            aliases.len(),
+            count,
+            "each module's first declaration has its own name"
+        );
         let source = format!(
             "{}\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n",
             aliases.concat()
         );
-        let inputs = [crate::SourceInput::new("host-modules.wf", source.as_bytes())];
+        let inputs = [crate::SourceInput::new(
+            "host-modules.wf",
+            source.as_bytes(),
+        )];
         let (records, _) = super::bundle_part(&inputs).expect("a library selection");
         for module in HOST_MODULES {
             let path = format!("std/{module}/module.wfm");
@@ -437,7 +487,10 @@ mod tests {
             .split("\n## B. Host module interfaces\n")
             .nth(1)
             .expect("the specification has appendix B");
-        let rows = section.split("```\n").nth(1).expect("PRE-2 states the graph rows");
+        let rows = section
+            .split("```\n")
+            .nth(1)
+            .expect("PRE-2 states the graph rows");
         assert_eq!(rows.lines().count(), HOST_MODULES.len());
         for row in rows.lines() {
             assert!(

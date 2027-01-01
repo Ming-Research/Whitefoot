@@ -36,7 +36,7 @@ inductive Unchanged (c : Started SiteCode) (env : Env) (y : StrandId) (fn : Stri
   | step {a b : Machine SourcePt} {l : Ledger} :
       Unchanged c env y fn o atRead before a l → stepBy c env.solo a y = some b →
       offsetAt y fn b o = none →
-      Unchanged c env y fn o atRead before b (l.step c.code.base.params c.code.base.source a (.strand y) b)
+      Unchanged c env y fn o atRead before b (l.step c.code a (.strand y) b)
 
 private theorem update {i : Nat} {o : SiteOffset} (hit : os[i]? = some o) :
     (seenAt y fn os u seen)[i]?.join = (offsetAt y fn u o).or (seen[i]?.join) := by
@@ -76,7 +76,7 @@ structure Visit (c : Started SiteCode) (env : Env) (m : Machine SourcePt) (f : F
   ledger : Ledger
   begins : MemberStarts c env m f k strand first
   path : OffsetsSeen c env strand p.fn p.offsets first
-    (history.step c.code.base.params c.code.base.source m (.strand f.act.1) first) last seen ledger
+    (history.step c.code m (.strand f.act.1) first) last seen ledger
   here : standsAt strand p.fn p.here last = true
 
 variable {p : SitePlace} {history : Ledger}
@@ -87,9 +87,9 @@ def Visit.observed (a : Visit c env m f k p history) (launch : Ledger) (i : Nat)
     memberOffset c.code.base.params c.code.base.source a.last a.ledger a.strand a.seen i o
   else launchOffset launch f.act o
 
-theorem actual {v : Valuation} (h : SiteValue c env m f k p v) :
-    ∃ a : Visit c env m f k p (ledgerAt c env m), ∀ i o, p.offsets[i]? = some o →
-      a.observed (launchLedger c env m f) i o = some (v (.at i)) := by
+theorem actual {v : Valuation} {record : Machine SourcePt → Ledger} (h : SiteValue c env m f k p v record) :
+    ∃ a : Visit c env m f k p (record m), ∀ i o, p.offsets[i]? = some o →
+      a.observed (launchLedger c env m f record) i o = some (v (.at i)) := by
   obtain ⟨fixed, s, first, last, xs, birth, l, path, here, localRead⟩ := h
   refine ⟨⟨s, first, last, xs, l, birth, path, here⟩, ?_⟩
   intro i o hit
@@ -103,7 +103,7 @@ theorem actual {v : Valuation} (h : SiteValue c env m f k p v) :
 theorem Visit.origin (a : Visit c env m f k p history) {launch : Ledger} {i v : Nat} {o : SiteOffset}
     (hit : p.offsets[i]? = some o) (read : o.isRead = true) (value : a.observed launch i o = some v) :
     ∃ atRead prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
-      (history.step c.code.base.params c.code.base.source m (.strand f.act.1) a.first) atRead prior l ∧
+      (history.step c.code m (.strand f.act.1) a.first) atRead prior l ∧
       offsetAt a.strand p.fn atRead o = some v ∧
       OffsetsSeen.Unchanged c env a.strand p.fn o atRead l a.last a.ledger := by
   have own : p.localOffset o = true := by

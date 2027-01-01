@@ -111,7 +111,7 @@ theorem ordinary (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.f
       intro q hq
       rcases List.mem_append.mp hq with hole | saved
       · exact left q hole
-      · obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.ready q saved
+      · obtain ⟨_, _, t, _, _, _, position⟩ := pending.ready q saved
         exact here.dest_left saved (Bool.and_eq_true_iff.mp position).1
     refine ⟨?_, ?_, here.pending targets pending, ?_⟩
     · refine ⟨fn, r, b, a, waits.point, waits.body, waits.state, ?_⟩
@@ -150,9 +150,7 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
   have hi := Realized.ins_of_stateAt body state
   have pass := (Joins.final_pass reach.1.1 reach.1.2.1 body).choose_spec
   have inside : j < b.nodes.length := by
-    obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
-    rw [point] at point'
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+    have hz := realizes_at_node reach.1 run point
     have exec := res
     unfold Realized.result at exec
     rw [exec] at hz

@@ -294,6 +294,26 @@ def RowRangesApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (self : Bound
         (⟨q.root, qs⟩ : RPlace T).StandsBelow o.tc val now act y) → x.Apart y) ∧
       ∀ k z, (⟨q.root, qs.take k⟩ : RPlace T).Stands o.tc val now act z → x.clears z
 
+/-- The position bound used to separate an index or range from next or free
+[WIN-2]. A page or segment has no such index comparison. -/
+def StepR.beforeGrowth (val : Valuation) (n : Nat) : StepR T → Bool
+  | .index _ i => decide (val i < n)
+  | .range _ lo hi => decide (val hi ≤ val lo ∨ val hi ≤ n)
+  | _ => true
+
+/-- At a window shared by two compared parameters, a write to next or free
+requires the other path's captured position to clear the growth. Only the
+prefixes up to the window must stand. Requiring the index to stand would
+assume the very bound needed to exclude a newly visible element. -/
+def RowWindowsApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
+    (val : Valuation) (now : Store) (act : ActId) : Prop :=
+  ∀ v x y xs ys step rest t part w n head cap,
+    o.CoverAt self v x (xs ++ step :: rest) → o.CoverAt self true y (ys ++ [.part t part]) →
+    x ≠ y → (part = .next ∨ part = .free) →
+    (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act (.one w) →
+    (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one w) →
+    descriptor now w = some (n, head, cap) → step.beforeGrowth val n = true
+
 /-- Steps `xs` and `ys` are those of two entries of the function's row at its
 parameter `x` whose declared paths do not overlap at every position, which
 EFF-5 compares although one argument supplies both. `v` and `w` say which of
@@ -783,5 +803,29 @@ def OpenedStatesApartAt [Code C P] (c : C) (env : Env) (r : Realization T P) (m 
     (a, t) ∈ (r.states fn i).opened → (a', t') ∈ (r.states fn i).opened → t ≠ t' →
     rootSel m.store fr.act (.state a) = some u → rootSel m.store fr.act (.state a') = some v →
     u.RootsIn fun R => v.RootsIn fun R' => R ≠ R'
+
+end Kernel
+
+namespace Kernel
+
+attribute [local instance] PointReading.own
+
+set_option allowUnsafeReducibility true
+
+attribute [local reducible] Frame.readAct
+
+namespace CallProof
+
+theorem roots_and {x : Sel} {A B : Root → Prop} (h : x.RootsIn A) (k : x.RootsIn B) :
+    x.RootsIn fun R => A R ∧ B R :=
+  ⟨fun p hp => ⟨h.1 p hp, k.1 p hp⟩, fun b hb => ⟨h.2 b hb, k.2 b hb⟩⟩
+
+theorem recalls_none {before now : Store} {act : ActId} {R : Root} (h : before.holdsReference R = false)
+    (k : now.holdsReference R = false) : before.recalls now act R = false := by
+  cases R with
+  | binding a x => simp [Store.recalls, h, k]
+  | _ => rfl
+
+end CallProof
 
 end Kernel

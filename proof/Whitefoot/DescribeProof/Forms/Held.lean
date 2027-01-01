@@ -1,10 +1,10 @@
 module
 
-public import Whitefoot.DescribeProof.Forms.Acts
 public import Whitefoot.DescribeProof.Forms.Evaluating
 public import Whitefoot.StateProof.Compose
 public import Whitefoot.StateProof.Extend
 public import Whitefoot.StateProof.Writes
+public import Whitefoot.DescribeProof.Forms.Taken
 
 /-!
 # An arrival part of the way along an edge stays covered (part L8, #2000)

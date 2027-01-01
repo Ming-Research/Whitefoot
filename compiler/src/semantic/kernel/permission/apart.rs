@@ -40,9 +40,9 @@ use super::judge::{Decide, Members, iteration_roots, mets, pairs, shared_cells};
 use super::members::Tree;
 use super::{AccessSite, Apart, Disposition, Overlapping, Read, Verdict};
 use crate::NodePath;
-use crate::semantic::overlap::SharedWrite;
 use crate::ir::{IrRegionId, IrRootId};
 use crate::semantic::model::CheckedLoopId;
+use crate::semantic::overlap::SharedWrite;
 use crate::semantic::range_facts::CheckedApart;
 
 /// The verdict of the certificate the loop of `region` carries, if it carries
@@ -56,7 +56,9 @@ pub(super) fn judge(
     judged: &mut Judged<'_, '_, '_>,
 ) -> Option<Apart> {
     let certificate = read.function.range_facts.loops.get(&id)?.apart.as_ref()?;
-    Some(contained(attempt(read, tree, region, judged, certificate, false).map(|(verdict, _)| verdict)))
+    Some(contained(
+        attempt(read, tree, region, judged, certificate, false).map(|(verdict, _)| verdict),
+    ))
 }
 
 /// The writes that accumulate a cell two iterations of the loop of `region`
@@ -69,7 +71,13 @@ pub(super) fn shared(
     (region, id): (IrRegionId, CheckedLoopId),
     judged: &mut Judged<'_, '_, '_>,
 ) -> Result<Option<Vec<SharedWrite>>, StateFailure> {
-    let Some(certificate) = read.function.range_facts.loops.get(&id).and_then(|counted| counted.apart.as_ref()) else {
+    let Some(certificate) = read
+        .function
+        .range_facts
+        .loops
+        .get(&id)
+        .and_then(|counted| counted.apart.as_ref())
+    else {
         return Ok(None);
     };
     let (verdict, shared) = attempt(read, tree, region, judged, certificate, true)?;
@@ -109,7 +117,9 @@ fn attempt(
     let function = read.function;
     // The table holds a certificate where steps are written.
     let written = read.contracts.certificate(function.id, &certificate.node);
-    let steps = written.map_or_else(Vec::new, |written| read.contracts.steps(function.id, written));
+    let steps = written.map_or_else(Vec::new, |written| {
+        read.contracts.steps(function.id, written)
+    });
     let state = &mut *judged.state;
     let Iterations::Counted(mut counted) = state.counted_loop(region)? else {
         return gap("the loop has no two iterations in the state of the fact sources".to_owned());
@@ -118,7 +128,12 @@ fn attempt(
     let points = tree.iteration(region);
     let member = mets(state, &points)?;
     let own = iteration_roots(state, &points);
-    let tags = accumulating(state, tree.uses(), &[(points.as_slice(), member.as_slice(), &own)], None)?;
+    let tags = accumulating(
+        state,
+        tree.uses(),
+        &[(points.as_slice(), member.as_slice(), &own)],
+        None,
+    )?;
     let mut owed = Separation {
         tree,
         counted: &counted,
@@ -142,7 +157,14 @@ fn attempt(
     )?;
     let unformed = judged.unformed.first().map(|gap| format!("{:?}", gap.why));
     let shared = owed.shared.take();
-    Ok((settled(outcome, unformed, (&certificate.node, owed.first, owed.refuted)), shared))
+    Ok((
+        settled(
+            outcome,
+            unformed,
+            (&certificate.node, owed.first, owed.refuted),
+        ),
+        shared,
+    ))
 }
 
 /// The verdict of a certificate from what the certificates' check
@@ -159,7 +181,9 @@ pub(crate) fn settled(
     if let Some(unformed) = unformed {
         return match outcome {
             certificate::Outcome::Unsupported { why, .. } => Apart::Gap(why),
-            certificate::Outcome::Rejected(rejection) if fact_free(&rejection) => Apart::Rejected(rejection),
+            certificate::Outcome::Rejected(rejection) if fact_free(&rejection) => {
+                Apart::Rejected(rejection)
+            }
             _ => Apart::Unproved(unformed),
         };
     }
@@ -173,7 +197,9 @@ pub(crate) fn settled(
                 overlapping,
                 refuted,
             },
-            None => Apart::Gap("the target was not derived and no pair of accesses is left overlapping".to_owned()),
+            None => Apart::Gap(
+                "the target was not derived and no pair of accesses is left overlapping".to_owned(),
+            ),
         },
     }
 }
@@ -261,13 +287,22 @@ impl Owed for Separation<'_, '_> {
         self.first = judged.first;
         if self.asks && self.first.is_none() {
             let asked = (self.tags, Decide::WithSteps(&added));
-            self.shared = Some(shared_cells(state, self.tree, self.counted, self.own, self.member, asked)?);
+            self.shared = Some(shared_cells(
+                state,
+                self.tree,
+                self.counted,
+                self.own,
+                self.member,
+                asked,
+            )?);
         }
         Ok(if self.first.is_none() {
             certificate::Outcome::Holds
         } else {
             certificate::Outcome::TargetNotDerived(Derived {
-                outcome: derive::Outcome::Open { undecided: Vec::new() },
+                outcome: derive::Outcome::Open {
+                    undecided: Vec::new(),
+                },
                 residual: Vec::new(),
                 endpoint: None,
                 conclusion: None,
@@ -294,9 +329,17 @@ pub(crate) fn payload(overlapping: &Overlapping, spell: impl Fn(&NodePath) -> St
         let kind = if site.kind.writes() { "write" } else { "read" };
         format!("the {kind} {}", spell(&site.node))
     };
-    let (first, second) = (spell(&overlapping.first.node), spell(&overlapping.second.node));
+    let (first, second) = (
+        spell(&overlapping.first.node),
+        spell(&overlapping.second.node),
+    );
     Payload {
-        pair: format!("{} and {} of another iteration", access(&overlapping.first), access(&overlapping.second)),
-        repair: (overlapping.disposition == Disposition::Refuted).then(|| apart_overlap_repair(&first, &second)),
+        pair: format!(
+            "{} and {} of another iteration",
+            access(&overlapping.first),
+            access(&overlapping.second)
+        ),
+        repair: (overlapping.disposition == Disposition::Refuted)
+            .then(|| apart_overlap_repair(&first, &second)),
     }
 }

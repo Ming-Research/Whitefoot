@@ -6,14 +6,14 @@ public import Whitefoot.DescribeProof.Forms.Points
 public import Whitefoot.DescribeProof.Headers.Carry
 public import Whitefoot.DescribeProof.MeasuredEdges
 public import Whitefoot.DescribeProof.MeasuredLoops
-public import Whitefoot.DescribeProof.MeasuredWalk
+public import Whitefoot.DescribeProof.Compose
 
 /-! # Coverage and measure typing along the walk of one activation
 
 `MeasureSteps.measured` composes the entry and every symbolic edge up to
 the newest machine of a `MeasureHistory`, which can be the one about to
 launch the first overlapping member. Each edge is on the way to a machine's
-arrival (`Walked`), so its premises are what `InvariantReads`, `JoinsEnter`
+arrival (`Reader.Walked`), so its premises are what `InvariantReads`, `JoinsEnter`
 and `IterationKeeps` say at each turn, with the write supports and cuts of
 single edges. None of them is coverage of the destination, coverage of every
 run or the typing of measures.
@@ -39,22 +39,12 @@ private theorem header_class {σ : StateSetting} {prm : RowParams} {sp : SourceS
     {y e : SPt} {acts : List (Act σ)} {info : HeaderInfo}
     (mem : (y, .header e acts info) ∈ (buildFn prm sp code f settled).table) :
     tagClass y.tag = 1 ∨ tagClass y.tag = 4 := by
-  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, _, mem⟩ | ⟨q, part, _, found, mem⟩ |
-    ⟨t, r, found, eq⟩ | ⟨e, _, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
-  · cases eq
-  · exact .inl (entryChain_class mem)
-  · cases eq
-  · rcases chainOf_kinds f (sp.localInvariant f) e _ mem with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ <;> cases eq
-  · rcases headerPart_point found mem with ⟨_, four, _⟩ | ⟨_, _, _, eq⟩
-    · exact .inr four
-    · cases eq
-  · rcases joined_form found with ⟨_, _, is⟩ | ⟨_, _, _, is⟩ <;> rw [eq] at is <;> cases is
-  · cases eq
-  · cases eq
+  obtain ⟨_, _, _, _, rfl, _⟩ := header_part entry mem
+  exact .inr tagClass_header
 
 /-- No machine stands at a loop's header, so other sources never change an
 arrival there. -/
-private theorem machine_no_header (reads : R.Reads src) (pt : SourcePt) {e : SPt}
+theorem machine_no_header (reads : R.Reads src) (pt : SourcePt) {e : SPt}
     {acts : List (Act (R.setting src))} {info : HeaderInfo}
     (into : SymCode.into (R.symbolic src) (SPt.of pt) = .header e acts info) : False := by
   have off : tagClass (SPt.of pt).tag = 0 ∨ tagClass (SPt.of pt).tag = 2 := by
@@ -136,7 +126,7 @@ structure MeasureSteps (x : MeasureHistory R src) (row : List RowEntry) (alive :
         let t := headerValues (R.setting src) (R.derives src) (est.applyAll eacts) h
         ClauseSelections t (HeaderInvariants.clauseNames h) (h.stated.flatMap Stated.readUses)
           (TracksSelection row alive t)
-  returned : ∀ k ≤ x.n, ∀ p a prior s, Walked R src x.strand x.act (x.ms k :: x.past k) p a prior →
+  returned : ∀ k ≤ x.n, ∀ p a prior s, R.Walked src x.strand x.act (x.ms k :: x.past k) p a prior →
     stateAt (R.symbolic src) (R.derives src) p = some s →
     ∀ a1 args a2 q b out, SymReturn (R.symbolic src) (R.derives src) p a prior a1 args a2 q b out →
       R.CallEnded src x.strand x.act (x.ms k :: x.past k) p q a a1 args a2 →
@@ -175,7 +165,7 @@ private theorem seen_other {b : ArrivalAt (R.setting src)} {w : SValuation}
     (plain : ∀ e acts info, SymCode.into (R.symbolic src) p ≠ .header e acts info) : HeaderSeen R src row alive p b prior w :=
   fun e acts info _ into _ => (plain e acts info into).elim
 
-private theorem traced_machine {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {p : SPt}
+theorem traced_machine {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {p : SPt}
     {a : ArrivalAt (R.setting src)} {prior : SValuation → Prop} (trace : R.Traced src s act ms p a prior) :
     ms ≠ [] := by
   induction trace with
@@ -190,7 +180,7 @@ private theorem traced_machine {s : StrandId} {act : ActId} {ms : List (Machine 
 
 theorem MeasureSteps.at_turn (steps : MeasureSteps x row alive) (rules : MeasureRules R src)
     (sound : DerivesSound (R.setting src) (R.derives src))
-    (k : Nat) (le : k ≤ x.n) (trace : Walked R src x.strand x.act (x.cut k le).turns p a prior) :
+    (k : Nat) (le : k ≤ x.n) (trace : R.Walked src x.strand x.act (x.cut k le).turns p a prior) :
     ∃ s v, MeasuredRun (x.cut k le) row alive p a prior s v := by
   induction k using Nat.strongRecOn generalizing p a prior with
   | ind k past =>
@@ -320,7 +310,7 @@ one valuation that covers the arrival and types what its plain facts
 measure. Read `MeasuredPoint.covered` only where no later edge follows. -/
 theorem MeasureSteps.measured (steps : MeasureSteps x row alive) (rules : MeasureRules R src)
     (sound : DerivesSound (R.setting src) (R.derives src))
-    (trace : Walked R src x.strand x.act x.turns p a prior) : ∃ s v, MeasuredRun x row alive p a prior s v :=
+    (trace : R.Walked src x.strand x.act x.turns p a prior) : ∃ s v, MeasuredRun x row alive p a prior s v :=
   steps.at_turn rules sound x.n (Nat.le_refl _) trace
 
 /-- The evidence at a machine's arrival, from a walk that stands where the way
@@ -331,7 +321,7 @@ theorem MeasureSteps.arrival (steps : MeasureSteps x row alive) (rules : Measure
     (ready : Ready (x.ms x.n) x.strand f) (arrives : Reader.Arrives (x.ms x.n :: x.past x.n) x.strand f) {start : SPt}
     (from_ : R.StartsFrom src (x.past x.n) x.strand f start) {a0 last : ArrivalAt (R.setting src)}
     {from0 to_ : SValuation → Prop}
-    (walked : Walked R src x.strand f.readAct (x.ms x.n :: x.past x.n) start a0 from0)
+    (walked : R.Walked src x.strand f.readAct (x.ms x.n :: x.past x.n) start a0 from0)
     (begins : R.Begins src (x.ms x.n) (x.past x.n) x.strand f start a0 from0)
     (before : a0.took = R.tookBefore src (x.past x.n) x.strand f.readAct) {t : MomentView} {ends : List Root}
     (moment : R.Moment src (x.ms x.n) (x.past x.n) x.strand f t ends)
@@ -340,7 +330,7 @@ theorem MeasureSteps.arrival (steps : MeasureSteps x row alive) (rules : Measure
       (R.reading src (x.ms x.n) (x.past x.n) x.strand f))
     (valid : R.ValidFrom src f.readAct (SPt.of f.point) last (R.reading src (x.ms x.n) (x.past x.n) x.strand f)) :
     ∃ s v, MeasuredRun x row alive (SPt.of f.point) (R.reading src (x.ms x.n) (x.past x.n) x.strand f) to_ s v := by
-  have there := Walked.arrives reads joins ready arrives from_ walked begins before moment way settles valid
+  have there := walked.arrives reads joins ready arrives from_ begins before moment way settles valid
   rw [same] at there
   exact steps.measured rules sound there
 

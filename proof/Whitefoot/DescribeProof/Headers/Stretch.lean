@@ -52,7 +52,7 @@ theorem return_good (h : StaticPremises w permits src env start received)
     (parts : PartsOnly cs) (hold : (est.applyAll eacts).has old = true)
     (visible : Visible (est.applyAll eacts) previous r plain)
     {a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
-    (here : p = q ∨ InLoop q p)
+    (here : p = q ∨ InBody R src q p)
     (back : SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 y b after)
     (good : GoodAt R src r pj cs old plain p a before) : GoodAt R src r pj cs old plain y b after := by
   intro T stateT
@@ -66,7 +66,7 @@ theorem return_good (h : StaticPremises w permits src env start received)
     have known : S.known = (est.applyAll eacts).known := by
       obtain ⟨f, hf, pos, eq, _⟩ := loop_header h.reads outer
       have atQ : q.fn = f.name := by rw [eq]
-      have atP : p.fn = f.name := here.elim (fun e => e ▸ atQ) (fun l => l.1.trans atQ)
+      have atP : p.fn = f.name := here.elim (fun e => e ▸ atQ) (fun l => l.1.1.trans atQ)
       obtain ⟨_, _, wf, formed, _⟩ := RootsLive.header_formed h outer stateE
       rw [same_known h.accepts h.reads h.laws hf atP atQ state stateQ, header_state h outer stateE stateQ]
       exact (RootsLive.header_keeps h.laws (R.derives src) wf formed).1.known

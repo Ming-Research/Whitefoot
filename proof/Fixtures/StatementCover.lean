@@ -1,4 +1,4 @@
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 import Whitefoot.CallProof.MemberTrace
 import Whitefoot.SiteLaunches
 import Whitefoot.StatementCover
@@ -140,7 +140,7 @@ def alone (c : SiteCode) (forced : List String) (env : Env) (y : StrandId) : Nat
   | n + 1, L, t, m =>
     match stepBy c env.solo m y with
     | some m' => judge L c forced t m m' y ++
-        alone c forced env y n (L.step c.base.params c.base.source m (.strand y) m') (t.after m m' y) m'
+        alone c forced env y n (L.step c m (.strand y) m') (t.after m m' y) m'
     | none => {}
 
 /-- An execution, and each member it launches overlapped, alone. -/
@@ -154,7 +154,7 @@ def follow (c : SiteCode) (forced : List String) (env : Env) (pick : Nat → Nat
     | some (s, m') =>
       let t' := t.after m m' s
       let started := (m'.members.drop m.members.length).filter (·.2.taken)
-      let L' := L.step c.base.params c.base.source m (.strand s) m'
+      let L' := L.step c m (.strand s) m'
       judge L c forced t m m' s ++
         started.foldl (fun found (y, _) => found ++ alone c forced env y fuel L' t' m') {} ++
         follow c forced env pick n L' t' m'
@@ -240,7 +240,7 @@ def launched (c : SiteCode) : Nat → Ledger → Machine SourcePt → Option (Le
   | n + 1, L, m => do
     if !(listedCells m).isEmpty then return (L, m)
     let (s, m') ← (stepSources m).findSome? fun s => (stepAt c MemberProbe.taking.unordered m s).map (s, ·)
-    launched c n (L.step c.base.params c.base.source m s m') m'
+    launched c n (L.step c m s m') m'
 
 /-- The members a machine runs. -/
 def running (m : Machine SourcePt) : List StrandId :=
@@ -377,11 +377,80 @@ private def orderedInstallation (c : Started SiteCode) : Nat → Machine SourceP
       post.store.root? (.binding first.act ("%arg." ++ binderName "x" [0])) == some (Held.ref x) &&
       post.store.get? x == some (MemberProbe.u64V 0) && waitingCall c second n post
 
+/-- The machines of the execution in order, from `m` on. -/
+private def inOrderRun (c : Started SiteCode) : Nat → Machine SourcePt → List (Machine SourcePt)
+  | 0, m => [m]
+  | n+1, m => m :: ((stepBy c ({} : Env).inOrder m []).map (inOrderRun c n)).getD []
+
+/-- Whether activation `act` runs a row next on the root strand. -/
+private def runsNext (m : Machine SourcePt) (act : ActId) : Bool :=
+  (m.strand? []).any fun st => st.pending.isEmpty && (st.mode matches .run) && st.frames.head?.any (·.act == act)
+
+/-- What `WrapperLaunch.callLayer` takes from the execution for the member at
+`index`, when the root strand steps from `pre` to `post` and `first` is the
+machine at which the member first runs: the entry the launch's row gives it, the
+input installed there under `name`, no saved parameter then or at the first
+turn, and the launching strand, on which the member waits. -/
+private def layerInputs (c : Started SiteCode) (pre post first : Machine SourcePt) (index : Nat) (name : String)
+    (place : Place) : Bool := Id.run do
+  let some st := pre.strand? [] | return false
+  let some g := st.frames.head? | return false
+  let .ok _ _ (.overlap entries _ _) := execRow st.reach (Code.rowAt c g.point g.act) pre.store [] | return false
+  let some (point, args) := entries[index]? | return false
+  let member : StrandId := g.origin ++ [(pre.counts g.origin).started + index]
+  let act : ActId := (member, 0)
+  let slot := Root.binding act ("%arg." ++ name)
+  let given := some (Held.ref place)
+  let unsaved := fun (store : Store) => store.roots.all fun (root, _) => match root with
+    | .binding owner key => owner != act || !key.startsWith "$in"
+    | _ => true
+  return point.callAct? == some g.act && place == Place.binding g.act name && args.lookup ("%arg." ++ name) == given &&
+    (bindArgs {} act args).root? slot == given && post.store.root? slot == given && first.store.root? slot == given &&
+    unsaved post.store && unsaved first.store && (post.members.lookup member).any (·.index == index) &&
+    (post.strand? member).isNone && runsNext first act
+
+/-- At the write of `y`, the second call's member has its layer from the launch
+that installed both. The changes each take away one of the inputs. -/
+private def orderedLayer (c : Started SiteCode) : Bool := Id.run do
+  let ms := inOrderRun c fuel (Machine.start c)
+  let xName := binderName "x" [0]
+  let yName := binderName "y" [1]
+  let x := Place.binding ([], 0) xName
+  let y := Place.binding ([], 0) yName
+  let steps := ms.zip (ms.drop 1)
+  let installs := fun (pair : Machine SourcePt × Machine SourcePt) =>
+    match (pair.2.strand? []).map (·.frames) with
+    | some (first :: second :: _) => first.point.pos == [2] && second.point.pos == [3] &&
+        (pair.1.members.lookup first.origin).isNone && (pair.1.members.lookup second.origin).isNone
+    | _ => false
+  let some j := steps.findIdx? installs | return false
+  let writes := steps.zipIdx.filter fun (pair, t) => j < t &&
+    (stepAccesses pair.1 pair.2).any fun (_, a) => a.kind == .write && a.place == y
+  let [(_, t)] := writes | return false
+  let some (pre, post) := steps[j]? | return false
+  let some frames := (post.strand? []).map (·.frames) | return false
+  let some second := frames[1]? | return false
+  let some first := ((ms.take (t + 1)).drop (j + 1)).find? (runsNext · second.act) | return false
+  let some taken := stepBy c ({ overlap := fun _ _ => true } : Env).unordered pre [] | return false
+  let slot := Root.binding second.act ("%arg." ++ yName)
+  let without := { first with store := first.store.setRoot slot none }
+  let saving := { first with store := first.store.setRoot (.binding second.act (entryName "s")) (some (Held.ref y)) }
+  return layerInputs c pre post first 1 yName y &&
+    -- The first member runs at once, the second does not.
+    layerInputs c pre post post 0 xName x && !layerInputs c pre post post 1 yName y &&
+    -- The other member's index or binding.
+    !layerInputs c pre post first 0 yName y && !layerInputs c pre post first 1 xName x &&
+    -- A strand of its own, with the same input installed.
+    taken.store.root? slot == some (Held.ref y) && (taken.strand? second.origin).isSome &&
+    !layerInputs c pre taken first 1 yName y &&
+    !layerInputs c pre post without 1 yName y && !layerInputs c pre post saving 1 yName y
+
 #eval show IO Unit from do
   let src := mainWith putFn (words ++ ["  put(s: &x, v: 1_u64);", "  put(s: &y, v: 2_u64);"])
   let c : Started SiteCode := ⟨siteCodeOf (codeOf src), {}, EntryStart.formed_empty⟩
   unless orderedInstallation c fuel (Machine.start c) do
     throw <| IO.userError "ordered call installation, waiting input or first runnable turn"
+  unless orderedLayer c do throw <| IO.userError "the inputs of the second call's layer"
   let got := orderedWrites c fuel [] (Machine.start c)
   unless got == some [(0, Place.binding ([], 0) (binderName "x" [0]), true, false),
       (1, Place.binding ([], 0) (binderName "y" [1]), true, false)] do

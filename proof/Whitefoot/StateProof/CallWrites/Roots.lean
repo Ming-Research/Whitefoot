@@ -280,6 +280,69 @@ theorem placeApart_formal {st : State σ} {b : ArrivalAt σ} {root r ver : Strin
   rw [hb, Bool.false_or, hf] at h1
   exact h1
 
+/-- The physical comparisons of a call, before typing the parts the callee
+left. Lookup words have a separate comparison of index admission. -/
+structure PhysicalApart (st : State σ) (a : ArrivalAt σ) (root : String) (q : Place) : Prop where
+  ordinary : ∀ {r ver p}, (r, ver) ∈ st.roots → root ≠ r → st.formal? r = none →
+    a.place r = some p → q.overlaps p = false
+  formal : ∀ {r ver d c ty}, (r, ver) ∈ st.roots → root ≠ r → st.formal? r = some d →
+    a.capture d = some c → st.tyOf ver = some ty →
+    ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store c), ∀ z,
+      placeOf c part.path = some z → part.lookup = none → PartApart q z part
+
+theorem PhysicalApart.of_place {st : State σ} {a : ArrivalAt σ} {root : String} {q : Place}
+    (apart : PlaceApart st a root q true) : PhysicalApart st a root q where
+  ordinary mem ne hd hp := placeApart_ordinary apart mem ne hd hp
+  formal mem ne hd cap ty part seen z at_ none_ :=
+    protected_parts (placeApart_formal apart mem ne hd) cap ty part seen z at_ fun _ => none_
+
+/-- Putting typing back gives the original check even for a lookup word
+whose physical location the call was allowed to change. -/
+theorem PhysicalApart.place {st : State σ} {a : ArrivalAt σ} {root : String} {q : Place}
+    (apart : PhysicalApart st a root q) (typed : StoreTyped σ st a) : PlaceApart st a root q true := by
+  unfold PlaceApart placeApart
+  refine List.all_eq_true.2 fun ⟨r, ver⟩ mem => ?_
+  dsimp only
+  by_cases eq : r = root
+  · simp only [eq, beq_self_eq_true, Bool.true_or]
+  have ne := Ne.symm eq
+  rw [show (r == root) = false by simpa using eq, Bool.false_or]
+  cases hd : st.formal? r with
+  | none =>
+    cases hp : a.place r with
+    | none => rfl
+    | some p => simp only [Option.all_some, overlaps_comm p q, apart.ordinary mem ne hd hp, Bool.not_false]
+  | some d =>
+    unfold StoreTyped storeTyped at typed
+    have good := List.all_eq_true.1 typed (r, ver) mem
+    dsimp only at good
+    rw [Bool.and_eq_true, hd] at good
+    have all := good.2
+    dsimp only at all ⊢
+    unfold protectedApart
+    cases cap : a.capture d <;> cases ty : st.tyOf ver <;> rw [cap, ty] at all
+    · cases all
+    · cases all
+    · cases all
+    rename_i c t
+    dsimp only at all ⊢
+    refine List.all_eq_true.2 fun part seen => ?_
+    have ok : part.typed = true := List.all_eq_true.1 all part seen
+    rw [ok, Bool.true_and, Bool.true_and, physical_placeOf]
+    cases hl : part.lookup with
+    | some _ => rfl
+    | none =>
+      cases hz : placeOf c part.path with
+      | none => rfl
+      | some z =>
+        have sep := apart.formal mem ne hd cap ty part seen z hz hl
+        change (if part.prefixOnly then !q.covers z else !z.overlaps q) = true
+        cases pre : part.prefixOnly with
+        | true => simp only [↓reduceIte, partApart_covers sep, Bool.not_false]
+        | false =>
+          rw [overlaps_comm z q]
+          simp only [Bool.false_eq_true, ↓reduceIte, partApart_overlaps sep pre, Bool.not_false]
+
 /-- An element a formal looks up is found after a call where it was before, but
 where the call writes the length through the formal's own root. -/
 theorem lookup_kept {st : State σ} {a a' : ArrivalAt σ} {written : List (String × Place)}
@@ -314,7 +377,7 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
     (hr : st.formalsRooted = true) {W : Place → Prop} (C : Changed W a.store a'.store) {r ver : String}
     (hs : a.sameBut a') {written : List (String × Place)} (hk : lookupsKept st a a' written = true)
     (hno : ∀ y, (r, y) ∉ written)
-    (hm : (r, ver) ∈ st.roots) (hf : ∀ q, W q → ∃ root, root ≠ r ∧ PlaceApart st a' root q true) {p : Place}
+    (hm : (r, ver) ∈ st.roots) (hf : ∀ q, W q → ∃ root, root ≠ r ∧ PhysicalApart st a' root q) {p : Place}
     (hp : a.place r = some p) :
     match st.formal? r with
     | none => a'.store.get? p = a.store.get? p
@@ -335,7 +398,7 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
     dsimp only
     refine C.frame p fun q hq => ?_
     obtain ⟨root, hne, h⟩ := hf q hq
-    exact placeApart_ordinary h hm hne hfo (by rw [hs.2.1]; exact hp)
+    exact h.ordinary hm hne hfo (by rw [hs.2.1]; exact hp)
   | some d =>
     rw [hfo] at hag
     dsimp only at hag ⊢
@@ -357,7 +420,7 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
         placeOf h part.path = some z → part.lookup = none → PartApart q z part := by
       intro q hq part hpart z hz hl
       obtain ⟨root, hne, hap⟩ := hf q hq
-      refine protected_parts (placeApart_formal hap hm hne hfo) hacap' F.verTy part ?_ z hz fun _ => hl
+      refine hap.formal hm hne hfo hacap' F.verTy part ?_ z hz hl
       rw [hin', hs.1]
       exact hpart
     refine ⟨?_, fun hnr hne => ?_⟩

@@ -11,7 +11,9 @@ use super::nested_subscripts::Kept;
 use super::{MAIN, judge};
 use crate::driver::{BuildCache, Selection, compile_selected, with_program_receipts};
 use crate::semantic::overlap::{FunctionOverlap, ProgramOverlap};
-use crate::{CompilationFailure, CompilerLimits, ModuleEntry, OverlapLowering, SourceInput, VerdictScope};
+use crate::{
+    CompilationFailure, CompilerLimits, ModuleEntry, OverlapLowering, SourceInput, VerdictScope,
+};
 
 /// What lowering and the report read of an accepted program.
 type Permitted = (ProgramOverlap, Vec<String>);
@@ -36,7 +38,10 @@ impl Kept {
         )
         .unwrap_or_else(|failure| panic!("{source}\n{failure}"));
         let missed = self.missed.lock().expect("misses");
-        assert!(missed.iter().all(|keyed| *keyed), "each function has a key: {source}");
+        assert!(
+            missed.iter().all(|keyed| *keyed),
+            "each function has a key: {source}"
+        );
         (permitted, missed.len())
     }
 }
@@ -82,9 +87,14 @@ fn a_check_of_an_unchanged_program_works_nothing_out() {
     assert!(worked_out > 0, "nothing was recorded yet");
     assert_eq!(cold, Kept::default().permits(&source).0);
     assert_eq!(records.permits(&source), (cold, 0));
-    let moved = format!("struct Unrelated {{\n  value: u64;\n}}\n\nfn unrelated(it: Unrelated) -> result: u64 pure {{\n  return it.value;\n}}\n\n{source}");
+    let moved = format!(
+        "struct Unrelated {{\n  value: u64;\n}}\n\nfn unrelated(it: Unrelated) -> result: u64 pure {{\n  return it.value;\n}}\n\n{source}"
+    );
     // The proof and the permissions of the function added.
-    assert_eq!(records.permits(&moved), (Kept::default().permits(&moved).0, 2));
+    assert_eq!(
+        records.permits(&moved),
+        (Kept::default().permits(&moved).0, 2)
+    );
 }
 
 /// [PAR-4] The permissions of a loop rest on how the callees of its callee
@@ -96,7 +106,8 @@ fn an_edit_of_a_body_judges_again_what_its_answers_change() {
     let records = Kept::default();
     let (added, _) = records.permits(&chain(ADDED));
     // `bump`'s proof, its permissions and the answer about its body.
-    let (added_more, worked_out) = records.permits(&chain("set cell^ = cell^ +wrap by;\n  let unused = by;"));
+    let (added_more, worked_out) =
+        records.permits(&chain("set cell^ = cell^ +wrap by;\n  let unused = by;"));
     assert_eq!(worked_out, 3);
     assert_eq!(added_more.0.functions.last(), added.0.functions.last());
     let plain = chain("set cell^ = by;");
@@ -106,7 +117,11 @@ fn an_edit_of_a_body_judges_again_what_its_answers_change() {
     // Besides those three, the answer about `step` and the loop's permissions.
     assert!(worked_out >= 5, "{worked_out}");
     for again in [chain(ADDED), plain, chain("set cell^ = cell^ *wrap by;")] {
-        assert_eq!(records.permits(&again).0, Kept::default().permits(&again).0, "{again}");
+        assert_eq!(
+            records.permits(&again).0,
+            Kept::default().permits(&again).0,
+            "{again}"
+        );
     }
 }
 
@@ -121,7 +136,11 @@ fn an_edit_within_a_cycle_of_calls_reaches_the_loop() {
     let records = Kept::default();
     for last in [ADDED, "set cell^ = by;", ADDED] {
         let source = source(last);
-        assert_eq!(records.permits(&source).0, Kept::default().permits(&source).0, "{source}");
+        assert_eq!(
+            records.permits(&source).0,
+            Kept::default().permits(&source).0,
+            "{source}"
+        );
     }
 }
 
@@ -131,7 +150,9 @@ fn an_edit_within_a_cycle_of_calls_reaches_the_loop() {
 fn a_constant_a_callee_marks_a_cell_with_is_read_back() {
     let source = |second: u64| {
         let mark = |name: &str, constant: &str| {
-            format!("fn {name}(cell: &Shade) -> result: unit writes(cell) {{\n  set cell^ = {constant};\n  return unit;\n}}\n\n")
+            format!(
+                "fn {name}(cell: &Shade) -> result: unit writes(cell) {{\n  set cell^ = {constant};\n  return unit;\n}}\n\n"
+            )
         };
         format!(
             "struct Shade {{
@@ -164,7 +185,10 @@ const other: Shade = Shade(red: 1_u64, blue: {second}_u64);
     let (same, _) = records.permits(&source(2));
     assert_eq!(records.permits(&source(2)), (same.clone(), 0));
     let moved = format!("struct Unrelated {{\n  value: Bool;\n}}\n\n{}", source(2));
-    assert_eq!(records.permits(&moved), (Kept::default().permits(&moved).0, 0));
+    assert_eq!(
+        records.permits(&moved),
+        (Kept::default().permits(&moved).0, 0)
+    );
     let (differing, _) = records.permits(&source(3));
     assert_eq!(differing, Kept::default().permits(&source(3)).0);
     assert_ne!(differing.1, same.1, "the marks differ");
@@ -177,7 +201,9 @@ const other: Shade = Shade(red: 1_u64, blue: {second}_u64);
 fn a_call_through_a_formal_with_a_contract_is_taken_from_its_record() {
     for source in [
         include_str!("../../../../tests/conformance/cases/fn4-pos-pure-frame-binding.wf"),
-        include_str!("../../../../tests/conformance/cases/msr3-pos-entry-written-reference-ensures.wf"),
+        include_str!(
+            "../../../../tests/conformance/cases/msr3-pos-entry-written-reference-ensures.wf"
+        ),
     ] {
         let records = Kept::default();
         let (cold, worked_out) = records.permits(source);
@@ -187,12 +213,18 @@ fn a_call_through_a_formal_with_a_contract_is_taken_from_its_record() {
     let source = include_str!("../../../../tests/conformance/cases/fn4-pos-pure-frame-binding.wf");
     let promised = "    ensures stack^.inner.len == entry(stack)^.inner.len;\n";
     assert_eq!(source.matches(promised).count(), 1);
-    let weaker = source.replace(promised, "    ensures stack^.inner.len <= entry(stack)^.inner.len;\n");
+    let weaker = source.replace(
+        promised,
+        "    ensures stack^.inner.len <= entry(stack)^.inner.len;\n",
+    );
     let records = Kept::default();
     assert!(records.check(source).0.is_ok());
     let alone = judge(&weaker).expect_err("the length is not promised");
     assert_eq!(alone.rule_id(), Some("REL-6"), "{alone}");
-    let again = records.check(&weaker).0.expect_err("the length is not promised");
+    let again = records
+        .check(&weaker)
+        .0
+        .expect_err("the length is not promised");
     assert_eq!(again.to_string(), alone.to_string());
 }
 
@@ -200,71 +232,203 @@ fn a_call_through_a_formal_with_a_contract_is_taken_from_its_record() {
 /// outside its own body: the first is accepted, the second is not.
 fn proof_edits() -> Vec<(&'static str, String, String)> {
     let read = |items: &str, parameters: &str, row: &str, bound: &str| {
-        format!("{items}\nfn probe({parameters}) -> result: u64 {row} {{\n  let cells = array_filled::<u64, 8>(value: 0_u64);\n  {bound}\n}}\n{MAIN}")
+        format!(
+            "{items}\nfn probe({parameters}) -> result: u64 {row} {{\n  let cells = array_filled::<u64, 8>(value: 0_u64);\n  {bound}\n}}\n{MAIN}"
+        )
     };
     let most = |value: &str| format!("const most: u64 = {value};\n");
-    let constant = |value: &str| read(&most(value), "i: u64", "pure", "if i < most {\n    return cells[i];\n  }\n  return 0_u64;");
-    let required = |value: &str| read(&most(value), "i: u64", "pure contract {\n  requires i < most;\n}", "return cells[i];");
+    let constant = |value: &str| {
+        read(
+            &most(value),
+            "i: u64",
+            "pure",
+            "if i < most {\n    return cells[i];\n  }\n  return 0_u64;",
+        )
+    };
+    let required = |value: &str| {
+        read(
+            &most(value),
+            "i: u64",
+            "pure contract {\n  requires i < most;\n}",
+            "return cells[i];",
+        )
+    };
     // No element of the table is written where the body reads it [CONST-2].
     let element = |last: &str| {
         let table = format!("const table: Array<u64, 2> =[7_u64, {last}];\n");
-        read(&table, "i: u64", "pure", "if i < 2_u64 {\n    let at = table[i];\n    return cells[at];\n  }\n  return 0_u64;")
+        read(
+            &table,
+            "i: u64",
+            "pure",
+            "if i < 2_u64 {\n    let at = table[i];\n    return cells[at];\n  }\n  return 0_u64;",
+        )
     };
     let callee = |clause: &str, bound: &str, parameters: &str, value: &str| {
-        format!("fn small({parameters}) -> r: u64 pure contract {{\n  {clause} < {bound};\n}} {{\n  return {value};\n}}\n")
+        format!(
+            "fn small({parameters}) -> r: u64 pure contract {{\n  {clause} < {bound};\n}} {{\n  return {value};\n}}\n"
+        )
     };
     let promise = |items: &str, bound: &str| {
-        read(&format!("{items}{}", callee("ensures r", bound, "", "0_u64")), "i: u64", "pure", "let at = small();\n  return cells[at];")
+        read(
+            &format!("{items}{}", callee("ensures r", bound, "", "0_u64")),
+            "i: u64",
+            "pure",
+            "let at = small();\n  return cells[at];",
+        )
     };
     let requirement = |bound: &str| {
-        read(&callee("requires n", bound, "n: u64", "n"), "i: u64", "pure", "let got = small(n: 7_u64);\n  return got;")
+        read(
+            &callee("requires n", bound, "n: u64", "n"),
+            "i: u64",
+            "pure",
+            "let got = small(n: 7_u64);\n  return got;",
+        )
     };
-    let small = |bound: &str| format!("struct Small {{\n  at: u64;\n  invariant within(small): small.at < {bound};\n}}\n");
-    let invariant = |bound: &str| read(&small(bound), "it: &Small", "reads(it)", "let at = it^.at;\n  return cells[at];");
+    let small = |bound: &str| {
+        format!("struct Small {{\n  at: u64;\n  invariant within(small): small.at < {bound};\n}}\n")
+    };
+    let invariant = |bound: &str| {
+        read(
+            &small(bound),
+            "it: &Small",
+            "reads(it)",
+            "let at = it^.at;\n  return cells[at];",
+        )
+    };
     let returned = |bound: &str| {
-        let items = format!("{}\nfn make() -> made: Small pure {{\n  return Small(at: 0_u64);\n}}\n", small(bound));
-        read(&items, "i: u64", "pure", "let made = make();\n  let at = made.at;\n  return cells[at];")
+        let items = format!(
+            "{}\nfn make() -> made: Small pure {{\n  return Small(at: 0_u64);\n}}\n",
+            small(bound)
+        );
+        read(
+            &items,
+            "i: u64",
+            "pure",
+            "let made = make();\n  let at = made.at;\n  return cells[at];",
+        )
     };
-    let nested = |bound: &str| read(&small(bound), "rows: &Array<Small, 2>", "reads(rows)", "let at = rows^[0_u64].at;\n  return cells[at];");
+    let nested = |bound: &str| {
+        read(
+            &small(bound),
+            "rows: &Array<Small, 2>",
+            "reads(rows)",
+            "let at = rows^[0_u64].at;\n  return cells[at];",
+        )
+    };
     let bounded = |value: &str| {
         let items = format!("{}\n{}", most(value), small("most"));
-        read(&items, "rows: &Array<Small, 2>", "reads(rows)", "let at = rows^[0_u64].at;\n  return cells[at];")
+        read(
+            &items,
+            "rows: &Array<Small, 2>",
+            "reads(rows)",
+            "let at = rows^[0_u64].at;\n  return cells[at];",
+        )
     };
     // The certificate's pairs are the entries of the row [PAR-3].
     let certified = |row: &str| {
-        format!("fn put(v: &Array<u64, 8>, j: u64) -> r: unit writes({row}) contract {{\n  requires j < 8_u64;\n}} {{\n  set v^[j] = j;\n  return unit;\n}}\n\nfn probe(v: &Array<u64, 8>) -> r: unit writes(v) {{\n  for (\n    i in 0_u64..8_u64,\n    apart(a, b) {{\n    }}\n  ) {{\n    put(v: v, j: i);\n  }}\n  return unit;\n}}\n{MAIN}")
+        format!(
+            "fn put(v: &Array<u64, 8>, j: u64) -> r: unit writes({row}) contract {{\n  requires j < 8_u64;\n}} {{\n  set v^[j] = j;\n  return unit;\n}}\n\nfn probe(v: &Array<u64, 8>) -> r: unit writes(v) {{\n  for (\n    i in 0_u64..8_u64,\n    apart(a, b) {{\n    }}\n  ) {{\n    put(v: v, j: i);\n  }}\n  return unit;\n}}\n{MAIN}"
+        )
     };
-    let owed = |bound: &str| read(&small(bound), "i: u64", "pure", "let made = Small(at: 5_u64);\n  return cells[made.at];");
+    let owed = |bound: &str| {
+        read(
+            &small(bound),
+            "i: u64",
+            "pure",
+            "let made = Small(at: 5_u64);\n  return cells[made.at];",
+        )
+    };
     let field = |length: &str| {
-        format!("struct Row {{\n  cells: Array<u64, {length}>;\n}}\n\nfn probe(it: &Row) -> result: u64 reads(it) {{\n  return it^.cells[7_u64];\n}}\n{MAIN}")
+        format!(
+            "struct Row {{\n  cells: Array<u64, {length}>;\n}}\n\nfn probe(it: &Row) -> result: u64 reads(it) {{\n  return it^.cells[7_u64];\n}}\n{MAIN}"
+        )
     };
     // What the call writes is known after it no longer [EFF-5].
     let touching = |row: &str, statement: &str| {
-        let items = format!("fn touch(cell: &u64) -> result: unit {row} {{\n  {statement}\n  return unit;\n}}\n");
-        read(&items, "i: u64", "pure", "let at = 3_u64;\n  touch(cell: &at);\n  return cells[at];")
+        let items = format!(
+            "fn touch(cell: &u64) -> result: unit {row} {{\n  {statement}\n  return unit;\n}}\n"
+        );
+        read(
+            &items,
+            "i: u64",
+            "pure",
+            "let at = 3_u64;\n  touch(cell: &at);\n  return cells[at];",
+        )
     };
     // A range clause of a domain query or of a row over an element [REL-1].
     let ranged = |known: &str, owed: &str| {
-        let clause = |conclusion: &str| format!("  requires forall all(k in 0_u64..2_u64): {conclusion};\n");
+        let clause =
+            |conclusion: &str| format!("  requires forall all(k in 0_u64..2_u64): {conclusion};\n");
         let taking = |name: &str, conclusion: &str, body: &str| {
-            format!("fn {name}(a: &Array<u64, 2>) -> result: unit pure contract {{\n{}}} {{\n{body}  return unit;\n}}\n", clause(conclusion))
+            format!(
+                "fn {name}(a: &Array<u64, 2>) -> result: unit pure contract {{\n{}}} {{\n{body}  return unit;\n}}\n",
+                clause(conclusion)
+            )
         };
-        format!("{}\n{}{MAIN}", taking("need", owed, ""), taking("probe", known, "  need(a: a);\n"))
+        format!(
+            "{}\n{}{MAIN}",
+            taking("need", owed, ""),
+            taking("probe", known, "  need(a: a);\n")
+        )
     };
     vec![
         ("a constant", constant("8_u64"), constant("9_u64")),
-        ("an element of a constant", element("7_u64"), element("9_u64")),
-        ("a constant of a requirement", required("8_u64"), required("9_u64")),
-        ("a constant of a callee's promise", promise(&(most("8_u64") + "\n"), "most"), promise(&(most("9_u64") + "\n"), "most")),
-        ("a callee's promise", promise("", "8_u64"), promise("", "9_u64")),
-        ("a callee's requirement", requirement("8_u64"), requirement("7_u64")),
-        ("a callee's writes", touching("reads(cell)", "let seen = cell^;"), touching("writes(cell)", "set cell^ = 9_u64;")),
+        (
+            "an element of a constant",
+            element("7_u64"),
+            element("9_u64"),
+        ),
+        (
+            "a constant of a requirement",
+            required("8_u64"),
+            required("9_u64"),
+        ),
+        (
+            "a constant of a callee's promise",
+            promise(&(most("8_u64") + "\n"), "most"),
+            promise(&(most("9_u64") + "\n"), "most"),
+        ),
+        (
+            "a callee's promise",
+            promise("", "8_u64"),
+            promise("", "9_u64"),
+        ),
+        (
+            "a callee's requirement",
+            requirement("8_u64"),
+            requirement("7_u64"),
+        ),
+        (
+            "a callee's writes",
+            touching("reads(cell)", "let seen = cell^;"),
+            touching("writes(cell)", "set cell^ = 9_u64;"),
+        ),
         ("a type's invariant", invariant("8_u64"), invariant("9_u64")),
-        ("the invariant of a callee's result", returned("8_u64"), returned("9_u64")),
-        ("the invariant of an element", nested("8_u64"), nested("9_u64")),
-        ("the invariant a construction owes", owed("8_u64"), owed("5_u64")),
-        ("a constant of the invariant of an element", bounded("8_u64"), bounded("9_u64")),
-        ("a callee's row a separation certificate reads", certified("v[j]"), certified("v")),
+        (
+            "the invariant of a callee's result",
+            returned("8_u64"),
+            returned("9_u64"),
+        ),
+        (
+            "the invariant of an element",
+            nested("8_u64"),
+            nested("9_u64"),
+        ),
+        (
+            "the invariant a construction owes",
+            owed("8_u64"),
+            owed("5_u64"),
+        ),
+        (
+            "a constant of the invariant of an element",
+            bounded("8_u64"),
+            bounded("9_u64"),
+        ),
+        (
+            "a callee's row a separation certificate reads",
+            certified("v[j]"),
+            certified("v"),
+        ),
         ("a field's type", field("8"), field("7")),
         (
             "a callee's range query",
@@ -290,9 +454,15 @@ fn an_edit_of_anything_a_proof_reads_judges_it_again() {
         assert!(first.is_ok(), "{name}: {first:?}\n{accepted}");
         records.missed.lock().expect("misses").clear();
         let (warm, reused) = records.check(&accepted);
-        assert!(warm.is_ok() && reused > 0, "{name}: {warm:?}, {reused} reused");
+        assert!(
+            warm.is_ok() && reused > 0,
+            "{name}: {warm:?}, {reused} reused"
+        );
         // A function with no key would be judged again whatever the edit.
-        assert!(records.missed.lock().expect("misses").is_empty(), "{name}: a function of it was judged again");
+        assert!(
+            records.missed.lock().expect("misses").is_empty(),
+            "{name}: a function of it was judged again"
+        );
         let alone = judge(&rejected).expect_err(name).to_string();
         let (again, _) = records.check(&rejected);
         assert_eq!(again.expect_err(name).to_string(), alone, "{name}");
@@ -304,7 +474,9 @@ fn an_edit_of_anything_a_proof_reads_judges_it_again() {
 fn permission_edits() -> Vec<(&'static str, String, String)> {
     let program = |at: &str, beside: [&str; 2], renew: [&str; 2]| {
         let taking = |name: &str, [row, statement]: [&str; 2]| {
-            format!("fn {name}(slot: &Slot) -> result: unit {row} {{\n  {statement}\n  return unit;\n}}\n\n")
+            format!(
+                "fn {name}(slot: &Slot) -> result: unit {row} {{\n  {statement}\n  return unit;\n}}\n\n"
+            )
         };
         format!(
             "struct Slot {{\n  at: {at};\n  other: u64;\n}}\n\n{}{}fn run(slot: &Slot) -> result: unit writes(slot) {{\n  beside(slot: slot);\n  renew(slot: slot);\n  return unit;\n}}\n{MAIN}",
@@ -315,14 +487,36 @@ fn permission_edits() -> Vec<(&'static str, String, String)> {
     let nothing = ["pure", "let seen = 0_u64;"];
     let reads = ["reads(slot.other)", "let seen = slot^.other;"];
     let writes = ["writes(slot.other)", "set slot^.other = 3_u64;"];
-    let holding = |at: &str, value: &str| program(at, nothing, ["writes(slot.at)", &format!("set slot^.at = {value};")]);
+    let holding = |at: &str, value: &str| {
+        program(
+            at,
+            nothing,
+            ["writes(slot.at)", &format!("set slot^.at = {value};")],
+        )
+    };
     let boxed = holding("Box<u64>", "box_new::<u64>(value: 1_u64)");
     vec![
-        ("a callee's reads", program("u64", nothing, writes), program("u64", reads, writes)),
-        ("a callee's writes", program("u64", reads, ["writes(slot.at)", "set slot^.at = 3_u64;"]), program("u64", reads, writes)),
+        (
+            "a callee's reads",
+            program("u64", nothing, writes),
+            program("u64", reads, writes),
+        ),
+        (
+            "a callee's writes",
+            program("u64", reads, ["writes(slot.at)", "set slot^.at = 3_u64;"]),
+            program("u64", reads, writes),
+        ),
         // Its boundary reaches a one-word cell [PAR-1].
-        ("a callee's boundary", program("u64", nothing, writes), program("DecisionCell", nothing, writes)),
-        ("a type that holds a handle", boxed.clone(), holding("Shared<u64>", "shared_new::<u64>(value: 1_u64)")),
+        (
+            "a callee's boundary",
+            program("u64", nothing, writes),
+            program("DecisionCell", nothing, writes),
+        ),
+        (
+            "a type that holds a handle",
+            boxed.clone(),
+            holding("Shared<u64>", "shared_new::<u64>(value: 1_u64)"),
+        ),
         // The second call releases what the first borrows [OWN-7].
         ("what a callee releases", holding("u64", "3_u64"), boxed),
     ]
@@ -330,7 +524,12 @@ fn permission_edits() -> Vec<(&'static str, String, String)> {
 
 /// What the call of `beside` may overlap with; `None` where nothing.
 fn beside_overlaps(permitted: &Permitted) -> Option<FunctionOverlap> {
-    let of_run = |overlap: &&FunctionOverlap| overlap.pairs.iter().any(|[first, _]| first.callee_name == "beside");
+    let of_run = |overlap: &&FunctionOverlap| {
+        overlap
+            .pairs
+            .iter()
+            .any(|[first, _]| first.callee_name == "beside")
+    };
     permitted.0.functions.iter().find(of_run).cloned()
 }
 
@@ -356,14 +555,25 @@ fn an_edit_of_anything_a_permission_reads_judges_it_again() {
 #[test]
 fn loops_through_callees_that_call_each_other_are_permitted_alike_from_records() {
     let mut wrong = Vec::new();
-    for (both_loop_first, both_first) in [(true, true), (true, false), (false, true), (false, false)] {
-        let source = format!("{}{MAIN}", super::permissions::mutual_callees(both_loop_first, both_first));
+    for (both_loop_first, both_first) in
+        [(true, true), (true, false), (false, true), (false, false)]
+    {
+        let source = format!(
+            "{}{MAIN}",
+            super::permissions::mutual_callees(both_loop_first, both_first)
+        );
         let records = Kept::default();
         let (cold, _) = records.permits(&source);
         let (warm, _) = records.permits(&source);
         if warm != cold {
-            let named = format!("the loop of `both` first: {both_loop_first}, `both` declared first: {both_first}");
-            wrong.push(format!("== {named}\nwithout records:\n{}\nwith them:\n{}", cold.1.join("\n"), warm.1.join("\n")));
+            let named = format!(
+                "the loop of `both` first: {both_loop_first}, `both` declared first: {both_first}"
+            );
+            wrong.push(format!(
+                "== {named}\nwithout records:\n{}\nwith them:\n{}",
+                cold.1.join("\n"),
+                warm.1.join("\n")
+            ));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -387,21 +597,32 @@ fn a_record_gives_back_whether_the_entry_is_reachable() {
                 VerdictScope::Bundle,
                 Some(&records),
                 |checked, _| {
-                    let probe = checked.data.functions.iter().find(|function| function.name == "probe");
+                    let probe = checked
+                        .data
+                        .functions
+                        .iter()
+                        .find(|function| function.name == "probe");
                     Ok(probe.map(|probe| format!("{:?}", probe.body_disposition)))
                 },
             )
             .unwrap_or_else(|failure| panic!("{failure}"));
-            (found.expect("the function is checked"), records.missed.lock().expect("misses").len())
+            (
+                found.expect("the function is checked"),
+                records.missed.lock().expect("misses").len(),
+            )
         };
         let (judged, worked_out) = disposition();
-        assert!(worked_out > 0 && judged.starts_with("Uninhabited") == uninhabited, "{second}: {judged}, {worked_out}");
+        assert!(
+            worked_out > 0 && judged.starts_with("Uninhabited") == uninhabited,
+            "{second}: {judged}, {worked_out}"
+        );
         assert_eq!(disposition(), (judged, 0), "{second}");
     }
 }
 
 const GRAPH: &[u8] = b"pkg::hist: [];\npkg: [pkg::hist, std::process];\n\nentry app = pkg::main;\n";
-const INTERFACE: &[u8] = b"public fn bump(cell: &u64, by: u64) -> result: unit writes(cell) doc \"Adds to a cell.\";\n";
+const INTERFACE: &[u8] =
+    b"public fn bump(cell: &u64, by: u64) -> result: unit writes(cell) doc \"Adds to a cell.\";\n";
 const COUNT: &[u8] = b"fn count(a: &Array<u64, 8>) -> result: u64 reads(a) {
   let hist = array_filled::<u64, 8>(value: 0_u64);
   for (k in 0_u64..8_u64) {
@@ -423,15 +644,25 @@ fn main() -> status: std::process::ExitStatus pure {
 fn composed<T>(
     update: &str,
     cache: Option<&BuildCache>,
-    read: impl FnOnce(&[SourceInput<'_>], &[crate::ModuleRecord], &Selection<'_>, Option<&BuildCache>) -> Result<T, CompilationFailure>,
+    read: impl FnOnce(
+        &[SourceInput<'_>],
+        &[crate::ModuleRecord],
+        &Selection<'_>,
+        Option<&BuildCache>,
+    ) -> Result<T, CompilationFailure>,
 ) -> Result<T, CompilationFailure> {
     let limits = CompilerLimits::default();
     let graph = crate::form_module_graph(SourceInput::new("modules.wfg", GRAPH), limits)?;
-    let body = format!("fn bump(cell: &u64, by: u64) -> result: unit writes(cell) {{\n  {update}\n  return unit;\n}}\n");
+    let body = format!(
+        "fn bump(cell: &u64, by: u64) -> result: unit writes(cell) {{\n  {update}\n  return unit;\n}}\n"
+    );
     let records: [(&str, &[u8]); 4] = [
         ("hist/module.wfm", INTERFACE),
         ("hist/bump.wf", body.as_bytes()),
-        ("module.wfm", b"public fn main() -> status: std::process::ExitStatus pure doc \"Counts.\";\n"),
+        (
+            "module.wfm",
+            b"public fn main() -> status: std::process::ExitStatus pure doc \"Counts.\";\n",
+        ),
         ("main.wf", COUNT),
     ];
     let inputs = module_inputs(&graph, &records);
@@ -446,9 +677,14 @@ fn composed<T>(
 fn entry(update: &str, cache: Option<&BuildCache>) -> Result<Permitted, CompilationFailure> {
     composed(update, cache, |inputs, modules, _, cache| {
         let limits = CompilerLimits::default();
-        with_checked_program_using(inputs, Some(modules), limits, cache, VerdictScope::Composition, |checked, _| {
-            Ok(permitted(&checked))
-        })
+        with_checked_program_using(
+            inputs,
+            Some(modules),
+            limits,
+            cache,
+            VerdictScope::Composition,
+            |checked, _| Ok(permitted(&checked)),
+        )
     })
 }
 
@@ -457,7 +693,14 @@ fn entry(update: &str, cache: Option<&BuildCache>) -> Result<Permitted, Compilat
 fn lowered(update: &str, cache: Option<&BuildCache>) -> String {
     composed(update, cache, |inputs, modules, selection, cache| {
         let limits = CompilerLimits::default();
-        let reported = compile_selected(inputs, Some(modules), limits, OverlapLowering::On, selection, cache)?;
+        let reported = compile_selected(
+            inputs,
+            Some(modules),
+            limits,
+            OverlapLowering::On,
+            selection,
+            cache,
+        )?;
         Ok(reported.module.into_string())
     })
     .unwrap_or_else(|failure| panic!("{failure}"))
@@ -475,9 +718,17 @@ fn an_entry_reads_the_proofs_its_modules_kept() {
         let permitted = entry(update, Some(&cache)).unwrap_or_else(|failure| panic!("{failure}"));
         let (after, now_keyless) = cache.receipt_misses();
         assert_eq!(keyless, now_keyless, "each function has a key");
-        assert_eq!(permitted, entry(update, None).unwrap_or_else(|failure| panic!("{failure}")), "{update}");
+        assert_eq!(
+            permitted,
+            entry(update, None).unwrap_or_else(|failure| panic!("{failure}")),
+            "{update}"
+        );
         // Lowering reads the restored functions as it reads checked ones.
-        assert_eq!(lowered(update, Some(&cache)), lowered(update, None), "{update}");
+        assert_eq!(
+            lowered(update, Some(&cache)),
+            lowered(update, None),
+            "{update}"
+        );
         (permitted, after - before)
     };
     let (added, _) = checked(ADDED);

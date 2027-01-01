@@ -58,10 +58,11 @@ const fn declaration_role(role: DeclarationRole) -> Option<&'static str> {
 pub(super) type Digests = BTreeMap<ItemName, [u8; 32]>;
 
 /// What the checks that read one record take from it: the digest of each
-/// declaration, and the record's text with every `doc` string emptied.
+/// declaration. Tests also compare the full record with `doc` strings emptied.
 #[derive(Clone)]
 struct Reading {
     digests: Digests,
+    #[cfg(test)]
     meaning: Vec<u8>,
 }
 
@@ -96,6 +97,7 @@ pub(super) fn declaration_digests(bytes: &[u8], limits: CompilerLimits) -> Optio
 /// check concludes from the record: repeated or reordered declarations and
 /// an alias header change it even where the digests of the declarations,
 /// which name each declaration once, stay the same [MOD-8].
+#[cfg(test)]
 pub(super) fn record_meaning(bytes: &[u8], limits: CompilerLimits) -> Option<Vec<u8>> {
     reading(bytes, limits).map(|reading| reading.meaning)
 }
@@ -126,6 +128,7 @@ fn record_reading(bytes: &[u8], limits: CompilerLimits) -> Option<Reading> {
     let bundle = SourceBundle::with_limits(&input, limits.source).ok()?;
     let canonical = canonical_syntax(&bundle, limits, false).ok()?;
     let view = SyntaxView::new(&canonical).ok()?;
+    #[cfg(test)]
     let meaning = without_docs(
         bytes,
         (0, bytes.len()),
@@ -164,7 +167,11 @@ fn record_reading(bytes: &[u8], limits: CompilerLimits) -> Option<Reading> {
         material.extend_from_slice(&text);
         digests.insert(name, crate::spec::sha256::digest(&material));
     }
-    Some(Reading { digests, meaning })
+    Some(Reading {
+        digests,
+        #[cfg(test)]
+        meaning,
+    })
 }
 
 /// Immutable adjacency and module roots shared by every declaration-read
@@ -214,8 +221,7 @@ impl<'unit> DeclarationReads<'unit> {
         let items = view.items().ok()?.len();
         let mut roots = BTreeMap::<_, Vec<_>>::new();
         let mut modules = BTreeMap::new();
-        for key in
-            (0..items).filter_map(|ordinal| resolved.item_key(u32::try_from(ordinal).ok()?))
+        for key in (0..items).filter_map(|ordinal| resolved.item_key(u32::try_from(ordinal).ok()?))
         {
             if let Some(module) = module_of(key) {
                 roots.entry(module).or_default().push(key);

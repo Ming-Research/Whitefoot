@@ -105,8 +105,8 @@ theorem Walks.take (h : Walks F as) (n : Nat) : Walks F (as.take n) := by
       | zero => exact walks_one c
       | succ n => exact .pair c p (ih n)
 
-theorem Walks.writes (h : Walks F as) {r path what ver} (mem : .write r path what ver ∈ as) :
-    Calm F (Act.write (σ := σ) r path what ver) := by
+theorem Walks.calm_of_not_declare (h : Walks F as) {act : Act σ} (mem : act ∈ as)
+    (other : ∀ x r v ver, act ≠ .declare x r v ver) : Calm F act := by
   induction h with
   | nil => cases mem
   | calm c _ ih =>
@@ -118,8 +118,12 @@ theorem Walks.writes (h : Walks F as) {r path what ver} (mem : .write r path wha
     · exact eq.symm ▸ c
     · obtain ⟨_, _, _, _, rfl, _⟩ := p
       rcases List.mem_cons.1 mem with eq | mem
-      · cases eq
+      · exact absurd eq (other _ _ _ _)
       · exact ih mem
+
+theorem Walks.writes (h : Walks F as) {r path what ver} (mem : .write r path what ver ∈ as) :
+    Calm F (Act.write (σ := σ) r path what ver) := by
+  exact h.calm_of_not_declare mem fun _ _ _ _ eq => by cases eq
 
 theorem Walks.after (h : Walks F as) :
     Walks F ((as.drop (as.length - 1)).filter fun | .write .. => true | _ => false) := by

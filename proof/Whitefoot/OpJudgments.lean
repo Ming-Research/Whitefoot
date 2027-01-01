@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OpMeaning
 public import Whitefoot.Places
+public import Whitefoot.Judgments
 
 /-!
 # The judgments of chapter 8 (OP-17, OP-18, OP-7, OP-4, OP-5, OP-15, OP-10 to

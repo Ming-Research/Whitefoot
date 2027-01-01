@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.CallProof.MemberWindow
+public import Whitefoot.CallProof.MemberCuts
+public import Whitefoot.CallProof.MemberHit
 
 /-! # Reading the contributing paths of a single member node -/
 

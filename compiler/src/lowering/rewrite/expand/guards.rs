@@ -11,8 +11,8 @@ use super::{Regions, RewriteFailure};
 use crate::lowering::builder::guarded_call;
 use crate::semantic::{CheckedStatement, FunctionOverlap};
 use crate::{
-    IrAnalysisInstruction, IrBlock, IrBlockId, IrInstruction, IrParameterOf, IrRegionId, IrRegionKind,
-    IrTerminator, IrValueId, NodePath, OverlapLowering,
+    IrAnalysisInstruction, IrBlock, IrBlockId, IrInstruction, IrParameterOf, IrRegionId,
+    IrRegionKind, IrTerminator, IrValueId, NodePath, OverlapLowering,
 };
 
 /// The guarded calls of a function: the statement regions they replaced,
@@ -53,10 +53,19 @@ pub(super) fn guards(
             continue;
         };
         let id = IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?;
-        let Some(conditional) = guarded_call(statement, overlap, in_atomic(function, id), permissions) else {
+        let Some(conditional) =
+            guarded_call(statement, overlap, in_atomic(function, id), permissions)
+        else {
             continue;
         };
-        guard(function, regions, id, conditional.site, conditional.tag, &mut guards)?;
+        guard(
+            function,
+            regions,
+            id,
+            conditional.site,
+            conditional.tag,
+            &mut guards,
+        )?;
         guards.regions.insert(id);
     }
     Ok(guards)
@@ -103,16 +112,19 @@ fn guard(
     let own = &regions.own[region.index()];
     // The two arms' blocks, then the join.
     let [first, second, join] = own.as_slice() else {
-        return Err(RewriteFailure::unsupported("a guarded call no arm continues from"));
+        return Err(RewriteFailure::unsupported(
+            "a guarded call no arm continues from",
+        ));
     };
     // The condition is evaluated in the statement's first block, which
     // dispatches on it to the arms.
     let dispatch = match &function.blocks[entry.index()].terminator {
-        IrTerminator::Match { scrutinee, targets, .. }
-            if targets.len() == 2
-                && targets
-                    .iter()
-                    .all(|target| target.block == *first || target.block == *second) =>
+        IrTerminator::Match {
+            scrutinee, targets, ..
+        } if targets.len() == 2
+            && targets
+                .iter()
+                .all(|target| target.block == *first || target.block == *second) =>
         {
             Some(*scrutinee)
         }
@@ -127,7 +139,11 @@ fn guard(
                 if nodes.get(call.site.index()) == Some(site)
         )
     };
-    let (calling, other) = if function.blocks[first.index()].instructions.iter().any(is_call) {
+    let (calling, other) = if function.blocks[first.index()]
+        .instructions
+        .iter()
+        .any(is_call)
+    {
         (*first, *second)
     } else {
         (*second, *first)
@@ -181,13 +197,14 @@ fn guard(
     let body = &mut function.blocks[entry.index()];
     body.instructions.append(&mut arm.instructions);
     body.origins.append(&mut arm.origins);
-    body.instructions
-        .push(IrInstruction::Analysis(IrAnalysisInstruction::GuardedCall {
+    body.instructions.push(IrInstruction::Analysis(
+        IrAnalysisInstruction::GuardedCall {
             result,
             condition,
             tag,
             call,
-        }));
+        },
+    ));
     body.origins.push(call_origin);
     body.instructions.append(&mut joined.instructions);
     body.origins.append(&mut joined.origins);

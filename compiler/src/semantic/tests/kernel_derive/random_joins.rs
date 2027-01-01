@@ -123,7 +123,11 @@ impl Maker {
                 4 => {
                     let kind = [0, 1][self.random.below(2)];
                     let from = self.operand(kind);
-                    let _ = writeln!(out, "{pad}set all[{}] = {from};", ["x", "y", "0_u64"][self.random.below(3)]);
+                    let _ = writeln!(
+                        out,
+                        "{pad}set all[{}] = {from};",
+                        ["x", "y", "0_u64"][self.random.below(3)]
+                    );
                     if kind == 0 {
                         let at = out.trim_end().rfind("set all").expect("written");
                         out.truncate(at);
@@ -148,21 +152,34 @@ impl Maker {
         match self.random.below(6) {
             0 | 1 if self.left[1] > 0 => {
                 self.left[1] -= 1;
-                let _ = writeln!(out, "  if {condition} {{\n    place_back(window: cells, value: {cell});\n  }}");
+                let _ = writeln!(
+                    out,
+                    "  if {condition} {{\n    place_back(window: cells, value: {cell});\n  }}"
+                );
             }
             2 | 3 if self.left[0] > 0 => {
                 self.left[0] -= 1;
                 let z = self.name("z");
-                let take = ["take_back(window: cells)", "remove_at(window: cells, index: x)"][self.random.below(2)];
+                let take = [
+                    "take_back(window: cells)",
+                    "remove_at(window: cells, index: x)",
+                ][self.random.below(2)];
                 let _ = writeln!(out, "  let {z} = {take};");
                 self.vars.push((z, 1));
             }
             4 => {
-                let _ = writeln!(out, "  if {condition} {{\n    set cells^[x] = {cell};\n  }}");
+                let _ = writeln!(
+                    out,
+                    "  if {condition} {{\n    set cells^[x] = {cell};\n  }}"
+                );
             }
             _ => {
                 let z = self.name("z");
-                let _ = writeln!(out, "  let {z} = cells^[{}];", ["x", "y", "0_u64"][self.random.below(3)]);
+                let _ = writeln!(
+                    out,
+                    "  let {z} = cells^[{}];",
+                    ["x", "y", "0_u64"][self.random.below(3)]
+                );
                 self.vars.push((z, 1));
             }
         }
@@ -177,7 +194,10 @@ impl Maker {
                     let (r, z, condition) = (self.name("r"), self.name("z"), self.condition());
                     let kind = self.random.below(3);
                     let (one, other) = (self.place(kind), self.place(kind));
-                    let _ = write!(out, "  let {r} = &{one};\n  if {condition} {{\n    set {r} = &{other};\n  }}\n");
+                    let _ = write!(
+                        out,
+                        "  let {r} = &{one};\n  if {condition} {{\n    set {r} = &{other};\n  }}\n"
+                    );
                     if self.random.below(2) == 0 && kind == 0 {
                         let from = self.operand(0);
                         let _ = writeln!(out, "  set {r}^ = {from};");
@@ -195,7 +215,8 @@ impl Maker {
                     self.vars.push((z, kind));
                 }
                 2 => {
-                    let (z, q, of, or) = (self.name("z"), self.name("q"), self.place(4), self.place(1));
+                    let (z, q, of, or) =
+                        (self.name("z"), self.name("q"), self.place(4), self.place(1));
                     let _ = write!(
                         out,
                         "  let {z} = match {of} {{\n    Empty() => {{\n      give {or};\n    }}\n    Full(value: {q}) => {{\n      give {q};\n    }}\n  }}\n"
@@ -204,11 +225,16 @@ impl Maker {
                 }
                 3 => {
                     let z = self.name("z");
-                    let _ = writeln!(out, "  let {z} = all[{}];", ["x", "y", "0_u64"][self.random.below(3)]);
+                    let _ = writeln!(
+                        out,
+                        "  let {z} = all[{}];",
+                        ["x", "y", "0_u64"][self.random.below(3)]
+                    );
                     self.vars.push((z, 1));
                 }
                 4 => {
-                    let (z, a, b, s) = (self.name("z"), self.place(1), self.place(1), self.place(4));
+                    let (z, a, b, s) =
+                        (self.name("z"), self.place(1), self.place(1), self.place(4));
                     let _ = writeln!(out, "  let {z} = Pair(a: {a}, b: {b}, s: {s});");
                     self.vars.push((z, 2));
                 }
@@ -259,7 +285,11 @@ fn stopping_changes_no_outcome_over_random_programs() {
             .into_iter()
             .flat_map(|ceiling| [(ceiling, false), (ceiling, true)])
         {
-            let at = |name: &str| format!("seed {seed}, {name} under a ceiling of {ceiling}, walked {walked}\n{items}");
+            let at = |name: &str| {
+                format!(
+                    "seed {seed}, {name} under a ceiling of {ceiling}, walked {walked}\n{items}"
+                )
+            };
             // Each goal's outcome, and of a goal over one value that value,
             // its interval and whether the basis proves the goal.
             let mut run = |forms_all| {
@@ -267,7 +297,11 @@ fn stopping_changes_no_outcome_over_random_programs() {
                     forms_all,
                     ..Trial::default()
                 };
-                let mut state = posed.kept.state().expect("the state forms").tried(ceiling, trial);
+                let mut state = posed
+                    .kept
+                    .state()
+                    .expect("the state forms")
+                    .tried(ceiling, trial);
                 if walked {
                     walk(&posed.kept, &mut state, Shortcuts::On);
                 }
@@ -278,7 +312,11 @@ fn stopping_changes_no_outcome_over_random_programs() {
                         let value = only_value(&goal);
                         stopped += usize::from(!forms_all && is_over(&state, value));
                         let range = interval(&mut state, point, value).expect("an interval");
-                        (value, range, basis(&mut state, point, Some(&goal)).expect("the basis"))
+                        (
+                            value,
+                            range,
+                            basis(&mut state, point, Some(&goal)).expect("the basis"),
+                        )
                     });
                     (outcome, read)
                 });
@@ -288,22 +326,37 @@ fn stopping_changes_no_outcome_over_random_programs() {
             };
             let (stops, forms) = (run(false), run(true));
             let mut reads = Vec::new();
-            for (((name, _, _), (stops, stopping)), (forms, forming)) in posed.goals.iter().zip(stops).zip(forms) {
+            for (((name, _, _), (stops, stopping)), (forms, forming)) in
+                posed.goals.iter().zip(stops).zip(forms)
+            {
                 assert!(
-                    stops == forms || name.starts_with("two") && stops == OVER && forms == Outcome::Proved,
+                    stops == forms
+                        || name.starts_with("two") && stops == OVER && forms == Outcome::Proved,
                     "{stops:?}, and {forms:?} where all is formed: {}",
                     at(name)
                 );
                 let (Some(stopping), Some(forming)) = (stopping, forming) else {
                     continue;
                 };
-                assert_eq!((stopping.1, stopping.2), (forming.1, forming.2), "{}", at(name));
+                assert_eq!(
+                    (stopping.1, stopping.2),
+                    (forming.1, forming.2),
+                    "{}",
+                    at(name)
+                );
                 for (stops, forms) in &reads {
-                    assert!(*stops != stopping.0 || *forms == forming.0, "one name for two values: {}", at(name));
+                    assert!(
+                        *stops != stopping.0 || *forms == forming.0,
+                        "one name for two values: {}",
+                        at(name)
+                    );
                 }
                 reads.push((stopping.0, forming.0));
             }
         }
     }
-    assert!(stopped >= 50, "{stopped} goals are over a value past the ceiling");
+    assert!(
+        stopped >= 50,
+        "{stopped} goals are over a value past the ceiling"
+    );
 }

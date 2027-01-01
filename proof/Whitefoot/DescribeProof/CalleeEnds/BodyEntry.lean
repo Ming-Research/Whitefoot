@@ -157,9 +157,9 @@ theorem body_source (pr : DescribePremises w permits src env start received)
   have reach := newest_reached (soFar_before so (sub.trans ret.before)).execution
   have constants := argument_constants pr.reads reach (newest_reached (soFar_before so row.before).execution) at_.taken hv
   have lands := pr.lands free so.execution
-  refine source_result covered pr.accepts pr.reads pr.laws pr.sound returned ret plain source.mem name entrySig
+  refine source_result covered pr.accepts pr.reads pr.laws pr.counted returned ret plain source.mem name entrySig
     at_.into source.callee formed argsAt kept.named kept.returned atEntry mem bound reach initial own ends ?_
-    constants kept.same.2.2.2 old (fun _ _ _ => kept.history) kept.reads
+    kept.counts constants kept.same.2.2.2 old (fun _ _ _ => kept.history) kept.reads
   exact passed_in_stores lands code so.execution (direct_before lands covered so)
     s act made earlier g strand store events entry passed dests resume row q before after info st a1 inputs args
     params v at_.into (.inl inside) at_.state handed.taken hv cover argsAt h rs atEnd kept.ends

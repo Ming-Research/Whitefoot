@@ -413,7 +413,13 @@ impl<'unit> TypeContext<'unit> {
             } = parameter
             {
                 let spelling = self.declarations.declaration_spelling(*declaration)?;
-                self.check_linearity_bound(check_context, &spelling, *required, value, (SemanticRule::Prov6, call))?;
+                self.check_linearity_bound(
+                    check_context,
+                    &spelling,
+                    *required,
+                    value,
+                    (SemanticRule::Prov6, call),
+                )?;
             }
             bindings_out.push((parameter.key(), GenericArgument::Type(value)));
         }
@@ -543,9 +549,8 @@ impl<'unit> TypeContext<'unit> {
             return Ok(Some(false));
         };
         match self.place_selected_kind(check_context, place, bindings) {
-            Ok(selected) => Ok(selected.map(|selected| {
-                matches!(selected, SelectedPlaceType::Value(CheckedType::KeySet))
-            })),
+            Ok(selected) => Ok(selected
+                .map(|selected| matches!(selected, SelectedPlaceType::Value(CheckedType::KeySet)))),
             Err(CheckStop::Unsupported(_)) => Ok(None),
             Err(stop) => Err(stop),
         }

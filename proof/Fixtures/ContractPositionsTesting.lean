@@ -219,7 +219,7 @@ The positions `v[r1.len - 1]` and `v[r2.len - 1]` of `f`'s requirements stand fo
 two elements of `a`. A footprint that gives both one path has them compared
 with `a[k]` as one. -/
 
-def ranged (x : String) : BoundaryParam FTy := { refP x with mode := .rangeRef }
+def ranged (x : String) : BoundaryParam FTy := { refP x with mode := .rangeRef, type := .run }
 
 def ofPages : Boundary FTy RelClause :=
   ⟨[refP "v", refP "w", ranged "r1", ranged "r2"], [], [ent .writes "w" []], false,

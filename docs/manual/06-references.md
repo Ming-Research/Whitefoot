@@ -155,7 +155,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 ## `Ring` 不能取区间
 
-环形窗口回绕以后是两段，而区间只有一个 `len`。`Array` 和 `Slots` 可以。
+环形窗口回绕以后是两段，而区间只有一个 `len`。`Array` 和 `Slots` 可以，`Ring` 按逻辑下标逐个读。
 
 能过：
 

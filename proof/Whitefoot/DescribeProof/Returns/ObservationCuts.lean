@@ -67,6 +67,27 @@ private theorem all_anchored : ∀ steps : List RStep, steps.any RStep.isBelow =
     rw [List.takeWhile_cons]
     simp [plain.1, ih]
 
+omit [TypeSys T] in
+theorem declaration_resolves {o : OverlapAt T} {e : Entry}
+    (steps : o.stepwise ⟨.refParam e.root, e.steps⟩ = true) (plain : e.steps.any RStep.isBelow = false) :
+    ∃ ps, o.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam e.root, ps⟩) ∧
+      StepR.deref ∉ ps := by
+  let c : CodePath := ⟨.refParam e.root, e.steps⟩
+  change o.stepwise c = true at steps
+  cases res : o.resolve c with
+  | none => simp [OverlapAt.stepwise, res] at steps
+  | some l =>
+    obtain ⟨root, nd, take⟩ := stepwise_at steps res
+    have full := take c.steps.length (by rw [all_anchored c.steps plain]; exact Nat.le_refl _)
+    rw [List.take_length] at full
+    have eq : l = .path (l.known.take c.steps.length) := Option.some.inj (res.symm.trans full)
+    cases l with
+    | cover => cases eq
+    | path p =>
+      have key : p.root = .refParam e.root := root
+      refine ⟨p.steps, ?_, fun h => noDeref (p := p) nd _ h rfl⟩
+      rw [← key]
+
 /-- A declared writer supplies a compared path even if no current
 write was attributed to it. Declarations have no summary step, so
 stepwise resolution includes the full path. -/
@@ -83,25 +104,11 @@ theorem declared_writer {own : Boundary T K} {o : OverlapAt T} {row : List RowEn
   obtain ⟨⟨cats, param⟩, _⟩ := hit
   have cat : (e.cat == .writes) = true := cats.symm.trans (by simp [write])
   have steps := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each e he)).2
-  let c : CodePath := ⟨.refParam e.root, e.steps⟩
-  change o.stepwise c = true at steps
-  cases res : o.resolve c with
-  | none => simp [OverlapAt.stepwise, res] at steps
-  | some l =>
-    obtain ⟨root, nd, take⟩ := stepwise_at steps res
-    have full := take c.steps.length (by rw [all_anchored c.steps (plain.1 e he)]; exact Nat.le_refl _)
-    rw [List.take_length] at full
-    have eq : l = .path (l.known.take c.steps.length) := Option.some.inj (res.symm.trans full)
-    cases l with
-    | cover => cases eq
-    | path p =>
-      have key : p.root = .refParam w.path.param := by rw [param]; exact root
-      refine ⟨c, p.steps, List.mem_append_left _ (List.mem_map.mpr ⟨e, he, ?_⟩), ?_, ?_⟩
-      · rw [cat]
-      · rw [← key]
-        exact res
-      · intro h
-        exact noDeref (p := p) nd _ h rfl
+  obtain ⟨ps, res, nd⟩ := declaration_resolves (e := e) steps (plain.1 e he)
+  refine ⟨⟨.refParam e.root, e.steps⟩, ps, List.mem_append_left _ (List.mem_map.mpr ⟨e, he, ?_⟩), ?_, nd⟩
+  · rw [cat]
+  · rw [param]
+    exact res
 
 /-- At the entry node a compared write on a different parameter
 protects the static cut of each ordinary observation. Only the cut

@@ -1,9 +1,9 @@
 module
 
 public import Whitefoot.DescribeProof.RootTypes.Rows
-public import Whitefoot.DescribeProof.Forms.ListArguments
 public import Whitefoot.DescribeProof.Forms.PartMoves
 public import Whitefoot.DescribeProof.Forms.Opening
+public import Whitefoot.DescribeProof.RootTypes.Slots
 
 /-!
 # Reading the value row of a result list (part L8, #2122)

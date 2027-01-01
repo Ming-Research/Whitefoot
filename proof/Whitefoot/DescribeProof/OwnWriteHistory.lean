@@ -148,16 +148,25 @@ def validThere (a : ArrivalAt σ) (p : Place) (h : Option Held) (rest : Root →
     | some x => if x.targets.isNone then rest r else σ.refValid a.history r && !x.endedBy (changeEvent p h)
     | none => rest r
 
+/-- At the saved entry bindings use the trace itself. No root of the state is
+placed there, and the trace records a whole reference that was just bound. -/
 theorem history_chosen (reads : ReadsTrace σ hist) (st : State σ) (a : ArrivalAt σ) (p : Place) (h : Option Held)
-    (rest : Root → Bool) (more : List Root) :
+    (rest : Root → Bool) (more saved : List Root)
+    (off : ∀ r ∈ more, r ∉ saved)
+    (apart : ∀ r ∈ st.roots, ∀ q, a.place r.1 = some q → q.root ∉ saved)
+    (bound : ∀ x : Held, h = some x → x.targets.isNone = false → p = ⟨p.root, []⟩ → rest p.root = true) :
     ∃ H : σ.History, (∀ b : ArrivalAt σ, b.history = H → historyAfter st a b p h (changeEvent p h) = true) ∧
-      ∀ r ∈ more, σ.refValid H r = validThere a p h rest r := by
-  obtain ⟨t, valid⟩ := trace_of_valid (validThere a p h rest)
-    (p.root :: more ++ st.roots.filterMap fun x => (a.place x.1).map (·.root))
-  refine ⟨hist t, fun b eq => ?_, fun r mem => ?_⟩
+      (∀ r ∈ more, σ.refValid H r = validThere a p h rest r) ∧
+      ∀ r ∈ saved, σ.refValid H r = rest r := by
+  let want := fun r => if r ∈ saved then rest r else validThere a p h rest r
+  obtain ⟨t, valid⟩ := trace_of_valid want
+    (p.root :: (more ++ saved) ++ st.roots.filterMap fun x => (a.place x.1).map (·.root))
+  refine ⟨hist t, fun b eq => ?_, (fun r mem => ?_), fun r mem => ?_⟩
   rotate_left
-  · rw [(reads t r).1]
-    exact valid r (by simp [mem])
+  · rw [(reads t r).1, valid r (by simp [mem])]
+    exact ite_eq_right (off r mem)
+  · rw [(reads t r).1, valid r (by simp [mem])]
+    exact ite_eq_left mem
   simp only [historyAfter, validAfter, Bool.and_eq_true, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true,
     beq_iff_eq, eq]
   refine ⟨fun r mem q at_ => ?_, ?_⟩
@@ -171,7 +180,8 @@ theorem history_chosen (reads : ReadsTrace σ hist) (st : State σ) (a : Arrival
       obtain ⟨whole, root⟩ := holds_whole there refers
       have ne : p ≠ ⟨q.root, []⟩ := fun e => same (whole.trans e.symm)
       rw [(reads t q.root).1, valid q.root (List.mem_append_right _ (List.mem_filterMap.2 ⟨r, mem, by simp [at_]⟩))]
-      simp [validThere, ne, root, refers]
+      have present : x.targets ≠ none := fun e => by rw [e] at refers; cases refers
+      simp [want, apart r mem q at_, validThere, ne, root, present]
   · cases path : p.path.isEmpty with
     | false => exact .inl rfl
     | true =>
@@ -182,6 +192,9 @@ theorem history_chosen (reads : ReadsTrace σ hist) (st : State σ) (a : Arrival
         refine .inr ?_
         have whole : p = ⟨p.root, []⟩ := whole_root (List.isEmpty_iff.mp path) rfl
         rw [(reads t p.root).1, valid p.root (by simp)]
+        unfold want
+        split
+        · exact bound x value refers whole
         unfold validThere
         rw [ite_eq_left whole]
         rw [value, Option.any_some, refers]
@@ -212,6 +225,7 @@ theorem validOn_of_change (recording : m.record = true) {act : ActId} {acc : Lis
       lastBind (m.emit s ((acc ++ changeRecords p h).map RowEvent.toEvKind)).trace r = some (i, ts, x.support))
     (older : ∀ r ∈ st1.roots, p ≠ ⟨.binding act r.1, []⟩ → ∃ u, (r.1, u) ∈ st.roots)
     (valid : ValidWith m s act acc st a)
+    (saved : EntriesValidAs m s act (acc ++ changeRecords p h) st1 b)
     (chosen : ∀ r ∈ st1.roots, σ.refValid b.history (.binding act r.1) = validThere a p h
       (Kernel.refValid (m.emit s ((acc ++ changeRecords p h).map RowEvent.toEvKind)).trace) (.binding act r.1)) :
     ValidOn m s act acc (changeRecords p h) st a st1 b := by
@@ -258,7 +272,7 @@ theorem validOn_of_change (recording : m.record = true) {act : ActId} {acc : Lis
           refine ⟨kept.resolve_left fun ended => ?_, both.2⟩
           rw [both.1] at ended
           cases ended
-  refine ⟨?_, fun as r mem => (each r mem).2 as⟩
+  refine ⟨?_, (fun as r mem => (each r mem).2 as), fun _ => saved⟩
   unfold ValidWith keepsValid
   refine List.all_eq_true.mpr fun r mem => ?_
   rw [Bool.or_eq_true, Bool.not_eq_true']

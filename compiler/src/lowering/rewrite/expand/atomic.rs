@@ -19,16 +19,15 @@ use crate::lowering::builder::{
 };
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
-    BindingId, CheckedExpression, CheckedFunction, CheckedMode, CheckedPlaceRoot,
-    CheckedPlaces, CheckedStateParts, CheckedStatement, CheckedTarget,
-    CheckedType, CheckedValue, FunctionId,
+    BindingId, CheckedExpression, CheckedFunction, CheckedMode, CheckedPlaceRoot, CheckedPlaces,
+    CheckedStateParts, CheckedStatement, CheckedTarget, CheckedType, CheckedValue, FunctionId,
 };
 use crate::{
-    IrAnalysisInstruction, IrAtomicGroup, IrAtomicStep, IrAtomicUnit, IrBlock, IrBlockId, IrConstant,
-    IrEnumType, IrFunction, IrInstruction, IrMatchTarget, IrOperation, IrOrigin, IrPlace,
-    IrPlaceId, IrRecord, IrRecordKind, IrRegionId, IrRegionKind, IrRootId, IrRootKey, IrStep,
-    IrTableTake, IrTerminator, IrType, IrValueId,
-    IrWakeAtom, IrWakeCode, IrWakeOperand, IrWakeTest, NodePath, SourceDescription,
+    IrAnalysisInstruction, IrAtomicGroup, IrAtomicStep, IrAtomicUnit, IrBlock, IrBlockId,
+    IrConstant, IrEnumType, IrFunction, IrInstruction, IrMatchTarget, IrOperation, IrOrigin,
+    IrPlace, IrPlaceId, IrRecord, IrRecordKind, IrRegionId, IrRegionKind, IrRootId, IrRootKey,
+    IrStep, IrTableTake, IrTerminator, IrType, IrValueId, IrWakeAtom, IrWakeCode, IrWakeOperand,
+    IrWakeTest, NodePath, SourceDescription,
 };
 
 /// Expands every atomic statement of `function`, recording the blocks it
@@ -72,9 +71,11 @@ pub(super) fn atomics(
         records = expansion.records;
         gathered.ledgers.push(ledger);
     }
-    gathered.held_entries.extend(key_set_borrows(function, |_, origin, _, writable| {
-        (!in_atomic(function, origin.statement)).then_some(writable == Some(true))
-    })?);
+    gathered
+        .held_entries
+        .extend(key_set_borrows(function, |_, origin, _, writable| {
+            (!in_atomic(function, origin.statement)).then_some(writable == Some(true))
+        })?);
     Ok(gathered)
 }
 
@@ -121,7 +122,10 @@ fn key_set_borrows(
             let Some(write) = keep(*result, origin, write_places, *writable) else {
                 continue;
             };
-            let ty = *function.values.get(result.index()).ok_or(RewriteFailure::malformed())?;
+            let ty = *function
+                .values
+                .get(result.index())
+                .ok_or(RewriteFailure::malformed())?;
             formed.push((*offset, HeldEntries { write, ty }));
         }
     }
@@ -169,7 +173,7 @@ struct Target<'a> {
     written: bool,
     /// The holder's content after the hold: the address of the state.
     state: IrValueId,
-    /// How the statement takes a map target.
+    /// How the statement takes a map unit.
     table: Option<IrTableTake>,
 }
 
@@ -286,7 +290,8 @@ impl<'a> Expansion<'_, '_, 'a> {
 
     fn fresh(&mut self, ty: CheckedType) -> Result<IrValueId, RewriteFailure> {
         let ty = IrType::Checked(intern(self.function, ty)?);
-        let value = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::malformed())?;
+        let value =
+            IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::malformed())?;
         self.function.values.push(ty);
         Ok(value)
     }
@@ -299,7 +304,8 @@ impl<'a> Expansion<'_, '_, 'a> {
     }
 
     fn new_block(&mut self) -> Result<IrBlockId, RewriteFailure> {
-        let block = IrBlockId::from_index(self.function.blocks.len()).ok_or(RewriteFailure::malformed())?;
+        let block =
+            IrBlockId::from_index(self.function.blocks.len()).ok_or(RewriteFailure::malformed())?;
         self.function.blocks.push(IrBlock {
             sources: Vec::new(),
             parameters: Vec::new(),
@@ -319,7 +325,11 @@ impl<'a> Expansion<'_, '_, 'a> {
     }
 
     fn step(&mut self, cursor: &mut Cursor, step: IrAtomicStep, origin: IrOrigin) {
-        self.insert(cursor, IrInstruction::Analysis(IrAnalysisInstruction::Atomic(step)), origin);
+        self.insert(
+            cursor,
+            IrInstruction::Analysis(IrAnalysisInstruction::Atomic(step)),
+            origin,
+        );
     }
 
     /// Ends the block at `cursor` there: what follows it, its terminator
@@ -395,9 +405,8 @@ impl<'a> Expansion<'_, '_, 'a> {
                 _ => Err(RewriteFailure::unsupported("blocks of a statement")),
             },
             IrRegionKind::Branch | IrRegionKind::Initializer(_) => match self.statement(region)? {
-                CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
-                    Ok(own.get(arms.len()).copied())
-                }
+                CheckedStatement::Match { arms, .. }
+                | CheckedStatement::ValueMatchLet { arms, .. } => Ok(own.get(arms.len()).copied()),
                 // A propagation goes on in its `Ok` block.
                 CheckedStatement::PropagateLet { .. } => Ok(own.first().copied()),
                 _ => Err(RewriteFailure::malformed()),
@@ -480,13 +489,11 @@ impl<'a> Expansion<'_, '_, 'a> {
             .lock_ledger_sources
             .get(node_path)
             .cloned()
-            .unwrap_or_else(|| SourceDescription::literal("<unknown site>"));
+            .ok_or_else(|| RewriteFailure::missing_source_location("atomic statement"))?;
         let mut holds = Vec::new();
         for position in &own {
             if let IrInstruction::Analysis(IrAnalysisInstruction::Hold {
-                root,
-                new_content,
-                ..
+                root, new_content, ..
             }) = &self.function.blocks[entry.index()].instructions[*position]
             {
                 holds.push((*position, *root, *new_content));
@@ -499,7 +506,9 @@ impl<'a> Expansion<'_, '_, 'a> {
         let wait = match guard {
             Some(_) => own.iter().find_map(|position| {
                 match &self.function.blocks[entry.index()].instructions[*position] {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Await { guard }) => Some((*position, *guard)),
+                    IrInstruction::Analysis(IrAnalysisInstruction::Await { guard }) => {
+                        Some((*position, *guard))
+                    }
                     _ => None,
                 }
             }),
@@ -534,20 +543,31 @@ impl<'a> Expansion<'_, '_, 'a> {
             .and_then(|path| self.context.lock_ledger_sources.get(path))
             .cloned()
             .unwrap_or_else(|| ledger_site.clone());
-        let target_site = |target: &CheckedTarget| {
-            self.context
-                .target_ledger_sources
-                .get(&target.node_path)
-                .cloned()
-                .unwrap_or_else(|| SourceDescription::literal("<unknown site>"))
-        };
+        let target_sites = targets
+            .iter()
+            .map(|target| {
+                self.context
+                    .target_ledger_sources
+                    .get(&target.node_path)
+                    .ok_or_else(|| {
+                        RewriteFailure::missing_source_location("atomic target declaration")
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let sites = Sites {
             guard: &guard_site,
-            target: &target_site,
+            targets: &target_sites,
         };
         let holds = holds.as_slice();
-        let (setup, eager_direct) =
-            self.setup(&mut statement, targets, first, holds, &guard_roots, &body_roots, &sites)?;
+        let (setup, eager_direct) = self.setup(
+            &mut statement,
+            targets,
+            first,
+            holds,
+            &guard_roots,
+            &body_roots,
+            &sites,
+        )?;
         let eager = eager_direct.keys().next_back().copied();
         let block = &mut self.function.blocks[entry.index()];
         let (instructions, origins) = setup.into_iter().unzip::<_, _, Vec<_>, Vec<_>>();
@@ -580,7 +600,8 @@ impl<'a> Expansion<'_, '_, 'a> {
                 // The wait itself.
                 block.instructions.remove(cursor.at);
                 block.origins.remove(cursor.at);
-                let proceed_first = IrRegionId::from_index(region.index() + 1).ok_or(RewriteFailure::malformed())?;
+                let proceed_first =
+                    IrRegionId::from_index(region.index() + 1).ok_or(RewriteFailure::malformed())?;
                 let proceed = self.split(cursor, proceed_first)?;
                 let acquire = self.new_block()?;
                 before.push(acquire);
@@ -630,7 +651,10 @@ impl<'a> Expansion<'_, '_, 'a> {
                                 tag: 1,
                                 block: proceed,
                             },
-                            IrMatchTarget { tag: 0, block: watch },
+                            IrMatchTarget {
+                                tag: 0,
+                                block: watch,
+                            },
                         ],
                     },
                 );
@@ -654,14 +678,25 @@ impl<'a> Expansion<'_, '_, 'a> {
             }
             (None, None) => {
                 if let Some(last) = eager {
-                    self.take_through(&mut statement, &mut cursor, last, &eager_direct, true, &mut before)?;
+                    self.take_through(
+                        &mut statement,
+                        &mut cursor,
+                        last,
+                        &eager_direct,
+                        true,
+                        &mut before,
+                    )?;
                 }
                 cursor
             }
             _ => return Err(RewriteFailure::malformed()),
         };
         statement.ledger.body_entry = Some(body_start.block);
-        self.placement.before.entry(region).or_default().extend(before);
+        self.placement
+            .before
+            .entry(region)
+            .or_default()
+            .extend(before);
 
         // Each statement of the block first takes the lazy groups it
         // reaches, and each exit gives up every group.
@@ -682,31 +717,54 @@ impl<'a> Expansion<'_, '_, 'a> {
                     .ledger_path()
                     .and_then(|path| self.context.lock_ledger_sources.get(path))
                     .cloned()
-                    .unwrap_or_else(|| SourceDescription::literal("<unknown site>"));
-                let direct: BTreeMap<_, _> =
-                    reached.into_iter().map(|group| (group, source.clone())).collect();
+                    .ok_or_else(|| {
+                        RewriteFailure::missing_source_location("first use of an atomic target")
+                    })?;
+                let direct: BTreeMap<_, _> = reached
+                    .into_iter()
+                    .map(|group| (group, source.clone()))
+                    .collect();
                 let mut at = Cursor { block: entry, at };
-                self.take_lazily_through(&mut statement, &mut at, last, &direct, inner, &mut blocks)?;
+                self.take_lazily_through(
+                    &mut statement,
+                    &mut at,
+                    last,
+                    &direct,
+                    inner,
+                    &mut blocks,
+                )?;
             }
             if (super::contexts::Sites {
                 function: self.function,
                 regions: self.regions,
                 statements: self.statements,
-            }).leaves_atomic(inner, region)? {
+            })
+            .leaves_atomic(inner, region)?
+            {
                 // A propagation gives up its groups in its `Err` block, and a
                 // `continue` once it has the update it jumps to, so those
                 // blocks are placed after the statement's own.
-                if matches!(self.function.analysis.regions[inner.index()].kind, IrRegionKind::Branch)
-                    || matches!(checked, CheckedStatement::Continue { .. })
+                if matches!(
+                    self.function.analysis.regions[inner.index()].kind,
+                    IrRegionKind::Branch
+                ) || matches!(checked, CheckedStatement::Continue { .. })
                 {
                     let mut leaving = Vec::new();
                     self.leave_at_exit(&mut statement, inner, &mut leaving)?;
-                    self.placement.after.entry(inner).or_default().extend(leaving);
+                    self.placement
+                        .after
+                        .entry(inner)
+                        .or_default()
+                        .extend(leaving);
                 } else {
                     self.leave_at_exit(&mut statement, inner, &mut blocks)?;
                 }
             }
-            self.placement.before.entry(inner).or_default().extend(blocks);
+            self.placement
+                .before
+                .entry(inner)
+                .or_default()
+                .extend(blocks);
         }
 
         // The block's end, where it falls through.
@@ -733,7 +791,11 @@ impl<'a> Expansion<'_, '_, 'a> {
             let mut blocks = Vec::new();
             let next = self.next_region(region);
             self.leave(&mut statement, &mut at, false, next, &mut blocks)?;
-            self.placement.after.entry(region).or_default().extend(blocks);
+            self.placement
+                .after
+                .entry(region)
+                .or_default()
+                .extend(blocks);
         }
         self.held_entries(&statement)?;
         Ok(statement.ledger)
@@ -774,7 +836,15 @@ impl<'a> Expansion<'_, '_, 'a> {
             if apart.is_some() {
                 return Err(RewriteFailure::malformed());
             }
-            let units = self.units(statement.region, target, parts, state, hold, guard_roots, body_roots)?;
+            let units = self.units(
+                statement.region,
+                target,
+                parts,
+                state,
+                hold,
+                guard_roots,
+                body_roots,
+            )?;
             apart = Some((index, parts, units));
         }
 
@@ -790,7 +860,9 @@ impl<'a> Expansion<'_, '_, 'a> {
         let mut eager_direct = BTreeMap::new();
         let mut group = 0;
         for indexes in grouped.values() {
-            if let Some((index, _, units)) = apart.as_ref().filter(|(index, ..)| indexes.contains(index)) {
+            if let Some((index, _, units)) =
+                apart.as_ref().filter(|(index, ..)| indexes.contains(index))
+            {
                 if indexes.len() > 1 {
                     return Err(RewriteFailure::malformed());
                 }
@@ -798,7 +870,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                     if unit.guard {
                         eager_direct.insert(group, sites.guard.clone());
                     } else if !unit.body {
-                        eager_direct.insert(group, (sites.target)(&targets[*index]));
+                        eager_direct.insert(group, sites.targets[*index].clone());
                     }
                     group += 1;
                 }
@@ -806,10 +878,13 @@ impl<'a> Expansion<'_, '_, 'a> {
             }
             let source = indexes.iter().find_map(|index| {
                 let target = &targets[*index];
-                if guard_roots.iter().any(|root| root.binding == target.binding) {
+                if guard_roots
+                    .iter()
+                    .any(|root| root.binding == target.binding)
+                {
                     Some(sites.guard.clone())
                 } else if !body_roots.iter().any(|root| root.binding == target.binding) {
-                    Some((sites.target)(target))
+                    Some(sites.targets[*index].clone())
                 } else {
                     None
                 }
@@ -821,29 +896,34 @@ impl<'a> Expansion<'_, '_, 'a> {
         }
         let eager = eager_direct.keys().next_back().copied();
 
-        let mut runs = Vec::with_capacity(holds.len());
-        let mut start = first;
-        for (position, ..) in holds {
-            runs.push(start..position + 1);
-            start = position + 1;
-        }
+        // Handle expressions and Holds run in source order [SHARE-2].
+        // Only the preparations and acquisitions below follow lock order.
         let block = &self.function.blocks[entry.index()];
-        let taken = |range: &std::ops::Range<usize>| {
-            block.instructions[range.clone()]
-                .iter()
-                .cloned()
-                .zip(block.origins[range.clone()].iter().copied())
-                .collect::<Vec<_>>()
-        };
-        let runs = runs.iter().map(taken).collect::<Vec<_>>();
+        let end = holds.last().map_or(first, |(position, ..)| position + 1);
         let mut setup = vec![(
             IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Begin)),
             origin,
         )];
+        setup.extend(
+            block.instructions[first..end]
+                .iter()
+                .cloned()
+                .zip(block.origins[first..end].iter().copied()),
+        );
         for indexes in grouped.into_values() {
-            if let Some((index, parts, units)) = apart.take_if(|(index, ..)| indexes.contains(index)) {
-                setup.extend(runs[index].iter().cloned());
-                self.unit_groups(statement, &targets[index], parts, units, &holds[index], targets.len() > 1, eager, &mut setup)?;
+            if let Some((index, parts, units)) =
+                apart.take_if(|(index, ..)| indexes.contains(index))
+            {
+                self.unit_groups(
+                    statement,
+                    &targets[index],
+                    parts,
+                    units,
+                    &holds[index],
+                    targets.len() > 1,
+                    eager,
+                    &mut setup,
+                )?;
                 continue;
             }
             let names = indexes
@@ -858,7 +938,6 @@ impl<'a> Expansion<'_, '_, 'a> {
             let grouped = indexes.len() > 1;
             let mut members = Vec::with_capacity(indexes.len());
             for index in indexes {
-                setup.extend(runs[index].iter().cloned());
                 statement.bindings.insert(targets[index].binding, group);
                 let target = &targets[index];
                 let (_, root, state) = holds[index];
@@ -875,7 +954,8 @@ impl<'a> Expansion<'_, '_, 'a> {
             // A function numbers its records in statement order: a group's
             // after its targets' and its taken word.
             let record = if grouped {
-                let count = u32::try_from(members.len()).map_err(|_| RewriteFailure::malformed())?;
+                let count =
+                    u32::try_from(members.len()).map_err(|_| RewriteFailure::malformed())?;
                 Some(self.record(IrRecordKind::AtomicGroup { count })?)
             } else {
                 None
@@ -903,7 +983,9 @@ impl<'a> Expansion<'_, '_, 'a> {
         }
         let flag = self.fresh(CheckedType::Integer(IntegerType::U64))?;
         setup.push((
-            IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Flag { result: flag })),
+            IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Flag {
+                result: flag,
+            })),
             origin,
         ));
         Ok(Some(flag))
@@ -926,14 +1008,21 @@ impl<'a> Expansion<'_, '_, 'a> {
         // A split loop runs in functions of its own, which find no entry
         // through the statement's lock of it.
         let mut split = false;
-        for inner in self.split.iter().filter(|inner| self.within(**inner, region)) {
-            split |= self.reaches(*inner)?.iter().any(|root| root.binding == target.binding);
+        for inner in self
+            .split
+            .iter()
+            .filter(|inner| self.within(**inner, region))
+        {
+            split |= self
+                .reaches(*inner)?
+                .iter()
+                .any(|root| root.binding == target.binding);
         }
         let functions = self.context.checked_functions;
         let reserve = |function: FunctionId| {
-            functions
-                .get(function.0 as usize)
-                .is_some_and(|function| function.body.is_none() && function.symbol == crate::library::MAP_RESERVE_RELEASE)
+            functions.get(function.0 as usize).is_some_and(|function| {
+                function.body.is_none() && function.symbol == crate::library::MAP_RESERVE_RELEASE
+            })
         };
         let mut written_with = Vec::new();
         loop {
@@ -979,10 +1068,14 @@ impl<'a> Expansion<'_, '_, 'a> {
         let first = statement.groups.len();
         let several = beside || units.taken.len() > 1;
         for unit in &units.taken {
-            let named = IrAtomicUnit { root, map: unit.map };
-            statement
-                .ledger
-                .push_group(unit_name(target, parts, unit), unit_mode(target, parts, unit));
+            let named = IrAtomicUnit {
+                root,
+                map: unit.map,
+            };
+            statement.ledger.push_group(
+                unit_name(target, parts, unit),
+                unit_mode(target, parts, unit),
+            );
             let mut table = None;
             if unit.map.is_some() {
                 // A guard takes its locks to write: it keeps what it read
@@ -1047,7 +1140,8 @@ impl<'a> Expansion<'_, '_, 'a> {
             .ok_or(RewriteFailure::malformed())?;
         let place = whole_place(self.function, root)?;
         let ty = self.function.analysis.roots[root.index()].ty;
-        let result = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::malformed())?;
+        let result =
+            IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::malformed())?;
         self.function.values.push(IrType::Checked(ty));
         setup.push((
             IrInstruction::Analysis(IrAnalysisInstruction::Read {
@@ -1141,19 +1235,32 @@ impl<'a> Expansion<'_, '_, 'a> {
 
     /// The maps the statement only reads that some reference may name an
     /// entry of where it may also name one it may create.
-    fn written_with(&self, region: IrRegionId, root: IrRootId, units: &Units) -> Result<Vec<u32>, RewriteFailure> {
+    fn written_with(
+        &self,
+        region: IrRegionId,
+        root: IrRootId,
+        units: &Units,
+    ) -> Result<Vec<u32>, RewriteFailure> {
         let written = |map: &u32| units.of_map(*map).is_some_and(|unit| unit.written);
         let mut found = BTreeSet::new();
         for (_, maps, other) in self.entry_borrows(region, root, units)? {
             if other || maps.iter().any(written) {
-                found.extend(maps.into_iter().filter(|map| units.of_map(*map).is_some() && !written(map)));
+                found.extend(
+                    maps.into_iter()
+                        .filter(|map| units.of_map(*map).is_some() && !written(map)),
+                );
             }
         }
         Ok(found.into_iter().collect())
     }
 
     /// Notes the borrows of entries of the maps the statement only reads.
-    fn note_read_borrows(&mut self, region: IrRegionId, root: IrRootId, units: &Units) -> Result<(), RewriteFailure> {
+    fn note_read_borrows(
+        &mut self,
+        region: IrRegionId,
+        root: IrRootId,
+        units: &Units,
+    ) -> Result<(), RewriteFailure> {
         for (borrow, maps, _) in self.entry_borrows(region, root, units)? {
             if maps
                 .iter()
@@ -1221,7 +1328,10 @@ impl<'a> Expansion<'_, '_, 'a> {
             self.function.analysis.regions[inner.index()].entry
         };
         let body = &self.function.blocks[block.index()];
-        if !matches!(body.terminator, IrTerminator::Return { .. } | IrTerminator::Jump { .. }) {
+        if !matches!(
+            body.terminator,
+            IrTerminator::Return { .. } | IrTerminator::Jump { .. }
+        ) {
             return Err(RewriteFailure::malformed());
         }
         let at = body
@@ -1321,7 +1431,14 @@ impl<'a> Expansion<'_, '_, 'a> {
         blocks: &mut Vec<IrBlockId>,
     ) -> Result<(IrBlockId, IrBlockId), RewriteFailure> {
         let untaken = self.fresh(CheckedType::Bool)?;
-        self.step(at, IrAtomicStep::Untaken { result: untaken, flag }, origin);
+        self.step(
+            at,
+            IrAtomicStep::Untaken {
+                result: untaken,
+                flag,
+            },
+            origin,
+        );
         let work = self.new_block()?;
         let done = self.split(*at, next)?;
         // The work block is placed before the one after.
@@ -1358,8 +1475,18 @@ impl<'a> Expansion<'_, '_, 'a> {
         before_guard: bool,
         blocks: &mut Vec<IrBlockId>,
     ) -> Result<(), RewriteFailure> {
-        let next = IrRegionId::from_index(statement.region.index() + 1).ok_or(RewriteFailure::malformed())?;
-        self.take_groups(statement, at, last, direct, before_guard, false, next, blocks)
+        let next = IrRegionId::from_index(statement.region.index() + 1)
+            .ok_or(RewriteFailure::malformed())?;
+        self.take_groups(
+            statement,
+            at,
+            last,
+            direct,
+            before_guard,
+            false,
+            next,
+            blocks,
+        )
     }
 
     /// Takes the lazy groups through `last` before the statement `inner`.
@@ -1442,9 +1569,7 @@ impl<'a> Expansion<'_, '_, 'a> {
             .get(statement.origin.node.index())
             .and_then(|path| self.context.wait_report_sources.get(path))
             .cloned()
-            .unwrap_or_else(|| {
-                SourceDescription::literal("waits for the guard of an atomic statement (source unavailable)")
-            });
+            .ok_or_else(|| RewriteFailure::missing_source_location("atomic guard wait"))?;
         if let [target @ Target { table: None, .. }] = statement.targets.as_slice() {
             let test = self.wake_test(statement, target, at, guard)?;
             self.step(
@@ -1484,9 +1609,14 @@ impl<'a> Expansion<'_, '_, 'a> {
                 );
             }
         }
-        let next = IrRegionId::from_index(statement.region.index() + 1).ok_or(RewriteFailure::malformed())?;
+        let next = IrRegionId::from_index(statement.region.index() + 1)
+            .ok_or(RewriteFailure::malformed())?;
         self.release_groups(statement, at, true, next, blocks)?;
-        self.step(at, IrAtomicStep::WatchPark { record, site }, statement.origin);
+        self.step(
+            at,
+            IrAtomicStep::WatchPark { record, site },
+            statement.origin,
+        );
         Ok(())
     }
 
@@ -1513,11 +1643,14 @@ impl<'a> Expansion<'_, '_, 'a> {
         let condition = guard_condition(&scope, guard.expression, target.checked.binding, &targets)
             .map_err(RewriteFailure::Lowering)?;
         if matches!(condition, Condition::True) {
-            let Some(captures) = callback_captures(&scope, guard.expression, target.checked.binding, &targets)
+            let Some(captures) =
+                callback_captures(&scope, guard.expression, target.checked.binding, &targets)
             else {
                 return Ok(None);
             };
-            return self.callback(statement, target, at, guard, captures).map(Some);
+            return self
+                .callback(statement, target, at, guard, captures)
+                .map(Some);
         }
         let mut test = IrWakeTest {
             values: vec![target.state],
@@ -1525,7 +1658,14 @@ impl<'a> Expansion<'_, '_, 'a> {
             program: Vec::new(),
             callback: None,
         };
-        self.wake_program(&condition, target.unit.root, target.state, &mut test, at, statement.origin)?;
+        self.wake_program(
+            &condition,
+            target.unit.root,
+            target.state,
+            &mut test,
+            at,
+            statement.origin,
+        )?;
         Ok(Some(test))
     }
 
@@ -1551,7 +1691,8 @@ impl<'a> Expansion<'_, '_, 'a> {
                 .and_then(IrRootId::from_index)
                 .ok_or(RewriteFailure::malformed())?;
             let place = whole_place(self.function, root)?;
-            let result = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::malformed())?;
+            let result = IrValueId::from_index(self.function.values.len())
+                .ok_or(RewriteFailure::malformed())?;
             let checked = self.function.analysis.roots[root.index()].ty;
             self.function.values.push(IrType::Checked(checked));
             self.insert(
@@ -1574,7 +1715,8 @@ impl<'a> Expansion<'_, '_, 'a> {
             locals,
             statement.origin,
         )?;
-        let number = u32::try_from(self.callbacks.len()).map_err(|_| RewriteFailure::malformed())?;
+        let number =
+            u32::try_from(self.callbacks.len()).map_err(|_| RewriteFailure::malformed())?;
         self.callbacks.push(callback);
         Ok(IrWakeTest {
             values,
@@ -1625,7 +1767,8 @@ impl<'a> Expansion<'_, '_, 'a> {
                         IrWakeOperand::Value(test.values.len() - 1)
                     }
                 };
-                let index = u8::try_from(test.atoms.len()).map_err(|_| RewriteFailure::malformed())?;
+                let index =
+                    u8::try_from(test.atoms.len()).map_err(|_| RewriteFailure::malformed())?;
                 test.atoms.push(IrWakeAtom {
                     field,
                     comparison: atom.comparison,
@@ -1739,7 +1882,9 @@ impl<'a> Expansion<'_, '_, 'a> {
                     .analysis
                     .roots
                     .iter()
-                    .position(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(*binding)))
+                    .position(|root| {
+                        root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(*binding))
+                    })
                     .and_then(IrRootId::from_index)
                     .ok_or(RewriteFailure::malformed())?;
                 let place = whole_place(self.function, root)?;
@@ -1747,22 +1892,27 @@ impl<'a> Expansion<'_, '_, 'a> {
                 self.insert(
                     at,
                     IrInstruction::Analysis(IrAnalysisInstruction::Read {
-                    result,
-                    place,
-                    in_place: false,
-                }),
+                        result,
+                        place,
+                        in_place: false,
+                    }),
                     origin,
                 );
                 Ok(result)
             }
-            _ => Err(RewriteFailure::unsupported("a wake test of a constructed value")),
+            _ => Err(RewriteFailure::unsupported(
+                "a wake test of a constructed value",
+            )),
         }
     }
 }
 
 /// The instructions a statement's expansion starts with, and the groups it
 /// takes before its block runs, each with the site that takes it.
-type Setup = (Vec<(IrInstruction, IrOrigin)>, BTreeMap<usize, SourceDescription>);
+type Setup = (
+    Vec<(IrInstruction, IrOrigin)>,
+    BTreeMap<usize, SourceDescription>,
+);
 
 /// A target's hold: its place in its block, the root it gives the state, the
 /// state and the target's key or key set.
@@ -1771,12 +1921,16 @@ type Hold = (usize, IrRootId, IrValueId);
 /// The ledger's sites of a statement's guard and of each target.
 struct Sites<'s> {
     guard: &'s SourceDescription,
-    target: &'s dyn Fn(&CheckedTarget) -> SourceDescription,
+    targets: &'s [&'s SourceDescription],
 }
 
 /// The map of the state at `root` that `place` selects an entry of, with the
 /// subscript's offset and whether the entry is all it selects.
-fn selected_entry(place: &IrPlace, root: IrRootId, units: &Units) -> Option<(u32, IrValueId, bool)> {
+fn selected_entry(
+    place: &IrPlace,
+    root: IrRootId,
+    units: &Units,
+) -> Option<(u32, IrValueId, bool)> {
     let (IrStep::Referent, steps) = place.steps.split_first()? else {
         return None;
     };
@@ -1793,7 +1947,11 @@ fn selected_entry(place: &IrPlace, root: IrRootId, units: &Units) -> Option<(u32
     if place.base != root {
         return None;
     }
-    Some((units.map(&fields)?, *offset, steps.len() == fields.len() + 1))
+    Some((
+        units.map(&fields)?,
+        *offset,
+        steps.len() == fields.len() + 1,
+    ))
 }
 
 /// The lock ledger's name of a part's lock: the target's own for the one lock
@@ -1855,9 +2013,16 @@ impl<'c> WakeScope<'c> for Scope<'_, 'c> {
         self.context.checked_functions
     }
 
-    fn captured_scalar(&self, binding: BindingId, ty: IrType) -> Result<bool, crate::LoweringFailure> {
+    fn captured_scalar(
+        &self,
+        binding: BindingId,
+        ty: IrType,
+    ) -> Result<bool, crate::LoweringFailure> {
         let roots = &self.function.analysis.roots;
-        if roots.iter().any(|root| root.key == IrRootKey::Holder(binding)) {
+        if roots
+            .iter()
+            .any(|root| root.key == IrRootKey::Holder(binding))
+        {
             return Ok(false);
         }
         let Some(root) = roots
@@ -1879,7 +2044,10 @@ impl<'c> WakeScope<'c> for Scope<'_, 'c> {
     fn captured_type(&self, binding: BindingId) -> Result<Option<IrType>, crate::LoweringFailure> {
         let roots = &self.function.analysis.roots;
         // A reference variable holds an address, which no wake reads.
-        if roots.iter().any(|root| root.key == IrRootKey::Holder(binding)) {
+        if roots
+            .iter()
+            .any(|root| root.key == IrRootKey::Holder(binding))
+        {
             return Ok(None);
         }
         let Some(root) = roots

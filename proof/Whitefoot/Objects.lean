@@ -390,3 +390,147 @@ def completeStatement (m : Machine P) (s : StrandId) : List ObjId →
       | .ok (m, q) => .ok (m, p ++ q)
 
 end Kernel
+
+namespace Kernel
+
+namespace PlaceFrame
+
+variable {P : Type} {b m n : Machine P}
+
+theorem trace_note : ∀ (as : List Access) (m : Machine P), (m.noteClaims as).trace = m.trace
+  | [], _ => rfl
+  | a :: as, m => by
+    have ih := trace_note as
+    unfold Machine.noteClaims at ih ⊢
+    rw [List.foldl_cons, ih]
+    split <;> (try split) <;> rfl
+
+end PlaceFrame
+
+end Kernel
+
+namespace Kernel
+
+section
+
+variable {P : Type}
+
+/-- The strand a machine finds by an identity has that identity. -/
+theorem strand?_id {m : Machine P} {s : StrandId} {st : Strand P} (h : m.strand? s = some st) : st.id = s := by
+  have h₁ : m.strands.find? (·.id == s) = some st := h
+  have h₂ := List.find?_some h₁
+  simpa using h₂
+
+end
+
+end Kernel
+
+namespace Kernel
+
+namespace CountSteps
+
+section Parts
+
+variable {P : Type} {m : Machine P}
+
+theorem claims_objects : ∀ (as : List Access) (m : Machine P) {o : ObjId} {ob : Obj},
+    (o, ob) ∈ (m.noteClaims as).objects → ∃ ob', (o, ob') ∈ m.objects
+  | [], _, _, ob, h => ⟨ob, h⟩
+  | a :: as, m, o, ob, h => by
+    have ih := fun n : Machine P => claims_objects as n (o := o) (ob := ob)
+    unfold Machine.noteClaims at ih h
+    rw [List.foldl_cons] at h
+    obtain ⟨ob', h⟩ := ih _ h
+    split at h
+    · split at h
+      · obtain ⟨⟨i, x⟩, mem, eq⟩ := List.mem_map.mp h
+        simp only at eq
+        split at eq <;> · cases eq; exact ⟨_, mem⟩
+      · exact ⟨_, h⟩
+    · exact ⟨_, h⟩
+
+end Parts
+
+end CountSteps
+
+end Kernel
+
+namespace Kernel
+
+namespace Hold
+
+variable {P : Type} {m : Machine P}
+
+theorem endHandle_pend {m m' : Machine P} {s : StrandId} {o : ObjId} {recv : Option Place}
+    {pend : List Pending} (h : endHandle m s o recv = .ok (m', pend)) :
+    ∀ it ∈ pend, ∃ o' r, it = Pending.endOfLife o' r := by
+  simp only [endHandle] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; intro it hit; simp at hit; done)
+    | (cases h; intro it hit; simp at hit; exact ⟨_, _, hit⟩)
+
+theorem endHandles_pend {s : StrandId} : ∀ (os : List ObjId) (m m' : Machine P) (pend : List Pending),
+    endHandles m s os = .ok (m', pend) → ∀ it ∈ pend, ∃ o' r, it = Pending.endOfLife o' r
+  | [], m, m', pend, h => by
+    simp only [endHandles] at h
+    cases h
+    intro it hit
+    simp at hit
+  | o :: os, m, m', pend, h => by
+    simp only [endHandles] at h
+    cases h1 : endHandle m s o none with
+    | error e => simp [h1] at h
+    | ok r1 =>
+      obtain ⟨m2, p⟩ := r1
+      cases h2 : endHandles m2 s os with
+      | error e => simp [h1, h2] at h
+      | ok r2 =>
+        obtain ⟨m3, q⟩ := r2
+        simp only [h1, h2] at h
+        cases h
+        intro it hit
+        rcases List.mem_append.mp hit with hp | hq
+        · exact endHandle_pend h1 it hp
+        · exact endHandles_pend os _ _ q h2 it hq
+
+/-- The ends of handles a release or a completed statement owes are ends of life. -/
+theorem release_pend {walk : Owned → List ObjId} {m m' : Machine P} {s : StrandId} {p : Place}
+    {pend : List Pending} (h : release walk m s p = .ok (m', pend)) :
+    ∀ it ∈ pend, ∃ o' r, it = Pending.endOfLife o' r := by
+  simp only [release] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; intro it hit; simp at hit; done)
+    | exact endHandles_pend _ _ _ _ h
+
+/-- An end of life queues only the release of its object's root. -/
+theorem endOfLife_pend {m m' : Machine P} {s : StrandId} {o : ObjId} {recv : Option Place}
+    {pend : List Pending} (h : endOfLife m s o recv = .ok (m', pend)) :
+    ∀ it ∈ pend, ∃ (k : ObjKind) (o' : ObjId) (w : Owned → List ObjId),
+      it = Pending.release ⟨k.root o', []⟩ w := by
+  simp only [endOfLife] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; intro it hit; simp at hit; done)
+    | (cases h; intro it hit; simp at hit; exact ⟨_, _, _, hit⟩)
+
+end Hold
+
+end Kernel
+
+namespace Kernel
+
+namespace OwedEnds
+
+variable {P : Type} {m : Machine P}
+
+theorem self_setStrand {x st : Strand P} (h : x ∈ m.strands) (id : x.id = st.id) : st ∈ (m.setStrand st).strands :=
+  List.mem_map.mpr ⟨x, h, by simp [id]⟩
+
+end OwedEnds
+
+end Kernel

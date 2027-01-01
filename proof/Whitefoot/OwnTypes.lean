@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.Ownership
 public import Whitefoot.StateTypes
+public import Whitefoot.Realizes
 
 /-!
 # The types of one program in two views

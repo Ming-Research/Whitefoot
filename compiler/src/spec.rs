@@ -85,7 +85,9 @@ const fn hex_value(digit: u8) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::{ACTIVE_KERNEL_SPEC_BYTES, ACTIVE_KERNEL_SPEC_HASH, ACTIVE_KERNEL_SPEC_PATHS, sha256};
+    use super::{
+        ACTIVE_KERNEL_SPEC_BYTES, ACTIVE_KERNEL_SPEC_HASH, ACTIVE_KERNEL_SPEC_PATHS, sha256,
+    };
 
     /// The embedded text and the identity are both the core's bytes followed
     /// by the appendix's, read here from the checkout apart from the build

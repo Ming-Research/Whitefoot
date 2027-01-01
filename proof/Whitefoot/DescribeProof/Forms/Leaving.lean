@@ -125,15 +125,16 @@ theorem leaves_first
 ends of all that have left. The root is a binding whose end the row has on this
 way, or one no valid reference of the activation selects a place of, as those that only
 acts have. -/
-theorem leave_step_own {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {root : String}
+theorem leave_step_by {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {root : String}
     (valid : Reader.validAt st act t ends a = true) (refs : RefsLast st act t a)
     (place : a.place root = some (.binding act root))
     (known : Root.binding act root ∈ ends ∨ OwnUnselected t act (.binding act root)) :
     ∃ h, historyLeft st a { a with history := h } root = true ∧
       Reader.validAt (st.leave root) act t ends { a with history := h } = true ∧
-      RefsLast (st.leave root) act t { a with history := h } := by
+      RefsLast (st.leave root) act t { a with history := h } ∧
+      ∀ b, σ.refValid h b = refValid (t.push (endOf (endedIn (st.leave root) act ends))) b := by
   refine ⟨hist (t.push (endOf (endedIn (st.leave root) act ends))), ?_, valid_at.2 fun r _ => (reads _ _).1,
-    refs.leave root⟩
+    refs.leave root, fun b => (reads _ b).1⟩
   have leaving : a.leaving root = [.binding act root] := by
     unfold ArrivalAt.leaving
     rw [place]
@@ -179,6 +180,17 @@ theorem leave_step_own {hist : Array Event → σ.History} (reads : ReadsTrace �
             rw [mine] at eq
             exact (mem_leave.1 hx).2 (Root.binding.inj eq).2.symm
           · exact absurd mine (known _ _ _ _ last was q sel)
+
+/-- Leave a root while retaining the validity and reference invariants. -/
+theorem leave_step_own {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {root : String}
+    (valid : Reader.validAt st act t ends a = true) (refs : RefsLast st act t a)
+    (place : a.place root = some (.binding act root))
+    (known : Root.binding act root ∈ ends ∨ OwnUnselected t act (.binding act root)) :
+    ∃ h, historyLeft st a { a with history := h } root = true ∧
+      Reader.validAt (st.leave root) act t ends { a with history := h } = true ∧
+      RefsLast (st.leave root) act t { a with history := h } := by
+  obtain ⟨h, left, valid', refs', _⟩ := leave_step_by reads valid refs place known
+  exact ⟨h, left, valid', refs'⟩
 
 /-- `leave_step_own` where no valid reference of any activation selects a place of
 the root. -/

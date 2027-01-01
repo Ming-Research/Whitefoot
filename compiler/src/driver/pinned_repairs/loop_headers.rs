@@ -9,9 +9,7 @@ pub(super) const LOOP_HEADERS: &[RepairPair] = &[RepairPair {
         "../../../../tests/conformance/cases/ref2-neg-loop-entered-on-two-fields-covers-a-third.wf"
     ),
     rule: "REF-2",
-    sentences: &[
-        "\n  mechanical_fix: form the reference again after that event\n",
-    ],
+    sentences: &["\n  mechanical_fix: form the reference again after that event\n"],
     repaired: &[include_bytes!(
         "../../../../tests/conformance/cases/ref2-pos-loop-entered-on-two-fields-reference-formed-again.wf"
     )],

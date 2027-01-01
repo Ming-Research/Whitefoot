@@ -9,15 +9,18 @@
 
 use std::collections::BTreeMap;
 
-use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 use crate::semantic::kernel::derive::join::Joined;
+use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{Atom, CompareOp, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::{Carried, Fact, Selected};
 use crate::semantic::kernel::state::values::{Node, ValueId};
 
 use super::invariants::walk;
-use super::{SPREAD, checked, each_invariant, formed, invariant_point, joined, over_values, the_join, values_of};
+use super::{
+    SPREAD, checked, each_invariant, formed, invariant_point, joined, over_values, the_join,
+    values_of,
+};
 use crate::semantic::kernel::relation::Site;
 use crate::semantic::kernel::relation::recording::FormationRecord;
 use crate::semantic::kernel::state::recording::KeptForm;
@@ -27,7 +30,10 @@ struct Stream(u64);
 
 impl Stream {
     fn next(&mut self, below: u64) -> u64 {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 33) % below
     }
 
@@ -38,7 +44,10 @@ impl Stream {
 
 /// Whether `relation` holds where each value has the integer `value` gives
 /// it; `None` where it names a value `value` does not give, or a domain atom.
-pub(super) fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
+pub(super) fn holds(
+    relation: &Relation<ValueId>,
+    value: &impl Fn(ValueId) -> Option<i128>,
+) -> Option<bool> {
     Some(match relation {
         Relation::True => true,
         Relation::False => false,
@@ -76,7 +85,9 @@ pub(super) fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Op
 /// Whether a fact holds under the valuation; `None` as for [`holds`].
 pub(super) fn fact_holds(fact: &Fact, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
     match fact {
-        Fact::Relation(relation) | Fact::Bound { relation } | Fact::Measured { relation } => holds(relation, value),
+        Fact::Relation(relation) | Fact::Bound { relation } | Fact::Measured { relation } => {
+            holds(relation, value)
+        }
         Fact::Selection {
             value: of,
             selected: Selected::Integer(integer),
@@ -91,7 +102,10 @@ pub(super) fn fact_holds(fact: &Fact, value: &impl Fn(ValueId) -> Option<i128>) 
 
 /// Whether a carried form holds under the valuation; `None` where it names
 /// a value the valuation does not give.
-pub(super) fn carried_holds(carried: &Carried, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
+pub(super) fn carried_holds(
+    carried: &Carried,
+    value: &impl Fn(ValueId) -> Option<i128>,
+) -> Option<bool> {
     let small = |number: &Num| match number {
         Num::Small(number) => Some(*number),
         Num::Big(_) => None,
@@ -146,14 +160,20 @@ fn a_join_s_bounds_hold_wherever_an_input_s_facts_hold() {
             return;
         }
         let second = values_of(goal);
-        let n = *first.iter().find(|value| second.contains(value)).expect("n in both");
+        let n = *first
+            .iter()
+            .find(|value| second.contains(value))
+            .expect("n in both");
         let x = *first.iter().find(|value| **value != n).expect("x");
         let m = *second.iter().find(|value| **value != n).expect("m");
         let join = the_join(form, state);
         let Node::Select { arms, .. } = state.node(x).clone() else {
             panic!("x is joined: {:?}", state.node(x));
         };
-        let then = arms.iter().position(|arm| *arm == n).expect("one input passes n");
+        let then = arms
+            .iter()
+            .position(|arm| *arm == n)
+            .expect("one input passes n");
         let two = arms[1 - then];
         for _ in 0..400 {
             trials += 1;
@@ -187,7 +207,10 @@ fn a_join_s_bounds_hold_wherever_an_input_s_facts_hold() {
                                 None
                             }
                         };
-                        if !facts.iter().all(|fact| fact_holds(fact, &value) == Some(true)) {
+                        if !facts
+                            .iter()
+                            .all(|fact| fact_holds(fact, &value) == Some(true))
+                        {
                             continue;
                         }
                         for bound in &recorded {
@@ -204,7 +227,10 @@ fn a_join_s_bounds_hold_wherever_an_input_s_facts_hold() {
             }
         }
     });
-    assert!(trials == 400 && checked_bounds > 5_000, "{trials} trials, {checked_bounds} bounds checked");
+    assert!(
+        trials == 400 && checked_bounds > 5_000,
+        "{trials} trials, {checked_bounds} bounds checked"
+    );
 }
 
 /// The program of the moved-place test: `x` holds `a` where the inputs
@@ -240,7 +266,11 @@ fn a_join_s_bounds_and_carried_forms_hold_where_its_place_moves() {
     for _ in 0..300 {
         let mut state = kept.state().expect("the state forms");
         let (point, node) = invariant_point(&kept, "first");
-        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+        let goal = over_values(
+            &mut state,
+            point,
+            formed(&records, Site::LocalInvariant, &node),
+        );
         let first = values_of(&goal);
         let join = the_join(&kept.form, &state);
         let x = *first
@@ -251,7 +281,10 @@ fn a_join_s_bounds_and_carried_forms_hold_where_its_place_moves() {
         let Node::Select { arms, .. } = state.node(x).clone() else {
             panic!("x is joined: {:?}", state.node(x));
         };
-        let moving = arms.iter().position(|arm| *arm != a).expect("one input passes b");
+        let moving = arms
+            .iter()
+            .position(|arm| *arm != a)
+            .expect("one input passes b");
         let b = arms[moving];
         let fork = state.fork(join).expect("a fork");
         let fork_end = state.end(fork);
@@ -297,20 +330,31 @@ fn a_join_s_bounds_and_carried_forms_hold_where_its_place_moves() {
                     for bound in &joined.facts {
                         if let Some(holds) = fact_holds(bound, &value) {
                             checked_forms += 1;
-                            assert!(holds, "{bound:?} fails at a = {at_a}, b = {at_b} on input {arm}; inputs {inputs:?}, recorded {:?}", joined.facts);
+                            assert!(
+                                holds,
+                                "{bound:?} fails at a = {at_a}, b = {at_b} on input {arm}; inputs {inputs:?}, recorded {:?}",
+                                joined.facts
+                            );
                         }
                     }
                     for carried in &joined.carried {
                         if let Some(holds) = carried_holds(carried, &value) {
                             checked_forms += 1;
-                            assert!(holds, "carried {carried:?} fails at a = {at_a}, b = {at_b} on input {arm}; inputs {inputs:?}, carried {:?}", joined.carried);
+                            assert!(
+                                holds,
+                                "carried {carried:?} fails at a = {at_a}, b = {at_b} on input {arm}; inputs {inputs:?}, carried {:?}",
+                                joined.carried
+                            );
                         }
                     }
                 }
             }
         }
     }
-    assert!(checked_forms > 5_000 && carried_seen > 50, "{checked_forms} checked, {carried_seen} carried");
+    assert!(
+        checked_forms > 5_000 && carried_seen > 50,
+        "{checked_forms} checked, {carried_seen} carried"
+    );
 }
 
 /// Each local invariant's outcome in `probe`, the fact sources' facts given.
@@ -345,7 +389,10 @@ fn a_form_carried_through_a_join_that_moves_its_bound_proves_only_what_every_pat
     let outcomes = outcomes(
         "fn probe(lo0: u64, hi0: u64, a: Bool, b: Bool, c: Bool) -> result: unit pure contract {\n  requires 2_u64 <= lo0;\n  requires lo0 <= hi0;\n  requires hi0 <= 1000_u64;\n} {\n  let lo = lo0;\n  let hi = hi0;\n  if a {\n    set lo = lo - 1_u64;\n  }\n  if b {\n    set hi = hi - 1_u64;\n  }\n  if c {\n    set lo = lo - 1_u64;\n  }\n  invariant order: lo <= hi;\n  invariant near: lo <= hi + 1_u64;\n  return unit;\n}\n",
     );
-    assert!(matches!(outcomes.get("order"), Some(Outcome::Open { .. })), "{outcomes:?}");
+    assert!(
+        matches!(outcomes.get("order"), Some(Outcome::Open { .. })),
+        "{outcomes:?}"
+    );
     assert_eq!(outcomes.get("near"), Some(&Outcome::Proved), "{outcomes:?}");
 }
 
@@ -430,7 +477,12 @@ impl Combination {
                     Written::Equal,
                     Written::NotEqual,
                 ][stream.next(6) as usize];
-                Self::Compare(scale * sign, scale * stream.small(1), stream.small(6), written)
+                Self::Compare(
+                    scale * sign,
+                    scale * stream.small(1),
+                    stream.small(6),
+                    written,
+                )
             }
         }
     }
@@ -440,7 +492,9 @@ impl Combination {
         let not = |inner| Relation::Not(Box::new(inner));
         match self {
             Self::Compare(ka, kb, k, written) => comparison(*ka, *kb, *k, *written, a, b),
-            Self::Band(left, right) => Relation::And(vec![left.relation(a, b), right.relation(a, b)]),
+            Self::Band(left, right) => {
+                Relation::And(vec![left.relation(a, b), right.relation(a, b)])
+            }
             Self::Bor(left, right) => Relation::Or(vec![left.relation(a, b), right.relation(a, b)]),
             Self::Bxor(left, right) => {
                 let (left, right) = (left.relation(a, b), right.relation(a, b));
@@ -476,7 +530,11 @@ impl Combination {
                     Written::Equal => vec![Written::LessEqual, Written::GreaterEqual],
                     order => vec![order],
                 };
-                out.extend(orders.into_iter().map(|order| comparison(*ka, *kb, *k, order, a, b)));
+                out.extend(
+                    orders
+                        .into_iter()
+                        .map(|order| comparison(*ka, *kb, *k, order, a, b)),
+                );
             }
             (Self::Bnot(inner), _) => inner.comparisons(!stated, a, b, out),
             (Self::Band(left, right), true) | (Self::Bor(left, right), false) => {
@@ -488,7 +546,14 @@ impl Combination {
     }
 }
 
-fn comparison(ka: i128, kb: i128, k: i128, written: Written, a: ValueId, b: ValueId) -> Relation<ValueId> {
+fn comparison(
+    ka: i128,
+    kb: i128,
+    k: i128,
+    written: Written,
+    a: ValueId,
+    b: ValueId,
+) -> Relation<ValueId> {
     let mut left = Sum::constant(Num::from(k));
     left.add_term(a, &Num::from(ka));
     left.add_term(b, &Num::from(kb));
@@ -507,7 +572,11 @@ fn joined_at_moved(
 ) -> (Joined, [ValueId; 3]) {
     let mut state = kept.state().expect("the state forms");
     let (point, node) = invariant_point(kept, "first");
-    let goal = over_values(&mut state, point, formed(records, Site::LocalInvariant, &node));
+    let goal = over_values(
+        &mut state,
+        point,
+        formed(records, Site::LocalInvariant, &node),
+    );
     let first = values_of(&goal);
     let join = the_join(&kept.form, &state);
     let x = *first
@@ -518,14 +587,21 @@ fn joined_at_moved(
     let Node::Select { arms, .. } = state.node(x).clone() else {
         panic!("x is joined: {:?}", state.node(x));
     };
-    let moving = arms.iter().position(|arm| *arm != a).expect("one input passes b");
+    let moving = arms
+        .iter()
+        .position(|arm| *arm != a)
+        .expect("one input passes b");
     let b = arms[moving];
     let [to_moving, to_other] = inputs(a, b);
     let mut ends = Vec::new();
     for (arm, source) in state.arm_sources(join).into_iter().enumerate() {
         let end = state.end(source);
         let mut facts = state.facts(end).expect("facts");
-        facts.extend(if arm == moving { to_moving.clone() } else { to_other.clone() });
+        facts.extend(if arm == moving {
+            to_moving.clone()
+        } else {
+            to_other.clone()
+        });
         ends.push(facts);
     }
     let fork = state.fork(join).expect("a fork");
@@ -560,7 +636,12 @@ fn a_join_s_bounds_and_carried_forms_hold_over_generated_combinations() {
             &kept,
             &records,
             |a, b| vec![held(a, b)],
-            |a, b| [vec![held(a, b), Fact::Relation(inside.relation(a, b))], vec![held(a, b)]],
+            |a, b| {
+                [
+                    vec![held(a, b), Fact::Relation(inside.relation(a, b))],
+                    vec![held(a, b)],
+                ]
+            },
         );
         carried_seen += carried.len();
         for passes_b in [true, false] {
@@ -585,20 +666,29 @@ fn a_join_s_bounds_and_carried_forms_hold_over_generated_combinations() {
                     for bound in &facts {
                         if let Some(holds) = fact_holds(bound, &value) {
                             checked_forms += 1;
-                            assert!(holds, "{bound:?} fails at a = {at_a}, b = {at_b}, x = b: {passes_b}; fork {at_fork:?}, input {inside:?}");
+                            assert!(
+                                holds,
+                                "{bound:?} fails at a = {at_a}, b = {at_b}, x = b: {passes_b}; fork {at_fork:?}, input {inside:?}"
+                            );
                         }
                     }
                     for form in &carried {
                         if let Some(holds) = carried_holds(form, &value) {
                             checked_forms += 1;
-                            assert!(holds, "carried {form:?} fails at a = {at_a}, b = {at_b}, x = b: {passes_b}; fork {at_fork:?}, input {inside:?}");
+                            assert!(
+                                holds,
+                                "carried {form:?} fails at a = {at_a}, b = {at_b}, x = b: {passes_b}; fork {at_fork:?}, input {inside:?}"
+                            );
                         }
                     }
                 }
             }
         }
     }
-    assert!(checked_forms > 5_000 && carried_seen > 30, "{checked_forms} checked, {carried_seen} carried");
+    assert!(
+        checked_forms > 5_000 && carried_seen > 30,
+        "{checked_forms} checked, {carried_seen} carried"
+    );
 }
 
 /// [STATE-4] a combination at the fork gives the state forms, and one an
@@ -637,10 +727,25 @@ fn a_combination_gives_a_join_the_forms_of_the_comparisons_it_states() {
             facts.extend(parts(a, b).into_iter().map(Fact::Relation));
             [facts.clone(), facts]
         };
-        let (Joined { facts, carried, .. }, [_, a, b]) =
-            joined_at_moved(&kept, &records, |a, b| vec![Fact::Relation(whole(a, b))], both);
-        let (Joined { facts: apart, carried: carried_apart, .. }, _) =
-            joined_at_moved(&kept, &records, |a, b| parts(a, b).into_iter().map(Fact::Relation).collect(), both);
+        let (Joined { facts, carried, .. }, [_, a, b]) = joined_at_moved(
+            &kept,
+            &records,
+            |a, b| vec![Fact::Relation(whole(a, b))],
+            both,
+        );
+        let (
+            Joined {
+                facts: apart,
+                carried: carried_apart,
+                ..
+            },
+            _,
+        ) = joined_at_moved(
+            &kept,
+            &records,
+            |a, b| parts(a, b).into_iter().map(Fact::Relation).collect(),
+            both,
+        );
         assert!(
             same_members(&facts, &apart) && same_members(&carried, &carried_apart),
             "state forms of {combination:?}, which states {:?}: {facts:?} and {carried:?}, apart {apart:?} and {carried_apart:?}",
@@ -722,13 +827,25 @@ fn a_denied_comparison_keeps_its_opposite_over_two_joins_and_nothing_tighter() {
         if let Some(relation) = tighter {
             owed += &format!("  invariant tighter: {relation};\n");
         }
-        let items = combined(&format!("  define denied = {define};\n"), "bnot(denied)", STEPS, &owed);
+        let items = combined(
+            &format!("  define denied = {define};\n"),
+            "bnot(denied)",
+            STEPS,
+            &owed,
+        );
         let outcomes = outcomes(&items);
         for index in 0..proved.len() {
-            assert_eq!(outcomes.get(&format!("kept{index}")), Some(&Outcome::Proved), "{outcomes:?}\n{items}");
+            assert_eq!(
+                outcomes.get(&format!("kept{index}")),
+                Some(&Outcome::Proved),
+                "{outcomes:?}\n{items}"
+            );
         }
         if tighter.is_some() {
-            assert!(matches!(outcomes.get("tighter"), Some(Outcome::Open { .. })), "{outcomes:?}\n{items}");
+            assert!(
+                matches!(outcomes.get("tighter"), Some(Outcome::Open { .. })),
+                "{outcomes:?}\n{items}"
+            );
         }
     }
 }
@@ -764,6 +881,9 @@ fn a_combination_that_states_no_comparison_proves_none_after_a_join() {
         if let Some(inner) = inner {
             text += &format!("  define both = {inner};\n");
         }
-        open(&combined(&text, needed, APART, "  invariant order: x <= y;\n"), &["order"]);
+        open(
+            &combined(&text, needed, APART, "  invariant order: x <= y;\n"),
+            &["order"],
+        );
     }
 }

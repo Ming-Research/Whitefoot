@@ -103,6 +103,7 @@ inductive FTy where
   | errB
   | result (ok err : FTy)
   | record
+  | run
   | mark
   | marks
   | holder
@@ -130,6 +131,7 @@ where
     .rel "zero" "m" (.cmp .eq (.field part "value") (.lit 64 false 0))
 
 instance : TypeSys FTy where
+  rangeReferent t := t matches .run
   intRange t :=
     match t with
     | .u8 => some (0, 255)
@@ -288,6 +290,7 @@ def oneNode (accs : List PathAccess) : BodyView FTy :=
 over the prelude's and the host modules' declarations; the decoded range of
 `u8`. They read no enum or success-or-failure type of these types. -/
 instance l3Types : TypeSys Kernel.Ty where
+  rangeReferent t := t matches .run ..
   intRange t := if t == Ty.u8 then some (0, 255) else none
   variants _ := none
   resultParts _ := none
@@ -889,7 +892,7 @@ def relLen : RelClause :=
   RelClause.ofRequires emptyBlock ["i"] (.rel (.cmp .le (.measure (.deref (.name "b")) "len") (.lit 64 false 4)))
 /-- `relCallee` with `b` of parameter mode `m`. -/
 def lengthCallee (m : PassMode) : Boundary FTy RelClause :=
-  { relCallee [relLen] [] with params := [refP "a" .u8, { refP "b" .u8 with mode := m }, valP "i"] }
+  { relCallee [relLen] [] with params := [refP "a" .u8, { refP "b" (if m == .rangeRef then .run else .u8) with mode := m }, valP "i"] }
 
 -- EFF-5: eff5-pos-captured-length-needs-no-name. The length of a
 -- range reference was captured where the reference was formed, so its read

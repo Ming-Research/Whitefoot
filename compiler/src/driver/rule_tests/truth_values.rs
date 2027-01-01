@@ -17,7 +17,10 @@ fn refused(contract: &str, condition: u32, reason: &str, form: &str) {
     let (failure, cited) = rejected(&source);
     assert_eq!(failure.rule_id(), Some("REL-5"), "{contract}{failure}");
     let text = format!("{failure}\n");
-    assert!(text.contains(&format!("\n  condition: {condition}\n  reason: {reason}\n")), "{text}");
+    assert!(
+        text.contains(&format!("\n  condition: {condition}\n  reason: {reason}\n")),
+        "{text}"
+    );
     assert!(text.contains("\n  mechanical_fix: "), "{text}");
     assert_eq!(cited, form, "{contract}{text}");
 }
@@ -30,7 +33,10 @@ fn the_rules_refuse_a_bare_float_comparison() {
     for (contract, form) in [
         ("  requires fge(v, 0.0_f64);\n", "fge(v, 0.0_f64)"),
         ("  define ok = fge(v, 0.0_f64);\n  requires ok;\n", "ok"),
-        ("  define ok = fge(v, 0.0_f64);\n  define off = bnot(ok);\n  requires off;\n", "ok"),
+        (
+            "  define ok = fge(v, 0.0_f64);\n  define off = bnot(ok);\n  requires off;\n",
+            "ok",
+        ),
     ] {
         refused(contract, 1, "BareTruth", form);
     }
@@ -66,11 +72,26 @@ fn the_rules_take_a_domain_query_as_a_relation() {
 #[test]
 fn the_rules_refuse_a_relation_as_a_side_of_an_equality() {
     for (contract, form) in [
-        ("  define below = x < y;\n  requires below == flag;\n", "below == flag"),
-        ("  define below = x < y;\n  requires below != flag;\n", "below != flag"),
-        ("  define below = x < y;\n  define above = x > y;\n  requires below == above;\n", "below == above"),
-        ("  define below = x < y;\n  define same = flag == below;\n  requires same;\n", "flag == below"),
-        ("  requires cvt.defined::<f64, u8>(v) == flag;\n", "cvt.defined::<f64, u8>(v) == flag"),
+        (
+            "  define below = x < y;\n  requires below == flag;\n",
+            "below == flag",
+        ),
+        (
+            "  define below = x < y;\n  requires below != flag;\n",
+            "below != flag",
+        ),
+        (
+            "  define below = x < y;\n  define above = x > y;\n  requires below == above;\n",
+            "below == above",
+        ),
+        (
+            "  define below = x < y;\n  define same = flag == below;\n  requires same;\n",
+            "flag == below",
+        ),
+        (
+            "  requires cvt.defined::<f64, u8>(v) == flag;\n",
+            "cvt.defined::<f64, u8>(v) == flag",
+        ),
     ] {
         refused(contract, 1, "RelationAsValue", form);
     }

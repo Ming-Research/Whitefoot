@@ -1,7 +1,8 @@
 module
 
 public import Whitefoot.CallReadStatements
-public import Whitefoot.DescribeStatements
+public import Whitefoot.DescribeStatements.ClauseReads
+public import Whitefoot.DescribeStatements.Headers
 
 /-!
 # The parts of `ClauseReadsAvailable` (part L8)

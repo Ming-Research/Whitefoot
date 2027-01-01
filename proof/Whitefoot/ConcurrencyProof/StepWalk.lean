@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.Determinism
-public import Whitefoot.OwnProofs.Common
 public import Whitefoot.OwnProofs.Store
 
 /-! # One walk over every kind of step

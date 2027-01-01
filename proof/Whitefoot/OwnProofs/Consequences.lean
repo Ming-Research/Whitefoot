@@ -253,10 +253,7 @@ theorem nodeAt_running {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f : 
     (hr : R.runs m st f fn j) : ∃ c st0 node, nodeAt? R.tc R.prog R.pr fn j = some (c, st0, node) := by
   have hreal := realizes_of_runs hr
   obtain ⟨_, ⟨s, hrun⟩, hnode⟩ := hr
-  obtain ⟨fn', j', hn', hrz⟩ := realizes_at hreal hrun
-  rw [hnode] at hn'
-  simp only [Option.some.injEq, Prod.mk.injEq] at hn'
-  obtain ⟨rfl, rfl⟩ := hn'
+  have hrz := realizes_at_node hreal hrun hnode
   unfold stepRealizes stepRealizesAt at hrz
   cases h : nodeAt? R.tc R.prog R.pr fn j with
   | none => simp [h] at hrz
@@ -363,10 +360,12 @@ theorem concretize_of_resolvePlace {tc : TypeCells Ty} {b : Body Ty} {v : Valuat
           | ref | range => exact h
       · exact h
 
-/-- A node `nodeAt?` gives is formed, in a formed program (`programFormed`). -/
-theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
+/-- What `programNodesFormed` checks of a node `nodeAt?` gives, in a formed
+program (`programFormed`). -/
+theorem node_checked {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {fn j : Nat} {c : Ctx Ty} {st0 : AState Ty} {node : Node Ty} (hf : programFormed tc pr prog = true)
-    (h : nodeAt? tc prog pr fn j = some (c, st0, node)) : nodeFormed c st0 node.evs = true := by
+    (h : nodeAt? tc prog pr fn j = some (c, st0, node)) :
+    nodeFormed c st0 node.evs = true ∧ preparationsAlone node.evs = true := by
   obtain ⟨b, hb, hs, hn, rfl⟩ := nodeAt?_some h
   obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
   obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
@@ -379,7 +378,13 @@ theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Qu
   simp only [hb, List.all_eq_true, List.mem_range] at h1
   have h2 := h1 j hj
   simp only [hs, hn, Option.bind_some, id] at h2
-  exact h2
+  exact Bool.and_eq_true_iff.mp h2
+
+/-- A node `nodeAt?` gives is formed, in a formed program (`programFormed`). -/
+theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
+    {fn j : Nat} {c : Ctx Ty} {st0 : AState Ty} {node : Node Ty} (hf : programFormed tc pr prog = true)
+    (h : nodeAt? tc prog pr fn j = some (c, st0, node)) : nodeFormed c st0 node.evs = true :=
+  (node_checked hf h).1
 
 omit [DecidableEq Ty] in
 /-- A place a frame's live own-mode binding fits, with no place exempt, holds
@@ -436,10 +441,7 @@ theorem releaseAt_running {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f
   intro k q w hk
   have hreal := realizes_of_runs hr
   obtain ⟨_, ⟨s, hrun⟩, hnode⟩ := hr
-  obtain ⟨fn', j', hfj, hrz⟩ := realizes_at hreal hrun
-  rw [hnode] at hfj
-  simp only [Option.some.injEq, Prod.mk.injEq] at hfj
-  obtain ⟨rfl, rfl⟩ := hfj
+  have hrz := realizes_at_node hreal hrun hnode
   unfold Realized.result at hres
   rw [hres] at hrz
   obtain ⟨c, st0, node', hat, hacts, _⟩ := stepRealizes_ok hrz
@@ -552,10 +554,10 @@ theorem headerSummaryCovers_of_framesAgree (hF : FramesAgree) : SeqRun.HeaderSum
 the step's own activation (`refBindsMatch`). -/
 theorem SeqRun.noReferenceInValues : SeqRun.NoReferenceInValues := by
   intro C P Ty _ _ R m st f fn j hr store evs ctl hres r ts base hmem
-  obtain ⟨hp, ⟨s, hrun⟩, _⟩ := hr
+  obtain ⟨hp, ⟨s, hrun⟩, point⟩ := hr
   unfold SeqRun.premises at hp
   obtain ⟨hreal, _⟩ := hp
-  obtain ⟨_, _, _, hrz⟩ := realizes_at hreal hrun
+  have hrz := realizes_at_node hreal hrun point
   unfold Realized.result at hres
   rw [hres] at hrz
   obtain ⟨c, st0, node, _, _, hleaves⟩ := stepRealizes_ok hrz

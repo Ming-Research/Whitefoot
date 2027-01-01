@@ -1,10 +1,12 @@
 module
 
 public import Whitefoot.ConcurrencyProof.SourceWaits
+public import Whitefoot.ConcurrencyProof.CopyLayer
 public import Whitefoot.FormedRows
-public import Whitefoot.SafetyProof.Ownership
+public import Whitefoot.SafetyProof.OwnershipContents
 public import Whitefoot.SafetyPremises.Launched
 public import Whitefoot.ConcurrencyProof.PlainPoints
+public import Whitefoot.ConcurrencyProof.StatementStops
 
 @[expose] public section
 
@@ -23,9 +25,8 @@ theorem permittedLaunches_started {views : SourcePt → SiteView R.OverlapPlace}
   fun m st f members cells next reach site taken =>
     choice m st f members cells next ((reaches_started (c := R.started src start received)).mp reach) site taken
 
-/-- The launch evidence shared by the coverage proof and the last-step
-cut of a source call. -/
-theorem ContextPremises.redirectInputs (h : ContextPremises w src env start received) (plain : start.CallerPlain)
+/-- Use the same launch reading for physical coverage and the statement of a copy access. -/
+theorem ContextFacts.redirectInputs (h : ContextFacts w src env start received) (plain : start.CallerPlain)
     (accepts : R.Accepts src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received))) :
@@ -44,7 +45,7 @@ theorem ContextPremises.redirectInputs (h : ContextPremises w src env start rece
 /-- Every machine one step from one whose trace has no race is faithful to
 the views read at its launches, where the caller keeps no binding under a name
 of a member's copy. -/
-theorem ContextPremises.faithful (h : ContextPremises w src env start received) (plain : start.CallerPlain)
+theorem ContextFacts.faithful (h : ContextFacts w src env start received) (plain : start.CallerPlain)
     (accepts : R.Accepts src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received))) :
@@ -56,8 +57,8 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
     letI := R.bodyTypes src
     have positions := launchWordsApart (c := R.started src start received) (r := w.launchReading src)
       h.own7 h.facts h.apart h.spared
-    have tails := firstFramesMakeNoTail (R.started src start received) env (R.views src)
     have D := h.redirectInputs plain accepts texts choice
+    have tails := firstFramesMakeNoTail (R.started src start received) env (R.views src)
     have covered := D.covered_of_local (prog := R.functions src) (r := w.realization src)
       h.places h.counted tails (siteCode_startArgsAreValues (R.code src))
       (fun m f launch => (h.facts m f launch).grounds (h.apart m f launch)
@@ -71,7 +72,42 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
     exact .of_parts covered words (siteCode_launchesFit h.sites h.views den cells words)
       D.waits h.places h.counted tails D.copies
 
-#print axioms ContextPremises.faithful
+#print axioms ContextFacts.faithful
+
+/-- Use the actual launch and the actual writing turn for both readings
+of a numbered copy, including at a site chosen from a shorter list. -/
+theorem ContextFacts.copyLayer (h : ContextFacts w src env start received) (plain : start.CallerPlain)
+    (accepts : R.Accepts src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
+      (Machine.start (R.started src start received)))
+    (free : RaceFreeRuns (R.started src start received) env)
+    {last m n : Machine SourcePt} {b : MemberSite SourcePt} {z : StrandId}
+    {k : MemberKey} {source : StepSource} {e : Event} {a : Access} {i : Nat}
+    (turn : JoinCopies.IntervalStep (R.started src start received) env last b z k m n source)
+    (mem : e ∈ stepEvents m n) (kind : e.kind = .access a)
+    (root : a.place.root = (copyPlace (z, 0) i).root) :
+    CallProof.LayerRecord (R.started src start received) env (w.launchReading src)
+      n b.before m b.frame z e.strand k a := by
+  letI := R.bodyTypes src
+  have D := h.redirectInputs plain accepts texts choice
+  have noRace := free m turn.before
+  have endpoint := D.endpoint m n source turn.before noRace turn.step
+  have cut := CallProof.traceCut turn.before noRace turn.step
+  have facts := h.faithful plain accepts texts choice m n source turn.before noRace turn.step
+  refine turn.layer (prog := R.functions src) (r := w.realization src) free ?_ mem kind root
+  intro ms t run _ end_
+  rw [← end_] at endpoint cut facts
+  have L := h.members ms (t+1) run endpoint _ _ cut
+  have I : CallProof.MemberInputs (R.started src start received) env (w.realization src)
+      (R.judges src) (w.launchReading src) ms (t+1) :=
+    ⟨siteCode_startArgsAreValues (R.code src), facts.stayLocal, L.states, facts.counted, D,
+      fun m f launch => (h.facts m f launch).grounds (h.apart m f launch)
+        (own7_at_launch (c := R.started src start received) (r := w.launchReading src) h.own7 m f launch),
+      h.spared, L.joint⟩
+  exact I.result L.row cut endpoint facts.firstFrame
+    (I.copy_step L.row endpoint L.reserved L.callCopies L.otherCopies) L.other L.calls
+
+#print axioms ContextFacts.copyLayer
 
 /-- No execution has a race, by induction on its steps: the start makes
 no access, and a step from a machine with no race is faithful, so chapter 12's
@@ -149,7 +185,7 @@ theorem statementsDefined (accepts : R.Accepts src) (own : OwnershipPremises w s
       (memberFree accepts h.sites texts once never)
       (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
       (codeRealizes accepts own free never) (own.holds free never) own.constants (own.handles free) (own.quiet free)
-      (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
+      (own.walks free) (own.starts free) own.waits (own.contents accepts free never) (own.types free) own.literals reach stuck
   · exact (launched never).statements free m s why reach stuck
 
 /-- SHARE-2 and SHARE-3: each guard of an accepted source only reads, and
@@ -164,7 +200,7 @@ theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src e
       (memberFree accepts h.sites texts once never)
       (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
       (codeRealizes accepts own free never) (own.holds free never) own.constants (own.handles free) (own.quiet free)
-      (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free)
+      (own.walks free) (own.starts free) own.waits (own.contents accepts free never) (own.types free) own.literals (own.headers free)
       own.named
       (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck
   · exact (launched never).guards free m s why reach stuck

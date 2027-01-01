@@ -241,13 +241,20 @@ fn enum_layouts(program: &IrProgram) -> Vec<EnumLayout> {
                 let (size, align) = field(declared.ty());
                 let offset = end.next_multiple_of(align);
                 if size != 0 {
-                    first_payload = Some(first_payload.map_or(offset, |prior: u64| prior.min(offset)));
+                    first_payload =
+                        Some(first_payload.map_or(offset, |prior: u64| prior.min(offset)));
                 }
                 end = offset + size;
             }
         }
         let vacant_prefix = first_payload.unwrap_or(tag.0);
-        let prefix_bytes = if vacant_prefix >= 4 { 4 } else if vacant_prefix >= 2 { 2 } else { 1 };
+        let prefix_bytes = if vacant_prefix >= 4 {
+            4
+        } else if vacant_prefix >= 2 {
+            2
+        } else {
+            1
+        };
         let product = sequence(
             std::iter::once(tag).chain(
                 variants
@@ -394,8 +401,10 @@ fn union_layouts_match_the_target_computation_and_the_emitted_types() {
             .find_map(|line| line.strip_prefix(&format!("%wf.t.{} = type ", layout.link)))
             .unwrap_or_else(|| panic!("declared enum {}", layout.link));
         if layout.union {
-            assert!(declaration.starts_with(&format!("{{ i{}, ", layout.prefix_bytes * 8)),
-                "the raw carrier merges only the independently computed common tag/padding prefix: {declaration}");
+            assert!(
+                declaration.starts_with(&format!("{{ i{}, ", layout.prefix_bytes * 8)),
+                "the raw carrier merges only the independently computed common tag/padding prefix: {declaration}"
+            );
             assert_eq!(
                 declaration.split(", ").nth(1),
                 Some(format!("[{} x i8]", layout.selected.0 - layout.prefix_bytes).as_str()),
@@ -405,12 +414,18 @@ fn union_layouts_match_the_target_computation_and_the_emitted_types() {
             assert!(!declaration.contains(" x i8], [0 x "), "{declaration}");
         }
     }
-    let halo = layouts.iter().find(|layout| layout.name == "HaloCell")
+    let halo = layouts
+        .iter()
+        .find(|layout| layout.name == "HaloCell")
         .expect("the two-variant Halo-shaped union is emitted");
     for variant in 0..2 {
-        assert!(llvm.contains(&format!(
-            "%wf.t.{}.v{variant} = type {{ i8, i8, i8, i8, i32 }}", halo.link
-        )), "{llvm}");
+        assert!(
+            llvm.contains(&format!(
+                "%wf.t.{}.v{variant} = type {{ i8, i8, i8, i8, i32 }}",
+                halo.link
+            )),
+            "{llvm}"
+        );
     }
     let mut offsets = Vec::new();
     for variant in 0..2 {
@@ -421,10 +436,13 @@ fn union_layouts_match_the_target_computation_and_the_emitted_types() {
             ), expected));
         }
     }
-    offsets.push((format!(
-        "i64 ptrtoint (ptr getelementptr ([2 x %wf.t.{}], ptr null, i32 0, i32 1) to i64)",
-        halo.link
-    ), 8));
+    offsets.push((
+        format!(
+            "i64 ptrtoint (ptr getelementptr ([2 x %wf.t.{}], ptr null, i32 0, i32 1) to i64)",
+            halo.link
+        ),
+        8,
+    ));
     assert_llvm_layouts_and_offsets(&llvm, probes, offsets);
 }
 
@@ -682,7 +700,7 @@ fn memory_only_values_are_never_first_class() {
 }
 
 /// A waiting program whose waiting calls take and return union-laid-out
-/// enums (design/compiler/waiting-contexts.md): `build` returns one through
+/// enums (design/decisions/runtime/waiting-contexts.md): `build` returns one through
 /// its destination to a direct waiting call, two bound spawns construct
 /// one each in the starting frame's slot, which their awaits move into the
 /// bindings [WAIT-3], a third bound start's binding is released

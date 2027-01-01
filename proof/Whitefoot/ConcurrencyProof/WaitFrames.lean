@@ -4,6 +4,7 @@ public import Whitefoot.ConcurrencyProof.WaitOrigins
 public import Whitefoot.ConcurrencyProof.Invariants
 public import Whitefoot.ConcurrencyProof.StepSquare
 public import Whitefoot.ContextParts
+public import Whitefoot.ConcurrencyProof.StandingFrames
 
 /-! # Carry a waiting row to the views of its enclosing members
 

@@ -56,9 +56,11 @@ impl Types for IrView<'_> {
             IrType::Buffer { element: e } => {
                 prelude(PreludeStruct::Array, vec![element(e)?], Capacity::Runtime)
             }
-            IrType::Segments { element: e } => {
-                prelude(PreludeStruct::Segments, vec![element(e)?], Capacity::Runtime)
-            }
+            IrType::Segments { element: e } => prelude(
+                PreludeStruct::Segments,
+                vec![element(e)?],
+                Capacity::Runtime,
+            ),
             IrType::Window {
                 shape,
                 element: e,
@@ -233,11 +235,12 @@ fn layout_ceiling_cells_are_the_ceilings_lowering_computes() {
                     continue;
                 };
                 let form = resolver.form(&kind);
-                let lowered = crate::lowering::layout_ceiling(program.nominals(), program.elements(), ty)
-                    .and_then(|ceiling| match ceiling.size {
-                        IrLayoutMagnitude::Finite(size) => Some((size, ceiling.align)),
-                        IrLayoutMagnitude::AboveU64 => None,
-                    });
+                let lowered =
+                    crate::lowering::layout_ceiling(program.nominals(), program.elements(), ty)
+                        .and_then(|ceiling| match ceiling.size {
+                            IrLayoutMagnitude::Finite(size) => Some((size, ceiling.align)),
+                            IrLayoutMagnitude::AboveU64 => None,
+                        });
                 let table = resolver.layout_ceiling(ty);
                 if lowered != table {
                     unlike.push(format!(

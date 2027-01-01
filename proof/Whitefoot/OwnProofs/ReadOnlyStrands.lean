@@ -197,6 +197,51 @@ theorem control_closed (reach : R.Reached m) (old : AllClosed R m) (stack : st.f
     · exact own read g (by rw [stack]; exact List.mem_cons_of_mem _ hg)
   | _ => exact False.elim edge
 
+omit [DecidableEq Ty] in
+/-- The control of a row of a library body leaves the frame outside every
+statement: the points it goes on at have no node. -/
+theorem library_closed (old : AllClosed R m) (stack : st.frames = f :: callers)
+    (S : Hold.RowRan R m st f callers u ctl M1) (library : R.SuppliedRow m st f)
+    (res : R.result m st f = .ok u evs ctl)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
+      accs eff = .next m₂ e) : AllClosed R m₂ := by
+  have own := old st S.hmem
+  have stays : ∀ n ∈ ctl.continuations, R.nodeOf n = none := fun n mem => (library.stays _ _ _ res n mem).1
+  have goes : ∀ {n : P} {f' : Frame P} {st' : Strand P}, m₂.strands = setL M1.strands st' →
+      st'.frames = f' :: callers → st'.readOnly = st.readOnly → f'.point = n → n ∈ ctl.continuations →
+      AllClosed R m₂ := by
+    intro n f' st' h2 frames only at' mem
+    rw [S.hM1s] at h2
+    refine closed_set h2 old (closed_head own stack frames only ?_)
+    rintro ⟨_, _, _, _, point, _⟩
+    rw [at', stays n mem] at point
+    cases point
+  have rests : ∀ {st' : Strand P}, m₂.strands = setL M1.strands st' → (∀ g ∈ st'.frames, g ∈ st.frames) →
+      st'.readOnly = st.readOnly → AllClosed R m₂ := by
+    intro st' h2 frames only
+    rw [S.hM1s] at h2
+    exact closed_set h2 old (closed_sub own frames only)
+  have control := library.control res
+  cases ctl with
+  | goto n => exact goes (goto_strands hss) rfl rfl rfl (by simp [Control.continuations])
+  | scopeExit es rs n => exact goes (scopeExit_out hss) rfl rfl rfl (by simp [Control.continuations])
+  | create kind w v dest n => exact goes (ctlCreate_strands hss) rfl rfl rfl (by simp [Control.continuations])
+  | close handle dest n =>
+    obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+    exact goes h2 rfl rfl rfl (by simp [Control.continuations])
+  | input dest n => exact goes (ctlInput_strands hss) rfl rfl rfl (by simp [Control.continuations])
+  | ret r =>
+    rcases ret_strands hss with h2 | ⟨_, _, _, h2⟩ | ⟨_, _, _, h2⟩ | ⟨g, rest, eq, h2⟩
+    · intro y hy
+      rw [h2, S.hM1s] at hy
+      exact old y hy
+    · exact rests h2 (fun _ h => nomatch h) rfl
+    · exact rests h2 (fun _ h => nomatch h) rfl
+    · refine rests h2 (fun x hx => ?_) rfl
+      rw [stack, eq]
+      exact List.mem_cons_of_mem _ hx
+  | _ => exact (Bool.false_ne_true control).elim
+
 end Controls
 
 /-! ## Every step -/
@@ -323,11 +368,10 @@ theorem strand_closed (headers : R.HeadersMatchTheirStatements) (reach : R.Reach
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
-          obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-          have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
-            ⟨mem, hfr, hmode, shape.redirect, hp, rf,
-              fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
-          exact control_closed reach old hfr S hss
+          have ran := row_ran reach (hold_inv reach) running res hfr hM1s hM1t hM1c
+          rcases row_facts_cases reach running res with ⟨fn, j, b, node, rf⟩ | library
+          · exact control_closed reach old hfr ⟨ran, rf⟩ hss
+          · exact library_closed old hfr ran library res hss
     · obtain ⟨st', hstr, _, _, _, _, frames, only⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, _⟩ := hjoin
       exact closed_set hstr old (closed_head own hfr frames only (writable_back hn1 hn2 hb

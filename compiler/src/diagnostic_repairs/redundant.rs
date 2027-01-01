@@ -15,7 +15,11 @@ use crate::syntax::kept_branch::Left;
 pub(crate) enum RedundantWords<'a> {
     /// The test of an `if` link decided `keep`; `later` for a link after
     /// the first of its chain.
-    Test { condition: &'a str, keep: bool, later: bool },
+    Test {
+        condition: &'a str,
+        keep: bool,
+        later: bool,
+    },
     /// The test of a value `if` link decided `keep`.
     ValueIf { condition: &'a str, keep: bool },
     /// The test of a decided link, which `changes` and `several` say why no
@@ -34,14 +38,28 @@ pub(crate) enum RedundantWords<'a> {
         changes: &'a [Change],
     },
     /// An effect-row entry, covered by `covering` or exhibited by no access.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the request that deletes redundant source is reached only by the compiler's tests"))]
-    RowEntry { entry: &'a str, covering: Option<&'a str> },
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the request that deletes redundant source is reached only by the compiler's tests"
+        )
+    )]
+    RowEntry {
+        entry: &'a str,
+        covering: Option<&'a str>,
+    },
 }
 
 /// The disposition of a condition whose repair is `repair` [DIAG-1, OP-5]
 /// and the repair's words, where `left` is what the deletion leaves of the
 /// kept branch and `unreachable` spells the statements it leaves unreachable.
-pub(crate) fn condition_fix<S>(condition: &str, repair: &Repair<S>, left: &Left, unreachable: &[String]) -> (&'static str, String) {
+pub(crate) fn condition_fix<S>(
+    condition: &str,
+    repair: &Repair<S>,
+    left: &Left,
+    unreachable: &[String],
+) -> (&'static str, String) {
     let (keep, value) = match repair.deletion {
         Deletion::ResolveValueIf { keep, .. } => (keep, true),
         Deletion::RemoveTest { keep, .. } => (keep, false),
@@ -49,7 +67,11 @@ pub(crate) fn condition_fix<S>(condition: &str, repair: &Repair<S>, left: &Left,
         Deletion::RemoveUseBlock { .. } | Deletion::RemoveRowEntry { .. } => (true, false),
     };
     if repair.is_decided(left) {
-        let competing = left.competing.iter().map(String::as_str).collect::<Vec<_>>();
+        let competing = left
+            .competing
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
         let words = RedundantWords::Decided {
             condition,
             keep,
@@ -102,9 +124,15 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
             condition,
             keep: false,
             later: true,
-        } => format!("`{condition}` never holds here: delete this link and its then branch from the chain and keep the links after it"),
+        } => format!(
+            "`{condition}` never holds here: delete this link and its then branch from the chain and keep the links after it"
+        ),
         RedundantWords::ValueIf { condition, keep } => {
-            let (kept, dead) = if keep { ("then", "else") } else { ("else", "then") };
+            let (kept, dead) = if keep {
+                ("then", "else")
+            } else {
+                ("else", "then")
+            };
             format!(
                 "`{condition}` {} here: delete the test and its {dead} branch, move the {kept} branch's statements before the first that delivers in front of the `let`, and bind the `let` to the rest: a lone `give`'s value, a lone `if` with an `else` or a lone `match` as the `let`'s value form",
                 if keep { "always holds" } else { "never holds" }
@@ -125,7 +153,10 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
         } => format!(
             "`{covering}` covers `{entry}`: delete `{entry}` from the row and from the row of the declaration that corresponds to this one in its module, if there is one"
         ),
-        RedundantWords::RowEntry { entry, covering: None } => format!(
+        RedundantWords::RowEntry {
+            entry,
+            covering: None,
+        } => format!(
             "no access of the body exhibits `{entry}`: delete it from the row and from the row of the declaration that corresponds to the definition"
         ),
     };
@@ -163,7 +194,11 @@ fn decided_fix(
     competing: &[&str],
     changes: &[Change],
 ) -> String {
-    let (kept, dead) = if keep { ("then", "else") } else { ("else", "then") };
+    let (kept, dead) = if keep {
+        ("then", "else")
+    } else {
+        ("else", "then")
+    };
     let form = if value { "let" } else { "if" };
     let other = if value { "other " } else { "" };
     let mut losses = Vec::new();
@@ -193,13 +228,19 @@ fn decided_fix(
         ));
     }
     if !competing.is_empty() {
-        let names = competing.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
+        let names = competing
+            .iter()
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
         losses.push(format!("declare {names} twice"));
         steps.push(format!("rename {names} throughout the {kept} branch"));
     }
     let ends = changes.contains(&Change::BlockEnd);
     if ends {
-        losses.push(format!("delay the releases and joins at the {kept} branch's end"));
+        losses.push(format!(
+            "delay the releases and joins at the {kept} branch's end"
+        ));
         steps.push(format!(
             "move the {kept} branch's {other}statements in front of the `{form}`{}, and where the branch ended call `release` on each owned binding they declare and still hold and name each other binding of a call they started, as `let done = seen;` names `seen`{}",
             if calls { ", after that binding" } else { "" },
@@ -210,7 +251,11 @@ fn decided_fix(
             }
         ));
     }
-    let bound = if several { "that statement" } else { "what the branch delivers" };
+    let bound = if several {
+        "that statement"
+    } else {
+        "what the branch delivers"
+    };
     steps.push(format!(
         "delete the test and its {dead} branch{}",
         match (value, ends) {

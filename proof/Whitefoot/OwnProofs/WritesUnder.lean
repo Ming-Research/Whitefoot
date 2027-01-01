@@ -3,6 +3,7 @@ module
 public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.OwnProofs.FitEdit
 public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 
 /-!
 # What writes under chosen places leave of the others (#2030)

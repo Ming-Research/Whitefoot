@@ -15,6 +15,7 @@ private def slots := Ty.prelude "Slots" [u8] [.lit 2]
 /-- Of the types, `footprint` reads the invariants they carry; the prelude's
 types carry none. -/
 local instance : TypeSys Ty where
+  rangeReferent t := t matches .run ..
   intRange _ := none
   variants _ := none
   resultParts _ := none

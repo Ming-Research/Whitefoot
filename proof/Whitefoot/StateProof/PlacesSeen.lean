@@ -51,11 +51,22 @@ def Lies [DecidableEq T] (x : Sel) (ts : List (StepR T)) (support : Bool) (z : P
   (support = true ∧ ∃ k, StandsFrom tc val st x (ts.take k) (.one z) ∧ VariantsHeld tc val st x (ts.take k)) ∨
     ∃ y, SelectsNow tc val st x ts y ∧ VariantsHeld tc val st x ts ∧ ∃ e ∈ y.places, e.covers z = true
 
+/-- The offset whose admission the lookup tests. A negative index never
+selects a slot, so only a natural index identifies a frozen position. -/
+def LookupPosition (r : StepR T) (i : Int) : Prop :=
+  match r with
+  | .index _ s => ∀ j : Nat, i = j → val s = j
+  | .range _ l h => ∃ j : Nat, i = j ∧ val l ≤ j ∧ j < val h
+  | .segment b s => tc.segmented b = true ∧ i = (val s : Int)
+  | _ => False
+
 /-- How a state came to observe the word `wd` of a window in the part `y`, `r` being
 the step that is taken from the window. Where it is the length, an element or a
 segment is looked up by it, or the step selects by it or is its measure. -/
 def LengthRead (y : ObservedPart) (r : StepR T) (wd : Path) : Prop :=
-  wd.head? = some Layout.len → y.lookup.isSome = true ∨ lengthStep r = true ∨ ∃ k, r = .measure k ∧ wd = [k]
+  wd.head? = some Layout.len →
+    (∃ i bit, y.lookup = some (i, bit) ∧ LookupPosition tc val r i) ∨
+    lengthStep r = true ∨ ∃ k, r = .measure k ∧ wd = [k]
 
 /-- The place is a word of the layout of a window the path passes: the value a
 beginning of the path ends at, which the next step counts slots in or takes a
@@ -63,7 +74,7 @@ measure of. The word is outside the window's slots. -/
 def WordOn [DecidableEq T] (x : Sel) (ts : List (StepR T)) (y : ObservedPart) (z : Place) : Prop :=
   ∃ k c r a i rest, StandsFrom tc val st x (ts.take k) (.one c) ∧ VariantsHeld tc val st x (ts.take k) ∧
     ts[k]? = some r ∧ (r.baseTy?.isSome = true ∨ ∃ m, r = .measure m) ∧ ownedAt st c = some a ∧ i ≠ Layout.slots ∧
-    LengthRead y r (i :: rest) ∧ z = c.below (i :: rest)
+    LengthRead tc val y r (i :: rest) ∧ z = c.below (i :: rest)
 
 /-- The part `y`, observed at the place `z`, lies on the path, or is a word of the
 layout of a window the path passes. -/
@@ -121,19 +132,23 @@ omit [DecidableEq T] in
 /-- A step that looks an element or a segment up reads the length for that alone. -/
 theorem looked_up {t : σ.Ty} (words : WordsBesideSlots σ t) {a : Owned} {wd : Path} {q : LayoutQuery}
     (hwd : wd ∈ layoutPaths σ t a q) {x : ObservedPart} (hl : x.lookup = lookupOf σ t a q wd)
-    (slots : ∀ sel, q ≠ .rowSlots sel) (measure : ∀ m, q ≠ .measure m) (r : StepR T) : LengthRead x r wd := by
+    (r : StepR T) {z : Int} (query : q = .slot z ∨ q = .segment z)
+    (pos : LookupPosition tc val r z) : LengthRead tc val x r wd := by
   intro head
   obtain ⟨i, rest, rfl, _, read⟩ := words a q wd hwd
   rcases read (Option.some.inj head) with h | ⟨sel, h⟩ | ⟨m, h, _⟩
-  · exact Or.inl (by rw [hl]; exact h)
-  · exact absurd h (slots sel)
-  · exact absurd h (measure m)
+  · obtain ⟨⟨j, bit⟩, eq⟩ := Option.isSome_iff_exists.mp h
+    have same : z = j := by
+      rcases query with rfl | rfl <;> simp only [lookupOf] at eq <;> split at eq <;> cases eq <;> rfl
+    exact Or.inl ⟨j, bit, hl.trans eq, same ▸ pos⟩
+  · rcases query with rfl | rfl <;> cases h
+  · rcases query with rfl | rfl <;> cases h
 
 /-- A word of the layout of the value the path starts from. -/
 theorem word_here {t : σ.Ty} (words : WordsBesideSlots σ t) {p : Place} {a : Owned} (ha : ownedAt st p = some a)
     {s : StepR T} {ts : List (StepR T)} (hs : s.baseTy?.isSome = true ∨ ∃ m, s = .measure m) {base wd : Path}
     {q : LayoutQuery} (hwd : wd ∈ layoutPaths σ t a q) {x : ObservedPart} (hd : x.descriptor = true)
-    (read : LengthRead x s wd) (hx : x.path = base ++ wd) : ∃ r, x.path = base ++ r ∧ FoundOn tc val st (.one p) (s :: ts) x (p.below r) := by
+    (read : LengthRead tc val x s wd) (hx : x.path = base ++ wd) : ∃ r, x.path = base ++ r ∧ FoundOn tc val st (.one p) (s :: ts) x (p.below r) := by
   obtain ⟨i, rest, rfl, hi, _⟩ := words a q wd hwd
   exact ⟨_, hx, Or.inr ⟨hd, 0, p, s, a, i, rest, ⟨rfl, rfl⟩, trivial, rfl, hs, ha, hi, read, rfl⟩⟩
 
@@ -316,7 +331,7 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
       rcases List.mem_append.1 hx with hx | hx
       · obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hx
         exact word_here he.layout ha (Or.inl rfl) hq rfl
-          (looked_up he.layout hq rfl (fun _ h => by cases h) (fun _ h => by cases h) _) rfl
+          (looked_up he.layout hq rfl (.index b s) (z := z) (.inl rfl) named) rfl
       · cases hk : σ.slot t a z with
         | none =>
           rw [hk, List.mem_singleton] at hx
@@ -358,7 +373,7 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
         refine word_here words ha (Or.inr ⟨k, rfl⟩) hq rfl (fun head => ?_) rfl
         obtain ⟨i, rest, rfl, _, read⟩ := words a _ q hq
         rcases read (Option.some.inj head) with h | ⟨_, h⟩ | ⟨m', h, at_⟩
-        · exact Or.inl h
+        · cases h
         · cases h
         · cases h
           exact Or.inr (Or.inr ⟨k, rfl, hm a _ at_⟩)
@@ -393,22 +408,22 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
         rcases List.mem_cons.1 hx with hx | hx
         · exact mark _ hx rfl rfl
         · obtain ⟨j, hj, hx⟩ := List.mem_flatMap.1 hx
+          have inside : val l ≤ j ∧ j < val h := by
+            have e := interval_offsets (idx := idx) (val := val)
+              (pos := fun x s => idx x = some ((val s : Nat) : Int)) (fun _ _ e => e) hl hh
+            rw [e] at hoff
+            cases hoff
+            have := List.mem_range'_1.1 hj
+            omega
           rcases index_parts he.element hx with ⟨hd, wd, hq, hl, hp⟩ | ⟨hs, hp⟩ | ⟨k, hk, r, hr⟩
           · exact word_here he.layout ha (Or.inl rfl) hq hd
-              (looked_up he.layout hq hl (fun _ h => by cases h) (fun _ h => by cases h) _) hp
+              (looked_up he.layout hq hl (.range b l h) (z := (j : Int)) (.inl rfl) ⟨j, rfl, inside⟩) hp
           · exact mark _ rfl hs hp
           · obtain ⟨i, hi', below, rfl⟩ := he.slot plain a n d c fit wn wh wc _ _ hk
             have e : i = j := by
               have h' : (j : Int) = (i : Int) := hi'
               omega
             subst e
-            have inside : val l ≤ i ∧ i < val h := by
-              have e := interval_offsets (idx := idx) (val := val)
-                (pos := fun x s => idx x = some ((val s : Nat) : Int)) (fun _ _ e => e) hl hh
-              rw [e] at hoff
-              cases hoff
-              have := List.mem_range'_1.1 hj
-              omega
             rw [slot_at he.toWindowAlike] at hr
             have cut : (Sel.one p).rangeBelow tc st b (val l) (val h) =
                 some (.elems p.run (slotPlaces (tc.subscript b) p d c (offsets (val l) (min (val h) n)))) := by
@@ -470,7 +485,7 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
         have query : LayoutQuery.group idx (.segment y) = .segment ((val s : Nat) : Int) := by
           simp only [LayoutQuery.group, hy]
         rw [query] at hq hl
-        exact looked_up he.layout hq hl (fun _ h => by cases h) (fun _ h => by cases h) _
+        exact looked_up he.layout hq hl (.segment b s) (z := (val s : Int)) (.inr rfl) ⟨runs, rfl⟩
       · exact mark _ rfl hs hp
       · rcases he.segment runs a n d c fit wn wh wc y idx (val s) ks hy hks with
           ⟨_, none_⟩ | ⟨below, lo, hi, ext, ord, top, rfl⟩

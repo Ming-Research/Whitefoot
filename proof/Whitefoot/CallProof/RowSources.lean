@@ -1,14 +1,12 @@
 module
 
-public import Whitefoot.CallProof.RowPlaces
-public import Whitefoot.CallProof.AccessCauses
 public import Whitefoot.CallProof.Climb
 public import Whitefoot.CallProof.Members
 public import Whitefoot.ConcurrencyProof.HostWaits
-public import Whitefoot.OwnProofs.CutRow
 public import Whitefoot.OwnProofs.RowSteps
 public import Whitefoot.ConcurrencyProof.HeldLive
 public import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
+public import Whitefoot.ConcurrencyProof.StepUses
 
 /-!
 # What an activation was passed, along an execution

@@ -185,10 +185,7 @@ fn a_bound_on_the_whole_range_keeps_the_overlap() {
             "count <= out^.len",
         ][..],
     ] {
-        assert_eq!(
-            verdicts(&once(requires, PLAIN, COPY)),
-            [Verdict::Granted]
-        );
+        assert_eq!(verdicts(&once(requires, PLAIN, COPY)), [Verdict::Granted]);
     }
 }
 

@@ -3,6 +3,7 @@ module
 public import Whitefoot.ConcurrencyProof.DrainedSquare
 public import Whitefoot.ConcurrencyProof.GuardPoints
 public import Whitefoot.ConcurrencyProof.StepHistory
+public import Whitefoot.ConcurrencyProof.StepUses
 
 /-!
 # What one step's accesses and object uses rest on (#779)

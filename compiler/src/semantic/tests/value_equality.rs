@@ -174,7 +174,11 @@ fn equality_preflight_resolves_generic_numeric_literal_types() {
 #[test]
 fn eq_bound_argument_rejection_names_the_argument_and_first_bad_field() {
     let source = include_bytes!("../../../../tests/conformance/cases/fn2-neg-eq-bound-float.wf");
-    assert_rule_at(source, SemanticRule::Fn2, "same::<BoundFloat>(left: value, right: value)");
+    assert_rule_at(
+        source,
+        SemanticRule::Fn2,
+        "same::<BoundFloat>(left: value, right: value)",
+    );
     assert_rule_kind(source, SemanticRule::Fn2, |kind| {
         matches!(kind, SemanticIssueKind::InvalidEqualityType { mechanical_fix }
             if mechanical_fix.contains("field `fraction`") && mechanical_fix.contains("f64"))

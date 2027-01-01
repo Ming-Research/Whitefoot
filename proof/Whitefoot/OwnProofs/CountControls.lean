@@ -52,6 +52,14 @@ structure Taken (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P
 
 namespace Taken
 
+/-- Use the same source point and declaration as the counted row. -/
+theorem judgment (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂) :
+    ∃ a, Judged R m f u ctl fn j b node a := by
+  obtain ⟨_, _, a, J⟩ := judged_at T.reach T.running T.res T.row.rf.point
+  obtain rfl := Option.some.inj (T.row.rf.body.symm.trans J.body)
+  obtain rfl := Option.some.inj (T.row.rf.hn.symm.trans J.atNode)
+  exact ⟨a, J⟩
+
 theorem live (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂) : m.ended = none := T.running.2.1
 
 theorem nodup (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂) : (m.strands.map Strand.id).Nodup :=
@@ -187,16 +195,38 @@ theorem goto {n : P} (T : Taken R m st f callers u evs (.goto n) M1 fn j b node 
     exact .setStrand _ _
   exact T.onward (T.moves.trans mv) strands (fun o => by simp [Control.carriedHandles, Control.handles, Control.passes]) back
 
-/-- A row that creates an object ends in the event that shares it. -/
+omit [DecidableEq Ty] in
+/-- Install the content of a creation before writing its handle. The
+object number comes from this execution's pre-row counter. No lookup
+of a source node is needed for the new state's handle types. -/
+theorem creation_moves {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
+    {ty : Ty} {xs : List (Strand P)} (law : LawfulCells R.tc) (walks : R.creationsWalkAt m)
+    (running : R.Running m st.id st f)
+    (res : R.result m st f = .ok u evs (.create k w v dest n))
+    (mapped : R.nodeOf.creationType R.prog f.point k = some ty) (fit : fitsTy R.tc ty v = true)
+    (unique : Unique M1.store) (registry : Registry M1)
+    (fresh : ∀ ob, ((f.origin, (m.counts f.origin).creations), ob) ∉ M1.objects)
+    (growth : ∀ H', hist' = some H' → ∃ H, Grows R H H' m st.id)
+    (handed : ∀ H', hist' = some H' → GoodHeld R.tc H' ty (.owned v)) :
+    Moves R.order.home st.id st.holding [] [] [] (fun q => v.handles.count q)
+      (fun q => [((f.origin, (m.counts f.origin).creations) : ObjId)].count q) M1
+      (created M1 k (f.origin, (m.counts f.origin).creations) w v) (says R hist' xs) := by
+  have made : Creates R m st.id (f.origin, (m.counts f.origin).creations) (k, ty) :=
+    ⟨st, f, u, evs, w, v, dest, n, running, res, mapped, rfl⟩
+  obtain ⟨visits, bare⟩ := creation_visits_of_fit law walks running res mapped fit
+  refine Moves.create unique registry fresh visits bare
+    (says_root (r := k.root (f.origin, (m.counts f.origin).creations)) fun H eq t mem => ?_)
+  obtain ⟨_, grows⟩ := growth H eq
+  obtain ⟨_, rfl⟩ := Prod.mk.inj (grows.once _ _ _ (typed_object mem) (grows.made _ _ made))
+  exact handed H eq
+
+/-- A source row that creates an object ends in the event that shares it. -/
 theorem Taken.creation {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
     (T : Taken R m st f callers u evs (.create k w v dest n) M1 fn j b node hist hist' m₂) :
     ∃ x src t, node.evs.getLast? = some (.share x src t) ∧ dest = Place.binding f.act x ∧
-      Creates R m st.id (f.origin, (m.counts f.origin).creations) (k, t) ∧
+      R.nodeOf.creationType R.prog f.point k = some t ∧ fitsTy R.tc t v = true ∧
       (b.decl? x).any (fun d => (R.tc.object d.1).any (·.1 == k)) = true := by
-  obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (T.row.rf.point.symm.trans J.point))
-  obtain rfl := Option.some.inj (T.row.rf.body.symm.trans J.body)
-  obtain rfl := Option.some.inj (T.row.rf.hn.symm.trans J.atNode)
+  obtain ⟨a, J⟩ := T.judgment
   have hc := J.control
   unfold controlMatches at hc
   generalize nodeReleases _ a node.evs = pair at hc
@@ -205,8 +235,8 @@ theorem Taken.creation {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {des
   split at hk
   · rename_i x src t last
     simp only [Bool.and_eq_true, beq_iff_eq] at hk
-    exact ⟨x, src, t, last, hk.1.2, ⟨st, f, u, evs, w, v, dest, n, fn, j, b, node, x, src, T.running, T.res,
-      J.point, J.body, J.atNode, last, rfl⟩, hk.1.1.1.1⟩
+    exact ⟨x, src, t, last, hk.1.2, NodeMap.creationType_of_share J.point J.body J.atNode last k,
+      hk.1.1.2, hk.1.1.1.1⟩
   · contradiction
 
 /-- A row that gives a further handle ends in the event that reads the handle,
@@ -215,10 +245,7 @@ theorem Taken.further {o : ObjId} {dest : Place} {n : P}
     (T : Taken R m st f callers u evs (.share o dest n) M1 fn j b node hist hist' m₂) :
     ∃ x, dest = Place.binding f.act x ∧
       ∀ H, hist' = some H → ∀ t, Named R fn x t → GoodHeld R.tc H t (.owned (.handle o)) := by
-  obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (T.row.rf.point.symm.trans J.point))
-  obtain rfl := Option.some.inj (T.row.rf.body.symm.trans J.body)
-  obtain rfl := Option.some.inj (T.row.rf.hn.symm.trans J.atNode)
+  obtain ⟨a, J⟩ := T.judgment
   have hc := J.control
   unfold controlMatches at hc
   generalize nodeReleases _ a node.evs = pair at hc
@@ -253,7 +280,9 @@ theorem create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Plac
   have quiet : Quiet u dest := dest_quiet T.reach T.run T.running T.row.hfr T.res List.mem_cons_self
     (x := y) root
   -- the state's type and the handle's are those of the creation
-  obtain ⟨x, src, ty, last, dest_, made_, kind_⟩ := T.creation
+  obtain ⟨x, src, ty, last, dest_, mapped, fit, kind_⟩ := T.creation
+  have made_ : Creates R m st.id (f.origin, (m.counts f.origin).creations) (k, ty) :=
+    ⟨st, f, u, evs, w, v, dest, n, T.running, T.res, mapped, rfl⟩
   have typed := T.lastTyped last
   have state : ∀ t, Named R fn x t → R.tc.object t = some (k, ty) := fun t named => by
     simp only [evTyped] at typed
@@ -271,6 +300,13 @@ theorem create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Plac
         obtain rfl : u = ty := by simpa [object] using content
         rfl
     · cases typed
+  have fresh : ∀ ob, ((f.origin, (m.counts f.origin).creations), ob) ∉ M1.objects := fun ob mem =>
+    Nat.lt_irrefl _ (T.objects _ ob mem)
+  have walks := (SeqRun.realizesAt_of (R := R) (m := m) T.reach.1 (.inr ⟨trivial, rfl⟩)).walks
+  have new := T.moves.trans (creation_moves (R := R) (m := m) (st := st) (f := f)
+    (M1 := M1) (hist' := hist') (xs := m₂.strands) (cells_lawful T.reach) walks
+    T.running T.res mapped fit (T.moves.unique T.unique) (T.moves.registry T.count.registry) fresh
+    T.grows (fun H eq o u held => T.handed H eq _ (List.mem_of_getLast? last) (o, u) held))
   simp only [applyControl] at hss
   split at hss
   · rename_i M2 made
@@ -281,14 +317,6 @@ theorem create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Plac
         ((created M1 k (f.origin, (m.counts f.origin).creations) w v).emit st.id ks) st.id
         ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).writes dest
         (.owned (.handle (f.origin, (m.counts f.origin).creations))) = .ok M2 := ⟨_, made⟩
-    have fresh : ∀ ob, ((f.origin, (m.counts f.origin).creations), ob) ∉ M1.objects := fun ob mem =>
-      Nat.lt_irrefl _ (T.objects _ ob mem)
-    have new := T.moves.trans (Moves.create (T.moves.unique T.unique) (T.moves.registry T.count.registry) fresh
-      (creation_visits T.reach T.running T.res).1 (creation_visits T.reach T.running T.res).2
-      (says_root (r := k.root (f.origin, (m.counts f.origin).creations)) fun H eq t mem => by
-        obtain ⟨_, grows⟩ := T.grows H eq
-        obtain ⟨_, rfl⟩ := Prod.mk.inj (grows.once _ _ _ (typed_object mem) (grows.made _ _ made_))
-        exact fun o u held => T.handed H eq _ (List.mem_of_getLast? last) (o, u) held))
     have before : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0)
         (fun q => [((f.origin, (m.counts f.origin).creations) : ObjId)].count q) m
         ((created M1 k (f.origin, (m.counts f.origin).creations) w v).emit st.id ks) (says R hist' _) :=
@@ -721,7 +749,7 @@ theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId)
     refine List.map_congr_left fun x _ => ?_
     show Pending.release (({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).reached x.1) x.2 = _
     rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1 }) T.row.hred]
-  obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
+  obtain ⟨a, J⟩ := T.judgment
   refine T.count.one T.live T.nodup (T.moves.trans mv) T.row.hmem rfl (by exact rfl) strands rfl (fun q => ?_)
     (fun _ h no => (no h).elim) ⟨?_, fun p hp => ?_⟩ (fun _ h => by cases h)
     (fun q _ owes => (owes.not_empty T.row.hpend0).elim) (fun x _ _ c => ?_) (fun i hi => ?_)
@@ -746,10 +774,10 @@ theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId)
       · obtain ⟨x, root⟩ := places pw hpw
         exact ⟨f.act, x, root, T.act⟩
       · obtain ⟨frames, inputs, free, _⟩ := back.early edge
-        have runs : R.runs m st f fn' j' := ⟨T.reach.premises (ExitHistory.recording T.reach) free, ⟨st.id, T.running⟩, J.point⟩
-        exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn' j' runs inputs u evs _ rs T.res rfl,
-          releasesOrdered C P Ty R m st f fn' j' runs inputs u evs _ rs T.res rfl⟩
-      · exact (exits st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
+        have runs : R.runs m st f fn j := ⟨T.reach.premises (ExitHistory.recording T.reach) free, ⟨st.id, T.running⟩, J.point⟩
+        exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn j runs inputs u evs _ rs T.res rfl,
+          releasesOrdered C P Ty R m st f fn j runs inputs u evs _ rs T.res rfl⟩
+      · exact (exits st.id st f fn j b node a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
           k q w hk).2 v hv
     rw [← owes, ← store] at ready
     exact ready
@@ -791,10 +819,7 @@ theorem Taken.arguments {entry : P} {args : List (String × Held)} {a : ActId}
   · obtain ⟨g, e, at_, names, last, same⟩ : ∃ g e, R.nodeOf entry = some (g, 0) ∧
         args.map Prod.fst = ((R.prog[g]?).map Body.boundNames).getD [] ∧ e ∈ node.evs ∧
         handlesCarried R.tc R.prog b e ctl = handlesPassed R.tc R.prog g args := by
-      obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (T.row.rf.point.symm.trans J.point))
-      obtain rfl := Option.some.inj (T.row.rf.body.symm.trans J.body)
-      obtain rfl := Option.some.inj (T.row.rf.hn.symm.trans J.atNode)
+      obtain ⟨a, J⟩ := T.judgment
       have hc := J.control
       rcases is with ⟨dests, n, rfl⟩ | ⟨dest, n, w, rfl⟩ | ⟨rel, rfl⟩
       rotate_right
@@ -994,22 +1019,22 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
       obtain ⟨x, root⟩ := places pw hpw
       exact .inr ⟨pw.1, pw.2, x, rfl, root⟩
     · exact .inl (List.mem_singleton.mp hp)
-  obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
+  obtain ⟨a, J⟩ := T.judgment
   have ready : StrandCount.Ready (Edged R m₂) R.order.home st.id u ((rs.map fun (p, w) => Pending.release p w) ++ [.drop f.act]) := by
-    have runs : Edged R m₂ → R.runs m st f fn' j' := fun edge =>
+    have runs : Edged R m₂ → R.runs m st f fn j := fun edge =>
       ⟨T.reach.premises (ExitHistory.recording T.reach) (back.early edge).2.2.1,
         ⟨st.id, T.running⟩, J.point⟩
     refine ready_tail T.act (fun pw hpw => ?_) (fun edge => ?_) (fun k q w hk v hv => ?_) fun edge x v root owns => ?_
     · obtain ⟨x, root⟩ := places pw hpw
       exact ⟨f.act, x, root, T.act⟩
     · obtain ⟨frames, inputs, _⟩ := back.early edge
-      exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn' j' (runs edge) inputs u evs _ rs T.res rfl,
-        releasesOrdered C P Ty R m st f fn' j' (runs edge) inputs u evs _ rs T.res rfl⟩
-    · exact (exits st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
+      exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn j (runs edge) inputs u evs _ rs T.res rfl,
+        releasesOrdered C P Ty R m st f fn j (runs edge) inputs u evs _ rs T.res rfl⟩
+    · exact (exits st.id st f fn j b node a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
         k q w hk).2 v hv
     · cases v with
       | owned v =>
-        exact (edge.2.2.2 m (runs edge).1 st f fn' j' (runs edge) u evs _ T.res).2.2 _ _ _ rfl x v root owns
+        exact (edge.2.2.2 m (runs edge).1 st f fn j (runs edge) u evs _ T.res).2.2 _ _ _ rfl x v root owns
       | _ => cases owns
   have nil : m.strands ++ [] = m.strands := List.append_nil _
   have strands' := strands

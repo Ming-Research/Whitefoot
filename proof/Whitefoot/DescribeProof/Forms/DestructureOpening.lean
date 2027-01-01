@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Forms.Destructured
 public import Whitefoot.DescribeProof.Forms.PlaceNamed
 public import Whitefoot.DescribeProof.Forms.ScrutineeRead
+public import Whitefoot.DescribeProof.Forms.Plain
 
 /-!
 # The row of a statement that takes a place apart (part L8, #2122)

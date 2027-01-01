@@ -83,7 +83,7 @@ structure OrderedOrigins (m : Machine SourcePt) : Prop where
   strand holds nothing and names no state, are no fields:
   `reached_of_realizes` proves them with the count of handles, from the
   rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `quiet`,
-  `walks`, `starts`, `waits`, `contents`, `types` and `literals`, and with it
+  `walks`, `starts`, `waits`, `types` and `literals`, and with it
   that a begin names its object at the type it was created with. In
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #2018 that both select and neither covers the other's
@@ -111,9 +111,11 @@ structure OrderedOrigins (m : Machine SourcePt) : Prop where
 - `constants`: the code gives each named constant a value of its declared
   type (part L3, #762) [CONST-2].
 - `attempts`: each access a row attempts, whether or not it completes, is its
-  node's next (`RowsAttemptTheirNode`). `RealizesProgram` says so of the rows
-  that complete (`attempts_of_realized`) and nothing of a stuck one. The
-  construct table's rows owe it as they owe `realizes` (part L2, #1225).
+  node's next, and the row of a node that prepares references ends at a point
+  that saves exactly those, each with the value its variable holds
+  (`savesPrepared`); both are `RowsAttemptTheirNode`. `RealizesProgram` says the
+  first of the rows that complete (`attempts_of_realized`) and nothing of a stuck
+  one, and does not say the second. The construct table's rows owe it as they owe `realizes` (part L2, #1225).
 - `keys`: the ordered key captures of the body reading and their ranges at
   each reached prefix agree with the source operands, including empty ranges
   (part L2, #1225). The separate event proof types each answer.
@@ -164,10 +166,6 @@ structure OrderedOrigins (m : Machine SourcePt) : Prop where
   statements and call such functions only where WAIT-1 and SHARE-2 let them
   (`WaitsFormed`). The source reading owes it (#762), from the declarations
   and the judgments of those rules (`wait1Check`, `atomicInWaitingFunction`).
-- `contents`: the states of the shared objects fit their statements' types
-  where a guard reads them and where a row leaves them, and a close delivers a state
-  of the type its result expects (`StatesFit` carries `guardFit`, `openFit` and
-  `closeFit`, #1953).
 
 - `afterOverlap`: #2118 owes the ownership stops after the first taken
   launch, including an undefined write by a reduction at the join.
@@ -210,7 +208,6 @@ structure OwnershipPremises : Prop where
   starts : RaceFreeRuns (R.started src start received) env → StartsWalkTheirType (w.realized src env start received)
   edges : RaceFreeRuns (R.started src start received) env → EdgeInputs (w.realized src env start received)
   waits : ∃ waits, WaitsFormed waits (R.bodies src)
-  contents : RaceFreeRuns (R.started src start received) env → StateContentsFit (w.realized src env start received)
   types : RaceFreeRuns (R.started src start received) env → RowsKeepHandleTypes (w.realized src env start received)
   literals : literalsWithoutHandles (R.bodies src) = true
 

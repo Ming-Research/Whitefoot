@@ -68,16 +68,17 @@ fn main() -> status: std::process::ExitStatus pure waits {
                 let marker_index = instructions.iter().position(|instruction| {
                     matches!(instruction, IrInstruction::Define { result, .. } if result == marker)
                 })?;
-                let (await_index, site) = instructions
-                    .iter()
-                    .enumerate()
-                    .find_map(|(index, instruction)| match instruction {
-                        IrInstruction::Define {
-                            operation: IrOperation::ContextAwait { site, .. },
-                            ..
-                        } => Some((index, site)),
-                        _ => None,
-                    })?;
+                let (await_index, site) =
+                    instructions
+                        .iter()
+                        .enumerate()
+                        .find_map(|(index, instruction)| match instruction {
+                            IrInstruction::Define {
+                                operation: IrOperation::ContextAwait { site, .. },
+                                ..
+                            } => Some((index, site)),
+                            _ => None,
+                        })?;
                 Some((await_index, site, marker_index))
             })
             .expect("the join and its sibling share one IR block");
@@ -223,15 +224,16 @@ fn atoms(program: &IrProgram, test: &IrWakeTest) -> Vec<(u32, IrWakeComparison, 
                 IrWakeOperand::Field(position) => {
                     Read::Field(field_index(program, test.values[position]))
                 }
-                IrWakeOperand::Value(position) => match definition(program, test.values[position])
-                {
-                    IrOperation::Constant(IrConstant::Integer {
-                        ty: IrType::Integer { .. },
-                        bits,
-                    }) => Read::Bits(bits),
-                    IrOperation::Constant(IrConstant::Bool(false)) => Read::False,
-                    _ => Read::Other,
-                },
+                IrWakeOperand::Value(position) => {
+                    match definition(program, test.values[position]) {
+                        IrOperation::Constant(IrConstant::Integer {
+                            ty: IrType::Integer { .. },
+                            bits,
+                        }) => Read::Bits(bits),
+                        IrOperation::Constant(IrConstant::Bool(false)) => Read::False,
+                        _ => Read::Other,
+                    }
+                }
             };
             (
                 field_index(program, test.values[atom.field]),
@@ -570,7 +572,9 @@ fn full_guard_callbacks_keep_matches_nested_calls_and_the_waiters_sequence() {
         with_ir(multi_statement_guard(&guard).as_bytes(), |program| {
             let tests = watch_tests(program);
             assert_eq!(tests.len(), 1);
-            let test = tests[0].as_ref().expect("multi-statement guard is filtered");
+            let test = tests[0]
+                .as_ref()
+                .expect("multi-statement guard is filtered");
             let thunk = &program.functions()[test.callback.expect("full guard callback") as usize];
             assert!(test.atoms.is_empty() && test.program.is_empty(), "{test:?}");
             assert_eq!(test.values.len(), 2, "state and scalar sequence: {test:?}");
@@ -785,7 +789,11 @@ fn main() -> status: std::process::ExitStatus pure waits {
             .as_ref()
             .expect("boxed storage length remains a live read");
         let thunk = &program.functions()[test.callback.expect("full helper callback") as usize];
-        assert_eq!(test.values.len(), 2, "capture only state and sequence: {test:?}");
+        assert_eq!(
+            test.values.len(),
+            2,
+            "capture only state and sequence: {test:?}"
+        );
         assert!(
             thunk.blocks().iter().flat_map(IrBlock::instructions).any(
                 |instruction| matches!(instruction,
@@ -882,12 +890,18 @@ fn and_or_and_not_combine_atoms_and_dropped_parts_become_true() {
     for (guard, expected, program) in [
         (
             "band(g^.ready, g^.open)",
-            vec![(READY, NotEqual, Read::False), (OPEN, NotEqual, Read::False)],
+            vec![
+                (READY, NotEqual, Read::False),
+                (OPEN, NotEqual, Read::False),
+            ],
             vec![IrWakeCode::Atom(0), IrWakeCode::Atom(1), IrWakeCode::And],
         ),
         (
             "bor(g^.ready, g^.open)",
-            vec![(READY, NotEqual, Read::False), (OPEN, NotEqual, Read::False)],
+            vec![
+                (READY, NotEqual, Read::False),
+                (OPEN, NotEqual, Read::False),
+            ],
             vec![IrWakeCode::Atom(0), IrWakeCode::Atom(1), IrWakeCode::Or],
         ),
         // A negation flips the comparison.
@@ -951,10 +965,16 @@ fn main() -> status: std::process::ExitStatus pure waits {{
 /// The one-atom test of each watch in `main`, by the index of the field the
 /// atom reads: `ready` is field 1 of `Left`, and `fired` field 0 of a
 /// cancellation state.
-fn assert_each_target_tests_its_own_flag(program: &IrProgram, tests: &[Option<IrWakeTest>], guard: &str) {
+fn assert_each_target_tests_its_own_flag(
+    program: &IrProgram,
+    tests: &[Option<IrWakeTest>],
+    guard: &str,
+) {
     let mut fields = Vec::new();
     for test in tests {
-        let test = test.as_ref().expect("each conjunct belongs to its own object");
+        let test = test
+            .as_ref()
+            .expect("each conjunct belongs to its own object");
         let [(field, IrWakeComparison::NotEqual, Read::False)] = atoms(program, test)[..] else {
             panic!("{guard}: {test:?}");
         };
@@ -963,31 +983,47 @@ fn assert_each_target_tests_its_own_flag(program: &IrProgram, tests: &[Option<Ir
     }
     fields.sort_unstable();
     assert_eq!(fields, [0, 1], "{guard}: {tests:?}");
-    let states = tests.iter().flatten().map(|test| test.values[0]).collect::<Vec<_>>();
-    assert_ne!(states[0], states[1], "{guard}: each test reads its own object's state");
+    let states = tests
+        .iter()
+        .flatten()
+        .map(|test| test.values[0])
+        .collect::<Vec<_>>();
+    assert_ne!(
+        states[0], states[1],
+        "{guard}: each test reads its own object's state"
+    );
 }
 
 #[test]
 fn each_object_of_several_gets_the_condition_on_its_own_state() {
-    with_ir(two_targets("band(p^.ready, q^.fired)").as_bytes(), |program| {
-        let tests = watch_tests(program);
-        assert_eq!(tests.len(), 2, "{tests:?}");
-        assert_each_target_tests_its_own_flag(program, &tests, "band");
-    });
+    with_ir(
+        two_targets("band(p^.ready, q^.fired)").as_bytes(),
+        |program| {
+            let tests = watch_tests(program);
+            assert_eq!(tests.len(), 2, "{tests:?}");
+            assert_each_target_tests_its_own_flag(program, &tests, "band");
+        },
+    );
     // A disjunction across the two objects can become true by a write to
     // either, so neither object's writes are filtered.
-    with_ir(two_targets("bor(p^.ready, q^.fired)").as_bytes(), |program| {
-        let tests = watch_tests(program);
-        assert_eq!(tests.len(), 2, "{tests:?}");
-        assert!(tests.iter().all(Option::is_none), "{tests:?}");
-    });
+    with_ir(
+        two_targets("bor(p^.ready, q^.fired)").as_bytes(),
+        |program| {
+            let tests = watch_tests(program);
+            assert_eq!(tests.len(), 2, "{tests:?}");
+            assert!(tests.iter().all(Option::is_none), "{tests:?}");
+        },
+    );
     // A comparison of one object's field with the other's is checkable on
     // neither state alone.
-    with_ir(two_targets("bxor(p^.ready, q^.fired)").as_bytes(), |program| {
-        let tests = watch_tests(program);
-        assert_eq!(tests.len(), 2, "{tests:?}");
-        assert!(tests.iter().all(Option::is_none), "{tests:?}");
-    });
+    with_ir(
+        two_targets("bxor(p^.ready, q^.fired)").as_bytes(),
+        |program| {
+            let tests = watch_tests(program);
+            assert_eq!(tests.len(), 2, "{tests:?}");
+            assert!(tests.iter().all(Option::is_none), "{tests:?}");
+        },
+    );
 }
 
 #[test]
@@ -1070,11 +1106,14 @@ fn main() -> status: std::process::ExitStatus pure waits {
     // A false guard over two objects releases both unwritten although the
     // block writes one; leaving the block releases the written one as
     // written and the read one as unwritten: one written release of four.
-    with_ir(two_targets("band(p^.ready, q^.fired)").as_bytes(), |program| {
-        let mut flags = unlock_flags(program);
-        flags.sort_unstable();
-        assert_eq!(flags, [false, false, false, true]);
-    });
+    with_ir(
+        two_targets("band(p^.ready, q^.fired)").as_bytes(),
+        |program| {
+            let mut flags = unlock_flags(program);
+            flags.sort_unstable();
+            assert_eq!(flags, [false, false, false, true]);
+        },
+    );
 }
 
 #[test]
@@ -1122,7 +1161,9 @@ fn map_release_flags(program: &IrProgram, name: &str) -> Vec<bool> {
         .flat_map(|block| block.instructions())
         .filter_map(|instruction| match instruction {
             IrInstruction::Define {
-                operation: IrOperation::TableUnlockEntry { wrote, .. } | IrOperation::TableHoldRelease { wrote, .. },
+                operation:
+                    IrOperation::TableUnlockEntry { wrote, .. }
+                    | IrOperation::TableHoldRelease { wrote, .. },
                 ..
             } => Some(*wrote),
             _ => None,

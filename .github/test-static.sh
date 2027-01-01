@@ -9,7 +9,7 @@ trap 'rm -rf "$work"' EXIT
 export work
 mkdir "$work/compiler" "$work/.github"
 cp Makefile "$work/"
-cp compiler/Makefile "$work/compiler/"
+cp compiler/Makefile compiler/runtime-units.mk "$work/compiler/"
 cd "$work"
 cat > runner <<'RUNNER'
 #!/bin/sh
@@ -36,7 +36,7 @@ done
 
 # The expected trace pins the boundary between the two public targets.
 inner='repository-invariants test-fast-state test-change-scope spec-archives spec-form reference-table readme-translation spec-prose-integrity guidance source-size design-lint safety-claims'
-outer="check/static $inner conformance performance-instrument compiler/lint"
+outer="check/static $inner conformance performance-instrument rust-format compiler/lint"
 errors=0
 bad() {
     echo "test-static: $target ($mode, $failures): $*" >&2
@@ -84,7 +84,7 @@ check() {
     diff -u expected bases || bad 'wrong base acquisition or comparison'
 }
 check static resolved 'spec-form source-size'
-check check-group pinned 'spec-form source-size conformance performance-instrument'
+check check-group pinned 'spec-form source-size conformance performance-instrument rust-format'
 check check-group resolved 'conformance performance-instrument'
 check check-group resolved ''
 check static pinned ''

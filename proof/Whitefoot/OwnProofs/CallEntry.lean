@@ -11,7 +11,6 @@ public import Whitefoot.OwnProofs.Overlap
 public import Whitefoot.OwnProofs.RowCreate
 public import Whitefoot.OwnProofs.RowEntriesTyped
 public import Whitefoot.OwnProofs.RowKept
-public import Whitefoot.OwnProofs.RowKeySets
 public import Whitefoot.OwnProofs.CallAccess
 public import Whitefoot.OwnProofs.CallFill
 public import Whitefoot.OwnProofs.CallPosition
@@ -24,11 +23,10 @@ public import Whitefoot.OwnProofs.RowPrefixes
 public import Whitefoot.OwnProofs.SlotOfFit
 public import Whitefoot.OwnProofs.StartStore
 public import Whitefoot.OwnProofs.StackOrder
-public import Whitefoot.OwnProofs.StateHeld
 public import Whitefoot.OwnProofs.Store
 public import Whitefoot.OwnProofs.StructuralRow
-public import Whitefoot.OwnProofs.Waiting
 public import Whitefoot.RelProofs
+public import Whitefoot.OwnProofs.RowHeldFit
 
 /-!
 # Part L4, block F, part 3 (#930): the bindings a call makes
@@ -126,10 +124,6 @@ theorem bindArgs_lookup (s : Store) (act : ActId) (args : List (String × Held))
         exact hd.1 hy
     · exact ih hd.2 hm _
 
-private theorem sameRef_eq {v w : Held} (h : v.sameRef w = true) :
-    v = w ∧ v.targets.isSome = true := by
-  cases v <;> cases w <;> simp [Held.sameRef, Held.targets, Held.base, Held.selectors] at h ⊢ <;> grind
-
 theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
     (hm : (vs.zip ws).all (fun (v, w) => v.sameRef w) = true) :
     vs = ws ∧ ∀ v ∈ vs, v.targets.isSome = true := by
@@ -140,7 +134,7 @@ theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
     | nil => simp at hl
     | cons w ws =>
       simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hm
-      obtain ⟨rfl, hv⟩ := sameRef_eq hm.1
+      obtain ⟨rfl, hv⟩ := Held.sameRef_eq hm.1
       obtain ⟨rfl, hs⟩ := ih ws (Nat.succ.inj hl) hm.2
       exact ⟨rfl, fun x hx => (List.mem_cons.mp hx).elim (fun he => he.symm ▸ hv) (hs x)⟩
 
@@ -3742,7 +3736,7 @@ theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
   have earlier := earlier_call c sa written ws
   have targets : LiveTargets.TargetsLive (callStep c sa written ws []).1 :=
     (LiveTargets.TrackedLive.call live.tracked c written ws []).all
-  have again : accessRejection c (callStep c sa written ws []).1 p = none := by
+  have again : placeRejection c (callStep c sa written ws []).1 p = none := by
     simp only [evStep] at ok
     split at ok
     · cases ok
@@ -3761,7 +3755,7 @@ theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
   have parts : namesPart p = false := by
     cases h : namesPart p with
     | false => rfl
-    | true => simp [accessRejection, placeRejection, h] at again
+    | true => simp [placeRejection, h] at again
   obtain ⟨proot, steps⟩ := p
   have direct : l = .path ⟨proot, steps⟩ → y ∈ a.live := by
     rintro rfl
@@ -3778,7 +3772,7 @@ theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
       · rfl
     have top : ownRoot c ⟨.binding y, steps⟩ = some y := by
       simp only [ownRoot, own, plain, Bool.not_false, Bool.and_self, ↓reduceIte]
-    simpa [placeRejection, parts, held, deadUseRejection, top] using access_placed again
+    simpa [placeRejection, parts, held, deadUseRejection, top] using again
   unfold resolve at loc
   split at loc
   · rename_i r rest hr he
@@ -3798,7 +3792,7 @@ theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
       have valid : g.invalid = none := by
         cases hg : g.invalid with
         | none => rfl
-        | some w => simp [accessRejection, placeRejection, parts, held, found, hg] at again
+        | some w => simp [placeRejection, parts, held, found, hg] at again
       rw [LiveTargets.root_extend] at root
       exact targets g (List.mem_of_find?_eq_some found) valid t ht y root
     · exact direct (List.mem_singleton.mp loc)
@@ -4058,10 +4052,7 @@ theorem SeqRun.StepFrom.realizesRow {rest : List (Frame P)} {ctl : Control P} {f
     (hnode : R.nodeOf f.point = some (fn, j)) :
     stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act (rowStoreBefore R.code m st f) st.frames
       (.ok store evs ctl) = true := by
-  obtain ⟨_, _, hn, hreal⟩ := realizes_at h.1.1 (h.running hp hm hs)
-  rw [hnode] at hn
-  simp only [Option.some.injEq, Prod.mk.injEq] at hn
-  obtain ⟨rfl, rfl⟩ := hn
+  have hreal := realizes_at_node h.1.1 (h.running hp hm hs) hnode
   unfold Realized.result at hr
   rw [hr] at hreal
   exact hreal

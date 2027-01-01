@@ -143,7 +143,10 @@ impl Checker<'_, '_> {
             let place = tree
                 .first_child_with(atom, Production::Place)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            (place, self.moved_reference_repair(check_context, place, ty)?)
+            (
+                place,
+                self.moved_reference_repair(check_context, place, ty)?,
+            )
         } else {
             (node, "write `holder^`".to_owned())
         };
@@ -206,8 +209,11 @@ impl Checker<'_, '_> {
         if issue.rule.definition_rank() >= met.rejection.rule.definition_rank() {
             return Err(CheckStop::Issue(met.rejection));
         }
-        if let (Some(read_repair), SemanticRule::Type7, SemanticIssueKind::MissingDereference { mechanical_fix }) =
-            (met.read_repair, issue.rule, &mut issue.kind)
+        if let (
+            Some(read_repair),
+            SemanticRule::Type7,
+            SemanticIssueKind::MissingDereference { mechanical_fix },
+        ) = (met.read_repair, issue.rule, &mut issue.kind)
         {
             *mechanical_fix = read_repair;
             issue.location = SemanticLocation::SourceNode(

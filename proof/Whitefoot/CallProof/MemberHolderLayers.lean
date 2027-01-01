@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.CallProof.MemberBesideCall
+public import Whitefoot.CallProof.MemberHandleReads
+public import Whitefoot.CallProof.MemberReleases
 
 /-! # Following a stored handle across enclosing launches [PAR-1] -/
 

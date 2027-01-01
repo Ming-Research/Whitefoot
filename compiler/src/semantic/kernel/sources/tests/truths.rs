@@ -15,27 +15,34 @@ const NEED: &str = "fn need(flag: Bool) -> result: unit pure contract {\n  requi
 /// `None` where it derives neither.
 fn derived(items: &str) -> Vec<Option<bool>> {
     let mut found = Vec::new();
-    with_sources_of(&format!("{NEED}{items}"), "probe", &mut One::new(Shortcuts::On), |kept, _, sources| {
-        let function = &kept.function;
-        let mut calls = function
-            .obligations
-            .iter()
-            .zip(&sources.answers)
-            .filter(|(record, _)| obligations::kind(function, record) == RecordKind::CallRequirement)
-            .collect::<Vec<_>>();
-        calls.sort_by_key(|(record, _)| record.site.components().to_vec());
-        for (record, slot) in calls {
-            let [answer] = slot.answers()[..] else {
-                panic!("{record:?} has one answer: {slot:?}");
-            };
-            found.push(match &answer.outcome {
-                Outcome::Proved => Some(true),
-                Outcome::Refuted => Some(false),
-                Outcome::Open { .. } => None,
-                Outcome::OverCeiling(ceiling) => panic!("over {ceiling:?}\n{items}"),
-            });
-        }
-    });
+    with_sources_of(
+        &format!("{NEED}{items}"),
+        "probe",
+        &mut One::new(Shortcuts::On),
+        |kept, _, sources| {
+            let function = &kept.function;
+            let mut calls = function
+                .obligations
+                .iter()
+                .zip(&sources.answers)
+                .filter(|(record, _)| {
+                    obligations::kind(function, record) == RecordKind::CallRequirement
+                })
+                .collect::<Vec<_>>();
+            calls.sort_by_key(|(record, _)| record.site.components().to_vec());
+            for (record, slot) in calls {
+                let [answer] = slot.answers()[..] else {
+                    panic!("{record:?} has one answer: {slot:?}");
+                };
+                found.push(match &answer.outcome {
+                    Outcome::Proved => Some(true),
+                    Outcome::Refuted => Some(false),
+                    Outcome::Open { .. } => None,
+                    Outcome::OverCeiling(ceiling) => panic!("over {ceiling:?}\n{items}"),
+                });
+            }
+        },
+    );
     found
 }
 
@@ -76,12 +83,21 @@ fn an_arm_a_decided_value_never_takes_owes_nothing() {
         )
     };
     for (define, expected) in [
-        ("  let empty = Slot::Empty();\n  let full = Slot::Full(value: 3_u64);\n  let v = empty == full;\n", [T, None]),
+        (
+            "  let empty = Slot::Empty();\n  let full = Slot::Full(value: 3_u64);\n  let v = empty == full;\n",
+            [T, None],
+        ),
         ("  let twin = a;\n  let v = a == twin;\n", [None, T]),
         ("  let twin = b;\n  let v = b != twin;\n", [T, None]),
-        ("  let v = True();\n  if d {\n    set v = True();\n  }\n", [None, T]),
+        (
+            "  let v = True();\n  if d {\n    set v = True();\n  }\n",
+            [None, T],
+        ),
         ("  let off = bnot(d);\n  let v = band(d, off);\n", [T, None]),
-        ("  let low = x < 9_u64;\n  let high = x >= 9_u64;\n  let v = bor(low, high);\n", [None, T]),
+        (
+            "  let low = x < 9_u64;\n  let high = x >= 9_u64;\n  let v = bor(low, high);\n",
+            [None, T],
+        ),
     ] {
         truths(&arms(define, "v"), &expected);
     }
@@ -101,7 +117,11 @@ fn a_truth_row_over_a_literal_is_what_the_literal_leaves() {
 fn a_domain_query_is_its_atom_wherever_it_is_read() {
     for (parameters, query, other) in [
         ("a: u8, b: u8", "a +defined b", "a -defined b"),
-        ("a: u32, b: u32", "cvt.defined::<u32, u8>(a)", "cvt.defined::<u32, u8>(b)"),
+        (
+            "a: u32, b: u32",
+            "cvt.defined::<u32, u8>(a)",
+            "cvt.defined::<u32, u8>(b)",
+        ),
     ] {
         truths(
             &format!(
@@ -193,7 +213,8 @@ fn an_equality_reads_the_version_a_write_made() {
     );
 }
 
-const FILLED: &str = "  let empty = Slot::Empty();\n      let gone = cell^ == empty;\n      need(flag: gone);\n";
+const FILLED: &str =
+    "  let empty = Slot::Empty();\n      let gone = cell^ == empty;\n      need(flag: gone);\n";
 
 /// [STATE-3] after a payload write, by one statement or by each iteration
 /// of a loop, the enum is still not the other variant, and after a write of
@@ -202,7 +223,10 @@ const FILLED: &str = "  let empty = Slot::Empty();\n      let gone = cell^ == em
 fn a_payload_write_leaves_the_variant_an_equality_reads() {
     for (write, expected) in [
         ("set cell^.Full.value = 3_u64;", F),
-        ("for (i in 0_u64..3_u64) {\n        match cell^ {\n          Full(..) => {\n            set cell^.Full.value = i;\n          }\n          Empty() => {\n          }\n        }\n      }", F),
+        (
+            "for (i in 0_u64..3_u64) {\n        match cell^ {\n          Full(..) => {\n            set cell^.Full.value = i;\n          }\n          Empty() => {\n          }\n        }\n      }",
+            F,
+        ),
         ("set cell^ = next;", None),
     ] {
         truths(
@@ -250,11 +274,19 @@ struct Generated {
 
 impl Generated {
     fn new(seed: u64) -> Self {
-        let parameter = |bit: usize| (0..ARRIVALS).map(|at| (at / 6) >> bit & 1 == 1).collect::<Vec<_>>();
+        let parameter = |bit: usize| {
+            (0..ARRIVALS)
+                .map(|at| (at / 6) >> bit & 1 == 1)
+                .collect::<Vec<_>>()
+        };
         Self {
             seed: seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x5851_f42d_4c95_7f2d,
             text: String::new(),
-            values: ["f", "g", "h"].iter().enumerate().map(|(bit, name)| ((*name).to_owned(), parameter(bit))).collect(),
+            values: ["f", "g", "h"]
+                .iter()
+                .enumerate()
+                .map(|(bit, name)| ((*name).to_owned(), parameter(bit)))
+                .collect(),
             calls: Vec::new(),
         }
     }
@@ -279,7 +311,8 @@ impl Generated {
         let (written, truth) = if kind < 2 {
             let comparison = self.below(6);
             let spelling = ["<", "<=", ">", ">=", "==", "!="][comparison];
-            let holds = |x: usize, k: usize| [x < k, x <= k, x > k, x >= k, x == k, x != k][comparison];
+            let holds =
+                |x: usize, k: usize| [x < k, x <= k, x > k, x >= k, x == k, x != k][comparison];
             let constant = 1 + self.below(4);
             (
                 format!("x {spelling} {constant}_u64;"),
@@ -287,7 +320,12 @@ impl Generated {
             )
         } else {
             let ((left, a), (right, b)) = (self.value(), self.value());
-            let both = |row: fn(bool, bool) -> bool| a.iter().zip(&b).map(|(a, b)| row(*a, *b)).collect::<Vec<_>>();
+            let both = |row: fn(bool, bool) -> bool| {
+                a.iter()
+                    .zip(&b)
+                    .map(|(a, b)| row(*a, *b))
+                    .collect::<Vec<_>>()
+            };
             match kind {
                 2 => (format!("band({left}, {right});"), both(|a, b| a && b)),
                 3 => (format!("bor({left}, {right});"), both(|a, b| a || b)),
@@ -298,8 +336,12 @@ impl Generated {
                 _ => {
                     let (test, c) = self.value();
                     (
-                        format!("if {test} {{\n    give {left};\n  }} else {{\n    give {right};\n  }}"),
-                        (0..ARRIVALS).map(|at| if c[at] { a[at] } else { b[at] }).collect(),
+                        format!(
+                            "if {test} {{\n    give {left};\n  }} else {{\n    give {right};\n  }}"
+                        ),
+                        (0..ARRIVALS)
+                            .map(|at| if c[at] { a[at] } else { b[at] })
+                            .collect(),
                     )
                 }
             }
@@ -313,15 +355,27 @@ impl Generated {
     fn block(&mut self, reach: &[bool], depth: usize) {
         let indent = "  ".repeat(3 - depth);
         let (argument, truth) = self.value();
-        self.text.push_str(&format!("{indent}need(flag: {argument});\n"));
-        self.calls.push(truth.iter().zip(reach).filter(|(_, reach)| **reach).map(|(truth, _)| *truth).collect());
+        self.text
+            .push_str(&format!("{indent}need(flag: {argument});\n"));
+        self.calls.push(
+            truth
+                .iter()
+                .zip(reach)
+                .filter(|(_, reach)| **reach)
+                .map(|(truth, _)| *truth)
+                .collect(),
+        );
         if depth == 0 {
             return;
         }
         let (test, holds) = self.value();
         for (edge, opening) in [(true, format!("if {test}")), (false, "} else".to_owned())] {
             self.text.push_str(&format!("{indent}{opening} {{\n"));
-            let reach = reach.iter().zip(&holds).map(|(reach, holds)| *reach && *holds == edge).collect::<Vec<_>>();
+            let reach = reach
+                .iter()
+                .zip(&holds)
+                .map(|(reach, holds)| *reach && *holds == edge)
+                .collect::<Vec<_>>();
             self.block(&reach, depth - 1);
         }
         self.text.push_str(&format!("{indent}}}\n"));
@@ -351,17 +405,22 @@ fn generated_truth_values_are_derived_exactly() {
         let (items, calls) = Generated::program(seed, false);
         let expected = calls
             .iter()
-            .map(|truths| match (truths.contains(&true), truths.contains(&false)) {
-                (_, false) => T,
-                (false, true) => F,
-                (true, true) => None,
-            })
+            .map(
+                |truths| match (truths.contains(&true), truths.contains(&false)) {
+                    (_, false) => T,
+                    (false, true) => F,
+                    (true, true) => None,
+                },
+            )
             .collect::<Vec<_>>();
         fixed += expected.iter().flatten().count();
         free += expected.iter().filter(|truth| truth.is_none()).count();
         truths(&items, &expected);
     }
-    assert!(fixed > 50 && free > 50, "both kinds of call are generated: {fixed} fixed, {free} free");
+    assert!(
+        fixed > 50 && free > 50,
+        "both kinds of call are generated: {fixed} fixed, {free} free"
+    );
 }
 
 /// [DER-1, STATE-4] a join is probed and not split, so some truths stay
@@ -376,7 +435,10 @@ fn generated_joined_truth_values_are_never_derived_wrongly() {
         for (call, (found, truths)) in found.iter().zip(&calls).enumerate() {
             if let Some(truth) = found {
                 derived_any += 1;
-                assert!(!truths.contains(&!truth), "call {call} is derived {truth} of\n{items}");
+                assert!(
+                    !truths.contains(&!truth),
+                    "call {call} is derived {truth} of\n{items}"
+                );
             }
         }
     }

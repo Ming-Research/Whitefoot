@@ -596,7 +596,7 @@ private theorem begun_valid (h : R.StepFrom m s st m') {callers : List (Frame P)
     (frames : st.frames = g :: callers) (res : R.result m st g = .ok store evs (.atomicBegin t hd n))
     (begins : Pr.BeginAt R g x) : refValid m'.trace (.binding g.act x) = true := by
   have running := SharesKept.running_of h pending mode frames
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of h.1 running res
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of_outside h.1 running res
   obtain ⟨fn', j', b', node', point, body, atNode, _, last, begun⟩ := begins
   obtain ⟨_, place, guard, _, rfl, named⟩ := Ev.begin_of_begun begun
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at'.point.symm.trans point))

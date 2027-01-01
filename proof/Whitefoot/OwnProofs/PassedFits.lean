@@ -537,7 +537,7 @@ theorem call_checked_with_destinations {callers : List (Frame P)} {fn' j' : Nat}
             (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false := by
   have run₀ := SharesKept.running_of made pending mode stack
   -- The calling row as chapter 7 reads it.
-  obtain ⟨fn, i, b₁, n₁, a, left, at'⟩ := SharesKept.at_of made.1 run₀ row
+  obtain ⟨fn, i, b₁, n₁, a, left, at'⟩ := SharesKept.at_of_outside made.1 run₀ row
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'.point))
   obtain rfl := Option.some.inj (caller.symm.trans at'.body)
   obtain rfl := Option.some.inj (node.symm.trans at'.atNode)

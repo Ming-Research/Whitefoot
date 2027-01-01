@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.KnownReferents.Row
 public import Whitefoot.DescribeProof.KnownReferents.Lists
+public import Whitefoot.DescribeProof.ClauseReads.RootsToward
 
 /-!
 # From the walks of statements to the walks of a function (part L8, #2193)

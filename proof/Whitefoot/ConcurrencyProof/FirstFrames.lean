@@ -1,7 +1,8 @@
 module
 
-public import Whitefoot.LaunchViewsProof
 public import Whitefoot.ConcurrencyProof.RunningFrames
+public import Whitefoot.ConcurrencyProof.FrameSample
+public import Whitefoot.SafetyMachine
 
 /-!
 # Where a member's first frame stands

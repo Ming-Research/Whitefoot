@@ -19,7 +19,10 @@ const START: Duration = Duration::from_secs(60);
 
 #[test]
 fn an_exit_ends_the_program_at_once_while_the_same_program_without_it_keeps_waiting() {
-    let program = build_program(&compile_corpus_module_program("process_exit", "process_exit"));
+    let program = build_program(&compile_corpus_module_program(
+        "process_exit",
+        "process_exit",
+    ));
     // ThreadSanitizer's `_exit` interceptor sleeps for its `atexit_sleep_ms`
     // flag, 1000 ms by default, before it ends a process that still has other
     // threads, so that races with the end are seen. That sleep is the tool's,
@@ -66,8 +69,14 @@ fn an_exit_ends_the_program_at_once_while_the_same_program_without_it_keeps_wait
     };
     let ended = leaving_wrote.elapsed();
     assert!(ended <= LIMIT, "the program ended {ended:?} after its line");
-    assert_eq!(status.code(), Some(1), "the exit's status, {ended:?} after the line");
-    let output = leaving.wait_with_output().expect("collect the exiting program's output");
+    assert_eq!(
+        status.code(),
+        Some(1),
+        "the exit's status, {ended:?} after the line"
+    );
+    let output = leaving
+        .wait_with_output()
+        .expect("collect the exiting program's output");
     assert_eq!(output.stdout, b"ending\n", "{output:?}");
 
     staying_line
@@ -84,7 +93,10 @@ fn an_exit_ends_the_program_at_once_while_the_same_program_without_it_keeps_wait
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(
-        staying.try_wait().expect("poll the staying program").is_none(),
+        staying
+            .try_wait()
+            .expect("poll the staying program")
+            .is_none(),
         "the program without the exit call ended {:?} after its line",
         staying_wrote.elapsed()
     );
@@ -127,7 +139,10 @@ fn of_several_racing_exits_one_ends_the_program_with_its_status_on_one_driver_an
                 "drivers {drivers}, run {run}: the status must be one exit's, after {:?}: {output:?}",
                 started.elapsed()
             );
-            assert_eq!(output.stdout, b"go\n", "drivers {drivers}, run {run}: {output:?}");
+            assert_eq!(
+                output.stdout, b"go\n",
+                "drivers {drivers}, run {run}: {output:?}"
+            );
         }
     }
 }

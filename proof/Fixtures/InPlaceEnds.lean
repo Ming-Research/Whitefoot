@@ -1,6 +1,8 @@
+import Whitefoot.RowActsStatements.Forms
 import Fixtures.InPlaceResults
 import Whitefoot.StateRows
 import Whitefoot.StuckOwners
+import Whitefoot.RowPrefix
 
 /-!
 # A reference that a row ends after a call it makes in place
@@ -74,7 +76,7 @@ def whole : String :=
 /-- At each row at the position `pos` that stops: the production of its
 statement, whether its call ends the row, whether that call alone gives a value,
 whether the row stops for an operation, and the roots read after the call. -/
-def stopped (text : String) (pos : SPos) : List (String × Option Bool × Bool × Bool × List String) :=
+def stopped (text : String) (pos : SPos) (phase := 0) : List (String × Option Bool × Bool × Bool × List String) :=
   match treeOf text with
   | none => []
   | some tree =>
@@ -82,7 +84,7 @@ def stopped (text : String) (pos : SPos) : List (String × Option Bool × Bool �
     let c := Kernel.srcCode InPlaceResults.params (reading tree) src
     let code : SourceCode := { source := src, params := InPlaceResults.params }
     (machines code).flatMap fun m => (readyOf m).filterMap fun (s, f) => do
-      guard (f.point.pos == pos && f.point.phase == 0)
+      guard (f.point.pos == pos && f.point.phase == phase)
       let strand ← m.strand? s
       let .stuck why := execRow strand.reach (Code.rowAt code f.point f.act) m.store [] | none
       let fn ← src.fn? f.point.fn
@@ -112,5 +114,19 @@ def payload (at_ : Nat) : String := s!"v@[{at_}, 0]"
 -- The runs agree with their code at each arrival: the check reads no arrival
 -- inside a row.
 #guard (failures element).isEmpty && (failures whole).isEmpty
+
+/-- Moving a field into the operation forces the assignment to hold it
+first. The offset is still read only after the call on the second row. -/
+def movedRange (n : Nat) : String :=
+  pairDecl ++ (((inRange n).replace "  match r^" "  let p = make_pair(first: 1_u64);\n  match r^").replace
+    "added(a: 1_u64" "added(a: move p.left")
+
+#guard (treeOf (movedRange 3)).any fun tree =>
+  pointGroup InPlaceResults.params (reading tree) (readSource tree)
+    { fn := "main", pos := [5, 0, 0], phase := afterPartMove } == .taking
+#guard stopped (movedRange 3) [5, 0, 0] == []
+#guard stopped (movedRange 3) [5, 0, 0] afterPartMove ==
+  [("set_stmt", some false, true, true, ["part@[3]", payload 5])]
+#guard stopped (movedRange 1) [5, 0, 0] afterPartMove == []
 
 end InPlaceEnds

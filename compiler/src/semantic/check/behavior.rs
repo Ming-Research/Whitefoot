@@ -15,8 +15,8 @@ use crate::{
     SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
 };
 
-use super::super::model::{CheckedEffectStep, CheckedStatePath};
 use super::super::model::FunctionId;
+use super::super::model::{CheckedEffectStep, CheckedStatePath};
 use super::generics::{
     GenericArgument, GenericParameter, GenericParameterKey, GenericSubstitution,
 };
@@ -703,7 +703,10 @@ impl<'unit> Checker<'_, 'unit> {
                 &context,
             )?));
         }
-        self.types.behavior.expanded.insert(declaration, values.clone());
+        self.types
+            .behavior
+            .expanded
+            .insert(declaration, values.clone());
         Ok(values)
     }
 
@@ -763,7 +766,9 @@ impl<'unit> Checker<'_, 'unit> {
                 .parameters
                 .iter()
                 .position(|parameter| parameter.declaration == declaration)
-                .map_or(declaration, |ordinal| actual.parameters[ordinal].declaration)
+                .map_or(declaration, |ordinal| {
+                    actual.parameters[ordinal].declaration
+                })
         };
         let rebase = |paths: &[CheckedStatePath]| -> Result<Vec<CheckedStatePath>, CheckStop> {
             paths
@@ -780,12 +785,16 @@ impl<'unit> Checker<'_, 'unit> {
                             .steps
                             .iter()
                             .map(|step| match *step {
-                                CheckedEffectStep::Index(at) => CheckedEffectStep::Index(renamed(at)),
+                                CheckedEffectStep::Index(at) => {
+                                    CheckedEffectStep::Index(renamed(at))
+                                }
                                 CheckedEffectStep::Page(at) => CheckedEffectStep::Page(renamed(at)),
-                                CheckedEffectStep::Range { start, end } => CheckedEffectStep::Range {
-                                    start: renamed(start),
-                                    end: renamed(end),
-                                },
+                                CheckedEffectStep::Range { start, end } => {
+                                    CheckedEffectStep::Range {
+                                        start: renamed(start),
+                                        end: renamed(end),
+                                    }
+                                }
                                 step => step,
                             })
                             .collect(),
@@ -844,7 +853,8 @@ impl<'unit> Checker<'_, 'unit> {
                 // [CALL-6] what the function's contract reads is judged
                 // before what it states [REL-6].
                 self.check_supplied_contract_reads(check_context, node, formal, actual, row)?;
-                let judged = self.check_behavior_contracts(check_context, node, formal, &bound_actual)?;
+                let judged =
+                    self.check_behavior_contracts(check_context, node, formal, &bound_actual)?;
                 self.types.bound_contracts.insert(bound, judged.clone());
                 judged
             }
@@ -915,12 +925,8 @@ impl<'unit> Checker<'_, 'unit> {
                     &substitution,
                     target,
                 )?;
-                let _ = self.behavior_call_signature(
-                    check_context,
-                    *binding,
-                    &signature,
-                    &actual,
-                )?;
+                let _ =
+                    self.behavior_call_signature(check_context, *binding, &signature, &actual)?;
             }
         }
         self.check_supplied_functions(check_context)
@@ -929,7 +935,10 @@ impl<'unit> Checker<'_, 'unit> {
     /// [FN-4, REL-6] judges each function supplied to an instance of the
     /// checking view for one of its parameters: a function parameter supplied
     /// to another template's is one, in the view of the symbolic templates.
-    pub(super) fn check_supplied_functions(&mut self, check_context: &CheckContext<'_>) -> Result<(), CheckStop> {
+    pub(super) fn check_supplied_functions(
+        &mut self,
+        check_context: &CheckContext<'_>,
+    ) -> Result<(), CheckStop> {
         let mut contexts = self
             .types
             .view
@@ -968,8 +977,7 @@ impl<'unit> Checker<'_, 'unit> {
                 let source = self
                     .types
                     .behavior_binding_site(node, *key, &substitution)?;
-                let _ =
-                    self.behavior_call_signature(check_context, source, &formal, &actual)?;
+                let _ = self.behavior_call_signature(check_context, source, &formal, &actual)?;
             }
         }
         Ok(())
@@ -1848,16 +1856,46 @@ pub(crate) mod counted {
         pub(crate) expansions: usize,
         /// The bytes of text the identities of substitutions took.
         pub(crate) identity_bytes: usize,
+        pub(crate) buckets: usize,
+        pub(crate) pairs: usize,
+        pub(crate) shapes: usize,
+        pub(crate) probes: usize,
+        pub(crate) objects: usize,
+        pub(crate) concrete: usize,
+        pub(crate) ordered: usize,
+        pub(crate) order_expansions: usize,
+        pub(crate) written: usize,
+        pub(crate) diagnostic: usize,
+        pub(crate) display_bytes: usize,
+        pub(crate) layout_slots: usize,
+        pub(crate) layout_roots: usize,
+        pub(crate) layout_nodes: usize,
+        pub(crate) layout_edges: usize,
+        pub(crate) frozen_visits: usize,
+        pub(crate) path_bytes: usize,
+        pub(crate) atomic_nodes: usize,
+        pub(crate) atomic_bytes: usize,
+        pub(crate) ledger_bytes: usize,
+        pub(crate) receipt_bytes: usize,
+        pub(crate) ledger_nodes: usize,
+        pub(crate) ledger_intermediate: usize,
+        pub(crate) path_nodes: usize,
+        pub(crate) path_intermediate: usize,
     }
 
     thread_local! {
-        static COUNTS: Cell<Counts> = const { Cell::new(Counts { expansions: 0, identity_bytes: 0 }) };
+        static COUNTS: Cell<Counts> = Cell::default();
     }
 
     pub(crate) fn add(change: impl FnOnce(&mut Counts)) {
         let mut counts = COUNTS.get();
         change(&mut counts);
         COUNTS.set(counts);
+    }
+
+    pub(crate) fn display_work() -> (usize, usize) {
+        let counts = COUNTS.get();
+        (counts.diagnostic, counts.display_bytes)
     }
 
     pub(crate) fn take() -> Counts {

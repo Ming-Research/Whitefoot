@@ -38,9 +38,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "../../../../tests/conformance/cases/fn9-neg-enum-missing-field.wf"
         ),
         rule: "REL-5",
-        sentences: &[
-            "]: InvalidPostconditionFields\n",
-        ],
+        sentences: &["]: InvalidPostconditionFields\n"],
         repaired: &[include_bytes!(
             "../../../../tests/conformance/cases/fn9-pos-enum-separate-field-clauses.wf"
         )],
@@ -49,9 +47,7 @@ fn main() -> status: std::process::ExitStatus pure {
         name: "fn9-neg-none-route.wf",
         rejected: include_bytes!("../../../../tests/conformance/cases/fn9-neg-none-route.wf"),
         rule: "REL-5",
-        sentences: &[
-            "]: InvalidPostconditionFields\n",
-        ],
+        sentences: &["]: InvalidPostconditionFields\n"],
         repaired: &[br#"fn nothing(limit: u64) -> result: Option<u64> pure {
   return None<u64>();
 }
@@ -91,10 +87,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         rule: "REL-5",
-        sentences: &[
-            "]: InvalidPostconditionFields\n",
-        ],
-        repaired: &[br#"fn nothing(limit: u64) -> result: Option<u64> pure contract {
+        sentences: &["]: InvalidPostconditionFields\n"],
+        repaired: &[
+            br#"fn nothing(limit: u64) -> result: Option<u64> pure contract {
   requires limit <= 7_u64;
 } {
   return None<u64>();
@@ -111,6 +106,7 @@ fn main() -> status: std::process::ExitStatus pure {
     }
   }
 }
-"#],
+"#,
+        ],
     },
 ];

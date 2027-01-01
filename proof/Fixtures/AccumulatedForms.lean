@@ -1,4 +1,4 @@
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 
 /-! # Accumulation in called functions and through temporaries (PAR-4)
 
@@ -403,14 +403,16 @@ def controls : List (String × Bool) := [
   ("a member that subtracts from the identity stops",
     stopsAt unreadDifference [2] (byRow "+wrap") [2, 0, 0] (run := true))]
 
-def problems : List String :=
+-- What takes `Unit` here is computed only by the checks below. Every file that
+-- imports this one would compute a plain value again as it loads.
+def problems (_ : Unit) : List String :=
   branchingProblem ++ accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem ++
     (if SiteCertificates.outcome certified == [("PAR-3: write sum, write sum", false)] then []
       else [s!"a call in a certified loop: {SiteCertificates.outcome certified}"]) ++
     controls.filterMap fun (what, ok) => if ok then none else some s!"not so: {what}"
 
 #eval show IO Unit from do
-  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+  unless (problems ()).isEmpty do throw <| IO.userError ("\n".intercalate (problems ()))
 
 #eval show IO Unit from do
   let wrongs := accepted.flatMap fun a => wrong a.program

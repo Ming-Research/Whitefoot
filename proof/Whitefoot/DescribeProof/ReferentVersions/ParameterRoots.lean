@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.ReferentVersions.EntryKept
 public import Whitefoot.SyntaxProof.ReferentOperand
+public import Whitefoot.DescribeProof.ReferentVersions.Entry
 
 /-!
 # Every state has a root for each parameter (#2199)

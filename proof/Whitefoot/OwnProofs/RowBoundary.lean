@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.OwnProofs.CallSteps
 public import Whitefoot.OwnProofs.OpenStateShaped
 public import Whitefoot.OwnProofs.RowFormedStep
 public import Whitefoot.OwnProofs.RowKeySets

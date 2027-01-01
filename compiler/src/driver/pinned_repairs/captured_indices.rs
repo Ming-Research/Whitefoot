@@ -4,11 +4,10 @@
 
 use super::RepairPair;
 
-pub(super) const CAPTURED_INDICES: &[RepairPair] = &[
-    RepairPair {
-        // [EFF-5] a reference argument was formed through the field place `p.k`, which is rewritten before the call, so the place the rejection names holds a superseded place and the description names it.
-        name: "call-separation-after-index-place-write.wf",
-        rejected: br#"struct Cursor {
+pub(super) const CAPTURED_INDICES: &[RepairPair] = &[RepairPair {
+    // [EFF-5] a reference argument was formed through the field place `p.k`, which is rewritten before the call, so the place the rejection names holds a superseded place and the description names it.
+    name: "call-separation-after-index-place-write.wf",
+    rejected: br#"struct Cursor {
   k: u64;
 }
 
@@ -35,12 +34,12 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "EFF-5",
-        sentences: &[
-            "]: UndischargedCallSeparation\n",
-            "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
-        ],
-        repaired: &[br#"struct Cursor {
+    rule: "EFF-5",
+    sentences: &[
+        "]: UndischargedCallSeparation\n",
+        "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
+    ],
+    repaired: &[br#"struct Cursor {
   k: u64;
 }
 
@@ -70,5 +69,4 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#],
-    },
-];
+}];

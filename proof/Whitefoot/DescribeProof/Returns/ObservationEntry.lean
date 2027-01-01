@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Returns.ObservationCuts
 public import Whitefoot.DescribeProof.Returns.ObservationSelectors
+public import Whitefoot.DescribeProof.Returns.ObservationArguments
 
 /-!
 # The declaration cut of an observation after the call
@@ -13,13 +14,13 @@ comparison. The read itself uses the actual frozen argument values.
 @[expose] public section
 
 
-namespace Kernel.DescribeProof.Returns.BodyReturn
+namespace Kernel.DescribeProof.Returns.ObservationCall
 
 open StateProof StateProof.CallWrites ReferentVersions RootsMade CallWriteApart
 
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
   {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-  {prior : List (Machine SourcePt)} (b : BodyReturn R src m prior)
+  {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
   (h : DescribePremises w permits src env start received)
   (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
   (so : DescribedSoFar (R := R) src env start received m prior)
@@ -102,4 +103,4 @@ theorem ordinary_observation {g : SourceFn} {body : Body R.BodyTy}
   · exact .inr ⟨o, e, decl, extra⟩
   exact .inl (agree.at_cut tracked he param cut found (fun dep => (extra dep).elim))
 
-end Kernel.DescribeProof.Returns.BodyReturn
+end Kernel.DescribeProof.Returns.ObservationCall

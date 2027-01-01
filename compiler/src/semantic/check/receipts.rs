@@ -624,8 +624,15 @@ impl Checker<'_, '_> {
                     })
             }
             IdKind::FormalContract => {
-                let contracts = self.types.contracts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                contracts.formal(index).is_some().then_some(Spelling::Numbered)
+                let contracts = self
+                    .types
+                    .contracts
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                contracts
+                    .formal(index)
+                    .is_some()
+                    .then_some(Spelling::Numbered)
             }
             IdKind::DerivedConst
             | IdKind::FunctionReference
@@ -696,10 +703,16 @@ impl<'unit> TypeContext<'unit> {
                 let id = CapturedPlaceId(u32::try_from(position).ok()?);
                 format!("place\n{:?}", self.captured_places.place(id)?)
             }
-            IdKind::Place => format!("place set\n{}", self.places.node_text(PlaceId::from_index(position)?)?),
+            IdKind::Place => format!(
+                "place set\n{}",
+                self.places.node_text(PlaceId::from_index(position)?)?
+            ),
             IdKind::FormalOffset => {
                 let id = FormalOffsetId(u32::try_from(position).ok()?);
-                format!("formal offset\n{:?}", self.captured_places.formal_offset(id)?)
+                format!(
+                    "formal offset\n{:?}",
+                    self.captured_places.formal_offset(id)?
+                )
             }
             _ => return Some(None),
         }))
@@ -714,14 +727,15 @@ impl<'unit> TypeContext<'unit> {
             ty,
             value,
         } = self.checked_constants.get(position)?;
-        Some(format!("constant\n{declaration:?}\n{name:?}\n{declared_type:?}\n{ty:?}\n{value:?}"))
+        Some(format!(
+            "constant\n{declaration:?}\n{name:?}\n{declared_type:?}\n{ty:?}\n{value:?}"
+        ))
     }
     /// The stable spelling of one checked type [FN-2].
     fn receipt_type(&self, ty: CheckedType) -> Option<String> {
         self.stable_type_spelling(ty)
     }
 }
-
 
 #[cfg(test)]
 mod tests {

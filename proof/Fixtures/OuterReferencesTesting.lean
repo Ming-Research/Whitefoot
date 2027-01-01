@@ -1,4 +1,4 @@
-import Fixtures.SiteCertificates
+import Fixtures.CertificatePrograms
 import Fixtures.DerivedSites
 
 /-! # Corner cases of accesses through outer references

@@ -6,14 +6,14 @@ use crate::semantic::check::DeclarationInventory;
 use crate::semantic::check::FunctionContext;
 use std::collections::HashMap;
 
-use crate::syntax::NodeId;
 use crate::Production;
+use crate::syntax::NodeId;
 
 use super::super::super::goal::CheckedRequirement;
-use super::super::super::model::{BindingId, CheckedCallContract, CheckedFunction, FunctionId};
 use super::super::super::kernel::sources::contracts::DeclaredContract;
-use super::supplied::Bound;
+use super::super::super::model::{BindingId, CheckedCallContract, CheckedFunction, FunctionId};
 use super::super::{CheckStop, Checker, FunctionSignature};
+use super::supplied::Bound;
 
 /// The id a formal's contract at one actual is formed under, which no
 /// function of a unit has.
@@ -53,12 +53,20 @@ impl<'unit> Checker<'_, 'unit> {
         normalized.result = actual.result;
         normalized.result_mode = actual.result_mode;
         normalized.result_list = actual.result_list;
-        let (requirements, formed) =
-            self.formed_apart(&normalized, |checker, formal| checker.behavior_contracts(check_context, formal))?;
+        let (requirements, formed) = self.formed_apart(&normalized, |checker, formal| {
+            checker.behavior_contracts(check_context, formal)
+        })?;
         let bound = Bound::of(formal, actual)?;
-        let kept = match self.types.bound_contracts.get(&bound).and_then(|kept| kept.formal) {
+        let kept = match self
+            .types
+            .bound_contracts
+            .get(&bound)
+            .and_then(|kept| kept.formal)
+        {
             Some(kept) => kept,
-            None => self.types.bound_contract(&normalized, actual, node, formed)?,
+            None => self
+                .types
+                .bound_contract(&normalized, actual, node, formed)?,
         };
         Ok(CheckedCallContract {
             formal: Some(kept),
@@ -112,7 +120,10 @@ impl<'unit> Checker<'_, 'unit> {
         if let Some(block) = block {
             let mut bindings = HashMap::new();
             for (ordinal, parameter) in (0..).zip(&signature.parameters) {
-                bindings.insert(parameter.declaration, self.types.parameter_local(parameter, BindingId(ordinal))?);
+                bindings.insert(
+                    parameter.declaration,
+                    self.types.parameter_local(parameter, BindingId(ordinal))?,
+                );
             }
             let context = FunctionContext {
                 check_context: &check_context,
@@ -129,7 +140,10 @@ impl<'unit> Checker<'_, 'unit> {
 
 impl<'unit> DeclarationInventory<'unit> {
     /// `signature`'s declaration with no parameter, clause or body.
-    pub(in crate::semantic::check) fn declared(&self, signature: &FunctionSignature) -> Result<CheckedFunction, CheckStop> {
+    pub(in crate::semantic::check) fn declared(
+        &self,
+        signature: &FunctionSignature,
+    ) -> Result<CheckedFunction, CheckStop> {
         let module = self
             .resolved
             .declaration(signature.declaration)
@@ -141,8 +155,13 @@ impl<'unit> DeclarationInventory<'unit> {
                 .iter()
                 .map(|result| Ok(self.tree.path(result.rtype)?.clone()))
                 .collect::<Result<_, CheckStop>>()?,
-            ..CheckedFunction::declared(signature.id, signature.declaration, module, &signature.name, signature.result)
+            ..CheckedFunction::declared(
+                signature.id,
+                signature.declaration,
+                module,
+                &signature.name,
+                signature.result,
+            )
         })
     }
 }
-

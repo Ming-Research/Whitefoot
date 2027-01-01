@@ -15,11 +15,11 @@ variable {ms : Ledger} {c : Started SiteCode} {m n u : Machine SourcePt} {x : St
   {p : Option (Frame SourcePt)} {f : Frame SourcePt} {fs : Frames} {env : Env}
 
 private theorem children (s : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
-    (es : Launch.Entries SourcePt) (roles : ∀ e ∈ es, c.code.Good e.1 ∧ Wraps f.readAct e.1)
+    (es : Launch.Entries SourcePt) (roles : ∀ e ∈ es, c.code.Good e.1 ∧ Wraps f.readAct e.1 ∧ SavedAt f e.1)
     (m : Machine SourcePt) (i : Nat) (ls : Listed ms f.origin (m.counts f.origin).started es.length) :
     let out := startMembers m s f.origin site cells r i es
     ∃ more, out.1.strands = m.strands ++ more ∧ ∀ z ∈ more,
-      z.starter = s ∧ z.id ∈ out.2 ∧ Fits ms c (some f) z := by
+      z.member = true ∧ z.starter = s ∧ z.id ∈ out.2 ∧ Fits ms c (some f) z := by
   induction es generalizing m i with
   | nil => exact ⟨[], (List.append_nil _).symm, by simp⟩
   | cons e es ih =>
@@ -37,10 +37,10 @@ private theorem children (s : StrandId) (site : Nat) (cells : List Cell) (r : St
     · intro v hv
       rcases List.mem_cons.mp hv with rfl | mem
       · have entry := roles (q,args) List.mem_cons_self
-        exact ⟨rfl, List.mem_cons_self, Stack.child entry.1 entry.2 (List.prefix_append _ _)
+        exact ⟨rfl, rfl, List.mem_cons_self, Stack.child entry.1 entry.2.1 entry.2.2 (List.prefix_append _ _)
           ⟨rfl, ls _ (Nat.le_refl _) (by omega)⟩, True.intro⟩
-      · obtain ⟨eq, inside, fits⟩ := born v mem
-        exact ⟨eq, List.mem_cons_of_mem _ inside, fits⟩
+      · obtain ⟨member, eq, inside, fits⟩ := born v mem
+        exact ⟨member, eq, List.mem_cons_of_mem _ inside, fits⟩
 
 private theorem left (m : Machine SourcePt) (s : StrandId) (ks : List EvKind) (act : ActId) :
     ((m.emit s ks).dropActivation act).strands = m.strands := Machine.emit_strands m s ks
@@ -71,7 +71,7 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
     (by rw [frames]; exact List.mem_cons_self)
   have reserved := reservedGrow home grow
   have mode : ∀ xs, x.mode.Onward (Onward c xs) := fun xs => by rw [run]; trivial
-  have go : ∀ {q : SourcePt}, c.code.Good q → q.memberOf = f.point.memberOf →
+  have go : ∀ {q : SourcePt}, c.code.Good q → SameRole q f.point →
       Onward c (f :: fs) q := by
     intro q at_ eq
     refine ⟨at_, ?_⟩
@@ -94,8 +94,9 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
       refine mv.ok.install mv.look mv.free (fun _ => mv.live) mv.wait wide rfl rfl rfl
         ⟨mv.fits.1, frames.symm ▸ go hk.2 back⟩ ?_
       intro z hz ne
-      obtain ⟨starter, joined, fit⟩ := born z hz
+      obtain ⟨member, starter, joined, fit⟩ := born z hz
       refine ⟨some f, ?_, fit⟩
+      refine ⟨by rw [member]; simp, ?_⟩
       intro _ _
       rw [starter]
       exact ⟨Ne.symm ne, _, f, fs, _, _, _, strand?_setStrand_self _ rfl (append_lookup wide mv.look),
@@ -107,10 +108,14 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
         rw [ReplayEffects.inOrder_frames]
         let g := {f with point := next}
         have new : Stack ms c p (g :: fs) := stack.onward rfl rfl hk.2 back
-        have read : g.readAct = f.readAct := same_read rfl back
+        have read : g.readAct = f.readAct := same_read rfl back.1
         let pre := Launch.incrementSite u f.origin
         obtain ⟨ds, eq, recorded⟩ := StandingFrames.inOrder_members f.origin (u.counts f.origin).sites es 0 pre
-        refine new.children es _ (by rw [read]; exact entries) ?_
+        have saved : ∀ e ∈ es, SavedAt g e.1 := by
+          intro e he w inside
+          obtain ⟨names, eq⟩ := (members e he).2 w inside
+          exact ⟨names, by rw [show g.point.inside = f.point.inside from back.2]; exact eq⟩
+        refine new.children es _ (by rw [read]; exact fun e he => ⟨hk.1 e he, (members e he).1⟩) saved ?_
         exact listed future (before := pre.members) (more := ds)
           ((FrameSample.emit_members _ _ _).trans eq) recorded
   cases ctl with
@@ -144,7 +149,7 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
          refine mv.set ?_ rfl rfl rfl ⟨?_, mode _⟩
          · exact (OwnStep.setCounts_strands _ _ _).trans ((Machine.emit_strands _ _ _).trans same)
          · refine ⟨?_, List.forall_mem_cons.mpr ⟨Tagged.body regular
-             (fun first => (Nat.ne_of_gt positive) first.1), rest.tags⟩⟩
+             (fun first => (Nat.ne_of_gt positive) first.1), rest.tags⟩, Homes.free regular rest.homes⟩
            intro l before ch
            have old := stack.extend l before ch
            exact fresh hk regular old.2.1 old.rest)
@@ -161,7 +166,8 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
     · intro v hv _
       rw [List.mem_singleton.mp hv]
       refine ⟨none, ?_, ?_, True.intro⟩
-      · intro impossible
+      · refine ⟨fun _ => rfl, ?_⟩
+        intro impossible
         cases impossible
       · refine Stack.single (f := { point := entry, act := (child,0), origin := child }) hk.1 regular.1 ?_
         rintro ⟨_, k, mem⟩
@@ -181,7 +187,7 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
     all_goals first
       | (cases h; done)
       | (cases h
-         refine mv.set same rfl rfl rfl ⟨stack.onward rfl rfl good rfl, hk, ?_⟩
+         refine mv.set same rfl rfl rfl ⟨stack.onward rfl rfl good ⟨rfl, rfl⟩, hk, ?_⟩
          intro g rest eq
          cases eq
          exact regular)
@@ -234,7 +240,7 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
           ⟨stack.onward rfl rfl hk regular, hk, ?_⟩
         intro g rest eq
         cases eq
-        rfl
+        exact ⟨rfl, rfl⟩
     · split at h
       · cases h
       · rename_i wrote

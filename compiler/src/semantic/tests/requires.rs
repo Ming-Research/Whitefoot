@@ -60,7 +60,13 @@ fn a_write_through_a_reference_kills_the_value_fact_a_requirement_needs() {
             );
             if changed {
                 super::assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
-                    matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+                    matches!(
+                        kind,
+                        SemanticIssueKind::UndischargedRelation {
+                            place: crate::RelationPlace::Requirement,
+                            ..
+                        }
+                    )
                 });
             } else {
                 with_semantics(source.as_bytes(), |outcome| {
@@ -171,11 +177,14 @@ fn requires_rejects_user_calls() {
         include_bytes!("../../../../tests/conformance/cases/fn8-neg-requires-user-call.wf"),
         SemanticRule::Rel5,
         |kind| {
-            matches!(kind, SemanticIssueKind::RelationNotFormed {
-                place: RelationPlace::Requirement,
-                reason: RelationRefusal::NotAValue,
-                ..
-            })
+            matches!(
+                kind,
+                SemanticIssueKind::RelationNotFormed {
+                    place: RelationPlace::Requirement,
+                    reason: RelationRefusal::NotAValue,
+                    ..
+                }
+            )
         },
     );
 }
@@ -282,11 +291,14 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         SemanticRule::Rel5,
         |kind| {
-            matches!(kind, SemanticIssueKind::RelationNotFormed {
-                place: RelationPlace::Requirement,
-                reason: RelationRefusal::NotAValue,
-                ..
-            })
+            matches!(
+                kind,
+                SemanticIssueKind::RelationNotFormed {
+                    place: RelationPlace::Requirement,
+                    reason: RelationRefusal::NotAValue,
+                    ..
+                }
+            )
         },
     );
 }
@@ -611,7 +623,13 @@ fn below(value: u64) -> result: u64 pure contract {
   return value;
 }
 "#;
-    let flags = |name| judgment(source, name).requirements.iter().map(|goal| goal.discharged).collect::<Vec<_>>();
+    let flags = |name| {
+        judgment(source, name)
+            .requirements
+            .iter()
+            .map(|goal| goal.discharged)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(flags("main"), [true, true, false, false]);
 }
 
@@ -630,7 +648,13 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let flags = |name| judgment(source, name).requirements.iter().map(|goal| goal.discharged).collect::<Vec<_>>();
+    let flags = |name| {
+        judgment(source, name)
+            .requirements
+            .iter()
+            .map(|goal| goal.discharged)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(flags("main"), [true]);
 }
 
@@ -682,7 +706,13 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let flags = |name| judgment(source, name).requirements.iter().map(|goal| goal.discharged).collect::<Vec<_>>();
+    let flags = |name| {
+        judgment(source, name)
+            .requirements
+            .iter()
+            .map(|goal| goal.discharged)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(flags("proxy"), [false]);
     assert_eq!(flags("main"), [true]);
 }
@@ -738,13 +768,16 @@ fn a_requirement_over_a_sum_gives_the_body_only_the_leaves_it_states() {
         ("  requires a + b <= limit;", true),
         (
             "  define sum = a + b;\n  define bound = sum <= limit;\n  define permitted = a <= 16_u64;\n  requires band(bound, permitted);",
-            true),
+            true,
+        ),
         (
             "  define sum = a + b;\n  define overflow = sum > limit;\n  define excluded = a > 16_u64;\n  define either = bor(overflow, excluded);\n  requires bnot(either);",
-            true),
+            true,
+        ),
         (
             "  define sum = a + b;\n  define bound = sum <= limit;\n  define permitted = a <= 16_u64;\n  requires bor(bound, permitted);",
-            false),
+            false,
+        ),
         ("  requires a + b == limit;", true),
     ];
     for (requirement, accepted) in cases {
@@ -860,7 +893,10 @@ fn main() -> status: std::process::ExitStatus pure {{
         assert!(
             matches!(
                 issue.kind(),
-                SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. }
+                SemanticIssueKind::UndischargedRelation {
+                    place: crate::RelationPlace::Requirement,
+                    ..
+                }
             ),
             "the failure is the call's own requirement: {issue:?}"
         );

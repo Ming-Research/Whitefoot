@@ -1,8 +1,7 @@
 module
 
-public import Whitefoot.Float
-public import Whitefoot.Ops
 public import Whitefoot.Relation
+public import Whitefoot.Numeric
 
 /-!
 # Result facts, intervals and corner hulls (OP-17)

@@ -49,7 +49,10 @@ pub(super) fn emit_global_constants(
         let (ty, value, align) = if holds_enum(constant.value()) {
             let mut parts = Parts::default();
             parts.value(program, target, constant.value(), constant.ty(), 0)?;
-            parts.packed(representation_layout(target, program, constant.ty()).map_err(BackendFailure::TargetLayout)?)?
+            parts.packed(
+                representation_layout(target, program, constant.ty())
+                    .map_err(BackendFailure::TargetLayout)?,
+            )?
         } else {
             let ty = llvm_type_with_references(program, constant.ty(), &mut references.types)?;
             let value =
@@ -75,7 +78,9 @@ pub(super) fn emit_global_constants(
 fn holds_enum(value: &IrGlobalValue) -> bool {
     match value {
         IrGlobalValue::Scalar(_) => false,
-        IrGlobalValue::Array(values) | IrGlobalValue::Struct(values) => values.iter().any(holds_enum),
+        IrGlobalValue::Array(values) | IrGlobalValue::Struct(values) => {
+            values.iter().any(holds_enum)
+        }
         IrGlobalValue::Enum { .. } => true,
     }
 }
@@ -97,22 +102,40 @@ impl Parts {
         ty: IrType,
         offset: u64,
     ) -> Result<(), BackendFailure> {
-        let at = |below: u64| offset.checked_add(below).ok_or(BackendFailure::CounterOverflow);
+        let at = |below: u64| {
+            offset
+                .checked_add(below)
+                .ok_or(BackendFailure::CounterOverflow)
+        };
         let parts = match (value, ty) {
             (IrGlobalValue::Scalar(scalar), _) => {
-                let layout = representation_layout(target, program, ty).map_err(BackendFailure::TargetLayout)?;
-                self.scalars.push((offset, layout.size(), llvm_type(program, ty)?, constant_operand(*scalar, ty)?));
+                let layout = representation_layout(target, program, ty)
+                    .map_err(BackendFailure::TargetLayout)?;
+                self.scalars.push((
+                    offset,
+                    layout.size(),
+                    llvm_type(program, ty)?,
+                    constant_operand(*scalar, ty)?,
+                ));
                 return Ok(());
             }
             (IrGlobalValue::Array(elements), IrType::Array { element, length }) => {
-                if u64::try_from(elements.len()).map_err(|_| BackendFailure::CounterOverflow)? != length {
+                if u64::try_from(elements.len()).map_err(|_| BackendFailure::CounterOverflow)?
+                    != length
+                {
                     return Err(BackendFailure::InvalidIr);
                 }
                 let element = program.element(element).ok_or(BackendFailure::InvalidIr)?;
-                let layout = representation_layout(target, program, element).map_err(BackendFailure::TargetLayout)?;
-                let stride = layout.size().checked_next_multiple_of(layout.align()).ok_or(BackendFailure::CounterOverflow)?;
+                let layout = representation_layout(target, program, element)
+                    .map_err(BackendFailure::TargetLayout)?;
+                let stride = layout
+                    .size()
+                    .checked_next_multiple_of(layout.align())
+                    .ok_or(BackendFailure::CounterOverflow)?;
                 for (index, value) in (0_u64..).zip(elements) {
-                    let below = index.checked_mul(stride).ok_or(BackendFailure::CounterOverflow)?;
+                    let below = index
+                        .checked_mul(stride)
+                        .ok_or(BackendFailure::CounterOverflow)?;
                     self.value(program, target, value, element, at(below)?)?;
                 }
                 return Ok(());
@@ -128,7 +151,8 @@ impl Parts {
             (IrGlobalValue::Enum { tag, fields }, IrType::Nominal(id)) => {
                 let nominal = program.nominal(id).ok_or(BackendFailure::InvalidIr)?;
                 let bytes = u64::from(enum_tag_width(nominal)?.div_ceil(8));
-                self.scalars.push((offset, bytes, enum_tag_type(nominal)?, tag.to_string()));
+                self.scalars
+                    .push((offset, bytes, enum_tag_type(nominal)?, tag.to_string()));
                 (fields, representation_variant(target, program, id, *tag))
             }
             _ => return Err(BackendFailure::InvalidIr),
@@ -145,7 +169,10 @@ impl Parts {
 
     /// The packed type and value of these parts over the whole of `layout`,
     /// with its alignment.
-    fn packed(self, layout: TargetAggregateLayout) -> Result<(String, String, Option<u64>), BackendFailure> {
+    fn packed(
+        self,
+        layout: TargetAggregateLayout,
+    ) -> Result<(String, String, Option<u64>), BackendFailure> {
         let (mut types, mut values, mut end) = (Vec::new(), Vec::new(), 0_u64);
         let whole = (layout.size(), 0, String::new(), String::new());
         for (offset, size, ty, value) in self.scalars.into_iter().chain(std::iter::once(whole)) {
@@ -158,9 +185,15 @@ impl Parts {
                 values.push(format!("{ty} {value}"));
                 types.push(ty);
             }
-            end = offset.checked_add(size).ok_or(BackendFailure::CounterOverflow)?;
+            end = offset
+                .checked_add(size)
+                .ok_or(BackendFailure::CounterOverflow)?;
         }
-        Ok((format!("<{{ {} }}>", types.join(", ")), format!("<{{ {} }}>", values.join(", ")), Some(layout.align())))
+        Ok((
+            format!("<{{ {} }}>", types.join(", ")),
+            format!("<{{ {} }}>", values.join(", ")),
+            Some(layout.align()),
+        ))
     }
 }
 

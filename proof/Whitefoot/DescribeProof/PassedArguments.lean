@@ -1,6 +1,7 @@
 module
 
-public import Whitefoot.DescribeStatements
+public import Whitefoot.Boundary
+public import Whitefoot.Realize
 
 /-!
 # The references a call passes are those its node names (part L8)

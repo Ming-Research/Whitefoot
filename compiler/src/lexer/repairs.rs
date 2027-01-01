@@ -1,13 +1,9 @@
 //! Repairs selected by a rejected lexical spelling, without changing its owner or span.
 
-use crate::diagnostic_repairs::{DISJUNCTION_FIX, lowercase_name};
 use crate::SourceIssueKind;
+use crate::diagnostic_repairs::{DISJUNCTION_FIX, lowercase_name};
 
-pub(crate) fn raw_fix(
-    bytes: &[u8],
-    start: usize,
-    kind: SourceIssueKind,
-) -> Option<String> {
+pub(crate) fn raw_fix(bytes: &[u8], start: usize, kind: SourceIssueKind) -> Option<String> {
     if kind != SourceIssueKind::UnexpectedByte {
         return None;
     }

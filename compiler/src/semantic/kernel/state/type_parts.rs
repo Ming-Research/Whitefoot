@@ -14,7 +14,9 @@ use super::types::Types;
 use super::values::{Path, Step, ValueId};
 use super::{State, StateFailure};
 use crate::ir::IrBlockId;
-use crate::semantic::model::{CheckedMeasure, CheckedNominalKind, CheckedType, MeasureCell, NominalId};
+use crate::semantic::model::{
+    CheckedMeasure, CheckedNominalKind, CheckedType, MeasureCell, NominalId,
+};
 
 /// How many of the integers and measures of a joined value's type a join
 /// bounds [STATE-4].
@@ -42,7 +44,10 @@ pub(crate) fn steps_below(types: Types<'_>, ty: CheckedType, entered: bool) -> V
         Some(CheckedNominalKind::Enum { variants }) if !entered => {
             for variant in variants {
                 let fields = (0_u32..).zip(&variant.fields);
-                steps.extend(fields.map(|(field, _)| Step::Payload { variant: variant.tag, field }));
+                steps.extend(fields.map(|(field, _)| Step::Payload {
+                    variant: variant.tag,
+                    field,
+                }));
             }
         }
         Some(CheckedNominalKind::Box { .. }) => steps.push(Step::Deref),
@@ -62,7 +67,9 @@ pub(crate) fn steps_below(types: Types<'_>, ty: CheckedType, entered: bool) -> V
 /// The type one of [`steps_below`]'s steps, no measure, leads to.
 pub(crate) fn type_below(types: Types<'_>, ty: CheckedType, step: &Step) -> Option<CheckedType> {
     match (types.nominal(ty)?, step) {
-        (CheckedNominalKind::Struct { fields }, Step::Field(field)) => Some(fields.get(*field as usize)?.ty),
+        (CheckedNominalKind::Struct { fields }, Step::Field(field)) => {
+            Some(fields.get(*field as usize)?.ty)
+        }
         (CheckedNominalKind::Enum { variants }, Step::Payload { variant, field }) => {
             let held = variants.iter().find(|held| held.tag == *variant)?;
             Some(held.fields.get(*field as usize)?.ty)
@@ -117,7 +124,9 @@ impl PartCounts {
         self.under.push(key);
         let mut count = 0;
         for step in steps_below(types, ty, entered) {
-            count = self.ceiling.min(count + self.count_at(types, ty, &step, entered));
+            count = self
+                .ceiling
+                .min(count + self.count_at(types, ty, &step, entered));
         }
         self.under.pop();
         self.counts.insert(key, count);
@@ -128,15 +137,26 @@ impl PartCounts {
     fn count_at(&mut self, types: Types<'_>, ty: CheckedType, step: &Step, entered: bool) -> usize {
         match step {
             Step::Measure(_) => 1,
-            _ => type_below(types, ty, step)
-                .map_or(0, |below| self.count(types, below, entered || matches!(step, Step::Payload { .. }))),
+            _ => type_below(types, ty, step).map_or(0, |below| {
+                self.count(
+                    types,
+                    below,
+                    entered || matches!(step, Step::Payload { .. }),
+                )
+            }),
         }
     }
 
     /// The steps below a value of `ty` that lead to an integer or a measure
     /// a join bounds, each with the place of the first at or below it, where
     /// `first` is that of the first below the value.
-    pub(crate) fn within(&mut self, types: Types<'_>, ty: CheckedType, entered: bool, first: usize) -> Vec<(Step, usize)> {
+    pub(crate) fn within(
+        &mut self,
+        types: Types<'_>,
+        ty: CheckedType,
+        entered: bool,
+        first: usize,
+    ) -> Vec<(Step, usize)> {
         #[cfg(test)]
         {
             self.visited += 1;
@@ -159,7 +179,13 @@ impl PartCounts {
     /// How many integers and measures of `ty` come before what `path` leads
     /// to, and whether a payload is entered above or on it; `None` where the
     /// path is none a part has.
-    fn before(&mut self, types: Types<'_>, ty: CheckedType, path: &[Step], mut entered: bool) -> Option<(usize, bool)> {
+    fn before(
+        &mut self,
+        types: Types<'_>,
+        ty: CheckedType,
+        path: &[Step],
+        mut entered: bool,
+    ) -> Option<(usize, bool)> {
         let mut at = Some(ty);
         let mut place = 0_usize;
         for step in path {
@@ -178,7 +204,8 @@ impl PartCounts {
     /// Whether a join bounds what `path` leads to below a joined value of
     /// `ty`.
     pub(crate) fn bounds(&mut self, types: Types<'_>, ty: CheckedType, path: &[Step]) -> bool {
-        self.before(types, ty, path, false).is_some_and(|(place, _)| place < self.ceiling)
+        self.before(types, ty, path, false)
+            .is_some_and(|(place, _)| place < self.ceiling)
     }
 }
 
@@ -199,7 +226,10 @@ impl State<'_> {
     /// join bounds [STATE-4]; `None` for any other value. The path is found
     /// from what the state kept as it formed the value, since a type may have
     /// exponentially many.
-    pub(crate) fn past_bounded_parts(&mut self, value: ValueId) -> Result<Option<String>, StateFailure> {
+    pub(crate) fn past_bounded_parts(
+        &mut self,
+        value: ValueId,
+    ) -> Result<Option<String>, StateFailure> {
         let Some(join) = self.join_of(value) else {
             return Ok(None);
         };
@@ -265,7 +295,12 @@ impl State<'_> {
                 continue;
             };
             if let Some((place, entered)) = self.part_counts.before(types, ty, &path, false) {
-                found.push(Within { place, entered, ty, path });
+                found.push(Within {
+                    place,
+                    entered,
+                    ty,
+                    path,
+                });
             }
         }
         let above = self
@@ -281,7 +316,9 @@ impl State<'_> {
             let Some(ty) = self.type_of(above) else {
                 continue;
             };
-            if let Some((before, entered)) = self.part_counts.before(types, ty, &path, whole.entered) {
+            if let Some((before, entered)) =
+                self.part_counts.before(types, ty, &path, whole.entered)
+            {
                 let mut full = whole.path;
                 full.extend(path);
                 found.push(Within {
@@ -311,10 +348,18 @@ impl State<'_> {
                 (Some(CheckedNominalKind::Struct { fields }), Step::Field(field)) => {
                     fields.get(*field as usize).map(|field| field.name.clone())
                 }
-                (Some(CheckedNominalKind::Enum { variants }), Step::Payload { variant, field }) => variants
-                    .iter()
-                    .find(|held| held.tag == *variant)
-                    .and_then(|held| Some(format!("{}.{}", held.name, held.fields.get(*field as usize)?.name))),
+                (Some(CheckedNominalKind::Enum { variants }), Step::Payload { variant, field }) => {
+                    variants
+                        .iter()
+                        .find(|held| held.tag == *variant)
+                        .and_then(|held| {
+                            Some(format!(
+                                "{}.{}",
+                                held.name,
+                                held.fields.get(*field as usize)?.name
+                            ))
+                        })
+                }
                 (_, Step::Deref) => Some("inner".to_owned()),
                 (_, Step::Measure(measure)) => Some(measure.spelling().to_owned()),
                 _ => None,
@@ -333,7 +378,9 @@ mod tests {
     use crate::semantic::kernel::state::Types;
     use crate::semantic::kernel::state::types::Named;
     use crate::semantic::kernel::state::values::Step;
-    use crate::semantic::model::{CheckedField, CheckedNominal, CheckedNominalKind, CheckedType, IntegerType, NominalId};
+    use crate::semantic::model::{
+        CheckedField, CheckedNominal, CheckedNominalKind, CheckedType, IntegerType, NominalId,
+    };
 
     /// `depth` struct declarations, the first of two integers and each other
     /// of two of the one before.
@@ -391,7 +438,9 @@ mod tests {
                     continue;
                 }
                 for (step, place) in counts.within(types, ty, false, first).into_iter().rev() {
-                    let below = types.step(Named::Value(ty), &step, |_| None).expect("a field");
+                    let below = types
+                        .step(Named::Value(ty), &step, |_| None)
+                        .expect("a field");
                     let mut path: Vec<Step> = path.clone();
                     path.push(step);
                     pending.push((below.ty().expect("a value"), place, path));
@@ -405,6 +454,9 @@ mod tests {
             assert!(!counts.bounds(types, top, &past));
             paths + counts.visited
         });
-        assert!(visited[1] <= 5 * visited[0], "types and paths visited: {visited:?}");
+        assert!(
+            visited[1] <= 5 * visited[0],
+            "types and paths visited: {visited:?}"
+        );
     }
 }

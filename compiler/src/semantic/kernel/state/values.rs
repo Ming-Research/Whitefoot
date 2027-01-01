@@ -3,13 +3,15 @@
 
 use std::collections::HashMap;
 
+use super::super::number::Num;
 use super::StateFailure;
 use super::types::Named;
+use crate::DeclarationId;
 use crate::IrOperation;
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
-use crate::DeclarationId;
-use super::super::number::Num;
-use crate::semantic::model::{CheckedConstantId, CheckedMeasure, CheckedType, DerivedConstId, NominalId};
+use crate::semantic::model::{
+    CheckedConstantId, CheckedMeasure, CheckedType, DerivedConstId, NominalId,
+};
 use crate::semantic::places::WindowPart;
 
 /// One state value of one function's state.
@@ -26,7 +28,10 @@ impl ValueId {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Step {
     Field(u32),
-    Payload { variant: u32, field: u32 },
+    Payload {
+        variant: u32,
+        field: u32,
+    },
     /// `Box` content.
     Deref,
     /// An element at an integer offset.
@@ -40,7 +45,10 @@ pub(crate) enum Step {
     /// which may share entries at any two positions [REF-1, OWN-7].
     Entries(ValueId),
     Page(ValueId),
-    Range { start: ValueId, end: ValueId },
+    Range {
+        start: ValueId,
+        end: ValueId,
+    },
     /// Every element of a `Segments` run.
     All,
     Measure(CheckedMeasure),
@@ -64,12 +72,21 @@ impl Step {
     /// The values the step names.
     pub(crate) fn values(&self) -> Vec<ValueId> {
         match *self {
-            Self::Index(value) | Self::Key(value) | Self::Entries(value) | Self::Page(value) | Self::Tail(value) => {
+            Self::Index(value)
+            | Self::Key(value)
+            | Self::Entries(value)
+            | Self::Page(value)
+            | Self::Tail(value) => {
                 vec![value]
             }
             Self::Range { start, end } => vec![start, end],
             Self::Part { length, .. } => length.into_iter().collect(),
-            Self::Field(_) | Self::Payload { .. } | Self::Deref | Self::All | Self::Measure(_) | Self::Tag => Vec::new(),
+            Self::Field(_)
+            | Self::Payload { .. }
+            | Self::Deref
+            | Self::All
+            | Self::Measure(_)
+            | Self::Tag => Vec::new(),
         }
     }
 }
@@ -189,15 +206,28 @@ pub(crate) enum Unread {
     Place(Reading),
     /// The part at `below` of the element a storage row takes from the
     /// window read.
-    Element { window: Reading, taken: Taken, below: Path },
+    Element {
+        window: Reading,
+        taken: Taken,
+        below: Path,
+    },
     /// What a content holds at a path.
-    Leaf { content: IrValueId, path: Path },
+    Leaf {
+        content: IrValueId,
+        path: Path,
+    },
     /// The part of a joined or conditional value at a path, or of a join
     /// that stopped: every arm of it at that path.
-    Below { value: ValueId, path: Path },
+    Below {
+        value: ValueId,
+        path: Path,
+    },
     /// What a join gives whose inputs are named `arms`, numbered as
     /// `Graph::arms` orders the join's arms (`unread`).
-    Joined { join: IrBlockId, arms: Vec<ValueId> },
+    Joined {
+        join: IrBlockId,
+        arms: Vec<ValueId>,
+    },
 }
 
 impl Unread {
@@ -246,7 +276,10 @@ pub(crate) enum Node {
     /// One iteration's part of the place the reference whose loop-header
     /// content is `content` names. A problem over two iterations reads one
     /// per iteration, and never as what the loop was entered with.
-    Target { content: IrValueId, part: TargetPart },
+    Target {
+        content: IrValueId,
+        part: TargetPart,
+    },
     /// A value only its type describes, at a path of a content.
     Fresh { content: IrValueId, path: Path },
     /// A path below a value that is not a place.
@@ -283,7 +316,10 @@ pub(crate) enum Node {
     /// bounds it. [`super::State::sum`] alone builds one: its terms are
     /// sorted, none is a sum or an integer constant, and a sum that is one
     /// value or one constant is that value.
-    Sum { terms: Vec<(ValueId, Num)>, constant: Num },
+    Sum {
+        terms: Vec<(ValueId, Num)>,
+        constant: Num,
+    },
     /// An integer constant a storage row's Result value cell names.
     Constant(i128),
     /// The product of two or more values, one of them a constant expression
@@ -354,7 +390,13 @@ impl Values {
         &self.nodes[id.index()]
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "the state's validation, which only tests run, walks every node"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the state's validation, which only tests run, walks every node"
+        )
+    )]
     pub(super) fn nodes(&self) -> &[Node] {
         &self.nodes
     }

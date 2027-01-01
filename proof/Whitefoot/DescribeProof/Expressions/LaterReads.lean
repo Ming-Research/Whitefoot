@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.FoundReads
 public import Whitefoot.DescribeProof.Expressions.StaysFound
 public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.Forms.Held
 
 /-!
 # A read at a place found before other reads (part L8, #2181)
@@ -187,8 +188,8 @@ theorem found_later (laws : StateLaws (R.setting src)) (well : st0.WellFormed = 
   have is_ := is_ v holds' before
   refine ⟨is_later later is_, fun there => reads_later later is_ there
     fun ref h t ty root through holders valid content type refers _ => ?_⟩
-  exact (selects s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs way.stands st0
-    (done ++ mid ++ [act] ++ after) (done ++ mid) ([act] ++ after) listed way.state (List.append_assoc _ _ _) b out
+  exact (selects s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs along.stands st0
+    (done ++ mid ++ [act] ++ after) (done ++ mid) ([act] ++ after) listed along.state (List.append_assoc _ _ _) b out
     way.taken w holds covers).1 ref h t ty content type refers (known root ref through)
       (.held _ _ _ _ _ valid holders)
 

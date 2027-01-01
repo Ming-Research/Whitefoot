@@ -1,9 +1,9 @@
 module
 
-public import Whitefoot.DescribeStatements
 public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.FactsStep
 public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.DescribeStatements.Common
 
 /-!
 # Runs that read an execution, and the executions before it (part L8)
@@ -47,6 +47,18 @@ theorem traced_run {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {
   | later m ms p a inputs _ ih => exact ih
   | settles m prior f a inputs _ _ _ keeps _ took ih =>
     exact .others _ a _ inputs ih keeps.1 keeps.2.1 took keeps.2.2
+
+/-- The last row may contribute a return and a step without adding a
+machine to the execution. Both are transfers of the same run. -/
+theorem exit_run {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId}
+    {f : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt} {p : SPt}
+    {last : ArrivalAt (R.setting src)} {out : SValuation → Prop}
+    (exit : R.ExitTrace src m prior s f rs atEnd p last out) : R.Run src p last out := by
+  rcases exit with traced | direct
+  · exact traced_run traced
+  obtain ⟨_, _, _, _, _, _, _, _, q, _, _, _, _, _, _, _, _, traced, _, _, _, _, _, back,
+    acts, state, into, at_, taken⟩ := direct
+  exact SymRun.step q p acts state _ _ _ _ into at_ (return_run (traced_run traced) back) taken
 
 /-! ## The stretch of a run since a visit -/
 
@@ -105,6 +117,12 @@ theorem traced_later {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.se
   | [] => h
   | m :: more => .later m (more ++ ms) p a inputs (traced_later h more)
 
+theorem walked_later {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)}
+    {inputs : SValuation → Prop} {ms : List (Machine SourcePt)} (h : R.Walked src s act ms p a inputs) :
+    ∀ more : List (Machine SourcePt), R.Walked src s act (more ++ ms) p a inputs
+  | [] => h
+  | m :: more => .later m (more ++ ms) p a inputs (walked_later h more)
+
 /-! ## No permission taken before -/
 
 /-- An execution up to a machine took no group's permission where it took none
@@ -120,7 +138,7 @@ theorem noneTaken_before {m m0 : Machine SourcePt} {before : List (Machine Sourc
 
 section Records
 
-variable {P : Type} [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P}
+variable {P : Type} [BEq P] [PointReading P] {joinOf : JoinMap P} {preds : P → List P}
   {opens : P → List (String × String)}
 
 theorem recordsAfter_append : ∀ (rest more : List (Machine P)) (w : ArrivalState P) (m : Machine P) (i : Nat),

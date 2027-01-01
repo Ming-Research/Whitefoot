@@ -2,8 +2,8 @@
 mod repairs;
 
 use crate::diagnostic_repairs::{
-    CONTRACT_OPERAND_FIX, FLAT_OPERATION_FIX, FORM3_IDENT_FIX,
-    FORM3_LABEL_FIX, FORM3_TYPEID_FIX, GRAM2_CONTRACT_ORDER_FIX, GRAM9_BODY_FIX,
+    CONTRACT_OPERAND_FIX, FLAT_OPERATION_FIX, FORM3_IDENT_FIX, FORM3_LABEL_FIX, FORM3_TYPEID_FIX,
+    GRAM2_CONTRACT_ORDER_FIX, GRAM9_BODY_FIX,
 };
 use crate::lexer::TokenKind;
 use crate::syntax::grammar::{
@@ -205,8 +205,11 @@ fn contextual_row(
     };
     let length = if suffix[1].is_some() { 2 } else { 1 };
     let repeated = (row.arm() == 0
-        && matches!(decision.kind(), DecisionKind::Repeat0 | DecisionKind::Repeat1))
-        .then_some(Continuation::Repeat(decision.node()));
+        && matches!(
+            decision.kind(),
+            DecisionKind::Repeat0 | DecisionKind::Repeat1
+        ))
+    .then_some(Continuation::Repeat(decision.node()));
     let mut positions = [true, false];
     for task in repeated.into_iter().chain(continuation) {
         let mut next = [false; 2];
@@ -216,9 +219,9 @@ fn contextual_row(
             }
             if let Continuation::Terminal(terminal) = task {
                 work.spend(1).map_err(DiagnosticResult::Resource)?;
-                if suffix[consumed].is_some_and(|atom| {
-                    atom.predicate() == LookaheadPredicate::Terminal(terminal)
-                }) {
+                if suffix[consumed]
+                    .is_some_and(|atom| atom.predicate() == LookaheadPredicate::Terminal(terminal))
+                {
                     if consumed + 1 == length {
                         return Ok(true);
                     }
@@ -408,10 +411,7 @@ fn dotted_override(
 /// GRAM-9 does not require a repair [DIAG-1]. A clause cannot introduce a
 /// local definition, and lifting its expressions can lose result/payload/range
 /// scope or facts from earlier requirements. Offer no unverified hoist there.
-fn atom_repair(
-    context: ProbeContext,
-    nested_infix: bool,
-) -> Option<&'static str> {
+fn atom_repair(context: ProbeContext, nested_infix: bool) -> Option<&'static str> {
     if context.in_contract_define {
         Some(CONTRACT_OPERAND_FIX)
     } else if context.in_contract {
@@ -591,10 +591,7 @@ fn forbidden_atom_override(
 /// derives has consumed a qualified path that no `(` or `::` continues, so
 /// the path names no callee and the rejection cites [MOD-5] at the complete
 /// path, expecting the call continuation `::` or `(`.
-fn qualified_value_override(
-    context: ProbeContext,
-    cursor: usize,
-) -> Option<SyntaxIssue> {
+fn qualified_value_override(context: ProbeContext, cursor: usize) -> Option<SyntaxIssue> {
     let site = context.qualified_value?;
     if !site.applies_at(cursor) {
         return None;
@@ -1181,7 +1178,10 @@ fn descend_or_issue(
         };
         // Retain the enclosing arm's pending work as diagnostic continuation,
         // but never execute past the selected arm after its failed frontier.
-        if matches!(decision.kind(), DecisionKind::Repeat0 | DecisionKind::Repeat1) {
+        if matches!(
+            decision.kind(),
+            DecisionKind::Repeat0 | DecisionKind::Repeat1
+        ) {
             push_probe(
                 tasks,
                 ProbeTask::Continue(decision.node(), context),
@@ -1189,8 +1189,7 @@ fn descend_or_issue(
             )
             .map_err(DiagnosticResult::Resource)?;
         }
-        push_probe(tasks, ProbeTask::Boundary, site.limits)
-            .map_err(DiagnosticResult::Resource)?;
+        push_probe(tasks, ProbeTask::Boundary, site.limits).map_err(DiagnosticResult::Resource)?;
         push_probe(tasks, ProbeTask::Execute(node, context), site.limits)
             .map_err(DiagnosticResult::Resource)?;
         return Ok(None);
@@ -1572,8 +1571,11 @@ fn diagnose_decision_inner(
             Err(failure) => return DiagnosticResult::Compiler(failure),
         };
         let repeated = (arm == 0
-            && matches!(decision.kind(), DecisionKind::Repeat0 | DecisionKind::Repeat1))
-            .then_some(Continuation::Repeat(decision.node()));
+            && matches!(
+                decision.kind(),
+                DecisionKind::Repeat0 | DecisionKind::Repeat1
+            ))
+        .then_some(Continuation::Repeat(decision.node()));
         return probe(
             initial,
             context,

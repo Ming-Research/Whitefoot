@@ -133,9 +133,16 @@ fn said(left: &[Step], right: &[Step], numbers: &[[usize; INDICES]]) -> Said {
     let every = |holds: &dyn Fn(&[usize; INDICES]) -> bool| numbers.iter().all(holds);
     let one_of = |ways: &[(usize, bool, usize)]| {
         let holds = |numbers: &[usize; INDICES], (one, strict, other): (usize, bool, usize)| {
-            if strict { numbers[one] < numbers[other] } else { numbers[one] <= numbers[other] }
+            if strict {
+                numbers[one] < numbers[other]
+            } else {
+                numbers[one] <= numbers[other]
+            }
         };
-        if ways.iter().any(|way| every(&|numbers| holds(numbers, *way))) {
+        if ways
+            .iter()
+            .any(|way| every(&|numbers| holds(numbers, *way)))
+        {
             Said::Apart
         } else if every(&|numbers| ways.iter().any(|way| holds(numbers, *way))) {
             Said::Either
@@ -151,11 +158,17 @@ fn said(left: &[Step], right: &[Step], numbers: &[[usize; INDICES]]) -> Said {
                     return Said::Apart;
                 }
             }
-            (Step::Index(at), Step::Range(start, end)) | (Step::Range(start, end), Step::Index(at)) => {
+            (Step::Index(at), Step::Range(start, end))
+            | (Step::Range(start, end), Step::Index(at)) => {
                 return one_of(&[(at, true, start), (end, false, at), (end, false, start)]);
             }
             (Step::Range(start, end), Step::Range(low, high)) => {
-                return one_of(&[(end, false, low), (high, false, start), (end, false, start), (high, false, low)]);
+                return one_of(&[
+                    (end, false, low),
+                    (high, false, start),
+                    (end, false, start),
+                    (high, false, low),
+                ]);
             }
             _ => unreachable!("the places are of one tree"),
         }
@@ -227,11 +240,18 @@ fn program(random: &mut Random, reference: bool) -> Option<Program> {
     }
     let numbers = admitted(&orders);
     let held = [Held::Cell, Held::Run, Held::Value, Held::Row];
-    let [one, other] = [held[random.below(4)], held[random.below(if reference { 1 } else { 3 })]];
+    let [one, other] = [
+        held[random.below(4)],
+        held[random.below(if reference { 1 } else { 3 })],
+    ];
     if numbers.is_empty() || ranges.is_empty() {
         return None;
     }
-    let mut places = |held| (0..1 + random.below(5) / 3).map(|_| place(random, held, &ranges)).collect::<Vec<_>>();
+    let mut places = |held| {
+        (0..1 + random.below(5) / 3)
+            .map(|_| place(random, held, &ranges))
+            .collect::<Vec<_>>()
+    };
     let (first, second) = (places(one), places(other));
 
     // [REF-2] a write of a cell ends no reference to a cell, to a run of them
@@ -277,7 +297,11 @@ fn program(random: &mut Random, reference: bool) -> Option<Program> {
             let _ = if number == 0 {
                 writeln!(source, "  let {name} = {};", spelled(place))
             } else {
-                writeln!(source, "  if {name}{number} {{\n    set {name} = {};\n  }}", spelled(place))
+                writeln!(
+                    source,
+                    "  if {name}{number} {{\n    set {name} = {};\n  }}",
+                    spelled(place)
+                )
             };
         }
     }
@@ -291,7 +315,11 @@ fn program(random: &mut Random, reference: bool) -> Option<Program> {
     source.push_str(MAIN);
     Some(Program {
         source,
-        kind: if reference { "ReferencePreservation" } else { "CallSeparation" },
+        kind: if reference {
+            "ReferencePreservation"
+        } else {
+            "CallSeparation"
+        },
         said: worst,
     })
 }
@@ -312,7 +340,10 @@ fn judged(random: &mut Random, reference: bool, wanted: usize) -> ([usize; 2], V
     let mut tried = 0;
     while told[0] + told[1] < wanted {
         tried += 1;
-        assert!(tried < 40 * wanted, "{told:?} of {wanted} programs leave a question");
+        assert!(
+            tried < 40 * wanted,
+            "{told:?} of {wanted} programs leave a question"
+        );
         let Some(program) = program(random, reference) else {
             continue;
         };
@@ -322,7 +353,10 @@ fn judged(random: &mut Random, reference: bool, wanted: usize) -> ([usize; 2], V
         if answers.is_empty() {
             let refused = refusal.is_some();
             if program.said != Said::Either && refused != (program.said == Said::Overlap) {
-                wrong.push(format!("{:?}, and no question is left: {refusal:?}\n{}", program.said, program.source));
+                wrong.push(format!(
+                    "{:?}, and no question is left: {refusal:?}\n{}",
+                    program.said, program.source
+                ));
             }
             continue;
         }
@@ -334,7 +368,10 @@ fn judged(random: &mut Random, reference: bool, wanted: usize) -> ([usize; 2], V
             Said::Overlap => !proved && !answers.contains(&None),
         };
         if !right {
-            wrong.push(format!("{:?}, answered {answers:?}: {refusal:?}\n{}", program.said, program.source));
+            wrong.push(format!(
+                "{:?}, answered {answers:?}: {refusal:?}\n{}",
+                program.said, program.source
+            ));
         }
     }
     (told, wrong)
@@ -345,7 +382,15 @@ fn random_places_are_apart_where_every_assignment_of_their_indices_says_so() {
     let mut random = Random(1826);
     for (reference, wanted) in [(false, 24), (true, 16)] {
         let (told, wrong) = judged(&mut random, reference, wanted);
-        assert!(wrong.is_empty(), "{} programs of {told:?}:\n{}", wrong.len(), wrong.join("\n"));
-        assert!(told[1] >= wanted / 5, "{told:?} not proved and proved is one-sided");
+        assert!(
+            wrong.is_empty(),
+            "{} programs of {told:?}:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
+        assert!(
+            told[1] >= wanted / 5,
+            "{told:?} not proved and proved is one-sided"
+        );
     }
 }

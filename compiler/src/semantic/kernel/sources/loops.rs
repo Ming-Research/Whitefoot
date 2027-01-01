@@ -7,7 +7,8 @@ use super::derivation::Derivation;
 use super::operations::{relation, sum};
 use super::{Goal, Walk};
 use crate::ir::{
-    IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrOperation, IrRegionKind, IrTerminator,
+    IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrOperation, IrRegionKind,
+    IrTerminator,
 };
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::facts::Fact;
@@ -16,7 +17,11 @@ use crate::semantic::kernel::state::{Point, State, StateFailure};
 /// The binder facts at the header `block`, where it is a counted loop's: its
 /// test is the `<` of the binder's read and the upper endpoint, in the
 /// loop's region, and one edge enters it.
-pub(crate) fn header(state: &mut State<'_>, derivation: &mut dyn Derivation, block: usize) -> Result<(), StateFailure> {
+pub(crate) fn header(
+    state: &mut State<'_>,
+    derivation: &mut dyn Derivation,
+    block: usize,
+) -> Result<(), StateFailure> {
     let form = state.form();
     let Some(ir) = form.blocks.get(block) else {
         return Ok(());
@@ -24,22 +29,27 @@ pub(crate) fn header(state: &mut State<'_>, derivation: &mut dyn Derivation, blo
     let IrTerminator::Match { scrutinee, .. } = &ir.terminator else {
         return Ok(());
     };
-    let Some((test, current, upper)) = ir.instructions.iter().enumerate().find_map(|(index, instruction)| match instruction {
-        IrInstruction::Define {
-            result,
-            operation:
-                IrOperation::Integer {
-                    operation: IrIntegerOperation::Less,
-                    arguments,
+    let Some((test, current, upper)) =
+        ir.instructions
+            .iter()
+            .enumerate()
+            .find_map(|(index, instruction)| match instruction {
+                IrInstruction::Define {
+                    result,
+                    operation:
+                        IrOperation::Integer {
+                            operation: IrIntegerOperation::Less,
+                            arguments,
+                            ..
+                        },
                     ..
+                } if result == scrutinee => match arguments.as_slice() {
+                    [current, upper] => Some((index, *current, *upper)),
+                    _ => None,
                 },
-            ..
-        } if result == scrutinee => match arguments.as_slice() {
-            [current, upper] => Some((index, *current, *upper)),
-            _ => None,
-        },
-        _ => None,
-    }) else {
+                _ => None,
+            })
+    else {
         return Ok(());
     };
     let counted = ir
@@ -50,12 +60,19 @@ pub(crate) fn header(state: &mut State<'_>, derivation: &mut dyn Derivation, blo
     if !counted {
         return Ok(());
     }
-    let Some((read, place)) = ir.instructions.iter().enumerate().find_map(|(index, instruction)| match instruction {
-        IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) if *result == current => {
-            Some((index, *place))
-        }
-        _ => None,
-    }) else {
+    let Some((read, place)) =
+        ir.instructions
+            .iter()
+            .enumerate()
+            .find_map(|(index, instruction)| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. })
+                    if *result == current =>
+                {
+                    Some((index, *place))
+                }
+                _ => None,
+            })
+    else {
         return Ok(());
     };
     let Some(id) = crate::ir::IrBlockId::from_index(block) else {
@@ -81,13 +98,25 @@ pub(crate) fn header(state: &mut State<'_>, derivation: &mut dyn Derivation, blo
         index: read + 1,
     };
     let mut facts = Vec::new();
-    facts.push(Fact::Relation(relation(&sum(&[(lower, 1)], 0), Written::LessEqual, &sum(&[(binder, 1)], 0))));
-    let ordered = relation(&sum(&[(lower, 1)], 0), Written::LessEqual, &sum(&[(upper, 1)], 0));
+    facts.push(Fact::Relation(relation(
+        &sum(&[(lower, 1)], 0),
+        Written::LessEqual,
+        &sum(&[(binder, 1)], 0),
+    )));
+    let ordered = relation(
+        &sum(&[(lower, 1)], 0),
+        Written::LessEqual,
+        &sum(&[(upper, 1)], 0),
+    );
     if derivation
         .judge(state, entry, &Goal::relation(ordered))?
         .is_some_and(|judged| judged.outcome == Outcome::Proved)
     {
-        facts.push(Fact::Relation(relation(&sum(&[(binder, 1)], 0), Written::LessEqual, &sum(&[(upper, 1)], 0))));
+        facts.push(Fact::Relation(relation(
+            &sum(&[(binder, 1)], 0),
+            Written::LessEqual,
+            &sum(&[(upper, 1)], 0),
+        )));
     }
     Walk::publish(state, at, facts);
     Ok(())

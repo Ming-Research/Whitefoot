@@ -5,9 +5,10 @@ public import Whitefoot.OwnProofs.ExitFacts
 public import Whitefoot.OwnProofs.HostCalls
 public import Whitefoot.OwnProofs.RowNext
 public import Whitefoot.OwnProofs.RowPrefixBindings
-public import Whitefoot.OwnProofs.RowPrefixReferences
 public import Whitefoot.OwnProofs.Strands
 public import Whitefoot.Reachability
+public import Whitefoot.OwnProofs.ExitExclusive
+public import Whitefoot.OwnProofs.RowSnapshots
 
 /-!
 # Stack order for the waiting frames of block F
@@ -854,6 +855,29 @@ theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
   | none => rfl
   | some ts => simp [hc, ht] at check
 
+/-- What a running row installs, in a source body and in a library body: the
+values its claims read have no targets, and a reference it records goes to a
+binding of its own activation. -/
+theorem row_installs {C : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
+    {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (hreal : R.RealizesOn on over) (run : R.Running m s st f)
+    (res : R.result m st f = .ok store evs ctl) (here : R.At m → on m := by realized_here) :
+    (∀ acc w, RowEvent.access acc (some w) ∈ evs → acc.claim = true → w.targets = none) ∧
+      ∀ r ts base, RowEvent.refBind r ts base ∈ evs → ∃ x, r = .binding f.act x := by
+  rcases running_cases hreal run here with ⟨_, _, _, hz⟩ | library
+  · unfold Realized.result at res
+    rw [res] at hz
+    obtain ⟨_, _, _, _, acts, leaves⟩ := stepRealizes_ok hz
+    refine ⟨claims_plain acts, fun r ts base mem => ?_⟩
+    have recs := (stepLeaves_parts leaves).refBindsMatch
+    simp only [refBindsMatch, Bool.and_eq_true] at recs
+    rcases matchRefRecords_origin recs.2 mem with ⟨_, _, eq, _⟩ | extra
+    · exact ⟨_, eq⟩
+    obtain ⟨_, _, _, _, eq⟩ := atomicBindMatches_root extra
+    exact ⟨_, eq⟩
+  · exact ⟨library.claims res, fun _ _ _ mem => (library.noBinds res mem).elim⟩
+
 /-- The control of an atomic statement's beginning holds the object whose
 state each binding of the statement refers to. -/
 private theorem begun_state {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
@@ -1043,7 +1067,23 @@ private theorem rowRecords [Named] [Code C P] {R : SeqRun C P Ty} {m : Machine P
     Refs R.order old t ∧ ∀ r ts base, RowEvent.refBind r ts base ∈ evs → (∃ b x, r = .binding b x ∧ Limits R.order old b x ts base) ∨
       ∃ evs : List (Ev Ty), atomicBindMatches f.act evs r ts base = true ∧
         ∃ o hd n, ctl = .atomicBegin o hd n ∧ ∃ i ∈ hd.held o, t.root? r = some (.ref ⟨.state i, []⟩) := by
-  obtain ⟨fn, j, hn, hz⟩ := realizes_at h.1 run
+  rcases running_cases h.1 run with ⟨fn, j, hn, hz⟩ | library
+  case inr =>
+    refine ⟨fun r v mem ts ht => ?_, fun _ _ _ mem => (library.noBinds res mem).elim⟩
+    have clean := (Reachability.Clean.row _ ⟨h.2.2.1.wellFormed.2.1, h.2.2.1.activationIds_nodup⟩ res).1
+    have path : ∃ row, RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row t evs := by
+      refine execRow_induction _ _ _ _ _ _ res (fun s acc => ∃ row,
+        RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row s acc) ⟨_, .entry⟩ ?_
+      exact fun path step _ _ => ⟨_, .step path step⟩
+    obtain ⟨_, path⟩ := path
+    have plain a (value : Option Held) (hm : RowEvent.access a value ∈ evs) (claim : a.claim = true) :
+        (value.bind Held.targets).isNone = true := by
+      cases value with
+      | none => rfl
+      | some w => simp [library.claims res a w hm claim]
+    rcases path.reference_origin plain (Store.root?_of_mem clean mem) ht with prior | record
+    · exact refs r v (ov_root?_mem prior) ts ht
+    · exact (library.noBinds res record).elim
   have res' := res
   unfold Realized.result at res'
   rw [res'] at hz
@@ -1510,6 +1550,22 @@ private theorem pushOf [Named] {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {n
       intro z hz
       exact owned_args hm z.2 (List.mem_map_of_mem hz)
     · cases hh
+
+/-- What a running row's control passes and saves, from the bound on the
+references in the store the row leaves. A library body's control passes no
+argument and saves no destination. -/
+private theorem pushRow [Named] {C : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {sid : StrandId}
+    {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {K : Machine P → Prop} (h : R.ReachedWith K m) (run : R.Running m sid st f)
+    (res : R.result m st f = .ok store evs ctl) (refs : Refs R.order old store) : Push R.order f.act ctl := by
+  rcases running_cases h.1 run with ⟨_, _, _, hz⟩ | library
+  · unfold Realized.result at res
+    rw [res] at hz
+    obtain ⟨_, _, _, hat, acts, leaves⟩ := stepRealizes_ok hz
+    simp only [stepActs, Bool.and_eq_true] at acts
+    exact pushOf refs (fun _ _ => tail_params h.1 hat) acts.2 (stepLeaves_parts leaves).callArgsMatch
+  · have control := library.control res
+    cases ctl <;> first | exact True.intro | exact (Bool.false_ne_true control).elim
 
 end
 
@@ -2739,12 +2795,7 @@ private theorem strandStep [Named] {low : Nat} {m u : Machine P} {sid : StrandId
           have post := (rowRecords h run (idle h run) inv.1 (fun o hd n eq i held => by
             rw [eq] at hu
             exact named m h.known i (noted_recorded (begun_recorded hu held))) res).1
-          obtain ⟨fn, j, _, hrz⟩ := realizes_at h.1 run
-          rw [res] at hrz
-          obtain ⟨cx, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hrz
-          simp only [stepActs, Bool.and_eq_true] at hacts
-          have hcm := hacts.2
-          have pushed := pushOf post (fun _ _ => tail_params h.1 hat) hcm (stepLeaves_parts hleaves).callArgsMatch
+          have pushed := pushRow h run res post
           have fresh : ∀ z v, (Root.binding (f.origin, (m.counts f.origin).acts) z, v) ∉ t.roots := by
             intro z v mem
             have now : FrameStep.Inv (m.afterRow st.id t evs) := ((FrameStep.Rel.refl (s := st.id)
@@ -2766,7 +2817,7 @@ private theorem strandStep [Named] {low : Nat} {m u : Machine P} {sid : StrandId
           exact control h.2.2.1.lawful hu hM1s hM1c (by rw [hM1t]; exact post) inv.2 grow h.2.2.1.inv.first pos homes (hxf.trans hfr)
             (stk.congr hxf hxr fun a mem => by rw [hxp] at mem; cases mem) pushed
             (HostCalls.supplied_at h.1 run hc res) (fun a mem => by rw [hxp] at mem; cases mem)
-            (by rw [hM1c, hM1t]; exact fresh) (controlMatches_realizable hcm)
+            (by rw [hM1c, hM1t]; exact fresh) (admitted_control h.1 run res)
     · refine inv_set (ReplaySteps.joining_strands hend hs hc hex hp hmode hu) rfl
         (inv.1.after (joining_store hend hs hc hex hp hmode .refl (fun x hx => (inv.2 x hx).result) hu)) old
         (stk'.top (g := { g with point := next }) hfr ?_ rfl rfl rfl ?_ fun a mem => ?_) fun a _ _ mem _ => ?_
@@ -2814,23 +2865,22 @@ private theorem shift_inv [Named] {low : Nat} {m m' : Machine P} {s : StrandId} 
       exact inv.1
     · rw [store]
       refine inv.1.bind _ args fun z hz ts ht => ?_
-      obtain ⟨y, eq⟩ := refs z hz
       have own : R.order.home sh.f.act.1 = s := owned.1.trans hid
       have lt := above _ List.mem_cons_self
-      have within : Before R.order sh.next (Root.binding sh.f.act y) :=
-        ⟨own.trans home.symm, .inr lt⟩
-      have under : Below R.order sh.next (Root.binding sh.f.act y) :=
-        ⟨within, fun b x e => by obtain ⟨rfl, _⟩ := Root.binding.inj e; exact lt⟩
-      rw [eq] at ht ⊢
-      obtain rfl := Option.some.inj ht
-      refine ⟨⟨fun q hq => ?_, fun b hb => (by cases hb)⟩, fun q hq => (by cases hq), fun _ => ⟨?_, rfl⟩, ?_⟩
-      · rw [List.mem_singleton.mp hq]
-        exact within
-      · exact List.all_eq_true.mpr fun q hq => by
+      have source : Targets R.order sh.f.act ts z.2.support.base ∧
+          Keys R.order sh.f.act z.2.support.selectors := by
+        rcases refs z hz with ⟨y, eq⟩ | ⟨found, _⟩
+        · rw [eq] at ht ⊢
+          obtain rfl := Option.some.inj ht
+          refine ⟨⟨fun q hq => ?_, fun _ h => by cases h⟩, fun _ h => by cases h⟩
           rw [List.mem_singleton.mp hq]
-          exact Below.outside under
-      · rintro _ ⟨x, hx, g, rest, frames, act, _⟩
-        exact (sh.fresh (here.allocated hx (f := g) (by rw [frames]; exact List.mem_cons_self)) act).elim
+          exact ⟨rfl, .inl rfl⟩
+        · obtain ⟨b, x, same, limits⟩ := inv.1 _ _ (EntryStart.mem_of_lookup found) ts ht
+          obtain ⟨rfl, rfl⟩ := Root.binding.inj same
+          exact ⟨limits.1, limits.2.1⟩
+      refine Targets.passed (support := z.2.support) source.1 source.2 (own.trans home.symm) lt z.1 ?_
+      rintro _ ⟨x, hx, g, rest, frames, act, _⟩
+      exact (sh.fresh (here.allocated hx (f := g) (by rw [frames]; exact List.mem_cons_self)) act).elim
     · rw [store]
       exact inv.1.drop _
   · refine ⟨?_, ?_, ?_, stk.result, (fun _ _ _ mem => by cases mem),
@@ -2963,13 +3013,7 @@ theorem unnamedArgs {k : ObjKind} {m : Machine P} {K : Machine P → Prop} (h : 
     fun eq => some (by rw [eq]; exact absent n hn)
   have refs := (rowRecords h run (idle h run) inv.1 (fun o' hd n eq _ _ => by
     rcases passes with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, rfl⟩ <;> cases eq) res).1
-  obtain ⟨fn, j, _, hz⟩ := realizes_at h.1 run
-  have exec := res
-  unfold Realized.result at exec
-  rw [exec] at hz
-  obtain ⟨c, st0, node, hat, acts, leaves⟩ := stepRealizes_ok hz
-  simp only [stepActs, Bool.and_eq_true] at acts
-  have pushed := pushOf refs (fun _ _ => tail_params h.1 hat) acts.2 (stepLeaves_parts leaves).callArgsMatch
+  have pushed := pushRow h run res refs
   have bound : Bounded R.order f.act z.2 := by
     rcases passes with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, rfl⟩
     · exact pushed.1 z mem
@@ -3168,14 +3212,7 @@ theorem parameterRootsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} 
 private theorem pushed_at {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
     {evs : List RowEvent} {ctl : Control P} {K : Machine P → Prop} (h : R.ReachedWith K m)
     (run : R.Running m sid st f) (res : R.result m st f = .ok t evs ctl) : Push R.order f.act ctl := by
-  have refs := rowRefs h run (idle h run) (reached h).1 res
-  obtain ⟨fn, j, _, hz⟩ := realizes_at h.1 run
-  have exec := res
-  unfold Realized.result at exec
-  rw [exec] at hz
-  obtain ⟨c, st0, node, hat, acts, leaves⟩ := stepRealizes_ok hz
-  simp only [stepActs, Bool.and_eq_true] at acts
-  exact pushOf refs (fun _ _ => tail_params h.1 hat) acts.2 (stepLeaves_parts leaves).callArgsMatch
+  exact pushRow h run res (rowRefs h run (idle h run) (reached h).1 res)
 
 /-- The places a row's call to the host names are ones the running activation
 reaches. -/
@@ -3328,6 +3365,11 @@ def Passed (cnt : StrandId → Counts) (origin : StrandId) : Control P → Prop
   | .start _ args _ _ _ => ∀ z ∈ args, z.2.targets = none
   | _ => True
 
+/-- A library body's control passes nothing. -/
+theorem Passed.library {cnt : StrandId → Counts} {origin : StrandId} {ctl : Control P}
+    (h : ctl.suppliedRow = true) : Passed cnt origin ctl := by
+  cases ctl <;> first | exact True.intro | exact (Bool.false_ne_true h).elim
+
 theorem arguments (d : RowWhole C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
   have pushed := pushed_at d.reached d.running d.ran
   obtain ⟨_, _, found, _, _, callers, frames⟩ := d.running
@@ -3432,5 +3474,58 @@ end StackOrder
 theorem waitingStackOrder : WaitingStackOrder := by
   intro C P Ty _ _ R _ m h
   exact ⟨fun _ mem => StackOrder.atStrand h mem, fun _ _ _ _ _ _ => StackOrder.afterRow h⟩
+
+end Kernel
+
+namespace Kernel
+
+namespace ReturnPlaces
+
+open SeqRun (CallerFit)
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
+
+/-- No frame of a strand runs the caller's activation, so a stack gives a
+binding of it the type the caller gave. -/
+theorem caller_type (reach : R.Reached m) {st : Strand P} (mem : st ∈ m.strands) {gs : List (Frame P)}
+    (sub : ∀ k ∈ gs, k ∈ st.frames) (lent : CallerAct R ([], 0)) (s : Store) (x : String) :
+    R.rootTy gs s (callerRoot x) = R.nodeOf.callerTy (callerRoot x) := by
+  have none_ : gs.find? (·.act == ([], 0)) = none := by
+    rw [List.find?_eq_none]
+    intro k hk same
+    exact StackOrder.callerAct_apart reach mem (sub k hk) (by rw [beq_iff_eq.mp same]; exact lent)
+  simp only [SeqRun.rootTy, stackRootTy, none_]
+
+/-- The caller's storage at the start holds the values the caller gave it,
+each of its type. -/
+theorem start_kept (reach : R.Reached m) : CallerFit R (Machine.start R.code) := by
+  intro y hy
+  rw [List.mem_singleton.mp (show y ∈ [_] from hy)]
+  refine ⟨fun k last => ?_, fun _ _ x t typed => ?_, fun _ => List.cons_ne_nil _ _⟩
+  · obtain rfl := Option.some.inj last
+    rfl
+  · have real := StartState.realized reach.1
+    have given : R.nodeOf.caller x = some t := by simpa [NodeMap.callerTy, callerRoot] using typed
+    obtain ⟨v, held⟩ := real.typed x t given
+    obtain ⟨t', given', fits⟩ := real.caller x v held
+    obtain rfl := Option.some.inj (given.symm.trans given')
+    have get : (Machine.start R.code : Machine P).store.get? ⟨callerRoot x, []⟩ = some (.owned v) :=
+      Machine.start_root?_of_holds (.caller held)
+    have none_ : exemptUnder ⟨callerRoot x, []⟩ [] = [] := rfl
+    show holdsFitExcept R.tc _ t ⟨callerRoot x, []⟩ [] = true
+    unfold holdsFitExcept
+    simp only [none_, get, show ([] : List Path).contains [] = false from rfl, Bool.false_or]
+    exact fits
+
+/-- At every machine of an agreed run each binding of the entry's caller
+holds a value of its type, every part filled but the places the root
+context's frames write on their return and the one the outcome of its host
+call goes to. -/
+theorem callerFit (reach : R.Reached m) (run : R.AgreedRun m) : CallerFit R m := by
+  cases run with
+  | start _ _ => exact start_kept reach
+  | step _ _ _ _ _ fits => exact fits.2
+
+end ReturnPlaces
 
 end Kernel

@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.LedProduced
+public import Whitefoot.DescribeProof.LedOrigins
+public import Whitefoot.DescribeProof.LedOne
 
 /-!
 # Recovering the offset checks of all remaining uses (#2191)

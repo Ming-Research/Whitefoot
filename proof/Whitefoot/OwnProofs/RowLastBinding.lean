@@ -150,20 +150,6 @@ theorem accesses_length_cons (a : Access) (v : Option Held) (tail : List RowEven
     (RowEvent.accesses (RowEvent.access a v :: tail)).length = (RowEvent.accesses tail).length + 1 := by
   simp [RowEvent.accesses]
 
-/-- A reference the trace binds last is valid right after its binding. -/
-theorem refValid_push_bind (t : History) (e : Event) {r : Root} {ts : List Place} {base : RefSupport}
-    (kind : e.kind = .refBind r ts base) : refValid (t.push e) r = true := by
-  have hl : lastBind (t.push e) r = some (t.size, ts, base) := by
-    rw [Creation.last_push, kind]
-    simp
-  simp only [refValid, refValidWith, hl, List.all_eq_true, List.mem_filter, List.mem_range,
-    Array.size_push]
-  intro k hk
-  have lt : t.size < k := by simpa using hk.2
-  have le : k < t.size + 1 := hk.1
-  exfalso
-  omega
-
 /-- The trace after the access that writes a binding's record holds the binding valid. -/
 theorem RowAccess.valid_at_bind {d : RowRun C P Ty} (x : RowAccess d) {r : Root} {ts : List Place}
     {base : RefSupport} (record : RowEvent.refBind r ts base ∈ x.added) :

@@ -33,13 +33,16 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         name: "loop-invariant-named-after-its-loop.wf",
-        rejected: include_bytes!("../../../../tests/conformance/cases/inv1-neg-loop-range-invariant-name-after-loop.wf"),
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/inv1-neg-loop-range-invariant-name-after-loop.wf"
+        ),
         rule: "PRF-2",
         sentences: &[
             "]: RejectedCertificate\n",
             "\n  mechanical_fix: in place of `kept`, name a range requirement of the function, a range invariant of a loop whose body encloses the step, or an invariant the first value's type declares\n",
         ],
-        repaired: &[br#"fn probe(cells: &Array<u64, 4>, i: u64) -> result: unit pure contract {
+        repaired: &[
+            br#"fn probe(cells: &Array<u64, 4>, i: u64) -> result: unit pure contract {
   requires i < 4_u64;
   requires forall small(j in 0_u64..4_u64): cells^[j] < 10_u64;
 } {
@@ -62,6 +65,7 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+        ],
     },
 ];

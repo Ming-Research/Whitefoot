@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.DescribeProof.Formed
-public import Whitefoot.RowActsStatements
 
 /-!
 # The trees of a statement that the reading types (part L8, #1998)

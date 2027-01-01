@@ -33,7 +33,7 @@ theorem installed {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C P 
     n'.ended = none ∧
       n'.store.root? (k.root (g.origin, (n.counts g.origin).creations)) = some (.owned v) := by
   have runs := Realized.run_running.mpr run
-  obtain ⟨name, _, _, _, rfl, _⟩ := WaitingCreate.destination step.1 runs row
+  obtain ⟨name, rfl⟩ := WaitingCreate.destination_own step.1 runs row
   obtain ⟨_, fr⟩ := run.2.2.2.2.2
   have created := WaitingCreate.step_of step runs fr row
   refine ⟨created.live, ?_⟩
@@ -109,7 +109,7 @@ theorem _root_.Kernel.DescribeProof.ObjectPrefix.Birth.meets (birth : Birth R sr
   obtain rfl := Option.some.inj (utype.symm.trans type)
   have formed := (RootTypes.formed_append (H.formed _ edge)).1
   obtain ⟨wf, folds, z, admits, covers⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound formed
-    H.state (traced_run H.traced) along.taken
+    H.state (traced_run H.walked.traced) along.taken
   have consts : ConstantsKept (R.setting src).toRelSetting b.store m.store := by
     intro c _ _ _
     rw [same]

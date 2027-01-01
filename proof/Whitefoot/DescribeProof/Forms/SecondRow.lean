@@ -2,9 +2,11 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.HeldOrigins
 public import Whitefoot.DescribeProof.InstanceArguments
-public import Whitefoot.DescribeProof.Forms.ObjectEdge
 public import Whitefoot.DescribeProof.Forms.ReferencesHome
 public import Whitefoot.DescribeProof.Forms.SecondStatement
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.ObjectEnd
+public import Whitefoot.DescribeProof.Forms.Plain
 
 /-!
 # The row that opens a statement (part L8, #2123)
@@ -89,11 +91,13 @@ theorem OpenAt.classify {R : Reader} {source : SourceProgram} {m : Machine Sourc
     {st0 : State (R.setting source)} {inputs : SValuation → Prop} {reads : ActReads (R.setting source)}
     (op : OpenAt (R.params source) (R.stateParams source) (R.source source) fn f.point s0 pi reads fuel written gone)
     (H : Here R source m prior s f strand fn s0 st0 inputs) :
-    Code.rowAt (R.code source) f.point f.act =
-      sourceRowOf (R.params source) (R.source source) posInfo f.point f.act ∨
+    ((R.code source).preparationNames f.point = none ∧ Code.rowAt (R.code source) f.point f.act =
+      sourceRowOf (R.params source) (R.source source) posInfo f.point f.act) ∨
       Prepares f.point (Code.rowAt (R.code source) f.point f.act) := by
+  cases role : (R.code source).preparationNames f.point
+  case some names => exact .inr (H.preparing names role).2
   rcases H.shape with sourceRow | ⟨_, prep⟩ | ⟨header, _⟩
-  · exact .inl sourceRow
+  · exact .inl ⟨rfl, sourceRow⟩
   · exact .inr prep
   · rcases op.either with ⟨first, _⟩ | ⟨_, second, _⟩
     · omega
@@ -140,12 +144,20 @@ theorem open_first (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     · rw [List.map_nil, List.append_nil, ← from_]
   exact ((List.map_congr_left same).trans (List.map_id' es)).symm
 
-/-- A statement that moves a part is read so at its second row. -/
-theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+/-- A statement that moves a part is read so at its second row, by what its
+first row reads with the held values in scope. -/
+theorem open_second_held (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (second : pt.phase = afterPartMove)
     (listed : listStage? prm src pt.fn s0.stmt pt.phase = none) {m : PartMove}
     (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some m) :
-    ∃ pi rd fuel, OpenAt prm sp src fn pt s0 pi rd fuel m.written (m.held.map fun x => binderName x.1 pt.pos) := by
+    ∃ pi, OpenAt prm sp src fn pt s0 pi
+        { actReads prm sp src fn pt with
+          names := m.names pt.pos ++ scopeAt fn pt.pos
+          exprTy := fun e => sp.exprTy fn pt.pos (m.written e) }
+        (s0.stmt.tokens.length * 4 + 8) m.written (m.held.map fun x => binderName x.1 pt.pos) ∧
+      pi.stmt = m.stmt ∧ pi.scope = m.names pt.pos ++ scopeAt fn pt.pos ∧
+      statementRead prm src fn pt =
+        some (m.stmt, m.names pt.pos ++ scopeAt fn pt.pos, s0.stmt.tokens.length * 4 + 8) := by
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
   have first : pt.phase ≠ 0 := by rw [second]; decide
@@ -165,11 +177,7 @@ theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     unfold symEdgesOf
     simp only [stands, ← named, listed, moved, zero, after, leaves, Bool.false_eq_true, ↓reduceIte]
     rfl
-  refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope },
-    { actReads prm sp src fn pt with
-      names := m.names pt.pos ++ scopeAt fn pt.pos
-      exprTy := fun e => sp.exprTy fn pt.pos (m.written e) },
-    s0.stmt.tokens.length * 4 + 8, {
+  refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }, {
     row := fun act => ?_
     edges := fun es eq _ => by rw [edges, eq]
     some_ := fun some_ none_ => some_ (by rw [edges, none_]; rfl)
@@ -180,7 +188,7 @@ theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     types := fun _ => rfl
     kind := Formed.partMove_prod moved
     listed := listed
-    either := .inr ⟨m, second, moved, rfl, rfl, rfl, rfl⟩ }⟩
+    either := .inr ⟨m, second, moved, rfl, rfl, rfl, rfl⟩ }, rfl, by rw [scope], ?_⟩
   · unfold sourceRowOf sourceRowWith opening
     rw [second] at listed
     simp only [caller, fn_, info, stmt, scope, second, listed, moved]
@@ -191,6 +199,27 @@ theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     unfold heldMoves
     rw [stands]
     simp [SPt.of_plain caller, ← named, listed, moved]
+  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+
+/-- A statement that moves a part is read so at its second row. -/
+theorem open_second_read (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (second : pt.phase = afterPartMove)
+    (listed : listStage? prm src pt.fn s0.stmt pt.phase = none) {m : PartMove}
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some m) :
+    ∃ pi rd fuel, OpenAt prm sp src fn pt s0 pi rd fuel m.written (m.held.map fun x => binderName x.1 pt.pos) ∧
+      pi.stmt = m.stmt ∧ pi.scope = m.names pt.pos ++ scopeAt fn pt.pos ∧
+      statementRead prm src fn pt = some (m.stmt, m.names pt.pos ++ scopeAt fn pt.pos, fuel) := by
+  obtain ⟨pi, opened⟩ := open_second_held (sp := sp) caller fn_ stands second listed moved
+  exact ⟨pi, _, _, opened⟩
+
+/-- A statement that moves a part is read so at its second row. -/
+theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (second : pt.phase = afterPartMove)
+    (listed : listStage? prm src pt.fn s0.stmt pt.phase = none) {m : PartMove}
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some m) :
+    ∃ pi rd fuel, OpenAt prm sp src fn pt s0 pi rd fuel m.written (m.held.map fun x => binderName x.1 pt.pos) := by
+  obtain ⟨pi, rd, fuel, row, _⟩ := open_second_read (sp := sp) caller fn_ stands second listed moved
+  exact ⟨pi, rd, fuel, row⟩
 
 theorem OpenAt.first (o : OpenAt prm sp src fn pt s0 pi rd fuel written gone) (first : pt.phase = 0) :
     pi.stmt = s0.stmt ∧ partMove? (scopeAt fn pt.pos) s0.stmt = none := by
@@ -341,6 +370,7 @@ structure Evaluates (R : Reader) (src : SourceProgram) (env : Env) (entryStart :
     (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (st0 : State (R.setting src))
     (strand : Strand SourcePt) (fn : SourceFn) (stmt : Tree) (rd : ActReads (R.setting src)) (fuel : Nat)
     (written : Tree → Tree) : Prop where
+  ordinary : (R.code src).preparationNames f.point = none
   ready : Ready m s f
   at_ : m.strand? s = some strand
   fn_ : (R.source src).fn? f.point.fn = some fn
@@ -359,11 +389,12 @@ theorem Evaluates.places (row : Evaluates R src env entryStart m prior s f st0 s
   have formed := row.formed done after mem
   exact (acts_keep row.laws along.taken row.wellFormed formed along.admits).2.2 r (unplaced rootless r)
 
-theorem Here.evaluates (H : Here R src m prior s f strand fn s0 st0 inputs) (laws : StateLaws (R.setting src))
+theorem Here.evaluates (H : Here R src m prior s f strand fn s0 st0 inputs) (ordinary : (R.code src).preparationNames f.point = none) (laws : StateLaws (R.setting src))
     (expressions : ExpressionsTake R src env entryStart m prior)
     {tree : Tree} (listed : (tree, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) :
     Evaluates R src env entryStart m prior s f st0 strand fn tree rd fuel written where
+  ordinary := ordinary
   ready := H.ready
   at_ := H.at_
   fn_ := H.fn_

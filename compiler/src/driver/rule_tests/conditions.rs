@@ -12,14 +12,19 @@ fn decided(items: &str) -> (String, String) {
     assert_eq!(failure.rule_id(), Some("OP-5"), "{failure}");
     assert_eq!(failure.kind_name(), Some("RedundantCondition"), "{failure}");
     assert!(
-        decisions.iter().any(|(_, decision)| *decision == Decision::Decided { accepted: false }),
+        decisions
+            .iter()
+            .any(|(_, decision)| *decision == Decision::Decided { accepted: false }),
         "the checker rejects: {decisions:?}"
     );
     (cited.to_owned(), failure.to_string())
 }
 
 fn assert_line(rendered: &str, line: &str) {
-    assert!(rendered.lines().any(|found| found.trim() == line), "no line {line:?}:\n{rendered}");
+    assert!(
+        rendered.lines().any(|found| found.trim() == line),
+        "no line {line:?}:\n{rendered}"
+    );
 }
 
 /// [DIAG-1] the rejection names the truth and the facts that decide the
@@ -45,7 +50,9 @@ fn a_decided_condition_names_its_truth_and_its_facts() {
 #[test]
 fn a_domain_query_over_constants_is_decided() {
     let body = |left: &str| {
-        format!("fn probe() -> result: u8 pure {{\n  let x = {left};\n  if x +defined 1_u8 {{\n    return 1_u8;\n  }}\n  return 0_u8;\n}}\n")
+        format!(
+            "fn probe() -> result: u8 pure {{\n  let x = {left};\n  if x +defined 1_u8 {{\n    return 1_u8;\n  }}\n  return 0_u8;\n}}\n"
+        )
     };
     let (cited, rendered) = decided(&body("255_u8"));
     assert_eq!(cited, "x +defined 1_u8");
@@ -73,7 +80,9 @@ fn a_decided_domain_query_names_the_facts_that_give_its_operand() {
 #[test]
 fn a_combination_is_decided_by_one_part_that_settles_it() {
     let body = |known: &str, test: &str| {
-        format!("fn probe(p: Bool, q: Bool) -> result: u64 pure {{\n  if {known} {{\n    return 0_u64;\n  }}\n  if {test} {{\n    return 1_u64;\n  }}\n  return 2_u64;\n}}\n")
+        format!(
+            "fn probe(p: Bool, q: Bool) -> result: u64 pure {{\n  if {known} {{\n    return 0_u64;\n  }}\n  if {test} {{\n    return 1_u64;\n  }}\n  return 2_u64;\n}}\n"
+        )
     };
     let (_, rendered) = decided(&body("bnot(p)", "bor(p, q)"));
     assert_line(&rendered, "decided: True");
@@ -89,7 +98,9 @@ fn a_combination_is_decided_by_one_part_that_settles_it() {
 #[test]
 fn a_flag_is_decided_inside_its_own_branch() {
     let body = |inner: &str| {
-        format!("fn probe(flag: Bool, other: Bool) -> result: u64 pure {{\n  if flag {{\n    if {inner} {{\n      return 1_u64;\n    }}\n    return 2_u64;\n  }}\n  return 3_u64;\n}}\n")
+        format!(
+            "fn probe(flag: Bool, other: Bool) -> result: u64 pure {{\n  if flag {{\n    if {inner} {{\n      return 1_u64;\n    }}\n    return 2_u64;\n  }}\n  return 3_u64;\n}}\n"
+        )
     };
     let (cited, rendered) = decided(&body("flag"));
     assert_eq!(cited, "flag");
@@ -111,10 +122,14 @@ fn a_condition_in_a_contradictory_state_is_admitted() {
 /// twice, and one an instance's argument would decide is admitted.
 #[test]
 fn a_generic_body_s_condition_is_judged_at_its_template() {
-    let uses = |calls: &str| format!("\nfn uses(x: u64) -> result: unit pure {{\n{calls}  return unit;\n}}\n");
+    let uses = |calls: &str| {
+        format!("\nfn uses(x: u64) -> result: unit pure {{\n{calls}  return unit;\n}}\n")
+    };
     let twice = uses("  let a = pick::<2>(x: x);\n  let b = pick::<0>(x: x);\n");
     let pick = |test: &str| {
-        format!("fn pick<const n: u64>(x: u64) -> result: u64 pure {{\n  if x >= n {{\n    return 0_u64;\n  }}\n  if {test} {{\n    return 1_u64;\n  }}\n  return 2_u64;\n}}\n")
+        format!(
+            "fn pick<const n: u64>(x: u64) -> result: u64 pure {{\n  if x >= n {{\n    return 0_u64;\n  }}\n  if {test} {{\n    return 1_u64;\n  }}\n  return 2_u64;\n}}\n"
+        )
     };
     for calls in [String::new(), twice.clone()] {
         let source = format!("{}{calls}{MAIN}", pick("x < n"));
@@ -134,12 +149,16 @@ const TWICE: &str = "  let both = band(p, q);\n  if both {\n    if both {\n     
 
 /// A function of two flags and two integers below 8, with the body given.
 fn of_two(body: &str) -> String {
-    format!("fn probe(p: Bool, q: Bool, x: u64, y: u64) -> result: u64 pure contract {{\n  requires x < 8_u64;\n  requires y < 8_u64;\n}} {{\n{body}}}\n")
+    format!(
+        "fn probe(p: Bool, q: Bool, x: u64, y: u64) -> result: u64 pure contract {{\n  requires x < 8_u64;\n  requires y < 8_u64;\n}} {{\n{body}}}\n"
+    )
 }
 
 /// The body that tests `test` where `known` holds.
 fn inside(known: &str, test: &str) -> String {
-    format!("  if {known} {{\n    if {test} {{\n      return 1_u64;\n    }}\n    return 2_u64;\n  }}\n  return 3_u64;\n")
+    format!(
+        "  if {known} {{\n    if {test} {{\n      return 1_u64;\n    }}\n    return 2_u64;\n  }}\n  return 3_u64;\n"
+    )
 }
 
 /// [DER-3] a conjunction is decided where each member is, a disjunction
@@ -149,7 +168,9 @@ fn inside(known: &str, test: &str) -> String {
 fn a_combination_of_known_parts_is_decided() {
     let after = |failed: [&str; 2], test: &str| {
         let [first, second] = failed;
-        format!("  if {first} {{\n    return 0_u64;\n  }}\n  if {second} {{\n    return 0_u64;\n  }}\n  if {test} {{\n    return 1_u64;\n  }}\n  return 2_u64;\n")
+        format!(
+            "  if {first} {{\n    return 0_u64;\n  }}\n  if {second} {{\n    return 0_u64;\n  }}\n  if {test} {{\n    return 1_u64;\n  }}\n  return 2_u64;\n"
+        )
     };
     for (body, cited, truth) in [
         (after(["bnot(p)", "bnot(q)"], "band(p, q)"), "band(p, q)", "True"),
@@ -174,16 +195,24 @@ fn a_combination_of_known_parts_is_decided() {
 #[test]
 fn a_disjunction_a_requirement_states_decides_its_condition() {
     let probe = |above: &str, parts: &str| {
-        format!("fn probe(x: u64, y: u64) -> result: u64 pure contract {{\n  define below = x < 2_u64;\n{above}  requires y <= 100_u64;\n  requires bor(below, above);\n}} {{\n{parts}  if bor(low, high) {{\n    return 1_u64;\n  }}\n  return 2_u64;\n}}\n")
+        format!(
+            "fn probe(x: u64, y: u64) -> result: u64 pure contract {{\n  define below = x < 2_u64;\n{above}  requires y <= 100_u64;\n  requires bor(below, above);\n}} {{\n{parts}  if bor(low, high) {{\n    return 1_u64;\n  }}\n  return 2_u64;\n}}\n"
+        )
     };
     let plain = "  define above = y > 5_u64;\n";
-    let (cited, rendered) = decided(&probe(plain, "  let low = x < 2_u64;\n  let high = y > 5_u64;\n"));
+    let (cited, rendered) = decided(&probe(
+        plain,
+        "  let low = x < 2_u64;\n  let high = y > 5_u64;\n",
+    ));
     assert_eq!(cited, "bor(low, high)");
     assert_line(&rendered, "decided: True");
     let over_a_sum = "  define after = y + 1_u64;\n  define above = after > 5_u64;\n";
     for (above, parts) in [
         (plain, "  let low = x < 1_u64;\n  let high = y > 5_u64;\n"),
-        (over_a_sum, "  let next = y + 1_u64;\n  let low = x < 2_u64;\n  let high = next > 5_u64;\n"),
+        (
+            over_a_sum,
+            "  let next = y + 1_u64;\n  let low = x < 2_u64;\n  let high = next > 5_u64;\n",
+        ),
     ] {
         assert_accepted(&format!("{}{MAIN}", probe(above, parts)));
     }
@@ -222,7 +251,9 @@ fn a_combination_known_on_one_path_is_admitted() {
 #[test]
 fn a_goal_not_proved_is_reported_before_a_condition_it_decides() {
     let body = |last: &str| {
-        format!("fn probe(n: u64) -> result: u64 pure {{\n  let kept = 0_u64;\n  for (\n    i in 0_u64..n,\n    invariant small: kept <= 4_u64\n  ) {{\n    if kept <= 4_u64 {{\n      set kept = {last};\n    }}\n  }}\n  return kept;\n}}\n")
+        format!(
+            "fn probe(n: u64) -> result: u64 pure {{\n  let kept = 0_u64;\n  for (\n    i in 0_u64..n,\n    invariant small: kept <= 4_u64\n  ) {{\n    if kept <= 4_u64 {{\n      set kept = {last};\n    }}\n  }}\n  return kept;\n}}\n"
+        )
     };
     let source = format!("{}{MAIN}", body("5_u64"));
     let (failure, _) = rejected(&source);
@@ -236,7 +267,9 @@ fn a_goal_not_proved_is_reported_before_a_condition_it_decides() {
 #[test]
 fn the_condition_of_each_kind_of_link_is_decided() {
     let body = |tests: &str| {
-        format!("fn probe(x: u64) -> result: u64 pure contract {{\n  requires x < 8_u64;\n}} {{\n{tests}}}\n")
+        format!(
+            "fn probe(x: u64) -> result: u64 pure contract {{\n  requires x < 8_u64;\n}} {{\n{tests}}}\n"
+        )
     };
     for tests in [
         "  let got = if x < 9_u64 {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  return got;\n",

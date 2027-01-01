@@ -14,7 +14,9 @@ const READ: &str = "a^[b^[i].len].len";
 
 /// `probe` over [`HEAD`] with `contract` and `body`, returning 0.
 fn probe(contract: &str, body: &str) -> String {
-    format!("fn probe({HEAD}) -> r: u64 pure contract {{\n{contract}}} {{\n{body}  return 0_u64;\n}}\n")
+    format!(
+        "fn probe({HEAD}) -> r: u64 pure contract {{\n{contract}}} {{\n{body}  return 0_u64;\n}}\n"
+    )
 }
 
 /// `probe` whose branch has tested the element's length against `most`, with
@@ -36,32 +38,69 @@ fn fits(step: &str) -> String {
 
 /// `items` with each measure of `b`'s element replaced by the length of `b`.
 fn by_the_run(items: &str) -> String {
-    items.replace("  requires b^[i].len < a^.len;\n", "  requires b^.len < a^.len;\n").replace("b^[i].len", "b^.len")
+    items
+        .replace(
+            "  requires b^[i].len < a^.len;\n",
+            "  requires b^.len < a^.len;\n",
+        )
+        .replace("b^[i].len", "b^.len")
 }
 
 #[test]
 fn a_local_invariant_over_a_nested_subscript_is_derived_or_rejected() {
     let local = |relation: &str| format!("  invariant low: {relation};\n");
     let low = format!("0_u64 <= {READ}");
-    let unbounded = BOUNDS.lines().next().map(|line| format!("{line}\n")).unwrap_or_default();
+    let unbounded = BOUNDS
+        .lines()
+        .next()
+        .map(|line| format!("{line}\n"))
+        .unwrap_or_default();
     let long = format!("{READ} <= 3_u64");
     let tested = fits(&format!("{READ} <= most"));
     let again = format!("    invariant again: base + j + {READ} < span + most;\n");
     let step = format!("  invariant low: 0_u64 <= i {{\n    use ({low});\n  }}\n");
     let mut programs: Vec<(&str, String, Expected)> = Vec::new();
     for (name, items, expected) in [
-        ("a length's lower bound", probe(BOUNDS, &local(&low)), Accepted),
-        ("a length nothing bounds above", probe(BOUNDS, &local(&long)), Rejected("REL-6", "")),
+        (
+            "a length's lower bound",
+            probe(BOUNDS, &local(&low)),
+            Accepted,
+        ),
+        (
+            "a length nothing bounds above",
+            probe(BOUNDS, &local(&long)),
+            Rejected("REL-6", ""),
+        ),
         ("a scaled certificate", fitted(&tested), Accepted),
-        ("a step nothing derives", fitted(&fits(&format!("{READ} < most"))), Rejected("PRF-1", "")),
-        ("a certificate its target does not need", probe(BOUNDS, &step), Rejected("PRF-1", "")),
-        ("a later invariant that rests on the first", fitted(&format!("{tested}{again}")), Accepted),
-        ("the later invariant alone", fitted(&again), Rejected("REL-6", "")),
+        (
+            "a step nothing derives",
+            fitted(&fits(&format!("{READ} < most"))),
+            Rejected("PRF-1", ""),
+        ),
+        (
+            "a certificate its target does not need",
+            probe(BOUNDS, &step),
+            Rejected("PRF-1", ""),
+        ),
+        (
+            "a later invariant that rests on the first",
+            fitted(&format!("{tested}{again}")),
+            Accepted,
+        ),
+        (
+            "the later invariant alone",
+            fitted(&again),
+            Rejected("REL-6", ""),
+        ),
     ] {
         programs.push((name, by_the_run(&items), expected));
         programs.push((name, items, expected));
     }
-    programs.push(("an outer subscript with no bound", probe(&unbounded, &local(&low)), Rejected("REL-6", "[b^[i].len]")));
+    programs.push((
+        "an outer subscript with no bound",
+        probe(&unbounded, &local(&low)),
+        Rejected("REL-6", "[b^[i].len]"),
+    ));
     programs.push((
         "a step's outer subscript with no bound",
         format!(
@@ -85,7 +124,11 @@ fn a_step_names_a_loop_s_range_invariant_over_a_nested_subscript() {
     };
     assert_verdicts(&[
         ("the instance at i", source("kept(i)", "3_u64"), Accepted),
-        ("a tighter target", source("kept(i)", "2_u64"), Rejected("REL-6", "")),
+        (
+            "a tighter target",
+            source("kept(i)", "2_u64"),
+            Rejected("REL-6", ""),
+        ),
     ]);
 }
 

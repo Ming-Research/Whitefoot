@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.StateListed
 public import Whitefoot.ObligationProblem.Theory
 public import Whitefoot.ObligationProblem.Leaf
 public import Whitefoot.DerivationProof.Evaluate
@@ -1874,12 +1875,12 @@ def Env.opens (E : Env σ) (n : SNode σ) : Bool :=
       ((σ.rowCmp r).isSome && args.length == 2) || (σ.rowTruth r).isSome || σ.rowQuery r
     | _ => false
 
-/-- The condition under which such a value exists: none where it exists wherever
-the state holds, and otherwise that of the type fact that names it. -/
-def Env.openedAt (E : Env σ) (n : SNode σ) : Option Cond :=
-  if !E.opens n then none
-  else if E.valued [] n.name then some []
-  else (E.st.facts.find? fun f => f.source == .type && f.stated.names.contains n.name).map (·.cond)
+/-- Each way the computed value is available. One unconditional witness
+covers every path. Otherwise each type fact supplies its own conjunction. -/
+def Env.openedAt (E : Env σ) (n : SNode σ) : List Cond :=
+  if !E.opens n then []
+  else if E.valued [] n.name then [[]]
+  else ((E.st.facts.filter fun f => f.source == .type && f.stated.names.contains n.name).map (·.cond)).eraseDups
 
 /-- The relation such a value states. -/
 def Env.states (E : Env σ) (n : SNode σ) : Rel := E.st.statedBy E.st.nodes.length n.name
@@ -1945,23 +1946,24 @@ problem the atom is the truth value of the relation's negation, as every tag the
 problem reads from a `Bool` is. The atom has a value whether or not the truth
 value was computed, so its definition has no condition. -/
 def truthTr (E : Env σ) (n : SNode σ) : Tr σ (List TruthDef) :=
-  match E.openedAt n with
-  | some c => do
+  (E.openedAt n).mapM fun c => do
     let r ← relTr E { cond := c } (E.states n)
     let tag ← E.key (.holds r.lit)
-    return [{ tag, stated := r.lit.neg }]
-  | none => .ok []
+    return { tag, stated := r.lit.neg }
 
-/-- A computed truth value has the tag of that atom wherever it was computed. -/
+/-- Different guards can translate to the same atom and relation. Keep
+one definition in that case. Each tag link still needs its own guard. -/
+def distinctTruths (ts : List TruthDef) : List TruthDef :=
+  ((ts.map fun t => (t.tag, t.stated)).eraseDups).map fun (tag, stated) => ⟨tag, stated⟩
+
+/-- A computed truth value has the tag of its relation's atom wherever it was computed. -/
 def tagTr (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
-  match E.openedAt n with
-  | some c => do
+  (E.openedAt n).mapM fun c => do
     let ls ← condTr E c
     let v ← E.ver (.node n.name)
     let a ← E.endAt {} v [] .tag
     let r ← relTr E { cond := c } (E.states n)
-    return [(ls, .eq (Affine.var a - Affine.var (← E.key (.holds r.lit))))]
-  | none => .ok []
+    return (ls, .eq (Affine.var a - Affine.var (← E.key (.holds r.lit))))
 
 /-- Whether some read asks whether a node holds a value. -/
 def Env.asksEx (E : Env σ) : Bool :=
@@ -2179,6 +2181,32 @@ version that holds it, found from the versions' definitions alone. -/
 it reads. -/
 def Env.defs (E : Env σ) : List (Nat × VerDef) := E.reached.flatMap fun n => orNone (verTr E n)
 
+/-- A conditional slot write leaves the common predecessor intact outside
+all the locations of the capture. Keep this evidence separate from the
+definition that opens the write, which can also describe the new value. -/
+def slotFrame (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) :=
+  match n.kind with
+  | .ver (.cond _ _ chosen other) =>
+    match E.st.node? chosen with
+    | some ⟨_, .ver (.slots old src path _), _⟩ =>
+      if old = other ∧ src.projection = none ∧ slotsBeside σ n.ty = true ∧
+          ([chosen, other].all fun y => (E.st.tyOf y).any (σ.sameTy n.ty)) = true then
+        match src.changes { path } with
+        | some cs =>
+          if cs.any ChangedPlace.everyValue then .ok [] else do
+            let self ← E.ver (.node n.name)
+            let prior ← E.ver (.node other)
+            return [(self, .kept prior (cs.flatMap (changedShapes σ E.labels n.ty)))]
+        | none => .ok []
+      else .ok []
+    | _ => .ok []
+  | _ => .ok []
+
+/-- The fold visits older nodes first. For an untouched path the frame
+therefore supplies the first lookup even for a single-case choice. -/
+def Env.originDefs (E : Env σ) : List (Nat × VerDef) :=
+  E.reached.flatMap fun n => orNone (slotFrame E n) ++ orNone (verTr E n)
+
 /-- Whether a path parts from a place at a step both select differently, whatever
 the subscripts before it are. -/
 def partsFrom : List Der.Step → List Der.Step → Bool
@@ -2218,7 +2246,9 @@ def leftOrigin (defs : List (Nat × VerDef)) : Nat → Nat → List Der.Step →
 left open, what each of its cases passes. -/
 def leftSources (defs : List (Nat × VerDef)) (v : Nat) (q : List Der.Step) : List (Nat × List Der.Step) :=
   let x := leftOrigin defs defs.length v q
-  (v, q) :: match defs.find? (·.1 == x.1) with
+  (v, q) :: match defs.find? (fun d => d.1 == x.1 && match d.2 with
+      | .joined .. => true
+      | _ => false) with
     | some (_, .joined _ vs) => vs.filterMap fun w => w.map fun w =>
       match defs.find? (·.1 == w) with
       | some (_, .write _ [] (.read u p)) => (u, p ++ x.2)
@@ -2249,8 +2279,8 @@ def leftTr (E : Env σ) (defs plain : List (Nat × VerDef)) : Key → Tr σ (Lis
 
 /-- These equalities for each read of the problem. -/
 def Env.leftFacts (E : Env σ) : List Lit :=
-  let ds := E.defs
-  let ps := plainDefs ds
+  let ds := E.originDefs
+  let ps := plainDefs E.defs
   E.keys.flatMap fun k => orNone (leftTr E ds ps k)
 
 /-- A read of a clause taken at the oldest version that holds its part. -/
@@ -2281,6 +2311,7 @@ def Env.fill (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Sta
   let E := settleEach heldTr held E
   let ns := E.reached
   let E := settleEach verTr ns E
+  let E := settleEach slotFrame ns E
   let E := settleEach nodeFacts ns E
   let E := settleEach truthTr ns E
   let E := settleEach tagTr ns E
@@ -2288,8 +2319,8 @@ def Env.fill (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Sta
   let E := settleEach presentTr E.st.facts E
   let E := settleEach copiedTr E.st.facts E
   let E := settleEach joinedFact E.st.joins E
-  let ds := E.defs
-  let ps := plainDefs ds
+  let ds := E.originDefs
+  let ps := plainDefs E.defs
   let E := settleEach (leftTr · ds ps) E.keys E
   settleEach (fun E k => joinTr E [] [] 0 k) E.keys E
 
@@ -2453,7 +2484,7 @@ def Env.problem (E : Env σ) (facts : List Fact) (held : List Stated) (asked : S
       | .read v p => some ⟨i, v, p⟩
       | _ => none,
     vers := ds,
-    truths := ns.flatMap fun n => orNone (truthTr E n),
+    truths := ns.flatMap fun n => distinctTruths (orNone (truthTr E n)),
     joins := E.keys.zipIdx.filterMap fun (k, i) => ((joinTr E named fs i k).toOption).join,
     goal := originGoal ds goal, next := localBase + 4096 }
 

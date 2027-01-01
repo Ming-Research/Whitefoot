@@ -4,6 +4,7 @@ public import Whitefoot.CallReadStatements
 public import Whitefoot.InvariantReads
 public import Whitefoot.OwnProofs.EntryKeySets
 public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.OwnProofs.SharesKept
 
 /-!
 # What chapter 7's judgment of a read says of the machine (part L8, #2028)

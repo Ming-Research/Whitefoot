@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.RowActsStatements
 public import Whitefoot.StateProof.Beside
 public import Whitefoot.StateProof.Selections
 public import Whitefoot.StateProof.Extend.Acts

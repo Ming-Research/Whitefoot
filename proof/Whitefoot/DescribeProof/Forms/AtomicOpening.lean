@@ -218,10 +218,11 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
   -- its binding
   let s2 := a.store.setRoot (.binding act binder) (some (.ref p []))
   have put : a1.store.put (Place.binding act binder) (some (.ref p [])) = some s2 := Store.put_root _ _ _
-  obtain ⟨H, after, chosen⟩ := history_chosen reads ((S.perform (.atomic (referentName binder) (tag "state") sty
+  obtain ⟨H, after, chosen, _⟩ := history_chosen reads ((S.perform (.atomic (referentName binder) (tag "state") sty
     (tag "atomic"))).perform (.form (tag "reference") (referentName binder) [] rty none)) a1 (Place.binding act binder)
     (some (.ref p [])) (Kernel.refValid t)
-    ((S.applyAll (openingActs tag x binder sty rty)).roots.map fun r => .binding act r.1)
+    ((S.applyAll (openingActs tag x binder sty rty)).roots.map fun r => .binding act r.1) []
+    (fun _ _ => List.not_mem_nil) (fun _ _ _ _ => List.not_mem_nil) (fun _ _ _ _ => bound)
   let b : ArrivalAt σ := { a1 with store := s2, history := H }
   have placement : ((_ && State.placementFresh _ binder) && _) = true := bind
   simp only [Bool.and_eq_true] at placement

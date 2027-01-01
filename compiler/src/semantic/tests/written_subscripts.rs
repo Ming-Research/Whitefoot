@@ -12,7 +12,7 @@ enum Want {
     Rejected(SemanticRule),
 }
 
-use SemanticRule::{Eff2, Eff5, Fn4, Op4, Rel6, Ref1, Ref2};
+use SemanticRule::{Eff2, Eff5, Fn4, Op4, Ref1, Ref2, Rel6};
 use Want::{Accepted, Rejected};
 
 const MAIN: &str = "

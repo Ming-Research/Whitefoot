@@ -116,11 +116,15 @@ theorem Matches.expr (is : Matches s c) : ((valueForm? s).getD s).kids.find? (·
   · rw [form]
     exact expr
 
-theorem Matches.test (is : Matches s c) : (testKind? s).getD s.prod = "match_stmt" := by
+theorem Matches.testKind (is : Matches s c) : testKind? s = some "match_stmt" := by
   rcases is with ⟨kind, _⟩ | ⟨_, _, w, form, test, _⟩
   · have none_ : valueForm? s = none := by simp [valueForm?, kind]
     simp [testKind?, none_, kind]
   · simp [testKind?, form, test]
+
+theorem Matches.test (is : Matches s c) : (testKind? s).getD s.prod = "match_stmt" := by
+  rw [is.testKind]
+  rfl
 
 /-- A match of the source has an arm. -/
 theorem Matches.arms (is : Matches s c) (grown : Grown s) : armsOf s ≠ [] := by
@@ -455,6 +459,33 @@ theorem match_takes
       ((boundIn pi.stmt k (pos ++ [k])).map (·.2)) = [])
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
+  have origin : RowOrigin R src f fn rd f.point.pos written c := by
+    rcases is with ⟨kind, found⟩ | ⟨kind, _, w, form, test, found⟩
+    · exact row.childOrigin rfl (by rw [kind]; decide) (List.mem_of_find?_eq_some found)
+        (.inl (RootTypes.found_prod found))
+    · exact row.sideOrigin rfl kind (EntryCalls.value_side form).1 (.inr (.inr (.inr test))) found
+  have throughOrigin : ∀ p, scrutineeThrough? c = some p → RowOrigin R src f fn rd f.point.pos written p := by
+    intro p named
+    unfold scrutineeThrough? at named
+    split at named
+    · rename_i amp q kids
+      have equal := Option.some.inj named
+      subst p
+      have atom := origin.kid (u := .node "atom" [.node "borrow_expr" [amp, q]]) (by rw [kids]; exact List.mem_cons_self)
+      have borrow := atom.kid (u := .node "borrow_expr" [amp, q]) List.mem_cons_self
+      exact borrow.kid (List.mem_cons_of_mem _ List.mem_cons_self)
+    · rename_i q _ kids
+      split at named
+      · have equal := Option.some.inj named
+        subst p
+        exact (origin.kid (u := .node "atom" [q]) (by rw [kids]; exact List.mem_cons_self)).kid List.mem_cons_self
+      · cases named
+    · cases named
+  have dispatch : RowOrigin R src f fn rd f.point.pos written (dispatchedExpr c) := by
+    unfold dispatchedExpr
+    cases eq : scrutineeThrough? c with
+    | none => exact origin
+    | some p => exact ((throughOrigin p eq).wrap (p := "atom") (by decide)).wrap (p := "expr") (by decide)
   obtain ⟨loops, holds⟩ := is.kind
   rcases matched_edges (prm := R.params src) (sp := R.stateParams src) (src := R.source src) (fn := fn) (name := name)
     (pos := pos) (caller := caller) (rd := rd) (fuel := fuel) is.test is.expr declared with none_ | ⟨acts, v, gives, _⟩
@@ -469,7 +500,7 @@ theorem match_takes
     cases measured : (measured? (R.params src) (R.source src) (.node "place" ps)).isSome with
     | true =>
       refine value_match_takes row history is.self loops holds is.test is.expr declared (is.measured_row through measured)
-        (fun w pl eq => ?_) inside type (.inr (counted _ measured shown.symm)) fits arms full spares fresh stays
+        (fun w pl eq => ?_) inside dispatch type (.inr (counted _ measured shown.symm)) fits arms full spares fresh stays
         quiet begun
       rw [shown] at eq
       simp [placeExpr, Tree.kids] at eq
@@ -477,7 +508,7 @@ theorem match_takes
       have none_ : measured? (R.params src) (R.source src) (.node "place" ps) = none :=
         Option.isNone_iff_eq_none.1 (by rw [← Option.not_isSome, measured]; rfl)
       rw [shown] at inside type
-      exact reference_match_takes row reads forms is.self loops holds is.test is.expr declared through
+      exact reference_match_takes row reads forms is.self loops holds is.test is.expr declared through (throughOrigin _ through)
         (is.through_row through measured) (by rw [measure]; exact none_) (.inl inside) inside type fits arms stays quiet
         begun
   | none =>
@@ -496,7 +527,9 @@ theorem match_takes
         rw [measure]
         exact binding_unmeasured x
       exact place_match_takes (moved := true) row nearer is.self loops holds is.test is.expr declared through steps
-        of none_ (binding_unmeasured x) (.inr (.inl rfl)) (named through _ _ of none_) fits arms (fun _ => plain w x kids) stays quiet begun
+        of ((origin.kid (u := .node "atom" [.leaf w, .node "place" [.node "pbase" [.leaf x]]])
+          (by rw [kids]; exact List.mem_cons_self)).kid (List.mem_cons_of_mem _ List.mem_cons_self))
+        none_ (binding_unmeasured x) (.inr (.inl rfl)) (named through _ _ of none_) fits arms (fun _ => plain w x kids) stays quiet begun
     · by_cases placed : ∃ ps, c.kids = [.node "atom" [.node "place" ps]] ∧
           measured? (R.params src) (R.source src) (.node "place" ps) = none
       · obtain ⟨ps, kids, none_⟩ := placed
@@ -507,10 +540,11 @@ theorem match_takes
           exact none_
         rw [same, whole] at inside
         exact place_match_takes (moved := false) row nearer is.self loops holds is.test is.expr declared through steps
-          of unmeasured none_ (.inl inside) (named through _ _ of unmeasured) fits arms
+          of ((origin.kid (u := .node "atom" [.node "place" ps]) (by rw [kids]; exact List.mem_cons_self)).kid
+            List.mem_cons_self) unmeasured none_ (.inl inside) (named through _ _ of unmeasured) fits arms
           (fun no => by cases no) stays quiet begun
       · refine value_match_takes row history is.self loops holds is.test is.expr declared (by rw [same]; exact steps)
-          (fun w pl eq => taken ⟨w, pl, by rw [same] at eq; exact eq⟩) inside type ?_ fits arms full spares fresh
+          (fun w pl eq => taken ⟨w, pl, by rw [same] at eq; exact eq⟩) inside dispatch type ?_ fits arms full spares fresh
           stays quiet begun
         by_cases named : ∃ pl, c.kids = [.node "atom" [pl]] ∧ pl.prod = "place"
         · obtain ⟨pl, kids, place⟩ := named

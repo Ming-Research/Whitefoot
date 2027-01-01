@@ -259,7 +259,9 @@ theorem formal_paths {D : List Place} (F : FormalAt σ o.tc rt val self o s act 
     (entered : Entered self o val s act y q) :
     ∀ r ∈ d.regions σ (frozenIndex S a.entry (a.inputs d) d) false, ∃ ts,
       SeenFrom σ o.tc (Shaped o.tc) (fun n => frozenIndex S a.entry (a.inputs d) d (.name n)) val ty r ts h ∧
-        FromTyped o.tc u x ts ∧ Sidesteps o.tc val s D q x ts := by
+        FromTyped o.tc u x ts ∧ Sidesteps o.tc val s D q x ts ∧
+        (ts = [.measure (Layout.len + 1)] ∨ ∃ v c, (v, c) ∈ comparedCovers self ∧
+          o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩)) := by
   have away : ∀ b c ts, (b, c) ∈ comparedCovers self → o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) →
       .deref ∉ ts → ∀ us, StepsReached ts us → Away o.tc val s q x us :=
     fun b c ts hc res nd us reached => entered.away whole below ne hc res nd reached F.root
@@ -285,7 +287,7 @@ theorem formal_paths {D : List Place} (F : FormalAt σ o.tc rt val self o s act 
           obtain ⟨y, hy, _⟩ := stands_step hw
           exact no y hy
       refine ⟨[.measure (Layout.len + 1)], ⟨RunSeen.measure m rest _, fun c l h e => (by cases e)⟩, RunTyped.measure _,
-        ⟨?_, ?_⟩, fun e _ => Or.inl fun k w hw => absurd hw (never k w), fun k r hr hl => ?_⟩
+        ⟨⟨?_, ?_⟩, fun e _ => Or.inl fun k w hw => absurd hw (never k w), fun k r hr hl => ?_⟩, Or.inl rfl⟩
       · intro Y hY
         rcases hY with hY | ⟨front, t', lo, hi, z, e, _⟩
         · obtain ⟨y, hy, _⟩ := stands_step hY
@@ -301,7 +303,8 @@ theorem formal_paths {D : List Place} (F : FormalAt σ o.tc rt val self o s act 
         | succ k => cases hr
   · obtain ⟨seen, path⟩ := goes_from goes F.sel F.mode F.elem F.keyed
     have nd : .deref ∉ ts := fun hm => Bool.false_ne_true (path.plain _ hm)
-    refine ⟨ts, seen, path, away b c ts hc res nd ts (Or.inl rfl), fun e he => ?_, fun k r hr hl => ?_⟩
+    refine ⟨ts, seen, path, ⟨away b c ts hc res nd ts (Or.inl rfl), fun e he => ?_, fun k r hr hl => ?_⟩,
+      Or.inr ⟨b, c, hc, res⟩⟩
     · obtain ⟨y, q', entered, cov⟩ := since e he
       by_cases same : y = d.parameter
       · rw [same] at entered
@@ -334,7 +337,7 @@ theorem formal_spared (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Pl
   obtain ⟨q, entered, under⟩ := source
   refine protectedApart_of F.held hty F.typed
     (observed_away (val := val) lawful wrote F.sel F.mode F.fit F.comes (fun r hr => ?_) under typed)
-  obtain ⟨ts, seen, path, away, met, _⟩ := formal_paths F whole below since ne entered r hr
+  obtain ⟨ts, seen, path, ⟨away, met, _⟩, _⟩ := formal_paths F whole below since ne entered r hr
   exact ⟨ts, seen, path, away, met⟩
 
 end Formal

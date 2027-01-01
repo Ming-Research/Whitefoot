@@ -3,11 +3,10 @@
 use super::{DiagnosticResult, DiagnosticSite, ProbeContext, SyntaxRepair, SyntaxRule, fixed, has};
 use crate::ClassifiedToken;
 use crate::diagnostic_repairs::{
-    ALIAS_FIX, ARRAY_FIX, ARRAY_TYPE_FIX, BORROW_MUT_FIX,
-    CONDITIONAL_OPERAND_FIX, CONST_ARGUMENT_FIX, CONJUNCTION_FIX, EFFECT_ROW_FIX, ENTRY_FIX,
-    EXACT_RELATION_FIX,
-    FLAT_OPERATION_FIX, GIVE_CONDITIONAL_FIX, GRAPH_FIX, INVARIANT_FIX, LET_MUT_FIX, LET_TYPE_FIX,
-    LOOP_FIX, MATCH_BINDER_FIX, VALUE_MATCH_FIX,
+    ALIAS_FIX, ARRAY_FIX, ARRAY_TYPE_FIX, BORROW_MUT_FIX, CONDITIONAL_OPERAND_FIX, CONJUNCTION_FIX,
+    CONST_ARGUMENT_FIX, EFFECT_ROW_FIX, ENTRY_FIX, EXACT_RELATION_FIX, FLAT_OPERATION_FIX,
+    GIVE_CONDITIONAL_FIX, GRAPH_FIX, INVARIANT_FIX, LET_MUT_FIX, LET_TYPE_FIX, LOOP_FIX,
+    MATCH_BINDER_FIX, VALUE_MATCH_FIX,
 };
 use crate::syntax::grammar::{LookaheadPredicate, Production};
 use crate::syntax::terminal::{FixedTerminal as F, TerminalPredicate as T};
@@ -83,8 +82,19 @@ fn semicolon_after_reference_bracket(tokens: &[ClassifiedToken], boundary: usize
 /// The infix operations whose result is not the exact sum, difference or
 /// product of their operands.
 const INEXACT_OPERATORS: [F; 13] = [
-    F::PlusWrap, F::PlusSat, F::PlusChecked, F::MinusWrap, F::MinusSat, F::MinusChecked,
-    F::StarWrap, F::StarSat, F::StarChecked, F::Slash, F::SlashChecked, F::Percent, F::PercentChecked,
+    F::PlusWrap,
+    F::PlusSat,
+    F::PlusChecked,
+    F::MinusWrap,
+    F::MinusSat,
+    F::MinusChecked,
+    F::StarWrap,
+    F::StarSat,
+    F::StarChecked,
+    F::Slash,
+    F::SlashChecked,
+    F::Percent,
+    F::PercentChecked,
 ];
 
 /// Whether `spelling` is an unsigned decimal with an integer type's suffix,
@@ -247,7 +257,9 @@ pub(super) fn attach(
         {
             Some(ARRAY_TYPE_FIX)
         } else if context.in_contract
-            && INEXACT_OPERATORS.into_iter().any(|operator| at(boundary, operator))
+            && INEXACT_OPERATORS
+                .into_iter()
+                .any(|operator| at(boundary, operator))
         {
             Some(EXACT_RELATION_FIX)
         } else if !context.in_contract

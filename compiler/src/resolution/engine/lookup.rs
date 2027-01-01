@@ -770,9 +770,7 @@ fn universe_classes(role: LexicalUseRole) -> Vec<DeclarationClass> {
 fn use_rule(role: LexicalUseRole) -> ResolutionRule {
     match role {
         LexicalUseRole::Type | LexicalUseRole::PlaceBase => ResolutionRule::Type5,
-        LexicalUseRole::TypeArgument => {
-            ResolutionRule::Type6
-        }
+        LexicalUseRole::TypeArgument => ResolutionRule::Type6,
         LexicalUseRole::GenericBound | LexicalUseRole::FormalGroup => ResolutionRule::Fn3,
         LexicalUseRole::Construct
         | LexicalUseRole::VariantOwner
@@ -781,18 +779,12 @@ fn use_rule(role: LexicalUseRole) -> ResolutionRule {
         LexicalUseRole::EffectRoot | LexicalUseRole::EffectIndex => ResolutionRule::Eff1,
         LexicalUseRole::Const => ResolutionRule::Const1,
         LexicalUseRole::ConstValue => ResolutionRule::Const2,
-        LexicalUseRole::IntegerMatchValue => {
-            ResolutionRule::Type6
-        }
-        LexicalUseRole::IdentifierCallee | LexicalUseRole::OperationCallee => {
-            ResolutionRule::Op7
-        }
+        LexicalUseRole::IntegerMatchValue => ResolutionRule::Type6,
+        LexicalUseRole::IdentifierCallee | LexicalUseRole::OperationCallee => ResolutionRule::Op7,
         // FN-3 selects the function named by a binding group's member;
         // FN-4 checks its compatibility after resolution.
         LexicalUseRole::FunctionBinding => ResolutionRule::Fn3,
-        LexicalUseRole::GenericNumericSuffix => {
-            ResolutionRule::Type6
-        }
+        LexicalUseRole::GenericNumericSuffix => ResolutionRule::Type6,
         LexicalUseRole::InvariantValue => ResolutionRule::Rel5,
         LexicalUseRole::ProofValue => ResolutionRule::Prf1,
         LexicalUseRole::InvariantFact => ResolutionRule::Prf2,

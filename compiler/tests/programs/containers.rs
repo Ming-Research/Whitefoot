@@ -122,87 +122,112 @@ fn execute_container_program(
     ];
 
     for (mode, llvm) in modes {
-        let context = format!("{name}/{mode}");
-        // Exercise ordinary deallocation as well as the observed image below:
-        // the ledger quarantines released allocations to distinguish identities.
-        let output = build_program(&llvm).run_with_workers(None);
-        assert_eq!(output.status.code(), Some(expected_status), "{context}: {output:?}");
-        assert!(output.stdout.is_empty(), "{context}: {output:?}");
-        assert!(output.stderr.is_empty(), "{context}: {output:?}");
+        execute_container_mode(
+            name,
+            mode,
+            &llvm,
+            expected_allocations,
+            expected_status,
+            check_observer_controls,
+        );
+    }
+}
 
-        assert!(
-            llvm.contains("@wf__heap_take("),
-            "{context}: missing allocator calls"
-        );
-        assert!(
-            llvm.contains("@wf__heap_give("),
-            "{context}: missing release calls"
-        );
-        assert_eq!(llvm.matches("define i32 @main(").count(), 1, "{context}");
-        let observed = llvm
-            .replace("@wf__heap_take(", "@wf_observe_allocate(")
-            .replace("@wf__heap_give(", "@wf_observe_release(")
-            // `grow` reallocates its block; the observer books it as a new allocation plus a release.
-            .replace("@wf__heap_retake(", "@wf_observe_reallocate(")
-            .replace("@main(", "@wf_fixture_main(");
-        let observer =
-            include_str!("../../../tests/programs/containers/container-allocation-observer.c");
-        let observed_program = build_program_with_driver_arguments(
-            &observed,
-            Some(observer),
-            &[
-                "-std=c11",
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-Wno-override-module",
-            ],
-        );
-        let output = observed_program.run_with_workers(None);
-        assert_eq!(output.status.code(), Some(expected_status), "{context}: {output:?}");
-        assert!(output.stderr.is_empty(), "{context}: {output:?}");
+fn execute_container_mode(
+    name: &str,
+    mode: &str,
+    llvm: &whitefoot::LlvmModule,
+    expected_allocations: usize,
+    expected_status: i32,
+    check_observer_controls: bool,
+) {
+    let context = format!("{name}/{mode}");
+    // Exercise ordinary deallocation as well as the observed image below:
+    // the ledger quarantines released allocations to distinguish identities.
+    let output = build_program(llvm).run_with_workers(None);
+    assert_eq!(
+        output.status.code(),
+        Some(expected_status),
+        "{context}: {output:?}"
+    );
+    assert!(output.stdout.is_empty(), "{context}: {output:?}");
+    assert!(output.stderr.is_empty(), "{context}: {output:?}");
+
+    assert!(
+        llvm.contains("@wf__heap_take("),
+        "{context}: missing allocator calls"
+    );
+    assert!(
+        llvm.contains("@wf__heap_give("),
+        "{context}: missing release calls"
+    );
+    assert_eq!(llvm.matches("define i32 @main(").count(), 1, "{context}");
+    let observed = llvm
+        .replace("@wf__heap_take(", "@wf_observe_allocate(")
+        .replace("@wf__heap_give(", "@wf_observe_release(")
+        // `grow` reallocates its block; the observer books it as a new allocation plus a release.
+        .replace("@wf__heap_retake(", "@wf_observe_reallocate(")
+        .replace("@main(", "@wf_fixture_main(");
+    let observer =
+        include_str!("../../../tests/programs/containers/container-allocation-observer.c");
+    let observed_program = build_program_with_driver_arguments(
+        &observed,
+        Some(observer),
+        &[
+            "-std=c11",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-override-module",
+        ],
+    );
+    let output = observed_program.run_with_workers(None);
+    assert_eq!(
+        output.status.code(),
+        Some(expected_status),
+        "{context}: {output:?}"
+    );
+    assert!(output.stderr.is_empty(), "{context}: {output:?}");
+    assert_eq!(
+        output.stdout,
+        format!(
+            "container allocation observer: {expected_allocations} events, each allocation released exactly once and each shared empty header released or grown\n"
+        )
+        .as_bytes(),
+        "{context}: {output:?}"
+    );
+
+    if check_observer_controls && mode == "parallel" {
+        // Reuse this native image for observer controls: simultaneous
+        // registration and cross-worker release, then three independent
+        // wrong ledgers. No extra WF compilation or C build is needed.
+        let concurrent = observed_program.run_with_workers_and_arguments(None, &[b"concurrent"]);
+        assert_eq!(concurrent.status.code(), Some(0), "{concurrent:?}");
+        assert!(concurrent.stderr.is_empty(), "{concurrent:?}");
         assert_eq!(
-            output.stdout,
-            format!(
-                "container allocation observer: {expected_allocations} events, each allocation released exactly once and each shared empty header released or grown\n"
-            )
-            .as_bytes(),
-            "{context}: {output:?}"
+            concurrent.stdout,
+            b"container allocation observer: 32 events, each allocation released exactly once and each shared empty header released or grown\n"
         );
-
-        if check_observer_controls && mode == "parallel" {
-            // Reuse this native image for observer controls: simultaneous
-            // registration and cross-worker release, then three independent
-            // wrong ledgers. No extra WF compilation or C build is needed.
-            let concurrent =
-                observed_program.run_with_workers_and_arguments(None, &[b"concurrent"]);
-            assert_eq!(concurrent.status.code(), Some(0), "{concurrent:?}");
-            assert!(concurrent.stderr.is_empty(), "{concurrent:?}");
+        for (argument, message) in [
+            ("double-release", "allocation released twice"),
+            ("wrong-size", "release size differs from allocation request"),
+            (
+                "foreign-release",
+                "release did not return an allocated address",
+            ),
+            (
+                "missing-release",
+                "every allocation is released exactly once",
+            ),
+        ] {
+            let output =
+                observed_program.run_with_workers_and_arguments(None, &[argument.as_bytes()]);
+            assert_eq!(output.status.code(), Some(1), "{argument}: {output:?}");
             assert_eq!(
-                concurrent.stdout,
-                b"container allocation observer: 32 events, each allocation released exactly once and each shared empty header released or grown\n"
+                output.stderr,
+                format!("container allocation observer: {message}\n").as_bytes(),
+                "{argument}: {output:?}"
             );
-            for (argument, message) in [
-                ("double-release", "allocation released twice"),
-                ("wrong-size", "release size differs from allocation request"),
-                (
-                    "foreign-release",
-                    "release did not return an allocated address",
-                ),
-                (
-                    "missing-release",
-                    "every allocation is released exactly once",
-                ),
-            ] {
-                let output =
-                    observed_program.run_with_workers_and_arguments(None, &[argument.as_bytes()]);
-                assert_eq!(output.status.code(), Some(1), "{argument}: {output:?}");
-                assert_eq!(
-                    output.stderr,
-                    format!("container allocation observer: {message}\n").as_bytes(),
-                    "{argument}: {output:?}"
-                );
-            }
         }
     }
 }
@@ -253,7 +278,16 @@ fn deque_wrap_rebase_and_consumption_release_every_owner_in_both_lowering_modes(
 }
 
 #[test]
-fn hash_map_operations_preserve_owned_pairs_in_both_lowering_modes() {
+fn hash_map_operations_preserve_owned_pairs_sequentially() {
+    hash_map_operations_preserve_owned_pairs(false);
+}
+
+#[test]
+fn hash_map_operations_preserve_owned_pairs_in_parallel() {
+    hash_map_operations_preserve_owned_pairs(true);
+}
+
+fn hash_map_operations_preserve_owned_pairs(parallel: bool) {
     let sources: [(&str, &[u8]); 1] = [(
         "containers/hash-map-program.wf",
         include_bytes!("../../../tests/programs/containers/hash-map-program.wf"),
@@ -281,7 +315,15 @@ fn hash_map_operations_preserve_owned_pairs_in_both_lowering_modes() {
     // and 8, eighteen stored child Boxes and nine query Boxes) and the scan
     // shrink 11 (16 -> 1024 under 400 insertions, 1024 -> 64 by removals):
     // 154.
-    execute_container_program("hash-map", &sources, 154, 0, false);
+    let (mode, llvm) = if parallel {
+        (
+            "parallel",
+            compile_sources_with_cli_parallel_defaults(&sources),
+        )
+    } else {
+        ("sequential", compile_sources(&sources))
+    };
+    execute_container_mode("hash-map", mode, &llvm, 154, 0, false);
 }
 
 #[test]
@@ -327,7 +369,16 @@ fn priority_queue_orders_and_preserves_every_owner_in_both_lowering_modes() {
 }
 
 #[test]
-fn indexed_memberships_match_the_model_and_release_every_owner_in_both_lowering_modes() {
+fn indexed_memberships_match_the_model_and_release_every_owner_sequentially() {
+    indexed_memberships_match_the_model_and_release_every_owner(false);
+}
+
+#[test]
+fn indexed_memberships_match_the_model_and_release_every_owner_in_parallel() {
+    indexed_memberships_match_the_model_and_release_every_owner(true);
+}
+
+fn indexed_memberships_match_the_model_and_release_every_owner(parallel: bool) {
     let sources: [(&str, &[u8]); 2] = [
         (
             "containers/indexed-store.wf",
@@ -348,7 +399,15 @@ fn indexed_memberships_match_the_model_and_release_every_owner_in_both_lowering_
     // map holds eight IDs in 16 buckets until the final expiry, whose removals
     // shrink it to eight buckets at one ID and release it at none, and the
     // last attachment grows it again from none to two: 129 + 4 * 3 = 141.
-    execute_container_program("indexed-membership", &sources, 141, 0, false);
+    let (mode, llvm) = if parallel {
+        (
+            "parallel",
+            compile_sources_with_cli_parallel_defaults(&sources),
+        )
+    } else {
+        ("sequential", compile_sources(&sources))
+    };
+    execute_container_mode("indexed-membership", mode, &llvm, 141, 0, false);
 }
 
 #[test]
@@ -428,13 +487,19 @@ fn a_client_cannot_read_the_ordered_maps_tree() {
     };
     let public = program("map.length");
     whitefoot::check(
-        &[whitefoot::SourceInput::new("ordered-length.wf", public.as_bytes())],
+        &[whitefoot::SourceInput::new(
+            "ordered-length.wf",
+            public.as_bytes(),
+        )],
         whitefoot::CompilerLimits::default(),
     )
     .expect("the public length is readable");
     let private = program("map.root.len");
     let failure = whitefoot::check(
-        &[whitefoot::SourceInput::new("ordered-root.wf", private.as_bytes())],
+        &[whitefoot::SourceInput::new(
+            "ordered-root.wf",
+            private.as_bytes(),
+        )],
         whitefoot::CompilerLimits::default(),
     )
     .expect_err("the root link is private to the library");

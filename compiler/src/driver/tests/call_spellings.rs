@@ -10,11 +10,13 @@ fn call_requirement_rejections_keep_alias_and_absolute_module_paths() {
         CompilerLimits::default(),
     )
     .expect("the graph forms");
-    let interface: &[u8] = br#"public fn take(counter: &u64, amount: u64) -> result: u64 reads(counter) contract {
+    let interface: &[u8] =
+        br#"public fn take(counter: &u64, amount: u64) -> result: u64 reads(counter) contract {
   requires amount <= counter^;
 } doc "Takes an amount no larger than the counter.";
 "#;
-    let body: &[u8] = br#"fn take(counter: &u64, amount: u64) -> result: u64 reads(counter) contract {
+    let body: &[u8] =
+        br#"fn take(counter: &u64, amount: u64) -> result: u64 reads(counter) contract {
   requires amount <= counter^;
 } {
   let bound = counter^;
@@ -57,7 +59,9 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         let detail = failure.to_string();
         assert!(
-            detail.contains(&format!("what reaches `{path}(counter: &counter, amount: 12_u64)`")),
+            detail.contains(&format!(
+                "what reaches `{path}(counter: &counter, amount: 12_u64)`"
+            )),
             "{detail}"
         );
         assert!(!detail.contains("`take("), "{detail}");
@@ -156,8 +160,14 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(failure.rule_id(), Some("SET-1"), "{failure}");
     let detail = failure.to_string();
     assert!(detail.contains(": InvalidSetTarget\n"), "{detail}");
-    assert!(detail.contains("\n  root_class: a const parameter\n"), "{detail}");
-    assert!(!detail.contains("\n  root_class: ConstGeneric\n"), "{detail}");
+    assert!(
+        detail.contains("\n  root_class: a const parameter\n"),
+        "{detail}"
+    );
+    assert!(
+        !detail.contains("\n  root_class: ConstGeneric\n"),
+        "{detail}"
+    );
 }
 
 #[test]
@@ -198,8 +208,5 @@ fn main() -> status: std::process::ExitStatus pure {
         "{failure}"
     );
     let json = failure.render(crate::DiagnosticFormat::Json);
-    assert!(
-        json.contains("ensures result < bounds;"),
-        "{json}"
-    );
+    assert!(json.contains("ensures result < bounds;"), "{json}");
 }

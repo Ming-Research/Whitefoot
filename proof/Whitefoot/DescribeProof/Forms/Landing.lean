@@ -613,6 +613,17 @@ theorem row_begins (reads : R.Reads src) {d : SourcePt} (plain : d.caller = none
         Bool.false_and, Bool.false_eq_true, ↓reduceIte]
       exact own
 
+/-- A successor reached by ordinary statement flow needs no result slot. -/
+theorem came_slots (reads : R.Reads src) {d : SourcePt} (plain : d.caller = none)
+    (fn' : (R.source src).fn? d.fn = some fn) (came : Came fn.body (d.pos, d.phase)) (act : ActId) :
+    hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) d act) d act = [] := by
+  have phases : d.phase ≠ 2 ∧ d.phase ≠ runLeavePhase ∧ d.phase ≠ loopLaunchPhase := by
+    unfold runLeavePhase loopLaunchPhase
+    rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
+  refine SitePlaces.no_slots ?_ (row_begins reads plain phases.1 phases.2.1 phases.2.2
+    (fresh_begins (fun g hg => reads_unhashed reads hg) plain (came_fresh fn' came) act))
+  rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
+
 /-- No hidden slot is listed where an edge of a plain statement goes. -/
 theorem plain_slots (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (fn_ : (R.source src).fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0)
@@ -623,12 +634,7 @@ theorem plain_slots (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (fn_ 
   obtain ⟨sameFn, plain, lands⟩ := landed
   have fn' : (R.source src).fn? e.dst.fn = some fn := by rw [sameFn]; exact fn_
   rcases lands with came | ⟨here, zero, late⟩
-  · have phases : e.dst.phase ≠ 2 ∧ e.dst.phase ≠ runLeavePhase ∧ e.dst.phase ≠ loopLaunchPhase := by
-      unfold runLeavePhase loopLaunchPhase
-      rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
-    refine SitePlaces.no_slots ?_ (row_begins reads plain phases.1 phases.2.1 phases.2.2
-      (fresh_begins (fun g hg => reads_unhashed reads hg) plain (came_fresh fn' came) act))
-    rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
+  · exact came_slots reads plain fn' came act
   · obtain ⟨ret, passed, moved⟩ := first zero
     have here : e.dst.pos = pt.pos := here
     have late : leavePhase 0 ≤ e.dst.phase ∨ e.dst.phase = 12 := late

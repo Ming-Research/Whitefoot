@@ -63,6 +63,45 @@ theorem AgreesAt.returned {e : RowEntry} (before : AgreesAt a.store e h (ownedOf
   exact before.returned_frame capture
     (fun cut z path => call_cut_frame returned capture path.place (apart cut z path)) writes
 
+/-- Extend the comparison past a previously completed call. For each
+ancestor the mixed version either takes it from the updated store or
+retains its previous shape. A write through another root cannot cover
+that ancestor without also covering the cut. -/
+theorem ComparedAt.returned {e : RowEntry} {σ : StateSetting} {st : State σ} {info : CallInfo σ} {val : SValuation}
+    {start stop : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {root : String} {old new : Option Held}
+    (before : ComparedAt start.store e h (ownedOf old))
+    (returned : CallReturned σ st info val start stop params result)
+    (capture : Captured st val start stop root h)
+    (apart : ∀ cut z, CutPath e h cut z → ∀ p, OtherAt st info val start.store root p → p.overlaps z = false)
+    (writes : Became (PathAt st info val start.store root) (PathAt st info val start.store root)
+      (rootContent st stop root) new old) : ComparedAt stop.store e h (ownedOf new) := by
+  refine ⟨before.values.returned returned capture apart writes, ?_⟩
+  intro r z path y pre ne
+  have kept (off : ∀ q, PathAt st info val start.store root q → ¬ q <+: y) :
+      shapeAt (ownedOf old) y = shapeAt (captureContents stop.store h) y := by
+    rw [before.above r z path y pre ne]
+    have prior := returned_of (u := val) rfl rfl rfl returned
+    refine (prior.changed.shape_at (c := h) (x := y) ?_).symm
+    intro place found dest written
+    apply Bool.eq_false_iff.mpr
+    intro covers
+    rcases written_split root written with ⟨item, mem, q, paths, eq⟩ | other
+    · exact off q ⟨item, mem, paths⟩ (placeOf_order capture.apart (capture.path item.1 dest q eq) found covers)
+    have hit := ov_covers_trans covers (placeOf_mono found path.place pre)
+    exact Bool.false_ne_true ((apart r z path dest other).symm.trans (Bool.or_eq_true_iff.mpr (.inl hit)))
+  rcases writes with ⟨none_, rfl⟩ | ⟨_, rfl⟩ | ⟨w, x, m, rfl, input, rfl, mixed, layout⟩
+  · exact kept fun q mem => absurd mem (none_ q)
+  · rw [capture.after]
+  change shapeAt (some m) y = _
+  by_cases under : ∃ q, PathAt st info val start.store root q ∧ q <+: y
+  · obtain ⟨q, mem, prefixOfY⟩ := under
+    obtain ⟨outer, written, first, takes⟩ := taken_at layout mem
+    rw [← capture.after, input, shapeAt_some, shapeAt_some, mixed.under outer y written takes (first.trans prefixOfY)]
+  have off : ∀ q, PathAt st info val start.store root q → ¬ q <+: y :=
+    fun q mem pre => under ⟨q, mem, pre⟩
+  exact (mixed.above y off).trans (kept off)
+
 /-- A static cut contains each physical write. For a window, use its
 outer field path and supply the type of the actual window there. -/
 structure CallCuts (σ : StateSetting) (row : List RowEntry) (d : FormalReads) (ty : σ.Ty)
@@ -177,8 +216,8 @@ theorem ValueAt.called (laws : StateLaws σ)
   by_cases tracked : Tracked row alive root d
   case neg => exact .untracked tracked
   have agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
-      AgreesAt b.store e h (ownedOf new) := fun e mem cat param =>
-    (before.agrees e mem cat param).returned returned capture (apart e mem cat param) writes
+      ComparedAt b.store e h (ownedOf new) := fun e mem cat param =>
+    (before.compared e mem cat param).returned returned capture (apart e mem cat param) writes
   by_cases eq : new = old
   · subst new
     exact ⟨before.base, before.present, before.filled, agree⟩
@@ -193,6 +232,6 @@ theorem ValueAt.called (laws : StateLaws σ)
     rw [capture.after, present] at empty
     cases empty
   · obtain ⟨_, plan⟩ := plans u rfl
-    exact ⟨fun _ => plan.base laws (before.base tracked) mix there agree, fun _ => rfl, slots, agree⟩
+    exact ⟨fun _ => plan.base laws (before.base tracked) mix there (fun e mem cat param => (agree e mem cat param).values), fun _ => rfl, slots, agree⟩
 
 end Kernel.ReferentVersions

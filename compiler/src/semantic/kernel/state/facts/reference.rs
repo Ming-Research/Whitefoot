@@ -34,7 +34,10 @@ fn include(list: &mut Vec<Listed>, more: impl IntoIterator<Item = Listed>) {
 }
 
 fn plain(fact: Fact) -> Listed {
-    Listed { fact, under: Vec::new() }
+    Listed {
+        fact,
+        under: Vec::new(),
+    }
 }
 
 fn shared(fact: &Arc<Fact>) -> Listed {
@@ -43,20 +46,28 @@ fn shared(fact: &Arc<Fact>) -> Listed {
 
 impl<'s, 'f> Lists<'s, 'f> {
     pub(crate) fn new(state: &'s mut State<'f>) -> Self {
-        Self { state, entries: HashMap::new() }
+        Self {
+            state,
+            entries: HashMap::new(),
+        }
     }
 
     /// What holds before instruction `point.index` of its block, where the
     /// state formed the facts there.
     pub(crate) fn at(&mut self, point: Point) -> Result<Vec<Listed>, StateFailure> {
         let bridges = &self.state.bridges[point.block.index()];
-        let applied = bridges.iter().filter(|bridge| bridge.index <= point.index).count();
+        let applied = bridges
+            .iter()
+            .filter(|bridge| bridge.index <= point.index)
+            .count();
         self.flowing(point, applied)
     }
 
     fn flowing(&mut self, point: Point, applied: usize) -> Result<Vec<Listed>, StateFailure> {
         let block = point.block.index();
-        let bridge = applied.checked_sub(1).map(|last| self.state.bridges[block][last].clone());
+        let bridge = applied
+            .checked_sub(1)
+            .map(|last| self.state.bridges[block][last].clone());
         let mut list = Vec::new();
         match &bridge {
             Some(bridge) => {
@@ -65,7 +76,10 @@ impl<'s, 'f> Lists<'s, 'f> {
                         Source::At(point) => self.at(point)?,
                         Source::Before(block, number) => {
                             let bridges = &self.state.bridges[block.index()];
-                            let applied = bridges.iter().take_while(|bridge| bridge.number != number).count();
+                            let applied = bridges
+                                .iter()
+                                .take_while(|bridge| bridge.number != number)
+                                .count();
                             let index = bridges[applied].index;
                             self.flowing(Point { block, index }, applied)?
                         }
@@ -93,9 +107,15 @@ impl<'s, 'f> Lists<'s, 'f> {
                 let from = block_id(edge.from)?;
                 let mut list = self.at(self.state.end(from))?;
                 if let Some((scrutinee, selected)) = edge.selects {
-                    include(&mut list, self.state.selection(scrutinee, selected)?.map(plain));
+                    include(
+                        &mut list,
+                        self.state.selection(scrutinee, selected)?.map(plain),
+                    );
                 }
-                let added = self.state.edge_added.get(&EdgeId { from, slot: edge.slot });
+                let added = self.state.edge_added.get(&EdgeId {
+                    from,
+                    slot: edge.slot,
+                });
                 include(&mut list, added.into_iter().flatten().map(shared));
                 arms.push(list);
             }
@@ -108,7 +128,13 @@ impl<'s, 'f> Lists<'s, 'f> {
                 let join = block_id(block)?;
                 let mut list = joined(join, &arms, self.state.left_out(join));
                 let computed = self.state.cache.bounds.get(&block);
-                include(&mut list, computed.into_iter().flat_map(|computed| &computed.bounds).map(shared));
+                include(
+                    &mut list,
+                    computed
+                        .into_iter()
+                        .flat_map(|computed| &computed.bounds)
+                        .map(shared),
+                );
                 list
             }
         };
@@ -118,14 +144,20 @@ impl<'s, 'f> Lists<'s, 'f> {
 }
 
 fn joined(join: IrBlockId, arms: &[Vec<Listed>], left_out: &[usize]) -> Vec<Listed> {
-    let remaining = (0..arms.len()).filter(|arm| !left_out.contains(arm)).collect::<Vec<_>>();
+    let remaining = (0..arms.len())
+        .filter(|arm| !left_out.contains(arm))
+        .collect::<Vec<_>>();
     let mut seen = HashSet::new();
     let mut list = Vec::new();
     for listed in remaining.iter().flat_map(|arm| &arms[*arm]) {
         if !seen.insert(listed) {
             continue;
         }
-        let holding = remaining.iter().copied().filter(|arm| arms[*arm].contains(listed)).collect::<Vec<_>>();
+        let holding = remaining
+            .iter()
+            .copied()
+            .filter(|arm| arms[*arm].contains(listed))
+            .collect::<Vec<_>>();
         let mut listed = listed.clone();
         if holding.len() < remaining.len() {
             listed.under.insert(0, (join, holding));
@@ -160,7 +192,10 @@ pub(crate) fn by_paths(state: &State<'_>, chain: &FactChain) -> Result<Vec<Liste
             Fact::Guarded { condition, fact } => {
                 let mut under = Vec::new();
                 paths(state, *condition, &mut Vec::new(), &mut under)?;
-                list.extend(under.into_iter().map(|under| Listed { fact: fact.as_ref().clone(), under }));
+                list.extend(under.into_iter().map(|under| Listed {
+                    fact: fact.as_ref().clone(),
+                    under,
+                }));
             }
             fact => list.push(plain(fact.clone())),
         }

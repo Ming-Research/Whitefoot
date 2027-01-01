@@ -5,9 +5,12 @@
 //! propagated one included, and a range type invariant at entry. Each
 //! outcome is a double's, so these tests check what is posed and given.
 
-use super::super::{Scripted, forms_of, kept, next, proved, return_point, storage_root, with_sources_of};
+use super::super::{
+    Scripted, forms_of, kept, next, proved, return_point, storage_root, with_sources_of,
+};
 use super::{
-    LEAVES, NEED, RUNS, at_most, at_most_claim, call_of, carried_goals, nominal, records_of, returned,
+    LEAVES, NEED, RUNS, at_most, at_most_claim, call_of, carried_goals, nominal, records_of,
+    returned,
 };
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrTerminator};
 use crate::semantic::kernel::derive::Outcome;
@@ -16,8 +19,8 @@ use crate::semantic::kernel::relation::{Formed, Root, Step as ReadStep};
 use crate::semantic::kernel::sources::obligations::{OwnKind, RecordKind};
 use crate::semantic::kernel::sources::{Claim, ExitAnswer, Slot};
 use crate::semantic::kernel::state::facts::{ClauseRoot, Fact, Selected};
-use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::recording::KeptForm;
+use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::{Point, State};
 
 /// A type with two invariants, and an enum whose two variants hold parts
@@ -83,7 +86,8 @@ fn one_paths_invariants_keep_their_types_order_and_payloads_their_declaration_or
 
 /// The value the exit at the end of `block` returns.
 fn returned_at(form: &KeptForm, state: &mut State<'_>, point: Point) -> ValueId {
-    let IrTerminator::Return { value, .. } = &form.form.blocks[point.block.index()].terminator else {
+    let IrTerminator::Return { value, .. } = &form.form.blocks[point.block.index()].terminator
+    else {
         panic!("block {:?} returns", point.block);
     };
     state.class(*value).expect("a class")
@@ -98,7 +102,9 @@ fn a_routed_result_owes_its_payloads_invariant_only_at_the_variants_exit() {
     let items = format!("{LEAVES}{CHOICE}");
     with_sources_of(&items, "pick", &mut proved(), |kept, state, sources| {
         let choice = nominal(kept, "Choice");
-        let picked = state.variant_tag(choice, "Picked").expect("a Picked variant");
+        let picked = state
+            .variant_tag(choice, "Picked")
+            .expect("a Picked variant");
         let records = records_of(kept, RecordKind::CarriedPostcondition);
         let [record] = records.as_slice() else {
             panic!("one generated postcondition: {records:?}");
@@ -106,10 +112,21 @@ fn a_routed_result_owes_its_payloads_invariant_only_at_the_variants_exit() {
         let Slot::Exits(exits) = &sources.answers[*record as usize] else {
             panic!("exits: {:?}", sources.answers[*record as usize]);
         };
-        let [ExitAnswer::Judged { point, answer, .. }, ExitAnswer::NotSelected { point: other }] = exits.as_slice() else {
+        let [
+            ExitAnswer::Judged { point, answer, .. },
+            ExitAnswer::NotSelected { point: other },
+        ] = exits.as_slice()
+        else {
             panic!("judged where Picked is returned, not selected where Neither is: {exits:?}");
         };
-        let value = returned_at(kept, state, Point { block: point.block, index: 0 });
+        let value = returned_at(
+            kept,
+            state,
+            Point {
+                block: point.block,
+                index: 0,
+            },
+        );
         assert_eq!(
             answer.goal.assuming,
             vec![Fact::Selection {
@@ -121,15 +138,27 @@ fn a_routed_result_owes_its_payloads_invariant_only_at_the_variants_exit() {
         let Claim::Clause { clause, roots, .. } = &answer.goal.claim else {
             panic!("a payload's invariant is a clause: {:?}", answer.goal);
         };
-        assert!(clause.binders.is_empty(), "a payload adds no bound variable: {clause:?}");
+        assert!(
+            clause.binders.is_empty(),
+            "a payload adds no bound variable: {clause:?}"
+        );
         let reads = super::reads_of(&Formed::Forall(clause.clone()));
         assert!(
             reads.iter().any(|read| read.root == Root::Result(0)
-                && read.steps == vec![ReadStep::Payload { variant: picked, field: 0 }, ReadStep::Field(0)]),
+                && read.steps
+                    == vec![
+                        ReadStep::Payload {
+                            variant: picked,
+                            field: 0
+                        },
+                        ReadStep::Field(0)
+                    ]),
             "the invariant reads the payload's field: {reads:?}"
         );
         assert!(
-            roots.iter().any(|(root, _, held)| *root == Root::Result(0) && *held == ClauseRoot::Value(value)),
+            roots.iter().any(
+                |(root, _, held)| *root == Root::Result(0) && *held == ClauseRoot::Value(value)
+            ),
             "the result stands for the returned value: {roots:?}"
         );
         for block in [point.block, other.block] {
@@ -137,7 +166,10 @@ fn a_routed_result_owes_its_payloads_invariant_only_at_the_variants_exit() {
                 block,
                 index: kept.form.blocks[block.index()].instructions.len(),
             };
-            assert!(carried_goals(sources, end).is_empty(), "the record owes it at {end:?}");
+            assert!(
+                carried_goals(sources, end).is_empty(),
+                "the record owes it at {end:?}"
+            );
         }
     });
 }
@@ -147,7 +179,9 @@ fn formations(form: &KeptForm) -> Vec<(Point, crate::ir::IrValueId)> {
     super::super::instructions(&form.form)
         .into_iter()
         .filter_map(|(at, instruction)| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Construct { result, .. }) => Some((at, *result)),
+            IrInstruction::Analysis(IrAnalysisInstruction::Construct { result, .. }) => {
+                Some((at, *result))
+            }
             _ => None,
         })
         .collect()
@@ -167,7 +201,8 @@ fn a_formation_owes_its_parts_invariants_over_the_formed_value() {
         };
         let inner = state.class(*inner).expect("a class");
         let outer = state.class(*outer).expect("a class");
-        let mut sub = |value: ValueId, path: &[Step]| state.sub(value, path.to_vec()).expect("a part");
+        let mut sub =
+            |value: ValueId, path: &[Step]| state.sub(value, path.to_vec()).expect("a part");
         let leaf_v = sub(inner, &[Step::Field(0)]);
         let pad = sub(outer, &[Step::Field(0)]);
         let part_v = sub(outer, &[Step::Field(1), Step::Field(0)]);
@@ -181,14 +216,19 @@ fn a_formation_owes_its_parts_invariants_over_the_formed_value() {
         claims.sort_by_key(|claim| format!("{claim:?}"));
         let mut expected = vec![at_most_claim(leaf_v, 9), at_most_claim(pad, 4)];
         expected.sort_by_key(|claim| format!("{claim:?}"));
-        assert_eq!(claims, expected, "each record over the value its own formation forms");
+        assert_eq!(
+            claims, expected,
+            "each record over the value its own formation forms"
+        );
         assert_eq!(
             carried_goals(sources, *outer_at),
             vec![at_most_claim(part_v, 9)],
             "the Mid's formation owes its leaf part's invariant over its field"
         );
         let result = returned(kept, state);
-        let part_v = state.sub(result, vec![Step::Field(1), Step::Field(0)]).expect("a part");
+        let part_v = state
+            .sub(result, vec![Step::Field(1), Step::Field(0)])
+            .expect("a part");
         assert_eq!(
             carried_goals(sources, return_point(&kept.form)),
             vec![at_most_claim(part_v, 9)],
@@ -218,7 +258,9 @@ fn a_written_references_invariant_is_owed_at_every_exit_and_given_after_the_call
             Slot::Exits(exits) => exits
                 .iter()
                 .filter_map(|exit| match exit {
-                    ExitAnswer::Judged { point, answer, .. } => Some((point.block, answer.goal.claim.clone())),
+                    ExitAnswer::Judged { point, answer, .. } => {
+                        Some((point.block, answer.goal.claim.clone()))
+                    }
                     ExitAnswer::NotSelected { .. } => None,
                 })
                 .collect::<Vec<_>>(),
@@ -235,7 +277,11 @@ fn a_written_references_invariant_is_owed_at_every_exit_and_given_after_the_call
         .collect::<Vec<_>>();
     assert_eq!(ends.len(), 2, "the propagated exit and the return");
     for end in ends {
-        judged.extend(carried_goals(&sources, end).into_iter().map(|claim| (end.block, claim)));
+        judged.extend(
+            carried_goals(&sources, end)
+                .into_iter()
+                .map(|claim| (end.block, claim)),
+        );
         let exit_v = state
             .value_at(end, leaf, &[Step::Field(0)])
             .expect("a value")
@@ -248,16 +294,26 @@ fn a_written_references_invariant_is_owed_at_every_exit_and_given_after_the_call
 
     let form = kept(&forms, "user");
     let mut state = form.state().expect("the state forms");
-    form.sources(&mut state, &mut proved()).expect("the sources form");
+    form.sources(&mut state, &mut proved())
+        .expect("the sources form");
     let (at, _, call) = call_of(form, "mend");
     let (window, path) = state.window(call, 0).expect("a window").expect("one place");
     let mut field = path.clone();
     field.push(Step::Field(0));
-    let before = state.value_at(at, window, &field).expect("a value").expect("l.v holds a value");
-    let after = state.value_at(next(at), window, &field).expect("a value").expect("l.v holds a value");
+    let before = state
+        .value_at(at, window, &field)
+        .expect("a value")
+        .expect("l.v holds a value");
+    let after = state
+        .value_at(next(at), window, &field)
+        .expect("a value")
+        .expect("l.v holds a value");
     assert_ne!(before, after, "the call writes l.v");
     let facts = state.facts(next(at)).expect("facts");
-    assert!(facts.contains(&at_most(after, 9)), "Leaf's invariant over l's new version: {facts:?}");
+    assert!(
+        facts.contains(&at_most(after, 9)),
+        "Leaf's invariant over l's new version: {facts:?}"
+    );
 
     let items = format!("{LEAVES}{NEED}");
     with_sources_of(&items, "need", &mut proved(), |kept, _, sources| {

@@ -29,18 +29,17 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' :
 the content type `t` gives. -/
 def Creates (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (o : ObjId) (t : ObjKind × Ty) : Prop :=
   ∃ (st : Strand P) (f : Frame P) (store : Store) (es : List RowEvent) (w : Owned → List ObjId)
-    (v : Owned) (d : Place) (n : P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty),
+    (v : Owned) (d : Place) (n : P),
     R.Running m s st f ∧
     execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store es (.create t.1 w v d n) ∧
-    R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
-    node.evs.getLast? = some (.share x src t.2) ∧ o = (f.origin, (m.counts f.origin).creations)
+    R.nodeOf.creationType R.prog f.point t.1 = some t.2 ∧ o = (f.origin, (m.counts f.origin).creations)
 
 omit [DecidableEq Ty] in
 /-- A strand's row creates one object, of one kind and at one type. -/
 theorem creates_one {o o' : ObjId} {t t' : ObjKind × Ty} (h : Creates R m s o t) (h' : Creates R m s o' t') :
     o = o' ∧ t = t' := by
-  obtain ⟨st, f, _, _, _, _, _, _, fn, j, b, node, x, src, run, res, point, body, at_, last, key⟩ := h
-  obtain ⟨st', f', _, _, _, _, _, _, fn', j', b', node', x', src', run', res', point', body', at', last', key'⟩ := h'
+  obtain ⟨st, f, _, _, _, _, _, _, run, res, origin, key⟩ := h
+  obtain ⟨st', f', _, _, _, _, _, _, run', res', origin', key'⟩ := h'
   have e1 : st = st' := Option.some.inj (run.2.2.1.symm.trans run'.2.2.1)
   obtain ⟨_, top⟩ := run.2.2.2.2.2
   obtain ⟨_, top'⟩ := run'.2.2.2.2.2
@@ -51,14 +50,9 @@ theorem creates_one {o o' : ObjId} {t t' : ObjKind × Ty} (h : Creates R m s o t
     have same := res.symm.trans res'
     simp only [RowResult.ok.injEq, Control.create.injEq] at same
     exact same.2.2.1
-  rw [e2] at point key
-  obtain ⟨e3, e4⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
-  rw [e3] at body
-  have e5 : b = b' := Option.some.inj (body.symm.trans body')
-  rw [e4, e5] at at_
-  have e6 : node = node' := Option.some.inj (at_.symm.trans at')
-  rw [e6] at last
-  exact ⟨key.trans key'.symm, Prod.ext kind (Ev.share.inj (Option.some.inj (last.symm.trans last'))).2.2⟩
+  rw [e2] at key
+  rw [e2, kind] at origin
+  exact ⟨key.trans key'.symm, Prod.ext kind (Option.some.inj (origin.symm.trans origin'))⟩
 
 /-- The objects that exist before the entry starts, each with the type of its
 state. -/
@@ -120,14 +114,14 @@ omit [DecidableEq Ty] in
 it. -/
 theorem of_created (path : R.At m) {o : ObjId} {t : Ty}
     (h : R.CreatedAs m o t) : ∃ H k, Trail R m H ∧ (o, k, t) ∈ H := by
-  rcases h with started | ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result,
-    point, body, at_, last, key, step, tail⟩
+  rcases h with started | ⟨before, next, s, st, f, store, es, k, w, v, d, n, run, result,
+    origin, key, step, tail⟩
   · obtain ⟨H, trail, sub⟩ := along path.2 (.start path.1)
     obtain ⟨i, x, rfl, get, type⟩ := started
     exact ⟨H, x.kind, trail, sub _ (mem_startCreations.mpr ⟨i, x, rfl, get, rfl, type⟩)⟩
   obtain ⟨H, trail⟩ := of_reaches run.1.1
   have made : Creates R before s o (k, t) :=
-    ⟨st, f, store, es, w, v, d, n, fn, j, b, node, x, src, run, result, point, body, at_, last, key⟩
+    ⟨st, f, store, es, w, v, d, n, run, result, origin, key⟩
   obtain ⟨H', trail', sub⟩ := along tail (.made trail made step)
   exact ⟨H', k, trail', sub _ List.mem_cons_self⟩
 
@@ -143,8 +137,8 @@ theorem created (h : Trail R m H) : ∀ o t, (o, t) ∈ H → R.CreatedAs m o t.
     intro o t mem
     rcases List.mem_cons.mp mem with eq | mem
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-      obtain ⟨st, f, store, es, w, v, d, n, fn, j, b, node, x, src, run, result, point, body, at_, last, key⟩ := made
-      exact .inr ⟨_, _, _, st, f, store, es, _, w, v, d, n, fn, j, b, node, x, src, run, result, point, body, at_, last, key,
+      obtain ⟨st, f, store, es, w, v, d, n, run, result, origin, key⟩ := made
+      exact .inr ⟨_, _, _, st, f, store, es, _, w, v, d, n, run, result, origin, key,
         step, .refl _⟩
     · exact (ih o t mem).later step
   | kept _ _ step ih => exact fun o t mem => (ih o t mem).later step
@@ -155,7 +149,7 @@ omit [DecidableEq Ty] in
 /-- The object a row creates is none the machine has. -/
 theorem creates_fresh {o : ObjId} {t : ObjKind × Ty} (h : Creates R m s o t) :
     m.obj? o = none ∧ ∀ w, (o, w) ∉ m.walks := by
-  obtain ⟨_, f, _, _, _, _, _, _, _, _, _, _, _, _, run, _, _, _, _, _, key⟩ := h
+  obtain ⟨_, f, _, _, _, _, _, _, run, _, _, key⟩ := h
   have bound := run.1.1.wellFormed.2.2.2.2.1
   have none_ : ∀ ob, (o, ob) ∉ m.objects := fun ob mem => by
     have less := bound o ob mem
@@ -211,7 +205,7 @@ theorem Trail.walked (h : Trail R m H)
     have ih := ih (past_back goes past)
     have here : R.At m → on m := fun start =>
       past m ⟨start, m', .strand s, goes, .refl _⟩
-    obtain ⟨st, f, store, es, w, v, d, n, fn, j, b, node, x, src, run, result, _, _, _, _, key⟩ := made
+    obtain ⟨st, f, store, es, w, v, d, n, run, result, _, key⟩ := made
     have step := SeqRun.At.ran run goes
     rcases WalkOrder.step_walks real before.reaches step with ⟨_, other⟩ |
         ⟨st', f', store', es', k', w', v', d', n', run', _, added⟩
@@ -247,10 +241,10 @@ theorem Trail.walked (h : Trail R m H)
         rcases WalkOrder.step_walks real before.reaches step with ⟨same, _⟩ |
             ⟨st, f, store, es, k, w, v, d, n, run, result, _⟩
         · exact same
-        · obtain ⟨fn, j, b, node, x, src, t, point, body, at_, last, _⟩ :=
+        · obtain ⟨t, origin, _⟩ :=
             creates m (here before.reaches) s st f store es k w v d n run result
           exact (none_ s _ (k, t) rfl
-            ⟨st, f, store, es, w, v, d, n, fn, j, b, node, x, src, run, result, point, body, at_, last, rfl⟩).elim
+            ⟨st, f, store, es, w, v, d, n, run, result, origin, rfl⟩).elim
       | host s =>
         obtain ⟨_, _, _, _, _, _, _, _, _, _, given, rfl⟩ := Strands.stepAt_host step
         obtain ⟨_, written, rfl⟩ := HostCalls.produce_step given

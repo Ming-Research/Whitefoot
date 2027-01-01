@@ -4,7 +4,6 @@ public import Whitefoot.DescribeProof.Forms.Taken
 public import Whitefoot.DescribeProof.EntryArguments
 public import Whitefoot.DescribeProof.KnownReferents.Proved
 public import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
-public import Whitefoot.DescribeProof.ReferentVersions.Origins
 public import Whitefoot.OwnProofs.StartBegun
 
 /-!

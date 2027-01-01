@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Forms.Acts
 public import Whitefoot.DescribeProof.Forms.Routes
-public import Whitefoot.RowActsStatements
+public import Whitefoot.RowActsStatements.Forms
 
 /-!
 # The leavings of an edge along its way (part L8, #2026)
@@ -32,22 +32,23 @@ variable {σ : StateSetting}
 
 /-- The code's way from `p` to `d` along which its first transfer takes the acts
 `made`, and the transfers together the leavings `gone`, in this order (`Route`). -/
-inductive Legs (c : SrcCode σ) (H : Prop) (End : Option (String × Nat) → Prop) :
-    SPt → List (Act σ) → List (Act σ) → SPt → Prop
-  | last (p : SPt) (made gone : List (Act σ)) (d : SPt) (used : Option (String × Nat)) :
+inductive Legs (c : SrcCode σ) (H : Prop) :
+    (List (String × Nat) → Prop) → SPt → List (Act σ) → List (Act σ) → SPt → Prop
+  | last {End : List (String × Nat) → Prop} (p : SPt) (made gone : List (Act σ)) (d : SPt) (used : Option (String × Nat)) :
       TransfersInto c p (made ++ gone) d →
-      (∀ e eacts h, SymCode.into c d = .header e eacts h → H) → TakesInput c p (made ++ gone) d used → End used →
+      (∀ e eacts h, SymCode.into c d = .header e eacts h → H) → TakesInput c p (made ++ gone) d used → End used.toList →
       Legs c H End p made gone d
-  | via (p : SPt) (made now later : List (Act σ)) (q d : SPt) : TransfersInto c p (made ++ now) q →
-      (∀ e eacts h, SymCode.into c q = .header e eacts h → H) → (∀ j fork ins, SymCode.into c q ≠ .join j fork ins) →
+  | via {End : List (String × Nat) → Prop} (p : SPt) (made now later : List (Act σ)) (q d : SPt)
+      (used : Option (String × Nat)) : TransfersInto c p (made ++ now) q →
+      (∀ e eacts h, SymCode.into c q = .header e eacts h → H) → TakesInput c p (made ++ now) q used →
       q.tag ≠ "" →
-      (later = [] ∨ ∃ inv site, SymCode.into c q = .invariant p (made ++ now) inv site) →
-      Legs c H End q [] later d → Legs c H End p made (now ++ later) d
+      (later = [] ∨ used.isSome ∨ ∃ inv site, SymCode.into c q = .invariant p (made ++ now) inv site) →
+      Legs c H (fun xs => End (used.toList ++ xs)) q [] later d → Legs c H End p made (now ++ later) d
 
 /-- A way whose acts are `made` and then `gone` takes `made` at its first
 transfer, where none of `made` is the leaving of a root in scope before a
 statement, and `gone` in some order. -/
-theorem route_legs {c : SrcCode σ} {f : SourceFn} {H : Prop} {End : Option (String × Nat) → Prop} {p d : SPt}
+theorem route_legs {c : SrcCode σ} {f : SourceFn} {H : Prop} {End : List (String × Nat) → Prop} {p d : SPt}
     {all : List (Act σ)} (way : Route c f H End p all d) :
     ∀ made gone : List (Act σ), all = made ++ gone →
       (∀ root, .leave root ∈ made → ∀ pos, root ∉ rootsBefore f pos) →
@@ -57,7 +58,7 @@ theorem route_legs {c : SrcCode σ} {f : SourceFn} {H : Prop} {End : Option (Str
     intro made gone parts _
     subst parts
     exact ⟨gone, .refl _, .last _ _ _ _ used enters headed takes ends⟩
-  | via p all now later q d enters headed plain tagged spread left _ ih =>
+  | via p all now later q d used enters headed plain tagged spread left _ ih =>
     intro made gone parts first
     obtain ⟨keep, named, taken, rest⟩ := spread
     have none' : ∀ a ∈ made, keep a = false := by
@@ -76,16 +77,17 @@ theorem route_legs {c : SrcCode σ} {f : SourceFn} {H : Prop} {End : Option (Str
     have leaves : later = gone.filter keep := by
       rw [rest, parts, List.filter_append, empty, List.nil_append]
     obtain ⟨gone', perm, legs⟩ := ih [] later rfl fun _ mem => absurd mem List.not_mem_nil
-    refine ⟨gone.filter (fun a => !keep a) ++ gone', ?_, .via _ _ _ _ q _ (takes ▸ enters) headed plain tagged ?_ legs⟩
+    refine ⟨gone.filter (fun a => !keep a) ++ gone', ?_, .via _ _ _ _ q _ used (takes ▸ enters) headed (takes ▸ plain) tagged ?_ legs⟩
     · rw [leaves] at perm
       have both := List.filter_append_perm (fun a => !keep a) gone
       simp only [Bool.not_not] at both
       exact (List.Perm.append_left _ perm).trans both
-    · rcases left with none'' | ⟨inv, site, at_⟩
+    · rcases left with none'' | joined | ⟨inv, site, at_⟩
       · refine .inl ?_
         rw [none''] at perm
         exact perm.eq_nil
-      · exact .inr ⟨inv, site, by rw [at_, takes]⟩
+      · exact .inr (.inl joined)
+      · exact .inr (.inr ⟨inv, site, by rw [at_, takes]⟩)
 
 /-! ## A state with fewer roots -/
 

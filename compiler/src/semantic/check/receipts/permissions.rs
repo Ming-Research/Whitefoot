@@ -13,10 +13,12 @@ use std::collections::{BTreeMap, HashMap};
 use super::{ItemSpellings, ReceiptNodePath, SpellingTable, receipt_path, unit_path};
 use crate::NodePath;
 use crate::semantic::kernel::derive::instances::Ceiling;
-use crate::semantic::kernel::permission::accumulate::{Asked, KeptAnswer, Summary, identity_row_spelled};
+use crate::semantic::kernel::permission::accumulate::{
+    Asked, KeptAnswer, Summary, identity_row_spelled,
+};
 use crate::semantic::kernel::permission::{
-    AccessSite, Accumulation, Apart, Cell, Disposition, Exclusion, LoopPermission, Marked, Overlapping, PairPermission,
-    Permissions, Resting, Verdict,
+    AccessSite, Accumulation, Apart, Cell, Disposition, Exclusion, LoopPermission, Marked,
+    Overlapping, PairPermission, Permissions, Resting, Verdict,
 };
 use crate::semantic::kernel::state::accesses::AccessKind;
 use crate::semantic::kernel::state::values::ValueId;
@@ -24,7 +26,9 @@ use crate::semantic::model::{
     CheckedConst, CheckedElement, CheckedType, CheckedValue, FloatType, IntegerType, NominalId,
 };
 use crate::semantic::overlap::SharedWrite;
-use crate::semantic::overlap::storage::{CallStorageConflict, CallStoragePair, ConflictEnd, End, EndKind, PairSide};
+use crate::semantic::overlap::storage::{
+    CallStorageConflict, CallStoragePair, ConflictEnd, End, EndKind, PairSide,
+};
 
 /// The permissions of one function, with the answers they were judged with.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -158,7 +162,9 @@ impl Recorded for String {
     }
     fn take(from: &mut Reader<'_, '_>) -> Option<Self> {
         let length = usize::take(from)?;
-        std::str::from_utf8(from.bytes(length)?).ok().map(str::to_owned)
+        std::str::from_utf8(from.bytes(length)?)
+            .ok()
+            .map(str::to_owned)
     }
 }
 
@@ -178,7 +184,11 @@ impl<T: Recorded> Recorded for Option<T> {
         self.iter().try_for_each(|item| item.put(to))
     }
     fn take(from: &mut Reader<'_, '_>) -> Option<Self> {
-        Some(if bool::take(from)? { Some(T::take(from)?) } else { None })
+        Some(if bool::take(from)? {
+            Some(T::take(from)?)
+        } else {
+            None
+        })
     }
 }
 
@@ -251,16 +261,54 @@ macro_rules! recorded_enum {
 recorded_struct!(KeptPermissions { permissions, asked });
 recorded_struct!(KeptAnswer { summary, asked });
 recorded_struct!(Summary { by, reads_measure });
-recorded_struct!(Permissions { pairs, loops, runs, storage, unplaced });
-recorded_struct!(PairPermission { first, second, verdict });
-recorded_struct!(LoopPermission { node, verdict, cells, shared, outlives, entered, apart });
-recorded_struct!(Overlapping { first, second, disposition });
+recorded_struct!(Permissions {
+    pairs,
+    loops,
+    runs,
+    storage,
+    unplaced
+});
+recorded_struct!(PairPermission {
+    first,
+    second,
+    verdict
+});
+recorded_struct!(LoopPermission {
+    node,
+    verdict,
+    cells,
+    shared,
+    outlives,
+    entered,
+    apart
+});
+recorded_struct!(Overlapping {
+    first,
+    second,
+    disposition
+});
 recorded_struct!(AccessSite { node, kind });
 recorded_struct!(Cell { node, accumulation });
 recorded_struct!(SharedWrite { node, argument });
-recorded_struct!(CallStoragePair { first, second, first_name, second_name, conflict, ledger });
-recorded_struct!(CallStorageConflict { releasing, released, borrowed });
-recorded_struct!(ConflictEnd { known, source, owner, end });
+recorded_struct!(CallStoragePair {
+    first,
+    second,
+    first_name,
+    second_name,
+    conflict,
+    ledger
+});
+recorded_struct!(CallStorageConflict {
+    releasing,
+    released,
+    borrowed
+});
+recorded_struct!(ConflictEnd {
+    known,
+    source,
+    owner,
+    end
+});
 recorded_struct!(End { node, kind });
 recorded_enum!(Verdict { 0 => Granted, 1 => NotGranted(overlapping), 2 => Excluded(exclusion), 3 => Rests(resting) });
 recorded_enum!(Exclusion { 0 => MayWait, 1 => OneWordCell, 2 => SharedHandle, 3 => Leaves });
@@ -380,7 +428,10 @@ impl Recorded for Asked {
         let mut asked = BTreeMap::new();
         for _ in 0..usize::take(from)? {
             let callee = String::take(from)?;
-            let question = (from.names.functions.ordinal(&callee)?, Recorded::take(from)?);
+            let question = (
+                from.names.functions.ordinal(&callee)?,
+                Recorded::take(from)?,
+            );
             if asked.insert(question, Recorded::take(from)?).is_some() {
                 return None;
             }
@@ -428,10 +479,16 @@ impl Recorded for CheckedType {
             1 => Self::Bool,
             2 => Self::Integer(Recorded::take(from)?),
             3 => Self::Float(Recorded::take(from)?),
-            4 => Self::Nominal(NominalId(from.names.nominals.ordinal(&String::take(from)?)?)),
+            4 => Self::Nominal(NominalId(
+                from.names.nominals.ordinal(&String::take(from)?)?,
+            )),
             5 => {
                 let element = Self::take(from)?;
-                let index = from.names.elements.iter().position(|known| *known == element)?;
+                let index = from
+                    .names
+                    .elements
+                    .iter()
+                    .position(|known| *known == element)?;
                 Self::Array {
                     element: CheckedElement(u32::try_from(index).ok()?),
                     length: CheckedConst::Value(Recorded::take(from)?),
@@ -470,7 +527,11 @@ impl Recorded for CheckedValue {
                 ty.put(to)?;
                 fields.put(to)
             }
-            Self::Enum { ty, variant, fields } => {
+            Self::Enum {
+                ty,
+                variant,
+                fields,
+            } => {
                 6_u8.put(to)?;
                 ty.put(to)?;
                 variant.put(to)?;
@@ -515,16 +576,28 @@ mod tests {
     use super::*;
 
     fn table(spellings: &[&str]) -> SpellingTable {
-        SpellingTable::new(spellings.iter().map(|name| Some((*name).to_owned())).collect())
+        SpellingTable::new(
+            spellings
+                .iter()
+                .map(|name| Some((*name).to_owned()))
+                .collect(),
+        )
     }
 
     fn items(items: [&str; 2]) -> ItemSpellings {
-        ItemSpellings { key: table(&items), node: table(&items) }
+        ItemSpellings {
+            key: table(&items),
+            node: table(&items),
+        }
     }
 
     /// A check's names: its items, two functions, and nominal types in the
     /// order given.
-    fn names<'c>(items: &'c ItemSpellings, nominals: &[&str], elements: &'c [CheckedType]) -> RecordNames<'c> {
+    fn names<'c>(
+        items: &'c ItemSpellings,
+        nominals: &[&str],
+        elements: &'c [CheckedType],
+    ) -> RecordNames<'c> {
         RecordNames {
             items,
             functions: table(&["main", "mark"]),
@@ -548,10 +621,20 @@ mod tests {
         CheckedValue::Struct {
             ty: nominal(id),
             fields: vec![
-                CheckedValue::Integer { ty: IntegerType::U64, bits },
+                CheckedValue::Integer {
+                    ty: IntegerType::U64,
+                    bits,
+                },
                 CheckedValue::Array {
-                    ty: CheckedType::Array { element: CheckedElement(id), length: CheckedConst::Value(1) },
-                    elements: vec![CheckedValue::Enum { ty: nominal(id), variant: 1, fields: vec![CheckedValue::Bool(true)] }],
+                    ty: CheckedType::Array {
+                        element: CheckedElement(id),
+                        length: CheckedConst::Value(1),
+                    },
+                    elements: vec![CheckedValue::Enum {
+                        ty: nominal(id),
+                        variant: 1,
+                        fields: vec![CheckedValue::Bool(true)],
+                    }],
                 },
             ],
         }
@@ -559,7 +642,10 @@ mod tests {
 
     fn kept(item: u32, id: u32, bits: u64) -> KeptPermissions {
         let by = Accumulation::Mark(Marked::Constant(mark(id, bits)));
-        let site = |rest: &[u32]| AccessSite { node: at(item, rest), kind: AccessKind::Consume };
+        let site = |rest: &[u32]| AccessSite {
+            node: at(item, rest),
+            kind: AccessKind::Consume,
+        };
         let overlapping = Overlapping {
             first: site(&[1]),
             second: site(&[2, 3]),
@@ -569,29 +655,60 @@ mod tests {
             known: true,
             source: at(item, &[4]),
             owner: false,
-            end: End { node: at(item, &[5]), kind },
+            end: End {
+                node: at(item, &[5]),
+                kind,
+            },
         };
-        let pair = |verdict| PairPermission { first: at(item, &[1]), second: at(1 - item, &[2]), verdict };
+        let pair = |verdict| PairPermission {
+            first: at(item, &[1]),
+            second: at(1 - item, &[2]),
+            verdict,
+        };
         KeptPermissions {
             permissions: Permissions {
                 pairs: vec![
                     pair(Verdict::Granted),
                     pair(Verdict::NotGranted(overlapping.clone())),
                     pair(Verdict::Excluded(Exclusion::Leaves)),
-                    pair(Verdict::Rests(Resting::Obligation { at: at(item, &[7]), what: "a separation".into() })),
-                    pair(Verdict::Rests(Resting::Paths { at: at(item, &[7]), first: "a".to_owned(), second: "b".to_owned() })),
-                    pair(Verdict::Rests(Resting::Separation { of: at(item, &[7]), overlapping: Some(overlapping) })),
-                    pair(Verdict::Rests(Resting::Unjudged("no walk reached it".into()))),
+                    pair(Verdict::Rests(Resting::Obligation {
+                        at: at(item, &[7]),
+                        what: "a separation".into(),
+                    })),
+                    pair(Verdict::Rests(Resting::Paths {
+                        at: at(item, &[7]),
+                        first: "a".to_owned(),
+                        second: "b".to_owned(),
+                    })),
+                    pair(Verdict::Rests(Resting::Separation {
+                        of: at(item, &[7]),
+                        overlapping: Some(overlapping),
+                    })),
+                    pair(Verdict::Rests(Resting::Unjudged(
+                        "no walk reached it".into(),
+                    ))),
                 ],
                 loops: vec![LoopPermission {
                     node: at(item, &[8]),
                     verdict: Verdict::Granted,
                     cells: vec![
-                        Cell { node: at(item, &[9]), accumulation: by.clone() },
-                        Cell { node: at(item, &[9]), accumulation: Accumulation::Row("+wrap") },
-                        Cell { node: at(item, &[9]), accumulation: Accumulation::Mark(Marked::Value(ValueId(6))) },
+                        Cell {
+                            node: at(item, &[9]),
+                            accumulation: by.clone(),
+                        },
+                        Cell {
+                            node: at(item, &[9]),
+                            accumulation: Accumulation::Row("+wrap"),
+                        },
+                        Cell {
+                            node: at(item, &[9]),
+                            accumulation: Accumulation::Mark(Marked::Value(ValueId(6))),
+                        },
                     ],
-                    shared: vec![SharedWrite { node: at(item, &[9]), argument: Some(2) }],
+                    shared: vec![SharedWrite {
+                        node: at(item, &[9]),
+                        argument: Some(2),
+                    }],
                     outlives: true,
                     entered: vec![at(item, &[9])],
                     apart: Some(Apart::Holds),
@@ -611,7 +728,16 @@ mod tests {
                 }],
                 unplaced: 4,
             },
-            asked: BTreeMap::from([((1, 0), Some(Summary { by, reads_measure: true })), ((0, 2), None)]),
+            asked: BTreeMap::from([
+                (
+                    (1, 0),
+                    Some(Summary {
+                        by,
+                        reads_measure: true,
+                    }),
+                ),
+                ((0, 2), None),
+            ]),
         }
     }
 
@@ -629,8 +755,14 @@ mod tests {
         assert_eq!(decoded(&bytes, &read), Some(kept(1, 1, 5)));
         assert_ne!(decoded(&bytes, &read), Some(kept(1, 1, 6)));
         // A record cut short, or with more after it, holds nothing.
-        assert_eq!(decoded::<KeptPermissions>(&bytes[..bytes.len() - 1], &written), None);
-        assert_eq!(decoded::<KeptPermissions>(&[bytes.as_slice(), &[0]].concat(), &written), None);
+        assert_eq!(
+            decoded::<KeptPermissions>(&bytes[..bytes.len() - 1], &written),
+            None
+        );
+        assert_eq!(
+            decoded::<KeptPermissions>(&[bytes.as_slice(), &[0]].concat(), &written),
+            None
+        );
     }
 
     /// What several things share a name of, or what has none, is not recorded.
@@ -642,7 +774,13 @@ mod tests {
         assert_eq!(encoded(&mark(0, 5), &shared), None);
         let written = names(&items, &["Shade", "Other"], &elements);
         assert_eq!(encoded(&nominal(2), &written), None);
-        assert_eq!(encoded(&Verdict::Rests(Resting::Failed("block 3".to_owned())), &written), None);
+        assert_eq!(
+            encoded(
+                &Verdict::Rests(Resting::Failed("block 3".to_owned())),
+                &written
+            ),
+            None
+        );
         let gone = names(&items, &["Other", "Last"], &elements);
         let bytes = encoded(&mark(0, 5), &written).expect("every part has a name");
         assert_eq!(decoded::<CheckedValue>(&bytes, &gone), None);
@@ -651,7 +789,9 @@ mod tests {
     /// The rows an accumulation can have are the ones a record reads back.
     #[test]
     fn every_identity_row_is_read_back() {
-        for row in ["+wrap", "*wrap", "+sat", "imin", "imax", "iand", "ior", "ixor", "band", "bor", "bxor"] {
+        for row in [
+            "+wrap", "*wrap", "+sat", "imin", "imax", "iand", "ior", "ixor", "band", "bor", "bxor",
+        ] {
             assert_eq!(identity_row_spelled(row), Some(row));
         }
         assert_eq!(identity_row_spelled("+"), None);

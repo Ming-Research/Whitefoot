@@ -16,7 +16,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use super::super::number::Num;
-use super::super::relation::{DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared, WholeAtom};
+use super::super::relation::{
+    DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared, WholeAtom,
+};
 use super::super::sources::operations::{constant_domain_value, constant_operand};
 use super::super::state::conditions::ConditionId;
 use super::super::state::facts::{ClauseRoots, Fact, FamilySum, Instance, Selected};
@@ -106,7 +108,10 @@ pub(crate) fn hold(problem: &mut Problem, alternatives: Vec<Vec<Literal>>, reach
                 problem.given.push(Given { literal, reaches });
             }
         }
-        _ => problem.choices.push(Choice { alternatives, join: None }),
+        _ => problem.choices.push(Choice {
+            alternatives,
+            join: None,
+        }),
     }
 }
 
@@ -129,6 +134,48 @@ struct RangeFact {
 struct JoinCases {
     values: Vec<(Lin, Vec<Lin>)>,
     facts: Vec<(Vec<usize>, Vec<Literal>)>,
+}
+
+impl JoinCases {
+    fn selectors(
+        &self,
+        start: (usize, usize),
+        arms: usize,
+        omitted: &[usize],
+        out: &mut Vec<Literal>,
+    ) {
+        for arm in 0..arms {
+            if !omitted.contains(&arm) {
+                self.visit(arm, start, |literal| out.push(literal.clone()));
+            }
+        }
+    }
+
+    /// The input literals are selectors even before bypasses assembles the
+    /// final choice. Visiting one never asserts that its arm was taken.
+    fn visit(&self, arm: usize, (values, facts): (usize, usize), mut take: impl FnMut(&Literal)) {
+        for (value, inputs) in &self.values[values..] {
+            if let Some(input) = inputs.get(arm) {
+                take(&Literal::equal(value, input));
+            }
+        }
+        for (holding, conclusions) in &self.facts[facts..] {
+            if holding.contains(&arm) {
+                conclusions.iter().for_each(&mut take);
+            }
+        }
+    }
+}
+
+/// Prefixes already inspected and distinct indices per original family.
+/// Each polarity starts with an empty survey [DER-1, DER-2].
+#[derive(Default)]
+pub(crate) struct FamilyRounds {
+    given: usize,
+    choices: usize,
+    rules: usize,
+    joins: BTreeMap<(u8, u32), (usize, usize)>,
+    formed: Vec<BTreeSet<Num>>,
 }
 
 /// Which alternatives of a condition are taken.
@@ -362,7 +409,10 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// The access of the iteration values are named in lies in `block`.
     pub(crate) fn reach(&mut self, block: IrBlockId) {
-        if let Some(access) = usize::from(self.copy).checked_sub(1).and_then(|iteration| self.accesses.get_mut(iteration)) {
+        if let Some(access) = usize::from(self.copy)
+            .checked_sub(1)
+            .and_then(|iteration| self.accesses.get_mut(iteration))
+        {
             *access = Some(block);
         }
     }
@@ -375,7 +425,9 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 
     fn defined_in_loop(&self, value: IrValueId) -> bool {
-        self.state.definition_block(value).is_some_and(|block| self.in_loop(block))
+        self.state
+            .definition_block(value)
+            .is_some_and(|block| self.in_loop(block))
     }
 
     /// Whether `value` may differ between the two iterations.
@@ -415,7 +467,10 @@ impl<'s, 'f> Former<'s, 'f> {
             return None;
         };
         let position = iterations.names.iter().position(|name| *name == value)?;
-        Some((u8::try_from(position + 1).ok()?, AtomKey::Value(iterations.counter)))
+        Some((
+            u8::try_from(position + 1).ok()?,
+            AtomKey::Value(iterations.counter),
+        ))
     }
 
     /// The atom of `key` in iteration `copy`, added where the problem has
@@ -440,7 +495,8 @@ impl<'s, 'f> Former<'s, 'f> {
                 return Ok(*atom);
             }
         }
-        let atom = AtomId::try_from(self.problem.atoms.len()).map_err(|_| StateFailure("too many atoms".to_owned()))?;
+        let atom = AtomId::try_from(self.problem.atoms.len())
+            .map_err(|_| StateFailure("too many atoms".to_owned()))?;
         self.problem.atoms.push(kind);
         self.atom_keys.push(keyed);
         self.keys.insert(keyed, atom);
@@ -463,7 +519,12 @@ impl<'s, 'f> Former<'s, 'f> {
             Node::Sub { value: whole, .. } => *whole,
             _ => value,
         };
-        let mut open = self.state.operands(row).iter().map(|operand| (copy, *operand)).collect::<Vec<_>>();
+        let mut open = self
+            .state
+            .operands(row)
+            .iter()
+            .map(|operand| (copy, *operand))
+            .collect::<Vec<_>>();
         while let Some((copy, operand)) = open.pop() {
             let key = AtomKey::Value(operand);
             let keyed = (self.copy_of(copy, key), key);
@@ -477,9 +538,15 @@ impl<'s, 'f> Former<'s, 'f> {
                 }
                 Node::Operation { operands, .. } | Node::Product(operands) => operands,
                 Node::Sum { terms, .. } => terms.into_iter().map(|(term, _)| term).collect(),
-                Node::Cond { conditions, then, otherwise } => {
-                    conditions.iter().flat_map(Condition::operands).chain([then, otherwise]).collect()
-                }
+                Node::Cond {
+                    conditions,
+                    then,
+                    otherwise,
+                } => conditions
+                    .iter()
+                    .flat_map(Condition::operands)
+                    .chain([then, otherwise])
+                    .collect(),
                 Node::Select { arms, .. } => arms,
                 Node::ReadBack { written, .. } => vec![written],
                 node => {
@@ -504,13 +571,20 @@ impl<'s, 'f> Former<'s, 'f> {
     /// In a problem over two iterations, what a header value but the
     /// binder's, the value of `content` along `path`, entered the loop with
     /// [PAR-2].
-    fn entered(&mut self, copy: u8, content: IrValueId, path: Vec<Step>) -> Result<Option<ValueId>, StateFailure> {
+    fn entered(
+        &mut self,
+        copy: u8,
+        content: IrValueId,
+        path: Vec<Step>,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let entered = self
             .iterations
             .as_ref()
             .filter(|_| copy != 0)
             .and_then(|iterations| iterations.entered.get(&content).copied());
-        entered.map(|entered| self.state.leaf(entered, path)).transpose()
+        entered
+            .map(|entered| self.state.leaf(entered, path))
+            .transpose()
     }
 
     fn kind(&mut self, (copy, key): Key) -> Result<AtomKind, StateFailure> {
@@ -538,7 +612,10 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// The version `value` is a read of and the path it is read along;
     /// `None` for any other value.
-    fn version_path(&mut self, value: ValueId) -> Result<Option<(Version, Vec<Step>)>, StateFailure> {
+    fn version_path(
+        &mut self,
+        value: ValueId,
+    ) -> Result<Option<(Version, Vec<Step>)>, StateFailure> {
         let (version, path) = match self.state.node(value).clone() {
             Node::Leaf { content, path } => (Version::Content(0, content), path),
             Node::Header { content, path } => (Version::Content(1, content), path),
@@ -555,7 +632,11 @@ impl<'s, 'f> Former<'s, 'f> {
     /// Where `value` is a read of a version along a path with integer
     /// subscripts, its base, the subscripts left out, and the value of each
     /// subscript in path order; `None` for any other value.
-    fn read_base(&mut self, copy: u8, value: ValueId) -> Result<Option<(Base, Vec<ValueId>)>, StateFailure> {
+    fn read_base(
+        &mut self,
+        copy: u8,
+        value: ValueId,
+    ) -> Result<Option<(Base, Vec<ValueId>)>, StateFailure> {
         let Some((version, path)) = self.version_path(value)? else {
             return Ok(None);
         };
@@ -623,11 +704,17 @@ impl<'s, 'f> Former<'s, 'f> {
                 Node::Sum { terms, constant } => {
                     let mut lin = Lin::constant(constant);
                     for (value, coefficient) in terms {
-                        lin = lin.plus(&self.lin_at(copy, AtomKey::Value(value))?.scaled(&coefficient));
+                        lin = lin.plus(
+                            &self
+                                .lin_at(copy, AtomKey::Value(value))?
+                                .scaled(&coefficient),
+                        );
                     }
                     return Ok(lin);
                 }
-                Node::InIteration { copy, value } => return self.lin_at(copy, AtomKey::Value(value)),
+                Node::InIteration { copy, value } => {
+                    return self.lin_at(copy, AtomKey::Value(value));
+                }
                 // A product is one for its factors as each iteration names
                 // them.
                 Node::Product(factors) if self.iterations.is_some() => {
@@ -652,10 +739,17 @@ impl<'s, 'f> Former<'s, 'f> {
     fn value_of(&mut self, lin: &Lin, within: u8) -> Result<ValueId, StateFailure> {
         let mut terms = Vec::with_capacity(lin.terms.len());
         for (atom, coefficient) in &lin.terms {
-            let Some((copy, AtomKey::Value(value))) = self.atom_keys.get(*atom as usize).copied() else {
-                return Err(StateFailure("a subscript names an atom that is no value".to_owned()));
+            let Some((copy, AtomKey::Value(value))) = self.atom_keys.get(*atom as usize).copied()
+            else {
+                return Err(StateFailure(
+                    "a subscript names an atom that is no value".to_owned(),
+                ));
             };
-            let value = if copy == within { value } else { self.state.in_iteration(copy, value)? };
+            let value = if copy == within {
+                value
+            } else {
+                self.state.in_iteration(copy, value)?
+            };
             terms.push((value, coefficient.clone()));
         }
         self.state.sum(&terms, &lin.constant)
@@ -682,7 +776,9 @@ impl<'s, 'f> Former<'s, 'f> {
             let lin = self.lin_of(operand)?;
             let value = match operand.terms.as_slice() {
                 _ if lin.is_constant() => constant_operand(&atom.row, position, &lin.constant),
-                [(value, Num::Small(1))] if operand.constant.is_zero() => self.state.constant_value(*value),
+                [(value, Num::Small(1))] if operand.constant.is_zero() => {
+                    self.state.constant_value(*value)
+                }
                 _ => None,
             };
             let Some(value) = value else { return Ok(None) };
@@ -691,7 +787,11 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(constant_domain_value(&atom.row, &values).map(|holds| holds == atom.positive))
     }
 
-    fn domain(&mut self, atom: &DomainAtom<ValueId>, positive: bool) -> Result<Literal, StateFailure> {
+    fn domain(
+        &mut self,
+        atom: &DomainAtom<ValueId>,
+        positive: bool,
+    ) -> Result<Literal, StateFailure> {
         let mut operands = Vec::with_capacity(atom.operands.len());
         for operand in &atom.operands {
             operands.push(self.lin_of(operand)?);
@@ -701,10 +801,18 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(Literal::domain(row, operands, atom.positive == positive))
     }
 
-    fn whole(&mut self, atom: &WholeAtom<ValueId>, positive: bool) -> Result<Literal, StateFailure> {
+    fn whole(
+        &mut self,
+        atom: &WholeAtom<ValueId>,
+        positive: bool,
+    ) -> Result<Literal, StateFailure> {
         self.problem.unlisted |= atom.unlisted();
         let [left, right] = atom.operands();
-        Ok(Literal::whole(self.lin_of(left)?, self.lin_of(right)?, atom.equal() == positive))
+        Ok(Literal::whole(
+            self.lin_of(left)?,
+            self.lin_of(right)?,
+            atom.equal() == positive,
+        ))
     }
 
     /// Adds alternatives that hold, as [`hold`] does.
@@ -712,7 +820,11 @@ impl<'s, 'f> Former<'s, 'f> {
         hold(&mut self.problem, alternatives, reaches);
     }
 
-    fn selector_is(&mut self, join: IrBlockId, arms: impl IntoIterator<Item = usize>) -> Result<Literal, StateFailure> {
+    fn selector_is(
+        &mut self,
+        join: IrBlockId,
+        arms: impl IntoIterator<Item = usize>,
+    ) -> Result<Literal, StateFailure> {
         self.selector_at(self.copy, join, arms)
     }
 
@@ -739,7 +851,10 @@ impl<'s, 'f> Former<'s, 'f> {
             Fact::When { guard, fact } => (fact.as_ref(), Some(guard.as_ref())),
             _ => (inner, None),
         };
-        if let Fact::Clause { clause, at, roots, .. } = body {
+        if let Fact::Clause {
+            clause, at, roots, ..
+        } = body
+        {
             self.range_facts.push(RangeFact {
                 copy: self.copy,
                 under,
@@ -753,7 +868,8 @@ impl<'s, 'f> Former<'s, 'f> {
         match inner {
             Fact::When { guard, fact } => return self.when(under, guard, fact),
             Fact::Family { when, then } => {
-                self.families.push((self.copy, under, when.clone(), then.clone()));
+                self.families
+                    .push((self.copy, under, when.clone(), then.clone()));
                 return Ok(());
             }
             Fact::Instance(instance) => {
@@ -786,13 +902,23 @@ impl<'s, 'f> Former<'s, 'f> {
         self.atom_at(self.copy, selector)?;
         let copy = self.copy_of(self.copy, selector);
         let named = conclusions.iter().flat_map(Literal::names);
-        self.join_names.entry((copy, condition.join)).or_default().extend(named);
-        let alone = condition.alternatives.iter().filter(|(_, further)| further.is_none());
+        self.join_names
+            .entry((copy, condition.join))
+            .or_default()
+            .extend(named);
+        let alone = condition
+            .alternatives
+            .iter()
+            .filter(|(_, further)| further.is_none());
         for (arms, _) in alone {
             let cases = self.joins.entry((copy, condition.join.0)).or_default();
             cases.facts.push((arms.clone(), conclusions.clone()));
         }
-        if condition.alternatives.iter().any(|(_, further)| further.is_some()) {
+        if condition
+            .alternatives
+            .iter()
+            .any(|(_, further)| further.is_some())
+        {
             let under = Some(self.joins_condition(under, Taken::Further)?);
             self.problem.rules.push(Rule {
                 condition: Vec::new(),
@@ -829,7 +955,9 @@ impl<'s, 'f> Former<'s, 'f> {
                 };
                 (vec![literal], true)
             }
-            Fact::Relation(relation) | Fact::Measured { relation } => (self.literals(relation, true)?, true),
+            Fact::Relation(relation) | Fact::Measured { relation } => {
+                (self.literals(relation, true)?, true)
+            }
             Fact::Bound { relation, .. } => (self.literals(relation, true)?, false),
             Fact::Guarded { .. }
             | Fact::When { .. }
@@ -841,14 +969,19 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// The problem's condition that is the state's `condition`, or `taken` of
     /// its alternatives, formed once with those it names.
-    fn joins_condition(&mut self, condition: ConditionId, taken: Taken) -> Result<usize, StateFailure> {
+    fn joins_condition(
+        &mut self,
+        condition: ConditionId,
+        taken: Taken,
+    ) -> Result<usize, StateFailure> {
         if let Some(known) = self.conditions.get(&(self.copy, condition, taken)) {
             return Ok(*known);
         }
         let mut missing = BTreeSet::new();
         let mut pending = self.further(condition)?;
         while let Some(next) = pending.pop() {
-            if !self.conditions.contains_key(&(self.copy, next, Taken::All)) && missing.insert(next) {
+            if !self.conditions.contains_key(&(self.copy, next, Taken::All)) && missing.insert(next)
+            {
                 pending.extend(self.further(next)?);
             }
         }
@@ -864,11 +997,19 @@ impl<'s, 'f> Former<'s, 'f> {
         let condition = self.state.condition(condition)?;
         #[cfg(test)]
         super::super::state::conditions::counted::add(condition.alternatives.len());
-        Ok(condition.alternatives.iter().filter_map(|(_, further)| *further).collect())
+        Ok(condition
+            .alternatives
+            .iter()
+            .filter_map(|(_, further)| *further)
+            .collect())
     }
 
     /// [`Self::joins_condition`] where those `condition` names are formed.
-    fn form_condition(&mut self, condition: ConditionId, taken: Taken) -> Result<usize, StateFailure> {
+    fn form_condition(
+        &mut self,
+        condition: ConditionId,
+        taken: Taken,
+    ) -> Result<usize, StateFailure> {
         let formed = self.state.condition(condition)?;
         let mut alternatives = Vec::with_capacity(formed.alternatives.len());
         for (arms, further) in &formed.alternatives {
@@ -877,16 +1018,24 @@ impl<'s, 'f> Former<'s, 'f> {
                     *self
                         .conditions
                         .get(&(self.copy, *further, Taken::All))
-                        .ok_or_else(|| StateFailure(format!("{condition:?} names {further:?}, which is not formed")))?,
+                        .ok_or_else(|| {
+                            StateFailure(format!(
+                                "{condition:?} names {further:?}, which is not formed"
+                            ))
+                        })?,
                 ),
                 None if taken == Taken::Further => continue,
                 None => None,
             };
-            alternatives.push((self.selector_is(formed.join, arms.iter().copied())?, further));
+            alternatives.push((
+                self.selector_is(formed.join, arms.iter().copied())?,
+                further,
+            ));
         }
         let number = self.problem.conditions.len();
         self.problem.conditions.push(alternatives);
-        self.conditions.insert((self.copy, condition, taken), number);
+        self.conditions
+            .insert((self.copy, condition, taken), number);
         Ok(number)
     }
 
@@ -898,7 +1047,11 @@ impl<'s, 'f> Former<'s, 'f> {
         let mut named = BTreeMap::<usize, BTreeSet<AtomId>>::new();
         for rule in &self.problem.rules {
             if let Some(under) = rule.under {
-                let atoms = rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::names);
+                let atoms = rule
+                    .guards
+                    .iter()
+                    .chain(&rule.conclusions)
+                    .flat_map(Literal::names);
                 named.entry(under).or_default().extend(atoms);
             }
         }
@@ -914,7 +1067,10 @@ impl<'s, 'f> Former<'s, 'f> {
             }
             for selector in joins {
                 if let (copy, AtomKey::Selector(join)) = self.atom_keys[selector as usize] {
-                    self.join_names.entry((copy, join)).or_default().extend(named.iter().copied());
+                    self.join_names
+                        .entry((copy, join))
+                        .or_default()
+                        .extend(named.iter().copied());
                 }
             }
         }
@@ -922,13 +1078,22 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// The problem's condition of a fact under `under`.
     fn under(&mut self, under: Option<ConditionId>) -> Result<Option<usize>, StateFailure> {
-        under.map(|under| self.joins_condition(under, Taken::All)).transpose()
+        under
+            .map(|under| self.joins_condition(under, Taken::All))
+            .transpose()
     }
 
     /// Step 1's instance of a clause "when G:" [DER-1]: `fact` asserted where
     /// `guard` holds, under `under`.
-    fn when(&mut self, under: Option<ConditionId>, guard: &Fact, fact: &Fact) -> Result<(), StateFailure> {
-        let (Some((premises, _)), Some((conclusions, _))) = (self.stated(guard)?, self.stated(fact)?) else {
+    fn when(
+        &mut self,
+        under: Option<ConditionId>,
+        guard: &Fact,
+        fact: &Fact,
+    ) -> Result<(), StateFailure> {
+        let (Some((premises, _)), Some((conclusions, _))) =
+            (self.stated(guard)?, self.stated(fact)?)
+        else {
             return Ok(());
         };
         let under = self.under(under)?;
@@ -943,7 +1108,8 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// `sum (c0 + c1 * j) * value + k0 + k1 * j` at `j`.
     fn family_lin(&mut self, side: &FamilySum, j: &Num) -> Result<Lin, StateFailure> {
-        let mut lin = Lin::constant(Num::from(side.constant.0).plus(&Num::from(side.constant.1).times(j)));
+        let mut lin =
+            Lin::constant(Num::from(side.constant.0).plus(&Num::from(side.constant.1).times(j)));
         for (value, c0, c1) in &side.terms {
             let coefficient = Num::from(*c0).plus(&Num::from(*c1).times(j));
             lin = lin.plus(&self.lin(AtomKey::Value(*value))?.scaled(&coefficient));
@@ -960,34 +1126,64 @@ impl<'s, 'f> Former<'s, 'f> {
     /// varies with j, or names no atom, forms no instance. More than
     /// [`INSTANCES`] instances of one family put the problem over that
     /// ceiling [DER-2].
-    fn instantiate_families(&mut self, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
-        let families = std::mem::take(&mut self.families);
-        if families.is_empty() {
+    fn instantiate_families(
+        &mut self,
+        rounds: &mut FamilyRounds,
+        goal: &[Vec<Literal>],
+    ) -> Result<(), StateFailure> {
+        if self.families.is_empty() {
             return Ok(());
         }
-        let literals = self
-            .problem
-            .given
-            .iter()
-            .map(|given| &given.literal)
-            .chain(self.problem.choices.iter().flat_map(|choice| choice.alternatives.iter().flatten()))
-            .chain(self.problem.rules.iter().flat_map(|rule| rule.guards.iter().chain(&rule.conclusions)))
-            .chain(goal.iter().flatten())
-            .cloned()
-            .collect::<Vec<_>>();
-        for (copy, under, when, then) in families {
+        // Freeze the round before emitting any rule, independent of family order.
+        let given = self.problem.given.len();
+        let choices = self.problem.choices.len();
+        let rules = self.problem.rules.len();
+        let mut inputs = Vec::new();
+        for (&key, cases) in &self.joins {
+            let start = rounds.joins.entry(key).or_default();
+            let end = (cases.values.len(), cases.facts.len());
+            if *start != end {
+                let join = IrBlockId(key.1);
+                cases.selectors(
+                    *start,
+                    self.state.arm_sources(join).len(),
+                    self.state.left_out(join),
+                    &mut inputs,
+                );
+                *start = end;
+            }
+        }
+        let families = std::mem::take(&mut self.families);
+        rounds.formed.resize_with(families.len(), BTreeSet::new);
+        for ((copy, under, when, then), formed) in families.iter().zip(&mut rounds.formed) {
+            let copy = *copy;
             self.set_copy(copy);
             if then.terms.iter().any(|(_, _, c1)| *c1 != 0) || then.constant.1 == 0 {
                 continue;
             }
-            let value = self.family_lin(&then, &Num::ZERO)?;
+            let value = self.family_lin(then, &Num::ZERO)?;
             if value.is_constant() {
                 continue;
             }
             // `then` at j is `value + k1 * j`.
             let step = Num::from(then.constant.1);
             let mut compared = BTreeSet::new();
-            for literal in &literals {
+            let literals = self.problem.given[rounds.given..given]
+                .iter()
+                .map(|g| &g.literal)
+                .chain(
+                    self.problem.choices[rounds.choices..choices]
+                        .iter()
+                        .flat_map(|c| c.alternatives.iter().flatten()),
+                )
+                .chain(
+                    self.problem.rules[rounds.rules..rules]
+                        .iter()
+                        .flat_map(|r| r.guards.iter().chain(&r.conclusions)),
+                )
+                .chain(&inputs)
+                .chain(goal.iter().flatten());
+            for literal in literals {
                 for bound in compared_bounds(&value, literal) {
                     // The instance's conclusion is `value - value.constant <=
                     // -(value.constant + k1 * j)`: the bound at j.
@@ -999,13 +1195,14 @@ impl<'s, 'f> Former<'s, 'f> {
                     }
                 }
             }
-            if compared.len() > INSTANCES {
-                self.over_instances = true;
-            }
             for j in compared {
-                let premise = Literal::at_most(&self.family_lin(&when, &j)?, &Lin::default());
-                let conclusion = Literal::at_most(&self.family_lin(&then, &j)?, &Lin::default());
-                let under = self.under(under)?;
+                if !formed.insert(j.clone()) {
+                    continue;
+                }
+                self.over_instances |= formed.len() > INSTANCES;
+                let premise = Literal::at_most(&self.family_lin(when, &j)?, &Lin::default());
+                let conclusion = Literal::at_most(&self.family_lin(then, &j)?, &Lin::default());
+                let under = self.under(*under)?;
                 self.problem.rules.push(Rule {
                     condition: Vec::new(),
                     under,
@@ -1014,6 +1211,10 @@ impl<'s, 'f> Former<'s, 'f> {
                 });
             }
         }
+        self.families = families;
+        rounds.given = given;
+        rounds.choices = choices;
+        rounds.rules = rules;
         self.set_copy(0);
         Ok(())
     }
@@ -1024,20 +1225,17 @@ impl<'s, 'f> Former<'s, 'f> {
         self.open_with(&[])
     }
 
-    /// Step 2, then step 1's families over the problem's literals and
-    /// `goal`'s, after every definition is added [DER-1], then step 2 for the
-    /// values the instances name, and the joins' choices.
+    /// The same two rounds as a ranged problem, with no clause selectors.
     pub(crate) fn open_with(&mut self, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
-        self.open_families(goal)?;
-        self.bypasses()
-    }
-
-    /// [`Self::open_with`] up to the joins' choices, to which a range
-    /// clause's instances can still add cases.
-    pub(crate) fn open_families(&mut self, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
         self.open_values()?;
-        self.instantiate_families(goal)?;
-        self.open_values()
+        if !self.families.is_empty() {
+            let mut rounds = FamilyRounds::default();
+            for compared in [goal, &[][..]] {
+                self.instantiate_families(&mut rounds, compared)?;
+                self.open_values()?;
+            }
+        }
+        self.bypasses()
     }
 
     /// Step 2 for the values the problem names and has not opened yet
@@ -1085,7 +1283,9 @@ impl<'s, 'f> Former<'s, 'f> {
     fn range(&mut self, atom: AtomId, (copy, key): Key) -> Result<(), StateFailure> {
         let (low, high) = match key {
             // An arbitrary integer, which only its clause's ranges bound.
-            AtomKey::Value(value) if matches!(self.state.node(value), Node::Binder(_)) => return Ok(()),
+            AtomKey::Value(value) if matches!(self.state.node(value), Node::Binder(_)) => {
+                return Ok(());
+            }
             // [`Self::defining`] gives it with the atom.
             AtomKey::Stored(_) => return Ok(()),
             AtomKey::Value(value) => match range_of(self.state, value) {
@@ -1116,7 +1316,10 @@ impl<'s, 'f> Former<'s, 'f> {
         if let AtomKey::Value(value) = key
             && let Some((least, greatest)) = self.state.declared_bounds(value)
         {
-            let (least, greatest) = (Lin::constant(Num::from(least)), Lin::constant(Num::from(greatest)));
+            let (least, greatest) = (
+                Lin::constant(Num::from(least)),
+                Lin::constant(Num::from(greatest)),
+            );
             if least == greatest {
                 self.give(Literal::equal(&atom, &least), false);
             } else {
@@ -1139,7 +1342,12 @@ impl<'s, 'f> Former<'s, 'f> {
     /// zero where the length is, which no judgment without cases reads. The
     /// measure beside it may be a sum a storage row leaves, which is one only
     /// where the call ran ([`Self::defining`]).
-    fn measured(&mut self, atom: AtomId, (copy, key): Key, cases: bool) -> Result<(), StateFailure> {
+    fn measured(
+        &mut self,
+        atom: AtomId,
+        (copy, key): Key,
+        cases: bool,
+    ) -> Result<(), StateFailure> {
         let AtomKey::Value(value) = key else {
             return Ok(());
         };
@@ -1153,7 +1361,10 @@ impl<'s, 'f> Former<'s, 'f> {
             self.problem.choices.push(Choice {
                 alternatives: vec![
                     vec![Literal::equal(&beside, &none), Literal::equal(&read, &none)],
-                    vec![Literal::at_most(&one, &beside), Literal::at_most(&one, &read)],
+                    vec![
+                        Literal::at_most(&one, &beside),
+                        Literal::at_most(&one, &read),
+                    ],
                 ],
                 join: None,
             });
@@ -1171,7 +1382,8 @@ impl<'s, 'f> Former<'s, 'f> {
         holds: bool,
     ) -> Result<Vec<Vec<Literal>>, StateFailure> {
         let one = |former: &mut Self, value: ValueId| former.lin_at(first, AtomKey::Value(value));
-        let other = |former: &mut Self, value: ValueId| former.lin_at(second, AtomKey::Value(value));
+        let other =
+            |former: &mut Self, value: ValueId| former.lin_at(second, AtomKey::Value(value));
         Ok(match *condition {
             Condition::Equal(left, right) => {
                 let (left, right) = (one(self, left)?, other(self, right)?);
@@ -1190,11 +1402,18 @@ impl<'s, 'f> Former<'s, 'f> {
                 }
             }
             Condition::Within { index, start, end } => {
-                let (index, start, end) = (one(self, index)?, other(self, start)?, other(self, end)?);
+                let (index, start, end) =
+                    (one(self, index)?, other(self, start)?, other(self, end)?);
                 if holds {
-                    vec![vec![Literal::at_most(&start, &index), Literal::below(&index, &end)]]
+                    vec![vec![
+                        Literal::at_most(&start, &index),
+                        Literal::below(&index, &end),
+                    ]]
                 } else {
-                    vec![vec![Literal::below(&index, &start)], vec![Literal::at_most(&end, &index)]]
+                    vec![
+                        vec![Literal::below(&index, &start)],
+                        vec![Literal::at_most(&end, &index)],
+                    ]
                 }
             }
             Condition::RangesMeet { left, right } => {
@@ -1236,11 +1455,18 @@ impl<'s, 'f> Former<'s, 'f> {
                 }
             }
             Condition::RangePast { start, end, length } => {
-                let (start, end, length) = (one(self, start)?, one(self, end)?, other(self, length)?);
+                let (start, end, length) =
+                    (one(self, start)?, one(self, end)?, other(self, length)?);
                 if holds {
-                    vec![vec![Literal::below(&length, &end), Literal::below(&start, &end)]]
+                    vec![vec![
+                        Literal::below(&length, &end),
+                        Literal::below(&start, &end),
+                    ]]
                 } else {
-                    vec![vec![Literal::at_most(&end, &length)], vec![Literal::at_most(&end, &start)]]
+                    vec![
+                        vec![Literal::at_most(&end, &length)],
+                        vec![Literal::at_most(&end, &start)],
+                    ]
                 }
             }
         })
@@ -1299,7 +1525,10 @@ impl<'s, 'f> Former<'s, 'f> {
                 for condition in &conditions {
                     if let Condition::Taken { join, .. } = condition {
                         let selected = self.copy_of(copy, AtomKey::Selector(*join));
-                        self.join_names.entry((selected, *join)).or_default().push(atom);
+                        self.join_names
+                            .entry((selected, *join))
+                            .or_default()
+                            .push(atom);
                     }
                     let holds = self.condition((copy, copy), condition, true)?;
                     held = held
@@ -1330,8 +1559,15 @@ impl<'s, 'f> Former<'s, 'f> {
                     inputs.push(self.defining(copy, value, *input)?);
                 }
                 let selected = self.copy_of(copy, AtomKey::Selector(join));
-                self.join_names.entry((selected, join)).or_default().push(atom);
-                self.joins.entry((selected, join.0)).or_default().values.push((this, inputs));
+                self.join_names
+                    .entry((selected, join))
+                    .or_default()
+                    .push(atom);
+                self.joins
+                    .entry((selected, join.0))
+                    .or_default()
+                    .values
+                    .push((this, inputs));
             }
             // One case, which holds: a definition the full derivation has at
             // once and a judgment that opens none leaves out.
@@ -1349,16 +1585,24 @@ impl<'s, 'f> Former<'s, 'f> {
                     self.give(Literal::equal(&this, &before), true);
                 }
             }
-            Node::Sub { value: whole, path } if cases && self.truths && path.as_slice() == [Step::Tag] => {
+            Node::Sub { value: whole, path }
+                if cases && self.truths && path.as_slice() == [Step::Tag] =>
+            {
                 let named = std::mem::replace(&mut self.copy, copy);
                 self.define_truth(&this, whole)?;
                 self.copy = named;
             }
             Node::Constant(constant) => {
-                self.give(Literal::equal(&this, &Lin::constant(Num::from(constant))), true);
+                self.give(
+                    Literal::equal(&this, &Lin::constant(Num::from(constant))),
+                    true,
+                );
             }
             Node::Identity { one, .. } => {
-                self.give(Literal::equal(&this, &Lin::constant(Num::from(i128::from(one)))), true);
+                self.give(
+                    Literal::equal(&this, &Lin::constant(Num::from(i128::from(one)))),
+                    true,
+                );
             }
             // A quotient or a remainder is no affine sum, so it is one value
             // of which nothing else is known [CONST-1].
@@ -1393,7 +1637,10 @@ impl<'s, 'f> Former<'s, 'f> {
         let (holds, fails) = (is(this, true), is(this, false));
         match stated.as_ref() {
             Stated::Nothing => {}
-            Stated::Row { operation, operands } => {
+            Stated::Row {
+                operation,
+                operands,
+            } => {
                 let mut tags = Vec::with_capacity(operands.len());
                 for operand in operands {
                     let tag = self.state.tag(*operand)?;
@@ -1415,12 +1662,24 @@ impl<'s, 'f> Former<'s, 'f> {
                         let [left, right] = sides;
                         self.parity([this.clone(), left, right])?;
                     }
-                    _ => return Err(StateFailure(format!("the truth row {operation:?} has {} operands", tags.len()))),
+                    _ => {
+                        return Err(StateFailure(format!(
+                            "the truth row {operation:?} has {} operands",
+                            tags.len()
+                        )));
+                    }
                 }
             }
             Stated::Parts { parts, agrees } => {
-                let (agree, differ) = if *agrees { (holds, fails) } else { (fails, holds) };
-                if parts.iter().all(|part| part.guards.is_empty() && self.held.contains(&part.relation)) {
+                let (agree, differ) = if *agrees {
+                    (holds, fails)
+                } else {
+                    (fails, holds)
+                };
+                if parts
+                    .iter()
+                    .all(|part| part.guards.is_empty() && self.held.contains(&part.relation))
+                {
                     self.give(agree, true);
                     return Ok(());
                 }
@@ -1494,18 +1753,12 @@ impl<'s, 'f> Former<'s, 'f> {
             let mut alternatives = Vec::with_capacity(arms + 1);
             let left_out = self.state.left_out(join).to_vec();
             for arm in (0..=arms).filter(|arm| !left_out.contains(arm)) {
-                let mut case = vec![Literal::equal(&selector, &Lin::constant(Num::from(arm as i128)))];
+                let mut case = vec![Literal::equal(
+                    &selector,
+                    &Lin::constant(Num::from(arm as i128)),
+                )];
                 if arm < arms {
-                    for (value, inputs) in &cases.values {
-                        if let Some(input) = inputs.get(arm) {
-                            case.push(Literal::equal(value, input));
-                        }
-                    }
-                    for (holding, conclusions) in &cases.facts {
-                        if holding.contains(&arm) {
-                            case.extend(conclusions.iter().cloned());
-                        }
-                    }
+                    cases.visit(arm, (0, 0), |literal| case.push(literal.clone()));
                 }
                 alternatives.push(case);
             }
@@ -1514,7 +1767,11 @@ impl<'s, 'f> Former<'s, 'f> {
                 join: Some(JoinChoice {
                     join: join.0,
                     order: self.state.rank(join),
-                    names: self.join_names.get(&(copy, join)).cloned().unwrap_or_default(),
+                    names: self
+                        .join_names
+                        .get(&(copy, join))
+                        .cloned()
+                        .unwrap_or_default(),
                 }),
             });
         }
@@ -1531,7 +1788,9 @@ impl<'s, 'f> Former<'s, 'f> {
             for (earlier_copy, earlier) in &selectors {
                 // One iteration's join bypasses an earlier join of its own
                 // iteration or one before the loop.
-                if (earlier_copy, earlier) == (later_copy, later) || (earlier_copy != later_copy && *earlier_copy != 0) {
+                if (earlier_copy, earlier) == (later_copy, later)
+                    || (earlier_copy != later_copy && *earlier_copy != 0)
+                {
                     continue;
                 }
                 let passed = sources
@@ -1569,7 +1828,10 @@ impl<'s, 'f> Former<'s, 'f> {
                     condition: vec![guard],
                     under: None,
                     guards: Vec::new(),
-                    conclusions: vec![Literal::below(&selector, &Lin::constant(Num::from(earlier_arms as i128)))],
+                    conclusions: vec![Literal::below(
+                        &selector,
+                        &Lin::constant(Num::from(earlier_arms as i128)),
+                    )],
                 });
             }
         }
@@ -1582,16 +1844,21 @@ impl<'s, 'f> Former<'s, 'f> {
 pub(crate) fn constant_of(state: &State<'_>, key: AtomKey) -> Option<Num> {
     match key {
         AtomKey::Value(value) => state.integer(value),
-        AtomKey::Stored(_) | AtomKey::Selector(_) | AtomKey::Combination(_) | AtomKey::Parity(_) => None,
+        AtomKey::Stored(_)
+        | AtomKey::Selector(_)
+        | AtomKey::Combination(_)
+        | AtomKey::Parity(_) => None,
     }
 }
 
 /// The bounds `B` at which `x <= B`, `x` being `value` without its constant,
 /// is `literal` or its negation, where `literal` compares that expression
 /// with a constant: a bound gives the one of its side, an equality or a
-/// disequality with `c` gives `c` and `c - 1`.
+/// disequality with `c` gives `c` and `c - 1`, including each member
+/// of an inclusion or exclusion.
 fn compared_bounds(value: &Lin, literal: &Literal) -> Vec<Num> {
-    let (Some((first, along)), Some((literal_first, against))) = (value.terms.first(), literal.lin.terms.first())
+    let (Some((first, along)), Some((literal_first, against))) =
+        (value.terms.first(), literal.lin.terms.first())
     else {
         return Vec::new();
     };
@@ -1608,21 +1875,64 @@ fn compared_bounds(value: &Lin, literal: &Literal) -> Vec<Num> {
     {
         return Vec::new();
     }
-    // Times q * q > 0: `alpha * x + beta`.
-    let alpha = p.times(q);
-    let beta = literal.lin.constant.times(q).times(q);
-    match &literal.rel {
-        Rel::Le if alpha.is_positive() => beta.neg().div_floor(&alpha).into_iter().collect(),
-        Rel::Le => beta
-            .div_ceil(&alpha.neg())
-            .map(|least| least.minus(&Num::ONE))
+    // For equality with a label m, x = (m - k) * q / p must be integral.
+    let adjacent = |member: &Num| {
+        member
+            .minus(&literal.lin.constant)
+            .times(q)
+            .div_exact(p)
             .into_iter()
-            .collect(),
-        Rel::Eq | Rel::Ne => beta
-            .neg()
-            .div_exact(&alpha)
-            .map(|c| vec![c.clone(), c.minus(&Num::ONE)])
-            .unwrap_or_default(),
-        _ => Vec::new(),
+            .flat_map(|c| [c.clone(), c.minus(&Num::ONE)])
+    };
+    match &literal.rel {
+        Rel::Le => {
+            // Times q * q > 0: `alpha * x + beta`.
+            let alpha = p.times(q);
+            let beta = literal.lin.constant.times(q).times(q);
+            let bound = if alpha.is_positive() {
+                beta.neg().div_floor(&alpha)
+            } else {
+                beta.div_ceil(&alpha.neg())
+                    .map(|least| least.minus(&Num::ONE))
+            };
+            bound.into_iter().collect()
+        }
+        Rel::Eq | Rel::Ne => adjacent(&Num::ZERO).collect(),
+        Rel::Excluded(set) | Rel::Included(set) => set.iter().flat_map(adjacent).collect(),
+        Rel::Domain { .. } => Vec::new(),
+    }
+}
+
+/// [DER-1] Only retained join inputs select bounds. An equality opened
+/// after round one selects both adjacent bounds, a varying offset neither.
+#[test]
+fn join_selectors_follow_the_round_and_the_retained_inputs() {
+    let k = Lin::atom(0);
+    let one = Lin::constant(Num::ONE);
+    let offset = Lin::atom(1).plus_constant(&Num::from(16));
+    let mut cases = JoinCases::default();
+    cases.facts.push((vec![0], vec![Literal::below(&one, &k)]));
+    let mut literals = Vec::new();
+    cases.selectors((0, 0), 2, &[0], &mut literals);
+    assert!(literals.is_empty());
+    cases.values.push((k.clone(), vec![one, offset]));
+    cases.selectors((0, 1), 2, &[], &mut literals);
+    assert_eq!(literals.len(), 2);
+    assert_eq!(compared_bounds(&k, &literals[0]), vec![Num::ONE, Num::ZERO]);
+    assert!(compared_bounds(&k, &literals[1]).is_empty());
+}
+
+/// [DER-1] Both polarities compare 7 - 2*k with each label. Only 1 and
+/// 5 have integer solutions, k = 3 and k = 1 respectively.
+#[test]
+fn set_comparisons_select_adjacent_integral_bounds() {
+    let k = Lin::atom(0);
+    let expression = k.scaled(&Num::from(-2)).plus_constant(&Num::from(7));
+    let excluded = Literal::excluded(expression, [Num::ONE, Num::from(2), Num::from(5)]);
+    for literal in [excluded.clone(), excluded.complement()] {
+        assert_eq!(
+            compared_bounds(&k, &literal),
+            vec![Num::from(3), Num::from(2), Num::ONE, Num::ZERO]
+        );
     }
 }

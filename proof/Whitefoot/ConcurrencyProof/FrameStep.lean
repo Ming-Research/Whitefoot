@@ -1626,3 +1626,19 @@ theorem SeqRun.At.records {src : StepSource} (h : R.At m) (step : stepAt R.code 
 end
 
 end Kernel
+
+namespace Kernel
+
+namespace ReplayTurn
+
+variable {P : Type} {m : Machine P}
+
+theorem none_of_absent (inv : FrameStep.Inv m) {act : ActId} (absent : act ∉ m.store.acts)
+    (name : String) : m.store.root? (.binding act name) = none := by
+  cases h : m.store.root? (.binding act name) with
+  | none => rfl
+  | some _ => exact absurd (inv.bound act name (by rw [h]; rfl)) absent
+
+end ReplayTurn
+
+end Kernel

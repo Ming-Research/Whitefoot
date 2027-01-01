@@ -83,12 +83,8 @@ impl IrBuilder<'_> {
         self.map_parts(first, referent, &mut firsts)?;
         self.map_parts(second, referent, &mut seconds)?;
         for ((first, referent, map), (second, _, _)) in firsts.into_iter().zip(seconds) {
-            let mut load = |address| {
-                self.define(
-                    referent.ty(),
-                    IrOperation::Load { address, referent },
-                )
-            };
+            let mut load =
+                |address| self.define(referent.ty(), IrOperation::Load { address, referent });
             let held_first = load(first)?;
             let held_second = load(second)?;
             if map {
@@ -121,10 +117,7 @@ impl IrBuilder<'_> {
         self.map_parts(address, referent, &mut parts)?;
         for (address, referent, map) in parts {
             if map {
-                let table = self.define(
-                    referent.ty(),
-                    IrOperation::Load { address, referent },
-                )?;
+                let table = self.define(referent.ty(), IrOperation::Load { address, referent })?;
                 self.define(IrType::Unit, IrOperation::MapSettle { table })?;
             }
         }

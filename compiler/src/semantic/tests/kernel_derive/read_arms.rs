@@ -32,13 +32,19 @@ struct Choosing {
 impl Choosing {
     fn program(seed: u64) -> String {
         let mut program = Self {
-            text: format!("{ITEMS}fn probe(root: &Padded, v: Pair, w: Pair, c: Cell, n: u64, k: u64) -> result: unit writes(root) {{\n  let q = &root^.x;\n  let p = &root^.y;\n"),
+            text: format!(
+                "{ITEMS}fn probe(root: &Padded, v: Pair, w: Pair, c: Cell, n: u64, k: u64) -> result: unit writes(root) {{\n  let q = &root^.x;\n  let p = &root^.y;\n"
+            ),
             draws: Draws::of(seed),
             conditions: 0,
             bindings: 0,
         };
         // The descent, each of whose choices may also write the root.
-        for (level, formed, chosen) in [(1, "", "set q = p;"), (2, "let r = &q^.a;", "set r = &q^.b;"), (3, "let s = &r^.f;", "set s = &r^.g;")] {
+        for (level, formed, chosen) in [
+            (1, "", "set q = p;"),
+            (2, "let r = &q^.a;", "set r = &q^.b;"),
+            (3, "let s = &r^.f;", "set s = &r^.g;"),
+        ] {
             program.put(2, formed);
             let condition = program.condition();
             let beside = program.write(level);
@@ -52,7 +58,9 @@ impl Choosing {
         for _ in 0..2 {
             program.step();
         }
-        program.text.push_str("  set root^.pad = 9_u64;\n  return unit;\n}\n");
+        program
+            .text
+            .push_str("  set root^.pad = 9_u64;\n  return unit;\n}\n");
         program.text
     }
 
@@ -93,7 +101,10 @@ impl Choosing {
         let known = [5, 7, 9][level - 1];
         let (write, first) = writes[usize::try_from(self.draws.below(known)).expect("an index")];
         let mut text = write.to_owned();
-        for (at, forms) in [(2, ["set r = &q^.a;", "set r = &q^.b;"]), (3, ["set s = &r^.f;", "set s = &r^.g;"])] {
+        for (at, forms) in [
+            (2, ["set r = &q^.a;", "set r = &q^.b;"]),
+            (3, ["set s = &r^.f;", "set s = &r^.g;"]),
+        ] {
             if first <= at && at <= level {
                 let _ = write!(text, "\n{}", self.draws.one(&forms));
             }
@@ -115,7 +126,8 @@ impl Choosing {
     }
 
     fn step(&mut self) {
-        let (first, second, chosen, other) = (self.write(3), self.write(3), self.choice(), self.choice());
+        let (first, second, chosen, other) =
+            (self.write(3), self.write(3), self.choice(), self.choice());
         let form = self.draws.below(6);
         match form {
             0 => self.put(2, &first),
@@ -154,14 +166,19 @@ impl Choosing {
             }
         }
         self.read("s^");
-        let place = self.draws.one(&["r^.f", "r^.g", "q^.a.f", "q^.b.g", "root^.x.a.f"]);
+        let place = self
+            .draws
+            .one(&["r^.f", "r^.g", "q^.a.f", "q^.b.g", "root^.x.a.f"]);
         self.read(place);
     }
 
     fn read(&mut self, place: &str) {
         let binding = self.bindings;
         self.bindings += 1;
-        let _ = write!(self.text, "  let v{binding} = {place};\n  invariant is{binding}: v{binding} == 5_u64;\n");
+        let _ = write!(
+            self.text,
+            "  let v{binding} = {place};\n  invariant is{binding}: v{binding} == 5_u64;\n"
+        );
     }
 }
 
@@ -176,12 +193,17 @@ const SEEDS: [u64; 4] = [22, 44, 68, 92];
 fn references_chosen_beside_writes_agree_with_reading_every_place_by_itself() {
     for seed in SEEDS {
         let source = Choosing::program(seed);
-        let posed = posed(&source).unwrap_or_else(|why| panic!("no analysis phase: {why}\n{source}"));
+        let posed =
+            posed(&source).unwrap_or_else(|why| panic!("no analysis phase: {why}\n{source}"));
         for ceiling in [ATOMS, 6, 3] {
             let mut found = Compared::default();
             values_compared(&posed, ceiling, Trial::default(), &mut found);
             judgments_compared(&posed, ceiling, &mut found);
-            assert!(found.differences.is_empty(), "seed {seed}, ceiling {ceiling}: {}\n{source}", found.differences.join("\n"));
+            assert!(
+                found.differences.is_empty(),
+                "seed {seed}, ceiling {ceiling}: {}\n{source}",
+                found.differences.join("\n")
+            );
         }
     }
 }
@@ -199,17 +221,33 @@ fn an_arm_that_wrote_nothing_beside_one_past_the_ceiling_decides_alike_in_either
         let source = format!(
             "{ITEMS}fn probe(root: &Padded, side: &Padded, v: Pair, n: u64) -> result: unit reads(side.x.a.g), reads(side.y.a.g), writes(root) {{\n  let q = &root^.x;\n  if n > 1_u64 {{\n    set q = &root^.y;\n  }}\n  let o = &side^.x.a;\n  if n > 2_u64 {{\n    set o = &side^.y.a;\n  }}\n  set q^ = v;\n  let r = &q^.a;\n  if n > 3_u64 {{\n    set r = &q^.b;\n    set root^.pad = 1_u64;\n  }}\n  let s = &r^.f;\n  if n > 4_u64 {{\n    set s = &r^.g;\n    set root^.pad = 2_u64;\n  }}\n  let z = s;\n  if n > 5_u64 {{\n    {first}\n    set root^.pad = 3_u64;\n  }} else {{\n    {second}\n    set root^.pad = 4_u64;\n  }}\n  let x = z^;\n  invariant same: x == 5_u64;\n  return unit;\n}}\n"
         );
-        let posed = posed(&source).unwrap_or_else(|why| panic!("no analysis phase: {why}\n{source}"));
+        let posed =
+            posed(&source).unwrap_or_else(|why| panic!("no analysis phase: {why}\n{source}"));
         for (ceiling, over) in [(ATOMS, false), (10, false), (9, true), (4, true), (3, true)] {
-            let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+            let mut state = posed
+                .kept
+                .state()
+                .expect("the state forms")
+                .tried(ceiling, Trial::default());
             let value = only_value(&posed.goal(&mut state, "same").1);
             let node = state.node(value);
-            assert_eq!(matches!(node, Node::OverCeiling(_)), over, "{first} under a ceiling of {ceiling}: {node:?}");
-            assert!(!matches!(node, Node::ReadBack { .. }), "{first} under a ceiling of {ceiling}: {node:?}");
+            assert_eq!(
+                matches!(node, Node::OverCeiling(_)),
+                over,
+                "{first} under a ceiling of {ceiling}: {node:?}"
+            );
+            assert!(
+                !matches!(node, Node::ReadBack { .. }),
+                "{first} under a ceiling of {ceiling}: {node:?}"
+            );
             let mut found = Compared::default();
             values_compared(&posed, ceiling, Trial::default(), &mut found);
             judgments_compared(&posed, ceiling, &mut found);
-            assert!(found.differences.is_empty(), "{first}, ceiling {ceiling}: {}", found.differences.join("\n"));
+            assert!(
+                found.differences.is_empty(),
+                "{first}, ceiling {ceiling}: {}",
+                found.differences.join("\n")
+            );
         }
     }
 }

@@ -179,6 +179,31 @@ def examples : List Example :=
 #guard (σ.rowStored "free_empty" [win (Ty.prelude "Slots" [Ty.u8] [.lit 4]) [1] 4]).isNone
 #guard (σ.rowStored "free_empty" [boxed (win slotsT [1] 4)]).isNone
 
+/-- The old prefix wraps at slot three. Vary only a retained element,
+and check the complete outputs in reference order. -/
+private def retained (x : Int) : List Example :=
+  let ring := fun es => win ringT es 4 3
+  let src := fun es => win slotsT es 4
+  [⟨.placeBack, [ring [x, 8], value 9], [(ring [x, 8, 9]).2], .unit⟩,
+   ⟨.takeBack, [ring [x, 8]], [(ring [x]).2], byte 8⟩,
+   ⟨.append, [ring [x], src [8, 9]], [(ring [x, 8, 9]).2, (src []).2], .unit⟩,
+   ⟨.splitOff, [src [7, 8, 9], number 1, ring [x]], [(src [7]).2, (ring [x, 8, 9]).2], .unit⟩]
+
+private def answers (e : Example) (windows : List Owned) : Bool :=
+  table.rowStored e.op.spelling e.args == some (windows, e.result)
+
+#guard (retained 5).length == 4 && (retained 6).length == 4
+#guard ((retained 5).zip (retained 6)).all fun (a, b) =>
+  answers a a.windows && answers b b.windows && a.result == b.result
+#guard ((retained 5).zip (retained 6)).all fun (a, b) => !answers a b.windows
+#guard (retained 5).all fun e => e.windows.length != 2 || !answers e e.windows.reverse
+
+#guard table.rowStored "grow" [boxed (win slotsT [73] 3), number 9] ==
+  some ([(boxed (win slotsT [73] 9)).2], .unit)
+#guard (table.rowStored "grow" [boxed (win slotsT [73] 3), number 2]).isNone
+#guard (table.rowStored "place_front" [win ringT [1, 2] 2 1, value 3]).isNone
+#guard (table.rowStored "take_front" [win ringT [] 2]).isNone
+
 def frontSlots := [win slotsT [7] 4, value 9]
 #guard frontSlots.all (fun o => σ.typed o.2 o.1) && (winPlaceFront.admits [slotsT, Ty.u8]).isNone &&
   (winPlaceFront.eval Layouts.machine [slotsT, Ty.u8] (frontSlots.map (·.2))).isSome

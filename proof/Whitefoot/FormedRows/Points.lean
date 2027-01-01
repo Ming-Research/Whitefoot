@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.FormedRows.Plain
+public import Whitefoot.FormedRows.Phases
 
 /-! # Information carried through a launch or a member's continuation -/
 

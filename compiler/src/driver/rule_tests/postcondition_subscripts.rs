@@ -9,7 +9,11 @@ use super::{MAIN, span};
 
 macro_rules! case {
     ($name:literal) => {
-        include_str!(concat!("../../../../tests/conformance/cases/", $name, ".wf"))
+        include_str!(concat!(
+            "../../../../tests/conformance/cases/",
+            $name,
+            ".wf"
+        ))
     };
 }
 
@@ -60,15 +64,32 @@ fn an_entry_subscript_is_bounded_by_what_was_true_before_the_append() {
 #[test]
 fn a_rebound_offset_is_read_at_its_entry_value() {
     for (source, name) in [
-        (include_str!("../../../../tests/conformance/cases/fn9-neg-formal-subscript-offset-rebound.wf"), "width"),
-        (include_str!("../../../../tests/conformance/cases/fn9-neg-range-formal-subscript-offset-rebound.wf"), "span"),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/fn9-neg-formal-subscript-offset-rebound.wf"
+            ),
+            "width",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/fn9-neg-range-formal-subscript-offset-rebound.wf"
+            ),
+            "span",
+        ),
     ] {
         let verdict = decided_of(source, name);
         assert!(verdict.is_ok(), "{source}{verdict:?}");
     }
-    let rebound = probe("u64", "  ensures r <= rows^[i].len;\n", "  set i = 0_u64;\n  return 0_u64;\n");
+    let rebound = probe(
+        "u64",
+        "  ensures r <= rows^[i].len;\n",
+        "  set i = 0_u64;\n  return 0_u64;\n",
+    );
     let text = refused(&rebound, "probe", "[i]");
-    assert!(text.contains("i < rows^.len"), "the clause's own names: {text}");
+    assert!(
+        text.contains("i < rows^.len"),
+        "the clause's own names: {text}"
+    );
 }
 
 /// [REF-4] the page a clause selects is bounded by the count of the pages.
@@ -77,7 +98,11 @@ fn a_page_selector_in_a_postcondition_is_bounded_by_the_page_count() {
     let bounded = case!("rel4-pos-a-page-length-in-an-ensures");
     let verdict = decided_of(bounded, "page_width");
     assert!(verdict.is_ok(), "{verdict:?}");
-    refused(case!("rel4-neg-a-page-length-in-an-ensures-unbounded"), "page_width", "[k]");
+    refused(
+        case!("rel4-neg-a-page-length-in-an-ensures-unbounded"),
+        "page_width",
+        "[k]",
+    );
 }
 
 /// An exit the route does not select and one a propagated error takes [ERR-3] each leave the
@@ -97,7 +122,10 @@ fn an_exit_that_owes_a_clause_nothing_leaves_its_function_decided() {
     let verdict = decided(&propagated("  requires i < rows^.len;\n"));
     assert!(verdict.is_ok(), "{verdict:?}");
     let text = refused(&propagated(""), "probe", "[i]");
-    assert!(field(&text, "mechanical_fix").contains("let got = propagate step(x: i);"), "the first exit: {text}");
+    assert!(
+        field(&text, "mechanical_fix").contains("let got = propagate step(x: i);"),
+        "the first exit: {text}"
+    );
 }
 
 /// [REL-4, DIAG-4] of one clause the failure reported is a read's before the
@@ -105,16 +133,32 @@ fn an_exit_that_owes_a_clause_nothing_leaves_its_function_decided() {
 /// fails.
 #[test]
 fn a_clause_s_failure_is_its_first_read_s_and_then_its_instance_s() {
-    let (none, read, instance) = ("  return 9_u64;\n", "  ensures r <= rows^[i].len;\n", "  ensures r <= 8_u64;\n");
+    let (none, read, instance) = (
+        "  return 9_u64;\n",
+        "  ensures r <= rows^[i].len;\n",
+        "  ensures r <= 8_u64;\n",
+    );
     refused(&probe("u64", read, none), "probe", "[i]");
-    refused(&probe("u64", &format!("{read}{instance}"), none), "probe", "[i]");
+    refused(
+        &probe("u64", &format!("{read}{instance}"), none),
+        "probe",
+        "[i]",
+    );
     let source = probe("u64", &format!("{instance}{read}"), none);
-    let text = decided(&source).expect_err("9 is not at most 8").to_string();
-    assert!(field(&text, "clause").contains("ensures r <= 8_u64;"), "{text}");
+    let text = decided(&source)
+        .expect_err("9 is not at most 8")
+        .to_string();
+    assert!(
+        field(&text, "clause").contains("ensures r <= 8_u64;"),
+        "{text}"
+    );
     let nested = "fn probe(rows: &Array<Array<Slots<u8, 8>, 4>, 4>, i: u64, j: u64) -> r: u64 pure contract {\n  ensures r <= rows^[i][j].len;\n} {\n  return 0_u64;\n}\n";
     refused(&format!("{nested}{MAIN}"), "probe", "[i]");
     // The first exit whose bound fails.
     let two = "  if i > 0_u64 {\n    return 0_u64;\n  }\n  return 1_u64;\n";
     let text = refused(&probe("u64", read, two), "probe", "[i]");
-    assert!(field(&text, "mechanical_fix").contains("before `return 0_u64;`"), "{text}");
+    assert!(
+        field(&text, "mechanical_fix").contains("before `return 0_u64;`"),
+        "{text}"
+    );
 }

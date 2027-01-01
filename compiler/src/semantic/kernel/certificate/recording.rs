@@ -25,7 +25,11 @@ struct Recorded<'r> {
 
 impl Lookups for Recorded<'_> {
     fn range_fact(&self, node: &NodePath) -> Result<Formed<Read>, NoFact> {
-        formed(self.relations, &[Site::Requires, Site::HeaderInvariant], node)
+        formed(
+            self.relations,
+            &[Site::Requires, Site::HeaderInvariant],
+            node,
+        )
     }
 
     fn type_invariant(
@@ -34,11 +38,17 @@ impl Lookups for Recorded<'_> {
         declaration: DeclarationId,
         _nominal: NominalId,
     ) -> Option<Result<TypeInvariant, String>> {
-        self.records.type_lookup(name, Some(declaration), self.relations)
+        self.records
+            .type_lookup(name, Some(declaration), self.relations)
     }
 
     // The recorded programs declare no generic struct with an invariant.
-    fn inactive_invariant(&self, _name: &str, _declaration: DeclarationId, _nominal: NominalId) -> bool {
+    fn inactive_invariant(
+        &self,
+        _name: &str,
+        _declaration: DeclarationId,
+        _nominal: NominalId,
+    ) -> bool {
         false
     }
 }
@@ -145,21 +155,32 @@ impl Records {
             relations
                 .iter()
                 .rev()
-                .find(|record| record.site == Site::TypeInvariant && record.node.as_ref() == Some(&declared.node))
-                .and_then(|record| record.new.clone().ok().map(|formed| TypeInvariant {
-                    formed: Box::new(formed),
-                    bound: record.type_bound.clone(),
-                }))
+                .find(|record| {
+                    record.site == Site::TypeInvariant
+                        && record.node.as_ref() == Some(&declared.node)
+                })
+                .and_then(|record| {
+                    record.new.clone().ok().map(|formed| TypeInvariant {
+                        formed: Box::new(formed),
+                        bound: record.type_bound.clone(),
+                    })
+                })
                 .ok_or_else(|| "the formation formed no invariant for the name".to_owned()),
         )
     }
 }
 
 /// What the formation formed at one of `sites` at `node`.
-fn formed(relations: &[FormationRecord], sites: &[Site], node: &NodePath) -> Result<Formed<Read>, NoFact> {
+fn formed(
+    relations: &[FormationRecord],
+    sites: &[Site],
+    node: &NodePath,
+) -> Result<Formed<Read>, NoFact> {
     relations
         .iter()
         .rev()
         .find(|record| sites.contains(&record.site) && record.node.as_ref() == Some(node))
-        .map_or(Err(NoFact::Unformed), |record| record.new.clone().map_err(|failure| NoFact::of(&failure)))
+        .map_or(Err(NoFact::Unformed), |record| {
+            record.new.clone().map_err(|failure| NoFact::of(&failure))
+        })
 }

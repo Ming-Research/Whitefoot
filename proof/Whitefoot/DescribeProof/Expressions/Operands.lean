@@ -1,8 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.Evaluated
-public import Whitefoot.DescribeProof.Expressions.GuardWalks
 public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.Expressions.Conditions
 
 /-!
 # The induction over atoms and places (part L8, #2182)
@@ -29,13 +29,6 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
 
 /-! ## Where the names are -/
-
-/-- Each name in scope is at the binding it stands for in the activation `act`,
-where a run admits a valuation at the arrival. -/
-def NamesPlaced {σ : StateSetting} (names : List (String × String)) (act : ActId) (st : State σ) (a : ArrivalAt σ)
-    (held : SValuation → Prop) : Prop :=
-  ∀ v, held v → CoversUnder σ st a v →
-    ∀ x r, List.lookup x names = some r → a.place r = some (Place.binding act r)
 
 /-- The acts of an evaluation place no root, so they leave the names where they
 are. -/

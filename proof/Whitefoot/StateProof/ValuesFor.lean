@@ -1100,7 +1100,7 @@ theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
     (D : FrameOf st a v rs)
     (hheld : ∀ x ∈ xs, ∀ r ver, st.names.lookup x = some r → st.rootVer r = some ver →
       ∃ e, (overRoots a rs).lookup x = some e)
-    (hsrc : FrameSources σ st v (overRoots a rs) us)
+    (hsrc : CountedSources σ st v (overRoots a rs) us)
     (hkept : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store)
     (hr : st.valuesFor xs ev (some us) = (t, m))
     (hown : ∀ x h, (m.batch σ (overRoots a rs)).lookup x = some h → v.own x = h) :
@@ -1177,28 +1177,11 @@ theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
       rw [h2] at hy
       cases hy
   -- The reads.
-  have hselected : ∀ u ∈ us, ∀ b y, u.selection = some b → u.mapped m = some y → ∃ e ty W,
-      (overRoots a rs).lookup u.root = some e ∧ σ.refValid (overRoots a rs).history e.root = true ∧
-      σ.referent e.ty = some ty ∧
-      captureContents (if b then (overRoots a rs).entry else (overRoots a rs).now) e.held = some W ∧
-      (match e.held with
-       | .ref _ _ => typedHeld σ (.owned W) ty = true
-       | .range b' es _ => es.Nodup ∧ (∀ p ∈ es, b'.covers p = true) ∧
-          (∀ p ∈ es, ((if b then (overRoots a rs).entry else (overRoots a rs).now).get? p).isSome =
-            (ownedAt (if b then (overRoots a rs).entry else (overRoots a rs).now) p).isSome) ∧
-          (σ.element ty).isSome = true ∧
-          inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
-       | _ => False) ∧
-      underBinders σ.toRelSetting (fun env =>
-        (observePath σ (fun _ => none) (u.term.observation fun t =>
-          ((evalInt σ.toRelSetting env t).map ObservationStep.index).getD .missing) [] ty (some W)
-          (match e.held with | .range .. => true | _ => false)).all
-            (fun p => p.support || p.typed) = true) (overRoots a rs) u.scope ∧
-      captureContents (legStore a b) e.held = some W ∧
+  have hmapped : ∀ u ∈ us, ∀ b y, u.selection = some b → u.mapped m = some y → ∀ e ty,
+      (overRoots a rs).lookup u.root = some e → σ.referent e.ty = some ty →
       Mapped t v (legStore a) m u.root e.held ty
         (fun b W' => b = false ∧ OwnTyped st v a rs us u.root e.held ty W' ∧ st.selectsFormal u.root = true) := by
-    intro u hu b y hsel hy
-    obtain ⟨e, ty, W, he, hvalid, hty, hW, hmatch, hbind⟩ := available_selection hsel (hsrc.2 u hu).1
+    intro u hu b y hsel hy e ty he hty
     obtain ⟨r, ver, hx, hv, _, _⟩ := D.named _ e he
     have hux : u.root ∈ xs.eraseDups := by
       by_cases hux : u.root ∈ xs.eraseDups
@@ -1229,9 +1212,33 @@ theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
       cases h1
     · rw [hty] at htarget
       cases htarget
-      have hW1 : captureContents (legStore a b) e.held = some W := by
-        cases b <;> exact hW
-      exact ⟨e, ty, W, he, hvalid, hty, hW, hmatch, hbind, hW1, M⟩
+      exact M
+  have hselected : ∀ u ∈ us, u.available σ (overRoots a rs) →
+      ∀ b y, u.selection = some b → u.mapped m = some y → ∃ e ty W,
+      (overRoots a rs).lookup u.root = some e ∧ σ.refValid (overRoots a rs).history e.root = true ∧
+      σ.referent e.ty = some ty ∧
+      captureContents (if b then (overRoots a rs).entry else (overRoots a rs).now) e.held = some W ∧
+      (match e.held with
+       | .ref _ _ => typedHeld σ (.owned W) ty = true
+       | .range b' es _ => es.Nodup ∧ (∀ p ∈ es, b'.covers p = true) ∧
+          (∀ p ∈ es, ((if b then (overRoots a rs).entry else (overRoots a rs).now).get? p).isSome =
+            (ownedAt (if b then (overRoots a rs).entry else (overRoots a rs).now) p).isSome) ∧
+          (σ.element ty).isSome = true ∧
+          inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
+       | _ => False) ∧
+      underBinders σ.toRelSetting (fun env =>
+        (observePath σ (fun _ => none) (u.term.observation fun t =>
+          ((evalInt σ.toRelSetting env t).map ObservationStep.index).getD .missing) [] ty (some W)
+          (match e.held with | .range .. => true | _ => false)).all
+            (fun p => p.support || p.typed) = true) (overRoots a rs) u.scope ∧
+      captureContents (legStore a b) e.held = some W ∧
+      Mapped t v (legStore a) m u.root e.held ty
+        (fun b W' => b = false ∧ OwnTyped st v a rs us u.root e.held ty W' ∧ st.selectsFormal u.root = true) := by
+    intro u hu av b y hsel hy
+    obtain ⟨e, ty, W, he, hvalid, hty, hW, hmatch, hbind⟩ := available_selection hsel av
+    have hW1 : captureContents (legStore a b) e.held = some W := by
+      cases b <;> exact hW
+    exact ⟨e, ty, W, he, hvalid, hty, hW, hmatch, hbind, hW1, hmapped u hu b y hsel hy e ty he hty⟩
   have huse : ∀ u ∈ us, ∀ y, u.mapped m = some y →
       MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
         u.Agrees σ m (overRoots a rs) (frameOf σ t (evalAll σ v t) a.entry a.store a.history) := by
@@ -1249,7 +1256,17 @@ theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
       rw [hsel, hy]
       exact ⟨e, e', h1, h3, h4, h5, h2⟩
     | some b =>
-      obtain ⟨e, ty, W, he, hvalid, hty, hW, hmatch, hbind, hW1, M⟩ := hselected u hu b y hsel hy
+      rcases (hsrc.2 u hu).1 with av | ⟨count, valid⟩
+      case inr =>
+        have at_ := CallReads.count_agrees (S := legStore a) hwt count hy
+          (fun b hb e ty he hty _ => hmapped u hu b y hb hy e ty he hty) valid a.entry a.store a.history
+        obtain ⟨_, e, ty, _, _, _, _, _, he, hty, _⟩ := count
+        obtain ⟨W1, ty1, ⟨n, hn, hnn, _, sv, hk⟩, hcn⟩ :=
+          mapped_holds hreq hu hsel hy (hmapped u hu b y hsel hy e ty he hty)
+        subst hnn
+        obtain ⟨_, _, _, _, h6⟩ := mapped_value hwt hn hk hcn a.entry a.store a.history
+        exact ⟨h6, at_⟩
+      obtain ⟨e, ty, W, he, hvalid, hty, hW, hmatch, hbind, hW1, M⟩ := hselected u hu av b y hsel hy
       have hP : ∀ W', (b = false ∧ OwnTyped st v a rs us u.root e.held ty W' ∧ st.selectsFormal u.root = true) →
           u.sameObservation σ ty (overRoots a rs) W W'
               (match (generalizing := false) e.held with | .range .. => true | _ => false) ∧
@@ -1269,7 +1286,13 @@ theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
   refine ⟨⟨G, hwt, j1⟩, hname, huse, fun s body avoid hsub hbody => ⟨rfl, rfl, fun u hu => ?_⟩,
     fun u hu b y hsel hy hlen hformal => ?_⟩
   rotate_left
-  · obtain ⟨e, ty, W, _, _, _, _, hmatch, _, hW1, M⟩ := hselected u hu b y hsel hy
+  · rcases (hsrc.2 u hu).1 with av | ⟨count, _⟩
+    case inr =>
+      obtain ⟨_, e, ty, _, _, _, _, _, he, hty, _, _, held, _⟩ := count
+      obtain ⟨z, hz⟩ := CallReads.mapped_length (hmapped u hu b y hsel hy e ty he hty) hsel hy held
+      rw [hlen] at hz
+      cases hz
+    obtain ⟨e, ty, W, _, _, _, _, hmatch, _, hW1, M⟩ := hselected u hu av b y hsel hy
     suffices ∃ x, Holds1 t v y x ty ∧ typedHeld σ (.owned x) ty = true by
       obtain ⟨x, hx⟩ := this
       exact ⟨x, ty, hx⟩
@@ -1317,7 +1340,7 @@ theorem values_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVe
     (D : FrameOf st a v rs)
     (hheld : ∀ x ∈ xs, ∀ r ver, st.names.lookup x = some r → st.rootVer r = some ver →
       ∃ e, (overRoots a rs).lookup x = some e)
-    (hsrc : FrameSources σ st v (overRoots a rs) us)
+    (hsrc : CountedSources σ st v (overRoots a rs) us)
     (hkept : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store)
     (hr : st.valuesFor xs ev (some us) = (t, m))
     (hown : ∀ x h, (m.batch σ (overRoots a rs)).lookup x = some h → v.own x = h) :
@@ -1364,7 +1387,7 @@ theorem covered_with_facts (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
         unfold RootAgreement at hag
         rw [formal?_of_name hxr] at hag
         exact (frameOf_of_covers hc).present x r ver h hxr hv (hag.1.symm.trans hs))
-    (frameSources_of_covers hc hsrc)
+    (frameSources_of_covers hc hsrc).counted
     (fun hne => by
       obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil _ hne
       exact (hsrc u hu).1) hr hown

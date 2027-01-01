@@ -122,6 +122,28 @@ structure Idles (R : SeqRun C P Ty) : Prop where
   entry : R.idle (Code.entry R.code) = false
   moves : ∀ pt : P, R.moving pt = true → R.idle pt = true
 
+/-- An internal name refers directly to a binding. A named copy instead
+holds the reference read from the starter, including its full selection.
+Copying it does not by itself license a read through it. -/
+def MemberInput (store : Store) (a : ActId) (z : String × Held) : Prop :=
+  (∃ y, z.2 = .ref (Place.binding a y)) ∨
+  (store.root? (.binding a z.1) = some z.2 ∧ z.2.targets.isSome = true ∧
+    ∀ r, rangeHeldOk (r, z.2) = true)
+
+theorem MemberInput.reference {store : Store} {a : ActId} {z : String × Held}
+    (h : MemberInput store a z) : z.2.targets.isSome = true := by
+  rcases h with ⟨y, eq⟩ | copied
+  · rw [eq]
+    rfl
+  · exact copied.2.1
+
+theorem MemberInput.ranged {store : Store} {a : ActId} {z : String × Held}
+    (h : MemberInput store a z) (r : Root) : rangeHeldOk (r, z.2) = true := by
+  rcases h with ⟨y, eq⟩ | copied
+  · rw [eq]
+    rfl
+  · exact copied.2.2 r
+
 /-- What a step of the run that is no step of the machine does, for the
 running frame `f` of strand `s`, above the frames `rest`: the frame goes on in
 `origin`, and `base` is the machine but for the strand's record. -/
@@ -139,10 +161,9 @@ inductive Shifts (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (f : Frame P
       Shifts R m s f rest f.origin
         ((m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }).noteLaunch
           f.origin (m.counts f.origin).sites pt)
-  /-- The activation of a member is begun, whose bindings refer to those of the
-  frame's. -/
+  /-- The new member receives direct bindings and copies of outer references. -/
   | begins (entry : P) (site i : Nat) (args : List (String × Held)) (names : (args.map (·.1)).Nodup)
-      (refs : ∀ z ∈ args, ∃ y, z.2 = .ref (Place.binding f.act y))
+      (refs : ∀ z ∈ args, MemberInput m.store f.act z)
       (home : R.order.home (f.origin ++ [(m.counts f.origin).started]) = s)
       (above : ∀ g ∈ f :: rest,
         R.order.rank g.act < R.order.rank (f.origin ++ [(m.counts f.origin).started], 0)) :
@@ -429,9 +450,7 @@ def creationsWalkAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
     (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
     R.Running m s st f →
     execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs (.create k w v d n) →
-    ∃ (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty) (t : Ty),
-      R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
-      node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk R.tc t
+    ∃ t, R.nodeOf.creationType R.prog f.point k = some t ∧ w = releaseWalk R.tc t
 
 /-- `HostValuesFitAt` at a machine of the run. -/
 def hostValuesFitAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
@@ -449,11 +468,10 @@ def CreatedAs (R : SeqRun C P Ty) (m : Machine P) (o : ObjId) (t : Ty) : Prop :=
   StartedAs R.code R.nodeOf o t ∨
   ∃ (before next : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
     (store : Store) (es : List RowEvent) (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place)
-    (n : P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty),
+    (n : P),
     R.Running before s st f ∧
     execRow st.reach (Code.rowAt R.code f.point f.act) before.store [] = .ok store es (.create k w v d n) ∧
-    R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
-    node.evs.getLast? = some (.share x src t) ∧
+    R.nodeOf.creationType R.prog f.point k = some t ∧
     o = (f.origin, (before.counts f.origin).creations) ∧ R.Goes before (.strand s) next ∧
     R.Passes next m
 
@@ -461,11 +479,10 @@ omit [DecidableEq Ty] in
 /-- A further step of the run keeps what an object was created as. -/
 theorem CreatedAs.later {R : SeqRun C P Ty} {m m' : Machine P} {o : ObjId} {t : Ty} {src : StepSource}
     (h : R.CreatedAs m o t) (goes : R.Goes m src m') : R.CreatedAs m' o t := by
-  rcases h with start | ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, e, run, row,
-    point, body, hnode, share, key, taken, path⟩
+  rcases h with start | ⟨before, next, s, st, f, store, es, k, w, v, d, n, run, row,
+    origin, key, taken, path⟩
   · exact .inl start
-  · exact .inr ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, e, run, row, point, body,
-      hnode, share, key, taken, path.tail goes⟩
+  · exact .inr ⟨before, next, s, st, f, store, es, k, w, v, d, n, run, row, origin, key, taken, path.tail goes⟩
 
 /-- A step of the run that goes from or to a machine that is none of the
 execution's, and leaves the frames of strand `t`, which is `st`, at their nodes:
@@ -632,11 +649,12 @@ def EdgeInputs (R : SeqRun C P Ty) : Prop :=
 
 /-- `Kernel.RowsKeepHandlesAt` at a machine of the run. -/
 def RowsKeepHandlesAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
-  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (store : Store)
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store)
     (evs : List RowEvent) (ctl : Control P),
-    R.Running m s st f → R.nodeOf f.point = some (fn, j) →
+    R.Running m s st f →
     R.result m st f = .ok store evs ctl →
     (storeHandles store ++ ctl.carriedHandles).Perm (storeHandles m.store) ∧
+    ∀ fn j, R.nodeOf f.point = some (fn, j) →
     ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
       R.stateAt fn j = some a →
       ∀ (x : String) (t : Ty), ((bindingLoc x : Loc Ty), t) ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1 →

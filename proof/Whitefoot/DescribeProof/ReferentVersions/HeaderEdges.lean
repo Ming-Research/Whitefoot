@@ -94,7 +94,7 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   have mix := headerOverlay_mix (σ := σ) d.mode.isSome o x ty (h.placesOf r)
   let m := headerOverlay σ d.mode.isSome o x ty (h.placesOf r)
   suffices agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
-      AgreesAt a.store e c (some m) by
+      ComparedAt a.store e c (some m) by
     rcases evidence with run | ⟨paths, _⟩
     · exact (entry.projected laws wf formal first oldCap oldVal run.1 run.2).assembled before actual there mix agree
     obtain ⟨_, plan⟩ := CallCuts.of_paths range paths
@@ -104,12 +104,8 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
     have eqVer := Option.some.inj (last.symm.trans first)
     subst prev
     rw [oldVal] at now
-    intro e mem cat param cut z path
-    have left : o.at? cut = ownedAt a.store z := now.agrees e mem cat param cut z path
-    have right := agrees_entry a.store e c cut z path
-    rw [actual] at right
-    change x.at? cut = ownedAt a.store z at right
-    exact (mix.at_same (left.trans right.symm)).trans left
+    intro e mem cat param
+    exact (now.compared e mem cat param).initial_overlay actual mix
   have part := (partial_list formed formal written (by
     intro b hb eq
     exact Bool.eq_false_iff.mpr (List.any_eq_false.mp partial_ b.2
@@ -120,16 +116,12 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   rw [projection_mode formal] at change
   have listed := (backedge_listed kept next part first last).1
   obtain ⟨takes, room⟩ := overlay_takes laws listed d.mode.isSome o x ty
-  intro e mem cat param cut z path
-  have right := agrees_entry a.store e c cut z path
-  rw [actual] at right
-  change x.at? cut = ownedAt a.store z at right
-  have reach : StateProof.Reaches m cut ∧ StateProof.Reaches x cut := by
-    rcases evidence with run | ⟨_, reach⟩
-    · exact (entry.projected laws wf formal first oldCap oldVal run.1 run.2).reaches actual mix path
-    exact reach next e mem cat param cut z path
-  exact (now.agrees e mem cat param).header_cut path right (named_closed _ _ _) change laid takes room mix
-    reach.1 reach.2
+  intro e mem cat param
+  apply (now.compared e mem cat param).header actual (named_closed _ _ _) change laid takes room mix
+  intro cut z path
+  rcases evidence with run | ⟨_, reach⟩
+  · exact (entry.projected laws wf formal first oldCap oldVal run.1 run.2).reaches actual mix path
+  exact reach next e mem cat param cut z path
 
 /-- The transfer quantifies over the valuation chosen by FromHeader.
 Only a back edge needs a separate entering version. -/

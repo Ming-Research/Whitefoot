@@ -159,7 +159,11 @@ fn check_table(chapter: &str, specification: &str) -> Vec<String> {
             ));
         }
         for word in words {
-            let rule = if grammar.contains(word) { "FORM-3" } else { "TYPE-6" };
+            let rule = if grammar.contains(word) {
+                "FORM-3"
+            } else {
+                "TYPE-6"
+            };
             let rejection = name_rejection(word);
             if rejection.as_deref() != Some(rule) {
                 failures.push(format!(

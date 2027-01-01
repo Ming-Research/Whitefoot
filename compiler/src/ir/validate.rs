@@ -59,7 +59,11 @@ pub struct IrViolation {
     pub value: Option<u32>,
 }
 
-fn violation(invariant: IrInvariant, block: Option<usize>, value: Option<IrValueId>) -> IrViolation {
+fn violation(
+    invariant: IrInvariant,
+    block: Option<usize>,
+    value: Option<IrValueId>,
+) -> IrViolation {
     IrViolation {
         invariant,
         block: block.and_then(|block| u32::try_from(block).ok()),
@@ -91,7 +95,11 @@ pub(crate) fn validate_function(function: &IrFunction) -> Result<(), IrViolation
 fn loop_inputs(function: &IrFunction, predecessors: &[Vec<usize>]) -> Result<(), IrViolation> {
     let tables = &function.analysis;
     if function.phase != IrPhase::Analysis {
-        return if tables.loops.is_empty() { Ok(()) } else { Err(violation(IrInvariant::Phase, None, None)) };
+        return if tables.loops.is_empty() {
+            Ok(())
+        } else {
+            Err(violation(IrInvariant::Phase, None, None))
+        };
     }
     let jump = |block: usize| match &function.blocks.get(block)?.terminator {
         IrTerminator::Jump { target, .. } => Some(*target),
@@ -112,7 +120,12 @@ fn loop_inputs(function: &IrFunction, predecessors: &[Vec<usize>]) -> Result<(),
         if !headers.insert(header) || plan.id != id || plan.binder.is_some() != counted {
             return Err(invalid());
         }
-        expected.extend(predecessors[header.index()].iter().copied().filter(|&from| from != entry));
+        expected.extend(
+            predecessors[header.index()]
+                .iter()
+                .copied()
+                .filter(|&from| from != entry),
+        );
         let target = if counted && !expected.is_empty() {
             let update = *expected.iter().next().ok_or_else(invalid)?;
             if expected.len() != 1 || jump(update) != Some(header) {
@@ -127,7 +140,9 @@ fn loop_inputs(function: &IrFunction, predecessors: &[Vec<usize>]) -> Result<(),
         for (index, (from, node)) in plan.next.iter().enumerate() {
             if !expected.remove(&from.index())
                 || jump(from.index()).map(|to| to.index()) != Some(target)
-                || node.map_or(index + 1 != plan.next.len(), |node| node.index() >= tables.nodes.len())
+                || node.map_or(index + 1 != plan.next.len(), |node| {
+                    node.index() >= tables.nodes.len()
+                })
             {
                 return Err(invalid());
             }
@@ -149,21 +164,44 @@ fn contexts(function: &IrFunction, definitions: &[Option<Definition>]) -> Result
     for (index, block) in function.blocks.iter().enumerate() {
         for inst in &block.instructions {
             match inst {
-                IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { start, call, bound, drops })
-                    if !call.new_contents.is_empty() || call.arguments.iter().any(|arg| arg.reference.is_some())
-                        || (*bound && !drops.is_empty()) => {
+                IrInstruction::Analysis(IrAnalysisInstruction::ContextStart {
+                    start,
+                    call,
+                    bound,
+                    drops,
+                }) if !call.new_contents.is_empty()
+                    || call.arguments.iter().any(|arg| arg.reference.is_some())
+                    || (*bound && !drops.is_empty()) =>
+                {
                     return Err(violation(IrInvariant::Phase, Some(index), Some(*start)));
                 }
-                IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { start, statement, .. }) => {
+                IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait {
+                    start,
+                    statement,
+                    ..
+                }) => {
                     let bad = || violation(IrInvariant::Phase, Some(index), Some(*start));
-                    let Some(Some(Definition { block, position: Some(at) })) = definitions.get(start.index()).copied() else {
+                    let Some(Some(Definition {
+                        block,
+                        position: Some(at),
+                    })) = definitions.get(start.index()).copied()
+                    else {
                         return Err(bad());
                     };
                     let source = &function.blocks[block];
                     let region = source.origins[at].statement;
-                    if !matches!(source.instructions[at],
-                        IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { bound: true, .. }))
-                        || function.analysis.regions.get(region.index()).and_then(|r| r.node) != Some(*statement)
+                    if !matches!(
+                        source.instructions[at],
+                        IrInstruction::Analysis(IrAnalysisInstruction::ContextStart {
+                            bound: true,
+                            ..
+                        })
+                    ) || function
+                        .analysis
+                        .regions
+                        .get(region.index())
+                        .and_then(|r| r.node)
+                        != Some(*statement)
                         || !delivered.insert(*start)
                     {
                         return Err(bad());
@@ -219,7 +257,13 @@ fn sources(function: &IrFunction) -> Result<(), IrViolation> {
     let nodes = function.analysis.nodes.len();
     for (index, block) in function.blocks.iter().enumerate() {
         let aligned = block.sources.is_empty() || block.sources.len() == block.instructions.len();
-        if !aligned || !block.sources.iter().flatten().all(|node| node.index() < nodes) {
+        if !aligned
+            || !block
+                .sources
+                .iter()
+                .flatten()
+                .all(|node| node.index() < nodes)
+        {
             return Err(violation(IrInvariant::Origins, Some(index), None));
         }
     }
@@ -300,14 +344,22 @@ fn phase(function: &IrFunction) -> Result<(), IrViolation> {
             && function.overlaps.is_empty()
             && (chunk || function.synthesis.is_none());
         let roots_typed = tables.roots.iter().all(|root| {
-            root.ty.index() < types && root.node.is_none_or(|node| node.index() < tables.nodes.len())
+            root.ty.index() < types
+                && root
+                    .node
+                    .is_none_or(|node| node.index() < tables.nodes.len())
         });
         let places_rooted = tables.places.iter().all(|place| {
-            place.base.index() < roots && place.possible_roots.iter().all(|root| root.index() < roots)
+            place.base.index() < roots
+                && place.possible_roots.iter().all(|root| root.index() < roots)
         });
         let regions_nested = tables.regions.iter().all(|region| {
-            region.parent.is_none_or(|parent| parent.index() < tables.regions.len())
-                && region.node.is_none_or(|node| node.index() < tables.nodes.len())
+            region
+                .parent
+                .is_none_or(|parent| parent.index() < tables.regions.len())
+                && region
+                    .node
+                    .is_none_or(|node| node.index() < tables.nodes.len())
                 && region.entry.index() < function.blocks.len()
         });
         if !run_tables_empty || !roots_typed || !places_rooted || !regions_nested {
@@ -406,8 +458,8 @@ struct Definition {
 /// The single-definition half of [`IrInvariant::SingleDominatingDefinition`].
 fn definitions(function: &IrFunction) -> Result<Vec<Option<Definition>>, IrViolation> {
     let mut definitions: Vec<Option<Definition>> = vec![None; function.values.len()];
-    let mut define = |value: IrValueId, definition: Definition| {
-        match definitions.get_mut(value.index()) {
+    let mut define =
+        |value: IrValueId, definition: Definition| match definitions.get_mut(value.index()) {
             Some(slot @ None) => {
                 *slot = Some(definition);
                 Ok(())
@@ -417,8 +469,7 @@ fn definitions(function: &IrFunction) -> Result<Vec<Option<Definition>>, IrViola
                 Some(definition.block),
                 Some(value),
             )),
-        }
-    };
+        };
     // A function parameter stands at the entry, before its block parameters;
     // only the run phase has them.
     for (value, _) in &function.parameters {
@@ -614,7 +665,11 @@ fn contents(function: &IrFunction) -> Result<(), IrViolation> {
                 .into_iter()
                 .find(|value| contents.contains(value))
             {
-                return Err(violation(IrInvariant::ContentOperand, Some(index), Some(value)));
+                return Err(violation(
+                    IrInvariant::ContentOperand,
+                    Some(index),
+                    Some(value),
+                ));
             }
         }
         let uses = match &block.terminator {
@@ -622,7 +677,11 @@ fn contents(function: &IrFunction) -> Result<(), IrViolation> {
             other => other.operands(),
         };
         if let Some(value) = uses.into_iter().find(|value| contents.contains(value)) {
-            return Err(violation(IrInvariant::ContentOperand, Some(index), Some(value)));
+            return Err(violation(
+                IrInvariant::ContentOperand,
+                Some(index),
+                Some(value),
+            ));
         }
     }
     Ok(())
@@ -693,10 +752,22 @@ fn trivial_parameters(function: &IrFunction) -> Result<(), IrViolation> {
         }
     }
     for (index, block) in function.blocks.iter().enumerate() {
-        for (((value, _), role), arguments) in block.parameters.iter().zip(&block.parameter_roles).zip(&incoming[index]) {
-            let others = arguments.iter().filter(|argument| *argument != value).count();
+        for (((value, _), role), arguments) in block
+            .parameters
+            .iter()
+            .zip(&block.parameter_roles)
+            .zip(&incoming[index])
+        {
+            let others = arguments
+                .iter()
+                .filter(|argument| *argument != value)
+                .count();
             if others <= 1 && !function.analysis.counted_binder(index, role) {
-                return Err(violation(IrInvariant::TrivialParameter, Some(index), Some(*value)));
+                return Err(violation(
+                    IrInvariant::TrivialParameter,
+                    Some(index),
+                    Some(*value),
+                ));
             }
         }
     }

@@ -73,6 +73,13 @@ fn the_redundancy_judgments_repeat_over_the_corpus() {
         ));
         std::fs::write(path, rows.join("\n") + "\n").expect("the record is written");
     }
-    assert!(differing.is_empty(), "a second judgment differs:\n{}", differing.join("\n"));
-    assert!(redundant > 0 && admitted > 0, "the corpus poses judgments: {redundant} redundant, {admitted} admitted");
+    assert!(
+        differing.is_empty(),
+        "a second judgment differs:\n{}",
+        differing.join("\n")
+    );
+    assert!(
+        redundant > 0 && admitted > 0,
+        "the corpus poses judgments: {redundant} redundant, {admitted} admitted"
+    );
 }

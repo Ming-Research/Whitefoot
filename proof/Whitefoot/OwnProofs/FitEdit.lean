@@ -1,7 +1,8 @@
 module
 
-public import Whitefoot.OwnProofs.RowFormedStep
 public import Whitefoot.StateProof.Basics
+public import Whitefoot.OwnProofs.EntryOccupancy
+public import Whitefoot.OwnProofs.RowHeldFit
 
 /-!
 # Fits across an edit, a take and a source (part L4, block D, part 4c)

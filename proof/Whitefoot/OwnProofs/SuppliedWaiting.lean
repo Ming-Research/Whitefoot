@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.MemberRows
 public import Whitefoot.OwnProofs.WaitingKept
 public import Whitefoot.Prelude.Supplied
 
@@ -29,8 +30,8 @@ theorem waits_of_saved {T : Type} [DecidableEq T] {s t : Store} {act upper : Act
     (holders : ∀ z ∈ a.holders, z.invalid = none → t.root? (.binding act z.name) = s.root? (.binding act z.name))
     (saved : ∀ e ∈ ba.row, e.cat = .writes →
       t.root? (.binding upper (entryName e.path.param)) = s.root? (.binding upper (entryName e.path.param)))
-    (old : waitsHeld tc prog pr s fn r act fa upper dests = true) :
-    waitsHeld tc prog pr t fn r act fa upper dests = true := by
+    {edge : Option WaitEdge} (old : waitsHeld tc prog pr s fn r act fa upper dests edge = true) :
+    waitsHeld tc prog pr t fn r act fa upper dests edge = true := by
   have narrow : ∀ part : Body T, (∀ e ∈ part.row, e ∈ ba.row) →
       WritesNarrow (writeEntryPlaces s part upper) (writeEntryPlaces t part upper) := by
     intro part sub q hq
@@ -67,11 +68,39 @@ theorem waits {fixed : Root → Prop} {dests : List Place}
     (names : ∀ x, machineName x = true → fixed (.binding act x))
     (refs : ∀ z ∈ a.holders, z.invalid = none → fixed (.binding act z.name))
     (entries : ∀ e ∈ ba.row, e.cat = .writes → fixed (.binding upper (entryName e.path.param)))
-    (old : waitsHeld tc prog pr s fn r act fa upper dests = true) :
-    waitsHeld tc prog pr t fn r act fa upper dests = true :=
+    {edge : Option WaitEdge} (old : waitsHeld tc prog pr s fn r act fa upper dests edge = true) :
+    waitsHeld tc prog pr t fn r act fa upper dests edge = true :=
   CalleeNames.waits_of_saved body above state (fun x h => footprint _ (names x h))
     (fun z mem valid => footprint _ (refs z mem valid))
     (fun e mem hw => footprint _ (entries e mem hw)) old
+
+/-- Transport a waiting edge across a private row using the declaration
+of the actual upper frame. The node and both declarations are fixed by
+the input frames, including for an indirect call. -/
+theorem waitsAt {C P : Type} {R : SeqRun C P T} {m n : Machine P} {g f : Frame P}
+    {fn r fa : Nat} {edge : Option WaitEdge}
+    (point : R.nodeOf g.point = some (fn, r)) (target : R.nodeOf.functionAt f.point = some fa)
+    (body : R.prog[fn]? = some b) (above : R.prog[fa]? = some ba)
+    (state : (analyzeBody R.tc (R.pr fn) b).pass.ins[r]? = some (some a))
+    (same : SameMachine m.store n.store g.act)
+    (holders : ∀ z ∈ a.holders, z.invalid = none →
+      n.store.root? (.binding g.act z.name) = m.store.root? (.binding g.act z.name))
+    (saved : ∀ e ∈ ba.row, e.cat = .writes →
+      n.store.root? (.binding f.act (entryName e.path.param)) =
+        m.store.root? (.binding f.act (entryName e.path.param)))
+    (old : R.WaitsHeldAt m g f edge) : R.WaitsHeldAt n g f edge := by
+  obtain ⟨fn', r', fa', atCaller, atUpper, held⟩ := old
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans atCaller))
+  obtain rfl := Option.some.inj (target.symm.trans atUpper)
+  exact ⟨_, _, _, point, target, CalleeNames.waits_of_saved body above state same holders saved held⟩
+
+private theorem holderRoots {val : Valuation} {tr tr' : History} {L L' : List Place}
+    {rt' : Root → Option T} (edits : WaitingKept.Carries k tc val rt rt' s t tr tr' b act a L L') :
+    ∀ z ∈ a.holders, z.invalid = none → k.still (.binding act z.name) := by
+  intro z mem valid
+  obtain ⟨_, known, _⟩ := edits.known z mem valid
+  obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
+  exact edits.still _ (edits.ref_dead (.inl ⟨u, decl⟩))
 
 /-- Transport the caller conditions through ordered edits. The incoming
 frame facts describe selections and ownership. Only written parameters
@@ -85,20 +114,16 @@ theorem caller {val : Valuation} {tr tr' : History} {L L' dests : List Place}
       k.still (.binding upper (entryName e.path.param)))
     (destinations : ∀ q ∈ dests, k.kept q)
     (before : frameAgrees tc val s tr rt b act L [] a = true)
-    (waiting : waitsHeld tc prog pr s fn r act fa upper dests = true)
+    {edge : Option WaitEdge} (waiting : waitsHeld tc prog pr s fn r act fa upper dests edge = true)
     (ready : ∀ (i : Nat) q, dests[i]? = some q → ∃ u, ba.results[i]? = some u ∧ pendingPosition tc s rt u q = true)
     (away : ∀ z ∈ a.holders, z.invalid = none → ∀ x, s.root? (.binding act z.name) = some x →
       L'.all (fun d => !x.selectsInside d) = true) :
     frameAgrees tc val t tr' rt b act L' [] a = true ∧
-    waitsHeld tc prog pr t fn r act fa upper dests = true ∧
+    waitsHeld tc prog pr t fn r act fa upper dests edge = true ∧
     (∀ (i : Nat) q, dests[i]? = some q → ∃ u, ba.results[i]? = some u ∧ pendingPosition tc t rt u q = true) ∧
     (∀ z ∈ a.holders, z.invalid = none → ∀ x, t.root? (.binding act z.name) = some x →
       L'.all (fun d => !x.selectsInside d) = true) := by
-  have holders : ∀ z ∈ a.holders, z.invalid = none → k.still (.binding act z.name) := by
-    intro z mem valid
-    obtain ⟨_, known, _⟩ := edits.known z mem valid
-    obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
-    exact edits.still _ (edits.ref_dead (.inl ⟨u, decl⟩))
+  have holders := holderRoots edits
   refine ⟨edits.agrees before, waits (fixed := k.still) body above state (fun _ h => edits.chain.root h)
     (fun x h => edits.still x (edits.machine x h)) holders protectedEntries waiting, ?_, ?_⟩
   · intro i q atDest
@@ -107,6 +132,52 @@ theorem caller {val : Valuation} {tr tr' : History} {L L' dests : List Place}
   · intro z mem valid x got
     rw [edits.chain.root (holders z mem valid)] at got
     exact away z mem valid x got
+
+/-- Keep a suspended caller during a private edit with unchanged holes.
+The frame uses the full stack. The saved destinations use only the
+caller suffix, whose type map is unaffected by the private edit. -/
+theorem callerAt {C P : Type} [Code C P] {R : SeqRun C P T} {m n : Machine P}
+    {g f : Frame P} {frames rest : List (Frame P)} {holes : List Place} {edge : Option WaitEdge}
+    {suffix : Limits} {fa : Nat}
+    (target : R.nodeOf.functionAt f.point = some fa) (above : R.prog[fa]? = some ba)
+    (edits : ∀ fn r body state, R.nodeOf g.point = some (fn, r) → R.prog[fn]? = some body →
+      R.stateAt fn r = some state →
+      WaitingKept.Carries k R.tc (R.val m g) (R.rootTy frames m.store) (R.rootTy frames n.store)
+        m.store n.store m.trace n.trace body g.act state holes holes)
+    (copies : ∀ e ∈ ba.row, e.cat = .writes → k.still (.binding f.act (entryName e.path.param)))
+    (chain : Chain suffix R.tc (R.rootTy (g :: rest) m.store) m.store n.store)
+    (types : R.rootTy (g :: rest) n.store = R.rootTy (g :: rest) m.store)
+    (kept : ∀ q ∈ f.dests, suffix.kept q)
+    (frame : R.FrameAgreesAt m frames g holes []) (waiting : R.WaitsHeldAt m g f edge)
+    (ready : R.PendingHeld m g rest holes f) :
+    (R.valuedAt m).FrameAgreesAt n frames g holes [] ∧
+    (R.valuedAt m).WaitsHeldAt n g f edge ∧ (R.valuedAt m).PendingHeld n g rest holes f := by
+  obtain ⟨fn, r, body, state, point, lookup, atState, ok⟩ := frame
+  have carry := edits fn r body state point lookup atState
+  obtain ⟨⟨i, j, b', a', point', lookup', atState', away⟩, results, distinct⟩ := ready
+  rw [point] at point'
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+  rw [lookup] at lookup'
+  obtain rfl := Option.some.inj lookup'
+  rw [atState] at atState'
+  obtain rfl := Option.some.inj atState'
+  have holders := holderRoots carry
+  refine ⟨⟨_, _, _, _, point, lookup, atState, carry.agrees ok⟩, ?_,
+    ⟨_, _, _, _, point, lookup, atState, ?_⟩, ?_, distinct⟩
+  · exact waitsAt (R := R) (m := m) (n := n) (g := g) (f := f) point target lookup above
+      (Realized.ins_of_stateAt lookup atState)
+      (fun x named => carry.chain.root (carry.still x (carry.machine x named)))
+      (fun z mem valid => carry.chain.root (holders z mem valid))
+      (fun e mem write => carry.chain.root (copies e mem write)) waiting
+  · intro z mem valid x got
+    rw [carry.chain.root (holders z mem valid)] at got
+    exact away z mem valid x got
+  · intro index q dest
+    obtain ⟨upper, decl, u, pt, hb, result, old⟩ := results index q dest
+    refine ⟨upper, decl, u, pt, hb, result, ?_⟩
+    change pendingPosition R.tc n.store (R.rootTy (g :: rest) n.store) u q = true
+    rw [types]
+    exact position chain (kept q (List.mem_of_getElem? dest)) old
 
 open Prelude
 

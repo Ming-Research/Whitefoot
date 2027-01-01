@@ -116,49 +116,34 @@ pub(in crate::lowering) fn join_description(
     context_awaits: &[(NodePath, Option<u32>)],
     wait_report_sources: &std::collections::HashMap<NodePath, SourceDescription>,
     exit: &NodePath,
-) -> SourceDescription {
+) -> Option<SourceDescription> {
     let mut starts = context_starts
         .iter()
         .filter(|start| !context_awaits.iter().any(|(bound, _)| bound == *start))
         .collect::<Vec<_>>();
     starts.sort_by(|left, right| left.components().cmp(right.components()));
-    let starts = starts
-        .into_iter()
-        .filter_map(|start| wait_report_sources.get(start).cloned())
-        .collect::<Vec<_>>();
-    let site = wait_report_sources
-        .get(exit)
-        .cloned()
-        .unwrap_or_else(|| SourceDescription::literal("<unknown site>"));
     let mut description = SourceDescription::literal("waits at ");
-    description.append(&site);
-    description.push_text(
-        " to join contexts (implicit join before leaving this activation; spawn sites in this activation: ",
-    );
-    if starts.is_empty() {
-        description.push_text("source unavailable");
+    description.append(wait_report_sources.get(exit)?);
+    description.push_text(" to join contexts (implicit join before leaving this activation");
+    if !starts.is_empty() {
+        description.push_text("; spawn sites in this activation: ");
     }
     for (index, start) in starts.iter().enumerate() {
         if index != 0 {
             description.push_text(", ");
         }
-        description.append(start);
+        description.append(wait_report_sources.get(start)?);
     }
     description.push_text(")");
-    description
+    Some(description)
 }
 
 /// What the await of the bound spawn at `statement` says it waits for.
 pub(in crate::lowering) fn await_site(
     wait_report_sources: &std::collections::HashMap<NodePath, SourceDescription>,
     statement: &NodePath,
-) -> SourceDescription {
-    wait_report_sources
-        .get(statement)
-        .cloned()
-        .unwrap_or_else(|| {
-            SourceDescription::literal("waits to join a spawned context (source unavailable)")
-        })
+) -> Option<SourceDescription> {
+    wait_report_sources.get(statement).cloned()
 }
 
 /// The wrapper's symbol stem. `wf_` precedes it and FORM-3 starts no IDENT

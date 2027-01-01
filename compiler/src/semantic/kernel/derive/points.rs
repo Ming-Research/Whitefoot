@@ -64,7 +64,9 @@ impl Point {
     /// Whether every one of `literals` is true at the point, none of them a
     /// domain atom.
     pub(super) fn holds_all(&self, literals: &[Literal]) -> bool {
-        literals.iter().all(|literal| self.holds(literal) == Some(true))
+        literals
+            .iter()
+            .all(|literal| self.holds(literal) == Some(true))
     }
 
     pub(super) fn at(&self, atom: AtomId) -> Num {
@@ -90,12 +92,18 @@ impl Point {
                 let rest = self.value(bound).minus(&weight.times(&old));
                 if weight.is_positive() {
                     let end = rest.neg().div_floor(&weight);
-                    if end.as_ref().is_some_and(|end| greatest.as_ref().is_none_or(|known| end < known)) {
+                    if end
+                        .as_ref()
+                        .is_some_and(|end| greatest.as_ref().is_none_or(|known| end < known))
+                    {
                         greatest = end;
                     }
                 } else {
                     let end = rest.div_ceil(&weight.neg());
-                    if end.as_ref().is_some_and(|end| least.as_ref().is_none_or(|known| known < end)) {
+                    if end
+                        .as_ref()
+                        .is_some_and(|end| least.as_ref().is_none_or(|known| known < end))
+                    {
                         least = end;
                     }
                 }
@@ -122,7 +130,10 @@ impl Point {
             let AtomKind::Read { base, subscripts } = kind else {
                 return None;
             };
-            let at = subscripts.iter().map(|subscript| self.value(subscript)).collect();
+            let at = subscripts
+                .iter()
+                .map(|subscript| self.value(subscript))
+                .collect();
             let first = *seen.entry((*base, at)).or_insert(read);
             (self.at(first) != self.at(read)).then_some((first, read))
         })

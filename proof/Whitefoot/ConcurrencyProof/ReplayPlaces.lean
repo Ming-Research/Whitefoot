@@ -1,5 +1,6 @@
 module
 
+public import Std.Data.String.ToNat
 public import Whitefoot.ConcurrencyLemmas
 public import Whitefoot.ConcurrencyProof.ReplayEffects
 

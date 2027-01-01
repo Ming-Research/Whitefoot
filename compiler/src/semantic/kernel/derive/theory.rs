@@ -21,9 +21,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+use super::super::number::Num;
 use super::literal::{AtomId, DomainOf, Lin, Literal, Rel};
 use super::points::Trail;
-use super::super::number::Num;
 
 /// What an atom is, as far as read congruence is concerned.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -175,7 +175,8 @@ impl Solved {
             let mut value = Lin::atom(renamed);
             for (other, coefficient) in &difference.terms {
                 if *other != atom {
-                    let step = Lin::atom(*other).scaled(&coefficient.div_floor(&weight).unwrap_or_default());
+                    let step = Lin::atom(*other)
+                        .scaled(&coefficient.div_floor(&weight).unwrap_or_default());
                     value = value.minus(&step);
                 }
             }
@@ -199,7 +200,11 @@ impl Solved {
     /// solutions rest on.
     pub(crate) fn substituted(&self, lin: &Lin) -> (Lin, Tags) {
         let mut used = Tags::default();
-        if !lin.terms.iter().any(|(atom, _)| self.solution.contains_key(atom)) {
+        if !lin
+            .terms
+            .iter()
+            .any(|(atom, _)| self.solution.contains_key(atom))
+        {
             return (lin.clone(), used);
         }
         let mut out = Lin::constant(lin.constant.clone());
@@ -249,7 +254,8 @@ impl Solved {
                 }
                 match seen.get(&(*base, reduced.clone())) {
                     Some((other, other_why)) => {
-                        let (difference, used) = self.substituted(&Lin::atom(atom).minus(&Lin::atom(*other)));
+                        let (difference, used) =
+                            self.substituted(&Lin::atom(atom).minus(&Lin::atom(*other)));
                         if !(difference.is_constant() && difference.constant.is_zero()) {
                             why.union(other_why);
                             why.union(&used);
@@ -275,10 +281,11 @@ impl Solved {
         if left.row != right.row || left.operands.len() != right.operands.len() {
             return None;
         }
-        self.agree(left.operands.iter().zip(right.operands.iter())).or_else(|| {
-            let ((first, second), (one, other)) = left.compared().zip(right.compared())?;
-            self.agree([(first, other), (second, one)])
-        })
+        self.agree(left.operands.iter().zip(right.operands.iter()))
+            .or_else(|| {
+                let ((first, second), (one, other)) = left.compared().zip(right.compared())?;
+                self.agree([(first, other), (second, one)])
+            })
     }
 
     /// What it rests on that `atom` holds of itself: a whole equality of two
@@ -375,7 +382,9 @@ impl Theory<'_> {
                     exclusions.insert(lin, set, why);
                 }
                 Rel::Included(set) => {
-                    if set.is_empty() || (lin.is_constant() && set.binary_search(&lin.constant).is_err()) {
+                    if set.is_empty()
+                        || (lin.is_constant() && set.binary_search(&lin.constant).is_err())
+                    {
                         return Some(why);
                     }
                     inclusions.push((lin, set, why));
@@ -386,7 +395,9 @@ impl Theory<'_> {
                         return Some(why);
                     }
                     for (other, held, other_why) in &domains {
-                        if held != positive && let Some(used) = solved.one(atom, other) {
+                        if held != positive
+                            && let Some(used) = solved.one(atom, other)
+                        {
                             why.union(other_why);
                             why.union(&used);
                             return Some(why);
@@ -411,7 +422,12 @@ impl Theory<'_> {
     /// case tried: `None` where the units are contradictory, and otherwise the
     /// least and greatest integers the form can take once tightened as a
     /// literal over it is [OP-18]. A side with no bound is `None`.
-    pub(crate) fn bounds(&self, units: &[Unit], form: &Lin, work: &mut TheoryWork) -> Option<(Option<Num>, Option<Num>)> {
+    pub(crate) fn bounds(
+        &self,
+        units: &[Unit],
+        form: &Lin,
+        work: &mut TheoryWork,
+    ) -> Option<(Option<Num>, Option<Num>)> {
         work.count(units.len());
         let solved = self.solve(units);
         if solved.contradiction.is_some() {
@@ -438,14 +454,18 @@ impl Theory<'_> {
                     exclusions.insert(lin, set, Tags::default());
                 }
                 Rel::Included(set) => {
-                    if set.is_empty() || (lin.is_constant() && set.binary_search(&lin.constant).is_err()) {
+                    if set.is_empty()
+                        || (lin.is_constant() && set.binary_search(&lin.constant).is_err())
+                    {
                         return None;
                     }
                     inclusions.push((lin, set));
                 }
                 Rel::Domain { atom, positive } => {
                     if !positive && solved.holds_alone(atom).is_some()
-                        || domains.iter().any(|(other, held)| held != positive && solved.one(atom, other).is_some())
+                        || domains.iter().any(|(other, held)| {
+                            held != positive && solved.one(atom, other).is_some()
+                        })
                     {
                         return None;
                     }
@@ -454,7 +474,10 @@ impl Theory<'_> {
                 Rel::Le => inequalities.push((tightened(lin), Tags::default())),
             }
         }
-        if inclusions.iter().any(|(lin, set)| exclusions.denies(lin, set).is_some()) {
+        if inclusions
+            .iter()
+            .any(|(lin, set)| exclusions.denies(lin, set).is_some())
+        {
             return None;
         }
         exclusions.strengthen(&mut inequalities);
@@ -540,11 +563,19 @@ impl<'u> Exclusions<'u> {
     /// it, that `lin` is a member of `set` is contradictory.
     fn denies(&self, lin: &Lin, set: &[Num]) -> Option<&Tags> {
         let (direction, flipped) = direction(lin);
-        let divisor = if flipped { lin.divisor().neg() } else { lin.divisor() };
+        let divisor = if flipped {
+            lin.divisor().neg()
+        } else {
+            lin.divisor()
+        };
         self.0
             .get(&direction)?
             .iter()
-            .find(|exclusion| exclusion.divisor == divisor && exclusion.constant == lin.constant && exclusion.set == set)
+            .find(|exclusion| {
+                exclusion.divisor == divisor
+                    && exclusion.constant == lin.constant
+                    && exclusion.set == set
+            })
             .map(|exclusion| &exclusion.why)
     }
 
@@ -577,7 +608,12 @@ impl<'u> Exclusions<'u> {
 
     /// The literal that excludes `value` of terms with coprime coefficients
     /// that point along `direction`, or against it where `flipped`.
-    fn excluding(&self, direction: &[(AtomId, Num)], flipped: bool, value: &Num) -> Option<&Exclusion<'u>> {
+    fn excluding(
+        &self,
+        direction: &[(AtomId, Num)],
+        flipped: bool,
+        value: &Num,
+    ) -> Option<&Exclusion<'u>> {
         let along = if flipped { value.neg() } else { value.clone() };
         self.0.get(direction)?.iter().find(|exclusion| {
             exclusion
@@ -592,7 +628,10 @@ impl<'u> Exclusions<'u> {
 /// positive, and whether that turned their signs.
 fn direction(lin: &Lin) -> (Vec<(AtomId, Num)>, bool) {
     let divisor = lin.divisor();
-    let flipped = lin.terms.first().is_some_and(|(_, coefficient)| coefficient.is_negative());
+    let flipped = lin
+        .terms
+        .first()
+        .is_some_and(|(_, coefficient)| coefficient.is_negative());
     let divisor = if flipped { divisor.neg() } else { divisor };
     let terms = lin
         .terms
@@ -659,7 +698,10 @@ impl Inequalities {
             }
             std::collections::btree_map::Entry::Occupied(mut entry) => {
                 let (known, _) = entry.get();
-                let looser = fraction_below(&(known.constant.clone(), known.divisor()), &(inequality.constant.clone(), divisor));
+                let looser = fraction_below(
+                    &(known.constant.clone(), known.divisor()),
+                    &(inequality.constant.clone(), divisor),
+                );
                 if looser {
                     entry.insert((inequality, why));
                 }
@@ -670,7 +712,11 @@ impl Inequalities {
     /// Eliminates at once every atom but `keep` that only bounds of its own
     /// name, as most atoms are named by their type's range alone. `Err` where
     /// one's bounds cross.
-    fn settle_alone(&mut self, keep: Option<AtomId>, mut trail: Option<&mut Trail>) -> Result<(), Tags> {
+    fn settle_alone(
+        &mut self,
+        keep: Option<AtomId>,
+        mut trail: Option<&mut Trail>,
+    ) -> Result<(), Tags> {
         let mut shared = keep.into_iter().collect::<BTreeSet<_>>();
         for direction in self.0.keys().filter(|direction| direction.len() > 1) {
             shared.extend(direction.iter().map(|(atom, _)| *atom));
@@ -680,7 +726,11 @@ impl Inequalities {
             match direction.as_slice() {
                 [(atom, coefficient)] if !shared.contains(atom) => {
                     let (upper, lower) = bounds.entry(*atom).or_default();
-                    *(if coefficient.is_positive() { upper } else { lower }) = Some(bound);
+                    *(if coefficient.is_positive() {
+                        upper
+                    } else {
+                        lower
+                    }) = Some(bound);
                 }
                 _ => {
                     self.0.insert(direction, bound);
@@ -717,7 +767,11 @@ pub(super) struct Parts(Vec<AtomId>);
 
 impl Parts {
     pub(super) fn of<'l>(inequalities: impl Iterator<Item = &'l Lin> + Clone) -> Self {
-        let end = inequalities.clone().flat_map(Lin::atoms).max().map_or(0, |atom| atom + 1);
+        let end = inequalities
+            .clone()
+            .flat_map(Lin::atoms)
+            .max()
+            .map_or(0, |atom| atom + 1);
         let mut parts = Self((0..end).collect());
         for inequality in inequalities {
             let mut atoms = inequality.atoms();
@@ -755,7 +809,10 @@ impl Parts {
 /// that share no atom, directly or through others, are contradictory
 /// together only where one part is, and only the part that names `keep`
 /// bounds it, so each part is eliminated by itself.
-pub(super) fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Option<Num>, Option<Num>), Tags> {
+pub(super) fn eliminate(
+    inequalities: Vec<(Lin, Tags)>,
+    keep: Option<AtomId>,
+) -> Result<(Option<Num>, Option<Num>), Tags> {
     eliminate_along(inequalities, keep, None)
 }
 
@@ -771,7 +828,9 @@ pub(super) fn eliminate_along(
         let part = inequality.atoms().next().map(|atom| parts.of_atom(atom));
         by_part.entry(part).or_default().push((inequality, why));
     }
-    let kept = keep.filter(|keep| (*keep as usize) < parts.end()).map(|keep| parts.of_atom(keep));
+    let kept = keep
+        .filter(|keep| (*keep as usize) < parts.end())
+        .map(|keep| parts.of_atom(keep));
     let mut range = (None, None);
     for (part, inequalities) in by_part {
         let found = eliminate_part(inequalities, keep, trail.as_deref_mut())?;
@@ -850,7 +909,14 @@ fn eliminate_part(
             }
         }
         if let Some(trail) = &mut trail {
-            trail.push((atom, upper.into_iter().chain(lower).map(|(_, bound, _)| bound).collect()));
+            trail.push((
+                atom,
+                upper
+                    .into_iter()
+                    .chain(lower)
+                    .map(|(_, bound, _)| bound)
+                    .collect(),
+            ));
         }
         current = next;
     }
@@ -865,25 +931,27 @@ fn eliminate_part(
         if weight.is_positive() {
             // t <= -b / a.
             let bound = (inequality.constant.neg(), weight.clone());
-            if greatest
-                .as_ref()
-                .is_none_or(|(numerator, denominator, _)| fraction_below(&bound, &(numerator.clone(), denominator.clone())))
-            {
+            if greatest.as_ref().is_none_or(|(numerator, denominator, _)| {
+                fraction_below(&bound, &(numerator.clone(), denominator.clone()))
+            }) {
                 greatest = Some((bound.0, bound.1, why.clone()));
             }
         } else {
             // t >= b / -a.
             let bound = (inequality.constant.clone(), weight.neg());
-            if least
-                .as_ref()
-                .is_none_or(|(numerator, denominator, _)| fraction_below(&(numerator.clone(), denominator.clone()), &bound))
-            {
+            if least.as_ref().is_none_or(|(numerator, denominator, _)| {
+                fraction_below(&(numerator.clone(), denominator.clone()), &bound)
+            }) {
                 least = Some((bound.0, bound.1, why.clone()));
             }
         }
     }
-    if let (Some((low, low_denominator, low_why)), Some((high, high_denominator, high_why))) = (&least, &greatest)
-        && fraction_below(&(high.clone(), high_denominator.clone()), &(low.clone(), low_denominator.clone()))
+    if let (Some((low, low_denominator, low_why)), Some((high, high_denominator, high_why))) =
+        (&least, &greatest)
+        && fraction_below(
+            &(high.clone(), high_denominator.clone()),
+            &(low.clone(), low_denominator.clone()),
+        )
     {
         let mut why = low_why.clone();
         why.union(high_why);
@@ -913,8 +981,14 @@ pub(crate) mod counted {
 
     pub(super) fn add(literals: usize) {
         WORK.with(|work| {
-            let TheoryWork { calls, literals: before } = work.get();
-            work.set(TheoryWork { calls: calls + 1, literals: before + literals });
+            let TheoryWork {
+                calls,
+                literals: before,
+            } = work.get();
+            work.set(TheoryWork {
+                calls: calls + 1,
+                literals: before + literals,
+            });
         });
     }
 

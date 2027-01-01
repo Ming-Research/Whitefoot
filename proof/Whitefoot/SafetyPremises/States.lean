@@ -87,8 +87,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
 
 - `laws`: the operation table, the theory step and the type properties meet
   the laws the states read (parts L3 and L5). `ChapterInput.stateLaws` gives
-  them of the chapters' setting, from the laws of rows (#2085) and of types and
-  parts (#2084) still open. `theoryFieldsSound`
+  them of the chapters' setting for every lawful input. `theoryFieldsSound`
   gives the theory's laws of a setting whose theory step and least bound are
   `ObligationProblem.contra` and `ObligationProblem.sup`.
 - `sound`: the one derivation is sound. `stateDerivationSound` gives it from

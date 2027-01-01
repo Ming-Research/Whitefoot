@@ -13,21 +13,26 @@ use super::derivation::Derivation;
 use super::obligations;
 use super::{Answer, Claim, Goal, Slot, Unsupported, Walk, payloads};
 use crate::diagnostic_repairs::SeparationForm;
-use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrRootKey};
+use crate::ir::{
+    IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrRootKey,
+};
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::obligations::ObligationFamily;
 use crate::semantic::goal::{GoalDatum, GoalExpression, GoalOperation, GoalProjection};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::meeting::{self, Answers, Failing, Found, Question};
 use crate::semantic::kernel::number::Num;
-use crate::semantic::kernel::relation::{DomainSide, Read, Root, Shared, Step as ReadStep, Sum, Version};
+use crate::semantic::kernel::relation::{
+    DomainSide, Read, Root, Shared, Step as ReadStep, Sum, Version,
+};
 use crate::semantic::kernel::state::sides::Side;
 use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{
-    CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation, CheckedCallStep, CheckedFunction, CheckedIntegerOperation, CheckedPreservation,
-    CheckedReferenceEvent, CheckedReferenceHolder, CheckedSeparationJudgment, CheckedValue, IntegerType,
+    CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation, CheckedCallStep, CheckedFunction,
+    CheckedIntegerOperation, CheckedPreservation, CheckedReferenceEvent, CheckedReferenceHolder,
+    CheckedSeparationJudgment, CheckedValue, IntegerType,
 };
+use crate::semantic::obligations::ObligationFamily;
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 use crate::semantic::place_render::PlaceSelector;
 use crate::semantic::places::{CapturedTerm, CapturedValue};
@@ -97,7 +102,9 @@ pub(crate) fn judge(
     number: u32,
 ) -> Result<(), StateFailure> {
     let Some(separation) = walk.context.function.separations.get(number as usize) else {
-        return Err(StateFailure(format!("separation {number} is not the function's")));
+        return Err(StateFailure(format!(
+            "separation {number} is not the function's"
+        )));
     };
     let answered = match posed(state, point, &separation.judgment)? {
         None => Err(Unsupported::UnresolvedPlace(separation.site.clone())),
@@ -142,7 +149,13 @@ fn decide(
             ceiling = ceiling.or(over);
             Ok(answer)
         };
-        let (stands, failing) = meeting::found(state, pair.question, (&pair.left, &pair.right), posed.at, &mut ask)?;
+        let (stands, failing) = meeting::found(
+            state,
+            pair.question,
+            (&pair.left, &pair.right),
+            posed.at,
+            &mut ask,
+        )?;
         found = found.or(stands);
         open = open.or(failing.map(|failing| (pair, failing)));
     }
@@ -155,13 +168,20 @@ fn decide(
         (false, _) => Outcome::Proved,
         (true, _) if found.surely => Outcome::Refuted,
         (true, Some(ceiling)) => Outcome::OverCeiling(ceiling),
-        (true, None) => Outcome::Open { undecided: Vec::new() },
+        (true, None) => Outcome::Open {
+            undecided: Vec::new(),
+        },
     };
     let open = match open {
         Some((pair, failing)) => {
             // A contract read's position may be a value only the callee's
             // clauses read, which has their text over the arguments.
-            payloads::name_called_reads(walk, state, posed.at, Some((posed.at.block.index(), posed.at.index)))?;
+            payloads::name_called_reads(
+                walk,
+                state,
+                posed.at,
+                Some((posed.at.block.index(), posed.at.index)),
+            )?;
             Some(open_pair(walk, state, posed.at, pair, failing)?)
         }
         None => None,
@@ -177,7 +197,11 @@ fn open_pair(
     pair: &Compared,
     failing: Failing,
 ) -> Result<OpenPair, StateFailure> {
-    let Failing { places: [left, right], form, shown } = failing;
+    let Failing {
+        places: [left, right],
+        form,
+        shown,
+    } = failing;
     let mut place = |(root, steps): (IrRootId, Vec<Step>)| -> Result<OpenPlace, StateFailure> {
         let root = match state.form().analysis.roots[root.index()].key {
             IrRootKey::Storage(root) => root,
@@ -207,7 +231,10 @@ fn open_pair(
             };
             selectors.push(selector);
         }
-        Ok(OpenPlace { root, steps: selectors })
+        Ok(OpenPlace {
+            root,
+            steps: selectors,
+        })
     };
     Ok(OpenPair {
         left: place(left)?,
@@ -223,7 +250,9 @@ fn open_pair(
 /// the row names.
 const fn through(access: &CheckedCallAccess) -> Option<u32> {
     match access {
-        CheckedCallAccess::Below { argument, .. } | CheckedCallAccess::Value { argument } => Some(*argument),
+        CheckedCallAccess::Below { argument, .. } | CheckedCallAccess::Value { argument } => {
+            Some(*argument)
+        }
         CheckedCallAccess::KeyBytes { .. } | CheckedCallAccess::KeySets { .. } => None,
     }
 }
@@ -237,13 +266,27 @@ fn posed(
 ) -> Result<Option<Posed>, StateFailure> {
     let mut pairs = Vec::new();
     match judgment {
-        CheckedSeparationJudgment::Call { exchange, left: first, rights, .. } => {
+        CheckedSeparationJudgment::Call {
+            exchange,
+            left: first,
+            rights,
+            ..
+        } => {
             let made = next_call(state, point)?;
-            let question = if *exchange { Question::Exchange } else { Question::Overlap };
+            let question = if *exchange {
+                Question::Exchange
+            } else {
+                Question::Overlap
+            };
             // Where a side names no place, nothing of it is compared.
             let left = match accessed(state, &made, first, true)? {
                 None => return Ok(None),
-                Some(None) => return Ok(Some(Posed { pairs, at: made.before })),
+                Some(None) => {
+                    return Ok(Some(Posed {
+                        pairs,
+                        at: made.before,
+                    }));
+                }
                 Some(Some(left)) => left,
             };
             for access in rights {
@@ -258,7 +301,10 @@ fn posed(
                     }),
                 }
             }
-            Ok(Some(Posed { pairs, at: made.before }))
+            Ok(Some(Posed {
+                pairs,
+                at: made.before,
+            }))
         }
         CheckedSeparationJudgment::Preserved {
             event,
@@ -271,9 +317,12 @@ fn posed(
                     let made = next_call(state, point)?;
                     accessed(state, &made, access, false)?.flatten()
                 }
-                CheckedReferenceEvent::Target => state.place_side(next_write(state, point)?, point)?,
+                CheckedReferenceEvent::Target => {
+                    state.place_side(next_write(state, point)?, point)?
+                }
             };
-            let (Some(written), Some((named, sets))) = (written, held(state, point, *holder)?) else {
+            let (Some(written), Some((named, sets))) = (written, held(state, point, *holder)?)
+            else {
                 return Ok(None);
             };
             let asked = |key_sets, right| Compared {
@@ -306,7 +355,9 @@ fn posed(
             // The window is what the row entry's part or measure is of.
             let window = steps
                 .iter()
-                .take_while(|step| !matches!(step, CheckedCallStep::Part(_) | CheckedCallStep::Measure(_)))
+                .take_while(|step| {
+                    !matches!(step, CheckedCallStep::Part(_) | CheckedCallStep::Measure(_))
+                })
                 .collect::<Vec<_>>();
             let Some(below) = below(state, &made, window)? else {
                 return Ok(None);
@@ -325,7 +376,10 @@ fn posed(
                 right: named,
                 one_argument: false,
             });
-            Ok(Some(Posed { pairs, at: made.after }))
+            Ok(Some(Posed {
+                pairs,
+                at: made.after,
+            }))
         }
     }
 }
@@ -339,9 +393,10 @@ fn held(
     holder: CheckedReferenceHolder,
 ) -> Result<Option<(Side, Option<Side>)>, StateFailure> {
     let (named, sets) = match holder {
-        CheckedReferenceHolder::Variable(holder) => {
-            (state.holder_side(holder, point)?, state.holder_key_sets(holder, point)?)
-        }
+        CheckedReferenceHolder::Variable(holder) => (
+            state.holder_side(holder, point)?,
+            state.holder_key_sets(holder, point)?,
+        ),
         CheckedReferenceHolder::Argument(position) => {
             let made = next_call(state, point)?;
             let access = CheckedCallAccess::Below {
@@ -349,7 +404,10 @@ fn held(
                 steps: Some(Vec::new()),
             };
             let sets = CheckedCallAccess::KeySets { argument: position };
-            (accessed(state, &made, &access, true)?.flatten(), accessed(state, &made, &sets, true)?)
+            (
+                accessed(state, &made, &access, true)?.flatten(),
+                accessed(state, &made, &sets, true)?,
+            )
         }
         CheckedReferenceHolder::Key(position) => {
             let made = next_call(state, point)?;
@@ -394,11 +452,15 @@ fn accessed(
                 .argument_side(made.call, *argument as usize, &below, made.before)?
                 .map(Some)
         }
-        CheckedCallAccess::Value { argument: position } => {
-            state.value_side(argument(*position)?, with_subscripts)?.map(Some)
+        CheckedCallAccess::Value { argument: position } => state
+            .value_side(argument(*position)?, with_subscripts)?
+            .map(Some),
+        CheckedCallAccess::KeyBytes { argument: position } => {
+            state.key_bytes_side(argument(*position)?)?.map(Some)
         }
-        CheckedCallAccess::KeyBytes { argument: position } => state.key_bytes_side(argument(*position)?)?.map(Some),
-        CheckedCallAccess::KeySets { argument: position } => state.argument_key_sets(argument(*position)?)?,
+        CheckedCallAccess::KeySets { argument: position } => {
+            state.argument_key_sets(argument(*position)?)?
+        }
     })
 }
 
@@ -438,12 +500,18 @@ fn below<'s>(
 }
 
 /// The value the call gives `offset`.
-fn supplied(state: &mut State<'_>, made: &Made<'_>, offset: &CheckedCallOffset) -> Result<Option<ValueId>, StateFailure> {
+fn supplied(
+    state: &mut State<'_>,
+    made: &Made<'_>,
+    offset: &CheckedCallOffset,
+) -> Result<Option<ValueId>, StateFailure> {
     match offset {
-        CheckedCallOffset::Argument(position) => match made.call.arguments.get(*position as usize) {
-            Some(argument) => state.class(argument.value).map(Some),
-            None => Ok(None),
-        },
+        CheckedCallOffset::Argument(position) => {
+            match made.call.arguments.get(*position as usize) {
+                Some(argument) => state.class(argument.value).map(Some),
+                None => Ok(None),
+            }
+        }
         CheckedCallOffset::Computed { goal, captures } => {
             let Some(sum) = computed(made.call, goal, captures) else {
                 return Ok(None);
@@ -473,7 +541,11 @@ fn supplied(state: &mut State<'_>, made: &Made<'_>, offset: &CheckedCallOffset) 
 }
 
 /// An offset of a callee's contract as an affine sum of reads at its entry.
-fn computed(call: &IrAnalysisCall, goal: &GoalExpression, captures: &[(CapturedValue, GoalExpression)]) -> Option<Sum<Read>> {
+fn computed(
+    call: &IrAnalysisCall,
+    goal: &GoalExpression,
+    captures: &[(CapturedValue, GoalExpression)],
+) -> Option<Sum<Read>> {
     let entry = |root, steps| Read {
         root,
         steps,
@@ -481,13 +553,23 @@ fn computed(call: &IrAnalysisCall, goal: &GoalExpression, captures: &[(CapturedV
         domain: DomainSide::ProvedBefore,
     };
     match goal {
-        GoalExpression::Datum(GoalDatum::Literal(CheckedValue::Integer { ty, bits })) => Some(Sum::constant(Num::from(
-            crate::semantic::constant_conversion::integer_value(*ty, *bits),
-        ))),
-        GoalExpression::Datum(GoalDatum::Literal(CheckedValue::ConstGeneric { declaration, ty })) => {
-            Some(Sum::term(entry(Root::ConstGeneric(*declaration, *ty), Vec::new())))
+        GoalExpression::Datum(GoalDatum::Literal(CheckedValue::Integer { ty, bits })) => {
+            Some(Sum::constant(Num::from(
+                crate::semantic::constant_conversion::integer_value(*ty, *bits),
+            )))
         }
-        GoalExpression::Datum(GoalDatum::Parameter { ordinal, projections, .. }) => {
+        GoalExpression::Datum(GoalDatum::Literal(CheckedValue::ConstGeneric {
+            declaration,
+            ty,
+        })) => Some(Sum::term(entry(
+            Root::ConstGeneric(*declaration, *ty),
+            Vec::new(),
+        ))),
+        GoalExpression::Datum(GoalDatum::Parameter {
+            ordinal,
+            projections,
+            ..
+        }) => {
             let mut projections = projections.iter();
             let mut steps = Vec::with_capacity(projections.len());
             if call.arguments.get(*ordinal as usize)?.reference.is_some() {
@@ -501,7 +583,9 @@ fn computed(call: &IrAnalysisCall, goal: &GoalExpression, captures: &[(CapturedV
                     return computed(call, goal, captures);
                 }
                 match value.term {
-                    CapturedTerm::Literal(value) => Some(Sum::constant(Num::from(i128::from(value)))),
+                    CapturedTerm::Literal(value) => {
+                        Some(Sum::constant(Num::from(i128::from(value))))
+                    }
                     CapturedTerm::Const(declaration) => Some(Sum::term(entry(
                         Root::ConstGeneric(declaration, IntegerType::U64),
                         Vec::new(),
@@ -518,7 +602,9 @@ fn computed(call: &IrAnalysisCall, goal: &GoalExpression, captures: &[(CapturedV
                         field: *field,
                     }),
                     GoalProjection::Measure(measure) => steps.push(ReadStep::Measure(*measure)),
-                    GoalProjection::Subscript(value) => steps.push(ReadStep::Index(Shared::new(captured(value)?.linear()))),
+                    GoalProjection::Subscript(value) => {
+                        steps.push(ReadStep::Index(Shared::new(captured(value)?.linear())))
+                    }
                     GoalProjection::Page(value) => {
                         steps.push(ReadStep::Pages);
                         steps.push(ReadStep::Index(Shared::new(captured(value)?.linear())));
@@ -540,7 +626,10 @@ fn computed(call: &IrAnalysisCall, goal: &GoalExpression, captures: &[(CapturedV
             let [left, right] = arguments.as_slice() else {
                 return None;
             };
-            let (left, right) = (computed(call, left, captures)?, computed(call, right, captures)?);
+            let (left, right) = (
+                computed(call, left, captures)?,
+                computed(call, right, captures)?,
+            );
             let plus = |scale: i128| {
                 let mut sum = left.clone();
                 sum.add_scaled(&right, &Num::from(scale));
@@ -549,11 +638,13 @@ fn computed(call: &IrAnalysisCall, goal: &GoalExpression, captures: &[(CapturedV
             match operation {
                 CheckedIntegerOperation::AddExact => Some(plus(1)),
                 CheckedIntegerOperation::SubtractExact => Some(plus(-1)),
-                CheckedIntegerOperation::MultiplyExact => match (left.as_constant(), right.as_constant()) {
-                    (Some(scale), _) => Some(right.scaled(scale)),
-                    (_, Some(scale)) => Some(left.scaled(scale)),
-                    (None, None) => None,
-                },
+                CheckedIntegerOperation::MultiplyExact => {
+                    match (left.as_constant(), right.as_constant()) {
+                        (Some(scale), _) => Some(right.scaled(scale)),
+                        (_, Some(scale)) => Some(left.scaled(scale)),
+                        (None, None) => None,
+                    }
+                }
                 _ => None,
             }
         }
@@ -563,7 +654,10 @@ fn computed(call: &IrAnalysisCall, goal: &GoalExpression, captures: &[(CapturedV
 
 /// The analysis instructions of `point`'s block from it on, each with its
 /// point, the proof instructions left out.
-fn following<'f>(state: &State<'f>, point: Point) -> impl Iterator<Item = (Point, &'f IrAnalysisInstruction)> {
+fn following<'f>(
+    state: &State<'f>,
+    point: Point,
+) -> impl Iterator<Item = (Point, &'f IrAnalysisInstruction)> {
     let block = &state.form().blocks[point.block.index()];
     block
         .instructions
@@ -582,13 +676,19 @@ fn next_call<'f>(state: &State<'f>, point: Point) -> Result<Made<'f>, StateFailu
     match following(state, point).next() {
         Some((
             at,
-            IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. },
+            IrAnalysisInstruction::Call { call, .. }
+            | IrAnalysisInstruction::ContextStart { call, .. },
         )) => Ok(Made {
             call,
             before: at,
-            after: Point { index: at.index + 1, ..at },
+            after: Point {
+                index: at.index + 1,
+                ..at
+            },
         }),
-        _ => Err(StateFailure(format!("the judgment at {point:?} stands before no call"))),
+        _ => Err(StateFailure(format!(
+            "the judgment at {point:?} stands before no call"
+        ))),
     }
 }
 
@@ -596,7 +696,9 @@ fn next_call<'f>(state: &State<'f>, point: Point) -> Result<Made<'f>, StateFailu
 fn next_write(state: &State<'_>, point: Point) -> Result<IrPlaceId, StateFailure> {
     match following(state, point).next() {
         Some((_, IrAnalysisInstruction::Write { place, .. })) => Ok(*place),
-        _ => Err(StateFailure(format!("the judgment at {point:?} stands before no write"))),
+        _ => Err(StateFailure(format!(
+            "the judgment at {point:?} stands before no write"
+        ))),
     }
 }
 
@@ -610,18 +712,26 @@ fn returned_call<'f>(state: &State<'f>, point: Point) -> Result<Made<'f>, StateF
         .rev()
         .find_map(|(index, instruction)| match instruction {
             IrInstruction::Analysis(IrAnalysisInstruction::Proof(_)) => None,
-            IrInstruction::Analysis(instruction) => Some((Point { index, ..point }, Some(instruction))),
+            IrInstruction::Analysis(instruction) => {
+                Some((Point { index, ..point }, Some(instruction)))
+            }
             _ => Some((point, None)),
         });
     let made = match last {
         Some((
             at,
-            Some(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }),
+            Some(
+                IrAnalysisInstruction::Call { call, .. }
+                | IrAnalysisInstruction::ContextStart { call, .. },
+            ),
         )) => Some((at, &**call)),
-        Some((_, Some(IrAnalysisInstruction::ContextAwait { start, .. }))) => started(state, *start),
+        Some((_, Some(IrAnalysisInstruction::ContextAwait { start, .. }))) => {
+            started(state, *start)
+        }
         _ => None,
     };
-    let (before, call) = made.ok_or_else(|| StateFailure(format!("the judgment at {point:?} stands after no call")))?;
+    let (before, call) = made
+        .ok_or_else(|| StateFailure(format!("the judgment at {point:?} stands after no call")))?;
     Ok(Made {
         call,
         before,
@@ -631,12 +741,18 @@ fn returned_call<'f>(state: &State<'f>, point: Point) -> Result<Made<'f>, StateF
 
 /// The judgments that stand behind the record; `None` where the record is no
 /// question about places.
-pub(crate) fn judgments<'c>(function: &'c CheckedFunction, record: &ObligationRecord) -> Option<&'c [u32]> {
+pub(crate) fn judgments<'c>(
+    function: &'c CheckedFunction,
+    record: &ObligationRecord,
+) -> Option<&'c [u32]> {
     question(function, record).map(|question| question.judgments.as_slice())
 }
 
 /// The question about places the record asks, if it is one.
-pub(crate) fn question<'c>(function: &'c CheckedFunction, record: &ObligationRecord) -> Option<&'c CheckedCallSeparation> {
+pub(crate) fn question<'c>(
+    function: &'c CheckedFunction,
+    record: &ObligationRecord,
+) -> Option<&'c CheckedCallSeparation> {
     let ObligationSubject::Source { family, .. } = record.subject else {
         return None;
     };
@@ -672,7 +788,10 @@ pub(crate) fn proved(walk: &Walk<'_>, record: &ObligationRecord) -> bool {
     judgments(walk.context.function, record).is_some_and(|judgments| {
         !judgments.is_empty()
             && judgments.iter().all(|judgment| {
-                let settled = walk.separations.get(*judgment as usize).and_then(Option::as_ref);
+                let settled = walk
+                    .separations
+                    .get(*judgment as usize)
+                    .and_then(Option::as_ref);
                 matches!(settled, Some(Ok(settled)) if settled.answer.outcome == Outcome::Proved)
             })
     })
@@ -684,12 +803,16 @@ pub(crate) fn answer_records(walk: &mut Walk<'_>) -> Result<(), StateFailure> {
     let function = walk.context.function;
     let judged = std::mem::take(&mut walk.separations);
     for (index, record) in function.obligations.iter().enumerate() {
-        let number = u32::try_from(index).map_err(|_| StateFailure("too many records".to_owned()))?;
+        let number =
+            u32::try_from(index).map_err(|_| StateFailure("too many records".to_owned()))?;
         if !obligations::kind(function, record).separation() {
             continue;
         }
-        let Some(judgments) = judgments(function, record).filter(|judgments| !judgments.is_empty()) else {
-            return Err(StateFailure(format!("the separation record {number} has no judgment")));
+        let Some(judgments) = judgments(function, record).filter(|judgments| !judgments.is_empty())
+        else {
+            return Err(StateFailure(format!(
+                "the separation record {number} has no judgment"
+            )));
         };
         let mut kept: Option<&Answer> = None;
         let mut stopped = None;
@@ -705,7 +828,8 @@ pub(crate) fn answer_records(walk: &mut Walk<'_>) -> Result<(), StateFailure> {
                     let weaker = kept.is_none_or(|kept| {
                         kept.outcome == Outcome::Proved
                             && (answer.outcome != Outcome::Proved
-                                || answer.contradictory == Some(true) && kept.contradictory != Some(true))
+                                || answer.contradictory == Some(true)
+                                    && kept.contradictory != Some(true))
                     });
                     if weaker {
                         kept = Some(answer);
@@ -715,7 +839,9 @@ pub(crate) fn answer_records(walk: &mut Walk<'_>) -> Result<(), StateFailure> {
         }
         match (stopped, kept) {
             (Some(why), _) => walk.stop(number, why),
-            (None, Some(answer)) => walk.sources.answers[index] = Slot::One(Box::new(answer.clone())),
+            (None, Some(answer)) => {
+                walk.sources.answers[index] = Slot::One(Box::new(answer.clone()))
+            }
             (None, None) => {}
         }
     }

@@ -355,7 +355,7 @@ theorem source_entries (apart : rowsApartHeld d.m.store b g.act = true)
 frames below it name. -/
 theorem source_apart : WaitingWrites.Apart d.R d.m id g rest q := by
   rcases src with ⟨e, he, writes, z, hz, cover⟩ | ⟨x, root, _⟩ | ⟨o, root, opened⟩
-  · exact .inl ⟨z, ⟨fn, r, b, h.waits.point, h.waits.body, WriteSource.entry_place he writes hz⟩, cover⟩
+  · exact .inl ⟨z, ⟨fn, b, (by simp [NodeMap.functionAt, h.waits.point]), h.waits.body, WriteSource.entry_place he writes hz⟩, cover⟩
   · refine .inr fun foot => ?_
     rw [root] at foot
     obtain ⟨z, hz, _, le⟩ := foot

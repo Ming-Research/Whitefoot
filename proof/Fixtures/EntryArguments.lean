@@ -1,7 +1,6 @@
 import Fixtures.OwnershipCases
 import Fixtures.FragmentRelations
 import Whitefoot.Safety
-import Whitefoot.OwnProofs.HandlesAtEnd
 import Whitefoot.TypeProof.Segments
 import Whitefoot.ViewsAgree
 

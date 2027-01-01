@@ -5,9 +5,11 @@ use super::{
 use crate::{OverlapLowering, RecursionBudget, SourceInput};
 
 mod accumulators;
+mod atomic_authority;
 mod call_result_repairs;
 mod call_spellings;
 mod cancellation_lock_order;
+mod checked_payloads;
 mod conformance_walk;
 mod decided_conditions;
 mod doc_edit_differential;
@@ -27,10 +29,10 @@ mod redundancy_corpus;
 mod redundant_deletion;
 mod rejection_texts;
 mod restated_requirement;
-mod wait_sites;
-mod wait_restoration_census;
 #[cfg(unix)]
 mod spellings;
+mod wait_restoration_census;
+mod wait_sites;
 
 mod materialized_types;
 
@@ -911,8 +913,11 @@ fn an_impact_report_lists_every_failing_definition_and_body() {
 /// a definition task.
 #[test]
 fn an_impact_task_of_a_correspondence_is_a_definition() {
-    let graph = crate::form_module_graph(SourceInput::new("modules.wfg", b"pkg::base: [];\n"), CompilerLimits::default())
-        .expect("the graph forms");
+    let graph = crate::form_module_graph(
+        SourceInput::new("modules.wfg", b"pkg::base: [];\n"),
+        CompilerLimits::default(),
+    )
+    .expect("the graph forms");
     let records: Vec<(&str, &[u8])> = vec![
         (
             "base/module.wfm",
@@ -925,7 +930,11 @@ fn an_impact_task_of_a_correspondence_is_a_definition() {
     let failure = super::check_module_program(&graph, &inputs, CompilerLimits::default())
         .expect_err("the definition takes one value");
     let task = super::impact_task(&failure, &inputs, Some(&definition));
-    assert_eq!((task.kind(), task.rule()), (super::TaskKind::Definition, Some("MOD-15")), "{failure}");
+    assert_eq!(
+        (task.kind(), task.rule()),
+        (super::TaskKind::Definition, Some("MOD-15")),
+        "{failure}"
+    );
 }
 
 /// [MOD-6, MOD-8] the interface rendering prints every resolved name as
@@ -1076,8 +1085,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(warm, Ok(()));
     assert!(reused >= 3, "the warm check reuses the range participants");
     assert_eq!(recorded, 0, "the warm check analyzes nothing afresh");
-    let moved =
-        format!("fn unrelated() -> result: unit pure {{\n  return unit;\n}}\n\n{original}");
+    let moved = format!("fn unrelated() -> result: unit pure {{\n  return unit;\n}}\n\n{original}");
     let (relocated, (reused, recorded)) = analyzed(&moved);
     assert_eq!(relocated, Ok(()));
     assert!(reused >= 3, "moving items preserves the original receipts");
@@ -1097,7 +1105,10 @@ fn main() -> status: std::process::ExitStatus pure {
     );
     let (edited_warm, (reused, recorded)) = analyzed(&edited);
     assert_eq!(edited_warm, Ok(()));
-    assert!(reused >= 3, "the edited range participant's receipt is reused");
+    assert!(
+        reused >= 3,
+        "the edited range participant's receipt is reused"
+    );
     assert_eq!(recorded, 0, "the edited warm check analyzes nothing afresh");
     let (changed, _) = analyzed(&source.replace("NEEDED", "9"));
     assert!(
@@ -1155,9 +1166,8 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
             // The table matches the sources, so a lookup that reached this
             // record would reuse it.
             let current = super::entry_records::read(&graph, &selected);
-            let table = super::entry_records::RecordTable::build(
-                &current, &selected, None, None, false,
-            );
+            let table =
+                super::entry_records::RecordTable::build(&current, &selected, None, None, false);
             let seeded = super::entry_records::Recorded::encode(&table, &cold.encode());
             // Seed all four alternatives before the first ordinary lookup.
             // Omitting any fact from the production key makes that alternative
@@ -1195,12 +1205,8 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
                     OverlapLowering::Off,
                     &foreign,
                 );
-                let slot = super::entry_module_slot(
-                    &graph,
-                    &selection,
-                    OverlapLowering::Off,
-                    &foreign,
-                );
+                let slot =
+                    super::entry_module_slot(&graph, &selection, OverlapLowering::Off, &foreign);
                 cache
                     .store_slot(super::ENTRY_MODULES, &slot, &material, &seeded)
                     .expect("seed an entry module under foreign toolchain forms");
@@ -1240,10 +1246,11 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
     ));
 }
 
-/// Moving host files reuses emitted code and rebinds its source descriptions
-/// without any frontend or proof work, matching a fresh build at the new path.
+/// Moving host files reuses emitted code without any frontend or proof work,
+/// matching a fresh build at the new path: the lock ledger takes the new host
+/// path, and wait reports keep the module's logical name.
 #[test]
-fn moving_a_source_rebinds_wait_descriptions_without_rechecking_its_proof() {
+fn moving_a_source_keeps_wait_names_and_rebinds_its_ledger_without_rechecking_its_proof() {
     let directory = CacheDirectory::new("wait-site-relocation");
     let cache = directory.open();
     let graph = crate::form_module_graph(
@@ -1296,7 +1303,10 @@ fn moving_a_source_rebinds_wait_descriptions_without_rechecking_its_proof() {
     let (relocated, reused) = build("new/main.wf", Some(&cache));
     let after = cache.receipt_counts();
     assert!(reused, "relocation reuses the already emitted code");
-    assert_eq!(after, before, "no frontend or proof work runs on relocation");
+    assert_eq!(
+        after, before,
+        "no frontend or proof work runs on relocation"
+    );
     assert_eq!(relocated, build("new/main.wf", None).0);
     let text = relocated.into_string();
     let literal = |value: &str| {
@@ -1307,11 +1317,12 @@ fn moving_a_source_rebinds_wait_descriptions_without_rechecking_its_proof() {
     };
     assert!(
         text.contains(&literal(
-            "waits for the guard of the atomic statement at new/main.wf:3:3\0"
+            "waits for the guard of the atomic statement at pkg/main.wf:3:3\0"
         )),
         "{text}"
     );
     assert!(!text.contains(&literal("old/main.wf")), "{text}");
+    assert!(!text.contains(&literal("new/main.wf")), "{text}");
     assert!(
         text.contains("; lock: "),
         "the fixture retains its lock ledger: {text}"
@@ -1342,10 +1353,16 @@ fn atomic_proof_receipts_ignore_the_targets_display_path() {
     };
     let (first, (_, recorded)) = analyzed("old/main.wf");
     assert_eq!(first, Ok(()));
-    assert!(recorded > 0, "the initial atomic function records its proof");
+    assert!(
+        recorded > 0,
+        "the initial atomic function records its proof"
+    );
     let (relocated, (reused, recorded)) = analyzed("new/main.wf");
     assert_eq!(relocated, Ok(()));
-    assert!(reused > 0, "the forced frontend walk reuses the atomic proof");
+    assert!(
+        reused > 0,
+        "the forced frontend walk reuses the atomic proof"
+    );
     assert_eq!(recorded, 0, "display paths require no new proof analysis");
 }
 
@@ -1706,10 +1723,7 @@ fn main() -> status: std::process::ExitStatus pure {
     );
     assert_answers(
         &ledger,
-        &[
-            ("PAR-1", 13, "granted"),
-            ("PAR-1", 27, "granted"),
-        ],
+        &[("PAR-1", 13, "granted"), ("PAR-1", 27, "granted")],
     );
     for line in [21, 33] {
         let answer = ledger_answer(&ledger, "PAR-1", line);
@@ -1759,7 +1773,11 @@ fn ledger_answer<'l>(ledger: &'l [String], rule: &str, line: usize) -> &'l str {
 /// Each named line of the ledger gives the answer named beside it.
 fn assert_answers(ledger: &[String], expected: &[(&str, usize, &str)]) {
     for (rule, line, answer) in expected {
-        assert_eq!(ledger_answer(ledger, rule, *line), *answer, "{rule} at line {line}: {ledger:#?}");
+        assert_eq!(
+            ledger_answer(ledger, rule, *line),
+            *answer,
+            "{rule} at line {line}: {ledger:#?}"
+        );
     }
 }
 
@@ -2123,7 +2141,10 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
     );
-    assert_answers(&ledger_of("fold.wf", eligible.as_bytes()), &[("PAR-1", 22, "granted")]);
+    assert_answers(
+        &ledger_of("fold.wf", eligible.as_bytes()),
+        &[("PAR-1", 22, "granted")],
+    );
 
     // The same tree fold with one checked proof in the recursive closure.
     // `scaled` makes the fact explicit, the semantic checker verifies it,
@@ -2211,9 +2232,21 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_answers(
         &ledger_of("bump.wf", overlapping),
         &[
-            ("PAR-1", 8, "not granted: the write `let cell = 1_u64;` (bump.wf:8) and the write `bump(slot: &cell)` (bump.wf:9) meet"),
-            ("PAR-1", 9, "not granted: the write `bump(slot: &cell)` (bump.wf:9) and the write `bump(slot: &cell)` (bump.wf:10) meet"),
-            ("PAR-1", 10, "not granted: the write `let hi = bump(slot: &cell);` (bump.wf:10) and the read `hi` (bump.wf:11) meet"),
+            (
+                "PAR-1",
+                8,
+                "not granted: the write `let cell = 1_u64;` (bump.wf:8) and the write `bump(slot: &cell)` (bump.wf:9) meet",
+            ),
+            (
+                "PAR-1",
+                9,
+                "not granted: the write `bump(slot: &cell)` (bump.wf:9) and the write `bump(slot: &cell)` (bump.wf:10) meet",
+            ),
+            (
+                "PAR-1",
+                10,
+                "not granted: the write `let hi = bump(slot: &cell);` (bump.wf:10) and the read `hi` (bump.wf:11) meet",
+            ),
         ],
     );
 
@@ -2238,7 +2271,11 @@ fn main() -> status: std::process::ExitStatus pure {
         &ledger_of("row.wf", capability_releases),
         &[
             ("PAR-1", 6, "granted"),
-            ("PAR-1", 7, "not granted: a member has an edge that leaves it"),
+            (
+                "PAR-1",
+                7,
+                "not granted: a member has an edge that leaves it",
+            ),
         ],
     );
 
@@ -2267,9 +2304,21 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_answers(
         &ledger_of("propagate.wf", propagating),
         &[
-            ("PAR-1", 11, "not granted: a member has an edge that leaves it"),
-            ("PAR-1", 12, "not granted: a member has an edge that leaves it"),
-            ("PAR-1", 13, "not granted: a member has an edge that leaves it"),
+            (
+                "PAR-1",
+                11,
+                "not granted: a member has an edge that leaves it",
+            ),
+            (
+                "PAR-1",
+                12,
+                "not granted: a member has an edge that leaves it",
+            ),
+            (
+                "PAR-1",
+                13,
+                "not granted: a member has an edge that leaves it",
+            ),
         ],
     );
 }
@@ -2312,9 +2361,11 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     assert_answers(
         &ledger_of("counting.wf", source),
-        &[
-            ("PAR-2", 16, "granted; accumulates `set hits = hits +wrap 1_u64;` (counting.wf:19) by `+wrap`"),
-        ],
+        &[(
+            "PAR-2",
+            16,
+            "granted; accumulates `set hits = hits +wrap 1_u64;` (counting.wf:19) by `+wrap`",
+        )],
     );
 }
 
@@ -2340,9 +2391,11 @@ fn a_counted_loop_reducing_under_a_float_operation_is_not_granted() {
 ";
     assert_answers(
         &ledger_of("folding.wf", source),
-        &[
-            ("PAR-2", 4, "not granted: the read `total` (folding.wf:5) and the write `set total = fadd.strict(total, step);` (folding.wf:5) meet"),
-        ],
+        &[(
+            "PAR-2",
+            4,
+            "not granted: the read `total` (folding.wf:5) and the write `set total = fadd.strict(total, step);` (folding.wf:5) meet",
+        )],
     );
 
     // The identical loop over an integer accumulator is permitted, so the
@@ -2358,9 +2411,11 @@ fn a_counted_loop_reducing_under_a_float_operation_is_not_granted() {
 ";
     assert_answers(
         &ledger_of("folding.wf", integral),
-        &[
-            ("PAR-2", 4, "granted; accumulates `set total = total +wrap step;` (folding.wf:5) by `+wrap`"),
-        ],
+        &[(
+            "PAR-2",
+            4,
+            "granted; accumulates `set total = total +wrap step;` (folding.wf:5) by `+wrap`",
+        )],
     );
 }
 
@@ -2377,12 +2432,7 @@ fn a_proven_counted_binder_buffer_map_is_permitted() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert_answers(
-        &ledger_of("mapping.wf", source),
-        &[
-            ("PAR-2", 4, "granted"),
-        ],
-    );
+    assert_answers(&ledger_of("mapping.wf", source), &[("PAR-2", 4, "granted")]);
 }
 
 /// [PAR-2] a counted loop whose callee writes carried state is not granted,
@@ -2409,9 +2459,11 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     assert_answers(
         &ledger_of("carrying.wf", source),
-        &[
-            ("PAR-2", 10, "not granted: the write `accum(slot: &total, x: 0.5_f64)` (carrying.wf:11) and the write `accum(slot: &total, x: 0.5_f64)` (carrying.wf:11) meet; accumulates `set count = count +wrap one;` (carrying.wf:12) by `+wrap`"),
-        ],
+        &[(
+            "PAR-2",
+            10,
+            "not granted: the write `accum(slot: &total, x: 0.5_f64)` (carrying.wf:11) and the write `accum(slot: &total, x: 0.5_f64)` (carrying.wf:11) meet; accumulates `set count = count +wrap one;` (carrying.wf:12) by `+wrap`",
+        )],
     );
 
     // The same loop over a callee that writes nothing is permitted, so the
@@ -2433,9 +2485,11 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     assert_answers(
         &ledger_of("carrying.wf", reading),
-        &[
-            ("PAR-2", 9, "granted; accumulates `set count = count +wrap one;` (carrying.wf:11) by `+wrap`"),
-        ],
+        &[(
+            "PAR-2",
+            9,
+            "granted; accumulates `set count = count +wrap one;` (carrying.wf:11) by `+wrap`",
+        )],
     );
 }
 
@@ -2480,9 +2534,11 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     assert_answers(
         &ledger_of("giving.wf", source),
-        &[
-            ("PAR-2", 6, "not granted: a member has an edge that leaves it; accumulates `set acc = acc +wrap v;` (giving.wf:8) by `+wrap`"),
-        ],
+        &[(
+            "PAR-2",
+            6,
+            "not granted: a member has an edge that leaves it; accumulates `set acc = acc +wrap v;` (giving.wf:8) by `+wrap`",
+        )],
     );
 
     // The same loop with the give removed is permitted, so the refusal is
@@ -2513,9 +2569,11 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     assert_answers(
         &ledger_of("giving.wf", contained),
-        &[
-            ("PAR-2", 6, "granted; accumulates `set acc = acc +wrap v;` (giving.wf:8) by `+wrap`"),
-        ],
+        &[(
+            "PAR-2",
+            6,
+            "granted; accumulates `set acc = acc +wrap v;` (giving.wf:8) by `+wrap`",
+        )],
     );
 }
 
@@ -2539,12 +2597,13 @@ fn a_loop_accumulating_under_each_boolean_operation_is_granted() {
 ";
     assert_answers(
         &ledger_of("booleans.wf", source),
-        &[
-            ("PAR-2", 5, "granted; accumulates `set every = band(every, bit);` (booleans.wf:8) by `band`, `set any = bor(any, bit);` (booleans.wf:9) by `bor`, `set parity = bxor(parity, bit);` (booleans.wf:10) by `bxor`"),
-        ],
+        &[(
+            "PAR-2",
+            5,
+            "granted; accumulates `set every = band(every, bit);` (booleans.wf:8) by `band`, `set any = bor(any, bit);` (booleans.wf:9) by `bor`, `set parity = bxor(parity, bit);` (booleans.wf:10) by `bxor`",
+        )],
     );
 }
-
 
 /// A program with no analyzed pair reports nothing, and the ledger never
 /// reaches the module: the same compilation with and without it emits the
@@ -2990,6 +3049,159 @@ fn a_huge_heap_element_keeps_its_allocation_before_global_layout_qualification()
 }
 
 #[test]
+fn a_huge_generic_heap_element_reports_its_type_instead_of_its_link_identity() {
+    let mut ty = "u8".to_owned();
+    for depth in 1..=7 {
+        ty = format!("Pair<{ty}, {ty}>");
+        if !matches!(depth, 1 | 5 | 7) {
+            continue;
+        }
+        let source = format!(
+            "struct Pair<A: drop, B: drop> {{\n}}\n\nstruct Giant<T: drop> {{\n  words: Array<u64, 1152921504606846976>;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let cells = box_slots_new::<Giant<{ty}>>(capacity: 0_u64);\n  free_empty(window: move cells);\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        let input = SourceInput::new("generic-giant.wf", source.as_bytes());
+        check(&[input], CompilerLimits::default()).expect("a source-valid allocation");
+        let failure = compile(&[input], CompilerLimits::default()).expect_err("address domain");
+        let expected = if ty.len() > 1000 {
+            "Giant<‹arguments too long to write out, digest ".to_owned()
+        } else {
+            format!("Giant<{ty}>")
+        };
+        assert_located_allocation_failure(&failure, "generic-giant.wf", 9, 15, &[&expected]);
+    }
+}
+
+#[test]
+fn target_layout_qualifies_both_the_outer_type_and_its_argument() {
+    let graph = crate::form_module_graph(
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg::data: [];\npkg: [pkg::data, std::process];\n\nentry app = pkg::main;\n",
+        ),
+        CompilerLimits::default(),
+    )
+    .unwrap();
+    let records: &[(&str, &[u8])] = &[
+        ("data/module.wfm", b"public struct Packet {\n  public byte: u8;\n}\n\npublic struct Giant<T: drop> {\n  public words: Array<u64, 1152921504606846976>;\n}\n"),
+        ("module.wfm", ROOT_INTERFACE),
+        ("main.wf", b"fn main() -> status: std::process::ExitStatus pure {\n  let cells = box_slots_new::<pkg::data::Giant<pkg::data::Packet>>(capacity: 0_u64);\n  free_empty(window: move cells);\n  return std::process::exit_status(code: 0_u8);\n}\n"),
+    ];
+    let inputs = module_inputs(&graph, records);
+    let failure = super::compile_module_program(
+        &graph,
+        &inputs,
+        super::ModuleEntry::Named("app"),
+        CompilerLimits::default(),
+        crate::OverlapLowering::Off,
+    )
+    .expect_err("the selected target cannot lay out the element");
+    assert_located_allocation_failure(&failure, "main.wf", 2, 15, &["data.Giant<data.Packet>"]);
+}
+
+/// The message names an argument's declaration with its module, a function's
+/// as a type's: the root's own `same` is another function than `data`'s.
+#[test]
+fn target_layout_qualifies_a_function_argument_by_its_module() {
+    let graph = crate::form_module_graph(
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg::data: [];\npkg: [pkg::data, std::process];\n\nentry app = pkg::main;\n",
+        ),
+        CompilerLimits::default(),
+    )
+    .unwrap();
+    for (run, expected) in [
+        ("same", "data.Giant<u8,fn same>"),
+        ("pkg::data::same", "data.Giant<u8,fn data.same>"),
+        (
+            "pkg::data::mix::<pkg::data::Packet, Root>",
+            "data.Giant<u8,fn data.mix::<data.Packet,u8,fn same>>",
+        ),
+        (
+            "pkg::data::mix::<pkg::data::Packet, Data>",
+            "data.Giant<u8,fn data.mix::<data.Packet,u8,fn data.same>>",
+        ),
+    ] {
+        let main = format!(
+            "fn same(value: u8) -> result: u8 pure {{\n  return value;\n}}\n\nbinding Root : pkg::data::Work<u8> {{\n  run = same;\n}}\n\nbinding Data : pkg::data::Work<u8> {{\n  run = pkg::data::same;\n}}\n\nbinding Keep : pkg::data::Work<u8> {{\n  run = {run};\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let cells = box_slots_new::<pkg::data::Giant<Keep>>(capacity: 0_u64);\n  free_empty(window: move cells);\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        let records: &[(&str, &[u8])] = &[
+            ("data/module.wfm", b"public interface Work<T: copy> {\n  fn run(value: T) -> result: u8 pure;\n}\n\npublic fn same(value: u8) -> result: u8 pure doc \"Returns its argument.\";\n\npublic struct Packet {\n  public byte: u8;\n}\n\npublic fn mix<T: drop, interface Work<A>>(value: u8) -> result: u8 pure doc \"Returns its argument.\";\n\npublic struct Giant<interface Work<T>> {\n  public words: Array<u64, 1152921504606846976>;\n}\n"),
+            ("data/body.wf", b"fn same(value: u8) -> result: u8 pure {\n  return value;\n}\n\nfn mix<T: drop, interface Work<A>>(value: u8) -> result: u8 pure {\n  return value;\n}\n"),
+            ("module.wfm", ROOT_INTERFACE),
+            ("main.wf", main.as_bytes()),
+        ];
+        let inputs = module_inputs(&graph, records);
+        let failure = super::compile_module_program(
+            &graph,
+            &inputs,
+            super::ModuleEntry::Named("app"),
+            CompilerLimits::default(),
+            crate::OverlapLowering::Off,
+        )
+        .expect_err("the selected target cannot lay out the element");
+        // Only the space after a comma may differ between spellings.
+        let text = failure
+            .render(super::DiagnosticFormat::Text)
+            .replace(", ", ",");
+        assert!(text.contains(expected), "missing {expected}: {text}");
+    }
+}
+
+/// [MOD-3, MOD-8] equal names of two modules stay two types below an
+/// argument long enough to be named by its digest.
+#[test]
+fn equal_names_of_two_modules_keep_two_symbols_below_a_long_argument() {
+    let graph = crate::form_module_graph(
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg::a: [];\npkg::b: [];\npkg: [pkg::a, pkg::b, std::process];\n\nentry app = pkg::main;\n",
+        ),
+        CompilerLimits::default(),
+    )
+    .unwrap();
+    let mut main = "struct Pair<A: drop, B: drop> {\n}\n\n".to_owned();
+    for level in 0..5 {
+        main.push_str(&format!(
+            "fn step{level}<T: drop>() -> result: u8 pure {{\n  return step{}::<Pair<T, T>>();\n}}\n\n",
+            level + 1
+        ));
+    }
+    main.push_str("fn step5<T: drop>() -> result: u8 pure {\n  return 7_u8;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let one = step0::<pkg::a::Leaf>();\n  let two = step0::<pkg::b::Leaf>();\n  return std::process::exit_status(code: one);\n}\n");
+    let leaf: &[u8] = b"public struct Leaf {\n  public byte: u8;\n}\n";
+    let records: &[(&str, &[u8])] = &[
+        ("a/module.wfm", leaf),
+        ("b/module.wfm", leaf),
+        ("module.wfm", ROOT_INTERFACE),
+        ("main.wf", main.as_bytes()),
+    ];
+    let inputs = module_inputs(&graph, records);
+    let text = super::compile_module_program(
+        &graph,
+        &inputs,
+        super::ModuleEntry::Named("app"),
+        CompilerLimits::default(),
+        crate::OverlapLowering::Off,
+    )
+    .expect("the program compiles")
+    .into_string();
+    let symbols = text
+        .split("step5$instance$")
+        .skip(1)
+        .map(|rest| {
+            rest.chars()
+                .take_while(|c| c.is_ascii_alphanumeric())
+                .collect()
+        })
+        .collect::<std::collections::BTreeSet<String>>();
+    assert_eq!(symbols.len(), 2, "{symbols:?}");
+    assert!(
+        symbols.iter().all(|suffix| suffix.len() == 16),
+        "{symbols:?}"
+    );
+}
+
+#[test]
 fn representable_u64_heap_payloads_still_compile_on_the_default_target() {
     let source = b"fn main() -> status: std::process::ExitStatus pure {\n  let cell = box_new::<u64>(value: 7_u64);\n  let cells = box_slots_new::<u64>(capacity: 1_u64);\n  place_back(window: &cells.inner, value: 9_u64);\n  return std::process::exit_status(code: 0_u8);\n}\n";
     compile(
@@ -3299,10 +3511,7 @@ fn the_carried_library_table_is_the_library_graph() {
         None,
     )
     .expect("the standard library's graph record forms");
-    assert_eq!(
-        formed.modules(),
-        crate::library::modules(0).as_slice()
-    );
+    assert_eq!(formed.modules(), crate::library::modules(0).as_slice());
     assert!(formed.entries().is_empty());
 }
 
@@ -3311,14 +3520,23 @@ fn the_carried_library_table_is_the_library_graph() {
 /// writing a `std` path that names no library module.
 #[test]
 fn the_library_graph_writes_pkg_and_a_program_names_only_library_modules() {
-    let refused = super::form_graph_record(
-        SourceInput::new("std/modules.wfg", b"pkg::io: [];\npkg::fs: [std::io];\n"),
-        crate::CompilerLimits::default(),
-        crate::Package::Standard,
-        None,
-    )
-    .expect_err("a library graph writing std is refused");
-    assert_eq!(refused.rule_id(), Some("MOD-10"));
+    for (source, line) in [
+        (&b"std::io: [];\n"[..], 1),
+        (&b"pkg::io: [];\npkg::fs: [std::io];\n"[..], 2),
+    ] {
+        let refused = super::form_graph_record(
+            SourceInput::new("std/modules.wfg", source),
+            crate::CompilerLimits::default(),
+            crate::Package::Standard,
+            None,
+        )
+        .expect_err("a library graph writing std is refused");
+        assert_eq!(refused.rule_id(), Some("MOD-10"));
+        assert_eq!(refused.kind_name(), Some("StandardPrefixInLibrary"));
+        let location = refused.location().expect("the rejected library path");
+        assert_eq!(location.path(), "std/modules.wfg");
+        assert_eq!(location.line(), line);
+    }
     let unknown = crate::form_module_graph(
         SourceInput::new("modules.wfg", b"pkg: [std::nothing];\n"),
         crate::CompilerLimits::default(),
@@ -3466,16 +3684,11 @@ fn package_module_verdict(
     module: &str,
     cache: Option<&super::BuildCache>,
 ) -> super::CheckVerdict {
-    let graph = crate::form_module_program_graph(graph_path, CompilerLimits::default())
-        .unwrap_or_else(|failure| panic!("the graph forms: {failure:?}"));
-    let root = graph_path.parent().expect("the graph has a directory");
-    let sources = crate::discover_module_sources(root, &graph).expect("the records read");
+    let (graph, sources) = crate::read_module_program(graph_path, CompilerLimits::default())
+        .unwrap_or_else(|failure| panic!("the program could not be read: {failure:?}"));
     let inputs = sources
         .iter()
-        .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
+        .map(crate::ModuleSourceFile::input_with_logical_display)
         .collect::<Vec<_>>();
     super::module_verdict(
         &graph,
@@ -3648,11 +3861,15 @@ fn main() -> status: std::process::ExitStatus pure {
   return unit;
 }}
 ");
-        // The runtime family on Ok is exercised in Lean. The compiler already
-        // refuses that positive on the base (#2190), so isolate its interval
-        // proof here and keep the out-of-range runtime divisor control.
-        let bound = if valid { "4_u64" } else { "5_u64 * d" };
-        let checked = format!("fn probe(n: u64, d: u64) -> result: unit pure contract {{
+        let bounds: &[&str] = if valid {
+            &["4_u64", "4_u64 * d"]
+        } else {
+            &["5_u64 * d"]
+        };
+        let mut probes = vec![(joined, "fill", "PAR-3")];
+        for bound in bounds {
+            let checked = format!(
+                "fn probe(n: u64, d: u64) -> result: unit pure contract {{
   requires 1_u64 <= d;
   requires d <= 16_u64;
   requires n < {bound};
@@ -3670,8 +3887,26 @@ fn main() -> status: std::process::ExitStatus pure {
   }}
   return unit;
 }}
-");
-        for (source, name, rule) in [(joined, "fill", "PAR-3"), (checked, "probe", "OP-4")] {
+"
+            );
+            if *bound == "4_u64 * d" {
+                probes.push((
+                    checked.replace("match z {", "let saved = z;\n    match saved {"),
+                    "probe",
+                    "OP-4",
+                ));
+            } else if !valid {
+                // With n = 0 and d = 1 the second iteration reads 4.
+                // The first input's Ok facts cannot bound the second.
+                let routed = checked.replace("5_u64 * d", "4_u64 * d").replace(
+                    "match z {",
+                    "if i == 1_u64 {\n      set z = 4_u64 /checked d;\n    }\n    match z {",
+                );
+                probes.push((routed, "probe", "OP-4"));
+            }
+            probes.push((checked, "probe", "OP-4"));
+        }
+        for (source, name, rule) in probes {
             let program = format!("{source}{MAIN}");
             let recording = Recording::start();
             let result = super::with_checked_program_using(
@@ -3682,7 +3917,9 @@ fn main() -> status: std::process::ExitStatus pure {
                 crate::VerdictScope::Bundle,
                 |_, _| Ok(()),
             );
-            let record = recording.finish().into_iter()
+            let record = recording
+                .finish()
+                .into_iter()
                 .flat_map(|group| group.functions)
                 .find(|record| record.function == name);
             if valid {

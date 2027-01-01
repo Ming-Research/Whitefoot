@@ -4,7 +4,7 @@ import all Init.Data.String.Defs
 public import Whitefoot.ReadProgram.StateInputs
 public import Whitefoot.StateReadingProof
 public import Whitefoot.ChapterSettingProof.Rows
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Defs
 public import Whitefoot.CallProof.NodeEnds
 
 /-! # Scalar laws of the program reader

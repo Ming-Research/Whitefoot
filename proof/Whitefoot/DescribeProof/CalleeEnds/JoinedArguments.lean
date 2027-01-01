@@ -1,7 +1,8 @@
 module
 
-public import Whitefoot.DescribeProof.CalleeEnds.Body
 public import Whitefoot.DescribeProof.StartsPrecede
+public import Whitefoot.DescribeProof.CalleeEnds.Arguments
+public import Whitefoot.DescribeProof.InPlaceCalls
 
 /-!
 # Recovering a child's arguments at its join (#2189)

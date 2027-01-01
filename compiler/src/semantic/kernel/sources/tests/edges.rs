@@ -13,39 +13,52 @@ use super::with_sources_of;
 fn judged(name: &str, items: &str) -> (usize, Vec<RecordKind>) {
     let mut left = Vec::new();
     let mut goals = 0_usize;
-    with_sources_of(items, "probe", &mut One::new(Shortcuts::On), |kept, _, sources| {
-        // The bound of a subscript into a named constant has no answer yet, and
-        // is not what these programs ask about.
-        let unanswered = sources
-            .unanswered
-            .iter()
-            .filter(|(record, _)| {
-                obligations::kind(&kept.function, &kept.function.obligations[*record as usize]) != RecordKind::Bounds
-            })
-            .collect::<Vec<_>>();
-        assert!(
-            unanswered.is_empty() && sources.unformed.is_empty() && sources.unselected.is_empty(),
-            "{name} is judged whole: {unanswered:?} {:?} {:?}",
-            sources.unformed,
-            sources.unselected
-        );
-        for (record, slot) in kept.function.obligations.iter().zip(&sources.answers) {
-            let answers: Vec<&Answer> = match slot {
-                Slot::One(answer) => vec![answer.as_ref()],
-                Slot::Exits(exits) => exits
-                    .iter()
-                    .filter_map(|exit| match exit {
-                        ExitAnswer::Judged { answer, .. } => Some(answer.as_ref()),
-                        ExitAnswer::NotSelected { .. } => None,
-                    })
-                    .collect(),
-                _ => continue,
-            };
-            goals += answers.len();
-            let kind = obligations::kind(&kept.function, record);
-            left.extend(answers.into_iter().filter(|answer| answer.outcome != Outcome::Proved).map(|_| kind));
-        }
-    });
+    with_sources_of(
+        items,
+        "probe",
+        &mut One::new(Shortcuts::On),
+        |kept, _, sources| {
+            // The bound of a subscript into a named constant has no answer yet, and
+            // is not what these programs ask about.
+            let unanswered = sources
+                .unanswered
+                .iter()
+                .filter(|(record, _)| {
+                    obligations::kind(&kept.function, &kept.function.obligations[*record as usize])
+                        != RecordKind::Bounds
+                })
+                .collect::<Vec<_>>();
+            assert!(
+                unanswered.is_empty()
+                    && sources.unformed.is_empty()
+                    && sources.unselected.is_empty(),
+                "{name} is judged whole: {unanswered:?} {:?} {:?}",
+                sources.unformed,
+                sources.unselected
+            );
+            for (record, slot) in kept.function.obligations.iter().zip(&sources.answers) {
+                let answers: Vec<&Answer> = match slot {
+                    Slot::One(answer) => vec![answer.as_ref()],
+                    Slot::Exits(exits) => exits
+                        .iter()
+                        .filter_map(|exit| match exit {
+                            ExitAnswer::Judged { answer, .. } => Some(answer.as_ref()),
+                            ExitAnswer::NotSelected { .. } => None,
+                        })
+                        .collect(),
+                    _ => continue,
+                };
+                goals += answers.len();
+                let kind = obligations::kind(&kept.function, record);
+                left.extend(
+                    answers
+                        .into_iter()
+                        .filter(|answer| answer.outcome != Outcome::Proved)
+                        .map(|_| kind),
+                );
+            }
+        },
+    );
     (goals, left)
 }
 
@@ -60,7 +73,9 @@ fn judge(name: &str, items: &str, expected: Option<RecordKind>) -> Result<(), St
     if goals > 0 && reached {
         return Ok(());
     }
-    Err(format!("{name}: of {goals} goals these are not proved: {left:?}; expected {expected:?}"))
+    Err(format!(
+        "{name}: of {goals} goals these are not proved: {left:?}; expected {expected:?}"
+    ))
 }
 
 fn judge_all(cases: &[(&str, Option<RecordKind>, &str)]) {
@@ -819,23 +834,39 @@ fn a_wrapping_conversion_of_a_constant_is_its_residue_between_every_two_types() 
             for (nth, value) in [least, 100, greatest].into_iter().enumerate() {
                 let residue = value.rem_euclid(1_i128 << width);
                 let (low, high) = ends(width, signed);
-                let wrapped = if residue > high { residue - (1_i128 << width) } else { residue };
+                let wrapped = if residue > high {
+                    residue - (1_i128 << width)
+                } else {
+                    residue
+                };
                 let name = format!("v{index}_{place}_{nth}");
                 let line = |limit: i128| {
-                    format!("  let {name} = cvt.wrap::<{source}, {destination}>({value}_{source});\n  same_{destination}(value: {name}, limit: {limit}_{destination});\n")
+                    format!(
+                        "  let {name} = cvt.wrap::<{source}, {destination}>({value}_{source});\n  same_{destination}(value: {name}, limit: {limit}_{destination});\n"
+                    )
                 };
                 right.push_str(&line(wrapped));
                 if nth == 2 {
-                    wrong.push_str(&line(if wrapped == low { wrapped + 1 } else { wrapped - 1 }));
+                    wrong.push_str(&line(if wrapped == low {
+                        wrapped + 1
+                    } else {
+                        wrapped - 1
+                    }));
                 }
             }
         }
     }
-    let program = |body: &str| format!("{requirements}fn probe() -> result: unit pure {{\n{body}  return unit;\n}}\n");
+    let program = |body: &str| {
+        format!("{requirements}fn probe() -> result: unit pure {{\n{body}  return unit;\n}}\n")
+    };
     let (goals, left) = judged("every residue", &program(&right));
     assert_eq!((goals, left.len()), (192, 0), "each residue is proved");
     let (goals, left) = judged("a neighbor of each residue", &program(&wrong));
-    assert_eq!((goals, left.len()), (64, 64), "no neighbor of a residue is proved");
+    assert_eq!(
+        (goals, left.len()),
+        (64, 64),
+        "no neighbor of a residue is proved"
+    );
 }
 
 /// [DER-1] a result below forty joins that share their inputs is judged by the

@@ -339,7 +339,7 @@ structure StrandReach where
   readOnly : Bool := false
   redirect : List (CellPlaces × Place) := []
 
--- spec SHARE-2 18ef00b7a68701b6
+-- spec SHARE-2 7102ea1d0cbe7866
 /-- The objects a write, consumption or claim is admitted under: the target of
 the statement, the first object it holds, where the target's handle is not
 read-only. A statement holds the state of each object beside its target for
@@ -411,5 +411,17 @@ def evalTest (holding : List ObjId) : Test → Store → List Access → Except 
     | _, _, _ => .error "a guard reads a place that does not exist, holds no value or does not admit it"
   | .result b, _, acc => .ok (b, acc)
   | .outside why, _, _ => .error why
+
+end Kernel
+
+namespace Kernel
+
+namespace ReplayRows
+
+theorem defined_exists {x : Access} {s : Store} {hs : List ObjId} (h : x.defined s hs = true) :
+    s.placeExists x.place = true :=
+  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
+
+end ReplayRows
 
 end Kernel

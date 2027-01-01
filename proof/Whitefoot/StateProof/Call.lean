@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.StateProof.Basics
+public import Whitefoot.StateProof.ReadMap
 
 /-!
 # Piece 9 of part L8's proofs: a call's return (#902)
@@ -199,12 +200,25 @@ theorem callValued_nodes (st : State σ) (info : CallInfo σ) :
     exact fold _ _ _
   · exact fun _ h => h
 
+/-- A clause the continuation adds holds in the frame of the state's values
+where its counted form holds at the return. -/
+theorem contract_clause (hmap : ReadMapMeans) (hl : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k : PlaceKind}
+    {c : Contract} {s body : Stated} {m : ReadMap} {avoid : List String} {f g : RelFrame σ.toRelSetting}
+    (source : MapSource σ.toRelSetting ctx k s) (rewritten : s.checkedValues σ m avoid = some body)
+    (reads : ∀ u ∈ s.readUses, ∃ physical selected, u.ContractSource σ c f physical selected)
+    (agrees : ∀ h, CountHistory σ c f h → ReadMapAgrees σ m s { f with history := h } g)
+    (holds : Holds σ.toRelSetting f (s.withCounts (contractCount σ c f))) : Holds σ.toRelSetting g body := by
+  obtain ⟨h, revalidated⟩ := countHistory_exists hl c f
+  exact (hmap σ ctx k m s body avoid _ g hl source rewritten (agrees h revalidated)).1
+    ((ReadMapProof.contract_holds hl (ReadMapProof.shaped_source hl source) revalidated reads).1 holds)
+
 /-- Adding the selected clauses changes no value of the state that
 read them. Keep the supplied valuation visible to the caller. -/
 theorem continuation_at (hmap : ReadMapMeans) {st : State σ} {info : CallInfo σ}
-    {a a' : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {a a' : ArrivalAt σ} {v : SValuation} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
     {w' : SValuation} (hl : StateLaws σ) (hf : info.formedIn st = true)
     (hres : ResultEntry σ info result)
+    (hsrc : CallReadSources σ st info v (returnFrame σ params result a.store a'.store a'.history))
     (hpost : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
     (hinv : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
     (hc' : CoversUnder σ (callReadMap σ st info).1 a' w')
@@ -214,7 +228,7 @@ theorem continuation_at (hmap : ReadMapMeans) {st : State σ} {info : CallInfo �
     (hag : ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ (callReadMap σ st info).2
       (returnFrame σ params result a.store a'.store a'.history)
       (frameOf σ (callReadMap σ st info).1 (evalAll σ w' (callReadMap σ st info).1)
-        a'.entry a'.store a'.history) info.contract.result c) :
+        a'.entry a'.store a'.history) info.contract c) :
     (callContinuation σ st info).nodes = (callReadMap σ st info).1.nodes ∧
       CoversUnder σ (callContinuation σ st info) a' w' := by
   obtain ⟨er, her, herh, hert⟩ := lookup
@@ -239,18 +253,21 @@ theorem continuation_at (hmap : ReadMapMeans) {st : State σ} {info : CallInfo �
           a'.entry a'.store a'.history) body := by
     intro e he body hb hsel
     have hexit := hpost e he
-    have hag := hag _ (List.mem_append_left _ (List.mem_map_of_mem he))
+    have hcm := List.mem_append_left (info.carriedPosts.map fun s => ((s, none) : Stated × Option String))
+      (List.mem_map_of_mem (f := fun e : Ensures => e.atResult info.contract.result) he)
+    have hag := hag _ hcm
+    have hreads := hsrc (e.atResult info.contract.result).1 (e.atResult info.contract.result).2 hcm
     have hfe := hformed.1 e he
-    revert hb hsel hexit hag
+    revert hb hsel hexit hag hreads
     cases hat : e.atResult info.contract.result with
     | mk s tag =>
-      intro hb hsel hexit hag
+      intro hb hsel hexit hag hreads
       have hms : MapSource σ.toRelSetting info.returnCtx .postcondition s :=
         Or.inr (Or.inl ⟨rfl, e, info.contract.result, info.resultTy, rfl, hfe, by rw [hat]⟩)
       cases tag with
       | none =>
-        exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl hms hb
-          (hag (fun _ hv => by cases hv) _ body hb)).1 hexit
+        exact contract_clause hmap hl hms hb (fun u hu => ⟨_, _, hreads u hu⟩)
+          (hag (fun _ hv => by cases hv) _ body hb) hexit
       | some vr =>
         have hsg : evalRel σ.toRelSetting
             (frameOf σ (callReadMap σ st info).1 (evalAll σ w' (callReadMap σ st info).1)
@@ -259,16 +276,17 @@ theorem continuation_at (hmap : ReadMapMeans) {st : State σ} {info : CallInfo �
             (.isV (.name info.contract.result) false vr) = some true := by
           rw [isV_name_same rfl rfl hfl her herh hert]
           exact hsg
-        exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl hms hb
-          (hag (fun x hx => by cases hx; exact hsf) _ body hb)).1 (hexit hsf)
+        exact contract_clause hmap hl hms hb (fun u hu => ⟨_, _, hreads u hu⟩)
+          (hag (fun x hx => by cases hx; exact hsf) _ body hb) (hexit hsf)
   have hI : ∀ s ∈ info.carriedPosts, ∀ body,
       s.checkedValues σ (callReadMap σ st info).2 ([] : List String) = some body →
       Holds σ.toRelSetting (frameOf σ (callReadMap σ st info).1 (evalAll σ w' (callReadMap σ st info).1)
         a'.entry a'.store a'.history) body := by
     intro s hs body hb
-    exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl (mapSource_of_mem_carriedPosts hclauses hs) hb
-      (hag _ (List.mem_append_right _ (List.mem_map_of_mem (f := fun s => (s, none)) hs))
-        (fun _ hv => by cases hv) _ body hb)).1 (hinv s hs)
+    have hcm := List.mem_append_right (info.contract.ensures.map fun e => e.atResult info.contract.result)
+      (List.mem_map_of_mem (f := fun s : Stated => ((s, none) : Stated × Option String)) hs)
+    exact contract_clause hmap hl (mapSource_of_mem_carriedPosts hclauses hs) hb
+      (fun u hu => ⟨_, _, hsrc s none hcm u hu⟩) (hag _ hcm (fun _ hv => by cases hv) _ body hb) (hinv s hs)
   exact coversUnder_callContinuation hc' hP hI
 
 theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCovered)
@@ -277,7 +295,7 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
   obtain ⟨w, hcw, hkw, hiw, hnw⟩ := hwrites σ st info a a' v params result hl hwf hf hc hret
   obtain ⟨w', hc', hk', hcontent, how, lookup, hag⟩ :=
     hreads σ st info a a' v w params result hl hwf hf hc hret hargs hres hcw hkw hnw
-  obtain ⟨hcont, hcov⟩ := continuation_at (a := a) hmap hl hf hres hpost hinv hc' lookup hag
+  obtain ⟨hcont, hcov⟩ := continuation_at (a := a) hmap hl hf hres hret.2.2.2.2.2.2.1 hpost hinv hc' lookup hag
   refine ⟨w', hcov, fun n hn => (hkw n hn).trans (hk' n hn), ?_, fun n hn hnew old before src row hk =>
     (how n (callValued_nodes st info n hn)).trans (hiw n hn hnew old before src row hk)⟩
   rw [evalAll_of_nodes w' hcont]

@@ -1,6 +1,8 @@
 import Fixtures.ReadingAdmission
 import Whitefoot.StateTypesProof
 import Whitefoot.ReadProgram.StateEvidence
+import Fixtures.DescriptorPrograms.Programs
+import Fixtures.ReadingProbe
 
 namespace Kernel.Review2427Again
 open ReadProgram ReadProgram.Fixtures ReadProgram.Probes Review2427
@@ -13,8 +15,6 @@ def arithmetic := ["255_u8 +checked 1_u8","1_i32 -checked 3_i32","200_u8 *checke
  "10_u8 /checked 0_u8","23_u8 %checked 0_u8","0_u8 -defined 1_u8","1_i32 *defined 2_i32",
  "1_u8 /defined 0_u8","1_u8 %defined 0_u8","1_u8 +sat 2_u8","1_u8 != 2_u8",
  "cvt.checked::<u64, i8>(130_u64)","reinterpret::<i8, u8>(1_i8)"].map boundary
-def generic (ty arg expr : String) := bundle
-  ("fn process<T: Int>(x: T) -> result: T pure {\n  return " ++ expr ++ ";\n}\n\nfn main() -> result: unit pure {\n  let z = process::<" ++ ty ++ ">(x: " ++ arg ++ ");\n  return unit;\n}\n")
 def other := [generic "unit" "unit" "imin(x, x)", generic "u8" "4_u8" "imin(x, x)",
   generic "unit" "unit" "x *wrap x",generic "u16" "12_u16" "x *wrap x",
   generic "unit" "unit" "iand(x, x)",generic "unit" "unit" "ishl.wrap(x, 1_u32)",

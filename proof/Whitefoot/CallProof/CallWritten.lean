@@ -222,7 +222,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     (direct : ∀ i, i < p → Direct R.code R.env (ms i))
     (plain : StorePlain (ms (j + 1)).store) (after : j < e) (last : e < p)
     (deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) s st.frames.length)
-    {vm : ViewMap} (agree : RunsAgree vm R.nodeOf.node r R.val)
+    {vm : ViewMap} (agree : RunsAgree vm R.nodeOf r R.val)
     (waiting : WaitsDeclared R.prog prog vm) (opens : OpensOnlyWhereWaiting prog r)
     {under : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (endFrame : RunningFrame R.code R.env (ms e) s under fr)

@@ -136,7 +136,9 @@ impl Traced {
         match (self, other) {
             (Self::At(one), Self::At(two)) | (Self::Over(one), Self::Over(two)) => one == two,
             (
-                Self::Written { contents, value, .. },
+                Self::Written {
+                    contents, value, ..
+                },
                 Self::Written {
                     contents: others,
                     value: other,
@@ -226,7 +228,11 @@ impl State<'_> {
     #[cfg(test)]
     pub(crate) fn most_counted(&self) -> Option<usize> {
         let mut most = 0;
-        for tally in self.tallies.values().chain(self.reads.values().map(|held| &held.tally)) {
+        for tally in self
+            .tallies
+            .values()
+            .chain(self.reads.values().map(|held| &held.tally))
+        {
             match tally {
                 Tally::Within(formed) => most = most.max(formed.len()),
                 Tally::Over => return None,
@@ -244,7 +250,11 @@ impl State<'_> {
                 return Conditions::None;
             }
         }
-        if above { Conditions::Any } else { Conditions::Possible }
+        if above {
+            Conditions::Any
+        } else {
+            Conditions::Possible
+        }
     }
 
     /// The conditions under which a definition is taken to meet a read traced
@@ -261,7 +271,11 @@ impl State<'_> {
 
     /// The most values one definition names.
     const fn most(&self) -> usize {
-        if self.lists() { usize::MAX } else { self.ceiling }
+        if self.lists() {
+            usize::MAX
+        } else {
+            self.ceiling
+        }
     }
 
     /// Begins to count the values a content's definition names at one path.
@@ -284,7 +298,9 @@ impl State<'_> {
     /// Whether the definition being formed names more values than a problem
     /// holds atoms [DER-2].
     pub(super) fn over(&self) -> bool {
-        self.collecting.last().is_some_and(|collector| collector.tally.is_over())
+        self.collecting
+            .last()
+            .is_some_and(|collector| collector.tally.is_over())
     }
 
     fn count(&mut self, tally: &Tally) {
@@ -296,7 +312,11 @@ impl State<'_> {
 
     /// [`Self::leaf`] for the definition being formed, which names the values
     /// this one's does.
-    pub(super) fn counted_leaf(&mut self, content: IrValueId, path: Path) -> Result<ValueId, StateFailure> {
+    pub(super) fn counted_leaf(
+        &mut self,
+        content: IrValueId,
+        path: Path,
+    ) -> Result<ValueId, StateFailure> {
         let value = self.leaf(content, path.clone())?;
         if let Some(tally) = self.tallies.get(&(content, path)).cloned() {
             self.count(&tally);
@@ -307,12 +327,26 @@ impl State<'_> {
     /// [`Self::cond`] for the definition being formed, counted where the
     /// definition is a write's through references. A condition that holds in
     /// no state adds no value.
-    pub(super) fn conditional(&mut self, conditions: Vec<Condition>, then: ValueId, otherwise: ValueId) -> ValueId {
+    pub(super) fn conditional(
+        &mut self,
+        conditions: Vec<Condition>,
+        then: ValueId,
+        otherwise: ValueId,
+    ) -> ValueId {
         if !conditions.is_empty()
-            && self.collecting.last().is_some_and(|collector| collector.through)
-            && !conditions.iter().any(|condition| never_holds(&self.values, condition))
+            && self
+                .collecting
+                .last()
+                .is_some_and(|collector| collector.through)
+            && !conditions
+                .iter()
+                .any(|condition| never_holds(&self.values, condition))
         {
-            self.count(&Tally::of(Formed::Conditional(conditions.clone(), then, otherwise)));
+            self.count(&Tally::of(Formed::Conditional(
+                conditions.clone(),
+                then,
+                otherwise,
+            )));
         }
         self.cond(conditions, then, otherwise)
     }
@@ -328,7 +362,9 @@ impl State<'_> {
         tally: Tally,
     ) -> (ValueId, Tally) {
         let Some(value) = value.filter(|value| {
-            !tally.is_over() || self.names_whole(*value, content) || matches!(self.node(*value), Node::OverCeiling(_))
+            !tally.is_over()
+                || self.names_whole(*value, content)
+                || matches!(self.node(*value), Node::OverCeiling(_))
         }) else {
             let over = self.values.intern(Node::OverCeiling(Unread::Leaf {
                 content,
@@ -370,7 +406,9 @@ impl State<'_> {
 
     /// Whether `path` below `root` lies above some place of `nodes`.
     pub(super) fn lies_above(&mut self, root: IrRootId, path: &[Step], nodes: &[PlaceId]) -> bool {
-        nodes.iter().any(|node| above(&mut self.places, root, path, *node))
+        nodes
+            .iter()
+            .any(|node| above(&mut self.places, root, path, *node))
     }
 
     /// The distinct places of `node`, each as the node that stands for it
@@ -380,8 +418,12 @@ impl State<'_> {
             return known.clone();
         }
         let found = if let Some((parent, step)) = self.places.last(node) {
-            self.distinct_places(parent)
-                .map(|parents| parents.iter().map(|parent| self.places.step(*parent, step)).collect())
+            self.distinct_places(parent).map(|parents| {
+                parents
+                    .iter()
+                    .map(|parent| self.places.step(*parent, step))
+                    .collect()
+            })
         } else {
             match self.places.arms(node).as_slice() {
                 [root] => Some(vec![*root]),
@@ -412,13 +454,25 @@ impl State<'_> {
 
     /// The value at `below` the place `naming` names, as the place's root
     /// stands at `at`.
-    pub(super) fn held(&mut self, naming: Naming, at: Point, below: &[Step]) -> Result<Option<ValueId>, StateFailure> {
-        Ok(self.held_with(naming, at, below)?.and_then(|held| held.value))
+    pub(super) fn held(
+        &mut self,
+        naming: Naming,
+        at: Point,
+        below: &[Step],
+    ) -> Result<Option<ValueId>, StateFailure> {
+        Ok(self
+            .held_with(naming, at, below)?
+            .and_then(|held| held.value))
     }
 
     /// [`Self::held`] for the definition being formed, which names the values
     /// this one's does.
-    pub(super) fn counted_held(&mut self, naming: Naming, at: Point, below: &[Step]) -> Result<Option<ValueId>, StateFailure> {
+    pub(super) fn counted_held(
+        &mut self,
+        naming: Naming,
+        at: Point,
+        below: &[Step],
+    ) -> Result<Option<ValueId>, StateFailure> {
         let Some(held) = self.held_with(naming, at, below)? else {
             return Ok(None);
         };
@@ -426,7 +480,12 @@ impl State<'_> {
         Ok(held.value)
     }
 
-    fn held_with(&mut self, mut naming: Naming, at: Point, below: &[Step]) -> Result<Option<Held>, StateFailure> {
+    fn held_with(
+        &mut self,
+        mut naming: Naming,
+        at: Point,
+        below: &[Step],
+    ) -> Result<Option<Held>, StateFailure> {
         naming.extend(below);
         match self.sought(&naming)? {
             None => Ok(None),
@@ -451,11 +510,18 @@ impl State<'_> {
     /// The element a storage row takes from the window `naming` names, as the
     /// window's root stands at `at`. The last one depends on the window's own
     /// length, so what a write through the reference left is not read back.
-    pub(super) fn taken(&mut self, naming: &Naming, at: Point, taken: Taken) -> Result<Option<ValueId>, StateFailure> {
+    pub(super) fn taken(
+        &mut self,
+        naming: &Naming,
+        at: Point,
+        taken: Taken,
+    ) -> Result<Option<ValueId>, StateFailure> {
         match self.sought(naming)? {
             None => Ok(None),
             Some(Sought::Place(target)) => {
-                let (Some(content), Some(window)) = (self.content_at(target.0, at), self.target_path(&target)?) else {
+                let (Some(content), Some(window)) =
+                    (self.content_at(target.0, at), self.target_path(&target)?)
+                else {
                     return Ok(None);
                 };
                 let path = self.element(content, window, taken)?;
@@ -469,7 +535,12 @@ impl State<'_> {
     }
 
     /// The path of the element taken from `window` in `content`.
-    fn element(&mut self, content: IrValueId, mut window: Path, taken: Taken) -> Result<Path, StateFailure> {
+    fn element(
+        &mut self,
+        content: IrValueId,
+        mut window: Path,
+        taken: Taken,
+    ) -> Result<Path, StateFailure> {
         let index = match taken {
             Taken::First => self.zero()?,
             Taken::At(index) => index,
@@ -483,14 +554,25 @@ impl State<'_> {
     }
 
     /// What the read `read`, the steps `path` further down, gives.
-    pub(super) fn read_below(&mut self, read: Reading, path: &[Step]) -> Result<ValueId, StateFailure> {
+    pub(super) fn read_below(
+        &mut self,
+        read: Reading,
+        path: &[Step],
+    ) -> Result<ValueId, StateFailure> {
         let naming = Naming::below_reference(read.reference, read.path.iter().chain(path));
         let Some(Sought::Several(asked)) = self.sought(&naming)? else {
-            return Err(StateFailure(format!("the read {read:?} names no place at {path:?}")));
+            return Err(StateFailure(format!(
+                "the read {read:?} names no place at {path:?}"
+            )));
         };
         self.read(&asked, read.contents, None)?
             .value
-            .ok_or_else(|| StateFailure(format!("the read {:?} has no value at {path:?}", asked.path)))
+            .ok_or_else(|| {
+                StateFailure(format!(
+                    "the read {:?} has no value at {path:?}",
+                    asked.path
+                ))
+            })
     }
 
     /// The content at `at` of each root a place of `asked` may lie in but the
@@ -510,12 +592,21 @@ impl State<'_> {
     /// `contents` of the roots a place of `asked` may lie in.
     fn contents_of(&self, asked: &Asked, contents: &Contents) -> Contents {
         let roots = self.places.roots(asked.node);
-        contents.iter().filter(|(root, _)| roots.contains(root)).copied().collect()
+        contents
+            .iter()
+            .filter(|(root, _)| roots.contains(root))
+            .copied()
+            .collect()
     }
 
     /// What the place `asked` asks for holds in `contents`, or the element
     /// `taken` from it.
-    fn read(&mut self, asked: &Asked, contents: Contents, taken: Option<Taken>) -> Result<Held, StateFailure> {
+    fn read(
+        &mut self,
+        asked: &Asked,
+        contents: Contents,
+        taken: Option<Taken>,
+    ) -> Result<Held, StateFailure> {
         let key = (asked.reading(contents.clone()), taken);
         if let Some(held) = self.reads.get(&key) {
             return Ok(held.clone());
@@ -525,10 +616,17 @@ impl State<'_> {
         Ok(held)
     }
 
-    fn read_anew(&mut self, asked: &Asked, contents: Contents, taken: Option<Taken>) -> Result<Held, StateFailure> {
+    fn read_anew(
+        &mut self,
+        asked: &Asked,
+        contents: Contents,
+        taken: Option<Taken>,
+    ) -> Result<Held, StateFailure> {
         if taken.is_none() {
             if let Some((step @ Step::Measure(_), prefix)) = asked.path.split_last() {
-                let measured = self.types.walk(asked.start, prefix, |value| self.values.named(value))?;
+                let measured = self
+                    .types
+                    .walk(asked.start, prefix, |value| self.values.named(value))?;
                 if let Some(constant) = self.fixed_constant(Some(measured), step)? {
                     return Ok(Held {
                         value: Some(constant),
@@ -540,7 +638,11 @@ impl State<'_> {
             // one version along one path are one value [STATE-3].
             if !self.lists() && !self.places.single(asked.node) {
                 match self.traced(asked, &contents)? {
-                    Traced::Written { contents, value, tally } => {
+                    Traced::Written {
+                        contents,
+                        value,
+                        tally,
+                    } => {
                         let value = self.values.intern(Node::ReadBack {
                             read: asked.reading(contents),
                             written: value,
@@ -564,13 +666,20 @@ impl State<'_> {
     }
 
     /// The value of a read that names more values than a problem holds atoms.
-    fn over_ceiling(&mut self, asked: &Asked, contents: Contents, taken: Option<Taken>) -> Result<Held, StateFailure> {
+    fn over_ceiling(
+        &mut self,
+        asked: &Asked,
+        contents: Contents,
+        taken: Option<Taken>,
+    ) -> Result<Held, StateFailure> {
         let read = asked.reading(contents);
         let (unread, named): (_, Named) = match taken {
             None => (Unread::Place(read), asked.named),
             Some(taken) => {
                 let first = Step::Index(self.zero()?);
-                let named = self.types.step(asked.named, &first, |value| self.values.named(value))?;
+                let named = self
+                    .types
+                    .step(asked.named, &first, |value| self.values.named(value))?;
                 (
                     Unread::Element {
                         window: read,
@@ -590,7 +699,12 @@ impl State<'_> {
     }
 
     /// What the place each arm of the selection names holds, selected by arm.
-    fn read_arms(&mut self, asked: &Asked, contents: Contents, taken: Option<Taken>) -> Result<Held, StateFailure> {
+    fn read_arms(
+        &mut self,
+        asked: &Asked,
+        contents: Contents,
+        taken: Option<Taken>,
+    ) -> Result<Held, StateFailure> {
         let unknown = Held {
             value: None,
             tally: Tally::default(),
@@ -603,7 +717,9 @@ impl State<'_> {
         for arm in arms {
             let held = match self.sought(&arm)? {
                 None => return Ok(unknown),
-                Some(Sought::Place(target)) if let Some(constant) = self.constant_root(target.0) => {
+                Some(Sought::Place(target))
+                    if let Some(constant) = self.constant_root(target.0) =>
+                {
                     let (None, Some(path)) = (taken, self.target_path(&target)?) else {
                         return Ok(unknown);
                     };
@@ -615,8 +731,12 @@ impl State<'_> {
                     }
                 }
                 Some(Sought::Place(target)) => {
-                    let content = contents.iter().find(|(root, _)| *root == target.0).map(|(_, content)| *content);
-                    let (Some(content), Some(mut path)) = (content, self.target_path(&target)?) else {
+                    let content = contents
+                        .iter()
+                        .find(|(root, _)| *root == target.0)
+                        .map(|(_, content)| *content);
+                    let (Some(content), Some(mut path)) = (content, self.target_path(&target)?)
+                    else {
                         return Ok(unknown);
                     };
                     if let Some(taken) = taken {
@@ -695,11 +815,15 @@ impl State<'_> {
             .iter()
             .map(|(_, content)| self.defined_at(*content))
             .collect::<Option<Vec<_>>>();
-        let Some((places, newest)) = places.and_then(|places| places.iter().max().copied().map(|newest| (places, newest))) else {
+        let Some((places, newest)) =
+            places.and_then(|places| places.iter().max().copied().map(|newest| (places, newest)))
+        else {
             return Ok(ends);
         };
         // A content of the definition, by its position among the contents.
-        let given = (0..contents.len()).filter(|at| places[*at] == newest).collect::<Vec<_>>();
+        let given = (0..contents.len())
+            .filter(|at| places[*at] == newest)
+            .collect::<Vec<_>>();
         let first = contents[given[0]].1;
         match self.graph.defs.get(first.index()).copied().flatten() {
             None => Ok(ends),
@@ -711,7 +835,9 @@ impl State<'_> {
             }
             // A binder no backedge changes is the header's own value [STATE-5].
             Some(Def::Parameter { .. }) if self.graph.binders.contains(&first) => Ok(ends),
-            Some(Def::Parameter { block, .. }) => self.before_join(asked, contents, block).map(Back::Ends),
+            Some(Def::Parameter { block, .. }) => {
+                self.before_join(asked, contents, block).map(Back::Ends)
+            }
             Some(Def::Instruction { block, index }) => {
                 let roots = given.iter().map(|at| contents[*at].0).collect::<Vec<_>>();
                 match self.passed(asked, Point::at(block, index)?, &roots)? {
@@ -739,16 +865,25 @@ impl State<'_> {
 
     /// `contents` with the argument each parameter of `block` among them has
     /// on the edge `arguments` are of.
-    fn entering(&self, contents: &Contents, block: usize, arguments: &[IrValueId]) -> Result<Contents, StateFailure> {
+    fn entering(
+        &self,
+        contents: &Contents,
+        block: usize,
+        arguments: &[IrValueId],
+    ) -> Result<Contents, StateFailure> {
         contents
             .iter()
-            .map(|(root, content)| match self.graph.defs.get(content.index()).copied().flatten() {
-                Some(Def::Parameter { block: own, slot }) if own == block => arguments
-                    .get(slot)
-                    .map(|argument| (*root, *argument))
-                    .ok_or_else(|| StateFailure(format!("a jump to block {block} lacks an argument"))),
-                _ => Ok((*root, *content)),
-            })
+            .map(
+                |(root, content)| match self.graph.defs.get(content.index()).copied().flatten() {
+                    Some(Def::Parameter { block: own, slot }) if own == block => arguments
+                        .get(slot)
+                        .map(|argument| (*root, *argument))
+                        .ok_or_else(|| {
+                            StateFailure(format!("a jump to block {block} lacks an argument"))
+                        }),
+                    _ => Ok((*root, *content)),
+                },
+            )
             .collect()
     }
 
@@ -765,14 +900,20 @@ impl State<'_> {
             let Some(writes) = self.loop_writes(header, contents[*at].0)? else {
                 return Ok(None);
             };
-            if writes.into_iter().any(|written| self.meets(asked.node, written, Conditions::Any)) {
+            if writes
+                .into_iter()
+                .any(|written| self.meets(asked.node, written, Conditions::Any))
+            {
                 return Ok(None);
             }
         }
         let mut entered = None;
         for edge in self.graph.arms(header) {
             let from = self.entering(contents, header, &edge.arguments)?;
-            if entered.replace(from.clone()).is_some_and(|known| known != from) {
+            if entered
+                .replace(from.clone())
+                .is_some_and(|known| known != from)
+            {
                 return Ok(None);
             }
         }
@@ -788,7 +929,12 @@ impl State<'_> {
     /// arm is asked. An arm past it puts the whole read past it, as it would
     /// if the arms were read one by one, so the arms' order changes nothing. An
     /// arm the join leaves out [STATE-4] is not asked, and decides none of it.
-    fn before_join(&mut self, asked: &Asked, contents: &Contents, block: usize) -> Result<Traced, StateFailure> {
+    fn before_join(
+        &mut self,
+        asked: &Asked,
+        contents: &Contents,
+        block: usize,
+    ) -> Result<Traced, StateFailure> {
         let ends = Traced::At(contents.clone());
         let selected = match self.values.node(asked.reference) {
             Node::Select { join, arms } if join.index() == block => Some(arms.clone()),
@@ -807,7 +953,9 @@ impl State<'_> {
                 None => self.traced(asked, &entering)?,
                 Some(references) => {
                     let Some(reference) = references.get(arm) else {
-                        return Err(StateFailure(format!("a selection at block {block} lacks an arm")));
+                        return Err(StateFailure(format!(
+                            "a selection at block {block} lacks an arm"
+                        )));
                     };
                     let naming = Naming {
                         from: From::Reference(*reference),
@@ -838,7 +986,9 @@ impl State<'_> {
         let mut written = true;
         for traced in found.iter().flatten() {
             match traced {
-                Traced::Written { value, tally: own, .. } => {
+                Traced::Written {
+                    value, tally: own, ..
+                } => {
                     values.push(*value);
                     tally.add(own, most);
                 }
@@ -868,9 +1018,16 @@ impl State<'_> {
 
     /// How the instruction at `point`, which gave `roots` new contents,
     /// stands to the read.
-    fn passed(&mut self, asked: &Asked, point: Point, roots: &[IrRootId]) -> Result<Passed, StateFailure> {
+    fn passed(
+        &mut self,
+        asked: &Asked,
+        point: Point,
+        roots: &[IrRootId],
+    ) -> Result<Passed, StateFailure> {
         let form = self.form;
-        let IrInstruction::Analysis(instruction) = &form.blocks[point.block.index()].instructions[point.index] else {
+        let IrInstruction::Analysis(instruction) =
+            &form.blocks[point.block.index()].instructions[point.index]
+        else {
             return Ok(Passed::Ends);
         };
         let conditions = self.crossed_by();
@@ -904,12 +1061,17 @@ impl State<'_> {
         }
         // Two targets of one atomic statement may name one object, so places
         // of different targets are not apart.
-        if roots.iter().any(|root| self.reaches_states_held_together(*root, instruction)) {
+        if roots
+            .iter()
+            .any(|root| self.reaches_states_held_together(*root, instruction))
+        {
             return Ok(Passed::Ends);
         }
         let mut reached = Vec::new();
         for access in self.accesses(point)? {
-            if access.kind != AccessKind::Write || !roots.iter().any(|root| access.place.may_reach(*root)) {
+            if access.kind != AccessKind::Write
+                || !roots.iter().any(|root| access.place.may_reach(*root))
+            {
                 continue;
             }
             match access.place {
@@ -932,14 +1094,20 @@ impl State<'_> {
     /// Whether every place of `asked`'s is an element or a page a formation
     /// selects.
     pub(super) fn selects_extent(&self, asked: &Asked) -> bool {
-        self.places
-            .arms(asked.node)
-            .into_iter()
-            .all(|place| matches!(self.places.last(place), Some((_, Step::Page(_) | Step::Index(_)))))
+        self.places.arms(asked.node).into_iter().all(|place| {
+            matches!(
+                self.places.last(place),
+                Some((_, Step::Page(_) | Step::Index(_)))
+            )
+        })
     }
 
     /// The `len` of the page or the segment the formation at `at` selects.
-    pub(super) fn extent(&mut self, naming: Naming, at: Point) -> Result<Option<ValueId>, StateFailure> {
+    pub(super) fn extent(
+        &mut self,
+        naming: Naming,
+        at: Point,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let selects = match self.sought(&naming)? {
             None => false,
             Some(Sought::Place(target)) => self

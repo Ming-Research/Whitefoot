@@ -979,7 +979,7 @@ theorem callWritesReached :
       rcases written_split r.1 hq with ⟨e, hm, x, h1, _⟩ | h
       · exact absurd ⟨x, e, hm, h1⟩ hno
       · obtain ⟨root, hne, _, h1⟩ := R.others r.1 q h
-        exact ⟨root, hne, h1⟩
+        exact ⟨root, hne, PhysicalApart.of_place h1⟩
     · obtain ⟨o, hm, hty, hB⟩ := V.roots rv hrv
       rcases hB with ⟨h1, h2⟩ | h
       · exact Or.inl ⟨decide_eq_false fun ⟨x, hx⟩ => h1 x hx, o, hm, h2, hty⟩

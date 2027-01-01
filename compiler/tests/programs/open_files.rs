@@ -45,6 +45,14 @@ fn open_files_limit_reads_raises_and_grows_the_handle_budget() {
     let lines = text.lines().collect::<Vec<_>>();
     assert_eq!(lines.len(), 7, "{lines:?}");
     assert_eq!(lines[..2], ["128", "4096"], "the shell's own limits");
-    assert_eq!(lines[2..4], lines[..2], "the witness's reading against ulimit");
-    assert_eq!(lines[4..], ["128", "512", "4096"], "after the refusal and the raise");
+    assert_eq!(
+        lines[2..4],
+        lines[..2],
+        "the witness's reading against ulimit"
+    );
+    assert_eq!(
+        lines[4..],
+        ["128", "512", "4096"],
+        "after the refusal and the raise"
+    );
 }

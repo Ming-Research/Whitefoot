@@ -233,7 +233,10 @@ theorem entry_args (reach : R.Reached m) (run : R.Running m s st f)
     (∀ entry args dest n walk, ctl = .start entry args dest n walk →
       ∃ fn', R.nodeOf entry = some (fn', 0) ∧
         args.map (·.1) = ((R.prog[fn']?).map Body.boundNames).getD []) := by
-  obtain ⟨fn0, j0, point, hz⟩ := realizes_at reach.1 run
+  by_cases library : ctl.suppliedRow = true
+  · refine ⟨fun _ _ _ _ eq => ?_, fun _ _ _ _ _ eq => ?_⟩ <;>
+      (subst eq; exact (Bool.false_ne_true library).elim)
+  obtain ⟨fn0, j0, point, hz⟩ := source_of_control reach.1 run res (Bool.eq_false_iff.mpr library)
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -264,7 +267,7 @@ theorem tail_args (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.tail entry args rs)) :
     ∃ fn', R.nodeOf entry = some (fn', 0) ∧
       args.map (·.1) = ((R.prog[fn']?).map Body.boundNames).getD [] := by
-  obtain ⟨fn0, j0, point, hz⟩ := realizes_at reach.1 run
+  obtain ⟨fn0, j0, point, hz⟩ := source_of_control reach.1 run res rfl
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -900,4 +903,45 @@ theorem Back.same {u : Machine P} (back : Back R m u) (inv : BindersTyped R m) {
   · exact (all d h).symm
 
 end StatementBindings
+end Kernel
+
+namespace Kernel
+
+namespace WaitingKept
+
+section Types
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {st : Strand P}
+  {gs : List (Frame P)}
+
+omit [Code C P] [DecidableEq Ty] in
+/-- The type a stack gives an object's state is the declared type of a
+statement binding that names the object. -/
+theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.frames) {o : ObjId} {u : Ty}
+    (h : R.rootTy gs m.store (.state o) = some u) :
+    StatementBindings.BinderNames R m o (some (u, .ref)) := by
+  simp only [SeqRun.rootTy, stackRootTy] at h
+  obtain ⟨k, hk, named⟩ := List.exists_of_findSome?_eq_some h
+  cases hp : R.nodeOf k.point with
+  | none => simp [hp] at named
+  | some idx =>
+    obtain ⟨fn, j⟩ := idx
+    cases hb : R.prog[fn]? with
+    | none => simp [hp, hb] at named
+    | some b =>
+      simp only [hp, hb, Option.bind_some] at named
+      obtain ⟨x, found, decl⟩ := Option.bind_eq_some_iff.mp named
+      have held := List.find?_some found
+      refine ⟨k, b, x, ⟨st, mem, sub k hk, fn, j, hp, hb, List.mem_of_find?_eq_some found⟩,
+        ⟨[], beq_iff_eq.mp held⟩, ?_⟩
+      split at decl
+      · rename_i eq
+        cases decl
+        exact eq
+      · cases decl
+
+end Types
+
+end WaitingKept
+
 end Kernel

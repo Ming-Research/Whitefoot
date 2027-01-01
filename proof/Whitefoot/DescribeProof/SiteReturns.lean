@@ -111,10 +111,10 @@ theorem returns {m : Machine SourcePt} {prior : List (Machine SourcePt)} (accept
   obtain ⟨place, entry⟩ := places_kept ex arrives point resumed.closed made earlier left fun _ h => h
   have tookBefore := took_left (R := R) (src := src) (g := g) own record record
   -- The run where the member returned.
-  obtain ⟨inputs, traced, follow, _, started⟩ :=
+  obtain ⟨inputs, walked, follow, _, started⟩ :=
     (so.before (made :: earlier) (List.suffix_refl _)).1 s g left.2.1 resumed.source
-  rw [own] at traced
-  have state := run_stated accepts reads (traced_run traced)
+  rw [own] at walked
+  have state := run_stated accepts reads (traced_run walked.traced)
   obtain ⟨st, at_⟩ := state
   -- The arrivals on the way have the machine's bindings and contents, and count
   -- the references valid that it does.
@@ -137,19 +137,16 @@ theorem returns {m : Machine SourcePt} {prior : List (Machine SourcePt)} (accept
   rw [← resumed.point] at way follows
   -- The machine's arrival is the way's last.
   have tookOne : (R.reading src m (made :: earlier) s f).took = took := by
-    funext x
-    show (recordOf R src (m :: made :: earlier) s f.readAct).bind (·.took.lookup x) = took x
-    have before : (R.reading src made earlier s g).took x = r.took.lookup x := by
+    obtain ⟨log, itinerary, eq⟩ := joined
+    have before : (R.reading src made earlier s g).took = fun x => r.took.lookup x := by
+      funext x
       rw [tookBefore]
       show (recordOf R src (made :: earlier) s f.readAct).bind (·.took.lookup x) = _
       rw [record, Option.bind_some]
-    rw [record', Option.bind_some, took']
-    rcases joined with ⟨alone, same⟩ | ⟨j, i, join, index, same⟩
-    · rw [alone, same, before]
-    · rw [join, last, index, same]
-      show (setTook r.took j (some i)).lookup x = if x == j then some i else (R.reading src made earlier s g).took x
-      rw [before]
-      exact took_lookup j i x r.took
+    rw [eq, before, ← recordEdge_lookup]
+    funext x
+    show (recordOf R src (m :: made :: earlier) s f.readAct).bind (·.took.lookup x) = _
+    rw [record', Option.bind_some, took', last, JoinMap.record, itinerary]
   have earlierRun := (execution_tail ex).2
   obtain ⟨settles, _, keeps⟩ := kept_reading (Z := AboveOrigin f.readAct.1) (c := R.symbolic src)
     (derives := R.derives src) (q := SPt.of f.point) (a := { R.reading src made earlier s g with took := took })
@@ -174,7 +171,7 @@ theorem returns {m : Machine SourcePt} {prior : List (Machine SourcePt)} (accept
       exact ⟨x, f, callers, found, mode, frames, rfl⟩
     · simp only [List.length_cons] at hi
       omega
-  refine ⟨R.reading src made earlier s g, inputs, _, to_, .later m _ _ _ _ traced,
+  refine ⟨R.reading src made earlier s g, inputs, _, to_, .later m _ _ _ _ walked,
     .row made earlier g strand store events (.ret []) inputs row, tookBefore,
     ⟨m.view, [], moment, way, fun n later g' args acts info start within => .inl ?_⟩, settles, keeps follows, ?_⟩
   · refine started n later g' args acts info ?_ (by rw [own]; exact inReach_within within (List.suffix_cons _ _))

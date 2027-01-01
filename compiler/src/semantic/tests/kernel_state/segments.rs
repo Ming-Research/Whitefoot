@@ -18,12 +18,21 @@ fn only_forming_a_segment_reference_reads_a_length() {
                 continue;
             };
             let steps = &kept.form.analysis.places[place.index()].steps;
-            let segments = steps.iter().filter(|step| matches!(step, IrStep::Index { .. } | IrStep::All)).count();
+            let segments = steps
+                .iter()
+                .filter(|step| matches!(step, IrStep::Index { .. } | IrStep::All))
+                .count();
             if segments == 0 {
                 continue;
             }
             let accesses = state.accesses(point).expect("the accesses");
-            found.push((segments, accesses.iter().map(|access| access.kind).collect::<Vec<_>>()));
+            found.push((
+                segments,
+                accesses
+                    .iter()
+                    .map(|access| access.kind)
+                    .collect::<Vec<_>>(),
+            ));
             // `&s[i]` reads the length of the place it names, `&s.all` the
             // length of the run of segments above its last step.
             let measured = match steps.last() {
@@ -31,9 +40,15 @@ fn only_forming_a_segment_reference_reads_a_length() {
                 _ if segments == 1 => steps.len(),
                 _ => continue,
             };
-            let (root, mut path) = state.place_path(point, *place, measured).expect("the place").expect("one place");
+            let (root, mut path) = state
+                .place_path(point, *place, measured)
+                .expect("the place")
+                .expect("one place");
             path.push(Step::Measure(CheckedMeasure::Length));
-            lengths.push((accesses.first().map(|access| access.place.clone()), Some(state.accessed(root, &path))));
+            lengths.push((
+                accesses.first().map(|access| access.place.clone()),
+                Some(state.accessed(root, &path)),
+            ));
         }
         assert_eq!(
             found,
@@ -50,7 +65,11 @@ fn only_forming_a_segment_reference_reads_a_length() {
         let [(one, segment), (whole, count)] = lengths.as_slice() else {
             panic!("two formations read a length: {lengths:?}");
         };
-        assert_eq!((one, whole), (segment, count), "&s[i] reads s[i].len and &s.all reads s.len");
+        assert_eq!(
+            (one, whole),
+            (segment, count),
+            "&s[i] reads s[i].len and &s.all reads s.len"
+        );
         assert_ne!(one, whole, "the two lengths are two places");
     });
 }

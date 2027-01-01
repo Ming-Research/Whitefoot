@@ -37,14 +37,18 @@ mod window_measures;
 use std::collections::BTreeMap;
 
 use crate::NodePath;
-use crate::ir::{IrAnalysisInstruction, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrProof};
+use crate::ir::{
+    IrAnalysisInstruction, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrProof,
+};
 use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::derive::join::{Joined, bounded_places, bounds, contradictory_inputs};
-use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts, basis, interval, judge, judge_with};
-use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations};
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::Site;
-use crate::semantic::kernel::relation::{Atom, CompareOp, Formed, Linear, Read, Relation, Sum, Written, compare};
+use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations};
+use crate::semantic::kernel::relation::{
+    Atom, CompareOp, Formed, Linear, Read, Relation, Sum, Written, compare,
+};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
@@ -64,9 +68,15 @@ fn checked(items: &str, name: &str) -> (KeptForm, Vec<FormationRecord>) {
     let outcome = with_semantics(source.as_bytes(), |outcome| format!("{outcome:?}"));
     let records = relations.finish();
     let (_, kept) = states.finish();
-    let kept = kept.into_iter().find(|form| form.function.name == name).unwrap_or_else(|| {
-        panic!("{name} builds an analysis phase: {}\n{items}", outcome.chars().take(2000).collect::<String>())
-    });
+    let kept = kept
+        .into_iter()
+        .find(|form| form.function.name == name)
+        .unwrap_or_else(|| {
+            panic!(
+                "{name} builds an analysis phase: {}\n{items}",
+                outcome.chars().take(2000).collect::<String>()
+            )
+        });
     (kept, records)
 }
 
@@ -85,29 +95,39 @@ fn formed<'r>(records: &'r [FormationRecord], site: Site, node: &NodePath) -> &'
         })
         .unwrap_or_else(|| panic!("a {site:?} relation is formed at {node:?}"));
     let Ok(Formed::Plain(relation)) = &record.new else {
-        panic!("{} forms a plain relation: {:?}", record.spelling, record.new);
+        panic!(
+            "{} forms a plain relation: {:?}",
+            record.spelling, record.new
+        );
     };
     relation
 }
 
 /// A relation over the values its reads name at `point`.
-fn over_values(state: &mut State<'_>, point: Point, relation: &Relation<Read>) -> Relation<ValueId> {
-    relation
-        .map_keys(&mut |read| {
-            Linear::term(
-                state
-                    .value_of(point, read)
-                    .expect("a read")
-                    .unwrap_or_else(|| panic!("the state names {read:?}")),
-            )
-        })
+fn over_values(
+    state: &mut State<'_>,
+    point: Point,
+    relation: &Relation<Read>,
+) -> Relation<ValueId> {
+    relation.map_keys(&mut |read| {
+        Linear::term(
+            state
+                .value_of(point, read)
+                .expect("a read")
+                .unwrap_or_else(|| panic!("the state names {read:?}")),
+        )
+    })
 }
 
 /// What the join at `join` records, given the facts each of its inputs ends
 /// with, those inputs the basis finds contradictory left out.
 fn joined(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>]) -> Joined {
-    let inputs = inputs.iter().map(|facts| facts.iter().cloned().collect()).collect::<Vec<_>>();
-    let (contradictory, _) = contradictory_inputs(state, join, &inputs).expect("the inputs are judged");
+    let inputs = inputs
+        .iter()
+        .map(|facts| facts.iter().cloned().collect())
+        .collect::<Vec<_>>();
+    let (contradictory, _) =
+        contradictory_inputs(state, join, &inputs).expect("the inputs are judged");
     bounds(state, join, &inputs, &contradictory).expect("bounds")
 }
 
@@ -125,26 +145,42 @@ fn the_first_concurrent_program_refutes_a_zero_trip_loop() {
     for (source, expected) in [(first, Outcome::Refuted), (empty.as_str(), Outcome::Proved)] {
         let recording = Recording::keeping(&["main"]);
         with_semantics(source.as_bytes(), |outcome| {
-            assert!(matches!(outcome, super::SemanticOutcome::Complete(_)), "{outcome:?}");
+            assert!(
+                matches!(outcome, super::SemanticOutcome::Complete(_)),
+                "{outcome:?}"
+            );
         });
         let (_, forms) = recording.finish();
         let [form] = forms.as_slice() else {
             panic!("one analysis form for main");
         };
-        let mut regions = form.form.analysis.regions.iter().enumerate().filter_map(|(index, region)| {
-            matches!(region.kind, IrRegionKind::CountedLoop(_)).then_some(index)
-        });
-        let region = IrRegionId::from_index(regions.next().expect("a counted loop")).expect("its region id");
+        let mut regions =
+            form.form
+                .analysis
+                .regions
+                .iter()
+                .enumerate()
+                .filter_map(|(index, region)| {
+                    matches!(region.kind, IrRegionKind::CountedLoop(_)).then_some(index)
+                });
+        let region =
+            IrRegionId::from_index(regions.next().expect("a counted loop")).expect("its region id");
         assert!(regions.next().is_none(), "one counted loop in main");
 
         let mut state = form.state().expect("main's state forms");
-        let Iterations::Counted(counted) = state.counted_loop(region).expect("the loop forms") else {
+        let Iterations::Counted(counted) = state.counted_loop(region).expect("the loop forms")
+        else {
             panic!("the loop has a backedge");
         };
         // Only the first test sees the lower endpoint as the binder. The
         // same source exit is reachable after the loop body has run.
-        let zero_trips = compare(&Sum::term(counted.lower), Written::GreaterEqual, &Sum::term(counted.upper));
-        let result = judge(&mut state, counted.entry, &zero_trips).expect("the comparison is judged");
+        let zero_trips = compare(
+            &Sum::term(counted.lower),
+            Written::GreaterEqual,
+            &Sum::term(counted.upper),
+        );
+        let result =
+            judge(&mut state, counted.entry, &zero_trips).expect("the comparison is judged");
         assert_eq!(result.outcome, expected);
     }
 }
@@ -156,7 +192,10 @@ fn the_first_concurrent_program_has_its_guard_at_atomic_body_entry() {
     let source = include_bytes!("../../../../tests/programs/bound_context_block_end.wf");
     let recording = Recording::keeping(&["wait_until_set"]);
     with_semantics(source, |outcome| {
-        assert!(matches!(outcome, super::SemanticOutcome::Complete(_)), "{outcome:?}");
+        assert!(
+            matches!(outcome, super::SemanticOutcome::Complete(_)),
+            "{outcome:?}"
+        );
     });
     let (_, forms) = recording.finish();
     let [kept] = forms.as_slice() else {
@@ -168,12 +207,17 @@ fn the_first_concurrent_program_has_its_guard_at_atomic_body_entry() {
         .iter()
         .enumerate()
         .find_map(|(block, body)| {
-            body.instructions.iter().enumerate().find_map(|(index, instruction)| {
-                let IrInstruction::Analysis(IrAnalysisInstruction::Await { guard }) = instruction else {
-                    return None;
-                };
-                Some((Point::at(block, index).expect("the guard's point"), *guard))
-            })
+            body.instructions
+                .iter()
+                .enumerate()
+                .find_map(|(index, instruction)| {
+                    let IrInstruction::Analysis(IrAnalysisInstruction::Await { guard }) =
+                        instruction
+                    else {
+                        return None;
+                    };
+                    Some((Point::at(block, index).expect("the guard's point"), *guard))
+                })
         })
         .expect("the program has an atomic guard");
     let mut state = prepared_state(kept).expect("the state and facts form");
@@ -182,9 +226,22 @@ fn the_first_concurrent_program_has_its_guard_at_atomic_body_entry() {
     let [Fact::Relation(condition)] = facts.as_slice() else {
         panic!("one condition for the guard: {facts:?}");
     };
-    let after = Point { index: before.index + 1, ..before };
-    assert_ne!(judge(&mut state, before, condition).expect("entry query").outcome, Outcome::Proved);
-    assert_eq!(judge(&mut state, after, condition).expect("body query").outcome, Outcome::Proved);
+    let after = Point {
+        index: before.index + 1,
+        ..before
+    };
+    assert_ne!(
+        judge(&mut state, before, condition)
+            .expect("entry query")
+            .outcome,
+        Outcome::Proved
+    );
+    assert_eq!(
+        judge(&mut state, after, condition)
+            .expect("body query")
+            .outcome,
+        Outcome::Proved
+    );
 }
 
 #[test]
@@ -195,9 +252,18 @@ fn wait_restoration_reads_the_checked_bound_join_locations() {
         "    atomic value = &cell {",
         "    let retained = shared_share::<u64>(shared: &cell);\n    atomic value = &cell {",
     );
-    let early = source.replace("    atomic value = &cell {", "    let observed = pending;\n    atomic value = &cell {");
-    let leaving = source.replace("      set value^ = 1_u64;\n    }", "      set value^ = 1_u64;\n    }\n    break @once;");
-    let unreachable = source.replace("      set value^ = 1_u64;\n    }", "      set value^ = 1_u64;\n    }\n    loop @forever {\n    }");
+    let early = source.replace(
+        "    atomic value = &cell {",
+        "    let observed = pending;\n    atomic value = &cell {",
+    );
+    let leaving = source.replace(
+        "      set value^ = 1_u64;\n    }",
+        "      set value^ = 1_u64;\n    }\n    break @once;",
+    );
+    let unreachable = source.replace(
+        "      set value^ = 1_u64;\n    }",
+        "      set value^ = 1_u64;\n    }\n    loop @forever {\n    }",
+    );
     for (source, before) in [
         (source.as_str(), Some(None)),
         (early.as_str(), Some(Some(2))),
@@ -206,23 +272,40 @@ fn wait_restoration_reads_the_checked_bound_join_locations() {
     ] {
         let recording = Recording::keeping(&["main"]);
         with_semantics(source.as_bytes(), |outcome| {
-            assert!(matches!(outcome, super::SemanticOutcome::Complete(_)), "{outcome:?}");
+            assert!(
+                matches!(outcome, super::SemanticOutcome::Complete(_)),
+                "{outcome:?}"
+            );
         });
         let (_, forms) = recording.finish();
-        let [kept] = forms.as_slice() else { panic!("one analysis form for main") };
-        let sites = wait_sites(&kept.form, &kept.function).expect("the checked join plan has locations");
+        let [kept] = forms.as_slice() else {
+            panic!("one analysis form for main")
+        };
+        let sites =
+            wait_sites(&kept.form, &kept.function).expect("the checked join plan has locations");
         let joined = |kind| {
-            sites.iter().copied().find(|site: &WaitSite| site.kind == kind).expect("one site of this kind")
+            sites
+                .iter()
+                .copied()
+                .find(|site: &WaitSite| site.kind == kind)
+                .expect("one site of this kind")
         };
         let start = joined(WaitSiteKind::Start { bound: true });
         let plan = &kept.function.waiting.context_awaits[0];
         assert_eq!(plan.before, before.flatten());
         let Some(statement) = before else {
-            assert!(!sites.iter().any(|site| site.kind == WaitSiteKind::JoinBound));
+            assert!(
+                !sites
+                    .iter()
+                    .any(|site| site.kind == WaitSiteKind::JoinBound)
+            );
             continue;
         };
         let join = joined(WaitSiteKind::JoinBound);
-        let exit = sites.iter().find(|site| matches!(site.kind, WaitSiteKind::AtomicExit { .. })).expect("an atomic exit");
+        let exit = sites
+            .iter()
+            .find(|site| matches!(site.kind, WaitSiteKind::AtomicExit { .. }))
+            .expect("an atomic exit");
         assert_eq!(start.region, join.region);
         assert_eq!(join.block, exit.block);
         // [WAIT-3] The join is this start's own delivery. Its instructions
@@ -230,22 +313,37 @@ fn wait_restoration_reads_the_checked_bound_join_locations() {
         // after them is the one the plan joins before.
         let launch = &kept.form.blocks[start.block.index()].instructions[start.index];
         let body = &kept.form.blocks[join.block.index()];
-        assert!(matches!((launch, body.instructions.get(join.index)), (
+        assert!(
+            matches!((launch, body.instructions.get(join.index)), (
             IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { start: launched, .. }),
             Some(IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { start: awaited, .. })),
-        ) if launched == awaited), "the join site is the start's delivery");
+        ) if launched == awaited),
+            "the join site is the start's delivery"
+        );
         let after = (join.index..body.instructions.len())
             .find(|&index| body.origins[index].statement != join.region)
             .expect("an instruction follows the delivery");
         if statement == Some(2) {
-            let read = body.instructions.iter().zip(&body.origins).position(|(instruction, origin)| {
-                matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Read { .. }))
-                    && kept.names.nodes[origin.node.index()].as_deref() == Some("pending")
-            }).expect("the first use reads pending");
+            let read = body
+                .instructions
+                .iter()
+                .zip(&body.origins)
+                .position(|(instruction, origin)| {
+                    matches!(
+                        instruction,
+                        IrInstruction::Analysis(IrAnalysisInstruction::Read { .. })
+                    ) && kept.names.nodes[origin.node.index()].as_deref() == Some("pending")
+                })
+                .expect("the first use reads pending");
             assert_eq!(after, read, "join before the first read of pending");
         } else {
             assert_eq!(join.index, exit.index);
-            assert!(matches!(body.instructions.get(after), Some(IrInstruction::Analysis(IrAnalysisInstruction::Release { .. }))));
+            assert!(matches!(
+                body.instructions.get(after),
+                Some(IrInstruction::Analysis(
+                    IrAnalysisInstruction::Release { .. }
+                ))
+            ));
         }
     }
 }
@@ -273,14 +371,20 @@ fn each_invariant_of(
     let mut posed = 0;
     for (block, body) in kept.form.blocks.iter().enumerate() {
         for (index, instruction) in body.instructions.iter().enumerate() {
-            let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) = instruction else {
+            let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) =
+                instruction
+            else {
                 continue;
             };
             let point = Point {
                 block: block_id(block),
                 index,
             };
-            let goal = over_values(state, point, formed(records, Site::LocalInvariant, &proof.node_path));
+            let goal = over_values(
+                state,
+                point,
+                formed(records, Site::LocalInvariant, &proof.node_path),
+            );
             run(&kept.form, state, point, &proof.name, &goal);
             posed += 1;
         }
@@ -292,7 +396,10 @@ fn each_invariant_of(
 fn outcomes(items: &str, name: &str) -> BTreeMap<String, Outcome> {
     let mut found = BTreeMap::new();
     each_invariant(items, name, |_, state, point, invariant, goal| {
-        found.insert(invariant.to_owned(), judge(state, point, goal).expect("judged").outcome);
+        found.insert(
+            invariant.to_owned(),
+            judge(state, point, goal).expect("judged").outcome,
+        );
     });
     found
 }
@@ -330,14 +437,20 @@ fn a_literal_is_the_integer_it_writes() {
                 } = instruction
                 {
                     let class = state.class(*result).expect("a class");
-                    classes.entry((format!("{ty:?}"), *bits)).or_default().push(class);
+                    classes
+                        .entry((format!("{ty:?}"), *bits))
+                        .or_default()
+                        .push(class);
                 }
             }
         }
         let distinct = classes
             .values()
             .map(|values| {
-                assert!(values.windows(2).all(|pair| pair[0] == pair[1]), "{classes:?}");
+                assert!(
+                    values.windows(2).all(|pair| pair[0] == pair[1]),
+                    "{classes:?}"
+                );
                 values[0]
             })
             .collect::<Vec<_>>();
@@ -345,7 +458,10 @@ fn a_literal_is_the_integer_it_writes() {
         unique.sort();
         unique.dedup();
         assert_eq!(unique.len(), distinct.len(), "{classes:?}");
-        assert!(classes.len() >= 3, "5_u64, 5_u8 and 0_u8 are written: {classes:?}");
+        assert!(
+            classes.len() >= 3,
+            "5_u64, 5_u8 and 0_u8 are written: {classes:?}"
+        );
     });
 }
 
@@ -365,7 +481,10 @@ fn a_value_with_no_fact_has_its_type_s_range() {
             interval(state, point, value).expect("an interval"),
             Some((Some(Num::from(0)), Some(Num::from(255))))
         );
-        assert_eq!(judge(state, point, goal).expect("judged").outcome, Outcome::Proved);
+        assert_eq!(
+            judge(state, point, goal).expect("judged").outcome,
+            Outcome::Proved
+        );
         assert!(basis(state, point, Some(goal)).expect("a basis"));
         seen = true;
     });
@@ -383,7 +502,10 @@ fn a_join_records_the_bounds_every_input_gives() {
     let outcomes = outcomes(PICK, "pick");
     assert_eq!(outcomes["above"], Outcome::Proved, "{outcomes:?}");
     assert_eq!(outcomes["below"], Outcome::Proved, "{outcomes:?}");
-    assert!(matches!(outcomes["one"], Outcome::Open { .. }), "{outcomes:?}");
+    assert!(
+        matches!(outcomes["one"], Outcome::Open { .. }),
+        "{outcomes:?}"
+    );
     assert_eq!(outcomes["three"], Outcome::Refuted);
     each_invariant(PICK, "pick", |_, state, point, invariant, goal| {
         if invariant != "below" {
@@ -417,12 +539,21 @@ fn a_judgment_s_residual_is_what_it_leaves_unproved() {
         if judged.outcome == Outcome::Proved {
             assert_eq!(judged.residual, Vec::new(), "{invariant}");
         } else {
-            assert_eq!(judged.residual, vec![goal.clone()], "{invariant}: {:?}", judged.outcome);
+            assert_eq!(
+                judged.residual,
+                vec![goal.clone()],
+                "{invariant}: {:?}",
+                judged.outcome
+            );
         }
         if invariant == "three" {
             let both = Relation::And(vec![goals["above"].clone(), goals["one"].clone()]);
             let judged = judge(state, point, &both).expect("judged");
-            assert!(matches!(judged.outcome, Outcome::Open { .. }), "{:?}", judged.outcome);
+            assert!(
+                matches!(judged.outcome, Outcome::Open { .. }),
+                "{:?}",
+                judged.outcome
+            );
             assert_eq!(judged.residual, vec![goals["one"].clone()]);
             conjunctions += 1;
         }
@@ -473,7 +604,9 @@ fn an_add_after_a_join_does_not_recompute_it() {
 fn invariant_point(kept: &KeptForm, name: &str) -> (Point, NodePath) {
     for (block, body) in kept.form.blocks.iter().enumerate() {
         for instruction in &body.instructions {
-            let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) = instruction else {
+            let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) =
+                instruction
+            else {
                 continue;
             };
             if proof.name != name {
@@ -514,8 +647,16 @@ fn a_join_bounds_a_binding_by_each_input_s_affine_value() {
     let mut state = kept.state().expect("the state forms");
     invariants::walk(&kept, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept, "sum");
-    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
-    assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
+    let goal = over_values(
+        &mut state,
+        point,
+        formed(&records, Site::LocalInvariant, &node),
+    );
+    assert!(
+        basis(&mut state, point, Some(&goal)).expect("a basis"),
+        "{:?}",
+        state.facts(point)
+    );
 }
 
 /// [STATE-4] the range of a type gives a join no form: each arm sets a `u8` to
@@ -533,8 +674,17 @@ fn the_range_of_a_type_gives_a_join_no_form() {
         let mut state = kept.state().expect("the state forms");
         invariants::walk(&kept, &mut state, Shortcuts::On);
         let (point, node) = invariant_point(&kept, "small");
-        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
-        assert_eq!(basis(&mut state, point, Some(&goal)).expect("a basis"), decided, "{:?}", state.facts(point));
+        let goal = over_values(
+            &mut state,
+            point,
+            formed(&records, Site::LocalInvariant, &node),
+        );
+        assert_eq!(
+            basis(&mut state, point, Some(&goal)).expect("a basis"),
+            decided,
+            "{:?}",
+            state.facts(point)
+        );
     }
 }
 
@@ -550,10 +700,22 @@ fn a_join_bounds_a_measure_its_inputs_change() {
     let mut state = kept.state().expect("the state forms");
     invariants::walk(&kept, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept, "small");
-    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
-    assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
+    let goal = over_values(
+        &mut state,
+        point,
+        formed(&records, Site::LocalInvariant, &node),
+    );
+    assert!(
+        basis(&mut state, point, Some(&goal)).expect("a basis"),
+        "{:?}",
+        state.facts(point)
+    );
     let join = the_join(&kept.form, &state);
-    assert!(bounded_places(&mut state, join).expect("places").contains(&only_value(&goal)));
+    assert!(
+        bounded_places(&mut state, join)
+            .expect("places")
+            .contains(&only_value(&goal))
+    );
 }
 
 /// [STATE-4, DER-3] a measure of what a reference names is a place of the
@@ -563,15 +725,30 @@ fn a_join_bounds_a_measure_its_inputs_change() {
 #[test]
 fn a_join_bounds_a_measure_of_a_part_its_inputs_change() {
     for (least, decided) in [(8, true), (9, false)] {
-        let items = format!("fn grown(cell: &Box<Slots<u64>>, given: Bool) -> r: unit writes(cell) contract {{\n  requires cell^.inner.cap <= 8_u64;\n}} {{\n  if given {{\n    grow(cell: cell, capacity: 8_u64);\n  }} else {{\n    grow(cell: cell, capacity: 16_u64);\n  }}\n  invariant room: cell^.inner.cap >= {least}_u64;\n  return unit;\n}}\n");
+        let items = format!(
+            "fn grown(cell: &Box<Slots<u64>>, given: Bool) -> r: unit writes(cell) contract {{\n  requires cell^.inner.cap <= 8_u64;\n}} {{\n  if given {{\n    grow(cell: cell, capacity: 8_u64);\n  }} else {{\n    grow(cell: cell, capacity: 16_u64);\n  }}\n  invariant room: cell^.inner.cap >= {least}_u64;\n  return unit;\n}}\n"
+        );
         let (kept, records) = checked(&items, "grown");
         let mut state = kept.state().expect("the state forms");
         invariants::walk(&kept, &mut state, Shortcuts::On);
         let (point, node) = invariant_point(&kept, "room");
-        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
-        assert_eq!(basis(&mut state, point, Some(&goal)).expect("a basis"), decided, "{least}: {:?}", state.facts(point));
+        let goal = over_values(
+            &mut state,
+            point,
+            formed(&records, Site::LocalInvariant, &node),
+        );
+        assert_eq!(
+            basis(&mut state, point, Some(&goal)).expect("a basis"),
+            decided,
+            "{least}: {:?}",
+            state.facts(point)
+        );
         let join = the_join(&kept.form, &state);
-        assert!(bounded_places(&mut state, join).expect("places").contains(&only_value(&goal)));
+        assert!(
+            bounded_places(&mut state, join)
+                .expect("places")
+                .contains(&only_value(&goal))
+        );
     }
 }
 
@@ -581,13 +758,24 @@ fn a_join_bounds_a_measure_of_a_part_its_inputs_change() {
 #[test]
 fn a_join_s_bound_is_strict_where_its_end_value_is_excluded() {
     for (excluded, decided) in [("  requires x != 4_u64;\n", true), ("", false)] {
-        let items = format!("fn pick(x: u64, given: Bool) -> r: u64 pure contract {{\n  requires x >= 4_u64;\n{excluded}}} {{\n  let y = 5_u64;\n  if given {{\n    set y = x;\n  }}\n  invariant above: y >= 5_u64;\n  return y;\n}}\n");
+        let items = format!(
+            "fn pick(x: u64, given: Bool) -> r: u64 pure contract {{\n  requires x >= 4_u64;\n{excluded}}} {{\n  let y = 5_u64;\n  if given {{\n    set y = x;\n  }}\n  invariant above: y >= 5_u64;\n  return y;\n}}\n"
+        );
         let (kept, records) = checked(&items, "pick");
         let mut state = kept.state().expect("the state forms");
         invariants::walk(&kept, &mut state, Shortcuts::On);
         let (point, node) = invariant_point(&kept, "above");
-        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
-        assert_eq!(basis(&mut state, point, Some(&goal)).expect("a basis"), decided, "{excluded:?}: {:?}", state.facts(point));
+        let goal = over_values(
+            &mut state,
+            point,
+            formed(&records, Site::LocalInvariant, &node),
+        );
+        assert_eq!(
+            basis(&mut state, point, Some(&goal)).expect("a basis"),
+            decided,
+            "{excluded:?}: {:?}",
+            state.facts(point)
+        );
     }
 }
 
@@ -600,11 +788,23 @@ fn a_measure_read_only_after_a_join_is_no_place_of_it() {
     let (kept, records) = checked(items, "trade");
     let mut state = kept.state().expect("the state forms");
     let (point, node) = invariant_point(&kept, "small");
-    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+    let goal = over_values(
+        &mut state,
+        point,
+        formed(&records, Site::LocalInvariant, &node),
+    );
     let length = only_value(&goal);
-    assert!(matches!(state.node(length), Node::Select { .. }), "{:?}", state.node(length));
+    assert!(
+        matches!(state.node(length), Node::Select { .. }),
+        "{:?}",
+        state.node(length)
+    );
     let join = the_join(&kept.form, &state);
-    assert!(!bounded_places(&mut state, join).expect("places").contains(&length));
+    assert!(
+        !bounded_places(&mut state, join)
+            .expect("places")
+            .contains(&length)
+    );
 }
 
 /// The one join of `form`: the block two or more edges enter.
@@ -647,9 +847,20 @@ fn an_arm_form_is_over_fork_values_as_the_input_states_it() {
     let mut state = kept.state().expect("the state forms");
     invariants::walk(&kept, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept, "below");
-    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
-    assert!(!basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
-    assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, Outcome::Proved);
+    let goal = over_values(
+        &mut state,
+        point,
+        formed(&records, Site::LocalInvariant, &node),
+    );
+    assert!(
+        !basis(&mut state, point, Some(&goal)).expect("a basis"),
+        "{:?}",
+        state.facts(point)
+    );
+    assert_eq!(
+        judge(&mut state, point, &goal).expect("judged").outcome,
+        Outcome::Proved
+    );
 }
 
 /// [STATE-2, STATE-4] a measure a relation reads is at most the one beside it
@@ -658,8 +869,16 @@ fn an_arm_form_is_over_fork_values_as_the_input_states_it() {
 /// `len - cap`, and with none read there it has not.
 #[test]
 fn a_relation_s_read_of_a_measure_gives_an_arm_form() {
-    for (read, recorded) in [("invariant seen: 0_u64 <= a^.len;", true), ("let seen = a^.len;", true), ("set x = 2_u64;", false)] {
-        let effects = if read.starts_with("let") { "reads(a.len)" } else { "pure" };
+    for (read, recorded) in [
+        ("invariant seen: 0_u64 <= a^.len;", true),
+        ("let seen = a^.len;", true),
+        ("set x = 2_u64;", false),
+    ] {
+        let effects = if read.starts_with("let") {
+            "reads(a.len)"
+        } else {
+            "pure"
+        };
         let items = format!(
             "fn chosen(a: &Slots<u64>, flag: Bool) -> r: u64 {effects} {{\n  let x = 0_u64;\n  if flag {{\n    {read}\n  }} else {{\n    set x = 1_u64;\n  }}\n  invariant below: a^.len <= a^.cap;\n  return x;\n}}\n"
         );
@@ -667,7 +886,11 @@ fn a_relation_s_read_of_a_measure_gives_an_arm_form() {
         let mut state = kept.state().expect("the state forms");
         invariants::walk(&kept, &mut state, Shortcuts::On);
         let (point, node) = invariant_point(&kept, "below");
-        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+        let goal = over_values(
+            &mut state,
+            point,
+            formed(&records, Site::LocalInvariant, &node),
+        );
         let Relation::Atom(Atom::Compare(atom)) = &goal else {
             panic!("one comparison: {goal:?}");
         };
@@ -677,8 +900,17 @@ fn a_relation_s_read_of_a_measure_gives_an_arm_form() {
             .map(|(value, coefficient)| (*value, if coefficient.is_positive() { 1 } else { -1 }))
             .collect::<Vec<_>>();
         let join = the_join(&kept.form, &state);
-        let facts = state.facts(Point { block: join, index: 0 }).expect("facts");
-        assert_eq!(facts.iter().any(|fact| states(fact, &terms, 0)), recorded, "{read}: {facts:?}");
+        let facts = state
+            .facts(Point {
+                block: join,
+                index: 0,
+            })
+            .expect("facts");
+        assert_eq!(
+            facts.iter().any(|fact| states(fact, &terms, 0)),
+            recorded,
+            "{read}: {facts:?}"
+        );
     }
 }
 
@@ -691,8 +923,16 @@ fn an_integer_selection_is_an_arm_form() {
     let (kept, records) = checked(items, "chosen");
     let mut state = kept.state().expect("the state forms");
     let (point, node) = invariant_point(&kept, "top");
-    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
-    assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
+    let goal = over_values(
+        &mut state,
+        point,
+        formed(&records, Site::LocalInvariant, &node),
+    );
+    assert!(
+        basis(&mut state, point, Some(&goal)).expect("a basis"),
+        "{:?}",
+        state.facts(point)
+    );
 }
 
 const SPREAD: &str = "fn spread(n: u64, m: u64) -> r: u64 pure {\n  let x = if m < 10_u64 {\n    give n;\n  } else {\n    give 2_u64;\n  }\n  invariant first: x <= n;\n  invariant second: m <= n;\n  return x;\n}\n";
@@ -708,7 +948,10 @@ fn states(fact: &Fact, terms: &[(ValueId, i128)], constant: i128) -> bool {
     };
     let mut held = atom.terms().to_vec();
     held.sort_unstable_by_key(|(value, _)| *value);
-    let mut wanted = terms.iter().map(|(value, c)| (*value, Num::from(*c))).collect::<Vec<_>>();
+    let mut wanted = terms
+        .iter()
+        .map(|(value, c)| (*value, Num::from(*c)))
+        .collect::<Vec<_>>();
     wanted.sort_unstable_by_key(|(value, _)| *value);
     held == wanted && *atom.constant() == Num::from(constant) && atom.op() == CompareOp::Le
 }
@@ -732,14 +975,20 @@ fn a_join_leaves_out_an_input_only_where_the_basis_finds_it_contradictory() {
             return;
         }
         let second = values_of(goal);
-        let n = *first.iter().find(|value| second.contains(value)).expect("n in both");
+        let n = *first
+            .iter()
+            .find(|value| second.contains(value))
+            .expect("n in both");
         let x = *first.iter().find(|value| **value != n).expect("x");
         let m = *second.iter().find(|value| **value != n).expect("m");
         let join = the_join(form, state);
         let Node::Select { arms, .. } = state.node(x).clone() else {
             panic!("x is joined: {:?}", state.node(x));
         };
-        let then = arms.iter().position(|arm| *arm == n).expect("one input passes n");
+        let then = arms
+            .iter()
+            .position(|arm| *arm == n)
+            .expect("one input passes n");
         let refuted = vec![
             Fact::Relation(at_most(&Sum::term(m), &constant(3))),
             Fact::Relation(at_most(&constant(5), &Sum::term(m))),
@@ -760,8 +1009,14 @@ fn a_join_leaves_out_an_input_only_where_the_basis_finds_it_contradictory() {
             let recorded = joined(state, join, &inputs).facts;
             recorded.iter().any(|fact| states(fact, &[(n, 1)], -4))
         };
-        assert!(records_four(state, refuted), "the input the basis refutes is left out");
-        assert!(!records_four(state, split), "the input only a split refutes remains");
+        assert!(
+            records_four(state, refuted),
+            "the input the basis refutes is left out"
+        );
+        assert!(
+            !records_four(state, split),
+            "the input only a split refutes remains"
+        );
         checked_join = true;
     });
     assert!(checked_join);
@@ -790,7 +1045,13 @@ fn a_payload_one_remaining_input_passes_is_no_part() {
     let mut payloads = Vec::new();
     for value in passed {
         let payload = state
-            .sub(value, vec![Step::Payload { variant: 0, field: 0 }])
+            .sub(
+                value,
+                vec![Step::Payload {
+                    variant: 0,
+                    field: 0,
+                }],
+            )
             .expect("the payload");
         payloads.push(payload);
         inputs.push(vec![Fact::When {
@@ -803,11 +1064,20 @@ fn a_payload_one_remaining_input_passes_is_no_part() {
     }
     let recorded = |state: &mut State<'_>, inputs: &[Vec<Fact>]| {
         let facts = self::joined(state, join, inputs).facts;
-        facts.iter().filter(|fact| matches!(fact, Fact::When { .. })).count()
+        facts
+            .iter()
+            .filter(|fact| matches!(fact, Fact::When { .. }))
+            .count()
     };
     assert_eq!(recorded(&mut state, &inputs), 1);
-    inputs[0].push(Fact::Relation(at_most(&Sum::term(payloads[1]), &constant(3))));
-    inputs[0].push(Fact::Relation(at_most(&constant(5), &Sum::term(payloads[1]))));
+    inputs[0].push(Fact::Relation(at_most(
+        &Sum::term(payloads[1]),
+        &constant(3),
+    )));
+    inputs[0].push(Fact::Relation(at_most(
+        &constant(5),
+        &Sum::term(payloads[1]),
+    )));
     assert_eq!(recorded(&mut state, &inputs), 0);
 }
 
@@ -832,14 +1102,18 @@ fn an_element_of_a_joined_value_is_no_part() {
         .expect("a joined value");
     let mut inputs = Vec::new();
     for value in passed {
-        let element = state.sub(value, vec![Step::Field(0), Step::Index(at)]).expect("the element");
+        let element = state
+            .sub(value, vec![Step::Field(0), Step::Index(at)])
+            .expect("the element");
         let count = state.sub(value, vec![Step::Field(1)]).expect("the count");
         inputs.push(vec![
             Fact::Relation(at_most(&Sum::term(element), &constant(7))),
             Fact::Relation(at_most(&Sum::term(count), &constant(7))),
         ]);
     }
-    let count = state.sub(joined, vec![Step::Field(1)]).expect("the joined count");
+    let count = state
+        .sub(joined, vec![Step::Field(1)])
+        .expect("the joined count");
     let bounded = self::joined(&mut state, join, &inputs)
         .facts
         .iter()
@@ -867,7 +1141,9 @@ fn a_part_an_earlier_join_leaves_alone_is_found_below_the_next() {
         }
         for value in state.parameter_values(join).expect("the values") {
             if let Node::Select { arms, .. } = state.node(value)
-                && let Some(built) = arms.iter().position(|arm| matches!(state.node(*arm), Node::Construct { .. }))
+                && let Some(built) = arms
+                    .iter()
+                    .position(|arm| matches!(state.node(*arm), Node::Construct { .. }))
             {
                 found = Some((join, value, built, arms.clone()));
             }
@@ -875,13 +1151,21 @@ fn a_part_an_earlier_join_leaves_alone_is_found_below_the_next() {
     }
     let (join, joined, built, passed) = found.expect("a join that passes a constructed value");
     let mut inputs = vec![Vec::new(); passed.len()];
-    let earlier = state.sub(passed[1 - built], vec![Step::Field(0)]).expect("the earlier part");
+    let earlier = state
+        .sub(passed[1 - built], vec![Step::Field(0)])
+        .expect("the earlier part");
     let Node::Select { arms, .. } = state.node(earlier) else {
         panic!("the second join gives the part a value of its own");
     };
-    assert!(arms.iter().any(|arm| matches!(state.node(*arm), Node::Entry { .. })), "{arms:?}");
+    assert!(
+        arms.iter()
+            .any(|arm| matches!(state.node(*arm), Node::Entry { .. })),
+        "{arms:?}"
+    );
     inputs[1 - built].push(Fact::Relation(at_most(&Sum::term(earlier), &constant(9))));
-    let width = state.sub(joined, vec![Step::Field(0)]).expect("the joined part");
+    let width = state
+        .sub(joined, vec![Step::Field(0)])
+        .expect("the joined part");
     let bounded = self::joined(&mut state, join, &inputs)
         .facts
         .iter()
@@ -899,11 +1183,20 @@ fn a_part_an_earlier_join_leaves_alone_is_found_below_the_next() {
 fn parts_a_nested_struct_s_joins_resolve(depth: usize, body: &str) -> usize {
     use std::fmt::Write as _;
 
-    let name = |level: usize| format!("Level{}", char::from(b'a' + u8::try_from(level).expect("a letter")));
+    let name = |level: usize| {
+        format!(
+            "Level{}",
+            char::from(b'a' + u8::try_from(level).expect("a letter"))
+        )
+    };
     let mut items = format!("struct {} {{\n  left: u64;\n  right: u64;\n}}\n\n", name(0));
     for level in 1..depth {
         let below = name(level - 1);
-        let _ = write!(items, "struct {} {{\n  left: {below};\n  right: {below};\n}}\n\n", name(level));
+        let _ = write!(
+            items,
+            "struct {} {{\n  left: {below};\n  right: {below};\n}}\n\n",
+            name(level)
+        );
     }
     let top = name(depth - 1);
     let _ = write!(
@@ -932,7 +1225,10 @@ fn parts_a_nested_struct_s_joins_resolve(depth: usize, body: &str) -> usize {
 
 fn grows_with_its_declarations(body: &str) {
     let work = [5, 10].map(|depth| parts_a_nested_struct_s_joins_resolve(depth, body));
-    assert!(work[1] <= 5 * work[0].max(1), "parts resolved at 5 and 10 declarations: {work:?}");
+    assert!(
+        work[1] <= 5 * work[0].max(1),
+        "parts resolved at 5 and 10 declarations: {work:?}"
+    );
 }
 
 /// [STATE-4, decision `checking-work-never-grows-exponentially`] a struct type
@@ -979,7 +1275,10 @@ fn a_nested_struct_that_shares_its_fields_grows_with_its_declarations() {
         ));
         parts_a_nested_struct_s_joins_resolve(depth, &body)
     });
-    assert!(work[1] <= 3 * work[0].max(1), "parts resolved at 3 and 5 declarations: {work:?}");
+    assert!(
+        work[1] <= 3 * work[0].max(1),
+        "parts resolved at 3 and 5 declarations: {work:?}"
+    );
 }
 
 /// `n` struct declarations, each with two fields of the one before, and `n`
@@ -988,20 +1287,40 @@ fn a_nested_struct_that_shares_its_fields_grows_with_its_declarations() {
 /// of the `2^n` integers differ from each other in what the inputs pass.
 fn mixed_constants(depth: usize) -> String {
     use std::fmt::Write as _;
-    let ty = |level: usize| format!("Level{}", char::from(b'a' + u8::try_from(level).expect("a letter")));
+    let ty = |level: usize| {
+        format!(
+            "Level{}",
+            char::from(b'a' + u8::try_from(level).expect("a letter"))
+        )
+    };
     let mut items = format!("struct {} {{\n  left: u64;\n  right: u64;\n}}\n\n", ty(0));
     for level in 1..depth {
         let below = ty(level - 1);
-        let _ = writeln!(items, "struct {} {{\n  left: {below};\n  right: {below};\n}}\n", ty(level));
+        let _ = writeln!(
+            items,
+            "struct {} {{\n  left: {below};\n  right: {below};\n}}\n",
+            ty(level)
+        );
     }
     let top = depth - 1;
-    let flags = (1..depth).map(|input| format!("flag{input}: Bool")).collect::<Vec<_>>().join(", ");
+    let flags = (1..depth)
+        .map(|input| format!("flag{input}: Bool"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let _ = writeln!(items, "fn nested({flags}) -> r: {} pure {{", ty(top));
     for (name, value) in [("one", 1), ("two", 2)] {
-        let _ = writeln!(items, "  let {name}0 = {}(left: {value}_u64, right: {value}_u64);", ty(0));
+        let _ = writeln!(
+            items,
+            "  let {name}0 = {}(left: {value}_u64, right: {value}_u64);",
+            ty(0)
+        );
         for level in 1..depth.saturating_sub(1) {
             let below = level - 1;
-            let _ = writeln!(items, "  let {name}{level} = {}(left: {name}{below}, right: {name}{below});", ty(level));
+            let _ = writeln!(
+                items,
+                "  let {name}{level} = {}(left: {name}{below}, right: {name}{below});",
+                ty(level)
+            );
         }
     }
     for input in 0..depth {
@@ -1009,7 +1328,11 @@ fn mixed_constants(depth: usize) -> String {
             0 => ("1_u64".to_owned(), "2_u64".to_owned()),
             _ => (format!("one{}", input - 1), format!("two{}", input - 1)),
         };
-        let _ = writeln!(items, "  let split{input}at{input} = {}(left: {left}, right: {right});", ty(input));
+        let _ = writeln!(
+            items,
+            "  let split{input}at{input} = {}(left: {left}, right: {right});",
+            ty(input)
+        );
         for level in input + 1..depth {
             let below = level - 1;
             let _ = writeln!(
@@ -1055,8 +1378,15 @@ fn a_join_bounds_no_more_parts_than_the_ceiling() {
         }
         last
     });
-    assert_eq!(bounds[0], 12, "each of the 6 differing parts of 8 is bounded on both sides");
-    assert!(bounds[1] <= 16, "bounds at the last join of 4 declarations: {}", bounds[1]);
+    assert_eq!(
+        bounds[0], 12,
+        "each of the 6 differing parts of 8 is bounded on both sides"
+    );
+    assert!(
+        bounds[1] <= 16,
+        "bounds at the last join of 4 declarations: {}",
+        bounds[1]
+    );
     assert!(bounds[1] > 0, "the parts within the ceiling are bounded");
 }
 
@@ -1068,7 +1398,10 @@ fn a_join_bounds_no_more_parts_than_the_ceiling() {
 fn a_value_read_over_the_ceiling_has_parts_and_exists_at_the_fork() {
     let items = "struct Size {\n  width: u64;\n  height: u64;\n}\n\nfn choose(left: Bool, flag: Bool, x: Size, y: Size, z: Size, w: Size) -> r: Size pure {\n  let a = x;\n  let b = y;\n  let c = z;\n  let d = w;\n  let p = &a;\n  let q = &c;\n  if left {\n    set p = &b;\n    set q = &d;\n  }\n  let first = p^;\n  let second = q^;\n  let selected = if flag {\n    give first;\n  } else {\n    give second;\n  }\n  return selected;\n}\n";
     let (kept, _) = checked(items, "choose");
-    let mut state = kept.state().expect("the state forms").tried(1, Trial::default());
+    let mut state = kept
+        .state()
+        .expect("the state forms")
+        .tried(1, Trial::default());
     let mut found = None;
     for join in (0..kept.form.blocks.len()).map(block_id) {
         if state.arm_sources(join).len() < 2 {
@@ -1076,14 +1409,20 @@ fn a_value_read_over_the_ceiling_has_parts_and_exists_at_the_fork() {
         }
         for value in state.parameter_values(join).expect("the values") {
             if let Node::Select { arms, .. } = state.node(value)
-                && arms.iter().all(|arm| matches!(state.node(*arm), Node::OverCeiling(_)))
+                && arms
+                    .iter()
+                    .all(|arm| matches!(state.node(*arm), Node::OverCeiling(_)))
             {
                 found = Some((join, value, arms.clone()));
             }
         }
     }
     let (join, joined, passed) = found.expect("a join of two values over the ceiling");
-    let mut field = |value: ValueId, field: u32| state.sub(value, vec![Step::Field(field)]).expect("the field");
+    let mut field = |value: ValueId, field: u32| {
+        state
+            .sub(value, vec![Step::Field(field)])
+            .expect("the field")
+    };
     let limit = field(passed[0], 1);
     let parts = [field(joined, 0), field(joined, 1)];
     let mut inputs = Vec::new();
@@ -1104,10 +1443,18 @@ fn a_value_read_over_the_ceiling_has_parts_and_exists_at_the_fork() {
         })
         .collect::<Vec<_>>();
     for part in parts {
-        assert!(bounded.contains(&vec![part]), "{part:?} has a bound: {bounded:?}");
+        assert!(
+            bounded.contains(&vec![part]),
+            "{part:?} has a bound: {bounded:?}"
+        );
     }
-    let related = |values: &Vec<ValueId>| values.len() == 2 && values.contains(&parts[0]) && values.contains(&limit);
-    assert!(bounded.iter().any(related), "the first field is below the one read before the fork: {bounded:?}");
+    let related = |values: &Vec<ValueId>| {
+        values.len() == 2 && values.contains(&parts[0]) && values.contains(&limit)
+    };
+    assert!(
+        bounded.iter().any(related),
+        "the first field is below the one read before the fork: {bounded:?}"
+    );
 }
 
 /// [STATE-4] an arm form is taken from each comparison an input states that
@@ -1126,7 +1473,10 @@ fn an_arm_form_comes_from_a_fact_the_fork_does_not_hold() {
             return;
         }
         let second = values_of(goal);
-        let n = *first.iter().find(|value| second.contains(value)).expect("n in both");
+        let n = *first
+            .iter()
+            .find(|value| second.contains(value))
+            .expect("n in both");
         let m = *second.iter().find(|value| **value != n).expect("m");
         let join = the_join(form, state);
         let mut sum = Sum::term(n);
@@ -1146,7 +1496,9 @@ fn an_arm_form_comes_from_a_fact_the_fork_does_not_hold() {
         ];
         let recorded = joined(state, join, &inputs).facts;
         assert!(
-            recorded.iter().any(|fact| states(fact, &[(n, 1), (m, 1)], -2)),
+            recorded
+                .iter()
+                .any(|fact| states(fact, &[(n, 1), (m, 1)], -2)),
             "n + m <= 2 is recorded: {recorded:?}"
         );
         checked_join = true;
@@ -1160,7 +1512,10 @@ fn an_arm_form_comes_from_a_fact_the_fork_does_not_hold() {
 /// over a three-variant one records it.
 #[test]
 fn a_join_records_no_bound_the_variants_of_an_enum_give() {
-    for (variants, narrower) in [("Low();\n  High();", false), ("Low();\n  High();\n  Top();", true)] {
+    for (variants, narrower) in [
+        ("Low();\n  High();", false),
+        ("Low();\n  High();\n  Top();", true),
+    ] {
         let items = format!(
             "enum Level {{\n  {variants}\n}}\n\nfn probe(level: Level, flag: Bool) -> r: u64 pure {{\n  let x = 0_u64;\n  if flag {{\n    set x = 1_u64;\n  }}\n  return x;\n}}\n"
         );
@@ -1169,7 +1524,16 @@ fn a_join_records_no_bound_the_variants_of_an_enum_give() {
         let join = the_join(&kept.form, &state);
         let mut tags = Vec::new();
         for root in state.binding_roots() {
-            let value = state.value_at(Point { block: join, index: 0 }, root, &[]).expect("a value");
+            let value = state
+                .value_at(
+                    Point {
+                        block: join,
+                        index: 0,
+                    },
+                    root,
+                    &[],
+                )
+                .expect("a value");
             if let Some(value) = value
                 && matches!(state.type_of(value), Some(CheckedType::Nominal(_)))
             {
@@ -1208,16 +1572,31 @@ fn a_join_reads_another_join_s_bound_without_following_it_and_reads_type_ranges(
     let mut state = kept.state().expect("the state forms");
     invariants::walk(&kept, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept, "small");
-    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
-    assert!(!basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
+    let goal = over_values(
+        &mut state,
+        point,
+        formed(&records, Site::LocalInvariant, &node),
+    );
+    assert!(
+        !basis(&mut state, point, Some(&goal)).expect("a basis"),
+        "{:?}",
+        state.facts(point)
+    );
     let items = "fn diff(a: u64, b: u64, flag: Bool) -> r: u64 pure contract {\n  requires b <= a;\n} {\n  let x = a;\n  if flag {\n    set x = a - b;\n  }\n  invariant below: x <= a;\n  return x;\n}\n";
     let (kept, records) = checked(items, "diff");
     let mut state = kept.state().expect("the state forms");
     invariants::walk(&kept, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept, "below");
-    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+    let goal = over_values(
+        &mut state,
+        point,
+        formed(&records, Site::LocalInvariant, &node),
+    );
     let facts = state.facts(point).expect("facts");
-    assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{facts:?}");
+    assert!(
+        basis(&mut state, point, Some(&goal)).expect("a basis"),
+        "{facts:?}"
+    );
     let x = *values_of(&goal)
         .iter()
         .find(|value| matches!(state.node(**value), Node::Select { .. }))
@@ -1242,7 +1621,11 @@ fn a_kept_state_form_is_carried_and_read_by_the_next_join() {
     let mut state = kept.state().expect("the state forms");
     invariants::walk(&kept, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept, "below");
-    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+    let goal = over_values(
+        &mut state,
+        point,
+        formed(&records, Site::LocalInvariant, &node),
+    );
     let facts = state.facts(point).expect("facts");
     let x2 = values_of(&goal)[0];
     let Node::Select { join: second, arms } = state.node(x2).clone() else {
@@ -1262,7 +1645,9 @@ fn a_kept_state_form_is_carried_and_read_by_the_next_join() {
     );
     let carried = state.carried_at(&[x1], state.fork(second));
     assert!(
-        carried.iter().any(|form| form.form == [(x1, Num::ONE)] && form.bound == Num::from(10)),
+        carried
+            .iter()
+            .any(|form| form.form == [(x1, Num::ONE)] && form.bound == Num::from(10)),
         "the first join carries x <= 10: {carried:?}"
     );
 }
@@ -1272,7 +1657,10 @@ const GAP: &str = "fn gap(x: u64, y: u64, z: u64) -> r: u64 pure {\n  invariant 
 /// Runs `run` at the point of `gap`'s invariant `close`, `x <= y + 2`, with
 /// the values x, y and z and the facts `2 * x - y <= 13`, `x >= 10` and
 /// `x + y != 17` added there, beside `beside`'s fact over z.
-fn at_the_gap(beside: impl Fn(ValueId) -> Fact, run: impl Fn(&mut State<'_>, Point, &Relation<ValueId>)) {
+fn at_the_gap(
+    beside: impl Fn(ValueId) -> Fact,
+    run: impl Fn(&mut State<'_>, Point, &Relation<ValueId>),
+) {
     let mut values = BTreeMap::new();
     let mut ran = false;
     each_invariant(GAP, "gap", |_, state, point, invariant, goal| {
@@ -1329,14 +1717,21 @@ fn a_problem_over_a_ceiling_is_over_it_with_the_shortcut_on_and_off() {
     at_the_gap(wide, |state, point, goal| {
         for shortcuts in [Shortcuts::On, Shortcuts::Off] {
             let judged = judge_with(state, point, &[], goal, shortcuts).expect("judged");
-            assert_eq!(judged.outcome, Outcome::OverCeiling(Ceiling::Atoms), "{shortcuts:?}");
+            assert_eq!(
+                judged.outcome,
+                Outcome::OverCeiling(Ceiling::Atoms),
+                "{shortcuts:?}"
+            );
         }
     });
 }
 
 /// Runs `run` at the point of `gap`'s invariant `close`, `x <= y + 2`, with
 /// the facts `facts` gives over the values x, y and z added there.
-fn at_close(facts: impl Fn(ValueId, ValueId, ValueId) -> Vec<Fact>, run: impl Fn(&mut State<'_>, Point, &Relation<ValueId>)) {
+fn at_close(
+    facts: impl Fn(ValueId, ValueId, ValueId) -> Vec<Fact>,
+    run: impl Fn(&mut State<'_>, Point, &Relation<ValueId>),
+) {
     let mut values = BTreeMap::new();
     let mut ran = false;
     each_invariant(GAP, "gap", |_, state, point, invariant, goal| {
@@ -1379,9 +1774,12 @@ fn an_obligation_has_one_outcome_with_the_shortcut_on_and_off() {
         let two = compare(&difference(x, y), Written::Equal, &constant(2));
         vec![Fact::Relation(Relation::Or(vec![low, two]))]
     };
-    let far = |x: ValueId, y: ValueId, _: ValueId| vec![Fact::Relation(at_most(&constant(5), &difference(x, y)))];
+    let far = |x: ValueId, y: ValueId, _: ValueId| {
+        vec![Fact::Relation(at_most(&constant(5), &difference(x, y)))]
+    };
     let nothing = |_: ValueId, _: ValueId, _: ValueId| Vec::new();
-    let cases: [(&str, &FactsAtClose); 3] = [("either", &either), ("far", &far), ("nothing", &nothing)];
+    let cases: [(&str, &FactsAtClose); 3] =
+        [("either", &either), ("far", &far), ("nothing", &nothing)];
     for (name, facts) in cases {
         let expected = |outcome: &Outcome| match name {
             "either" => *outcome == Outcome::Proved,
@@ -1392,12 +1790,25 @@ fn an_obligation_has_one_outcome_with_the_shortcut_on_and_off() {
             let on = judge(state, point, goal).expect("judged");
             let off = judge_with(state, point, &[], goal, Shortcuts::Off).expect("judged");
             assert!(expected(&off.outcome), "{name}: {:?}", off.outcome);
-            assert_eq!((&on.outcome, &on.residual), (&off.outcome, &off.residual), "{name}");
-            assert_eq!(on.work.shortcut, 0, "{name}: the shortcut proves only what it answers");
-            for (fixed, outcome) in [(Relation::True, Outcome::Proved), (Relation::False, Outcome::Refuted)] {
+            assert_eq!(
+                (&on.outcome, &on.residual),
+                (&off.outcome, &off.residual),
+                "{name}"
+            );
+            assert_eq!(
+                on.work.shortcut, 0,
+                "{name}: the shortcut proves only what it answers"
+            );
+            for (fixed, outcome) in [
+                (Relation::True, Outcome::Proved),
+                (Relation::False, Outcome::Refuted),
+            ] {
                 for shortcuts in [Shortcuts::On, Shortcuts::Off] {
                     let judged = judge_with(state, point, &[], &fixed, shortcuts).expect("judged");
-                    assert_eq!(judged.outcome, outcome, "{name}: {fixed:?} with {shortcuts:?}");
+                    assert_eq!(
+                        judged.outcome, outcome,
+                        "{name}: {fixed:?} with {shortcuts:?}"
+                    );
                 }
             }
         });

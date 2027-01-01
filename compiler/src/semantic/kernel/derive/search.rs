@@ -38,12 +38,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use super::super::number::Num;
+#[cfg(test)]
+use super::super::tallies::{self, Tally};
 use super::held::Held;
 use super::literal::{AtomId, Lin, Literal, Rel, gaps};
 use super::points::{KEPT, Point, Trail};
 use super::theory::{AtomKind, Solved, Tags, TheoryWork};
-#[cfg(test)]
-use super::super::tallies::{self, Tally};
 
 /// How deeply the trials of cases nest [DER-1].
 pub(crate) const TRIAL_LEVELS: u8 = 2;
@@ -117,7 +117,13 @@ pub(crate) struct Problem {
 
 /// What the decision found of a problem.
 #[derive(Clone, Debug, Eq, PartialEq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests decide a problem with no goal"))]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the derivation's tests decide a problem with no goal"
+    )
+)]
 pub(crate) enum Verdict {
     /// Refuted within the levels.
     Contradictory,
@@ -222,7 +228,9 @@ impl<'p> Branch<'p> {
             for literal in *literals {
                 self.reached.extend(literal.names());
                 if self.known.get(literal).is_none() {
-                    Rc::make_mut(&mut self.known).own.insert(literal.clone(), tags.clone());
+                    Rc::make_mut(&mut self.known)
+                        .own
+                        .insert(literal.clone(), tags.clone());
                     new.push((literal, tags));
                 }
             }
@@ -235,10 +243,15 @@ impl<'p> Branch<'p> {
             *points = std::mem::take(points)
                 .into_iter()
                 .filter_map(|point| {
-                    if literals.iter().all(|literal| point.holds(literal) != Some(false)) {
+                    if literals
+                        .iter()
+                        .all(|literal| point.holds(literal) != Some(false))
+                    {
                         return Some(point);
                     }
-                    self.held.moved(point.as_ref().clone(), &literals).map(Rc::new)
+                    self.held
+                        .moved(point.as_ref().clone(), &literals)
+                        .map(Rc::new)
                 })
                 .collect();
         }
@@ -283,13 +296,25 @@ impl<'p> Branch<'p> {
         // show, so a point answers one only where it tells them apart.
         let equates = more.iter().any(|literal| literal.rel == Rel::Eq);
         let apart = |point: &Point| !equates || self.held.tells_domains_apart(point);
-        if self.points.iter().flatten().any(|point| point.holds_all(more) && apart(point)) {
+        if self
+            .points
+            .iter()
+            .flatten()
+            .any(|point| point.holds_all(more) && apart(point))
+        {
             return None;
         }
-        if !more.iter().any(|literal| matches!(literal.rel, Rel::Domain { .. })) {
+        if !more
+            .iter()
+            .any(|literal| matches!(literal.rel, Rel::Domain { .. }))
+        {
             let wanted = more.iter().collect::<Vec<_>>();
             let mut points = self.points.iter().flatten().rev();
-            if let Some(point) = points.find_map(|point| self.held.moved(point.as_ref().clone(), &wanted).filter(apart)) {
+            if let Some(point) = points.find_map(|point| {
+                self.held
+                    .moved(point.as_ref().clone(), &wanted)
+                    .filter(apart)
+            }) {
                 self.keep(Rc::new(point));
                 return None;
             }
@@ -298,7 +323,12 @@ impl<'p> Branch<'p> {
         let mut trail = Trail::default();
         let mut held = self.held.clone();
         let wanted = self.points.is_some().then_some(&mut trail);
-        let core = held.add(more.iter().map(|literal| (literal, &none)), false, wanted, &mut work.theory);
+        let core = held.add(
+            more.iter().map(|literal| (literal, &none)),
+            false,
+            wanted,
+            &mut work.theory,
+        );
         if core.is_none() && self.points.is_some() {
             let mut near = Rc::clone(&self.near);
             let point = held.point(&trail, Rc::make_mut(&mut near));
@@ -321,7 +351,9 @@ impl<'p> Branch<'p> {
         if let Some(fixed) = self.held.fixes(literal) {
             return Some(fixed);
         }
-        self.known.get(&literal.complement()).map(|tags| (false, tags.clone()))
+        self.known
+            .get(&literal.complement())
+            .map(|tags| (false, tags.clone()))
     }
 
     /// Whether the solutions fix one of `case`'s literals false or its
@@ -342,7 +374,8 @@ impl<'p> Branch<'p> {
     }
 
     fn holds(&self, case: &[Literal]) -> bool {
-        case.iter().all(|literal| matches!(self.truth(literal), Some((true, _))))
+        case.iter()
+            .all(|literal| matches!(self.truth(literal), Some((true, _))))
     }
 }
 
@@ -392,7 +425,13 @@ struct Run<'p> {
 impl Problem {
     /// Decides the problem: contradictory, or open, naming each join whose
     /// choice is undecided once the problem is settled [DER-1].
-    #[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests decide a problem with no goal"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the derivation's tests decide a problem with no goal"
+        )
+    )]
     pub(crate) fn decide(&self) -> (Verdict, Work) {
         let (contradictory, mut work) = self.contradictory();
         if contradictory {
@@ -413,8 +452,16 @@ impl Problem {
         let mut run = self.run();
         let refuted = match run.root() {
             Err(_) => true,
-            Ok(root) if !self.rules.is_empty()
-                && root.points.iter().flatten().any(|point| self.holds_at(point)) => false,
+            Ok(root)
+                if !self.rules.is_empty()
+                    && root
+                        .points
+                        .iter()
+                        .flatten()
+                        .any(|point| self.holds_at(point)) =>
+            {
+                false
+            }
             Ok(mut root) => run.refuted(&mut root, level, 0).is_err(),
         };
         (refuted, run.work)
@@ -438,12 +485,17 @@ impl Problem {
     /// valuation survives those cases by induction on the trial level
     /// and witnesses only non-refutation.
     pub(super) fn holds_at(&self, point: &Point) -> bool {
-        self.given.iter().all(|given| point.holds(&given.literal) == Some(true))
-            && self.choices.iter().all(|choice| {
-                choice.alternatives.iter().any(|case| point.holds_all(case))
-            })
+        self.given
+            .iter()
+            .all(|given| point.holds(&given.literal) == Some(true))
+            && self
+                .choices
+                .iter()
+                .all(|choice| choice.alternatives.iter().any(|case| point.holds_all(case)))
             && self.rules.iter().all(|rule| {
-                rule.guards.iter().any(|guard| point.holds(guard) == Some(false))
+                rule.guards
+                    .iter()
+                    .any(|guard| point.holds(guard) == Some(false))
                     || point.holds_all(&rule.conclusions)
             })
             && point.clash(&self.atoms).is_none()
@@ -518,11 +570,13 @@ impl<'p> Run<'p> {
         let problem = self.problem;
         let mut reached = BTreeSet::new();
         // One of these is an open item whoever states it.
-        for given in problem
-            .given
-            .iter()
-            .filter(|given| given.reaches || matches!(given.literal.rel, Rel::Ne | Rel::Excluded(_) | Rel::Included(_)))
-        {
+        for given in problem.given.iter().filter(|given| {
+            given.reaches
+                || matches!(
+                    given.literal.rel,
+                    Rel::Ne | Rel::Excluded(_) | Rel::Included(_)
+                )
+        }) {
             reached.extend(given.literal.names());
         }
         for rule in problem.rules.iter().filter(|rule| rule.unconditional()) {
@@ -530,7 +584,11 @@ impl<'p> Run<'p> {
                 reached.extend(literal.names());
             }
         }
-        for choice in problem.choices.iter().filter(|choice| choice.join.is_none()) {
+        for choice in problem
+            .choices
+            .iter()
+            .filter(|choice| choice.join.is_none())
+        {
             for literal in choice.alternatives.iter().flatten() {
                 reached.extend(literal.names());
             }
@@ -544,12 +602,26 @@ impl<'p> Run<'p> {
             return Err(core);
         }
         let mut near = Point::default();
-        let points = self.points.then(|| held.point(&trail, &mut near).map(Rc::new).into_iter().collect::<Vec<_>>());
-        let near = points.iter().flatten().next_back().cloned().unwrap_or_else(|| Rc::new(near));
+        let points = self.points.then(|| {
+            held.point(&trail, &mut near)
+                .map(Rc::new)
+                .into_iter()
+                .collect::<Vec<_>>()
+        });
+        let near = points
+            .iter()
+            .flatten()
+            .next_back()
+            .cloned()
+            .unwrap_or_else(|| Rc::new(near));
         let mut root = Branch {
             held,
             known: Rc::new(Known {
-                own: problem.given.iter().map(|given| (given.literal.clone(), Tags::default())).collect(),
+                own: problem
+                    .given
+                    .iter()
+                    .map(|given| (given.literal.clone(), Tags::default()))
+                    .collect(),
                 below: None,
             }),
             decided: vec![false; problem.choices.len()],
@@ -585,7 +657,10 @@ impl<'p> Run<'p> {
         if let Some(closed) = &mut self.closed {
             closed.clone_from(&pairs);
         }
-        let open = pairs.into_iter().flat_map(|(left, right)| [left, right]).collect::<BTreeSet<_>>();
+        let open = pairs
+            .into_iter()
+            .flat_map(|(left, right)| [left, right])
+            .collect::<BTreeSet<_>>();
         let subscripts_of = |read: AtomId| match self.problem.atoms.get(read as usize) {
             Some(AtomKind::Read { base, subscripts }) => Some((*base, subscripts)),
             _ => None,
@@ -593,15 +668,28 @@ impl<'p> Run<'p> {
         let solved = root.held.solved();
         let at = |read: AtomId| {
             let (base, subscripts) = subscripts_of(read)?;
-            Some((base, subscripts.iter().map(|subscript| solved.substituted(subscript).0).collect::<Vec<_>>()))
+            Some((
+                base,
+                subscripts
+                    .iter()
+                    .map(|subscript| solved.substituted(subscript).0)
+                    .collect::<Vec<_>>(),
+            ))
         };
         // A read at the solved subscripts of one of a pair is one of a pair.
-        let places = open.iter().filter_map(|read| at(*read)).collect::<BTreeSet<_>>();
+        let places = open
+            .iter()
+            .filter_map(|read| at(*read))
+            .collect::<BTreeSet<_>>();
         let mut reached = BTreeSet::new();
         for read in 0..AtomId::try_from(self.problem.atoms.len()).unwrap_or(AtomId::MAX) {
             if at(read).is_some_and(|place| places.contains(&place)) {
                 reached.insert(read);
-                reached.extend(subscripts_of(read).into_iter().flat_map(|(_, subscripts)| subscripts.iter().flat_map(Lin::atoms)));
+                reached.extend(
+                    subscripts_of(read)
+                        .into_iter()
+                        .flat_map(|(_, subscripts)| subscripts.iter().flat_map(Lin::atoms)),
+                );
             }
         }
         root.reached.extend(reached);
@@ -609,9 +697,18 @@ impl<'p> Run<'p> {
 
     /// Whether the literals entail `literal` or, where `both`, its negation:
     /// which of the two, with the trials that rests on.
-    fn follows(&mut self, branch: &mut Branch<'p>, literal: &Literal, both: bool) -> Option<Answer> {
+    fn follows(
+        &mut self,
+        branch: &mut Branch<'p>,
+        literal: &Literal,
+        both: bool,
+    ) -> Option<Answer> {
         if let Some((holds, tags)) = branch.truth(literal) {
-            return Some(Answer { holds, tags, new: false });
+            return Some(Answer {
+                holds,
+                tags,
+                new: false,
+            });
         }
         // Only a domain atom among the literals that is it or its negation
         // over the solutions decides it.
@@ -630,13 +727,21 @@ impl<'p> Run<'p> {
             }
         }
         if entailed {
-            return Some(Answer { holds: true, tags: because, new: true });
+            return Some(Answer {
+                holds: true,
+                tags: because,
+                new: true,
+            });
         }
         if !both {
             return None;
         }
         let tags = branch.refutes(std::slice::from_ref(literal), &mut self.work)?;
-        Some(Answer { holds: false, tags, new: true })
+        Some(Answer {
+            holds: false,
+            tags,
+            new: true,
+        })
     }
 
     /// Settles the branch; `Err` with the trials a contradiction rests on.
@@ -728,7 +833,10 @@ impl<'p> Run<'p> {
             for (literal, next) in &conditions[number] {
                 #[cfg(test)]
                 super::super::state::conditions::counted::add(1);
-                let Some(known) = self.follows(branch, literal, false).filter(|known| known.holds) else {
+                let Some(known) = self
+                    .follows(branch, literal, false)
+                    .filter(|known| known.holds)
+                else {
                     continue;
                 };
                 let Some(next) = next else {
@@ -798,7 +906,11 @@ impl<'p> Run<'p> {
                         if let Some(known) = &answer {
                             let other = guard.complement();
                             if known.new {
-                                let literal = if known.holds { guard.clone() } else { other.clone() };
+                                let literal = if known.holds {
+                                    guard.clone()
+                                } else {
+                                    other.clone()
+                                };
                                 found.push((literal, known.tags.clone()));
                             }
                             asked.insert(other, Some((!known.holds, known.tags.clone())));
@@ -841,7 +953,10 @@ impl<'p> Run<'p> {
         for position in 0..self.joins.len() {
             let index = self.joins[position];
             let choice = &problem.choices[index];
-            if branch.is_near(choice) && !branch.decided[index] && self.settle_choice(branch, index, choice, true)? {
+            if branch.is_near(choice)
+                && !branch.decided[index]
+                && self.settle_choice(branch, index, choice, true)?
+            {
                 self.work.decided_by_probes += 1;
                 return Ok(true);
             }
@@ -862,14 +977,23 @@ impl<'p> Run<'p> {
             if self.follow && self.has_open_end(branch) {
                 return Ok(());
             }
-            trying = if self.try_items(branch, trying, depth)? { 1 } else { trying + 1 };
+            trying = if self.try_items(branch, trying, depth)? {
+                1
+            } else {
+                trying + 1
+            };
         }
         Ok(())
     }
 
     /// Tries the cases of each item open in the branch at `level - 1`, and
     /// adds each case that is the last one left; whether it added any.
-    fn try_items(&mut self, branch: &mut Branch<'p>, level: u8, depth: usize) -> Result<bool, Tags> {
+    fn try_items(
+        &mut self,
+        branch: &mut Branch<'p>,
+        level: u8,
+        depth: usize,
+    ) -> Result<bool, Tags> {
         let trial = Tags::single(depth);
         let mut changed = false;
         for item in self.items(branch, false) {
@@ -898,7 +1022,11 @@ impl<'p> Run<'p> {
                     .and_then(|()| self.refuted(&mut child, level - 1, depth + 1));
                 // A point of more literals is one of these.
                 for point in child.points.iter().flatten() {
-                    if branch.points.as_ref().is_some_and(|points| points.len() < KEPT) {
+                    if branch
+                        .points
+                        .as_ref()
+                        .is_some_and(|points| points.len() < KEPT)
+                    {
                         branch.keep(Rc::clone(point));
                     }
                 }
@@ -948,7 +1076,11 @@ impl<'p> Run<'p> {
                 }
                 self.work.trials += 1;
                 let mut child = at.child();
-                if child.add(case, &none, &mut self.work).and_then(|()| self.settle(&mut child)).is_ok() {
+                if child
+                    .add(case, &none, &mut self.work)
+                    .and_then(|()| self.settle(&mut child))
+                    .is_ok()
+                {
                     at.become_child(child);
                     continue 'items;
                 }
@@ -959,11 +1091,12 @@ impl<'p> Run<'p> {
 
     /// Whether no case of the item holds, or closed items are tried too.
     fn open(&self, branch: &Branch<'p>, item: &Item) -> bool {
-        self.closed.is_some() || match item.source {
-            Source::Choice(index) => !branch.decided[index],
-            Source::Rule(index) => !branch.closed[index],
-            Source::Literals => !item.cases.iter().any(|case| branch.holds(case)),
-        }
+        self.closed.is_some()
+            || match item.source {
+                Source::Choice(index) => !branch.decided[index],
+                Source::Rule(index) => !branch.closed[index],
+                Source::Literals => !item.cases.iter().any(|case| branch.holds(case)),
+            }
     }
 
     /// The items open in the branch, or the first alone.
@@ -1015,7 +1148,9 @@ impl<'p> Run<'p> {
                 source: Source::Literals,
                 cases: set
                     .iter()
-                    .map(|member| vec![Literal::equal(&literal.lin, &Lin::constant(member.clone()))])
+                    .map(|member| {
+                        vec![Literal::equal(&literal.lin, &Lin::constant(member.clone()))]
+                    })
                     .collect(),
                 tags: tags.clone(),
             };
@@ -1031,8 +1166,19 @@ impl<'p> Run<'p> {
                 && (!branch.closed[index] || self.closed.is_some())
                 && !rule.guards.is_empty()
             {
-                let mut cases = vec![rule.guards.iter().chain(&rule.conclusions).cloned().collect::<Vec<_>>()];
-                cases.extend(rule.guards.iter().flat_map(Literal::negation).map(|failed| vec![failed]));
+                let mut cases = vec![
+                    rule.guards
+                        .iter()
+                        .chain(&rule.conclusions)
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                ];
+                cases.extend(
+                    rule.guards
+                        .iter()
+                        .flat_map(Literal::negation)
+                        .map(|failed| vec![failed]),
+                );
                 items.push(Item {
                     source: Source::Rule(index),
                     cases,
@@ -1059,8 +1205,17 @@ impl<'p> Run<'p> {
     /// positions where their subscripts do not agree at every solution. That
     /// they agree at the others rests on the solutions' trials.
     fn pair(&self, branch: &Branch<'p>, left: AtomId, right: AtomId) -> Option<Item> {
-        let (AtomKind::Read { subscripts: left, .. }, AtomKind::Read { subscripts: right, .. }) =
-            (self.problem.atoms.get(left as usize)?, self.problem.atoms.get(right as usize)?)
+        let (
+            AtomKind::Read {
+                subscripts: left, ..
+            },
+            AtomKind::Read {
+                subscripts: right, ..
+            },
+        ) = (
+            self.problem.atoms.get(left as usize)?,
+            self.problem.atoms.get(right as usize)?,
+        )
         else {
             return None;
         };
@@ -1093,7 +1248,10 @@ impl<'p> Run<'p> {
             let AtomKind::Read { base, subscripts } = kind else {
                 continue;
             };
-            let reduced = subscripts.iter().map(|subscript| solved.substituted(subscript).0).collect::<Vec<_>>();
+            let reduced = subscripts
+                .iter()
+                .map(|subscript| solved.substituted(subscript).0)
+                .collect::<Vec<_>>();
             by_base
                 .entry(*base)
                 .or_default()
@@ -1105,7 +1263,10 @@ impl<'p> Run<'p> {
             classes.sort_by_key(|(_, read)| *read);
             classes
         };
-        by_base.into_iter().map(|(base, classes)| (base, in_order(classes))).collect()
+        by_base
+            .into_iter()
+            .map(|(base, classes)| (base, in_order(classes)))
+            .collect()
     }
 
     /// Pairs among those of [`Self::open_pairs`] that name each read one of
@@ -1120,7 +1281,10 @@ impl<'p> Run<'p> {
             for (tuple, read) in classes {
                 let parts = tuple
                     .iter()
-                    .map(|subscript| Lin { terms: subscript.terms.clone(), constant: Num::default() })
+                    .map(|subscript| Lin {
+                        terms: subscript.terms.clone(),
+                        constant: Num::default(),
+                    })
                     .collect();
                 groups.entry(parts).or_default().push((tuple, read));
             }
@@ -1194,9 +1358,12 @@ impl Separated {
             .map(|exclusion| exclusion.solved.up_to_sign());
         // A bound `e <= 0` is the strict comparison `e - 1 < 0`, whose sides
         // differ by `e - 1`.
-        let strict = held
-            .bounds()
-            .map(|bound| held.solved().substituted(&bound.plus_constant(&Num::from(-1_i128))).0.up_to_sign());
+        let strict = held.bounds().map(|bound| {
+            held.solved()
+                .substituted(&bound.plus_constant(&Num::from(-1_i128)))
+                .0
+                .up_to_sign()
+        });
         Self(unequal.chain(strict).collect())
     }
 
@@ -1209,7 +1376,8 @@ impl Separated {
         left.len() == right.len()
             && !left.iter().zip(right).any(|(left, right)| {
                 let difference = left.minus(right);
-                left != right && (difference.is_constant() || self.0.contains(&difference.up_to_sign()))
+                left != right
+                    && (difference.is_constant() || self.0.contains(&difference.up_to_sign()))
             })
     }
 }

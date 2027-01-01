@@ -5,10 +5,12 @@ use std::collections::BTreeMap;
 use super::entry_records::remember_meanings;
 use super::{
     Acceptance, BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind,
-    CompilationStage, CompilerLimits, MODULE_VERDICTS, ModuleCheck, content_digest,
-    decode_outcome, finish_syntax, interface_record, module_name, segment_syntax,
+    CompilationStage, CompilerLimits, MODULE_VERDICTS, ModuleCheck, content_digest, decode_outcome,
+    finish_syntax, interface_record, module_name, segment_syntax,
 };
-use crate::{CanonicalSyntaxUnit, ModuleGraph, SourceBundle, SourceId, SourceInput, SyntaxCoordinate};
+use crate::{
+    CanonicalSyntaxUnit, ModuleGraph, SourceBundle, SourceId, SourceInput, SyntaxCoordinate,
+};
 
 /// A complete accepted cache input certifies syntax without running any
 /// dependency revalidation, which may resolve or check changed interfaces.

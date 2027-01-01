@@ -377,10 +377,12 @@ def readBetween (name : String) : String := program
     "    set q = &o;", "    if m == 2_u64 {", "      let t = 4_u64;", "      set p = &t;", "    }",
     s!"    invariant held: {name}^ <= 9_u64;", "  }", "  let e = m;"]
 
-def shown := shownOf DeclaredPlaces.params (readBetween "q")
+-- What takes `Unit` here is computed only by the checks below. Every file that
+-- imports this one would compute a plain value again as it loads.
+def shown (_ : Unit) := shownOf DeclaredPlaces.params (readBetween "q")
 
 /-- The same with the invariant on the reference to the inner block's `t`. -/
-def shownWrong := shownOf DeclaredPlaces.params (readBetween "p")
+def shownWrong (_ : Unit) := shownOf DeclaredPlaces.params (readBetween "p")
 
 def all (steps : List (Except String (List Shown))) : List Shown :=
   steps.flatMap fun
@@ -393,19 +395,19 @@ def errors (steps : List (Except String (List Shown))) : List String :=
     | .error e => some e
 
 -- Each step can be checked, and each place that reads a clause is reached.
-#guard errors shown == []
-#guard (all shown).map (·.text) == ["bump [0] 0, entry", "main [7] 0, return of bump", "main [7] 0, invariant before",
+#guard errors (shown ()) == []
+#guard (all (shown ())).map (·.text) == ["bump [0] 0, entry", "main [7] 0, return of bump", "main [7] 0, invariant before",
   "main [7] 2, the header entered", "main [7] 2, the header gone round to", "main [7] 2, the header gone round to",
   "main [9] 0, invariant held"]
 -- Everywhere a clause reads through a reference, the hypotheses hold of the
 -- arrival, and so does every conclusion.
-#guard (all shown).all fun s => s.through && s.covered && s.holds.all id
+#guard (all (shown ())).all fun s => s.through && s.covered && s.holds.all id
 -- No conclusion holds of a wrong arrival.
-#guard (all shown).all fun s => s.wrong.all (!·)
+#guard (all (shown ())).all fun s => s.wrong.all (!·)
 -- With the invariant on the ended reference, its relation is formed as before
 -- and the rest fails there, and only there.
-#guard errors shownWrong == []
-#guard (all shownWrong).filterMap (fun s => if s.holds.all id then none else some (s.text, s.holds)) ==
+#guard errors (shownWrong ()) == []
+#guard (all (shownWrong ())).filterMap (fun s => if s.holds.all id then none else some (s.text, s.holds)) ==
   [("main [9] 0, invariant held", [true, false, false])]
 
 /-! ## A joined reference, and one the loop leaves alone
@@ -430,27 +432,27 @@ def aroundLoops : String := program ""
     "      set r = &m;", "    }", "    for (", "      j in 0_u64..2_u64,", "      invariant inner: p^ <= 9_u64", "    ) {",
     "      let t = p^;", "    }", "    invariant body: r^ <= 9_u64;", "    set k = 3_u64;", "  }", "  let e = m;"]
 
-def afterTaken := shownOf DeclaredPlaces.params (afterArm true)
-def afterOther := shownOf DeclaredPlaces.params (afterArm false)
-def shownAround := shownOf DeclaredPlaces.params aroundLoops
+def afterTaken (_ : Unit) := shownOf DeclaredPlaces.params (afterArm true)
+def afterOther (_ : Unit) := shownOf DeclaredPlaces.params (afterArm false)
+def shownAround (_ : Unit) := shownOf DeclaredPlaces.params aroundLoops
 
 /-- The places of a run where a clause reads through a reference: the return of
 `four` has no clause. -/
 def readings (steps : List (Except String (List Shown))) : List Shown := (all steps).filter (·.through)
 
-#guard errors afterTaken == [] && errors afterOther == [] && errors shownAround == []
+#guard errors (afterTaken ()) == [] && errors (afterOther ()) == [] && errors (shownAround ()) == []
 -- The joined version is what is read at the loop after either arm, entered and
 -- gone round to, and in the other program at the end of the body and on the way
 -- round to the outer header.
-#guard [afterTaken, afterOther].all fun steps =>
+#guard [afterTaken (), afterOther ()].all fun steps =>
   (readings steps).map (fun s => (s.text.endsWith "the header entered", s.joined)) ==
     [(true, true), (false, true), (false, true)]
-#guard (all shownAround).any fun s => s.joined && s.text.endsWith "invariant body"
-#guard (all shownAround).any fun s => s.joined && s.text.endsWith "the header gone round to"
+#guard (all (shownAround ())).any fun s => s.joined && s.text.endsWith "invariant body"
+#guard (all (shownAround ())).any fun s => s.joined && s.text.endsWith "the header gone round to"
 -- `p`, which the inner loop reads, is no join's at its header.
-#guard (all shownAround).any fun s => !s.joined && s.text.endsWith "the header gone round to"
+#guard (all (shownAround ())).any fun s => !s.joined && s.text.endsWith "the header gone round to"
 -- Every conclusion holds at each of these arrivals, and none at a wrong one.
-#guard (readings afterTaken ++ readings afterOther ++ all shownAround).all fun s => s.through && s.covered && s.holds.all id
-#guard (readings afterTaken ++ readings afterOther ++ all shownAround).all fun s => s.wrong.all (!·)
+#guard (readings (afterTaken ()) ++ readings (afterOther ()) ++ all (shownAround ())).all fun s => s.through && s.covered && s.holds.all id
+#guard (readings (afterTaken ()) ++ readings (afterOther ()) ++ all (shownAround ())).all fun s => s.wrong.all (!·)
 
 end ClauseReadInstances

@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.CallProjection
 public import Whitefoot.OwnProofs.CallReplay
 public import Whitefoot.OwnProofs.EventSelections
+public import Whitefoot.OwnProofs.EventStores
 
 /-!
 # What an event uses after it emptied a place (part L4)

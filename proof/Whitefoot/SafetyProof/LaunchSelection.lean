@@ -70,6 +70,46 @@ structure Selected (root : Root) (ts : List Place) (support : RefSupport)
   recorded : lastBind t root = some (i, ts, support)
   valid : refValid t root = true
 
+/-- Check a proposed justification at the current access. The root and
+index come from the original binding, independently of the proposed record.
+The history must include the events up to this access. -/
+def useAt (t : History) (root : Root) (i : Nat) (v : Held) (candidate : Root) (index : Nat) : Bool :=
+  match v.targets with
+  | none => false
+  | some ts => decide (candidate = root ∧ index = i ∧ lastBind t root = some (i, ts, v.support)) &&
+      refValid t root
+
+theorem useAt_iff {t : History} {root candidate : Root} {i index : Nat} {v : Held} {ts : List Place}
+    (targets : v.targets = some ts) :
+    useAt t root i v candidate index = true ↔
+      candidate = root ∧ index = i ∧ Selected root ts v.support i t := by
+  simp only [useAt, targets, Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨fun ⟨⟨r, n, bind⟩, ok⟩ => ⟨r, n, bind, ok⟩,
+    fun ⟨r, n, sel⟩ => ⟨⟨r, n, sel.recorded⟩, sel.valid⟩⟩
+
+def throughWrite (prior : History) (s o : StrandId) (src dst : Root) : History :=
+  Creation.appendEvents prior s o
+    [.access {kind := .read, place := ⟨src, []⟩}, .access {kind := .write, place := ⟨dst, []⟩}]
+
+def sentHistory (prior : History) (s o : StrandId) (src dst : Root) (v : Held) : History :=
+  let write : Access := {kind := .write, place := ⟨dst, []⟩}
+  Creation.appendEvents prior s o
+    (.access {kind := .read, place := ⟨src, []⟩} ::
+      (RowEvent.ofWrite write write.place v).map RowEvent.toEvKind)
+
+/-- A transfer changes the holder of the live selection. Check the old
+record through the write, and require the very next event to supply the
+outer record used at the later read. -/
+def handBackUse (prior current : History) (s o : StrandId) (src dst : Root)
+    (i : Nat) (v : Held) (candidate : Root) (index : Nat) : Bool :=
+  let through := throughWrite prior s o src dst
+  let sent := sentHistory prior s o src dst v
+  decide (current.extract 0 sent.size = sent) &&
+    useAt prior src i v src i && useAt through src i v src i &&
+    useAt current dst through.size v candidate index
+
+#print axioms useAt_iff
+
 theorem formed (t : History) (e : Event) {root : Root} {ts : List Place} {support : RefSupport}
     (bind : e.kind = .refBind root ts support) :
     Selected root ts support t.size (t.push e) := by
@@ -168,6 +208,67 @@ theorem Trail.selection {h : Holder R.BodyTy} {root : Root} {ts : List Place} {v
   | incoming edge _ ih =>
     obtain ⟨old, atEdge, name, valid, retains⟩ := edge _ mem ok
     exact ih old atEdge name retains valid atEdge
+
+/-- The part of an existing selection's history between two cuts.
+Each event is checked against the edits for this holder at its own index. -/
+inductive Segment (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
+    (env : Env) (ms : Nat → Machine SourcePt) (j : Nat) (root : Root)
+    (ts : List Place) (support : RefSupport) (start : History) :
+    History → Prop where
+  | here : Segment w src code env ms j root ts support start start
+  | more {t : History} {e : Event} {c : Ctx R.BodyTy} {a b : AState R.BodyTy}
+      {tests} {h : Holder R.BodyTy}
+      (prev : Segment w src code env ms j root ts support start t)
+      (steps : RowEditEvents.Steps c a b tests)
+      (ok : h.invalid = none) (mem : h ∈ b.holders)
+      (action : ActionMatches w src code env ms j t.size e c a b h tests root ts support) :
+      Segment w src code env ms j root ts support start (t.push e)
+
+theorem Segment.keep {start stop : History} {root : Root} {ts : List Place}
+    {support : RefSupport} {i : Nat}
+    (seg : Segment w src code env ms j root ts support start stop)
+    (initial : Selected root ts support i start) : Selected root ts support i stop := by
+  induction seg with
+  | here => exact initial
+  | more _ steps ok mem action ih => exact (ih.advance steps ok mem action).2
+
+private theorem sentRecord {prior : History} {s o : StrandId} {srcRoot dst : Root}
+    {ts : List Place} {v : Held} (targets : v.targets = some ts) :
+    Selected dst ts v.support (throughWrite prior s o srcRoot dst).size
+      (sentHistory prior s o srcRoot dst v) := by
+  have eq : sentHistory prior s o srcRoot dst v =
+      (throughWrite prior s o srcRoot dst).push ⟨s, .refBind dst ts v.support, o, false⟩ := by
+    simp [sentHistory, throughWrite, RowEvent.ofWrite, targets, RowEvent.toEvKind,
+      Creation.append_cons]
+  rw [eq]
+  exact formed _ _ rfl
+
+/-- Keep the formation witness from the inner segment. A later scope end
+may invalidate the inner holder without touching the outer selection. -/
+theorem Trail.handBack {h : Holder R.BodyTy} {srcRoot dst : Root} {ts : List Place}
+    {v : Held} {i bound : Nat} {prior current : History} {a : AState R.BodyTy}
+    {s o : StrandId}
+    (path : Trail w src code env ms j srcRoot ts v i bound h prior a)
+    (ok : h.invalid = none) (mem : h ∈ a.holders)
+    (targets : v.targets = some ts)
+    (transfer : Segment w src code env ms j srcRoot ts v.support prior
+      (throughWrite prior s o srcRoot dst))
+    (sent : let t := sentHistory prior s o srcRoot dst v
+            current.extract 0 t.size = t)
+    (later : Segment w src code env ms j dst ts v.support
+      (sentHistory prior s o srcRoot dst v) current) :
+    (∃ first state, BindingSource w src code env ms bound srcRoot v ts i first state) ∧
+    (∀ candidate index, handBackUse prior current s o srcRoot dst i v candidate index = true ↔
+      candidate = dst ∧ index = (throughWrite prior s o srcRoot dst).size) := by
+  obtain ⟨inner, origin⟩ := path.selection ok mem
+  have kept := transfer.keep inner
+  have outer := later.keep (sentRecord targets)
+  refine ⟨origin, fun candidate index => ?_⟩
+  simp only [handBackUse, Bool.and_eq_true, decide_eq_true_eq, useAt_iff targets]
+  exact ⟨fun test => ⟨test.2.1, test.2.2.1⟩, fun same =>
+    ⟨⟨⟨sent, trivial, trivial, inner⟩, trivial, trivial, kept⟩, same.1, same.2, outer⟩⟩
+
+#print axioms Trail.handBack
 
 #print axioms prepared
 #print axioms postBounds

@@ -8,7 +8,9 @@ use std::path::PathBuf;
 
 use super::{CompilationFailureKind, CompilerLimits, check};
 use crate::diagnostic_repairs::redundant::{RedundantWords, redundant_fix};
-use crate::driver::redundant_deletion::{Carried, Judgment, Span, apply, delete_redundant, judgment};
+use crate::driver::redundant_deletion::{
+    Carried, Judgment, Span, apply, delete_redundant, judgment,
+};
 use crate::driver::{
     CompilationFailure, RedundantDeletion, canonical_syntax, delete_redundant_in_program,
     delete_redundant_sources,
@@ -59,7 +61,8 @@ pub(super) fn span_of(view: &SyntaxView<'_>, path: &NodePath) -> Span {
 /// Every node of the source `source` of `inputs`: its production, extent
 /// and bytes, parents first.
 fn syntax_nodes(inputs: &[SourceInput<'_>], source: usize) -> Vec<(Production, Span, Vec<u8>)> {
-    let bundle = SourceBundle::with_limits(&inputs[source..=source], limits().source).expect("a bundle");
+    let bundle =
+        SourceBundle::with_limits(&inputs[source..=source], limits().source).expect("a bundle");
     let unit = canonical_syntax(&bundle, limits(), false).expect("canonical syntax");
     let view = SyntaxView::new(&unit).expect("a view");
     let mut stack: Vec<NodeId> = vec![view.root()];
@@ -70,7 +73,10 @@ fn syntax_nodes(inputs: &[SourceInput<'_>], source: usize) -> Vec<(Production, S
         let Ok(coordinate) = view.coordinate(node) else {
             continue;
         };
-        let (start, end) = (coordinate.start().value() as usize, coordinate.end().value() as usize);
+        let (start, end) = (
+            coordinate.start().value() as usize,
+            coordinate.end().value() as usize,
+        );
         found.push((
             view.production(node).expect("a production"),
             Span { source, start, end },
@@ -99,7 +105,12 @@ fn node_at(inputs: &[SourceInput<'_>], source: usize, text: &str, production: Pr
 /// The repair that deletes the test whose condition or link is at `site`,
 /// keeping `keep`'s branch, with the statements the kernel's structure of
 /// its function says the deletion leaves unreachable.
-fn test_repair(inputs: &[SourceInput<'_>], check: Check<'_>, site: Span, keep: bool) -> Repair<Span> {
+fn test_repair(
+    inputs: &[SourceInput<'_>],
+    check: Check<'_>,
+    site: Span,
+    keep: bool,
+) -> Repair<Span> {
     let states = Recording::keeping_all();
     let _ = check(inputs);
     let (_, kept) = states.finish();
@@ -124,8 +135,14 @@ fn test_repair(inputs: &[SourceInput<'_>], check: Check<'_>, site: Span, keep: b
                     .map(|path| span_of(&view, path))
                     .collect(),
                 one_a_round: !form.function.waiting.context_awaits.is_empty(),
-                changes: redundancy::changes(&mut state, &form.form, &form.function, &condition, keep)
-                    .expect("the released types are declared"),
+                changes: redundancy::changes(
+                    &mut state,
+                    &form.form,
+                    &form.function,
+                    &condition,
+                    keep,
+                )
+                .expect("the released types are declared"),
             };
         }
     }
@@ -151,8 +168,11 @@ fn one(name: &str, bytes: &[u8]) -> RedundantDeletion {
 }
 
 fn case(id: &str) -> Vec<u8> {
-    std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/cases/{id}.wf")))
-        .unwrap_or_else(|_| panic!("{id} reads"))
+    std::fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../tests/conformance/cases/{id}.wf")),
+    )
+    .unwrap_or_else(|_| panic!("{id} reads"))
 }
 
 fn text(bytes: &[u8]) -> &str {
@@ -174,7 +194,8 @@ fn unreachable_at(outcome: &RedundantDeletion) -> Option<String> {
 }
 
 const ALIASES: &str = "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\n";
-const MAIN: &str = "\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n";
+const MAIN: &str =
+    "\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n";
 
 fn with_main(items: &str) -> String {
     format!("{ALIASES}{items}{MAIN}")
@@ -184,9 +205,16 @@ fn with_main(items: &str) -> String {
 /// statement in one round, and the result is accepted.
 #[test]
 fn a_refuted_test_is_deleted_whole() {
-    let outcome = one("op5-neg-redundant-refuted.wf", &case("op5-neg-redundant-refuted"));
+    let outcome = one(
+        "op5-neg-redundant-refuted.wf",
+        &case("op5-neg-redundant-refuted"),
+    );
     assert_eq!(outcome.rounds, 1);
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     assert_eq!(
         text(&outcome.sources[0]),
         "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn choose(x: u64) -> r: u64 pure contract {\n  requires 8_u64 <= x;\n} {\n  doc \"The requirement refutes the condition.\";\n  return x;\n}\n\nfn main() -> status: ExitStatus pure {\n  doc \"The checker judges every body.\";\n  return exit_status(code: 0_u8);\n}\n"
@@ -199,9 +227,16 @@ fn a_refuted_test_is_deleted_whole() {
 /// invariant ends with `;`.
 #[test]
 fn a_redundant_certificate_is_deleted() {
-    let outcome = one("prf1-neg-redundant-use-block.wf", &case("prf1-neg-redundant-use-block"));
+    let outcome = one(
+        "prf1-neg-redundant-use-block.wf",
+        &case("prf1-neg-redundant-use-block"),
+    );
     assert_eq!(outcome.rounds, 1);
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     assert_eq!(
         text(&outcome.sources[0]),
         "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn retain(value: u64, limit: u64) -> result: unit pure contract {\n  requires value <= limit;\n} {\n  invariant upper_bound: value <= limit;\n  return unit;\n}\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n"
@@ -214,10 +249,26 @@ fn a_redundant_certificate_is_deleted() {
 #[test]
 fn the_certificates_the_ready_lines_delete_are_deleted() {
     for (original, deleted, invariant) in [
-        ("ent5-neg-header-frozen-flat", "ent5-pos-header-frozen-flat", "invariant third:"),
-        ("ent5-neg-header-frozen-nested", "ent5-pos-header-frozen-nested", "invariant third:"),
-        ("ent5-neg-header-frozen-nested-release", "ent5-pos-header-frozen-nested-release", "invariant third:"),
-        ("ent5-pos-header-real-boundary", "ent5-pos-header-real-boundary", "invariant third:"),
+        (
+            "ent5-neg-header-frozen-flat",
+            "ent5-pos-header-frozen-flat",
+            "invariant third:",
+        ),
+        (
+            "ent5-neg-header-frozen-nested",
+            "ent5-pos-header-frozen-nested",
+            "invariant third:",
+        ),
+        (
+            "ent5-neg-header-frozen-nested-release",
+            "ent5-pos-header-frozen-nested-release",
+            "invariant third:",
+        ),
+        (
+            "ent5-pos-header-real-boundary",
+            "ent5-pos-header-real-boundary",
+            "invariant third:",
+        ),
     ] {
         let bytes = case(original);
         let inputs = [SourceInput::new("case.wf", &bytes)];
@@ -231,15 +282,16 @@ fn the_certificates_the_ready_lines_delete_are_deleted() {
         .expect("the deletion applies");
         assert!(applied.unreachable.is_empty() && applied.undeleted.is_empty());
         let written = applied.sources;
-        let ready = std::fs::read(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join(format!("../tests/conformance/cases/{deleted}-certificate-deleted.wf")),
-        )
+        let ready = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../tests/conformance/cases/{deleted}-certificate-deleted.wf"
+        )))
         .expect("the case without the certificate reads");
         // That case rewrote `doc` lines and nothing else of
         // the original but the certificate: each takes back the original's
         // `doc` line in the same order.
-        let mut original_docs = text(&bytes).lines().filter(|line| line.trim_start().starts_with("doc "));
+        let mut original_docs = text(&bytes)
+            .lines()
+            .filter(|line| line.trim_start().starts_with("doc "));
         let expected = text(&ready)
             .lines()
             .map(|line| {
@@ -261,18 +313,32 @@ fn the_certificates_the_ready_lines_delete_are_deleted() {
 #[test]
 fn a_kept_return_leaves_its_continuation_listed() {
     // Decided conditions.
-    let outcome = one("op5-neg-redundant-proved.wf", &case("op5-neg-redundant-proved"));
+    let outcome = one(
+        "op5-neg-redundant-proved.wf",
+        &case("op5-neg-redundant-proved"),
+    );
     assert_eq!(outcome.rounds, 1);
     assert_eq!(unreachable_at(&outcome), Some("return 0_u64;".to_owned()));
-    assert_eq!(outcome.unreachable, vec!["op5-neg-redundant-proved.wf: return 0_u64;".to_owned()]);
+    assert_eq!(
+        outcome.unreachable,
+        vec!["op5-neg-redundant-proved.wf: return 0_u64;".to_owned()]
+    );
     assert_eq!(
         text(&outcome.sources[0]),
         "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  doc \"The requirement proves the condition.\";\n  return x;\n  return 0_u64;\n}\n\nfn main() -> status: ExitStatus pure {\n  doc \"The checker judges every body.\";\n  return exit_status(code: 0_u8);\n}\n"
     );
     // Accepted sources; the deletion their ledger lines name.
     for (id, condition, kept) in [
-        ("op5-pos-redundant-explicit-use-needed", "if abc <= capabc {", "    return 1_u64;\n"),
-        ("op5-pos-redundant-comparison-transport", "if m <= n {", "    return 1_u64;\n"),
+        (
+            "op5-pos-redundant-explicit-use-needed",
+            "if abc <= capabc {",
+            "    return 1_u64;\n",
+        ),
+        (
+            "op5-pos-redundant-comparison-transport",
+            "if m <= n {",
+            "    return 1_u64;\n",
+        ),
     ] {
         let bytes = case(id);
         let inputs = [SourceInput::new("case.wf", &bytes)];
@@ -288,12 +354,26 @@ fn a_kept_return_leaves_its_continuation_listed() {
         })
         .expect("the request runs");
         assert_eq!(outcome.rounds, 1, "{id}");
-        assert!(unreachable_at(&outcome).is_some_and(|at| at.starts_with("return ")), "{id}");
-        assert_eq!(outcome.unreachable.len(), 1, "{id}: {:?}", outcome.unreachable);
+        assert!(
+            unreachable_at(&outcome).is_some_and(|at| at.starts_with("return ")),
+            "{id}"
+        );
+        assert_eq!(
+            outcome.unreachable.len(),
+            1,
+            "{id}: {:?}",
+            outcome.unreachable
+        );
         let original = text(&bytes);
         let test_start = original.find(&format!("  {condition}")).expect("the test");
-        let test_end = test_start + original[test_start..].find("\n  }\n").expect("its end") + "\n  }\n".len();
-        let expected = format!("{}{}{}", &original[..test_start], kept.replacen("    ", "  ", 1), &original[test_end..]);
+        let test_end =
+            test_start + original[test_start..].find("\n  }\n").expect("its end") + "\n  }\n".len();
+        let expected = format!(
+            "{}{}{}",
+            &original[..test_start],
+            kept.replacen("    ", "  ", 1),
+            &original[test_end..]
+        );
         assert_eq!(text(&outcome.sources[0]), expected, "{id}");
     }
 }
@@ -307,20 +387,32 @@ fn a_decided_later_link_is_deleted_from_its_chain() {
     );
     let outcome = one("held.wf", held.as_bytes());
     assert_eq!(outcome.rounds, 1);
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     assert_eq!(
         text(&outcome.sources[0]),
-        with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else {\n    return 2_u64;\n  }\n}\n")
+        with_main(
+            "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else {\n    return 2_u64;\n  }\n}\n"
+        )
     );
     let refuted = with_main(
         "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else if x >= 9_u64 {\n    return 2_u64;\n  } else {\n    return 3_u64;\n  }\n}\n",
     );
     let outcome = one("refuted.wf", refuted.as_bytes());
     assert_eq!(outcome.rounds, 1);
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     assert_eq!(
         text(&outcome.sources[0]),
-        with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else {\n    return 3_u64;\n  }\n}\n")
+        with_main(
+            "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else {\n    return 3_u64;\n  }\n}\n"
+        )
     );
 }
 
@@ -335,20 +427,32 @@ fn a_decided_later_link_of_a_value_chain_is_deleted_from_its_chain() {
     );
     let outcome = one("held.wf", held.as_bytes());
     assert_eq!(outcome.rounds, 1);
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     assert_eq!(
         text(&outcome.sources[0]),
-        with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 2_u64 {\n    give 1_u64;\n  } else {\n    if x == 3_u64 {\n      return 7_u64;\n    }\n    give 2_u64;\n  }\n  return selected;\n}\n")
+        with_main(
+            "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 2_u64 {\n    give 1_u64;\n  } else {\n    if x == 3_u64 {\n      return 7_u64;\n    }\n    give 2_u64;\n  }\n  return selected;\n}\n"
+        )
     );
     let refuted = with_main(
         "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 2_u64 {\n    give 1_u64;\n  } else if x >= 9_u64 {\n    if x == 3_u64 {\n      return 7_u64;\n    }\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n",
     );
     let outcome = one("refuted.wf", refuted.as_bytes());
     assert_eq!(outcome.rounds, 1);
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     assert_eq!(
         text(&outcome.sources[0]),
-        with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 2_u64 {\n    give 1_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n")
+        with_main(
+            "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 2_u64 {\n    give 1_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n"
+        )
     );
 }
 
@@ -362,7 +466,10 @@ fn a_returning_later_link_of_a_value_chain_lists_the_statement_after_its_let() {
     );
     let outcome = one("chain.wf", source.as_bytes());
     assert_eq!(outcome.rounds, 1);
-    assert_eq!(outcome.unreachable, vec!["chain.wf: return selected;".to_owned()]);
+    assert_eq!(
+        outcome.unreachable,
+        vec!["chain.wf: return selected;".to_owned()]
+    );
 }
 
 /// [DIAG-3, OP-5, GIVE-1] a decided value `if`: the kept branch's
@@ -375,24 +482,36 @@ fn a_decided_value_if_binds_its_delivery() {
     );
     let outcome = one("value.wf", source.as_bytes());
     assert_eq!(outcome.rounds, 1);
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     assert_eq!(
         text(&outcome.sources[0]),
-        with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x != 0_u64;\n} {\n  let kept = x;\n  let selected = kept;\n  return selected;\n}\n")
+        with_main(
+            "fn choose(x: u64) -> r: u64 pure contract {\n  requires x != 0_u64;\n} {\n  let kept = x;\n  let selected = kept;\n  return selected;\n}\n"
+        )
     );
 }
 
 /// A module program written to a scratch directory, with its graph.
-fn module_program(name: &str, files: &[(&str, &str)]) -> (crate::ModuleGraph, Vec<crate::ModuleSourceFile>) {
-    let root = std::env::temp_dir().join(format!("wf-redundant-deletion-{}-{name}", std::process::id()));
+fn module_program(
+    name: &str,
+    files: &[(&str, &str)],
+) -> (crate::ModuleGraph, Vec<crate::ModuleSourceFile>) {
+    let root = std::env::temp_dir().join(format!(
+        "wf-redundant-deletion-{}-{name}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     for (path, bytes) in files {
         let path = root.join(path);
         std::fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
         std::fs::write(&path, bytes).expect("a file");
     }
-    let graph = crate::form_module_program_graph(&root.join("modules.wfg"), limits()).expect("a graph");
-    let sources = crate::discover_module_sources(&root, &graph).expect("the sources");
+    let (graph, sources) =
+        crate::read_module_program(&root.join("modules.wfg"), limits()).expect("a module program");
     let _ = std::fs::remove_dir_all(&root);
     (graph, sources)
 }
@@ -405,22 +524,50 @@ fn an_unexhibited_entry_goes_from_both_rows() {
     let (graph, sources) = module_program(
         "unexhibited",
         &[
-            ("modules.wfg", "pkg::others: [];\npkg::pairs: [];\npkg: [pkg::others, pkg::pairs, std::process];\n\nentry main = pkg::main;\n"),
-            ("module.wfm", "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n"),
-            ("main.wf", "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n"),
-            ("others/module.wfm", "public struct Pair {\n  public readonly first: u64;\n  public readonly second: u64;\n}\n\npublic fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) doc \"The distance from one pair's first to the other's second.\";\n"),
-            ("others/others.wf", "fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) {\n  let a = p^.first;\n  let b = q^.second;\n  let d = b +wrap a;\n  return d;\n}\n"),
-            ("pairs/module.wfm", "public struct Pair {\n  public readonly first: u64;\n  public readonly second: u64;\n}\n\npublic fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) doc \"The distance from first to second.\";\n"),
-            ("pairs/pairs.wf", "fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) {\n  let a = p^.first;\n  let b = p^.second;\n  let d = b +wrap a;\n  return d;\n}\n"),
+            (
+                "modules.wfg",
+                "pkg::others: [];\npkg::pairs: [];\npkg: [pkg::others, pkg::pairs, std::process];\n\nentry main = pkg::main;\n",
+            ),
+            (
+                "module.wfm",
+                "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n",
+            ),
+            (
+                "main.wf",
+                "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n",
+            ),
+            (
+                "others/module.wfm",
+                "public struct Pair {\n  public readonly first: u64;\n  public readonly second: u64;\n}\n\npublic fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) doc \"The distance from one pair's first to the other's second.\";\n",
+            ),
+            (
+                "others/others.wf",
+                "fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) {\n  let a = p^.first;\n  let b = q^.second;\n  let d = b +wrap a;\n  return d;\n}\n",
+            ),
+            (
+                "pairs/module.wfm",
+                "public struct Pair {\n  public readonly first: u64;\n  public readonly second: u64;\n}\n\npublic fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) doc \"The distance from first to second.\";\n",
+            ),
+            (
+                "pairs/pairs.wf",
+                "fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) {\n  let a = p^.first;\n  let b = p^.second;\n  let d = b +wrap a;\n  return d;\n}\n",
+            ),
         ],
     );
     let inputs = sources
         .iter()
-        .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
+        .map(|source| {
+            SourceInput::new(&source.logical_path, &source.bytes)
+                .in_module(source.module, source.role)
+        })
         .collect::<Vec<_>>();
     let outcome = request(&graph, &inputs);
     assert_eq!(outcome.rounds, 1);
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     for (index, source) in sources.iter().enumerate() {
         let path = &source.logical_path;
         let written = text(&outcome.sources[index]);
@@ -442,20 +589,42 @@ fn a_covered_entry_goes_from_both_rows() {
     let (graph, sources) = module_program(
         "covered",
         &[
-            ("modules.wfg", "pkg::pairs: [];\npkg: [pkg::pairs, std::process];\n\nentry main = pkg::main;\n"),
-            ("module.wfm", "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n"),
-            ("main.wf", "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n"),
-            ("pairs/module.wfm", "public struct Pair {\n  public readonly first: u64;\n  public readonly second: u64;\n}\n\npublic fn total(p: &Pair) -> result: u64 reads(p), reads(p.first) doc \"The sum of both fields.\";\n"),
-            ("pairs/pairs.wf", "fn total(p: &Pair) -> result: u64 reads(p), reads(p.first) {\n  let a = p^.first;\n  let b = p^.second;\n  let d = b +wrap a;\n  return d;\n}\n"),
+            (
+                "modules.wfg",
+                "pkg::pairs: [];\npkg: [pkg::pairs, std::process];\n\nentry main = pkg::main;\n",
+            ),
+            (
+                "module.wfm",
+                "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n",
+            ),
+            (
+                "main.wf",
+                "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n",
+            ),
+            (
+                "pairs/module.wfm",
+                "public struct Pair {\n  public readonly first: u64;\n  public readonly second: u64;\n}\n\npublic fn total(p: &Pair) -> result: u64 reads(p), reads(p.first) doc \"The sum of both fields.\";\n",
+            ),
+            (
+                "pairs/pairs.wf",
+                "fn total(p: &Pair) -> result: u64 reads(p), reads(p.first) {\n  let a = p^.first;\n  let b = p^.second;\n  let d = b +wrap a;\n  return d;\n}\n",
+            ),
         ],
     );
     let inputs = sources
         .iter()
-        .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
+        .map(|source| {
+            SourceInput::new(&source.logical_path, &source.bytes)
+                .in_module(source.module, source.role)
+        })
         .collect::<Vec<_>>();
     let outcome = request(&graph, &inputs);
     assert_eq!(outcome.rounds, 1);
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     for (index, source) in sources.iter().enumerate() {
         let path = &source.logical_path;
         let written = text(&outcome.sources[index]);
@@ -478,7 +647,11 @@ fn rounds_repeat_until_nothing_redundant_is_left() {
     );
     let outcome = one("nested.wf", source.as_bytes());
     assert_eq!(outcome.rounds, 2);
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     let expected = with_main(
         "fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = x;\n  set y = 1_u64;\n  return y;\n}\n",
     );
@@ -511,7 +684,8 @@ fn a_rejection_after_a_redundant_one_writes_nothing() {
     let source = with_main(
         "fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 9_u64 {\n    return x;\n  }\n  return 0_u64;\n}\n\nfn double(x: u64) -> result: u64 pure {\n  return x + x;\n}\n",
     );
-    let first = program(&[SourceInput::new("later.wf", source.as_bytes())]).expect_err("a rejection");
+    let first =
+        program(&[SourceInput::new("later.wf", source.as_bytes())]).expect_err("a rejection");
     assert_eq!(first.rule_id(), Some("OP-5"), "{first}");
     let outcome = one("later.wf", source.as_bytes());
     assert_eq!(outcome.rounds, 0);
@@ -530,7 +704,11 @@ fn a_redundant_apart_certificate_is_deleted() {
         ))
     };
     let outcome = one("apart.wf", with("      use (i < j);\n").as_bytes());
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     assert_eq!(outcome.rounds, 1);
     assert_eq!(text(&outcome.sources[0]), with(""));
 }
@@ -543,7 +721,11 @@ fn a_let_left_unread_is_listed() {
     );
     let outcome = one("unread.wf", source.as_bytes());
     assert_eq!(outcome.rounds, 1);
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     assert_eq!(outcome.unread, Some(vec!["unread.wf: limit".to_owned()]));
     assert!(text(&outcome.sources[0]).contains("  let limit = 9_u64;\n"));
 }
@@ -618,33 +800,61 @@ fn assert_repair(name: &str, rejected: &[u8], disposition: &str, words: &str, re
     let judge = |bytes: &[u8]| check(&[SourceInput::new(name, bytes)], limits());
     let failure = judge(rejected).expect_err("the checker rejects the source");
     assert_eq!(failure.rule_id(), Some("OP-5"), "{name}: {failure}");
-    for line in [format!("disposition: {disposition}"), format!("mechanical_fix: {words}")] {
-        assert!(failure.detail().lines().any(|found| found.trim() == line), "{name}: no line {line:?}: {failure}");
+    for line in [
+        format!("disposition: {disposition}"),
+        format!("mechanical_fix: {words}"),
+    ] {
+        assert!(
+            failure.detail().lines().any(|found| found.trim() == line),
+            "{name}: no line {line:?}: {failure}"
+        );
     }
     if let Err(failure) = judge(repaired) {
-        panic!("{name}: the checker rejects the repaired source: {failure}\n{}", text(repaired));
+        panic!(
+            "{name}: the checker rejects the repaired source: {failure}\n{}",
+            text(repaired)
+        );
     }
 }
 
 /// The source `repair` carried out as its words direct gives, which the checker accepts.
 fn applied(name: &str, inputs: &[SourceInput<'_>], repair: &Repair<Span>) -> Vec<u8> {
-    let applied = apply(inputs, std::slice::from_ref(repair), Carried::Whole, limits()).expect("the repair applies");
-    assert!(applied.undeleted.is_empty(), "{name}: {:?}", applied.undeleted);
+    let applied = apply(
+        inputs,
+        std::slice::from_ref(repair),
+        Carried::Whole,
+        limits(),
+    )
+    .expect("the repair applies");
+    assert!(
+        applied.undeleted.is_empty(),
+        "{name}: {:?}",
+        applied.undeleted
+    );
     let written = applied.sources;
     let applied = [SourceInput::new(name, &written[0])];
     if let Err(failure) = program(&applied) {
-        panic!("{name}: the checker rejects the applied source: {failure}\n{}", text(&written[0]));
+        panic!(
+            "{name}: the checker rejects the applied source: {failure}\n{}",
+            text(&written[0])
+        );
     }
     let judged = judge_unit(|| {
         let _ = program(&applied);
     })
     .expect("the states form");
-    assert!(judged.redundant.is_empty() && judged.stopped.is_empty(), "{name}: {judged:?}");
+    assert!(
+        judged.redundant.is_empty() && judged.stopped.is_empty(),
+        "{name}: {judged:?}"
+    );
     // Every record is answered, so none is missing from `unproved` only
     // because nothing judged it.
     assert_eq!(judged.unanswered, 0, "{name}: {judged:?}");
     assert!(judged.unproved.is_empty(), "{name}: {judged:?}");
-    assert!(judged.contradictory_successes.is_empty(), "{name}: {judged:?}");
+    assert!(
+        judged.contradictory_successes.is_empty(),
+        "{name}: {judged:?}"
+    );
     written[0].clone()
 }
 
@@ -657,7 +867,11 @@ fn the_redundant_condition_repairs_are_pinned() {
         &case("op5-neg-redundant-proved"),
         "`x < 9_u64` always holds here: delete the test and its else branch and keep the then branch's statements in place; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`; then delete the statements this leaves unreachable: `return 0_u64;`",
     );
-    assert!(text(&proved).contains("  return x;\n}\n"), "{}", text(&proved));
+    assert!(
+        text(&proved).contains("  return x;\n}\n"),
+        "{}",
+        text(&proved)
+    );
     pin(
         "op5-neg-redundant-refuted.wf",
         &case("op5-neg-redundant-refuted"),
@@ -674,7 +888,11 @@ fn the_redundant_condition_repairs_are_pinned() {
         with_main("fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else if x < 9_u64 {\n    if y < 4_u64 {\n      return 2_u64;\n    }\n  }\n  return 3_u64;\n}\n").as_bytes(),
         "`x < 9_u64` always holds here: delete the test and every later link of the chain, and keep this link's then branch as the chain's final `else` branch; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`",
     );
-    assert!(text(&one_if).contains("  } else if y < 4_u64 {\n"), "{}", text(&one_if));
+    assert!(
+        text(&one_if).contains("  } else if y < 4_u64 {\n"),
+        "{}",
+        text(&one_if)
+    );
     pin(
         "value.wf",
         with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x != 0_u64;\n} {\n  let selected = if x != 0_u64 {\n    let kept = x;\n    give kept;\n  } else {\n    give 1_u64;\n  }\n  return selected;\n}\n").as_bytes(),
@@ -687,13 +905,23 @@ fn the_redundant_condition_repairs_are_pinned() {
         with_main("fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 9_u64 {\n    if y < 4_u64 {\n      give 1_u64;\n    } else {\n      give 2_u64;\n    }\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n").as_bytes(),
         "`x < 9_u64` always holds here: delete the test and its else branch, move the then branch's statements before the first that delivers in front of the `let`, and bind the `let` to the rest: a lone `give`'s value, a lone `if` with an `else` or a lone `match` as the `let`'s value form; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`",
     );
-    assert!(text(&inner).contains("  let selected = if y < 4_u64 {\n"), "{}", text(&inner));
+    assert!(
+        text(&inner).contains("  let selected = if y < 4_u64 {\n"),
+        "{}",
+        text(&inner)
+    );
 }
 
 /// One pin of the repair of a decided condition [OP-5, DIAG-5]: the request leaves `items` as it is
 /// and lists the test, the words of its repair are `words`, and `rewritten`, the source a person
 /// writes as they direct, is accepted with nothing left that is redundant.
-fn pin_decided(name: &str, items: &str, render: impl Fn(&str) -> String, words: &str, rewritten: &str) {
+fn pin_decided(
+    name: &str,
+    items: &str,
+    render: impl Fn(&str) -> String,
+    words: &str,
+    rewritten: &str,
+) {
     let source = with_main(items);
     left_listed(name, &source);
     let inputs = [SourceInput::new(name, source.as_bytes())];
@@ -706,7 +934,11 @@ fn pin_decided(name: &str, items: &str, render: impl Fn(&str) -> String, words: 
     };
     let unit = checker_unit(&inputs);
     let view = SyntaxView::new(&unit).expect("a view");
-    assert_eq!(render(&spelled(&inputs, span_of(&view, &found.site))), words, "{name}");
+    assert_eq!(
+        render(&spelled(&inputs, span_of(&view, &found.site))),
+        words,
+        "{name}"
+    );
     let rewritten = canonical(&with_main(rewritten));
     let inputs = [SourceInput::new(name, rewritten.as_bytes())];
     if let Err(failure) = program(&inputs) {
@@ -716,25 +948,44 @@ fn pin_decided(name: &str, items: &str, render: impl Fn(&str) -> String, words: 
         let _ = program(&inputs);
     })
     .expect("the states form");
-    assert!(judged.redundant.is_empty() && judged.stopped.is_empty(), "{name}: {judged:?}");
-    assert_repair(name, canonical(&source).as_bytes(), "decided", words, rewritten.as_bytes());
+    assert!(
+        judged.redundant.is_empty() && judged.stopped.is_empty(),
+        "{name}: {judged:?}"
+    );
+    assert_repair(
+        name,
+        canonical(&source).as_bytes(),
+        "decided",
+        words,
+        rewritten.as_bytes(),
+    );
 }
 
 /// The checker rejects `source` at OP-5, and the request writes nothing, stops at no rejection and
 /// lists the test.
 fn left_listed(name: &str, source: &str) {
     let source = canonical(source);
-    let first = program(&[SourceInput::new(name, source.as_bytes())]).expect_err("the source is rejected");
+    let first =
+        program(&[SourceInput::new(name, source.as_bytes())]).expect_err("the source is rejected");
     assert_eq!(first.rule_id(), Some("OP-5"), "{name}: {first}");
     let outcome = one(name, source.as_bytes());
     assert_eq!(outcome.rounds, 0, "{name}");
-    assert!(outcome.rejection.is_none(), "{name}: {:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{name}: {:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     assert_eq!(outcome.undeleted, vec![format!("{name}: if x < 9_u64")]);
     assert_eq!(text(&outcome.sources[0]), source, "{name}");
 }
 
 /// The words of a first link decided true, whose deletion makes `changes`.
-fn decided<'a>(condition: &'a str, value: bool, several: bool, changes: &'a [Change]) -> RedundantWords<'a> {
+fn decided<'a>(
+    condition: &'a str,
+    value: bool,
+    several: bool,
+    changes: &'a [Change],
+) -> RedundantWords<'a> {
     RedundantWords::Decided {
         condition,
         keep: true,
@@ -754,7 +1005,13 @@ fn decided<'a>(condition: &'a str, value: bool, several: bool, changes: &'a [Cha
 fn the_decided_condition_repairs_are_pinned() {
     let several = |condition: &str| redundant_fix(decided(condition, true, true, &[]), &[]);
     let words = "`x < 9_u64` always holds here, and deleting the test alone would leave the `let` no form to take: end the then branch in one statement that delivers on every path, such as a `give`, a `match`, or an `if` whose `else` holds the statements that now follow it; then delete the test and its else branch, move the then branch's other statements in front of the `let`, and bind the `let` to that statement";
-    pin_decided("before-give.wf", BEFORE_GIVE, several, words, "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if y < 4_u64 {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  return selected;\n}\n");
+    pin_decided(
+        "before-give.wf",
+        BEFORE_GIVE,
+        several,
+        words,
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if y < 4_u64 {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  return selected;\n}\n",
+    );
     pin_decided(
         "below-an-if.wf",
         "fn choose(x: u64, y: Bool, z: Bool) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 9_u64 {\n    if y {\n      if z {\n        give 1_u64;\n      }\n    }\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n",
@@ -847,7 +1104,8 @@ fn canonical(source: &str) -> String {
 fn deletes_to(name: &str, items: &str, rule: &str, expected: &str) -> RedundantDeletion {
     let source = canonical(&with_main(items));
     let expected = canonical(&with_main(expected));
-    let first = program(&[SourceInput::new(name, source.as_bytes())]).expect_err("the source is rejected");
+    let first =
+        program(&[SourceInput::new(name, source.as_bytes())]).expect_err("the source is rejected");
     assert_eq!(first.rule_id(), Some(rule), "{name}: {first}");
     if let Err(failure) = program(&[SourceInput::new(name, expected.as_bytes())]) {
         panic!("{name}: the checker rejects the expected source: {failure}");
@@ -924,7 +1182,10 @@ fn a_kept_branch_that_delivers_through_an_inner_if_keeps_its_binding() {
 fn inputs_of(sources: &[crate::ModuleSourceFile]) -> Vec<SourceInput<'_>> {
     sources
         .iter()
-        .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
+        .map(|source| {
+            SourceInput::new(&source.logical_path, &source.bytes)
+                .in_module(source.module, source.role)
+        })
         .collect()
 }
 
@@ -952,9 +1213,18 @@ fn an_interface_member_of_the_same_name_keeps_its_row() {
         module_program(
             name,
             &[
-                ("modules.wfg", "pkg::pairs: [];\npkg: [pkg::pairs, std::process];\n\nentry main = pkg::main;\n"),
-                ("module.wfm", "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n"),
-                ("main.wf", "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n"),
+                (
+                    "modules.wfg",
+                    "pkg::pairs: [];\npkg: [pkg::pairs, std::process];\n\nentry main = pkg::main;\n",
+                ),
+                (
+                    "module.wfm",
+                    "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n",
+                ),
+                (
+                    "main.wf",
+                    "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n",
+                ),
                 ("pairs/module.wfm", interface.as_str()),
                 ("pairs/pairs.wf", definition.as_str()),
             ],
@@ -968,22 +1238,40 @@ fn an_interface_member_of_the_same_name_keeps_its_row() {
     }
     let (graph, sources) = program_with("member", "reads(p), reads(q)");
     let inputs = inputs_of(&sources);
-    let first = crate::check_module_program(&graph, &inputs, limits()).expect_err("the program is rejected");
+    let first = crate::check_module_program(&graph, &inputs, limits())
+        .expect_err("the program is rejected");
     assert_eq!(first.rule_id(), Some("EFF-2"), "{first}");
     let outcome = request(&graph, &inputs);
     for (index, source) in sources.iter().enumerate() {
         let path = &source.logical_path;
         let written = text(&outcome.sources[index]);
         if path.ends_with("pairs/module.wfm") {
-            assert!(written.contains("fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q);\n"), "{written}");
-            assert!(written.contains("public fn span(p: &Pair, q: &Pair) -> result: u64 reads(p) doc"), "{written}");
+            assert!(
+                written
+                    .contains("fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q);\n"),
+                "{written}"
+            );
+            assert!(
+                written.contains("public fn span(p: &Pair, q: &Pair) -> result: u64 reads(p) doc"),
+                "{written}"
+            );
         } else if path.ends_with("pairs/pairs.wf") {
-            assert!(written.contains("fn span(p: &Pair, q: &Pair) -> result: u64 reads(p) {"), "{written}");
-            assert!(written.contains("fn both(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) {"), "{written}");
+            assert!(
+                written.contains("fn span(p: &Pair, q: &Pair) -> result: u64 reads(p) {"),
+                "{written}"
+            );
+            assert!(
+                written.contains("fn both(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) {"),
+                "{written}"
+            );
         }
     }
     assert_eq!(outcome.rounds, 1);
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
 }
 
 /// A decided value `if` whose kept branch delivers first through an `if` with
@@ -1020,24 +1308,47 @@ fn a_kept_branch_whose_block_releases_a_cell_is_listed_and_left() {
 /// of a block inside the branch, which that block still ends.
 #[test]
 fn a_kept_branch_that_delays_no_working_release_loses_its_test() {
-    let choose = |body: &str| format!("fn choose(x: u64) -> r: u64 pure contract {{\n  requires x < 8_u64;\n}} {{\n{body}  return x;\n}}\n");
+    let choose = |body: &str| {
+        format!(
+            "fn choose(x: u64) -> r: u64 pure contract {{\n  requires x < 8_u64;\n}} {{\n{body}  return x;\n}}\n"
+        )
+    };
     let kept = |statements: &str| {
-        let branch = statements.lines().map(|line| format!("  {line}\n")).collect::<String>();
-        (choose(&format!("  if x < 9_u64 {{\n{branch}  }}\n")), choose(statements))
+        let branch = statements
+            .lines()
+            .map(|line| format!("  {line}\n"))
+            .collect::<String>();
+        (
+            choose(&format!("  if x < 9_u64 {{\n{branch}  }}\n")),
+            choose(statements),
+        )
     };
     for (name, (rejected, expected)) in [
-        ("empty-release.wf", kept("  let window = slots_new::<u64, 4>();\n  place_back(window: &window, value: x);\n")),
+        (
+            "empty-release.wf",
+            kept(
+                "  let window = slots_new::<u64, 4>();\n  place_back(window: &window, value: x);\n",
+            ),
+        ),
         (
             "handed-away.wf",
-            kept("  let cell = box_new::<u64>(value: x);\n  release::<Box<u64>>(value: move cell);\n"),
+            kept(
+                "  let cell = box_new::<u64>(value: x);\n  release::<Box<u64>>(value: move cell);\n",
+            ),
         ),
         (
             "inner-block.wf",
-            kept("  if x < 2_u64 {\n    let cell = box_new::<u64>(value: x);\n    let seen = cell.inner;\n  }\n"),
+            kept(
+                "  if x < 2_u64 {\n    let cell = box_new::<u64>(value: x);\n    let seen = cell.inner;\n  }\n",
+            ),
         ),
     ] {
         let outcome = deletes_to(name, &rejected, "OP-5", &expected);
-        assert!(outcome.undeleted.is_empty(), "{name}: {:?}", outcome.undeleted);
+        assert!(
+            outcome.undeleted.is_empty(),
+            "{name}: {:?}",
+            outcome.undeleted
+        );
     }
     let later = |link: &str| {
         choose(&format!(
@@ -1063,12 +1374,20 @@ fn a_kept_branch_with_no_value_form_is_listed_and_left() {
     let source = canonical(&with_main(
         "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 9_u64 {\n    if y < 4_u64 {\n      if y < 2_u64 {\n        give 1_u64;\n      }\n    }\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n",
     ));
-    let first = program(&[SourceInput::new("no-form.wf", source.as_bytes())]).expect_err("the source is rejected");
+    let first = program(&[SourceInput::new("no-form.wf", source.as_bytes())])
+        .expect_err("the source is rejected");
     assert_eq!(first.rule_id(), Some("OP-5"), "{first}");
     let outcome = one("no-form.wf", source.as_bytes());
     assert_eq!(outcome.rounds, 0);
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
-    assert_eq!(outcome.undeleted, vec!["no-form.wf: if x < 9_u64".to_owned()]);
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
+    assert_eq!(
+        outcome.undeleted,
+        vec!["no-form.wf: if x < 9_u64".to_owned()]
+    );
     assert_eq!(text(&outcome.sources[0]), source);
 }
 
@@ -1078,7 +1397,9 @@ fn a_kept_branch_with_no_value_form_is_listed_and_left() {
 #[test]
 fn a_function_parameter_s_row_keeps_its_entry() {
     let signature = |row: &str| {
-        format!("fn span<fn measure(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q)>(p: &Pair, q: &Pair) -> result: u64 {row}")
+        format!(
+            "fn span<fn measure(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q)>(p: &Pair, q: &Pair) -> result: u64 {row}"
+        )
     };
     let program_with = |name: &str, row: &str| {
         let interface = format!(
@@ -1092,9 +1413,18 @@ fn a_function_parameter_s_row_keeps_its_entry() {
         module_program(
             name,
             &[
-                ("modules.wfg", "pkg::pairs: [];\npkg: [pkg::pairs, std::process];\n\nentry main = pkg::main;\n"),
-                ("module.wfm", "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n"),
-                ("main.wf", "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n"),
+                (
+                    "modules.wfg",
+                    "pkg::pairs: [];\npkg: [pkg::pairs, std::process];\n\nentry main = pkg::main;\n",
+                ),
+                (
+                    "module.wfm",
+                    "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n",
+                ),
+                (
+                    "main.wf",
+                    "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n",
+                ),
                 ("pairs/module.wfm", interface.as_str()),
                 ("pairs/pairs.wf", definition.as_str()),
             ],
@@ -1106,11 +1436,16 @@ fn a_function_parameter_s_row_keeps_its_entry() {
     }
     let (graph, sources) = program_with("parameter", "reads(p), reads(q)");
     let inputs = inputs_of(&sources);
-    let first = crate::check_module_program(&graph, &inputs, limits()).expect_err("the program is rejected");
+    let first = crate::check_module_program(&graph, &inputs, limits())
+        .expect_err("the program is rejected");
     assert_eq!(first.rule_id(), Some("EFF-2"), "{first}");
     let outcome = request(&graph, &inputs);
     assert_eq!(outcome.rounds, 1);
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     for (index, source) in sources.iter().enumerate() {
         if source.logical_path.starts_with("pairs/") {
             let written = text(&outcome.sources[index]);
@@ -1127,11 +1462,15 @@ fn a_function_parameter_s_row_keeps_its_entry() {
 fn a_kept_branch_that_delivers_in_a_loop_before_its_give_is_listed_and_left() {
     left_listed(
         "inner-break.wf",
-        &with_main("fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 9_u64 {\n    if y < 4_u64 {\n      loop {\n        loop {\n          break;\n        }\n        give 1_u64;\n      }\n    }\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n"),
+        &with_main(
+            "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 9_u64 {\n    if y < 4_u64 {\n      loop {\n        loop {\n          break;\n        }\n        give 1_u64;\n      }\n    }\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n",
+        ),
     );
     left_listed(
         "outer-break.wf",
-        &with_main("fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  loop @outer {\n    let selected = if x < 9_u64 {\n      if y < 4_u64 {\n        loop {\n          if y < 2_u64 {\n            break @outer;\n          }\n          give 1_u64;\n        }\n      }\n      give 2_u64;\n    } else {\n      give 3_u64;\n    }\n    return selected;\n  }\n  return 0_u64;\n}\n"),
+        &with_main(
+            "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  loop @outer {\n    let selected = if x < 9_u64 {\n      if y < 4_u64 {\n        loop {\n          if y < 2_u64 {\n            break @outer;\n          }\n          give 1_u64;\n        }\n      }\n      give 2_u64;\n    } else {\n      give 3_u64;\n    }\n    return selected;\n  }\n  return 0_u64;\n}\n",
+        ),
     );
 }
 
@@ -1177,14 +1516,22 @@ fn a_let_left_unread_is_listed_when_the_round_deletes_an_unread_let_of_its_spell
     let expected = canonical(&with_main(
         "fn first(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let a = 9_u64;\n  let y = x;\n  set y = 1_u64;\n  return y;\n}\n\nfn second(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = x;\n  return y;\n}\n",
     ));
-    let first = program(&[SourceInput::new("lets.wf", source.as_bytes())]).expect_err("the source is rejected");
+    let first = program(&[SourceInput::new("lets.wf", source.as_bytes())])
+        .expect_err("the source is rejected");
     assert_eq!(first.rule_id(), Some("OP-5"), "{first}");
     if let Err(failure) = program(&[SourceInput::new("lets.wf", expected.as_bytes())]) {
         panic!("the checker rejects the expected source: {failure}");
     }
     let outcome = one("lets.wf", source.as_bytes());
-    assert_eq!(outcome.rounds, 1, "one judgment gives the rejection of each function");
-    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert_eq!(
+        outcome.rounds, 1,
+        "one judgment gives the rejection of each function"
+    );
+    assert!(
+        outcome.rejection.is_none(),
+        "{:?}",
+        outcome.rejection.map(|failure| failure.to_string())
+    );
     assert_eq!(text(&outcome.sources[0]), expected);
     assert_eq!(outcome.unread, Some(vec!["lets.wf: a".to_owned()]));
 }
@@ -1209,12 +1556,18 @@ fn the_certificates_of_three_programs_reach_a_verdict() {
         let (_, kept) = states.finish();
         for form in &kept {
             let mut state = form.state().expect("the state forms");
-            let (walked, _) = form.judged(&mut state, Shortcuts::On).expect("the sources form");
+            let (walked, _) = form
+                .judged(&mut state, Shortcuts::On)
+                .expect("the sources form");
             for certified in &walked.certificates {
                 found.push(match &certified.verdict {
-                    Certificate::Unsupported { stage, why } => format!("{id} {}: stops at {stage:?}: {why}", certified.name),
+                    Certificate::Unsupported { stage, why } => {
+                        format!("{id} {}: stops at {stage:?}: {why}", certified.name)
+                    }
                     Certificate::Rejected(_) => format!("{id} {}: rejected", certified.name),
-                    Certificate::TargetNotDerived(_) => format!("{id} {}: not derived", certified.name),
+                    Certificate::TargetNotDerived(_) => {
+                        format!("{id} {}: not derived", certified.name)
+                    }
                     Certificate::Holds => format!("{id} {}: holds", certified.name),
                 });
             }
@@ -1255,7 +1608,11 @@ fn only_the_conflicting_binding_remains(outcome: &RedundantDeletion, index: usiz
     let kept = MIXED_CONDITIONS.replace("  if n != 0_u64 {\n    return 3_u64;\n  }\n", "");
     assert_eq!(text(&outcome.sources[index]), canonical(&with_main(&kept)));
     assert_eq!(outcome.undeleted.len(), 1);
-    assert!(outcome.undeleted[0].ends_with(": if n == 0_u64"), "{:?}", outcome.undeleted);
+    assert!(
+        outcome.undeleted[0].ends_with(": if n == 0_u64"),
+        "{:?}",
+        outcome.undeleted
+    );
 }
 
 #[test]
@@ -1274,12 +1631,21 @@ fn a_module_deletes_past_a_decided_test_in_the_same_function() {
     let (graph, sources) = module_program(
         "mixed-conditions",
         &[
-            ("modules.wfg", "pkg: [std::process];\n\nentry main = pkg::main;\n"),
-            ("module.wfm", "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n"),
+            (
+                "modules.wfg",
+                "pkg: [std::process];\n\nentry main = pkg::main;\n",
+            ),
+            (
+                "module.wfm",
+                "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n",
+            ),
             ("main.wf", &with_main(MIXED_CONDITIONS)),
         ],
     );
     let outcome = request(&graph, &inputs_of(&sources));
-    let index = sources.iter().position(|source| source.logical_path.ends_with("main.wf")).expect("main");
+    let index = sources
+        .iter()
+        .position(|source| source.logical_path.ends_with("main.wf"))
+        .expect("main");
     only_the_conflicting_binding_remains(&outcome, index);
 }

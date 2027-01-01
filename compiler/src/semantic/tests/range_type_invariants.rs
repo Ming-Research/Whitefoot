@@ -114,10 +114,7 @@ fn construction_and_result_ordinal_carry_the_range_type_invariant() {
 
 #[test]
 fn inconsistent_stores_fail_type11_at_construction() {
-    check(
-        &construction(1),
-        Some("a construction"),
-    );
+    check(&construction(1), Some("a construction"));
 }
 
 fn nested(before: &str, effect: &str) -> String {
@@ -322,10 +319,7 @@ fn insert_of_a_fresh_target_preserves_the_inverse() {
 
 #[test]
 fn insert_of_a_wrong_slot_fails_at_exit() {
-    check(
-        &insert("18446744073709551615_u64"),
-        Some("a return"),
-    );
+    check(&insert("18446744073709551615_u64"), Some("a return"));
 }
 
 #[test]
@@ -366,10 +360,7 @@ fn constant_construction_is_judged_by_the_range_derivation() {
 const zeroes: Zeroes = Zeroes(cells:[{value}_u64]);
 "
         );
-        check(
-            &source,
-            (value == 1).then_some("a construction"),
-        );
+        check(&source, (value == 1).then_some("a construction"));
     }
 }
 
@@ -501,10 +492,7 @@ fn a_conditional_place_back_joins_length_with_its_contents() {
 
 #[test]
 fn a_conditional_place_back_cannot_hide_a_wrong_element() {
-    check(
-        &conditional_push(1),
-        Some("a return"),
-    );
+    check(&conditional_push(1), Some("a return"));
 }
 
 #[test]
@@ -635,10 +623,7 @@ fn forward(first: &[u64], middle: &[u64], last: &[u64]) -> result: unit pure con
 }}
 "
             );
-            check(
-                &source,
-                (selected == "first").then_some("a call"),
-            );
+            check(&source, (selected == "first").then_some("a call"));
         }
     }
 }

@@ -303,7 +303,8 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
   rw [← State.applyAll_append] at quiet
   have stood1 : Stood R src m s f st0 strand (taking moved place.place k) acc
       (done ++ value :: (mid ++ xs.map PartTaken.act)) b :=
-    ⟨stood.path, fun r mem => stood.valid r (by rw [← quiet.roots]; exact mem)⟩
+    ⟨stood.path, fun r mem => stood.valid r (by rw [← quiet.roots]; exact mem),
+      fun r mem => stood.entries r (by rw [← quiet.roots]; exact mem)⟩
   rcases ended with ⟨rfl, rfl⟩ | ⟨rfl, root, ver, atRoot, direct, empty, rfl⟩
   · simp only [List.append_nil] at rest
     refine does_read row.plain stood1 fun h acc' got' stood' => ?_

@@ -162,11 +162,11 @@ theorem SupportWindow.control {m n : Machine P} {e : Event} {a : Access}
     have typed : ∃ t, typedAt R.tc m.store (R.rootTy (above ++ g :: w.below) m.store) t d = true := by
       cases above with
       | nil =>
-        obtain ⟨_, _, _, t, _, _, _, pos⟩ := OpenStates.pending_of_suspended (g :: w.below)
+        obtain ⟨_, _, t, _, _, _, pos⟩ := OpenStates.pending_of_suspended (g :: w.below)
           st.awaited k all.2 [] k g w.below rfl d hd
         exact ⟨t, (Bool.and_eq_true_iff.mp pos).1⟩
       | cons f fs =>
-        obtain ⟨_, _, _, t, _, _, _, pos⟩ := OpenStates.pending_of_suspended (f :: (fs ++ g :: w.below))
+        obtain ⟨_, _, t, _, _, _, pos⟩ := OpenStates.pending_of_suspended (f :: (fs ++ g :: w.below))
           st.awaited k all.2 [] k f (fs ++ g :: w.below) rfl d hd
         exact ⟨t, (Bool.and_eq_true_iff.mp pos).1⟩
     obtain ⟨_, there⟩ := typed

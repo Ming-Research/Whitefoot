@@ -26,7 +26,7 @@ variable {Ty : Type}
 def finish (next : List Next) (counted : Option String := none) (direct : Option (List (Ev Ty)) := none) :
     Rd Ty Unit := modify fun m =>
   { m with done := m.done ++ [{ evs := m.evs, next, counted, rowCall := m.rowCall, direct }],
-           evs := [], accessed := false, rowCall := false }
+           evs := [], rowCall := false }
 
 /-- Why a point has no edge. -/
 def noEdge : Unread := .form whyNormalExit
@@ -467,7 +467,6 @@ def update (at_ : At Ty) (name : String) (place : Tree) (moves : Bool) (rest : L
   let (t, _) ← at_.placeTy place (place.kids.length - 1)
   let sp ← if moves then at_.moveOf place p else pure .bare
   checkUse at_ p t sp
-  access
   let args ← callArguments at_ rest
   emit (.update p i args (writesOf cb args 1))
   if at_.inp.windowRow name then modify fun m => { m with rowCall := true }
@@ -505,6 +504,14 @@ def guardReads (at_ : At Ty) (g : Tree) : Rd Ty (List (RPlace Ty)) := do
     | .val (.lit _) => none
     | .ref p => some p
 
+/-- Read authority before analyzing the body's events. This does not ask
+for the writes obtained from that analysis. -/
+def Inputs.externalSettling (inp : Inputs Ty) (pt : SourcePt) (i : Nat) : Option Bool := do
+  if ← inp.prm.readOnlyTarget inp.src pt i then return false
+  if !(← inp.prm.settles inp.src pt i) then return false
+  let (writer, owner) ← inp.atomicModules pt.fn pt.pos i
+  return writer != owner
+
 /-- An atomic statement's begin: its handles in the order written, the first
 that may write its target, and its guard, read through the bindings of its
 block [SHARE-2]. -/
@@ -515,7 +522,6 @@ def beginAtomic (at_ : At Ty) : Rd Ty Unit := do
     | .ok r => pure r
     | .error why => throw (.untyped why)
   let blk := at_.pos ++ [0]
-  access
   let named ← targets.mapM fun (x, p) => do
     let _ ← declareSource at_ blk x
     return (binderName x blk, ← placeOf at_ (fuelOf p) p)
@@ -523,7 +529,11 @@ def beginAtomic (at_ : At Ty) : Rd Ty Unit := do
     | some g => guardReads { at_ with scope := boundIn at_.stmt 0 blk ++ at_.scope } g
     | none => pure []
   let (x, h) ← need named[k]? (.form "an atomic statement that names no handle")
-  emit (.atomicBegin x h { guard, beside := named.eraseIdx k, before := k })
+  let restrictions ← named.zipIdx.mapM fun ((name, _), i) => do
+    let outside ← need (at_.inp.externalSettling pt i) (.untyped "atomic binding authority")
+    return if outside then some name else none
+  emit (.atomicBegin x h { guard, beside := named.eraseIdx k, before := k,
+                            externalSettling := restrictions.filterMap id })
   let ((q, ph), passed) ← need (enterWith at_.f.body at_.pos 0) noEdge
   goAt q ph passed
 
@@ -737,7 +747,6 @@ def stmtNodes (at_ : At Ty) : Rd Ty Unit := do
         evalThen at_ e (assigned at_ e)
       else
         let (l, _) ← resumed at_
-        access
         store at_ (.src (.leaf l)) taken
   | "expr_stmt", 1 => go at_ at_.next
   | "expr_stmt", 3 =>

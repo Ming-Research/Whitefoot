@@ -36,7 +36,10 @@ fn elements_of_one_formation_of_all_are_apart_only_from_each_other() {
         ("index_chosen", false),
         ("histogram", true),
     ];
-    assert_eq!(expected.map(|(name, _)| (name, only_loop(&table, name).verdict.is_granted())), expected);
+    assert_eq!(
+        expected.map(|(name, _)| (name, only_loop(&table, name).verdict.is_granted())),
+        expected
+    );
     assert_eq!(only_loop(&table, "histogram").actualization, None);
     for (name, apart) in [
         ("pair_apart", true),
@@ -49,6 +52,11 @@ fn elements_of_one_formation_of_all_are_apart_only_from_each_other() {
             .iter()
             .find(|pair| pair.first.callee_name == "fill" && pair.second.callee_name == "fill")
             .expect("the pair of the two calls");
-        assert_eq!(calls.verdict.is_granted(), apart, "{name}: {:?}", calls.verdict);
+        assert_eq!(
+            calls.verdict.is_granted(),
+            apart,
+            "{name}: {:?}",
+            calls.verdict
+        );
     }
 }

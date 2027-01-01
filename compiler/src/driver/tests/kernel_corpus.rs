@@ -15,7 +15,6 @@ use crate::semantic::kernel::sources::{ExitAnswer, Slot};
 use crate::semantic::kernel::state::recording::{Recording as States, StateRecord};
 use crate::semantic::tests::kernel_derive::redundancy::{Judged, judge_forms};
 
-
 /// Why no source is formed where a position's type is over the carrying limit.
 const OVER_CARRYING_LIMIT: &str = "a type at a position is over INV-2's limit";
 
@@ -100,7 +99,13 @@ fn the_state_builds_for_every_form_of_the_corpus() {
             .next()
             .unwrap_or_default()
             .chars()
-            .map(|character| if character.is_ascii_digit() { '#' } else { character })
+            .map(|character| {
+                if character.is_ascii_digit() {
+                    '#'
+                } else {
+                    character
+                }
+            })
             .collect::<String>();
         kinds.entry(kind).or_insert((0, failure)).0 += 1;
     }
@@ -120,7 +125,10 @@ fn the_state_builds_for_every_form_of_the_corpus() {
 }
 
 fn case_name(case: &CaseRecords) -> &str {
-    case.case.file_name().and_then(|name| name.to_str()).unwrap_or("?")
+    case.case
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("?")
 }
 
 /// [DER-1, STATE-4, OP-18] the one derivation runs over every function of
@@ -133,7 +141,8 @@ fn case_name(case: &CaseRecords) -> &str {
 #[test]
 fn the_derivation_runs_over_every_function_of_the_corpus() {
     let mut failures = Vec::new();
-    let (mut functions, mut joins, mut bounds, mut contradictory) = (0_usize, 0_usize, 0_usize, 0_usize);
+    let (mut functions, mut joins, mut bounds, mut contradictory) =
+        (0_usize, 0_usize, 0_usize, 0_usize);
     let (mut intervals, mut bounded) = (0_usize, 0_usize);
     for case in corpus() {
         for record in &case.states {
@@ -153,7 +162,12 @@ fn the_derivation_runs_over_every_function_of_the_corpus() {
                         .filter(|interval| matches!(interval, Some((Some(_), Some(_)))))
                         .count();
                 }
-                Err(failure) => failures.push(format!("{}\t{}\t{}", case_name(case), record.function, failure.0)),
+                Err(failure) => failures.push(format!(
+                    "{}\t{}\t{}",
+                    case_name(case),
+                    record.function,
+                    failure.0
+                )),
             }
         }
     }
@@ -165,9 +179,17 @@ fn the_derivation_runs_over_every_function_of_the_corpus() {
         failures.is_empty(),
         "{} functions fail the derivation, the first 40:\n{}",
         failures.len(),
-        failures.iter().take(40).cloned().collect::<Vec<_>>().join("\n")
+        failures
+            .iter()
+            .take(40)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
     );
-    assert!(functions > 3000 && joins > 0 && bounds > 0 && intervals > 0, "the corpus reaches the derivation");
+    assert!(
+        functions > 3000 && joins > 0 && bounds > 0 && intervals > 0,
+        "the corpus reaches the derivation"
+    );
 }
 
 const fn outcome_name(outcome: &Outcome) -> &'static str {
@@ -190,7 +212,11 @@ fn kind_name(kind: RecordKind) -> String {
 /// The string value of `key` in one line of JSON, spaced or not.
 pub(super) fn json_string(text: &str, key: &str) -> Option<String> {
     let at = text.find(&format!("\"{key}\""))? + key.len() + 2;
-    let rest = text[at..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    let rest = text[at..]
+        .trim_start()
+        .strip_prefix(':')?
+        .trim_start()
+        .strip_prefix('"')?;
     Some(rest[..rest.find('"')?].to_owned())
 }
 
@@ -242,7 +268,9 @@ fn the_sources_answer_every_record_of_the_corpus() {
                         } else {
                             outcome_name(&answer.outcome)
                         };
-                        *judged_outcomes.entry((kind_name(*kind), outcome)).or_default() += 1;
+                        *judged_outcomes
+                            .entry((kind_name(*kind), outcome))
+                            .or_default() += 1;
                     }
                 }
             }
@@ -261,13 +289,19 @@ fn the_sources_answer_every_record_of_the_corpus() {
                             *unsupported.entry(kind).or_default() += 1;
                         }
                         for defect in &audit.defects {
-                            defects.push(format!("{name}\t{}\t{}\t{defect}", record.function, run.under));
+                            defects.push(format!(
+                                "{name}\t{}\t{}\t{defect}",
+                                record.function, run.under
+                            ));
                         }
                     }
                     // INV-2 rejects the function before any derivation runs.
                     Err(failure) if failure.0 == OVER_CARRYING_LIMIT => {}
                     Err(failure) => {
-                        defects.push(format!("{name}\t{}\t{}\t{}", record.function, run.under, failure.0));
+                        defects.push(format!(
+                            "{name}\t{}\t{}\t{}",
+                            record.function, run.under, failure.0
+                        ));
                     }
                 }
             }
@@ -283,7 +317,13 @@ fn the_sources_answer_every_record_of_the_corpus() {
             .next()
             .unwrap_or_default()
             .chars()
-            .map(|character| if character.is_ascii_digit() { '#' } else { character })
+            .map(|character| {
+                if character.is_ascii_digit() {
+                    '#'
+                } else {
+                    character
+                }
+            })
             .collect::<String>();
         kinds.entry(kind).or_insert((0, defect)).0 += 1;
     }
@@ -300,7 +340,10 @@ fn the_sources_answer_every_record_of_the_corpus() {
             .join("\n")
     );
     assert!(runs > 9000, "the corpus reaches functions: {runs} runs");
-    assert!(answered > 0 && own > 0, "{answered} shared records answered, {own} of the checker's own");
+    assert!(
+        answered > 0 && own > 0,
+        "{answered} shared records answered, {own} of the checker's own"
+    );
     assert!(
         invariants > 0 && carried > 0,
         "{invariants} invariant records answered, {carried} carried invariants owed with no record"
@@ -310,7 +353,10 @@ fn the_sources_answer_every_record_of_the_corpus() {
         .filter(|((kind, _), _)| kind == "Postcondition")
         .map(|(_, count)| *count)
         .sum::<usize>();
-    assert!(at_exits > 0, "the one derivation answers postconditions at exits: {judged_outcomes:?}");
+    assert!(
+        at_exits > 0,
+        "the one derivation answers postconditions at exits: {judged_outcomes:?}"
+    );
 }
 
 /// The kind of a permission's verdict, for counting.
@@ -353,7 +399,12 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
                 let permissions = match &function.permissions {
                     Ok(permissions) => permissions,
                     Err(failure) => {
-                        failures.push(format!("{}\t{}\t{}", case_name(case), function.function, failure.0));
+                        failures.push(format!(
+                            "{}\t{}\t{}",
+                            case_name(case),
+                            function.function,
+                            failure.0
+                        ));
                         continue;
                     }
                 };
@@ -365,7 +416,10 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
                     *loops.entry(verdict_name(&counted.verdict)).or_default() += 1;
                     cells += counted.cells.len();
                     if let Some(apart) = &counted.apart {
-                        if matches!(apart, Apart::Rejected(_) | Apart::Unproved(_) | Apart::Gap(_)) {
+                        if matches!(
+                            apart,
+                            Apart::Rejected(_) | Apart::Unproved(_) | Apart::Gap(_)
+                        ) {
                             let shown = format!("{apart:?}");
                             stepped.push(format!(
                                 "{}\t{}\t{}",
@@ -397,17 +451,21 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
         failures.is_empty(),
         "{} functions fail the permission judgment, the first 40:\n{}",
         failures.len(),
-        failures.iter().take(40).cloned().collect::<Vec<_>>().join("\n")
+        failures
+            .iter()
+            .take(40)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
     );
     assert!(
-        functions > 3000 && pairs.get("granted").is_some_and(|count| *count > 0)
+        functions > 3000
+            && pairs.get("granted").is_some_and(|count| *count > 0)
             && loops.get("granted").is_some_and(|count| *count > 0)
             && cells > 0,
         "the corpus reaches the permission"
     );
 }
-
-
 
 /// The cases whose loops accumulate a cell by values [PAR-4]: each case's loop that writes its
 /// cells is granted with a cell by the named row, or by marks where the row is `mark`, or by either
@@ -473,10 +531,16 @@ const HELPERS: &[(&str, &[CaseLoop])] = &[
         "par2-neg-indexed-helper-aliased-operations.wf",
         &[("reduce", "refuted", &["+wrap", "*wrap"])],
     ),
-    ("par2-neg-indexed-helper-aliased-read.wf", &[("reduce", "refuted", &["+wrap"])]),
+    (
+        "par2-neg-indexed-helper-aliased-read.wf",
+        &[("reduce", "refuted", &["+wrap"])],
+    ),
     (
         "par2-neg-indexed-helper-argument-read.wf",
-        &[("mark", "granted", &["ior"]), ("reduce", "granted", &["ior"])],
+        &[
+            ("mark", "granted", &["ior"]),
+            ("reduce", "granted", &["ior"]),
+        ],
     ),
     (
         "par2-neg-indexed-helper-check-before-update.wf",
@@ -484,13 +548,19 @@ const HELPERS: &[(&str, &[CaseLoop])] = &[
     ),
     (
         "par2-neg-indexed-helper-mixed-operations.wf",
-        &[("mark", "granted", &["ior"]), ("reduce", "refuted", &["ixor", "ior"])],
+        &[
+            ("mark", "granted", &["ior"]),
+            ("reduce", "refuted", &["ixor", "ior"]),
+        ],
     ),
     (
         "par2-neg-indexed-helper-recursive.wf",
         &[("mark", "granted", &["ior"]), ("reduce", "refuted", &[])],
     ),
-    ("par2-neg-indexed-helper-unsummarized.wf", &[("reduce", "refuted", &[])]),
+    (
+        "par2-neg-indexed-helper-unsummarized.wf",
+        &[("reduce", "refuted", &[])],
+    ),
 ];
 
 /// Each counted loop of a case's concrete inventory: its function, verdict
@@ -511,7 +581,11 @@ fn case_loops(case: &CaseRecords) -> Vec<(String, String, Vec<String>)> {
                         Accumulation::Mark(_) => "mark".to_owned(),
                     })
                     .collect();
-                loops.push((function.function.clone(), verdict_name(&counted.verdict).to_owned(), cells));
+                loops.push((
+                    function.function.clone(),
+                    verdict_name(&counted.verdict).to_owned(),
+                    cells,
+                ));
             }
         }
     }
@@ -530,29 +604,53 @@ fn the_named_cases_accumulate_as_par4_reads_them() {
         .collect::<std::collections::HashMap<_, _>>();
     let mut wrong = Vec::new();
     for (name, row) in ACCUMULATING {
-        let loops = case_loops(cases.get(*name).unwrap_or_else(|| panic!("{name} is in the corpus")));
+        let loops = case_loops(
+            cases
+                .get(*name)
+                .unwrap_or_else(|| panic!("{name} is in the corpus")),
+        );
         let granted = loops.iter().any(|(_, verdict, cells)| {
-            verdict == "granted" && !cells.is_empty() && (row.is_empty() || cells.iter().all(|cell| cell.as_str() == *row))
+            verdict == "granted"
+                && !cells.is_empty()
+                && (row.is_empty() || cells.iter().all(|cell| cell.as_str() == *row))
         });
         if !granted {
-            wrong.push(format!("{name}: no loop is granted accumulating by {row:?}: {loops:?}"));
+            wrong.push(format!(
+                "{name}: no loop is granted accumulating by {row:?}: {loops:?}"
+            ));
         }
     }
     for name in NOT_ACCUMULATING {
-        let loops = case_loops(cases.get(*name).unwrap_or_else(|| panic!("{name} is in the corpus")));
-        if !loops.iter().any(|(_, verdict, _)| matches!(verdict.as_str(), "refuted" | "open")) {
-            wrong.push(format!("{name}: every loop is granted or excluded: {loops:?}"));
+        let loops = case_loops(
+            cases
+                .get(*name)
+                .unwrap_or_else(|| panic!("{name} is in the corpus")),
+        );
+        if !loops
+            .iter()
+            .any(|(_, verdict, _)| matches!(verdict.as_str(), "refuted" | "open"))
+        {
+            wrong.push(format!(
+                "{name}: every loop is granted or excluded: {loops:?}"
+            ));
         }
     }
     for (name, expected) in HELPERS {
-        let loops = case_loops(cases.get(*name).unwrap_or_else(|| panic!("{name} is in the corpus")));
+        let loops = case_loops(
+            cases
+                .get(*name)
+                .unwrap_or_else(|| panic!("{name} is in the corpus")),
+        );
         let expected = expected
             .iter()
             .map(|(function, verdict, cells)| {
                 (
                     (*function).to_owned(),
                     (*verdict).to_owned(),
-                    cells.iter().map(|cell| (*cell).to_owned()).collect::<Vec<_>>(),
+                    cells
+                        .iter()
+                        .map(|cell| (*cell).to_owned())
+                        .collect::<Vec<_>>(),
                 )
             })
             .collect::<Vec<_>>();
@@ -561,13 +659,30 @@ fn the_named_cases_accumulate_as_par4_reads_them() {
         }
     }
     // One iteration updates `cells[i]` and `cells[i + 1]` by one row.
-    let shapes = case_loops(cases.get("par2-pos-indexed-shapes.wf").expect("par2-pos-indexed-shapes.wf is in the corpus"));
-    let two = shapes.iter().find(|(function, _, _)| function == "overlapping_maps");
-    if !two.is_some_and(|(_, verdict, cells)| verdict == "granted" && !cells.is_empty() && cells.iter().all(|cell| cell == "+wrap")) {
-        wrong.push(format!("par2-pos-indexed-shapes: overlapping_maps accumulates by +wrap: {shapes:?}"));
+    let shapes = case_loops(
+        cases
+            .get("par2-pos-indexed-shapes.wf")
+            .expect("par2-pos-indexed-shapes.wf is in the corpus"),
+    );
+    let two = shapes
+        .iter()
+        .find(|(function, _, _)| function == "overlapping_maps");
+    if !two.is_some_and(|(_, verdict, cells)| {
+        verdict == "granted" && !cells.is_empty() && cells.iter().all(|cell| cell == "+wrap")
+    }) {
+        wrong.push(format!(
+            "par2-pos-indexed-shapes: overlapping_maps accumulates by +wrap: {shapes:?}"
+        ));
     }
-    let helpers = cases.keys().filter(|name| name.starts_with("par2-neg-indexed-helper-")).count();
+    let helpers = cases
+        .keys()
+        .filter(|name| name.starts_with("par2-neg-indexed-helper-"))
+        .count();
     assert_eq!(helpers, HELPERS.len(), "every helper case is stated");
-    assert!(wrong.is_empty(), "{} cases do not accumulate as PAR-4 reads them:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} cases do not accumulate as PAR-4 reads them:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }
-

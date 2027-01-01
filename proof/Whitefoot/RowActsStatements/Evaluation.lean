@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.RowActsStatements.Writes
+public import Whitefoot.DescribeStatements.References
+public import Whitefoot.DescribeStatements.Rows
 
 /-!
 See `research/investigations/spec-redesign/LEAN-L8/RowEvaluation.md` for evaluation assignments.
@@ -31,7 +33,7 @@ def ValuesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
       exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e = some (acts, x) →
     ∀ st a held acc, InRow R src m prior s f acc acts st a held →
     TypedAfter rd st acts e x ∧
-    ((∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+    ((R.code src).preparationNames f.point = none → (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
         (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) s0 acc ∧ KeepsComplete s0 a.store) →
       ∀ fin : WalkEnd Held, Walks (Q := SourcePt) strand.reach a.store
           (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) fin → BorrowAtEnd e fin →
@@ -92,7 +94,7 @@ def HandleValueTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart
     ∀ name acts q, placeActs rd name fuel p = some (acts, q) →
     ∀ act : Act (R.setting src), q.reading name = some act →
     ∀ st a held acc, InRow R src m prior s f acc (acts ++ [act]) st a held →
-    (Ready m s f ∧ ∃ k : Held → Row SourcePt, RowPrefix strand.reach
+    ((R.code src).preparationNames f.point = none ∧ Ready m s f ∧ ∃ k : Held → Row SourcePt, RowPrefix strand.reach
       (Code.rowAt (R.code src) f.point f.act) m.store
       (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun z => .read z.place k) a.store acc) ∨
     (acc = [] ∧ m.ended = none ∧ strand.pending = [] ∧ ∃ callers o header seen next x,
@@ -144,7 +146,7 @@ site.
 structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   values : ValuesTake R src env start m prior
-  places : ∀ s f strand, Ready m s f → m.strand? s = some strand →
+  places : ∀ s f strand, (R.code src).preparationNames f.point = none → Ready m s f → m.strand? s = some strand →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
       (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →

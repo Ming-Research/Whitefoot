@@ -1,8 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.HeldReferences.Numbers
-public import Whitefoot.DescribeProof.HeldReferences.Header
 public import Whitefoot.DescribeProof.Expressions.FoundForms
+public import Whitefoot.DescribeProof.HeldReferences.Given
 
 /-! # A length taken from the capture of a range parameter
 

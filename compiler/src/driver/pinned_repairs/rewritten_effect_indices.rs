@@ -360,7 +360,10 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let failure = super::compile(
-        &[super::SourceInput::new("conditional-effect-index-write.wf", source)],
+        &[super::SourceInput::new(
+            "conditional-effect-index-write.wf",
+            source,
+        )],
         super::CompilerLimits::default(),
     )
     .expect_err("one incoming path has rewritten the effect index");

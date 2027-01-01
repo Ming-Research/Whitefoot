@@ -40,7 +40,7 @@ theorem declared (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (run : R
       (∃ w, (i, w) ∈ m.walks) ∧ (∃ t, CreatedAs R.code R.env R.prog R.nodeOf m i t ∧ ∃ h, R.tc.state h = some t) ∧
       ∀ t, CreatedAs R.code R.env R.prog R.nodeOf m i t → b.decl? x = some (t, .ref) := by
   have runs := Realized.run_running.mpr run
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach runs res
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of_outside reach runs res
   obtain ⟨x, h, gd, last, names⟩ := ExitFacts.begin_ctl at'.control
   have only : node.evs = [.atomicBegin x h gd] := StepShares.single_of at'.formed last rfl
   let d : RowDone C P Ty := SharesKept.contextOf reach agreed runs stack res at'
@@ -87,7 +87,7 @@ theorem written_for (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (run 
     ∃ a ∈ RowEvent.accesses evs, a.kind = .write ∧
       store.get? a.place = some (.ref ⟨.state i, []⟩) := by
   have runs := Realized.run_running.mpr run
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach runs res
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of_outside reach runs res
   obtain ⟨x, h, gd, last, names⟩ := ExitFacts.begin_ctl at'.control
   obtain ⟨z, begun, bound⟩ := names.all i held
   let d : RowDone C P Ty := SharesKept.contextOf reach agreed runs stack res at'

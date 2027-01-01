@@ -36,15 +36,11 @@ pub(super) fn check_case(path: &Path) -> Option<String> {
     let limits = CompilerLimits::default();
     let mut refusal = None;
     if path.is_dir() {
-        if let Ok(graph) = crate::form_module_program_graph(&path.join("modules.wfg"), limits)
-            && let Ok(sources) = crate::discover_module_sources(path, &graph)
+        if let Ok((graph, sources)) = crate::read_module_program(&path.join("modules.wfg"), limits)
         {
             let inputs = sources
                 .iter()
-                .map(|source| {
-                    SourceInput::new(&source.logical_path, &source.bytes)
-                        .in_module(source.module, source.role)
-                })
+                .map(crate::ModuleSourceFile::input_with_logical_display)
                 .collect::<Vec<_>>();
             if let Err(failure) = crate::check_module_program(&graph, &inputs, limits) {
                 refusal = Some(failure.to_string());
@@ -84,7 +80,9 @@ pub(super) fn over_cases<T: Send>(
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(crate::WORKER_STACK_BYTES)
-            .spawn_scoped(scope, || crate::in_parallel(cases, |case| (case.clone(), each(case))))
+            .spawn_scoped(scope, || {
+                crate::in_parallel(cases, |case| (case.clone(), each(case)))
+            })
             .expect("a thread for the walk")
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))

@@ -48,9 +48,32 @@ def entryLoop (body : List Tree) (pos : SPos) (phase : Nat) : Option SPos :=
       else none
     | none => none
 
+/-- The suffix shared by entry and continue. A counted header or a
+pending join stops before the leading statements of the body. -/
+def bodyStart (body : List Tree) (q : SPos) (phase : Nat) : List Passed :=
+  if phase = 2 ∨ phase = 5 then [] else
+    let b := q ++ [0]
+    (leadingInvariants ((blockAt body b).getD []) 0).map fun j => .invariant (b ++ [j])
+
+def headerTail : List Passed → List Passed
+  | [] => []
+  | .header _ :: rest => rest
+  | .invariant _ :: rest => headerTail rest
+
+theorem tail_append {xs : List Passed} (h : headerOf xs = none) (ys : List Passed) :
+    headerTail (xs ++ ys) = headerTail ys := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    cases x with
+    | header => cases h
+    | invariant => exact ih h
+
 /-- An arrival at a statement that runs, passing the header its point has. -/
-def Good (body : List Tree) (a : Arrival) : Prop :=
-  headerOf a.2 = entryLoop body a.1.1 a.1.2 ∧ Runnable body a.1.1
+structure Good (body : List Tree) (a : Arrival) : Prop where
+  headed : headerOf a.2 = entryLoop body a.1.1 a.1.2
+  runs : Runnable body a.1.1
+  suffix : ∀ q, headerOf a.2 = some q → headerTail a.2 = bodyStart body q a.1.2
 
 theorem blockAt_snoc (body : List Tree) (q : SPos) (k : Nat) :
     blockAt body (q ++ [k]) = (stmtAt body q).bind fun s => (blocksOf s)[k]? := by
@@ -311,13 +334,39 @@ theorem resume_good (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SPo
       have passedEq : headerOf (header ++ (leadingInvariants (ss.drop i) i).map
           fun j => Passed.invariant (b ++ [j])) = headerOf header := by
         rw [headerOf_append, headerOf_invariants, Option.or_none]
+      have suffix : ∀ phase, phase ≠ 2 → phase ≠ 5 → ∀ q,
+          headerOf (header ++ (leadingInvariants (ss.drop i) i).map
+            fun j => Passed.invariant (b ++ [j])) = some q →
+          headerTail (header ++ (leadingInvariants (ss.drop i) i).map
+            fun j => Passed.invariant (b ++ [j])) = bodyStart body q phase := by
+        intro phase two five q hit
+        rw [passedEq, headed] at hit
+        split at hit
+        · rename_i yes
+          obtain ⟨zero, loop⟩ := yes
+          have last : b.getLast? = some 0 := by
+            unfold isLoopBody at loop
+            split at loop
+            · assumption
+            · cases loop
+          have ne : b ≠ [] := by intro e; simp [e] at last
+          have eq := List.dropLast_concat_getLast ne
+          rw [List.getLast?_eq_some_getLast ne, Option.some.injEq] at last
+          rw [last] at eq
+          cases hit
+          rw [← headerEq]
+          simp [zero, loop, headerTail, bodyStart, two, five, eq, block]
+        · cases hit
       -- A join at this level.
       have joinGood : ∀ s rest, joinsAt body b ss (firstRunnable (ss.drop i) i) = s :: rest →
           Good body ((b ++ [s], 5), header) := by
         intro s rest joins
-        refine ⟨?_, joinsAt_runnable even block (by rw [joins]; exact List.mem_cons_self)⟩
-        rw [headed]
-        exact (entry_join block resumes joins).symm
+        refine ⟨?_, joinsAt_runnable even block (by rw [joins]; exact List.mem_cons_self), ?_⟩
+        · rw [headed]
+          exact (entry_join block resumes joins).symm
+        · intro q _
+          rw [← headerEq]
+          split <;> rfl
       have joinedGood : ∀ (k : Option Nat) (r : Option Arrival), k = firstRunnable (ss.drop i) i →
           (if here = true then
             match joinsAt body b ss k with
@@ -337,7 +386,7 @@ theorem resume_good (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SPo
       | some j =>
         have plain : Good body ((b ++ [j], 0), header ++ (leadingInvariants (ss.drop i) i).map
             fun j => Passed.invariant (b ++ [j])) := by
-          refine ⟨?_, ?_⟩
+          refine ⟨?_, ?_, suffix 0 (by decide) (by decide)⟩
           · rw [passedEq, headed]
             exact (entry_first block resumes key).symm
           · obtain ⟨le, s, at', runs⟩ := first_some _ _ _ key
@@ -378,10 +427,14 @@ theorem resume_good (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SPo
               Good body (a'.1, (header ++ (leadingInvariants (ss.drop i) i).map
                 fun j => Passed.invariant (b ++ [j])) ++ a'.2) := by
             intro a' good none'
-            refine ⟨?_, good.2⟩
-            show headerOf (_ ++ a'.2) = _
-            rw [headerOf_append, passedEq, none', Option.none_or]
-            exact good.1
+            refine ⟨?_, good.2, ?_⟩
+            · show headerOf (_ ++ a'.2) = _
+              rw [headerOf_append, passedEq, none', Option.none_or]
+              exact good.1
+            · intro q hit
+              rw [headerOf_append, passedEq, none', Option.none_or] at hit
+              rw [tail_append (passedEq.trans none')]
+              exact good.suffix q hit
           have runs : ∀ p : String, prodAt body b.dropLast = some p → p ≠ "invariant_stmt" →
               Runnable body b.dropLast := by
             intro p prod ne
@@ -396,7 +449,7 @@ theorem resume_good (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SPo
               Good body ((b.dropLast, phase), header ++ (leadingInvariants (ss.drop i) i).map
                 fun j => Passed.invariant (b ++ [j])) := by
             intro p phase prod ne nl ph
-            refine ⟨?_, runs p prod ne⟩
+            refine ⟨?_, runs p prod ne, suffix phase (by omega) (by omega)⟩
             have body' : isLoopBody body b = false := noLoop (by rw [prod]; simpa using nl)
             rw [passedEq, headed]
             simp only [body', Bool.false_eq_true, and_false, ite_false]
@@ -454,7 +507,7 @@ theorem resume_good (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SPo
                   simp only [eq, Option.map_some, Option.some.injEq] at prod
                   simp [isLoopBody, last, k0, eq, prod]
               cases h'
-              refine ⟨?_, runs _ prod (by decide)⟩
+              refine ⟨?_, runs _ prod (by decide), suffix emptyBodyPhase (by decide) (by decide)⟩
               rw [passedEq, headed, ite_eq_left ⟨i0, loopBody⟩]
               have inner : blockAt body (b.dropLast ++ [0]) = some ss := by
                 rw [← k0, ← split]; exact block

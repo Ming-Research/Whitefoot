@@ -720,25 +720,21 @@ impl<'unit> TypeContext<'unit> {
                             }
                             _ => SemanticIssueKind::invalid_operation(),
                         };
-                        return self.declarations.issue_node(
-                            SemanticRule::Op7,
-                            atom,
-                            kind,
-                        );
+                        return self.declarations.issue_node(SemanticRule::Op7, atom, kind);
                     }
                     operand_type = Some(selected);
                     selected
                 }
             };
-            if Some(argument.expression.ty()) != operation.argument_type(selected, index) {
+            let expected = operation
+                .argument_type(selected, index)
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            if argument.expression.ty() != expected {
                 return self.declarations.issue_node(
                     SemanticRule::Type5,
                     atom,
                     SemanticIssueKind::type_mismatch(
-                        match operation.argument_type(selected, index) {
-                            Some(ty) => format!("own {}", self.checked_type_name(ty)?),
-                            None => format!("no operand in position {index} for this row"),
-                        },
+                        format!("own {}", self.checked_type_name(expected)?),
                         self.checked_value_name(argument.mode, argument.expression.ty())?,
                     ),
                 );

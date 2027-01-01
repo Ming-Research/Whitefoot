@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.OpTable
-public import Whitefoot.Judgments
 public import Whitefoot.Prelude.Maps
 
 /-!

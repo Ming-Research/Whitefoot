@@ -20,26 +20,91 @@ const FORM: &str = "  let e = &r^[0_u64];\n";
 fn forming_a_ring_element_reference_keeps_its_order_with_a_turn_of_the_ring() {
     let write = "  set r^[0_u64].a = 2_u64;\n";
     let bodies = [
-        ("front_then_form", format!("{FRONT}{FORM}"), "place_front", "let e", false),
-        ("form_then_front", format!("{FORM}{FRONT}"), "let e", "place_front", false),
-        ("front_then_field", format!("{FRONT}  let e = &r^[0_u64].a;\n"), "place_front", "let e", false),
-        ("form_then_write", format!("{FORM}{write}"), "let e", "set r^", false),
-        ("form_then_sibling", format!("  let e = &r^[0_u64].b;\n{write}"), "let e", "set r^", true),
-        ("front_then_other", format!("{FRONT}  let e = &other^[0_u64];\n"), "place_front", "let e", true),
-        ("both_formed", format!("{FORM}  let f = &r^[0_u64];\n"), "let e", "let f", true),
-        ("two_rings", format!("{FORM}  let f = &other^[0_u64];\n"), "let e", "let f", true),
+        (
+            "front_then_form",
+            format!("{FRONT}{FORM}"),
+            "place_front",
+            "let e",
+            false,
+        ),
+        (
+            "form_then_front",
+            format!("{FORM}{FRONT}"),
+            "let e",
+            "place_front",
+            false,
+        ),
+        (
+            "front_then_field",
+            format!("{FRONT}  let e = &r^[0_u64].a;\n"),
+            "place_front",
+            "let e",
+            false,
+        ),
+        (
+            "form_then_write",
+            format!("{FORM}{write}"),
+            "let e",
+            "set r^",
+            false,
+        ),
+        (
+            "form_then_sibling",
+            format!("  let e = &r^[0_u64].b;\n{write}"),
+            "let e",
+            "set r^",
+            true,
+        ),
+        (
+            "front_then_other",
+            format!("{FRONT}  let e = &other^[0_u64];\n"),
+            "place_front",
+            "let e",
+            true,
+        ),
+        (
+            "both_formed",
+            format!("{FORM}  let f = &r^[0_u64];\n"),
+            "let e",
+            "let f",
+            true,
+        ),
+        (
+            "two_rings",
+            format!("{FORM}  let f = &other^[0_u64];\n"),
+            "let e",
+            "let f",
+            true,
+        ),
         // The reference `e` already names its slot, so a field of it is
         // found without `head`.
-        ("projected_then_front", format!("{FORM}  let f = &e^.a;\n{FRONT}"), "let f", "place_front", true),
-        ("slots_formed", "  let e = &s^[0_u64];\n  set s^[0_u64].a = 2_u64;\n".to_owned(), "let e", "set s^", true),
+        (
+            "projected_then_front",
+            format!("{FORM}  let f = &e^.a;\n{FRONT}"),
+            "let f",
+            "place_front",
+            true,
+        ),
+        (
+            "slots_formed",
+            "  let e = &s^[0_u64];\n  set s^[0_u64].a = 2_u64;\n".to_owned(),
+            "let e",
+            "set s^",
+            true,
+        ),
     ];
     let functions = concrete(&format!(
         "{ITEM}{}",
-        bodies.iter().map(|(name, body, ..)| over_ring(name, body)).collect::<String>()
+        bodies
+            .iter()
+            .map(|(name, body, ..)| over_ring(name, body))
+            .collect::<String>()
     ));
     let wrong = bodies
         .iter()
-        .filter(|(name, _, first, second, granted)| grants(&functions, name, first, second) != *granted)
+        .filter(|(name, _, first, second, granted)| {
+            grants(&functions, name, first, second) != *granted
+        })
         .map(|(name, ..)| format!("{name}: {}", report(&functions, name)))
         .collect::<Vec<_>>();
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
@@ -56,11 +121,25 @@ fn a_run_formed_below_a_ring_element_keeps_its_order_with_a_write_inside_it() {
         ("range", "cells[0_u64..1_u64]", "cells[0_u64]"),
         ("segment", "runs.inner[0_u64]", "runs.inner[0_u64][0_u64]"),
         ("all", "runs.inner.all", "runs.inner[0_u64][0_u64]"),
-        ("cell", "runs.inner[0_u64][0_u64]", "runs.inner[0_u64][0_u64]"),
+        (
+            "cell",
+            "runs.inner[0_u64][0_u64]",
+            "runs.inner[0_u64][0_u64]",
+        ),
     ];
     let cases = [("Ring", false), ("Slots", true)]
         .into_iter()
-        .flat_map(|(shape, granted)| formed.map(|(name, place, written)| (format!("{name}_in_{}", shape.to_lowercase()), shape, place, written, granted)))
+        .flat_map(|(shape, granted)| {
+            formed.map(|(name, place, written)| {
+                (
+                    format!("{name}_in_{}", shape.to_lowercase()),
+                    shape,
+                    place,
+                    written,
+                    granted,
+                )
+            })
+        })
         .collect::<Vec<_>>();
     let source = cases
         .iter()
@@ -87,7 +166,10 @@ fn a_call_that_forms_a_ring_element_reference_keeps_its_order_too() {
         "{ITEM}{forms}{}{}{}{MAIN}",
         over_ring("front_then_call", &format!("{FRONT}{call}")),
         over_ring("call_then_front", &format!("{call}{FRONT}")),
-        over_ring("call_beside_other", &format!("{FRONT}  forms(r: other, i: 0_u64);\n")),
+        over_ring(
+            "call_beside_other",
+            &format!("{FRONT}  forms(r: other, i: 0_u64);\n")
+        ),
     );
     let (outcome, groups) = judged(&source);
     assert_eq!(outcome, "accepted", "the fixture is accepted");
@@ -97,15 +179,27 @@ fn a_call_that_forms_a_ring_element_reference_keeps_its_order_too() {
         ("call_then_front", "forms", "place_front", false),
         ("call_beside_other", "place_front", "forms", true),
     ] {
-        assert_eq!(grants(&functions, name, first, second), granted, "{}", report(&functions, name));
+        assert_eq!(
+            grants(&functions, name, first, second),
+            granted,
+            "{}",
+            report(&functions, name)
+        );
     }
 }
 
 /// [PAR-2] iteration i forms a reference to element i alone.
 #[test]
 fn a_loop_writing_its_own_ring_element_through_a_reference_keeps_its_permission() {
-    let functions = concrete("fn each(r: &Ring<u64, 4>) -> result: unit writes(r) {\n  let count = r^.len;\n  for (i in 0_u64..count) {\n    let e = &r^[i];\n    set e^ = i;\n  }\n  return unit;\n}\n");
-    assert_eq!(kind(&only_loop(&functions, "each").verdict), "granted", "{}", report(&functions, "each"));
+    let functions = concrete(
+        "fn each(r: &Ring<u64, 4>) -> result: unit writes(r) {\n  let count = r^.len;\n  for (i in 0_u64..count) {\n    let e = &r^[i];\n    set e^ = i;\n  }\n  return unit;\n}\n",
+    );
+    assert_eq!(
+        kind(&only_loop(&functions, "each").verdict),
+        "granted",
+        "{}",
+        report(&functions, "each")
+    );
 }
 
 /// [PAR-4, PAR-2] the read that forming a reference to a ring's element makes
@@ -117,10 +211,25 @@ fn accumulating_through_a_ring_element_reference_loses_the_permission() {
     let referred = "let cell = &hist^[at];\n      set cell^ = cell^ +wrap 1_u64;";
     let cases = [
         ("ring_referred", "Ring<u64, 4>", referred, false),
-        ("ring_argument", "Ring<u64, 4>", "bump(value: &hist^[at]);", false),
-        ("ring_direct", "Ring<u64, 4>", "set hist^[at] = hist^[at] +wrap 1_u64;", true),
+        (
+            "ring_argument",
+            "Ring<u64, 4>",
+            "bump(value: &hist^[at]);",
+            false,
+        ),
+        (
+            "ring_direct",
+            "Ring<u64, 4>",
+            "set hist^[at] = hist^[at] +wrap 1_u64;",
+            true,
+        ),
         ("slots_referred", "Slots<u64, 4>", referred, true),
-        ("slots_argument", "Slots<u64, 4>", "bump(value: &hist^[at]);", true),
+        (
+            "slots_argument",
+            "Slots<u64, 4>",
+            "bump(value: &hist^[at]);",
+            true,
+        ),
         ("array_referred", "Array<u64, 4>", referred, true),
     ];
     let loops = cases
@@ -133,7 +242,9 @@ fn accumulating_through_a_ring_element_reference_loses_the_permission() {
     let functions = concrete(&format!("{bump}{loops}"));
     let wrong = cases
         .iter()
-        .filter(|(name, .., granted)| (kind(&only_loop(&functions, name).verdict) == "granted") != *granted)
+        .filter(|(name, .., granted)| {
+            (kind(&only_loop(&functions, name).verdict) == "granted") != *granted
+        })
         .map(|(name, ..)| format!("{name}: {}", report(&functions, name)))
         .collect::<Vec<_>>();
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));

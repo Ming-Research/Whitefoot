@@ -52,8 +52,9 @@ theorem Aligned.install {more : List (Strand SourcePt)} (ok : Aligned ms c m) (l
   · rw [self, id, here] at found
     cases found
     refine ⟨p, ?_, fits⟩
+    refine ⟨fun no => wait.1 (member.symm.trans no), ?_⟩
     intro mem active
-    obtain ⟨ne, par, h, rest, ids, cells, q, parent, data⟩ := wait (member ▸ mem) (live active)
+    obtain ⟨ne, par, h, rest, ids, cells, q, parent, data⟩ := wait.2 (member ▸ mem) (live active)
     rw [starter, id]
     exact ⟨ne, par, h, rest, ids, cells, q,
       (strand?_setStrand_other n (by rw [id]; exact ne)).trans (append_lookup same parent), data⟩
@@ -68,10 +69,10 @@ theorem Aligned.install {more : List (Strand SourcePt)} (ok : Aligned ms c m) (l
   | some v =>
     obtain rfl := Option.some.inj ((append_lookup same old).symm.trans found)
     obtain ⟨q, parent, ready⟩ := ok i v old
-    refine ⟨q, ?_, ready⟩
+    refine ⟨q, ⟨parent.1, ?_⟩, ready⟩
     intro mem active
     obtain ⟨ne, par, h, rest, ids, cells, next, atParent, alive, empty, frames, head, joins, child⟩ :=
-      parent mem active
+      parent.2 mem active
     have apart : v.starter ≠ t.id := by
       intro eq
       rw [eq, id, look] at atParent
@@ -99,27 +100,28 @@ theorem Moving.set (mv : Moving ms c m x p) (same : n.strands = m.strands)
 
 theorem Stack.rest (stack : Stack ms c p (f :: fs)) : Stack ms c p fs :=
   ⟨fun l before ch => (stack.extend l before ch).rest,
-    fun g hg => stack.tags g (List.mem_cons_of_mem _ hg)⟩
+    fun g hg => stack.tags g (List.mem_cons_of_mem _ hg), stack.homes.2⟩
 
 theorem Stack.onward (stack : Stack ms c p (f :: fs)) {g : Frame SourcePt}
     (act : g.act = f.act) (origin : g.origin = f.origin)
-    (good : c.code.Good g.point) (same : g.point.memberOf = f.point.memberOf) :
+    (good : c.code.Good g.point) (same : SameRole g.point f.point) :
     Stack ms c p (g :: fs) := by
-  refine ⟨fun l before ch => (stack.extend l before ch).resume good act origin same,
-    List.forall_mem_cons.mpr ⟨?_, stack.rest.tags⟩⟩
-  simpa only [Tagged, FirstOf, same, act] using stack.tags f List.mem_cons_self
+  refine ⟨fun l before ch => (stack.extend l before ch).resume good act origin same.1,
+    List.forall_mem_cons.mpr ⟨?_, stack.rest.tags⟩, ?_⟩
+  · simpa only [Tagged, FirstOf, same.1, act] using stack.tags f List.mem_cons_self
+  · exact ⟨fun w eq => stack.homes.1 w (same.2.symm.trans eq), stack.homes.2⟩
 
 theorem Stack.top (stack : Stack ms c p (f :: fs)) {g : Frame SourcePt}
     (good : c.code.Good g.point) (plain : g.point.memberOf = none) (origin : g.origin = f.origin)
     (new : ¬ FirstOf ms g) : Stack ms c p (g :: f :: fs) := by
-  refine ⟨?_, List.forall_mem_cons.mpr ⟨Tagged.body plain new, stack.tags⟩⟩
+  refine ⟨?_, List.forall_mem_cons.mpr ⟨Tagged.body plain new, stack.tags⟩, Homes.free plain stack.homes⟩
   intro l before ch
   have old := stack.extend l before ch
   exact fresh good plain (by rw [origin]; exact old.below) old
 
 theorem Stack.single (good : c.code.Good f.point) (plain : f.point.memberOf = none)
     (new : ¬ FirstOf ms f) : Stack ms c none [f] := by
-  refine ⟨?_, fun g hg => (List.mem_singleton.mp hg).symm ▸ Tagged.body plain new⟩
+  refine ⟨?_, fun g hg => (List.mem_singleton.mp hg).symm ▸ Tagged.body plain new, Homes.free plain True.intro⟩
   intro l before ch
   rcases before with rfl | ⟨_, _, _, eq⟩
   · exact fresh good plain (by simp [BelowOrigin]) ch
@@ -133,12 +135,13 @@ theorem Listed.next {o : StrandId} {d len : Nat} (ls : Listed ms o d (len+1)) :
 
 theorem Stack.children (stack : Stack ms c p (f :: fs)) (es : Launch.Entries SourcePt) (d : Nat)
     (roles : ∀ e ∈ es, c.code.Good e.1 ∧ Wraps f.readAct e.1)
-    (ls : Listed ms f.origin d es.length) :
+    (saved : ∀ e ∈ es, SavedAt f e.1) (ls : Listed ms f.origin d es.length) :
     Stack ms c p (ReplayEffects.orderedFrames f.origin d es ++ f :: fs) := by
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, stack.homes.ordered es saved d⟩
   · intro l before ch
     rw [List.append_assoc]
     exact (ordered (stack.extend l before ch) _ rfl es roles d).1
+  clear saved
   induction es generalizing d with
   | nil => exact stack.tags
   | cons e es ih =>
@@ -151,8 +154,9 @@ theorem Stack.children (stack : Stack ms c p (f :: fs)) (es : Launch.Entries Sou
     · exact ⟨rfl, ls d (Nat.le_refl _) (by omega)⟩
 
 theorem Stack.child (good : c.code.Good f.point) {g : Frame SourcePt} (role : Wraps g.readAct f.point)
-    (pre : g.origin <+: f.origin) (first : FirstOf ms f) : Stack ms c (some g) [f] := by
-  refine ⟨?_, fun v hv => (List.mem_singleton.mp hv).symm ▸ Tagged.member role first⟩
+    (saved : SavedAt g f.point) (pre : g.origin <+: f.origin) (first : FirstOf ms f) : Stack ms c (some g) [f] := by
+  refine ⟨?_, fun v hv => (List.mem_singleton.mp hv).symm ▸ Tagged.member role first,
+    ⟨fun _ inside _ _ mem => .inr ⟨g, rfl, saved.fromStarter inside mem⟩, True.intro⟩⟩
   intro l before ch
   rcases before with rfl | ⟨h, rest, rfl, eq⟩
   · exact ⟨good, by simp [BelowOrigin], by simp, ch⟩

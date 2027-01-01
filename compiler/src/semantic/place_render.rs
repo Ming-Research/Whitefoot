@@ -17,7 +17,10 @@ pub(crate) enum PlaceSelector {
     /// run, where that is known.
     Descendant(Option<(CheckedType, bool)>),
     Field(u32),
-    Payload { variant: u32, field: u32 },
+    Payload {
+        variant: u32,
+        field: u32,
+    },
     Deref,
     Index(String),
     Entries(String),
@@ -65,19 +68,13 @@ pub(super) trait PlaceNames {
         variant: u32,
         field: u32,
     ) -> Result<Option<(String, String, CheckedType)>, Self::Error>;
-    fn deref(
-        &self,
-        ty: Option<CheckedType>,
-    ) -> Result<(bool, Option<CheckedType>), Self::Error>;
+    fn deref(&self, ty: Option<CheckedType>) -> Result<(bool, Option<CheckedType>), Self::Error>;
     fn element(
         &self,
         ty: Option<CheckedType>,
         range: bool,
     ) -> Result<Option<CheckedType>, Self::Error>;
-    fn table_entry(
-        &self,
-        ty: Option<CheckedType>,
-    ) -> Result<Option<CheckedType>, Self::Error>;
+    fn table_entry(&self, ty: Option<CheckedType>) -> Result<Option<CheckedType>, Self::Error>;
     fn offset(&self, value: CapturedValue) -> Result<String, Self::Error>;
 }
 

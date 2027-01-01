@@ -20,7 +20,11 @@ fn assert_accepted(cases: &[(&str, String)]) {
             (!accepted).then(|| format!("{name}: {said}"))
         })
         .collect::<Vec<_>>();
-    assert!(missed.is_empty(), "not accepted by the checker:\n{}", missed.join("\n"));
+    assert!(
+        missed.is_empty(),
+        "not accepted by the checker:\n{}",
+        missed.join("\n")
+    );
 }
 
 /// A body that reads `table` at `index` and owes `floor <= x <= limit`.
@@ -39,8 +43,14 @@ fn an_element_lies_in_the_bounds_of_the_positions_its_subscript_may_select() {
     assert_refused(&[
         ("below the one element", element("i < 3_u64", "1_u64", 5, 4)),
         ("above the one element", element("i < 3_u64", "1_u64", 6, 5)),
-        ("a bound of all but the greatest element", element("i < 3_u64", "i", 2, 8)),
-        ("a bound of all but the least element", element("i < 3_u64", "i", 3, 9)),
+        (
+            "a bound of all but the greatest element",
+            element("i < 3_u64", "i", 2, 8),
+        ),
+        (
+            "a bound of all but the least element",
+            element("i < 3_u64", "i", 3, 9),
+        ),
         ("past the end", element("i < 4_u64", "i", 2, 9)),
     ]);
 }
@@ -61,7 +71,9 @@ fn reads_whose_subscripts_agree_are_one_value() {
 #[test]
 fn a_requirement_reads_a_constants_length() {
     let entry = |requires: &str| {
-        format!("{TABLE}fn probe(i: u64) -> result: u64 pure contract {{\n  requires {requires};\n}} {{\n  return table[i];\n}}\n")
+        format!(
+            "{TABLE}fn probe(i: u64) -> result: u64 pure contract {{\n  requires {requires};\n}} {{\n  return table[i];\n}}\n"
+        )
     };
     let call = |bound: u64| {
         format!(
@@ -69,7 +81,10 @@ fn a_requirement_reads_a_constants_length() {
         )
     };
     assert_accepted(&[("at entry", entry("i < table.len")), ("at a call", call(3))]);
-    assert_refused(&[("at entry", entry("i <= table.len")), ("at a call", call(4))]);
+    assert_refused(&[
+        ("at entry", entry("i <= table.len")),
+        ("at a call", call(4)),
+    ]);
 }
 
 /// [REL-2] a relation reads an element's field, at a call as a goal and at
@@ -145,7 +160,10 @@ fn a_derived_const_argument_is_one_value_where_its_terms_are_the_same() {
     assert_refused(&[
         ("another divisor", forwarded("u64", one, "m / 2", "m / 3")),
         ("another operation", forwarded("u64", one, "m / 4", "m % 4")),
-        ("a product and a quotient", forwarded("u64", two, "m * k", "m / k")),
+        (
+            "a product and a quotient",
+            forwarded("u64", two, "m * k", "m / k"),
+        ),
     ]);
 }
 
@@ -184,7 +202,10 @@ fn a_derived_const_argument_has_its_terms_type() {
             1,
         )
     };
-    assert_accepted(&[("a quotient", reads("m / 2", "m / 2")), ("a sum", reads("m + 1", "m + 1"))]);
+    assert_accepted(&[
+        ("a quotient", reads("m / 2", "m / 2")),
+        ("a sum", reads("m + 1", "m + 1")),
+    ]);
     assert_refused(&[("another divisor", reads("m / 2", "m / 3"))]);
 }
 
@@ -201,9 +222,21 @@ fn a_payload_spells_each_constant_as_written() {
     let narrow = "cvt.defined::<f64, u8>(x)";
     let rows = "i < 2_u64;\n  requires x <= rows[i].small";
     let cases = [
-        ("a float", need("x: f64", narrow, "", "", "x: 2.5_f64"), "cvt.defined::<f64, u8>(2.5_f64)"),
-        ("a named float", need("x: f64", narrow, half, "", "x: half"), "cvt.defined::<f64, u8>(half)"),
-        ("a negative integer", need("b: i64, x: i64", "b == x", "", "x: i64", "b: -3_i64, x: x"), "x == -3_i64"),
+        (
+            "a float",
+            need("x: f64", narrow, "", "", "x: 2.5_f64"),
+            "cvt.defined::<f64, u8>(2.5_f64)",
+        ),
+        (
+            "a named float",
+            need("x: f64", narrow, half, "", "x: half"),
+            "cvt.defined::<f64, u8>(half)",
+        ),
+        (
+            "a negative integer",
+            need("b: i64, x: i64", "b == x", "", "x: i64", "b: -3_i64, x: x"),
+            "x == -3_i64",
+        ),
         (
             "a truth value",
             need("b: Bool, x: Bool", "b == x", "", "x: Bool", "b: yes, x: x")
@@ -218,10 +251,16 @@ fn a_payload_spells_each_constant_as_written() {
     ];
     let mut wrong = Vec::new();
     for (name, items, spelled) in cases {
-        let (accepted, said) =
-            if items.contains(ROWS) { module_verdict_of(READONLY_ROW, &items) } else { verdict_of(&items) };
+        let (accepted, said) = if items.contains(ROWS) {
+            module_verdict_of(READONLY_ROW, &items)
+        } else {
+            verdict_of(&items)
+        };
         let mut lines = said.lines().filter(|line| line.starts_with("  instance: "));
-        if accepted || lines.next() != Some(&format!("  instance: {spelled}")) || said.contains('\u{2039}') {
+        if accepted
+            || lines.next() != Some(&format!("  instance: {spelled}"))
+            || said.contains('\u{2039}')
+        {
             wrong.push(format!("{name}: {said}"));
         }
     }
@@ -257,16 +296,33 @@ fn a_truth_values_test_names_its_variant_in_a_relation() {
         "add an `ensures` to `pick`",
         "guard `need(a: x, b: fixed)`",
     ];
-    for items in [program("Bool", "i < 3_u64", "False()"), program("u64", "i", "3_u64")] {
+    for items in [
+        program("Bool", "i < 3_u64", "False()"),
+        program("u64", "i", "3_u64"),
+    ] {
         let (accepted, said) = verdict_of(&items);
-        assert!(!accepted && said.contains("\n  disposition: Unproved\n"), "{said}");
-        assert_eq!(routes.map(|route| said.contains(route)), [false, false, true, true], "{said}");
+        assert!(
+            !accepted && said.contains("\n  disposition: Unproved\n"),
+            "{said}"
+        );
+        assert_eq!(
+            routes.map(|route| said.contains(route)),
+            [false, false, true, true],
+            "{said}"
+        );
         let outer = items.replace(
             "  for (i in 0_u64..n) {\n    let x = pick(i: i);",
             "  let x = pick(i: n);\n  for (i in 0_u64..n) {",
         );
         let (accepted, said) = verdict_of(&outer);
-        assert!(!accepted && said.contains("\n  disposition: Unproved\n"), "{said}");
-        assert_eq!(routes.map(|route| said.contains(route)), [false, true, true, true], "{said}");
+        assert!(
+            !accepted && said.contains("\n  disposition: Unproved\n"),
+            "{said}"
+        );
+        assert_eq!(
+            routes.map(|route| said.contains(route)),
+            [false, true, true, true],
+            "{said}"
+        );
     }
 }

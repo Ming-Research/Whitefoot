@@ -129,8 +129,7 @@ impl ProgramChild {
         bytes: usize,
     ) -> std::io::Result<(Self, std::sync::mpsc::Receiver<()>)> {
         let (sender, receiver) = std::sync::mpsc::channel();
-        let child =
-            Self::spawn_reporting_output(command, PROGRAM_DEADLINE, Some((bytes, sender)))?;
+        let child = Self::spawn_reporting_output(command, PROGRAM_DEADLINE, Some((bytes, sender)))?;
         Ok((child, receiver))
     }
 
@@ -164,10 +163,7 @@ impl ProgramChild {
                 .take()
                 .map(|stdout| drain(stdout, output_reached, Some(Arc::clone(&seen)))),
             seen,
-            errors: child
-                .stderr
-                .take()
-                .map(|stderr| drain(stderr, None, None)),
+            errors: child.stderr.take().map(|stderr| drain(stderr, None, None)),
             child,
             deadline: Instant::now() + limit,
         })
@@ -266,7 +262,10 @@ impl Drop for ProgramChild {
         {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        for (channel, thread) in [("stdout", self.output.take()), ("stderr", self.errors.take())] {
+        for (channel, thread) in [
+            ("stdout", self.output.take()),
+            ("stderr", self.errors.take()),
+        ] {
             match thread {
                 None => {
                     let _ = writeln!(
@@ -326,7 +325,10 @@ impl Drop for ProgramChild {
 fn start_when_not_busy(command: &mut Command) -> std::io::Result<Child> {
     let deadline = Instant::now() + PROGRAM_DEADLINE;
     loop {
-        #[allow(clippy::disallowed_methods, reason = "the managed process owns its child")]
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "the managed process owns its child"
+        )]
         let started = command.spawn();
         match started {
             Err(error)
@@ -416,7 +418,9 @@ fn collect_output(
         if let Some(seen) = &seen {
             seen.push(&chunk[..read]);
         }
-        if reached.as_ref().is_some_and(|(count, _)| bytes.len() >= *count)
+        if reached
+            .as_ref()
+            .is_some_and(|(count, _)| bytes.len() >= *count)
             && let Some((_, sender)) = reached.take()
         {
             let _ = sender.send(());

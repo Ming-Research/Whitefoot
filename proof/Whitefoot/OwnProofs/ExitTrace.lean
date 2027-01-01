@@ -526,13 +526,8 @@ theorem Kept.after (h : Kept m) {K : Machine P → Prop} (reach : R.ReachedWith 
     {es : List RowEvent} {ctl : Control P} (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) (id : StrandId) :
     Kept (m.afterRow id u es) ∧ (ctl.realizable || ctl.concurrent) = true := by
-  obtain ⟨fn, j, _, hrz⟩ := realizes_at reach.1 run
-  unfold Realized.result at res
-  rw [res] at hrz
-  obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hrz
-  have claims := StackOrder.claims_plain acts
-  simp only [stepActs, Bool.and_eq_true] at acts
-  refine ⟨⟨(Machine.afterRow_record ..).trans h.1, ?_⟩, controlMatches_realizable acts.2⟩
+  have claims := (StackOrder.row_installs reach.1 run res).1
+  refine ⟨⟨(Machine.afterRow_record ..).trans h.1, ?_⟩, admitted_control reach.1 run res⟩
   rw [Machine.afterRow_store, RowKept.trace_after _ h.1]
   exact h.2.row res claims
 

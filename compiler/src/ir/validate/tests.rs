@@ -2,8 +2,8 @@
 //! exactly that invariant and is reported as it.
 
 use super::{IrInvariant, validate_function, validate_rewritten, validate_unnamed_parameters};
-use crate::semantic::model::{BindingId, CheckedType, IntegerType};
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::model::{BindingId, CheckedType, IntegerType};
 use crate::{
     IrAnalysisInstruction, IrAnalysisTables, IrBlock, IrBlockId, IrCheckedType, IrConstant,
     IrEnumType, IrFunction, IrInstruction, IrMatchTarget, IrNewContent, IrNodeId, IrOperation,
@@ -179,7 +179,9 @@ fn valid() -> IrFunction {
 }
 
 fn violated(function: &IrFunction) -> Option<IrInvariant> {
-    validate_function(function).err().map(|violation| violation.invariant)
+    validate_function(function)
+        .err()
+        .map(|violation| violation.invariant)
 }
 
 #[test]
@@ -304,7 +306,9 @@ fn with_run_only_operation(mut function: IrFunction) -> IrFunction {
     function.blocks[1].instructions[0] = IrInstruction::Define {
         result: IrValueId(3),
         ty: U64,
-        operation: IrOperation::SharedFree { object: IrValueId(0) },
+        operation: IrOperation::SharedFree {
+            object: IrValueId(0),
+        },
     };
     function
 }
@@ -337,7 +341,10 @@ fn only_an_expanded_chunk_takes_parameters() {
         function
     };
     let chunk = Some(crate::IrSynthesis::Chunk);
-    assert_eq!(validate_function(&with_parameter(IrPhase::Expanded, chunk)), Ok(()));
+    assert_eq!(
+        validate_function(&with_parameter(IrPhase::Expanded, chunk)),
+        Ok(())
+    );
     for (phase, synthesis) in [
         (IrPhase::Expanded, None),
         (IrPhase::Attached, chunk),
@@ -540,17 +547,24 @@ fn an_analysis_instruction_in_a_run_function_is_refused() {
 #[test]
 fn run_phase_sources_are_one_for_each_instruction_and_name_a_kept_node() {
     let mut function = run_function();
-    function.analysis.nodes = vec![crate::NodePath { components: vec![0] }];
+    function.analysis.nodes = vec![crate::NodePath {
+        components: vec![0],
+    }];
     function.blocks[1].sources = vec![Some(IrNodeId(0))];
     function.blocks[2].sources = vec![None];
     assert_eq!(validate_rewritten(&function), Ok(()));
     assert_eq!(validate_function(&function), Ok(()));
-    let invariant = |function: &IrFunction| validate_rewritten(function).map_err(|violation| violation.invariant);
+    let invariant = |function: &IrFunction| {
+        validate_rewritten(function).map_err(|violation| violation.invariant)
+    };
 
     let mut misaligned = function.clone();
     misaligned.blocks[1].sources.push(None);
     assert_eq!(invariant(&misaligned), Err(IrInvariant::Origins));
-    assert_eq!(validate_function(&misaligned).map_err(|violation| violation.invariant), Err(IrInvariant::Origins));
+    assert_eq!(
+        validate_function(&misaligned).map_err(|violation| violation.invariant),
+        Err(IrInvariant::Origins)
+    );
     let mut unnamed = function.clone();
     unnamed.blocks[1].sources = vec![Some(IrNodeId(1))];
     assert_eq!(invariant(&unnamed), Err(IrInvariant::Origins));

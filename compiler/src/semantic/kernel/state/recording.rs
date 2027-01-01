@@ -26,15 +26,18 @@ use super::super::sources::{self, Context, Names, Sources, Vacuity};
 use super::accesses::{AccessKind, Accessed};
 use super::table::Subscripts;
 use super::{Point, State, StateFailure, Types};
+use crate::NodePath;
 use crate::ir::{
     IrAnalysisInstruction, IrFunction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrStep,
     IrValueId,
 };
-use crate::NodePath;
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::analysis_form::AnalysisInputs;
 use crate::semantic::calls::EntailmentCallee;
-use crate::semantic::model::{BindingId, CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst, FunctionId};
+use crate::semantic::model::{
+    BindingId, CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst,
+    FunctionId,
+};
 
 /// One function's state as the hook formed and checked it.
 #[derive(Clone, Debug)]
@@ -75,7 +78,9 @@ impl JudgedSources {
         Self {
             sources,
             sites: records().map(|record| record.site.clone()).collect(),
-            kinds: records().map(|record| obligations::kind(function, record)).collect(),
+            kinds: records()
+                .map(|record| obligations::kind(function, record))
+                .collect(),
         }
     }
 }
@@ -123,7 +128,11 @@ impl KeptForm {
     /// The function's fact sources over `state`, judged by the one
     /// derivation with the shortcut as `shortcuts` says, and the
     /// derivation's work.
-    pub(crate) fn judged(&self, state: &mut State<'_>, shortcuts: Shortcuts) -> Result<(Sources, Work), StateFailure> {
+    pub(crate) fn judged(
+        &self,
+        state: &mut State<'_>,
+        shortcuts: Shortcuts,
+    ) -> Result<(Sources, Work), StateFailure> {
         sources::judge_state(state, &self.context(), shortcuts)
     }
 
@@ -190,7 +199,10 @@ pub(crate) struct WaitObservation {
 
 impl WaitObservation {
     pub(crate) fn form(&self) -> Option<&KeptForm> {
-        self.prototype.as_ref().ok().and_then(|form| form.as_deref())
+        self.prototype
+            .as_ref()
+            .ok()
+            .and_then(|form| form.as_deref())
     }
 }
 
@@ -215,7 +227,11 @@ impl Recording {
         Self::restoration(&[], Some(Vec::new()), signatures)
     }
 
-    fn restoration(names: &[&str], wait_observations: Option<Vec<WaitObservation>>, signatures: &[&'static str]) -> Self {
+    fn restoration(
+        names: &[&str],
+        wait_observations: Option<Vec<WaitObservation>>,
+        signatures: &[&'static str],
+    ) -> Self {
         let sink = Sink(Arc::new(Mutex::new(Recorded {
             keep: names.iter().map(|name| (*name).to_owned()).collect(),
             keep_all: names.is_empty(),
@@ -267,7 +283,11 @@ impl Recording {
     /// goal it proves asked whether its state is contradictory.
     pub(crate) fn judging_asked(names: HashSet<String>) -> Self {
         let recording = Self::judging_sources();
-        (recording.0).0.lock().unwrap_or_else(PoisonError::into_inner).asked = Some(names);
+        (recording.0)
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .asked = Some(names);
         recording
     }
 
@@ -294,7 +314,10 @@ impl Recording {
 
     pub(crate) fn finish_wait_restoration(self) -> Vec<WaitObservation> {
         let mut recorded = (self.0).0.lock().unwrap_or_else(PoisonError::into_inner);
-        recorded.wait_observations.take().expect("a census records each wait analysis")
+        recorded
+            .wait_observations
+            .take()
+            .expect("a census records each wait analysis")
     }
 }
 
@@ -323,7 +346,11 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let (judged_only, held, vacuity) = {
         let recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
         match &recorded.asked {
-            Some(names) => (recorded.judged_only, names.contains(&function.name), Vacuity::Asked),
+            Some(names) => (
+                recorded.judged_only,
+                names.contains(&function.name),
+                Vacuity::Asked,
+            ),
             None => (recorded.judged_only, true, Vacuity::Unasked),
         }
     };
@@ -332,13 +359,17 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
             sources::judged(function, form, inputs, Shortcuts::On, vacuity)
                 .map(|(sources, _)| JudgedSources::of(function, sources))
         });
-        recorded.lock().unwrap_or_else(PoisonError::into_inner).records.push(StateRecord {
-            function: function.name.clone(),
-            outcome: Ok(()),
-            derivation: Err(StateFailure("not exercised".to_owned())),
-            sources: Vec::new(),
-            judged,
-        });
+        recorded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .records
+            .push(StateRecord {
+                function: function.name.clone(),
+                outcome: Ok(()),
+                derivation: Err(StateFailure("not exercised".to_owned())),
+                sources: Vec::new(),
+                judged,
+            });
         return;
     }
     let (keep, with_sources, waits, census, annotated) = {
@@ -350,8 +381,13 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
                     if (inputs.names.function)(call.callee).is_some_and(|name| name.rsplit("::").next()
                         .is_some_and(|part| recorded.wait_signatures.contains(&part))))
             }));
-        (recorded.keep_all || recorded.keep.contains(&function.name), recorded.sources, recorded.wait_restoration,
-            recorded.wait_observations.is_some(), annotated)
+        (
+            recorded.keep_all || recorded.keep.contains(&function.name),
+            recorded.sources,
+            recorded.wait_restoration,
+            recorded.wait_observations.is_some(),
+            annotated,
+        )
     };
     let types = Types {
         nominals: inputs.nominals,
@@ -365,24 +401,44 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
             for guard in &mut summary.guards {
                 guard.location = (inputs.names.location)(&guard.path);
             }
-            let shared_work = form.blocks.iter().flat_map(|block| &block.instructions).any(|instruction| {
-                match instruction {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { .. } | IrAnalysisInstruction::Await { .. }) => true,
-                    IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => (inputs.names.supplied)(call.callee)
-                        && (inputs.names.function)(call.callee).is_some_and(|name| {
-                            matches!(name.rsplit("::").next(), Some("shared_new" | "cancel_source" | "cancel_state" | "cancel_fire"))
-                        }),
+            let shared_work = form
+                .blocks
+                .iter()
+                .flat_map(|block| &block.instructions)
+                .any(|instruction| match instruction {
+                    IrInstruction::Analysis(
+                        IrAnalysisInstruction::Hold { .. } | IrAnalysisInstruction::Await { .. },
+                    ) => true,
+                    IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
+                        (inputs.names.supplied)(call.callee)
+                            && (inputs.names.function)(call.callee).is_some_and(|name| {
+                                matches!(
+                                    name.rsplit("::").next(),
+                                    Some(
+                                        "shared_new"
+                                            | "cancel_source"
+                                            | "cancel_state"
+                                            | "cancel_fire"
+                                    )
+                                )
+                            })
+                    }
                     _ => false,
-                }
-            });
-            let prototype =
-                Ok((keep && (shared_work || annotated)).then(|| Box::new(wait_form(function, form, inputs))));
+                });
+            let prototype = Ok((keep && (shared_work || annotated))
+                .then(|| Box::new(wait_form(function, form, inputs))));
             let mut kept = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-            kept.wait_observations.as_mut().expect("a census records each wait analysis")
+            kept.wait_observations
+                .as_mut()
+                .expect("a census records each wait analysis")
                 .push(WaitObservation { summary, prototype });
         } else if keep {
             let built = wait_form(function, form, inputs);
-            recorded.lock().unwrap_or_else(PoisonError::into_inner).kept.push(built);
+            recorded
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .kept
+                .push(built);
         }
         return;
     }
@@ -396,7 +452,12 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let (runs, judged) = if with_sources {
         let mut runs = [
             ("the types' ranges, every goal proved", Outcome::Proved),
-            ("the types' ranges, every goal open", Outcome::Open { undecided: Vec::new() }),
+            (
+                "the types' ranges, every goal open",
+                Outcome::Open {
+                    undecided: Vec::new(),
+                },
+            ),
         ]
         .into_iter()
         .map(|(under, outcome)| SourcesRun {
@@ -407,7 +468,10 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         let judged = judge_twice(function, form, inputs);
         runs.push(SourcesRun {
             under: "the one derivation",
-            audit: judged.as_ref().map(|(_, audit)| audit.clone()).map_err(Clone::clone),
+            audit: judged
+                .as_ref()
+                .map(|(_, audit)| audit.clone())
+                .map_err(Clone::clone),
         });
         (runs, Some(judged.map(|(judged, _)| judged)))
     } else {
@@ -438,31 +502,53 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     });
 }
 
-fn wait_form(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> KeptForm {
+fn wait_form(
+    function: &CheckedFunction,
+    form: &IrFunction,
+    inputs: &AnalysisInputs<'_>,
+) -> KeptForm {
     let names = Names::of(function, form, inputs);
-    let locations = form.analysis.nodes.iter().map(inputs.names.location).collect();
+    let locations = form
+        .analysis
+        .nodes
+        .iter()
+        .map(inputs.names.location)
+        .collect();
     KeptForm {
-        function: function.clone(), form: form.clone(), callees: inputs.callees.to_vec(), cancel_state: inputs.cancel_state,
-        nominals: inputs.nominals.to_vec(), elements: inputs.elements.to_vec(), constants: inputs.constants.to_vec(),
+        function: function.clone(),
+        form: form.clone(),
+        callees: inputs.callees.to_vec(),
+        cancel_state: inputs.cancel_state,
+        nominals: inputs.nominals.to_vec(),
+        elements: inputs.elements.to_vec(),
+        constants: inputs.constants.to_vec(),
         derived_consts: inputs.derived_consts.to_vec(),
-        contracts: inputs.contracts.clone(), names, locations,
+        contracts: inputs.contracts.clone(),
+        names,
+        locations,
     }
 }
 
 pub(crate) fn wait_summary(function: &CheckedFunction, form: &IrFunction) -> WaitSummary {
     let mut summary = WaitSummary {
-        function: function.id, callable: function.name.clone(), guards: Vec::new(),
-        has_start: !function.waiting.context_starts.is_empty(), callees: Vec::new(),
+        function: function.id,
+        callable: function.name.clone(),
+        guards: Vec::new(),
+        has_start: !function.waiting.context_starts.is_empty(),
+        callees: Vec::new(),
     };
     for block in &form.blocks {
         for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
             match instruction {
                 IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }) => {
                     summary.guards.push(WaitGuard {
-                        path: form.analysis.nodes[origin.node.index()].clone(), location: None,
+                        path: form.analysis.nodes[origin.node.index()].clone(),
+                        location: None,
                     });
                 }
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => summary.callees.push(call.callee),
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
+                    summary.callees.push(call.callee)
+                }
                 _ => {}
             }
         }
@@ -478,9 +564,12 @@ fn judge_twice(
     form: &IrFunction,
     inputs: &AnalysisInputs<'_>,
 ) -> Result<(JudgedSources, Audit), StateFailure> {
-    let (first, mut state) = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked)?;
+    let (first, mut state) =
+        sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked)?;
     let (second, _) = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked)?;
-    let differs = |left: &dyn std::fmt::Debug, right: &dyn std::fmt::Debug| format!("{left:?}") != format!("{right:?}");
+    let differs = |left: &dyn std::fmt::Debug, right: &dyn std::fmt::Debug| {
+        format!("{left:?}") != format!("{right:?}")
+    };
     if let Some(record) = (0..first.answers.len().max(second.answers.len()))
         .find(|index| differs(&first.answers.get(*index), &second.answers.get(*index)))
     {
@@ -549,7 +638,9 @@ pub(crate) fn exercise(
         .iter()
         .flat_map(|block| &block.instructions)
         .filter_map(|instruction| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) => Some((*result, *place)),
+            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) => {
+                Some((*result, *place))
+            }
             _ => None,
         })
         .collect::<HashMap<_, _>>();
@@ -610,14 +701,17 @@ fn check_accesses(
         for written in instruction.new_contents() {
             let through_reference = matches!(
                 instruction,
-                IrAnalysisInstruction::Write { .. } | IrAnalysisInstruction::Call { .. } | IrAnalysisInstruction::ContextStart { .. }
+                IrAnalysisInstruction::Write { .. }
+                    | IrAnalysisInstruction::Call { .. }
+                    | IrAnalysisInstruction::ContextStart { .. }
             );
             // Where a write names its places, a root no write may reach is
             // one the reference names only elsewhere.
             let mut writes = accesses.iter().filter(|access| access.kind.writes());
             if !writes.any(|access| {
                 access.place.may_reach(written.root)
-                    || (through_reference && matches!(access.place, super::accesses::Accessed::Places { .. }))
+                    || (through_reference
+                        && matches!(access.place, super::accesses::Accessed::Places { .. }))
             }) {
                 return Err(StateFailure(format!(
                     "root {} takes a new content at {point:?} with no write access: {accesses:?}",
@@ -628,7 +722,8 @@ fn check_accesses(
     }
     if let IrAnalysisInstruction::Read { place, .. } = instruction {
         let ir_place = &form.analysis.places[place.index()];
-        let reaches = |root: IrRootId| root == ir_place.base || ir_place.possible_roots.contains(&root);
+        let reaches =
+            |root: IrRootId| root == ir_place.base || ir_place.possible_roots.contains(&root);
         let keyed = ir_place
             .steps
             .iter()
@@ -639,14 +734,14 @@ fn check_accesses(
             Accessed::Places { roots, .. } => roots.iter().copied().any(reaches),
             Accessed::Unresolved { .. } => true,
         }) && accesses.iter().all(|access| {
-                access.kind == AccessKind::Read
-                    && match &access.place {
-                        Accessed::Places { roots, .. } => {
-                            keyed || key_sets.contains(access) || roots.iter().copied().all(reaches)
-                        }
-                        Accessed::Unresolved { .. } => true,
+            access.kind == AccessKind::Read
+                && match &access.place {
+                    Accessed::Places { roots, .. } => {
+                        keyed || key_sets.contains(access) || roots.iter().copied().all(reaches)
                     }
-            });
+                    Accessed::Unresolved { .. } => true,
+                }
+        });
         if !reads {
             return Err(StateFailure(format!(
                 "the read of place {} at {point:?} has the accesses {accesses:?}",
@@ -660,9 +755,15 @@ fn check_accesses(
 /// The relation root of `binding`: its parameter position, or the local.
 fn binding_root(state: &State<'_>, binding: BindingId) -> Root {
     (0..u32::MAX)
-        .map_while(|position| state.parameter_binding(position).map(|found| (position, found)))
+        .map_while(|position| {
+            state
+                .parameter_binding(position)
+                .map(|found| (position, found))
+        })
         .find(|(_, found)| *found == binding)
-        .map_or(Root::Local(binding), |(position, _)| Root::Parameter(position))
+        .map_or(Root::Local(binding), |(position, _)| {
+            Root::Parameter(position)
+        })
 }
 
 /// The read of a whole binding that `value` was read from, where it was.
@@ -673,7 +774,9 @@ fn binding_read(
     value: IrValueId,
 ) -> Option<Read> {
     let place = form.analysis.places.get(read_places.get(&value)?.index())?;
-    let IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) = form.analysis.roots.get(place.base.index())?.key else {
+    let IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) =
+        form.analysis.roots.get(place.base.index())?.key
+    else {
         return None;
     };
     place.steps.is_empty().then(|| Read {
@@ -711,7 +814,9 @@ fn check_read(
     };
     let binding = match base.key {
         IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) => binding,
-        IrRootKey::Holder(binding) if matches!(ir_place.steps.first(), Some(IrStep::Referent)) => binding,
+        IrRootKey::Holder(binding) if matches!(ir_place.steps.first(), Some(IrStep::Referent)) => {
+            binding
+        }
         _ => return Ok(()),
     };
     let mut steps = Vec::with_capacity(ir_place.steps.len());
@@ -748,7 +853,9 @@ fn check_read(
         .position(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
         .and_then(IrRootId::from_index);
     let mut versions = vec![Version::AtPoint];
-    if at_entry(state, ir_place.base, point) && storage.is_some_and(|storage| at_entry(state, storage, point)) {
+    if at_entry(state, ir_place.base, point)
+        && storage.is_some_and(|storage| at_entry(state, storage, point))
+    {
         versions.push(Version::Entry);
     }
     for version in versions {

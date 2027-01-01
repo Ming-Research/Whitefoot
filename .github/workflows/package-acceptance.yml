@@ -199,8 +199,9 @@ jobs:
           CARGO_INCREMENTAL: 0
         run: |
           set -euo pipefail
-          rustup default stable
-          cargo test --manifest-path candidate-source/compiler/Cargo.toml --locked \
+          source .github/toolchain/candidate-rust.sh
+          candidate_rust candidate-source rustc -vV
+          candidate_rust candidate-source cargo test --locked \
             --profile gate --bin whitefootc --no-run --message-format=json \
             > "$RUNNER_TEMP/frame-test-build.json"
           executable=$(python3 - "$RUNNER_TEMP/frame-test-build.json" <<'PY'
@@ -315,8 +316,9 @@ jobs:
           CARGO_INCREMENTAL: 0
         run: |
           set -euo pipefail
-          rustup default stable
-          cargo test --manifest-path candidate-source/compiler/Cargo.toml --locked \
+          source .github/toolchain/candidate-rust.sh
+          candidate_rust candidate-source rustc -vV
+          candidate_rust candidate-source cargo test --locked \
             --profile gate --bin whitefootc --no-run --message-format=json \
             > "$RUNNER_TEMP/frame-test-build.json"
           executable=$(python3 - "$RUNNER_TEMP/frame-test-build.json" <<'PY'
@@ -460,11 +462,6 @@ jobs:
           name: package-acceptance-inputs
           path: candidate
 
-      - name: Install the Rust toolchain
-        run: |
-          rustup default stable
-          cargo --version
-
       - name: Extract the exact archive
         env:
           ARCHIVE: ${{ matrix.archive }}
@@ -528,11 +525,6 @@ jobs:
         with:
           name: package-acceptance-inputs
           path: candidate
-
-      - name: Install the Rust toolchain
-        run: |
-          rustup default stable
-          cargo --version
 
       - name: Extract the exact archive
         run: |

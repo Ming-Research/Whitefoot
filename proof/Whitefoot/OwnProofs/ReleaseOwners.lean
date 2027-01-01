@@ -8,6 +8,7 @@ public import Whitefoot.OwnProofs.Joins
 public import Whitefoot.OwnProofs.ExitExclusive
 public import Whitefoot.OwnProofs.NodeAcceptance
 public import Std.Data.String.ToNat
+public import Whitefoot.OwnProofs.RowSteps
 
 /-!
 # Part L4, block H, part 2 (#1037) — scope exits and returns
@@ -281,9 +282,6 @@ theorem Ordered.concrete (hc : Ordered ok ls) (h : releasesMatch tc val store ac
 
 /-! ## The state left by a successful row -/
 
-def afterEvents (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :=
-  es.foldl (fun s e => (evStep c s e).1) a
-
 private theorem pass_after (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :
     (passEvents c a es).1 = afterEvents c a es :=
   Joins.passEvents_fst c a es
@@ -427,41 +425,6 @@ private theorem exit_releases (row : RowEventsAgree) (frames : R.ReachableFrames
     exact whole
 
 /-! ## Returns -/
-
-/-- A successful program-wide event check holds at each event in the state left by its prefix. -/
-theorem check_at (ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool)
-    (hg : programEvsAll R.tc R.pr R.prog ok = true)
-    (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
-    {pre post : List (Ev Ty)} {e : Ev Ty} (h : node.evs = pre ++ e :: post) :
-    let c := ctxAt R.tc (R.pr fn) b j
-    ok fn b c (afterEvents c a pre) e = true := by
-  have hi := Realized.ins_of_stateAt hb ha
-  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hb
-  obtain ⟨lj, _⟩ := List.getElem?_eq_some_iff.mp hj
-  unfold programEvsAll at hg
-  have hf := List.all_eq_true.mp hg fn (List.mem_range.mpr lt)
-  simp only [hb] at hf
-  have hn := List.all_eq_true.mp hf j (List.mem_range.mpr lj)
-  simp only [hi, hj, Option.bind_some, id, h] at hn
-  let c := ctxAt R.tc (R.pr fn) b j
-  let step := fun (acc : Bool × AState Ty) (d : Ev Ty) =>
-    (acc.1 && ok fn b c acc.2 d, (evStep c acc.2 d).1)
-  have state (es : List (Ev Ty)) (z : Bool × AState Ty) :
-      (es.foldl step z).2 = afterEvents c z.2 es := by
-    induction es generalizing z with
-    | nil => rfl
-    | cons d ds ih => exact ih (step z d)
-  have kept (es : List (Ev Ty)) (z : Bool × AState Ty) :
-      (es.foldl step z).1 = true → z.1 = true := by
-    induction es generalizing z with
-    | nil => exact id
-    | cons d ds ih => exact fun ht => (Bool.and_eq_true_iff.mp (ih (step z d) ht)).1
-  change ((pre ++ e :: post).foldl step (true, a)).1 = true at hn
-  rw [List.foldl_append, List.foldl_cons] at hn
-  have ht := (Bool.and_eq_true_iff.mp (kept post _ hn)).2
-  change ok fn b c (pre.foldl step (true, a)).2 e = true at ht
-  rw [state] at ht
-  exact ht
 
 omit [DecidableEq Ty] in
 private theorem primitive_quiet (law : LawfulCells tc) {t : Ty} (ht : tc.primitive t = true)
@@ -1121,7 +1084,7 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
     simp only [evAccesses, targets_append, targets_flatMap]
     refine ⟨fun y _ => by simp, targets_bindings (name := Prod.fst) fun y hy => .source (hs _ ?_)⟩
     exact Ev.begun_names (List.mem_map.mpr ⟨y, hy, rfl⟩)
-  | read | decide | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
+  | read | prepareRef | decide | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
   | atomicEnd =>
     simp [evAccesses]
   | close x y =>
@@ -2041,9 +2004,7 @@ private theorem row_facts (row : RowEventsAgree)
     (hn : R.nodeOf f.point = some (fn, j)) (hs : Stack R m.store st.frames)
     (hres : R.result m st f = .ok store evs ctl) :
     ∃ b node a, RowFacts R m f fn j store ctl b node a := by
-  obtain ⟨fn', j', hn', hstep⟩ := realizes_at hr.1 run
-  rw [hn] at hn'
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn')
+  have hstep := realizes_at_node hr.1 run hn
   unfold Realized.result at hres
   rw [hres] at hstep
   obtain ⟨c, a, node, hat, hacts, leaves⟩ := stepRealizes_ok hstep
@@ -3033,7 +2994,7 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
     · rw [eq] at mode
       have at_ : (Mode.host _ dest writes next none : Mode P) = .host k d ws n v := mode
       cases at_
-      obtain ⟨fn, j, hn, _⟩ := realizes_at reached.1 made.running
+      obtain ⟨fn, j, hn, _⟩ := source_of_control reached.1 made.running made.row rfl
       obtain ⟨_, _, _, facts⟩ := row_facts row frames reached made.running hn
         (ih made.running.2.1 st (List.mem_of_find?_eq_some made.running.2.2.1)).stack made.row
       obtain ⟨_, safe⟩ := facts.route

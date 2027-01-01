@@ -59,7 +59,10 @@ const WAIT_SITE: &str = "main.wf:16:3";
 
 fn graph() -> crate::ModuleGraph {
     crate::form_module_graph(
-        SourceInput::new("modules.wfg", b"pkg: [std::process];\n\nentry app = pkg::main;\n"),
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg: [std::process];\n\nentry app = pkg::main;\n",
+        ),
         CompilerLimits::default(),
     )
     .expect("the graph forms")
@@ -172,7 +175,10 @@ fn lowering_and_output_do_not_read_doc_text() {
     let emit = |program: &Program<'_>| build(&graph, program, None).0;
     let plain = emit(&PLAIN);
     let reworded = emit(&REWORDED);
-    assert!(plain == reworded, "a reworded `doc` string changed the module");
+    assert!(
+        plain == reworded,
+        "a reworded `doc` string changed the module"
+    );
     let other = emit(&Program {
         interface: "",
         record: "",
@@ -242,7 +248,10 @@ fn a_reworded_doc_reuses_the_emitted_module() {
     for program in [&REWORDED, &PLAIN, &REWORDED] {
         check(&graph, program, &cache);
         let (module, reused) = build(&graph, program, Some(&cache));
-        assert!(reused, "a check between the edit and the build keeps the reuse");
+        assert!(
+            reused,
+            "a check between the edit and the build keeps the reuse"
+        );
         assert!(module == plain);
     }
 
@@ -252,7 +261,10 @@ fn a_reworded_doc_reuses_the_emitted_module() {
     check(&graph, &PLAIN, &cache);
     assert!(!build(&graph, &PLAIN, Some(&cache)).1);
     let (module, reused) = build(&graph, &REWORDED, Some(&cache));
-    assert!(reused, "a program checked before its first build is reused too");
+    assert!(
+        reused,
+        "a program checked before its first build is reused too"
+    );
     assert!(module == plain);
 }
 
@@ -267,10 +279,17 @@ fn a_reworded_doc_records_no_function_analysis() {
     let recorded = || cache.receipt_counts().1;
     build(&graph, &PLAIN, Some(&cache));
     let cold = recorded();
-    assert!(cold > 0, "a cold build records the analyses of its functions");
+    assert!(
+        cold > 0,
+        "a cold build records the analyses of its functions"
+    );
     let (_, reused) = build(&graph, &REWORDED, Some(&cache));
     assert!(reused);
-    assert_eq!(recorded(), cold, "a reworded `doc` string records no analysis");
+    assert_eq!(
+        recorded(),
+        cold,
+        "a reworded `doc` string records no analysis"
+    );
     let edited = Program { code: 3, ..PLAIN };
     let (_, reused) = build(&graph, &edited, Some(&cache));
     assert!(!reused);
@@ -409,7 +428,10 @@ fn a_doc_edit_does_not_reuse_an_output_with_the_unadmitted_caller_comment() {
     let cache = directory.open();
     let (first, reused) = build("Never callable.", Some(&cache));
     assert!(!reused);
-    assert!(first.contains("Executable caller was not admitted"), "{first}");
+    assert!(
+        first.contains("Executable caller was not admitted"),
+        "{first}"
+    );
     let (second, reused) = build("Never callable, as its requirement says.", Some(&cache));
     assert!(!reused, "the comment quotes bytes the edit moved");
     assert!(second == build("Never callable, as its requirement says.", None).0);

@@ -10,7 +10,11 @@ fn storage_of<'checked>(
     checked: &'checked crate::CheckedProgram,
     permissions: &crate::semantic::overlap::table::FunctionPermissions,
 ) -> &'checked [crate::semantic::overlap::CallStoragePair] {
-    let judged = checked.data.functions.iter().find(|judged| judged.name == permissions.function);
+    let judged = checked
+        .data
+        .functions
+        .iter()
+        .find(|judged| judged.name == permissions.function);
     let overlap = judged.and_then(|judged| checked.data.overlap.function(judged.id));
     &overlap.expect("the function is judged").storage
 }
@@ -1141,7 +1145,11 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     with_checked(source, |checked| {
-        let permissions = checked.data.permission.named("main").expect("main permissions");
+        let permissions = checked
+            .data
+            .permission
+            .named("main")
+            .expect("main permissions");
         let pair = permissions
             .pairs
             .iter()
@@ -1156,7 +1164,10 @@ fn main() -> status: std::process::ExitStatus pure {
                 boundary.first == pair.first.statement && boundary.second == pair.second.statement
             })
             .expect("the pair has a storage answer");
-        assert!(boundary.conflict.is_some(), "a page borrows storage below the released Paged owner: {boundary:?}");
+        assert!(
+            boundary.conflict.is_some(),
+            "a page borrows storage below the released Paged owner: {boundary:?}"
+        );
     });
 }
 
@@ -2003,40 +2014,44 @@ fn a_release_below_a_loaded_owner_slot_keeps_the_overlap_group() {
             .expect("the two swaps are adjacent");
         assert!(pair.verdict.is_granted(), "{pair:?}");
     });
-    with_ir_mode(SWAPPED_SIBLINGS.as_bytes(), OverlapLowering::On, |program| {
-        let take = function(program, "take");
-        // A generic prelude row's instance carries its instance key after
-        // `$instance$`.
-        let calls = take
-            .blocks()
-            .iter()
-            .flat_map(IrBlock::instructions)
-            .filter_map(|instruction| match instruction {
-                IrInstruction::Define {
-                    result,
-                    operation: IrOperation::Call { function, .. },
-                    ..
-                } if program.functions()[*function as usize]
-                    .name()
-                    .starts_with("swap") =>
-                {
-                    Some(*result)
-                }
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(calls.len(), 2);
-        assert_eq!(take.overlaps().len(), 1);
-        assert_eq!(take.overlaps()[0].members, calls);
-        assert!(
-            !program
-                .actualization_ledger()
+    with_ir_mode(
+        SWAPPED_SIBLINGS.as_bytes(),
+        OverlapLowering::On,
+        |program| {
+            let take = function(program, "take");
+            // A generic prelude row's instance carries its instance key after
+            // `$instance$`.
+            let calls = take
+                .blocks()
                 .iter()
-                .any(|line| line.contains("release/borrow conflict")),
-            "{:?}",
-            program.actualization_ledger()
-        );
-    });
+                .flat_map(IrBlock::instructions)
+                .filter_map(|instruction| match instruction {
+                    IrInstruction::Define {
+                        result,
+                        operation: IrOperation::Call { function, .. },
+                        ..
+                    } if program.functions()[*function as usize]
+                        .name()
+                        .starts_with("swap") =>
+                    {
+                        Some(*result)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(calls.len(), 2);
+            assert_eq!(take.overlaps().len(), 1);
+            assert_eq!(take.overlaps()[0].members, calls);
+            assert!(
+                !program
+                    .actualization_ledger()
+                    .iter()
+                    .any(|line| line.contains("release/borrow conflict")),
+                "{:?}",
+                program.actualization_ledger()
+            );
+        },
+    );
 }
 
 /// A call whose `ensures` the certificate of a permitted loop needs is lowered

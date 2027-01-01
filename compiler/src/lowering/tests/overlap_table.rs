@@ -17,7 +17,11 @@ fn a_run_over_a_statement_with_no_described_ends_forms_no_group() {
             checked.data.overlap = table;
             let program = lower_checked(checked, OverlapLowering::On).expect("the run lowers");
             let pair = function(&program, "pair");
-            let groups = pair.overlaps().iter().map(|group| group.members.len()).collect::<Vec<_>>();
+            let groups = pair
+                .overlaps()
+                .iter()
+                .map(|group| group.members.len())
+                .collect::<Vec<_>>();
             assert_eq!(groups, if grouped { vec![2] } else { vec![] }, "{between}");
             crate::emit_llvm(&program).expect("the run emits");
         });
@@ -44,7 +48,12 @@ fn main() -> status: std::process::ExitStatus pure {
     for undescribed in [false, true] {
         with_checked(source, |mut checked| {
             if undescribed {
-                let mut loops = checked.data.overlap.functions.iter_mut().flat_map(|function| &mut function.loops);
+                let mut loops = checked
+                    .data
+                    .overlap
+                    .functions
+                    .iter_mut()
+                    .flat_map(|function| &mut function.loops);
                 let counted = loops.next().expect("the loop is permitted");
                 counted.split = Split::Undescribed;
                 assert!(loops.next().is_none(), "the program has one loop");
@@ -56,7 +65,13 @@ fn main() -> status: std::process::ExitStatus pure {
                 .flat_map(IrFunction::blocks)
                 .flat_map(IrBlock::instructions)
                 .any(|instruction| {
-                    matches!(instruction, IrInstruction::Define { operation: IrOperation::LoopSplit { .. }, .. })
+                    matches!(
+                        instruction,
+                        IrInstruction::Define {
+                            operation: IrOperation::LoopSplit { .. },
+                            ..
+                        }
+                    )
                 });
             assert_eq!(split, !undescribed);
             let lines = program

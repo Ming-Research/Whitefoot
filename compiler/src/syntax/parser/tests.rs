@@ -1310,9 +1310,7 @@ fn qualified_value_issue(
     let ParseOutcome::SourceIssue(issue) = outcome else {
         panic!("{name}: a qualified path in a value position must reject: {outcome:?}");
     };
-    let repair = issue
-        .mechanical_fix()
-        .and_then(|fix| fix.sentence(source));
+    let repair = issue.mechanical_fix().and_then(|fix| fix.sentence(source));
     (issue.rule(), issue_bytes(source, issue), repair)
 }
 
@@ -1490,10 +1488,10 @@ fn a_construction_after_an_infix_operator_is_a_forbidden_atom() {
 
 #[test]
 fn type_frontiers_use_only_the_actual_calling_context() {
+    use crate::syntax::grammar::LookaheadPredicate;
     use FixedTerminal::{
         Comma, Equal, Pure, Reads, RightAngle, RightBracket, RightParen, Semicolon, Writes,
     };
-    use crate::syntax::grammar::LookaheadPredicate;
 
     let cases: &[(&[u8], &[FixedTerminal])] = &[
         (

@@ -159,7 +159,7 @@ theorem goes_lit {q : SPos} {phase : Nat}
     Goes f pt (some ((q, phase), [])) := by
   intro a h here
   cases h
-  exact ⟨⟨(entryLoop_none zero one two five).symm, (run here).1⟩, later_phase zero, (run here).2⟩
+  exact ⟨⟨(entryLoop_none zero one two five).symm, (run here).1, fun _ h => by cases h⟩, later_phase zero, (run here).2⟩
 
 /-- A phase of the point's own statement that no walk enters. -/
 theorem goes_own {phase : Nat} (zero : phase ≠ 0) (one : phase ≠ 1) (two : phase ≠ 2)
@@ -309,7 +309,7 @@ theorem goes_header (counted : prodAt f.body pt.pos = some "for_stmt") :
     Goes f pt (some ((pt.pos, 2), [.header pt.pos])) := by
   intro a h run
   cases h
-  refine ⟨⟨?_, run⟩, later_phase (by decide), enters_own (p := 2) (by decide) (by decide)⟩
+  refine ⟨⟨?_, run, fun _ _ => rfl⟩, later_phase (by decide), enters_own (p := 2) (by decide) (by decide)⟩
   simp [headerOf, entryLoop, counted]
 
 /-- The loop a `break` or `continue` leaves or continues is a statement that
@@ -449,7 +449,7 @@ theorem goes_chain {ss : List Tree} {key : Option Nat} {i x j : Nat} {rest : Lis
     simp
   have enters := enters_chain block first mem
   rw [here, ← last_split (q := pt.pos) (by intro e; simp [e] at odd)] at enters
-  refine ⟨⟨?_, joinsAt_runnable even block mem⟩, later_phase (by decide),
+  refine ⟨⟨?_, joinsAt_runnable even block mem, fun _ h => by cases h⟩, later_phase (by decide),
     by rw [joins]; exact enters⟩
   have five : (5 : Nat) ≠ emptyBodyPhase := by decide
   have other : ¬(joinsAt f.body pt.pos.dropLast ss (firstRunnable ss 0)).head? = some j := by

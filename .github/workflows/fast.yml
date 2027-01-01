@@ -7,7 +7,7 @@
 # gate's correctness groups `static` and `runtime` when it is given them as
 # checks, and the Lean model's check `proof`, the stages proof.yml runs
 # (.github/proof-check.sh). A Lean build estimated at 600 seconds or more is
-# divided over six or three machines while there is room (the jobs `proof-start`
+# divided over eight, six or three machines while there is room (the jobs `proof-start`
 # and `proof-part`), and `proof` alone judges the check, building nothing more
 # where a part did not pass. Every other check is the full workflows' (gate.yml,
 # io-hosts.yml, sanitizers.yml, proof.yml and the others of `[ci.full]`), which the check before a merge runs once on the commit
@@ -174,8 +174,6 @@ jobs:
         run: |
           git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
           sh .github/host-toolchain.sh start
-          rustup show active-toolchain
-          rustup component add clippy rustfmt
           (cd compiler && rustc --version && cargo --version)
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
           echo "CARGO_INCREMENTAL=1" >> "$GITHUB_ENV"
@@ -434,10 +432,8 @@ jobs:
       - name: Set up GitHub's machine
         run: |
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
-          rustup show active-toolchain
-          rustup component add clippy rustfmt
           python3 --version
-          (cd compiler && rustc --version && cargo --version && cargo clippy --version)
+          (cd compiler && rustc --version && cargo --version && cargo clippy --version && cargo fmt --version)
 
       - name: Select the design review base
         run: |
@@ -602,10 +598,11 @@ jobs:
   # design/decisions/development/verification.md):
   #
   #   proof-start  chooses the kept build to start from, estimates what is left
-  #                to build and divides it (.github/proof-sources.pl)
-  #   proof-part   on each machine, restores that build, builds the modules
-  #                assigned to the machine with all that they import, and uploads
-  #                the files it made
+  #                to build and says how many machines build it
+  #                (.github/proof-sources.pl)
+  #   proof-part   on each machine, times a few small modules, from which machine 0
+  #                gives each module to one machine, restores that build, builds
+  #                the machine's modules and uploads the files it made
   #   proof        restores the same build, puts the files of every part over it
   #                and runs every stage; it alone judges the check and keeps the
   #                build. Where a part did not pass, the check has failed: it
@@ -626,8 +623,7 @@ jobs:
       kept: ${{ steps.start.outputs.kept }}
       began: ${{ steps.divide.outputs.began }}
       parts: ${{ steps.divide.outputs.parts || '[]' }}
-      targets: ${{ steps.divide.outputs.targets }}
-      estimates: ${{ steps.divide.outputs.estimates }}
+      base: ${{ steps.divide.outputs.base }}
     # Listing the cache's entries, the runs and their jobs needs the read scope.
     permissions:
       contents: read
@@ -704,7 +700,9 @@ jobs:
           restore-keys: ${{ steps.start.outputs.restore_keys }}
 
       # `room` is set where the build is divided and there are machines for it.
-      # Count the proposed parts against 96 fast jobs. Other jobs can still start
+      # Count the proposed parts against 300 fast jobs. A wait of a minute or
+      # two for machines is less than one machine loses by building it all, so
+      # only a wait of 300 s leaves it to one. Other jobs can still start
       # independently, so this cannot reserve runners for the formal checks.
       # See research/investigations/test-economy/lean-split-fast.md.
       - name: Divide the build and look for room
@@ -716,15 +714,15 @@ jobs:
         run: |
           divide() {
             rm -f "$RUNNER_TEMP/split"
-            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" split "$KEY" "$1" 600
+            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" share "$KEY" "$1" 600 "$RUNNER_TEMP/base"
           }
-          divide 6
+          divide 8
           parts=$(sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split")
           if [ "$parts" != '[]' ]; then
             : > "$RUNNER_TEMP/machines"
-            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 96 30 6 3; then
+            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 300 300 8 6 3; then
               machines=$(sed -n 's/^machines=//p' "$RUNNER_TEMP/machines")
-              if [ "$machines" != 6 ]; then divide "$machines"; fi
+              if [ "$machines" != 8 ]; then divide "$machines"; fi
               echo "room=true" >> "$GITHUB_OUTPUT"
             fi
           fi
@@ -736,6 +734,8 @@ jobs:
         run: |
           echo "began=$(date +%s)" >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/split" >> "$GITHUB_OUTPUT"
+          # What the machines divide by, as in the job `scope` of proof.yml.
+          echo "base=$(gzip -9c "$RUNNER_TEMP/base" | base64 | tr -d '\n')" >> "$GITHUB_OUTPUT"
 
   # One machine's part, as the job `part` of proof.yml builds it. Only a commit
   # whose own proof-check.sh knows how is divided, so the scripts are the
@@ -744,6 +744,10 @@ jobs:
     name: Lean part (${{ matrix.part }})
     needs: proof-start
     if: ${{ needs.proof-start.outputs.parts != '[]' }}
+    outputs:
+      # Set by a part to which no division came; a part that sets nothing leaves
+      # another's value.
+      undivided: ${{ steps.division.outputs.undivided }}
     strategy:
       # The other parts go on after a failed one: the job `proof` reports the
       # errors of all and keeps what they made.
@@ -751,12 +755,12 @@ jobs:
       matrix:
         part: ${{ fromJSON(needs.proof-start.outputs.parts) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 160
     steps:
-      # The build ends 5 minutes before the deadline, by minute 50
+      # The build ends 5 minutes before the deadline, by minute 150
       # (.github/proof-check.sh), which leaves 10 to upload what it made.
       - name: Set the stage's deadline
-        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 55 * 60 ))" >> "$GITHUB_ENV"
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 155 * 60 ))" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:
@@ -775,6 +779,38 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
+      # The scripts of the exchange are this workflow's, as those that divide.
+      - name: Take the scripts of the exchange
+        run: |
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/share"
+          git show "$GITHUB_SHA:.github/proof-share.pl" > "$RUNNER_TEMP/proof-share.pl"
+          git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/share/proof-sources.pl"
+          mkdir -p .github/actions/proof-share/dist
+          for file in action.yml dist/index.js; do
+            git show "$GITHUB_SHA:.github/actions/proof-share/$file" > ".github/actions/proof-share/$file"
+          done
+
+      # GitHub's machines differ in speed by up to 1.7 times. Each compiles the
+      # same small modules and tells the others its seconds, and machine 0
+      # divides the build by them for all, while the kept build is restored.
+      - name: Measure this machine's speed
+        env:
+          PART: ${{ matrix.part }}
+          BASE: ${{ needs.proof-start.outputs.base }}
+        run: |
+          printf '%s' "$BASE" | base64 -d | gzip -d > "$RUNNER_TEMP/share/base"
+          printf '%s' "$PART" > "$RUNNER_TEMP/share/machine"
+          cd proof
+          perl "$RUNNER_TEMP/proof-share.pl" sample "$RUNNER_TEMP/share" "$(elan which lean)"
+      - name: Divide the build and exchange products with the other machines
+        if: ${{ hashFiles('.github/actions/proof-share/action.yml') != '' }}
+        uses: ./.github/actions/proof-share
+        with:
+          directory: ${{ runner.temp }}/share
+          # The stage's deadline above.
+          minutes: 155
+
       - name: Restore the kept Lake build directory
         id: lake-cache
         if: ${{ needs.proof-start.outputs.key != '' }}
@@ -784,17 +820,32 @@ jobs:
           key: ${{ needs.proof-start.outputs.key }}
           restore-keys: ${{ needs.proof-start.outputs.restore_keys }}
 
+      # A machine that gets no division builds nothing: another division than
+      # the others' would leave modules out.
+      - name: Wait for the division
+        id: division
+        run: |
+          perl "$RUNNER_TEMP/proof-share.pl" wait "$RUNNER_TEMP/share" || {
+            echo "undivided=true" >> "$GITHUB_OUTPUT"
+            exit 1
+          }
+      - name: Put the exchange in Lean's place
+        run: perl "$RUNNER_TEMP/proof-share.pl" install "$RUNNER_TEMP/share" "$(cd proof && elan which lean)"
+
       # The files made since the mark are this part's products. The build's limit
-      # is that of the job `proof`.
+      # is that of the job `proof`. Lake has a thread for each module that may wait
+      # for another machine, as in the job `part` of proof.yml.
       - name: Build this machine's modules
         id: build
         env:
           WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
           WHITEFOOT_PROOF_CACHE: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'restored' || '' }}
-          WHITEFOOT_PROOF_TARGETS: ${{ fromJSON(needs.proof-start.outputs.targets)[matrix.part] }}
-          WHITEFOOT_PROOF_ESTIMATE: ${{ fromJSON(needs.proof-start.outputs.estimates)[matrix.part] }}
         run: |
           touch "$RUNNER_TEMP/mark"
+          export LEAN_NUM_THREADS=$(( $(wc -l < "$RUNNER_TEMP/share/plan") + 4 ))
+          WHITEFOOT_PROOF_TARGETS=$(cat "$RUNNER_TEMP/share/targets")
+          WHITEFOOT_PROOF_ESTIMATE=$(cat "$RUNNER_TEMP/share/estimate")
+          export WHITEFOOT_PROOF_TARGETS WHITEFOOT_PROOF_ESTIMATE
           bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
 
       # The posix format keeps the fractions of a file's time, which the module
@@ -803,9 +854,11 @@ jobs:
         id: pack
         if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
         run: |
+          touch "$RUNNER_TEMP/share/end"
           mkdir -p "$RUNNER_TEMP/products" proof/.lake/build
           cd proof
           find .lake/build -type f -newer "$RUNNER_TEMP/mark" -print0 |
+            perl "$RUNNER_TEMP/proof-share.pl" made "$RUNNER_TEMP/share" |
             tar --format=posix -I 'zstd -T0 -3' --null -T - -cf "$RUNNER_TEMP/products/part.tar.zst"
           ls -l "$RUNNER_TEMP/products"
 
@@ -840,6 +893,23 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+      # The last products of this machine may still be on their way to the others.
+      - name: Say what was exchanged
+        if: always()
+        run: |
+          touch "$RUNNER_TEMP/share/end"
+          for _ in $(seq 60); do
+            [ ! -e "$RUNNER_TEMP/share/ended" ] || break
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/share/exchange.log" || true
+          if [ -s "$RUNNER_TEMP/share/compiled-here" ]; then
+            sed 's/ .*//' "$RUNNER_TEMP/share/compiled-here" | sort | uniq -c | while read -r modules machine; do
+              why=$(cat "$RUNNER_TEMP/share/gone/$machine" 2>/dev/null) || why='may be there, but the exchange of this machine stopped'
+              echo "::warning::This machine compiled $modules modules of machine $machine itself: machine $machine $why."
+            done
+          fi
+
       - name: Hold the stage to its time budget
         if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
@@ -863,7 +933,7 @@ jobs:
     needs: [proof-start, proof-part]
     if: ${{ !cancelled() && contains(fromJSON(inputs.checks || '[]'), 'proof') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 240
     # Listing the run's artifacts needs the read scope.
     permissions:
       contents: read
@@ -874,11 +944,11 @@ jobs:
       kept: ${{ steps.kept.outputs.cache-hit == 'true' && steps.keep.outputs.key || '' }}
       commit: ${{ steps.keep.outputs.commit }}
     steps:
-      # The job's 90 minutes: the build ends by minute 75 and the later stages
-      # by minute 80, which leaves 10 to save the build directory and report
+      # The job's 240 minutes: the build ends by minute 225 and the later stages
+      # by minute 230, which leaves 10 to save the build directory and report
       # (.github/proof-check.sh).
       - name: Set the stages' deadline
-        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 80 * 60 ))" >> "$GITHUB_ENV"
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 230 * 60 ))" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:
@@ -920,6 +990,8 @@ jobs:
           done
           # What writes the results is this workflow's too.
           git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/proof-check/junit.py"
+          git show "$GITHUB_SHA:.github/proof-past.sh" > "$RUNNER_TEMP/proof-check/proof-past.sh"
+          git show "$GITHUB_SHA:.github/proof-past.lean" > "$RUNNER_TEMP/proof-check/proof-past.lean"
           echo "PROOF_CHECK=$RUNNER_TEMP/proof-check" >> "$GITHUB_ENV"
 
       # elan installs the release `proof/lean-toolchain` pins, as in proof.yml.
@@ -944,7 +1016,7 @@ jobs:
           restore-keys: |
             proof-times-${{ runner.os }}-
 
-      # The build the job `proof-start` chose, which every part started from too.
+      # A divided join needs the selected base, not a second work build.
       - name: Restore the kept Lake build directory
         id: lake-cache
         if: ${{ needs.proof-start.outputs.key != '' }}
@@ -952,15 +1024,41 @@ jobs:
         with:
           path: proof/.lake
           key: ${{ needs.proof-start.outputs.key }}
-          restore-keys: ${{ needs.proof-start.outputs.restore_keys }}
+          restore-keys: ${{ needs.proof-start.outputs.parts == '[]' && needs.proof-start.outputs.restore_keys || '' }}
+
+      - name: Find main builds after a join cache miss
+        id: fallback
+        if: ${{ needs.proof-start.outputs.parts != '[]' && needs.proof-start.outputs.key != '' && steps.lake-cache.outputs.cache-matched-key == '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SELECTED: ${{ needs.proof-start.outputs.key }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: |
+          echo "Join cache miss for $SELECTED. Looking for a build in main history."
+          perl "$RUNNER_TEMP/proof-start.pl" main-keys "$CONFIG"
+
+      - name: Restore the latest available main build
+        id: main-cache
+        if: ${{ steps.fallback.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.fallback.outputs.key }}
+          restore-keys: ${{ steps.fallback.outputs.restore_keys }}
 
       - name: Name the kept build directory
-        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        id: base
         env:
-          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key || steps.main-cache.outputs.cache-matched-key }}
+          FALLBACK: ${{ steps.fallback.outcome }}
         run: |
-          echo "Restored $MATCHED"
-          echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+          echo "matched=$MATCHED" >> "$GITHUB_OUTPUT"
+          if [ -n "$MATCHED" ]; then
+            echo "Restored $MATCHED"
+            echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+          elif [ "$FALLBACK" = success ]; then
+            echo "No main build restored. Joining the parts without a cached base."
+          fi
 
       - name: Put the parts' products together
         id: join
@@ -969,14 +1067,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PARTS: ${{ needs.proof-start.outputs.parts }}
           BEGAN: ${{ needs.proof-start.outputs.began }}
-          PLANNED: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'classify' || 'cold' }}
-          START: ${{ steps.lake-cache.outputs.cache-matched-key == needs.proof-start.outputs.key && 'chosen' || 'other' }}
-          FAILED: ${{ (needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') && 'true' || '' }}
+          PLANNED: ${{ steps.base.outputs.matched != '' && 'classify' || 'cold' }}
+          START: ${{ steps.base.outputs.matched == needs.proof-start.outputs.key && 'chosen' || 'other' }}
+          FAST_FALLBACK: ${{ steps.main-cache.outputs.cache-matched-key != '' && '1' || '' }}
+          FAILED: ${{ needs.proof-part.result != 'success' && 'true' || 'false' }}
         run: bash "$RUNNER_TEMP/proof-join.sh"
 
       - name: Report what the parts found
         id: report
-        if: ${{ !cancelled() && (needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') }}
+        if: ${{ !cancelled() && (steps.join.outputs.failed == 'true' || needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') }}
         run: |
           python3 -B "$PROOF_CHECK/junit.py" lean-parts --proof proof --parts "$RUNNER_TEMP/parts.txt" \
             --dir "$RUNNER_TEMP/parts" --left "$RUNNER_TEMP/parts-left" \
@@ -985,7 +1084,8 @@ jobs:
       - name: Name the time-budget record
         run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
 
-      # Every stage may take 15 minutes and the build the later of 21 minutes
+      # Other stages get 15 minutes. A build gets 90 without an estimate,
+      # otherwise the later of 21 minutes
       # and 5 minutes past its budget, both cut by the deadline the job's first
       # step set; after a stopped build no later stage starts
       # (research/investigations/test-economy/proof-build-cache.md, "The
@@ -993,12 +1093,18 @@ jobs:
       # pass; the parts are skipped where the build was not divided.
       - name: proof
         id: stage
-        if: ${{ needs.proof-part.result == 'success' || needs.proof-part.result == 'skipped' }}
+        if: ${{ (needs.proof-part.result == 'success' && steps.join.outputs.failed == 'false') || (needs.proof-part.result == 'skipped' && steps.join.outcome == 'skipped') }}
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
+          # Older checked drivers may only know the estimated build minimum.
+          WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT: 5400
           WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
         run: |
-          bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
+          status=0
+          bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs" || status=$?
+          # A red check also shows the errors of the modules past the failed ones.
+          [ "$status" -eq 0 ] || bash "$PROOF_CHECK/proof-past.sh" "$RUNNER_TEMP/proof-logs" || true
+          exit "$status"
 
       # What is left after the parts is little, but the whole build was broad and
       # is kept as one. The count of modules finished, which a failed build
@@ -1026,8 +1132,11 @@ jobs:
         env:
           CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
           KEPT: ${{ needs.proof-start.outputs.kept }}
-          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+          FALLBACK: ${{ steps.fallback.outcome }}
+          MATCHED: ${{ steps.base.outputs.matched }}
         run: |
+          # After a miss only the actual match can establish a kept build.
+          if [ "$FALLBACK" = success ]; then KEPT=none; fi
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" fast "$KEPT" "$MATCHED"
 
@@ -1095,21 +1204,29 @@ jobs:
         if: ${{ !cancelled() && (steps.join.outcome == 'success' || needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') }}
         env:
           RESULT: ${{ needs.proof-part.result }}
+          UNDIVIDED: ${{ needs.proof-part.outputs.undivided }}
         run: |
           if [ -f "$RUNNER_TEMP/parts-report" ]; then cat "$RUNNER_TEMP/parts-report"; fi
           said=
-          if [ "$RESULT" != success ]; then
-            ended=
-            if [ -f "$RUNNER_TEMP/parts.txt" ]; then
-              ended=$(awk '$2 != "success" { printf "%s%s ended in %s", sep, $1, $2; sep = ", " }' "$RUNNER_TEMP/parts.txt")
-            fi
+          ended=
+          if [ -f "$RUNNER_TEMP/parts.txt" ]; then
+            ended=$(awk '$2 != "success" { printf "%s%s ended in %s", sep, $1, $2; sep = ", " }' "$RUNNER_TEMP/parts.txt")
+          fi
+          if [ "$RESULT" != success ] || [ -n "$ended" ]; then
             said="not every Lean part passed: ${ended:-the parts together ended in $RESULT}"
+            if [ "$UNDIVIDED" = true ]; then
+              said="$said; the division of the build, which machine 0 makes, did not reach every machine, and one without it builds nothing"
+            fi
           fi
           if [ -s "$RUNNER_TEMP/parts-missing" ]; then
             said="${said:+$said; }the products of these Lean parts were not found: $(paste -sd' ' "$RUNNER_TEMP/parts-missing")"
           fi
           if [ -n "$said" ]; then
             echo "said=$said" >> "$GITHUB_OUTPUT"
+            # The errors of the modules past the failed ones, as after a build on one machine.
+            if [ -f "$PROOF_CHECK/proof-past.sh" ] && [ -d "$RUNNER_TEMP/proof-logs" ]; then
+              bash "$PROOF_CHECK/proof-past.sh" "$RUNNER_TEMP/proof-logs" "$RUNNER_TEMP"/parts/*/logs/proof-build*.log || true
+            fi
             echo "::error::$said"
             exit 1
           fi

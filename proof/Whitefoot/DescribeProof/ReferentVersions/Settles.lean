@@ -30,8 +30,7 @@ theorem values_untouched (before : AtFormals st v (ValueAt σ row alive a.store)
     refine captureContents_agree h fun z mem => sameHeld_eq (List.all_eq_true.mp kept.1 z ?_)
     unfold coverPlaces
     exact List.mem_flatMap.mpr ⟨(r, ver), mem_of_lookup _ root, by simp [formal, cap, mem]⟩
-  intro e _ _ _ q z cut
-  rw [← agrees_entry b.store e h q z cut, ← same, agrees_entry a.store e h q z cut]
+  exact same.symm
 
 private theorem capture_eq (laws : StateLaws σ) (cover : CoversUnder σ st a v)
     {r ver : String} {d : FormalReads} (mem : (r, ver) ∈ st.roots)

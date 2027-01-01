@@ -100,7 +100,10 @@ private theorem opened_below {store : Store} : ∀ (fs : List (Frame P)) (objs :
     stackHolding R store fs objs → fs.Pairwise fun f g => Opened R f → ¬ Opened R g
   | [], _, _ => List.Pairwise.nil
   | f :: fs, objs, h => by
-    obtain ⟨fn, j, b, point, body, c⟩ := HoldingChanges.stackHolding_cons h
+    rcases HoldingChanges.stackHolding_cons h with ⟨absent, tail⟩ | ⟨fn, j, b, point, body, c⟩
+    · refine List.pairwise_cons.mpr ⟨fun _ _ o => ?_, opened_below fs _ tail⟩
+      obtain ⟨_, _, _, _, point, _⟩ := o
+      exact nomatch absent.symm.trans point
     have shut : (∀ x, labelAt b j ≠ some (some x)) → ¬ Opened R f := by
       rintro none ⟨fn', j', b', x, point', body', label⟩
       rw [point] at point'
@@ -125,7 +128,7 @@ theorem order_of (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s
 /-- The places the entries `view` keeps of frame `a`'s row select, read at
 the frame's own point: with `id` those it may write. -/
 def Writes (R : SeqRun C P Ty) (m : Machine P) (view : Body Ty → Body Ty) (a : Frame P) (w : Place) : Prop :=
-  ∃ fn j b, R.nodeOf a.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ w ∈ writeEntryPlaces m.store (view b) a.act
+  ∃ fn b, R.nodeOf.functionAt a.point = some fn ∧ R.prog[fn]? = some b ∧ w ∈ writeEntryPlaces m.store (view b) a.act
 
 /-- The structural entries of a body's row. -/
 abbrev parts (R : SeqRun C P Ty) (b : Body Ty) : Body Ty := b.structuralRow R.tc
@@ -146,8 +149,8 @@ structure Waits (R : SeqRun C P Ty) (m : Machine P) (g above : Frame P) (fn r : 
     coverHeld g.act (b.openBinder r).isSome (writeEntryPlaces m.store (parts R b) g.act) w = true ∧
       protectHeld (waitingRefs m.store a g.act) w = true
 
-theorem waits_of (reach : R.Reached m) (h : R.WaitsHeldAt m g above) : ∃ fn r b a, Waits R m g above fn r b a := by
-  obtain ⟨fn, r, fa, ja, point, pointA, held⟩ := h
+theorem waits_of {edge : Option WaitEdge} (reach : R.Reached m) (h : R.WaitsHeldAt m g above edge) : ∃ fn r b a, Waits R m g above fn r b a := by
+  obtain ⟨fn, r, fa, point, pointA, held⟩ := h
   unfold waitsHeld at held
   cases hb : R.prog[fn]? with
   | none => simp [hb] at held
@@ -171,15 +174,15 @@ theorem waits_of (reach : R.Reached m) (h : R.WaitsHeldAt m g above) : ∃ fn r 
         obtain ⟨view, structural⟩ := view
         refine ⟨fn, r, b, a, point, hb, inside, ?_, ?_, ?_⟩
         · simp [Realized.stateAt, Realized.analysis, hb, ha]
-        · rintro w ⟨fa', ja', ba', pointA', body', hw⟩
+        · rintro w ⟨fa', ba', pointA', body', hw⟩
           rw [pointA] at pointA'
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj pointA')
+          obtain rfl := Option.some.inj pointA'
           rw [hba] at body'
           obtain rfl := Option.some.inj body'
           exact WaitingView.parts (List.all_eq_true.mp view w hw)
-        · rintro w ⟨fa', ja', ba', pointA', body', hw⟩
+        · rintro w ⟨fa', ba', pointA', body', hw⟩
           rw [pointA] at pointA'
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj pointA')
+          obtain rfl := Option.some.inj pointA'
           rw [hba] at body'
           obtain rfl := Option.some.inj body'
           exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp structural w hw)
@@ -239,8 +242,30 @@ theorem Apart.down {fn r : Nat} {b : Body Ty} {a : AState Ty} {view : Body Ty �
       | frozen o => rw [root, hr] at foot; exact foot
       | word o => rw [root, hr] at foot; exact foot
     · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp covered
-      exact .inl ⟨q, ⟨fn, r, b, waits.point, waits.body, hq⟩, ov_covers_trans hc over⟩
+      exact .inl ⟨q, ⟨fn, b, (by simp [NodeMap.functionAt, waits.point]), waits.body, hq⟩, ov_covers_trans hc over⟩
   · exact .inr fun foot => off foot.up
+
+/-- Each frame of a stack whose frames wait does so below the frame above it,
+and what the first one may write is under what the frame above may write, or in
+a root the frames below do not name. -/
+theorem stack_below (reach : R.Reached m) {frames : List (Frame P)} : ∀ (callers : List (Frame P)) (holes : List Place)
+    (f : Frame P), R.SuspendedAgree m frames holes f callers → Order R (f :: callers) → Apart R m id f callers p →
+      ∀ {above g : Frame P} {rest : List (Frame P)}, (above :: g :: rest) <:+ (f :: callers) →
+        (∃ fn r b a, Waits R m g above fn r b a) ∧ Apart R m id above (g :: rest) p
+  | [], _, _, _, _, _, _, _, _, suf => by
+    have len := suf.length_le
+    simp at len
+  | x :: callers, _, f, agree, order, place, _, _, _, suf => by
+    simp only [SeqRun.SuspendedAgree] at agree
+    obtain ⟨_, held, _, tail⟩ := agree
+    obtain ⟨fn, r, b, a, waits⟩ := waits_of reach held
+    rcases List.suffix_cons_iff.mp suf with eq | suf
+    · obtain ⟨head, more⟩ := List.cons.inj eq
+      obtain ⟨next, last⟩ := List.cons.inj more
+      subst head next last
+      exact ⟨⟨fn, r, b, a, waits⟩, place⟩
+    · exact stack_below reach callers _ x tail order.tail
+        (place.down waits (fun w hw => (waits.allows w hw).1) order.tail) suf
 
 /-- A root the callers name is no binding of the running activation and the
 state of no statement it holds a binding of. -/
@@ -266,7 +291,7 @@ those entries of the running frame select. -/
 theorem entry_writes {d : RowDone C P Ty} {view : Body Ty → Body Ty}
     (entry : RowEdits.EntryIn d (view d.b).row p) : ∃ w, Writes d.R d.m view d.f w ∧ w.covers p = true := by
   obtain ⟨e, mem, writes, q, selected, cover⟩ := entry
-  exact ⟨q, ⟨d.fn, d.j, d.b, d.point, d.body, WriteSource.entry_place mem writes selected⟩, cover⟩
+  exact ⟨q, ⟨d.fn, d.b, (by simp [NodeMap.functionAt, d.point]), d.body, WriteSource.entry_place mem writes selected⟩, cover⟩
 
 /-- No place under an entry of the running row is rooted at a named constant,
 where the frames below agree and wait (`writesNotConstant`) [CONST-2]. -/
@@ -274,10 +299,11 @@ theorem entry_not_constant (d : RowDone C P Ty) (stack : d.st.frames = d.f :: ca
     (old : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) :
     ∀ p, RowEdits.Entry d p → ∀ c, p.root ≠ .constant c := by
   intro p entry c root
-  obtain ⟨w, ⟨fa, ja, ba, point, body, writes⟩, cover⟩ := entry_writes (view := id) entry
+  obtain ⟨e, mem, write, w, selected, cover⟩ := entry
+  have writes : w ∈ writeEntryPlaces d.m.store d.b d.f.act := WriteSource.entry_place mem write selected
   have calls := d.reached.stack d.running.2.1 d.running.2.2.1
   rw [stack] at calls
-  exact writesNotConstant callers [] d.f _ old calls fa ja ba point body w writes c
+  exact writesNotConstant callers [] d.f _ old calls d.fn d.j d.b d.point d.body w writes c
     ((ov_covers_iff.mp cover).1.symm.trans root)
 
 /-! ## What a frame that waits names -/

@@ -46,7 +46,7 @@ theorem calls_take (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefer
     intro described s f strand ready found q before info after st inputs into state traced store events c ran evaluates
     have caller := Others.ready_plain H.runs ready
     have listed := List.mem_append_left (R.symbolic src).starts (EntryRows.into_listed H.base.accepts H.base.reads into)
-    have stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
+    have stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
       ⟨_, traced, .inl rfl⟩
     rcases CallPoints.call_at H.base.reads caller into with five |
         ⟨fn, mem, ed, stage, acts, called, is, given⟩ |

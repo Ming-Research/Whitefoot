@@ -40,8 +40,7 @@
 
 use crate::backend::emitter::{WindowAddressFacts, emit_llvm_with_window_address_facts};
 use crate::target::{
-    TargetLayout, TargetLayoutFailure, TargetStorageType, validate_program,
-    validate_static_storage,
+    TargetLayout, TargetLayoutFailure, TargetStorageType, validate_program, validate_static_storage,
 };
 
 use super::system::with_ir;
@@ -567,10 +566,13 @@ fn main() -> status: std::process::ExitStatus pure {
         "the prefix initializer addresses local backing, not the enum result: {byte_choice}"
     );
     for offset in [0, 24] {
-        assert!(byte_choice.lines().any(|line| {
-            line.contains("getelementptr inbounds i8, ptr %wf.result")
-                && line.ends_with(&format!(", i64 {offset}"))
-        }), "{byte_choice}");
+        assert!(
+            byte_choice.lines().any(|line| {
+                line.contains("getelementptr inbounds i8, ptr %wf.result")
+                    && line.ends_with(&format!(", i64 {offset}"))
+            }),
+            "{byte_choice}"
+        );
     }
     // The union is 520 bytes (tag, padding, 64 u64s). Its active window
     // occupies [16, 280): retain both the prefix and all inactive suffix.

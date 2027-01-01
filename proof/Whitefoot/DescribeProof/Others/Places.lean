@@ -76,7 +76,7 @@ theorem opened_named {t : Store} {act : ActId} : ∀ (pairs : List (String × St
 
 section Records
 
-variable {P : Type} [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P}
+variable {P : Type} [BEq P] [PointReading P] {joinOf : JoinMap P} {preds : P → List P}
   {opens : P → List (String × String)}
 
 /-- Every record of a list has opened atomic statements' roots alone. -/

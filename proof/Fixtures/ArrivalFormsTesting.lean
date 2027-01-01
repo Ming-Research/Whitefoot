@@ -17,17 +17,19 @@ namespace ArrivalFormsTesting
 open DeclaredPlaces (params)
 open ArrivalMoments LoopFormsTesting
 
-def runs : List (String × List (Except String Step)) := programs.map fun p => (p.what, stepsOf params p.text)
+-- What takes `Unit` here is computed only by the checks below. Every file that
+-- imports this one would compute a plain value again as it loads.
+def runs (_ : Unit) : List (String × List (Except String Step)) := programs.map fun p => (p.what, stepsOf params p.text)
 
 /-- The arrivals of the runs for which a comparison fails, and the steps that
 cannot be checked. -/
 def bad (comparison : Seen → Bool) : List String :=
-  runs.flatMap fun (what, steps) => (failing comparison steps).map (s!"{what}: " ++ ·)
+  (runs ()).flatMap fun (what, steps) => (failing comparison steps).map (s!"{what}: " ++ ·)
 
 #eval ClauseReadTesting.report "references" (bad (·.moment))
 #eval ClauseReadTesting.report "stores" (bad (·.held))
 #eval ClauseReadTesting.report "bindings' places" (bad (·.placed))
-#guard runs.all fun (_, steps) => (okSteps steps).all (·.made)
+#guard (runs ()).all fun (_, steps) => (okSteps steps).all (·.made)
 
 /-- The steps of a run that pass a point the machine does not stand at. -/
 def passing (p : Program) (tag : String) : List String :=

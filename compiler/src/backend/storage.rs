@@ -1005,7 +1005,9 @@ fn call_reuse_operand(
     admit_copy: impl Fn(IrValueId) -> bool,
 ) -> Result<Option<IrValueId>, BackendFailure> {
     let ty = caller.value_type(result).ok_or(BackendFailure::InvalidIr)?;
-    call_reuse_operand_for_type(program, caller, result, operation, ty, sequential, admit_copy)
+    call_reuse_operand_for_type(
+        program, caller, result, operation, ty, sequential, admit_copy,
+    )
 }
 
 fn call_reuse_operand_for_type(
@@ -1064,9 +1066,7 @@ fn call_reuse_operand_for_type(
             IrSourceArgument::Binding { consume_root } => *consume_root || admit_copy(*argument),
             _ => false,
         };
-        if binding
-            && *mode == IrSourceMode::Own
-            && caller.value_type(*argument) == Some(input_type)
+        if binding && *mode == IrSourceMode::Own && caller.value_type(*argument) == Some(input_type)
         {
             if candidate.is_some() {
                 return Ok(None);

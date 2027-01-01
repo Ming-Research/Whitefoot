@@ -3,6 +3,7 @@ module
 public import Whitefoot.References
 public import Whitefoot.Contract
 public import Whitefoot.Interface.Deref
+public import Whitefoot.Execution
 
 /-!
 # What this part gives the relation language (part L7)

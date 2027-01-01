@@ -259,6 +259,9 @@ referent has type `t`: their reads as requirements, or as postconditions
 `carriedReads` (`RelLink.lean`) their reads; the reading of a program (#762)
 gives it over the program's types. -/
 class TypeSys (T : Type) where
+  /-- The referent of an ordinary or paged range [REF-4]. A keyed
+  selection [PRE-1] also has ordered elements but depends on its key set. -/
+  rangeReferent : T → Bool
   intRange : T → Option (Int × Int)
   variants : T → Option (List String)
   resultParts : T → Option (T × T)

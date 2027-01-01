@@ -12,9 +12,7 @@
 //! takes the next id at its first use; and the values table holds exactly
 //! those ids.
 
-use super::{
-    IrBlock, IrFunction, IrInstruction, IrOperation, IrType, IrValueId, IrWorkEstimate,
-};
+use super::{IrBlock, IrFunction, IrInstruction, IrOperation, IrType, IrValueId, IrWorkEstimate};
 
 impl IrFunction {
     /// Renumbers the function's values in definition order and drops every
@@ -50,7 +48,12 @@ impl IrFunction {
         let values = numbering
             .order
             .iter()
-            .map(|old| self.values.get(old.index()).copied().unwrap_or(IrType::Unit))
+            .map(|old| {
+                self.values
+                    .get(old.index())
+                    .copied()
+                    .unwrap_or(IrType::Unit)
+            })
             .collect();
         self.remap_values(|value| numbering.get(value));
         self.values = values;

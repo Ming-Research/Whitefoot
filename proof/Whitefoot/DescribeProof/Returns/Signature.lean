@@ -103,6 +103,25 @@ theorem comparison_signature (formed : sig.formed = true) (same : other.params =
   rw [eval]
   rfl
 
+/-- A signature with no reference parameters makes no comparisons.
+In particular this does not inspect the extra guarantees of a close. -/
+theorem comparison_values (formed : sig.formed = true) (same : other.params = sig.params)
+    (values : ∀ p ∈ sig.params, p.2.2 = false)
+    (s : Store) (params : List (RootEntry σ.toRelSetting)) :
+    comparisonParts σ other s params = some [] := by
+  have empty : sig.params.reverse.filter (·.2.2) = [] := by
+    apply List.eq_nil_iff_forall_not_mem.2
+    intro p mem
+    obtain ⟨hp, ref⟩ := List.mem_filter.1 mem
+    rw [values p (List.mem_reverse.1 hp)] at ref
+    cases ref
+  have known := (shape_for formed same).known
+  rw [empty, List.map_nil] at known
+  unfold comparisonParts
+  dsimp only
+  rw [known]
+  rfl
+
 /-- The comparison of a source function at entry also holds with
 the signature the calling row made from the declaration. -/
 theorem compared_from_entry {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}

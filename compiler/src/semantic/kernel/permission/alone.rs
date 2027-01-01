@@ -160,7 +160,10 @@ impl<'f> Alone<'_, 'f> {
         if let Some(known) = self.found.contradicted.get() {
             state.contradictory_only_in(Rc::clone(known));
         }
-        Ok(Start { state, unformed: Vec::new() })
+        Ok(Start {
+            state,
+            unformed: Vec::new(),
+        })
     }
 
     /// The checker's own records of the function.
@@ -176,17 +179,35 @@ impl<'f> Alone<'_, 'f> {
     /// contradictory.
     pub(super) fn in_order(&self) -> Result<Contradicted, StateFailure> {
         let mut state = self.read.state()?;
-        let context = self.context_of(sources::Alone { own: self.own(&state)?, ..sources::Alone::default() });
+        let context = self.context_of(sources::Alone {
+            own: self.own(&state)?,
+            ..sources::Alone::default()
+        });
         if let Some(extent) = self.tree.whole(&state) {
             let mut walk = Walk::partial(&mut state, &context);
-            go_over(&mut walk, &mut state, &mut One::new(Shortcuts::On), (&extent, &[]), &mut |_, _, _| Ok(()))?;
+            go_over(
+                &mut walk,
+                &mut state,
+                &mut One::new(Shortcuts::On),
+                (&extent, &[]),
+                &mut |_, _, _| Ok(()),
+            )?;
         }
         Ok(state.contradicted())
     }
 
     /// What the walk of `walked` reads.
-    fn context(&self, state: &State<'_>, walked: &Walked<'_, 'f>, withheld: &[NodePath]) -> Result<Context<'f>, StateFailure> {
-        let mut alone = sources::Alone { withheld: withheld.to_vec(), own: self.own(state)?, ..sources::Alone::default() };
+    fn context(
+        &self,
+        state: &State<'_>,
+        walked: &Walked<'_, 'f>,
+        withheld: &[NodePath],
+    ) -> Result<Context<'f>, StateFailure> {
+        let mut alone = sources::Alone {
+            withheld: withheld.to_vec(),
+            own: self.own(state)?,
+            ..sources::Alone::default()
+        };
         for cut in walked.around.iter().chain(walked.cuts) {
             match &cut.layer {
                 Layer::Loop(counted) => alone.headers.extend(state.counted_header(counted.region)?),
@@ -211,14 +232,22 @@ impl<'f> Alone<'_, 'f> {
     /// Gives `state` the facts the members of `cut` begin and end with, and
     /// the values they begin with where `over`, the statements to be walked,
     /// are those members and no more.
-    fn cut(&self, state: &mut State<'f>, cut: &Cut, over: Option<&[IrRegionId]>) -> Result<(), StateFailure> {
+    fn cut(
+        &self,
+        state: &mut State<'f>,
+        cut: &Cut,
+        over: Option<&[IrRegionId]>,
+    ) -> Result<(), StateFailure> {
         let Layer::Run(members) = &cut.layer else {
             return Ok(());
         };
         let begins = |member: &IrRegionId| {
-            self.tree
-                .begins(*member)
-                .ok_or_else(|| StateFailure(format!("the statement of region {} has nothing to walk", member.0)))
+            self.tree.begins(*member).ok_or_else(|| {
+                StateFailure(format!(
+                    "the statement of region {} has nothing to walk",
+                    member.0
+                ))
+            })
         };
         let start = begins(&members[0])?;
         let mut bridges = Vec::new();
@@ -231,7 +260,11 @@ impl<'f> Alone<'_, 'f> {
                 state.resume(start, at, &extent.blocks());
             }
         }
-        if let Some(after) = self.tree.extent(state, members).and_then(|extent| extent.after) {
+        if let Some(after) = self
+            .tree
+            .extent(state, members)
+            .and_then(|extent| extent.after)
+        {
             state.rejoin(&bridges, after);
         }
         Ok(())
@@ -251,20 +284,29 @@ impl<'f> Alone<'_, 'f> {
         over: &[IrRegionId],
         judge: impl FnOnce(&mut Judged<'_, '_, 'f>) -> Result<R, StateFailure>,
     ) -> Result<(R, Vec<NodePath>), StateFailure> {
-        let (mut withheld, mut unformed) = (walked.withheld.to_vec(), walked.start.unformed.clone());
+        let (mut withheld, mut unformed) =
+            (walked.withheld.to_vec(), walked.start.unformed.clone());
         loop {
             let mut state = copied(&walked.start.state);
             for cut in walked.cuts {
                 self.cut(&mut state, cut, Some(over))?;
             }
             let Some(extent) = self.tree.extent(&state, over) else {
-                return Err(StateFailure("members with nothing to walk are judged alone".to_owned()));
+                return Err(StateFailure(
+                    "members with nothing to walk are judged alone".to_owned(),
+                ));
             };
             state.form_within(extent.blocks());
             let context = self.context(&state, &walked, &withheld)?;
             let mut walk = Walk::partial(&mut state, &context);
             let mut derivation = One::new(Shortcuts::On);
-            go_over(&mut walk, &mut state, &mut derivation, (&extent, &[]), &mut |_, _, _| Ok(()))?;
+            go_over(
+                &mut walk,
+                &mut state,
+                &mut derivation,
+                (&extent, &[]),
+                &mut |_, _, _| Ok(()),
+            )?;
             unformed.append(&mut walk.sources.unformed);
             if !walk.sources.underived.is_empty() {
                 withheld.append(&mut walk.sources.underived);
@@ -308,10 +350,16 @@ impl<'f> Alone<'_, 'f> {
         let mut walk = Walk::partial(&mut state, &context);
         let mut derivation = One::new(Shortcuts::On);
         let before = &walked.start.unformed;
-        go_over(&mut walk, &mut state, &mut derivation, (&extent, pauses), &mut |state, unformed, item| {
-            let unformed = before.iter().chain(unformed).cloned().collect::<Vec<_>>();
-            at(state, &unformed, item)
-        })
+        go_over(
+            &mut walk,
+            &mut state,
+            &mut derivation,
+            (&extent, pauses),
+            &mut |state, unformed, item| {
+                let unformed = before.iter().chain(unformed).cloned().collect::<Vec<_>>();
+                at(state, &unformed, item)
+            },
+        )
     }
 
     /// Statements walked one after another, each from the facts and values
@@ -324,7 +372,10 @@ impl<'f> Alone<'_, 'f> {
         statements: &[IrRegionId],
         judge: &mut dyn FnMut(&mut Judged<'_, '_, 'f>, usize) -> Result<bool, StateFailure>,
     ) -> Result<(usize, Vec<NodePath>), StateFailure> {
-        let Some(start) = statements.first().and_then(|first| self.tree.begins(*first)) else {
+        let Some(start) = statements
+            .first()
+            .and_then(|first| self.tree.begins(*first))
+        else {
             return Ok((0, walked.withheld.to_vec()));
         };
         let mut withheld = walked.withheld.to_vec();
@@ -340,7 +391,10 @@ impl<'f> Alone<'_, 'f> {
             let mut blocks = HashSet::new();
             for (position, statement) in statements.iter().enumerate() {
                 let known = withheld.clone();
-                let (Some(extent), Some(begins)) = (self.tree.extent(&state, &[*statement]), self.tree.begins(*statement)) else {
+                let (Some(extent), Some(begins)) = (
+                    self.tree.extent(&state, &[*statement]),
+                    self.tree.begins(*statement),
+                ) else {
                     return Ok((position, known));
                 };
                 if position > 0 {
@@ -349,7 +403,13 @@ impl<'f> Alone<'_, 'f> {
                 }
                 blocks.extend(extent.blocks());
                 state.form_within(blocks.clone());
-                go_over(&mut walk, &mut state, &mut derivation, (&extent, &[]), &mut |_, _, _| Ok(()))?;
+                go_over(
+                    &mut walk,
+                    &mut state,
+                    &mut derivation,
+                    (&extent, &[]),
+                    &mut |_, _, _| Ok(()),
+                )?;
                 unformed.append(&mut walk.sources.unformed);
                 if !walk.sources.underived.is_empty() {
                     withheld.append(&mut walk.sources.underived);
@@ -430,14 +490,16 @@ impl<'f> Alone<'_, 'f> {
             .map(|point| (*point, self.tree.origin(*point)))
             .collect::<Vec<_>>();
         let reached = |site: &NodePath| {
-            origins.iter().any(|(_, origin)| origin.components().starts_with(site.components()))
+            origins
+                .iter()
+                .any(|(_, origin)| origin.components().starts_with(site.components()))
         };
         let posed = origins
             .iter()
             .filter_map(|(point, _)| match self.instruction(*point) {
-                Some(IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Obligation { record }))) => {
-                    usize::try_from(*record).ok()
-                }
+                Some(IrInstruction::Analysis(IrAnalysisInstruction::Proof(
+                    IrProof::Obligation { record },
+                ))) => usize::try_from(*record).ok(),
                 _ => None,
             })
             .collect::<HashSet<_>>();
@@ -460,7 +522,10 @@ impl<'f> Alone<'_, 'f> {
             let proved = match &walk.sources.answers[number] {
                 Slot::One(answer) => answer.outcome == Outcome::Proved,
                 Slot::Inputs(inputs) => {
-                    stopped.is_none() && inputs.iter().all(|(_, answer)| answer.outcome == Outcome::Proved)
+                    stopped.is_none()
+                        && inputs
+                            .iter()
+                            .all(|(_, answer)| answer.outcome == Outcome::Proved)
                 }
                 // The specification's exchange owes no invariant [REL-3, OP-11], and whether a test
                 // is redundant is no obligation of the execution [OP-5].
@@ -474,7 +539,10 @@ impl<'f> Alone<'_, 'f> {
                 Slot::Exits(_) => false,
             };
             if !proved {
-                return Ok(Some(Resting::Obligation { at: record.site.clone(), what: record_name(kind).into() }));
+                return Ok(Some(Resting::Obligation {
+                    at: record.site.clone(),
+                    what: record_name(kind).into(),
+                }));
             }
         }
         for (record, slot) in walk.sources.own_slots() {
@@ -496,14 +564,19 @@ impl<'f> Alone<'_, 'f> {
                     Some(owed)
                         if !matches!(
                             own_goal.kind,
-                            OwnKind::RangeRequirement | OwnKind::SuppliedRequirement | OwnKind::CarriedInvariant
+                            OwnKind::RangeRequirement
+                                | OwnKind::SuppliedRequirement
+                                | OwnKind::CarriedInvariant
                         ) =>
                     {
                         owed.clause.clone()
                     }
                     _ => record.site.clone(),
                 };
-                return Ok(Some(Resting::Obligation { at, what: own_name(own_goal.kind).into() }));
+                return Ok(Some(Resting::Obligation {
+                    at,
+                    what: own_name(own_goal.kind).into(),
+                }));
             }
         }
         // One the walk went over and did not answer is not derived either. A
@@ -514,23 +587,40 @@ impl<'f> Alone<'_, 'f> {
                 && self.inside(statements, &record.site)
                 && !settled.contains(&record.key.clause)
                 && record.kind != OwnKind::LocalReads
-                && record.key.carried.as_ref().is_none_or(|(_, atomic)| atomic.is_none())
+                && record
+                    .key
+                    .carried
+                    .as_ref()
+                    .is_none_or(|(_, atomic)| atomic.is_none())
         });
         if let Some((record, _)) = unanswered {
-            return Ok(Some(Resting::Obligation { at: record.site.clone(), what: own_name(record.kind).into() }));
+            return Ok(Some(Resting::Obligation {
+                at: record.site.clone(),
+                what: own_name(record.kind).into(),
+            }));
         }
-        if let Some(site) = judged.withheld.iter().find(|site| self.inside(statements, site)) {
+        if let Some(site) = judged
+            .withheld
+            .iter()
+            .find(|site| self.inside(statements, site))
+        {
             return Ok(Some(Resting::Obligation {
                 at: site.clone(),
                 what: record_name(RecordKind::HeaderInvariant).into(),
             }));
         }
-        let unjudged = walk.sources.unjudged.iter().find(|(point, _)| extent.holds(*point));
+        let unjudged = walk
+            .sources
+            .unjudged
+            .iter()
+            .find(|(point, _)| extent.holds(*point));
         Ok(unjudged.map(|(_, why)| Resting::Unjudged(unjudged_for(why).into())))
     }
 
     fn instruction(&self, point: Point) -> Option<&'f IrInstruction> {
-        self.read.form.blocks[point.block.index()].instructions.get(point.index)
+        self.read.form.blocks[point.block.index()]
+            .instructions
+            .get(point.index)
     }
 
     /// What the separation `record` asks rests on: none where no path of
@@ -543,10 +633,16 @@ impl<'f> Alone<'_, 'f> {
         record: &ObligationRecord,
     ) -> Result<Option<Resting>, StateFailure> {
         let Some(separation) = sources::separations::question(self.read.function, record) else {
-            return Err(StateFailure(format!("the separation at {:?} is not the function's", record.site)));
+            return Err(StateFailure(format!(
+                "the separation at {:?} is not the function's",
+                record.site
+            )));
         };
-        if !origins.iter().any(|(_, origin)| origin.components().starts_with(separation.site.components()))
-            || sources::separations::proved(walk, record)
+        if !origins.iter().any(|(_, origin)| {
+            origin
+                .components()
+                .starts_with(separation.site.components())
+        }) || sources::separations::proved(walk, record)
         {
             return Ok(None);
         }
@@ -586,7 +682,9 @@ fn go_over<'f>(
         }
         let mut here = pauses
             .iter()
-            .filter(|pause| pause.at.block.index() == part.block && pause.at.index <= part.indices.end)
+            .filter(|pause| {
+                pause.at.block.index() == part.block && pause.at.index <= part.indices.end
+            })
             .collect::<Vec<_>>();
         here.sort_by_key(|pause| pause.at.index);
         let mut from = part.indices.start;
@@ -614,8 +712,7 @@ fn go_over<'f>(
 const fn of_local_invariant(kind: RecordKind) -> bool {
     matches!(
         kind,
-        RecordKind::LocalInvariant
-            | RecordKind::RelationBounds(RelationPlace::LocalInvariant)
+        RecordKind::LocalInvariant | RecordKind::RelationBounds(RelationPlace::LocalInvariant)
     )
 }
 
@@ -640,15 +737,22 @@ const fn record_name(kind: RecordKind) -> &'static str {
 /// What the obligation of one of the checker's own records is.
 const fn own_name(kind: OwnKind) -> &'static str {
     match kind {
-        OwnKind::RequirementReads | OwnKind::PostconditionReads | OwnKind::HeaderReads | OwnKind::LocalReads => record_name(RecordKind::Bounds),
-        OwnKind::IntegerDomain | OwnKind::ConversionDomain => record_name(RecordKind::IntegerDomain),
+        OwnKind::RequirementReads
+        | OwnKind::PostconditionReads
+        | OwnKind::HeaderReads
+        | OwnKind::LocalReads => record_name(RecordKind::Bounds),
+        OwnKind::IntegerDomain | OwnKind::ConversionDomain => {
+            record_name(RecordKind::IntegerDomain)
+        }
         OwnKind::CallRequirement | OwnKind::RangeRequirement | OwnKind::SuppliedRequirement => {
             record_name(RecordKind::CallRequirement)
         }
         OwnKind::CarriedInvariant => record_name(RecordKind::Construction),
         OwnKind::RangeEndpoints => record_name(RecordKind::RangeEndpoints),
         OwnKind::RangeHeaderInvariant => record_name(RecordKind::HeaderInvariant),
-        OwnKind::RangePostcondition | OwnKind::SuppliedPostcondition => record_name(RecordKind::Postcondition),
+        OwnKind::RangePostcondition | OwnKind::SuppliedPostcondition => {
+            record_name(RecordKind::Postcondition)
+        }
     }
 }
 

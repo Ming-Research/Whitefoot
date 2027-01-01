@@ -11,7 +11,9 @@ const ROWS: &str = "rows: &Array<Slots<u8, 8>, 4>, i: u64";
 
 /// `probe`, whose subscript `i` lies below `limit`, with `body`.
 fn probe(limit: &str, body: &str) -> String {
-    format!("fn probe({ROWS}) -> result: u64 pure contract {{\n  requires i < {limit};\n}} {{\n{body}  return 0_u64;\n}}\n{MAIN}")
+    format!(
+        "fn probe({ROWS}) -> result: u64 pure contract {{\n  requires i < {limit};\n}} {{\n{body}  return 0_u64;\n}}\n{MAIN}"
+    )
 }
 
 /// Checks that the checker rejects `source` at the subscript `cited` under REL-6 in `place`, and
@@ -47,8 +49,16 @@ fn a_local_invariant_s_subscript_is_decided() {
     refused(&probe("5_u64", body), "[i]", "LocalInvariant");
     // A read the two sides cancel is still a read, and the invariant itself
     // is no fact for it.
-    refused(&probe("5_u64", "  invariant same: rows^[i].len == rows^[i].len;\n"), "[i]", "LocalInvariant");
-    refused(&probe("4_u64", "  invariant past: 0_u64 <= rows^[4_u64].len;\n"), "[4_u64]", "LocalInvariant");
+    refused(
+        &probe("5_u64", "  invariant same: rows^[i].len == rows^[i].len;\n"),
+        "[i]",
+        "LocalInvariant",
+    );
+    refused(
+        &probe("4_u64", "  invariant past: 0_u64 <= rows^[4_u64].len;\n"),
+        "[4_u64]",
+        "LocalInvariant",
+    );
     // The bound may be a fact of the body rather than of the entry.
     let guarded = "  if i < 4_u64 {\n    invariant small: 0_u64 <= rows^[i].len;\n  }\n";
     assert!(decided(&probe("9_u64", guarded)).is_ok());
@@ -58,7 +68,9 @@ fn a_local_invariant_s_subscript_is_decided() {
 fn looped(end: &str, index: &str) -> String {
     probe(
         "4_u64",
-        &format!("  for (\n    k in 0_u64..{end},\n    invariant fits: 0_u64 <= rows^[{index}].len\n  ) {{\n  }}\n"),
+        &format!(
+            "  for (\n    k in 0_u64..{end},\n    invariant fits: 0_u64 <= rows^[{index}].len\n  ) {{\n  }}\n"
+        ),
     )
 }
 
@@ -72,14 +84,24 @@ fn a_header_invariant_s_subscript_is_decided_at_each_input() {
     let text = refused(&looped("4_u64", "k"), "[k]", "LoopHeaderInvariant");
     assert_eq!(field(&text, "instance"), "k + 1_u64 < rows^.len", "{text}");
     let fix = field(&text, "mechanical_fix");
-    assert!(fix.contains("`invariant forall fits(") && fix.contains("`requires forall fits_all("), "{fix}");
-    assert!(!fix.contains("guard") && !fix.contains("incoming instance"), "{fix}");
+    assert!(
+        fix.contains("`invariant forall fits(") && fix.contains("`requires forall fits_all("),
+        "{fix}"
+    );
+    assert!(
+        !fix.contains("guard") && !fix.contains("incoming instance"),
+        "{fix}"
+    );
     refused(&looped("4_u64", "4_u64"), "[4_u64]", "LoopHeaderInvariant");
     // A bound over entry values alone may also be required.
     let unbounded = looped("4_u64", "i").replace("requires i < 4_u64", "requires i < 5_u64");
     let text = refused(&unbounded, "[i]", "LoopHeaderInvariant");
     let fix = field(&text, "mechanical_fix");
-    assert!(fix.contains("every incoming instance of invariant `fits`") && fix.contains("add `requires i < "), "{fix}");
+    assert!(
+        fix.contains("every incoming instance of invariant `fits`")
+            && fix.contains("add `requires i < "),
+        "{fix}"
+    );
     assert!(!fix.contains("guard"), "{fix}");
 }
 
@@ -96,7 +118,12 @@ fn a_certificate_step_s_subscript_is_decided_with_the_certificate() {
     let steps = format!("    use n times (p < k);\n    use (j < n);\n{read}");
     let verdict = decided(&certified("4_u64", &steps));
     assert!(verdict.is_ok(), "{verdict:?}");
-    let redundant = |limit: &str| probe(limit, &format!("  invariant fits: i <= 9_u64 {{\n{read}  }}\n"));
+    let redundant = |limit: &str| {
+        probe(
+            limit,
+            &format!("  invariant fits: i <= 9_u64 {{\n{read}  }}\n"),
+        )
+    };
     for (source, disposition) in [
         (certified("5_u64", &steps), "Unproved"),
         // Redundancy is judged before any step's reads.
@@ -109,6 +136,10 @@ fn a_certificate_step_s_subscript_is_decided_with_the_certificate() {
         let text = failure.to_string();
         assert_eq!(failure.rule_id(), Some("PRF-1"), "{source}{text}");
         assert_eq!(field(&text, "disposition"), disposition, "{text}");
-        assert_eq!(text.contains("i < rows^.len"), disposition == "Unproved", "{text}");
+        assert_eq!(
+            text.contains("i < rows^.len"),
+            disposition == "Unproved",
+            "{text}"
+        );
     }
 }

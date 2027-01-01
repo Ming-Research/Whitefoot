@@ -187,6 +187,7 @@ theorem fin_evRow {c : Ctx T} {b : Body T} {act : ActId} {st : AState T} {k : Na
           | exact .read _ _ fun _ => .write _ _ _ (.write _ _ _ h)
           | exact .write _ _ _ h
     | exact fin_readRow fun _ => h
+    | exact .read _ _ fun _ => h
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ fun _ => h
     | exact fin_captureRow fun _ _ => .write _ _ _ h
     | exact fin_captureRow fun _ _ => fin_onePlace fun _ => fin_captureRow fun _ _ => fin_onePlace fun _ =>
@@ -257,7 +258,7 @@ theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : Act
         .finish _ ⟨(by intro _ _ _ _ _ h; cases h; exact ⟨_, _, _, rfl, rfl⟩), True.intro⟩
     | (rename_i f args dest
        exact fin_leavesRow _ _ fun _ =>
-         .finish _ ⟨(by intro _ _ _ _ _ h; cases h), by intro g hg; cases hg; cases dest <;> rfl⟩)
+         .finish _ ⟨(by intro _ _ _ _ _ h; cases h), ⟨f, rfl, by cases dest <;> rfl⟩⟩)
     | exact fin_leavesRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
     | exact .write _ _ _ (.finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩)
     | exact fin_resolveRow fun _ => fin_onePlace fun _ =>
@@ -368,7 +369,7 @@ theorem lowering_creationsWalkTheirType (L : Lowered) (hL : L.patch = []) (env :
   intro m s st f store evs k w v d n _ hx
   obtain ⟨b, node, x, src, t, hb, hn, he, hw⟩ :=
     (own_execRow_finishes st.reach (lowering_walkAt L hL f.point f.act) hx).1 k w v d n rfl
-  exact ⟨f.point.1, f.point.2, b, node, x, src, t, rfl, hb, hn, he, hw⟩
+  exact ⟨t, NodeMap.creationType_of_share (fn := f.point.1) (j := f.point.2) rfl hb hn he k, hw⟩
 
 /-! ## The releases a control carries where it leaves scopes -/
 

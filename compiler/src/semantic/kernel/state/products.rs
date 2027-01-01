@@ -22,11 +22,18 @@ impl State<'_> {
     /// Whether `value` is a const generic no integer fixes or a const
     /// expression that names one, such as an array's length [OP-17, CONST-1].
     pub(crate) fn is_symbolic_constant(&self, value: ValueId) -> bool {
-        matches!(self.values.node(value), Node::ConstGeneric(_) | Node::DerivedConst(_))
+        matches!(
+            self.values.node(value),
+            Node::ConstGeneric(_) | Node::DerivedConst(_)
+        )
     }
 
     /// The integer `left * right`.
-    pub(crate) fn product(&mut self, left: ValueId, right: ValueId) -> Result<ValueId, StateFailure> {
+    pub(crate) fn product(
+        &mut self,
+        left: ValueId,
+        right: ValueId,
+    ) -> Result<ValueId, StateFailure> {
         let (left, right) = (self.const_computed(left)?, self.const_computed(right)?);
         let (lefts, rights) = (self.affine_parts(left), self.affine_parts(right));
         if let Some(scale) = constant(&lefts) {
@@ -54,11 +61,15 @@ impl State<'_> {
     /// The product of `factors`, what each factor of one product is in an
     /// iteration of a problem over two.
     pub(crate) fn product_of(&mut self, factors: Vec<ValueId>) -> Result<ValueId, StateFailure> {
-        if !factors.iter().any(|factor| self.integer(*factor).is_some() || matches!(self.values.node(*factor), Node::Product(_))) {
+        if !factors.iter().any(|factor| {
+            self.integer(*factor).is_some() || matches!(self.values.node(*factor), Node::Product(_))
+        }) {
             return self.product_term(factors);
         }
         let mut factors = factors.into_iter();
-        let mut product = factors.next().ok_or_else(|| StateFailure("a product has no factor".to_owned()))?;
+        let mut product = factors
+            .next()
+            .ok_or_else(|| StateFailure("a product has no factor".to_owned()))?;
         for factor in factors {
             product = self.product(product, factor)?;
         }
@@ -82,15 +93,21 @@ impl State<'_> {
                     .ok_or_else(|| StateFailure(format!("no const expression {id:?}")))?;
                 // Every term of a const expression has the type it has.
                 let Some(CheckedType::Integer(ty)) = self.type_of(value) else {
-                    return Err(StateFailure(format!("the const expression {id:?} has no integer type")));
+                    return Err(StateFailure(format!(
+                        "the const expression {id:?} has no integer type"
+                    )));
                 };
                 let left = self.const_argument(derived.left, ty)?;
                 let left = self.const_computed(left)?;
                 let right = self.const_argument(derived.right, ty)?;
                 let right = self.const_computed(right)?;
                 let computed = match derived.operation {
-                    ConstOperation::Add => self.sum(&[(left, Num::ONE), (right, Num::ONE)], &Num::ZERO)?,
-                    ConstOperation::Subtract => self.sum(&[(left, Num::ONE), (right, Num::from(-1))], &Num::ZERO)?,
+                    ConstOperation::Add => {
+                        self.sum(&[(left, Num::ONE), (right, Num::ONE)], &Num::ZERO)?
+                    }
+                    ConstOperation::Subtract => {
+                        self.sum(&[(left, Num::ONE), (right, Num::from(-1))], &Num::ZERO)?
+                    }
                     ConstOperation::Multiply => self.product(left, right)?,
                     ConstOperation::Divide | ConstOperation::Remainder => value,
                 };
@@ -114,7 +131,12 @@ impl State<'_> {
         let mut range = (Num::ONE, Num::ONE);
         for factor in factors {
             let (low, high) = self.exact_range(*factor)?;
-            let corners = [range.0.times(&low), range.0.times(&high), range.1.times(&low), range.1.times(&high)];
+            let corners = [
+                range.0.times(&low),
+                range.0.times(&high),
+                range.1.times(&low),
+                range.1.times(&high),
+            ];
             range = (corners.iter().min()?.clone(), corners.iter().max()?.clone());
         }
         Some(range)
@@ -128,12 +150,21 @@ impl State<'_> {
                 let mut range = (constant.clone(), constant.clone());
                 for (value, coefficient) in terms {
                     let (low, high) = self.exact_range(*value)?;
-                    let (low, high) = if coefficient.is_negative() { (high, low) } else { (low, high) };
-                    range = (range.0.plus(&low.times(coefficient)), range.1.plus(&high.times(coefficient)));
+                    let (low, high) = if coefficient.is_negative() {
+                        (high, low)
+                    } else {
+                        (low, high)
+                    };
+                    range = (
+                        range.0.plus(&low.times(coefficient)),
+                        range.1.plus(&high.times(coefficient)),
+                    );
                 }
                 Some(range)
             }
-            _ => self.range_of(value).map(|(low, high)| (Num::from(low), Num::from(high))),
+            _ => self
+                .range_of(value)
+                .map(|(low, high)| (Num::from(low), Num::from(high))),
         }
     }
 

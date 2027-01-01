@@ -38,25 +38,27 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use super::certificate;
+use super::derive::search::Work;
+use super::derive::{Outcome, Shortcuts, add};
+use super::invariant;
+use super::invariant::identity::Position;
 use super::redundancy::{self, Repair};
 use super::relation::{RangeClause, Read, ReadCheck, Relation};
+use super::state::Types;
 use super::state::facts::{ClauseRoots, Fact, Instance};
 use super::state::values::ValueId;
 use super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation, IrProof, IrRegionId, IrRegionKind,
-    IrTerminator, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation,
+    IrProof, IrRegionId, IrRegionKind, IrTerminator, IrValueId,
 };
 use crate::semantic::analysis_form::{AnalysisInputs, GenericNames, Taken};
-use crate::semantic::model::{CheckedFunction, CheckedLoopId, CheckedType, CheckedValue, FunctionId};
+use crate::semantic::model::{
+    CheckedFunction, CheckedLoopId, CheckedType, CheckedValue, FunctionId,
+};
 use crate::semantic::obligations::ObligationSubject;
 use contracts::ContractTable;
-use super::derive::search::Work;
-use super::derive::{Outcome, Shortcuts, add};
-use super::invariant;
-use super::invariant::identity::Position;
-use super::state::Types;
 use derivation::{Derivation, One, Tested};
 use obligations::{ObligationKey, OwnKind, RecordKind};
 use operations::{IntegerStep, Mode};
@@ -141,7 +143,11 @@ pub(crate) struct Answer {
 #[derive(Clone, Debug)]
 pub(crate) enum ExitAnswer {
     /// `exit` is the statement that leaves by this exit.
-    Judged { point: Point, exit: Option<NodePath>, answer: Box<Answer> },
+    Judged {
+        point: Point,
+        exit: Option<NodePath>,
+        answer: Box<Answer>,
+    },
     /// The exit returns a variant other than the clause's route.
     NotSelected { point: Point },
 }
@@ -292,14 +298,21 @@ pub(crate) struct CarriedAt {
 
 /// Writes a carried goal's instance over the name its value has at its site,
 /// for the rejection of a goal not proved.
-type Stating<'a> = &'a dyn Fn(&Walk<'_>, &mut State<'_>) -> Result<Option<obligations::Stated>, StateFailure>;
+type Stating<'a> =
+    &'a dyn Fn(&Walk<'_>, &mut State<'_>) -> Result<Option<obligations::Stated>, StateFailure>;
 
 /// One local invariant's written certificate, as the walk judged it at the
 /// invariant's point [PRF-1].
 #[derive(Clone, Debug)]
 pub(crate) struct Certified {
     /// The local invariant's name.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the certificate tests find a certificate by its name"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the certificate tests find a certificate by its name"
+        )
+    )]
     pub(crate) name: String,
     /// The local invariant's statement.
     pub(crate) node: NodePath,
@@ -312,7 +325,10 @@ pub(crate) struct Sources {
     /// One slot per record of the function, in record order.
     pub(crate) answers: Vec<Slot>,
     /// One key per record, in record order.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording matches records by key"))]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the corpus recording matches records by key")
+    )]
     pub(crate) keys: Vec<ObligationKey>,
     /// Each record of this block's kinds left unanswered, or with an exit
     /// unanswered, with why.
@@ -364,7 +380,9 @@ impl Sources {
     pub(crate) fn own_goals(&self) -> impl Iterator<Item = &OwnGoal> {
         self.own_slots().filter_map(|(_, slot)| match slot {
             OwnSlot::Judged(own_goal) => Some(own_goal.as_ref()),
-            OwnSlot::Missing | OwnSlot::Unanswered(_) | OwnSlot::NotSelected | OwnSlot::Unowed => None,
+            OwnSlot::Missing | OwnSlot::Unanswered(_) | OwnSlot::NotSelected | OwnSlot::Unowed => {
+                None
+            }
         })
     }
 
@@ -372,13 +390,24 @@ impl Sources {
     pub(crate) fn own_slots(&self) -> impl Iterator<Item = (&OwnRecord, &OwnSlot)> {
         let slots = self.own.records.iter().zip(&self.own_answers);
         #[cfg(test)]
-        let slots = slots.map(|(record, slot)| (record, if own::withheld::is(record.kind) { &OwnSlot::Missing } else { slot }));
+        let slots = slots.map(|(record, slot)| {
+            (
+                record,
+                if own::withheld::is(record.kind) {
+                    &OwnSlot::Missing
+                } else {
+                    slot
+                },
+            )
+        });
         slots
     }
 
     /// Each of the checker's own records the walk gave no answer, with why it
     /// could not; with no reason, the walk passed it over.
-    pub(crate) fn unanswered_own(&self) -> impl Iterator<Item = (&OwnRecord, Option<&Unsupported>)> {
+    pub(crate) fn unanswered_own(
+        &self,
+    ) -> impl Iterator<Item = (&OwnRecord, Option<&Unsupported>)> {
         self.own_slots().filter_map(|(record, slot)| match slot {
             OwnSlot::Missing => Some((record, None)),
             OwnSlot::Unanswered(why) => Some((record, Some(why))),
@@ -415,7 +444,11 @@ pub(crate) struct Names {
 impl Names {
     /// The names `function`'s keys and payloads read: its module's and its
     /// own, each callee's, and each node's of its analysis phase `form`.
-    pub(crate) fn of(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> Self {
+    pub(crate) fn of(
+        function: &CheckedFunction,
+        form: &IrFunction,
+        inputs: &AnalysisInputs<'_>,
+    ) -> Self {
         let mut callees = function
             .obligations
             .iter()
@@ -430,7 +463,8 @@ impl Names {
                 .flat_map(|block| &block.instructions)
                 .filter_map(|instruction| match instruction {
                     IrInstruction::Analysis(
-                        IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. },
+                        IrAnalysisInstruction::Call { call, .. }
+                        | IrAnalysisInstruction::ContextStart { call, .. },
                     ) => Some(call.callee),
                     _ => None,
                 }),
@@ -458,7 +492,12 @@ impl Names {
                         RecordKind::Bounds | RecordKind::RangeFormation(_)
                     )
                 })
-                .filter_map(|record| Some((record.site.clone(), selected_from(inputs.names.node, &record.site)?)))
+                .filter_map(|record| {
+                    Some((
+                        record.site.clone(),
+                        selected_from(inputs.names.node, &record.site)?,
+                    ))
+                })
                 .collect(),
             supplied,
             judged_at_template: (inputs.names.judged_at_template)(function.id),
@@ -469,7 +508,10 @@ impl Names {
 
 /// The source text of the place the selection at `site` selects from: the
 /// text of the place it is written in, up to the selection.
-fn selected_from(node: &(dyn Fn(&NodePath) -> Option<String> + Sync), site: &NodePath) -> Option<String> {
+fn selected_from(
+    node: &(dyn Fn(&NodePath) -> Option<String> + Sync),
+    site: &NodePath,
+) -> Option<String> {
     let (last, above) = site.components.split_last()?;
     let selection = |ordinal: u32| {
         let mut components = above.to_vec();
@@ -536,8 +578,14 @@ impl Context<'_> {
     /// Whether `point` belongs to a member judged alone.
     pub(crate) fn judged_alone(&self, state: &State<'_>, point: Point) -> bool {
         self.alone.as_ref().is_some_and(|alone| {
-            alone.headers.iter().any(|header| state.dominates(*header, point.block))
-                || alone.later.iter().any(|region| state.in_region(*region, point))
+            alone
+                .headers
+                .iter()
+                .any(|header| state.dominates(*header, point.block))
+                || alone
+                    .later
+                    .iter()
+                    .any(|region| state.in_region(*region, point))
         })
     }
 }
@@ -549,7 +597,13 @@ impl Context<'_> {
 /// the corpus test do, and each such question decides a whole state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Vacuity {
-    #[cfg_attr(not(test), expect(dead_code, reason = "only a test build keeps the report of contradictory successes"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "only a test build keeps the report of contradictory successes"
+        )
+    )]
     Asked,
     Unasked,
 }
@@ -651,14 +705,26 @@ fn walked<'c>(
 }
 
 /// Each loop of `function` with a separation certificate, by its header.
-fn certified_loops(state: &State<'_>, function: &CheckedFunction) -> Result<HashMap<IrBlockId, CheckedLoopId>, StateFailure> {
+fn certified_loops(
+    state: &State<'_>,
+    function: &CheckedFunction,
+) -> Result<HashMap<IrBlockId, CheckedLoopId>, StateFailure> {
     let mut certified = HashMap::new();
-    if function.range_facts.loops.values().all(|counted| counted.apart.is_none()) {
+    if function
+        .range_facts
+        .loops
+        .values()
+        .all(|counted| counted.apart.is_none())
+    {
         return Ok(certified);
     }
     for (index, region) in state.form().analysis.regions.iter().enumerate() {
         if let IrRegionKind::CountedLoop(id) = region.kind
-            && function.range_facts.loops.get(&id).is_some_and(|counted| counted.apart.is_some())
+            && function
+                .range_facts
+                .loops
+                .get(&id)
+                .is_some_and(|counted| counted.apart.is_some())
             && let Some(region) = IrRegionId::from_index(index)
             && let Some(header) = state.counted_header(region)?
         {
@@ -717,7 +783,11 @@ pub(crate) struct Walk<'c> {
 }
 
 impl<'c> Walk<'c> {
-    fn run(mut self, state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<Sources, StateFailure> {
+    fn run(
+        mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+    ) -> Result<Sources, StateFailure> {
         for block in state.order().to_vec() {
             self.block(state, derivation, block)?;
         }
@@ -735,7 +805,9 @@ impl<'c> Walk<'c> {
                 // [FN-2] a generic body's conditions are judged once, at its
                 // template.
                 RecordKind::Condition if context.names.judged_at_template => Slot::Unowed,
-                RecordKind::Postcondition | RecordKind::CarriedPostcondition => Slot::Exits(Vec::new()),
+                RecordKind::Postcondition | RecordKind::CarriedPostcondition => {
+                    Slot::Exits(Vec::new())
+                }
                 _ => Slot::Unanswered,
             })
             .collect();
@@ -786,7 +858,11 @@ impl<'c> Walk<'c> {
                 _ => Slot::Unanswered,
             })
             .collect();
-        let own = context.alone.as_ref().map(|alone| Arc::clone(&alone.own)).unwrap_or_default();
+        let own = context
+            .alone
+            .as_ref()
+            .map(|alone| Arc::clone(&alone.own))
+            .unwrap_or_default();
         Self {
             context,
             sources: Sources {
@@ -818,19 +894,36 @@ impl<'c> Walk<'c> {
 
     /// Why `record` has no answer, once the walk went over where it is owed.
     pub(crate) fn unanswered(&self, record: usize) -> Option<&Unsupported> {
-        u32::try_from(record).ok().and_then(|record| self.stops.get(&record))
+        u32::try_from(record)
+            .ok()
+            .and_then(|record| self.stops.get(&record))
     }
 
-    fn block(&mut self, state: &mut State<'_>, derivation: &mut dyn Derivation, block: usize) -> Result<(), StateFailure> {
-        let end = state.form().blocks.get(block).map_or(0, |ir| ir.instructions.len());
+    fn block(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        block: usize,
+    ) -> Result<(), StateFailure> {
+        let end = state
+            .form()
+            .blocks
+            .get(block)
+            .map_or(0, |ir| ir.instructions.len());
         self.enter(state, derivation, block)?;
         self.steps(state, derivation, block, 0..end)?;
         self.leave(state, derivation, block)
     }
 
     /// The facts where `block` begins, and a loop's batch at its header.
-    pub(crate) fn enter(&mut self, state: &mut State<'_>, derivation: &mut dyn Derivation, block: usize) -> Result<(), StateFailure> {
-        let id = IrBlockId::from_index(block).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
+    pub(crate) fn enter(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        block: usize,
+    ) -> Result<(), StateFailure> {
+        let id = IrBlockId::from_index(block)
+            .ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
         // Every fact of the block's inputs is published by now, and no value
         // after the join has been asked for: the arms the join leaves out
         // decide which values it keeps [STATE-4].
@@ -850,7 +943,11 @@ impl<'c> Walk<'c> {
     /// its instructions: the carried requirements, which hold after the
     /// written ones, that the walk adds as it reaches their instructions, and
     /// the index of its entry facts; nothing at another block.
-    fn entry(&self, state: &State<'_>, block: usize) -> (Vec<(usize, &'c contracts::Contract)>, Option<usize>) {
+    fn entry(
+        &self,
+        state: &State<'_>,
+        block: usize,
+    ) -> (Vec<(usize, &'c contracts::Contract)>, Option<usize>) {
         match state.form().blocks.get(block) {
             Some(ir) if state.order().first() == Some(&block) => (
                 contracts::unrecorded_requirements(self.context, state, ir),
@@ -873,8 +970,17 @@ impl<'c> Walk<'c> {
             return Ok(());
         };
         let (requirements, entry) = self.entry(state, block);
-        let mut requirements = requirements.into_iter().filter(|(from, _)| *from >= indices.start).peekable();
-        for (index, instruction) in ir.instructions.iter().enumerate().take(indices.end).skip(indices.start) {
+        let mut requirements = requirements
+            .into_iter()
+            .filter(|(from, _)| *from >= indices.start)
+            .peekable();
+        for (index, instruction) in ir
+            .instructions
+            .iter()
+            .enumerate()
+            .take(indices.end)
+            .skip(indices.start)
+        {
             let point = Point::at(block, index)?;
             while let Some((_, contract)) = requirements.next_if(|(from, _)| *from == index) {
                 contracts::unrecorded_requirement(self, state, derivation, point, contract)?;
@@ -884,14 +990,18 @@ impl<'c> Walk<'c> {
             }
             invariant::boundary::atomic_exits(self, state, derivation, point)?;
             match instruction {
-                IrInstruction::Define { result, operation, .. } => {
+                IrInstruction::Define {
+                    result, operation, ..
+                } => {
                     // A literal's instruction carries its enclosing node.
                     if !matches!(operation, IrOperation::Constant(_)) {
                         self.note_origin(state, point, *result, None)?;
                     }
                     self.define(state, derivation, point, *result, operation)?;
                 }
-                IrInstruction::Analysis(instruction) => self.instruction(state, derivation, point, instruction)?,
+                IrInstruction::Analysis(instruction) => {
+                    self.instruction(state, derivation, point, instruction)?
+                }
                 _ => {}
             }
         }
@@ -899,15 +1009,24 @@ impl<'c> Walk<'c> {
     }
 
     /// The facts on the edges out of `block`, and what is owed at its end.
-    pub(crate) fn leave(&mut self, state: &mut State<'_>, derivation: &mut dyn Derivation, block: usize) -> Result<(), StateFailure> {
+    pub(crate) fn leave(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        block: usize,
+    ) -> Result<(), StateFailure> {
         let form = state.form();
         let Some(ir) = form.blocks.get(block) else {
             return Ok(());
         };
-        let id = IrBlockId::from_index(block).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
+        let id = IrBlockId::from_index(block)
+            .ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
         let end = Point::at(block, ir.instructions.len())?;
         let (requirements, entry) = self.entry(state, block);
-        for (_, contract) in requirements.into_iter().filter(|(from, _)| *from >= end.index) {
+        for (_, contract) in requirements
+            .into_iter()
+            .filter(|(from, _)| *from >= end.index)
+        {
             contracts::unrecorded_requirement(self, state, derivation, end, contract)?;
         }
         if entry == Some(end.index) {
@@ -952,37 +1071,55 @@ impl<'c> Walk<'c> {
                 }
                 measures::read(state, point, *result, *place)
             }
-            IrAnalysisInstruction::Literal { result, value: literal } => {
+            IrAnalysisInstruction::Literal {
+                result,
+                value: literal,
+            } => {
                 let value = state.class(*result)?;
                 // A const generic is a symbolic constant [MSR-6], which has
                 // one value only where its interval does.
-                if let CheckedValue::Integer { .. } | CheckedValue::Float { .. } | CheckedValue::NumericIdentity { .. } = literal {
+                if let CheckedValue::Integer { .. }
+                | CheckedValue::Float { .. }
+                | CheckedValue::NumericIdentity { .. } = literal
+                {
                     state.note_constant(value, literal.clone());
                 }
                 Ok(())
             }
-            IrAnalysisInstruction::Borrow { result, place, .. } => measures::borrow(self, state, point, *result, *place),
+            IrAnalysisInstruction::Borrow { result, place, .. } => {
+                measures::borrow(self, state, point, *result, *place)
+            }
             IrAnalysisInstruction::Call { result, call } => {
                 contracts::launch(self, state, derivation, point, call)?;
                 contracts::deliver(self, state, derivation, (point, point), *result, call)
             }
-            IrAnalysisInstruction::ContextStart { call, .. } => contracts::launch(self, state, derivation, point, call),
+            IrAnalysisInstruction::ContextStart { call, .. } => {
+                contracts::launch(self, state, derivation, point, call)
+            }
             IrAnalysisInstruction::ContextAwait { start, result, .. } => {
                 let (before, call) = contracts::started(state, *start)
                     .ok_or_else(|| StateFailure("an await has no bound start".to_owned()))?;
                 contracts::deliver(self, state, derivation, (before, point), *result, call)
             }
-            IrAnalysisInstruction::Construct { result, nominal, .. } => {
+            IrAnalysisInstruction::Construct {
+                result, nominal, ..
+            } => {
                 invariant::boundary::construction(self, state, derivation, point, *result, *nominal)
             }
-            IrAnalysisInstruction::Hold { root, new_content, target, .. } => {
-                invariant::boundary::hold(self, state, point, (*root, *new_content), *target)
-            }
+            IrAnalysisInstruction::Hold {
+                root,
+                new_content,
+                target,
+                ..
+            } => invariant::boundary::hold(self, state, point, (*root, *new_content), *target),
             // [STATE-2] the block is entered only where its guard is true.
             IrAnalysisInstruction::Await { guard } => {
                 let value = state.class(*guard)?;
                 let facts = super::truth::facts(state, value, true)?;
-                let after = Point { index: point.index + 1, ..point };
+                let after = Point {
+                    index: point.index + 1,
+                    ..point
+                };
                 Self::publish(state, after, facts);
                 Ok(())
             }
@@ -1026,7 +1163,9 @@ impl<'c> Walk<'c> {
         record: u32,
     ) -> Result<(), StateFailure> {
         let Some(slot) = self.sources.answers.get(record as usize) else {
-            return Err(StateFailure(format!("record {record} is not the function's")));
+            return Err(StateFailure(format!(
+                "record {record} is not the function's"
+            )));
         };
         let function = self.context.function;
         match function
@@ -1045,9 +1184,13 @@ impl<'c> Walk<'c> {
             // Its judgment is answered where the places met, and the record
             // takes the answer once the walk is over.
             Some(kind) if kind.separation() => return Ok(()),
-            Some(RecordKind::LocalInvariant) => return invariant::local::record(self, state, derivation, point, record),
+            Some(RecordKind::LocalInvariant) => {
+                return invariant::local::record(self, state, derivation, point, record);
+            }
             // The carried set's judgment at the record's site answers it.
-            Some(RecordKind::CarriedRequirement | RecordKind::Construction | RecordKind::AtomicExit) => {
+            Some(
+                RecordKind::CarriedRequirement | RecordKind::Construction | RecordKind::AtomicExit,
+            ) => {
                 return invariant::boundary::meet(self, state, point, record);
             }
             _ => {}
@@ -1113,15 +1256,27 @@ impl<'c> Walk<'c> {
                 }
                 let form = state.form();
                 let links = self.condition_links.get_or_insert_with(|| {
-                    redundancy::conditions(form, function).into_iter().map(|at| (at.record, at)).collect()
+                    redundancy::conditions(form, function)
+                        .into_iter()
+                        .map(|at| (at.record, at))
+                        .collect()
                 });
-                let repair = links.get(&record).map(|at| redundancy::repair(state, form, function, at, truth)).transpose()?;
+                let repair = links
+                    .get(&record)
+                    .map(|at| redundancy::repair(state, form, function, at, truth))
+                    .transpose()?;
                 let site = &function.obligations[record as usize].site;
                 let condition = match payloads::node_text(self, state, site) {
                     Some(text) => text,
                     None => payloads::spell(self, state, point, value)?,
                 };
-                Some(Box::new(DecidedCondition { condition, truth, facts, repair, order: self.next_order() }))
+                Some(Box::new(DecidedCondition {
+                    condition,
+                    truth,
+                    facts,
+                    repair,
+                    order: self.next_order(),
+                }))
             }
         };
         self.sources.answers[record as usize] = Slot::Condition(decided);
@@ -1151,7 +1306,15 @@ impl<'c> Walk<'c> {
             return Ok(None);
         };
         let payload = payloads::payload(self, state, point, &formed, &judged)?;
-        self.answer(state, derivation, point, formed.goal, judged.outcome, payload).map(Some)
+        self.answer(
+            state,
+            derivation,
+            point,
+            formed.goal,
+            judged.outcome,
+            payload,
+        )
+        .map(Some)
     }
 
     /// The next place in the order the walk judges goals in.
@@ -1256,17 +1419,31 @@ impl<'c> Walk<'c> {
             formed.stated = stated(self, state)?;
         }
         let payload = payloads::payload(self, state, point, &formed, &judged)?;
-        let answer = self.answer(state, derivation, point, formed.goal, judged.outcome, payload)?;
+        let answer = self.answer(
+            state,
+            derivation,
+            point,
+            formed.goal,
+            judged.outcome,
+            payload,
+        )?;
         self.sources.own_answers[record] = OwnSlot::Judged(Box::new(OwnGoal {
             kind,
             point,
             carried: carried.map(|(carried, _)| carried),
             answer: answer.clone(),
-            owed: formed.site.zip(formed.relation).map(|(site, clause)| OwedBy {
-                site,
-                clause,
-                exit: kind.at_exit().then(|| obligations::exit_statement(state, point)).flatten().cloned(),
-            }),
+            owed: formed
+                .site
+                .zip(formed.relation)
+                .map(|(site, clause)| OwedBy {
+                    site,
+                    clause,
+                    exit: kind
+                        .at_exit()
+                        .then(|| obligations::exit_statement(state, point))
+                        .flatten()
+                        .cloned(),
+                }),
         }));
         Ok(Some(answer))
     }
@@ -1283,7 +1460,10 @@ impl<'c> Walk<'c> {
     /// `point` that has no answer.
     pub(crate) fn settle(&mut self, point: Point, clause: &NodePath, slot: &OwnSlot) {
         let own = Arc::clone(&self.sources.own);
-        for (record, _) in own.at(point).filter(|(_, record)| record.key.clause == *clause) {
+        for (record, _) in own
+            .at(point)
+            .filter(|(_, record)| record.key.clause == *clause)
+        {
             self.settle_one(record, slot);
         }
     }
@@ -1300,7 +1480,12 @@ impl<'c> Walk<'c> {
     /// answer, wherever it is owed.
     pub(crate) fn settle_everywhere(&mut self, clause: &NodePath, slot: &OwnSlot) {
         let own = Arc::clone(&self.sources.own);
-        for (record, _) in own.records.iter().enumerate().filter(|(_, record)| record.key.clause == *clause) {
+        for (record, _) in own
+            .records
+            .iter()
+            .enumerate()
+            .filter(|(_, record)| record.key.clause == *clause)
+        {
             self.settle_one(record, slot);
         }
     }
@@ -1344,19 +1529,28 @@ impl<'c> Walk<'c> {
         record: u32,
         value: IrValueId,
     ) -> Result<(), StateFailure> {
-        if !matches!(self.sources.answers.get(record as usize), Some(Slot::Exits(_))) {
+        if !matches!(
+            self.sources.answers.get(record as usize),
+            Some(Slot::Exits(_))
+        ) {
             return Ok(());
         }
         let function = self.context.function;
         if function
             .obligations
             .get(record as usize)
-            .is_some_and(|entry| obligations::kind(function, entry) == RecordKind::CarriedPostcondition)
+            .is_some_and(|entry| {
+                obligations::kind(function, entry) == RecordKind::CarriedPostcondition
+            })
         {
             return invariant::boundary::meet(self, state, point, record);
         }
         let clause = obligations::postcondition(function, record)
-            .and_then(|written| self.context.contracts.postcondition(function.id, &written.selector.block))
+            .and_then(|written| {
+                self.context
+                    .contracts
+                    .postcondition(function.id, &written.selector.block)
+            })
             .map(|contract| &contract.node);
         match contracts::clause_at_exit(self, state, point, record, value)? {
             Err(unsupported) => {
@@ -1372,14 +1566,23 @@ impl<'c> Walk<'c> {
                 self.file(record, ExitAnswer::NotSelected { point });
             }
             Ok(Some(owed)) => {
-                let clause = clause.ok_or_else(|| StateFailure("a selected postcondition has no clause".to_owned()))?;
+                let clause = clause.ok_or_else(|| {
+                    StateFailure("a selected postcondition has no clause".to_owned())
+                })?;
                 for (read, formed) in owed.reads {
                     self.own_bound(state, derivation, OwnKey::read(point, clause, read), formed)?;
                 }
                 match self.at_exit(state, derivation, point, owed.instance)? {
                     Ok(answer) => {
                         let exit = obligations::exit_statement(state, point).cloned();
-                        self.file(record, ExitAnswer::Judged { point, exit, answer: Box::new(answer) });
+                        self.file(
+                            record,
+                            ExitAnswer::Judged {
+                                point,
+                                exit,
+                                answer: Box::new(answer),
+                            },
+                        );
                     }
                     Err(unsupported) => self.stop(record, unsupported),
                 }
@@ -1412,7 +1615,15 @@ impl<'c> Walk<'c> {
             return Ok(Err(Unsupported::RangeClause));
         };
         let payload = payloads::payload(self, state, point, &formed, &judged)?;
-        self.answer(state, derivation, point, formed.goal, judged.outcome, payload).map(Ok)
+        self.answer(
+            state,
+            derivation,
+            point,
+            formed.goal,
+            judged.outcome,
+            payload,
+        )
+        .map(Ok)
     }
 
     /// Whether a goal with `outcome` at `point` is proved in a contradictory
@@ -1445,15 +1656,26 @@ impl<'c> Walk<'c> {
                 .get(record as usize)
                 .is_some_and(|entry| obligations::kind(function, entry).adds_a_fact())
         {
-            let at = function.obligations.get(record as usize).map(|entry| entry.site.clone());
-            self.sources.unformed.push(Gap { why: why.clone(), at, fact: true });
+            let at = function
+                .obligations
+                .get(record as usize)
+                .map(|entry| entry.site.clone());
+            self.sources.unformed.push(Gap {
+                why: why.clone(),
+                at,
+                fact: true,
+            });
         }
         self.stops.insert(record, why);
     }
 
     /// Lists a fact of the clause at `at` as not formed for `why`.
     pub(crate) fn unformed(&mut self, why: Unsupported, at: Option<&NodePath>) {
-        self.sources.unformed.push(Gap { why, at: at.cloned(), fact: true });
+        self.sources.unformed.push(Gap {
+            why,
+            at: at.cloned(),
+            fact: true,
+        });
     }
 
     /// Lists an obligation of the clause at `at` with no record, owed at
@@ -1463,7 +1685,11 @@ impl<'c> Walk<'c> {
         if self.context.alone.is_some() {
             self.sources.unjudged.push((point, why.clone()));
         }
-        self.sources.unformed.push(Gap { why, at: at.cloned(), fact: false });
+        self.sources.unformed.push(Gap {
+            why,
+            at: at.cloned(),
+            fact: false,
+        });
     }
 
     /// The outcomes of the records of `kind` that guard the instruction at
@@ -1487,7 +1713,11 @@ impl<'c> Walk<'c> {
     }
 
     /// Adds `facts` on `edge` [STATE-2].
-    pub(crate) fn publish_on_edge(state: &mut State<'_>, edge: EdgeId, facts: Vec<Fact>) -> Result<(), StateFailure> {
+    pub(crate) fn publish_on_edge(
+        state: &mut State<'_>,
+        edge: EdgeId,
+        facts: Vec<Fact>,
+    ) -> Result<(), StateFailure> {
         for fact in facts {
             state.add_on_edge(edge, fact)?;
         }
@@ -1541,9 +1771,19 @@ impl<'c> Walk<'c> {
                     .map(|argument| state.class(*argument))
                     .collect::<Result<Vec<_>, _>>()?;
                 if mode == Mode::Exact
-                    && !self.domain_proved(state, derivation, point, RecordKind::IntegerDomain, || {
-                        operations::integer_domain(*operation, CheckedType::Integer(ty), &operands)
-                    })?
+                    && !self.domain_proved(
+                        state,
+                        derivation,
+                        point,
+                        RecordKind::IntegerDomain,
+                        || {
+                            operations::integer_domain(
+                                *operation,
+                                CheckedType::Integer(ty),
+                                &operands,
+                            )
+                        },
+                    )?
                 {
                     return Ok(());
                 }
@@ -1570,14 +1810,20 @@ impl<'c> Walk<'c> {
                 destination_type,
                 value,
             } => {
-                let (Some(source), Some(destination)) = (state.checked(*source_type), state.checked(*destination_type))
-                else {
+                let (Some(source), Some(destination)) = (
+                    state.checked(*source_type),
+                    state.checked(*destination_type),
+                ) else {
                     return Ok(());
                 };
                 let operand = state.class(*value)?;
-                if !self.domain_proved(state, derivation, point, RecordKind::ConversionDomain, || {
-                    Some(operations::conversion_domain(source, destination, operand))
-                })? {
+                if !self.domain_proved(
+                    state,
+                    derivation,
+                    point,
+                    RecordKind::ConversionDomain,
+                    || Some(operations::conversion_domain(source, destination, operand)),
+                )? {
                     return Ok(());
                 }
                 match (source, destination) {
@@ -1593,9 +1839,10 @@ impl<'c> Walk<'c> {
                 destination_type,
                 value,
             } => {
-                let (Some(CheckedType::Integer(source)), Some(CheckedType::Integer(destination))) =
-                    (state.checked(*source_type), state.checked(*destination_type))
-                else {
+                let (Some(CheckedType::Integer(source)), Some(CheckedType::Integer(destination))) = (
+                    state.checked(*source_type),
+                    state.checked(*destination_type),
+                ) else {
                     return Ok(());
                 };
                 let operand = state.class(*value)?;
@@ -1607,7 +1854,15 @@ impl<'c> Walk<'c> {
                 mode: IrConversionMode::Checked,
                 value,
                 ..
-            } => return Self::publish_checked(state, derivation, point, result, std::slice::from_ref(value)),
+            } => {
+                return Self::publish_checked(
+                    state,
+                    derivation,
+                    point,
+                    result,
+                    std::slice::from_ref(value),
+                );
+            }
             // What it states is read where its truth is.
             IrOperation::ValueEquality { .. } => return Ok(()),
             IrOperation::NumericConversion {
@@ -1616,17 +1871,22 @@ impl<'c> Walk<'c> {
                 destination_type,
                 value,
             } => {
-                let (Some(CheckedType::Integer(_)), Some(CheckedType::Integer(destination))) =
-                    (state.checked(*source_type), state.checked(*destination_type))
-                else {
+                let (Some(CheckedType::Integer(_)), Some(CheckedType::Integer(destination))) = (
+                    state.checked(*source_type),
+                    state.checked(*destination_type),
+                ) else {
                     return Ok(());
                 };
                 let operand = state.class(*value)?;
                 let result = state.class(result)?;
-                let Some(constant) = operations::one(derivation.interval(state, point, operand)?) else {
+                let Some(constant) = operations::one(derivation.interval(state, point, operand)?)
+                else {
                     return Ok(());
                 };
-                operations::equal(&operations::sum(&[(result, 1)], 0), operations::wrapped(destination, constant))
+                operations::equal(
+                    &operations::sum(&[(result, 1)], 0),
+                    operations::wrapped(destination, constant),
+                )
             }
             _ => return Ok(()),
         };
@@ -1655,7 +1915,14 @@ impl<'c> Walk<'c> {
             return Ok(());
         }
         let facts = branches::checked_facts(state, result, &intervals)?;
-        Self::publish(state, Point { block: point.block, index: point.index + 1 }, facts);
+        Self::publish(
+            state,
+            Point {
+                block: point.block,
+                index: point.index + 1,
+            },
+            facts,
+        );
         Ok(())
     }
 
@@ -1675,7 +1942,11 @@ impl<'c> Walk<'c> {
             return Ok(outcomes.iter().all(|outcome| *outcome == Outcome::Proved));
         }
         // A record that guards the step and was not judged proves nothing.
-        let Some(key) = state.site(point).map(|site| OwnKey::clause(point, &site)).filter(|key| self.owes(key)) else {
+        let Some(key) = state
+            .site(point)
+            .map(|site| OwnKey::clause(point, &site))
+            .filter(|key| self.owes(key))
+        else {
             return Ok(false);
         };
         let Some(atom) = atom() else {
@@ -1700,7 +1971,11 @@ impl<'c> Walk<'c> {
     }
 
     /// The sources, each record of this block's kinds answered or listed.
-    fn finish(mut self, state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<Sources, StateFailure> {
+    fn finish(
+        mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+    ) -> Result<Sources, StateFailure> {
         separations::answer_records(&mut self)?;
         self.collect(state)?;
         if !self.exited {
@@ -1717,7 +1992,10 @@ impl<'c> Walk<'c> {
 
     /// Whether the state at the function's entry, with every requirement
     /// added, is contradictory [STATE-1].
-    fn uninhabited(state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<bool, StateFailure> {
+    fn uninhabited(
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+    ) -> Result<bool, StateFailure> {
         let Some(entry) = state.order().first().copied() else {
             return Ok(false);
         };
@@ -1742,9 +2020,12 @@ impl<'c> Walk<'c> {
             obligations::postcondition(function, record)
                 .is_some_and(|postcondition| !postcondition.selector.vacuous_when_unselected())
         };
-        let statement = |exit: &ExitAnswer| obligations::exit_statement(state, exit.point()).map(NodePath::components);
+        let statement = |exit: &ExitAnswer| {
+            obligations::exit_statement(state, exit.point()).map(NodePath::components)
+        };
         for (record, slot) in self.sources.answers.iter_mut().enumerate() {
-            let record = u32::try_from(record).map_err(|_| StateFailure("too many records".to_owned()))?;
+            let record =
+                u32::try_from(record).map_err(|_| StateFailure("too many records".to_owned()))?;
             match slot {
                 Slot::Unanswered => {
                     let why = self.stops.remove(&record).unwrap_or(Unsupported::Unreached);
@@ -1757,7 +2038,9 @@ impl<'c> Walk<'c> {
                         let why = self.stops.remove(&record).unwrap_or(Unsupported::Unreached);
                         self.sources.unanswered.push((record, why));
                     } else if needs_exit(record)
-                        && exits.iter().all(|exit| matches!(exit, ExitAnswer::NotSelected { .. }))
+                        && exits
+                            .iter()
+                            .all(|exit| matches!(exit, ExitAnswer::NotSelected { .. }))
                     {
                         self.sources.unselected.push(record);
                     }
@@ -1777,7 +2060,9 @@ impl<'c> Walk<'c> {
             .contracts
             .postconditions(self.context.function.id)
             .iter()
-            .filter(|contract| !contract.recorded() && !self.selected_clauses.contains(&contract.node))
+            .filter(|contract| {
+                !contract.recorded() && !self.selected_clauses.contains(&contract.node)
+            })
             .map(|contract| contract.node.clone())
             .collect();
         Ok(())

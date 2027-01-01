@@ -627,8 +627,13 @@ fn a_linked_body_reads_an_input_that_shares_its_results_storage() {
             "#include <stdint.h>\ntypedef struct {{ uint64_t word[4]; }} wide;\nvoid wf_rotate(wide *result, const wide *value) {{ {body} }}\n"
         );
         let directory = super::test_directory();
-        let executable =
-            super::build_linked_executable_with_library_defines(&linked, Some(&host), &[], &[], &directory);
+        let executable = super::build_linked_executable_with_library_defines(
+            &linked,
+            Some(&host),
+            &[],
+            &[],
+            &directory,
+        );
         let output = std::process::Command::new(executable)
             .bounded_output()
             .expect("run the linked rotation");

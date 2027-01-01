@@ -7,6 +7,7 @@ public import Whitefoot.DescribeProof.Forms.Plain
 public import Whitefoot.DescribeProof.Forms.Taken
 public import Whitefoot.DescribeProof.Forms.Waiting
 public import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
+public import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
 # The walks of the edge into an atomic statement's block (part L8, #2123)

@@ -132,6 +132,14 @@ theorem destination (reach : R.Reached m) (run : R.Running m s st f)
     subst mode
     exact Creation.declared_name real.2.2.2.2.2.2.2.2.1 hb eq
 
+/-- The handle goes to a binding of the running frame, in a library body too. -/
+theorem destination_own (reach : R.Reached m) (run : R.Running m s st f)
+    (hres : R.result m st f = .ok store evs (.create k w v d n)) : ∃ name, d = Place.binding f.act name := by
+  rcases running_cases reach.1 run with _ | library
+  · obtain ⟨name, _, _, _, eq, _⟩ := destination reach run hres
+    exact ⟨name, eq⟩
+  · exact library.dests hres d (by simp [Control.pendingDest])
+
 /-- The state write leaves every root the strand reads as it was. -/
 theorem state_same {home : StrandId → StrandId} {x : Store} {k : ObjKind} {o : ObjId} {holding : List ObjId} (fresh : o ∉ holding) (id : StrandId) :
     SameOn (Readable home id holding) x (x.setRoot (k.root o) (some (.owned v))) where

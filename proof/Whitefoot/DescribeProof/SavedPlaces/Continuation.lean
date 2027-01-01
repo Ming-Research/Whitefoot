@@ -152,16 +152,16 @@ theorem header_names (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
 
 /-- Supply both visits with the invariant at the end of the actual
 transfer, before choosing any valuation for the new header. -/
-theorem inputs_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+theorem runs_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (ways : KeepsWays R src env start m prior) (sources : ArgumentsHeld R src (m :: prior))
     (plain : R.NoEntrySelections src)
     (types : WithNumbers.TypesStep R src) (step : NamesStep R src)
     (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
     (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => WithNumbers.AtActivation act True)) :
-    NamedInputs R src m prior := by
-  have keep := actsKeep_of know accepts plain types live step
-  refine namedInputs_of keep fun s act =>
-    run_named know keep (live s act) (header_names know accepts plain types live) ?_
+    ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => PlacesNamed) := by
+  intro s act
+  refine run_named know (actsKeep_of know accepts plain types live step) (live s act)
+    (header_names know accepts plain types live) ?_
   exact return_named know accepts ways sources plain types step validity resume (live s act)
 
 end Kernel.DescribeProof.SavedPlaces

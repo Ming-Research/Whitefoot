@@ -3,7 +3,10 @@
 //! deletion leaves unreachable is listed for a person to delete.
 
 use super::delays::{choose, listed, request_all};
-use super::{SourceInput, applied, canonical, deletes_to, node_at, one, pin_decided, program, spelled, test_repair, text, unreachable_at, with_main};
+use super::{
+    SourceInput, applied, canonical, deletes_to, node_at, one, pin_decided, program, spelled,
+    test_repair, text, unreachable_at, with_main,
+};
 use crate::diagnostic_repairs::redundant::{RedundantWords, redundant_fix};
 use crate::semantic::kernel::redundancy::Change;
 use crate::syntax::grammar::Production;
@@ -16,7 +19,10 @@ const TEST: &str = "if x < 9_u64";
 #[test]
 fn a_kept_branch_whose_name_competes_is_listed_and_left() {
     for (name, body) in [
-        ("later-let.wf", "  if x < 9_u64 {\n    let y = 1_u64;\n  }\n  let y = x;\n"),
+        (
+            "later-let.wf",
+            "  if x < 9_u64 {\n    let y = 1_u64;\n  }\n  let y = x;\n",
+        ),
         (
             "nested-let.wf",
             "  if x < 9_u64 {\n    let y = 1_u64;\n  }\n  if x < 2_u64 {\n    let y = x;\n  }\n",
@@ -49,7 +55,9 @@ fn a_kept_branch_whose_name_competes_is_listed_and_left() {
         "destructured.wf",
         &format!(
             "{pair}{}",
-            choose("  if x < 9_u64 {\n    let pair = Pair(first: x, second: x);\n    let Pair(first: y, second: rest) = pair;\n  }\n  let y = x;\n")
+            choose(
+                "  if x < 9_u64 {\n    let pair = Pair(first: x, second: x);\n    let Pair(first: y, second: rest) = pair;\n  }\n  let y = x;\n"
+            )
         ),
         TEST,
     );
@@ -78,7 +86,11 @@ fn a_name_that_does_not_compete_leaves_its_test_deleted() {
         ),
     ] {
         let outcome = deletes_to(name, &choose(written), "OP-5", &choose(expected));
-        assert!(outcome.undeleted.is_empty(), "{name}: {:?}", outcome.undeleted);
+        assert!(
+            outcome.undeleted.is_empty(),
+            "{name}: {:?}",
+            outcome.undeleted
+        );
     }
 }
 
@@ -86,7 +98,12 @@ fn a_name_that_does_not_compete_leaves_its_test_deleted() {
 /// value, and its words beside a release at the branch's end.
 #[test]
 fn the_repairs_of_a_competing_name_are_pinned() {
-    fn render<'a>(condition: &'a str, value: bool, competing: &'a [&'a str], changes: &'a [Change]) -> String {
+    fn render<'a>(
+        condition: &'a str,
+        value: bool,
+        competing: &'a [&'a str],
+        changes: &'a [Change],
+    ) -> String {
         redundant_fix(
             RedundantWords::Decided {
                 condition,
@@ -109,7 +126,9 @@ fn the_repairs_of_a_competing_name_are_pinned() {
     );
     pin_decided(
         "value-own-name.wf",
-        &choose("  let r = if x < 9_u64 {\n    let r = x;\n    give r;\n  } else {\n    give 1_u64;\n  }\n"),
+        &choose(
+            "  let r = if x < 9_u64 {\n    let r = x;\n    give r;\n  } else {\n    give 1_u64;\n  }\n",
+        ),
         |condition| render(condition, true, &["r"], &[]),
         "`x < 9_u64` always holds here, and deleting the test alone would declare `r` twice: rename `r` throughout the then branch; then delete the test and its else branch, move the then branch's other statements in front of the `let`, and bind the `let` to what the branch delivers",
         &choose("  let kept = x;\n  let r = kept;\n"),
@@ -153,10 +172,18 @@ fn of_two_tests_whose_names_compete_one_is_deleted() {
         let source = canonical(&with_main(&choose(written)));
         let outcome = request_all(name, &source);
         assert!(outcome.rejection.is_none(), "{name}");
-        assert_eq!(text(&outcome.sources[0]), canonical(&with_main(&choose(expected))), "{name}");
+        assert_eq!(
+            text(&outcome.sources[0]),
+            canonical(&with_main(&choose(expected))),
+            "{name}"
+        );
         assert_eq!(outcome.rounds, rounds, "{name}");
         let undeleted = undeleted.map(|test| format!("{name}: {test}"));
-        assert_eq!(outcome.undeleted, undeleted.into_iter().collect::<Vec<_>>(), "{name}");
+        assert_eq!(
+            outcome.undeleted,
+            undeleted.into_iter().collect::<Vec<_>>(),
+            "{name}"
+        );
     }
 }
 
@@ -191,22 +218,38 @@ fn every_statement_a_deletion_leaves_unreachable_is_listed() {
         ),
     ] {
         let source = canonical(&with_main(&choose(body)));
-        let first = program(&[SourceInput::new(name, source.as_bytes())]).expect_err("the source is rejected");
+        let first = program(&[SourceInput::new(name, source.as_bytes())])
+            .expect_err("the source is rejected");
         assert_eq!(first.rule_id(), Some("OP-5"), "{name}: {first}");
         let inputs = [SourceInput::new(name, source.as_bytes())];
         let site = node_at(&inputs, 0, test, Production::IfStmt);
         let repair = test_repair(&inputs, &program, site, keep);
-        let found = repair.then_unreachable.iter().map(|span| spelled(&inputs, *span)).collect::<Vec<_>>();
+        let found = repair
+            .then_unreachable
+            .iter()
+            .map(|span| spelled(&inputs, *span))
+            .collect::<Vec<_>>();
         assert_eq!(found, unreachable, "{name}");
         applied(name, &inputs, &repair);
         let outcome = one(name, source.as_bytes());
         assert_eq!(outcome.rounds, 1, "{name}");
-        assert!(outcome.undeleted.is_empty(), "{name}: {:?}", outcome.undeleted);
-        let lines = unreachable.iter().map(|statement| format!("{name}: {statement}")).collect::<Vec<_>>();
+        assert!(
+            outcome.undeleted.is_empty(),
+            "{name}: {:?}",
+            outcome.undeleted
+        );
+        let lines = unreachable
+            .iter()
+            .map(|statement| format!("{name}: {statement}"))
+            .collect::<Vec<_>>();
         assert_eq!(outcome.unreachable, lines, "{name}");
         // Names are judged before reachability, so the third stops there.
         if name != "returning.wf" {
-            assert_eq!(unreachable_at(&outcome).as_deref(), unreachable.first().copied(), "{name}");
+            assert_eq!(
+                unreachable_at(&outcome).as_deref(),
+                unreachable.first().copied(),
+                "{name}"
+            );
         }
     }
 }

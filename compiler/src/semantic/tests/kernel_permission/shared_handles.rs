@@ -70,7 +70,12 @@ fn pair_in(items: &str, probe: &str) -> String {
         .pairs
         .iter()
         .find(|pair| record.spell(&pair.second).contains("= beside("))
-        .unwrap_or_else(|| panic!("a statement stands before the call: {}", report(&functions, probe)));
+        .unwrap_or_else(|| {
+            panic!(
+                "a statement stands before the call: {}",
+                report(&functions, probe)
+            )
+        });
     kind(&pair.verdict)
 }
 
@@ -94,21 +99,46 @@ fn counted(items: &str) -> String {
 
 #[test]
 fn a_statement_that_consumes_a_shared_handle_does_not_overlap() {
-    assert_eq!(pair("handle: Shared<u8>", "pure", "  let ended = end::<Shared<u8>>(value: move handle);\n"), ENDS);
+    assert_eq!(
+        pair(
+            "handle: Shared<u8>",
+            "pure",
+            "  let ended = end::<Shared<u8>>(value: move handle);\n"
+        ),
+        ENDS
+    );
 }
 
 #[test]
 fn a_statement_that_consumes_a_read_only_view_does_not_overlap() {
     assert_eq!(
-        pair("handle: SharedRead<u8>", "pure", "  let ended = end::<SharedRead<u8>>(value: move handle);\n"),
+        pair(
+            "handle: SharedRead<u8>",
+            "pure",
+            "  let ended = end::<SharedRead<u8>>(value: move handle);\n"
+        ),
         ENDS
     );
 }
 
 #[test]
 fn a_statement_that_replaces_a_shared_handle_does_not_overlap() {
-    assert_eq!(pair("slot: &Shared<u8>", "writes(slot)", "  set slot^ = shared_new::<u8>(value: 1_u8);\n"), ENDS);
-    assert_eq!(pair("slot: &Shared<u8>", "writes(slot)", "  renew(slot: slot);\n"), ENDS);
+    assert_eq!(
+        pair(
+            "slot: &Shared<u8>",
+            "writes(slot)",
+            "  set slot^ = shared_new::<u8>(value: 1_u8);\n"
+        ),
+        ENDS
+    );
+    assert_eq!(
+        pair(
+            "slot: &Shared<u8>",
+            "writes(slot)",
+            "  renew(slot: slot);\n"
+        ),
+        ENDS
+    );
 }
 
 #[test]
@@ -126,10 +156,21 @@ fn a_statement_that_exchanges_two_shared_handles_does_not_overlap() {
 #[test]
 fn a_statement_that_writes_a_field_holding_a_shared_handle_does_not_overlap() {
     assert_eq!(
-        pair("holder: &Holder", "writes(holder.handle)", "  set holder^.handle = shared_new::<u8>(value: 1_u8);\n"),
+        pair(
+            "holder: &Holder",
+            "writes(holder.handle)",
+            "  set holder^.handle = shared_new::<u8>(value: 1_u8);\n"
+        ),
         ENDS
     );
-    assert_eq!(pair("holder: Holder", "pure", "  let ended = end::<Holder>(value: move holder);\n"), ENDS);
+    assert_eq!(
+        pair(
+            "holder: Holder",
+            "pure",
+            "  let ended = end::<Holder>(value: move holder);\n"
+        ),
+        ENDS
+    );
 }
 
 #[test]
@@ -159,7 +200,11 @@ fn a_statement_that_writes_an_element_holding_a_shared_handle_does_not_overlap()
 #[test]
 fn a_statement_that_consumes_a_box_holding_a_shared_handle_does_not_overlap() {
     assert_eq!(
-        pair("boxed: Box<Shared<u8>>", "pure", "  let ended = end::<Box<Shared<u8>>>(value: move boxed);\n"),
+        pair(
+            "boxed: Box<Shared<u8>>",
+            "pure",
+            "  let ended = end::<Box<Shared<u8>>>(value: move boxed);\n"
+        ),
         ENDS
     );
 }
@@ -179,7 +224,11 @@ fn a_statement_that_consumes_a_window_of_shared_handles_does_not_overlap() {
 #[test]
 fn a_statement_that_closes_a_cancellation_handle_does_not_overlap() {
     assert_eq!(
-        pair("watch: std::time::CancelWatch", "pure", "  std::time::close_cancel_watch(watch: move watch);\n"),
+        pair(
+            "watch: std::time::CancelWatch",
+            "pure",
+            "  std::time::close_cancel_watch(watch: move watch);\n"
+        ),
         ENDS
     );
 }
@@ -188,7 +237,14 @@ fn a_statement_that_closes_a_cancellation_handle_does_not_overlap() {
 /// a field that holds no handle ends the handle beside it.
 #[test]
 fn a_statement_that_moves_a_field_out_beside_a_shared_handle_does_not_overlap() {
-    assert_eq!(pair("parts: Parts", "pure", "  let ended = end::<Box<u8>>(value: move parts.plain);\n"), ENDS);
+    assert_eq!(
+        pair(
+            "parts: Parts",
+            "pure",
+            "  let ended = end::<Box<u8>>(value: move parts.plain);\n"
+        ),
+        ENDS
+    );
 }
 
 /// The row of a function parameter names the place its actual writes.
@@ -203,11 +259,29 @@ fn a_function_parameter_that_writes_a_shared_handle_does_not_overlap() {
 #[test]
 fn statements_that_only_make_shared_handles_overlap() {
     assert_eq!(
-        pair("handle: &Shared<u8>", "reads(handle)", "  let made = shared_share::<u8>(shared: handle);\n"),
+        pair(
+            "handle: &Shared<u8>",
+            "reads(handle)",
+            "  let made = shared_share::<u8>(shared: handle);\n"
+        ),
         GRANTED
     );
-    assert_eq!(pair("n: u64", "pure", "  let made = shared_new::<u8>(value: 1_u8);\n"), GRANTED);
-    assert_eq!(pair("handle: &Shared<u8>", "reads(handle)", "  let seen = peek(handle: handle);\n"), GRANTED);
+    assert_eq!(
+        pair(
+            "n: u64",
+            "pure",
+            "  let made = shared_new::<u8>(value: 1_u8);\n"
+        ),
+        GRANTED
+    );
+    assert_eq!(
+        pair(
+            "handle: &Shared<u8>",
+            "reads(handle)",
+            "  let seen = peek(handle: handle);\n"
+        ),
+        GRANTED
+    );
 }
 
 /// The definition of a binding stays a write to every other member: a call
@@ -237,10 +311,21 @@ fn a_statement_that_only_rebinds_a_reference_to_a_shared_handle_overlaps() {
 #[test]
 fn a_statement_that_uses_or_ends_a_frozen_handle_overlaps() {
     assert_eq!(
-        pair("frozen: &Frozen<u8>", "reads(frozen)", "  let made = frozen_share::<u8>(frozen: frozen);\n"),
+        pair(
+            "frozen: &Frozen<u8>",
+            "reads(frozen)",
+            "  let made = frozen_share::<u8>(frozen: frozen);\n"
+        ),
         GRANTED
     );
-    assert_eq!(pair("frozen: Frozen<u8>", "pure", "  let ended = end::<Frozen<u8>>(value: move frozen);\n"), GRANTED);
+    assert_eq!(
+        pair(
+            "frozen: Frozen<u8>",
+            "pure",
+            "  let ended = end::<Frozen<u8>>(value: move frozen);\n"
+        ),
+        GRANTED
+    );
 }
 
 /// The object a statement creates is its own, and so is what an arm of it
@@ -260,7 +345,14 @@ fn a_statement_that_ends_only_a_handle_it_made_overlaps() {
 /// The condition reads the type of the place written and not of its owner.
 #[test]
 fn a_statement_that_writes_a_plain_field_beside_a_shared_handle_overlaps() {
-    assert_eq!(pair("holder: &Holder", "writes(holder.count)", "  bump(holder: holder);\n"), GRANTED);
+    assert_eq!(
+        pair(
+            "holder: &Holder",
+            "writes(holder.count)",
+            "  bump(holder: holder);\n"
+        ),
+        GRANTED
+    );
 }
 
 /// [PAR-2] the iterations write distinct elements, and each still ends the
@@ -268,7 +360,10 @@ fn a_statement_that_writes_a_plain_field_beside_a_shared_handle_overlaps() {
 /// without one [PAR-3].
 #[test]
 fn a_loop_that_replaces_shared_handles_does_not_overlap() {
-    for header in ["k in 0_u64..8_u64", "\n    k in 0_u64..8_u64,\n    apart(i, j) {\n    }\n  "] {
+    for header in [
+        "k in 0_u64..8_u64",
+        "\n    k in 0_u64..8_u64,\n    apart(i, j) {\n    }\n  ",
+    ] {
         let items = format!(
             "fn probe(slots: &Array<Shared<u8>, 8>) -> result: unit writes(slots) {{\n  for ({header}) {{\n    let fresh = shared_new::<u8>(value: 1_u8);\n    set slots^[k] = move fresh;\n  }}\n  return unit;\n}}\n"
         );
@@ -300,11 +395,36 @@ fn differing(cases: &[(&str, &str, &str, &str)], expected: &str) -> Vec<(String,
 #[test]
 fn a_statement_that_moves_a_shared_handle_without_a_call_does_not_overlap() {
     let cases = [
-        ("a binding", "handle: Shared<u8>", "pure", "  let kept = move handle;\n"),
-        ("a payload", "handle: Shared<u8>", "pure", "  let kept = Some<Shared<u8>>(value: move handle);\n"),
-        ("a field", "handle: Shared<u8>", "pure", "  let kept = Holder(handle: move handle, count: 1_u8);\n"),
-        ("out of a box", "boxed: Box<Shared<u8>>", "pure", "  let kept = move boxed.inner;\n"),
-        ("the release", "handle: Shared<u8>", "pure", "  release::<Shared<u8>>(value: move handle);\n"),
+        (
+            "a binding",
+            "handle: Shared<u8>",
+            "pure",
+            "  let kept = move handle;\n",
+        ),
+        (
+            "a payload",
+            "handle: Shared<u8>",
+            "pure",
+            "  let kept = Some<Shared<u8>>(value: move handle);\n",
+        ),
+        (
+            "a field",
+            "handle: Shared<u8>",
+            "pure",
+            "  let kept = Holder(handle: move handle, count: 1_u8);\n",
+        ),
+        (
+            "out of a box",
+            "boxed: Box<Shared<u8>>",
+            "pure",
+            "  let kept = move boxed.inner;\n",
+        ),
+        (
+            "the release",
+            "handle: Shared<u8>",
+            "pure",
+            "  release::<Shared<u8>>(value: move handle);\n",
+        ),
     ];
     assert_eq!(differing(&cases, ENDS), []);
 }
@@ -375,7 +495,12 @@ fn a_statement_that_writes_part_of_a_run_of_shared_handles_does_not_overlap() {
 #[test]
 fn a_statement_that_writes_map_entries_overlaps_only_where_they_hold_no_shared_handle() {
     let holding = [
-        ("clear", "map: &ConcurrentHashMap<Shared<u8>>", "writes(map)", "  map_clear::<Shared<u8>>(map: map);\n"),
+        (
+            "clear",
+            "map: &ConcurrentHashMap<Shared<u8>>",
+            "writes(map)",
+            "  map_clear::<Shared<u8>>(map: map);\n",
+        ),
         (
             "an entry",
             "map: &ConcurrentHashMap<Shared<u8>>, key: &[u8]",
@@ -385,7 +510,12 @@ fn a_statement_that_writes_map_entries_overlaps_only_where_they_hold_no_shared_h
     ];
     assert_eq!(differing(&holding, ENDS), []);
     let plain = [
-        ("clear", "map: &ConcurrentHashMap<u8>", "writes(map)", "  map_clear::<u8>(map: map);\n"),
+        (
+            "clear",
+            "map: &ConcurrentHashMap<u8>",
+            "writes(map)",
+            "  map_clear::<u8>(map: map);\n",
+        ),
         (
             "an entry",
             "map: &ConcurrentHashMap<u8>, key: &[u8]",
@@ -432,14 +562,24 @@ fn a_write_below_a_box_overlaps_only_where_its_own_place_holds_no_shared_handle(
     let boxed = "boxed: &Box<Holder>";
     let handle = "  set boxed^.inner.handle = shared_new::<u8>(value: 1_u8);\n";
     assert_eq!(pair(boxed, "writes(boxed.inner.handle)", handle), ENDS);
-    assert_eq!(pair(boxed, "writes(boxed.inner.count)", "  set boxed^.inner.count = 3_u8;\n"), GRANTED);
+    assert_eq!(
+        pair(
+            boxed,
+            "writes(boxed.inner.count)",
+            "  set boxed^.inner.count = 3_u8;\n"
+        ),
+        GRANTED
+    );
 }
 
 /// [SHARE-3] a decision cell is no shared object: no close gives its verdict
 /// to the last handle, so moving one leaves the overlap.
 #[test]
 fn a_statement_that_moves_a_decision_cell_overlaps() {
-    assert_eq!(pair("cell: DecisionCell", "pure", "  let kept = move cell;\n"), GRANTED);
+    assert_eq!(
+        pair("cell: DecisionCell", "pure", "  let kept = move cell;\n"),
+        GRANTED
+    );
 }
 
 /// [PAR-1] the condition is on each statement alone, so it holds of the
@@ -514,7 +654,11 @@ fn a_loop_that_writes_only_its_own_handles_or_plain_fields_overlaps() {
         "a payload"
     );
     assert_eq!(
-        looped("slots: &Array<Holder, 8>", "writes(slots)", "    set slots^[k].count = 3_u8;\n"),
+        looped(
+            "slots: &Array<Holder, 8>",
+            "writes(slots)",
+            "    set slots^[k].count = 3_u8;\n"
+        ),
         GRANTED,
         "a plain field"
     );

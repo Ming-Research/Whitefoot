@@ -31,12 +31,6 @@ open ChildWrites (accesses_single accesses_ofWrite)
 
 variable {P : Type}
 
-/-- An access is defined alike in two stores that agree at its place. -/
-theorem definedSame {a b : Store} {x : Access} {hs : List ObjId} (h : PlaceAgrees a b x.place) :
-    x.defined a hs = x.defined b hs := by
-  unfold Access.defined Store.holds
-  rw [h.1, h.2 x.place (ov_covers_refl _)]
-
 theorem readSame {a b : Store} {p : Place} (h : PlaceAgrees a b p) : a.get? p = b.get? p :=
   h.2 p (ov_covers_refl _)
 

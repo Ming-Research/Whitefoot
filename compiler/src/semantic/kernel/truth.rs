@@ -9,7 +9,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::relation::{
-    DomainSide, Linear, NoEquality, Read, Relation, Root, Step as ReadStep, Sum, Version, Written, compare, equality_parts,
+    DomainSide, Linear, NoEquality, Read, Relation, Root, Step as ReadStep, Sum, Version, Written,
+    compare, equality_parts,
 };
 use super::sources::operations::{self, Family, Mode, domain_atom};
 use super::state::facts::{Fact, Selected, relation_keys};
@@ -125,13 +126,15 @@ fn form(state: &mut State<'_>, value: ValueId) -> Result<Stated, StateFailure> {
         },
         (
             IrOperation::ValueEquality {
-                equal, operand_type, ..
+                equal,
+                operand_type,
+                ..
             },
             [left, right],
         ) => {
-            let ty = state
-                .checked(operand_type)
-                .ok_or_else(|| StateFailure(format!("an equality of values of {operand_type:?}")))?;
+            let ty = state.checked(operand_type).ok_or_else(|| {
+                StateFailure(format!("an equality of values of {operand_type:?}"))
+            })?;
             Stated::Parts {
                 parts: parts(state, *left, *right, ty)?,
                 agrees: equal,
@@ -165,8 +168,10 @@ fn parts(
         domain: DomainSide::ProvedBefore,
     };
     let types = state.types();
-    let listed = equality_parts(&side(0), &side(1), ty, &|ty| types.parts(ty))
-        .map_err(|NoEquality| StateFailure(format!("an equality of values of {ty:?}, no equality type")))?;
+    let listed =
+        equality_parts(&side(0), &side(1), ty, &|ty| types.parts(ty)).map_err(|NoEquality| {
+            StateFailure(format!("an equality of values of {ty:?}, no equality type"))
+        })?;
     let mut values = HashMap::new();
     let mut parts = Vec::with_capacity(listed.len());
     for part in listed {
@@ -178,14 +183,23 @@ fn parts(
             if values.contains_key(&read) {
                 continue;
             }
-            let operand = if read.root == Root::Parameter(0) { left } else { right };
-            let value = part_value(state, operand, &read)?
-                .ok_or_else(|| StateFailure(format!("a compared value has no part {:?}", read.steps)))?;
+            let operand = if read.root == Root::Parameter(0) {
+                left
+            } else {
+                right
+            };
+            let value = part_value(state, operand, &read)?.ok_or_else(|| {
+                StateFailure(format!("a compared value has no part {:?}", read.steps))
+            })?;
             values.insert(read, value);
         }
         // Every read of the parts is in `values`.
         let mut over = |relation: &Relation<Read>| {
-            relation.map_keys(&mut |read| values.get(read).map_or_else(|| Linear::constant(0), |value| Linear::term(*value)))
+            relation.map_keys(&mut |read| {
+                values
+                    .get(read)
+                    .map_or_else(|| Linear::constant(0), |value| Linear::term(*value))
+            })
         };
         let relation = over(&part.relation);
         let guards = part.guards.iter().map(&mut over).collect();
@@ -199,7 +213,11 @@ fn parts(
 }
 
 /// The value one part's `read` selects of `operand`.
-fn part_value(state: &mut State<'_>, operand: ValueId, read: &Read) -> Result<Option<ValueId>, StateFailure> {
+fn part_value(
+    state: &mut State<'_>,
+    operand: ValueId,
+    read: &Read,
+) -> Result<Option<ValueId>, StateFailure> {
     let mut subscripts = Vec::new();
     for step in &read.steps {
         if let ReadStep::Index(offset) = step {
@@ -216,7 +234,11 @@ fn part_value(state: &mut State<'_>, operand: ValueId, read: &Read) -> Result<Op
 /// the relations it states, and through its truth rows those of its
 /// operands. A value that states no relation there, or not all it states as
 /// one, gives the selection of its truth, its variant atom.
-pub(crate) fn facts(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Vec<Fact>, StateFailure> {
+pub(crate) fn facts(
+    state: &mut State<'_>,
+    value: ValueId,
+    holds: bool,
+) -> Result<Vec<Fact>, StateFailure> {
     let mut facts = Vec::new();
     let mut pending = vec![(value, holds)];
     let mut seen = HashSet::new();
@@ -226,7 +248,10 @@ pub(crate) fn facts(state: &mut State<'_>, value: ValueId, holds: bool) -> Resul
         }
         let stated = stated(state, at)?;
         let gives = match stated.as_ref() {
-            Stated::Row { operation, operands } => match (operation, operands.as_slice()) {
+            Stated::Row {
+                operation,
+                operands,
+            } => match (operation, operands.as_slice()) {
                 (IrBooleanOperation::Not, [inner]) => {
                     pending.push((*inner, !holds));
                     true

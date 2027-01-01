@@ -24,7 +24,10 @@ pub(crate) fn order(function: &mut IrFunction, layout: &Layout) -> Result<(), Re
         let slot = position
             .get_mut(old.index())
             .ok_or(RewriteFailure::malformed())?;
-        if slot.replace(IrBlockId::from_index(new).ok_or(RewriteFailure::malformed())?).is_some() {
+        if slot
+            .replace(IrBlockId::from_index(new).ok_or(RewriteFailure::malformed())?)
+            .is_some()
+        {
             return Err(RewriteFailure::malformed());
         }
     }
@@ -40,7 +43,11 @@ pub(crate) fn order(function: &mut IrFunction, layout: &Layout) -> Result<(), Re
     function.blocks = layout
         .order
         .iter()
-        .map(|old| blocks[old.index()].take().ok_or(RewriteFailure::malformed()))
+        .map(|old| {
+            blocks[old.index()]
+                .take()
+                .ok_or(RewriteFailure::malformed())
+        })
         .collect::<Result<Vec<_>, _>>()?;
     for block in &mut function.blocks {
         match &mut block.terminator {
@@ -69,9 +76,11 @@ pub(crate) fn order(function: &mut IrFunction, layout: &Layout) -> Result<(), Re
     for ledger in &layout.ledgers {
         let mut ledger = ledger.clone();
         ledger.renumber(renumber);
-        function.lock_ledger.extend(ledger.render(&function.name, blocks.len(), |block| {
-            blocks.get(block.index()).map(|block| &block.terminator)
-        }));
+        function
+            .lock_ledger
+            .extend(ledger.render(&function.name, blocks.len(), |block| {
+                blocks.get(block.index()).map(|block| &block.terminator)
+            }));
     }
     function.counted_ranges = layout
         .counted

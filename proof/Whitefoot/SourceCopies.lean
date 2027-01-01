@@ -597,7 +597,7 @@ variable {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source} 
   {scope : List (String × String)} {fuel : Nat} {f : SourceFn}
 
 /-- What a call binds: its arguments, and once more each reference it passes. -/
-private theorem boundArgs_plain {refs : List String} {args : List (String × Held)} (h : ArgsPlain args) :
+theorem boundArgs_plain {refs : List String} {args : List (String × Held)} (h : ArgsPlain args) :
     ArgsPlain (boundArgs refs args) := by
   intro a ha
   rcases List.mem_append.mp ha with ha | ha
@@ -605,7 +605,7 @@ private theorem boundArgs_plain {refs : List String} {args : List (String × Hel
   · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
     exact ⟨SourceNames.entry _, (h b (List.mem_filter.mp hb).1).2⟩
 
-private theorem passArgs_plain : ∀ {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)},
+theorem passArgs_plain : ∀ {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)},
     passArgs ps hs = .ok args → (∀ p ∈ ps, PlainName p.1) → (∀ v ∈ hs, v.Plain) → ArgsPlain args
   | [], [], _, h, _, _ => by
     cases h
@@ -1507,16 +1507,75 @@ private theorem refs_plain (pt : SourcePt) : ArgsPlain pt.refs := by
 private theorem args_append {as bs : List (String × Held)} (h : ArgsPlain as) (h' : ArgsPlain bs) :
     ArgsPlain (as ++ bs) := fun a ha => (List.mem_append.mp ha).elim (h a) (h' a)
 
-private theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesPlain (usedRefs f ps) := by
-  unfold usedRefs
-  split
-  · exact fun _ no => nomatch no
-  · intro n hn
-    obtain ⟨t, _, e⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp (List.mem_filter.mp hn).1)
+/-- Resolve each outer name in the scope at the start of the group,
+even when only a later statement mentions it. -/
+theorem usedRefs_scope {f : SourceFn} {ps : List SPos} {n : String}
+    (listed : n ∈ usedRefs f ps) :
+    ∃ p rest spelling, ps = p :: rest ∧ List.lookup spelling (scopeAt f p) = some n ∧
+      isReference f ((fnPositions f).length + 1) n = true := by
+  cases ps with
+  | nil => cases listed
+  | cons p rest =>
+    simp only [usedRefs] at listed
+    obtain ⟨names, ref⟩ := List.mem_filter.mp listed
+    obtain ⟨t, _, e⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp names)
     try dsimp only at e
     split at e
-    · exact ((SourceNames.scopeAt hf _).lookup e).plain
+    · exact ⟨p, rest, _, rfl, e, ref⟩
     · cases e
+
+/-- The reference variables a site reads before it launches have open names. -/
+theorem usedRefs_open {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesOf OpenName (usedRefs f ps) := by
+  intro n hn
+  obtain ⟨p, _, _, _, found, _⟩ := usedRefs_scope hn
+  exact (SourceNames.scopeAt hf p).lookup found
+
+theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesPlain (usedRefs f ps) :=
+  (usedRefs_open hf ps).plain
+
+/-- The launch filter keeps the entire pre-read list. The lookup is at
+the binding's physical home. No dereference or target validity is needed. -/
+theorem savedRefs {f : SourceFn} {ps : List SPos} {bounds : Option (Int × Int)} {pt : SourcePt} {inside : Option MemberAt}
+    {store : Store} {home : String → ActId} {refs : List (String × Held)}
+    (fnNames : FnNames f) (names : refs.map Prod.fst = usedRefs f ps)
+    (plain : StorePlain store)
+    (saved : ∀ z ∈ refs, store.root? (.binding (home z.1) z.1) = some z.2)
+    (typed : ∀ z ∈ refs, z.2.targets.isSome = true) :
+    ({ pt with caller := some (.launch bounds refs inside) } : SourcePt).refs = refs := by
+  simp only [SourcePt.refs]
+  apply List.filter_eq_self.mpr
+  intro z hz
+  have listed : z.1 ∈ usedRefs f ps := names ▸ List.mem_map_of_mem (f := Prod.fst) hz
+  have ordinary : z.1.startsWith copyPrefix = false := usedRefs_plain fnNames _ _ listed
+  have open_ := plain _ _ (saved z hz)
+  exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨typed z hz, by rw [ordinary]; rfl⟩,
+    List.all_eq_true.mpr fun p hp => Place.isOpen_iff.mpr (open_ p hp)⟩
+
+theorem preparedRefs {f : SourceFn} {site : SourceSite} {pt : SourcePt} {inside : Option MemberAt}
+    {store : Store} {home : String → ActId} {refs : List (String × Held)}
+    (fnNames : FnNames f) (names : refs.map Prod.fst = usedRefs f site.positions)
+    (plain : StorePlain store)
+    (saved : ∀ z ∈ refs, store.root? (.binding (home z.1) z.1) = some z.2)
+    (typed : ∀ z ∈ refs, z.2.targets.isSome = true) :
+    ({ pt with caller := some (.launch none refs inside) } : SourcePt).refs = refs :=
+  savedRefs (pt := pt) (inside := inside) (bounds := none) (ps := site.positions)
+    (home := home) fnNames names plain saved typed
+
+/-- A direct call's private operand names precede every saved reference,
+even when that call itself only uses some of them. -/
+theorem directCallInputs {site : SourceSite} {f : SourceFn} {act : ActId} {p : SPos} {pi : PosInfo}
+    {refs : List (String × Held)} {entry : SourcePt × List (String × Held)}
+    (atPos : posInfo f p = some pi) (call : callStatement prm src pi.stmt = true)
+    (made : siteMember prm src site f none act refs p = .ok entry) :
+    entry = (site.entry act p, memberBindings act pi ++ refs) := by
+  unfold siteMember at made
+  rw [atPos] at made
+  cases move : partMove? pi.scope pi.stmt with
+  | some _ => simp [move] at made
+  | none =>
+    cases leads : site.leadsOn f p with
+    | false => simp [move, leads] at made
+    | true => simpa [move, leads, call] using made.symm
 
 private theorem readRefs_plain (home : String → ActId) {k : List (String × Held) → Row SourcePt}
     (rest : ∀ refs, RowPlain (k refs)) :
@@ -1526,8 +1585,8 @@ private theorem readRefs_plain (home : String → ActId) {k : List (String × He
       readRefs_plain home rest names _ fun x hx => plain x (List.mem_cons_of_mem _ hx)
 
 /-- A binding a member may accumulate is one of its scope. -/
-private theorem candidates_plain {c : MemberCtx} (hf : FnNames c.f) {r : String} (h : r ∈ c.candidates) :
-    PlainName r := by
+private theorem candidates_open {c : MemberCtx} (hf : FnNames c.f) {r : String} (h : r ∈ c.candidates) :
+    OpenName r := by
   unfold MemberCtx.candidates at h
   obtain ⟨⟨p, n⟩, _, h⟩ := List.mem_flatMap.mp h
   obtain ⟨x, _, h⟩ := List.mem_filterMap.mp h
@@ -1535,14 +1594,14 @@ private theorem candidates_plain {c : MemberCtx} (hf : FnNames c.f) {r : String}
   split at h
   · cases h
   · cases h
-    exact ((SourceNames.scopeAt hf _).lookup named).plain
+    exact (SourceNames.scopeAt hf _).lookup named
 
-/-- The cells a site's launch lists are bindings of the source. -/
-private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
-    ∀ x ∈ s.launchCells prm src pt act, x.cell.outsideCopies = true := by
+/-- The cells a site's launch lists are bindings of the source, whose names are open. -/
+theorem launchCells_open (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
+    ∀ x ∈ s.launchCells prm src pt act, ∃ a n, x.cell = Place.binding a n ∧ OpenName n := by
   intro x hx
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
-  refine binding_plain ?_
+  refine ⟨_, _, rfl, ?_⟩
   unfold SourceSite.cells at hy
   split at hy
   rotate_left
@@ -1554,10 +1613,17 @@ private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (p
   obtain ⟨r, mem, hy⟩ := List.mem_filterMap.mp hy
   obtain ⟨c, member, named⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp mem)
   obtain ⟨m, _, rfl⟩ := List.mem_map.mp member
-  have plain : PlainName r := candidates_plain (c := MemberCtx.of prm src f s.outer m) hf named
+  have open_ : OpenName r := candidates_open (c := MemberCtx.of prm src f s.outer m) hf named
   obtain ⟨how, _, hy⟩ := Option.bind_eq_some_iff.mp hy
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hy
-  exact plain
+  exact open_
+
+private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
+    ∀ x ∈ s.launchCells prm src pt act, x.cell.outsideCopies = true := by
+  intro x hx
+  obtain ⟨_, _, eq, named⟩ := launchCells_open rd s pt act x hx
+  rw [eq]
+  exact binding_plain named.plain
 
 private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
     RowPlain (siteRow prm src s pt act) := by

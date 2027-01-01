@@ -1,6 +1,7 @@
 module
 
-public import Whitefoot.CallProof.MemberHit
+public import Whitefoot.CallProof.MemberTrace
+public import Whitefoot.CallProof.RowPaths
 
 /-! # Reading a contribution in the view of one launch [PAR-1, EXEC-5] -/
 

@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.OwnProofs.CallEntry
-public import Whitefoot.OwnProofs.CallerShaped
 public import Whitefoot.OwnProofs.ExitFrames
 public import Whitefoot.OwnProofs.Narrowing
 public import Whitefoot.OwnProofs.OpenBelow
@@ -729,12 +728,12 @@ theorem writes (b : Body Ty) :
   simp only [writeEntryPlaces, h.binding ha]
 
 include ha in
-theorem waits {above : ActId}
+theorem waits {edge : Option WaitEdge} {above : ActId}
     (hab : ∀ b : Body Ty, writeEntryPlaces v b above = writeEntryPlaces u b above)
     {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn j fa : Nat} {dests : List Place}
-    (hw : waitsHeld tc prog pr u fn j act fa above dests = true) :
-    waitsHeld tc prog pr v fn j act fa above dests = true := by
+    (hw : waitsHeld tc prog pr u fn j act fa above dests edge = true) :
+    waitsHeld tc prog pr v fn j act fa above dests edge = true := by
   cases hf : prog[fn]? <;> cases hg : prog[fa]? <;>
     simp only [waitsHeld, hf, hg, Bool.and_eq_true] at hw ⊢ <;> try contradiction
   refine ⟨hw.1, ?_⟩
@@ -982,9 +981,9 @@ private theorem ownerRoot {frames : List (Frame P)} {n : Nat}
   | cons g rest ih =>
     intro holes above k sub saved agree stack clear fa ja ba point body q hq cover
     obtain ⟨frame, waits, _, tail⟩ := agree
-    obtain ⟨fn, r, fa', ja', gpoint, apoint, held⟩ := waits
-    rw [point] at apoint
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj apoint)
+    obtain ⟨fn, r, fa', gpoint, apoint, held⟩ := waits
+    simp only [NodeMap.functionAt, point] at apoint
+    obtain rfl := Option.some.inj apoint
     have qroot : q.root = .binding act y := (ov_covers_iff.mp cover).1.symm.trans root
     cases gb : R.prog[fn]? with
     | none => simp [waitsHeld, gb, body] at held
@@ -1101,9 +1100,9 @@ private theorem stateRoot {frames : List (Frame P)} {objects : List ObjId}
   | cons g rest ih =>
     intro younger above k split agree stack clear fa ja ba point body q hq cover
     obtain ⟨_, waits, _, tail⟩ := agree
-    obtain ⟨fn, r, fa', ja', gpoint, apoint, held⟩ := waits
-    rw [point] at apoint
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj apoint)
+    obtain ⟨fn, r, fa', gpoint, apoint, held⟩ := waits
+    simp only [NodeMap.functionAt, point] at apoint
+    obtain rfl := Option.some.inj apoint
     have qroot : q.root = .state o := (ov_covers_iff.mp cover).1.symm.trans root
     cases gb : R.prog[fn]? with
     | none => simp [waitsHeld, gb, body] at held
@@ -1516,7 +1515,7 @@ theorem SeqRun.Reached.savedResults {fn j : Nat} {cb : Body Ty}
       ∀ (i : Nat) d, f.dests[i]? = some d → ∃ t, cb.results[i]? = some t ∧ R.ResultSite m.store g fn d t := by
   obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hprev, hrun, hact, hr, heq, kept⟩ :=
     h.returnSite live found hs
-  obtain ⟨fi, k, hsite, hz⟩ := realizes_at hprev.1 hrun
+  obtain ⟨fi, k, hsite, hz⟩ := source_of_control hprev.1 hrun hr rfl
   unfold Realized.result at hr
   rw [hr] at hz
   obtain ⟨c, a, node, hat, ha, hl⟩ := stepRealizes_ok hz

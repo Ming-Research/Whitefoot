@@ -40,13 +40,18 @@ pub(super) struct Conditions {
 
 impl Conditions {
     /// The condition that `join` was reached by one of `alternatives`.
-    pub(super) fn number(&mut self, join: IrBlockId, mut alternatives: Vec<Alternative>) -> Result<ConditionId, StateFailure> {
+    pub(super) fn number(
+        &mut self,
+        join: IrBlockId,
+        mut alternatives: Vec<Alternative>,
+    ) -> Result<ConditionId, StateFailure> {
         alternatives.sort_unstable();
         let condition = Rc::new(JoinCondition { join, alternatives });
         if let Some(known) = self.numbers.get(&condition) {
             return Ok(*known);
         }
-        let number = u32::try_from(self.formed.len()).map_err(|_| StateFailure("too many conditions".to_owned()))?;
+        let number = u32::try_from(self.formed.len())
+            .map_err(|_| StateFailure("too many conditions".to_owned()))?;
         self.formed.push(Rc::clone(&condition));
         self.numbers.insert(condition, ConditionId(number));
         Ok(ConditionId(number))
@@ -54,19 +59,32 @@ impl Conditions {
 }
 
 impl State<'_> {
-    pub(crate) fn condition(&self, condition: ConditionId) -> Result<Rc<JoinCondition>, StateFailure> {
+    pub(crate) fn condition(
+        &self,
+        condition: ConditionId,
+    ) -> Result<Rc<JoinCondition>, StateFailure> {
         let conditions = self.conditions.borrow();
         let formed = conditions.formed.get(condition.0 as usize);
-        formed.cloned().ok_or_else(|| StateFailure(format!("{condition:?} is another state's")))
+        formed
+            .cloned()
+            .ok_or_else(|| StateFailure(format!("{condition:?} is another state's")))
     }
 
     /// `fact` where the join at `join` was reached by one of `arms`.
-    pub(crate) fn on_arms(&self, join: IrBlockId, arms: Vec<usize>, fact: Fact) -> Result<Fact, StateFailure> {
+    pub(crate) fn on_arms(
+        &self,
+        join: IrBlockId,
+        arms: Vec<usize>,
+        fact: Fact,
+    ) -> Result<Fact, StateFailure> {
         let (fact, further) = match fact {
             Fact::Guarded { condition, fact } => (fact, Some(condition)),
             fact => (Arc::new(fact), None),
         };
-        let condition = self.conditions.borrow_mut().number(join, vec![(arms, further)])?;
+        let condition = self
+            .conditions
+            .borrow_mut()
+            .number(join, vec![(arms, further)])?;
         Ok(Fact::Guarded { condition, fact })
     }
 }

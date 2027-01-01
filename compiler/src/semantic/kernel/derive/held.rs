@@ -17,7 +17,9 @@ use std::rc::Rc;
 use super::super::number::Num;
 use super::literal::{DomainOf, Lin, Literal, Rel};
 use super::points::{Point, Trail};
-use super::theory::{AtomKind, Exclusions, Parts, Solved, Tags, Theory, TheoryWork, ZERO, eliminate_along, tightened};
+use super::theory::{
+    AtomKind, Exclusions, Parts, Solved, Tags, Theory, TheoryWork, ZERO, eliminate_along, tightened,
+};
 
 #[derive(Clone)]
 pub(crate) struct Held<'a> {
@@ -150,7 +152,9 @@ impl<'a> Held<'a> {
                         self.complete(&mut moved);
                         if holds(&moved, &literal)
                             && made.iter().all(|known| holds(&moved, known))
-                            && more.iter().all(|known| !holds(&point, known) || holds(&moved, known))
+                            && more
+                                .iter()
+                                .all(|known| !holds(&point, known) || holds(&moved, known))
                             && self.bounds_hold(&moved)
                         {
                             found = Some((moved, literal));
@@ -172,15 +176,32 @@ impl<'a> Held<'a> {
     fn wanted(&self, point: &Point, more: &[&Literal]) -> Option<Vec<Literal>> {
         let kept = self.exclusions.iter().map(|exclusion| &exclusion.literal);
         let kept = kept.chain(self.included.iter().map(|included| &included.0));
-        if let Some(literal) = more.iter().copied().chain(kept).find(|literal| point.holds(literal) == Some(false)) {
+        if let Some(literal) = more
+            .iter()
+            .copied()
+            .chain(kept)
+            .find(|literal| point.holds(literal) == Some(false))
+        {
             return Some(vec![literal.clone()]);
         }
         let (left, right) = point.clash(self.atoms)?;
         let mut wanted = vec![Literal::equal(&Lin::atom(left), &Lin::atom(right))];
-        if let (Some(AtomKind::Read { subscripts: left, .. }), Some(AtomKind::Read { subscripts: right, .. })) =
-            (self.atoms.get(left as usize), self.atoms.get(right as usize))
-        {
-            wanted.extend(left.iter().zip(right).map(|(left, right)| Literal::unequal(left, right)));
+        if let (
+            Some(AtomKind::Read {
+                subscripts: left, ..
+            }),
+            Some(AtomKind::Read {
+                subscripts: right, ..
+            }),
+        ) = (
+            self.atoms.get(left as usize),
+            self.atoms.get(right as usize),
+        ) {
+            wanted.extend(
+                left.iter()
+                    .zip(right)
+                    .map(|(left, right)| Literal::unequal(left, right)),
+            );
         }
         Some(wanted)
     }
@@ -200,17 +221,23 @@ impl<'a> Held<'a> {
     /// equality hold of itself [DER-1].
     pub(super) fn tells_domains_apart(&self, point: &Point) -> bool {
         let differ = |(left, right): (&Lin, &Lin)| point.value(left) != point.value(right);
-        self.denied().all(|(atom, _)| atom.compared().is_none_or(differ))
+        self.denied()
+            .all(|(atom, _)| atom.compared().is_none_or(differ))
             && self.opposed().all(|((left, _), (right, _))| {
                 let exchanged = left.compared().zip(right.compared());
                 left.operands.iter().zip(right.operands.iter()).any(differ)
-                    && exchanged.is_none_or(|((first, second), (one, other))| differ((first, other)) || differ((second, one)))
+                    && exchanged.is_none_or(|((first, second), (one, other))| {
+                        differ((first, other)) || differ((second, one))
+                    })
             })
     }
 
     /// Each negated domain atom of the set, and the trials it rests on.
     fn denied(&self) -> impl Iterator<Item = (&DomainOf, &Tags)> {
-        self.domains.iter().filter(|((_, positive), _)| !positive).map(|((atom, _), tags)| (atom, tags))
+        self.domains
+            .iter()
+            .filter(|((_, positive), _)| !positive)
+            .map(|((atom, _), tags)| (atom, tags))
     }
 
     /// Each negated domain atom of the set with each one of its row that is
@@ -225,7 +252,9 @@ impl<'a> Held<'a> {
     }
 
     fn bounds_hold(&self, point: &Point) -> bool {
-        self.bounds.iter().all(|bound| !point.value(&bound.written).is_positive())
+        self.bounds
+            .iter()
+            .all(|bound| !point.value(&bound.written).is_positive())
     }
 
     /// Adds literals, each with the trials it rests on: the trials a
@@ -285,7 +314,9 @@ impl<'a> Held<'a> {
                         why.union(tags);
                         return Some(why);
                     }
-                    self.domains.entry((atom.clone(), *positive)).or_insert_with(|| tags.clone());
+                    self.domains
+                        .entry((atom.clone(), *positive))
+                        .or_insert_with(|| tags.clone());
                 }
             }
         }
@@ -309,12 +340,13 @@ impl<'a> Held<'a> {
                 Some(why)
             });
             let clash = alone.or_else(|| {
-                self.opposed().find_map(|((denied, denied_tags), (held, tags))| {
-                    let mut why = self.solved.one(denied, held)?;
-                    why.union(denied_tags);
-                    why.union(tags);
-                    Some(why)
-                })
+                self.opposed()
+                    .find_map(|((denied, denied_tags), (held, tags))| {
+                        let mut why = self.solved.one(denied, held)?;
+                        why.union(denied_tags);
+                        why.union(tags);
+                        Some(why)
+                    })
             });
             if clash.is_some() {
                 return clash;
@@ -330,7 +362,11 @@ impl<'a> Held<'a> {
             let (lin, used) = self.solved.substituted(&exclusion.literal.lin);
             let mut because = exclusion.tags.clone();
             because.union(&used);
-            if lin.is_constant() && members(&exclusion.literal).binary_search(&lin.constant).is_ok() {
+            if lin.is_constant()
+                && members(&exclusion.literal)
+                    .binary_search(&lin.constant)
+                    .is_ok()
+            {
                 return Some(because);
             }
             let exclusion = Rc::make_mut(exclusion);
@@ -351,7 +387,9 @@ impl<'a> Held<'a> {
                 return Some(because);
             }
             // The exclusion of the same set from the same expression.
-            let denied = |exclusion: &&Rc<Excluded>| exclusion.literal.rel == Rel::Excluded(set.clone()) && exclusion.solved == lin;
+            let denied = |exclusion: &&Rc<Excluded>| {
+                exclusion.literal.rel == Rel::Excluded(set.clone()) && exclusion.solved == lin
+            };
             if let Some(exclusion) = self.exclusions.iter().find(denied) {
                 because.union(tags);
                 because.union(&exclusion.because);
@@ -376,9 +414,17 @@ impl<'a> Held<'a> {
         if excluded || (!changed.is_empty() && !self.exclusions.is_empty()) {
             let mut by_direction = Exclusions::default();
             for exclusion in &self.exclusions {
-                by_direction.insert(exclusion.solved.clone(), members(&exclusion.literal), exclusion.because.clone());
+                by_direction.insert(
+                    exclusion.solved.clone(),
+                    members(&exclusion.literal),
+                    exclusion.because.clone(),
+                );
             }
-            let candidates = if excluded { (0..self.bounds.len()).collect() } else { changed.clone() };
+            let candidates = if excluded {
+                (0..self.bounds.len()).collect()
+            } else {
+                changed.clone()
+            };
             for index in candidates {
                 let mut strict = [self.bounds[index].tight.clone()];
                 by_direction.strengthen(&mut strict);
@@ -434,7 +480,9 @@ fn steps(rel: &Rel, value: &Num, weight: &Num) -> Vec<Num> {
             .iter()
             .filter_map(|way| {
                 let ahead = std::iter::successors(Some(way.clone()), |step| Some(step.plus(way)));
-                ahead.take(set.len()).find(|step| set.binary_search(&value.plus(&weight.times(step))).is_err())
+                ahead
+                    .take(set.len())
+                    .find(|step| set.binary_search(&value.plus(&weight.times(step))).is_err())
             })
             .collect(),
         Rel::Included(set) => set.iter().filter_map(to).collect(),

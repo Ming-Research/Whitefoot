@@ -84,9 +84,11 @@ impl<'unit> Checker<'_, 'unit> {
                     operand_type,
                     CheckedType::Float(_) | CheckedType::GenericFloat(_)
                 ) {
-                    self.types
-                        .declarations
-                        .reject_reference_operand(atom, &argument, operand_type)?;
+                    self.types.declarations.reject_reference_operand(
+                        atom,
+                        &argument,
+                        operand_type,
+                    )?;
                 }
                 return self.types.declarations.issue_node(
                     SemanticRule::Type5,

@@ -68,9 +68,11 @@ const OVER_LIMIT_RANGE: RepairPair = RepairPair {
     ],
 };
 
-pub(super) const CARRIED_LIMIT: &[RepairPair] = &[OVER_LIMIT_RANGE, RepairPair {
-    name: "carried-invariant-over-limit.wf",
-    rejected: br#"struct Leaf {
+pub(super) const CARRIED_LIMIT: &[RepairPair] = &[
+    OVER_LIMIT_RANGE,
+    RepairPair {
+        name: "carried-invariant-over-limit.wf",
+        rejected: br#"struct Leaf {
   v: u64;
   invariant small(leaf): leaf.v <= 9_u64;
 }
@@ -128,14 +130,14 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-    rule: "INV-2",
-    sentences: &[
-        "]: CarriedInvariantOverLimit\n",
-        "\n  mechanical_fix: pass and return the parts of `Fork9` as values of their own and form no `Fork9`, so that no one type holds so many of `Leaf`; or hold the values of `Leaf`, or of a type that holds them, in one array in place of repeated fields, since an array's elements are on one path; or remove the invariant from `Leaf` and state its relation in the `requires` and `ensures` clauses of the functions that rely on it\n",
-    ],
-    repaired: &[
-        // The parts as parameters of their own.
-        br#"struct Leaf {
+        rule: "INV-2",
+        sentences: &[
+            "]: CarriedInvariantOverLimit\n",
+            "\n  mechanical_fix: pass and return the parts of `Fork9` as values of their own and form no `Fork9`, so that no one type holds so many of `Leaf`; or hold the values of `Leaf`, or of a type that holds them, in one array in place of repeated fields, since an array's elements are on one path; or remove the invariant from `Leaf` and state its relation in the `requires` and `ensures` clauses of the functions that rely on it\n",
+        ],
+        repaired: &[
+            // The parts as parameters of their own.
+            br#"struct Leaf {
   v: u64;
   invariant small(leaf): leaf.v <= 9_u64;
 }
@@ -188,8 +190,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        // The leaves of the first level in one array.
-        br#"struct Leaf {
+            // The leaves of the first level in one array.
+            br#"struct Leaf {
   v: u64;
   invariant small(leaf): leaf.v <= 9_u64;
 }
@@ -246,8 +248,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        // The relation in the contract of the function that reads it.
-        br#"struct Leaf {
+            // The relation in the contract of the function that reads it.
+            br#"struct Leaf {
   v: u64;
 }
 
@@ -311,5 +313,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-    ],
-}];
+        ],
+    },
+];

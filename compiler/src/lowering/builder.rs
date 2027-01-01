@@ -26,18 +26,18 @@ use crate::semantic::{
 };
 
 use super::*;
-use split::{Synthesis, SynthesisCell};
-pub(super) use split::{
-    accumulator_decline_detail, chunk_symbol, entered_map_decline_detail, frame_decline_detail, frame_estimate, identity,
-    keep_captures, operation, payload_family_decline_detail, split_detail, split_line, splitter,
-    undescribed_split_decline_detail, used_captures,
-};
 pub(super) use atomic::{Below, Root, block_bindings, expression_bindings, statement_bindings};
 pub(super) use contexts::{await_site, context_wrapper, join_description, permission_site};
 pub(super) use lock_ledger::AtomicLedger;
 pub(super) use map_fields::field_maps;
 pub(super) use probe::{Needle, recognize_byte_walk};
 pub(super) use runs::lower_measure;
+use split::{Synthesis, SynthesisCell};
+pub(super) use split::{
+    accumulator_decline_detail, chunk_symbol, entered_map_decline_detail, frame_decline_detail,
+    frame_estimate, identity, keep_captures, operation, payload_family_decline_detail,
+    split_detail, split_line, splitter, undescribed_split_decline_detail, used_captures,
+};
 pub(super) use wake::{Condition, Operand, WakeScope, callback_captures, guard_condition};
 
 #[cfg(test)]
@@ -126,7 +126,9 @@ pub(super) fn guard_function<'program>(
         .iter()
         .map(|ty| guard.new_parameter(*ty))
         .collect::<Result<Vec<_>, _>>()?;
-    let condition = *parameters.first().ok_or(LoweringFailure::InvalidCheckedProgram)?;
+    let condition = *parameters
+        .first()
+        .ok_or(LoweringFailure::InvalidCheckedProgram)?;
     let (invoke, _) = guard.new_block(&[])?;
     let (done, _) = guard.new_block(&[])?;
     guard.terminate(IrTerminator::Match {
@@ -180,7 +182,10 @@ pub(super) struct ProgramSetup<'program> {
 
 impl<'program> ProgramSetup<'program> {
     /// The shared half of the builders of physical function `index`.
-    pub(super) fn context(&self, index: usize) -> Result<LoweringContext<'program>, LoweringFailure> {
+    pub(super) fn context(
+        &self,
+        index: usize,
+    ) -> Result<LoweringContext<'program>, LoweringFailure> {
         let variant = self
             .variants
             .get(index)
@@ -513,7 +518,9 @@ fn lower_global_value(value: &CheckedValue) -> Result<IrGlobalValue, LoweringFai
                 .map(lower_global_value)
                 .collect::<Result<Vec<_>, _>>()?,
         )),
-        CheckedValue::Enum { variant, fields, .. } => Ok(IrGlobalValue::Enum {
+        CheckedValue::Enum {
+            variant, fields, ..
+        } => Ok(IrGlobalValue::Enum {
             tag: *variant,
             fields: fields
                 .iter()
@@ -650,6 +657,11 @@ fn lower_nominals(
                 CheckedNominalKind::Opaque => IrNominalKind::Opaque,
             };
             Ok(IrNominal {
+                display: data
+                    .nominal_displays
+                    .get(source.0 as usize)
+                    .cloned()
+                    .flatten(),
                 name: nominal.name.clone(),
                 link_name,
                 stable: data

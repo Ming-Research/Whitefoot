@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.Forms.Edges
+public import Whitefoot.Rows
 
 /-!
 # No atomic statement moves a part of a value (part L8, #2123)

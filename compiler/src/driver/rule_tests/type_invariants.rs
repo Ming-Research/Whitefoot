@@ -22,7 +22,10 @@ const INTERFACE: &str =
 /// where a test gives it.
 fn body(tested: bool) -> String {
     let (open, close) = if tested {
-        ("  if pairs^.inner.first <= pairs^.inner.second {\n    set got = ", "\n  }\n  return got;")
+        (
+            "  if pairs^.inner.first <= pairs^.inner.second {\n    set got = ",
+            "\n  }\n  return got;",
+        )
     } else {
         ("  set got = ", "\n  return got;")
     };
@@ -45,9 +48,17 @@ fn said(failure: &CompilationFailure) -> Vec<String> {
     let said = text
         .lines()
         .filter(|line| {
-            ["source:", "marker:", "place:", "instance:", "atom:", "disposition:", "mechanical_fix:"]
-                .iter()
-                .any(|field| line.trim_start().starts_with(field))
+            [
+                "source:",
+                "marker:",
+                "place:",
+                "instance:",
+                "atom:",
+                "disposition:",
+                "mechanical_fix:",
+            ]
+            .iter()
+            .any(|field| line.trim_start().starts_with(field))
         })
         .map(str::to_owned)
         .collect::<Vec<_>>();
@@ -66,7 +77,10 @@ fn the_declaring_module_and_a_cache_change_no_rejection() {
     let own = |body: &str| {
         (
             "pkg: [std::process];\n\nentry main = pkg::main;\n",
-            vec![("module.wfm", own_interface.clone()), ("main.wf", body.to_owned())],
+            vec![
+                ("module.wfm", own_interface.clone()),
+                ("main.wf", body.to_owned()),
+            ],
         )
     };
     let other = |body: &str| {
@@ -75,24 +89,38 @@ fn the_declaring_module_and_a_cache_change_no_rejection() {
             vec![
                 ("pairs/module.wfm", PAIR.trim_end().to_owned() + "\n"),
                 ("module.wfm", INTERFACE.to_owned()),
-                ("main.wf", format!("alias Pair = pkg::pairs::Pair;\n\n{body}")),
+                (
+                    "main.wf",
+                    format!("alias Pair = pkg::pairs::Pair;\n\n{body}"),
+                ),
             ],
         )
     };
     let judged = |(graph, records): (&str, Vec<(&str, String)>)| {
-        let graph = crate::form_module_graph(SourceInput::new("modules.wfg", graph.as_bytes()), limits)
-            .expect("the graph forms");
-        let records = records.iter().map(|(path, text)| (*path, text.as_bytes())).collect::<Vec<_>>();
+        let graph =
+            crate::form_module_graph(SourceInput::new("modules.wfg", graph.as_bytes()), limits)
+                .expect("the graph forms");
+        let records = records
+            .iter()
+            .map(|(path, text)| (*path, text.as_bytes()))
+            .collect::<Vec<_>>();
         let inputs = module_inputs(&graph, &records);
         let first = crate::check_module_program(&graph, &inputs, limits);
         let directory = CacheDirectory::new("type-invariant");
         let cache = directory.open();
         let rendered = |verdict: &Result<(), CompilationFailure>| {
-            verdict.as_ref().err().map(|failure| failure.render(DiagnosticFormat::Json))
+            verdict
+                .as_ref()
+                .err()
+                .map(|failure| failure.render(DiagnosticFormat::Json))
         };
         for state in ["cold", "warm"] {
             let kept = crate::check_module_program_with_cache(&graph, &inputs, limits, &cache);
-            assert_eq!(rendered(&first), rendered(&kept), "a {state} cache changes nothing");
+            assert_eq!(
+                rendered(&first),
+                rendered(&kept),
+                "a {state} cache changes nothing"
+            );
         }
         first
     };
@@ -101,7 +129,10 @@ fn the_declaring_module_and_a_cache_change_no_rejection() {
         assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         said(&failure)
     });
-    assert_eq!(broken[0], broken[1], "the module that declares the type changes nothing");
+    assert_eq!(
+        broken[0], broken[1],
+        "the module that declares the type changes nothing"
+    );
     for program in [own(&body(true)), other(&body(true))] {
         assert!(judged(program).is_ok(), "the test gives the pair's order");
     }
@@ -126,7 +157,12 @@ const SEALED: &str = "struct Sealed {
 fn the_first_of_several_broken_invariants_is_reported() {
     let sealed = |functions: &str| format!("{SEALED}{functions}{MAIN}");
     for (name, source, instance, site) in [
-        ("declaration order", TWO_INVARIANTS.to_owned(), "p^.a <= 30_u64", "return unit;"),
+        (
+            "declaration order",
+            TWO_INVARIANTS.to_owned(),
+            "p^.a <= 30_u64",
+            "return unit;",
+        ),
         (
             "parameter order",
             sealed(
@@ -193,7 +229,12 @@ fn relay(p: &Sealed) -> result: unit writes(p) {
     ] {
         let (failure, _) = rejected(&source);
         assert_eq!(failure.rule_id(), Some("REL-6"), "{name}: {failure}");
-        assert!(failure.to_string().contains(&format!("\n  instance: {instance}\n")), "{name}: {failure}");
+        assert!(
+            failure
+                .to_string()
+                .contains(&format!("\n  instance: {instance}\n")),
+            "{name}: {failure}"
+        );
         // The first such text after the function's first write is the site.
         let write = source.find("  set ").expect("a write");
         let start = write + source[write..].find(site).expect("the site is written");

@@ -170,22 +170,15 @@ The type an object was created with depends on the path: two branches may
 create one object, by its origin and count, at two types. So a walk carries
 the creations its path ran, and judges each begin against those alone. -/
 
-/-- The node at a frame's point. -/
-def nodeAtFrame (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (f : Frame P) : Option (Node Ty) :=
-  match nodeOf f.point with
-  | some (fn, j) => (prog[fn]?).bind fun b => b.nodes[j]?
-  | none => none
-
-/-- The object a strand's next step creates, with the type its node's sharing
-names, if its running frame's row ends with a creation. -/
+/-- The object a strand's next step creates and its declared content type. -/
 def strandCreation (c : C) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (m : Machine P)
     (st : Strand P) : Option (ObjId × Ty) :=
   match st.pending, st.mode, st.frames with
   | [], .run, f :: _ =>
-    match execRow st.reach (Code.rowAt c f.point f.act) m.store [],
-      (nodeAtFrame prog nodeOf f).bind (·.evs.getLast?) with
-    | .ok _ _ (.create ..), some (.share _ _ t) => some ((f.origin, (m.counts f.origin).creations), t)
-    | _, _ => none
+    match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+    | .ok _ _ (.create k ..) =>
+      (nodeOf.creationType prog f.point k).map fun t => ((f.origin, (m.counts f.origin).creations), t)
+    | _ => none
   | _, _, _ => none
 
 /-- What a walk carries of its path: the objects created on it, each with its
@@ -312,7 +305,7 @@ theorem stepRealizes_of_frame {fn j : Nat} {st : Store} {before : Nat → Option
   unfold frameRealizes frameRealizesAt at h
   obtain ⟨at_, found, h⟩ := (Option.any_eq_true _ _).mp h
   obtain ⟨seen, saw, acts⟩ := (Option.any_eq_true _ _).mp h
-  have read : MemberControl.read at_.1.body fn nodeOf f rest started at_.2.2 ctl = some ctl := by
+  have read : MemberControl.read store at_.1.body fn nodeOf f rest started at_.2.2 ctl = some ctl := by
     cases ctl with
     | overlap ms cells next => exact absurd rfl (plain ms cells next)
     | _ => simp [MemberControl.read, own]
@@ -613,13 +606,11 @@ omit [DecidableEq Ty] [PointReading P] in
 before it. -/
 theorem strandCreation_of_row {m : Machine P} {st : Strand P} {f : Frame P} {rest : List (Frame P)}
     {store : Store} {es : List RowEvent} {k : ObjKind} {w : Owned → List ObjId} {d : Place} {n : P} {value : Owned}
-    {fn j : Nat} {b : Body Ty} {node : Node Ty} {x : String} {src : Src Ty} {t : Ty}
-    (pending : st.pending = []) (mode : st.mode = .run) (frames : st.frames = f :: rest)
+    {t : Ty} (pending : st.pending = []) (mode : st.mode = .run) (frames : st.frames = f :: rest)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store es (.create k w value d n))
-    (point : nodeOf f.point = some (fn, j)) (body : prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
-    (share : node.evs.getLast? = some (.share x src t)) :
+    (origin : nodeOf.creationType prog f.point k = some t) :
     strandCreation c prog nodeOf m st = some ((f.origin, (m.counts f.origin).creations), t) := by
-  simp [strandCreation, nodeAtFrame, pending, mode, frames, row, point, body, atNode, share]
+  simp [strandCreation, pending, mode, frames, row, origin]
 
 /-- A walk that carries the creations of its path and checks at each end that
 its begins were typed gives, under every environment, that a begin is at each
@@ -642,8 +633,8 @@ theorem begin_typed_of_walk {node : Machine P → Bool} {leaf : Created Ty → M
   obtain ⟨along, p₃, kept⟩ : ∃ w, Confluence.Path (stepAt c ({} : Env).unordered) (Machine.start c) w m ∧
       (o, t) ∈ (carryAlong c ({} : Env).unordered (Created.next c tc prog nodeOf) (Created.start c tc prog nodeOf)
         (Machine.start c) w).made := by
-    rcases created with ⟨i, x, rfl, found, typed⟩ | ⟨before, next, s, z, g, store, es, k, w, value, d, p, fn, j,
-      b, nd, x, src, run, row, point, body, atNode, share, rfl, stepped, onward⟩
+    rcases created with ⟨i, x, rfl, found, typed⟩ | ⟨before, next, s, z, g, store, es, k, w, value, d, p,
+      run, row, origin, rfl, stepped, onward⟩
     · have walked : Reaches c ({} : Env).unordered (Machine.start c) m := by
         rcases reaches_empty hw hfree (reaches_unordered reached) with here | ⟨_, _, ended⟩
         · exact here
@@ -682,7 +673,7 @@ theorem begin_typed_of_walk {node : Machine P → Bool} {leaf : Created Ty → M
       -- The value at `before` holds the creation, and the one at `m` keeps it.
       have made := ((Created.along (tc := tc) (nodeOf := nodeOf) (prog := prog) p₁ _).2.2 start).1 z
         (List.mem_of_find?_eq_some found) _
-        (strandCreation_of_row pending mode frames row point body atNode share)
+        (strandCreation_of_row pending mode frames row origin)
       have kept := (Created.along (tc := tc) (nodeOf := nodeOf) (prog := prog) p₄ _).1 _ made
       rw [← carryAlong_append p₁] at kept
       exact ⟨_, p₃, kept⟩

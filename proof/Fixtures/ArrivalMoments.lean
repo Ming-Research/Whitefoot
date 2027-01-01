@@ -1,6 +1,7 @@
 import Fixtures.StatementInstances
 import Fixtures.DeclaredPlaces
-import Whitefoot.RowActsStatements
+import Whitefoot.DescribeStatements.StartedCalls
+import Whitefoot.RowActsStatements.Forms
 
 /-!
 # The references and the store at the arrivals on the way to a machine's
@@ -125,8 +126,8 @@ def walk (change : List (Act σ) → List (Act σ)) (history : HistoryOf σ) (c 
     match SymCode.into c q with
     | .step r acts => (along r acts).map fun (b, w, seen, _) => (b, placed w b, (q, b) :: seen)
     | .invariant r acts _ _ => (along r acts).map fun (b, w, seen, _) => (b, placed w b, (q, b) :: seen)
-    | .join _ _ inputs => (oneOf inputs).map fun (b, w, seen, _) =>
-        let b := { b with took }
+    | .join j _ inputs => (oneOf inputs).map fun (b, w, seen, _) =>
+        let b := { b with took := fun x => if x == j then took j else b.took x }
         (b, placed w b, (q, b) :: seen)
     | .header e eacts _ => (oneOf (SymCode.nextInputs c q ++ [(e, eacts)])).bind fun (b, w, seen, _) =>
         match stateAt c derives e with
@@ -339,7 +340,10 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900)
               let b' := { b with place := fun x => if x == r then some away else b.place x, store }
               return (Reader.validAt st f.act trace ends b' && Reader.holdsAt st stood b',
                 Reader.bindingsPlaced st f.act b')
-            .ok { tag := q.tag, held := Reader.holdsAt st stood b
+            let tag := match SymCode.into sym q with
+              | .join .. => if q.tag.isEmpty then "" else "join before invariant"
+              | _ => q.tag
+            .ok { tag, held := Reader.holdsAt st stood b
                   placed := Reader.bindingsPlaced st f.act b, moved
                   referred := (st.roots.filter fun (r, _) => (b.place r).any fun p =>
                     refValid b.history p.root && (b.store.get? p).any fun h => !(heldPlaces h).isEmpty).length
@@ -496,6 +500,20 @@ def dispatched : String := program folderDecl ["  let k = 0_u64;", "  let r = &k
   "  }", "  let o = make_ticket(first: 7_u64);", "  match &o {", "    Blank() => {", "      set k = 1_u64;", "    }",
   "    Issued(serial: n, seat: w) => {", "      let x = n^;", "    }", "  }", "  let e = r^;"]
 
+/-- A return, and a propagation that fails, of a part of an owner that `r`
+refers into. The second row of each has the ending of the part's owner behind
+it, and releases `b`, which `q` refers to. -/
+def partReturned : String := program (purseDecl ++ "fn go(n: u64) -> made: Token pure {\n  let b = 7_u64;\n" ++
+    "  let q = &b;\n  let s = make_purse(first: n);\n  let r = &s.count;\n  return move s.token;\n}\n\n")
+  ["  let t = go(n: 6_u64);", "  let Token(number: n, mark: m) = move t;"]
+
+def partPropagated : String := program (sumDecl ++ "nocopy struct Kept {\n  count: u64;\n  sum: Sum;\n}\n\n" ++
+    "fn keep(n: u64) -> made: Kept pure {\n  let o = Overflow();\n  let e = Err(error: o);\n" ++
+    "  return Kept(count: n, sum: e);\n}\n\n" ++
+    "fn go(n: u64) -> made: Sum pure {\n  let b = 7_u64;\n  let q = &b;\n  let s = keep(n: n);\n  let r = &s.count;\n" ++
+    "  let x = propagate move s.sum;\n  return Ok(value: x);\n}\n\n")
+  ["  let t = go(n: 6_u64);"]
+
 /-- A call given a part of each of two owners, of which the second holds an
 array with a slot that has no value (`sparing`). `r` refers into the first
 part taken, `a` and `d` to the remaining fields, and `q` to a binding that stays. -/
@@ -528,6 +546,9 @@ def roundsSteps := stepsOf DeclaredPlaces.params rounds 14
 def droppedSteps := stepsOf DeclaredPlaces.params dropped
 def dispatchedSteps := stepsOf DeclaredPlaces.params dispatched
 
+def partReturnedSteps := stepsOf (releasing ["b"]) partReturned
+def partPropagatedSteps := stepsOf (releasing ["b"]) partPropagated
+
 /-- The steps of the twelve runs. -/
 def allSteps := [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps, propagatedSteps, keptSteps,
   calledSteps, armedSteps, roundsSteps, droppedSteps, dispatchedSteps]
@@ -541,6 +562,24 @@ references valid that the moment's trace does. -/
 #guard allSteps.flatMap (failing (·.moment)) == []
 -- The loop's header is passed as the loop is entered and twice going round.
 #guard (loopedSteps.flatMap fun | .ok s => s.seen.map (·.tag) | .error _ => []).count "header" == 3
+
+/-- The comparisons that fail of a run's arrivals and of what its edges make,
+and whether the run steps from the points asked for. -/
+def problemsOf (steps : List (Except String Step)) (points : List String) : List String :=
+  failing (fun x => x.moment && x.held && x.placed) steps ++
+    (steps.flatMap fun
+      | .ok s => if s.made && s.remain.all id then [] else [s!"{s.text}: what the edge makes"]
+      | .error _ => []) ++
+    points.filter fun p => !steps.any fun
+      | .ok s => s.text == p
+      | .error _ => false
+
+/-- Fails the build with the problems found. -/
+def expectMoments (what : String) (found : List String) : IO Unit :=
+  unless found.isEmpty do throw (IO.userError s!"{what}: {found}")
+
+#eval expectMoments "a returned part" (problemsOf partReturnedSteps ["go [4] 0 to [4] 11", "go [4] 11 to [4] 4"])
+#eval expectMoments "a propagated part" (problemsOf partPropagatedSteps ["go [4] 0 to [4] 11", "go [4] 11 to [4] 4"])
 
 def leavingOf (steps : List (Except String Step)) : List (List (Bool × Bool)) :=
   steps.filterMap fun
@@ -594,8 +633,10 @@ def earlyOf (steps : List (Except String Step)) : List String :=
 -- At the invariant statement the inner block has ended `p`, and the outer
 -- one, which stands, has not ended `q`: neither no end nor both will do.
 #guard failing (·.noEnds) betweenSteps ==
-  ["main [3, 0, 2, 0, 1] 0 to [4] 0", "main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
-#guard failing (·.allEnds) betweenSteps == ["main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
+  ["main [3, 0, 2, 0, 1] 0 to [4] 0", "main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0",
+    "main [3, 0, 2, 0, 1] 0 to [4] 0, join before invariant"]
+#guard failing (·.allEnds) betweenSteps == ["main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0",
+    "main [3, 0, 2, 0, 1] 0 to [4] 0, join before invariant"]
 -- Without the releases the row leaves.
 #guard failing (·.row) releasedSteps == ["go [5] 0 to [5] 4"]
 -- The return's row ends every scope of the body, and the state it goes on to
@@ -634,7 +675,8 @@ def okSteps (steps : List (Except String Step)) : List Step := steps.filterMap (
   [["main [3, 0, 1, 0, 0] 1 to [4] 0"], ["main [2] 20 to [3] 0"]]
 -- At the invariant statement `o` still has the value the row left the release
 -- of, so a store with every released place emptied is not the moment's.
-#guard allSteps.flatMap (failing (·.released)) == ["main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
+#guard allSteps.flatMap (failing (·.released)) == ["main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0",
+    "main [3, 0, 2, 0, 1] 0 to [4] 0, join before invariant"]
 
 /-- At the points no machine stands at, whether the arrivals with one root's
 place emptied are told from the moment, as `told` says of the comparison of the

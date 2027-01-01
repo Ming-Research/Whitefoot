@@ -1,12 +1,18 @@
 module
 
-public import Whitefoot.PlaceTypes
 public import Whitefoot.TableOperands
 public import Whitefoot.SuppliedSites
 public import Whitefoot.StateProof.SuppliedComparison
+public import Whitefoot.PlaceTypes
 public import Whitefoot.CallRuns
 public import Whitefoot.DescribeStatements.SuppliedOperands
+public import Whitefoot.DescribeStatements.SuppliedTables
 public import Whitefoot.Unlaunched
+public import Whitefoot.PartReadsListed
+public import Whitefoot.SafetyPremises.Calls
+public import Whitefoot.SafetyPremises.Contexts
+public import Whitefoot.SafetyPremises.Ownership
+public import Whitefoot.SafetyPremises.Rows
 
 /-!
 `DescribePremises.ownership` supplies the chapter 7 answers.
@@ -38,8 +44,26 @@ structure OneType (w : Witness R) (src : SourceProgram) (env : Env) (start : Ent
 
 end DescribeProof.GuardedStates
 
+/-- Reading a creation from the linked program (#2301). A symbolic
+creation belongs to a source node. For a private shared creation the
+declaration and operand correspond to the same row and ownership type.
+No judgment about the new state's invariants is assumed here. -/
+structure CreationSitesRead (w : Witness R) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed) : Prop where
+  source : ∀ m s st f store es k walk v d next,
+    RunningFrame (R.started src start received) env m s st f →
+    execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok store es (.create k walk v d next) →
+    ∀ acts x, (SPt.of f.point, acts, x) ∈ (R.symbolic src).objects → w.nodeOf.node f.point ≠ none
+  supplied : ∀ m s st f store es walk v d next,
+    RunningFrame (R.started src start received) env m s st f → w.nodeOf.node f.point = none →
+    execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok store es (.create .shared walk v d next) →
+    ∀ own, w.nodeOf.creationType (R.bodies src) f.point .shared = some own →
+      ∃ ty, R.SuppliedShare src m s f (f.origin, (m.counts f.origin).creations) ty own
+
 /-- At the handback, the type carried by Some.value is the object's one
-recorded state type. #2303 owes this correspondence for the actual close. -/
+recorded state type. #2301 owes this correspondence for the actual close. -/
 def CloseHandleTyped (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) : Prop :=
   CloseReturns R src env start received fun args first last result ty state =>
@@ -158,12 +182,12 @@ def SuppliedReading (w : Witness R) (src : SourceProgram) (env : Env) (start : E
 
 /-- What an activation of `b` receives in `args` keeps what the contract of
 `callee`, its boundary, reads apart from what the body's row writes, as EFF-5
-has it of a call: no place the row writes lies strictly above what a passed
+has it of a call. A captured count needs no place. No place the row writes lies strictly above what a passed
 reference the contract reads through selects, or at or above its range's base
 or a key set it depends on. -/
 def ReadsKeptApart {T K : Type} [TypeSys T] [ContractReads K] (callee : Boundary T K) (b : Body T)
     (args : List (String × Held)) (store : Store) (act : ActId) : Prop :=
-  ∀ rd ∈ callee.contractReads, ∀ v ts,
+  ∀ rd ∈ callee.contractReads, rd.read.isCapturedLength callee.params = false → ∀ v ts,
     (entryName rd.read.param, v) ∈ args → v.targets = some ts → ∀ c ∈ writeEntryPlaces store b act,
       (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false
 
@@ -175,6 +199,12 @@ def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (
   letI := R.bodyTypes src
   ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
     ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
+
+/-- The body `b` does not declare by reference a binding that keeps a value a
+return at `pos` returns until its activation ends, where the function has
+several results: a function returns owned values only [REF-3]. -/
+def ReturnSlotsOwned {T : Type} (results : List String) (b : Body T) (pos : SPos) : Prop :=
+  results.length ≠ 1 → ∀ i, i < results.length → ∀ t, b.decl? (hiddenName s!"ret{i}" pos) ≠ some (t, .ref)
 
 /-- Which points stand in a function of the source.
 
@@ -196,17 +226,92 @@ def ParameterClausesAgree {σ : StateSetting} (sig : EntrySig σ) (d : DeclaredF
       (invariantPositions σ.toRelSetting d.ctx).filterMap (carriedAt σ x k) =
         (invariantPositions σ.toRelSetting sig.ctx).filterMap (carriedAt σ x k)
 
+/-- The body and the signature one lookup of a host function selects have each
+reference parameter at one index and of one type. The update operand counts
+towards the index. The kind recorded for a parameter says whether it takes
+a range, and of what, so an empty range is still known as one. -/
+def HostReferenceParameters (w : Witness R) (src : SourceProgram)
+    (index : Nat) (cb : Body R.BodyTy) (sig : EntrySig (R.setting src)) : Prop :=
+  ∀ (k : Nat) x ty rty, sig.params[k]? = some (x, ty, true) →
+    (R.setting src).referent ty = some rty → ∃ t, cb.params[k]? = some (x, t, BindMode.ref) ∧
+      R.ownType src rty = some t ∧
+        w.types.runs index x = (sig.ranges.lookup x).map fun _ => ((R.setting src).entryElement rty).isSome
+
+/-- What the reading gives of the declaration of each host function a call
+names, whether or not a run reaches the call: its clauses are those of the
+declaration the caller's state has, and its reference parameters those of the
+body chapter 7 gives the function. `index` is the body the last event of the
+row names, so no activation of the host is needed. -/
+def HostDeclared (w : Witness R) (src : SourceProgram) : Prop :=
+  ∀ caller offset target, (R.params src).target caller offset = some target →
+    ∀ host names, target.kind = .host host names false →
+    ∀ sig ty written, R.declaration src target.name = some (sig, ty, written) →
+    ∀ d, (R.stateParams src).declared target.name = some d →
+      ParameterClausesAgree sig d ∧
+      ∀ index cb, w.views.name index = target.name → (R.bodies src)[index]? = some cb →
+        HostReferenceParameters w src index cb sig
+
+/-- Each reference parameter holds what a path of the site's argument at
+the same index selects, even if that is an empty range. -/
+def HostOperands (w : Witness R) (src : SourceProgram) (m : Machine SourcePt)
+    (g : Frame SourcePt) (store : Store) (fn : String) (i : Nat) (site : CallSite)
+    (sig : EntrySig (R.setting src)) (params : List (RootEntry (R.setting src).toRelSetting)) : Prop :=
+  ∀ (k : Nat) x ty rty u, sig.params[k]? = some (x, ty, true) → (R.setting src).referent ty = some rty →
+    (params.map (·.held))[k]? = some u → u.targets.isSome = true →
+    ∃ paths path l ts, site.args[k]? = some (.ref paths) ∧ path ∈ paths ∧
+      (R.nodeStates src fn i).resolve path = some l ∧ u.targets = some ts ∧
+      argLocHolds (R.cells src) (w.callVal m g) store g.act l ts u.base = true
+
+open DescribeProof.EntryArguments in
+/-- The counterpart of `SuppliedEvaluation` for a call of the host. The control
+carries the owned arguments and the places written, but no other reference, so
+the operands are those the site's paths select (`HostOperands`). At the
+machine that makes the call the boundary chapter 9 has of the function lists
+what the declaration reads and writes, and the paths of the site lead to the
+operands. The host's answer and later machines have no part in it. -/
+def HostInterpreted (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) : Prop :=
+  letI := R.bodyTypes src
+  ∀ made s strand g, NoneTaken made → RunningFrame (R.started src start received) env made s strand g →
+    ∀ store events host args waits dest writes next,
+      execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] =
+        .ok store events (.host host args waits dest writes next) →
+    ∀ sig ty written, R.declaration src host = some (sig, ty, written) →
+    ∀ fn i f b site, AtNode (R.functions src) (w.realization src) g.point fn i f b →
+      (b.node i).callSite? = some site → site.callee = host →
+    ∀ actual, boundaryOf (R.functions src) host = some actual →
+    ∀ params, params.map (fun e => (e.name, e.ty, e.held.targets.isSome)) = sig.params →
+      HostValuesAgree params args → HostOperands w src made g store fn i site sig params →
+      Captures sig made.store params →
+      ∃ (tyOf : R.BodyTy → (R.setting src).Ty) (o : OverlapAt R.BodyTy), o.tc = R.cells src ∧
+        SuppliedRegions sig tyOf actual o ∧
+        Interpreted (w.realization src) made g fn i site actual sig tyOf o params
+
+/-- What the reading of a program gives of the host functions its calls name.
+The premises on source functions (`parameterClauses`) and on supplied
+definitions (`SuppliedReading`) say nothing of them. #2169 and #2170 prove
+`declared`, and #2170 proves `interpreted`, of the reading #2173 gives. -/
+structure HostReading (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) : Prop where
+  declared : HostDeclared w src
+  interpreted : RaceFreeRuns (R.started src start received) env → HostInterpreted w src env start received
+
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
-derivation; that the setting reads the validity of references of the trace
+derivation, at an exit's clauses too, whose counts need no element
+(`counted`, which `exitDerivationSound` gives of the derivation of part L9 from
+`laws`); that the setting reads the validity of references of the trace
 (`validity`); and what the other chapters' statements take. `callsRead` says
 that chapter 9's boundaries are those of the source, one map giving each of its
 types the setting's: without it EFF-5's judgment says nothing of the calls the
 symbolic code compares. `suppliedRead` extends the reading to the actual
-supplied declarations at their callers, including reads and clauses. `compared` is EFF-5's judgment in the store of each
+supplied declarations at their callers, including reads and clauses. `hostRead`
+says the same of the host functions, whose calls enter no body. `compared` is EFF-5's judgment in the store of each
 call (`ComparedCallsApart`) of an execution that took no parallel group's
-permission. `apart` says that the function's row and contract hold two places
+permission. `hostPaths` is the path part of that judgment at a call of the host,
+which passes nothing to an activation (`ComparedHostPaths`); `comparedHostPaths`
+proves it at one machine. `apart` says that the function's row and contract hold two places
 apart in the store of each such machine (`RowApartHoldsAt`), and `ranges` that
 they do for the elements a range still has where its window lost others
 (`RowRangesApartHoldsAt`). `own` says it of the entries of one parameter that EFF-5
@@ -248,17 +353,23 @@ chapter 7's, `fitsTy` (#2087). `entryReads` is EFF-5's comparison of the
 entry's own arguments (`EntryReadsApart`), which no call in the program makes.
 It has the limit the calls have (#2018).
 
-The last seven are of the functions with no source body
-(`SuppliedConditions.lean`): `declarations` and `hostArguments`, that a caller's
+The last eight are of the functions with no source body
+(`SuppliedConditions.lean` and `SuppliedTables.lean`): `declarations` and `hostArguments`, that a caller's
 state and the trusted base agree on the declaration, and on the postconditions and the places written with
-the arguments passed (#2169); `tableRows` (#2303), `keeps` and `guards` (#2302), what
-a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2303).
+the arguments passed (#2173); `tableRows`, `keeps` and `guards`, what
+a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2301).
+`suppliedTables` says what the store after a library call takes of the declarations, the linked rows and
+the operation table (#2173 and #2301).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
 body of a function is the one the witness maps the function's points to. An
 object the execution starts with has a type in chapter 7's view alone, and
 its handles reach the atomic statements through the bindings of both.
+`returnSlots` says that no such body declares the slot of a returned value by
+reference (`ReturnSlotsOwned`), which is [REF-3]'s (#2170, as `bindings`). The
+source gives such a slot no type, so `bindings` says nothing of it.
+
 `started` says that the state of each such object is a value of the type the
 witness gives it: the trusted base says so under some typing of the start
 (`StartFormed.typed`), and the handle a statement begins on is typed by the
@@ -277,8 +388,13 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
+  returnSlots : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
+    p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
+      ReturnSlotsOwned f.results b p.pos
+
   started : StartedStatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
     (R.startOf src start).store start w.nodeOf.object
+  creationSites : CreationSitesRead w src env start received
   created : ∀ (p : SourcePt) (acts : List (Act (R.setting src))) (x : String) (st : State (R.setting src))
     (k n : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy),
     (SPt.of p, acts, x) ∈ (R.symbolic src).objects → R.stateAt src (SPt.of p) = some st →
@@ -288,7 +404,7 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
     acts = pre ++ post → ConstantsVisible (st.applyAll pre)
   base : R.TrustedBase permits src env start
   laws : StateLaws (R.setting src)
-  sound : DerivesSound (R.setting src) (R.derives src)
+  counted : DerivesCountedSound (R.setting src) (R.derives src)
   validity : ReadsTrace (R.setting src) (R.history src)
   ownership : OwnershipPremises w src env start received
   calls : CallPremises w src env start received
@@ -297,8 +413,11 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
   callsRead : letI := R.bodyTypes src; ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   suppliedRead : SuppliedReading w src env start received
+  hostRead : HostReading w src env start received
   compared : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
     ComparedCallsApart w src env start received m
+  hostPaths : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
+    ComparedHostPaths w src env start received m
   paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
   summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
   callees : CalleesNamed w src
@@ -336,15 +455,21 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
     RunTo (R.started src start received) env ms p → NoneTaken (ms p) →
       letI := R.bodyTypes src
       CallsRunCovered (R.started src start received) env (R.functions src) (w.realization src) ms p
-  runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
+  runs : RunsAgree w.views w.nodeOf (w.realization src) w.ownVal
   placed : PointsPlaced w src
   declarations : DeclarationsAgree R src
   hostArguments : HostArgumentsAgree R src env start
   tableRows : TableRowsFollowed R src env start
+  suppliedTables : DescribeProof.Returns.SuppliedTables R src env start
   closes : ClosesHandBackState R src env start received
   closeTypes : CloseHandleTyped w src env start received
   keeps : SuppliedKeepsParameters R src env start
   guards : SuppliedGuardsDefined R src env start
+
+/-- What every piece but the exit's takes of the derivation. -/
+theorem SitePremises.sound {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : SitePremises w permits src env start received) :
+    DerivesSound (R.setting src) (R.derives src) := h.counted.sound
 
 /-- Each overlap site of a code is a run of calls. -/
 def SitesRunCalls (c : SiteCode) : Prop :=

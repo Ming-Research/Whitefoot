@@ -50,7 +50,7 @@ theorem create_leaves {k : ObjKind} (hfrom : Q.StepFrom m s st m') (run : Q.Runn
         (f.origin, (m.counts f.origin).creations) d ∧
       m'.strand? s = some { st with steps := st.steps + 1, frames := { f with point := n } :: callers } := by
   have step := WaitingCreate.step_of hfrom run hfr hres
-  obtain ⟨name, _, _, _, rfl, _⟩ := WaitingCreate.destination hfrom.1 run hres
+  obtain ⟨name, rfl⟩ := WaitingCreate.destination_own hfrom.1 run hres
   have stored := step.stored
   rw [Place.binding, Store.put_root] at stored
   refine ⟨name, _, rfl, Store.put_root _ _ _, ?_, step.trace, step.strand⟩

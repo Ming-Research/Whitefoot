@@ -1,5 +1,5 @@
 import Whitefoot.ContextParts
-import Whitefoot.RowReasons
+import Whitefoot.RowReasons.Defs
 import Fixtures.ConcurrencyLemmas
 import Fixtures.SiteViews
 

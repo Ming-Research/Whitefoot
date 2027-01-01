@@ -74,6 +74,31 @@ theorem supply_input (accepts : R.Accepts src) (reads : R.Reads src) (laws : Sta
     · exact .inl forward
     · exact .inr (.inl failed)
 
+theorem following_return (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src))
+    (hf : f ∈ (R.source src).fns)
+    {a b a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
+    (ih : Following R src f ex ty p prior)
+    (back : SymReturn (R.symbolic src) (R.derives src) p a prior a1 args a2 q b after) :
+    Following R src f ex ty q after := by
+  obtain ⟨settled, sig, entry, _, P, _⟩ := part_placed R src accepts reads laws hf
+  have source : ∃ pre info post, SymCode.into (R.symbolic src) q = .continuation p pre info post := by
+    cases back with
+    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ into _ _ _ _ _ _ _ => exact ⟨_, _, _, into⟩
+  obtain ⟨pre, info, post, into⟩ := source
+  constructor
+  · intro pt s eq fn caller stands finish _ st state
+    subst q
+    have recvs := inputs_of_finish P entry fn caller stands finish state
+    rw [into] at recvs
+    exact False.elim recvs
+  · intro x pre' info' post' suffix rule deliver st state
+    cases rule.symm.trans into
+    rcases deliver prior ih.1 with forward | failed | later
+    · exact (returned_value laws P.formed P.wf back state into (.inl forward)).supplies laws (P.wf _ _ state)
+    · exact (returned_value laws P.formed P.wf back state into (.inr failed)).supplies laws (P.wf _ _ state)
+    · exact later.supplies laws (P.wf _ _ state)
+
 theorem following_trace (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
     (hf : f ∈ (R.source src).fns) (result : ((R.stateParams src).declared f.name).map (·.resultTy) = some ty)
@@ -107,22 +132,7 @@ theorem following_trace (covered : StepStaysCovered) (accepts : R.Accepts src) (
       | step into | join _ _ _ _ into _ | headerEnter _ into
       | headerNext _ _ _ _ into _ _ | invariant _ _ into => cases rule.symm.trans into
   | returned ms p q a b before after a1 args a2 _ back _ ih =>
-    have source : ∃ pre info post, SymCode.into (R.symbolic src) q = .continuation p pre info post := by
-      cases back with
-      | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ into _ _ _ _ _ _ _ => exact ⟨_, _, _, into⟩
-    obtain ⟨pre, info, post, into⟩ := source
-    constructor
-    · intro pt s eq fn caller stands finish _ st state
-      subst q
-      have recvs := inputs_of_finish P entry fn caller stands finish state
-      rw [into] at recvs
-      exact False.elim recvs
-    · intro x pre' info' post' suffix rule deliver st state
-      cases rule.symm.trans into
-      rcases deliver before ih.1 with forward | failed | later
-      · exact (returned_value laws P.formed P.wf back state into (.inl forward)).supplies laws (P.wf _ _ state)
-      · exact (returned_value laws P.formed P.wf back state into (.inr failed)).supplies laws (P.wf _ _ state)
-      · exact later.supplies laws (P.wf _ _ state)
+    exact following_return accepts reads laws hf ih back
   | later _ _ _ _ _ _ ih => exact ih
   | settles _ _ _ _ _ _ _ _ _ _ _ ih => exact ih
 

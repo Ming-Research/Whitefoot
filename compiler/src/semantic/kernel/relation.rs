@@ -39,8 +39,9 @@ use super::number::Num;
 
 pub(crate) use equality::{NoEquality, Part, Parts, equality_parts, in_one_order};
 pub(crate) use form::{
-    Arguments, CallForm, Conjoined, Env, Literal, Name, Operand, Oversized, PayloadRead, Selected, Selection, StepForm, Subscript,
-    Unanswered, Untyped, WrittenText, computed, form_atoms, form_with_text, selections, value_failure, written_comparison,
+    Arguments, CallForm, Conjoined, Env, Literal, Name, Operand, Oversized, PayloadRead, Selected,
+    Selection, StepForm, Subscript, Unanswered, Untyped, WrittenText, computed, form_atoms,
+    form_with_text, selections, value_failure, written_comparison,
 };
 pub(crate) use shared::{Shared, written_whole};
 
@@ -215,7 +216,10 @@ impl SelectedRow {
     /// generics [REL-2]: at no type, since the product is the integer,
     /// whatever its size, and no value of the program.
     pub(crate) const fn product() -> Self {
-        Self { family: "*", types: Vec::new() }
+        Self {
+            family: "*",
+            types: Vec::new(),
+        }
     }
 
     pub(crate) fn is_product(&self) -> bool {
@@ -312,7 +316,10 @@ impl<K: Ord + Clone> Linear<K> {
 
     /// The sum over other keys, each key standing for an affine value over
     /// them.
-    pub(crate) fn map_keys<L: Ord + Clone>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Linear<L> {
+    pub(crate) fn map_keys<L: Ord + Clone>(
+        &self,
+        map: &mut impl FnMut(&K) -> Linear<L>,
+    ) -> Linear<L> {
         self.sum().map_keys(map).linear()
     }
 }
@@ -417,7 +424,8 @@ impl<K: Ord + Clone> Bound<K> {
     /// other, as `a == b` and `b == a` are written [PRF-1].
     pub(crate) fn is_one_with(&self, other: &Self) -> bool {
         self.op == other.op
-            && (self.sum == other.sum || self.op != CompareOp::Le && self.sum.scaled(&Num::from(-1_i128)) == other.sum)
+            && (self.sum == other.sum
+                || self.op != CompareOp::Le && self.sum.scaled(&Num::from(-1_i128)) == other.sum)
     }
 
     fn map_keys<L: Ord + Clone>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Bound<L> {
@@ -436,7 +444,11 @@ impl<K: Ord + Clone> Bound<K> {
 /// divisor g (`sum + c <= 0` keeps `ceil(c / g)`; an equality whose constant
 /// g does not divide is false and such a disequality true), and orients an
 /// equality or disequality so its first coefficient is positive.
-pub(crate) fn compare<K: Ord + Clone>(left: &Sum<K>, written: Written, right: &Sum<K>) -> Relation<K> {
+pub(crate) fn compare<K: Ord + Clone>(
+    left: &Sum<K>,
+    written: Written,
+    right: &Sum<K>,
+) -> Relation<K> {
     let Bound { sum, op } = bound(left, written, right);
     canonical(sum, op)
 }
@@ -458,10 +470,18 @@ pub(crate) fn unlisted<K: Ord>(left: Linear<K>, right: Linear<K>) -> Relation<K>
 /// ceiling.
 fn whole_atom<K: Ord>(mut operands: [Linear<K>; 2], equal: bool, unlisted: bool) -> Relation<K> {
     if operands[0] == operands[1] && !unlisted {
-        return if equal { Relation::True } else { Relation::False };
+        return if equal {
+            Relation::True
+        } else {
+            Relation::False
+        };
     }
     operands.sort_unstable();
-    Relation::Atom(Atom::Whole(Box::new(WholeAtom { operands, equal, unlisted })))
+    Relation::Atom(Atom::Whole(Box::new(WholeAtom {
+        operands,
+        equal,
+        unlisted,
+    })))
 }
 
 /// `left written right` as [DER-1] writes it: `a < b` as `a - b + 1 <= 0`,
@@ -508,7 +528,11 @@ fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp) -> Relation<K> {
             CompareOp::Ne => !sum.constant.is_zero(),
             CompareOp::Le => !sum.constant.is_positive(),
         };
-        return if holds { Relation::True } else { Relation::False };
+        return if holds {
+            Relation::True
+        } else {
+            Relation::False
+        };
     }
     let divisor = sum
         .terms
@@ -538,11 +562,19 @@ fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp) -> Relation<K> {
         }
         constant = constant.neg();
     }
-    Relation::Atom(Atom::Compare(CompareAtom { terms, constant, op }))
+    Relation::Atom(Atom::Compare(CompareAtom {
+        terms,
+        constant,
+        op,
+    }))
 }
 
 fn mapped_reads<K, L>(reads: &[K], map: &mut impl FnMut(&K) -> Linear<L>) -> Vec<L> {
-    reads.iter().flat_map(|key| map(key).terms).map(|(key, _)| key).collect()
+    reads
+        .iter()
+        .flat_map(|key| map(key).terms)
+        .map(|(key, _)| key)
+        .collect()
 }
 
 impl<K> Endpoint<K> {
@@ -550,13 +582,20 @@ impl<K> Endpoint<K> {
         Endpoint {
             scope: self.scope,
             reads: mapped_reads(&self.reads, map),
-            checks: self.checks.iter().flat_map(|check| {
-                map(&check.selection).terms.into_iter().map(|(selection, _)| ReadCheck {
-                    selection,
-                    condition: check.condition,
-                    spelling: check.spelling.clone(),
+            checks: self
+                .checks
+                .iter()
+                .flat_map(|check| {
+                    map(&check.selection)
+                        .terms
+                        .into_iter()
+                        .map(|(selection, _)| ReadCheck {
+                            selection,
+                            condition: check.condition,
+                            spelling: check.spelling.clone(),
+                        })
                 })
-            }).collect(),
+                .collect(),
         }
     }
 }
@@ -564,7 +603,10 @@ impl<K> Endpoint<K> {
 impl<K: Ord + Clone> Formed<K> {
     /// The formed relation over other keys, as [`Relation::map_keys`] maps
     /// each relation and [`Linear::map_keys`] each bound.
-    pub(crate) fn map_keys<L: Ord + Clone>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Formed<L> {
+    pub(crate) fn map_keys<L: Ord + Clone>(
+        &self,
+        map: &mut impl FnMut(&K) -> Linear<L>,
+    ) -> Formed<L> {
         match self {
             Self::Plain(relation) => Formed::Plain(relation.map_keys(map)),
             Self::Forall(clause) => Formed::Forall(RangeClause {
@@ -573,13 +615,35 @@ impl<K: Ord + Clone> Formed<K> {
                     .iter()
                     .map(|(start, end)| (start.map_keys(map), end.map_keys(map)))
                     .collect(),
-                guards: clause.guards.iter().map(|guard| guard.map_keys(map)).collect(),
+                guards: clause
+                    .guards
+                    .iter()
+                    .map(|guard| guard.map_keys(map))
+                    .collect(),
                 path_reads: mapped_reads(&clause.path_reads, map),
-                endpoints: clause.endpoints.iter().map(|endpoint| endpoint.map_keys(map)).collect(),
-                written: Arc::new(clause.written.iter().map(|(&part, bound)| (part, bound.map_keys(map))).collect()),
+                endpoints: clause
+                    .endpoints
+                    .iter()
+                    .map(|endpoint| endpoint.map_keys(map))
+                    .collect(),
+                written: Arc::new(
+                    clause
+                        .written
+                        .iter()
+                        .map(|(&part, bound)| (part, bound.map_keys(map)))
+                        .collect(),
+                ),
                 guard_reads: mapped_reads(&clause.guard_reads, map),
-                conclusion_reads: clause.conclusion_reads.iter().map(|reads| mapped_reads(reads, map)).collect(),
-                conclusions: clause.conclusions.iter().map(|conclusion| conclusion.map_keys(map)).collect(),
+                conclusion_reads: clause
+                    .conclusion_reads
+                    .iter()
+                    .map(|reads| mapped_reads(reads, map))
+                    .collect(),
+                conclusions: clause
+                    .conclusions
+                    .iter()
+                    .map(|conclusion| conclusion.map_keys(map))
+                    .collect(),
             }),
         }
     }
@@ -589,12 +653,17 @@ impl<K: Ord + Clone> Relation<K> {
     /// The relation over other keys, each key standing for an affine value
     /// over them: every comparison is formed again as [`compare`] forms it,
     /// and every equality of two whole values as [`whole`] or [`unlisted`].
-    pub(crate) fn map_keys<L: Ord + Clone>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Relation<L> {
+    pub(crate) fn map_keys<L: Ord + Clone>(
+        &self,
+        map: &mut impl FnMut(&K) -> Linear<L>,
+    ) -> Relation<L> {
         match self {
             Self::True => Relation::True,
             Self::False => Relation::False,
             Self::Not(inner) => Relation::Not(Box::new(inner.map_keys(map))),
-            Self::And(parts) => Relation::And(parts.iter().map(|part| part.map_keys(map)).collect()),
+            Self::And(parts) => {
+                Relation::And(parts.iter().map(|part| part.map_keys(map)).collect())
+            }
             Self::Or(parts) => Relation::Or(parts.iter().map(|part| part.map_keys(map)).collect()),
             Self::Xor(sides) => Relation::xor(sides[0].map_keys(map), sides[1].map_keys(map)),
             Self::Atom(Atom::Compare(atom)) => {
@@ -606,7 +675,11 @@ impl<K: Ord + Clone> Relation<K> {
             }
             Self::Atom(Atom::Domain(atom)) => Relation::Atom(Atom::Domain(DomainAtom {
                 row: atom.row.clone(),
-                operands: atom.operands.iter().map(|operand| operand.map_keys(map)).collect(),
+                operands: atom
+                    .operands
+                    .iter()
+                    .map(|operand| operand.map_keys(map))
+                    .collect(),
                 positive: atom.positive,
             })),
             Self::Atom(Atom::Whole(atom)) => atom.map_keys(map),
@@ -617,7 +690,11 @@ impl<K: Ord + Clone> Relation<K> {
 impl<K: Ord + Clone> WholeAtom<K> {
     fn map_keys<L: Ord + Clone>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Relation<L> {
         let [left, right] = &self.operands;
-        whole_atom([left.map_keys(map), right.map_keys(map)], self.equal, self.unlisted)
+        whole_atom(
+            [left.map_keys(map), right.map_keys(map)],
+            self.equal,
+            self.unlisted,
+        )
     }
 }
 
@@ -660,10 +737,12 @@ impl<K: Clone> Relation<K> {
         match self {
             Self::True => Self::False,
             Self::False => Self::True,
-            Self::Atom(Atom::Compare(atom)) if atom.op == CompareOp::Eq => Self::Atom(Atom::Compare(CompareAtom {
-                op: CompareOp::Ne,
-                ..atom.clone()
-            })),
+            Self::Atom(Atom::Compare(atom)) if atom.op == CompareOp::Eq => {
+                Self::Atom(Atom::Compare(CompareAtom {
+                    op: CompareOp::Ne,
+                    ..atom.clone()
+                }))
+            }
             Self::Atom(Atom::Whole(atom)) => Self::Atom(Atom::Whole(Box::new(WholeAtom {
                 equal: !atom.equal,
                 ..WholeAtom::clone(atom)
@@ -721,7 +800,10 @@ pub(crate) enum Step {
     /// A struct field, or a `Box`'s `inner`, by ordinal.
     Field(u32),
     /// A payload field of the variant whose number is `variant`.
-    Payload { variant: u32, field: u32 },
+    Payload {
+        variant: u32,
+        field: u32,
+    },
     /// One element, at an affine offset.
     Index(Shared<Linear<Read>>),
     /// A paged window's pages, whose elements are its pages.
@@ -805,12 +887,18 @@ pub(crate) enum FormationFailure {
     Pending(Box<PendingRead>),
     /// The written form fails a condition of [REL-5]: the smallest node
     /// whose condition fails, and how it fails it.
-    Refused { node: NodePath, reason: Refusal },
+    Refused {
+        node: NodePath,
+        reason: Refusal,
+    },
     /// A reference not followed by `^`, or a run or a window's pages read
     /// whole rather than by an element or a measure, which TYPE-7 rejects at
     /// the complete place: it is defined before [REL-5], so its rejection is
     /// the one there [DIAG-4]. `whole` says which of them it is.
-    Preceded { node: NodePath, whole: ReadWhole },
+    Preceded {
+        node: NodePath,
+        whole: ReadWhole,
+    },
     /// An operation's operands or written type arguments meet no row of its
     /// family [OP-7]: at the operation, or at the operand whose type is not
     /// the row's, with the type the row takes there and the operand's.
@@ -821,10 +909,15 @@ pub(crate) enum FormationFailure {
     /// A step at `node` that the value `base` its place has selected does not
     /// have, which the rule of the step's form rejects before [REL-5]
     /// [DIAG-4].
-    Stepless { node: NodePath, base: Selected },
+    Stepless {
+        node: NodePath,
+        base: Selected,
+    },
     /// The canonical tree or the environment broke an invariant: a compiler
     /// failure, never a source verdict.
-    Malformed { node: NodePath },
+    Malformed {
+        node: NodePath,
+    },
 }
 
 /// How a written form fails a condition of [REL-5]; [`Refusal::condition`] gives the condition's

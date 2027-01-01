@@ -212,9 +212,7 @@ end
 theorem SeqRun.rangeLenIsDifference : SeqRun.RangeLenIsDifference := by
   intro C P Ty _ _ R m st f fn j hr b node hb hn store evs ctl hres
   obtain ⟨s, hrun⟩ := hr.2.1
-  obtain ⟨fn', j', hpt, hz⟩ := realizes_at (realizes_of_runs hr) hrun
-  rw [hr.2.2] at hpt
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hpt)
+  have hz := realizes_at_node (realizes_of_runs hr) hrun hr.2.2
   unfold Realized.result at hres
   rw [hres] at hz
   obtain ⟨c, a, node', hat, _, hl⟩ := stepRealizes_ok hz

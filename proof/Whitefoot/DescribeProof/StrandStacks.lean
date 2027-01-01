@@ -1,8 +1,9 @@
 module
 
-public import Whitefoot.DescribeProof.SiteRows
 public import Whitefoot.ConcurrencyProof.StrandOrigins
 public import Whitefoot.ConcurrencyProof.FirstFrames
+public import Whitefoot.ConcurrencyProof.SourceStops
+public import Whitefoot.DescribeStatements.Others
 
 /-!
 # What stands below the frames of a strand that ran members in order (part L8)
@@ -260,19 +261,22 @@ structure Stands (K : Standing) (O : StrandId → List StrandId) (st : Strand So
   homed : Homed st.frames
   stack : Stacked K st.frames
   mode : st.mode.Settled (ResumesOn K st.frames)
+  straight : st.redirect = []
 
 variable {O : StrandId → List StrandId} {st st' : Strand SourcePt} {f g : Frame SourcePt}
   {callers : List (Frame SourcePt)}
 
 theorem Stands.mono {O' : StrandId → List StrandId} (h : Stands K O st) (more : ∀ t, O t ⊆ O' t) :
     Stands K O' st :=
-  ⟨fun act ha => more _ (h.owned act ha), h.homed, h.stack, h.mode⟩
+  ⟨fun act ha => more _ (h.owned act ha), h.homed, h.stack, h.mode, h.straight⟩
 
 /-- A record with the frames, or some off the top, and no activation the old one
 does not hold. -/
 theorem Stands.fewer (h : Stands K O st) (id : st'.id = st.id) (frames : st'.frames <:+ st.frames)
     (drops : ∀ act ∈ dropsOf st'.pending, act ∈ heldOf st.frames st.pending)
-    (mode : st'.mode.Settled (ResumesOn K st'.frames)) : Stands K O st' where
+    (mode : st'.mode.Settled (ResumesOn K st'.frames))
+    (red : st'.redirect = st.redirect := by rfl) : Stands K O st' where
+  straight := red.trans h.straight
   owned := by
     intro act ha
     rw [id]
@@ -295,7 +299,9 @@ private theorem old_drops {ps : List Pending} (e : dropsOf ps = dropsOf st.pendi
 theorem Stands.top (h : Stands K O st) (fr : st.frames = f :: callers) (id : st'.id = st.id)
     (frames : st'.frames = g :: callers) (act : g.act = f.act) (org : g.origin = f.origin)
     (stack : Stacked K (g :: callers)) (drops : dropsOf st'.pending = dropsOf st.pending)
-    (mode : st'.mode.Settled (ResumesOn K st'.frames)) : Stands K O st' where
+    (mode : st'.mode.Settled (ResumesOn K st'.frames))
+    (red : st'.redirect = st.redirect := by rfl) : Stands K O st' where
+  straight := red.trans h.straight
   owned := by
     have held : heldOf st'.frames st'.pending = heldOf st.frames st.pending := by
       simp only [heldOf, frames, fr, List.map_cons, act, drops]
@@ -324,7 +330,9 @@ theorem Stands.above (h : Stands K O st) (fr : st.frames = f :: callers) (id : s
     {fs : List (Frame SourcePt)} (frames : st'.frames = fs ++ g :: callers) (act : g.act = f.act)
     (org : g.origin = f.origin) (news : ∀ x ∈ fs, x.act.1 = x.origin ∧ x.act.1 ∈ O st.id)
     (stack : Stacked K (fs ++ g :: callers)) (drops : dropsOf st'.pending = dropsOf st.pending)
-    (mode : st'.mode.Settled (ResumesOn K st'.frames)) : Stands K O st' where
+    (mode : st'.mode.Settled (ResumesOn K st'.frames))
+    (red : st'.redirect = st.redirect := by rfl) : Stands K O st' where
+  straight := red.trans h.straight
   owned := by
     intro a ha
     rw [id]
@@ -353,7 +361,9 @@ another of its origin, and owes the drop of. -/
 theorem Stands.replaced (h : Stands K O st) (fr : st.frames = f :: callers) (id : st'.id = st.id)
     (frames : st'.frames = g :: callers) (act : g.act.1 = f.origin) (org : g.origin = f.origin)
     (plain : BeginsAny K g.point) (drops : dropsOf st'.pending = dropsOf st.pending ++ [f.act])
-    (mode : st'.mode.Settled (ResumesOn K st'.frames)) : Stands K O st' where
+    (mode : st'.mode.Settled (ResumesOn K st'.frames))
+    (red : st'.redirect = st.redirect := by rfl) : Stands K O st' where
+  straight := red.trans h.straight
   owned := by
     intro a ha
     rw [id]
@@ -526,7 +536,7 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
     rcases List.mem_append.mp (show x ∈ m.strands ++ [_] from hx) with hx | hx
     · exact hm x hx
     · obtain rfl := List.mem_singleton.mp hx
-      refine ⟨?_, homed_cons rfl (fun _ mem => by cases mem), ⟨hk.1 _ _ rfl, True.intro⟩, True.intro⟩
+      refine ⟨?_, homed_cons rfl (fun _ mem => by cases mem), ⟨hk.1 _ _ rfl, True.intro⟩, True.intro, rfl⟩
       intro act ha
       rw [List.mem_singleton.mp ha]
       exact self _
@@ -708,6 +718,7 @@ private theorem inOrder_leaves {a u v : Machine SourcePt} {s : StrandId} {x : St
       exact List.mem_append_left _ (List.mem_map.mpr ⟨g, List.mem_append_left _ hg, rfl⟩)
   · refine set (keep (fun z hz => (hm z hz).mono more) same) ?_
     refine (hst.mono more).above fr yid yframes rfl rfl ?_ chain_ (by rw [ypending]) (run_settled (ymode.trans run))
+      (by rw [← made])
     intro z hz
     obtain ⟨w, hw, eq⟩ := frames z hz
     exact ⟨homes z hz, eq ▸ mine w hw⟩
@@ -934,7 +945,7 @@ private theorem start_good (c : Started SiteCode) (entry : BeginsAny K (Code.ent
     GoodFor K (Machine.start c) := by
   refine ⟨fun st hst => ?_, fun t ht o ho => ?_, fun _ hw => by cases hw⟩
   · obtain rfl := List.mem_singleton.mp hst
-    refine ⟨fun act ha => ?_, homed_cons rfl (fun _ mem => by cases mem), ⟨entry _ _ rfl, True.intro⟩, True.intro⟩
+    refine ⟨fun act ha => ?_, homed_cons rfl (fun _ mem => by cases mem), ⟨entry _ _ rfl, True.intro⟩, True.intro, rfl⟩
     rw [show act = (Code.entryStart (P := SourcePt) c).act from List.mem_singleton.mp ha]
     exact runs_self _ _
   · obtain rfl : o = t := List.mem_singleton.mp ho
@@ -1006,7 +1017,7 @@ theorem goodFor {env : Env} {last : Machine SourcePt} (known : Keeps K c env las
     refine Leaves.good before_ step rfl (by intro no; cases no) was
       (.same (Machine.members_of_kept (produce_kept made)) ?_)
     have waits : Stands K a.originsRun { z with mode := .host k dest writes next (some v) } :=
-      ⟨stands.owned, stands.homed, stands.stack, mode⟩
+      ⟨stands.owned, stands.homed, stands.stack, mode, stands.straight⟩
     exact keep (set (keep was.stands strands) waits) same
   | strand s =>
     have by_ : stepBy c env a s = some n := step

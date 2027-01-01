@@ -1,4 +1,6 @@
 import Fixtures.Review2427Third
+import Fixtures.ReadingEdges
+import Whitefoot.ReadProgram.FormReading
 
 namespace Kernel.Review2427Fourth
 open ReadProgram ReadProgram.Fixtures ReadProgram.Probes Review2427 Review2427Again Review2427Third

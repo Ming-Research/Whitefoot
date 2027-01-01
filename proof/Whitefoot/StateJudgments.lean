@@ -359,6 +359,13 @@ def firstRefused (derives : State σ → Obligation → Bool) (asked : Obligatio
     List SiteFault :=
   ((os.find? fun o => !derives (asked o) o).map SiteFault.obligation).toList
 
+/-- As for firstRefused, report the original obligation at the first
+failure. Classify prefixes before the search loses their successors. -/
+def firstExitRefused (sig : EntrySig σ) (derives : State σ → Obligation → Bool)
+    (asked : Obligation → State σ) (os : List Obligation) : List SiteFault :=
+  ((ExitOccurrence.ofList os).find? fun o => !o.derived sig derives asked).toList.map
+    fun o => .obligation o.obligation
+
 -- spec REL-6 ec2356111529ce18
 /-- What the ends of the activations owe that is not derived there [REL-6]:
 each written postcondition the end selects, then each type invariant REL-3
@@ -380,7 +387,7 @@ def exitRejections (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
           let returned : CallInfo σ :=
             { callee := x.point.fn, contract := sig.contract, values := [], result := x.value,
               resultTy := d.resultTy, ctx := d.ctx, site := "" }
-          firstRefused derives (exitState sig st (st.canon x.value))
+          firstExitRefused sig derives (exitState sig st (st.canon x.value))
             (owedAtExit sig.contract x.info false number ++ invariantsOwedAtExit returned)
       | _, _, _ => [.unread "the contract of the function that ends"]
     refusedAt x.point faults

@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.StrandStacks
 public import Whitefoot.MemberView
+public import Whitefoot.DescribeProof.SiteRows
 
 /-!
 # The stack of a strand that ran the members of any site in order (part L8)
@@ -181,6 +182,34 @@ theorem linked_base : ∀ {below : List (Frame SourcePt)} {g : Frame SourcePt} {
     | iterate _ _ _ _ _ _ _ _ _ of _ => exact deeper of
     | finish _ _ _ _ _ reads _ => exact starts reads
 
+/-- A member inherits its base and its two name tables from a frame
+below all the siblings that were installed with it. -/
+structure Parent (w : MemberAt) (inside : Option MemberAt) (a : ActId) : Prop where
+  base : w.base = reaching inside a
+  outer : ∃ ns, w.outer = outerNames inside a ns
+  seen : ∃ ns, w.seen = seenNames inside a ns
+
+def Tracked (c : SiteCode) (f : Frame SourcePt) (below : List (Frame SourcePt)) : Prop :=
+  Linked c f below ∧ ∀ w, f.point.inside = some w →
+    ∃ g ∈ below, g.point.callAct? = none ∧ Parent w g.point.inside g.act
+
+theorem Tracked.links : ∀ {fs}, Stacked (Tracked c) fs → Stacked (Linked c) fs
+  | [], _ => trivial
+  | _ :: _, h => ⟨h.1.1, Tracked.links h.2⟩
+
+private theorem tracked_free {q : SourcePt} (none_ : q.memberOf = none) : BeginsAny (Tracked c) q := by
+  intro g below point
+  refine ⟨linked_free none_ g below point, fun w h => ?_⟩
+  rw [point] at h
+  cases called : q.callAct? <;> simp [SourcePt.memberOf, called, h] at none_
+
+private theorem tracked_on {f : Frame SourcePt} {callers : List (Frame SourcePt)} (h : Tracked c f callers)
+    {q : SourcePt} (same : q.memberOf = f.point.memberOf) (inside : q.inside = f.point.inside) :
+    ResumesOn (Tracked c) (f :: callers) q := by
+  intro f' callers' eq g act point
+  obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+  exact ⟨linked_on h.1 same _ _ rfl g act point, fun w hw => h.2 w (by rwa [point, inside] at hw)⟩
+
 /-! ## A launch -/
 
 private theorem bind_ok {α β : Type} {x : Except String α} {k : α → Except String β} {b : β}
@@ -223,13 +252,14 @@ theorem member_begins {prm : RowParams} {src : Source} {s : SourceSite} {f : Sou
 private theorem run_stack {s : SourceSite} (hs : s ∈ c.sites) (form : s.form = .run) {base : ActId}
     {x : Frame SourcePt} {callers : List (Frame SourcePt)}
     (leaves : ∀ p, s.positions.getLast? = some p → AfterMember c s.fn p base x)
-    (stack : Stacked (Linked c) (x :: callers))
+    (stack : Stacked (Tracked c) (x :: callers))
     {F : SPos → Except String (SourcePt × List (String × Held))}
     (each : ∀ p e, F p = .ok e → e.1.memberOf = some (s.fn, p, base) ∧ e.1.fn = s.fn ∧ e.1.pos = p ∧ e.1.phase = 0)
+    (parent : ∀ p e, F p = .ok e → ∀ w, e.1.inside = some w → x.point.callAct? = none ∧ Parent w x.point.inside x.act)
     (o : StrandId) :
     ∀ (ps before : List SPos) (es : List (SourcePt × List (String × Held))) (d : Nat),
       s.positions = before ++ ps → ps.mapM F = .ok es →
-      Stacked (Linked c) (ReplayEffects.orderedFrames o d es ++ x :: callers)
+      Stacked (Tracked c) (ReplayEffects.orderedFrames o d es ++ x :: callers)
   | [], _, es, _, _, ok => by
     rw [List.mapM_nil] at ok
     cases ok
@@ -240,8 +270,11 @@ private theorem run_stack {s : SourceSite} (hs : s ∈ c.sites) (form : s.form =
     obtain ⟨rest, more, ok⟩ := bind_ok ok
     cases ok
     obtain ⟨entry, args⟩ := e
-    refine ⟨fun fn q b some_ => ?_, run_stack hs form leaves stack each o ps (before ++ [p]) rest (d + 1)
+    refine ⟨⟨fun fn q b some_ => ?_, ?parent⟩, run_stack hs form leaves stack each parent o ps (before ++ [p]) rest (d + 1)
       (by simp [split_]) more⟩
+    case parent =>
+      intro w hw
+      exact ⟨x, List.mem_append_right _ List.mem_cons_self, parent p _ he w hw⟩
     have here := (each p _ he).1.symm.trans some_
     simp only [Option.some.injEq, Prod.mk.injEq] at here
     obtain ⟨rfl, rfl, rfl⟩ := here
@@ -261,15 +294,20 @@ private theorem run_stack {s : SourceSite} (hs : s ∈ c.sites) (form : s.form =
 
 /-- The iterations of a counted loop stand above the frame that reached it. -/
 private theorem loop_stack {fn : String} {p : SPos} {base : ActId} {x : Frame SourcePt}
-    {callers : List (Frame SourcePt)} (ends : AfterMember c fn p base x) (stack : Stacked (Linked c) (x :: callers))
+    {callers : List (Frame SourcePt)} (ends : AfterMember c fn p base x) (stack : Stacked (Tracked c) (x :: callers))
     {entry : SourcePt} (of : entry.memberOf = some (fn, p, base))
+    (parent : ∀ w, entry.inside = some w → x.point.callAct? = none ∧ Parent w x.point.inside x.act)
     (iterates : ∀ f : Frame SourcePt, f.point = entry → AfterMember c fn p base f) (o : StrandId) :
     ∀ (es : List (SourcePt × List (String × Held))) (d : Nat), (∀ e ∈ es, e.1 = entry) →
-      Stacked (Linked c) (ReplayEffects.orderedFrames o d es ++ x :: callers)
+      Stacked (Tracked c) (ReplayEffects.orderedFrames o d es ++ x :: callers)
   | [], _, _ => stack
   | (e, args) :: es, d, all => by
-    refine ⟨fun fn' p' base' some_ => ?_, loop_stack ends stack of iterates o es (d + 1)
+    refine ⟨⟨fun fn' p' base' some_ => ?_, ?parent⟩, loop_stack ends stack of parent iterates o es (d + 1)
       fun e he => all e (List.mem_cons_of_mem _ he)⟩
+    case parent =>
+      intro w hw
+      have h : e = entry := all _ List.mem_cons_self
+      exact ⟨x, List.mem_append_right _ List.mem_cons_self, parent w (h ▸ (show e.inside = some w from hw))⟩
     have here : e = entry := all _ List.mem_cons_self
     have some_ : e.memberOf = some (fn', p', base') := some_
     rw [here, of] at some_
@@ -282,13 +320,13 @@ private theorem loop_stack {fn : String} {p : SPos} {base : ActId} {x : Frame So
       exact ⟨_, _, rfl, iterates { point := e', act := (o ++ [d + 1], 0), origin := o ++ [d + 1] }
         (all _ (List.mem_cons_of_mem _ List.mem_cons_self))⟩
 
-/-- What a row that launches a site does to a stack `Linked` speaks of. -/
+/-- What a row that launches a site does to a stack `Tracked` speaks of. -/
 def LaunchKeeps (c : SiteCode) (f : Frame SourcePt) (ctl : Control SourcePt) : Prop :=
-  ∀ callers, Linked c f callers →
-    ctl.Leads (BeginsAny (Linked c)) (ResumesOn (Linked c) (f :: callers)) ∨
-      ∃ ms cells next, ctl = .overlap ms cells next ∧ ResumesOn (Linked c) (f :: callers) next ∧
-        ∀ d g, g.act = f.act → g.point = next → Stacked (Linked c) callers →
-          Stacked (Linked c) (ReplayEffects.orderedFrames f.origin d ms ++ g :: callers)
+  ∀ callers, Tracked c f callers →
+    ctl.Leads (BeginsAny (Tracked c)) (ResumesOn (Tracked c) (f :: callers)) ∨
+      ∃ ms cells next, ctl = .overlap ms cells next ∧ ResumesOn (Tracked c) (f :: callers) next ∧
+        ∀ d g, g.act = f.act → g.point = next → Stacked (Tracked c) callers →
+          Stacked (Tracked c) (ReplayEffects.orderedFrames f.origin d ms ++ g :: callers)
 
 private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.siteAt f.point = some s) :
     RowFinishes (LaunchKeeps c f) (siteRow c.base.params c.base.source s f.point f.act) := by
@@ -308,9 +346,14 @@ private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.sit
     intro q plain
     obtain ⟨inside, called⟩ := back_inside f.point.inside plain
     rw [memberOf_uncalled called, memberOf_uncalled uncalled, inside]
-  have onward : ∀ {callers : List (Frame SourcePt)} {g : Frame SourcePt} {q : SourcePt}, Linked c f callers →
-      g.act = f.act → g.point = backTo f.point.inside q → q.caller = none → Linked c g callers :=
-    fun {callers g q} linked act point plain => linked_on linked (back q plain) f callers rfl g act point
+  have onward : ∀ {callers : List (Frame SourcePt)} {g : Frame SourcePt} {q : SourcePt}, Tracked c f callers →
+      g.act = f.act → g.point = backTo f.point.inside q → q.caller = none → Tracked c g callers :=
+    fun {callers g q} linked act point plain => tracked_on linked (back q plain) (back_inside _ plain).1 f callers rfl g act point
+  have resumes : ∀ {g : Frame SourcePt} {q : SourcePt}, g.point = backTo f.point.inside q →
+      q.caller = none → g.point.inside = f.point.inside ∧ g.point.callAct? = none := by
+    intro g q point plain
+    rw [point]
+    exact back_inside _ plain
   have reads : ∀ {g : Frame SourcePt} {q : SourcePt}, g.act = f.act → g.point = backTo f.point.inside q →
       q.caller = none → g.readAct = reaching f.point.inside f.act ∧ g.point = backTo g.point.inside q := by
     intro g q act point plain
@@ -327,7 +370,7 @@ private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.sit
     split
     rotate_left
     · refine readRefs_finishes _ (fun refs => .finish _ fun callers linked => .inl ?_) _ _
-      refine linked_on linked ?_
+      refine tracked_on linked ?_ rfl
       rw [memberOf_uncalled uncalled]
       exact memberOf_uncalled (pt := { f.point with caller := some (.launch none refs f.point.inside) }) rfl
     split
@@ -340,12 +383,30 @@ private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.sit
     obtain ⟨a, follows, eq⟩ := Option.map_eq_some_iff.mp eq
     cases eq
     refine .finish _ fun callers linked =>
-      .inr ⟨ms, _, _, rfl, linked_on linked (back _ rfl), fun d g act point rest => ?_⟩
+      .inr ⟨ms, _, _, rfl, tracked_on linked (back _ rfl) (back_inside _ rfl).1, fun d g act point rest => ?_⟩
     obtain ⟨own, there⟩ := reads act point rfl
     refine run_stack hs form (base := reaching f.point.inside f.act)
       (F := siteMember c.base.params c.base.source s body f.point.inside f.act f.point.refs) (fun p' final' => ?_)
-      ⟨onward linked act point rfl, rest⟩ (fun _ _ => member_begins) f.origin
+      ⟨onward linked act point rfl, rest⟩ (fun _ _ => member_begins) ?parent f.origin
       s.positions [] ms d rfl ok
+    case parent =>
+      intro pos e ok w hw
+      have back := resumes point rfl
+      rw [act, back.1, back.2]
+      refine ⟨rfl, ?_⟩
+      unfold siteMember at ok
+      split at ok
+      · cases ok
+      split at ok
+      · cases ok
+      split at ok
+      · cases ok
+      split at ok
+      · cases ok; cases hw
+      · cases ok
+        simp only [next_inside, Option.some.injEq] at hw
+        subst w
+        exact ⟨rfl, ⟨_, rfl⟩, ⟨_, rfl⟩⟩
     obtain rfl : last = p' := Option.some.inj (final.symm.trans final')
     exact .leave s body target hs form rfl final fn follows own there
   · rename_i form
@@ -354,13 +415,18 @@ private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.sit
     · rename_i pi first _ lower upper refs inside info entered role
       have entered : enterWith body.body s.first 0 = some (first, _) := entered
       refine .finish _ fun callers linked =>
-        .inr ⟨_, _, _, rfl, linked_on linked (back _ rfl), fun d g act point rest => ?_⟩
+        .inr ⟨_, _, _, rfl, tracked_on linked (back _ rfl) (back_inside _ rfl).1, fun d g act point rest => ?_⟩
       obtain ⟨own, there⟩ := reads act point rfl
       refine loop_stack (fn := s.fn) (p := s.first ++ [0]) (base := reaching f.point.inside f.act)
         (.finish s hs form rfl rfl own there) ⟨onward linked act point rfl, rest⟩
         (memberOf_next (loopMember s.fn body f.point.inside f.act s.first pi (f.point.refs.map (·.1)))
           { fn := s.fn, pos := first.1, phase := first.2 })
-        (fun h at_ => ?_) f.origin _ d fun e he => ?_
+        (fun w hw => ?_) (fun h at_ => ?_) f.origin _ d fun e he => ?_
+      · rw [next_inside] at hw
+        cases hw
+        have back := resumes point rfl
+        rw [act, back.1, back.2]
+        exact ⟨rfl, rfl, ⟨_, rfl⟩, ⟨_, rfl⟩⟩
       · refine .iterate s body _ hs form rfl rfl fn entered ?_ ?_
         · rw [at_]
           exact memberOf_next _ _
@@ -389,19 +455,28 @@ private theorem member_leads {w : MemberAt} {own : ActId} {src : Control SourceP
 
 variable {ty : SourceTyping} {env : Env}
 
-/-- Away from a site a fresh function starts outside any member, and
-each continuation retains its frame's member identity and its full binding map. -/
-theorem nonSiteContinues {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReach}
+/-- A continuation retains the saved names as well as the identity of its member. -/
+def SameRole (q p : SourcePt) : Prop :=
+  q.memberOf = p.memberOf ∧ q.inside = p.inside
+
+theorem outside_of_free {p : SourcePt} (free : p.memberOf = none) : p.inside = none := by
+  unfold SourcePt.memberOf at free
+  split at free
+  · cases free
+  · cases h : p.inside with
+    | none => rfl
+    | some w => rw [h] at free; cases free
+
+theorem nonSiteContinuations {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReach}
     {before store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
     (texts : ReaderTexts b.code.base.params b.code.base.source)
     (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
     (good : b.code.Good f.point) (site : b.code.siteAt f.point = none)
     (row : execRow r (Code.rowAt b f.point f.act) before [] = .ok store events ctl)
-    (settled : ctl.Settled b.code.Good)
-    {F : SourcePt → Prop} (same : ∀ q : SourcePt, q.memberOf = f.point.memberOf →
-      q.inside = f.point.inside → F q) :
-    ctl.Leads (fun p => p.memberOf = none) F := by
+    (settled : ctl.Settled b.code.Good) (G : SourcePt → Prop)
+    (keep : ∀ q : SourcePt, q.memberOf = f.point.memberOf → q.inside = f.point.inside → G q) :
+    ctl.Leads (fun p => p.memberOf = none) G := by
   have straight : ctl.Straight := by
     rcases b.code.rowAt_straight f.point f.act with straight | ⟨_, launched, _⟩
     · exact own_execRow_finishes r straight row
@@ -416,21 +491,19 @@ theorem nonSiteContinues {b : Started SiteCode} {f : Frame SourcePt} {r : Strand
     have ends := (plainRow_ends texts role (fun _ _ _ fn info rows =>
       rows_stand accepts texts once (good_steady good role) fn info rows) f.act).exec row
     exact leads_of_settled ends straight (fun _ h => memberOf_bare h)
-      fun q h => same q ((memberOf_bare h).trans (memberOf_plain role).symm) (by
-        rcases h with bare | ⟨_, _, bare, _⟩ <;> simp [SourcePt.inside, bare, role])
+      fun q h => keep q ((memberOf_bare h).trans (memberOf_plain role).symm) (by
+        rcases h with plain | ⟨_, _, plain, _⟩ <;> simp [SourcePt.inside, role, plain])
   | some caller =>
     cases caller with
     | call a =>
       have called : f.point.callAct? = some a := by simp only [SourcePt.callAct?, role]
       rcases call_row accepts texts once good role row with rfl | ⟨entry, args, g, rfl, plain, _⟩
       · exact True.intro
-      · refine ⟨memberOf_plain plain, ?_⟩
+      · refine ⟨memberOf_plain plain, keep _ ?_ (by simp [SourcePt.inside, role, memberReturn])⟩
         have here : f.point.memberOf = some (f.point.fn, f.point.pos, a) := by
           simp only [SourcePt.memberOf, called]
-        apply same
-        · rw [here]
-          rfl
-        · simp [SourcePt.inside, role, memberReturn]
+        rw [here]
+        rfl
     | member w =>
       have placed := good.placed
       unfold SiteCode.Placed at placed
@@ -460,8 +533,7 @@ theorem nonSiteContinues {b : Started SiteCode} {f : Frame SourcePt} {r : Strand
               (good_stands (pt := f.point) accepts texts once good (.inr ⟨⟨w, role⟩, on⟩) fn pi s found info rows)) f.act)).exec row
         subst eq
         exact member_leads from_ settled straight fun q =>
-          same _ ((memberOf_next w q).trans here.symm)
-            ((next_inside w q).trans (by simp [SourcePt.inside, role]))
+          keep _ ((memberOf_next w q).trans here.symm) (by rw [next_inside]; simp [SourcePt.inside, role])
     | launch _ _ _ =>
       unfold SiteCode.Good at good
       simp only [role] at good
@@ -478,20 +550,20 @@ theorem nonSiteRoles {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReac
     (good : b.code.Good f.point) (site : b.code.siteAt f.point = none)
     (row : execRow r (Code.rowAt b f.point f.act) before [] = .ok store events ctl)
     (settled : ctl.Settled b.code.Good) :
-    ctl.Leads (fun p => p.memberOf = none) (fun p => p.memberOf = f.point.memberOf) := by
-  exact nonSiteContinues (b := b) (f := f) accepts texts once good site row settled (fun _ h _ => h)
+    ctl.Leads (fun p => p.memberOf = none) (fun p => SameRole p f.point) :=
+  nonSiteContinuations (b := b) (f := f) accepts texts once good site row settled _ fun _ same inside => ⟨same, inside⟩
 
-/-- The rows an execution of an accepted source's code runs keep `Linked`. -/
-theorem linked_keeps {b : Started SiteCode} {last : Machine SourcePt}
+/-- The rows an execution of an accepted source's code runs keep `Tracked`. -/
+theorem tracked_keeps {b : Started SiteCode} {last : Machine SourcePt}
     (accepts : sourceRejections b.code.base.params b.code.base.source ty = []) (formed : SitesFormed b.code)
     (texts : ReaderTexts b.code.base.params b.code.base.source)
     (once : ty.SettlesAsRows b.code.base.params b.code.base.source) :
-    Keeps (Linked b.code) b env last where
+    Keeps (Tracked b.code) b env last where
   same := by
-    intro g g' below _ point h fn p base some_
-    rw [point] at some_
-    exact h fn p base some_
-  entry := linked_free (memberOf_plain b.code.entry_caller)
+    intro g g' below _ point h
+    unfold Tracked Linked at *
+    rwa [point]
+  entry := tracked_free (memberOf_plain b.code.entry_caller)
   rows := by
     intro m s st f callers store events ctl _ running fr home linked row
     have settle := siteCode_rowsSettle (c := b) accepts formed (sitesFollow_of_formed formed) texts once
@@ -509,15 +581,13 @@ theorem linked_keeps {b : Started SiteCode} {last : Machine SourcePt}
       exact own_execRow_finishes st.reach (launch_keeps site) row callers linked
     | none =>
       have settled := (settle.rows f.point f.act good).exec row
-      have roles := nonSiteRoles (b := b) (f := f) accepts texts once good site row settled
+      have roles := nonSiteContinuations (b := b) (f := f) accepts texts once good site row settled
+        (ResumesOn (Tracked b.code) (f :: callers)) (fun _ same inside => tracked_on linked same inside)
       refine .inl ?_
       cases ctl <;> first
-        | exact linked_on linked roles
-        | exact linked_free roles
-        | exact ⟨linked_free roles.1, linked_on linked roles.2⟩
-        | exact ⟨roles.1, linked_on linked roles.2⟩
-        | exact True.intro
-        | exact roles.elim
+        | exact roles
+        | exact tracked_free roles
+        | exact ⟨tracked_free roles.1, roles.2⟩
 
 end MemberStacks
 
@@ -560,11 +630,12 @@ theorem memberFrames_reached {ty : SourceTyping} {env : Env} {m : Machine Source
     (texts : ReaderTexts b.code.base.params b.code.base.source)
     (once : ty.SettlesAsRows b.code.base.params b.code.base.source) (reach : Reaches b env (Machine.start b) m)
     (none_ : NoneTaken m) : MemberFrames b.code m := by
-  have good := goodFor (linked_keeps accepts formed texts once) reach (.refl _) none_
-  refine ⟨good.siteFrames fun _ => linked_callers, fun st hst above g below eq fn p base some_ => ?_,
+  have good := goodFor (tracked_keeps accepts formed texts once) reach (.refl _) none_
+  refine ⟨good.siteFrames fun _ h => linked_callers (Tracked.links h), fun st hst above g below eq fn p base some_ => ?_,
     fun st hst above g below eq fn p base some_ => ?_⟩
   all_goals
-    have stack : Stacked (Linked b.code) (g :: below) := (good.stands st hst).stack.suffix ⟨above, eq.symm⟩
+    have stack : Stacked (Linked b.code) (g :: below) :=
+      Tracked.links ((good.stands st hst).stack.suffix ⟨above, eq.symm⟩)
   · exact linked_base stack some_
   · exact stack.1 fn p base some_
 

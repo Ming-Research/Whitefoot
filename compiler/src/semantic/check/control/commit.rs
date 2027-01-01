@@ -426,12 +426,12 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let value = matches!(named.holder, CheckedReferenceHolder::Offsets(_));
         let event = InvalidationEvent::TargetTaken;
-        let repair = if value { REBIND_BEFORE_REUSE } else { event.repair() };
-        let binder = self
-            .types
-            .declarations
-            .tree
-            .source_spelling(named.node)?;
+        let repair = if value {
+            REBIND_BEFORE_REUSE
+        } else {
+            event.repair()
+        };
+        let binder = self.types.declarations.tree.source_spelling(named.node)?;
         if met.iter().any(|meeting| !meeting.admitted()) {
             let (rule, kind) = if value {
                 (
@@ -547,16 +547,22 @@ impl<'unit> Checker<'_, 'unit> {
         // [SET-1] evaluates the right-hand side first, under ordinary
         // ownership. [OP-12] alone recognizes its direct call's first target
         // actual as an atomic read-out rather than a root-killing consume.
-        let (value, atomic_read_out) =
-            self.check_commit_value(context, target_node, value_node, bindings, scope.loops.len())?;
+        let (value, atomic_read_out) = self.check_commit_value(
+            context,
+            target_node,
+            value_node,
+            bindings,
+            scope.loops.len(),
+        )?;
         // A complete binding dead where the target is evaluated is
         // reinitialized; an [OP-12] read-out is the update's own transfer, and
         // its commit writes the place it read [PAR-2].
         let revives = !atomic_read_out
-            && self
-                .types
-                .declarations
-                .commit_revives_binding(check_context, target_node, bindings)?;
+            && self.types.declarations.commit_revives_binding(
+                check_context,
+                target_node,
+                bindings,
+            )?;
 
         // [SET-1] target evaluation then resolves the target in the state the
         // right-hand side left, without reading or consuming the value stored
@@ -702,8 +708,9 @@ impl<'unit> Checker<'_, 'unit> {
             Some(_) => {
                 let mut entry = bindings.clone();
                 let noted = self.body.call_value_captures.clone();
-                let mutation =
-                    self.check_set_target(context, target_node, &mut entry, loop_depth).ok();
+                let mutation = self
+                    .check_set_target(context, target_node, &mut entry, loop_depth)
+                    .ok();
                 // The probe reads the offsets' entry values; whether a capture
                 // holds a parameter's call value is noted by target evaluation.
                 self.body.call_value_captures = noted;
@@ -881,12 +888,11 @@ impl<'unit> Checker<'_, 'unit> {
             .get_mut(&declaration)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?
             .reference = Some(reference);
-        self.types
-            .supersede_reference_offsets(
-                bindings,
-                &self.types.places.one(&ResolvedPlace::binding(binding)),
-                true,
-            );
+        self.types.supersede_reference_offsets(
+            bindings,
+            &self.types.places.one(&ResolvedPlace::binding(binding)),
+            true,
+        );
         let reference = bindings
             .get(&declaration)
             .and_then(|local| local.reference.as_ref())

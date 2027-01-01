@@ -462,28 +462,36 @@ fn an_empty_batch_is_the_end_of_the_enumeration() {
 /// A record no correct facility produces ends the walk at the
 /// trusted-computing-base defect arm rather than producing a source-visible
 /// outcome (private native record invariant).
+fn malformed_record_ends_the_walk(defect: RecordDefect) {
+    let entries = [
+        ScriptedEntry::regular(b'a', 5),
+        ScriptedEntry::malformed(b'b', 6, defect),
+    ];
+    let output = published_records(&entries);
+    assert!(
+        !output.status.success(),
+        "{defect:?} must not produce a successful enumeration"
+    );
+    assert_eq!(
+        output.status.code(),
+        None,
+        "{defect:?} must reach the defect arm's abort rather than a status"
+    );
+}
+
 #[test]
-fn a_record_that_contradicts_its_family_layout_ends_the_walk() {
-    for defect in [
-        RecordDefect::ZeroExtent,
-        RecordDefect::ExtentBeyondBatch,
-        RecordDefect::NameBeyondExtent,
-    ] {
-        let entries = [
-            ScriptedEntry::regular(b'a', 5),
-            ScriptedEntry::malformed(b'b', 6, defect),
-        ];
-        let output = published_records(&entries);
-        assert!(
-            !output.status.success(),
-            "{defect:?} must not produce a successful enumeration"
-        );
-        assert_eq!(
-            output.status.code(),
-            None,
-            "{defect:?} must reach the defect arm's abort rather than a status"
-        );
-    }
+fn a_zero_record_extent_ends_the_walk() {
+    malformed_record_ends_the_walk(RecordDefect::ZeroExtent);
+}
+
+#[test]
+fn a_record_extent_beyond_the_batch_ends_the_walk() {
+    malformed_record_ends_the_walk(RecordDefect::ExtentBeyondBatch);
+}
+
+#[test]
+fn a_record_name_beyond_the_extent_ends_the_walk() {
+    malformed_record_ends_the_walk(RecordDefect::NameBeyondExtent);
 }
 
 /// `.` and `..` never reach source, while a name that only begins with dots
@@ -493,7 +501,10 @@ fn a_record_that_contradicts_its_family_layout_ends_the_walk() {
 fn the_self_and_parent_entries_are_left_out() {
     let dots = ScriptedEntry::kinded(b'.', 1, 4);
     let parent = ScriptedEntry::kinded(b'.', 2, 4);
-    let kept = [ScriptedEntry::regular(b'a', 3), ScriptedEntry::regular(b'.', 3)];
+    let kept = [
+        ScriptedEntry::regular(b'a', 3),
+        ScriptedEntry::regular(b'.', 3),
+    ];
     let output = published_records(&[dots, kept[0], parent, kept[1]]);
     assert!(
         output.status.success(),
@@ -512,7 +523,7 @@ fn the_self_and_parent_entries_are_left_out() {
 /// not read again fails here.
 #[test]
 fn a_batch_of_only_self_and_parent_entries_asks_the_host_again() {
-    let only_dots = [ScriptedEntry::kinded(b'.', 1, 4), ScriptedEntry::kinded(b'.', 2, 4)];
+    let only_dots = only_self_and_parent();
     let next = [ScriptedEntry::regular(b'z', 4)];
     let output = published_batches(&[&only_dots, &next]);
     assert!(
@@ -522,8 +533,18 @@ fn a_batch_of_only_self_and_parent_entries_asks_the_host_again() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(output.stdout, expected_records(&next));
+}
 
-    let ended = published_batches(&[&only_dots]);
+fn only_self_and_parent() -> [ScriptedEntry; 2] {
+    [
+        ScriptedEntry::kinded(b'.', 1, 4),
+        ScriptedEntry::kinded(b'.', 2, 4),
+    ]
+}
+
+#[test]
+fn a_batch_of_only_self_and_parent_entries_reaches_end_when_there_is_no_next_batch() {
+    let ended = published_batches(&[&only_self_and_parent()]);
     assert_eq!(
         ended.status.code(),
         Some(3),

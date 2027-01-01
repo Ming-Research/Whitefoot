@@ -14,10 +14,9 @@ use std::rc::Rc;
 use super::super::goal::{GoalExpression, GoalProjection};
 use super::super::model::{
     BindingId, CheckedArgumentWindow, CheckedCallAccess, CheckedCallSeparation,
-    CheckedCallSeparationPositions, CheckedCallStep,
-    CheckedPreservation, CheckedReferenceEvent, CheckedReferenceHolder,
-    CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
-    CheckedSeparationOccasion, EventNames, NamedBinding,
+    CheckedCallSeparationPositions, CheckedCallStep, CheckedPreservation, CheckedReferenceEvent,
+    CheckedReferenceHolder, CheckedReferencePreservationUse, CheckedSeparation,
+    CheckedSeparationJudgment, CheckedSeparationOccasion, EventNames, NamedBinding,
 };
 use super::super::place_graph::Side;
 use super::super::places::compare::{
@@ -359,7 +358,10 @@ impl Checker<'_, '_> {
                             question.right_spelling.clone(),
                         ))
                         .or_default();
-                    if let Some(at) = same.iter().find(|at| questions.get(**at) == Some(&question)) {
+                    if let Some(at) = same
+                        .iter()
+                        .find(|at| questions.get(**at) == Some(&question))
+                    {
                         if let Some(belongs) = belongs.get_mut(*at)
                             && !belongs.contains(&number)
                         {
@@ -480,7 +482,10 @@ impl TypeContext<'_> {
                         site: preservation.site.clone(),
                         reference_use: Some(CheckedReferencePreservationUse {
                             site: used.clone(),
-                            value: matches!(preservation.holder, CheckedReferenceHolder::Offsets(_)),
+                            value: matches!(
+                                preservation.holder,
+                                CheckedReferenceHolder::Offsets(_)
+                            ),
                             binder: binder.clone(),
                             event,
                             repair: preservation.repair,
@@ -590,8 +595,8 @@ impl TypeContext<'_> {
                         // A write of an index's source supersedes it in every
                         // reference [REF-1], so two that still read one source
                         // hold one value here.
-                        let same = handed.root == window.root
-                            && handed.same_storage_while(&window, true);
+                        let same =
+                            handed.root == window.root && handed.same_storage_while(&window, true);
                         let argument_window = same
                             .then(|| argument_window(&preservation.happened))
                             .flatten();

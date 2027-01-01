@@ -7,7 +7,7 @@ public import Whitefoot.DescribeProof.Expressions.OperandTrees
 public import Whitefoot.DescribeProof.Forms.Simple
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.DescribeProof.Expressions.MovedTarget
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 
 /-!
 # A row that evaluates a call's arguments first (part L8, #2154)
@@ -183,6 +183,7 @@ structure Done (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior 
 at one: for a reason of an operation's only where the edge has an undefined
 site there. -/
 theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
+    (ordinary : (R.code src).preparationNames f.point = none)
     (is : K = rowWalking h tries ready found plain writes True)
     (given : OperandPremises env start received m prior s f K fn rd q written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {as : List (String × Tree)}
@@ -217,7 +218,7 @@ theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
       (prior := prior) h.validity).valid
   have stands : RowAt R src m s f strand True
       (withArgs (R.params src) (R.source src) f.readAct rd.names fuel as fin) [] st0 (R.reading src m prior s f) := by
-    refine ⟨⟨m.store, ?_, FormsProof.keepsComplete_refl _, fun _ => rfl⟩, valid.validWith⟩
+    refine ⟨⟨m.store, ?_, FormsProof.keepsComplete_refl _, fun _ => rfl⟩, valid.validWith, ordinary⟩
     rw [row]
     exact .entry
   have walked := arguments_evaluated given atoms (fuel := fuel) (later := []) (k := fin) made typed origins on placed stands present
@@ -239,7 +240,7 @@ theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
     have place := FormsProof.places_stay taken rootless some_
     refine FormsProof.does_walk walk (fun t' events x' eq => ?_) fun _ eq => by cases eq
     cases eq
-    exact rest b out own x ⟨along.step taken fun _ => place, walk, left.2 valid, entry, took, place, value⟩
+    exact rest b out own x ⟨along.step taken fun _ => place, walk, left.2.1 valid, entry, took, place, value⟩
 
 /-! ## A row that ends right after its arguments -/
 

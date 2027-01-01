@@ -46,7 +46,7 @@ def GoodAt (R : Reader) (src : SourceProgram) (r : String) (pj : Option String) 
 theorem edge_good (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
     (outer : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     (parts : PartsOnly cs) (hold : (est.applyAll eacts).has old = true)
-    (here : p = q ∨ InLoop q p) (within : InLoop q y)
+    (here : p = q ∨ InBody R src q p) (within : InBody R src q y)
     (step : SymStep (R.symbolic src) (R.derives src) p a before y b after) (run : R.Run src y b after)
     (good : GoodAt R src r pj cs old plain p a before) {ms : List (Machine SourcePt)}
     (nested : Nested R src s act q (GoodAt R src r pj cs old plain) ms p a before) :

@@ -23,29 +23,30 @@ use crate::{
 use super::super::constant_conversion::integer_value;
 use super::super::goal::{GoalOperation, widening_integer_conversion};
 use super::super::kernel::certificate::written::{TypeInvariantName, WrittenCertificate};
-use super::super::kernel::sources::contracts::{ClauseKind, Contract};
-use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
-    CallForm, DomainSide, Env, FormationFailure, Formed, Literal, Name,
-    Arguments, Oversized, Parts, Read, ReadWhole, Refusal, Root, Selected, SelectedRow, Site, StepForm, Sum, Unanswered, Untyped,
-    Version, WrittenComparison, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
+    Arguments, CallForm, DomainSide, Env, FormationFailure, Formed, Literal, Name, Oversized,
+    Parts, Read, ReadWhole, Refusal, Root, Selected, SelectedRow, Site, StepForm, Sum, Unanswered,
+    Untyped, Version, WrittenComparison, WrittenText, form_atoms, form_with_text, value_failure,
+    written_comparison,
 };
+use super::super::kernel::sources::contracts::{ClauseKind, Contract};
+use super::super::kernel::state::truth_tag;
+use super::super::model::{
+    CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass, CheckedMeasure, CheckedMode,
+    CheckedNominalKind, CheckedNumericType, CheckedType, CheckedValue, ConstOperation, FloatType,
+    IntegerType, MeasureCell, NominalId, WindowShape,
+};
+use super::super::postcondition::{CheckedPostconditionSelector, PayloadRoute};
 use super::super::{
     RelationPlace, SemanticCompilerFailure, SemanticIssueKind, SemanticLocation, SemanticRule,
-};
-use super::super::model::{
-    CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
-    CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedNumericType, CheckedType, CheckedValue,
-    ConstOperation, FloatType, IntegerType, MeasureCell, NominalId, WindowShape,
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
 use super::generics::{GenericParameter, GenericSubstitution};
 use super::repairs::writer_references;
-use super::super::postcondition::{CheckedPostconditionSelector, PayloadRoute};
 use super::{
-    CheckContext, CheckStop, Checker, DeclarationInventory, FunctionContext, FunctionSignature, LocalBinding,
-    PreludeType, TypeContext,
+    CheckContext, CheckStop, Checker, DeclarationInventory, FunctionContext, FunctionSignature,
+    LocalBinding, PreludeType, TypeContext,
 };
 
 /// A root or a selection a relation writes, which rules outside the relation
@@ -53,12 +54,21 @@ use super::{
 #[derive(Clone, Debug)]
 enum Met {
     /// A binding the place `place` starts at [OWN-17].
-    Root { place: NodeId, declaration: DeclarationId },
+    Root {
+        place: NodeId,
+        declaration: DeclarationId,
+    },
     /// The referent of the last root [REF-2].
     Referent,
     /// A field the suffix `suffix` selects, a variant's where `variant` gives
     /// its position [MOD-5].
-    Field { suffix: NodeId, nominal: NominalId, variant: Option<usize>, field: usize, name: String },
+    Field {
+        suffix: NodeId,
+        nominal: NominalId,
+        variant: Option<usize>,
+        field: usize,
+        name: String,
+    },
 }
 
 /// Whether an application of `row` is a value for every operand: an exact row
@@ -139,7 +149,14 @@ impl RelationSite<'_> {
         match (self.site, self.binder) {
             (
                 Site::TypeInvariant,
-                Some((_, Selected::Value(CheckedType::Nominal(nominal)) | Selected::Holder { ty: CheckedType::Nominal(nominal), .. })),
+                Some((
+                    _,
+                    Selected::Value(CheckedType::Nominal(nominal))
+                    | Selected::Holder {
+                        ty: CheckedType::Nominal(nominal),
+                        ..
+                    },
+                )),
             ) => Some(nominal),
             _ => None,
         }
@@ -149,13 +166,22 @@ impl RelationSite<'_> {
 /// The template of the struct or enum `nominal` is an instance of, by its
 /// index, and the instance's arguments; `None` for a nominal the compiler
 /// owns.
-fn nominal_instance<'t>(types: &'t TypeContext<'_>, nominal: NominalId) -> Option<&'t (usize, GenericSubstitution)> {
-    types.source_nominal_instances.get(nominal.0 as usize)?.as_ref()
+fn nominal_instance<'t>(
+    types: &'t TypeContext<'_>,
+    nominal: NominalId,
+) -> Option<&'t (usize, GenericSubstitution)> {
+    types
+        .source_nominal_instances
+        .get(nominal.0 as usize)?
+        .as_ref()
 }
 
 /// The arguments of the instance `site` forms its relation at: the
 /// function's, or those of the struct whose invariant it is.
-fn substitution<'t>(types: &'t TypeContext<'_>, site: &RelationSite<'t>) -> Option<&'t GenericSubstitution> {
+fn substitution<'t>(
+    types: &'t TypeContext<'_>,
+    site: &RelationSite<'t>,
+) -> Option<&'t GenericSubstitution> {
     match site.function {
         Some(function) => Some(&function.substitution),
         None => nominal_instance(types, site.declaring()?).map(|(_, substitution)| substitution),
@@ -174,24 +200,39 @@ impl Checker<'_, '_> {
     ) -> Result<Relation, CheckStop> {
         let met = RefCell::default();
         let mut text = WrittenText::default();
-        let formed = form_with_text(node, &Environment { types: &*self.types, site: &site, met: Some(&met) }, &mut text);
-        let inactive = matches!(formed, Err(FormationFailure::Refused { .. })) && !self.at_symbolic_instance(&site);
+        let formed = form_with_text(
+            node,
+            &Environment {
+                types: &*self.types,
+                site: &site,
+                met: Some(&met),
+            },
+            &mut text,
+        );
+        let inactive = matches!(formed, Err(FormationFailure::Refused { .. }))
+            && !self.at_symbolic_instance(&site);
         let recorded = self.keep_contract(&site, node, selector, (&formed, inactive), &text)?;
         #[cfg(test)]
-        super::super::kernel::relation::recording::record(super::super::kernel::relation::recording::FormationRecord {
-            site: site.site,
-            spelling: relation_spelling(&self.types.declarations.tree, node),
-            node: self.types.declarations.tree.path(node).ok().cloned(),
-            new: formed.clone(),
-            type_bound: text.type_bound,
-        });
+        super::super::kernel::relation::recording::record(
+            super::super::kernel::relation::recording::FormationRecord {
+                site: site.site,
+                spelling: relation_spelling(&self.types.declarations.tree, node),
+                node: self.types.declarations.tree.path(node).ok().cloned(),
+                new: formed.clone(),
+                type_bound: text.type_bound,
+            },
+        );
         if inactive {
             return Ok(Relation::Inactive);
         }
         if let Err(failure) = formed {
             return Err(self.formation_stop(&site, &failure, text.oversized));
         }
-        let judged = Judged { check_context: site.check_context, bindings: site.bindings, node };
+        let judged = Judged {
+            check_context: site.check_context,
+            bindings: site.bindings,
+            node,
+        };
         self.judge_reads(judged, &met.into_inner())?;
         Ok(Relation::Stated { recorded })
     }
@@ -200,22 +241,36 @@ impl Checker<'_, '_> {
     /// the comparison, or the values a named step writes [PRF-1, PRF-2]. The
     /// certificate's own judgment rejects a premise that does not form, after
     /// the rules defined before it.
-    pub(super) fn judge_premise_reads(&mut self, site: RelationSite<'_>, premise: NodeId) -> Result<(), CheckStop> {
+    pub(super) fn judge_premise_reads(
+        &mut self,
+        site: RelationSite<'_>,
+        premise: NodeId,
+    ) -> Result<(), CheckStop> {
         let met = RefCell::default();
         let tree = &self.types.declarations.tree;
-        let environment = Environment { types: &*self.types, site: &site, met: Some(&met) };
+        let environment = Environment {
+            types: &*self.types,
+            site: &site,
+            met: Some(&met),
+        };
         let formed = match tree.first_child_with(premise, Production::AtomList)? {
-            Some(list) => form_atoms(&tree.children_with(list, Production::Atom)?, &environment).map(|_| ()),
+            Some(list) => {
+                form_atoms(&tree.children_with(list, Production::Atom)?, &environment).map(|_| ())
+            }
             None => form_with_text(premise, &environment, &mut WrittenText::default()).map(|_| ()),
         };
         match formed {
             Ok(()) => {
-                let judged = Judged { check_context: site.check_context, bindings: site.bindings, node: premise };
+                let judged = Judged {
+                    check_context: site.check_context,
+                    bindings: site.bindings,
+                    node: premise,
+                };
                 self.judge_reads(judged, &met.into_inner())
             }
-            Err(failure @ (FormationFailure::Stepless { .. } | FormationFailure::Preceded { .. })) => {
-                Err(self.formation_stop(&site, &failure, None))
-            }
+            Err(
+                failure @ (FormationFailure::Stepless { .. } | FormationFailure::Preceded { .. }),
+            ) => Err(self.formation_stop(&site, &failure, None)),
             Err(_) => Ok(()),
         }
     }
@@ -233,18 +288,28 @@ impl Checker<'_, '_> {
     ) -> Result<(), CheckStop> {
         let mut failures = Vec::new();
         for site in [Site::Requires, Site::Ensures] {
-            let (failure, met) = self.value_failure_in(definition_site(context, bindings, site), expression);
+            let (failure, met) =
+                self.value_failure_in(definition_site(context, bindings, site), expression);
             let Some(failure) = failure else {
-                let judged = Judged { check_context: context.check_context, bindings: Some(bindings), node: expression };
+                let judged = Judged {
+                    check_context: context.check_context,
+                    bindings: Some(bindings),
+                    node: expression,
+                };
                 return self.judge_reads(judged, &met);
             };
             failures.push(failure);
         }
         // A read at entry is refused in a requirement for the entry former, so
         // what else it lacks shows in a postcondition.
-        let refused = |failure: &&FormationFailure| matches!(failure, FormationFailure::Refused { .. });
+        let refused =
+            |failure: &&FormationFailure| matches!(failure, FormationFailure::Refused { .. });
         let site = definition_site(context, bindings, Site::Requires);
-        let Some(failure) = failures.iter().find(|failure| !refused(failure)).or(failures.first()) else {
+        let Some(failure) = failures
+            .iter()
+            .find(|failure| !refused(failure))
+            .or(failures.first())
+        else {
             return Ok(());
         };
         let deferred = match failure {
@@ -255,7 +320,11 @@ impl Checker<'_, '_> {
             }
             _ => false,
         };
-        if deferred { Ok(()) } else { Err(self.formation_stop(&site, failure, None)) }
+        if deferred {
+            Ok(())
+        } else {
+            Err(self.formation_stop(&site, failure, None))
+        }
     }
 
     /// Judges what the relation or definition at `judged.node` reads by the
@@ -272,7 +341,10 @@ impl Checker<'_, '_> {
                     if !self.types.declarations.below(judged.node, *place)? {
                         continue;
                     }
-                    let Some(local) = judged.bindings.and_then(|bindings| bindings.get(declaration)) else {
+                    let Some(local) = judged
+                        .bindings
+                        .and_then(|bindings| bindings.get(declaration))
+                    else {
                         continue;
                     };
                     self.types.declarations.require_live(local, *place)?;
@@ -291,19 +363,36 @@ impl Checker<'_, '_> {
     }
 
     fn judge_access(&self, judged: Judged<'_>, read: &Met) -> Result<(), CheckStop> {
-        let Met::Field { suffix, nominal, variant, field, name } = read else {
+        let Met::Field {
+            suffix,
+            nominal,
+            variant,
+            field,
+            name,
+        } = read
+        else {
             return Ok(());
         };
         if !self.types.declarations.below(judged.node, *suffix)? {
             return Ok(());
         }
-        self.types
-            .reject_inaccessible_field(judged.check_context, *nominal, *variant, *field, name, *suffix)
+        self.types.reject_inaccessible_field(
+            judged.check_context,
+            *nominal,
+            *variant,
+            *field,
+            name,
+            *suffix,
+        )
     }
 
     /// Keeps the certificate written after a local invariant of `function`
     /// in the unit's contract table [PRF-1].
-    pub(super) fn keep_certificate(&self, function: crate::semantic::model::FunctionId, certificate: WrittenCertificate) {
+    pub(super) fn keep_certificate(
+        &self,
+        function: crate::semantic::model::FunctionId,
+        certificate: WrittenCertificate,
+    ) {
         #[cfg(test)]
         super::super::kernel::certificate::recording::record_certificate(certificate.clone());
         self.types
@@ -346,7 +435,11 @@ impl Checker<'_, '_> {
             Some(selector) => &selector.block,
             None => tree.path(node)?,
         };
-        let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut contracts = self
+            .types
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if inactive && let Some(function) = site.function {
             contracts.add_inactive(function.id, key.clone());
             return Ok(false);
@@ -354,9 +447,13 @@ impl Checker<'_, '_> {
         let range = self.is_range(node);
         let contract = Contract {
             node: key.clone(),
-            route: selector.and_then(|selector| selector.route).map(|route| route.tag),
+            route: selector
+                .and_then(|selector| selector.route)
+                .map(|route| route.tag),
             ordinal: selector.map_or(0, |selector| selector.ordinal),
-            result_list: site.function.is_some_and(|function| function.result_list.is_some()),
+            result_list: site
+                .function
+                .is_some_and(|function| function.result_list.is_some()),
             spelling: relation_spelling(tree, node),
             range,
             inactive,
@@ -407,14 +504,26 @@ impl Checker<'_, '_> {
     /// there is no rejection.
     pub(super) fn at_symbolic_instance(&self, site: &RelationSite<'_>) -> bool {
         let types = &*self.types;
-        let symbolic = |ty: CheckedType| matches!(ty, CheckedType::Generic(_) | CheckedType::GenericInt(_) | CheckedType::GenericFloat(_));
+        let symbolic = |ty: CheckedType| {
+            matches!(
+                ty,
+                CheckedType::Generic(_) | CheckedType::GenericInt(_) | CheckedType::GenericFloat(_)
+            )
+        };
         // A function parameter has no template of its own: its instance is its
         // interface's, whose every type argument its substitution binds.
-        if let Some(formal) = site.function.filter(|function| function.formal_parameter.is_some()) {
-            return formal.substitution.bindings().iter().all(|(_, argument)| match argument {
-                super::generics::GenericArgument::Type(ty) => symbolic(*ty),
-                _ => true,
-            });
+        if let Some(formal) = site
+            .function
+            .filter(|function| function.formal_parameter.is_some())
+        {
+            return formal
+                .substitution
+                .bindings()
+                .iter()
+                .all(|(_, argument)| match argument {
+                    super::generics::GenericArgument::Type(ty) => symbolic(*ty),
+                    _ => true,
+                });
         }
         let parameters = match (site.function, site.declaring()) {
             (Some(function), _) => types
@@ -431,7 +540,9 @@ impl Checker<'_, '_> {
             return true;
         };
         parameters.iter().all(|parameter| match parameter {
-            GenericParameter::Type { declaration, .. } => substitution.type_argument(*declaration).is_none_or(symbolic),
+            GenericParameter::Type { declaration, .. } => substitution
+                .type_argument(*declaration)
+                .is_none_or(symbolic),
             GenericParameter::Const { .. } | GenericParameter::Function { .. } => true,
         })
     }
@@ -440,7 +551,12 @@ impl Checker<'_, '_> {
     /// says is not formed: the rule the specification defines first of those
     /// that reject the smallest node whose condition fails [DIAG-4], which is
     /// [REL-5] where no earlier one does.
-    fn formation_stop(&self, site: &RelationSite<'_>, failure: &FormationFailure, oversized: Option<Oversized>) -> CheckStop {
+    fn formation_stop(
+        &self,
+        site: &RelationSite<'_>,
+        failure: &FormationFailure,
+        oversized: Option<Oversized>,
+    ) -> CheckStop {
         let (node, reason, pending) = match failure {
             FormationFailure::Untyped { node, operand } => return self.untyped(node, *operand),
             FormationFailure::Stepless { node, base } => {
@@ -449,7 +565,9 @@ impl Checker<'_, '_> {
                 };
             }
             FormationFailure::Preceded { node, whole } => return self.implicit_read(node, *whole),
-            FormationFailure::Malformed { .. } => return SemanticCompilerFailure::InvalidCanonicalTree.into(),
+            FormationFailure::Malformed { .. } => {
+                return SemanticCompilerFailure::InvalidCanonicalTree.into();
+            }
             FormationFailure::Refused { node, reason } => (node, *reason, None),
             FormationFailure::Pending(read) => {
                 let SemanticLocation::SourceNode(node, _) = &read.read;
@@ -491,10 +609,19 @@ impl Checker<'_, '_> {
     /// has selected does not have: a range step's [REF-4], a referent step's
     /// [TYPE-7], a subscript's [OP-4], and else the one of what the member
     /// names [TYPE-5, TYPE-9, TYPE-10].
-    fn stepless(&self, check_context: &CheckContext<'_>, node: &crate::NodePath, base: Selected) -> Result<CheckStop, CheckStop> {
+    fn stepless(
+        &self,
+        check_context: &CheckContext<'_>,
+        node: &crate::NodePath,
+        base: Selected,
+    ) -> Result<CheckStop, CheckStop> {
         let types = &*self.types;
         let invalid = SemanticCompilerFailure::InvalidCanonicalTree;
-        let at = types.declarations.tree.node_with_path(node).ok_or(invalid)?;
+        let at = types
+            .declarations
+            .tree
+            .node_with_path(node)
+            .ok_or(invalid)?;
         let step = types.declarations.tree.place_suffix(at)?;
         let (value, ty) = match base {
             Selected::Value(ty) => (true, ty),
@@ -505,12 +632,18 @@ impl Checker<'_, '_> {
             PlaceSuffix::Dereference => {
                 let place = types.declarations.tree.parent(at)?.ok_or(invalid)?;
                 let kind = SemanticIssueKind::MissingDereference {
-                    mechanical_fix: "apply `^` only to a reference; name an owned place as itself".to_owned(),
+                    mechanical_fix: "apply `^` only to a reference; name an owned place as itself"
+                        .to_owned(),
                 };
-                return Ok(types.declarations.issue_value(SemanticRule::Type7, place, kind));
+                return Ok(types
+                    .declarations
+                    .issue_value(SemanticRule::Type7, place, kind));
             }
             PlaceSuffix::Index { .. } => {
-                let kind = SemanticIssueKind::type_mismatch("an indexable base", types.checked_type_name(ty)?);
+                let kind = SemanticIssueKind::type_mismatch(
+                    "an indexable base",
+                    types.checked_type_name(ty)?,
+                );
                 return Ok(types.declarations.issue_value(SemanticRule::Op4, at, kind));
             }
             PlaceSuffix::Member(member) => member,
@@ -521,14 +654,23 @@ impl Checker<'_, '_> {
             .spelling()
             .to_owned();
         if member.variant.is_none() {
-            types.declarations.reject_window_part(at, &name, ty, !value)?;
+            types
+                .declarations
+                .reject_window_part(at, &name, ty, !value)?;
         }
         // [TYPE-7] a range's referent is no base of a member but its length.
         if let Selected::Run(_) = base
             && let Some(place) = types.declarations.tree.parent(at)?
-            && let Some([before, _]) =
-                types.declarations.tree.children_with(place, Production::Psuffix)?.windows(2).find(|pair| pair[1] == at)
-            && matches!(types.declarations.tree.place_suffix(*before)?, PlaceSuffix::Dereference)
+            && let Some([before, _]) = types
+                .declarations
+                .tree
+                .children_with(place, Production::Psuffix)?
+                .windows(2)
+                .find(|pair| pair[1] == at)
+            && matches!(
+                types.declarations.tree.place_suffix(*before)?,
+                PlaceSuffix::Dereference
+            )
         {
             return Ok(self.implicit_read(node, ReadWhole::RangeReference));
         }
@@ -539,14 +681,21 @@ impl Checker<'_, '_> {
                 "a measured place whose measure table has this row",
                 format!("{run}{}", types.checked_type_name(ty)?),
             );
-            return Ok(types.declarations.issue_value(SemanticRule::Type5, at, kind));
+            return Ok(types
+                .declarations
+                .issue_value(SemanticRule::Type5, at, kind));
         }
         if value {
             types.elaborate_place_member(check_context, at, ty)?;
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         }
-        let kind = SemanticIssueKind::type_mismatch("an element of the run, or its `len`", format!("the field name `{name}`"));
-        Ok(types.declarations.issue_value(SemanticRule::Type5, at, kind))
+        let kind = SemanticIssueKind::type_mismatch(
+            "an element of the run, or its `len`",
+            format!("the field name `{name}`"),
+        );
+        Ok(types
+            .declarations
+            .issue_value(SemanticRule::Type5, at, kind))
     }
 
     /// [TYPE-7]'s rejection of the place at `node`, or the place `node` is a
@@ -566,7 +715,8 @@ impl Checker<'_, '_> {
         let Ok(Some(pbase)) = tree.first_child_with(place, Production::Pbase) else {
             return invalid();
         };
-        let (Ok(name), Ok(written)) = (tree.source_spelling(pbase), tree.source_spelling(place)) else {
+        let (Ok(name), Ok(written)) = (tree.source_spelling(pbase), tree.source_spelling(place))
+        else {
             return invalid();
         };
         let steps = written.strip_prefix(&name).unwrap_or_default();
@@ -575,7 +725,9 @@ impl Checker<'_, '_> {
                 mechanical_fix: writer_references::dereference_before(&name, steps),
             },
             ReadWhole::RangeReference => SemanticIssueKind::MissingDereference {
-                mechanical_fix: writer_references::run_in_relation(&writer_references::referent(&name)),
+                mechanical_fix: writer_references::run_in_relation(&writer_references::referent(
+                    &name,
+                )),
             },
             ReadWhole::Run => SemanticIssueKind::RangeReferentUse {
                 mechanical_fix: writer_references::run_in_relation(&written),
@@ -584,7 +736,9 @@ impl Checker<'_, '_> {
                 mechanical_fix: writer_references::pages_in_relation(&written),
             },
         };
-        self.types.declarations.issue_value(SemanticRule::Type7, place, kind)
+        self.types
+            .declarations
+            .issue_value(SemanticRule::Type7, place, kind)
     }
 
     /// The rejection of the range step at `node` over a base of type `base`,
@@ -609,21 +763,29 @@ impl Checker<'_, '_> {
     /// The rejection of the operation or the operand at `node`, whose type
     /// meets no row: `operand` is the type
     /// the row takes there and the type found.
-    fn untyped(&self, node: &crate::NodePath, operand: Option<(CheckedType, CheckedType)>) -> CheckStop {
+    fn untyped(
+        &self,
+        node: &crate::NodePath,
+        operand: Option<(CheckedType, CheckedType)>,
+    ) -> CheckStop {
         let invalid = CheckStop::Compiler(SemanticCompilerFailure::InvalidCanonicalTree);
         let Some(at) = self.types.declarations.tree.node_with_path(node) else {
             return invalid;
         };
         let Some((expected, found)) = operand else {
-            return self.types.declarations.issue_value(SemanticRule::Op7, at, SemanticIssueKind::invalid_operation());
+            return self.types.declarations.issue_value(
+                SemanticRule::Op7,
+                at,
+                SemanticIssueKind::invalid_operation(),
+            );
         };
         let named = |ty| self.types.checked_value_name(CheckedMode::Own, ty);
         match (named(expected), named(found)) {
-            (Ok(expected), Ok(found)) => {
-                self.types
-                    .declarations
-                    .issue_value(SemanticRule::Type5, at, SemanticIssueKind::type_mismatch(expected, found))
-            }
+            (Ok(expected), Ok(found)) => self.types.declarations.issue_value(
+                SemanticRule::Type5,
+                at,
+                SemanticIssueKind::type_mismatch(expected, found),
+            ),
             (Err(stop), _) | (_, Err(stop)) => stop,
         }
     }
@@ -651,7 +813,13 @@ fn relation_spelling(tree: &SyntaxView<'_>, node: NodeId) -> String {
     };
     let parts = tree
         .children(node)
-        .map(|children| children.iter().copied().filter(relation).collect::<Vec<_>>())
+        .map(|children| {
+            children
+                .iter()
+                .copied()
+                .filter(relation)
+                .collect::<Vec<_>>()
+        })
         .unwrap_or_default();
     let (Some(first), Some(last), Ok((start, _))) =
         (parts.first(), parts.last(), tree.byte_range(node))
@@ -706,7 +874,11 @@ impl Checker<'_, '_> {
     /// Why the formation gives the expression at `node` no value in
     /// `site`'s environment, as a clause that names its definition reads it;
     /// `None` where it gives one.
-    fn value_failure_in(&self, site: RelationSite<'_>, node: NodeId) -> (Option<FormationFailure>, Vec<Met>) {
+    fn value_failure_in(
+        &self,
+        site: RelationSite<'_>,
+        node: NodeId,
+    ) -> (Option<FormationFailure>, Vec<Met>) {
         let met = RefCell::default();
         let failure = value_failure(
             node,
@@ -778,7 +950,11 @@ impl Environment<'_, '_> {
         &self.types.declarations.tree
     }
 
-    fn used(&self, node: NodeId, roles: &[LexicalUseRole]) -> Option<(DeclarationId, DeclarationClass)> {
+    fn used(
+        &self,
+        node: NodeId,
+        roles: &[LexicalUseRole],
+    ) -> Option<(DeclarationId, DeclarationClass)> {
         let usage = self
             .types
             .declarations
@@ -827,7 +1003,8 @@ impl Environment<'_, '_> {
                 return Some(CheckedType::Float(float));
             }
         }
-        let (declaration, _) = self.used(ty, &[LexicalUseRole::Type, LexicalUseRole::TypeArgument])?;
+        let (declaration, _) =
+            self.used(ty, &[LexicalUseRole::Type, LexicalUseRole::TypeArgument])?;
         Some(
             substitution(self.types, self.site)
                 .and_then(|substitution| substitution.type_argument(declaration))
@@ -857,7 +1034,13 @@ impl Environment<'_, '_> {
                 .iter()
                 .position(|field| field.name == name)
                 .map(|ordinal| {
-                    self.meet(Met::Field { suffix, nominal, variant: None, field: ordinal, name: name.to_owned() });
+                    self.meet(Met::Field {
+                        suffix,
+                        nominal,
+                        variant: None,
+                        field: ordinal,
+                        name: name.to_owned(),
+                    });
                     StepForm::Field(
                         u32::try_from(ordinal).unwrap_or(u32::MAX),
                         fields[ordinal].ty,
@@ -870,7 +1053,13 @@ impl Environment<'_, '_> {
 
     /// A payload step: a field of a variant the value's type declares
     /// [REL-2].
-    fn payload(&self, suffix: NodeId, ty: CheckedType, variant: &str, name: &str) -> Result<StepForm, Unanswered> {
+    fn payload(
+        &self,
+        suffix: NodeId,
+        ty: CheckedType,
+        variant: &str,
+        name: &str,
+    ) -> Result<StepForm, Unanswered> {
         let CheckedType::Nominal(nominal) = ty else {
             return Err(Unanswered::Stepless(Selected::Value(ty)));
         };
@@ -975,13 +1164,19 @@ fn typed_row(row: &GoalOperation, operands: &[CheckedType]) -> Result<(), Unansw
         GoalOperation::Integer {
             operation,
             operand_type,
-        } => (operation.operand_count(), operation.accepts_operand_type(*operand_type)),
+        } => (
+            operation.operand_count(),
+            operation.accepts_operand_type(*operand_type),
+        ),
         GoalOperation::Float {
             operation,
             operand_type,
         } => (
             operation.operand_count(),
-            matches!(operand_type, CheckedType::Float(_) | CheckedType::GenericFloat(_)),
+            matches!(
+                operand_type,
+                CheckedType::Float(_) | CheckedType::GenericFloat(_)
+            ),
         ),
         GoalOperation::NumericConversion {
             mode,
@@ -1003,8 +1198,16 @@ fn typed_row(row: &GoalOperation, operands: &[CheckedType]) -> Result<(), Unansw
     if !admitted {
         // The first operand gives an integer or a float row its type, and a
         // conversion's types are written.
-        let inferred = count > 0 && matches!(row, GoalOperation::Integer { .. } | GoalOperation::Float { .. });
-        return Err(Unanswered::Untyped(if inferred { Untyped::At(0) } else { Untyped::Row }));
+        let inferred = count > 0
+            && matches!(
+                row,
+                GoalOperation::Integer { .. } | GoalOperation::Float { .. }
+            );
+        return Err(Unanswered::Untyped(if inferred {
+            Untyped::At(0)
+        } else {
+            Untyped::Row
+        }));
     }
     for (position, found) in operands.iter().copied().enumerate() {
         let expected = match row {
@@ -1013,7 +1216,8 @@ fn typed_row(row: &GoalOperation, operands: &[CheckedType]) -> Result<(), Unansw
                 operand_type,
             } => operation.argument_type(*operand_type, position),
             GoalOperation::Float { operand_type, .. } => Some(*operand_type),
-            GoalOperation::NumericConversion { source, .. } | GoalOperation::Reinterpret { source, .. } => Some(source.ty()),
+            GoalOperation::NumericConversion { source, .. }
+            | GoalOperation::Reinterpret { source, .. } => Some(source.ty()),
             _ => None,
         };
         if let Some(expected) = expected
@@ -1044,12 +1248,18 @@ impl Environment<'_, '_> {
                 return Ok(CallForm::Widening(destination.ty()));
             }
             GoalOperation::Integer { operation, .. } if operation.is_defined_query() => {
-                return selected_row(row).map(CallForm::Domain).ok_or(Unanswered::Malformed);
+                return selected_row(row)
+                    .map(CallForm::Domain)
+                    .ok_or(Unanswered::Malformed);
             }
             GoalOperation::NumericConversion {
                 mode: CheckedConversionMode::Defined,
                 ..
-            } => return selected_row(row).map(CallForm::Domain).ok_or(Unanswered::Malformed),
+            } => {
+                return selected_row(row)
+                    .map(CallForm::Domain)
+                    .ok_or(Unanswered::Malformed);
+            }
             _ => {}
         }
         // A row whose domain does not hold for every operand, or that is not
@@ -1149,7 +1359,9 @@ impl Environment<'_, '_> {
                         (_, Some(scale)) => left.scaled(scale),
                         (None, None) => Sum::term(Root::DerivedConst(id, ty)),
                     },
-                    ConstOperation::Divide | ConstOperation::Remainder => Sum::term(Root::DerivedConst(id, ty)),
+                    ConstOperation::Divide | ConstOperation::Remainder => {
+                        Sum::term(Root::DerivedConst(id, ty))
+                    }
                 }
             }
         })
@@ -1218,18 +1430,24 @@ impl Env for Environment<'_, '_> {
 
     fn version(&self, root: &Root, entry: bool) -> Option<Version> {
         match (self.site.site, root) {
-            (_, Root::Bound(_) | Root::ConstGeneric(..) | Root::DerivedConst(..) | Root::Const(_)) => {
-                (!entry).then_some(Version::AtPoint)
-            }
+            (
+                _,
+                Root::Bound(_) | Root::ConstGeneric(..) | Root::DerivedConst(..) | Root::Const(_),
+            ) => (!entry).then_some(Version::AtPoint),
             (Site::Requires, _) => (!entry).then_some(Version::Entry),
-            (Site::Ensures, Root::Result(_) | Root::Routed { .. }) => (!entry).then_some(Version::Exit),
+            (Site::Ensures, Root::Result(_) | Root::Routed { .. }) => {
+                (!entry).then_some(Version::Exit)
+            }
             // [MSR-3] a postcondition reads a reference parameter whose row
             // writes it at two versions, and every other parameter at its
             // one version at entry; the entry former names the first kind.
             (Site::Ensures, Root::Parameter(ordinal)) => {
                 let function = self.site.function?;
                 let parameter = function.parameters.get(usize::try_from(*ordinal).ok()?)?;
-                match (entry, super::ensures::parameter_has_exit_state(function, parameter)) {
+                match (
+                    entry,
+                    super::ensures::parameter_has_exit_state(function, parameter),
+                ) {
                     (true, true) | (false, false) => Some(Version::Entry),
                     (false, true) => Some(Version::Exit),
                     (true, false) => None,
@@ -1256,11 +1474,14 @@ impl Env for Environment<'_, '_> {
     }
 
     fn used_declaration(&self, pbase: NodeId) -> Option<DeclarationId> {
-        self.used(pbase, &VALUE_ROLES).map(|(declaration, _)| declaration)
+        self.used(pbase, &VALUE_ROLES)
+            .map(|(declaration, _)| declaration)
     }
 
     fn pending_read(&self, pbase: NodeId) -> Option<super::super::kernel::relation::PendingRead> {
-        self.types.declarations.pending_read(self.site.check_context, pbase, &VALUE_ROLES)
+        self.types
+            .declarations
+            .pending_read(self.site.check_context, pbase, &VALUE_ROLES)
     }
 
     fn name(&self, place: NodeId, pbase: NodeId) -> Result<Name, Unanswered> {
@@ -1275,8 +1496,8 @@ impl Env for Environment<'_, '_> {
             if self.site.site != Site::Ensures {
                 return Err(unbound);
             }
-            let datum = Checker::active_result_datum(self.site.check_context, &spelling)
-                .ok_or(unbound)?;
+            let datum =
+                Checker::active_result_datum(self.site.check_context, &spelling).ok_or(unbound)?;
             return Ok(Name::Value {
                 root: match datum.route {
                     Some(PayloadRoute { tag, field, .. }) => Root::Routed {
@@ -1375,7 +1596,10 @@ impl Env for Environment<'_, '_> {
     }
 
     fn const_generic_name(&self, declaration: DeclarationId) -> Option<String> {
-        self.types.declarations.declaration_spelling(declaration).ok()
+        self.types
+            .declarations
+            .declaration_spelling(declaration)
+            .ok()
     }
 
     fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Num> {
@@ -1404,7 +1628,11 @@ impl Env for Environment<'_, '_> {
                 .used(atom, &[LexicalUseRole::GenericNumericSuffix])
                 .ok_or(Unanswered::Malformed)?;
             let one = bytes.first() == Some(&b'1');
-            let (single, double) = if one { (1.0_f32, 1.0_f64) } else { (0.0_f32, 0.0_f64) };
+            let (single, double) = if one {
+                (1.0_f32, 1.0_f64)
+            } else {
+                (0.0_f32, 0.0_f64)
+            };
             return match substitution(self.types, self.site)
                 .and_then(|substitution| substitution.type_argument(declaration))
                 .unwrap_or(CheckedType::Generic(declaration))
@@ -1443,11 +1671,18 @@ impl Env for Environment<'_, '_> {
         // A reference not yet followed by `^` selects no value to step
         // below, which [TYPE-7] rejects.
         let unselected = Unanswered::Unfollowed;
-        match tree.place_suffix(suffix).map_err(|_| Unanswered::Malformed)? {
+        match tree
+            .place_suffix(suffix)
+            .map_err(|_| Unanswered::Malformed)?
+        {
             PlaceSuffix::Dereference => match selected {
                 Selected::Holder { ty, range } => {
                     self.meet(Met::Referent);
-                    Ok(StepForm::Referent(if range { Selected::Run(ty) } else { Selected::Value(ty) }))
+                    Ok(StepForm::Referent(if range {
+                        Selected::Run(ty)
+                    } else {
+                        Selected::Value(ty)
+                    }))
                 }
                 _ => Err(no_step),
             },
@@ -1475,20 +1710,17 @@ impl Env for Environment<'_, '_> {
                         Selected::Run(_) | Selected::Pages(_) => Err(no_step),
                     };
                 }
-                let following = next
-                    .and_then(|next| match tree.place_suffix(next).ok()? {
-                        PlaceSuffix::Member(member) if member.variant.is_none() => {
-                            self.member_name(member.field)
-                        }
-                        _ => None,
-                    });
+                let following = next.and_then(|next| match tree.place_suffix(next).ok()? {
+                    PlaceSuffix::Member(member) if member.variant.is_none() => {
+                        self.member_name(member.field)
+                    }
+                    _ => None,
+                });
                 match selected {
-                    Selected::Value(
-                        CheckedType::Window {
-                            shape: WindowShape::Paged,
-                            ..
-                        },
-                    ) if name == "pages" && following.as_deref() == Some("len") => {
+                    Selected::Value(CheckedType::Window {
+                        shape: WindowShape::Paged,
+                        ..
+                    }) if name == "pages" && following.as_deref() == Some("len") => {
                         Ok(StepForm::Measure {
                             measure: CheckedMeasure::Pages,
                             consumed: 2,
@@ -1524,7 +1756,9 @@ impl Env for Environment<'_, '_> {
                             // The prelude's one record of `free_empty`
                             // measures a boxed window's content [OP-14]; a
                             // program writes the content step.
-                            if tree.is_prelude_node(suffix).map_err(|_| Unanswered::Malformed)?
+                            if tree
+                                .is_prelude_node(suffix)
+                                .map_err(|_| Unanswered::Malformed)?
                                 && let Some(content) = self.box_content(ty)
                                 && present(content)
                             {
@@ -1607,7 +1841,10 @@ impl Env for Environment<'_, '_> {
         // A call of a function or a constructor is no value of a relation
         // [REL-2]: a function states its result through its `ensures`.
         let no_value = Unanswered::Refused(Refusal::NotAValue);
-        if tree.is_constructor_call(call).map_err(|_| Unanswered::Malformed)? {
+        if tree
+            .is_constructor_call(call)
+            .map_err(|_| Unanswered::Malformed)?
+        {
             return Err(no_value);
         }
         let callee = tree
@@ -1615,7 +1852,10 @@ impl Env for Environment<'_, '_> {
             .ok()
             .flatten()
             .ok_or(Unanswered::Malformed)?;
-        let roles = [LexicalUseRole::IdentifierCallee, LexicalUseRole::OperationCallee];
+        let roles = [
+            LexicalUseRole::IdentifierCallee,
+            LexicalUseRole::OperationCallee,
+        ];
         let usage = self
             .types
             .declarations
@@ -1648,7 +1888,10 @@ impl Env for Environment<'_, '_> {
         let row = self.named_row(spelling, &type_args, operands)?;
         // Only a conversion's types, and those of a row with no operand, are
         // written [TYPE-5].
-        let inferred = matches!(row, GoalOperation::Integer { .. } | GoalOperation::Float { .. });
+        let inferred = matches!(
+            row,
+            GoalOperation::Integer { .. } | GoalOperation::Float { .. }
+        );
         if inferred && !type_args.is_empty() && !operands.is_empty() {
             return Err(Unanswered::Untyped(Untyped::Row));
         }
@@ -1677,7 +1920,10 @@ impl DeclarationInventory<'_> {
     /// relation or a contract's definition may write one is judged where it is
     /// formed.
     pub(super) fn check_entry_positions(&self) -> Result<(), CheckStop> {
-        for base in self.tree.descendants_with(self.tree.root(), Production::Pbase)? {
+        for base in self
+            .tree
+            .descendants_with(self.tree.root(), Production::Pbase)?
+        {
             if !self.tree.has_fixed(base, FixedTerminal::Entry)? {
                 continue;
             }

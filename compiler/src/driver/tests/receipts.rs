@@ -176,19 +176,28 @@ fn a_borrow_of_joined_places_is_keyed_by_the_places() {
 fn a_call_through_a_formal_with_a_contract_is_taken_from_its_receipt() {
     let cases = [
         include_str!("../../../../tests/conformance/cases/fn4-pos-pure-frame-binding.wf"),
-        include_str!("../../../../tests/conformance/cases/msr3-pos-entry-written-reference-ensures.wf"),
+        include_str!(
+            "../../../../tests/conformance/cases/msr3-pos-entry-written-reference-ensures.wf"
+        ),
     ];
     for (index, source) in cases.into_iter().enumerate() {
         let directory = CacheDirectory::new(&format!("formal-contract-receipts-{index}"));
         let cache = directory.open();
         let inputs = [SourceInput::new("formal.wf", source.as_bytes())];
-        let check = || driver::check_with_cache(&inputs, CompilerLimits::default(), &cache).expect("the case is accepted");
+        let check = || {
+            driver::check_with_cache(&inputs, CompilerLimits::default(), &cache)
+                .expect("the case is accepted")
+        };
         check();
         let (missed, keyless) = cache.receipt_misses();
         assert!(missed > 0, "case {index}: the cold check analyzes afresh");
         assert_eq!(keyless, 0, "case {index}: every analysis builds a key");
         check();
-        assert_eq!(cache.receipt_misses(), (missed, 0), "case {index}: a warm check runs none afresh");
+        assert_eq!(
+            cache.receipt_misses(),
+            (missed, 0),
+            "case {index}: a warm check runs none afresh"
+        );
     }
 }
 
@@ -672,18 +681,23 @@ fn an_overlap_lowering_takes_what_its_proofs_rest_on_from_receipts() {
             (
                 "PAR-1",
                 21,
-                &format!("not granted: a requirement of a call `read_at(v: v, n: n)` (program.wf:22) {without}"),
+                &format!(
+                    "not granted: a requirement of a call `read_at(v: v, n: n)` (program.wf:22) {without}"
+                ),
             ),
             (
                 "PAR-2",
                 59,
-                &format!("not granted: the domain of an operation `base - i` (program.wf:64) {without}"),
+                &format!(
+                    "not granted: the domain of an operation `base - i` (program.wf:64) {without}"
+                ),
             ),
         ],
     );
     let separation = super::ledger_answer(&fresh.1, "PAR-2", 82);
     assert!(
-        separation.starts_with("not granted: the separation of `for (") && separation.contains(without),
+        separation.starts_with("not granted: the separation of `for (")
+            && separation.contains(without),
         "{separation}"
     );
     let directory = CacheDirectory::new("overlap-receipts-resting");
@@ -856,7 +870,13 @@ fn a_stride_edit_revokes_permission_then_invalidates_the_bound() {
     let directory = CacheDirectory::new("stride-edits");
     let cache = directory.open();
     let split = |stride| {
-        let (module, _) = emitted_program("stride", "stride.wf", &source(stride), OverlapLowering::On, Some(&cache));
+        let (module, _) = emitted_program(
+            "stride",
+            "stride.wf",
+            &source(stride),
+            OverlapLowering::On,
+            Some(&cache),
+        );
         module.contains("@wf__par_split_")
     };
     assert!(split(2));
@@ -877,8 +897,14 @@ fn dropping_a_truth_variant_invalidates_an_admitted_contract() {
     let directory = CacheDirectory::new("truth-edit");
     let cache = directory.open();
     let check = |suffix: &str| {
-        let source = format!("fn admit(flag: Bool) -> result: unit pure contract {{\n  requires flag{suffix};\n}} {{\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n");
-        driver::check_with_cache(&[SourceInput::new("flag.wf", source.as_bytes())], CompilerLimits::default(), &cache)
+        let source = format!(
+            "fn admit(flag: Bool) -> result: unit pure contract {{\n  requires flag{suffix};\n}} {{\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        driver::check_with_cache(
+            &[SourceInput::new("flag.wf", source.as_bytes())],
+            CompilerLimits::default(),
+            &cache,
+        )
     };
     check(" is True").expect("the variant test is a relation");
     let error = check("").expect_err("a bare truth value is not a relation");

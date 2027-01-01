@@ -1,8 +1,8 @@
 #![allow(clippy::panic)]
 
 use super::{
-    DecisionKind, GrammarNodeKind, LookaheadPredicate, Production, decisions,
-    grammar_node, productions,
+    DecisionKind, GrammarNodeKind, LookaheadPredicate, Production, decisions, grammar_node,
+    productions,
 };
 use crate::syntax::terminal::{
     ALL_FIXED_TERMINALS, ALL_TERMINAL_PREDICATES, FixedTerminal, TerminalPredicate,
@@ -286,10 +286,7 @@ fn the_retired_atoms_leave_the_inventory_and_the_new_ones_enter() {
         (b"pkg".as_slice(), FixedTerminal::Pkg),
         (b"std".as_slice(), FixedTerminal::Std),
     ] {
-        assert_eq!(
-            FixedTerminal::from_spelling(spelling),
-            Some(terminal)
-        );
+        assert_eq!(FixedTerminal::from_spelling(spelling), Some(terminal));
     }
     for (spelling, terminal) in [
         (b"apart".as_slice(), FixedTerminal::Apart),
@@ -297,10 +294,7 @@ fn the_retired_atoms_leave_the_inventory_and_the_new_ones_enter() {
         (b"not".as_slice(), FixedTerminal::Not),
         (b"unchanged".as_slice(), FixedTerminal::Unchanged),
     ] {
-        assert_eq!(
-            FixedTerminal::from_spelling(spelling),
-            Some(terminal)
-        );
+        assert_eq!(FixedTerminal::from_spelling(spelling), Some(terminal));
     }
     // No fixed atom is capitalized any more, so nothing competes with TYPEID.
     assert!(ALL_FIXED_TERMINALS.iter().all(|terminal| {

@@ -16,7 +16,10 @@ pub(crate) fn change_what_reaches(construct: &str, goal: &str) -> String {
 /// leaves the block, where it is left before its end, and `rebound` says that
 /// the binding the goal is written with names another object there.
 pub(crate) fn restore_state(leaves: Option<&str>, goal: &str, rebound: bool) -> String {
-    let left = leaves.map_or_else(|| "the block ends".to_owned(), |leaves| format!("`{leaves}` leaves the block"));
+    let left = leaves.map_or_else(
+        || "the block ends".to_owned(),
+        |leaves| format!("`{leaves}` leaves the block"),
+    );
     let reached = if rebound {
         ", and before the block rebinds that name, since a later write through it does not reach the state"
     } else {
@@ -54,7 +57,9 @@ pub(crate) fn restate_requirement(callee: &str, declarations: &[String]) -> Stri
 
 /// An unproved read of a requirement's own ranges: a requirement before it.
 pub(crate) fn add_requirement_before_range(goal: &str, clause: &str) -> String {
-    format!("add `requires {goal};` before `{clause}`, so that each caller establishes it and the read in the clause's range is defined")
+    format!(
+        "add `requires {goal};` before `{clause}`, so that each caller establishes it and the read in the clause's range is defined"
+    )
 }
 
 /// An unproved bound of a subscript a requirement reads: a requirement
@@ -83,7 +88,9 @@ pub(crate) fn move_invariant(clause: &str, construct: &str, goal: &str) -> Strin
 /// An unproved bound of a subscript a postcondition reads at the exit `exit`:
 /// a test that reaches it, and each other exit that owes the clause.
 pub(crate) fn establish_before_exits(goal: &str, exit: &str) -> String {
-    format!("establish `{goal}` before `{exit}` and before every other exit that this postcondition covers")
+    format!(
+        "establish `{goal}` before `{exit}` and before every other exit that this postcondition covers"
+    )
 }
 
 /// The same bound where it reads a parameter's value at entry that the body
@@ -103,7 +110,9 @@ pub(crate) fn move_requirement(clause: &str, construct: &str, goal: &str) -> Str
 
 /// An unproved goal inside a loop: a loop invariant.
 pub(crate) fn add_loop_invariant(goal: &str) -> String {
-    format!("add an invariant that gives `{goal}` to the enclosing loop, so that each iteration establishes it")
+    format!(
+        "add an invariant that gives `{goal}` to the enclosing loop, so that each iteration establishes it"
+    )
 }
 
 /// An unproved goal that reads a call's result: the callee's `ensures`.
@@ -114,13 +123,17 @@ pub(crate) fn add_callee_ensures(callee: &str, goal: &str) -> String {
 /// An unproved goal: a guard that reaches the construct only where it
 /// holds, which `condition` tests.
 pub(crate) fn add_guard(construct: &str, condition: &str, goal: &str) -> String {
-    format!("guard `{construct}` with `if {condition} {{ ... }}`, so that it is reached only where `{goal}` holds")
+    format!(
+        "guard `{construct}` with `if {condition} {{ ... }}`, so that it is reached only where `{goal}` holds"
+    )
 }
 
 /// An unproved goal that names an enum's variant, which no `if` tests: the
 /// construct moves into the arms of a `match` where the goal holds.
 pub(crate) fn add_match(construct: &str, goal: &str) -> String {
-    format!("move `{construct}` into the arms of a `match` where `{goal}` holds, so that it is reached only there")
+    format!(
+        "move `{construct}` into the arms of a `match` where `{goal}` holds, so that it is reached only there"
+    )
 }
 
 /// An unproved range clause, which no condition states [REL-1]: a loop

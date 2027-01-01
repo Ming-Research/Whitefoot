@@ -17,7 +17,8 @@ use super::types::Named;
 use super::values::{Node, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
-    IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrStep, IrValueId,
+    IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrStep,
+    IrValueId,
 };
 use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType};
 use crate::semantic::place_graph::PlaceId;
@@ -126,10 +127,14 @@ impl State<'_> {
         below: &[Step],
         at: Point,
     ) -> Result<Option<Side>, StateFailure> {
-        let (Some(argument), Some(naming)) = (call.arguments.get(position), self.argument_naming(call, position)?) else {
+        let (Some(argument), Some(naming)) = (
+            call.arguments.get(position),
+            self.argument_naming(call, position)?,
+        ) else {
             return Ok(None);
         };
-        let Some((mut node, mut named)) = whole(self.named_node(&naming, Subscripts::Classes)?) else {
+        let Some((mut node, mut named)) = whole(self.named_node(&naming, Subscripts::Classes)?)
+        else {
             return Ok(None);
         };
         for (kept, step) in below.iter().enumerate() {
@@ -140,13 +145,15 @@ impl State<'_> {
             } else {
                 None
             };
-            let (step, under) = self.convert_step(named, Raw::given(*step), Subscripts::Classes, length)?;
+            let (step, under) =
+                self.convert_step(named, Raw::given(*step), Subscripts::Classes, length)?;
             (node, named) = (self.places.step(node, step), under);
         }
         Ok(Some(Side {
             node,
             pages: self.pages(Through::Value(argument.value))?,
-            leaf: leaf(named) && !matches!(below.last(), Some(Step::Part { .. } | Step::Measure(_))),
+            leaf: leaf(named)
+                && !matches!(below.last(), Some(Step::Part { .. } | Step::Measure(_))),
         }))
     }
 
@@ -158,17 +165,28 @@ impl State<'_> {
         value: IrValueId,
         with_subscripts: bool,
     ) -> Result<Option<Side>, StateFailure> {
-        let reached = if with_subscripts { Reached::Subscripts } else { Reached::Read };
+        let reached = if with_subscripts {
+            Reached::Subscripts
+        } else {
+            Reached::Read
+        };
         self.reads_side(value, reached)
     }
 
     /// Every place the offsets of the reference argument `value` are read
     /// from; `None` where there is none or one is not known.
-    pub(crate) fn offset_reads_side(&mut self, value: IrValueId) -> Result<Option<Side>, StateFailure> {
+    pub(crate) fn offset_reads_side(
+        &mut self,
+        value: IrValueId,
+    ) -> Result<Option<Side>, StateFailure> {
         self.reads_side(value, Reached::Offsets)
     }
 
-    fn reads_side(&mut self, value: IrValueId, reached: Reached) -> Result<Option<Side>, StateFailure> {
+    fn reads_side(
+        &mut self,
+        value: IrValueId,
+        reached: Reached,
+    ) -> Result<Option<Side>, StateFailure> {
         let (mut nodes, mut pages) = (Vec::new(), Pages::default());
         for (place, at) in self.value_accesses(value, reached)? {
             let Some((node, _)) = whole(self.resolve_place(place, at, Subscripts::Classes)?) else {
@@ -232,25 +250,32 @@ impl State<'_> {
             if !visited.insert(value) {
                 continue;
             }
-            let Some(Def::Instruction { block, index }) = self.graph.defs.get(value.index()).copied().flatten() else {
+            let Some(Def::Instruction { block, index }) =
+                self.graph.defs.get(value.index()).copied().flatten()
+            else {
                 continue;
             };
             match &form.blocks[block].instructions[index] {
                 IrInstruction::Analysis(
-                    IrAnalysisInstruction::Read { place, .. } | IrAnalysisInstruction::Take { place, .. },
+                    IrAnalysisInstruction::Read { place, .. }
+                    | IrAnalysisInstruction::Take { place, .. },
                 ) => {
                     accesses.push((*place, Point::at(block, index)?));
                     if reached != Reached::Read {
                         pending.extend(form.analysis.places[place.index()].operands());
                     }
                 }
-                IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) if reached != Reached::Read => {
+                IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. })
+                    if reached != Reached::Read =>
+                {
                     if reached == Reached::Borrowed {
                         accesses.push((*place, Point::at(block, index)?));
                     }
                     pending.extend(form.analysis.places[place.index()].operands());
                 }
-                IrInstruction::Define { operation, .. } if reached != Reached::Read => pending.extend(operation.operands()),
+                IrInstruction::Define { operation, .. } if reached != Reached::Read => {
+                    pending.extend(operation.operands())
+                }
                 _ => {}
             }
         }
@@ -258,7 +283,11 @@ impl State<'_> {
     }
 
     /// The places `place` may name at `at`; `None` where one is not known.
-    pub(crate) fn place_side(&mut self, place: IrPlaceId, at: Point) -> Result<Option<Side>, StateFailure> {
+    pub(crate) fn place_side(
+        &mut self,
+        place: IrPlaceId,
+        at: Point,
+    ) -> Result<Option<Side>, StateFailure> {
         let Some((node, named)) = whole(self.resolve_place(place, at, Subscripts::Classes)?) else {
             return Ok(None);
         };
@@ -275,7 +304,12 @@ impl State<'_> {
 
     /// The places the first `keep` steps of `place` name at `at`; `None` where
     /// one is not known.
-    pub(crate) fn above_side(&mut self, place: IrPlaceId, at: Point, keep: usize) -> Result<Option<Side>, StateFailure> {
+    pub(crate) fn above_side(
+        &mut self,
+        place: IrPlaceId,
+        at: Point,
+        keep: usize,
+    ) -> Result<Option<Side>, StateFailure> {
         let Some(naming) = self.place_naming(place, at, keep)? else {
             return Ok(None);
         };
@@ -291,7 +325,11 @@ impl State<'_> {
 
     /// The places the reference variable `holder` names at `at`; `None` where
     /// one is not known.
-    pub(crate) fn holder_side(&mut self, holder: BindingId, at: Point) -> Result<Option<Side>, StateFailure> {
+    pub(crate) fn holder_side(
+        &mut self,
+        holder: BindingId,
+        at: Point,
+    ) -> Result<Option<Side>, StateFailure> {
         let Some(reference) = self.held_reference(holder, at)? else {
             return Ok(None);
         };
@@ -307,7 +345,11 @@ impl State<'_> {
         }))
     }
 
-    fn held_reference(&mut self, holder: BindingId, at: Point) -> Result<Option<ValueId>, StateFailure> {
+    fn held_reference(
+        &mut self,
+        holder: BindingId,
+        at: Point,
+    ) -> Result<Option<ValueId>, StateFailure> {
         match self
             .root_of(IrRootKey::Holder(holder))
             .and_then(|root| self.content_at(root, at))
@@ -319,7 +361,11 @@ impl State<'_> {
 
     /// The key sets the reference variable `holder` follows at `at`: no side
     /// where it follows none, and `None` where one is not known.
-    pub(crate) fn holder_key_sets(&mut self, holder: BindingId, at: Point) -> Result<Option<Option<Side>>, StateFailure> {
+    pub(crate) fn holder_key_sets(
+        &mut self,
+        holder: BindingId,
+        at: Point,
+    ) -> Result<Option<Option<Side>>, StateFailure> {
         match self.held_reference(holder, at)? {
             Some(reference) => self.key_set_side(reference),
             None => Ok(None),
@@ -328,7 +374,10 @@ impl State<'_> {
 
     /// The key sets the call argument `value` follows, as
     /// [`Self::holder_key_sets`] gives them.
-    pub(crate) fn argument_key_sets(&mut self, value: IrValueId) -> Result<Option<Option<Side>>, StateFailure> {
+    pub(crate) fn argument_key_sets(
+        &mut self,
+        value: IrValueId,
+    ) -> Result<Option<Option<Side>>, StateFailure> {
         let reference = self.class(value)?;
         self.key_set_side(reference)
     }
@@ -346,7 +395,11 @@ impl State<'_> {
     }
 
     /// The length the window `window` has at `at`, where it is one place.
-    pub(crate) fn length_at(&mut self, window: PlaceId, at: Point) -> Result<Option<ValueId>, StateFailure> {
+    pub(crate) fn length_at(
+        &mut self,
+        window: PlaceId,
+        at: Point,
+    ) -> Result<Option<ValueId>, StateFailure> {
         if !self.places.single(window) {
             return Ok(None);
         }
@@ -377,7 +430,12 @@ impl State<'_> {
     /// `at`, where the graph names one window: the one above the part, or
     /// the one above the other side's step at the same position, which is
     /// the same window wherever the two meet. Any other step is itself.
-    pub(crate) fn part_at(&mut self, part: Step, above: [Option<PlaceId>; 2], at: Point) -> Result<Step, StateFailure> {
+    pub(crate) fn part_at(
+        &mut self,
+        part: Step,
+        above: [Option<PlaceId>; 2],
+        at: Point,
+    ) -> Result<Step, StateFailure> {
         let Step::Part { part: name, length } = part else {
             return Ok(part);
         };
@@ -399,14 +457,19 @@ impl State<'_> {
             return Shared::One;
         }
         let form = self.form;
-        let held = |of: IrRootId| {
-            form.blocks.iter().find_map(|block| {
-                block.instructions.iter().zip(&block.origins).find_map(|(instruction, origin)| match instruction {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, .. }) if *root == of => Some(origin.statement),
-                    _ => None,
+        let held =
+            |of: IrRootId| {
+                form.blocks.iter().find_map(|block| {
+                    block.instructions.iter().zip(&block.origins).find_map(
+                        |(instruction, origin)| match instruction {
+                            IrInstruction::Analysis(IrAnalysisInstruction::Hold {
+                                root, ..
+                            }) if *root == of => Some(origin.statement),
+                            _ => None,
+                        },
+                    )
                 })
-            })
-        };
+            };
         let (Some(left_statement), Some(right_statement)) = (held(left), held(right)) else {
             return Shared::Apart;
         };
@@ -414,7 +477,11 @@ impl State<'_> {
             return Shared::Apart;
         }
         let ty = |root: IrRootId| form.analysis.roots[root.index()].ty;
-        if ty(left) == ty(right) { Shared::Aligned } else { Shared::Apart }
+        if ty(left) == ty(right) {
+            Shared::Aligned
+        } else {
+            Shared::Apart
+        }
     }
 
     /// What each page among the places reached through `through` was formed
@@ -455,7 +522,8 @@ impl State<'_> {
     /// place it was read or formed from there, or of the reference it is.
     fn pages_of_key(&mut self, key: IrValueId, pages: &mut Pages) -> Result<(), StateFailure> {
         let form = self.form;
-        if let Some(Def::Instruction { block, index }) = self.graph.defs.get(key.index()).copied().flatten()
+        if let Some(Def::Instruction { block, index }) =
+            self.graph.defs.get(key.index()).copied().flatten()
             && let IrInstruction::Analysis(
                 IrAnalysisInstruction::Borrow { place, .. }
                 | IrAnalysisInstruction::Read { place, .. }
@@ -504,7 +572,8 @@ impl State<'_> {
                 self.pages_of_naming(&naming, Point::at(block, index)?, pages, seen)
             }
             Some(Origin::Described { .. }) => {
-                let Some((node, _)) = whole(self.reference_node(reference, Subscripts::Classes)?) else {
+                let Some((node, _)) = whole(self.reference_node(reference, Subscripts::Classes)?)
+                else {
                     return Ok(());
                 };
                 self.pages_unknown(node, pages);

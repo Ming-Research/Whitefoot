@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.StepWalks
+public import Whitefoot.DescribeProof.Expressions.Conditions
 
 /-!
 # The walk of a run's endpoints and of its elements (part L8, #2200)
@@ -59,19 +60,6 @@ theorem Evaluated.bind_either {W : (α → Row Q) → Row Q} {V : α → (β →
         exact WalkTaken.after (e := .stops why) events taken undefined
 
 /-! ## The run its endpoints select -/
-
-/-- The run a row forms of `base` from the endpoints `z` and `u`: of a reference to a
-place, the slots its subscript cell gives by the words of the store; of a run, a part of
-its elements. The key sets are the base's. -/
-def RunMade (sub? : Option Subscript) (s : Store) (z u : Int) : Held → Held → Prop
-  | .range b es keys, run =>
-    u.toNat ≤ es.length ∧ run = .range b ((es.drop z.toNat).take (u.toNat - z.toNat)) keys
-  | .ref q keys, run => ∃ sub, ∃ h c : Int, sub? = some sub ∧
-      (sub.reads = true → s.get? ⟨q.root, q.path ++ [Layout.head]⟩ = some (.owned (.int 64 false h)) ∧
-        s.get? ⟨q.root, q.path ++ [Layout.cap]⟩ = some (.owned (.int 64 false c))) ∧
-      (sub.reads = false → h = 0 ∧ c = 0) ∧
-      run = .range (Place.run q) (slotPlaces sub q h.toNat c.toNat (offsets z.toNat u.toNat)) keys
-  | .owned _, _ => False
 
 /-- The run is one, with the base's key sets. -/
 theorem RunMade.range {sub? : Option Subscript} {s : Store} {z u : Int} {base run : Held}

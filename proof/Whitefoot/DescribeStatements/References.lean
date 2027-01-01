@@ -1,6 +1,8 @@
 module
 
-public import Whitefoot.DescribeStatements.Rows
+public import Whitefoot.DescribeStatements.Formed
+public import Whitefoot.DescribeStatements.Premises
+public import Whitefoot.SourceRootTypes
 
 @[expose] public section
 

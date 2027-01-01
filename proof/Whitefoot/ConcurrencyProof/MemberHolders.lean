@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ConcurrencyProof.MemberInTurn
+public import Whitefoot.ConcurrencyProof.MemberObjects
 
 /-!
 # Who holds a handle of a shared object, and where a strand stands under a member (#1958)

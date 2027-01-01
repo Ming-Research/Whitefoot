@@ -608,6 +608,40 @@ def declaredOrder {σ : StateSetting} (st : State σ) (rs : List (String × Stri
 /-- The name of a root's joined version. -/
 def joinedVer (j r : String) : String := j ++ " " ++ r
 
+/-- Whether two relations are written identically. -/
+def Rel.same : Rel → Rel → Bool
+  | .truth1 k a, .truth1 k' a' => k == k' && Rel.same a a'
+  | .truth2 k a b, .truth2 k' a' b' => k == k' && Rel.same a a' && Rel.same b b'
+  | .cmp op a b, .cmp op' a' b' => op == op' && a.beq a' && b.beq b'
+  | .defined q a b, .defined q' a' b' => q == q' && a.beq a' && b.beq b'
+  | .isV t n v, .isV t' n' v' => t.beq t' && n == n' && v == v'
+  | .paired a b, .paired a' b' => a.beq a' && b.beq b'
+  | .unchanged t, .unchanged t' => t.beq t'
+  | .bare t, .bare t' => t.beq t'
+  | _, _ => false
+
+def FormalReads.same (a b : FormalReads) : Bool :=
+  a.parameter == b.parameter && a.capture == b.capture && a.mode == b.mode && a.params == b.params &&
+    a.byValue == b.byValue && a.result == b.result && a.reads == b.reads && a.writes == b.writes &&
+    State.listSame ReadUse.same a.requirements b.requirements &&
+    State.listSame ReadUse.same a.postconditions b.postconditions
+
+def State.sameFormals {σ : StateSetting} (a b : State σ) : Bool :=
+  State.listSame (fun (x y : String × FormalReads) => x.1 == y.1 && x.2.same y.2) a.known b.known
+
+/-- Whether two clauses are written identically. -/
+def Stated.same : Stated → Stated → Bool
+  | .rel r, .rel r' => r.same r'
+  | .range c, .range c' =>
+    c.name == c'.name &&
+      State.listSame (fun (b b' : Binder) => b.var == b'.var && b.lo.beq b'.lo && b.hi.beq b'.hi) c.binders c'.binders &&
+      State.listSame Rel.same c.guards c'.guards && State.listSame Rel.same c.concl c'.concl
+  | _, _ => false
+
+/-- Whether two facts are one. -/
+def Fact.same (f g : Fact) : Bool :=
+  f.id == g.id && f.cond == g.cond && f.stated.same g.stated && f.source == g.source && f.route == g.route
+
 -- spec STATE-4 73dcbbad95f56c9a
 -- spec STATE-4 ec5f0bdf18f4547e
 /-- What a join takes from its inputs, before it makes anything: the nodes
@@ -618,8 +652,8 @@ with the inputs that remain, and the forms every input carries. The joins
 that carry such a form dominate every input, so they dominate this join. -/
 def joinBase {σ : StateSetting} (j : String) (fork : State σ) (inputs : List (State σ))
     (remaining live : List (Nat × State σ)) (first : State σ) : State σ :=
-  let commonFact := fun (f : Fact) => live.all fun (_, st) => st.facts.any (·.id == f.id)
-  let commonJoin := fun (e : Cond × String × List Nat) => live.all fun (_, st) => st.joins.any (·.2.1 == e.2.1)
+  let commonFact := fun (f : Fact) => live.all fun (_, st) => st.facts.any (Fact.same f)
+  let commonJoin := fun (e : Cond × String × List Nat) => live.all fun (_, st) => st.joins.contains e
   { nodes := State.unionNodes fork inputs,
     roots := commonRoots live first,
     names := first.names.filter fun p => live.all fun (_, st) => st.names.contains p,
@@ -1143,40 +1177,6 @@ def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (Stat
   (joinedVers j (joinWhole σ j fork inputs)).foldl (verParts σ fork (joinRemaining σ inputs))
     (joinWhole σ j fork inputs)
 
-/-- Whether two relations are written identically. -/
-def Rel.same : Rel → Rel → Bool
-  | .truth1 k a, .truth1 k' a' => k == k' && Rel.same a a'
-  | .truth2 k a b, .truth2 k' a' b' => k == k' && Rel.same a a' && Rel.same b b'
-  | .cmp op a b, .cmp op' a' b' => op == op' && a.beq a' && b.beq b'
-  | .defined q a b, .defined q' a' b' => q == q' && a.beq a' && b.beq b'
-  | .isV t n v, .isV t' n' v' => t.beq t' && n == n' && v == v'
-  | .paired a b, .paired a' b' => a.beq a' && b.beq b'
-  | .unchanged t, .unchanged t' => t.beq t'
-  | .bare t, .bare t' => t.beq t'
-  | _, _ => false
-
-def FormalReads.same (a b : FormalReads) : Bool :=
-  a.parameter == b.parameter && a.capture == b.capture && a.mode == b.mode && a.params == b.params &&
-    a.byValue == b.byValue && a.result == b.result && a.reads == b.reads && a.writes == b.writes &&
-    State.listSame ReadUse.same a.requirements b.requirements &&
-    State.listSame ReadUse.same a.postconditions b.postconditions
-
-def State.sameFormals {σ : StateSetting} (a b : State σ) : Bool :=
-  State.listSame (fun (x y : String × FormalReads) => x.1 == y.1 && x.2.same y.2) a.known b.known
-
-/-- Whether two clauses are written identically. -/
-def Stated.same : Stated → Stated → Bool
-  | .rel r, .rel r' => r.same r'
-  | .range c, .range c' =>
-    c.name == c'.name &&
-      State.listSame (fun (b b' : Binder) => b.var == b'.var && b.lo.beq b'.lo && b.hi.beq b'.hi) c.binders c'.binders &&
-      State.listSame Rel.same c.guards c'.guards && State.listSame Rel.same c.concl c'.concl
-  | _, _ => false
-
-/-- Whether two facts are one. -/
-def Fact.same (f g : Fact) : Bool :=
-  f.id == g.id && f.cond == g.cond && f.stated.same g.stated && f.source == g.source && f.route == g.route
-
 /-- Whether two nodes are one: one name, one form and one type. -/
 def SNode.same {σ : StateSetting} (n m : SNode σ) : Bool :=
   n.name == m.name && n.kind == m.kind && σ.sameTy n.ty m.ty
@@ -1215,7 +1215,9 @@ end State
 -- spec STATE-4 73dcbbad95f56c9a
 /-- Whether a join's inputs are formed for it: there is an input; each
 input extends the fork's nodes and retains its facts, carried forms and
-join choices. Nodes, facts, joins, aliases and carried
+join choices. A fact or earlier join can occur under different conditions
+on different inputs. The same fact name still gives one body and route,
+and the same join name one list of inputs. Nodes, aliases and carried
 forms of one name in two inputs are one; two inputs give a root they share versions of one
 type; no input names the join, in a join, a condition or a joined version;
 no input has a node, a fact or a carried form of a name the join gives what it
@@ -1241,8 +1243,8 @@ def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List
     inputs.all (fun s => State.listSame SNode.same (s.nodes.drop (s.nodes.length - fork.nodes.length)) fork.nodes) &&
     inputs.all (fun s => inputs.all fun t =>
       (s.nodes.take (s.nodes.length - fork.nodes.length)).all (fun n => (t.node? n.name).all (SNode.same n)) &&
-      s.facts.all (fun f => (t.facts.find? (·.id == f.id)).all (Fact.same f)) &&
-      s.joins.all (fun e => (t.joins.find? (·.2.1 == e.2.1)).all (· == e)) &&
+      s.facts.all (fun f => (t.facts.find? (·.id == f.id)).all fun g => Fact.same f { g with cond := f.cond }) &&
+      s.joins.all (fun e => (t.joins.find? (·.2.1 == e.2.1)).all (·.2.2 == e.2.2)) &&
       s.aliases.all (fun p => !t.has p.1 && (t.aliases.lookup p.1).all (· == p.2)) &&
       s.carried.all (fun c => (t.carried.find? (·.id == c.id)).all fun d => d.rel.same c.rel) &&
       s.roots.all (fun p => (t.rootVer p.1).all fun ver' =>

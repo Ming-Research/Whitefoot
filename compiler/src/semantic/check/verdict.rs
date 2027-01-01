@@ -43,33 +43,39 @@ use super::acceptance::unpreserved_use;
 use super::references::InvalidationEvent;
 use super::{CheckStop, TypeContext, repairs};
 use crate::diagnostic_repairs::redundant::condition_fix;
-use crate::syntax::{NodeId, SyntaxCoordinate, kept_branch};
-use crate::{DeclarationRecord, DeclarationRole, NodePath, Production};
 use crate::semantic::analysis_form::FormStop;
 use crate::semantic::explanations::CountedElementRelation;
 use crate::semantic::explanations::LostHeaderRelationNote;
-use crate::semantic::obligations::ObligationFamily;
 use crate::semantic::kernel::certificate::Outcome as Certificate;
-use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
+use crate::semantic::kernel::certificate::rejection::{
+    Disposition as CertificateDisposition, Rejection,
+};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::permission::{self, Apart, Overlapping};
 use crate::semantic::kernel::redundancy::{Deletion, Repair};
 use crate::semantic::kernel::relation::{Root, Subscript};
-use crate::semantic::kernel::sources::contracts::{Contract, is_local, length_text, read_reads, reads_local};
+use crate::semantic::kernel::sources::contracts::{
+    Contract, is_local, length_text, read_reads, reads_local,
+};
 use crate::semantic::kernel::sources::lost_facts::Lost;
 use crate::semantic::kernel::sources::obligations::{self, OwnKind, RecordKind};
 use crate::semantic::kernel::sources::own;
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
 use crate::semantic::kernel::sources::range_text;
-use crate::semantic::kernel::sources::{Answer, Claim, DecidedCondition, ExitAnswer, OwedBy, Slot, Sources, Unsupported, separations};
+use crate::semantic::kernel::sources::{
+    Answer, Claim, DecidedCondition, ExitAnswer, OwedBy, Slot, Sources, Unsupported, separations,
+};
 use crate::semantic::model::{CheckedFunction, CheckedLoopId, CheckedSeparationJudgment};
+use crate::semantic::obligations::ObligationFamily;
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 use crate::semantic::range_facts::CheckedRangeLoop;
 use crate::semantic::{
-    DerivedDisposition, RelationPlace, SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticLocation,
-    SemanticRule, UnsupportedSemanticFeature,
+    DerivedDisposition, RelationPlace, SemanticCompilerFailure, SemanticIssue, SemanticIssueKind,
+    SemanticLocation, SemanticRule, UnsupportedSemanticFeature,
 };
+use crate::syntax::{NodeId, SyntaxCoordinate, kept_branch};
+use crate::{DeclarationRecord, DeclarationRole, NodePath, Production};
 
 /// What owes a goal the checker judges.
 #[derive(Clone, Copy)]
@@ -78,7 +84,10 @@ enum Owed<'s> {
     /// The goal of a clause without a record or of a carried invariant, which
     /// is listed beside its record where it has one, and the place the clause
     /// is written in.
-    Clause { place: RelationPlace, by: &'s OwedBy },
+    Clause {
+        place: RelationPlace,
+        by: &'s OwedBy,
+    },
 }
 
 /// One goal the checker does not prove, with what owes it.
@@ -113,7 +122,9 @@ impl<'s> Failure<'s> {
         match self.owed {
             Owed::Clause { by, .. } => Some((&by.site, &by.clause)),
             Owed::Record(record) => match &record.subject {
-                ObligationSubject::CallRequirement { requires_clause, .. } => Some((&record.site, requires_clause)),
+                ObligationSubject::CallRequirement {
+                    requires_clause, ..
+                } => Some((&record.site, requires_clause)),
                 _ => None,
             },
         }
@@ -139,7 +150,11 @@ struct Gaps {
 
 impl Gaps {
     fn add(&mut self, at: &NodePath, feature: UnsupportedSemanticFeature) {
-        if self.first.as_ref().is_none_or(|(first, _)| at.components() < first.components()) {
+        if self
+            .first
+            .as_ref()
+            .is_none_or(|(first, _)| at.components() < first.components())
+        {
             self.first = Some((at.clone(), feature));
         }
     }
@@ -155,20 +170,29 @@ impl Gaps {
             let kind = obligations::kind(function, entry);
             gaps.facts |= kind.adds_a_fact();
             match why {
-                Unsupported::UnresolvedPlace(site) => gaps.add(site, UnsupportedSemanticFeature::UnresolvedPlace),
+                Unsupported::UnresolvedPlace(site) => {
+                    gaps.add(site, UnsupportedSemanticFeature::UnresolvedPlace)
+                }
                 _ => gaps.add(&entry.site, unjudged(kind)),
             }
         }
         for (record, why) in sources.unanswered_own() {
             why?;
-            let position = record.key.carried.as_ref().map(|(carried, _)| carried.position);
+            let position = record
+                .key
+                .carried
+                .as_ref()
+                .map(|(carried, _)| carried.position);
             let kind = own::stands_for(record.kind, position)?.0;
             gaps.facts |= kind.adds_a_fact();
             gaps.add(&record.site, unjudged(kind));
         }
         for gap in &sources.unformed {
             gaps.facts |= gap.fact;
-            gaps.add(gap.at.as_ref().unwrap_or(declaration), UnsupportedSemanticFeature::UnjudgedClause);
+            gaps.add(
+                gap.at.as_ref().unwrap_or(declaration),
+                UnsupportedSemanticFeature::UnjudgedClause,
+            );
         }
         Some(gaps)
     }
@@ -233,7 +257,12 @@ impl TypeContext<'_> {
             return Err(defect.into());
         }
         let signature = self.signatures.get(function.id.0 as usize).ok_or(defect)?;
-        let gaps = Gaps::of(function, sources, self.declarations.tree.path(signature.node)?).ok_or(defect)?;
+        let gaps = Gaps::of(
+            function,
+            sources,
+            self.declarations.tree.path(signature.node)?,
+        )
+        .ok_or(defect)?;
         let reported = match self.reported(function, sources, &run.certificates, &gaps)? {
             Ok(()) => self.contract_stop(function),
             rejected => rejected,
@@ -277,24 +306,37 @@ impl TypeContext<'_> {
                 tree.node_with_path(site)
                     .and_then(|node| tree.coordinate(node).ok())
                     .is_some_and(|at| {
-                        at.source() == branch.source() && branch.start() <= at.start() && at.end() <= branch.end()
+                        at.source() == branch.source()
+                            && branch.start() <= at.start()
+                            && at.end() <= branch.end()
                     })
             })
         };
-        let certificates =
-            Certificates::of(&function.range_facts.loops, certificates, &sources.certificate_orders, &never).ok_or(defect)?;
-        let reported = first_reported(function, sources, certificates, gaps, &never).ok_or(defect)?;
+        let certificates = Certificates::of(
+            &function.range_facts.loops,
+            certificates,
+            &sources.certificate_orders,
+            &never,
+        )
+        .ok_or(defect)?;
+        let reported =
+            first_reported(function, sources, certificates, gaps, &never).ok_or(defect)?;
         let stop = |at: &NodePath, feature: UnsupportedSemanticFeature| -> Result<(), CheckStop> {
             let node = self.declarations.tree.node_with_path(at).ok_or(defect)?;
             self.declarations.unsupported(feature, node)
         };
         let issue = match (reported, &gaps.first) {
             (Some(Reported::Goal(rejected)), _) => self.rejection(function, sources, &rejected),
-            (Some(Reported::Overlapping(at, overlapping)), _) => self.overlapping_issue(at, overlapping),
+            (Some(Reported::Overlapping(at, overlapping)), _) => {
+                self.overlapping_issue(at, overlapping)
+            }
             (Some(Reported::Rejected(rejection)), _) => self.certificate_issue(rejection),
             (_, Some((at, feature))) => return Ok(stop(at, *feature)),
             (Some(Reported::Unjudged(at)), None) => {
-                return Ok(stop(at, UnsupportedSemanticFeature::UnjudgedSeparationCertificate));
+                return Ok(stop(
+                    at,
+                    UnsupportedSemanticFeature::UnjudgedSeparationCertificate,
+                ));
             }
             (None, None) => return Ok(Ok(())),
         };
@@ -327,17 +369,34 @@ impl TypeContext<'_> {
                 _ => RecordKind::RelationBounds(place),
             };
             let by = own_goal.owed.as_ref().ok_or(missing)?;
-            let failure = Failure { answer: &own_goal.answer, owed: Owed::Clause { place, by }, exit: None, kind, certificate: None };
-            return Err(CheckStop::source_issue(self.goal_issue(member, sources, &failure)?));
+            let failure = Failure {
+                answer: &own_goal.answer,
+                owed: Owed::Clause { place, by },
+                exit: None,
+                kind,
+                certificate: None,
+            };
+            return Err(CheckStop::source_issue(
+                self.goal_issue(member, sources, &failure)?,
+            ));
         }
         if let Some(gap) = sources.unformed.first() {
             let node = match &gap.at {
-                Some(at) => self.declarations.tree.node_with_path(at).ok_or(SemanticCompilerFailure::ObligationContract)?,
+                Some(at) => self
+                    .declarations
+                    .tree
+                    .node_with_path(at)
+                    .ok_or(SemanticCompilerFailure::ObligationContract)?,
                 None => declaration,
             };
-            return self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedClause, node);
+            return self
+                .declarations
+                .unsupported(UnsupportedSemanticFeature::UnjudgedClause, node);
         }
-        if sources.unanswered_own().any(|(record, _)| read(record.kind)) {
+        if sources
+            .unanswered_own()
+            .any(|(record, _)| read(record.kind))
+        {
             return Err(SemanticCompilerFailure::ObligationContract.into());
         }
         Ok(())
@@ -357,14 +416,19 @@ impl TypeContext<'_> {
             found.extend(
                 slot.answers()
                     .into_iter()
-                    .filter(|answer| answer.outcome == Outcome::Proved && answer.contradictory == Some(true))
+                    .filter(|answer| {
+                        answer.outcome == Outcome::Proved && answer.contradictory == Some(true)
+                    })
                     .map(|_| format!("a {kind:?} goal of the {} record", record.rule.id())),
             );
         }
         found.extend(
             sources
                 .own_goals()
-                .filter(|own_goal| own_goal.answer.outcome == Outcome::Proved && own_goal.answer.contradictory == Some(true))
+                .filter(|own_goal| {
+                    own_goal.answer.outcome == Outcome::Proved
+                        && own_goal.answer.contradictory == Some(true)
+                })
                 .map(|own_goal| format!("a {:?} goal", own_goal.kind)),
         );
         if let Ok(mut kept) = self.contradictions.lock() {
@@ -375,15 +439,16 @@ impl TypeContext<'_> {
     /// [REL-5] the rejection of the postcondition of `record`, which no exit
     /// selects.
     fn unselected(&self, function: &CheckedFunction, record: u32) -> CheckStop {
-        let postcondition = function
-            .obligations
-            .get(record as usize)
-            .and_then(|record| match record.subject {
-                ObligationSubject::Postcondition { relation_ordinal } => {
-                    function.postconditions.get(relation_ordinal as usize)
-                }
-                _ => None,
-            });
+        let postcondition =
+            function
+                .obligations
+                .get(record as usize)
+                .and_then(|record| match record.subject {
+                    ObligationSubject::Postcondition { relation_ordinal } => {
+                        function.postconditions.get(relation_ordinal as usize)
+                    }
+                    _ => None,
+                });
         let Some(postcondition) = postcondition else {
             return SemanticCompilerFailure::ObligationContract.into();
         };
@@ -403,17 +468,30 @@ impl TypeContext<'_> {
     fn untaken(&self, decided: &DecidedCondition) -> Result<Vec<SyntaxCoordinate>, CheckStop> {
         let tree = &self.declarations.tree;
         let nodes = kept_branch::dropped(tree, self.link(decided)?.0, decided.truth)?;
-        nodes.into_iter().map(|node| Ok(tree.coordinate(node)?)).collect()
+        nodes
+            .into_iter()
+            .map(|node| Ok(tree.coordinate(node)?))
+            .collect()
     }
 
     /// The link whose test `decided` is, with the repair that deletes it.
-    fn link<'d>(&self, decided: &'d DecidedCondition) -> Result<(NodeId, &'d Repair<NodePath>), CheckStop> {
+    fn link<'d>(
+        &self,
+        decided: &'d DecidedCondition,
+    ) -> Result<(NodeId, &'d Repair<NodePath>), CheckStop> {
         let tree = &self.declarations.tree;
-        let repair = decided.repair.as_ref().ok_or(SemanticCompilerFailure::ObligationContract)?;
-        let (Deletion::RemoveTest { link, .. } | Deletion::ResolveValueIf { link, .. }) = &repair.deletion else {
+        let repair = decided
+            .repair
+            .as_ref()
+            .ok_or(SemanticCompilerFailure::ObligationContract)?;
+        let (Deletion::RemoveTest { link, .. } | Deletion::ResolveValueIf { link, .. }) =
+            &repair.deletion
+        else {
             return Err(SemanticCompilerFailure::ObligationContract.into());
         };
-        let link = tree.node_with_path(link).ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        let link = tree
+            .node_with_path(link)
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         Ok((kept_branch::link_of(tree, link)?, repair))
     }
 
@@ -442,11 +520,16 @@ impl TypeContext<'_> {
         let mut unreachable = Vec::new();
         let mut gone = Vec::new();
         for statement in &repair.then_unreachable {
-            let node = tree.node_with_path(statement).ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            let node = tree
+                .node_with_path(statement)
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             unreachable.push(tree.source_spelling(node)?);
             gone.push(tree.coordinate(node)?);
         }
-        let goes = |statement| tree.coordinate(statement).is_ok_and(|at| gone.contains(&at));
+        let goes = |statement| {
+            tree.coordinate(statement)
+                .is_ok_and(|at| gone.contains(&at))
+        };
         let left = kept_branch::left(tree, link, truth, &goes)?;
         Ok((left, unreachable))
     }
@@ -462,13 +545,18 @@ impl TypeContext<'_> {
     ) -> Result<SemanticIssue, CheckStop> {
         let (link, repair) = self.link(decided)?;
         let (left, unreachable) = self.kept_condition(link, repair, decided.truth)?;
-        let (disposition, mechanical_fix) = condition_fix(&decided.condition, repair, &left, &unreachable);
+        let (disposition, mechanical_fix) =
+            condition_fix(&decided.condition, repair, &left, &unreachable);
         let mut repairs = vec![repair.clone()];
         if repair.is_decided(&left) {
-            let mut later = sources.answers.iter().filter_map(|slot| match slot {
-                Slot::Condition(Some(test)) if test.order > decided.order => Some(test),
-                _ => None,
-            }).collect::<Vec<_>>();
+            let mut later = sources
+                .answers
+                .iter()
+                .filter_map(|slot| match slot {
+                    Slot::Condition(Some(test)) if test.order > decided.order => Some(test),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
             later.sort_unstable_by_key(|test| test.order);
             for test in later {
                 let (link, repair) = self.link(test)?;
@@ -498,7 +586,12 @@ impl TypeContext<'_> {
 
     /// The rejection of one goal the checker does not prove, at the construct that owes it, with
     /// its payload and repair.
-    fn goal_issue(&self, function: &CheckedFunction, sources: &Sources, failure: &Failure<'_>) -> Result<SemanticIssue, CheckStop> {
+    fn goal_issue(
+        &self,
+        function: &CheckedFunction,
+        sources: &Sources,
+        failure: &Failure<'_>,
+    ) -> Result<SemanticIssue, CheckStop> {
         if let Some(rejection) = failure.certificate {
             return self.certificate_issue(rejection);
         }
@@ -513,9 +606,10 @@ impl TypeContext<'_> {
         let location = self.declarations.node_location(failure.site())?;
         let disposition = derived(payload);
         let mechanical_fix = match (failure.kind, failure.owed) {
-            (RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant), Owed::Clause { by, .. }) => {
-                self.header_read_repair(function, by, payload)?
-            }
+            (
+                RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant),
+                Owed::Clause { by, .. },
+            ) => self.header_read_repair(function, by, payload)?,
             _ => match self.restoring_repair(function, payload)? {
                 Some(repair) => repair,
                 None => payload.repairs.join("; or "),
@@ -535,12 +629,21 @@ impl TypeContext<'_> {
             | RecordKind::CarriedPostcondition
             | RecordKind::Construction
             | RecordKind::AtomicExit => {
-                return self.undischarged_relation(function, failure, payload, location, disposition, mechanical_fix);
+                return self.undischarged_relation(
+                    function,
+                    failure,
+                    payload,
+                    location,
+                    disposition,
+                    mechanical_fix,
+                );
             }
             RecordKind::CallSeparation
             | RecordKind::ExchangeSeparation
             | RecordKind::ReferencePreservation
-            | RecordKind::Condition => return Err(SemanticCompilerFailure::ObligationContract.into()),
+            | RecordKind::Condition => {
+                return Err(SemanticCompilerFailure::ObligationContract.into());
+            }
         };
         Ok(SemanticIssue {
             rule,
@@ -560,7 +663,11 @@ impl TypeContext<'_> {
     /// (decisions `lost-header-relation-named-at-the-join` and
     /// `lost-subscript-facts-name-the-writing-call`); `None` where it lost
     /// nothing a writer can put back.
-    fn restoring_repair(&self, function: &CheckedFunction, payload: &Payload) -> Result<Option<String>, CheckStop> {
+    fn restoring_repair(
+        &self,
+        function: &CheckedFunction,
+        payload: &Payload,
+    ) -> Result<Option<String>, CheckStop> {
         let header = match payload.lost.as_deref() {
             None => return Ok(None),
             Some(Lost::Calls(notes)) => {
@@ -583,12 +690,22 @@ impl TypeContext<'_> {
         while tree.production(written)? != Production::HeaderInvariant {
             written = tree.parent(written)?.ok_or(missing)?;
         }
-        let Some(name) = self.declarations.optional_declaration_at(written, DeclarationRole::Invariant)? else {
+        let Some(name) = self
+            .declarations
+            .optional_declaration_at(written, DeclarationRole::Invariant)?
+        else {
             return Ok(None);
         };
         let relation = {
-            let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-            contracts.header_invariant(function.id, &header.invariant).ok_or(missing)?.spelling.clone()
+            let contracts = self
+                .contracts
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            contracts
+                .header_invariant(function.id, &header.invariant)
+                .ok_or(missing)?
+                .spelling
+                .clone()
         };
         let note = LostHeaderRelationNote {
             name: name.spelling().to_owned(),
@@ -609,7 +726,9 @@ impl TypeContext<'_> {
         failure: &Failure<'_>,
     ) -> Result<SemanticIssue, CheckStop> {
         let missing = SemanticCompilerFailure::ObligationContract;
-        let (Owed::Record(record), Claim::Separation(number)) = (failure.owed, &failure.answer.goal.claim) else {
+        let (Owed::Record(record), Claim::Separation(number)) =
+            (failure.owed, &failure.answer.goal.claim)
+        else {
             return Err(missing.into());
         };
         let judgment = function.separations.get(*number as usize).ok_or(missing)?;
@@ -618,10 +737,13 @@ impl TypeContext<'_> {
             _ => return Err(missing.into()),
         };
         let kind = match &judgment.judgment {
-            CheckedSeparationJudgment::Call { exchange, names, .. } => SemanticIssueKind::UndischargedCallSeparation {
-                residual: open
-                    .form
-                    .render(&self.render_open_place(&open.left, names)?, &self.render_open_place(&open.right, names)?),
+            CheckedSeparationJudgment::Call {
+                exchange, names, ..
+            } => SemanticIssueKind::UndischargedCallSeparation {
+                residual: open.form.render(
+                    &self.render_open_place(&open.left, names)?,
+                    &self.render_open_place(&open.right, names)?,
+                ),
                 mechanical_fix: if *exchange {
                     repairs::EXCHANGE_SEPARATION
                 } else {
@@ -642,7 +764,11 @@ impl TypeContext<'_> {
                     .get(query as usize)
                     .and_then(|question| question.reference_use.as_ref())
                     .ok_or(missing)?;
-                let event = if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { happened };
+                let event = if open.key_sets {
+                    InvalidationEvent::KeySetEnded.phrase()
+                } else {
+                    happened
+                };
                 unpreserved_use(used, event)
             }
         };
@@ -668,16 +794,26 @@ impl TypeContext<'_> {
         payload: &Payload,
     ) -> Result<String, CheckStop> {
         let missing = SemanticCompilerFailure::ObligationContract;
-        let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-        let contract = contracts.header_invariant(function.id, &read.clause).ok_or(missing)?;
-        let subscript = contract.subscripts.iter().find(|subscript| subscript.node == read.site);
+        let contracts = self
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let contract = contracts
+            .header_invariant(function.id, &read.clause)
+            .ok_or(missing)?;
+        let subscript = contract
+            .subscripts
+            .iter()
+            .find(|subscript| subscript.node == read.site);
         let tree = &self.declarations.tree;
         let mut header = tree.node_with_path(&read.clause).ok_or(missing)?;
         while tree.production(header)? != Production::HeaderInvariant {
             header = tree.parent(header)?.ok_or(missing)?;
         }
         // A range clause already states its relation over a range.
-        let named = self.declarations.optional_declaration_at(header, DeclarationRole::Invariant)?;
+        let named = self
+            .declarations
+            .optional_declaration_at(header, DeclarationRole::Invariant)?;
         let element = match (subscript, named) {
             (Some(subscript), Some(named)) => {
                 self.counted_element(function, header, contract, subscript, named.spelling())?
@@ -687,8 +823,13 @@ impl TypeContext<'_> {
         if let (Some(element), Some(subscript), Some(named)) = (element, subscript, named) {
             // The requirement names the run's length, so the run must not be
             // one the binder selects.
-            let extent = (!reads_local(&subscript.base, element.binder)).then(|| length_text(subscript));
-            return Ok(repairs::counted_element_invariant(named.spelling(), &element, extent.as_deref()));
+            let extent =
+                (!reads_local(&subscript.base, element.binder)).then(|| length_text(subscript));
+            return Ok(repairs::counted_element_invariant(
+                named.spelling(),
+                &element,
+                extent.as_deref(),
+            ));
         }
         let name = named.map_or(contract.spelling.as_str(), DeclarationRecord::spelling);
         Ok(std::iter::once(repairs::loop_invariant_formation(name))
@@ -715,7 +856,10 @@ impl TypeContext<'_> {
         let Some(range) = tree.first_child_with(header_loop, Production::ForBinding)? else {
             return Ok(None);
         };
-        let binder_name = self.declarations.declaration_at(range, DeclarationRole::CountedBinder)?.spelling();
+        let binder_name = self
+            .declarations
+            .declaration_at(range, DeclarationRole::CountedBinder)?
+            .spelling();
         let [(read, _)] = subscript.offset.terms.as_slice() else {
             return Ok(None);
         };
@@ -725,7 +869,9 @@ impl TypeContext<'_> {
         if subscript.offset_text != binder_name || !is_local(&subscript.offset, binder) {
             return Ok(None);
         }
-        let lower = tree.first_child_with(range, Production::Atom)?.ok_or(missing)?;
+        let lower = tree
+            .first_child_with(range, Production::Atom)?
+            .ok_or(missing)?;
         let mut declared = header_loop;
         while tree.production(declared)? != Production::FnDecl {
             declared = tree.parent(declared)?.ok_or(missing)?;
@@ -740,7 +886,9 @@ impl TypeContext<'_> {
                     .resolved
                     .declarations()
                     .iter()
-                    .any(|record| record.spelling() == name && repairs::keeps_its_name(record.role()))
+                    .any(|record| {
+                        record.spelling() == name && repairs::keeps_its_name(record.role())
+                    })
         };
         let variable = repairs::fresh_repair_name("k", taken);
         let mut reads = Vec::new();
@@ -749,7 +897,11 @@ impl TypeContext<'_> {
         }
         let requirement_in_scope = reads.iter().all(|read| match read.root {
             Root::Local(binding) => {
-                binding == binder || function.parameters.iter().any(|parameter| parameter.binding == binding)
+                binding == binder
+                    || function
+                        .parameters
+                        .iter()
+                        .any(|parameter| parameter.binding == binding)
             }
             _ => true,
         });
@@ -766,7 +918,11 @@ impl TypeContext<'_> {
 
     /// The rejection of the separation certificate at `at`, which leaves
     /// `overlapping` [PAR-3].
-    fn overlapping_issue(&self, at: &NodePath, overlapping: &Overlapping) -> Result<SemanticIssue, CheckStop> {
+    fn overlapping_issue(
+        &self,
+        at: &NodePath,
+        overlapping: &Overlapping,
+    ) -> Result<SemanticIssue, CheckStop> {
         let permission::apart::Payload { pair, repair } =
             permission::apart::payload(overlapping, |node| self.declarations.quoted(node));
         Ok(SemanticIssue {
@@ -845,20 +1001,30 @@ impl TypeContext<'_> {
         mechanical_fix: String,
     ) -> Result<SemanticIssue, CheckStop> {
         let (place, clause) = match failure.owed {
-            Owed::Clause { place: RelationPlace::Requirement, by } => {
-                (RelationPlace::Requirement, self.requires_clause(&by.clause)?)
-            }
+            Owed::Clause {
+                place: RelationPlace::Requirement,
+                by,
+            } => (
+                RelationPlace::Requirement,
+                self.requires_clause(&by.clause)?,
+            ),
             Owed::Clause { place, by } => (place, by.clause.clone()),
             Owed::Record(record) => match &record.subject {
-                ObligationSubject::CallRequirement { requires_clause, .. } => {
-                    (RelationPlace::Requirement, requires_clause.clone())
-                }
+                ObligationSubject::CallRequirement {
+                    requires_clause, ..
+                } => (RelationPlace::Requirement, requires_clause.clone()),
                 ObligationSubject::Postcondition { .. } => (
                     RelationPlace::Postcondition,
-                    postcondition_block(function, record).ok_or(SemanticCompilerFailure::ObligationContract)?.clone(),
+                    postcondition_block(function, record)
+                        .ok_or(SemanticCompilerFailure::ObligationContract)?
+                        .clone(),
                 ),
-                ObligationSubject::LoopInvariant { .. } => (RelationPlace::LoopHeaderInvariant, record.site.clone()),
-                ObligationSubject::SourceProof => (RelationPlace::LocalInvariant, record.site.clone()),
+                ObligationSubject::LoopInvariant { .. } => {
+                    (RelationPlace::LoopHeaderInvariant, record.site.clone())
+                }
+                ObligationSubject::SourceProof => {
+                    (RelationPlace::LocalInvariant, record.site.clone())
+                }
                 _ => return Err(SemanticCompilerFailure::ObligationContract.into()),
             },
         };
@@ -886,9 +1052,13 @@ impl TypeContext<'_> {
     /// which a requirement's record names too.
     pub(super) fn requires_clause(&self, path: &NodePath) -> Result<NodePath, CheckStop> {
         let tree = &self.declarations.tree;
-        let mut node = tree.node_with_path(path).ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        let mut node = tree
+            .node_with_path(path)
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         while tree.production(node)? != Production::RequiresClause {
-            node = tree.parent(node)?.ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            node = tree
+                .parent(node)?
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         }
         Ok(tree.path(node)?.clone())
     }
@@ -906,7 +1076,10 @@ pub(super) const fn derived(payload: &Payload) -> DerivedDisposition {
 /// Whether the facts there are contradict the goal of `answer`, which no
 /// further fact proves but by a contradiction.
 fn refuted(answer: &Answer) -> bool {
-    answer.payload.as_ref().is_some_and(|payload| matches!(payload.disposition, Disposition::Refuted))
+    answer
+        .payload
+        .as_ref()
+        .is_some_and(|payload| matches!(payload.disposition, Disposition::Refuted))
 }
 
 /// The first condition of `function` the basis decides, in the order the walk
@@ -954,8 +1127,14 @@ impl<'s> Certificates<'s> {
         orders: &BTreeMap<CheckedLoopId, usize>,
         never: &dyn Fn(&NodePath) -> bool,
     ) -> Option<Self> {
-        let mut found = Self { rejected: None, unjudged: None };
-        for (id, certificate) in loops.iter().filter_map(|(id, counted)| Some((id, counted.apart.as_ref()?))) {
+        let mut found = Self {
+            rejected: None,
+            unjudged: None,
+        };
+        for (id, certificate) in loops
+            .iter()
+            .filter_map(|(id, counted)| Some((id, counted.apart.as_ref()?)))
+        {
             let at = &certificate.node;
             if never(at) {
                 continue;
@@ -969,7 +1148,10 @@ impl<'s> Certificates<'s> {
                     }
                 }
                 Some(Apart::Unproved(_) | Apart::Gap(_)) | None => {
-                    if found.unjudged.is_none_or(|first| at.components() < first.components()) {
+                    if found
+                        .unjudged
+                        .is_none_or(|first| at.components() < first.components())
+                    {
                         found.unjudged = Some(at);
                     }
                 }
@@ -984,13 +1166,21 @@ impl<'s> Certificates<'s> {
     /// certificate stands among the body's goals by its own place, and one not
     /// judged after every rejection. A certificate publishes no fact, so no
     /// goal's answer rests on one not judged.
-    fn beside<Goal>(self, body: Option<(usize, Goal)>, exit: Option<Goal>) -> Option<Reported<'s, Goal>> {
+    fn beside<Goal>(
+        self,
+        body: Option<(usize, Goal)>,
+        exit: Option<Goal>,
+    ) -> Option<Reported<'s, Goal>> {
         match (body, self.rejected) {
             (Some((order, goal)), Some((place, ..))) if order < place => Some(Reported::Goal(goal)),
             (_, Some((_, _, Apart::Rejected(rejection)))) => Some(Reported::Rejected(rejection)),
-            (_, Some((_, at, Apart::Rejects { overlapping, .. }))) => Some(Reported::Overlapping(at, overlapping)),
+            (_, Some((_, at, Apart::Rejects { overlapping, .. }))) => {
+                Some(Reported::Overlapping(at, overlapping))
+            }
             (Some((_, goal)), _) => Some(Reported::Goal(goal)),
-            (None, _) => exit.map(Reported::Goal).or(self.unjudged.map(Reported::Unjudged)),
+            (None, _) => exit
+                .map(Reported::Goal)
+                .or(self.unjudged.map(Reported::Unjudged)),
         }
     }
 }
@@ -1032,7 +1222,10 @@ fn first_reported<'s>(
     never: &dyn Fn(&NodePath) -> bool,
 ) -> Option<Option<Reported<'s, Rejected<'s>>>> {
     let stands = |failure: &Failure<'_>| {
-        !gaps.facts || failure.certificate.map_or_else(|| refuted(failure.answer), permission::apart::fact_free)
+        !gaps.facts
+            || failure
+                .certificate
+                .map_or_else(|| refuted(failure.answer), permission::apart::fact_free)
     };
     let mut body = Vec::new();
     let mut exits = Vec::new();
@@ -1069,7 +1262,9 @@ fn first_reported<'s>(
             continue;
         };
         let certificate = match kind {
-            RecordKind::LocalInvariant if answer.payload.is_none() => Some(rejected_certificate(sources, record)?),
+            RecordKind::LocalInvariant if answer.payload.is_none() => {
+                Some(rejected_certificate(sources, record)?)
+            }
             _ => None,
         };
         let failure = Failure {
@@ -1090,7 +1285,10 @@ fn first_reported<'s>(
     for own_goal in sources.own_goals() {
         // The shared list has a record of every obligation of the other
         // kinds, so one here is a fault of that list.
-        let (kind, place) = own::stands_for(own_goal.kind, own_goal.carried.as_ref().map(|carried| carried.position))?;
+        let (kind, place) = own::stands_for(
+            own_goal.kind,
+            own_goal.carried.as_ref().map(|carried| carried.position),
+        )?;
         if own_goal.answer.outcome == Outcome::Proved {
             continue;
         }
@@ -1124,11 +1322,20 @@ fn first_reported<'s>(
             *first = failure.answer.order.min(*first);
         }
     }
-    let place = |failure: &Failure<'_>| failure.called().map_or(failure.answer.order, |(site, _)| calls[site]);
-    let first = body.into_iter().filter(|failure| !never(failure.site())).min_by_key(|failure| {
-        let clause = failure.called().map_or(&[][..], |(_, clause)| clause.components());
-        (place(failure), clause, failure.answer.order)
-    });
+    let place = |failure: &Failure<'_>| {
+        failure
+            .called()
+            .map_or(failure.answer.order, |(site, _)| calls[site])
+    };
+    let first = body
+        .into_iter()
+        .filter(|failure| !never(failure.site()))
+        .min_by_key(|failure| {
+            let clause = failure
+                .called()
+                .map_or(&[][..], |(_, clause)| clause.components());
+            (place(failure), clause, failure.answer.order)
+        });
     exits.sort_by_key(|(clause, failure)| {
         (
             clause.components(),
@@ -1148,18 +1355,31 @@ fn first_reported<'s>(
         .next()
         .or_else(|| carried_exits.into_iter().map(|(_, failure)| failure).next())
         .map(Rejected::Goal)
-        .or_else(|| first_condition(function, sources).map(|(record, decided)| Rejected::Condition(record, decided)));
-    Some(certificates.beside(first.map(|failure| (place(&failure), Rejected::Goal(failure))), last))
+        .or_else(|| {
+            first_condition(function, sources)
+                .map(|(record, decided)| Rejected::Condition(record, decided))
+        });
+    Some(certificates.beside(
+        first.map(|failure| (place(&failure), Rejected::Goal(failure))),
+        last,
+    ))
 }
 
 /// The block of the postcondition a record of `function` owes; `None` where it
 /// owes none, and `Some(None)` where the function has no such postcondition.
-fn exit_clause<'s>(function: &'s CheckedFunction, record: &'s ObligationRecord) -> Option<Option<&'s NodePath>> {
-    matches!(record.subject, ObligationSubject::Postcondition { .. }).then(|| postcondition_block(function, record))
+fn exit_clause<'s>(
+    function: &'s CheckedFunction,
+    record: &'s ObligationRecord,
+) -> Option<Option<&'s NodePath>> {
+    matches!(record.subject, ObligationSubject::Postcondition { .. })
+        .then(|| postcondition_block(function, record))
 }
 
 /// The block of the postcondition a record of `function` owes.
-fn postcondition_block<'s>(function: &'s CheckedFunction, record: &ObligationRecord) -> Option<&'s NodePath> {
+fn postcondition_block<'s>(
+    function: &'s CheckedFunction,
+    record: &ObligationRecord,
+) -> Option<&'s NodePath> {
     let ObligationSubject::Postcondition { relation_ordinal } = &record.subject else {
         return None;
     };
@@ -1172,7 +1392,10 @@ fn postcondition_block<'s>(function: &'s CheckedFunction, record: &ObligationRec
 /// The rejection of the certificate of the local invariant `record` owes,
 /// the last the walk judged at its node; `None` where the walk rejected none
 /// there, so the record's answer has no payload to report.
-fn rejected_certificate<'s>(sources: &'s Sources, record: &ObligationRecord) -> Option<&'s Rejection> {
+fn rejected_certificate<'s>(
+    sources: &'s Sources,
+    record: &ObligationRecord,
+) -> Option<&'s Rejection> {
     sources
         .certificates
         .iter()
@@ -1198,12 +1421,15 @@ fn certificate_disposition(rejection: &Rejection) -> Option<DerivedDisposition> 
     let Rejection::Prf1(payload) = rejection else {
         return None;
     };
-    payload.derivation.as_ref().map(|derivation| match derivation.disposition {
-        CertificateDisposition::Unproved => DerivedDisposition::Unproved,
-        CertificateDisposition::Refuted => DerivedDisposition::Refuted,
-        CertificateDisposition::OverCeiling(ceiling) => over_ceiling(ceiling),
-        CertificateDisposition::Redundant => DerivedDisposition::Redundant,
-    })
+    payload
+        .derivation
+        .as_ref()
+        .map(|derivation| match derivation.disposition {
+            CertificateDisposition::Unproved => DerivedDisposition::Unproved,
+            CertificateDisposition::Refuted => DerivedDisposition::Refuted,
+            CertificateDisposition::OverCeiling(ceiling) => over_ceiling(ceiling),
+            CertificateDisposition::Redundant => DerivedDisposition::Redundant,
+        })
 }
 
 /// What the specification's acceptance did with each function it judged, on this thread, for a test
@@ -1234,7 +1460,9 @@ pub(crate) mod log {
     pub(crate) fn decisions<T>(run: impl FnOnce() -> T) -> (T, Vec<(String, Decision)>) {
         DECISIONS.with(|decisions| *decisions.borrow_mut() = Some(Vec::new()));
         let result = run();
-        let decisions = DECISIONS.with(|decisions| decisions.borrow_mut().take()).unwrap_or_default();
+        let decisions = DECISIONS
+            .with(|decisions| decisions.borrow_mut().take())
+            .unwrap_or_default();
         (result, decisions)
     }
 
@@ -1250,7 +1478,11 @@ pub(crate) mod log {
         });
     }
 
-    pub(super) fn unsupported(types: &TypeContext<'_>, function: &CheckedFunction, feature: UnsupportedSemanticFeature) {
+    pub(super) fn unsupported(
+        types: &TypeContext<'_>,
+        function: &CheckedFunction,
+        feature: UnsupportedSemanticFeature,
+    ) {
         push(types, function, Decision::Unsupported(feature));
     }
 
@@ -1274,14 +1506,27 @@ mod tests {
 
     /// The node of the certificate of loop `id`.
     fn node(id: u32) -> NodePath {
-        NodePath { components: vec![id] }
+        NodePath {
+            components: vec![id],
+        }
     }
 
     /// A rejection of the certificate of loop `id`.
     fn rejects(id: u32) -> Apart {
-        let site = AccessSite { node: node(id), kind: AccessKind::Write };
-        let overlapping = Overlapping { first: site.clone(), second: site, disposition: Disposition::Open };
-        Apart::Rejects { at: node(id), overlapping, refuted: false }
+        let site = AccessSite {
+            node: node(id),
+            kind: AccessKind::Write,
+        };
+        let overlapping = Overlapping {
+            first: site.clone(),
+            second: site,
+            disposition: Disposition::Open,
+        };
+        Apart::Rejects {
+            at: node(id),
+            overlapping,
+            refuted: false,
+        }
     }
 
     /// What is reported beside `body` and `exit`, a goal named by its text,
@@ -1298,11 +1543,17 @@ mod tests {
             invariants: Vec::new(),
             apart: Some(CheckedApart { node: node(id.0) }),
         };
-        let loops: BTreeMap<_, _> = ids().take(verdicts.len()).map(|id| (id, counted(id))).collect();
-        let verdicts: BTreeMap<_, _> =
-            ids().zip(verdicts).filter_map(|(id, verdict)| Some((id, verdict.clone()?))).collect();
+        let loops: BTreeMap<_, _> = ids()
+            .take(verdicts.len())
+            .map(|id| (id, counted(id)))
+            .collect();
+        let verdicts: BTreeMap<_, _> = ids()
+            .zip(verdicts)
+            .filter_map(|(id, verdict)| Some((id, verdict.clone()?)))
+            .collect();
         let orders = ids().zip(orders.iter().copied()).collect();
-        let certificates = Certificates::of(&loops, &verdicts, &orders, &|_| false).expect("each rejected one has a place");
+        let certificates = Certificates::of(&loops, &verdicts, &orders, &|_| false)
+            .expect("each rejected one has a place");
         match certificates.beside(body, exit) {
             None => "accepted".to_owned(),
             Some(Reported::Goal(goal)) => goal.to_owned(),
@@ -1324,13 +1575,32 @@ mod tests {
         assert_eq!(reported(&[], &[], None, None), "accepted");
         assert_eq!(reported(&[holds()], &[], None, None), "accepted");
         for verdict in [unproved(), gap(), None] {
-            assert_eq!(reported(&[holds(), verdict.clone()], &[], None, None), "unjudged [1]", "{verdict:?}");
+            assert_eq!(
+                reported(&[holds(), verdict.clone()], &[], None, None),
+                "unjudged [1]",
+                "{verdict:?}"
+            );
             let alone = std::slice::from_ref(&verdict);
-            assert_eq!(reported(alone, &[], Some((3, "goal")), None), "goal", "{verdict:?}");
-            assert_eq!(reported(alone, &[], None, Some("exit")), "exit", "{verdict:?}");
-            assert_eq!(reported(&[verdict.clone(), Some(rejects(1))], &[0, 1], None, None), "overlapping [1]", "{verdict:?}");
+            assert_eq!(
+                reported(alone, &[], Some((3, "goal")), None),
+                "goal",
+                "{verdict:?}"
+            );
+            assert_eq!(
+                reported(alone, &[], None, Some("exit")),
+                "exit",
+                "{verdict:?}"
+            );
+            assert_eq!(
+                reported(&[verdict.clone(), Some(rejects(1))], &[0, 1], None, None),
+                "overlapping [1]",
+                "{verdict:?}"
+            );
         }
-        assert_eq!(reported(&[gap(), unproved()], &[], None, None), "unjudged [0]");
+        assert_eq!(
+            reported(&[gap(), unproved()], &[], None, None),
+            "unjudged [0]"
+        );
     }
 
     /// [DIAG-4] a rejected certificate stands among the goals of the body by
@@ -1352,7 +1622,10 @@ mod tests {
             assert_eq!(one(Some((6, "after")), Some("exit")), name);
             assert_eq!(one(None, Some("exit")), name);
         }
-        assert_eq!(reported(&[Some(rejects(0)), Some(rejects(1))], &[7, 2], None, None), "overlapping [1]");
+        assert_eq!(
+            reported(&[Some(rejects(0)), Some(rejects(1))], &[7, 2], None, None),
+            "overlapping [1]"
+        );
     }
 
     /// [PRF-2] a named step's rejection cites PRF-2 at the step's own node, with no disposition,
@@ -1360,7 +1633,9 @@ mod tests {
     /// is wrong before the walk, so only this test reads the mapping.
     #[test]
     fn a_prf_2_rejection_cites_the_active_range_4_at_its_step() {
-        let node = NodePath { components: vec![3, 1] };
+        let node = NodePath {
+            components: vec![3, 1],
+        };
         let rejection = Rejection::Prf2(Prf2 {
             node: node.clone(),
             name: "within".to_owned(),

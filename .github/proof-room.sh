@@ -18,9 +18,8 @@
 # queued or in progress, this run's own besides this job, and at least one for a
 # run. A run whose `proof-start` has not ended, or that lists no job yet, or
 # whose step `Give the parts` passed with no part listed, is counted with the
-# largest size besides: it may take that many. No run is counted after 170
-# minutes, when the engine stops waiting for it (`too_long` of [ci.fast] in
-# wf-agents.toml). The counting stops once no size can fit.
+# largest size besides: it may take that many. Count all active runs since the engine
+# can exclude queued time from its wait. The counting stops once no size can fit.
 #
 # It reads the job's own GITHUB_* variables, and GH_TOKEN, which needs the scope
 # `actions: read`.
@@ -55,10 +54,9 @@ left=$(gh api rate_limit | jq -er '.resources.core.remaining') \
 held=$(jq -er --arg job "$GITHUB_JOB" '[.[].jobs[] | select(.name != $job and .status != "completed")] | length' "$scratch/jobs") \
     || one_machine "the run's jobs could not be read"
 
-since=$(jq -nr 'now - 170 * 60 | floor | todate')
 : > "$scratch/runs"
 for status in queued in_progress; do
-    gh api --paginate --slurp "$api/workflows/$workflow/runs?status=$status&per_page=100&created=%3E%3D$since" >> "$scratch/runs" \
+    gh api --paginate --slurp "$api/workflows/$workflow/runs?status=$status&per_page=100" >> "$scratch/runs" \
         || one_machine "the $status runs of $workflow could not be listed"
 done
 others=$(jq -rs --argjson own "$GITHUB_RUN_ID" \

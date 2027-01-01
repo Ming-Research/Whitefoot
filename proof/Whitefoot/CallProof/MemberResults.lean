@@ -45,21 +45,25 @@ def NestedEntry (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realiz
       FunctionAt c env ms p B ∧ InUse c env ms u B ∧ B ≠ (y, 0) ∧
       CurrentEntry prog c env r ms u B a.place
 
-/-- Either schedule installs members from a node that makes no call. -/
-theorem installer (laid : Laid prog c r) (paths : PathsResolveByStep prog r) (run : RunTo c env ms p)
-    (site : AtSite c (ms j) st g members cells next) (lt : j < p) {e : SourcePt × List (String × Held)}
-    (mem : e ∈ members) (at_ : AtNode prog r g.point fn i f b) : (b.node i).callSite? = none := by
-  obtain ⟨look, _, _, ⟨_, frames⟩, store, evs, ran⟩ := site
-  obtain ⟨fn', known, _⟩ := (laid.frames_known paths.selfTail run j (Nat.le_of_lt lt) st
-    (List.mem_of_find?_eq_some look)).1 g (by rw [frames]; exact List.mem_cons_self)
-  obtain ⟨_, _, _, there, _, quiet, _⟩ := laid.overlaps known ⟨_, _, _, _, ran⟩
-    (List.mem_map.mpr ⟨e, mem, rfl⟩)
-  obtain ⟨_, rfl, _, rfl⟩ := at_.same there
-  exact quiet
+/-- What the join of a member that runs statements of `A` itself combines lies
+under an entry of the row of `A` in the store of the join. -/
+theorem RowPremises.join_entry (R : RowPremises prog c r env ms p) (lt : t < p) (made : MadeAt ms t n s x a) {A : ActId}
+    (no : ¬ SuppliedRun r ms p A) (function : FunctionAt c env ms p A) (passed : PassedTo c env r ms p A t a.place)
+    (red : JoinReduces (ms t) s a.place) (within : RunsWithin c env prog r ms p A x) (now : (ms t).hasFrame A) :
+    CurrentEntry prog c env r ms t A a.place := by
+  have tp := Nat.le_of_lt lt
+  obtain ⟨w, look, act⟩ := made.actor
+  obtain ⟨q, s', z, fr, fn, i, _, b, qt, run, rfl, at_, e, he, _, cov⟩ :=
+    R.joins t lt s w x A a.place look act red within function no passed
+  refine R.recalled_entry qt tp run at_ he ?_
+  exact covers_same (fun w => (root_store_same (a := ⟨.refParam e.root, e.steps⟩) rfl
+    (R.same_entry (Nat.le_trans qt tp) tp (running_has run) now e.root) w).symm)
+    (covers_less (fun _ => rfl) (ov_covers_refl _) cov)
 
 /-- Climb the wrappers above the actor to the first function that
-launched one. Its launching node contributes the access, so its row
-states an entry for it. The descent from a call member starts with a
+launched one. Its launching node contributes the access, or a node that
+a member ran for it does, or its row covers what a member's join combines, so
+its row states an entry for it. The descent from a call member starts with a
 call, so that function lies strictly below the member. Neither launch
 on the way needs to overlap. -/
 theorem RowPremises.nested_entry (R : RowPremises prog c r env ms p)
@@ -70,6 +74,12 @@ theorem RowPremises.nested_entry (R : RowPremises prog c r env ms p)
   have tp := Nat.le_of_lt lt
   obtain ⟨_, look, act⟩ := made.actor
   have live := actor_allocated (R.run.started tp) (List.mem_of_find?_eq_some look) act
+  have launched : ∀ B, BegunFrom c env ms p (y, 0) B → B ≠ (y, 0) →
+      ∃ h u w f, h < p ∧ BeginsAt c env (ms h) u w f (ms (h + 1)) B := by
+    intro B chain ne
+    cases chain with
+    | self => exact absurd rfl ne
+    | step _ begins hp => exact ⟨_, _, _, _, hp, begins⟩
   have climb : ∀ A, BegunFrom c env ms p (y, 0) A → BegunFrom c env ms p A x → A ≠ (y, 0) →
       ¬ FunctionAt c env ms p A →
       ∃ u B, u ≤ t ∧ BegunFrom c env ms p (y, 0) B ∧ BegunFrom c env ms p B x ∧
@@ -92,7 +102,25 @@ theorem RowPremises.nested_entry (R : RowPremises prog c r env ms p)
           (installer R.laid R.paths R.run site jp (List.mem_of_getElem? at_) node)
       by_cases function : FunctionAt c env ms p g.act
       case neg => exact ih up proper function
-      obtain ⟨gn, k, gf, gb, X, node, bound, mem, _, ⟨_, root⟩, cov⟩ := path function (passed.under before)
+      rcases path function (passed.under before) with ⟨gn, k, gf, gb, X, node, bound, mem, _, ⟨_, root⟩, cov⟩ |
+        ⟨u, s₂, st₂, fr, fn, i, f, b, X, run, within, node, exec, bound, mem, _, ⟨_, root⟩, e, when, has, cov⟩ |
+        ⟨red, within, now⟩
+      case inr.inr =>
+        obtain ⟨_, _, _, _, hp, start⟩ := launched g.act before proper
+        obtain ⟨_, _, _, _, node, _⟩ := beginner R.run R.laid R.paths begins jp
+        have no := not_supplied R.run R.laid R.paths start hp (Nat.le_of_lt jp) begins.running rfl node
+        obtain ⟨z, hz, h', hh, same⟩ := id now
+        exact ⟨t, g.act, Nat.le_refl t, before, up, function, ⟨z, hz, h', hh, by rw [same]; exact .self⟩, proper,
+          R.join_entry lt made no function (passed.under before) red within now⟩
+      case inr.inl =>
+        obtain ⟨le, et⟩ := executing_times exec when
+        obtain ⟨q, s₃, st₃, h, k, en, before₂, run₂, own, node₂, he, _, entry⟩ :=
+          R.within_entry le (Nat.le_trans et tp) run within node bound mem root has
+            (covers_less (w := false) (fun h => nomatch h) (ov_covers_refl _) cov)
+        have current := R.recalled_entry (Nat.le_trans before₂ le) (Nat.le_trans et tp) run₂ node₂ he entry
+        rw [own] at current
+        obtain ⟨z, hz, h', hh, same⟩ := has
+        exact ⟨e, g.act, et, before, up, function, ⟨z, hz, h', hh, by rw [same]; exact .self⟩, proper, current⟩
       have weak := covers_cut (covers_less (w := false) (fun h => nomatch h) (ov_covers_refl _) cov)
         (anchorSteps X.path.steps).length
       obtain ⟨en, he, same, entry⟩ := R.path_entry node bound mem root weak
@@ -162,7 +190,7 @@ theorem RowPremises.named_source (R : RowPremises prog c r env ms p)
     (above : BegunFrom c env ms p (y, 0) x) (passed : PassedTo c env r ms p (y, 0) t a.place)
     (named : NamedAt Control.callWrites c env ms t x a.place) :
     MemberSource prog c env r ms p t y x a := by
-  obtain ⟨q, s, z, fr, ctl, qt, row, rfl, d, mem, eq⟩ := named
+  obtain ⟨q, s, z, fr, ctl, qt, _, row, rfl, d, mem, eq⟩ := named
   have qp := Nat.lt_trans qt lt
   rcases at_row R.run R.laid R.paths (Nat.le_of_lt qp) row.1 no with ⟨_, _, _, _, at_, _⟩ | last
   · exact R.destination_source (a := a) qp (Nat.le_of_lt qt) row at_ above passed mem
@@ -215,11 +243,10 @@ theorem RowPremises.ordinary_source (R : RowPremises prog c r env ms p)
   have use : (ms t).hasFrame x → InUse c env ms t x := by
     rintro ⟨z, hz, fr, hf, rfl⟩
     exact ⟨z, hz, fr, hf, .self⟩
-  rcases R.base_cause lt made named begins hp no (passed.under above) with
+  rcases R.causes.base_cause lt made named begins hp no (passed.under above) with
       (⟨z, fr, fn, i, f, b, run, rfl, mine, at_⟩ |
        transfer) | ⟨res, _⟩ | ⟨_, dest⟩ |
-      ⟨red, now, q, s', z, fr, fn, i, _, b, qt, run, rfl, at_, e, he, _, cov⟩ |
-      ⟨q, z, fr, fn, i, f, b, qt, run, rfl, at_, _, ⟨w, o, h', seen, next, look, mode⟩, now, path⟩
+      ⟨red, now⟩ | guard
   · left
     exact R.running_source L lt made early ys fresh run mine at_ above passed function
       (fun first => summary z fr fn i f b run first at_)
@@ -232,12 +259,11 @@ theorem RowPremises.ordinary_source (R : RowPremises prog c r env ms p)
     exact R.named_source lt no above passed dest
   · left
     have other := join red
-    refine .inr ⟨other, t, fr.act, Nat.le_refl _, above, use now, other,
-      R.recalled_entry qt tp run at_ he ?_⟩
-    exact covers_same (fun w => (root_store_same (a := ⟨.refParam e.root, e.steps⟩) rfl
-      (R.same_entry (Nat.le_trans qt tp) tp (running_has run) now e.root) w).symm)
-      (covers_less (fun _ => rfl) (ov_covers_refl _) cov)
+    exact .inr ⟨other, t, x, Nat.le_refl _, above, use now, other,
+      R.join_entry lt made no function (passed.under above) red .self now⟩
   · left
+    obtain ⟨q, z, fr, fn, i, f, b, qt, run, rfl, at_, _, ⟨w, o, h', seen, next, look, mode⟩, now, path⟩ :=
+      R.guard_path lt (passed.under above) guard
     have other := guarded w o h' seen next look mode
     obtain ⟨e, he, cov⟩ := R.node_entry at_ (path.less (w := false) (fun h => nomatch h) (ov_covers_refl _))
     refine .inr ⟨other, t, fr.act, Nat.le_refl _, above, use now, other,

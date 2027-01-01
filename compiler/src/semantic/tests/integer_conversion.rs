@@ -1,8 +1,8 @@
 use std::fmt::Write;
 
 use crate::lowering::{OverlapLowering, lower_checked};
-use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 use crate::semantic::DerivedDisposition;
+use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
 use super::super::kernel::sources::obligations::{OwnKind, RecordKind};
 use super::super::model::{
@@ -175,11 +175,9 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
         );
-        assert_rule_kind(
-            source.as_bytes(),
-            SemanticRule::Op7,
-            |kind| matches!(kind, SemanticIssueKind::InvalidOperation { .. }),
-        );
+        assert_rule_kind(source.as_bytes(), SemanticRule::Op7, |kind| {
+            matches!(kind, SemanticIssueKind::InvalidOperation { .. })
+        });
     }
     for parameters in [
         "S: Float, D: Int",
@@ -197,11 +195,9 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
         );
-        assert_rule_kind(
-            source.as_bytes(),
-            SemanticRule::Op7,
-            |kind| matches!(kind, SemanticIssueKind::InvalidOperation { .. }),
-        );
+        assert_rule_kind(source.as_bytes(), SemanticRule::Op7, |kind| {
+            matches!(kind, SemanticIssueKind::InvalidOperation { .. })
+        });
     }
 }
 
@@ -319,7 +315,11 @@ fn main() -> status: std::process::ExitStatus pure {
             .operations
             .into_iter()
             .filter(|goal| {
-                matches!(goal.owed, Owed::Record(RecordKind::ConversionDomain) | Owed::Own(OwnKind::ConversionDomain))
+                matches!(
+                    goal.owed,
+                    Owed::Record(RecordKind::ConversionDomain)
+                        | Owed::Own(OwnKind::ConversionDomain)
+                )
             })
             .collect::<Vec<_>>();
         assert_eq!(domains.len(), 1, "{name}: {domains:?}");

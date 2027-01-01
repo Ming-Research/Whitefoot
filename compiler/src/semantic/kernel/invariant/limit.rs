@@ -73,12 +73,26 @@ impl Clone for CarriedSets {
 impl CarriedSets {
     /// Forgets every set, as a declared invariant is added.
     pub(crate) fn clear(&mut self) {
-        self.0.get_mut().unwrap_or_else(PoisonError::into_inner).clear();
+        self.0
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
     }
 
     /// The set of `owner`, whose types' declared invariants `table` holds.
-    pub(crate) fn of(&self, owner: Owner, types: Types<'_>, table: &ContractTable) -> Arc<CarriedSet> {
-        let kept = |set: &CarriedSets| set.0.lock().unwrap_or_else(PoisonError::into_inner).get(&owner).cloned();
+    pub(crate) fn of(
+        &self,
+        owner: Owner,
+        types: Types<'_>,
+        table: &ContractTable,
+    ) -> Arc<CarriedSet> {
+        let kept = |set: &CarriedSets| {
+            set.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(&owner)
+                .cloned()
+        };
         if let Some(set) = kept(self) {
             return set;
         }
@@ -230,7 +244,13 @@ impl Graph {
             graph.declared.push(
                 owner
                     .nominal()
-                    .map(|nominal| table.invariants(nominal).iter().map(|own| (!own.inactive).then(|| own_bound_variables(own))).collect())
+                    .map(|nominal| {
+                        table
+                            .invariants(nominal)
+                            .iter()
+                            .map(|own| (!own.inactive).then(|| own_bound_variables(own)))
+                            .collect()
+                    })
                     .unwrap_or_default(),
             );
             next += 1;
@@ -258,13 +278,16 @@ impl Graph {
             open[*node] = false;
         }
         let mut reached = Vec::new();
-        for (node, declared) in self.declared.iter().enumerate().filter(|(node, _)| open[*node]) {
+        for (node, declared) in self
+            .declared
+            .iter()
+            .enumerate()
+            .filter(|(node, _)| open[*node])
+        {
             for (left, distance) in distances.0[node].iter_mut().enumerate() {
-                if declared
-                    .iter()
-                    .enumerate()
-                    .any(|(ordinal, own)| own.is_some_and(|own| own <= left) && wanted((node, ordinal)))
-                {
+                if declared.iter().enumerate().any(|(ordinal, own)| {
+                    own.is_some_and(|own| own <= left) && wanted((node, ordinal))
+                }) {
                     *distance = Some(0);
                     reached.push((node, left));
                 }
@@ -277,7 +300,10 @@ impl Graph {
             for (node, left) in reached {
                 for (from, subscripts) in &self.into[node] {
                     let before = left + subscripts;
-                    if open[*from] && before <= BOUND_VARIABLES && distances.0[*from][before].is_none() {
+                    if open[*from]
+                        && before <= BOUND_VARIABLES
+                        && distances.0[*from][before].is_none()
+                    {
                         distances.0[*from][before] = Some(length);
                         further.push((*from, before));
                     }
@@ -349,7 +375,11 @@ impl Graph {
                 }
             }
         }
-        self.edges.iter().flatten().filter(|edge| reaches[edge.to]).count()
+        self.edges
+            .iter()
+            .flatten()
+            .filter(|edge| reaches[edge.to])
+            .count()
     }
 
     /// The first item of the carried set whose invariant `wanted` names: at
@@ -418,7 +448,12 @@ fn form(owner: Owner, types: Types<'_>, table: &ContractTable) -> CarriedSet {
     }
     if let Some((found, ways)) = graph
         .first(&|declared| over.contains_key(&declared))
-        .and_then(|found| Some((graph.carried(&found, table)?, *over.get(&(found.path.last(), found.ordinal))?)))
+        .and_then(|found| {
+            Some((
+                graph.carried(&found, table)?,
+                *over.get(&(found.path.last(), found.ordinal))?,
+            ))
+        })
     {
         return CarriedSet::Over(Box::new(Excess { item: found, ways }));
     }

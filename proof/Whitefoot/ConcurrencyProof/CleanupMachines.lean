@@ -1,7 +1,9 @@
 module
 
-public import Whitefoot.ConcurrencyProof.CleanupSteps
 public import Whitefoot.Reachability
+public import Whitefoot.CleanupTransfers
+public import Whitefoot.ConcurrencyProof.ReplayOwed
+public import Whitefoot.Walk
 
 /-!
 # The parts of the moved cleanup, and how they compose

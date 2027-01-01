@@ -66,11 +66,19 @@ fn assert_numbered(function: &IrFunction) {
     for block in &function.blocks {
         for instruction in &block.instructions {
             for operand in instruction.operands() {
-                assert!(operand.0 < next, "{}: {operand:?} is used but not defined", function.name);
+                assert!(
+                    operand.0 < next,
+                    "{}: {operand:?} is used but not defined",
+                    function.name
+                );
             }
         }
         for operand in block.terminator.operands() {
-            assert!(operand.0 < next, "{}: {operand:?} is used but not defined", function.name);
+            assert!(
+                operand.0 < next,
+                "{}: {operand:?} is used but not defined",
+                function.name
+            );
         }
     }
 }

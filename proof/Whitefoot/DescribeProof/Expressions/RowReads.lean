@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.HolderReads
 public import Whitefoot.DescribeProof.Forms.Walks
 public import Whitefoot.DescribeProof.History
+public import Whitefoot.RowActsStatements.Writes
 
 /-!
 # A row and its acts go through a read together (part L8, #2033)
@@ -71,16 +72,25 @@ theorem validAs_reads (reads : ∀ e ∈ evs, e.IsRead) :
   unfold ValidAs
   simp only [valid_emit_reads reads]
 
+theorem entriesValidAs_reads (reads : ∀ e ∈ evs, e.IsRead) :
+    EntriesValidAs m s act (acc ++ evs) st a ↔ EntriesValidAs m s act acc st a := by
+  unfold EntriesValidAs
+  simp only [valid_emit_reads reads]
+
 /-- What a part of the row that only reads leaves of validity, where its acts
 change neither the state's roots nor the history. -/
 theorem validOn_reads (reads : ∀ e ∈ evs, e.IsRead) (valid : ValidWith m s act acc st a) {st1 : State σ}
     {a1 : ArrivalAt σ} (roots : st1.roots = st.roots) (history : a1.history = a.history) :
     ValidOn m s act acc evs st a st1 a1 := by
-  refine ⟨(validWith_reads reads).mpr ?_, fun as => (validAs_reads reads).mpr ?_⟩
+  refine ⟨(validWith_reads reads).mpr ?_, fun as => (validAs_reads reads).mpr ?_,
+    fun as => (entriesValidAs_reads reads).mpr ?_⟩
   · unfold ValidWith keepsValid at valid ⊢
     rw [roots, history]
     exact valid
   · unfold ValidAs at as ⊢
+    rw [roots, history]
+    exact as
+  · unfold EntriesValidAs at as ⊢
     rw [roots, history]
     exact as
 
@@ -151,6 +161,7 @@ structure RowAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : S
   stands : ∃ u, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row u acc ∧
     KeepsComplete u a.store ∧ (E → a.store = u)
   valid : ValidWith m s f.readAct acc st a
+  ordinary : (R.code src).preparationNames f.point = none
 
 /-- What the arrival's walk found, `x`, and what the row found at the same
 place, `y`. The two are one where either says enough of the other, or the
@@ -181,7 +192,7 @@ theorem RowAt.read (h : RunsAt w permits src env start received m) (tries : Atte
         (acc ++ [.access { kind := .read, place := p.redirectBy strand.reach.redirect } none]) st a := by
   obtain ⟨u, path, keeps, same⟩ := at_.stands
   obtain ⟨y, there, next⟩ := row_reads h tries ready found path
-  refine ⟨y, fun x here => alike_at keeps same there here, ⟨u, next, keeps, same⟩, ?_⟩
+  refine ⟨y, fun x here => alike_at keeps same there here, ⟨u, next, keeps, same⟩, ?_, at_.ordinary⟩
   refine (validWith_reads fun e mem => ?_).mpr at_.valid
   rw [List.mem_singleton] at mem
   subst mem

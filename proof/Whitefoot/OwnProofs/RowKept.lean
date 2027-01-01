@@ -4,9 +4,8 @@ public import Whitefoot.OwnProofs.RowCreate
 public import Whitefoot.OwnProofs.WordPlaces
 public import Whitefoot.OwnProofs.Cover
 public import Whitefoot.OwnProofs.RowEdit
-public import Whitefoot.OwnProofs.RowPrefixBindings
-public import Whitefoot.OwnProofs.RowPrefixReferences
 public import Whitefoot.OpProof.WindowFacts
+public import Whitefoot.OwnProofs.RowSteps
 
 /-!
 # What a surviving reference keeps across one row access

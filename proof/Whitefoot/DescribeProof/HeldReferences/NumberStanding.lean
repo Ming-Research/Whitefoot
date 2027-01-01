@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.HeldReferences.ActiveTables
+public import Whitefoot.DescribeProof.HeldReferences.NumberPoints
 
 /-! # Selection of live references in the mixed run induction -/
 
@@ -148,7 +149,9 @@ theorem standing_points {w : Witness R} {permits : HostPermits}
     know waits plain types returns s act
   exact fun S state v hv cv => (standing_keeps_state keeps standing S state v hv cv).2
 
-theorem prefix_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+/-- What holds at the start of a transfer holds after some of its acts, of the
+references those acts made too. -/
+theorem prefix_with_names (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (plain : R.NoEntrySelections src)
     (step : P → TypesStep R src) {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (mem : (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -157,7 +160,9 @@ theorem prefix_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
     (start : ∀ v, prior v → CoversUnder (R.setting src) S a v → NumberPoint P S v a) :
     ∃ made, NumberList S made pre ∧
       (∀ v, prior v → CoversUnder (R.setting src) S a v → NumberLasts S v a made) ∧
-      ∀ w, out w → CoversUnder (R.setting src) (S.applyAll pre) b w → NumberPoint P (S.applyAll pre) w b := by
+      ∀ w, out w → CoversUnder (R.setting src) (S.applyAll pre) b w →
+        NumberLasts (S.applyAll pre) w b (madeAfter S made pre) ∧
+        (P → TypedWith (S.applyAll pre) w b (madeAfter S made pre)) := by
   obtain ⟨made, kept, unknown, init⟩ := number_transfer know accepts plain mem
   have kept := (actsKept_append kept).1
   have begin_ : ∀ v, prior v → CoversUnder (R.setting src) S a v →
@@ -176,8 +181,22 @@ theorem prefix_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
     rw [split] at mem
     exact step hp p S before act (after ++ post) mem xs well formed coded ok c d v w cover lasts (was hp) from_ cw
   refine ⟨made, kept, fun v hv cv => (begin_ v hv cv).1, fun w hw cw => ?_⟩
-  obtain ⟨⟨A, al, _⟩, typed⟩ := number_acts know.laws (fun T u c xs => P → TypedWith T u c xs)
+  exact number_acts know.laws (fun T u c xs => P → TypedWith T u c xs)
     taken wf kept each begin_ w hw cw
+
+theorem prefix_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (plain : R.NoEntrySelections src)
+    (step : P → TypesStep R src) {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (mem : (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
+    (wf : S.WellFormed = true) {a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop}
+    (taken : ActsTaken (R.setting src) S pre a b prior out)
+    (start : ∀ v, prior v → CoversUnder (R.setting src) S a v → NumberPoint P S v a) :
+    ∃ made, NumberList S made pre ∧
+      (∀ v, prior v → CoversUnder (R.setting src) S a v → NumberLasts S v a made) ∧
+      ∀ w, out w → CoversUnder (R.setting src) (S.applyAll pre) b w → NumberPoint P (S.applyAll pre) w b := by
+  obtain ⟨made, kept, init, here⟩ := prefix_with_names know accepts plain step mem wf taken start
+  refine ⟨made, kept, init, fun w hw cw => ?_⟩
+  obtain ⟨⟨A, al, _⟩, typed⟩ := here w hw cw
   exact ⟨⟨A, al⟩, fun hp => (typed hp).1⟩
 
 end WithNumbers

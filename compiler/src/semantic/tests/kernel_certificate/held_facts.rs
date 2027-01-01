@@ -15,7 +15,10 @@ fn assert_holds(items: &str) {
 /// Its steps hold and do not give its target.
 fn assert_target_open(items: &str) {
     let outcome = verdict(items);
-    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}\n{items}");
+    assert!(
+        matches!(outcome, Outcome::TargetNotDerived(_)),
+        "{outcome:?}\n{items}"
+    );
 }
 
 /// [PRF-2] a loop writes the content the requirement bounds: the instance
@@ -182,7 +185,11 @@ fn a_held_facts_written_value_is_still_proved_defined() {
     let outcome = verdict(&items("5_u64"));
     let rejection = super::prf1(&outcome);
     assert_eq!(rejection.condition, Condition::Derivation, "{outcome:?}");
-    assert_eq!(rejection.step.as_deref(), Some("use f(a^[i]);"), "{outcome:?}");
+    assert_eq!(
+        rejection.step.as_deref(),
+        Some("use f(a^[i]);"),
+        "{outcome:?}"
+    );
 }
 
 /// A shared span whose invariant every statement finds and leaves true.

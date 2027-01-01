@@ -16,7 +16,10 @@ const REPAIR: &str = "on its own before the branches join";
 fn block(count: usize) -> String {
     let mut text = "struct Levela {\n  left: u64;\n  right: u64;\n}\n\n".to_owned();
     for (below, level) in ('a'..='h').zip('b'..='i') {
-        let _ = write!(text, "struct Level{level} {{\n  left: Level{below};\n  right: Level{below};\n}}\n\n");
+        let _ = write!(
+            text,
+            "struct Level{level} {{\n  left: Level{below};\n  right: Level{below};\n}}\n\n"
+        );
     }
     text.push_str("struct Block {\n");
     if count % 2 == 1 {
@@ -66,7 +69,13 @@ fn scaled(flag: Bool, given: Wide) -> result: u64 pure {{
 }}
 "
     );
-    last_bounded(counted, &program, "OP-17", "value.last * value.last", "`value.last` ");
+    last_bounded(
+        counted,
+        &program,
+        "OP-17",
+        "value.last * value.last",
+        "`value.last` ",
+    );
 }
 
 /// [STATE-4] a payload's integers count in each variant, though a value holds

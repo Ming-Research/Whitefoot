@@ -233,10 +233,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 "
         );
         assert_rule_kind(source.as_bytes(), SemanticRule::Op17, |kind| {
-            matches!(
-                kind,
-                SemanticIssueKind::UnprovedObligation { .. }
-            )
+            matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
         });
     }
 }
@@ -430,10 +427,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_rule_kind(positive_requirement, SemanticRule::Op17, |kind| {
-        matches!(
-            kind,
-            SemanticIssueKind::UnprovedObligation { .. }
-        )
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
     let negative_requirement = br#"fn require_inexact<D: Float>() -> result: unit pure contract {
   define exact = cvt.defined::<u32, D>(16777217_u32);
@@ -451,7 +445,13 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_rule_kind(negative_requirement, SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 }
 
@@ -542,7 +542,13 @@ fn main() -> status: std::process::ExitStatus pure {
         .unwrap()
         .replace("forward::<7>", "forward::<256>");
     assert_rule_kind(out_of_range.as_bytes(), SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 }
 
@@ -596,7 +602,10 @@ fn main() -> status: std::process::ExitStatus pure {{
         assert_rule_kind(source.as_bytes(), SemanticRule::Rel5, |kind| {
             matches!(
                 kind,
-                SemanticIssueKind::RelationNotFormed { reason: crate::RelationRefusal::NotAValue, .. }
+                SemanticIssueKind::RelationNotFormed {
+                    reason: crate::RelationRefusal::NotAValue,
+                    ..
+                }
             )
         });
     }
@@ -1340,7 +1349,13 @@ fn main() -> status: std::process::ExitStatus pure {{
 "
                 );
                 assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
-                    matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::LocalInvariant, .. })
+                    matches!(
+                        kind,
+                        SemanticIssueKind::UndischargedRelation {
+                            place: crate::RelationPlace::LocalInvariant,
+                            ..
+                        }
+                    )
                 });
             }
         }
@@ -1365,10 +1380,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 "
             );
             assert_rule_kind(source.as_bytes(), SemanticRule::Op17, |kind| {
-                matches!(
-                    kind,
-                    SemanticIssueKind::UnprovedObligation { .. }
-                )
+                matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
             });
         }
     }

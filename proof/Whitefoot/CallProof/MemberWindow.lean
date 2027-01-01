@@ -1,7 +1,8 @@
 module
 
-public import Whitefoot.CallProof.MemberCuts
 public import Whitefoot.CallProof.MemberCompanion
+public import Whitefoot.CallProof.MemberListed
+public import Whitefoot.CallProof.MemberWalk
 
 /-! # The length alongside a page or window part [EFF-1, REF-4] -/
 

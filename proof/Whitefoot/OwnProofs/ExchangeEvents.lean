@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.EventSelections
+public import Whitefoot.OwnProofs.PlaceWrites
 
 /-!
 # The accesses of an exchange go on (part L4)

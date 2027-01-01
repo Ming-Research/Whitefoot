@@ -1,5 +1,5 @@
-import Fixtures.WaitingReads
 import Fixtures.KeyReads
+import Fixtures.TypedWalks
 
 /-!
 # Handle resolution before a guard (#2225)

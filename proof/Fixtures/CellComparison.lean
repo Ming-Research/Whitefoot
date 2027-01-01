@@ -1,4 +1,4 @@
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 import Whitefoot.ConcurrencyProof.OrderedMembers
 
 /-! # Which member, copy and sibling accesses a comparison admits -/

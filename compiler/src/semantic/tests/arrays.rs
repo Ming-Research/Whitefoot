@@ -325,7 +325,15 @@ fn full_array_conversion_requires_fullness_and_preserves_linear_obligations() {
 }
 "#,
         SemanticRule::Rel6,
-        |kind| matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. }),
+        |kind| {
+            matches!(
+                kind,
+                SemanticIssueKind::UndischargedRelation {
+                    place: crate::RelationPlace::Requirement,
+                    ..
+                }
+            )
+        },
     );
     assert_rule_kind(
         br#"nodrop struct Token {

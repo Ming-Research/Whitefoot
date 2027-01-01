@@ -180,6 +180,7 @@ not part L3's, so no step below a place of one is read: the fragment's rows
 are pure, and the reading of a program (#762) reads its rows' steps over
 part L3's types (`l3Step`), with the program's own declarations. -/
 instance : TypeSys Whitefoot.Ty where
+  rangeReferent t := t matches .named ("[]" :: _ :: _)
   intRange t := match t with
     | .int it => some (it.minVal, it.maxVal)
     | _ => none

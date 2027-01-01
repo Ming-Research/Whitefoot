@@ -2,7 +2,7 @@ import Fixtures.SuppliedCallStates
 import Whitefoot.DescribeProof.CalleeNames
 import Whitefoot.DescribeProof.Executed
 import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.WaitingKept
+import Whitefoot.OwnProofs.SuppliedWaiting
 import Whitefoot.ViewsProof.Arguments
 import Whitefoot.ViewsProof.Program
 
@@ -65,7 +65,7 @@ def inSourceOnly (src : Source) (p : SourcePt) (name : String) : Bool :=
 
 /-- A layout of the source for `LinkedCode.realization`, which reads the marks
 of the library's points off the linked definitions alone. -/
-private def sourceLayout (src : Source) : Realization Ty SourcePt where
+def sourceLayout (src : Source) : Realization Ty SourcePt where
   site _ := none
   entry n := (src.fn? n).map entryOf
   states _ _ :=
@@ -201,13 +201,13 @@ variable {C P T K : Type} [Code C P]
 /-- `RunsAgree` gives every point with a node a site in chapter 9's view, and
 `SuppliedConfined` gives a library point none, so a library point has no node. -/
 theorem supplied_has_no_node {c : C} {prog : Prog T K} {l : PointLayout P} {vm : ViewMap}
-    {nodeOf : P → Option (Nat × Nat)} {r : Realization T P} {val : Machine P → Frame P → Valuation}
+    {nodeOf : NodeMap P T} {r : Realization T P} {val : Machine P → Frame P → Valuation}
     (confined : SuppliedConfined c prog l) (sites : r.site = l.site) (runs : RunsAgree vm nodeOf r val) {p : P}
     {fn : String} (marked : l.supplied p = some fn) : nodeOf p = none := by
   cases node : nodeOf p with
   | none => rfl
   | some x =>
-    have stands := runs.1 p x.1 x.2 node
+    have stands := runs.site p x.1 x.2 node
     rw [sites, confined.1 p (by rw [marked]; exact Option.some_ne_none _)] at stands
     cases stands
 
@@ -275,30 +275,6 @@ theorem described_excludes_running_supplied {R : Reader} {w : Witness R} {permit
     (layoutOf l).supplied x.2.point == some "place_back#1"
 
 /-! ## What a waiting caller can still read (#2261) -/
-
-open WaitingKept in
-/-- A waiting caller needs only the saved references of written parameters
-from the activation above it. Its declaration may have no nodes. Changing
-the contents of the caller's window is allowed. -/
-theorem waits_of_saved {T : Type} [DecidableEq T] {s t : Store} {act upper : ActId}
-    {prog : OwnProgram T} {pr : Nat → Nat → Query T → Bool} {tc : TypeCells T} {fn r fa : Nat}
-    {dests : List Place} {b ba : Body T} {a : AState T} (body : prog[fn]? = some b)
-    (above : prog[fa]? = some ba) (state : (analyzeBody tc (pr fn) b).pass.ins[r]? = some (some a))
-    (same : SameMachine s t act)
-    (holders : ∀ z ∈ a.holders, z.invalid = none → t.root? (.binding act z.name) = s.root? (.binding act z.name))
-    (saved : ∀ e ∈ ba.row, e.cat = .writes →
-      t.root? (.binding upper (entryName e.path.param)) = s.root? (.binding upper (entryName e.path.param)))
-    (old : waitsHeld tc prog pr s fn r act fa upper dests = true) :
-    waitsHeld tc prog pr t fn r act fa upper dests = true := by
-  have narrow : ∀ part : Body T, (∀ e ∈ part.row, e ∈ ba.row) →
-      WritesNarrow (writeEntryPlaces s part upper) (writeEntryPlaces t part upper) := by
-    intro part sub q hq
-    obtain ⟨e, he, hw, mem⟩ := written_entry hq
-    rw [saved e (sub e he) hw] at mem
-    refine ⟨q, List.mem_flatMap.mpr ⟨e, he, ?_⟩, ov_covers_refl q⟩
-    simpa only [hw, beq_self_eq_true, ↓reduceIte] using mem
-  exact waits_same body above state same holders (narrow ba fun _ h => h)
-    (narrow (ba.structuralRow tc) fun _ h => (List.mem_filter.mp h).1) old
 
 -- The final row writes the caller's storage before the return control
 -- delivers its separate result. Both names of the parameter survive.

@@ -424,7 +424,7 @@ theorem readyOf_iff {m : Machine P} (nd : (m.strands.map (·.id)).Nodup) {s : St
 /-! ## What `arrivalsOf` and `readyArrivals` read -/
 
 section
-variable {σ : StateSetting} [BEq P] [PointReading P] {hist : Array Event → σ.History} {joinOf : P → Option String}
+variable {σ : StateSetting} [BEq P] [PointReading P] {hist : Array Event → σ.History} {joinOf : JoinMap P}
   {preds : P → List P} {opens : P → List (String × String)} {referent : String → Option String}
 
 theorem mem_arrivalsOf {l : List (Machine P)} {x : P × ArrivalAt σ}
@@ -501,7 +501,7 @@ theorem ready_since_arrival : ReadySinceArrival := by
 arrival `arrivalsOf` reads of it, if the strands of each machine have distinct
 ids and those the first begins with are ready. -/
 theorem covered_arrivals_of {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [BEq P'] [PointReading P']
-    {sym : C} {derives : State σ → Obligation → Bool} {hist : Array Event → σ.History} {joinOf : P' → Option String}
+    {sym : C} {derives : State σ → Obligation → Bool} {hist : Array Event → σ.History} {joinOf : JoinMap P'}
     {preds : P' → List P'} {opens : P' → List (String × String)} {referent : String → Option String}
     {pointOf : P' → P} {own : P' → Prop} {ms : List (Machine P')} (ids : ∀ m ∈ ms, (m.strands.map (·.id)).Nodup)
     (start : ∀ m, (fromStart ms)[0]? = some m → ∀ a ∈ startArrivals m, Ready m a.strand a.frame)

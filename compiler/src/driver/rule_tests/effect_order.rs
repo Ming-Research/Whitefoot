@@ -11,8 +11,10 @@ fn probe(row: &str, body: &str) -> String {
     )
 }
 
-const WRITES: &str = "  set second^.low = 1_u64;\n  set second^.high = 2_u64;\n  set first^.low = 3_u64;\n";
-const READS: &str = "  let one = second^.low;\n  let two = first^.low;\n  let three = first^.high;\n";
+const WRITES: &str =
+    "  set second^.low = 1_u64;\n  set second^.high = 2_u64;\n  set first^.low = 3_u64;\n";
+const READS: &str =
+    "  let one = second^.low;\n  let two = first^.low;\n  let three = first^.high;\n";
 
 /// The declared order of the parameters decides between two roots, not the
 /// spelling of their names, and the bytes of the paths decide below one root,
@@ -20,8 +22,14 @@ const READS: &str = "  let one = second^.low;\n  let two = first^.low;\n  let th
 #[test]
 fn a_row_in_the_canonical_order_is_accepted() {
     for (row, body) in [
-        ("writes(second.high), writes(second.low), writes(first.low)", WRITES),
-        ("reads(second.low), reads(first.high), reads(first.low)", READS),
+        (
+            "writes(second.high), writes(second.low), writes(first.low)",
+            WRITES,
+        ),
+        (
+            "reads(second.low), reads(first.high), reads(first.low)",
+            READS,
+        ),
     ] {
         assert_accepted(&probe(row, body));
     }
@@ -32,15 +40,32 @@ fn a_row_in_the_canonical_order_is_accepted() {
 #[test]
 fn a_row_out_of_the_canonical_order_is_refused() {
     for (row, body) in [
-        ("writes(second.low), writes(second.high), writes(first.low)", WRITES),
-        ("writes(first.low), writes(second.high), writes(second.low)", WRITES),
-        ("reads(first.high), reads(first.low), reads(second.low)", READS),
-        ("reads(second.low), reads(first.low), reads(first.high)", READS),
+        (
+            "writes(second.low), writes(second.high), writes(first.low)",
+            WRITES,
+        ),
+        (
+            "writes(first.low), writes(second.high), writes(second.low)",
+            WRITES,
+        ),
+        (
+            "reads(first.high), reads(first.low), reads(second.low)",
+            READS,
+        ),
+        (
+            "reads(second.low), reads(first.low), reads(first.high)",
+            READS,
+        ),
     ] {
         let source = probe(row, body);
         let (failure, cited) = rejected(&source);
         assert_eq!(failure.rule_id(), Some("EFF-1"), "{row}: {failure}");
-        assert!(failure.to_string().contains("in the byte order of their paths"), "{row}: {failure}");
+        assert!(
+            failure
+                .to_string()
+                .contains("in the byte order of their paths"),
+            "{row}: {failure}"
+        );
         assert_eq!(cited, row, "{failure}");
     }
 }
@@ -53,10 +78,21 @@ fn an_entrys_order_is_judged_before_its_repetition() {
     let row = "reads(second.low), reads(first.low), reads(second.low)";
     let source = probe(row, READS);
     let (failure, cited) = rejected(&source);
-    assert_eq!((failure.rule_id(), cited), (Some("EFF-1"), row), "{failure}");
-    let source = probe("reads(second.low), reads(second.low), reads(first.low)", READS);
+    assert_eq!(
+        (failure.rule_id(), cited),
+        (Some("EFF-1"), row),
+        "{failure}"
+    );
+    let source = probe(
+        "reads(second.low), reads(second.low), reads(first.low)",
+        READS,
+    );
     let (failure, cited) = rejected(&source);
-    assert_eq!((failure.rule_id(), cited), (Some("EFF-1"), "reads(second.low)"), "{failure}");
+    assert_eq!(
+        (failure.rule_id(), cited),
+        (Some("EFF-1"), "reads(second.low)"),
+        "{failure}"
+    );
 }
 
 /// The bytes of a whole path decide, not its steps one by one: `[` stands
@@ -66,7 +102,11 @@ fn an_entrys_order_is_judged_before_its_repetition() {
 fn paths_are_ordered_by_their_bytes_and_not_by_their_steps() {
     let order = ["s.cells.len", "s.cells2", "s.cells[i]", "s.cells_b"];
     let source = |paths: &[&str]| {
-        let row = paths.iter().map(|path| format!("reads({path})")).collect::<Vec<_>>().join(", ");
+        let row = paths
+            .iter()
+            .map(|path| format!("reads({path})"))
+            .collect::<Vec<_>>()
+            .join(", ");
         (
             format!(
                 "struct Wide {{\n  cells: Slots<u64, 4>;\n  cells2: u64;\n  cells_b: u64;\n}}\n\nfn probe(s: &Wide, i: u64) -> result: u64 {row} {{\n  let two = s^.cells2;\n  let under = s^.cells_b;\n  if i < s^.cells.len {{\n    return s^.cells[i];\n  }}\n  return under;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
@@ -81,7 +121,11 @@ fn paths_are_ordered_by_their_bytes_and_not_by_their_steps() {
         swapped.swap(at - 1, at);
         let (text, row) = source(&swapped);
         let (failure, cited) = rejected(&text);
-        assert_eq!((failure.rule_id(), cited), (Some("EFF-1"), row.as_str()), "{failure}");
+        assert_eq!(
+            (failure.rule_id(), cited),
+            (Some("EFF-1"), row.as_str()),
+            "{failure}"
+        );
     }
 }
 
@@ -99,6 +143,11 @@ fn a_suggested_row_is_accepted_where_it_is_written() {
     let suggested = "writes(span.high), writes(span.low), writes(rows.len), writes(rows.next)";
     let (failure, _) = rejected(&source("writes(span.high), writes(span.low)"));
     assert_eq!(failure.rule_id(), Some("EFF-2"), "{failure}");
-    assert!(failure.to_string().contains(&format!("declare the row as `{suggested}`,")), "{failure}");
+    assert!(
+        failure
+            .to_string()
+            .contains(&format!("declare the row as `{suggested}`,")),
+        "{failure}"
+    );
     assert_accepted(&source(suggested));
 }

@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.ReferentVersions.Agreement
+public import Whitefoot.DescribeProof.ReferentVersions.Compared
 public import Whitefoot.DescribeProof.ReferentVersions.ObservedEdits
 
 /-!
@@ -42,7 +42,11 @@ structure ValueAt (σ : StateSetting) (row : List RowEntry) (alive : String → 
   base : Tracked row alive r d → ReadBase σ ty x d.mode.isSome
   present : Tracked row alive r d → x.isSome = true
   filled : Tracked row alive r d → FilledSlots h x
-  agrees : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → AgreesAt s e h x
+  compared : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → ComparedAt s e h x
+
+theorem ValueAt.agrees {s : Store} (value : ValueAt σ row alive s root d ty h x)
+    (e : RowEntry) (mem : e ∈ row) (cat : e.cat = .writes) (param : e.path.param = d.parameter) :
+    AgreesAt s e h x := (value.compared e mem cat param).values
 
 /-- Nothing is asked of a parameter that is not followed. -/
 theorem ValueAt.untracked {s : Store} {r : String} (no : ¬ Tracked row alive r d) : ValueAt σ row alive s r d ty h x :=
@@ -56,7 +60,7 @@ theorem AtFormals.fewer {more : String → Prop} {s : Store} (all : AtFormals st
   obtain ⟨ver, ty, h, root, type, cap, value⟩ := all r d formal
   have wide : Tracked row alive r d → Tracked row more r d := Or.imp_left (sub r)
   exact ⟨ver, ty, h, root, type, cap, fun t => value.base (wide t), fun t => value.present (wide t), fun t => value.filled (wide t),
-    value.agrees⟩
+    value.compared⟩
 
 theorem values_entry (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArrival σ sig a)
     (like : Extend.QuietWF (entryRoots σ sig) st) (cover : CoversUnder σ st a v) :
@@ -65,7 +69,7 @@ theorem values_entry (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArr
   intro r d ty p h _ held
   obtain ⟨w, eq, typed⟩ := capture_content held
   exact ⟨fun _ => eq.symm ▸ typed, fun _ => Option.isSome_iff_exists.mpr ⟨w, eq⟩, fun _ => filled_capture held,
-    fun _ _ _ _ => agrees_entry _ _ _⟩
+    fun _ _ _ _ => ComparedAt.entry _ _ _⟩
 
 theorem values_at_cut (before : AtFormals st v (ValueAt σ row alive a.store))
     (laws : StateLaws σ) (cover : CoversUnder σ st a v)
@@ -89,14 +93,18 @@ theorem AtFormals.content (before : AtFormals st v (ValueAt σ row alive a.store
   rw [Iterations.projection_mode formal, ← value]
   exact holds.base (.inl lasts)
 
-/-- Transport agreement without any condition on the storage outside
-the selected places. This also applies to changes by another strand. -/
+/-- A change outside the capture preserves every cut and its ancestors. -/
 theorem ValueAt.kept {s t : Store} (before : ValueAt σ row alive s root d ty h x)
-    (kept : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
-      ∀ r z, CutPath e h r z → ownedAt t z = ownedAt s z) : ValueAt σ row alive t root d ty h x := by
+    (same : captureContents t h = captureContents s h) : ValueAt σ row alive t root d ty h x := by
   refine ⟨before.base, before.present, before.filled, ?_⟩
-  intro e member cat param r z path
-  exact (before.agrees e member cat param r z path).trans (kept e member cat param r z path).symm
+  intro e mem cat param
+  have prior := before.compared e mem cat param
+  constructor
+  · intro q z path
+    rw [← agrees_entry t e h q z path, same, agrees_entry s e h q z path]
+    exact prior.values q z path
+  · rw [same]
+    exact prior.above
 
 variable {y : Owned} {q : Path} {prev next : Option Held}
 
@@ -107,7 +115,7 @@ theorem ValueAt.own {s t : Store} (before : ValueAt σ row alive s root d ty h (
     (distinct : ∀ b es ks, h = .range b es ks → placesApart es = true) :
     ValueAt σ row alive t root d ty h (ownedOf next) := by
   refine ⟨fun tracked => (kept tracked).2, fun tracked => (kept tracked).1, fun tracked => ?_, fun e mem cat param =>
-    (before.agrees e mem cat param).own put loc (written_put write) distinct⟩
+    (before.compared e mem cat param).own put loc (written_put write) distinct⟩
   by_cases whole : q = []
   · subst q
     intro b es ks eq
@@ -172,8 +180,7 @@ theorem values_written {wk : WriteKind} {c : Option Held} (laws : StateLaws σ) 
     simp only [captureTyped, Bool.and_eq_true] at held
     exact held.1.1.2
   · intro r d ty h x ne formal cap prop
-    refine prop.kept ?_
-    intro e mem cat param path z selected
-    rw [ownedAt_eq, ownedAt_eq, get?_put_apart edit.put (apart r d ne formal h cap e mem cat param path z selected)]
+    exact ⟨prop.base, prop.present, prop.filled, fun e mem cat param =>
+      (prop.compared e mem cat param).beside edit.put (apart r d ne formal h cap e mem cat param)⟩
 
 end Kernel.ReferentVersions

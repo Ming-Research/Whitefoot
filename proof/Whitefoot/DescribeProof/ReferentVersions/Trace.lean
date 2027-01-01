@@ -229,17 +229,26 @@ structure TraceCases (R : Reader) (src : SourceProgram) (s : StrandId) (id : Act
 variable {fn : String} {ms history : List (Machine SourcePt)} {p : SPt} {a b : ArrivalAt (R.setting src)}
   {prior : SValuation → Prop} {known : List (String × FormalReads)} {used : String → Prop}
 
-theorem TraceCases.carried (cases_ : TraceCases R src s id fn row known used history) (know : RunsKnown R src)
+theorem TraceCases.carriedAt (cases_ : TraceCases R src s id fn row known used history) (laws : StateLaws (R.setting src))
+    (states : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
+    (witness : ∃ st v, R.stateAt src p = some st ∧ prior v ∧ CoversUnder (R.setting src) st a v)
     (sub : ms <:+ history) (earlier : R.Traced src s id ms p a prior) (name : p.fn = fn)
     (before : ValuesAt row alive (R.symbolic src) (R.derives src) p a prior)
     (settle : Settles (R.symbolic src) (R.derives src) p prior a b) (took : b.took = a.took) :
     ValuesAt row alive (R.symbolic src) (R.derives src) p b prior := by
   intro st state v given cover
-  obtain ⟨T, u, found, hu, first⟩ := know.covered _ _ _ (traced_run earlier)
+  obtain ⟨T, u, found, hu, first⟩ := witness
   have eq := Option.some.inj (found.symm.trans state)
   subst T
-  exact values_settled know.laws (know.states _ _ state) state (cases_.params _ _ _ _ sub earlier name st state)
+  exact values_settled laws (states _ _ state) state (cases_.params _ _ _ _ sub earlier name st state)
     settle took ⟨u, hu, first⟩ (before st state) given cover
+
+theorem TraceCases.carried (cases_ : TraceCases R src s id fn row known used history) (know : RunsKnown R src)
+    (sub : ms <:+ history) (earlier : R.Traced src s id ms p a prior) (name : p.fn = fn)
+    (before : ValuesAt row alive (R.symbolic src) (R.derives src) p a prior)
+    (settle : Settles (R.symbolic src) (R.derives src) p prior a b) (took : b.took = a.took) :
+    ValuesAt row alive (R.symbolic src) (R.derives src) p b prior :=
+  cases_.carriedAt know.laws know.states (know.covered _ _ _ (traced_run earlier)) sub earlier name before settle took
 
 /-- What the induction shows of each arrival a run passed. -/
 structure Followed (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId) (fn : String) (row : List RowEntry)
@@ -251,41 +260,45 @@ structure Followed (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId
   values : ∀ alive, Lasting known used alive x.arrival →
     ValuesAt row alive (R.symbolic src) (R.derives src) x.point x.arrival x.inputs
 
-theorem TraceCases.over (cases_ : TraceCases R src s id fn row known used history) (know : RunsKnown R src)
+theorem TraceCases.overLocal (cases_ : TraceCases R src s id fn row known used history) (laws : StateLaws (R.setting src))
+    (states : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
+    (reads : R.Reads src) (formedCode : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     {L : List (Passage (R.setting src))} (over : TracedOver R src s id L ms p a prior) :
+    (∀ x ∈ L, R.Run src x.point x.arrival x.inputs →
+      ∃ st v, R.stateAt src x.point = some st ∧ x.inputs v ∧ CoversUnder (R.setting src) st x.arrival v) →
     ms <:+ history → p.fn = fn → ∀ x ∈ L, Followed R src s id fn row known used history x := by
   induction over with
   | entry ms p sig a into arrival at_ begins =>
-    intro sub name x mem
+    intro _ sub name x mem
     obtain rfl := List.mem_singleton.1 mem
     refine ⟨sub, .entry ms p sig a into arrival at_ begins, name, fun alive _ st state v _ cover => ?_⟩
-    have made := state_made know.formed.1 state
+    have made := state_made formedCode.1 state
     dsimp only at made
     rw [into] at made
     simp only [transfer, transferRule, Option.map_some, Option.some.injEq] at made
     subst st
-    exact values_entry know.laws arrival (entry_state know.laws arrival.1) cover
+    exact values_entry laws arrival (entry_state laws arrival.1) cover
   | along L ms p q a b prior after earlier step run ih =>
-    intro sub name x mem
-    have before := (ReferencesSelect.step_fn know.reads step).trans name
-    have all := ih sub before
+    intro witnesses sub name x mem
+    have before := (ReferencesSelect.step_fn reads step).trans name
+    have all := ih (fun x hx => witnesses x (List.mem_cons_of_mem _ hx)) sub before
     rcases List.mem_cons.1 mem with rfl | mem
     case inr => exact all x mem
     have trace := earlier.traced
     refine ⟨sub, .along ms p q a b prior after trace step run, name, fun alive lasts => ?_⟩
     obtain ⟨st, acts, mid, out, state, taken, goes⟩ := decompose_step step
-    obtain ⟨_, w, _, given, _⟩ := know.covered _ _ _ run
+    obtain ⟨_, w, _, given, _⟩ := witnesses _ List.mem_cons_self run
     obtain ⟨formed, support, back⟩ :=
       cases_.acts _ _ _ _ sub trace before st state acts mid out taken (arriving_given goes ⟨w, given⟩) q b after goes
     have lastsMid : Lasting known used alive mid := by cases goes <;> exact lasts
-    have acted := support.apply know.laws (know.states _ _ state) formed taken
+    have acted := support.apply laws (states _ _ state) formed taken
       ((all _ earlier.newest).values alive (lastsMid.back back) st state)
     intro T dest
-    refine values_step know.laws know.formed know.states state goes acted ?_ T dest
+    refine values_step laws formedCode states state goes acted ?_ T dest
     intro e eacts h est into enter edge
     obtain ⟨entered, facts⟩ := cases_.header _ _ _ _ _ sub earlier before st state acts mid out taken q e eacts h est
       into enter edge
-    refine header_at_transfer know.laws know.formed know.states dest into state enter edge acted
+    refine header_at_transfer laws formedCode states dest into state enter edge acted
       ⟨fun _ u hu cover => ?_, facts alive lastsMid acted⟩
     rcases edge with eq | next
     · cases eq
@@ -297,20 +310,20 @@ theorem TraceCases.over (cases_ : TraceCases R src s id fn row known used histor
       have lastsEntry := lastsMid.back since
       obtain ⟨formed', support', back'⟩ := cases_.acts _ _ _ _ F.within F.traced F.name est enter eacts b' out' taken'
         ⟨_, given'⟩ q _ _ (.headerEnter h into)
-      exact ⟨b', initial, cover', keeps, support'.apply know.laws (know.states _ _ enter) formed' taken'
+      exact ⟨b', initial, cover', keeps, support'.apply laws (states _ _ enter) formed' taken'
         (F.values alive (lastsEntry.back back') est enter) initial given' cover'⟩
   | returned L ms p q a b prior after a1 args a2 earlier back ended ih =>
-    intro sub name x mem
-    have before := (ReferencesSelect.return_fn know.reads back).trans name
-    have all := ih sub before
+    intro witnesses sub name x mem
+    have before := (ReferencesSelect.return_fn reads back).trans name
+    have all := ih (fun x hx => witnesses x (List.mem_cons_of_mem _ hx)) sub before
     rcases List.mem_cons.1 mem with rfl | mem
     case inr => exact all x mem
     have trace := earlier.traced
     refine ⟨sub, .returned ms p q a b prior after a1 args a2 trace back ended, name, fun alive lasts => ?_⟩
     intro T state w given cover
     dsimp only at state given cover ⊢
-    obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (state_made know.formed.1 state)
-    obtain ⟨_, _, formed⟩ := FormsProof.formed_nexts know.formed state
+    obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (state_made formedCode.1 state)
+    obtain ⟨_, _, formed⟩ := FormsProof.formed_nexts formedCode state
     subst eq
     cases back with
     | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken ret entry posts invs rest =>
@@ -318,29 +331,36 @@ theorem TraceCases.over (cases_ : TraceCases R src s id fn row known used histor
       simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
       simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
       subst made
-      have grown := acts_wellFormed know.laws (know.states _ _ at_) formed.1.1
-      have called := ((transfersExtend _ (R.derives src) know.laws).2.2.2.2.1 _ info grown formed.1.2).2
-      have wf := acts_wellFormed know.laws called formed.2
+      have grown := acts_wellFormed laws (states _ _ at_) formed.1.1
+      have called := ((transfersExtend _ (R.derives src) laws).2.2.2.2.1 _ info grown formed.1.2).2
+      have wf := acts_wellFormed laws called formed.2
       obtain ⟨⟨first, continuation⟩, since, call⟩ := cases_.returned _ _ _ _ sub trace before _ _ _ _ ended pre post info
         st into at_ taken params result ret entry posts invs _ _ rest ⟨w, given⟩
-      have argsHeld := first.apply know.laws (know.states _ _ at_) formed.1.1 taken
+      have argsHeld := first.apply laws (states _ _ at_) formed.1.1 taken
         ((all _ earlier.newest).values alive (lasts.back since) st at_)
-      have values := continuation.apply know.laws called formed.2 rest (call alive lasts argsHeld)
-      exact (values w given (covers_down know.laws wf cover)).measures know.laws wf
+      have values := continuation.apply laws called formed.2 rest (call alive lasts argsHeld)
+      exact (values w given (covers_down laws wf cover)).measures laws wf
   | later L m ms p a inputs earlier ih =>
-    intro sub name x mem
-    have all := ih ((List.suffix_cons _ _).trans sub) name
+    intro witnesses sub name x mem
+    have all := ih (fun x hx => witnesses x (List.mem_cons_of_mem _ hx)) ((List.suffix_cons _ _).trans sub) name
     rcases List.mem_cons.1 mem with rfl | mem
     · exact ⟨sub, .later m ms p a inputs earlier.traced, name, (all _ earlier.newest).values⟩
     · exact all x mem
   | settles L m prior f a inputs earlier ready act settle valid took ih =>
-    intro sub name x mem
-    have all := ih sub name
+    intro witnesses sub name x mem
+    have all := ih (fun x hx => witnesses x (List.mem_cons_of_mem _ hx)) sub name
     rcases List.mem_cons.1 mem with rfl | mem
     case inr => exact all x mem
     refine ⟨sub, .settles m prior f a inputs earlier.traced ready act settle valid took, name, fun alive lasts => ?_⟩
-    exact cases_.carried know sub earlier.traced name ((all _ earlier.newest).values alive
+    have witness := witnesses ⟨m :: prior, SPt.of f.point, a, inputs⟩
+      (List.mem_cons_of_mem _ earlier.newest) (traced_run earlier.traced)
+    exact cases_.carriedAt laws states witness sub earlier.traced name ((all _ earlier.newest).values alive
       (lasts.back (cases_.settled _ _ _ _ _ sub earlier.traced name settle.2.1 valid))) settle took
+
+theorem TraceCases.over (cases_ : TraceCases R src s id fn row known used history) (know : RunsKnown R src)
+    {L : List (Passage (R.setting src))} (over : TracedOver R src s id L ms p a prior) :
+    ms <:+ history → p.fn = fn → ∀ x ∈ L, Followed R src s id fn row known used history x :=
+  cases_.overLocal know.laws know.states know.reads know.formed over (fun _ _ => know.covered _ _ _)
 
 theorem TraceCases.traced (cases_ : TraceCases R src s id fn row known used history) (know : RunsKnown R src)
     (trace : R.Traced src s id ms p a prior) (sub : ms <:+ history) (name : p.fn = fn)

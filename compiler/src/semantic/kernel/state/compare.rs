@@ -119,7 +119,11 @@ pub(crate) fn compare(read: &[Step], written: &[Step]) -> Overlap {
 const fn range_length(path: &[Step]) -> bool {
     matches!(
         path,
-        [.., Step::Range { .. } | Step::Entries(_), Step::Measure(CheckedMeasure::Length)]
+        [
+            ..,
+            Step::Range { .. } | Step::Entries(_),
+            Step::Measure(CheckedMeasure::Length)
+        ]
     )
 }
 
@@ -128,7 +132,12 @@ const fn range_length(path: &[Step]) -> bool {
 /// neither is reached under nor changes [STATE-3].
 fn value_pair(read: Step, written: Step) -> Pair {
     match (read, written) {
-        (Step::Payload { variant: read, .. }, Step::Payload { variant: written, .. }) if read != written => Pair::Disjoint,
+        (
+            Step::Payload { variant: read, .. },
+            Step::Payload {
+                variant: written, ..
+            },
+        ) if read != written => Pair::Disjoint,
         _ => pair(read, written, &|_| true).0,
     }
 }
@@ -200,7 +209,11 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
                 end: right_end,
             },
         ) => {
-            if left_start == right_start && left_end == right_end && same(left_start) && same(left_end) {
+            if left_start == right_start
+                && left_end == right_end
+                && same(left_start)
+                && same(left_end)
+            {
                 Pair::Same
             } else {
                 Pair::IfThenStop(Condition::RangesMeet {
@@ -210,7 +223,10 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
             }
         }
         (Step::Range { start, end }, Step::Index(index)) => {
-            return (Pair::IfThenStop(Condition::Within { index, start, end }), false);
+            return (
+                Pair::IfThenStop(Condition::Within { index, start, end }),
+                false,
+            );
         }
         (Step::Index(index), Step::Range { start, end }) => {
             Pair::IfThenStop(Condition::Within { index, start, end })
@@ -239,7 +255,12 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
                 length: Some(length),
             },
             Step::Index(index),
-        ) => return (Pair::IfThenStop(Condition::AtOrPast { index, length }), false),
+        ) => {
+            return (
+                Pair::IfThenStop(Condition::AtOrPast { index, length }),
+                false,
+            );
+        }
         (
             Step::Index(index),
             Step::Part {
@@ -253,7 +274,12 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
                 length: Some(length),
             },
             Step::Range { start, end },
-        ) => return (Pair::IfThenStop(Condition::RangePast { start, end, length }), false),
+        ) => {
+            return (
+                Pair::IfThenStop(Condition::RangePast { start, end, length }),
+                false,
+            );
+        }
         (
             Step::Range { start, end },
             Step::Part {
@@ -321,12 +347,20 @@ pub(crate) fn position<F>(
     mut ask: impl FnMut(Condition, bool) -> Result<Answer, F>,
 ) -> Result<Position, F> {
     let beside = match (left, right) {
-        (Step::Page(_), Step::Part { part: WindowPart::Next | WindowPart::Free, length: Some(length) }) => {
-            formed[0].map(|formed| (length, formed, false))
-        }
-        (Step::Part { part: WindowPart::Next | WindowPart::Free, length: Some(length) }, Step::Page(_)) => {
-            formed[1].map(|formed| (length, formed, true))
-        }
+        (
+            Step::Page(_),
+            Step::Part {
+                part: WindowPart::Next | WindowPart::Free,
+                length: Some(length),
+            },
+        ) => formed[0].map(|formed| (length, formed, false)),
+        (
+            Step::Part {
+                part: WindowPart::Next | WindowPart::Free,
+                length: Some(length),
+            },
+            Step::Page(_),
+        ) => formed[1].map(|formed| (length, formed, true)),
         _ => None,
     };
     if let Some((length, formed, part_first)) = beside {
@@ -390,7 +424,12 @@ pub(crate) fn stored(graph: &mut PlaceGraph<IrRootId, Step>, node: PlaceId) -> O
         let measured = graph
             .arms(parent)
             .into_iter()
-            .filter(|above| !matches!(graph.last(*above), Some((_, Step::Range { .. } | Step::Entries(_)))))
+            .filter(|above| {
+                !matches!(
+                    graph.last(*above),
+                    Some((_, Step::Range { .. } | Step::Entries(_)))
+                )
+            })
             .collect::<Vec<_>>();
         if let Some(measured) = graph.join(measured) {
             kept.push(graph.step(measured, step));
@@ -430,7 +469,12 @@ pub(super) fn in_bases(
                 place_graph::counted::add(1, 0);
                 match graph.last(one) {
                     Some((base, Step::Range { .. })) => {
-                        pending.extend(graph.arms(base).into_iter().filter(|below| met.insert(*below)));
+                        pending.extend(
+                            graph
+                                .arms(base)
+                                .into_iter()
+                                .filter(|below| met.insert(*below)),
+                        );
                     }
                     _ => bases.push(one),
                 }
@@ -447,7 +491,11 @@ pub(super) fn in_bases(
 /// Whether some place of `left` may overlap one of `right`, whatever the
 /// values of their subscripts: where [`compare`] finds not every pair of
 /// their paths disjoint.
-pub(crate) fn may_overlap(graph: &mut PlaceGraph<IrRootId, Step>, left: PlaceId, right: PlaceId) -> bool {
+pub(crate) fn may_overlap(
+    graph: &mut PlaceGraph<IrRootId, Step>,
+    left: PlaceId,
+    right: PlaceId,
+) -> bool {
     may_meet(graph, left, right, &|_| false)
 }
 
@@ -479,7 +527,11 @@ pub(crate) fn may_meet(
 
         fn position(&mut self, left: Step, right: Step) -> Result<Position, Infallible> {
             position(left, right, [None, None], &|_| true, |condition, _| {
-                Ok(if (self.never)(&condition) { Answer::Fails } else { Answer::Open })
+                Ok(if (self.never)(&condition) {
+                    Answer::Fails
+                } else {
+                    Answer::Open
+                })
             })
         }
     }
@@ -487,13 +539,19 @@ pub(crate) fn may_meet(
     let (Some(left), Some(right)) = (stored(graph, left), stored(graph, right)) else {
         return false;
     };
-    place_graph::stands(&mut Unasked { graph, never }, left, right).map_or_else(|never| match never {}, |stands| stands.overlap)
+    place_graph::stands(&mut Unasked { graph, never }, left, right)
+        .map_or_else(|never| match never {}, |stands| stands.overlap)
 }
 
 /// Whether the path `read` below `root` lies above some place of `written`:
 /// where [`compare`] says so of it and some path of theirs, whatever the
 /// values of their subscripts.
-pub(crate) fn above(graph: &mut PlaceGraph<IrRootId, Step>, root: IrRootId, read: &[Step], written: PlaceId) -> bool {
+pub(crate) fn above(
+    graph: &mut PlaceGraph<IrRootId, Step>,
+    root: IrRootId,
+    read: &[Step],
+    written: PlaceId,
+) -> bool {
     if range_length(read) {
         return false;
     }
@@ -514,7 +572,8 @@ pub(crate) fn above(graph: &mut PlaceGraph<IrRootId, Step>, root: IrRootId, read
         };
         aligned.some(parent, read.len())
             || (1..=read.len()).any(|depth| {
-                matches!(pair(read[depth - 1], step, &|_| true).0, Pair::Contains) && aligned.some(parent, depth - 1)
+                matches!(pair(read[depth - 1], step, &|_| true).0, Pair::Contains)
+                    && aligned.some(parent, depth - 1)
             })
     })
 }
@@ -574,7 +633,12 @@ impl Aligned<'_> {
     /// each of its steps selecting the storage the read path's does, or doing
     /// so under a condition.
     fn some(&mut self, node: PlaceId, depth: usize) -> bool {
-        self.fits(node, depth) && self.graph.arms(node).into_iter().any(|one| self.one(one, depth))
+        self.fits(node, depth)
+            && self
+                .graph
+                .arms(node)
+                .into_iter()
+                .any(|one| self.one(one, depth))
     }
 
     /// Whether a path of `node` may have `depth` steps: unknown ones are any
@@ -594,11 +658,15 @@ impl Aligned<'_> {
         place_graph::counted::add(1, 0);
         let agrees = match (self.graph.last(one), self.tails, depth.checked_sub(1)) {
             (Some((parent, Step::Tail(end))), Some(tails), _) => {
-                tails.stands.get(&end).is_some_and(|stands| stands.contains(&depth))
+                tails
+                    .stands
+                    .get(&end)
+                    .is_some_and(|stands| stands.contains(&depth))
                     && (0..=depth).any(|above| self.some(parent, above))
             }
             (Some((parent, step)), _, Some(above)) => {
-                matches!(value_pair(self.read[above], step), Pair::Same | Pair::If(_)) && self.some(parent, above)
+                matches!(value_pair(self.read[above], step), Pair::Same | Pair::If(_))
+                    && self.some(parent, above)
             }
             (None, _, None) => self.graph.roots(one).contains(&self.root),
             _ => false,
@@ -616,7 +684,10 @@ impl Aligned<'_> {
     /// and goes on below it, or up to a step that may share storage with the
     /// read path's and after which no step separates them.
     fn past(&mut self, node: PlaceId) -> bool {
-        self.graph.arms(node).into_iter().any(|one| self.past_one(one))
+        self.graph
+            .arms(node)
+            .into_iter()
+            .any(|one| self.past_one(one))
     }
 
     fn past_one(&mut self, one: PlaceId) -> bool {

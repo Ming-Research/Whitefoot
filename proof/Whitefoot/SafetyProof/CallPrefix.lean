@@ -64,14 +64,18 @@ structure CallBasis (prog : Prog T K) (c : C) (r : Realization T P) (e : EntryCa
   unkeyed : CoversUnkeyed prog r
   alike : NodesAlike tc pr prog r vm nodeOf val
 
+/-- A statement-run consumer retains the three view obligations. A call
+consumer up to the first permission uses none of them, even if another
+strand is poised to launch a counted loop. -/
+abbrev StatementInput (runs : Bool) (p : Prop) : Prop := if runs then p else True
+
 /-- What turn `n` of an execution owes to the other parts on arrival. A field
 about a pair of turns, or about how an activation began, speaks of this
 sequence. `changes` is of the step that arrives. `permitted` is the condition on
 the implementation's choice (`PermittedChoice`) at a launch about to be made. -/
-structure CallInputs (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
-    (e : EntryCall T) (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (nodeOf : P → Option (Nat × Nat))
-    (val : Machine P → Frame P → Valuation) (ms : Nat → Machine P) (n : Nat)
-    (paths : Nat → Prop) (comparisons : Prop) : Prop where
+structure SeparationInputs (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
+    (e : EntryCall T) (ms : Nat → Machine P) (n : Nat)
+    (paths : Nat → Prop) (comparisons : Prop) (runs : Bool := true) : Prop where
   rows : RowsStayLocalIn c env (ms n)
   refs : ReferencesKept c env prog r ms n
   passed : ∀ j, n = j + 1 → paths j
@@ -80,39 +84,54 @@ structure CallInputs (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges
   changes : ∀ q, n = q + 1 → StorageChangesNamedAt c env prog r e ms q
   formed : FramesHoldReferencesAt (ms n)
   positions : comparisons
-  viewed : RunsViewedAt c env prog r R (ms n)
-  separates : ∀ s st g members cells next, RunningFrame c env (ms n) s st g →
+  viewed : StatementInput runs (RunsViewedAt c env prog r R (ms n))
+  separates : StatementInput runs (∀ s st g members cells next, RunningFrame c env (ms n) s st g →
     AtSite c (ms n) st g members cells next → env.overlap g.origin ((ms n).counts g.origin).sites = true →
-    R.SeparatesAt J g.point
-  permitted : ∀ st g members cells next, AtSite c (ms n) st g members cells next →
-    env.overlap g.origin ((ms n).counts g.origin).sites = true → (R.views g.point).permits J = true
+    R.SeparatesAt J g.point)
+  permitted : StatementInput runs (∀ st g members cells next, AtSite c (ms n) st g members cells next →
+    env.overlap g.origin ((ms n).counts g.origin).sites = true → (R.views g.point).permits J = true)
+
+structure CallInputs (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
+    (e : EntryCall T) (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (nodeOf : P → Option (Nat × Nat))
+    (val : Machine P → Frame P → Valuation) (ms : Nat → Machine P) (n : Nat)
+    (paths : Nat → Prop) (comparisons : Prop) (runs : Bool := true) : Prop extends
+    SeparationInputs prog c r J R env e ms n paths comparisons runs where
   answers : StateAnswersAt c env tc pr nodeOf val (ms n)
+
+abbrev IncomingCalls (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T)
+    (env : Env) (e : EntryCall T) (ms : Nat → Machine P) (n : Nat) (runs : Bool := true) : Prop :=
+  SeparationInputs prog c r J R env e ms n (PassedOn c env prog r ms) (PositionsOn c env prog r ms n) runs
 
 abbrev CallArrival (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
     (e : EntryCall T) (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (nodeOf : P → Option (Nat × Nat))
-    (val : Machine P → Frame P → Valuation) (ms : Nat → Machine P) (n : Nat) : Prop :=
-  CallInputs prog c r J R env e tc pr nodeOf val ms n (PassedOn c env prog r ms) (PositionsOn c env prog r ms n)
+    (val : Machine P → Frame P → Valuation) (ms : Nat → Machine P) (n : Nat) (runs : Bool := true) : Prop :=
+  CallInputs prog c r J R env e tc pr nodeOf val ms n (PassedOn c env prog r ms) (PositionsOn c env prog r ms n) runs
 
 /-- Only the selected strand supplies paths and positions at a beginning. -/
+abbrev SelectedIncoming (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
+    (e : EntryCall T) (ms : Nat → Machine P) (n : Nat)
+    (sources : Nat → StepSource) (runs : Bool := true) : Prop :=
+  SeparationInputs prog c r J R env e ms n
+    (PassedOnSelected c env prog r ms sources)
+    (CoverPositionsBy c env prog r (ms n) fun u s v =>
+      ∃ j < n, u = ms j ∧ v = ms (j + 1) ∧ sources j = .strand s) runs
+
 abbrev SelectedCallArrival (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
     (e : EntryCall T) (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) (ms : Nat → Machine P) (n : Nat)
-    (sources : Nat → StepSource) : Prop :=
+    (sources : Nat → StepSource) (runs : Bool := true) : Prop :=
   CallInputs prog c r J R env e tc pr nodeOf val ms n
-    (fun j => ∀ s st g act gn k gf gb site callee, BeginsAt c env (ms j) s st g (ms (j + 1)) act →
-      sources j = .strand s →
-      AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
-      boundaryOf prog site.callee = some callee →
-      PassedPathsStand r (ms j) g gn k callee site.args (ms (j + 1)) act)
+    (PassedOnSelected c env prog r ms sources)
     (CoverPositionsBy c env prog r (ms n) fun u s v =>
-      ∃ j < n, u = ms j ∧ v = ms (j + 1) ∧ sources j = .strand s)
+      ∃ j < n, u = ms j ∧ v = ms (j + 1) ∧ sources j = .strand s) runs
 
 /-- What is concluded of the calls at turn `n`, with what the arrival gave. -/
 structure CallsAt (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
     (e : EntryCall T) (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (nodeOf : P → Option (Nat × Nat))
-    (val : Machine P → Frame P → Valuation) (ms : Nat → Machine P) (n : Nat) : Prop where
-  arrival : CallArrival prog c r J R env e tc pr nodeOf val ms n
+    (val : Machine P → Frame P → Valuation) (ms : Nat → Machine P) (n : Nat) (runs : Bool := true) : Prop where
+  arrival : CallArrival prog c r J R env e tc pr nodeOf val ms n runs
   paths : PathsKept prog c r env e ms n
+  keptRows : KeptRowApartAt c env prog r (ms n)
   selected : ArgumentsStillSelectAt c env prog r e ms n
   rows : RowsAt c env prog r (ms n)
   ordinary : AnswersHoldAt c env r (ms n)
@@ -120,22 +139,17 @@ structure CallsAt (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q)
   judged : CallsJudgedTrulyAt c env prog r (ms n)
   launches : LaunchesJudgedTrulyAt c env prog r J R (ms n)
 
-/-- A member of a run whose permission was taken is still listed at a later
-turn, so none began before one that lists none. -/
-theorem none_began (run : RunTo c env ms n) (ordered : NoneTaken (ms n)) {j : Nat} {s : StrandId} {st : Strand P}
-    {g : Frame P} {y : StrandId} {key : MemberKey} (h : MemberBegins c env ms n j s st g y key) : False := by
-  have no := ordered _ (members_of_reaches (run.started h.lt) (run.reaches h.lt (Nat.le_refl _)) h.listed)
-  exact Bool.noConfusion (no.symm.trans h.taken)
+variable {runs : Bool}
 
 /-- The premises of the path, row and range conclusions at turn `n`, from the
 arrivals of the sequence up to it, and the call judgments of its earlier turns. -/
 theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
-    (before : ∀ q, q < n → CallsAt prog c r J R env e tc pr nodeOf val ms q)
-    (A : CallArrival prog c r J R env e tc pr nodeOf val ms n) : Given prog c r J R env e ms n := by
-  have upto : ∀ q, q ≤ n → CallArrival prog c r J R env e tc pr nodeOf val ms q := by
+    (before : ∀ q, q < n → CallsAt prog c r J R env e tc pr nodeOf val ms q runs)
+    (A : IncomingCalls prog c r J R env e ms n runs) : Given prog c r J R env e ms n := by
+  have upto : ∀ q, q ≤ n → IncomingCalls prog c r J R env e ms q runs := by
     intro q le
     rcases Nat.lt_or_eq_of_le le with lt | rfl
-    · exact (before q lt).arrival
+    · exact (before q lt).arrival.toSeparationInputs
     · exact A
   exact {
     laid := B.laid
@@ -148,18 +162,8 @@ theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c e
     run := run
     rows := A.rows
     refs := A.refs
-    launched := fun j st g members cells next lt site choice _ =>
-      (upto j (Nat.le_of_lt lt)).permitted st g members cells next site choice
-    runs := {
-      viewed := fun j lt => (upto j (Nat.le_of_lt lt)).viewed
-      separates := fun j s st g members cells next lt =>
-        (upto j (Nat.le_of_lt lt)).separates s st g members cells next
-      judged := fun j lt => (before j lt).launches
-      listed := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins => (none_began run ordered begins).elim
-      calls := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins => (none_began run ordered begins).elim
-      waits := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins => (none_began run ordered begins).elim
-      opens := B.opens
-      passes := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins => (none_began run ordered begins).elim }
+    launched := fun taken => (taken ordered).elim
+    runs := fun taken => (taken ordered).elim
     passed := fun j lt => (upto (j + 1) lt).passed j rfl
     states := fun q le => (upto q le).states
     changes := fun q lt => (upto (q + 1) lt).changes q rfl
@@ -169,36 +173,59 @@ theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c e
       ⟨here.positions, missOpened here.states, here.opened⟩
     answers := fun q lt => (before q lt).judged }
 
-/-- One turn of an execution. The first turn has no earlier one, and takes the
-entry's paths from the call that starts the execution (`Given.kept`). -/
-theorem callsStep (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
-    (before : ∀ q, q < n → CallsAt prog c r J R env e tc pr nodeOf val ms q)
-    (A : CallArrival prog c r J R env e tc pr nodeOf val ms n) :
-    CallsAt prog c r J R env e tc pr nodeOf val ms n := by
+/-- Separation precedes the destination's state answers. Only earlier
+judgments are available when constructing this stage. -/
+structure SeparatedAt (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T)
+    (env : Env) (e : EntryCall T) (ms : Nat → Machine P) (n : Nat) (runs : Bool := true) : Prop where
+  inputs : IncomingCalls prog c r J R env e ms n runs
+  ordered : NoneTaken (ms n)
+  paths : PathsKept prog c r env e ms n
+  setting : Setting prog c r env e ms n
+  rows : RowsAt c env prog r (ms n)
+
+theorem separateStep (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
+    (before : ∀ q, q < n → CallsAt prog c r J R env e tc pr nodeOf val ms q runs)
+    (A : IncomingCalls prog c r J R env e ms n runs) :
+    SeparatedAt prog c r J R env e ms n runs := by
   have G := given_of B run ordered before A
   have paths : PathsKept prog c r env e ms n := by
     cases n with
     | zero => exact G.kept
     | succ k => exact G.step (before k (Nat.lt_succ_self k)).paths
   have H := G.setting paths
-  have answers := ordinaryAnswers H B.alike A.answers
+  exact ⟨A, ordered, paths, H, G.rowsAt H.passed ordered⟩
+
+theorem SeparatedAt.finish (h : SeparatedAt prog c r J R env e ms n runs)
+    (B : CallBasis prog c r e tc pr vm nodeOf val) (state : StateAnswersAt c env tc pr nodeOf val (ms n)) :
+    CallsAt prog c r J R env e tc pr nodeOf val ms n runs := by
+  have H := h.setting
+  have answers := ordinaryAnswers H B.alike state
   exact {
-    arrival := A
-    paths := paths
+    arrival := ⟨h.inputs, state⟩
+    paths := h.paths
+    keptRows := H.rows
     selected := H.passed
-    rows := G.rowsAt H.passed ordered
+    rows := h.rows
     ordinary := answers
-    proves := everyAnswer H B.unkeyed ordered B.alike A.answers
+    proves := everyAnswer H B.unkeyed h.ordered B.alike state
     judged := callsJudgedTruly answers
     launches := launchesJudgedTruly answers fun _ _ _ _ _ _ _ _ => rfl }
+
+/-- One turn of an execution. The first turn has no earlier one, and takes the
+entry's paths from the call that starts the execution (`Given.kept`). -/
+theorem callsStep (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
+    (before : ∀ q, q < n → CallsAt prog c r J R env e tc pr nodeOf val ms q runs)
+    (A : CallArrival prog c r J R env e tc pr nodeOf val ms n runs) :
+    CallsAt prog c r J R env e tc pr nodeOf val ms n runs :=
+  (separateStep B run ordered before A.toSeparationInputs).finish B A.answers
 
 /-- Close the call induction on this prefix. Later turns may use earlier
 judgments, including the actual step at which an activation began. -/
 theorem callsOnPrefixes (B : CallBasis prog c r e tc pr vm nodeOf val)
     {sources : Nat → StepSource} (path : SelectedPrefix c env ms sources n) (ordered : NoneTaken (ms n))
-    (arrive : ∀ j, j ≤ n → (∀ q, q < j → CallsAt prog c r J R env e tc pr nodeOf val ms q) →
-      CallArrival prog c r J R env e tc pr nodeOf val ms j) :
-    ∀ j, j ≤ n → CallsAt prog c r J R env e tc pr nodeOf val ms j := by
+    (arrive : ∀ j, j ≤ n → (∀ q, q < j → CallsAt prog c r J R env e tc pr nodeOf val ms q runs) →
+      CallArrival prog c r J R env e tc pr nodeOf val ms j runs) :
+    ∀ j, j ≤ n → CallsAt prog c r J R env e tc pr nodeOf val ms j runs := by
   intro j
   induction j using Nat.strongRecOn with
   | ind j ih =>
@@ -255,9 +282,9 @@ theorem beginningSource {sources : Nat → StepSource} (path : SelectedPrefix c 
     cases host
 
 /-- Discharge the two source-sensitive inputs at their actual turns. -/
-theorem arrivalOfSelected {sources : Nat → StepSource} (path : SelectedPrefix c env ms sources n)
-    (A : SelectedCallArrival prog c r J R env e tc pr nodeOf val ms n sources) :
-    CallArrival prog c r J R env e tc pr nodeOf val ms n := by
+theorem incomingOfSelected {sources : Nat → StepSource} (path : SelectedPrefix c env ms sources n)
+    (A : SelectedIncoming prog c r J R env e ms n sources runs) :
+    IncomingCalls prog c r J R env e ms n runs := by
   refine { A with passed := ?_, positions := ?_ }
   · intro j eq s st g act gn k gf gb site callee begins
     exact A.passed j eq s st g act gn k gf gb site callee begins (beginningSource path (by omega) begins)
@@ -270,17 +297,36 @@ theorem arrivalOfSelected {sources : Nat → StepSource} (path : SelectedPrefix 
     · rintro u t x g v k w cv y ts us begins ⟨j, lt, rfl, rfl⟩
       exact members _ t x g _ k w cv y ts us begins ⟨j, lt, rfl, rfl, beginningSource path lt begins⟩
 
+theorem arrivalOfSelected {sources : Nat → StepSource} (path : SelectedPrefix c env ms sources n)
+    (A : SelectedCallArrival prog c r J R env e tc pr nodeOf val ms n sources runs) :
+    CallArrival prog c r J R env e tc pr nodeOf val ms n runs :=
+  ⟨incomingOfSelected path A.toSeparationInputs, A.answers⟩
+
 theorem callsOnSelected (B : CallBasis prog c r e tc pr vm nodeOf val)
     {sources : Nat → StepSource} (path : SelectedPrefix c env ms sources n) (ordered : NoneTaken (ms n))
-    (arrive : ∀ j, j ≤ n → (∀ q, q < j → CallsAt prog c r J R env e tc pr nodeOf val ms q) →
-      SelectedCallArrival prog c r J R env e tc pr nodeOf val ms j sources) :
-    ∀ j, j ≤ n → CallsAt prog c r J R env e tc pr nodeOf val ms j :=
+    (arrive : ∀ j, j ≤ n → (∀ q, q < j → CallsAt prog c r J R env e tc pr nodeOf val ms q runs) →
+      SelectedCallArrival prog c r J R env e tc pr nodeOf val ms j sources runs) :
+    ∀ j, j ≤ n → CallsAt prog c r J R env e tc pr nodeOf val ms j runs :=
   callsOnPrefixes B path ordered fun j le before => arrivalOfSelected (path.cut le) (arrive j le before)
+
+/-- Host controls have no new activation. The path comparisons already hold
+at this turn, with the row and range answers of this same prefix. -/
+theorem CallsAt.comparedPathsApart (h : CallsAt prog c r J R env e tc pr nodeOf val ms n)
+    (B : CallBasis prog c r e tc pr vm nodeOf val)
+    (targets : CoverTargetsHeldAt c env prog r (ms n)) {s : StrandId}
+    {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite}
+    {callee : Boundary T K}
+    (run : RunningFrame c env (ms n) s st fr) (at_ : AtNode prog r fr.point fn i f b)
+    (call : (b.node i).callSite? = some site) (resolved : boundaryOf prog site.callee = some callee) :
+    ComparedPathsApart r (ms n) fr fn i site callee :=
+  comparedPathsApartAt B.laid.accepted B.paths B.cells B.written h.ordinary
+    (fun _ _ _ running => h.arrival.formed _ (running_mem running).1 _ (running_mem running).2) targets
+    h.rows.apart h.rows.ranges run at_.site at_.fn at_.body call resolved
 
 /-- EFF-5's judgment of a call about to be made at the turn, in its store. The
 values the call passes are asked of the row that runs there
 (`ValueArgsRealizedAt`). -/
-theorem CallsAt.argumentsApart (h : CallsAt prog c r J R env e tc pr nodeOf val ms n)
+theorem CallsAt.argumentsApart (h : CallsAt prog c r J R env e tc pr nodeOf val ms n runs)
     (B : CallBasis prog c r e tc pr vm nodeOf val)
     (values : ValueArgsRealizedAt c env prog r (ms n)) (targets : CoverTargetsHeldAt c env prog r (ms n)) {s : StrandId}
     {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite}
@@ -300,9 +346,9 @@ variable {v : Machine P → Frame P → Valuation} {sources : Nat → StepSource
 /-- Forget the extra source comparisons in a completed turn before
 transporting the inputs used by the selected induction. -/
 theorem selectArrival (sources : Nat → StepSource)
-    (a : CallArrival prog c r J R env e tc pr nodeOf val ms n) :
-    SelectedCallArrival prog c r J R env e tc pr nodeOf val ms n sources := by
-  refine { a with passed := ?_, positions := ?_ }
+    (a : CallArrival prog c r J R env e tc pr nodeOf val ms n runs) :
+    SelectedCallArrival prog c r J R env e tc pr nodeOf val ms n sources runs := by
+  refine ⟨{ a.toSeparationInputs with passed := ?_, positions := ?_ }, a.answers⟩
   · intro j eq s st g act gn k gf gb site callee begins _
     exact a.passed j eq s st g act gn k gf gb site callee begins
   · intro s st fr fn i f b running at_
@@ -352,12 +398,12 @@ private theorem passedAt {m u : Machine P} {g : Frame P} {gn : String} {k : Nat}
 /-- Transport the evidence supplied for a turn. Every use of an earlier
 value has an index, including the entry comparison at index zero. -/
 theorem SelectedCallArrival.replaceValues
-    (a : SelectedCallArrival prog c r J R env e tc pr nodeOf val ms n sources)
+    (a : SelectedCallArrival prog c r J R env e tc pr nodeOf val ms n sources runs)
     (path : SelectedPrefix c env ms sources n)
     (same : ∀ i ≤ n, v (ms i) = r.val (ms i)) (now : v (ms n) = val (ms n)) :
-    SelectedCallArrival prog c { r with val := v } J R env e tc pr nodeOf v ms n sources := by
-  refine ⟨a.rows, ⟨a.refs.entries, a.refs.referents, ?_⟩, ?_, a.states, a.opened, ?_, a.formed, ?_,
-    ?_, a.separates, a.permitted, ?_⟩
+    SelectedCallArrival prog c { r with val := v } J R env e tc pr nodeOf v ms n sources runs := by
+  refine ⟨⟨a.rows, ⟨a.refs.entries, a.refs.referents, ?_⟩, ?_, a.states, a.opened, ?_, a.formed, ?_,
+    ?_, a.separates, a.permitted⟩, ?_⟩
   · intro j s st g act gn k gf gb x u begins lt at_
     exact a.refs.members j s st g act gn k gf gb x u begins lt ⟨at_.site,at_.fn,at_.body⟩
   · intro j eq s st g act gn k gf gb site callee begins source at_ call boundary
@@ -390,8 +436,11 @@ theorem SelectedCallArrival.replaceValues
       rw [path.start] at start
       rw [← same n (Nat.le_refl _), ← start] at pos
       exact pos
-  · intro s st g members cells next fn i f b run site overlap node
-    exact a.viewed s st g members cells next fn i f b run site overlap ⟨node.site,node.fn,node.body⟩
+  · cases runs with
+    | false => exact True.intro
+    | true =>
+      intro s st g members cells next fn i f b run site overlap node
+      exact a.viewed s st g members cells next fn i f b run site overlap ⟨node.site,node.fn,node.body⟩
   · unfold StateAnswersAt
     rw [now]
     exact a.answers
@@ -399,10 +448,10 @@ theorem SelectedCallArrival.replaceValues
 /-- Projection agreement in the basis uses valuations even outside the
 completed prefix. Transport the conclusions at their actual turns, where
 the old and new valuations agree. -/
-theorem CallsAt.replaceValues (h : CallsAt prog c r J R env e tc pr nodeOf val ms n)
+theorem CallsAt.replaceValues (h : CallsAt prog c r J R env e tc pr nodeOf val ms n runs)
     (path : SelectedPrefix c env ms sources n)
     (same : ∀ i ≤ n, v (ms i) = r.val (ms i)) (now : v (ms n) = val (ms n)) :
-    CallsAt prog c { r with val := v } J R env e tc pr nodeOf v ms n := by
+    CallsAt prog c { r with val := v } J R env e tc pr nodeOf v ms n runs := by
   have current := same n (Nat.le_refl _)
   have entry : EntryCallKeptAt c env prog { r with val := v } e ms n := by
     intro used fn f b at_
@@ -414,13 +463,17 @@ theorem CallsAt.replaceValues (h : CallsAt prog c r J R env e tc pr nodeOf val m
     exact old
   have arrival := SelectedCallArrival.replaceValues (selectArrival sources h.arrival) path same now
   refine ⟨arrivalOfSelected path arrival,
-    ⟨?_, entry⟩, ⟨?_, entry⟩, ⟨?_, ?_, ?_⟩, answers, ?_, callsJudgedTruly answers,
+    ⟨?_, entry⟩, ?_, ⟨?_, entry⟩, ⟨?_, ?_, ?_⟩, answers, ?_, callsJudgedTruly answers,
     launchesJudgedTruly answers (fun _ _ _ _ _ _ _ _ => rfl)⟩
   · intro act used j s st g gn k gf gb site f b begins lt at_ call fn body
     have old := h.paths.called act used j s st g gn k gf gb site f b begins lt
       ⟨at_.site, at_.fn, at_.body⟩ call fn body
     unfold PassedPaths Realization.selectedAt Realization.StillSelects at old
     rw [← same j (Nat.le_of_lt lt)] at old
+    exact old
+  · have old := h.keptRows
+    unfold KeptRowApartAt at old
+    rw [← current] at old
     exact old
   · intro act used q s st fr fn i f b le run id at_
     obtain ⟨calls, members, first⟩ := h.selected.called act used q s st fr fn i f b le run id
@@ -452,9 +505,9 @@ theorem CallsAt.replaceValues (h : CallsAt prog c r J R env e tc pr nodeOf val m
 /-- Keep every completed turn under an extension of the prefix valuation. -/
 theorem callsWithValues (B : CallBasis prog c r e tc pr vm nodeOf val)
     (path : SelectedPrefix c env ms sources n) (_ordered : NoneTaken (ms n))
-    (old : ∀ j ≤ n, CallsAt prog c r J R env e tc pr nodeOf val ms j)
+    (old : ∀ j ≤ n, CallsAt prog c r J R env e tc pr nodeOf val ms j runs)
     (same : ∀ j ≤ n, v (ms j) = val (ms j)) :
-    ∀ j ≤ n, CallsAt prog c { r with val := v } J R env e tc pr nodeOf v ms j := by
+    ∀ j ≤ n, CallsAt prog c { r with val := v } J R env e tc pr nodeOf v ms j runs := by
   have agree : ∀ j ≤ n, v (ms j) = r.val (ms j) :=
     fun j le => (same j le).trans (funext fun f => (B.alike.values _ f).symm)
   exact fun j le => (old j le).replaceValues (path.cut le)
@@ -462,10 +515,10 @@ theorem callsWithValues (B : CallBasis prog c r e tc pr vm nodeOf val)
 
 theorem callsAfterExtension (B : CallBasis prog c r e tc pr vm nodeOf val)
     (next : SelectedPrefix c env ms sources (n+1)) (ordered : NoneTaken (ms n))
-    (old : ∀ j ≤ n, CallsAt prog c r J R env e tc pr nodeOf val ms j)
+    (old : ∀ j ≤ n, CallsAt prog c r J R env e tc pr nodeOf val ms j runs)
     (choice : Frame P → Valuation) :
     ∃ v, (∀ j ≤ n, v (ms j) = val (ms j)) ∧ v (ms (n+1)) = choice ∧
-      ∀ j ≤ n, CallsAt prog c { r with val := v } J R env e tc pr nodeOf v ms j := by
+      ∀ j ≤ n, CallsAt prog c { r with val := v } J R env e tc pr nodeOf v ms j runs := by
   obtain ⟨v, same, fresh⟩ := ArrivalValues.extendValues next val choice
   exact ⟨v, same, fresh, callsWithValues B (next.cut (Nat.le_succ _)) ordered old same⟩
 

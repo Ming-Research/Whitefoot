@@ -99,7 +99,11 @@ fn float_repairs_at_an_asymmetric_binade_and_just_above_a_midpoint() {
         // At 2^57 the gaps are 16 below and 32 above. The lower tie
         // belongs to this even value. No multiple of 100 is in range,
         // so scientific notation needs at least 17 digits plus . and e17.
-        ("f64", "144115188075855864.0_f64", "144115188075855872.0_f64"),
+        (
+            "f64",
+            "144115188075855864.0_f64",
+            "144115188075855872.0_f64",
+        ),
         // This is above the excluded midpoint by less than half an f64
         // ulp. Rounding via f64 would give the even neighbor 100000016.
         ("f32", "100000020.1_f32", "100000020.000000001_f32"),

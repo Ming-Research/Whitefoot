@@ -1,7 +1,9 @@
 module
 
-public import Whitefoot.OwnProofs.Interface
 public import Whitefoot.OwnProofs.Store
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.OwnProofs.HolderFits
+public import Whitefoot.OwnProofs.Runs
 
 /-!
 # Part L4, block B (#815): the overlap judgment is sound
@@ -3663,5 +3665,39 @@ theorem SeqRun.sameOrDisjointSound : SeqRun.SameOrDisjointSound := by
   · intro he
     simp only [equalOrDisjoint, Bool.and_eq_true] at he
     exact key (beq_iff_eq.mp he.1) he.2
+
+end Kernel
+
+namespace Kernel
+
+namespace EventCut
+
+section Geometry
+
+/-- The elements a stored range selects are slots of its base. -/
+theorem held_sibs {s : Store} (ranges : rangesWellFormed s = true) {r : Root} {held : Held} {z : Sel}
+    (stored : s.root? r = some held) (sel : held.sel? = some z) : SibsO (some z) := by
+  cases held with
+  | owned v => cases sel
+  | ref q ks => cases sel; trivial
+  | range b es ks => cases sel; exact (ov_root_range ranges stored).1
+
+end Geometry
+
+end EventCut
+
+end Kernel
+
+namespace Kernel
+
+namespace MemberRowRun
+
+/-- An access is defined alike in two stores that agree at its place. -/
+theorem definedSame {a b : Store} {x : Access} {hs : List ObjId} (h : PlaceAgrees a b x.place) :
+    x.defined a hs = x.defined b hs := by
+  unfold Access.defined Store.holds
+  rw [h.1, h.2 x.place (ov_covers_refl _)]
+
+end MemberRowRun
 
 end Kernel

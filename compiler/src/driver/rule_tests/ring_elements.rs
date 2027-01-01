@@ -19,16 +19,66 @@ fn probe(shape: &str, row: &str, body: &str) -> String {
 const FORMED: [(&str, &str, &str, &str); 12] = [
     ("an element", "  let e = &r^[i];\n", "reads(r[i])", "pure"),
     ("a field", "  let e = &r^[i].a;\n", "reads(r[i].a)", "pure"),
-    ("a call's argument", "  ignore(value: &r^[i].a);\n", "reads(r[i].a)", "pure"),
-    ("a range below an element", "  let e = &r^[i].cells[0_u64..1_u64];\n", "reads(r[i].cells)", "pure"),
-    ("a segment below an element", "  let e = &r^[i].runs.inner[j];\n", "reads(r[i].runs.inner[j])", "reads(r[i].runs.inner[j].len)"),
-    ("every element of the segments below", "  let e = &r^[i].runs.inner.all;\n", "reads(r[i].runs.inner)", "reads(r[i].runs.inner.len)"),
-    ("a page below an element", "  let e = &r^[i].paged.inner.pages[0_u64];\n", "reads(r[i].paged.inner)", "reads(r[i].paged.inner.len)"),
-    ("an element of a segment below", "  let e = &r^[i].runs.inner[j][0_u64];\n", "reads(r[i].runs.inner[j])", "pure"),
-    ("a ring element below a run's", "  let e = &part^[i].ring[j];\n", "reads(part[i].ring[j])", "pure"),
-    ("a range below both", "  let e = &part^[i].ring[j].cells[0_u64..1_u64];\n", "reads(part[i].ring[j].cells)", "pure"),
-    ("the segments below both", "  let e = &part^[i].ring[j].runs.inner.all;\n", "reads(part[i].ring[j].runs.inner)", "reads(part[i].ring[j].runs.inner.len)"),
-    ("a field of a reference", "  let e = &r^[i];\n  let f = &e^.a;\n", "reads(r[i])", "pure"),
+    (
+        "a call's argument",
+        "  ignore(value: &r^[i].a);\n",
+        "reads(r[i].a)",
+        "pure",
+    ),
+    (
+        "a range below an element",
+        "  let e = &r^[i].cells[0_u64..1_u64];\n",
+        "reads(r[i].cells)",
+        "pure",
+    ),
+    (
+        "a segment below an element",
+        "  let e = &r^[i].runs.inner[j];\n",
+        "reads(r[i].runs.inner[j])",
+        "reads(r[i].runs.inner[j].len)",
+    ),
+    (
+        "every element of the segments below",
+        "  let e = &r^[i].runs.inner.all;\n",
+        "reads(r[i].runs.inner)",
+        "reads(r[i].runs.inner.len)",
+    ),
+    (
+        "a page below an element",
+        "  let e = &r^[i].paged.inner.pages[0_u64];\n",
+        "reads(r[i].paged.inner)",
+        "reads(r[i].paged.inner.len)",
+    ),
+    (
+        "an element of a segment below",
+        "  let e = &r^[i].runs.inner[j][0_u64];\n",
+        "reads(r[i].runs.inner[j])",
+        "pure",
+    ),
+    (
+        "a ring element below a run's",
+        "  let e = &part^[i].ring[j];\n",
+        "reads(part[i].ring[j])",
+        "pure",
+    ),
+    (
+        "a range below both",
+        "  let e = &part^[i].ring[j].cells[0_u64..1_u64];\n",
+        "reads(part[i].ring[j].cells)",
+        "pure",
+    ),
+    (
+        "the segments below both",
+        "  let e = &part^[i].ring[j].runs.inner.all;\n",
+        "reads(part[i].ring[j].runs.inner)",
+        "reads(part[i].ring[j].runs.inner.len)",
+    ),
+    (
+        "a field of a reference",
+        "  let e = &r^[i];\n  let f = &e^.a;\n",
+        "reads(r[i])",
+        "pure",
+    ),
 ];
 
 /// Each narrow row leaves out the read of the place alone.
@@ -53,7 +103,10 @@ fn a_row_states_the_element_a_formation_reads() {
 fn no_other_formation_reads_the_place_it_names() {
     let (_, body, row, _) = FORMED[0];
     assert_accepted(&probe("Slots", "pure", body));
-    assert_eq!(rejected(&probe("Slots", row, body)).0.rule_id(), Some("EFF-2"));
+    assert_eq!(
+        rejected(&probe("Slots", row, body)).0.rule_id(),
+        Some("EFF-2")
+    );
 }
 
 /// [EFF-1] a write entry states every access at its path, the formation's
@@ -61,7 +114,14 @@ fn no_other_formation_reads_the_place_it_names() {
 #[test]
 fn a_write_entry_covers_the_read_of_the_formation() {
     let body = "  let e = &r^[i];\n  set e^.a = 1_u64;\n";
-    assert_accepted(&probe("Ring", "writes(r[i].a)", "  let e = &r^[i].a;\n  set e^ = 1_u64;\n"));
+    assert_accepted(&probe(
+        "Ring",
+        "writes(r[i].a)",
+        "  let e = &r^[i].a;\n  set e^ = 1_u64;\n",
+    ));
     assert_accepted(&probe("Ring", "reads(r[i]), writes(r[i].a)", body));
-    assert_eq!(rejected(&probe("Ring", "writes(r[i].a)", body)).0.rule_id(), Some("EFF-2"));
+    assert_eq!(
+        rejected(&probe("Ring", "writes(r[i].a)", body)).0.rule_id(),
+        Some("EFF-2")
+    );
 }

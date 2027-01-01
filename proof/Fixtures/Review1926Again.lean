@@ -1,6 +1,6 @@
 import Fixtures.ConstructionTables
-import Fixtures.DescriptorPrograms
-import Fixtures.KeySelections
+import Fixtures.DescriptorPrograms.Programs
+import Whitefoot.CodeProgress
 
 namespace Review1926Again
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures Probe.GenericConstructions

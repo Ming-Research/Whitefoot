@@ -1,10 +1,10 @@
 module
 
-public import Whitefoot.OwnProofs.CallWaits
 public import Whitefoot.OwnProofs.ExitOthers
 public import Whitefoot.OwnProofs.OpenBelow
 public import Whitefoot.OwnProofs.WaitingKept
 public import Whitefoot.OwnProofs.WritableStates
+public import Whitefoot.OwnProofs.LastEvents
 
 /-!
 # The target an update saved, seen from its caller at the return (#1674)

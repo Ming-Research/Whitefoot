@@ -23,8 +23,7 @@ use std::path::{Path, PathBuf};
 use crate::syntax::grammar::Production;
 use crate::syntax::parser::{DerivationElement, ParseOutcome, parse};
 use crate::{
-    CompilerLimits, LexOutcome, SourceBundle, SourceInput,
-    TerminalOutcome, classify_terminals, lex,
+    CompilerLimits, LexOutcome, SourceBundle, SourceInput, TerminalOutcome, classify_terminals, lex,
 };
 
 use super::super::topology::{FinalizedTopology, NodeId};
@@ -48,10 +47,8 @@ const BOOL_CONSTRUCTORS: [&[u8]; 2] = [b"True", b"False"];
 /// Both are named rather than skipped by a pattern, and asserted to still be
 /// here rather than merely permitted, so neither an additional such file nor
 /// a witness's silent disappearance can pass unnoticed.
-const RULED_BOOL_CONSTRUCTOR_ARMS: [&str; 2] = [
-    "gram6-neg-bool-match.wf",
-    "type5-neg-match-non-enum.wf",
-];
+const RULED_BOOL_CONSTRUCTOR_ARMS: [&str; 2] =
+    ["gram6-neg-bool-match.wf", "type5-neg-match-non-enum.wf"];
 
 /// What one file's tree says about the two forbidden forms.
 #[derive(Debug, Default, PartialEq, Eq)]

@@ -21,6 +21,19 @@ open Probe.Calls (Clause ent)
 /-- A view with function `k` of chapter 9's changed. -/
 def Both.withFn (x : Both) (k : Nat) (f : Fn T Clause) : Both := { x with prog := x.prog.set k f }
 
+/-- The same two parameter paths as elementFn, now declared without
+source nodes. Dropping the read leaves all written parameters unchanged. -/
+private def suppliedRowsAgree (row : EffRow) : Bool :=
+  let f := elementFn 1
+  let x := twoArrays.withFn 1
+    { f with body := none, boundary := { f.boundary with supplied := true, row := row } }
+  let y := { x with low := { x.low with prog := x.low.prog.set 1 { elementBody with nodes := [] } } }
+  rowsAgree y.low.prog y.prog y.states y.map
+
+#guard suppliedRowsAgree (elementFn 1).boundary.row
+#guard !suppliedRowsAgree [ent .writes "v" [.index "i"]]
+#guard !suppliedRowsAgree [ent .reads "w" [.index "j"]]
+
 /-- The two arrays' program with a callee of another row or body. -/
 def withElement (row : EffRow) (contributes : List PathAccess) : Both :=
   twoArrays.withFn 1 (fn 1 (bnd [refP "v" "Array<u64>", refP "w" "Array<u64>", valP "i" "u64", valP "j" "u64"] row)

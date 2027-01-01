@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.DescribeProof.EntryArguments
 public import Whitefoot.DescribeProof.Expressions.LedPlaces
 
 /-!

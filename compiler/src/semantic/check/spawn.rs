@@ -504,11 +504,17 @@ impl DeclarationInventory<'_> {
         while current != wrapper {
             if matches!(
                 self.tree.production(current)?,
-                Production::ProofUse | Production::HeaderInvariant | Production::InvariantStmt | Production::ApartClause
+                Production::ProofUse
+                    | Production::HeaderInvariant
+                    | Production::InvariantStmt
+                    | Production::ApartClause
             ) {
                 return Ok(true);
             }
-            current = self.tree.parent(current)?.ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            current = self
+                .tree
+                .parent(current)?
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         }
         Ok(false)
     }

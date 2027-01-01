@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Forms.Closed
-public import Whitefoot.DescribeProof.HeldCalls
+public import Whitefoot.DescribeProof.HeldStatement
 public import Whitefoot.DescribeProof.Others.Proved
 public import Whitefoot.DescribeProof.ResumedSlots
 public import Whitefoot.DescribeProof.ReturnsOnward
@@ -26,81 +26,6 @@ namespace Kernel.DescribeProof
 
 open FormsProof StateProof StrandLocal _root_.Kernel.DescribeProof.Formed
 open CallLanding (pointOf)
-
-/-! ## The names a statement keeps its results under -/
-
-/-- A slot a statement keeps a result in until its next row takes it. -/
-def ResultName (x : String) : Prop := ∃ w pos, x = hiddenName w pos ∧ "#result".toList <+: ("#" ++ w).toList
-
-theorem ResultName.reserved {x : String} (h : ResultName x) : ¬ OpenName x := by
-  obtain ⟨w, pos, rfl, first⟩ := h
-  exact hidden_reserved (w := "#result") (by decide +kernel) first pos
-
-open RootTypes in
-/-- No root of a state has such a name. -/
-theorem ResultName.unnamed {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
-    {bound : List (String × Owned)} {f : SourceFn} (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
-    {r x : String} (h : ResultName x) (known : Slot r ∨ Kinds f r) : r ≠ x := by
-  obtain ⟨w, pos, rfl, more, first⟩ := h
-  have chars : ("#" ++ w).toList = '#' :: 'r' :: (['e', 's', 'u', 'l', 't'] ++ more) := by
-    rw [← first, show "#result".toList = ['#', 'r', 'e', 's', 'u', 'l', 't'] by decide +kernel]
-    rfl
-  have word : ∀ {y : String} {q : SPos}, y ≠ "#" ++ w → binderName y q ≠ hiddenName w pos :=
-    fun ne e => ne (binder_name e)
-  have off : ∀ y : String, y.toList[1]? ≠ some 'r' → y ≠ "#" ++ w := fun y ne e => ne (by
-    rw [e, chars]
-    rfl)
-  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, rfl⟩ | ⟨v, hv, q, rfl⟩
-  · refine word (off _ ?_)
-    rw [held_chars]
-    simp
-  · rcases binding_root reads hf bind with param | ⟨y, q, rfl, kind⟩
-    · exact param_binder reads hf param _ _
-    · refine word ?_
-      rcases kind with free | capture
-      · intro e
-        refine free.1 ?_
-        rw [e, chars]
-        rfl
-      · refine off _ ?_
-        simp only [captureWords, List.mem_cons, List.not_mem_nil, or_false] at capture
-        rcases capture with rfl | rfl <;> decide +kernel
-  · exact fun e => binder_no_referent _ _ _ e.symm
-  · refine word fun e => ?_
-    have head : v.toList[0]? = some '#' := by
-      rw [e, chars]
-      rfl
-    simp only [machineWords, List.mem_cons, List.not_mem_nil, or_false] at hv
-    rcases hv with rfl | rfl | rfl <;> exact absurd head (by decide +kernel)
-
-/-- Each slot in which a call leaves its results for a later row has one. -/
-theorem held_names {prm : RowParams} {src : Source} {f : SourceFn} {pos : SPos} {s : Tree} {l : CallLanding.Landing}
-    (landed : CallLanding.Landed prm src f pos s l) {slots : List String} {next : Option Arrival}
-    (is : l = .held slots next) : ∀ x ∈ slots, ResultName x := by
-  intro x mem
-  have one : ∀ y ∈ [hiddenName "result" pos], ResultName y := fun y hy => by
-    rw [List.mem_singleton.1 hy]
-    exact ⟨"result", pos, rfl, by decide +kernel⟩
-  cases landed with
-  | tuple | bound | updated | given => cases is
-  | packed | value | passed | tested | returned | assigned | discarded =>
-    have eq := (CallLanding.Landing.held.inj is).1
-    rw [← eq] at mem
-    exact one x mem
-  | released =>
-    have eq := (CallLanding.Landing.held.inj is).1
-    rw [← eq] at mem
-    obtain ⟨i, _, rfl⟩ := List.mem_map.1 mem
-    refine ⟨s!"result{i}", pos, rfl, ?_⟩
-    rw [String.toList_append]
-    show _ <+: "#".toList ++ ("result" ++ toString i).toList
-    rw [String.toList_append, ← List.append_assoc,
-      show "#".toList ++ "result".toList = "#result".toList by decide +kernel]
-    exact List.prefix_append _ _
-  | alone =>
-    have eq := (CallLanding.Landing.held.inj is).1
-    rw [← eq] at mem
-    cases mem
 
 /-! ## Results that wait -/
 
@@ -168,43 +93,6 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g k : Frame SourcePt} {strand : Strand SourcePt}
   {fn : SourceFn} {t : Tree} {st : State (R.setting src)} {inputs args : SValuation → Prop}
 
-private theorem reach_straight (here : Here R src made earlier s g strand fn t st inputs) : strand.reach.redirect = [] := by
-  unfold Strand.reach
-  split <;> exact here.plain
-
-/-- The roots the acts after a statement's call end are bindings that held a
-moved operand, and the row that made the call consumed each. -/
-theorem part_unselected (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) made)
-    (here : Here R src made earlier s g strand fn t st inputs) {stmt : Tree}
-    (rowed : CallEdges.Rowed fn g.point t stmt) {store : Store} {events : List RowEvent} {entry resume : SourcePt}
-    {given : List (String × Held)} {dests : List Place}
-    (ran : execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] =
-      .ok store events (.call entry given dests resume))
-    {root : String} (part : CallLanding.HeldPart fn g.point.pos root) :
-    ∃ y pos, root = binderName y pos ∧
-      Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding g.act (binderName y pos)) := by
-  obtain ⟨t', move, stands, moved, name, mem⟩ := part
-  obtain rfl := Option.some.inj (here.stands.symm.trans stands)
-  rcases rowed with ⟨_, none_, _⟩ | ⟨second, _⟩
-  · rw [none_] at moved
-    cases moved
-  have stage : listStage? (R.params src) (R.source src) fn.name t.stmt g.point.phase = none := by
-    cases stage : listStage? (R.params src) (R.source src) fn.name t.stmt g.point.phase with
-    | none => rfl
-    | some x =>
-      have := (RootTypes.stage_return stage).2.1
-      have : afterPartMove = 11 := rfl
-      omega
-  have own := here.source_of_non_goto ran fun _ eq => by cases eq
-  rw [own] at ran
-  have off := held_unselected h.reads here.mem here.fn_ here.named here.caller here.stands stage second moved
-    (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source) (reach_straight here) ran _ mem
-  obtain ⟨z, _, eq⟩ := List.mem_map.1 mem
-  cases eq
-  exact ⟨_, _, rfl, off⟩
-
 -- One statement covers the four forms a statement can give a result.
 set_option maxHeartbeats 1000000 in
 /-- A result a statement declares, takes apart into its names, writes back at the
@@ -268,7 +156,7 @@ theorem statement_result (h : DescribePremises w permits src env start received)
     · have out : root ∈ leavingRootsBy posInfo fn g.point.pos 0 e.dst.pos e.dst.phase [] := out
       rw [dst, inside] at out
       cases out
-    · obtain ⟨y, pos, rfl, away⟩ := part_unselected h free (newest_reached beforeCall.execution) here rowed row.row part
+    · obtain ⟨y, pos, rfl, away⟩ := part_unselected h free (newest_reached beforeCall.execution) here rowed row.row trivial part
       exact ⟨y, pos, rfl, away⟩
   have all : AllLeave gone := fun x mem => by
     obtain ⟨_, _, eq, _⟩ := each x mem
@@ -482,7 +370,7 @@ theorem listed_result (h : DescribePremises w permits src env start received) (c
       have own := here.source_of_non_goto ran fun _ eq => by cases eq
       rw [own] at ran
       exact listed_unselected h.reads here.mem here.fn_ here.named here.caller here.stands stage found moves
-        (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source) (reach_straight here) ran
+        (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source) (statement_straight here) ran trivial
         name held)
     follow
   intro S
@@ -497,7 +385,9 @@ theorem body_takes_result (h : DescribePremises w permits src env start received
     (writes : CallWritesBack R src env start m prior) (reads : ReadsThere R src m prior)
     (so : DescribedSoFar (R := R) src env start received m prior) : BodyTakesResult R src m prior := by
   intro s f ready arrives made earlier g strand store events entry given dests resume row frame fn t e live source c
-    called delivered st inputs a1 args at_ here argued a2 params result atEnd k rs kept post S vs follow
+    called delivered st inputs a1 args at_ here argued a2 params result atEnd k rs kept post
+  unfold ReceivesDelivery
+  intro S vs follow
   have dst : e.dst = resume := by
     rcases delivered.destination here.named here.stands with eq | ⟨_, _, _, init, next, empty, leaves⟩
     · exact eq

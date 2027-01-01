@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.DeclaredCalls
 public import Whitefoot.DescribeProof.RootTypes.Shapes
 public import Whitefoot.DescribeProof.RootTypes.Fuel
 public import Whitefoot.DescribeProof.RootTypes.Calls
+public import Whitefoot.DescribeProof.RootTypes.Wants
 
 /-!
 # What the source types in a row (#2031)

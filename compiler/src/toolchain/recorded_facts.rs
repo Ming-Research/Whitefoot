@@ -186,10 +186,8 @@ impl Reader<'_> {
                                     return self.fail("unpaired surrogate escape");
                                 }
                             }
-                            char::from_u32(code).map_or_else(
-                                || self.fail("unpaired surrogate escape"),
-                                Ok,
-                            )?
+                            char::from_u32(code)
+                                .map_or_else(|| self.fail("unpaired surrogate escape"), Ok)?
                         }
                         _ => return self.fail("unknown escape"),
                     };
@@ -281,8 +279,8 @@ const RECORDS_DARWIN_ANSWER: bool = cfg!(target_os = "macos");
 /// Taken all together or not at all, so one bad answer never mixes with
 /// probed ones.
 pub(super) fn recorded(manifest: &str, version_line: &str) -> Result<ToolchainFacts, String> {
-    let document =
-        parse(manifest).map_err(|error| format!("toolchain-manifest.json is not valid JSON: {error}"))?;
+    let document = parse(manifest)
+        .map_err(|error| format!("toolchain-manifest.json is not valid JSON: {error}"))?;
     let facts = document
         .member("clang_facts")
         .ok_or_else(|| "toolchain-manifest.json records no clang_facts".to_owned())?;
@@ -377,7 +375,16 @@ mod tests {
         for cut in [10, whole.len() / 2, whole.len() - 1] {
             assert!(parse(&whole[..cut]).is_err(), "cut at {cut}");
         }
-        for bad in ["", "{", "{\"a\" 1}", "[1,]", "{\"a\":tru}", "{} {}", "\"\\x\"", "-"] {
+        for bad in [
+            "",
+            "{",
+            "{\"a\" 1}",
+            "[1,]",
+            "{\"a\":tru}",
+            "{} {}",
+            "\"\\x\"",
+            "-",
+        ] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }
         let deep = "[".repeat(DEPTH_LIMIT + 8);
@@ -406,8 +413,7 @@ mod tests {
             }
         }
         for bad in [
-            "1-2", "01", "-01", "1.", "1e", "1e+", "1+2", "-", "--1", "+1", ".5", "1.e2",
-            "0x10",
+            "1-2", "01", "-01", "1.", "1e", "1e+", "1+2", "-", "--1", "+1", ".5", "1.e2", "0x10",
         ] {
             let text = manifest(LINE, &format!(",\"n\":{bad}"));
             let Err(error) = recorded(&text, LINE) else {
@@ -436,7 +442,8 @@ mod tests {
         let without = manifest(LINE, "").replace("\"preserve_none\":true,", "");
         let error = recorded(&without, LINE).expect_err("missing");
         assert!(error.contains("preserve_none"), "{error}");
-        let wrong_type = manifest(LINE, "").replace("\"preserve_none\":true", "\"preserve_none\":\"yes\"");
+        let wrong_type =
+            manifest(LINE, "").replace("\"preserve_none\":true", "\"preserve_none\":\"yes\"");
         let error = recorded(&wrong_type, LINE).expect_err("wrong type");
         assert!(error.contains("preserve_none"), "{error}");
         let wrong_word = manifest(LINE, "").replace("\"void\"", "\"maybe\"");

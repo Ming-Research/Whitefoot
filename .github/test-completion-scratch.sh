@@ -61,7 +61,7 @@ got=$(resolved "$root" "COMPLETION_TMP=$work/explicit")
 # Two checkouts at different paths do not share a directory.
 for side in a b; do
     mkdir -p "$work/$side/compiler"
-    cp "$root/compiler/Makefile" "$work/$side/compiler/Makefile"
+    cp "$root/compiler/Makefile" "$root/compiler/runtime-units.mk" "$work/$side/compiler/"
 done
 got_a=$(resolved "$work/a")
 got_b=$(resolved "$work/b")

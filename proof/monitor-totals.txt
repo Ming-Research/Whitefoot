@@ -112,7 +112,7 @@ inv1-neg-l0-scaled: arrivals 1
 
 inv1-neg-l0-three-term: arrivals 1
 
-inv1-pos-break-free-inner-continue-outer: arrivals 10000001; repeated 9999993; contents by binding 1; contents by write 2; contents by header 4; facts from a value's type 30; facts from a loop header 6
+inv1-pos-break-free-inner-continue-outer: arrivals 10001; repeated 9993; contents by binding 1; contents by write 2; contents by header 4; facts from a value's type 30; facts from a loop header 6
 
 inv1-pos-grouping-node-count: arrivals 1
 

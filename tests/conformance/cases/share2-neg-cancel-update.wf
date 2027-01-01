@@ -1,0 +1,10 @@
+fn same(old: std::time::CancelState) -> result: std::time::CancelState pure {
+  return move old;
+}
+
+fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+  atomic s = &h {
+    set s^ = same(old: move s^);
+  }
+  return unit;
+}

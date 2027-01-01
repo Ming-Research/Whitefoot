@@ -239,6 +239,22 @@ theorem row_kids {s e : Tree} (grown : Grown s) (form : s.prod = "let_stmt" → 
   simp only [List.mem_cons, List.not_mem_nil, or_false] at others
   rcases others with is | is | is <;> simpa [rowExprs, is] using mem
 
+/-- Recover the source operand of a second row. Only a return needs
+the number of expressions on the rewritten row. -/
+theorem moved_row_kids {s : Tree} {scope : List (String × String)} {move : PartMove}
+    (grown : Grown s) (form : s.prod = "let_stmt" → formOf s = none)
+    (moved : partMove? scope s = some move)
+    (single : s.prod = "return_stmt" → ∃ x, move.stmt.kids.filter (·.prod == "expr") = [x]) :
+    ∃ original, RowKids original s := by
+  by_cases ret : s.prod = "return_stmt"
+  · obtain ⟨_, one⟩ := single ret
+    obtain ⟨original, _, back, _⟩ := SourceStarts.moved_return moved ret one
+    refine ⟨original, row_kids grown form ?_ (fun _ => back)⟩
+    rw [SourceStarts.return_rows ret, back]
+    exact List.mem_singleton.2 rfl
+  · obtain ⟨original, inside⟩ := List.exists_mem_of_ne_nil _ (SourceStarts.moved_rows moved)
+    exact ⟨original, row_kids grown form inside (fun eq => absurd eq ret)⟩
+
 /-! ## A call with other arguments -/
 
 /-- The children of a call with the operands `ops`, as `withOperands` gives them. -/
@@ -300,22 +316,24 @@ theorem call_leaf (ops ck : List Tree) (w : String) : hasLeaf (ck.map (withArgum
     obtain ⟨ks', shape⟩ := shape
     simp only [Function.comp, shape]
 
+theorem call_callee (ops ck : List Tree) :
+    (ck.map (withArguments ops)).find? (·.prod == "callee") = ck.find? (·.prod == "callee") := by
+  rw [List.find?_map]
+  have same : ((fun k : Tree => k.prod == "callee") ∘ withArguments ops) = fun k => k.prod == "callee" := by
+    funext k
+    simp only [Function.comp, withArguments_prod]
+  rw [same]
+  cases found : ck.find? (·.prod == "callee") with
+  | none => rfl
+  | some k =>
+    have is : k.prod = "callee" := eq_of_beq (by have h := List.find?_some found; exact h)
+    simp [withArguments, is]
+
 theorem call_resolved (prm : RowParams) (src : Source) (ops ck : List Tree) :
     resolveCall prm src (.node "call" (ck.map (withArguments ops))) = resolveCall prm src (.node "call" ck) := by
-  have found : (ck.map (withArguments ops)).find? (·.prod == "callee") = ck.find? (·.prod == "callee") := by
-    rw [List.find?_map]
-    have same : ((fun k : Tree => k.prod == "callee") ∘ withArguments ops) = fun k => k.prod == "callee" := by
-      funext k
-      simp only [Function.comp, withArguments_prod]
-    rw [same]
-    cases found : ck.find? (·.prod == "callee") with
-    | none => rfl
-    | some k =>
-      have is : k.prod = "callee" := eq_of_beq (by have h := List.find?_some found; exact h)
-      simp [withArguments, is]
   unfold resolveCall
   simp only [Tree.kids]
-  rw [found]
+  rw [call_callee]
 
 /-- The list of a call's arguments is where it was. -/
 theorem arguments_found (ops ck : List Tree) :

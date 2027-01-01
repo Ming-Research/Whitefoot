@@ -2,9 +2,11 @@ module
 
 public import Whitefoot.DescribeProof.Forms.Coded
 public import Whitefoot.DescribeProof.Forms.Landing
-public import Whitefoot.DescribeProof.Forms.ResumedForms
 public import Whitefoot.DescribeProof.RootTypes.Arrive
 public import Whitefoot.DescribeProof.RootTypes.Restored
+public import Whitefoot.DescribeProof.RootTypes.Backed
+public import Whitefoot.DescribeProof.RootTypes.RowStatement
+public import Whitefoot.DescribeProof.RootTypes.Wants
 
 /-!
 # Where the edges of the taking group go (part L8, #2122)

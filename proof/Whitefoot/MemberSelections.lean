@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.MemberSteps
+public import Whitefoot.RenamedSelections
 
 /-!
 # Selections before an access of an ordered member
@@ -48,10 +49,6 @@ theorem home {m : Machine SourcePt} {xs ys : List (ActId × MemberAt)} {a : ActI
   change ((w.place a (Place.binding a x)).renamed (w.exchange a)).renamed (viewNames (xs ++ ys)) = _
   rw [w.exchange_place]
   simp only [Place.renamed, Place.binding, w.inBase_own, fixed]
-
-def renamed (g : Root → Root) : Sel → Sel
-  | .one p => .one (p.renamed g)
-  | .elems b es => .elems ⟨b.toPlace.renamed g, b.keyed⟩ (es.map (Place.renamed g))
 
 theorem capture (sel : Sel) : (renamed g sel).capture [] = (sel.capture []).renamed g := by
   cases sel <;> rfl

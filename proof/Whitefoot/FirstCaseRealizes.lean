@@ -104,7 +104,7 @@ theorem firstCase_creationsWalk (env : Env) :
       List.mem_filterMap.mpr ⟨node, List.mem_of_getElem? hn, by simp [he]⟩⟩
   rw [firstCase_creationTypes, List.mem_singleton] at ht
   subst ht
-  exact ⟨fn, j, b, node, x, src, "u64", hp, hb, hn, he, walk⟩
+  exact ⟨"u64", NodeMap.creationType_of_share hp hb hn he k, walk⟩
 
 /-- The program declares no named constant, so the start holds them all. -/
 theorem firstCase_consts :

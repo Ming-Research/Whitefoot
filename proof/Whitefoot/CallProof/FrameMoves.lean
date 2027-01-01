@@ -1,8 +1,8 @@
 module
 
-public import Whitefoot.ConcurrencyProof.HostWaits
 public import Whitefoot.ConcurrencyProof.ReplaySteps
 public import Whitefoot.Realize
+public import Whitefoot.ConcurrencyProof.StepQueue
 
 /-!
 # What one step does to a strand's frames and mode

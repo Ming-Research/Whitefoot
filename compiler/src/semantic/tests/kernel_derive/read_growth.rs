@@ -17,29 +17,43 @@ fn owned_descents(levels: usize, names: &[&str], body: &str) -> String {
         .replace("  b: u64;", "  b: Own;")
         .replace("n: u64)", "other: &Own, n: u64)")
         .replace("unit writes(root)", "unit writes(root), writes(other)");
-    format!("nocopy struct Own {{\n  f: u64;\n}}\n\nfn renew(one: &Own) -> result: unit writes(one.f) {{\n  set one^.f = 9_u64;\n  return unit;\n}}\n\n{items}")
+    format!(
+        "nocopy struct Own {{\n  f: u64;\n}}\n\nfn renew(one: &Own) -> result: unit writes(one.f) {{\n  set one^.f = 9_u64;\n  return unit;\n}}\n\n{items}"
+    )
 }
 
 /// [OP-11, EFF-5, STATE-3] one place read after an exchange or a call through
 /// a descent asks only the arms that may name it, as after a write: at most
 /// 2.5 times the work at two levels more.
 #[test]
-fn one_place_is_read_after_an_exchange_or_a_call_through_a_descent_with_work_that_grows_with_its_levels() {
-    for (what, statement) in [("an exchange", "swap(first: q0, second: other)"), ("a call", "renew(one: q0);\n  set other^.f = 1_u64")] {
+fn one_place_is_read_after_an_exchange_or_a_call_through_a_descent_with_work_that_grows_with_its_levels()
+ {
+    for (what, statement) in [
+        ("an exchange", "swap(first: q0, second: other)"),
+        ("a call", "renew(one: q0);\n  set other^.f = 1_u64"),
+    ] {
         let mut before = None;
         for levels in [4, 6, 8] {
             let place = vec!["a"; levels].join(".");
-            let body = format!("  {statement};\n  let x = root^.{place}.f;\n  invariant same: x == 9_u64;\n");
+            let body = format!(
+                "  {statement};\n  let x = root^.{place}.f;\n  invariant same: x == 9_u64;\n"
+            );
             let posed = Posed::of(&owned_descents(levels, &["q"], &body), "descents");
             let mut state = posed.kept.state().expect("the state forms");
             let (work, point, goal) = formed_with_work(&posed, &mut state, "same");
             eprintln!("{what}, {levels} levels: {work}");
             if let Some(before) = before {
-                assert!(2 * work <= 5 * before, "{what}: {work} at {levels} levels, {before} at two fewer");
+                assert!(
+                    2 * work <= 5 * before,
+                    "{what}: {work} at {levels} levels, {before} at two fewer"
+                );
             }
             before = Some(work);
             let outcome = judge(&mut state, point, &goal).expect("judged").outcome;
-            assert!(matches!(outcome, Outcome::Open { .. }), "{what}, {levels} levels: {outcome:?}");
+            assert!(
+                matches!(outcome, Outcome::Open { .. }),
+                "{what}, {levels} levels: {outcome:?}"
+            );
         }
     }
 }
@@ -56,11 +70,36 @@ fn one_place_is_read_after_an_exchange_or_a_call_through_a_descent_with_work_tha
 #[test]
 fn a_result_written_through_a_joined_reference_gives_its_facts_where_it_is_ok() {
     let results = [
-        ("a checked addition", "k +checked 2_u64", "k +checked 1_u64", "x == k + 2_u64"),
-        ("a checked conversion", "cvt.checked::<u64, u8>(k)", "cvt.checked::<u64, u8>(n)", "x <= 7_u8"),
-        ("a checked remainder", "k %checked m", "n %checked m", "x < m"),
-        ("a checked quotient", "k /checked m", "n /checked m", "x <= k"),
-        ("a routed postcondition", "limited(value: k)", "limited(value: n)", "x <= 9_u64"),
+        (
+            "a checked addition",
+            "k +checked 2_u64",
+            "k +checked 1_u64",
+            "x == k + 2_u64",
+        ),
+        (
+            "a checked conversion",
+            "cvt.checked::<u64, u8>(k)",
+            "cvt.checked::<u64, u8>(n)",
+            "x <= 7_u8",
+        ),
+        (
+            "a checked remainder",
+            "k %checked m",
+            "n %checked m",
+            "x < m",
+        ),
+        (
+            "a checked quotient",
+            "k /checked m",
+            "n /checked m",
+            "x <= k",
+        ),
+        (
+            "a routed postcondition",
+            "limited(value: k)",
+            "limited(value: n)",
+            "x <= 9_u64",
+        ),
     ];
     let mut faults = Vec::new();
     for (what, given, other, goal) in results {
@@ -103,12 +142,23 @@ fn a_result_written_through_a_joined_reference_gives_its_facts_where_it_is_ok() 
 /// `goal` over the payload where the result is `Ok`: matched, or returned
 /// under a postcondition routed by `Ok`.
 fn where_ok(row: &Row, setup: &str, read: &str, returned: bool) -> Outcome {
-    let Row { operand, result, one, other, goal } = row;
+    let Row {
+        operand,
+        result,
+        one,
+        other,
+        goal,
+    } = row;
     let (last, postcondition) = if returned {
-        (String::new(), format!("  ensures when Ok(value: payload): payload {goal};\n"))
+        (
+            String::new(),
+            format!("  ensures when Ok(value: payload): payload {goal};\n"),
+        )
     } else {
         (
-            format!("  match {read} {{\n    Ok(value: w) => {{\n      let x = w^;\n      invariant same: x {goal};\n    }}\n    Err(error: e) => {{\n    }}\n  }}\n"),
+            format!(
+                "  match {read} {{\n    Ok(value: w) => {{\n      let x = w^;\n      invariant same: x {goal};\n    }}\n    Err(error: e) => {{\n    }}\n  }}\n"
+            ),
             String::new(),
         )
     };
@@ -118,13 +168,18 @@ fn where_ok(row: &Row, setup: &str, read: &str, returned: bool) -> Outcome {
     if !returned {
         let posed = Posed::of(&items, "probe");
         let mut state = posed.kept.state().expect("the state forms");
-        let _ = posed.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+        let _ = posed
+            .kept
+            .judged(&mut state, Shortcuts::On)
+            .expect("the sources form");
         let (point, goal) = posed.goal(&mut state, "same");
         return judge(&mut state, point, &goal).expect("judged").outcome;
     }
     let (kept, _) = super::checked(&items, "probe");
     let mut state = kept.state().expect("the state forms");
-    let (sources, _) = kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+    let (sources, _) = kept
+        .judged(&mut state, Shortcuts::On)
+        .expect("the sources form");
     let exits = sources
         .answers
         .iter()
@@ -159,12 +214,32 @@ struct Row {
 #[test]
 fn a_checked_result_read_back_says_what_it_says_in_a_variable() {
     let rows = [
-        Row { operand: "u64", result: "Result<u64, DivError>", one: "k %checked m", other: "n %checked m", goal: "< m" },
-        Row { operand: "u64", result: "Result<u64, DivError>", one: "k /checked m", other: "n /checked m", goal: "<= 7_u64" },
-        Row { operand: "u64", result: "Result<u8, NarrowError>", one: "cvt.checked::<u64, u8>(k)", other: "cvt.checked::<u64, u8>(n)", goal: "<= 7_u8" },
+        Row {
+            operand: "u64",
+            result: "Result<u64, DivError>",
+            one: "k %checked m",
+            other: "n %checked m",
+            goal: "< m",
+        },
+        Row {
+            operand: "u64",
+            result: "Result<u64, DivError>",
+            one: "k /checked m",
+            other: "n /checked m",
+            goal: "<= 7_u64",
+        },
+        Row {
+            operand: "u64",
+            result: "Result<u8, NarrowError>",
+            one: "cvt.checked::<u64, u8>(k)",
+            other: "cvt.checked::<u64, u8>(n)",
+            goal: "<= 7_u8",
+        },
     ];
     let whole = "  let a = Both(l: other, r: other, pad: 1_u64);\n  let b = a;\n  let q = &a;\n  if h > 1_u64 {\n    set q = &b;\n  }\n  set q^ = Both(l: one, r: other, pad: 2_u64);\n";
-    let later = format!("{whole}  let r = &q^.l;\n  if h > 2_u64 {{\n    set r = &q^.r;\n    set a.pad = 3_u64;\n  }}\n");
+    let later = format!(
+        "{whole}  let r = &q^.l;\n  if h > 2_u64 {{\n    set r = &q^.r;\n    set a.pad = 3_u64;\n  }}\n"
+    );
     let single = "  let d = &one;\n";
     let joined = "  let r = one;\n  if h > 2_u64 {\n    set r = other;\n  }\n  let d = &r;\n";
     let branch = "  let a = other;\n  let b = other;\n  let q = &a;\n  if h > 1_u64 {\n    set q = &b;\n  }\n  if h > 2_u64 {\n    set q^ = other;\n  } else {\n    set q^ = one;\n  }\n";

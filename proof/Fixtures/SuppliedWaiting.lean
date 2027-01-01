@@ -23,11 +23,11 @@ callee's owned argument. Checking both lists includes newly added roots. -/
 private def fixed (act upper : ActId) (r : Root) : Bool :=
   r != .binding act (binderName "w" [0]) && r != .binding upper "value"
 
-private def footprint (s t : Store) (act upper : ActId) :=
-  (s.roots ++ t.roots).all fun (r, _) => !fixed act upper r || t.root? r == s.root? r
+private def footprint (s t : Store) (keep : Root → Bool) :=
+  (s.roots ++ t.roots).all fun (r, _) => !keep r || t.root? r == s.root? r
 
-private theorem footprintSound {s t : Store} {act upper : ActId} (ok : footprint s t act upper = true) :
-    ∀ r, fixed act upper r = true → t.root? r = s.root? r := by
+private theorem footprintSound {s t : Store} {keepRoot : Root → Bool} (ok : footprint s t keepRoot = true) :
+    ∀ r, keepRoot r = true → t.root? r = s.root? r := by
   intro r keep
   have present : ∀ v, (r, v) ∈ s.roots ++ t.roots → t.root? r = s.root? r := by
     intro v mem
@@ -62,6 +62,35 @@ private def savedKept (s t : Store) (upper : ActId) (b : Body Ty) :=
   b.row.all fun e => e.cat != .writes ||
     t.root? (.binding upper (entryName e.path.param)) == s.root? (.binding upper (entryName e.path.param))
 
+/-- Carry the same edge through a row by checking only the roots used by
+the preservation lemma. No waiting test is run on the output store. -/
+def keepWait {C P : Type} {R : SeqRun C P Ty} {m : Machine P} {g f : Frame P}
+    {edge : Option WaitEdge} (n : Machine P) (old : R.WaitsHeldAt m g f edge) :
+    Option (PLift (R.WaitsHeldAt n g f edge)) :=
+  let keep : Root → Bool := fun
+    | .binding act x => act == g.act && machineName x
+    | _ => false
+  match point : R.nodeOf g.point, target : R.nodeOf.functionAt f.point with
+  | some (fn, r), some fa =>
+    match body : R.prog[fn]?, above : R.prog[fa]? with
+    | some b, some ba =>
+      match state : (analyzeBody R.tc (R.pr fn) b).pass.ins[r]? with
+      | some (some a) =>
+        if h : footprint m.store n.store keep then
+          if hh : holdersKept m.store n.store g.act a then
+            if hs : savedKept m.store n.store f.act ba then
+              some ⟨Kernel.SuppliedWaiting.waitsAt (R := R) (m := m) (n := n) (g := g) (f := f)
+                point target body above state
+                (fun x named => footprintSound h _ (by simp [keep, named]))
+                (fun z mem valid => by simpa [valid] using List.all_eq_true.mp hh z mem)
+                (fun e mem written => by simpa [written] using List.all_eq_true.mp hs e mem) old⟩
+            else none
+          else none
+        else none
+      | _ => none
+    | _, _ => none
+  | _, _ => none
+
 private def noProof : Nat → Nat → Query Ty → Bool := fun _ _ _ => false
 
 /-- The caller fragment ends at the discard continuation. Position zero
@@ -82,7 +111,7 @@ private def proveWait (tc : TypeCells Ty) (s t : Store) (act upper : ActId) (des
     (state : (analyzeBody tc (noProof 0) b).pass.ins[2]? = some (some a)) :
     Option (PLift (waitsHeld tc [b, ba] noProof t 0 2 act 1 upper dests = true)) :=
   if names : sourceNames then
-    if hm : footprint s t act upper then
+    if hm : footprint s t (fixed act upper) then
       if hh : a.holders.all (fun z => z.invalid.isSome || fixed act upper (.binding act z.name)) then
         if hs : ba.row.all (fun e => e.cat != .writes || fixed act upper (.binding upper (entryName e.path.param))) then
           if old : waitsHeld tc [b, ba] noProof s 0 2 act 1 upper dests then
@@ -182,9 +211,8 @@ private def returnedStore (p : Prog) (m : Machine SourcePt) (st : Strand SourceP
     | _ => none
   else none
 
-private def windowEdit (p : Prog) (holder : Option String) : Bool :=
-  p.linked.any fun l =>
-  let ms := p.run l
+/-- Check the entering and returning edges of the same window edit. -/
+def windowEditAt (p : Prog) (holder : Option String) (l : Linked) (ms : List (Machine SourcePt)) : Bool :=
   ((ms.zip (ms.drop 1)).zip (ms.drop 2)).any fun ((before, m), n) => m.strands.any fun st =>
     match st.frames with
     | [f, g] =>
@@ -219,6 +247,9 @@ private def windowEdit (p : Prog) (holder : Option String) : Bool :=
               y.val.store.roots == n.store.roots && n.store.get? d == some (.owned .unit)
         | _ => false
     | _ => false
+
+private def windowEdit (p : Prog) (holder : Option String) : Bool :=
+  p.linked.any fun l => windowEditAt p holder l (p.run l)
 
 #guard windowEdit (placing 1) none
 #guard windowEdit SuppliedCallTesting.byVariable (some (binderName "r" [1]))
@@ -393,9 +424,36 @@ private def closed (p : Prog) (l : Linked) (m n : Machine SourcePt) (st : Strand
     return false
   | _, _, _ => return false
 
-private def closeTrace (p : Prog) : Option Bool := do
-  let l ← p.linked
-  let ms := p.run l
+/-- Re-run the linked continuation and the child's actual return
+control before comparing the next machine. The parent must receive
+nothing until its join. -/
+private def finishClose (p : Prog) (l : Linked) (m n : Machine SourcePt)
+    (st : Strand SourcePt) (dest : Place) (expected : Held) : Bool := Id.run do
+  let [f] := st.frames | return false
+  let some (.ok out events (.ret [v])) := rowOf l m st.id f | return false
+  let r := resultPlace f.act
+  unless Held.owned v == expected && m.store.get? r == some expected && (out.get? r).isNone &&
+      (n.store.get? dest).isNone do return false
+  let [access] := RowEvent.accesses events | return false
+  unless access.kind == .consume && access.place == r do return false
+  let before := m.afterRow st.id out events
+  let x := { st with steps := st.steps + 1 }
+  if child : x.id ≠ [] then
+    if to : x.resultTo = some dest then
+      match step : applyControl p.env before x f [] (.ret [v]) [access]
+          (([access].filter Access.shared).map fun _ => Effect.shared) with
+      | .next after _ =>
+        let checked : { u : Machine SourcePt // u = (before.lastReturn x.id f.act).setStrand
+            { x with completed := true, frames := [], result := some (.owned v) } } :=
+          ⟨after, Kernel.SuppliedWaiting.completed child to step⟩
+        return checked.val.store.roots == n.store.roots &&
+          (checked.val.strand? st.id).any fun done => done.completed && done.frames.isEmpty &&
+            done.result == some expected && done.resultTo == some dest
+      | _ => return false
+  return false
+
+/-- Check the waiting parent and the receiver through delivery on the given run. -/
+def closeTraceAt (p : Prog) (l : Linked) (ms : List (Machine SourcePt)) : Option Bool := do
   let edges := ms.zip (ms.drop 1)
   let name := "shared_close#1"
   let lay := CalleeNames.layoutOf l
@@ -427,14 +485,25 @@ private def closeTrace (p : Prog) : Option Bool := do
       (handBack p m x o).any fun w =>
         w.store.roots == n.store.roots && n.store.get? receiver == some v &&
         (n.obj? o).any (!·.live)) &&
-    (edge fun m x _ y => atPoint x f.point && x.pending.isEmpty && m.store.get? receiver == some v &&
+    (edge fun m x n y => atPoint x f.point && x.pending.isEmpty && m.store.get? receiver == some v &&
+      finishClose p l m n x dest v && !finishClose p l m n x dest (.owned (.agg false 0 .nil)) &&
       y.completed && y.frames.isEmpty && y.result == some v && y.resultTo == some dest) &&
     edges.any fun (m, n) => (m.strand? s).any fun x =>
       x.completed && x.result == some v && m.store.get? dest == none && n.store.get? dest == some v &&
       (m.strand? []).any fun parent =>
         match parent.mode with
-        | .joining [i] [] _ => i == s && (joinedStore m parent i dest v).isSome
+        | .joining [i] [] next =>
+          i == s && (joinedStore m parent i dest v).any fun joined =>
+            (joined.val.dropActivations [(i, 0)]).store.roots == n.store.roots &&
+            (n.strand? []).any fun resumed =>
+              match resumed.mode, resumed.frames with
+              | .run, [top] => top.act == act && top.point == next
+              | _, _ => false
         | _ => false
+
+private def closeTrace (p : Prog) : Option Bool := do
+  let l ← p.linked
+  closeTraceAt p l (p.run l)
 
 #guard (forms.find? (·.what == "a started close")).bind closeTrace == some true
 
@@ -455,5 +524,25 @@ private def withAlias : Prog :=
       closed withAlias l m n x ([], 0) && y.pending.isEmpty && n.store.get? (resultPlace f.act) == some (.owned (.agg false 0 .nil)) &&
       (m.obj? ([], 0)).any (·.handles == 2) && (n.obj? ([], 0)).any (fun ob => ob.handles == 1 && ob.live)
     | _, _ => false
+
+/-- A projected return cannot deliver another object of the same
+type in place of the one held at the start of this turn. -/
+example {C P : Type} [Code C P] {c : C} {p : P} {env : Env}
+    {m n : Machine (InOrder.Point P)} {s : StrandId} {st : Strand (InOrder.Point P)}
+    {f g : Frame (InOrder.Point P)} {rest : List (Frame (InOrder.Point P))} {d : Place}
+    {o other : ObjId} (different : o ≠ other)
+    (found : m.strand? s = some st) (pending : st.pending = []) (mode : st.mode = .run)
+    (frames : st.frames = f :: g :: rest) (to : f.dests = [d]) (pt : f.point = .own p)
+    (resume : Code.rowAt c p f.act = takeResult f.act)
+    (got : m.store.get? ((resultPlace f.act).redirectBy st.reach.redirect) = some (.owned (.handle o)))
+    (step : stepBy (InOrder.Program.mk c) env m s = some n) :
+    n.store.get? (st.reached d) ≠ some (.owned (.handle other)) := by
+  have actual := Kernel.SuppliedWaiting.resume_step (c := InOrder.Program.mk c) found pending mode frames to
+    (by rw [pt]; exact InOrder.takeResult_row resume) got step
+  intro wrong
+  exact different (Owned.handle.inj (Held.owned.inj (Option.some.inj (actual.symm.trans wrong))))
+
+#print axioms Kernel.SuppliedWaiting.resume_delivery
+#print axioms Kernel.SuppliedWaiting.resume_step
 
 end SuppliedWaiting

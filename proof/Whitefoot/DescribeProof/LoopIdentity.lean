@@ -24,20 +24,20 @@ def view (mode : Mode SourcePt) (fs : List (Frame SourcePt)) : List Tag :=
     | [] => []
     | f :: rest => (f.act, f.origin, q.inside) :: rest.map tag
 
-private theorem size (mode : Mode SourcePt) (fs : List (Frame SourcePt)) :
+theorem size (mode : Mode SourcePt) (fs : List (Frame SourcePt)) :
     (view mode fs).length = fs.length := by
   cases mode <;> cases fs <;> simp [view]
 
-def continues (w : MemberAt) : Control SourcePt → Prop
-  | .tail .. => False
+def continues (inside : Option MemberAt) : Control SourcePt → Prop
+  | .tail q _ _ => inside = none ∧ q.inside = none
   | .ret _ | .endExecution .. => True
   | .goto q | .call _ _ _ q | .start _ _ _ q _ | .join q | .joinOne _ q
   | .overlap _ _ q | .create _ _ _ _ q | .share _ _ q | .close _ _ q
   | .scopeExit _ _ q | .atomicBegin _ _ q | .atomicEnd q | .host _ _ _ _ _ q
-  | .input _ q => q.inside = some w
+  | .input _ q => q.inside = inside
 
 private theorem memberRow (w : MemberAt) (a : ActId) (r : Row SourcePt) :
-    RowFinishes (continues w) (w.row a r) := by
+    RowFinishes (continues (some w)) (w.row a r) := by
   induction r with
   | read p k ih => exact .read _ _ ih
   | consume p k mark ih => exact .consume _ _ ih
@@ -53,15 +53,10 @@ variable {b : Started SiteCode} {env : Env} {m n : Machine SourcePt} {s : Strand
   {x y : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
   {e : List Effect} {ctl : Control SourcePt}
 
-private theorem keepsInside (placed : b.code.Placed f.point) {t : Store} {events : List RowEvent}
-    (row : execRow x.reach (Code.rowAt b f.point f.act) m.store [] = .ok t events ctl)
-    (w : MemberAt) (inside : f.point.inside = some w) : continues w ctl := by
-  refine own_execRow_finishes (Q := continues w) x.reach ?_ row
-  change RowFinishes _ (b.code.rowAt f.point f.act)
-  cases site : b.code.siteAt f.point with
-  | some site_ =>
-    have back : ∀ q : SourcePt, q.caller = none → (backTo f.point.inside q).inside = some w :=
-      fun q h => (back_inside f.point.inside h).1.trans inside
+private theorem atSite {site_ : SourceSite} (site : b.code.siteAt f.point = some site_) :
+    RowFinishes (continues f.point.inside) (b.code.rowAt f.point f.act) := by
+    have back : ∀ q : SourcePt, q.caller = none → (backTo f.point.inside q).inside = f.point.inside :=
+      fun q h => (back_inside f.point.inside h).1
     simp only [SiteCode.rowAt, site]
     unfold siteRow
     split
@@ -69,7 +64,9 @@ private theorem keepsInside (placed : b.code.Placed f.point) {t : Store} {events
     split
     · split
       rotate_left
-      · exact readRefs_finishes _ (fun refs => .finish _ inside) _ _
+      · exact readRefs_finishes (Q := continues f.point.inside)
+          (k := fun refs => .finish (.goto {f.point with caller := some (.launch none refs f.point.inside)}))
+          _ (fun refs => .finish _ rfl) _ _
       split
       · exact .outside _
       split
@@ -78,6 +75,53 @@ private theorem keepsInside (placed : b.code.Placed f.point) {t : Store} {events
     · split
       · exact .finish _ (back _ rfl)
       · exact .outside _
+
+def PlainRows (c : SiteCode) : Prop :=
+  ∃ ty : SourceTyping, sourceRejections c.base.params c.base.source ty = [] ∧
+    ReaderTexts c.base.params c.base.source ∧ ty.SettlesAsRows c.base.params c.base.source
+
+open RowReasons SourceJoins
+
+private theorem plainInside (good : b.code.Good f.point) {t : Store} {events : List RowEvent}
+    (row : execRow x.reach (Code.rowAt b f.point f.act) m.store [] = .ok t events ctl)
+    (ok : PlainRows b.code) (inside : f.point.inside = none) : continues none ctl := by
+  obtain ⟨ty, accepts, texts, once⟩ := ok
+  cases site : b.code.siteAt f.point with
+  | some site_ =>
+    rw [← inside]
+    exact own_execRow_finishes x.reach (atSite (b := b) (f := f) site) row
+  | none =>
+    cases role : f.point.caller with
+    | none =>
+      have at_ : (Code.rowAt b f.point f.act : Row SourcePt) = b.code.plainRow f.point f.act := by
+        show b.code.rowAt f.point f.act = _
+        simp only [SiteCode.rowAt, site, role]
+      rw [at_] at row
+      have ends := (plainRow_ends texts role (fun _ _ _ fn info rows =>
+        rows_stand accepts texts once (good_steady good role) fn info rows) f.act).exec row
+      have bare : ∀ q, Bare b.code q → q.inside = none := by
+        intro q h
+        rcases h with plain | ⟨_, _, plain, _⟩ <;> simp [SourcePt.inside, plain]
+      cases ctl <;> simp only [Control.Settled, continues] at ends ⊢
+      all_goals first | trivial | exact bare _ ends | exact bare _ ends.2 | exact ⟨True.intro, bare _ ends⟩
+    | some r =>
+      cases r with
+      | call a =>
+        rcases call_row accepts texts once good role row with rfl | ⟨entry, args, g, rfl, _⟩
+        · exact True.intro
+        · rfl
+      | launch => simp [SiteCode.Good, role, site] at good
+      | member => simp [SourcePt.inside, role] at inside
+
+theorem keepsInside (placed : b.code.Placed f.point) {t : Store} {events : List RowEvent}
+    (row : execRow x.reach (Code.rowAt b f.point f.act) m.store [] = .ok t events ctl)
+    (w : MemberAt) (inside : f.point.inside = some w) : continues (some w) ctl := by
+  refine own_execRow_finishes (Q := continues (some w)) x.reach ?_ row
+  change RowFinishes _ (b.code.rowAt f.point f.act)
+  cases site : b.code.siteAt f.point with
+  | some site_ =>
+    rw [← inside]
+    exact atSite (b := b) (f := f) site
   | none =>
     unfold SiteCode.Placed at placed
     cases role : f.point.caller with
@@ -97,23 +141,25 @@ private theorem keepsInside (placed : b.code.Placed f.point) {t : Store} {events
 
 /-- A step can pop one frame, or suspend the running frame under any
 number of new frames. A member cannot make a self-tail transfer. -/
-inductive Move : List Tag → List Tag → Prop
-  | same (xs) : Move xs xs
-  | pop (a xs) : Move (a :: xs) xs
-  | push (a b : Tag) (xs pre : List Tag) (keep : ∀ w, a.2.2 = some w → b = a) :
-      Move (a :: xs) (pre ++ b :: xs)
+inductive Move (strict : Prop) : List Tag → List Tag → Prop
+  | same (xs) : Move strict xs xs
+  | pop (a xs) : Move strict (a :: xs) xs
+  | push (a b : Tag) (xs pre : List Tag) (keep : ∀ w, a.2.2 = some w → b = a)
+      (plain : strict → a.2.2 = none → b.2.2 = none) :
+      Move strict (a :: xs) (pre ++ b :: xs)
 
 private theorem emitEnd (u : Machine SourcePt) (id : StrandId) (ks : List EvKind) :
     (u.emit id ks).ended = u.ended := by unfold Machine.emit; split <;> rfl
 
-def Changes (before : List Tag) (id : StrandId) (u : Machine SourcePt) :=
-  u.ended.isSome = true ∨ ∃ M z, u = Machine.setStrand M z ∧ z.id = id ∧ Move before (view z.mode z.frames)
+def Changes (strict : Prop) (before : List Tag) (id : StrandId) (u : Machine SourcePt) :=
+  u.ended.isSome = true ∨ ∃ M z, u = Machine.setStrand M z ∧ z.id = id ∧ Move strict before (view z.mode z.frames)
 
-private theorem rowMove {accs : List Access} {eff : List Effect}
+private theorem rowMove {strict : Prop} {accs : List Access} {eff : List Effect}
     (mode : x.mode = .run) (frames : x.frames = f :: fs)
-    (keep : ∀ w, f.point.inside = some w → continues w ctl)
+    (keep : ∀ w, f.point.inside = some w → continues (some w) ctl)
+    (plain : strict → f.point.inside = none → continues none ctl)
     (h : applyControl env m x f fs ctl accs eff = .next n e) :
-    Changes (tag f :: fs.map tag) x.id n := by
+    Changes strict (tag f :: fs.map tag) x.id n := by
   cases ctl <;> simp only [applyControl] at h <;> repeat' split at h
   all_goals first
     | (cases h; done)
@@ -124,18 +170,23 @@ private theorem rowMove {accs : List Access} {eff : List Effect}
        simp only [mode, frames, view, List.map_append, List.map_cons, List.map_nil]
        first
          | exact .pop _ _
-         | refine Move.push _ _ _ [] ?_
-         | refine Move.push _ _ _ [_] ?_
-         | refine Move.push _ _ _ _ ?_)
+         | refine Move.push _ _ _ [] ?_ ?_
+         | refine Move.push _ _ _ [_] ?_ ?_
+         | refine Move.push _ _ _ _ ?_ ?_)
   all_goals
-    intro w hw
-    change f.point.inside = some w at hw
-    have same := keep w hw
-    simp only [continues] at same <;> simp only [tag, same, hw]
+    first
+      | (intro w hw
+         change f.point.inside = some w at hw
+         have same := keep w hw
+         simp only [continues] at same <;> first | cases same.1 | simp only [tag, same, hw])
+      | (intro ok hw
+         have same := plain ok hw
+         simp only [continues] at same
+         first | exact same | exact same.2)
 
-private theorem resumeMove {z : Strand SourcePt} {q : SourcePt} {u : Machine SourcePt}
+private theorem resumeMove {strict : Prop} {z : Strand SourcePt} {q : SourcePt} {u : Machine SourcePt}
     (mode : z.mode = .run) :
-    Changes (view (.joining [] [] q) z.frames) z.id (u.setStrand (z.goto q)) := by
+    Changes strict (view (.joining [] [] q) z.frames) z.id (u.setStrand (z.goto q)) := by
   refine .inr ⟨_, _, rfl, ?_, ?_⟩
   · unfold Strand.goto
     split <;> rfl
@@ -144,7 +195,7 @@ private theorem resumeMove {z : Strand SourcePt} {q : SourcePt} {u : Machine Sou
 
 private theorem strandMove (settle : RowsSettle b b.code.Good)
     (reach : Reaches b env (Machine.start b) m) (look : m.strand? s = some x)
-    (h : stepStrand b env m s = .next n e) : Changes (view x.mode x.frames) x.id n := by
+    (h : stepStrand b env m s = .next n e) : Changes (PlainRows b.code) (view x.mode x.frames) x.id n := by
   obtain ⟨open_, ⟨x', look', active⟩, room⟩ := stepStrand_next_shape h
   obtain rfl : x' = x := Option.some.inj (look'.symm.trans look)
   cases hp : x'.pending with
@@ -169,7 +220,8 @@ private theorem strandMove (settle : RowsSettle b b.code.Good)
         · rename_i row
           dsimp only at h
           rw [fr]
-          exact rowMove (x := { Launch.tick x' with mode := .run, completed := false, pending := [] }) rfl fr (keepsInside (f := g) (b := b) (m := m) (x := x') good.placed row) h
+          exact rowMove (x := { Launch.tick x' with mode := .run, completed := false, pending := [] }) rfl fr (keepsInside (f := g) (b := b) (m := m) (x := x') good.placed row)
+            (plainInside (b := b) (f := g) (m := m) (x := x') good row) h
     | joining ids cells next =>
       simp only [hm] at h
       repeat' split at h
@@ -196,10 +248,10 @@ private theorem strandMove (settle : RowsSettle b b.code.Good)
            exact resumeMove (q := next)
              (z := { Launch.tick x' with mode := .run, completed := false, pending := [], holding := hd.held o, readOnly := hd.readOnly }) rfl)
 
-private theorem stepMove {src : StepSource} (settle : RowsSettle b b.code.Good)
+theorem stepMove {src : StepSource} (settle : RowsSettle b b.code.Good)
     (reach : Reaches b env (Machine.start b) m) (step : stepAt b env m src = some n)
     (live : n.ended = none) (get : m.strand? s = some x) (found : n.strand? s = some y) :
-    Move (view x.mode x.frames) (view y.mode y.frames) := by
+    Move (PlainRows b.code) (view x.mode x.frames) (view y.mode y.frames) := by
   cases src with
   | terminate =>
     have ended := terminate_ended step
@@ -252,8 +304,8 @@ private theorem stepMove {src : StepSource} (settle : RowsSettle b b.code.Good)
       cases found
       exact .same _
 
-theorem Move.keeps {u v tail : List Tag} {a : Tag} {w : MemberAt}
-    (move : Move u v) (member : a.2.2 = some w)
+theorem Move.keeps {strict : Prop} {u v tail : List Tag} {a : Tag} {w : MemberAt}
+    (move : Move strict u v) (member : a.2.2 = some w)
     (sub : a :: tail <:+ u) (deep : tail.length < v.length) : a :: tail <:+ v := by
   cases move with
   | same => exact sub
@@ -262,7 +314,7 @@ theorem Move.keeps {u v tail : List Tag} {a : Tag} {w : MemberAt}
     · cases eq
       exact absurd deep (Nat.lt_irrefl _)
     · exact sub
-  | push b c xs pre keep =>
+  | push b c xs pre keep _ =>
     rcases List.suffix_cons_iff.mp sub with eq | sub
     · cases eq
       rw [keep _ member]

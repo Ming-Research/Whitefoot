@@ -212,7 +212,8 @@ theorem headerPart_full {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm 
         part.2.1.1 = headerPt f q ∧
         (∀ x ∈ part.2.1.2, ∃ e ∈ liveEdges prm sp src f, entersOwn e q = false ∧ headerOf e.passed = some q ∧
           x = (chainOf f (sp.localInvariant f) e).2.2.1) ∧
-        part.2.2.1 = (q, info, (chainOf f (sp.localInvariant f) e0).2.2.1) := by
+        part.2.2.1 = (q, info, (chainOf f (sp.localInvariant f) e0).2.2.1) ∧
+        (chainOf f (sp.localInvariant f) e0).2.2.2.map Prod.snd = some rest := by
   unfold fnHeaderPart headerPartOf at h
   dsimp only at h
   split at h
@@ -236,7 +237,7 @@ theorem headerPart_full {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm 
       simp only [Option.bind_eq_bind, Option.bind_some, Option.some.injEq] at h
       subst h
       rw [shape]
-      refine ⟨_, rfl, rfl, fun x hx => ?_, rfl⟩
+      refine ⟨_, rfl, rfl, fun x hx => ?_, rfl, rfl⟩
       obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hx
       obtain ⟨hc, passes⟩ := List.mem_filter.1 hc
       obtain ⟨e, he', rfl⟩ := List.mem_map.1 hc
@@ -263,22 +264,22 @@ theorem headerPart_whole {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm
         (∀ x ∈ part.2.1.2, ∃ e ∈ liveEdges prm sp src f, headerOf e.passed = some q ∧
           x = (chainOf f (sp.localInvariant f) e).2.2.1) ∧
         part.2.2.1 = (q, info, (chainOf f (sp.localInvariant f) e0).2.2.1) := by
-  obtain ⟨e0, he0, _, passes, rest, info, shape, at', inputs, record⟩ := headerPart_full h
+  obtain ⟨e0, he0, _, passes, rest, info, shape, at', inputs, record, _⟩ := headerPart_full h
   exact ⟨e0, he0, passes, rest, info, shape, at', fun x hx =>
     have ⟨e, he, _, input⟩ := inputs x hx
     ⟨e, he, input⟩, record⟩
 
 /-- The acts a point no header's walk ends at takes, each with its point, are the
 last of the walks of the edges that arrive there. -/
-theorem joined_last {t : SourcePt} {r} (h : joinedOf prm src f (fnChains prm sp src f) t = some r) :
+theorem joined_last {t : SourcePt} {r} (h : joinedOf prm src f (fnDistinct prm sp src f) t = some r) :
     ∀ d ∈ takes r.1.2, ∃ e ∈ liveEdges prm sp src f, e.dst = t ∧ headerOf e.passed = none ∧
-      d = (chainOf f (sp.localInvariant f) e).2.2.1 := by
-  have each : ∀ c ∈ (fnChains prm sp src f).filter (fun (e, _, _, hdr) => e.dst == t && hdr.isNone),
+      d = (EdgeLayout.finish (fnReads prm sp src f) (chainOf f (sp.localInvariant f) e)).2.2.1 := by
+  have each : ∀ c ∈ (fnDistinct prm sp src f).filter (fun (e, _, _, hdr) => e.dst == t && hdr.isNone),
       ∃ e ∈ liveEdges prm sp src f, e.dst = t ∧ headerOf e.passed = none ∧
-        c.2.2.1 = (chainOf f (sp.localInvariant f) e).2.2.1 := by
+        c.2.2.1 = (EdgeLayout.finish (fnReads prm sp src f) (chainOf f (sp.localInvariant f) e)).2.2.1 := by
     intro c hc
     obtain ⟨hc, arrives⟩ := List.mem_filter.1 hc
-    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
+    obtain ⟨e, he, _, rfl⟩ := distinct_origin prm sp src f hc
     have arrives : ((chainOf f (sp.localInvariant f) e).1.dst == t &&
       (chainOf f (sp.localInvariant f) e).2.2.2.isNone) = true := arrives
     have arrives := Bool.and_eq_true_iff.1 arrives
@@ -334,9 +335,9 @@ theorem taken_incoming {i : Into σ SPt} {x : SPt} {acts : List (Act σ)} (h : (
 
 /-- The inputs of a point no header's walk ends at are the last points of the
 walks of the edges that arrive there. -/
-theorem joined_whole {t : SourcePt} {r} (h : joinedOf prm src f (fnChains prm sp src f) t = some r) :
+theorem joined_whole {t : SourcePt} {r} (h : joinedOf prm src f (fnDistinct prm sp src f) t = some r) :
     ∀ d ∈ r.1.2.incoming, ∃ e ∈ liveEdges prm sp src f, e.dst = t ∧ headerOf e.passed = none ∧
-      d = (chainOf f (sp.localInvariant f) e).2.2.1.1 := by
+      d = EdgeLayout.output (fnReads prm sp src f) (chainOf f (sp.localInvariant f) e).2.2.1.1 := by
   intro d hd
   obtain ⟨acts, taken⟩ := incoming_taken hd
   obtain ⟨e, he, dst, headed, last⟩ := joined_last h _ taken
@@ -392,6 +393,51 @@ theorem last_toward {x : SPt} {d : SourcePt} (h : Toward prm sp src f x d) {e : 
     cases OnWalk.same (live_edge he').1 he on' on
     exact ⟨he', on, rfl⟩
   | header _ _ _ c => rcases on.class with c' | c' <;> rw [c] at c' <;> cases c'
+
+theorem read_toward {r} (hr : r ∈ fnReads prm sp src f) :
+    Toward prm sp src f r.point r.key.2 := by
+  obtain ⟨e, he, _, dst, _, mem⟩ := read_origin prm sp src f hr
+  rw [dst]
+  exact .edge _ e he (onWalk_of_key (f := f) (inv := sp.localInvariant f) (List.mem_map.mpr ⟨_, mem, rfl⟩))
+
+theorem read_destination {r} (hr : r ∈ fnReads prm sp src f) {d}
+    (h : Toward prm sp src f r.point d) : d = r.key.2 := by
+  obtain ⟨e, he, _, dst, _, mem⟩ := read_origin prm sp src f hr
+  exact (last_toward h (live_edge he).1
+    (.inr (onWalk_of_key (f := f) (inv := sp.localInvariant f) (List.mem_map.mpr ⟨_, mem, rfl⟩)))).2.2.trans dst.symm
+
+/-- Replacing an edge's own read point by the group's first read
+point preserves the destination, including its phase. -/
+theorem output_toward {p x : SPt} {d}
+    (h : Toward prm sp src f x d) (eq : x = EdgeLayout.output (fnReads prm sp src f) p) :
+    Toward prm sp src f p d := by
+  rcases output_origin (fnReads prm sp src f) p with same | ⟨a, ha, key, b, hb, same, found⟩
+  · rw [← eq.trans same]
+    exact h
+  · have atB : Toward prm sp src f b.point d := by rw [← eq.trans found]; exact h
+    rw [read_destination hb atB, same, ← key]
+    exact read_toward ha
+
+theorem edge_toward {x y : SPt} {d} (h : Toward prm sp src f x d)
+    {i} (mem : (y, i) ∈ fnPointsOnEdges prm sp src f) (taken : x ∈ i.incoming) :
+    Toward prm sp src f y d := by
+  obtain ⟨acts, hx⟩ := incoming_taken taken
+  rcases edge_input prm sp src f mem (x := (x, acts)) hx with
+    ⟨e, he, raw, eq⟩ | ⟨a, ha, key, b, hb, same, input⟩
+  · obtain ⟨_, _, rfl⟩ := last_toward h (live_edge he).1 (.inl eq)
+    exact .edge _ e he (onWalk_of_key (f := f) (inv := sp.localInvariant f) (List.mem_map.mpr ⟨_, raw, rfl⟩))
+  · have dst : d = b.key.2 := by
+      rcases input with input | input
+      · have atB : Toward prm sp src f b.input.1 d := output_toward h (congrArg Prod.fst input)
+        obtain ⟨e, he, _, dest, _, hs⟩ := read_origin prm sp src f hb
+        have dep := (chain_within f (sp.localInvariant f) e).1 _ hs b.input.1 List.mem_cons_self
+        exact (last_toward atB (live_edge he).1 (dep.imp_right onWalk_of_key)).2.2.trans dest.symm
+      · have eq : x = b.point := congrArg Prod.fst input
+        rw [eq] at h
+        exact read_destination hb h
+    change a.point = y at key
+    rw [dst, same, ← key]
+    exact read_toward ha
 
 /-- The next point of the code from one that goes on to `d` is `d`, or goes on
 to `d` too. -/
@@ -468,13 +514,7 @@ theorem next_toward {sig : EntrySig σ} (entry : sp.entry f = some sig) {x : SPt
         have eq : x = (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1 := by
           simpa [Into.incoming, Into.deps] using takes
         rw [entryPoint (eq ▸ entryLast)]
-    · obtain ⟨c, hc, mem⟩ := List.mem_flatMap.1 mem
-      obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
-      obtain ⟨live, _, rfl⟩ := last_toward h (live_edge he).1 (by
-        rcases (chain_within f (sp.localInvariant f) e).1 _ mem x (deps x takes) with same | key
-        · exact .inl same
-        · exact .inr (onWalk_of_key key))
-      exact .inr (.edge y e live (onWalk_of_key (List.mem_map.2 ⟨_, mem, rfl⟩)))
+    · exact .inr (edge_toward h mem takes)
     · obtain ⟨part, hp, mem⟩ := List.mem_flatMap.1 mem
       obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
       obtain ⟨e0, he0, passes, rest, info, shape, _⟩ := headerPart_whole found
@@ -523,10 +563,9 @@ theorem next_toward {sig : EntrySig σ} (entry : sp.entry f = some sig) {x : SPt
       obtain ⟨t, _, found⟩ := List.mem_filterMap.1 hr
       have at' : y = SPt.of t := by rw [← joined_key prm src f _ found, eq]
       obtain ⟨e, he, dst, _, last⟩ := joined_whole found x (by rw [eq]; exact takes)
-      obtain ⟨_, _, rfl⟩ := last_toward h (live_edge he).1 (by
-        rcases (chain_within f (sp.localInvariant f) e).2 with same | mem
-        · exact .inl (last.trans same)
-        · exact .inr (onWalk_of_key (last ▸ mem)))
+      have prior := output_toward h last
+      obtain ⟨_, _, rfl⟩ := last_toward prior (live_edge he).1
+        ((chain_within f (sp.localInvariant f) e).2.imp_right onWalk_of_key)
       exact .inl (by rw [at', dst])
     · exfalso
       obtain ⟨r, hr, mem⟩ := List.mem_flatMap.1 mem
@@ -557,11 +596,38 @@ theorem next_toward {sig : EntrySig σ} (entry : sp.entry f = some sig) {x : SPt
     obtain ⟨part, hp, eq⟩ := List.mem_map.1 mem
     obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
     obtain ⟨_, _, _, _, _, _, at', inputs, _⟩ := headerPart_whole found
-    rw [eq] at at' inputs
     obtain ⟨z, hz, same⟩ := List.mem_map.1 takes
-    obtain ⟨e, he, passes, last⟩ := inputs z hz
-    rw [show y = headerPt f q from at']
-    exact headed e he q passes (by rw [← same, last])
+    have listed : z ∈ (EdgeLayout.nexts (fnReads prm sp src f) part.2.1).2 := by rw [eq]; exact hz
+    obtain ⟨w, hw, out⟩ := back_origin (fnReads prm sp src f) [] part.2.1.2 z listed
+    obtain ⟨e, he, passes, last⟩ := inputs w hw
+    have prior : Toward prm sp src f (chainOf f (sp.localInvariant f) e).2.2.1.1 d :=
+      output_toward h (by rw [← same, out, last])
+    have dst := (last_toward prior (live_edge he).1
+      ((chain_within f (sp.localInvariant f) e).2.imp_right onWalk_of_key)).2.2
+    have key : part.2.1.1 = y := congrArg Prod.fst eq
+    rw [← key, at', dst]
+    exact .header _ e he passes tagClass_header
+
+theorem raw_named {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) {p : SPt}
+    (h : p = SPt.of e.src ∨ p ∈ (chainOf f (sp.localInvariant f) e).2.1.map (·.1)) :
+    p.fn = f.name := by
+  have fn := (live_at prm sp src f he).2.1
+  rcases h with rfl | h
+  · exact fn
+  · obtain ⟨_, rfl, _⟩ := onWalk_of_key h
+    exact fn
+
+theorem read_named {r} (hr : r ∈ fnReads prm sp src f) :
+    r.point.fn = f.name ∧ r.input.1.fn = f.name := by
+  obtain ⟨e, he, _, _, _, mem⟩ := read_origin prm sp src f hr
+  exact ⟨raw_named he (.inr (List.mem_map.mpr ⟨_, mem, rfl⟩)),
+    raw_named he ((chain_within f (sp.localInvariant f) e).1 _ mem _ List.mem_cons_self)⟩
+
+theorem output_named {p : SPt} (h : p.fn = f.name) :
+    (EdgeLayout.output (fnReads prm sp src f) p).fn = f.name := by
+  rcases output_origin (fnReads prm sp src f) p with eq | ⟨_, _, _, b, hb, _, eq⟩
+  · rw [eq, h]
+  · rw [eq, (read_named hb).1]
 
 /-- The points a function's code takes a state from are the function's. -/
 theorem incoming_named {sig : EntrySig σ} (entry : sp.entry f = some sig) {x y : SPt} :
@@ -613,12 +679,14 @@ theorem incoming_named {sig : EntrySig σ} (entry : sp.entry f = some sig) {x y 
         have eq : x = (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1 := by
           simpa [Into.incoming, Into.deps] using takes
         exact passed _ _ _ rfl (eq ▸ entryLast)
-    · obtain ⟨c, hc, mem⟩ := List.mem_flatMap.1 mem
-      obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
-      refine walk e (live_edge he).1 ?_
-      rcases (chain_within f (sp.localInvariant f) e).1 _ mem x (deps x takes) with same | key
-      · exact .inl same
-      · exact .inr (onWalk_of_key key)
+    · obtain ⟨acts, hx⟩ := incoming_taken takes
+      rcases edge_input prm sp src f mem (x := (x, acts)) hx with
+        ⟨e, he, _, eq⟩ | ⟨_, _, _, b, hb, _, eq | eq⟩
+      · exact raw_named he (.inl eq)
+      · rw [(Prod.mk.inj eq).1]
+        exact output_named (read_named hb).2
+      · rw [(Prod.mk.inj eq).1]
+        exact (read_named hb).1
     · obtain ⟨part, hp, mem⟩ := List.mem_flatMap.1 mem
       obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
       obtain ⟨e0, he0, _, rest, info, shape, _⟩ := headerPart_whole found
@@ -638,7 +706,8 @@ theorem incoming_named {sig : EntrySig σ} (entry : sp.entry f = some sig) {x y 
     · obtain ⟨r, hr, eq⟩ := List.mem_map.1 mem
       obtain ⟨t, _, found⟩ := List.mem_filterMap.1 hr
       obtain ⟨e, he, _, _, last⟩ := joined_whole found x (by rw [eq]; exact takes)
-      exact ends e he last
+      rw [last]
+      exact output_named (raw_named he (chain_within f (sp.localInvariant f) e).2)
     · obtain ⟨r, hr, mem⟩ := List.mem_flatMap.1 mem
       obtain ⟨e, he, found⟩ := List.mem_filterMap.1 hr
       have at' : ∀ z, (z = SPt.of e.src ∨ z = e.callPoint) → x = z → x.fn = f.name := fun z shape eq =>
@@ -663,10 +732,12 @@ theorem incoming_named {sig : EntrySig σ} (entry : sp.entry f = some sig) {x y 
     obtain ⟨part, hp, eq⟩ := List.mem_map.1 mem
     obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
     obtain ⟨_, _, _, _, _, _, _, inputs, _⟩ := headerPart_whole found
-    rw [eq] at inputs
     obtain ⟨z, hz, same⟩ := List.mem_map.1 takes
-    obtain ⟨e, he, _, last⟩ := inputs z hz
-    exact ends e he (by rw [← same, last])
+    have listed : z ∈ (EdgeLayout.nexts (fnReads prm sp src f) part.2.1).2 := by rw [eq]; exact hz
+    obtain ⟨w, hw, out⟩ := back_origin (fnReads prm sp src f) [] part.2.1.2 z listed
+    obtain ⟨e, he, _, last⟩ := inputs w hw
+    rw [← same, out, last]
+    exact output_named (raw_named he (chain_within f (sp.localInvariant f) e).2)
 
 end Function
 
@@ -750,7 +821,8 @@ theorem step_toward (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source s
     obtain ⟨part, hp, eq⟩ := List.mem_map.1 mem
     obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
     obtain ⟨_, _, _, _, _, _, at', _⟩ := headerPart_whole found
-    rw [eq] at at'
+    have key : part.2.1.1 = y := congrArg Prod.fst eq
+    rw [key] at at'
     rw [show y = headerPt g q from at']
 
 /-- A step's way from a point that goes on to `d` ends there. -/

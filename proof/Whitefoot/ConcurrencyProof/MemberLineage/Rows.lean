@@ -56,9 +56,9 @@ theorem Executing.go (r : Executing c env last m n u st f fs ctl) (pt : P) :
     Edit m st { running st with frames := { f with point := pt } :: fs } :=
   Edit.go (ps := []) r.turn.ok r.frames pt (by simp [Queue])
 
-theorem State.contextOfWait (h : State c env last m) (get : m.strand? st.id = some st)
+theorem State.contextOfWaitingRows (h : State c env last m) (get : m.strand? st.id = some st)
     (live : st.completed = false) (path : PassesThrough c env last m)
-    (sites : SitesFaithfulIn c J V den env last) (permitted : PermittedChoice J V env)
+    (fit : LaunchesFitIn c J V den env last) (waits : WaitingRowsIn c V env last) (permitted : PermittedChoice J V env)
     (mode : st.mode = .run) (pending : st.pending = []) (frames : st.frames = f :: fs)
     {store : Store} {evs : List RowEvent}
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)
@@ -69,12 +69,21 @@ theorem State.contextOfWait (h : State c env last m) (get : m.strand? st.id = so
     obtain ⟨key, tk⟩ := h.marked _ get member
     obtain ⟨b, occurs, starts, _⟩ := h.launch _ get live _ tk
     have sub := ((h.get get).stack.frame f (by rw [frames]; exact List.mem_cons_self)).owner.under
-    have barred := sites.2.1 m st f fs store evs ctl st.id key path
+    have barred := waits m st f fs store evs ctl st.id key path
       (List.mem_of_find?_eq_some get) mode pending frames row wait tk.1 sub
     obtain ⟨origin, site, _, index, _⟩ := starts
-    have ok := MemberSite.unbarred occurs sites permitted index
+    have ok := MemberSite.unbarredOfFit occurs fit permitted index
     rw [site, origin] at barred
     simp [Member.barred, barred] at ok
+
+theorem State.contextOfWait (h : State c env last m) (get : m.strand? st.id = some st)
+    (live : st.completed = false) (path : PassesThrough c env last m)
+    (sites : SitesFaithfulIn c J V den env last) (permitted : PermittedChoice J V env)
+    (mode : st.mode = .run) (pending : st.pending = []) (frames : st.frames = f :: fs)
+    {store : Store} {evs : List RowEvent}
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)
+    (wait : ctl.waits = true) : st.member = false :=
+  h.contextOfWaitingRows get live path sites.1 sites.2.1 permitted mode pending frames row wait
 
 theorem Turn.contextOfWait (d : Turn c env last m n st) (sites : SitesFaithfulIn c J V den env last)
     (permitted : PermittedChoice J V env)
@@ -113,8 +122,10 @@ def Controls (c : C) (env : Env) (last : Machine P) : Prop :=
     Yields n (applyControl env u (running st) f fs ctl accs eff) →
       Advance c env last m n st.id
 
-theorem Turn.row (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
-    (sites : SitesFaithfulIn c J V den env last) (permitted : PermittedChoice J V env)
+theorem Turn.rowWithWait (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
+    (waits : ∀ f fs, st.frames = f :: fs → ∀ store evs ctl,
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+      ctl.waits = true → st.member = false)
     (controls : Controls c env last) (mode : st.mode = .run) (pending : st.pending = [])
     (run : Yields n (rowStep c env m { st with steps := st.steps + 1 })) :
     Advance c env last m n st.id := by
@@ -137,9 +148,26 @@ theorem Turn.row (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env
     obtain ⟨ops, q⟩ := rowQuiet (N := Any) d.state.roots act safe row src
     rw [← origin] at q
     refine controls m n _ st f fs control _ _
-      ⟨d, frames, pending, q, ops, d.contextOfWait sites permitted mode pending frames row, ?_⟩ run
+      ⟨d, frames, pending, q, ops, waits f fs frames store evs control row, ?_⟩ run
     intro entries cells next eq take
     subst control
     exact ⟨store, d.before, d.get, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, take, d.rowRun mode, d.after⟩
+
+theorem Turn.rowOfWaitingRows (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
+    (fit : LaunchesFitIn c J V den env last) (waits : WaitingRowsIn c V env last) (permitted : PermittedChoice J V env)
+    (controls : Controls c env last) (mode : st.mode = .run) (pending : st.pending = [])
+    (run : Yields n (rowStep c env m { st with steps := st.steps + 1 })) :
+    Advance c env last m n st.id :=
+  d.rowWithWait localRows
+    (fun _ _ frames _ _ _ row =>
+      d.state.contextOfWaitingRows d.get d.live d.path fit waits permitted mode pending frames row)
+    controls mode pending run
+
+theorem Turn.row (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
+    (sites : SitesFaithfulIn c J V den env last) (permitted : PermittedChoice J V env)
+    (controls : Controls c env last) (mode : st.mode = .run) (pending : st.pending = [])
+    (run : Yields n (rowStep c env m { st with steps := st.steps + 1 })) :
+    Advance c env last m n st.id :=
+  d.rowOfWaitingRows localRows sites.1 sites.2.1 permitted controls mode pending run
 
 end Kernel.Lineage

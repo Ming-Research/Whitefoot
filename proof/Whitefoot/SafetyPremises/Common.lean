@@ -5,8 +5,6 @@ public import Whitefoot.MemberKinds
 public import Whitefoot.InvariantReads
 public import Whitefoot.ContextParts
 public import Whitefoot.LaunchPlaces
-public import Whitefoot.SourceCopies
-public import Whitefoot.RowReasons
 public import Whitefoot.SourceSitesFollow
 public import Whitefoot.StuckOwners
 public import Whitefoot.CallStatements

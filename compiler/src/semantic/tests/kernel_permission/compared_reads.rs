@@ -15,7 +15,11 @@ use super::{concrete, report};
 fn below_joined_references(levels: usize) -> String {
     let mut out = "struct L0 {\n  n: u64;\n}\n\n".to_owned();
     for level in 1..=levels {
-        let _ = write!(out, "struct L{level} {{\n  items: Array<L{}, 4>;\n}}\n\n", level - 1);
+        let _ = write!(
+            out,
+            "struct L{level} {{\n  items: Array<L{}, 4>;\n}}\n\n",
+            level - 1
+        );
     }
     let _ = write!(
         out,
@@ -23,7 +27,10 @@ fn below_joined_references(levels: usize) -> String {
     );
     for level in (0..levels).rev() {
         let above = level + 1;
-        let _ = write!(out, "  let q{level} = &q{above}^.items[x];\n  if n > {level}_u64 {{\n    set q{level} = &q{above}^.items[y];\n  }}\n");
+        let _ = write!(
+            out,
+            "  let q{level} = &q{above}^.items[x];\n  if n > {level}_u64 {{\n    set q{level} = &q{above}^.items[y];\n  }}\n"
+        );
     }
     out.push_str("  if q0^.n < 5_u64 {\n    set cells^[x1] = 1_u64;\n    set cells^[z] = 2_u64;\n  }\n  return unit;\n}\n");
     out
@@ -41,18 +48,30 @@ fn counted<T>(work: impl FnOnce() -> T) -> (T, u64) {
 fn the_reads_compared_for_a_pair_of_statements_grow_with_the_reads_and_not_their_pairs() {
     let [few, many] = [6, 8].map(|levels| {
         let (functions, compared) = counted(|| concrete(&below_joined_references(levels)));
-        assert!(report(&functions, "probe").contains("cells"), "the writes are judged");
+        assert!(
+            report(&functions, "probe").contains("cells"),
+            "the writes are judged"
+        );
         compared
     });
     eprintln!("{few} pairs compared at 6 levels, {many} at 8");
-    assert!(few > 0 && many <= 5 * few, "{few} pairs compared at 6 levels, {many} at 8");
+    assert!(
+        few > 0 && many <= 5 * few,
+        "{few} pairs compared at 6 levels, {many} at 8"
+    );
 }
 
 #[test]
 fn the_comparison_count_includes_a_worker() {
     let compare = || {
-        let mut problem = Problem { atoms: vec![AtomKind::Plain; 2], ..Problem::default() };
-        problem.atoms.extend([0, 1].map(|atom| AtomKind::Read { base: 0, subscripts: vec![Lin::atom(atom)] }));
+        let mut problem = Problem {
+            atoms: vec![AtomKind::Plain; 2],
+            ..Problem::default()
+        };
+        problem.atoms.extend([0, 1].map(|atom| AtomKind::Read {
+            base: 0,
+            subscripts: vec![Lin::atom(atom)],
+        }));
         assert!(!problem.contradictory().0);
     };
     let ((), caller) = counted(compare);

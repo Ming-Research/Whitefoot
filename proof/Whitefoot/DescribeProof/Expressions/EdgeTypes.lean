@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.OwnNames
 public import Whitefoot.DescribeProof.Transfers
-public import Whitefoot.RowActsStatements
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # The types of the operands an edge evaluates (part L8, #2182)

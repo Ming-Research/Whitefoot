@@ -1,6 +1,7 @@
 module
 
-public import Whitefoot.GuardProgress
+public import Whitefoot.ExpressionProgress
+public import Whitefoot.RowTypeTables
 
 /-! # Handle reads, object operations and call arguments -/
 

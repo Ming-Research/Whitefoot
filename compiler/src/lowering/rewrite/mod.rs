@@ -21,9 +21,9 @@ mod storage;
 
 pub(crate) use attach::attach;
 pub(crate) use complete::complete;
-pub(crate) use expand::expand;
 #[cfg(test)]
 pub(crate) use expand::WaitSite;
+pub(crate) use expand::expand;
 pub(crate) use expand::{WaitSiteKind, wait_sites};
 pub(crate) use order::order;
 pub(crate) use overlaps::Groups;
@@ -95,7 +95,14 @@ fn rewrite_function(
     attach(&mut function)?;
     validated(&function)?;
     let storages = Storages::of(&function, checked);
-    let mut layout = expand(&mut function, checked, &storages, &context, overlap, permissions)?;
+    let mut layout = expand(
+        &mut function,
+        checked,
+        &storages,
+        &context,
+        overlap,
+        permissions,
+    )?;
     // Each loop the expanding step outlined is built once, whether
     // completing splits it or puts its blocks back.
     #[cfg(test)]
@@ -145,7 +152,10 @@ fn rewrite_function(
 /// How many loops `chunks` outlined, those nested in them included.
 #[cfg(test)]
 fn outlined(chunks: &[expand::Outlined]) -> usize {
-    chunks.iter().map(|chunk| 1 + outlined(&chunk.layout.chunks)).sum()
+    chunks
+        .iter()
+        .map(|chunk| 1 + outlined(&chunk.layout.chunks))
+        .sum()
 }
 
 /// Checks each outlined chunk against its phase, and the chunks outlined
@@ -187,6 +197,8 @@ pub(crate) enum RewriteStop {
     /// A step met a shape its input phase does not have, at the place in
     /// the rewrites that met it.
     Malformed(&'static std::panic::Location<'static>),
+    /// A runtime wait or ledger entry lost its originating source coordinate.
+    MissingSourceLocation(&'static str),
     /// A step met a construct the rewrites do not handle yet.
     Unsupported(&'static str),
 }
@@ -206,6 +218,10 @@ impl RewriteFailure {
     #[track_caller]
     pub(crate) fn malformed() -> Self {
         Self::Stop(RewriteStop::Malformed(std::panic::Location::caller()))
+    }
+
+    pub(crate) fn missing_source_location(site: &'static str) -> Self {
+        Self::Stop(RewriteStop::MissingSourceLocation(site))
     }
 
     /// The failure of a step that met `construct`, which the rewrites do

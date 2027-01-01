@@ -3,7 +3,7 @@ module
 public import Whitefoot.OwnProofs.RunStops
 public import Whitefoot.OwnProofs.ObjectWalks
 public import Whitefoot.OwnProofs.WalkOrder
-public import Whitefoot.OwnProofs.CountedRuns
+public import Whitefoot.OwnProofs.ExitHistory
 
 /-!
 # The groups of chapter 7's stuck reasons (part L4)
@@ -260,9 +260,7 @@ theorem row_control (reach : R.Reached m) (live : m.ended = none) (room : m.exha
     (hr : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl) :
     (ctl.realizable || ctl.concurrent) = true := by
   have run : R.Running m s st f := ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hr, reach.2.2.1.calm room⟩, live, hs, hp, hm, callers, hf⟩
-  obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
-  rw [hr] at hz
-  exact stepRealizes_controls hz
+  exact admitted_control reach.1 run hr
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The controls the relation admits have no site of the unadmitted group. -/

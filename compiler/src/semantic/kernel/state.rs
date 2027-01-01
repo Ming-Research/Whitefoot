@@ -32,9 +32,9 @@ mod killed;
 pub(crate) mod loops;
 mod point;
 mod products;
+mod reading;
 #[cfg(test)]
 pub(crate) mod recording;
-mod reading;
 mod references;
 pub(crate) mod rows;
 pub(crate) mod sides;
@@ -63,16 +63,16 @@ pub(crate) use types::Types;
 use facts::Fact;
 use values::{Node, Path, Step, ValueId};
 
-use super::truth::Stated;
 use super::super::calls::EntailmentCallee;
 use super::super::model::{
     CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId,
     FloatType, FunctionId, IntegerType,
 };
+use super::truth::Stated;
 use crate::DeclarationId;
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrCheckedType, IrConstant, IrFunction, IrInstruction, IrIntegerOperation, IrOperation,
-    IrRegionId, IrRootId, IrRootKey, IrType, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrCheckedType, IrConstant, IrFunction, IrInstruction,
+    IrIntegerOperation, IrOperation, IrRegionId, IrRootId, IrRootKey, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::place_graph::{PlaceGraph, PlaceId};
@@ -273,12 +273,14 @@ pub(crate) struct State<'f> {
 
 /// The blocks the terminator of `block` of `form` may go to.
 pub(crate) fn successors(form: &IrFunction, block: IrBlockId) -> Vec<IrBlockId> {
-    form.blocks.get(block.index()).map_or_else(Vec::new, |body| {
-        graph::successors(&body.terminator)
-            .into_iter()
-            .filter_map(|successor| u32::try_from(successor).ok().map(IrBlockId))
-            .collect()
-    })
+    form.blocks
+        .get(block.index())
+        .map_or_else(Vec::new, |body| {
+            graph::successors(&body.terminator)
+                .into_iter()
+                .filter_map(|successor| u32::try_from(successor).ok().map(IrBlockId))
+                .collect()
+        })
 }
 
 impl<'f> State<'f> {
@@ -290,7 +292,10 @@ impl<'f> State<'f> {
         types: Types<'f>,
     ) -> Result<Self, StateFailure> {
         if form.phase != crate::ir::IrPhase::Analysis {
-            return Err(StateFailure(format!("{} is not in the analysis phase", form.name)));
+            return Err(StateFailure(format!(
+                "{} is not in the analysis phase",
+                form.name
+            )));
         }
         let blocks = form.blocks.len();
         let mut state = Self {
@@ -303,7 +308,9 @@ impl<'f> State<'f> {
                 .iter()
                 .flat_map(|block| block.instructions.iter().zip(&block.origins))
                 .filter_map(|(instruction, origin)| match instruction {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, .. }) => Some((*root, origin.statement)),
+                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, .. }) => {
+                        Some((*root, origin.statement))
+                    }
                     _ => None,
                 })
                 .collect(),
@@ -379,8 +386,12 @@ impl<'f> State<'f> {
             let binding = u32::try_from(position)
                 .ok()
                 .and_then(|position| state.parameter_binding(position))
-                .ok_or_else(|| StateFailure(format!("{}'s parameter {position} has no entry", form.name)))?;
-            if let Some(root) = state.root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding))) {
+                .ok_or_else(|| {
+                    StateFailure(format!("{}'s parameter {position} has no entry", form.name))
+                })?;
+            if let Some(root) =
+                state.root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
+            {
                 state.runs.insert(root);
             }
         }
@@ -434,7 +445,13 @@ impl<'f> State<'f> {
     }
 
     /// Whether the state interned `value`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests ask whether a value is interned"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the state's tests ask whether a value is interned"
+        )
+    )]
     pub(crate) fn interned(&self, value: ValueId) -> bool {
         value.index() < self.values.nodes().len()
     }
@@ -550,13 +567,18 @@ impl<'f> State<'f> {
     }
 
     /// Records the checked type a value a source formed is read at.
-    pub(crate) fn note_type(&mut self, value: ValueId, ty: CheckedType) -> Result<(), StateFailure> {
+    pub(crate) fn note_type(
+        &mut self,
+        value: ValueId,
+        ty: CheckedType,
+    ) -> Result<(), StateFailure> {
         self.values.note_type(value, ty)
     }
 
     #[cfg(test)]
     pub(crate) fn wait_parameter(&mut self, ty: CheckedType) -> Result<ValueId, StateFailure> {
-        let ordinal = u32::try_from(self.values.nodes().len()).map_err(|_| StateFailure("too many values".to_owned()))?;
+        let ordinal = u32::try_from(self.values.nodes().len())
+            .map_err(|_| StateFailure("too many values".to_owned()))?;
         let value = self.values.intern(Node::WaitParameter(ordinal));
         self.note_type(value, ty)?;
         Ok(value)
@@ -568,7 +590,10 @@ impl<'f> State<'f> {
         match ty {
             IrType::Checked(ty) => {
                 let named = &self.form.analysis.types;
-                named.get(ty.index()).or_else(|| self.types_beyond.get(ty.index().checked_sub(named.len())?)).copied()
+                named
+                    .get(ty.index())
+                    .or_else(|| self.types_beyond.get(ty.index().checked_sub(named.len())?))
+                    .copied()
             }
             _ => None,
         }
@@ -598,14 +623,24 @@ impl<'f> State<'f> {
     /// variant; none for any other type.
     pub(crate) fn variant(&self, ty: CheckedType, tag: u32) -> Option<(String, bool)> {
         match ty {
-            CheckedType::Bool => Some(((if tag == truth_tag(true) { "True" } else { "False" }).to_owned(), true)),
-            CheckedType::Nominal(nominal) => match &self.types.nominals.get(nominal.0 as usize)?.kind {
-                CheckedNominalKind::Enum { variants } => variants
-                    .iter()
-                    .find(|variant| variant.tag == tag)
-                    .map(|variant| (variant.name.clone(), variant.fields.is_empty())),
-                _ => None,
-            },
+            CheckedType::Bool => Some((
+                (if tag == truth_tag(true) {
+                    "True"
+                } else {
+                    "False"
+                })
+                .to_owned(),
+                true,
+            )),
+            CheckedType::Nominal(nominal) => {
+                match &self.types.nominals.get(nominal.0 as usize)?.kind {
+                    CheckedNominalKind::Enum { variants } => variants
+                        .iter()
+                        .find(|variant| variant.tag == tag)
+                        .map(|variant| (variant.name.clone(), variant.fields.is_empty())),
+                    _ => None,
+                }
+            }
             _ => None,
         }
     }
@@ -616,7 +651,11 @@ impl<'f> State<'f> {
     /// program applies it. A named constant's integer is that integer as an
     /// operand [REL-2, CONST-2], so a row applied to the constant's name and
     /// to its literal is one value.
-    pub(crate) fn apply_row(&mut self, row: &IrOperation, mut operands: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+    pub(crate) fn apply_row(
+        &mut self,
+        row: &IrOperation,
+        mut operands: Vec<ValueId>,
+    ) -> Result<ValueId, StateFailure> {
         for operand in &mut operands {
             if let Some(constant) = self.declared_integer(*operand)? {
                 *operand = constant;
@@ -653,9 +692,15 @@ impl<'f> State<'f> {
             operand_type,
             arguments: vec![IrValueId(0); 2],
         };
-        let power = self.interned_row(&applied(IrIntegerOperation::ShiftLeftExact), vec![unit, amount]);
+        let power = self.interned_row(
+            &applied(IrIntegerOperation::ShiftLeftExact),
+            vec![unit, amount],
+        );
         self.values.note_type(power, CheckedType::Integer(ty))?;
-        Ok(self.interned_row(&applied(IrIntegerOperation::DivideExact), vec![value, power]))
+        Ok(self.interned_row(
+            &applied(IrIntegerOperation::DivideExact),
+            vec![value, power],
+        ))
     }
 
     /// The node of `row` applied to `operands`: one for both orders of the
@@ -708,7 +753,11 @@ impl<'f> State<'f> {
     /// The integer constant `value` of type `ty`, the value the program's own
     /// constant of that type and value is; `None` where `value` is outside
     /// the type.
-    pub(crate) fn constant(&mut self, ty: IntegerType, value: i128) -> Result<Option<ValueId>, StateFailure> {
+    pub(crate) fn constant(
+        &mut self,
+        ty: IntegerType,
+        value: i128,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let checked = CheckedType::Integer(ty);
         let Some(ir) = self.ir_type(checked) else {
             return Ok(None);
@@ -718,9 +767,16 @@ impl<'f> State<'f> {
             return Ok(None);
         }
         let width = u32::from(ty.width());
-        let mask = if width == 64 { u64::MAX } else { (1_u64 << width) - 1 };
+        let mask = if width == 64 {
+            u64::MAX
+        } else {
+            (1_u64 << width) - 1
+        };
         let bits = (value as u64) & mask;
-        let constant = self.interned_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
+        let constant = self.interned_row(
+            &IrOperation::Constant(IrConstant::Integer { ty: ir, bits }),
+            Vec::new(),
+        );
         self.values.note_type(constant, checked)?;
         Ok(Some(constant))
     }
@@ -752,7 +808,8 @@ impl<'f> State<'f> {
             Some(constant) => Ok(constant),
             None => {
                 let constant = self.values.intern(Node::Constant(index));
-                self.values.note_type(constant, CheckedType::Integer(IntegerType::U64))?;
+                self.values
+                    .note_type(constant, CheckedType::Integer(IntegerType::U64))?;
                 Ok(constant)
             }
         }
@@ -767,19 +824,29 @@ impl<'f> State<'f> {
     /// it.
     pub(crate) fn constant_value(&self, value: ValueId) -> Option<CheckedValue> {
         match (self.row(value), self.type_of(value)) {
-            (Some(IrOperation::Constant(IrConstant::Integer { bits, .. })), Some(CheckedType::Integer(ty))) => {
-                Some(CheckedValue::Integer { ty, bits: *bits })
-            }
-            (Some(IrOperation::Constant(IrConstant::Float { bits, .. })), Some(CheckedType::Float(ty))) => {
-                Some(CheckedValue::Float { ty, bits: *bits })
-            }
-            _ => self.constants.get(&value).cloned().or_else(|| self.declared_float(value)),
+            (
+                Some(IrOperation::Constant(IrConstant::Integer { bits, .. })),
+                Some(CheckedType::Integer(ty)),
+            ) => Some(CheckedValue::Integer { ty, bits: *bits }),
+            (
+                Some(IrOperation::Constant(IrConstant::Float { bits, .. })),
+                Some(CheckedType::Float(ty)),
+            ) => Some(CheckedValue::Float { ty, bits: *bits }),
+            _ => self
+                .constants
+                .get(&value)
+                .cloned()
+                .or_else(|| self.declared_float(value)),
         }
     }
 
     /// The symbolic constant the const generic `declaration`, of type `ty`, is
     /// at the symbolic instance: one value wherever it is read [MSR-6].
-    pub(crate) fn const_generic(&mut self, declaration: DeclarationId, ty: IntegerType) -> Result<ValueId, StateFailure> {
+    pub(crate) fn const_generic(
+        &mut self,
+        declaration: DeclarationId,
+        ty: IntegerType,
+    ) -> Result<ValueId, StateFailure> {
         let value = self.values.intern(Node::ConstGeneric(declaration));
         self.values.note_type(value, CheckedType::Integer(ty))?;
         Ok(value)
@@ -789,7 +856,11 @@ impl<'f> State<'f> {
     /// the type its terms are declared with: one value wherever it is read,
     /// two of them one value exactly when their operation and ordered terms
     /// are the same [CONST-1].
-    pub(crate) fn derived_const(&mut self, id: DerivedConstId, ty: IntegerType) -> Result<ValueId, StateFailure> {
+    pub(crate) fn derived_const(
+        &mut self,
+        id: DerivedConstId,
+        ty: IntegerType,
+    ) -> Result<ValueId, StateFailure> {
         let value = self.values.intern(Node::DerivedConst(id));
         self.values.note_type(value, CheckedType::Integer(ty))?;
         Ok(value)
@@ -799,9 +870,15 @@ impl<'f> State<'f> {
     /// the argument's terms are declared with: a written constant, or at the
     /// symbolic instance the one value its const generic or its const
     /// expression over const generics is [CONST-1, MSR-6].
-    pub(crate) fn const_argument(&mut self, argument: CheckedConst, ty: IntegerType) -> Result<ValueId, StateFailure> {
+    pub(crate) fn const_argument(
+        &mut self,
+        argument: CheckedConst,
+        ty: IntegerType,
+    ) -> Result<ValueId, StateFailure> {
         match argument {
-            CheckedConst::Value(constant) => Ok(self.values.intern(Node::Constant(i128::from(constant)))),
+            CheckedConst::Value(constant) => {
+                Ok(self.values.intern(Node::Constant(i128::from(constant))))
+            }
             CheckedConst::Parameter(declaration) => self.const_generic(declaration, ty),
             CheckedConst::Derived(id) => self.derived_const(id, ty),
         }
@@ -837,7 +914,9 @@ impl<'f> State<'f> {
 
     /// Whether the facts at `point` may be contradictory with no case tried.
     pub(crate) fn may_be_contradictory(&self, point: Point) -> bool {
-        self.contradicted.as_ref().is_none_or(|known| known.points.contains(&point))
+        self.contradicted
+            .as_ref()
+            .is_none_or(|known| known.points.contains(&point))
     }
 
     /// Notes that the fact sources publish into this state, before any of
@@ -879,7 +958,13 @@ impl<'f> State<'f> {
 
     /// The source node of the instruction at `point`.
     pub(crate) fn site(&self, point: Point) -> Option<crate::NodePath> {
-        let node = self.form.blocks.get(point.block.index())?.origins.get(point.index)?.node;
+        let node = self
+            .form
+            .blocks
+            .get(point.block.index())?
+            .origins
+            .get(point.index)?
+            .node;
         self.form.analysis.nodes.get(node.index()).cloned()
     }
 
@@ -901,13 +986,19 @@ impl<'f> State<'f> {
     /// instruction is, or, where it has none, its block was built for it.
     pub(crate) fn in_region(&self, region: IrRegionId, point: Point) -> bool {
         let regions = &self.form.analysis.regions;
-        let origin = self.form.blocks.get(point.block.index()).and_then(|body| body.origins.get(point.index));
+        let origin = self
+            .form
+            .blocks
+            .get(point.block.index())
+            .and_then(|body| body.origins.get(point.index));
         match origin {
             Some(origin) => std::iter::successors(Some(origin.statement), |inner| {
                 regions.get(inner.index()).and_then(|inner| inner.parent)
             })
             .any(|around| around == region),
-            None => regions.get(region.index()).is_some_and(|region| region.blocks.contains(&point.block.0)),
+            None => regions
+                .get(region.index())
+                .is_some_and(|region| region.blocks.contains(&point.block.0)),
         }
     }
 
@@ -919,7 +1010,9 @@ impl<'f> State<'f> {
     /// The last block every path to `block` passes before it; `None` for the
     /// entry and for a block no path reaches.
     pub(crate) fn immediate_dominator(&self, block: IrBlockId) -> Option<IrBlockId> {
-        self.graph.idom_of(block.index()).and_then(IrBlockId::from_index)
+        self.graph
+            .idom_of(block.index())
+            .and_then(IrBlockId::from_index)
     }
 
     /// The source block of each arm of the join at `block`, in arm order.

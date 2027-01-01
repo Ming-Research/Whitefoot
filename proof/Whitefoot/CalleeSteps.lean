@@ -175,7 +175,8 @@ theorem Inputs.start (i : Inputs c ty) (future : Future ms (Machine.start c)) : 
   have mem : st ∈ (Machine.start c : Machine SourcePt).strands := List.mem_of_find?_eq_some hs
   rw [List.mem_singleton.mp mem]
   refine ⟨none, ?_, ?_, True.intro⟩
-  · intro impossible
+  · refine ⟨fun _ => rfl, ?_⟩
+    intro impossible
     cases impossible
   · apply Stack.single
     · exact settle.entry

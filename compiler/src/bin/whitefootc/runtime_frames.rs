@@ -14,7 +14,7 @@ use std::path::Path;
 
 use super::{
     HOST_OPTIMIZATION_ARGUMENTS, TARGET_COMPILE_ARGUMENTS, resolved_toolchain,
-    runtime_units, unit_arguments,
+    runtime_unit_arguments, runtime_units,
 };
 
 /// The guard page's size, the largest fixed frame that needs no probe.
@@ -90,7 +90,10 @@ fn probes(body: &[&str]) -> bool {
 /// The clang this check compiles with: the toolchain the driver resolves.
 fn compiler_line() -> String {
     let toolchain = resolved_toolchain().expect("the toolchain resolves");
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let output = toolchain
         .command()
         .arg("--version")
@@ -110,22 +113,29 @@ fn compile(directory: &Path, relative_path: &str, probe: &[&str]) -> (String, St
     // One output per unit file name: `ordinary_values.c` and
     // `ordinary_values.ll` share a stem, and a unit that leaves no report
     // must not be read through the previous unit's.
-    let assembly = directory.join(format!("{relative_path}.s"));
-    let mut command = resolved_toolchain().expect("the toolchain resolves").command();
+    let assembly_name = format!("{relative_path}.s");
+    let assembly = directory.join(&assembly_name);
+    let mut command = resolved_toolchain()
+        .expect("the toolchain resolves")
+        .command();
+    command.current_dir(directory);
     if relative_path.ends_with(".ll") {
         command
             .args(TARGET_COMPILE_ARGUMENTS)
             .arg("-Wno-override-module")
             .args(["-x", "ir"]);
     } else {
-        unit_arguments(&mut command, directory, None, probe);
+        runtime_unit_arguments(&mut command, Path::new("."), None, probe);
     }
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let output = command
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         .args(["-S", "-fstack-usage", "-o"])
-        .arg(&assembly)
-        .arg(directory.join(relative_path))
+        .arg(assembly_name)
+        .arg(relative_path)
         .output()
         .expect("start the host compiler");
     assert!(
@@ -153,10 +163,8 @@ fn every_runtime_c_frame_over_a_page_is_probed() {
     println!("{}", compiler_line());
     let probe = whitefoot::runtime_stack_probe_arguments().expect("the probe arguments resolve");
     let (staged, compiled) = runtime_units("@wf__heap_take(");
-    let directory = std::env::temp_dir().join(format!(
-        "whitefootc-runtime-frames-{}",
-        std::process::id()
-    ));
+    let directory =
+        std::env::temp_dir().join(format!("whitefootc-runtime-frames-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     for unit in &staged {
         let path = directory.join(unit.relative_path);
@@ -239,9 +247,16 @@ fn a_stack_usage_row_is_read_by_name_size_and_kind() {
         ]
     );
     let needs: Vec<bool> = frames(report).iter().map(Frame::needs_probe).collect();
-    assert_eq!(needs, [true, true, true], "a large frame, a dynamic one and an IR unit's");
+    assert_eq!(
+        needs,
+        [true, true, true],
+        "a large frame, a dynamic one and an IR unit's"
+    );
     let small = frames("a.c:1:1:small\t4096\tstatic\n");
-    assert!(!small[0].needs_probe(), "a page exactly stays inside the guard");
+    assert!(
+        !small[0].needs_probe(),
+        "a page exactly stays inside the guard"
+    );
 }
 
 #[test]

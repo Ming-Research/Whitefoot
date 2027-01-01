@@ -279,70 +279,16 @@ char *wf_test_library_strerror_l_control(int code, locale_t locale) {
 #[test]
 fn the_compiler_owned_c_units_compile_in_the_default_dialect() {
     let directory = test_directory();
-    // Keep the repository's directory layout so relative includes resolve as
-    // they do when the compiler stages these native units for linking.
-    let units = [
-        ("heap.c", crate::HEAP_SOURCE),
-        ("completion/contract.h", crate::COMPLETION_CONTRACT_HEADER),
-        (
-            "completion/file_adapter.h",
-            crate::COMPLETION_FILE_ADAPTER_HEADER,
-        ),
-        (
-            "completion/file_posix.h",
-            crate::COMPLETION_FILE_POSIX_HEADER,
-        ),
-        (
-            "completion/socket_address.h",
-            crate::COMPLETION_SOCKET_ADDRESS_HEADER,
-        ),
-        ("completion/bridge.h", crate::COMPLETION_BRIDGE_HEADER),
-        (
-            "completion/linux_io_uring.h",
-            crate::COMPLETION_LINUX_IO_URING_HEADER,
-        ),
-        ("sched/core.h", crate::SCHED_CORE_HEADER),
-        ("sched/prim.h", crate::SCHED_PRIM_HEADER),
-        ("sched/entry.h", crate::SCHED_ENTRY_HEADER),
-        ("completion/runtime.c", crate::COMPLETION_RUNTIME_SOURCE),
-        ("completion/wait_host.c", crate::COMPLETION_WAIT_HOST_SOURCE),
-        (
-            "completion/file_adapter.c",
-            crate::COMPLETION_FILE_ADAPTER_SOURCE,
-        ),
-        (
-            "completion/file_posix.c",
-            crate::COMPLETION_FILE_POSIX_SOURCE,
-        ),
-        ("completion/bridge.c", crate::COMPLETION_BRIDGE_SOURCE),
-        (
-            "completion/stop_signals.c",
-            crate::COMPLETION_STOP_SIGNALS_SOURCE,
-        ),
-        (
-            "completion/linux_io_uring.c",
-            crate::COMPLETION_LINUX_IO_URING_SOURCE,
-        ),
-        ("sched/core.c", crate::SCHED_CORE_SOURCE),
-        ("sched/prim_host.c", crate::SCHED_PRIM_HOST_SOURCE),
-        ("sched/entry.c", crate::SCHED_ENTRY_SOURCE),
-        ("completion/floor.c", crate::FLOOR_RUNTIME_SOURCE),
-        ("concurrent_map.h", crate::CONCURRENT_MAP_HEADER),
-        ("concurrent_map_layout.h", crate::CONCURRENT_MAP_LAYOUT_HEADER),
-        ("concurrent_map.c", crate::CONCURRENT_MAP_SOURCE),
-        ("keyed_table.c", crate::KEYED_TABLE_SOURCE),
-    ];
-    for staged in ["completion", "sched"] {
-        std::fs::create_dir_all(directory.join(staged)).expect("stage runtime directory");
+    // Every unit the driver stages for a heap program on this host, in the
+    // layout it stages them, so a unit added to the inventory is checked too.
+    let (staged, compiled) = crate::runtime_build_files(true);
+    for unit in &staged {
+        let path = directory.join(unit.relative_path);
+        std::fs::create_dir_all(path.parent().expect("a staged unit has a directory"))
+            .expect("stage runtime directory");
+        std::fs::write(path, unit.source).expect("write compiler-owned C unit");
     }
-    for (name, source) in units {
-        std::fs::write(directory.join(name), source).expect("write compiler-owned C unit");
-    }
-    for (name, _) in units {
-        // `keyed_table.c` compiles the concurrent map in, as its host.
-        if !name.ends_with(".c") || name == "concurrent_map.c" {
-            continue;
-        }
+    for name in compiled.iter().filter(|name| name.ends_with(".c")) {
         #[allow(clippy::disallowed_methods, reason = "host tool, not a test program")]
         let checked = super::clang()
             .arg("-fsyntax-only")
@@ -362,13 +308,7 @@ fn the_compiler_owned_c_units_compile_in_the_default_dialect() {
             String::from_utf8_lossy(&checked.stderr)
         );
     }
-    for (name, _) in units {
-        std::fs::remove_file(directory.join(name)).expect("remove compiler-owned C unit");
-    }
-    for staged in ["completion", "sched"] {
-        std::fs::remove_dir(directory.join(staged)).expect("remove staged runtime directory");
-    }
-    std::fs::remove_dir(directory).expect("remove the default-dialect directory");
+    std::fs::remove_dir_all(directory).expect("remove the default-dialect directory");
 }
 
 #[test]
@@ -825,7 +765,10 @@ fn linked_c_units_avoid_identifiers_the_host_compiler_predefines() {
         ("concurrent_map.c", crate::CONCURRENT_MAP_SOURCE),
         ("keyed_table.c", crate::KEYED_TABLE_SOURCE),
         ("concurrent_map.h", crate::CONCURRENT_MAP_HEADER),
-        ("concurrent_map_layout.h", crate::CONCURRENT_MAP_LAYOUT_HEADER),
+        (
+            "concurrent_map_layout.h",
+            crate::CONCURRENT_MAP_LAYOUT_HEADER,
+        ),
         ("runtime.c", crate::COMPLETION_RUNTIME_SOURCE),
         ("wait_host.c", crate::COMPLETION_WAIT_HOST_SOURCE),
         ("wait_windows.c", crate::COMPLETION_WAIT_WINDOWS_SOURCE),
@@ -890,10 +833,7 @@ fn frame_record_sizes_are_the_runtime_s_own() {
         crate::backend::TABLE_READ_FIRST
     );
     assert_eq!(defined("WF_WATCH_SIZE"), crate::backend::WATCH_SIZE);
-    assert_eq!(
-        defined("WF_WAKE_TEST_SIZE"),
-        crate::backend::WAKE_TEST_SIZE
-    );
+    assert_eq!(defined("WF_WAKE_TEST_SIZE"), crate::backend::WAKE_TEST_SIZE);
     assert_eq!(
         defined("WF_SHARED_STATE_OFFSET"),
         crate::backend::SHARED_STATE_OFFSET

@@ -5,17 +5,20 @@
 //! silent where the theory step refutes its point with no case tried.
 
 use super::super::super::derive::literal::{Lin, Literal};
-use super::super::super::number::Num;
 use super::super::super::derive::problem::{AtomKey, Former};
 use super::super::super::derive::{self, Outcome, Shortcuts};
+use super::super::super::number::Num;
 use super::super::contracts::{ClauseKind, Contract, ContractTable};
 use super::super::derivation::One;
 use super::super::obligations::RecordKind;
 use super::super::{Claim, ExitAnswer, Slot};
 use super::{
-    answer_of, atom, define_of, entry_of, forms_of, holds, instructions, kept, next, storage_root, with_row_state, with_sources_of,
+    answer_of, atom, define_of, entry_of, forms_of, holds, instructions, kept, next, storage_root,
+    with_row_state, with_sources_of,
 };
-use crate::ir::{IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrOperation, IrType, IrValueId};
+use crate::ir::{
+    IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrOperation, IrType, IrValueId,
+};
 use crate::semantic::kernel::relation::{Formed as FormedRelation, Relation, Written};
 use crate::semantic::kernel::state::facts::{Fact, FamilySum};
 use crate::semantic::kernel::state::values::{Step, ValueId};
@@ -79,7 +82,11 @@ fn an_equality_of_arrays_forms_at_every_length() {
             "fn probe{parameters}(a: Array<u8, {length}>, b: Array<u8, {length}>) -> result: Bool pure {{\n  let same = a == b;\n  return same;\n}}\n"
         );
         with_sources_of(&items, "probe", &mut one(), |_, _, sources| {
-            assert!(sources.unformed.is_empty(), "{length}: {:?}", sources.unformed);
+            assert!(
+                sources.unformed.is_empty(),
+                "{length}: {:?}",
+                sources.unformed
+            );
         });
     }
 }
@@ -90,13 +97,20 @@ fn an_equality_of_arrays_forms_at_every_length() {
 #[test]
 fn a_range_guard_holds_on_the_edge_of_its_truth_alone() {
     let read = "    let slot = nodes^[0_u64].slot;\n    need_zero(slot: slot);\n";
-    for (arms, proved) in [(format!("{{\n{read}  }}"), true), (format!("{{\n  }} else {{\n{read}  }}"), false)] {
+    for (arms, proved) in [
+        (format!("{{\n{read}  }}"), true),
+        (format!("{{\n  }} else {{\n{read}  }}"), false),
+    ] {
         let items = format!(
             "struct Node {{\n  live: Bool;\n  slot: u64;\n}}\n\nfn need_zero(slot: u64) -> result: unit pure contract {{\n  requires slot == 0_u64;\n}} {{\n  return unit;\n}}\n\nfn probe(nodes: &Slots<Node, 1>) -> result: unit reads(nodes) contract {{\n  requires nodes^.len == 1_u64;\n  requires forall observed(k in 0_u64..nodes^.len) when nodes^[k].live is True: nodes^[k].slot == 0_u64;\n}} {{\n  if nodes^[0_u64].live {arms}\n  return unit;\n}}\n"
         );
         with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
             let answer = answer_of(kept, sources, RecordKind::CallRequirement);
-            assert_eq!(answer.outcome == Outcome::Proved, proved, "{arms}: {answer:?}");
+            assert_eq!(
+                answer.outcome == Outcome::Proved,
+                proved,
+                "{arms}: {answer:?}"
+            );
         });
     }
 }
@@ -113,18 +127,29 @@ fn a_payload_write_keeps_the_variant_that_was_tested() {
         with_sources_of(&items, "probe", &mut one(), |kept, state, _| {
             let at = instructions(&kept.form)
                 .into_iter()
-                .find(|(_, instruction)| matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Call { .. })))
+                .find(|(_, instruction)| {
+                    matches!(
+                        instruction,
+                        IrInstruction::Analysis(IrAnalysisInstruction::Call { .. })
+                    )
+                })
                 .map(|(at, _)| at)
                 .expect("the call of mark");
             let entry = entry_of(kept, state, "cell");
-            let full = state.variant_tag(state.type_of(entry).expect("Room"), "Full").expect("Full");
+            let full = state
+                .variant_tag(state.type_of(entry).expect("Room"), "Full")
+                .expect("Full");
             let tag = state
                 .value_at(at, storage_root(kept, "cell"), &[Step::Tag])
                 .expect("a value")
                 .expect("the cell holds one");
             let goal = atom(&[(tag, 1)], Written::Equal, &[], i128::from(full));
             let outcome = derive::judge(state, at, &goal).expect("judged").outcome;
-            assert_eq!(outcome == Outcome::Proved, known, "after `set {write}`: {outcome:?}");
+            assert_eq!(
+                outcome == Outcome::Proved,
+                known,
+                "after `set {write}`: {outcome:?}"
+            );
             assert_ne!(outcome, Outcome::Refuted, "after `set {write}`");
         });
     }
@@ -137,10 +162,22 @@ fn a_payload_write_keeps_the_variant_that_was_tested() {
 #[test]
 fn a_domain_atom_is_derived_by_its_row_s_domain_cell() {
     let cases = [
-        ("a + b", "requires a <= 10_u64;\n  requires b <= 10_u64;", true),
+        (
+            "a + b",
+            "requires a <= 10_u64;\n  requires b <= 10_u64;",
+            true,
+        ),
         ("a + b", "requires a <= b;", false),
-        ("a * b", "requires a <= 1000_u64;\n  requires b <= 1000_u64;", true),
-        ("a * b", "requires a <= 4294967296_u64;\n  requires b <= 4294967296_u64;", false),
+        (
+            "a * b",
+            "requires a <= 1000_u64;\n  requires b <= 1000_u64;",
+            true,
+        ),
+        (
+            "a * b",
+            "requires a <= 4294967296_u64;\n  requires b <= 4294967296_u64;",
+            false,
+        ),
     ];
     for (expression, requirements, defined) in cases {
         let items = format!(
@@ -149,7 +186,11 @@ fn a_domain_atom_is_derived_by_its_row_s_domain_cell() {
         with_sources_of(&items, "row", &mut one(), |kept, _, sources| {
             let answer = answer_of(kept, sources, RecordKind::IntegerDomain);
             if defined {
-                assert_eq!(answer.outcome, Outcome::Proved, "{expression} under {requirements}: {answer:?}");
+                assert_eq!(
+                    answer.outcome,
+                    Outcome::Proved,
+                    "{expression} under {requirements}: {answer:?}"
+                );
             } else {
                 assert!(
                     matches!(answer.outcome, Outcome::Open { .. }),
@@ -185,7 +226,7 @@ fn a_family_bounds_the_quotient_at_the_compared_value() {
 
 /// The family of `/` over `a` and `b` with result `r`: for each j >= 0,
 /// `r <= j` where `a - (j + 1) * b <= -1`.
-fn quotient_family(a: ValueId, b: ValueId, r: ValueId) -> Fact {
+pub(super) fn quotient_family(a: ValueId, b: ValueId, r: ValueId) -> Fact {
     Fact::Family {
         when: FamilySum {
             terms: vec![(a, 1, 0), (b, -1, -1)],
@@ -200,14 +241,16 @@ fn quotient_family(a: ValueId, b: ValueId, r: ValueId) -> Fact {
 
 /// The `u64` quotient of `a` by `b`.
 fn quotient_of(state: &mut State<'_>, a: ValueId, b: ValueId, unsigned: IrType) -> ValueId {
-    let r = state.apply_row(
-        &IrOperation::Integer {
-            operation: IrIntegerOperation::DivideExact,
-            operand_type: unsigned,
-            arguments: vec![IrValueId(0); 2],
-        },
-        vec![a, b],
-    ).expect("the row applies");
+    let r = state
+        .apply_row(
+            &IrOperation::Integer {
+                operation: IrIntegerOperation::DivideExact,
+                operand_type: unsigned,
+                arguments: vec![IrValueId(0); 2],
+            },
+            vec![a, b],
+        )
+        .expect("the row applies");
     state
         .note_type(r, CheckedType::Integer(IntegerType::U64))
         .expect("the quotient is typed");
@@ -276,12 +319,15 @@ fn a_family_with_257_instances_is_over_the_instances_ceiling() {
         with_row_state(|state, [a, b, _, _, _, _], [unsigned, _]| {
             let r = quotient_of(state, a, b, unsigned);
             let mut facts = vec![quotient_family(a, b, r)];
-            facts.extend((0..compared).map(|c| Fact::Relation(atom(&[(r, 1)], Written::LessEqual, &[], c))));
+            facts.extend(
+                (0..compared).map(|c| Fact::Relation(atom(&[(r, 1)], Written::LessEqual, &[], c))),
+            );
             let (_, formed_over) = rules_of(state, &facts, |_| Vec::new());
             assert_eq!(formed_over, over, "{compared} compared values");
             let goal = atom(&[(a, 1)], Written::GreaterEqual, &[], 0);
             let entry = Point::at(0, 0).expect("a point");
-            let judged = derive::judge_with(state, entry, &facts, &goal, Shortcuts::On).expect("judged");
+            let judged =
+                derive::judge_with(state, entry, &facts, &goal, Shortcuts::On).expect("judged");
             assert_eq!(
                 judged.outcome == Outcome::OverCeiling(derive::instances::Ceiling::Instances),
                 over,
@@ -353,9 +399,14 @@ fn a_when_clause_with_several_alternatives_or_none_holds_where_its_guard_is_enta
             (vec![never], &zero, false),
         ] {
             for shortcuts in [Shortcuts::On, Shortcuts::Off] {
-                let judged = derive::judge_with(state, entry, &facts, goal, shortcuts).expect("judged");
+                let judged =
+                    derive::judge_with(state, entry, &facts, goal, shortcuts).expect("judged");
                 if proved {
-                    assert_eq!(judged.outcome, Outcome::Proved, "{facts:?} {goal:?} {shortcuts:?}");
+                    assert_eq!(
+                        judged.outcome,
+                        Outcome::Proved,
+                        "{facts:?} {goal:?} {shortcuts:?}"
+                    );
                 } else {
                     assert!(
                         matches!(judged.outcome, Outcome::Open { .. }),
@@ -385,7 +436,12 @@ fn a_range_clause_goal_without_a_bound_is_open() {
             _ => None,
         })
         .expect("the range requirement is formed");
-    let written = form.contracts.postconditions(id).first().cloned().expect("the postcondition is formed");
+    let written = form
+        .contracts
+        .postconditions(id)
+        .first()
+        .cloned()
+        .expect("the postcondition is formed");
     let mut contracts = ContractTable::default();
     contracts.add(
         id,
@@ -398,7 +454,9 @@ fn a_range_clause_goal_without_a_bound_is_open() {
     );
     form.contracts = contracts;
     let mut state = form.state().expect("the state forms");
-    let sources = form.sources(&mut state, &mut one()).expect("the sources form");
+    let sources = form
+        .sources(&mut state, &mut one())
+        .expect("the sources form");
     let record = form
         .function
         .obligations
@@ -431,10 +489,14 @@ fn a_row_publishes_nothing_where_the_theory_step_refutes_its_point_with_no_split
             "fn summed(a: u64, b: u64) -> r: u64 pure contract {{\n  {requirements}\n  requires b <= 10_u64;\n}} {{\n  let s = a + b;\n  return s;\n}}\n"
         );
         with_sources_of(&items, "summed", &mut one(), |kept, state, sources| {
-            assert_eq!(answer_of(kept, sources, RecordKind::IntegerDomain).outcome, Outcome::Proved);
+            assert_eq!(
+                answer_of(kept, sources, RecordKind::IntegerDomain).outcome,
+                Outcome::Proved
+            );
             let (at, result, _) = define_of(&kept.form, IrIntegerOperation::AddExact);
             let (whole, _) = derive::contradictory(state, at).expect("the state forms");
-            let (no_split, _) = derive::contradictory_with_no_case(state, at).expect("the state forms");
+            let (no_split, _) =
+                derive::contradictory_with_no_case(state, at).expect("the state forms");
             assert_eq!(
                 (whole, no_split),
                 (true, !published),
@@ -444,7 +506,11 @@ fn a_row_publishes_nothing_where_the_theory_step_refutes_its_point_with_no_split
             let (a, b) = (entry_of(kept, state, "a"), entry_of(kept, state, "b"));
             let facts = state.facts(next(at)).expect("facts");
             let sum = holds(&[(result, 1)], Written::Equal, &[(a, 1), (b, 1)], 0);
-            assert_eq!(facts.contains(&sum), published, "under {requirements}: {facts:?}");
+            assert_eq!(
+                facts.contains(&sum),
+                published,
+                "under {requirements}: {facts:?}"
+            );
         });
     }
 }
@@ -463,7 +529,8 @@ fn a_constant_conversion_is_refuted_only_where_every_pair_fails() {
         ("", "f32", "cvt::<u32, f32>(16777218_u32)", "proved"),
     ];
     for (generics, result, expression, expected) in cases {
-        let items = format!("fn row{generics}() -> r: {result} pure {{\n  return {expression};\n}}\n");
+        let items =
+            format!("fn row{generics}() -> r: {result} pure {{\n  return {expression};\n}}\n");
         with_sources_of(&items, "row", &mut one(), |kept, _, sources| {
             let answer = answer_of(kept, sources, RecordKind::ConversionDomain);
             let reached = match answer.outcome {
@@ -483,9 +550,26 @@ fn a_constant_conversion_is_refuted_only_where_every_pair_fails() {
 #[test]
 fn a_constant_domain_conjunct_leaves_the_first_conjunct_not_derived() {
     let cases = [
-        ("band(fits, low)", "16777218_u32", Outcome::Open { undecided: Vec::new() }, "x <= 9_u64"),
-        ("band(low, fits)", "16777217_u32", Outcome::Refuted, "x <= 9_u64"),
-        ("band(fits, low)", "16777217_u32", Outcome::Refuted, "cvt.defined::<u32, f32>(16777217_u32)"),
+        (
+            "band(fits, low)",
+            "16777218_u32",
+            Outcome::Open {
+                undecided: Vec::new(),
+            },
+            "x <= 9_u64",
+        ),
+        (
+            "band(low, fits)",
+            "16777217_u32",
+            Outcome::Refuted,
+            "x <= 9_u64",
+        ),
+        (
+            "band(fits, low)",
+            "16777217_u32",
+            Outcome::Refuted,
+            "cvt.defined::<u32, f32>(16777217_u32)",
+        ),
     ];
     for (clause, constant, expected, first) in cases {
         let items = format!(
@@ -498,8 +582,15 @@ fn a_constant_domain_conjunct_leaves_the_first_conjunct_not_derived() {
                 std::mem::discriminant(&expected),
                 "{clause} at {constant}: {answer:?}"
             );
-            let payload = answer.payload.as_ref().expect("a goal not proved has a payload");
-            assert_eq!(payload.first_not_derived.as_deref(), Some(first), "{clause} at {constant}");
+            let payload = answer
+                .payload
+                .as_ref()
+                .expect("a goal not proved has a payload");
+            assert_eq!(
+                payload.first_not_derived.as_deref(),
+                Some(first),
+                "{clause} at {constant}"
+            );
         });
     }
 }
@@ -511,16 +602,23 @@ fn a_constant_domain_conjunct_leaves_the_first_conjunct_not_derived() {
 #[test]
 fn checked_facts_of_shared_joins_grow_with_the_values() {
     let count = |joins: usize| {
-        let mut body = String::from("fn chain(value: u64, c: Bool) -> result: Result<u8, NarrowError> pure contract {\n  ensures when Ok(value: payload): payload < 8_u8;\n} {\n  let r0 = cvt.checked::<u64, u8>(value);\n  let low = iand(value, 3_u64);\n  let r1 = cvt.checked::<u64, u8>(low);\n");
+        let mut body = String::from(
+            "fn chain(value: u64, c: Bool) -> result: Result<u8, NarrowError> pure contract {\n  ensures when Ok(value: payload): payload < 8_u8;\n} {\n  let r0 = cvt.checked::<u64, u8>(value);\n  let low = iand(value, 3_u64);\n  let r1 = cvt.checked::<u64, u8>(low);\n",
+        );
         for step in 2..joins + 2 {
-            body.push_str(&format!("  let r{step} = if c {{\n    give r{};\n  }} else {{\n    give r{};\n  }}\n", step - 1, step - 2));
+            body.push_str(&format!(
+                "  let r{step} = if c {{\n    give r{};\n  }} else {{\n    give r{};\n  }}\n",
+                step - 1,
+                step - 2
+            ));
         }
         body.push_str(&format!("  return r{};\n}}\n", joins + 1));
         let forms = forms_of(&body, &["chain"]);
         let form = kept(&forms, "chain");
         let mut state = form.state().expect("the state forms");
         let mut derivation = super::Scripted::all(Outcome::Proved);
-        form.sources(&mut state, &mut derivation).expect("the sources form");
+        form.sources(&mut state, &mut derivation)
+            .expect("the sources form");
         let (exit, taken) = derivation
             .judged
             .iter()
@@ -532,11 +630,23 @@ fn checked_facts_of_shared_joins_grow_with_the_values() {
     };
     let (counts, formed): (Vec<_>, Vec<_>) = [6, 12, 18, 24, 30].map(count).into_iter().unzip();
     assert!(counts[0] > 1, "the exit takes facts: {counts:?}");
-    assert!(counts[4] <= 5 * counts[0], "five times the joins: {counts:?}");
-    assert!(formed[0] > 0, "the exit names a payload below the joins: {formed:?}");
+    assert!(
+        counts[4] <= 5 * counts[0],
+        "five times the joins: {counts:?}"
+    );
+    assert!(
+        formed[0] > 0,
+        "the exit names a payload below the joins: {formed:?}"
+    );
     // Every six joins more add the same work.
-    let added = formed.windows(2).map(|pair| pair[1] - pair[0]).collect::<Vec<_>>();
-    assert!(added.iter().all(|more| *more == added[0]), "paths formed below joined values: {formed:?}");
+    let added = formed
+        .windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .collect::<Vec<_>>();
+    assert!(
+        added.iter().all(|more| *more == added[0]),
+        "paths formed below joined values: {formed:?}"
+    );
 }
 
 /// [MSR-6, REL-2] at a generic function's symbolic instance a const generic
@@ -551,15 +661,26 @@ fn a_const_generic_is_one_symbolic_constant_at_the_symbolic_instance() {
             "fn probe<const n: u64>(index: u64) -> r: u64 pure contract {{\n  requires {requirement};\n  ensures r == n;\n}} {{\n  invariant within: n + index <= n + 3_u64;\n  return n;\n}}\n"
         );
         with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
-            assert!(sources.unanswered.is_empty(), "under {requirement}: {:?}", sources.unanswered);
+            assert!(
+                sources.unanswered.is_empty(),
+                "under {requirement}: {:?}",
+                sources.unanswered
+            );
             let invariant = answer_of(kept, sources, RecordKind::LocalInvariant);
-            assert_eq!(invariant.outcome == Outcome::Proved, holds_there, "under {requirement}: {invariant:?}");
+            assert_eq!(
+                invariant.outcome == Outcome::Proved,
+                holds_there,
+                "under {requirement}: {invariant:?}"
+            );
             if holds_there {
                 let Some(Slot::Exits(exits)) = kept
                     .function
                     .obligations
                     .iter()
-                    .position(|record| super::super::obligations::kind(&kept.function, record) == RecordKind::Postcondition)
+                    .position(|record| {
+                        super::super::obligations::kind(&kept.function, record)
+                            == RecordKind::Postcondition
+                    })
                     .map(|index| &sources.answers[index])
                 else {
                     panic!("one postcondition record");
@@ -583,12 +704,18 @@ fn a_fixed_capacity_named_by_a_const_generic_is_the_const_generic() {
     let items = "fn probe<const n: u64>() -> r: u64 pure contract {\n  ensures r == n;\n} {\n  let built = ring_new::<u8, n>();\n  for @fill (\n    at in 0_u64..n,\n    invariant spare: built.cap - built.len + at >= n\n  ) {\n    place_front(window: &built, value: 7_u8);\n  }\n  invariant whole: built.cap == n;\n  let capacity = built.cap;\n  return capacity;\n}\n";
     with_sources_of(items, "probe", &mut one(), |kept, _, sources| {
         let whole = answer_of(kept, sources, RecordKind::LocalInvariant);
-        assert_eq!(whole.outcome, Outcome::Proved, "the capacity the invariant names: {whole:?}");
+        assert_eq!(
+            whole.outcome,
+            Outcome::Proved,
+            "the capacity the invariant names: {whole:?}"
+        );
         let Some(Slot::Exits(exits)) = kept
             .function
             .obligations
             .iter()
-            .position(|record| super::super::obligations::kind(&kept.function, record) == RecordKind::Postcondition)
+            .position(|record| {
+                super::super::obligations::kind(&kept.function, record) == RecordKind::Postcondition
+            })
             .map(|index| &sources.answers[index])
         else {
             panic!("one postcondition record");
@@ -620,7 +747,11 @@ fn a_fixed_capacity_named_by_a_const_expression_is_its_value() {
             );
             with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
                 let whole = answer_of(kept, sources, RecordKind::LocalInvariant);
-                assert_eq!(whole.outcome == Outcome::Proved, holds_there, "{left} at {argument}: {whole:?}");
+                assert_eq!(
+                    whole.outcome == Outcome::Proved,
+                    holds_there,
+                    "{left} at {argument}: {whole:?}"
+                );
             });
         }
     }
@@ -641,9 +772,17 @@ fn a_relation_reads_a_named_constant_s_field() {
             "{declared}fn probe(x: u64) -> r: u64 pure contract {{\n  requires x <= {required};\n}} {{\n  invariant within: x <= {stated};\n  return x;\n}}\n"
         );
         with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
-            assert!(sources.unanswered.is_empty(), "{required}, {stated}: {:?}", sources.unanswered);
+            assert!(
+                sources.unanswered.is_empty(),
+                "{required}, {stated}: {:?}",
+                sources.unanswered
+            );
             let within = answer_of(kept, sources, RecordKind::LocalInvariant);
-            assert_eq!(within.outcome == Outcome::Proved, holds_there, "{required}, {stated}: {within:?}");
+            assert_eq!(
+                within.outcome == Outcome::Proved,
+                holds_there,
+                "{required}, {stated}: {within:?}"
+            );
         });
     }
     for (argument, holds_there) in [("7_u64", true), ("8_u64", false)] {
@@ -652,7 +791,11 @@ fn a_relation_reads_a_named_constant_s_field() {
         );
         with_sources_of(&items, "caller", &mut one(), |kept, _, sources| {
             let owed = answer_of(kept, sources, RecordKind::CallRequirement);
-            assert_eq!(owed.outcome == Outcome::Proved, holds_there, "need(x: {argument}): {owed:?}");
+            assert_eq!(
+                owed.outcome == Outcome::Proved,
+                holds_there,
+                "need(x: {argument}): {owed:?}"
+            );
         });
     }
 }
@@ -669,8 +812,15 @@ fn a_named_constant_s_field_read_is_the_integer_it_holds() {
         );
         with_sources_of(&items, "narrowed", &mut one(), |kept, _, sources| {
             let answer = answer_of(kept, sources, RecordKind::ConversionDomain);
-            let expected = if defined { Outcome::Proved } else { Outcome::Refuted };
-            assert_eq!(answer.outcome, expected, "a field holding {length}: {answer:?}");
+            let expected = if defined {
+                Outcome::Proved
+            } else {
+                Outcome::Refuted
+            };
+            assert_eq!(
+                answer.outcome, expected,
+                "a field holding {length}: {answer:?}"
+            );
         });
     }
 }
@@ -693,11 +843,15 @@ fn a_length_below_the_state_an_atomic_statement_holds_is_one_value() {
     const TAKE: &str = "let last = take_back(window: &state^.chunks.inner);";
     for (statements, proved) in [
         (
-            format!("  atomic state = &queue {{\n    if state^.chunks.inner.len > 0_u64 {{\n      {TAKE}\n      return last;\n    }}\n  }}\n  return 0_u64;\n"),
+            format!(
+                "  atomic state = &queue {{\n    if state^.chunks.inner.len > 0_u64 {{\n      {TAKE}\n      return last;\n    }}\n  }}\n  return 0_u64;\n"
+            ),
             true,
         ),
         (
-            format!("  atomic state = &queue when state^.chunks.inner.len > 0_u64 {{\n    {TAKE}\n    return last;\n  }}\n"),
+            format!(
+                "  atomic state = &queue when state^.chunks.inner.len > 0_u64 {{\n    {TAKE}\n    return last;\n  }}\n"
+            ),
             true,
         ),
         (
@@ -705,18 +859,28 @@ fn a_length_below_the_state_an_atomic_statement_holds_is_one_value() {
             false,
         ),
         (
-            format!("  let seen = False();\n  atomic state = &queue {{\n    set seen = state^.chunks.inner.len > 0_u64;\n  }}\n  atomic state = &queue {{\n    if seen {{\n      {TAKE}\n      return last;\n    }}\n  }}\n  return 0_u64;\n"),
+            format!(
+                "  let seen = False();\n  atomic state = &queue {{\n    set seen = state^.chunks.inner.len > 0_u64;\n  }}\n  atomic state = &queue {{\n    if seen {{\n      {TAKE}\n      return last;\n    }}\n  }}\n  return 0_u64;\n"
+            ),
             false,
         ),
     ] {
-        with_sources_of(&takes_back(&statements), "probe", &mut one(), |kept, _, sources| {
-            let answer = answer_of(kept, sources, RecordKind::CallRequirement);
-            if proved {
-                assert_eq!(answer.outcome, Outcome::Proved, "{statements}{answer:?}");
-            } else {
-                assert!(matches!(answer.outcome, Outcome::Open { .. }), "{statements}{answer:?}");
-            }
-        });
+        with_sources_of(
+            &takes_back(&statements),
+            "probe",
+            &mut one(),
+            |kept, _, sources| {
+                let answer = answer_of(kept, sources, RecordKind::CallRequirement);
+                if proved {
+                    assert_eq!(answer.outcome, Outcome::Proved, "{statements}{answer:?}");
+                } else {
+                    assert!(
+                        matches!(answer.outcome, Outcome::Open { .. }),
+                        "{statements}{answer:?}"
+                    );
+                }
+            },
+        );
     }
 }
 
@@ -737,5 +901,236 @@ fn the_invariants_of_the_state_an_atomic_statement_holds_are_facts_at_its_entry(
                 assert!(matches!(answer.outcome, Outcome::Open { .. }), "{answer:?}");
             }
         });
+    }
+}
+
+const JOINED_LABELS: &str = "fn probe(a: u64, b: u64) -> r: u64 pure {
+  let m = if a < b {
+    give 1_u64;
+  } else {
+    give 2_u64;
+  }
+  return m;
+}
+";
+
+/// [DER-1, DER-2] The first comparison exists only on one input of a
+/// join. Its instance selects 3 for q, even though its guard is not given.
+#[test]
+fn join_input_selects_a_second_quotient_bound() {
+    let forms = forms_of(JOINED_LABELS, &["probe"]);
+    let form = kept(&forms, "probe");
+    let mut state = form.state().unwrap();
+    let join = (0..state.form().blocks.len())
+        .map(super::block_id)
+        .find(|block| state.arm_sources(*block).len() == 2)
+        .unwrap();
+    let a = entry_of(form, &mut state, "a");
+    let b = entry_of(form, &mut state, "b");
+    let ty = state
+        .ir_type(CheckedType::Integer(IntegerType::U64))
+        .unwrap();
+    let two = state.constant(IntegerType::U64, 2).unwrap().unwrap();
+    let q = quotient_of(&mut state, a, b, ty);
+    let k = quotient_of(&mut state, q, two, ty);
+    let trigger = state
+        .on_arms(
+            join,
+            vec![0],
+            Fact::Relation(atom(&[(k, 1)], Written::Greater, &[], 1)),
+        )
+        .unwrap();
+    let guarded = state
+        .on_arms(join, vec![0], quotient_family(a, b, q))
+        .unwrap();
+    let bound = |value: &Lin, j: i128| Literal::at_most(value, &Lin::constant(Num::from(j)));
+    for (count, repeated) in [(253, false), (254, false), (253, true)] {
+        let mut former = Former::new(&mut state, super::point(0, 0));
+        for fact in [guarded.clone(), quotient_family(q, two, k), trigger.clone()] {
+            former.fact(&fact).unwrap();
+        }
+        let inner = former.lin(AtomKey::Value(q)).unwrap();
+        let outer = former.lin(AtomKey::Value(k)).unwrap();
+        // Two additional indices come from the u64 maxima of q and k.
+        let mut goal = (10..10 + count)
+            .map(|j| bound(&inner, j))
+            .collect::<Vec<_>>();
+        if repeated {
+            // The guard of k <= 1 will select this same index again.
+            goal.push(bound(&inner, 3));
+        }
+        goal.push(bound(&inner, 10));
+        former.open_with(&[goal]).unwrap();
+        let problem = &former.problem;
+        let guard = bound(&inner, 3);
+        assert!(
+            problem
+                .rules
+                .iter()
+                .any(|r| r.conclusions == [bound(&outer, 1)] && r.guards == [guard.clone()])
+        );
+        let mut selected = problem
+            .rules
+            .iter()
+            .filter(|r| r.conclusions == [guard.clone()]);
+        assert!(selected.next().unwrap().under.is_some());
+        assert!(selected.next().is_none());
+        assert!(
+            !problem.given.iter().any(|g| g.literal == guard
+                || g.literal == Literal::below(&Lin::constant(Num::ONE), &outer))
+        );
+        assert_eq!(former.over_instances, count == 254);
+    }
+
+    // Refute the same negated goal with the same arithmetic on both
+    // inputs. Only input zero supplies the inner quotient family.
+    for arm in [0, 1] {
+        let mut former = Former::new(&mut state, super::point(0, 0));
+        former.fact(&guarded).unwrap();
+        former.fact(&quotient_family(q, two, k)).unwrap();
+        former
+            .fact(&holds(&[(a, 1)], Written::Less, &[(b, 4)], 0))
+            .unwrap();
+        let selector = former.lin(AtomKey::Selector(join)).unwrap();
+        let outer = former.lin(AtomKey::Value(k)).unwrap();
+        let chosen = Literal::equal(&selector, &Lin::constant(Num::from(arm)));
+        former.hold(vec![vec![chosen, bound(&outer, 1).complement()]], true);
+        former.open_with(&[]).unwrap();
+        assert_eq!(former.problem.contradictory().0, arm == 0);
+    }
+
+    // Have the basis omit the sole triggering input. Keep its conditional
+    // comparison in the problem so selection must consult the omitted arms.
+    let first = state.arm_sources(join)[0];
+    state.add(
+        Point {
+            block: first,
+            index: 0,
+        },
+        holds(&[(a, 1)], Written::Less, &[], 0),
+    );
+    let at = Point {
+        block: join,
+        index: 0,
+    };
+    state.facts_at(at).unwrap();
+    assert_eq!(state.left_out(join), &[0]);
+    let mut former = Former::new(&mut state, at);
+    for fact in [
+        quotient_family(a, b, q),
+        quotient_family(q, two, k),
+        trigger,
+    ] {
+        former.fact(&fact).unwrap();
+    }
+    let inner = former.lin(AtomKey::Value(q)).unwrap();
+    let outer = former.lin(AtomKey::Value(k)).unwrap();
+    former.open_with(&[]).unwrap();
+    for missing in [bound(&outer, 1), bound(&inner, 3)] {
+        assert!(
+            !former
+                .problem
+                .rules
+                .iter()
+                .any(|r| r.conclusions.contains(&missing))
+        );
+    }
+}
+
+/// [DER-1] Both polarities need the same two instances. Selecting the
+/// inner bound must not discharge its own premise.
+#[test]
+fn nested_quotient_goals_use_both_polarities() {
+    with_row_state(|state, [a, b, _, _, _, _], [unsigned, _]| {
+        let two = state.constant(IntegerType::U64, 2).unwrap().unwrap();
+        let q = quotient_of(state, a, b, unsigned);
+        let k = quotient_of(state, q, two, unsigned);
+        for factor in [4, 5] {
+            let facts = [
+                quotient_family(q, two, k),
+                quotient_family(a, b, q),
+                Fact::Relation(atom(&[(a, 1)], Written::Less, &[(b, factor)], 0)),
+                Fact::Relation(atom(&[(b, 1)], Written::GreaterEqual, &[], 1)),
+            ];
+            for (op, expected) in [
+                (Written::LessEqual, Outcome::Proved),
+                (Written::Greater, Outcome::Refuted),
+            ] {
+                let goal = atom(&[(k, 1)], op, &[], 1);
+                let result =
+                    derive::judge_with(state, super::point(0, 0), &facts, &goal, Shortcuts::Off)
+                        .unwrap();
+                if factor == 4 {
+                    assert_eq!(result.outcome, expected);
+                } else {
+                    assert!(matches!(result.outcome, Outcome::Open { .. }), "{result:?}");
+                }
+            }
+        }
+    });
+}
+
+/// [DER-1] Opening the joined value after the first round leaves only
+/// one round for its input equalities. Naming it up front leaves two.
+#[test]
+fn a_joined_value_selects_bounds_only_after_its_definition_opens() {
+    let forms = forms_of(JOINED_LABELS, &["probe"]);
+    let form = kept(&forms, "probe");
+    let mut state = form.state().unwrap();
+    let delivered = form
+        .form
+        .blocks
+        .iter()
+        .find_map(|block| {
+            block
+                .parameters
+                .iter()
+                .zip(&block.parameter_roles)
+                .find_map(|((value, _), role)| {
+                    matches!(role.of, crate::ir::IrParameterOf::Delivered).then_some(*value)
+                })
+        })
+        .expect("the if expression delivers its value");
+    let joined = state.class(delivered).unwrap();
+    let a = entry_of(form, &mut state, "a");
+    let b = entry_of(form, &mut state, "b");
+    let ty = state
+        .ir_type(CheckedType::Integer(IntegerType::U64))
+        .unwrap();
+    let two = state.constant(IntegerType::U64, 2).unwrap().unwrap();
+    let q = quotient_of(&mut state, a, b, ty);
+    let k = quotient_of(&mut state, joined, b, ty);
+    for early in [false, true] {
+        let mut former = Former::new(&mut state, super::point(0, 0));
+        for fact in [
+            quotient_family(a, b, q),
+            quotient_family(q, two, joined),
+            quotient_family(joined, b, k),
+        ] {
+            former.fact(&fact).unwrap();
+        }
+        if early {
+            former.lin(AtomKey::Value(joined)).unwrap();
+        }
+        // The first guard compares joined with 2*b, never a constant.
+        let outer = former.lin(AtomKey::Value(k)).unwrap();
+        let one = Lin::constant(Num::ONE);
+        former
+            .open_with(&[vec![Literal::at_most(&outer, &one)]])
+            .unwrap();
+        let middle = former.lin(AtomKey::Value(joined)).unwrap();
+        let inner = former.lin(AtomKey::Value(q)).unwrap();
+        let selected = |bound| {
+            former
+                .problem
+                .rules
+                .iter()
+                .any(|r| r.conclusions.contains(&bound))
+        };
+        assert!(selected(Literal::at_most(&middle, &one)));
+        assert_eq!(
+            selected(Literal::at_most(&inner, &Lin::constant(Num::from(3)))),
+            early
+        );
     }
 }

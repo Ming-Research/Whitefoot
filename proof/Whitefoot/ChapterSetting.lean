@@ -215,6 +215,11 @@ structure ChapterInput where
   /-- The most parts below one another in a value of the program's types (L3). -/
   partDepth : Nat
 
+/-- Whether a Parts cell gives a type elements. -/
+def PartsCell.hasElements : PartsCell → Bool
+  | .elementsOwned | .elementsReached | .entriesReached => true
+  | _ => false
+
 namespace ChapterInput
 
 variable (I : ChapterInput)
@@ -303,18 +308,27 @@ def measureNat : MT → String → Owned → Option Nat
       c.read (measuresOf I.inv t) (constCapacityOf t) (I.measurePage t) w
   | _, _, _ => none
 
+/-- An element storage row declares measures only with its element type.
+The same condition governs facts from a read and links to sibling reads. -/
+def measureReady (t : Ty) : Bool :=
+  !(rowOf I.inv t).parts.hasElements || (I.cells.elem t).isSome
+
 def measureFacts : MT → String → Term → List Rel
   | .owned t, m, y =>
-    ((I.measureCell (.owned t) m).map fun c => c.facts (measuresOf I.inv t) (constCapacityOf t) y).getD []
+    if I.measureReady t then
+      ((I.measureCell (.owned t) m).map fun c => c.facts (measuresOf I.inv t) (constCapacityOf t) y).getD []
+    else []
   | _, _, _ => []
 
 def measureLink : MT → String → MeasureLink
   | .owned t, m =>
-    match I.measureCell (.owned t) m with
-    | some .lenExact | some .headBounded =>
-      if (measuresOf I.inv t).contains .capExact then .capacity else .none
-    | some .pageCount => .pages
-    | _ => .none
+    if I.measureReady t then
+      match I.measureCell (.owned t) m with
+      | some .lenExact | some .headBounded =>
+        if (measuresOf I.inv t).contains .capExact then .capacity else .none
+      | some .pageCount => .pages
+      | _ => .none
+    else .none
   | _, _ => .none
 
 /-- Where a value keeps a measure. -/
@@ -543,7 +557,9 @@ def relSetting : RelSetting where
   element := I.element
   slotsPath ty := if ty.isRun then [] else [Layout.slots]
   slot := I.slot
-  hasMeasure ty m := (I.measureCell ty m).isSome
+  hasMeasure
+    | .owned t, m => (I.measureCell (.owned t) m).isSome && I.measureReady t
+    | _, _ => false
   measure ty m w := (I.measureNat ty m w).map Int.ofNat
   History := ValidityDigest
   refValid := ValidityDigest.valid

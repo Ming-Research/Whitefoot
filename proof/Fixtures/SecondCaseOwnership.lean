@@ -1,10 +1,10 @@
+import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.SecondCaseOwnership
 import Whitefoot.SecondCaseProof.Acceptance
 import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.SharesReached
 import Whitefoot.OwnProofs.CountedRuns
-import Whitefoot.OwnProofs.WholeRuns
-import Fixtures.SecondCaseAnswers
+import Fixtures.SecondCaseJoint
 import Fixtures.SecondCaseRealizes
 import Fixtures.CountedRows
 import Fixtures.LoweringWalks
@@ -25,23 +25,29 @@ theorem final_state {m : M} (reach : Reaches secondCaseLowered inputs start m)
     (final : Final secondCaseLowered inputs m) :
     m.ended = some [(.owned (exitStatusValue 0))] ∧ m.endedByHost = false ∧ ¬ Race m.trace := by
   obtain ⟨w, hw⟩ := reaches_iff_path.mp reach
-  have h := walk_final walked hw final
-  simp only [leaf, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
-  exact ⟨h.1.2, h.2, SecondCaseWalk.rootOnly h.1.1.2⟩
+  have h := walk_final enumerated hw final
+  simp only [lastMoment, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
+  exact ⟨h.2.1, h.2.2, raceFree enumerated reach⟩
 
 theorem ends : ∃ m, Reaches secondCaseLowered inputs start m ∧ Final secondCaseLowered inputs m ∧
-    m.ended = some [(.owned (exitStatusValue 0))] ∧ m.endedByHost = false := by
-  obtain ⟨m, reach, final⟩ := walk_ends walked (.refl _)
-  have h := final_state reach final
-  exact ⟨m, reach, final, h.1, h.2.1⟩
+    m.ended = some [(.owned (exitStatusValue 0))] ∧ m.endedByHost = false :=
+  endsNormally enumerated
 
-private theorem clean {m : M} (reach : Reaches secondCaseLowered inputs start m) : ¬ Race m.trace := by
-  intro race
-  obtain ⟨last, steps, final⟩ := walk_ends walked reach
-  obtain ⟨_, hx⟩ := reaches_iff_path.mp reach
-  obtain ⟨_, hy⟩ := reaches_iff_path.mp steps
-  have h := (final_state (reaches_iff_path.mpr ⟨_, Confluence.Path.append hx hy⟩) final).2.2
-  exact h (race_of_prefix race (prefix_of_reaches reach steps))
+theorem realization (env : Env) :
+    RealizesProgram secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } valuation :=
+  realizationOfRows (enumerated.passed env).toQuietRun (runningRows enumerated env)
+
+private theorem machineFacts {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m) :
+    MachineFacts secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } m :=
+  facts (enumerated.passed env).toQuietRun (runningRows enumerated env) reach
+
+private abbrev lowered (env : Env) := secondCaseRealized secondCaseLowered env { node := some } valuation
+
+/-- No group is launched, and each frame is read in its own activation. -/
+private theorem noMembers (env : Env) : (lowered env).MemberFree :=
+  Realized.memberFree_of_walk (R := lowered env)
+    (node := nodeB) (carry := nextMoment) (leaf := lastMoment) (n := 128) (a := firstMoment)
+    enumerated (fun _ h => (quiet_of (Bool.and_eq_true_iff.mp h).1).free) fun _ _ _ _ _ _ => rfl
 
 /-- Every indexed selection has contents, each live binding has a value,
 and every valid reference names existing places. -/
@@ -61,20 +67,13 @@ theorem ownership (holes : NoHoleObserved)
       (secondCaseRealized secondCaseLowered env { node := some } valuation).analysis f.point.1 = some an →
       staticValid an f.point.2 r = true →
       ∀ q ∈ heldTargets m.store (.binding f.act r), m.store.placeExists q = true) := by
-  have reach := live_empty run.1 run.2.1
-  have record := walk_reaches walked reach
-  simp only [node, Bool.and_eq_true] at record
-  exact secondCaseOwnership Lowered Pt secondCaseLowered env { node := some } valuation secondCaseAccepted
-    holes live refs provesHoldsOfCover (realizes env) (covered env) (sound env) (agrees env)
-    m s st f f.point.1 f.point.2 run.1 (noneTaken run.1 run.2.1) (fun _ passed _ => facts passed) record.1.1.1.2 (clean reach) run rfl
+  have quiet := ((enumerated.passed env).open_ m run.1 run.2.1).2
+  exact secondCase_owns holes live refs
+    ⟨RunPremises.of_realizes (realization env) (fun u _ => answered enumerated env u) run.1
+      ((noMembers env).noneTaken run.1) quiet.record
+      (raceFree enumerated run.1) rfl (fun _ reach _ => machineFacts reach), ⟨s, run⟩, rfl⟩
 
 /-! ## The call of `fill`, entered before anything is known of its row -/
-
-private abbrev lowered (env : Env) := secondCaseRealized secondCaseLowered env { node := some } valuation
-
-/-- No group is launched, and each frame is read in its own activation. -/
-private theorem noMembers (env : Env) : (lowered env).MemberFree :=
-  Realized.memberFree_of_walk (R := lowered env) walked free fun _ _ _ _ _ _ => rfl
 
 private def callsHere (m : M) : Bool :=
   match m.strand? [] with
@@ -124,19 +123,19 @@ private theorem callStep : stepAt secondCaseLowered {} atCall (.strand []) = som
 
 private theorem reachedAt {m : M} (reach : Reaches secondCaseLowered {} start m) : (lowered {}).run.Reached m :=
   SeqRun.ReachedWith.of_all
-    (Realized.run_realizesOn (noMembers {}) ((realizes {}).mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)))
+    (Realized.run_realizesOn (noMembers {}) ((realization {}).mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)))
     (Realized.run_at.mpr reach) rfl fun u first _ =>
-      ⟨Realized.run_machineFacts (noMembers {}) (Realized.run_at.mp first) (facts (Realized.run_at.mp first)),
-        Realized.run_provesHoldsAt (noMembers {}) (answers {} u)⟩
+      ⟨Realized.run_machineFacts (noMembers {}) (Realized.run_at.mp first) (machineFacts (Realized.run_at.mp first)),
+        Realized.run_provesHoldsAt (noMembers {}) (answered enumerated {} u)⟩
 
 private theorem callReached : Reaches secondCaseLowered {} start atCall := runTo_reaches callsHere 16 start
 
-private theorem parts : (lowered {}).run.Static ∧ (∀ m, (lowered {}).run.RealizesAt m) ∧
+private theorem realizationParts : (lowered {}).run.Static ∧ (∀ m, (lowered {}).run.RealizesAt m) ∧
     ∀ m src n, (lowered {}).run.Carries m src n :=
-  (SeqRun.realization_iff (R := (lowered {}).run) (Realized.run_at.mpr (.refl _))).mp (Realized.run_realizes (noMembers {}) (realizes {}))
+  (SeqRun.realization_iff (R := (lowered {}).run) (Realized.run_at.mpr (.refl _))).mp (Realized.run_realizes (noMembers {}) (realization {}))
 
 private theorem arrivedAt {m : M} (reach : Reaches secondCaseLowered {} start m) : (lowered {}).run.Arrived m :=
-  .of_past parts.1 (Realized.run_at.mpr reach) rfl (fun u _ => parts.2.1 u) fun u src v _ => parts.2.2 u src v
+  .of_past realizationParts.1 (Realized.run_at.mpr reach) rfl (fun u _ => realizationParts.2.1 u) fun u src v _ => realizationParts.2.2 u src v
 
 /-- Of a frame put at a function's entry the edge gives a first node, and no
 row. -/
@@ -150,8 +149,8 @@ example : (lowered {}).run.AgreedRun entered ∧ (lowered {}).run.AllShare enter
       (lowered {}).run.FrameAgreesAt entered st.frames f [] [] := by
   have source := reachedAt callReached
   have run := agreedRun_step returnAgrees (lowered {}).run _ _ _ source
-    ⟨parts.2.2 _ _ _, arrivedAt (callReached.tail (s := .strand []) callStep), entries _,
-      statements_live {} _ (callReached.tail (s := .strand []) callStep)⟩
+    ⟨realizationParts.2.2 _ _ _, arrivedAt (callReached.tail (s := .strand []) callStep), entries _,
+      statements_live (enumerated.passed {}).toQuietRun _ (callReached.tail (s := .strand []) callStep)⟩
     (allAgree_of_agreeing returnAgrees _ _ source) callStep
   exact ⟨run, run.share, fun _ _ _ _ running stack =>
     (OpenStates.running_agrees run (Realized.run_running.mpr running) stack).1⟩
@@ -162,11 +161,11 @@ The two functions leave scopes that hold words and booleans. The lowering
 carries for each release the walk of its type under the fixtures' cells, and
 what is owed is the walk under the program's own. -/
 
-private def plainRelease : Loc T × T → Bool
+private def plainRelease : Loc String × String → Bool
   | (.path ⟨.binding _, []⟩, t) => t == "u64" || t == "bool"
   | _ => false
 
-private theorem plainRelease_at {e : Loc T × T} (h : plainRelease e = true) :
+private theorem plainRelease_at {e : Loc String × String} (h : plainRelease e = true) :
     ∃ x t, e = (.path ⟨.binding x, []⟩, t) ∧ (t = "u64" ∨ t = "bool") := by
   unfold plainRelease at h
   split at h
@@ -174,7 +173,7 @@ private theorem plainRelease_at {e : Loc T × T} (h : plainRelease e = true) :
     exact ⟨x, t, rfl, by simpa using h⟩
   · cases h
 
-private theorem walks_same {t : T} (word : t = "u64" ∨ t = "bool") :
+private theorem walks_same {t : String} (word : t = "u64" ∨ t = "bool") :
     releaseWalk cells t = releaseWalk secondCaseCells t := by
   rcases word with rfl | rfl
   · exact (walk_bare (tc := cells) (by decide +kernel) (by decide +kernel) (by decide +kernel)).trans
@@ -182,7 +181,7 @@ private theorem walks_same {t : T} (word : t = "u64" ∨ t = "bool") :
   · exact (walk_bare (tc := cells) (by decide +kernel) (by decide +kernel) (by decide +kernel)).trans
       (walk_bare (tc := secondCaseCells) (by decide +kernel) (by decide +kernel) (by decide +kernel)).symm
 
-private theorem walksOf_at {act : ActId} : ∀ (low : List (Loc T × T)), low.all plainRelease = true →
+private theorem walksOf_at {act : ActId} : ∀ (low : List (Loc String × String)), low.all plainRelease = true →
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), (walksOf act low)[k]? = some (q, w) →
       ∃ l t, low[k]? = some (l, t) ∧ w = releaseWalk secondCaseCells t
   | [], _, _, _, _, found => by simp [walksOf] at found
@@ -207,7 +206,7 @@ private def exitNodes : List Pt := [(1, 3), (1, 4), (1, 5), (1, 6), (2, 4), (2, 
 
 private def exitNode (p : Pt) : Bool := decide (p ∈ exitNodes)
 
-private def releasesAgree (low high : List (Loc T × T)) : Bool := decide (low = high) && low.all plainRelease
+private def releasesAgree (low high : List (Loc String × String)) : Bool := decide (low = high) && low.all plainRelease
 
 /-- The lowering's releases of a node are chapter 7's, of words and booleans. -/
 private def exitAgrees (fn j : Nat) : Bool :=
@@ -269,11 +268,11 @@ through its loop, out of its scopes and back to `main`, and the same through
 the exits of `main` among them, are not tested, since no arrival up to there
 reads them. -/
 
-private def standsAt (p : Pt) (m : M) : Bool := ((m.strand? []).bind (·.frames.head?)).any (·.point == p)
+private def frameAt (p : Pt) (m : M) : Bool := ((m.strand? []).bind (·.frames.head?)).any (·.point == p)
 
-private def afterFill : M := runTo (standsAt (0, 2)) 128 entered
-private def inTotal : M := runTo (standsAt (2, 0)) 128 afterFill
-private def afterTotal : M := runTo (standsAt (0, 3)) 128 inTotal
+private def afterFill : M := runTo (frameAt (0, 2)) 128 entered
+private def inTotal : M := runTo (frameAt (2, 0)) 128 afterFill
+private def afterTotal : M := runTo (frameAt (0, 3)) 128 inTotal
 
 private def lastTaken : Nat := lit% afterTotal.taken
 
@@ -310,7 +309,7 @@ private theorem evidenceAt {u : M} (reach : Reaches secondCaseLowered {} start u
   have source := reachedAt reach
   refine evidence_of_exits (walks := exitNode) (look := lookUp) lookUp_eq source
     (allAgree_of_agreeing returnAgrees _ _ source) exitWalks fun s st f run => ?_
-  have tested := walk_reaches rowsWalked (live_empty reach run.2.1)
+  have tested := walk_reaches rowsWalked (((enumerated.passed {}).open_ u reach run.2.1).1)
   exact runningAll_at ((Bool.or_eq_true_iff.mp tested).resolve_left fun late =>
     Nat.not_le_of_lt less (Nat.le_of_ble_eq_true late)) run
 
@@ -331,12 +330,12 @@ private theorem arrivals : ∀ (n : Nat) (m : M), Reaches secondCaseLowered {} s
   | n + 1, m, reach, less, early => by
     rcases reach.last with eq | ⟨w, src, first, step⟩
     · rw [eq]
-      exact SeqRun.Arrival.initial (R := (lowered {}).run) parts.1.toEntryChecks parts.1.cells
+      exact SeqRun.Arrival.initial (R := (lowered {}).run) realizationParts.1.toEntryChecks realizationParts.1.cells
         (Realized.run_at.mpr (.refl _))
     · have lt : w.taken < m.taken := StrandSteps.taken_lt first step
       have before := arrivals n w first (Nat.lt_of_lt_of_le lt (Nat.le_of_lt_succ less))
         (Nat.le_trans (Nat.le_of_lt lt) early)
-      exact before.step (pastOf early) (arrivedAt reach) (parts.2.2 w src m) (entries m) step
+      exact before.step (pastOf early) (arrivedAt reach) (realizationParts.2.2 w src m) (entries m) step
 
 /-- What an arrival says of the frames and the handles. -/
 private abbrev Known (m : M) : Prop :=
@@ -359,9 +358,9 @@ private theorem known {m : M} (reach : Reaches secondCaseLowered {} start m) (ok
 `total` is entered, and where it has returned its sum. -/
 example : Known entered ∧ Known afterFill ∧ Known inTotal ∧ Known afterTotal := by
   have first : Reaches secondCaseLowered {} start entered := callReached.tail (s := .strand []) callStep
-  have second := first.trans (runTo_reaches (standsAt (0, 2)) 128 entered)
-  have third := second.trans (runTo_reaches (standsAt (2, 0)) 128 afterFill)
+  have second := first.trans (runTo_reaches (frameAt (0, 2)) 128 entered)
+  have third := second.trans (runTo_reaches (frameAt (2, 0)) 128 afterFill)
   exact ⟨known first stops.1.1, known second stops.2.1.1, known third stops.2.2.1.1,
-    known (third.trans (runTo_reaches (standsAt (0, 3)) 128 inTotal)) stops.2.2.2.1⟩
+    known (third.trans (runTo_reaches (frameAt (0, 3)) 128 inTotal)) stops.2.2.2.1⟩
 
 end SecondCaseRuns.LoweredWalk

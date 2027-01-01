@@ -608,7 +608,7 @@ theorem keepsNames_joinBase (laws : StateLaws σ) {j : String} {fork : State σ}
     List.mem_of_getElem? (JoinStages.mem_liveInputs mem)
   have wf' : ∀ t ∈ inputs, Extend.WF t := fun t mem => Extend.wellFormed_iff.1 (wf t mem)
   have grown := Extend.base_extends (Bounds.formed_of laws formed) (Extend.inputs_of laws formed wf') wf'
-    (member from_) from_ (member live) live
+    from_ (member live) live
   refine ⟨fun _ node => has_of_sub grown.1 node, fun y known => ?_⟩
   have agree : ∀ t ∈ inputs, ∀ p ∈ t.aliases, s.has p.1 = false ∧ ∀ z, s.aliases.lookup p.1 = some z → z = p.2 := by
     intro t mem p other

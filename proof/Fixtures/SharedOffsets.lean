@@ -1,5 +1,6 @@
 import Fixtures.DerivedSites
 import Whitefoot.SiteLaunches
+import Whitefoot.LaunchObservations
 
 /-! # Offsets that are one value have one number
 
@@ -92,6 +93,25 @@ def paired (c : SiteCode) : Bool :=
 #guard readBy (codeOf "lo") 1 == some [some 2, some 5, some 1]
 #guard paired (codeOf "lo")
 
+-- Check the actual numbers, including the computed read of lo + 1.
+-- Replacing a common endpoint, dropping it, or pairing private binders
+-- must fail on the very same two observations.
+def jointReads : Option Bool := do
+  let c := codeOf "lo"
+  let p ← element c
+  let left ← readBy c 0
+  let right ← readBy c 1
+  let pairedAt ← same c
+  let (xs, ys) := LaunchFrame.numbers (memberReads c.base.params c.base.source) p p
+  let some (some n) := xs[0]? | return false
+  let some o := p.offsets[0]? | return false
+  return o.isRead && ys[0]? == some (some n) &&
+    xs[2]? == some none && ys[2]? == some none &&
+    agree pairedAt left right && !agree pairedAt left (right.set 0 (some 3)) &&
+    !agree pairedAt left (right.set 0 none) && !agree (pairedAt.set 2 (some 2)) left right
+
+#guard jointReads == some true
+
 -- A start that is each iteration's own is paired with none.
 #guard same (codeOf "i") == some [none, some 1, none]
 #guard readBy (codeOf "i") 0 == some [some 1, some 5, some 0]
@@ -160,7 +180,7 @@ def innerReads (c : SiteCode) (y : StrandId) (p : SitePlace) (flow : Option RefF
     match stepBy c env.solo m y with
     | none => here
     | some u => here ++ innerReads c y p flow n u
-        (L.stepIn (fun pt => if pt.fn == p.fn then flow else flowOf params c.base.source pt) m (.strand y) u)
+        (L.stepIn c (fun pt => if pt.fn == p.fn then flow else flowOf params c.base.source pt) m (.strand y) u)
 
 def savedReads : Option (List (List (Option Nat))) := do
   let src := localLoop "c"
@@ -171,7 +191,7 @@ def savedReads : Option (List (List (Option Nat))) := do
   let p ← element c
   guard (p.offsets.take 2 |>.all (fun o => p.localOffset o && !o.isRead))
   guard (c.same p p == [none, none, some 2])
-  let L := ({} : Ledger).step params src m (.strand []) start
+  let L := ({} : Ledger).step c m (.strand []) start
   return innerReads c y p (flowOf params src f.point) 60 start L
 
 #guard savedReads == some [[some 0, some 4, some 0], [some 1, some 5, some 0]]
@@ -189,7 +209,7 @@ def firstReads : Option (List (List (Option Nat))) := do
   let (y, _) ← start.members.find? fun x => x.2.taken && x.2.index == 1
   let p ← ((c.launchView f.point).member 1).accesses.findSome? fun a =>
     a.place.filter fun p => p.offsets.any fun o => p.localOffset o && !o.isRead
-  let L := ({} : Ledger).step params src m (.strand []) start
+  let L := ({} : Ledger).step c m (.strand []) start
   return innerReads c y p (flowOf params src f.point) 60 start L
 
 #eval show IO Unit from do

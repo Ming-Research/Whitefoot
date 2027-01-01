@@ -1,8 +1,9 @@
 module
 
-public import Whitefoot.ConcurrencyProof.AtomicInside
 public import Whitefoot.DescribeProof.Forms.AtomicPhases
 public import Whitefoot.DescribeProof.Others.Nesting
+public import Whitefoot.ConcurrencyProof.ControlEntries
+public import Whitefoot.ConcurrencyProof.OwedRows
 
 /-!
 # The rows while an atomic statement is open

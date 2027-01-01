@@ -6,6 +6,7 @@ public import Whitefoot.OwnProofs.RowOwners
 public import Whitefoot.OwnProofs.RowWrites
 public import Whitefoot.OwnProofs.RowOperands
 public import Whitefoot.OwnProofs.RowOuterEntry
+public import Whitefoot.OwnProofs.ArgumentWords
 
 /-!
 # The values a row's accesses find (part L4, block D, part 4c)

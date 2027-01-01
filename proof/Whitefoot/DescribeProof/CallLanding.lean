@@ -176,12 +176,14 @@ def Landing.Dests (act : ActId) (pos : SPos) (s : Tree) : Landing → List Place
   | .updated _ _ _, ds => ∃ q, ds = [q]
   | .held slots _, ds => ds = slots.map (Place.binding act)
 
-/-- What a control that enters a function says of its call's result: it lands
+/-- What a body or host control says of its call's result: it lands
 as the statement's form has it, including a supplied function's packed result. -/
 def RowLands (prm : RowParams) (src : Source) (f : SourceFn) (act : ActId) (pos : SPos) (s : Tree) :
     Control SourcePt → Prop
   | .call _ _ dests resume =>
     ∃ l, Landed prm src f pos s l ∧ l.Dests act pos s dests ∧ l.next.map (pointOf f.name) = some resume
+  | .host _ _ _ dest _ resume =>
+    ∃ l, Landed prm src f pos s l ∧ l.Dests act pos s [dest] ∧ l.next.map (pointOf f.name) = some resume
   | _ => True
 
 section Row
@@ -234,6 +236,7 @@ theorem lands_enterTarget {l : Landing} (landed : Landed prm src f pos s l) {t :
       repeat' first
         | exact .outside _
         | exact .finish _ True.intro
+        | exact .finish _ ⟨l, landed, at_, next⟩
         | split
 
 theorem lands_targetRow {l : Landing} (landed : Landed prm src f pos s l) {t : CallTarget}

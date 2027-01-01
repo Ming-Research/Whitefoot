@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.Numeric
-public import Whitefoot.TypeCells
 
 /-!
 # Where a window keeps its measures and slots (TYPE-12, WIN-1)

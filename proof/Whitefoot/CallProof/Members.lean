@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.CallProof.Launches
+public import Whitefoot.CallProof.Touches
 
 /-!
 # Two members of a taken run leave each other's storage [PAR-1, EFF-5]

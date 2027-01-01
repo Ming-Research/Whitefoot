@@ -20,9 +20,9 @@
 //! are disjoint where some position separates every pair of paths, refuted
 //! where some pair surely meets at every position, and open otherwise. Two
 //! members' accesses are judged with the facts each member has at its own
-//! access as well, its branch conditions among them. A certificate's
-//! obligation for a pair is proved, too, where those facts are contradictory
-//! together: no two iterations make both accesses [DER-1]. A loop whose
+//! access as well, its branch conditions among them. Contradictory facts
+//! separate even identical places, since the two accesses cannot both
+//! occur [DER-1]. A loop whose
 //! certificate holds needs no judgment of its pairs [PAR-3]. Two
 //! iterations' values are named once per iteration, so a value of the loop
 //! is never the same in both. Nor is a value of a loop inside one of two
@@ -34,29 +34,34 @@ use std::collections::{HashMap, HashSet};
 use super::super::derive::instances::Ceiling;
 use super::super::derive::{self, Outcome};
 use super::super::meeting::Answers;
+use super::super::state::accesses::Accessed;
 use super::super::state::compare::{Answer, FormedUnder, position, stored};
+use super::super::state::facts::Fact;
 use super::super::state::loops::{CountedLoop, Iterations};
 use super::super::state::sides::{Pages, Side, Through};
 use super::super::state::values::{Condition, Step, ValueId};
 use super::super::state::{Point, State, StateFailure};
-use super::super::state::accesses::Accessed;
-use super::super::state::facts::Fact;
 use super::accumulate::{Met, Summaries, Tags, accumulating};
 use super::alone::Found;
 use super::layers::Layers;
 use super::members::Tree;
 use super::{
-    AccessSite, Cell, Disposition, Exclusion, LoopPermission, Overlapping, PairPermission, Permissions, Program, Read, Resting, Verdict,
+    AccessSite, Cell, Disposition, Exclusion, LoopPermission, Overlapping, PairPermission,
+    Permissions, Program, Read, Resting, Verdict,
 };
-use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrPlaceId, IrRegionId, IrRootId, IrStep};
 use crate::NodePath;
+use crate::ir::{
+    IrAnalysisInstruction, IrBlockId, IrInstruction, IrPlaceId, IrRegionId, IrRootId, IrStep,
+};
 use crate::semantic::overlap::SharedWrite;
 use crate::semantic::place_graph::{self, Judge, PlaceGraph, PlaceId, Position};
 
 /// The permissions of the function of `program` that `read` is of.
 ///
-/// What excludes a member and which accesses surely meet is found first, in a
-/// state no source has added to. What is left is judged over the state of the fact
+/// What excludes a member is found first, in a state no source has added to,
+/// and with it two adjacent statements that surely meet at accesses both made
+/// in the block the first begins in. What is left, the accesses of every
+/// counted loop's iterations included, is judged over the state of the fact
 /// sources, each member alone (`layers`); where that state fails, none of it
 /// is granted.
 pub(crate) fn permissions(
@@ -77,9 +82,9 @@ pub(crate) fn permissions(
                 first.0, second.0
             )));
         };
-        let mut excluded = [first, second]
-            .into_iter()
-            .find_map(|region| tree.exclusion(program, function, tree.statement(region), &[region], None));
+        let mut excluded = [first, second].into_iter().find_map(|region| {
+            tree.exclusion(program, function, tree.statement(region), &[region], None)
+        });
         for region in [first, second] {
             if excluded.is_none() && ends_handles(program, &mut state, tree.statement(region))? {
                 excluded = Some(Exclusion::SharedHandle);
@@ -88,8 +93,15 @@ pub(crate) fn permissions(
         let settled = match excluded {
             Some(exclusion) => Some(Verdict::Excluded(exclusion)),
             // A member with nothing to do is apart from any other.
-            None if tree.begins(first).is_none() || tree.begins(second).is_none() => Some(Verdict::Granted),
-            None => refuted(statements(&tree, &mut state, (first, second), Facts::BeforeFirst)?),
+            None if tree.begins(first).is_none() || tree.begins(second).is_none() => {
+                Some(Verdict::Granted)
+            }
+            None => refuted(statements(
+                &tree,
+                &mut state,
+                (first, second),
+                Facts::BeforeFirst,
+            )?),
         };
         layers.pair((first, second), settled.is_none());
         permissions.pairs.push(PairPermission {
@@ -100,17 +112,21 @@ pub(crate) fn permissions(
     }
     for (region, id) in tree.counted_loops() {
         let Some(node) = tree.node(region) else {
-            return Err(StateFailure(format!("the counted loop of region {} has no node", region.0)));
+            return Err(StateFailure(format!(
+                "the counted loop of region {} has no node",
+                region.0
+            )));
         };
-        let Some((verdict, written)) = iterations(&tree, &mut state, region, summaries, Decide::Surely)? else {
+        let Some(written) = outside(&tree, &mut state, region, summaries)? else {
             continue;
         };
         let points = tree.iteration(region);
-        let excluded = match tree.exclusion(program, function, &points, tree.body(region), Some(id)) {
+        let excluded = match tree.exclusion(program, function, &points, tree.body(region), Some(id))
+        {
             Some(exclusion) => Some(exclusion),
             None => ends_handles(program, &mut state, &points)?.then_some(Exclusion::SharedHandle),
         };
-        let settled = excluded.map(Verdict::Excluded).or_else(|| refuted(verdict));
+        let settled = excluded.map(Verdict::Excluded);
         layers.counted((region, id), settled.is_none());
         permissions.loops.push(LoopPermission {
             node,
@@ -126,14 +142,16 @@ pub(crate) fn permissions(
     Ok(permissions)
 }
 
-/// The verdict where some pair of accesses surely meets, which no fact of a
-/// member undoes.
+/// The verdict of two adjacent statements where some pair of accesses surely
+/// meets, which no fact of a member undoes.
 fn refuted(verdict: Verdict) -> Option<Verdict> {
     matches!(&verdict, Verdict::NotGranted(overlapping) if overlapping.disposition == Disposition::Refuted).then_some(verdict)
 }
 
 fn unjudged() -> Verdict {
-    Verdict::Rests(Resting::Unjudged("the walk of the function did not reach it".into()))
+    Verdict::Rests(Resting::Unjudged(
+        "the walk of the function did not reach it".into(),
+    ))
 }
 
 /// What the iterations of a loop write that is not each one's own.
@@ -148,32 +166,107 @@ pub(super) struct Written {
     pub(super) entered: Vec<NodePath>,
 }
 
-/// The accesses of two iterations of the counted loop of `region`, each with
-/// what its own iteration has at it, and what the iterations write outside
-/// themselves; none where no path reaches its test.
-pub(super) fn iterations(
+/// One iteration of a counted loop, which stands for any two.
+struct Iteration {
+    counted: CountedLoop,
+    points: Vec<Point>,
+    /// Its accesses.
+    member: Vec<Met>,
+    /// The roots it creates.
+    own: HashSet<IrRootId>,
+    /// Its accumulating accesses.
+    tags: Tags,
+}
+
+/// An iteration of the counted loop of `region`; none where no path reaches
+/// the loop's test.
+fn iteration(
     tree: &Tree<'_>,
     state: &mut State<'_>,
     region: IrRegionId,
     summaries: &mut Summaries<'_, '_>,
-    decide: Decide<'_>,
-) -> Result<Option<(Verdict, Written)>, StateFailure> {
+) -> Result<Option<Iteration>, StateFailure> {
     let Iterations::Counted(counted) = state.counted_loop(region)? else {
         return Ok(None);
     };
     let points = tree.iteration(region);
     let member = mets(state, &points)?;
     let own = iteration_roots(state, &points);
-    let tags = accumulating(state, tree.uses(), &[(points.as_slice(), member.as_slice(), &own)], Some(summaries))?;
-    let written = Written {
+    let tags = accumulating(
+        state,
+        tree.uses(),
+        &[(points.as_slice(), member.as_slice(), &own)],
+        Some(summaries),
+    )?;
+    Ok(Some(Iteration {
+        counted,
+        points,
+        member,
+        own,
+        tags,
+    }))
+}
+
+/// What the iterations of the counted loop of `region` write outside
+/// themselves; none where no path reaches its test.
+fn outside(
+    tree: &Tree<'_>,
+    state: &mut State<'_>,
+    region: IrRegionId,
+    summaries: &mut Summaries<'_, '_>,
+) -> Result<Option<Written>, StateFailure> {
+    let Some(Iteration {
+        points,
+        member,
+        own,
+        tags,
+        ..
+    }) = iteration(tree, state, region, summaries)?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(Written {
         cells: cells(tree, &member, &own, &tags),
         shared: accumulating_writes(tree, &member, &own, &tags),
-        outlives: member.iter().any(|met| met.access.kind.writes() && !within(met, &own)),
-        entered: entries_formed(state, &points, &own).into_iter().map(|(at, ..)| tree.origin(at)).collect(),
+        outlives: member
+            .iter()
+            .any(|met| met.access.kind.writes() && !within(met, &own)),
+        entered: entries_formed(state, &points, &own)
+            .into_iter()
+            .map(|(at, ..)| tree.origin(at))
+            .collect(),
+    }))
+}
+
+/// The accesses of two iterations of the counted loop of `region`, each with
+/// what its own iteration has at it; none where no path reaches its test.
+pub(super) fn iterations(
+    tree: &Tree<'_>,
+    state: &mut State<'_>,
+    region: IrRegionId,
+    summaries: &mut Summaries<'_, '_>,
+) -> Result<Option<Verdict>, StateFailure> {
+    let Some(Iteration {
+        counted,
+        member,
+        own,
+        tags,
+        ..
+    }) = iteration(tree, state, region, summaries)?
+    else {
+        return Ok(None);
     };
     let members = Members::Iterations(&counted);
-    let judged = pairs(state, tree, counted.entry, members, &own, (&member, &member), (&tags, decide))?;
-    Ok(Some((judged.verdict, written)))
+    let judged = pairs(
+        state,
+        tree,
+        counted.entry,
+        members,
+        &own,
+        (&member, &member),
+        (&tags, Decide::Standard),
+    )?;
+    Ok(Some(judged.verdict))
 }
 
 /// The writes that accumulate a cell two iterations of the counted loop of
@@ -184,25 +277,42 @@ pub(super) fn shared(
     region: IrRegionId,
     summaries: &mut Summaries<'_, '_>,
 ) -> Result<Vec<SharedWrite>, StateFailure> {
-    let Iterations::Counted(counted) = state.counted_loop(region)? else {
+    let Some(Iteration {
+        counted,
+        member,
+        own,
+        tags,
+        ..
+    }) = iteration(tree, state, region, summaries)?
+    else {
         return Ok(Vec::new());
     };
-    let points = tree.iteration(region);
-    let member = mets(state, &points)?;
-    let own = iteration_roots(state, &points);
-    let tags = accumulating(state, tree.uses(), &[(points.as_slice(), member.as_slice(), &own)], Some(summaries))?;
-    shared_cells(state, tree, &counted, &own, &member, (&tags, Decide::Standard))
+    shared_cells(
+        state,
+        tree,
+        &counted,
+        &own,
+        &member,
+        (&tags, Decide::Standard),
+    )
 }
 
 /// Each reference that may be written through which the instructions at
 /// `points` form to entries of a map, with its place and how many of its steps
 /// lead to the map; none of a map whose binding, one of `own`, they declare.
-fn entries_formed(state: &State<'_>, points: &[Point], own: &HashSet<IrRootId>) -> Vec<(Point, IrPlaceId, usize)> {
+fn entries_formed(
+    state: &State<'_>,
+    points: &[Point],
+    own: &HashSet<IrRootId>,
+) -> Vec<(Point, IrPlaceId, usize)> {
     let form = state.form();
     let mut formed = Vec::new();
     for point in points {
-        let IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, writable: Some(true), .. }) =
-            &form.blocks[point.block.index()].instructions[point.index]
+        let IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
+            place,
+            writable: Some(true),
+            ..
+        }) = &form.blocks[point.block.index()].instructions[point.index]
         else {
             continue;
         };
@@ -224,14 +334,21 @@ fn entries_formed(state: &State<'_>, points: &[Point], own: &HashSet<IrRootId>) 
 pub(super) fn formed(tree: &Tree<'_>, state: &State<'_>, region: IrRegionId) -> Vec<NodePath> {
     let points = tree.iteration(region);
     let own = iteration_roots(state, &points);
-    entries_formed(state, &points, &own).into_iter().map(|(at, ..)| tree.origin(at)).collect()
+    entries_formed(state, &points, &own)
+        .into_iter()
+        .map(|(at, ..)| tree.origin(at))
+        .collect()
 }
 
 /// The references an iteration of the counted loop of `region` forms to
 /// entries of a map that another iteration may access or form one in too: the
 /// permission compares what is read and written, and lowering may move every
 /// entry of a map to select one to write.
-pub(super) fn entered(tree: &Tree<'_>, state: &mut State<'_>, region: IrRegionId) -> Result<Vec<NodePath>, StateFailure> {
+pub(super) fn entered(
+    tree: &Tree<'_>,
+    state: &mut State<'_>,
+    region: IrRegionId,
+) -> Result<Vec<NodePath>, StateFailure> {
     let Iterations::Counted(counted) = state.counted_loop(region)? else {
         return Ok(Vec::new());
     };
@@ -245,7 +362,13 @@ pub(super) fn entered(tree: &Tree<'_>, state: &mut State<'_>, region: IrRegionId
         return Ok(Vec::new());
     }
     let member = mets(state, &points)?;
-    let mut pairing = Pairing::new(state, counted.entry, Members::Iterations(&counted), &own, Decide::Standard);
+    let mut pairing = Pairing::new(
+        state,
+        counted.entry,
+        Members::Iterations(&counted),
+        &own,
+        Decide::Standard,
+    );
     let mut entered = Vec::new();
     for (at, map) in &maps {
         let shared = match map {
@@ -257,22 +380,28 @@ pub(super) fn entered(tree: &Tree<'_>, state: &mut State<'_>, region: IrRegionId
                     shared = shared
                         || match beside {
                             None => true,
-                            Some(beside) => pairing.sides_meet((*at, map), (*other, beside.node, beside.pages.clone()))?,
+                            Some(beside) => pairing.sides_meet(
+                                (*at, map),
+                                (*other, beside.node, beside.pages.clone()),
+                            )?,
                         };
                 }
                 for met in &member {
                     shared = shared
                         || match met.access.place {
-                            Accessed::Unresolved { .. } => {
-                                roots.iter().any(|root| !own.contains(root) && met.access.place.may_reach(*root))
-                            }
-                            Accessed::Places { node, .. } => match stored(pairing.state.places_mut(), node) {
-                                None => false,
-                                Some(node) => {
-                                    let pages = pairing.pages(node, map.node, met.access.through)?;
-                                    pairing.sides_meet((*at, map), (met.point, node, pages))?
+                            Accessed::Unresolved { .. } => roots.iter().any(|root| {
+                                !own.contains(root) && met.access.place.may_reach(*root)
+                            }),
+                            Accessed::Places { node, .. } => {
+                                match stored(pairing.state.places_mut(), node) {
+                                    None => false,
+                                    Some(node) => {
+                                        let pages =
+                                            pairing.pages(node, map.node, met.access.through)?;
+                                        pairing.sides_meet((*at, map), (met.point, node, pages))?
+                                    }
                                 }
-                            },
+                            }
                         };
                 }
                 shared
@@ -333,13 +462,18 @@ pub(super) fn disjoint(
         return Ok(false);
     };
     let loops = loops_inside(state, [first, second]);
-    let members = Members::Statements { loops: &loops, facts: Facts::AtEach };
+    let members = Members::Statements {
+        loops: &loops,
+        facts: Facts::AtEach,
+    };
     let own = HashSet::new();
     let mut pairing = Pairing::new(state, at, members, &own, Decide::Standard);
     let points = [one.0, other.0];
     pairing.reached = points.map(|point| (0, point)).to_vec();
     let pages = [one.1.pages.clone(), other.1.pages.clone()];
-    Ok(pairing.compared((one.1.node, other.1.node), points, pages, false)?.is_none())
+    Ok(pairing
+        .compared((one.1.node, other.1.node), points, pages, false)?
+        .is_none())
 }
 
 /// The header of each loop inside one of two statements.
@@ -354,9 +488,10 @@ fn loops_inside(state: &State<'_>, statements: [IrRegionId; 2]) -> Vec<IrBlockId
 /// Whether every place of the access is of a root the member creates.
 fn within(met: &Met, own: &HashSet<IrRootId>) -> bool {
     match &met.access.place {
-        Accessed::Places { roots, .. } | Accessed::Unresolved { within: Some(roots) } => {
-            roots.iter().all(|root| own.contains(root))
-        }
+        Accessed::Places { roots, .. }
+        | Accessed::Unresolved {
+            within: Some(roots),
+        } => roots.iter().all(|root| own.contains(root)),
         Accessed::Unresolved { within: None } => false,
     }
 }
@@ -372,7 +507,10 @@ pub(super) fn statements(
     (first, second): (IrRegionId, IrRegionId),
     facts: Facts,
 ) -> Result<Verdict, StateFailure> {
-    let (first_points, second_points) = (tree.statement(first).to_vec(), tree.statement(second).to_vec());
+    let (first_points, second_points) = (
+        tree.statement(first).to_vec(),
+        tree.statement(second).to_vec(),
+    );
     let members = [mets(state, &first_points)?, mets(state, &second_points)?];
     // Every access is an instruction's, so a first member with none has no
     // pair to judge; otherwise the pairs are judged before its first one.
@@ -392,12 +530,24 @@ pub(super) fn statements(
         None,
     )?;
     let loops = loops_inside(state, [first, second]);
-    let pair = Members::Statements { loops: &loops, facts };
+    let pair = Members::Statements {
+        loops: &loops,
+        facts,
+    };
     let decide = match facts {
         Facts::BeforeFirst => Decide::Surely,
         Facts::AtEach => Decide::Standard,
     };
-    Ok(pairs(state, tree, at, pair, &HashSet::new(), (&members[0], &members[1]), (&tags, decide))?.verdict)
+    Ok(pairs(
+        state,
+        tree,
+        at,
+        pair,
+        &HashSet::new(),
+        (&members[0], &members[1]),
+        (&tags, decide),
+    )?
+    .verdict)
 }
 
 /// Each access of each instruction at `points`, in order.
@@ -441,7 +591,10 @@ fn ends_handles(
             continue;
         }
         let instruction = &form.blocks[met.point.block.index()].instructions[met.point.index];
-        if matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Rebind { .. })) {
+        if matches!(
+            instruction,
+            IrInstruction::Analysis(IrAnalysisInstruction::Rebind { .. })
+        ) {
             continue;
         }
         let holds = match &met.access.place {
@@ -450,11 +603,15 @@ fn ends_handles(
                 IrInstruction::Analysis(IrAnalysisInstruction::Take { place, .. }) => {
                     of_root(form.analysis.places[place.index()].base)
                 }
-                _ => state.accessed_type(*node)?.is_none_or(|ty| program.holds_handle(ty)),
+                _ => state
+                    .accessed_type(*node)?
+                    .is_none_or(|ty| program.holds_handle(ty)),
             },
-            Accessed::Unresolved { within: Some(within) } => {
-                within.iter().any(|root| !own.contains(root) && of_root(*root))
-            }
+            Accessed::Unresolved {
+                within: Some(within),
+            } => within
+                .iter()
+                .any(|root| !own.contains(root) && of_root(*root)),
             Accessed::Unresolved { within: None } => true,
         };
         if holds {
@@ -472,11 +629,17 @@ pub(super) fn iteration_roots(state: &State<'_>, points: &[Point]) -> HashSet<Ir
     for point in points {
         match &form.blocks[point.block.index()].instructions[point.index] {
             IrInstruction::Analysis(IrAnalysisInstruction::Write {
-                place, declares: true, ..
+                place,
+                declares: true,
+                ..
             }) => {
                 roots.insert(form.analysis.places[place.index()].base);
             }
-            IrInstruction::Analysis(IrAnalysisInstruction::Rebind { root, declares: true, .. }) => {
+            IrInstruction::Analysis(IrAnalysisInstruction::Rebind {
+                root,
+                declares: true,
+                ..
+            }) => {
                 roots.insert(*root);
             }
             _ => {}
@@ -489,7 +652,10 @@ pub(super) fn iteration_roots(state: &State<'_>, points: &[Point]) -> HashSet<Ir
 #[derive(Clone, Copy)]
 pub(super) enum Members<'a> {
     /// Two statements, with the header of each loop inside one of them.
-    Statements { loops: &'a [IrBlockId], facts: Facts },
+    Statements {
+        loops: &'a [IrBlockId],
+        facts: Facts,
+    },
     /// Two iterations of a counted loop.
     Iterations(&'a CountedLoop),
 }
@@ -545,8 +711,10 @@ pub(super) enum Decide<'a> {
     /// By the one derivation with the facts of the steps of a separation
     /// certificate holding as well [PRF-1].
     WithSteps(&'a [Fact]),
-    /// By the one derivation over the facts connected to the condition, which
-    /// says only whether it holds: a pair it does not refute is left open.
+    /// For two adjacent statements before either is judged alone: by the one
+    /// derivation over the facts before the first that are connected to the
+    /// condition, which says only whether it holds. A pair it does not refute
+    /// is left to the judgment of the members alone.
     Surely,
     /// By the basis alone [DER-3]: a pair it does not decide is left open.
     Basis,
@@ -582,6 +750,15 @@ pub(super) fn pairs(
     for (position, one) in first.iter().enumerate() {
         for other in others(members, second, position) {
             if !one.access.kind.writes() && !other.access.kind.writes() {
+                continue;
+            }
+            // Of two statements judged before either is sourced, only the
+            // accesses in the block the first begins in are both surely
+            // made. A branch condition may separate any other two, even at
+            // identical places.
+            if matches!(decide, Decide::Surely)
+                && (one.point.block != at.block || other.point.block != at.block)
+            {
                 continue;
             }
             if accumulate_one_cell(tags, one, other) {
@@ -623,7 +800,10 @@ fn others<'m>(members: Members<'_>, second: &'m [Met], position: usize) -> &'m [
 /// Whether two accesses are a pair of accumulating accesses of one cell, if
 /// they are not disjoint [PAR-4].
 fn accumulate_one_cell(tags: &Tags, one: &Met, other: &Met) -> bool {
-    match (tags.get(&(one.point, one.index)), tags.get(&(other.point, other.index))) {
+    match (
+        tags.get(&(one.point, one.index)),
+        tags.get(&(other.point, other.index)),
+    ) {
         (Some(left), Some(right)) => left == right,
         _ => false,
     }
@@ -659,40 +839,41 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
         }
     }
 
-    /// How two accesses stand: `None` where they are disjoint, or, of a
-    /// certificate's two iterations, where no two make both [PAR-3, DER-1].
+    /// How two accesses stand: `None` where they are disjoint, or where the
+    /// two members cannot make both [PAR-1, DER-1].
     fn disposition(&mut self, one: &Met, other: &Met) -> Result<Option<Disposition>, StateFailure> {
         self.reached = match self.members {
             Members::Iterations(_) => vec![(1, one.point), (2, other.point)],
-            Members::Statements { facts: Facts::AtEach, .. } => vec![(0, one.point), (0, other.point)],
-            Members::Statements { facts: Facts::BeforeFirst, .. } => Vec::new(),
+            Members::Statements {
+                facts: Facts::AtEach,
+                ..
+            } => vec![(0, one.point), (0, other.point)],
+            Members::Statements {
+                facts: Facts::BeforeFirst,
+                ..
+            } => Vec::new(),
         };
-        self.met = false;
-        let Some(disposition) = self.of_places(one, other)? else {
-            return Ok(None);
-        };
-        if self.met {
-            return Ok(Some(disposition));
-        }
-        let (together, ceiling) = self.together()?;
-        Ok(together.then(|| ceiling.map_or(disposition, Disposition::OverCeiling)))
+        self.of_places(one, other)
     }
 
-    /// Whether some two iterations may make the accesses at `reached`, by the
-    /// facts both hold there, asked once of two points and for a certificate
-    /// alone; and the ceiling those facts exceed.
+    /// Whether both accesses can occur, asked once per pair of points
+    /// when no position has already tested the facts together.
     fn together(&mut self) -> Result<(bool, Option<Ceiling>), StateFailure> {
-        let (Members::Iterations(counted), Decide::WithSteps(_) | Decide::Basis) = (self.members, self.decide) else {
-            return Ok((true, None));
+        let counted = match self.members {
+            Members::Iterations(counted) => Some(counted),
+            Members::Statements { .. } => None,
         };
         if let Some(together) = self.together.get(&self.reached) {
             return Ok(*together);
         }
         let steps = match self.decide {
             Decide::WithSteps(steps) => Some(steps),
-            _ => None,
+            Decide::Standard => Some(&[][..]),
+            Decide::Basis => None,
+            Decide::Surely => return Ok((true, None)),
         };
-        let (never, ceiling) = derive::never_together(self.state, counted, &self.reached, steps)?;
+        let (never, ceiling) =
+            derive::never_together(self.state, self.at, counted, &self.reached, steps)?;
         let together = (!never, ceiling);
         self.together.insert(self.reached.clone(), together);
         Ok(together)
@@ -701,18 +882,25 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
     /// How the places of two accesses stand: `None` where they are disjoint.
     fn of_places(&mut self, one: &Met, other: &Met) -> Result<Option<Disposition>, StateFailure> {
         let (left, right) = match (&one.access.place, &other.access.place) {
-            (Accessed::Places { node: left, .. }, Accessed::Places { node: right, .. }) => (*left, *right),
+            (Accessed::Places { node: left, .. }, Accessed::Places { node: right, .. }) => {
+                (*left, *right)
+            }
             (left, right) => {
                 let within = |place: &Accessed| match place {
                     Accessed::Places { roots, .. } => Some(roots.clone()),
                     Accessed::Unresolved { within } => within.clone(),
                 };
                 let shared = match (within(left), within(right)) {
-                    (Some(left), Some(right)) => Some(left.into_iter().filter(|root| right.contains(root)).collect::<Vec<_>>()),
+                    (Some(left), Some(right)) => Some(
+                        left.into_iter()
+                            .filter(|root| right.contains(root))
+                            .collect::<Vec<_>>(),
+                    ),
                     (Some(roots), None) | (None, Some(roots)) => Some(roots),
                     (None, None) => None,
                 };
-                let apart = shared.is_some_and(|roots| roots.iter().all(|root| self.own.contains(root)));
+                let apart =
+                    shared.is_some_and(|roots| roots.iter().all(|root| self.own.contains(root)));
                 return Ok((!apart).then_some(Disposition::Open));
             }
         };
@@ -734,9 +922,20 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
 
     /// Whether the storage `map` names at its point in one iteration may be, or
     /// hold or lie in, what the other names at its own.
-    fn sides_meet(&mut self, (at, map): (Point, &Side), (other, node, pages): (Point, PlaceId, Pages)) -> Result<bool, StateFailure> {
+    fn sides_meet(
+        &mut self,
+        (at, map): (Point, &Side),
+        (other, node, pages): (Point, PlaceId, Pages),
+    ) -> Result<bool, StateFailure> {
         self.reached = vec![(1, at), (2, other)];
-        Ok(self.compared((map.node, node), [at, other], [map.pages.clone(), pages], false)?.is_some())
+        Ok(self
+            .compared(
+                (map.node, node),
+                [at, other],
+                [map.pages.clone(), pages],
+                false,
+            )?
+            .is_some())
     }
 
     /// How two places stand, each named at its point by an instruction whose
@@ -748,6 +947,7 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
         pages: [Pages; 2],
         either_order: bool,
     ) -> Result<Option<Disposition>, StateFailure> {
+        self.met = false;
         self.ceiling = None;
         let walked = &mut Walked {
             pairing: self,
@@ -756,9 +956,17 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
             either_order,
         };
         let stands = place_graph::stands(walked, left, right)?;
-        Ok(if !stands.overlap {
-            None
-        } else if stands.surely {
+        if !stands.overlap {
+            return Ok(None);
+        }
+        if !self.met {
+            match self.together()? {
+                (false, _) => return Ok(None),
+                (true, Some(ceiling)) => return Ok(Some(Disposition::OverCeiling(ceiling))),
+                (true, None) => {}
+            }
+        }
+        Ok(if stands.surely {
             Some(Disposition::Refuted)
         } else if let (true, Some(ceiling)) = (stands.over, self.ceiling) {
             Some(Disposition::OverCeiling(ceiling))
@@ -769,7 +977,12 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
 
     /// What the pages of the access of `node` through `through` were formed
     /// under, where a window part of `other` may lie beside one.
-    fn pages(&mut self, node: PlaceId, other: PlaceId, through: Through) -> Result<Pages, StateFailure> {
+    fn pages(
+        &mut self,
+        node: PlaceId,
+        other: PlaceId,
+        through: Through,
+    ) -> Result<Pages, StateFailure> {
         let places = self.state.places();
         let meets = |node, step: fn(&Step) -> bool| {
             places
@@ -777,7 +990,9 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
                 .into_iter()
                 .any(|node| places.last(node).is_some_and(|(_, last)| step(&last)))
         };
-        if meets(node, |step| matches!(step, Step::Page(_))) && meets(other, |step| matches!(step, Step::Part { .. })) {
+        if meets(node, |step| matches!(step, Step::Page(_)))
+            && meets(other, |step| matches!(step, Step::Part { .. }))
+        {
             self.state.pages(through)
         } else {
             Ok(Pages::default())
@@ -797,7 +1012,11 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
         match self.members {
             Members::Iterations(counted) => {
                 let seen = self.seen.entry(None).or_default();
-                varying.extend(left.into_iter().chain(right).filter(|value| state.varies(counted, *value, seen)));
+                varying.extend(
+                    left.into_iter()
+                        .chain(right)
+                        .filter(|value| state.varies(counted, *value, seen)),
+                );
             }
             Members::Statements { loops, .. } => {
                 for header in loops {
@@ -822,13 +1041,25 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
     /// What `condition` comes to where its first operand group is of the
     /// left step if `left_first`, the left places being the first member's;
     /// `either_order` where the left places may as well be the second's.
-    fn answer(&mut self, condition: Condition, left_first: bool, either_order: bool) -> Result<Answer, StateFailure> {
+    fn answer(
+        &mut self,
+        condition: Condition,
+        left_first: bool,
+        either_order: bool,
+    ) -> Result<Answer, StateFailure> {
         if matches!(self.members, Members::Statements { .. }) {
             return self.decided(condition, (0, 0));
         }
-        let (first, second) = if left_first { ((1, 2), (2, 1)) } else { ((2, 1), (1, 2)) };
+        let (first, second) = if left_first {
+            ((1, 2), (2, 1))
+        } else {
+            ((2, 1), (1, 2))
+        };
         let answer = self.decided(condition.clone(), first)?;
-        if either_order && answer != Answer::Fails && self.decided(condition, second)? == Answer::Fails {
+        if either_order
+            && answer != Answer::Fails
+            && self.decided(condition, second)? == Answer::Fails
+        {
             return Ok(Answer::Fails);
         }
         Ok(answer)
@@ -853,9 +1084,14 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
         let (answer, ceiling) = answers.get((condition, copies), reached, |(posed, reached)| {
             Ok(match *decide {
                 Decide::Standard => Some(derive::meeting(state, *at, counted, reached, posed)?.0),
-                Decide::Surely => derive::surely_meeting(state, *at, counted, reached, posed)?.then_some(Outcome::Refuted),
-                Decide::WithSteps(steps) => Some(derive::meeting_with(state, *at, counted, reached, steps, posed)?.0),
-                Decide::Basis => derive::meeting_basis(state, *at, counted, reached, posed)?.then_some(Outcome::Proved),
+                Decide::Surely => {
+                    derive::surely_meeting(state, *at, posed)?.then_some(Outcome::Refuted)
+                }
+                Decide::WithSteps(steps) => {
+                    Some(derive::meeting_with(state, *at, counted, reached, steps, posed)?.0)
+                }
+                Decide::Basis => derive::meeting_basis(state, *at, counted, reached, posed)?
+                    .then_some(Outcome::Proved),
             })
         })?;
         self.exceeded(ceiling);
@@ -905,7 +1141,11 @@ impl Judge for Walked<'_, '_, '_, '_> {
 
     /// A window part begins at the length its window has where its access is
     /// made [WIN-2].
-    fn at(&mut self, (left, one): (PlaceId, Step), (right, other): (PlaceId, Step)) -> Result<Position, StateFailure> {
+    fn at(
+        &mut self,
+        (left, one): (PlaceId, Step),
+        (right, other): (PlaceId, Step),
+    ) -> Result<Position, StateFailure> {
         let state = &mut *self.pairing.state;
         let above = [left, right].map(|node| state.places().last(node).map(|(above, _)| above));
         let one = state.part_at(one, above, self.points[0])?;
@@ -916,26 +1156,40 @@ impl Judge for Walked<'_, '_, '_, '_> {
 
 impl Walked<'_, '_, '_, '_> {
     /// How two steps at one position stand, each the last of its node.
-    fn steps(&mut self, steps: [Step; 2], nodes: [Option<PlaceId>; 2]) -> Result<Position, StateFailure> {
+    fn steps(
+        &mut self,
+        steps: [Step; 2],
+        nodes: [Option<PlaceId>; 2],
+    ) -> Result<Position, StateFailure> {
         let Self {
             pairing,
             pages,
             either_order,
             ..
         } = self;
-        let formed = [0, 1].map(|side: usize| nodes[side].and_then(|node| pages[side].formed(node)));
+        let formed =
+            [0, 1].map(|side: usize| nodes[side].and_then(|node| pages[side].formed(node)));
         let varying = pairing.varying(steps, formed);
-        position(steps[0], steps[1], formed, &|value| !varying.contains(&value), |condition, left_first| {
-            // A problem at one point names a value once, so it does not
-            // decide a condition on a value that is another in each
-            // statement.
-            if matches!(pairing.members, Members::Statements { .. })
-                && condition.operands().iter().any(|value| varying.contains(value))
-            {
-                return Ok(Answer::Open);
-            }
-            pairing.answer(condition, left_first, *either_order)
-        })
+        position(
+            steps[0],
+            steps[1],
+            formed,
+            &|value| !varying.contains(&value),
+            |condition, left_first| {
+                // A problem at one point names a value once, so it does not
+                // decide a condition on a value that is another in each
+                // statement.
+                if matches!(pairing.members, Members::Statements { .. })
+                    && condition
+                        .operands()
+                        .iter()
+                        .any(|value| varying.contains(value))
+                {
+                    return Ok(Answer::Open);
+                }
+                pairing.answer(condition, left_first, *either_order)
+            },
+        )
     }
 }
 
@@ -948,10 +1202,18 @@ fn written(tree: &Tree<'_>, met: &Met) -> SharedWrite {
 }
 
 /// Every write of `member` that accumulates a cell it does not create.
-fn accumulating_writes(tree: &Tree<'_>, member: &[Met], own: &HashSet<IrRootId>, tags: &Tags) -> Vec<SharedWrite> {
+fn accumulating_writes(
+    tree: &Tree<'_>,
+    member: &[Met],
+    own: &HashSet<IrRootId>,
+    tags: &Tags,
+) -> Vec<SharedWrite> {
     let mut writes = Vec::new();
     for met in member {
-        if met.access.kind.writes() && !within(met, own) && tags.contains_key(&(met.point, met.index)) {
+        if met.access.kind.writes()
+            && !within(met, own)
+            && tags.contains_key(&(met.point, met.index))
+        {
             let write = written(tree, met);
             if !writes.contains(&write) {
                 writes.push(write);

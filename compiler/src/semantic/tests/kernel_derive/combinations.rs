@@ -27,8 +27,17 @@ pub(super) fn with_values(run: impl Fn(&mut State<'_>, Point, ValueId, ValueId))
     );
 }
 
-pub(super) fn judged(state: &mut State<'_>, point: Point, facts: &[Relation<ValueId>], goal: &Relation<ValueId>) -> Judgment {
-    let facts = facts.iter().cloned().map(Fact::Relation).collect::<Vec<_>>();
+pub(super) fn judged(
+    state: &mut State<'_>,
+    point: Point,
+    facts: &[Relation<ValueId>],
+    goal: &Relation<ValueId>,
+) -> Judgment {
+    let facts = facts
+        .iter()
+        .cloned()
+        .map(Fact::Relation)
+        .collect::<Vec<_>>();
     judge_with(state, point, &facts, goal, Shortcuts::Off).expect("judged")
 }
 
@@ -39,7 +48,9 @@ pub(super) fn within(value: ValueId, bound: i128) -> Relation<ValueId> {
 
 /// Comparisons told apart by their bounds, none decided by a fact.
 fn sides(x: ValueId, y: ValueId, count: usize) -> Vec<Relation<ValueId>> {
-    (0..count).map(|at| within(if at % 2 == 0 { x } else { y }, 10 + at as i128)).collect()
+    (0..count)
+        .map(|at| within(if at % 2 == 0 { x } else { y }, 10 + at as i128))
+        .collect()
 }
 
 /// The exclusive or of `sides`, associated to the left or to the right.
@@ -86,7 +97,11 @@ fn calls_over_groups(groups: usize) -> (usize, usize) {
         let same = judged(state, point, std::slice::from_ref(&all), &all);
         assert_eq!(same.outcome, Outcome::Proved, "{groups} groups");
         let more = judged(state, point, &[all], &group(groups));
-        assert!(matches!(more.outcome, Outcome::Open { .. }), "{groups} groups: {:?}", more.outcome);
+        assert!(
+            matches!(more.outcome, Outcome::Open { .. }),
+            "{groups} groups: {:?}",
+            more.outcome
+        );
         found.set((same.work.theory.calls, more.work.theory.calls));
     });
     found.get()
@@ -107,8 +122,14 @@ fn the_basis_reads_a_combination_as_one_truth_value_and_by_its_members() {
         let whole = Relation::And(vec![either(11), last.clone()]);
         let odd = |bound| Relation::xor(within(x, 10), within(y, bound));
         let mut decided = |facts: &[Relation<ValueId>], asked: &Relation<ValueId>| {
-            let facts = facts.iter().cloned().map(Fact::Relation).collect::<Vec<_>>();
-            basis_with(state, point, &facts, Some(asked)).expect("a basis").0
+            let facts = facts
+                .iter()
+                .cloned()
+                .map(Fact::Relation)
+                .collect::<Vec<_>>();
+            basis_with(state, point, &facts, Some(asked))
+                .expect("a basis")
+                .0
         };
         assert!(decided(std::slice::from_ref(&whole), &whole));
         assert!(decided(&[odd(11)], &odd(11)));
@@ -118,7 +139,10 @@ fn the_basis_reads_a_combination_as_one_truth_value_and_by_its_members() {
         assert!(!decided(&members[..1], &whole));
         let sides = [within(x, 10), Relation::Not(Box::new(within(y, 11)))];
         assert!(!decided(&sides, &odd(11)));
-        assert_eq!(judged(state, point, &sides, &odd(11)).outcome, Outcome::Proved);
+        assert_eq!(
+            judged(state, point, &sides, &odd(11)).outcome,
+            Outcome::Proved
+        );
     });
 }
 
@@ -132,16 +156,29 @@ fn an_exclusive_or_is_one_value_in_every_association() {
             let sides = sides(x, y, count);
             for (from, to) in [(true, false), (false, true)] {
                 let same = judged(state, point, &[odd(&sides, from)], &odd(&sides, to));
-                assert_eq!((&same.outcome, same.work.trials), (&Outcome::Proved, 0), "{count} sides");
-                let [denied, other] = [from, to].map(|left| Relation::Not(Box::new(odd(&sides, left))));
+                assert_eq!(
+                    (&same.outcome, same.work.trials),
+                    (&Outcome::Proved, 0),
+                    "{count} sides"
+                );
+                let [denied, other] =
+                    [from, to].map(|left| Relation::Not(Box::new(odd(&sides, left))));
                 let even = judged(state, point, &[denied], &other);
-                assert_eq!((&even.outcome, even.work.trials), (&Outcome::Proved, 0), "{count} sides, denied");
+                assert_eq!(
+                    (&even.outcome, even.work.trials),
+                    (&Outcome::Proved, 0),
+                    "{count} sides, denied"
+                );
             }
         }
         for count in [3, 4, 6] {
             let sides = sides(x, y, count);
             let short = judged(state, point, &[odd(&sides, true)], &odd(&sides[1..], false));
-            assert!(matches!(short.outcome, Outcome::Open { .. }), "{count} sides: {:?}", short.outcome);
+            assert!(
+                matches!(short.outcome, Outcome::Open { .. }),
+                "{count} sides: {:?}",
+                short.outcome
+            );
         }
     });
 }
@@ -153,22 +190,42 @@ fn an_exclusive_or_is_one_value_in_every_association() {
 fn a_parity_agrees_with_every_truth_of_the_sides() {
     with_values(|state, point, x, y| {
         // x and y are at most 100; a side holds where its value is at most 50.
-        let leaf = [within(x, 50), within(y, 50), Relation::Not(Box::new(within(x, 50)))];
+        let leaf = [
+            within(x, 50),
+            within(y, 50),
+            Relation::Not(Box::new(within(x, 50))),
+        ];
         for picks in 0..81_usize {
-            let picked = (0..4).map(|at| picks / 3_usize.pow(at) % 3).collect::<Vec<_>>();
+            let picked = (0..4)
+                .map(|at| picks / 3_usize.pow(at) % 3)
+                .collect::<Vec<_>>();
             for count in 2..=4 {
-                let sides = picked[..count].iter().map(|at| leaf[*at].clone()).collect::<Vec<_>>();
+                let sides = picked[..count]
+                    .iter()
+                    .map(|at| leaf[*at].clone())
+                    .collect::<Vec<_>>();
                 for truths in 0..4 {
                     let holds = [truths & 1 == 1, truths & 2 == 2, truths & 1 == 0];
                     let at = |value: ValueId, low: bool| {
-                        compare(&Sum::term(value), Written::Equal, &constant(if low { 50 } else { 51 }))
+                        compare(
+                            &Sum::term(value),
+                            Written::Equal,
+                            &constant(if low { 50 } else { 51 }),
+                        )
                     };
                     let facts = [at(x, holds[0]), at(y, holds[1])];
                     let expected = picked[..count].iter().filter(|at| holds[**at]).count() % 2 == 1;
                     for left in [true, false] {
                         let found = judged(state, point, &facts, &odd(&sides, left)).outcome;
-                        let outcome = if expected { Outcome::Proved } else { Outcome::Refuted };
-                        assert_eq!(found, outcome, "{picked:?} of {count} at {holds:?}, left {left}");
+                        let outcome = if expected {
+                            Outcome::Proved
+                        } else {
+                            Outcome::Refuted
+                        };
+                        assert_eq!(
+                            found, outcome,
+                            "{picked:?} of {count} at {holds:?}, left {left}"
+                        );
                     }
                 }
             }
@@ -187,8 +244,14 @@ fn an_association_of_a_disjunction_changes_no_work() {
         let [a, b, c, d] = [0, 1, 2, 3].map(|at| sides[at].clone());
         let ways = [
             or(vec![a.clone(), b.clone(), c.clone(), d.clone()]),
-            or(vec![or(vec![or(vec![a.clone(), b.clone()]), c.clone()]), d.clone()]),
-            or(vec![a.clone(), or(vec![b.clone(), or(vec![c.clone(), d.clone()])])]),
+            or(vec![
+                or(vec![or(vec![a.clone(), b.clone()]), c.clone()]),
+                d.clone(),
+            ]),
+            or(vec![
+                a.clone(),
+                or(vec![b.clone(), or(vec![c.clone(), d.clone()])]),
+            ]),
         ];
         // The greatest bound of each value is the weakest of its sides.
         let goal = or(vec![within(x, 12), within(y, 13)]);
@@ -198,7 +261,10 @@ fn an_association_of_a_disjunction_changes_no_work() {
             judged.work
         });
         assert!(found.iter().all(|work| *work == found[0]), "{found:?}");
-        let nested = Relation::And(vec![or(vec![odd(&sides[..2], true), odd(&sides[2..], true)]), or(vec![a, b])]);
+        let nested = Relation::And(vec![
+            or(vec![odd(&sides[..2], true), odd(&sides[2..], true)]),
+            or(vec![a, b]),
+        ]);
         let passed = judged(state, point, std::slice::from_ref(&nested), &nested);
         assert_eq!((passed.outcome, passed.work.trials), (Outcome::Proved, 0));
     });
@@ -215,13 +281,21 @@ fn a_conditional_fact_is_tried_both_ways() {
             fact: Box::new(Fact::Relation(fact)),
         };
         let low = within(x, 50);
-        let both = [when(low.clone(), within(y, 60)), when(Relation::Not(Box::new(low)), within(y, 70))];
+        let both = [
+            when(low.clone(), within(y, 60)),
+            when(Relation::Not(Box::new(low)), within(y, 70)),
+        ];
         let outcome = |state: &mut State<'_>, facts: &[Fact], bound: i128| {
-            judge_with(state, point, facts, &within(y, bound), Shortcuts::Off).expect("judged").outcome
+            judge_with(state, point, facts, &within(y, bound), Shortcuts::Off)
+                .expect("judged")
+                .outcome
         };
         assert_eq!(outcome(state, &both, 70), Outcome::Proved);
         assert!(matches!(outcome(state, &both, 69), Outcome::Open { .. }));
-        assert!(matches!(outcome(state, &both[..1], 70), Outcome::Open { .. }));
+        assert!(matches!(
+            outcome(state, &both[..1], 70),
+            Outcome::Open { .. }
+        ));
     });
 }
 
@@ -251,11 +325,22 @@ fn an_owed_instance_is_refuted_with_its_premises() {
                 roots: Vec::new(),
                 values: values.clone(),
             };
-            let judged = decide_goal_in(state, point, None, &[], Posed::Instance(&owed), Shortcuts::Off).expect("judged");
+            let judged = decide_goal_in(
+                state,
+                point,
+                None,
+                &[],
+                Posed::Instance(&owed),
+                Shortcuts::Off,
+            )
+            .expect("judged");
             let outcome = judged.expect("a judgment").outcome;
             match expected {
                 Some(expected) => assert_eq!(outcome, expected, "at most {most}"),
-                None => assert!(matches!(outcome, Outcome::Open { .. }), "at most {most}: {outcome:?}"),
+                None => assert!(
+                    matches!(outcome, Outcome::Open { .. }),
+                    "at most {most}: {outcome:?}"
+                ),
             }
         }
     });
@@ -276,7 +361,11 @@ fn weighed(most: i128) -> RangeClause<Read> {
         binders: vec![(number(0).linear(), number(1 << 64).linear()); 2],
         endpoints: Vec::new(),
         path_reads: Vec::new(),
-        guards: vec![compare(&number(1), Written::LessEqual, &Sum::term(bound(0)))],
+        guards: vec![compare(
+            &number(1),
+            Written::LessEqual,
+            &Sum::term(bound(0)),
+        )],
         conclusions: vec![compare(&weighed, Written::LessEqual, &number(most))],
         written: Arc::default(),
         guard_reads: Vec::new(),
@@ -304,50 +393,84 @@ fn each_problem_of_a_goal_counts_its_own_truth_values() {
         // The outcome under `ceiling` with `x + y` bounded by `sum`, the
         // facts and the goal over `x <= 20` and `y <= 20`.
         let outcome = |ceiling: usize, sum: (Written, i128), posed: &PosedOver| {
-            let mut state = kept.state().expect("the state forms").tried(ceiling, Trial::default());
+            let mut state = kept
+                .state()
+                .expect("the state forms")
+                .tried(ceiling, Trial::default());
             let mut found = None;
-            each_invariant_of(&kept, &records, &mut state, |_, state, point, invariant, goal| {
-                if invariant != "close" {
-                    return;
-                }
-                let values = values_of(goal);
-                let [x, y] = values.as_slice() else {
-                    panic!("x and y: {values:?}");
-                };
-                let mut both = Sum::term(*x);
-                both.add_term(*y, &Num::ONE);
-                let (more, goal) = posed([within(*x, 20), within(*y, 20)]);
-                let mut facts = vec![Fact::Relation(compare(&both, sum.0, &constant(sum.1)))];
-                facts.extend(more.into_iter().map(Fact::Relation));
-                if ranged {
-                    facts.push(Fact::Instance(Instance {
-                        clause: weighed(1000),
-                        at: point,
-                        roots: Vec::new(),
-                        values: values.clone(),
-                    }));
-                }
-                found = Some(judge_with(state, point, &facts, &goal, Shortcuts::Off).expect("judged").outcome);
-            });
+            each_invariant_of(
+                &kept,
+                &records,
+                &mut state,
+                |_, state, point, invariant, goal| {
+                    if invariant != "close" {
+                        return;
+                    }
+                    let values = values_of(goal);
+                    let [x, y] = values.as_slice() else {
+                        panic!("x and y: {values:?}");
+                    };
+                    let mut both = Sum::term(*x);
+                    both.add_term(*y, &Num::ONE);
+                    let (more, goal) = posed([within(*x, 20), within(*y, 20)]);
+                    let mut facts = vec![Fact::Relation(compare(&both, sum.0, &constant(sum.1)))];
+                    facts.extend(more.into_iter().map(Fact::Relation));
+                    if ranged {
+                        facts.push(Fact::Instance(Instance {
+                            clause: weighed(1000),
+                            at: point,
+                            roots: Vec::new(),
+                            values: values.clone(),
+                        }));
+                    }
+                    found = Some(
+                        judge_with(state, point, &facts, &goal, Shortcuts::Off)
+                            .expect("judged")
+                            .outcome,
+                    );
+                },
+            );
             found.expect("the goal is judged")
         };
         let over = Outcome::OverCeiling(Ceiling::Atoms);
         let apart = |[p, q]: [Relation<ValueId>; 2]| (vec![not(p), not(q)], Relation::False);
-        let neither = |[p, q]: [Relation<ValueId>; 2]| (vec![not(p.clone()), not(q.clone())], Relation::Or(vec![p, q]));
+        let neither = |[p, q]: [Relation<ValueId>; 2]| {
+            (
+                vec![not(p.clone()), not(q.clone())],
+                Relation::Or(vec![p, q]),
+            )
+        };
         let either = |sides: [Relation<ValueId>; 2]| (Vec::new(), Relation::Or(sides.to_vec()));
         let both = |sides: [Relation<ValueId>; 2]| (Vec::new(), Relation::And(sides.to_vec()));
         let (low, high) = ((Written::LessEqual, 40), (Written::GreaterEqual, 42));
 
-        let atoms = (1..ATOMS).find(|ceiling| outcome(*ceiling, high, &apart) != over).expect("a ceiling");
+        let atoms = (1..ATOMS)
+            .find(|ceiling| outcome(*ceiling, high, &apart) != over)
+            .expect("a ceiling");
         assert!(atoms > 1, "ranged {ranged}: a smaller ceiling is passed");
-        assert_eq!(outcome(atoms, low, &either), Outcome::Proved, "ranged {ranged}");
+        assert_eq!(
+            outcome(atoms, low, &either),
+            Outcome::Proved,
+            "ranged {ranged}"
+        );
         assert_eq!(outcome(atoms - 1, low, &either), over, "ranged {ranged}");
 
         let open = outcome(atoms, high, &neither);
-        assert!(matches!(open, Outcome::Open { .. }), "ranged {ranged}: {open:?}");
-        assert_eq!(outcome(atoms + 1, high, &neither), Outcome::Refuted, "ranged {ranged}");
+        assert!(
+            matches!(open, Outcome::Open { .. }),
+            "ranged {ranged}: {open:?}"
+        );
+        assert_eq!(
+            outcome(atoms + 1, high, &neither),
+            Outcome::Refuted,
+            "ranged {ranged}"
+        );
         assert_eq!(outcome(atoms, high, &both), over, "ranged {ranged}");
-        assert_eq!(outcome(atoms + 1, high, &both), Outcome::Refuted, "ranged {ranged}");
+        assert_eq!(
+            outcome(atoms + 1, high, &both),
+            Outcome::Refuted,
+            "ranged {ranged}"
+        );
     }
 }
 

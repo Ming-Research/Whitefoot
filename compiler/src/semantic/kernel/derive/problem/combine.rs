@@ -47,7 +47,12 @@ pub(super) fn alike(left: &Lin, right: &Lin, same: bool) -> Literal {
 /// A disequality's two sides, and any other literal itself.
 pub(in super::super) fn ways_of(literal: &Literal) -> Vec<Vec<Literal>> {
     match literal.rel {
-        Rel::Ne => literal.complement().negation().into_iter().map(|side| vec![side]).collect(),
+        Rel::Ne => literal
+            .complement()
+            .negation()
+            .into_iter()
+            .map(|side| vec![side])
+            .collect(),
         _ => vec![vec![literal.clone()]],
     }
 }
@@ -56,7 +61,10 @@ impl Former<'_, '_> {
     /// `ways`, several of them as the one way that the truth value of their
     /// disjunction is `True`: each is a member, and a conjunction the
     /// negation of the disjunction of its literals' negations.
-    pub(crate) fn one_way(&mut self, ways: Vec<Vec<Literal>>) -> Result<Vec<Vec<Literal>>, StateFailure> {
+    pub(crate) fn one_way(
+        &mut self,
+        ways: Vec<Vec<Literal>>,
+    ) -> Result<Vec<Vec<Literal>>, StateFailure> {
         if ways.len() < 2 {
             return Ok(ways);
         }
@@ -65,7 +73,10 @@ impl Former<'_, '_> {
             members.push(match way.as_slice() {
                 [only] => only.clone(),
                 _ => {
-                    let failing = way.iter().map(|literal| self.of_truth(literal.complement())).collect();
+                    let failing = way
+                        .iter()
+                        .map(|literal| self.of_truth(literal.complement()))
+                        .collect();
                     is(&Lin::atom(self.any(failing)?), false)
                 }
             });
@@ -77,7 +88,11 @@ impl Former<'_, '_> {
 
     /// The literals whose conjunction is `relation`, or its negation where
     /// not `positive`: a disjunction's is that its truth value is `True`.
-    pub(crate) fn literals(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Literal>, StateFailure> {
+    pub(crate) fn literals(
+        &mut self,
+        relation: &Relation<ValueId>,
+        positive: bool,
+    ) -> Result<Vec<Literal>, StateFailure> {
         let (relation, positive) = signed(relation, positive);
         if is_all(relation, positive) {
             let mut members = Vec::new();
@@ -103,8 +118,12 @@ impl Former<'_, '_> {
     ) -> Result<bool, StateFailure> {
         let (relation, positive) = signed(relation, positive);
         match relation {
-            Relation::True | Relation::False => return Ok((matches!(relation, Relation::True) == positive) == all),
-            Relation::And(parts) | Relation::Or(parts) if (matches!(relation, Relation::And(_)) == positive) == all => {
+            Relation::True | Relation::False => {
+                return Ok((matches!(relation, Relation::True) == positive) == all);
+            }
+            Relation::And(parts) | Relation::Or(parts)
+                if (matches!(relation, Relation::And(_)) == positive) == all =>
+            {
                 for part in parts {
                     if !self.members(part, positive, all, members)? {
                         return Ok(false);
@@ -128,10 +147,16 @@ impl Former<'_, '_> {
 
     /// The one literal that is `relation`, or its negation where not
     /// `positive`: a combination's is what its truth value holds.
-    pub(crate) fn member(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Literal, StateFailure> {
+    pub(crate) fn member(
+        &mut self,
+        relation: &Relation<ValueId>,
+        positive: bool,
+    ) -> Result<Literal, StateFailure> {
         let (relation, positive) = signed(relation, positive);
         Ok(match relation {
-            Relation::True | Relation::False => constant(matches!(relation, Relation::True) == positive),
+            Relation::True | Relation::False => {
+                constant(matches!(relation, Relation::True) == positive)
+            }
             // `signed` leaves no negation.
             Relation::Not(inner) => self.member(inner, !positive)?,
             Relation::Atom(Atom::Domain(atom)) => match self.domain_value(atom)? {
@@ -146,7 +171,11 @@ impl Former<'_, '_> {
                     CompareOp::Eq => Literal::equal(&lin.up_to_sign(), &Lin::default()),
                     CompareOp::Ne => Literal::unequal(&lin.up_to_sign(), &Lin::default()),
                 };
-                self.of_truth(if positive { literal } else { literal.complement() })
+                self.of_truth(if positive {
+                    literal
+                } else {
+                    literal.complement()
+                })
             }
             Relation::And(_) | Relation::Or(_) => {
                 let any = is_any(relation, positive);
@@ -159,7 +188,10 @@ impl Former<'_, '_> {
                     [only] => only.clone(),
                     _ => {
                         if !any {
-                            members = members.iter().map(|member| self.of_truth(member.complement())).collect();
+                            members = members
+                                .iter()
+                                .map(|member| self.of_truth(member.complement()))
+                                .collect();
                         }
                         is(&Lin::atom(self.any(members)?), any)
                     }
@@ -184,7 +216,11 @@ impl Former<'_, '_> {
             return Ok(value);
         }
         let complement = self.of_truth(literal.complement());
-        let (stated, holds) = if literal <= complement { (literal, true) } else { (complement, false) };
+        let (stated, holds) = if literal <= complement {
+            (literal, true)
+        } else {
+            (complement, false)
+        };
         let key = Combination::Alone(stated.clone());
         if let Some(atom) = self.combinations.get(&key) {
             return Ok((*atom, holds));
@@ -192,14 +228,23 @@ impl Former<'_, '_> {
         let atom = self.truth_value(key)?;
         let denied = self.of_truth(stated.complement());
         let this = Lin::atom(atom);
-        self.defined_by(atom, vec![vec![is(&this, true), stated], vec![is(&this, false), denied]]);
+        self.defined_by(
+            atom,
+            vec![
+                vec![is(&this, true), stated],
+                vec![is(&this, false), denied],
+            ],
+        );
         Ok((atom, holds))
     }
 
     /// The truth value `literal` is about, and the variant it says that value
     /// holds: the one it compares with a variant, or the exclusive or of the
     /// two it compares with each other. `None` for any other literal.
-    pub(super) fn truth_stated(&mut self, literal: &Literal) -> Result<Option<(AtomId, bool)>, StateFailure> {
+    pub(super) fn truth_stated(
+        &mut self,
+        literal: &Literal,
+    ) -> Result<Option<(AtomId, bool)>, StateFailure> {
         if let Some(tested) = self.tested(literal) {
             return Ok(Some(tested));
         }
@@ -215,7 +260,11 @@ impl Former<'_, '_> {
         let [(left, one), (right, other)] = literal.lin.terms.as_slice() else {
             return None;
         };
-        if literal.rel != Rel::Eq || !one.is_one_or_minus_one() || !self.is_truth(*left) || !self.is_truth(*right) {
+        if literal.rel != Rel::Eq
+            || !one.is_one_or_minus_one()
+            || !self.is_truth(*left)
+            || !self.is_truth(*right)
+        {
             return None;
         }
         let constant = &literal.lin.constant;
@@ -249,7 +298,9 @@ impl Former<'_, '_> {
     fn is_truth(&self, atom: AtomId) -> bool {
         match self.atom_keys.get(atom as usize) {
             Some((_, AtomKey::Combination(_))) => true,
-            Some((_, AtomKey::Value(value))) => range_of(self.state, *value) == Some((Num::ZERO, Num::ONE)),
+            Some((_, AtomKey::Value(value))) => {
+                range_of(self.state, *value) == Some((Num::ZERO, Num::ONE))
+            }
             _ => false,
         }
     }
@@ -272,7 +323,8 @@ impl Former<'_, '_> {
     }
 
     fn truth_value(&mut self, combination: Combination) -> Result<AtomId, StateFailure> {
-        let next = u32::try_from(self.combinations.len()).map_err(|_| StateFailure("too many combinations".to_owned()))?;
+        let next = u32::try_from(self.combinations.len())
+            .map_err(|_| StateFailure("too many combinations".to_owned()))?;
         let atom = self.atom_at(0, AtomKey::Combination(next))?;
         self.combinations.insert(combination, atom);
         Ok(atom)
@@ -285,7 +337,12 @@ impl Former<'_, '_> {
             alternatives: cases,
             join: None,
         });
-        match self.problem.named.iter_mut().find(|(named, _)| *named == atom) {
+        match self
+            .problem
+            .named
+            .iter_mut()
+            .find(|(named, _)| *named == atom)
+        {
             Some((_, choices)) => choices.push(index),
             None => self.problem.named.push((atom, vec![index])),
         }
@@ -310,9 +367,18 @@ impl Former<'_, '_> {
     /// does and `fails` where none does: its two cases, and its ways to
     /// hold. Where it holds, one of the members does, so that is no literal
     /// of its case but the other item.
-    pub(super) fn any_cases(&self, holds: &Literal, fails: &Literal, members: &[Literal]) -> [Vec<Vec<Literal>>; 2] {
+    pub(super) fn any_cases(
+        &self,
+        holds: &Literal,
+        fails: &Literal,
+        members: &[Literal],
+    ) -> [Vec<Vec<Literal>>; 2] {
         let mut none = vec![fails.clone()];
-        none.extend(members.iter().map(|member| self.of_truth(member.complement())));
+        none.extend(
+            members
+                .iter()
+                .map(|member| self.of_truth(member.complement())),
+        );
         let mut ways = vec![vec![fails.clone()]];
         ways.extend(members.iter().flat_map(ways_of));
         [vec![vec![holds.clone()], none], ways]
@@ -340,9 +406,12 @@ impl Former<'_, '_> {
     /// It joins the definitions, which a judgment that opens none leaves out.
     pub(super) fn parity(&mut self, values: [Lin; 3]) -> Result<(), StateFailure> {
         const { assert!(truth_tag(true) == 0 && truth_tag(false) == 1) };
-        let next = u32::try_from(self.parities.len()).map_err(|_| StateFailure("too many exclusive ors".to_owned()))?;
+        let next = u32::try_from(self.parities.len())
+            .map_err(|_| StateFailure("too many exclusive ors".to_owned()))?;
         let half = Lin::atom(self.atom_at(0, AtomKey::Parity(next))?);
-        let sum = values.iter().fold(Lin::default(), |sum, value| sum.plus(value));
+        let sum = values
+            .iter()
+            .fold(Lin::default(), |sum, value| sum.plus(value));
         let odd = half.scaled(&Num::from(2_i128)).plus_constant(&Num::ONE);
         self.parities.push(Some(Literal::equal(&sum, &odd)));
         Ok(())
@@ -376,11 +445,17 @@ fn signed(mut relation: &Relation<ValueId>, mut positive: bool) -> (&Relation<Va
 }
 
 fn is_any(relation: &Relation<ValueId>, positive: bool) -> bool {
-    matches!((relation, positive), (Relation::Or(_), true) | (Relation::And(_), false))
+    matches!(
+        (relation, positive),
+        (Relation::Or(_), true) | (Relation::And(_), false)
+    )
 }
 
 fn is_all(relation: &Relation<ValueId>, positive: bool) -> bool {
-    matches!((relation, positive), (Relation::And(_), true) | (Relation::Or(_), false))
+    matches!(
+        (relation, positive),
+        (Relation::And(_), true) | (Relation::Or(_), false)
+    )
 }
 
 /// A comparison that holds, or one that does not.

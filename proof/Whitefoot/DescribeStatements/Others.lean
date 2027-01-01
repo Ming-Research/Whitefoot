@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeStatements.Formed
+public import Whitefoot.DescribeStatements.Premises
 
 /-!
 Other sources preserve what the state reads, including hidden slots.

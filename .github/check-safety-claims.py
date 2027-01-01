@@ -42,7 +42,7 @@ ANNOTATIONS = "tests/conformance/annotations.jsonl"
 SPEC = ("spec/kernel-spec.md", "spec/kernel-appendix.md")
 SPEC_NAME = " + ".join(SPEC)
 MAKEFILE = "Makefile"
-DRIVER = "compiler/src/bin/whitefootc.rs"
+RUNTIME_INVENTORY = "compiler/runtime-units.mk"
 BACKEND = "compiler/src/backend"
 
 # The claims the page must make, as the headings of its Claims section.
@@ -318,9 +318,20 @@ def newline_count(path):
 
 def runtime_paths(root):
     """The runtime unit files the driver stages, and the findings that stop a count."""
-    driver = root / DRIVER
-    units = list(dict.fromkeys(re.findall(r'unit\(\s*"([^"]+)"', driver.read_text()))) if driver.is_file() else []
-    problems = [] if units else [f"no runtime unit was found in {DRIVER}"]
+    manifest = root / RUNTIME_INVENTORY
+    units, problems = [], []
+    if manifest.is_file():
+        for number, raw_line in enumerate(manifest.read_text().splitlines(), 1):
+            line = raw_line.strip()
+            if not line or line.startswith("#") or line == "RUNTIME_UNITS :=":
+                continue
+            row = re.fullmatch(r"RUNTIME_UNITS \+= [0-9]{2}:([^:]+):(all|posix|windows):(compile|heap|stage)", line)
+            if row:
+                units.append(row[1])
+            else:
+                problems.append(f"{RUNTIME_INVENTORY}:{number}: invalid runtime inventory row")
+    if not units:
+        problems.append(f"no runtime unit was found in {RUNTIME_INVENTORY}")
     paths = [root / BACKEND / unit for unit in units]
     problems += [f"runtime unit {path.relative_to(root)} does not exist" for path in paths if not path.is_file()]
     return [path for path in paths if path.is_file()], problems
@@ -660,14 +671,20 @@ class ClaimTests(unittest.TestCase):
         (root / "compiler/src/tests/c.rs").write_text("fn t() {}\n")
         (root / "compiler/src/backend").mkdir()
         (root / "compiler/src/backend/x.c").write_text("#include <stdio.h>\n#include \"local.h\"\nint y;\n")
-        (root / DRIVER).write_text('const A: &[U] = &[unit("x.c", X), unit("gone.c", G)];\n')
+        (root / "compiler/src/backend/x.h").write_text("int f(void);\n")
+        (root / RUNTIME_INVENTORY).write_text(
+            "RUNTIME_UNITS :=\nRUNTIME_UNITS += 01:x.c:posix:compile\n"
+            "RUNTIME_UNITS += 90:x.h:all:stage\nRUNTIME_UNITS += 02:gone.c:windows:compile\n"
+        )
         rows, headers, problems = tcb(root)
-        # a.rs and the driver file count; b_tests.rs and tests/c.rs do not
-        self.assertEqual([row[1:] for row in rows[:2]], [(2, 2), (1, 3)])
+        # a.rs counts; b_tests.rs and tests/c.rs do not.
+        self.assertEqual([row[1:] for row in rows[:2]], [(1, 1), (2, 4)])
         self.assertEqual(headers, ["stdio.h"])
         self.assertEqual(problems, ["runtime unit compiler/src/backend/gone.c does not exist"])
-        (root / DRIVER).write_text("fn main() {}\n")
-        self.assertIn(f"no runtime unit was found in {DRIVER}", tcb(root)[2])
+        (root / RUNTIME_INVENTORY).write_text("RUNTIME_UNITS += broken\n")
+        findings = tcb(root)[2]
+        self.assertIn(f"{RUNTIME_INVENTORY}:1: invalid runtime inventory row", findings)
+        self.assertIn(f"no runtime unit was found in {RUNTIME_INVENTORY}", findings)
 
 
 if __name__ == "__main__":

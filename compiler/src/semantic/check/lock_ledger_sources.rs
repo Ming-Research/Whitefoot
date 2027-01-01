@@ -1,10 +1,12 @@
 //! Source presentation for the non-normative lowering lock ledger.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cell::{OnceCell, RefCell};
+use std::collections::{HashMap, HashSet};
 
-use crate::semantic::model::{CheckedBodyDisposition, CheckedFunction, CheckedStatement, FunctionId};
-use crate::source::DescriptionPosition;
+use crate::semantic::model::{
+    CheckedBodyDisposition, CheckedFunction, CheckedStatement, FunctionId,
+};
+use crate::source::{DescriptionPosition, source_basename};
 use crate::{NodePath, SourceDescription, SourceId, SyntaxCoordinate};
 
 use super::DeclarationInventory;
@@ -13,16 +15,16 @@ use super::DeclarationInventory;
 #[derive(Default)]
 pub(super) struct SourceLines {
     starts: RefCell<HashMap<SourceId, Vec<usize>>>,
+    duplicate_bundle_basenames: OnceCell<HashSet<String>>,
 }
 
 impl DeclarationInventory<'_> {
-    pub(super) fn lock_ledger_site(&self, coordinate: SyntaxCoordinate) -> SourceDescription {
+    pub(super) fn lock_ledger_site(
+        &self,
+        coordinate: SyntaxCoordinate,
+    ) -> Option<SourceDescription> {
         let site = || {
-            let bundle = self
-                .resolved
-                .syntax()
-                .classified_bundle()
-                .source_bundle();
+            let bundle = self.resolved.syntax().classified_bundle().source_bundle();
             let file = bundle.file(coordinate.source())?;
             let start = usize::try_from(coordinate.start().value()).ok()?;
             if start > file.bytes().len() {
@@ -43,6 +45,34 @@ impl DeclarationInventory<'_> {
             let line_start = *line_starts.get(line.checked_sub(1)?)?;
             let prefix = file.bytes().get(line_start..start)?;
             let column = std::str::from_utf8(prefix).ok()?.chars().count() + 1;
+            let duplicate_bundle_input = if bundle.is_module_program() {
+                None
+            } else {
+                let duplicates = self
+                    .ledger_line_starts
+                    .duplicate_bundle_basenames
+                    .get_or_init(|| {
+                        let mut seen = HashSet::new();
+                        let mut duplicates = HashSet::new();
+                        for name in bundle
+                            .files()
+                            .iter()
+                            .filter_map(|file| source_basename(file.display_path()))
+                        {
+                            if !seen.insert(name) {
+                                duplicates.insert(name.to_owned());
+                            }
+                        }
+                        duplicates
+                    });
+                source_basename(file.display_path())
+                    .filter(|name| duplicates.contains(*name))
+                    .map(|_| {
+                        usize::try_from(coordinate.source().ordinal())
+                            .expect("source ordinal fits usize")
+                            + 1
+                    })
+            };
             Some(SourceDescription::position(DescriptionPosition {
                 module: if bundle.is_module_program() {
                     Some(bundle.module(file.module())?.qualified_name())
@@ -51,15 +81,17 @@ impl DeclarationInventory<'_> {
                 },
                 logical_path: file.logical_path().as_str().to_owned(),
                 display_path: file.display_path().to_owned(),
+                duplicate_bundle_input,
                 line,
                 column,
             }))
         };
-        site().unwrap_or_else(|| SourceDescription::literal("<unknown site>"))
+        site()
     }
 
-    /// Retain available written locations only. Missing report metadata must
-    /// not reject a program or change the locks lowering takes.
+    /// The written location of each atomic statement and first use. Lowering
+    /// stops with `MissingSourceLocation`, an internal failure, where one that
+    /// it needs is absent here.
     pub(super) fn lock_ledger_sources(
         &self,
         functions: &[CheckedFunction],
@@ -89,13 +121,13 @@ impl DeclarationInventory<'_> {
                     };
                     let mut descendants = vec![node];
                     while let Some(descendant) = descendants.pop() {
-                        if let Ok(path) = self.tree.path(descendant) {
-                            let site = self
+                        if let Ok(path) = self.tree.path(descendant)
+                            && let Some(site) = self
                                 .tree
                                 .coordinate(descendant)
                                 .ok()
-                                .map(|coordinate| self.lock_ledger_site(coordinate))
-                                .unwrap_or_else(|| SourceDescription::literal("<unknown site>"));
+                                .and_then(|coordinate| self.lock_ledger_site(coordinate))
+                        {
                             sources.insert(path.clone(), site);
                         }
                         if let Ok(children) = self.tree.children(descendant) {

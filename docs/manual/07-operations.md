@@ -91,6 +91,8 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
+`/checked` 在 `Ok(value: k)` 分支给出精确除法的商界。例如无符号整数满足 `n < 4*d` 时，`k` 小于 4，可直接作长度为 4 的数组的下标。
+
 能过：`checked` 的结果用 `match` 取，溢出的那一支自己决定怎么办。
 
 ```whitefoot
@@ -421,6 +423,26 @@ fn bits(v: i8) -> result: u8 pure {
 ```whitefoot reject OP-7
 fn bits(v: i8) -> result: u16 pure {
   return reinterpret::<i8, u16>(v);
+}
+```
+
+## 取余的运算符不带 `wrap`
+
+无符号数除数非零时可用 `%`，需要表达失败时用 `%checked`。
+
+能过：
+
+```whitefoot
+fn remainder() -> result: u32 pure {
+  return 8_u32 % 3_u32;
+}
+```
+
+被拒：给取余写了不存在的环绕形式。
+
+```whitefoot reject GRAM-1
+fn remainder() -> result: u32 pure {
+  return 8_u32 %wrap 3_u32;
 }
 ```
 

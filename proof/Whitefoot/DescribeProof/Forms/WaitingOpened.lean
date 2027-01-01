@@ -9,6 +9,7 @@ public import Whitefoot.DescribeProof.Forms.WaitingRead
 public import Whitefoot.DescribeProof.GuardedStates
 public import Whitefoot.DescribeProof.WritesFollow
 public import Whitefoot.StateProof.Header.Iterations
+public import Whitefoot.DescribeProof.Forms.AtomicOpening
 
 /-!
 # The arrival before a waiting statement's guard (part L8, #2123)
@@ -257,7 +258,8 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
     fun _ changes => writes_follow covered codeFormed h.static outside changes
   have followsA : ∀ v, mid v → CoversUnder (R.setting src) (state.applyAll done) a v →
       versionsFollow (R.setting src) (state.applyAll done) v a = true :=
-    acts_follow h.laws change H.state H.wellFormed H.formed along0.stands done [] (.nil _ _ _) (follows0 state H.state)
+    more_follow h.laws change (.point _ _ H.state along0.stands) H.wellFormed H.formed
+      done [] (.nil _ _ _) (follows0 state H.state)
       alongA.taken edgeDone (rootless_stated rootless)
       (fun act mem crossed => nomatch (rootless.within act mem).symm.trans crossed)
       (fun pre root post eq => nomatch (show true = false from rootless (.leave root) (by rw [eq]; simp)))
@@ -287,7 +289,7 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
     started, edge, only := ⟨_, only⟩, guard_ := ⟨name, site, guard_⟩
     quiet := gsRootless, starts
     stays := fun root mem => ?_
-    along := ⟨alongA.state, alongA.stands, alongA.taken.append taken, alongA.admits, fun _ _ _ r => ?_⟩
+    along := ⟨alongA.basis, alongA.taken.append taken, fun _ _ _ r => ?_⟩
     same
     valid := by rw [State.applyAll_append]; exact validB
     places := fun r away => ?_

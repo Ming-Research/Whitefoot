@@ -975,12 +975,13 @@ theorem passChain_entries (f : SourceFn) (inv : SPos → Option LocalInvariant) 
 
 variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
 
-/-- A continuation of a function's code is of an edge's call. -/
-theorem table_call {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} (entry : sp.entry f = some sig)
+/-- Each continuation act comes from the same call as the arguments. Exit
+continuations are empty and a live chain may defer releases. -/
+theorem table_call_after {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} (entry : sp.entry f = some sig)
     {x : SPt × Into σ SPt} (h : x ∈ (buildFn prm sp src f settled).table) {p : SPt} {before : List (Act σ)}
     {info : CallInfo σ} {after : List (Act σ)} (is : x.2 = .continuation p before info after) :
     ∃ e, (e ∈ liveEdges prm sp src f ∨ e ∈ exitEdges prm sp src f) ∧ p = SPt.of e.src ∧ before = e.acts ∧
-      ∃ c, e.call = some c ∧ info = c.info := by
+      ∃ c, e.call = some c ∧ info = c.info ∧ after ⊆ c.after := by
   rw [buildFn_table prm sp src f settled entry] at h
   rcases List.mem_append.1 h with h | h
   · rcases List.mem_append.1 h with h | h
@@ -994,8 +995,7 @@ theorem table_call {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} (ent
               · exact absurd is (h _ _ _ _)
           · obtain rfl := List.mem_singleton.1 h
             cases is
-        · obtain ⟨chain, hc, h⟩ := List.mem_flatMap.1 h
-          obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
+        · obtain ⟨e, he, h⟩ := continuation_origin entry h is
           refine ⟨e, .inl he, ?_⟩
           have h : x ∈ (chainOf f (sp.localInvariant f) e).2.1 := h
           cases called : e.call with
@@ -1011,7 +1011,9 @@ theorem table_call {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} (ent
             rcases passChain_entries _ _ _ _ _ _ _ _ x h with h | h
             · obtain rfl := List.mem_singleton.1 h
               cases is
-              exact ⟨rfl, rfl, c, rfl, rfl⟩
+              refine ⟨rfl, rfl, c, rfl, rfl, ?_⟩
+              rw [List.partition_eq_filter_filter]
+              exact fun _ mem => (List.mem_filter.mp mem).1
             · exact absurd is (h _ _ _ _)
       · obtain ⟨part, hp, h⟩ := List.mem_flatMap.1 h
         obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
@@ -1051,8 +1053,17 @@ theorem table_call {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} (ent
       simp only [called, List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with rfl | rfl
       · cases is
-        exact ⟨rfl, rfl, c, rfl, rfl⟩
+        exact ⟨rfl, rfl, c, rfl, rfl, List.nil_subset _⟩
       · cases is
+
+/-- A continuation of a function's code is of an edge's call. -/
+theorem table_call {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {x : SPt × Into σ SPt} (h : x ∈ (buildFn prm sp src f settled).table) {p : SPt} {before : List (Act σ)}
+    {info : CallInfo σ} {after : List (Act σ)} (is : x.2 = .continuation p before info after) :
+    ∃ e, (e ∈ liveEdges prm sp src f ∨ e ∈ exitEdges prm sp src f) ∧ p = SPt.of e.src ∧ before = e.acts ∧
+      ∃ c, e.call = some c ∧ info = c.info := by
+  obtain ⟨e, he, at_, acts, c, called, given, _⟩ := table_call_after entry h is
+  exact ⟨e, he, at_, acts, c, called, given⟩
 
 /-- A start of a function's code is an edge's. -/
 theorem starts_edge {settled : List (SPt × HeaderInfo)} {p : SPt} {before : List (Act σ)} {info : CallInfo σ}

@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Forms.Held
 public import Whitefoot.DescribeProof.RootTypes.Written
 public import Whitefoot.DescribeProof.RootTypes.Values
 public import Whitefoot.StateProof.ReadKey
+public import Whitefoot.DescribeProof.RootTypes.Code
 
 /-!
 # The value of an evaluation has the type the source gives it (#2031)

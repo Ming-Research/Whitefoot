@@ -1,6 +1,7 @@
 module
 
-public import Whitefoot.DescribeProof.Returns.ObservationPaths
+public import Whitefoot.DescribeProof.Returns.BeforeCall
+public import Whitefoot.DescribeProof.Returns.ObservationEdits
 
 /-!
 # Where a returned observation lies relative to its static cut

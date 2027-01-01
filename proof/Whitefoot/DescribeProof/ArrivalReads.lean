@@ -41,8 +41,8 @@ def HoldsWithin (t : Store) : Prop :=
   ∀ (act : ActId) (x : String) (v : Held), t.root? (.binding act x) = some v →
     ∀ q ∈ v.places, ExitFacts.accessible .machine act q.root
 
-theorem holds_within {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
-    {now : Prop} {K : Machine P → Prop} (reach : R.run.ReachedOver now K m) : HoldsWithin m.store := by
+theorem holds_within_on {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
+    {now : Prop} {K : Machine P → Prop} (order : R.order = .machine) (reach : R.ReachedOver now K m) : HoldsWithin m.store := by
   intro act x v hv q hq
   cases ht : v.targets with
   | none =>
@@ -52,10 +52,15 @@ theorem holds_within {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C
     | range _ _ _ => cases ht
   | some ts =>
     obtain ⟨selected, support⟩ := StackOrder.targetsAt reach hv ht
+    rw [order] at selected support
     rcases List.mem_append.1 (show q ∈ v.targets.getD [] ++ v.support.places from hq) with mem | mem
     · rw [ht] at mem
       exact selected q mem
     · exact support q mem
+
+theorem holds_within {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+    {now : Prop} {K : Machine P → Prop} (reach : R.run.ReachedOver now K m) : HoldsWithin m.store :=
+  holds_within_on (R := R.run) rfl reach
 
 theorem own_accessible (act : ActId) (x : String) : ExitFacts.accessible .machine act (Place.binding act x).root :=
   ⟨rfl, .inl rfl⟩
@@ -99,7 +104,7 @@ structure RecordWithin (act : ActId) (r : ArrivalRecord P) : Prop where
 /-- Every record of a list gives what its activation may read. -/
 def RecordsWithin (w : ArrivalState P) : Prop := ∀ s act r, w.get (s, act) = some r → RecordWithin act r
 
-variable [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P}
+variable [BEq P] [PointReading P] {joinOf : JoinMap P} {preds : P → List P}
   {opens : P → List (String × String)}
 
 theorem step_within {w : ArrivalState P} {m : Machine P} (ok : HoldsWithin m.store) (h : RecordsWithin w)
@@ -334,31 +339,22 @@ end Opened
 
 /-! ## The join -/
 
-/-- The inputs the joins took at the arrival after a row are those before it, but
-that of the join there, which is the row's point. -/
-theorem took_there {σ : StateSetting} {c : SrcCode σ} {from_ d : SourcePt} {used : Option (String × Nat)}
+/-- The choices read from the arrival record agree with every transfer
+of the symbolic route, including the joins before local invariants. -/
+theorem took_there {σ : StateSetting} {c : SrcCode σ} {from_ d : SourcePt} {used : List (String × Nat)}
     (records : Formed.RecordsInput c from_ d used) {before took : String → Option Nat}
     (there : Formed.TookThere used before took) {r r' : ArrivalRecord SourcePt} (was : ∀ j, before j = r.took.lookup j)
-    (eq : r'.took = match c.joinOf d with
-      | some j => setTook r.took j ((c.preds d).findIdx? (· == from_))
-      | none => r.took) : ∀ j, r'.took.lookup j = took j := by
-  intro x
-  cases used with
-  | none =>
-    have join : c.joinOf d = none := records
-    have there : took = before := there
-    rw [join] at eq
-    rw [eq, there]
-    exact (was x).symm
-  | some u =>
-    obtain ⟨j, i⟩ := u
-    obtain ⟨join, index⟩ : c.joinOf d = some j ∧ (c.preds d).findIdx? (· == from_) = some i := records
-    have there : took = fun x => if x == j then some i else before x := there
-    rw [join] at eq
-    have eq : r'.took = setTook r.took j ((c.preds d).findIdx? (· == from_)) := eq
-    rw [eq, index, SiteSteps.took_lookup, there]
-    show _ = if x == j then some i else before x
-    rw [was x]
+    (eq : r'.took = c.joinOf.record c.preds from_ d r.took) : ∀ j, r'.took.lookup j = took j := by
+  obtain ⟨log, itinerary, rfl⟩ := records
+  unfold JoinMap.record at eq
+  rw [itinerary] at eq
+  have same := Formed.took_events log before
+  unfold Formed.TookThere at same there
+  have replay := SiteSteps.recordEdge_lookup log r.took
+  rw [← funext was, same, ← there] at replay
+  intro j
+  rw [eq]
+  exact congrFun replay j
 
 /-! ## The hidden slots -/
 
@@ -428,7 +424,7 @@ theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.sourc
 it has at the activation's bindings, under a valuation each name of a value
 stands for the same as. -/
 theorem slots_back {σ : StateSetting} {S T : State σ} {u w : SValuation} {a b : ArrivalAt σ} {act : ActId}
-    {slots : List (String × String × Option Nat)}
+    {slots : List (String × String × Option (Nat × Nat))}
     (store : ∀ x, b.store.get? (Place.binding act x) = a.store.get? (Place.binding act x))
     (names : ∀ x h, contentIn (evalAll σ u S) (S.canon x) = some h → contentIn (evalAll σ w T) (T.canon x) = some h)
     (agree : slotsAgree σ S u a act slots = true) : slotsAgree σ T w b act slots = true := by
@@ -443,33 +439,37 @@ theorem slots_back {σ : StateSetting} {S T : State σ} {u w : SValuation} {a b 
   | none => rfl
   | some h =>
     rw [held] at one
-    dsimp only at one ⊢
-    cases value : contentIn (evalAll σ u S) (S.canon x) with
-    | some c =>
-      have same : contentIn (evalAll σ w T) (T.canon x) = contentIn (evalAll σ u S) (S.canon x) :=
-        (names x c value).trans value.symm
-      cases part with
+    have given : slotContent (evalAll σ w T) (T.canon x) part = slotContent (evalAll σ u S) (S.canon x) part := by
+      cases value : contentIn (evalAll σ u S) (S.canon x) with
+      | some c =>
+        have same : contentIn (evalAll σ w T) (T.canon x) = contentIn (evalAll σ u S) (S.canon x) :=
+          (names x c value).trans value.symm
+        cases part with
+        | none => exact same
+        | some i =>
+          have whole : contentValue (evalAll σ w T) (T.canon x) = contentValue (evalAll σ u S) (S.canon x) := by
+            unfold contentValue
+            rw [same]
+          show (contentValue _ _).bind _ = (contentValue _ _).bind _
+          rw [whole]
       | none =>
-        dsimp only at one ⊢
-        rw [same]
-        exact one
-      | some i =>
-        have whole : contentValue (evalAll σ w T) (T.canon x) = contentValue (evalAll σ u S) (S.canon x) := by
-          unfold contentValue
-          rw [same]
-        dsimp only at one ⊢
-        rw [whole]
-        exact one
-    | none =>
-      exfalso
-      cases part with
-      | none =>
-        simp [value, sameHeld] at one
-      | some i =>
-        have whole : contentValue (evalAll σ u S) (S.canon x) = none := by
-          unfold contentValue
-          rw [value]
-        simp [whole, sameHeld] at one
+        exfalso
+        have lacks : slotContent (evalAll σ u S) (S.canon x) part = none := by
+          cases part with
+          | none => exact value
+          | some i =>
+            have whole : contentValue (evalAll σ u S) (S.canon x) = none := by
+              unfold contentValue
+              rw [value]
+            show (contentValue _ _).bind _ = none
+            rw [whole]
+            rfl
+        replace one : sameHeld (some h) (slotContent (evalAll σ u S) (S.canon x) part) = true := one
+        rw [lacks] at one
+        cases one
+    show sameHeld (some h) (slotContent (evalAll σ w T) (T.canon x) part) = true
+    rw [given]
+    exact one
 
 end Slots
 

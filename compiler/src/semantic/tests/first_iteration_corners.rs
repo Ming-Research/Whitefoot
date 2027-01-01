@@ -220,11 +220,7 @@ fn the_two_bounds_of_the_range_still_prove_the_body() {
         ),
     ] {
         let source = probe(requires, &format!("for (k in {header}) {{\n {read}"));
-        assert_eq!(
-            verdicts(&source),
-            [Verdict::Granted],
-            "{source}"
-        );
+        assert_eq!(verdicts(&source), [Verdict::Granted], "{source}");
     }
 }
 
@@ -261,10 +257,7 @@ fn a_first_value_in_a_header_refuses_only_the_loop_it_belongs_to() {
     assert!(
         matches!(
             judged.as_slice(),
-            [
-                Verdict::Granted,
-                Verdict::NotGranted(_) | Verdict::Rests(_)
-            ]
+            [Verdict::Granted, Verdict::NotGranted(_) | Verdict::Rests(_)]
         ),
         "{judged:?}\n{inner}"
     );
@@ -276,10 +269,7 @@ fn a_first_value_in_a_header_refuses_only_the_loop_it_belongs_to() {
     assert!(
         matches!(
             judged.as_slice(),
-            [
-                Verdict::NotGranted(_) | Verdict::Rests(_),
-                Verdict::Granted
-            ]
+            [Verdict::NotGranted(_) | Verdict::Rests(_), Verdict::Granted]
         ),
         "{judged:?}\n{outer}"
     );

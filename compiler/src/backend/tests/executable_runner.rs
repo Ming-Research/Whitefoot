@@ -13,7 +13,10 @@ use super::{
 /// native builds use: the clang beside the compiler in a package, the host's
 /// otherwise.
 fn host_code_generation(module: &str) -> Result<String, String> {
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let mut child = super::clang()
         .args(["-x", "ir", "-", "-S", "-o", "-"])
         .stdin(Stdio::piped())
@@ -58,7 +61,10 @@ fn a_module_without_an_executable_runner_is_accepted_by_the_host_toolchain() {
         // The floor entry and the program body it calls exist together or not
         // at all, so no library module names a body it does not define.
         for symbol in ["@wf__main_body", "@wf__floor_run"] {
-            assert!(!module.contains(symbol), "{label}: names {symbol}\n{module}");
+            assert!(
+                !module.contains(symbol),
+                "{label}: names {symbol}\n{module}"
+            );
         }
         if let Err(refusal) = host_code_generation(&module) {
             panic!("{label}: the host toolchain refused the module:\n{refusal}\n{module}");
@@ -110,8 +116,14 @@ fn a_main_with_an_unprovable_requirement_is_a_library_the_host_toolchain_accepts
 #[test]
 fn a_library_of_a_real_program_is_accepted_by_the_host_toolchain() {
     for (name, source) in [
-        ("growable_vec.wf", include_str!("../../../../tests/programs/growable_vec.wf")),
-        ("prefix.wf", include_str!("../../../../tests/programs/compute/prefix.wf")),
+        (
+            "growable_vec.wf",
+            include_str!("../../../../tests/programs/growable_vec.wf"),
+        ),
+        (
+            "prefix.wf",
+            include_str!("../../../../tests/programs/compute/prefix.wf"),
+        ),
     ] {
         assert_eq!(source.matches("fn main(").count(), 1, "{name}");
         let library = emit_with_overlap(source.replace("fn main(", "fn entry_point(").as_bytes());
@@ -165,7 +177,9 @@ fn the_fragments_of_a_module_follow_its_executable_runner() {
             let (mut bodies, mut entries) = (0, 0);
             for fragment in &fragments {
                 if let Err(refusal) = host_code_generation(fragment) {
-                    panic!("{label} {granularity:?}: a fragment was refused:\n{refusal}\n{fragment}");
+                    panic!(
+                        "{label} {granularity:?}: a fragment was refused:\n{refusal}\n{fragment}"
+                    );
                 }
                 bodies += fragment.matches("define i32 @wf__main_body(").count();
                 entries += fragment.matches("define weak i32 @wf__floor_run(").count();
@@ -194,7 +208,9 @@ fn a_checked_library_entry_stops_before_native_build() {
     );
     assert!(failure.contains("repair: select a function"), "{failure}");
     assert_eq!(
-        std::fs::read_dir(&directory).expect("build directory").count(),
+        std::fs::read_dir(&directory)
+            .expect("build directory")
+            .count(),
         0
     );
     std::fs::remove_dir(&directory).expect("remove unused build directory");

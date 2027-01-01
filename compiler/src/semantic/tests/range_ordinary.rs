@@ -300,17 +300,24 @@ fn a_product_of_range_bounded_factors_is_proved_from_the_clause_alone() {
             "  requires forall two(k in 0_u64..xs^.len): xs^[k] == 2_u64;\n",
             "",
         );
-        check(source.split("\n\nfn main()").next().expect("the items"), None);
-        with_semantics(ordinary.as_bytes(), |outcome| match (outcome, expected_residual) {
-            (SemanticOutcome::Complete(_), None) => {}
-            (SemanticOutcome::SourceIssue { issue, .. }, Some(residual)) => {
-                assert_eq!(issue.rule(), SemanticRule::Op17, "{issue:?}");
-                let crate::SemanticIssueKind::UnprovedObligation { obligation, .. } = issue.kind() else {
-                    panic!("{issue:?}");
-                };
-                assert_eq!(obligation, residual);
+        check(
+            source.split("\n\nfn main()").next().expect("the items"),
+            None,
+        );
+        with_semantics(ordinary.as_bytes(), |outcome| {
+            match (outcome, expected_residual) {
+                (SemanticOutcome::Complete(_), None) => {}
+                (SemanticOutcome::SourceIssue { issue, .. }, Some(residual)) => {
+                    assert_eq!(issue.rule(), SemanticRule::Op17, "{issue:?}");
+                    let crate::SemanticIssueKind::UnprovedObligation { obligation, .. } =
+                        issue.kind()
+                    else {
+                        panic!("{issue:?}");
+                    };
+                    assert_eq!(obligation, residual);
+                }
+                (outcome, _) => panic!("{outcome:?}"),
             }
-            (outcome, _) => panic!("{outcome:?}"),
         });
     }
     let square = |stated: &str| {
@@ -602,7 +609,10 @@ fn main() -> status: std::process::ExitStatus pure {
             panic!("{outcome:?}")
         };
         assert_eq!(issue.rule(), SemanticRule::Op4);
-        let crate::SemanticIssueKind::UnprovedObligation { obligation: residual, .. } = issue.kind()
+        let crate::SemanticIssueKind::UnprovedObligation {
+            obligation: residual,
+            ..
+        } = issue.kind()
         else {
             panic!("{issue:?}")
         };
@@ -1187,9 +1197,7 @@ fn arm_fact_holds_only_where_its_arm_was_taken() {
     // one join is the conformance case
     // range2-neg-arm-fact-holds-only-where-its-arm-was-taken.
     check(
-        &arm_guarded(
-            "  if flag {\n    if x < 10_u64 {\n      let kept = small(n: x);\n    }\n  }",
-        ),
+        &arm_guarded("  if flag {\n    if x < 10_u64 {\n      let kept = small(n: x);\n    }\n  }"),
         Some(SemanticRule::Op4),
     );
 }

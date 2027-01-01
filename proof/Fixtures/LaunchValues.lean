@@ -320,6 +320,9 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   | original => exact (other rfl).elim
   | copy _ earlier _ _ read source _ _ current =>
     exact ⟨_,_,rfl,current,_,_,_,_,_,earlier,read,source⟩
+  | ordered _ _ _ earlier _ frame _ _ read source _ _ _ current =>
+    subst frame
+    exact ⟨_,_,rfl,current,_,_,_,_,_,earlier,read,source⟩
 
 example {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {h : Holder Ty}
     {x : RPlace Ty} {w : Ty} {xl : Loc Ty} {change : WindowChange} :

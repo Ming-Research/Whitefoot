@@ -1,6 +1,7 @@
 import Fixtures.ReadingEdges
 import Fixtures.ReadingAfter
-import Fixtures.ReadingRows
+import Fixtures.ProgramStates
+import Fixtures.ReadingLaws
 
 namespace Kernel.Review2427
 open ReadProgram ReadProgram.Fixtures ReadProgram.Probes
@@ -8,7 +9,6 @@ local instance : DecidableEq Ty := Ty.decEq
 
 def checked := boundary "1_u64 +checked 2_u64"
 def simple := bundle "fn main() -> result: unit pure {\n  return unit;\n}\n"
-def guarded := bundle "fn main(s: &Segments<u64>, i: u64) -> result: unit reads(s) {\n  if i < s^.len {\n    let r = &s^[i];\n  }\n  return unit;\n}\n"
 def twice := small "let x = 1_u64;\n  let y = &x;\n  let z = &y;"
 def passBad := bundle "fn main() -> result: u64 pure {\n  return 1_u8;\n}\n"
 def recordsOK (p : SourceProgram) := p.binds && p.records.all fun (_,kind,bytes) =>

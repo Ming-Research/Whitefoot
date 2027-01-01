@@ -1,0 +1,429 @@
+import Fixtures.StateJudgments
+
+/-!
+# Joins and invariants met between two statements [STATE-4, STATE-5, REL-3]
+
+One step of a function may pass several joins, loop headers and invariant
+statements. Each invariant reads the state of the joins before it. The expected
+verdicts are those of the rules, and `whitefootc --check` gives the same for
+every program here. `problems` runs `main`, whose calls take each way through
+`work`, and compares every arrival with the state there.
+-/
+
+namespace JoinReadsTesting
+
+open Kernel Fixture DeclaredPlaces StateJudgmentsProbe
+
+/-- What differs from the refusals expected, and each transfer not formed. -/
+private def judged (what text : String) (expected : Refusals) : List String :=
+  match treeOf text with
+  | none => [s!"{what}: no tree"]
+  | some tree =>
+    let got := refusalsOf (declaredParams tree none) (readSource tree) (symOf tree) srcDerives
+    unfinished what text ++ if got == expected then [] else [s!"{what}: {reprStr got}"]
+
+/-- A false neighbour of an accepted program. The text must change. -/
+private def altered (what text old new : String) (expected : Refusals := { invariant := 1 }) : List String :=
+  let changed := text.replace old new
+  if changed == text then [s!"{what}: nothing replaced"] else judged what changed expected
+
+private def report (bad : List String) : IO Unit := do
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+/-- Three nested joins end at one statement, with invariants after each. -/
+private def levels : String := "fn work(a: u64, b: u64, c: u64) -> r: u64 pure {
+  let x = 0_u64;
+  if a == 1_u64 {
+    if b == 1_u64 {
+      if c == 1_u64 {
+        set x = 1_u64;
+      } else {
+        set x = 2_u64;
+      }
+      invariant inner: x <= 2_u64;
+    } else {
+      set x = 3_u64;
+    }
+    invariant middle: 1_u64 <= x;
+    invariant top: x <= 3_u64;
+  }
+  invariant outer: x <= 3_u64;
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let r0 = work(a: 1_u64, b: 1_u64, c: 1_u64);
+  let r1 = work(a: 1_u64, b: 1_u64, c: 0_u64);
+  let r2 = work(a: 1_u64, b: 0_u64, c: 0_u64);
+  let r3 = work(a: 0_u64, b: 0_u64, c: 0_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+#eval report (judged "levels" levels {} ++
+  problems "levels" levels ++
+  altered "levels middle" levels
+    "    invariant top: x <= 3_u64;"
+    "    invariant top: x <= 2_u64;")
+
+/-- A local of each block is read just before it leaves scope. -/
+private def scopes : String := "fn work(a: u64, b: u64, c: u64) -> r: u64 pure {
+  let x = 4_u64;
+  if a == 1_u64 {
+    let p = 1_u64;
+    if b == 1_u64 {
+      let q = 2_u64;
+      if c == 1_u64 {
+        let s = 3_u64;
+        set q = s;
+      }
+      invariant near: 2_u64 <= q;
+      invariant again: q <= 3_u64;
+    }
+    invariant mid: p == 1_u64;
+  }
+  invariant far: x == 4_u64;
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let r0 = work(a: 1_u64, b: 1_u64, c: 1_u64);
+  let r1 = work(a: 1_u64, b: 1_u64, c: 0_u64);
+  let r2 = work(a: 1_u64, b: 0_u64, c: 0_u64);
+  let r3 = work(a: 0_u64, b: 0_u64, c: 0_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+#eval report (judged "scopes" scopes {} ++
+  problems "scopes" scopes ++
+  altered "scopes near" scopes
+    "      invariant near: 2_u64 <= q;"
+    "      invariant near: 3_u64 <= q;")
+
+/-- The back edges pass an inner join and two invariants, or continue directly. -/
+private def rounds : String := "fn work(a: u64, b: u64) -> r: u64 pure {
+  let x = 0_u64;
+  for (
+    i in 0_u64..4_u64,
+    invariant kept: x <= 2_u64
+  ) {
+    invariant first: x <= 2_u64;
+    if i == a {
+      set x = 1_u64;
+      continue;
+    }
+    if i == b {
+      if x == 0_u64 {
+        set x = 1_u64;
+      } else {
+        set x = 2_u64;
+      }
+      invariant inner: 1_u64 <= x;
+    }
+    invariant last: x <= 2_u64;
+  }
+  invariant after: x <= 2_u64;
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let r0 = work(a: 0_u64, b: 2_u64);
+  let r1 = work(a: 3_u64, b: 1_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+#eval report (judged "rounds" rounds {} ++
+  problems "rounds" rounds ++
+  altered "rounds last" rounds
+    "    invariant last: x <= 2_u64;"
+    "    invariant last: 1_u64 <= x;")
+
+/-- A loop left in three ways, then invariants before a test and before the outer round. -/
+private def leaving : String := "fn work(a: u64, b: u64) -> r: u64 pure {
+  let x = 0_u64;
+  let n = 0_u64;
+  for (
+    i in 0_u64..2_u64,
+    invariant start: x <= 1_u64
+  ) {
+    for (
+      j in 0_u64..3_u64,
+      invariant low: x <= 1_u64
+    ) {
+      if j == a {
+        set x = 1_u64;
+        break;
+      }
+      if j == b {
+        break;
+      }
+    }
+    invariant left: x <= 1_u64;
+    if i == b {
+      set n = x;
+    } else {
+      set n = 1_u64;
+    }
+    invariant round: n <= 1_u64;
+    set x = 0_u64;
+  }
+  return n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let r0 = work(a: 1_u64, b: 5_u64);
+  let r1 = work(a: 5_u64, b: 1_u64);
+  let r2 = work(a: 5_u64, b: 5_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+#eval report (judged "leaving" leaving {} ++
+  altered "leaving early" leaving
+    "    invariant left: x <= 1_u64;"
+    "    invariant left: x == 0_u64;")
+
+/-- The ways out of an inner loop meet at an invariant and then go round the outer loop. -/
+private def nestedExits : String := "fn work(a: u64, b: u64) -> r: u64 pure {
+  let x = 0_u64;
+  for (
+    i in 0_u64..2_u64,
+    invariant start: x <= 2_u64
+  ) {
+    if i == a {
+      for (
+        j in 0_u64..2_u64,
+        invariant low: x <= 2_u64
+      ) {
+        if j == b {
+          set x = 2_u64;
+          break;
+        }
+      }
+      invariant left: x <= 2_u64;
+    }
+  }
+  invariant after: x <= 2_u64;
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let r0 = work(a: 0_u64, b: 1_u64);
+  let r1 = work(a: 1_u64, b: 5_u64);
+  let r2 = work(a: 5_u64, b: 0_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+#eval report (judged "nested exits" nestedExits {} ++
+  problems "nested exits" nestedExits)
+
+/-- The edges that meet begin where calls return. -/
+private def calls : String := "fn cap(v: u64) -> r: u64 pure contract {
+  ensures r <= 5_u64;
+} {
+  if v <= 5_u64 {
+    return v;
+  }
+  return 5_u64;
+}
+
+fn work(a: u64, b: u64) -> r: u64 pure {
+  let x = 9_u64;
+  if a == 1_u64 {
+    if b == 1_u64 {
+      set x = cap(v: a);
+    } else {
+      set x = cap(v: 8_u64);
+    }
+    invariant inner: x <= 5_u64;
+  } else {
+    set x = cap(v: b);
+  }
+  invariant outer: x <= 5_u64;
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let r0 = work(a: 1_u64, b: 1_u64);
+  let r1 = work(a: 1_u64, b: 0_u64);
+  let r2 = work(a: 0_u64, b: 7_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+#eval report (judged "calls" calls {} ++
+  problems "calls" calls ++
+  altered "calls inner" calls
+    "    invariant inner: x <= 5_u64;"
+    "    invariant inner: x <= 4_u64;")
+
+/-- A match in an arm of a match, an arm with no statement on each level. -/
+private def arms : String := "enum Way {
+  Near(gap: u64);
+  Far(span: u64);
+  Lost();
+}
+
+fn way(a: u64) -> made: Way pure {
+  if a == 0_u64 {
+    return Way::Lost();
+  }
+  if a == 1_u64 {
+    return Way::Near(gap: 4_u64);
+  }
+  return Way::Far(span: a);
+}
+
+fn work(a: u64, b: u64) -> r: u64 pure {
+  let w = way(a: a);
+  let u = way(a: b);
+  let x = 0_u64;
+  match w {
+    Near(gap: g) => {
+      match u {
+        Near(gap: h) => {
+          set x = 1_u64;
+        }
+        Far(span: h) => {
+          set x = 2_u64;
+        }
+        Lost() => {
+        }
+      }
+      invariant inner: x <= 2_u64;
+      invariant near: w is Near;
+    }
+    Far(span: h) => {
+      set x = 3_u64;
+    }
+    Lost() => {
+    }
+  }
+  invariant outer: x <= 3_u64;
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let r0 = work(a: 1_u64, b: 1_u64);
+  let r1 = work(a: 1_u64, b: 2_u64);
+  let r2 = work(a: 1_u64, b: 0_u64);
+  let r3 = work(a: 2_u64, b: 0_u64);
+  let r4 = work(a: 0_u64, b: 0_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+#eval report (judged "arms" arms {} ++
+  problems "arms" arms ++
+  altered "arms outer" arms
+    "  invariant outer: x <= 3_u64;"
+    "  invariant outer: w is Near;")
+
+/-- A whole copy and a copy of one field give the field one value. -/
+private def sameField : String := "struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn work(a: u64, b: u64) -> r: u64 pure {
+  let s = Pair(left: a, right: b);
+  let t = Pair(left: b, right: b);
+  if a == 1_u64 {
+    set t = s;
+  } else {
+    set t.left = s.left;
+  }
+  invariant low: t.left <= s.left;
+  invariant high: s.left <= t.left;
+  invariant other: t.right == b;
+  let e = t.left;
+  return e;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let r0 = work(a: 1_u64, b: 2_u64);
+  let r1 = work(a: 2_u64, b: 3_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+#eval report (judged "same field" sameField {} ++
+  problems "same field" sameField ++
+  altered "same field right" sameField
+    "  invariant other: t.right == b;"
+    "  invariant other: t.right == a;")
+
+/-- The invariant reads through a reference that the inner join chose, before a write through it. -/
+private def rebound : String := "struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn work(a: u64, b: u64) -> r: u64 pure {
+  let s = Pair(left: 1_u64, right: 2_u64);
+  let q = &s.left;
+  if a == 1_u64 {
+    if b == 1_u64 {
+      set q = &s.right;
+    }
+    invariant inner: q^ <= 2_u64;
+    set q^ = 5_u64;
+  }
+  invariant outer: q^ <= 5_u64;
+  if a == 0_u64 {
+    invariant kept: s.right == 2_u64;
+  }
+  let e = q^;
+  return e;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let r0 = work(a: 1_u64, b: 1_u64);
+  let r1 = work(a: 1_u64, b: 0_u64);
+  let r2 = work(a: 0_u64, b: 0_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+#eval report (judged "rebound" rebound {} ++
+  problems "rebound" rebound ++
+  altered "rebound inner" rebound
+    "    invariant inner: q^ <= 2_u64;"
+    "    invariant inner: q^ == 1_u64;")
+
+/-- A truth value given on three ways, two of which meet before an outer invariant. -/
+private def boolThree : String := "fn work(i: Bool, b: Bool, c: Bool) -> r: Bool pure {
+  let x = i;
+  if b {
+    if c {
+      set x = c;
+      set x = i;
+    } else {
+      set x = i;
+    }
+    if i {
+      invariant copied: x is True;
+    }
+  }
+  if i {
+    invariant kept: x is True;
+  } else {
+    invariant other: x is False;
+  }
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+#eval report (judged "bool three" boolThree {} ++
+  altered "bool three differ" boolThree
+    "    } else {\n      set x = i;"
+    "    } else {\n      set x = b;")
+
+end JoinReadsTesting

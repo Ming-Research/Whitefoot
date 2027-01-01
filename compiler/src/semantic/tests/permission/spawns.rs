@@ -201,7 +201,12 @@ fn pending_read_diagnostics_point_to_their_own_branch_end() {
                 panic!("expected a premature read: {outcome:?}");
             };
             assert_eq!(issue.rule(), SemanticRule::Rel5);
-            let SemanticIssueKind::RelationNotFormed { binding: Some(binding), join: Some(join), .. } = issue.kind() else {
+            let SemanticIssueKind::RelationNotFormed {
+                binding: Some(binding),
+                join: Some(join),
+                ..
+            } = issue.kind()
+            else {
                 panic!("expected a pending binding: {issue:?}");
             };
             assert_eq!(binding, "pending");
@@ -235,9 +240,11 @@ fn a_pending_referent_in_a_step_cannot_preempt_target_formation() {
 #[test]
 fn a_pending_referent_in_a_step_is_refused_at_the_step() {
     let available = PENDING_REFERENT.replace("ready: pending", "ready: 1_u8");
-    assert_rule_kind(available.as_bytes(), SemanticRule::Prf1, |kind| {
-        matches!(kind, SemanticIssueKind::RejectedCertificate { binding: Some(binding), .. } if binding == "pending")
-    });
+    assert_rule_kind(
+        available.as_bytes(),
+        SemanticRule::Prf1,
+        |kind| matches!(kind, SemanticIssueKind::RejectedCertificate { binding: Some(binding), .. } if binding == "pending"),
+    );
 }
 
 #[test]

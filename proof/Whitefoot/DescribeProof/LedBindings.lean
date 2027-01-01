@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.LedArms
+public import Whitefoot.DescribeProof.LedEdges
 
 /-!
 # Offset sources when a statement binds several values (#2191)

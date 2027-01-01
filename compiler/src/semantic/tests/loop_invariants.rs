@@ -1,9 +1,7 @@
-use crate::{
-    RelationPlace, SemanticIssueKind, SemanticOutcome, SemanticRule,
-};
+use crate::{RelationPlace, SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::judged::{accepted_judgment, judgment};
 use super::assert_accepts;
+use super::judged::{accepted_judgment, judgment};
 use super::{undischarged, with_semantics};
 
 /// Asserts that the header relation `limit` is not derived at one of the
@@ -301,12 +299,12 @@ fn main() -> status: std::process::ExitStatus pure {{
 #[test]
 fn headers_over_measured_places_are_accepted() {
     for source in [
-            include_bytes!(
-                "../../../../tests/conformance/cases/inv1-pos-key-set-entry-length-call-one-object.wf"
-            )
+        include_bytes!(
+            "../../../../tests/conformance/cases/inv1-pos-key-set-entry-length-call-one-object.wf"
+        )
+        .as_slice(),
+        include_bytes!("../../../../tests/conformance/cases/inv1-pos-measure-table-places.wf")
             .as_slice(),
-            include_bytes!("../../../../tests/conformance/cases/inv1-pos-measure-table-places.wf")
-                .as_slice(),
     ] {
         assert_accepts(source);
     }
@@ -319,8 +317,10 @@ fn key_set_writes_reject_the_stale_equality_at_the_backedge() {
             "../../../../tests/conformance/cases/inv1-neg-key-set-insert-stale-length.wf"
         )
         .as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/inv1-neg-key-set-scan-stale-length-one-object.wf")
-            .as_slice(),
+        include_bytes!(
+            "../../../../tests/conformance/cases/inv1-neg-key-set-scan-stale-length-one-object.wf"
+        )
+        .as_slice(),
     ] {
         assert_invariant_required_relation(source, "original == keys.len");
     }
@@ -364,7 +364,10 @@ fn counted_measure_diagnostic_preserves_a_field_named_like_the_binder() {
 #[test]
 fn counted_formation_diagnostic_preserves_a_field_named_like_the_binder() {
     let source = counted_field_collision_source(2, "s^.i[i].len <= s^.i[i].cap");
-    assert_eq!(undischarged(source.as_bytes()).instance, "i + 1_u64 < s^.i.len");
+    assert_eq!(
+        undischarged(source.as_bytes()).instance,
+        "i + 1_u64 < s^.i.len"
+    );
 }
 
 /// Since v0.79 a proved header conclusion leaves its loop on the `break`
@@ -483,7 +486,10 @@ fn main() -> status: std::process::ExitStatus pure {
         1,
     );
     let found = undischarged(without_second.as_bytes());
-    assert!(found.clause.starts_with("invariant combined: "), "{found:?}");
+    assert!(
+        found.clause.starts_with("invariant combined: "),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -505,7 +511,13 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let invariants = judgment(source, "unknown_order").invariants;
-    assert_eq!(invariants.iter().map(|goal| goal.discharged).collect::<Vec<_>>(), [false, false]);
+    assert_eq!(
+        invariants
+            .iter()
+            .map(|goal| goal.discharged)
+            .collect::<Vec<_>>(),
+        [false, false]
+    );
 }
 
 #[test]
@@ -781,8 +793,14 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let judged = judgment(source, "descending");
-    assert!(judged.invariants.iter().all(|goal| goal.discharged), "{judged:?}");
-    assert!(judged.postconditions.iter().all(|goal| !goal.discharged), "{judged:?}");
+    assert!(
+        judged.invariants.iter().all(|goal| goal.discharged),
+        "{judged:?}"
+    );
+    assert!(
+        judged.postconditions.iter().all(|goal| !goal.discharged),
+        "{judged:?}"
+    );
     assert_eq!(judged.postconditions.len(), 1);
 }
 
@@ -809,8 +827,14 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let judged = judgment(source, "may_stop");
-    assert!(judged.invariants.iter().all(|goal| goal.discharged), "{judged:?}");
-    assert!(judged.postconditions.iter().all(|goal| !goal.discharged), "{judged:?}");
+    assert!(
+        judged.invariants.iter().all(|goal| goal.discharged),
+        "{judged:?}"
+    );
+    assert!(
+        judged.postconditions.iter().all(|goal| !goal.discharged),
+        "{judged:?}"
+    );
     assert_eq!(judged.postconditions.len(), 1);
 }
 
@@ -941,8 +965,14 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let judged = judgment(source, "finish_or_stop");
-    assert!(judged.invariants.iter().all(|goal| goal.discharged), "{judged:?}");
-    assert!(judged.requirements.iter().all(|goal| !goal.discharged), "{judged:?}");
+    assert!(
+        judged.invariants.iter().all(|goal| goal.discharged),
+        "{judged:?}"
+    );
+    assert!(
+        judged.requirements.iter().all(|goal| !goal.discharged),
+        "{judged:?}"
+    );
     assert_eq!(judged.requirements.len(), 1);
 }
 
@@ -1138,7 +1168,8 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn a_local_proof_fact_can_discharge_an_ordinary_loop_backedge() {
-    let source = br#"fn preserve(n: u64, x: u64, y: u64, leave: Bool) -> result: unit pure contract {
+    let source =
+        br#"fn preserve(n: u64, x: u64, y: u64, leave: Bool) -> result: unit pure contract {
   requires n <= 100_u64;
   requires x <= 100_u64;
   requires y <= 100_u64;
@@ -1179,9 +1210,7 @@ fn main() -> status: std::process::ExitStatus pure {
         "",
         1,
     );
-    assert_invariant_issue(
-        without_proof.as_bytes(),
-    );
+    assert_invariant_issue(without_proof.as_bytes());
 }
 
 /// The four assignments replace every value mentioned by the invariant. The derivation composes the
@@ -1217,7 +1246,10 @@ fn main() -> status: std::process::ExitStatus pure {
     let source = std::str::from_utf8(source).expect("the source fixture is UTF-8");
     let missing_second = source.replacen("  requires second <= second_limit;\n", "", 1);
     let found = undischarged(missing_second.as_bytes());
-    assert!(found.clause.starts_with("invariant combined: "), "{found:?}");
+    assert!(
+        found.clause.starts_with("invariant combined: "),
+        "{found:?}"
+    );
 }
 
 /// A break from the inner loop reaches the statement after that loop without
@@ -1616,7 +1648,14 @@ fn a_loop_no_iteration_continues_owes_its_invariant_only_at_entry() {
         "../../../../tests/conformance/cases/inv1-pos-ordinary-break-free-inner-return.wf"
     );
     let judged = accepted_judgment(source, "main");
-    assert_eq!(judged.invariants.iter().map(|goal| goal.answers).collect::<Vec<_>>(), [1]);
+    assert_eq!(
+        judged
+            .invariants
+            .iter()
+            .map(|goal| goal.answers)
+            .collect::<Vec<_>>(),
+        [1]
+    );
 }
 
 #[test]
@@ -1653,7 +1692,11 @@ fn main() -> status: std::process::ExitStatus pure {{
             );
             let judged = accepted_judgment(source.as_bytes(), "probe");
             assert_eq!(
-                judged.invariants.iter().map(|goal| goal.answers).collect::<Vec<_>>(),
+                judged
+                    .invariants
+                    .iter()
+                    .map(|goal| goal.answers)
+                    .collect::<Vec<_>>(),
                 [2],
                 "one at entry and one for the header's next input: {header}, tail {tail:?}"
             );
@@ -1819,8 +1862,7 @@ fn main() -> status: std::process::ExitStatus pure {
     let (residual, repair) = per_row_formation_failure(source);
     assert_eq!(residual, "s < rows^.len");
     assert!(
-        repair
-            .contains("`invariant forall fits(k1 in s..i): rows^[k1].len <= rows^[k1].cap + k`")
+        repair.contains("`invariant forall fits(k1 in s..i): rows^[k1].len <= rows^[k1].cap + k`")
             && !repair.contains("requires forall"),
         "{repair}"
     );

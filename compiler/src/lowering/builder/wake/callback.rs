@@ -10,7 +10,9 @@ use crate::semantic::{CheckedContainerRoot, CheckedSetTarget};
 
 fn contains_call(expression: &CheckedExpression) -> bool {
     matches!(expression, CheckedExpression::UserCall { .. })
-        || expression_children(expression).into_iter().any(contains_call)
+        || expression_children(expression)
+            .into_iter()
+            .any(contains_call)
 }
 
 /// Audit the complete direct-call closure before a writer may execute it.
@@ -48,7 +50,11 @@ impl<'program, S: WakeScope<'program> + ?Sized> Audit<'_, 'program, S> {
         if !wake_scalar(self.scope.wake_nominals(), ty) {
             return false;
         }
-        if !self.captures.iter().any(|(captured, _)| *captured == binding) {
+        if !self
+            .captures
+            .iter()
+            .any(|(captured, _)| *captured == binding)
+        {
             self.captures.push((binding, ty));
         }
         true
@@ -100,9 +106,7 @@ impl<'program, S: WakeScope<'program> + ?Sized> Audit<'_, 'program, S> {
                 residual_drops,
                 ..
             } => {
-                !consume_root
-                    && residual_drops.is_empty()
-                    && self.binding(*binding, caller, false)
+                !consume_root && residual_drops.is_empty() && self.binding(*binding, caller, false)
             }
             CheckedExpression::BorrowAddressed { root, .. }
             | CheckedExpression::ContainerMeasure { root, .. }
@@ -173,8 +177,12 @@ impl<'program, S: WakeScope<'program> + ?Sized> Audit<'_, 'program, S> {
                     && !releases_displaced_storage
                     && self.expression(value, false)
             }
-            CheckedStatement::Match { scrutinee, arms, .. }
-            | CheckedStatement::ValueMatchLet { scrutinee, arms, .. } => {
+            CheckedStatement::Match {
+                scrutinee, arms, ..
+            }
+            | CheckedStatement::ValueMatchLet {
+                scrutinee, arms, ..
+            } => {
                 self.expression(scrutinee, false)
                     && arms.iter().all(|arm| {
                         arm.covered.is_empty()

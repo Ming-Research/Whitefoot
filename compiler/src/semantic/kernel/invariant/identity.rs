@@ -61,7 +61,11 @@ pub(crate) struct CarriedIdentity {
 impl CarriedIdentity {
     /// The key of this obligation of `node` in the specification's ledger: the position and the
     /// path in its role, the ordinal its number.
-    pub(crate) fn key(&self, names: &Names, node: &NodePath) -> Result<ObligationKey, StateFailure> {
+    pub(crate) fn key(
+        &self,
+        names: &Names,
+        node: &NodePath,
+    ) -> Result<ObligationKey, StateFailure> {
         let path = path_spelling(&self.path);
         let role = match self.position {
             Position::Argument { callee, parameter } => {
@@ -112,7 +116,9 @@ fn path_spelling(path: &[Step]) -> String {
             Step::Payload { variant, field } => format!("v{variant}.{field}"),
             Step::Index(_) => "i".to_owned(),
             // INV-2's paths have no other step.
-            Step::Referent | Step::Pages | Step::Measure(_) | Step::Tag | Step::WholeSelection => format!("{step:?}"),
+            Step::Referent | Step::Pages | Step::Measure(_) | Step::Tag | Step::WholeSelection => {
+                format!("{step:?}")
+            }
         })
         .collect::<Vec<_>>()
         .join("/")
@@ -151,21 +157,30 @@ pub(crate) fn of_record(
             requires_clause,
             Some(&record.site),
         ),
-        ObligationSubject::Construction { type_invariant } => {
-            (Position::Formed, Vec::new(), type_invariant, Some(&record.site))
-        }
+        ObligationSubject::Construction { type_invariant } => (
+            Position::Formed,
+            Vec::new(),
+            type_invariant,
+            Some(&record.site),
+        ),
         ObligationSubject::AtomicExit {
             statement,
             target,
             type_invariant,
-        } => (Position::Target(*target), Vec::new(), type_invariant, Some(statement)),
+        } => (
+            Position::Target(*target),
+            Vec::new(),
+            type_invariant,
+            Some(statement),
+        ),
         ObligationSubject::Postcondition { relation_ordinal } => {
             let postcondition = function.postconditions.get(*relation_ordinal as usize)?;
             let selector = &postcondition.selector;
             if !selector.generated {
                 return None;
             }
-            let position = postcondition.exit_parameter
+            let position = postcondition
+                .exit_parameter
                 .map_or(Position::Result(selector.ordinal), Position::Parameter);
             (position, routed(selector.route), &selector.block, None)
         }

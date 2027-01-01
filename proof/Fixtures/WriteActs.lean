@@ -2,7 +2,6 @@ import Fixtures.Calls
 import Fixtures.Lowering
 import Fixtures.SelectedReferences
 import Fixtures.States
-import Whitefoot.DescribeStatements
 import Whitefoot.FirstCaseBodies
 import Whitefoot.FirstCaseState
 import Whitefoot.SecondCaseBodies

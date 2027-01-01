@@ -6,6 +6,8 @@ public import Whitefoot.ConcurrencyProof.MemberBirths
 public import Whitefoot.ConcurrencyProof.MemberTakes
 public import Whitefoot.ConcurrencyProof.ReplayAdvance
 public import Whitefoot.ConcurrencyProof.ReplayPlaces
+public import Whitefoot.ConcurrencyProof.ReplayKeep
+public import Whitefoot.ConcurrencyProof.MemberRowRun
 
 /-! # A member's row in the actual run (#1124)
 

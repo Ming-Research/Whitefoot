@@ -107,7 +107,9 @@ theorem moved (h : R.StepFrom m s st m') (frames : st.frames = f :: callers)
   · apply (suspendedAgree_after (R := R) h.carries reach step h.2.2.1 frames found now
       ({ f with point := n, children := cs } :: callers) holes).mp
     have above := (suspendedAgree_point (R := R.valuedAt m) (m := m') (frames := st.frames)
-      (f := { f with children := cs }) here there holes callers).mpr (suspendedAgree_children waits)
+      (f := { f with children := cs }) (n := n)
+      (by change R.nodeOf.functionAt n = R.nodeOf.functionAt f.point
+          simp only [NodeMap.functionAt, here, there]) holes callers).mpr (suspendedAgree_children waits)
     exact Creation.stack_types (R := R.valuedAt m) (fs := st.frames) types holes
       { f with point := n, children := cs } callers above
 

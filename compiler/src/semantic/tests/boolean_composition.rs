@@ -58,7 +58,6 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(judged.operations.len(), 1);
 }
 
-
 /// `bnot` flips the sign both ways, and the De Morgan shape falls out of
 /// recursion, never rewriting: `+bnot(bor(A, B))` records `-bor`, `-A`,
 /// `-B`; `-bnot(bor(A, B))` flips to the disjunctive sign and stops after

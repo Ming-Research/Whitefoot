@@ -168,7 +168,10 @@ fn a_segments_length_read_is_found_wherever_the_reference_is_formed() {
             .collect::<Vec<_>>();
         (name, found)
     });
-    assert_eq!(pairs, PAIRS.map(|(name, _, _, granted)| (name, vec![granted])));
+    assert_eq!(
+        pairs,
+        PAIRS.map(|(name, _, _, granted)| (name, vec![granted]))
+    );
 }
 
 #[test]

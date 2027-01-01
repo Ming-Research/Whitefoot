@@ -78,7 +78,8 @@ fn judge(cases: &[(&str, bool, String)]) {
             Err(failure) => !keeps && failure.rule_id() == Some("REF-2"),
         };
         if !right {
-            let got = outcome.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
+            let got =
+                outcome.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
             let want = if *keeps { "accepted" } else { "REF-2" };
             wrong.push(format!("{name}: want {want}, got {got}"));
         }
@@ -128,17 +129,32 @@ fn probe(window: &Slots<u64, 8>) -> result: u64 writes(window) contract {{
         (
             "filled, one left",
             true,
-            source("writes(items.filled), writes(items.len)", shorter, 2, "remove_first"),
+            source(
+                "writes(items.filled), writes(items.len)",
+                shorter,
+                2,
+                "remove_first",
+            ),
         ),
         (
             "filled, maybe none left",
             false,
-            source("writes(items.filled), writes(items.len)", shorter, 1, "remove_first"),
+            source(
+                "writes(items.filled), writes(items.len)",
+                shorter,
+                1,
+                "remove_first",
+            ),
         ),
         (
             "filled, length untold",
             false,
-            source("writes(items.filled), writes(items.len)", "", 2, "remove_first"),
+            source(
+                "writes(items.filled), writes(items.len)",
+                "",
+                2,
+                "remove_first",
+            ),
         ),
     ]);
 }

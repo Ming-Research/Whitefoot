@@ -683,7 +683,7 @@ store `s`, and the window has its type in the store `t`. `LengthRead` says how t
 def WordIn (tc : TypeCells T) (rt : Root → Option T) (val : Valuation) (s t : Store) (x : Sel) (ts : List (StepR T))
     (y : ObservedPart) (z : Place) : Prop :=
   ∃ k c b e r i rest, StandsFrom tc val s x (ts.take k) (.one c) ∧ RowEdit.addressTy tc t rt c = some b ∧
-    tc.elem b = some e ∧ ts[k]? = some r ∧ i ≠ Layout.slots ∧ LengthRead y r (i :: rest) ∧ z = c.below (i :: rest)
+    tc.elem b = some e ∧ ts[k]? = some r ∧ i ≠ Layout.slots ∧ LengthRead tc val y r (i :: rest) ∧ z = c.below (i :: rest)
 
 /-- A word of a window the path passes in the later store is one of a window it
 leads to in the machine's, or lies below a place written since. -/

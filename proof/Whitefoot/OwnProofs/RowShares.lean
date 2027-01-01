@@ -1749,7 +1749,7 @@ theorem exchange_kept_at {pre post : List (Ev Ty)} {p q : RPlace Ty}
       exchangeVerdict d.context.tc d.context.proves l m ≠ .overlap := by
   have a := args_apart_at events
   unfold argumentsApart at a
-  have k : exchangeTargetsApart d.context (d.captures pre).input p q = true := (Bool.and_eq_true_iff.mp a).2
+  have k : exchangeTargetsApart d.context (d.captures pre).input p q = true := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp a).2).1
   intro l hl m hm
   have pair := List.all_eq_true.mp k (l, m)
     (List.mem_flatMap.mpr ⟨l, hl, List.mem_map.mpr ⟨m, hm, rfl⟩⟩)

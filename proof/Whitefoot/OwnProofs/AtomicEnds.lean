@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 
 /-!
 # The rows that complete an atomic statement (#2011)

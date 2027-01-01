@@ -11,6 +11,7 @@ public import Whitefoot.OwnProofs.RowFits
 public import Whitefoot.OwnProofs.StatementBindingsTyped
 public import Whitefoot.OwnProofs.TargetIdentities
 public import Whitefoot.OwnProofs.WaitingWrites
+public import Whitefoot.OwnProofs.RowKeyEdits
 
 /-!
 # A frame that waits, after a row of the frame running above it
@@ -110,8 +111,8 @@ theorem waits_same {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Boo
     (narrow : WritesNarrow (writeEntryPlaces s ba upper) (writeEntryPlaces t ba upper))
     (narrowParts : WritesNarrow (writeEntryPlaces s (ba.structuralRow tc) upper)
       (writeEntryPlaces t (ba.structuralRow tc) upper))
-    (old : waitsHeld tc prog pr s fn r act fa upper dests = true) :
-    waitsHeld tc prog pr t fn r act fa upper dests = true := by
+    {edge : Option WaitEdge} (old : waitsHeld tc prog pr s fn r act fa upper dests edge = true) :
+    waitsHeld tc prog pr t fn r act fa upper dests edge = true := by
   have refs : waitingRefs t a act = waitingRefs s a act := by
     unfold waitingRefs
     have all : ∀ (l : List (Holder Ty)), (∀ z ∈ l, z.invalid = none →
@@ -215,50 +216,24 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
 
 /-- A frame still waits as it must after the strand's row, where the row
 leaves its entry copies and what its valid references hold as they were. -/
-theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above : Frame P}
+theorem waitsAt_kept {edge : Option WaitEdge} {u : Store} {es : List RowEvent} {ctl : Control P} {g above : Frame P}
     (reach : R.Reached m) (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl)
     (same : SameMachine m.store u g.act)
     (holders : ∀ fn r b a, Waits R m g above fn r b a → ∀ z ∈ a.holders, z.invalid = none →
       u.root? (.binding g.act z.name) = m.store.root? (.binding g.act z.name))
-    (old : R.WaitsHeldAt m g above) : (R.valuedAt m).WaitsHeldAt (m.afterRow s u es) g above := by
+    (old : R.WaitsHeldAt m g above edge) : (R.valuedAt m).WaitsHeldAt (m.afterRow s u es) g above edge := by
   obtain ⟨fn, r, b, a, w⟩ := waits_of reach old
-  obtain ⟨fn', r', fa, ja, point, pointA, held⟩ := old
+  obtain ⟨fn', r', fa, point, pointA, held⟩ := old
   rw [w.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
   cases body : R.prog[fa]? with
   | none => simp [waitsHeld, w.body, body] at held
   | some ba =>
-    refine ⟨fn, r, fa, ja, w.point, pointA, ?_⟩
+    refine ⟨fn, r, fa, w.point, pointA, ?_⟩
     rw [Machine.afterRow_store]
     have whole := row_narrow (R := R) ba above.act reach run res
     have parts := row_narrow (R := R) (ba.structuralRow R.tc) above.act reach run res
     exact waits_same w.body body (Realized.ins_of_stateAt w.body w.state) same (holders fn r b a w) whole parts held
-
-omit [Code C P] [DecidableEq Ty] in
-/-- The type a stack gives an object's state is the declared type of a
-statement binding that names the object. -/
-theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.frames) {o : ObjId} {u : Ty}
-    (h : R.rootTy gs m.store (.state o) = some u) :
-    StatementBindings.BinderNames R m o (some (u, .ref)) := by
-  simp only [SeqRun.rootTy, stackRootTy] at h
-  obtain ⟨k, hk, named⟩ := List.exists_of_findSome?_eq_some h
-  cases hp : R.nodeOf k.point with
-  | none => simp [hp] at named
-  | some idx =>
-    obtain ⟨fn, j⟩ := idx
-    cases hb : R.prog[fn]? with
-    | none => simp [hp, hb] at named
-    | some b =>
-      simp only [hp, hb, Option.bind_some] at named
-      obtain ⟨x, found, decl⟩ := Option.bind_eq_some_iff.mp named
-      have held := List.find?_some found
-      refine ⟨k, b, x, ⟨st, mem, sub k hk, fn, j, hp, hb, List.mem_of_find?_eq_some found⟩,
-        ⟨[], beq_iff_eq.mp held⟩, ?_⟩
-      split at decl
-      · rename_i eq
-        cases decl
-        exact eq
-      · cases decl
 
 /-- A declared type the lower frames of a stack give a root is the one the
 whole stack gives it. -/
@@ -1073,8 +1048,8 @@ theorem pending {holes : List Place}
       rfl
     · exact List.all_eq_true.mp (all z mem valid v root) q hole
   · intro i q hq
-    obtain ⟨fa, ja, ba, t, point, body, result, position⟩ := ready i q hq
-    refine ⟨fa, ja, ba, t, point, body, result, ?_⟩
+    obtain ⟨fa, ba, t, point, body, result, position⟩ := ready i q hq
+    refine ⟨fa, ba, t, point, body, result, ?_⟩
     rw [Machine.afterRow_store]
     exact h.position (List.mem_of_getElem? hq) position
 

@@ -161,9 +161,10 @@ fn a_recursive_group_passes_its_unchanged_borrows_in_one_record() {
     // load the same immutable slot independently.
     for (_, block) in blocks(weigh) {
         let mut fields = std::collections::BTreeSet::new();
-        for line in block.lines().filter(|line| {
-            line.contains("getelementptr inbounds") && line.contains("ptr %wf.env,")
-        }) {
+        for line in block
+            .lines()
+            .filter(|line| line.contains("getelementptr inbounds") && line.contains("ptr %wf.env,"))
+        {
             let field = line.rsplit(", i32 ").next().expect("a record field");
             assert!(fields.insert(field), "slot loaded twice in {block}");
         }
@@ -233,8 +234,7 @@ fn a_record_slot_is_loaded_only_in_the_branch_that_uses_it() {
     assert!(
         lines[load_at + 1..].iter().any(|line| {
             line.split(|character: char| {
-                character.is_ascii_whitespace()
-                    || matches!(character, ',' | '[' | ']' | '(' | ')')
+                character.is_ascii_whitespace() || matches!(character, ',' | '[' | ']' | '(' | ')')
             })
             .any(|operand| operand == loaded)
         }),
@@ -298,13 +298,20 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(loads.len(), 1, "{first}");
         let (_, body) = &loads[0];
         assert_eq!(body.matches("load ptr, ptr %wf.env.v").count(), 2, "{body}");
-        assert_eq!(body.matches("call void @llvm.memmove.").count(), 2, "{body}");
+        assert_eq!(
+            body.matches("call void @llvm.memmove.").count(),
+            2,
+            "{body}"
+        );
         assert_local_record_consumers(body, |line| line.contains("call void @llvm.memmove."));
         assert!(!first.contains("%wf.env.v2."), "{first}");
         if size == 0 {
             assert!(!first.contains(".body:"), "{first}");
         } else {
-            assert!(first.contains("getelementptr inbounds [2 x i64]"), "{first}");
+            assert!(
+                first.contains("getelementptr inbounds [2 x i64]"),
+                "{first}"
+            );
         }
         let second = emitted_function(&llvm, "_env_compare_second");
         assert!(!second.contains("load ptr, ptr %wf.env.v"), "{second}");
@@ -915,7 +922,10 @@ fn opaque_u8(value: u8) -> result: u8 pure {
             .nth(1)
             .and_then(|rest| rest.split(',').next())
             .expect("an element address names its base");
-        assert!(!body.1.contains(&format!("  {base} = ")), "{base} in {same}");
+        assert!(
+            !body.1.contains(&format!("  {base} = ")),
+            "{base} in {same}"
+        );
     }
 
     // The splitter's arguments taken from the function body exist before its
@@ -939,11 +949,14 @@ fn opaque_u8(value: u8) -> result: u8 pure {
         .into_iter()
         .filter(|op| op.starts_with("%") && !splitter_own(op))
         .collect();
-    assert!(body_operands.len() >= 3, "the captures and the counts array: {call}");
+    assert!(
+        body_operands.len() >= 3,
+        "the captures and the counts array: {call}"
+    );
     for operand in body_operands {
-        let defined = count.find(&format!("  {operand} = ")).or_else(|| {
-            header(count).contains(&format!(" {operand}")).then_some(0)
-        });
+        let defined = count
+            .find(&format!("  {operand} = "))
+            .or_else(|| header(count).contains(&format!(" {operand}")).then_some(0));
         assert!(
             defined.is_some_and(|at| at < budget),
             "{operand} is defined before the budget query in {count}"

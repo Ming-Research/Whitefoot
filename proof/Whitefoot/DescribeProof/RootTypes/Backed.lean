@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.RootTypes.Wants
+public import Whitefoot.DescribeProof.RootTypes.Operands
 
 /-!
 # A second row's trees as the source writes them (#2031)

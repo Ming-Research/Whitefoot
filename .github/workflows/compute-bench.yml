@@ -124,7 +124,6 @@ jobs:
       # fails validation before any job starts.
       - name: Record the Rust toolchain and set the scratch root
         run: |
-          rustup default stable
           rustc -vV
           cargo --version
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/scratch" >> "$GITHUB_ENV"

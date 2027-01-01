@@ -1,8 +1,9 @@
 module
 
-public import Whitefoot.CallProof.MemberRoots
 public import Whitefoot.StatementCover
 public import Whitefoot.PhysicalReading
+public import Whitefoot.CallProof.AccessCauses
+public import Whitefoot.ConcurrencyProof.SerialJoins
 
 /-! # A copy's numbered entry survives the end of its activation [WAIT-2] -/
 

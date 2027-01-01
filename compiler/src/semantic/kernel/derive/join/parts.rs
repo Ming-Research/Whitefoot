@@ -24,8 +24,8 @@ use super::super::super::number::Num;
 use super::super::super::sources::branches;
 use super::super::super::state::fact_chain::FactChain;
 use super::super::super::state::facts::{Fact, Selected};
-use super::super::super::state::values::{Node, Path, Reading, Step, Taken, Unread, ValueId};
 use super::super::super::state::type_parts::{MEASURES, steps_below, type_below};
+use super::super::super::state::values::{Node, Path, Reading, Step, Taken, Unread, ValueId};
 use super::super::super::state::{Point, State, StateFailure};
 use super::super::problem::{integer_range, range_of};
 use super::{Affine, AtFork, Fork, Inputs, Place, stated};
@@ -77,11 +77,19 @@ impl Holder {
 /// Whether a value an input with `facts` passes may be of `variant`: not one
 /// built as another variant, one a fact selects as another, nor a join's value
 /// made only of such. A value read back is the written one.
-fn may_be(state: &mut State<'_>, facts: &FactChain, value: ValueId, variant: u32) -> Result<bool, StateFailure> {
+fn may_be(
+    state: &mut State<'_>,
+    facts: &FactChain,
+    value: ValueId,
+    variant: u32,
+) -> Result<bool, StateFailure> {
     let another = facts
         .iter()
         .filter_map(|fact| match fact {
-            Fact::Selection { value, selected: Selected::Tag(tag) } if *tag != variant => Some(*value),
+            Fact::Selection {
+                value,
+                selected: Selected::Tag(tag),
+            } if *tag != variant => Some(*value),
             _ => None,
         })
         .collect::<HashSet<_>>();
@@ -97,7 +105,10 @@ fn may_be(state: &mut State<'_>, facts: &FactChain, value: ValueId, variant: u32
         }
         match state.node(value) {
             Node::ReadBack { written, .. } => below.push(*written),
-            Node::Construct { variant: Some(built), .. } if *built != variant => {}
+            Node::Construct {
+                variant: Some(built),
+                ..
+            } if *built != variant => {}
             _ => return Ok(true),
         }
     }
@@ -108,8 +119,16 @@ fn may_be(state: &mut State<'_>, facts: &FactChain, value: ValueId, variant: u32
 /// `entered` above the value or not: through at most one payload, and below
 /// no subscript.
 fn is_part(path: &[Step], entered: bool) -> bool {
-    let below = |step: &Step| matches!(step, Step::Field(_) | Step::Deref | Step::Payload { .. } | Step::Measure(_));
-    let payloads = path.iter().filter(|step| matches!(step, Step::Payload { .. })).count();
+    let below = |step: &Step| {
+        matches!(
+            step,
+            Step::Field(_) | Step::Deref | Step::Payload { .. } | Step::Measure(_)
+        )
+    };
+    let payloads = path
+        .iter()
+        .filter(|step| matches!(step, Step::Payload { .. }))
+        .count();
     path.iter().all(below) && payloads + usize::from(entered) <= 1
 }
 
@@ -145,24 +164,38 @@ enum Base {
 /// value's parts are not below: a join's, a write's, a construction's.
 fn based(node: &Node, value: ValueId) -> Option<(Base, Path)> {
     Some(match node {
-        Node::Sub { value, path } | Node::OverCeiling(Unread::Below { value, path }) => (Base::Value(*value), path.clone()),
+        Node::Sub { value, path } | Node::OverCeiling(Unread::Below { value, path }) => {
+            (Base::Value(*value), path.clone())
+        }
         Node::Leaf { content, path } => (Base::Leaf(*content), path.clone()),
         Node::Header { content, path } => (Base::Header(*content), path.clone()),
         Node::Fresh { content, path } => (Base::Fresh(*content), path.clone()),
         Node::Entry { root, path } => (Base::Entry(*root), path.clone()),
-        Node::ReadBack { read, .. } | Node::OverCeiling(Unread::Place(read)) => (Base::Read(read.reference), read.path.clone()),
-        Node::OverCeiling(Unread::Leaf { content, path }) => (Base::Leaf(*content), path.clone()),
-        Node::OverCeiling(Unread::Element { window, taken, below }) => {
-            (Base::Element(Box::new((window.clone(), *taken))), below.clone())
+        Node::ReadBack { read, .. } | Node::OverCeiling(Unread::Place(read)) => {
+            (Base::Read(read.reference), read.path.clone())
         }
-        Node::Opaque(_) | Node::Operation { .. } | Node::Product(_) | Node::NamedConst(_) => (Base::Value(value), Vec::new()),
+        Node::OverCeiling(Unread::Leaf { content, path }) => (Base::Leaf(*content), path.clone()),
+        Node::OverCeiling(Unread::Element {
+            window,
+            taken,
+            below,
+        }) => (
+            Base::Element(Box::new((window.clone(), *taken))),
+            below.clone(),
+        ),
+        Node::Opaque(_) | Node::Operation { .. } | Node::Product(_) | Node::NamedConst(_) => {
+            (Base::Value(value), Vec::new())
+        }
         _ => return None,
     })
 }
 
 /// The values `facts` name, and the terms of a sum among them, such as the
 /// length a storage row's last slot is one below.
-pub(super) fn named_by<'a>(state: &State<'_>, facts: impl IntoIterator<Item = &'a Fact>) -> HashSet<ValueId> {
+pub(super) fn named_by<'a>(
+    state: &State<'_>,
+    facts: impl IntoIterator<Item = &'a Fact>,
+) -> HashSet<ValueId> {
     let mut named = HashSet::new();
     let mut pending = facts.into_iter().flat_map(Fact::values).collect::<Vec<_>>();
     while let Some(value) = pending.pop() {
@@ -349,7 +382,13 @@ impl Said {
     /// definition; a `measure` of one is computed from theirs. A
     /// measure is at most the one beside it that bounds it [TYPE-12], so it
     /// has more than its type's range where that one has.
-    fn misses(&self, state: &mut State<'_>, value: ValueId, range: &(Num, Num), measure: bool) -> Result<bool, StateFailure> {
+    fn misses(
+        &self,
+        state: &mut State<'_>,
+        value: ValueId,
+        range: &(Num, Num),
+        measure: bool,
+    ) -> Result<bool, StateFailure> {
         let unknown = match state.node(value) {
             Node::Sub { value, .. } => !matches!(state.node(*value), Node::NamedConst(_)),
             Node::Opaque(_)
@@ -358,11 +397,18 @@ impl Said {
             | Node::Leaf { .. }
             | Node::Entry { .. }
             | Node::ReadBack { .. }
-            | Node::OverCeiling(Unread::Place(_) | Unread::Element { .. } | Unread::Leaf { .. }) => true,
-            Node::Select { .. } | Node::Cond { .. } | Node::OverCeiling(Unread::Below { .. } | Unread::Joined { .. }) => !measure,
+            | Node::OverCeiling(Unread::Place(_) | Unread::Element { .. } | Unread::Leaf { .. }) => {
+                true
+            }
+            Node::Select { .. }
+            | Node::Cond { .. }
+            | Node::OverCeiling(Unread::Below { .. } | Unread::Joined { .. }) => !measure,
             _ => false,
         };
-        if !unknown || self.values.contains(&value) || range_of(state, value).is_some_and(|known| known != *range) {
+        if !unknown
+            || self.values.contains(&value)
+            || range_of(state, value).is_some_and(|known| known != *range)
+        {
             return Ok(false);
         }
         match state.bound_beside(value)? {
@@ -375,7 +421,13 @@ impl Said {
     /// whether it is a measure then: where `part`'s value in each input, or in
     /// each case of a write, may be a part of the one `whole` has there. The
     /// paths may differ, so this may say so of a value that is none.
-    fn holds(&mut self, state: &mut State<'_>, whole: ValueId, part: ValueId, entered: bool) -> Result<Option<bool>, StateFailure> {
+    fn holds(
+        &mut self,
+        state: &mut State<'_>,
+        whole: ValueId,
+        part: ValueId,
+        entered: bool,
+    ) -> Result<Option<bool>, StateFailure> {
         if whole == part {
             return Ok(Some(false));
         }
@@ -388,7 +440,11 @@ impl Said {
         // another variant.
         let (base, prefix) = based(&node, whole).unwrap_or((Base::Value(whole), Vec::new()));
         let mut found = based(&part_node, part)
-            .filter(|(other, path)| base == *other && path.starts_with(&prefix) && is_part(&path[prefix.len()..], entered))
+            .filter(|(other, path)| {
+                base == *other
+                    && path.starts_with(&prefix)
+                    && is_part(&path[prefix.len()..], entered)
+            })
             .map(|(_, path)| matches!(path.last(), Some(Step::Measure(_))));
         // A measure read alike in two ways, such as an empty container's, is
         // one value whatever the two are below.
@@ -414,19 +470,41 @@ impl Said {
         } else if found.is_none() {
             found = match (&node, &part_node) {
                 (
-                    Node::Cond { conditions, then, otherwise },
-                    Node::Cond { conditions: others, then: held, otherwise: kept },
-                ) if conditions == others => self.each_holds(state, &[*then, *otherwise], &[*held, *kept], entered)?,
+                    Node::Cond {
+                        conditions,
+                        then,
+                        otherwise,
+                    },
+                    Node::Cond {
+                        conditions: others,
+                        then: held,
+                        otherwise: kept,
+                    },
+                ) if conditions == others => {
+                    self.each_holds(state, &[*then, *otherwise], &[*held, *kept], entered)?
+                }
                 // Where both cases have one value there, that value is the part.
-                (Node::Cond { then, otherwise, .. }, _) => self.each_holds(state, &[*then, *otherwise], &[part, part], entered)?,
-                (Node::Construct { variant, fields, .. }, _) if variant.is_none() || !entered => {
+                (
+                    Node::Cond {
+                        then, otherwise, ..
+                    },
+                    _,
+                ) => self.each_holds(state, &[*then, *otherwise], &[part, part], entered)?,
+                (
+                    Node::Construct {
+                        variant, fields, ..
+                    },
+                    _,
+                ) if variant.is_none() || !entered => {
                     self.one_holds(state, fields, part, entered || variant.is_some())?
                 }
                 (Node::Opaque(_), _) if let Some(content) = state.given_content(whole) => {
                     self.holds(state, content, part, entered)?
                 }
                 (Node::Leaf { .. }, _) => self.computed_holds(state, whole, part, entered)?,
-                (Node::Header { content, path }, _) if state.loop_changes_below(*content, path)? => {
+                (Node::Header { content, path }, _)
+                    if state.loop_changes_below(*content, path)? =>
+                {
                     self.computed_holds(state, whole, part, entered)?
                 }
                 (Node::OverCeiling(_), _) => {
@@ -458,7 +536,10 @@ impl Said {
         };
         for from in 0..path.len() {
             let end = &path[from..];
-            if is_part(end, entered) && has_path(state, ty, end, entered) && state.sub(whole, end.to_vec())? == part {
+            if is_part(end, entered)
+                && has_path(state, ty, end, entered)
+                && state.sub(whole, end.to_vec())? == part
+            {
                 return Ok(Some(matches!(end.last(), Some(Step::Measure(_)))));
             }
         }
@@ -502,7 +583,13 @@ impl Said {
 
     /// Whether `part` may be a part of `whole`, found one step down its type
     /// at a time.
-    fn computed_holds(&mut self, state: &mut State<'_>, whole: ValueId, part: ValueId, entered: bool) -> Result<Option<bool>, StateFailure> {
+    fn computed_holds(
+        &mut self,
+        state: &mut State<'_>,
+        whole: ValueId,
+        part: ValueId,
+        entered: bool,
+    ) -> Result<Option<bool>, StateFailure> {
         let Some(CheckedType::Nominal(nominal)) = state.type_of(whole) else {
             return Ok(None);
         };
@@ -513,7 +600,12 @@ impl Said {
         let mut found = None;
         for step in steps_below(state.types(), CheckedType::Nominal(nominal), entered) {
             let below = state.sub(whole, vec![step])?;
-            found = self.holds(state, below, part, entered || matches!(step, Step::Payload { .. }))?;
+            found = self.holds(
+                state,
+                below,
+                part,
+                entered || matches!(step, Step::Payload { .. }),
+            )?;
             if found.is_some() {
                 break;
             }
@@ -524,7 +616,13 @@ impl Said {
 
     /// What is said of the named values among `parts` that may be at or below
     /// `value`.
-    fn among(&mut self, state: &mut State<'_>, value: ValueId, parts: &[(ValueId, Below)], entered: bool) -> Result<Below, StateFailure> {
+    fn among(
+        &mut self,
+        state: &mut State<'_>,
+        value: ValueId,
+        parts: &[(ValueId, Below)],
+        entered: bool,
+    ) -> Result<Below, StateFailure> {
         let mut found = Below::default();
         for (part, below) in parts {
             found = match self.holds(state, value, *part, entered)? {
@@ -542,7 +640,12 @@ impl Said {
     /// What the facts say at or below `value`, a payload `entered` above it or
     /// not: of the parts they name, and of those that how the value was made
     /// gives values to.
-    fn below(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Below, StateFailure> {
+    fn below(
+        &mut self,
+        state: &mut State<'_>,
+        value: ValueId,
+        entered: bool,
+    ) -> Result<Below, StateFailure> {
         if let Some(known) = self.known.get(&(value, entered)) {
             return Ok(*known);
         }
@@ -551,8 +654,16 @@ impl Said {
         // The inputs of a join and the cases of a write that give a value with
         // parts, stopped at the atoms' ceiling or not.
         let (inputs, cases) = match ty {
-            Some(CheckedType::Integer(_) | CheckedType::Unit | CheckedType::Bool | CheckedType::Float(_)) => (None, None),
-            _ => (state.joined_inputs(value)?, state.conditional_inputs(value)?),
+            Some(
+                CheckedType::Integer(_)
+                | CheckedType::Unit
+                | CheckedType::Bool
+                | CheckedType::Float(_),
+            ) => (None, None),
+            _ => (
+                state.joined_inputs(value)?,
+                state.conditional_inputs(value)?,
+            ),
         };
         let found = match (&node, ty) {
             (_, Some(CheckedType::Integer(ty))) => Below {
@@ -576,7 +687,9 @@ impl Said {
                 says: true,
                 ..Below::default()
             },
-            (_, Some(CheckedType::Unit | CheckedType::Bool | CheckedType::Float(_))) => Below::default(),
+            (_, Some(CheckedType::Unit | CheckedType::Bool | CheckedType::Float(_))) => {
+                Below::default()
+            }
             _ if inputs.is_some() || cases.is_some() => {
                 let named = match &inputs {
                     Some((join, _)) => self.joined.get(join).cloned().unwrap_or_default(),
@@ -589,37 +702,50 @@ impl Said {
                     let below = self.below(state, case, entered)?;
                     found = Some(found.map_or(below, |found| found.both(below)));
                 }
-                self.among(state, value, &named, entered)?.or(found.unwrap_or_default())
+                self.among(state, value, &named, entered)?
+                    .or(found.unwrap_or_default())
             }
-            (Node::Construct { variant, fields, .. }, _) => {
+            (
+                Node::Construct {
+                    variant, fields, ..
+                },
+                _,
+            ) => {
                 let mut found = Below {
                     leaves_out: variant.is_some(),
                     ..Below::default()
                 };
                 if variant.is_none() || !entered {
                     for field in fields {
-                        found = found.or(self.below(state, *field, entered || variant.is_some())?);
+                        found =
+                            found.or(self.below(state, *field, entered || variant.is_some())?);
                     }
                 }
                 found
             }
-            (Node::Opaque(_), _) if let Some(content) = state.given_content(value) => {
-                self.named(&node, value, entered).or(self.below(state, content, entered)?)
-            }
+            (Node::Opaque(_), _) if let Some(content) = state.given_content(value) => self
+                .named(&node, value, entered)
+                .or(self.below(state, content, entered)?),
             // A named constant's parts have the bounds of its declaration,
             // which no fact names.
             (Node::NamedConst(_), _) => Below {
                 says: true,
                 ..self.named(&node, value, entered)
             },
-            (Node::Sub { value: whole, .. }, _) if matches!(state.node(*whole), Node::NamedConst(_)) => Below {
-                says: true,
-                ..self.named(&node, value, entered)
-            },
+            (Node::Sub { value: whole, .. }, _)
+                if matches!(state.node(*whole), Node::NamedConst(_)) =>
+            {
+                Below {
+                    says: true,
+                    ..self.named(&node, value, entered)
+                }
+            }
             // The parts of a value a write or a loop changed at a place below
             // it are each computed on their own; one the loop changes whole is
             // one iteration's, of which only the facts speak.
-            (Node::Leaf { .. }, _) => self.named(&node, value, entered).or(self.computed(state, value, entered)?),
+            (Node::Leaf { .. }, _) => self
+                .named(&node, value, entered)
+                .or(self.computed(state, value, entered)?),
             (Node::Header { content, path }, _) => {
                 let named = self.named(&node, value, entered);
                 if state.loop_changes_below(*content, path)? {
@@ -628,7 +754,9 @@ impl Said {
                     named
                 }
             }
-            (Node::OverCeiling(_), _) => self.named(&node, value, entered).or(self.over(state, value, entered)?),
+            (Node::OverCeiling(_), _) => self
+                .named(&node, value, entered)
+                .or(self.over(state, value, entered)?),
             // A value read back is the written one's equal, which a bound does
             // not open; only the variant it may hold is the written one's.
             (Node::ReadBack { written, .. }, _) => Below {
@@ -650,12 +778,19 @@ impl Said {
             .get(&base)
             .into_iter()
             .flatten()
-            .filter(|(path, _)| path.starts_with(&prefix) && is_part(&path[prefix.len()..], entered))
+            .filter(|(path, _)| {
+                path.starts_with(&prefix) && is_part(&path[prefix.len()..], entered)
+            })
             .fold(Below::default(), |found, (_, below)| found.or(*below))
     }
 
     /// What is said below `value`, found one step down its type at a time.
-    fn computed(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Below, StateFailure> {
+    fn computed(
+        &mut self,
+        state: &mut State<'_>,
+        value: ValueId,
+        entered: bool,
+    ) -> Result<Below, StateFailure> {
         let mut found = Below::default();
         let Some(ty) = state.type_of(value) else {
             return Ok(found);
@@ -686,7 +821,12 @@ impl Said {
 
     /// What is said below a value over the atoms' ceiling, whose parts may be
     /// within it: at each end of a path the facts name that its type has.
-    fn over(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Below, StateFailure> {
+    fn over(
+        &mut self,
+        state: &mut State<'_>,
+        value: ValueId,
+        entered: bool,
+    ) -> Result<Below, StateFailure> {
         let mut found = Below::default();
         for (part, end, entered) in self.at_ends(state, value, entered)? {
             let node = state.node(part).clone();
@@ -695,7 +835,9 @@ impl Said {
                     measures: reads_measure(state, &self.values, vec![part])?,
                     ..Below::default()
                 },
-                (_, Node::OverCeiling(_)) if !is_chosen(state, part) => self.named(&node, part, entered),
+                (_, Node::OverCeiling(_)) if !is_chosen(state, part) => {
+                    self.named(&node, part, entered)
+                }
                 _ => self.below(state, part, entered)?,
             });
         }
@@ -705,10 +847,16 @@ impl Said {
     /// The parts of a value over the atoms' ceiling that are within it, at
     /// the ends of the paths the facts name, and whether a payload is entered
     /// above each.
-    fn within_ceiling(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Vec<(ValueId, bool)>, StateFailure> {
+    fn within_ceiling(
+        &mut self,
+        state: &mut State<'_>,
+        value: ValueId,
+        entered: bool,
+    ) -> Result<Vec<(ValueId, bool)>, StateFailure> {
         let parts = self.at_ends(state, value, entered)?;
         let within = |(part, _, entered): (ValueId, _, bool)| {
-            (!matches!(state.node(part), Node::OverCeiling(_)) || is_chosen(state, part)).then_some((part, entered))
+            (!matches!(state.node(part), Node::OverCeiling(_)) || is_chosen(state, part))
+                .then_some((part, entered))
         };
         Ok(parts.into_iter().filter_map(within).collect())
     }
@@ -727,7 +875,8 @@ impl Said {
         };
         let ends = self.ends.take().unwrap_or_else(|| {
             let paths = self.paths.values().flatten();
-            let ends = paths.flat_map(|(path, _)| (0..path.len()).map(|from| path[from..].to_vec()));
+            let ends =
+                paths.flat_map(|(path, _)| (0..path.len()).map(|from| path[from..].to_vec()));
             let mut ends = ends.collect::<HashSet<_>>().into_iter().collect::<Vec<_>>();
             ends.sort_unstable_by_key(|path| path.iter().map(order).collect::<Vec<_>>());
             ends
@@ -736,7 +885,8 @@ impl Said {
             if is_part(end, entered) && has_path(state, ty, end, entered) {
                 let part = state.sub(value, end.clone())?;
                 if part != value {
-                    let entered = entered || end.iter().any(|step| matches!(step, Step::Payload { .. }));
+                    let entered =
+                        entered || end.iter().any(|step| matches!(step, Step::Payload { .. }));
                     found.push((part, end.last().copied(), entered));
                 }
             }
@@ -751,7 +901,9 @@ impl Said {
 fn is_chosen(state: &State<'_>, value: ValueId) -> bool {
     state.join_of(value).is_some()
         || match state.node(value) {
-            Node::OverCeiling(Unread::Below { value, .. }) => matches!(state.node(*value), Node::Cond { .. }),
+            Node::OverCeiling(Unread::Below { value, .. }) => {
+                matches!(state.node(*value), Node::Cond { .. })
+            }
             node => matches!(node, Node::Cond { .. }),
         }
 }
@@ -785,8 +937,15 @@ struct Search {
 impl Search {
     fn of(state: &State<'_>, inputs: &Inputs<'_>) -> Self {
         Self {
-            each: inputs.facts.iter().map(|facts| Said::of(state, facts.iter())).collect(),
-            all: Said::of(state, inputs.remaining.iter().flat_map(|arm| &inputs.facts[*arm])),
+            each: inputs
+                .facts
+                .iter()
+                .map(|facts| Said::of(state, facts.iter()))
+                .collect(),
+            all: Said::of(
+                state,
+                inputs.remaining.iter().flat_map(|arm| &inputs.facts[*arm]),
+            ),
         }
     }
 
@@ -829,7 +988,8 @@ impl Search {
         let mut holders: Vec<Holder> = Vec::new();
         let mut entered = HashSet::new();
         // Each with the place of the first integer or measure at or below it.
-        let mut pending: Vec<(Path, ValueId, Option<usize>, usize)> = vec![(Vec::new(), root, None, 0)];
+        let mut pending: Vec<(Path, ValueId, Option<usize>, usize)> =
+            vec![(Vec::new(), root, None, 0)];
         while let Some((path, value, holder, first)) = pending.pop() {
             if !entered.insert((value, holder)) {
                 continue;
@@ -837,12 +997,17 @@ impl Search {
             let Some((_, arms)) = state.joined_inputs(value)? else {
                 continue;
             };
-            let ty = state.type_of(value).or_else(|| arms.iter().find_map(|arm| state.type_of(*arm)));
+            let ty = state
+                .type_of(value)
+                .or_else(|| arms.iter().find_map(|arm| state.type_of(*arm)));
             if matches!(ty, Some(CheckedType::Integer(_))) {
                 out.push(path);
                 continue;
             }
-            let considered = holder.map_or_else(|| inputs.remaining.to_vec(), |holder: usize| holders[holder].remaining.clone());
+            let considered = holder.map_or_else(
+                || inputs.remaining.to_vec(),
+                |holder: usize| holders[holder].remaining.clone(),
+            );
             let Some(ty) = ty else {
                 continue;
             };
@@ -850,16 +1015,20 @@ impl Search {
                 continue;
             }
             let types = state.types();
-            let steps = state.part_counts().within(types, ty, holder.is_some(), first);
+            let steps = state
+                .part_counts()
+                .within(types, ty, holder.is_some(), first);
             let above = pending.len();
             for (step, first) in steps {
                 let mut full = path.clone();
                 full.push(step);
                 let holder = match step {
-                    Step::Payload { .. } => match holder_at(state, inputs, root, &full, path.len(), &mut holders)? {
-                        Some(holder) => Some(holder),
-                        None => continue,
-                    },
+                    Step::Payload { .. } => {
+                        match holder_at(state, inputs, root, &full, path.len(), &mut holders)? {
+                            Some(holder) => Some(holder),
+                            None => continue,
+                        }
+                    }
                     _ => holder,
                 };
                 let part = state.sub(root, full.clone())?;
@@ -907,12 +1076,23 @@ pub(super) fn places(
         }
         let ty = match state.type_of(*root) {
             None => {
-                let arms = state.joined_inputs(*root)?.map(|(_, arms)| arms).unwrap_or_default();
+                let arms = state
+                    .joined_inputs(*root)?
+                    .map(|(_, arms)| arms)
+                    .unwrap_or_default();
                 arms.iter().find_map(|arm| state.type_of(*arm))
             }
             ty => ty,
         };
-        if matches!(ty, None | Some(CheckedType::Unit | CheckedType::Bool | CheckedType::Integer(_) | CheckedType::Float(_))) {
+        if matches!(
+            ty,
+            None | Some(
+                CheckedType::Unit
+                    | CheckedType::Bool
+                    | CheckedType::Integer(_)
+                    | CheckedType::Float(_)
+            )
+        ) {
             continue;
         }
         let search = searched.get_or_insert_with(|| Search::of(state, inputs));
@@ -925,8 +1105,13 @@ pub(super) fn places(
             // value than the same part of the binding's whole value.
             let read = match binding {
                 Some(binding) if matches!(state.node(value), Node::OverCeiling(_)) => {
-                    let entry = Point { block: inputs.join, index: 0 };
-                    state.value_at(entry, *binding, &path)?.filter(|read| *read != value)
+                    let entry = Point {
+                        block: inputs.join,
+                        index: 0,
+                    };
+                    state
+                        .value_at(entry, *binding, &path)?
+                        .filter(|read| *read != value)
                 }
                 _ => None,
             };
@@ -937,14 +1122,19 @@ pub(super) fn places(
             let Some((selected, passed)) = state.joined_inputs(value)? else {
                 continue;
             };
-            let ty = state.type_of(value).or_else(|| passed.iter().find_map(|arm| state.type_of(*arm)));
+            let ty = state
+                .type_of(value)
+                .or_else(|| passed.iter().find_map(|arm| state.type_of(*arm)));
             let Some(CheckedType::Integer(ty)) = ty else {
                 continue;
             };
             if selected != inputs.join {
                 continue;
             }
-            let holder = match path.iter().position(|step| matches!(step, Step::Payload { .. })) {
+            let holder = match path
+                .iter()
+                .position(|step| matches!(step, Step::Payload { .. }))
+            {
                 Some(at) => match holder_at(state, inputs, *root, &path, at, &mut holders)? {
                     Some(holder) => Some(holder),
                     None => continue,
@@ -952,16 +1142,24 @@ pub(super) fn places(
                 None => None,
             };
             let measure = matches!(path.last(), Some(Step::Measure(_)));
-            let known = |place: &Place| place.value == value && place.root == Some(*root) && place.holder == holder;
+            let known = |place: &Place| {
+                place.value == value && place.root == Some(*root) && place.holder == holder
+            };
             if places.iter().any(known) {
                 continue;
             }
             // A part's remaining inputs pass different values of it, the
             // inputs that its holder leaves out among them.
-            if inputs.remaining.iter().all(|arm| passed[*arm] == passed[inputs.remaining[0]]) {
+            if inputs
+                .remaining
+                .iter()
+                .all(|arm| passed[*arm] == passed[inputs.remaining[0]])
+            {
                 continue;
             }
-            let considered = holder.map_or(inputs.remaining, |holder| holders[holder].remaining.as_slice());
+            let considered = holder.map_or(inputs.remaining, |holder| {
+                holders[holder].remaining.as_slice()
+            });
             let mut place = Place {
                 value,
                 arms: passed,
@@ -977,7 +1175,11 @@ pub(super) fn places(
                     place.hold(Fork::new(state, x0, *binding, &path));
                 }
             }
-            let Place { arms: passed, forks, .. } = &place;
+            let Place {
+                arms: passed,
+                forks,
+                ..
+            } = &place;
             // An input in which only its type bounds the part has the ends of
             // that range as the suprema of v and -v, so these record nothing.
             // A relative form comes from an input that relates the part to
@@ -996,12 +1198,18 @@ pub(super) fn places(
                                 .is_some_and(|terms| terms.iter().any(|(value, _)| *value == x0))
                     })
             });
-            if !moves && !considered.iter().any(|arm| said[*arm].relates(passed[*arm])) {
+            if !moves
+                && !considered
+                    .iter()
+                    .any(|arm| said[*arm].relates(passed[*arm]))
+            {
                 let mut free = false;
                 for arm in considered {
                     free = said[*arm].misses(state, passed[*arm], &range, measure)?;
                     for Fork { x0, .. } in forks {
-                        free = free && *x0 != passed[*arm] && said[*arm].misses(state, *x0, &range, measure)?;
+                        free = free
+                            && *x0 != passed[*arm]
+                            && said[*arm].misses(state, *x0, &range, measure)?;
                     }
                     if free {
                         break;
@@ -1032,7 +1240,10 @@ fn holder_at(
         return Ok(None);
     };
     let whole = state.sub(root, path[..at].to_vec())?;
-    if let Some(known) = holders.iter().position(|holder| holder.whole == whole && holder.variant == variant) {
+    if let Some(known) = holders
+        .iter()
+        .position(|holder| holder.whole == whole && holder.variant == variant)
+    {
         return Ok(Some(known));
     }
     let Some((selected, arms)) = state.joined_inputs(whole)? else {
@@ -1080,13 +1291,26 @@ pub(super) fn fork_form(
 ) -> Option<Vec<(ValueId, Num)>> {
     let passed = own_value(place, arm, terms)?;
     let alone = terms.iter().all(|(value, _)| *value == passed);
-    if alone || !terms.iter().all(|(value, _)| *value == passed || plain_at_fork(state, *value, at_fork)) {
+    if alone
+        || !terms
+            .iter()
+            .all(|(value, _)| *value == passed || plain_at_fork(state, *value, at_fork))
+    {
         return None;
     }
     Some(
         terms
             .iter()
-            .map(|(value, coefficient)| (if *value == passed { place.value } else { *value }, coefficient.clone()))
+            .map(|(value, coefficient)| {
+                (
+                    if *value == passed {
+                        place.value
+                    } else {
+                        *value
+                    },
+                    coefficient.clone(),
+                )
+            })
             .collect(),
     )
 }

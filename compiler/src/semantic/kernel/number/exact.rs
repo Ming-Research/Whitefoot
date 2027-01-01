@@ -295,8 +295,16 @@ mod tests {
             assert_eq!(Exact::from(left).narrowed(), Some(left));
             for right in SAMPLES {
                 let (a, b) = (Exact::from(left), Exact::from(right));
-                assert_eq!(a.plus(&b).narrowed(), left.checked_add(right), "{left} + {right}");
-                assert_eq!(a.times(&b).narrowed(), left.checked_mul(right), "{left} * {right}");
+                assert_eq!(
+                    a.plus(&b).narrowed(),
+                    left.checked_add(right),
+                    "{left} + {right}"
+                );
+                assert_eq!(
+                    a.times(&b).narrowed(),
+                    left.checked_mul(right),
+                    "{left} * {right}"
+                );
                 assert_eq!(a.cmp(&b), left.cmp(&right), "{left} cmp {right}");
                 if right != 0 {
                     let expected = left
@@ -309,7 +317,11 @@ mod tests {
                 }
                 if right > 0 {
                     let floor = left.div_euclid(right);
-                    let ceil = if left.rem_euclid(right) == 0 { floor } else { floor + 1 };
+                    let ceil = if left.rem_euclid(right) == 0 {
+                        floor
+                    } else {
+                        floor + 1
+                    };
                     assert_eq!(
                         a.div_ceil(&b).and_then(|q| q.narrowed()),
                         Some(ceil),

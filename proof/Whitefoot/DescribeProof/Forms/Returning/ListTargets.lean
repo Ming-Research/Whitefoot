@@ -1,10 +1,10 @@
 module
 
-public import Whitefoot.ConcurrencyProof.AtomicInside
 public import Whitefoot.DescribeProof.CallEdges
 public import Whitefoot.DescribeProof.Continued
-public import Whitefoot.DescribeProof.Forms.ListRows
 public import Whitefoot.DescribeProof.RootTypes.Arrive
+public import Whitefoot.DescribeProof.GoesAtOnce
+public import Whitefoot.ConcurrencyProof.ControlEntries
 
 /-!
 # The only rows that go on at a list point (#2124)

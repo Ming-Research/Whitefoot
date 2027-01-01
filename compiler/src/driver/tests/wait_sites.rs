@@ -28,7 +28,10 @@ fn reordering_graph_rows_preserves_a_waiting_entrys_source_bindings() {
     };
     let original_ids = module_ids(original);
     let reordered_ids = module_ids(reordered);
-    assert_ne!(original_ids[0], reordered_ids[0], "the waiting module moves");
+    assert_ne!(
+        original_ids[0], reordered_ids[0],
+        "the waiting module moves"
+    );
     assert_ne!(original_ids[1], reordered_ids[1], "the entry module moves");
     let records: [(&str, &[u8]); 6] = [
         (
@@ -78,16 +81,23 @@ fn reordering_graph_rows_preserves_a_waiting_entrys_source_bindings() {
     let counts = cache.receipt_counts();
     let (moved, reused) = build(reordered, Some(&cache));
     assert!(reused, "graph row order changes no emission input");
-    assert_eq!(cache.receipt_counts(), counts, "the frontend does not rerun");
+    assert_eq!(
+        cache.receipt_counts(),
+        counts,
+        "the frontend does not rerun"
+    );
     assert_eq!(moved, first, "qualified source bindings are unchanged");
     assert_eq!(moved, build(reordered, None).0);
     let text = moved.into_string();
-    let guard = "waits for the guard of the atomic statement at lib/wait.wf:2:3\0"
+    let guard = "waits for the guard of the atomic statement at pkg::lib/lib/wait.wf:2:3\0"
         .bytes()
         .map(|byte| format!("\\{byte:02X}"))
         .collect::<String>();
     assert!(text.contains(&guard), "{text}");
-    assert!(text.contains("lib/wait.wf:2:3"), "the lock site is stable: {text}");
+    assert!(
+        text.contains("lib/wait.wf:2:3"),
+        "the lock site is stable: {text}"
+    );
 }
 
 /// An admitted library may record why its executable caller was rejected.
@@ -144,12 +154,24 @@ fn relocating_a_recorded_caller_rejection_rebuilds_its_nested_source_paths() {
     let before = cache.receipt_counts();
     let (relocated, reused) = build("new", Some(&cache));
     let after = cache.receipt_counts();
-    assert!(!reused, "the recorded diagnostic needs current source paths");
-    assert!(after.0 > before.0, "rebuilding reuses admitted function proofs");
-    assert_eq!(after.1, before.1, "relocation records no new admitted proof");
+    assert!(
+        !reused,
+        "the recorded diagnostic needs current source paths"
+    );
+    assert!(
+        after.0 > before.0,
+        "rebuilding reuses admitted function proofs"
+    );
+    assert_eq!(
+        after.1, before.1,
+        "relocation records no new admitted proof"
+    );
     assert_eq!(relocated, build("new", None).0);
     let text = relocated.into_string();
-    assert!(text.contains("Executable caller was not admitted"), "{text}");
+    assert!(
+        text.contains("Executable caller was not admitted"),
+        "{text}"
+    );
     assert!(text.contains(r#""clause":{"at":{"file":"new/"#), "{text}");
     assert!(!text.contains("old/"), "{text}");
     let (_, reused) = build("new", Some(&cache));

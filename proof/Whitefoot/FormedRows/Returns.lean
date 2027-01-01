@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.FormedRows.Branches
+public import Whitefoot.FormedRows.Store
 
 /-! # Returning directly, after a release, or through a self-tail transfer -/
 

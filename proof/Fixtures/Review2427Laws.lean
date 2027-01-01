@@ -1,8 +1,9 @@
 import Fixtures.Review2427
-import Fixtures.DescriptorPrograms
+import Fixtures.DescriptorPrograms.Programs
 import Whitefoot.ReadProgram.SelectionReading
 import Whitefoot.ReadProgram.OperationSpellings
 import Whitefoot.DescribeProof.Operations
+import Fixtures.ReadingProbe
 
 namespace Kernel.Review2427
 open ReadProgram ReadProgram.Fixtures ReadProgram.Probes
@@ -131,7 +132,6 @@ end Kernel.Review2427
 
 namespace Kernel.Review2427
 open ReadProgram ReadProgram.Fixtures ReadProgram.Probes
-def shadow (first last : String) := bundle ("const x: u8 = 2_u8;\n\nfn main(" ++ first ++ ") -> result: unit pure {\n  " ++ last ++ "\n  return unit;\n}\n")
 def extras := [shadow "x: u64" "let z = x + x;",shadow "" "let x = 1_u64;\n  let z = x + x;",
   shadow "" "let x = 1_u64;\n  let z = x + 1_u64;",shadow "x: u64" "let z = ineg(x);",
   boundary "1_u64 +defined 2_u64",boundary "1_u64 +wrap 2_u64",
@@ -156,7 +156,6 @@ def info (p : SourceProgram) := (check p,probe p)
 #guard (extras.take 4).all fun p => (check p).contains "TYPE-6" && !(probe p).contains "row"
 #guard ((extras.drop 4).take 4).map info == List.replicate 4 ([],[])
 
-def canonicalTimes := bundle "fn main() -> result: unit pure {\n  for (i in 2_u64..4_u64) {\n    let x = i * i;\n    let y = i;\n  }\n  return unit;\n}\n"
 def bounds (p : SourceProgram) := (readParallel given p).toOption.map fun r =>
   (productsAt r).map fun xs => xs.map fun t => t.map fun b => (b.lo,b.hi)
 

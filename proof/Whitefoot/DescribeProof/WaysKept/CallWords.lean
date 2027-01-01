@@ -82,7 +82,7 @@ private theorem saved_off (reach : R.run.Reached m) (history : R.run.AgreedRun m
   rw [frames] at all
   obtain ⟨_, waiting⟩ := all
   obtain ⟨_, _, pending, _⟩ := waiting
-  obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.ready d hd
+  obtain ⟨_, _, t, _, _, _, position⟩ := pending.ready d hd
   unfold pendingPosition at position
   have typed := (Bool.and_eq_true_iff.mp position).1
   have low : (f :: rest) <:+ st.frames := by
@@ -106,7 +106,7 @@ private theorem host_off (reach : R.run.Reached m) (history : R.run.AgreedRun m)
     (word : i ≠ Layout.slots) (notLen : i ≠ Layout.len) (nc : ∀ c, p.root ≠ .constant c) {q : Place}
     (hq : q ∈ dest :: writes) : q ≠ p.below [i] ∨ ReplacedBy evs p := by
   have run : R.run.Running m s st f := ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, found, pending, mode, callers, stack⟩
-  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
+  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of_outside reach run res
   let d : RowDone C P Ty := SharesKept.contextOf reach history run stack res here
   obtain ⟨h⟩ := HostPlaces.host_call d (show d.ctl = .host name args waits dest writes next from rfl)
   rcases row_storage d storage word notLen (HostSites.quiet h) with ⟨x, ne, over⟩ | now
@@ -358,7 +358,7 @@ theorem begun_binders {before : Store} {args : List (String × Held)} {rt : Root
   have reach := h.reached
   have history := allAgree_of_agreeing returnAgrees R.run m reach
   obtain ⟨_, live, found, pending, mode, cs, stack⟩ := run
-  obtain ⟨above, g', shape, act', ⟨j, point⟩, _⟩ := h.under.parts found
+  obtain ⟨above, g', shape, act', ⟨_, point⟩, _⟩ := h.under.parts found
   have order := WaitingWrites.order_of reach live found
   rw [stack] at order shape
   obtain ⟨rfl, rfl⟩ := (front_order shape order.acts).2.2.2 (act.trans act'.symm)
@@ -373,7 +373,7 @@ theorem begun_binders {before : Store} {args : List (String × Held)} {rt : Root
   have writes : ∀ c, w.chosen c → WaitingWrites.Writes R.run m id g c := by
     intro c hc
     obtain ⟨e, inRow, cat, v, passed, sel⟩ := checked.writes c hc
-    refine ⟨w.call.fn, j, w.body, point, h.under.body, ?_⟩
+    refine ⟨w.call.fn, w.body, by simp [NodeMap.functionAt, point], h.under.body, ?_⟩
     show c ∈ writeEntryPlaces m.store w.body g.act
     rw [act]
     refine List.mem_flatMap.mpr ⟨e, inRow, ?_⟩

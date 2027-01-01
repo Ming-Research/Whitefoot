@@ -11,11 +11,11 @@
 //! refuted only where the problem is.
 
 use crate::semantic::kernel::derive::literal::{AtomId, Lin, Literal, Rel};
-use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::derive::problem::hold;
 use crate::semantic::kernel::derive::search::{Choice, Given, JoinChoice, Problem, Rule, Verdict};
 use crate::semantic::kernel::derive::shortcut;
 use crate::semantic::kernel::derive::theory::{AtomKind, Theory, TheoryWork, Unit};
+use crate::semantic::kernel::number::Num;
 
 use super::{Stream, c, has_model_in_box, n, plain, x};
 
@@ -28,7 +28,10 @@ pub(super) fn atoms(stream: &mut Stream) -> Vec<AtomKind> {
             if atom >= 2 && stream.next(2) == 0 {
                 AtomKind::Read {
                     base: 0,
-                    subscripts: vec![Lin::of([(stream.next(2) as AtomId, Num::ONE)], n(stream.small(1)))],
+                    subscripts: vec![Lin::of(
+                        [(stream.next(2) as AtomId, Num::ONE)],
+                        n(stream.small(1)),
+                    )],
                 }
             } else {
                 AtomKind::Plain
@@ -46,7 +49,9 @@ fn side(stream: &mut Stream, count: usize) -> Lin {
 }
 
 fn members(stream: &mut Stream) -> Vec<Num> {
-    (0..1 + stream.next(3)).map(|_| n(stream.small(3))).collect()
+    (0..1 + stream.next(3))
+        .map(|_| n(stream.small(3)))
+        .collect()
 }
 
 /// One literal; a domain atom only where `domains`.
@@ -59,12 +64,23 @@ fn literal(stream: &mut Stream, count: usize, domains: bool) -> Literal {
         3 => Literal::unequal(&side(stream, count), &side(stream, count)),
         4 => Literal::excluded(side(stream, count), members(stream)),
         5 => Literal::included(side(stream, count), members(stream)),
-        _ => Literal::domain(stream.next(2) as u32, [side(stream, count)], stream.next(2) == 0),
+        _ => Literal::domain(
+            stream.next(2) as u32,
+            [side(stream, count)],
+            stream.next(2) == 0,
+        ),
     }
 }
 
-pub(super) fn literals(stream: &mut Stream, count: usize, domains: bool, most: u64) -> Vec<Literal> {
-    (0..1 + stream.next(most)).map(|_| literal(stream, count, domains)).collect()
+pub(super) fn literals(
+    stream: &mut Stream,
+    count: usize,
+    domains: bool,
+    most: u64,
+) -> Vec<Literal> {
+    (0..1 + stream.next(most))
+        .map(|_| literal(stream, count, domains))
+        .collect()
 }
 
 fn units(literals: &[Literal]) -> Vec<Unit> {
@@ -108,7 +124,11 @@ impl Renaming {
                     if let Some((left, right)) = atom.compared() {
                         return Literal::whole(self.lin(left), self.lin(right), *positive);
                     }
-                    let operands = atom.operands.iter().map(|operand| self.lin(operand)).collect::<Vec<_>>();
+                    let operands = atom
+                        .operands
+                        .iter()
+                        .map(|operand| self.lin(operand))
+                        .collect::<Vec<_>>();
                     Literal::domain(atom.row, operands, *positive).rel
                 }
                 rel => rel.clone(),
@@ -123,7 +143,10 @@ impl Renaming {
                 AtomKind::Plain => AtomKind::Plain,
                 AtomKind::Read { base, subscripts } => AtomKind::Read {
                     base: *base,
-                    subscripts: subscripts.iter().map(|subscript| self.lin(subscript)).collect(),
+                    subscripts: subscripts
+                        .iter()
+                        .map(|subscript| self.lin(subscript))
+                        .collect(),
                 },
             };
         }
@@ -156,16 +179,25 @@ fn the_theory_finds_no_contradiction_where_an_integer_valuation_exists() {
             given: literals
                 .iter()
                 .cloned()
-                .map(|literal| Given { literal, reaches: true })
+                .map(|literal| Given {
+                    literal,
+                    reaches: true,
+                })
                 .collect(),
             ..Problem::default()
         };
         if has_model_in_box(&problem, 3) {
             satisfied += 1;
-            assert!(!contradiction, "a valuation satisfies {literals:?} over {atoms:?}");
+            assert!(
+                !contradiction,
+                "a valuation satisfies {literals:?} over {atoms:?}"
+            );
         }
     }
-    assert!(satisfied > 300 && refuted > 300, "{satisfied} satisfied, {refuted} refuted");
+    assert!(
+        satisfied > 300 && refuted > 300,
+        "{satisfied} satisfied, {refuted} refuted"
+    );
 }
 
 /// [DER-1] step 3: "No choice of parameters or order of solving changes
@@ -187,19 +219,28 @@ fn the_theory_does_not_depend_on_the_order_of_literals_or_the_names_of_atoms() {
         for _ in 0..3 {
             let renaming = Renaming::shuffled(&mut stream, atoms.len());
             let renamed_atoms = renaming.atoms(&atoms);
-            let mut renamed = literals.iter().map(|literal| renaming.literal(literal)).collect::<Vec<_>>();
+            let mut renamed = literals
+                .iter()
+                .map(|literal| renaming.literal(literal))
+                .collect::<Vec<_>>();
             shuffle(&mut stream, &mut renamed);
             assert_eq!(
                 refutes(&renamed_atoms, &renamed),
                 verdict,
                 "{literals:?} over {atoms:?}, renamed {renamed:?} over {renamed_atoms:?}"
             );
-            let renamed_bounds = Theory { atoms: &renamed_atoms }.bounds(
+            let renamed_bounds = Theory {
+                atoms: &renamed_atoms,
+            }
+            .bounds(
                 &units(&renamed),
                 &renaming.lin(&form),
                 &mut TheoryWork::default(),
             );
-            assert_eq!(renamed_bounds, bounds, "bounds of {form:?} under {literals:?} over {atoms:?}");
+            assert_eq!(
+                renamed_bounds, bounds,
+                "bounds of {form:?} under {literals:?} over {atoms:?}"
+            );
         }
     }
     assert!(refuted > 300, "{refuted} refuted");
@@ -222,8 +263,14 @@ fn a_contradictory_set_stays_contradictory_as_literals_are_added() {
         let more = self::literals(&mut stream, atoms.len(), true, 4);
         let after = literals.iter().chain(&more).cloned().collect::<Vec<_>>();
         let before = more.iter().chain(&literals).cloned().collect::<Vec<_>>();
-        assert!(refutes(&atoms, &after), "{literals:?} then {more:?} over {atoms:?}");
-        assert!(refutes(&atoms, &before), "{more:?} then {literals:?} over {atoms:?}");
+        assert!(
+            refutes(&atoms, &after),
+            "{literals:?} then {more:?} over {atoms:?}"
+        );
+        assert!(
+            refutes(&atoms, &before),
+            "{more:?} then {literals:?} over {atoms:?}"
+        );
     }
     assert!(checked > 500, "{checked} contradictory sets");
 }
@@ -253,32 +300,62 @@ fn the_bounds_of_a_form_are_the_interval_the_theory_step_defines() {
             all.push(literal);
             refutes(&atoms, &all)
         };
-        let below = |bound: &Num| with(Literal::at_most(&form, &Lin::constant(bound.minus(&Num::ONE))));
-        let above = |bound: &Num| with(Literal::at_most(&Lin::constant(bound.plus(&Num::ONE)), &form));
+        let below = |bound: &Num| {
+            with(Literal::at_most(
+                &form,
+                &Lin::constant(bound.minus(&Num::ONE)),
+            ))
+        };
+        let above = |bound: &Num| {
+            with(Literal::at_most(
+                &Lin::constant(bound.plus(&Num::ONE)),
+                &form,
+            ))
+        };
         let bounds = theory.bounds(&units(&literals), &form, &mut TheoryWork::default());
         if refutes(&atoms, &literals) {
             contradictory += 1;
-            assert_eq!(bounds, None, "the facts {literals:?} over {atoms:?} are contradictory; form {form:?}");
+            assert_eq!(
+                bounds, None,
+                "the facts {literals:?} over {atoms:?} are contradictory; form {form:?}"
+            );
             continue;
         }
         let Some((low, high)) = bounds else {
-            panic!("the facts {literals:?} over {atoms:?} are consistent, yet no bounds of {form:?}");
+            panic!(
+                "the facts {literals:?} over {atoms:?} are consistent, yet no bounds of {form:?}"
+            );
         };
         match &low {
             Some(low) => {
                 bounded += 1;
-                assert!(below(low) && !below(&low.plus(&Num::ONE)), "lo {low:?} of {form:?} under {literals:?} over {atoms:?}");
+                assert!(
+                    below(low) && !below(&low.plus(&Num::ONE)),
+                    "lo {low:?} of {form:?} under {literals:?} over {atoms:?}"
+                );
             }
-            None => assert!(!below(&far.neg()), "{form:?} has a lower bound under {literals:?} over {atoms:?}"),
+            None => assert!(
+                !below(&far.neg()),
+                "{form:?} has a lower bound under {literals:?} over {atoms:?}"
+            ),
         }
         match &high {
             Some(high) => {
-                assert!(above(high) && !above(&high.minus(&Num::ONE)), "hi {high:?} of {form:?} under {literals:?} over {atoms:?}");
+                assert!(
+                    above(high) && !above(&high.minus(&Num::ONE)),
+                    "hi {high:?} of {form:?} under {literals:?} over {atoms:?}"
+                );
             }
-            None => assert!(!above(&far), "{form:?} has an upper bound under {literals:?} over {atoms:?}"),
+            None => assert!(
+                !above(&far),
+                "{form:?} has an upper bound under {literals:?} over {atoms:?}"
+            ),
         }
     }
-    assert!(bounded > 300 && contradictory > 100, "{bounded} bounded, {contradictory} contradictory");
+    assert!(
+        bounded > 300 && contradictory > 100,
+        "{bounded} bounded, {contradictory} contradictory"
+    );
 }
 
 /// [OP-18] the smallest witness of the property above: `v == 5` with
@@ -296,9 +373,19 @@ fn a_value_fixed_by_contradictory_facts_has_no_interval() {
         Literal::at_most(&x(y), &c(0)),
     ]);
     let theory = Theory { atoms: &atoms };
-    assert!(theory.contradiction(&units, &mut TheoryWork::default()).is_some());
-    assert_eq!(theory.bounds(&units, &x(v), &mut TheoryWork::default()), None);
-    assert_eq!(theory.bounds(&units, &c(5), &mut TheoryWork::default()), None);
+    assert!(
+        theory
+            .contradiction(&units, &mut TheoryWork::default())
+            .is_some()
+    );
+    assert_eq!(
+        theory.bounds(&units, &x(v), &mut TheoryWork::default()),
+        None
+    );
+    assert_eq!(
+        theory.bounds(&units, &c(5), &mut TheoryWork::default()),
+        None
+    );
 }
 
 /// A generated problem: literals given, choices that are no join's, joins'
@@ -321,17 +408,23 @@ pub(super) fn problem_over(stream: &mut Stream, atoms: Vec<AtomKind>, domains: b
     let mut choices = Vec::new();
     for _ in 0..stream.next(2) {
         choices.push(Choice {
-            alternatives: (0..2).map(|_| literals(stream, count, domains, 1)).collect(),
+            alternatives: (0..2)
+                .map(|_| literals(stream, count, domains, 1))
+                .collect(),
             join: None,
         });
     }
     for join in 0..stream.next(3) as u32 {
         choices.push(Choice {
-            alternatives: (0..2 + stream.next(2)).map(|_| literals(stream, count, domains, 1)).collect(),
+            alternatives: (0..2 + stream.next(2))
+                .map(|_| literals(stream, count, domains, 1))
+                .collect(),
             join: Some(JoinChoice {
                 join,
                 order: join as usize,
-                names: (0..1 + stream.next(2)).map(|_| stream.next(count as u64) as AtomId).collect(),
+                names: (0..1 + stream.next(2))
+                    .map(|_| stream.next(count as u64) as AtomId)
+                    .collect(),
             }),
         });
     }
@@ -386,12 +479,21 @@ fn reordered(stream: &mut Stream, problem: &Problem) -> Problem {
                 alternatives: choice
                     .alternatives
                     .iter()
-                    .map(|alternative| alternative.iter().map(|literal| renaming.literal(literal)).collect())
+                    .map(|alternative| {
+                        alternative
+                            .iter()
+                            .map(|literal| renaming.literal(literal))
+                            .collect()
+                    })
                     .collect(),
                 join: choice.join.as_ref().map(|join| JoinChoice {
                     join: join.join,
                     order: join.order,
-                    names: join.names.iter().map(|atom| renaming.to[*atom as usize]).collect(),
+                    names: join
+                        .names
+                        .iter()
+                        .map(|atom| renaming.to[*atom as usize])
+                        .collect(),
                 }),
             })
             .collect(),
@@ -401,8 +503,16 @@ fn reordered(stream: &mut Stream, problem: &Problem) -> Problem {
             .map(|rule| Rule {
                 condition: rule.condition.clone(),
                 under: rule.under,
-                guards: rule.guards.iter().map(|literal| renaming.literal(literal)).collect(),
-                conclusions: rule.conclusions.iter().map(|literal| renaming.literal(literal)).collect(),
+                guards: rule
+                    .guards
+                    .iter()
+                    .map(|literal| renaming.literal(literal))
+                    .collect(),
+                conclusions: rule
+                    .conclusions
+                    .iter()
+                    .map(|literal| renaming.literal(literal))
+                    .collect(),
             })
             .collect(),
         named: Vec::new(),
@@ -433,13 +543,21 @@ fn the_decision_does_not_depend_on_the_order_of_the_problem() {
         let problem = problem(&mut stream, true);
         let verdict = sorted(problem.decide().0);
         contradictory += usize::from(verdict == Verdict::Contradictory);
-        named += usize::from(matches!(&verdict, Verdict::Open { undecided } if !undecided.is_empty()));
+        named +=
+            usize::from(matches!(&verdict, Verdict::Open { undecided } if !undecided.is_empty()));
         for _ in 0..2 {
             let other = reordered(&mut stream, &problem);
-            assert_eq!(sorted(other.decide().0), verdict, "{problem:#?}\nreordered {other:#?}");
+            assert_eq!(
+                sorted(other.decide().0),
+                verdict,
+                "{problem:#?}\nreordered {other:#?}"
+            );
         }
     }
-    assert!(contradictory > 200 && named > 100, "{contradictory} contradictory, {named} naming joins");
+    assert!(
+        contradictory > 200 && named > 100,
+        "{contradictory} contradictory, {named} naming joins"
+    );
 }
 
 /// [DER-1] step 4: a value read from two versions, as in the Lean model's
@@ -451,24 +569,50 @@ fn the_decision_does_not_depend_on_the_order_of_the_problem() {
 fn a_value_read_from_two_versions_gives_one_outcome_in_every_order() {
     let [chosen, i, j, m, g, y, first_passed, second_passed] = [0, 1, 2, 3, 4, 5, 6, 7];
     let [t, p, at_t, at_i] = [8, 9, 10, 11];
-    let read = |base: u32, subscript: AtomId| AtomKind::Read { base, subscripts: vec![x(subscript)] };
+    let read = |base: u32, subscript: AtomId| AtomKind::Read {
+        base,
+        subscripts: vec![x(subscript)],
+    };
     let mut atoms = plain(8);
-    atoms.extend([read(30, m), read(31, m), read(40, t), read(20, i), read(20, j)]);
-    let within = |atom: AtomId| [Literal::at_most(&c(0), &x(atom)), Literal::at_most(&x(atom), &c(10))];
+    atoms.extend([
+        read(30, m),
+        read(31, m),
+        read(40, t),
+        read(20, i),
+        read(20, j),
+    ]);
+    let within = |atom: AtomId| {
+        [
+            Literal::at_most(&c(0), &x(atom)),
+            Literal::at_most(&x(atom), &c(10)),
+        ]
+    };
     // The join's bound, what the two reads of one value say, and the ranges
     // reach nothing; the goal's negation does.
-    let mut unreached = vec![Literal::at_most(&x(chosen), &c(-1)), Literal::equal(&x(at_t), &x(at_i))];
+    let mut unreached = vec![
+        Literal::at_most(&x(chosen), &c(-1)),
+        Literal::equal(&x(at_t), &x(at_i)),
+    ];
     unreached.extend(within(first_passed));
     unreached.extend(within(second_passed));
     let problem = Problem {
         conditions: Vec::new(),
         atoms,
-        given: std::iter::once(Given { literal: Literal::at_most(&c(1), &x(g)), reaches: true })
-            .chain(unreached.into_iter().map(|literal| Given { literal, reaches: false }))
-            .collect(),
+        given: std::iter::once(Given {
+            literal: Literal::at_most(&c(1), &x(g)),
+            reaches: true,
+        })
+        .chain(unreached.into_iter().map(|literal| Given {
+            literal,
+            reaches: false,
+        }))
+        .collect(),
         choices: vec![
             Choice {
-                alternatives: vec![vec![Literal::equal(&x(t), &x(p))], vec![Literal::at_most(&c(1), &c(0))]],
+                alternatives: vec![
+                    vec![Literal::equal(&x(t), &x(p))],
+                    vec![Literal::at_most(&c(1), &c(0))],
+                ],
                 join: None,
             },
             Choice {
@@ -476,7 +620,11 @@ fn a_value_read_from_two_versions_gives_one_outcome_in_every_order() {
                     vec![Literal::equal(&x(chosen), &x(first_passed))],
                     vec![Literal::equal(&x(chosen), &x(second_passed))],
                 ],
-                join: Some(JoinChoice { join: 7, order: 0, names: vec![t] }),
+                join: Some(JoinChoice {
+                    join: 7,
+                    order: 0,
+                    names: vec![t],
+                }),
             },
         ],
         rules: vec![Rule {
@@ -491,11 +639,18 @@ fn a_value_read_from_two_versions_gives_one_outcome_in_every_order() {
     let mut unnamed = problem.clone();
     unnamed.choices.remove(0);
     let mut stream = Stream(0x0470_d0b1);
-    for (problem, expected) in [(problem, Verdict::Contradictory), (unnamed, Verdict::Open { undecided: vec![7] })] {
+    for (problem, expected) in [
+        (problem, Verdict::Contradictory),
+        (unnamed, Verdict::Open { undecided: vec![7] }),
+    ] {
         assert_eq!(sorted(problem.decide().0), expected);
         for _ in 0..200 {
             let other = reordered(&mut stream, &problem);
-            assert_eq!(sorted(other.decide().0), expected, "{problem:#?}\nreordered {other:#?}");
+            assert_eq!(
+                sorted(other.decide().0),
+                expected,
+                "{problem:#?}\nreordered {other:#?}"
+            );
         }
     }
 }
@@ -514,10 +669,17 @@ fn the_decision_is_not_contradictory_where_a_valuation_satisfies_the_problem() {
         contradictory += usize::from(verdict == Verdict::Contradictory);
         if has_model_in_box(&problem, 2) {
             satisfied += 1;
-            assert_ne!(verdict, Verdict::Contradictory, "a valuation satisfies {problem:#?}");
+            assert_ne!(
+                verdict,
+                Verdict::Contradictory,
+                "a valuation satisfies {problem:#?}"
+            );
         }
     }
-    assert!(satisfied > 200 && contradictory > 200, "{satisfied} satisfied, {contradictory} contradictory");
+    assert!(
+        satisfied > 200 && contradictory > 200,
+        "{satisfied} satisfied, {contradictory} contradictory"
+    );
 }
 
 /// [DER-1, DIAG-1] an open outcome names each join whose choice is
@@ -539,17 +701,29 @@ fn an_open_outcome_names_a_join_only_a_trial_decides() {
         }],
         choices: vec![
             Choice {
-                alternatives: vec![vec![Literal::equal(&x(b), &c(0))], vec![Literal::equal(&x(j), &c(5))]],
-                join: None,
-            },
-            Choice {
-                alternatives: vec![vec![Literal::equal(&x(b), &c(1))], vec![Literal::at_most(&x(a), &x(b))]],
+                alternatives: vec![
+                    vec![Literal::equal(&x(b), &c(0))],
+                    vec![Literal::equal(&x(j), &c(5))],
+                ],
                 join: None,
             },
             Choice {
                 alternatives: vec![
-                    vec![Literal::equal(&x(selector), &c(0)), Literal::equal(&x(j), &c(5))],
-                    vec![Literal::equal(&x(selector), &c(1)), Literal::equal(&x(j), &c(6))],
+                    vec![Literal::equal(&x(b), &c(1))],
+                    vec![Literal::at_most(&x(a), &x(b))],
+                ],
+                join: None,
+            },
+            Choice {
+                alternatives: vec![
+                    vec![
+                        Literal::equal(&x(selector), &c(0)),
+                        Literal::equal(&x(j), &c(5)),
+                    ],
+                    vec![
+                        Literal::equal(&x(selector), &c(1)),
+                        Literal::equal(&x(j), &c(6)),
+                    ],
                 ],
                 join: Some(JoinChoice {
                     join: 7,
@@ -572,13 +746,24 @@ fn with_reads(stream: &mut Stream) -> Problem {
     for _ in 0..2 + stream.next(9) {
         let base = stream.next(2) as u32;
         let subscripts = (0..=base)
-            .map(|_| Lin::of([(stream.next(3) as AtomId, n(i128::from(stream.next(3).min(1))))], n(stream.small(2))))
+            .map(|_| {
+                Lin::of(
+                    [(
+                        stream.next(3) as AtomId,
+                        n(i128::from(stream.next(3).min(1))),
+                    )],
+                    n(stream.small(2)),
+                )
+            })
             .collect();
         atoms.push(AtomKind::Read { base, subscripts });
     }
     let given = literals(stream, 3, false, 4)
         .into_iter()
-        .map(|literal| Given { literal, reaches: false })
+        .map(|literal| Given {
+            literal,
+            reaches: false,
+        })
         .collect();
     Problem {
         atoms,
@@ -602,7 +787,10 @@ fn the_reads_found_open_are_those_the_open_pairs_name() {
         some += usize::from(!paired.is_empty());
         not_all += usize::from(!paired.is_empty() && paired.len() + 3 < problem.atoms.len());
     }
-    assert!(some > 500 && not_all > 200, "{some} with open reads, {not_all} with others beside them");
+    assert!(
+        some > 500 && not_all > 200,
+        "{some} with open reads, {not_all} with others beside them"
+    );
 }
 
 /// `literal` over atoms `offset` on.
@@ -651,10 +839,16 @@ fn a_part_the_decision_refutes_belongs_to_a_problem_it_refutes() {
         parts += 1;
         if contradictory {
             refuted += 1;
-            assert!(problem.contradictory().0, "the part is refuted, the problem not: {negated:?}\n{problem:#?}");
+            assert!(
+                problem.contradictory().0,
+                "the part is refuted, the problem not: {negated:?}\n{problem:#?}"
+            );
         }
     }
-    assert!(parts > 1000 && refuted > 200, "{parts} parts, {refuted} refuted");
+    assert!(
+        parts > 1000 && refuted > 200,
+        "{parts} parts, {refuted} refuted"
+    );
 }
 
 /// Atoms 0 and 1 are plain; each further atom is plain or a read of one of
@@ -668,7 +862,12 @@ pub(super) fn nested_atoms(stream: &mut Stream) -> Vec<AtomKind> {
                 AtomKind::Read {
                     base: stream.next(2) as u32,
                     subscripts: (0..1 + stream.next(2))
-                        .map(|_| Lin::of([(stream.next(atom as u64) as AtomId, Num::ONE)], n(stream.small(1))))
+                        .map(|_| {
+                            Lin::of(
+                                [(stream.next(atom as u64) as AtomId, Num::ONE)],
+                                n(stream.small(1)),
+                            )
+                        })
                         .collect(),
                 }
             } else {
@@ -722,12 +921,17 @@ fn a_refuted_part_leaves_its_problem_no_integer_valuation() {
         }
         refuted += 1;
         plain += usize::from(part.atoms != problem.atoms);
-        cases += usize::from(!problem.rules.is_empty() || problem.choices.len() > usize::from(negated.len() > 1));
+        cases += usize::from(
+            !problem.rules.is_empty() || problem.choices.len() > usize::from(negated.len() > 1),
+        );
         assert!(
             !has_model_in_box(&problem, 1),
             "the part is refuted and a valuation satisfies the problem: {negated:?}\n{part:#?}\n{problem:#?}"
         );
-        assert!(problem.contradictory().0, "the part is refuted, the problem not: {negated:?}\n{problem:#?}");
+        assert!(
+            problem.contradictory().0,
+            "the part is refuted, the problem not: {negated:?}\n{problem:#?}"
+        );
     }
     assert!(
         parts > 1000 && refuted > 150 && plain > 50 && cases > 50,
@@ -752,7 +956,12 @@ fn the_generated_literals_reach_every_kind() {
             Rel::Domain { .. } => 5,
         };
         kinds[kind] += 1;
-        if literal.lin.terms.iter().any(|(_, coefficient)| coefficient.abs() > Num::ONE) {
+        if literal
+            .lin
+            .terms
+            .iter()
+            .any(|(_, coefficient)| coefficient.abs() > Num::ONE)
+        {
             kinds[6] += 1;
         }
     }

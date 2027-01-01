@@ -26,8 +26,8 @@ use super::certificate::rejection::{Condition as CertificateCondition, Prf1, Rej
 use super::state::{Point, State, StateFailure, successors};
 use crate::NodePath;
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrEnumType, IrFunction, IrInstruction, IrProof, IrRegion, IrRegionKind, IrTerminator,
-    IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrEnumType, IrFunction, IrInstruction, IrProof, IrRegion,
+    IrRegionKind, IrTerminator, IrValueId,
 };
 use crate::semantic::model::CheckedFunction;
 use crate::semantic::obligations::ObligationSubject;
@@ -192,10 +192,20 @@ impl<S> Repair<S> {
     pub(crate) fn map<T>(self, mut site: impl FnMut(S) -> T) -> Repair<T> {
         Repair {
             deletion: match self.deletion {
-                Deletion::RemoveTest { link, keep } => Deletion::RemoveTest { link: site(link), keep },
-                Deletion::ResolveValueIf { link, keep } => Deletion::ResolveValueIf { link: site(link), keep },
-                Deletion::RemoveUseBlock { target } => Deletion::RemoveUseBlock { target: site(target) },
-                Deletion::RemoveRowEntry { entry } => Deletion::RemoveRowEntry { entry: site(entry) },
+                Deletion::RemoveTest { link, keep } => Deletion::RemoveTest {
+                    link: site(link),
+                    keep,
+                },
+                Deletion::ResolveValueIf { link, keep } => Deletion::ResolveValueIf {
+                    link: site(link),
+                    keep,
+                },
+                Deletion::RemoveUseBlock { target } => Deletion::RemoveUseBlock {
+                    target: site(target),
+                },
+                Deletion::RemoveRowEntry { entry } => {
+                    Deletion::RemoveRowEntry { entry: site(entry) }
+                }
             },
             then_unreachable: self.then_unreachable.into_iter().map(site).collect(),
             changes: self.changes,
@@ -219,18 +229,29 @@ pub(crate) fn conditions(form: &IrFunction, function: &CheckedFunction) -> Vec<C
         else {
             continue;
         };
-        let Some((record, site)) = body.instructions.iter().rev().find_map(|instruction| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Obligation { record })) => function
-                .obligations
-                .get(*record as usize)
-                .filter(|owed| owed.subject == ObligationSubject::Condition)
-                .map(|owed| (*record, owed.site.clone())),
-            _ => None,
-        }) else {
+        let Some((record, site)) =
+            body.instructions
+                .iter()
+                .rev()
+                .find_map(|instruction| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Proof(
+                        IrProof::Obligation { record },
+                    )) => function
+                        .obligations
+                        .get(*record as usize)
+                        .filter(|owed| owed.subject == ObligationSubject::Condition)
+                        .map(|owed| (*record, owed.site.clone())),
+                    _ => None,
+                })
+        else {
             continue;
         };
         let Some(region) = targets.iter().find_map(|target| {
-            arm(form, target.block).and_then(|arm| form.analysis.regions[arm].parent.map(|parent| parent.index()))
+            arm(form, target.block).and_then(|arm| {
+                form.analysis.regions[arm]
+                    .parent
+                    .map(|parent| parent.index())
+            })
         }) else {
             continue;
         };
@@ -303,15 +324,21 @@ pub(crate) fn certificate(
             deciding_facts: Vec::new(),
             repair: steps_deletion(invariant.clone()),
         })),
-        Certificate::Rejected(Rejection::Prf1(Prf1 {
-            condition: CertificateCondition::Formation | CertificateCondition::Multiplicity { .. },
-            ..
-        })
-        | Rejection::Prf2(_)) => Posed::NotPosed(NotPosed::EarlierRejection),
-        Certificate::Unsupported { stage, .. } if !stage.follows_redundancy() => Posed::NotPosed(NotPosed::Unsupported),
-        Certificate::Unsupported { .. } | Certificate::Holds | Certificate::TargetNotDerived(_) | Certificate::Rejected(Rejection::Prf1(_)) => {
-            Posed::Judged(None)
+        Certificate::Rejected(
+            Rejection::Prf1(Prf1 {
+                condition:
+                    CertificateCondition::Formation | CertificateCondition::Multiplicity { .. },
+                ..
+            })
+            | Rejection::Prf2(_),
+        ) => Posed::NotPosed(NotPosed::EarlierRejection),
+        Certificate::Unsupported { stage, .. } if !stage.follows_redundancy() => {
+            Posed::NotPosed(NotPosed::Unsupported)
         }
+        Certificate::Unsupported { .. }
+        | Certificate::Holds
+        | Certificate::TargetNotDerived(_)
+        | Certificate::Rejected(Rejection::Prf1(_)) => Posed::Judged(None),
     }
 }
 
@@ -357,12 +384,15 @@ pub(crate) fn then_unreachable(form: &IrFunction, at: &Condition, keep: bool) ->
         .find(|target| target.tag != u32::from(keep))
         .map(|target| (at.block, target.block));
     let (before, after) = (reached(form, None), reached(form, dead));
-    let gone = |region: &IrRegion| before.contains(&region.entry.0) && !after.contains(&region.entry.0);
+    let gone =
+        |region: &IrRegion| before.contains(&region.entry.0) && !after.contains(&region.entry.0);
     let regions = &form.analysis.regions;
     let dead_arm = arm_of(form, at.block, u32::from(!keep));
     let mut found = Vec::new();
     for (index, region) in regions.iter().enumerate() {
-        let inside = region.parent.is_some_and(|parent| gone(&regions[parent.index()]));
+        let inside = region
+            .parent
+            .is_some_and(|parent| gone(&regions[parent.index()]));
         if Some(index) == dead_arm || inside || !gone(region) {
             continue;
         }
@@ -407,12 +437,13 @@ fn earlier_link(form: &IrFunction, link: usize) -> Option<(usize, IrBlockId)> {
             ..
         }
     );
-    let alone = regions
-        .iter()
-        .enumerate()
-        .all(|(index, region)| region.parent.map(|parent| parent.index()) != Some(arm) || index == link);
-    (matches!(regions[outer].kind, IrRegionKind::Branch | IrRegionKind::Initializer(_))
-        && bool_match
+    let alone = regions.iter().enumerate().all(|(index, region)| {
+        region.parent.map(|parent| parent.index()) != Some(arm) || index == link
+    });
+    (matches!(
+        regions[outer].kind,
+        IrRegionKind::Branch | IrRegionKind::Initializer(_)
+    ) && bool_match
         && arm_of(form, fork, 0) == Some(arm)
         && alone)
         .then_some((outer, fork))
@@ -462,15 +493,26 @@ pub(crate) fn changes(
 /// block that stands in the condition's expression is a call.
 fn calls(form: &IrFunction, at: &Condition) -> bool {
     let block = &form.blocks[at.block.index()];
-    block.instructions.iter().zip(&block.origins).any(|(instruction, origin)| {
-        matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Call { .. }))
-            && form.analysis.nodes[origin.node.index()]
+    block
+        .instructions
+        .iter()
+        .zip(&block.origins)
+        .any(|(instruction, origin)| {
+            matches!(
+                instruction,
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { .. })
+            ) && form.analysis.nodes[origin.node.index()]
                 .components()
                 .starts_with(at.site.components())
-    })
+        })
 }
 
-fn delays_release(state: &mut State<'_>, form: &IrFunction, at: &Condition, keep: bool) -> Result<bool, StateFailure> {
+fn delays_release(
+    state: &mut State<'_>,
+    form: &IrFunction,
+    at: &Condition,
+    keep: bool,
+) -> Result<bool, StateFailure> {
     let Some(kept) = arm_of(form, at.block, u32::from(keep)) else {
         return Ok(false);
     };
@@ -486,20 +528,29 @@ fn delays_release(state: &mut State<'_>, form: &IrFunction, at: &Condition, keep
     {
         let root = match instruction {
             IrInstruction::Analysis(IrAnalysisInstruction::Rebind {
-                root, declares: true, ..
+                root,
+                declares: true,
+                ..
             }) => *root,
             IrInstruction::Analysis(IrAnalysisInstruction::Write {
-                place, declares: true, ..
+                place,
+                declares: true,
+                ..
             }) => form.analysis.places[place.index()].base,
             _ => continue,
         };
-        if form.analysis.regions[origin.statement.index()].parent.map(|parent| parent.index()) == Some(kept) {
+        if form.analysis.regions[origin.statement.index()]
+            .parent
+            .map(|parent| parent.index())
+            == Some(kept)
+        {
             declared.push(root);
         }
     }
     for block in continuing(form, at.region, kept) {
         for (index, instruction) in form.blocks[block.index()].instructions.iter().enumerate() {
-            let IrInstruction::Analysis(IrAnalysisInstruction::Release { place }) = instruction else {
+            let IrInstruction::Analysis(IrAnalysisInstruction::Release { place }) = instruction
+            else {
                 continue;
             };
             let released = &form.analysis.places[place.index()];
@@ -558,7 +609,9 @@ fn continuing(form: &IrFunction, link: usize, arm: usize) -> Vec<IrBlockId> {
 
 /// The blocks a region's instructions may stand in.
 fn region_blocks(region: &IrRegion) -> BTreeSet<u32> {
-    std::iter::once(region.entry.0).chain(region.blocks.clone()).collect()
+    std::iter::once(region.entry.0)
+        .chain(region.blocks.clone())
+        .collect()
 }
 
 /// The blocks of the link region `link` that lie in none of its arms: the
@@ -567,7 +620,10 @@ fn joins(form: &IrFunction, link: usize) -> BTreeSet<u32> {
     let regions = &form.analysis.regions;
     let in_arms = regions
         .iter()
-        .filter(|region| region.kind == IrRegionKind::Arm && region.parent.map(|parent| parent.index()) == Some(link))
+        .filter(|region| {
+            region.kind == IrRegionKind::Arm
+                && region.parent.map(|parent| parent.index()) == Some(link)
+        })
         .flat_map(region_blocks)
         .collect::<BTreeSet<_>>();
     regions[link]

@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.DescribeProof.HeldReferences.NumberTaken
-public import Whitefoot.DescribeProof.HeldReferences.NumberEntry
 
 /-! # Reading and borrowing a scalar on an edge -/
 

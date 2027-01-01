@@ -64,7 +64,7 @@ def readyOf {P : Type} (m : Machine P) : List (StrandId × Frame P) :=
 from its start, as an arrival at its frame's point, read as `arrivalsOf`
 reads an arrival, from the records after that machine's step. -/
 def readyArrivals {P : Type} [BEq P] [PointReading P] (σ : StateSetting) (hist : Array Event → σ.History)
-    (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String)) (referent : String → Option String)
+    (joinOf : JoinMap P) (preds : P → List P) (opens : P → List (String × String)) (referent : String → Option String)
     (l : List (Machine P)) : List (P × ArrivalAt σ) :=
   let records := arrivalRecords joinOf preds opens l
   (List.range l.length).flatMap fun i =>
@@ -78,7 +78,7 @@ derives there, `pointOf` naming the symbolic point of a machine point; a point
 with no state covers nothing [STATE-1]. A point of a definition the build
 supplies is no point of the source, so no state is derived there. -/
 def ArrivalsCoveredIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [BEq P'] [PointReading P'] (sym : C)
-    (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History) (joinOf : P' → Option String)
+    (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History) (joinOf : JoinMap P')
     (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String) (pointOf : P' → P)
     (own : P' → Prop) (ms : List (Machine P')) : Prop :=
   ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms), own x.1 →
@@ -88,7 +88,7 @@ def ArrivalsCoveredIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P �
 symbolic code having every point. -/
 def CoveredRuns {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] [BEq P'] [PointReading P']
     (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
-    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
+    (hist : Array Event → σ.History) (joinOf : JoinMap P') (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P) : Prop :=
   ∀ ms, Execution code env ms → ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf
     (fun _ => True) ms
@@ -107,7 +107,7 @@ point reads as it was. A run's entry takes its requirements as holding and a
 run's continuation its callee's postconditions, so this is a conclusion of its
 own, by induction on the execution. -/
 def ArrivalsDescribedIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [BEq P'] [PointReading P'] (sym : C)
-    (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History) (joinOf : P' → Option String)
+    (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History) (joinOf : JoinMap P')
     (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String) (pointOf : P' → P)
     (own : P' → Prop) (ms : List (Machine P')) : Prop :=
   ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms), own x.1 →
@@ -117,7 +117,7 @@ def ArrivalsDescribedIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P
 execution of `code` under `env` (`ArrivalsDescribedIn`). -/
 def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] [BEq P'] [PointReading P']
     (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
-    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
+    (hist : Array Event → σ.History) (joinOf : JoinMap P') (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P) : Prop :=
   ∀ ms, Execution code env ms → ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf
     (fun _ => True) ms
@@ -142,7 +142,7 @@ covered, so is every arrival there that `arrivalsOf` reads of it. -/
 def ArrivalsCovered : Prop :=
   ∀ (C P C' P' : Type) (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] [BEq P'] [PointReading P'] (sym : C)
     (code : C') (env : Env) (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History)
-    (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String)
+    (joinOf : JoinMap P') (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String)
     (pointOf : P' → P) (own : P' → Prop),
     ∀ ms, Execution code env ms → ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf own ms →
       ∀ x ∈ arrivalsOf σ hist joinOf preds opens referent (fromStart ms), own x.1 →

@@ -49,7 +49,9 @@ fn summarize(
     let mut state = State::new(form, function.id, callees, types)?;
     let mut summary = Summary::default();
     for (block, body) in form.blocks.iter().enumerate() {
-        let block = IrBlockId(u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?);
+        let block = IrBlockId(
+            u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?,
+        );
         let entry = Point { block, index: 0 };
         if !state.reachable(block) {
             continue;

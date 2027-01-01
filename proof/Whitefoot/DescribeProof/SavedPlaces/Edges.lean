@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.DescribeProof.SavedPlaces.Visits
-public import Whitefoot.DescribeProof.SavedPlaces.Settle
 public import Whitefoot.DescribeProof.SavedPlaces.Entry
 public import Whitefoot.DescribeProof.SavedPlaces.Join
 

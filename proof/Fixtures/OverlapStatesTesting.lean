@@ -582,6 +582,30 @@ open Fixture OverlapStatesProbe
 
 end OrderedSelection
 
+namespace OrderedSelection
+
+open Kernel
+
+/-- Looking only at the program being executed cannot establish the
+all-sources displacement law used by the row correspondence. -/
+private def otherSource (src : Source) (prm : RowParams) : RowParams :=
+  { prm with displaced := fun arg pt a =>
+      if arg.aliases.length = src.aliases.length then prm.displaced arg pt a
+      else if a.2 = 0 then none else some .vacant }
+
+example (src : Source) (prm : RowParams) :
+    (otherSource src prm).displaced src = prm.displaced src ∧
+    ¬ RowsAlong.ReaderFollows (otherSource src prm) := by
+  constructor
+  · funext pt a
+    simp [otherSource]
+  · intro follows
+    have eq := follows.displaced { src with aliases := ("", []) :: src.aliases }
+      default ([], 0) ([], 1)
+    simp [otherSource] at eq
+
+end OrderedSelection
+
 namespace OrderedAnswers
 
 open Kernel
@@ -705,6 +729,77 @@ example : CallProof.HandBackVisit {} child parent "r" events 1
     (HandBack.write parent "r") (beforeRow parent) :=
   ⟨[], [], target parent, rfl, rfl,
     .inr ⟨rfl, rfl, ⟨written, rfl⟩, rfl, .inr ⟨rfl, rfl⟩⟩⟩
+
+private theorem one_access (a : Access) (q : Place) (v : Held) :
+    (RowEvent.accesses (RowEvent.ofWrite a q v)).length = 1 := by
+  unfold RowEvent.ofWrite
+  split <;> rfl
+
+/-- The write has access number 1 and no other. -/
+private theorem wrong_index {n : Nat} {now : Store} (ne : n ≠ 1) :
+    ¬ CallProof.HandBackVisit {} child parent "r" events n (HandBack.write parent "r") now := by
+  rintro ⟨pre, tail, v, _, _, ⟨_, _, _, same⟩ | ⟨_, _, _, eq, ⟨_, same⟩ | ⟨place, _⟩⟩⟩
+  · have kind : AccessKind.write = .read := congrArg Access.kind same
+    cases kind
+  · have kind : AccessKind.write = .read := congrArg Access.kind same
+    cases kind
+  · have count : 2 = (RowEvent.accesses pre).length + 1 + 1 + (RowEvent.accesses tail).length := by
+      have h := congrArg (fun es => (RowEvent.accesses es).length) eq
+      simp only [RowEvent.accesses_append, List.length_append, one_access] at h
+      exact h
+    omega
+
+/-- The child's own binding does not receive the value. -/
+private theorem wrong_receiver {n : Nat} {now : Store} :
+    ¬ CallProof.HandBackVisit {} child parent "r" events n (HandBack.write child "r") now := by
+  rintro ⟨pre, tail, v, _, _, ⟨_, _, _, same⟩ | ⟨_, _, _, _, ⟨_, same⟩ | ⟨_, same⟩⟩⟩
+  · have kind : AccessKind.write = .read := congrArg Access.kind same
+    cases kind
+  · have kind : AccessKind.write = .read := congrArg Access.kind same
+    cases kind
+  · have root : Root.binding child "r" = .binding parent "r" := congrArg (fun a => a.place.root) same
+    have act : (([0], 0) : ActId) = ([], 0) := (Root.binding.inj root).1
+    cases act
+
+private def recorded (act : ActId) :=
+  reads ++ RowEvent.ofWrite (HandBack.write parent "r") (Place.binding parent "r") (target act)
+
+/-- The targets that the records bind. -/
+private def bound (es : List RowEvent) : List (List Place) :=
+  es.filterMap fun
+    | .refBind _ ts _ => some ts
+    | .access _ _ => none
+
+/-- The value written is the one the private binding holds. The records of
+another value are no visit at any access number. -/
+private theorem wrong_value {held shown : ActId} (ne : held ≠ shown)
+    (stays : HandBack.departing child (target held) = false) {n : Nat} {a : Access} :
+    ¬ CallProof.HandBackVisit {} child parent "r" (recorded shown) n a (beforeRow held) := by
+  rintro ⟨pre, tail, v, _, get, rest⟩
+  have value : some (target held) = some v := get
+  obtain rfl := Option.some.inj value
+  rcases rest with ⟨leaves, _⟩ | ⟨_, _, _, eq, _⟩
+  · rw [stays] at leaves
+    cases leaves
+  · have mem : [Place.binding held "x"] ∈ bound (recorded shown) := by
+      rw [eq]
+      simp only [bound, List.filterMap_append]
+      exact List.mem_append_left _ (List.mem_append_right _
+        (show _ ∈ [[Place.binding held "x"]] from List.mem_singleton.mpr rfl))
+    have same : [Place.binding held "x"] = [Place.binding shown "x"] :=
+      List.mem_singleton.mp (show _ ∈ [[Place.binding shown "x"]] from mem)
+    have root : Root.binding held "x" = .binding shown "x" := congrArg Place.root (List.cons.inj same).1
+    exact ne (Root.binding.inj root).1
+
+-- The store holds the parent's place and the records show a sibling's, and the
+-- other way round.
+example {n : Nat} {a : Access} :
+    ¬ CallProof.HandBackVisit {} child parent "r" (recorded ([1], 0)) n a (beforeRow parent) :=
+  wrong_value (by intro eq; cases eq) rfl
+
+example {n : Nat} {a : Access} :
+    ¬ CallProof.HandBackVisit {} child parent "r" events n a (beforeRow ([1], 0)) :=
+  wrong_value (held := ([1], 0)) (shown := parent) (by intro eq; cases eq) rfl
 
 example (tc : TypeCells Unit) :
     execRow {} row (beforeRow parent) [] = .ok written events (.ret []) ∧

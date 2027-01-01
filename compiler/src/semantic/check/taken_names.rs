@@ -137,7 +137,10 @@ impl TakenNames {
             // visible [REL-3]; the contract's clauses bind them beside one.
             let contract = tree
                 .node_with_path(origin.node())
-                .and_then(|node| tree.first_child_with(node, Production::ContractBlock).ok()?)
+                .and_then(|node| {
+                    tree.first_child_with(node, Production::ContractBlock)
+                        .ok()?
+                })
                 .and_then(|block| tree.path(block).ok());
             if let Some(contract) = contract {
                 let names = below(&self.bound, contract.components());

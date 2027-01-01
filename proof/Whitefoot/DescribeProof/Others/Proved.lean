@@ -80,17 +80,9 @@ theorem waits_kept_at (wf : ∀ p state, R.stateAt src p = some state → state.
     exact valid
   exact (valid_since new _ (fun e he q ts b bind => apart state state_ x mem e he q ts b bind) valid).1
 
-/-- What `OthersKeep` takes of the execution to `m`, each at the strand it is
-used for. `kept` and `waited` name the roots a strand's state is placed under and
-say what the steps since left there; `sits` and `bare` say where the roots of
-its state at `m` are. None asks that a frame reads in its own activation. -/
-structure OthersLocal (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) :
+/-- Root placement at the current point and preservation across an atomic wait. -/
+structure WaitingRoots (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) :
     Prop where
-  kept : ∀ m0 before, prior = m0 :: before → ∀ s f, Ready m s f → m.strand? s = m0.strand? s →
-    ∃ Z : Root → Prop, SameOn Z m0.store m.store ∧ (∀ x, Z (.binding f.readAct x)) ∧
-      (∃ new : List Event, m.trace = m0.trace ++ new.toArray ∧ ∀ e ∈ new, Elsewhere f.readAct e) ∧
-      ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ x ∈ state.roots, ∀ p,
-        (R.reading src m0 before s f).place x.1 = some p → Z p.root
   waited : ∀ made earlier, (made :: earlier) <:+ prior → ∀ s f o header seen next st callers, Ready made s f →
     m.strand? s = some st → st.pending = [] → st.mode = .atomic o header seen next → st.frames = f :: callers →
     (∀ n later, (n :: later) <:+ (m :: prior) → earlier.length < later.length → ∀ g, ¬ Ready n s g) →
@@ -104,6 +96,18 @@ structure OthersLocal (R : Reader) (src : SourceProgram) (m : Machine SourcePt) 
   bare : ∀ s f, Ready m s f → ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ x ∈ state.roots, ∀ p,
     (R.reading src m prior s f).place x.1 = some p → (∀ y, p.root ≠ .binding f.readAct y) →
       ∀ v, m.store.get? p = some v → v.targets.isNone = true
+
+/-- What `OthersKeep` takes of the execution to `m`, each at the strand it is
+used for. `kept` and `waited` name the roots a strand's state is placed under and
+say what the steps since left there; `sits` and `bare` say where the roots of
+its state at `m` are. None asks that a frame reads in its own activation. -/
+structure OthersLocal (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) :
+    Prop extends WaitingRoots R src m prior where
+  kept : ∀ m0 before, prior = m0 :: before → ∀ s f, Ready m s f → m.strand? s = m0.strand? s →
+    ∃ Z : Root → Prop, SameOn Z m0.store m.store ∧ (∀ x, Z (.binding f.readAct x)) ∧
+      (∃ new : List Event, m.trace = m0.trace ++ new.toArray ∧ ∀ e ∈ new, Elsewhere f.readAct e) ∧
+      ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ x ∈ state.roots, ∀ p,
+        (R.reading src m0 before s f).place x.1 = some p → Z p.root
 
 /-- `OthersKeep` at one machine, from what this execution did up to it. -/
 theorem others_at (wf : ∀ p state, R.stateAt src p = some state → state.WellFormed = true)

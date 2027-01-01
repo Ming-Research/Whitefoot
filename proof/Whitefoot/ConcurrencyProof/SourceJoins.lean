@@ -4,6 +4,8 @@ public import Whitefoot.ConcurrencyProof.OwedRows
 public import Whitefoot.ConcurrencyProof.SourceTails
 public import Whitefoot.SourceLaunches
 public import Whitefoot.SourceSitesFollow
+public import Whitefoot.ConcurrencyProof.JoinsOwed
+public import Whitefoot.RowReasons
 
 /-!
 # No strand of an accepted source is stuck for a start's join

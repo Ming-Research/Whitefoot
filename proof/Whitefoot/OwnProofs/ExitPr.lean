@@ -124,12 +124,41 @@ theorem Pr.br {m : Machine P} {a : ActId} {x : String} (h : Pr R m a x) :
 /-! ## What `stackHolding` reads of a frame -/
 
 omit [Code C P] [DecidableEq Ty] in
+/-- A frame of a stack is at a point of a library body, which has no node, or
+at a node of a body. -/
 theorem sh_node {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
     (h : stackHolding R store (f :: rest) objs) :
-    ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b := by
+    R.nodeOf f.point = none ∨ ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b := by
   simp only [stackHolding] at h
-  obtain ⟨fn, j, b, h1, h2, _⟩ := h
-  exact ⟨fn, j, b, h1, h2⟩
+  rcases h with ⟨absent, _⟩ | ⟨fn, j, b, h1, h2, _⟩
+  · exact .inl absent
+  · exact .inr ⟨fn, j, b, h1, h2⟩
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A frame of a library body passes what is held down. -/
+theorem sh_cons_library {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
+    (absent : R.nodeOf f.point = none) :
+    stackHolding R store (f :: rest) objs ↔ stackHolding R store rest objs := by
+  simp only [stackHolding]
+  constructor
+  · rintro (⟨_, h⟩ | ⟨_, _, _, h1, _⟩)
+    · exact h
+    · exact nomatch absent.symm.trans h1
+  · exact fun h => .inl ⟨absent, h⟩
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A frame of a library body is open at no statement. -/
+theorem OpenAt.not_library {g : Frame P} {x : String} (h : OpenAt R g x) : R.nodeOf g.point ≠ none := by
+  obtain ⟨_, _, _, point, _⟩ := h
+  intro absent
+  exact nomatch absent.symm.trans point
+
+omit [Code C P] [DecidableEq Ty] in
+/-- Nor does it begin one. -/
+theorem BeginAt.not_library {g : Frame P} {x : String} (h : BeginAt R g x) : R.nodeOf g.point ≠ none := by
+  obtain ⟨_, _, _, _, point, _⟩ := h
+  intro absent
+  exact nomatch absent.symm.trans point
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame in a body without atomic events passes what is held down. -/
@@ -139,14 +168,15 @@ theorem sh_cons_plain {store : Store} {f : Frame P} {rest : List (Frame P)} {obj
     stackHolding R store (f :: rest) objs ↔ stackHolding R store rest objs := by
   simp only [stackHolding]
   constructor
-  · rintro ⟨fn', j', b', h1', h2', h3⟩
+  · rintro (⟨absent, _⟩ | ⟨fn', j', b', h1', h2', h3⟩)
+    · exact nomatch absent.symm.trans h1
     rw [h1] at h1'
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
     rw [h2] at h2'
     obtain rfl := Option.some.inj h2'
     simpa [ha] using h3
   · intro h
-    exact ⟨fn, j, b, h1, h2, by simpa [ha] using h⟩
+    exact .inr ⟨fn, j, b, h1, h2, by simpa [ha] using h⟩
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame in a body with atomic events that no statement is open at passes what is
@@ -157,7 +187,8 @@ theorem sh_cons_closed {store : Store} {f : Frame P} {rest : List (Frame P)} {ob
     stackHolding R store (f :: rest) objs ↔ stackHolding R store rest objs := by
   simp only [stackHolding]
   constructor
-  · rintro ⟨fn', j', b', h1', h2', h3⟩
+  · rintro (⟨absent, _⟩ | ⟨fn', j', b', h1', h2', h3⟩)
+    · exact nomatch absent.symm.trans h1
     rw [h1] at h1'
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
     rw [h2] at h2'
@@ -165,7 +196,7 @@ theorem sh_cons_closed {store : Store} {f : Frame P} {rest : List (Frame P)} {ob
     rw [ite_eq_left ha, hl] at h3
     exact h3
   · intro h
-    refine ⟨fn, j, b, h1, h2, ?_⟩
+    refine .inr ⟨fn, j, b, h1, h2, ?_⟩
     rw [ite_eq_left ha, hl]
     exact h
 
@@ -180,7 +211,8 @@ theorem sh_cons_open {store : Store} {f : Frame P} {rest : List (Frame P)} {objs
       NamesAll store f.act x (b.statementBinders x) objs ∧ stackHolding R store rest [] := by
   simp only [stackHolding]
   constructor
-  · rintro ⟨fn', j', b', h1', h2', h3⟩
+  · rintro (⟨absent, _⟩ | ⟨fn', j', b', h1', h2', h3⟩)
+    · exact nomatch absent.symm.trans h1
     rw [h1] at h1'
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
     rw [h2] at h2'
@@ -188,7 +220,7 @@ theorem sh_cons_open {store : Store} {f : Frame P} {rest : List (Frame P)} {objs
     rw [ite_eq_left ha, hl] at h3
     exact h3
   · intro h
-    refine ⟨fn, j, b, h1, h2, ?_⟩
+    refine .inr ⟨fn, j, b, h1, h2, ?_⟩
     rw [ite_eq_left ha, hl]
     exact h
 
@@ -200,7 +232,8 @@ theorem sh_cons_unlabelled {store : Store} {f : Frame P} {rest : List (Frame P)}
     ¬ stackHolding R store (f :: rest) objs := by
   intro h
   simp only [stackHolding] at h
-  obtain ⟨fn', j', b', h1', h2', h3⟩ := h
+  rcases h with ⟨absent, _⟩ | ⟨fn', j', b', h1', h2', h3⟩
+  · exact nomatch absent.symm.trans h1
   rw [h1] at h1'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
   rw [h2] at h2'
@@ -230,10 +263,11 @@ theorem sh_congr {store store' : Store} :
       stackHolding R store fs objs → stackHolding R store' fs objs
   | [], objs, _, h => h
   | f :: rest, objs, hs, h => by
-    obtain ⟨fn, j, b, h1, h2⟩ := sh_node h
     have hrest : ∀ g ∈ rest, ∀ x, OpenAt R g x →
         store'.root? (Root.binding g.act x) = store.root? (Root.binding g.act x) :=
       fun g hg => hs g (List.mem_cons_of_mem _ hg)
+    rcases sh_node h with absent | ⟨fn, j, b, h1, h2⟩
+    · exact (sh_cons_library absent).mpr (sh_congr rest objs hrest ((sh_cons_library absent).mp h))
     cases ha : b.hasAtomic with
     | false =>
       rw [sh_cons_plain h1 h2 ha] at h ⊢
@@ -285,7 +319,8 @@ omit [Code C P] [DecidableEq Ty] in
 theorem sh_pop {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
     (h : stackHolding R store (f :: rest) objs) (hno : ∀ x, ¬ OpenAt R f x) :
     stackHolding R store rest objs := by
-  obtain ⟨fn, j, b, h1, h2⟩ := sh_node h
+  rcases sh_node h with absent | ⟨fn, j, b, h1, h2⟩
+  · exact (sh_cons_library absent).mp h
   cases ha : b.hasAtomic with
   | false => exact (sh_cons_plain h1 h2 ha).mp h
   | true =>

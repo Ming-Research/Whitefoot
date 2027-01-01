@@ -1,7 +1,7 @@
 use std::fmt::Write;
 
-use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 use crate::semantic::DerivedDisposition;
+use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
 use super::super::model::{
     CheckedConversionMode, CheckedExpression, CheckedNumericType, CheckedStatement, CheckedType,
@@ -202,11 +202,21 @@ fn main() -> status: std::process::ExitStatus pure {
     };
     // A value the contract fixes is judged as that constant is, beyond the
     // interval in which every integer is exact.
-    super::assert_accepts(narrow(" contract {\n  requires value == 16777218_u32;\n}", "value").as_bytes());
+    super::assert_accepts(
+        narrow(" contract {\n  requires value == 16777218_u32;\n}", "value").as_bytes(),
+    );
     for (contract, value, disposition) in [
         ("", "16777217_u32", DerivedDisposition::Refuted),
-        (" contract {\n  requires value == 16777217_u32;\n}", "value", DerivedDisposition::Refuted),
-        (" contract {\n  requires value <= 16777218_u32;\n}", "value", DerivedDisposition::Unproved),
+        (
+            " contract {\n  requires value == 16777217_u32;\n}",
+            "value",
+            DerivedDisposition::Refuted,
+        ),
+        (
+            " contract {\n  requires value <= 16777218_u32;\n}",
+            "value",
+            DerivedDisposition::Unproved,
+        ),
     ] {
         let source = narrow(contract, value);
         with_semantics(source.as_bytes(), |outcome| {

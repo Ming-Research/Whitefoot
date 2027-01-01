@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.SavedPlaces.Paths
+public import Whitefoot.DescribeProof.SavedPlaces.Slice
 
 /-!
 # A reference to a part of what another refers to [REF-1, REF-4]

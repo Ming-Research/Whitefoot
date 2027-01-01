@@ -61,10 +61,9 @@ theorem arrivals_live {sig : EntrySig σ} (entry : sp.entry f = some sig) {a}
   obtain ⟨key, hkey, rfl⟩ := List.mem_map.1 ha
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 hkey)
   obtain ⟨⟨e, vs, last, hdr⟩, hc, rfl⟩ := List.mem_map.1 hx
-  obtain ⟨e', he', shape⟩ := List.mem_map.1 hc
-  have same := chainOf_edge f (sp.localInvariant f) e'
-  rw [shape] at same
-  have same : e = e' := same
+  obtain ⟨w, hw, shape⟩ := List.mem_map.mp hc
+  obtain ⟨e', he', rfl⟩ := List.mem_map.mp hw
+  have same : e = e' := (congrArg Prod.fst shape).symm.trans (chainOf_edge f (sp.localInvariant f) e')
   subst same
   exact ⟨e, he', rfl⟩
 
@@ -179,7 +178,7 @@ theorem edge_into (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn}
   rcases h with h | h
   · obtain ⟨after, mem⟩ := chainOf_continues f ((R.stateParams src).localInvariant f) called
     exact ⟨after, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
-      (List.mem_flatMap.2 ⟨_, List.mem_map.2 ⟨e, h, rfl⟩, mem⟩))))⟩
+      (List.mem_filterMap.mpr ⟨_, List.mem_flatMap.mpr ⟨_, List.mem_map.mpr ⟨e, h, rfl⟩, mem⟩, rfl⟩))))⟩
   · have ends : e.exit.isSome = true := by
       have mem := (List.mem_filter.1 h).1
       rw [fnEdges_eq] at mem

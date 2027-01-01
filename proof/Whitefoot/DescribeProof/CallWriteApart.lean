@@ -280,13 +280,13 @@ theorem _root_.Kernel.callWritesApartBefore : CallWritesApartBefore := by
 /-- Combine the two conclusions only after specializing to the same call,
 arrival and valuation. -/
 theorem _root_.Kernel.callWritesApart (frames : FramesAgree) (reach : ParametersReachStorage)
-    (later : CallWritesApartAfter) : CallWritesApart := by
+    (windows : WindowComparisonsAtCalls) (later : CallWritesApartAfter) : CallWritesApart := by
   intro covered formed typed others rows ways refs reads R w permits src env start received h free m prior so
     s f ready arrives made earlier g strand store events c row q before info after st inputs a1 args atArgs v hv cover
   exact ⟨callWritesApartBefore frames reach covered formed typed others rows ways refs reads R w permits src env
       start received h free m prior so s f ready arrives made earlier g strand store events c row q before info
       after st inputs a1 args atArgs v hv cover,
-    later frames reach covered formed typed others rows ways refs reads R w permits src env start received h free
+    later frames reach windows covered formed typed others rows ways refs reads R w permits src env start received h free
       m prior so s f ready arrives made earlier g strand store events c row q before info after st inputs a1 args
       atArgs v hv cover⟩
 

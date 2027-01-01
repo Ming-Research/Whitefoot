@@ -4,7 +4,6 @@ public import Whitefoot.DescribeProof.Complete
 public import Whitefoot.DescribeProof.Expressions.ReadsValid
 public import Whitefoot.DescribeProof.Since
 public import Whitefoot.OwnProofs.PartBoundaries
-public import Whitefoot.OwnProofs.RowStops
 
 /-!
 # A read of a row at an arrival on its edge (part L8, #2033)
@@ -30,6 +29,54 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {row : Row SourcePt}
   {u : Store} {acc : List RowEvent} {value : Option Held}
 
+/-- Identify the actual preparation before the first lookup. -/
+theorem preparation_row {c : SiteCode} {pt : SourcePt} {names : List String}
+    (prep : c.preparationNames pt = some names) (act : ActId) :
+    Code.rowAt c pt act = readRefs (homeIn pt.inside act) names [] (fun refs =>
+      .finish (.goto { pt with caller := some (.launch none refs pt.inside) })) := by
+  change c.rowAt pt act = _
+  cases site : c.siteAt pt with
+  | none => simp [SiteCode.preparationNames, site] at prep
+  | some z =>
+    cases fn : c.base.source.fn? z.fn with
+    | none => simp [SiteCode.preparationNames, site, fn] at prep
+    | some f =>
+      cases form : z.form <;> cases ready : z.ready f pt <;>
+        simp [SiteCode.preparationNames, site, fn, form, ready] at prep
+      subst names
+      simp [SiteCode.rowAt, site, siteRow, fn, form, ready]
+
+/-- Every attempted prefix of the preparation contains only reads, even
+if the next holder is missing. -/
+theorem preparation_reads {c : SiteCode} {pt : SourcePt} {names : List String}
+    {act : ActId} {r : StrandReach} {initial : Store}
+    (prep : c.preparationNames pt = some names)
+    (path : RowPrefix r (Code.rowAt c pt act) initial row u acc) :
+    ∀ a ∈ RowEvent.accesses acc, a.kind = .read := by
+  rw [preparation_row prep] at path
+  let next := fun refs => Row.finish (Control.goto
+    { pt with caller := some (.launch none refs pt.inside) })
+  suffices (∃ todo seen, row = readRefs (homeIn pt.inside act) todo seen next) ∧
+      (∀ a ∈ RowEvent.accesses acc, a.kind = .read) from this.2
+  induction path with
+  | entry => exact ⟨⟨names, [], rfl⟩, fun _ h => nomatch h⟩
+  | step _ move ih =>
+    obtain ⟨⟨todo, seen, rfl⟩, reads⟩ := ih
+    cases todo with
+    | nil => simp only [readRefs, next] at move; cases move
+    | cons x xs =>
+      simp only [readRefs] at move
+      cases move with
+      | read eq _ _ =>
+        subst eq
+        refine ⟨⟨xs, _, rfl⟩, fun a ha => ?_⟩
+        rw [RowEvent.accesses, List.filterMap_append] at ha
+        rcases List.mem_append.mp ha with old | last
+        · exact reads a old
+        · simp at last
+          subst a
+          rfl
+
 /-- The frame a ready strand executes is one that part L4's statements speak
 of. -/
 theorem row_runs (h : RunsAt w permits src env start received m) (ready : Ready m s f)
@@ -50,6 +97,38 @@ theorem row_goes (h : RunsAt w permits src env start received m) (tries : Attemp
   exact RowStops.part_goes partBoundariesHold laterAccessesDefined
     (RowPart.ofPrefix good tries.attempts run point body atNode state path)
     tries.headers h.ownership.named h.ownership.states
+
+/-- The node of a point whose row reads no outer references for a launch prepares
+none: the row of one that does goes to a point that saves what it read
+(`savesPrepared`), and only a preparation goes to such a point. -/
+theorem ordinary_node (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
+    (ordinary : (R.code src).preparationNames f.point = none) (ready : Ready m s f)
+    (found : m.strand? s = some strand) {fn j : Nat} {b : Body R.BodyTy} {node : Node R.BodyTy} {input : AState R.BodyTy}
+    (point : (w.realized src env start received).nodeOf f.point = some (fn, j))
+    (body : (w.realized src env start received).prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
+    (state : (w.realized src env start received).run.stateAt fn j = some input) : node.Ordinary := by
+  obtain ⟨good, run⟩ := row_runs h ready found
+  let d := RowPart.ofPrefix good tries.attempts run point body atNode state .entry
+  rcases d.role with none_ | alone
+  · exact none_
+  obtain ⟨last, now, all, path, ends⟩ := Row.comes_to_end (fun _ _ _ path =>
+    (RowPart.ofPrefix good tries.attempts run point body atNode state path).preparation_goes alone) _ _ _ .entry
+  have saved : savesPrepared f.readAct node last now = true := Row.attempts_here (path.attemptsAll
+    (tries.saves m s strand f fn j _ _ node run point d.nodeAtRow))
+  unfold savesPrepared at saved
+  rcases Bool.or_eq_true_iff.mp saved with none_ | goes
+  · exact fun e he => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp none_ e he)
+  rcases ends with ⟨ctl, rfl⟩ | ⟨_, rfl⟩
+  · cases ctl with
+    | goto q =>
+      have unsaved := PlainPoints.goto_unsaved (c := R.started src start received) (sourceJudged h.accepts)
+        h.contexts.sites (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once (q := q)
+        (Realized.run_running.mp run) (ready_plain h ready) ordinary path.runs
+      change (PointReading.saved q).any _ = true at goes
+      rw [unsaved] at goes
+      cases goes
+    | _ => cases goes
+  · cases goes
 
 /-- Where a row reads a place, the read finds a value, and the row goes on with
 it. -/
@@ -85,7 +164,8 @@ theorem row_consumes (h : RunsAt w permits src env start received m) (tries : At
 /-- Where a row reads or takes a binding of its activation next, the binding
 holds an owned value, or a reference that is valid in the trace of the row's
 records. -/
-theorem row_reads_valid (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received) (ready : Ready m s f)
+theorem row_reads_valid (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
+    (ordinary : (R.code src).preparationNames f.point = none) (ready : Ready m s f)
     (found : m.strand? s = some strand)
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row u acc) {x : String}
     {kind : AccessKind} (unwritten : kind ≠ .write)
@@ -98,7 +178,7 @@ theorem row_reads_valid (h : RunsAt w permits src env start received m) (tries :
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   have valid := EventCut.read_valid
     (RowPart.ofPrefix good tries.attempts run point body atNode state path)
-    tries.headers h.ownership.named h.ownership.states starts ⟨unwritten, rfl, holds⟩
+    (ordinary_node h tries ordinary ready found point body atNode state) tries.headers h.ownership.named h.ownership.states starts ⟨unwritten, rfl, holds⟩
   refine valid.imp_right fun now => ?_
   have record : m.record = true := ExitHistory.recording good
   have trace : (m.emit s (acc.map RowEvent.toEvKind)).trace =
@@ -112,7 +192,8 @@ theorem row_reads_valid (h : RunsAt w permits src env start received m) (tries :
 /-- A read of an act at a root that is a binding of the activation finds no
 reference the arrival counts as ended, where the row reads or takes the binding,
 or a place below it, next. -/
-theorem holder_valid (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received) (ready : Ready m s f)
+theorem holder_valid (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
+    (ordinary : (R.code src).preparationNames f.point = none) (ready : Ready m s f)
     (found : m.strand? s = some strand)
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row u acc)
     {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} (keeps : KeepsComplete u a.store)
@@ -131,7 +212,7 @@ theorem holder_valid (h : RunsAt w permits src env start received m) (tries : At
     cases below with
     | nil =>
       have here : u.root? (.binding f.readAct root) = some held := holds
-      rcases row_reads_valid h tries ready found path unwritten starts holds with none_ | now
+      rcases row_reads_valid h tries ordinary ready found path unwritten starts holds with none_ | now
       · exact .inl (by rw [keeps.kinds _ _ _ here there none_]; rfl)
       · obtain ⟨ver, mem⟩ := inside
         have kept := List.all_eq_true.mp valid (root, ver) mem

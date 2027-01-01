@@ -109,7 +109,7 @@ theorem avoids_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv :
     cases same
     have mem : st ∈ m.strands := List.mem_of_find?_eq_some made.running.2.2.1
     have res : R.result m st f = .ok store evs (.host name args true dest writes next) := made.row
-    obtain ⟨fn, j, b, node, rf⟩ := row_facts reach made.running res
+    obtain ⟨fn, j, b, node, rf⟩ := row_facts_outside reach made.running res
     intro q hq whole a x opened
     refine host_avoids reach hinv made.running res rf made.frames ?_ q hq whole
     obtain ⟨g, hg, act, at'⟩ := opened
@@ -161,25 +161,53 @@ theorem hold_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : H
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
-          obtain ⟨fn, j, b, node, rf⟩ := row_facts reach hrun res
+          have ran : RowRan R m st f callers store ctl M1 := row_ran reach hinv hrun res hfr hM1s hM1t hM1c
+          rcases row_facts_cases reach hrun res with ⟨fn, j, b, node, rf⟩ | library
+          rotate_left
+          · have S := ran
+            have goes : ∀ n ∈ ctl.continuations, Goes R f n := fun n mem =>
+              .inl ⟨library.absent, (library.stays _ _ _ res n mem).1⟩
+            have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
+            cases ctl with
+            | goto n => exact goto_inv hinv S (goes n (by simp [Control.continuations])) hss
+            | scopeExit es rs n =>
+              exact scopeExit_inv hinv S (goes n (by simp [Control.continuations]))
+                (fun _ _ _ _ _ _ _ point _ => nomatch library.absent.symm.trans point) hss
+            | ret r => exact ret_inv reach hinv S (fun _ opened => opened.not_library library.absent) hss
+            | create kind w v dest n => exact create_inv hinv S (goes n (by simp [Control.continuations])) hss
+            | close handle dest n =>
+              refine close_inv hinv S (goes n (by simp [Control.continuations])) (fun a x hpr root => ?_) hss
+              obtain ⟨⟨y, rfl⟩, _⟩ := library.closed res
+              have root : Root.binding f.act y = .binding a x := root
+              exact library_other reach hmem top library.absent hpr (Root.binding.inj root).1.symm
+            | input dest n => exact input_inv hinv S (goes n (by simp [Control.continuations])) hss
+            | _ => exact (Bool.false_ne_true (library.control res)).elim
           have S : RowStep R m st f callers store ctl M1 fn j b node :=
-            ⟨hmem, hfr, hmode, hshape.redirect, hp, rf,
-              fun a x hpr => row_roots reach hinv hrun res rf hfr hpr, hM1s, hM1t, hM1c⟩
+            ⟨ran, rf⟩
           cases ctl with
-          | goto n => exact goto_inv hinv S hss
-          | scopeExit es rs n => exact scopeExit_inv reach hinv hrun res S hss
+          | goto n => exact goto_inv hinv S.toRowRan (S.goes hinv rf.edge.1 rf.edge.2) hss
+          | scopeExit es rs n =>
+            refine scopeExit_inv hinv S.toRowRan (S.goes hinv rf.edge.1 rf.edge.2) ?_ hss
+            intro pw mem x root fn' j' b' point body
+            obtain ⟨b₀, body₀, own⟩ := ScopeOwn.scope_places_own reach hrun res rfl point
+            obtain rfl := Option.some.inj (body₀.symm.trans body)
+            obtain ⟨y, at_, free⟩ := own pw mem
+            obtain ⟨_, rfl⟩ := Root.binding.inj (root.symm.trans at_)
+            exact free
           | call entry args dests resume => exact call_inv reach hinv S hss
           | tail entry args rel => exact tail_inv reach hinv hrun res S hss
-          | ret r => exact ret_inv reach hinv S hss
-          | create kind w v dest n => exact create_inv hinv S hss
+          | ret r => exact ret_inv reach hinv S.toRowRan (ret_closed rf) hss
+          | create kind w v dest n => exact create_inv hinv S.toRowRan (S.goes hinv rf.edge.1 rf.edge.2) hss
           | start entry args dest n walk => exact start_inv reach hinv S hss
           | join n => exact join_inv hinv S hss
           | joinOne dest n => exact joinOne_inv hinv S hss
           | share o dest n => exact share_inv hinv S hss
-          | close handle dest n => exact close_inv reach hinv S hss
+          | close handle dest n =>
+            exact close_inv hinv S.toRowRan (S.goes hinv rf.edge.1 rf.edge.2)
+              (fun _ _ hpr => close_apart reach S hpr) hss
           | atomicBegin o hd n => exact atomicBegin_inv reach hinv S hss
           | atomicEnd n => exact atomicEnd_inv hinv S hss
-          | input dest n => exact input_inv hinv S hss
+          | input dest n => exact input_inv hinv S.toRowRan (S.goes hinv rf.edge.1 rf.edge.2) hss
           | host name args waits dest writes n =>
             exact host_inv hinv S (fun a x hpr => host_avoids reach hinv hrun res rf hfr hpr) hss
           | endExecution name args status dest => exact end_inv hinv S hss
@@ -227,8 +255,9 @@ theorem shift_inv {m' : Machine P} {s : StrandId} (here : R.At m) (hinv : HoldIn
       sh_congr (store := m.store) _ _ (fun g hg x ho => same g.act x ⟨sh.st, hmem, g, hg, rfl, .inl ho⟩)
         (hinv.sh _ hmem)
     rw [sh.frames] at old
-    obtain ⟨fn, j, b, point, body, rest⟩ := old
-    exact ⟨fn, j, b, sh.node.trans point, body, rest⟩
+    rcases old with ⟨absent, rest⟩ | ⟨fn, j, b, point, body, rest⟩
+    · exact .inl ⟨sh.node.trans absent, rest⟩
+    · exact .inr ⟨fn, j, b, sh.node.trans point, body, rest⟩
   · intro g rest _ p w hit
     cases hit
 

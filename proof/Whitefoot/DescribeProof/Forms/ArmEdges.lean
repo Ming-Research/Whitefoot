@@ -67,18 +67,19 @@ theorem target_quiet_established {fn : SourceFn} {pos : SPos} {stmt : Tree} {pha
 /-- The end of a test's row whose edge establishes bindings and ends the roots
 `extra`, which only the acts have. The row's store `t` is the arrival's but for
 the bindings `aside`. -/
-theorem does_goOn_with {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt} {stmt : Tree} {k i : Nat}
+theorem does_goOn_from {origin : Option (ArrivalAt (R.setting src))}
+    {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt} {stmt : Tree} {k i : Nat}
     {established taken extra aside : List String} {target : Option Arrival} {owns : List (String × String)}
     {es : List (SymEdge (R.setting src))} {t : Store}
     (stays : leavesAtomic fn.body P.pos P.pos (leavePhase i) = false)
     (quiet : leavingRootsBy posInfo fn P.pos P.phase P.pos (leavePhase i) established = [])
     (within : Within done) (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
-    (along : Along R src m prior s f st0 inputs done a held) (only : ∀ x ∈ extra, ActsOnly x)
+    (along : AlongFrom R src m prior s f st0 inputs origin done a held) (only : ∀ x ∈ extra, ActsOnly x)
     (bound : ∀ x ∈ extra, referentBinding x = none)
     (left : RowLeaves m s f.readAct acc t (st0.applyAll done) a extra aside [])
     (made : ∀ e ∈ mkEdge fn P established k (testTarget posInfo fn P.pos P.phase (established ++ taken) stmt i target)
       (done ++ extra.map Act.leave) none owns, e ∈ es) :
-    Does r (Went R src m prior s f st0 inputs r es) Site
+    Does r (WentCut R src m prior s f st0 inputs origin r es done [] extra) Site
       (goOn P (testTarget posInfo fn P.pos P.phase (established ++ taken) stmt i target)) t acc := by
   cases h : testTarget posInfo fn P.pos P.phase (established ++ taken) stmt i target with
   | none => exact does_outside fun owner => absurd owner normalExit_apart
@@ -95,18 +96,36 @@ theorem does_goOn_with {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : Sour
       show done ++ extra.map Act.leave ++
         (leavingRootsBy posInfo fn P.pos P.phase pos phase established).map Act.leave = _
       simp only [empty, List.append_nil, List.map_nil]
-    refine does_finish ⟨e, made e ?_, rfl, rfl, within.opens acts, done, [], extra, [], aside, a, held, {
-      acts, along, places
+    refine does_finish ⟨a, held, e, made e ?_, rfl, rfl, within.opens acts, [], [], aside, fun _ => rfl, acts, {
+      along, places
+      acts := ⟨_, acts, .refl _⟩
       early := fun _ mem => (within.leaves mem).elim
       leaves := fun _ root _ eq => (within.leaves (root := root) (by rw [eq]; simp)).elim
       bound := fun x mem => bound x (by rwa [List.append_nil] at mem)
-      extras := only
+      extras := fun x mem => .inl (only x mem)
       leads := .inl ⟨.inl rfl, rfl⟩
       hidden := fun _ h => by cases h
       left }⟩
     unfold mkEdge
     rw [Option.map_some, fixed]
     exact List.mem_singleton.2 rfl
+
+/-- For the point rule the arm's action prefix is internal to the row. -/
+theorem does_goOn_with {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt} {stmt : Tree} {k i : Nat}
+    {established taken extra aside : List String} {target : Option Arrival} {owns : List (String × String)}
+    {es : List (SymEdge (R.setting src))} {t : Store}
+    (stays : leavesAtomic fn.body P.pos P.pos (leavePhase i) = false)
+    (quiet : leavingRootsBy posInfo fn P.pos P.phase P.pos (leavePhase i) established = [])
+    (within : Within done) (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
+    (along : Along R src m prior s f st0 inputs done a held) (only : ∀ x ∈ extra, ActsOnly x)
+    (bound : ∀ x ∈ extra, referentBinding x = none)
+    (left : RowLeaves m s f.readAct acc t (st0.applyAll done) a extra aside [])
+    (made : ∀ e ∈ mkEdge fn P established k (testTarget posInfo fn P.pos P.phase (established ++ taken) stmt i target)
+      (done ++ extra.map Act.leave) none owns, e ∈ es) :
+    Does r (Went R src m prior s f st0 inputs r es) Site
+      (goOn P (testTarget posInfo fn P.pos P.phase (established ++ taken) stmt i target)) t acc := by
+  exact forget_cut (does_goOn_from (origin := none) (P := P) (k := k) (i := i) (owns := owns)
+    (taken := taken) (stmt := stmt) (target := target) stays quiet within places along only bound left made)
 
 end Way
 
@@ -463,6 +482,19 @@ def dispatched (prm : RowParams) (src : Source) (act : ActId) (fn : SourceFn) (P
         (goOn P (testTarget posInfo fn P.pos P.phase ((boundIn s k (P.pos ++ [k])).map (·.2) ++ taken) s k
           (testEdge fn.body P.pos s next k)))
   | _ => .outside "a scrutinee that is a reference its expression does not form"
+
+/-- Dispatch writes the selected arm's payloads before entering its target. -/
+theorem dispatched_arm {prm : RowParams} {src : Source} {act : ActId} {fn : SourceFn}
+    {P : SourcePt} {stmt arm : Tree} {taken established : List String} {next : Option Arrival}
+    {through : Option KeyedPlace} {v : Owned} {k : Nat}
+    (sel : selectArm prm src (armsOf stmt) v = .ok k) (atArm : (armsOf stmt)[k]? = some arm)
+    (est : established = (boundIn stmt k (P.pos ++ [k])).map (·.2)) :
+    dispatched prm src act fn P stmt taken next through (.owned v) =
+      writeAll (armWrites prm src act P.pos k (some arm) through v)
+        (goOn P (testTarget posInfo fn P.pos P.phase (established ++ taken) stmt k
+          (testEdge fn.body P.pos stmt next k))) := by
+  unfold dispatched
+  simp only [sel, atArm, est]
 
 section Row
 

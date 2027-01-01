@@ -179,12 +179,16 @@ example {v old : Valuation}
     (Joins.HeaderAgree.take [] [.index "Array<u64>" 0, .field 1] 1 ok) (i := 0) (e := 0) rfl
 
 -- Installation uses the whole valuation function, including off-prefix frames.
-example {T P : Type} (vm : ViewMap) (node : P → Option (Nat × Nat))
+example {T P Ty : Type} (vm : ViewMap) (node : NodeMap P Ty)
     (r : Realization T P) (val : Machine P → Frame P → Valuation)
     (forward : ∀ pt fn j, node pt = some (fn, j) → r.site pt = some (vm.name fn, vm.node fn j))
-    (back : ∀ pt name i, r.site pt = some (name, i) → ∃ fn j, node pt = some (fn, j)) :
+    (back : ∀ pt name i, r.site pt = some (name, i) → ∃ fn j, node pt = some (fn, j))
+    (supplied : ∀ pt a, node.supplied pt = some a →
+      node pt = none ∧ r.supplied pt = some (vm.name a.fn) ∧
+        (a.entry = true ↔ r.entry (vm.name a.fn) = some pt))
+    (marked : ∀ pt name, r.supplied pt = some name → ∃ a, node.supplied pt = some a) :
     RunsAgree vm node { r with val := val } val :=
-  ⟨forward, back, fun _ _ => rfl⟩
+  ⟨forward, back, fun _ _ => rfl, supplied, marked⟩
 
 end Kernel.ArrivalValues.QueryOrigins
 

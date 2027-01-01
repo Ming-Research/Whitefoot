@@ -41,10 +41,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         rule: "PAR-3",
-        sentences: &[
-            "]: UndischargedApart\n",
-            "\n  disposition: Unproved\n",
-        ],
+        sentences: &["]: UndischargedApart\n", "\n  disposition: Unproved\n"],
         repaired: &[
             br#"fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) contract {
   requires count <= 1000_u64;

@@ -487,3 +487,26 @@ end
 
 end MemberBeside
 end Kernel
+
+namespace Kernel
+
+namespace MemberTogether
+
+open StrandTrace MemberBeside
+
+variable {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {src : StepSource} {v : StrandId}
+  {e : Event} {a : Access}
+
+/-- An access of a step, in the trace after it. -/
+theorem accessHere (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
+    (live : src ≠ .terminate) (he : e ∈ stepEvents m n) (kind : e.kind = .access a) :
+    e ∈ n.trace.toList ∧ e.strand = src.concerns ∧ src.concerns <+: e.origin := by
+  obtain ⟨_, _, mv⟩ := moves reach step live
+  rcases StepEvents.source step he with ⟨es, eo, _⟩ | ⟨_, v, other⟩
+  · exact ⟨List.mem_of_mem_drop he, es, by rw [eo]; exact (ownerOf reach mv.before).under⟩
+  · rw [kind] at other
+    cases other
+
+end MemberTogether
+
+end Kernel

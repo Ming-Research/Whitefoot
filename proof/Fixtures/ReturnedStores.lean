@@ -2,8 +2,10 @@ import Fixtures.BodyReturns
 import Fixtures.RowCover
 import Fixtures.States
 import Whitefoot.CallProof.Unopened
+import Whitefoot.DescribeProof.HeldReferences.WritePaths
 import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.Returns.Restore
+import Whitefoot.DescribeProof.Returns.Typed
 import Whitefoot.DescribeProof.Returns.Written
 import Whitefoot.DescribeProof.WaysKept.Paths
 
@@ -286,6 +288,51 @@ example : ¬ WaysKept.HeadsKept pair (pair.emptied [token]) emptyRange := by
   have same := heads token token (ov_covers_refl token) (.inr (by decide))
   exact absurd same.present (by decide)
 
+section RangeCopy
+
+open DescribeProof.HeldReferences StateProbe
+
+private def arrayTy := RelProbe.T.arr RelProbe.u64
+private def viewTy := RelProbe.T.projection RelProbe.u64
+private def container : Place := ⟨BodyReturns.other "p", []⟩
+
+/-- Empty runs retain an element type, even when no slot can be read. -/
+example : ReferentThere stSetting pair arrayTy emptyRange := by
+  have entered : captureTyped stSetting arrayTy (some .contiguous) pair count emptyRange = true := by
+    decide +kernel
+  have now : ReferentThere stSetting pair viewTy (.range count.run [] []) :=
+    ⟨_, rfl, List.nodup_nil, by simp, RelProbe.u64, rfl, by simp⟩
+  exact (range_copy entered (show stSetting.element arrayTy = stSetting.element viewTy from rfl) now).2
+
+/-- Even an arbitrary later store suffices for the empty capture. -/
+example (later : Store) : ReferentThere stSetting later arrayTy emptyRange :=
+  empty_range_there (show captureTyped stSetting arrayTy (some .contiguous) pair count
+    (.range count.run [] [token]) = true by decide +kernel)
+
+/-- The selector supports validity. Only the captured element
+needs a typed value in the current store. -/
+example : ReferentThere stSetting pair arrayTy (.range container.run [count] [token]) := by
+  have entered : captureTyped stSetting arrayTy (some .contiguous) pair container
+      (.range container.run [count] [token]) = true := by decide +kernel
+  have now : ReferentThere stSetting pair viewTy (.range container.run [count] []) := by
+    refine ⟨_, rfl, by simp, ?_, RelProbe.u64, rfl, ?_⟩
+    · intro p hp
+      rw [List.mem_singleton.mp hp]
+      decide
+    · intro p hp
+      rw [List.mem_singleton.mp hp]
+      exact ⟨u 8, rfl, by decide +kernel⟩
+  exact (range_copy entered (show stSetting.element arrayTy = stSetting.element viewTy from rfl) now).2
+
+example : ¬ ReferentThere stSetting (pair.emptied [count]) arrayTy (.range container.run [count] [token]) := by
+  rintro ⟨_, _, _, _, _, _, each⟩
+  obtain ⟨w, found, _⟩ := each count List.mem_cons_self
+  have gone : ownedAt (pair.emptied [count]) count = none := rfl
+  rw [gone] at found
+  cases found
+
+end RangeCopy
+
 /-! A version can fill a vacant slot. The shape includes both the tag
 and the number of slots, and the path must fit even when the two
 shapes are identical. -/
@@ -354,6 +401,45 @@ example {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {s : StrandId}
     change some (HeldShape.agg false 0 2) = some (HeldShape.agg false 1 2) at shape
     cases shape
   · exact (by decide : pair.acts ≠ (afterMove 0 []).acts) agree.2.1
+
+open DescribeProof.Returns
+
+/-- The common parent still agrees at its head, even though the caller
+retains the token and the machine has vacated it. -/
+example : pair.get? count = (pair.emptied [token]).get? count ∧
+    ∀ z : Place, z.covers count = true → count.covers z = false →
+      (pair.get? z).map Held.shape = ((pair.emptied [token]).get? z).map Held.shape := by
+  refine selected_agreement (a := pair) (ps := [token]) (Z := fun _ => True) (D := fun _ => False)
+    (ws := []) ⟨fun _ _ => rfl, ?_⟩ (fun _ h => by cases h) (fun _ _ => .refl)
+    (fun _ h => h.elim) trivial ?_
+  · rintro _ ⟨_, h⟩
+    cases h
+  · intro d hd
+    rw [List.mem_singleton.mp hd]
+    decide
+
+example : token.overlaps token = true ∧ pair.get? token ≠ (pair.emptied [token]).get? token := by
+  decide +kernel
+
+def sparseStore (table : Sparse) : Store :=
+  { roots := [(count.root, .owned (.keyed table))] }
+
+def parent : Place := ⟨count.root, []⟩
+
+example : SameShape (sparseStore (.nil false)) (sparseStore (.cell 0 (.full (u 9) .nil) (.nil false))) parent :=
+  parent_shape (.inr ⟨.cell 0 (.full (u 9) .nil) (.nil false), .nil false, rfl, rfl, rfl⟩)
+
+example : ¬ SameShape (sparseStore (.nil false)) (sparseStore (.nil true)) parent := by
+  change some (HeldShape.map false) ≠ some (HeldShape.map true)
+  intro eq
+  cases eq
+
+/-- The physical comparison and independently obtained typing must recover
+the entire executable check, including the typing of lookup observations. -/
+example {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {root : String} {p : Place}
+    (typed : StoreTyped σ st a) (physical : StateProof.CallWrites.PhysicalApart st a root p) :
+    PlaceApart st a root p true :=
+  physical.place typed
 
 end Beside
 

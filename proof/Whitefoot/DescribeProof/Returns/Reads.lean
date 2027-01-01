@@ -48,7 +48,7 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
   have shape := returnShape_of (continuation_formed code into state)
   have plain : ∀ x ty z, (R.setting src).constant x = some (ty, z) → (R.setting src).referent ty = none :=
     fun x ty z hz => (h.reads.constants x ty z hz).1
-  rintro e he ⟨cl, tag, hc, u, hu, name, sel⟩
+  rintro e he ⟨cl, tag, hc, u, hu, name, sel, physical⟩
   obtain ⟨ty, param, refers⟩ := (ClauseRoots.stated_uses (return_rooted h.laws plain shape hc) u hu).2 sel
   obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.mp refers
   have mem : (u.root, e.held) ∈ passed := by
@@ -56,7 +56,7 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
     exact (at_entry (info := info) (passed := passed) k.act).2 e he
   obtain ⟨valid, _, _, ts, _, targets, fits, bound, roots⟩ :=
     read_passed (h.lands free ex) code ex direct row into (fun _ => CalleeNames.source_of_node h) state ends hc hu sel param
-      referent mem
+      referent mem physical
   have eq : heldPlaces e.held = ts := by
     cases held : e.held <;> rw [held] at targets <;> cases targets <;> rfl
   rw [eq]
@@ -106,6 +106,7 @@ theorem available (h : StaticPremises w permits src env start received) (check :
     (formed : b.info.formedIn b.state = true)
     (stand : ∀ x, ((R.setting src).constant x).isSome = true → (a2.store.get? ⟨.constant x, []⟩).isSome = true) :
     ∀ cl tag, (cl, tag) ∈ b.info.returnClauses → ∀ u ∈ cl.readUses,
+      b.info.capturedCount u = false →
       u.available (R.setting src) (returnFrame (R.setting src) b.params (bodyResult b.info b.k.act b.rs)
         b.a1.store a2.store a2.history) := by
   have args : ReturnArgs (R.setting src) b.state b.info v b.params :=
@@ -114,8 +115,8 @@ theorem available (h : StaticPremises w permits src env start received) (check :
     fun x ty z hz => (h.reads.constants x ty z hz).1
   refine return_available h.laws plain (returnShape_of formed) args.1 args.2.1 rfl
     ⟨_, rfl⟩ stand (fun e he none_ => (parameter_held formed args he).1 none_) ?_
-  intro cl tag hc u hu early sel e he name refers
-  have read : b.info.readsThrough e.name := ⟨cl, tag, hc, u, hu, name.symm, by rw [sel]; rfl⟩
+  intro cl tag hc u hu early sel physical e he name refers
+  have read : b.info.readsThrough e.name := ⟨cl, tag, hc, u, hu, name.symm, (by rw [sel]; rfl), physical⟩
   obtain ⟨ty, ref, c, ok⟩ := check e he read
   obtain ⟨_, valid, counted, fit, _, _, _⟩ := read_passed h c read (fun _ => ok)
   refine ⟨?_, ty, ref, ?_⟩

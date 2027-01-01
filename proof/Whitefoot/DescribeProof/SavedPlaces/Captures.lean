@@ -1,9 +1,9 @@
 module
 
-public import Whitefoot.DescribeProof.HeldReferences.NumberStanding
 public import Whitefoot.DescribeProof.HeldReferences.Parameters
 public import Whitefoot.DescribeProof.HeldReferences.Returns
 public import Whitefoot.StateProof.ValuesFor
+public import Whitefoot.DescribeProof.HeldReferences.NumberEdge
 
 /-!
 # The captures of reference parameters inside a transfer [STATE-2, REF-3]

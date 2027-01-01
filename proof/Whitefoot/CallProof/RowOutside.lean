@@ -4,6 +4,8 @@ public import Whitefoot.CallProof.Kept
 public import Whitefoot.CallProof.RowSources
 public import Whitefoot.ConcurrencyProof.HeldApart
 public import Whitefoot.ConcurrencyProof.OwedReceivers
+public import Whitefoot.CallProof.AccessCauses
+public import Whitefoot.CallProof.RowPlaces
 
 /-!
 # No write from outside reaches the storage of a row [EFF-5, WAIT-3, SHARE-2]

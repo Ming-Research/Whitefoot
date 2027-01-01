@@ -71,7 +71,9 @@ impl Storages {
             .zip(in_place)
             .map(|(root, in_place)| match root.key {
                 IrRootKey::Holder(_) => Storage::Value,
-                IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) if unowned.contains(&binding) => {
+                IrRootKey::Storage(CheckedPlaceRoot::Binding(binding))
+                    if unowned.contains(&binding) =>
+                {
                     Storage::Memory
                 }
                 IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) if in_place => {

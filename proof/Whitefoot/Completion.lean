@@ -320,7 +320,7 @@ def rangeLits (s : Schema) (σ : List (Atom × Affine)) (ts : List Affine) : Lis
       | some h => [Lit.le (vt.2 - h.bind (substGet σ) + 1)]
       | none => [])) []
 
--- spec DER-1 4dc7d437503cfa63
+-- spec DER-1 1ac792e7dda657f9
 /-- An instance of a range fact at a tuple: each conclusion, with the
 definedness of the reads it depends on, asserted where its ranges, its
 guards and that definedness hold [REL-4], under the range fact's condition. -/
@@ -369,7 +369,7 @@ def Lit.sides : Lit → List (Nat × List Step)
   | .same v p v' p' true => [(v, p), (v', p')]
   | _ => []
 
--- spec DER-1 4dc7d437503cfa63
+-- spec DER-1 1ac792e7dda657f9
 /-- The values the reads `reads` select for the bound variable `x` through
 the places the fact's unchanged atoms name: a read at such a place or below
 it, in either version, selects as one of the fact's own reads does. -/
@@ -401,7 +401,7 @@ def tuples : List (List Affine) → List (List Affine)
   | [] => [[]]
   | vs :: rest => vs.foldl (fun acc v => acc ++ (tuples rest).map (v :: ·)) []
 
--- spec DER-1 4dc7d437503cfa63
+-- spec DER-1 1ac792e7dda657f9
 /-- One round of step 1: each range fact instantiated once at each tuple not
 yet formed whose every bound variable takes a value one of the reads
 `reads` selects through one of the fact's own reads whose subscript is that
@@ -429,7 +429,7 @@ def restBelow (side : Nat × List Step) (r : Read) : Option (List Step) :=
   if r.ver == side.1 && r.path.take side.2.length == side.2 then some (r.path.drop side.2.length)
   else none
 
--- spec DER-1 4dc7d437503cfa63
+-- spec DER-1 1ac792e7dda657f9
 /-- What `f`, a fact or an instance of one, with its fact's index, gives
 below an unchanged atom it asserts: at each path below the atom's place that
 one of the reads `reads` takes in either version, the equality of the two
@@ -540,7 +540,7 @@ def St.allLits (st : St) : List Lit :=
     st.choices.flatMap (fun c => c.cases.flatMap id)).flatMap (Lit.clos true) ++
     implLits st.facts ++ implLits st.insts
 
--- spec DER-1 4dc7d437503cfa63
+-- spec DER-1 1ac792e7dda657f9
 -- spec DER-1 83e95701dff776aa
 /-- Steps 1 and 2 by reading (a): definitions, the first round of instances,
 definitions, the second round at the reads of the first round's instances,
@@ -548,8 +548,8 @@ and definitions. The second round forms the tuples every bound variable of
 which a read of the first round's instances selects, not tuples that mix
 those values with the first round's. A family is instantiated in the first
 round at the values every literal of the problem compares its value with,
-and in the second at those the first round's instances' literals compare it
-with. Each round also forms the instances below the unchanged atoms that the
+and in the second at additional comparisons from the first round's
+instances and their opened definitions. Each round also forms the instances below the unchanged atoms that the
 facts and the instances formed so far assert, at the paths its reads take,
 and those of the first round are among the first round's instances. Beside
 the problem, the most instances formed of one fact. -/
@@ -563,7 +563,7 @@ def complete (p : Problem) (u : Use) : St × Nat :=
   let st3 := openAll p st2b
   let named1 := implAtoms first
   let reads1 := st3.reads.filter (fun r => named1.contains r.atom)
-  let lits2 := implLits first
+  let lits2 := st3.allLits
   let (st4, inst2) := instRound schemas st3 reads1 lits2
   let (st4b, _) := belowRound (stated ++ inst1 ++ inst2) st4 reads1
   let st5 := openAll p st4b

@@ -1,14 +1,14 @@
 module
 
-public import Whitefoot.SafetyProof.Start
+public import Whitefoot.SafetyPremises.Ownership
+public import Whitefoot.ViewsProof.Realized
+public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.OwnProofs.Stops
 
 @[expose] public section
 
 
 namespace Kernel
-
-open ReadyArrivalsProof
 
 variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 

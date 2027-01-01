@@ -2,6 +2,9 @@ import Fixtures.ChapterSetting
 import Fixtures.RowActsInstances
 import Fixtures.MapMeasures
 import Fixtures.NumberChecks
+import Whitefoot.StateReadingProof
+import Whitefoot.ChapterSettingProof.CountWords
+import Whitefoot.ChapterSettingProof.Rows
 
 /-!
 # Borrowing the length of selected entries [PRE-1, MSR-1, REF-2]
@@ -26,9 +29,13 @@ private def entriesTy : MT := .ref (.one (Ty.prelude "Entries" [Ty.u8]))
 
 /-! ## From the source -/
 
-private def text : String :=
-  "fn walk(before: &Entries<u8>) -> result: u64 reads(before.len) {\n" ++
-  "  let length = &before^.len;\n  return length^;\n}\n"
+private def walkLines : List String := [
+  "fn walk(before: &Entries<u8>) -> result: u64 reads(before.len) {",
+  "  let length = &before^.len;",
+  "  return length^;",
+  "}"]
+
+private def text : String := String.join (walkLines.map (· ++ "\n"))
 
 /-- The borrow is the second statement and its holder a local, as in
 `share2-pos-entries-length-reference-across-loop-rounds-one-object`. -/
@@ -39,6 +46,340 @@ private def second : String :=
 private def act : ActId := ([], 0)
 private def table := Place.binding act "table"
 private def keySet := Place.binding act "keys"
+
+/-! ## The transfers of the entire function -/
+
+private def walkSetting : StateSetting :=
+  { ChapterSettingCases.input.chapterSetting with
+    constant := fun _ => none
+    rowPaths := fun fn x =>
+      if fn == "walk" && x == "before" then [{ path := [], selection := .measure "len" }] else [] }
+
+local instance : DecidableEq Ty := Ty.decEq
+local instance : DecidableEq walkSetting.Ty := inferInstanceAs (DecidableEq MT)
+
+private def walkRows : RowParams :=
+  { Fixture.params with
+    operation := tableOperation
+    callee := fun _ path => .unresolved ("::".intercalate path)
+    remaining := fun _ _ _ => none
+    step := fun _ _ => none
+    measure := fun _ s => if s.tokens.map (·.text) == [".", "len"] then some .entries else none }
+
+private def walkSig : EntrySig walkSetting :=
+  { fn := "walk", params := [("before", entriesTy, true)], ranges := [("before", .run)],
+    contract := { params := ["before"], result := "result", requires := [], ensures := [] },
+    ctx := { params := [("before", entriesTy)], results := [("result", .owned Ty.u64)] } }
+
+private def walkParams : SourceStateParams walkSetting where
+  entry f := if f.name == "walk" then some walkSig else none
+  declared x :=
+    if x == "walk" then
+      some { params := ["before"], resultTy := .owned Ty.u64, ctx := walkSig.ctx, contract := walkSig.contract }
+    else none
+  litTy := firstCaseLitTy
+  exprTy _ _ e := match e.tokens.map (·.text) with
+    | ["&", "before", "^", ".", "len"] | ["length"] => some scalar
+    | ["before"] => some entriesTy
+    | ["before", "^", ".", "len"] | ["length", "^"] | ["0_u64"] => some (.owned Ty.u64)
+    | _ => none
+  refOf := firstCaseRefOf
+  stateOf _ := none
+  headerInvariants _ _ := []
+  localInvariant _ _ := none
+  separation _ _ := none
+  rowReading _ _ _ := none
+
+private def walkBytes : Bytes := nats% linesBytes walkLines
+private def walkItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes walkLines))
+private def walkTree : Tree := .node "program" (CTree.toTreeList walkItems)
+private def walkSource := readSource walkTree
+
+private theorem walkParses : ∃ toks, judgeRecord .source walkBytes = .derived walkTree toks := by
+  have facts : LitFacts walkBytes walkItems fnWords [0, walkBytes.length] [(0, 1)] (fun _ => [0, 1]) :=
+    ⟨rfl, fnWords_own, by decide +kernel, by decide +kernel, by decide +kernel,
+      by decide +kernel, by decide +kernel⟩
+  exact ⟨_, literal_derives recognitionExact grammarUnambiguous facts⟩
+
+private def walkType (n : Tree) : Option MT :=
+  match n.tokens.map (·.text) with
+  | ["Entries", "<", "u8", ">"] => some (.owned (Ty.prelude "Entries" [Ty.u8]))
+  | ["u64"] => some (.owned Ty.u64)
+  | _ => none
+
+private def walkRoot (_ : SourceFn) (b : String) : Option MT :=
+  if b == "before" then some entriesTy else if b == binderName "length" [0] then some scalar else none
+
+private theorem walkTyping :
+    TypingFacts walkSource walkRows walkParams walkType walkRoot [] where
+  pages := PageTypes.none
+  signatures := by decide +kernel
+  expressions := by decide +kernel
+  borrows := by decide +kernel
+  passed := by decide +kernel
+  rows := by decide +kernel
+  objects := by decide +kernel
+  noOther := by decide +kernel
+  single := by decide +kernel
+
+private theorem integerAt {b : Nat} {s : Bool} {z : Int} {t : MT}
+    (h : walkSetting.typed (.int b s z) t = true) :
+    t = .owned (.int b s) ∧ inRange b s z = true := by
+  cases t with
+  | owned ty =>
+    have fit : (ty == Ty.int b s && inRange b s z) = true :=
+      ChapterInput.proper_of_typed (I := ChapterSettingCases.input) (t := ty) (w := .int b s z) h
+    obtain ⟨same, range⟩ := Bool.and_eq_true_iff.mp fit
+    exact ⟨congrArg MT.owned ((Ty.beq_iff _ _).mp same), range⟩
+  | _ => exact (Bool.false_ne_true h).elim
+
+private theorem walkWord {w : Owned} :
+    walkSetting.typed w wordMT = true ↔ mtTyped w wordMT = true := by
+  constructor
+  · intro h
+    obtain ⟨z, rfl⟩ := ChapterInput.typed_integer (I := ChapterSettingCases.input) h
+    exact mtTyped_u64 (integerAt h).2
+  · intro h
+    obtain ⟨z, rfl⟩ := mtTyped_int h
+    exact ChapterSettingCases.input.count_words.whole z (mtTyped_inRange h)
+
+private theorem walkTypes : TypesRead walkSource walkRows walkParams := by
+  refine TypesRead.of_facts walkTyping (fun _ => rfl) (fun _ h => (List.not_mem_nil h).elim)
+    (fun _ u h => by change none = some u at h; cases h) ?_ ?_ ?_
+  · intro ty h
+    have eq : some (MT.owned .unit) = some ty := h
+    cases eq
+    decide +kernel
+  · intro ty h
+    rw [litTy_word (z := 1) h]
+    exact walkWord.mpr word_one
+  · intro ty w z h hw applied
+    rw [litTy_word (z := 1) h] at hw ⊢
+    exact walkWord.mpr (wordRow_typed rows_add Values.exact2_typed.1 (by decide +kernel)
+      (walkWord.mp hw) word_one (table_applies spelled_add applied))
+
+/-- The only step below a referent in this source is the entries length. -/
+private def walkStep (t : MT) (s : Tree) : Bool :=
+  match s.kids with
+  | [.leaf _, .leaf f] => !pageStep walkSetting t s && f.text == "len" &&
+      (walkSetting.field t f.text).isNone && s.tokens.map (·.text) == [".", "len"]
+  | _ => false
+
+private def walkPlace (f : SourceFn) (x : SPos × Tree) : Bool :=
+  match x.2.kids with
+  | [.node "atom" [p]] => (placeBase? f x.1 p).all fun (b, held, steps) =>
+      (baseTy walkSetting (walkRoot f) b held).any fun t =>
+        match steps with
+        | [] => true
+        | [s] => walkStep t s
+        | _ => false
+  | _ => true
+
+private theorem noSteps (σ : StateSetting) (t : σ.Ty) : StepsSelect walkRows walkSource σ t [] := by
+  rw [StepsSelect]
+  trivial
+
+private theorem walkPlaces : PlacesRead walkSource walkRows walkParams := by
+  refine PlacesRead.of_places (rootTy := walkRoot) (fun _ => rfl) PageTypes.none
+    (fun f hf => gives_of_givesB (List.all_eq_true.mp walkTyping.expressions f hf))
+    ?_ (fun _ _ _ => rfl) (by decide +kernel) (by decide +kernel) walkTyping.single
+    ?_ (fun _ _ _ => rfl) (fun _ _ => rfl) (noDescriptors (fun _ => rfl))
+  · intro f hf x hx p hp b held steps base
+    have all : (walkSource.fns.all fun g => (typedExprs g).all (walkPlace g)) = true := by decide +kernel
+    have one := List.all_eq_true.mp (List.all_eq_true.mp all f hf) x hx
+    unfold walkPlace at one
+    rw [hp] at one
+    simp only [placeExpr, Tree.kids, base, Option.all_some] at one
+    obtain ⟨t, ht, good⟩ := StatementInstances.any_some one
+    refine ⟨t, ht, ?_⟩
+    rcases steps with _ | ⟨s, _ | ⟨_, _⟩⟩
+    · exact noSteps walkSetting t
+    · change walkStep t s = true at good
+      unfold walkStep at good
+      split at good
+      · rename_i tok field kids
+        simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at good
+        obtain ⟨⟨⟨plain, _⟩, absent⟩, tokens⟩ := good
+        have measured : walkRows.measure walkSource s = some .entries := ite_eq_left tokens
+        rw [stepsSelect_cons plain]
+        refine ⟨?_, fun _ => noSteps walkSetting t, fun _ h => (h rfl).elim⟩
+        simp [StepSelects, kids, measured, absent, MeasureSelects]
+      · cases good
+    · cases good
+  · intro pt
+    refine ⟨fun _ => none, fun _ gone => ?_⟩
+    change [] = gone.filterMap (fun _ => (none : Option (Place × (Owned → List ObjId))))
+    induction gone with
+    | nil => rfl
+    | cons _ _ ih => exact ih
+
+private theorem walkListed : walkSig.ListsRuns := by
+  intro x t ty mem _ refers ordinary
+  have eq : (x, t, true) = ("before", entriesTy, true) := List.mem_singleton.mp mem
+  cases eq
+  have view : some (MT.owned (Ty.prelude "Entries" [Ty.u8])) = some ty := refers
+  cases view
+  have selected : (walkSetting.entryElement (.owned (Ty.prelude "Entries" [Ty.u8]))).isSome = true :=
+    by decide +kernel
+  rw [ordinary] at selected
+  cases selected
+
+private theorem enteredWalk {f : SourceFn} {sig : EntrySig walkSetting}
+    (h : walkParams.entry f = some sig) : f.name = "walk" ∧ sig = walkSig := by
+  change (if f.name == "walk" then some walkSig else none) = some sig at h
+  split at h
+  · rename_i eq
+    exact ⟨eq_of_beq eq, (Option.some.inj h).symm⟩
+  · cases h
+
+private theorem noSubscripts (σ : StateSetting) (t : σ.Ty) : SubscriptsElements σ t [] := by
+  rw [SubscriptsElements]
+  trivial
+
+private theorem walkRowFacts :
+    RowReadFacts walkSource walkRows walkParams ["before"] ["walk"] where
+  writes := by decide +kernel
+  reads := by decide +kernel
+  known := by decide +kernel
+  placed := by
+    intro f _ sig entered x r h
+    obtain ⟨name, rfl⟩ := enteredWalk entered
+    rcases h with written | ⟨hx, read⟩
+    · exact absurd written List.not_mem_nil
+    obtain rfl := List.mem_singleton.mp hx
+    rw [name] at read
+    have eq : r = { path := [], selection := .measure "len" } := List.mem_singleton.mp read
+    subst r
+    let view := MT.owned (Ty.prelude "Entries" [Ty.u8])
+    refine ⟨("before", entriesTy, true), List.mem_cons_self, rfl, rfl, view, rfl,
+      by decide +kernel, ?_⟩
+    refine ⟨noSubscripts walkSetting view, fun base hb => ?_⟩
+    have same : some view = some base := hb
+    cases same
+    exact ⟨by change walkSetting.field view "len" = none; decide +kernel,
+      noSubscripts walkSetting view⟩
+  ranges := by decide +kernel
+  operands := by decide +kernel
+  calls := by decide +kernel
+
+private theorem walkRowsRead : RowsRead walkSource walkRows walkParams := by
+  refine RowsRead.of_facts walkRowFacts ?_ (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) ?_ ?_
+  · intro fn x hx
+    have ne : x ≠ "before" := by simpa using hx
+    change (if fn == "walk" && x == "before" then _ else _) = _
+    simp [ne]
+  · intro name d hd _
+    simp only [walkParams] at hd
+    split at hd <;> cases hd
+    rfl
+  · intro call row d resolved
+    unfold resolveCall at resolved
+    split at resolved <;> cases resolved
+
+private theorem walkFacts : ReadingFacts walkSource walkRows walkParams where
+  names := by decide +kernel
+  roots := by decide +kernel
+  entries := by decide +kernel
+  calls := by decide +kernel
+  listed := by
+    intro f _ sig he _
+    rw [(enteredWalk he).2]
+    exact walkListed
+  literals := by decide +kernel
+  rowKeys := by decide +kernel
+  borrows := by decide +kernel
+  nullary := by decide +kernel
+  parts := by decide +kernel
+  copied := by decide +kernel
+  noHeader := by decide +kernel
+  noLocal := by decide +kernel
+  noSeparation := by decide +kernel
+  noCarried := by decide +kernel
+  arguments := by decide +kernel
+  returned := by decide +kernel
+
+private theorem walkQueries : QueriesRead walkSetting.toRelSetting MT.ownedTy? where
+  ints _ _ := rfl
+  named := by
+    intro n t u h own
+    cases ownedTy_some own
+    change (numTyNamed? n).map MT.owned = some (.owned u) at h
+    cases hn : numTyNamed? n with
+    | none => rw [hn] at h; cases h
+    | some v => rw [hn] at h; cases h; rfl
+  value h := rowValue_back h
+
+/-- The source reading includes the actual range parameter and the declared
+read of its length. Neither is inferred from a successful machine run. -/
+theorem walkReading : StateReading walkSource walkRows walkParams [] := by
+  refine StateReading.of_facts (tree := walkTree) walkFacts
+    (noInstances (fun _ _ => rfl)) (noInstanceResults (fun _ _ => rfl)) ?_
+    (fun _ _ _ _ _ => rfl) (fun _ _ => rfl) ?_ ?_ ?_ ?_ ?_ ?_
+    walkTypes walkPlaces walkRowsRead ?_ ?_ (fun _ _ h => by cases h)
+    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
+    ChapterSettingCases.input.count_words.whole
+    (fun _ h => (integerAt h).2) rfl (fun _ _ _ _ h => (integerAt h).1) ?_
+  · obtain ⟨toks, h⟩ := walkParses
+    exact ⟨_, _, toks, h⟩
+  · intro path row h
+    cases h
+  · refine ⟨MT.ownedTy?, ?_, walkQueries, fun _ _ _ _ _ _ h => by cases h⟩
+    intro t b s w ht hw
+    cases ownedTy_some ht
+    exact ChapterInput.typed_integer (I := ChapterSettingCases.input) hw
+  · intro st r args h
+    cases h
+  · intro n z t h hn
+    have hw := mtTyped_count (mtTyped_u64 (integerAt h).2) hn
+    exact Bool.and_eq_true_iff.mpr ⟨hw, walkWord.mpr hw⟩
+  · intro d hd _ _
+    have singleton : walkSource.decls = [walkSource.decls.headD (.node "" [])] := rfl
+    change d ∈ walkSource.decls at hd
+    rw [singleton] at hd
+    obtain rfl := List.mem_singleton.mp hd
+    exact ⟨rfl, rfl, rfl⟩
+  · intro f _ d sig hd he _
+    obtain ⟨name, rfl⟩ := enteredWalk he
+    rw [name] at hd
+    cases hd
+    rfl
+  · intro f _ pt gone _ r h
+    exact absurd h List.not_mem_nil
+  · intro t u h
+    cases t <;> cases h
+    rfl
+  · intro b s m w
+    have none_ : measuresOf ChapterSettingCases.input.inv (.int b s) = [] := by
+      unfold measuresOf rowOf
+      split <;> first | rfl | (rename_i no; cases no)
+    change (ChapterSettingCases.input.measureNat (.owned (.int b s)) m w).map Int.ofNat = none
+    unfold ChapterInput.measureNat ChapterInput.measureCell
+    dsimp only
+    rw [none_]
+    rfl
+
+private def walkFormation (source : String) : Option (Bool × Bool × Bool × Bool) := do
+  let .derived tree _ := judgeRecord .source (bytesOf source) | none
+  let src := readSource tree
+  let code := Kernel.srcCode walkRows walkParams src
+  let transfers := code.transfers ObligationProblem.derives
+  let steps := transfers.flatMap fun (_, st, acts) => (st.map (·.walkActs acts)).getD []
+  let borrowed := steps.any fun (st, a) => match a with
+    | .refPart _ _ [.field "len"] _ => a.formedIn st
+    | _ => false
+  let read := steps.any fun (st, a) => match a with
+    | .readThrough _ ref [] => a.formedIn st && (st.targetsOf st.nodes.length ref).any (·.entriesLength)
+    | _ => false
+  let refused := steps.any fun (st, a) => match a with
+    | .through ref [] _ _ => !a.formedIn st && (st.targetsOf st.nodes.length ref).any (·.entriesLength)
+    | _ => false
+  return (borrowed, read, refused, transfers.all fun (_, st, acts) => st.any (·.actsFormed acts))
+
+#eval OwnFixture.expectEq "read through the borrowed length in walk"
+  (walkFormation text) (some (true, true, false, true))
+#eval OwnFixture.expectEq "write through the borrowed length in walk"
+  (walkFormation (text.replace "return length^;" "set length^ = 0_u64;\n  return length^;") |>.map
+    (fun (borrowed, _, refused, formed) => (borrowed, refused, formed))) (some (true, true, false))
 
 /-- Compare the row with the map's number word and check the generated acts
 at the declared entry type, both with and without a known referent root. -/

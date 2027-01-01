@@ -2,6 +2,8 @@ module
 
 public import Whitefoot.ConcurrencyProof.StepQueue
 public import Whitefoot.ConcurrencyProof.CleanupBeside
+public import Whitefoot.ConcurrencyProof.OwedEnds
+public import Whitefoot.ConcurrencyProof.CleanupOrder
 
 /-!
 # What a machine keeps through cleanups and further steps

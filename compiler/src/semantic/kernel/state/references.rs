@@ -33,11 +33,15 @@ impl State<'_> {
         if measure != CheckedMeasure::Length {
             return Ok(None);
         }
-        if !matches!(self.reference_named(reference, &mut HashMap::new())?, Some(Named::Run(_))) {
+        if !matches!(
+            self.reference_named(reference, &mut HashMap::new())?,
+            Some(Named::Run(_))
+        ) {
             return Ok(None);
         }
         let class = self.reference_class(reference)?;
-        self.measure_of_reference(class, measure, &mut HashMap::new()).map(Some)
+        self.measure_of_reference(class, measure, &mut HashMap::new())
+            .map(Some)
     }
 
     /// The `len` of a page or a segment the formation `formed` selects: the
@@ -46,10 +50,13 @@ impl State<'_> {
     /// known.
     fn extent_length(&mut self, formed: IrValueId) -> Result<Option<ValueId>, StateFailure> {
         let form = self.form;
-        let Some(Def::Instruction { block, index }) = self.graph.defs.get(formed.index()).copied().flatten() else {
+        let Some(Def::Instruction { block, index }) =
+            self.graph.defs.get(formed.index()).copied().flatten()
+        else {
             return Ok(None);
         };
-        let IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) = &form.blocks[block].instructions[index]
+        let IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) =
+            &form.blocks[block].instructions[index]
         else {
             return Ok(None);
         };
@@ -76,7 +83,10 @@ impl State<'_> {
             return Ok(None);
         };
         let holder = matches!(
-            form.analysis.roots.get(ir_place.base.index()).map(|root| root.key),
+            form.analysis
+                .roots
+                .get(ir_place.base.index())
+                .map(|root| root.key),
             Some(IrRootKey::Holder(_))
         );
         if !holder || keep != 1 || ir_place.steps.first() != Some(&IrStep::Referent) {
@@ -90,7 +100,11 @@ impl State<'_> {
 
     /// The value a read of a place gives where the place is a run reference's
     /// own measure, `r^.len`.
-    pub(super) fn referent_measure_read(&mut self, point: Point, place: IrPlaceId) -> Result<Option<ValueId>, StateFailure> {
+    pub(super) fn referent_measure_read(
+        &mut self,
+        point: Point,
+        place: IrPlaceId,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let Some(ir_place) = self.form.analysis.places.get(place.index()) else {
             return Ok(None);
         };
@@ -117,7 +131,9 @@ impl State<'_> {
     /// content the rebinding left: `let q = r;` gives `q` the reference `r`
     /// holds.
     fn rebound_from(&self, value: IrValueId) -> Option<IrValueId> {
-        let Some(Def::Instruction { block, index }) = self.graph.defs.get(value.index()).copied().flatten() else {
+        let Some(Def::Instruction { block, index }) =
+            self.graph.defs.get(value.index()).copied().flatten()
+        else {
             return None;
         };
         match &self.form.blocks[block].instructions[index] {
@@ -134,15 +150,21 @@ impl State<'_> {
     /// `value` is one.
     fn read_holder(&self, value: IrValueId) -> Result<Option<IrValueId>, StateFailure> {
         let form = self.form;
-        let Some(Def::Instruction { block, index }) = self.graph.defs.get(value.index()).copied().flatten() else {
+        let Some(Def::Instruction { block, index }) =
+            self.graph.defs.get(value.index()).copied().flatten()
+        else {
             return Ok(None);
         };
-        let IrInstruction::Analysis(IrAnalysisInstruction::Read { place, .. }) = &form.blocks[block].instructions[index]
+        let IrInstruction::Analysis(IrAnalysisInstruction::Read { place, .. }) =
+            &form.blocks[block].instructions[index]
         else {
             return Ok(None);
         };
         let ir_place = &form.analysis.places[place.index()];
-        let holder = matches!(form.analysis.roots[ir_place.base.index()].key, IrRootKey::Holder(_));
+        let holder = matches!(
+            form.analysis.roots[ir_place.base.index()].key,
+            IrRootKey::Holder(_)
+        );
         if !holder || !ir_place.steps.is_empty() {
             return Ok(None);
         }
@@ -182,7 +204,13 @@ impl State<'_> {
         let step = Step::Measure(measure);
         let value = match self.values.node(class).clone() {
             Node::Entry { root, path } if path.is_empty() => {
-                let storage = match self.form.analysis.roots.get(root.index()).map(|root| root.key) {
+                let storage = match self
+                    .form
+                    .analysis
+                    .roots
+                    .get(root.index())
+                    .map(|root| root.key)
+                {
                     Some(IrRootKey::Holder(binding)) => {
                         self.root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
                     }
@@ -250,7 +278,11 @@ impl State<'_> {
     /// rebinding, a read of a reference variable or a join the reference
     /// any entering arm gives. `found` holds what one lookup found so far, a
     /// value under way naming nothing.
-    pub(super) fn reference_named(&mut self, value: IrValueId, found: &mut HashMap<IrValueId, Option<Named>>) -> Result<Option<Named>, StateFailure> {
+    pub(super) fn reference_named(
+        &mut self,
+        value: IrValueId,
+        found: &mut HashMap<IrValueId, Option<Named>>,
+    ) -> Result<Option<Named>, StateFailure> {
         if let Some(named) = found.get(&value) {
             return Ok(*named);
         }
@@ -260,26 +292,39 @@ impl State<'_> {
         Ok(named)
     }
 
-    fn reference_named_of(&mut self, value: IrValueId, found: &mut HashMap<IrValueId, Option<Named>>) -> Result<Option<Named>, StateFailure> {
+    fn reference_named_of(
+        &mut self,
+        value: IrValueId,
+        found: &mut HashMap<IrValueId, Option<Named>>,
+    ) -> Result<Option<Named>, StateFailure> {
         let form = self.form;
         match self.graph.defs.get(value.index()).copied().flatten() {
             Some(Def::Instruction { block, index }) => {
                 let point = Point::at(block, index)?;
-                let IrInstruction::Analysis(instruction) = &form.blocks[block].instructions[index] else {
+                let IrInstruction::Analysis(instruction) = &form.blocks[block].instructions[index]
+                else {
                     return Ok(None);
                 };
                 match instruction {
-                    IrAnalysisInstruction::EntryContent { root, .. } => match form.analysis.roots[root.index()].key {
-                        IrRootKey::Holder(binding) => {
-                            match self.root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding))) {
-                                Some(storage) => self.root_named(storage),
-                                None => Ok(None),
+                    IrAnalysisInstruction::EntryContent { root, .. } => {
+                        match form.analysis.roots[root.index()].key {
+                            IrRootKey::Holder(binding) => {
+                                match self
+                                    .root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
+                                {
+                                    Some(storage) => self.root_named(storage),
+                                    None => Ok(None),
+                                }
                             }
+                            IrRootKey::Storage(_) => Ok(None),
                         }
-                        IrRootKey::Storage(_) => Ok(None),
-                    },
-                    IrAnalysisInstruction::Rebind { value, .. } => self.reference_named(*value, found),
-                    IrAnalysisInstruction::Borrow { place, .. } => self.formed_named(*place, point, found),
+                    }
+                    IrAnalysisInstruction::Rebind { value, .. } => {
+                        self.reference_named(*value, found)
+                    }
+                    IrAnalysisInstruction::Borrow { place, .. } => {
+                        self.formed_named(*place, point, found)
+                    }
                     IrAnalysisInstruction::Read { .. } => match self.read_holder(value)? {
                         Some(content) => self.reference_named(content, found),
                         None => Ok(None),
@@ -303,7 +348,12 @@ impl State<'_> {
     }
 
     /// What the place a formation at `point` borrows names.
-    fn formed_named(&mut self, place: IrPlaceId, point: Point, found: &mut HashMap<IrValueId, Option<Named>>) -> Result<Option<Named>, StateFailure> {
+    fn formed_named(
+        &mut self,
+        place: IrPlaceId,
+        point: Point,
+        found: &mut HashMap<IrValueId, Option<Named>>,
+    ) -> Result<Option<Named>, StateFailure> {
         let form = self.form;
         let ir_place = &form.analysis.places[place.index()];
         let (start, steps) = match form.analysis.roots[ir_place.base.index()].key {
@@ -352,7 +402,11 @@ impl State<'_> {
     /// selects by, as a read of `ks^.len` there gives it: that of the storage
     /// the subscript names, where that is known, and otherwise the length
     /// below the subscript's value.
-    pub(crate) fn key_set_length(&mut self, point: Point, keys: IrValueId) -> Result<Option<ValueId>, StateFailure> {
+    pub(crate) fn key_set_length(
+        &mut self,
+        point: Point,
+        keys: IrValueId,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let length = Step::Measure(CheckedMeasure::Length);
         if let Some(naming) = self.naming_of(keys)?
             && let Some(held) = self.held(naming, point, &[length])?
@@ -367,7 +421,10 @@ impl State<'_> {
     /// that is at least it in every state [TYPE-12], read at the same version
     /// and path: the capacity beside a window's length or head, the length
     /// beside a page count. `None` where `value` is no read of such a measure.
-    pub(crate) fn bound_beside(&mut self, value: ValueId) -> Result<Option<(CheckedMeasure, ValueId)>, StateFailure> {
+    pub(crate) fn bound_beside(
+        &mut self,
+        value: ValueId,
+    ) -> Result<Option<(CheckedMeasure, ValueId)>, StateFailure> {
         let node = self.values.node(value).clone();
         let path = match &node {
             Node::Leaf { path, .. }
@@ -381,21 +438,30 @@ impl State<'_> {
             return Ok(None);
         };
         let named = match &node {
-            Node::Leaf { content, .. } | Node::Header { content, .. } | Node::Fresh { content, .. } => {
-                match self.graph.content_roots.get(content).copied() {
-                    Some(root) => match self.root_named(root)? {
-                        Some(named) => Some(self.types.walk(named, prefix, |value| self.values.named(value))?),
-                        None => None,
-                    },
+            Node::Leaf { content, .. }
+            | Node::Header { content, .. }
+            | Node::Fresh { content, .. } => match self.graph.content_roots.get(content).copied() {
+                Some(root) => match self.root_named(root)? {
+                    Some(named) => Some(
+                        self.types
+                            .walk(named, prefix, |value| self.values.named(value))?,
+                    ),
                     None => None,
-                }
-            }
+                },
+                None => None,
+            },
             Node::Entry { root, .. } => match self.root_named(*root)? {
-                Some(named) => Some(self.types.walk(named, prefix, |value| self.values.named(value))?),
+                Some(named) => Some(
+                    self.types
+                        .walk(named, prefix, |value| self.values.named(value))?,
+                ),
                 None => None,
             },
             Node::Sub { value, .. } => match self.values.named(*value) {
-                Some(named) => Some(self.types.walk(named, prefix, |value| self.values.named(value))?),
+                Some(named) => Some(
+                    self.types
+                        .walk(named, prefix, |value| self.values.named(value))?,
+                ),
                 None => None,
             },
             _ => None,
@@ -412,9 +478,9 @@ impl State<'_> {
         let mut beside = prefix.to_vec();
         beside.push(Step::Measure(greater));
         let read = match node {
-            Node::Leaf { content, .. } | Node::Header { content, .. } | Node::Fresh { content, .. } => {
-                Some(self.leaf(content, beside)?)
-            }
+            Node::Leaf { content, .. }
+            | Node::Header { content, .. }
+            | Node::Fresh { content, .. } => Some(self.leaf(content, beside)?),
             Node::Entry { root, .. } => self.entry_value(root, &beside)?,
             Node::Sub { value, .. } => Some(self.sub(value, beside)?),
             _ => None,

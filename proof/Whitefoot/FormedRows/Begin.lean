@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.FormedRows.Atomic
-public import Whitefoot.FormedRows.Branches
+public import Whitefoot.FormedRows.Store
 
 /-! # Atomic entry at the chosen object and the test of the resulting header -/
 

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.MemberFrames
+public import Whitefoot.OwnProofs.Runs
 
 /-!
 # Reading a member as a row of the activation that launched it
@@ -38,6 +39,9 @@ def nodes (n : NodeMap P Ty) : NodeMap (Point P) Ty where
   node
     | .own p | .member p _ _ | .launching _ p | .moving p _ _ => n p
     | .returning p _ _ => n.memberEnd p
+  supplied
+    | .own p | .member p _ _ => n.supplied p
+    | .returning .. | .launching .. | .moving .. => none
   caller := n.caller
   object := n.object
 

@@ -1,6 +1,7 @@
 module
 
-public import Whitefoot.CallProof.MemberFull
+public import Whitefoot.CallProof.MemberContributions
+public import Whitefoot.CallProof.MemberOrigins
 
 /-! # Recovering the actual mode through a child call [EFF-2, PAR-1] -/
 
@@ -50,6 +51,19 @@ theorem Reading.member_clean (F : Reading prog c r env ms p t n s x a)
   exact fresh ⟨i, m, v, w, d, after, pre, prior, writes, program,
     owner.longest y here (begun_prefix mine), covers⟩
 
+/-- Either schedule installs members from a node that makes no call. -/
+theorem installer (laid : Laid prog c r) (paths : PathsResolveByStep prog r) (run : RunTo c env ms p)
+    (site : AtSite c (ms j) st g members cells next) (lt : j < p) {e : SourcePt × List (String × Held)}
+    (mem : e ∈ members) {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    (at_ : AtNode prog r g.point fn i f b) : (b.node i).callSite? = none := by
+  obtain ⟨look, _, _, ⟨_, frames⟩, store, evs, ran⟩ := site
+  obtain ⟨fn', known, _⟩ := (laid.frames_known paths.selfTail run j (Nat.le_of_lt lt) st
+    (List.mem_of_find?_eq_some look)).1 g (by rw [frames]; exact List.mem_cons_self)
+  obtain ⟨_, _, _, there, _, quiet, _⟩ := laid.overlaps known ⟨_, _, _, _, ran⟩
+    (List.mem_map.mpr ⟨e, mem, rfl⟩)
+  obtain ⟨_, rfl, _, rfl⟩ := at_.same there
+  exact quiet
+
 /-- Preserve the full substituted path, including any suffix after a
 captured target. A returned value belongs to the destination branch. -/
 theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
@@ -90,7 +104,7 @@ theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
           (r.targets (ms q) fr) a.writes X.path a.place := by
     rcases F.climb ordinary.1 below .self (passed.under above) (F.over_base ordinary.1 (passed.under from_))
         q s' z fr begins lt with ⟨_, ⟨res, _⟩ | ⟨e, et, runs, row⟩, _⟩ |
-        ⟨_, res⟩ | ⟨_, path⟩
+        ⟨_, res⟩ | ⟨_, path⟩ | ⟨layer, _⟩
     · exact .inl res
     · have after := runs.after
       have early := R.earlier after (Nat.lt_of_le_of_lt et tp) le begins.begun runs.has row
@@ -103,6 +117,8 @@ theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
       exact Classical.byContradiction fun wrapper =>
         ordinary.2 (R.wrappers t n s x a j st.id st g (y, 0) tp F.made F.named ordinary.1
           L.begins.begins L.begins.lt from_ passed wrapper).1
+    · obtain ⟨_, _, _, _, _, _, installs, _, _, _, _, entry, _⟩ := layer
+      exact nomatch node.symm.trans (installer R.laid R.paths R.run installs lt (List.mem_of_getElem? entry) at_)
   rcases path with res | ⟨gn, h, gf, gb, X, at', bound, mem, mode, ⟨arg, root⟩, cov⟩
   · exact .inl res
   have live : (ms (j + 1)).hasFrame fr.act := first.symm ▸ L.begins.begins.begun

@@ -287,11 +287,27 @@ fn main() -> status: std::process::ExitStatus pure {{
     for (read, selection) in [
         ("others", "    let beside = &m^[others^];"),
         ("key", "    let beside = &m^[key];"),
-        ("key", "    if at < 3_u64 {\n      let beside = &m^[key];\n    }"),
+        (
+            "key",
+            "    if at < 3_u64 {\n      let beside = &m^[key];\n    }",
+        ),
     ] {
-        assert_eq!(permitted(source(read, selection).as_bytes(), "fill").entered.len(), 1, "{selection}");
+        assert_eq!(
+            permitted(source(read, selection).as_bytes(), "fill")
+                .entered
+                .len(),
+            1,
+            "{selection}"
+        );
     }
-    assert!(permitted(source("others", "    let count = others^.len;").as_bytes(), "fill").entered.is_empty());
+    assert!(
+        permitted(
+            source("others", "    let count = others^.len;").as_bytes(),
+            "fill"
+        )
+        .entered
+        .is_empty()
+    );
 }
 
 /// [PAR-2, OWN-7] each iteration's selection in a map of its own meets no
@@ -317,7 +333,14 @@ fn main() -> status: std::process::ExitStatus pure {{
 "#
         )
     };
-    assert!(permitted(source("at", "0_u64").as_bytes(), "fill").entered.is_empty());
-    let shared = source("0_u64", "at").replace("  for (at", "  if maps^.len == 0_u64 {\n    return unit;\n  }\n  for (at");
+    assert!(
+        permitted(source("at", "0_u64").as_bytes(), "fill")
+            .entered
+            .is_empty()
+    );
+    let shared = source("0_u64", "at").replace(
+        "  for (at",
+        "  if maps^.len == 0_u64 {\n    return unit;\n  }\n  for (at",
+    );
     overlapping(shared.as_bytes(), "fill");
 }

@@ -1,12 +1,11 @@
 module
 
-public import Whitefoot.ConcurrencyProof.MemberRowRun
 public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 public import Whitefoot.ConcurrencyProof.ReplayPlaces
-public import Whitefoot.ConcurrencyProof.ReplayTurn
 public import Whitefoot.OwnProofs.HandleCount
 public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.ConcurrencyProof.MemberEdits
 
 /-! # A row's control carried out in isolation is carried out in the actual run (#1124)
 

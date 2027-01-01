@@ -40,34 +40,70 @@ impl<'p> Reference<'p> {
     fn clash(&self, set: &Set, more: &[Literal]) -> bool {
         let mut literals = set.literals.clone();
         literals.extend(more.iter().cloned());
-        Theory { atoms: &self.problem.atoms }
-            .contradiction(&Self::units(&literals), &mut TheoryWork::default())
-            .is_some()
+        Theory {
+            atoms: &self.problem.atoms,
+        }
+        .contradiction(&Self::units(&literals), &mut TheoryWork::default())
+        .is_some()
     }
 
     /// "the literals with each case of its negation being contradictory"
     fn entails(&self, set: &Set, literal: &Literal) -> bool {
-        literal.negation().into_iter().all(|case| self.clash(set, &[case]))
+        literal
+            .negation()
+            .into_iter()
+            .all(|case| self.clash(set, &[case]))
     }
 
     fn new(problem: &'p Problem) -> (Self, Set) {
-        let given = problem.given.iter().map(|given| given.literal.clone()).collect::<Vec<_>>();
+        let given = problem
+            .given
+            .iter()
+            .map(|given| given.literal.clone())
+            .collect::<Vec<_>>();
         let mut reached = BTreeSet::new();
         for given in &problem.given {
-            if given.reaches || matches!(given.literal.rel, Rel::Ne | Rel::Excluded(_) | Rel::Included(_)) {
+            if given.reaches
+                || matches!(
+                    given.literal.rel,
+                    Rel::Ne | Rel::Excluded(_) | Rel::Included(_)
+                )
+            {
                 reached.extend(given.literal.names());
             }
         }
-        let live = problem.rules.iter().map(|rule| rule.condition.is_empty()).collect::<Vec<_>>();
+        let live = problem
+            .rules
+            .iter()
+            .map(|rule| rule.condition.is_empty())
+            .collect::<Vec<_>>();
         for (rule, live) in problem.rules.iter().zip(&live) {
             if *live {
-                reached.extend(rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::names));
+                reached.extend(
+                    rule.guards
+                        .iter()
+                        .chain(&rule.conclusions)
+                        .flat_map(Literal::names),
+                );
             }
         }
-        for choice in problem.choices.iter().filter(|choice| choice.join.is_none()) {
-            reached.extend(choice.alternatives.iter().flatten().flat_map(Literal::names));
+        for choice in problem
+            .choices
+            .iter()
+            .filter(|choice| choice.join.is_none())
+        {
+            reached.extend(
+                choice
+                    .alternatives
+                    .iter()
+                    .flatten()
+                    .flat_map(Literal::names),
+            );
         }
-        let solved = Theory { atoms: &problem.atoms }.solve(&Self::units(&given));
+        let solved = Theory {
+            atoms: &problem.atoms,
+        }
+        .solve(&Self::units(&given));
         let over = |lin: &Lin| solved.substituted(lin).0;
         // The differences "of the two sides of a disequality or a strict
         // comparison": `e <= 0` is `e - 1 < 0`.
@@ -83,8 +119,14 @@ impl<'p> Reference<'p> {
         for (left_read, left) in problem.atoms.iter().enumerate() {
             for (right_read, right) in problem.atoms.iter().enumerate().skip(left_read + 1) {
                 let (
-                    AtomKind::Read { base, subscripts: left },
-                    AtomKind::Read { base: other, subscripts: right },
+                    AtomKind::Read {
+                        base,
+                        subscripts: left,
+                    },
+                    AtomKind::Read {
+                        base: other,
+                        subscripts: right,
+                    },
                 ) = (left, right)
                 else {
                     continue;
@@ -98,16 +140,25 @@ impl<'p> Reference<'p> {
                     .map(|(left, right)| (left, right, over(&left.minus(right))))
                     .filter(|(_, _, difference)| *difference != c(0))
                     .collect::<Vec<_>>();
-                let held_apart = differing
-                    .iter()
-                    .any(|(_, _, difference)| difference.is_constant() || apart.contains(&difference.up_to_sign()));
+                let held_apart = differing.iter().any(|(_, _, difference)| {
+                    difference.is_constant() || apart.contains(&difference.up_to_sign())
+                });
                 if differing.is_empty() || held_apart {
                     continue;
                 }
                 reached.extend([left_read as AtomId, right_read as AtomId]);
                 reached.extend(left.iter().chain(right).flat_map(Lin::atoms));
-                let mut cases = vec![differing.iter().map(|(left, right, _)| Literal::equal(left, right)).collect()];
-                cases.extend(differing.iter().map(|(left, right, _)| vec![Literal::unequal(left, right)]));
+                let mut cases = vec![
+                    differing
+                        .iter()
+                        .map(|(left, right, _)| Literal::equal(left, right))
+                        .collect(),
+                ];
+                cases.extend(
+                    differing
+                        .iter()
+                        .map(|(left, right, _)| vec![Literal::unequal(left, right)]),
+                );
                 pairs.push(cases);
             }
         }
@@ -142,11 +193,20 @@ impl<'p> Reference<'p> {
             let mut changed = false;
             for (index, rule) in self.problem.rules.iter().enumerate() {
                 if !set.live[index] {
-                    if !rule.condition.iter().all(|literal| self.entails(set, literal)) {
+                    if !rule
+                        .condition
+                        .iter()
+                        .all(|literal| self.entails(set, literal))
+                    {
                         continue;
                     }
                     set.live[index] = true;
-                    set.reached.extend(rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::names));
+                    set.reached.extend(
+                        rule.guards
+                            .iter()
+                            .chain(&rule.conclusions)
+                            .flat_map(Literal::names),
+                    );
                     changed = true;
                 }
                 for premise in &rule.guards {
@@ -156,13 +216,18 @@ impl<'p> Reference<'p> {
                         changed |= Self::add(set, &[premise.complement()]);
                     }
                 }
-                if rule.guards.iter().all(|premise| set.literals.contains(premise)) {
+                if rule
+                    .guards
+                    .iter()
+                    .all(|premise| set.literals.contains(premise))
+                {
                     changed |= Self::add(set, &rule.conclusions);
                 }
             }
             for (index, choice) in self.problem.choices.iter().enumerate() {
                 if let Some(join) = &choice.join
-                    && (set.joined[index] || !join.names.iter().any(|name| set.reached.contains(name)))
+                    && (set.joined[index]
+                        || !join.names.iter().any(|name| set.reached.contains(name)))
                 {
                     continue;
                 }
@@ -174,7 +239,8 @@ impl<'p> Reference<'p> {
                 match left.as_slice() {
                     [] => return true,
                     [case] => {
-                        changed |= Self::add(set, case) | (choice.join.is_some() && !set.joined[index]);
+                        changed |=
+                            Self::add(set, case) | (choice.join.is_some() && !set.joined[index]);
                         set.joined[index] = true;
                     }
                     _ => {}
@@ -188,13 +254,29 @@ impl<'p> Reference<'p> {
 
     fn items(&self, set: &Set) -> Vec<Vec<Vec<Literal>>> {
         let mut items = self.pairs.clone();
-        for choice in self.problem.choices.iter().filter(|choice| choice.join.is_none()) {
+        for choice in self
+            .problem
+            .choices
+            .iter()
+            .filter(|choice| choice.join.is_none())
+        {
             items.push(choice.alternatives.clone());
         }
         for (rule, live) in self.problem.rules.iter().zip(&set.live) {
             if *live && !rule.guards.is_empty() {
-                let mut cases = vec![rule.guards.iter().chain(&rule.conclusions).cloned().collect::<Vec<_>>()];
-                cases.extend(rule.guards.iter().flat_map(Literal::negation).map(|failing| vec![failing]));
+                let mut cases = vec![
+                    rule.guards
+                        .iter()
+                        .chain(&rule.conclusions)
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                ];
+                cases.extend(
+                    rule.guards
+                        .iter()
+                        .flat_map(Literal::negation)
+                        .map(|failing| vec![failing]),
+                );
                 items.push(cases);
             }
         }
@@ -204,7 +286,9 @@ impl<'p> Reference<'p> {
                 Rel::Included(members) => items.push(
                     members
                         .iter()
-                        .map(|member| vec![Literal::equal(&literal.lin, &Lin::constant(member.clone()))])
+                        .map(|member| {
+                            vec![Literal::equal(&literal.lin, &Lin::constant(member.clone()))]
+                        })
                         .collect(),
                 ),
                 Rel::Ne => items.push(vec![
@@ -254,9 +338,16 @@ fn rich(stream: &mut Stream) -> Problem {
     let atoms = nested_atoms(stream);
     let count = atoms.len();
     let mut problem = problem_over(stream, atoms, true);
-    let premises = literals(stream, count, true, 1).into_iter().chain(literals(stream, count, true, 1)).collect::<Vec<_>>();
+    let premises = literals(stream, count, true, 1)
+        .into_iter()
+        .chain(literals(stream, count, true, 1))
+        .collect::<Vec<_>>();
     for _ in 0..stream.next(4) {
-        let condition = if stream.next(3) == 0 { literals(stream, count, true, 1) } else { Vec::new() };
+        let condition = if stream.next(3) == 0 {
+            literals(stream, count, true, 1)
+        } else {
+            Vec::new()
+        };
         let shared = premises[stream.next(2) as usize].clone();
         let guards = match stream.next(4) {
             0 if !condition.is_empty() => Vec::new(),
@@ -273,7 +364,9 @@ fn rich(stream: &mut Stream) -> Problem {
     }
     if stream.next(2) == 0 {
         problem.choices.push(Choice {
-            alternatives: (0..2 + stream.next(2)).map(|_| literals(stream, count, true, 2)).collect(),
+            alternatives: (0..2 + stream.next(2))
+                .map(|_| literals(stream, count, true, 2))
+                .collect(),
             join: None,
         });
     }
@@ -293,7 +386,11 @@ fn the_decision_is_the_one_the_specification_s_sentences_give() {
         let mut refuted = false;
         for level in 0..=2_u8 {
             let expected = refuted || reference.refuted(&mut root.clone(), level);
-            assert_eq!(problem.contradictory_within(level).0, expected, "level {level}: {problem:#?}");
+            assert_eq!(
+                problem.contradictory_within(level).0,
+                expected,
+                "level {level}: {problem:#?}"
+            );
             first[usize::from(level)] += usize::from(expected && !refuted);
             refuted = expected;
         }
@@ -320,7 +417,12 @@ fn the_decision_is_the_one_the_specification_s_sentences_give() {
         assert_eq!(undecided, expected, "{problem:#?}");
     }
     assert!(
-        first[0] > 60 && first[1] > 15 && first[2] > 0 && open > 60 && named > 15 && conditioned > 60,
+        first[0] > 60
+            && first[1] > 15
+            && first[2] > 0
+            && open > 60
+            && named > 15
+            && conditioned > 60,
         "{first:?} refuted first at each level, {open} open, {named} naming joins, {conditioned} with a condition"
     );
 }
@@ -330,12 +432,17 @@ fn the_decision_is_the_one_the_specification_s_sentences_give() {
 /// contradict a given literal, so that conditions decide problems.
 fn layered(stream: &mut Stream) -> Problem {
     let mut problem = rich(stream);
-    let given = problem.given.iter().map(|given| given.literal.clone()).collect::<Vec<_>>();
+    let given = problem
+        .given
+        .iter()
+        .map(|given| given.literal.clone())
+        .collect::<Vec<_>>();
     let count = problem.atoms.len();
     for number in 0..1 + stream.next(5) as usize {
         let alternatives = (0..1 + stream.next(3))
             .map(|_| {
-                let further = (number > 0 && stream.next(2) == 0).then(|| stream.next(number as u64) as usize);
+                let further = (number > 0 && stream.next(2) == 0)
+                    .then(|| stream.next(number as u64) as usize);
                 let literal = if stream.next(2) == 0 && !given.is_empty() {
                     given[stream.next(given.len() as u64) as usize].clone()
                 } else {
@@ -351,7 +458,8 @@ fn layered(stream: &mut Stream) -> Problem {
             rule.under = Some(stream.next(problem.conditions.len() as u64) as usize);
             if stream.next(3) == 0 {
                 rule.guards.clear();
-                rule.conclusions = vec![given[stream.next(given.len() as u64) as usize].complement()];
+                rule.conclusions =
+                    vec![given[stream.next(given.len() as u64) as usize].complement()];
             }
         }
     }
@@ -377,9 +485,17 @@ fn by_paths(problem: &Problem) -> Problem {
             Some(under) => paths(problem, under, &rule.condition, &mut conditions),
             None => conditions.push(rule.condition.clone()),
         }
-        rules.extend(conditions.into_iter().map(|condition| Rule { condition, under: None, ..rule.clone() }));
+        rules.extend(conditions.into_iter().map(|condition| Rule {
+            condition,
+            under: None,
+            ..rule.clone()
+        }));
     }
-    Problem { rules, conditions: Vec::new(), ..problem.clone() }
+    Problem {
+        rules,
+        conditions: Vec::new(),
+        ..problem.clone()
+    }
 }
 
 /// [DER-1] an instance under a condition that the paths of many joins share
@@ -396,11 +512,23 @@ fn a_shared_condition_holds_where_one_of_its_paths_does() {
         for level in 0..=2_u8 {
             refuted = refuted || reference.refuted(&mut root.clone(), level);
             let found = problem.contradictory_within(level).0;
-            assert_eq!(found, each.contradictory_within(level).0, "level {level}, by paths: {problem:#?}");
-            assert_eq!(found, refuted, "level {level}, by the sentences: {problem:#?}");
+            assert_eq!(
+                found,
+                each.contradictory_within(level).0,
+                "level {level}, by paths: {problem:#?}"
+            );
+            assert_eq!(
+                found, refuted,
+                "level {level}, by the sentences: {problem:#?}"
+            );
         }
         let without = Problem {
-            rules: problem.rules.iter().filter(|rule| rule.under.is_none()).cloned().collect(),
+            rules: problem
+                .rules
+                .iter()
+                .filter(|rule| rule.under.is_none())
+                .cloned()
+                .collect(),
             ..problem.clone()
         };
         refuted_with += usize::from(refuted && !without.contradictory_within(2).0);

@@ -1,5 +1,4 @@
 import Fixtures.SuppliedCallConditions
-import Whitefoot.DescribeStatements
 
 /-!
 # Where a call of a library or host function ends (#2023)

@@ -938,42 +938,73 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
     }
 }
 
+fn blocked_compute_matches_oracle(
+    name: &str,
+    source: &[u8],
+    adapter: &str,
+    selection: &str,
+    overlap: OverlapLowering,
+) {
+    let oracle = format!(
+        "#define WFB_BLOCKED_ORACLE\n#define {selection}\n{}",
+        include_str!("../../../../tests/programs/compute/blocked_oracle.c")
+    );
+    let emitted = match overlap {
+        OverlapLowering::Off => compile(source),
+        _ => emit_with_overlap(source),
+    };
+    let llvm = bind_compute_host_adapter(&emitted, adapter)
+        .replace("@main(", "@wf_blocked_smoke_main(")
+        .replace("@wf__main_body(", "@wf_blocked_smoke_body(");
+    let directory = test_directory();
+    let defines = if emitted.contains("call void @wf__par_publish(") {
+        vec!["WFB_ORACLE_PARALLEL=1".to_owned()]
+    } else {
+        Vec::new()
+    };
+    let executable = build_compute_oracle(&llvm, &oracle, &defines, &directory);
+    run_compute_oracle(&executable, name, !defines.is_empty());
+    std::fs::remove_dir_all(directory).expect("remove blocked-compute test files");
+}
+
+fn prefix_matches_oracle(overlap: OverlapLowering) {
+    blocked_compute_matches_oracle(
+        "prefix",
+        include_bytes!("../../../../tests/programs/compute/prefix.wf"),
+        include_str!("../../../../tests/programs/compute/prefix_host.ll"),
+        "WFB_PREFIX",
+        overlap,
+    );
+}
+
+fn histogram_matches_oracle(overlap: OverlapLowering) {
+    blocked_compute_matches_oracle(
+        "histogram",
+        include_bytes!("../../../../tests/programs/compute/histogram.wf"),
+        include_str!("../../../../tests/programs/compute/histogram_host.ll"),
+        "WFB_HISTOGRAM",
+        overlap,
+    );
+}
+
 #[test]
-fn blocked_compute_matches_independent_oracles_at_runtime_dimensions() {
-    let kernels: [(&str, &[u8], &str, &str); 2] = [
-        (
-            "prefix",
-            include_bytes!("../../../../tests/programs/compute/prefix.wf"),
-            include_str!("../../../../tests/programs/compute/prefix_host.ll"),
-            "WFB_PREFIX",
-        ),
-        (
-            "histogram",
-            include_bytes!("../../../../tests/programs/compute/histogram.wf"),
-            include_str!("../../../../tests/programs/compute/histogram_host.ll"),
-            "WFB_HISTOGRAM",
-        ),
-    ];
-    for (name, source, adapter, selection) in kernels {
-        let oracle = format!(
-            "#define WFB_BLOCKED_ORACLE\n#define {selection}\n{}",
-            include_str!("../../../../tests/programs/compute/blocked_oracle.c")
-        );
-        for emitted in [compile(source), emit_with_overlap(source)] {
-            let llvm = bind_compute_host_adapter(&emitted, adapter)
-                .replace("@main(", "@wf_blocked_smoke_main(")
-                .replace("@wf__main_body(", "@wf_blocked_smoke_body(");
-            let directory = test_directory();
-            let defines = if emitted.contains("call void @wf__par_publish(") {
-                vec!["WFB_ORACLE_PARALLEL=1".to_owned()]
-            } else {
-                Vec::new()
-            };
-            let executable = build_compute_oracle(&llvm, &oracle, &defines, &directory);
-            run_compute_oracle(&executable, name, !defines.is_empty());
-            std::fs::remove_dir_all(directory).expect("remove blocked-compute test files");
-        }
-    }
+fn sequential_blocked_prefix_matches_oracle() {
+    prefix_matches_oracle(OverlapLowering::Off);
+}
+
+#[test]
+fn parallel_blocked_prefix_matches_oracle() {
+    prefix_matches_oracle(OverlapLowering::On);
+}
+
+#[test]
+fn sequential_blocked_histogram_matches_oracle() {
+    histogram_matches_oracle(OverlapLowering::Off);
+}
+
+#[test]
+fn parallel_blocked_histogram_matches_oracle() {
+    histogram_matches_oracle(OverlapLowering::On);
 }
 
 #[test]

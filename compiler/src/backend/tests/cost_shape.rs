@@ -473,7 +473,11 @@ initialize:
             load,
             "  %whole = load i64, ptr %run, align 8\n  %length = add i64 %whole, -1\n",
         ),
-        ("the capacity", "ptr %run, align 8", "ptr %capacity_word, align 8"),
+        (
+            "the capacity",
+            "ptr %run, align 8",
+            "ptr %capacity_word, align 8",
+        ),
         ("the header", "ptr %run, i64 16\n", "ptr %run, i64 8\n"),
         (
             "a length loaded after the new one is stored",
@@ -501,7 +505,11 @@ initialize:
             "  store i64 9, ptr %old, align 8\n  %run = call",
         ),
     ] {
-        let source = if what.starts_with("an old") { &from_old } else { remade };
+        let source = if what.starts_with("an old") {
+            &from_old
+        } else {
+            remade
+        };
         let refused = source.replace(from, to);
         assert_ne!(refused, *source, "{what}");
         assert!(

@@ -392,9 +392,10 @@ jobs:
         run: |
           sh .github/host-toolchain.sh start
           python3 --version
-          rustup show active-toolchain
-          rustup component add clippy rustfmt
+          rustc -vV
           cargo --version
+          cargo clippy --version
+          cargo fmt --version
 
       - name: Fetch locked compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml

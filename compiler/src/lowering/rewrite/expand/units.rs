@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 
 use crate::lowering::builder::{Below, Root, field_maps};
 use crate::semantic::{
-    BindingId, CheckedPlaceRoot, CheckedPlaces, CheckedResolvedStep, CheckedStateParts, CheckedTarget, FunctionId,
+    BindingId, CheckedPlaceRoot, CheckedPlaces, CheckedResolvedStep, CheckedStateParts,
+    CheckedTarget, FunctionId,
 };
 use crate::{IrNominal, IrNominalKind, IrType};
 
@@ -86,7 +87,8 @@ impl Units {
         let mut uses = vec![Use::default(); count + 1];
         for (roots, in_guard) in [(reaches.guard, true), (reaches.body, false)] {
             for root in roots.iter().filter(|root| root.binding == target.binding) {
-                if !in_guard && matches!(root.below, Below::Argument(function) if (reaches.reserve)(function))
+                if !in_guard
+                    && matches!(root.below, Below::Argument(function) if (reaches.reserve)(function))
                     && units.maps.contains(&root.fields)
                 {
                     continue;
@@ -111,7 +113,11 @@ impl Units {
             }
         }
         for write in &parts.writes {
-            let below = if write.whole { Below::Whole } else { Below::Part };
+            let below = if write.whole {
+                Below::Whole
+            } else {
+                Below::Part
+            };
             for part in units.parts(&Root {
                 binding: target.binding,
                 fields: write.fields.clone(),
@@ -135,7 +141,10 @@ impl Units {
             .into_iter()
             .enumerate()
             .filter(|(part, used)| {
-                used.guard || used.body || used.written || (parts.invariants && (*part < count || units.rest.is_some()))
+                used.guard
+                    || used.body
+                    || used.written
+                    || (parts.invariants && (*part < count || units.rest.is_some()))
             })
             .collect::<Vec<_>>();
         taken.sort_by(|(left, _), (right, _)| units.path(*left).cmp(&units.path(*right)));
@@ -143,7 +152,9 @@ impl Units {
             .into_iter()
             .map(|(part, used)| Unit {
                 map: (part < count).then(|| u32::try_from(part).unwrap_or(u32::MAX)),
-                key: used.key.filter(|_| part < count && !used.whole && !everything),
+                key: used
+                    .key
+                    .filter(|_| part < count && !used.whole && !everything),
                 written: used.written,
                 inserts: used.inserts,
                 guard: used.guard,
@@ -231,9 +242,14 @@ impl Units {
                 };
                 let passed = &self.maps[map][..fields];
                 if let CheckedResolvedStep::Field(field) = step {
-                    let next = |path: &Vec<u32>| path.starts_with(passed) && path.get(fields) == Some(&field);
+                    let next = |path: &Vec<u32>| {
+                        path.starts_with(passed) && path.get(fields) == Some(&field)
+                    };
                     let map = self.maps.iter().position(next);
-                    map.map_or(At::Elsewhere, |map| At::Fields { map, fields: fields + 1 })
+                    map.map_or(At::Elsewhere, |map| At::Fields {
+                        map,
+                        fields: fields + 1,
+                    })
                 } else {
                     self.map(passed).map_or(At::Elsewhere, At::Entry)
                 }
@@ -243,7 +259,10 @@ impl Units {
             At::Entry(map) => Some(*map),
             At::Fields { .. } | At::Elsewhere => None,
         });
-        (maps.collect(), reached.iter().any(|at| !matches!(at, At::Entry(_))))
+        (
+            maps.collect(),
+            reached.iter().any(|at| !matches!(at, At::Entry(_))),
+        )
     }
 
     /// The lock of the map `map`, if the statement takes it.
@@ -259,7 +278,8 @@ fn rest(nominals: &[IrNominal], ty: IrType) -> Option<Vec<u32>> {
         return None;
     }
     if let IrType::Nominal(nominal) = ty
-        && let Some(IrNominalKind::Struct { fields }) = nominals.get(nominal.index()).map(|nominal| &nominal.kind)
+        && let Some(IrNominalKind::Struct { fields }) =
+            nominals.get(nominal.index()).map(|nominal| &nominal.kind)
     {
         return (0_u32..).zip(fields).find_map(|(field, record)| {
             let mut path = rest(nominals, record.ty)?;

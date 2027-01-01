@@ -3,6 +3,7 @@ module
 public import Whitefoot.MemberView
 public import Whitefoot.OwnProofs.OtherSteps
 public import Whitefoot.OwnProofs.RowLastBinding
+public import Whitefoot.RowsAlong
 
 /-!
 # What a machine's other steps are in the source's reading of it

@@ -21,7 +21,12 @@ impl Checker<'_, '_> {
         block: NodeId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<Vec<CheckedRequirement>, CheckStop> {
-        for definition in self.types.declarations.tree.children_with(block, Production::ContractDefine)? {
+        for definition in self
+            .types
+            .declarations
+            .tree
+            .children_with(block, Production::ContractDefine)?
+        {
             let expression = self.types.declarations.tree.definition(definition)?;
             self.judge_definition(context, expression, bindings)?;
         }
@@ -34,11 +39,19 @@ impl Checker<'_, '_> {
             binder: None,
         };
         let mut requirements = Vec::new();
-        for clause in self.types.declarations.tree.children_with(block, Production::RequiresClause)? {
+        for clause in self
+            .types
+            .declarations
+            .tree
+            .children_with(block, Production::RequiresClause)?
+        {
             let relation = self.written_relation(clause)?;
             if self.form_relation(site, relation, None)? == (Relation::Stated { recorded: true }) {
                 let clause = self.types.declarations.tree.path(clause)?.clone();
-                requirements.push(CheckedRequirement { clause, subject: None });
+                requirements.push(CheckedRequirement {
+                    clause,
+                    subject: None,
+                });
             }
         }
         Ok(requirements)
@@ -60,9 +73,11 @@ impl Checker<'_, '_> {
                 .iter()
                 .position(|record| record.block == selector.block)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            let datums = self
-                .types
-                .postcondition_result_datums(&records[index], context.function, &selector)?;
+            let datums = self.types.postcondition_result_datums(
+                &records[index],
+                context.function,
+                &selector,
+            )?;
             let check_context = CheckContext {
                 active_postcondition: Some(index),
                 active_result_datums: &datums,
@@ -83,7 +98,9 @@ impl Checker<'_, '_> {
                 binder: None,
             };
             let relation = self.written_relation(clause)?;
-            if self.form_relation(site, relation, Some(&selector))? == (Relation::Stated { recorded: true }) {
+            if self.form_relation(site, relation, Some(&selector))?
+                == (Relation::Stated { recorded: true })
+            {
                 recorded.push(selector);
             }
         }
@@ -95,7 +112,9 @@ impl Checker<'_, '_> {
         let tree = &self.types.declarations.tree;
         match tree.first_child_with(clause, Production::RangeClause)? {
             Some(range) => Ok(range),
-            None => Ok(tree.relation(clause)?.ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?),
+            None => Ok(tree
+                .relation(clause)?
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?),
         }
     }
 }

@@ -222,8 +222,8 @@ impl BuildCache {
     }
 
     /// Publishes the record for `material` in `slot` of `family` whose payload
-    /// is `parts` one after the other, without first joining them into a
-    /// buffer of their own.
+    /// is `parts` one after the other. The encoder assembles the header and
+    /// payload into a single buffer before writing the temporary record.
     ///
     /// # Errors
     ///
@@ -758,7 +758,9 @@ mod tests {
             .store_slot("family", b"program", b"sources 1", b"first")
             .expect("store");
         assert_eq!(
-            cache.load_slot("family", b"program", b"sources 1").as_deref(),
+            cache
+                .load_slot("family", b"program", b"sources 1")
+                .as_deref(),
             Some(&b"first"[..])
         );
         cache
@@ -767,7 +769,9 @@ mod tests {
         assert_eq!(records(&root, "family").len(), 1);
         assert_eq!(cache.load_slot("family", b"program", b"sources 1"), None);
         assert_eq!(
-            cache.load_slot("family", b"program", b"sources 2").as_deref(),
+            cache
+                .load_slot("family", b"program", b"sources 2")
+                .as_deref(),
             Some(&b"second"[..])
         );
         let _ = std::fs::remove_dir_all(&root);
@@ -784,7 +788,9 @@ mod tests {
             .store_slot_parts("family", b"program", b"material", &[b"head ", b"", b"body"])
             .expect("store");
         assert_eq!(
-            cache.load_slot("family", b"program", b"material").as_deref(),
+            cache
+                .load_slot("family", b"program", b"material")
+                .as_deref(),
             Some(&b"head body"[..])
         );
         let first = std::fs::read(records(&root, "family").remove(0)).expect("read");
@@ -800,7 +806,9 @@ mod tests {
             .store_slot_parts("family", b"program", b"material", &[])
             .expect("store");
         assert_eq!(
-            cache.load_slot("family", b"program", b"material").as_deref(),
+            cache
+                .load_slot("family", b"program", b"material")
+                .as_deref(),
             Some(&b""[..])
         );
         let _ = std::fs::remove_dir_all(&root);
@@ -849,7 +857,9 @@ mod tests {
             .expect("store");
         assert_eq!(records(&root, "family").len(), 2);
         assert_eq!(
-            first.load_slot("family", b"program", b"material").as_deref(),
+            first
+                .load_slot("family", b"program", b"material")
+                .as_deref(),
             Some(&b"first"[..])
         );
         let _ = std::fs::remove_dir_all(&root);

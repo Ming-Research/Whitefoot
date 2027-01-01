@@ -1,4 +1,3 @@
-
 /// One exact raw-token spelling produced by a fixed grammar atom of the active
 /// grammar.
 ///
@@ -864,7 +863,7 @@ mod tests {
         ALL_FIXED_TERMINALS, ALL_TERMINAL_PREDICATES, EXTERNAL_TERMINAL_PREDICATES, FixedTerminal,
         TerminalPredicate, TerminalSet, is_identifier, is_literal, is_operation_name, is_string,
     };
-    
+
     #[test]
     fn fixed_inventory_is_unique_and_round_trips() {
         let spellings: BTreeSet<&[u8]> = ALL_FIXED_TERMINALS

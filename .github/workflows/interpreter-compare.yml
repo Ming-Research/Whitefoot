@@ -88,7 +88,7 @@ jobs:
         run: |
           sh .github/host-toolchain.sh start
           sh .github/host-toolchain.sh wait
-          rustup default stable
+          rustc -vV
 
       # A hosted runner has no perf for its kernel and keeps profiling closed.
       - name: Install perf

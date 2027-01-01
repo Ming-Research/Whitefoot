@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OpRows
+public import Whitefoot.Equality
 
 /-!
 # The operation table's equality, reinterpretation, float, Boolean and

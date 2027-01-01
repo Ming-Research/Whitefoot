@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.RowActsStatements.Storage
+public import Whitefoot.DescribeStatements.Others
 
 @[expose] public section
 

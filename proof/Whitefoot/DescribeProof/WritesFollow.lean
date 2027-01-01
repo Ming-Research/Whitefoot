@@ -3,7 +3,6 @@ module
 public import Whitefoot.DescribeProof.EdgeBegins
 public import Whitefoot.DescribeProof.FormalsApart
 public import Whitefoot.DescribeProof.Transfers
-public import Whitefoot.RowActsStatements
 
 /-!
 # The versions follow the store after each write (part L8, #2010)

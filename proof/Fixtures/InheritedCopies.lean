@@ -299,3 +299,38 @@ example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
   cases missing.symm.trans point
 
 end MemberProbe.InheritedCopies
+
+namespace MemberProbe.InheritedCopies
+open Kernel DerivedSites CopyCases
+
+/-- The iteration contributes before launching the call. The inherited
+binding must carry that contribution through installation and the call. -/
+private def updated : Program :=
+  { name := "an inherited copy with a prior contribution"
+    source := programOf (addFn ++ putFn ++ ["fn main() -> result: u64 pure {", array "a" 2,
+      "  let s = 10_u64;"] ++ times 2 ["    set s = s +wrap 3_u64;",
+      "    add(p: &s, v: 4_u64);", "    put(s: &a[i], v: i);"] ++ ["  return s;", "}"])
+    watch := [("a", [0], cells [0, 1]), ("s", [1], u64V 24)]
+    sites := some [{ fn := "main", first := [2], form := .loop },
+      { fn := "main", first := [2, 0, 1], count := 2 }] }
+
+private def contributed (steps : List Turn) (a : Sample) : Bool := Id.run do
+  let some launch := steps.find? (fun t => t.who == a.iteration &&
+    (t.pre.strand? a.actor).isNone && (t.post.strand? a.actor).isSome) | return false
+  let atValue := fun (m : Machine SourcePt) (n : Int) => m.store.get? a.actual == some (u64V n)
+  return a.actual == copyPlace (a.iteration,0) 0 && a.viaStarter == a.actual &&
+    atValue launch.pre 3 && atValue launch.post 3 &&
+    steps.any fun t => t.who == a.actor && atValue t.pre 3 && atValue t.post 7
+
+#eval show IO Unit from do
+  let errors := wrong updated
+  unless errors.isEmpty do throw <| IO.userError (reprStr errors)
+  let c : Started SiteCode := ⟨updated.code, {}, EntryStart.formed_empty⟩
+  for pick in picks do
+    let some steps := traceOf c pick fuel (Machine.start c) | throw <| IO.userError "no updated trace"
+    let some last := steps.getLast? | throw <| IO.userError "empty updated trace"
+    let samples := inherited c steps last.post
+    unless samples.length == 2 && samples.all (contributed steps) do
+      throw <| IO.userError s!"lost inherited contribution {reprStr samples}"
+
+end MemberProbe.InheritedCopies

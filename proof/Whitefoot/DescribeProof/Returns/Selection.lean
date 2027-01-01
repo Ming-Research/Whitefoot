@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.DescribeProof.PassedEntry
+public import Whitefoot.DescribeProof.ClauseReads.Return
 public import Whitefoot.DescribeProof.EntryRecords
 public import Whitefoot.DescribeProof.Entries
 public import Whitefoot.DescribeProof.Returns.Statements
@@ -79,15 +81,20 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     {lastFrame : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt}
     (ends : CalleeEnds R src prior s g.act earlier lastFrame rs atEnd)
     (entries : EveryDescribed EntryComparedApart)
-    (supplied : SuppliedAt R src g.point entry →
+    (supplied : SuppliedAt R src g.point entry passed →
       (∃ sig, R.SignatureOf src entry info.callee sig) ∧
       comparedApart (R.setting src) info.sig store (parameters lastFrame.act info passed) = true) :
-    ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args ∧
-    CallEdges.Given (R.stateParams src) before info ∧
+    (CallEdges.Given (R.stateParams src) before info ∧
+      (SPt.of g.point, before, info) ∈ (R.symbolic src).owedCalls ∧
+      ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args ∧
+      (st.applyAll before).WellFormed = true ∧ StoresFold a1 ∧
+      ∃ v, args v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v) ∧
     ((∃ fn ∈ (R.source src).fns, entry = entryOf fn ∧ info.callee = fn.name) ∨
-      SuppliedAt R src g.point entry) ∧
+      SuppliedAt R src g.point entry passed) ∧
     (∃ name i, (w.realization src).site lastFrame.point = some (name, i)) ∧
     (∃ sig, R.SignatureOf src entry info.callee sig) ∧
+    (∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses, info.capturedCount u = true →
+      ∃ sig, R.SignatureOf src entry info.callee sig ∧ (sig.ranges.lookup u.root).isSome = true) ∧
     (∀ y, atEnd.strand? s = some y → ∀ x v, (x, v) ∈ passed →
       ∀ p ∈ heldPlaces v, KeptRoot s y.holding lastFrame.act p.root ∧
         ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) ∧
@@ -116,7 +123,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   obtain rfl := Option.some.inj (row.running.symm.trans found)
   have running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env
       made s strand g := ⟨reach, live, row.running, pending, mode, rest, stack⟩
-  obtain ⟨i, j, b, node, ev, fa, ws, cb, _, here, body, atNode, last, called, enter, calleeBody, _⟩ :=
+  obtain ⟨i, j, b, node, ev, fa, ws, cb, boundary, here, body, atNode, last, called, enter, calleeBody, _, boundaryAt, _⟩ :=
     ClauseReads.call_sides h.static owned run running stack row.row
   have nextOwned := (h.runsAt free (newest_reached ex)).source
   have lastOwned := (h.runsAt free (newest_reached (soFar_before so returns.before).execution)).source
@@ -143,16 +150,47 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
       owned row.row absent, begun.valid⟩
   obtain ⟨arrives, first⟩ := EntryRows.fresh_arrival h free ex ready fresh
   have plain := Others.ready_plain (h.runsAt free reach) row.ready
-  have begins : ∃ name, EntryOf (R.params src) (R.source src) g.point.fn entry name ∧
+  have begins : ∃ name, EntryCalls.EntryAt (R.params src) (R.source src) g.point entry name passed ∧
       EntryCalls.Gives R src g.point false name :=
-    EntryCalls.row_begins h.accepts h.reads plain at_.state
+    EntryCalls.row_begins_at h.accepts h.reads plain at_.state
       (EntryRows.source_begins (ph := 0) plain (by exact fun no => no) row.row)
   obtain ⟨name, origin, givesAt⟩ := begins
+  -- For a count, recover the range mode from the boundary of this
+  -- entering row. No separation or end-of-call validity is used.
+  have counted : ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
+      info.capturedCount u = true →
+      ∃ sig, R.SignatureOf src entry info.callee sig ∧ (sig.ranges.lookup u.root).isSome = true := by
+    intro cl tag hc u hu count
+    obtain ⟨fn, mem, atEntry, _⟩ := CalleeNames.source_of_node h enter origin.forget
+    have nodeName : fn.name = w.views.name fa :=
+      (h.callees.functions entry fa 0 enter).source fn mem (by rw [atEntry]; exact (Formed.entry_point fn).1)
+    have callee : info.callee = fn.name :=
+      (h.callees.calls g.point i j b node ev fa ws here body atNode last called _ before info after at_.into).trans
+        nodeName.symm
+    have actual : boundaryOf (R.functions src) fn.name = some boundary := by rw [nodeName]; exact boundaryAt
+    obtain ⟨_, reading⟩ := h.callsRead
+    obtain ⟨sig, entered, _, agreed⟩ := stateCallsAgree h.reads reading mem actual
+    obtain ⟨d, dec, contract, ctx, _⟩ := ClauseReads.continuation_declared h.reads at_.into
+    rw [callee] at dec
+    have code := acceptedCodeFormed R src h.accepts h.reads
+    have shape := ClauseReads.returnShape_of (ClauseReads.continuation_formed code at_.into at_.state)
+    have views := agreed d dec (ClauseReads.entry_formed h.reads code mem entered)
+    have params : info.sig.params = (d.sig fn.name).params := by
+      unfold CallInfo.sig DeclaredFn.sig
+      rw [ctx]
+    obtain ⟨p, hp, pname, mode⟩ := ClauseReads.return_count_mode h.laws
+      (fun x ty z hz => (h.reads.constants x ty z hz).1) shape views contract ctx params hc hu count
+    refine ⟨sig, Or.inl ⟨fn, mem, atEntry, callee.symm, entered⟩, ?_⟩
+    obtain ⟨tree, hd, prod, eq⟩ := h.reads.functions fn mem
+    subst fn
+    have written := (reading.boundary tree hd prod _ entered boundary actual).modes p hp
+    rw [EntryRows.lookup_range, h.reads.rows.ranges tree hd prod _ entered, ← pname, ← written.2, mode]
+    rfl
   have comparison : ((∃ fn ∈ (R.source src).fns, entry = entryOf fn ∧ info.callee = fn.name) ∨
-      SuppliedAt R src g.point entry) ∧
+      SuppliedAt R src g.point entry passed) ∧
       (∃ sig, R.SignatureOf src entry info.callee sig) ∧
       comparedApart (R.setting src) info.sig store (parameters lastFrame.act info passed) = true := by
-    rcases origin with ⟨fn, mem, atEntry, _⟩ | ⟨offset, t, there, kind, eq⟩
+    rcases origin with ⟨fn, mem, atEntry, _⟩ | ⟨offset, t, there, kind, eq, binds, token⟩
     · have nodeName : fn.name = w.views.name fa :=
         (h.callees.functions entry fa 0 enter).source fn mem (by rw [atEntry]; exact (Formed.entry_point fn).1)
       have callee : info.callee = fn.name := by
@@ -170,9 +208,9 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     obtain ⟨sig, ty, written, d, decl, found, agrees⟩ := h.declarations _ _ _ there
     obtain ⟨layout, first, missing⟩ := agrees.entered entry kind
     subst name
-    suffices inst : SuppliedAt R src g.point entry from ⟨.inr inst, supplied inst⟩
+    suffices inst : SuppliedAt R src g.point entry passed from ⟨.inr inst, supplied inst⟩
     refine ⟨offset, t, sig, ty, written, d, there, kind, givesAt, decl, found, agrees,
-      .inr ⟨t.name, ty, written, layout, first, decl⟩, ?_⟩
+      .inr ⟨t.name, ty, written, layout, first, decl⟩, ?_, binds, token⟩
     unfold Reader.InSource Source.has
     rw [missing]
     decide
@@ -182,8 +220,8 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     ⟨newest_reached (soFar_before so returns.before).execution, alive, returns.running, noPending, mode', tailFrames⟩
   obtain ⟨endStore, endEvents, ran, _⟩ := returns.row
   obtain ⟨offset, point⟩ := begun.point runPath lastOwned (Realized.run_running.mpr lastRun) ran lastAct
-  refine ⟨gives, declared, comparison.1, ⟨_, _, h.runs.1 lastFrame.point fa offset point⟩,
-    comparison.2.1, ?_, bound.distinct,
+  refine ⟨⟨declared, owed, gives, well, folds, someValue⟩, comparison.1, ⟨_, _, h.runs.site lastFrame.point fa offset point⟩,
+    comparison.2.1, counted, ?_, bound.distinct,
     ⟨under, n, later, next, y, f, returns, segment.starts, step, firstRun, rfl, lastAct, bound, fresh, path⟩,
     ?_, comparison.2.2⟩
   · intro y hy x v hx
@@ -206,22 +244,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   rw [eq, h.reads.rows.source fn mem] at hop
   cases hop
 
-/-- Only return turns in the already executed prefix need a supplied
-entry. The current arrival and its return conclusions play no role. -/
-theorem earlier_entries {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
-    {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)}
-    (entered : BeforeReads fun R src env start n _ => SuppliedEntered (R := R) src env start n)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
-    (others : OthersAndAtomic) (rows : RowTakesActs) (ways : EveryDescribed KeepsWays)
-    (refs : ReferencesSelect) (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received m prior) :
-    ∀ n later, (n :: later) <:+ prior → SuppliedEntered (R := R) src env start n :=
-  fun n later before => entered covered formed typed others rows ways refs R w permits src env start received
-    h free n later (soFar_before so before)
-
-/-- Instantiate the trusted row at the entry of this very call. -/
+/-- Apply the operation-table law at the entry of this very call. -/
 theorem supplied_table {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {made n next atEnd : Machine SourcePt}
     {prior earlier later : List (Machine SourcePt)} {s : StrandId} {strand y under : Strand SourcePt}
@@ -244,40 +267,55 @@ theorem supplied_table {R : Reader} {w : Witness R} {permits : HostPermits} {src
   rw [Machine.afterRow_store, ← actual.stored]
   exact h.tableRows _ _ _ _ _ _ _ _ _ _ _ _ inst out evs rs ran
 
+/-- A table operation has the same name at the symbolic call and
+at the executed target. A source function has no operation row. -/
+theorem table_entry {R : Reader} {src : SourceProgram} {caller entry : SourcePt}
+    {passed : List (String × Held)} {name op : String} {sig : EntrySig (R.setting src)}
+    (reads : R.Reads src)
+    (origin : (∃ fn ∈ (R.source src).fns, entry = entryOf fn ∧ name = fn.name) ∨
+      SuppliedAt R src caller entry passed)
+    (signature : R.SignatureOf src entry name sig)
+    (table : (R.setting src).rowOp name = some op) :
+    EntryOf (R.params src) (R.source src) caller.fn entry name ∧ ¬ R.InSource src entry := by
+  have noSource : ∀ fn ∈ (R.source src).fns, name ≠ fn.name := by
+    intro fn mem eq
+    rw [eq, reads.rows.source fn mem] at table
+    cases table
+  rcases origin with ⟨fn, mem, _, eq⟩ | inst
+  · exact (noSource fn mem eq).elim
+  obtain ⟨offset, t, _, _, _, _, target, kind, _, _, _, agrees, _, outside, _⟩ := inst
+  rcases signature with ⟨fn, mem, _, eq, _⟩ | ⟨_, _, _, marked, _⟩
+  · exact (noSource fn mem eq.symm).elim
+  have same := Option.some.inj ((agrees.entered entry kind).2.1.symm.trans marked)
+  exact ⟨.inr ⟨offset, t, target, kind, same⟩, outside⟩
+
 /-- Use the calling row, even when the callee has no source entry point. -/
 theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
-    {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
-    {prior earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g : Frame SourcePt}
+    {env : Env} {start : EntryStart} {received : start.Formed} {made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g : Frame SourcePt}
     {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
     {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
     {k : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received m prior)
-    (passes : RowPassesArguments R src env start made earlier)
+    (h : DescribePremises w permits src env start received)
+    {prior : List (Machine SourcePt)}
     (selects : SelectsReferences R src env start made earlier)
     (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
     (at_ : ArgumentsAt R src made earlier s g k before info after st inputs a1 args)
-    (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
-      (.call entry passed dests resume) a1 args)
+    (owed : (SPt.of g.point, before, info) ∈ (R.symbolic src).owedCalls)
+    (gives : ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args)
+    {v : SValuation} (hv : args v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)}
     (values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v params) :
-    info.valueAccesses = [] ∧ (st.applyAll before).WellFormed = true ∧ StoresFold a1 ∧
-    (∃ v, args v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v) ∧
     (∀ sig, comparedApart (R.setting src) sig a1.store params =
       comparedApart (R.setting src) sig store params) ∧
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → (R.setting src).referent e.ty = some ty →
       SelectedSource (R.setting src) (st.applyAll before) v a1.store r e.held ty ∧
         TargetKept (R.setting src) (st.applyAll before) v r := by
-  obtain ⟨declared, owed, gives, well, folds, someValue⟩ :=
-    continuation_arguments h covered free so passes row at_ given
-  refine ⟨InPlaceCalls.accesses_none declared, well, folds, someValue, ?_,
-    fun v hv cov => EntryRows.passed_selection h.static selects at_.state owed at_.traced
-    at_.taken gives hv cov (values v hv cov)⟩
-  obtain ⟨v, hv, cov⟩ := someValue
+  refine ⟨?_, fun u hu cu => EntryRows.passed_selection h.static selects at_.state owed at_.traced
+    at_.taken gives hu cu (values u hu cu)⟩
   intro sig
   refine comparison_at_call sig gives hv cov (values v hv cov) ?_
   intro x ty k hk
@@ -298,6 +336,7 @@ theorem selection {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : 
         targetAt σ st v a.store t e.held ty = true → targetAt σ st v b.store t e.held ty = true)
     {cl : Stated} {tag : Option String} (hc : (cl, tag) ∈ info.returnClauses)
     {u : ReadUse} (hu : u ∈ cl.readUses)
+    (physical : info.capturedCount u = false)
     (available : u.available σ (returnFrame σ params result a.store b.store b.history)) :
     ReturnSelectionSource σ st info v (returnFrame σ params result a.store b.store b.history) u := by
   intro atEntry sel r refs reads
@@ -315,7 +354,7 @@ theorem selection {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : 
   cases atEntry with
   | true => exact target
   | false =>
-    refine keeps e he ⟨cl, tag, hc, u, hu, name.symm, by rw [sel]; rfl⟩ valid ty referent ?_
+    refine keeps e he ⟨cl, tag, hc, u, hu, name.symm, (by rw [sel]; rfl), physical⟩ valid ty referent ?_
       r refs reads t only target
     intro p hp
     cases held : e.held with

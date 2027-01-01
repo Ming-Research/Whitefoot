@@ -1,8 +1,8 @@
 module
 
 public import Whitefoot.Interface.Relations
-public import Whitefoot.Interface.Constructs
 public import Whitefoot.Concurrency
+public import Whitefoot.Realizes
 
 /-!
 # The statements of part L4
@@ -577,13 +577,15 @@ those its control carries, are, as a multiset, those it held before, so a row
 neither makes nor drops a handle; and each owned value it leaves in a
 temporary that a release of its node takes, a binding the body does not
 declare (an assignment's displaced value, a `..`'s covered field), is of the
-shape of that release's type. -/
+shape of that release's type. The permutation applies to every completed
+row, including a private definition with no node. -/
 def RowsKeepHandlesAt [PointReading P] (R : Realized C P Ty) (m : Machine P) : Prop :=
-  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (store : Store)
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store)
     (evs : List RowEvent) (ctl : Control P),
-    OrderedFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
+    OrderedFrame R.code R.env m s st f →
     R.result m st f = .ok store evs ctl →
     (storeHandles store ++ ctl.carriedHandles).Perm (storeHandles m.store) ∧
+    ∀ fn j, R.nodeOf f.point = some (fn, j) →
     ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
       R.stateAt fn j = some a →
       ∀ (x : String) (t : Ty), ((bindingLoc x : Loc Ty), t) ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1 →

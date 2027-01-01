@@ -22,7 +22,7 @@
 # research/investigations/test-economy/time-budgets.md.
 #
 # macos values remain reported references: the engine reports their overruns
-# as it does any other (see AGENTS.md "Checks").
+# as it does any other.
 # No overrun fails a job, on any host or event. CI lists overruns in the budget
 # step log, and Gate adds them to its summary. The engine compares each stage's
 # seconds with its budget in the check before a merge and names the work.
@@ -35,8 +35,14 @@
 # comparison only.
 # "-" marks a stage that does not run on that host.
 # Windows values retain their existing rule: 1.25 times the recorded maximum,
-# rounded up to 5 s, with a 10 s floor, or an owner-set value. AGENTS.md "Checks"
-# states how to diagnose overruns and decide budget changes.
+# rounded up to 5 s, with a 10 s floor, or an owner-set value.
+# The architect handles slow checks, timeouts and budget changes. Examine what
+# the change adds to the stage, the job's slowest cases and its host. Fix any
+# cause you can, and re-run once when the cause is unclear. Report an overrun as
+# runner variance when the change plainly cannot account for it. Raise a budget
+# only when the evidence justifies the new value, and keep actual slowdowns
+# visible. Lower a budget when a change makes its stage much faster, and give a
+# new labeled stage a budget.
 # Windows raises keep the 10 s increment for the stage and its group, if any.
 
 cpu epyc-7763  AMD EPYC 7763 64-Core Processor
@@ -66,6 +72,7 @@ label                           epyc-7763  epyc-9v74  epyc-9v45  xeon-8573c  xeo
 
 # gate.yml, static group
 check/static                    120        120        105        115         120         470    -
+rust-format                      10         10         10         10          10          15    -
 repository-invariants           50         55         40         60          35          165    -
 # test-fast-state, the test of .github/fast-state.sh, ran inside
 # repository-invariants until 2026-11-26 and is a stage of its own since. Its

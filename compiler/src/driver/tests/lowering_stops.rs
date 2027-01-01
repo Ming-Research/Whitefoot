@@ -10,12 +10,17 @@ use crate::{CompilationFailureKind, CompilationStage, IrPhase, RewriteFailure, R
 /// and kind; none is a source verdict.
 #[test]
 fn a_stopped_rewrite_is_an_unsupported_capability_or_an_internal_failure() {
-    let unsupported =
-        crate::driver::CompilationFailure::lowering(RewriteFailure::unsupported("a test construct").of_function(3));
+    let unsupported = crate::driver::CompilationFailure::lowering(
+        RewriteFailure::unsupported("a test construct").of_function(3),
+    );
     assert_eq!(unsupported.stage(), CompilationStage::Lowering);
     assert_eq!(unsupported.kind(), CompilationFailureKind::Unsupported);
     assert_eq!(unsupported.rule_id(), None);
-    assert!(unsupported.detail().contains("a test construct"), "{}", unsupported.detail());
+    assert!(
+        unsupported.detail().contains("a test construct"),
+        "{}",
+        unsupported.detail()
+    );
     for stop in [
         RewriteFailure::malformed(),
         RewriteFailure::Stop(RewriteStop::Phase {
@@ -34,5 +39,9 @@ fn a_stopped_rewrite_is_an_unsupported_capability_or_an_internal_failure() {
     let failure = crate::driver::CompilationFailure::lowering(layout.of_function(3));
     assert_eq!(failure.stage(), CompilationStage::TargetLayout);
     assert_eq!(failure.kind(), CompilationFailureKind::TargetLayout);
-    assert!(failure.detail().contains("UnsupportedHost"), "{}", failure.detail());
+    assert!(
+        failure.detail().contains("UnsupportedHost"),
+        "{}",
+        failure.detail()
+    );
 }

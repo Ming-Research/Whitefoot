@@ -1,8 +1,8 @@
 module
 
-public import Whitefoot.RowsAlong
 public import Whitefoot.SourceSites
 public import Whitefoot.Objects
+public import Whitefoot.MemberExchange
 
 /-!
 # A machine as the source's statements read it
@@ -245,14 +245,15 @@ def Machine.CallsOrLaunch (c : SiteCode) (m : Machine SourcePt) : Prop :=
 theorem Machine.CallsOnly.orLaunch {c : SiteCode} {m : Machine SourcePt} (h : m.CallsOnly c) : m.CallsOrLaunch c :=
   fun st hst f hf => ⟨(h st hst f hf).1.imp_right .inl, (h st hst f hf).2⟩
 
-/-- A machine of calls alone is read as it is. -/
-theorem Machine.asStatements_callsOnly {c : SiteCode} {m : Machine SourcePt} (h : m.CallsOnly c) :
+/-- Preparing a run outside any member leaves the activation's names unchanged. -/
+theorem Machine.asStatements_callsOrLaunch {c : SiteCode} {m : Machine SourcePt} (h : m.CallsOrLaunch c) :
     m.asStatements c = m := by
   have inside : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.point.inside = none := by
     intro st hst f hf
-    rcases (h st hst f hf).1 with plain | ⟨act, call⟩
+    rcases (h st hst f hf).1 with plain | ⟨act, call⟩ | ⟨refs, launch⟩
     · simp only [SourcePt.inside, plain]
     · simp only [SourcePt.inside, call]
+    · simp only [SourcePt.inside, launch]
   have frames : ∀ fs : List (Frame SourcePt), (∀ f ∈ fs, f.point.inside = none) → runningMembers fs = [] := by
     intro fs
     induction fs with
@@ -266,9 +267,16 @@ theorem Machine.asStatements_callsOnly {c : SiteCode} {m : Machine SourcePt} (h 
   have frame : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.asStatement (viewNames []) = f := by
     intro st hst f hf
     have point : f.point.asStatement (viewNames []) = f.point := by
-      rcases (h st hst f hf).1 with plain | ⟨act, call⟩
+      rcases (h st hst f hf).1 with plain | ⟨act, call⟩ | ⟨refs, launch⟩
       · simp only [SourcePt.asStatement, plain]
       · simp only [SourcePt.asStatement, call]
+      · have same : refs.map (fun x => (x.1, x.2.renamed (viewNames []))) = refs := by
+          refine (List.map_congr_left ?_).trans (List.map_id _)
+          intro x _
+          change (x.1, x.2.renamed id) = x
+          rw [Held.renamed_id]
+        simp only [SourcePt.asStatement, launch, same, Option.map_none]
+        rw [← launch]
     have act : (f.point.inside.map (·.base)).getD f.act = f.act := by
       simp only [inside st hst f hf, Option.map_none, Option.getD_none]
     have dests : f.dests.map (Place.renamed (viewNames [])) = f.dests := List.map_id f.dests
@@ -292,6 +300,11 @@ theorem Machine.asStatements_callsOnly {c : SiteCode} {m : Machine SourcePt} (h 
   split
   · rfl
   · rw [Machine.asSource_plain inside, none_, strands]
+
+/-- A machine of calls alone is read as it is. -/
+theorem Machine.asStatements_callsOnly {c : SiteCode} {m : Machine SourcePt} (h : m.CallsOnly c) :
+    m.asStatements c = m :=
+  Machine.asStatements_callsOrLaunch h.orLaunch
 
 /-- The strands of a machine keep their identities where the source's
 statements read it. -/

@@ -4,14 +4,13 @@ mod behavior;
 #[cfg(test)]
 pub(crate) use behavior::counted as instance_work;
 mod boundary_names;
+mod carried_limit;
 mod cleanup;
 mod contract_formation;
 mod contract_reads;
 mod contradictory_contracts;
 mod control;
 mod decision_cell;
-mod carried_limit;
-mod verdict;
 mod effect_repairs;
 mod effect_set;
 mod effect_suggestions;
@@ -31,9 +30,9 @@ mod nominal_instances;
 mod nominals;
 mod obligations;
 mod property_view;
-mod relation_formation;
 mod receipts;
 mod references;
+mod relation_formation;
 pub(in crate::semantic) mod repairs;
 mod separations;
 mod spawn;
@@ -44,31 +43,31 @@ mod text_literals;
 mod type_invariants;
 mod type_regions;
 mod types;
+mod verdict;
 mod wait_report_sources;
 mod write_admission;
 
 /// The bindings, judged, for a test.
 #[cfg(test)]
 pub(crate) use behavior::supplied::judged as judged_bindings;
+#[cfg(test)]
+pub(crate) use contradictory_contracts::questions as contract_questions;
 /// What the specification's acceptance did with each function, for a test.
 #[cfg(test)]
 pub(crate) use verdict::log as decisions;
-#[cfg(test)]
-pub(crate) use contradictory_contracts::questions as contract_questions;
 
+pub(in crate::semantic) use expressions::calls::named_float_operation;
 #[cfg(test)]
 pub(crate) use generics::take_expansion_work;
-#[cfg(test)]
-pub(crate) use relation_formation::take_reads_met;
 #[cfg(test)]
 pub(super) use match_diagnostics::capture_match_sites;
 #[cfg(test)]
 pub(super) use nominal_instances::judged as object_judgments;
-pub(in crate::semantic) use expressions::calls::named_float_operation;
 pub(crate) use receipts::ProofReceipts;
+#[cfg(test)]
+pub(crate) use relation_formation::take_reads_met;
 pub(crate) use repairs::{
-    executable_caller_repair, executable_runner_repair,
-    postcondition_selector_repair,
+    executable_caller_repair, executable_runner_repair, postcondition_selector_repair,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -84,10 +83,9 @@ use super::calls::{EntailmentCallee, collect_statement_calls};
 use super::goal::{CheckedCallRequirement, CheckedRequirement};
 use super::model::{
     BindingId, CheckedConst, CheckedConstant, CheckedConstantId, CheckedElement, CheckedExpression,
-    CheckedFunction, CheckedMode, CheckedNominal, CheckedNominalKind,
-    CheckedParameter, CheckedProgramData, CheckedSetTarget,
-    CheckedStatement, CheckedType, CheckedValue, DerivedConst, DerivedConstId, FunctionId,
-    NominalId, evaluate_const_operation,
+    CheckedFunction, CheckedMode, CheckedNominal, CheckedNominalKind, CheckedParameter,
+    CheckedProgramData, CheckedSetTarget, CheckedStatement, CheckedType, CheckedValue,
+    DerivedConst, DerivedConstId, FunctionId, NominalId, evaluate_const_operation,
 };
 use super::overlap::storage::{CalleeBoundary, LedgerSource};
 use super::places::{Listing, PlaceSets, Places, ResolvedPlace};
@@ -269,16 +267,24 @@ struct ConstructorShape {
     determining_field: Vec<Option<usize>>,
 }
 
-#[derive(Clone)]
-struct NominalInstance {
-    id: NominalId,
-    substitution: GenericSubstitution,
+#[derive(Default)]
+struct NominalInstances {
+    by_arguments: HashMap<GenericSubstitution, NominalId>,
+    // Generic invariant formation follows discovery order.
+    ordered: Vec<NominalId>,
 }
 
 #[derive(Clone, Copy)]
 enum ConstructorTemplate {
     Struct { template: usize },
     Enum { template: usize, variant: u32 },
+}
+
+/// Why [SHARE-2] withholds write authority from a resolved atomic root.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StateRestriction {
+    SharedRead,
+    ExternalSettling,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -295,7 +301,7 @@ struct LocalBinding {
     /// never writer-controlled storage [SET-1, OWN-11].
     compiler_updated: bool,
     /// SHARE-2 authority of this atomic state root; aliases retain the root.
-    read_only_state: bool,
+    read_only_state: Option<StateRestriction>,
     /// [REF-1] what this binding names when it is a reference variable: its
     /// path set, its kind, and its [REF-2] validity. `None` is storage of its
     /// own.
@@ -370,7 +376,7 @@ impl TypeContext<'_> {
             live: true,
             loop_depth: 0,
             compiler_updated: false,
-            read_only_state: false,
+            read_only_state: None,
             // [REF-1] a reference parameter arrives naming the caller's path
             // by substitution [EFF-5]; inside this body the parameter name is
             // that path, so its set anchors at itself and every resolution
@@ -540,11 +546,7 @@ impl TypedExpression {
         }
     }
 
-    fn owned_with_access(
-        expression: CheckedExpression,
-        effects: EffectSet,
-        place: Places,
-    ) -> Self {
+    fn owned_with_access(expression: CheckedExpression, effects: EffectSet, place: Places) -> Self {
         Self {
             expression,
             mode: CheckedMode::Own,
@@ -604,6 +606,8 @@ struct TypeContext<'unit> {
     /// Changing the selected view separately invalidates the layout judgment
     /// in [`TypeContext::reject_recursive_nominal_layouts`].
     nominal_generation: u64,
+    /// Completed roots with an immutable acyclic inline closure.
+    layout_complete: std::collections::HashSet<NominalId>,
     /// The generation at which the table was last judged to hold no
     /// recursive layout.
     nominal_layouts_acyclic_at: Option<u64>,
@@ -636,7 +640,8 @@ struct TypeContext<'unit> {
     prelude_types: Vec<Option<PreludeType>>,
     nominal_templates: Vec<NominalTemplate>,
     nominal_templates_by_declaration: HashMap<DeclarationId, usize>,
-    nominals_by_declaration: HashMap<DeclarationId, Vec<NominalInstance>>,
+    identities: generics::TypeIdentities,
+    nominals_by_declaration: HashMap<DeclarationId, NominalInstances>,
     constructor_templates_by_declaration: HashMap<DeclarationId, ConstructorTemplate>,
     signatures: Vec<FunctionSignature>,
     function_templates: Vec<FunctionTemplate>,
@@ -676,7 +681,10 @@ struct TypeContext<'unit> {
     /// What the checker gave of each function it judged, each instance by itself.
     judged_runs: HashMap<FunctionId, super::analysis_form::JudgedRun>,
     /// What the checker's judgment of each contract with a postcondition gave [CALL-6].
-    contract_runs: HashMap<FunctionId, Result<super::kernel::sources::contradiction::Judged, super::analysis_form::FormStop>>,
+    contract_runs: HashMap<
+        FunctionId,
+        Result<super::kernel::sources::contradiction::Judged, super::analysis_form::FormStop>,
+    >,
     /// The interface members' contracts not judged yet [CALL-6].
     member_contracts: Vec<contradictory_contracts::MemberContract>,
     /// Where the unit keeps contracts, the contract of each formal at each function supplied for
@@ -1070,22 +1078,34 @@ impl<'unit> DeclarationInventory<'unit> {
         declaration: DeclarationId,
         name: &str,
     ) -> String {
-        match self.declaration_home(declaration) {
-            Some((crate::PackageKey::Standard, path)) => format!("std.{}.{name}", path.join(".")),
-            // [MOD-11] `package` is reserved, so no program module path
-            // begins with it and a bound package's symbols stay apart.
-            Some((crate::PackageKey::Bound(label), path)) => {
-                let mut base = format!("package.{label}.");
-                for component in path {
-                    base.push_str(component);
-                    base.push('.');
-                }
-                base.push_str(name);
-                base
-            }
-            Some((_, path)) if !path.is_empty() => format!("{}.{name}", path.join(".")),
-            _ => name.to_owned(),
+        let Some((package, path)) = self.declaration_home(declaration) else {
+            return name.to_owned();
+        };
+        // Build the name in one buffer, including the module path. Target
+        // diagnostics extend this same string with the displayed arguments.
+        let prefix = match package {
+            crate::PackageKey::Standard => "std.",
+            // [MOD-11] No program module path begins with reserved `package`.
+            crate::PackageKey::Bound(_) => "package.",
+            crate::PackageKey::Program => "",
+        };
+        let mut base = String::with_capacity(
+            prefix.len() + name.len() + path.iter().map(|part| part.len() + 1).sum::<usize>(),
+        );
+        base.push_str(prefix);
+        if let crate::PackageKey::Bound(label) = package {
+            base.push_str(label);
+            base.push('.');
+        } else if matches!(package, crate::PackageKey::Standard) && path.is_empty() {
+            // Preserve the separator after the empty standard module path.
+            base.push('.');
         }
+        for part in path {
+            base.push_str(part);
+            base.push('.');
+        }
+        base.push_str(name);
+        base
     }
     /// The package and path of the module whose records declare a
     /// declaration, as its key names them; `None` for a PRE-1 declaration
@@ -1476,7 +1496,21 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .declarations
             .wait_report_sources(&functions, &executable_functions);
 
+        let (nominal_lowering_alias, nominal_physical_alias) = self.types.nominal_aliases()?;
+        let mut displays = expressions::DisplayMemo::target_layout();
+        let mut nominal_spellings = vec![None; self.types.nominals.len()];
+        let mut nominal_displays = vec![None; self.types.nominals.len()];
+        for &id in &executable_nominals {
+            nominal_spellings[id.0 as usize] =
+                self.types.stable_type_spelling(CheckedType::Nominal(id));
+            nominal_displays[id.0 as usize] = Some(
+                self.types
+                    .type_display(CheckedType::Nominal(id), &mut displays)?,
+            );
+        }
         Ok(CheckedProgramData {
+            nominal_spellings,
+            nominal_displays,
             nominals: self.types.nominals.clone(),
             nominal_confinement: self
                 .types
@@ -1489,17 +1523,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .collect::<Result<_, _>>()?,
             elements: self.types.elements.clone(),
             executable_nominals,
-            nominal_lowering_alias: self.types.nominal_lowering_aliases()?,
-            nominal_physical_alias: self.types.nominal_physical_aliases()?,
+            nominal_lowering_alias,
+            nominal_physical_alias,
             constants: self.types.checked_constants.clone(),
-            nominal_spellings: (0..self.types.nominals.len())
-                .map(|index| {
-                    u32::try_from(index).ok().and_then(|index| {
-                        self.types
-                            .stable_type_spelling(CheckedType::Nominal(NominalId(index)))
-                    })
-                })
-                .collect(),
             constant_spellings: self
                 .types
                 .checked_constants
@@ -1520,7 +1546,12 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             overlap,
             permission_ledger,
             lock_ledger_sources,
-            target_ledger_sources: self.types.declarations.target_ledger_sources.borrow().clone(),
+            target_ledger_sources: self
+                .types
+                .declarations
+                .target_ledger_sources
+                .borrow()
+                .clone(),
             wait_report_sources,
             #[cfg(test)]
             contradictions: self
@@ -1909,7 +1940,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 requirements = self.form_requirements(context, block, &parameter_bindings)?;
             }
             let selectors = self.postcondition_selectors_for_signature(signature)?;
-            postcondition_selectors = self.form_postconditions(context, selectors, &parameter_bindings)?;
+            postcondition_selectors =
+                self.form_postconditions(context, selectors, &parameter_bindings)?;
         }
         requirements.extend(self.implicit_type_invariant_requirements(signature)?);
         let routed_requirements = self.routed_type_invariant_requirements(signature)?;
@@ -2005,14 +2037,12 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .analysis
             .written_body_effects(signature, checked.effects.clone());
         if !declaration_only {
-            self.types
-                .exhibited_writes
-                .insert(
-                    signature.id,
-                    self.types
-                        .effect_graph
-                        .list(&exhibited.writes, Listing::WrittenPaths),
-                );
+            self.types.exhibited_writes.insert(
+                signature.id,
+                self.types
+                    .effect_graph
+                    .list(&exhibited.writes, Listing::WrittenPaths),
+            );
             if let effect_repairs::RepairMode::Capture(bodies) = &mut self.types.effect_repairs {
                 bodies.insert(
                     signature.id,
@@ -2105,7 +2135,10 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // written postconditions, at concrete and symbolic instances alike.
         let mut postconditions = postcondition_selectors
             .into_iter()
-            .map(|selector| CheckedPostcondition { selector, exit_parameter: None })
+            .map(|selector| CheckedPostcondition {
+                selector,
+                exit_parameter: None,
+            })
             .collect::<Vec<_>>();
         postconditions.extend(self.type_invariant_postconditions(signature)?);
         if self
@@ -2546,7 +2579,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     })
                     .collect::<Result<Vec<_>, _>>()?,
             },
-            CheckedValue::Enum { ty, variant, fields } => CheckedValue::Enum {
+            CheckedValue::Enum {
+                ty,
+                variant,
+                fields,
+            } => CheckedValue::Enum {
                 ty: self.instantiate_goal_type(check_context, *ty, signature, regions)?,
                 variant: *variant,
                 fields: fields
@@ -2656,17 +2693,19 @@ impl<'unit> TypeContext<'unit> {
             if signature.id.0 as usize != index {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             }
-            callees.push(EntailmentCallee::of_signature(
-                signature
-                    .parameters
-                    .iter()
-                    .map(|parameter| (parameter.declaration, parameter.mode, parameter.ty)),
-                &signature.declared_effects.writes,
-                self.exhibited_writes.get(&signature.id).map(Vec::as_slice),
-                &signature.name,
-                || self.declarations.tree.is_prelude_node(signature.node),
-            )?
-            .with_reads(&signature.declared_effects.reads));
+            callees.push(
+                EntailmentCallee::of_signature(
+                    signature
+                        .parameters
+                        .iter()
+                        .map(|parameter| (parameter.declaration, parameter.mode, parameter.ty)),
+                    &signature.declared_effects.writes,
+                    self.exhibited_writes.get(&signature.id).map(Vec::as_slice),
+                    &signature.name,
+                    || self.declarations.tree.is_prelude_node(signature.node),
+                )?
+                .with_reads(&signature.declared_effects.reads),
+            );
         }
         Ok(callees)
     }
@@ -2859,7 +2898,11 @@ impl<'unit> TypeContext<'unit> {
                 placed.push((parameter, self.render_effect_path(path, signature)?));
             }
             placed.sort();
-            entries.extend(placed.into_iter().map(|(_, path)| format!("{category}({path})")));
+            entries.extend(
+                placed
+                    .into_iter()
+                    .map(|(_, path)| format!("{category}({path})")),
+            );
         }
         // [EFF-1] the row has two categories. Allocation carries no effect
         // entry [STOR-8], so an allocating boundary still writes `pure` where
@@ -2911,7 +2954,8 @@ impl<'unit> TypeContext<'unit> {
             .collect::<Result<_, _>>()?;
         let mut extra = Vec::new();
         for entry in &declared.reads {
-            if !graph.exhibits(entry, &exhibited.reads) && !graph.exhibits(entry, &exhibited.writes) {
+            if !graph.exhibits(entry, &exhibited.reads) && !graph.exhibits(entry, &exhibited.writes)
+            {
                 extra.push(render(false, entry)?);
             }
         }
@@ -3234,6 +3278,7 @@ impl<'unit> TypeContext<'unit> {
             nominal_templates: Default::default(),
             prelude_nominals: Default::default(),
             nominal_layouts_acyclic_at: Default::default(),
+            layout_complete: Default::default(),
             nominals: Default::default(),
             templates_by_declaration: Default::default(),
             element_ids: Default::default(),
@@ -3270,6 +3315,7 @@ impl<'unit> TypeContext<'unit> {
             #[cfg(test)]
             contradictions: Default::default(),
             functions_by_declaration: Default::default(),
+            identities: Default::default(),
             nominals_by_declaration: Default::default(),
             signatures: Default::default(),
         }

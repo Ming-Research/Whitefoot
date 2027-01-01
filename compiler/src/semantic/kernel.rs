@@ -6,7 +6,10 @@
 
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "only the compiler's tests read the certificates' formation with no state and the parts of a rejection it compares; the verdict reads the rest")
+    expect(
+        dead_code,
+        reason = "only the compiler's tests read the certificates' formation with no state and the parts of a rejection it compares; the verdict reads the rest"
+    )
 )]
 pub(crate) mod certificate;
 pub(crate) mod derive;

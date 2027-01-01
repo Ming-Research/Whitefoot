@@ -205,9 +205,7 @@ impl TargetLayout {
     pub(crate) fn stack_probe_attributes(self, darwin_helper: bool) -> &'static str {
         match self.stack_probe() {
             "__chkstk_darwin" if darwin_helper => "\"probe-stack\"=\"__chkstk_darwin\"",
-            "__chkstk_darwin" => {
-                "\"probe-stack\"=\"inline-asm\" \"stack-probe-size\"=\"4096\""
-            }
+            "__chkstk_darwin" => "\"probe-stack\"=\"inline-asm\" \"stack-probe-size\"=\"4096\"",
             "___chkstk_ms" => "\"probe-stack\"=\"___chkstk_ms\"",
             "inline-asm" => "\"probe-stack\"=\"inline-asm\"",
             _ => unreachable!("the closed target records select a known stack probe"),
@@ -1445,8 +1443,7 @@ fn allocation_payload(program: &IrProgram, operation: &IrOperation) -> Option<Ir
         | IrOperation::WindowBlockNew { nominal, .. }
         | IrOperation::WindowGrow { nominal, .. }
         | IrOperation::SharedNew { nominal }
-        | IrOperation::DecisionCellNew { nominal }
-         => *nominal,
+        | IrOperation::DecisionCellNew { nominal } => *nominal,
         _ => return None,
     };
     let payload = match program.nominal(nominal)?.kind() {
@@ -1661,7 +1658,10 @@ fn validate_target_obligation(
             if result_type != IrType::Nominal(*nominal) {
                 return Err(TargetLayoutFailure::InvalidIr);
             }
-            let map = match (operation, program.nominal(*nominal).map(crate::IrNominal::kind)) {
+            let map = match (
+                operation,
+                program.nominal(*nominal).map(crate::IrNominal::kind),
+            ) {
                 (IrOperation::MapNew { .. }, _) => *nominal,
                 (
                     _,
@@ -2123,10 +2123,8 @@ impl<'types> LayoutComputer<'types> {
                 .iter()
                 .map(|&ty| self.layout(ty))
                 .collect::<Result<Vec<_>, _>>()?;
-            let (view, offsets) = self.aggregate_offsets(
-                field_layouts.iter().copied(),
-                TargetObject::Representation,
-            )?;
+            let (view, offsets) = self
+                .aggregate_offsets(field_layouts.iter().copied(), TargetObject::Representation)?;
             // A zero-size field has no representation bytes to overwrite.
             // Every occupied field bounds the common padding prefix, even
             // when another variant is fieldless or starts its payload later.
@@ -2341,7 +2339,8 @@ impl<'types> LayoutComputer<'types> {
                                     u64::try_from(variants.len())
                                         .map_err(|_| TargetLayoutFailure::InvalidIr)?,
                                     true,
-                                )? % 8 == 0
+                                )? % 8
+                                    == 0
                         } else {
                             false
                         }
@@ -2542,12 +2541,28 @@ mod stack_probe_tests {
     #[test]
     fn the_runtime_c_probe_arguments_follow_the_method_generated_code_uses() {
         for (triple, helper, arguments) in [
-            ("x86_64-unknown-linux-gnu", false, &["-fstack-clash-protection"][..]),
-            ("aarch64-unknown-linux-gnu", true, &["-fstack-clash-protection"][..]),
+            (
+                "x86_64-unknown-linux-gnu",
+                false,
+                &["-fstack-clash-protection"][..],
+            ),
+            (
+                "aarch64-unknown-linux-gnu",
+                true,
+                &["-fstack-clash-protection"][..],
+            ),
             ("aarch64-apple-darwin", true, &["-fstack-check"][..]),
             ("x86_64-apple-darwin", true, &["-fstack-check"][..]),
-            ("aarch64-apple-darwin", false, &["-Xclang", "-fstack-clash-protection"][..]),
-            ("x86_64-apple-darwin", false, &["-Xclang", "-fstack-clash-protection"][..]),
+            (
+                "aarch64-apple-darwin",
+                false,
+                &["-Xclang", "-fstack-clash-protection"][..],
+            ),
+            (
+                "x86_64-apple-darwin",
+                false,
+                &["-Xclang", "-fstack-clash-protection"][..],
+            ),
             ("x86_64-w64-windows-gnu", false, &[][..]),
         ] {
             let target = TargetLayout::for_triple(triple).expect("supported target");
@@ -2562,13 +2577,20 @@ mod stack_probe_tests {
     #[test]
     fn non_darwin_attributes_do_not_depend_on_the_darwin_helper() {
         for (triple, attributes) in [
-            ("aarch64-unknown-linux-gnu", "\"probe-stack\"=\"inline-asm\""),
+            (
+                "aarch64-unknown-linux-gnu",
+                "\"probe-stack\"=\"inline-asm\"",
+            ),
             ("x86_64-unknown-linux-gnu", "\"probe-stack\"=\"inline-asm\""),
             ("x86_64-w64-windows-gnu", "\"probe-stack\"=\"___chkstk_ms\""),
         ] {
             let target = TargetLayout::for_triple(triple).expect("supported non-Darwin target");
             for helper in [false, true] {
-                assert_eq!(target.stack_probe_attributes(helper), attributes, "{triple}");
+                assert_eq!(
+                    target.stack_probe_attributes(helper),
+                    attributes,
+                    "{triple}"
+                );
             }
         }
     }

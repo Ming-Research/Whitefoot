@@ -197,6 +197,14 @@ theorem windows_before {op : String} (laws : StateLaws σ)
       · cases hit
     · cases hit
 
+theorem windows_before_of_cuts {op : String} (laws : StateLaws σ)
+    (rooted : st.formalsRooted = true) (cover : CoversUnder σ st a v)
+    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : WindowCuts row st info v a)
+    (table : σ.rowOp info.callee = some op) :
+    ∀ t ∈ (tableCall st info op).targets, ∀ p q, t.place v (evalAll σ v st) = some (p, q) →
+      (contentValue (evalAll σ v st) t.before).bind (·.at? q) = ownedAt a.store p :=
+  windows_before laws rooted cover before (fun _ _ _ _ _ x => x.agrees) cuts table
+
 theorem stored_formals (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (args : ReturnArgs σ st info v params) (returned : CallReturned σ st info v a b params result)

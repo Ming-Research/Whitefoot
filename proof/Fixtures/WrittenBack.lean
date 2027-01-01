@@ -37,6 +37,10 @@ def written (x : Both) (j : Nat := 0) (row : Option EffRow := none) : Option Row
 def slot (i : String) (k : Nat) : RPlace T × CodePath :=
   (via "r" [.index "Ring<u64>" (.at k)], par "r" [.index i])
 
+/-- Copying the old element also reads the binding that selects it [EFF-5]. -/
+private def copyAtI (element : CodePath) : CallArg :=
+  .byValue false (some element) [own "i"] "zero"
+
 /-- `keep(old: u64) -> u64`. -/
 def keep : Body T :=
   { params := [("old", "u64", .own)], results := ["u64"],
@@ -65,7 +69,7 @@ def updated : Both where
   prog := [
     fn 0 (bnd [] []) [step 1, (callTo 1 [.ref [own "w"], litArg "one", litArg "zero"], [2], []), step 3, done],
     fn 1 (bnd [refP "r" "Ring<u64>", valP "i" "u64", valP "j" "u64"] [ent .writes "r" [.index "i"]])
-      [(callTo 2 [copyArg (slot "i" 100).2] 1, [1], [wr (slot "i" 100).2]), step 2, done],
+      [(callTo 2 [copyAtI (slot "i" 100).2] 1, [1], [wr (slot "i" 100).2]), step 2, done],
     keepFn]
   nodes := [[0, 1, 2, 3], [0, 1, 2], [0]]
 
@@ -144,7 +148,7 @@ def cursorUpdated : Both where
     let element := par "t" [.below 2 "cur", .index "i"]
     [ fn 0 (bnd [] []) [step 1, (callTo 1 [.ref [own "w"], litArg], [2], []), step 3, done],
       fn 1 (bnd [refP "t" "RingPair", valP "i" "u64"] [ent .writes "t" []]) [
-        step 1, step 2, (.other, [3, 6], []), (callTo 2 [copyArg element] 1, [4], [wr element]), step 5, step 2,
+        step 1, step 2, (.other, [3, 6], []), (callTo 2 [copyAtI element] 1, [4], [wr element]), step 5, step 2,
         step 7, done],
       keepFn ]
   nodes := [[0, 1, 2, 3], [0, 1, 2, 3, 4, 5, 6, 7], [0]]

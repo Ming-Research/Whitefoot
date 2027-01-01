@@ -84,14 +84,20 @@ fn the_same_write_without_a_certificate_is_granted_where_the_inverse_is_known() 
             let SemanticOutcome::Complete(program) = outcome else {
                 panic!("the uncertified scatter must check: {outcome:?}");
             };
-            let table = program.data.permission.named("scatter").expect("scatter's permissions");
+            let table = program
+                .data
+                .permission
+                .named("scatter")
+                .expect("scatter's permissions");
             table.loops[0].verdict.is_granted()
         })
     };
     let source = scatter(PLAIN, "");
     assert!(granted(&source));
     let inverse = "  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n";
-    let unknown = String::from_utf8(source).expect("scatter source is UTF-8").replace(inverse, "");
+    let unknown = String::from_utf8(source)
+        .expect("scatter source is UTF-8")
+        .replace(inverse, "");
     assert!(!unknown.contains("inv("));
     assert!(!granted(unknown.as_bytes()));
 }
@@ -148,7 +154,10 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     let found = super::undischarged(source);
     assert!(found.clause.starts_with("forall inv("), "{found:?}");
-    assert_eq!(found.atom, "forall inv(q in 0_u64..k): pos.inner[order.inner[q]] == q");
+    assert_eq!(
+        found.atom,
+        "forall inv(q in 0_u64..k): pos.inner[order.inner[q]] == q"
+    );
 }
 
 #[test]
@@ -187,7 +196,10 @@ fn main() -> status: std::process::ExitStatus pure {{
         );
     });
     let found = super::undischarged(&program("7_u64"));
-    assert!(found.clause.starts_with("requires forall zero("), "{found:?}");
+    assert!(
+        found.clause.starts_with("requires forall zero("),
+        "{found:?}"
+    );
     assert_eq!(found.site, "first(cells: &cells.inner[0_u64..8_u64])");
 }
 
@@ -217,7 +229,10 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
     let found = super::undischarged(source);
-    assert!(found.clause.starts_with("requires forall seven("), "{found:?}");
+    assert!(
+        found.clause.starts_with("requires forall seven("),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -669,11 +684,16 @@ fn main() -> status: std::process::ExitStatus pure {{
 /// The first atom not derived of the relation instance a rejection of
 /// `source` names, or `None` when the program is accepted.
 fn undischarged(source: &[u8]) -> Option<String> {
-    if with_semantics(source, |outcome| matches!(outcome, SemanticOutcome::Complete(_))) {
+    if with_semantics(source, |outcome| {
+        matches!(outcome, SemanticOutcome::Complete(_))
+    }) {
         return None;
     }
     let found = super::undischarged(source);
-    assert!(found.clause.starts_with("requires forall zero("), "{found:?}");
+    assert!(
+        found.clause.starts_with("requires forall zero("),
+        "{found:?}"
+    );
     Some(found.atom)
 }
 
@@ -689,7 +709,11 @@ fn over_instances(source: &[u8]) {
         else {
             panic!("expected an undischarged goal, got {issue:?}");
         };
-        assert_eq!(*disposition, crate::DerivedDisposition::OverInstances, "{issue:?}");
+        assert_eq!(
+            *disposition,
+            crate::DerivedDisposition::OverInstances,
+            "{issue:?}"
+        );
     });
 }
 
@@ -791,9 +815,15 @@ fn main() -> status: std::process::ExitStatus pure {{
 fn an_unproved_postcondition_names_the_exit_that_owes_it() {
     for (early, site) in [(false, "return "), (true, "let ")] {
         let found = super::undischarged(&unproved_postcondition(early));
-        assert!(found.clause.starts_with("ensures forall cleared("), "{found:?}");
+        assert!(
+            found.clause.starts_with("ensures forall cleared("),
+            "{found:?}"
+        );
         assert!(found.site.starts_with(site), "{found:?}");
-        assert_eq!(found.atom, "forall cleared(k in 0_u64..out^.len): out^[k] == 0_u64");
+        assert_eq!(
+            found.atom,
+            "forall cleared(k in 0_u64..out^.len): out^[k] == 0_u64"
+        );
     }
 }
 
@@ -1088,12 +1118,21 @@ fn main() -> status: std::process::ExitStatus pure {{
     ] {
         let source = source(ty, value, "==");
         let found = super::undischarged(source.as_bytes());
-        assert!(found.clause.starts_with("requires forall same("), "{ty}: {found:?}");
-        assert!(found.site.starts_with("require_same::<T>("), "{ty}: {found:?}");
+        assert!(
+            found.clause.starts_with("requires forall same("),
+            "{ty}: {found:?}"
+        );
+        assert!(
+            found.site.starts_with("require_same::<T>("),
+            "{ty}: {found:?}"
+        );
     }
     // A copy struct's elements differ as its integer parts do.
     let found = super::undischarged(source("Block", "Block(entry_slot: 7_u64)", "!=").as_bytes());
-    assert!(found.clause.starts_with("requires forall same("), "{found:?}");
+    assert!(
+        found.clause.starts_with("requires forall same("),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -1574,7 +1613,10 @@ fn main() -> status: std::process::ExitStatus pure {{
 /// Asserts that `source` is refused because `small` is not proved.
 fn small_is_undischarged(source: &[u8]) {
     let found = super::undischarged(source);
-    assert!(found.clause.starts_with("requires forall small("), "{found:?}");
+    assert!(
+        found.clause.starts_with("requires forall small("),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -1978,7 +2020,10 @@ fn reference_match_payload_writes_reach_the_container() {
     ] {
         if rejected {
             let found = super::undischarged(source);
-            assert!(found.clause.starts_with("requires forall zero("), "{found:?}");
+            assert!(
+                found.clause.starts_with("requires forall zero("),
+                "{found:?}"
+            );
             assert!(found.site.starts_with("need("), "{found:?}");
         } else {
             super::assert_accepts(source);
@@ -2323,7 +2368,10 @@ fn a_requirement_ten_loops_deep_is_judged_by_its_value() {
         "fn need(value: u64) -> result: u64 pure contract {{\n  requires value > 0_u64;\n}} {{\n  return value;\n}}\n\n{source}"
     );
     let found = super::undischarged(source.as_bytes());
-    assert_eq!((found.site.as_str(), found.atom.as_str()), ("need(value: x)", "0_u64 < x"));
+    assert_eq!(
+        (found.site.as_str(), found.atom.as_str()),
+        ("need(value: x)", "0_u64 < x")
+    );
     assert_eq!(found.disposition, crate::DerivedDisposition::Refuted);
 }
 
@@ -2399,10 +2447,7 @@ fn the_first_function_s_unproved_goal_precedes_another_functions() {
             assert_eq!(issue.rule(), SemanticRule::Op4, "{issue:?}");
             let crate::SemanticLocation::SourceNode(_, coordinate) = issue.location();
             let start = usize::try_from(coordinate.start().value()).unwrap();
-            assert!(
-                source.as_bytes()[start..].starts_with(b"[x]"),
-                "{issue:?}"
-            );
+            assert!(source.as_bytes()[start..].starts_with(b"[x]"), "{issue:?}");
         });
     }
 }
@@ -2430,10 +2475,7 @@ fn probe() -> result: u8 pure {{
 fn an_excluded_variant_discharges_every_goal_of_its_arm() {
     // EFF-2 counts the read syntactically, even in the excluded arm; the
     // conversion reads no formal storage and therefore exhibits pure.
-    for (operation, row) in [
-        ("xs^[i]", "reads(xs)"),
-        ("cvt::<u64, f32>(i)", "pure"),
-    ] {
+    for (operation, row) in [("xs^[i]", "reads(xs)"), ("cvt::<u64, f32>(i)", "pure")] {
         let source = field_range_program(&format!(
             "enum Route {{\n  Live();\n  Dead();\n}}\n\nfn probe(xs: &[u64], i: u64) -> result: unit {row} contract {{\n  requires forall zero(k in 0_u64..xs^.len): xs^[k] == 0_u64;\n}} {{\n  let route = Route::Live();\n  match route {{\n    Live() => {{\n    }}\n    Dead() => {{\n      let value = {operation};\n    }}\n  }}\n  return unit;\n}}\n"
         ));
@@ -2529,7 +2571,11 @@ fn aggregate_range_negatives_name_the_site_that_owes_the_clause() {
         let found = super::undischarged(source);
         // An element type without an equality owes its promise at the
         // symbolic instance, before any call.
-        let place = if site.ends_with('(') { crate::RelationPlace::Requirement } else { crate::RelationPlace::Postcondition };
+        let place = if site.ends_with('(') {
+            crate::RelationPlace::Requirement
+        } else {
+            crate::RelationPlace::Postcondition
+        };
         assert_eq!(found.place, place, "{found:?}");
         assert!(found.site.starts_with(site), "{found:?}");
     }

@@ -1,9 +1,9 @@
 module
 
 public import Whitefoot.DescribeProof.EdgeBegins
-public import Whitefoot.DescribeProof.RootTypes.Proved
 public import Whitefoot.DescribeProof.RootsFrom
 public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.DescribeProof.RootTypes.Roots
 
 /-!
 # The roots of the names a statement reads (part L8, #2182)

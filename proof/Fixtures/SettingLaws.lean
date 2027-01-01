@@ -6,8 +6,9 @@ import Whitefoot.WholeCaseSettings
 # Settings of the whole programs that fail a law of `StateLaws`
 
 `WholeCaseSettings.lean` proves the laws the settings of the two whole
-programs meet. Each control here changes one field to a form that looks like
-the right one and shows the law it breaks:
+programs meet, and `SecondCaseLaws.lean` more of the second's. Each
+control here changes one field to a form that looks like the right one and shows
+the law it breaks:
 
 - `same_ty`: `MT.agrees` answers true wherever one of the types does not read;
 - `layout_stable`: a slot that reads how many slots an array has reads a word
@@ -15,7 +16,9 @@ the right one and shows the law it breaks:
 - `projection_slots`: a range's private projection that keeps the array's own
   type has the slots of the array and not those of the elements selected;
 - `referent_plain`: bounds for the type of a reference leave no reference a
-  value of it.
+  value of it;
+- `part_slots` and `measure_present`: an array of runs, and an array longer
+  than a `u64` counts.
 
 The last part is the other side of `ReadsTrace`: a reference an entry receives
 is valid in the trace, for its binding is recorded (`bindEvents`).
@@ -77,6 +80,51 @@ theorem bounded_not_lawful : ¬ StateLaws bounded := by
   intro laws
   have e := (laws.referent_plain (.ref (.one (.int 8 false))) (MT.owned (.int 8 false)) rfl).1
   cases e
+
+/-! ## Arrays of runs, and arrays longer than a `u64` counts
+
+`arrayOf?` reads neither. Each setting here reads one of them. -/
+
+/-- An array whose element type is the sequence a range refers to. -/
+def ofRuns : MT := .owned (arrayTy (.run false (.int 8 false)) 1)
+
+/-- The second program's setting with the elements of every array. -/
+def nested : StateSetting :=
+  { secondCaseStateSetting with
+    element := fun t => match t with
+      | .owned (.named (.prelude "Array") [e] [.lit _] _) => some (MT.owned e)
+      | t => secondCaseStateSetting.element t }
+
+/-- Its elements would be their own slot sequence. -/
+theorem nested_not_lawful : ¬ StateLaws nested := by
+  intro laws
+  exact laws.part_slots ofRuns (.owned (.run false (.int 8 false))) (.inr (.inr rfl)) rfl rfl
+
+#guard (arrayOf? ofRuns).isNone && (secondCaseStateSetting.element ofRuns).isNone
+#guard arrayOf? oneByte == some (.int 8 false, 1)
+
+/-- One more element than a `u64` counts. -/
+def tooMany : Nat := 18446744073709551616
+
+/-- The second program's setting with a measure `len` of `n` for every value. -/
+def long (n : Nat) : StateSetting :=
+  { secondCaseStateSetting with
+    hasMeasure := fun _ m => m == "len"
+    measure := fun _ m _ => if m == "len" then some (Int.ofNat n) else none }
+
+/-- The laws would make the length a `u64`. -/
+theorem length_fits (n : Nat) (laws : StateLaws (long n)) :
+    inTypeRange (long n) (.owned (.int 64 false (Int.ofNat n))) ((long n).int 64 false) = true := by
+  obtain ⟨z, found, fits⟩ := laws.measure_present (.owned .unit) "len" .unit rfl rfl
+  have eq : some (Int.ofNat n) = some z := found
+  rw [← Option.some.inj eq] at fits
+  exact fits
+
+theorem long_not_lawful : ¬ StateLaws (long tooMany) := fun laws =>
+  absurd (length_fits tooMany laws) (by decide +kernel)
+
+#guard (arrayOf? (.owned (arrayTy (.int 8 false) tooMany))).isNone
+#guard (arrayOf? (.owned (arrayTy (.int 8 false) (tooMany - 1)))).isSome
 
 /-! ## The references an entry receives -/
 

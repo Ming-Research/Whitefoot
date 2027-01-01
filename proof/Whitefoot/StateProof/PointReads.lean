@@ -113,7 +113,10 @@ structure SelFacts (st : State σ) (v : SValuation) (f : RelFrame σ.toRelSettin
   shape : (∃ q ks, h = .ref q ks) ∨ ∃ b es ks, h = .range b es ks
   range : ∀ b es ks, h = .range b es ks → (σ.element target).isSome = true ∧
     inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
-  leg : ∀ a, reqs R x a = [] ∨ ∃ W, captureContents (S a) h = some W ∧
+  source : st.readsTarget ver = true → ∃ T, SelectedSource σ st v T ver h target
+  leg : ∀ a, reqs R x a = [] ∨
+    ((∃ b es ks, h = .range b es ks) ∧ ∀ u ∈ reqs R x a, ∃ b, u.term = .measure (.deref b) "len") ∨
+    ∃ W, captureContents (S a) h = some W ∧
     (∀ n, (⟨n, x, a⟩ : ReadInput).content σ f = some (.owned W)) ∧
     (∀ q ks, h = .ref q ks → typedHeld σ (.owned W) target = true) ∧
     (st.readsTarget ver = true → SelectedSource σ st v (S a) ver h target)
@@ -123,14 +126,15 @@ structure SelFacts (st : State σ) (v : SValuation) (f : RelFrame σ.toRelSettin
 def legStore (a : ArrivalAt σ) (b : Bool) : Store := if b then a.entry else a.store
 
 theorem selFacts_of {st : State σ} {a : ArrivalAt σ} {v : SValuation} {us : List ReadUse}
-    {rs : List (RootEntry σ.toRelSetting)} (hsrc : FrameSources σ st v (overRoots a rs) us) {x r ver : String} {h : Held} {ty : σ.Ty}
-    (N : NameFacts st v (overRoots a rs) x r ver h ty) :
+    {rs : List (RootEntry σ.toRelSetting)} (hsrc : CountedSources σ st v (overRoots a rs) us) {x r ver : String}
+    {h : Held} {ty : σ.Ty} (N : NameFacts st v (overRoots a rs) x r ver h ty) :
     (∀ b, reqs us x b = []) ∨ ∃ target, σ.referent ty = some target ∧
       SelFacts st v (overRoots a rs) (legStore a) us x ver h target := by
   obtain ⟨e, he, rfl, rfl⟩ := N.entry
   have hstore : ∀ b, (if b = true then (overRoots a rs).entry else (overRoots a rs).now) = legStore a b :=
     fun b => by cases b <;> rfl
-  have hall : ∀ b, ∀ u ∈ reqs us x b, u.root = x ∧ u.selection = some b ∧ u.available σ (overRoots a rs) ∧
+  have hall : ∀ b, ∀ u ∈ reqs us x b, u.root = x ∧ u.selection = some b ∧
+      (u.available σ (overRoots a rs) ∨ u.Counted σ (overRoots a rs)) ∧
       ∀ atEntry, u.selection = some atEntry → ∀ r ver,
         st.names.lookup u.root = some r → st.rootVer r = some ver → st.readsTarget ver = true →
         ∃ e ty, (overRoots a rs).lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
@@ -142,48 +146,76 @@ theorem selFacts_of {st : State σ} {a : ArrivalAt σ} {v : SValuation} {us : Li
   · refine Or.inr ?_
     obtain ⟨b, hne⟩ := hex
     obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil _ hne
-    obtain ⟨hr, hs, hav, _⟩ := hall b u hu
-    obtain ⟨e1, ty, w, he1, _, hty, _, hmatch, _⟩ := available_selection hs hav
-    rw [hr, he] at he1
-    cases he1
-    refine ⟨ty, hty, ?_, ?_, ?_, ⟨b, hne⟩⟩
-    · cases hh : e.held with
-      | owned _ => rw [hh] at hmatch; exact hmatch.elim
-      | ref q ks => exact Or.inl ⟨q, ks, rfl⟩
-      | range b' es ks => exact Or.inr ⟨b', es, ks, rfl⟩
-    · intro b' es ks hb
-      rw [hb] at hmatch
-      exact ⟨hmatch.2.2.2.1, hmatch.2.2.2.2⟩
-    · intro a'
-      by_cases hne' : reqs us x a' = []
-      · exact Or.inl hne'
-      · refine Or.inr ?_
-        obtain ⟨u', hu'⟩ := List.exists_mem_of_ne_nil _ hne'
-        obtain ⟨hr', hs', hav', hsel'⟩ := hall a' u' hu'
-        obtain ⟨e', ty', w', he', hv', hty', hw', hmatch', _⟩ := available_selection hs' hav'
-        rw [hr', he] at he'
-        cases he'
-        rw [hty] at hty'
-        cases hty'
-        refine ⟨w', ?_, ?_, ?_, ?_⟩
-        · rw [← hstore a']
-          exact hw'
-        · intro n
-          unfold ReadInput.content
-          dsimp only
-          rw [he]
-          simp only [Option.bind_eq_bind, Option.bind_some, hv', hty, hw', guard]
-          rfl
-        · intro q ks hq
-          rw [hq] at hmatch'
-          exact hmatch'
-        · intro hread
-          obtain ⟨e2, ty2, h1, h2, h3⟩ := hsel' a' hs' r ver (by rw [hr']; exact N.root) N.version hread
-          rw [hr', he] at h1
-          cases h1
-          rw [hty] at h2
-          cases h2
-          exact h3
+    obtain ⟨hr, hs, src, _⟩ := hall b u hu
+    have picked : ∃ ty, σ.referent e.ty = some ty ∧
+        ((∃ q ks, e.held = .ref q ks) ∨ ∃ b es ks, e.held = .range b es ks) ∧
+        ∀ b es ks, e.held = .range b es ks → (σ.element ty).isSome = true ∧
+          inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true := by
+      rcases src with hav | ⟨⟨_, e1, ty, b', es, ks, _, _, he1, hty, _, el, held, _, fits⟩, _⟩
+      · obtain ⟨e1, ty, w, he1, _, hty, _, hmatch, _⟩ := available_selection hs hav
+        rw [hr, he] at he1
+        cases he1
+        refine ⟨ty, hty, ?_, ?_⟩
+        · cases hh : e.held with
+          | owned _ => rw [hh] at hmatch; exact hmatch.elim
+          | ref q ks => exact Or.inl ⟨q, ks, rfl⟩
+          | range b' es ks => exact Or.inr ⟨b', es, ks, rfl⟩
+        · intro b' es ks hb
+          rw [hb] at hmatch
+          exact ⟨hmatch.2.2.2.1, hmatch.2.2.2.2⟩
+      · rw [hr, he] at he1
+        cases he1
+        refine ⟨ty, hty, Or.inr ⟨b', es, ks, held⟩, ?_⟩
+        intro b1 es1 ks1 hb
+        cases held.symm.trans hb
+        exact ⟨el, fits⟩
+    obtain ⟨ty, hty, shape, range⟩ := picked
+    have source : ∀ a', ∀ u' ∈ reqs us x a', st.readsTarget ver = true →
+        SelectedSource σ st v (legStore a a') ver e.held ty := by
+      intro a' u' hu' hread
+      obtain ⟨hr', hs', _, hsel'⟩ := hall a' u' hu'
+      obtain ⟨e2, ty2, h1, h2, h3⟩ := hsel' a' hs' r ver (by rw [hr']; exact N.root) N.version hread
+      rw [hr', he] at h1
+      cases h1
+      rw [hty] at h2
+      cases h2
+      exact h3
+    refine ⟨ty, hty, shape, range, fun hread => ⟨_, source b u hu hread⟩, ?_, ⟨b, hne⟩⟩
+    intro a'
+    by_cases hne' : reqs us x a' = []
+    · exact Or.inl hne'
+    refine Or.inr ?_
+    by_cases physical : ∃ u ∈ reqs us x a', u.available σ (overRoots a rs)
+    · right
+      obtain ⟨u', hu', hav'⟩ := physical
+      obtain ⟨hr', hs', _⟩ := hall a' u' hu'
+      obtain ⟨e', ty', w', he', hv', hty', hw', hmatch', _⟩ := available_selection hs' hav'
+      rw [hr', he] at he'
+      cases he'
+      rw [hty] at hty'
+      cases hty'
+      refine ⟨w', ?_, ?_, ?_, source a' u' hu'⟩
+      · rw [← hstore a']
+        exact hw'
+      · intro n
+        unfold ReadInput.content
+        dsimp only
+        rw [he]
+        simp only [Option.bind_eq_bind, Option.bind_some, hv', hty, hw', guard]
+        rfl
+      · intro q ks hq
+        rw [hq] at hmatch'
+        exact hmatch'
+    · left
+      have counts : ∀ u ∈ reqs us x a', u.CountAvailable σ (overRoots a rs) := fun u hu =>
+        ((hall a' u hu).2.2.1.resolve_left fun hit => physical ⟨u, hu, hit⟩).1
+      obtain ⟨z, hz⟩ := List.exists_mem_of_ne_nil _ hne'
+      obtain ⟨_, e', _, b', es, ks, _, _, found, _, _, _, held, _⟩ := counts z hz
+      rw [(hall a' z hz).1, he] at found
+      cases found
+      refine ⟨⟨b', es, ks, held⟩, fun z hz => ?_⟩
+      obtain ⟨_, _, _, _, _, _, _, direct, _⟩ := counts z hz
+      exact Term.measure_of_directLength direct
   · refine Or.inl fun b => ?_
     cases hq : reqs us x b with
     | nil => rfl
@@ -279,12 +311,15 @@ theorem point_leg (C : AroundPoint st s v a)
     (hcn : contentIn (evalAll σ v s) ref = some h) (hrt : (s.tyOf ref).bind σ.referent = some target)
     {m : ReadMap} (hreq : m.requests = some R) {tg : RefTarget} (hs : st.singleTarget ver = some tg) {tv : String}
     (hr0 : st.rootVer tg.root = some tv) {b : Bool} {lv name : String}
-    (hlv : if b = true then lv = entryVerName tg.root ∧ st.isVer lv = true ∧ st.tyOf lv = st.tyOf tv else lv = tv) :
+    (hlv : if b = true then lv = entryVerName tg.root ∧ st.isVer lv = true ∧ st.tyOf lv = st.tyOf tv else lv = tv)
+    (kind : tg.capture.isRun = true ↔ ∃ b es ks, h = .range b es ks) :
     LegOk t s v f a.entry m x ref tg target b true lv name h (readW (legStore a) h b) (fun W' => b = false ∧ P W') := by
+  intro physical
   by_cases hasked : reqs R x b = []
   · exact Or.inl (by rw [requested_eq hreq, hasked])
-  rcases F.leg b with h0 | ⟨W, hW, hin, htyped, hsel⟩
+  rcases F.leg b with h0 | ⟨run, lengths⟩ | ⟨W, hW, hin, htyped, hsel⟩
   · exact absurd h0 hasked
+  · exact False.elim (physical ⟨kind.mpr run, _, requested_eq hreq x b, lengths⟩)
   · right
     have hWW : readW (legStore a) h b = W := by
       unfold readW
@@ -460,14 +495,11 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
       tg ∈ st.targetsOf st.nodes.length ver ∧ tg.selected v (evalAll σ v st) = true ∧
       targetAt σ st v T tg h target = true := by
     intro hread
-    obtain ⟨b, hb⟩ := F.some
-    rcases F.leg b with h0 | ⟨_, _, _, _, hsel⟩
-    · exact absurd h0 hb
-    · obtain ⟨tg, h1, h2⟩ := hsel hread
-      have h3 : tg ∈ (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v (evalAll σ v st)) := by
-        rw [h1]
-        exact List.mem_singleton.2 rfl
-      exact ⟨legStore a b, tg, h1, (List.mem_filter.1 h3).1, (List.mem_filter.1 h3).2, h2⟩
+    obtain ⟨T, tg, h1, h2⟩ := F.source hread
+    have h3 : tg ∈ (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v (evalAll σ v st)) := by
+      rw [h1]
+      exact List.mem_singleton.2 rfl
+    exact ⟨T, tg, h1, (List.mem_filter.1 h3).1, (List.mem_filter.1 h3).2, h2⟩
   have hsingle : t.singleTarget ref = st.singleTarget ver := by
     unfold State.singleTarget
     rw [htargets]
@@ -501,12 +533,12 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
       (entry := (ev tg'.root).map fun e => (e, versionReadName e tg'.path)) (name := versionReadName tv tg'.path)
       (activation := true) hr1 ht
       (fun t' _ => readKey_free t' tv tg'.path) (fun t' _ e _ => readKey_free t' e.1 tg'.path) hg hown
-      (point_leg C hroots F O hst href hcn hrs hreq hs1 hr0 (b := false) (lv := tv) (by rw [ite_eq_right Bool.false_ne_true]))
+      (point_leg C hroots F O hst href hcn hrs hreq hs1 hr0 (b := false) (lv := tv) (by rw [ite_eq_right Bool.false_ne_true]) hkind)
       (fun e he => by
         obtain ⟨lv, hlv, rfl⟩ := Option.map_eq_some_iff.1 he
         obtain ⟨q1, q2, q3⟩ := hev _ _ hlv
         exact point_leg C hroots F O hst href hcn hrs hreq hs1 hr0 (b := true) (lv := lv)
-          (by rw [ite_eq_left rfl]; exact ⟨q1, q2, q3 _ hr0⟩))
+          (by rw [ite_eq_left rfl]; exact ⟨q1, q2, q3 _ hr0⟩) hkind)
       ((C.selected hmem).trans hselv) hcap (Or.inl href) hkind (fun b es ks he => (F.range b es ks he).2)
     exact ⟨h1, tg'.capture.isRun, hkind, legHolds_requests hmg.requests h2,
       legHolds_requests hmg.requests h3, h4⟩
@@ -523,9 +555,10 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
       rw [hal, Bool.or_true]
     obtain ⟨h1, range, h2, h3, h4, h5⟩ := mapAlternatives_value hl C.wf' (W := readW (legStore a) h)
       (P := fun b W' => b = false ∧ P W') ht hg hown
-      (fun b => by
-        rcases F.leg b with h0 | ⟨W, hW, hin, htyped, hsel⟩
+      (fun b physical => by
+        rcases F.leg b with h0 | ⟨run, lengths⟩ | ⟨W, hW, hin, htyped, hsel⟩
         · exact Or.inl (by rw [requested_eq hreq, h0])
+        · exact False.elim (physical ⟨run, _, requested_eq hreq x b, lengths⟩)
         · have hWW : readW (legStore a) h b = W := by
             unfold readW
             rw [hW]

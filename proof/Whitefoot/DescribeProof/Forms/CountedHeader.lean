@@ -39,7 +39,7 @@ def ReadsCounter (x : String) (q : SPos) (st : State σ) : Prop :=
     (st.rootVer (binderName x (q ++ [0]))).isSome = true ∧ (st.rootVer (hiddenName "upper" q)).isSome = true
 
 theorem ReadsCounter.quiet {x : String} {q : SPos} {st next : State σ} (h : ReadsCounter x q st)
-    (quiet : Quiet st next) : ReadsCounter x q next := by
+    (quiet : StateProof.Extend.Quiet st next) : ReadsCounter x q next := by
   unfold ReadsCounter
   rw [quiet.names, quiet.rootVer, quiet.rootVer]
   exact h
@@ -184,10 +184,10 @@ theorem arrivals_choice {sig : EntrySig σ} (entry : sp.entry f = some sig) {a}
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hr
   obtain ⟨hx, same⟩ := List.mem_filter.1 hx
   obtain ⟨⟨e, vs, last, hdr⟩, hc, rfl⟩ := List.mem_map.1 hx
-  obtain ⟨e', he', shape⟩ := List.mem_map.1 hc
-  have edge := Formed.chainOf_edge f (sp.localInvariant f) e'
-  rw [shape] at edge
-  have edge : e = e' := edge
+  obtain ⟨walk, hw, shape⟩ := List.mem_map.1 hc
+  obtain ⟨e', he', rfl⟩ := List.mem_map.1 hw
+  have edge : e = e' := (congrArg Prod.fst shape).symm.trans
+    (Formed.chainOf_edge f (sp.localInvariant f) e')
   subst edge
   refine ⟨e, he', (eq_of_beq same).symm, ?_⟩
   show (Arrive.withHeader _ _ _ _).choice = _
@@ -402,7 +402,7 @@ theorem Here.loop_tests (h : Here R src m prior s f strand fn s0 st0 inputs)
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   obtain ⟨pi, is, read⟩ := h.loop_read kind
-  have row := h.atRow premises.static expressions writes read
+  have row := h.atRow (h.after_start (by omega)) premises.static expressions writes read
   obtain ⟨_, _, _, x, _, _, one⟩ := counted_shape (stmt_derived premises.reads h.mem h.stands) kind
   obtain ⟨⟨binder, upper⟩, atx, atu⟩ := h.header_named premises two kind one
   obtain ⟨vx, atx⟩ := Option.isSome_iff_exists.1 atx

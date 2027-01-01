@@ -157,9 +157,12 @@ included, comes from the same evidence and the description of its source. -/
 example {w : Witness R} {permits : HostPermits} {m0 : Machine SourcePt} {before : List (Machine SourcePt)}
     (h : LandsAt w permits src env start received m) (covered : StepStaysCovered)
     (expressions : ExpressionsTake R src env start m0 before)
+    (entered : LibraryEntered R src env start m0 before)
     (so : DescribedSoFar (R := R) src env start received m (m0 :: before)) :
     ObjectPrefix.ObjectStep R src env m m0 before ∧ EdgeLeaves m0 m :=
-  ⟨ObjectStates.objectStep h covered expressions so, edge_leaves h so.execution⟩
+  ⟨ObjectStates.objectStep h covered entered expressions so, edge_leaves h so.execution⟩
+
+#print axioms Kernel.DescribeProof.ObjectStates.suppliedBirthsMeet
 
 /-- What a row passes the function it enters, from the steps that led to its machine
 and its own row's execution. -/
@@ -175,6 +178,9 @@ example {C P Ty : Type} [Code C P] [DecidableEq Ty] {Q : Realized C P Ty} {a b :
     (others : ∀ u from', Reaches Q.code Q.env (Machine.start Q.code) u → stepAt Q.code Q.env u from' = some b →
       Q.Landed u ∧ Q.run.Reached u) : Q.Landed b ∧ Q.run.EntryNodes b :=
   ⟨Realized.Landed.step reached runs edge step others, edge.entries⟩
+
+#print axioms Kernel.DescribeProof.ObjectStates.supplied_requirements
+#print axioms Kernel.objectStatesKept_of_parts
 
 end Arrivals
 
@@ -258,8 +264,8 @@ private theorem accepts : sourceRejections listedParams overlapCaseSource firstC
 
 private theorem once : firstCaseTyping.SettlesAsRows listedParams overlapCaseSource := by
   intro pt k b h
-  have h : none = some b := h
-  cases h
+  have h : some false = some b := h
+  exact Option.some.inj h
 
 theorem rows (env : Env) : SourceRows subject env :=
   .of_calls (ty := firstCaseTyping) calls accepts formed (listed_texts _) once

@@ -26,8 +26,10 @@ use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
 use crate::semantic::kernel::state::sides::Through;
 use crate::semantic::kernel::state::values::{Condition, Node, Step, TargetPart, ValueId};
 use crate::semantic::kernel::state::{Point, State, truth_tag};
-use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedNominalKind, CheckedStatement, CheckedType};
 use crate::semantic::kernel::tallies::{Counting, Tally};
+use crate::semantic::model::{
+    BindingId, CheckedFunction, CheckedMeasure, CheckedNominalKind, CheckedStatement, CheckedType,
+};
 use crate::semantic::place_graph::Position;
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
@@ -90,7 +92,9 @@ fn parameter(function: &CheckedFunction, name: &str) -> BindingId {
 
 fn let_binding(function: &CheckedFunction, position: usize) -> BindingId {
     match &function.body.as_ref().expect("a body")[position] {
-        CheckedStatement::Let { binding, .. } | CheckedStatement::ValueMatchLet { binding, .. } => *binding,
+        CheckedStatement::Let { binding, .. } | CheckedStatement::ValueMatchLet { binding, .. } => {
+            *binding
+        }
         other => panic!("statement {position} of {} binds: {other:?}", function.name),
     }
 }
@@ -202,7 +206,11 @@ fn at_arms(state: &State<'_>, mut value: ValueId, arms: &[(IrBlockId, usize)]) -
     let taken = |join: IrBlockId| arms.iter().find(|(at, _)| *at == join).map(|(_, arm)| *arm);
     loop {
         value = match state.node(value) {
-            Node::Cond { conditions, then, otherwise } => {
+            Node::Cond {
+                conditions,
+                then,
+                otherwise,
+            } => {
                 let [Condition::Taken { join, arm }] = conditions.as_slice() else {
                     return value;
                 };
@@ -225,7 +233,11 @@ fn at_arms(state: &State<'_>, mut value: ValueId, arms: &[(IrBlockId, usize)]) -
 /// The joins the condition of `value` and the values it selects name.
 fn joins_of(state: &State<'_>, value: ValueId, joins: &mut Vec<IrBlockId>) {
     match state.node(value).clone() {
-        Node::Cond { conditions, then, otherwise } => {
+        Node::Cond {
+            conditions,
+            then,
+            otherwise,
+        } => {
             for condition in conditions {
                 if let Condition::Taken { join, .. } = condition
                     && !joins.contains(&join)
@@ -269,7 +281,11 @@ fn a_write_through_a_joined_reference_writes_the_target_its_arm_names() {
             (at_arms(state, v, &at), at_arms(state, w, &at))
         });
         written.sort_by_key(|(first, _)| *first != y);
-        assert_eq!(written, [(y, t0), (s0, y)], "each arm writes its own target");
+        assert_eq!(
+            written,
+            [(y, t0), (s0, y)],
+            "each arm writes its own target"
+        );
         for arm in [0, 1] {
             let read = at_arms(state, back, &[(join, arm)]);
             assert_eq!(read, y, "r^.count: {:?}", state.node(back));
@@ -287,11 +303,20 @@ fn a_write_through_a_joined_reference_writes_the_target_its_arm_names() {
 fn a_reference_of_nested_joins_reads_its_target_at_the_use() {
     let items = "fn nested(left: Bool, deep: Bool, y: u64, z: u64) -> result: u64 pure {\n  let a = 1_u64;\n  let b = 2_u64;\n  let c = 3_u64;\n  let q = &a;\n  if left {\n    if deep {\n      set q = &b;\n    }\n  } else {\n    set q = &c;\n  }\n  set c = z;\n  let first = q^;\n  set q^ = y;\n  let second = q^;\n  let a1 = a;\n  let b1 = b;\n  let c1 = c;\n  return second;\n}\n";
     with_state_of(items, "nested", |kept, state| {
-        let [first, second, a, b, c] = [6, 8, 9, 10, 11].map(|position| bound(kept, state, position));
-        let (y, z) = (parameter_value(kept, state, "y"), parameter_value(kept, state, "z"));
+        let [first, second, a, b, c] =
+            [6, 8, 9, 10, 11].map(|position| bound(kept, state, position));
+        let (y, z) = (
+            parameter_value(kept, state, "y"),
+            parameter_value(kept, state, "z"),
+        );
         let mut joins = Vec::new();
         joins_of(state, first, &mut joins);
-        assert_eq!(joins.len(), 2, "two joins decide the target: {:?}", state.node(first));
+        assert_eq!(
+            joins.len(),
+            2,
+            "two joins decide the target: {:?}",
+            state.node(first)
+        );
         let mut seen = std::collections::BTreeSet::new();
         let mut reads_z = 0;
         for outer in 0..2 {
@@ -300,9 +325,16 @@ fn a_reference_of_nested_joins_reads_its_target_at_the_use() {
                 let after = [a, b, c].map(|value| at_arms(state, value, &at));
                 let written = after.iter().filter(|value| **value == y).count();
                 assert_eq!(written, 1, "one target is written at {at:?}: {after:?}");
-                let target = after.iter().position(|value| *value == y).expect("a target");
+                let target = after
+                    .iter()
+                    .position(|value| *value == y)
+                    .expect("a target");
                 seen.insert(target);
-                assert_eq!(at_arms(state, second, &at), y, "the write is read back at {at:?}");
+                assert_eq!(
+                    at_arms(state, second, &at),
+                    y,
+                    "the write is read back at {at:?}"
+                );
                 let read = at_arms(state, first, &at);
                 assert_eq!(read == z, target == 2, "c is read as it stands at the read");
                 reads_z += usize::from(read == z);
@@ -319,7 +351,9 @@ fn last_write(form: &IrFunction, holder: IrRootId) -> (Point, crate::ir::IrPlace
     instructions(form)
         .into_iter()
         .filter_map(|(point, instruction)| match instruction {
-            IrAnalysisInstruction::Write { place, .. } if form.analysis.places[place.index()].base == holder => {
+            IrAnalysisInstruction::Write { place, .. }
+                if form.analysis.places[place.index()].base == holder =>
+            {
                 Some((point, *place))
             }
             _ => None,
@@ -331,8 +365,15 @@ fn last_write(form: &IrFunction, holder: IrRootId) -> (Point, crate::ir::IrPlace
 /// The places the last write through the reference `let` at `position` may
 /// name, each as whether its root is the `let` or parameter it is of and its
 /// path.
-fn written_places(kept: &KeptForm, state: &mut State<'_>, position: usize) -> Vec<(IrRootId, Vec<Step>)> {
-    let holder = root(&kept.form, IrRootKey::Holder(let_binding(&kept.function, position)));
+fn written_places(
+    kept: &KeptForm,
+    state: &mut State<'_>,
+    position: usize,
+) -> Vec<(IrRootId, Vec<Step>)> {
+    let holder = root(
+        &kept.form,
+        IrRootKey::Holder(let_binding(&kept.function, position)),
+    );
     let (point, place) = last_write(&kept.form, holder);
     state
         .place_paths(point, place)
@@ -378,7 +419,10 @@ fn loop_headers_settle_on_every_place_their_references_may_name() {
             .next_back()
             .expect("the cursor");
         let (point, place) = last_write(&kept.form, holder);
-        let places = state.place_paths(point, place).expect("resolves").expect("known");
+        let places = state
+            .place_paths(point, place)
+            .expect("resolves")
+            .expect("known");
         let [(_, path)] = places.as_slice() else {
             panic!("one shape: {places:?}");
         };
@@ -386,7 +430,13 @@ fn loop_headers_settle_on_every_place_their_references_may_name() {
             panic!("an element's field: {path:?}");
         };
         assert!(
-            matches!(state.node(*at), Node::Target { part: TargetPart::Offset { .. }, .. }),
+            matches!(
+                state.node(*at),
+                Node::Target {
+                    part: TargetPart::Offset { .. },
+                    ..
+                }
+            ),
             "the subscript is the iteration's: {:?}",
             state.node(*at)
         );
@@ -421,7 +471,10 @@ fn loop_headers_keep_the_offset_after_a_ring_write() {
         );
         let recording = Recording::keeping(&["turn"]);
         with_semantics(source.as_bytes(), |outcome| {
-            assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{operation}: {outcome:?}");
+            assert!(
+                matches!(outcome, SemanticOutcome::Complete(_)),
+                "{operation}: {outcome:?}"
+            );
         });
         let (_, forms) = recording.finish();
         let form = kept(&forms, "turn");
@@ -455,7 +508,10 @@ fn places_that_part_below_one_element_are_one_cover_of_it() {
             })
             .next_back()
             .expect("a write");
-        let places = state.place_paths(point, place).expect("resolves").expect("known");
+        let places = state
+            .place_paths(point, place)
+            .expect("resolves")
+            .expect("known");
         let [(_, path)] = places.as_slice() else {
             panic!("one cover: {places:?}");
         };
@@ -463,7 +519,13 @@ fn places_that_part_below_one_element_are_one_cover_of_it() {
             panic!("unknown steps below an element: {places:?}");
         };
         assert!(
-            matches!(state.node(*at), Node::Target { part: TargetPart::Offset { .. }, .. }),
+            matches!(
+                state.node(*at),
+                Node::Target {
+                    part: TargetPart::Offset { .. },
+                    ..
+                }
+            ),
             "{:?}",
             state.node(*at)
         );
@@ -483,12 +545,29 @@ fn a_cover_below_two_elements_keeps_the_windows_length() {
         let xs = root(&kept.form, storage(parameter(&kept.function, "xs")));
         let at = return_point(&kept.form);
         let length = [Step::Measure(CheckedMeasure::Length)];
-        let after = state.value_at(at, xs, &length).expect("a value").expect("held");
-        let before = state.entry_value(xs, &length).expect("a value").expect("held");
-        assert_eq!(after, before, "xs^.len after the loop: {:?}", state.node(after));
-        let holder = root(&kept.form, IrRootKey::Holder(let_binding(&kept.function, 0)));
+        let after = state
+            .value_at(at, xs, &length)
+            .expect("a value")
+            .expect("held");
+        let before = state
+            .entry_value(xs, &length)
+            .expect("a value")
+            .expect("held");
+        assert_eq!(
+            after,
+            before,
+            "xs^.len after the loop: {:?}",
+            state.node(after)
+        );
+        let holder = root(
+            &kept.form,
+            IrRootKey::Holder(let_binding(&kept.function, 0)),
+        );
         let (point, place) = last_write(&kept.form, holder);
-        let places = state.place_paths(point, place).expect("resolves").expect("known");
+        let places = state
+            .place_paths(point, place)
+            .expect("resolves")
+            .expect("known");
         assert!(
             matches!(places.as_slice(), [(at, path)] if *at == xs && matches!(path.as_slice(), [Step::Index(_), Step::Tail(_)])),
             "one cover below an element: {places:?}"
@@ -504,7 +583,10 @@ fn a_cover_below_two_elements_keeps_the_windows_length() {
 fn an_inner_header_reads_what_enters_it_anew_in_each_round() {
     let items = "fn entered(n: u64, l: &Outer, r: &Outer) -> result: unit writes(l), writes(r) {\n  let p = &l^.a.x;\n  let q = &l^.b;\n  let s = &r^.b;\n  for (i in 0_u64..n) {\n    set p = q;\n    for (j in 0_u64..n) {\n      set p^ = j;\n      set p = &l^.b;\n    }\n    set q = s;\n  }\n  set p^ = 0_u64;\n  return unit;\n}\n";
     with_state_of(items, "entered", |kept, state| {
-        let holder = root(&kept.form, IrRootKey::Holder(let_binding(&kept.function, 0)));
+        let holder = root(
+            &kept.form,
+            IrRootKey::Holder(let_binding(&kept.function, 0)),
+        );
         let l = root(&kept.form, storage(parameter(&kept.function, "l")));
         let r = root(&kept.form, storage(parameter(&kept.function, "r")));
         let (point, place) = instructions(&kept.form)
@@ -518,16 +600,24 @@ fn an_inner_header_reads_what_enters_it_anew_in_each_round() {
                 _ => None,
             })
             .expect("the inner loop's write");
-        let inner = state.place_paths(point, place).expect("resolves").expect("known");
+        let inner = state
+            .place_paths(point, place)
+            .expect("resolves")
+            .expect("known");
         assert_eq!(inner.len(), 2, "one place of each root: {inner:?}");
         for at in [l, r] {
-            assert!(inner.contains(&(at, vec![Step::Field(1)])), "{at:?}: {inner:?}");
+            assert!(
+                inner.contains(&(at, vec![Step::Field(1)])),
+                "{at:?}: {inner:?}"
+            );
         }
         let after = written_places(kept, state, 0);
         assert_eq!(after.len(), 2, "one place of each root: {after:?}");
         assert!(after.contains(&(r, vec![Step::Field(1)])), "{after:?}");
         assert!(
-            after.iter().any(|(at, path)| *at == l && matches!(path.as_slice(), [Step::Tail(_)])),
+            after
+                .iter()
+                .any(|(at, path)| *at == l && matches!(path.as_slice(), [Step::Tail(_)])),
             "{after:?}"
         );
         assert_eq!(state.validate(), Ok(()));
@@ -546,14 +636,21 @@ fn two_references_to_one_page_keep_the_length_each_was_formed_at() {
             .filter_map(|(_, instruction)| match instruction {
                 IrAnalysisInstruction::Read { result, place, .. } => {
                     let place = &kept.form.analysis.places[place.index()];
-                    (place.steps == [IrStep::Referent, IrStep::Measure(CheckedMeasure::Length)]).then_some(*result)
+                    (place.steps == [IrStep::Referent, IrStep::Measure(CheckedMeasure::Length)])
+                        .then_some(*result)
                 }
                 _ => None,
             })
             .collect::<Vec<_>>();
         assert_eq!(lengths.len(), 2, "the two references' lengths are read");
         let [after, before] = [0, 1].map(|read| state.class(lengths[read]).expect("a class"));
-        assert_ne!(after, before, "{:?} and {:?}", state.node(after), state.node(before));
+        assert_ne!(
+            after,
+            before,
+            "{:?} and {:?}",
+            state.node(after),
+            state.node(before)
+        );
     });
 }
 
@@ -563,7 +660,9 @@ fn exchanges(count: usize) -> String {
     let steps = (0..count)
         .map(|step| format!("  let t{step} = q;\n  if n > {step}_u64 {{\n    set q = r;\n    set r = t{step};\n  }}\n"))
         .collect::<String>();
-    format!("fn exchanges(n: u64) -> result: u64 pure {{\n  let a = 1_u64;\n  let b = 2_u64;\n  let q = &a;\n  let r = &b;\n{steps}  set q^ = 5_u64;\n  let read = r^;\n  let kept = a;\n  return kept;\n}}\n")
+    format!(
+        "fn exchanges(n: u64) -> result: u64 pure {{\n  let a = 1_u64;\n  let b = 2_u64;\n  let q = &a;\n  let r = &b;\n{steps}  set q^ = 5_u64;\n  let read = r^;\n  let kept = a;\n  return kept;\n}}\n"
+    )
 }
 
 /// A function whose reference takes one of two fields at each of `count`
@@ -571,7 +670,11 @@ fn exchanges(count: usize) -> String {
 fn descents(count: usize) -> String {
     let types = (1..=count)
         .map(|level| {
-            let below = if level == 1 { "u64".to_owned() } else { format!("T{}", level - 1) };
+            let below = if level == 1 {
+                "u64".to_owned()
+            } else {
+                format!("T{}", level - 1)
+            };
             format!("struct T{level} {{\n  a: {below};\n  b: {below};\n}}\n\n")
         })
         .collect::<String>();
@@ -582,7 +685,9 @@ fn descents(count: usize) -> String {
             format!("  let q{level} = &q{above}^.a;\n  if n > {level}_u64 {{\n    set q{level} = &q{above}^.b;\n  }}\n")
         })
         .collect::<String>();
-    format!("{types}fn descents(root: &T{count}, n: u64) -> result: unit writes(root) {{\n  let q{count} = root;\n{steps}  set q0^ = 5_u64;\n  return unit;\n}}\n")
+    format!(
+        "{types}fn descents(root: &T{count}, n: u64) -> result: unit writes(root) {{\n  let q{count} = root;\n{steps}  set q0^ = 5_u64;\n  return unit;\n}}\n"
+    )
 }
 
 /// A function of `depth` nested loops, the innermost of which passes one
@@ -601,7 +706,9 @@ fn nested_loops(depth: usize) -> String {
         indented.push('\n');
         depth += usize::from(line.ends_with('{'));
     }
-    format!("fn nested_loops(n: u64) -> result: u64 pure {{\n  let a = 1_u64;\n  let b = 2_u64;\n  let c = 3_u64;\n  let p = &a;\n  let q = &b;\n  let s = &c;\n{indented}  set p^ = 5_u64;\n  return a;\n}}\n")
+    format!(
+        "fn nested_loops(n: u64) -> result: u64 pure {{\n  let a = 1_u64;\n  let b = 2_u64;\n  let c = 3_u64;\n  let p = &a;\n  let q = &b;\n  let s = &c;\n{indented}  set p^ = 5_u64;\n  return a;\n}}\n"
+    )
 }
 
 /// The state's values and the places the last write through a reference may
@@ -617,12 +724,15 @@ fn growth(items: &str, name: &str) -> (usize, usize, usize) {
                 state.place_value(point, place).expect("a value");
             }
         }
-        state.value_at(return_point(&kept.form), IrRootId(0), &[]).expect("a value");
+        state
+            .value_at(return_point(&kept.form), IrRootId(0), &[])
+            .expect("a value");
         let (point, place) = instructions(&kept.form)
             .into_iter()
             .filter_map(|(point, instruction)| match instruction {
                 IrAnalysisInstruction::Write { place, .. }
-                    if kept.form.analysis.places[place.index()].steps.first() == Some(&IrStep::Referent) =>
+                    if kept.form.analysis.places[place.index()].steps.first()
+                        == Some(&IrStep::Referent) =>
                 {
                     Some((point, *place))
                 }
@@ -630,7 +740,11 @@ fn growth(items: &str, name: &str) -> (usize, usize, usize) {
             })
             .next_back()
             .expect("a write through a reference");
-        let places = state.place_paths(point, place).expect("resolves").expect("known").len();
+        let places = state
+            .place_paths(point, place)
+            .expect("resolves")
+            .expect("known")
+            .len();
         grown = (state.value_count(), places, state.description_rounds);
     });
     grown
@@ -657,7 +771,12 @@ fn repeated_joins_over_two_places_grow_with_the_joins() {
 fn a_descent_through_joins_grows_with_its_places() {
     let [few, many] = [6, 9].map(|count| growth(&descents(count), "descents"));
     assert_eq!((few.1, many.1), (64, 512), "two places at each level");
-    assert!(many.0 <= 10 * few.0, "values: {} at 6 levels, {} at 9", few.0, many.0);
+    assert!(
+        many.0 <= 10 * few.0,
+        "values: {} at 6 levels, {} at 9",
+        few.0,
+        many.0
+    );
 }
 
 /// A loop that writes through a reference that took one of two fields at each
@@ -669,9 +788,16 @@ fn written_descent(levels: usize) -> String {
         .expect("the types come first");
     let body = rest
         .split_once(&format!("let q{levels} = root;"))
-        .map(|(_, body)| body.replace("  set q0^ = 5_u64;\n", "  for (i in 0_u64..n) {\n    set q0^ = i;\n  }\n"))
+        .map(|(_, body)| {
+            body.replace(
+                "  set q0^ = 5_u64;\n",
+                "  for (i in 0_u64..n) {\n    set q0^ = i;\n  }\n",
+            )
+        })
         .expect("the descent starts at the root");
-    format!("{types}struct Top {{\n  below: T{levels};\n  other: u64;\n}}\n\nfn written_descent(root: &Top, n: u64) -> result: unit writes(root.below) {{\n  let q{levels} = &root^.below;{body}")
+    format!(
+        "{types}struct Top {{\n  below: T{levels};\n  other: u64;\n}}\n\nfn written_descent(root: &Top, n: u64) -> result: unit writes(root.below) {{\n  let q{levels} = &root^.below;{body}"
+    )
 }
 
 /// [STATE-5] finding what a loop writes through a descent formed before it,
@@ -682,21 +808,39 @@ fn the_writes_of_a_loop_through_a_descent_grow_with_its_levels() {
     let mut before = None;
     for levels in [4, 6, 8] {
         let mut work = 0;
-        with_state_of(&written_descent(levels), "written_descent", |kept, state| {
-            let top = root(&kept.form, storage(parameter(&kept.function, "root")));
-            let at = return_point(&kept.form);
-            let counting = Counting::start();
-            let resolved = state.parts_resolved();
-            let other = state.value_at(at, top, &[Step::Field(1)]).expect("a value");
-            work = state.parts_resolved() - resolved + counting.of(Tally::PlacePair) as usize;
-            assert_eq!(other, state.entry_value(top, &[Step::Field(1)]).expect("a value"), "the loop keeps it");
-            let below = state.value_at(at, top, &vec![Step::Field(0); levels + 1]).expect("a value").expect("held");
-            assert!(matches!(state.node(below), Node::Header { .. }), "the loop writes it: {:?}", state.node(below));
-        });
+        with_state_of(
+            &written_descent(levels),
+            "written_descent",
+            |kept, state| {
+                let top = root(&kept.form, storage(parameter(&kept.function, "root")));
+                let at = return_point(&kept.form);
+                let counting = Counting::start();
+                let resolved = state.parts_resolved();
+                let other = state.value_at(at, top, &[Step::Field(1)]).expect("a value");
+                work = state.parts_resolved() - resolved + counting.of(Tally::PlacePair) as usize;
+                assert_eq!(
+                    other,
+                    state.entry_value(top, &[Step::Field(1)]).expect("a value"),
+                    "the loop keeps it"
+                );
+                let below = state
+                    .value_at(at, top, &vec![Step::Field(0); levels + 1])
+                    .expect("a value")
+                    .expect("held");
+                assert!(
+                    matches!(state.node(below), Node::Header { .. }),
+                    "the loop writes it: {:?}",
+                    state.node(below)
+                );
+            },
+        );
         eprintln!("{levels} levels: {work}");
         assert!(work > 0, "the loop's writes are found at {levels} levels");
         if let Some(before) = before {
-            assert!(2 * work <= 5 * before, "{work} at {levels} levels, {before} at two fewer");
+            assert!(
+                2 * work <= 5 * before,
+                "{work} at {levels} levels, {before} at two fewer"
+            );
         }
         before = Some(work);
     }
@@ -707,7 +851,12 @@ fn the_writes_of_a_loop_through_a_descent_grow_with_its_levels() {
 /// leaf's `other` is written nowhere.
 fn moved_descent(levels: usize) -> String {
     let types = (1..=levels)
-        .map(|level| format!("struct T{level} {{\n  a: T{below};\n  b: T{below};\n}}\n\n", below = level - 1))
+        .map(|level| {
+            format!(
+                "struct T{level} {{\n  a: T{below};\n  b: T{below};\n}}\n\n",
+                below = level - 1
+            )
+        })
         .collect::<String>();
     let steps = (0..levels)
         .rev()
@@ -716,7 +865,9 @@ fn moved_descent(levels: usize) -> String {
             format!("    let q{level} = &q{above}^.a;\n    if n > {level}_u64 {{\n      set q{level} = &q{above}^.b;\n    }}\n")
         })
         .collect::<String>();
-    format!("struct T0 {{\n  value: u64;\n  other: u64;\n}}\n\n{types}struct Deep {{\n  inner: T{levels};\n}}\n\nstruct Top {{\n  near: T{levels};\n  deep: Deep;\n}}\n\nfn moved_descent(root: &Top, n: u64) -> result: unit writes(root) {{\n  let x = &root^.near;\n  for (i in 0_u64..n) {{\n    let q{levels} = x;\n{steps}    set q0^.value = i;\n    set x = &root^.deep.inner;\n  }}\n  return unit;\n}}\n")
+    format!(
+        "struct T0 {{\n  value: u64;\n  other: u64;\n}}\n\n{types}struct Deep {{\n  inner: T{levels};\n}}\n\nstruct Top {{\n  near: T{levels};\n  deep: Deep;\n}}\n\nfn moved_descent(root: &Top, n: u64) -> result: unit writes(root) {{\n  let x = &root^.near;\n  for (i in 0_u64..n) {{\n    let q{levels} = x;\n{steps}    set q0^.value = i;\n    set x = &root^.deep.inner;\n  }}\n  return unit;\n}}\n"
+    )
 }
 
 /// [STATE-5, OWN-7] comparing a read with what a loop writes below steps it
@@ -731,18 +882,33 @@ fn a_write_below_unknown_steps_is_compared_with_work_that_grows_with_its_levels(
         with_state_of(&moved_descent(levels), "moved_descent", |kept, state| {
             let top = root(&kept.form, storage(parameter(&kept.function, "root")));
             let at = return_point(&kept.form);
-            let leaf = |field| [vec![Step::Field(0); levels + 1], vec![Step::Field(field)]].concat();
+            let leaf =
+                |field| [vec![Step::Field(0); levels + 1], vec![Step::Field(field)]].concat();
             let counting = Counting::start();
             let other = state.value_at(at, top, &leaf(1)).expect("a value");
             work = counting.of(Tally::PlacePair) as usize;
-            assert_eq!(other, state.entry_value(top, &leaf(1)).expect("a value"), "the loop keeps it");
-            let value = state.value_at(at, top, &leaf(0)).expect("a value").expect("held");
-            assert!(matches!(state.node(value), Node::Header { .. }), "the loop writes it: {:?}", state.node(value));
+            assert_eq!(
+                other,
+                state.entry_value(top, &leaf(1)).expect("a value"),
+                "the loop keeps it"
+            );
+            let value = state
+                .value_at(at, top, &leaf(0))
+                .expect("a value")
+                .expect("held");
+            assert!(
+                matches!(state.node(value), Node::Header { .. }),
+                "the loop writes it: {:?}",
+                state.node(value)
+            );
         });
         eprintln!("{levels} levels: {work}");
         assert!(work > 0, "the walk is counted at {levels} levels");
         if let Some(before) = before {
-            assert!(work <= 5 * before, "{work} at {levels} levels, {before} at half as many");
+            assert!(
+                work <= 5 * before,
+                "{work} at {levels} levels, {before} at half as many"
+            );
         }
         before = Some(work);
     }
@@ -755,7 +921,11 @@ fn a_write_below_unknown_steps_is_compared_with_work_that_grows_with_its_levels(
 fn carried_descent(levels: usize, loops: usize) -> String {
     let types = (1..=levels)
         .map(|level| {
-            let below = if level == 1 { "u64".to_owned() } else { format!("T{}", level - 1) };
+            let below = if level == 1 {
+                "u64".to_owned()
+            } else {
+                format!("T{}", level - 1)
+            };
             format!("struct T{level} {{\n  a: Box<{below}>;\n  b: u64;\n}}\n\n")
         })
         .collect::<String>();
@@ -770,8 +940,13 @@ fn carried_descent(levels: usize, loops: usize) -> String {
         .map(|depth| format!("{}for (i{depth} in 0_u64..n) {{\n", "  ".repeat(depth + 1)))
         .collect::<String>();
     let inside = "  ".repeat(loops + 1);
-    let ends = (1..=loops).rev().map(|depth| format!("{}}}\n", "  ".repeat(depth))).collect::<String>();
-    format!("{types}fn carried(root: &T{levels}, n: u64) -> result: unit writes(root) {{\n  let q{levels} = root;\n{steps}{heads}{inside}set q0^ = n;\n{inside}set q0 = &q1^.a.inner;\n{ends}  set q0^ = 5_u64;\n  return unit;\n}}\n")
+    let ends = (1..=loops)
+        .rev()
+        .map(|depth| format!("{}}}\n", "  ".repeat(depth)))
+        .collect::<String>();
+    format!(
+        "{types}fn carried(root: &T{levels}, n: u64) -> result: unit writes(root) {{\n  let q{levels} = root;\n{steps}{heads}{inside}set q0^ = n;\n{inside}set q0 = &q1^.a.inner;\n{ends}  set q0^ = 5_u64;\n  return unit;\n}}\n"
+    )
 }
 
 /// Has the second arm of each choice of [`carried_descent`] take the other
@@ -791,7 +966,8 @@ fn part_the_arms(kept: &mut KeptForm) -> usize {
     let mut parted = 0;
     for block in &mut form.blocks {
         for instruction in &mut block.instructions {
-            let IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) = instruction else {
+            let IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) = instruction
+            else {
                 continue;
             };
             let mut other = form.analysis.places[place.index()].clone();
@@ -802,7 +978,9 @@ fn part_the_arms(kept: &mut KeptForm) -> usize {
             let formed = formed.entry(other.base).or_default();
             *formed += 1;
             if *formed == 2 {
-                *place = crate::ir::IrPlaceId(u32::try_from(form.analysis.places.len()).expect("a place id"));
+                *place = crate::ir::IrPlaceId(
+                    u32::try_from(form.analysis.places.len()).expect("a place id"),
+                );
                 form.analysis.places.push(other);
                 parted += 1;
             }
@@ -819,19 +997,35 @@ fn a_header_after_a_descent_is_described_in_work_that_grows_with_its_levels() {
     for loops in [1, 2] {
         for levels in [8, 16, 32] {
             let mut forms = forms_of(&carried_descent(levels, loops), &["carried"]);
-            assert_eq!(part_the_arms(&mut forms[0]), levels, "each level is a choice of two fields");
+            assert_eq!(
+                part_the_arms(&mut forms[0]),
+                levels,
+                "each level is a choice of two fields"
+            );
             let form = kept(&forms, "carried");
             let mut state = form.state().expect("the state forms");
-            let holder = root(&form.form, IrRootKey::Holder(let_binding(&form.function, 2 * levels - 1)));
+            let holder = root(
+                &form.form,
+                IrRootKey::Holder(let_binding(&form.function, 2 * levels - 1)),
+            );
             let (point, place) = last_write(&form.form, holder);
-            let places = state.place_paths(point, place).expect("resolves").expect("known");
+            let places = state
+                .place_paths(point, place)
+                .expect("resolves")
+                .expect("known");
             let work = state.description_places;
             eprintln!("{loops} loops, {levels} levels: {work}");
-            assert!(work >= levels, "the descent is visited: {work} at {levels} levels");
+            assert!(
+                work >= levels,
+                "the descent is visited: {work} at {levels} levels"
+            );
             // One bound in proportion to the levels, at each depth. It stands
             // before the description, so that listing the paths fails here, at
             // 8 levels.
-            assert!(work <= 40 * levels * loops * loops, "{work} at {levels} levels in {loops} loops");
+            assert!(
+                work <= 40 * levels * loops * loops,
+                "{work} at {levels} levels in {loops} loops"
+            );
             assert!(
                 matches!(places.as_slice(), [(_, path)] if matches!(path.as_slice(), [Step::Tail(_)])),
                 "one cover at {levels} levels: {places:?}"
@@ -846,7 +1040,9 @@ fn sliced_again(levels: usize) -> String {
     let slices = (0..levels)
         .map(|level| format!("  if n > {level}_u64 {{\n    set r = &r^[0_u64..r^.len];\n  }}\n"))
         .collect::<String>();
-    format!("fn sliced_again(items: &[Counter], n: u64) -> result: unit writes(items) {{\n  let r = &items^[0_u64..items^.len];\n{slices}  for (i in 0_u64..r^.len) {{\n    set r^[i].count = 1_u8;\n  }}\n  return unit;\n}}\n")
+    format!(
+        "fn sliced_again(items: &[Counter], n: u64) -> result: unit writes(items) {{\n  let r = &items^[0_u64..items^.len];\n{slices}  for (i in 0_u64..r^.len) {{\n    set r^[i].count = 1_u8;\n  }}\n  return unit;\n}}\n"
+    )
 }
 
 /// [STATE-5, REF-4] finding which elements of the base a loop writes through a slice that may be
@@ -864,9 +1060,20 @@ fn the_writes_of_a_loop_through_a_slice_sliced_again_grow_with_its_branches() {
             let counting = Counting::start();
             let other = state.value_at(at, items, &field(1)).expect("a value");
             work = counting.of(Tally::PlacePair) as usize;
-            assert_eq!(other, state.entry_value(items, &field(1)).expect("a value"), "the loop keeps it");
-            let count = state.value_at(at, items, &field(0)).expect("a value").expect("held");
-            assert!(matches!(state.node(count), Node::Header { .. }), "the loop writes it: {:?}", state.node(count));
+            assert_eq!(
+                other,
+                state.entry_value(items, &field(1)).expect("a value"),
+                "the loop keeps it"
+            );
+            let count = state
+                .value_at(at, items, &field(0))
+                .expect("a value")
+                .expect("held");
+            assert!(
+                matches!(state.node(count), Node::Header { .. }),
+                "the loop writes it: {:?}",
+                state.node(count)
+            );
         });
         work
     });
@@ -891,23 +1098,52 @@ fn nested_loops_settle_in_rounds_that_grow_with_their_depth() {
 #[test]
 fn unknown_steps_overlap_all_but_what_a_prefix_or_a_suffix_separates() {
     let (one, other) = (ValueId(0), ValueId(1));
-    let below = |field: u32, tail: ValueId, suffix: u32| vec![Step::Field(field), Step::Tail(tail), Step::Field(suffix)];
+    let below = |field: u32, tail: ValueId, suffix: u32| {
+        vec![Step::Field(field), Step::Tail(tail), Step::Field(suffix)]
+    };
     let certain = |meet: Meet| Overlap::Meet {
         conditions: Vec::new(),
         meet,
     };
-    assert_eq!(compare(&below(0, one, 0), &below(0, one, 0)), certain(Meet::Equal));
-    assert_eq!(compare(&below(0, one, 0), &below(0, one, 1)), Overlap::Disjoint);
-    assert_eq!(compare(&below(0, one, 0), &below(0, other, 1)), Overlap::Possible);
-    assert_eq!(compare(&below(0, one, 0), &below(1, one, 0)), Overlap::Disjoint);
     assert_eq!(
-        compare(&below(0, one, 0), &[Step::Field(0), Step::Deref, Step::Field(1)]),
+        compare(&below(0, one, 0), &below(0, one, 0)),
+        certain(Meet::Equal)
+    );
+    assert_eq!(
+        compare(&below(0, one, 0), &below(0, one, 1)),
+        Overlap::Disjoint
+    );
+    assert_eq!(
+        compare(&below(0, one, 0), &below(0, other, 1)),
         Overlap::Possible
     );
-    assert_eq!(compare(&[Step::Field(0)], &below(0, one, 0)), certain(Meet::Prefix));
-    assert_eq!(compare(&below(0, one, 0), &[Step::Field(0)]), certain(Meet::Below(1)));
     assert_eq!(
-        position(Step::Tail(one), Step::Tail(one), [None, None], &|_| false, |_, _| Err("no condition is asked")),
+        compare(&below(0, one, 0), &below(1, one, 0)),
+        Overlap::Disjoint
+    );
+    assert_eq!(
+        compare(
+            &below(0, one, 0),
+            &[Step::Field(0), Step::Deref, Step::Field(1)]
+        ),
+        Overlap::Possible
+    );
+    assert_eq!(
+        compare(&[Step::Field(0)], &below(0, one, 0)),
+        certain(Meet::Prefix)
+    );
+    assert_eq!(
+        compare(&below(0, one, 0), &[Step::Field(0)]),
+        certain(Meet::Below(1))
+    );
+    assert_eq!(
+        position(
+            Step::Tail(one),
+            Step::Tail(one),
+            [None, None],
+            &|_| false,
+            |_, _| Err("no condition is asked")
+        ),
         Ok(Position::Meet {
             surely: false,
             on: false,
@@ -974,7 +1210,10 @@ fn an_instruction_in_a_loop_is_not_its_previous_iteration() {
             })
             .expect("set total = step");
         let step = state.class(step).expect("a class");
-        assert_ne!(at_header, step, "the header is not the last iteration's step");
+        assert_ne!(
+            at_header, step,
+            "the header is not the last iteration's step"
+        );
         let in_body = state.facts(write).expect("facts");
         let compared = in_body
             .iter()
@@ -988,15 +1227,19 @@ fn an_instruction_in_a_loop_is_not_its_previous_iteration() {
             .expect("the body continues where step != limit");
         let at_entry = state.facts(header_point(header)).expect("facts");
         assert!(
-            at_entry.iter().all(|fact| !fact.values().contains(&compared)),
+            at_entry
+                .iter()
+                .all(|fact| !fact.values().contains(&compared)),
             "no fact of the comparison reaches the header: {at_entry:?}"
         );
         // A fact a later source adds before the loop holds where the loop is
         // entered, and so at its header.
         let limit = parameter_value(kept, state, "limit");
-        let bounded = Fact::Relation(
-            relate(&Sum::term(limit), Written::LessEqual, &Sum::constant(Num::from(100_i128)))
-        );
+        let bounded = Fact::Relation(relate(
+            &Sum::term(limit),
+            Written::LessEqual,
+            &Sum::constant(Num::from(100_i128)),
+        ));
         state.add(
             Point {
                 block: IrBlockId(0),
@@ -1040,7 +1283,12 @@ fn swap_gives_each_place_the_others_old_value() {
             .value_at(return_point(form), active, &length)
             .expect("a value")
             .expect("active holds a value");
-        assert_eq!(exit, entry, "active^.inner.len at exit: {:?}", state.node(exit));
+        assert_eq!(
+            exit,
+            entry,
+            "active^.inner.len at exit: {:?}",
+            state.node(exit)
+        );
         // The postcondition's reads name those values: a read keys `inner`
         // as field 0 of the `Box`.
         let length_read = |position: u32, version: Version| Read {
@@ -1060,7 +1308,11 @@ fn swap_gives_each_place_the_others_old_value() {
         let saved_at_entry = state
             .value_of(return_point(form), &length_read(1, Version::Entry))
             .expect("a value");
-        assert_eq!(saved_at_entry, Some(entry), "entry(saved)^.inner.len: {saved_at_entry:?}");
+        assert_eq!(
+            saved_at_entry,
+            Some(entry),
+            "entry(saved)^.inner.len: {saved_at_entry:?}"
+        );
     });
 }
 
@@ -1184,8 +1436,15 @@ fn a_join_keeps_only_values_every_arm_holds() {
 fn only_an_exact_product_is_one_value_in_both_orders() {
     let items = "fn both(n: u64, p: u64) -> result: u64 pure contract {\n  requires n <= p;\n  requires p <= n;\n  requires p <= 1000_u64;\n} {\n  let np = n * p;\n  let pn = p * n;\n  let less = n - p;\n  let more = p - n;\n  let wrapped = n *wrap p;\n  let swapped = p *wrap n;\n  return np;\n}\n";
     with_state_of(items, "both", |kept, state| {
-        let [np, pn, less, more, wrapped, swapped] = [0, 1, 2, 3, 4, 5].map(|position| bound(kept, state, position));
-        assert_eq!(np, pn, "n * p and p * n: {:?} and {:?}", state.node(np), state.node(pn));
+        let [np, pn, less, more, wrapped, swapped] =
+            [0, 1, 2, 3, 4, 5].map(|position| bound(kept, state, position));
+        assert_eq!(
+            np,
+            pn,
+            "n * p and p * n: {:?} and {:?}",
+            state.node(np),
+            state.node(pn)
+        );
         assert_ne!(less, more, "n - p and p - n");
         assert_ne!(wrapped, swapped, "the wrapping row has its own results");
     });
@@ -1223,8 +1482,18 @@ fn a_storage_row_in_a_loop_renews_only_the_measures_it_changes() {
             let entry_len = bound(kept, state, 1);
             let cap = bound(kept, state, 4);
             let len = bound(kept, state, 5);
-            assert_eq!(cap, entry_cap, "cap with {operation}: {:?}", state.node(cap));
-            assert_ne!(len, entry_len, "len with {operation}: {:?}", state.node(len));
+            assert_eq!(
+                cap,
+                entry_cap,
+                "cap with {operation}: {:?}",
+                state.node(cap)
+            );
+            assert_ne!(
+                len,
+                entry_len,
+                "len with {operation}: {:?}",
+                state.node(len)
+            );
             assert_eq!(state.validate(), Ok(()));
         });
     }
@@ -1237,11 +1506,23 @@ fn a_storage_row_in_a_loop_renews_only_the_measures_it_changes() {
 #[test]
 fn every_storage_row_in_a_loop_renews_what_it_changes() {
     let rows = [
-        ("0_u64 < q^.inner.len", "let out = take_back(window: &q^.inner);"),
-        ("0_u64 < q^.inner.len", "let out = remove_at(window: &q^.inner, index: 0_u64);"),
-        ("q^.inner.len < q^.inner.cap", "insert_at(window: &q^.inner, index: 0_u64, value: 1_u8);"),
+        (
+            "0_u64 < q^.inner.len",
+            "let out = take_back(window: &q^.inner);",
+        ),
+        (
+            "0_u64 < q^.inner.len",
+            "let out = remove_at(window: &q^.inner, index: 0_u64);",
+        ),
+        (
+            "q^.inner.len < q^.inner.cap",
+            "insert_at(window: &q^.inner, index: 0_u64, value: 1_u8);",
+        ),
         ("0_u64 < q^.inner.len", "clear(window: &q^.inner);"),
-        ("0_u64 < q^.inner.len", "let out = take_front(window: &q^.inner);"),
+        (
+            "0_u64 < q^.inner.len",
+            "let out = take_front(window: &q^.inner);",
+        ),
     ];
     for (guard, call) in rows {
         let items = format!(
@@ -1256,7 +1537,12 @@ fn every_storage_row_in_a_loop_renews_what_it_changes() {
             let first = bound(kept, state, 8);
             assert_eq!(cap, entry_cap, "cap with {call}: {:?}", state.node(cap));
             assert_ne!(len, entry_len, "len with {call}: {:?}", state.node(len));
-            assert_ne!(first, entry_first, "the first element with {call}: {:?}", state.node(first));
+            assert_ne!(
+                first,
+                entry_first,
+                "the first element with {call}: {:?}",
+                state.node(first)
+            );
             assert_eq!(state.validate(), Ok(()));
         });
     }
@@ -1278,7 +1564,11 @@ fn a_recursive_call_keeps_the_callers_values() {
             .value_at(return_point_after_call(form), value, &[Step::Field(0)])
             .expect("a value")
             .expect("value holds a value");
-        assert!(is_fresh(state, written), "value^.x: {:?}", state.node(written));
+        assert!(
+            is_fresh(state, written),
+            "value^.x: {:?}",
+            state.node(written)
+        );
     });
 }
 
@@ -1351,11 +1641,21 @@ fn the_state_is_deterministic_and_symbolic_instances_build() {
     let items = "fn pass<T>(value: T) -> result: T pure {\n  return move value;\n}\n\nfn relay() -> result: u64 pure {\n  return pass::<u64>(value: 1_u64);\n}\n";
     let forms = forms_of(items, &["pass", "relay"]);
     assert!(
-        forms.iter().any(|form| form.form.analysis.types.iter().any(|ty| matches!(ty, CheckedType::Generic(_)))),
+        forms.iter().any(|form| form
+            .form
+            .analysis
+            .types
+            .iter()
+            .any(|ty| matches!(ty, CheckedType::Generic(_)))),
         "a symbolic instance of pass is built"
     );
     for form in &forms {
-        assert_eq!(exercise(&form.form, form.function.id, &form.callees, form.types()), Ok(()), "{}", form.function.name);
+        assert_eq!(
+            exercise(&form.form, form.function.id, &form.callees, form.types()),
+            Ok(()),
+            "{}",
+            form.function.name
+        );
         let mut first = form.state().expect("the state forms");
         let mut second = form.state().expect("the state forms");
         for index in 0..form.form.values.len() {
@@ -1381,7 +1681,12 @@ fn a_write_at_one_subscript_reads_another_as_a_condition_on_their_equality() {
     with_state_of(items, "constants", |kept, state| {
         let before = bound(kept, state, 1);
         let after = bound(kept, state, 3);
-        assert_eq!(after, before, "a[0] after a[1] is written: {:?}", state.node(after));
+        assert_eq!(
+            after,
+            before,
+            "a[0] after a[1] is written: {:?}",
+            state.node(after)
+        );
     });
     with_state_of(items, "subscripts", |kept, state| {
         let before = bound(kept, state, 1);
@@ -1490,7 +1795,11 @@ fn an_end_place_and_an_end_take_change_one_slot() {
     let early = bound(take, &mut state, 0);
     let taken = bound(take, &mut state, 1);
     let k = parameter_value(take, &mut state, "k");
-    let Node::Entry { root: taken_root, path } = state.node(taken).clone() else {
+    let Node::Entry {
+        root: taken_root,
+        path,
+    } = state.node(taken).clone()
+    else {
         panic!("taken: {:?}", state.node(taken));
     };
     assert_eq!(taken_root, row);
@@ -1542,8 +1851,12 @@ impl Question {
     /// One question, whichever operand order it is asked in.
     fn same(self, other: Self) -> bool {
         match (self, other) {
-            (Self::IndicesDistinct(a, b), Self::IndicesDistinct(c, d)) => (a, b) == (c, d) || (a, b) == (d, c),
-            (Self::RangesDisjoint(a, b), Self::RangesDisjoint(c, d)) => (a, b) == (c, d) || (a, b) == (d, c),
+            (Self::IndicesDistinct(a, b), Self::IndicesDistinct(c, d)) => {
+                (a, b) == (c, d) || (a, b) == (d, c)
+            }
+            (Self::RangesDisjoint(a, b), Self::RangesDisjoint(c, d)) => {
+                (a, b) == (c, d) || (a, b) == (d, c)
+            }
             _ => self == other,
         }
     }
@@ -1622,7 +1935,9 @@ fn active_step(step: Step, formation: u32) -> PlaceStep {
             ..captured_range(ValueId(formation), ValueId(formation + 1))
         }),
         Step::Tag => panic!("the structural judgment has no tag step"),
-        Step::Tail(_) => panic!("the structural judgment has no step of a loop header's description"),
+        Step::Tail(_) => {
+            panic!("the structural judgment has no step of a loop header's description")
+        }
     }
 }
 
@@ -1633,11 +1948,14 @@ fn question(condition: &Condition) -> Question {
         Condition::Within { index, start, end } => {
             Question::IndexOutsideRange(captured(index), captured_range(start, end))
         }
-        Condition::RangesMeet { left, right } => {
-            Question::RangesDisjoint(captured_range(left.0, left.1), captured_range(right.0, right.1))
-        }
+        Condition::RangesMeet { left, right } => Question::RangesDisjoint(
+            captured_range(left.0, left.1),
+            captured_range(right.0, right.1),
+        ),
         Condition::AtOrPast { index, .. } => Question::IndexIsLive(captured(index)),
-        Condition::RangePast { start, end, .. } => Question::RangeWithinLength(captured_range(start, end)),
+        Condition::RangePast { start, end, .. } => {
+            Question::RangeWithinLength(captured_range(start, end))
+        }
         Condition::Less(..) => panic!("no comparison of two paths is a condition `<`"),
         Condition::Taken { .. } => panic!("no comparison of two paths is a condition on a join"),
     }
@@ -1648,8 +1966,10 @@ fn question(condition: &Condition) -> Question {
 fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
     let place = |path: &[Step], formation| ResolvedPlace {
         root: PlaceRoot::Binding(BindingId(0)),
-        path: path.iter().map(|step| active_step(*step, formation)).collect(),
-        atomic_aliases: Vec::new(),
+        path: path
+            .iter()
+            .map(|step| active_step(*step, formation))
+            .collect(),
     };
     let mut pairs = 0;
     for read in paths {
@@ -1660,11 +1980,15 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
             let oracle = Recorder::new(None, shared);
             let overlaps = places_overlap(&oracle, &left, &right);
             let asked = oracle.asked.into_inner();
-            let pair = format!("{read:?} beside {written:?}: {mine:?}, active {overlaps} asking {asked:?}");
+            let pair = format!(
+                "{read:?} beside {written:?}: {mine:?}, active {overlaps} asking {asked:?}"
+            );
             // A key and a key set are no integers: where the paths first differ at one, no
             // condition relates them, whatever the structural judgment asks.
-            if let Some((left, right)) = read.iter().zip(written).find(|(left, right)| left != right)
-                && (matches!(left, Step::Key(_) | Step::Entries(_)) || matches!(right, Step::Key(_) | Step::Entries(_)))
+            if let Some((left, right)) =
+                read.iter().zip(written).find(|(left, right)| left != right)
+                && (matches!(left, Step::Key(_) | Step::Entries(_))
+                    || matches!(right, Step::Key(_) | Step::Entries(_)))
             {
                 assert!(
                     matches!(mine, Overlap::Possible),
@@ -1678,7 +2002,10 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
             });
             match &mine {
                 Overlap::Disjoint if variants => {}
-                Overlap::Disjoint => assert!(!overlaps, "disjoint only where the structural judgment separates without a proof: {pair}"),
+                Overlap::Disjoint => assert!(
+                    !overlaps,
+                    "disjoint only where the structural judgment separates without a proof: {pair}"
+                ),
                 Overlap::Meet { conditions, .. } => {
                     for condition in conditions {
                         let wanted = question(condition);
@@ -1721,7 +2048,12 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
 #[test]
 fn compare_agrees_with_the_active_overlap_judgment() {
     let [a, b, c, d, length] = [0, 1, 2, 3, 9].map(ValueId);
-    let parts = [WindowPart::Next, WindowPart::Last, WindowPart::Filled, WindowPart::Free];
+    let parts = [
+        WindowPart::Next,
+        WindowPart::Last,
+        WindowPart::Filled,
+        WindowPart::Free,
+    ];
     let measures = [
         CheckedMeasure::Length,
         CheckedMeasure::Capacity,
@@ -1732,9 +2064,18 @@ fn compare_agrees_with_the_active_overlap_judgment() {
     let mut steps = vec![
         Step::Field(0),
         Step::Field(1),
-        Step::Payload { variant: 0, field: 0 },
-        Step::Payload { variant: 0, field: 1 },
-        Step::Payload { variant: 1, field: 0 },
+        Step::Payload {
+            variant: 0,
+            field: 0,
+        },
+        Step::Payload {
+            variant: 0,
+            field: 1,
+        },
+        Step::Payload {
+            variant: 1,
+            field: 0,
+        },
         Step::Deref,
         Step::Index(a),
         Step::Index(b),
@@ -1748,10 +2089,7 @@ fn compare_agrees_with_the_active_overlap_judgment() {
         Step::Entries(b),
     ];
     steps.extend(measures.map(Step::Measure));
-    let mut shared = steps
-        .iter()
-        .map(|step| vec![*step])
-        .collect::<Vec<_>>();
+    let mut shared = steps.iter().map(|step| vec![*step]).collect::<Vec<_>>();
     shared.extend(parts.map(|part| {
         vec![Step::Part {
             part,
@@ -1817,7 +2155,11 @@ fn a_page_step_against_an_index_renews_the_element() {
         let before = bound(kept, state, 0);
         let after = bound(kept, state, 2);
         assert_ne!(before, after);
-        assert!(is_fresh(state, after), "p.inner[i]: {:?}", state.node(after));
+        assert!(
+            is_fresh(state, after),
+            "p.inner[i]: {:?}",
+            state.node(after)
+        );
     });
 }
 
@@ -1882,8 +2224,18 @@ fn a_next_row_write_keeps_the_live_elements() {
 /// How many arms each alternative of a condition under one join alone names.
 fn holding(state: &State<'_>, condition: ConditionId) -> Vec<usize> {
     let condition = state.condition(condition).expect("a condition");
-    assert!(condition.alternatives.iter().all(|(_, further)| further.is_none()), "{condition:?}");
-    condition.alternatives.iter().map(|(arms, _)| arms.len()).collect()
+    assert!(
+        condition
+            .alternatives
+            .iter()
+            .all(|(_, further)| further.is_none()),
+        "{condition:?}"
+    );
+    condition
+        .alternatives
+        .iter()
+        .map(|(arms, _)| arms.len())
+        .collect()
 }
 
 /// [WIN-2, STATE-1] at a join, a fact some arms end with enters once,
@@ -1946,7 +2298,10 @@ fn a_fact_added_after_the_facts_were_formed_reaches_the_later_blocks() {
             .map(|block| IrBlockId(u32::try_from(block).expect("a block id")))
             .find(|block| state.arm_sources(*block).len() == 2)
             .expect("the if's join");
-        let entry = Point { block: join, index: 0 };
+        let entry = Point {
+            block: join,
+            index: 0,
+        };
         state.facts(entry).expect("facts");
         let (in_arm, on_edge) = (
             Fact::Selection {
@@ -1969,7 +2324,9 @@ fn a_fact_added_after_the_facts_were_formed_reaches_the_later_blocks() {
         let other = 1 - body;
         state.add(state.end(sources[body]), in_arm.clone());
         let edge = state.arm_edges(join)[other];
-        state.add_on_edge(edge, on_edge.clone()).expect("an edge of the join");
+        state
+            .add_on_edge(edge, on_edge.clone())
+            .expect("an edge of the join");
         let facts = state.facts(entry).expect("facts");
         for (fact, lacking) in [(&in_arm, other), (&on_edge, body)] {
             assert!(
@@ -1984,7 +2341,10 @@ fn a_fact_added_after_the_facts_were_formed_reaches_the_later_blocks() {
             );
         }
         let builds = state.entry_builds();
-        let later = Point { block: join, index: 1 };
+        let later = Point {
+            block: join,
+            index: 1,
+        };
         state.add(
             later,
             Fact::Selection {
@@ -1993,7 +2353,11 @@ fn a_fact_added_after_the_facts_were_formed_reaches_the_later_blocks() {
             },
         );
         assert_eq!(state.facts(entry).expect("facts"), facts);
-        assert_eq!(state.entry_builds(), builds, "the join's entry is not formed again");
+        assert_eq!(
+            state.entry_builds(),
+            builds,
+            "the join's entry is not formed again"
+        );
     });
 }
 
@@ -2075,7 +2439,8 @@ fn map_reads_after_the_write(kept: &KeptForm, state: &mut State<'_>) -> Vec<Valu
         .expect("an element write");
     let mut found = Vec::new();
     for (point, instruction) in all {
-        let later = point.block.0 > written.block.0 || (point.block == written.block && point.index > written.index);
+        let later = point.block.0 > written.block.0
+            || (point.block == written.block && point.index > written.index);
         let Some(place) = instruction.place() else {
             continue;
         };
@@ -2139,7 +2504,11 @@ fn two_key_sets_renew_each_others_entries() {
 fn held_reads(items: &str, name: &str, run: impl FnOnce(&mut State<'_>, Vec<ValueId>)) {
     let forms = forms_of(items, &[name]);
     let form = kept(&forms, name);
-    assert_eq!(exercise(&form.form, form.function.id, &form.callees, form.types()), Ok(()), "{name}'s state");
+    assert_eq!(
+        exercise(&form.form, form.function.id, &form.callees, form.types()),
+        Ok(()),
+        "{name}'s state"
+    );
     let mut state = form.state().expect("the state forms");
     let all = instructions(&form.form);
     let held = all
@@ -2154,9 +2523,17 @@ fn held_reads(items: &str, name: &str, run: impl FnOnce(&mut State<'_>, Vec<Valu
         let IrAnalysisInstruction::Read { place, .. } = instruction else {
             continue;
         };
-        let roots = state.place_roots(point, *place).expect("the roots").unwrap_or_default();
+        let roots = state
+            .place_roots(point, *place)
+            .expect("the roots")
+            .unwrap_or_default();
         if !roots.is_empty() && roots.iter().all(|root| held.contains(root)) {
-            reads.push(state.place_value(point, *place).expect("a value").expect("the held state has a value"));
+            reads.push(
+                state
+                    .place_value(point, *place)
+                    .expect("a value")
+                    .expect("the held state has a value"),
+            );
         }
     }
     run(&mut state, reads);
@@ -2188,7 +2565,9 @@ fn an_atomic_targets_reads_follow_the_writes_of_the_state_it_holds() {
 #[test]
 fn a_write_of_one_held_entry_renews_another() {
     let read = |into: &str| {
-        format!("    match s^[l] {{\n      Some(value: v) => {{\n        set {into} = v^;\n      }}\n      None() => {{\n      }}\n    }}\n")
+        format!(
+            "    match s^[l] {{\n      Some(value: v) => {{\n        set {into} = v^;\n      }}\n      None() => {{\n      }}\n    }}\n"
+        )
     };
     let items = format!(
         "fn probe(store: Shared<ConcurrentHashMap<u8>>, k: &[u8], l: &[u8]) -> result: u8 reads(k), reads(l) waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic s = &store {{\n{}    set s^[k] = Some<u8>(value: 9_u8);\n{}  }}\n  return b;\n}}\n",
@@ -2197,7 +2576,10 @@ fn a_write_of_one_held_entry_renews_another() {
     );
     held_reads(&items, "probe", |_, reads| {
         let half = reads.len() / 2;
-        assert!(half > 0 && reads.len() % 2 == 0, "the same reads twice: {reads:?}");
+        assert!(
+            half > 0 && reads.len() % 2 == 0,
+            "the same reads twice: {reads:?}"
+        );
         for (before, after) in reads[..half].iter().zip(&reads[half..]) {
             assert_ne!(before, after);
         }
@@ -2215,14 +2597,19 @@ fn evaluate(state: &State<'_>, value: ValueId, env: &[(ValueId, i128)]) -> i128 
         return *number;
     }
     match state.node(value) {
-        Node::Sum { terms, constant } => terms
-            .iter()
-            .map(|(value, coefficient)| {
-                evaluate(state, *value, env) * coefficient.small().expect("a small coefficient")
-            })
-            .sum::<i128>()
-            + constant.small().expect("a small constant"),
-        _ if state.integer(value).is_some() => state.integer(value).and_then(|integer| integer.small()).expect("a small constant"),
+        Node::Sum { terms, constant } => {
+            terms
+                .iter()
+                .map(|(value, coefficient)| {
+                    evaluate(state, *value, env) * coefficient.small().expect("a small coefficient")
+                })
+                .sum::<i128>()
+                + constant.small().expect("a small constant")
+        }
+        _ if state.integer(value).is_some() => state
+            .integer(value)
+            .and_then(|integer| integer.small())
+            .expect("a small constant"),
         other => panic!("value {value:?} is no subscript of the test: {other:?}"),
     }
 }
@@ -2230,9 +2617,13 @@ fn evaluate(state: &State<'_>, value: ValueId, env: &[(ValueId, i128)]) -> i128 
 /// Whether `condition` holds where the subscripts are `env`.
 fn holds(state: &State<'_>, condition: &Condition, env: &[(ValueId, i128)]) -> bool {
     match condition {
-        Condition::Equal(left, right) => evaluate(state, *left, env) == evaluate(state, *right, env),
+        Condition::Equal(left, right) => {
+            evaluate(state, *left, env) == evaluate(state, *right, env)
+        }
         Condition::Less(left, right) => evaluate(state, *left, env) < evaluate(state, *right, env),
-        Condition::AtOrPast { index, length } => evaluate(state, *index, env) >= evaluate(state, *length, env),
+        Condition::AtOrPast { index, length } => {
+            evaluate(state, *index, env) >= evaluate(state, *length, env)
+        }
         other => panic!("the test's rows state no {other:?}"),
     }
 }
@@ -2246,7 +2637,10 @@ fn under(state: &State<'_>, mut value: ValueId, env: &[(ValueId, i128)]) -> Valu
         otherwise,
     } = state.node(value)
     {
-        value = if conditions.iter().all(|condition| holds(state, condition, env)) {
+        value = if conditions
+            .iter()
+            .all(|condition| holds(state, condition, env))
+        {
             *then
         } else {
             *otherwise
@@ -2258,10 +2652,18 @@ fn under(state: &State<'_>, mut value: ValueId, env: &[(ValueId, i128)]) -> Valu
 /// The slot whose entry value `value` is, of the run `root` names at entry
 /// below `prefix`, where the subscripts are `env`; `None` for any other
 /// value.
-fn entry_slot(state: &State<'_>, value: ValueId, root: IrRootId, prefix: &[Step], env: &[(ValueId, i128)]) -> Option<i128> {
+fn entry_slot(
+    state: &State<'_>,
+    value: ValueId,
+    root: IrRootId,
+    prefix: &[Step],
+    env: &[(ValueId, i128)],
+) -> Option<i128> {
     match state.node(value) {
         Node::Entry { root: at, path } if *at == root => match path.split_last() {
-            Some((Step::Index(index), above)) if above == prefix => Some(evaluate(state, *index, env)),
+            Some((Step::Index(index), above)) if above == prefix => {
+                Some(evaluate(state, *index, env))
+            }
             _ => None,
         },
         _ => None,
@@ -2301,10 +2703,21 @@ fn split_off_keeps_only_the_elements_below_its_index() {
         ]
         .map(|(window, measure, unchanged)| {
             let step = Step::Measure(measure);
-            (window, measure, unchanged, at(call, window, step), at(exit, window, step))
+            (
+                window,
+                measure,
+                unchanged,
+                at(call, window, step),
+                at(exit, window, step),
+            )
         });
         for (window, measure, unchanged, before, after) in measures {
-            assert_eq!(before == after, unchanged, "{window:?} {measure:?}: {:?}", state.node(after));
+            assert_eq!(
+                before == after,
+                unchanged,
+                "{window:?} {measure:?}: {:?}",
+                state.node(after)
+            );
         }
         for index in 0..4_i128 {
             for position in 0..4_i128 {
@@ -2320,7 +2733,11 @@ fn split_off_keeps_only_the_elements_below_its_index() {
                 for length in 0..3_i128 {
                     let env = [(p, index), (k, position), (filled, length)];
                     let value = under(state, received, &env);
-                    let (window, slot) = if position < length { (high, position) } else { (low, position - length + index) };
+                    let (window, slot) = if position < length {
+                        (high, position)
+                    } else {
+                        (low, position - length + index)
+                    };
                     assert_eq!(
                         entry_slot(state, value, pair, &[window], &env),
                         Some(slot),
@@ -2332,7 +2749,12 @@ fn split_off_keeps_only_the_elements_below_its_index() {
             }
             let env = [(p, index)];
             let value = under(state, split, &env);
-            assert_eq!(entry_slot(state, value, pair, &[low], &env), None, "low[p]: {:?}", state.node(split));
+            assert_eq!(
+                entry_slot(state, value, pair, &[low], &env),
+                None,
+                "low[p]: {:?}",
+                state.node(split)
+            );
         }
         assert_eq!(state.validate(), Ok(()));
     });
@@ -2340,13 +2762,26 @@ fn split_off_keeps_only_the_elements_below_its_index() {
 
 /// The value `value` is where each join of `arms` was reached by its arm and
 /// the subscripts are `env`.
-fn decided(state: &State<'_>, mut value: ValueId, arms: &[(IrBlockId, usize)], env: &[(ValueId, i128)]) -> ValueId {
+fn decided(
+    state: &State<'_>,
+    mut value: ValueId,
+    arms: &[(IrBlockId, usize)],
+    env: &[(ValueId, i128)],
+) -> ValueId {
     loop {
         let at = at_arms(state, value, arms);
-        let Node::Cond { conditions, then, otherwise } = state.node(at) else {
+        let Node::Cond {
+            conditions,
+            then,
+            otherwise,
+        } = state.node(at)
+        else {
             return at;
         };
-        value = if conditions.iter().all(|condition| holds(state, condition, env)) {
+        value = if conditions
+            .iter()
+            .all(|condition| holds(state, condition, env))
+        {
             *then
         } else {
             *otherwise
@@ -2356,7 +2791,12 @@ fn decided(state: &State<'_>, mut value: ValueId, arms: &[(IrBlockId, usize)], e
 
 /// The subscripts of the place below `root` whose entry value `value` is;
 /// `None` for a value the call made.
-fn entry_subscripts(state: &State<'_>, value: ValueId, root: IrRootId, env: &[(ValueId, i128)]) -> Option<Vec<i128>> {
+fn entry_subscripts(
+    state: &State<'_>,
+    value: ValueId,
+    root: IrRootId,
+    env: &[(ValueId, i128)],
+) -> Option<Vec<i128>> {
     let Node::Entry { root: at, path } = state.node(value) else {
         return None;
     };
@@ -2400,14 +2840,23 @@ fn split_off_through_a_joined_reference_cuts_only_the_window_it_names() {
             joins_of(state, slot, &mut joins);
         }
         let [join] = joins[..] else {
-            panic!("one join decides the source: {:?}", slots.map(|slot| state.node(slot).clone()));
+            panic!(
+                "one join decides the source: {:?}",
+                slots.map(|slot| state.node(slot).clone())
+            );
         };
         let mut named = Vec::new();
         for arm in [0, 1] {
             let left = |field: usize, index: i128, position: i128| {
                 let env = [(p, index), (k, position)];
                 let value = decided(state, slots[field], &[(join, arm)], &env);
-                entry_slot(state, value, trio, &[Step::Field(u32::try_from(field).expect("a field"))], &env)
+                entry_slot(
+                    state,
+                    value,
+                    trio,
+                    &[Step::Field(u32::try_from(field).expect("a field"))],
+                    &env,
+                )
             };
             let cut = [0, 1].map(|field| left(field, 1, 2).is_none());
             named.push(cut);
@@ -2415,13 +2864,21 @@ fn split_off_through_a_joined_reference_cuts_only_the_window_it_names() {
                 for index in 0..4_i128 {
                     for position in 0..4_i128 {
                         let expected = (!cut || position < index).then_some(position);
-                        assert_eq!(left(field, index, position), expected, "arm {arm}, window {field}, p = {index}, k = {position}");
+                        assert_eq!(
+                            left(field, index, position),
+                            expected,
+                            "arm {arm}, window {field}, p = {index}, k = {position}"
+                        );
                     }
                 }
             }
         }
         named.sort_unstable();
-        assert_eq!(named, [[false, true], [true, false]], "each arm cuts the window it names");
+        assert_eq!(
+            named,
+            [[false, true], [true, false]],
+            "each arm cuts the window it names"
+        );
         assert_eq!(state.validate(), Ok(()));
     });
 }
@@ -2447,7 +2904,8 @@ fn split_off_of_one_row_leaves_every_other_row() {
                 for index in 0..3_i128 {
                     for position in 0..3_i128 {
                         let env = [(i, row), (j, other), (p, index), (k, position)];
-                        let message = format!("i = {row}, j = {other}, p = {index}, k = {position}");
+                        let message =
+                            format!("i = {row}, j = {other}, p = {index}, k = {position}");
                         assert_eq!(
                             entry_subscripts(state, under(state, slot, &env), rows, &env),
                             (row != other || position < index).then(|| vec![other, position]),
@@ -2480,14 +2938,24 @@ fn split_off_into_the_window_that_holds_its_source_keeps_each_filled_element() {
         let top = root(&kept.form, storage(parameter(&kept.function, "top")));
         let [i, j, p, k] = ["i", "j", "p", "k"].map(|name| parameter_value(kept, state, name));
         let filled = state
-            .value_at(call_point(&kept.form), top, &[Step::Field(0), Step::Measure(CheckedMeasure::Length)])
+            .value_at(
+                call_point(&kept.form),
+                top,
+                &[Step::Field(0), Step::Measure(CheckedMeasure::Length)],
+            )
             .expect("a value")
             .expect("top holds a value");
         let slot = state
             .value_at(
                 after_call(&kept.form),
                 top,
-                &[Step::Field(0), Step::Index(j), Step::Deref, Step::Field(0), Step::Index(k)],
+                &[
+                    Step::Field(0),
+                    Step::Index(j),
+                    Step::Deref,
+                    Step::Field(0),
+                    Step::Index(k),
+                ],
             )
             .expect("a value")
             .expect("top holds a value");
@@ -2496,13 +2964,20 @@ fn split_off_into_the_window_that_holds_its_source_keeps_each_filled_element() {
                 for other in 0..4_i128 {
                     for index in 0..3_i128 {
                         for position in 0..3_i128 {
-                            let env = [(i, source), (j, other), (p, index), (k, position), (filled, length)];
+                            let env = [
+                                (i, source),
+                                (j, other),
+                                (p, index),
+                                (k, position),
+                                (filled, length),
+                            ];
                             assert_eq!(
                                 entry_subscripts(state, under(state, slot, &env), top, &env),
                                 if other >= length {
                                     Some(vec![source, index + other - length, position])
                                 } else {
-                                    (other != source || position < index).then(|| vec![other, position])
+                                    (other != source || position < index)
+                                        .then(|| vec![other, position])
                                 },
                                 "{length} filled, i = {source}, j = {other}, p = {index}, k = {position}, from {:?}",
                                 state.node(slot)
@@ -2531,10 +3006,30 @@ fn a_loop_header_takes_what_each_of_its_mixed_rows_changes() {
     let grow = "    if cell^.inner.cap <= k {\n      grow(cell: cell, capacity: k);\n    }\n";
     let cut = "    if 0_u64 < cell^.inner.len {\n      let rest = cell^.inner.len - 1_u64;\n      let room = other^.inner.cap - other^.inner.len;\n      if rest <= room {\n        split_off(source: &cell^.inner, index: 1_u64, destination: &other^.inner);\n      }\n    }\n";
     for (window, body, effects, keeps_capacity) in [
-        ("Ring", format!("{front}{take}{back}"), "writes(cell.inner)", true),
-        ("Ring", format!("{front}{exchange}"), "writes(cell), writes(other)", false),
-        ("Slots", format!("{grow}{exchange}"), "writes(cell), writes(other)", false),
-        ("Slots", cut.to_owned(), "writes(cell.inner), writes(other.inner)", true),
+        (
+            "Ring",
+            format!("{front}{take}{back}"),
+            "writes(cell.inner)",
+            true,
+        ),
+        (
+            "Ring",
+            format!("{front}{exchange}"),
+            "writes(cell), writes(other)",
+            false,
+        ),
+        (
+            "Slots",
+            format!("{grow}{exchange}"),
+            "writes(cell), writes(other)",
+            false,
+        ),
+        (
+            "Slots",
+            cut.to_owned(),
+            "writes(cell.inner), writes(other.inner)",
+            true,
+        ),
     ] {
         let items = format!(
             "fn turn(cell: &Box<{window}<u64>>, other: &Box<{window}<u64>>, rounds: u64, k: u64) -> result: u64 {effects} {{\n  for (round in 0_u64..rounds) {{\n{body}  }}\n  return k;\n}}\n"
@@ -2548,7 +3043,10 @@ fn a_loop_header_takes_what_each_of_its_mixed_rows_changes() {
                 }
                 let base = root(&kept.form, storage(parameter(&kept.function, name)));
                 let mut entered = |step: Step| {
-                    let value = state.value_at(exit, base, &[Step::Deref, step]).expect("a value").expect("the cell holds a value");
+                    let value = state
+                        .value_at(exit, base, &[Step::Deref, step])
+                        .expect("a value")
+                        .expect("the cell holds a value");
                     matches!(state.node(value), Node::Entry { .. })
                 };
                 let [length, capacity] = measures.map(|measure| entered(Step::Measure(measure)));
@@ -2573,14 +3071,29 @@ fn a_loop_of_front_rows_on_one_row_keeps_each_rows_capacity() {
         let [j, k] = ["j", "k"].map(|name| parameter_value(kept, state, name));
         let exit = return_point(&kept.form);
         let mut entered = |path: &[Step]| {
-            let value = state.value_at(exit, rows, path).expect("a value").expect("rows holds a value");
+            let value = state
+                .value_at(exit, rows, path)
+                .expect("a value")
+                .expect("rows holds a value");
             matches!(state.node(value), Node::Entry { .. })
         };
         let row = |step: Step| [Step::Index(j), Step::Deref, step];
-        assert!(entered(&[Step::Measure(CheckedMeasure::Length)]), "the number of rows");
-        assert!(entered(&row(Step::Measure(CheckedMeasure::Capacity))), "row j's capacity");
-        assert!(!entered(&row(Step::Measure(CheckedMeasure::Length))), "row j's length");
-        assert!(!entered(&row(Step::Measure(CheckedMeasure::Head))), "row j's head");
+        assert!(
+            entered(&[Step::Measure(CheckedMeasure::Length)]),
+            "the number of rows"
+        );
+        assert!(
+            entered(&row(Step::Measure(CheckedMeasure::Capacity))),
+            "row j's capacity"
+        );
+        assert!(
+            !entered(&row(Step::Measure(CheckedMeasure::Length))),
+            "row j's length"
+        );
+        assert!(
+            !entered(&row(Step::Measure(CheckedMeasure::Head))),
+            "row j's head"
+        );
         assert!(!entered(&row(Step::Index(k))), "row j's element");
         assert_eq!(state.validate(), Ok(()));
     });
@@ -2590,7 +3103,9 @@ fn a_loop_of_front_rows_on_one_row_keeps_each_rows_capacity() {
 fn call_point(form: &IrFunction) -> Point {
     instructions(form)
         .into_iter()
-        .find_map(|(point, instruction)| matches!(instruction, IrAnalysisInstruction::Call { .. }).then_some(point))
+        .find_map(|(point, instruction)| {
+            matches!(instruction, IrAnalysisInstruction::Call { .. }).then_some(point)
+        })
         .expect("a call")
 }
 
@@ -2678,11 +3193,19 @@ fn insert_and_remove_move_each_later_element_by_one_slot() {
                     Some(x) if at == index => assert_eq!(value, x, "{message}"),
                     Some(_) => {
                         let expected = if at < index { at } else { at - 1 };
-                        assert_eq!(entry_slot(state, value, row, &[], &env), Some(expected), "{message}");
+                        assert_eq!(
+                            entry_slot(state, value, row, &[], &env),
+                            Some(expected),
+                            "{message}"
+                        );
                     }
                     None => {
                         let expected = if at < index { at } else { at + 1 };
-                        assert_eq!(entry_slot(state, value, row, &[], &env), Some(expected), "{message}");
+                        assert_eq!(
+                            entry_slot(state, value, row, &[], &env),
+                            Some(expected),
+                            "{message}"
+                        );
                     }
                 }
             }
@@ -2733,9 +3256,24 @@ fn growth_keeps_the_length_and_the_elements_and_renews_the_capacity() {
         let (length_before, length_after) = (at(call, &length), at(exit, &length));
         let (capacity_before, capacity_after) = (at(call, &capacity), at(exit, &capacity));
         let (element_before, element_after) = (at(call, &element), at(exit, &element));
-        assert_eq!(length_after, length_before, "cell^.inner.len: {:?}", state.node(length_after));
-        assert_eq!(element_after, element_before, "cell^.inner[k]: {:?}", state.node(element_after));
-        assert_ne!(capacity_after, capacity_before, "cell^.inner.cap: {:?}", state.node(capacity_after));
+        assert_eq!(
+            length_after,
+            length_before,
+            "cell^.inner.len: {:?}",
+            state.node(length_after)
+        );
+        assert_eq!(
+            element_after,
+            element_before,
+            "cell^.inner[k]: {:?}",
+            state.node(element_after)
+        );
+        assert_ne!(
+            capacity_after,
+            capacity_before,
+            "cell^.inner.cap: {:?}",
+            state.node(capacity_after)
+        );
         assert_eq!(state.validate(), Ok(()));
     });
 }
@@ -2748,7 +3286,9 @@ fn growth_keeps_the_length_and_the_elements_and_renews_the_capacity() {
 fn a_loop_that_grows_a_cell_keeps_what_no_other_write_of_it_reaches() {
     let push = "    if cell^.inner.len < cell^.inner.cap {\n      place_back(window: &cell^.inner, value: k);\n    }\n";
     let store = "    if k < cell^.inner.len {\n      set cell^.inner[k] = 7_u64;\n    }\n";
-    for (also, length_kept, element_kept) in [("", true, true), (push, false, false), (store, true, false)] {
+    for (also, length_kept, element_kept) in
+        [("", true, true), (push, false, false), (store, true, false)]
+    {
         let items = format!(
             "fn widen(cell: &Box<Slots<u64>>, capacity: u64, rounds: u64, k: u64) -> result: u64 writes(cell) contract {{\n  requires capacity >= cell^.inner.cap;\n}} {{\n  for (\n    round in 0_u64..rounds,\n    invariant admitted: capacity >= cell^.inner.cap\n  ) {{\n    grow(cell: cell, capacity: capacity);\n{also}  }}\n  return k;\n}}\n"
         );
@@ -2757,12 +3297,26 @@ fn a_loop_that_grows_a_cell_keeps_what_no_other_write_of_it_reaches() {
             let k = parameter_value(kept, state, "k");
             let exit = return_point(&kept.form);
             let mut entered = |step: Step| {
-                let value = state.value_at(exit, cell, &[Step::Deref, step]).expect("a value").expect("cell holds a value");
+                let value = state
+                    .value_at(exit, cell, &[Step::Deref, step])
+                    .expect("a value")
+                    .expect("cell holds a value");
                 matches!(state.node(value), Node::Entry { .. })
             };
-            assert_eq!(entered(Step::Measure(CheckedMeasure::Length)), length_kept, "the length after `{also}`");
-            assert_eq!(entered(Step::Index(k)), element_kept, "the element after `{also}`");
-            assert!(!entered(Step::Measure(CheckedMeasure::Capacity)), "the capacity after `{also}`");
+            assert_eq!(
+                entered(Step::Measure(CheckedMeasure::Length)),
+                length_kept,
+                "the length after `{also}`"
+            );
+            assert_eq!(
+                entered(Step::Index(k)),
+                element_kept,
+                "the element after `{also}`"
+            );
+            assert!(
+                !entered(Step::Measure(CheckedMeasure::Capacity)),
+                "the capacity after `{also}`"
+            );
             assert_eq!(state.validate(), Ok(()));
         });
     }
@@ -2785,13 +3339,25 @@ fn a_loop_of_front_rows_keeps_the_ring_capacity() {
             let k = parameter_value(kept, state, "k");
             let exit = return_point(&kept.form);
             let mut entered = |step: Step| {
-                let value = state.value_at(exit, cell, &[Step::Deref, step]).expect("a value").expect("cell holds a value");
+                let value = state
+                    .value_at(exit, cell, &[Step::Deref, step])
+                    .expect("a value")
+                    .expect("cell holds a value");
                 matches!(state.node(value), Node::Entry { .. })
             };
-            assert!(!entered(Step::Measure(CheckedMeasure::Length)), "the length after `{body}`");
-            assert!(!entered(Step::Measure(CheckedMeasure::Head)), "the head after `{body}`");
+            assert!(
+                !entered(Step::Measure(CheckedMeasure::Length)),
+                "the length after `{body}`"
+            );
+            assert!(
+                !entered(Step::Measure(CheckedMeasure::Head)),
+                "the head after `{body}`"
+            );
             assert!(!entered(Step::Index(k)), "the element after `{body}`");
-            assert!(entered(Step::Measure(CheckedMeasure::Capacity)), "the capacity after `{body}`");
+            assert!(
+                entered(Step::Measure(CheckedMeasure::Capacity)),
+                "the capacity after `{body}`"
+            );
         });
     }
 }
@@ -2824,7 +3390,12 @@ fn a_nested_loop_through_a_joined_reference_renews_only_what_its_row_changes() {
                         .expect("a value")
                         .expect("pair holds a value");
                     let entered = matches!(state.node(value), Node::Entry { .. });
-                    assert_eq!(entered, unchanged, "{window} {field}, {step:?}: {:?}", state.node(value));
+                    assert_eq!(
+                        entered,
+                        unchanged,
+                        "{window} {field}, {step:?}: {:?}",
+                        state.node(value)
+                    );
                 }
             }
             assert_eq!(state.validate(), Ok(()));
@@ -2846,9 +3417,24 @@ fn a_write_through_a_reference_a_loop_rebinds_renews_every_target() {
         let s_count = bound(kept, state, 8);
         let t_count = bound(kept, state, 9);
         let s_other = bound(kept, state, 10);
-        assert_ne!(s_count, s0, "s.count after the loop: {:?}", state.node(s_count));
-        assert_ne!(t_count, t0, "t.count after the loop: {:?}", state.node(t_count));
-        assert_eq!(s_other, before, "s.other after the loop: {:?}", state.node(s_other));
+        assert_ne!(
+            s_count,
+            s0,
+            "s.count after the loop: {:?}",
+            state.node(s_count)
+        );
+        assert_ne!(
+            t_count,
+            t0,
+            "t.count after the loop: {:?}",
+            state.node(t_count)
+        );
+        assert_eq!(
+            s_other,
+            before,
+            "s.other after the loop: {:?}",
+            state.node(s_other)
+        );
         assert_eq!(state.validate(), Ok(()));
     });
 }
@@ -2867,8 +3453,18 @@ fn a_call_through_a_joined_reference_renews_its_row_at_each_target() {
         let s_b = bound(kept, state, 10);
         let t_b = bound(kept, state, 11);
         let start = parameter_value(kept, state, "start");
-        assert_ne!(s_after, s_a, "s.a.x after the call: {:?}", state.node(s_after));
-        assert_ne!(t_after, t_a, "t.a.x after the call: {:?}", state.node(t_after));
+        assert_ne!(
+            s_after,
+            s_a,
+            "s.a.x after the call: {:?}",
+            state.node(s_after)
+        );
+        assert_ne!(
+            t_after,
+            t_a,
+            "t.a.x after the call: {:?}",
+            state.node(t_after)
+        );
         assert_eq!(s_b, start, "s.b: {:?}", state.node(s_b));
         assert_eq!(t_b, start, "t.b: {:?}", state.node(t_b));
         assert_eq!(state.validate(), Ok(()));
@@ -2886,8 +3482,18 @@ fn a_window_row_through_a_joined_reference_renews_each_windows_length() {
         let w_len = bound(kept, state, 3);
         let v_after = bound(kept, state, 6);
         let w_after = bound(kept, state, 7);
-        assert_ne!(v_after, v_len, "v.len after the call: {:?}", state.node(v_after));
-        assert_ne!(w_after, w_len, "w.len after the call: {:?}", state.node(w_after));
+        assert_ne!(
+            v_after,
+            v_len,
+            "v.len after the call: {:?}",
+            state.node(v_after)
+        );
+        assert_ne!(
+            w_after,
+            w_len,
+            "w.len after the call: {:?}",
+            state.node(w_after)
+        );
         assert_eq!(state.validate(), Ok(()));
     });
 }
@@ -2920,7 +3526,12 @@ fn a_write_in_an_inner_loop_renews_the_field_at_the_outer_header() {
         let s0 = bound(kept, state, 1);
         let other = bound(kept, state, 2);
         let after = bound(kept, state, 5);
-        assert_ne!(after, s0, "s.count after the loops: {:?}", state.node(after));
+        assert_ne!(
+            after,
+            s0,
+            "s.count after the loops: {:?}",
+            state.node(after)
+        );
         let headers = form
             .blocks
             .iter()
@@ -2947,8 +3558,18 @@ fn a_write_in_an_inner_loop_renews_the_field_at_the_outer_header() {
                 .value_at(point, s, &[Step::Field(1)])
                 .expect("a value")
                 .expect("s holds a value");
-            assert_ne!(count, s0, "s.count at header {header}: {:?}", state.node(count));
-            assert_eq!(kept_other, other, "s.other at header {header}: {:?}", state.node(kept_other));
+            assert_ne!(
+                count,
+                s0,
+                "s.count at header {header}: {:?}",
+                state.node(count)
+            );
+            assert_eq!(
+                kept_other,
+                other,
+                "s.other at header {header}: {:?}",
+                state.node(kept_other)
+            );
         }
         assert_eq!(state.validate(), Ok(()));
     });
@@ -2962,8 +3583,9 @@ fn length_reads(kept: &KeptForm, state: &mut State<'_>, base: IrRootId) -> Vec<V
         .filter_map(|(_, instruction)| match instruction {
             IrAnalysisInstruction::Read { result, place, .. } => {
                 let place = &kept.form.analysis.places[place.index()];
-                (place.base == base && place.steps.last() == Some(&IrStep::Measure(CheckedMeasure::Length)))
-                    .then_some(*result)
+                (place.base == base
+                    && place.steps.last() == Some(&IrStep::Measure(CheckedMeasure::Length)))
+                .then_some(*result)
             }
             _ => None,
         })
@@ -2981,20 +3603,44 @@ fn a_run_references_length_is_kept_across_a_write_of_its_storage() {
     let forms = forms_of(items, &["ranged", "paged"]);
     let ranged = kept(&forms, "ranged");
     let mut state = ranged.state().expect("the state forms");
-    let out = root(&ranged.form, IrRootKey::Holder(parameter(&ranged.function, "out")));
+    let out = root(
+        &ranged.form,
+        IrRootKey::Holder(parameter(&ranged.function, "out")),
+    );
     let lengths = length_reads(ranged, &mut state, out);
     assert_eq!(lengths.len(), 2, "out^.len is read twice");
-    assert_eq!(lengths[0], lengths[1], "out^.len across touch: {:?}", state.node(lengths[1]));
+    assert_eq!(
+        lengths[0],
+        lengths[1],
+        "out^.len across touch: {:?}",
+        state.node(lengths[1])
+    );
     let paged = kept(&forms, "paged");
     let mut state = paged.state().expect("the state forms");
-    let captured = root(&paged.form, IrRootKey::Holder(let_binding(&paged.function, 0)));
-    let p = root(&paged.form, IrRootKey::Holder(parameter(&paged.function, "p")));
+    let captured = root(
+        &paged.form,
+        IrRootKey::Holder(let_binding(&paged.function, 0)),
+    );
+    let p = root(
+        &paged.form,
+        IrRootKey::Holder(parameter(&paged.function, "p")),
+    );
     let page = length_reads(paged, &mut state, captured);
     assert_eq!(page.len(), 2, "captured^.len is read twice");
-    assert_eq!(page[0], page[1], "captured^.len across place_back: {:?}", state.node(page[1]));
+    assert_eq!(
+        page[0],
+        page[1],
+        "captured^.len across place_back: {:?}",
+        state.node(page[1])
+    );
     let direct = length_reads(paged, &mut state, p);
     assert_eq!(direct.len(), 2, "the two direct page lengths: {direct:?}");
-    assert_ne!(direct[0], direct[1], "p^.pages[0_u64].len across place_back: {:?}", state.node(direct[1]));
+    assert_ne!(
+        direct[0],
+        direct[1],
+        "p^.pages[0_u64].len across place_back: {:?}",
+        state.node(direct[1])
+    );
 }
 
 /// [MSR-1, TYPE-12] a measure the type fixes is its constant below any
@@ -3012,7 +3658,10 @@ fn a_fixed_measure_below_a_value_is_its_constant() {
             .expect("the call of pass");
         let g = state.class(result).expect("a class");
         let capacity = state
-            .sub(g, vec![Step::Field(0), Step::Measure(CheckedMeasure::Capacity)])
+            .sub(
+                g,
+                vec![Step::Field(0), Step::Measure(CheckedMeasure::Capacity)],
+            )
             .expect("a value");
         assert_eq!(state.node(capacity), &Node::Constant(4), "g.slots.cap");
     });
@@ -3034,7 +3683,11 @@ fn a_measure_has_the_measure_that_bounds_it_beside_it() {
             Some((CheckedMeasure::Length, Node::Constant(4))),
             "row^.cap beside row^.len"
         );
-        assert_eq!(state.bound_beside(m).expect("a value"), None, "cells^.inner.len");
+        assert_eq!(
+            state.bound_beside(m).expect("a value"),
+            None,
+            "cells^.inner.len"
+        );
     });
     let items = "fn counted(ring: &Ring<u64>, paged: &Paged<u64>) -> r: u64 reads(ring), reads(paged) {\n  let head = ring^.head;\n  let cap = ring^.cap;\n  let pages = paged^.pages.len;\n  let len = paged^.len;\n  return head;\n}\n";
     with_state_of(items, "counted", |kept, state| {
@@ -3099,7 +3752,10 @@ fn a_part_of_a_chain_of_joins_resolves_each_joined_value_once() {
         text
     };
     let (short, long) = (parts_of_a_chain(12, chain), parts_of_a_chain(24, chain));
-    assert!(short >= 12, "the chain's payload is read through its joins: {short}");
+    assert!(
+        short >= 12,
+        "the chain's payload is read through its joins: {short}"
+    );
     assert!(long <= 5 * short, "{short} parts at 12 joins, {long} at 24");
 }
 
@@ -3116,11 +3772,16 @@ fn a_measure_of_a_chain_of_joined_references_resolves_each_reference_once() {
                 join - 1
             ));
         }
-        text.push_str(&format!("  let length = r{length}^.len;\n  return length;\n}}\n"));
+        text.push_str(&format!(
+            "  let length = r{length}^.len;\n  return length;\n}}\n"
+        ));
         text
     };
     let (short, long) = (parts_of_a_chain(12, chain), parts_of_a_chain(24, chain));
-    assert!(short >= 12, "the chain's length is read through its joins: {short}");
+    assert!(
+        short >= 12,
+        "the chain's length is read through its joins: {short}"
+    );
     assert!(long <= 5 * short, "{short} parts at 12 joins, {long} at 24");
 }
 
@@ -3142,6 +3803,9 @@ fn the_places_of_a_chain_of_joined_references_resolve_each_reference_once() {
         text
     };
     let (short, long) = (parts_of_a_chain(12, chain), parts_of_a_chain(24, chain));
-    assert!(short >= 12, "the places are read through the joins: {short}");
+    assert!(
+        short >= 12,
+        "the places are read through the joins: {short}"
+    );
     assert!(long <= 5 * short, "{short} parts at 12 joins, {long} at 24");
 }

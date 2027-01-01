@@ -36,10 +36,16 @@ fn answers(items: &str, expected: &[(&str, bool)]) {
 /// `items` proves its goals, and with `stop` replaced by a function that may
 /// return it proves none.
 fn only_where_it_stops(items: &str, goals: &[&str]) {
-    answers(items, &goals.iter().map(|goal| (*goal, true)).collect::<Vec<_>>());
+    answers(
+        items,
+        &goals.iter().map(|goal| (*goal, true)).collect::<Vec<_>>(),
+    );
     let returning = items.replace("stop(", "may(");
     assert_ne!(returning, items);
-    answers(&returning, &goals.iter().map(|goal| (*goal, false)).collect::<Vec<_>>());
+    answers(
+        &returning,
+        &goals.iter().map(|goal| (*goal, false)).collect::<Vec<_>>(),
+    );
 }
 
 /// [STATE-4, STATE-5] the exits of a loop join as any join does: the `break`
@@ -97,7 +103,12 @@ fn a_call_through_a_reference_rebound_in_the_input_left_out_keeps_the_other_plac
 fn two_inputs_that_remain_bound_a_joined_value_by_themselves() {
     answers(
         "fn probe(k: u64, q: u64) -> result: unit pure {\n  let y = 0_u64;\n  match k {\n    0_u64 => {\n      set y = 1_u64;\n    }\n    1_u64 => {\n      set y = 2_u64;\n    }\n    else => {\n      if q < 7_u64 {\n        return unit;\n      }\n      set y = stop(x: q);\n      set y = 100_u64;\n    }\n  }\n  invariant most: y <= 2_u64;\n  invariant least: y >= 1_u64;\n  invariant one: y <= 1_u64;\n  invariant two: y >= 2_u64;\n  return unit;\n}\n",
-        &[("most", true), ("least", true), ("one", false), ("two", false)],
+        &[
+            ("most", true),
+            ("least", true),
+            ("one", false),
+            ("two", false),
+        ],
     );
 }
 
@@ -205,14 +216,17 @@ fn an_arm_the_held_state_s_invariant_contradicts_is_left_out() {
 
 /// The start of a body in which `r` names `a`, and `b` only where the input
 /// left out is taken.
-const REBOUND: &str = "  let r = &a;\n  if q >= 7_u64 {\n    let never = stop(x: q);\n    set r = &b;\n  }\n";
+const REBOUND: &str =
+    "  let r = &a;\n  if q >= 7_u64 {\n    let never = stop(x: q);\n    set r = &b;\n  }\n";
 
 /// [STATE-4, REF-1, OP-17] a window operation through such a reference
 /// changes the length of the one window it names.
 #[test]
 fn a_window_operation_through_a_reference_rebound_in_the_input_left_out_keeps_the_other_window() {
     only_where_it_stops(
-        &format!("fn probe(q: u64) -> result: unit pure {{\n  let a = slots_new::<u64, 4>();\n  let b = slots_new::<u64, 4>();\n{REBOUND}  place_back(window: r, value: 1_u64);\n  invariant grown: a.len == 1_u64;\n  invariant kept: b.len == 0_u64;\n  return unit;\n}}\n"),
+        &format!(
+            "fn probe(q: u64) -> result: unit pure {{\n  let a = slots_new::<u64, 4>();\n  let b = slots_new::<u64, 4>();\n{REBOUND}  place_back(window: r, value: 1_u64);\n  invariant grown: a.len == 1_u64;\n  invariant kept: b.len == 0_u64;\n  return unit;\n}}\n"
+        ),
         &["grown", "kept"],
     );
 }
@@ -222,7 +236,9 @@ fn a_window_operation_through_a_reference_rebound_in_the_input_left_out_keeps_th
 #[test]
 fn an_exchange_through_a_reference_rebound_in_the_input_left_out_keeps_the_other_place() {
     only_where_it_stops(
-        &format!("fn probe(q: u64) -> result: unit pure {{\n  let a = slots_new::<u64, 4>();\n  let b = slots_new::<u64, 4>();\n  let c = slots_new::<u64, 4>();\n  place_back(window: &a, value: 1_u64);\n  place_back(window: &c, value: 1_u64);\n  place_back(window: &c, value: 1_u64);\n{REBOUND}  swap(first: r, second: &c);\n  invariant given: a.len == 2_u64;\n  invariant taken: c.len == 1_u64;\n  invariant kept: b.len == 0_u64;\n  return unit;\n}}\n"),
+        &format!(
+            "fn probe(q: u64) -> result: unit pure {{\n  let a = slots_new::<u64, 4>();\n  let b = slots_new::<u64, 4>();\n  let c = slots_new::<u64, 4>();\n  place_back(window: &a, value: 1_u64);\n  place_back(window: &c, value: 1_u64);\n  place_back(window: &c, value: 1_u64);\n{REBOUND}  swap(first: r, second: &c);\n  invariant given: a.len == 2_u64;\n  invariant taken: c.len == 1_u64;\n  invariant kept: b.len == 0_u64;\n  return unit;\n}}\n"
+        ),
         &["given", "taken", "kept"],
     );
 }
@@ -233,7 +249,9 @@ fn an_exchange_through_a_reference_rebound_in_the_input_left_out_keeps_the_other
 #[test]
 fn a_call_through_two_references_renews_both_places_it_names() {
     answers(
-        &format!("fn renew(p: &u64, o: &u64, v: u64) -> result: unit writes(p), writes(o) {{\n  set p^ = v;\n  set o^ = v;\n  return unit;\n}}\n\nfn probe(q: u64, v: u64) -> result: unit pure {{\n  let a = 1_u64;\n  let b = 2_u64;\n  let c = 3_u64;\n{REBOUND}  renew(p: r, o: &c, v: v);\n  invariant kept: b == 2_u64;\n  invariant first: a == 1_u64;\n  invariant second: c == 3_u64;\n  return unit;\n}}\n"),
+        &format!(
+            "fn renew(p: &u64, o: &u64, v: u64) -> result: unit writes(p), writes(o) {{\n  set p^ = v;\n  set o^ = v;\n  return unit;\n}}\n\nfn probe(q: u64, v: u64) -> result: unit pure {{\n  let a = 1_u64;\n  let b = 2_u64;\n  let c = 3_u64;\n{REBOUND}  renew(p: r, o: &c, v: v);\n  invariant kept: b == 2_u64;\n  invariant first: a == 1_u64;\n  invariant second: c == 3_u64;\n  return unit;\n}}\n"
+        ),
         &[("kept", true), ("first", false), ("second", false)],
     );
 }
@@ -259,26 +277,40 @@ fn an_input_left_out_counts_nothing_against_the_ceiling() {
     for (what, rest) in [
         (
             "the input left out is over the ceiling",
-            format!("  let y = k;\n  if k >= 7_u64 {{\n{stopping}    set y = v0;\n  }}\n  invariant same: y == k;\n"),
+            format!(
+                "  let y = k;\n  if k >= 7_u64 {{\n{stopping}    set y = v0;\n  }}\n  invariant same: y == k;\n"
+            ),
         ),
         (
             "the input that remains is over the ceiling",
-            format!("  let y = v0;\n  if k >= 7_u64 {{\n{stopping}    set y = k;\n  }}\n  invariant same: y == v0;\n"),
+            format!(
+                "  let y = v0;\n  if k >= 7_u64 {{\n{stopping}    set y = k;\n  }}\n  invariant same: y == v0;\n"
+            ),
         ),
         (
             "two inputs over the ceiling remain",
-            format!("  let y = v0;\n  let z = v0;\n  if n == 9_u64 {{\n    set y = v1.b;\n    set z = v1.b;\n  }} else if k >= 7_u64 {{\n{stopping}    set y = k;\n    set z = n;\n  }}\n  invariant same: y == z;\n"),
+            format!(
+                "  let y = v0;\n  let z = v0;\n  if n == 9_u64 {{\n    set y = v1.b;\n    set z = v1.b;\n  }} else if k >= 7_u64 {{\n{stopping}    set y = k;\n    set z = n;\n  }}\n  invariant same: y == z;\n"
+            ),
         ),
     ] {
         for (called, proved) in [("stop(", true), ("may(", false)] {
-            let source = format!("{CALLEES}{}", chain(5, Taking::Branch, &rest)).replace("= stop(", &format!("= {called}"));
+            let source = format!("{CALLEES}{}", chain(5, Taking::Branch, &rest))
+                .replace("= stop(", &format!("= {called}"));
             let (kept, _) = checked(&source, "probe");
-            let mut state = kept.state().expect("the state forms").tried(16, Trial::default());
+            let mut state = kept
+                .state()
+                .expect("the state forms")
+                .tried(16, Trial::default());
             let walked = walk(&kept, &mut state, Shortcuts::On);
             let [(_, outcome)] = walked.invariants.as_slice() else {
                 panic!("{what}: {:?}", walked.invariants);
             };
-            assert_eq!(*outcome == Outcome::Proved, proved, "{what}, {called}: {outcome:?}");
+            assert_eq!(
+                *outcome == Outcome::Proved,
+                proved,
+                "{what}, {called}: {outcome:?}"
+            );
             assert_eq!(state.validate(), Ok(()), "{what}, {called}");
             assert_eq!(state.left_out_late, 0, "{what}, {called}");
         }
@@ -295,31 +327,57 @@ fn an_input_left_out_decides_nothing_of_a_read_through_a_reference() {
     let mut types = String::new();
     let mut descent = "  let q5 = root;\n".to_owned();
     for level in 1..=5 {
-        let below = if level == 1 { "u64".to_owned() } else { format!("T{}", level - 1) };
-        let _ = write!(types, "struct T{level} {{\n  a: {below};\n  b: {below};\n}}\n\n");
+        let below = if level == 1 {
+            "u64".to_owned()
+        } else {
+            format!("T{}", level - 1)
+        };
+        let _ = write!(
+            types,
+            "struct T{level} {{\n  a: {below};\n  b: {below};\n}}\n\n"
+        );
     }
     for to in (0..5).rev() {
         let from = to + 1;
-        let _ = write!(descent, "  let q{to} = &q{from}^.a;\n  if n > {to}_u64 {{\n    set q{to} = &q{from}^.b;\n  }}\n");
+        let _ = write!(
+            descent,
+            "  let q{to} = &q{from}^.a;\n  if n > {to}_u64 {{\n    set q{to} = &q{from}^.b;\n  }}\n"
+        );
     }
     descent.push_str("  let w = &q1^.b;\n  if n > 20_u64 {\n    set w = &q1^.a;\n  }\n");
     let many = (0..20)
-        .map(|write| format!("      if m > {write}_u64 {{\n        set r^ = {}_u64;\n      }}\n", write + 5))
+        .map(|write| {
+            format!(
+                "      if m > {write}_u64 {{\n        set r^ = {}_u64;\n      }}\n",
+                write + 5
+            )
+        })
         .collect::<String>();
     let many = format!("      set r^ = 4_u64;\n{many}");
     let mut wrong = Vec::new();
     for (what, second, never) in [
         ("the input left out writes nothing", "", ""),
-        ("the input left out writes more values than the ceiling", "", many.as_str()),
+        (
+            "the input left out writes more values than the ceiling",
+            "",
+            many.as_str(),
+        ),
         ("the join selects the reference", "      set r = w;\n", ""),
-        ("the join selects the reference, with many writes left out", "      set r = w;\n", many.as_str()),
+        (
+            "the join selects the reference, with many writes left out",
+            "      set r = w;\n",
+            many.as_str(),
+        ),
     ] {
         for (called, proved) in [("stop", true), ("may", false)] {
             let source = format!(
                 "{CALLEES}{types}fn probe(root: &T5, n: u64, m: u64, k: u64, p: u64) -> result: unit writes(root) {{\n{descent}  let r = q0;\n  match k {{\n    0_u64 => {{\n      set r^ = 1_u64;\n    }}\n    1_u64 => {{\n{second}      set r^ = 2_u64;\n    }}\n    else => {{\n      if p < 7_u64 {{\n        return unit;\n      }}\n      let never = {called}(x: p);\n{never}    }}\n  }}\n  let x = r^;\n  invariant most: x <= 2_u64;\n  return unit;\n}}\n"
             );
             let (kept, _) = checked(&source, "probe");
-            let mut state = kept.state().expect("the state forms").tried(16, Trial::default());
+            let mut state = kept
+                .state()
+                .expect("the state forms")
+                .tried(16, Trial::default());
             let walked = walk(&kept, &mut state, Shortcuts::On);
             let [(_, outcome)] = walked.invariants.as_slice() else {
                 panic!("{what}: {:?}", walked.invariants);

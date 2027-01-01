@@ -1,9 +1,9 @@
 module
 
-public import Whitefoot.DescribeProof.Expressions.BindingKeys
-public import Whitefoot.DescribeProof.Expressions.PlaceOffsets
 public import Whitefoot.DescribeProof.Expressions.PlaceSteps
 public import Whitefoot.DescribeProof.Expressions.StoresLeft
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
+public import Whitefoot.DescribeProof.Expressions.Operands
 
 /-!
 # The walk of a place's steps (part L8, #2200)

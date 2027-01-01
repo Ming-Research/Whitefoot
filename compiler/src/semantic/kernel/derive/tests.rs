@@ -9,10 +9,11 @@ use std::collections::BTreeMap;
 use super::super::number::Num;
 use super::super::relation::{self, Shared};
 use super::super::state::StateFailure;
-use super::instances::{
-    ATOMS, AtInstance, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Stated, Template, TemplateLiteral,
-};
 use super::held::Held;
+use super::instances::{
+    ATOMS, AtInstance, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Stated, Template,
+    TemplateLiteral,
+};
 use super::literal::{AtomId, Lin, Literal, Rel};
 use super::search::{Choice, Given, JoinChoice, Problem, Rule, Verdict};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
@@ -36,13 +37,19 @@ fn c(value: i128) -> Lin {
 
 /// `sum coefficient * atom + constant`.
 fn lin(terms: &[(AtomId, i128)], constant: i128) -> Lin {
-    Lin::of(terms.iter().map(|(atom, value)| (*atom, n(*value))), n(constant))
+    Lin::of(
+        terms.iter().map(|(atom, value)| (*atom, n(*value))),
+        n(constant),
+    )
 }
 
 fn given(literals: Vec<Literal>) -> Vec<Given> {
     literals
         .into_iter()
-        .map(|literal| Given { literal, reaches: true })
+        .map(|literal| Given {
+            literal,
+            reaches: true,
+        })
         .collect()
 }
 
@@ -65,9 +72,11 @@ fn has_model_in_box(problem: &Problem, span: i128) -> bool {
     let mut values = vec![-span; count];
     loop {
         let value_of = |lin: &Lin| {
-            lin.terms.iter().fold(lin.constant.clone(), |sum, (atom, coefficient)| {
-                sum.plus(&coefficient.times(&n(values[*atom as usize])))
-            })
+            lin.terms
+                .iter()
+                .fold(lin.constant.clone(), |sum, (atom, coefficient)| {
+                    sum.plus(&coefficient.times(&n(values[*atom as usize])))
+                })
         };
         let holds = |literal: &Literal| {
             let value = value_of(&literal.lin);
@@ -82,31 +91,37 @@ fn has_model_in_box(problem: &Problem, span: i128) -> bool {
         };
         // Reads of one version at equal subscripts are one value.
         let congruent = problem.atoms.iter().enumerate().all(|(first, kind)| {
-            problem.atoms.iter().enumerate().all(|(second, other)| match (kind, other) {
-                (
-                    AtomKind::Read { base, subscripts },
-                    AtomKind::Read {
-                        base: other_base,
-                        subscripts: other_subscripts,
-                    },
-                ) if base == other_base
-                    && subscripts.len() == other_subscripts.len()
-                    && subscripts
-                        .iter()
-                        .zip(other_subscripts)
-                        .all(|(left, right)| value_of(left) == value_of(right)) =>
-                {
-                    values[first] == values[second]
-                }
-                _ => true,
-            })
+            problem
+                .atoms
+                .iter()
+                .enumerate()
+                .all(|(second, other)| match (kind, other) {
+                    (
+                        AtomKind::Read { base, subscripts },
+                        AtomKind::Read {
+                            base: other_base,
+                            subscripts: other_subscripts,
+                        },
+                    ) if base == other_base
+                        && subscripts.len() == other_subscripts.len()
+                        && subscripts
+                            .iter()
+                            .zip(other_subscripts)
+                            .all(|(left, right)| value_of(left) == value_of(right)) =>
+                    {
+                        values[first] == values[second]
+                    }
+                    _ => true,
+                })
         });
         if congruent
             && problem.given.iter().all(|given| holds(&given.literal))
-            && problem
-                .choices
-                .iter()
-                .all(|choice| choice.alternatives.iter().any(|alternative| alternative.iter().all(holds)))
+            && problem.choices.iter().all(|choice| {
+                choice
+                    .alternatives
+                    .iter()
+                    .any(|alternative| alternative.iter().all(holds))
+            })
             && problem
                 .rules
                 .iter()
@@ -206,7 +221,10 @@ fn reads_at_solved_equal_subscripts_are_one_value() {
         ]),
         ..Problem::default()
     };
-    assert!(contradictory(&problem(Literal::equal(&x(i), &lin(&[(j, 1)], -1)))));
+    assert!(contradictory(&problem(Literal::equal(
+        &x(i),
+        &lin(&[(j, 1)], -1)
+    ))));
     // Held apart at a constant difference: consistent.
     assert!(!contradictory(&problem(Literal::equal(&x(i), &x(j)))));
     // Neither: the read pair splits into equal and apart, and apart is open.
@@ -240,7 +258,10 @@ fn exclusions_refute_at_a_member_and_split_over_their_gaps() {
         ..Problem::default()
     };
     assert!(contradictory(&fixed(2)));
-    assert!(!contradictory(&fixed(5)), "a solved constant outside the set");
+    assert!(
+        !contradictory(&fixed(5)),
+        "a solved constant outside the set"
+    );
     // 1 <= v <= 3 and v outside {1, 2, 3}: every gap is refuted.
     let boxed = Problem {
         atoms: plain(1),
@@ -267,7 +288,10 @@ fn exclusions_refute_at_a_member_and_split_over_their_gaps() {
     // The empty set excludes nothing.
     let empty = Problem {
         atoms: plain(1),
-        given: given(vec![Literal::excluded(x(v), []), Literal::equal(&x(v), &c(0))]),
+        given: given(vec![
+            Literal::excluded(x(v), []),
+            Literal::equal(&x(v), &c(0)),
+        ]),
         ..Problem::default()
     };
     assert!(!contradictory(&empty));
@@ -278,12 +302,18 @@ fn exclusions_refute_at_a_member_and_split_over_their_gaps() {
 #[test]
 fn a_domain_atom_contradicts_its_other_polarity() {
     let both = Problem {
-        given: given(vec![Literal::domain(4, Vec::<Lin>::new(), true), Literal::domain(4, Vec::<Lin>::new(), false)]),
+        given: given(vec![
+            Literal::domain(4, Vec::<Lin>::new(), true),
+            Literal::domain(4, Vec::<Lin>::new(), false),
+        ]),
         ..Problem::default()
     };
     assert!(contradictory(&both));
     let other_row = Problem {
-        given: given(vec![Literal::domain(4, Vec::<Lin>::new(), true), Literal::domain(5, Vec::<Lin>::new(), false)]),
+        given: given(vec![
+            Literal::domain(4, Vec::<Lin>::new(), true),
+            Literal::domain(5, Vec::<Lin>::new(), false),
+        ]),
         ..Problem::default()
     };
     assert!(!contradictory(&other_row));
@@ -302,7 +332,10 @@ fn an_exclusion_contradicts_its_negation() {
     let one_more = Literal::equal(&x(w), &lin(&[(v, 1)], 0));
     let cases = [
         (vec![outside.clone(), within(x(v), [1, 4])], true),
-        (vec![outside.clone(), one_more.clone(), within(x(w), [1, 4])], true),
+        (
+            vec![outside.clone(), one_more.clone(), within(x(w), [1, 4])],
+            true,
+        ),
         (vec![outside.clone(), within(x(w), [1, 4]), one_more], true),
         (vec![outside.clone(), within(x(v), [1, 5])], false),
         (vec![outside, within(x(w), [1, 4])], false),
@@ -311,15 +344,29 @@ fn an_exclusion_contradicts_its_negation() {
     let theory = Theory { atoms: &atoms };
     for (literals, expected) in cases {
         for literals in [literals.clone(), literals.into_iter().rev().collect()] {
-            let units = literals.iter().cloned().map(Unit::given).collect::<Vec<_>>();
-            let whole = theory.contradiction(&units, &mut TheoryWork::default()).is_some();
+            let units = literals
+                .iter()
+                .cloned()
+                .map(Unit::given)
+                .collect::<Vec<_>>();
+            let whole = theory
+                .contradiction(&units, &mut TheoryWork::default())
+                .is_some();
             assert_eq!(whole, expected, "{literals:?}");
             let bounded = theory.bounds(&units, &x(v), &mut TheoryWork::default());
             assert_eq!(bounded.is_none(), expected, "{literals:?}");
             let mut held = Held::new(&atoms);
             let mut added = false;
             for unit in &units {
-                added = added || held.add([(&unit.literal, &unit.tags)], false, None, &mut TheoryWork::default()).is_some();
+                added = added
+                    || held
+                        .add(
+                            [(&unit.literal, &unit.tags)],
+                            false,
+                            None,
+                            &mut TheoryWork::default(),
+                        )
+                        .is_some();
             }
             assert_eq!(added, expected, "one by one: {literals:?}");
         }
@@ -334,31 +381,70 @@ fn an_exclusion_contradicts_its_negation() {
 fn a_domain_atom_s_operands_are_compared_over_the_solutions() {
     // Atoms 0 to 2 are plain; 3 and 4 read one version at 0 + 1 and at 1.
     let atoms = || {
-        let read = |subscript| AtomKind::Read { base: 0, subscripts: vec![subscript] };
-        vec![AtomKind::Plain, AtomKind::Plain, AtomKind::Plain, read(lin(&[(0, 1)], 1)), read(x(1))]
+        let read = |subscript| AtomKind::Read {
+            base: 0,
+            subscripts: vec![subscript],
+        };
+        vec![
+            AtomKind::Plain,
+            AtomKind::Plain,
+            AtomKind::Plain,
+            read(lin(&[(0, 1)], 1)),
+            read(x(1)),
+        ]
     };
-    let opposed = |left: Lin, right: Lin| vec![Literal::domain(4, [left, x(2)], true), Literal::domain(4, [right, x(2)], false)];
+    let opposed = |left: Lin, right: Lin| {
+        vec![
+            Literal::domain(4, [left, x(2)], true),
+            Literal::domain(4, [right, x(2)], false),
+        ]
+    };
     let next = Literal::equal(&x(1), &lin(&[(0, 1)], 1));
-    let problem = |literals: Vec<Literal>, choices: Vec<Choice>| Problem { atoms: atoms(), given: given(literals), choices, ..Problem::default() };
+    let problem = |literals: Vec<Literal>, choices: Vec<Choice>| Problem {
+        atoms: atoms(),
+        given: given(literals),
+        choices,
+        ..Problem::default()
+    };
     for (left, right) in [(lin(&[(0, 1)], 1), x(1)), (x(3), x(4))] {
         let pair = opposed(left, right);
         let with = [pair.as_slice(), std::slice::from_ref(&next)].concat();
         let mut last = with.clone();
         last.rotate_right(1);
         for literals in [with, last] {
-            assert!(contradictory(&problem(literals.clone(), Vec::new())), "{literals:?}");
+            assert!(
+                contradictory(&problem(literals.clone(), Vec::new())),
+                "{literals:?}"
+            );
         }
-        assert!(!contradictory(&problem(pair.clone(), Vec::new())), "{pair:?}");
+        assert!(
+            !contradictory(&problem(pair.clone(), Vec::new())),
+            "{pair:?}"
+        );
         // The equality is the one case left of a choice, and not where two are.
-        let choice = |other: Literal| vec![Choice { alternatives: vec![vec![next.clone()], vec![other]], join: None }];
+        let choice = |other: Literal| {
+            vec![Choice {
+                alternatives: vec![vec![next.clone()], vec![other]],
+                join: None,
+            }]
+        };
         let far = Literal::equal(&x(2), &c(5));
         let low = Literal::at_most(&x(2), &c(4));
         let one_left = [pair.as_slice(), std::slice::from_ref(&low)].concat();
-        assert!(contradictory(&problem(one_left, choice(far.clone()))), "{pair:?}");
-        assert!(!contradictory(&problem(pair.clone(), choice(far))), "{pair:?}");
+        assert!(
+            contradictory(&problem(one_left, choice(far.clone()))),
+            "{pair:?}"
+        );
+        assert!(
+            !contradictory(&problem(pair.clone(), choice(far))),
+            "{pair:?}"
+        );
     }
     let apart = opposed(lin(&[(0, 1)], 2), x(1));
-    assert!(!contradictory(&problem([apart.as_slice(), &[next]].concat(), Vec::new())));
+    assert!(!contradictory(&problem(
+        [apart.as_slice(), &[next]].concat(),
+        Vec::new()
+    )));
 }
 
 /// [REL-1, DER-1] the equality of two values compared whole is one atom in
@@ -377,24 +463,48 @@ fn a_whole_equality_holds_of_one_value_and_follows_from_no_two_others() {
         (vec![whole(0, 1, true), whole(1, 2, false), one(0, 2)], true),
         (vec![whole(0, 1, false)], false),
         (vec![whole(0, 1, true), Literal::below(&x(0), &x(1))], false),
-        (vec![whole(0, 1, true), whole(1, 2, true), whole(0, 2, false)], false),
-        (vec![whole(0, 1, true), whole(2, 3, false), one(0, 2)], false),
+        (
+            vec![whole(0, 1, true), whole(1, 2, true), whole(0, 2, false)],
+            false,
+        ),
+        (
+            vec![whole(0, 1, true), whole(2, 3, false), one(0, 2)],
+            false,
+        ),
     ];
     for (literals, expected) in decided {
         for first in 0..literals.len() {
             let mut literals = literals.clone();
             literals.rotate_left(first);
-            let units = literals.iter().cloned().map(Unit::given).collect::<Vec<_>>();
+            let units = literals
+                .iter()
+                .cloned()
+                .map(Unit::given)
+                .collect::<Vec<_>>();
             let atoms = plain(4);
             let theory = Theory { atoms: &atoms }.contradiction(&units, &mut TheoryWork::default());
             assert_eq!(theory.is_some(), expected, "{literals:?}");
             // The last literal as the one case left of a choice.
             let mut given_first = literals.clone();
             let last = given_first.pop().expect("a literal");
-            let left = vec![Choice { alternatives: vec![vec![last], vec![Literal::at_most(&c(1), &c(0))]], join: None }];
+            let left = vec![Choice {
+                alternatives: vec![vec![last], vec![Literal::at_most(&c(1), &c(0))]],
+                join: None,
+            }];
             for (literals, choices) in [(literals.clone(), Vec::new()), (given_first, left)] {
-                let problem = Problem { atoms: atoms.clone(), given: given(literals), choices, ..Problem::default() };
-                assert_eq!(contradictory(&problem), expected, "{:?} {:?}", problem.given, problem.choices);
+                let problem = Problem {
+                    atoms: atoms.clone(),
+                    given: given(literals),
+                    choices,
+                    ..Problem::default()
+                };
+                assert_eq!(
+                    contradictory(&problem),
+                    expected,
+                    "{:?} {:?}",
+                    problem.given,
+                    problem.choices
+                );
             }
         }
     }
@@ -409,18 +519,34 @@ fn a_domain_atom_makes_the_join_of_an_operand_near() {
     let problem = |known: Vec<Literal>| Problem {
         atoms: plain(4),
         given: given(known),
-        choices: vec![join_choice(1, 0, vec![joined], vec![passed(first), passed(second)])],
+        choices: vec![join_choice(
+            1,
+            0,
+            vec![joined],
+            vec![passed(first), passed(second)],
+        )],
         ..Problem::default()
     };
     let whole = |left, right, equal| Literal::whole(x(left), x(right), equal);
     let table = |left, right, positive| Literal::domain(4, [x(left), x(right)], positive);
     for of in [&whole as &dyn Fn(AtomId, AtomId, bool) -> Literal, &table] {
         let denied = of(joined, other, false);
-        assert!(contradictory(&problem(vec![denied.clone(), of(first, other, true), of(second, other, true)])));
-        assert!(!contradictory(&problem(vec![denied, of(first, other, true)])));
+        assert!(contradictory(&problem(vec![
+            denied.clone(),
+            of(first, other, true),
+            of(second, other, true)
+        ])));
+        assert!(!contradictory(&problem(vec![
+            denied,
+            of(first, other, true)
+        ])));
     }
     // A whole equality's two values stand in either order.
-    assert!(contradictory(&problem(vec![whole(other, joined, false), whole(first, other, true), whole(other, second, true)])));
+    assert!(contradictory(&problem(vec![
+        whole(other, joined, false),
+        whole(first, other, true),
+        whole(other, second, true)
+    ])));
 }
 
 /// [DER-1] step 3: each inequality is tightened as it is written and
@@ -441,7 +567,10 @@ fn derived_inequalities_are_not_tightened_again() {
         ..Problem::default()
     };
     assert!(!contradictory(&problem));
-    assert!(!has_model_in_box(&problem, 3), "no integer solution, as the test claims");
+    assert!(
+        !has_model_in_box(&problem, 3),
+        "no integer solution, as the test claims"
+    );
     // A literal written with a common divisor is tightened: 2z <= 1 is z <= 0.
     let written = Problem {
         atoms: plain(1),
@@ -465,30 +594,71 @@ fn a_bound_whose_end_value_is_excluded_is_strict() {
     let theory = Theory { atoms: &atoms };
     let bounds = |literals: Vec<Literal>, form: Lin| {
         let units = literals.into_iter().map(Unit::given).collect::<Vec<_>>();
-        theory.bounds(&units, &form, &mut TheoryWork::default()).expect("consistent facts")
+        theory
+            .bounds(&units, &form, &mut TheoryWork::default())
+            .expect("consistent facts")
     };
     let at_most_one = Literal::at_most(&x(v), &c(1));
     let highest = |excluded: Literal| bounds(vec![at_most_one.clone(), excluded], x(v)).1;
     // 2v != 2 is v != 1, written either way; 2v != 3 always holds.
-    assert_eq!(highest(Literal::unequal(&lin(&[(v, 2)], 0), &c(2))), Some(n(0)));
-    assert_eq!(highest(Literal::unequal(&c(2), &lin(&[(v, 2)], 0))), Some(n(0)));
-    assert_eq!(highest(Literal::unequal(&lin(&[(v, 2)], 0), &c(3))), Some(n(1)));
+    assert_eq!(
+        highest(Literal::unequal(&lin(&[(v, 2)], 0), &c(2))),
+        Some(n(0))
+    );
+    assert_eq!(
+        highest(Literal::unequal(&c(2), &lin(&[(v, 2)], 0))),
+        Some(n(0))
+    );
+    assert_eq!(
+        highest(Literal::unequal(&lin(&[(v, 2)], 0), &c(3))),
+        Some(n(1))
+    );
     // 2v <= 3 is v <= 1 before it is made strict.
     let halved = Literal::at_most(&lin(&[(v, 2)], 0), &c(3));
-    assert_eq!(bounds(vec![halved, Literal::unequal(&x(v), &c(1))], x(v)).1, Some(n(0)));
+    assert_eq!(
+        bounds(vec![halved, Literal::unequal(&x(v), &c(1))], x(v)).1,
+        Some(n(0))
+    );
     // An excluded set takes the bound past 1 and 0, and not past -2.
-    assert_eq!(highest(Literal::excluded(x(v), [n(1), n(0), n(-2)])), Some(n(-1)));
-    assert_eq!(highest(Literal::excluded(lin(&[(v, -3)], 1), [n(-2), n(5)])), Some(n(0)));
+    assert_eq!(
+        highest(Literal::excluded(x(v), [n(1), n(0), n(-2)])),
+        Some(n(-1))
+    );
+    assert_eq!(
+        highest(Literal::excluded(lin(&[(v, -3)], 1), [n(-2), n(5)])),
+        Some(n(0))
+    );
     // A lower bound, over two atoms, is raised.
     let sum = lin(&[(v, 1), (w, 1)], 0);
-    let least = bounds(vec![Literal::at_most(&c(4), &sum), Literal::unequal(&sum, &c(4))], sum.clone()).0;
+    let least = bounds(
+        vec![Literal::at_most(&c(4), &sum), Literal::unequal(&sum, &c(4))],
+        sum.clone(),
+    )
+    .0;
     assert_eq!(least, Some(n(5)));
     // The theory step alone finds the two contradictory, with no case tried.
-    let units = [at_most_one, Literal::unequal(&x(v), &c(1)), Literal::at_most(&c(1), &x(v))].map(Unit::given);
-    assert!(theory.contradiction(&units, &mut TheoryWork::default()).is_some());
-    let loose = [Literal::at_most(&x(v), &c(1)), Literal::unequal(&lin(&[(v, 2)], 0), &c(3)), Literal::at_most(&c(1), &x(v))]
-        .map(Unit::given);
-    assert!(theory.contradiction(&loose, &mut TheoryWork::default()).is_none());
+    let units = [
+        at_most_one,
+        Literal::unequal(&x(v), &c(1)),
+        Literal::at_most(&c(1), &x(v)),
+    ]
+    .map(Unit::given);
+    assert!(
+        theory
+            .contradiction(&units, &mut TheoryWork::default())
+            .is_some()
+    );
+    let loose = [
+        Literal::at_most(&x(v), &c(1)),
+        Literal::unequal(&lin(&[(v, 2)], 0), &c(3)),
+        Literal::at_most(&c(1), &x(v)),
+    ]
+    .map(Unit::given);
+    assert!(
+        theory
+            .contradiction(&loose, &mut TheoryWork::default())
+            .is_none()
+    );
 }
 
 /// [DER-1] step 4: a disequality splits as `<` and `>`.
@@ -507,7 +677,10 @@ fn a_disequality_splits_into_its_two_sides() {
     assert!(contradictory(&problem));
     let open = Problem {
         atoms: plain(1),
-        given: given(vec![Literal::unequal(&x(v), &c(1)), Literal::at_most(&c(0), &x(v))]),
+        given: given(vec![
+            Literal::unequal(&x(v), &c(1)),
+            Literal::at_most(&c(0), &x(v)),
+        ]),
         ..Problem::default()
     };
     assert!(!contradictory(&open));
@@ -526,7 +699,10 @@ fn a_rule_fires_only_on_entailed_premises() {
     };
     let with = |lower| Problem {
         atoms: plain(2),
-        given: given(vec![Literal::at_most(&c(lower), &x(a)), Literal::at_most(&c(1), &x(b))]),
+        given: given(vec![
+            Literal::at_most(&c(lower), &x(a)),
+            Literal::at_most(&c(1), &x(b)),
+        ]),
         rules: vec![rule.clone()],
         ..Problem::default()
     };
@@ -534,7 +710,12 @@ fn a_rule_fires_only_on_entailed_premises() {
     assert!(!contradictory(&with(2)));
 }
 
-fn join_choice(join: u32, order: usize, names: Vec<AtomId>, alternatives: Vec<Vec<Literal>>) -> Choice {
+fn join_choice(
+    join: u32,
+    order: usize,
+    names: Vec<AtomId>,
+    alternatives: Vec<Vec<Literal>>,
+) -> Choice {
     Choice {
         alternatives,
         join: Some(JoinChoice { join, order, names }),
@@ -572,7 +753,9 @@ fn a_near_join_is_probed_and_one_that_is_not_near_is_named() {
     assert_eq!(work.decided_by_probes, 1);
     // With s != 1 beside it, probing refutes both cases.
     let mut refuted = near.clone();
-    refuted.given.extend(given(vec![Literal::unequal(&x(s), &c(1))]));
+    refuted
+        .given
+        .extend(given(vec![Literal::unequal(&x(s), &c(1))]));
     assert!(contradictory(&refuted));
     assert!(!has_model_in_box(&refuted, 3));
     // A choice that names only w, which nothing reaches, is not probed.
@@ -607,7 +790,10 @@ fn a_join_s_choice_is_probed_and_never_split() {
             3,
             0,
             vec![x0],
-            vec![vec![Literal::unequal(&x(x0), &x(y))], vec![Literal::unequal(&x(z), &x(w))]],
+            vec![
+                vec![Literal::unequal(&x(x0), &x(y))],
+                vec![Literal::unequal(&x(z), &x(w))],
+            ],
         )],
         ..Problem::default()
     };
@@ -628,7 +814,15 @@ fn probing_repeats_until_nothing_changes() {
         given: given(vec![Literal::at_most(&c(5), &x(a))]),
         choices: vec![
             // Older: b is 0 or 7; near only once b is reached.
-            join_choice(1, 0, vec![b], vec![vec![Literal::equal(&x(b), &c(0))], vec![Literal::equal(&x(b), &c(7))]]),
+            join_choice(
+                1,
+                0,
+                vec![b],
+                vec![
+                    vec![Literal::equal(&x(b), &c(0))],
+                    vec![Literal::equal(&x(b), &c(7))],
+                ],
+            ),
             // Newer: a is 1 with b == 0, or 6 with b == 7.
             join_choice(
                 2,
@@ -675,12 +869,30 @@ fn bounds_agree_with_the_definition_of_an_interval() {
         let refutes = |literal: Literal| {
             let mut with = units.clone();
             with.push(Unit::given(literal));
-            theory.contradiction(&with, &mut TheoryWork::default()).is_some()
+            theory
+                .contradiction(&with, &mut TheoryWork::default())
+                .is_some()
         };
-        let below = |bound: &Num| refutes(Literal::at_most(&form, &Lin::constant(bound.minus(&Num::ONE))));
-        let above = |bound: &Num| refutes(Literal::at_most(&Lin::constant(bound.plus(&Num::ONE)), &form));
-        assert!(below(&low) && !below(&low.plus(&Num::ONE)), "lo of {form:?}");
-        assert!(above(&high) && !above(&high.minus(&Num::ONE)), "hi of {form:?}");
+        let below = |bound: &Num| {
+            refutes(Literal::at_most(
+                &form,
+                &Lin::constant(bound.minus(&Num::ONE)),
+            ))
+        };
+        let above = |bound: &Num| {
+            refutes(Literal::at_most(
+                &Lin::constant(bound.plus(&Num::ONE)),
+                &form,
+            ))
+        };
+        assert!(
+            below(&low) && !below(&low.plus(&Num::ONE)),
+            "lo of {form:?}"
+        );
+        assert!(
+            above(&high) && !above(&high.minus(&Num::ONE)),
+            "hi of {form:?}"
+        );
     }
     // Contradictory units give no bounds.
     let mut contradicting = units.clone();
@@ -722,7 +934,10 @@ struct Stream(u64);
 
 impl Stream {
     fn next(&mut self, below: u64) -> u64 {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 33) % below
     }
 
@@ -738,11 +953,18 @@ struct Form(Vec<(u32, i128)>, i128);
 
 impl Form {
     fn at(&self, values: &[i128]) -> i128 {
-        self.0.iter().map(|(atom, factor)| factor * values[*atom as usize]).sum::<i128>() + self.1
+        self.0
+            .iter()
+            .map(|(atom, factor)| factor * values[*atom as usize])
+            .sum::<i128>()
+            + self.1
     }
 
     fn lin(&self) -> Lin {
-        Lin::of(self.0.iter().map(|(atom, factor)| (*atom, n(*factor))), n(self.1))
+        Lin::of(
+            self.0.iter().map(|(atom, factor)| (*atom, n(*factor))),
+            n(self.1),
+        )
     }
 }
 
@@ -793,7 +1015,10 @@ fn no_generated_problem_an_assignment_satisfies_is_contradictory() {
                     return AtomKind::Plain;
                 }
                 let subscript = Form(vec![(stream.next(2) as u32, 1)], stream.small(1));
-                let kind = AtomKind::Read { base: 0, subscripts: vec![subscript.lin()] };
+                let kind = AtomKind::Read {
+                    base: 0,
+                    subscripts: vec![subscript.lin()],
+                };
                 subscripts.push((atom, subscript));
                 kind
             })
@@ -804,33 +1029,51 @@ fn no_generated_problem_an_assignment_satisfies_is_contradictory() {
                 let atom = stream.next(atom_count as u64) as u32;
                 *terms.entry(atom).or_insert(0) += stream.small(3);
             }
-            Form(terms.into_iter().filter(|(_, value)| *value != 0).collect(), stream.small(4))
+            Form(
+                terms.into_iter().filter(|(_, value)| *value != 0).collect(),
+                stream.small(4),
+            )
         };
         let relation = |stream: &mut Stream| {
             let left = side(stream);
             let right = side(stream);
             Relation(left, stream.next(4), right)
         };
-        let mut problem = Problem { atoms: kinds, ..Problem::default() };
+        let mut problem = Problem {
+            atoms: kinds,
+            ..Problem::default()
+        };
         let mut given = Vec::new();
         for atom in 0..atom_count as u32 {
             given.push(Relation(Form(Vec::new(), -3), 2, Form(vec![(atom, 1)], 0)));
             given.push(Relation(Form(vec![(atom, 1)], 0), 2, Form(Vec::new(), 3)));
         }
         given.extend((0..2 + stream.next(4)).map(|_| relation(&mut stream)));
-        problem.given.extend(given.iter().map(|relation| Given { literal: relation.literal(), reaches: true }));
-        let choices = (0..stream.next(2)).map(|_| [relation(&mut stream), relation(&mut stream)]).collect::<Vec<_>>();
-        problem.choices.extend(choices.iter().map(|choice| Choice {
-            alternatives: choice.iter().map(|relation| vec![relation.literal()]).collect(),
-            join: None,
+        problem.given.extend(given.iter().map(|relation| Given {
+            literal: relation.literal(),
+            reaches: true,
+        }));
+        let choices = (0..stream.next(2))
+            .map(|_| [relation(&mut stream), relation(&mut stream)])
+            .collect::<Vec<_>>();
+        problem.choices.extend(choices.iter().map(|choice| {
+            Choice {
+                alternatives: choice
+                    .iter()
+                    .map(|relation| vec![relation.literal()])
+                    .collect(),
+                join: None,
+            }
         }));
         let rule = (stream.next(2) == 0).then(|| [relation(&mut stream), relation(&mut stream)]);
-        problem.rules.extend(rule.iter().map(|[guard, conclusion]| Rule {
-            condition: Vec::new(),
-            under: None,
-            guards: vec![guard.literal()],
-            conclusions: vec![conclusion.literal()],
-        }));
+        problem
+            .rules
+            .extend(rule.iter().map(|[guard, conclusion]| Rule {
+                condition: Vec::new(),
+                under: None,
+                guards: vec![guard.literal()],
+                conclusions: vec![conclusion.literal()],
+            }));
         let models = |values: &[i128]| {
             given.iter().all(|relation| relation.holds(values))
                 && choices.iter().all(|choice| choice.iter().any(|relation| relation.holds(values)))
@@ -857,8 +1100,15 @@ fn no_generated_problem_an_assignment_satisfies_is_contradictory() {
             (None, false) => missed += 1,
         }
     }
-    assert!(satisfied > 100 && refuted > 100, "{satisfied} satisfied, {refuted} refuted");
-    assert!(missed * 20 < refuted, "{missed} of {} without a model are not refuted", refuted + missed);
+    assert!(
+        satisfied > 100 && refuted > 100,
+        "{satisfied} satisfied, {refuted} refuted"
+    );
+    assert!(
+        missed * 20 < refuted,
+        "{missed} of {} without a model are not refuted",
+        refuted + missed
+    );
 }
 
 /// A problem of `count` plain atoms, each at least zero: consistent.
@@ -904,10 +1154,15 @@ impl Reads for Versions<'_> {
             base: read,
             subscripts: subscripts.to_vec(),
         };
-        let atom = self.0.atoms.iter().position(|known| *known == kind).unwrap_or_else(|| {
-            self.0.atoms.push(kind);
-            self.0.atoms.len() - 1
-        });
+        let atom = self
+            .0
+            .atoms
+            .iter()
+            .position(|known| *known == kind)
+            .unwrap_or_else(|| {
+                self.0.atoms.push(kind);
+                self.0.atoms.len() - 1
+            });
         Ok(x(AtomId::try_from(atom).expect("an atom")))
     }
 
@@ -915,8 +1170,14 @@ impl Reads for Versions<'_> {
         Err(StateFailure("these clauses apply no row".to_owned()))
     }
 
-    fn relation(&mut self, _: &relation::Relation<usize>, _: &[Lin]) -> Result<Vec<Literal>, StateFailure> {
-        Err(StateFailure("these clauses state comparisons alone".to_owned()))
+    fn relation(
+        &mut self,
+        _: &relation::Relation<usize>,
+        _: &[Lin],
+    ) -> Result<Vec<Literal>, StateFailure> {
+        Err(StateFailure(
+            "these clauses state comparisons alone".to_owned(),
+        ))
     }
 
     fn selected(&mut self, read: u32, position: usize) -> Result<Vec<Lin>, StateFailure> {
@@ -925,7 +1186,9 @@ impl Reads for Versions<'_> {
             .atoms
             .iter()
             .filter_map(|kind| match kind {
-                AtomKind::Read { base, subscripts } if *base == read => subscripts.get(position).cloned(),
+                AtomKind::Read { base, subscripts } if *base == read => {
+                    subscripts.get(position).cloned()
+                }
                 _ => None,
             })
             .collect())
@@ -938,7 +1201,9 @@ impl Reads for Versions<'_> {
 
 /// The ceiling `problem` exceeds once step 1 forms the clauses' instances.
 fn ceiling(problem: &mut Problem, clauses: &[Clause]) -> Option<Ceiling> {
-    Versions(problem).ceiling(clauses, ATOMS).expect("the instances form")
+    Versions(problem)
+        .ceiling(clauses, ATOMS, &[])
+        .expect("the instances form")
 }
 
 /// A read of the version 0 at the bound variable plus `offset`.
@@ -1021,7 +1286,10 @@ fn a_fact_with_257_instances_is_over_the_instances_ceiling() {
     assert_eq!(ceiling(&mut at, std::slice::from_ref(&fact)), None);
     assert_eq!(at.rules.len(), INSTANCES);
     let mut over = reads(INSTANCES + 1, 0);
-    assert_eq!(ceiling(&mut over, std::slice::from_ref(&fact)), Some(Ceiling::Instances));
+    assert_eq!(
+        ceiling(&mut over, std::slice::from_ref(&fact)),
+        Some(Ceiling::Instances)
+    );
     let mut both = reads(INSTANCES + 1, ATOMS);
     assert_eq!(ceiling(&mut both, &[fact]), Some(Ceiling::Atoms));
 }
@@ -1044,7 +1312,12 @@ fn instances_are_formed_in_two_rounds_and_no_third() {
         unchanged: false,
     }]);
     let mut problem = reads(1, 0);
-    assert_eq!(Versions(&mut problem).instantiate(&[ascending], ATOMS).expect("the instances form"), Ok(2));
+    assert_eq!(
+        Versions(&mut problem)
+            .instantiate(&[ascending], ATOMS, &[])
+            .expect("the instances form"),
+        Ok(2)
+    );
     let read = |at: i128| AtomKind::Read {
         base: 0,
         subscripts: vec![c(at)],
@@ -1104,8 +1377,13 @@ fn a_bound_over_more_than_4096_atoms_is_computed() {
 #[test]
 fn item_213_s_bound_past_the_product_s_i128_is_decided_exactly() {
     let top = (1_i128 << 64) - 1;
-    let bound = top.checked_mul((1_i128 << 63) - 1).expect("the folded bound fits i128");
-    let range = [Literal::at_most(&c(0), &x(0)), Literal::at_most(&x(0), &c(top))];
+    let bound = top
+        .checked_mul((1_i128 << 63) - 1)
+        .expect("the folded bound fits i128");
+    let range = [
+        Literal::at_most(&c(0), &x(0)),
+        Literal::at_most(&x(0), &c(top)),
+    ];
     let with = |literal: Literal| Problem {
         atoms: plain(1),
         given: given(range.iter().cloned().chain([literal]).collect()),
@@ -1115,7 +1393,10 @@ fn item_213_s_bound_past_the_product_s_i128_is_decided_exactly() {
     assert!(contradictory(&with(Literal::at_most(&c(bound + 1), &x(0)))));
     // r >= bound: its negation r <= bound - 1 is not, and the relation
     // itself is.
-    assert!(!contradictory(&with(Literal::at_most(&x(0), &c(bound - 1)))));
+    assert!(!contradictory(&with(Literal::at_most(
+        &x(0),
+        &c(bound - 1)
+    ))));
     assert!(contradictory(&with(Literal::at_most(&c(bound), &x(0)))));
 }
 
@@ -1187,7 +1468,9 @@ fn a_range_fact_under_a_condition_makes_a_join_near_once_it_takes_part() {
         let mut problem = reads(1, 3);
         problem.given = given(vec![Literal::unequal(&x(s_), &c(0))]);
         if holds {
-            problem.given.extend(given(vec![Literal::equal(&x(t), &c(0))]));
+            problem
+                .given
+                .extend(given(vec![Literal::equal(&x(t), &c(0))]));
         }
         problem.choices = vec![join_choice(
             9,
@@ -1200,7 +1483,11 @@ fn a_range_fact_under_a_condition_makes_a_join_near_once_it_takes_part() {
         )];
         assert_eq!(ceiling(&mut problem, std::slice::from_ref(&fact)), None);
         assert_eq!(problem.rules.len(), 1);
-        assert_eq!(verdict(&problem), Verdict::Open { undecided }, "the condition holds: {holds}");
+        assert_eq!(
+            verdict(&problem),
+            Verdict::Open { undecided },
+            "the condition holds: {holds}"
+        );
     }
 }
 
@@ -1397,8 +1684,14 @@ fn a_read_makes_a_join_near_only_in_an_open_pair() {
             1,
             vec![read],
             vec![
-                vec![Literal::equal(&x(read), &c(0)), Literal::equal(&x(v), &c(1))],
-                vec![Literal::equal(&x(read), &c(1)), Literal::equal(&x(v), &c(2))],
+                vec![
+                    Literal::equal(&x(read), &c(0)),
+                    Literal::equal(&x(v), &c(1)),
+                ],
+                vec![
+                    Literal::equal(&x(read), &c(1)),
+                    Literal::equal(&x(v), &c(2)),
+                ],
             ],
         )],
         ..Problem::default()
@@ -1449,9 +1742,17 @@ fn the_shortcut_decides_only_the_literals_connected_to_the_goal() {
     let part = super::shortcut::part(&problem, &negated).expect("a part");
     let mut expected = connected;
     expected.push(negated[0][0].clone());
-    let taken = part.given.iter().map(|given| given.literal.clone()).collect::<Vec<_>>();
+    let taken = part
+        .given
+        .iter()
+        .map(|given| given.literal.clone())
+        .collect::<Vec<_>>();
     assert_eq!(taken, expected);
-    assert!(part.atoms.iter().all(|kind| *kind == AtomKind::Plain), "{:?}", part.atoms);
+    assert!(
+        part.atoms.iter().all(|kind| *kind == AtomKind::Plain),
+        "{:?}",
+        part.atoms
+    );
     let (refuted, work) = super::shortcut::decide(&problem, &negated).expect("a part");
     assert!(refuted, "the part is refuted");
     assert_eq!(work.trials, 0);
@@ -1460,7 +1761,10 @@ fn the_shortcut_decides_only_the_literals_connected_to_the_goal() {
 
 /// The literals a part takes, in order.
 fn taken(part: &Problem) -> Vec<Literal> {
-    part.given.iter().map(|given| given.literal.clone()).collect()
+    part.given
+        .iter()
+        .map(|given| given.literal.clone())
+        .collect()
 }
 
 /// A range instance mentions a[next[i]], whose type range is given
@@ -1489,16 +1793,25 @@ fn the_shortcut_does_not_pair_a_read_named_only_by_an_instance_and_its_type_rang
             condition: Vec::new(),
             under: None,
             guards: vec![Literal::at_most(&c(0), &x(i))],
-            conclusions: vec![Literal::equal(&x(next), &x(i)), Literal::equal(&x(at_next), &c(0))],
+            conclusions: vec![
+                Literal::equal(&x(next), &x(i)),
+                Literal::equal(&x(at_next), &c(0)),
+            ],
         }],
         ..Problem::default()
     };
-    let negated = vec![vec![Literal::at_most(&c(0), &x(i)), Literal::below(&c(0), &x(at_i))]];
+    let negated = vec![vec![
+        Literal::at_most(&c(0), &x(i)),
+        Literal::below(&c(0), &x(at_i)),
+    ]];
     super::problem::hold(&mut problem, negated.clone(), true);
     let part = super::shortcut::part(&problem, &negated).expect("a part");
     assert_eq!(part.atoms[at_i as usize], problem.atoms[at_i as usize]);
     assert_eq!(part.atoms[next as usize..], plain(2));
-    assert_eq!(taken(&part), [vec![Literal::at_most(&c(0), &x(at_i))], negated[0].clone()].concat());
+    assert_eq!(
+        taken(&part),
+        [vec![Literal::at_most(&c(0), &x(at_i))], negated[0].clone()].concat()
+    );
     assert!(!contradictory(&part));
     assert!(contradictory(&problem));
 }
@@ -1537,9 +1850,16 @@ fn the_shortcut_keeps_a_read_named_only_through_another_read_s_subscript() {
     super::problem::hold(&mut problem, negated.clone(), true);
     let part = super::shortcut::part(&problem, &negated).expect("a part");
     assert_eq!(taken(&part), vec![same, negated[0][0].clone()]);
-    assert_eq!(part.atoms[b_k as usize..], atoms[b_k as usize..], "every read stays a read");
+    assert_eq!(
+        part.atoms[b_k as usize..],
+        atoms[b_k as usize..],
+        "every read stays a read"
+    );
     assert!(part.choices.is_empty() && part.rules.is_empty());
-    assert_eq!(super::shortcut::decide(&problem, &negated).map(|(refuted, _)| refuted), Some(true));
+    assert_eq!(
+        super::shortcut::decide(&problem, &negated).map(|(refuted, _)| refuted),
+        Some(true)
+    );
     assert!(contradictory(&problem));
     assert!(!has_model_in_box(&problem, 1));
 }
@@ -1554,9 +1874,18 @@ fn the_shortcut_keeps_a_read_named_only_through_another_read_s_subscript() {
 #[test]
 fn the_shortcut_holds_the_negation_s_alternatives_as_its_one_choice() {
     let (x0, y, u) = (0, 1, 2);
-    let negated = vec![vec![Literal::below(&x(x0), &x(y))], vec![Literal::below(&x(y), &x(x0))]];
+    let negated = vec![
+        vec![Literal::below(&x(x0), &x(y))],
+        vec![Literal::below(&x(y), &x(x0))],
+    ];
     for (facts, proved) in [
-        (vec![Literal::at_most(&x(x0), &x(y)), Literal::at_most(&x(y), &x(x0))], true),
+        (
+            vec![
+                Literal::at_most(&x(x0), &x(y)),
+                Literal::at_most(&x(y), &x(x0)),
+            ],
+            true,
+        ),
         (vec![Literal::at_most(&x(x0), &x(y))], false),
     ] {
         let mut problem = Problem {
@@ -1564,7 +1893,10 @@ fn the_shortcut_holds_the_negation_s_alternatives_as_its_one_choice() {
             atoms: plain(3),
             given: given(facts.clone()),
             choices: vec![Choice {
-                alternatives: vec![vec![Literal::at_most(&x(u), &c(-1))], vec![Literal::at_most(&c(1), &x(u))]],
+                alternatives: vec![
+                    vec![Literal::at_most(&x(u), &c(-1))],
+                    vec![Literal::at_most(&c(1), &x(u))],
+                ],
                 join: None,
             }],
             rules: Vec::new(),
@@ -1577,7 +1909,10 @@ fn the_shortcut_holds_the_negation_s_alternatives_as_its_one_choice() {
         assert_eq!(part.choices.len(), 1, "{part:#?}");
         assert_eq!(part.choices[0].alternatives, negated);
         assert!(part.choices[0].join.is_none() && part.rules.is_empty());
-        assert_eq!(super::shortcut::decide(&problem, &negated).map(|(refuted, _)| refuted), Some(proved));
+        assert_eq!(
+            super::shortcut::decide(&problem, &negated).map(|(refuted, _)| refuted),
+            Some(proved)
+        );
         assert_eq!(contradictory(&problem), proved);
         assert_eq!(has_model_in_box(&problem, 2), !proved);
     }
@@ -1628,8 +1963,14 @@ fn the_shortcut_takes_no_literal_of_a_case() {
     super::problem::hold(&mut problem, negated.clone(), true);
     let part = super::shortcut::part(&problem, &negated).expect("a part");
     assert_eq!(taken(&part), negated[0]);
-    assert!(part.choices.is_empty() && part.rules.is_empty(), "{part:#?}");
-    assert_eq!(super::shortcut::decide(&problem, &negated).map(|(refuted, _)| refuted), Some(false));
+    assert!(
+        part.choices.is_empty() && part.rules.is_empty(),
+        "{part:#?}"
+    );
+    assert_eq!(
+        super::shortcut::decide(&problem, &negated).map(|(refuted, _)| refuted),
+        Some(false)
+    );
     assert!(has_model_in_box(&problem, 2));
     assert!(!contradictory(&problem));
 }

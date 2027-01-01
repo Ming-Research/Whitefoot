@@ -8,21 +8,23 @@
 
 use std::sync::Arc;
 
-use super::{Fixture, Slot, fixture, fixture_of, invariant_point, prf1, verdict, verdict_and_record};
+use super::{
+    Fixture, Slot, fixture, fixture_of, invariant_point, prf1, verdict, verdict_and_record,
+};
 use crate::NodePath;
 use crate::ir::IrBlockId;
-use crate::semantic::kernel::certificate::written::WrittenPremise;
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition, Rejection};
+use crate::semantic::kernel::certificate::written::WrittenPremise;
 use crate::semantic::kernel::certificate::{Named, Outcome, Premise, Step};
 use crate::semantic::kernel::derive::Outcome as Derived;
 use crate::semantic::kernel::invariant::{Subject, lift, limit::carried, part};
 use crate::semantic::kernel::relation::{
-    Arguments, Atom, DomainSide, Formed, FormationFailure, Linear, Operand, Read, ReadCheck, ReadCondition, Refusal, Relation, Root,
-    Shared, Step as ReadStep, Version,
+    Arguments, Atom, DomainSide, FormationFailure, Formed, Linear, Operand, Read, ReadCheck,
+    ReadCondition, Refusal, Relation, Root, Shared, Step as ReadStep, Version,
 };
+use crate::semantic::kernel::sources::payloads;
 use crate::semantic::kernel::state::State;
 use crate::semantic::kernel::state::facts::{ClauseName, Fact};
-use crate::semantic::kernel::sources::payloads;
 use crate::semantic::model::{CheckedStatement, CheckedType, IntegerType, NominalId};
 
 /// Three range requirements chained from `a` through `b` to `c`, bounding
@@ -32,7 +34,11 @@ use crate::semantic::model::{CheckedStatement, CheckedType, IntegerType, Nominal
 /// the read `b^[i]` the first formed: the chain then lacks `cap`'s link at
 /// `c^[i]` [DER-1]. The body writes `c` only where `between` is written.
 fn chain(between: &str, steps: &str) -> String {
-    let effects = if between.is_empty() { "reads(a)" } else { "reads(a), writes(c)" };
+    let effects = if between.is_empty() {
+        "reads(a)"
+    } else {
+        "reads(a), writes(c)"
+    };
     let certificate = if steps.is_empty() {
         ";".to_owned()
     } else {
@@ -49,7 +55,11 @@ fn chain(between: &str, steps: &str) -> String {
 #[test]
 fn a_named_step_states_the_instance_step_1_does_not_form() {
     let open = fixture(&chain("", ""), "inner");
-    assert!(matches!(open.invariant_outcome("small"), Derived::Open { .. }), "{:?}", open.invariant_outcome("small"));
+    assert!(
+        matches!(open.invariant_outcome("small"), Derived::Open { .. }),
+        "{:?}",
+        open.invariant_outcome("small")
+    );
     let linked = fixture(&chain("", "    use cap(i);\n"), "inner");
     assert_eq!(verdict_and_record(&linked).0, Outcome::Holds);
     // An unrelated index cannot supply the missing link at i.
@@ -75,7 +85,10 @@ fn a_written_pair_connects_the_first_and_fourth_sorted_elements() {
 ";
     let fixture = fixture(items, "inner");
     let (without, _) = fixture.judge("far", Vec::clear);
-    assert!(matches!(without, Outcome::TargetNotDerived(_)), "{without:?}");
+    assert!(
+        matches!(without, Outcome::TargetNotDerived(_)),
+        "{without:?}"
+    );
     let (_, outcomes) = fixture.walked();
     assert_eq!(outcomes, [Outcome::Holds]);
     // Both values lie in range, but the guard fails for (0, 3).
@@ -85,12 +98,20 @@ fn a_written_pair_connects_the_first_and_fourth_sorted_elements() {
         };
         named.arguments = Ok(Arguments {
             values: [0, 3]
-                .map(|index| Operand::Integer(Linear::constant(index), CheckedType::Integer(IntegerType::U64)))
+                .map(|index| {
+                    Operand::Integer(
+                        Linear::constant(index),
+                        CheckedType::Integer(IntegerType::U64),
+                    )
+                })
                 .to_vec(),
             checks: Vec::new(),
         });
     });
-    assert!(matches!(nonadjacent, Outcome::TargetNotDerived(_)), "{nonadjacent:?}");
+    assert!(
+        matches!(nonadjacent, Outcome::TargetNotDerived(_)),
+        "{nonadjacent:?}"
+    );
 }
 
 /// [PRF-2, REL-6] The step and target read the same valid element. Only
@@ -121,7 +142,10 @@ fn an_instance_outside_the_range_is_vacuous() {
     assert_eq!(payload.rule, "REL-6");
     assert_eq!(payload.place, Some(payloads::Place::LocalInvariant));
     assert_eq!(payload.disposition, payloads::Disposition::Unproved);
-    assert_eq!(verdict(&items.replace("..1_u64", "..2_u64")), Outcome::Holds);
+    assert_eq!(
+        verdict(&items.replace("..1_u64", "..2_u64")),
+        Outcome::Holds
+    );
 }
 
 /// [PRF-2, STATE-1] the lexical lookup's instance reads the range
@@ -132,8 +156,15 @@ fn an_instance_outside_the_range_is_vacuous() {
 fn a_write_after_the_fact_leaves_its_instance_alone() {
     let between = "  touch(t: c);\n";
     let open = fixture(&chain(between, ""), "inner");
-    assert!(matches!(open.invariant_outcome("small"), Derived::Open { .. }), "{:?}", open.invariant_outcome("small"));
-    assert_eq!(verdict(&chain(between, "    use cap(i);\n")), Outcome::Holds);
+    assert!(
+        matches!(open.invariant_outcome("small"), Derived::Open { .. }),
+        "{:?}",
+        open.invariant_outcome("small")
+    );
+    assert_eq!(
+        verdict(&chain(between, "    use cap(i);\n")),
+        Outcome::Holds
+    );
 }
 
 /// [PRF-1] a named step written twice at one value states one instance:
@@ -170,13 +201,22 @@ fn valid(step: &str) -> String {
 /// derived rejects at that step, its target derived or not.
 #[test]
 fn a_comparison_step_is_derived_where_the_target_needs_none() {
-    assert_eq!(fixture(&valid(";"), "inner").invariant_outcome("bounded"), Derived::Proved);
-    assert_eq!(verdict(&valid(" {\n    use valid(i);\n  }")), Outcome::Holds);
+    assert_eq!(
+        fixture(&valid(";"), "inner").invariant_outcome("bounded"),
+        Derived::Proved
+    );
+    assert_eq!(
+        verdict(&valid(" {\n    use valid(i);\n  }")),
+        Outcome::Holds
+    );
     let outcome = verdict(&valid(" {\n    use (i < 3_u64);\n  }"));
     let payload = prf1(&outcome);
     assert_eq!(payload.condition, Condition::Derivation, "{outcome:?}");
     assert_eq!(
-        payload.derivation.as_ref().map(|derivation| derivation.disposition),
+        payload
+            .derivation
+            .as_ref()
+            .map(|derivation| derivation.disposition),
         Some(Disposition::Unproved)
     );
 }
@@ -200,7 +240,10 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
         .replace("  invariant small:", "  let built = Strip(cells: strip.cells);\n  let unknown = Strip(cells: raw);\n  invariant small:");
     let fixture = fixture(&items, "inner");
     let (outcome, _) = fixture.judge("small", |_| ());
-    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "without the type's instance: {outcome:?}");
+    assert!(
+        matches!(outcome, Outcome::TargetNotDerived(_)),
+        "without the type's instance: {outcome:?}"
+    );
     let declaration = fixture
         .certificates
         .type_invariants
@@ -211,8 +254,14 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
     let CheckedType::Nominal(nominal) = fixture.kept.function.parameters[0].ty else {
         panic!("the first parameter has a struct type");
     };
-    let by_type = fixture.kept.contracts.type_invariant("low", declaration, nominal);
-    assert!(matches!(by_type, Some(Ok(_))), "the table forms `low`: {by_type:?}");
+    let by_type = fixture
+        .kept
+        .contracts
+        .type_invariant("low", declaration, nominal);
+    assert!(
+        matches!(by_type, Some(Ok(_))),
+        "the table forms `low`: {by_type:?}"
+    );
     let function = &fixture.kept.function;
     let low = |first: Root, spelling: &str| {
         let by_type = by_type.clone();
@@ -237,8 +286,17 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
                 name: "low".to_owned(),
                 arguments: Ok(Arguments {
                     values: vec![
-                        Operand::Place(value, ty, NodePath { components: vec![9, 0] }),
-                        Operand::Integer(Linear::term(index.clone()), CheckedType::Integer(IntegerType::U64)),
+                        Operand::Place(
+                            value,
+                            ty,
+                            NodePath {
+                                components: vec![9, 0],
+                            },
+                        ),
+                        Operand::Integer(
+                            Linear::term(index.clone()),
+                            CheckedType::Integer(IntegerType::U64),
+                        ),
                     ],
                     checks: Vec::new(),
                 }),
@@ -252,10 +310,15 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
     let (outcome, _) = fixture.judge("small", low(Root::Parameter(0), "use low(strip, i);"));
     assert_eq!(outcome, Outcome::Holds);
     let (outcome, _) = fixture.judge("small", low(Root::Parameter(1), "use low(other, i);"));
-    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "another value's instance: {outcome:?}");
+    assert!(
+        matches!(outcome, Outcome::TargetNotDerived(_)),
+        "another value's instance: {outcome:?}"
+    );
     // The constructed value has the same cells as strip. Its field
     // supplies the instance, with no separate requirement about built.
-    let CheckedStatement::Let { binding, .. } = &function.body.as_ref().expect("the body of inner")[1] else {
+    let CheckedStatement::Let { binding, .. } =
+        &function.body.as_ref().expect("the body of inner")[1]
+    else {
         panic!("built is the second binding");
     };
     let (outcome, _) = fixture.judge("small", low(Root::Local(*binding), "use low(built, i);"));
@@ -268,19 +331,27 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
         low(Root::Local(*binding), "use low(built, i);")(&mut later);
         steps.extend(later);
     });
-    assert_eq!(prf1(&outcome).condition, Condition::Repeated {
-        earlier: "use low(strip, i);".to_owned(),
-    });
+    assert_eq!(
+        prf1(&outcome).condition,
+        Condition::Repeated {
+            earlier: "use low(strip, i);".to_owned(),
+        }
+    );
     // No fact bounds raw's cells. The failed construction publishes no
     // invariant, so the residual must still name the unproved instance.
-    let CheckedStatement::Let { binding, .. } = &function.body.as_ref().expect("the body of inner")[2] else {
+    let CheckedStatement::Let { binding, .. } =
+        &function.body.as_ref().expect("the body of inner")[2]
+    else {
         panic!("unknown is the third binding");
     };
     let spelling = "use low(unknown, i);";
     let (outcome, _) = fixture.judge("small", low(Root::Local(*binding), spelling));
     let payload = prf1(&outcome);
     assert_eq!(payload.condition, Condition::Derivation);
-    assert_eq!(payload.derivation.as_ref().expect("derivation").residual, [spelling]);
+    assert_eq!(
+        payload.derivation.as_ref().expect("derivation").residual,
+        [spelling]
+    );
 }
 
 /// A plain type invariant states its comparison at the first value.
@@ -289,9 +360,12 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
 fn a_type_instance_repeats_its_comparison() {
     let (test, step) = part_fixture(false);
     let outcome = part_step(&test, &step, 0);
-    assert_eq!(prf1(&outcome).condition, Condition::Repeated {
-        earlier: "use (part.value <= 9_u64);".to_owned()
-    });
+    assert_eq!(
+        prf1(&outcome).condition,
+        Condition::Repeated {
+            earlier: "use (part.value <= 9_u64);".to_owned()
+        }
+    );
 }
 
 /// [DER-1, PRF-1] Division by a common factor preserves the solutions
@@ -300,17 +374,24 @@ fn a_type_instance_repeats_its_comparison() {
 fn a_type_step_keeps_the_written_coefficients() {
     // Record the formation of that exact declaration and use it on the walk of a function with the
     // equivalent single bound at entry.
-    let source = format!("struct Part {{
+    let source = format!(
+        "struct Part {{
   value: u64;
   invariant small(p): p.value + p.value <= 18_u64;
 }}
-{}", super::MAIN);
+{}",
+        super::MAIN
+    );
     let relations = super::Relations::start();
     let certificates = super::Certificates::start();
     super::with_semantics(source.as_bytes(), |_| ());
     let certificates = certificates.finish();
     let relations = relations.finish();
-    let declared = certificates.type_invariants.iter().find(|item| item.name == "small").expect("small");
+    let declared = certificates
+        .type_invariants
+        .iter()
+        .find(|item| item.name == "small")
+        .expect("small");
     let (test, mut step) = part_fixture(false);
     let Premise::Named(named) = &mut step.premise else {
         panic!("the type step");
@@ -318,9 +399,12 @@ fn a_type_step_keeps_the_written_coefficients() {
     named.by_type = certificates.type_lookup("small", Some(declared.declaration), &relations);
     assert!(matches!(named.by_type, Some(Ok(_))), "{named:?}");
     let doubled = part_step(&test, &step, 1);
-    assert_eq!(prf1(&doubled).condition, Condition::Repeated {
-        earlier: "use (part.value + part.value <= 18_u64);".to_owned()
-    });
+    assert_eq!(
+        prf1(&doubled).condition,
+        Condition::Repeated {
+            earlier: "use (part.value + part.value <= 18_u64);".to_owned()
+        }
+    );
     let single = part_step(&test, &step, 0);
     assert!(matches!(single, Outcome::TargetNotDerived(_)), "{single:?}");
 }
@@ -331,18 +415,30 @@ fn a_type_step_keeps_the_written_coefficients() {
 fn a_type_step_can_name_an_array_element() {
     let (test, step) = part_fixture(true);
     let outcome = part_step(&test, &step, 0);
-    assert_eq!(prf1(&outcome).condition, Condition::Repeated {
-        earlier: "use (first.value <= 9_u64);".to_owned()
-    });
+    assert_eq!(
+        prf1(&outcome).condition,
+        Condition::Repeated {
+            earlier: "use (first.value <= 9_u64);".to_owned()
+        }
+    );
 }
 
 fn part_fixture(indexed: bool) -> (super::Fixture, Step) {
     let (binding, comparisons, spelling) = if indexed {
-        ("  let first = parts[0_u64];\n", "    use (first.value <= 9_u64);", "use small(parts[0_u64]);")
+        (
+            "  let first = parts[0_u64];\n",
+            "    use (first.value <= 9_u64);",
+            "use small(parts[0_u64]);",
+        )
     } else {
-        ("", "    use (part.value <= 9_u64);\n    use (part.value + part.value <= 18_u64);", "use small(part);")
+        (
+            "",
+            "    use (part.value <= 9_u64);\n    use (part.value + part.value <= 18_u64);",
+            "use small(part);",
+        )
     };
-    let items = format!("struct Part {{
+    let items = format!(
+        "struct Part {{
   value: u64;
   invariant small(p): p.value <= 9_u64;
 }}
@@ -353,7 +449,8 @@ fn inner(part: Part, parts: Array<Part, 2>, n: u64) -> r: u64 pure {{
   }}
   return n;
 }}
-");
+"
+    );
     let test = fixture(&items, "inner");
     let declaration = test
         .certificates
@@ -366,7 +463,10 @@ fn inner(part: Part, parts: Array<Part, 2>, n: u64) -> r: u64 pure {{
     let CheckedType::Nominal(nominal) = ty else {
         panic!("the first parameter has a struct type");
     };
-    let by_type = test.kept.contracts.type_invariant("small", declaration, nominal);
+    let by_type = test
+        .kept
+        .contracts
+        .type_invariant("small", declaration, nominal);
     assert!(matches!(by_type, Some(Ok(_))));
     let value = Read {
         root: Root::Parameter(u32::from(indexed)),
@@ -382,18 +482,37 @@ fn inner(part: Part, parts: Array<Part, 2>, n: u64) -> r: u64 pure {{
     };
     let checks = if indexed {
         vec![
-            ReadCheck { selection: value.clone(), condition: ReadCondition::Nonnegative, spelling: "0_u64 <= 0_u64".to_owned() },
-            ReadCheck { selection: value.clone(), condition: ReadCondition::BelowLength, spelling: "0_u64 < parts.len".to_owned() },
+            ReadCheck {
+                selection: value.clone(),
+                condition: ReadCondition::Nonnegative,
+                spelling: "0_u64 <= 0_u64".to_owned(),
+            },
+            ReadCheck {
+                selection: value.clone(),
+                condition: ReadCondition::BelowLength,
+                spelling: "0_u64 < parts.len".to_owned(),
+            },
         ]
     } else {
         Vec::new()
     };
     let step = Step {
-        node: crate::NodePath { components: vec![9] },
+        node: crate::NodePath {
+            components: vec![9],
+        },
         spelling: spelling.to_owned(),
         premise: Premise::Named(Named {
             name: "small".to_owned(),
-            arguments: Ok(Arguments { values: vec![Operand::Place(value, ty, NodePath { components: vec![9, 0] })], checks }),
+            arguments: Ok(Arguments {
+                values: vec![Operand::Place(
+                    value,
+                    ty,
+                    NodePath {
+                        components: vec![9, 0],
+                    },
+                )],
+                checks,
+            }),
             lexical: None,
             by_type,
         }),
@@ -429,7 +548,10 @@ fn a_step_naming_an_inactive_type_invariant_states_nothing() {
         .declaration;
     let function = test.kept.function.id;
     let (_, node) = invariant_point(&test.kept, "target");
-    let mut written = table.certificate(function, &node).expect("a certificate").clone();
+    let mut written = table
+        .certificate(function, &node)
+        .expect("a certificate")
+        .clone();
     assert!(!written.concrete, "the function has no type parameter");
     let mut posed = |nominal: NominalId| {
         written.steps.truncate(1);
@@ -442,7 +564,13 @@ fn a_step_naming_an_inactive_type_invariant_states_nothing() {
         table.steps(function, &written).remove(0).premise
     };
     assert!(matches!(posed(inactive), Premise::Inactive));
-    assert!(matches!(posed(active), Premise::Named(Named { by_type: Some(Ok(_)), .. })));
+    assert!(matches!(
+        posed(active),
+        Premise::Named(Named {
+            by_type: Some(Ok(_)),
+            ..
+        })
+    ));
 }
 
 fn part_step(test: &super::Fixture, step: &Step, comparison: usize) -> Outcome {
@@ -458,7 +586,10 @@ fn at_value(steps: &mut [Step], value: i128) {
         panic!("a named step: {:?}", steps[0]);
     };
     named.arguments = Ok(Arguments {
-        values: vec![Operand::Integer(Linear::constant(value), CheckedType::Integer(IntegerType::U64))],
+        values: vec![Operand::Integer(
+            Linear::constant(value),
+            CheckedType::Integer(IntegerType::U64),
+        )],
         checks: Vec::new(),
     });
 }
@@ -471,7 +602,8 @@ fn a_cancelled_read_still_requires_its_subscript_in_bounds() {
         " when b^[k] == b^[k]: a^[k] <= 10_u64",
         ": a^[k] + b^[k] <= 10_u64 + b^[k]",
     ] {
-        let items = format!("fn inner(a: &Array<u64, 2>, b: &Array<u64, 1>) -> r: u64 reads(a) contract {{
+        let items = format!(
+            "fn inner(a: &Array<u64, 2>, b: &Array<u64, 1>) -> r: u64 reads(a) contract {{
   requires forall small(k in 0_u64..2_u64){clause};
 }} {{
   let x = a^[1_u64];
@@ -480,12 +612,19 @@ fn a_cancelled_read_still_requires_its_subscript_in_bounds() {
   }}
   return x;
 }}
-");
+"
+        );
         let test = fixture(&items, "inner");
         let (alone, _) = test.judge("bounded", Vec::clear);
-        assert!(matches!(alone, Outcome::TargetNotDerived(_)), "{clause}: {alone:?}");
+        assert!(
+            matches!(alone, Outcome::TargetNotDerived(_)),
+            "{clause}: {alone:?}"
+        );
         let (_, with) = test.walked();
-        assert!(matches!(with.as_slice(), [Outcome::TargetNotDerived(_)]), "{clause}: {with:?}");
+        assert!(
+            matches!(with.as_slice(), [Outcome::TargetNotDerived(_)]),
+            "{clause}: {with:?}"
+        );
         assert_eq!(verdict(&items.replace("1_u64", "0_u64")), Outcome::Holds);
     }
 }
@@ -499,7 +638,11 @@ fn instance_reads_have_their_integer_type_ranges() {
         ("b^[k] <= c^[k]", "b^[k] + c^[k] <= 10_u64"),
     ] {
         let items = chain("", "").replace(before, after);
-        assert_eq!(fixture(&items, "inner").invariant_outcome("small"), Derived::Proved, "{after}");
+        assert_eq!(
+            fixture(&items, "inner").invariant_outcome("small"),
+            Derived::Proved,
+            "{after}"
+        );
     }
     let items = chain("", "    use cap(i);\n")
         .replace(", i: u64", ", d: &Array<u64, 8>, i: u64")
@@ -527,14 +670,20 @@ fn a_named_header_fact_requires_the_entire_batch() {
 }
 ";
     assert_eq!(verdict(items), Outcome::Holds);
-    let failed = items.replace("10_u64\n  )", "10_u64,\n    invariant zero: i == 0_u64\n  )");
+    let failed = items.replace(
+        "10_u64\n  )",
+        "10_u64,\n    invariant zero: i == 0_u64\n  )",
+    );
     assert!(matches!(verdict(&failed), Outcome::Unsupported { .. }));
 }
 
 /// [PRF-2] The argument is the element itself at a constant index.
 #[test]
 fn a_named_argument_reads_an_element_at_a_constant_subscript() {
-    assert_eq!(verdict(&valid(" {\n    use valid(a^[0_u64]);\n  }")), Outcome::Holds);
+    assert_eq!(
+        verdict(&valid(" {\n    use valid(a^[0_u64]);\n  }")),
+        Outcome::Holds
+    );
 }
 
 const QUOTIENT: &str = "fn inner(a: &Array<u64, 10>, n: u64, d: u64) -> r: u64 reads(a) contract {
@@ -561,7 +710,10 @@ fn the_subscript_of_a_named_argument_selects_the_quotient_bound() {
     let failure = prf1(&weak);
     assert_eq!(failure.step.as_deref(), Some("use low(a^[q]);"));
     assert_eq!(failure.condition, Condition::Derivation);
-    let judgment = failure.derivation.as_ref().expect("the argument's subscript is open");
+    let judgment = failure
+        .derivation
+        .as_ref()
+        .expect("the argument's subscript is open");
     assert_eq!(judgment.goal, "q < a^.len");
     assert_eq!(judgment.disposition, Disposition::Unproved);
     assert_eq!(judgment.residual, ["q < a^.len"]);
@@ -572,7 +724,9 @@ fn the_subscript_of_a_named_argument_selects_the_quotient_bound() {
 /// Its range compares q with 10 even though the target compares x.
 #[test]
 fn a_written_instance_selects_the_quotient_bound_for_the_target() {
-    let items = QUOTIENT.replace("a^[0_u64]", "a^[q]").replace("use low(a^[q]);", "use low(q);");
+    let items = QUOTIENT
+        .replace("a^[0_u64]", "a^[q]")
+        .replace("use low(a^[q]);", "use low(q);");
     assert_eq!(verdict(&items), Outcome::Holds);
 }
 
@@ -614,9 +768,15 @@ fn a_cancelled_guard_read_still_selects_an_instance() {
   return x;
 }
 ";
-    assert_eq!(fixture(items, "inner").invariant_outcome("bounded"), Derived::Proved);
+    assert_eq!(
+        fixture(items, "inner").invariant_outcome("bounded"),
+        Derived::Proved
+    );
     let other = items.replace("a^[0_u64]", "a^[1_u64]");
-    assert!(matches!(fixture(&other, "inner").invariant_outcome("bounded"), Derived::Open { .. }));
+    assert!(matches!(
+        fixture(&other, "inner").invariant_outcome("bounded"),
+        Derived::Open { .. }
+    ));
 }
 
 /// A generic function whose range requirement orders the elements of an array
@@ -647,7 +807,9 @@ fn caller(flag: Bool, words: &Array<u64, 1>, flags: &Array<Bool, 1>, count: u64)
 
 /// `probe`'s concrete instance whose first parameter has the type `ty`.
 fn instance(call: &str, ty: CheckedType) -> Fixture {
-    fixture_of(&generic(call), "probe", |form| form.function.parameters[0].ty == ty)
+    fixture_of(&generic(call), "probe", |form| {
+        form.function.parameters[0].ty == ty
+    })
 }
 
 const INTEGER: &str = "probe::<u64, 5>(value: 7_u64, values: words, count: count);";
@@ -663,11 +825,20 @@ fn a_step_naming_an_inactive_instance_states_nothing() {
     let integer = instance(INTEGER, CheckedType::Integer(IntegerType::U64));
     assert_eq!(integer.walked().1, [Outcome::Holds]);
     let (without, _) = integer.judge("enough", Vec::clear);
-    assert!(matches!(without, Outcome::TargetNotDerived(_)), "{without:?}");
-    assert_eq!(instance(TRUTH, CheckedType::Bool).walked().1, [Outcome::Holds]);
+    assert!(
+        matches!(without, Outcome::TargetNotDerived(_)),
+        "{without:?}"
+    );
+    assert_eq!(
+        instance(TRUTH, CheckedType::Bool).walked().1,
+        [Outcome::Holds]
+    );
     let unmet = TRUTH.replace("0>", "5>");
     let outcomes = instance(&unmet, CheckedType::Bool).walked().1;
-    assert!(matches!(outcomes.as_slice(), [Outcome::TargetNotDerived(_)]), "{outcomes:?}");
+    assert!(
+        matches!(outcomes.as_slice(), [Outcome::TargetNotDerived(_)]),
+        "{outcomes:?}"
+    );
 }
 
 /// The verdict on `enough` with its comparison step recorded as a comparison of values of type `T`
@@ -677,14 +848,28 @@ fn a_step_naming_an_inactive_instance_states_nothing() {
 fn with_refused_comparison(fixture: &Fixture, concrete: bool) -> Outcome {
     let (_, node) = invariant_point(&fixture.kept, "enough");
     let function = fixture.kept.function.id;
-    let mut written = fixture.kept.contracts.certificate(function, &node).expect("a certificate").clone();
-    assert!(written.concrete, "a concrete instance of a generic function");
+    let mut written = fixture
+        .kept
+        .contracts
+        .certificate(function, &node)
+        .expect("a certificate")
+        .clone();
+    assert!(
+        written.concrete,
+        "a concrete instance of a generic function"
+    );
     written.concrete = concrete;
     let refused = FormationFailure::Refused {
-        node: NodePath { components: vec![8, 1] },
+        node: NodePath {
+            components: vec![8, 1],
+        },
         reason: Refusal::NotAnInteger,
     };
-    assert!(matches!(written.steps[0].premise, WrittenPremise::Comparison { .. }), "{:?}", written.steps[0]);
+    assert!(
+        matches!(written.steps[0].premise, WrittenPremise::Comparison { .. }),
+        "{:?}",
+        written.steps[0]
+    );
     written.steps[0].premise = WrittenPremise::Comparison {
         formed: Err(refused.clone()),
         shape: Err(refused),
@@ -707,7 +892,11 @@ fn a_comparison_step_inactive_at_an_instance_states_nothing() {
     let fixture = instance(TRUTH, CheckedType::Bool);
     assert_eq!(with_refused_comparison(&fixture, true), Outcome::Holds);
     let outcome = with_refused_comparison(&fixture, false);
-    assert_eq!(prf1(&outcome).condition, Condition::Formation, "{outcome:?}");
+    assert_eq!(
+        prf1(&outcome).condition,
+        Condition::Formation,
+        "{outcome:?}"
+    );
 }
 
 /// A generic function with an array of its type parameter, whose elements its
@@ -745,12 +934,23 @@ fn caller(flag: Bool, digits: &Array<u64, 1>, flags: &Array<Bool, 1>, words: &Ar
 fn last_step(fixture: &Fixture, concrete: bool) -> (Premise, Outcome) {
     let (_, node) = invariant_point(&fixture.kept, "enough");
     let function = fixture.kept.function.id;
-    let mut written = fixture.kept.contracts.certificate(function, &node).expect("a certificate").clone();
-    assert!(written.concrete, "a concrete instance of a generic function");
+    let mut written = fixture
+        .kept
+        .contracts
+        .certificate(function, &node)
+        .expect("a certificate")
+        .clone();
+    assert!(
+        written.concrete,
+        "a concrete instance of a generic function"
+    );
     written.concrete = concrete;
     let steps = fixture.kept.contracts.steps(function, &written);
     let last = steps.last().expect("a last step").premise.clone();
-    (last, fixture.judge_at("enough", concrete, |own| *own = steps).0)
+    (
+        last,
+        fixture.judge_at("enough", concrete, |own| *own = steps).0,
+    )
 }
 
 /// The certificate of [`written_value`] with `argument` holds at both
@@ -764,7 +964,9 @@ fn inactive_by_its_value(argument: &str, forms: bool) {
         form.function.parameters[0].ty == CheckedType::Integer(IntegerType::U64)
     });
     assert_eq!(integer.walked().1, [Outcome::Holds]);
-    let truth = fixture_of(&items, "probe", |form| form.function.parameters[0].ty == CheckedType::Bool);
+    let truth = fixture_of(&items, "probe", |form| {
+        form.function.parameters[0].ty == CheckedType::Bool
+    });
     let (step, outcome) = last_step(&truth, true);
     assert!(matches!(step, Premise::Inactive), "{step:?}\n{outcome:?}");
     assert_eq!(outcome, Outcome::Holds);
@@ -772,13 +974,25 @@ fn inactive_by_its_value(argument: &str, forms: bool) {
     let (without, _) = truth.judge("enough", |steps| {
         steps.remove(0);
     });
-    assert!(matches!(without, Outcome::TargetNotDerived(_)), "{without:?}");
+    assert!(
+        matches!(without, Outcome::TargetNotDerived(_)),
+        "{without:?}"
+    );
     let (step, outcome) = last_step(&truth, false);
-    let Premise::Named(Named { arguments, lexical: Some(Ok(_)), .. }) = &step else {
+    let Premise::Named(Named {
+        arguments,
+        lexical: Some(Ok(_)),
+        ..
+    }) = &step
+    else {
         panic!("the fact is formed and the step is read: {step:?}");
     };
     assert_eq!(arguments.is_ok(), forms, "{arguments:?}");
-    assert_eq!(prf1(&outcome).condition, Condition::Formation, "{outcome:?}");
+    assert_eq!(
+        prf1(&outcome).condition,
+        Condition::Formation,
+        "{outcome:?}"
+    );
 }
 
 /// [PRF-1, REL-3] a named step is inactive at `Bool` where it writes a value
@@ -802,7 +1016,11 @@ fn a_step_whose_written_value_does_not_form_at_an_instance_states_nothing() {
 #[test]
 fn a_written_truth_value_for_a_bound_variable_rejects() {
     for generics in ["<T: copy>", ""] {
-        let parameter = if generics.is_empty() { "" } else { "value: T, " };
+        let parameter = if generics.is_empty() {
+            ""
+        } else {
+            "value: T, "
+        };
         let source = |argument: &str| {
             format!(
                 "fn probe{generics}({parameter}flag: Bool, words: &Array<u64, 1>, count: u64) -> result: unit pure contract {{\n  requires forall within(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;\n}} {{\n  invariant enough: 5_u64 <= count {{\n    use within(0_u64);\n    use within({argument});\n  }}\n  return unit;\n}}\n{}",
@@ -810,12 +1028,17 @@ fn a_written_truth_value_for_a_bound_variable_rejects() {
             )
         };
         assert_eq!(super::step_formation(&source("0_u64"), "enough", 2), None);
-        let outcome = super::step_formation(&source("flag"), "enough", 2).expect("the step does not form");
+        let outcome =
+            super::step_formation(&source("flag"), "enough", 2).expect("the step does not form");
         let payload = prf1(&outcome);
         assert_eq!(payload.condition, Condition::Formation, "{outcome:?}");
         assert_eq!(payload.step.as_deref(), Some("use within(flag);"));
-        let step = super::step_formation(&source("flag, 0_u64"), "enough", 2).expect("two values for one variable");
-        assert!(matches!(step, Outcome::Rejected(Rejection::Prf2(_))), "{step:?}");
+        let step = super::step_formation(&source("flag, 0_u64"), "enough", 2)
+            .expect("two values for one variable");
+        assert!(
+            matches!(step, Outcome::Rejected(Rejection::Prf2(_))),
+            "{step:?}"
+        );
     }
 }
 
@@ -828,7 +1051,11 @@ fn a_nongeneric_comparison_of_truth_values_rejects() {
         super::MAIN
     );
     let outcome = super::step_formation(&source, "enough", 1).expect("the step does not form");
-    assert_eq!(prf1(&outcome).condition, Condition::Formation, "{outcome:?}");
+    assert_eq!(
+        prf1(&outcome).condition,
+        Condition::Formation,
+        "{outcome:?}"
+    );
 }
 
 /// The source of a conformance case (`tests/conformance/cases`).
@@ -838,7 +1065,8 @@ fn case_text(name: &str) -> String {
         .expect("the compiler package lives directly under the repository root")
         .join("tests/conformance/cases")
         .join(name);
-    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()))
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("{} reads: {error}", path.display()))
 }
 
 /// [PRF-1, DER-3] in the two share2 cases whose certificate is needed, the
@@ -847,19 +1075,37 @@ fn case_text(name: &str) -> String {
 #[test]
 fn the_share2_cases_need_their_multiplied_step() {
     for (name, ty) in [
-        ("share2-pos-binding-named-only-in-needed-use-step-one-object.wf", CheckedType::Integer(IntegerType::U64)),
-        ("share2-pos-binding-named-only-in-needed-inactive-range-use-one-object.wf", CheckedType::Bool),
+        (
+            "share2-pos-binding-named-only-in-needed-use-step-one-object.wf",
+            CheckedType::Integer(IntegerType::U64),
+        ),
+        (
+            "share2-pos-binding-named-only-in-needed-inactive-range-use-one-object.wf",
+            CheckedType::Bool,
+        ),
     ] {
         let source = case_text(name);
-        let items = source.split("\nfn main()").next().expect("the items before main");
+        let items = source
+            .split("\nfn main()")
+            .next()
+            .expect("the items before main");
         let call = "\nfn caller(flag: Bool) -> result: u8 pure waits {\n  let answer = certify::<Bool>(value: flag, scale: 2_u64, low: 3_u64, high: 4_u64);\n  return answer;\n}\n";
-        let items = if ty == CheckedType::Bool { format!("{items}{call}") } else { items.to_owned() };
-        let fixture = fixture_of(&items, "certify", |form| form.function.parameters[0].ty == ty);
+        let items = if ty == CheckedType::Bool {
+            format!("{items}{call}")
+        } else {
+            items.to_owned()
+        };
+        let fixture = fixture_of(&items, "certify", |form| {
+            form.function.parameters[0].ty == ty
+        });
         assert_eq!(fixture.walked().1, [Outcome::Holds], "{name}");
         let (without, _) = fixture.judge("ordered", |steps| {
             steps.remove(0);
         });
-        assert!(matches!(without, Outcome::TargetNotDerived(_)), "{name}: {without:?}");
+        assert!(
+            matches!(without, Outcome::TargetNotDerived(_)),
+            "{name}: {without:?}"
+        );
     }
 }
 
@@ -895,15 +1141,23 @@ fn caller(flag: Bool, words: &Array<u64, 1>, flags: &Array<Bool, 1>, count: u64)
         )
     };
     let of = |call: &str, ty: CheckedType| {
-        fixture_of(&items(call), "probe", |form| form.function.parameters[0].ty == ty)
+        fixture_of(&items(call), "probe", |form| {
+            form.function.parameters[0].ty == ty
+        })
     };
     let integer = of(INTEGER, CheckedType::Integer(IntegerType::U64));
     assert_eq!(integer.walked().1, [Outcome::Holds]);
     let (without, _) = integer.judge("enough", Vec::clear);
-    assert!(matches!(without, Outcome::TargetNotDerived(_)), "{without:?}");
+    assert!(
+        matches!(without, Outcome::TargetNotDerived(_)),
+        "{without:?}"
+    );
     assert_eq!(of(TRUTH, CheckedType::Bool).walked().1, [Outcome::Holds]);
     let outcomes = of(&TRUTH.replace("0>", "5>"), CheckedType::Bool).walked().1;
-    assert!(matches!(outcomes.as_slice(), [Outcome::TargetNotDerived(_)]), "{outcomes:?}");
+    assert!(
+        matches!(outcomes.as_slice(), [Outcome::TargetNotDerived(_)]),
+        "{outcomes:?}"
+    );
 }
 
 /// [FN-2, PRF-1] a function generic in a const alone is judged once as
@@ -912,7 +1166,8 @@ fn caller(flag: Bool, words: &Array<u64, 1>, flags: &Array<Bool, 1>, count: u64)
 /// the same function with 0 written in place of `n` is redundant.
 #[test]
 fn a_const_argument_makes_no_step_redundant_or_repeated() {
-    let generic = "fn probe<const n: u64>(values: &Array<u64, 9>, count: u64) -> result: unit pure contract {
+    let generic =
+        "fn probe<const n: u64>(values: &Array<u64, 9>, count: u64) -> result: unit pure contract {
   requires n < 9_u64;
   requires forall between(q in 0_u64..9_u64): n <= values^[q], values^[q] <= count;
 } {
@@ -934,7 +1189,9 @@ fn caller(values: &Array<u64, 9>, count: u64) -> result: unit pure contract {
     // The recording keeps the written body and the instance.
     for place in 0..2 {
         let seen = std::cell::Cell::new(0);
-        let form = fixture_of(&format!("{generic}{caller}"), "probe", |_| seen.replace(seen.get() + 1) == place);
+        let form = fixture_of(&format!("{generic}{caller}"), "probe", |_| {
+            seen.replace(seen.get() + 1) == place
+        });
         assert_eq!(form.walked().1, [Outcome::Holds], "form {place}");
     }
     let written = generic
@@ -986,7 +1243,10 @@ fn a_held_fact_gives_an_instance_no_read_selects() {
     for items in [one, two] {
         assert_eq!(verdict(items), Outcome::Holds);
         let outside = verdict(&items.replace("requires v < n;", "requires v <= n;"));
-        assert!(matches!(outside, Outcome::TargetNotDerived(_)), "{outside:?}");
+        assert!(
+            matches!(outside, Outcome::TargetNotDerived(_)),
+            "{outside:?}"
+        );
     }
 }
 
@@ -1013,7 +1273,9 @@ fn a_fact_is_held_past_a_join() {
 
 /// `fact` where the join at `join` was reached by none of the arms `excluded`.
 fn but_on(state: &State<'_>, join: IrBlockId, excluded: &[usize], fact: Fact) -> Fact {
-    let arms = (0..state.arm_sources(join).len()).filter(|arm| !excluded.contains(arm)).collect();
+    let arms = (0..state.arm_sources(join).len())
+        .filter(|arm| !excluded.contains(arm))
+        .collect();
     state.on_arms(join, arms, fact).expect("a condition")
 }
 
@@ -1039,20 +1301,35 @@ fn a_lexical_fact_under_a_condition_leaves_its_step_to_derivation() {
 }
 ";
     let test = fixture(items, "inner");
-    let site = NodePath { components: vec![9] };
+    let site = NodePath {
+        components: vec![9],
+    };
     let judged = |excluded: Vec<usize>| {
         test.judge_with(
             "small",
             false,
             |state, point| {
                 let facts = state.facts(point).expect("the facts");
-                let Some(Fact::Clause { clause, at, roots, .. }) = facts
-                    .into_iter()
-                    .find(|fact| matches!(fact, Fact::Clause { name: ClauseName::Lexical(_), .. }))
+                let Some(Fact::Clause {
+                    clause, at, roots, ..
+                }) = facts.into_iter().find(|fact| {
+                    matches!(
+                        fact,
+                        Fact::Clause {
+                            name: ClauseName::Lexical(_),
+                            ..
+                        }
+                    )
+                })
                 else {
                     panic!("the state holds the requirement");
                 };
-                let fact = Fact::Clause { name: ClauseName::Lexical(site.clone()), clause, at, roots };
+                let fact = Fact::Clause {
+                    name: ClauseName::Lexical(site.clone()),
+                    clause,
+                    at,
+                    roots,
+                };
                 let fact = if excluded.is_empty() {
                     fact
                 } else {
@@ -1061,7 +1338,17 @@ fn a_lexical_fact_under_a_condition_leaves_its_step_to_derivation() {
                 state.add(point, fact);
             },
             |steps| {
-                let [Step { premise: Premise::Named(Named { lexical: Some(Ok((named, _))), .. }), .. }] = steps.as_mut_slice() else {
+                let [
+                    Step {
+                        premise:
+                            Premise::Named(Named {
+                                lexical: Some(Ok((named, _))),
+                                ..
+                            }),
+                        ..
+                    },
+                ] = steps.as_mut_slice()
+                else {
                     panic!("one step the lexical lookup finds: {steps:?}");
                 };
                 *named = site.clone();
@@ -1097,7 +1384,10 @@ fn a_held_fact_says_nothing_of_the_content_after_a_write() {
     };
     assert_eq!(verdict(&items("x")), Outcome::Holds);
     let outcome = verdict(&items("y"));
-    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
+    assert!(
+        matches!(outcome, Outcome::TargetNotDerived(_)),
+        "{outcome:?}"
+    );
 }
 
 /// `Cap`'s range invariant `top` reads no element at its bound variable, so no
@@ -1142,21 +1432,35 @@ fn top(test: &Fixture, first: Read) -> Step {
         .find(|declared| declared.name == "top")
         .expect("`top` is recorded")
         .declaration;
-    let by_type = test.kept.contracts.type_invariant("top", declaration, nominal);
-    assert!(matches!(by_type, Some(Ok(_))), "the table forms `top`: {by_type:?}");
+    let by_type = test
+        .kept
+        .contracts
+        .type_invariant("top", declaration, nominal);
+    assert!(
+        matches!(by_type, Some(Ok(_))),
+        "the table forms `top`: {by_type:?}"
+    );
     let v = Read {
         root: Root::Parameter(4),
         steps: Vec::new(),
         ..first.clone()
     };
     Step {
-        node: NodePath { components: vec![9] },
+        node: NodePath {
+            components: vec![9],
+        },
         spelling: "use top(first, v);".to_owned(),
         premise: Premise::Named(Named {
             name: "top".to_owned(),
             arguments: Ok(Arguments {
                 values: vec![
-                    Operand::Place(first, CheckedType::Nominal(nominal), NodePath { components: vec![9, 0] }),
+                    Operand::Place(
+                        first,
+                        CheckedType::Nominal(nominal),
+                        NodePath {
+                            components: vec![9, 0],
+                        },
+                    ),
                     Operand::Integer(Linear::term(v), CheckedType::Integer(IntegerType::U64)),
                 ],
                 checks: Vec::new(),
@@ -1181,10 +1485,16 @@ fn read(root: Root, steps: Vec<ReadStep>) -> Read {
 /// value gives the instance with no derivation.
 #[test]
 fn a_held_type_invariant_gives_the_instance_of_a_value_or_its_part() {
-    let index = ReadStep::Index(Shared::new(Linear::term(read(Root::Parameter(3), Vec::new()))));
+    let index = ReadStep::Index(Shared::new(Linear::term(read(
+        Root::Parameter(3),
+        Vec::new(),
+    ))));
     for (written, first) in [
         ("cap", read(Root::Parameter(0), Vec::new())),
-        ("pair.high", read(Root::Parameter(1), vec![ReadStep::Field(1)])),
+        (
+            "pair.high",
+            read(Root::Parameter(1), vec![ReadStep::Field(1)]),
+        ),
         ("caps[i]", read(Root::Parameter(2), vec![index])),
     ] {
         let test = fixture(&CAP.replace("BOUND", written), "inner");
@@ -1200,7 +1510,9 @@ fn a_held_type_invariant_gives_the_instance_of_a_value_or_its_part() {
 #[test]
 fn a_step_whose_fact_is_not_held_without_a_condition_is_derived() {
     let test = fixture(&CAP.replace("BOUND", "cap"), "inner");
-    let CheckedStatement::Let { binding, .. } = &test.kept.function.body.as_ref().expect("the body of inner")[3] else {
+    let CheckedStatement::Let { binding, .. } =
+        &test.kept.function.body.as_ref().expect("the body of inner")[3]
+    else {
         panic!("loose is the fourth statement");
     };
     let root = Root::Local(*binding);
@@ -1210,9 +1522,17 @@ fn a_step_whose_fact_is_not_held_without_a_condition_is_derived() {
             false,
             |state, point| {
                 let Some(excluded) = conditions else { return };
-                let subject = Subject { root: root.clone(), version: Version::AtPoint, referent: false };
+                let subject = Subject {
+                    root: root.clone(),
+                    version: Version::AtPoint,
+                    referent: false,
+                };
                 let types = state.types();
-                let owed = carried(test.kept.function.parameters[0].ty, types, &test.kept.contracts);
+                let owed = carried(
+                    test.kept.function.parameters[0].ty,
+                    types,
+                    &test.kept.contracts,
+                );
                 let [owed] = owed.as_slice() else {
                     panic!("one invariant: {owed:?}");
                 };
@@ -1222,7 +1542,10 @@ fn a_step_whose_fact_is_not_held_without_a_condition_is_derived() {
                     panic!("a range invariant: {owed:?}");
                 };
                 let fact = Fact::Clause {
-                    name: ClauseName::Carried { declared: Arc::new(declared.clone()), part: part(owed, &subject) },
+                    name: ClauseName::Carried {
+                        declared: Arc::new(declared.clone()),
+                        part: part(owed, &subject),
+                    },
                     clause,
                     at: point,
                     roots: Vec::new(),
@@ -1239,7 +1562,11 @@ fn a_step_whose_fact_is_not_held_without_a_condition_is_derived() {
         .0
     };
     for conditions in [None, Some(&[0_usize][..])] {
-        assert_eq!(prf1(&judged(conditions)).condition, Condition::Derivation, "{conditions:?}");
+        assert_eq!(
+            prf1(&judged(conditions)).condition,
+            Condition::Derivation,
+            "{conditions:?}"
+        );
     }
     let held = judged(Some(&[]));
     assert!(matches!(held, Outcome::TargetNotDerived(_)), "{held:?}");

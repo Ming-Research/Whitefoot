@@ -77,7 +77,15 @@ fn main() -> status: std::process::ExitStatus pure {
     let domains = judged
         .operations
         .iter()
-        .filter(|goal| matches!(goal.owed, Owed::Record(RecordKind::IntegerDomain) | Owed::Own(OwnKind::IntegerDomain)))
+        .filter(|goal| {
+            matches!(
+                goal.owed,
+                Owed::Record(RecordKind::IntegerDomain) | Owed::Own(OwnKind::IntegerDomain)
+            )
+        })
         .collect::<Vec<_>>();
-    assert!(!domains.is_empty() && domains.iter().all(|goal| goal.discharged), "{domains:?}");
+    assert!(
+        !domains.is_empty() && domains.iter().all(|goal| goal.discharged),
+        "{domains:?}"
+    );
 }

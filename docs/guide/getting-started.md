@@ -18,6 +18,9 @@ The package carries its own clang and lld toolchain. You do not need a
 separate host clang installation or Rust. It also contains the
 specification, standard library interfaces, licenses,
 `toolchain-manifest.json`, and checksums for the extracted files.
+The separate `whitefoot-language.tar.gz` archive contains the matching
+standard library implementations. Open a source path in a standard library
+diagnostic relative to the extracted archive's `lib` directory.
 
 ### Linux x86-64
 

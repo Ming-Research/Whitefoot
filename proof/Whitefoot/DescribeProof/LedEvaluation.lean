@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.LedWild
+public import Whitefoot.DescribeProof.LedSources
 
 /-!
 # The offsets of evaluated places and ranges (#2191)

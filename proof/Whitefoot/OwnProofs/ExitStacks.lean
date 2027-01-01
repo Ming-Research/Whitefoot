@@ -85,11 +85,13 @@ theorem begin_ctl {P Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {fn : Nat} {prog :
 /-- Read the label at each frame's current point, including a caller's
 resume point. A frame with an open statement accounts for all the strand
 holds, the objects the statement's bindings name, and leaves none for older frames. A closed frame or a body
-without atomic events passes the holding down to its callers. -/
+without atomic events passes the holding down to its callers, and so does a
+frame of a library body, whose points have no node. -/
 def stackHolding {C P Ty : Type} (R : SeqRun C P Ty) (store : Store) :
     List (Frame P) → List ObjId → Prop
   | [], objects => objects = []
   | f :: rest, objects =>
+    (R.nodeOf f.point = none ∧ stackHolding R store rest objects) ∨
     ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       if b.hasAtomic then
         match (b.opensOnEntry[j]?).bind id with

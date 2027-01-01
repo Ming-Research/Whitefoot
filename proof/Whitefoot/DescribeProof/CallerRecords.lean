@@ -124,7 +124,7 @@ end Lists
 
 section Steps
 
-variable {P : Type} [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P}
+variable {P : Type} [BEq P] [PointReading P] {joinOf : JoinMap P} {preds : P → List P}
   {opens : P → List (String × String)}
 
 /-- The record an arrival gives its activation. -/
@@ -134,10 +134,7 @@ theorem step_get_self (w : ArrivalState P) (a : StepArrival P) (m : Machine P) :
         | none => { entry := m.store, last := a.frame.point, took := [], opened := [] }
         | some r =>
           { entry := r.entry, last := a.frame.point,
-            took := match joinOf (joinPoint r.last a.frame.point) with
-              | some j =>
-                setTook r.took j ((preds (joinPoint r.last a.frame.point)).findIdx? (· == PointReading.statement r.last))
-              | none => r.took,
+            took := joinOf.record preds (PointReading.statement r.last) (joinPoint r.last a.frame.point) r.took,
             opened := openedAfter m.store a.frame.readAct (opens (PointReading.statement r.last)) r.opened }) := by
   unfold arrivalStep recordKey
   exact get_put_self _ _ _ _
@@ -251,11 +248,11 @@ end Strands
 
 section Left
 
-variable {C P : Type} [Code C P] [BEq P] [PointReading P] {c : C} {env : Env} {joinOf : P → Option String}
+variable {C P : Type} [Code C P] [BEq P] [PointReading P] {c : C} {env : Env} {joinOf : JoinMap P}
   {preds : P → List P} {opens : P → List (String × String)}
 
 /-- The records after an execution's newest machine. -/
-def recordsAt (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String))
+def recordsAt (joinOf : JoinMap P) (preds : P → List P) (opens : P → List (String × String))
     (ms : List (Machine P)) : Option (ArrivalState P) :=
   (arrivalRecords joinOf preds opens (fromStart ms))[ms.length - 1]?
 

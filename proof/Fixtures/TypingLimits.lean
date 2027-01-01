@@ -1,8 +1,7 @@
+import Whitefoot.CodeProgress
 import Whitefoot.ConstructionReading
-import Whitefoot.SafetyProof.Composition
 import Fixtures.RowPrograms
 import Fixtures.TypeStops
-import Whitefoot.CodeProgress
 
 /-!
 # Limits of the row typing premises

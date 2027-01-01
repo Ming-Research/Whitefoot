@@ -13,7 +13,7 @@ use crate::graph::{
     form_package_graph, graph_bindings, registered_paths,
 };
 use crate::{
-    CanonicalSyntaxUnit, DiscoveryFailure, GRAPH_FILE_NAME, ModuleGraph, Package, 
+    CanonicalSyntaxUnit, DiscoveryFailure, GRAPH_FILE_NAME, ModuleGraph, ModuleSourceFile, Package,
     discover_module_sources, read_graph_record,
 };
 
@@ -86,8 +86,7 @@ pub fn format_module_program(
             // A normalized graph must not change which loading failure the
             // writer sees. Retry only loading, preserving semantic-free
             // formatting when every original record can be discovered.
-            let graph = form_module_program_graph(graph_path, limits)?;
-            discover_module_sources(&program_root(graph_path), &graph)?;
+            read_module_program(graph_path, limits)?;
             Err(failure)
         }
     }
@@ -103,10 +102,7 @@ fn compute_module_program_format(
     let sources = discover_module_sources(&root, &graph)?;
     let inputs = sources
         .iter()
-        .map(|source| {
-            SourceInput::from_host_path(&source.logical_path, &source.display_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
+        .map(ModuleSourceFile::input)
         .collect::<Vec<_>>();
     let rendered = canonical_format(&inputs, FormatGrammar::Program, limits)?;
     files.extend(
@@ -161,6 +157,17 @@ pub fn form_module_program_graph(
     limits: CompilerLimits,
 ) -> Result<ModuleGraph, ModuleProgramFailure> {
     load_module_program_graph(graph_path, limits, false).map(|(graph, _)| graph)
+}
+
+/// Forms the program's graph and reads the source records it registers.
+/// Keeps graph diagnostics distinct from discovery failures.
+pub fn read_module_program(
+    graph_path: &Path,
+    limits: CompilerLimits,
+) -> Result<(ModuleGraph, Vec<ModuleSourceFile>), ModuleProgramFailure> {
+    let graph = form_module_program_graph(graph_path, limits)?;
+    let sources = discover_module_sources(&program_root(graph_path), &graph)?;
+    Ok((graph, sources))
 }
 
 /// The package walk and graph judgments shared by checking and formatting.
@@ -427,9 +434,9 @@ fn graph_compiler_failure(failure: crate::GraphCompilerFailure) -> CompilationFa
 #[cfg(test)]
 mod formatting_tests {
     use super::{
-        CompilationFailureKind, CompilationStage, CompilerLimits, FormatGrammar,
-        ModuleProgramFailure, SourceInput, canonical_format, form_module_program_graph,
-        format_module_program,
+        CompilationFailureKind, CompilationStage, CompilerLimits, DiscoveryFailure, FormatGrammar,
+        ModuleProgramFailure, ModuleSourceFile, SourceInput, canonical_format,
+        form_module_program_graph, format_module_program, read_module_program,
     };
     use std::path::PathBuf;
 
@@ -458,6 +465,44 @@ mod formatting_tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn module_program_loading_preserves_graph_discovery_and_source_failures() {
+        let directory = Directory::new("module-program-input-stages");
+        let graph_path = directory.0.join("modules.wfg");
+        let limits = CompilerLimits::default();
+        directory.write("modules.wfg", b"pkg:[];\n");
+        assert!(matches!(
+            read_module_program(&graph_path, limits),
+            Err(ModuleProgramFailure::Compilation(failure)) if failure.rule_id() == Some("FORM-2")
+        ));
+        directory.write("modules.wfg", b"pkg: [std::process];\n");
+        assert!(matches!(
+            read_module_program(&graph_path, limits),
+            Err(ModuleProgramFailure::Discovery(DiscoveryFailure::MissingInterface { path }))
+                if path == directory.0.join("module.wfm")
+        ));
+
+        directory.write("module.wfm", b"public fn main() -> status: std::process::ExitStatus pure doc \"Runs the program.\";\n");
+        directory.write("main.wf", b"fn main() -> status: std::process::ExitStatus {\n  return std::process::exit_status(code: 0_u8);\n}\n");
+        let check = || {
+            let (graph, sources) =
+                read_module_program(&graph_path, limits).expect("read registered records");
+            let inputs = sources
+                .iter()
+                .map(ModuleSourceFile::input)
+                .collect::<Vec<_>>();
+            crate::check_module_program(&graph, &inputs, limits)
+        };
+        let failure = check().expect_err("the body has no effect row");
+        assert_eq!(failure.stage(), CompilationStage::Parsing);
+        assert_eq!(
+            failure.location().unwrap().path(),
+            directory.0.join("main.wf").to_str().unwrap()
+        );
+        directory.write("main.wf", b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n");
+        check().expect("the program can use its registered host module");
     }
 
     #[test]
@@ -538,7 +583,10 @@ mod formatting_tests {
                 panic!("the graph record is rejected: {formed:?}");
             };
             let text = failure.to_string();
-            assert!(text.contains(&format!("modules.wfg:{expected}")), "{expected}: {text}");
+            assert!(
+                text.contains(&format!("modules.wfg:{expected}")),
+                "{expected}: {text}"
+            );
         }
     }
 

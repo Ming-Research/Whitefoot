@@ -29,7 +29,7 @@ theorem store_typed (laws : StateLaws σ) (cover : CoversUnder σ st a u) (well 
     (changed : StateProof.CallWrites.Changed (fun q => ∃ r, (r, q) ∈ written) a.store a'.store)
     (quiet : ∀ z, (∀ w ∈ written, w.2.covers z = false) → SameShape a.store a'.store z)
     (separate : ∀ x ∈ written, ∀ y ∈ written, y.2.covers x.2 = true → y.1 = x.1)
-    (kept : lookupsKept st a a' written = true) (apart : ∀ w ∈ written, PlaceApart st a' w.1 w.2 true)
+    (kept : lookupsKept st a a' written = true) (apart : ∀ w ∈ written, PhysicalApart st a' w.1 w.2)
     (parts : ∀ w ∈ written, ∃ x : Place × σ.Ty, x.1.covers w.2 = true ∧ Part a.store a'.store x ∧
       ∃ y ∈ rootPlaces st a w.1, ∃ q, x.1 = y.1.below q ∧ TypeLeads σ (tagsAt a.store y.1) y.2 q x.2)
     (formals : ∀ w ∈ written, ∀ d c ty, st.formal? w.1 = some d → a.capture d = some c →
@@ -64,7 +64,7 @@ theorem store_typed (laws : StateLaws σ) (cover : CoversUnder σ st a u) (well 
       exact ⟨q, eq, way⟩
     · by_cases mine : w.1 = r
       · exact over w hw mine
-      · have off := placeApart_ordinary (apart w hw) mem mine hd (by rw [same.2.1]; exact hp)
+      · have off := (apart w hw).ordinary mem mine hd (by rw [same.2.1]; exact hp)
         rw [off] at meet
         cases meet
   | some d =>

@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.OwnProofs.CallReturn
 public import Whitefoot.OwnProofs.ExitHolding
 public import Whitefoot.OwnStatements
 
@@ -469,40 +468,37 @@ theorem step_joins (starts : R.StartsWalkTheirTypeAt m) (reach : R.Reached m) (o
                 callers ctl accs eff = .next m₂ e :=
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl, hss⟩
-          obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
+          have stays := row_stays reach.1 running res
           have k0 : kids st = f.children ++ callers.flatMap (·.children) := by
             simp [kids, awaited, hmode, hfr]
-          have moved : ∀ n k, R.nodeOf n = some (fn, k) →
+          have moved : ∀ n ∈ ctl.continuations,
               lastFn R.nodeOf ({ f with point := n } :: callers) = lastFn R.nodeOf st.frames := by
-            intro n k hn
+            intro n hn
             rw [hfr]
-            exact lastFn_head (fst_eq hn rf.point)
-          have go : ∀ (n : P) (k : Nat) (st' : Strand P), R.nodeOf n = some (fn, k) →
+            exact lastFn_head (stays n hn)
+          have go : ∀ (n : P) (st' : Strand P), n ∈ ctl.continuations →
               m₂.strands = setL m.strands st' → st'.id = st.id → st'.mode = st.mode →
               st'.frames = { f with point := n } :: callers → st'.completed = false → st'.result = st.result →
               st'.resultTo = st.resultTo → st'.resultRelease = st.resultRelease →
               ∀ (_ : st'.member = st.member := by rfl), Joins R m₂.strands := by
-            intro n k st' hn strands id mode frames open_ result to release member
+            intro n st' hn strands id mode frames open_ result to release member
             refine same strands id (by rw [k0]; simp [kids, awaited, mode, hmode, frames]) open_ result to release ?_ member
             rw [frames]
-            exact moved n k hn
+            exact moved n hn
           cases ctl with
           | goto n =>
             have h2 := goto_strands hss
             rw [hM1s] at h2
-            obtain ⟨_, k, hn, _⟩ := rf.edge
-            exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
+            exact go n _ List.mem_cons_self h2 rfl rfl rfl hcomp rfl rfl rfl
           | scopeExit es rs n =>
             obtain ⟨ps, h2⟩ := scopeExit_strands hss
             rw [hM1s] at h2
-            obtain ⟨_, k, hn, _⟩ := rf.edge
-            exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
+            exact go n _ List.mem_cons_self h2 rfl rfl rfl hcomp rfl rfl rfl
           | call entry args dests resume =>
             have h2 := call_strands hss
             rw [hM1s] at h2
-            obtain ⟨_, _, k, hn, _⟩ := rf.edge
             refine same h2 rfl (by rw [k0]; simp [kids, awaited, hmode]) hcomp rfl rfl rfl ?_
-            exact (lastFn_cons_cons R.nodeOf _ _ _).trans (moved resume k hn)
+            exact (lastFn_cons_cons R.nodeOf _ _ _).trans (moved resume List.mem_cons_self)
           | ret r =>
             cases callers with
             | nil =>
@@ -553,18 +549,20 @@ theorem step_joins (starts : R.StartsWalkTheirTypeAt m) (reach : R.Reached m) (o
           | create kind w v dest n =>
             have h2 := ctlCreate_strands hss
             rw [hM1s] at h2
-            obtain ⟨_, k, hn, _⟩ := rf.edge
-            exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
+            exact go n _ List.mem_cons_self h2 rfl rfl rfl hcomp rfl rfl rfl
           | start entry args dest n walk =>
             have h2 := start_full hss
             rw [hM1s, hM1c] at h2
-            obtain ⟨_, ⟨f', _, _, _, hentry⟩, k, hn, _⟩ := rf.edge
+            obtain ⟨_, _, _, _, rf⟩ := row_facts_outside reach running res
+            obtain ⟨_, ⟨f', _, _, _, hentry⟩, _⟩ := rf.edge
             obtain ⟨w, origin⟩ : st.id <+: f.origin := by
               rw [StepWalk.found_id hs]
               exact ((reach.2.2.1.everyone s st hs).ran f (by rw [hfr]; exact List.mem_cons_self)).under
             have fresh : ∀ y ∈ m.strands, y.id ≠ f.origin ++ [(m.counts f.origin).started] := fun y hy =>
               id_ne_started reach hy f.origin
-            have agrees := starts s st f store evs _ running res f' hentry
+            obtain ⟨actual, entered, agrees⟩ := starts s st f store evs _ running res
+            have same := NodeMap.entryFunction_source hentry entered
+            subst actual
             rw [h2]
             refine old.replace (gone := []) (st' := _) ?_ mem rfl ?_ (fun _ hi => by cases hi) ?_ ?_ hcomp
               (fun c => by
@@ -615,7 +613,7 @@ theorem step_joins (starts : R.StartsWalkTheirTypeAt m) (reach : R.Reached m) (o
               have last : lastFn R.nodeOf ({ f with point := n, children := f.children ++
                   [f.origin ++ [(m.counts f.origin).started]] } :: callers) = lastFn R.nodeOf st.frames := by
                 rw [hfr]
-                exact lastFn_head (fst_eq hn rf.point)
+                exact lastFn_head (stays n List.mem_cons_self)
               have before := old.walk st mem hcomp w hw
               rw [← last] at before
               exact before
@@ -631,10 +629,10 @@ theorem step_joins (starts : R.StartsWalkTheirTypeAt m) (reach : R.Reached m) (o
             · intro _ ne to fn₀ b₀ began
               refine old.walked st mem hcomp ne to fn₀ b₀ (Eq.trans ?_ began)
               rw [hfr]
-              exact (lastFn_head (fst_eq hn rf.point)).symm
+              exact (lastFn_head (stays n List.mem_cons_self)).symm
             · intro fn₀ _ began
               rw [hfr]
-              exact (lastFn_head (fst_eq hn rf.point)).symm.trans began
+              exact (lastFn_head (stays n List.mem_cons_self)).symm.trans began
           | join n =>
             have h2 := join_strands hss
             rw [hM1s] at h2
@@ -661,13 +659,11 @@ theorem step_joins (starts : R.StartsWalkTheirTypeAt m) (reach : R.Reached m) (o
           | share o dest n =>
             have h2 := ctlShare_strands hss
             rw [hM1s] at h2
-            obtain ⟨_, k, hn, _⟩ := rf.edge
-            exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
+            exact go n _ List.mem_cons_self h2 rfl rfl rfl hcomp rfl rfl rfl
           | close handle dest n =>
             obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
             rw [hM1s] at h2
-            obtain ⟨_, k, hn, _⟩ := rf.edge
-            exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
+            exact go n _ List.mem_cons_self h2 rfl rfl rfl hcomp rfl rfl rfl
           | atomicBegin o hd n =>
             obtain ⟨_, h2⟩ := ctlAtomicBegin_strands hss
             rw [hM1s] at h2
@@ -676,32 +672,30 @@ theorem step_joins (starts : R.StartsWalkTheirTypeAt m) (reach : R.Reached m) (o
           | atomicEnd n =>
             obtain ⟨_, h2⟩ := ctlAtomicEnd_strands hss
             rw [hM1s] at h2
-            obtain ⟨⟨k, hn, _⟩, _⟩ := rf.edge
-            exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
+            exact go n _ List.mem_cons_self h2 rfl rfl rfl hcomp rfl rfl rfl
           | input dest n =>
             have h2 := ctlInput_strands hss
             rw [hM1s] at h2
-            obtain ⟨_, k, hn, _⟩ := rf.edge
-            exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
+            exact go n _ List.mem_cons_self h2 rfl rfl rfl hcomp rfl rfl rfl
           | host name args waits dest writes n =>
             obtain ⟨mode, h2, kind⟩ := ctlHost_strands hss
             rw [hM1s] at h2
-            obtain ⟨_, k, hn, _⟩ := rf.edge
             have none_ : awaited mode = [] := by
               rcases kind with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq] <;> simp [awaited, hmode]
             refine same h2 rfl (by rw [k0]; simp [kids, none_]) hcomp rfl rfl rfl ?_
-            exact moved n k hn
+            exact moved n List.mem_cons_self
           | endExecution =>
             rw [ctlEnd_strands hss, hM1s]
             exact old
           | tail entry args rel =>
             have h2 := tail_strands hss
             rw [hM1s] at h2
+            obtain ⟨fn, _, _, _, rf⟩ := row_facts_outside reach running res
             have entered : R.nodeOf entry = some (fn, 0) := rf.edge.2
             refine same h2 rfl (by rw [k0, tail_joined hss]; simp [kids, awaited, hmode]) hcomp rfl rfl rfl ?_
             rw [hfr]
             exact lastFn_head (fst_eq entered rf.point)
-          | overlap => exact False.elim rf.edge
+          | overlap => exact (Bool.false_ne_true (admitted_control reach.1 running res)).elim
     · have h2 := joining_full hend hs hcomp hexh hp hmode hfr hss
       have ready := joining_done hend hs hcomp hexh hp hmode hss
       obtain ⟨fn, j, b, node, hg, hb, hnd, ⟨k, hn, _⟩, _, _⟩ := hjoin
@@ -745,17 +739,18 @@ theorem joins_before (starts : ∀ u, R.PassesThrough m u → R.StartsWalkTheirT
   refine reach.invariant (fun x => R.Passes x m → Joins R x.strands) ?_ ?_ (.refl _)
   · intro _
     have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
-    constructor <;> simp [Machine.start, Machine.startAt, claimed, kids, awaited, lastFn, point]
+    constructor <;> simp [Machine.start, Machine.startAt, claimed, kids, awaited, lastFn, NodeMap.functionAt, point]
   · intro m₁ m₂ src here _ old step rest
     have path : R.Passes m₁ m := .step _ _ _ src step rest
     have old := old path
     cases here.2.2.1.steps step with
     | shift sh =>
       have all := reached_inv1 here.1 here.2.2.1
+      obtain ⟨_, _, _, point, _⟩ := here.2.2.1.idles.node _ sh.waits
       rw [sh.strands]
       exact old.keep all.1.1 (List.mem_of_find?_eq_some sh.found) rfl
         (by simp [kids, awaited, sh.mode, sh.frames, SeqRun.shiftedTo]) sh.going sh.going rfl rfl rfl
-        (by rw [sh.frames]; exact lastFn_head (congrArg (Option.map Prod.fst) sh.node)) rfl
+        (by rw [sh.frames]; exact lastFn_head (fst_eq (sh.node.trans point) point)) rfl
     | honest step => ?_
     cases src with
     | strand s =>

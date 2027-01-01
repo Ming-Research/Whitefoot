@@ -307,15 +307,14 @@ theorem return_reads (laws : StateLaws σ)
 
 /-- A read chapter 9's boundary has of a contract through a parameter is one of
 its contract reads. -/
-theorem contract_named {T K : Type} [TypeSys T] [ContractReads K] {b : Boundary T K} {x : String} {path : List String}
+theorem contract_named {T K : Type} [TypeSys T] [ContractReads K] {b : Boundary T K} {x : String} {path : Bool × List String}
     (mem : path ∈ b.contractPaths x) :
-    ∃ rd ∈ b.contractReads, rd.read.param = x := by
-  unfold Boundary.contractPaths Boundary.contractSteps at mem
-  obtain ⟨steps, mem, _⟩ := List.mem_map.1 mem
-  obtain ⟨rd, hrd, kept⟩ := List.mem_filterMap.1 mem
+    ∃ rd ∈ b.contractReads, rd.read.param = x ∧ rd.read.isCapturedLength b.params = path.1 := by
+  obtain ⟨rd, hrd, kept⟩ := List.mem_filterMap.mp mem
   split at kept
   · rename_i is
-    exact ⟨rd, hrd, beq_iff_eq.1 is⟩
+    cases kept
+    exact ⟨rd, hrd, beq_iff_eq.mp is, rfl⟩
   · cases kept
 
 /-- Such a read is one of the contract reads of chapter 9's boundary through the
@@ -327,15 +326,51 @@ theorem return_read_named (laws : StateLaws σ)
     {s : Stated} {tag : Option String} (hs : (s, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ s.readUses)
     (selects : u.selection.isSome = true) {p : BoundaryParam T} (hp : p ∈ b.params) (mode : p.mode ≠ .owned)
     (named : p.name = u.root) :
-    ∃ rd ∈ b.contractReads, rd.read.param = u.root := by
+    ∃ rd ∈ b.contractReads, rd.read.param = u.root ∧
+      rd.read.isCapturedLength b.params = (u.term.directLength?.isSome && sig.captures u.root) := by
   have read := return_reads laws plain shape hs hu selects
   rw [contract, ctx] at read
-  have path : (ReadUse.tokens σ (formalReads σ sig u.root) false u) ∈ sig.contractPaths u.root := by
+  have path : (u.term.directLength?.isSome && sig.captures u.root,
+      ReadUse.tokens σ (formalReads σ sig u.root) false u) ∈ sig.contractPaths u.root := by
     unfold EntrySig.contractPaths
     exact List.mem_append_right _ (List.mem_map.2 ⟨u, read, rfl⟩)
   have path := agree.contract p hp mode _ (by rw [named]; exact path)
   rw [named] at path
   exact contract_named path
+
+/-- Agreement on a captured occurrence supplies the range mode needed
+by the entry capture. Looking only at a reference parameter's mode
+would also admit Entries. -/
+theorem return_count_mode (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info)
+    {T K : Type} [TypeSys T] [ContractReads K] {name : String} {sig : EntrySig σ} {tyOf : T → σ.Ty} {b : Boundary T K}
+    (agree : CallViewsAgree name sig tyOf b) (contract : info.contract = sig.contract) (ctx : info.ctx = sig.ctx)
+    (params : info.sig.params = sig.params)
+    {s : Stated} {tag : Option String} (hs : (s, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ s.readUses)
+    (count : info.capturedCount u = true) :
+    ∃ p ∈ b.params, p.name = u.root ∧ p.mode = .rangeRef := by
+  obtain ⟨direct, kind⟩ := Bool.and_eq_true_iff.mp count
+  obtain ⟨early, sel, _⟩ := (located_uses (return_rooted laws plain shape hs) u hu).direct direct
+  have captured : sig.captures u.root = true := by
+    unfold EntrySig.captures at kind ⊢
+    rw [params] at kind
+    exact kind
+  obtain ⟨⟨x, ty, ref⟩, mem, yes⟩ := List.any_eq_true.mp captured
+  change ((x == u.root && ref) && (σ.referent ty).any σ.capturesLength) = true at yes
+  obtain ⟨eq, isRef⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp yes).1
+  have root := beq_iff_eq.mp eq
+  have listed : u.root ∈ b.params.map (·.name) := by
+    rw [← agree.params]
+    exact List.mem_map.mpr ⟨_, mem, root⟩
+  obtain ⟨p, hp, pname⟩ := List.mem_map.mp listed
+  have mode : p.mode ≠ .owned :=
+    bne_iff_ne.mp ((agree.modes _ mem p hp (root.trans pname.symm)).symm.trans isRef)
+  obtain ⟨rd, _, named, classified⟩ :=
+    return_read_named laws plain shape agree contract ctx hs hu (by rw [sel]; rfl) hp mode pname
+  rw [direct, captured] at classified
+  obtain ⟨q, hq, found⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp classified).2
+  obtain ⟨same, cap⟩ := Bool.and_eq_true_iff.mp found
+  exact ⟨q, hq, (beq_iff_eq.mp same).trans named, beq_iff_eq.mp (Bool.and_eq_true_iff.mp cap).1⟩
 
 /-! ## What a call was given -/
 
@@ -386,6 +421,54 @@ theorem parameter_held {st st' : State σ} (formed : info.formedIn st = true) {v
       · rw [held] at eq
         cases eq
 
+/-- The retained argument is identified in the actual return frame.
+The capture and the selection are both justified at entry. Neither
+obligation asks for a place in the replacement store. -/
+theorem return_count_source (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info)
+    {st st' : State σ} (formed : info.formedIn st = true) {v : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {before after : Store}
+    {history : σ.History} (args : ReturnArgs σ st' info v params) (named : result.name = info.contract.result)
+    {s : Stated} {tag : Option String} (hs : (s, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ s.readUses)
+    (count : info.capturedCount u = true)
+    (capture : ∀ e ∈ params, e.name = u.root → ∀ ty, σ.referent e.ty = some ty →
+      σ.capturesLength ty = true →
+      (∃ p mode, captureTyped σ ty (some mode) before p e.held = true) ∧
+      (∀ b es ks, e.held = .range b es ks →
+        inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true) ∧
+      ∀ r, info.refs.lookup e.name = some r → st'.readsTarget r = true → SelectedSource σ st' v before r e.held ty) :
+    let f := returnFrame σ params result before after history
+    ReturnReadSource σ st' info v f u ∧ u.root ∈ info.contract.params ∧ u.CountAvailable σ f := by
+  obtain ⟨direct, kind⟩ := Bool.and_eq_true_iff.mp count
+  have loc := located_uses (return_rooted laws plain shape hs) u hu
+  obtain ⟨early, sel, length⟩ := loc.direct direct
+  unfold EntrySig.captures CallInfo.sig at kind
+  obtain ⟨q, mem, yes⟩ := List.any_eq_true.mp kind
+  obtain ⟨⟨x, t⟩, hx, rfl⟩ := List.mem_map.mp mem
+  change ((x == u.root && (σ.referent t).isSome) && (σ.referent t).any σ.capturesLength) = true at yes
+  obtain ⟨atRoot, cap⟩ := Bool.and_eq_true_iff.mp yes
+  have root := beq_iff_eq.mp (Bool.and_eq_true_iff.mp atRoot).1
+  obtain ⟨ty, ref, ordinary⟩ := (Option.any_eq_true _ _).mp cap
+  have param : u.root ∈ info.contract.params := by
+    rw [← (CallReads.formed_of formed).params]
+    exact List.mem_map.mpr ⟨_, hx, root⟩
+  rw [← args.1] at hx
+  obtain ⟨e, he, eq⟩ := List.mem_map.mp hx
+  obtain ⟨name, tp⟩ := Prod.mk.inj eq
+  have same := name.trans root
+  rw [← tp] at ref
+  obtain ⟨⟨p, mode, typed⟩, counted, picked⟩ := capture e he same ty ref ordinary
+  have whole : ((result :: params).map (·.name)).Nodup := by
+    rw [List.map_cons, named]
+    exact args.2.1
+  have found : (returnFrame σ params result before after history).lookup u.root = some e := by
+    rw [← same]
+    exact CallReads.lookup_named whole (List.mem_cons_of_mem _ he)
+  have available := ReadUse.countAvailable_of_capture sel length found ref ordinary typed counted
+  refine ⟨Or.inr ⟨param, rfl, loc.2.1, available, ?_⟩, param, available⟩
+  rw [same] at picked
+  exact fun r hr used => ⟨e, ty, found, ref, picked r hr used⟩
+
 /-! ## The reads of a return's clauses -/
 
 /-- What a reference parameter of a return's frame names is there, for a read
@@ -413,11 +496,12 @@ theorem return_available (laws : StateLaws σ)
     (stand : ∀ x, (σ.constant x).isSome = true → (after.get? ⟨.constant x, []⟩).isSome = true)
     (values : ∀ e ∈ params, σ.referent e.ty = none → ∃ w, e.held = .owned w)
     (there : ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses, ∀ atEntry, u.selection = some atEntry →
-      ∀ e ∈ params, e.name = u.root → (σ.referent e.ty).isSome = true →
+      info.capturedCount u = false → ∀ e ∈ params, e.name = u.root → (σ.referent e.ty).isSome = true →
         PassedThere σ before after history atEntry e) :
     ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
+      info.capturedCount u = false →
       u.available σ (returnFrame σ params result before after history) := by
-  intro s tag hs u hu
+  intro s tag hs u hu physical
   obtain ⟨begins, through⟩ := stated_uses (return_rooted laws plain shape hs) u hu
   have whole : ((result :: params).map (·.name)).Nodup := by
     rw [List.map_cons, named]
@@ -452,7 +536,7 @@ theorem return_available (laws : StateLaws σ)
   | some atEntry =>
     obtain ⟨ty, hp, refers⟩ := through (by rw [sel]; rfl)
     obtain ⟨e, he, eq, rfl⟩ := param _ _ hp
-    obtain ⟨valid, rty, hr, held⟩ := there s tag hs u hu atEntry sel e he eq refers
+    obtain ⟨valid, rty, hr, held⟩ := there s tag hs u hu atEntry sel physical e he eq refers
     have look := found e (List.mem_cons_of_mem _ he)
     rw [eq] at look
     rcases held with ⟨p, ks, w, held, content, typed⟩ | ⟨b, es, ks, held, distinct, covered, elements, counted⟩
@@ -469,10 +553,11 @@ theorem return_available_values (laws : StateLaws σ)
     (stand : ∀ x, (σ.constant x).isSome = true → (after.get? ⟨.constant x, []⟩).isSome = true)
     (owned : ∀ e ∈ params, ∃ w, e.held = .owned w) :
     ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
+      info.capturedCount u = false →
       u.available σ (returnFrame σ params result before after history) := by
   obtain ⟨named, _, w, held, _⟩ := given
   refine return_available laws plain shape args.1 args.2.1 named ⟨w, held⟩ stand (fun e he _ => owned e he) ?_
-  intro _ _ _ _ _ _ _ e he _ refers
+  intro _ _ _ _ _ _ _ _ e he _ refers
   obtain ⟨x, value⟩ := owned e he
   exact absurd value ((parameter_held formed args he).2 refers x)
 

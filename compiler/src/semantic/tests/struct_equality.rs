@@ -6,10 +6,13 @@ use super::judged::accepted;
 const TYPES: &str = "struct FieldLeaf {\n  count: u8;\n  ready: Bool;\n}\n\nstruct FieldRoot {\n  first: FieldLeaf;\n  tail: u8;\n}\n\n";
 const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
-
 /// The `else` arm holding `statements`, or none where there is none to hold.
 fn otherwise(statements: &str) -> String {
-    if statements.is_empty() { String::new() } else { format!(" else {{\n{statements}  }}") }
+    if statements.is_empty() {
+        String::new()
+    } else {
+        format!(" else {{\n{statements}  }}")
+    }
 }
 
 #[test]
@@ -27,7 +30,13 @@ fn a_true_struct_equality_gives_each_field_and_a_disequality_none() {
             (comparison.as_str(), String::new()),
             ("condition", format!("  let condition = {comparison};\n")),
         ] {
-            let on = |equal: bool| if equal == (operator == "==") { [calls, ""] } else { ["", calls] };
+            let on = |equal: bool| {
+                if equal == (operator == "==") {
+                    [calls, ""]
+                } else {
+                    ["", calls]
+                }
+            };
             let [holds, fails] = on(true);
             accepted(source(condition, &origin, holds, fails).as_bytes());
             let [holds, fails] = on(false);
@@ -82,9 +91,17 @@ fn an_enum_or_array_equality_gives_itself_on_its_true_edge_alone() {
                 )
             };
             let call = "    need(a: a, b: b);\n";
-            let [holds, fails] = if operator == "==" { [call, ""] } else { ["", call] };
+            let [holds, fails] = if operator == "==" {
+                [call, ""]
+            } else {
+                ["", call]
+            };
             accepted(source(holds, fails).as_bytes());
-            assert_rule_at(source(fails, holds).as_bytes(), crate::SemanticRule::Rel6, "need(a: a, b: b)");
+            assert_rule_at(
+                source(fails, holds).as_bytes(),
+                crate::SemanticRule::Rel6,
+                "need(a: a, b: b)",
+            );
         }
     }
 }

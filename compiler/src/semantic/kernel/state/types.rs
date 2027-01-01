@@ -3,12 +3,13 @@
 //! read of a `Box`'s `inner` selects the content the table keys it by.
 
 use super::super::relation::Parts;
-use super::{StateFailure, truth_tag};
 use super::values::{Step, ValueId};
+use super::{StateFailure, truth_tag};
 use crate::release::{ReleaseQuery, ReleaseShape, has_release};
 use crate::semantic::model::{
-    CheckedConst, CheckedConstant, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind, CheckedShared, CheckedType, DerivedConst,
-    IntegerType, MeasureCell, MeasuredKind, WindowShape,
+    CheckedConst, CheckedConstant, CheckedElement, CheckedField, CheckedNominal,
+    CheckedNominalKind, CheckedShared, CheckedType, DerivedConst, IntegerType, MeasureCell,
+    MeasuredKind, WindowShape,
 };
 
 /// What a path names: a value of one checked type; the number of the variant
@@ -53,7 +54,9 @@ impl Types<'_> {
         let CheckedType::Nominal(nominal) = ty else {
             return None;
         };
-        self.nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind)
+        self.nominals
+            .get(nominal.0 as usize)
+            .map(|nominal| &nominal.kind)
     }
 
     /// How many variants a value of `ty` may hold: two for `Bool`, an
@@ -71,22 +74,38 @@ impl Types<'_> {
     /// The parts a value equality of two values of `ty` relates [OP-16].
     pub(crate) fn parts(&self, ty: CheckedType) -> Parts {
         let fields = |fields: &[CheckedField]| {
-            (0..).zip(fields).map(|(ordinal, field)| (ordinal, field.ty)).collect::<Vec<(u32, _)>>()
+            (0..)
+                .zip(fields)
+                .map(|(ordinal, field)| (ordinal, field.ty))
+                .collect::<Vec<(u32, _)>>()
         };
         match ty {
             // [REL-3] a value of a type parameter is taken as an integer.
-            CheckedType::Integer(_) | CheckedType::GenericInt(_) | CheckedType::Generic(_) => Parts::Integer,
+            CheckedType::Integer(_) | CheckedType::GenericInt(_) | CheckedType::Generic(_) => {
+                Parts::Integer
+            }
             CheckedType::Unit => Parts::Struct(Vec::new()),
-            CheckedType::Bool => Parts::Enum([true, false].map(|truth| (truth_tag(truth), Vec::new())).to_vec()),
+            CheckedType::Bool => Parts::Enum(
+                [true, false]
+                    .map(|truth| (truth_tag(truth), Vec::new()))
+                    .to_vec(),
+            ),
             CheckedType::Array { element, length } => {
-                self.element_type(element).map_or(Parts::Opaque, |element| Parts::Array(length.value(), element))
+                self.element_type(element).map_or(Parts::Opaque, |element| {
+                    Parts::Array(length.value(), element)
+                })
             }
             _ => match self.nominal(ty) {
                 Some(CheckedNominalKind::Struct { fields: parts }) => Parts::Struct(fields(parts)),
-                Some(CheckedNominalKind::Enum { variants }) => {
-                    Parts::Enum(variants.iter().map(|variant| (variant.tag, fields(&variant.fields))).collect())
+                Some(CheckedNominalKind::Enum { variants }) => Parts::Enum(
+                    variants
+                        .iter()
+                        .map(|variant| (variant.tag, fields(&variant.fields)))
+                        .collect(),
+                ),
+                Some(CheckedNominalKind::Box { content, .. }) => {
+                    Parts::Struct(vec![(0, content.read())])
                 }
-                Some(CheckedNominalKind::Box { content, .. }) => Parts::Struct(vec![(0, content.read())]),
                 _ => Parts::Opaque,
             },
         }
@@ -96,7 +115,8 @@ impl Types<'_> {
     /// capability, does work [TYPE-12, STOR-3]: a type parameter's may, since
     /// an instance's does.
     pub(crate) fn release_does_work(&self, ty: CheckedType) -> Result<bool, StateFailure> {
-        let undeclared = || StateFailure(format!("a release of a type with no declaration: {ty:?}"));
+        let undeclared =
+            || StateFailure(format!("a release of a type with no declaration: {ty:?}"));
         has_release(ty, ReleaseQuery::Scope, |current| {
             Ok(match current {
                 CheckedType::KeySet => ReleaseShape::KeySet,
@@ -107,7 +127,10 @@ impl Types<'_> {
                         ReleaseShape::Owned(fields.iter().map(|field| field.ty).collect())
                     }
                     CheckedNominalKind::Enum { variants } => ReleaseShape::Owned(
-                        variants.iter().flat_map(|variant| variant.fields.iter().map(|field| field.ty)).collect(),
+                        variants
+                            .iter()
+                            .flat_map(|variant| variant.fields.iter().map(|field| field.ty))
+                            .collect(),
                     ),
                     CheckedNominalKind::Opaque => ReleaseShape::Empty,
                 },
@@ -115,24 +138,33 @@ impl Types<'_> {
                     shape: WindowShape::Paged,
                     ..
                 } => ReleaseShape::Paged,
-                CheckedType::Array { element: held, length } => ReleaseShape::Repeated {
+                CheckedType::Array {
+                    element: held,
+                    length,
+                } => ReleaseShape::Repeated {
                     element: self.element(held)?,
                     statically_empty: length.value() == Some(0),
                     runtime_backing: false,
                 },
                 CheckedType::Window {
-                    element: held, capacity, ..
+                    element: held,
+                    capacity,
+                    ..
                 } => ReleaseShape::Repeated {
                     element: self.element(held)?,
                     statically_empty: capacity.and_then(CheckedConst::value) == Some(0),
                     runtime_backing: capacity.is_none(),
                 },
-                CheckedType::Buffer { element: held } | CheckedType::Segments { element: held } => ReleaseShape::Repeated {
-                    element: self.element(held)?,
-                    statically_empty: false,
-                    runtime_backing: true,
-                },
-                CheckedType::Entries { element: held } => ReleaseShape::Borrowed(self.element(held)?),
+                CheckedType::Buffer { element: held } | CheckedType::Segments { element: held } => {
+                    ReleaseShape::Repeated {
+                        element: self.element(held)?,
+                        statically_empty: false,
+                        runtime_backing: true,
+                    }
+                }
+                CheckedType::Entries { element: held } => {
+                    ReleaseShape::Borrowed(self.element(held)?)
+                }
                 CheckedType::Generic(_) => ReleaseShape::Unknown { may_release: true },
                 CheckedType::Unit
                 | CheckedType::Bool
@@ -224,10 +256,14 @@ impl Types<'_> {
             },
             // [REF-4] a subscript of a `Segments` selects one segment, and
             // `all` every element: a run of its elements.
-            (Named::Value(CheckedType::Segments { element }), Step::Index(_) | Step::Page(_) | Step::All) => {
-                Named::Run(self.element(element)?)
-            }
-            (Named::Value(CheckedType::Segments { .. }), Step::Range { .. } | Step::Part { .. }) => {
+            (
+                Named::Value(CheckedType::Segments { element }),
+                Step::Index(_) | Step::Page(_) | Step::All,
+            ) => Named::Run(self.element(element)?),
+            (
+                Named::Value(CheckedType::Segments { .. }),
+                Step::Range { .. } | Step::Part { .. },
+            ) => {
                 return Err(none());
             }
             (Named::Value(ty), Step::Index(_)) => {
@@ -249,7 +285,9 @@ impl Types<'_> {
             (Named::Value(ty), Step::Page(_) | Step::Range { .. } | Step::Part { .. }) => {
                 Named::Run(self.element(ty.storage_element().ok_or_else(none)?)?)
             }
-            (Named::Run(element), Step::Page(_) | Step::Range { .. } | Step::Part { .. }) => Named::Run(element),
+            (Named::Run(element), Step::Page(_) | Step::Range { .. } | Step::Part { .. }) => {
+                Named::Run(element)
+            }
             (Named::Value(ty), Step::Measure(measure)) => {
                 let measured = ty.measured().ok_or_else(none)?;
                 if measure.cell(measured) == MeasureCell::Absent {
@@ -290,7 +328,8 @@ impl Types<'_> {
         path: &[Step],
         named: impl Fn(ValueId) -> Option<Named>,
     ) -> Result<Named, StateFailure> {
-        path.iter().try_fold(at, |at, step| self.step(at, step, &named))
+        path.iter()
+            .try_fold(at, |at, step| self.step(at, step, &named))
     }
 
     /// The type of the element `element` names, where the program names it.

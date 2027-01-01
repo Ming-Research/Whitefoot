@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.OwnProofs.CallReturn
 public import Whitefoot.OwnProofs.Suspended
 
 /-!
@@ -531,15 +530,15 @@ theorem below_write (w : Write R.tc (R.rootTy gs y.store) y.store y'.store y.tra
       intro p hp
       rcases List.mem_append.mp hp with hole | dest
       · exact settled p hole
-      · obtain ⟨_, _, _, u, _, _, _, position⟩ := some_ p dest
+      · obtain ⟨_, _, u, _, _, _, position⟩ := some_ p dest
         exact (saved p dest u (Bool.and_eq_true_iff.mp position).1).1
     refine ⟨⟨fn, r, b, a, point, body, state, ?_⟩, ?_, ⟨⟨fn, r, b, a, point, body, state, ?_⟩, ?_, distinct⟩, ?_⟩
     · rw [types, vals]
       exact w.frame facts site sub' sup' settled' held
-    · obtain ⟨fn₃, r₃, fa, ja, point₃, pointA, waits⟩ := waiting
+    · obtain ⟨fn₃, r₃, fa, point₃, pointA, waits⟩ := waiting
       rw [point] at point₃
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point₃)
-      refine ⟨fn, r, fa, ja, point, pointA, ?_⟩
+      refine ⟨fn, r, fa, point, pointA, ?_⟩
       cases bodyA : R.prog[fa]? with
       | none => simp [waitsHeld, body, bodyA] at waits
       | some ba =>
@@ -554,8 +553,8 @@ theorem below_write (w : Write R.tc (R.rootTy gs y.store) y.store y'.store y.tra
       have all := List.all_eq_true.mp (inner z mem valid x root)
       exact List.all_eq_true.mpr fun p hp => all p (sup' p hp)
     · intro i p hp
-      obtain ⟨fa, ja, ba, u, pointA, bodyA, result, position⟩ := ready i p hp
-      refine ⟨fa, ja, ba, u, pointA, bodyA, result, ?_⟩
+      obtain ⟨fa, ba, u, pointA, bodyA, result, position⟩ := ready i p hp
+      refine ⟨fa, ba, u, pointA, bodyA, result, ?_⟩
       rw [low above g rest suffix]
       obtain ⟨typed, both⟩ := Bool.and_eq_true_iff.mp position
       obtain ⟨filled, last⟩ := Bool.and_eq_true_iff.mp both

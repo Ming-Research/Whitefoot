@@ -1,9 +1,11 @@
 module
 
+public import Whitefoot.DescribeProof.PassedRows
 public import Whitefoot.DescribeProof.EntryArrivals
 public import Whitefoot.DescribeProof.CallPoints
 public import Whitefoot.DescribeProof.ClauseReads.Invariants
 public import Whitefoot.DescribeProof.ExitReads
+public import Whitefoot.DescribeProof.PointEdges
 public import Whitefoot.StateProof.CallWrites.Roots
 
 /-!
@@ -275,30 +277,20 @@ theorem row_agrees (formed : info.argumentsFormed st = true) (args : ReturnArgs 
 
 /-! ## The return -/
 
-/-- A call that passes values only leaves its caller the arrival its arguments
-are evaluated at, with any history: it wrote nothing there. -/
-theorem returned_values (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
-    (folds : StoresFold a) (formed : info.argumentsFormed st = true) (accesses : info.valueAccesses = [])
-    (args : ReturnArgs σ st info v params) (owned : ∀ e ∈ params, ∃ w, e.held = .owned w)
+/-- With no substituted writes, only the history changes. This applies
+also to calls with read-only references, whose comparison and sources
+are established separately. -/
+theorem returned_unchanged (typed : StoreTyped σ st a) (folds : StoresFold a)
+    (writes : callWrites σ info st.canon = [])
+    (compared : callCompared σ st info v a.store params = true)
     {result : RootEntry σ.toRelSetting} {history : σ.History}
     (executed : rowExecuted σ info.callee params result a.store a.store = true)
-    (reads : ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
-      u.available σ (returnFrame σ params result a.store a.store history)) :
+    (agrees : rowAgrees σ st info v a { a with history } params = true)
+    (sources : CallReadSources σ st info v (returnFrame σ params result a.store a.store history)) :
     CallReturned σ st info v a { a with history } params result := by
-  have refs := refs_none formed args owned
-  have rooted : st.formalsRooted = true := by
-    simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at formed
-    exact formed.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1
-  have writes := writes_none (st := st) refs
-  have places := places_none (st := st) refs v a.store
-  have typed := covered_typed laws hw rooted hc
-  have plain : ∀ p ∈ info.ctx.params, σ.referent p.2 = none := by
-    intro p hp
-    rw [← args.1] at hp
-    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hp
-    exact (value_passed formed args owned he).1
-  refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, compared_none accesses plain _, fun _ _ => rfl, ?_, ?_, ?_, ?_, typed,
-    fun x ty k hk => (folds x ty k hk).1, executed, row_agrees formed args owned _ _⟩
+  have places : callPlaces σ st info v a.store = [] := by simp [callPlaces, writes]
+  refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, compared, fun _ _ => rfl, ?_, ?_, ?_, sources, typed,
+    fun x ty k hk => (folds x ty k hk).1, executed, agrees⟩
   · rw [writes]
     exact fun _ h => absurd h List.not_mem_nil
   · rw [places]
@@ -336,8 +328,52 @@ theorem returned_values (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : 
             · split
               · exact beq_self_eq_true _
               · exact decide_eq_true rfl
+
+/-- Both host and operation calls check the formal roots before
+evaluating the declared effects. -/
+theorem arguments_rooted (formed : info.argumentsFormed st = true) : st.formalsRooted = true := by
+  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at formed
+  exact formed.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1
+
+/-- A call that passes values only has no range argument, so no clause of it
+reads a count one captured. -/
+theorem values_uncounted (formed : info.argumentsFormed st = true) (args : ReturnArgs σ st info v params)
+    (owned : ∀ e ∈ params, ∃ w, e.held = .owned w) (u : ReadUse) : info.capturedCount u = false := by
+  apply Bool.eq_false_iff.mpr
+  intro count
+  have kind := (Bool.and_eq_true_iff.mp count).2
+  unfold EntrySig.captures CallInfo.sig at kind
+  obtain ⟨_, listed, yes⟩ := List.any_eq_true.mp kind
+  obtain ⟨⟨x, ty⟩, param, rfl⟩ := List.mem_map.mp listed
+  rw [← args.1] at param
+  obtain ⟨e, he, eq⟩ := List.mem_map.mp param
+  cases eq
+  have noRef := (value_passed formed args owned he).1
+  simp [noRef] at yes
+
+/-- A call that passes values only leaves its caller the arrival its arguments
+are evaluated at, with any history: it wrote nothing there. -/
+theorem returned_values (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
+    (folds : StoresFold a) (formed : info.argumentsFormed st = true) (accesses : info.valueAccesses = [])
+    (args : ReturnArgs σ st info v params) (owned : ∀ e ∈ params, ∃ w, e.held = .owned w)
+    {result : RootEntry σ.toRelSetting} {history : σ.History}
+    (executed : rowExecuted σ info.callee params result a.store a.store = true)
+    (reads : ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
+      info.capturedCount u = false → u.available σ (returnFrame σ params result a.store a.store history)) :
+    CallReturned σ st info v a { a with history } params result := by
+  have refs := refs_none formed args owned
+  have rooted := arguments_rooted formed
+  have writes := writes_none (st := st) refs
+  have typed := covered_typed laws hw rooted hc
+  have plain : ∀ p ∈ info.ctx.params, σ.referent p.2 = none := by
+    intro p hp
+    rw [← args.1] at hp
+    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hp
+    exact (value_passed formed args owned he).1
+  refine returned_unchanged typed folds writes (compared_none accesses plain _) executed
+    (row_agrees formed args owned _ _) ?_
   · intro s tag mem u hu
-    refine ⟨reads s tag mem u hu, fun _ _ r passed => ?_⟩
+    refine Or.inl ⟨reads s tag mem u hu (values_uncounted formed args owned u), fun _ _ r passed => ?_⟩
     rw [refs] at passed
     cases passed
 
@@ -532,19 +568,20 @@ theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (
 
 /-- The acts of a continuation evaluate the arguments of a call its point's edge
 makes, but at the join of a started call. -/
-theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
+theorem continuation_scoped (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
     (five : p.phase ≠ 5) : ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ names dc,
-      CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos) (R.stateParams src) dc before
+      FormsProof.ScopeOwn names ∧ CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos) (R.stateParams src) dc before
         info := by
   obtain ⟨f, hf, e, he, at_, acts, c, called, given⟩ := continuation_edge reads into
   obtain ⟨here, named, caller⟩ := edge_from he
   rw [SPt.of_plain caller] at at_
   obtain ⟨s0, stands⟩ := edge_stands here
   subst at_
+  have own := FormsProof.params_own reads hf
   refine ⟨f, hf, named, ?_⟩
   rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-    ⟨joins, _⟩ | ⟨_, _, _, _, _, ⟨place, measure⟩, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+    ⟨joins, _⟩ | ⟨_, _, _, _, _, ⟨place, measure⟩, ⟨_, scope, _⟩, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
   · exact absurd joins five
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
@@ -554,10 +591,20 @@ theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (
       have one := read.given measure making
       rw [place] at one
       rw [acts, given]
-      exact ⟨_, dc, one⟩
+      refine ⟨_, dc, ?_, one⟩
+      rw [scope.names]
+      exact EntryCalls.rowNames_own own _ s0
   · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
     rw [acts, given]
-    exact ⟨_, dc, one⟩
+    exact ⟨_, dc, EntryCalls.stageNames_own own _ _ _, one⟩
+
+theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (five : p.phase ≠ 5) : ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ names dc,
+      CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos) (R.stateParams src) dc before
+        info := by
+  obtain ⟨f, hf, name, names, dc, _, given⟩ := continuation_scoped reads into five
+  exact ⟨f, hf, name, names, dc, given⟩
 
 /-- What a call is given at its continuation is its callee's declaration's, and
 the call owes its callee's requirements, but at the join of a started call. -/

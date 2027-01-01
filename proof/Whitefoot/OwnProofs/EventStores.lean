@@ -39,14 +39,6 @@ open PlaceReads FirstAccess
 
 section Geometry
 
-/-- The elements a stored range selects are slots of its base. -/
-theorem held_sibs {s : Store} (ranges : rangesWellFormed s = true) {r : Root} {held : Held} {z : Sel}
-    (stored : s.root? r = some held) (sel : held.sel? = some z) : SibsO (some z) := by
-  cases held with
-  | owned v => cases sel
-  | ref q ks => cases sel; trivial
-  | range b es ks => cases sel; exact (ov_root_range ranges stored).1
-
 theorem sibs_under {z : Sel} (sibs : SibsO (some z)) : RowOperands.under (RowOperands.anchor z).root z := by
   cases z with
   | one q => rfl
@@ -519,16 +511,21 @@ theorem site_under (En : d.Entered) {post : List (Ev Ty)} {e : Ev Ty} (split : d
 
 /-- What the store `u` of an event still holds of the store `s` before it, for
 an access of the place `p`. -/
-structure Bridge (d : RowSite P Ty) (gone : List String) (p : RPlace Ty) (s u : Store) (prior acc : List RowEvent) : Prop where
+structure Bridge (d : RowSite P Ty) (gone : List String) (p : RPlace Ty) (s u : Store) (prior acc : List RowEvent)
+    (need : Prop := True) : Prop where
   refs : ∀ x, d.b.isRef x = true → u.root? (.binding d.f.act x) = s.root? (.binding d.f.act x)
   types : d.types u = d.types s
   bound : boundSoFar d.f.act acc = boundSoFar d.f.act prior
   captured : ∀ x, Captured d.context p x → x ∉ gone → u.root? (.binding d.f.act x) = s.root? (.binding d.f.act x)
-  back : ∀ {W : Place} {t : Ty} {h : Held}, (∀ y ∈ gone, W.root ≠ .binding d.f.act y) →
+  back : need → ∀ {W : Place} {t : Ty} {h : Held}, (∀ y ∈ gone, W.root ≠ .binding d.f.act y) →
     RowFormedStep.PlaceAt d.tc u (d.types u) t W → u.get? W = some h →
     (RowEdit.wordPos d.tc u (d.types u) W = true ∨ ∃ x, RowEdit.fresh d.context d.val d.entry u (d.types u) d.f.act
       (boundSoFar d.f.act acc) p = some x ∧ W ∈ x.places) →
     RowFormedStep.PlaceAt d.tc s (d.types s) t W ∧ s.get? W = some h
+
+theorem Bridge.require {need : Prop} (B : Bridge d gone p s u prior acc need) (h : need) :
+    Bridge d gone p s u prior acc :=
+  ⟨B.refs, B.types, B.bound, B.captured, fun _ => B.back h⟩
 
 /-- What the store `s` holds of the state `a` before any access of an event, or
 of a guard, that is judged from `a`: what the reads of such a place need.
@@ -766,7 +763,7 @@ theorem place_value (En : d.Entered) (H : Holds d a s prior) (U : Judges d.conte
   obtain ⟨Z, T, atZ, fit, cover, off⟩ := covered En H U B.refs (by rw [← B.types]; exact at_.rooted) live state
     (under l hl) stores fun r held z through' stored sel =>
       starts_above H B.refs B.bound fresh mem (Bool.eq_false_iff.mpr len) (through.trans through') stored sel
-  obtain ⟨at', get'⟩ := B.back off at_ get (by
+  obtain ⟨at', get'⟩ := B.back trivial off at_ get (by
     rcases self with rfl | ⟨i, last⟩
     · exact .inr ⟨x, fresh, mem⟩
     · left
@@ -804,13 +801,13 @@ theorem types_taken (before : ∀ y ∈ gone, NoRef (s.root? (.binding d.f.act y
 
 /-- After reads and taken operands alone, the store holds elsewhere what it
 held before the event. -/
-theorem bridge_took (H : Holds d a s prior) (O : Operands d.context a b gone) {r : StrandReach}
+theorem bridge_took {need : Prop} (H : Holds d a s prior) (O : Operands d.context a b gone) {r : StrandReach}
     {row row' : Row P} {left : List (SAccess Ty)} (M : EventMoves d r row s prior left row' u acc) (struck : Struck gone left) :
-    Bridge d gone p s u prior acc := by
+    Bridge d gone p s u prior acc need := by
   have before := taken_values H O
   obtain ⟨same, none_, bound⟩ := moves_taken M struck before
   have types := types_taken before none_ same
-  refine ⟨fun x ref => same _ fun y hy eq => ?_, types, bound, fun x _ no => same _ fun y hy eq => ?_, fun off at_ get _ => ?_⟩
+  refine ⟨fun x ref => same _ fun y hy eq => ?_, types, bound, fun x _ no => same _ fun y hy eq => ?_, fun _ {_ _ _} off at_ get _ => ?_⟩
   · have plain : d.b.isRef y = false := O.plain hy
     rw [(Root.binding.inj eq).2, plain] at ref
     cases ref
@@ -949,17 +946,17 @@ theorem entry_outside (En : d.Entered) : passedRefsOutside d.entry d.f.act = tru
 /-- After an update took its target, a place judged apart from the target is as
 before the event: its value is still there, so it is not under the target, and
 the target is not under it. -/
-theorem bridge_emptied (En : d.Entered) (F : BoundaryFacts d pre s trace prior) (Ju : d.Judged)
+theorem bridge_emptied {need : Prop} (En : d.Entered) (F : BoundaryFacts d pre s trace prior) (Ju : d.Judged)
     (own : ∀ y ∈ (d.after pre).live, d.b.isOwn y = true)
     (good : Joins.Good (RowBinding.StateRoot d.b) (d.after pre)) (U : Judges d.context (d.after pre) b gone p)
     {r : StrandReach} {row row' : Row P} {q : RPlace Ty} {A B : List (SAccess Ty)}
     (M : EventMoves d r row s prior (A ++ ⟨.consume, resolve (d.after pre) q, true, some q, none⟩ :: B) row' u acc)
     (quiet : ∀ x ∈ A, x.kind = .read) (before : Judges d.context (d.after pre) (d.after pre) [] q) (struck : Struck gone B)
     (under : ∀ l ∈ resolve (d.after pre) q, underRow d.tc (d.pr d.fn d.j) d.b.row true l = true)
-    (apart : ∀ l ∈ resolve (d.after pre) q, ∀ r ∈ resolve (d.after pre) p,
+    (apart : need → ∀ l ∈ resolve (d.after pre) q, ∀ r ∈ resolve (d.after pre) p,
       overlapsLoc d.context.tc d.context.proves l r = false)
     (captured : ∀ y, Captured d.context p y → ∀ m ∈ resolve (d.after pre) q, m.root ≠ .binding y) :
-    Bridge d gone p s u prior acc := by
+    Bridge d gone p s u prior acc need := by
   have H := BoundaryFacts.holds F own
   have law := En.bodies.cells
   obtain ⟨row₁, s₁, acc₁, M₁, M'⟩ := moves_split M A _ rfl
@@ -1015,7 +1012,7 @@ theorem bridge_emptied (En : d.Entered) (F : BoundaryFacts d pre s trace prior) 
     have plain : d.b.isRef y = false := U.operands.plain hy
     rw [(Root.binding.inj eq).2, plain] at ref
     cases ref
-  refine ⟨refs, types₃.trans (types₂.trans types₁), bound, fun x cap no => ?_, fun {W t h} off at_ get way => ?_⟩
+  refine ⟨refs, types₃.trans (types₂.trans types₁), bound, fun x cap no => ?_, fun required {W t h} off at_ get way => ?_⟩
   · refine (same₃ _ fun y hy eq => no (by
       rw [(Root.binding.inj eq).2]
       exact hy)).trans ((same₂ _ fun root => ?_).trans (same₁ _))
@@ -1048,7 +1045,7 @@ theorem bridge_emptied (En : d.Entered) (F : BoundaryFacts d pre s trace prior) 
           fun r through => before.valid r (.inl through)
         have plain := RowOperands.fresh_noDeref fresh
         have plainT := RowOperands.fresh_noDeref freshT
-        refine compared_apart En F Ju good validp validq plain plainT ?_ ?_ apart _ inT _ hW
+        refine compared_apart En F Ju good validp validq plain plainT ?_ ?_ (apart required) _ inT _ hW
         · refine resolved_before H refs bound U.named.root validp fresh hW fun z here walk => ?_
           have back := walk_congr (u := s₂) (rt' := d.types s₁) (same₃ _ off).symm (by rw [types₃, types₂]) walk here
           have walk := (back.before law ⟨put, .inr ⟨w, _, get0, typed⟩⟩).steps
@@ -1154,7 +1151,7 @@ theorem place_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.contex
 
 /-- The place an access of a judged place names is that place, or a descriptor
 word on the way to it. -/
-theorem named_by (U : Judges d.context a b gone p) {sa : SAccess Ty} (names : Names (keyWidths d.val) d.context a p sa)
+theorem named_by (U : Judges d.context a b gone p) {sa : SAccess Ty} (names : DirectNames (keyWidths d.val) d.context a p sa)
     {y : Access} (makes : Makes d u acc y sa) {q : RPlace Ty} (place : sa.place = some q) :
     (holderOf d.context p = none → .deref ∉ p.steps) ∧ q.root = p.root ∧ holderOf d.context q = holderOf d.context p ∧
       (q = p ∨ ∃ i, q.steps.getLast? = some (.measure i)) ∧ sa.locs = resolve a q := by
@@ -1183,7 +1180,7 @@ theorem named_by (U : Judges d.context a b gone p) {sa : SAccess Ty} (names : Na
 /-- A read or a consumption of a written place gives a value of its type. -/
 theorem read_value (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context a b gone p)
     (good : Joins.Good (RowBinding.StateRoot d.b) a) (B : Bridge d gone p s u prior acc) {sa : SAccess Ty}
-    (names : Names (keyWidths d.val) d.context a p sa)
+    (names : DirectNames (keyWidths d.val) d.context a p sa)
     (under : ∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) {y : Access}
     (makes : Makes d u acc y sa) {h : Held} (get : u.get? y.place = some h) {q : RPlace Ty} (place : sa.place = some q)
     {t : Ty} (ty : d.b.placeTy d.tc q = some t) (nb : q.steps.getLast? ≠ some (.measure Layout.bounds)) :
@@ -1194,15 +1191,16 @@ theorem read_value (En : d.Entered) (H : Holds d a s prior) (U : Judges d.contex
 /-- Each read and each consumption of a judged place, its resolution's reads
 included, gives a value of the kind chapter 7's view gives its place. -/
 theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context a b gone p)
-    (good : Joins.Good (RowBinding.StateRoot d.b) a) (B : Bridge d gone p s u prior acc) {sa : SAccess Ty}
-    (names : Names (keyWidths d.val) d.context a p sa)
+    (good : Joins.Good (RowBinding.StateRoot d.b) a) {sa : SAccess Ty}
+    (B : Bridge d gone p s u prior acc (sa.place ≠ none))
+    (names : DirectNames (keyWidths d.val) d.context a p sa)
     (under : ∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) {y : Access}
     (makes : Makes d u acc y sa) {h : Held} (get : u.get? y.place = some h) :
     Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by
   cases place : sa.place with
   | some q =>
     obtain ⟨plain, root, through, self, locs⟩ := named_by U names makes place
-    exact place_kind En H U good B plain root through self place locs under makes get
+    exact place_kind En H U good (B.require (by rw [place]; simp)) plain root through self place locs under makes get
   | none =>
     have binding : sa.subject = none ∨ (∃ x i, sa.subject = some (.key ⟨x, i, none⟩)) →
         Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by
@@ -1231,6 +1229,14 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
     | none => exact binding (.inl key)
     | some k =>
       cases k with
+      | preparation x =>
+        cases names with
+        | itself _ _ _ eq => rw [eq] at place; cases place
+        | resolves mem =>
+          rcases resolve_subjects mem with ⟨_, _, _, no, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨⟨_, _, _, byte⟩, _⟩
+          · rcases no with no | ⟨_, no⟩ <;> rw [no] at key <;> cases key
+          · rw [eq] at key; cases key
+          · rw [byte] at key; cases key
       | word => unfold accessKind; rw [place, key]; trivial
       | key r =>
         obtain ⟨x, i, n⟩ := r

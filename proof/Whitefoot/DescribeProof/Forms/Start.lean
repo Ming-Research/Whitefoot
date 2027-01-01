@@ -139,7 +139,7 @@ def Prepares (p : SourcePt) (row : Row SourcePt) : Prop :=
   ∀ r t, Does r (fun _ _ c => ∃ refs, c = .goto { p with caller := some (.launch none refs p.inside) })
     False row t []
 
-private theorem prepares_refs (p : SourcePt) (home : String → ActId) (names : List String) :
+theorem prepares_refs (p : SourcePt) (home : String → ActId) (names : List String) :
     Prepares p (readRefs home names [] fun refs =>
       .finish (.goto { p with caller := some (.launch none refs p.inside) })) := by
   intro r t
@@ -165,12 +165,14 @@ private theorem prepares_refs (p : SourcePt) (home : String → ActId) (names : 
 
 /-- The row at a point of an overlap site that is not yet launching gathers
 the references of the members, whose reads stop for no operation. -/
-theorem site_prepares {w : Witness R} {permits : HostPermits} (h : RunsAt w permits src env entryStart received m)
+theorem site_prepares_at {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env entryStart received)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (quiet : PlainPoints.LaunchFreeAt (R.started src entryStart received) env m)
     (ready : Ready m s f) (caller : f.point.caller = none) {z : SourceSite}
     (site : (R.code src).siteAt f.point = some z) :
     f.point.phase = 0 ∧ Prepares f.point (Code.rowAt (R.code src) f.point f.act) := by
   change f.point.phase = 0 ∧ Prepares f.point ((R.code src).rowAt f.point f.act)
-  obtain ⟨running, strand, at_, _, owes, mode, _, frames⟩ := ready
+  obtain ⟨running, strand, at_, _, owes, mode, callers, frames⟩ := ready
   have row : (R.code src).rowAt f.point f.act =
       siteRow (R.code src).base.params (R.code src).base.source z f.point f.act := by
     simp only [SiteCode.rowAt, site]
@@ -188,14 +190,19 @@ theorem site_prepares {w : Witness R} {permits : HostPermits} (h : RunsAt w perm
       exact fun _ _ => does_outside fun owner => normalExit_apart owner
     · exfalso
       have impossible := fun ms cells next =>
-        never_launches h running at_ owes mode frames (store := m.store) (events := [])
-          (ms := ms) (cells := cells) (next := next)
+        quiet s strand f m.store [] ms cells next ⟨reach, running, at_, owes, mode, callers, frames⟩
       change ∀ ms cells next, execRow strand.reach ((R.code src).rowAt f.point f.act) m.store [] ≠
         .ok m.store [] (.overlap ms cells next) at impossible
       rw [row] at impossible
       exact impossible _ _ _ rfl
   · rw [row]
     exact prepares_refs _ _ _
+
+theorem site_prepares {w : Witness R} {permits : HostPermits} (h : RunsAt w permits src env entryStart received m)
+    (ready : Ready m s f) (caller : f.point.caller = none) {z : SourceSite}
+    (site : (R.code src).siteAt f.point = some z) :
+    f.point.phase = 0 ∧ Prepares f.point (Code.rowAt (R.code src) f.point f.act) :=
+  site_prepares_at h.static h.reaches h.noLaunch ready caller site
 
 variable (R src m prior s f) in
 /-- The strand executes the row of the statement `s0` of the function `fn`
@@ -217,36 +224,45 @@ structure Here (strand : Strand SourcePt) (fn : SourceFn) (s0 : Tree) (st0 : Sta
   formed : ∀ acts, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
     st0.actsFormed acts = true
   admits : ∃ v, inputs v ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v
-  traced : R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
+  walked : R.Walked src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
   follows : VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs
   slots : R.SlotsHold src f (R.reading src m prior s f) inputs
   started : R.StartedHold src (m :: prior) s f inputs
+  preparing : ∀ names, (R.code src).preparationNames f.point = some names →
+    f.point.phase = 0 ∧ Prepares f.point (Code.rowAt (R.code src) f.point f.act)
   shape : Code.rowAt (R.code src) f.point f.act =
       sourceRowOf (R.params src) (R.source src) posInfo f.point f.act ∨
     (f.point.phase = 0 ∧ Prepares f.point (Code.rowAt (R.code src) f.point f.act)) ∨
     (f.point.phase = 2 ∧ Code.rowAt (R.code src) f.point f.act = loopHeaderRow fn f.point f.act)
 
-theorem here_of {w : Witness R} {permits : HostPermits} (h : RunsAt w permits src env entryStart received m)
+theorem here_at {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env entryStart received)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (quiet : PlainPoints.LaunchFreeAt (R.started src entryStart received) env m)
+    (redirect : ∀ st ∈ m.strands, st.redirect = [])
+    (caller : f.point.caller = none)
     (covered : StepStaysCovered) (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f)
     (source : R.InSource src f.point) :
     ∃ strand fn s0 st0 inputs, Here R src m prior s f strand fn s0 st0 inputs := by
-  have caller := Others.ready_plain h ready
-  obtain ⟨inputs, traced, follows, slots, started⟩ := described.1 s f ready source
+  obtain ⟨inputs, walked, follows, slots, started⟩ := described.1 s f ready source
   have formed := acceptedCodeFormed R src h.accepts h.reads
   obtain ⟨st0, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
-    inputs h.laws h.sound h.accepts.headers formed (traced_run traced)
+    inputs h.laws h.sound h.accepts.headers formed (traced_run walked.traced)
   obtain ⟨fn, mem, named, s0, stands, e, he, source⟩ := Formed.point_edge h.accepts h.reads caller state
   obtain ⟨running, strand, at_, live, owes, mode, callers, frames⟩ := ready
   have ready : Ready m s f := ⟨running, strand, at_, live, owes, mode, callers, frames⟩
   refine ⟨strand, fn, s0, st0, inputs, {
-    ready, at_, mem, named, caller, stands, state, traced, follows, slots, started
-    plain := ((reached_strands h.source.1 h.source.2.2.1).2.2 strand
-      (List.mem_of_find?_eq_some at_)).redirect
+    ready, at_, mem, named, caller, stands, state, walked, follows, slots, started
+    plain := redirect strand (List.mem_of_find?_eq_some at_)
     fn_ := by rw [named]; exact Formed.found_fn h.reads mem
     own := (SourcePt.reading_plain caller).1 f.act
     wellFormed := Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
     formed := fun acts => DescribeProof.transfers_formed R src h.accepts h.reads _ _ _
     admits := ⟨v, holds, covers⟩
+    preparing := by
+      intro names prep
+      cases site : (R.code src).siteAt f.point with
+      | none => simp [SiteCode.preparationNames, site] at prep
+      | some z => exact site_prepares_at h reach quiet ready caller site
     shape := ?_ }⟩
   change (R.code src).rowAt f.point f.act = _ ∨
     (f.point.phase = 0 ∧ Prepares f.point ((R.code src).rowAt f.point f.act)) ∨
@@ -269,7 +285,15 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : RunsAt w permits sr
         sourceRowOf (R.code src).base.params (R.code src).base.source posInfo f.point f.act
       simp only [SiteCode.plainRow, found, header, leave.1, leave.2, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   | some z =>
-    exact .inr (.inl (site_prepares h ready caller site))
+    exact .inr (.inl (site_prepares_at h reach quiet ready caller site))
+
+theorem here_of {w : Witness R} {permits : HostPermits} (h : RunsAt w permits src env entryStart received m)
+    (covered : StepStaysCovered) (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f)
+    (source : R.InSource src f.point) :
+    ∃ strand fn s0 st0 inputs, Here R src m prior s f strand fn s0 st0 inputs := by
+  exact here_at h.static h.reaches h.noLaunch
+    (fun st mem => ((reached_strands h.source.1 h.source.2.2.1).2.2 st mem).redirect)
+    (Others.ready_plain h ready) covered described ready source
 
 namespace Here
 
@@ -290,6 +314,17 @@ theorem row (h : Here R src m prior s f strand fn s0 st0 inputs) :
   · rw [header] at ran
     exact .inr ⟨phase, own_execRow_finishes r
       (loopHeaderRow_finishes (Q := fun c => ∃ q, c = .goto q) (fun q => ⟨q, rfl⟩) _ _ _) ran⟩
+
+/-- A row that ends otherwise than at a launch prepares nothing. -/
+theorem unprepared (h : Here R src m prior s f strand fn s0 st0 inputs)
+    {r : StrandReach} {before store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow r (Code.rowAt (R.code src) f.point f.act) before [] = .ok store events ctl)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none) : (R.code src).preparationNames f.point = none := by
+  cases role : (R.code src).preparationNames f.point with
+  | none => rfl
+  | some names =>
+    obtain ⟨_, eq⟩ := ((h.preparing names role).2 _ _).1 _ _ _ ran
+    cases ordinary _ eq
 
 /-- A site can only prepare a jump. Object creation and atomic entry and
 completion therefore use the row of the source statement. -/
@@ -329,19 +364,36 @@ theorem ordinary_step (h : Here R src m prior s f strand fn s0 st0 inputs) {w : 
 /-- A preparation can neither jump to a plain point nor stop at an operation. -/
 theorem source_or_blocked (h : Here R src m prior s f strand fn s0 st0 inputs)
     (ph : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase) (jumps : PlainJump R src m f strand) :
-    Code.rowAt (R.code src) f.point f.act =
-      sourceRowOf (R.params src) (R.source src) posInfo f.point f.act ∨
+    ((R.code src).preparationNames f.point = none ∧ Code.rowAt (R.code src) f.point f.act =
+      sourceRowOf (R.params src) (R.source src) posInfo f.point f.act) ∨
     ∀ post site, Does strand.reach post site (Code.rowAt (R.code src) f.point f.act) m.store [] := by
-  rcases h.shape with source | ⟨_, prep⟩ | ⟨phase, _⟩
-  · exact .inl source
-  · right
+  cases role : (R.code src).preparationNames f.point with
+  | some names =>
+    right
     intro post site
+    have prep := (h.preparing names role).2
     constructor
     · intro t evs ctl ran
       obtain ⟨_, rfl⟩ := (prep _ _).1 _ _ _ ran
       cases jumps _ _ _ ran
     · exact fun why ran owner => ((prep _ _).2 why ran owner).elim
-  · exact (ph.1 phase).elim
+  | none =>
+    rcases h.shape with source | ⟨_, prep⟩ | ⟨phase, _⟩
+    · exact .inl ⟨rfl, source⟩
+    · right
+      intro post site
+      constructor
+      · intro t evs ctl ran
+        obtain ⟨_, rfl⟩ := (prep _ _).1 _ _ _ ran
+        cases jumps _ _ _ ran
+      · exact fun why ran owner => ((prep _ _).2 why ran owner).elim
+    · exact (ph.1 phase).elim
+
+theorem after_start (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (later : f.point.phase ≠ 0) : (R.code src).preparationNames f.point = none := by
+  cases role : (R.code src).preparationNames f.point with
+  | none => rfl
+  | some names => exact (later (h.preparing names role).1).elim
 
 theorem later (h : Here R src m prior s f strand fn s0 st0 inputs)
     (first : f.point.phase ≠ 0) (header : f.point.phase ≠ 2) :
@@ -357,7 +409,7 @@ theorem reach_plain (h : Here R src m prior s f strand fn s0 st0 inputs) : stran
 
 theorem along (h : Here R src m prior s f strand fn s0 st0 inputs) :
     Along R src m prior s f st0 inputs [] (R.reading src m prior s f) inputs :=
-  .start h.state ⟨_, h.traced, .inl rfl⟩ h.admits
+  .start h.state h.walked.stands h.admits
 
 /-- The code has a transfer for each edge of the point, which has one, and the
 statement is at one of the function's positions. -/
@@ -383,7 +435,8 @@ theorem listed (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R
   have from_ : e'.src = f.point := ((Formed.symEdges_fine _ _ _).2.1 e' he').1
   rw [from_, h.state] at transfer
   rw [from_] at listed
-  exact ⟨acts, begins, Formed.listed_kept accepts reads h.state listed, transfer⟩
+  exact ⟨acts, ⟨begins.1, fun passed => ⟨[], by rw [begins.2 passed, List.append_nil]⟩⟩,
+    Formed.listed_kept accepts reads h.state listed, transfer⟩
 
 end Here
 

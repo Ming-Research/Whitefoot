@@ -3,10 +3,10 @@
 //! words are the compiler's and live with every other repair's
 //! ([`crate::semantic::check::repairs`]).
 
-use super::super::derive::instances::Ceiling;
 use super::super::derive::Outcome as Derived;
-use super::super::sources::derivation::Judged;
+use super::super::derive::instances::Ceiling;
 use super::super::relation::{Refusal, Relation};
+use super::super::sources::derivation::Judged;
 use super::Target;
 use crate::NodePath;
 use crate::semantic::check::repairs::certificate_repair;
@@ -42,11 +42,16 @@ impl Rejection {
                 let found = if payload.found_by.is_empty() {
                     "no lookup".to_owned()
                 } else {
-                    payload.found_by.iter().map(|lookup| lookup.describe()).collect::<Vec<_>>().join(" and ")
+                    payload
+                        .found_by
+                        .iter()
+                        .map(|lookup| lookup.describe())
+                        .collect::<Vec<_>>()
+                        .join(" and ")
                 };
-                let takes = payload
-                    .takes
-                    .map_or_else(String::new, |takes| format!("; the values its instance takes: {takes}"));
+                let takes = payload.takes.map_or_else(String::new, |takes| {
+                    format!("; the values its instance takes: {takes}")
+                });
                 format!("the name `{}` is found by {found}{takes}", payload.name)
             }
         }
@@ -71,7 +76,10 @@ impl Rejection {
         }
         if let Some(derivation) = &payload.derivation {
             lines.push(format!("goal: {}", derivation.goal));
-            lines.push(format!("disposition: {}", derivation.disposition.describe()));
+            lines.push(format!(
+                "disposition: {}",
+                derivation.disposition.describe()
+            ));
             lines.push(format!("residual: {}", derivation.residual.join(", ")));
         }
         lines.join("\n")
@@ -144,12 +152,20 @@ impl Condition {
             Self::Multiplicity { reason } => (*reason).to_owned(),
             Self::Redundant => "the certificate is redundant".to_owned(),
             Self::Count { steps } => format!("the certificate holds {steps} steps, more than 4096"),
-            Self::Repeated { earlier } => format!("the step states what the earlier step {earlier} states"),
+            Self::Repeated { earlier } => {
+                format!("the step states what the earlier step {earlier} states")
+            }
             Self::Derivation => "the step is not derived in the entering state".to_owned(),
-            Self::Fold { term, iteration: true } => format!(
+            Self::Fold {
+                term,
+                iteration: true,
+            } => format!(
                 "the product of the multiplicity with the step's term {term} is the result of no exact multiplication of the multiplicity and the loop's binder in the loop's body with its domain derived where the body begins"
             ),
-            Self::Fold { term, iteration: false } => format!(
+            Self::Fold {
+                term,
+                iteration: false,
+            } => format!(
                 "the product of the multiplicity with the step's term {term} is the result of no exact multiplication applied on every path to the step with its domain derived"
             ),
         }
@@ -179,7 +195,9 @@ impl Disposition {
             Self::Unproved => "unproved",
             Self::Refuted => "refuted",
             Self::OverCeiling(Ceiling::Atoms) => "over the ceiling of 4096 atoms",
-            Self::OverCeiling(Ceiling::Instances) => "over the ceiling of 256 instances of one fact",
+            Self::OverCeiling(Ceiling::Instances) => {
+                "over the ceiling of 256 instances of one fact"
+            }
             Self::Redundant => "redundant",
         }
     }
@@ -287,28 +305,48 @@ pub(crate) enum Alternative {
     MoveToJoin,
     /// A step that does not form: the source change that lets it form, by
     /// how its formation fails [REL-5].
-    FormStep { step: String, reason: Refusal },
-    DeleteStep { step: String },
+    FormStep {
+        step: String,
+        reason: Refusal,
+    },
+    DeleteStep {
+        step: String,
+    },
     /// A multiplicity of no unsigned integer type: bind it to one first.
-    BindUnsigned { multiplicity: String },
+    BindUnsigned {
+        multiplicity: String,
+    },
     /// A name neither lookup finds: name a range fact in scope or an
     /// invariant of the first value's type.
-    NameFound { name: String },
+    NameFound {
+        name: String,
+    },
     /// A name both lookups find: rename one of the two facts.
-    NameOneFact { name: String },
+    NameOneFact {
+        name: String,
+    },
     /// A count of values other than the instance takes.
-    WriteValues { name: String, takes: usize },
+    WriteValues {
+        name: String,
+        takes: usize,
+    },
     /// A redundant certificate: delete its steps.
     DeleteSteps,
     /// More than 4096 steps: split the target into several invariants.
     SplitTarget,
     /// An unproved step: establish it first, by an earlier invariant or a
     /// requirement.
-    ProveStepFirst { step: String },
+    ProveStepFirst {
+        step: String,
+    },
     /// A refuted step: replace it or delete it.
-    ReplaceOrDeleteStep { step: String },
+    ReplaceOrDeleteStep {
+        step: String,
+    },
     /// A step over a ceiling: split it into smaller steps or invariants.
-    SplitStepProblem { step: String },
+    SplitStepProblem {
+        step: String,
+    },
     /// A product that folds to no multiplication: bind the product before
     /// the invariant, where its domain is derived.
     BindProduct {
@@ -319,9 +357,13 @@ pub(crate) enum Alternative {
     /// The same where the value is one of a separation certificate's two
     /// names: form the product with the binder in the loop's body, its domain
     /// derived where the body begins.
-    BindBodyProduct { multiplicity: String },
+    BindBodyProduct {
+        multiplicity: String,
+    },
     /// A target not derived with its steps: add the step that derives it.
-    AddStep { clause: String },
+    AddStep {
+        clause: String,
+    },
 }
 
 impl Alternative {

@@ -1,4 +1,4 @@
-import Whitefoot.ReadProgram.Parallel
+import Whitefoot.ReadProgram.Parallel.Defs
 import Fixtures.BoundaryWalk
 import Fixtures.ProgramCalls
 import Fixtures.CallForms

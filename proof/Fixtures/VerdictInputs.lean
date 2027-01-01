@@ -435,7 +435,7 @@ def contaminated (d : DeclView) (us : List Use := []) : Program :=
 
 #guard !unfilled (contaminated { touchMain with typing := [(bundleModule, { types := [[]] })] })
 #guard !unfilled (contaminated { touchMain with typing := [(bundleModule, { written := [([], useSite)] })] })
-#guard !unfilled (contaminated touchMain [useAt mvFile (.field (.decl rootMod "S") "x") 2 3])
+#guard !unfilled (contaminated touchMain [useAt mvFile (.field (.decl rootMod "S") none "x") 2 3])
 
 def typeUse : Use := sigUse mvFile missingPath 16 38
 def fnUse : Use := useAt mvFile (.path .callable touchPath) 90 125

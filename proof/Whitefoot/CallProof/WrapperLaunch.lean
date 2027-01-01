@@ -197,10 +197,27 @@ theorem layerAt (at_ : InstalledAt c env ms p j st g entries cells next y i)
   obtain ⟨e, le, first⟩ := readyAt run begins jp lt made below
   have none_ := (firstWithoutFormals refs begins empty first (Nat.le_trans le (Nat.le_of_lt lt))).1
   exact ⟨ordinary, ⟨e, le, first, none_⟩, empty, entries, cells, next, at_.1, i, entry, name, d,
-    index, congrArg (fun v => (v, 0)) at_.2.1, bound, installed, back, names, mapped, fn, k, raw,
-    site, steps, l, resolved, path, sel, select, q, mem, covers⟩
+    index, congrArg (fun v => (v, 0)) at_.2.1, bound, installed, .inl ⟨back, names, mapped, fn, k, raw,
+    site, steps, l, resolved, path, sel, select, q, mem, covers⟩⟩
 
 #print axioms layerAt
+
+/-- The row evidence of an access under a place that the member borrowed as it
+began. The installed input that tells it from a function comes from the same
+launch and index, and so do the first turn and the absence of saved formals. -/
+theorem lentAt {A : ActId} {key : String} (run : RunTo c env ms p) (refs : ReferencesKept c env prog r ms p)
+    (begins : BeginsAt c env (ms j) z st g (ms (j+1)) A) (jp : j < p) (lt : t < p)
+    (made : MadeAt ms t n s x a) (below : BegunFrom c env ms p A x)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a) (wrapper : ¬ FunctionAt c env ms p A)
+    (lent : LentBy ms j (t + 1) A key a.place) : InstalledLayer c r env ms j st g A t n s x a := by
+  obtain ⟨entries, cells, next, y, i, entry, name, home, at_, index, rfl, empty, bound, installed⟩ :=
+    launchOfWrapper run begins jp wrapper
+  obtain ⟨e, le, first⟩ := readyAt run begins jp lt made below
+  have none_ := (firstWithoutFormals refs begins empty first (Nat.le_trans le (Nat.le_of_lt lt))).1
+  exact ⟨ordinary, ⟨e, le, first, none_⟩, empty, entries, cells, next, at_.1, i, entry, name, home,
+    index, congrArg (fun v => (v, 0)) at_.2.1, bound, installed, .inr ⟨key, lent⟩⟩
+
+#print axioms lentAt
 
 /-- An ordinary member takes each name from its own home, which may be
 an ancestor of the starter. The same renaming gives the selection. -/
@@ -318,7 +335,9 @@ def InputOperand (r : Realization T SourcePt) (ms : Nat → Machine SourcePt) (j
     l.duringCall.select tc (r.val (ms j) g) ((ms j).store.renamed names) g.act (r.targets (ms j) g) = some sel ∧
     q ∈ (MemberSelections.renamed names sel).accessed a.writes ∧ q.covers a.place = true
 
-/-- What a passed access of an activation that is not a function's still owes.
+/-- What a passed access of an activation that is not a function's still owes:
+the operand that the launch named, or the binding by which the activation
+borrowed the place as it began.
 The launch and its index are given. They come from the execution, as do the
 first turn and the absence of saved formals, for both schedules. -/
 def WrapperOperands (prog : Prog T K) (c : Started SiteCode) (env : Env)
@@ -329,8 +348,9 @@ def WrapperOperands (prog : Prog T K) (c : Started SiteCode) (env : Env)
     BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
     ¬ FunctionAt c env ms p A →
     (∀ entries cells next y i entry, WrapperInput.InstalledAt c env ms p j st g entries cells next y i →
-      entries[i]? = some entry → A = (y, 0) → InputOperand r ms j g A entry a) ∧
-    ParentPath prog c r env ms p j t g a
+      entries[i]? = some entry → A = (y, 0) →
+        InputOperand r ms j g A entry a ∨ ∃ key, LentBy ms j (t + 1) A key a.place) ∧
+    ParentPath prog c r env ms p j t s x g a
 
 theorem WrapperOperands.inputs {ty : SourceTyping} (callee : CalleeRows.Inputs c ty)
     (run : RunTo c env ms p) (refs : ReferencesKept c env prog r ms p)
@@ -339,9 +359,10 @@ theorem WrapperOperands.inputs {ty : SourceTyping} (callee : CalleeRows.Inputs c
   obtain ⟨owed, path⟩ := operands t n s x a j z st g A lt made named ordinary begins jp below passed wrapper
   obtain ⟨entries, cells, next, y, i, entry, _, _, at_, index, rfl, empty, _, _⟩ :=
     WrapperInput.launchOfWrapper run begins jp wrapper
-  obtain ⟨name, d, names, fn, k, raw, role, bound, site, steps, l, sel, q, resolved, hit, select, mem, covers⟩ :=
-    owed _ _ _ _ _ _ at_ index rfl
   refine ⟨?_, path⟩
+  rcases owed _ _ _ _ _ _ at_ index rfl with
+    ⟨name, d, names, fn, k, raw, role, bound, site, steps, l, sel, q, resolved, hit, select, mem, covers⟩ | ⟨key, lent⟩
+  case inr => exact WrapperInput.lentAt run refs begins jp lt made below ordinary wrapper lent
   obtain ⟨_, _, _, batch⟩ := at_.batch
   have plain := plainName_append (w := "%arg.") (by decide +kernel) (by decide +kernel) name
   have installed : (ms (j+1)).store.root? (.binding (y, 0) ("%arg." ++ name)) =
@@ -361,17 +382,20 @@ theorem WrapperOperands.inputs {ty : SourceTyping} (callee : CalleeRows.Inputs c
 
 #print axioms WrapperOperands.inputs
 
-/-- The launch reading used for the listing gives the same operand. -/
-theorem MemberLaunch.operand {view : LaunchReading SourcePt Q T} {j : Nat} {st : Strand SourcePt}
+/-- The launch reading used for the listing gives the same operand, or the
+binding by which the member borrowed the place. -/
+theorem MemberLaunch.operand {view : LaunchReading SourcePt Q T} {j t : Nat} {st : Strand SourcePt}
     {g : Frame SourcePt} {entries : Launch.Entries SourcePt} {cells : List Cell} {next : SourcePt}
     {y : StrandId} {k : MemberKey} {a : Access}
     (L : MemberLaunch c env ms p j st g entries cells next y k)
-    (route : InstalledRoute c env r view ms j g y k.index (entries[k.index]'L.index) cells a) :
-    InputOperand r ms j g (y, 0) (entries[k.index]'L.index) a := by
-  obtain ⟨_, _, name, d, names, fn, i, raw, role, _, site, steps, l, resolved, apart,
-    bound, _, path, operand⟩ := route
-  obtain ⟨sel, select, q, mem, covers⟩ := operand ((L.argument ("%arg." ++ name) apart).trans bound)
-  exact ⟨name, d, names, fn, i, raw, role, bound, site, steps, l, sel, q, resolved, path, select, mem, covers⟩
+    (route : InstalledRoute c env r view ms j t g y k.index (entries[k.index]'L.index) cells a) :
+    InputOperand r ms j g (y, 0) (entries[k.index]'L.index) a ∨ ∃ key, LentBy ms j (t + 1) (y, 0) key a.place := by
+  obtain ⟨_, _, name, d, names, fn, i, root, whole, l, _, bound, source, site,
+    ⟨raw, steps, shape, resolved, _, path⟩, sel, select, q, mem, covers⟩ := route
+  rcases source with ⟨rfl, role, _⟩ | ⟨_, lent⟩
+  · subst shape
+    exact .inl ⟨name, d, names, fn, i, raw, role, bound, site, steps, l, sel, q, resolved, path, select, mem, covers⟩
+  · exact .inr lent
 
 #print axioms MemberLaunch.operand
 

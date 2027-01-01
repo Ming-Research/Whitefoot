@@ -16,7 +16,9 @@ fn finish(cell: Box<Token>) -> result: unit pure {
 }
 "#,
         rule: "TYPE-2",
-        sentences: &["\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9]: replace this statement with `let content = move cell.inner;`, which frees the cell [WIN-3], then move `content` into a function that consumes it or return it\n"],
+        sentences: &[
+            "\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9]: replace this statement with `let content = move cell.inner;`, which frees the cell [WIN-3], then move `content` into a function that consumes it or return it\n",
+        ],
         repaired: &[
             br#"nodrop struct Token {
   value: u8;
@@ -56,7 +58,9 @@ fn finish(cell: Box<Token>, content: u8) -> result: unit pure {
 }
 "#,
         rule: "TYPE-2",
-        sentences: &["\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9]: replace this statement with `let content1 = move cell.inner;`, which frees the cell [WIN-3], then move `content1` into a function that consumes it or return it\n"],
+        sentences: &[
+            "\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9]: replace this statement with `let content1 = move cell.inner;`, which frees the cell [WIN-3], then move `content1` into a function that consumes it or return it\n",
+        ],
         repaired: &[
             br#"nodrop struct Token {
   value: u8;
@@ -105,7 +109,9 @@ fn finish(cell: Box<Token>) -> result: unit pure {
 }
 "#,
         rule: "TYPE-2",
-        sentences: &["\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9]: replace this statement with `let content4 = move cell.inner;`, which frees the cell [WIN-3], then move `content4` into a function that consumes it or return it\n"],
+        sentences: &[
+            "\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9]: replace this statement with `let content4 = move cell.inner;`, which frees the cell [WIN-3], then move `content4` into a function that consumes it or return it\n",
+        ],
         repaired: &[
             br#"alias content3 = std::process::exit_status;
 
@@ -163,7 +169,9 @@ fn finish(cell: Box<Token>) -> result: unit pure {
 }
 "#,
         rule: "TYPE-2",
-        sentences: &["\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9]: replace this statement with `let taken = move cell.inner;`, which frees the cell [WIN-3], then move `taken` into a function that consumes it or return it\n"],
+        sentences: &[
+            "\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9]: replace this statement with `let taken = move cell.inner;`, which frees the cell [WIN-3], then move `taken` into a function that consumes it or return it\n",
+        ],
         repaired: &[
             br#"nodrop struct Token {
   value: u8;
@@ -199,7 +207,9 @@ fn finish(cell: Box<Token>) -> result: Token pure {
 }
 "#,
         rule: "TYPE-2",
-        sentences: &["\n  mechanical_fix: the operand is a linear value, not a cell whose content this statement can select: replace this statement by moving `value` whole into a function that consumes it or returning it\n"],
+        sentences: &[
+            "\n  mechanical_fix: the operand is a linear value, not a cell whose content this statement can select: replace this statement by moving `value` whole into a function that consumes it or returning it\n",
+        ],
         repaired: &[
             br#"fn consume<T>(value: T) -> result: T pure {
   return move value;
@@ -229,7 +239,9 @@ fn finish(cell: Box<Slots<Token>>) -> result: unit pure contract {
 }
 "#,
         rule: "TYPE-2",
-        sentences: &["\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9], and a runtime-capacity content never leaves it: replace this statement by taking every element out and consuming it, establish `cell.inner.len == 0_u64`, and call `free_empty(window: move cell)` [OP-14]\n"],
+        sentences: &[
+            "\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9], and a runtime-capacity content never leaves it: replace this statement by taking every element out and consuming it, establish `cell.inner.len == 0_u64`, and call `free_empty(window: move cell)` [OP-14]\n",
+        ],
         repaired: &[br#"nodrop struct Token {
   value: u8;
 }
@@ -253,7 +265,9 @@ fn finish(cell: Box<Slots<Token>>) -> result: unit pure contract {
 }
 "#,
         rule: "TYPE-2",
-        sentences: &["\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9], and a runtime-capacity content never leaves it: replace this statement by taking every element out and consuming it, establish `cell.inner.len == 0_u64`, and call `free_empty(window: move cell)` [OP-14]\n"],
+        sentences: &[
+            "\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9], and a runtime-capacity content never leaves it: replace this statement by taking every element out and consuming it, establish `cell.inner.len == 0_u64`, and call `free_empty(window: move cell)` [OP-14]\n",
+        ],
         repaired: &[br#"fn finish() -> result: unit pure {
   let cell = box_ring_new::<u8>(capacity: 2_u64);
   free_empty(window: move cell);
@@ -270,7 +284,9 @@ fn finish(cell: Box<Slots<Token>>) -> result: unit pure contract {
 }
 "#,
         rule: "TYPE-2",
-        sentences: &["\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9], and a runtime-capacity content never leaves it: replace this statement by taking every element out and consuming it, establish `cell.inner.len == 0_u64`, and call `free_empty(window: move cell)` [OP-14]\n"],
+        sentences: &[
+            "\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9], and a runtime-capacity content never leaves it: replace this statement by taking every element out and consuming it, establish `cell.inner.len == 0_u64`, and call `free_empty(window: move cell)` [OP-14]\n",
+        ],
         repaired: &[br#"fn finish() -> result: unit pure {
   let cell = box_paged_new::<u8>(capacity: 2_u64);
   free_empty(window: move cell);
@@ -286,7 +302,9 @@ fn finish(cell: Box<Slots<Token>>) -> result: unit pure contract {
 }
 "#,
         rule: "TYPE-2",
-        sentences: &["\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9], and this runtime-capacity content never leaves it: replace this statement by moving `cell` whole into a function that consumes it or returning it\n"],
+        sentences: &[
+            "\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9], and this runtime-capacity content never leaves it: replace this statement by moving `cell` whole into a function that consumes it or returning it\n",
+        ],
         repaired: &[
             br#"fn consume(cell: Box<Segments<u8>>) -> result: unit pure {
   return unit;
@@ -311,7 +329,9 @@ fn finish(cell: Box<Segments<u8>>) -> result: unit pure {
 }
 "#,
         rule: "TYPE-2",
-        sentences: &["\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9], and this runtime-capacity content never leaves it: replace this statement by moving `cell` whole into a function that consumes it or returning it\n"],
+        sentences: &[
+            "\n  mechanical_fix: a cell's content is its member `inner` [TYPE-9], and this runtime-capacity content never leaves it: replace this statement by moving `cell` whole into a function that consumes it or returning it\n",
+        ],
         repaired: &[
             br#"fn consume(cell: Box<Array<u8>>) -> result: unit pure {
   return unit;

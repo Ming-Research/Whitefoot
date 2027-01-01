@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.MemberInitial
 public import Whitefoot.ConcurrencyProof.ObjectRoots
+public import Whitefoot.CallProof.MemberHistory
 
 /-! # Roots passed to a member predate the whole group [PAR-1, SHARE-2] -/
 

@@ -27,23 +27,49 @@ fn an_entry_owes_the_bound_of_every_subscript_its_requirements_write() {
         requirements("4_u64"),
         requirements("4_u64"),
     );
-    with_sources_of(&items, "need", &mut One::new(Shortcuts::On), |_, _, sources| {
-        assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
-        assert!(sources.unanswered.is_empty(), "{:?}", sources.unanswered);
-        let slots = sources.own.records.iter().zip(&sources.own_answers);
-        let reads = slots.filter(|(record, _)| record.kind == OwnKind::RequirementReads).map(|(_, slot)| slot).collect::<Vec<_>>();
-        assert_eq!(reads.len(), 3, "both sides' `rows^[i]` and the page: {reads:?}");
-        assert!(
+    with_sources_of(
+        &items,
+        "need",
+        &mut One::new(Shortcuts::On),
+        |_, _, sources| {
+            assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
+            assert!(sources.unanswered.is_empty(), "{:?}", sources.unanswered);
+            let slots = sources.own.records.iter().zip(&sources.own_answers);
+            let reads = slots
+                .filter(|(record, _)| record.kind == OwnKind::RequirementReads)
+                .map(|(_, slot)| slot)
+                .collect::<Vec<_>>();
+            assert_eq!(
+                reads.len(),
+                3,
+                "both sides' `rows^[i]` and the page: {reads:?}"
+            );
+            assert!(
             reads.iter().all(|slot| matches!(slot, OwnSlot::Judged(own_goal) if own_goal.answer.outcome == Outcome::Proved)),
             "{reads:?}"
         );
-    });
-    with_sources_of(&items, "ask", &mut One::new(Shortcuts::On), |_, _, sources| {
-        assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
-        assert!(sources.unanswered.is_empty(), "{:?}", sources.unanswered);
-        let own = sources.own.records.iter().map(|record| record.kind).collect::<Vec<_>>();
-        assert_eq!(own, [OwnKind::RequirementReads; 3], "its own requirements' reads");
-    });
+        },
+    );
+    with_sources_of(
+        &items,
+        "ask",
+        &mut One::new(Shortcuts::On),
+        |_, _, sources| {
+            assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
+            assert!(sources.unanswered.is_empty(), "{:?}", sources.unanswered);
+            let own = sources
+                .own
+                .records
+                .iter()
+                .map(|record| record.kind)
+                .collect::<Vec<_>>();
+            assert_eq!(
+                own,
+                [OwnKind::RequirementReads; 3],
+                "its own requirements' reads"
+            );
+        },
+    );
 }
 
 /// A derivation that declines every goal under facts of its own: a
@@ -53,18 +79,32 @@ struct Declining {
 }
 
 impl Derivation for Declining {
-    fn interval(&mut self, state: &mut State<'_>, point: Point, value: ValueId) -> Result<Option<(i128, i128)>, StateFailure> {
+    fn interval(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        value: ValueId,
+    ) -> Result<Option<(i128, i128)>, StateFailure> {
         self.ranges.interval(state, point, value)
     }
 
-    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
+    fn judge(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        goal: &Goal,
+    ) -> Result<Option<Judged>, StateFailure> {
         if !goal.assuming.is_empty() {
             return Ok(None);
         }
         self.ranges.judge(state, point, goal)
     }
 
-    fn contradictory_with_no_case(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+    fn contradictory_with_no_case(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+    ) -> Result<bool, StateFailure> {
         self.ranges.contradictory_with_no_case(state, point)
     }
 
@@ -72,7 +112,12 @@ impl Derivation for Declining {
         self.ranges.contradictory(state, point)
     }
 
-    fn basis(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<bool, StateFailure> {
+    fn basis(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        relation: &Relation<ValueId>,
+    ) -> Result<bool, StateFailure> {
         self.ranges.basis(state, point, relation)
     }
 }
@@ -88,9 +133,15 @@ fn an_invariant_with_an_input_not_judged_is_unanswered() {
             .function
             .obligations
             .iter()
-            .position(|record| obligations::kind(&kept.function, record) == RecordKind::HeaderInvariant)
+            .position(|record| {
+                obligations::kind(&kept.function, record) == RecordKind::HeaderInvariant
+            })
             .expect("the invariant has a record");
-        assert!(matches!(&sources.answers[record], Slot::Inputs(inputs) if inputs.len() == 1), "{:?}", sources.answers[record]);
+        assert!(
+            matches!(&sources.answers[record], Slot::Inputs(inputs) if inputs.len() == 1),
+            "{:?}",
+            sources.answers[record]
+        );
         let record = u32::try_from(record).expect("a record number");
         assert_eq!(sources.unanswered, [(record, Unsupported::RangeClause)]);
     });

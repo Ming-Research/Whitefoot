@@ -328,7 +328,8 @@ theorem ended_state {w : Witness R} {permits : HostPermits} {m m' : Machine Sour
   -- The state the edge leaves from, and the type of its root.
   obtain ⟨taken, begins, _, transfer⟩ := all e he
   obtain ⟨pre, left, acts⟩ := first.acts
-  rw [begins.2 first.passed, acts] at transfer
+  obtain ⟨after, prefixEq⟩ := begins.2 first.passed
+  rw [prefixEq, acts, List.append_assoc, List.cons_append] at transfer
   have formed := H.formed _ transfer
   let cut := st0.applyAll (RootTypes.leaving pre)
   have split := RootTypes.formed_append formed
@@ -355,7 +356,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} {m m' : Machine Sour
         rw [show (SPt.of g.point).fn = (SPt.of f.point).fn from fn1.trans H.named.symm] at listed
         exact listed) at_ type carries
   obtain ⟨_, folds, v, admits, covers⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound (acts := [])
-    rfl H.state (traced_run H.traced) (.nil st0 _ _)
+    rfl H.state (traced_run H.walked.traced) (.nil st0 _ _)
   have covers := leaves_cover pre covers
   have same : m'.store = m.store := stores
   have constants : ∀ c, ((R.setting src).constant c).isSome = true →

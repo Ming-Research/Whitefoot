@@ -1,7 +1,8 @@
 module
 
-public import Whitefoot.OpRows
 public import Whitefoot.OpLayout
+public import Whitefoot.OpFacts
+public import Whitefoot.Ops
 
 /-!
 # The operation table's window rows (OP-17, OP-10)

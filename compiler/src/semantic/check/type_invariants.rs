@@ -16,11 +16,11 @@ use super::super::kernel::relation::{Selected, Site};
 use super::super::kernel::state::Types;
 use super::relation_formation::{Relation, RelationSite};
 use super::*;
+use crate::FixedTerminal;
 use crate::semantic::goal::{CheckedCallRequirement, CheckedRequirement};
 use crate::semantic::postcondition::{
     CheckedPostcondition, CheckedPostconditionSelector, CheckedRoutedRequirement, PayloadRoute,
 };
-use crate::FixedTerminal;
 
 const DROP_OPAQUE: &str = "declare the invariant on a struct that is not `opaque`";
 const RENAME_THE_INVARIANT: &str = "give each type invariant of the struct its own name";
@@ -55,7 +55,9 @@ impl<'unit> Checker<'_, 'unit> {
             let Some(first) = invariants.first().copied() else {
                 continue;
             };
-            let generic = tree.first_child_with(template.node, Production::Generics)?.is_some();
+            let generic = tree
+                .first_child_with(template.node, Production::Generics)?
+                .is_some();
             if tree.has_fixed(template.node, FixedTerminal::Opaque)? {
                 return self.types.declarations.misplaced_invariant(
                     first,
@@ -119,9 +121,12 @@ impl<'unit> Checker<'_, 'unit> {
         let mut recorded = Vec::with_capacity(invariants.len());
         for &invariant in invariants {
             let declarations = &self.types.declarations;
-            let range = declarations.tree.first_child_with(invariant, Production::RangeClause)?;
+            let range = declarations
+                .tree
+                .first_child_with(invariant, Production::RangeClause)?;
             let clause = declarations.tree.path(invariant)?.clone();
-            let binder = declarations.declaration_at(invariant, DeclarationRole::InvariantBinder)?;
+            let binder =
+                declarations.declaration_at(invariant, DeclarationRole::InvariantBinder)?;
             let selected = match range {
                 Some(_) => Selected::Holder { ty, range: false },
                 None => Selected::Value(ty),
@@ -144,18 +149,26 @@ impl<'unit> Checker<'_, 'unit> {
                 recorded.push(TypeInvariantTemplate { clause, binder });
             }
         }
-        self.types.judge_invariant_reads(template.node, invariants, nominal)?;
+        self.types
+            .judge_invariant_reads(template.node, invariants, nominal)?;
         Ok(recorded)
     }
 
     /// The name `invariant` declares, whose range clause is `range`.
-    fn type_invariant_name(&self, invariant: NodeId, range: Option<NodeId>) -> Result<String, CheckStop> {
+    fn type_invariant_name(
+        &self,
+        invariant: NodeId,
+        range: Option<NodeId>,
+    ) -> Result<String, CheckStop> {
         let role = if range.is_some() {
             DeclarationRole::RangeFact
         } else {
             DeclarationRole::TypeInvariantName
         };
-        let declaration = self.types.declarations.declaration_at(range.unwrap_or(invariant), role)?;
+        let declaration = self
+            .types
+            .declarations
+            .declaration_at(range.unwrap_or(invariant), role)?;
         Ok(declaration.spelling().to_owned())
     }
 
@@ -163,7 +176,11 @@ impl<'unit> Checker<'_, 'unit> {
     fn distinct_invariant_names(&self, invariants: &[NodeId]) -> Result<(), CheckStop> {
         let mut names = HashSet::with_capacity(invariants.len());
         for &invariant in invariants {
-            let range = self.types.declarations.tree.first_child_with(invariant, Production::RangeClause)?;
+            let range = self
+                .types
+                .declarations
+                .tree
+                .first_child_with(invariant, Production::RangeClause)?;
             if !names.insert(self.type_invariant_name(invariant, range)?) {
                 return self.types.declarations.misplaced_invariant(
                     invariant,
@@ -183,12 +200,17 @@ impl<'unit> Checker<'_, 'unit> {
     /// they have no records. The struct's own symbolic instance is among the
     /// instances, so a form refused there is rejected whatever instances the
     /// unit has; one refused at a concrete instance is inactive there [REL-3].
-    pub(super) fn form_generic_invariants(&mut self, check_context: &CheckContext<'_>) -> Result<(), CheckStop> {
+    pub(super) fn form_generic_invariants(
+        &mut self,
+        check_context: &CheckContext<'_>,
+    ) -> Result<(), CheckStop> {
         for template_index in 0..self.types.nominal_templates.len() {
             let template = &self.types.nominal_templates[template_index];
             let tree = &self.types.declarations.tree;
             if template.role != DeclarationRole::Struct
-                || tree.first_child_with(template.node, Production::Generics)?.is_none()
+                || tree
+                    .first_child_with(template.node, Production::Generics)?
+                    .is_none()
             {
                 continue;
             }
@@ -196,13 +218,19 @@ impl<'unit> Checker<'_, 'unit> {
             if invariants.is_empty() {
                 continue;
             }
-            let instances = self.types.nominals_by_declaration.get(&template.declaration);
+            let instances = self
+                .types
+                .nominals_by_declaration
+                .get(&template.declaration);
             let unformed = {
-                let contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+                let contracts = self
+                    .types
+                    .contracts
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
                 instances
                     .into_iter()
-                    .flatten()
-                    .map(|instance| instance.id)
+                    .flat_map(|instances| instances.ordered.iter().copied())
                     .filter(|nominal| contracts.invariants(*nominal).len() != invariants.len())
                     .collect::<Vec<_>>()
             };
@@ -441,7 +469,10 @@ impl<'unit> Checker<'_, 'unit> {
                             .map_or(function.result, |result| result.ty)
                     },
                 };
-                postconditions.push(CheckedPostcondition { selector, exit_parameter });
+                postconditions.push(CheckedPostcondition {
+                    selector,
+                    exit_parameter,
+                });
             }
         }
         Ok(postconditions)
@@ -472,8 +503,15 @@ impl<'unit> Checker<'_, 'unit> {
         let CheckedType::Nominal(nominal) = ty else {
             return false;
         };
-        let contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-        contracts.invariants(nominal).iter().any(|invariant| !invariant.inactive)
+        let contracts = self
+            .types
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        contracts
+            .invariants(nominal)
+            .iter()
+            .any(|invariant| !invariant.inactive)
     }
 }
 
@@ -516,10 +554,15 @@ impl TypeContext<'_> {
     /// `node`, its `cvalue`, owe, nested ones first. A
     /// `cvalue` that names another constant writes none: that constant's
     /// declaration judged its own.
-    fn judge_constructions(&self, node: NodeId, constant: &CheckedConstant) -> Result<(), CheckStop> {
+    fn judge_constructions(
+        &self,
+        node: NodeId,
+        constant: &CheckedConstant,
+    ) -> Result<(), CheckStop> {
         let mut constructions = Vec::new();
         // A limit is met after what the constructions before it owe.
-        let limited = self.constructions(node, &constant.value, &mut Vec::new(), &mut constructions);
+        let limited =
+            self.constructions(node, &constant.value, &mut Vec::new(), &mut constructions);
         let (nodes, constructed): (Vec<_>, Vec<_>) = constructions.into_iter().unzip();
         if !constructed.is_empty() {
             self.judge_constructed(node, constant.declaration, &nodes, &constructed)?;
@@ -536,15 +579,23 @@ impl TypeContext<'_> {
         path: &mut Vec<Part>,
         listed: &mut Vec<(NodeId, Constructed)>,
     ) -> Result<(), CheckStop> {
-        let written = self.declarations.tree.children_with(node, Production::Cvalue)?;
+        let written = self
+            .declarations
+            .tree
+            .children_with(node, Production::Cvalue)?;
         let (values, selects) = match value {
             CheckedValue::Struct { fields, .. } => (fields, None),
             CheckedValue::Array { elements, .. } => (elements, None),
-            CheckedValue::Enum { variant, fields, .. } => (fields, Some(*variant)),
+            CheckedValue::Enum {
+                variant, fields, ..
+            } => (fields, Some(*variant)),
             _ => return Ok(()),
         };
         let part = |ordinal: u32| match (value, selects) {
-            (_, Some(variant)) => Part::Payload { variant, field: ordinal },
+            (_, Some(variant)) => Part::Payload {
+                variant,
+                field: ordinal,
+            },
             (CheckedValue::Array { .. }, None) => Part::Element(u64::from(ordinal)),
             _ => Part::Field(ordinal),
         };
@@ -557,10 +608,27 @@ impl TypeContext<'_> {
             path.pop();
         }
         self.judge_constant_limit(node, value.ty())?;
-        if let CheckedValue::Struct { ty: CheckedType::Nominal(nominal), .. } = value {
-            let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-            if contracts.invariants(*nominal).iter().any(|invariant| !invariant.inactive) {
-                listed.push((node, Constructed { path: path.clone(), nominal: *nominal }));
+        if let CheckedValue::Struct {
+            ty: CheckedType::Nominal(nominal),
+            ..
+        } = value
+        {
+            let contracts = self
+                .contracts
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if contracts
+                .invariants(*nominal)
+                .iter()
+                .any(|invariant| !invariant.inactive)
+            {
+                listed.push((
+                    node,
+                    Constructed {
+                        path: path.clone(),
+                        nominal: *nominal,
+                    },
+                ));
             }
         }
         Ok(())
@@ -575,7 +643,10 @@ impl TypeContext<'_> {
         nodes: &[NodeId],
         constructed: &[Constructed],
     ) -> Result<(), CheckStop> {
-        let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+        let contracts = self
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let callees = self_call::alone();
         let form = self_call::empty_form(
             declaration,
@@ -596,20 +667,45 @@ impl TypeContext<'_> {
             derived_consts: &self.derived_consts,
             constants: &self.checked_constants,
         };
-        let judged = constant::judge((&form, self_call::ALONE, &callees), &contracts, types, declaration, constructed);
+        let judged = constant::judge(
+            (&form, self_call::ALONE, &callees),
+            &contracts,
+            types,
+            declaration,
+            constructed,
+        );
         let Ok(owing) = judged else {
-            return self.declarations.unsupported(crate::UnsupportedSemanticFeature::UnjudgedClause, node);
+            return self
+                .declarations
+                .unsupported(crate::UnsupportedSemanticFeature::UnjudgedClause, node);
         };
-        let Some(Owing { constructed, invariant, found }) = owing else {
+        let Some(Owing {
+            constructed,
+            invariant,
+            found,
+        }) = owing
+        else {
             return Ok(());
         };
-        let at = *nodes.get(constructed).ok_or(SemanticCompilerFailure::ObligationContract)?;
+        let at = *nodes
+            .get(constructed)
+            .ok_or(SemanticCompilerFailure::ObligationContract)?;
         let disposition = match found {
             Found::Not(Outcome::Refuted) => crate::DerivedDisposition::Refuted,
-            Found::Not(Outcome::OverCeiling(Ceiling::Atoms)) => crate::DerivedDisposition::OverAtoms,
-            Found::Not(Outcome::OverCeiling(Ceiling::Instances)) => crate::DerivedDisposition::OverInstances,
-            Found::Not(Outcome::Open { .. } | Outcome::Proved) => crate::DerivedDisposition::Unproved,
-            Found::Unformed => return self.declarations.unsupported(crate::UnsupportedSemanticFeature::UnjudgedClause, at),
+            Found::Not(Outcome::OverCeiling(Ceiling::Atoms)) => {
+                crate::DerivedDisposition::OverAtoms
+            }
+            Found::Not(Outcome::OverCeiling(Ceiling::Instances)) => {
+                crate::DerivedDisposition::OverInstances
+            }
+            Found::Not(Outcome::Open { .. } | Outcome::Proved) => {
+                crate::DerivedDisposition::Unproved
+            }
+            Found::Unformed => {
+                return self
+                    .declarations
+                    .unsupported(crate::UnsupportedSemanticFeature::UnjudgedClause, at);
+            }
         };
         let instance = constant::instance(&invariant, &self.declarations.tree.source_spelling(at)?);
         self.declarations.issue_node(
@@ -634,7 +730,10 @@ impl TypeContext<'_> {
 impl TypeContext<'_> {
     /// Whether the build supplies a callable's definition, as it does
     /// for a [PRE-1] declaration and a [PRE-2] host function [SCOPE-3].
-    pub(super) fn supplied_definition(&self, signature: &FunctionSignature) -> Result<bool, CheckStop> {
+    pub(super) fn supplied_definition(
+        &self,
+        signature: &FunctionSignature,
+    ) -> Result<bool, CheckStop> {
         let host = self
             .declarations
             .declaration_home(signature.declaration)

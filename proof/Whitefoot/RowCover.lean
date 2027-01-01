@@ -256,19 +256,33 @@ def GuardReadsReachedAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     ∃ q st₀ fn i f b, q ≤ t ∧ RunningFrame c env (ms q) s st₀ fr ∧ AtNode prog r fr.point fn i f b ∧
       NodeReaches prog r (ms q) fr (ms t).store fn i b false a.place
 
+/-- Activation `B` runs statements of the frames of `A` themselves: it is `A`, or
+a member that such an activation launched at a node that is no call. A call or a
+self-tail transfer between the two gives `B` parameters of its own, so neither
+is a step here. The name of a reference parameter in a statement that `B` runs
+is the one `A` was passed. -/
+inductive RunsWithin [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P)
+    (p : Nat) (A : ActId) : ActId → Prop
+  | self : RunsWithin c env prog r ms p A A
+  | member {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {gn : String} {k : Nat} {gf : Fn T K}
+      {gb : BodyView T} {B : ActId} : RunsWithin c env prog r ms p A g.act → BeginsAt c env (ms j) s st g (ms (j + 1)) B →
+      j < p → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = none → RunsWithin c env prog r ms p A B
+
 /-- Owed by #2118 [EFF-2, PAR-4]: what the join in the step after turn `t` reads
-and writes of the cells its members accumulated (`JoinReduces`), at a place its
-activation was passed, lies under a `writes` entry of the row of the activation's
-function, read in the store of that turn. A statement of a member contributes a
-write of the cell, and the member runs a node of the same function. The premise
-names the row and no node: the path of such a statement may go through a name of
-the member's own, as a loop's binder, and a cell is combined also where no member
-came to write it. -/
+and writes of the cells its members accumulated (`JoinReduces`), at a place that
+function `home` was passed, lies under a `writes` entry of the row of `home`,
+read in the store of that turn, where the joining activation runs a statement of
+`home` itself (`RunsWithin`). A member that joins members of its own has no
+parameters and no row, so the row is that of the function whose statement it
+runs. A statement of a member contributes a write of the cell, and the member
+runs a node of the same function. The premise names the row and no node: the
+path of such a statement may go through a name of the member's own, as a loop's
+binder, and a cell is combined also where no member came to write it. -/
 def JoinCoveredByRowAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p t : Nat) : Prop :=
-  ∀ (s : StrandId) (st : Strand P) (act : ActId) (d : Place), (ms t).strand? s = some st → st.actor = some act →
-    JoinReduces (ms t) s d → ¬ SuppliedRun r ms p act → PassedTo c env r ms p act t d →
-    RowCovers c env prog r ms t act (ms t).store true d
+  ∀ (s : StrandId) (st : Strand P) (act home : ActId) (d : Place), (ms t).strand? s = some st → st.actor = some act →
+    JoinReduces (ms t) s d → RunsWithin c env prog r ms p home act → FunctionAt c env ms p home →
+    ¬ SuppliedRun r ms p home → PassedTo c env r ms p home t d → RowCovers c env prog r ms t home (ms t).store true d
 
 /-- Each access made for a supplied definition's activation at a place it was
 passed is at a destination of its results or lies under a path that its
@@ -473,9 +487,41 @@ def ReturnLayer (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine 
     (j : Nat) (st : Strand P) (g : Frame P) (t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
   PassedHandBack c r env ms t n s x a ∧ ∃ members cells next, AtSite c (ms j) st g members cells next
 
-/-- This member has no saved function parameters. Its installed reference
-names the starter's operand. Check the actual launch index, access mode
-and the selected place, including the read of a position word. A member
+/-- Place `q` is one that activation `A` borrowed by its binding `key`, up to
+turn `p`: it lies under a place that the reference `key` held as `A` began, in
+the step to turn `j + 1`, names, or under one that a reference held later at a
+binding so borrowed names. -/
+inductive LentBy (ms : Nat → Machine P) (j p : Nat) (A : ActId) (key : String) : Place → Prop
+  | given {h : Held} {z q : Place} (found : (ms (j + 1)).store.root? (.binding A key) = some h)
+      (mem : z ∈ h.places) (over : z.covers q = true) : LentBy ms j p A key q
+  | through {t : Nat} {z w q : Place} {b : ActId} {name : String} {h : Held} (via : LentBy ms j p A key z)
+      (root : z.root = .binding b name) (after : j < t) (before : t < p)
+      (found : (ms t).store.root? (.binding b name) = some h) (mem : w ∈ h.places) (over : w.covers q = true) :
+      LentBy ms j p A key q
+
+/-- The starter's operand behind an access of a member: the source name
+`name`, whose binding stands at home `d`, resolves at the launch, and what it
+selects in the launch store covers the access. Check the access mode and the
+selected place, including the read of a position word. -/
+def NamedOperand [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
+    (ms : Nat → Machine P) (j : Nat) (g : Frame P) (name : String) (d : ActId) (a : Access) : Prop :=
+  HandBackPath c env ms j d g.act ∧
+  ∃ names : Root → Root, names (.binding g.act name) = .binding d name ∧
+  ∃ fn k raw, r.site g.point = some (fn, k) ∧
+    ∃ steps : List (StepR T), ∃ l : Loc T,
+    let tc := (r.states fn k).tc
+    let val := r.val (ms j) g
+    let targets := r.targets (ms j) g
+    let whole : Loc T := .path ⟨.binding name, steps⟩
+    (r.states fn k).resolve ⟨.binding name, raw⟩ = some whole ∧
+    (l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc) ∧
+    ∃ sel, l.duringCall.select tc val ((ms j).store.renamed names) g.act targets = some sel ∧
+      ∃ z ∈ (MemberSelections.renamed names sel).accessed a.writes, z.covers a.place = true
+
+/-- This member has no saved function parameters. Check the actual launch
+index and the input installed there. The access is at the starter's operand
+that the input names, or at a place that one of the member's bindings borrowed
+as it began. The second says nothing of what the launch lists. A member
 run in order may wait for its siblings, so its first turn can come after
 the launch. The saved parameters are also absent at that turn. -/
 def InstalledLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
@@ -489,18 +535,7 @@ def InstalledLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
       A = (g.origin ++ [((ms j).counts g.origin).started + i], 0) ∧
       (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
       (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
-      HandBackPath c env ms j d g.act ∧
-      ∃ names : Root → Root, names (.binding g.act name) = .binding d name ∧
-      ∃ fn k raw, r.site g.point = some (fn, k) ∧
-        ∃ steps : List (StepR T), ∃ l : Loc T,
-        let tc := (r.states fn k).tc
-        let val := r.val (ms j) g
-        let targets := r.targets (ms j) g
-        let whole : Loc T := .path ⟨.binding name, steps⟩
-        (r.states fn k).resolve ⟨.binding name, raw⟩ = some whole ∧
-        (l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc) ∧
-        ∃ sel, l.duringCall.select tc val ((ms j).store.renamed names) g.act targets = some sel ∧
-          ∃ z ∈ (MemberSelections.renamed names sel).accessed a.writes, z.covers a.place = true
+      (NamedOperand c r env ms j g name d a ∨ ∃ key, LentBy ms j (t + 1) A key a.place)
 
 end
 end CallProof
@@ -510,8 +545,8 @@ end CallProof
 /-- Each access made for activation `A`, which begins in the step from turn `j`
 and is of a function with a body, or made for one begun from it, at a place `A`
 was passed, a guard's reads, a host's production and what a join combines
-included, except an object's own release, uses an installed member operand, is a recorded handback at a
-member launch, is in a destination of `A`'s own results,
+included, except an object's own release, uses an installed member operand or a place the member
+borrowed as it began, is a recorded handback at a member launch, is in a destination of `A`'s own results,
 or lies under an entry of its function's row read in the
 store in which it first runs (`FirstRuns`, `RowCovers`), the one its beginning
 leaves where a call began it [EFF-2, EFF-5]. -/
@@ -580,7 +615,10 @@ before the step at which its statement takes effect, since other statements may
 have changed the state until then. What a join combines is left out where the
 joining activation is itself one that runs `A`'s function: it executes no node
 that names the cell. In a function called from there the call's node covers it.
-A member can use its installed argument. A handback at a member launch carries its own source and access index. -/
+The path's parameter is read at `home`, the activation that was passed it and
+whose statement the frame runs (`RunsWithin`). The positions and the targets
+of references have the running frame's values, a loop's binder among them.
+A member can use its installed argument or a place it borrowed as it began. A handback at a member launch carries its own source and access index. -/
 def NodesCoverAccesses [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId) (t n : Nat) (s : StrandId) (x : ActId)
@@ -590,12 +628,12 @@ def NodesCoverAccesses [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] 
     CallProof.InstalledLayer c r env ms j st₀ g A t n s x a ∨
     CallProof.ReturnLayer c r env ms j st₀ g t n s x a ∨
     InResult (ms (j + 1)) A a.place ∨
-      ∃ q s₁ st fr fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A fr.act ∧
-        AtNode prog r fr.point fn i f b ∧ Executing c env ms p fr.act q s₁ st fr t s x ∧
+      ∃ q s₁ st fr home fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A home ∧
+        RunsWithin c env prog r ms p home fr.act ∧ AtNode prog r fr.point fn i f b ∧ Executing c env ms p fr.act q s₁ st fr t s x ∧
         ∃ y ∈ nodeContributes prog b i, (∃ z, y.path.root = .refParam z) ∧ (a.writes = true → y.write = true) ∧
           ∃ e, (e = q ∨ e = t ∧ x = fr.act ∧ ∃ st' o h seen next, (ms t).strand? s = some st' ∧
               st'.mode = .atomic o h seen next) ∧
-          (r.states fn i).CoversDuring (r.val (ms q) fr) (ms e).store fr.act (r.targets (ms q) fr) a.writes
+          (r.states fn i).CoversDuring (r.val (ms q) fr) (ms e).store home (r.targets (ms q) fr) a.writes
             (y.path.upTo (anchorSteps y.path.steps).length) a.place
 
 end Kernel

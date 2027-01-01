@@ -10,7 +10,6 @@ public import Whitefoot.OwnProofs.OccupiedSlots
 public import Whitefoot.OwnProofs.Overlap
 public import Whitefoot.OwnProofs.RangeLength
 public import Whitefoot.OwnProofs.Resolution
-public import Whitefoot.OwnProofs.RowStops
 public import Whitefoot.LaunchViewsProof
 public import Whitefoot.Unlaunched
 public import Whitefoot.WalkRealizes
@@ -199,7 +198,7 @@ theorem seen_own {b : Body Ty} {fn k : Nat} {n : NodeMap P Ty} {f : Frame P} {re
   cases res with
   | stuck => exact (Option.some.inj saw).symm
   | ok store evs ctl =>
-    have read : MemberControl.read b fn n f rest k node ctl = some ctl := by
+    have read : MemberControl.read store b fn n f rest k node ctl = some ctl := by
       cases ctl with
       | overlap ms cells next => exact (quiet _ _ _ _ _ rfl).elim
       | _ => simp [MemberControl.read, own]
@@ -305,7 +304,7 @@ theorem run_rowsRealizeAt (free : R.MemberFree)
   have on := free.ordered running
   have own := free.own running
   obtain ⟨rest, frames⟩ := on.1.2.2.2.2.2
-  rcases (rows.1 on.2 s st f rest on.1 frames).2 with ⟨fn, j, at_, ok, joins⟩ | ⟨below, tail, _, ends⟩
+  rcases RowsRealizeAt.turn rows on frames with ⟨fn, j, at_, ok, joins, grounds⟩ | ⟨below, tail, _, ends⟩
   · refine ⟨fn, j, at_, ?_, joins, fun p q yes => ?_⟩
     · unfold frameRealizes frameRealizesAt at ok
       obtain ⟨here, found, ok⟩ := (Option.any_eq_true _ _).mp ok
@@ -315,7 +314,7 @@ theorem run_rowsRealizeAt (free : R.MemberFree)
       unfold stepRealizes
       rw [show nodeAt? R.run.tc R.run.prog R.run.pr fn j = some here from found]
       exact acts
-    · obtain ⟨b, body, ground⟩ := rows.2 s st f fn j on at_ p q yes
+    · obtain ⟨b, body, ground⟩ := grounds p q yes
       rw [own] at ground
       exact ⟨b, body, ground⟩
   · exact (MemberFree.ends_apart ends own.symm).elim
@@ -403,8 +402,8 @@ theorem run_runs (free : R.MemberFree) {st : Strand P} {f : Frame P} {fn j : Nat
   ⟨run_premises free runs.1, runs.2.1.imp fun _ => run_running.mpr, runs.2.2⟩
 
 theorem run_rowsKeepHandles (free : R.MemberFree) (keeps : RowsKeepHandles R) : R.run.RowsKeepHandles := by
-  intro m s st f fn j store evs ctl running at_ ran
-  have both := keeps m s st f fn j store evs ctl (free.ordered running) at_ ran
+  intro m s st f store evs ctl running ran
+  have both := keeps m s st f store evs ctl (free.ordered running) ran
   rw [free.own running] at both
   exact both
 
@@ -425,7 +424,7 @@ theorem run_starts (free : R.MemberFree) (walks : StartsWalkTheirType R) : R.run
 
 theorem run_attempts (free : R.MemberFree) (attempts : RowsAttemptTheirNode R) : R.run.RowsAttemptTheirNode := by
   intro m s st f fn j c a node running at_ inBody
-  have ok := attempts m s st f fn j c a node (free.ordered running) at_ inBody
+  have ok := (attempts m s st f fn j c a node (free.ordered running) at_ inBody).1
   rw [free.own running, free.frames running] at ok
   exact ok
 

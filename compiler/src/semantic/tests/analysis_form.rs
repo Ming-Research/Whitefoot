@@ -178,7 +178,10 @@ fn with_forms_of(
     });
 }
 
-fn named<'f>(forms: &'f [(&CheckedFunction, IrFunction)], name: &str) -> (&'f CheckedFunction, &'f IrFunction) {
+fn named<'f>(
+    forms: &'f [(&CheckedFunction, IrFunction)],
+    name: &str,
+) -> (&'f CheckedFunction, &'f IrFunction) {
     let (function, form) = forms
         .iter()
         .find(|(function, _)| function.name == name)
@@ -202,8 +205,9 @@ fn storage(binding: BindingId) -> IrRootKey {
 
 fn let_binding(function: &CheckedFunction, position: usize) -> BindingId {
     match &function.body.as_ref().unwrap()[position] {
-        CheckedStatement::Let { binding, .. }
-        | CheckedStatement::ValueMatchLet { binding, .. } => *binding,
+        CheckedStatement::Let { binding, .. } | CheckedStatement::ValueMatchLet { binding, .. } => {
+            *binding
+        }
         other => panic!("statement {position} of {} binds: {other:?}", function.name),
     }
 }
@@ -232,10 +236,7 @@ fn a_join_carries_only_the_root_an_arm_changes() {
     with_forms(|forms, _| {
         let (function, form) = named(forms, "joined");
         let changed = root(form, storage(let_binding(function, 1)));
-        assert_eq!(
-            parameter_roles(form),
-            vec![IrParameterOf::Content(changed)]
-        );
+        assert_eq!(parameter_roles(form), vec![IrParameterOf::Content(changed)]);
     });
 }
 
@@ -280,7 +281,10 @@ fn a_prefix_write_gives_its_root_a_content_a_later_reference_reads() {
         let (place, new_contents) = writes[0];
         assert_eq!(place.base, s);
         assert_eq!(
-            new_contents.iter().map(|write| write.root).collect::<Vec<_>>(),
+            new_contents
+                .iter()
+                .map(|write| write.root)
+                .collect::<Vec<_>>(),
             vec![s]
         );
         assert!(parameter_roles(form).contains(&IrParameterOf::Content(s)));
@@ -448,11 +452,20 @@ fn check_loop_inputs(form: &IrFunction, count: usize) {
     let (&header, inputs) = form.analysis.loops.first_key_value().unwrap();
     assert_eq!(inputs.next.len(), count);
     let invalid = |broken: &IrFunction| {
-        assert_eq!(validate_function(broken).unwrap_err().invariant, IrInvariant::Phase);
+        assert_eq!(
+            validate_function(broken).unwrap_err().invariant,
+            IrInvariant::Phase
+        );
     };
     for index in 0..count {
         let mut broken = form.clone();
-        broken.analysis.loops.get_mut(&header).unwrap().next.remove(index);
+        broken
+            .analysis
+            .loops
+            .get_mut(&header)
+            .unwrap()
+            .next
+            .remove(index);
         invalid(&broken);
     }
     let mut broken = form.clone();
@@ -469,7 +482,9 @@ fn an_ordinary_loop_cannot_omit_its_backedge() {
 
 #[test]
 fn a_counted_loop_cannot_omit_an_input_to_its_update() {
-    with_forms_of(COUNTED, |forms, _| check_loop_inputs(named(forms, "skip_some").1, 2));
+    with_forms_of(COUNTED, |forms, _| {
+        check_loop_inputs(named(forms, "skip_some").1, 2)
+    });
 }
 
 #[test]
@@ -487,7 +502,12 @@ fn loops_that_always_break_have_no_next_input() {
     with_forms_of(source, |forms, _| {
         let form = named(forms, "main").1;
         assert_eq!(form.analysis.loops.len(), 2);
-        assert!(form.analysis.loops.values().all(|inputs| inputs.next.is_empty()));
+        assert!(
+            form.analysis
+                .loops
+                .values()
+                .all(|inputs| inputs.next.is_empty())
+        );
         assert_eq!(validate_function(form), Ok(()));
     });
 }
@@ -557,7 +577,10 @@ fn a_continue_to_a_counted_loop_reaches_its_binder_update() {
                     ),
                 }
             }
-            assert_eq!(entering, 1, "{name}: one edge enters the loop from before it");
+            assert_eq!(
+                entering, 1,
+                "{name}: one edge enters the loop from before it"
+            );
         }
     });
 }
@@ -615,7 +638,8 @@ fn an_obligation_in_a_loop_body_is_owed_inside_the_loop() {
                         record.site,
                         "an obligation's origin is its site: {record:?}"
                     );
-                    let inside = u32::try_from(index).is_ok_and(|index| region.blocks.contains(&index));
+                    let inside =
+                        u32::try_from(index).is_ok_and(|index| region.blocks.contains(&index));
                     assert!(
                         inside,
                         "{record:?} is owed in block {index}, outside the loop's blocks {:?}",
@@ -631,7 +655,10 @@ fn an_obligation_in_a_loop_body_is_owed_inside_the_loop() {
             "every record of the loop body is owed: {:?}",
             function.obligations
         );
-        assert!(!owed.is_empty(), "the loop body owes its subscript and its call's requirement");
+        assert!(
+            !owed.is_empty(),
+            "the loop body owes its subscript and its call's requirement"
+        );
     });
 }
 
@@ -757,7 +784,12 @@ fn a_write_through_a_rebound_reference_reaches_only_its_current_path() {
                     new_contents,
                     declares: false,
                     ..
-                } => Some(new_contents.iter().map(|write| write.root).collect::<Vec<_>>()),
+                } => Some(
+                    new_contents
+                        .iter()
+                        .map(|write| write.root)
+                        .collect::<Vec<_>>(),
+                ),
                 _ => None,
             })
             .collect::<Vec<_>>();
@@ -772,9 +804,14 @@ fn writes_through(form: &IrFunction, binding: BindingId) -> Vec<Vec<IrRootId>> {
     analysis_instructions(form)
         .filter_map(|instruction| match instruction {
             IrAnalysisInstruction::Write {
-                place, new_contents, ..
+                place,
+                new_contents,
+                ..
             } if form.analysis.places[place.index()].base == holder => {
-                let mut roots = new_contents.iter().map(|write| write.root).collect::<Vec<_>>();
+                let mut roots = new_contents
+                    .iter()
+                    .map(|write| write.root)
+                    .collect::<Vec<_>>();
                 roots.sort_by_key(|root| root.0);
                 Some(roots)
             }
@@ -790,7 +827,8 @@ fn writes_through(form: &IrFunction, binding: BindingId) -> Vec<Vec<IrRootId>> {
 fn a_write_through_a_reference_reaches_the_paths_it_may_hold_there() {
     with_forms_of(PATHS, |forms, _| {
         let (function, form) = named(forms, "chosen");
-        let [a, b, c] = [0, 1, 2].map(|position| root(form, storage(let_binding(function, position))));
+        let [a, b, c] =
+            [0, 1, 2].map(|position| root(form, storage(let_binding(function, position))));
         let r = let_binding(function, 3);
         let mut joined = vec![a, b];
         joined.sort_by_key(|root| root.0);
@@ -798,7 +836,10 @@ fn a_write_through_a_reference_reaches_the_paths_it_may_hold_there() {
 
         let (function, form) = named(forms, "steady");
         let b = root(form, storage(let_binding(function, 1)));
-        assert_eq!(writes_through(form, let_binding(function, 2)), vec![vec![b]]);
+        assert_eq!(
+            writes_through(form, let_binding(function, 2)),
+            vec![vec![b]]
+        );
 
         let (function, form) = named(forms, "moving");
         let [a, b] = [0, 1].map(|position| root(form, storage(let_binding(function, position))));
@@ -888,8 +929,14 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn instructions_record_the_places_they_write() {
     with_forms_of(WRITTEN, |forms, _| {
-        assert_eq!(recorded(forms, "stores"), ["cells.0[2]", "local", "cells.1", "cells.0[?]"]);
-        assert_eq!(recorded(forms, "moves"), ["two.0", "local", "cell.inner", "local.1"]);
+        assert_eq!(
+            recorded(forms, "stores"),
+            ["cells.0[2]", "local", "cells.1", "cells.0[?]"]
+        );
+        assert_eq!(
+            recorded(forms, "moves"),
+            ["two.0", "local", "cell.inner", "local.1"]
+        );
     });
 }
 
@@ -906,7 +953,9 @@ fn recorded(forms: &[(&CheckedFunction, IrFunction)], name: &str) -> Vec<String>
                 .parameters
                 .iter()
                 .find(|parameter| place.root == CheckedPlaceRoot::Binding(parameter.binding));
-            let mut text = parameter.map_or("local", |parameter| parameter.name.as_str()).to_owned();
+            let mut text = parameter
+                .map_or("local", |parameter| parameter.name.as_str())
+                .to_owned();
             for step in &place.path {
                 text += &match step {
                     PlaceStep::Field(field) => format!(".{field}"),

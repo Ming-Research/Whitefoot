@@ -1,8 +1,8 @@
 module
 
-public import Whitefoot.DescribeProof.LedEdges
 public import Whitefoot.DescribeProof.RootTypes.Edges
 public import Whitefoot.DescribeProof.RootTypes.Fuel
+public import Whitefoot.DescribeProof.LedExpressions
 
 /-!
 # Sources of the payload steps of a match (#2191)

@@ -1136,24 +1136,7 @@ fn a_mid_stream_read_failure_stops_the_drain_after_the_bytes_it_delivered() {
     // deterministic target's case. The first attempt delivers three bytes and
     // the second reports a device failure; the drain must observe
     // `Ok(3)` then `Err(ReadFailed(...))`, not a silent end of input.
-    let source = std::str::from_utf8(CHUNKED_READ)
-        .expect("source is UTF-8")
-        .replace(
-            "return std::process::exit_status(code: 202_u8);",
-            "let first = bytes[0_u64];
-                let second = bytes[1_u64];
-                let third = bytes[2_u64];
-                if first != 97_u8 {
-                  return std::process::exit_status(code: 206_u8);
-                }
-                if second != 98_u8 {
-                  return std::process::exit_status(code: 207_u8);
-                }
-                if third != 99_u8 {
-                  return std::process::exit_status(code: 208_u8);
-                }
-                return std::process::exit_status(code: 202_u8);",
-        );
+    let source = inspected_read_failure_source();
     let run = run_on_deterministic_host(
         source.as_bytes(),
         &HostScript::new().file(b"abcdefgh").reads(&[
@@ -1183,9 +1166,34 @@ fn a_mid_stream_read_failure_stops_the_drain_after_the_bytes_it_delivered() {
         run.trace()
             .contains("wf_test pread fd=42 offset=3 capacity=3 -> error")
     );
+}
 
+fn inspected_read_failure_source() -> String {
+    std::str::from_utf8(CHUNKED_READ)
+        .expect("source is UTF-8")
+        .replace(
+            "return std::process::exit_status(code: 202_u8);",
+            "let first = bytes[0_u64];
+                let second = bytes[1_u64];
+                let third = bytes[2_u64];
+                if first != 97_u8 {
+                  return std::process::exit_status(code: 206_u8);
+                }
+                if second != 98_u8 {
+                  return std::process::exit_status(code: 207_u8);
+                }
+                if third != 99_u8 {
+                  return std::process::exit_status(code: 208_u8);
+                }
+                return std::process::exit_status(code: 202_u8);",
+        )
+}
+
+#[test]
+fn a_chunked_read_without_a_host_failure_reaches_end_of_input() {
     // The control: the same program over the same fixture with nothing
     // scripted drains the file to its end and reports its own total.
+    let source = inspected_read_failure_source();
     let clean = run_on_deterministic_host(
         source.as_bytes(),
         &HostScript::new().file(b"abcdefgh"),
@@ -1272,9 +1280,10 @@ fn a_forced_short_write_reports_the_absolute_endpoint_after_the_host_prefix() {
         run.trace()
             .contains("wf_test write fd=1 count=2 accepted=1 bytes=x")
     );
+}
 
-    // The control: with nothing scripted the same request is accepted whole
-    // and reports endpoint three.
+#[test]
+fn a_full_write_reports_the_absolute_endpoint() {
     let whole = run_on_deterministic_host(WRITE_PREFIX, &HostScript::new(), &[]);
     assert_eq!(whole.output.status.code(), Some(3));
     assert!(

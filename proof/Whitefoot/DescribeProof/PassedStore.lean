@@ -29,6 +29,33 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
 /-- The actual selection at the last event has the recorded kind of
 the parameter, a map's selected entries told from an ordinary run.
 An update's old value precedes the listed arguments. -/
+theorem selected_kind {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
+    {runs : Nat → String → Option Bool} {initial : List (String × Held)}
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (formed : referencesFormed d.R.prog runs initial = true)
+    (after : ReferenceKinds.HeldSo d.b (runs d.fn) d.store d.f.act)
+    {fa : Nat} {cb : Body Ty}
+    {e : Ev Ty} {ws : List (RPlace Ty)} (last : d.node.evs.getLast? = some e)
+    (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb)
+    {i : Nat} {p : RPlace Ty} {x : String} {t : Ty} {v : Held}
+    (arg : (CallAccess.callActuals e)[i]? = some (.ref p))
+    (hk : cb.params[i + callOffset e]? = some (x, t, BindMode.ref))
+    (selected : SelectedArgument d.context (d.R.val d.m d.f) d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) p v)
+    (target : v.targets.isSome = true) : v.base.map RunBase.keyed = runs fa x := by
+  have shape : ∃ sel, v.sel? = some sel ∧ v.base.map RunBase.keyed = sel.run? := by
+    cases v with
+    | owned => cases target
+    | ref q ks => exact ⟨.one q, rfl, rfl⟩
+    | range b es ks => exact ⟨.elems b es, rfl, rfl⟩
+  obtain ⟨sel, selects, base⟩ := shape
+  rw [base]
+  refine ReferenceKinds.argument_kind d.toRowWhole named formed after body (ws := ws) (off := callOffset e)
+    (StructuralRow.split_last last) ?_ arg hk (selected.formed.trans selects)
+  rcases Ev.callee_some callee with ⟨xs, dest, rfl⟩ | ⟨q, xs, rfl⟩
+  · exact .inl ⟨rfl, dest, false, rfl⟩
+  · exact .inr ⟨rfl, q, rfl⟩
+
 private theorem passed_kind {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
     {runs : Nat → String → Option Bool} {initial : List (String × Held)}
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
@@ -46,18 +73,7 @@ private theorem passed_kind {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : Row
   obtain ⟨v', member, i, p, pos, arg, _, selected, _⟩ := checked.atParam bind hk
   have eq : v' = v := Option.some.inj ((bind.lookup member).symm.trans (bind.lookup passed))
   subst v' k
-  have shape : ∃ sel, v.sel? = some sel ∧ v.base.map RunBase.keyed = sel.run? := by
-    cases v with
-    | owned => cases target
-    | ref q ks => exact ⟨.one q, rfl, rfl⟩
-    | range b es ks => exact ⟨.elems b es, rfl, rfl⟩
-  obtain ⟨sel, selects, base⟩ := shape
-  rw [base]
-  refine ReferenceKinds.argument_kind d.toRowWhole named formed after body (ws := ws) (off := callOffset e)
-    (StructuralRow.split_last last) ?_ arg hk (selected.formed.trans selects)
-  rcases Ev.callee_some callee with ⟨xs, dest, rfl⟩ | ⟨q, xs, rfl⟩
-  · exact .inl ⟨rfl, dest, false, rfl⟩
-  · exact .inr ⟨rfl, q, rfl⟩
+  exact selected_kind d named formed after last callee body arg hk selected target
 
 /-- With no element type neither a written range nor a selected range
 is possible, even if the list of selected elements is empty. With one,
@@ -178,7 +194,7 @@ theorem passed_store {m : Machine SourcePt} (h : RunsAt w permits src env start 
     Realized.run_running.mpr ⟨h.reaches, live, found, pending, mode, rest, stack⟩
   have row : (w.realized src env start received).run.result m strand f =
       .ok store events (.call pt args dests resume) := ran
-  obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of owned running row
+  obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of_outside owned running row
   let d : RowDone (Started SiteCode) SourcePt R.BodyTy := SharesKept.contextOf owned agreed running stack row at'
   obtain ⟨_, fa, cb, _, _, enter, body, _⟩ := rowCallArguments d rfl
   have eq : fa = i := (Prod.mk.inj (Option.some.inj (enter.symm.trans node))).1

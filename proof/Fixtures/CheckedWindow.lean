@@ -213,13 +213,33 @@ private theorem targets : targetOf (σ := setting reads) (roots reads) = target 
   · subst x; rfl
   simp [targetOf, roots, passed, target, Ne.symm ha, Ne.symm hb, ha, hb, Ne.symm hi, Ne.symm hj]
 
+/-- Keep the caller, actual declaration and store fixed when changing
+just the read attributed to the parameter. -/
+def occurrenceRead (rs : List RowRegion) : Prop :=
+  SuppliedRegions (signature rs) typeOf (callee row) atCall ∧
+  ReadAt caller (machine filled) frame "main" 0 (site "w" "w") (callee row) (callee row)
+    (signature rs) typeOf atCall (roots rs)
+
+theorem original_read : occurrenceRead reads := by
+  refine ⟨listed, rt, val, fun _ => loc "w", positions, operands, ?_, .inl rfl⟩
+  rw [targets]
+  exact paths
+
+theorem changed_read :
+    ArgumentsApart caller (machine filled) frame "main" 0 (site "w" "w") (callee row) (args 0 1) ∧
+    (setting reads).rowWrites "grow" = (setting lengthRead).rowWrites "grow" ∧
+    (comparisonParts (setting lengthRead) (signature lengthRead) (store filled) (roots lengthRead)).isSome = true ∧
+    comparedApart (setting lengthRead) (signature lengthRead) (store filled) (roots lengthRead) = false ∧
+    ¬ occurrenceRead lengthRead :=
+  ⟨apart, rfl, changed.2.1, changed.2.2, fun bad => length_not_listed bad.1⟩
+
 private theorem at_caller :
     comparedApart (setting reads) (signature reads) (machine filled).store (roots reads) = true := by
   have parts := supplied_parts (σ := setting reads) (sig := signature reads) (params := roots reads)
-    (rt := rt) typed lawful formed listed positions captures operands
+    (rt := rt) typed lawful formed original_read.1 positions captures operands
   rw [targets] at parts
   exact direct_apart (σ := setting reads) (sig := signature reads) (params := roots reads)
-    (m := machine filled) apart paths parts
+    (m := machine filled) apart.toComparedPathsApart paths parts
 
 theorem direct_entry : comparedApart (setting reads) (signature reads) arrival.entry
     (entryFrame (setting reads) (signature reads) arrival).roots = true := by

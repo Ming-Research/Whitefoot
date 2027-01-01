@@ -49,7 +49,13 @@ fn a_split_of_one_row_keeps_element_zero_of_every_row() {
 #[test]
 fn a_split_of_one_row_may_shorten_another() {
     let claim = "invariant other: rows^[j].len == 2_u64;";
-    rejects(&split_row("  requires rows^[j].len == 2_u64;\n", &format!("  {claim}\n")), claim);
+    rejects(
+        &split_row(
+            "  requires rows^[j].len == 2_u64;\n",
+            &format!("  {claim}\n"),
+        ),
+        claim,
+    );
 }
 
 /// [STATE-5] A subscript of a changed place stands for any offset at a
@@ -107,7 +113,13 @@ fn an_exchange_beside_a_front_row_renews_the_capacity() {
         )
     };
     accepts(&source("", "writes(cell.inner)"));
-    rejects(&source("    swap(first: cell, second: other);\n", "writes(cell), writes(other)"), ENTERED);
+    rejects(
+        &source(
+            "    swap(first: cell, second: other);\n",
+            "writes(cell), writes(other)",
+        ),
+        ENTERED,
+    );
 }
 
 /// [STATE-3, EFF-5, STATE-5] A function that is no operation table row
@@ -135,7 +147,9 @@ fn turn(cell: &Box<Ring<u64>>, value: u64) -> result: unit writes(cell.inner) co
 "
         )
     };
-    accepts(&source("contract {\n  ensures window^.cap == entry(window)^.cap;\n} "));
+    accepts(&source(
+        "contract {\n  ensures window^.cap == entry(window)^.cap;\n} ",
+    ));
     rejects(&source(""), ENTERED);
     let looped = "fn push(window: &Ring<u64>, value: u64) -> result: unit writes(window) contract {
   ensures window^.cap == entry(window)^.cap;

@@ -22,8 +22,7 @@ the callee's row does not name it. So two judgments of a call are asked of
 coarser boundaries besides chapter 9's own (`coarseCallsOk`), and a program
 that passes chapter 9 and not these is outside what is proved.
 `Fixtures/TwoViews.lean` and `Fixtures/ViewsRefused.lean` show such calls.
-#2018 gives chapter 7's rows positions, after which the first is needed for the
-captured lengths of ranges alone (`Boundary.lengthsNamed`), until #2090, and
+#2018 gives chapter 7's rows positions, removing the first check.
 #2047 takes the parameters a row does not name out of the comparison, after
 which the second is not needed.
 -/
@@ -61,19 +60,6 @@ part: the row chapter 7 states. -/
 def Boundary.cut (b : Boundary T K) : Boundary T K :=
   { b with row := b.row.map fun e => { e with steps := staticSteps e.steps } }
 
-/-- The range parameters whose captured length [REF-4] a contract reads. EFF-5
-compares no such read, since no write changes the length. -/
-def Boundary.lengthsNamed [TypeSys T] [ContractReads K] (b : Boundary T K) : List String :=
-  (b.params.filter fun p => p.mode == .rangeRef && b.contractReads.any fun rd =>
-    rd.read.param == p.name && rd.read.isCapturedLength b.params).map (·.name)
-
-/-- The boundary cut (`Boundary.cut`), with a read of each range the contract
-names the length of. A postcondition is read through the reference the call
-passed, so the reference has to be valid at the return, and a write above what
-it names ends it [REF-2] though it changes no captured length. -/
-def Boundary.cutRead [TypeSys T] [ContractReads K] (b : Boundary T K) : Boundary T K :=
-  { b with row := b.cut.row ++ b.lengthsNamed.map fun x => { cat := .reads, root := x, steps := [] } }
-
 /-- The boundary with a row that reads each reference parameter whole. -/
 def Boundary.wholeRefs (b : Boundary T K) : Boundary T K :=
   { b with row := b.refParams.map fun x => { cat := .reads, root := x, steps := [] } }
@@ -90,12 +76,12 @@ def BodyView.written (b : BodyView T) (i : Nat) : List CodePath :=
   ((b.contributes i).filter (·.write)).map (·.path)
 
 /-- EFF-5 of the call, its contract's reads included, with the boundary
-`Boundary.cutRead` and copied arguments spared. A place the contract reads that
+`Boundary.cut` and copied arguments spared. A place the contract reads that
 chapter 9 holds apart from a written one by a position may lie under what the
 cut row writes. -/
 def cutCallOk [DecidableEq T] [TypeSys T] [ContractReads K] (callee : Boundary T K) (o : OverlapAt T)
     (kept : List CodePath) (site : CallSite) : Bool :=
-  (eff5Check o callee.cutRead { site with args := site.args.map (CallArg.sparing kept) }).isNone
+  (eff5Check o callee.cut { site with args := site.args.map (CallArg.sparing kept) }).isNone
 
 /-- EFF-5's comparison of a call's accesses and key sets with no contract
 read: what chapter 9 compares of those its own judgment has compared. -/
@@ -124,12 +110,10 @@ def callsAll [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (st
 
 /-- The limit of what is proved of a program's calls: EFF-5 accepts each call
 under the two coarser boundaries as well. An array passed twice whose callee
-writes one element and reads another, by its row or by its contract, a range
-whose length the contract names beside a write of the whole array, and a value
+writes one element and reads another, by its row or by its contract, and a value
 moved beside a reference into it that the callee's row does not name, pass
 chapter 9 and fail this (`Fixtures/TwoViews.lean`, `Fixtures/ViewsRefused.lean`).
-#2018 removes `cutCallOk` but for the lengths ranges captured, which #2090
-does, and #2047 removes `wholeCallOk`. -/
+#2018 removes `cutCallOk` and #2047 removes `wholeCallOk`. -/
 def coarseCallsOk [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
     Bool :=
   callsAll prog states fun callee o kept site => cutCallOk callee o kept site && wholeCallOk callee o site
@@ -234,6 +218,22 @@ def OverlapAt.sameArg (o : OverlapAt T) (st : AState T) : Arg T → CallArg → 
   | .own (.lit _), .byValue move place _ _ => !move && place.isNone
   | _, _ => false
 
+/-- Simple integer selectors read the binding itself. A byte key reads
+the range named by its holder, represented by one static path [OP-4]. -/
+def RPlace.selectorInputs (p : RPlace T) (b : Body T) : List (RPlace T) :=
+  let integers := (p.steps.flatMap StepR.offsets).filterMap fun i =>
+    (b.syms.find? (·.1 == i)).map fun pair => wholeOf pair.2
+  integers ++ p.keyOperands b
+
+/-- The reads needed to select a by-value argument belong to that
+argument in the pairwise comparison [EFF-5]. -/
+def OverlapAt.sameOffsets (o : OverlapAt T) (b : Body T) (st : AState T) : Arg T → CallArg → Bool
+  | .own (.use p _), .byValue _ _ offsets _ =>
+    let inner := p.innerPlaces b
+    let named := fun q => (Kernel.resolve st q).all (o.names offsets)
+    inner.all named && (p :: inner).all fun q => (q.selectorInputs b).all named
+  | _, _ => true
+
 /-- The paths a call names, with its callee's row substituted. -/
 def callPaths (callee : Boundary T K) (site : CallSite) : List CodePath :=
   site.args.flatMap (fun
@@ -316,7 +316,8 @@ def Ev.readPlaces (e : Ev T) : List (RPlace T) :=
 /-- The locations of the places an event's source reads the value of, its
 guard's in the state the statement begins with [SHARE-2]. -/
 def Ev.sourceReads (c : Ctx T) (st : AState T) (e : Ev T) : List (Loc T) :=
-  e.readPlaces.flatMap (Kernel.resolve st) ++ e.guardPlaces.flatMap (Kernel.resolve (evStep c st e).1)
+  (e.readPlaces ++ e.writtenEvent.operandPlaces c.body).flatMap (Kernel.resolve st) ++
+    (e.guardPlaces.flatMap fun p => p :: p.innerPlaces c.body).flatMap (Kernel.resolve (evStep c st e).1)
 
 /-! ## The relation's clauses about the program -/
 
@@ -359,11 +360,14 @@ def bodiesAgree : Bool :=
           (decide ((states (vm.name k) (vm.node k j)).openedNames = b.atomicBinders) &&
             (states (vm.name k) (vm.node k j)).opened.all fun (x, t) => decide (b.decl? x = some (t, .ref)))
 
-/-- The rows are the same at each node (`OverlapAt.sameRow`). -/
+/-- Compare the rows at every node. For a declaration without a body,
+use the function's resolver at index zero once. Only path resolution is
+read there, with no node, site or analysis answers required. -/
 def rowsAgree : Bool :=
   functionsAll bodies prog vm fun k b f =>
-    (List.range b.nodes.length).all fun j =>
-      (states (vm.name k) (vm.node k j)).sameRow f.boundary.row b.row
+    ((List.range b.nodes.length).all fun j =>
+      (states (vm.name k) (vm.node k j)).sameRow f.boundary.row b.row) &&
+    (f.body.isSome || (states (vm.name k) 0).sameRow f.boundary.row b.row)
 
 /-- Whether node `n` of chapter 9 is one an event of function `fn` makes: a
 call of the same function, begun as a start where the event starts it, with
@@ -502,7 +506,7 @@ def argumentsAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
           args.length == site.args.length &&
             ((List.range args.length).all fun i =>
               match args[i]?, site.args[i]? with
-              | some a, some b => o.sameArg st a b
+              | some a, some b => o.sameArg st a b && o.sameOffsets c.body st a b
               | _, _ => false) &&
             o.sameSelectors st args site &&
             ((callPaths callee site).all fun a => o.stepwise a && (o.resolve a).any (Loc.plain tc)) &&
@@ -577,17 +581,51 @@ are CONST-2's (`ConstArgsUnwritten`). -/
 def constantsUnwritten (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) : Bool :=
   programEvsAll tc pr bodies fun _ _ c st e => constantKeptAt c st e
 
-/-- The two views describe one execution: the point a frame runs at is one
-node in both, and both give the symbols captured there one value. The reading
-of a program (#762) owes the first two clauses, of the layout and the map it
-gives. The third is a condition on the choice of `Witness.ownVal` and
-`Witness.callVal`: #2088 owes one valuation that meets both
-chapters' statements. -/
-def RunsAgree {P : Type} (vm : ViewMap) (nodeOf : P → Option (Nat × Nat)) (r : Realization T P)
-    (val : Machine P → Frame P → Valuation) : Prop :=
-  (∀ pt fn j, nodeOf pt = some (fn, j) → r.site pt = some (vm.name fn, vm.node fn j)) ∧
-    (∀ pt name i, r.site pt = some (name, i) → ∃ fn j, nodeOf pt = some (fn, j)) ∧
-    ∀ m f, r.val m f = val m f
+/-- Each source node has the same site in both views. A supplied point
+instead names the linked function, and is its entry exactly where the
+layout puts that entry. The reading owes these correspondences and #2088
+owes one valuation meeting both chapters' statements. -/
+structure RunsAgree {P Ty : Type} (vm : ViewMap) (nodeOf : NodeMap P Ty) (r : Realization T P)
+    (val : Machine P → Frame P → Valuation) : Prop where
+  site : ∀ pt fn j, nodeOf pt = some (fn, j) → r.site pt = some (vm.name fn, vm.node fn j)
+  placed : ∀ pt name i, r.site pt = some (name, i) → ∃ fn j, nodeOf pt = some (fn, j)
+  values : ∀ m f, r.val m f = val m f
+  supplied : ∀ pt a, nodeOf.supplied pt = some a →
+    nodeOf pt = none ∧ r.supplied pt = some (vm.name a.fn) ∧
+      (a.entry = true ↔ r.entry (vm.name a.fn) = some pt)
+  marked : ∀ pt name, r.supplied pt = some name → ∃ a, nodeOf.supplied pt = some a
+
+omit [DecidableEq T] in
+/-- A linked point cannot acquire a source site through the reverse map. -/
+theorem RunsAgree.no_site {P Ty : Type} {vm : ViewMap} {nodeOf : NodeMap P Ty} {r : Realization T P}
+    {val : Machine P → Frame P → Valuation} (h : RunsAgree vm nodeOf r val)
+    {pt : P} {a : SuppliedPoint Ty} (atPoint : nodeOf.supplied pt = some a) : r.site pt = none := by
+  cases site : r.site pt with
+  | none => rfl
+  | some pair =>
+    obtain ⟨_, _, node⟩ := h.placed pt pair.1 pair.2 site
+    cases (h.supplied pt a atPoint).1.symm.trans node
+
+omit [DecidableEq T] in
+/-- A supplied start reads its result walk at the declaration of the
+actual entry. The shared layout rules out the same instance's resume. -/
+theorem RunsAgree.supplied_start {P Ty : Type} {vm : ViewMap} {nodeOf : NodeMap P Ty}
+    {r : Realization T P} {val : Machine P → Frame P → Valuation}
+    {tc : TypeCells Ty} {prog : OwnProgram Ty} {pt next : P} {a : SuppliedPoint Ty}
+    {args : List (String × Held)} {dest : Option Place} {walk : Option (Owned → List ObjId)}
+    (h : RunsAgree vm nodeOf r val) (marked : nodeOf.supplied pt = some a)
+    (ok : StartWalkAgrees tc prog nodeOf (.start pt args dest next walk)) :
+    r.entry (vm.name a.fn) = some pt ∧ walk = startResultWalk tc prog[a.fn]? dest.isSome := by
+  obtain ⟨absent, _, phase⟩ := h.supplied pt a marked
+  obtain ⟨fn, entered, eq⟩ := ok
+  unfold NodeMap.entryFunction at entered
+  rw [absent, marked] at entered
+  cases first : a.entry with
+  | false => simp [first] at entered
+  | true =>
+    have same : a.fn = fn := by simpa [first] using entered
+    subst fn
+    exact ⟨phase.mp first, eq⟩
 
 /-- What the store before a step owes to `apartGround` at two places a node's
 answers hold apart: wherever two entries of chapter 7's row cover them, one a

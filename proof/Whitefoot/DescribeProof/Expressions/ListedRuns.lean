@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.TargetReads
 public import Whitefoot.DescribeProof.KnownReferents.Proved
 public import Whitefoot.RowActsStatements.Common
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # A range parameter's version lists its elements wherever an edge is taken up to

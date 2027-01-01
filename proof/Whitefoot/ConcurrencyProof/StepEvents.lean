@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.JoinWrites
 public import Whitefoot.ConcurrencyProof.MemberOrdinaryStep
+public import Whitefoot.OwnProofs.RowNext
 
 /-! # The source of a step's events and the sites it passes (#830)
 

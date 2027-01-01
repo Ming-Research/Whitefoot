@@ -24,7 +24,9 @@ pub(crate) use joins::remove_parameters_of_one_definition;
 
 use super::SemanticCompilerFailure;
 use super::calls::EntailmentCallee;
-use super::model::{CheckedConstant, CheckedFunction, CheckedLoopId, CheckedNominal, CheckedType, DerivedConst};
+use super::model::{
+    CheckedConstant, CheckedFunction, CheckedLoopId, CheckedNominal, CheckedType, DerivedConst,
+};
 use crate::NodePath;
 use crate::ir::{
     IrAnalysisInstruction, IrAnalysisTables, IrBlock, IrBlockId, IrCheckedType, IrFunction,
@@ -101,7 +103,8 @@ pub(crate) struct SourceNames<'a> {
 }
 
 /// Type and const generics' names, by declaration.
-pub(crate) type GenericNames = std::sync::Arc<std::collections::HashMap<crate::DeclarationId, String>>;
+pub(crate) type GenericNames =
+    std::sync::Arc<std::collections::HashMap<crate::DeclarationId, String>>;
 
 /// What the checker gave of one function: its fact sources judged by the one derivation, or what
 /// stopped them.
@@ -109,7 +112,8 @@ pub(crate) type GenericNames = std::sync::Arc<std::collections::HashMap<crate::D
 pub(crate) struct JudgedRun {
     pub(crate) sources: Result<super::kernel::sources::Sources, FormStop>,
     /// The verdict of each separation certificate, by its loop [PAR-3].
-    pub(crate) certificates: std::collections::BTreeMap<super::model::CheckedLoopId, super::kernel::permission::Apart>,
+    pub(crate) certificates:
+        std::collections::BTreeMap<super::model::CheckedLoopId, super::kernel::permission::Apart>,
 }
 
 /// The verdict of each separation certificate of `function`, by its loop; a
@@ -119,7 +123,12 @@ fn certificates(
     form: &IrFunction,
     inputs: &AnalysisInputs<'_>,
 ) -> std::collections::BTreeMap<super::model::CheckedLoopId, super::kernel::permission::Apart> {
-    if function.range_facts.loops.values().all(|counted| counted.apart.is_none()) {
+    if function
+        .range_facts
+        .loops
+        .values()
+        .all(|counted| counted.apart.is_none())
+    {
         return std::collections::BTreeMap::new();
     }
     super::kernel::permission::layers::certificates(super::kernel::permission::Read {
@@ -156,7 +165,11 @@ impl From<SemanticCompilerFailure> for FormStop {
 /// [INV-2] whether the type at each position of `function`, whose analysis
 /// phase is `form`, is within the limit on carried invariants: the state of a
 /// function with a type over it does not form.
-fn within_limit(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> Result<(), FormStop> {
+fn within_limit(
+    function: &CheckedFunction,
+    form: &IrFunction,
+    inputs: &AnalysisInputs<'_>,
+) -> Result<(), FormStop> {
     match super::kernel::invariant::positions::over_limit(function, form, inputs) {
         Some(over) => Err(FormStop::OverLimit(Box::new(over))),
         None => Ok(()),
@@ -182,7 +195,10 @@ pub(crate) fn check_form(
 
 /// What the checker gives of `function`, which has a body, over its analysis phase, which is
 /// dropped here.
-pub(crate) fn judge_form(function: &CheckedFunction, inputs: &AnalysisInputs<'_>) -> Result<JudgedRun, SemanticCompilerFailure> {
+pub(crate) fn judge_form(
+    function: &CheckedFunction,
+    inputs: &AnalysisInputs<'_>,
+) -> Result<JudgedRun, SemanticCompilerFailure> {
     let form = check_form(function, inputs)?;
     if let Err(over) = within_limit(function, &form, inputs) {
         return Ok(JudgedRun {
@@ -190,10 +206,17 @@ pub(crate) fn judge_form(function: &CheckedFunction, inputs: &AnalysisInputs<'_>
             certificates: std::collections::BTreeMap::new(),
         });
     }
-    let judged =
-        super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, VACUITY);
+    let judged = super::kernel::sources::judged(
+        function,
+        &form,
+        inputs,
+        super::kernel::derive::Shortcuts::On,
+        VACUITY,
+    );
     Ok(JudgedRun {
-        sources: judged.map(|(sources, _)| sources).map_err(|why| FormStop::State(SemanticCompilerFailure::state(function.id, why))),
+        sources: judged
+            .map(|(sources, _)| sources)
+            .map_err(|why| FormStop::State(SemanticCompilerFailure::state(function.id, why))),
         certificates: certificates(function, &form, inputs),
     })
 }
@@ -204,9 +227,11 @@ fn validated(function: &CheckedFunction, form: &IrFunction) -> Result<(), Semant
     if !cfg!(debug_assertions) {
         return Ok(());
     }
-    crate::ir::validate::validate_function(form).map_err(|violation| SemanticCompilerFailure::AnalysisForm {
-        function: function.id.0,
-        violation,
+    crate::ir::validate::validate_function(form).map_err(|violation| {
+        SemanticCompilerFailure::AnalysisForm {
+            function: function.id.0,
+            violation,
+        }
     })
 }
 
@@ -259,7 +284,10 @@ impl<'a> ProgramAnalysis<'a> {
     /// Builds `function`'s analysis phase, as the checker built it before its proof analysis. The
     /// build names no source text, no supplied definition and no contract: only the checker's keys,
     /// payloads, recorded states and judgments read them, so none is given.
-    pub(crate) fn build(&self, function: &CheckedFunction) -> Result<IrFunction, SemanticCompilerFailure> {
+    pub(crate) fn build(
+        &self,
+        function: &CheckedFunction,
+    ) -> Result<IrFunction, SemanticCompilerFailure> {
         build(
             function,
             &AnalysisInputs {
@@ -444,7 +472,9 @@ impl<'a> Builder<'a> {
     fn emit(&mut self, node: IrNodeId, instruction: IrAnalysisInstruction) {
         if let Some(block) = self.current {
             let block = &mut self.blocks[block.index()];
-            block.instructions.push(IrInstruction::Analysis(instruction));
+            block
+                .instructions
+                .push(IrInstruction::Analysis(instruction));
             block.origins.push(IrOrigin {
                 node,
                 statement: self.region,
@@ -531,7 +561,13 @@ impl<'a> Builder<'a> {
                 let root = self.root(key)?;
                 self.introduce(root, node);
                 let content = self.content_value(root)?;
-                self.emit(node, IrAnalysisInstruction::EntryContent { result: content, root });
+                self.emit(
+                    node,
+                    IrAnalysisInstruction::EntryContent {
+                        result: content,
+                        root,
+                    },
+                );
                 self.set_content(root, content);
             }
         }

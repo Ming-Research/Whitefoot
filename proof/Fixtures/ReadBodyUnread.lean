@@ -19,7 +19,6 @@ local instance unreadTyDecEq : DecidableEq Ty := Ty.decEq
 /-- The name of a form without what it holds. -/
 def kindOf : Unread → String
   | .untyped _ => "untyped"
-  | .order => "order"
   | .guardCall => "guardCall"
   | .arrayLength => "arrayLength"
   | .runLength => "runLength"
@@ -34,19 +33,132 @@ def listed {T : Type} [DecidableEq T] (whole : String) (inp : Inputs T) : List (
   (unreadForms inp fun _ a b => some ⟨file, a, b⟩).map fun u =>
     (kindOf u.form, (u.site.map fun s => String.ofList ((whole.toList.drop s.start).take (s.stop - s.start))).getD "")
 
+/-- Single-handle inputs for these fixtures. The row reader has no default
+authority even for one handle. Keep the missing-authority control below. -/
+private def oneHandle (ro : Bool) (inp : Inputs Ty) : Inputs Ty :=
+  { inp with prm := { inp.prm with
+      readOnlyTarget := fun _ _ i => if i == 0 then some ro else none
+      settles := fun _ _ i => if i == 0 then some false else none } }
+
+private def stateAssignment : String :=
+  "fn f(c: Shared<u64>) -> result: unit pure waits { atomic v = &c { set v^ = 1_u64; } return unit; }"
+
+private def stateAssignmentRead : Bool := Id.run do
+  let some inp := (inputsOf stateAssignment).map (oneHandle false) | return false
+  let some tys := inp.types "f" | return false
+  if tys.binding [0, 0] "v" != some (Ty.u64, .ref) then return false
+  let .ok r := readBodies inp | return false
+  let some i := inp.index "f" | return false
+  let some b := r.prog[i]? | return false
+  let v := binderName "v" [0, 0]
+  let evs := b.nodes.flatMap (·.evs)
+  let opened := evs.any fun
+    | .atomicBegin x _ _ => x == v
+    | _ => false
+  let written := evs.any fun
+    | .assign p _ => p == ⟨.binding v, [.deref]⟩
+    | _ => false
+  return opened && written && (judged (some inp)).isEmpty
+
+#guard stateAssignmentRead
+
+/-- Only the helper boundary and body differ. Keep the actual owner,
+view and statement positions of shared-read-neg-helper-write. -/
+private def helperAccess (writes : Bool) : Bool := Id.run do
+  let original := include_str "../../tests/conformance/cases/shared-read-neg-helper-write.wf"
+  let text := if writes then original else
+    (original.replace "writes(state.ready)" "reads(state.ready)").replace
+      "set state^.ready = True();" "let seen = state^.ready;"
+  let some inp := (inputsFrom text).map (oneHandle true) | return false
+  let .ok r := readBodies inp | return false
+  let some i := inp.index "main" | return false
+  let some j := inp.index "change" | return false
+  let some b := r.prog[i]? | return false
+  let some cb := r.prog[j]? | return false
+  let x := binderName "observed" [4, 0]
+  let evs := b.nodes.flatMap (·.evs)
+  let opened := evs.any fun
+    | .atomicBegin y h _ => y == x && h.root == .binding (binderName "view" [3])
+    | _ => false
+  return opened && evs.any fun
+    | .call k [.ref p] ws _ _ =>
+      let selected : RPlace Ty := ⟨.binding x, [.deref, .field 0]⟩
+      k == j && p == ⟨.binding x, [.deref]⟩ &&
+        (substRow cb [.ref p] 0).any (fun (_, kind, path) =>
+          path == selected && (kind == .writes) == writes) &&
+        ws == (if writes then [selected] else [])
+    | _ => false
+
+#guard helperAccess true
+#guard helperAccess false
+
+/-- SHARE-2 needs both the formation and the write when a local reference
+is used. Keep the paths as chapter 7 sees them before reference resolution. -/
+private def observedWrite (indirect : Bool) : Bool := Id.run do
+  let body := if indirect then "let part = &seen^.count; set part^ = 1_u64;"
+    else "set seen^.count = 1_u64;"
+  let text := "struct State { count: u64; } fn f(view: SharedRead<State>) -> result: unit pure waits {" ++
+    " atomic seen = &view { " ++ body ++ " } return unit; }"
+  let some inp := (inputsOf text).map (oneHandle true) | return false
+  let .ok r := readBodies inp | return false
+  let some i := inp.index "f" | return false
+  let some b := r.prog[i]? | return false
+  let evs := b.nodes.flatMap (·.evs)
+  let seen := binderName "seen" [0, 0]
+  let part := binderName "part" [0, 0, 0]
+  let field : RPlace Ty := ⟨.binding seen, [.deref, .field 0]⟩
+  let formed := evs.any fun
+    | .formRef x p => x == part && p == field
+    | _ => false
+  let stored := evs.any fun
+    | .assign p _ => p == (if indirect then ⟨.binding part, [.deref]⟩ else field)
+    | _ => false
+  let closed := evs.any fun
+    | .atomicEnd x => x == seen
+    | _ => false
+  return formed == indirect && stored && closed
+
+#guard observedWrite false
+#guard observedWrite true
+
+/-- The second binding is the changing target. The first belongs to the
+same block and is visible in the guard. -/
+private def twoHandles : Bool := Id.run do
+  let some inp := inputsOf ("fn f(view: SharedRead<u64>, cell: Shared<u64>) -> result: unit pure waits {" ++
+    " atomic seen = &view, current = &cell when seen^ == 1_u64 { set current^ = 2_u64; } return unit; }")
+    | return false
+  let some tys := inp.types "f" | return false
+  let prm := { inp.prm with
+    readOnlyTarget := fun _ _ i => [true, false][i]?
+    settles := fun _ _ i => [true, false][i]? }
+  let .ok r := readBodies { inp with prm } | return false
+  let some i := inp.index "f" | return false
+  let some b := r.prog[i]? | return false
+  return tys.binding [0, 0] "seen" == some (Ty.u64, .ref) &&
+    tys.binding [0, 0] "current" == some (Ty.u64, .ref) &&
+    (tys.binding [1] "current").isNone &&
+    (b.nodes.flatMap (·.evs)).any fun
+      | .atomicBegin x _ g =>
+        x == binderName "current" [0, 0] && g.before == 1 &&
+        g.beside.map Prod.fst == [binderName "seen" [0, 0]] && !g.guard.isEmpty
+      | _ => false
+
+#guard twoHandles
+
 /-- Programs with the forms left unread. -/
 def leaving : List (String × List (String × String)) := [
   ("fn f(p: &Array<u64, 3>, xs: Array<u8, 2>) -> result: u64 reads(p) { return p^[xs.len]; }",
-    [("order", "return p^[xs.len];")]),
+    []),
   ("fn f(xs: Array<u8, 2>) -> result: u64 pure { let r = &xs.len; return r^; }",
     [("arrayLength", "let r = &xs.len;")]),
   ("fn f(xs: Array<Array<u8, 2>, 1>) -> result: u64 pure { return xs[0_u64].len; }",
     [("arrayLength", "return xs[0_u64].len;")]),
   ("fn f(a: u64) -> result: u64 pure { let b = a; return b; }", []),
-  ("fn f(c: Shared<u64>) -> result: unit pure waits { atomic v = &c { set v^ = 1_u64; } return unit; }",
+  -- Without readOnlyTarget, atomicChoice still has no authority to open c.
+  (stateAssignment,
     [("untyped", "atomic v = &c { set v^ = 1_u64; }")]),
   ("fn f(p: &Array<u64, 4>, b: &Array<u64, 4>, k: u64) -> result: u64 reads(p), reads(b) { let a = 1_u64; return p^[b^[k]]; }",
-    [("order", "return p^[b^[k]];")]),
+    []),
   ("fn f(p: &Array<u64, 4>) -> result: u64 reads(p) { let n = p^.len; return n; }",
     [("arrayLength", "let n = p^.len;")]),
   ("fn f(p: &Slots<u64, 4>) -> result: u64 reads(p) { return p^[0_u64..2_u64].len; }",
@@ -69,10 +181,9 @@ def leaving : List (String × List (String × String)) := [
     let got := listed (headText ++ text ++ mainText) inp
     if got == forms then none else some s!"{text}: {got}\n"
 
-/-! ## Forms the records leave without types
+/-! ## A guard that calls a function
 
-The record holds no atomic statement, so the types of this program are written
-by hand: its guard calls a function. -/
+Keep the first case's hand-written types to isolate guardCall [#2304]. -/
 
 def guardText : String := "\n".intercalate (
   "fn is_set(index: u64) -> result: Bool pure {\n  return index != 0_u64;\n}\n" :: firstCaseLines.map fun l =>

@@ -1,9 +1,9 @@
 module
 
 public import Whitefoot.OwnProofs.Common
-public import Whitefoot.ConcurrencyProof.StandingFrames
 public import Whitefoot.ConcurrencyProof.MemberLineage.Launch
 public import Whitefoot.LaunchViewsProof
+public import Whitefoot.ConcurrencyProof.FrameReach
 
 /-! # The source of a new member's index
 

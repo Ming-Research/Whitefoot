@@ -9,7 +9,13 @@ use super::{MAIN, rejected};
 #[test]
 fn a_bare_use_of_any_cell_content_advises_no_move() {
     let mut wrong = Vec::new();
-    for form in ["Array<u8>", "Slots<u8>", "Ring<u8>", "Segments<u8>", "Paged<u8>"] {
+    for form in [
+        "Array<u8>",
+        "Slots<u8>",
+        "Ring<u8>",
+        "Segments<u8>",
+        "Paged<u8>",
+    ] {
         for (parameter, place) in [
             (format!("cell: &{form}"), "cell^"),
             (format!("cell: &Box<{form}>"), "cell^.inner"),
@@ -29,5 +35,10 @@ fn a_bare_use_of_any_cell_content_advises_no_move() {
             }
         }
     }
-    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }

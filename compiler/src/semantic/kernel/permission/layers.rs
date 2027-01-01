@@ -43,7 +43,7 @@ use super::super::sources::Gap;
 use super::super::state::{State, StateFailure};
 use super::accumulate::Summaries;
 use super::alone::{Alone, Cut, Found, Judged, Layer, Loop, Pause, Start, Walked, copied};
-use super::judge::{self, Decide, Facts};
+use super::judge::{self, Facts};
 use super::members::Tree;
 use super::{Apart, Overlapping, Permissions, Read, Resting, Verdict, apart};
 use crate::NodePath;
@@ -81,7 +81,10 @@ impl Item {
     /// The layer the pair is where it is overlapped; none for a loop.
     fn overlapped(&self) -> Option<Cut> {
         match self.kind {
-            Kind::Pair(first, second) => Some(Cut { layer: Layer::Run(vec![first, second]), kept_after: Vec::new() }),
+            Kind::Pair(first, second) => Some(Cut {
+                layer: Layer::Run(vec![first, second]),
+                kept_after: Vec::new(),
+            }),
             Kind::Loop(..) => None,
         }
     }
@@ -135,7 +138,9 @@ fn verdicts(read: Read<'_>) -> Result<BTreeMap<CheckedLoopId, Apart>, StateFailu
     let found = Found::default();
     let mut layers = Layers::new(read, &tree, &found);
     layers.certified()?;
-    let Layers { mut certificates, .. } = layers;
+    let Layers {
+        mut certificates, ..
+    } = layers;
     Ok(tree
         .counted_loops()
         .into_iter()
@@ -164,11 +169,7 @@ pub(super) struct Layers<'a, 'f> {
 }
 
 impl<'a, 'f> Layers<'a, 'f> {
-    pub(super) fn new(
-        read: Read<'f>,
-        tree: &'a Tree<'f>,
-        found: &'a Found,
-    ) -> Self {
+    pub(super) fn new(read: Read<'f>, tree: &'a Tree<'f>, found: &'a Found) -> Self {
         Self {
             alone: Alone { read, tree, found },
             items: Vec::new(),
@@ -184,20 +185,33 @@ impl<'a, 'f> Layers<'a, 'f> {
     /// The next adjacent pair of the function, to be judged where `open`.
     pub(super) fn pair(&mut self, (first, second): (IrRegionId, IrRegionId), open: bool) {
         let number = self.pairs.len();
-        self.items.push(Item { kind: Kind::Pair(first, second), number, open });
+        self.items.push(Item {
+            kind: Kind::Pair(first, second),
+            number,
+            open,
+        });
         self.pairs.push(None);
     }
 
     /// The next counted loop of the function, to be judged where `open`.
     pub(super) fn counted(&mut self, (region, id): (IrRegionId, CheckedLoopId), open: bool) {
         let number = self.loops.len();
-        self.items.push(Item { kind: Kind::Loop(region, id), number, open });
+        self.items.push(Item {
+            kind: Kind::Loop(region, id),
+            number,
+            open,
+        });
         self.loops.push(None);
     }
 
     /// Judges what is left and gives `permissions` the verdicts, the runs and
     /// what lowering asks of them, with the callees' boundaries `rows`.
-    pub(super) fn judge(mut self, rows: &[CalleeBoundary], summaries: &mut Summaries<'_, '_>, permissions: &mut Permissions) {
+    pub(super) fn judge(
+        mut self,
+        rows: &[CalleeBoundary],
+        summaries: &mut Summaries<'_, '_>,
+        permissions: &mut Permissions,
+    ) {
         self.items
             .sort_by_key(|item| (item.region().0, matches!(item.kind, Kind::Loop(..))));
         // A walk that fails here fails again below, where it is reported.
@@ -209,7 +223,9 @@ impl<'a, 'f> Layers<'a, 'f> {
         if let Err(failure) = self.certified() {
             for (region, id) in self.alone.tree.counted_loops() {
                 if self.certificate(id) {
-                    self.certificates.entry(region).or_insert_with(|| Apart::Gap(failure.0.clone()));
+                    self.certificates
+                        .entry(region)
+                        .or_insert_with(|| Apart::Gap(failure.0.clone()));
                 }
             }
         }
@@ -223,14 +239,20 @@ impl<'a, 'f> Layers<'a, 'f> {
                 item.open = true;
             }
         }
-        let failed = self.level(None, false, summaries).and_then(|()| self.outermost_crossing(summaries)).err();
+        let failed = self
+            .level(None, false, summaries)
+            .and_then(|()| self.outermost_crossing(summaries))
+            .err();
         if failed.is_some() {
             self.granted.clear();
             self.crossed.clear();
         }
         for item in &self.items {
             let (judged, verdict) = match item.kind {
-                Kind::Pair(..) => (&self.pairs[item.number], &mut permissions.pairs[item.number].verdict),
+                Kind::Pair(..) => (
+                    &self.pairs[item.number],
+                    &mut permissions.pairs[item.number].verdict,
+                ),
                 Kind::Loop(region, _) => {
                     let counted = &mut permissions.loops[item.number];
                     counted.apart = self.certificates.get(&region).cloned();
@@ -248,10 +270,17 @@ impl<'a, 'f> Layers<'a, 'f> {
         }
         for cut in &self.granted {
             if let Layer::Run(members) = &cut.layer {
-                permissions.runs.push(members.iter().filter_map(|member| self.alone.tree.node(*member)).collect());
+                permissions.runs.push(
+                    members
+                        .iter()
+                        .filter_map(|member| self.alone.tree.node(*member))
+                        .collect(),
+                );
             }
         }
-        permissions.runs.sort_by(|left, right| left[0].components().cmp(right[0].components()));
+        permissions
+            .runs
+            .sort_by(|left, right| left[0].components().cmp(right[0].components()));
         self.answer(rows, summaries, permissions);
     }
 
@@ -269,14 +298,23 @@ impl<'a, 'f> Layers<'a, 'f> {
                 Kind::Pair(_, member) | Kind::Loop(member, _) => tree.statement(member).len(),
             })
             .sum::<usize>();
-        let whole = self.alone.read.form.blocks.iter().map(|block| block.instructions.len()).sum::<usize>();
+        let whole = self
+            .alone
+            .read
+            .form
+            .blocks
+            .iter()
+            .map(|block| block.instructions.len())
+            .sum::<usize>();
         inside > 2 * whole
     }
 
     /// Whether the loop `id` carries a separation certificate.
     fn certificate(&self, id: CheckedLoopId) -> bool {
         let loops = &self.alone.read.function.range_facts.loops;
-        loops.get(&id).is_some_and(|counted| counted.apart.is_some())
+        loops
+            .get(&id)
+            .is_some_and(|counted| counted.apart.is_some())
     }
 
     /// Judges each separation certificate with its own loop judged alone
@@ -288,22 +326,52 @@ impl<'a, 'f> Layers<'a, 'f> {
             .iter()
             .enumerate()
             .filter(|(_, (_, id))| self.certificate(*id))
-            .filter_map(|(item, (region, _))| Some(Pause { at: alone.tree.begins(*region)?, item }))
+            .filter_map(|(item, (region, _))| {
+                Some(Pause {
+                    at: alone.tree.begins(*region)?,
+                    item,
+                })
+            })
             .collect::<Vec<_>>();
         if pauses.is_empty() {
             return Ok(());
         }
         let function = alone.fresh()?;
-        let whole = Walked { start: &function, around: &[], cuts: &[], withheld: &[] };
+        let whole = Walked {
+            start: &function,
+            around: &[],
+            cuts: &[],
+            withheld: &[],
+        };
         let certificates = &mut self.certificates;
         alone.sweep(whole, None, &pauses, &mut |state, unformed, item| {
             let (region, id) = loops[item];
-            let start = Start { state: copied(state), unformed: unformed.to_vec() };
-            let cut = Cut { layer: Layer::Loop(Loop { id, region, certified: true }), kept_after: Vec::new() };
-            let walked = Walked { start: &start, around: &[], cuts: &[&cut], withheld: &[] };
+            let start = Start {
+                state: copied(state),
+                unformed: unformed.to_vec(),
+            };
+            let cut = Cut {
+                layer: Layer::Loop(Loop {
+                    id,
+                    region,
+                    certified: true,
+                }),
+                kept_after: Vec::new(),
+            };
+            let walked = Walked {
+                start: &start,
+                around: &[],
+                cuts: &[&cut],
+                withheld: &[],
+            };
             let verdict = alone
-                .view(walked, &[region], |judged| Ok(apart::judge(alone.read, alone.tree, (region, id), judged)))
-                .map_or_else(|failure| Some(Apart::Gap(failure.0)), |(verdict, _)| verdict);
+                .view(walked, &[region], |judged| {
+                    Ok(apart::judge(alone.read, alone.tree, (region, id), judged))
+                })
+                .map_or_else(
+                    |failure| Some(Apart::Gap(failure.0)),
+                    |(verdict, _)| verdict,
+                );
             certificates.extend(verdict.map(|verdict| (region, verdict)));
             Ok(())
         })
@@ -322,7 +390,11 @@ impl<'a, 'f> Layers<'a, 'f> {
     }
 
     fn cut_inside(&self, layer: &Layer, cut: &Cut) -> bool {
-        self.inside(layer, cut.layer.statements()[0], matches!(cut.layer, Layer::Loop(_)))
+        self.inside(
+            layer,
+            cut.layer.statements()[0],
+            matches!(cut.layer, Layer::Loop(_)),
+        )
     }
 
     fn item_inside(&self, layer: &Layer, item: &Item) -> bool {
@@ -347,14 +419,27 @@ impl<'a, 'f> Layers<'a, 'f> {
     /// Judges the items inside `frame`, or all of the function's with none.
     /// Each layer permitted there is judged against those around it as it is
     /// found where `strict`, and with all the others afterwards otherwise.
-    fn level(&mut self, frame: Option<&Frame<'_, 'f>>, strict: bool, summaries: &mut Summaries<'_, '_>) -> Result<(), StateFailure> {
+    fn level(
+        &mut self,
+        frame: Option<&Frame<'_, 'f>>,
+        strict: bool,
+        summaries: &mut Summaries<'_, '_>,
+    ) -> Result<(), StateFailure> {
         let alone = self.alone;
         let pauses = self
             .items
             .iter()
             .enumerate()
-            .filter(|(_, item)| self.undecided(item) && frame.is_none_or(|frame| self.item_inside(&frame.cut.layer, item)))
-            .filter_map(|(number, item)| Some(Pause { at: alone.tree.begins(item.region())?, item: number }))
+            .filter(|(_, item)| {
+                self.undecided(item)
+                    && frame.is_none_or(|frame| self.item_inside(&frame.cut.layer, item))
+            })
+            .filter_map(|(number, item)| {
+                Some(Pause {
+                    at: alone.tree.begins(item.region())?,
+                    item: number,
+                })
+            })
             .collect::<Vec<_>>();
         if pauses.is_empty() {
             return Ok(());
@@ -363,11 +448,18 @@ impl<'a, 'f> Layers<'a, 'f> {
         // Each item in the order the walk reaches it, or in source order
         // where which is judged first matters.
         let mut found = Vec::new();
-        let mut each = |layers: &mut Self, state: &State<'f>, unformed: &[Gap], item: usize| -> Result<(), StateFailure> {
+        let mut each = |layers: &mut Self,
+                        state: &State<'f>,
+                        unformed: &[Gap],
+                        item: usize|
+         -> Result<(), StateFailure> {
             if layers.passed(before, item) {
                 return Ok(());
             }
-            let start = Start { state: copied(state), unformed: unformed.to_vec() };
+            let start = Start {
+                state: copied(state),
+                unformed: unformed.to_vec(),
+            };
             if strict {
                 found.push((item, start));
             } else {
@@ -378,8 +470,15 @@ impl<'a, 'f> Layers<'a, 'f> {
         match frame {
             None => {
                 let function = alone.fresh()?;
-                let whole = Walked { start: &function, around: &[], cuts: &[], withheld: &[] };
-                alone.sweep(whole, None, &pauses, &mut |state, unformed, item| each(self, state, unformed, item))?;
+                let whole = Walked {
+                    start: &function,
+                    around: &[],
+                    cuts: &[],
+                    withheld: &[],
+                };
+                alone.sweep(whole, None, &pauses, &mut |state, unformed, item| {
+                    each(self, state, unformed, item)
+                })?;
             }
             Some(frame) => {
                 let walked = Walked {
@@ -389,7 +488,9 @@ impl<'a, 'f> Layers<'a, 'f> {
                     withheld: frame.withheld,
                 };
                 let over = frame.cut.layer.statements();
-                alone.sweep(walked, Some(over), &pauses, &mut |state, unformed, item| each(self, state, unformed, item))?;
+                alone.sweep(walked, Some(over), &pauses, &mut |state, unformed, item| {
+                    each(self, state, unformed, item)
+                })?;
             }
         }
         found.sort_by_key(|(item, _)| *item);
@@ -423,7 +524,9 @@ impl<'a, 'f> Layers<'a, 'f> {
     ) -> Result<(), StateFailure> {
         let item = self.items[number];
         let (cut, withheld) = match item.kind {
-            Kind::Loop(region, id) => self.iterations(&item, (region, id), start, frame, summaries)?,
+            Kind::Loop(region, id) => {
+                self.iterations(&item, (region, id), start, frame, summaries)?
+            }
             Kind::Pair(first, second) => self.run(&item, (first, second), start, frame)?,
         };
         let cut = match (cut, frame) {
@@ -436,7 +539,12 @@ impl<'a, 'f> Layers<'a, 'f> {
         self.grant(&item, &cut);
         self.granted.push(cut.clone());
         let kept = self.granted.len();
-        let inner = Frame { start, cut: &cut, withheld: &withheld, up: frame };
+        let inner = Frame {
+            start,
+            cut: &cut,
+            withheld: &withheld,
+            up: frame,
+        };
         if frame.is_some() {
             return self.level(Some(&inner), strict, summaries);
         }
@@ -453,7 +561,10 @@ impl<'a, 'f> Layers<'a, 'f> {
         if self.taken(&inner, &resting, None, summaries)?.is_some() {
             self.granted.truncate(kept);
             let crossing = std::mem::take(&mut self.crossing);
-            self.crossing = crossing.into_iter().filter(|item| !self.item_inside(&cut.layer, item)).collect();
+            self.crossing = crossing
+                .into_iter()
+                .filter(|item| !self.item_inside(&cut.layer, item))
+                .collect();
             for inside in self.items.clone() {
                 if self.item_inside(&cut.layer, &inside) {
                     *self.verdict(&inside) = None;
@@ -461,8 +572,9 @@ impl<'a, 'f> Layers<'a, 'f> {
             }
             self.level(Some(&inner), true, summaries)?;
         }
-        let (mut inside, others): (Vec<_>, Vec<_>) =
-            std::mem::take(&mut self.crossing).into_iter().partition(|item| self.item_inside(&cut.layer, item));
+        let (mut inside, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.crossing)
+            .into_iter()
+            .partition(|item| self.item_inside(&cut.layer, item));
         self.crossing = others;
         inside.sort_by_key(|item| item.region().0);
         self.crossings(&inside, start, Some(&inner), summaries)
@@ -470,20 +582,33 @@ impl<'a, 'f> Layers<'a, 'f> {
 
     /// Judges the crossing pairs inside no permitted run or loop, each before
     /// those inside its own statements.
-    fn outermost_crossing(&mut self, summaries: &mut Summaries<'_, '_>) -> Result<(), StateFailure> {
+    fn outermost_crossing(
+        &mut self,
+        summaries: &mut Summaries<'_, '_>,
+    ) -> Result<(), StateFailure> {
         let alone = self.alone;
         let mut items = std::mem::take(&mut self.crossing);
         items.sort_by_key(|item| item.region().0);
         let pauses = items
             .iter()
             .enumerate()
-            .filter_map(|(number, item)| Some(Pause { at: alone.tree.begins(item.region())?, item: number }))
+            .filter_map(|(number, item)| {
+                Some(Pause {
+                    at: alone.tree.begins(item.region())?,
+                    item: number,
+                })
+            })
             .collect::<Vec<_>>();
         if pauses.is_empty() {
             return Ok(());
         }
         let function = alone.fresh()?;
-        let whole = Walked { start: &function, around: &[], cuts: &[], withheld: &[] };
+        let whole = Walked {
+            start: &function,
+            around: &[],
+            cuts: &[],
+            withheld: &[],
+        };
         alone.sweep(whole, None, &pauses, &mut |state, unformed, item| {
             self.outer_crossing(&items, &items[item], (state, unformed), summaries)
         })
@@ -503,13 +628,28 @@ impl<'a, 'f> Layers<'a, 'f> {
         let Some(pair) = item.overlapped() else {
             return Ok(());
         };
-        if *self.verdict(item) != Some(Verdict::Granted) || self.crossed.iter().any(|cut| self.item_inside(&cut.layer, item)) {
+        if *self.verdict(item) != Some(Verdict::Granted)
+            || self
+                .crossed
+                .iter()
+                .any(|cut| self.item_inside(&cut.layer, item))
+        {
             return Ok(());
         }
-        let start = Start { state: copied(state), unformed: unformed.to_vec() };
-        let inside = items.iter().filter(|other| self.item_inside(&pair.layer, other)).copied().collect::<Vec<_>>();
+        let start = Start {
+            state: copied(state),
+            unformed: unformed.to_vec(),
+        };
+        let inside = items
+            .iter()
+            .filter(|other| self.item_inside(&pair.layer, other))
+            .copied()
+            .collect::<Vec<_>>();
         // With no layer inside, it was judged beside all there are.
-        if self.granted.iter().any(|cut| self.cut_inside(&pair.layer, cut))
+        if self
+            .granted
+            .iter()
+            .any(|cut| self.cut_inside(&pair.layer, cut))
             && let Some(rests) = self.cross(std::slice::from_ref(item), &start, None, summaries)?
         {
             *self.verdict(item) = Some(Verdict::Rests(rests));
@@ -517,7 +657,12 @@ impl<'a, 'f> Layers<'a, 'f> {
         }
         self.crossed.push(pair.clone());
         // Its second statement derives the invariants of the loops inside it.
-        let frame = Frame { start: &start, cut: &pair, withheld: &[], up: None };
+        let frame = Frame {
+            start: &start,
+            cut: &pair,
+            withheld: &[],
+            up: None,
+        };
         self.crossings(&inside, &start, Some(&frame), summaries)
     }
 
@@ -534,7 +679,8 @@ impl<'a, 'f> Layers<'a, 'f> {
             return Ok(());
         }
         let Some(rests) = self.cross(items, start, outermost, summaries)? else {
-            self.crossed.extend(items.iter().filter_map(Item::overlapped));
+            self.crossed
+                .extend(items.iter().filter_map(Item::overlapped));
             return Ok(());
         };
         if let [item] = items {
@@ -561,11 +707,17 @@ impl<'a, 'f> Layers<'a, 'f> {
         outermost: Option<&Frame<'_, 'f>>,
         summaries: &mut Summaries<'_, '_>,
     ) -> Result<Option<Resting>, StateFailure> {
-        let own = items.iter().filter_map(Item::overlapped).collect::<Vec<_>>();
+        let own = items
+            .iter()
+            .filter_map(Item::overlapped)
+            .collect::<Vec<_>>();
         let Some(outer) = outermost.map(|outer| outer.cut).or_else(|| own.first()) else {
             return Ok(None);
         };
-        let later = own.iter().map(|pair| Layer::Run(pair.layer.statements()[1..].to_vec())).collect::<Vec<_>>();
+        let later = own
+            .iter()
+            .map(|pair| Layer::Run(pair.layer.statements()[1..].to_vec()))
+            .collect::<Vec<_>>();
         let inside_later = |cut: &Cut| later.iter().any(|later| self.cut_inside(later, cut));
         let mut cuts = self
             .granted
@@ -574,7 +726,11 @@ impl<'a, 'f> Layers<'a, 'f> {
             .filter(|cut| {
                 let shares = own.len() == 1
                     && matches!(cut.layer, Layer::Run(_))
-                    && cut.layer.statements().iter().any(|member| own[0].layer.statements().contains(member));
+                    && cut
+                        .layer
+                        .statements()
+                        .iter()
+                        .any(|member| own[0].layer.statements().contains(member));
                 !shares && (cut.layer == outer.layer || self.cut_inside(&outer.layer, cut))
             })
             .cloned()
@@ -592,21 +748,40 @@ impl<'a, 'f> Layers<'a, 'f> {
         }
         cuts.extend(own.iter().cloned());
         // Each after those around it.
-        cuts.sort_by_key(|cut| (cut.layer.statements()[0].0, matches!(cut.layer, Layer::Loop(_))));
+        cuts.sort_by_key(|cut| {
+            (
+                cut.layer.statements()[0].0,
+                matches!(cut.layer, Layer::Loop(_)),
+            )
+        });
         let resting = cuts
             .iter()
-            .filter(|cut| own.iter().any(|pair| cut.layer == pair.layer || self.cut_inside(&cut.layer, pair)) || inside_later(cut))
+            .filter(|cut| {
+                own.iter()
+                    .any(|pair| cut.layer == pair.layer || self.cut_inside(&cut.layer, pair))
+                    || inside_later(cut)
+            })
             .map(|cut| &cut.layer)
             .collect::<Vec<_>>();
         let all = cuts.iter().collect::<Vec<_>>();
-        let walked = Walked { start, around: &[], cuts: &all, withheld: known };
+        let walked = Walked {
+            start,
+            around: &[],
+            cuts: &all,
+            withheld: known,
+        };
         let (rests, withheld) = self
             .alone
-            .view(walked, outer.layer.statements(), |judged| self.first_separation(judged, &resting, summaries))?;
+            .view(walked, outer.layer.statements(), |judged| {
+                self.first_separation(judged, &resting, summaries)
+            })?;
         if rests.is_some() {
             return Ok(rests);
         }
-        let walked = Walked { withheld: &withheld, ..walked };
+        let walked = Walked {
+            withheld: &withheld,
+            ..walked
+        };
         self.rederived(walked, &outer.layer, &own, &inside_later)
     }
 
@@ -646,7 +821,8 @@ impl<'a, 'f> Layers<'a, 'f> {
         inside_later: &dyn Fn(&Cut) -> bool,
     ) -> Result<Option<Resting>, StateFailure> {
         let alone = self.alone;
-        let judged = |cut: &Cut| inside_later(cut) || own.iter().any(|pair| pair.layer == cut.layer);
+        let judged =
+            |cut: &Cut| inside_later(cut) || own.iter().any(|pair| pair.layer == cut.layer);
         let walks = walked
             .cuts
             .iter()
@@ -654,7 +830,10 @@ impl<'a, 'f> Layers<'a, 'f> {
             .filter(|cut| {
                 cut.layer == *outer
                     || (matches!(cut.layer, Layer::Run(_))
-                        && (judged(cut) || own.iter().any(|pair| self.after_first(&cut.layer, pair.layer.statements()[0], false))))
+                        && (judged(cut)
+                            || own.iter().any(|pair| {
+                                self.after_first(&cut.layer, pair.layer.statements()[0], false)
+                            })))
             })
             .collect::<Vec<_>>();
         let loops = walked
@@ -662,25 +841,35 @@ impl<'a, 'f> Layers<'a, 'f> {
             .iter()
             .filter(|cut| inside_later(cut))
             .filter_map(|cut| match &cut.layer {
-                Layer::Loop(counted) => Some((counted.region, alone.invariants(counted.region, counted.id))),
+                Layer::Loop(counted) => {
+                    Some((counted.region, alone.invariants(counted.region, counted.id)))
+                }
                 Layer::Run(_) => None,
             })
             .filter(|(_, invariants)| !invariants.is_empty())
             .collect::<Vec<_>>();
-        let settled = loops.iter().flat_map(|(_, invariants)| invariants.clone()).collect::<Vec<_>>();
+        let settled = loops
+            .iter()
+            .flat_map(|(_, invariants)| invariants.clone())
+            .collect::<Vec<_>>();
         // The innermost run that takes something away from `region`, or the
         // outermost layer: each is after those around it.
         let from = |region: IrRegionId, counted: bool| {
-            walks.iter().rposition(|cut| self.after_first(&cut.layer, region, counted)).unwrap_or(0)
+            walks
+                .iter()
+                .rposition(|cut| self.after_first(&cut.layer, region, counted))
+                .unwrap_or(0)
         };
         let mut pauses = vec![Vec::new(); walks.len()];
         for (item, cut) in walks.iter().enumerate().skip(1) {
             let region = cut.layer.statements()[0];
-            pauses[from(region, false)].extend(alone.tree.begins(region).map(|at| Pause { at, item }));
+            pauses[from(region, false)]
+                .extend(alone.tree.begins(region).map(|at| Pause { at, item }));
         }
         for (number, (region, _)) in loops.iter().enumerate() {
             let item = walks.len() + number;
-            pauses[from(*region, true)].extend(alone.tree.begins(*region).map(|at| Pause { at, item }));
+            pauses[from(*region, true)]
+                .extend(alone.tree.begins(*region).map(|at| Pause { at, item }));
         }
         let mut starts = vec![None; walks.len()];
         let mut whole = 0;
@@ -689,45 +878,88 @@ impl<'a, 'f> Layers<'a, 'f> {
             let start = match &before {
                 Some(start) => start,
                 None if number == 0 => walked.start,
-                None => return Ok(Some(Resting::Unjudged("the walk did not reach a run around or inside the pair".into()))),
+                None => {
+                    return Ok(Some(Resting::Unjudged(
+                        "the walk did not reach a run around or inside the pair".into(),
+                    )));
+                }
             };
-            let within = |other: &&&Cut| matches!(other.layer, Layer::Loop(_)) && self.cut_inside(&cut.layer, other);
-            let around = walked.cuts.iter().copied().filter(|other| self.cut_inside(&other.layer, cut)).collect::<Vec<_>>();
-            let cuts = std::iter::once(*cut).chain(walked.cuts.iter().filter(within).copied()).collect::<Vec<_>>();
-            let own = Walked { start, around: &around, cuts: &cuts, withheld: walked.withheld };
+            let within = |other: &&&Cut| {
+                matches!(other.layer, Layer::Loop(_)) && self.cut_inside(&cut.layer, other)
+            };
+            let around = walked
+                .cuts
+                .iter()
+                .copied()
+                .filter(|other| self.cut_inside(&other.layer, cut))
+                .collect::<Vec<_>>();
+            let cuts = std::iter::once(*cut)
+                .chain(walked.cuts.iter().filter(within).copied())
+                .collect::<Vec<_>>();
+            let own = Walked {
+                start,
+                around: &around,
+                cuts: &cuts,
+                withheld: walked.withheld,
+            };
             let mut withheld = walked.withheld.to_vec();
             let over = cut.layer.statements();
             if judged(cut) {
-                let (rests, given) = alone.view(own, over, |judged| alone.obligation(judged, &over[1..], &settled))?;
+                let (rests, given) = alone.view(own, over, |judged| {
+                    alone.obligation(judged, &over[1..], &settled)
+                })?;
                 if rests.is_some() {
                     return Ok(rests);
                 }
                 withheld = given;
             }
             let mut rests = None;
-            alone.sweep(Walked { withheld: &withheld, ..own }, Some(over), &pauses[number], &mut |state, unformed, item| {
-                if rests.is_some() {
-                    return Ok(());
-                }
-                let start = Start { state: copied(state), unformed: unformed.to_vec() };
-                if item < walks.len() {
-                    starts[item] = Some(start);
-                    return Ok(());
-                }
-                whole += 1;
-                let region = loops[item - walks.len()].0;
-                let around =
-                    walked.cuts.iter().copied().filter(|cut| self.inside(&cut.layer, region, true)).collect::<Vec<_>>();
-                let own = Walked { start: &start, around: &around, cuts: &[], withheld: &withheld };
-                (rests, _) = alone.view(own, &[region], |judged| alone.obligation(judged, &[region], &[]))?;
-                Ok(())
-            })?;
+            alone.sweep(
+                Walked {
+                    withheld: &withheld,
+                    ..own
+                },
+                Some(over),
+                &pauses[number],
+                &mut |state, unformed, item| {
+                    if rests.is_some() {
+                        return Ok(());
+                    }
+                    let start = Start {
+                        state: copied(state),
+                        unformed: unformed.to_vec(),
+                    };
+                    if item < walks.len() {
+                        starts[item] = Some(start);
+                        return Ok(());
+                    }
+                    whole += 1;
+                    let region = loops[item - walks.len()].0;
+                    let around = walked
+                        .cuts
+                        .iter()
+                        .copied()
+                        .filter(|cut| self.inside(&cut.layer, region, true))
+                        .collect::<Vec<_>>();
+                    let own = Walked {
+                        start: &start,
+                        around: &around,
+                        cuts: &[],
+                        withheld: &withheld,
+                    };
+                    (rests, _) = alone.view(own, &[region], |judged| {
+                        alone.obligation(judged, &[region], &[])
+                    })?;
+                    Ok(())
+                },
+            )?;
             if rests.is_some() {
                 return Ok(rests);
             }
         }
         let missed = whole < loops.len();
-        Ok(missed.then(|| Resting::Unjudged("the walk did not reach a loop inside the pair".into())))
+        Ok(missed
+            .then(|| Resting::Unjudged("the walk did not reach a loop inside the pair".into())))
     }
 
     /// Whether `region` is inside a member of the run `layer` after the first;
@@ -774,7 +1006,11 @@ impl<'a, 'f> Layers<'a, 'f> {
         if !self.takes(&cut) {
             return Ok(Some(cut));
         }
-        let around = frame.cuts().into_iter().map(|cut| &cut.layer).collect::<Vec<_>>();
+        let around = frame
+            .cuts()
+            .into_iter()
+            .map(|cut| &cut.layer)
+            .collect::<Vec<_>>();
         let Some(mut resting) = self.taken(frame, &around, Some(&cut), summaries)? else {
             return Ok(Some(cut));
         };
@@ -782,7 +1018,10 @@ impl<'a, 'f> Layers<'a, 'f> {
         if let Layer::Run(members) = &cut.layer {
             let mut length = 2;
             while length < members.len() {
-                let part = Cut { layer: Layer::Run(members[..length].to_vec()), kept_after: Vec::new() };
+                let part = Cut {
+                    layer: Layer::Run(members[..length].to_vec()),
+                    kept_after: Vec::new(),
+                };
                 if let Some(refused) = self.taken(frame, &around, Some(&part), summaries)? {
                     resting = refused;
                     break;
@@ -816,10 +1055,20 @@ impl<'a, 'f> Layers<'a, 'f> {
             .granted
             .iter()
             .filter(|cut| self.cut_inside(&outermost.cut.layer, cut));
-        let cuts = std::iter::once(outermost.cut).chain(inner).chain(candidate).collect::<Vec<_>>();
-        let walked = Walked { start: outermost.start, around: &[], cuts: &cuts, withheld: frame.withheld };
+        let cuts = std::iter::once(outermost.cut)
+            .chain(inner)
+            .chain(candidate)
+            .collect::<Vec<_>>();
+        let walked = Walked {
+            start: outermost.start,
+            around: &[],
+            cuts: &cuts,
+            withheld: frame.withheld,
+        };
         let over = outermost.cut.layer.statements();
-        let (resting, _) = self.alone.view(walked, over, |judged| self.first_separation(judged, resting, summaries))?;
+        let (resting, _) = self.alone.view(walked, over, |judged| {
+            self.first_separation(judged, resting, summaries)
+        })?;
         Ok(resting)
     }
 
@@ -834,20 +1083,28 @@ impl<'a, 'f> Layers<'a, 'f> {
         let tree = self.alone.tree;
         match layer {
             Layer::Loop(counted) if counted.certified => {
-                let verdict = apart::judge(self.alone.read, tree, (counted.region, counted.id), judged);
+                let verdict =
+                    apart::judge(self.alone.read, tree, (counted.region, counted.id), judged);
                 Ok(self.uncertified(counted.region, verdict))
             }
             Layer::Loop(counted) => {
-                let verdict = judge::iterations(tree, judged.state, counted.region, summaries, Decide::Standard)?;
+                let verdict = judge::iterations(tree, judged.state, counted.region, summaries)?;
                 Ok(match verdict {
-                    Some((Verdict::NotGranted(overlapping), _)) => Some(self.overlaps(counted.region, Some(overlapping))),
+                    Some(Verdict::NotGranted(overlapping)) => {
+                        Some(self.overlaps(counted.region, Some(overlapping)))
+                    }
                     _ => None,
                 })
             }
             Layer::Run(members) => {
                 for (position, second) in members.iter().enumerate() {
                     for first in &members[..position] {
-                        let verdict = judge::statements(tree, judged.state, (*first, *second), Facts::AtEach)?;
+                        let verdict = judge::statements(
+                            tree,
+                            judged.state,
+                            (*first, *second),
+                            Facts::AtEach,
+                        )?;
                         if let Verdict::NotGranted(overlapping) = verdict {
                             return Ok(Some(self.overlaps(*second, Some(overlapping))));
                         }
@@ -859,7 +1116,9 @@ impl<'a, 'f> Layers<'a, 'f> {
     }
 
     fn overlaps(&self, of: IrRegionId, overlapping: Option<Overlapping>) -> Resting {
-        let of = self.alone.tree.node(of).unwrap_or(NodePath { components: Vec::new() });
+        let of = self.alone.tree.node(of).unwrap_or(NodePath {
+            components: Vec::new(),
+        });
         Resting::Separation { of, overlapping }
     }
 
@@ -893,19 +1152,29 @@ impl<'a, 'f> Layers<'a, 'f> {
             .into_iter()
             .filter(|(region, id)| {
                 self.certificate(*id)
-                    && statements
-                        .iter()
-                        .any(|statement| region == statement || alone.tree.within(*region, *statement))
+                    && statements.iter().any(|statement| {
+                        region == statement || alone.tree.within(*region, *statement)
+                    })
             })
             .map(|counted| (counted, self.loop_cut(counted, true, withheld)))
             .collect::<Vec<_>>();
         let judge = |certificates: &[(CountedLoop, Cut)]| {
-            let cuts = std::iter::once(cut).chain(certificates.iter().map(|(_, own)| own)).collect::<Vec<_>>();
+            let cuts = std::iter::once(cut)
+                .chain(certificates.iter().map(|(_, own)| own))
+                .collect::<Vec<_>>();
             let around = frame.map_or_else(Vec::new, Frame::cuts);
-            let walked = Walked { start, around: &around, cuts: &cuts, withheld };
+            let walked = Walked {
+                start,
+                around: &around,
+                cuts: &cuts,
+                withheld,
+            };
             let (resting, _) = alone.view(walked, cut.layer.statements(), |judged| {
                 Ok(certificates.iter().find_map(|(counted, _)| {
-                    self.uncertified(counted.0, apart::judge(alone.read, alone.tree, *counted, judged))
+                    self.uncertified(
+                        counted.0,
+                        apart::judge(alone.read, alone.tree, *counted, judged),
+                    )
                 }))
             })?;
             Ok::<_, StateFailure>(resting)
@@ -928,7 +1197,14 @@ impl<'a, 'f> Layers<'a, 'f> {
     fn loop_cut(&self, (region, id): CountedLoop, certified: bool, withheld: &[NodePath]) -> Cut {
         let mut kept_after = self.alone.invariants(region, id);
         kept_after.retain(|site| !withheld.contains(site));
-        Cut { layer: Layer::Loop(Loop { id, region, certified }), kept_after }
+        Cut {
+            layer: Layer::Loop(Loop {
+                id,
+                region,
+                certified,
+            }),
+            kept_after,
+        }
     }
 
     /// Judges two iterations of a loop [PAR-2]: its cut and the invariants
@@ -943,7 +1219,11 @@ impl<'a, 'f> Layers<'a, 'f> {
     ) -> Result<(Option<Cut>, Vec<NodePath>), StateFailure> {
         let alone = self.alone;
         let tree = alone.tree;
-        let mut cut = self.loop_cut((region, id), true, frame.map_or(&[], |frame| frame.withheld));
+        let mut cut = self.loop_cut(
+            (region, id),
+            true,
+            frame.map_or(&[], |frame| frame.withheld),
+        );
         // The obligations of a loop with no invariant of its own were judged
         // with those of the members around it.
         let owes = !alone.invariants(region, id).is_empty();
@@ -955,18 +1235,23 @@ impl<'a, 'f> Layers<'a, 'f> {
             withheld: frame.map_or(&[], |frame| frame.withheld),
         };
         let ((verdict, certified), withheld) = alone.view(walked, &[region], |judged| {
-            let certificate = holds.then(|| apart::judge(alone.read, tree, (region, id), judged)).flatten();
+            let certificate = holds
+                .then(|| apart::judge(alone.read, tree, (region, id), judged))
+                .flatten();
             let certified = certificate == Some(Apart::Holds);
             let verdict = if certified {
                 Verdict::Granted
             } else {
-                judge::iterations(tree, judged.state, region, summaries, Decide::Standard)?.map_or(Verdict::Granted, |(verdict, _)| verdict)
+                judge::iterations(tree, judged.state, region, summaries)?
+                    .unwrap_or(Verdict::Granted)
             };
             let verdict = match verdict {
-                Verdict::Granted if owes => match alone.obligation(judged, tree.body(region), &[])? {
-                    Some(resting) => Verdict::Rests(resting),
-                    None => Verdict::Granted,
-                },
+                Verdict::Granted if owes => {
+                    match alone.obligation(judged, tree.body(region), &[])? {
+                        Some(resting) => Verdict::Rests(resting),
+                        None => Verdict::Granted,
+                    }
+                }
                 // Its certificate held with what the members around it take
                 // away.
                 Verdict::NotGranted(overlapping) if holds => Verdict::Rests(
@@ -1014,7 +1299,8 @@ impl<'a, 'f> Layers<'a, 'f> {
         while !last && let Some(next) = tree.next(statements[statements.len() - 1]) {
             let pair = (statements[statements.len() - 1], next);
             let joins = self.items.iter().any(|item| {
-                matches!(item.kind, Kind::Pair(first, second) if (first, second) == pair) && self.undecided(item)
+                matches!(item.kind, Kind::Pair(first, second) if (first, second) == pair)
+                    && self.undecided(item)
             });
             if !joins {
                 break;
@@ -1043,8 +1329,13 @@ impl<'a, 'f> Layers<'a, 'f> {
                 verdict = Verdict::Rests(resting);
             }
             if verdict == Verdict::Granted {
-                let cut = Cut { layer: Layer::Run(statements[..=position].to_vec()), kept_after: Vec::new() };
-                if let Some(resting) = self.inner_certificates((start, frame), &cut, &[member], judged.withheld)? {
+                let cut = Cut {
+                    layer: Layer::Run(statements[..=position].to_vec()),
+                    kept_after: Vec::new(),
+                };
+                if let Some(resting) =
+                    self.inner_certificates((start, frame), &cut, &[member], judged.withheld)?
+                {
                     verdict = Verdict::Rests(resting);
                 }
             }
@@ -1064,6 +1355,12 @@ impl<'a, 'f> Layers<'a, 'f> {
             return Ok((None, withheld));
         }
         statements.truncate(accepted);
-        Ok((Some(Cut { layer: Layer::Run(statements), kept_after: Vec::new() }), withheld))
+        Ok((
+            Some(Cut {
+                layer: Layer::Run(statements),
+                kept_after: Vec::new(),
+            }),
+            withheld,
+        ))
     }
 }

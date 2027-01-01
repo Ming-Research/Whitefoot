@@ -2,9 +2,10 @@ module
 
 public import Whitefoot.StateProof.PlacesSeen
 public import Whitefoot.StateProof.Fits
-public import Whitefoot.DescribeProof.SavedPlaces.Slice
 public import Whitefoot.DescribeProof.SavedPlaces.Captures
 public import Whitefoot.DescribeProof.HeldReferences.Settle
+public import Whitefoot.DescribeProof.SavedPlaces.SlotsPresent
+public import Whitefoot.StateProof.Header.KeptPlaces
 
 /-!
 # Reading a slot below a saved place [REF-4]

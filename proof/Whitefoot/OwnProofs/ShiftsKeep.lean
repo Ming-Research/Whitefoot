@@ -184,7 +184,7 @@ theorem landed (reach : R.Reached m) (carries : R.Carries m (.strand s) m') (goe
   · have older := (SeqRun.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m') rfl rfl _ f rest
       fun g hg => (capturesKept_step m m' s carries t t o o' g g reach.2.2.1 goes found
         (mem g (List.mem_cons_of_mem _ hg)) found' rfl).2.2 f rest _ rest before hg after hg).mp older
-    have older := (suspendedAgree_point point point' _ rest).mpr older
+    have older := (suspendedAgree_point (R := R) (m := m') (f := f) (n := pt) (Strands.fst_eq point' point) _ rest).mpr older
     exact suspended_move (rootTy_head node _) rest _
       { f with point := pt } { f with point := pt, origin } rfl rfl rfl older
 

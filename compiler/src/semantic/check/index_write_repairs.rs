@@ -282,10 +282,9 @@ impl Checker<'_, '_> {
 
     fn motion_parameter_type(&self, mode: CheckedMode, ty: CheckedType) -> Result<bool, CheckStop> {
         Ok(match (mode, ty) {
-            (
-                CheckedMode::Own,
-                CheckedType::Integer(_) | CheckedType::Bool | CheckedType::Unit,
-            ) => true,
+            (CheckedMode::Own, CheckedType::Integer(_) | CheckedType::Bool | CheckedType::Unit) => {
+                true
+            }
             (
                 CheckedMode::Reference,
                 CheckedType::Array {

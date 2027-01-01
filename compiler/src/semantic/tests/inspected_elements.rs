@@ -377,10 +377,7 @@ fn a_match_through_a_reference_reads_every_kind_of_subscripted_element_in_place(
         .map(|(kind, verdict)| format!("{kind}: {verdict}"))
         .collect::<Vec<_>>()
         .join("\n");
-    assert_eq!(
-        refused, 0,
-        "each kind is matched in place:\n{listed}"
-    );
+    assert_eq!(refused, 0, "each kind is matched in place:\n{listed}");
 }
 
 /// The three positions other than a match that inspect a referent, each with
@@ -525,7 +522,9 @@ fn assert_each_misuse_cites_its_rule(misuses: &[Misuse]) {
         if !verdict.starts_with(&format!("{rule} at ")) || !verdict.contains(cited) {
             wrong += 1;
         }
-        listed.push(format!("{what} (expected {rule} with `{cited}`): {verdict}"));
+        listed.push(format!(
+            "{what} (expected {rule} with `{cited}`): {verdict}"
+        ));
     }
     assert_eq!(
         wrong,

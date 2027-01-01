@@ -358,6 +358,8 @@ structure LibraryRun (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
   began : ∃ (received : start.Formed) (made : Machine SourcePt) (earlier : List (Machine SourcePt)),
     before = made :: earlier ∧ DescribeProof.Began (R.started src start received) made m₀ s₀ f₀
   run : SuppliedRuns src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written
+  formed : sig.formed = true
+  plain : ∀ p ∈ sig.params, referentBinding p.1 = none ∧ declaredInBody p.1 = false
   bound : DescribeProof.EntryRows.Bound m₀ store f₀.act args
   /-- A reference parameter holds a reference, and so does the binding that keeps
   what it was passed. -/
@@ -415,7 +417,7 @@ theorem libraryEntered : RowsPassArguments → EntryArgumentsApart → BeforeRea
   have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
     before (so'.before _ (List.suffix_refl _)) caller k st0 passed.ready passed.found st1 acts info inputs
     passed.state passed.owed passed.traced store events c g.point args passed.ran passed.enters a1 values passed.taken
-  obtain ⟨_, _, strand, sig, ty, written, _, _, _, _, _, runs⟩ := supplied_entry h free so'.execution
+  obtain ⟨_, _, strand, sig, ty, written, _, _, _, signed, _, runs⟩ := supplied_entry h free so'.execution
     (references covered formed ways R w permits src env entryStart received h free made earlier before)
     (apart passes covered formed typed others rows ways references R w permits src env entryStart received h free
       next (made :: earlier) so') bound passed gives ready began.fresh
@@ -423,7 +425,7 @@ theorem libraryEntered : RowsPassArguments → EntryArgumentsApart → BeforeRea
   obtain rfl := Option.some.inj (markedg.symm.trans runs.first)
   have entered := runs.later since run same.symm marked
   refine ⟨next, made :: earlier, t, strand, g, _, sig, ty, written, store, args, sub,
-    ⟨received, made, earlier, rfl, began⟩, entered, bound,
+    ⟨received, made, earlier, rfl, began⟩, entered, signed.entered.formed, signed.plain, bound,
     fun x xty param => ?_, fun n later since upTo => ?_⟩
   · rcases passed.binds h.accepts h.reads
         (Others.ready_plain (h.runsAt free (newest_reached before.execution)) passed.ready) with

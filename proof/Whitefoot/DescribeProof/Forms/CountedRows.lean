@@ -189,6 +189,7 @@ theorem Here.counter_counts (h : Here R src m prior s f strand fn s0 st0 inputs)
 
 /-- **The first row of a counted loop goes on by its edge.** -/
 theorem Here.loop_opens (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (ordinary : (R.code src).preparationNames f.point = none)
     (premises : DescribePremises w permits src env entryStart received)
     (expressions : ExpressionsTake R src env entryStart m prior) (writes : WritesTake R src env entryStart m prior)
     (source : Code.rowAt (R.code src) f.point f.act =
@@ -199,7 +200,7 @@ theorem Here.loop_opens (h : Here R src m prior s f strand fn s0 st0 inputs)
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   obtain ⟨pi, is, read⟩ := h.loop_read kind
-  have row := h.atRow premises.static expressions writes read
+  have row := h.atRow ordinary premises.static expressions writes read
   have begun := h.begun premises.validity source read
   obtain ⟨fb, lo, hi, x, found, two, one⟩ := counted_shape (stmt_derived premises.reads h.mem h.stands) kind
   have here := (h.listed premises.accepts premises.reads).2.2
@@ -210,7 +211,7 @@ theorem Here.loop_opens (h : Here R src m prior s f strand fn s0 st0 inputs)
     exact ⟨counted_typed premises.reads h.mem here h.stands kind found mem,
       counted_operand premises.reads h.mem here h.stands kind found mem⟩
   rw [point] at row begun
-  have takes := for_takes row (by rw [is]; exact kind) h.stands is.symm (by rw [is]; exact found) two
+  have takes := for_takes row first (by rw [is]; exact kind) h.stands is.symm (by rw [is]; exact found) two
     (by rw [is]; exact one) (fun a mem => (each a mem).1) (fun a mem => by
       show ((R.stateParams src).exprTy fn f.point.pos (atomExpr a)).isSome = true
       rw [(each a mem).2]
@@ -239,7 +240,7 @@ theorem Here.loop_updates (h : Here R src m prior s f strand fn s0 st0 inputs)
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   obtain ⟨pi, is, read⟩ := h.loop_read kind
-  have row := h.atRow premises.static expressions writes read
+  have row := h.atRow (h.after_start (by omega)) premises.static expressions writes read
   have begun := h.begun premises.validity source read
   have accepts := premises.accepts
   have reads := premises.reads

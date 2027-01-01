@@ -19,10 +19,11 @@ pub(crate) mod number;
 pub(crate) mod validate;
 
 pub(crate) use analysis::{
-    IrAnalysisArgument, IrAnalysisCall, IrAtomicGroup, IrAtomicStep, IrAtomicUnit, IrAnalysisInstruction, IrAnalysisTables, IrCheckedType,
-    IrIndexedRun, IrNewContent, IrNodeId, IrOrigin, IrParameterOf, IrParameterRole, IrPhase, IrPhases, IrPlace,
-    IrPlaceId, IrProbeNeedle, IrProof, IrReference, IrRegion, IrRegionId, IrRegionKind, IrRoot, IrRootId,
-    IrRootKey, IrStep, IrTableTake,
+    IrAnalysisArgument, IrAnalysisCall, IrAnalysisInstruction, IrAnalysisTables, IrAtomicGroup,
+    IrAtomicStep, IrAtomicUnit, IrCheckedType, IrIndexedRun, IrNewContent, IrNodeId, IrOrigin,
+    IrParameterOf, IrParameterRole, IrPhase, IrPhases, IrPlace, IrPlaceId, IrProbeNeedle, IrProof,
+    IrReference, IrRegion, IrRegionId, IrRegionKind, IrRoot, IrRootId, IrRootKey, IrStep,
+    IrTableTake,
 };
 pub(crate) use validate::IrViolation;
 
@@ -481,7 +482,9 @@ impl IrRecord {
 /// What an [`IrRecord`] holds, which fixes its size.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum IrRecordKind {
-    AtomicGroup { count: u32 },
+    AtomicGroup {
+        count: u32,
+    },
     TableEntry,
     TableHold,
     Watch,
@@ -518,6 +521,8 @@ pub struct IrNominal {
     pub(crate) link_name: String,
     /// The type's module-qualified spelling, when it has one.
     pub(crate) stable: Option<String>,
+    /// The spelling a target layout diagnostic shows; never a link identity.
+    pub(crate) display: Option<crate::semantic::type_display::TypeDisplay>,
     pub(crate) id: IrNominalId,
     pub(crate) kind: IrNominalKind,
     /// Word count from the composition-wide dispatch layout plan.
@@ -697,7 +702,10 @@ pub enum IrGlobalValue {
     Struct(Vec<IrGlobalValue>),
     /// One enum-typed constant [CONST-2]: the tag of its variant and that
     /// variant's complete payload in declared order.
-    Enum { tag: u32, fields: Vec<IrGlobalValue> },
+    Enum {
+        tag: u32,
+        fields: Vec<IrGlobalValue>,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1398,17 +1406,12 @@ pub enum IrOperation {
         object: IrValueId,
         wrote: bool,
     },
-    /// Fills target `index` of a type group's record: its object, its
-    /// table hold when it is a map, and whether the statement's block or
-    /// guard may write that object or map, so that the group's release gives
-    /// it up as written, waking its guards, only then [SHARE-3]. Defines
-    /// `Unit`.
+    /// Places a cancellation view in the group. Index zero also resets
+    /// the acquisition cursor for this attempt.
     AtomicGroupTarget {
         record: IrRecord,
         index: u32,
         object: IrValueId,
-        hold: Option<IrRecord>,
-        wrote: bool,
     },
     /// [SHARE-2, SHARE-3] takes every target of a type group, as
     /// `SharedTake` does, for a statement already holding an earlier group.
@@ -1425,7 +1428,6 @@ pub enum IrOperation {
     },
     AtomicGroupRelease {
         record: IrRecord,
-        nominal: Option<IrNominalId>,
     },
     TableHoldRead {
         record: IrRecord,
@@ -2471,8 +2473,10 @@ impl IrFunction {
                     },
                     Some(node),
                 ) = (instruction, source)
-                    && let (Some(block), Some(path)) =
-                        (IrBlockId::from_index(index), self.analysis.nodes.get(node.index()))
+                    && let (Some(block), Some(path)) = (
+                        IrBlockId::from_index(index),
+                        self.analysis.nodes.get(node.index()),
+                    )
                 {
                     calls.push((block, *result, path));
                 }

@@ -38,7 +38,7 @@ private theorem valid_after_handle {σ : StateSetting} {act : ActId}
     · exact quiet e h
     · rw [List.mem_singleton.mp h]
       rfl
-  exact (validAs_reads (acc := []) reads).mp (left.2 valid)
+  exact (validAs_reads (acc := []) reads).mp (left.2.1 valid)
 
 set_option maxHeartbeats 1000000 in
 /-- The acts that read the handles still to come are taken one handle after

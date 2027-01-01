@@ -109,8 +109,8 @@ def readSimple (w : Where) (n : Tree) : Got (Option StmtKind) :=
 
 /-! ## Proofs -/
 
-/-- Entry formers in body subtrees whose expressions and relations are not
-checked by the record reader. The `pbase` ends before any suffix of its place. -/
+/-- The entry formers a tree writes. The `pbase` ends before any suffix of its
+place. -/
 def entrySites (f : Modules.FileId) : Nat → Tree → List Modules.Site
   | 0, _ => []
   | fuel + 1, n =>
@@ -122,20 +122,38 @@ def entryReports (w : Where) (n : Tree) : Met :=
 
 /-- The paths a proof form writes. The proof itself is read from the parse
 tree by the judgments of chapters 8 and 10, and the record keeps the uses its
-names make [MOD-5]: an invariant's and those of its certificate's steps. -/
+names make [MOD-5]: an invariant's and those of its certificate's steps. None
+of these forms is a postcondition, so an entry former in one is reported
+[REL-5 condition 2, MSR-3]. -/
 def readProof (w : Where) (n : Tree) : Met :=
-  if n.prod == "apart_clause" then readUses { w with role := .certificateStep } n ++ entryReports w n
+  (if n.prod == "apart_clause" then readUses { w with role := .certificateStep } n
   else if n.prod == "proof_use" then readUses { w with role := .certificateStep } n
   else if n.prod == "invariant_stmt" then
     Met.join (n.kids.map fun k =>
       readUses { w with role := if k.prod == "proof_use" then .certificateStep else .invariant } k)
-  else readUses { w with role := .invariant } n
+  else readUses { w with role := .invariant } n) ++ entryReports w n
 
 /-- The proof forms a loop's header writes. -/
 def headerProofs (w : Where) (n : Tree) : Met :=
   Met.join ((n.kids.filter fun k => ["header_invariant", "apart_clause"].contains k.prod).map (readProof w))
 
 /-! ## Statements with blocks -/
+
+/-- Each identifier directly under atomic_stmt belongs to a handle.
+The optional guard is an expression node, separate from the places. -/
+def atomicHeader (w : Where) (n : Tree) (k : Nat) : Got (Option StmtKind) :=
+  let names := (leaves n).filter (satisfies · .ident)
+  let ps := children n "place"
+  let hs := (names.zip ps).map fun (x, p) =>
+    ({ name := x.text, site := tokSpan w.file x, source := (readPlace w p).1 } : Modules.HandleW)
+  (some (.atomicS hs k), Met.join (ps.map fun p => (readPlace w p).2))
+
+def withGuard (w : Where) (n : Tree) (scope : List Nat) (inside : Block) : Block :=
+  match child? n "expr" with
+  | none => inside
+  | some g =>
+    let e := readExpr w g
+    inside.after (e.1.map .guardS) scope g w e.2
 
 /-- The statements a conditional writes before its `else` and after it. -/
 def branches (n : Tree) : List Tree × List Tree :=
@@ -181,8 +199,7 @@ def blockAt : Nat → Where → List Nat → Nat → List Tree → Block
       let r := stmtAt fuel w scope b.next n
       { stmts := b.stmts ++ r.stmts, next := r.next, met := b.met ++ r.met }
 
-/-- A `stmt`. An `invariant` statement leaves none in the record. An `atomic`
-statement is reported whole, with any entry former inside it. -/
+/-- A `stmt`. An `invariant` statement leaves none in the record. -/
 def stmtAt : Nat → Where → List Nat → Nat → Tree → Block
   | 0, w, _, k, n => .unread w n k
   | fuel + 1, w, scope, k, s =>
@@ -199,7 +216,9 @@ def stmtAt : Nat → Where → List Nat → Nat → Tree → Block
           (bounds.2 ++ headerProofs w n)
       else if n.prod == "invariant_stmt" then { next := k, met := readProof w n }
       else if n.prod == "atomic_stmt" then
-        { next := k, met := { unread := [{ site := nodeSpan w.file n, form := .atomicStmt }] } ++ entryReports w n }
+        let a := atomicHeader w n k
+        let inner := scope ++ [k]
+        (withGuard w n inner (blockAt fuel w inner (k + 1) (children n "stmt"))).after a.1 scope n w a.2
       else
         match childOf n ["value_if", "value_match"], leaf? n .ident with
         | some v, some x =>

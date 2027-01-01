@@ -1,0 +1,40 @@
+# Each entry is archive-order:path:platform:role. Rows are in CLI link order.
+# The measurement archive retains its established object order.
+# A staged file is available to quoted includes but has no object of its own.
+RUNTIME_UNITS :=
+RUNTIME_UNITS += 09:wf_floor.c:posix:compile
+RUNTIME_UNITS += 09:wf_floor_windows.c:windows:compile
+RUNTIME_UNITS += 10:windows_runtime.c:windows:compile
+RUNTIME_UNITS += 01:ordinary_values.c:all:compile
+RUNTIME_UNITS += 30:ordinary_values.ll:all:compile
+RUNTIME_UNITS += 31:heap.c:all:heap
+RUNTIME_UNITS += 03:sched/core.c:all:compile
+RUNTIME_UNITS += 10:sched/prim_host.c:posix:compile
+RUNTIME_UNITS += 11:sched/prim_windows.c:windows:compile
+RUNTIME_UNITS += 04:sched/entry.c:all:compile
+RUNTIME_UNITS += 05:completion/runtime.c:all:compile
+RUNTIME_UNITS += 11:completion/wait_host.c:posix:compile
+RUNTIME_UNITS += 12:completion/wait_windows.c:windows:compile
+RUNTIME_UNITS += 06:completion/file_adapter.c:all:compile
+RUNTIME_UNITS += 12:completion/file_posix.c:posix:compile
+RUNTIME_UNITS += 13:completion/file_windows.c:windows:compile
+RUNTIME_UNITS += 07:completion/bridge.c:all:compile
+RUNTIME_UNITS += 08:completion/stop_signals.c:all:compile
+RUNTIME_UNITS += 13:completion/linux_io_uring.c:posix:compile
+RUNTIME_UNITS += 14:completion/windows_iocp.c:windows:compile
+RUNTIME_UNITS += 02:keyed_table.c:all:compile
+RUNTIME_UNITS += 90:concurrent_map.c:all:stage
+RUNTIME_UNITS += 90:concurrent_map.h:all:stage
+RUNTIME_UNITS += 90:concurrent_map_layout.h:all:stage
+RUNTIME_UNITS += 90:ordinary_values.h:all:stage
+RUNTIME_UNITS += 90:windows_runtime.h:all:stage
+RUNTIME_UNITS += 90:sched/core.h:all:stage
+RUNTIME_UNITS += 90:sched/prim.h:all:stage
+RUNTIME_UNITS += 90:sched/entry.h:all:stage
+RUNTIME_UNITS += 90:completion/contract.h:all:stage
+RUNTIME_UNITS += 90:completion/file_adapter.h:all:stage
+RUNTIME_UNITS += 90:completion/bridge.h:all:stage
+RUNTIME_UNITS += 90:completion/file_posix.h:all:stage
+RUNTIME_UNITS += 90:completion/socket_address.h:all:stage
+RUNTIME_UNITS += 90:completion/linux_io_uring.h:all:stage
+RUNTIME_UNITS += 90:completion/windows_iocp.h:all:stage

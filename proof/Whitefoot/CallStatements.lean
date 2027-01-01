@@ -135,6 +135,14 @@ def RowRangesApartHoldsAt {T K C P : Type} [DecidableEq T] [TypeSys T] [Contract
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     RowRangesApartOn f.boundary (r.states fn i) (r.val m fr) m.store fr.readAct
 
+/-- The captured index and range bounds beside a growing window, at the
+running frame where its row is read. -/
+def RowWindowsApartHoldsAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+    [PointReading P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    RowWindowsApartOn f.boundary (r.states fn i) (r.val m fr) m.store fr.readAct
+
 /-- The entries of a function's row at one parameter that EFF-5 compares are
 apart at every running frame of machine `m` (`OwnEntriesApart`).
 `CallProof.ownEntriesApart` proves it from the premises of `RowApartSound`. -/

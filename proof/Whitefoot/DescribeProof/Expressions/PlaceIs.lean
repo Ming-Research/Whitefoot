@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Expressions.PlaceWalks
 public import Whitefoot.DescribeProof.Expressions.ReadsFound
 public import Whitefoot.DescribeProof.Expressions.ThroughFound
 public import Whitefoot.OwnProofs.RowLastBinding
+public import Whitefoot.StateProof.JudgedViews
 
 /-!
 # The place a walk finds is the one its acts name (part L8, #2200)

@@ -38,7 +38,11 @@ fn minus(left: &Sum<&'static str>, right: &Sum<&'static str>) -> Sum<&'static st
     sum
 }
 
-fn formed(left: &Sum<&'static str>, written: Written, right: &Sum<&'static str>) -> Relation<&'static str> {
+fn formed(
+    left: &Sum<&'static str>,
+    written: Written,
+    right: &Sum<&'static str>,
+) -> Relation<&'static str> {
     compare(left, written, right)
 }
 
@@ -54,14 +58,25 @@ fn atom<'relation>(
 #[test]
 fn relations_equal_after_merging_dividing_and_moving_sides_are_one_atom() {
     // x + x - 2y > 3, 2x - 2y >= 4 and x - y >= 2 are y - x + 2 <= 0.
-    let first = formed(&minus(&plus(&x(), &x()), &times(2, &y())), Written::Greater, &constant(3));
-    let second = formed(&minus(&times(2, &x()), &times(2, &y())), Written::GreaterEqual, &constant(4));
+    let first = formed(
+        &minus(&plus(&x(), &x()), &times(2, &y())),
+        Written::Greater,
+        &constant(3),
+    );
+    let second = formed(
+        &minus(&times(2, &x()), &times(2, &y())),
+        Written::GreaterEqual,
+        &constant(4),
+    );
     let third = formed(&minus(&x(), &y()), Written::GreaterEqual, &constant(2));
     assert_eq!(first, second);
     assert_eq!(second, third);
     let atom = atom(&third);
     assert_eq!(atom.terms(), &[("x", Num::from(-1_i128)), ("y", Num::ONE)]);
-    assert_eq!((atom.constant(), atom.op()), (&Num::from(2_i128), CompareOp::Le));
+    assert_eq!(
+        (atom.constant(), atom.op()),
+        (&Num::from(2_i128), CompareOp::Le)
+    );
 }
 
 #[test]
@@ -88,18 +103,42 @@ fn dividing_a_bound_rounds_toward_the_stronger_integer_bound() {
 
 #[test]
 fn an_equality_and_a_disequality_have_one_orientation() {
-    assert_eq!(formed(&x(), Written::Equal, &y()), formed(&y(), Written::Equal, &x()));
-    assert_eq!(formed(&x(), Written::NotEqual, &y()), formed(&y(), Written::NotEqual, &x()));
-    assert_eq!(atom(&formed(&y(), Written::Equal, &x())).terms(), &[("x", Num::ONE), ("y", Num::from(-1_i128))]);
-    assert_ne!(formed(&x(), Written::Equal, &y()), formed(&x(), Written::NotEqual, &y()));
+    assert_eq!(
+        formed(&x(), Written::Equal, &y()),
+        formed(&y(), Written::Equal, &x())
+    );
+    assert_eq!(
+        formed(&x(), Written::NotEqual, &y()),
+        formed(&y(), Written::NotEqual, &x())
+    );
+    assert_eq!(
+        atom(&formed(&y(), Written::Equal, &x())).terms(),
+        &[("x", Num::ONE), ("y", Num::from(-1_i128))]
+    );
+    assert_ne!(
+        formed(&x(), Written::Equal, &y()),
+        formed(&x(), Written::NotEqual, &y())
+    );
 }
 
 #[test]
 fn a_comparison_without_terms_or_with_an_indivisible_constant_is_decided() {
-    assert_eq!(formed(&times(2, &x()), Written::Equal, &constant(3)), Relation::False);
-    assert_eq!(formed(&times(2, &x()), Written::NotEqual, &constant(3)), Relation::True);
-    assert_eq!(formed(&minus(&x(), &x()), Written::LessEqual, &constant(3)), Relation::True);
-    assert_eq!(formed(&constant(4), Written::Less, &constant(4)), Relation::False);
+    assert_eq!(
+        formed(&times(2, &x()), Written::Equal, &constant(3)),
+        Relation::False
+    );
+    assert_eq!(
+        formed(&times(2, &x()), Written::NotEqual, &constant(3)),
+        Relation::True
+    );
+    assert_eq!(
+        formed(&minus(&x(), &x()), Written::LessEqual, &constant(3)),
+        Relation::True
+    );
+    assert_eq!(
+        formed(&constant(4), Written::Less, &constant(4)),
+        Relation::False
+    );
     // An equality whose constant the divisor divides stays an atom.
     assert_eq!(
         formed(&times(2, &x()), Written::Equal, &constant(4)),
@@ -119,11 +158,17 @@ fn coefficients_beyond_i128_form_when_their_divisor_brings_them_back() {
     let mut side = Sum::constant(max.times(&max));
     side.add_scaled(&constant(1 << 63), &max.neg());
     let relation = compare(&side, Written::LessEqual, &x());
-    assert_eq!(atom(&relation).constant(), &Num::from(i128::from(u64::MAX) * ((1 << 63) - 1)));
+    assert_eq!(
+        atom(&relation).constant(),
+        &Num::from(i128::from(u64::MAX) * ((1 << 63) - 1))
+    );
     // A constant of 2^127 beside coprime coefficients stays exact.
     let mut over = x();
     over.add_scaled(&Sum::constant(big.clone()), &Num::ONE);
-    assert_eq!(atom(&compare(&over, Written::LessEqual, &y())).constant(), &big);
+    assert_eq!(
+        atom(&compare(&over, Written::LessEqual, &y())).constant(),
+        &big
+    );
 }
 
 #[test]
@@ -136,15 +181,16 @@ fn mapping_keys_to_values_forms_each_atom_again() {
         Relation::Atom(Atom::Domain(DomainAtom {
             row: SelectedRow {
                 family: "+defined",
-                types: vec![CheckedType::Integer(super::super::super::model::IntegerType::U64)],
+                types: vec![CheckedType::Integer(
+                    super::super::super::model::IntegerType::U64,
+                )],
             },
             operands: vec![plus(&x(), &constant(1)).linear(), y().linear()],
             positive: true,
         })),
         formed(&times(3, &x()), Written::Equal, &times(6, &y())),
     ]);
-    let mapped = relation
-        .map_keys(&mut |_key: &&str| Linear::term("v"));
+    let mapped = relation.map_keys(&mut |_key: &&str| Linear::term("v"));
     let Relation::And(parts) = mapped else {
         panic!("an And maps to an And");
     };
@@ -152,7 +198,13 @@ fn mapping_keys_to_values_forms_each_atom_again() {
     let Relation::Atom(Atom::Domain(domain)) = &parts[1] else {
         panic!("a domain atom maps to a domain atom");
     };
-    assert_eq!(domain.operands[0], Linear { terms: vec![("v", Num::ONE)], constant: Num::ONE });
+    assert_eq!(
+        domain.operands[0],
+        Linear {
+            terms: vec![("v", Num::ONE)],
+            constant: Num::ONE
+        }
+    );
     // 3v == 6v is v == 0 once formed again.
     assert_eq!(
         parts[2],
@@ -190,7 +242,9 @@ fn truth(relation: &Relation<&'static str>, x: i128, y: i128) -> bool {
             let value = atom
                 .terms()
                 .iter()
-                .map(|(key, coefficient)| coefficient.small().expect("small") * if *key == "x" { x } else { y })
+                .map(|(key, coefficient)| {
+                    coefficient.small().expect("small") * if *key == "x" { x } else { y }
+                })
                 .sum::<i128>()
                 + atom.constant().small().expect("small");
             holds_at(atom.op(), value)
@@ -242,11 +296,17 @@ fn a_canonical_atom_holds_exactly_where_the_written_comparison_holds() {
                         let right = times(right_x, &x());
                         let relation = formed(&left, written, &right);
                         if let Relation::Atom(Atom::Compare(atom)) = &relation {
-                            assert!(atom.terms().iter().all(|(_, coefficient)| !coefficient.is_zero()));
-                            let divisor = atom
-                                .terms()
-                                .iter()
-                                .fold(0_i128, |divisor, (_, coefficient)| gcd(divisor, coefficient.small().expect("small")));
+                            assert!(
+                                atom.terms()
+                                    .iter()
+                                    .all(|(_, coefficient)| !coefficient.is_zero())
+                            );
+                            let divisor =
+                                atom.terms()
+                                    .iter()
+                                    .fold(0_i128, |divisor, (_, coefficient)| {
+                                        gcd(divisor, coefficient.small().expect("small"))
+                                    });
                             assert_eq!(divisor, 1, "{relation:?}");
                             if atom.op() != CompareOp::Le {
                                 assert!(atom.terms()[0].1.is_positive(), "{relation:?}");
@@ -306,7 +366,8 @@ fn comparisons_with_one_solution_set_form_one_atom() {
                         std::collections::hash_map::Entry::Occupied(first) => {
                             groups_with_two += 1;
                             assert_eq!(
-                                &relation, &first.get().1,
+                                &relation,
+                                &first.get().1,
                                 "`{spelling}` and `{}` have one solution set",
                                 first.get().0
                             );
@@ -347,11 +408,19 @@ fn rewritings_that_keep_the_solution_set_keep_the_atom() {
                                 "{spelling} scaled by {scale:?}"
                             );
                         }
-                        assert_eq!(formed(&right, mirrored(written), &left), expected, "{spelling} mirrored");
+                        assert_eq!(
+                            formed(&right, mirrored(written), &left),
+                            expected,
+                            "{spelling} mirrored"
+                        );
                         if matches!(written, Written::Equal | Written::NotEqual) {
                             let minus_one = Num::from(-1_i128);
                             assert_eq!(
-                                formed(&left.scaled(&minus_one), written, &right.scaled(&minus_one)),
+                                formed(
+                                    &left.scaled(&minus_one),
+                                    written,
+                                    &right.scaled(&minus_one)
+                                ),
                                 expected,
                                 "{spelling} negated"
                             );
@@ -386,8 +455,14 @@ impl Values {
     fn signed(&mut self, bits: u32) -> i128 {
         let wide = (u128::from(self.next()) << 64) | u128::from(self.next());
         let length = 1 + u32::try_from(self.next() % u64::from(bits)).expect("small");
-        let magnitude = i128::try_from(wide >> (128 - length)).expect("below 2^127").max(1);
-        if self.next().is_multiple_of(2) { magnitude } else { -magnitude }
+        let magnitude = i128::try_from(wide >> (128 - length))
+            .expect("below 2^127")
+            .max(1);
+        if self.next().is_multiple_of(2) {
+            magnitude
+        } else {
+            -magnitude
+        }
     }
 
     /// A product of three such values: up to about 3 * `bits` bits.
@@ -399,7 +474,11 @@ impl Values {
 }
 
 fn magnitude(value: &Num) -> Num {
-    if value.is_negative() { value.neg() } else { value.clone() }
+    if value.is_negative() {
+        value.neg()
+    } else {
+        value.clone()
+    }
 }
 
 /// [REL-1] the exact integers the formation folds and divides with satisfy
@@ -420,26 +499,45 @@ fn exact_integers_satisfy_their_definitions_past_i128() {
         let d = values.exact(1 + u32::try_from(round % 125).expect("small"));
         // Exact division of a product by its factor, and its failure.
         let product = n.times(&d);
-        assert_eq!(product.div_exact(&d), Some(n.clone()), "{n:?} * {d:?} / {d:?}");
+        assert_eq!(
+            product.div_exact(&d),
+            Some(n.clone()),
+            "{n:?} * {d:?} / {d:?}"
+        );
         assert_eq!(product.div_exact(&n), Some(d.clone()));
         // A multiple of d plus 1 or plus |d| - 1 is no multiple when |d| > 1.
         let below = magnitude(&d).minus(&one);
         if below > one {
             assert_eq!(product.plus(&one).div_exact(&d), None, "{product:?} + 1");
-            assert_eq!(product.plus(&below).div_exact(&d), None, "{product:?} + {below:?}");
+            assert_eq!(
+                product.plus(&below).div_exact(&d),
+                None,
+                "{product:?} + {below:?}"
+            );
         }
         // The ceiling: q * |d| >= n > (q - 1) * |d|.
         let positive = magnitude(&d);
         let q = n.div_ceil(&positive).expect("a positive divisor");
-        assert!(q.times(&positive) >= n, "ceil({n:?} / {positive:?}) = {q:?} is too small");
-        assert!(q.minus(&one).times(&positive) < n, "ceil({n:?} / {positive:?}) = {q:?} is too large");
+        assert!(
+            q.times(&positive) >= n,
+            "ceil({n:?} / {positive:?}) = {q:?} is too small"
+        );
+        assert!(
+            q.minus(&one).times(&positive) < n,
+            "ceil({n:?} / {positive:?}) = {q:?} is too large"
+        );
         assert_eq!(n.div_ceil(&zero), None);
         assert_eq!(n.div_exact(&zero), None);
         // The divisor scales with a common factor.
         let (a, b) = (values.signed(40), values.signed(40));
         let common = values.exact(80);
         let expected = magnitude(&common).times(&Num::from(gcd(a, b)));
-        assert_eq!(common.times(&Num::from(a)).gcd(&common.times(&Num::from(b))), expected);
+        assert_eq!(
+            common
+                .times(&Num::from(a))
+                .gcd(&common.times(&Num::from(b))),
+            expected
+        );
         assert_eq!(common.gcd(&zero), magnitude(&common));
         // Sums, differences and zero.
         assert_eq!(n.plus(&d).minus(&d), n);
@@ -512,12 +610,19 @@ struct ByName<'unit> {
 impl ByName<'_> {
     /// The expression the `define` of `name` abbreviates.
     fn defined(&self, name: &str) -> Option<NodeId> {
-        let defines = self.tree.descendants_with(self.tree.root(), Production::ContractDefine).ok()?;
+        let defines = self
+            .tree
+            .descendants_with(self.tree.root(), Production::ContractDefine)
+            .ok()?;
         let start = format!("define {name} =");
-        let define = defines
-            .into_iter()
-            .find(|node| self.tree.source_spelling(*node).is_ok_and(|text| text.starts_with(&start)))?;
-        self.tree.first_child_with(define, Production::Relation).ok()?
+        let define = defines.into_iter().find(|node| {
+            self.tree
+                .source_spelling(*node)
+                .is_ok_and(|text| text.starts_with(&start))
+        })?;
+        self.tree
+            .first_child_with(define, Production::Relation)
+            .ok()?
     }
 }
 
@@ -557,35 +662,63 @@ impl Env for ByName<'_> {
     }
 
     fn name(&self, _: NodeId, pbase: NodeId) -> Result<Name, Unanswered> {
-        let text = self.tree.source_spelling(pbase).map_err(|_| Unanswered::Malformed)?;
+        let text = self
+            .tree
+            .source_spelling(pbase)
+            .map_err(|_| Unanswered::Malformed)?;
         if let Some(expression) = self.defined(&text) {
             return Ok(Name::Define(expression));
         }
         let (root, selected) = match text.as_str() {
             "r" => (Root::Result(0), Selected::Value(U64)),
             "at" | "i" => (Root::Parameter(1), Selected::Value(U64)),
-            rows if rows == "rows" || rows.starts_with("entry(rows") => {
-                (Root::Parameter(0), Selected::Holder { ty: self.element, range: true })
-            }
+            rows if rows == "rows" || rows.starts_with("entry(rows") => (
+                Root::Parameter(0),
+                Selected::Holder {
+                    ty: self.element,
+                    range: true,
+                },
+            ),
             _ => return Err(Unanswered::Malformed),
         };
         Ok(Name::Value { root, selected })
     }
 
     fn literal(&self, atom: NodeId, _: usize) -> Result<Literal, Unanswered> {
-        let text = self.tree.source_spelling(atom).map_err(|_| Unanswered::Malformed)?;
-        let value = text.strip_suffix("_u64").and_then(|digits| digits.parse().ok());
+        let text = self
+            .tree
+            .source_spelling(atom)
+            .map_err(|_| Unanswered::Malformed)?;
+        let value = text
+            .strip_suffix("_u64")
+            .and_then(|digits| digits.parse().ok());
         Ok(Literal::Integer(value.ok_or(Unanswered::Malformed)?, U64))
     }
 
-    fn step(&self, selected: Selected, suffix: NodeId, _: Option<NodeId>) -> Result<StepForm, Unanswered> {
-        match (self.tree.place_suffix(suffix).map_err(|_| Unanswered::Malformed)?, selected) {
-            (PlaceSuffix::Dereference, Selected::Holder { ty, .. }) => Ok(StepForm::Referent(Selected::Run(ty))),
-            (PlaceSuffix::Index { .. }, Selected::Run(ty)) => Ok(StepForm::Element(Selected::Value(ty))),
-            (PlaceSuffix::Member(_), Selected::Run(_) | Selected::Value(_)) => Ok(StepForm::Measure {
-                measure: CheckedMeasure::Length,
-                consumed: 1,
-            }),
+    fn step(
+        &self,
+        selected: Selected,
+        suffix: NodeId,
+        _: Option<NodeId>,
+    ) -> Result<StepForm, Unanswered> {
+        match (
+            self.tree
+                .place_suffix(suffix)
+                .map_err(|_| Unanswered::Malformed)?,
+            selected,
+        ) {
+            (PlaceSuffix::Dereference, Selected::Holder { ty, .. }) => {
+                Ok(StepForm::Referent(Selected::Run(ty)))
+            }
+            (PlaceSuffix::Index { .. }, Selected::Run(ty)) => {
+                Ok(StepForm::Element(Selected::Value(ty)))
+            }
+            (PlaceSuffix::Member(_), Selected::Run(_) | Selected::Value(_)) => {
+                Ok(StepForm::Measure {
+                    measure: CheckedMeasure::Length,
+                    consumed: 1,
+                })
+            }
             _ => Err(Unanswered::Malformed),
         }
     }
@@ -599,7 +732,11 @@ impl Env for ByName<'_> {
     }
 
     fn parts(&self, ty: CheckedType) -> Parts {
-        if matches!(ty, CheckedType::Integer(_)) { Parts::Integer } else { Parts::Opaque }
+        if matches!(ty, CheckedType::Integer(_)) {
+            Parts::Integer
+        } else {
+            Parts::Opaque
+        }
     }
 
     fn argument(&self, _: CheckedType) -> bool {
@@ -611,7 +748,10 @@ impl Env for ByName<'_> {
     }
 
     fn call(&self, call: NodeId, _: &[CheckedType]) -> Result<CallForm, Unanswered> {
-        let text = self.tree.source_spelling(call).map_err(|_| Unanswered::Malformed)?;
+        let text = self
+            .tree
+            .source_spelling(call)
+            .map_err(|_| Unanswered::Malformed)?;
         if text.starts_with("cvt::<f64, f64>") {
             Ok(CallForm::Widening(F64))
         } else if text.starts_with("cvt.defined::<f64, u8>") {
@@ -646,11 +786,19 @@ fn a_subscript_inside_the_entry_former_and_after_it_form_one_read() {
                 .descendants_with(env.tree.root(), Production::Relation)
                 .expect("the clauses")
                 .into_iter()
-                .find(|node| env.tree.source_spelling(*node).is_ok_and(|text| text.contains(written)))
+                .find(|node| {
+                    env.tree
+                        .source_spelling(*node)
+                        .is_ok_and(|text| text.contains(written))
+                })
                 .expect("the clause");
             let mut text = WrittenText::default();
             let formed = form_with_text(node, &env, &mut text).expect("the relation forms");
-            let subscripts = text.subscripts.into_iter().map(|owed| (owed.base, owed.offset)).collect::<Vec<_>>();
+            let subscripts = text
+                .subscripts
+                .into_iter()
+                .map(|owed| (owed.base, owed.offset))
+                .collect::<Vec<_>>();
             (formed, subscripts)
         })
     };
@@ -662,12 +810,24 @@ fn a_subscript_inside_the_entry_former_and_after_it_form_one_read() {
     };
     let at = Linear::term(read(1, Version::Entry, Vec::new()));
     let rows = read(0, Version::Entry, vec![Step::Referent]);
-    let width = read(0, Version::Entry, vec![Step::Referent, Step::Index(Shared::new(at.clone())), Step::Measure(CheckedMeasure::Length)]);
+    let width = read(
+        0,
+        Version::Entry,
+        vec![
+            Step::Referent,
+            Step::Index(Shared::new(at.clone())),
+            Step::Measure(CheckedMeasure::Length),
+        ],
+    );
     let result = Read {
         root: Root::Result(0),
         ..read(0, Version::Exit, Vec::new())
     };
-    let expected = Formed::Plain(compare(&Sum::term(result), Written::LessEqual, &Sum::term(width)));
+    let expected = Formed::Plain(compare(
+        &Sum::term(result),
+        Written::LessEqual,
+        &Sum::term(width),
+    ));
     for written in ["entry(rows^[at].len)", "entry(rows)^[at].len"] {
         let (formed, subscripts) = clause(written);
         assert_eq!(formed, expected, "{written}");
@@ -694,7 +854,11 @@ fn a_float_s_conversion_within_its_type_reads_the_program_s_subscript() {
             .descendants_with(env.tree.root(), Production::Relation)
             .expect("the clauses")
             .into_iter()
-            .find(|node| env.tree.source_spelling(*node).is_ok_and(|text| text == clause))
+            .find(|node| {
+                env.tree
+                    .source_spelling(*node)
+                    .is_ok_and(|text| text == clause)
+            })
             .expect("the clause");
         form_with_text(node, &env, &mut WrittenText::default()).expect("the relation forms")
     });
@@ -717,7 +881,11 @@ fn a_float_s_conversion_within_its_type_reads_the_program_s_subscript() {
         constant: Num::ONE,
     };
     let at = applied("+", vec![U64], vec![i, one]);
-    let element = read(Root::Parameter(0), Version::Exit, vec![Step::Referent, Step::Index(Shared::new(at))]);
+    let element = read(
+        Root::Parameter(0),
+        Version::Exit,
+        vec![Step::Referent, Step::Index(Shared::new(at))],
+    );
     let expected = Relation::Atom(Atom::Domain(DomainAtom {
         row: narrowing(),
         operands: vec![applied("cvt", vec![F64, F64], vec![Linear::term(element)])],
@@ -739,7 +907,9 @@ fn a_level_of_nested_structs_adds_one_type_to_count() {
             count.set(count.get() + 1);
             match ty {
                 CheckedType::Nominal(id) if id.0 == 0 => Parts::Struct(vec![(0, word), (1, word)]),
-                CheckedType::Nominal(id) => Parts::Struct(vec![(0, level(id.0 - 1)), (1, level(id.0 - 1))]),
+                CheckedType::Nominal(id) => {
+                    Parts::Struct(vec![(0, level(id.0 - 1)), (1, level(id.0 - 1))])
+                }
                 _ => Parts::Integer,
             }
         };
@@ -749,8 +919,13 @@ fn a_level_of_nested_structs_adds_one_type_to_count() {
             version: Version::Entry,
             domain: DomainSide::ProvedBefore,
         };
-        let parts = equality_parts(&side(0), &side(1), level(top), &types).expect("an equality type");
-        (parts.len(), parts.iter().any(|part| part.relation.names_unlisted()), count.get())
+        let parts =
+            equality_parts(&side(0), &side(1), level(top), &types).expect("an equality type");
+        (
+            parts.len(),
+            parts.iter().any(|part| part.relation.names_unlisted()),
+            count.get(),
+        )
     };
     // 2^12 parts are listed, 2^13 are not.
     assert_eq!((asked(11).0, asked(11).1), (4096, false));

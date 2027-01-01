@@ -33,20 +33,23 @@ pub(crate) use wait_sites::{WaitSiteKind, wait_sites};
 use std::collections::HashMap;
 
 use super::{RewriteFailure, expect_phase};
+use crate::ir::IrCheckedType;
 use crate::lowering::builder::{AtomicLedger, LoweringContext};
 use crate::semantic::{
     CheckedFunction, CheckedLoopId, CheckedStatement, CheckedType, FunctionOverlap,
 };
-use crate::ir::IrCheckedType;
 use crate::{
-    IrBlock, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrMatchTarget,
-    IrOperation, IrPhase, IrPlace, IrPlaceId, IrRegionId, IrRegionKind, IrRootId, IrTerminator,
-    IrValueId, NodePath, OverlapLowering,
+    IrBlock, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrMatchTarget, IrOperation,
+    IrPhase, IrPlace, IrPlaceId, IrRegionId, IrRegionKind, IrRootId, IrTerminator, IrValueId,
+    NodePath, OverlapLowering,
 };
 
 /// The id of checked type `ty` in `function`'s type table, which gains it
 /// if it lacks it: a symbolic phase types every value by that table.
-pub(super) fn intern(function: &mut IrFunction, ty: CheckedType) -> Result<IrCheckedType, RewriteFailure> {
+pub(super) fn intern(
+    function: &mut IrFunction,
+    ty: CheckedType,
+) -> Result<IrCheckedType, RewriteFailure> {
     let types = &mut function.analysis.types;
     let index = match types.iter().position(|known| *known == ty) {
         Some(index) => index,
@@ -60,7 +63,10 @@ pub(super) fn intern(function: &mut IrFunction, ty: CheckedType) -> Result<IrChe
 
 /// The place that names the whole of `root`, added if the function has
 /// none.
-pub(super) fn whole_place(function: &mut IrFunction, root: IrRootId) -> Result<IrPlaceId, RewriteFailure> {
+pub(super) fn whole_place(
+    function: &mut IrFunction,
+    root: IrRootId,
+) -> Result<IrPlaceId, RewriteFailure> {
     let places = &mut function.analysis.places;
     if let Some(index) = places
         .iter()
@@ -204,7 +210,10 @@ impl Regions {
 
 /// Every statement of `function`'s body, by its node.
 fn statements(function: &CheckedFunction) -> HashMap<&NodePath, &CheckedStatement> {
-    fn walk<'s>(statements: &'s [CheckedStatement], found: &mut HashMap<&'s NodePath, &'s CheckedStatement>) {
+    fn walk<'s>(
+        statements: &'s [CheckedStatement],
+        found: &mut HashMap<&'s NodePath, &'s CheckedStatement>,
+    ) {
         for statement in statements {
             let path = match statement {
                 CheckedStatement::Proof(proof) => Some(&proof.node_path),
@@ -214,7 +223,8 @@ fn statements(function: &CheckedFunction) -> HashMap<&NodePath, &CheckedStatemen
                 found.insert(path, statement);
             }
             match statement {
-                CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
+                CheckedStatement::Match { arms, .. }
+                | CheckedStatement::ValueMatchLet { arms, .. } => {
                     for arm in arms {
                         walk(&arm.body, found);
                     }
@@ -261,9 +271,13 @@ pub(crate) fn expand(
     let awaited = contexts::contexts(function, checked, &regions, &statements)?;
     // What a split loop writes is read from its instructions, before any step
     // replaces one.
-    let (candidates, declined) = chunks::candidates(function, checked, overlap, permissions, storages.slots())?;
+    let (candidates, declined) =
+        chunks::candidates(function, checked, overlap, permissions, storages.slots())?;
     let guards = guards::guards(function, &regions, &statements, overlap, permissions)?;
-    let split = candidates.iter().map(|candidate| candidate.region).collect::<Vec<_>>();
+    let split = candidates
+        .iter()
+        .map(|candidate| candidate.region)
+        .collect::<Vec<_>>();
     let mut placement = Placement::default();
     let atomic::Atomics {
         ledgers,
@@ -272,7 +286,14 @@ pub(crate) fn expand(
         entry_keys,
         read_borrows,
         exits,
-    } = atomic::atomics(function, context, &regions, &statements, &mut placement, &split)?;
+    } = atomic::atomics(
+        function,
+        context,
+        &regions,
+        &statements,
+        &mut placement,
+        &split,
+    )?;
     probe::probes(function, storages.slots(), &statements, &mut placement)?;
     let added = (original..function.blocks.len())
         .filter_map(IrBlockId::from_index)
@@ -306,7 +327,9 @@ pub(crate) fn expand(
     // Every block is placed once, but a guarded call's, which go.
     let mut placed = vec![false; function.blocks.len()];
     for block in &guards.removed {
-        *placed.get_mut(block.index()).ok_or(RewriteFailure::malformed())? = true;
+        *placed
+            .get_mut(block.index())
+            .ok_or(RewriteFailure::malformed())? = true;
     }
     for block in &layout.order {
         let slot = placed
@@ -320,7 +343,14 @@ pub(crate) fn expand(
         return Err(RewriteFailure::malformed());
     }
     function.phase = IrPhase::Expanded;
-    let mut removed = chunks::outline(function, checked, &regions, &statements, &mut layout, candidates)?;
+    let mut removed = chunks::outline(
+        function,
+        checked,
+        &regions,
+        &statements,
+        &mut layout,
+        candidates,
+    )?;
     removed.extend(guards.removed);
     chunks::remove_blocks(function, &mut layout, &removed)?;
     for decline in declined {
@@ -332,10 +362,12 @@ pub(crate) fn expand(
 /// Files the declined loop `decline` with the body that lowers it: the
 /// innermost chunk whose loop holds it, or `layout`'s own body.
 fn file_decline(layout: &mut Layout, decline: Decline) {
-    let holder = layout
-        .chunks
-        .iter()
-        .position(|chunk| decline.0.components().starts_with(chunk.statement.components()));
+    let holder = layout.chunks.iter().position(|chunk| {
+        decline
+            .0
+            .components()
+            .starts_with(chunk.statement.components())
+    });
     match holder {
         Some(chunk) => file_decline(&mut layout.chunks[chunk].layout, decline),
         None => layout.declined.push(decline),
@@ -348,7 +380,10 @@ fn file_decline(layout: &mut Layout, decline: Decline) {
 /// parameter for each of the function's, which the entry passes.
 fn tail_entry(function: &mut IrFunction) -> Result<IrBlockId, RewriteFailure> {
     let block = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::malformed())?;
-    let entry = function.blocks.first_mut().ok_or(RewriteFailure::malformed())?;
+    let entry = function
+        .blocks
+        .first_mut()
+        .ok_or(RewriteFailure::malformed())?;
     let moved = IrBlock {
         sources: Vec::new(),
         parameters: std::mem::take(&mut entry.parameters),
@@ -442,11 +477,8 @@ impl<'a> Walk<'a> {
                 // [FN-1] a counted loop's update block is placed at the
                 // first `continue` to it.
                 if let CheckedStatement::Continue { target, .. } = self.statement(region)?
-                    && let Some((_, update)) = self
-                        .updates
-                        .iter_mut()
-                        .rev()
-                        .find(|(id, _)| id == target)
+                    && let Some((_, update)) =
+                        self.updates.iter_mut().rev().find(|(id, _)| id == target)
                     && let Some(update) = update.take()
                 {
                     self.layout.order.push(update);
@@ -503,7 +535,8 @@ impl<'a> Walk<'a> {
     /// The exit of an ordinary loop that no `break` leaves: a block no edge
     /// reaches, ending in `Unreachable`.
     fn unreachable_exit(&mut self) -> Result<IrBlockId, RewriteFailure> {
-        let block = IrBlockId::from_index(self.function.blocks.len()).ok_or(RewriteFailure::malformed())?;
+        let block =
+            IrBlockId::from_index(self.function.blocks.len()).ok_or(RewriteFailure::malformed())?;
         self.function.blocks.push(IrBlock {
             sources: Vec::new(),
             parameters: Vec::new(),
@@ -536,7 +569,10 @@ impl<'a> Walk<'a> {
         match &mut self.function.blocks[header.index()].terminator {
             IrTerminator::Match { targets, .. } if targets.len() == 2 => {
                 *targets = vec![
-                    IrMatchTarget { tag: 1, block: body },
+                    IrMatchTarget {
+                        tag: 1,
+                        block: body,
+                    },
                     IrMatchTarget {
                         tag: 0,
                         block: exhaustion,
@@ -568,7 +604,8 @@ impl<'a> Walk<'a> {
 
     /// The upper endpoint: the second operand of the header's test.
     fn header_upper(&self, header: IrBlockId) -> Result<IrValueId, RewriteFailure> {
-        let IrTerminator::Match { scrutinee, .. } = &self.function.blocks[header.index()].terminator
+        let IrTerminator::Match { scrutinee, .. } =
+            &self.function.blocks[header.index()].terminator
         else {
             return Err(RewriteFailure::malformed());
         };
@@ -593,7 +630,11 @@ impl<'a> Walk<'a> {
 
     /// The lower endpoint: the value the binder's declaring write commits
     /// before the jump to the header.
-    fn entry_lower(&self, region: IrRegionId, header: IrBlockId) -> Result<IrValueId, RewriteFailure> {
+    fn entry_lower(
+        &self,
+        region: IrRegionId,
+        header: IrBlockId,
+    ) -> Result<IrValueId, RewriteFailure> {
         let entry = self.function.analysis.regions[region.index()].entry;
         let block = &self.function.blocks[entry.index()];
         if !matches!(&block.terminator, IrTerminator::Jump { target, .. } if *target == header) {
@@ -617,7 +658,11 @@ impl<'a> Walk<'a> {
 
     /// [FN-1] the update's unit increment follows the true test
     /// `binder < upper`, so it is exact.
-    fn exact_increment(&mut self, update: IrBlockId, region: IrRegionId) -> Result<(), RewriteFailure> {
+    fn exact_increment(
+        &mut self,
+        update: IrBlockId,
+        region: IrRegionId,
+    ) -> Result<(), RewriteFailure> {
         let block = &mut self.function.blocks[update.index()];
         let mut found = 0;
         for (instruction, origin) in block.instructions.iter_mut().zip(&block.origins) {

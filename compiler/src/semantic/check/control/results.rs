@@ -80,7 +80,7 @@ impl<'unit> Checker<'_, 'unit> {
                         live: true,
                         loop_depth: scope.loops.len(),
                         compiler_updated: false,
-                        read_only_state: false,
+                        read_only_state: None,
                         reference: None,
                         refinement_witnesses: Vec::new(),
                         handle_watch: None,
@@ -210,7 +210,9 @@ impl<'unit> Checker<'_, 'unit> {
                 .declarations
                 .consumed_place(check_context, place, bindings)?
                 .spelling;
-            let copy = self.types.is_copy_type(check_context, value.expression.ty())?;
+            let copy = self
+                .types
+                .is_copy_type(check_context, value.expression.ty())?;
             return self.types.declarations.issue_node(
                 SemanticRule::Type7,
                 place,
@@ -218,7 +220,9 @@ impl<'unit> Checker<'_, 'unit> {
                     mechanical_fix: if explicit_move {
                         self.moved_reference_repair(check_context, place, value.expression.ty())?
                     } else {
-                        super::super::repairs::writer_references::destructured_referent(&selected, copy)
+                        super::super::repairs::writer_references::destructured_referent(
+                            &selected, copy,
+                        )
                     },
                 },
             );
@@ -294,18 +298,16 @@ impl<'unit> Checker<'_, 'unit> {
                 .iter()
                 .position(|field| field.name == spelling)
             else {
-                return self.types.declarations.invalid_destructuring_fields(
-                    &written,
-                    &fields,
-                    site,
-                );
+                return self
+                    .types
+                    .declarations
+                    .invalid_destructuring_fields(&written, &fields, site);
             };
             if offset > 0 && !rest {
-                return self.types.declarations.invalid_destructuring_fields(
-                    &written,
-                    &fields,
-                    site,
-                );
+                return self
+                    .types
+                    .declarations
+                    .invalid_destructuring_fields(&written, &fields, site);
             }
             covered.extend(cursor..cursor.saturating_add(offset));
             let ordinal = cursor
@@ -343,7 +345,7 @@ impl<'unit> Checker<'_, 'unit> {
                         live: true,
                         loop_depth: scope.loops.len(),
                         compiler_updated: false,
-                        read_only_state: false,
+                        read_only_state: None,
                         reference: None,
                         refinement_witnesses: Vec::new(),
                         handle_watch: None,
@@ -531,48 +533,23 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         let CheckedType::Nominal(result_nominal) = value.expression.ty() else {
-            return self.invalid_propagation(
-                propagate,
-                function.result,
-                &value,
-                false,
-            );
+            return self.invalid_propagation(propagate, function.result, &value, false);
         };
         let Some(PreludeType::Result(ok_type, error_type)) =
             self.types.prelude_type(result_nominal)
         else {
-            return self.invalid_propagation(
-                propagate,
-                function.result,
-                &value,
-                false,
-            );
+            return self.invalid_propagation(propagate, function.result, &value, false);
         };
         let CheckedType::Nominal(return_nominal) = function.result else {
-            return self.invalid_propagation(
-                propagate,
-                function.result,
-                &value,
-                true,
-            );
+            return self.invalid_propagation(propagate, function.result, &value, true);
         };
         let Some(PreludeType::Result(_, return_error_type)) =
             self.types.prelude_type(return_nominal)
         else {
-            return self.invalid_propagation(
-                propagate,
-                function.result,
-                &value,
-                true,
-            );
+            return self.invalid_propagation(propagate, function.result, &value, true);
         };
         if error_type != return_error_type {
-            return self.invalid_propagation(
-                propagate,
-                function.result,
-                &value,
-                true,
-            );
+            return self.invalid_propagation(propagate, function.result, &value, true);
         }
         let error_drops =
             self.types
@@ -588,7 +565,7 @@ impl<'unit> Checker<'_, 'unit> {
                     live: true,
                     loop_depth: scope.loops.len(),
                     compiler_updated: false,
-                    read_only_state: false,
+                    read_only_state: None,
                     reference: None,
                     refinement_witnesses: Vec::new(),
                     handle_watch: None,

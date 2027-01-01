@@ -69,7 +69,7 @@ theorem binders_at_entry {st : Strand P} {f : Frame P} (during : w.At m)
   obtain ⟨_, rfl⟩ := List.cons.inj shape
   have all := (allAgree_of_agreeing returnAgrees R.run m reach).agree.2 run.2.1 _ _ run.2.2.1
   rw [Strand.awaited_run run.2.2.2.2.1, run.2.2.2.1, stack] at all
-  obtain ⟨j, node⟩ := point
+  obtain ⟨_, node⟩ := point
   intro k hk fk jk bk at' body x binder
   constructor
   · show k.act.1 = w.call.act.1 ∧ k.act.2 < w.call.act.2
@@ -77,7 +77,7 @@ theorem binders_at_entry {st : Strand P} {f : Frame P} (during : w.At m)
     exact (List.pairwise_cons.mp order.acts).1 k hk
   · intro q hq
     have write : WaitingWrites.Writes R.run m id f q :=
-      ⟨_, _, _, node, during.body, by rw [here]; exact chosen q hq⟩
+      ⟨w.call.fn, w.body, by simp [NodeMap.functionAt, node], during.body, by rw [here]; exact chosen q hq⟩
     exact CallKeeps.writes_binder reach all.2 order.tail write hk at' body binder
 
 private theorem below_types (during : w.At m) (binders : BindersOutside w)

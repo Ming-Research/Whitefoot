@@ -196,6 +196,7 @@ theorem reference_match_takes
     (expr : ((valueForm? pi.stmt).getD pi.stmt).kids.find? (·.prod == "expr") = some c)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name c = none)
     {ps : List Tree} (is : scrutineeThrough? c = some (.node "place" ps))
+    (origin : RowOrigin R src f fn rd f.point.pos written (.node "place" ps))
     (steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨name, pos, 0, caller⟩ f.readAct fn pi =
       withPlace (R.params src) (R.source src) f.readAct pi.scope pi.fuel (.node "place" ps) fun q =>
         .read q.place (dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next
@@ -316,15 +317,15 @@ theorem reference_match_takes
   -- The value has the type the reading gives the place.
   have typedV : (st0.applyAll (as ++ [value])).tyOf ((st0.applyAll (as ++ [value])).canon v0) = some ty :=
     (row.expressions.values s f strand row.ready row.at_ fn row.fn_ pi.stmt rd fuel f.point.pos written row.reads
-      (placeExpr (.node "place" ps)) inside (by rw [row.whole rfl]; exact .plain) v0 (as ++ [value]) v0 gives _ a held acc
+      (placeExpr (.node "place" ps)) inside ((origin.wrap (p := "atom") (by decide)).wrap (p := "expr") (by decide)) v0 (as ++ [value]) v0 gives _ a held acc
       (begun.along.inRow begun.stood.valid.validWith edgeV)).1 _ typed
   obtain ⟨used, path, there, at_⟩ := reading_inUse_and_path whole formedV []
   unfold Takes
   have stood := begun.stood
   rw [steps, row.scope, row.fuels] at stood
   rw [steps, row.scope, row.fuels]
-  refine does_place_near row.expressions row.ready row.at_ row.fn_ row.reads (Nat.le_refl _) within
-    (by rw [row.whole rfl]; exact .plain) rfl place begun.along (later := [value]) (by rw [List.nil_append]; exact edgeV)
+  refine does_place_near row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads (Nat.le_refl _) within
+    origin rfl place begun.along (later := [value]) (by rw [List.nil_append]; exact edgeV)
     (fun _ => ⟨value, path, there, at_, by rw [List.nil_append]; exact edgeV⟩) stood
     fun h b out acc' along taken stood' walk is_ => ?_
   rw [List.nil_append] at along stood' is_
@@ -530,11 +531,10 @@ theorem reference_match_takes
   have stood1 : Stood R src m s f st0 strand (.read h.place (dispatched (R.params src) (R.source src) f.readAct fn
       ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next (some h))) acc'
       (as ++ [value, said] ++ (zs.map part).map PartTaken.act) b := by
-    refine ⟨stood'.path, fun r mem => ?_⟩
-    rw [List.append_assoc, State.applyAll_append] at mem
-    obtain ⟨r', mem', is⟩ := rootless_roots rootlessAll _ r mem
-    rw [← is]
-    exact stood'.valid r' mem'
+    refine ⟨stood'.path, fun r mem => ?_, fun r mem => ?_⟩ <;> rw [List.append_assoc, State.applyAll_append] at mem <;>
+      obtain ⟨r', mem', is⟩ := rootless_roots rootlessAll _ r mem <;> rw [← is]
+    · exact stood'.valid r' mem'
+    · exact stood'.entries r' mem'
   show Does _ _ _ (.read h.place _) _ _
   refine does_read row.plain stood1 fun h' acc2 got' stood2 => ?_
   obtain rfl := Option.some.inj (got.symm.trans got')

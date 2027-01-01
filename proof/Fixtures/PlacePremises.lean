@@ -1,7 +1,7 @@
 import Fixtures.HeldSubscripts
 import Fixtures.SelectedReferences
 import Fixtures.StoreWays
-import Whitefoot.DescribeProof.Expressions.PlacesNext
+import Whitefoot.DescribeProof.Expressions.PlaceCuts
 
 /-!
 # What the premises of the step for places say, along real runs

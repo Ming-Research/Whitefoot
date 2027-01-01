@@ -6,13 +6,16 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use super::{Capture, CaptureSource, ChunkSignature, Deferred, Output, Representation, RewriteFailure, State, Storage, U64};
-use crate::ir::{IrIndexedProjection, IrIndexedRootReference};
-use crate::semantic::{
-    CheckedPlaceRoot, CheckedPlaceStep, CheckedResolvedPlace, CheckedResolvedStep, CheckedTargetDomainObligation,
-    IndexedCall,
+use super::{
+    Capture, CaptureSource, ChunkSignature, Deferred, Output, Representation, RewriteFailure,
+    State, Storage, U64,
 };
+use crate::ir::{IrIndexedProjection, IrIndexedRootReference};
 use crate::lowering::rewrite::expand::OutlinedFamily;
+use crate::semantic::{
+    CheckedPlaceRoot, CheckedPlaceStep, CheckedResolvedPlace, CheckedResolvedStep,
+    CheckedTargetDomainObligation, IndexedCall,
+};
 use crate::{
     IrAddressed, IrConstant, IrInstruction, IrNominalKind, IrOperation, IrPlace, IrPlaceId,
     IrPlaceStep, IrRootKey, IrStep, IrType, IrValueId, NodePath,
@@ -112,14 +115,21 @@ impl Representation<'_, '_> {
     /// cell's element offset and the target domain the element owes: an
     /// element of a run that resolves to the family's [OWN-7], then the
     /// family's fields, the last such family first [PAR-2].
-    fn family_cell(&self, place: &IrPlace) -> Option<(usize, IrValueId, CheckedTargetDomainObligation)> {
+    fn family_cell(
+        &self,
+        place: &IrPlace,
+    ) -> Option<(usize, IrValueId, CheckedTargetDomainObligation)> {
         let places = self.places.as_ref()?;
         let (binding, steps) = match self.function.analysis.roots.get(place.base.index())?.key {
             IrRootKey::Holder(binding) => (binding, place.steps.strip_prefix(&[IrStep::Referent])?),
-            IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) => (binding, place.steps.as_slice()),
+            IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) => {
+                (binding, place.steps.as_slice())
+            }
             IrRootKey::Storage(CheckedPlaceRoot::Constant(_)) => return None,
         };
-        let at = steps.iter().position(|step| matches!(step, IrStep::Index { .. }))?;
+        let at = steps
+            .iter()
+            .position(|step| matches!(step, IrStep::Index { .. }))?;
         let run = steps[..at]
             .iter()
             .map(|step| match step {
@@ -142,16 +152,20 @@ impl Representation<'_, '_> {
         else {
             return None;
         };
-        self.families.iter().enumerate().rev().find_map(|(index, family)| {
-            (family.resolved.path.len() == resolved.path.len()
-                && family.resolved.contains(resolved)
-                && fields.len() == family.fields.len()
-                && fields
-                    .iter()
-                    .zip(&family.fields)
-                    .all(|(step, field)| *step == IrStep::Field(*field)))
-            .then_some((index, *offset, *domain))
-        })
+        self.families
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(index, family)| {
+                (family.resolved.path.len() == resolved.path.len()
+                    && family.resolved.contains(resolved)
+                    && fields.len() == family.fields.len()
+                    && fields
+                        .iter()
+                        .zip(&family.fields)
+                        .all(|(step, field)| *step == IrStep::Field(*field)))
+                .then_some((index, *offset, *domain))
+            })
     }
 
     /// The address of the indexed family's cell `place` names in a chunk,
@@ -167,7 +181,8 @@ impl Representation<'_, '_> {
             return Ok(None);
         };
         let family = &self.families[index];
-        let referent = IrAddressed::of(family.projection.value_type).ok_or(RewriteFailure::malformed())?;
+        let referent =
+            IrAddressed::of(family.projection.value_type).ok_or(RewriteFailure::malformed())?;
         let operation = IrOperation::IndexedAddress {
             slice: family.slice,
             offset,
@@ -209,7 +224,10 @@ impl Representation<'_, '_> {
         for family in outlined {
             let place = self.place(family.run)?.clone();
             let root = place.base;
-            let push = |captures: &mut Vec<Capture>, built: &mut Vec<Built>, defined: Built, ty: IrType| {
+            let push = |captures: &mut Vec<Capture>,
+                        built: &mut Vec<Built>,
+                        defined: Built,
+                        ty: IrType| {
                 built.push(defined);
                 captures.push(Capture {
                     root,
@@ -226,20 +244,28 @@ impl Representation<'_, '_> {
                         let element = Self::run_element(self.place_referent(&place, state)?)?;
                         let ty = IrType::Range { element };
                         let given = self.blocks.iter().rev().find(|block| {
-                            block.resolved.path.len() == owner.resolved.path.len() && block.resolved.contains(&owner.resolved)
+                            block.resolved.path.len() == owner.resolved.path.len()
+                                && block.resolved.contains(&owner.resolved)
                         });
                         let (copies, referent) = match given {
                             Some(block) => ((Vec::new(), block.copies), block.referent),
                             None => {
                                 let owner_place = self.place(owner.place)?.clone();
                                 let mut out = Output::default();
-                                let (address, referent) = self.owner_address(&mut out, &owner_place, state)?;
-                                let copies = self.define(&mut out, ty, IrOperation::IndexedBlocks { address })?;
+                                let (address, referent) =
+                                    self.owner_address(&mut out, &owner_place, state)?;
+                                let copies = self.define(
+                                    &mut out,
+                                    ty,
+                                    IrOperation::IndexedBlocks { address },
+                                )?;
                                 ((out.instructions, copies), referent)
                             }
                         };
                         let range_at = push(captures, &mut built, copies, ty);
-                        let storage = outlined.get(owner.storage).ok_or(RewriteFailure::malformed())?;
+                        let storage = outlined
+                            .get(owner.storage)
+                            .ok_or(RewriteFailure::malformed())?;
                         let flag = self.private_flag(storage)?;
                         let private_at = push(captures, &mut built, flag, IrType::Bool);
                         blocks.push((owner.place, range_at, private_at, referent));
@@ -312,16 +338,20 @@ impl Representation<'_, '_> {
             return Ok((Vec::new(), private));
         }
         let mut out = Output::default();
-        let flag = self.define(&mut out, IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
+        let flag = self.define(
+            &mut out,
+            IrType::Bool,
+            IrOperation::Constant(IrConstant::Bool(false)),
+        )?;
         Ok((out.instructions, flag))
     }
 
     /// The element of a run that holds `referent`.
     fn run_element(referent: IrAddressed) -> Result<crate::IrElement, RewriteFailure> {
         match referent {
-            IrAddressed::Buffer { element } | IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => {
-                Ok(element)
-            }
+            IrAddressed::Buffer { element }
+            | IrAddressed::Array { element, .. }
+            | IrAddressed::Window { element, .. } => Ok(element),
             _ => Err(RewriteFailure::unsupported("an indexed family's run")),
         }
     }
@@ -336,14 +366,21 @@ impl Representation<'_, '_> {
         place: &IrPlace,
         state: &State,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
-        if place.steps.first() != Some(&IrStep::Referent) && self.storage(place.base)? == Storage::Value {
+        if place.steps.first() != Some(&IrStep::Referent)
+            && self.storage(place.base)? == Storage::Value
+        {
             let value = state
                 .get(place.base.index())
                 .copied()
                 .flatten()
                 .ok_or(RewriteFailure::malformed())?;
-            let referent = IrAddressed::of(self.value_type(value)?).ok_or(RewriteFailure::malformed())?;
-            let address = self.define(out, IrType::Address(referent), IrOperation::AddressOf { value, referent })?;
+            let referent =
+                IrAddressed::of(self.value_type(value)?).ok_or(RewriteFailure::malformed())?;
+            let address = self.define(
+                out,
+                IrType::Address(referent),
+                IrOperation::AddressOf { value, referent },
+            )?;
             let mut deferred = Vec::new();
             return self.project_access(out, address, referent, &place.steps, &mut deferred, true);
         }
@@ -369,8 +406,14 @@ impl Representation<'_, '_> {
         copies.sort_by_key(|block| block.capture);
         copies.dedup_by_key(|block| block.capture);
         for block in copies {
-            let blocks = *parameters.get(block.capture).ok_or(RewriteFailure::malformed())?;
-            let address = self.define(&mut out, IrType::Address(block.referent), IrOperation::IndexedBlock { blocks })?;
+            let blocks = *parameters
+                .get(block.capture)
+                .ok_or(RewriteFailure::malformed())?;
+            let address = self.define(
+                &mut out,
+                IrType::Address(block.referent),
+                IrOperation::IndexedBlock { blocks },
+            )?;
             self.blocks.push(Block {
                 capture: block.capture,
                 copies: blocks,
@@ -390,16 +433,33 @@ impl Representation<'_, '_> {
                 .ok_or(RewriteFailure::malformed())?;
             let (address, referent) = (self.blocks[index].address, self.blocks[index].referent);
             let mut deferred = Vec::new();
-            let (run, held) = self.project_access(&mut out, address, referent, &block.steps, &mut deferred, true)?;
+            let (run, held) = self.project_access(
+                &mut out,
+                address,
+                referent,
+                &block.steps,
+                &mut deferred,
+                true,
+            )?;
             let (element, operation) = match held {
-                IrAddressed::Buffer { element } => (element, IrOperation::SliceFromBuffer { buffer: run }),
-                IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => {
-                    (element, IrOperation::SliceFromRun { run, measured: true })
+                IrAddressed::Buffer { element } => {
+                    (element, IrOperation::SliceFromBuffer { buffer: run })
                 }
+                IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => (
+                    element,
+                    IrOperation::SliceFromRun {
+                        run,
+                        measured: true,
+                    },
+                ),
                 _ => return Err(RewriteFailure::unsupported("an indexed family's run")),
             };
             let slice = self.define(&mut out, IrType::Range { element }, operation)?;
-            let private = self.define(&mut out, IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
+            let private = self.define(
+                &mut out,
+                IrType::Bool,
+                IrOperation::Constant(IrConstant::Bool(false)),
+            )?;
             self.families.push(Family {
                 resolved: family.resolved.clone(),
                 fields: family.fields.clone(),
@@ -437,7 +497,9 @@ impl Representation<'_, '_> {
                 Some(steps) => (binding, steps),
                 None => return Ok(None),
             },
-            IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) => (binding, place.steps.as_slice()),
+            IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) => {
+                (binding, place.steps.as_slice())
+            }
             IrRootKey::Storage(CheckedPlaceRoot::Constant(_)) => return Ok(None),
         };
         let prefix = steps
@@ -453,7 +515,12 @@ impl Representation<'_, '_> {
         let ([base], [resolved]) = (base.as_slice(), resolved.as_slice()) else {
             return Ok(None);
         };
-        let Some(block) = self.blocks.iter().rev().find(|block| block.resolved.contains(resolved)) else {
+        let Some(block) = self
+            .blocks
+            .iter()
+            .rev()
+            .find(|block| block.resolved.contains(resolved))
+        else {
             return Ok(None);
         };
         // A block above the storage a reference names is reached by the
@@ -464,14 +531,20 @@ impl Representation<'_, '_> {
                 .iter()
                 .map(|step| match *step {
                     CheckedResolvedStep::Field(field) => Ok(IrStep::Field(field)),
-                    CheckedResolvedStep::Payload { variant, field } => Ok(IrStep::Payload { variant, field }),
+                    CheckedResolvedStep::Payload { variant, field } => {
+                        Ok(IrStep::Payload { variant, field })
+                    }
                     _ => Err(RewriteFailure::malformed()),
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             path.extend_from_slice(steps);
             return Ok(Some((block.address, block.referent, Cow::Owned(path))));
         };
-        Ok(Some((block.address, block.referent, Cow::Borrowed(&steps[skip..]))))
+        Ok(Some((
+            block.address,
+            block.referent,
+            Cow::Borrowed(&steps[skip..]),
+        )))
     }
 
     /// The arguments of the call at `site` that pass storage a leaf's block
@@ -515,11 +588,16 @@ impl Representation<'_, '_> {
                         .map(|step| match step {
                             CheckedResolvedStep::Field(field) => Ok(IrStep::Field(*field)),
                             CheckedResolvedStep::Deref => Ok(IrStep::Deref),
-                            _ => Err(RewriteFailure::unsupported("an argument below a payload of a leaf's block")),
+                            _ => Err(RewriteFailure::unsupported(
+                                "an argument below a payload of a leaf's block",
+                            )),
                         })
                         .collect::<Result<Vec<_>, _>>()?;
                     let mut deferred = Vec::new();
-                    replaced = Some(self.project_access(&mut out, copy, holds, &steps, &mut deferred, false)?.0);
+                    replaced = Some(
+                        self.project_access(&mut out, copy, holds, &steps, &mut deferred, false)?
+                            .0,
+                    );
                     break;
                 }
                 if !call.actual.contains(&owner) {
@@ -531,7 +609,11 @@ impl Representation<'_, '_> {
                 };
                 let mut ty = referent.ty();
                 let mut path = Vec::new();
-                for step in call.callee.get(..depth).ok_or(RewriteFailure::malformed())? {
+                for step in call
+                    .callee
+                    .get(..depth)
+                    .ok_or(RewriteFailure::malformed())?
+                {
                     let (projection, next) = self.block_step(ty, step)?;
                     path.push(projection);
                     ty = next;
@@ -565,7 +647,13 @@ impl Representation<'_, '_> {
                 .filter_map(span)
                 .map(|(_, end)| end)
                 .max()
-                .or_else(|| given[argument + 1..].iter().filter_map(span).map(|(from, _)| from).min())
+                .or_else(|| {
+                    given[argument + 1..]
+                        .iter()
+                        .filter_map(span)
+                        .map(|(from, _)| from)
+                        .min()
+                })
                 .unwrap_or(rewritten.instructions.len());
             inserts.push((position, argument, out.instructions));
         }
@@ -579,11 +667,18 @@ impl Representation<'_, '_> {
     /// The step `step` makes from storage of type `ty`, and the type it
     /// reaches, on the path from the storage a call's argument passes to the
     /// leaf's block it owns [PAR-2].
-    fn block_step(&self, ty: IrType, step: &CheckedPlaceStep) -> Result<(IrPlaceStep, IrType), RewriteFailure> {
+    fn block_step(
+        &self,
+        ty: IrType,
+        step: &CheckedPlaceStep,
+    ) -> Result<(IrPlaceStep, IrType), RewriteFailure> {
         let IrType::Nominal(nominal) = ty else {
             return Err(RewriteFailure::malformed());
         };
-        let erased = |checked| crate::lowering::erased_nominal(self.context.erasure, checked).map_err(RewriteFailure::Lowering);
+        let erased = |checked| {
+            crate::lowering::erased_nominal(self.context.erasure, checked)
+                .map_err(RewriteFailure::Lowering)
+        };
         let kind = &self
             .context
             .nominals
@@ -592,8 +687,14 @@ impl Representation<'_, '_> {
             .kind;
         match (step, kind) {
             (CheckedPlaceStep::Field(field), IrNominalKind::Struct { fields }) => Ok((
-                IrPlaceStep::Field { nominal, field: *field },
-                fields.get(*field as usize).ok_or(RewriteFailure::malformed())?.ty,
+                IrPlaceStep::Field {
+                    nominal,
+                    field: *field,
+                },
+                fields
+                    .get(*field as usize)
+                    .ok_or(RewriteFailure::malformed())?
+                    .ty,
             )),
             (
                 CheckedPlaceStep::Payload {
@@ -614,7 +715,9 @@ impl Representation<'_, '_> {
                     .ok_or(RewriteFailure::malformed())?
                     .ty,
             )),
-            (CheckedPlaceStep::BoxReferent(checked), IrNominalKind::Box { referent, .. }) if erased(*checked)? == nominal => {
+            (CheckedPlaceStep::BoxReferent(checked), IrNominalKind::Box { referent, .. })
+                if erased(*checked)? == nominal =>
+            {
                 Ok((IrPlaceStep::BoxReferent { nominal }, *referent))
             }
             _ => Err(RewriteFailure::malformed()),
@@ -631,10 +734,16 @@ impl Representation<'_, '_> {
     ) -> Result<(IrValueId, IrType), RewriteFailure> {
         let (address, referent) = self.place_access(out, place, state, true)?;
         let (element, operation) = match referent {
-            IrAddressed::Buffer { element } => (element, IrOperation::SliceFromBuffer { buffer: address }),
-            IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => {
-                (element, IrOperation::SliceFromRun { run: address, measured: true })
+            IrAddressed::Buffer { element } => {
+                (element, IrOperation::SliceFromBuffer { buffer: address })
             }
+            IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => (
+                element,
+                IrOperation::SliceFromRun {
+                    run: address,
+                    measured: true,
+                },
+            ),
             _ => return Err(RewriteFailure::unsupported("an indexed family's run")),
         };
         let ty = IrType::Range { element };

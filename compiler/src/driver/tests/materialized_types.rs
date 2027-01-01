@@ -1,9 +1,7 @@
 //! Which of a program's types a build lays out for its target [STOR-6].
 
 use super::module_inputs;
-use crate::{
-    CompilationFailureKind, CompilerLimits, OverlapLowering, SourceInput, check, compile,
-};
+use crate::{CompilationFailureKind, CompilerLimits, OverlapLowering, SourceInput, check, compile};
 
 /// [STOR-6] the target lays out what the build materializes: a declared type
 /// that no emitted function mentions, one behind an uncalled generic body
@@ -61,7 +59,11 @@ fn every_route_to_a_held_type_is_laid_out() {
             Ok(_) => panic!("{ty} holds a Giant and was laid out"),
             Err(failure) => failure,
         };
-        assert_eq!(failure.kind(), CompilationFailureKind::TargetLayout, "{ty}: {failure}");
+        assert_eq!(
+            failure.kind(),
+            CompilationFailureKind::TargetLayout,
+            "{ty}: {failure}"
+        );
     }
 }
 

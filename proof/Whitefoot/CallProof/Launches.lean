@@ -1,8 +1,8 @@
 module
 
-public import Whitefoot.CallProof.Touches
 public import Whitefoot.LaunchViewsProof
 public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.CallProof.Standing
 
 /-!
 # The step that began the members of a taken run [WAIT-2, PAR-1]

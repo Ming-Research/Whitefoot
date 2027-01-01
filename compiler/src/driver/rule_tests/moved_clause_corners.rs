@@ -38,9 +38,7 @@ fn right(verdict: &Result<(), CompilationFailure>, expected: &Expect) -> bool {
 fn hold(cases: Vec<(&str, String, Expect)>) {
     let mut wrong = Vec::new();
     for (name, items, expected) in cases {
-        let verdict = judge(
-            &format!("{TABLE}{}\n{MAIN}", items.trim_end()),
-        );
+        let verdict = judge(&format!("{TABLE}{}\n{MAIN}", items.trim_end()));
         if !right(&verdict, &expected) {
             wrong.push(format!(
                 "== {name}: expected {expected:?}, got {:?}",
@@ -59,9 +57,7 @@ fn beside(interface: &str, items: &str) -> Result<(), CompilationFailure> {
         "pkg::data: [];\npkg: [pkg::data, std::process];\n\nentry main = pkg::main;\n",
         &[("data/module.wfm", interface), ("main.wf", &main)],
     )
-    .with(|graph, inputs| {
-        crate::check_module_program(graph, inputs, CompilerLimits::default())
-    })
+    .with(|graph, inputs| crate::check_module_program(graph, inputs, CompilerLimits::default()))
 }
 
 /// `probe`, which returns `unit`.
@@ -754,7 +750,9 @@ fn a_moved_clause_reads_no_dead_value_below_a_subscript_or_an_operation() {
         ),
         (
             "ended in a header's conclusion",
-            ended(&header("forall low(j in 0_u64..4_u64): at^ <= table[j] + 9_u64")),
+            ended(&header(
+                "forall low(j in 0_u64..4_u64): at^ <= table[j] + 9_u64",
+            )),
             ENDED,
         ),
         (

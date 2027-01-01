@@ -59,10 +59,17 @@ impl PermissionTable {
                 let function = &functions[id.0 as usize];
                 let sites = sites_by_node(function.body.as_deref().unwrap_or_default(), boundaries);
                 let site = |node: &NodePath| {
-                    sites.get(node).cloned().unwrap_or_else(|| panic!("{} has the statement {node:?}", function.name))
+                    sites
+                        .get(node)
+                        .cloned()
+                        .unwrap_or_else(|| panic!("{} has the statement {node:?}", function.name))
                 };
                 let found = |statement: &NodePath| {
-                    overlap.function(id)?.loops.iter().find(|found| found.statement == *statement)
+                    overlap
+                        .function(id)?
+                        .loops
+                        .iter()
+                        .find(|found| found.statement == *statement)
                 };
                 let split = |statement: &NodePath| found(statement).map(|found| &found.split);
                 FunctionPermissions {
@@ -79,7 +86,9 @@ impl PermissionTable {
                     runs: permissions
                         .runs
                         .iter()
-                        .map(|run| PermittedRun { sites: run.iter().map(site).collect() })
+                        .map(|run| PermittedRun {
+                            sites: run.iter().map(site).collect(),
+                        })
                         .collect(),
                     loops: permissions
                         .loops
@@ -93,9 +102,12 @@ impl PermissionTable {
                                     Accumulation::Mark(_) => None,
                                 })
                                 .collect(),
-                            actualization: split(&judged.node).and_then(super::Split::actualization),
-                            indexed: split(&judged.node).map_or_else(Vec::new, |split| split.indexed().to_vec()),
-                            entered: found(&judged.node).map_or_else(Vec::new, |found| found.entered.clone()),
+                            actualization: split(&judged.node)
+                                .and_then(super::Split::actualization),
+                            indexed: split(&judged.node)
+                                .map_or_else(Vec::new, |split| split.indexed().to_vec()),
+                            entered: found(&judged.node)
+                                .map_or_else(Vec::new, |found| found.entered.clone()),
                             statement: judged.node,
                             verdict: judged.verdict,
                         })
@@ -108,7 +120,9 @@ impl PermissionTable {
 
     /// The table of the function `name`.
     pub(crate) fn named(&self, name: &str) -> Option<&FunctionPermissions> {
-        self.functions.iter().find(|function| function.function == name)
+        self.functions
+            .iter()
+            .find(|function| function.function == name)
     }
 }
 

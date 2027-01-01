@@ -148,10 +148,12 @@ private def elsewhere (pr : Probe) : Bool :=
 #guard ((cases.map (·.1)).filter elsewhere).map (·.id) ==
   ["stor8-neg-no-heap-names-box", "stor8-neg-no-heap-calls-allocating-row", "const1-neg-eval-overflow"]
 
+-- What takes `Unit` here is computed only by the checks below. Every file that
+-- imports this one would compute a plain value again as it loads.
 /-- The rewritten programs that lose the case's verdict. A local name beside
 a const of its module fails TYPE-6; beside an alias of the moved const it
 fails MOD-4, whose judgment is chapter 5's. -/
-private def changed : List String :=
+private def changed (_ : Unit) : List String :=
   (rewritten.filter fun (pr, _) => !elsewhere pr).filterMap fun (pr, how, p) =>
     let aliased := pr.id == "type6-neg-local-beside-const"
     let rs := p.unitModules.flatMap fun m =>
@@ -159,7 +161,7 @@ private def changed : List String :=
     if ownVerdict pr rs (if aliased then some "MOD-4" else pr.rule) then none
     else some s!"{pr.id}, {how}: {pr.rule} became [{line rs}]"
 
-#eval expectNone changed
+#eval expectNone (changed ())
 
 -- The library module's reports do not depend on the bundle that asks: they
 -- stay when nothing selects it.

@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.PlaceRows
+public import Whitefoot.DescribeProof.Expressions.PlaceOffsets
+public import Whitefoot.DescribeProof.Expressions.Atoms
 
 /-!
 # The walk of a place, of a run's base and what they leave (part L8, #2200)

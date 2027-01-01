@@ -9,8 +9,10 @@ use super::super::audit::audit;
 use super::super::obligations::{self, RecordKind};
 use super::super::{Slot, Sources, Unsupported, separations};
 use super::{KeptForm, forms_of, kept};
-use crate::semantic::model::{BindingId, CheckedCallAccess, CheckedReferenceHolder, CheckedSeparationJudgment};
 use crate::semantic::kernel::tallies::{Counting, Tally};
+use crate::semantic::model::{
+    BindingId, CheckedCallAccess, CheckedReferenceHolder, CheckedSeparationJudgment,
+};
 
 const CELLS: &str = "struct Cell {
   value: u64;
@@ -42,11 +44,19 @@ fn the_audit_reports_a_lost_answer_and_an_unrecorded_judgment() {
     let forms = forms_of(CELLS, &["probe"]);
     let form = kept(&forms, "probe");
     let mut state = form.state().expect("the state forms");
-    let (sources, _) = form.judged(&mut state, Shortcuts::On).expect("the sources are judged");
+    let (sources, _) = form
+        .judged(&mut state, Shortcuts::On)
+        .expect("the sources are judged");
     let whole = audit(&mut state, &form.function, &sources).expect("the audit runs");
-    assert!(whole.defects.is_empty() && whole.separations >= 2, "{whole:?}");
+    assert!(
+        whole.defects.is_empty() && whole.separations >= 2,
+        "{whole:?}"
+    );
 
-    for wanted in [RecordKind::CallSeparation, RecordKind::ReferencePreservation] {
+    for wanted in [
+        RecordKind::CallSeparation,
+        RecordKind::ReferencePreservation,
+    ] {
         let (index, record) = form
             .function
             .obligations
@@ -56,21 +66,36 @@ fn the_audit_reports_a_lost_answer_and_an_unrecorded_judgment() {
             .expect("a record of the kind");
         let mut lost = sources.clone();
         lost.answers[index] = Slot::Unanswered;
-        let defects = audit(&mut state, &form.function, &lost).expect("the audit runs").defects;
+        let defects = audit(&mut state, &form.function, &lost)
+            .expect("the audit runs")
+            .defects;
         assert_eq!(
             defects,
-            [format!("record {index} of kind {wanted:?} is not answered: None")],
+            [format!(
+                "record {index} of kind {wanted:?} is not answered: None"
+            )],
         );
 
-        let judgments = separations::judgments(&form.function, record).expect("a question about places").to_vec();
+        let judgments = separations::judgments(&form.function, record)
+            .expect("a question about places")
+            .to_vec();
         let mut unrecorded = form.function.clone();
         for question in &mut unrecorded.call_separations {
-            question.judgments.retain(|judgment| !judgments.contains(judgment));
+            question
+                .judgments
+                .retain(|judgment| !judgments.contains(judgment));
         }
         assert_eq!(separations::unrecorded(&unrecorded), judgments);
-        let defects = audit(&mut state, &unrecorded, &sources).expect("the audit runs").defects;
+        let defects = audit(&mut state, &unrecorded, &sources)
+            .expect("the audit runs")
+            .defects;
         assert_eq!(defects.len(), judgments.len(), "{defects:?}");
-        assert!(defects.iter().all(|defect| defect.ends_with("has no record")), "{defects:?}");
+        assert!(
+            defects
+                .iter()
+                .all(|defect| defect.ends_with("has no record")),
+            "{defects:?}"
+        );
     }
 }
 
@@ -83,7 +108,9 @@ fn a_judgment_of_a_place_the_state_does_not_name_is_listed_as_unresolved() {
     let whole = kept(&forms, "probe");
     let judged = |form: &KeptForm| {
         let mut state = form.state().expect("the state forms");
-        form.judged(&mut state, Shortcuts::On).expect("the sources are judged").0
+        form.judged(&mut state, Shortcuts::On)
+            .expect("the sources are judged")
+            .0
     };
     let unresolved = |sources: &Sources| {
         sources.unanswered.iter().find_map(|(_, why)| match why {
@@ -97,17 +124,24 @@ fn a_judgment_of_a_place_the_state_does_not_name_is_listed_as_unresolved() {
         let mut unnamed = whole.clone();
         match &mut unnamed.function.separations[number].judgment {
             CheckedSeparationJudgment::Call { left, .. } => {
-                *left = CheckedCallAccess::Below { argument: 0, steps: None };
+                *left = CheckedCallAccess::Below {
+                    argument: 0,
+                    steps: None,
+                };
             }
             CheckedSeparationJudgment::Preserved { holder, .. } => {
                 *holder = CheckedReferenceHolder::Variable(BindingId(u32::MAX));
-            },
+            }
         }
         let sources = judged(&unnamed);
         assert_eq!(unresolved(&sources).as_ref(), Some(&separation.site));
         for (record, slot) in unnamed.function.obligations.iter().zip(&sources.answers) {
-            let asked = separations::judgments(&unnamed.function, record)
-                .is_some_and(|judgments| judgments.iter().any(|judgment| *judgment as usize == number));
+            let asked =
+                separations::judgments(&unnamed.function, record).is_some_and(|judgments| {
+                    judgments
+                        .iter()
+                        .any(|judgment| *judgment as usize == number)
+                });
             assert!(!asked || matches!(slot, Slot::Unanswered), "{slot:?}");
         }
     }
@@ -144,21 +178,36 @@ impl Growing {
     fn items(&self, levels: usize) -> String {
         let mut items = format!("nocopy struct L0 {{\n  {}\n}}\n\n", self.leaf);
         for level in 1..=levels {
-            let _ = write!(items, "nocopy struct L{level} {{\n  items: Array<L{}, 3>;\n}}\n\n", level - 1);
+            let _ = write!(
+                items,
+                "nocopy struct L{level} {{\n  items: Array<L{}, 3>;\n}}\n\n",
+                level - 1
+            );
         }
         if !self.beside.is_empty() {
             let _ = writeln!(items, "{}", self.beside);
         }
-        let _ = write!(items, "fn probe({}root: &L{levels}, flag: Bool", self.parameters);
+        let _ = write!(
+            items,
+            "fn probe({}root: &L{levels}, flag: Bool",
+            self.parameters
+        );
         let names = |level| ["x", "y", "z"].map(|name| format!("{name}{level}"));
         for name in (1..=levels).flat_map(names) {
             let _ = write!(items, ", {name}: u64");
         }
-        let _ = writeln!(items, ") -> result: u64 {}writes(root) contract {{", self.row);
+        let _ = writeln!(
+            items,
+            ") -> result: u64 {}writes(root) contract {{",
+            self.row
+        );
         for name in (1..=levels).flat_map(names) {
             let _ = writeln!(items, "  requires {name} < 3_u64;");
         }
-        let _ = write!(items, "  requires x{levels} != z{levels};\n  requires y{levels} != z{levels};\n}} {{\n");
+        let _ = write!(
+            items,
+            "  requires x{levels} != z{levels};\n  requires y{levels} != z{levels};\n}} {{\n"
+        );
         let (mut above, mut other) = ("root".to_owned(), "root^".to_owned());
         for level in 1..=levels {
             let _ = write!(
@@ -181,8 +230,13 @@ impl Growing {
         let form = kept(&forms, "probe");
         let mut state = form.state().expect("the state forms");
         let counting = Counting::start();
-        let (sources, _) = form.judged(&mut state, Shortcuts::On).expect("the sources are judged");
-        let (pairs, problems) = (counting.of(Tally::PlacePair), counting.of(Tally::PlaceProblem));
+        let (sources, _) = form
+            .judged(&mut state, Shortcuts::On)
+            .expect("the sources are judged");
+        let (pairs, problems) = (
+            counting.of(Tally::PlacePair),
+            counting.of(Tally::PlaceProblem),
+        );
         let mut questions = 0;
         for (record, slot) in form.function.obligations.iter().zip(&sources.answers) {
             if !obligations::kind(&form.function, record).separation() {
@@ -195,7 +249,11 @@ impl Growing {
                 self.name
             );
         }
-        assert!(questions >= 1 << levels, "{}: {questions} pairs of paths at {levels} levels", self.name);
+        assert!(
+            questions >= 1 << levels,
+            "{}: {questions} pairs of paths at {levels} levels",
+            self.name
+        );
         Counted {
             pairs: pairs as usize,
             problems: problems as usize,

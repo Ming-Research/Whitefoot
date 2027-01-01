@@ -38,9 +38,18 @@ struct Configuration {
 /// The io_uring route at one and two drivers, and the readiness route, which
 /// runs one driver.
 const CONFIGURATIONS: [Configuration; 3] = [
-    Configuration { native_ring: true, drivers: "1" },
-    Configuration { native_ring: true, drivers: "2" },
-    Configuration { native_ring: false, drivers: "1" },
+    Configuration {
+        native_ring: true,
+        drivers: "1",
+    },
+    Configuration {
+        native_ring: true,
+        drivers: "2",
+    },
+    Configuration {
+        native_ring: false,
+        drivers: "1",
+    },
 ];
 
 /// How many placed runs a case needs in a one-driver configuration and in
@@ -53,7 +62,11 @@ struct Wanted {
 
 impl Wanted {
     fn of(self, configuration: Configuration) -> usize {
-        if configuration.drivers == "1" { self.one_driver } else { self.two_drivers }
+        if configuration.drivers == "1" {
+            self.one_driver
+        } else {
+            self.two_drivers
+        }
     }
 }
 
@@ -61,7 +74,11 @@ impl Configuration {
     fn describe(self) -> String {
         format!(
             "{} at {} driver(s)",
-            if self.native_ring { "io_uring" } else { "no ring" },
+            if self.native_ring {
+                "io_uring"
+            } else {
+                "no ring"
+            },
             self.drivers
         )
     }
@@ -134,7 +151,10 @@ fn require(
             .filter(|line| line.starts_with("driver: "))
             .collect::<Vec<_>>()
             .join(" | ");
-        seen.push(format!("{code:?}{} [{drivers}]", if counts { "" } else { " (not placed)" }));
+        seen.push(format!(
+            "{code:?}{} [{drivers}]",
+            if counts { "" } else { " (not placed)" }
+        ));
         let within = matches!(code, Some(value) if (0..=limit).contains(&value));
         if (counts || judged == Judged::Every) && !within {
             return Some(format!(
@@ -146,7 +166,10 @@ fn require(
         if counts {
             qualified += 1;
             if qualified == wanted {
-                eprintln!("{case}: {wanted} runs within {limit}:\n  {}", seen.join("\n  "));
+                eprintln!(
+                    "{case}: {wanted} runs within {limit}:\n  {}",
+                    seen.join("\n  ")
+                );
                 return None;
             }
         }
@@ -190,7 +213,10 @@ fn require_beside_reader(
                         byte.reported,
                         byte.delay,
                         configuration.native_ring,
-                        &[("WF_DRIVERS", configuration.drivers), ("WF_SCHED_REPORT", "2")],
+                        &[
+                            ("WF_DRIVERS", configuration.drivers),
+                            ("WF_SCHED_REPORT", "2"),
+                        ],
                     )
                 },
                 |output| configuration.drivers == "1" || computation_stayed(&output.stderr),
@@ -213,22 +239,34 @@ fn require_beside_reader(
 #[test]
 fn a_read_whose_byte_arrives_returns_beside_a_computation() {
     let program = build_program(&compile_program("read_beside_computation.wf"));
-    let wanted = Wanted { one_driver: 8, two_drivers: 64 };
-    let byte = ByteAfter { reported: 1, delay: Duration::from_millis(40) };
+    let wanted = Wanted {
+        one_driver: 8,
+        two_drivers: 64,
+    };
+    let byte = ByteAfter {
+        reported: 1,
+        delay: Duration::from_millis(40),
+    };
     require_beside_reader(&program, "read", wanted, 40 + HANDOFF_LIMIT_MS, byte);
 }
 
 /// The byte the program reads after the bounded or watched read has ended:
 /// written once it reports that end, its second output byte, so that no byte
 /// can reach a read before it ends, and a run lasts as long as its read.
-const AFTER_THE_READ: ByteAfter = ByteAfter { reported: 2, delay: Duration::ZERO };
+const AFTER_THE_READ: ByteAfter = ByteAfter {
+    reported: 2,
+    delay: Duration::ZERO,
+};
 
 /// The read's deadline is 50 ms away while the other context would compute for
 /// 2 s; the read ends within 100 ms after the deadline.
 #[test]
 fn a_read_whose_deadline_passes_ends_beside_a_computation() {
     let program = build_program(&compile_program("deadline_beside_computation.wf"));
-    let wanted = Wanted { one_driver: 10, two_drivers: 10 };
+    let wanted = Wanted {
+        one_driver: 10,
+        two_drivers: 10,
+    };
     require_beside_reader(&program, "deadline", wanted, 150, AFTER_THE_READ);
 }
 
@@ -237,7 +275,10 @@ fn a_read_whose_deadline_passes_ends_beside_a_computation() {
 #[test]
 fn a_fired_watch_ends_a_read_beside_a_computation() {
     let program = build_program(&compile_program("cancel_beside_computation.wf"));
-    let wanted = Wanted { one_driver: 10, two_drivers: 10 };
+    let wanted = Wanted {
+        one_driver: 10,
+        two_drivers: 10,
+    };
     require_beside_reader(&program, "cancel", wanted, 100, AFTER_THE_READ);
 }
 
@@ -417,10 +458,8 @@ fn statements_with_crossed_parts_suspend_and_complete() {
     let program = build_program(&compile_program("crossed_statements.wf"));
     for drivers in ["1", "2", "4"] {
         for _ in 0..4 {
-            let output = program.run_with_settings(
-                None,
-                &[("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")],
-            );
+            let output = program
+                .run_with_settings(None, &[("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")]);
             assert_eq!(
                 output.status.code(),
                 Some(0),
@@ -442,7 +481,8 @@ fn guards_beside_statements_that_wait_with_a_part_lose_no_wake() {
     let program = build_program(&compile_program("guards_beside_held_targets.wf"));
     for drivers in ["1", "2", "4"] {
         for _ in 0..3 {
-            let output = program.run_with_settings(None, &[("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")]);
+            let output = program
+                .run_with_settings(None, &[("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")]);
             assert_eq!(
                 output.status.code(),
                 Some(0),

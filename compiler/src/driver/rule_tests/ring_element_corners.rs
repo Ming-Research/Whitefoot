@@ -23,7 +23,10 @@ const CASES: [Case; 12] = [
         name: "through a chosen ring",
         source: "fn probe(a: &Ring<u64, 4>, b: &Ring<u64, 4>, flag: Bool, i: u64) -> result: unit ROW {\n  let p = a;\n  if flag {\n    set p = b;\n  }\n  if i < p^.len {\n    let e = &p^[i];\n  }\n  return unit;\n}\n",
         row: "reads(a.len), reads(a[i]), reads(b.len), reads(b[i])",
-        short: &["reads(a.len), reads(a[i]), reads(b.len)", "reads(a.len), reads(b.len), reads(b[i])"],
+        short: &[
+            "reads(a.len), reads(a[i]), reads(b.len)",
+            "reads(a.len), reads(b.len), reads(b[i])",
+        ],
         unread: "reads(a.len), reads(b.len)",
     },
     Case {

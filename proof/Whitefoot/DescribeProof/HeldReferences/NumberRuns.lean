@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.HeldReferences.NumberEdge
+public import Whitefoot.DescribeProof.HeldReferences.NumberTracking
 
 /-! # Which acts can supply a keyed range -/
 

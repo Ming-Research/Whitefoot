@@ -45,11 +45,13 @@ impl Root {
             .collect::<Vec<_>>();
         let below = match steps.get(fields.len()) {
             None => Below::Whole,
-            Some(CheckedPlaceStep::Subscript(subscript)) => Below::Subscript(match &subscript.offset {
-                CheckedExpression::Binding { binding, .. }
-                | CheckedExpression::DerefAddressed { binding, .. } => Some(*binding),
-                _ => None,
-            }),
+            Some(CheckedPlaceStep::Subscript(subscript)) => {
+                Below::Subscript(match &subscript.offset {
+                    CheckedExpression::Binding { binding, .. }
+                    | CheckedExpression::DerefAddressed { binding, .. } => Some(*binding),
+                    _ => None,
+                })
+            }
             Some(_) => Below::Part,
         };
         Self {
@@ -65,10 +67,10 @@ pub(in crate::lowering) fn block_bindings(statements: &[CheckedStatement], roots
     for statement in statements {
         statement_bindings(statement, roots);
         match statement {
-            CheckedStatement::Loop { body, .. }
-            | CheckedStatement::CountedRange { body, .. } => block_bindings(body, roots),
-            CheckedStatement::Match { arms, .. }
-            | CheckedStatement::ValueMatchLet { arms, .. } => {
+            CheckedStatement::Loop { body, .. } | CheckedStatement::CountedRange { body, .. } => {
+                block_bindings(body, roots)
+            }
+            CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
                 for arm in arms {
                     block_bindings(&arm.body, roots);
                 }
@@ -105,7 +107,9 @@ pub(in crate::lowering) fn statement_bindings(statement: &CheckedStatement, root
         }
         CheckedStatement::Set { target, value, .. } => {
             match target {
-                CheckedSetTarget::Place(place) => roots.push(Root::fields(place.binding, place.fields.clone())),
+                CheckedSetTarget::Place(place) => {
+                    roots.push(Root::fields(place.binding, place.fields.clone()))
+                }
                 CheckedSetTarget::RangeIndex(place) => element_roots(place, roots),
                 CheckedSetTarget::Storage(root) => container_roots(root, roots),
             }
@@ -123,12 +127,17 @@ pub(in crate::lowering) fn statement_bindings(statement: &CheckedStatement, root
     }
 }
 
-pub(in crate::lowering) fn expression_bindings(expression: &CheckedExpression, roots: &mut Vec<Root>) {
+pub(in crate::lowering) fn expression_bindings(
+    expression: &CheckedExpression,
+    roots: &mut Vec<Root>,
+) {
     match expression {
         CheckedExpression::Constant(_) | CheckedExpression::NamedConstant { .. } => {}
         CheckedExpression::Binding { binding, .. }
         | CheckedExpression::DerefAddressed { binding, .. } => roots.push(Root::whole(*binding)),
-        CheckedExpression::Project { binding, fields, .. } => {
+        CheckedExpression::Project {
+            binding, fields, ..
+        } => {
             roots.push(Root::fields(*binding, fields.clone()));
         }
         CheckedExpression::BoxTake { binding, path, .. } => {

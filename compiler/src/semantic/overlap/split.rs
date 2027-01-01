@@ -24,14 +24,19 @@ use super::recognize::{
     same_update_path, statement_value,
 };
 use super::storage::target_places;
-use super::{IndexedCall, IndexedFamilyKind, IndexedReduction, LoopActualization, LoopCombine, SharedWrite, Split};
+use super::{
+    IndexedCall, IndexedFamilyKind, IndexedReduction, LoopActualization, LoopCombine, SharedWrite,
+    Split,
+};
 use crate::NodePath;
 use crate::semantic::model::{
     BindingId, CheckedArrayRoot, CheckedContainerRoot, CheckedExpression, CheckedFunction,
     CheckedPlaceStep, CheckedSetTarget, CheckedStatement, CheckedType, CheckedValue, FunctionId,
     WindowShape, expression_children,
 };
-use crate::semantic::places::{PlaceMap, PlaceRoot, ResolvedPlace, UnprovedSeparations, named_place, substituted_steps};
+use crate::semantic::places::{
+    PlaceMap, PlaceRoot, ResolvedPlace, UnprovedSeparations, named_place, substituted_steps,
+};
 
 /// The splits of one program's loops, with the updates each helper makes
 /// through a reference parameter read once.
@@ -74,7 +79,9 @@ impl<'f> Splits<'f> {
         let mut updates = Updates::new(self, places, introduced, None);
         let mut scalar = Scalar::default();
         if !updates.scalar(body, &mut scalar)
-            || scalar.cell.is_some_and(|(accumulator, _)| !updates.only_combined(body, accumulator))
+            || scalar
+                .cell
+                .is_some_and(|(accumulator, _)| !updates.only_combined(body, accumulator))
         {
             return Split::Undescribed;
         }
@@ -82,7 +89,10 @@ impl<'f> Splits<'f> {
         updates.keep(shared);
         let accounted = |write: &SharedWrite| {
             scalar.updates.contains(write)
-                || updates.families.iter().any(|family| family.writes.contains(write))
+                || updates
+                    .families
+                    .iter()
+                    .any(|family| family.writes.contains(write))
         };
         if !shared.iter().all(accounted) {
             return Split::Undescribed;
@@ -212,10 +222,12 @@ impl<'s, 'f> Updates<'s, 'f> {
                 && target.binding().is_some_and(|binding| {
                     !self.introduced.contains(&binding) && !self.places.is_reference(binding)
                 })
-                && !target
-                    .path
-                    .iter()
-                    .any(|step| matches!(step, CheckedPlaceStep::BoxReferent(_) | CheckedPlaceStep::Subscript(_)))
+                && !target.path.iter().any(|step| {
+                    matches!(
+                        step,
+                        CheckedPlaceStep::BoxReferent(_) | CheckedPlaceStep::Subscript(_)
+                    )
+                })
             {
                 return false;
             }
@@ -590,7 +602,9 @@ impl<'s, 'f> Updates<'s, 'f> {
                     let root = roots.bindings.contains(&target.binding())
                         || written.is_empty()
                         || written.iter().any(|place| roots.hold(self.places, place));
-                    if root && !self.update(target, value, (statements, position, &initializers), roots) {
+                    if root
+                        && !self.update(target, value, (statements, position, &initializers), roots)
+                    {
                         return false;
                     }
                 }
@@ -625,7 +639,9 @@ impl<'s, 'f> Updates<'s, 'f> {
         let CheckedSetTarget::Storage(target) = target else {
             return false;
         };
-        let (Some((_, origin)), Some((_, index, fields))) = (self.origin(target), indexed_parts(target)) else {
+        let (Some((_, origin)), Some((_, index, fields))) =
+            (self.origin(target), indexed_parts(target))
+        else {
             return false;
         };
         let Some(family) = self.families.iter().position(|family| {
@@ -710,9 +726,10 @@ impl<'s, 'f> Updates<'s, 'f> {
                 root: CheckedArrayRoot::Binding { binding, fields },
                 offset,
                 ..
-            } if position + 1 == target.path.len() && same_update_atom(&index.offset, offset) => self
-                .places
-                .resolve(PlaceRoot::Binding(*binding), &field_steps(fields)),
+            } if position + 1 == target.path.len() && same_update_atom(&index.offset, offset) => {
+                self.places
+                    .resolve(PlaceRoot::Binding(*binding), &field_steps(fields))
+            }
             CheckedExpression::BufferIndex { root, offset, .. }
                 if position + 1 == target.path.len() && same_update_atom(&index.offset, offset) =>
             {
@@ -780,7 +797,11 @@ impl<'s, 'f> Updates<'s, 'f> {
 
     /// Whether the declared row of `call` writes a place that `meets`
     /// [EFF-5].
-    fn call_writes(&self, call: &CallProjection<'_>, meets: &impl Fn(&ResolvedPlace) -> bool) -> bool {
+    fn call_writes(
+        &self,
+        call: &CallProjection<'_>,
+        meets: &impl Fn(&ResolvedPlace) -> bool,
+    ) -> bool {
         let Some(function) = self.splits.functions.get(call.target.0 as usize) else {
             return true;
         };
@@ -796,7 +817,9 @@ impl<'s, 'f> Updates<'s, 'f> {
                 .and_then(|actual| argument_places(self.places, actual));
             actual.is_none_or(|actual| {
                 actual.into_iter().any(|mut place| {
-                    place.path.extend(substituted_steps(&path.steps, &HashMap::new()));
+                    place
+                        .path
+                        .extend(substituted_steps(&path.steps, &HashMap::new()));
                     meets(&place)
                 })
             })
@@ -821,12 +844,16 @@ impl<'s, 'f> Updates<'s, 'f> {
 
     fn mentions_updated(&self, expression: &CheckedExpression, roots: &Roots) -> bool {
         if let Some(call) = call_projection(expression) {
-            return call.arguments.iter().enumerate().all(|(position, argument)| {
-                self.helpers
-                    .iter()
-                    .any(|helper| helper.call == *call.call && helper.argument == position)
-                    || self.mentions_updated(argument, roots)
-            });
+            return call
+                .arguments
+                .iter()
+                .enumerate()
+                .all(|(position, argument)| {
+                    self.helpers
+                        .iter()
+                        .any(|helper| helper.call == *call.call && helper.argument == position)
+                        || self.mentions_updated(argument, roots)
+                });
         }
         if let Some(binding) = named_binding(expression)
             && !roots.reads.contains(&std::ptr::from_ref(expression))
@@ -895,7 +922,8 @@ impl Roots {
 fn uses(body: &[CheckedStatement], binding: BindingId) -> Option<usize> {
     let mut count = 0;
     for statement in body {
-        if matches!(statement, CheckedStatement::Set { target, .. } if target.binding() == binding) {
+        if matches!(statement, CheckedStatement::Set { target, .. } if target.binding() == binding)
+        {
             return None;
         }
         for expression in evaluated(statement) {

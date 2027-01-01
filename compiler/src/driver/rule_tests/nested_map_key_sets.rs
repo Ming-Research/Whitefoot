@@ -86,7 +86,10 @@ fn verdicts(probe: &str) -> Result<(bool, bool), String> {
         .map_err(|failure| failure.0.clone())?
         .pairs
         .iter()
-        .find(|pair| record.spell(&pair.first).contains("total(") && record.spell(&pair.second).contains("fill("))
+        .find(|pair| {
+            record.spell(&pair.first).contains("total(")
+                && record.spell(&pair.second).contains("fill(")
+        })
         .ok_or("the checker has no such pair")?;
     Ok((overlapped, matches!(new.verdict, Verdict::Granted)))
 }

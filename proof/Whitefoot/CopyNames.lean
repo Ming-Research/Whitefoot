@@ -320,9 +320,9 @@ theorem put (h : StorePlain s) {p : Place} {w : Option Held} (e : s.put p w = so
 theorem bind (h : StorePlain s) {act : ActId} {args : List (String × Held)} (ok : ∀ a ∈ args, a.2.Plain) :
     StorePlain (bindArgs s act args) := by
   intro r x found
-  rcases FrameReach.bind_root found with old | ⟨_, _, a, ha, rfl⟩
+  rcases FrameReach.bind_root found with old | ⟨_, _, ha⟩
   · exact h r x old
-  · exact ok a ha
+  · exact ok _ ha
 
 theorem drops (h : StorePlain s) (acts : List ActId) : StorePlain (acts.foldl Store.dropActivation s) :=
   fun r x e => h r x (FrameReach.drops_root acts s e)

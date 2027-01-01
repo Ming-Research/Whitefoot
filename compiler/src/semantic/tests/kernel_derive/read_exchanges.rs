@@ -17,7 +17,14 @@ use super::reads::{Posed, descents, formed_with_work};
 const ITEMS: &str = "struct Pool {\n  cells: Array<Own, 4>;\n  one: Own;\n  two: Own;\n}\n\nfn renew(one: &Own, other: &Own) -> result: unit writes(one.f), writes(other.f) {\n  set one^.f = 8_u64;\n  set other^.f = 9_u64;\n  return unit;\n}\n\n";
 
 /// The places of an owned structure the generated references may name.
-const PLACES: [&str; 6] = ["root^.one", "root^.two", "root^.cells[i]", "root^.cells[j]", "root^.cells[1_u64]", "side^.one"];
+const PLACES: [&str; 6] = [
+    "root^.one",
+    "root^.two",
+    "root^.cells[i]",
+    "root^.cells[j]",
+    "root^.cells[1_u64]",
+    "side^.one",
+];
 
 /// A program of two references to owned structures, and of whole and partial
 /// writes, exchanges, calls and loops through them, each followed by reads.
@@ -31,7 +38,9 @@ struct Exchanging {
 impl Exchanging {
     fn program(seed: u64) -> String {
         let mut program = Self {
-            text: format!("{ITEMS}fn probe(root: &Pool, side: &Pool, last: &Own, n: u64, i: u64, j: u64, k: u64) -> result: unit writes(root), writes(side), writes(last) contract {{\n  requires i < 4_u64;\n  requires j < 4_u64;\n}} {{\n"),
+            text: format!(
+                "{ITEMS}fn probe(root: &Pool, side: &Pool, last: &Own, n: u64, i: u64, j: u64, k: u64) -> result: unit writes(root), writes(side), writes(last) contract {{\n  requires i < 4_u64;\n  requires j < 4_u64;\n}} {{\n"
+            ),
             draws: Draws::of(seed),
             conditions: 0,
             bindings: 0,
@@ -39,7 +48,10 @@ impl Exchanging {
         for name in ["q", "r"] {
             let (one, other) = (program.draws.one(&PLACES), program.draws.one(&PLACES));
             let condition = program.condition();
-            let _ = write!(program.text, "  let {name} = &{one};\n  if {condition} {{\n    set {name} = &{other};\n  }}\n");
+            let _ = write!(
+                program.text,
+                "  let {name} = &{one};\n  if {condition} {{\n    set {name} = &{other};\n  }}\n"
+            );
         }
         for _ in 0..4 {
             program.step();
@@ -80,14 +92,23 @@ impl Exchanging {
             }
             3 => {
                 let condition = self.condition();
-                let _ = write!(self.text, "  if {condition} {{\n    {first}\n  }} else {{\n    {second}\n  }}\n");
+                let _ = write!(
+                    self.text,
+                    "  if {condition} {{\n    {first}\n  }} else {{\n    {second}\n  }}\n"
+                );
             }
             4 => {
                 let condition = self.condition();
-                let _ = write!(self.text, "  if {condition} {{\n    set {through} = &{place};\n    {first}\n  }}\n");
+                let _ = write!(
+                    self.text,
+                    "  if {condition} {{\n    set {through} = &{place};\n    {first}\n  }}\n"
+                );
             }
             5 => {
-                let _ = write!(self.text, "  for (t{step} in 0_u64..n) {{\n    {first}\n  }}\n");
+                let _ = write!(
+                    self.text,
+                    "  for (t{step} in 0_u64..n) {{\n    {first}\n  }}\n"
+                );
             }
             6 => {
                 let _ = write!(
@@ -103,14 +124,24 @@ impl Exchanging {
             }
         }
         self.read(&format!("{through}^.f"));
-        let other = self.draws.one(&["q^.f", "r^.f", "root^.one.f", "root^.cells[i].f", "side^.one.f", "last^.f"]);
+        let other = self.draws.one(&[
+            "q^.f",
+            "r^.f",
+            "root^.one.f",
+            "root^.cells[i].f",
+            "side^.one.f",
+            "last^.f",
+        ]);
         self.read(other);
     }
 
     fn read(&mut self, place: &str) {
         let binding = self.bindings;
         self.bindings += 1;
-        let _ = write!(self.text, "  let v{binding} = {place};\n  invariant is{binding}: v{binding} == 5_u64;\n");
+        let _ = write!(
+            self.text,
+            "  let v{binding} = {place};\n  invariant is{binding}: v{binding} == 5_u64;\n"
+        );
     }
 }
 
@@ -127,12 +158,17 @@ const SEEDS: [u64; 6] = [4, 5, 16, 26, 35, 73];
 fn exchanges_calls_and_rebinding_loops_agree_with_reading_every_place_by_itself() {
     for seed in SEEDS {
         let source = Exchanging::program(seed);
-        let posed = posed(&source).unwrap_or_else(|why| panic!("no analysis phase: {why}\n{source}"));
+        let posed =
+            posed(&source).unwrap_or_else(|why| panic!("no analysis phase: {why}\n{source}"));
         for ceiling in [ATOMS, 8, 3] {
             let mut found = Compared::default();
             values_compared(&posed, ceiling, Trial::default(), &mut found);
             judgments_compared(&posed, ceiling, &mut found);
-            assert!(found.differences.is_empty(), "seed {seed}, ceiling {ceiling}: {}\n{source}", found.differences.join("\n"));
+            assert!(
+                found.differences.is_empty(),
+                "seed {seed}, ceiling {ceiling}: {}\n{source}",
+                found.differences.join("\n")
+            );
         }
     }
 }
@@ -145,17 +181,32 @@ fn an_exchange_through_two_descents_stops_at_the_ceiling() {
     let mut before = None;
     for levels in [6, 8] {
         let place = vec!["a"; levels].join(".");
-        let body = format!("  swap(first: q0, second: p0);\n  let x = root^.{place}.f;\n  invariant same: x == 5_u64;\n");
+        let body = format!(
+            "  swap(first: q0, second: p0);\n  let x = root^.{place}.f;\n  invariant same: x == 5_u64;\n"
+        );
         let items = descents(levels, false, &["q", "p"], &body)
             .replace("  a: u64;", "  a: Own;")
             .replace("  b: u64;", "  b: Own;");
-        let posed = Posed::of(&format!("nocopy struct Own {{\n  f: u64;\n}}\n\n{items}"), "descents");
-        let mut state = posed.kept.state().expect("the state forms").tried(32, Trial::default());
+        let posed = Posed::of(
+            &format!("nocopy struct Own {{\n  f: u64;\n}}\n\n{items}"),
+            "descents",
+        );
+        let mut state = posed
+            .kept
+            .state()
+            .expect("the state forms")
+            .tried(32, Trial::default());
         let (work, point, goal) = formed_with_work(&posed, &mut state, "same");
         eprintln!("{levels} levels: {work}");
-        assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, Outcome::OverCeiling(Ceiling::Atoms));
+        assert_eq!(
+            judge(&mut state, point, &goal).expect("judged").outcome,
+            Outcome::OverCeiling(Ceiling::Atoms)
+        );
         if let Some(before) = before {
-            assert!(2 * work <= 5 * before, "{work} at {levels} levels, {before} at two fewer");
+            assert!(
+                2 * work <= 5 * before,
+                "{work} at {levels} levels, {before} at two fewer"
+            );
         }
         before = Some(work);
     }
@@ -172,13 +223,20 @@ fn a_place_a_call_renews_on_every_arm_counts_nothing_it_held() {
     let mut faults = Vec::new();
     for (what, reference) in [
         ("directly", "  let r = &t^[1_u64];\n"),
-        ("by both arms", "  let r = &t^[1_u64];\n  if n > 20_u64 {\n    set r = &t^[1_u64];\n  }\n"),
+        (
+            "by both arms",
+            "  let r = &t^[1_u64];\n  if n > 20_u64 {\n    set r = &t^[1_u64];\n  }\n",
+        ),
     ] {
         let items = format!(
             "{own}fn probe(t: &Array<Own, 4>, n: u64, i: u64) -> result: unit writes(t) contract {{\n  requires 1_u64 < i;\n  requires i < 4_u64;\n}} {{\n  let q = &t^[0_u64];\n  if n > 1_u64 {{\n    set q = &t^[1_u64];\n  }}\n  if n > 10_u64 {{\n    set q^.f = 3_u64;\n  }}\n  if n > 11_u64 {{\n    set q^.f = 4_u64;\n  }}\n  if n > 12_u64 {{\n    set q^.f = 6_u64;\n  }}\n{reference}  renew(one: &t^[i], other: r);\n  let x = t^[1_u64].f;\n  invariant renewed: x == 5_u64;\n  return unit;\n}}\n"
         );
         let posed = Posed::of(&items, "probe");
-        let mut state = posed.kept.state().expect("the state forms").tried(2, Trial::default());
+        let mut state = posed
+            .kept
+            .state()
+            .expect("the state forms")
+            .tried(2, Trial::default());
         let value = only_value(&posed.goal(&mut state, "renewed").1);
         if matches!(state.node(value), Node::OverCeiling(_)) {
             faults.push(format!("named {what}: {:?}", state.node(value)));

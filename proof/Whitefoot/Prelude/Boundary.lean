@@ -175,6 +175,33 @@ def hostDeclaration (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     ReadRecords.instanceName { fn := .decl m name, tys := args }
   return { app with id, fn := { app.fn with host := true } }
 
+/-- Instantiation retains the written entries, each rooted at a reference
+parameter. The types and constants do not change the list of steps. -/
+theorem Function.instantiated_effects {f : Function} {inv : Inventory} {ctx : List Bound}
+    {types : List Ty} {consts : List CArg} {s : Specialization}
+    (built : f.instantiate inv ctx types consts = some s) :
+    f.effectRow = some s.fn.boundary.row ∧
+    ∀ e ∈ s.fn.boundary.row, ∃ p ∈ s.fn.boundary.params, p.name = e.root ∧ p.mode ≠ .owned := by
+  unfold Function.instantiate Function.instantiateIn at built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨ps, _, built⟩ := Option.bind_eq_some_iff.mp built
+  split at built <;> try contradiction
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨row, written, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, checked, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  cases Option.some.inj built
+  refine ⟨written, ?_⟩
+  have ok : (row.all fun e => ps.any fun p => p.name == e.root && p.mode != .owned) = true := by
+    apply Classical.byContradiction
+    intro bad
+    simp [guard, bad] at checked
+  intro e he
+  obtain ⟨p, hp, good⟩ := List.any_eq_true.mp (List.all_eq_true.mp ok e he)
+  exact ⟨p, hp, by simpa using good⟩
+
 def specializationOf (name : String) (types : List Ty) (consts : List CArg := [])
     (inv : Inventory := Inventory.of []) (ctx : List Bound := []) : Option Specialization :=
   (function? name).bind fun f => f.instantiate inv ctx types consts

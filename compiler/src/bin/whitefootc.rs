@@ -5,40 +5,19 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use whitefoot::{
-    Architecture, BuildCache, COMPLETION_BRIDGE_HEADER, COMPLETION_BRIDGE_SOURCE,
-    COMPLETION_CONTRACT_HEADER, COMPLETION_FILE_ADAPTER_HEADER, COMPLETION_FILE_ADAPTER_SOURCE,
-    COMPLETION_FILE_POSIX_HEADER, COMPLETION_LINUX_IO_URING_HEADER, COMPLETION_RUNTIME_SOURCE,
-    COMPLETION_SOCKET_ADDRESS_HEADER, COMPLETION_STOP_SIGNALS_SOURCE,
-    COMPLETION_WINDOWS_IOCP_HEADER, CONCURRENT_MAP_HEADER, CONCURRENT_MAP_SOURCE, CallGrain,
-    CheckOutcome, CheckVerdict, CompilationFailure, CompilerLimits, DISPATCH_LEDGER_PREFIX,
-    DiagnosticFormat, FLOOR_STACK_BYTES, FormatGrammar,
-    FormattedFile, FragmentGranularity, HOST_OPTIMIZATION_ARGUMENTS, KEYED_TABLE_SOURCE,
-    LOCK_LEDGER_PREFIX, ModuleEntry, ModuleProgramFailure, ORDINARY_VALUES_HEADER,
-    ORDINARY_VALUES_LLVM, ORDINARY_VALUES_SOURCE, OverlapLowering,
-    RecursionBudget, SCHED_CORE_HEADER, SCHED_CORE_SOURCE,
-    SCHED_ENTRY_HEADER, SCHED_ENTRY_SOURCE, SCHED_PRIM_HEADER, Sanitizer, SourceInput, WINDOWS_RUNTIME_HEADER,
-    RedundantDeletion, build_module_entry_for_emission, canonical_format, check, check_module_program,
-    check_with_cache, compile_for_emission, content_digest, delete_redundant_in_program, delete_redundant_sources, discover_module_sources, entry_verdict,
-    form_module_program_graph, format_module_program, module_program_identity, module_verdict,
-    prepare_toolchain, render_driver_failure, render_driver_note, render_module_interface,
-    resolved_toolchain, running_compiler_identity, source_bundle_identity, split_module_named,
-    stack_ledger, toolchain_facts_report, toolchain_probe_note,
-};
-
-// `HOST_LINK_LIBRARIES` is here rather than above because its one reader is
-// this platform's `TARGET_LINK_LIBRARIES`: Windows names no library of its
-// own, so an unconditional import of it is an unused import there, and that
-// is a clippy error on the host that would find it last.
-#[cfg(not(target_os = "windows"))]
-use whitefoot::{
-    COMPLETION_FILE_POSIX_SOURCE, COMPLETION_LINUX_IO_URING_SOURCE, COMPLETION_WAIT_HOST_SOURCE,
-    FLOOR_RUNTIME_SOURCE, HOST_LINK_LIBRARIES, SCHED_PRIM_HOST_SOURCE,
-};
-
-#[cfg(target_os = "windows")]
-use whitefoot::{
-    COMPLETION_FILE_WINDOWS_SOURCE, COMPLETION_WAIT_WINDOWS_SOURCE, COMPLETION_WINDOWS_IOCP_SOURCE,
-    FLOOR_WINDOWS_RUNTIME_SOURCE, SCHED_PRIM_WINDOWS_SOURCE, WINDOWS_RUNTIME_SOURCE,
+    Architecture, BuildCache, CallGrain, CheckOutcome, CheckVerdict, CompilationFailure,
+    CompilerLimits, DISPATCH_LEDGER_PREFIX, DiagnosticFormat, FLOOR_STACK_BYTES, FormatGrammar,
+    FormattedFile, FragmentGranularity, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS,
+    LOCK_LEDGER_PREFIX, ModuleEntry, ModuleProgramFailure, OverlapLowering,
+    RUNTIME_COMPILE_ARGUMENTS as TARGET_COMPILE_ARGUMENTS, RecursionBudget, RedundantDeletion,
+    RuntimeUnit, Sanitizer, SourceInput, build_module_entry_for_emission, canonical_format, check,
+    check_module_program, check_module_program_with_cache, check_with_cache, compile_for_emission,
+    content_digest, delete_redundant_in_program, delete_redundant_sources, entry_verdict,
+    format_module_program, module_program_identity, module_verdict, prepare_toolchain,
+    render_driver_failure, render_driver_note, render_module_interface, resolved_toolchain,
+    running_compiler_identity, runtime_unit_arguments, runtime_unit_language,
+    source_bundle_identity, split_module_named, stack_ledger, toolchain_facts_report,
+    toolchain_probe_note,
 };
 
 const USAGE: &str = "usage: whitefootc [--emit-llvm] [--par] [--par-call-grain auto|off] [--par-sequential-refusal] [--par-recursive-frontier auto|N|off] [--no-overlap] [--par-ledger] \
@@ -50,157 +29,6 @@ const USAGE: &str = "usage: whitefootc [--emit-llvm] [--par] [--par-call-grain a
 // same source compiles on the other hosts. Own the driver thread's stack so a
 // source program's acceptance does not depend on the host executable format.
 const COMPILER_DRIVER_STACK_BYTES: usize = 8 * 1024 * 1024;
-
-/// One compiler-owned runtime file and the path its quoted includes expect it
-/// to have below the driver's private staging root.
-///
-/// The sources deliberately keep the repository's `backend/` topology:
-/// `completion/bridge.c` reaches the scheduler core as `../sched/core.h` and
-/// the Windows host runtime as `../windows_runtime.h`, so flattening these
-/// bytes into one directory would change the meaning of those includes even
-/// though every required file was written.
-#[derive(Clone, Copy)]
-struct RuntimeUnit {
-    relative_path: &'static str,
-    source: &'static str,
-}
-
-const fn unit(relative_path: &'static str, source: &'static str) -> RuntimeUnit {
-    RuntimeUnit {
-        relative_path,
-        source,
-    }
-}
-
-/// One rule holds for all six lists below, and it is what makes the staged
-/// tree the same shape on every platform: *every header of a group is shared*,
-/// and only the group's `.c` files and its clang input list are this
-/// platform's.
-///
-/// A header is inert -- it is never a clang input, and it reaches the compiler
-/// only when a compiled unit includes it -- so staging one a link will not
-/// open costs a write and nothing else. Staging one a link *does* open is not
-/// optional, and the two are not distinguishable by platform: `bridge.c` is
-/// one shared unit whose `#if` arms name `windows_iocp.h` and
-/// `../windows_runtime.h` in text that a POSIX build never compiles but that
-/// any reader, and `runtime_staging_closes_every_quoted_include`, still walks.
-/// Splitting headers by platform would make that walk answer differently on
-/// two hosts for one set of bytes.
-///
-/// The units every program links, whatever it does: the resource-exhaustion
-/// floor, and on Windows the host runtime whose bootstrap the emitted module
-/// names.
-const FLOOR_SHARED_UNITS: &[RuntimeUnit] = &[unit("windows_runtime.h", WINDOWS_RUNTIME_HEADER)];
-
-#[cfg(not(target_os = "windows"))]
-const FLOOR_PLATFORM_UNITS: &[RuntimeUnit] = &[unit("wf_floor.c", FLOOR_RUNTIME_SOURCE)];
-#[cfg(not(target_os = "windows"))]
-const FLOOR_COMPILE_UNITS: &[&str] = &["wf_floor.c"];
-
-#[cfg(target_os = "windows")]
-const FLOOR_PLATFORM_UNITS: &[RuntimeUnit] = &[
-    unit("wf_floor_windows.c", FLOOR_WINDOWS_RUNTIME_SOURCE),
-    unit("windows_runtime.c", WINDOWS_RUNTIME_SOURCE),
-];
-#[cfg(target_os = "windows")]
-const FLOOR_COMPILE_UNITS: &[&str] = &["wf_floor_windows.c", "windows_runtime.c"];
-
-/// The scheduler core and the platform layer over it. One core, one entry, and
-/// one leaf per platform holding the seven primitives
-/// (`research/investigations/io-model/PARK-ON-MISS.md` section 7.1).
-const CORE_SHARED_UNITS: &[RuntimeUnit] = &[
-    unit("sched/core.h", SCHED_CORE_HEADER),
-    unit("sched/prim.h", SCHED_PRIM_HEADER),
-    unit("sched/entry.h", SCHED_ENTRY_HEADER),
-    unit("sched/core.c", SCHED_CORE_SOURCE),
-    unit("sched/entry.c", SCHED_ENTRY_SOURCE),
-];
-
-#[cfg(not(target_os = "windows"))]
-const CORE_PLATFORM_UNITS: &[RuntimeUnit] = &[unit("sched/prim_host.c", SCHED_PRIM_HOST_SOURCE)];
-#[cfg(not(target_os = "windows"))]
-const CORE_COMPILE_UNITS: &[&str] = &["sched/core.c", "sched/prim_host.c", "sched/entry.c"];
-
-#[cfg(target_os = "windows")]
-const CORE_PLATFORM_UNITS: &[RuntimeUnit] =
-    &[unit("sched/prim_windows.c", SCHED_PRIM_WINDOWS_SOURCE)];
-#[cfg(target_os = "windows")]
-const CORE_COMPILE_UNITS: &[&str] = &["sched/core.c", "sched/prim_windows.c", "sched/entry.c"];
-
-/// The completion runtime: one wake epoch, one bridge, one file adapter, every
-/// platform's header, and per platform the wait set, the host leaf of the
-/// adapter, and the kernel completion ring.
-const COMPLETION_SHARED_UNITS: &[RuntimeUnit] = &[
-    unit("completion/contract.h", COMPLETION_CONTRACT_HEADER),
-    unit("completion/file_adapter.h", COMPLETION_FILE_ADAPTER_HEADER),
-    unit("completion/bridge.h", COMPLETION_BRIDGE_HEADER),
-    unit(
-        "concurrent_map_layout.h",
-        whitefoot::CONCURRENT_MAP_LAYOUT_HEADER,
-    ),
-    unit("completion/file_posix.h", COMPLETION_FILE_POSIX_HEADER),
-    unit(
-        "completion/socket_address.h",
-        COMPLETION_SOCKET_ADDRESS_HEADER,
-    ),
-    unit(
-        "completion/linux_io_uring.h",
-        COMPLETION_LINUX_IO_URING_HEADER,
-    ),
-    unit("completion/windows_iocp.h", COMPLETION_WINDOWS_IOCP_HEADER),
-    unit("completion/runtime.c", COMPLETION_RUNTIME_SOURCE),
-    unit("completion/file_adapter.c", COMPLETION_FILE_ADAPTER_SOURCE),
-    unit("completion/bridge.c", COMPLETION_BRIDGE_SOURCE),
-    unit("completion/stop_signals.c", COMPLETION_STOP_SIGNALS_SOURCE),
-    unit("concurrent_map.h", CONCURRENT_MAP_HEADER),
-    unit("concurrent_map.c", CONCURRENT_MAP_SOURCE),
-    unit("keyed_table.c", KEYED_TABLE_SOURCE),
-];
-
-#[cfg(not(target_os = "windows"))]
-const COMPLETION_PLATFORM_UNITS: &[RuntimeUnit] = &[
-    unit("completion/wait_host.c", COMPLETION_WAIT_HOST_SOURCE),
-    unit("completion/file_posix.c", COMPLETION_FILE_POSIX_SOURCE),
-    unit(
-        "completion/linux_io_uring.c",
-        COMPLETION_LINUX_IO_URING_SOURCE,
-    ),
-];
-#[cfg(not(target_os = "windows"))]
-const COMPLETION_COMPILE_UNITS: &[&str] = &[
-    "completion/runtime.c",
-    "completion/wait_host.c",
-    "completion/file_adapter.c",
-    "completion/file_posix.c",
-    "completion/bridge.c",
-    "completion/stop_signals.c",
-    "completion/linux_io_uring.c",
-    "keyed_table.c",
-];
-
-#[cfg(target_os = "windows")]
-const COMPLETION_PLATFORM_UNITS: &[RuntimeUnit] = &[
-    unit("completion/wait_windows.c", COMPLETION_WAIT_WINDOWS_SOURCE),
-    unit("completion/file_windows.c", COMPLETION_FILE_WINDOWS_SOURCE),
-    unit("completion/windows_iocp.c", COMPLETION_WINDOWS_IOCP_SOURCE),
-];
-#[cfg(target_os = "windows")]
-const COMPLETION_COMPILE_UNITS: &[&str] = &[
-    "completion/runtime.c",
-    "completion/wait_windows.c",
-    "completion/file_adapter.c",
-    "completion/file_windows.c",
-    "completion/bridge.c",
-    "completion/stop_signals.c",
-    "completion/windows_iocp.c",
-    "keyed_table.c",
-];
-
-/// The arguments this host's link needs beside the dialect and the inputs.
-#[cfg(not(target_os = "windows"))]
-const TARGET_COMPILE_ARGUMENTS: &[&str] = &["-pthread"];
-#[cfg(target_os = "windows")]
-const TARGET_COMPILE_ARGUMENTS: &[&str] = &[];
 
 /// The linker a link-time-optimized link runs on this host, and the
 /// argument prefix naming the directory where a ThinLTO link of fragments
@@ -221,14 +49,6 @@ const LTO_LINKER: &[&str] = &["-fuse-ld=lld"];
 const LTO_LINKER: &[&str] = &["-fuse-ld=lld", "-Wl,-z,separate-code"];
 #[cfg(not(target_os = "macos"))]
 const THIN_LINK_CACHE: &str = "-Wl,--thinlto-cache-dir=";
-
-/// The libraries this host's link needs. The ordinary Windows library uses
-/// Winsock and the shell's Unicode command-line conversion. The build launcher
-/// defines `main`; argument conversion does not require a `wmain` entry.
-#[cfg(not(target_os = "windows"))]
-const TARGET_LINK_LIBRARIES: &[&str] = HOST_LINK_LIBRARIES;
-#[cfg(target_os = "windows")]
-const TARGET_LINK_LIBRARIES: &[&str] = &["-lws2_32", "-lshell32"];
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -348,9 +168,11 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
         if options.delete_redundant {
             let (graph, sources) = read_module_program(graph)?;
             let inputs = module_inputs(&sources);
-            let destinations = resolve_format_destinations(sources.iter().map(|source| Path::new(&source.display_path)))?;
-            let deletion =
-                delete_redundant_in_program(&graph, &inputs, CompilerLimits::default()).map_err(Stop::Compilation)?;
+            let destinations = resolve_format_destinations(
+                sources.iter().map(|source| Path::new(&source.display_path)),
+            )?;
+            let deletion = delete_redundant_in_program(&graph, &inputs, CompilerLimits::default())
+                .map_err(Stop::Compilation)?;
             let originals = sources.iter().map(|source| source.bytes.clone()).collect();
             return finish_deletion(deletion, originals, &destinations);
         }
@@ -383,7 +205,8 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
         .collect();
     if let Some(destinations) = destinations {
         if options.delete_redundant {
-            let deletion = delete_redundant_sources(&inputs, CompilerLimits::default()).map_err(Stop::Compilation)?;
+            let deletion = delete_redundant_sources(&inputs, CompilerLimits::default())
+                .map_err(Stop::Compilation)?;
             return finish_deletion(deletion, bytes, &destinations);
         }
         let rendered = canonical_format(&inputs, FormatGrammar::Program, CompilerLimits::default())
@@ -460,7 +283,11 @@ fn finish_deletion(
         .sources
         .into_iter()
         .zip(destinations.iter().zip(originals))
-        .map(|(bytes, (path, original))| FormattedFile { path: path.clone(), original, bytes })
+        .map(|(bytes, (path, original))| FormattedFile {
+            path: path.clone(),
+            original,
+            bytes,
+        })
         .collect::<Vec<_>>();
     rewrite_formatted_destinations(&files, destinations)?;
     for statement in &deletion.unreachable {
@@ -765,7 +592,11 @@ fn run_module_program(
                     &[("entry", verdict.map_err(Stop::Compilation)?, analyses)],
                 )?;
             }
-            None => check_module_program(&graph, &inputs, limits).map_err(Stop::Compilation)?,
+            None => match cache {
+                Some(cache) => check_module_program_with_cache(&graph, &inputs, limits, cache),
+                None => check_module_program(&graph, &inputs, limits),
+            }
+            .map_err(Stop::Compilation)?,
         }
         return Ok(None);
     }
@@ -836,30 +667,19 @@ fn selected_entry(options: &Options) -> Result<Option<ModuleEntry<'_>>, Stop> {
 fn read_module_program(
     graph_path: &Path,
 ) -> Result<(whitefoot::ModuleGraph, Vec<whitefoot::ModuleSourceFile>), Stop> {
-    let graph =
-        form_module_program_graph(graph_path, CompilerLimits::default()).map_err(|failure| {
-            match failure {
-                ModuleProgramFailure::Compilation(failure) => Stop::Compilation(failure),
-                ModuleProgramFailure::Discovery(failure) => Stop::invocation(failure.to_string()),
-            }
-        })?;
-    let root = graph_path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let sources = discover_module_sources(root, &graph)
-        .map_err(|failure| Stop::invocation(failure.to_string()))?;
-    Ok((graph, sources))
+    whitefoot::read_module_program(graph_path, CompilerLimits::default()).map_err(|failure| {
+        match failure {
+            ModuleProgramFailure::Compilation(failure) => Stop::Compilation(failure),
+            ModuleProgramFailure::Discovery(failure) => Stop::invocation(failure.to_string()),
+        }
+    })
 }
 
 /// Each record placed in its module and role.
 fn module_inputs(sources: &[whitefoot::ModuleSourceFile]) -> Vec<SourceInput<'_>> {
     sources
         .iter()
-        .map(|source| {
-            SourceInput::from_host_path(&source.logical_path, &source.display_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
+        .map(whitefoot::ModuleSourceFile::input)
         .collect()
 }
 
@@ -1186,7 +1006,10 @@ fn print_stack_ledger(llvm: &str) -> Result<Vec<String>, String> {
         std::fs::write(&module, llvm)
             .map_err(|error| format!("cannot write the ledger module: {error}"))?;
         let toolchain = resolved_toolchain()?;
-        #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "host toolchain, not a test program"
+        )]
         let status = toolchain
             .command()
             .arg("-x")
@@ -1225,32 +1048,7 @@ fn print_stack_ledger(llvm: &str) -> Result<Vec<String>, String> {
 /// with this platform's leaves. Only emitted heap references add the separate
 /// allocator unit; ordinary source-call classifications select no units.
 fn runtime_units(llvm: &str) -> (Vec<RuntimeUnit>, Vec<&'static str>) {
-    let mut staged: Vec<RuntimeUnit> = FLOOR_SHARED_UNITS.to_vec();
-    staged.extend([
-        unit("heap.c", whitefoot::HEAP_SOURCE),
-        unit("ordinary_values.h", ORDINARY_VALUES_HEADER),
-        unit("ordinary_values.c", ORDINARY_VALUES_SOURCE),
-        unit("ordinary_values.ll", ORDINARY_VALUES_LLVM),
-    ]);
-    staged.extend_from_slice(FLOOR_PLATFORM_UNITS);
-    let mut compiled: Vec<&'static str> = FLOOR_COMPILE_UNITS.to_vec();
-    compiled.extend(["ordinary_values.c", "ordinary_values.ll"]);
-    // The allocator unit is a dependency of emitted storage alone. The
-    // reading and all counter storage stay in the unconditional library.
-    if whitefoot::module_requires_heap_runtime(llvm) {
-        compiled.push("heap.c");
-    }
-    {
-        staged.extend_from_slice(CORE_SHARED_UNITS);
-        staged.extend_from_slice(CORE_PLATFORM_UNITS);
-        compiled.extend_from_slice(CORE_COMPILE_UNITS);
-    }
-    {
-        staged.extend_from_slice(COMPLETION_SHARED_UNITS);
-        staged.extend_from_slice(COMPLETION_PLATFORM_UNITS);
-        compiled.extend_from_slice(COMPLETION_COMPILE_UNITS);
-    }
-    (staged, compiled)
+    whitefoot::runtime_build_files(whitefoot::module_requires_heap_runtime(llvm))
 }
 
 /// The build cache of one program: its whole-program objects are kept one to
@@ -1286,6 +1084,8 @@ fn compile_executable(
 ) -> Result<(), String> {
     whitefoot::require_executable_runner(llvm)?;
     let probe = whitefoot::runtime_stack_probe_arguments()?;
+    let target = std::path::absolute(output)
+        .map_err(|error| format!("cannot resolve output {}: {error}", output.display()))?;
     // The ordinary prelude implementation library links its private engine.
     // Each build stages in its own directory, so two builds of one process
     // never share or remove each other's inputs.
@@ -1311,23 +1111,24 @@ fn compile_executable(
         }
         if let Some(cache) = cache {
             return link_cached_objects(
-                cache, &directory, &staged, &compiled, llvm, output, fragments, sanitizer, probe,
+                cache, &directory, &staged, &compiled, llvm, &target, fragments, sanitizer, probe,
                 report,
             );
         }
         let linking = std::time::Instant::now();
         let mut command = resolved_toolchain()?.link_command();
-        unit_arguments(&mut command, &directory, sanitizer, probe);
+        run_in(&mut command, &directory)?;
+        runtime_unit_arguments(&mut command, Path::new("."), sanitizer, probe);
         for relative_path in &compiled {
             command
                 .arg("-x")
-                .arg(unit_language(relative_path))
-                .arg(directory.join(relative_path));
+                .arg(runtime_unit_language(relative_path))
+                .arg(relative_path);
         }
         if full_lto {
             command.args(LTO_LINKER).arg("-flto=full");
         }
-        let linked = link(&mut command, llvm, output);
+        let linked = link(&mut command, llvm, &target);
         report.link = linking.elapsed();
         linked
     })();
@@ -1335,44 +1136,28 @@ fn compile_executable(
     result
 }
 
-/// The arguments every compiler-owned runtime unit compiles with. `probe` is
-/// [`whitefoot::runtime_stack_probe_arguments`]: the stack probing of every
-/// runtime C frame over a page, in the method generated code carries
-/// (design decision `runtime-c-units-carry-the-generated-probe-method`).
-fn unit_arguments(
-    command: &mut Command,
-    directory: &Path,
-    sanitizer: Option<Sanitizer>,
-    probe: &[&str],
-) {
-    // The compiler-owned C units are written to C11 and the repository gate
-    // compiles them as `-std=c11`. Naming the dialect here too is what makes
-    // that gate a statement about this link: clang's default is a GNU
-    // dialect, which predefines object-like macros such as `linux` that a C11
-    // source may legitimately use as an identifier.
-    command
-        .arg("-std=c11")
-        .args(TARGET_COMPILE_ARGUMENTS)
-        .arg("-I")
-        .arg(directory)
-        .arg("-I")
-        .arg(directory.join("completion"))
-        .args(sanitizer_arguments(sanitizer))
-        .args(probe);
+/// Runs a host compiler command in a private staging directory, which keeps
+/// its inputs' names free of the caller's paths. A relative temporary directory
+/// names a place under the caller's working directory, so the child is given it
+/// as an absolute path under each of the names LLVM reads one from.
+fn run_in(command: &mut Command, directory: &Path) -> Result<(), String> {
+    command.current_dir(directory);
+    for name in ["TMPDIR", "TMP", "TEMP", "TEMPDIR"] {
+        let Some(value) = std::env::var_os(name) else {
+            continue;
+        };
+        if !value.is_empty() && Path::new(&value).is_relative() {
+            let absolute = std::path::absolute(&value)
+                .map_err(|error| format!("cannot resolve {name}: {error}"))?;
+            command.env(name, absolute);
+        }
+    }
+    Ok(())
 }
 
 /// The arguments a sanitized build adds to every compile and its link.
 fn sanitizer_arguments(sanitizer: Option<Sanitizer>) -> &'static [&'static str] {
     sanitizer.map_or(&[], Sanitizer::clang_arguments)
-}
-
-/// The clang input language of one runtime unit.
-fn unit_language(relative_path: &str) -> &'static str {
-    if relative_path.ends_with(".ll") {
-        "ir"
-    } else {
-        "c"
-    }
 }
 
 /// The same link over objects: each runtime unit and the emitted module
@@ -1435,19 +1220,19 @@ fn link_cached_objects(
             (None, material.as_slice()),
             &object,
             |command| {
-                if unit_language(relative_path) == "ir" {
+                if runtime_unit_language(relative_path) == "ir" {
                     command
                         .args(TARGET_COMPILE_ARGUMENTS)
                         .args(sanitizing)
                         .arg("-Wno-override-module");
                 } else {
-                    unit_arguments(command, directory, sanitizer, probe);
+                    runtime_unit_arguments(command, Path::new("."), sanitizer, probe);
                 }
                 command
                     .args(thin)
                     .arg("-x")
-                    .arg(unit_language(relative_path))
-                    .arg(directory.join(relative_path));
+                    .arg(runtime_unit_language(relative_path))
+                    .arg(relative_path);
                 Ok(())
             },
         )?;
@@ -1494,7 +1279,6 @@ fn link_cached_objects(
                     .map_err(|error| format!("cannot write {}: {error}", part.display()))?;
                 report.fragment_text_bytes += text.len();
                 command
-                    .current_dir(directory)
                     .args(TARGET_COMPILE_ARGUMENTS)
                     .args(sanitizing)
                     .args(thin)
@@ -1511,16 +1295,27 @@ fn link_cached_objects(
     report.compile = compiling.elapsed().saturating_sub(report.split);
     let linking = std::time::Instant::now();
     let mut command = resolved_toolchain()?.link_command();
+    run_in(&mut command, directory)?;
     command
         .args(TARGET_COMPILE_ARGUMENTS)
         .args(sanitizing)
         .args(HOST_OPTIMIZATION_ARGUMENTS)
-        .args(&objects)
-        .args(TARGET_LINK_LIBRARIES);
+        .args(
+            objects
+                .iter()
+                .map(|object| object.file_name().expect("staged object name")),
+        )
+        .args(HOST_LINK_LIBRARIES);
     if fragments.is_some() {
         let optimized = cache
             .area("thinlto")
             .map_err(|error| format!("cannot open the ThinLTO cache: {error}"))?;
+        let optimized = std::path::absolute(&optimized).map_err(|error| {
+            format!(
+                "cannot resolve ThinLTO cache {}: {error}",
+                optimized.display()
+            )
+        })?;
         let mut cache_argument = std::ffi::OsString::from(THIN_LINK_CACHE);
         cache_argument.push(&optimized);
         command
@@ -1544,7 +1339,10 @@ fn link_cached_objects(
     std::fs::create_dir_all(&staging)
         .map_err(|error| format!("cannot create {}: {error}", staging.display()))?;
     let partial = staging.join(name);
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let status = command.arg("-o").arg(&partial).status().map_err(|error| {
         format!(
             "cannot start {}: {error}",
@@ -1663,13 +1461,20 @@ fn cached_object(
     }
     let mut command = resolved_toolchain()?.command();
     configure(&mut command)?;
+    run_in(
+        &mut command,
+        object.parent().expect("staged object directory"),
+    )?;
     command
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         .arg("-c")
         .arg("-o")
-        .arg(object)
+        .arg(object.file_name().expect("staged object name"))
         .stdin(Stdio::null());
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let mut child = command.spawn().map_err(|error| {
         format!(
             "cannot start {}: {error}",
@@ -1698,14 +1503,17 @@ fn host_compiler_identity() -> Result<[u8; 32], String> {
 }
 
 fn link(command: &mut Command, llvm: &str, output: &Path) -> Result<(), String> {
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let mut child = command
         .arg("-x")
         .arg("ir")
         .arg("-")
         .arg("-Wno-override-module")
         .args(HOST_OPTIMIZATION_ARGUMENTS)
-        .args(TARGET_LINK_LIBRARIES)
+        .args(HOST_LINK_LIBRARIES)
         .arg("-o")
         .arg(output)
         .stdin(Stdio::piped())
@@ -2140,7 +1948,11 @@ impl Options {
                 (against.is_some(), "--against"),
             ];
             if let Some((_, option)) = incompatible.iter().find(|(present, _)| *present) {
-                let rewriting = if format { "--format" } else { "--delete-redundant" };
+                let rewriting = if format {
+                    "--format"
+                } else {
+                    "--delete-redundant"
+                };
                 return Err(format!("{rewriting} is incompatible with {option}"));
             }
         }
@@ -2357,7 +2169,7 @@ mod tests {
     use std::path::{Component, Path, PathBuf};
 
     use super::{
-        CallGrain, DiagnosticFormat, Options, OverlapLowering, RecursionBudget, Stop,
+        CallGrain, DiagnosticFormat, Options, OverlapLowering, RecursionBudget, RuntimeUnit, Stop,
         requested_format, require_runner, runtime_units, source_names,
     };
 
@@ -2418,10 +2230,8 @@ mod tests {
             whitefoot::CompilerLimits::default(),
         )
         .expect("a u8 entry is valid library source");
-        let output = std::env::temp_dir().join(format!(
-            "whitefootc-entry-stop-{}",
-            std::process::id()
-        ));
+        let output =
+            std::env::temp_dir().join(format!("whitefootc-entry-stop-{}", std::process::id()));
         let failure = super::compile_executable(
             &module,
             &output,
@@ -3064,7 +2874,9 @@ mod tests {
                 assert!(error.contains(option), "{arguments:?}: {error}");
             }
         }
-        let error = parse(&["--format", "--delete-redundant", "value.wf"]).err().expect("two rewriting modes");
+        let error = parse(&["--format", "--delete-redundant", "value.wf"])
+            .err()
+            .expect("two rewriting modes");
         assert!(error.contains("--delete-redundant"), "{error}");
     }
 
@@ -3148,6 +2960,30 @@ mod tests {
     /// selection.
     #[test]
     fn runtime_staging_closes_every_quoted_include() {
+        let (units, compiled) = runtime_units("declare ptr @wf__heap_take(i64)");
+        let missing = missing_runtime_inputs(&units, &compiled);
+        assert!(missing.is_empty(), "{}", missing.join("\n"));
+
+        let mut omitted_source = units.clone();
+        omitted_source.retain(|unit| unit.relative_path != "concurrent_map.c");
+        assert!(
+            missing_runtime_inputs(&omitted_source, &compiled)
+                .iter()
+                .any(|failure| { failure.contains("keyed_table.c includes `concurrent_map.c`") })
+        );
+
+        let mut omitted_unit = units;
+        omitted_unit.retain(|unit| unit.relative_path != "ordinary_values.ll");
+        assert!(
+            missing_runtime_inputs(&omitted_unit, &compiled)
+                .iter()
+                .any(|failure| {
+                    failure.contains("clang input `ordinary_values.ll` is not staged")
+                })
+        );
+    }
+
+    fn missing_runtime_inputs(units: &[RuntimeUnit], compiled: &[&str]) -> Vec<String> {
         fn normalized(path: &Path) -> Option<PathBuf> {
             let mut result = PathBuf::new();
             for component in path.components() {
@@ -3165,7 +3001,6 @@ mod tests {
             Some(result)
         }
 
-        let (units, compiled) = runtime_units("declare ptr @wf__heap_take(i64)");
         let staged: HashSet<PathBuf> = units
             .iter()
             .map(|unit| PathBuf::from(unit.relative_path))
@@ -3182,14 +3017,12 @@ mod tests {
             "completion files must not be flattened into the staging root"
         );
 
-        for relative_path in &compiled {
-            assert!(
-                staged.contains(Path::new(relative_path)),
-                "clang input `{relative_path}` is not staged"
-            );
-        }
-
-        for unit in &units {
+        let mut missing = compiled
+            .iter()
+            .filter(|path| !staged.contains(Path::new(path)))
+            .map(|path| format!("clang input `{path}` is not staged"))
+            .collect::<Vec<_>>();
+        for unit in units {
             let parent = Path::new(unit.relative_path)
                 .parent()
                 .unwrap_or_else(|| Path::new(""));
@@ -3203,18 +3036,19 @@ mod tests {
                 };
                 let beside_source = normalized(&parent.join(include));
                 let from_include_root = normalized(Path::new(include));
-                assert!(
-                    beside_source
-                        .as_ref()
-                        .is_some_and(|path| staged.contains(path))
-                        || from_include_root
-                            .as_ref()
-                            .is_some_and(|path| staged.contains(path)),
-                    "{} includes `{include}`, which the staged tree cannot resolve",
-                    unit.relative_path
-                );
+                if ![beside_source, from_include_root]
+                    .iter()
+                    .flatten()
+                    .any(|path| staged.contains(path))
+                {
+                    missing.push(format!(
+                        "{} includes `{include}`, which the staged tree cannot resolve",
+                        unit.relative_path
+                    ));
+                }
             }
         }
+        missing
     }
 
     /// Every reader-facing name is the argument the caller typed, including an

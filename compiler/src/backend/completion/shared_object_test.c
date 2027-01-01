@@ -1532,12 +1532,13 @@ static void rescan_phase_end(void) {
  * back; once W's attempt has completed, R's resumed acquire takes both. A
  * group take that ignores the reservation, as one that took every member as
  * an earlier object's holder did, takes X at once. */
-/* A group record's target (bridge.h): its object, its table hold, whether
- * the statement may write the object, and how far its take has come. */
-typedef struct group_target { void *object; void *hold; uint32_t wrote, step; } group_target;
+typedef struct {
+    uint64_t cursor;
+    void *objects[3];
+} test_group;
 static void *group_x, *group_y;
 static wf_wake_test group_test;
-static group_target group_record[2];
+static test_group group_record;
 static unsigned group_w_evaluations, group_w_done, group_r_parks, group_r_done;
 
 static void group_w_step(test_frame *f) {
@@ -1574,9 +1575,7 @@ static void group_r_step(test_frame *f) {
         wf__shared_unlock(group_x, 1u);
         f->begun = 1;
     }
-    group_record[0] = (group_target){group_y, NULL, 1u, 0u};
-    group_record[1] = (group_target){group_x, NULL, 0u, 0u};
-    if (wf__atomic_group_acquire(group_record, 2u, f)) {
+    if (wf__atomic_group_acquire(&group_record, 2u, f)) {
         group_r_parks += 1u;
         if (group_w_done)
             fail("a first group parked after the reserved attempt had completed (parks, done)", group_r_parks,
@@ -1586,11 +1585,10 @@ static void group_r_step(test_frame *f) {
     if (group_r_parks == 0u || !group_w_done)
         fail("a first group took an object a live reservation keeps (parks, reserved attempt done)",
              group_r_parks, group_w_done);
-    if (group_record[0].object != group_x || group_record[1].object != group_y)
+    if (group_record.objects[0] != group_x || group_record.objects[1] != group_y)
         fail("the group was not taken in identity order (first is X, second is Y)",
-             group_record[0].object == group_x, group_record[1].object == group_y);
-    state_of(group_y)[0] = 2u;
-    wf__atomic_group_release(group_record, 2u, 0u, 0u, 0u);
+             group_record.objects[0] == group_x, group_record.objects[1] == group_y);
+    wf__atomic_group_release(&group_record, 2u);
     group_r_done = 1u;
     f->done = 1;
 }
@@ -1602,6 +1600,7 @@ static void group_phase_begin(test_frame *root) {
     void *a = wf__shared_new(sizeof(uint64_t)), *b = wf__shared_new(sizeof(uint64_t));
     group_x = (uintptr_t)a < (uintptr_t)b ? a : b;
     group_y = group_x == a ? b : a;
+    group_record = (test_group){0, {group_y, group_x}};
     state_of(group_x)[0] = state_of(group_y)[0] = 0u;
     launch_guard(root, group_w_step);
     launch(root, group_r_step);
@@ -1611,20 +1610,16 @@ static void group_phase_end(void) {
     if (!group_w_done || !group_r_done || group_r_parks != 1u || group_w_evaluations != 2u)
         fail("the group case did not finish as expected (parks, watch evaluations)", group_r_parks,
              group_w_evaluations);
-    if (state_of(group_x)[0] != 1u || state_of(group_y)[0] != 2u)
-        fail("the group case's writes were not kept (X, Y)", state_of(group_x)[0], state_of(group_y)[0]);
+    if (state_of(group_x)[0] != 1u || state_of(group_y)[0] != 0u)
+        fail("unexpected state after group release (X, Y)", state_of(group_x)[0], state_of(group_y)[0]);
     if (wf__shared_release(group_x))
         wf__shared_free(group_x);
     if (wf__shared_release(group_y))
         wf__shared_free(group_y);
 }
 
-/* A group's release gives up each object as its record says: watcher W
- * registers on X, testing word0 == 1, which already holds, while its guard
- * also needs word1 == 5. R takes the group {X, Y} marked written for
- * neither and releases it, which must enter no wake; then marked written
- * for X only, writing word1 = 5, whose release must notify W. A release
- * that gave up every member as written notifies W the first time. */
+/* The group reads X and Y without notifying X's watch. A subsequent
+ * single-object write to X must notify it. */
 static void *release_x, *release_y;
 static wf_wake_test release_test;
 static unsigned release_w_evaluations, release_w_done;
@@ -1644,29 +1639,25 @@ static void release_w_step(test_frame *f) {
 }
 
 static void release_r_step(test_frame *f) {
-    group_target record[2];
+    test_group record = {0, {release_y, release_x}};
     if (f->begun == 0) {
         if (release_w_evaluations != 1u)
             fail("the release case's watch had not parked before R ran (evaluations, expected)",
                  release_w_evaluations, 1);
-        record[0] = (group_target){release_y, NULL, 0u, 0u};
-        record[1] = (group_target){release_x, NULL, 0u, 0u};
-        if (wf__atomic_group_acquire(record, 2u, f))
+        if (wf__atomic_group_acquire(&record, 2u, f))
             fail("an uncontended group parked (written, evaluations)", 0, release_w_evaluations);
         uint64_t written = atomic_load(&watch_written), ready = atomic_load(&watch_ready);
-        wf__atomic_group_release(record, 2u, 0u, 0u, 0u);
+        wf__atomic_group_release(&record, 2u);
         if (atomic_load(&watch_written) != written || atomic_load(&watch_ready) != ready)
             fail("a group release marked unwritten entered the wake (woken, writes seen)",
                  atomic_load(&watch_ready) - ready, atomic_load(&watch_written) - written);
-        record[0] = (group_target){release_y, NULL, 0u, 0u};
-        record[1] = (group_target){release_x, NULL, 1u, 0u};
-        if (wf__atomic_group_acquire(record, 2u, f))
-            fail("an uncontended group parked (written, evaluations)", 1, release_w_evaluations);
+        if (wf__shared_acquire(release_x, 1u, f))
+            fail("the released object stayed locked", 0, 0);
         state_of(release_x)[1] = 5u;
         ready = atomic_load(&watch_ready);
-        wf__atomic_group_release(record, 2u, 0u, 0u, 0u);
+        wf__shared_unlock(release_x, 1u);
         if (atomic_load(&watch_ready) - ready != 1u)
-            fail("a group release marked written for its watched member woke other than its watch (woken, expected)",
+            fail("the single-object writer woke other than its watch (woken, expected)",
                  atomic_load(&watch_ready) - ready, 1);
         f->begun = 1;
     }
@@ -1685,7 +1676,7 @@ static void release_phase_begin(test_frame *root) {
     release_w_evaluations = release_w_done = 0u;
     wake_equal(&release_test, 1u);
     /* X takes the lower identity, so the record's order {Y, X} must be
-     * sorted and each write flag must move with its target. */
+     * sorted before the take. */
     void *a = wf__shared_new(2u * sizeof(uint64_t)), *b = wf__shared_new(2u * sizeof(uint64_t));
     release_x = (uintptr_t)a < (uintptr_t)b ? a : b;
     release_y = release_x == a ? b : a;
@@ -1718,6 +1709,7 @@ static void release_phase_end(void) {
  * report a deadlock. */
 enum { CLAIMANTS = VAIN_WAKES };
 static void *claims_x, *claims_held[CLAIMANTS];
+static test_group claims_groups[CLAIMANTS];
 static unsigned claims_ids, claims_parked, claims_ended, claims_p_parked, claims_p_done, claims_r_done;
 
 static void claims_p_step(test_frame *f) {
@@ -1736,20 +1728,21 @@ static void claims_c_step(test_frame *f) {
     if (!f->begun) {
         f->statements = claims_ids++;
         f->begun = 1;
-        if (wf__shared_acquire(claims_held[f->statements], 1u, f))
-            fail("an uncontended object suspended its statement (claimant)", f->statements, 0);
-        if (!wf__shared_take(claims_x, 1u, f))
-            fail("a statement took an object another held (claimant)", f->statements, 0);
+        // Two views of the earlier object, then a miss on X.
+        void *held = claims_held[f->statements];
+        test_group *record = &claims_groups[f->statements];
+        *record = (test_group){0, {claims_x, held, held}};
+        if (!wf__atomic_group_acquire(record, 3u, f) || record->cursor != 2u)
+            fail("a group did not park after its duplicate (cursor, expected)", record->cursor, 2);
         claims_parked += 1u;
         return;
     }
-    if (wf__shared_take(claims_x, 1u, f))
+    if (wf__atomic_group_acquire(&claims_groups[f->statements], 3u, f))
         fail("a granted statement waited for the object again (claimant)", f->statements, 0);
     unsigned ended = claims_ended++;
     if (ended != f->statements)
         fail("claims were granted out of the order they were made in (claimant, turn)", f->statements, ended);
-    wf__shared_unlock_unwritten(claims_x, 1u);
-    wf__shared_unlock_unwritten(claims_held[f->statements], 1u);
+    wf__atomic_group_release(&claims_groups[f->statements], 3u);
     f->done = 1;
 }
 
@@ -1798,14 +1791,23 @@ static void claims_phase_begin(test_frame *root) {
     atomic_store(&woken, 0);
     claims_ids = claims_parked = claims_ended = claims_p_parked = claims_p_done = claims_r_done = 0u;
     claims_x = wf__shared_new(sizeof(uint64_t));
-    for (unsigned i = 0; i < CLAIMANTS; i++)
-        claims_held[i] = wf__shared_new(sizeof(uint64_t));
+    for (unsigned i = 0; i < CLAIMANTS; i++) {
+        void *next = wf__shared_new(sizeof(uint64_t));
+        claims_held[i] = (uintptr_t)next < (uintptr_t)claims_x ? next : claims_x;
+        if (claims_held[i] != next) claims_x = next;
+    }
     launch(root, claims_r_step);
 }
 
-static void claims_phase_end(void) {
+static void claims_phase_end(test_frame *root) {
     if (!claims_p_done || !claims_p_parked || !claims_r_done || claims_ended != CLAIMANTS)
         fail("the claims case did not finish as expected (P done, claims ended)", claims_p_done, claims_ended);
+    // A new attempt starts from zero even after a suspended one.
+    test_group *again = &claims_groups[0];
+    again->cursor = 0;
+    if (wf__atomic_group_acquire(again, 3u, root))
+        fail("a released group parked on reuse", 0, 0);
+    wf__atomic_group_release(again, 3u);
     if (wf__shared_release(claims_x))
         wf__shared_free(claims_x);
     for (unsigned i = 0; i < CLAIMANTS; i++)
@@ -1999,7 +2001,7 @@ static void root_step(test_frame *f) {
         if (wf__context_join_wait(f->group, f, "waits to join a native test context")) return;
     }
     if (root_phase == 15) {
-        claims_phase_end();
+        claims_phase_end(f);
         if (selected_case != NULL) {
             f->done = 1;
             return;

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ConcurrencyProof.WaitLaunch
+public import Whitefoot.ConcurrencyProof.WaitFrames
 
 /-! # Every waiting row below a member is marked at its launch
 

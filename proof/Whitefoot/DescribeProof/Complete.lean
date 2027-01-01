@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.RowActsStatements
+public import Whitefoot.RowActsStatements.Common
 public import Whitefoot.StateProof.Writes.Observations
 
 /-!

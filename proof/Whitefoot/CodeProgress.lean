@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.SiteProgress
 public import Whitefoot.PrefixExecution
+public import Whitefoot.GuardProgress
 
 /-! # Type progress for ordinary rows, atomic guards and dispatch operands -/
 

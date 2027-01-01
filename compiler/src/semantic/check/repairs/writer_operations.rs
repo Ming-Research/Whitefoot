@@ -16,7 +16,9 @@ pub(in crate::semantic::check) fn conversion_repair(
         ),
         CheckedConversionMode::Exact
         | CheckedConversionMode::Checked
-        | CheckedConversionMode::Defined => unreachable!("only invalid endpoint modes carry this repair"),
+        | CheckedConversionMode::Defined => {
+            unreachable!("only invalid endpoint modes carry this repair")
+        }
     }
 }
 

@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.CallProof.RowClimb
+public import Whitefoot.CallProof.AccessCauses
+public import Whitefoot.CallProof.RowPlaces
 
 /-!
 # The path of a node that covers an access of its step [EFF-2]
@@ -295,7 +297,7 @@ theorem RowPremises.node_writes (R : RowPremises prog c r env ms p) {q t : Nat} 
 /-! ## The accesses of a frame's own step -/
 
 /-- A place that a control names for the activation's own is none it was passed. -/
-theorem RowPremises.own_place (R : RowPremises prog c r env ms p) {q t : Nat} (lt : q < p) (le : q ≤ t) {s₁ : StrandId}
+theorem CausePremises.own_place (R : CausePremises prog c r env ms p) {q t : Nat} (lt : q < p) (le : q ≤ t) {s₁ : StrandId}
     {st : Strand P} {fr : Frame P} {ctl : Control P} (row : RowAt c env (ms q) s₁ st fr ctl)
     (no : ¬ SuppliedRun r ms p fr.act) {z : Place} (mem : z ∈ ctl.ownPlaces)
     (passed : PassedTo c env r ms p fr.act t (st.reached z)) : False := by
@@ -308,10 +310,10 @@ theorem RowPremises.own_place (R : RowPremises prog c r env ms p) {q t : Nat} (l
   · obtain ⟨_, rfl⟩ := last _ _ _ ran
     cases mem
 
-theorem RowPremises.own_earlier (R : RowPremises prog c r env ms p) {t : Nat} (lt : t < p) {A : ActId}
+theorem CausePremises.own_earlier (R : CausePremises prog c r env ms p) {t : Nat} (lt : t < p) {A : ActId}
     (no : ¬ SuppliedRun r ms p A) {d : Place} (h : NamedAt Control.ownPlaces c env ms t A d)
     (passed : PassedTo c env r ms p A t d) : False := by
-  obtain ⟨q, s₁, st, fr, ctl, less, row, rfl, z, mem, rfl⟩ := h
+  obtain ⟨q, s₁, st, fr, ctl, less, _, row, rfl, z, mem, rfl⟩ := h
   exact R.own_place (Nat.lt_trans less lt) (Nat.le_of_lt less) row no mem passed
 
 /-- An access of the step of a running frame at a node, at a place its activation
@@ -369,8 +371,8 @@ theorem RowPremises.node_here (R : RowPremises prog c r env ms p) {t : Nat} (tp 
       | named q mem adm =>
         rcases mem with mem | mem
         · exact .inr (R.node_writes tp (Nat.le_refl t) row at_ mem (ov_covers_refl _) passed _)
-        · exact (R.own_place tp (Nat.le_refl t) row no mem passed).elim
-      | closed q mem adm => exact (R.own_place tp (Nat.le_refl t) row no mem passed).elim
+        · exact (R.causes.own_place tp (Nat.le_refl t) row no mem passed).elim
+      | closed q mem adm => exact (R.causes.own_place tp (Nat.le_refl t) row no mem passed).elim
       | returned q mem vs ret adm =>
         cases ret
         exact .inl ⟨⟨_, (kept R.run t le y hy).dests fr hh q mem j s₀ st₀ g after begins, ov_covers_refl _⟩,
@@ -403,12 +405,12 @@ makes for `x` in the step after turn `t`. -/
 def NodeClaim (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t : Nat)
     (s' : StrandId) (x : ActId) (j : Nat) (A : ActId) (w : Bool) (d : Place) : Prop :=
   InResult (ms (j + 1)) A d ∨ (JoinReduces (ms t) s' d ∧ RunsFor c env prog r ms p A x) ∨
-    ∃ q s₁ st fr fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A fr.act ∧
-      AtNode prog r fr.point fn i f b ∧ Executing c env ms p fr.act q s₁ st fr t s' x ∧
+    ∃ q s₁ st fr home fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A home ∧
+      RunsWithin c env prog r ms p home fr.act ∧ AtNode prog r fr.point fn i f b ∧ Executing c env ms p fr.act q s₁ st fr t s' x ∧
       ∃ y ∈ nodeContributes prog b i, (∃ z, y.path.root = .refParam z) ∧ (w = true → y.write = true) ∧
         ∃ e, (e = q ∨ e = t ∧ x = fr.act ∧ ∃ st' o h seen next, (ms t).strand? s' = some st' ∧
             st'.mode = .atomic o h seen next) ∧
-        (r.states fn i).CoversDuring (r.val (ms q) fr) (ms e).store fr.act (r.targets (ms q) fr) w
+        (r.states fn i).CoversDuring (r.val (ms q) fr) (ms e).store home (r.targets (ms q) fr) w
           (y.path.upTo (anchorSteps y.path.steps).length) d
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
@@ -418,15 +420,22 @@ theorem _root_.Kernel.RunsFor.trans {A B D : ActId} (above : RunsFor c env prog 
   | self => exact above
   | member _ begins lt at_ node ih => exact .member ih begins lt at_ node
 
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+theorem _root_.Kernel.RunsWithin.runsFor {A B : ActId} (h : RunsWithin c env prog r ms p A B) :
+    RunsFor c env prog r ms p A B := by
+  induction h with
+  | self => exact .self
+  | member _ begins lt at_ node ih => exact .member ih begins lt at_ (.inl node)
+
 omit [TypeSys T] [ContractReads K] in
 /-- A claim of a node of one that runs nodes for `A` is one for `A`. -/
 theorem NodeClaim.up {t j j' : Nat} {s' : StrandId} {x A B : ActId} {w : Bool} {d : Place}
     (h : NodeClaim prog c r env ms p t s' x j B w d) (runs : RunsFor c env prog r ms p A B) :
     InResult (ms (j + 1)) B d ∨ NodeClaim prog c r env ms p t s' x j' A w d := by
-  rcases h with res | ⟨red, below⟩ | ⟨q, s₁, st, fr, fn, i, f, b, run, below, rest⟩
+  rcases h with res | ⟨red, below⟩ | ⟨q, s₁, st, fr, home, fn, i, f, b, run, below, rest⟩
   · exact .inl res
   · exact .inr (.inr (.inl ⟨red, runs.trans below⟩))
-  · exact .inr (.inr (.inr ⟨q, s₁, st, fr, fn, i, f, b, run, runs.trans below, rest⟩))
+  · exact .inr (.inr (.inr ⟨q, s₁, st, fr, home, fn, i, f, b, run, runs.trans below, rest⟩))
 
 end CallProof
 end Kernel

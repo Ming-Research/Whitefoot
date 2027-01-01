@@ -345,10 +345,10 @@ after it. -/
 def ResultMeets (σ : StateSetting) (sig : EntrySig σ) (ty : σ.Ty) (params : List (RootEntry σ.toRelSetting))
     (root : Root) (before after : Store) (history : σ.History) (h : Held) : Prop :=
   (∃ w, h = .owned w) ∧ typedHeld σ h ty = true ∧
+  let f := returnFrame σ params { name := sig.contract.result, root, held := h, ty } before after history
   ∀ e ∈ sig.contract.ensures,
-    ExitHolds σ.toRelSetting
-      (returnFrame σ params { name := sig.contract.result, root, held := h, ty } before after history)
-      sig.contract.result (e.atResult sig.contract.result)
+    ExitHolds σ.toRelSetting f sig.contract.result
+      (returnClause σ sig.contract f (e.atResult sig.contract.result))
 
 /-- The store after the host has written through a call's arguments. -/
 def hostWritten (store : Store) (writes : List (Place × Held)) : Store :=

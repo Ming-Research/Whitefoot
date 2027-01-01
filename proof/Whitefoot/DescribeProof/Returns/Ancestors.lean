@@ -22,7 +22,7 @@ open StateProof StateProof.CallWrites
 
 variable {s : Store} {p : Place}
 
-private theorem above_present {a : Owned} (here : ownedAt s p = some a)
+theorem above_present {a : Owned} (here : ownedAt s p = some a)
     (i : Nat) (lt : i < p.path.length) : ParentAt s ⟨p.root, p.path.take i⟩ := by
   let z : Place := ⟨p.root, p.path.take i⟩
   have atPart := ownedAt_suffix s z (p.path.drop i)

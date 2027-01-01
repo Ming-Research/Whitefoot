@@ -143,7 +143,8 @@ fn marked_call_starts_keep_atom_attribution_and_frontier_expectations() {
                 ("for (index in ", "..1_u64) {}"),
                 ("for (index in 0_u64..", ") {}"),
             ] {
-                let source = format!("fn f() -> r: u32 pure {{ {before}{marker} {callee}{after} }}");
+                let source =
+                    format!("fn f() -> r: u32 pure {{ {before}{marker} {callee}{after} }}");
                 let result = outcome(source.as_bytes(), false);
                 let ParseOutcome::SourceIssue(issue) = result else {
                     panic!("marked call in atom position must reject: {source}: {result:?}");
@@ -225,20 +226,8 @@ fn unmarked_call_starts_after_delimiters_use_the_atom_boundary() {
 fn marked_atom_starts_require_a_callee_head() {
     for marker in ["musttail", "spawn"] {
         for follower in [
-            "0_u32",
-            "unit",
-            "\"text\"",
-            "move",
-            "entry",
-            "&",
-            "(",
-            "::",
-            "<",
-            "musttail",
-            "spawn",
-            "@label",
-            "+wrap",
-            "",
+            "0_u32", "unit", "\"text\"", "move", "entry", "&", "(", "::", "<", "musttail", "spawn",
+            "@label", "+wrap", "",
         ] {
             let source = format!("fn f() -> r: unit pure {{ outer({marker} {follower}); }}");
             let result = outcome(source.as_bytes(), false);
@@ -805,13 +794,16 @@ fn result_route_does_not_offer_match_arm_omission_syntax() {
         };
         assert_eq!(issue.rule(), SyntaxRule::Gram4);
         assert_eq!(issue_bytes(source.as_bytes(), issue), b")");
-        assert!(issue.expected.iter().eq([
-            crate::syntax::grammar::LookaheadPredicate::Terminal(
-                crate::syntax::terminal::TerminalPredicate::Fixed(
-                    crate::syntax::terminal::FixedTerminal::Colon,
-                ),
-            ),
-        ]));
+        assert!(
+            issue
+                .expected
+                .iter()
+                .eq([crate::syntax::grammar::LookaheadPredicate::Terminal(
+                    crate::syntax::terminal::TerminalPredicate::Fixed(
+                        crate::syntax::terminal::FixedTerminal::Colon,
+                    ),
+                ),])
+        );
         assert_eq!(issue.mechanical_fix, None);
     }
 }
@@ -870,7 +862,11 @@ fn a_suffixed_const_argument_is_repaired_to_its_digits() {
         // No digits of a float are its value, and no range holds this
         // integer.
         (call("4.0_f64"), "4.0_f64", None),
-        (call("18446744073709551616_u64"), "18446744073709551616_u64", None),
+        (
+            call("18446744073709551616_u64"),
+            "18446744073709551616_u64",
+            None,
+        ),
         // A multiplicity is no const argument.
         (proof("2_u64"), "2_u64", None),
     ] {
@@ -878,7 +874,11 @@ fn a_suffixed_const_argument_is_repaired_to_its_digits() {
         let ParseOutcome::SourceIssue(issue) = result else {
             panic!("a suffixed literal must reject: {source}: {result:?}");
         };
-        assert_eq!(issue_bytes(source.as_bytes(), issue), literal.as_bytes(), "{source}");
+        assert_eq!(
+            issue_bytes(source.as_bytes(), issue),
+            literal.as_bytes(),
+            "{source}"
+        );
         assert_eq!(issue.mechanical_fix, repair, "{source}");
         if repair.is_some() {
             let digits = literal.split('_').next().expect("digits");

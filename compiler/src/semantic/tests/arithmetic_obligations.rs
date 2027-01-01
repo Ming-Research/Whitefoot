@@ -4,10 +4,8 @@
 //! unproved or refuted obligation rejects under OP-17. Total suffixed modes do
 //! not carry this obligation.
 
-use crate::{
-    SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule,
-};
 use crate::semantic::DerivedDisposition;
+use crate::{SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule};
 
 use super::assert_accepts;
 use super::judged::operation_flags;
@@ -37,7 +35,6 @@ fn assert_integer_domain(
     );
     assert!(mechanical_fix.contains(route), "{mechanical_fix}");
 }
-
 
 /// A verified callable-boundary requirement enters the body as an ordinary S4
 /// fact and discharges both conjuncts of the exact addition.
@@ -185,7 +182,10 @@ fn a_wrap_site_attaches_no_obligation() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert!(operation_flags(source, "main").is_empty(), "no domain is owed by a wrapping sum");
+    assert!(
+        operation_flags(source, "main").is_empty(),
+        "no domain is owed by a wrapping sum"
+    );
 }
 
 /// Two local operands retain their exact affine values, so a fixed in-range
@@ -401,7 +401,6 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_accepts(source);
 }
-
 
 /// [OP-17, DER-1, REL-3, DIAG-1] A body operand nothing bounds leaves its own
 /// `.defined` obligation underivable, and DER-1 then forms the binding it

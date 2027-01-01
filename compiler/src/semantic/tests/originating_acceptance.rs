@@ -51,10 +51,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     rejects_as(source, SemanticRule::Op17, |kind| {
-        matches!(
-            kind,
-            SemanticIssueKind::UnprovedObligation { .. }
-        )
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -77,7 +74,13 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     rejects_as(source, SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 }
 
@@ -104,7 +107,13 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     rejects_as(source, SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Postcondition, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Postcondition,
+                ..
+            }
+        )
     });
 }
 
@@ -128,7 +137,13 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     rejects_as(source, SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::LoopHeaderInvariant, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::LoopHeaderInvariant,
+                ..
+            }
+        )
     });
 }
 
@@ -158,7 +173,13 @@ fn main(output: std::io::OutputStream) -> status: std::process::ExitStatus pure 
 }
 "#;
     rejects_as(source, SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 }
 
@@ -209,7 +230,13 @@ fn an_external_call_actual_needs_a_real_control_flow_fact() {
         "{function}fn main(args: std::text::Args) -> status: std::process::ExitStatus pure {{\n  let index = std::text::args_count(args: &args);\n  let bytes = array_filled::<u8, 4>(value: 0_u8);\n  let value = read_at_index(bytes: bytes, index: index);\n  return std::process::exit_status(code: value);\n}}\n"
     );
     rejects_as(direct.as_bytes(), SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 
     let guarded = format!(

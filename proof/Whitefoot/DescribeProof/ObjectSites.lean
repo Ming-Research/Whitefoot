@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.DescribeProof.Forms.Plain
 public import Whitefoot.DescribeProof.Expressions.HeldOrigins
 public import Whitefoot.DescribeProof.Forms.Start
 public import Whitefoot.DescribeProof.Forms.Taken
@@ -732,7 +731,16 @@ theorem created_value (H : FormsProof.Here R src m prior s f strand fn s0 st0 in
   have inRow := H.along.inRow (acts := acts) stood.valid.validWith edge
   have took := (expressions.values s f strand H.ready H.at_ fn H.fn_ tree rd fuel f.point.pos w reading
     (atomExpr (.node "atom" ak)) typed (origin.origin reading) nm acts x gives _ _ inputs []
-    inRow).2 ⟨k, _, stood.path, FormsProof.keepsComplete_refl _⟩ fin walked_ present
+    inRow).2 (by
+      cases role : (R.code src).preparationNames f.point with
+      | none => rfl
+      | some names =>
+        have actual : execRow strand.reach (Code.rowAt (R.code src) f.point f.act)
+            (R.reading src m prior s f).store [] = .ok store evs (.create kind walk v dest next) := by
+          rw [whole]
+          exact ran
+        obtain ⟨_, eq⟩ := ((H.preparing names role).2 _ _).1 _ _ _ actual
+        cases eq) ⟨k, _, stood.path, FormsProof.keepsComplete_refl _⟩ fin walked_ present
   obtain ⟨gave, _⟩ := FormsProof.walked H.along (Formed.expr_rootless gives) edge (fun ne => absurd rfl ne) took
   cases fin with
   | stops why =>
@@ -751,7 +759,7 @@ theorem created_value (H : FormsProof.Here R src m prior s f strand fn s0 st0 in
     -- The name has a type, which is the one the reading gives the atom.
     obtain ⟨u, given, val⟩ := inRow.1.given accepts reads laws H.fn_ reading typed gives
     obtain ⟨_, _, z, admits, covers⟩ := taken_covers covered R src accepts reads laws sound formed H.state
-      (traced_run H.traced) along.taken
+      (traced_run H.walked.traced) along.taken
     refine ⟨b, out, u, along, edge, same, val, (says z admits covers).2 u given, fun z admits covers => ?_⟩
     exact (says z admits covers).1
 

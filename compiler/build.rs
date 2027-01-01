@@ -15,7 +15,7 @@
 //! it before runtime and a second scanner here would reintroduce exactly the
 //! duplication this removes.
 
-use std::{env, fs, path::Path};
+use std::{env, fmt::Write, fs, path::Path};
 
 #[path = "src/syntax/grammar/generator.rs"]
 mod grammar_generator;
@@ -42,6 +42,7 @@ fn main() {
     println!("cargo::rerun-if-changed=src/syntax/grammar/generator.rs");
     println!("cargo::rerun-if-changed=src/syntax/grammar/generator/ebnf.rs");
     println!("cargo::rerun-if-changed=src/syntax/grammar/generator/model.rs");
+    write_runtime_units();
 
     let [core, appendix] = SPEC.map(|path| {
         fs::read_to_string(path).unwrap_or_else(|error| panic!("read {path}: {error}"))
@@ -81,6 +82,49 @@ pub const SPEC_SHA256_HEX: &str = "{active_hex}";
     });
     let out = out.with_file_name("type_properties.rs");
     fs::write(&out, table).unwrap_or_else(|error| panic!("write {}: {error}", out.display()));
+}
+
+fn write_runtime_units() {
+    const MANIFEST: &str = "runtime-units.mk";
+    println!("cargo::rerun-if-changed={MANIFEST}");
+    let manifest = fs::read_to_string(MANIFEST).expect("read native runtime inventory");
+    let mut generated =
+        String::from("const RUNTIME_FILES: &[(RuntimeUnit, bool, bool, RuntimeRole)] = &[\n");
+    let mut paths = std::collections::BTreeSet::new();
+    for line in manifest.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') || line == "RUNTIME_UNITS :=" {
+            continue;
+        }
+        let row = line
+            .strip_prefix("RUNTIME_UNITS += ")
+            .expect("runtime inventory assignment");
+        let [order, path, platform, role] = row.split(':').collect::<Vec<_>>()[..] else {
+            panic!("invalid runtime inventory row: {row}");
+        };
+        assert!(
+            order.len() == 2 && order.bytes().all(|byte| byte.is_ascii_digit()),
+            "invalid archive order: {order}"
+        );
+        assert!(paths.insert(path), "duplicate runtime file: {path}");
+        let (posix, windows) = match platform {
+            "all" => (true, true),
+            "posix" => (true, false),
+            "windows" => (false, true),
+            _ => panic!("invalid runtime platform: {platform}"),
+        };
+        let role = match role {
+            "stage" => "Stage",
+            "compile" => "Compile",
+            "heap" => "Heap",
+            _ => panic!("invalid runtime role: {role}"),
+        };
+        writeln!(generated,
+            "    (RuntimeUnit {{ relative_path: {path:?}, source: include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/src/backend/\", {path:?})) }}, {posix}, {windows}, RuntimeRole::{role}),"
+        ).expect("write embedded runtime file");
+    }
+    generated.push_str("];\n");
+    let out = Path::new(&env::var("OUT_DIR").expect("OUT_DIR")).join("runtime_units.rs");
+    fs::write(&out, generated).unwrap_or_else(|error| panic!("write {}: {error}", out.display()));
 }
 
 fn hex(digest: &[u8]) -> String {
