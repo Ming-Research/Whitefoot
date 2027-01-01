@@ -174,17 +174,21 @@ theorem replay_sound (laws : StateLaws (siteStateSetting src)) {hist : (siteStat
     · rw [same.1]
       exact tail
 
-def arrival (b : Binding) : ArrivalAt (siteStateSetting source) :=
+section
+
+variable (program : Source)
+
+def arrival (b : Binding) : ArrivalAt (siteStateSetting program) :=
   { store := b.before.store, entry := {}, history := ValidityDigest.ofTrace b.before.trace,
     place := fun r => some (memberBinding b.frame r), took := fun _ => none }
 
 /-- The machine supplies the array when first bound and the local index
 at the read. This assignment to the symbolic inputs is a candidate checked
 by coversB, with no claim about valuations on the way to this edge. -/
-def inputs (b : Binding) (st : SiteState source) : SValuation :=
+def inputs (b : Binding) (st : SiteState program) : SValuation :=
   let q := b.before.store.get? (memberBinding b.frame b.q)
-  let own := fun x => if st.tyOf x == some ((siteStateSetting source).int 64 false) then q else some b.original
-  { (placed LaunchRun.blank (arrival b)) with own, base := fun x => (own x).bind fun
+  let own := fun x => if st.tyOf x == some ((siteStateSetting program).int 64 false) then q else some b.original
+  { (placed LaunchRun.blank (arrival program b)) with own, base := fun x => (own x).bind fun
       | .owned n => some n
       | _ => none }
 
@@ -196,23 +200,23 @@ theorem sameStore_eq {s t : Store} (h : sameStore s t = true) : s = t := by
   cases t
   simp_all
 
-def matchesEdge (b : Binding) (st : SiteState source) (acts : List (Act (siteStateSetting source))) : Bool :=
-  quiet st acts && acts.all simple && coversB st (arrival b) (inputs b st) &&
-    (replay (ValidityDigest.ofTrace b.after.trace) st acts (arrival b) (inputs b st)).any fun result =>
+def matchesEdge (b : Binding) (st : SiteState program) (acts : List (Act (siteStateSetting program))) : Bool :=
+  quiet st acts && acts.all simple && coversB st (arrival program b) (inputs program b st) &&
+    (replay (ValidityDigest.ofTrace b.after.trace) st acts (arrival program b) (inputs program b st)).any fun result =>
       sameStore result.store b.after.store
 
 /-- The input constraint has a witness. The replay gives an edge ending
 in the actual machine store and supports every action of that edge. -/
-theorem matchesEdge_sound (laws : StateLaws (siteStateSetting source)) {b : Binding}
-    {st : SiteState source} {acts : List (Act (siteStateSetting source))}
-    (ok : matchesEdge b st acts = true) :
-    CoversUnder _ st (arrival b) (inputs b st) ∧
-    ∃ (result : ArrivalAt (siteStateSetting source)) (out : SValuation → Prop), result.store = b.after.store ∧
-      SiteEdge [] b.frame.act st acts (arrival b) result (fun v => v = inputs b st) out := by
+theorem matchesEdge_sound (laws : StateLaws (siteStateSetting program)) {b : Binding}
+    {st : SiteState program} {acts : List (Act (siteStateSetting program))}
+    (ok : matchesEdge program b st acts = true) :
+    CoversUnder _ st (arrival program b) (inputs program b st) ∧
+    ∃ (result : ArrivalAt (siteStateSetting program)) (out : SValuation → Prop), result.store = b.after.store ∧
+      SiteEdge [] b.frame.act st acts (arrival program b) result (fun v => v = inputs program b st) out := by
   simp only [matchesEdge, Bool.and_eq_true] at ok
   obtain ⟨⟨⟨support, shapes⟩, covered⟩, done⟩ := ok
   obtain ⟨result, ran, after⟩ := (Option.any_eq_true _ _).mp done
-  have pinned : Pinned st (arrival b) (fun v => v = inputs b st) (inputs b st) :=
+  have pinned : Pinned st (arrival program b) (fun v => v = inputs program b st) (inputs program b st) :=
     ⟨rfl, rfl, by rintro _ rfl _ _ _; rfl⟩
   obtain ⟨out, run⟩ := replay_sound laws pinned ran
   refine ⟨coversB_sound covered, result, out, sameStore_eq after, run, ?_, supported support _ _ _⟩
@@ -224,39 +228,49 @@ theorem matchesEdge_sound (laws : StateLaws (siteStateSetting source)) {b : Bind
 
 open Kernel.SiteEdges
 
-def stepB (c : SrcCode (siteStateSetting source)) (b : Binding) (q : SPt) : Bool :=
-  match (SymCode.into c q : Into (siteStateSetting source) SPt) with
+def stepB (c : SrcCode (siteStateSetting program)) (b : Binding) (q : SPt) : Bool :=
+  match (SymCode.into c q : Into (siteStateSetting program) SPt) with
   | .step p acts =>
     decide (q ∈ c.order) && decide (p = SPt.of b.frame.point) &&
-      (siteAt c (siteDerivationFor source c) p).any fun st => matchesEdge b st acts
+      (siteAt c (siteDerivationFor program c) p).any fun st => matchesEdge program b st acts
   | _ => false
 
-theorem step_sound (laws : StateLaws (siteStateSetting source)) (f : SourceFn) (site : SourceSite)
-    (b : Binding) (q : SPt) (D : SPt → Prop) (alive : String → Prop) (base : Option (Entered source))
-    (ok : stepB (soloCode secondCaseParams source f [.iteration site.first]) b q = true) :
-    let ms := [SoloMember.iteration site.first]
-    let derive := siteJudge secondCaseParams source f ms
-    ∃ (st : SiteState source) (result : ArrivalAt (siteStateSetting source)) (out : SValuation → Prop),
-      codeAt secondCaseParams source f ms derive (SPt.of b.frame.point) = some st ∧
-      CoversUnder _ st (arrival b) (inputs b st) ∧ result.store = b.after.store ∧
-      Segment secondCaseParams source f ms derive D [] alive b.frame.act base
-        ⟨SPt.of b.frame.point, arrival b, fun v => v = inputs b st, []⟩ ⟨q, result, out, []⟩ := by
+theorem stepB_inv (c : SrcCode (siteStateSetting program)) (b : Binding) (q : SPt)
+    (ok : stepB program c b q = true) :
+    ∃ acts st, q ∈ c.order ∧ SymCode.into c q = .step (SPt.of b.frame.point) acts ∧
+      siteAt c (siteDerivationFor program c) (SPt.of b.frame.point) = some st ∧
+      matchesEdge program b st acts = true := by
   unfold stepB at ok
   split at ok
-  all_goals try contradiction
-  rename_i p acts into
-  simp only [Bool.and_eq_true, decide_eq_true_eq, Option.any_eq_true] at ok
-  obtain ⟨⟨listed, rfl⟩, st, look, checkedEdge⟩ := ok
-  obtain ⟨covered, result, out, store, run⟩ := matchesEdge_sound laws checkedEdge
+  · rename_i p acts into
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Option.any_eq_true] at ok
+    obtain ⟨⟨listed, rfl⟩, st, look, checkedEdge⟩ := ok
+    exact ⟨acts, st, listed, into, look, checkedEdge⟩
+  · cases ok
+
+theorem step_sound (laws : StateLaws (siteStateSetting program)) (f : SourceFn) (site : SourceSite)
+    (b : Binding) (q : SPt) (D : SPt → Prop) (alive : String → Prop) (base : Option (Entered program))
+    (ok : stepB program (soloCode secondCaseParams program f [.iteration site.first]) b q = true) :
+    let ms := [SoloMember.iteration site.first]
+    let derive := siteJudge secondCaseParams program f ms
+    ∃ (st : SiteState program) (result : ArrivalAt (siteStateSetting program)) (out : SValuation → Prop),
+      codeAt secondCaseParams program f ms derive (SPt.of b.frame.point) = some st ∧
+      CoversUnder _ st (arrival program b) (inputs program b st) ∧ result.store = b.after.store ∧
+      Segment secondCaseParams program f ms derive D [] alive b.frame.act base
+        ⟨SPt.of b.frame.point, arrival program b, fun v => v = inputs program b st, []⟩ ⟨q, result, out, []⟩ := by
+  obtain ⟨acts, st, listed, into, look, checkedEdge⟩ := stepB_inv program _ _ _ ok
+  obtain ⟨covered, result, out, store, run⟩ := matchesEdge_sound program laws checkedEdge
   exact ⟨st, result, out, look, covered, store,
     .snoc .nil (.step listed into look run (fun _ mem => (List.not_mem_nil mem).elim))⟩
+
+end
 
 def agrees (b : Binding) : Bool := Id.run do
   let some site := LaunchRun.siteIn source | return false
   let some f := source.fn? "main" | return false
   let some next := rowFrame? b.after (.strand b.strand) | return false
   return (edge b).isSome &&
-    stepB (soloCode secondCaseParams source f [.iteration site.first]) b (SPt.of next.point)
+    stepB source (soloCode secondCaseParams source f [.iteration site.first]) b (SPt.of next.point)
 
 #print axioms step_sound
 #print axioms matchesEdge_sound
