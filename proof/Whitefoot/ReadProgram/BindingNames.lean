@@ -570,13 +570,13 @@ theorem resultList (m : Option Mode) (w : Where) (fuel : Nat) {ks : List Tree}
     Gives (ks.flatMap (emit m (fuel+3))) (((bindings "result_binding" ks).filterMap byTree).map some) :=
   sequence m w (fuel+1) (.inr rfl) ks v (fun n hn => (kid_of sh n hn).mono (by decide) (by decide))
 
-def afterShape := Ebnf.seq [.opt (k "waits"), .opt (r "contract_block"),
+def afterShape := Ebnf.seq [.opt (.alt [k "waits", k "repeatable"]), .opt (r "contract_block"),
   .alt [k ";", r "doc", .seq [k "{", .opt (r "doc"), .star (r "stmt"), k "}"]]]
 
 def genShape := Ebnf.opt (r "generics")
 
 def bodyShape := Ebnf.seq [.term (.fixed "fn"), .term .ident, genShape, k "(", paramShape, k ")", k "->",
-  resultShape, r "effects", .opt (k "waits"), .opt (r "contract_block"),
+  resultShape, r "effects", .opt (.alt [k "waits", k "repeatable"]), .opt (r "contract_block"),
   .alt [k ";", r "doc", .seq [k "{", .opt (r "doc"), .star (r "stmt"), k "}"]]]
 
 theorem openFn {ks : List Tree} (h : Shapes (.ref "fn_decl") [.node "fn_decl" ks]) :

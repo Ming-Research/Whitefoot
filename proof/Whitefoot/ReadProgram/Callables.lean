@@ -149,6 +149,7 @@ structure Callable where
   params : List (String × MT)
   results : List (String × MT)
   waits : Bool
+  repeatable : Bool := false
   row : List RowEntry
   tree : Option Tree
   unread : List Unread
@@ -175,6 +176,7 @@ def callableAt (b : Parts) (i : Inst) (m : ModId) (f : FileId) (d : DeclView) (b
     let unread := (if (params ++ results).any fun x => x.2 matches .unread _ then [.unreadType] else []) ++
       (if row.any (·.isNone) then [.unreadRow] else []) ++ if tree.isNone then [.unbuiltDeclaration] else []
     some { inst := i, name := b.name i, site := d.site, bodied, params, results, waits := d.header.waits,
+           repeatable := d.header.repeatable,
            row := row.filterMap id, tree, unread := unread.map fun form => { site := d.site, form } }
   | _, _ => none
 
@@ -243,7 +245,8 @@ def Callable.boundary (b : Parts) (σ : RelSetting) (toTy : MT → Option σ.Ty)
   let contract ← c.contract b σ toTy
   let closed := ((c.params.filter fun x => !x.2.isRef).map (·.1)) ++ constants
   let runs := (c.params.filter fun x => x.2 matches .ref (.run ..)).map (·.1)
-  return { params, results, row := c.row.map (·.entry), waits := c.waits, supplied := !c.bodied,
+  return { params, results, row := c.row.map (·.entry), waits := c.waits, repeatable := c.repeatable,
+           supplied := !c.bodied,
            requires := contract.requires.map fun stated => { requirement := true, stated, closed, runs },
            ensures := contract.ensures.map fun e =>
              { requirement := false, stated := (e.atResult contract.result).1, results := [contract.result], closed, runs } }

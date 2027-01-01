@@ -110,7 +110,8 @@ def readFunction (item : Tree) : Option Function := do
     let localNames ← (children c "range_clause").mapM namesInRange
     clause (binders ++ localNames.flatten) c
   let waits := fn.kids.any fun t => t.prod == "" && text t == ["waits"]
-  return { name, header := { generics, params, results, row, waits, clauses },
+  let repeatable := fn.kids.any fun t => t.prod == "" && text t == ["repeatable"]
+  return { name, header := { generics, params, results, row, waits, repeatable, clauses },
            contract, rangeNames := ranges.flatten }
 
 def parseFence (lines : List String) : Option Tree := do

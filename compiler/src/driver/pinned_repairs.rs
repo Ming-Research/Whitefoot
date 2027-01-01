@@ -63,6 +63,7 @@ mod recursive_effects;
 mod redundant_conditions;
 mod relations;
 mod remaining_repairs;
+mod repeatable;
 mod reserved_names;
 mod rewritten_effect_indices;
 mod selector_scope;
@@ -3251,7 +3252,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
     },
     RepairPair {
         name: "atomic-guard-writes.wf",
-        rejected: br#"fn claim(value: &u8) -> result: Bool writes(value) {
+        rejected: br#"fn claim(value: &u8) -> result: Bool writes(value) repeatable {
   set value^ = 1_u8;
   return True();
 }
@@ -3269,7 +3270,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
             "]: AtomicGuardWrites\n",
             "\n  mechanical_fix: make the guard read only, calling a function whose row writes nothing and moves no argument, and make the update in the block\n",
         ],
-        repaired: &[br#"fn unclaimed(value: &u8) -> result: Bool reads(value) {
+        repaired: &[br#"fn unclaimed(value: &u8) -> result: Bool reads(value) repeatable {
   let free = value^ == 0_u8;
   return free;
 }

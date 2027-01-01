@@ -47,6 +47,10 @@ theorem passedAs_owned (p : BoundaryParam Ty) : (passedAs p != .owned) = (p.mode
   · split <;> rfl
   · rfl
 
+theorem passedAs_value {p : BoundaryParam Ty} (owned : p.mode = .owned) : passedAs p = .owned := by
+  unfold passedAs
+  rw [owned]
+
 def step : String → Option RStep
   | ".len" => some (.measure "len")
   | ".next" => some (.part .next)
@@ -122,9 +126,12 @@ def Function.effectRow (f : Function) : Option EffRow :=
   if h.row == [.lit "pure"] then some [] else entries h.row.length h.row
 
 -- spec PRE-1 c602848334d30c76
+-- spec REP-1 4dc516354d14f26d
 -- spec PRE-1 057a119e9051baa9
 /-- Convert a well-kinded application into the one callable boundary used
-at calls and in function-kind bindings. Result names enter contracts only. -/
+at calls and in function-kind bindings. A declaration that is repeatable
+[REP-1] keeps its word there, which the definition the build supplies
+satisfies with the rest [SCOPE-3]. Result names enter contracts only. -/
 def Function.instantiateIn (f : Function) (sc : NameScope) (inv : Inventory) (ctx : List Bound)
     (types : List Ty) (consts : List CArg) : Option Specialization := do
   let h := f.header
@@ -154,7 +161,7 @@ def Function.instantiateIn (f : Function) (sc : NameScope) (inv : Inventory) (ct
   let closed := ((params.filter (·.mode == .owned)).map (·.name)) ++
     (consts.flatMap fun a => (constTerm a).names)
   let boundary : Boundary Ty RelClause :=
-    { params, results := [ty], row, waits := h.waits, supplied := true,
+    { params, results := [ty], row, waits := h.waits, repeatable := h.repeatable, supplied := true,
       requires := block.requires.map (RelClause.ofRequires block closed),
       ensures := block.ensures.map (RelClause.ofEnsures block closed [result.name]) }
   return { fn := { name := f.name, boundary, body := none }, consts,
