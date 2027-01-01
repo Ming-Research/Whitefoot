@@ -371,7 +371,7 @@ Lake includes each fixture's file inputs in that module's build trace. The direc
 - rejected: an agent proposed adding the files to the library's dependencies; the overseer rejected it for the owner, because it would rebuild the whole model for a change to one fixture.
 
 ### decision lean-builds-start-from-the-closest-history
-Hosted checks minimize rebuilds from history, else main, using formal passes and for fast checks also work builds. A fast join missing its key tries the newest compatible formal build on main.
+Hosted checks minimize rebuilds from history, else main, using formal passes and for fast checks also work builds. A fast check whose chosen build is gone as its last job starts chooses again.
 - replaced: Reusing the initial candidates at a fast join was on main; the architect changed it for the owner, because they may omit main and the selected build can disappear while parts run (data: `research/investigations/lean-cache-size/README.md`).
 - replaced: Trying exact main, exact work, the work's newest, then main's newest build in fast checks was on main; the architect changed it for the owner, because a check rebuilt for 1,799 s what main's own build already held (data: `research/investigations/test-economy/lean-build-starts.md`).
 - replaced: Saving no build of the engine's merge check was on main; the architect changed it for the owner, because works that merged main rebuilt the same tree for about an hour until a check of main saved one (data: `research/investigations/test-economy/lean-build-starts.md`).
@@ -426,7 +426,7 @@ A fast Lean build estimated at 600 s or more that waited under 300 s tries eight
 - replaced: At most eight divided checks at once, six machines or one, was on main; the architect changed it for the owner, because 73 of 80 long checks met the limit while GitHub's machines were mostly free (data: `research/investigations/test-economy/lean-split-fast.md`).
 
 ### decision fast-checks-build-named-lean-files
-A named Lean test builds its module and missing imports, reports errors per file and keeps a build estimated over 125 s, partial even on success.
+A named Lean test builds its module and missing imports, reports errors per file and keeps a build, partial even on success, unless it ended and was estimated at 125 s or less.
 - replaced: Offering Lean only as the whole check was on main; the owner changed it, because an agent checking a few files waited for their importers and for the stages that judge the whole model.
 
 ### decision a-lone-fast-proof-check-publishes-its-own-results

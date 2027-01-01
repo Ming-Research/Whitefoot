@@ -15,7 +15,7 @@
 #
 # A test named proof/<path>.lean asks only for that Lake module. The job
 # lean-files runs the build or collects the parts, and keeps a partial build
-# unless it was small.
+# unless it ended and was small.
 # An explicit proof check covers these names too and reports them from its logs.
 # A Rust test is named by the name libtest gives it in `cargo test`'s output, the
 # name its JUnit result gives it: its module path and function joined by
@@ -1040,7 +1040,7 @@ jobs:
           restore-keys: |
             proof-times-${{ runner.os }}-
 
-      # A divided join needs the selected base, not a second work build.
+      # A divided join needs the base its parts started from, not the next choice.
       - &lake-directory
         name: Restore the kept Lake build directory
         id: lake-cache
