@@ -102,9 +102,27 @@ def placeAs (pt : SourcePt) (act : ActId) : Place → Place :=
   | some (.member w) => w.place act
   | _ => id
 
+/-- The value as the strand at the point passes it. -/
+def heldAs (pt : SourcePt) (act : ActId) (h : Held) : Held :=
+  match pt.caller with
+  | some (.member w) => w.held act h
+  | _ => h
+
+/-- The strand runs the row as it stands, or as the member it runs in does. -/
+theorem as_cases (pt : SourcePt) (act : ActId) :
+    (asRun pt act = id ∧ placeAs pt act = id ∧ heldAs pt act = id) ∨
+      ∃ w : MemberAt, asRun pt act = w.row act ∧ placeAs pt act = w.place act ∧ heldAs pt act = w.held act := by
+  obtain ⟨fn, pos, phase, caller⟩ := pt
+  cases caller with
+  | none => exact .inl ⟨rfl, rfl, rfl⟩
+  | some c =>
+    cases c with
+    | member w => exact .inr ⟨w, rfl, rfl, rfl⟩
+    | _ => exact .inl ⟨rfl, rfl, rfl⟩
+
 theorem asRun_renames (pt : SourcePt) (act : ActId) : Renames (asRun pt act) (placeAs pt act) := by
-  unfold asRun placeAs
-  split <;> exact ⟨fun _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
+  rcases as_cases pt act with ⟨run, place, _⟩ | ⟨w, run, place, _⟩ <;> rw [run, place] <;>
+    exact ⟨fun _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- The row reads places of one kind and takes places of another, and makes no
 other access. -/
@@ -253,12 +271,6 @@ end Operand
 
 /-! ## The operands of a host call -/
 
-/-- The value as the strand at the point passes it. -/
-def heldAs (pt : SourcePt) (act : ActId) (h : Held) : Held :=
-  match pt.caller with
-  | some (.member w) => w.held act h
-  | _ => h
-
 /-- Every argument a call passes is of its parameter's mode. -/
 theorem passed_fits {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)}
     (pass : passArgs ps hs = .ok args) {i : Nat} {p : String × PassMode} {h : Held} (param : ps[i]? = some p)
@@ -298,11 +310,9 @@ private theorem probed {p : String × PassMode} {h : Held} {s : Store} {reach : 
     (fits : passArgs [p] [h] = .ok [(p.1, h)]) :
     ∃ e rest dests q, execRow reach (asRun pt act (probe pt p h)) s ev =
       .ok s ev (.call e ((p.1, heldAs pt act h) :: rest) dests q) := by
-  unfold probe withPassed asRun heldAs
+  unfold probe withPassed
   rw [fits]
-  split
-  · exact ⟨_, _, _, _, rfl⟩
-  · exact ⟨_, _, _, _, rfl⟩
+  rcases as_cases pt act with ⟨run, _, held⟩ | ⟨w, run, _, held⟩ <;> rw [run, held] <;> exact ⟨_, _, _, _, rfl⟩
 
 /-- The reader finds the value of an operand that can be read again. -/
 theorem readHostAtom_of {p : String × PassMode} {atom : Tree} {h : Held} {final : Store}
@@ -378,10 +388,10 @@ theorem operands_kept (straight : r.redirect = []) {t : CallTarget} {as : List T
     | none => fun _ => .outside ""
   have marked : ∀ R C i h, Touches R C (marks i h) := by
     intro R C i h
-    simp only [marks]
-    split
-    · exact probe_touches _ _
-    · exact .outside _
+    show Touches R C ((match t.params[i]? with | some p => probe pt p | none => fun _ => .outside "") h)
+    cases t.params[i]? with
+    | some p => exact probe_touches p h
+    | none => exact .outside _
   obtain ⟨hs, mid, own, len, rest, left, whose, each⟩ :=
     atoms_replay straight (asRun_renames pt act) as marks (fun hs => enterTarget mk t hs dest resume) _ _ _ _ _ ran
   obtain ⟨rfl, rfl, args, pass⟩ := enters_still rest

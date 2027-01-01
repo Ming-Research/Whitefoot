@@ -60,6 +60,11 @@ def startOf? (scope : List (String × String)) (p : Tree) : Option (String × Li
   | .node "pbase" [.leaf x] :: steps => (scope.lookup x.text).map (·, steps)
   | _ => none
 
+/-- The steps read no more than one reference, before any field. -/
+def chosenSteps : List Tree → Bool
+  | [] => true
+  | s :: more => (isReferentStep s || fieldStep s) && more.all fieldStep
+
 /-- The binding an operand is chosen by alone: a reference variable, or a
 borrow of fields of a binding or of what a reference variable names. -/
 def chosenBy? (prm : RowParams) (src : Source) (scope : List (String × String)) (a : Tree) : Option String :=
@@ -68,11 +73,7 @@ def chosenBy? (prm : RowParams) (src : Source) (scope : List (String × String))
     if (runBorrow? p).isNone && (entriesBorrow? (prm.key src) p).isNone && (measured? prm src p).isNone &&
         (descriptorBorrow? (prm.storage src) p).isNone then
       match startOf? scope p with
-      | some (r, steps) =>
-        if (match steps with
-          | s :: more => (isReferentStep s || fieldStep s) && more.all fieldStep
-          | [] => true) then some r
-        else none
+      | some (r, steps) => if chosenSteps steps then some r else none
       | none => none
     else none
   | [p] =>

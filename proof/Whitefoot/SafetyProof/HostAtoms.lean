@@ -114,7 +114,9 @@ theorem Kept.ends {s lo hi : Tree} (h : Kept s) (is : rangeEnds? s = some (lo, h
     split at is
     · rename_i q d hi' found
       cases is
-      have named : q = "range_tail" := eq_of_beq (List.find?_some found)
+      have named : q = "range_tail" := by
+        have is := List.find?_some found
+        exact eq_of_beq is
       subst named
       have tail : Kept (.node "range_tail" [d, hi]) := h.kid (by
         rw [kids]
@@ -273,7 +275,7 @@ theorem operands (prm : RowParams) (src : Source) (act : ActId) (scope : List (S
                   exact atom _ _ (parts.2 a index) fun i => descriptor hk _ q i
                 · exact descriptor hk _ q _
               · exact place _ _ inner fun q => hk q.borrowed
-      · rename_i p _ kids
+      · rename_i p _ _ kids
         have inner : Kept p := kept.kid (by rw [kids]; exact List.mem_cons_self)
         split
         · rename_i b path measure
@@ -332,7 +334,7 @@ theorem operands (prm : RowParams) (src : Source) (act : ActId) (scope : List (S
             · exact element _ _ _ later hk
           · exact .outside _
           · exact .outside _
-        · rename_i o a more _ kids
+        · rename_i o a more _ _ kids
           have read : readAtom a = true := here.atom kids (.inl rfl)
           split
           · exact range _ _ _ _ here later hk
@@ -440,8 +442,7 @@ private theorem start_touches {R C : Place → Prop} {p : Tree} {steps : List Tr
       obtain ⟨b, found, eq⟩ := Option.map_eq_some_iff.mp start
       cases eq
       rw [withPlace, kids]
-      dsimp only
-      rw [found]
+      simp only [found]
       exact rest fuel
     · cases start
 
@@ -497,7 +498,7 @@ theorem chosen_touches (h : chosenBy? prm src scope a = some r) :
               | zero => rw [withSteps]; exact .outside _
               | succ fuel => rw [withSteps]; exact whole _
             | cons s more =>
-              dsimp only at form
+              unfold chosenSteps at form
               rw [Bool.and_eq_true_iff, Bool.or_eq_true_iff] at form
               obtain ⟨first, fields⟩ := form
               rcases first with referent | field
@@ -559,7 +560,7 @@ theorem chosen_touches (h : chosenBy? prm src scope a = some r) :
           have leaf : ∀ t, p ≠ .leaf t := by
             rintro t rfl
             cases start
-          have borrow : ∀ w q, p ≠ .node "borrow_expr" [w, q] := fun w q is => other w q (by rw [kids, is])
+          have borrow : ∀ w q, p ≠ .node "borrow_expr" [w, q] := fun w q is => other w q is
           split
           · rename_i t eq
             rw [kids] at eq
@@ -591,14 +592,12 @@ theorem bindings_apart {pt : SourcePt} {r' : String} (ne : r' ≠ r) {p q : Plac
   have names : ∀ (x : String) (z : Place), OfBinding act x z → ∃ b, (placeAs pt act z).root = .binding b x := by
     intro x z is
     unfold OfBinding at is
-    unfold placeAs
-    split
-    · rename_i w _
-      refine ⟨w.home act x, ?_⟩
+    rcases as_cases pt act with ⟨_, place, _⟩ | ⟨w, _, place, _⟩ <;> rw [place]
+    · exact ⟨act, is⟩
+    · refine ⟨w.home act x, ?_⟩
       unfold MemberAt.place
       rw [is]
       simp
-    · exact ⟨act, is⟩
   obtain ⟨b, root⟩ := names r p left
   obtain ⟨b', root'⟩ := names r' q right
   have apart : (placeAs pt act q).root ≠ (placeAs pt act p).root := by

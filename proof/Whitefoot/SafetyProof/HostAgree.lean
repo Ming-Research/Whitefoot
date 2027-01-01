@@ -33,8 +33,9 @@ private theorem pass_as {pt : SourcePt} {act : ActId} :
     | error => rw [tail] at h; cases h
     | ok rest =>
       rw [tail] at h
-      rw [List.map_cons, passArgs, pass_as tail]
-      cases mode <;> cases v <;> cases h <;> (simp only [List.map_cons]; unfold heldAs; split <;> rfl)
+      have moved := pass_as (pt := pt) (act := act) tail
+      rcases as_cases pt act with ⟨_, _, held⟩ | ⟨w, _, _, held⟩ <;> rw [held] at moved ⊢ <;>
+        rw [List.map_cons, passArgs, moved] <;> cases mode <;> cases v <;> cases h <;> rfl
 
 private theorem values_as {pt : SourcePt} {act : ActId} (hs : List Held) :
     ((hs.map (heldAs pt act)).filterMap fun h => match h with | .owned v => some v | _ => none) =
@@ -43,7 +44,7 @@ private theorem values_as {pt : SourcePt} {act : ActId} (hs : List Held) :
   congr 1
   funext h
   show (match heldAs pt act h with | .owned v => some v | _ => none) = _
-  cases h <;> (unfold heldAs; split <;> rfl)
+  rcases as_cases pt act with ⟨_, _, held⟩ | ⟨w, _, _, held⟩ <;> rw [held] <;> cases h <;> rfl
 
 private theorem targets_as {pt : SourcePt} {act : ActId} (x : String) :
     ∀ args : List (String × Held),
@@ -54,7 +55,9 @@ private theorem targets_as {pt : SourcePt} {act : ActId} (x : String) :
     simp only [List.map_cons, List.lookup_cons]
     cases x == y with
     | false => exact targets_as x args
-    | true => cases h <;> (unfold heldAs placeAs; split <;> simp [MemberAt.held, Held.targets])
+    | true =>
+      rcases as_cases pt act with ⟨_, place, held⟩ | ⟨w, _, place, held⟩ <;> rw [place, held] <;> cases h <;>
+        simp [MemberAt.held, Held.targets]
 
 private theorem bound_as {pt : SourcePt} {act : ActId} (refs : List String) (args : List (String × Held)) :
     boundArgs refs (args.map fun a => (a.1, heldAs pt act a.2)) =
@@ -107,13 +110,12 @@ theorem host_entered {reach : StrandReach} {pt : SourcePt} {act : ActId} {t : Ca
               ∃ vs v, enterTarget (fun q _ => q) t hs dest (some r) = .finish (.endExecution g vs v (some dest)) := by
             unfold enterTarget withPassed
             rw [pass, kind]
-            dsimp only
+            show (∃ why, (match hs.filterMap (fun h => match h with | .owned v => some v | _ => none) with
+                | [status] => .finish (.endExecution g _ (.owned status) (some dest))
+                | _ => .outside "the end of the execution by a call without one status") = Row.outside why) ∨ _
             split
-            · dsimp only
-              split
-              · exact .inr ⟨_, _, rfl⟩
-              · exact .inl ⟨_, rfl⟩
-            · contradiction
+            · exact .inr ⟨_, _, rfl⟩
+            · exact .inl ⟨_, rfl⟩
           rcases row with ⟨why, row⟩ | ⟨vs, v, row⟩ <;> rw [row] at ran <;> unfold asRun at ran <;>
             split at ran <;> cases ran
         | false =>
@@ -137,30 +139,12 @@ theorem host_entered {reach : StrandReach} {pt : SourcePt} {act : ActId} {t : Ca
           rw [row _ _ _ _ pass] at ran
           refine ⟨names, ?_⟩
           rw [row _ _ _ _ moved, names_, show values (hs.map (heldAs pt act)) = values hs from values_as hs]
-          cases role : pt.caller with
-          | none =>
-            have same : placeAs pt act = id := by unfold placeAs; rw [role]
-            have run : asRun pt act = id := by funext z; unfold asRun; rw [role]; rfl
-            rw [run] at ran
-            rw [same, List.map_id]
+          rcases as_cases pt act with ⟨run, place, _⟩ | ⟨w, run, place, _⟩ <;> rw [run] at ran <;> rw [place]
+          · rw [List.map_id]
             cases ran
             exact ⟨rfl, rfl⟩
-          | some c =>
-            cases c with
-            | member w =>
-              have same : placeAs pt act = w.place act := by unfold placeAs; rw [role]
-              have run : asRun pt act = w.row act := by funext z; unfold asRun; rw [role]
-              rw [run] at ran
-              rw [same]
-              cases ran
-              exact ⟨rfl, rfl⟩
-            | _ =>
-              have same : placeAs pt act = id := by unfold placeAs; rw [role]
-              have run : asRun pt act = id := by funext z; unfold asRun; rw [role]; rfl
-              rw [run] at ran
-              rw [same, List.map_id]
-              cases ran
-              exact ⟨rfl, rfl⟩
+          · cases ran
+            exact ⟨rfl, rfl⟩
 
 /-- An in-place update that calls the host is one by that host function. -/
 theorem update_host {prm : RowParams} {src : Source} {scope : List (String × String)} {fuel : Nat} {reach : StrandReach}
@@ -183,7 +167,6 @@ theorem update_host {prm : RowParams} {src : Source} {scope : List (String × St
         split
         · exact .finish _ trivial
         · rename_i g names ends kind
-          dsimp only
           split
           · split
             · exact .finish _ trivial
@@ -208,7 +191,7 @@ theorem update_host {prm : RowParams} {src : Source} {scope : List (String × St
 
 /-! ## The right side of a binding statement [GRAM-4] -/
 
-theorem oneSides {given : Given} {p : SourceProgram} {r : Parallel} (read : readParallel given p = .ok r)
+theorem oneSides {given : ReadProgram.Given} {p : SourceProgram} {r : Parallel} (read : readParallel given p = .ok r)
     (pt : SourcePt) : OneSides r.code pt := by
   intro f pi fn here
   have single : OneSide pi.stmt := by
@@ -250,15 +233,18 @@ theorem oneSides {given : Given} {p : SourceProgram} {r : Parallel} (read : read
       | some x =>
         have named : x.prod = q := eq_of_beq (List.find?_some (p := fun n : Tree => n.prod == q) found)
         rw [Option.getD_some, named, is]
+    have same : ∀ (g : Tree → Tree), (∀ k, (g k).prod = k.prod) → ∀ ks : List Tree,
+        (RootTypes.among RootTypes.letParts (ks.map g)).length = (RootTypes.among RootTypes.letParts ks).length := by
+      intro g keeps ks
+      unfold RootTypes.among
+      rw [List.filter_map, List.length_map]
+      congr 2
+      funext k
+      show RootTypes.letParts.contains (g k).prod = _
+      rw [keeps]
     unfold withRowExprs
-    rw [kind]
-    dsimp only [Tree.kids]
-    unfold RootTypes.among
-    rw [List.filter_map, List.length_map]
-    congr 2
-    funext k
-    show RootTypes.letParts.contains (Tree.prod (if k.prod == "call" then _ else _)) = _
-    congr 1
+    simp only [kind, Tree.kids]
+    refine same _ (fun k => ?_) _
     split
     · rename_i is
       exact pick k _ _ (eq_of_beq is)
@@ -294,15 +280,13 @@ theorem checked_phase {prm : RowParams} {src : Source} {f : SourceFn} {pt : Sour
         obtain ⟨es, i, second⟩ := listed
         have past : es[i]? = none := by
           unfold listStage? at stage
-          dsimp only at stage
+          simp only [zero, ite_false] at stage
           split at stage
           · split at stage
             · split at stage
-              · exact absurd ‹_› zero
-              · split at stage
-                · cases stage
-                  exact List.getElem?_eq_none (by omega)
-                · cases stage
+              · cases stage
+                exact List.getElem?_eq_none (by omega)
+              · cases stage
             · cases stage
           · cases stage
         unfold expressionAt at at_
@@ -365,7 +349,7 @@ theorem hostArguments_agree (ok : (reader g std).Accepts p) {reach : StrandReach
         (.binding act sig.contract.result) after ∧
       hostTargets? ((reader g std).setting p) ((reader g std).hostArguments p pt act after)
         ((((reader g std).setting p).rowWrites sig.fn).map Prod.fst) = some targets := by
-  have one : OneSides ((reader g std).code p) pt := oneSides (projected ok).1 pt
+  have one := oneSides (given := g) (p := p) (r := project g p) (projected ok).1 pt
   have fits := host_calls_fit ok
   -- What the check says at the point.
   have atPoint : ∀ {f : SourceFn}, ((reader g std).source p).fn? pt.fn = some f →
@@ -487,7 +471,8 @@ theorem hostArguments_agree (ok : (reader g std).Accepts p) {reach : StrandReach
         subst owned
         cases h with
         | owned w =>
-          have still : heldAs pt act (.owned w) = .owned w := by unfold heldAs; split <;> rfl
+          have still : heldAs pt act (.owned w) = .owned w := by
+            rcases as_cases pt act with ⟨_, _, same⟩ | ⟨w', _, _, same⟩ <;> rw [same] <;> rfl
           refine ⟨k, ut, atom, w, at_, param, arg, still ▸ moved slot, ?_⟩
           rw [← still]
           exact found _ (read_touches (all _ (List.mem_of_getElem? arg))) quiet
