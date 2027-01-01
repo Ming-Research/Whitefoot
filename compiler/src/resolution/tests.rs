@@ -2256,32 +2256,6 @@ fn effect_paths_resolve_the_exact_formal_parameter_and_retain_fields() {
 }
 
 #[test]
-fn unresolved_and_body_local_effect_targets_reject_under_eff1() {
-    for source in [
-        &b"fn probe() -> result: unit reads(missing) {\n  return unit;\n}\n"[..],
-        &b"fn probe() -> result: unit reads(local) {\n  let local = 0_u64;\n  return unit;\n}\n"[..],
-        &b"fn probe() -> result: unit reads(result) {\n  return unit;\n}\n"[..],
-    ] {
-        with_one_resolution(source, |outcome| {
-            let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
-                panic!("a non-formal effect target must reject in resolution: {outcome:?}");
-            };
-            assert_eq!(issue.rule(), ResolutionRule::Eff1);
-            assert!(matches!(
-                issue.kind(),
-                ResolutionIssueKind::UnresolvedUse {
-                    role: LexicalUseRole::EffectRoot,
-                    ..
-                } | ResolutionIssueKind::InvisibleUse {
-                    role: LexicalUseRole::EffectRoot,
-                    ..
-                }
-            ));
-        });
-    }
-}
-
-#[test]
 fn existing_positive_conformance_programs_resolve_without_fixture_rewrites() {
     for source in [
         include_bytes!("../../../tests/conformance/cases/fn3-pos-contract-conform.wf").as_slice(),
@@ -2437,14 +2411,28 @@ fn sibling_member_signatures_do_not_share_parameter_names() {
 }
 "#;
     with_one_resolution(source, |outcome| {
-        let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("sibling member parameter must not participate: {outcome:?}");
+        let ResolutionOutcome::Complete(resolved) = outcome else {
+            panic!("the semantic stage judges a row's root: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Eff1);
-        assert!(matches!(
-            issue.kind(),
-            ResolutionIssueKind::UnresolvedUse { spelling, .. } if spelling == "value"
-        ));
+        // [EFF-1] The second row's root finds no parameter, so it has no use.
+        let roots: Vec<_> = resolved
+            .lexical_uses()
+            .iter()
+            .filter(|usage| usage.role() == LexicalUseRole::EffectRoot)
+            .map(crate::LexicalUseRecord::target)
+            .collect();
+        let parameter = resolved
+            .declarations()
+            .iter()
+            .find(|declaration| declaration.role() == DeclarationRole::Parameter)
+            .expect("the first member's parameter exists");
+        assert_eq!(
+            roots,
+            [ResolvedTarget::Source {
+                declaration: parameter.id(),
+                class: DeclarationClass::Value,
+            }]
+        );
     });
 }
 

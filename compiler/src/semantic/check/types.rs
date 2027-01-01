@@ -57,6 +57,7 @@ const EFF1_WRITTEN_MEASURE: &str = "a write entry names no measure but the `len`
 const EFF1_UNNAMED_LENGTH: &str = "a row that names a part or a page of a window also names that window's length, in either category, or the window itself, since an operation that reaches the part observes the length";
 const EFF1_NON_PARAMETER_ROOT: &str = "every effect path is rooted at one reference parameter of the same callable, and this root is not one";
 const EFF1_NON_PARAMETER_ROOT_FIX: &str = "root the path at a parameter of this function; a local, a result binder, a region, and an unrelated declaration are never effect roots";
+const EFF1_POSITION_NAME: &str = "an index, a range endpoint or a page number in a row is the name of a parameter of the same callable, passed by value with type `u64`, and this name is not one";
 const EFF1_FIELD_OF_NON_STRUCT: &str = "each effect-path suffix must select a field, payload, measure, window part, or indexed position admitted by its prefix type";
 const EFF1_FIELD_OF_NON_STRUCT_FIX: &str = "select a member or position admitted by the prefix type, or name the reference parameter's complete state; use .inner for Box contents";
 const EFF1_UNKNOWN_FIELD: &str =
@@ -77,6 +78,14 @@ pub(super) enum SelectedPlaceType {
     /// A symbolic PRE-1 window part whose element type awaits its operand.
     /// It carries a path identity but admits no further typed projection.
     UnresolvedWindowElement,
+}
+
+/// The three positions a row selects by a value parameter's name [EFF-1].
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum RowPosition {
+    Index,
+    Range,
+    Page,
 }
 
 /// One written entry of an effect row [EFF-1], as the conditions on it read
@@ -1543,6 +1552,25 @@ impl<'unit> DeclarationInventory<'unit> {
         }
         Ok(None)
     }
+    /// The parameter of the same callable a row names at `node`, or `None`
+    /// where the name resolves to none [EFF-1].
+    fn effect_parameter<'signature>(
+        &self,
+        node: NodeId,
+        role: LexicalUseRole,
+        parameters: &'signature [ParameterSignature],
+    ) -> Option<&'signature ParameterSignature> {
+        let usage = self
+            .resolved
+            .lexical_uses_at(node)
+            .find(|usage| usage.role() == role)?;
+        let ResolvedTarget::Source { declaration, .. } = usage.target() else {
+            return None;
+        };
+        parameters
+            .iter()
+            .find(|parameter| parameter.declaration == declaration)
+    }
     /// The root of one row entry [EFF-1]: one reference parameter of the same
     /// callable, whose complete state a bare parameter names.
     fn effect_root(
@@ -1551,24 +1579,11 @@ impl<'unit> DeclarationInventory<'unit> {
         base: NodeId,
         parameters: &[ParameterSignature],
     ) -> Result<(CheckedStatePath, SelectedPlaceType), CheckStop> {
-        let usage = self
-            .resolved
-            .lexical_uses_at(base)
-            .find(|usage| usage.role() == LexicalUseRole::EffectRoot)
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        let ResolvedTarget::Source {
-            declaration,
-            class: DeclarationClass::Value,
-        } = usage.target()
+        let Some(parameter) = self.effect_parameter(base, LexicalUseRole::EffectRoot, parameters)
         else {
-            return Err(SemanticCompilerFailure::InvalidResolution.into());
+            return self.invalid_effect_row(effect, EFF1_NON_PARAMETER_ROOT);
         };
-        // Resolution has already scoped the root to the callable's parameters.
         // A by-value parameter has no effect entry [EFF-1, EFF-5].
-        let parameter = parameters
-            .iter()
-            .find(|parameter| parameter.declaration == declaration)
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         if !parameter.mode.is_reference() {
             return self.issue_node(
                 SemanticRule::Eff1,
@@ -1583,7 +1598,7 @@ impl<'unit> DeclarationInventory<'unit> {
         };
         Ok((
             CheckedStatePath {
-                root: declaration,
+                root: parameter.declaration,
                 steps: Vec::new(),
             },
             if parameter.mode.is_range() {
@@ -1758,28 +1773,43 @@ impl<'unit> TypeContext<'unit> {
             .map(|element| self.element_type(element))
             .transpose()
     }
-    /// Select a row position by the same stored element as ordinary path
-    /// typing. A segment or page selects a run; indexing a run selects T.
+    /// The place a row position selects of `selected`, or `None` where the
+    /// type supplies no such step [EFF-1]. An index selects as the type's
+    /// Subscript cell says [TYPE-12], an element or a whole segment, and a
+    /// range selects a run where the type forms one [REF-4].
     fn effect_selected_position(
         &self,
         selected: SelectedPlaceType,
-        run: bool,
-    ) -> Result<SelectedPlaceType, CheckStop> {
-        let (element, segment) = match selected {
-            SelectedPlaceType::Range(element) => (element, false),
-            SelectedPlaceType::Value(ty) => (
-                self.container_element_type(ty)?.unwrap_or(ty),
-                matches!(ty, CheckedType::Segments { .. }),
-            ),
-            SelectedPlaceType::UnresolvedWindowElement => {
-                return Err(SemanticCompilerFailure::InvalidResolution.into());
+        position: RowPosition,
+    ) -> Result<Option<SelectedPlaceType>, CheckStop> {
+        let (element, run) = match selected {
+            SelectedPlaceType::Range(element) => (element, position != RowPosition::Index),
+            SelectedPlaceType::Value(ty) => {
+                let Some(element) = self.container_element_type(ty)? else {
+                    return Ok(None);
+                };
+                let segments = matches!(ty, CheckedType::Segments { .. });
+                let rangeless = segments
+                    || matches!(
+                        ty,
+                        CheckedType::Entries { .. }
+                            | CheckedType::Window {
+                                shape: WindowShape::Ring,
+                                ..
+                            }
+                    );
+                if position == RowPosition::Range && rangeless {
+                    return Ok(None);
+                }
+                (element, position != RowPosition::Index || segments)
             }
+            SelectedPlaceType::UnresolvedWindowElement => return Ok(None),
         };
-        Ok(if run || segment {
+        Ok(Some(if run {
             SelectedPlaceType::Range(element)
         } else {
             SelectedPlaceType::Value(element)
-        })
+        }))
     }
     pub(super) fn constant(&self, id: CheckedConstantId) -> Result<&CheckedConstant, CheckStop> {
         self.checked_constants
@@ -2389,10 +2419,14 @@ impl<'unit> TypeContext<'unit> {
                 CheckedEffectStep::Page(index)
                 | CheckedEffectStep::Index(index)
                 | CheckedEffectStep::Range { start: index, .. } => {
-                    selected = self.effect_selected_position(
-                        selected,
-                        !matches!(*step, CheckedEffectStep::Index(_)),
-                    )?;
+                    let position = match *step {
+                        CheckedEffectStep::Page(_) => RowPosition::Page,
+                        CheckedEffectStep::Range { .. } => RowPosition::Range,
+                        _ => RowPosition::Index,
+                    };
+                    selected = self
+                        .effect_selected_position(selected, position)?
+                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                     let index = self.declarations.declaration_spelling(index)?;
                     match *step {
                         CheckedEffectStep::Page(_) => {
@@ -2453,6 +2487,9 @@ impl<'unit> TypeContext<'unit> {
         let mut text = self.declarations.tree.source_spelling(base)?;
         let mut windows = Vec::new();
         let mut measure = None;
+        // The repair at the first position whose name is no `u64` value
+        // parameter, refused once every step has formed.
+        let mut misnamed: Option<String> = None;
         let suffixes = self
             .declarations
             .tree
@@ -2470,7 +2507,7 @@ impl<'unit> TypeContext<'unit> {
                 let Some(next) = suffixes.next() else {
                     return self
                         .declarations
-                        .invalid_effect_row(suffix, EFF1_FIELD_OF_NON_STRUCT);
+                        .invalid_effect_row(effect, EFF1_FIELD_OF_NON_STRUCT);
                 };
                 let next_text = self.declarations.tree.source_spelling(next)?;
                 if next_text == ".len" {
@@ -2479,27 +2516,55 @@ impl<'unit> TypeContext<'unit> {
                         .push(CheckedEffectStep::Measure(CheckedMeasure::Length));
                     ty = SelectedPlaceType::Value(CheckedType::Integer(IntegerType::U64));
                 } else {
-                    let (step, selected) = self.effect_index_step(next, ty, parameters)?;
-                    let (CheckedEffectStep::Index(index), SelectedPlaceType::Value(element)) =
-                        (step, selected)
-                    else {
+                    if !self
+                        .declarations
+                        .tree
+                        .has_fixed(next, FixedTerminal::LeftBracket)?
+                        || self
+                            .declarations
+                            .tree
+                            .first_child_with(next, Production::Erange)?
+                            .is_some()
+                    {
                         return self
                             .declarations
-                            .invalid_effect_row(next, EFF1_FIELD_OF_NON_STRUCT);
-                    };
+                            .invalid_effect_row(effect, EFF1_FIELD_OF_NON_STRUCT);
+                    }
+                    ty = self
+                        .effect_selected_position(ty, RowPosition::Page)?
+                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                     windows.push(RowWindow {
                         path: path.clone(),
                         text: text.clone(),
                     });
-                    path.steps.push(CheckedEffectStep::Page(index));
-                    ty = SelectedPlaceType::Range(element);
+                    match self.effect_position_name(next, parameters)? {
+                        Ok(index) => path.steps.push(CheckedEffectStep::Page(index)),
+                        Err(repair) => {
+                            misnamed.get_or_insert(repair);
+                        }
+                    }
                 }
                 text.push_str(".pages");
                 text.push_str(&next_text);
                 continue;
             }
-            let (step, next) =
-                self.effect_step(check_context, effect, path_node, suffix, ty, parameters)?;
+            if self
+                .declarations
+                .tree
+                .has_fixed(suffix, FixedTerminal::LeftBracket)?
+            {
+                let (step, next) = self.effect_index_step(effect, suffix, ty, parameters)?;
+                match step {
+                    Ok(step) => path.steps.push(step),
+                    Err(repair) => {
+                        misnamed.get_or_insert(repair);
+                    }
+                }
+                text.push_str(&self.declarations.tree.source_spelling(suffix)?);
+                ty = next;
+                continue;
+            }
+            let (step, next) = self.effect_step(check_context, effect, path_node, suffix, ty)?;
             match step {
                 CheckedEffectStep::Part(_) => windows.push(RowWindow {
                     path: path.clone(),
@@ -2534,6 +2599,16 @@ impl<'unit> TypeContext<'unit> {
             text.push_str(&self.declarations.tree.source_spelling(suffix)?);
             ty = next;
         }
+        if let Some(mechanical_fix) = misnamed {
+            return self.declarations.issue_node(
+                SemanticRule::Eff1,
+                effect,
+                SemanticIssueKind::InvalidEffectRow {
+                    reason: EFF1_POSITION_NAME,
+                    mechanical_fix,
+                },
+            );
+        }
         Ok(WrittenEffectPath {
             path,
             windows,
@@ -2552,8 +2627,8 @@ impl<'unit> TypeContext<'unit> {
             SelectedPlaceType::Range(_) | SelectedPlaceType::UnresolvedWindowElement => false,
         })
     }
-    /// One `epsuffix := "." IDENT | "." TYPEID "." IDENT | "[" IDENT erange? "]"`
-    /// [EFF-1], with the type it selects.
+    /// One `"." IDENT` or `"." TYPEID "." IDENT` suffix [EFF-1], with the type
+    /// it selects.
     ///
     /// A one-name `.IDENT` suffix is a struct field, a measure, or a window
     /// part [TYPE-10, WIN-2]. The spelling reserves nothing: the type selected
@@ -2566,15 +2641,7 @@ impl<'unit> TypeContext<'unit> {
         path_node: NodeId,
         suffix: NodeId,
         selected: SelectedPlaceType,
-        parameters: &[ParameterSignature],
     ) -> Result<(CheckedEffectStep, SelectedPlaceType), CheckStop> {
-        if self
-            .declarations
-            .tree
-            .has_fixed(suffix, FixedTerminal::LeftBracket)?
-        {
-            return self.effect_index_step(suffix, selected, parameters);
-        }
         let mut names = self
             .declarations
             .resolved
@@ -2593,17 +2660,17 @@ impl<'unit> TypeContext<'unit> {
                 let SelectedPlaceType::Value(ty) = selected else {
                     return self
                         .declarations
-                        .invalid_effect_row(path_node, EFF1_FIELD_OF_NON_STRUCT);
+                        .invalid_effect_row(effect, EFF1_FIELD_OF_NON_STRUCT);
                 };
                 let CheckedType::Nominal(nominal) = ty else {
                     return self
                         .declarations
-                        .invalid_effect_row(path_node, EFF1_FIELD_OF_NON_STRUCT);
+                        .invalid_effect_row(effect, EFF1_FIELD_OF_NON_STRUCT);
                 };
                 let CheckedNominalKind::Enum { variants } = &self.nominal(nominal)?.kind else {
                     return self
                         .declarations
-                        .invalid_effect_row(path_node, EFF1_FIELD_OF_NON_STRUCT);
+                        .invalid_effect_row(effect, EFF1_FIELD_OF_NON_STRUCT);
                 };
                 let Some((variant_ordinal, variant)) = variants
                     .iter()
@@ -2612,7 +2679,7 @@ impl<'unit> TypeContext<'unit> {
                 else {
                     return self
                         .declarations
-                        .invalid_effect_row(path_node, EFF1_UNKNOWN_FIELD);
+                        .invalid_effect_row(effect, EFF1_UNKNOWN_FIELD);
                 };
                 let Some((field_ordinal, field)) = variant
                     .fields
@@ -2622,7 +2689,7 @@ impl<'unit> TypeContext<'unit> {
                 else {
                     return self
                         .declarations
-                        .invalid_effect_row(path_node, EFF1_UNKNOWN_FIELD);
+                        .invalid_effect_row(effect, EFF1_UNKNOWN_FIELD);
                 };
                 self.reject_inaccessible_field(
                     check_context,
@@ -2685,7 +2752,7 @@ impl<'unit> TypeContext<'unit> {
                     // measures and parts require an intervening index.
                     return self
                         .declarations
-                        .invalid_effect_row(path_node, EFF1_FIELD_OF_NON_STRUCT);
+                        .invalid_effect_row(effect, EFF1_FIELD_OF_NON_STRUCT);
                 };
                 if let Some(part) = window_part_named(spelling)
                     && (symbolic_window || matches!(ty, CheckedType::Window { .. }))
@@ -2705,7 +2772,7 @@ impl<'unit> TypeContext<'unit> {
                 let CheckedType::Nominal(nominal) = ty else {
                     return self
                         .declarations
-                        .invalid_effect_row(path_node, EFF1_FIELD_OF_NON_STRUCT);
+                        .invalid_effect_row(effect, EFF1_FIELD_OF_NON_STRUCT);
                 };
                 // [TYPE-9] a `Box`'s content is its field `inner`, reached by
                 // the ordinary field step, so a row names it as that step and
@@ -2716,7 +2783,7 @@ impl<'unit> TypeContext<'unit> {
                     if spelling != "inner" {
                         return self
                             .declarations
-                            .invalid_effect_row(path_node, EFF1_UNKNOWN_FIELD);
+                            .invalid_effect_row(effect, EFF1_UNKNOWN_FIELD);
                     }
                     return Ok((
                         CheckedEffectStep::Deref,
@@ -2726,7 +2793,7 @@ impl<'unit> TypeContext<'unit> {
                 let CheckedNominalKind::Struct { fields } = &self.nominal(nominal)?.kind else {
                     return self
                         .declarations
-                        .invalid_effect_row(path_node, EFF1_FIELD_OF_NON_STRUCT);
+                        .invalid_effect_row(effect, EFF1_FIELD_OF_NON_STRUCT);
                 };
                 let Some((ordinal, field)) = fields
                     .iter()
@@ -2735,7 +2802,7 @@ impl<'unit> TypeContext<'unit> {
                 else {
                     return self
                         .declarations
-                        .invalid_effect_row(path_node, EFF1_UNKNOWN_FIELD);
+                        .invalid_effect_row(effect, EFF1_UNKNOWN_FIELD);
                 };
                 self.reject_inaccessible_field(
                     check_context,
@@ -2753,90 +2820,70 @@ impl<'unit> TypeContext<'unit> {
                     SelectedPlaceType::Value(field.ty),
                 ))
             }
-            _ => {
-                let _ = effect;
-                Err(SemanticCompilerFailure::InvalidCanonicalTree.into())
-            }
+            _ => Err(SemanticCompilerFailure::InvalidCanonicalTree.into()),
         }
     }
-    /// One `"[" IDENT erange? "]"` suffix [EFF-1]: a whole-index position, or
-    /// a range position whose two endpoints are value parameters of the same
-    /// callable. A signature never contains an index expression, so an index
-    /// enters a row only through such an IDENT.
+    /// One `"[" IDENT erange? "]"` suffix [EFF-1] with the type it selects: an
+    /// index position, or a range position with two endpoints. The step is the
+    /// repair where one of its names is no `u64` value parameter.
     fn effect_index_step(
         &self,
+        effect: NodeId,
         suffix: NodeId,
         selected: SelectedPlaceType,
         parameters: &[ParameterSignature],
-    ) -> Result<(CheckedEffectStep, SelectedPlaceType), CheckStop> {
-        let range = self
+    ) -> Result<(Result<CheckedEffectStep, String>, SelectedPlaceType), CheckStop> {
+        let erange = self
             .declarations
             .tree
             .first_child_with(suffix, Production::Erange)?;
-        let range_origin = range
-            .map(|node| self.declarations.tree.path(node))
-            .transpose()?;
-        // A stable sort below orders the two nodes' uses; within one node
-        // both readers yield record order.
-        let mut indices = self
-            .declarations
-            .resolved
-            .lexical_uses_at(suffix)
-            .chain(
-                range
-                    .into_iter()
-                    .flat_map(|node| self.declarations.resolved.lexical_uses_at(node)),
-            )
-            .filter(|usage| usage.role() == LexicalUseRole::EffectIndex)
-            .collect::<Vec<_>>();
-        indices.sort_by_key(|usage| {
-            (
-                range_origin
-                    .as_ref()
-                    .is_some_and(|range| usage.origin().node() == *range),
-                usage.origin().role_ordinal(),
-            )
-        });
-        let mut endpoints = Vec::new();
-        for usage in indices {
-            let ResolvedTarget::Source {
-                declaration,
-                class: DeclarationClass::Value,
-            } = usage.target()
-            else {
-                return Err(SemanticCompilerFailure::InvalidResolution.into());
-            };
-            if !parameters
-                .iter()
-                .any(|parameter| parameter.declaration == declaration)
-            {
-                return self
-                    .declarations
-                    .invalid_effect_row(suffix, EFF1_NON_PARAMETER_ROOT);
-            }
-            endpoints.push(declaration);
-        }
-        if matches!(selected, SelectedPlaceType::UnresolvedWindowElement) {
+        let position = if erange.is_some() {
+            RowPosition::Range
+        } else {
+            RowPosition::Index
+        };
+        let Some(next) = self.effect_selected_position(selected, position)? else {
             return self
                 .declarations
-                .invalid_effect_row(suffix, EFF1_FIELD_OF_NON_STRUCT);
-        }
-        match endpoints.as_slice() {
-            [index] => Ok((
-                CheckedEffectStep::Index(*index),
-                self.effect_selected_position(selected, false)?,
+                .invalid_effect_row(effect, EFF1_FIELD_OF_NON_STRUCT);
+        };
+        let start = self.effect_position_name(suffix, parameters)?;
+        let step = match erange {
+            None => start.map(CheckedEffectStep::Index),
+            Some(erange) => {
+                let end = self.effect_position_name(erange, parameters)?;
+                start.and_then(|start| end.map(|end| CheckedEffectStep::Range { start, end }))
+            }
+        };
+        Ok((step, next))
+    }
+    /// The value parameter of type `u64` [TYPE-12] that the position name at
+    /// `node` resolves to, or the repair [EFF-1]. A signature holds no index
+    /// expression, so a position enters a row only through such a name.
+    fn effect_position_name(
+        &self,
+        node: NodeId,
+        parameters: &[ParameterSignature],
+    ) -> Result<Result<DeclarationId, String>, CheckStop> {
+        let parameter =
+            self.declarations
+                .effect_parameter(node, LexicalUseRole::EffectIndex, parameters);
+        Ok(match parameter {
+            Some(parameter)
+                if parameter.mode == CheckedMode::Own
+                    && parameter.ty == CheckedType::Integer(IntegerType::U64) =>
+            {
+                Ok(parameter.declaration)
+            }
+            Some(parameter) => Err(super::repairs::writer_references::position_parameter_type(
+                &parameter.name,
             )),
-            // A range position names a run of elements [REF-4], so every step
-            // below it is relative to that run and reads the element type.
-            [start, end] => Ok((
-                CheckedEffectStep::Range {
-                    start: *start,
-                    end: *end,
-                },
-                self.effect_selected_position(selected, true)?,
-            )),
-            _ => Err(SemanticCompilerFailure::InvalidCanonicalTree.into()),
-        }
+            None => Err(
+                super::repairs::writer_references::position_without_a_parameter(
+                    &self.declarations.identifier(node)?,
+                ),
+            ),
+        })
     }
 }
 

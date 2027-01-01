@@ -127,6 +127,9 @@ inductive Eff1Why where
   a deferred use that EFF-1 judges by its owner's type, and a path continues
   only through the steps its type supplies. -/
   | stepNotSupplied (step : Nat)
+  /-- It names this position by no value parameter of type `u64`, the first
+  such name along its path. -/
+  | positionNotU64 (name : String)
   /-- A write entry that names a measure other than the `len` of a window. -/
   | measureNotWritable
   | repeated
@@ -146,11 +149,12 @@ inductive Eff1Why where
 -- spec EFF-1 bb327c452e876a15
 -- spec EFF-1 36752bf794351caa
 -- spec EFF-1 b433ca47a42175f8
--- spec EFF-1 8058afcc8c898502
--- spec EFF-1 181f31f5ffd70235
--- spec EFF-1 2e34f9b7f9a55a65
--- spec EFF-1 ec69cf58fc4de0ef
--- spec EFF-1 d10d387cd21f733e
+-- spec EFF-1 5f3c8ea6fed26709
+-- spec EFF-1 e245e9a2aef598f3
+-- spec EFF-1 d5e745491fc1f0ac
+-- spec EFF-1 79b27cbf0a256ace
+-- spec EFF-1 fd8ec7b874131e3c
+-- spec EFF-1 439572dec282e91b
 -- spec EFF-1 cdb402c72c2051b8
 /-- An EFF-1 rejection, at the entry of this place in written order, and for
 one out of order at the complete row. -/
@@ -191,6 +195,18 @@ def Entry.unsupplied {T : Type} [TypeSys T] (t : T) (e : Entry) : Option Nat :=
       some (e.steps.length - 1)
     else none
 
+/-- Whether `n` is a value parameter of type `u64` among `params`, known by the
+values that type has. -/
+def namesU64 {T : Type} [TypeSys T] (params : List (BoundaryParam T)) (n : String) : Bool :=
+  params.any fun p =>
+    p.name == n && p.mode == .owned && TypeSys.intRange p.type == some (0, 18446744073709551615)
+
+-- spec EFF-1 5f3c8ea6fed26709
+/-- The first name of an index, a range endpoint or a page number along an
+entry's path that is no value parameter of type `u64`. -/
+def Entry.misnamed {T : Type} [TypeSys T] (params : List (BoundaryParam T)) (e : Entry) : Option String :=
+  (e.steps.flatMap RStep.names).find? (!namesU64 params ·)
+
 -- spec EFF-1 210666242a71097c
 /-- Whether entry `e`, over a parameter of type `t`, is a write entry that
 names a measure other than the `len` of a window. A type that supplies `len`
@@ -225,11 +241,12 @@ def missingLength (row : EffRow) (e : Entry) : Option Nat :=
     (e.steps[k]?).any RStep.byLength && !row.any (·.namesLength e.root (e.steps.take k))
 
 -- spec EFF-1 ff6590c486d3e869
--- spec EFF-1 28a117447fe370ae
+-- spec EFF-1 85c9bb22eaf4ab34
 /-- EFF-1's judgment of a row over the callable's parameters `params`: each
 entry in written order stands after no write entry where it is a read entry,
 names a path rooted at a reference parameter of the same callable, continues
-only through steps its type supplies (`Entry.unsupplied`), has no earlier entry
+only through steps its type supplies (`Entry.unsupplied`), names each position by a
+value parameter of type `u64` (`Entry.misnamed`), has no earlier entry
 of its category that comes after it (`Entry.after`), writes no measure but a
 window's `len` (`Entry.writesOtherMeasure`) and appears once in its category;
 then no entry in written order is covered by another entry of the row, reported
@@ -247,6 +264,7 @@ def eff1Check {T : Type} [TypeSys T] (params : List (BoundaryParam T)) (row : Ef
       else if !refParams.contains e.root then some ⟨i, .rootNotReference⟩
       else if let some k := (params.find? (·.name == e.root)).bind (fun p => e.unsupplied p.type) then
         some ⟨i, .stepNotSupplied k⟩
+      else if let some n := e.misnamed params then some ⟨i, .positionNotU64 n⟩
       else if (row.take i).any (fun o => o.cat == e.cat && o.after refParams e) then some ⟨i, .notCanonical⟩
       else if (params.find? (·.name == e.root)).any (fun p => e.writesOtherMeasure p.type) then
         some ⟨i, .measureNotWritable⟩

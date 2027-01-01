@@ -56,6 +56,142 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
+    // [EFF-1] a position in a row names a parameter of another type.
+    RepairPair {
+        name: "row-index-of-another-type.wf",
+        rejected: br#"fn pick(values: &Array<u64, 4>, at: u8) -> result: u64 reads(values[at]) {
+  if at < 4_u8 {
+    return values^[at];
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let values = array_filled::<u64, 4>(value: 1_u64);
+  let place = 2_u8;
+  let found = pick(values: &values, at: place);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: an index, a range endpoint or a page number in a row is the name of a parameter of the same callable, passed by value with type `u64`, and this name is not one\n",
+            "\n  mechanical_fix: declare the parameter as `at: u64`, so that the call passes the position itself, and convert at each call an argument of another type\n",
+        ],
+        repaired: &[br#"fn pick(values: &Array<u64, 4>, at: u64) -> result: u64 reads(values[at]) {
+  if at < 4_u64 {
+    return values^[at];
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let values = array_filled::<u64, 4>(value: 1_u64);
+  let place = 2_u8;
+  let found = pick(values: &values, at: cvt::<u8, u64>(place));
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [EFF-1] a position in a row names no parameter of the callable.
+    RepairPair {
+        name: "row-index-of-a-constant.wf",
+        rejected: br#"const middle: u64 = 2_u64;
+
+fn pick(values: &Array<u64, 4>) -> result: u64 reads(values[middle]) {
+  return values^[middle];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let values = array_filled::<u64, 4>(value: 1_u64);
+  let found = pick(values: &values);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "\n  reason: an index, a range endpoint or a page number in a row is the name of a parameter of the same callable, passed by value with type `u64`, and this name is not one\n",
+            "\n  mechanical_fix: `middle` is no parameter of this function: add a value parameter of type `u64` for the position, name it in the row and the body, and pass the value at each call\n",
+        ],
+        repaired: &[br#"const middle: u64 = 2_u64;
+
+fn pick(values: &Array<u64, 4>, at: u64) -> result: u64 reads(values[at]) {
+  if at < 4_u64 {
+    return values^[at];
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let values = array_filled::<u64, 4>(value: 1_u64);
+  let found = pick(values: &values, at: middle);
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [EFF-1] the root of an entry names no parameter of the callable.
+    RepairPair {
+        name: "effect-root-names-nothing.wf",
+        rejected: br#"fn read(value: &u64) -> result: u64 reads(missing) {
+  return value^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "\n  reason: every effect path is rooted at one reference parameter of the same callable, and this root is not one\n",
+            "\n  mechanical_fix: root the path at a parameter of this function; a local, a result binder, a region, and an unrelated declaration are never effect roots\n",
+        ],
+        repaired: &[br#"fn read(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [EFF-1, REF-4] a row names a range of a shape that forms none.
+    RepairPair {
+        name: "range-of-a-ring-in-a-row.wf",
+        rejected: br#"fn sum(ring: &Ring<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(ring.len), reads(ring[lo..hi]) {
+  let total = 0_u64;
+  for (i in lo..hi) {
+    if i < ring^.len {
+      set total = total +wrap ring^[i];
+    }
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "\n  reason: each effect-path suffix must select a field, payload, measure, window part, or indexed position admitted by its prefix type\n",
+            "\n  mechanical_fix: select a member or position admitted by the prefix type, or name the reference parameter's complete state; use .inner for Box contents\n",
+        ],
+        repaired: &[br#"fn sum(ring: &Ring<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(ring) {
+  let total = 0_u64;
+  for (i in lo..hi) {
+    if i < ring^.len {
+      set total = total +wrap ring^[i];
+    }
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     RepairPair {
         name: "array-borrow-where-range-is-required.wf",
         rejected: br#"fn first(values: &[u8]) -> result: u8 reads(values) {

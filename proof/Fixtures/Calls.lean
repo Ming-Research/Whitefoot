@@ -291,7 +291,7 @@ over the prelude's and the host modules' declarations; the decoded range of
 `u8`. They read no enum or success-or-failure type of these types. -/
 instance l3Types : TypeSys Kernel.Ty where
   rangeReferent t := t matches .run ..
-  intRange t := if t == Ty.u8 then some (0, 255) else none
+  intRange t := if t == Ty.u8 then some (0, 255) else if t == Ty.u64 then some (0, 18446744073709551615) else none
   variants _ := none
   resultParts _ := none
   step := l3Step (Inventory.of [])
@@ -332,6 +332,49 @@ def slotsU8x4 : Kernel.Ty := .named (.prelude "Slots") [Ty.u8] [.lit 4] []
 #guard eff1Check [l3Param "r" (.run false Ty.u8) .rangeRef, l3Param "i" Ty.u64 .owned]
   [ent .reads "r" [.index "i"]] == none
 
+/-! ### The names of positions
+
+Each index, range endpoint and page number is the name of a value parameter of
+type `u64` [EFF-1]. -/
+
+/-- EFF-1 of the row `reads(values<steps>)` over `Array<u8, 4>`, or over `t`
+with its length read first, with the parameters `i` of type `u64` and `k`. -/
+def namedBy (k : BoundaryParam Kernel.Ty) (steps : List RStep) (t : Option Kernel.Ty := none) : Option Eff1Fail :=
+  eff1Check [l3Param "values" (t.getD arrayU8x4), l3Param "i" Ty.u64 .owned, k]
+    ((if t.isSome then [ent .reads "values" [.measure "len"]] else []) ++ [ent .reads "values" steps])
+
+-- EFF-1: eff1-neg-index-name-i64, -u8 and -by-reference,
+-- eff1-neg-range-start-name-i64 and -end-name-i64, and the control
+-- eff1-pos-index-and-range-names-u64.
+#guard [l3Param "k" (.int 64 true) .owned, l3Param "k" Ty.u8 .owned, l3Param "k" Ty.u64].all fun k =>
+  namedBy k [.index "k"] == some ⟨0, .positionNotU64 "k"⟩ &&
+    namedBy k [.range "k" "i"] == some ⟨0, .positionNotU64 "k"⟩ &&
+    namedBy k [.range "i" "k"] == some ⟨0, .positionNotU64 "k"⟩
+#guard [[RStep.index "k"], [.range "k" "i"], [.range "i" "k"]].all fun steps =>
+  namedBy (l3Param "k" Ty.u64 .owned) steps == none
+-- EFF-1: eff1-neg-page-name-i64, and a page named by a `u64`.
+#guard namedBy (l3Param "k" (.int 64 true) .owned) [.page "k"] (some (.named (.prelude "Paged") [Ty.u8] [] [])) ==
+  some ⟨1, .positionNotU64 "k"⟩
+#guard namedBy (l3Param "k" Ty.u64 .owned) [.page "k"] (some (.named (.prelude "Paged") [Ty.u8] [] [])) == none
+-- EFF-1: eff1-neg-index-name-of-a-constant, a name of no parameter. Of two
+-- such names the first is reported.
+#guard namedBy (l3Param "k" Ty.u64 .owned) [.index "four"] == some ⟨0, .positionNotU64 "four"⟩
+#guard namedBy (l3Param "k" Ty.u64 .owned) [.range "one" "two"] == some ⟨0, .positionNotU64 "one"⟩
+-- The steps are judged before the names, and the names before the order.
+#guard namedBy (l3Param "k" Ty.u8 .owned) [.index "k", .measure "cap"] == some ⟨0, .stepNotSupplied 1⟩
+#guard eff1Check [l3Param "values" arrayU8x4, l3Param "k" Ty.u8 .owned]
+  [ent .reads "values" [.index "k"], ent .reads "values" []] == some ⟨0, .positionNotU64 "k"⟩
+#guard eff1Check [l3Param "values" arrayU8x4, l3Param "v" arrayU8x4, l3Param "k" Ty.u8 .owned]
+  [ent .reads "v" [], ent .reads "values" [.index "k"]] == some ⟨1, .positionNotU64 "k"⟩
+-- EFF-1: eff1-neg-index-of-a-scalar, eff1-neg-range-of-a-ring and
+-- eff1-neg-offset-index-of-a-map: a `u64` name at a step the type does not supply.
+#guard eff1Check [l3Param "n" Ty.u64, l3Param "k" Ty.u64 .owned] [ent .reads "n" [.index "k"]] ==
+  some ⟨0, .stepNotSupplied 0⟩
+#guard eff1Check [l3Param "n" (.named (.prelude "Ring") [Ty.u8] [.lit 4] []), l3Param "k" Ty.u64 .owned]
+  [ent .reads "n" [.range "k" "k"]] == some ⟨0, .stepNotSupplied 0⟩
+#guard eff1Check [l3Param "m" (.named (.prelude "ConcurrentHashMap") [Ty.u64] [] []), l3Param "k" Ty.u64 .owned]
+    [ent .reads "m" [.index "k"]] == some ⟨0, .stepNotSupplied 0⟩
+
 /-! ### Entries no function performs
 
 A part of a window and a page lie by the window's length, so a row names both,
@@ -356,7 +399,7 @@ def rowOver (t : Kernel.Ty) (row : EffRow) : Option Eff1Fail :=
 
 def windowParts : List RStep := [.part .filled, .part .last, .part .next, .part .free]
 
--- Condition 8: each part, and a page, without the length, read or written.
+-- Condition 9: each part, and a page, without the length, read or written.
 #guard windowParts.all fun s => rowOver slotsU8x4 [ent .reads "w" [s]] == some ⟨0, .lengthMissing 0⟩ &&
   rowOver slotsU8x4 [ent .writes "w" [s]] == some ⟨0, .lengthMissing 0⟩
 #guard [Cat.reads, .writes].all fun c => rowOver pagedU8 [ent c "w" [.page "i"]] == some ⟨0, .lengthMissing 0⟩
@@ -383,7 +426,7 @@ def windowParts : List RStep := [.part .filled, .part .last, .part .next, .part 
 -- An element is found by its position, and a run of them by its ends.
 #guard rowOver slotsU8x4 [ent .writes "w" [.index "i"]] == none && rowOver slotsU8x4 [ent .reads "w" [.range "i" "i"]] == none
 
--- Condition 5: a window's length is written, and no other measure.
+-- Condition 6: a window's length is written, and no other measure.
 #guard [slotsU8x4, ringU8x4, pagedU8].all fun t => rowOver t [ent .writes "w" [.measure "len"]] == none
 #guard rowOver slotsU8x4 [ent .writes "w" [.measure "cap"]] == some ⟨0, .measureNotWritable⟩
 #guard rowOver ringU8x4 [ent .writes "w" [.measure "head"], ent .writes "w" [.measure "len"]] ==

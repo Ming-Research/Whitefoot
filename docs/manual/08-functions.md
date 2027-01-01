@@ -6,7 +6,7 @@
 
 ## 效果行要和函数体一模一样
 
-每次访问都要有声明覆盖，每条声明也要有访问支持。声明覆盖本路径及其下方的访问。
+每次访问都要有声明覆盖，每条声明也要有访问支持。声明覆盖本路径及其下方的访问。行里的下标、区间端点和页号只能是按值的 `u64` 参数的名字。
 
 能过：直接传度量只读它自己的路径。
 
@@ -17,6 +17,10 @@ fn same(x: u64) -> result: u64 pure {
 
 fn head(r: &Ring<u64, 8>) -> result: u64 reads(r.head) {
   return same(x: r^.head);
+}
+
+interface Look {
+  fn look(v: &[u64], at: u64) -> r: u64 reads(v[at]);
 }
 ```
 
@@ -31,12 +35,16 @@ fn peek(n: &u64) -> r: u64 writes(n) {
 被拒：没声明这次度量读取。
 
 ```whitefoot reject EFF-2
-fn same(x: u64) -> result: u64 pure {
-  return x;
-}
-
 fn head(r: &Ring<u64, 8>) -> result: u64 pure {
-  return same(x: r^.head);
+  return r^.head;
+}
+```
+
+被拒：下标名是 `i64`。
+
+```whitefoot reject EFF-1
+interface Look {
+  fn look(v: &[u64], at: i64) -> r: u64 reads(v[at]);
 }
 ```
 
@@ -83,9 +91,7 @@ struct Stats {
 }
 
 fn record(stats: &Stats) -> out: unit reads(stats.total), writes(stats.count) {
-  let old = stats^.count;
-  let extra = stats^.total;
-  set stats^.count = old +wrap extra;
+  set stats^.count = stats^.total;
   return unit;
 }
 ```
@@ -99,9 +105,7 @@ struct Stats {
 }
 
 fn record(stats: &Stats) -> out: unit writes(stats.count), reads(stats.total) {
-  let old = stats^.count;
-  let extra = stats^.total;
-  set stats^.count = old +wrap extra;
+  set stats^.count = stats^.total;
   return unit;
 }
 ```
@@ -115,9 +119,7 @@ struct Stats {
 }
 
 fn record(stats: &Stats) -> out: unit reads(stats.count), reads(stats.total), writes(stats.count) {
-  let old = stats^.count;
-  let extra = stats^.total;
-  set stats^.count = old +wrap extra;
+  set stats^.count = stats^.total;
   return unit;
 }
 ```
@@ -134,8 +136,7 @@ struct Stats {
 }
 
 fn bump(stats: &Stats, step: u64) -> out: unit writes(stats.count) {
-  let old = stats^.count;
-  set stats^.count = old +wrap step;
+  set stats^.count = step;
   return unit;
 }
 ```
@@ -148,8 +149,7 @@ struct Stats {
 }
 
 fn bump(stats: &Stats, step: u64) -> out: unit reads(step), writes(stats.count) {
-  let old = stats^.count;
-  set stats^.count = old +wrap step;
+  set stats^.count = step;
   return unit;
 }
 ```

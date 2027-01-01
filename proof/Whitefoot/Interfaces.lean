@@ -31,11 +31,11 @@ that they describe one program (`ViewsAgree`, `ViewsAgree.lean`). What L6 reads 
 
 namespace Kernel
 
--- spec EFF-1 f55888f8083f517a
+-- spec EFF-1 8021400d4ce9c7c3
 /-- One step of a path as its root's type reads it: a field selection, an
 enum payload step, a measure, a window part [WIN-2], a page selection
 [REF-4], or a whole-index or range position. A position names a value
-parameter of the callable in a signature, and the caller's value at a call
+parameter of type `u64` of the callable in a signature, and the caller's value at a call
 (`subst` in `Calls.lean`); a signature holds no index expression. Which
 written `.IDENT` step is a field, a measure or a window part is the reading
 of the root's type, part L3's; the written form is `EffStep` (`Effects.lean`).
