@@ -126,12 +126,12 @@ sub self_test {
          { 'docs/manual/a.txt' => padded($FILE_BYTES + 1, '') },
          ['docs/manual/a.txt: 16385 bytes']],
         ['a manual of the total limit passes',
-         { map { ("docs/manual/f$_.md" => padded($FILE_BYTES, '')) } 1 .. 12 },
+         { map { ("docs/manual/f$_.md" => padded($FILE_BYTES, '')) } 1 .. 14 },
          []],
         ['a manual one byte over the total fails',
-         { (map { ("docs/manual/f$_.md" => padded($FILE_BYTES, '')) } 1 .. 11),
+         { (map { ("docs/manual/f$_.md" => padded($FILE_BYTES, '')) } 1 .. 13),
            'docs/manual/g.md' => padded($FILE_BYTES - 1, ''), 'docs/manual/h.md' => padded(2, '') },
-         ['docs/manual: 196609 bytes in all']],
+         ['docs/manual: 229377 bytes in all']],
     );
     delete @ENV{qw(GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE)};
     my $failed = 0;
