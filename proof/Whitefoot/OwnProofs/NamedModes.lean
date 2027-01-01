@@ -293,8 +293,8 @@ theorem Reading.stepProduce (h : Reading g (namedStrand g p tests k steps) m n) 
     (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty)
     (origins : ∀ st, (namedStrand g p tests k steps st).origin = st.origin) (orders : SameOrders env env')
     (found : m.strand? s = some st) (straight : st.redirect = [])
-    (outcome : ∀ o c, env'.inputs.hostOutcome o c = (env.inputs.hostOutcome o c).renamed g)
-    (written : ∀ o c, env'.inputs.hostWrites o c = (env.inputs.hostWrites o c).map (Held.renamed g))
+    (gives : ∀ call dest writes next, st.mode = .host call dest writes next none →
+      Delivers g env env' st.origin call writes.length)
     (taken : produceStep env m s = some m') :
     ∃ n', produceStep env' n s = some n' ∧ Reading g (namedStrand g p tests k steps) m' n' := by
   have F := namedStrand_map (g := g) p tests steps empty
@@ -313,7 +313,10 @@ theorem Reading.stepProduce (h : Reading g (namedStrand g p tests k steps) m n) 
     exact List.map_congr_left fun q _ => F.reached straight q
   have active : (namedStrand g p tests k steps st).completed = st.completed := rfl
   simp only [mode']
-  rw [active, h.inTurn (fun _ => rfl) origins orders, origins, outcome, written, places, zip_renamed, F.writes]
+  have given := gives _ _ _ _ mode
+  rw [active, h.inTurn (fun _ => rfl) origins orders, origins, given.outcome, places,
+    zip_delivered (writes.map st.reached) (env.inputs.hostWrites st.origin call) _
+      (by rw [List.length_map]; exact given.written), F.writes]
   split at taken <;> try contradiction
   rename_i turn
   rw [ite_eq_left turn]

@@ -64,11 +64,9 @@ inductive Beside (g : Root → Root) (L : P → P → Prop) : Control P → Cont
   | endExecution (fn : HostFn) (vs : List Owned) (status : Held) (dest dest' : Option Place) :
       Beside g L (.endExecution fn vs status dest) (.endExecution fn vs status dest')
 
-/-- A called function's control, in the function's own activation. What ends
-the execution names no place. -/
+/-- A called function's control, in the function's own activation. -/
 theorem beside_plain {L : P → P → Prop} {c c' : Control P} (along : RowsAlong.ControlAlong g c c')
-    (goes : ∀ q ∈ c'.continuations, L q q)
-    (status : ∀ fn vs v dest, c = .endExecution fn vs v dest → v.renamed g = v) : Beside g L c c' := by
+    (goes : ∀ q ∈ c'.continuations, L q q) : Beside g L c c' := by
   cases along with
   | goto q => exact .goto (goes q List.mem_cons_self)
   | call e args dests q => exact .call e args dests (goes q List.mem_cons_self)
@@ -92,19 +90,16 @@ theorem beside_plain {L : P → P → Prop} {c c' : Control P} (along : RowsAlon
     rfl
   | atomicEnd q => exact .atomicEnd (goes q List.mem_cons_self)
   | host fn vs waits dest writes q => exact .host fn vs waits dest writes (goes q List.mem_cons_self)
-  | endExecution fn vs v dest =>
-    rw [status fn vs v dest rfl]
-    exact .endExecution fn vs v dest _
+  | endExecution fn vs v dest => exact .endExecution fn vs (.owned v) dest _
 
 section Member
 
 variable (w : MemberAt) (own : ActId)
 
-/-- The controls a member's own statement can end with: it returns to no caller,
-ends no execution and has no contexts of its own to start or to join
-[PAR-1, PAR-2]. -/
+/-- The controls a member's own statement can end with: it returns to no caller
+and has no contexts of its own to start or to join [PAR-1, PAR-2]. -/
 def staysInside : Control P → Bool
-  | .ret _ | .tail .. | .endExecution .. | .start .. | .join _ | .joinOne .. => false
+  | .ret _ | .tail .. | .start .. | .join _ | .joinOne .. => false
   | _ => true
 
 private theorem args_named {g f : Root → Root} (names : w.Reads own g f) (args : List (String × Held)) :
@@ -137,20 +132,21 @@ private theorem site_places (ps : List Place) : ps.map (w.atSite.place w.base) =
   rw [show w.atSite.place w.base = id from funext (site_place w)]
   exact List.map_id ps
 
+private theorem site_held (v : Held) : w.atSite.held w.base v = v := by
+  cases v with
+  | owned _ => rfl
+  | ref p ks =>
+    change Held.ref (w.atSite.place w.base p) (ks.map (w.atSite.place w.base)) = .ref p ks
+    rw [site_places, site_place]
+  | range b es ks =>
+    change Held.range ⟨w.atSite.place w.base b.toPlace, b.start⟩ (es.map (w.atSite.place w.base))
+      (ks.map (w.atSite.place w.base)) = .range b es ks
+    rw [site_places, site_places, site_place]
+
 private theorem site_args (args : List (String × Held)) : w.atSite.args w.base args = args := by
-  have held : ∀ v : Held, w.atSite.held w.base v = v := fun v => by
-    cases v with
-    | owned _ => rfl
-    | ref p ks =>
-      change Held.ref (w.atSite.place w.base p) (ks.map (w.atSite.place w.base)) = .ref p ks
-      rw [site_places, site_place]
-    | range b es ks =>
-      change Held.range ⟨w.atSite.place w.base b.toPlace, b.start⟩ (es.map (w.atSite.place w.base))
-        (ks.map (w.atSite.place w.base)) = .range b es ks
-      rw [site_places, site_places, site_place]
   unfold MemberAt.args
   rw [show (fun a : String × Held => (a.1, w.atSite.held w.base a.2)) = id from
-    funext fun a => congrArg (Prod.mk a.1) (held a.2)]
+    funext fun a => congrArg (Prod.mk a.1) (site_held w a.2)]
   exact List.map_id args
 
 private theorem lookup_keys (b : ActId) (x : String) : ∀ xs : List (String × ActId),
@@ -270,9 +266,89 @@ theorem beside_member {L : SourcePt → SourcePt → Prop} {g f : Root → Root}
       ((writes.map (Place.renamed f)).map (w.atSite.place w.base)) (w.atSite.next q))
     rw [site_place, site_places, ← names.place, ← places_named w own names]
     exact .host fn vs waits _ _ (goes q List.mem_cons_self)
-  | endExecution => cases stays
+  | endExecution fn vs v dest => exact .endExecution fn vs (.owned v) _ _
+
+private theorem row_plain {c : Control SourcePt} (plain : c.isTail = false) :
+    w.row own (.finish c) = .finish (w.control own c) := by
+  cases c <;> first | rfl | cases plain
+
+/-- The rows of a member and of its statement in the activation that reached the
+site make the same accesses, where the source's rows do and transfer nowhere. -/
+theorem rows_atSite {g f : Root → Root} (names : w.Reads own g f) {C : Control SourcePt → Control SourcePt → Prop}
+    (plain : ∀ d d', C d d' → d.isTail = false ∧ d'.isTail = false) {r r' : Row SourcePt}
+    (along : RowsAlong.Along f C r r') :
+    RowAlong g (MemberAt.Sound g f) (fun _ _ => False)
+      (fun c c' => ∃ d d', c = w.control own d ∧ c' = w.atSite.control w.base d' ∧ C d d')
+      (w.row own r) (w.atSite.row w.base r') := by
+  have to := names.place
+  have into := w.held_renamed own to
+  have sound : ∀ h, MemberAt.Sound g f (w.held own h) := fun h =>
+    (into h).trans (w.held_renamed own names.again h).symm
+  induction along with
+  | @read p k l h ih =>
+    show RowAlong g _ _ _ (.read (w.place own p) fun v => w.row own (k v))
+      (.read (w.atSite.place w.base (p.renamed f)) fun v => w.atSite.row w.base (l v))
+    rw [site_place, ← to p]
+    exact .read _ fun v hv => by rw [hv]; exact ih v trivial
+  | @consume p mark k l h ih =>
+    show RowAlong g _ _ _ (.consume (w.place own p) (fun v => w.row own (k v)) mark)
+      (.consume (w.atSite.place w.base (p.renamed f)) (fun v => w.atSite.row w.base (l v)) mark)
+    rw [site_place, ← to p]
+    exact .consume _ mark fun v hv => by rw [hv]; exact ih v trivial
+  | @write p v n n' hv h ih =>
+    show RowAlong g _ _ _ (.write (w.place own p) (w.held own v) (w.row own n))
+      (.write (w.atSite.place w.base (p.renamed f)) (w.atSite.held w.base (v.renamed f)) (w.atSite.row w.base n'))
+    rw [site_place, site_held, ← to p, ← into v]
+    exact .write _ _ (sound v) ih
+  | @claim p u u' k l hu ho h ih =>
+    show RowAlong g _ _ _ (.claim (w.place own p) (fun v => (u v).map (w.held own)) fun v => w.row own (k v))
+      (.claim (w.atSite.place w.base (p.renamed f)) (fun v => (u' v).map (w.atSite.held w.base))
+        fun v => w.atSite.row w.base (l v))
+    rw [site_place, ← to p]
+    refine .claim _ (fun v hv => ?_) (fun v x _ e => ?_) fun v hv => by rw [hv]; exact ih v trivial
+    · show (u' (v.renamed g)).map (w.atSite.held w.base) = ((u v).map (w.held own)).map (Held.renamed g)
+      rw [hv, hu v trivial]
+      cases u v with
+      | none => rfl
+      | some x => exact congrArg some ((site_held w _).trans (into x).symm)
+    · obtain ⟨y, _, rfl⟩ := Option.map_eq_some_iff.mp e
+      exact sound y
+  | outside why => exact .outside why
+  | refused h => exact h.elim
+  | @finish c c' h =>
+    rw [row_plain w own (plain c c' h).1, row_plain w.atSite w.base (plain c c' h).2]
+    exact .finish ⟨c, c', rfl, rfl, h⟩
 
 end Member
+
+/-- What holds of each end of the first row may be used where the two rows'
+ends are compared. -/
+theorem along_ends {g : Root → Root} {ok : Held → Prop} {D : String → Control P → Prop}
+    {C : Control P → Control P → Prop} {Q : Control P → Prop} {r r' : Row P} (along : RowAlong g ok D C r r') :
+    RowFinishes Q r → RowAlong g ok D (fun c c' => C c c' ∧ Q c) r r' := by
+  induction along with
+  | read p _ ih =>
+    intro ends
+    cases ends with
+    | read _ _ goes => exact .read p fun v hv => ih v hv (goes v)
+  | consume p mark _ ih =>
+    intro ends
+    cases ends with
+    | consume _ _ goes => exact .consume p mark fun v hv => ih v hv (goes v)
+  | write p v hv _ ih =>
+    intro ends
+    cases ends with
+    | write _ _ _ goes => exact .write p v hv (ih goes)
+  | claim p hu ho _ ih =>
+    intro ends
+    cases ends with
+    | claim _ _ _ goes => exact .claim p hu ho fun v hv => ih v hv (goes v)
+  | outside why => exact fun _ => .outside why
+  | refused h => exact fun _ => .refused h
+  | finish h =>
+    intro ends
+    cases ends with
+    | finish _ goes => exact .finish ⟨h, goes⟩
 
 /-! ## The stack after the control -/
 
@@ -319,8 +395,8 @@ theorem Beside.onward {L : P → P → Prop} {E : P → Prop} {p : P → InOrder
     (fix : Fixed g (a.origin, (counts a.origin).acts))
     (fresh : Fixed g (a.origin ++ [(counts a.origin).started], 0))
     (tested : ∀ o header q, ctl' = .atomicBegin o header q → test = header.test)
-    (produced : ∀ o c, env'.inputs.hostOutcome o c = (env.inputs.hostOutcome o c).renamed g)
-    (written : ∀ o c, env'.inputs.hostWrites o c = (env.inputs.hostWrites o c).map (Held.renamed g)) :
+    (gives : ∀ fn vs dest writes q, ctl = .host fn vs false dest writes q →
+      Delivers g env env' a.origin (counts a.origin).hostCalls writes.length) :
     Onward g p k test env env' counts a as b bs ctl (InOrder.control pt none ctl') := by
   cases beside with
   | goto on => exact .goto (S.here _ _ on)
@@ -374,7 +450,7 @@ theorem Beside.onward {L : P → P → Prop} {E : P → Prop} {p : P → InOrder
   | @host fn vs waits dest writes q q' on =>
     have here := S.here _ _ on
     cases waits with
-    | false => exact .host produced written here
+    | false => exact .host (gives _ _ _ _ _ rfl) here
     | true =>
       have made : Onward g p k test env env' counts a as b bs (.host fn vs true dest writes q)
           (.host fn vs true (dest.renamed g) (writes.map (Place.renamed g)) (p q)) :=
@@ -404,6 +480,7 @@ theorem Reading.mappedRow {Q : Type} {k : List (Frame P) → List (Frame Q)} {f 
 
 #print axioms beside_plain
 #print axioms beside_member
+#print axioms rows_atSite
 #print axioms Beside.onward
 #print axioms Reading.mappedRow
 

@@ -170,8 +170,7 @@ inductive Onward (g : Root → Root) (p : P → Q) (k : List (Frame P) → List 
       (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs) :
       Onward g p k test env env' counts a as b bs (.atomicEnd next) (.atomicEnd next')
   | host {fn : HostFn} {args : List Owned} {dest : Place} {writes : List Place} {next : P} {next' : Q}
-      (produced : ∀ o c, env'.inputs.hostOutcome o c = (env.inputs.hostOutcome o c).renamed g)
-      (written : ∀ o c, env'.inputs.hostWrites o c = (env.inputs.hostWrites o c).map (Held.renamed g))
+      (gives : Delivers g env env' a.origin (counts a.origin).hostCalls writes.length)
       (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs) :
       Onward g p k test env env' counts a as b bs (.host fn args false dest writes next)
         (.host fn args false (dest.renamed g) (writes.map (Place.renamed g)) next')
@@ -231,7 +230,7 @@ theorem Onward.takes {env env' : Env} {a : Frame P} {as : List (Frame P)} {b : F
   | @atomicBegin o header next =>
     exact h.atomicBegin (header := header) (header' := namedHeader g (tests st.id) header) F M rfl rfl ok
   | atomicEnd stack => exact h.atomicEnd F M stack ok
-  | host outcome written stack => exact h.hosts R F straight origin outcome written stack ok
+  | host gives stack => exact h.hosts R F straight origin gives stack ok
   | input gives stack => exact h.inputs R F straight origin gives stack ok
   | start fix first stack => exact h.starts R empty origin zero fix first stack ok
   | join children stack => exact h.join empty children stack ok

@@ -560,9 +560,9 @@ inductive ControlAlong (f : Root → Root) : Control P → Control P → Prop
   | host (fn : HostFn) (vs : List Owned) (waits : Bool) (dest : Place) (writes : List Place) (q : P) :
       ControlAlong f (.host fn vs waits dest writes q)
         (.host fn vs waits (dest.renamed f) (writes.map (Place.renamed f)) q)
-  | endExecution (fn : HostFn) (vs : List Owned) (status : Held) (dest : Option Place) :
-      ControlAlong f (.endExecution fn vs status dest)
-        (.endExecution fn vs (status.renamed f) (dest.map (Place.renamed f)))
+  | endExecution (fn : HostFn) (vs : List Owned) (status : Owned) (dest : Option Place) :
+      ControlAlong f (.endExecution fn vs (.owned status) dest)
+        (.endExecution fn vs (.owned status) (dest.map (Place.renamed f)))
 
 /-- Two rows of the construct table along one change of names. -/
 abbrev Follows (f : Root → Root) (r r' : Row P) : Prop := Along f (ControlAlong f) r r'
@@ -731,7 +731,7 @@ theorem enterTarget_along (mk : SourcePt → List Passed → P) (t : CallTarget)
         cases h <;> rfl
       refine ite_along ?_ ?_
       · split
-        · exact .finish (.endExecution fn _ (.owned _) (some dest))
+        · exact .finish (.endExecution fn _ _ (some dest))
         · exact .outside _
       · have to : (writes.flatMap fun x => (((argsRenamed f args).lookup x).bind (·.targets)).getD []) =
             (writes.flatMap fun x => ((args.lookup x).bind (·.targets)).getD []).map (Place.renamed f) := by

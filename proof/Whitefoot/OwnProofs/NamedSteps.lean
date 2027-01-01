@@ -763,6 +763,52 @@ theorem zip_renamed : ∀ (ps : List Place) (vs : List Held),
   | _ :: _, [] => rfl
   | p :: ps, v :: vs => congrArg ((p.renamed g, v.renamed g) :: ·) (zip_renamed ps vs)
 
+/-- What the host gives for call `c` of origin `o`, which writes at `n` places, is
+the same under the other names: its outcome, and the value for each place. -/
+structure Delivers (g : Root → Root) (env env' : Env) (o : StrandId) (c n : Nat) : Prop where
+  outcome : env'.inputs.hostOutcome o c = (env.inputs.hostOutcome o c).renamed g
+  written : ∀ i < n, (env'.inputs.hostWrites o c)[i]? = ((env.inputs.hostWrites o c)[i]?).map (Held.renamed g)
+
+/-- A host gives values alone [HOST-3, REF-3], and a value has one name. -/
+theorem Delivers.ofValues {env env' : Env} (same : env'.inputs = env.inputs) {o : StrandId} {c : Nat}
+    {writes : List Place} (values : env.inputs.hostValues o c writes = true) :
+    Delivers g env env' o c writes.length := by
+  have plain : ∀ v : Held, v.targets.isNone = true → v.renamed g = v := fun v none_ => by
+    cases v with
+    | owned _ => rfl
+    | ref _ _ => cases none_
+    | range _ _ _ => cases none_
+  obtain ⟨first, rest⟩ := Bool.and_eq_true_iff.mp values
+  refine ⟨by rw [same, plain _ first], fun i lt => ?_⟩
+  rw [same]
+  cases given : (env.inputs.hostWrites o c)[i]? with
+  | none => rfl
+  | some v =>
+    have mem : (writes[i], v) ∈ writes.zip (env.inputs.hostWrites o c) := by
+      refine List.mem_of_getElem? (i := i) ?_
+      rw [List.getElem?_zip_eq_some]
+      exact ⟨List.getElem?_eq_getElem lt, given⟩
+    exact congrArg some (plain v (List.all_eq_true.mp rest _ mem)).symm
+
+theorem zip_delivered : ∀ (ps : List Place) (vs us : List Held),
+    (∀ i < ps.length, us[i]? = (vs[i]?).map (Held.renamed g)) →
+    (ps.map (Place.renamed g)).zip us = (ps.zip vs).map fun x => (x.1.renamed g, x.2.renamed g)
+  | [], _, _, _ => rfl
+  | p :: ps, vs, us, same => by
+    have first := same 0 (Nat.zero_lt_succ _)
+    cases vs with
+    | nil =>
+      cases us with
+      | nil => rfl
+      | cons _ _ => cases first
+    | cons v vs =>
+      cases us with
+      | nil => cases first
+      | cons u us =>
+        have rest := zip_delivered ps vs us fun i lt => same (i + 1) (Nat.succ_lt_succ lt)
+        cases Option.some.inj first
+        exact congrArg ((p.renamed g, v.renamed g) :: ·) rest
+
 private theorem results_renamed (ps : List Place) (vs : List Owned) :
     (ps.map (Place.renamed g)).zip (vs.map Held.owned) =
       (ps.zip (vs.map Held.owned)).map fun x => (x.1.renamed g, x.2.renamed g) := by
@@ -983,8 +1029,7 @@ both, in the names of each. -/
 theorem Reading.hosts (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {fn : HostFn}
     {args : List Owned} {dest : Place} {writes : List Place} {next : P} {next' : Q}
     (straight : st.redirect = []) (origin : b.origin = a.origin)
-    (outcome : ∀ o c, env'.inputs.hostOutcome o c = (env.inputs.hostOutcome o c).renamed g)
-    (written : ∀ o c, env'.inputs.hostWrites o c = (env.inputs.hostWrites o c).map (Held.renamed g))
+    (gives : Delivers g env env' a.origin (m.counts a.origin).hostCalls writes.length)
     (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs)
     (ok : applyControl env m st a as (.host fn args false dest writes next) xs es = .next m' es') :
     ∃ n', applyControl env' n (f st) b bs
@@ -997,7 +1042,9 @@ theorem Reading.hosts (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) 
   change o = a.origin at origin
   subst origin
   simp only [applyControl, Bool.false_eq_true, ↓reduceIte] at ok ⊢
-  rw [h.counts, places, written, zip_renamed, outcome, F.writes, F.reached straight]
+  rw [h.counts, places, zip_delivered (writes.map st.reached) (env.inputs.hostWrites a.origin
+      (m.counts a.origin).hostCalls) _ (by rw [List.length_map]; exact gives.written), gives.outcome, F.writes,
+    F.reached straight]
   split at ok <;> try contradiction
   rename_i m₁ first
   split at ok <;> try contradiction
