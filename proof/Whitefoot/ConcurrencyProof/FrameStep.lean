@@ -449,6 +449,40 @@ has reserved: every activation of a machine the invariant holds of is. -/
 def Allocated (m : Machine P) (act : ActId) : Prop :=
   act.2 < (m.counts act.1).acts ∧ Reserved m act.1
 
+/-- A surviving origin keeps all its edges. At the issuer the edge
+must precede the reservation. Below it no counter on the path is reset. -/
+theorem reserved_retire {m : Machine P} {g : GuardAttempt P} {t : StrandId}
+    (old : Reserved m t) (outside : g.child t = false) : Reserved (g.retire m) t := by
+  intro o i pre
+  have outsideO : g.child o = false := by
+    cases hit : g.child o with
+    | false => rfl
+    | true =>
+      have bad := StepWalk.child_below hit ((List.prefix_append o [i]).trans pre)
+      rw [outside] at bad
+      contradiction
+  rw [StepWalk.counts_retire, outsideO, if_neg (by decide : ¬ false = true)]
+  split
+  · subst o
+    apply Nat.lt_of_not_ge
+    intro bound
+    have bad := (StepWalk.child_iff g t).mpr ⟨i, bound, pre⟩
+    rw [outside] at bad
+    contradiction
+  · exact old o i pre
+
+theorem allocated_retire {m : Machine P} {g : GuardAttempt P} {act : ActId}
+    (old : Allocated m act) (outside : g.localAct act = false) : Allocated (g.retire m) act := by
+  simp only [GuardAttempt.localAct, Bool.or_eq_false_iff] at outside
+  refine ⟨?_, reserved_retire old.2 outside.1⟩
+  rw [StepWalk.counts_retire, outside.1, if_neg (by decide : ¬ false = true)]
+  split
+  · rename_i same
+    have small := outside.2
+    simp [same] at small
+    exact small
+  · exact old.1
+
 /-- An event among `new` writes the content `w` at the place `p`, or consumes
 it: only a consumption leaves the place with no value. -/
 def WrittenAt (new : List Event) (p : Place) (w : Option Held) : Prop :=
@@ -466,8 +500,8 @@ theorem WrittenAt.right {new more : List Event} (p : Place) (w : Option Held) (h
 
 /-- Machine `m`, built by strand `s`'s step from `a`, differs from `a` only
 where the step's events so far or the activations it began or ended say. An
-activation it began is one `a`'s counts had not numbered, so an activation
-that has ended is never begun again. -/
+activation it began is one `a`'s counts had not numbered. Retirement
+ends this interval of monotone allocation (`After.retry`). -/
 structure Rel (s : StrandId) (a m : Machine P) : Prop where
   old : Inv a
   now : Inv m
@@ -488,6 +522,30 @@ structure Rel (s : StrandId) (a m : Machine P) : Prop where
     Edits (WrittenAt (stepEvents a m)) r a.store m.store
 
 variable {s y : StrandId} {a m n : Machine P} {x st : Strand P}
+
+/-- The precise cleanup obligations at retirement. In particular a
+surviving strand must not retain a frame running in a private origin. -/
+theorem Inv.retire (h : Inv m) (g : GuardAttempt P)
+    (positive : 0 < g.base.acts)
+    (gone : ∀ act ∈ m.store.acts, g.localAct act = false)
+    (outside : ∀ y ∈ m.strands, g.child y.id = false →
+      ∀ f ∈ y.frames, g.child f.origin = false) : Inv (g.retire m) := by
+  refine ⟨h.record, h.bound, fun act mem => allocated_retire (h.acts act mem) (gone act mem), ?_, ?_, ?_⟩
+  · intro y mem
+    change y ∈ m.strands.filter (fun z => !g.child z.id) at mem
+    obtain ⟨old, keep⟩ := List.mem_filter.mp mem
+    exact reserved_retire (h.ids y old) (by simpa only [Bool.not_eq_true'] using keep)
+  · intro y mem f hf
+    change y ∈ m.strands.filter (fun z => !g.child z.id) at mem
+    obtain ⟨old, keep⟩ := List.mem_filter.mp mem
+    exact reserved_retire (h.frames y old f hf) (outside y old (by simpa only [Bool.not_eq_true'] using keep) f hf)
+  · intro t
+    rw [StepWalk.counts_retire]
+    split
+    · exact Nat.zero_lt_succ _
+    · split
+      · exact positive
+      · exact h.first t
 
 theorem Inv.origin (h : Inv a) (hs : a.strand? s = some x) : Reserved a (a.originOf s) := by
   have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
@@ -1446,7 +1504,7 @@ theorem Rel.clearResult (h : Rel s a m) (g : GuardAttempt P) (reads : List Acces
 keep the full relation up to the cut where only the reservation remains
 to be retired. The attempt is the one installed on the stepping strand. -/
 inductive After (s : StrandId) (a : Machine P) : Machine P → Prop where
-  | ordinary {n} : Rel s a n → After s a n
+  | ordinary {n : Machine P} : Rel s a n → After s a n
   | retry {m : Machine P} {x st : Strand P} {g : GuardAttempt P} :
       Rel s a m → a.strand? s = some x → x.attempt = some g →
       st.id = s → st.frames = g.frames → st.attempt = none →
@@ -1512,6 +1570,46 @@ theorem After.other (h : After s a m) (t : StrandId) (ne : t ≠ s)
     | false =>
       rw [lookup, child, if_neg (by decide : ¬ false = true)] at changed
       exact .inl (rel.strands t ne changed)
+
+/-- A missing member still has its record at the cleanup cut. Its
+first private edge witnesses why it is no longer available for lookup. -/
+theorem After.removed (h : After s a m) {y : StrandId × MemberKey}
+    (old : y ∈ a.members) (gone : y ∉ m.members) :
+    ∃ x g, a.strand? s = some x ∧ x.attempt = some g ∧
+      ∃ i, g.base.started ≤ i ∧ g.origin ++ [i] <+: y.1 := by
+  cases h with
+  | ordinary rel => exact False.elim (gone (rel.members y old))
+  | @retry u x st g rel found attempt _ _ _ _ _ =>
+    refine ⟨x, g, found, attempt, (StepWalk.child_iff g y.1).mp ?_⟩
+    cases hit : g.child y.1 with
+    | true => rfl
+    | false =>
+      apply False.elim
+      apply gone
+      change y ∈ u.members.filter (fun z => !g.child z.1)
+      exact List.mem_filter.mpr ⟨rel.members y old, by simp [hit]⟩
+
+theorem After.otherCounts (h : After s a m) {t : StrandId} (ne : t ≠ a.originOf s)
+    (changed : m.counts t ≠ a.counts t) :
+    ∃ x g, a.strand? s = some x ∧ x.attempt = some g ∧
+      ((g.child t = true ∧ m.counts t = {}) ∨ (t = g.origin ∧ m.counts t = g.base)) := by
+  cases h with
+  | ordinary rel => exact False.elim (changed (rel.counts t ne))
+  | @retry u x st g rel found attempt _ _ _ _ _ =>
+    refine ⟨x, g, found, attempt, ?_⟩
+    change (g.retire u).counts t ≠ _ at changed
+    have eq : ((g.retire u).setStrand st).counts t = (g.retire u).counts t := rfl
+    rw [eq, StepWalk.counts_retire]
+    rw [StepWalk.counts_retire, rel.counts t ne] at changed
+    split at changed
+    · rename_i hit
+      exact .inl ⟨hit, if_pos hit⟩
+    · rename_i miss
+      rw [if_neg miss]
+      split at changed
+      · rename_i same
+        exact .inr ⟨same, if_pos same⟩
+      · exact False.elim (changed rfl)
 
 theorem Rel.guardReturn (h : Rel s a m) {g : GuardAttempt P} {f : Frame P}
     {order : List StrandId} {eff es : List Effect} (hs : a.strand? s = some x)

@@ -551,6 +551,30 @@ theorem counts_setCounts_other (m : Machine P) {o y : StrandId} (k : Counts) (ne
     ((m.origins.find? (·.1 == y)).map (·.2)).getD {}
   simp only [List.find?, hc, hk]
 
+/-- The first edge below the issuer determines membership of the
+entire private subtree, including nested launches. -/
+theorem child_iff (g : GuardAttempt P) (t : StrandId) :
+    g.child t = true ↔ ∃ i, g.base.started ≤ i ∧ g.origin ++ [i] <+: t := by
+  unfold GuardAttempt.child
+  rw [Bool.and_eq_true, List.isPrefixOf_iff_prefix]
+  constructor
+  · rintro ⟨⟨tail, rfl⟩, hit⟩
+    rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self] at hit
+    cases tail with
+    | nil => contradiction
+    | cons i rest =>
+      exact ⟨i, of_decide_eq_true hit, rest, by simp⟩
+  · rintro ⟨i, bound, rest, rfl⟩
+    rw [List.append_assoc]
+    refine ⟨List.prefix_append _ _, ?_⟩
+    rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+    exact decide_eq_true bound
+
+theorem child_below {g : GuardAttempt P} {u t : StrandId} (inside : g.child u = true)
+    (below : u <+: t) : g.child t = true := by
+  obtain ⟨i, bound, pre⟩ := (child_iff g u).mp inside
+  exact (child_iff g t).mpr ⟨i, bound, pre.trans below⟩
+
 private theorem find_survivor {α : Type} (g : GuardAttempt P) (id : α → StrandId)
     (xs : List α) (s : StrandId) :
     (xs.filter fun x => !g.child (id x)).find? (fun x => id x == s) =
