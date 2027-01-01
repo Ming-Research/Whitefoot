@@ -192,7 +192,8 @@ structure PlaceNeeds (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads 
   past : ∀ r, BasePast K rd T name r acts later at_ target st b held
   /-- The same of the base of the run a range step forms, that run, and its elements. -/
   run : ∀ x above step rest r run fuel bs q ls lo us hi ty made form tail,
-    p.kids = .node "pbase" [.leaf x] :: (above ++ step :: rest) → List.lookup x.text rd.names = some r →
+    p.kids = .node "pbase" [.leaf x] :: (above ++ step :: rest) →
+    (∀ k ∈ above, hasNode k.kids "range_tail" = false) → List.lookup x.text rd.names = some r →
     runBorrow? (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step])) = some run →
     RunActsOf rd (name ++ " run") fuel run (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step])))
       bs q ls lo us hi ty made form →
@@ -356,7 +357,7 @@ theorem place_taken (given : OperandPremises env start received m prior s f K fn
       exact List.dropLast_concat
     have split_ : as ++ tail = bs ++ ((ls ++ us) ++ (form ++ tail)) := by rw [whole]; simp only [List.append_assoc]
     obtain ⟨past, apart, cut, elements⟩ := needs.run x above run.step rest r run fuel' bs at1 ls lo us hi ty made form tail
-      kids scope borrows parts mem split_ root through
+      kids plain scope borrows parts mem split_ root through
     have baseParts : BaseActs rd (name ++ " run") r above bs at1 := by
       have base := parts.base
       cases fuel' with
@@ -465,6 +466,7 @@ structure RunNeeds (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads (R
   base : PlaceNeeds K rd T name run.base bs ((ls ++ us) ++ ((form ++ []) ++ later)) q (formTarget form) st b held
   apart : EndsApart form (ls ++ us)
   cut : ∀ above, (above = run.base.kids.drop 1 ∨ above = reachedSteps (run.base.kids.drop 1)) →
+    belowSteps above = reachedSteps (run.base.kids.drop 1) →
     RunCut K rd name run above q bs ls lo us hi form ([] ++ later) st b held
 
 /-- The name stands for the run found. -/
@@ -494,7 +496,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
   have rootlessBs : Formed.Rootless bs := (Formed.walks_rootless rd fuel').place _ _ _ parts.base
   -- The endpoints and the forming acts, after either kind of base.
   have ending : ∀ (left : Nat), left ≤ n → ∀ above, (above = run.base.kids.drop 1 ∨ above = reachedSteps (run.base.kids.drop 1)) →
-      ∀ evs h h' c0 out0, ActsTaken (R.setting src) st bs b c0 held out0 → Alike E h h' →
+      belowSteps above = reachedSteps (run.base.kids.drop 1) → ∀ evs h h' c0 out0, ActsTaken (R.setting src) st bs b c0 held out0 → Alike E h h' →
       (∀ v, out0 v → CoversUnder (R.setting src) (st.applyAll bs) c0 v →
         BaseSays (R.params src) (R.source src) f.readAct at1 above (st.applyAll bs) c0 v h) →
       K.Stands (withEnds (R.params src) (R.source src) f.readAct rd.names left run.step run.lo run.hi k h') (acc ++ evs)
@@ -503,7 +505,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
         ((ls ++ us) ++ (form ++ []))
         (RunHeld name) Eq target (acc ++ evs)
         (st.applyAll bs) c0 out0 := by
-    intro left small above of_ evs h h' c0 out0 taken0 alike value0 stands0
+    intro left small above of_ below_ evs h h' c0 out0 taken0 alike value0 stands0
     have stands0 : K.Stands (withEnds (R.params src) (R.source src) f.readAct rd.names left run.step run.lo run.hi k h)
         (acc ++ evs) (st.applyAll bs) c0 := by
       cases h with
@@ -526,7 +528,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
     obtain ⟨lower, upper⟩ := ends_atoms (fuel := left) given atoms small is borrowed mem origin
     refine formed_run given lower upper parts.lower parts.upper parts.forms.rootless
       (V := fun r k => k r) edge1 placed1 stands0 (fun z u c out row evs taken edge2 stands2 stand =>
-        needs.cut above of_ h c0 out0 z u c out row evs taken0 value0 ⟨_, _, stands0⟩ taken edge2 stands2 stand) ?_
+        needs.cut above of_ below_ h c0 out0 z u c out row evs taken0 value0 ⟨_, _, stands0⟩ taken edge2 stands2 stand) ?_
     intro evs1 r c out taken1 range named edge2 stands2
     exact .here (x := r) (y := r) stands2 rfl (.nil _ _ _) rfl fun v holds covers =>
       ⟨range.imp fun _ => Exists.imp fun _ is_ => ⟨_, is_⟩, named v holds covers⟩
@@ -594,7 +596,9 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
         needs.apart (V := fun h k => withEnds (R.params src) (R.source src) f.readAct rd.names (fuel + 1) run.step run.lo
           run.hi k h.1) ?_
       intro evs h h' c0 out0 taken0 _ value0 alike stands0
-      exact ending (fuel + 1) (by omega) steps (.inl below.symm) evs h.1 h'.1 c0 out0 taken0 alike.1 value0 stands0
+      have same : belowSteps steps = reachedSteps (run.base.kids.drop 1) := by
+        rw [below, reached_plain baseParts.steps.plain]
+      exact ending (fuel + 1) (by omega) steps (.inl below.symm) same evs h.1 h'.1 c0 out0 taken0 alike.1 value0 stands0
     rcases cases_ with ⟨fl, gives, root, direct, _⟩ | ⟨t, s0, rest, as, is_, one, gives, acts_, _, through, _⟩ |
       ⟨above, step, rest, run1, as, made1, tail, is_, plain, range, _, _, gives, _, _, through, _⟩
     · exact simple (.inl ⟨fl, gives, root, direct⟩)
@@ -648,17 +652,17 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
           run.hi k (KeyedPlace.borrowed kp)) ?_
       intro evs h h' c0 out0 taken0 _ value0 alike stands0
       subst alike
-      refine ending (fuel + 1) (by omega) rest (.inr ?_) evs h.borrowed h.borrowed c0 out0 taken0 (.refl _)
-        (fun v holds covers => .inr ⟨h, rfl, ?_⟩) stands0
-      · rw [below, is_, reached_ranged plain range]
-      · have says := value0 v holds covers
-        rw [below, is_, reached_ranged plain range] at says
-        have same : belowSteps rest = rest := by
-          cases rest with
-          | nil => rfl
-          | cons y ys => exact ite_eq_right (by rw [(steps_shapes gives y List.mem_cons_self).not_referent]; decide)
-        rw [same]
-        exact says
+      have same : belowSteps rest = rest := by
+        cases rest with
+        | nil => rfl
+        | cons y ys => exact ite_eq_right (by rw [(steps_shapes gives y List.mem_cons_self).not_referent]; decide)
+      have whole : rest = reachedSteps (run.base.kids.drop 1) := by
+        rw [below, is_, reached_ranged plain range]
+      refine ending (fuel + 1) (by omega) rest (.inr whole) (same.trans whole) evs h.borrowed h.borrowed c0 out0 taken0
+        (.refl _) (fun v holds covers => .inr ⟨h, rfl, ?_⟩) stands0
+      have says := value0 v holds covers
+      rw [same, whole]
+      exact says
 
 end Walk
 

@@ -114,7 +114,7 @@ and where it is given it selects one target, whose input at a join is kept. So d
 parameter captured where a later act goes to its referent (#2161). A place that is all its
 reference refers to, as the target of an assignment is, can be one the source types
 nowhere, so that such a reference's type is one of references is asked here (`refers`).
-A subrange is taken of the whole of what its base's reference holds (`runs`, #2259). -/
+A subrange is taken of the whole of what its base's reference holds (`runs`, #2471). -/
 structure ReferencesLive : Prop where
   refers : ∀ {p at_ ref after later st c out}, ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out →
     at_.path = [] → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy,
@@ -275,21 +275,37 @@ def PlainSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValu
   t.capture = .plain ∧ (SliceWalk st t.root d t.path ∨
     d.mode = none ∧ [] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false)
 
-/-- For an empty result no target needs a slot in the version. -/
-def BareSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (out : SValuation → Prop)
-    (name lo hi : String) (ty : σ.Ty) (made : RunSource) (at1 : PlaceAt) (form : List (Act σ)) (z u : Int) : Prop :=
-  ∃ ref len, made.parent = some ref ∧ at1.path = [] ∧
-    form = [.slice name len ref made.mode lo hi ty (.sub (.name hi) (.name lo))] ∧
-    (z < u → ∀ v, out v → CoversUnder σ st a v → ∀ t,
-      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
-        ∀ d, st.formal? t.root = some d → PlainSlice st a v t d)
+/-- Where a place below a reference is projected, its tags agree with those of the version
+of the selected target's root (#2259). `FormationInputs.partTags` says the same. -/
+def PartsTagged : Prop :=
+  ∀ {name ref path tr later st a held}, OnEdge R src m prior s f (.refPart name ref path tr :: later) st a held →
+    ∀ v, held v → CoversUnder (R.setting src) st a v → ∀ t ∈ st.targetsOf st.nodes.length ref,
+      t.selected v (evalAll (R.setting src) v st) = true →
+        ∀ p, throughPlace (R.setting src) st v a.store ref t path = some p →
+          tagsAlike (R.setting src) st v a t.root (some (.ref p [])) = true
+
+/-- Where a slice of storage below a formal has elements and its target is not one that
+`PlainSlice` covers, the version of the formal has the run made. -/
+def SlicesSlotted : Prop :=
+  ∀ {name len ref mode lo hi ty later st a out z u tl tu base tc p ks result},
+    OnEdge R src m prior s f (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) :: later) st a out →
+      RunEnds st a out lo hi z u tl tu → (st.tyOf (st.canon ref)).bind (R.setting src).referent = some base →
+        (R.setting src).rangeCells = some tc →
+          RunMade (some (tc.subscript base)) a.store z u (.ref p ks) result → z < u →
+            ∀ v, out v → CoversUnder (R.setting src) st a v →
+              contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.ref p ks) → ∀ t,
+                (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
+                  ∀ d, st.formal? t.root = some d → ¬ PlainSlice st a v t d →
+                    runInVersion (R.setting src) st v a t.root (some result) = true
 
 /-- The acts that form a run of storage name what the run is taken of and the run made, after
 its base and its endpoints (#2272). Of a run that a reference holds this is proved
 (`RunActsOf.of_run`), of a place reached with no reference (`RunActsOf.of_root`), and of one
 that a reference leads to where the acts know it below a root, an ordinary one
-(`RunActsOf.of_known`) or a parameter's referent (`RunActsOf.of_formal`). Bare slices
-of ordinary roots or formal referents covered by `PlainSlice` are handled by `RunActsOf.of_bare`. -/
+(`RunActsOf.of_known`) or a parameter's referent (`RunActsOf.of_formal`). A run that the
+acts slice from a reference is proved with no step after the reference (`RunActsOf.of_bare`)
+and with some (`RunActsOf.of_projected`). What is left are the runs whose storage the acts
+name below a root that the base does not give. -/
 def RunsNamed : Prop :=
   ∀ {name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u},
     RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form → borrowedRun e = some run →
@@ -297,6 +313,7 @@ def RunsNamed : Prop :=
     OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ (form ++ later))) st b held →
     NamesPlaced rd.names f.readAct st b held → ActsTaken (R.setting src) st bs b c0 held out0 →
     (above = run.base.kids.drop 1 ∨ above = reachedSteps (run.base.kids.drop 1)) →
+    belowSteps above = reachedSteps (run.base.kids.drop 1) →
     (∀ v, out0 v → CoversUnder (R.setting src) (st.applyAll bs) c0 v →
       BaseSays (R.params src) (R.source src) f.readAct at1 above (st.applyAll bs) c0 v h) →
     (∃ recorded, InRow R src m prior s f recorded ((ls ++ us) ++ (form ++ later)) (st.applyAll bs) c0 out0) →
@@ -306,7 +323,7 @@ def RunsNamed : Prop :=
     (∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v) →
     (∀ rb es ks, h ≠ .range rb es ks) → at1.through ≠ none →
     ¬ (made.parent = none ∧ ∃ r, at1.root = some r) →
-    ¬ BareSlice ((st.applyAll bs).applyAll (ls ++ us)) c out name lo hi ty made at1 form z u →
+    made.place ≠ none →
     NamedOf ((st.applyAll bs).applyAll (ls ++ us)) form lo hi c out h ∧
       ∀ r, z.toNat ≤ u.toNat → RunMade ((R.params src).subscript (R.source src) run.step) c.store z u h r →
         RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name r c out
@@ -342,7 +359,7 @@ def MeasuredRootsHeld : Prop :=
 
 /-- A binding of its own whose storage a run is formed of has not been moved from [OWN-17].
 The row reads no place where the storage is an array, whose slots are its offsets, so no
-access of the row says it (#2259). -/
+access of the row says it (#2471). -/
 def DividedRootsHeld : Prop :=
   ∀ {recorded name len root path ty mode lo hi e later st c out},
     InRow R src m prior s f recorded (.formRange name len root path ty (.interval mode lo hi none) e :: later) st c out →
@@ -452,6 +469,8 @@ structure PlacesPremises : Prop where
     OperandPremises env start received m prior s f K fn rd q written →
     ∀ {n}, AtomsTo K fn rd q written n → DescriptorCuts K fn rd q written (n+1)
   versions : VersionsHeld R src m prior s f
+  tagged : PartsTagged R src m prior s f
+  slotted : SlicesSlotted R src m prior s f
   runs : RunsNamed R src m prior s f fn rd q written
   valid : LengthsValid R src m prior s f
   entries : EntriesCounted R src m prior s f

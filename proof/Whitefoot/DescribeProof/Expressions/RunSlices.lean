@@ -901,9 +901,10 @@ theorem RunForm.still {σ : StateSetting} {rd : ActReads σ} {run : RunBorrow} {
   · rcases mem with rfl | rfl <;> rfl
 
 /-- The last act is common to a bare slice and one following a projection.
-Only a nonempty run below a formal needs a separate proof about the version's slots. -/
+A nonempty run below a formal that `PlainSlice` does not cover has the slots that
+`SlicesSlotted` gives. -/
 theorem slice_storage_named (given : OperandPremises env start received m prior s f K fn rd q written)
-    (versions : VersionsHeld R src m prior s f)
+    (versions : VersionsHeld R src m prior s f) (slotted : SlicesSlotted R src m prior s f)
     (edge : OnEdge R src m prior s f (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) :: later) st a out)
     (words : RunEnds st a out lo hi z u tl tu) (input : ∃ v, out v ∧ CoversUnder (R.setting src) st a v)
     (type : (st.tyOf (st.canon ref)).bind (R.setting src).referent = some base)
@@ -914,11 +915,7 @@ theorem slice_storage_named (given : OperandPremises env start received m prior 
     (at_ : ∀ v, out v → CoversUnder (R.setting src) st a v → SliceAt st a v ref p ks base)
     {result : Held} (order : z.toNat ≤ u.toNat)
     (made : RunMade (some (tc.subscript base)) a.store z u (.ref p ks) result)
-    (captures : SliceCaptures st a out)
-    (slots : z < u → ∀ v, out v → CoversUnder (R.setting src) st a v → ∀ t,
-      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
-        ∀ d, st.formal? t.root = some d → ¬ PlainSlice st a v t d →
-          runInVersion (R.setting src) st v a t.root (some result) = true) :
+    (captures : SliceCaptures st a out) :
     RunNamed st (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))) name result a out := by
   obtain ⟨_, _, prem⟩ := given.premises
   obtain ⟨well, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
@@ -942,7 +939,7 @@ theorem slice_storage_named (given : OperandPremises env start received m prior 
         have captured := captures v holds covers t.root d (by rw [current]; rfl) formal
         exact A.whole_slots prem.laws well covers one scope formal version captured
           (slice_interval_judged prem.accepts edge) cells storage made (Int.le_trans least ordered)
-      · exact slots lt v holds covers t one d formal scope
+      · exact slotted edge words type cells made lt v holds covers A.content t one d formal scope
     have eq : z = u := by omega
     rw [made_slots prem.laws cells storage.ranges made, eq, offsets, Nat.sub_self]
     exact empty_run_version
@@ -950,7 +947,7 @@ theorem slice_storage_named (given : OperandPremises env start received m prior 
 /-- Both forms end with the same slice. Transport the endpoint words over
 the optional projection and use the judgment in the state it leaves. -/
 theorem RunForm.storage_slice (given : OperandPremises env start received m prior s f K fn rd q written)
-    (versions : VersionsHeld R src m prior s f)
+    (versions : VersionsHeld R src m prior s f) (slotted : SlicesSlotted R src m prior s f)
     {pre : List (Act (R.setting src))} {run : RunBorrow} {source : RunSource}
     (forms : RunForm rd name run source lo hi ty
       (pre ++ [.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))]))
@@ -966,14 +963,7 @@ theorem RunForm.storage_slice (given : OperandPremises env start received m prio
     (at_ : ∀ v, mid v → CoversUnder (R.setting src) (st.applyAll pre) a v →
       SliceAt (st.applyAll pre) a v ref p ks base)
     (same : ∀ sub, (R.params src).subscript (R.source src) run.step = some sub → tc.subscript base = sub)
-    (captures : SliceCaptures st a out)
-    (slots : ∀ result, z.toNat ≤ u.toNat →
-      RunMade ((R.params src).subscript (R.source src) run.step) a.store z u (.ref p ks) result →
-      z < u → ∀ v, mid v → CoversUnder (R.setting src) (st.applyAll pre) a v → ∀ t,
-        ((st.applyAll pre).targetsOf (st.applyAll pre).nodes.length ref).filter
-          (RefTarget.selected v (evalAll (R.setting src) v (st.applyAll pre))) = [t] →
-        ∀ d, (st.applyAll pre).formal? t.root = some d → ¬ PlainSlice (st.applyAll pre) a v t d →
-          runInVersion (R.setting src) (st.applyAll pre) v a t.root (some result) = true) :
+    (captures : SliceCaptures st a out) :
     NamedOf st (pre ++ [.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))]) lo hi a out (.ref p ks) ∧
     ∀ result, z.toNat ≤ u.toNat → RunMade ((R.params src).subscript (R.source src) run.step) a.store z u (.ref p ks) result →
       RunFormed st (pre ++ [.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))]) name result a out := by
@@ -981,7 +971,6 @@ theorem RunForm.storage_slice (given : OperandPremises env start received m prio
   refine ⟨⟨pre, .slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)), some ref, a, mid,
     rfl, rfl, quiet, projection, fun _ _ _ bad => by cases bad⟩, ?_⟩
   intro result order made
-  have required := slots result order made
   obtain ⟨sub, hd, cp, isSub, rest⟩ := made
   obtain rfl := same sub isSub
   have runMade : RunMade (some (tc.subscript base)) a.store z u (.ref p ks) result :=
@@ -995,8 +984,8 @@ theorem RunForm.storage_slice (given : OperandPremises env start received m prio
     have upper := type_kept prem.laws wf ok quiet words.upper
     have kept := captures.after prem.laws wf ok
       (fun act mem => forms.still act (List.mem_append_left _ mem)) projection
-    refine slice_storage_named given versions (onEdge_after edge projection) ⟨lower, upper, ?_⟩ input type cells
-      kind element refers elements ordinary at_ order runMade kept required
+    refine slice_storage_named given versions slotted (onEdge_after edge projection) ⟨lower, upper, ?_⟩ input type cells
+      kind element refers elements ordinary at_ order runMade kept
     intro v holds covers
     obtain ⟨⟨l, _, lt, lv⟩, h, _, ht, hv⟩ := words.after prem.laws projection wf ok quiet v holds covers
     cases Option.some.inj (lt.symm.trans lower)
@@ -1355,11 +1344,10 @@ theorem RunActsOf.bare_cell (given : OperandPremises env start received m prior 
     rfl expr cells kind
   exact cell
 
-/-- A slice directly after a reference read needs version slots only
-for nonempty results rooted at a formal. -/
+/-- A slice directly after a reference read is taken, and forms the run the row makes. -/
 theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s f K fn rd q written)
     (targets : RunTargets R src m prior s f fn rd q written) (P : ThroughPremises R src m prior s f fn rd q written)
-    (versions : VersionsHeld R src m prior s f)
+    (versions : VersionsHeld R src m prior s f) (slotted : SlicesSlotted R src m prior s f)
     {fuel : Nat} {run : RunBorrow} {e : Tree} {bs ls us form : List (Act (R.setting src))}
     {at1 : PlaceAt} {made : RunSource} {above : List Tree} {h : Held}
     (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form)
@@ -1377,14 +1365,7 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
     (shape : form = [.slice name len ref made.mode lo hi ty (.sub (.name hi) (.name lo))])
     (single : ∀ rb es keys, h ≠ .range rb es keys)
     (stand : EndsStand rd run lo hi z u ((st.applyAll bs).applyAll (ls ++ us)) a out)
-    (input : ∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) a v)
-    (slots : let T := (st.applyAll bs).applyAll (ls ++ us)
-             ∀ result, z.toNat ≤ u.toNat →
-               RunMade ((R.params src).subscript (R.source src) run.step) a.store z u h result →
-               z < u → ∀ v, out v → CoversUnder (R.setting src) T a v → ∀ t,
-                 (T.targetsOf T.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v T)) = [t] →
-                 ∀ d, T.formal? t.root = some d → ¬ PlainSlice T a v t d →
-                   runInVersion (R.setting src) T v a t.root (some result) = true) :
+    (input : ∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) a v) :
     NamedOf ((st.applyAll bs).applyAll (ls ++ us)) form lo hi a out h ∧
       ∀ result, z.toNat ≤ u.toNat →
         RunMade ((R.params src).subscript (R.source src) run.step) a.store z u h result →
@@ -1421,9 +1402,9 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
     ⟨tg, (List.mem_filter.1 among).1, off _ _ rfl⟩ cells bound
   obtain ⟨_, _, words⟩ := ends_at_cut given is borrowed mem parts.lower parts.upper edge stand
   have final := onEdge_after (onEdge_after edge first) ends
-  exact RunForm.storage_slice given versions (pre := []) (later := later) (len := len)
+  exact RunForm.storage_slice given versions slotted (pre := []) (later := later) (len := len)
     (ref := ref) (mode := made.mode) parts.forms final (.nil _ _ _) words bound cells kind elems
-    resultTy element ordinary at_ same (P.captures cut.stands) slots
+    resultTy element ordinary at_ same (P.captures cut.stands)
 
 #print axioms projected_apart
 #print axioms OperandPremises.projected_at_slice

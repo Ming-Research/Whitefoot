@@ -6,6 +6,7 @@ public import Whitefoot.DescribeProof.Expressions.PlaceMeasures
 public import Whitefoot.DescribeProof.Expressions.PlaceThrough
 public import Whitefoot.DescribeProof.Expressions.RunFormalRoots
 public import Whitefoot.DescribeProof.Expressions.RunKnownRoots
+public import Whitefoot.DescribeProof.Expressions.RunProjected
 public import Whitefoot.DescribeProof.Expressions.RunRanges
 public import Whitefoot.DescribeProof.Expressions.RunRoots
 public import Whitefoot.DescribeProof.Expressions.RunSlices
@@ -15,7 +16,7 @@ public import Whitefoot.DescribeProof.Expressions.RunSlices
 
 `cut_facts` and `measure_facts` derive what the walks of places, runs and measures take at
 their cuts from `PlacesPremises`, and `places_next` is the step. `placesStep_of` says that
-`PlacesStep` follows once the premises hold wherever the step is taken (#2259).
+`PlacesStep` follows once the premises hold wherever the step is taken (#2471).
 -/
 
 @[expose] public section
@@ -64,7 +65,7 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
     exact formal_base P.through prem.laws cut goes use holds covers reached content base root formal to
   runs := by
     intro name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u
-      parts borrowed mem origin is edge placed base of_ says rowBase ends row stand input
+      parts borrowed mem origin is edge placed base of_ below says rowBase ends row stand input
     by_cases direct : at1.through = none
     · exact parts.of_root given (measures_of_reading given) P.settles P.divided is borrowed mem origin edge placed base of_
         says ends row stand input direct
@@ -83,13 +84,22 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
       | some d =>
         exact parts.of_formal given (measures_of_reading given) P.settles P.held P.through P.versions is borrowed mem origin
           edge placed base of_ says rowBase ends row stand input single none_ goes root formal
-    by_cases bare : BareSlice ((st.applyAll bs).applyAll (ls ++ us)) c out name lo hi ty made at1 form z u
-    · obtain ⟨parent, len, from_, empty, shape, roots⟩ := bare
-      refine parts.of_bare given P.held P.through P.versions is borrowed mem origin edge placed base says ends row
-        from_ empty shape single stand input ?_
-      intro T result order step lt v holds covers t one d formal other
-      exact (other (roots lt v holds covers t one d formal)).elim
-    exact P.runs parts borrowed mem origin is edge placed base of_ says rowBase ends row stand input single direct known bare
+    cases place : made.place with
+    | none =>
+      -- The acts slice the reference, or what they project of it.
+      obtain ⟨parent, from_, shape⟩ : ∃ parent, made.parent = some parent ∧
+          ((at1.path = [] ∧ form = [.slice name (name ++ " length") parent made.mode lo hi ty (.sub (.name hi) (.name lo))]) ∨
+            (at1.path ≠ [] ∧ at1.root = none ∧ ∃ tr, form = [.refPart ("%" ++ name ++ " base") parent at1.path tr,
+              .slice name (name ++ " length") ("%" ++ name ++ " base") made.mode lo hi ty (.sub (.name hi) (.name lo))])) :=
+        parts.sliced place
+      rcases shape with ⟨empty, shape⟩ | ⟨steps, unknown, _, shape⟩
+      · exact parts.of_bare given P.held P.through P.versions P.slotted is borrowed mem origin edge placed base says ends
+          row from_ empty shape single stand input
+      · exact parts.of_projected given (measures_of_reading given) P.settles P.held P.through P.versions P.tagged P.slotted
+          is borrowed mem origin edge placed base below says rowBase ends row from_ steps unknown shape stand input
+    | some named =>
+      exact P.runs parts borrowed mem origin is edge placed base of_ below says rowBase ends row stand input single direct
+        known (by rw [place]; exact Option.some_ne_none _)
   elements := fun is walked found goes makes edge placed taken content _ =>
     elements_known given P.held is walked found goes makes edge placed taken content
 

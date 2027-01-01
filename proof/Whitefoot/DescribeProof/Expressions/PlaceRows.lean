@@ -73,6 +73,19 @@ theorem BaseSteps.of_taken {steps : List Tree} (h : ∀ s ∈ steps, TakenStep s
   | nil => exact .inl rfl
   | cons s mid => exact .inr ⟨s, mid, rfl, .inr (h s List.mem_cons_self), fun x mem => h x (List.mem_cons_of_mem _ mem)⟩
 
+/-- None of them is a range step. -/
+theorem BaseSteps.plain {above : List Tree} (h : BaseSteps above) : ∀ k ∈ above, hasNode k.kids "range_tail" = false := by
+  rcases h with rfl | ⟨s, mid, rfl, first, rest⟩
+  · intro k mem
+    cases mem
+  · intro k mem
+    rcases List.mem_cons.1 mem with rfl | mem
+    · rcases first with ⟨t, one⟩ | taken
+      · rw [one]
+        rfl
+      · exact taken.plain
+    · exact (rest k mem).plain
+
 /-! ## The row's walk of the steps -/
 
 section Rows
