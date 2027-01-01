@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ConcurrencyProof.WaitCalls
+public import Whitefoot.ConcurrencyProof.WordInputs
 public import Whitefoot.SafetyPremises.Common
 public import Whitefoot.CallProof.MemberFrozen
 public import Whitefoot.SourceCopies
@@ -45,8 +46,11 @@ reduced cell holds at a join, which `ContextPremises` adds.
   retain the waiting flags by index, and calls obey WAIT-1 with terminating
   host instances declared waiting (#2169). Together with acceptance and
   `RowPremises.texts` and the exit restriction from `permitted` these give waiting coverage (#1922).
-- `words`: the separate condition on reaching other members' one-word cells
-  (see `S5-PREMISES/1922.md`).
+- `creations`: what the one-word cells take (`WordOrigins.WordInputs`): the
+  creation history, the types of the occupied roots, and what each call of a
+  member receives and lets out through its declared boundary. From it
+  `WordInputs.words` proves that word calls are told (`S5-PREMISES/2275.md`
+  lists each part with its owner).
 - `counted`: the count of handles on the store, which part L4 gives
   (`reached_of_realizes`) where the frames agree (#814), the rows keep handles
   and their types (#1225), the source says which functions wait (`WaitsFormed`,
@@ -98,7 +102,7 @@ structure ContextFacts : Prop where
   places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env
   tellsWaits : ViewsTellWaits (R.code src) (R.views src)
   callsWait : CallsDeclareWaits (R.code src).base.params (R.code src).base.source = true
-  words : WordCallsAreTold (R.started src start received) env (R.judges src) (R.views src)
+  creations : WordOrigins.WordInputs (R.started src start received) env (R.judges src) (R.views src) (R.cells src)
   counted : HandlesAreCounted (P := SourcePt) (R.started src start received) env
   permitted : SitesPermitted (R.code src)
   sites : SitesFormed (R.code src)

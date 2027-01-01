@@ -424,6 +424,8 @@ import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
+import Fixtures.WordCalls
+import Fixtures.WordPrivacy
 import Fixtures.AccessComparison
 import Fixtures.RaceParts
 import Fixtures.OverlapCounts
@@ -735,6 +737,8 @@ import Fixtures.RowCover
 import Fixtures.ReturnedStores
 import Fixtures.MemberReads
 import Fixtures.MemberBounds
+import Fixtures.MemberWriteTypes
+import Fixtures.MemberWriteSources
 import Fixtures.MemberStores
 import Fixtures.SiblingsApplied
 import Fixtures.CallPrefix

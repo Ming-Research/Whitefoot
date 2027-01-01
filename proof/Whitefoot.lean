@@ -1466,6 +1466,7 @@ public import Whitefoot.CallProof.MemberWindow
 public import Whitefoot.CallProof.MemberContributions
 public import Whitefoot.CallProof.MemberFull
 public import Whitefoot.CallProof.MemberWrites
+public import Whitefoot.CallProof.MemberWriteTypes
 public import Whitefoot.CallProof.MemberChildren
 public import Whitefoot.CallProof.MemberOperands
 public import Whitefoot.CallProof.MemberRoots
@@ -2015,6 +2016,12 @@ public import Whitefoot.SourceCellHandles
 public import Whitefoot.EntryHandleTypes
 public import Whitefoot.CreationTypes
 public import Whitefoot.RetainedHandles
+public import Whitefoot.CallProof.WriteConflicts
+public import Whitefoot.CallProof.WriteWriters
+public import Whitefoot.CallProof.WriteDerivation
+public import Whitefoot.CallProof.WriteInputs
+public import Whitefoot.CallProof.WriteLifetimes
+public import Whitefoot.CallProof.WriteEndpoints
 public import Whitefoot.LiveRootTypes
 public import Whitefoot.ConcurrencyProof.StandingFrames
 public import Whitefoot.ConcurrencyProof.WaitOrigins
@@ -2026,6 +2033,10 @@ public import Whitefoot.ConcurrencyProof.WaitSilent
 public import Whitefoot.ConcurrencyProof.WaitPoints
 public import Whitefoot.ConcurrencyProof.WaitLaunch
 public import Whitefoot.ConcurrencyProof.SourceWaits
+public import Whitefoot.ConcurrencyProof.WordOrigins
+public import Whitefoot.ConcurrencyProof.WordInputs
+public import Whitefoot.ConcurrencyProof.WordCalls
+public import Whitefoot.ConcurrencyProof.WordPrivacy
 public import Whitefoot.ConcurrencyProof.FlowRows
 public import Whitefoot.ReferenceLedgerProof
 public import Whitefoot.ReferenceDeliveryProof
