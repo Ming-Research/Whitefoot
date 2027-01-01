@@ -17,7 +17,8 @@ private theorem creatorName {name : String} {walk : Owned → List ObjId} {kind 
   | some f =>
     simp [objectOp, hf] at op
     unfold function? at hf
-    have same : f.name = name := eq_of_beq (List.find?_some hf)
+    have hit := List.find?_some hf
+    have same : f.name = name := eq_of_beq hit
     split at op <;> cases op
     all_goals
       constructor
@@ -33,11 +34,25 @@ variable {r : Parallel} {S : Realized (Started LinkedSites) SourcePt Ty}
 
 local notation "runCells" => executionCells r.built.parts.inv S.env.inputs
 
+/-- A creation row names a continuation, so the running frame must be
+at the entry. This argument uses no reachability or later return. -/
+theorem creationEntry
+    (statement : LinkedStatement r.built.parts.inv S.env.inputs (r.outer.apps.map Prod.fst)
+      r.declarationIndex S S.code.code f mark)
+    (ran : S.result m st f = .ok out es (.create kind walk value dest next)) :
+    mark.entry = true := by
+  obtain ⟨_, _, turn⟩ := statement.turn
+  obtain ⟨_, i, _, _, pt, _⟩ := turn.continuation ran (n := next) (by simp [Control.continuations])
+  have phase := statement.phase
+  rw [pt] at phase
+  change some (i, true) = some (mark.instanceIndex, mark.entry) at phase
+  exact (Prod.mk.inj (Option.some.inj phase)).2.symm
+
 /-- The argument is read before the row consumes it. The same linked table
 fixes the walk and the return point even if no next step is scheduled. -/
 theorem objectCreated (nodes : S.nodeOf = r.linkedNodes S.code.code base)
     (statement : LinkedStatement r.built.parts.inv S.env.inputs (r.outer.apps.map Prod.fst)
-      r.declarationIndex S S.code.code f mark) (first : mark.entry = true)
+      r.declarationIndex S S.code.code f mark)
     (index : (r.outer.apps.map Prod.fst)[mark.instanceIndex]? = some app)
     (chosen : specializationOf app.name app.types app.consts r.built.parts.inv = some sel)
     {param : BoundaryParam Ty} {k : ObjKind} (params : sel.fn.boundary.params = [param])
@@ -51,6 +66,7 @@ theorem objectCreated (nodes : S.nodeOf = r.linkedNodes S.code.code base)
     m.store.get? ((Place.binding f.act param.name).redirectBy st.reach.redirect) = some (.owned value) ∧
     S.nodeOf.creationResume mark.instanceIndex f.point next = true ∧
     CreationFlow S.code f.point next kind walk := by
+  have first := creationEntry statement ran
   have resumed := (continuation nodes statement ran (n := next) (by simp [Control.continuations])).2.2
   have pt := (statement.selected first).1
   obtain ⟨enter, after⟩ := LinkedSites.object_rows (c := S.code.code) statement.linked index chosen params creator
@@ -72,7 +88,7 @@ theorem objectCreated (nodes : S.nodeOf = r.linkedNodes S.code.code base)
 
 theorem decisionCreated (nodes : S.nodeOf = r.linkedNodes S.code.code base)
     (statement : LinkedStatement r.built.parts.inv S.env.inputs (r.outer.apps.map Prod.fst)
-      r.declarationIndex S S.code.code f mark) (first : mark.entry = true)
+      r.declarationIndex S S.code.code f mark)
     (index : (r.outer.apps.map Prod.fst)[mark.instanceIndex]? = some app)
     (chosen : specializationOf app.name app.types app.consts r.built.parts.inv = some sel)
     (name : sel.fn.name = "decision_cell_new") (params : sel.fn.boundary.params = [])
@@ -82,6 +98,7 @@ theorem decisionCreated (nodes : S.nodeOf = r.linkedNodes S.code.code base)
     walk = releaseWalk runCells SuppliedCreation.content ∧ dest = resultPlace f.act ∧
     next = resumePt mark.instanceIndex ∧ S.nodeOf.creationResume mark.instanceIndex f.point next = true ∧
     CreationFlow S.code f.point next kind walk := by
+  have first := creationEntry statement ran
   have resumed := (continuation nodes statement ran (n := next) (by simp [Control.continuations])).2.2
   have pt := (statement.selected first).1
   obtain ⟨enter, after⟩ := LinkedSites.decision_rows (c := S.code.code) statement.linked index chosen name params
@@ -91,7 +108,10 @@ theorem decisionCreated (nodes : S.nodeOf = r.linkedNodes S.code.code base)
   refine ⟨rfl, rfl, creationAt nodes statement first index chosen (kind := .word) name rfl,
     rfl, rfl, rfl, resumed, ?_⟩
   rw [pt]
-  refine ⟨fun eq => by cases (show (0 : Nat) = 1 from congrArg SourcePt.phase eq), ?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
+  · intro eq
+    have bad : (0 : Nat) = 1 := congrArg SourcePt.phase eq
+    cases bad
   · intro a reach store result events ctl ok
     change execRow reach (Code.rowAt S.code.code (suppliedPt mark.instanceIndex) a) store [] = _ at ok
     rw [enter, execRow] at ok
