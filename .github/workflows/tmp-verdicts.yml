@@ -1,0 +1,61 @@
+name: tmp-verdicts
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  verdicts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - name: Take the side's model
+        run: |
+          mkdir "$RUNNER_TEMP/tmp"
+          cp proof/TmpVerdicts.lean proof/TmpDependencies.lean "$RUNNER_TEMP/tmp/"
+          if [ ${{ matrix.side }} = before ]; then
+            git fetch --quiet --depth=1 origin ec6f431af14d4ec21e987d5967cb839c1d24147e
+            rm -rf proof
+            git checkout --quiet FETCH_HEAD -- proof
+          fi
+          cp "$RUNNER_TEMP"/tmp/*.lean proof/
+      - name: Install Lean
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: none-${{ github.sha }}
+          restore-keys: |
+            ${{ matrix.side == 'after' && 'fast-proof-v3-Linux-' || 'proof-lake-v2-Linux-' }}
+            proof-lake-v2-Linux-
+      - name: Build
+        working-directory: proof
+        run: |
+          printf '\nlean_exe tmpverdicts where\n  root := `TmpVerdicts\n' >> lakefile.lean
+          WHITEFOOT_CHECK_TIMEOUT=5400 perl ../.github/run-check.pl build lake build tmpverdicts > "$RUNNER_TEMP/build.log" 2>&1 || { tail -60 "$RUNNER_TEMP/build.log"; exit 1; }
+          tail -3 "$RUNNER_TEMP/build.log"
+      - name: Verdicts
+        working-directory: proof
+        run: |
+          ulimit -s unlimited || true
+          for k in 0 1 2 3; do
+            timeout 1500 ./.lake/build/bin/tmpverdicts $k 4 > "$RUNNER_TEMP/v$k" 2>&1 &
+          done
+          wait
+          cat "$RUNNER_TEMP"/v?
+      - name: Dependencies
+        if: ${{ matrix.side == 'after' }}
+        working-directory: proof
+        run: lake env lean TmpDependencies.lean
