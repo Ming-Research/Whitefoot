@@ -1160,22 +1160,32 @@ def declaredRef (gens : List String) (t : TyW) : TyRef :=
 def callRefs (nt : Nat) (xs : List XArg) : List TyRef :=
   (XArg.types xs).map (·.toTyRef nt) ++ (XArg.consts xs).map (CArg.toTyRef nt)
 
+mutual
 /-- The function arguments of a resolved list (`resolveFns`) as part L13's
 view holds them. Build each binding member's subtree once per call at this
 type parameter count, keeping every occurrence in its original position.
 The origin is local to this projection and does not enter the call. -/
 def fnArgsOf (nt : Nat) : List XArg → StateM (List (EntryId × FnArg)) (List FnArg)
   | [] => pure []
-  | .formal k :: xs => do return .formal k :: (← fnArgsOf nt xs)
-  | .entry r ys origin :: xs => do
+  | x :: xs => fnArgOnto nt (fun _ => fnArgsOf nt xs) x
+termination_by structural xs => xs
+
+/-- Project one argument before the remaining siblings so later uses
+see the memo populated by this argument and its children. -/
+def fnArgOnto (nt : Nat) (tail : Unit → StateM (List (EntryId × FnArg)) (List FnArg)) :
+    XArg → StateM (List (EntryId × FnArg)) (List FnArg)
+  | .formal k => do return .formal k :: (← tail ())
+  | .entry r ys origin => do
     let memo ← get
     if let some arg := origin.bind (fun key => memo.lookup key) then
-      return arg :: (← fnArgsOf nt xs)
+      return arg :: (← tail ())
     let children ← fnArgsOf nt ys
     let arg := FnArg.ref r (callRefs nt ys) children
     if let some key := origin then modify fun entries => (key, arg) :: entries
-    return arg :: (← fnArgsOf nt xs)
-  | _ :: xs => fnArgsOf nt xs
+    return arg :: (← tail ())
+  | _ => tail ()
+termination_by structural x => x
+end
 
 /-- The callee a call resolves to. Resolution reads the scope of its context
 alone, so no inventory, bound or local type is needed. -/

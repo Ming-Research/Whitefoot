@@ -528,7 +528,7 @@ private theorem insertAtRank {α : Type} (rank : α → Nat) (a : α) (left righ
     | cons b bs => simp [Modules.insertBy, Nat.not_lt.mpr (after b List.mem_cons_self)]
   | cons b bs ih =>
     simp only [List.cons_append, Modules.insertBy, decide_eq_true (before b List.mem_cons_self),
-      if_true, ih (fun x h => before x (List.mem_cons_of_mem b h))]
+      ite_true, ih (fun x h => before x (List.mem_cons_of_mem b h))]
 
 @[csimp] theorem byRank_eq_fast : @byRank = @byRankFast := by
   funext α xs rank
