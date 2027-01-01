@@ -1,0 +1,85 @@
+module
+
+public import Whitefoot.SuppliedConditions
+public import Whitefoot.StateProof.Call
+
+/-! # Transport the bounds in a host postcondition [REL-3] -/
+
+@[expose] public section
+
+namespace Kernel.MemberEntry
+
+variable {σ : StateSetting} {read passed : List (RootEntry σ.toRelSetting)}
+
+/-- A bound can be read even when an unrelated moved operand is missing.
+The root used to name the retained value may differ between the frames. -/
+inductive HostBound (σ : StateSetting) (read passed : List (RootEntry σ.toRelSetting))
+    (result : String) : Term → Prop where
+  | literal b s z : HostBound σ read passed result (.lit b s z)
+  | resultName : HostBound σ read passed result (.name result)
+  | payload v k : HostBound σ read passed result (.payload (.name result) v k)
+  | parameter (x : String) (a b : RootEntry σ.toRelSetting)
+      (left : read.find? (·.name == x) = some a)
+      (right : passed.find? (·.name == x) = some b)
+      (same : a.held = b.held) : HostBound σ read passed result (.name x)
+
+private theorem boundValue (res : RootEntry σ.toRelSetting) (before after : Store)
+    (history : σ.History) (cs ds : ArgumentCounts) {t : Term}
+    (bound : HostBound σ read passed res.name t) :
+    evalVal σ.toRelSetting (returnFrame σ read res before after history) (t.norm.withCounts cs) =
+    evalVal σ.toRelSetting (returnFrame σ passed res before after history) (t.norm.withCounts ds) := by
+  cases bound with
+  | literal => rfl
+  | resultName | payload =>
+    simp only [Term.norm, Term.normAt, Bool.false_eq_true, ↓reduceIte, Term.withCounts,
+      evalVal, readAt, StateProof.returnFrame_lookup_result]
+    <;> rfl
+  | parameter x a b left right same =>
+    by_cases h : res.name = x
+    · subst x
+      simp only [Term.norm, Term.normAt, Bool.false_eq_true, ↓reduceIte, Term.withCounts,
+        evalVal, StateProof.returnFrame_lookup_result]
+      <;> rfl
+    · simp [Term.norm, Term.normAt, Term.withCounts, evalVal, returnFrame,
+        RelFrame.lookup, h, left, right, same]
+
+/-- Specialize to the postconditions of this declaration. A routed bound
+is owed only on its result variant, in both frames. -/
+theorem hostBoundPosts {sig : EntrySig σ} (ty : σ.Ty) (root : Root) (store : Store)
+    (bounds : ∀ e ∈ sig.contract.ensures, ∃ op a b,
+      (e.atResult sig.contract.result).1 = .rel (.cmp op a b) ∧
+      HostBound σ read passed sig.contract.result a ∧
+      HostBound σ read passed sig.contract.result b) :
+    HostPostsAgree σ sig ty read passed root store := by
+  intro after history v meets
+  refine ⟨meets.1, meets.2.1, ?_⟩
+  intro e mem
+  obtain ⟨op,a,b,shape,ha,hb⟩ := bounds e mem
+  let res : RootEntry σ.toRelSetting := ⟨sig.contract.result, root, v, ty⟩
+  let frame := fun ps => returnFrame σ ps res store after history
+  let counts := fun ps => contractCount σ sig.contract (frame ps)
+  have cmp : evalRel σ.toRelSetting (frame read)
+      (.cmp op (a.norm.withCounts (counts read)) (b.norm.withCounts (counts read))) =
+      evalRel σ.toRelSetting (frame passed)
+      (.cmp op (a.norm.withCounts (counts passed)) (b.norm.withCounts (counts passed))) := by
+    simp only [evalRel, frame]
+    rw [boundValue res store after history (counts read) (counts passed) ha,
+      boundValue res store after history (counts read) (counts passed) hb]
+  have route (variant : String) : evalRel σ.toRelSetting (frame read)
+      (.isV (.name res.name) false variant) = evalRel σ.toRelSetting (frame passed)
+      (.isV (.name res.name) false variant) :=
+    StateProof.isV_name_same rfl rfl (StateProof.returnFrame_lookup_result σ read res store after history)
+      (StateProof.returnFrame_lookup_result σ passed res store after history) rfl rfl _ _
+  have given := meets.2.2 e mem
+  unfold returnClause at given ⊢
+  rw [shape] at given ⊢
+  cases h : (e.atResult sig.contract.result).2 with
+  | none => rw [h] at given; exact cmp.symm.trans given
+  | some variant =>
+    rw [h] at given
+    intro selected
+    exact cmp.symm.trans (given ((route variant).trans selected))
+
+end Kernel.MemberEntry
+
+#print axioms Kernel.MemberEntry.hostBoundPosts
