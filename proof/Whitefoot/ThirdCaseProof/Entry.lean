@@ -27,6 +27,11 @@ theorem processType :
     DeclId.ofRef std (.decl ⟨std, ["process"]⟩ "ExitStatus") = .host "std::process::ExitStatus" := by
   decide +kernel
 
+/-- The bundle's main passes signature closure before the entry walk. -/
+theorem entrySignatures : entrySignatureReports moduleParams typedProgram none = [] := by
+  apply List.isEmpty_iff.mp
+  decide +kernel
+
 /-- Operations are checked at their sites. The closure visits only the
 entry, the helper and the supplied process declaration. -/
 theorem reachableFunctions :
