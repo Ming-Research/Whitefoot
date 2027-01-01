@@ -13,11 +13,12 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 /-- The result, whether there is an entry, whether each form was read, and
 each failing check given, with the rules, the class and the place of what it
 finds first. -/
-def shape (p : SourceProgram) :=
+def shape (p : SourceProgram) :
+    Result × Bool × Bool × List (String × List String × Option SyntaxClass × Option (Nat × Nat × Bool)) :=
   let g := inputs p none 64
   let (result, r, failed) := report g p
-  (result, r.entry, r.unread.isEmpty, failed.map fun f =>
-    (f.name, (f.found.head?.map fun x => (x.rules, x.cls, (locate g p (project g p) x.spot).map fun l =>
+  (result, r.entry, r.unread.isEmpty, failed.map fun (f : Failed) =>
+    (f.name, (f.found.head?.map fun (x : Finding) => (x.rules, x.cls, (locate g p (project g p) x.spot).map fun (l : Location) =>
       (l.site.start, l.site.stop, l.exact))).getD ([], none, none)))
 
 def accepted := bundle "fn main() -> result: unit pure {\n  return unit;\n}\n"
