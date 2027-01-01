@@ -28,7 +28,7 @@ variable {src : Source} {prm : RowParams} {bound : List (String × Owned)} {f : 
   {derive : SiteState src → Obligation → Bool} {D : SPt → Prop}
 
 /-- What the source fixes of the references of the site's code. -/
-abbrev siteFixes (src : Source) (prm : RowParams) (f : SourceFn) : Fixes := sourceFixes (siteSourceParams src prm) f
+abbrev siteFixes (src : Source) (prm : RowParams) (f : SourceFn) : KnownReferents.Fixes := sourceFixes (siteSourceParams src prm) f
 
 /-- The site's states at the points judged know the referents the source fixes, and the
 lists of acts of the site's code keep what they know. -/
@@ -57,7 +57,7 @@ theorem edge_walks {T : List (SPt × Into (siteStateSetting src) SPt)}
     {N : List (SPt × List (SPt × List (Act (siteStateSetting src))))}
     {A : List (SPt × List (Act (siteStateSetting src)) × CallInfo (siteStateSetting src))}
     (E : EnteredCode T N A f.name (soloCode prm src f ms)) (ordered : SymCode.Ordered (soloCode prm src f ms))
-    {G : Fixes} (inTable : ∀ t ∈ T, IntoWalks G f.name t.2)
+    {G : KnownReferents.Fixes} (inTable : ∀ t ∈ T, IntoWalks G f.name t.2)
     (inNexts : ∀ n ∈ N, ∀ x ∈ n.2, x.1.fn = f.name ∧ Walks G x.2) {p q : SPt}
     {acts : List (Act (siteStateSetting src))} (inside : q ∈ (soloCode prm src f ms).order)
     (edge : (p, acts) ∈ (SymCode.into (soloCode prm src f ms) q : Into (siteStateSetting src) SPt).edges ++

@@ -76,6 +76,18 @@ theorem PlaceBased.bound {st : State σ} {a : ArrivalAt σ} {v : SValuation} {p 
   rw [bindPlace_view, type]
   rfl
 
+/-- What the judgments have at a place, with the state they have it in and its valuation not
+said: a client that computes on a given state need not unfold them. -/
+theorem PlaceBased.view {st : State σ} {a : ArrivalAt σ} {v : SValuation} {p : ActPath} {U : Owned} {ty : σ.Ty}
+    (based : PlaceBased σ st a v p U ty) : ∃ (S : State σ) (w : SValuation) (y : String), S.WellFormed = true ∧
+      CoversUnder σ S a w ∧ contentIn (evalAll σ w S) (S.canon y) = some (.owned U) ∧ S.tyOf (S.canon y) = some ty ∧
+        (∀ x h, OperandHolds σ st v x h → OperandHolds σ S w x h) ∧
+          st.bindPlace p = some ((S.bindOperand "the base" "the base's version" y).1,
+            (S.bindOperand "the base" "the base's version" y).2, ty) := by
+  have read := based.bound
+  obtain ⟨_, _, well, covers, content, type, keeps⟩ := based
+  exact ⟨_, _, _, well, covers, content, type, keeps, read⟩
+
 /-- What a view reads in a state it reads in one that differs from it in the facts alone,
 where that covers the arrival too. -/
 theorem ViewReads.moved (laws : StateLaws σ) {st st' S S' : State σ} {a : ArrivalAt σ} {v : SValuation} {U : Owned}

@@ -154,8 +154,9 @@ theorem lengthAt_alike (h : FactsDiffer s t) (p : ActPath) : (t.lengthAt p).isSo
         cases (s.targetsOf s.nodes.length ref).isEmpty with
         | true => rfl
         | false =>
+          -- `rfl` alone would first compare the two states the run's length is read in.
           cases (s.targetsOf s.nodes.length ref).all (·.capture.isRun) with
-          | true => rfl
+          | true => exact (rfl : true = true)
           | false =>
             cases (s.targetsOf s.nodes.length ref).all (!·.capture.isRun) with
             | true => exact whole
@@ -172,7 +173,7 @@ theorem lengthAt_alike (h : FactsDiffer s t) (p : ActPath) : (t.lengthAt p).isSo
       | true => rfl
       | false =>
         cases (s.targetsOf s.nodes.length ref).all (·.capture.isRun) with
-        | true => rfl
+        | true => exact (rfl : true = true)
         | false =>
           cases (s.targetsOf s.nodes.length ref).all (!·.capture.isRun) with
           | true => exact whole
