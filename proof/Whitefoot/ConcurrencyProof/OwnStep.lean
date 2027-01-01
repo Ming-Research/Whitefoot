@@ -183,7 +183,7 @@ theorem find?_of_nodup : ∀ {l : List (Strand P)} {y : Strand P}, (l.map (·.id
 launched strand can inherit a reservation by reusing an old id. -/
 def AttemptsFrom (a m : Machine P) : Prop :=
   ∀ y ∈ m.strands, ∀ g, y.attempt = some g →
-    ∃ x ∈ a.strands, y.id = x.id ∧ AttemptFrom x y
+    ∃ x ∈ a.strands, y.id = x.id ∧ AttemptFrom a x y
 
 theorem AttemptsFrom.refl (a : Machine P) : AttemptsFrom a a :=
   fun y hy _ _ => ⟨y, hy, rfl, .kept rfl⟩
@@ -194,7 +194,7 @@ the one at `a` or advances it. -/
 structure Kept (s : StrandId) (a m : Machine P) : Prop where
   rel : FrameStep.Rel s a m
   ids : (m.strands.map (·.id)).Nodup
-  own : ∀ x, a.strand? s = some x → ∃ y, m.strand? s = some y ∧ (y = x ∨ Advances x y)
+  own : ∀ x, a.strand? s = some x → ∃ y, m.strand? s = some y ∧ (y = x ∨ Advances a x y)
   attempts : AttemptsFrom a m
 
 /-- After the last operation the frame relation also accounts for
@@ -202,7 +202,7 @@ retirement. The stepping strand still exists and advances as usual. -/
 structure Finished (s : StrandId) (a m : Machine P) : Prop where
   rel : FrameStep.After s a m
   ids : (m.strands.map (·.id)).Nodup
-  own : ∀ x, a.strand? s = some x → ∃ y, m.strand? s = some y ∧ (y = x ∨ Advances x y)
+  own : ∀ x, a.strand? s = some x → ∃ y, m.strand? s = some y ∧ (y = x ∨ Advances a x y)
   attempts : AttemptsFrom a m
 
 variable {s : StrandId} {a m n : Machine P} {x st : Strand P}
@@ -249,7 +249,7 @@ theorem Kept.append (h : Kept s a m) (r : FrameStep.Rel s a n) {z : Strand P} (e
 
 theorem Finished.install (r : FrameStep.After s a (m.setStrand st))
     (ids : (m.strands.map (·.id)).Nodup) (hx : a.strand? s = some x)
-    (hid : st.id = s) (adv : Advances x st) (present : ∃ y, m.strand? s = some y)
+    (hid : st.id = s) (adv : Advances a x st) (present : ∃ y, m.strand? s = some y)
     (prior : AttemptsFrom a m) :
     Finished s a (m.setStrand st) where
   rel := r
@@ -265,7 +265,7 @@ theorem Finished.install (r : FrameStep.After s a (m.setStrand st))
     exact ⟨st, strand?_setStrand_self m hid hy, .inr (e ▸ adv)⟩
 
 theorem Kept.set (h : Kept s a m) (r : FrameStep.After s a (m.setStrand st)) (hx : a.strand? s = some x)
-    (hid : st.id = s) (adv : Advances x st) : Finished s a (m.setStrand st) :=
+    (hid : st.id = s) (adv : Advances a x st) : Finished s a (m.setStrand st) :=
   Finished.install r h.ids hx hid adv (by obtain ⟨y, hy, _⟩ := h.own x hx; exact ⟨y, hy⟩) h.attempts
 
 theorem Kept.guardReturn (h : Kept s a m) {g : GuardAttempt P} {f : Frame P}
@@ -478,7 +478,7 @@ open FrameStep OwnStep in
 record as it was or advances it (`Advances`). -/
 theorem ownStep {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
     {x y : Strand P} (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some m')
-    (hx : m.strand? s = some x) (hy : m'.strand? s = some y) : y = x ∨ Advances x y := by
+    (hx : m.strand? s = some x) (hy : m'.strand? s = some y) : y = x ∨ Advances m x y := by
   have k := (keptWalk c env s).step
     (.initial _ (inv_reaches reach (inv_start c)) (strandIds_nodup reach)) step
   obtain ⟨y', hy', h⟩ := k.own x hx
@@ -710,10 +710,10 @@ earlier atomic wait in the same run, with that wait's actual caller stack.
 Follow adjacent records, including across other turns and host steps. -/
 theorem SeqRun.At.savedCaller (h : R.At m) :
     ∀ y ∈ m.strands, ∀ g, y.attempt = some g →
-      ∃ u, R.StrictlyBefore m u ∧ ∃ x ∈ u.strands, y.id = x.id ∧ x.frames = g.frames ∧
+      ∃ u, R.StrictlyBefore m u ∧ g.base = u.counts g.origin ∧ ∃ x ∈ u.strands, y.id = x.id ∧ x.frames = g.frames ∧
         ∃ seen, x.mode = .atomic g.target g.header seen g.entry := by
   refine SeqRun.At.invariant (fun n => ∀ y ∈ n.strands, ∀ g, y.attempt = some g →
-    ∃ u, R.StrictlyBefore n u ∧ ∃ x ∈ u.strands, y.id = x.id ∧ x.frames = g.frames ∧
+    ∃ u, R.StrictlyBefore n u ∧ g.base = u.counts g.origin ∧ ∃ x ∈ u.strands, y.id = x.id ∧ x.frames = g.frames ∧
       ∃ seen, x.mode = .atomic g.target g.header seen g.entry) ?_ ?_ h
   · intro y hy g hg
     obtain rfl := List.mem_singleton.mp hy
@@ -727,11 +727,53 @@ theorem SeqRun.At.savedCaller (h : R.At m) :
         cases one with
         | honest step => exact (OwnStep.host_records (fun _ e => by cases e) step).2
     obtain ⟨x, hx, idEq, fromStep⟩ := prior y hy g hg
-    rcases fromStep g hg with inherited | ⟨frames, wait, _⟩
-    · obtain ⟨u, ⟨atU, v, action, first, rest⟩, z, hz, same, stack, wait⟩ := ih x hx g inherited
+    rcases fromStep g hg with inherited | ⟨frames, wait, base, _⟩
+    · obtain ⟨u, ⟨atU, v, action, first, rest⟩, base, z, hz, same, stack, wait⟩ := ih x hx g inherited
       change StepPath R.Goes v a at rest
-      exact ⟨u, ⟨atU, v, action, first, rest.tail goes⟩, z, hz, idEq.trans same, stack, wait⟩
-    · exact ⟨a, ⟨here, b, src, goes, .refl _⟩, x, hx, idEq, frames, wait⟩
+      exact ⟨u, ⟨atU, v, action, first, rest.tail goes⟩, base, z, hz, idEq.trans same, stack, wait⟩
+    · exact ⟨a, ⟨here, b, src, goes, .refl _⟩, base, x, hx, idEq, frames, wait⟩
+
+/-- The private numbering range of a reservation excludes every strand
+and allocated activation at its start, including earlier children of the
+same origin. This uses the counts at the saved wait, before any reset. -/
+theorem SeqRun.At.attemptFresh (h : R.At m) {y : Strand P} (hy : y ∈ m.strands)
+    {g : GuardAttempt P} (active : y.attempt = some g) :
+    ∃ u, R.StrictlyBefore m u ∧ g.base = u.counts g.origin ∧
+      (∀ t ∈ u.strands, g.child t.id = false) ∧
+      (∀ act, FrameStep.Allocated u act → g.localAct act = false) := by
+  obtain ⟨u, past, base, _⟩ := h.savedCaller y hy g active
+  have outside : ∀ t, Lineage.Reserved u t → g.child t = false := by
+    intro t reserved
+    cases hit : g.child t with
+    | false => rfl
+    | true =>
+      obtain ⟨i, bound, pre⟩ := (StepWalk.child_iff g t).mp hit
+      rw [base] at bound
+      exact False.elim (Nat.not_lt_of_ge bound (reserved g.origin i pre))
+  refine ⟨u, past, base, fun t ht => outside t (past.1.inv.ids t ht), ?_⟩
+  intro act allocated
+  have older : act.1 = g.origin → ¬ g.base.acts ≤ act.2 := by
+    intro same
+    rw [base, ← same]
+    exact Nat.not_le_of_lt allocated.1
+  apply Bool.eq_false_iff.mpr
+  intro hit
+  simp only [GuardAttempt.localAct, outside act.1 allocated.2, Bool.false_or,
+    Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hit
+  exact older hit.1 hit.2
+
+/-- A retired member could not have been a live strand at the wait
+that supplied the reservation. Its former number can be reused. -/
+theorem SeqRun.At.removedMember {n : Machine P} {src : StepSource}
+    (h : R.At m) (goes : R.Goes m src n) {key : StrandId × MemberKey}
+    (old : key ∈ m.members) (gone : key ∉ n.members) :
+    ∃ u, R.StrictlyBefore m u ∧ ∀ t ∈ u.strands, t.id ≠ key.1 := by
+  obtain ⟨x, g, found, active, edge⟩ := ((h.steps goes).rel h.inv).removed old gone
+  obtain ⟨u, past, _, outside, _⟩ := h.attemptFresh (y := x) (List.mem_of_find?_eq_some found) active
+  refine ⟨u, past, fun t ht eq => ?_⟩
+  have miss := outside t ht
+  rw [eq, (StepWalk.child_iff g key.1).mpr edge] at miss
+  cases miss
 
 /-- An actual turn of the run, including a shift of the sequential view,
 can only introduce a new saved caller at the corresponding atomic wait.
@@ -739,7 +781,7 @@ The two lookups refer to adjacent machines, so the conclusion needs no
 assumption that a strand id identifies one invocation across retries. -/
 theorem SeqRun.At.attemptFrom {m' : Machine P} {s : StrandId} {x y : Strand P} (h : R.At m)
     (goes : R.Goes m (.strand s) m') (hx : m.strand? s = some x) (hy : m'.strand? s = some y) :
-    AttemptFrom x y := by
+    AttemptFrom m x y := by
   obtain ⟨y', hy', kept⟩ := (SeqRun.Steps.kept h.inv h.strandIds_nodup (h.steps goes)).own x hx
   obtain rfl : y = y' := Option.some.inj (hy.symm.trans hy')
   rcases kept with rfl | adv
@@ -750,7 +792,7 @@ open FrameStep OwnStep in
 /-- A step of strand `s` leaves `s`'s record as it was or advances it. -/
 theorem SeqRun.At.ownStep {m' : Machine P} {s : StrandId} {x y : Strand P} (h : R.At m)
     (step : stepBy R.code R.env m s = some m') (hx : m.strand? s = some x) (hy : m'.strand? s = some y) :
-    y = x ∨ Advances x y := by
+    y = x ∨ Advances m x y := by
   obtain ⟨y', hy', kept⟩ := (SeqRun.Steps.kept h.inv h.strandIds_nodup (.honest step)).own x hx
   obtain rfl : y = y' := Option.some.inj (hy.symm.trans hy')
   exact kept

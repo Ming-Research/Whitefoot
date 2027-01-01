@@ -352,14 +352,14 @@ theorem dropTrace_step [Code C P] [DecidableEq P] {c : C} {env : Env} {m n x : M
         rw [hend, hzK, hy₁] at vis
         simpa using vis
       have hne := Strand.unstep_ne_of_movedFrom hmv
-      have a1 : Advances z y := hxy.resolve_left fun e => hne (by rw [e])
+      have a1 : Advances m.dropTrace z y := hxy.resolve_left fun e => hne (by rw [e])
       obtain ⟨y', hy', hxy'⟩ := kn.own z hz
       obtain rfl : y' = y₂ := Option.some.inj (hy'.symm.trans hy₂)
       have hu : y.unstep = y'.unstep := by
         have := hun s
         rw [hy₁, hy'] at this
         simpa using this
-      have a2 : Advances z y' := hxy'.resolve_left fun e => hne (by rw [hu, e])
+      have a2 : Advances m z y' := hxy'.resolve_left fun e => hne (by rw [hu, e])
       rw [a1.1, a2.1]
     · have h1 : x.strand? y₁.id = m.strand? y₁.id := Classical.byContradiction fun hne => by
         have hnone : m.strand? y₁.id = none := (kx.rel.records.started hs hne hy₁).1

@@ -153,40 +153,40 @@ def FramesFrom (x : Strand P) (o : StrandId) (k : Nat) (fs : List (Frame P)) : P
 
 /-- Starting an attempt saves the waiting caller before jumping to the guard.
 Every other step with a live attempt carries the entire saved record forward. -/
-def AttemptFrom (x st : Strand P) : Prop :=
+def AttemptFrom (a : Machine P) (x st : Strand P) : Prop :=
   ∀ g, st.attempt = some g → x.attempt = some g ∨
     (x.frames = g.frames ∧ (∃ seen, x.mode = .atomic g.target g.header seen g.entry) ∧
-      g.header.resultBinding = some g.name ∧
+      g.base = a.counts g.origin ∧ g.header.resultBinding = some g.name ∧
       ∃ f fs, g.frames = f :: fs ∧ g.receiver = f.act ∧ g.origin = f.origin)
 
-theorem AttemptFrom.kept {x st : Strand P} (e : st.attempt = x.attempt) : AttemptFrom x st :=
+theorem AttemptFrom.kept {a : Machine P} {x st : Strand P} (e : st.attempt = x.attempt) : AttemptFrom a x st :=
   fun _ eq => .inl (e.symm.trans eq)
 
-theorem AttemptFrom.clear {x st : Strand P} (e : st.attempt = none) : AttemptFrom x st := by
+theorem AttemptFrom.clear {a : Machine P} {x st : Strand P} (e : st.attempt = none) : AttemptFrom a x st := by
   intro g eq
   rw [e] at eq
   cases eq
 
 /-- The strand advances one step, preserving an empty stack and accounting
 for the source of any saved guard caller. -/
-structure Advances (x st : Strand P) : Prop where
+structure Advances (a : Machine P) (x st : Strand P) : Prop where
   steps : st.steps = x.steps + 1
   empty : x.frames = [] → st.frames = []
-  attempt : AttemptFrom x st
+  attempt : AttemptFrom a x st
 
 namespace Advances
 
-variable {x st : Strand P}
+variable {a : Machine P} {x st : Strand P}
 
 theorem of_cons {f : Frame P} {callers : List (Frame P)} (hs : st.steps = x.steps + 1)
-    (e : x.frames = f :: callers) (origin : AttemptFrom x st) : Advances x st :=
+    (e : x.frames = f :: callers) (origin : AttemptFrom a x st) : Advances a x st :=
   ⟨hs, (fun h => by rw [e] at h; cases h), origin⟩
 
 theorem of_frames (hs : st.steps = x.steps + 1) (hf : st.frames = x.frames)
-    (origin : AttemptFrom x st) : Advances x st :=
+    (origin : AttemptFrom a x st) : Advances a x st :=
   ⟨hs, (fun h => hf.trans h), origin⟩
 
-theorem goto (h : Advances x st) (p : P) : Advances x (st.goto p) := by
+theorem goto (h : Advances a x st) (p : P) : Advances a x (st.goto p) := by
   refine ⟨?_, (fun hx => ?_), ?_⟩
   · have e : (st.goto p).steps = st.steps := by
       unfold Strand.goto
@@ -317,7 +317,7 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   releases its own writes admit. -/
   set : ∀ {a m : Machine P} {x st : Strand P}, R a m → a.strand? s = some x → st.id = s →
     NoLifeOwed st.pending → FramesFrom x (a.originOf s) (m.counts (a.originOf s)).started st.frames →
-    ReleasesAdmitted st → Advances x st → FunctionsFrom c x st → Takes a s x st → Q a (m.setStrand st)
+    ReleasesAdmitted st → Advances a x st → FunctionsFrom c x st → Takes a s x st → Q a (m.setStrand st)
   /-- Events that change no object's record, write no place and free
   nothing. -/
   emit : ∀ {a m : Machine P} {y : StrandId} {ks : List EvKind}, R a m →
@@ -389,7 +389,7 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   close : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {h d : Place} {pend : List Pending}
     {x st : Strand P}, R a m → Kernel.close m y hs h d = .ok (n, pend) → a.strand? s = some x →
     st.id = s → st.pending = pend → FramesFrom x (a.originOf s) (n.counts (a.originOf s)).started st.frames →
-    Advances x st → st.mode = .run → st.resultRelease = x.resultRelease → hs = x.writes →
+    Advances a x st → st.mode = .run → st.resultRelease = x.resultRelease → hs = x.writes →
     st.reach = x.reach → Takes a s x st → Q a (n.setStrand st)
   /-- The beginning of an atomic statement. -/
   begin : ∀ {a m n : Machine P} {y : StrandId} {x : ObjId}, R a m → beginStatement m y x = .ok n →
@@ -400,7 +400,7 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   complete : ∀ {a m n : Machine P} {y : StrandId} {os : List ObjId} {pend : List Pending}
     {x st : Strand P}, R a m → completeStatement m y os = .ok (n, pend) → a.strand? s = some x →
     st.id = s → st.pending = pend → FramesFrom x (a.originOf s) (n.counts (a.originOf s)).started st.frames →
-    Advances x st → st.mode = .run → st.resultRelease = x.resultRelease → Takes a s x st →
+    Advances a x st → st.mode = .run → st.resultRelease = x.resultRelease → Takes a s x st →
     Q a (n.setStrand st)
   /-- The reductions of a join. -/
   reduce : ∀ {a m n : Machine P} {y : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
@@ -981,7 +981,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
   have owesNone : NoLifeOwed st.pending := noLife_of_nil hp
   have admitted : ∀ {st' : Strand P}, st'.pending = st.pending → ReleasesAdmitted st' :=
     fun e' => admitted_of_nil (e'.trans hp)
-  have adv : ∀ {st' : Strand P}, st'.steps = st.steps → st'.attempt = st.attempt → Advances x st' :=
+  have adv : ∀ {st' : Strand P}, st'.steps = st.steps → st'.attempt = st.attempt → Advances a x st' :=
     fun e' ha => Advances.of_cons (e'.trans hsteps) e (.kept (ha.trans attempt))
   cases ctl <;> simp only [applyControl] at ok
   case goto =>
@@ -1212,7 +1212,7 @@ theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a a) (hs : a.strand? s 
               refine Advances.of_frames hsteps hfr ?_
               intro g eq
               obtain rfl := Option.some.inj eq
-              exact .inr ⟨hfr.symm, ⟨seen, old⟩, binding, f, fs, frames, rfl, rfl⟩) ?_ ?_
+              exact .inr ⟨hfr.symm, ⟨seen, old⟩, rfl, binding, f, fs, frames, rfl, rfl⟩) ?_ ?_
             · rw [goto_id]; exact hid
             · rw [goto_pending]; exact owesNone
             · refine FramesFrom.goto ?_ _
