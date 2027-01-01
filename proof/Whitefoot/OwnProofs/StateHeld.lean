@@ -124,7 +124,8 @@ private theorem target_origin (tin : TrackedIn d.toRowRun) (last : d.node.evs.ge
     rw [List.mem_singleton.mp hy]
     rfl
   exact place_origin d tin split quiet (step := selStep d.R.tc (d.R.val d.m d.f) d.store)
-    (fun _ _ _ h => h) (target_noDeref d (Ev.mem_of_getLast? last)) List.mem_cons_self
+    (fun _ _ _ h => h) (target_noDeref d (Ev.mem_of_getLast? last))
+    (RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) List.mem_cons_self)
     (target_valid d split) res u
 
 end Target

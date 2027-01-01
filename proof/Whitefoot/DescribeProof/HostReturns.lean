@@ -79,9 +79,83 @@ theorem held_of_selection {u v : Held} (ref : u.targets.isSome = true) (sel : u.
       have same : ks = ks' := keys
       rw [base, elements, same]
 
-/-- The operand chapter 7 checks at an index is the one that its path there
-forms (`SelectedArgument`), so the references formed from the same paths are
-the operands, index by index. -/
+/-- Every written argument occupies one slot, including a reference
+whose evaluation makes no access. Only owned arguments consume values
+from the list of host inputs. -/
+private theorem hostArgs_reference {T : Type} {c : Ctx T} {val : Valuation}
+    {store : Store} {act : ActId} {xs : List (Arg T)} {vs : List Owned} {hs : List Held}
+    {i : Nat} {p : RPlace T} {u : Held}
+    (passed : hostArgs c val store act xs vs = some hs) (actual : xs[i]? = some (.ref p))
+    (ref : u.targets.isSome = true) (sel : u.sel? = resolveFormation c val store act [] p)
+    (keys : some u.selectors = argumentSelectors c val store act p) : hs[i]? = some u := by
+  induction xs generalizing vs hs i with
+  | nil => simp at actual
+  | cons a xs ih =>
+    cases a with
+    | own l =>
+      cases vs with
+      | nil => cases passed
+      | cons v vs =>
+        rw [hostArgs] at passed
+        obtain ⟨rest, tail, rfl⟩ := Option.map_eq_some_iff.mp passed
+        cases i with
+        | zero => simp at actual
+        | succ i =>
+          rw [List.getElem?_cons_succ] at actual ⊢
+          exact ih tail actual
+    | ref q =>
+      rw [hostArgs] at passed
+      cases formed : resolveFormation c val store act [] q with
+      | none => simp [formed] at passed
+      | some z =>
+        cases selectors : argumentSelectors c val store act q with
+        | none => simp [formed, selectors] at passed
+        | some ks =>
+          cases tail : hostArgs c val store act xs vs with
+          | none => simp [formed, selectors, tail] at passed
+          | some rest =>
+            simp only [formed, selectors, tail, Option.some.injEq] at passed
+            subst hs
+            cases i with
+            | zero =>
+              rw [List.getElem?_cons_zero] at actual ⊢
+              obtain rfl : q = p := Arg.ref.inj (Option.some.inj actual)
+              have chosen : (z.capture ks).sel? = some z := by cases z <;> rfl
+              have deps : (z.capture ks).selectors = ks := by cases z <;> rfl
+              have eq := held_of_selection (v := z.capture ks) ref ((sel.trans formed).trans chosen.symm)
+                ((Option.some.inj (keys.trans selectors)).trans deps.symm)
+              exact congrArg some eq.symm
+            | succ i =>
+              rw [List.getElem?_cons_succ] at actual ⊢
+              exact ih tail actual
+
+/-- Locate the exact reference from a successful host argument reconstruction.
+An update prepends the owned target and shifts every written slot by one. -/
+theorem hostPassed_reference {T : Type} {c : Ctx T} {val : Valuation}
+    {store : Store} {act : ActId} {e : Ev T} {vs : List Owned} {hs : List Held}
+    {i : Nat} {p : RPlace T} {u : Held}
+    (passed : hostPassed c val store act e vs = some hs)
+    (actual : (CallAccess.callActuals e)[i]? = some (.ref p))
+    (ref : u.targets.isSome = true) (sel : u.sel? = resolveFormation c val store act [] p)
+    (keys : some u.selectors = argumentSelectors c val store act p) :
+    hs[i + callOffset e]? = some u := by
+  cases e with
+  | call =>
+    rw [hostPassed] at passed
+    simp only [callOffset, Nat.add_zero, CallAccess.callActuals] at actual ⊢
+    exact hostArgs_reference passed actual ref sel keys
+  | update =>
+    cases vs with
+    | nil => cases passed
+    | cons v vs =>
+      rw [hostPassed] at passed
+      obtain ⟨rest, tail, rfl⟩ := Option.map_eq_some_iff.mp passed
+      simp only [callOffset, CallAccess.callActuals, List.getElem?_cons_succ] at actual ⊢
+      exact hostArgs_reference tail actual ref sel keys
+  | _ => simp [CallAccess.callActuals] at actual
+
+/-- The last event and the successful host control identify the same
+reconstruction, including repeated references and empty ranges. -/
 theorem formed_references {C P T : Type} [Code C P] [DecidableEq T] {σ : RelSetting}
     {params : List (RootEntry σ)} (d : RowDone C P T) {dest : Place} {writes : List Place}
     (call : HostPlaces.HostCall d dest writes)
@@ -91,26 +165,8 @@ theorem formed_references {C P T : Type} [Code C P] [DecidableEq T] {σ : RelSet
         some u.selectors = argumentSelectors d.context (d.R.val d.m d.f) d.store d.f.act p) : HostReferencesAt params call.hs := by
   intro k u at_ ref
   obtain ⟨i, p, rfl, actual, sel, keys⟩ := formed k u at_ ref
-  have typed := call.check.typed
-  simp only [argsTyped, Bool.and_eq_true, beq_iff_eq] at typed
-  have bound := (List.getElem?_eq_some_iff.mp actual).1
-  have within : i + callOffset call.e < call.cb.params.length := by
-    have count := typed.1
-    omega
-  obtain ⟨slot, param⟩ : ∃ slot, call.cb.params[i + callOffset call.e]? = some slot :=
-    ⟨_, List.getElem?_eq_getElem within⟩
-  obtain ⟨v, held⟩ : ∃ v, call.hs[i + callOffset call.e]? = some v :=
-    ⟨_, List.getElem?_eq_getElem (by rw [call.length]; exact within)⟩
-  have value : (((call.hs.map fun h => (("" : String), h)).take call.cb.params.length).map
-      Prod.snd)[i + callOffset call.e]? = some v := by
-    rw [List.take_of_length_le (by rw [List.length_map, call.length]; exact Nat.le_refl _), List.map_map]
-    exact (congrArg (·[i + callOffset call.e]?) (List.map_id call.hs)).trans held
-  have checked := argsMatch_at call.check.rest (i := i) (t := slot.2.1) (v := v)
-    (by rw [List.getElem?_drop, Nat.add_comm (callOffset call.e) i, List.getElem?_map, param, Option.map_some]) actual
-    (by rw [List.getElem?_drop, Nat.add_comm (callOffset call.e) i, value])
-  have selected : SelectedArgument d.context (d.R.val d.m d.f) d.store d.f.act
-      (stateBeforeLast d.context d.input d.node.evs) p v := checked.1
-  rw [held, held_of_selection ref (sel.trans selected.formed) (Option.some.inj (keys.trans selected.keys.symm))]
+  obtain ⟨name, args, waits, next, ctl⟩ := call.control
+  exact hostPassed_reference (call.passed name args waits next ctl) actual ref sel keys
 
 /-- The order of the operands, from the references the paths form. -/
 theorem HostReferencesFormed.ordered {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
