@@ -146,7 +146,7 @@ theorem ends_snoc (on : goesOn e = true ∨ e = .deref) : Ends (p.extend [e]) :=
       cases on
     · rintro t rfl
       cases on
-  · exact ⟨fun _ _ eq => StepR.noConfusion eq, fun _ eq => StepR.noConfusion eq⟩
+  · exact ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
 
 theorem ends_root {r : SRoot} : Ends (⟨r, []⟩ : RPlace Ty) := fun _ last => by cases last
 
