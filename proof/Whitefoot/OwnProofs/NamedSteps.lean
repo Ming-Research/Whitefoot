@@ -301,9 +301,7 @@ theorem emit (y y' : StrandId) (es es' : List EvKind) : Reading g f (m.emit y es
       h.hostDone, h.ends⟩
 
 theorem setObj (o : ObjId) (v : Obj) : Reading g f (m.setObj o v) (n.setObj o v) :=
-  ⟨h.store, h.live,
-    congrArg (fun l : List (ObjId × Obj) => l.map fun (i, x) => if i == o then (i, v) else (i, x)) h.objects,
-    h.strands, h.walks,
+  ⟨h.store, h.live, by simp only [Machine.setObj, h.objects], h.strands, h.walks,
     h.origins, h.members, h.ended, h.endedByHost, h.shared, h.hostDone, h.ends⟩
 
 theorem setCounts (o : StrandId) (c : Counts) : Reading g f (m.setCounts o c) (n.setCounts o c) :=
@@ -759,12 +757,18 @@ theorem Reading.call (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {
   cases ok
   exact ⟨_, rfl, (((h.bind R fix args).emit st.id (f st).id _ _).setCounts a.origin _).setFrames F stack⟩
 
-private theorem results_renamed : ∀ (ps : List Place) (vs : List Owned),
-    (ps.map (Place.renamed g)).zip (vs.map Held.owned) =
-      (ps.zip (vs.map Held.owned)).map fun x => (x.1.renamed g, x.2.renamed g)
+private theorem zip_renamed : ∀ (ps : List Place) (vs : List Held),
+    (ps.map (Place.renamed g)).zip (vs.map (Held.renamed g)) =
+      (ps.zip vs).map fun x => (x.1.renamed g, x.2.renamed g)
   | [], _ => rfl
   | _ :: _, [] => rfl
-  | p :: ps, v :: vs => congrArg ((p.renamed g, Held.owned v) :: ·) (results_renamed ps vs)
+  | p :: ps, v :: vs => congrArg ((p.renamed g, v.renamed g) :: ·) (zip_renamed ps vs)
+
+private theorem results_renamed (ps : List Place) (vs : List Owned) :
+    (ps.map (Place.renamed g)).zip (vs.map Held.owned) =
+      (ps.zip (vs.map Held.owned)).map fun x => (x.1.renamed g, x.2.renamed g) := by
+  rw [← zip_renamed, List.map_map]
+  rfl
 
 /-- A return to the frame below, whose bindings are written under their own
 names. -/
@@ -854,12 +858,192 @@ theorem Reading.shares (h : Reading g f m n) (R : Names g) (F : StrandMap g k f)
   simp only [e₁]
   exact ⟨_, rfl, h₁.setFrames F stack⟩
 
+/-- The step leaves the strand with the frames and the debts given in both
+readings. -/
+theorem Reading.setOwing (h : Reading g f m n) (F : StrandMap g k f) {fs : List (Frame P)} {fs' : List (Frame Q)}
+    {ps ps' : List Pending} (stack : k fs = fs') (owed : ps.map (Pending.renamed g) = ps') :
+    Reading g f (m.setStrand { st with frames := fs, pending := ps })
+      (n.setStrand { f st with frames := fs', pending := ps' }) := by
+  have same := h.setStrand F { st with frames := fs, pending := ps }
+  have read : f { st with frames := fs, pending := ps } = { f st with frames := fs', pending := ps' } :=
+    (F.pending { st with frames := fs } ps).trans (by rw [F.frames st fs, stack, owed])
+  rw [read] at same
+  exact same
+
+/-- The releases a step adds, each at the place the strand reaches. -/
+private theorem releases_renamed (F : StrandMap g k f) (straight : st.redirect = [])
+    (rel : List (Place × (Owned → List ObjId))) :
+    ((rel.map fun x => (st.reached x.1, x.2)).map fun x => Pending.release x.1 x.2).map (Pending.renamed g) =
+      ((rel.map fun x => (x.1.renamed g, x.2)).map fun x => ((f st).reached x.1, x.2)).map
+        fun x => Pending.release x.1 x.2 := by
+  rw [List.map_map, List.map_map, List.map_map, List.map_map]
+  refine List.map_congr_left fun x _ => ?_
+  show Pending.release ((st.reached x.1).renamed g) x.2 = Pending.release ((f st).reached (x.1.renamed g)) x.2
+  rw [F.reached straight]
+
+private theorem releases_admitted (R : Names g) (F : StrandMap g k f) (straight : st.redirect = [])
+    (rel : List (Place × (Owned → List ObjId))) :
+    (((rel.map fun x => (x.1.renamed g, x.2)).map fun x => ((f st).reached x.1, x.2)).all fun x =>
+        ({ kind := .consume, place := x.1 } : Access).admitted (f st).writes) =
+      (rel.map fun x => (st.reached x.1, x.2)).all fun x =>
+        ({ kind := .consume, place := x.1 } : Access).admitted st.writes := by
+  rw [List.all_map, List.all_map, List.all_map]
+  refine congrArg (List.all rel) (funext fun x => ?_)
+  show ({ kind := .consume, place := (f st).reached (x.1.renamed g) } : Access).admitted (f st).writes =
+    ({ kind := .consume, place := st.reached x.1 } : Access).admitted st.writes
+  rw [F.reached straight, F.writes]
+  exact R.map.admitted { kind := .consume, place := st.reached x.1 } st.writes
+
+/-- A transfer to a new activation in place of the running one. -/
+theorem Reading.tail (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {entry : P} {entry' : Q}
+    {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))} (straight : st.redirect = [])
+    (origin : b.origin = a.origin) (act : b.act = a.act) (children : b.children.isEmpty = a.children.isEmpty)
+    (fix : Fixed g (a.origin, (m.counts a.origin).acts))
+    (stack : k (
+        { point := entry, act := (a.origin, (m.counts a.origin).acts), dests := a.dests, origin := a.origin } :: as) =
+      { point := entry', act := (a.origin, (m.counts a.origin).acts), dests := b.dests, origin := a.origin } :: bs)
+    (ok : applyControl env m st a as (.tail entry args rel) xs es = .next m' es') :
+    ∃ n', applyControl env' n (f st) b bs (.tail entry' (args.map fun x => (x.1, x.2.renamed g))
+        (rel.map fun x => (x.1.renamed g, x.2))) xs' es = .next n' es' ∧ Reading g f m' n' := by
+  have owed : (st.pending ++ ((rel.map fun x => (st.reached x.1, x.2)).map fun x => Pending.release x.1 x.2) ++
+        [Pending.drop a.act]).map (Pending.renamed g) =
+      (f st).pending ++ (((rel.map fun x => (x.1.renamed g, x.2)).map fun x => ((f st).reached x.1, x.2)).map
+        fun x => Pending.release x.1 x.2) ++ [Pending.drop a.act] := by
+    rw [List.map_append, List.map_append, releases_renamed F straight, F.pending_eq]
+    rfl
+  have admitted := congrArg (!·) (releases_admitted R F straight rel)
+  simp only [applyControl] at ok ⊢
+  rw [children, origin, act, h.counts]
+  split at ok
+  · cases ok
+  rename_i joined
+  split at ok
+  · cases ok
+  rename_i admits
+  cases ok
+  exact ⟨_, (ite_eq_right joined).trans (ite_eq_right fun no => admits (admitted.symm.trans no)),
+    (((h.bind R fix args).emit st.id (f st).id _ _).setCounts a.origin _).setOwing F stack owed⟩
+
+/-- The end of a block's bindings, with the releases it leaves. -/
+theorem Reading.scopeExit (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {ends : List String}
+    {rel : List (Place × (Owned → List ObjId))} {next : P} {next' : Q} (straight : st.redirect = [])
+    (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs)
+    (ok : applyControl env m st a as (.scopeExit ends rel next) xs es = .next m' es') :
+    ∃ n', applyControl env' n (f st) b bs (.scopeExit ends (rel.map fun x => (x.1.renamed g, x.2)) next') xs' es =
+      .next n' es' ∧ Reading g f m' n' := by
+  have owed : (st.pending ++ ((rel.map fun x => (st.reached x.1, x.2)).map fun x =>
+        Pending.release x.1 x.2)).map (Pending.renamed g) =
+      (f st).pending ++ (((rel.map fun x => (x.1.renamed g, x.2)).map fun x => ((f st).reached x.1, x.2)).map
+        fun x => Pending.release x.1 x.2) := by
+    rw [List.map_append, releases_renamed F straight, F.pending_eq]
+  have admitted := releases_admitted R F straight rel
+  simp only [applyControl] at ok ⊢
+  split at ok
+  · rename_i admits
+    cases ok
+    refine ⟨_, ite_eq_left (admitted.trans admits), Reading.setOwing ?_ F stack owed⟩
+    cases ends with
+    | nil => exact h
+    | cons x xs => exact h.emit st.id (f st).id _ _
+  · cases ok
+
+private theorem closing_renamed (v : Option Held) :
+    (match v.map (Held.renamed g) with
+      | some (.owned (.handle h)) => [Effect.shared, Effect.handleEnd h]
+      | _ => []) =
+    match v with
+      | some (.owned (.handle h)) => [Effect.shared, Effect.handleEnd h]
+      | _ => [] := by
+  cases v with
+  | none => rfl
+  | some v => cases v <;> rfl
+
+theorem Reading.closes (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {handle dest : Place}
+    {next : P} {next' : Q} (straight : st.redirect = [])
+    (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs)
+    (ok : applyControl env m st a as (.close handle dest next) xs es = .next m' es') :
+    ∃ n', applyControl env' n (f st) b bs (.close (handle.renamed g) (dest.renamed g) next') xs' es =
+      .next n' es' ∧ Reading g f m' n' := by
+  simp only [applyControl] at ok ⊢
+  split at ok <;> try contradiction
+  rename_i m₁ ps first
+  cases ok
+  obtain ⟨n₁, e₁, h₁⟩ := h.close (y' := (f st).id) R first
+  have owed : (ps ++ st.pending).map (Pending.renamed g) = ps.map (Pending.renamed g) ++ (f st).pending := by
+    rw [List.map_append, F.pending_eq]
+  rw [F.writes, F.reached straight, F.reached straight]
+  simp only [e₁]
+  refine ⟨_, ?_, h₁.setOwing F stack owed⟩
+  have held : n.store.get? ((st.reached handle).renamed g) = (m.store.get? (st.reached handle)).map (Held.renamed g) :=
+    (h.names R).get (st.reached handle)
+  rw [held]
+  exact congrArg (fun z => StrandStep.next _ (es ++ z)) (closing_renamed (m.store.get? (st.reached handle)))
+
+/-- A host call that completes at once. What the host gives is the same in
+both, in the names of each. -/
+theorem Reading.hosts (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {fn : HostFn}
+    {args : List Owned} {dest : Place} {writes : List Place} {next : P} {next' : Q}
+    (straight : st.redirect = []) (origin : b.origin = a.origin)
+    (outcome : ∀ o c, env'.inputs.hostOutcome o c = (env.inputs.hostOutcome o c).renamed g)
+    (written : ∀ o c, env'.inputs.hostWrites o c = (env.inputs.hostWrites o c).map (Held.renamed g))
+    (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs)
+    (ok : applyControl env m st a as (.host fn args false dest writes next) xs es = .next m' es') :
+    ∃ n', applyControl env' n (f st) b bs
+        (.host fn args false (dest.renamed g) (writes.map (Place.renamed g)) next') xs' es = .next n' es' ∧
+      Reading g f m' n' := by
+  have places : (writes.map (Place.renamed g)).map (f st).reached = (writes.map st.reached).map (Place.renamed g) := by
+    rw [List.map_map, List.map_map]
+    exact List.map_congr_left fun p _ => F.reached straight p
+  obtain ⟨point, act, sent, children, o⟩ := b
+  change o = a.origin at origin
+  subst origin
+  simp only [applyControl, Bool.false_eq_true, ↓reduceIte] at ok ⊢
+  rw [h.counts, places, written, zip_renamed, outcome, F.writes, F.reached straight]
+  split at ok <;> try contradiction
+  rename_i m₁ first
+  split at ok <;> try contradiction
+  rename_i m₂ second
+  cases ok
+  obtain ⟨n₁, e₁, h₁⟩ := Reading.writes (y' := (f st).id) R
+    ((h.setCounts a.origin { m.counts a.origin with hostCalls := (m.counts a.origin).hostCalls + 1 }).emit st.id
+      (f st).id _ [.hostNow fn args (m.counts a.origin).hostCalls
+        ((env.inputs.hostOutcome a.origin (m.counts a.origin).hostCalls).renamed g)
+        ((((writes.map st.reached).zip (env.inputs.hostWrites a.origin (m.counts a.origin).hostCalls)).map
+          fun x => (x.1.renamed g, x.2.renamed g)).map Prod.snd) xs']) first
+  obtain ⟨n₂, e₂, h₂⟩ := h₁.write (y' := (f st).id) R second
+  simp only [e₁, e₂]
+  exact ⟨_, rfl, h₂.setFrames F stack⟩
+
+theorem Reading.inputs (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {dest : Place}
+    {next : P} {next' : Q} (straight : st.redirect = []) (origin : b.origin = a.origin)
+    (given : ∀ o c, env'.inputs.inputValue o c = (env.inputs.inputValue o c).renamed g)
+    (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs)
+    (ok : applyControl env m st a as (.input dest next) xs es = .next m' es') :
+    ∃ n', applyControl env' n (f st) b bs (.input (dest.renamed g) next') xs' es = .next n' es' ∧
+      Reading g f m' n' := by
+  obtain ⟨point, act, sent, children, o⟩ := b
+  change o = a.origin at origin
+  subst origin
+  simp only [applyControl] at ok ⊢
+  rw [h.counts, given, F.writes, F.reached straight]
+  split at ok <;> try contradiction
+  rename_i m₁ first
+  cases ok
+  obtain ⟨n₁, e₁, h₁⟩ := h.write (y' := (f st).id) R first
+  simp only [e₁]
+  exact ⟨_, rfl, (h₁.setCounts a.origin _).setFrames F stack⟩
+
 end Controls
 
 #print axioms Reading.call
 #print axioms Reading.ret
 #print axioms Reading.creates
 #print axioms Reading.shares
+#print axioms Reading.tail
+#print axioms Reading.scopeExit
+#print axioms Reading.closes
+#print axioms Reading.hosts
+#print axioms Reading.inputs
 
 end NamedSteps
 end Kernel
