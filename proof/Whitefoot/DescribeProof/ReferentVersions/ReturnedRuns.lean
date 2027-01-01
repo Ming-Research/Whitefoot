@@ -189,10 +189,7 @@ theorem RowStart.stores_with_reads {α : Type} {body : Body α} {act : ActId}
     ReturnStoreFacts body.row alive st info v a b last := by
   have kept : MeasuresKeptAtReturn body.row st info v a last := by
     intro r d z keys formal cap e mem write param measured _ isolated
-    have tracked : Tracked body.row alive r d := tracked_row mem write param fun range => by
-      obtain ⟨_, _, _, root, _⟩ := before r d formal
-      rw [← captured_mode laws cover formal root (parameter_root (call_rooted formed) formal root) cap] at range
-      cases range
+    have tracked : Tracked body.row alive r d := tracked_row mem write param
     rcases facts r d _ formal tracked cap with ⟨_, empty⟩ | occupied
     · obtain ⟨old, ty, _, root, type, _, _⟩ := before.current laws cover formal
       intro p listed

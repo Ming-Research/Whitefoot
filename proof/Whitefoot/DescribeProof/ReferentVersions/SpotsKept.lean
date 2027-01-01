@@ -224,7 +224,7 @@ theorem spots_entry (h : DescribePremises w permits src env start received) (row
   obtain ⟨T, _, given⟩ := led.1
   have each : ∀ x tx, Spots R src g body id a.entry x tx →
       PlaceLed (R.setting src) T a.store x tx ∧ ∃ w, ownedAt a.store x = some w ∧ (R.setting src).typed w tx = true := by
-    rintro x tx ⟨r, d, ty, c, known, ⟨sig', x0, xty, other, param, referent, found⟩, saved, ⟨e, he, cat, named, _⟩, mem⟩
+    rintro x tx ⟨r, d, ty, c, known, ⟨sig', x0, xty, other, param, referent, found⟩, saved, ⟨e, he, cat, named⟩, mem⟩
     obtain rfl := Option.some.inj (atSig.symm.trans other)
     obtain rfl := Option.some.inj (known.symm.trans found)
     obtain ⟨q, held, place, there, _, _, refers⟩ := arrival.2.2.2.1 x0 xty true param

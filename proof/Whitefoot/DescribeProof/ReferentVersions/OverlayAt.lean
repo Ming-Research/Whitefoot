@@ -96,7 +96,7 @@ theorem HeaderCuts.of_declared (laws : StateLaws σ) (wf : entering.WellFormed =
     rw [projected]
     exact .inr fun p change => (change.elim (fun h => names _ h.1) fun h => rooms _ h.1).elim
   have mode := Bool.eq_false_iff.mpr projected
-  have tracked : Tracked row alive r d := tracked_row mem write param fun range => absurd range projected
+  have tracked : Tracked row alive r d := tracked_row mem write param
   obtain ⟨base, keys, rfl⟩ : ∃ base keys, c = .ref base keys := by
     have single := Writes.capture_mode held
     rw [mode] at single

@@ -25,15 +25,15 @@ variable {σ : StateSetting} {st T : State σ} {a b : ArrivalAt σ} {v u : SValu
 /-- The parameters whose referent keeps a content for as long as the activation
 runs: those the row writes, which no other write can end, and those of `alive`,
 which a later use finds valid. A parameter the row does not name can end by a
-write through another one, and a loop's header may then take its version from a
-store that holds nothing at its place, or something of another type. The same is
-so of a range whose length alone the row names: that entry is at no element. -/
+write through another one, and the store then holds nothing at its place, or
+something of another type. Its version keeps the entry contents
+(`EntryContent`). -/
 def Tracked (row : List RowEntry) (alive : String → Prop) (r : String) (d : FormalReads) : Prop :=
-  alive r ∨ ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ (d.mode.isSome = true → e.path.steps = [])
+  alive r ∨ ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter
 
-theorem tracked_row {e : RowEntry} (mem : e ∈ row) (cat : e.cat = .writes) (param : e.path.param = d.parameter)
-    (elements : d.mode.isSome = true → e.path.steps = []) : Tracked row alive root d :=
-  .inr ⟨e, mem, cat, param, elements⟩
+theorem tracked_row {e : RowEntry} (mem : e ∈ row) (cat : e.cat = .writes) (param : e.path.param = d.parameter) :
+    Tracked row alive root d :=
+  .inr ⟨e, mem, cat, param⟩
 
 /-- The row names a write of the parameter, of its elements or of a length alone. -/
 def WrittenByRow (row : List RowEntry) (d : FormalReads) : Prop :=
@@ -41,8 +41,7 @@ def WrittenByRow (row : List RowEntry) (d : FormalReads) : Prop :=
 
 /-- The type of the complete version and the comparisons needed when a
 later update uses the contents of a window. All is said of the parameters that are
-`Tracked`: a version of any other can hold nothing, or a value of another type. A range
-is a list of slots whatever became of them, so its version always has a content. -/
+`Tracked`. `EntryContent` says of the others what they had at the entry. -/
 structure ValueAt (σ : StateSetting) (row : List RowEntry) (alive : String → Prop) (s : Store) (r : String)
     (d : FormalReads) (ty : σ.Ty) (h : Held) (x : Option Owned) : Prop where
   base : Tracked row alive r d → ReadBase σ ty x d.mode.isSome
@@ -62,19 +61,13 @@ theorem ValueAt.there {s : Store} (value : ValueAt σ row alive s root d ty h x)
 /-- A write of a row is under a parameter followed, or under a range. -/
 theorem tracked_or_range {e : RowEntry} (mem : e ∈ row) (cat : e.cat = .writes)
     (param : e.path.param = d.parameter) : d.mode.isSome = true ∨ Tracked row alive root d :=
-  Classical.or_iff_not_imp_left.mpr fun plain => tracked_row mem cat param fun mode => absurd mode plain
+  .inr (tracked_row mem cat param)
 
 /-- Of a parameter that is not followed only the slots of a range are asked. -/
 theorem ValueAt.untracked {s : Store} {r : String} (no : ¬ Tracked row alive r d)
-    (range : d.mode.isSome = true → ∃ b es ks, h = .range b es ks) (counted : d.mode.isSome = true → x.isSome = true) :
-    ValueAt σ row alive s r d ty h x := by
-  have none_ : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → ∀ q z, ¬ CutPath e h q z := by
-    intro e mem cat param q z path
-    refine no (tracked_row mem cat param fun mode => ?_)
-    obtain ⟨_, _, _, rfl⟩ := range mode
-    exact path.1
-  exact ⟨fun t => absurd t no, fun t => absurd t no, counted, fun t => absurd t no, fun e mem cat param =>
-    ⟨fun q z path => absurd path (none_ e mem cat param q z), fun q z path => absurd path (none_ e mem cat param q z)⟩⟩
+    (counted : d.mode.isSome = true → x.isSome = true) : ValueAt σ row alive s r d ty h x :=
+  ⟨fun t => absurd t no, fun t => absurd t no, counted, fun t => absurd t no,
+    fun _ mem cat param => absurd (tracked_row mem cat param) no⟩
 
 /-- Fewer parameters that last ask for less. -/
 theorem AtFormals.fewer {more : String → Prop} {s : Store} (all : AtFormals st v (ValueAt σ row more s))

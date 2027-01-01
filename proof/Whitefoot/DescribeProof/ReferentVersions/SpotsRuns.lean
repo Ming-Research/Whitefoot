@@ -49,12 +49,12 @@ theorem return_spots (h : DescribePremises w permits src env start received) (co
     (led : ∀ arg t rty x y tp, WaysKept.WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t x →
       (R.setting src).referent t = some rty → (y, tp) ∈ arg.typedPlaces rty → y.covers x = true →
       (∀ z tz, A z tz → x.overlaps z = false) ∨
-      ∃ u tu, A u tu ∧ LedFrom (R.setting src) a1.store u tu y tp ∧ ∀ z tz, A z tz → x.covers z = true → z = u) :
+      ∃ u tu, A u tu ∧ LedFrom (R.setting src) a1.store u tu y tp ∧ OnlyAt (R.setting src) a2.store A u tu x) :
     ∀ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
       (∀ z tz, A z tz → x.2.overlaps z = false) ∨
       ∃ (y : Place) (tp : (R.setting src).Ty) (u : Place) (tu : (R.setting src).Ty), y.covers x.2 = true ∧ A u tu ∧
         LedFrom (R.setting src) a1.store u tu y tp ∧
-        (∀ z tz, A z tz → x.2.covers z = true → z = u) ∧ (ownedAt a1.store y).isSome = true ∧
+        OnlyAt (R.setting src) a2.store A u tu x.2 ∧ (ownedAt a1.store y).isSome = true ∧
         ∃ w, ownedAt a2.store y = some w ∧ (R.setting src).typed w tp = true := by
   have know := runsKnown covered acceptedCodeFormed h.static
   rintro ⟨label, x⟩ hx
@@ -93,7 +93,7 @@ theorem return_spots (h : DescribePremises w permits src env start received) (co
       fun k l sub => direct k l (sub.trans under)
     obtain ⟨y, tp, U, c, d, over, at_⟩ := WaysKept.argument_place h know free ex' direct' row ends actual kept into state
       admits covers places (A := fun y tp => ∃ u tu, A u tu ∧ LedFrom (R.setting src) a1.store u tu y tp ∧
-        ∀ z tz, A z tz → x.covers z = true → z = u) hx
+        OnlyAt (R.setting src) a2.store A u tu x) hx
       (fun arg t rty refers writes p tp listed over => led' arg t rty p tp writes refers listed over)
     obtain ⟨u, tu, hu, way, only⟩ := at_.inA
     exact ⟨y, tp, u, tu, over, hu, way, only, by rw [at_.before]; rfl, d, at_.after, at_.after_typed h⟩
@@ -131,12 +131,13 @@ theorem called_spots (h : DescribePremises w permits src env start received) (co
   have S := initial.acts h.laws valid (known_along h hg first name).2 taken ⟨v, given⟩
   have parented := parented_acts h.laws (Extend.wellFormed_iff.1 (know.states _ _ state)) valid
     (states_parented h.accepts h.reads h.laws state)
+  obtain ⟨_, places⟩ := h.places
   have each := return_spots h covered free so.execution (ClauseReads.direct_before (h.lands free so.execution) covered so)
     (callEnded_later within ended) into state taken given cover old.2
-    fun arg t rty x y tp writes refers named over => call_led S h.laws parented call
+    fun arg t rty x y tp writes refers named over => call_led S h.laws places.apart parented call
       (row.selected h hg first name) cover returned
       (fun _ _ formal => transfer_versions h.accepts h.reads h.laws first formal)
-      (referent_of h hg first name S) writes refers named over
+      (referent_of h hg first name S) old.1 writes refers named over
   unfold SpotsTyped
   rw [returned.1.1]
   exact spots_returned h.laws returned old.1 old.2 each
@@ -252,8 +253,7 @@ theorem SpotsTyped.there {b : ArrivalAt (R.setting src)} (spots : SpotsTyped R s
       ReferentOf R src g r ty)
     (formal : st.formal? r = some d) (type : st.tyOf (entryVerName r) = some ty)
     (content : contentIn (evalAll (R.setting src) v st) d.capture = some c)
-    (written : ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
-      (d.mode.isSome = true → e.path.steps = [])) : ReferentThere (R.setting src) b.store ty c := by
+    (written : ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter) : ReferentThere (R.setting src) b.store ty c := by
   obtain ⟨ver, root⟩ := Option.isSome_iff_exists.mp (versions r d formal)
   have saved := (S.saved r d (S.formal formal)).trans (captured laws cover formal root (params r d formal) content)
   obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, ver) (StateProof.mem_of_lookup _ root)
@@ -263,14 +263,11 @@ theorem SpotsTyped.there {b : ArrivalAt (R.setting src)} (spots : SpotsTyped R s
   obtain ⟨c', ty', F⟩ := Iterations.formalParts_of laws agree
   obtain rfl := Option.some.inj (content.symm.trans F.capture)
   obtain rfl := Option.some.inj (type.symm.trans F.entryTy)
-  have mode := StateProof.Writes.capture_mode F.held
-  obtain ⟨e, he, cat, param, bare⟩ := written
   have each : ∀ x tx, (x, tx) ∈ c.typedPlaces ty →
       ∃ w, ownedAt b.store x = some w ∧ typedHeld (R.setting src) (.owned w) tx = true := by
     intro x tx mem
     obtain ⟨w, now, ok⟩ := spots.2 x tx ⟨r, d, ty, c, S.formal formal, types r d ver ty formal root F.verTy,
-      (by rw [entry]; exact saved),
-      ⟨e, he, cat, param, fun range => bare (by rw [← mode]; exact range)⟩, mem⟩
+      (by rw [entry]; exact saved), written, mem⟩
     exact ⟨w, now, Bool.and_eq_true_iff.mpr ⟨inTypeRange_of_typed laws ok, ok⟩⟩
   have held := F.held
   cases c with

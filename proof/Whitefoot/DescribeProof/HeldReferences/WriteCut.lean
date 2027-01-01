@@ -316,7 +316,7 @@ theorem capture_from_whole_write {σ : StateSetting} {row : List RowEntry} {aliv
     {e : RowEntry} (mem : e ∈ row) (cat : e.cat = .writes) (param : e.path.param = d.parameter)
     (whole : e.path.steps = []) : ReferentThere σ now ty c := by
   have tracked : ReferentVersions.Tracked row alive root d :=
-    ReferentVersions.tracked_row mem cat param fun _ => whole
+    ReferentVersions.tracked_row mem cat param
   have base := value.base tracked
   have agrees := value.agrees e mem cat param
   cases c with

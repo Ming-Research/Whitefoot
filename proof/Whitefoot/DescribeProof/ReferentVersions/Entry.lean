@@ -126,18 +126,6 @@ theorem captured {r ver : String} {d : FormalReads} {h : Held} (laws : StateLaws
   have same := Iterations.entry_held cover mem plain (Iterations.has_of_content parts.parameter)
   exact same.symm.trans (parts.parameter.trans (parts.capture.symm.trans cap))
 
-/-- What a parameter's binding was given is a run exactly where the state reads one. -/
-theorem captured_mode {r ver : String} {d : FormalReads} {h : Held} (laws : StateLaws σ)
-    (cover : CoversUnder σ st a v) (formal : st.formal? r = some d) (root : st.rootVer r = some ver)
-    (param : ParameterRoot st d) (cap : a.capture d = some h) : Writes.isRange h = d.mode.isSome := by
-  obtain ⟨_, _, agreement⟩ := cover.2.2.2.1 (r, ver) (mem_of_lookup _ root)
-  dsimp only at agreement
-  unfold RootAgreement at agreement
-  rw [formal] at agreement
-  obtain ⟨c, _, parts⟩ := Iterations.formalParts_of laws agreement
-  cases Option.some.inj ((captured laws cover formal root param parts.capture).symm.trans cap)
-  exact Writes.capture_mode parts.held
-
 theorem capture_content {s : Store} {h : Held} {ty : σ.Ty} {mode : Option RangeMode} {p : Place}
     (hc : captureTyped σ ty mode s p h = true) :
     ∃ V, captureContents s h = some V ∧ ReadBase σ ty (some V) mode.isSome := by

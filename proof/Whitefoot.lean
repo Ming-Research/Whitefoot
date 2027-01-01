@@ -3075,6 +3075,9 @@ public import Whitefoot.DescribeProof.ReferentVersions.SpotsReturned
 public import Whitefoot.DescribeProof.ReferentVersions.SpotsRuns
 public import Whitefoot.DescribeProof.ReferentVersions.ArgumentFields
 public import Whitefoot.DescribeProof.ReferentVersions.RunCases
+public import Whitefoot.DescribeProof.ReferentVersions.Unwritten
+public import Whitefoot.DescribeProof.ReferentVersions.WrittenRows
+public import Whitefoot.DescribeProof.ReferentVersions.UnwrittenRuns
 public import Whitefoot.DescribeProof.ReferentVersions.Validity
 public import Whitefoot.DescribeProof.ReferentVersions.Uses
 public import Whitefoot.DescribeProof.ReferentVersions.UseSources

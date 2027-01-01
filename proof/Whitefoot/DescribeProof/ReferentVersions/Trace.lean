@@ -10,9 +10,10 @@ Use the trace refinement of the run to retain the source of entry
 arguments and the actual call that supplied each return. The extra
 steps of the execution do not change the symbolic state.
 
-A version of a parameter that ended can hold nothing or a value of another type, and
-one that is assigned another reference can be valid after that. So the values are
-followed for the parameters that last (`Lasting`): valid, and never assigned. Those valid at an arrival were valid at each
+The store can hold nothing, or a value of another type, where a parameter that ended
+led, and one that is assigned another reference can be valid after that. So agreement
+with the store is followed for the parameters that last (`Lasting`): valid, and never
+assigned. `UnwrittenRuns` follows the entry contents of those the row does not write. Those valid at an arrival were valid at each
 arrival before it (`Back`). A loop's header compares with the arrival that
 entered it, which the run passed (`TracedOver`).
 -/

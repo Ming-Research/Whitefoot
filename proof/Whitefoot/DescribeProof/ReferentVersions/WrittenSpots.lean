@@ -15,7 +15,8 @@ the row reads. So this goes by the store: steps of types lead from each such
 place to each one below it (`Aligned`), and a write leaves the part of the row
 it is at with a value of its type, as the state after it says of the store. A
 place above that part is then typed again, and one strictly below it belongs to
-no other written parameter.
+no other written parameter. The part itself may be an element of another's range,
+where the row names only that range's length.
 -/
 
 @[expose] public section
@@ -147,12 +148,13 @@ theorem range_put {es : List Place} (apart : placesApart es = true) {i : Nat} {q
 
 /-- The places the references passed for the parameters a row writes select, as the
 activation was given them, each with the type of what it holds. `T` gives the type of
-what each parameter refers to. An entry of a range's length is at none of its elements. -/
+what each parameter refers to. The elements of a range are among them also where the row
+names only its length. -/
 def WrittenSpot (σ : StateSetting) (row : List RowEntry) (known : List (String × FormalReads)) (entry : Store)
     (act : ActId) (T : String → σ.Ty → Prop) (x : Place) (tx : σ.Ty) : Prop :=
   ∃ r d ty c, known.lookup r = some d ∧ T r ty ∧
     entry.root? (.binding act (entryName d.parameter)) = some c ∧
-    (∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ (isRange c = true → e.path.steps = [])) ∧
+    (∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter) ∧
     (x, tx) ∈ c.typedPlaces ty
 
 theorem typed_held {c : Held} {ty tx : σ.Ty} {x : Place} (mem : (x, tx) ∈ c.typedPlaces ty) : x ∈ heldPlaces c := by
@@ -171,36 +173,32 @@ theorem range_spot {b : RunBase} {es ks : List Place} {ty el : σ.Ty} {x : Place
     (mem : x ∈ es) : (x, el) ∈ (Held.range b es ks).typedPlaces ty :=
   List.mem_flatMap.2 ⟨el, by rw [elem]; exact List.mem_cons_self, List.mem_map.2 ⟨x, mem, rfl⟩⟩
 
-/-- An entry of a parameter selects a place at or below each one it was given. -/
-theorem entry_below {act : ActId} {e : RowEntry} {c : Held} {x : Place}
-    (saved : s.root? (.binding act (entryName e.path.param)) = some c)
-    (elements : isRange c = true → e.path.steps = []) (mem : x ∈ heldPlaces c) :
-    ∃ z, UnderEntry s act e z ∧ x.covers z = true := by
-  cases c with
-  | owned => cases mem
-  | ref q ks =>
-    cases List.mem_singleton.1 mem
-    refine ⟨x.below e.path.below, ⟨_, ?_, ov_covers_refl _⟩, ov_covers_below x _⟩
-    rw [saved, heldRowPlaces_ref]
-    exact List.mem_cons_self
-  | range b es ks =>
-    refine ⟨x, ⟨x, ?_, ov_covers_refl x⟩, ov_covers_refl x⟩
-    rw [saved, heldRowPlaces_range, elements rfl]
-    exact mem
+/-- An entry of a parameter that is no range selects a place at or below the one it was
+given. -/
+theorem entry_below {act : ActId} {e : RowEntry} {q : Place} {ks : List Place}
+    (saved : s.root? (.binding act (entryName e.path.param)) = some (.ref q ks)) :
+    ∃ z, UnderEntry s act e z ∧ q.covers z = true := by
+  refine ⟨q.below e.path.below, ⟨_, ?_, ov_covers_refl _⟩, ov_covers_below q _⟩
+  rw [saved, heldRowPlaces_ref]
+  exact List.mem_cons_self
 
-theorem under_elements {act : ActId} {e : RowEntry} {c : Held} {z : Place}
-    (saved : s.root? (.binding act (entryName e.path.param)) = some c) (under : UnderEntry s act e z) :
-    isRange c = true → e.path.steps = [] := by
-  intro range
-  cases c with
-  | owned => cases range
-  | ref => cases range
-  | range =>
-    obtain ⟨_, mem, _⟩ := under
-    rw [saved, heldRowPlaces_range] at mem
-    cases steps : e.path.steps with
-    | nil => rfl
-    | cons => simp [steps] at mem
+/-- What lies under an entry of a parameter lies at or below a place it was given. -/
+theorem under_held {act : ActId} {e : RowEntry} {h : Held} {x : Place}
+    (saved : s.root? (.binding act (entryName e.path.param)) = some h) (under : UnderEntry s act e x) :
+    ∃ q ∈ heldPlaces h, q.covers x = true := by
+  obtain ⟨E, mem, over⟩ := under
+  rw [saved] at mem
+  cases h with
+  | owned => simp at mem
+  | ref q ks =>
+    rw [heldRowPlaces_ref, List.mem_singleton] at mem
+    rw [mem] at over
+    exact ⟨q, List.mem_cons_self, ov_covers_trans (ov_covers_below q _) over⟩
+  | range b es ks =>
+    rw [heldRowPlaces_range] at mem
+    split at mem
+    · exact ⟨E, mem, over⟩
+    · cases mem
 
 section Edits
 
@@ -208,29 +206,39 @@ variable {α : Type} {st U : State σ} {a b : ArrivalAt σ} {v u : SValuation} {
   {body : Body α} {act : ActId} {T : String → σ.Ty → Prop} {wk : WriteKind} {root : String} {c : Option Held}
 
 /-- A written parameter's place below a place the row writes under one parameter is one
-that parameter was given. -/
+that parameter was given, or is that place itself, an element of another's range. -/
 theorem RowStart.owns (S : RowStart known body act st a) {d : FormalReads} {h : Held} {e : RowEntry} {E : Place}
     (formal : known.lookup root = some d) (saved : a.entry.root? (.binding act (entryName d.parameter)) = some h)
     (he : e ∈ body.row) (cat : e.cat = .writes) (param : e.path.param = d.parameter)
     (under : UnderEntry a.entry act e E) {x : Place} {tx : σ.Ty}
-    (spot : WrittenSpot σ body.row known a.entry act T x tx) (below : E.covers x = true) : x ∈ heldPlaces h := by
-  obtain ⟨r, d', _, h', found, _, saved', ⟨f, hf, _, param', elements⟩, mem⟩ := spot
+    (spot : WrittenSpot σ body.row known a.entry act T x tx) (below : E.covers x = true) :
+    x ∈ heldPlaces h ∨ E = x := by
+  obtain ⟨r, d', _, h', found, _, saved', ⟨f, hf, _, param'⟩, mem⟩ := spot
   by_cases eq : r = root
   · subst eq
     cases Option.some.inj (formal.symm.trans found)
     cases Option.some.inj (saved.symm.trans saved')
-    exact typed_held mem
-  obtain ⟨z, under', over⟩ := entry_below (by rw [param']; exact saved') elements (typed_held mem)
+    exact .inl (typed_held mem)
   have named : ∀ r d, known.lookup r = some d → r = referentName d.parameter := fun r d found =>
     S.separate.named r d (by rw [S.knows]; exact found)
   have ne : f.path.param ≠ e.path.param := by
     intro same
     refine eq ((named r d' found).trans (Eq.trans ?_ (named root d formal).symm))
     rw [← param', same, param]
-  have apart := S.apart e he cat f hf ne E z under under'
-  unfold Place.overlaps at apart
-  rw [ov_covers_trans below over, Bool.true_or] at apart
-  cases apart
+  have savedAt : a.entry.root? (.binding act (entryName f.path.param)) = some h' := by
+    rw [param']
+    exact saved'
+  have held := typed_held mem
+  cases h' with
+  | owned => cases held
+  | ref q ks =>
+    obtain ⟨z, under', over⟩ := entry_below savedAt
+    rw [List.mem_singleton.1 held] at below
+    have apart := S.apart e he cat f hf ne E z under under'
+    unfold Place.overlaps at apart
+    rw [ov_covers_trans below over, Bool.true_or] at apart
+    cases apart
+  | range base es ks => exact .inr (S.elements e he cat f hf ne E under base es ks savedAt x held below)
 
 /-- **A write of the activation keeps what its written parameters refer to.** -/
 theorem Edit.spots (edit : Edit st U a b u wk root p c) (laws : StateLaws σ) (S : RowStart known body act st a)
@@ -298,8 +306,9 @@ theorem Edit.spots (edit : Edit st U a b u wk root p c) (laws : StateLaws σ) (S
         savedAt cut inside terminal physical (ov_covers_refl E)
     have mine : ∀ x tx, (x, tx) ∈ h.typedPlaces ty' → WrittenSpot σ body.row known a.entry act T x tx :=
       fun x tx mem => ⟨root, d, ty', h, S.formal dest, types root d old ty' dest W.rootVer F.verTy, saved,
-        ⟨e, he, cat, param, under_elements savedAt under⟩, mem⟩
-    have only : ∀ x tx, WrittenSpot σ body.row known a.entry act T x tx → E.covers x = true → x ∈ heldPlaces h :=
+        ⟨e, he, cat, param⟩, mem⟩
+    have only : ∀ x tx, WrittenSpot σ body.row known a.entry act T x tx → E.covers x = true →
+        x ∈ heldPlaces h ∨ E = x :=
       fun _ _ spot below => S.owns (S.formal dest) saved he cat param under spot below
     -- What the state after the write says of that part of the store.
     have region : row.region (frozenIndex st a.entry (evalAll σ u st) d) ∈
@@ -362,8 +371,10 @@ theorem Edit.spots (edit : Edit st U a b u wk root p c) (laws : StateLaws σ) (S
         rw [← ownedAt_suffix] at typed
         exact typed
       · intro x tx hx below
-        cases List.mem_singleton.1 (only x tx hx below)
-        exact Kernel.covers_antisymm (covers_append z0 r) below
+        rcases only x tx hx below with held | eq
+        · cases List.mem_singleton.1 held
+          exact Kernel.covers_antisymm (covers_append z0 r) below
+        · exact eq.symm
     | range z0 es ks =>
       have distinct : placesApart es = true := by
         have held := F.held
@@ -397,7 +408,9 @@ theorem Edit.spots (edit : Edit st U a b u wk root p c) (laws : StateLaws σ) (S
         rw [projectRange_get, slot, Option.bind_some, ← ownedAt_suffix] at typed
         exact typed
       · intro x tx hx below
-        obtain ⟨j, at'⟩ := List.mem_iff_getElem?.1 (only x tx hx below)
+        rcases only x tx hx below with held | eq
+        case inr => exact eq.symm
+        obtain ⟨j, at'⟩ := List.mem_iff_getElem?.1 held
         by_cases same : j = n
         · subst same
           cases Option.some.inj (slot.symm.trans at')

@@ -294,14 +294,8 @@ theorem RowStart.returned_whole_parameter {new : String}
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr
       ⟨{ path := [] }, List.mem_append_right _ declared, rfl⟩))
   have reached := (S.rows laws selected cover (call_rooted formed)).2
-  obtain ⟨e, mem, write, param, cut⟩ := reached r d old ty _ formal root type cap _ declared
-  have elements : d.mode.isSome = true → e.path.steps = [] := by
-    intro range
-    rw [← captured_mode laws cover formal root (parameter_root (call_rooted formed) formal root) cap] at range
-    cases h with
-    | owned | ref => cases range
-    | range => exact cut.resolve_right fun ⟨_, _, eq⟩ => by cases eq
+  obtain ⟨e, mem, write, param, _⟩ := reached r d old ty _ formal root type cap _ declared
   exact S.returned_observed_parameter laws selected formed cover ret before formal cap root type next
-    changed (tracked_row mem write param elements) whole atEnd stored
+    changed (tracked_row mem write param) whole atEnd stored
 
 end Kernel.ReferentVersions

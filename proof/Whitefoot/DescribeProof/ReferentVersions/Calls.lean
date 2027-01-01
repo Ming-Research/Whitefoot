@@ -217,7 +217,7 @@ theorem ValueAt.called (laws : StateLaws σ)
     ValueAt σ row alive b.store root d ty h (ownedOf new) := by
   by_cases tracked : Tracked row alive root d
   case neg =>
-    refine .untracked tracked range fun mode => ?_
+    refine .untracked tracked fun mode => ?_
     rcases writes with ⟨_, rfl⟩ | ⟨empty, _⟩ | ⟨_, _, _, _, _, rfl, _, _⟩
     · exact before.counted mode
     · obtain ⟨_, _, _, rfl⟩ := range mode

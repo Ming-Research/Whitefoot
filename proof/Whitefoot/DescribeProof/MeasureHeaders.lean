@@ -28,7 +28,7 @@ theorem projected_cut_at {r : String} {d : FormalReads} {ty : σ.Ty} {b : RunBas
     (there : ReferentThere σ a.store ty (.range b es ks)) :
     TypedCut σ row d ty (.range b es ks) old a.store [i] ∧
     Reaches old [i] ∧ Reaches (projectRange a.store es) [i] := by
-  obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp (before.filled (tracked_row member writes param fun _ => whole) b es ks rfl i p slot old rfl)
+  obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp (before.filled (tracked_row member writes param) b es ks rfl i p slot old rfl)
   obtain ⟨y, hy⟩ := Option.isSome_iff_exists.mp
     (filled_there there b es ks rfl i p slot (projectRange a.store es) rfl)
   exact ⟨⟨⟨e, member, writes, param, p, whole, i, rfl, slot⟩, by simp [projected]⟩,

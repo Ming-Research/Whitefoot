@@ -19,7 +19,10 @@ open Kernel Kernel.ReferentVersions Kernel.DescribeProof Kernel.StateProof Kerne
 
 example : CallWritesUnderCuts := callWritesUnderCuts
 
+example : LoopsPassTheirEntry → WrittenReferentsThere → TargetVersionsHeld := targetVersionsHeld
+
 #print axioms callWritesUnderCuts
+#print axioms targetVersionsHeld
 #print axioms called_physical
 #print axioms called_spots
 #print axioms called_there

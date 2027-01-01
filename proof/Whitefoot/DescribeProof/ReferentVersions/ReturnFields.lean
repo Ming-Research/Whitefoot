@@ -218,7 +218,7 @@ theorem returned_field_cut {steps : List RowStep} {o : ObservationPath} {part : 
     (actual : captureContents b (.ref z keys) = some y)
     (shapes : ReturnShapes w y (ownedAt a z) e.path.below) :
     TypedCut σ row d ty (.ref z keys) w b e.path.below := by
-  have first := value.base (tracked_row member write param fun range => by simp [mode] at range)
+  have first := value.base (tracked_row member write param)
   rw [mode] at first
   obtain ⟨x, held, ok⟩ := there
   have eq := Option.some.inj (actual.symm.trans held)

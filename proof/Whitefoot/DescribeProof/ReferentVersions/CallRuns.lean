@@ -73,4 +73,12 @@ theorem callWritesUnderCuts : CallWritesUnderCuts := by
     (fun _ _ formal => transfer_versions h.accepts h.reads h.laws listed formal)
     (referent_of h hg listed name S) formal F.entryTy F.capture listed'
 
+/-- **What an act through a reference needs of the version below its target** holds at
+every cut, given the two facts of a run still open here: that a loop's back edge comes from
+a run through the loop's entry, and that a write finds what it replaces. -/
+theorem targetVersionsHeld (entries : LoopsPassTheirEntry) (written : WrittenReferentsThere) : TargetVersionsHeld :=
+  fun covered _ roots ways selects refs =>
+    targetVersionsThere covered roots ways selects refs entries loopHeadersUnderCuts callWritesUnderCuts endedStayEnded
+      written
+
 end Kernel.ReferentVersions

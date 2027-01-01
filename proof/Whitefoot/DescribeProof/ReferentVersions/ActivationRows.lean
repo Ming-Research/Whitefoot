@@ -210,7 +210,8 @@ end Function
 
 /-- What an activation holds of its parameters at an arrival: the copies
 chapter 9 compares are the captures the state reads, the state's roots are
-apart, and the places its row writes under different parameters are. -/
+apart, the places its row writes under different parameters are, and no write under one
+parameter lies strictly above an element another was given. -/
 structure RowStart {σ : StateSetting} {α : Type} (known : List (String × FormalReads)) (body : Body α) (act : ActId)
     (st : State σ) (a : ArrivalAt σ) : Prop where
   wf : Extend.WF st
@@ -220,6 +221,7 @@ structure RowStart {σ : StateSetting} {α : Type} (known : List (String × Form
     a.entry.root? (.binding act (entryName d.parameter)) = a.capture d
   separate : Separate st a
   apart : ParameterWritesApart a.entry body act
+  elements : ElementsKept a.entry body act
 
 section Start
 
@@ -237,7 +239,9 @@ theorem RowStart.moved (S : RowStart known body act st a) (entry : b.entry = a.e
     RowStart known body act st b := by
   refine ⟨S.wf, S.knows, S.entries, fun r d found => ?_, S.separate.along (.refl st) place, by
     rw [entry]
-    exact S.apart⟩
+    exact S.apart, by
+    rw [entry]
+    exact S.elements⟩
   unfold ArrivalAt.capture
   rw [entry, place]
   exact S.saved r d found
@@ -250,7 +254,9 @@ theorem RowStart.acts (S : RowStart known body act st a) (laws : StateLaws σ) {
   refine ⟨RootTypes.applyAll_wf laws S.wf formed, after, S.entries.kept (RootTypes.keeps_acts laws S.wf formed).nodes,
     fun r d found => ?_, (acts_apart laws taken S.wf.wellFormed formed some_).2 S.separate, by
       rw [entry]
-      exact S.apart⟩
+      exact S.apart, by
+      rw [entry]
+      exact S.elements⟩
   unfold ArrivalAt.capture
   rw [entry, place _ (unplaced_entries laws S.wf formed S.entries _ (StateProof.mem_of_lookup _ found))]
   exact S.saved r d found
@@ -262,7 +268,7 @@ theorem RowStart.called (S : RowStart known body act st a) (laws : StateLaws σ)
   have from_ := RootsMade.call_from laws S.wf.wellFormed formed
   have M := S.moved entry place
   exact ⟨grown.2, from_.known.trans S.knows, S.entries.kept grown.1.kept, M.saved, S.separate.along from_ place,
-    M.apart⟩
+    M.apart, M.elements⟩
 
 /-- The comparisons of a write and of a call made at this state. -/
 theorem RowStart.rows (S : RowStart known body act st a) (laws : StateLaws σ)
@@ -315,7 +321,7 @@ theorem traced_start (h : DescribePremises w permits src env start received) (co
   have know := runsKnown covered acceptedCodeFormed h.static
   obtain ⟨⟨m0, prior0, f, e, began⟩, _⟩ := traced_places know h.accepts so.execution trace within
   obtain ⟨point, own, reach, i, j, body, fn, b, n, o, K, _⟩ := began_row h covered free so began hg name
-  obtain ⟨_, apart, same⟩ := frame_rows h free reach began.ready K
+  obtain ⟨_, ⟨apart, elements⟩, same⟩ := frame_rows h free reach began.ready K
   have so0 : DescribedSoFar (R := R) src env start received m0 prior0 := by
     rcases List.suffix_cons_iff.1 began.sub with eq | sub
     · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
@@ -324,14 +330,14 @@ theorem traced_start (h : DescribePremises w permits src env start received) (co
   have outside := EntryRecords.reading_outside (h.lands free so0.execution)
     (EntryRows.noTransfer_before (h.lands free so0.execution) covered so0) so0.execution began.ready
   rw [began.read, began.act_, ← began.entry] at outside
-  rw [own, ← began.entry] at apart
+  rw [own, ← began.entry] at apart elements
   have node : w.nodeOf.node (entryOf g) = some (i, j) := by
     rw [← point]
     exact K.node
   refine ⟨body, ⟨i, j, fn, b, n, o, node, K.code, K.view, same⟩, fun st state => ?_⟩
   obtain ⟨wf, known⟩ := known_state h.accepts h.reads h.laws state hg name
   exact ⟨wf, known, entries_there h.accepts h.reads h.laws state g hg name,
-    traced_saved h covered know free so trace within hg name, traced_apart know trace outside st state, apart⟩
+    traced_saved h covered know free so trace within hg name, traced_apart know trace outside st state, apart, elements⟩
 
 theorem standing_start (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)

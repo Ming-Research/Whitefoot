@@ -332,7 +332,7 @@ example : ¬ Lasting track.known track.used (fun r => track.live Call.before r �
   cases valid
 
 example : Tracked Call.row (track.live later) "s" Call.plain :=
-  .inr ⟨⟨.writes, ⟨"p", []⟩⟩, by simp [Call.row], rfl, rfl, fun _ => rfl⟩
+  .inr ⟨⟨.writes, ⟨"p", []⟩⟩, by simp [Call.row], rfl, rfl⟩
 
 /-- The measured invariant and the visit it saved keep their valuations
 when the next edge stops following the formal. -/

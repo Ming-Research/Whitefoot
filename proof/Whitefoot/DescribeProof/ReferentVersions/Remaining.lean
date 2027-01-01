@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.ReferentVersions.RunCases
+public import Whitefoot.DescribeProof.ReferentVersions.UnwrittenRuns
 public import Whitefoot.DescribeProof.ReferentVersions.Uses
 
 /-!
@@ -15,6 +16,10 @@ has content at a cut. `ParameterUsesChecked` does say that a parameter used late
 is valid where the edge starts, by the machine's own test of its binding, and that
 the acts before the use spare it. What is proved from it is the validity at each
 cut between, with the parameter's version still the one it was entered with.
+
+What an act through a reference needs of the version below its target rests on no use
+(`targetVersionsThere`): a parameter the row writes is followed whatever its binding
+holds, and the version of any other keeps its entry contents.
 -/
 
 @[expose] public section
@@ -116,6 +121,26 @@ theorem referentVersionsHeld : EveryDescribed ReferentVersionsHeld :=
 
 theorem referentContentsHeld : EveryDescribed ReferentContentsHeld :=
   (versionsAndContents covered roots ways selects refs entries headers calls ended written).2
+
+/-- At every cut, the version of each parameter's referent a later act goes below
+through a reference has content of its type, and each slot walked through is there,
+whatever became of the parameter. -/
+theorem targetVersionsThere : EveryDescribed TargetVersionsThere := by
+  intro R w permits src env start received h free m prior so p st a inputs from_ acts pre post listed eq b out taken v
+    given cover
+  subst eq
+  have filled := written covered acceptedCodeFormed roots ways selects refs R w permits src env start received h free
+  obtain ⟨s, id, origin⟩ := origin_of_start from_
+  obtain ⟨g, hg, name, body, row⟩ := origin_row h covered free so origin
+  have cuts := run_cuts covered roots ways selects refs entries headers calls ended written h free so s id g hg body row
+  have each : ∀ r d, (st.applyAll pre).formal? r = some d → DescribeProof.SliceVersion (st.applyAll pre) v r d :=
+    fun _ _ formal => slice_version h covered free so filled row hg cuts origin name listed taken given cover formal
+  constructor
+  · intro act mem ref path place t target selected _ known
+    obtain ⟨d, formal⟩ := Option.isSome_iff_exists.mp known
+    exact (each _ d formal).content
+  · intro act mem ref path place t target selected _ i rest below more d formal mode b es ks cap j q slot ver x root value
+    exact (each _ d formal).filled ver root _ cap b es ks rfl j q slot x value
 
 variable (uses : ParameterUsesChecked)
 include uses

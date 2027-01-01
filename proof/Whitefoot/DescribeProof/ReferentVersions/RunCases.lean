@@ -136,6 +136,40 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {act : ActId}
   {p : SPt} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} {g : SourceFn}
 
+/-- What a call of the run gives of the places it wrote, for the parameters that
+last until it returns. -/
+theorem call_cuts (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+    {body : Body R.BodyTy} (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns)
+    (cuts : RunCuts R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior))
+    {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs) (within : ms <:+ m :: prior)
+    (name : p.fn = g.name) {q : SPt} {a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
+    (ended : R.CallEnded src s act ms p q a a1 args a2) {pre post : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p pre info post)
+    (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st pre a a1 inputs args)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (ret : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
+      ReturnArgs (R.setting src) (st.applyAll pre) info v params) {alive : String → Prop}
+    (lasts : Lasting (knownOf R src g) (UsedIn R src g.name) alive a2)
+    (before : ValuesUnder body.row alive (st.applyAll pre) a1 args) :
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
+      ReturnArgs (R.setting src) (st.applyAll pre) info v params ∧
+      ReturnCuts body.row alive (st.applyAll pre) info v a1 a2 := by
+  intro v given cover
+  obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
+  have whole : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
+    rw [List.append_nil]
+    exact edge
+  obtain ⟨_, row', begins⟩ := traced_start h covered free so trace within hg name
+  obtain rfl := row.unique row'
+  have S := (begins st state).acts h.laws formed (known_along h hg whole name).2 taken ⟨v, given⟩
+  obtain ⟨back, args_⟩ := ret v given cover
+  exact ⟨back, args_, S.returned h.laws (row.selected h hg whole name) call cover back (before v given cover)
+    (cuts.returned _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
+      alive lasts before params result ret v given cover)⟩
+
 theorem trace_cases (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (filled : FilledAtSource R src env start received) {body : Body R.BodyTy} (row : FnRow R w src g body)
@@ -174,15 +208,9 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
         (cuts.kept _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
           ⟨first, holds, cover⟩ (ret first holds cover).1.1.2.1)).trans
         since, fun alive lasts before => ?_⟩
-    obtain ⟨other, row', begins⟩ := traced_start h covered free so trace within hg name
-    obtain rfl := row.unique row'
     have wf := FormsProof.acts_wellFormed h.laws (Formed.accepted_wellFormed R src h.accepts h.reads h.laws p st state) formed
-    refine call_from_inputs (params := params) h.laws wf call before fun v given cover => ?_
-    have S := (begins st state).acts h.laws formed (known_along h hg whole name).2 taken ⟨v, given⟩
-    obtain ⟨back, args_⟩ := ret v given cover
-    exact ⟨back, args_, S.returned h.laws (row.selected h hg whole name) call cover back (before v given cover)
-      (cuts.returned _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
-        alive (lasts.back since) before params result ret v given cover)⟩
+    exact call_from_inputs (params := params) h.laws wf call before
+      (call_cuts h covered free so row hg cuts trace within name ended into state taken ret (lasts.back since) before)
 
 /-- A transfer's origin is a point of an activation of one function, whose row
 its entry's check gives. -/
