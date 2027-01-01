@@ -77,7 +77,13 @@ private def leaves (tc : TypeCells Ty) : Nat → Ty → Owned → Path → Excep
     return result.toList
 
 def requiredLeaves (tc : TypeCells Ty) (t : Ty) (v : Owned) : Except String (List Leaf) := do
-  unless fitsTy tc t v do throw "ill-typed input"
+  unless fitsTy tc t v do
+    if let .agg _ _ ps := v then
+      for (child, i) in ps.toList.zipIdx do
+        if let some ft := partTy tc t v i then
+          unless child.any (fitsTy tc ft) do
+            throw s!"ill-typed input {reprStr t} at field {i}, expected {reprStr ft}"
+    throw s!"ill-typed input {reprStr t}"
   leaves tc (v.size + 1) t v []
 
 /-- The caller derives the required leaves from the declaration and actual

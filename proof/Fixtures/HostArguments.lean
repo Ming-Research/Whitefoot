@@ -25,12 +25,13 @@ private def entry (inv : HostReplay.Invocation) : Except String (List (String ×
   let h := pack []
   let v := pack [h, .int 64 false 1, pack [h, h], h, h, h, h, h, h, h, h,
     pack [h] 1, pack [.int 64 false 100] 1, h]
+  let some decl := inv.built.callable? inv.built.source.entryPt.fn | throw "missing entry"
+  let [(name, .owned ty)] := decl.params | throw "expected one owned argument"
   let tc := executionCells inv.built.inv {}
-  let ty := Ty.named (.host "std::process::Inputs") [] [] []
   let fields ← requiredLeaves tc ty v
   let ids := fields.zipIdx.map fun (leaf, i) =>
-    HostReplay.Identity.mk (.argument "inputs") leaf i (some (.resource i))
-  return [("inputs", ⟨v, ids⟩)]
+    HostReplay.Identity.mk (.argument name) leaf i (some (.resource i))
+  return [(name, ⟨v, ids⟩)]
 
 /-- Controlled successful closes and argument data for the transport test. -/
 private def provider (inv : HostReplay.Invocation) : HostReplay.Provider where
@@ -57,6 +58,15 @@ private def provider (inv : HostReplay.Invocation) : HostReplay.Provider where
       return make (pack []) [identity [] "std::process::ExitStatus" (.status i.toNat.toUInt8)]
     | _, _, _ => throw (IO.userError s!"unexpected call {name}")
 
+private def refuses (inv : HostReplay.Invocation) (record : HostReplay.Frozen) (reason : String) :
+    IO Unit := do
+  try
+    let _ ← HostReplay.verify inv record
+  catch e =>
+    if !e.toString.contains reason then throw e
+    return
+  throw (IO.userError s!"missed {reason}")
+
 private def check (args : List String) (expected : UInt8) : IO Unit := do
   let inv := invocation { argv := some (args.map fun s => .exact s.toUTF8.data.toList) }
   let values ← IO.ofExcept (entry inv)
@@ -67,13 +77,13 @@ private def check (args : List String) (expected : UInt8) : IO Unit := do
 
   let .ok () := compareExit inv.id expected.toNat again | throw (IO.userError "exit comparison")
   let .error _ := compareExit inv.id (expected.toNat + 1) again | throw (IO.userError "wrong exit accepted")
-  let mut rejected := false
-  try
-    let _ ← HostReplay.verify { inv with arrange := {} } record
-  catch e =>
-    if !e.toString.contains "invocation mismatch" then throw e
-    rejected := true
-  unless rejected do throw (IO.userError "replayed a different invocation")
+  refuses { inv with arrange := {} } record "invocation mismatch"
+  refuses inv { record with exit := expected + 1 } "reported exit mismatch"
+  refuses inv { record with answers := record.answers.pop } "missing reply"
+  refuses inv { record with repeated := record.repeated + 1 } "tracking counts"
+  let some first := record.answers[0]? | throw (IO.userError "no close reply")
+  refuses inv { record with answers := #[{ first with call := first.call + 1 }] ++ record.answers.extract 1 record.answers.size }
+    "wrong reply key"
 
 private def sample (name : String) : Conformance.Case :=
   { id := name, source := name, rules := [], multiple := false, kind := "run", rejections := [] }
