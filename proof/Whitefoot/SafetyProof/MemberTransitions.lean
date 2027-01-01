@@ -1113,6 +1113,113 @@ theorem SoloMemberSteps.placed_access (steps : SoloMemberSteps)
 
 #print axioms SoloMemberSteps.placed_access
 
+/-- The table and run before one side of a counted comparison.
+The two tables may follow different paths below the same launch. -/
+structure SiteEdges.CountedSide {src : Source} (prm : RowParams) (f : SourceFn)
+    (site : SourceSite) (p : SitePlace) (k : Nat) (id : ActId) (B : SPt → Prop)
+    (row : List RowEntry) (alive : String → Prop) (bound : List (String × Owned))
+    (e : SPt) (s : SiteState src) (acts : List (Act (siteStateSetting src))) (info : HeaderInfo)
+    (a : ArrivalAt (siteStateSetting src)) (prior : SValuation → Prop)
+    (head here : SiteState src) (view : SiteView SitePlace) : Prop where
+  listed : view.Lists k p
+  full : p.withheld = {}
+  fn : src.fn? p.fn = some f
+  member : p.path[p.depth]? = some (.iteration site.first)
+  ground : RunGround prm src f p.path (siteJudge prm src f p.path)
+    (fun pt => B pt ∨ (SoloMember.iteration site.first).holds f.name pt = true) row alive none bound
+  before : ∃ loops, SiteRun (soloCode prm src f p.path) (siteJudge prm src f p.path) row alive id e a prior loops
+  look : codeAt prm src f p.path (siteJudge prm src f p.path) e = some s
+  into : SymCode.into (soloCode prm src f p.path) { fn := f.name, pos := site.first, tag := "header" } =
+    .header e acts (alone info)
+  stated : codeAt prm src f p.path (siteJudge prm src f p.path)
+    { fn := f.name, pos := site.first, tag := "header" } = some head
+  access : (SoloKey.of prm src p.key f).states.get.lookup p.point = some here
+
+/-- Two indexed visits from a single recorded launch. The interpretation
+before renaming and the incoming edge are shared. The bounds on each
+private binder come from that member's own birth. -/
+theorem SoloMemberSteps.placed_pair (steps : SoloMemberSteps)
+    {R : Reader} (w : Witness R) {program : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {env : Env} {permits : HostPermits}
+    (accepted : R.Accepts program) (base : R.TrustedBase permits program env start)
+    {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {j : Nat} {history : Machine SourcePt → Ledger}
+    (recorded : Ledger.OnPrefix (R.started program start received) env ms ss (j+1) history)
+    (run : RunTo (R.started program start received) env ms (j+1))
+    {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries} {cs : List Cell} {q : SourcePt}
+    {k l : MemberKey} {site : SourceSite} {p t : SitePlace} {f : SourceFn}
+    (left : SoloOffset.Visit (R.started program start received) env (ms j) g k.index p (history (ms j)))
+    (right : SoloOffset.Visit (R.started program start received) env (ms j) g l.index t (history (ms j)))
+    (L : MemberLaunch (R.started program start received) env ms (j+1) j st g es cs q left.strand k)
+    (M : MemberLaunch (R.started program start received) env ms (j+1) j st g es cs q right.strand l)
+    (chosen : ss j = .strand st.id) (first : left.first = ms (j+1))
+    (inputsL : LaunchInputs w program start received run L)
+    (inputsR : LaunchInputs w program start received run M)
+    (startL : StarterPremise w program start received env (ms (j+1)) (ms (j+1)) left.strand k)
+    (startR : StarterPremise w program start received env (ms (j+1)) (ms (j+1)) right.strand l)
+    (found : (R.started program start received).code.siteAt g.point = some site) (loop : site.form ≠ .run)
+    {B C : SPt → Prop} {row : List RowEntry} {alive : String → Prop}
+    {bound : List (String × Owned)} {e : SPt} {acts : List (Act (siteStateSetting (R.source program)))}
+    {info : HeaderInfo} {n : Counted} {s h₁ h₂ u₁ u₂ : SiteState (R.source program)}
+    {a raw : ArrivalAt (siteStateSetting (R.source program))} {prior out : SValuation → Prop}
+    (one : CountedSide (R.params program) f site p k.index g.act B row alive bound e s acts info a prior h₁ u₁
+      ((R.started program start received).code.launchView g.point))
+    (two : CountedSide (R.params program) f site t l.index g.act C row alive bound e s acts info a prior h₂ u₂
+      ((R.started program start received).code.launchView g.point))
+    {v : SValuation} {rawPrior : SValuation → Prop}
+    (original : SitePoint row alive (siteActs s acts) raw rawPrior v)
+    (place : String → Option Place) (changed : List String)
+    (away : ∀ r ∉ changed, place r = raw.place r)
+    (free : ∀ node ∈ (siteActs s acts).nodes, ∀ r ∈ changed, r ∉ node.placeRoots)
+    (roots : LaunchReads (siteActs s acts) raw v (ms j) g place)
+    (edge : SiteSteps.SiteEdge row g.act s acts a
+      (SiteEdges.atLaunch (R.started program start received) env (ms j) g history raw place) prior out)
+    (admitted : out { v with place := place })
+    (function : (R.code program).base.source.fn? site.fn = some f)
+    (binder : ∀ pi, posInfo f site.first = some pi → n.root = loopBinder pi.stmt site.first)
+    (range : ∀ path ∈ [p.path, t.path], ∀ lo hi refs inside,
+      g.point.caller = some (.launch (some (lo,hi)) refs inside) →
+      CountedRange (siteJudge (R.params program) (R.source program) f path) (siteActs s acts) raw info n lo hi)
+    (fresh : ∀ y ∈ [left.strand, right.strand], FreshPlacement (siteActs s acts)
+      (SiteEdges.atLaunch (R.started program start received) env (ms j) g history raw place) (.binding (y,0) n.root)) :
+    let c := R.started program start received
+    let b := SiteEdges.atLaunch c env (ms j) g history raw place
+    let common := { v with place := place }
+    ∃ lo hi refs inside, g.point.caller = some (.launch (some (lo,hi)) refs inside) ∧
+      ∃ x y vl vr,
+        ActiveAccess (R.params program) f left x B row alive bound u₁ vl ∧
+        ActiveAccess (R.params program) f right y C row alive bound u₂ vr ∧
+        x.value = launchedValue common b left.strand n (lo + k.index) ∧
+        y.value = launchedValue common b right.strand n (lo + l.index) ∧
+        KeepsInputs (siteActs s acts) v vl ∧ KeepsInputs (siteActs s acts) v vr ∧
+        OffsetsSeen c env left.strand p.fn p.offsets (ms (j+1)) (history (ms (j+1))) left.last left.seen left.ledger ∧
+        OffsetsSeen c env right.strand t.fn t.offsets (ms (j+1)) (history (ms (j+1))) right.last right.seen right.ledger ∧
+        ∀ node ∈ (siteActs s acts).nodes,
+          contentIn (evalAll _ vl u₁) node.name = contentIn (evalAll _ vr u₂) node.name := by
+  have reach := run.reaches (Nat.zero_le j) (Nat.le_succ j)
+  rw [run.1] at reach
+  have second := (left.same_first reach right).symm.trans first
+  obtain ⟨_, beforeL⟩ := one.before
+  obtain ⟨_, beforeR⟩ := two.before
+  obtain ⟨lo, hi, refs, inside, caller, x, vl, al, _, xl, subL, fromL, keepL⟩ :=
+    steps.placed_access w accepted base recorded run left L chosen first inputsL startL found one.listed
+      one.full one.fn loop one.member one.ground beforeL one.look one.into one.stated original
+      place changed away free roots edge admitted function binder (range p.path (by simp)) (fresh left.strand (by simp)) one.access
+  obtain ⟨lo', hi', refs', inside', caller', y, vr, ar, _, yr, subR, fromR, keepR⟩ :=
+    steps.placed_access w accepted base recorded run right M chosen second inputsR startR found two.listed
+      two.full two.fn loop two.member two.ground beforeR two.look two.into two.stated original
+      place changed away free roots edge admitted function binder (range t.path (by simp)) (fresh right.strand (by simp)) two.access
+  have eq := caller.symm.trans caller'
+  cases eq
+  obtain ⟨_, pathL, pathR, same⟩ := al.paired ar reach original.measured.wf.wellFormed subL subR fromL fromR
+  have post : history (ms (j+1)) = (history (ms j)).handoff (R.started program start received).code
+      (ms j) g (ms (j+1)) := by
+    rw [L.handoff_eq, recorded.recorded (j+1) (Nat.le_refl _), recorded.recorded j (Nat.le_succ _),
+      Ledger.along, chosen]
+  rw [first, ← post] at pathL pathR
+  exact ⟨_, _, _, _, caller, x, y, vl, vr, al, ar, xl, yr, keepL, keepR, pathL, pathR, same⟩
+
+#print axioms SoloMemberSteps.placed_pair
+
 /-- The first statement and each redirected sibling start with the
 chosen valuation. The empty edge to a later sibling reads measures
 without changing the arrival or any earlier node. -/
