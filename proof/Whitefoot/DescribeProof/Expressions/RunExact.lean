@@ -118,7 +118,7 @@ abbrev RunAt (R : Reader) (src : SourceProgram) (fn : SourceFn) (st : State (R.s
 theorem edge_fixed (given : OperandPremises env start received m prior s f K fn rd q written)
     {acts : List (Act (R.setting src))} {S : State (R.setting src)} {b : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} (edge : OnEdge R src m prior s f acts S b held) :
-    ∀ xs ys, acts = xs ++ ys → WF (S.applyAll xs) ∧ Good (fixesOf R src fn) (S.applyAll xs) ∧
+    ∀ xs ys, acts = xs ++ ys → WF (S.applyAll xs) ∧ KnownReferents.Good (fixesOf R src fn) (S.applyAll xs) ∧
       RunsIn R src fn (S.applyAll xs) ∧ RootTypes.Typed (rootsOf R src fn) (S.applyAll xs) := by
   obtain ⟨_, _, H⟩ := given.premises
   obtain ⟨initial, _, pre, post, _, transfer, rfl, _, _⟩ := edge
@@ -133,7 +133,7 @@ theorem edge_fixed (given : OperandPremises env start received m prior s f K fn 
   have formed := transfers_formed R src H.accepts H.reads _ _ _ transfer
   obtain ⟨g, hg, part⟩ := RootTypes.transfers_parts R src transfer
   have here := ((RootTypes.part_coded R src H.accepts H.reads H.laws hg).2 _ part).1
-  have same : g = fn := same_of_nodup_map H.reads.functionKeys g hg fn hf (here.symm.trans ident)
+  have same : g = fn := Formed.same_of_nodup_map H.reads.functionKeys g hg fn hf (here.symm.trans ident)
   rw [same] at part
   have typed := list_typed H.accepts H.reads H.laws hf part rfl formed (pre ++ xs) (ys ++ post) cut
   rw [State.applyAll_append] at wf good runs typed
@@ -160,7 +160,7 @@ theorem binding_named (given : OperandPremises env start received m prior s f K 
   have sound := source_sound H.accepts H.reads H.laws fn hf
   have atStart := edge_fixed given edge [] _ rfl
   have wf : WF S := atStart.1
-  have good : Good (fixesOf R src fn) S := atStart.2.1
+  have good : KnownReferents.Good (fixesOf R src fn) S := atStart.2.1
   have runs : Runs (fixesOf R src fn) (rootsOf R src fn) S := atStart.2.2.1
   have formed := (RootTypes.formed_append (edge.formed H.accepts H.reads H.laws).2).1
   obtain ⟨one, more⟩ := RootTypes.formed_cons formed
@@ -386,7 +386,8 @@ theorem run_named_at (given : OperandPremises env start received m prior s f K f
             refine division_named given parts place rfl borrowed mem origin (later := after ++ later)
               (by simpa only [List.append_assoc] using edge) placed taken there ?_
             intro y rp' c0 out0 base through' referent' known' target' there'
-            obtain ⟨is', walked'⟩ := base_walked given rfl borrowed mem origin
+            obtain ⟨is', walked'⟩ := base_walked given (e := borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step])))
+                rfl borrowed mem origin
             have edge' := edge
             simp only [List.append_assoc] at edge'
             obtain ⟨left, edge'⟩ : ∃ l, OnEdge R src m prior s f (bs ++ l) S b held := ⟨_, edge'⟩
