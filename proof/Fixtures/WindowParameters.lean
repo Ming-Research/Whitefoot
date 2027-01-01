@@ -19,6 +19,30 @@ private def check (label text : String) : IO Unit := do
       ((r.calls.nodeStates name j).withRow f.boundary).pr q
   let issues := checkOwnership r.calls.cells answers ps.bodies.prog
   let states := refused src
+  if !issues.isEmpty then
+    for (body, k) in ps.bodies.prog.zipIdx do
+      let name := (ps.bodies.parts[k]?.map Prod.fst).getD ""
+      let some f := r.calls.functions.fn? name | continue
+      let pass := (analyzeBody r.calls.cells (answers k) body).pass
+      for (node, j) in body.nodes.zipIdx do
+        let some (some st) := pass.ins[j]? | continue
+        let o := r.calls.nodeStates name j
+        let rows := f.boundary.rowCovers
+        for ev in node.evs do
+          let writes := match ev with
+            | .call _ _ ws _ _ => ws
+            | .pop p _ => [p]
+            | _ => []
+          for w in writes.flatMap (Kernel.resolve st) do
+            let .path p := w | continue
+            let covers := rows.map fun (_, cp) => (cp.steps, (o.resolve cp).isSome, o.covers cp p)
+            let targets := st.holders.flatMap (·.targets)
+            for t in targets do
+              let .path q := t | continue
+              if p.root == q.root then continue
+              let c : Ctx Ty := { tc := r.calls.cells, pr := answers k, body, node := j }
+              let why := (answers k j (.apart p q), reachedApart c w t, mayProperPrefixAt c w t)
+              IO.println s!"{label} {j} {reprStr (p.root, p.steps.map StepR.tag, q.root, covers, why)}"
   unless r.unread.isEmpty && issues.isEmpty && states.isEmpty do
     throw (IO.userError s!"{label}: {reprStr (r.unread.map (·.form))} {reprStr issues} {states}")
 
