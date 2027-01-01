@@ -15,11 +15,14 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
       let (outcome, next, entries) = std::fs::directory_next(source: &list, destination: &bytes[0_u64..256_u64], start: 1_u64, end: 256_u64);
       let (last, stop, remaining) = std::fs::directory_next(source: &list, destination: &bytes[0_u64..256_u64], start: 7_u64, end: 256_u64);
       std::fs::close_directory_source(factory: &handles, source: move list);
-      if next == 5_u64 && entries == 1_u64 && stop == 7_u64 && remaining == 0_u64 {
-        if bytes[0_u64] == 99_u8 && bytes[4_u64] == 97_u8 && bytes[5_u64] == 99_u8 {
-          set code = 0_u8;
-        }
-      }
+      set code = 0_u8;
+      if next != 5_u64 { set code = 2_u8; }
+      if entries != 1_u64 { set code = 3_u8; }
+      if stop != 7_u64 { set code = 4_u8; }
+      if remaining != 0_u64 { set code = 5_u8; }
+      if bytes[0_u64] != 99_u8 { set code = 6_u8; }
+      if bytes[4_u64] != 97_u8 { set code = 7_u8; }
+      if bytes[5_u64] != 99_u8 { set code = 8_u8; }
     }
     Err(error: problem) => {}
   }
@@ -37,5 +40,15 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   unless first.result.value == pack [pack [.unit] Prelude.okTag, .int 64 false 5, .int 64 false 1] &&
       last.result.value == pack [pack [pack []] Prelude.errTag, .int 64 false 7, .int 64 false 0] &&
       f.exit == 0 do throw (IO.userError "wrong directory status, window or entry count")
+
+  let corrupt := fun (value : Owned) =>
+    { f with answers := f.answers.map fun a =>
+        if a.origin == first.origin && a.call == first.call then
+          { a with result := ⟨value, []⟩ }
+        else a }
+  HostArguments.refuses inv (corrupt (pack [pack [.unit] Prelude.okTag, .int 64 false 5]))
+    "host result count"
+  HostArguments.refuses inv (corrupt (pack [pack [.unit] Prelude.okTag, .int 64 false 5, .unit]))
+    "ill-typed input"
 
 end Kernel.ReadProgram.Fixtures.HostListingTesting

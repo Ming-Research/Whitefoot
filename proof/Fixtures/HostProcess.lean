@@ -182,6 +182,15 @@ private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
     let base ← directoryId ids (← referent r "base") false
     let data ← byteArgument r "path"
     return s!"{fn} {serial} {base} {data} {lo} {hi} {enc}"
+  | "fs.open_directory_source", [] =>
+    let root ← directoryId ids (← referent r "directory") false
+    return s!"{fn} {serial} {root}"
+  | "fs.directory_next", [Owned.int 64 false lo, Owned.int 64 false hi] =>
+    let source ← refId "source" "fs::DirectorySource"
+    return s!"{fn} {source} {lo} {hi}"
+  | "fs.close_directory_source", [v] =>
+    let source ← resource ids v "fs::DirectorySource"
+    return s!"{fn} {source.id}"
   | "fs.open_read", [] =>
     let root ← directoryId ids (← referent r "root") false
     let path ← refId "path" "fs::RelativePath"
@@ -254,11 +263,37 @@ private def readAnswer (ids : Identities) (r : Request SourcePt) (endpoint : Nat
       writes := writes.push ⟨eraseValue old, [same]⟩
   return ⟨r.origin, r.call, ⟨pack [.int 64 false endpoint] okTag, []⟩, writes.toList⟩
 
+private def ioErrorValue (tag code origin : String) : IO Owned := do
+    let t ← readNat tag
+    let fields ← if t == 12 || t == 13 then pure [] else
+      pure [Owned.int 32 false (← readNat code), Owned.int 8 false (← readNat origin)]
+    return pack fields t
+
+private def listingAnswer (ids : Identities) (r : Request SourcePt) (n count encoded : String)
+    (outcome : List String) : IO Answer := do
+  let 'x' :: chars := encoded.toList | throw (IO.userError "missing directory bytes")
+  let endpoint ← readNat n
+  let entries ← readNat count
+  let data ← IO.ofExcept (Conformance.Arrangement.pairs chars)
+  let batch ← readAnswer ids r endpoint data
+  let status ← match outcome with
+    | ["ok"] => pure (pack [.unit] okTag)
+    | ["end"] => pure (pack [pack []] errTag)
+    | ["io", tag, code, origin] => do
+      let problem ← ioErrorValue tag code origin
+      pure (pack [pack [problem] 1] errTag)
+    | _ => throw (IO.userError "bad directory status")
+  let value := pack [status, .int 64 false endpoint, .int 64 false entries]
+  return { batch with result := ⟨value, []⟩ }
+
 private def answer (ids : Identities) (r : Request SourcePt) (serial : Nat) (words : List String) : IO Answer := do
   let make := fun (v : Owned) (ids : Identities) => Answer.mk r.origin r.call ⟨v, ids⟩ []
   let item := fun path ty content =>
     Identity.mk (.result r.origin r.call) ⟨path, ty⟩ serial (some content)
   match words with
+  | ["listing"] =>
+    return make (pack [pack []] okTag) [item [0] "std::fs::DirectorySource" (.resource serial)]
+  | "batch" :: n :: count :: encoded :: outcome => listingAnswer ids r n count encoded outcome
   | ["read", n, encoded] =>
     let 'x' :: chars := encoded.toList | throw (IO.userError "missing read bytes")
     readAnswer ids r (← readNat n) (← IO.ofExcept (Conformance.Arrangement.pairs chars))
@@ -323,10 +358,7 @@ private def answer (ids : Identities) (r : Request SourcePt) (serial : Nat) (wor
     unless n < 256 do throw (IO.userError "invalid exit code")
     return make (pack []) [item [] "std::process::ExitStatus" (.status n.toUInt8)]
   | ["io", tag, code, origin] =>
-    let t ← readNat tag
-    let fields ← if t == 12 || t == 13 then pure [] else
-      pure [Owned.int 32 false (← readNat code), Owned.int 8 false (← readNat origin)]
-    let e := pack fields t
+    let e ← ioErrorValue tag code origin
     let problem := if r.args.any (·.name == "destination") then pack [e] 1 else e
     return make (pack [problem] errTag) []
   | _ => throw (IO.userError s!"bad host reply {words}")

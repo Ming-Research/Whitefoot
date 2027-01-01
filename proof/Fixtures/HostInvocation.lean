@@ -80,13 +80,30 @@ private def starts (b : Built) (tc : TypeCells Ty) (c : LinkedSites)
   let marked := if ids.isEmpty then none else some (startWith c { args := labelledArgs.toList })
   return (← Tracking.beginRun start marked, ids)
 
+/-- Rows binds multiple host results from the fields of one aggregate.
+Check every declared result before restoring identities at their field paths. -/
+private def unpackResults (tc : TypeCells Ty) (ids : Identities) (site : DeliverySite)
+    (types : List Ty) (input : InputValue) : Except String (Owned × Identities) := do
+  match types with
+  | [] => throw "missing host result declaration"
+  | [ty] => unpackInput tc ids site ty input
+  | _ =>
+    let .agg false 0 parts := input.value | throw "expected host result list"
+    let values := parts.toList
+    unless values.length == types.length do throw "host result count"
+    let mut required : Array Leaf := #[]
+    for ty in types, field in values, i in [:types.length] do
+      let some v := field | throw "missing host result field"
+      for leaf in (← requiredLeaves tc ty v) do
+        required := required.push { leaf with path := i :: leaf.path }
+    restore ids site input.value required.toList input.identities
+
 private def decode (b : Built) (tc : TypeCells Ty) (ids : Identities)
     (r : Request SourcePt) (a : Answer) : Except String (Reply × Identities) := do
   unless r.origin == a.origin && r.call == a.call do throw "wrong reply key"
   let some decl := b.callable? r.fn | throw "missing declaration"
   let some bd := b.boundary? decl | throw "missing boundary"
-  let [ty] := bd.results | throw "expected one result"
-  let (v, initial) ← unpackInput tc ids (.result r.origin r.call) ty a.result
+  let (v, initial) ← unpackResults tc ids (.result r.origin r.call) bd.results a.result
   let mut types := #[]
   for effect in bd.row do
     if effect.cat == .writes then

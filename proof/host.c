@@ -144,7 +144,7 @@ static void io_error(wf_io_error e) {
 
 /* Native objects are addressed by invocation-local numbers. A close
  * consumes its entry even when the operation reports an error. */
-enum kind { CLOSED, ADDRESS, LISTENER, RECEIVE, SEND, STRING, PATH, FILE_READ, FILE_WRITE, DIR_READ, DIR_WRITE, WALL_CLOCK };
+enum kind { CLOSED, ADDRESS, LISTENER, RECEIVE, SEND, STRING, PATH, FILE_READ, FILE_WRITE, DIR_READ, DIR_WRITE, LISTING, WALL_CLOCK };
 struct resource {
     uint64_t id;
     enum kind kind;
@@ -331,10 +331,49 @@ static void host_path(const char *fn) {
     }
 }
 
+static void directory_batch(void) {
+    wf_value *source = &lookup(LISTING)->value;
+    uint64_t start = number();
+    uint64_t end = number();
+    if (start > end || end == SIZE_MAX) fail("listing window");
+    unsigned char *data = calloc(end + 1, 1);
+    if (!data) fail("listing allocation");
+    wf_view destination = {data, end};
+    wf_list_result batch;
+    wf__body_directory_next(&batch, source, &destination, start, end);
+    if (batch.next < start || batch.next > end) fail("listing endpoint");
+    fprintf(answers, "batch %" PRIu64 " %" PRIu64 " ", batch.next, batch.entries);
+    send_bytes(data + start, batch.next - start);
+    free(data);
+    if (!batch.result.tag) fputs(" ok", answers);
+    else if (!batch.result.err.error.tag) fputs(" end", answers);
+    else {
+        fputc(' ', answers);
+        io_error(batch.result.err.error.error);
+    }
+}
+
 static void file_call(const char *fn) {
     wf_value *factory = &inputs.handles;
     wf_close_result r;
-    if (!strcmp(fn, "fs.open_file") || !strcmp(fn, "fs.open_directory") ||
+    if (!strcmp(fn, "fs.open_directory_source")) {
+        uint64_t id = number();
+        wf_open_result out;
+        wf__body_open_directory_source(&out, factory, directory(DIR_READ, 0));
+        if (out.tag) io_error(out.err.error);
+        else {
+            retain(id, LISTING, out.ok.value);
+            fputs("listing", answers);
+        }
+        return;
+    } else if (!strcmp(fn, "fs.directory_next")) {
+        directory_batch();
+        return;
+    } else if (!strcmp(fn, "fs.close_directory_source")) {
+        struct resource *source = lookup(LISTING);
+        wf__body_close_directory_source(&r, factory, &source->value);
+        source->kind = CLOSED;
+    } else if (!strcmp(fn, "fs.open_file") || !strcmp(fn, "fs.open_directory") ||
         !strcmp(fn, "fs.open_append") || !strcmp(fn, "fs.create_new_file") ||
         !strcmp(fn, "fs.open_directory_write")) {
         uint64_t id = number();
