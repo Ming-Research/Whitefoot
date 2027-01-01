@@ -3529,6 +3529,7 @@ public import Whitefoot.ReadProgram.OffsetSyntax
 public import Whitefoot.ReadProgram.OffsetOrder
 public import Whitefoot.ReadProgram.CallOrigins
 public import Whitefoot.ReadProgram.CallRecords
+public import Whitefoot.ReadProgram.CallFiles
 public import Whitefoot.ReadProgram.CallStages
 public import Whitefoot.ReadProgram.CallBoundary
 public import Whitefoot.ReadProgram.CallTokens

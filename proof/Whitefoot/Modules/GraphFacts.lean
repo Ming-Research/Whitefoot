@@ -245,6 +245,44 @@ private theorem unit_records {p : Program} {u : BoundUnit} {r : DirId} (hm : p.m
     rw [found, Option.getD_some]
     exact records_of (by simp [Program.isBundleModule, hm]) ok
 
+private theorem records_exact {p : Program} {m : ModId} {rs : List FileId}
+    (ok : moduleRecords p m = .ok rs) : rs = p.recordsOf m := by
+  cases h : p.isBundleModule m with
+  | false => exact records_of h ok
+  | true =>
+    simp only [moduleRecords, h, ↓reduceIte] at ok
+    cases e : p.recordsOf m with
+    | nil => rw [e] at ok; cases ok
+    | cons f fs => rw [e] at ok; exact (Formed.ok.inj ok).symm
+
+/-- The unread check visits every record of a selected module, including
+a bundle's implementation files and the library records it selects. -/
+theorem record_mem {p : Program} {u : BoundUnit} {m : ModId} {f : FileId}
+    (hu : boundUnit p = .ok u) (hm : m ∈ u.modules) (hf : f ∈ p.recordsOf m) :
+    f ∈ u.recordOrder := by
+  refine List.mem_flatMap.mpr ⟨m, hm, ?_⟩
+  cases main : p.main with
+  | graph r => rw [(unit_records main hu).2.2 m hm]; exact hf
+  | bundle files =>
+    unfold boundUnit at hu
+    simp only [main] at hu
+    obtain ⟨rs, ok, hu⟩ := bind_ok hu
+    obtain ⟨_, _, hu⟩ := bind_ok hu
+    obtain ⟨recs, hr, hu⟩ := bind_ok hu
+    change Formed.ok _ = Formed.ok u at hu
+    cases hu
+    change f ∈ (((⟨p.ownRoot, []⟩, rs) :: recs).lookup m).getD []
+    by_cases eq : m = (⟨p.ownRoot, []⟩ : ModId)
+    · subst m
+      rw [records_exact ok]
+      simpa using hf
+    · obtain ⟨ss, hs, found⟩ := records_found hr m ((List.mem_cons.mp hm).resolve_left eq)
+      have ne := beq_eq_false_iff_ne.mpr eq
+      rw [List.lookup_cons, ne]
+      change f ∈ (recs.lookup m).getD []
+      rw [found, Option.getD_some, records_exact hs]
+      exact hf
+
 /-- The records of the program's own package come first in the unit. -/
 private theorem unit_order {p : Program} {u : BoundUnit} {r : DirId} (hm : p.main = .graph r)
     (hu : boundUnit p = .ok u) :

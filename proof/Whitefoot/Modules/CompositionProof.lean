@@ -263,6 +263,23 @@ private theorem call_within {pr : Params} {p : Program} {u : BoundUnit} (hu : bo
           · cases hr
         · cases hs
 
+/-- The closure may start at several source functions. Each root has
+no function arguments, and every later step preserves declaration. -/
+theorem closure_declared {pr : Params} {p : Program} {u : BoundUnit}
+    (hu : boundUnit p = .ok u) (args : CallArgumentsDeclared p u.modules)
+    {roots : List Inst} (initial : ∀ i ∈ roots, i.fns = [] ∧ FunctionDeclared p u.modules i.fn)
+    {fuel : Nat} {qs : List Nat} {x : Inst × Option Nat}
+    (mem : x ∈ (closureLoop pr p fuel qs (roots.map (·, none))).1) :
+    FunctionDeclared p u.modules x.1.fn := by
+  refine (within_fns (D := FunctionDeclared p u.modules) (i := x.1) ?_).1
+  refine closureLoop_all _ (fun i hi => call_within hu args hi) fuel qs _ ?_ x mem
+  intro y hy
+  obtain ⟨⟨r, ts, fs⟩, start, rfl⟩ := List.mem_map.mp hy
+  obtain ⟨empty, declared⟩ := initial _ start
+  change fs = [] at empty
+  subst fs
+  exact within_mk.mpr ⟨declared, fun _ h => nomatch h⟩
+
 /-- A declared function of an accepted unit has its definition or is
 supplied. -/
 private theorem declared_defined {_pr : Params} {p : Program} {supplied : DeclRef → Bool} {ms : List ModId}
