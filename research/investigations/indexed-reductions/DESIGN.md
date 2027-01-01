@@ -633,78 +633,75 @@ none of 20 with no race after it (run 53046354833).
 Marks, paged storage and an outer loop that runs in order were right before.
 What the extra branch costs a dense join was not measured.
 
-## Open: the reads a split adds
+## The reads a split adds
 
-A program built with `--par` can still have a data race after the repair of
-the join. Before its first iteration a split loop reads storage that the
-source does not read there: the length of the array it accumulates into, which
-sizes the private cells; every measure and `Box` pointer of the owner, where a
-call makes the updates and each leaf is given a copy of the owner; the
-pointers its captures go through; and lengths that only price the split. PAR-1
-and PAR-2 judge the accesses of the source, so they rightly grant the overlap
-with a statement or an iteration that writes one of these. The race is the
-implementation's.
+### Fault
 
-Four shapes show it, each with the repaired join, a hosted runner of four
-cores and four workers. All 30 results of each were right; the races are those
-of one run under ThreadSanitizer.
+Before its first iteration a split loop read storage that the source does not
+read there: the length of the array it accumulates into, which sizes the
+private cells; every measure and `Box` pointer of the owner, where a call
+makes the updates and each leaf is given a copy of the owner; and the pointers
+its captures go through. A reference formed through a `Box` likewise loads the
+pointer where it is formed, on every path. PAR-1 and PAR-2 judge the accesses
+of the source, so they rightly grant the overlap with a statement or an
+iteration that writes one of these. The race was the implementation's: no run
+gave a wrong result. That a length may also have been read through a replaced
+pointer, from a block already released, is inferred from the code.
 
-| Program in `added-reads/` | What is read early | What writes it | Races | Run |
-|---|---|---|---|---|
-| `append_beside_split.wf` | the length of `w` | an adjacent `place_back` on `w` | 1 | 53039312628 |
-| `sibling_window.wf` | the length of `s.log`, for the copy of `s` | an adjacent `place_back` on `s.log` | 1 | 53042008801 |
-| `records.wf` | the length of every `t[i].gate`, for the copy of `t` | another outer iteration's `place_back` | 16 | 53041545060 |
-| `replaced_box.wf` | the pointer in `cells^` | the outer iteration that replaces the `Box` | 2 | 53042480302 |
+`tests/programs/parallel/added_reads.wf` holds the shapes. Each ran first as a
+program of its own, on a hosted runner of four cores: ten times on one and on
+four workers, then once under ThreadSanitizer on four.
 
-In the last shape the length may also be read through the replaced pointer,
-from a block already released. That is inferred from the code and was not
-observed.
+| Shape | What is read early | What writes it | Races before, run 53056735040 | After | Run |
+|---|---|---|---|---|---|
+| `append_beside_split` | the length of `w` | an adjacent `place_back` on `w` | 1 | 0 | 53062160368 |
+| `sibling_window` | the length of `s.log`, for the copy of `s` | an adjacent `place_back` on `s.log` | 1 | 0 | 53062160368 |
+| `records` | the length of every `t[i].gate`, for the copy of `t` | another outer iteration's `place_back` | 6 | 0 | 53064107412 |
+| `records_certified` | the same, with a separation certificate | the same | 16 | 0 | 53064107412 |
+| `replaced_box` | the pointer in `cells^` | the outer iteration that replaces the `Box` | 2 | 0 | 53062160368 |
+| `replaced_box_certified` | the same, with a separation certificate | the same | 2 | 0 | 53062160368 |
+| `replaced_owner` | the pointer of an owned `Box` that a scalar reduction captures | a call in the iteration that replaces it | 1 | 0 | 53062160368 |
+| `early_reference` | the pointer behind `&b.inner`, formed on every path and used on one | the iteration that replaced `b` | 1 | 0 | 53062160368 |
+| `ancestor_scalar` | nothing that a run showed: the scalar beside a `Box`, copied with its owner | one outer iteration | 0 | 0 | 53062160368 |
+| `own_windows` | the length of a window the iteration itself appended to | the same iteration | 0 | 0 | 53062160368 |
 
-To run one, build it with `--par --sanitize thread` and set `WF_WORKERS=4`.
+`conditional_helper`, whose helper reads the length of a sibling window under
+a condition, showed 1 race before and none after in run 53064107412. The
+program as a whole showed 22 races before and none after in run 53073812274.
 
-### More shapes, with the repaired join merged
+### Repair
 
-Run 53056735040 built the compiler of commit 9b45c54460, whose compiler
-sources are those of main at e536fba209, on a hosted runner of four cores. It
-ran each program ten times on one and on four workers, then once under
-ThreadSanitizer on four. The four shapes above still race: 1, 1, 6 and 2
-races, no wrong result. Six more programs are in `added-reads/`:
+1. A copied block keeps only the words the helper's declared row names, those
+   on the way to them, and the length of each run the leaves update. One list
+   says what is copied and what is judged. This cures `records`.
+2. An inner split takes the address of an owner's slot, not its pointer, also
+   where a loop around it may replace the owner. This cures `replaced_owner`.
+3. What is still read early is compared with the writes of the other
+   iterations and statements, by the prover and in the state that judged the
+   permission, in a certified loop too. Permission itself does not change.
+   A write that accumulates reaches no measure (PAR-4) and is left out, so a
+   row as wide as `writes(flags)` takes no layer away.
+4. A conflict of a loop that turns out not to split is dropped. For the
+   others, of two nested loops the inner one runs in order; two statements are
+   not handed out together where a split inside one of them reads what the
+   other writes, and the loop still splits; a loop whose iterations form a
+   reference early runs in order, and splits again once the reference is
+   formed where it is used. `--par-ledger` names the read, the write and the
+   loop.
 
-| Program | What it adds | Layers split | Races |
-|---|---|---|---|
-| `certified_box.wf` | `replaced_box.wf` with a separation certificate | both | 2 |
-| `certified_records.wf` | `records.wf` with a separation certificate | both | 16 |
-| `replaced_owner.wf` | a call replaces an owned `Box`; the inner loop is a scalar reduction, with no indexed family, and its split loads the pointer to capture it | both | 1 |
-| `early_reference.wf` | an iteration forms `&b.inner` on every path and uses it only on one; no inner split takes part | outer and an unrelated inner | 1 |
-| `ancestor_scalar.wf` | one outer iteration writes a scalar beside the `Box` that the inner leaves copy with its owner | both | 0 |
-| `own_windows.wf` | each iteration appends to its own window, then a call accumulates into it in parallel | both | 0 |
+The 215 other programs under `tests/programs` have the same `--par-ledger`
+lines on both compilers (run 53065998446).
 
-`early_reference.wf` shows that a split of an inner loop is not needed: a
-formation loads the `Box` pointer where the reference is formed, the source
-counts no access there, and the use that would count one stands under a
-condition. `ancestor_scalar.wf` has no report, although the emitter copies the
-whole ancestor; that the optimizer removes the unused load is a guess. The ten
-runs of `own_windows.wf` on each worker count, and its sequential build,
-exited with 1 because the program then expected the sum of fifty calls and not
-of one; the constant is corrected and has not been run since.
+### A split in a callee of a loop
 
-### What the code shows about a repair
-
-A repair must judge these reads beside the accesses of the source. Reading the
-code for it showed four things; none was tried:
-
-- A loop with a separation certificate is judged on a path of its own
-  (`semantic/kernel/permission/apart.rs`), with the certificate's steps as
-  facts and its two iterations ordered. The added reads need the same there.
-- A helper may accumulate under a row as wide as `writes(flags)`, which covers
-  the length too. Compared as written, it would take the inner split away from
-  nested loops that are right, such as those of
-  `tests/programs/parallel/indexed_calls.wf`. An accumulating write reaches no
-  measure (PAR-4), so such writes have to be told apart first.
-- Whole bodies are emitted for the overlapped or the sequential world. Nothing
-  lets one call in a chunk alone enter the sequential clone of its callee.
-- The permission is judged before it is settled which loops split and which
-  arrays get private cells. A conflict therefore has to name the function and
-  the loop its read comes from, to be dropped where that loop does not split,
-  and the kept permissions of an incremental check have to hold the reads they
-  were judged with.
+No outer loop was found whose iterations may overlap while a split in a callee
+reads early what another iteration writes. Such a callee's row names
+`w[i]`, so the call must show `i < w.len`. Where another iteration changes
+that length, the proof either reads the length in the source, and the
+permission compares that read, or rests on an invariant of the loop, and the
+permission refuses a proof that rests on an earlier iteration. Loops with such
+an invariant were refused with and without a certificate (run 53064107412). A
+type invariant does not help: after the append it is no longer known at the
+loop's head (run 53065998446). A `Box` replaced beside a row behind its
+pointer meets that row whatever the range, an empty one included (run
+53072050542). Should one exist, the outer loop runs in order.

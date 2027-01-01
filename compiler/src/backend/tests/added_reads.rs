@@ -63,9 +63,9 @@ fn a_rebuilt_ancestor_holds_no_scalar() {
         "a leaf's block is stored into the struct around it"
     );
     for body in chunks {
-        let copied = loads(body)
-            .into_iter()
-            .filter(|line| line.contains("%ancestor."))
+        let copied = body
+            .lines()
+            .filter(|line| line.contains(" = load { i64, ptr }") || line.contains("@llvm.memcpy"))
             .collect::<Vec<_>>();
         assert!(copied.is_empty(), "{copied:?}");
     }

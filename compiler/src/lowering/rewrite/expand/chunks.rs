@@ -12,8 +12,7 @@ use std::collections::{HashMap, HashSet};
 use super::{CountedLoop, Decline, Layout, Regions, RewriteFailure, intern, whole_place};
 use crate::lowering::builder::{
     accumulator_decline_detail, early_load_decline_detail, early_read_decline_detail,
-    entered_map_decline_detail, payload_family_decline_detail,
-    undescribed_split_decline_detail,
+    entered_map_decline_detail, payload_family_decline_detail, undescribed_split_decline_detail,
 };
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
