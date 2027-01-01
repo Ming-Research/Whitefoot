@@ -84,7 +84,7 @@ theorem Available.select {src : Source} {f : Frame SourcePt} {r : String} {q : R
     (a : Available m.store before) (use : Required src L f r q.toTargetPlace before) :
     ∃ h ps, Selected L (siteStore src L m f) f.act r q h ps := by
   obtain ⟨p, ds, got, used, words, ordinary⟩ := use.input
-  obtain ⟨h, x, y, read, held, root, walk⟩ := a.binding _ used
+  obtain ⟨h, x, y, read, held, root, walk, _⟩ := a.binding _ used
   exact ⟨_, _, selected read held got root walk (fun d hd => a.words d (words d hd)) use.name ordinary⟩
 
 /-- The listing result is parameterized by the history, so the same

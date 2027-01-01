@@ -91,11 +91,13 @@ theorem Checked.facts {c : Started SiteCode} {env : Env} {m : M} {L : Ledger} {n
       .inr ⟨_, _, ih.1.reached, run, validityStep ih.1.reached run⟩⟩
 
 /-- A launch only needs the names and bases in use there. Waiting
-copies can be tracked under their own frames and with their own records. -/
+copies can be tracked under their own frames and with their own records.
+An edge may use what the induction has established of the store before it. -/
 structure LocalInputs (c : Started SiteCode) (env : Env) (watch : Watch) : Prop where
   entry : ∀ name, watch (Machine.start c) {} name →
     ∃ d, name.request c.code {} = some d ∧ Argument (Machine.start c).store d
   edge : ∀ {m n L s}, Followed c env m L → stepAt c env m s = some n →
+    Available m.store (needsOf c.code watch m L) →
     ∀ name, watch n (L.step c.code m s n) name →
       RowInputs c.code m n s L (needsOf c.code watch m L) name
   reference : ∀ {m L}, Followed c env m L → ∀ {f}, LaunchingAt c env m f →
@@ -130,7 +132,7 @@ theorem LocalInputs.checked (local_ : LocalInputs c env watch) (history : Follow
     Checked c env m L (needsOf c.code watch m L) := by
   induction history with
   | start => exact .start local_.initial
-  | step past run ih => exact .step ih run watch (local_.edge past run)
+  | step past run ih => exact .step ih run watch (local_.edge past run ih.facts.2.1)
 
 theorem LocalInputs.decoded (local_ : LocalInputs c env watch) (history : Followed c env m L)
     (name : Name) (seen : watch m L name) : ∃ d, name.request c.code L = some d := by
@@ -139,7 +141,7 @@ theorem LocalInputs.decoded (local_ : LocalInputs c env watch) (history : Follow
     obtain ⟨d, eq, _⟩ := local_.entry name seen
     exact ⟨d, eq⟩
   | step earlier step =>
-    obtain ⟨d, eq, _⟩ := (local_.edge earlier step name seen).1
+    obtain ⟨d, eq, _⟩ := (local_.edge earlier step (local_.checked earlier).facts.2.1 name seen).1
     exact ⟨d, eq⟩
 
 theorem required_of_request {f : Frame SourcePt} {r : String} {bases : List Place} {w : RefFlow}

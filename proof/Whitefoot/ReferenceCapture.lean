@@ -21,6 +21,8 @@ def literal : Valuation
 def numbered (v : Valuation) (ss : List (StepR String)) :=
   ss.map (StepR.mapSyms (fun i => .at (v i)))
 
+/-- A cover names the root of the path saved at its header. Where the two
+differ there is no captured path. -/
 def capture (L : Ledger) (a : ActId) (q : TargetPlace) : Option (RPlace String) := do
   let v ← offsetValues (q.offsets.map (launchOffset L a))
   match q.current with
@@ -28,6 +30,7 @@ def capture (L : Ledger) (a : ActId) (q : TargetPlace) : Option (RPlace String) 
   | some t =>
     let e ← L.headers a (targetName t.loop t.holder)
     let b ← e.whole
+    guard (b.place.root = q.place.root)
     let w ← offsetValues (b.offsets.map (launchOffset L a))
     return ⟨b.place.root, numbered w b.place.steps ++ numbered v t.steps⟩
 
@@ -66,6 +69,32 @@ theorem Walk.unnumber (a : Walk literal x (numbered v ss) y ds) : Walk v x ss y 
     cases a with
     | cons head tail => exact .cons head.unnumber (ih tail)
 
+theorem of_guard {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option Unit) = some u) : p := by
+  by_cases ok : p
+  · exact ok
+  · simp [guard, ok] at h
+
+/-- The captured path starts at the root of the recorded target. -/
+theorem capture_root {L : Ledger} {act : ActId} {q : TargetPlace} {p : RPlace String}
+    (got : capture L act q = some p) : p.root = q.place.root := by
+  unfold capture at got
+  cases values : offsetValues (q.offsets.map (launchOffset L act)) with
+  | none => simp [values] at got
+  | some v =>
+    cases current : q.current with
+    | none =>
+      simp [values, current] at got
+      subst p
+      rfl
+    | some t =>
+      simp only [values, current, Option.bind_eq_bind, Option.bind_some] at got
+      obtain ⟨e, _, rest⟩ := Option.bind_eq_some_iff.mp got
+      obtain ⟨b, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+      obtain ⟨_, same, rest⟩ := Option.bind_eq_some_iff.mp rest
+      obtain ⟨w, _, final⟩ := Option.bind_eq_some_iff.mp rest
+      cases final
+      exact of_guard same
+
 theorem route_of_capture {L : Ledger} {act : ActId} {q : TargetPlace} {p : RPlace String}
     (got : capture L act q = some p) (walk : Walk literal x p.steps y ds) :
     Route L act q p.root x y ds := by
@@ -82,6 +111,7 @@ theorem route_of_capture {L : Ledger} {act : ActId} {q : TargetPlace} {p : RPlac
       simp only [values, current, Option.bind_eq_bind, Option.bind_some] at got
       obtain ⟨e, entry, rest⟩ := Option.bind_eq_some_iff.mp got
       obtain ⟨b, whole, rest⟩ := Option.bind_eq_some_iff.mp rest
+      obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
       obtain ⟨w, saved, final⟩ := Option.bind_eq_some_iff.mp rest
       cases final
       obtain ⟨u, l, r, rfl, first, last⟩ := Walk.split (ss := numbered w b.place.steps)

@@ -399,4 +399,62 @@ def delivering : SiteCode :=
 
 #guard accepted delivering
 
+/-! ## One target outside the member and one inside
+
+The record of a variable is its last binding alone, so the ledger and the
+machine still agree on each run. The checks see both targets and refuse. -/
+
+/-- One arm binds `r` to an element of `a`. The other binds it to `inner`,
+which may be the arm's own `t`. -/
+def mixedSource (i : Nat) (inner : String) : Source :=
+  mainOf [array "a" 4, s!"  let i = {i}_u64;", "  let r = &a[0_u64];", "  if i == 1_u64 {", "    set r = &a[i];",
+    "  } else {", "    let t = 3_u64;", s!"    set r = &{inner};", "  }", "  let z = 3_u64;", "  let j = 5_u64;"]
+
+def mixed (i : Nat) (inner : String) : Program :=
+  { twoWriters with source := mixedSource i inner, sites := some [run [3] 2] }
+
+/-- For each target of `r` at the exits of the conditional, whether it lies
+outside (`RefFlow.outsideRoot`). -/
+def exitRoots (src : Source) : List Bool :=
+  ((src.fn? "main").map fun f =>
+    let w := RefFlow.of (.of DerivedSites.params src f)
+    let m : SoloMember := .statement [3] [3]
+    w.table.flatMap fun (n, _) =>
+      if w.leavesRegion m n then
+        (w.reads.allAfter n.1 (w.reads.stepAt w.names n) false (w.at_ n) (w.at_ n) (binderName "r" [2])).map
+          (w.outsideRoot m)
+      else []).getD []
+
+/-- At each return, what the stored places decide and what the record does. -/
+def decisions (p : Program) : List (Bool × Bool) :=
+  let c := p.code
+  let w := flowOf c.base.params p.source p.source.entryPt
+  let rec go : Nat → Ledger → Machine SourcePt → List (Bool × Bool)
+    | 0, _, _ => []
+    | n + 1, L, m =>
+      match (stepSources m).findSome? fun s => (stepAt c taking.unordered m s).map (s, ·) with
+      | none => []
+      | some (s, after) =>
+        let here := match rowFrame? m s with
+          | some f => match f.point.caller with
+            | some (.member v) => if f.point.phase == memberReturnPhase then
+                v.bound.map fun r => (v.delivers f.act m.store r, L.sends v f.act r) else []
+            | _ => []
+          | none => []
+        here ++ go n (L.stepIn c (fun _ => w) m s after) after
+  go fuel {} (Machine.start c)
+
+def covers (x : Listed) (i : Nat) : Bool := x.1.length == 1 && x.1.all (· ≤ i) && x.1.all (i < · + x.2.1)
+
+-- Both targets outside: the group is admitted and selected.
+#guard exitRoots (mixedSource 1 "a[2_u64]") == [true, true]
+#guard accepted (mixed 1 "a[2_u64]").code && (derived (mixedSource 1 "a[2_u64]")).any (covers · 3)
+-- One inside: the exit check refuses the group, whichever arm runs.
+#guard (exitRoots (mixedSource 1 "t")).contains true && (exitRoots (mixedSource 1 "t")).contains false
+#guard [0, 1].all fun i => !(mixed i "t").code.transfers && !(derived (mixedSource i "t")).any (covers · 3)
+-- What would happen at the return of the refused group.
+#guard decisions (mixed 1 "t") == [(true, true)]
+#guard decisions (mixed 0 "t") == [(false, false)]
+#guard decisions (mixed 0 "a[2_u64]") == [(true, true)]
+
 end ReferenceHandBackTesting

@@ -2073,6 +2073,7 @@ public import Whitefoot.ReferenceStorage
 public import Whitefoot.ReferencePrefixes
 public import Whitefoot.ReferenceEdges
 public import Whitefoot.ReferenceInputs
+public import Whitefoot.ReferenceAgreement
 public import Whitefoot.ReferenceTransfers
 public import Whitefoot.LaunchFrames
 public import Whitefoot.LaunchRows

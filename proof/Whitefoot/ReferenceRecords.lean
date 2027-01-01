@@ -116,14 +116,14 @@ prefix still needs all its numbers, even though it is not used as a base. -/
 theorem crossed_cover {loop : SPos} {whole : TargetPlace} {known : RPlace String}
     {os : List SiteOffset} {vs : List Nat}
     (saved : L.headers a (targetName loop r) = some e)
-    (path : e.whole = some whole) (lits : whole.offsets = ns.map SiteOffset.lit)
+    (path : e.whole = some whole) (root : whole.place.root = known.root) (lits : whole.offsets = ns.map SiteOffset.lit)
     (prefixValues : os.map (launchOffset L a) = vs.map some) :
     capture L a ⟨known, os, some ⟨loop, r, []⟩⟩ =
       some ⟨whole.place.root, numbered (numbers ns) whole.place.steps⟩ := by
   have all : whole.offsets.map (launchOffset L a) = ns.map some := by
     rw [lits, List.map_map]
     rfl
-  simp [capture, prefixValues, offsets_some, saved, path, all, numbered]
+  simp [capture, prefixValues, offsets_some, saved, path, root, guard, all, numbered]
 
 theorem crossed_path {os : List SiteOffset}
     (old : q.current = none) (was : q.offsets.map (launchOffset L a) = ns.map some)

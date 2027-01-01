@@ -19,6 +19,14 @@ suffice, and the selection of a source's groups asks them (`SiteSelection.lean`)
 
 namespace Kernel
 
+/-- The binding in whose activation a target's root lies. What a parameter
+refers to on entry is read from the copy saved there (`entryName`). A constant
+and a shared object lie in no activation. -/
+def SRoot.homeName : SRoot → Option String
+  | .binding name => some name
+  | .refParam name => some (entryName name)
+  | .constant _ | .state _ => none
+
 /-- A statement run starts at its first statement. A counted loop launches
 after reading its bounds, at the node for `loopLaunchPhase`. -/
 def SourceSite.launchNode (s : SourceSite) : FlowNode :=
@@ -137,17 +145,14 @@ def leavesRegion (w : RefFlow) (m : SoloMember) (n : FlowNode) : Bool :=
   m.region.isPrefixOf n.1 && (w.reads.flowEdges n).any fun e => !m.region.isPrefixOf e.1
 
 /-- A promised delivery cannot select storage declared by the member.
-For an ordinary binding, check the same list that populates seenNames,
+For a root with a home, check the same list that populates seenNames,
 excluding the reference variables that the member keeps privately. -/
 def outsideRoot (w : RefFlow) (m : SoloMember) (x : BoundTarget) : Bool :=
-  x.place.any fun q =>
-    match q.place.root with
-    | .binding name =>
-      !(declaredInside m w.reads.f).contains name &&
-      !(w.reads.memberUses m).contains name && !(w.reads.outputs m).contains name &&
-      (posInfo w.reads.f m.region).any fun pi =>
-        (namesOutside w.reads.f m.region pi.here).contains name
-    | .refParam _ | .constant _ | .state _ => true
+  x.place.any fun q => q.place.root.homeName.all fun name =>
+    !(declaredInside m w.reads.f).contains name &&
+    !(w.reads.memberUses m).contains name && !(w.reads.outputs m).contains name &&
+    (posInfo w.reads.f m.region).any fun pi =>
+      (namesOutside w.reads.f m.region pi.here).contains name
 
 /-- All possible bindings at a normal exit must be usable at resumption.
 A path without an assignment contributes its entering target via allAfter.

@@ -78,8 +78,9 @@ theorem deliveredChange {before : Request → Prop} {home dest : Homes} {ds : Li
 
 /-- The actual hand-back runs before activation removal. Removal must
 preserve the receiver, but the row's result is derived from its execution.
-The row tests the stored places and the ledger tests the recorded target, so
-a change needs both (`ReturnRow.change`). -/
+The row tests the stored places and the ledger tests the recorded target.
+`ReturnRow.change` takes both results, and `handBackAgrees` derives the first
+from the second and the evidence of the prefix. -/
 structure ReturnRow (c : SiteCode) (pt : SourcePt) (v : MemberAt) (own : ActId) (st next : Store) (r : String)
     (L : Ledger) (p : RPlace String) : Prop where
   execution : ∃ reach mid evs ctl,

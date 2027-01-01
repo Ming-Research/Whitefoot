@@ -308,7 +308,8 @@ theorem RefFlow.outsideRoot.home {w : RefFlow} {first p : SPos} {pi : PosInfo}
     (info : posInfo w.reads.f p = some pi)
     (fn : String) (inside : Option MemberAt) (starter own : ActId) (given : List String) :
     (runMember fn w.reads.f inside starter p pi given).home own name = homeIn inside starter name := by
-  simp only [outsideRoot, target, Option.any_some, root, Bool.and_eq_true, Bool.not_eq_true'] at allowed
+  simp only [outsideRoot, target, Option.any_some, root, SRoot.homeName, Option.all_some, Bool.and_eq_true,
+    Bool.not_eq_true'] at allowed
   obtain ⟨⟨⟨_, unused⟩, unbound⟩, outside⟩ := allowed
   change (posInfo w.reads.f p).any _ = true at outside
   rw [info, Option.any_some] at outside
@@ -338,10 +339,11 @@ theorem RefFlow.outsideRoot.targets {w : RefFlow} {first p : SPos} {pi : PosInfo
   | none => simp [outsideRoot, target] at allowed
   | some q =>
     rw [Option.any_some]
-    cases root : q.place.root with
-    | refParam | constant | state => rfl
-    | binding name =>
-      simp only [outsideRoot, target, Option.any_some, root, Bool.and_eq_true, Bool.not_eq_true'] at allowed
+    cases root : q.place.root.homeName with
+    | none => rfl
+    | some name =>
+      simp only [outsideRoot, target, Option.any_some, root, Option.all_some, Bool.and_eq_true,
+        Bool.not_eq_true'] at allowed
       obtain ⟨⟨⟨_, unused⟩, unbound⟩, outside⟩ := allowed
       change (posInfo w.reads.f p).any _ = true at outside
       rw [info, Option.any_some] at outside

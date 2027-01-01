@@ -216,13 +216,13 @@ def MemberAt.delivers (v : MemberAt) (own : ActId) (st : Store) (r : String) : B
 names declared outside it. A reference that the member keeps, and a binding
 that it declares, belong to its own activation. -/
 def MemberAt.targetsOutside (v : MemberAt) (x : BoundTarget) : Bool :=
-  x.place.any fun q => match q.place.root with
-    | .binding name => !v.keeps name && (v.seen.lookup name).isSome
-    | .refParam _ | .constant _ | .state _ => true
+  x.place.any fun q => q.place.root.homeName.all fun name =>
+    !v.keeps name && (v.seen.lookup name).isSome
 
 /-- The names for which the return copies the record. The record of the
 target decides this, as the stored places decide it for the binding
-(`MemberAt.delivers`). -/
+(`MemberAt.delivers`). `handBackAgrees` proves that the two agree for the
+members that the checks admit. -/
 def Ledger.sends (L : Ledger) (v : MemberAt) (own : ActId) (r : String) : Bool :=
   v.bound.contains r && (Place.binding own r).outsideCopies &&
     (L.refs own r).any fun e => v.targetsOutside e.target
