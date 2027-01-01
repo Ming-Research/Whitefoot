@@ -955,7 +955,7 @@ theorem savedHeaderAtCut {K : Type} {x : SourceTypes T}
     (history : ∀ i < limit, i < cut → HeaderStore ms turn (qs i).store)
     (localRows : RowsStayLocalIn R.code R.env (ms turn))
     (initial : DescribeProof.StoreCounts (Machine.start R.code).store)
-    (sourcesAt : RangeSources R.code R.env ms turn)
+    (sourcesAt : OrdinaryRanges R.code R.env ms turn)
     {k : InOrder.Kept} {b : Machine (InOrder.Point SourcePt)} {steps : StrandId → Nat → Nat}
     (retained : RetainedAt ms turn k)
     (view : b.store = (ms turn).asSource.store) (carry : k.Carries b (qs cut))
@@ -971,7 +971,7 @@ theorem savedHeaderAtCut {K : Type} {x : SourceTypes T}
     (once : ty.SettlesAsRows R.code.code.base.params R.code.code.base.source) :
     RowAnswers S.tc st.reach (Code.rowAt R.code f.point f.act)
       (nodeTape (keyWidths (R.val (ms turn) f)).key c (x.runs n) a node) (ms turn).store := by
-  have physicalBounds := physicalRangeBounds prefixRun localRows initial (ty := ty)
+  have physicalBounds := physicalRangeBoundsOfInputs prefixRun localRows initial (ty := ty)
     ⟨accepts, sitesFormed, texts, once⟩ sourcesAt
   have run : OrderedFrame R.code R.env (ms turn) st.id st f :=
     ⟨⟨ReadyArrivalsProof.execution_reaches (PrefixInduction.actual prefixRun) _ _

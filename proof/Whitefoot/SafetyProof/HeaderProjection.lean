@@ -191,6 +191,57 @@ theorem rangeOfArray {store : Store} {base : RunBase} {es keys : List Place}
   rw [List.length_map, List.length_range] at le
   exact Nat.lt_of_le_of_lt le small
 
+/-- An ordinary storage has a physical capacity. For entries selected
+by key, bound the number of indices, regardless of their magnitude. -/
+def EntrySlots (store : Store) (base : RunBase) (es : List Place) : Prop :=
+  (∃ heap tag slots, store.get? (base.below [Layout.slots]) =
+    some (.owned (.agg heap tag slots)) ∧ slots.length < 2 ^ 64) ∨
+  ∃ indices : List Nat, indices.length < 2 ^ 64 ∧
+    es ⊆ indices.map (fun i => base.below [Layout.slots, i])
+
+theorem EntrySlots.ofStorage {T : Type} [DecidableEq T] {tc : TypeCells T}
+    {store : Store} {rt : Root → Option T} {base : RunBase} {es : List Place}
+    {t : T} {n head cap : Nat} (law : LawfulCells tc)
+    (storage : RowEdit.storageAt tc store rt base = some t)
+    (target : TargetAt tc store rt t base)
+    (desc : descriptor store base = some (n, head, cap)) : EntrySlots store base es := by
+  have small := (ReferenceKinds.desc_small law target.fits rfl storage desc).2
+  obtain ⟨_, _, _, elem⟩ := RowEdit.storage_facts storage
+  obtain ⟨v, get, shape, _⟩ := target.storage elem desc
+  have capacity := (ov_desc_words desc).2
+  unfold wordAt at capacity
+  rw [ov_get_below get] at capacity
+  left
+  rw [ov_get_below get]
+  unfold windowShaped windowShapedExcept at shape
+  split at shape
+  · simp [Owned.at?, Parts.get?, Layout.cap] at capacity
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at shape
+    refine ⟨_, _, _, rfl, ?_⟩
+    rw [shape.1.1.1, capacity]
+    exact small
+  · cases shape
+
+theorem EntrySlots.ofKeys {store : Store} {base : RunBase} {es : List Place}
+    {p : Place} {v : Owned} {ks : Prelude.KeySet}
+    (read : Prelude.KeySet.ofOwned v = some ks)
+    (chosen : entriesAt p ks.capture = some (.elems base es)) : EntrySlots store base es := by
+  unfold entriesAt at chosen
+  rw [Prelude.KeySet.capturedKeys_capture] at chosen
+  dsimp only at chosen
+  split at chosen
+  · cases chosen
+    right
+    refine ⟨ks.keys.map Sparse.index, ?_, ?_⟩
+    · rw [List.length_map]
+      exact ReferenceKinds.keys_small read
+    · rw [List.map_map]
+      exact List.Subset.refl _
+  · cases chosen
+
+#print axioms EntrySlots.ofStorage
+#print axioms EntrySlots.ofKeys
+
 /-- The initial bound needs only the selections at direct reference
 parameters. For sparse storage the index list can be nonconsecutive. -/
 theorem entryRangeBounds {T : Type} [DecidableEq T] {code : Started SiteCode}
@@ -200,10 +251,7 @@ theorem entryRangeBounds {T : Type} [DecidableEq T] {code : Started SiteCode}
       (y, Held.range base es keys) ∈ (Code.entryStart code).args →
       argPlaced tc (Machine.start code).store
         (stackRootTy prog nodes [] (Machine.start code).store) body y t (.elems base es) = true →
-      (∃ heap tag slots, (Machine.start code).store.get? (base.below [Layout.slots]) =
-        some (.owned (.agg heap tag slots)) ∧ slots.length < 2 ^ 64) ∨
-      ∃ indices : List Nat, indices.length < 2 ^ 64 ∧
-        es ⊆ indices.map (fun i => base.below [Layout.slots, i])) :
+      EntrySlots (Machine.start code).store base es) :
     DescribeProof.StoreCounts (Machine.start code).store := by
   apply DescribeProof.StoreCounts.of_roots
   intro r h hit
@@ -227,7 +275,15 @@ theorem entryRangeBounds {T : Type} [DecidableEq T] {code : Started SiteCode}
           exact Nat.lt_of_le_of_lt le small
     · cases bad
 
+/-- Read the argument bounds in the form used before the first step. -/
+theorem entryArgumentCounts {code : Started SiteCode}
+    (initial : DescribeProof.StoreCounts (Machine.start code).store) :
+    ∀ arg ∈ (Code.entryStart code).args, arg.2.counted := by
+  rintro ⟨x, v⟩ mem
+  exact initial (Place.binding (Code.entryStart code).act x) v (Machine.start_arg mem)
+
 #print axioms entryRangeBounds
+#print axioms entryArgumentCounts
 
 /-- A range longer than any previously stored range. This excludes
 copies and subranges, even under another name or in a new activation. -/
@@ -242,9 +298,9 @@ theorem LongerAt.of_unbounded {ms : Nat → Machine SourcePt} {i : Nat} {es : Li
 
 /-- Only ordinary rows can introduce a longer range. The launch case
 uses the earlier saved values and the handback case uses its actual writes. -/
-structure RangeSources (code : Started SiteCode) (env : Env)
-    (ms : Nat → Machine SourcePt) (n : Nat) : Prop where
-  ordinary : ∀ i < n, (∀ j ≤ i, DescribeProof.StoreCounts (ms j).store) →
+def OrdinaryRanges (code : Started SiteCode) (env : Env)
+    (ms : Nat → Machine SourcePt) (n : Nat) : Prop :=
+  ∀ i < n, (∀ j ≤ i, DescribeProof.StoreCounts (ms j).store) →
     ∀ st f fs t evs ctl, Launch.Running code env (ms i) st f fs t evs ctl →
     stepBy code env (ms i) st.id = some (ms (i+1)) →
     (¬ ∃ w, f.point.caller = some (.member w) ∧ code.code.hasMember w = true ∧
@@ -257,14 +313,28 @@ structure RangeSources (code : Started SiteCode) (env : Env)
         (name, Held.range base es keys) ∈ FrameReach.binds ctl) →
       es.length < 2 ^ 64
 
+/-- A preparation witness also supplies the saved values when the
+consumer already recovered the actual starter and its earlier step. -/
+structure RangeSources (code : Started SiteCode) (env : Env)
+    (ms : Nat → Machine SourcePt) (n : Nat) : Prop where
+  preparation : ∀ i < n, ∀ st f fs es cells dest,
+    Launch.Running code env (ms i) st f fs (ms i).store [] (.overlap es cells dest) →
+    stepBy code env (ms i) st.id = some (ms (i+1)) →
+    es ≠ [] → f.point.refs ≠ [] → Preparation code env ms i st f
+  ordinary : OrdinaryRanges code env ms n
+
 /-- A newly stored range can only have come from the selected strand's
 row or its argument list. The base witnesses this even at length zero. -/
-theorem physicalRangeBounds {code : Started SiteCode} {env : Env}
+private theorem rangeInduction {code : Started SiteCode} {env : Env}
     {ms : Nat → Machine SourcePt} {n : Nat}
     (run : RunTo code env ms n) (localRows : RowsStayLocalIn code env (ms n))
     (initial : DescribeProof.StoreCounts (Machine.start code).store)
-    {ty : SourceTyping} (inputs : CalleeRows.Inputs code ty)
-    (sources : RangeSources code env ms n) :
+    (ordinary : OrdinaryRanges code env ms n)
+    (install : ∀ i < n, ∀ st f fs entries cells dest,
+      Launch.Running code env (ms i) st f fs (ms i).store [] (.overlap entries cells dest) →
+      stepBy code env (ms i) st.id = some (ms (i+1)) →
+      (∀ j < i, DescribeProof.StoreCounts (ms j).store) →
+      ∀ e ∈ entries, ∀ arg ∈ e.2, arg.2.counted) :
     ∀ i ≤ n, DescribeProof.StoreCounts (ms i).store := by
   suffices all : ∀ i ≤ n, FrameReach.Refs code env (ms i) ∧
       ∀ j ≤ i, DescribeProof.StoreCounts (ms j).store from (all n (Nat.le_refl n)).2
@@ -348,7 +418,7 @@ theorem physicalRangeBounds {code : Started SiteCode} {env : Env}
         · cases mem
       by_cases launch : ∃ entries cells dest, ctl = .overlap entries cells dest
       · obtain ⟨entries, cells, dest, rfl⟩ := launch
-        obtain ⟨_, _, made, _, finish⟩ := SiteCode.launch_row (c := code.code) ran
+        obtain ⟨_, _, _, _, finish⟩ := SiteCode.launch_row (c := code.code) ran
         change execRow st.reach (Code.rowAt code.code f.point f.act) _ _ = _ at ran
         rw [finish, execRow] at ran
         cases ran
@@ -356,16 +426,49 @@ theorem physicalRangeBounds {code : Started SiteCode} {env : Env}
         · exact (kept get).elim
         change (name, Held.range base es keys) ∈ entries.flatMap (·.2) at mem
         obtain ⟨e, listed, arg⟩ := List.mem_flatMap.mp mem
-        have frame : RunningFrame code env (ms i) st.id st f :=
-          ⟨reached, active, found, clear, mode, fs, frames⟩
-        exact launchCountsFromRun inputs (run.before (Nat.le_of_lt lt)) frame made
+        exact install i lt st f fs entries cells dest running selected
           (fun j hj => counts j (Nat.le_of_lt hj)) e listed _ arg
       by_cases small : es.length < 2 ^ 64
       · exact small
-      exact sources.ordinary i lt counts st f fs t evs ctl running selected back launch
+      exact ordinary i lt counts st f fs t evs ctl running selected back launch
         act name base es keys (LongerAt.of_unbounded counts small) hit (source.imp_right And.right)
 
+/-- Use the per-launch preparation from the stack proof. No launch
+decision or saved reads are needed for an empty member list. -/
+theorem physicalRangeBounds {code : Started SiteCode} {env : Env}
+    {ms : Nat → Machine SourcePt} {n : Nat}
+    (run : RunTo code env ms n) (localRows : RowsStayLocalIn code env (ms n))
+    (initial : DescribeProof.StoreCounts (Machine.start code).store)
+    (sources : RangeSources code env ms n) :
+    ∀ i ≤ n, DescribeProof.StoreCounts (ms i).store := by
+  refine rangeInduction run localRows initial sources.ordinary ?_
+  intro i lt st f fs entries cells dest running step bounds e listed
+  obtain ⟨_, _, made, _, _⟩ := SiteCode.launch_row (c := code.code) running.row
+  have prep : Preparation code env ms i st f := by
+    by_cases empty : f.point.refs = []
+    · intro x v mem
+      simp [empty] at mem
+    exact sources.preparation i lt st f fs entries cells dest running step (List.ne_nil_of_mem listed) empty
+  exact launchArgumentCounts made prep bounds e listed
+
+/-- A reader with the source checks can instead recover each saved
+value directly from the same strict prefix. -/
+theorem physicalRangeBoundsOfInputs {code : Started SiteCode} {env : Env}
+    {ms : Nat → Machine SourcePt} {n : Nat} {ty : SourceTyping}
+    (run : RunTo code env ms n) (localRows : RowsStayLocalIn code env (ms n))
+    (initial : DescribeProof.StoreCounts (Machine.start code).store)
+    (inputs : CalleeRows.Inputs code ty) (ordinary : OrdinaryRanges code env ms n) :
+    ∀ i ≤ n, DescribeProof.StoreCounts (ms i).store := by
+  refine rangeInduction run localRows initial ordinary ?_
+  intro i lt st f fs entries cells dest running _ bounds
+  obtain ⟨_, _, made, _, _⟩ := SiteCode.launch_row (c := code.code) running.row
+  have frame : RunningFrame code env (ms i) st.id st f :=
+    ⟨run.started (Nat.le_of_lt lt), running.live, running.lookup, running.empty,
+      running.mode, fs, running.frames⟩
+  exact launchCountsFromRun inputs (run.before (Nat.le_of_lt lt)) frame made bounds
+
 #print axioms physicalRangeBounds
+#print axioms physicalRangeBoundsOfInputs
 
 section Prefix
 
