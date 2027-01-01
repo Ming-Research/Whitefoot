@@ -284,7 +284,8 @@ abbrev pages : StateSetting := { stSetting with rangeCells := some { cells with 
 and two segments, have no element in common [OWN-7, REF-4]. -/
 def paired (first second : Capture × Int) (again : Bool) (offset := "zero") :
     State pages :=
-  ((stateAtEntry pages { fn := "f", params := [("xs", .arr u64, false)], ctx := {},
+  ((stateAtEntry pages
+    { fn := "f", params := [("xs", .arr u64, false)], ctx := {},
       contract := { params := ["xs"], result := "result", requires := [.rel (eq (len (n "xs")) (lit 9))], ensures := [] } }).applyAll
     [.lit "zero" (u 0) u64, .lit "one" (u 1) u64, .lit "three" (u 3) u64, .lit "nine" (u 9) u64,
      .formRange "rs" "rn" "xs" [] (.ref (.arr u64)) first.1 (lit first.2), .declare "s" "s" "rs" "s0",

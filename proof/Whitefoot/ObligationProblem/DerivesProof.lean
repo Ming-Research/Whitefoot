@@ -321,6 +321,77 @@ private def TypedNames (t : State σ) (v : SValuation) (xs : List String) : Prop
   ∀ x ∈ xs, ∀ n, t.node? x = some n → (∃ sv, n.kind = .val sv) →
     ∃ w, contentValue (evalAll σ v t) x = some w ∧ σ.typed w n.ty = true
 
+private theorem compared_has {st : State σ} {v : SValuation} {f : RelFrame σ.toRelSetting}
+    (hm : ModelsUnder σ st f v) {x : String} (hx : x ∈ st.facts.flatMap comparedNames) :
+    Has (frameOf σ st (evalAll σ v st) f.entry f.now f.history) x := by
+  obtain ⟨fact, mem, hx⟩ := List.mem_flatMap.1 hx
+  unfold comparedNames at hx
+  split at hx
+  · next op a b hc hr hs =>
+    have yes := (hm.2.2.2.2.2.2 fact mem (by rw [hc]; rfl)).1 (by unfold Fact.Selected; rw [hr]; trivial)
+    rw [hs] at yes
+    unfold Holds at yes
+    simp only [evalRel] at yes
+    split at yes
+    · next u w ha hb =>
+      exact (List.mem_append.1 hx).elim (val_has a _ ha x) (val_has b _ hb x)
+    · next u w ha hb =>
+      exact (List.mem_append.1 hx).elim (val_has a _ ha x) (val_has b _ hb x)
+    · cases yes
+  · cases hx
+
+private theorem observedRoots_sound (laws : StateLaws σ) {st out : State σ} {v : SValuation}
+    {f : RelFrame σ.toRelSetting} (hm : ModelsUnder σ st f v) (hw : st.WellFormed = true)
+    (later : out.WellFormed = true) (sub : ∀ n ∈ st.nodes, n ∈ out.nodes) :
+    TypedNames out v (observedRoots st) := by
+  intro x hx n hn _
+  unfold observedRoots at hx
+  obtain ⟨seen, use⟩ := List.mem_filter.1 hx
+  have has := compared_has hm (List.mem_eraseDups.1 seen)
+  split at use
+  · next name ver ty node =>
+    obtain ⟨mem, eq⟩ := node?_mem node
+    change name = x at eq
+    subst name
+    have old := node?_of_mem (wf_parts later).1 (sub _ mem)
+    change out.node? x = _ at old
+    rw [hn] at old
+    cases old
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at use
+    obtain ⟨⟨⟨nc, nd⟩, tyok⟩, bound⟩ := use
+    obtain ⟨t, ht, same⟩ := (Option.any_eq_true _ _).1 tyok
+    have eq := laws.same_ty _ _ same
+    subst t
+    obtain ⟨e, _, root⟩ := List.any_eq_true.1 bound
+    rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at root
+    unfold State.rootVer at root
+    obtain ⟨entry, w, found, held⟩ := has nc rfl
+    rw [frame_lookup _ _ _ _ (wf_parts hw).1, node] at found
+    simp only [Option.bind_some, frameEntry, frameHeld] at found
+    have content : contentIn (evalAll σ v st) x = some (.owned w) := by
+      cases h : contentIn (evalAll σ v st) x with
+      | none => simp [h, nd] at found
+      | some a =>
+        simp only [h, Option.map_some, Option.some.injEq] at found
+        subst entry
+        exact congrArg some held
+    have hv : contentIn (evalAll σ v st) ver = some (.owned w) :=
+      Growing.val_content hw mem (sv := .read ver []) rfl content
+    obtain ⟨r, member, named⟩ := hm.2.2.2.2.1 _ _ _ _ root.1 root.2 hv
+    obtain ⟨_, _, h₁, h₂, h₃, h₄⟩ := hm.2.2.1 r member
+    rw [named, root.1] at h₁
+    cases h₁
+    rw [root.2] at h₂
+    cases h₂
+    rw [hv] at h₃
+    rw [ht] at h₄
+    have typed := hm.2.2.2.1 r member
+    rw [← Option.some.inj h₃, ← Option.some.inj h₄] at typed
+    refine ⟨w, ?_, (Bool.and_eq_true_iff.1 typed).2⟩
+    rw [Growing.contentValue_cases v hw later sub (y := x) (.inl (has_of_mem mem))]
+    exact Growing.contentValue_of content
+  · cases use
+
 private theorem typedOperands_sound {t : State σ} {v : SValuation} (hw : t.WellFormed = true) :
     ∀ (ns : List (SNode σ)), ns ⊆ t.nodes → ∀ {xs}, TypedNames t v xs → TypedNames t v (typedOperands ns xs)
   | [], _, _, h => h
@@ -572,6 +643,10 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
     rw [grow.node? later has] at hn
     obtain ⟨W, got, fits⟩ := htyped' x hx n hn kind
     exact ⟨W, kept x W got, fits⟩
+  have allTyped : TypedNames out w (mappedTyped st t m us ++ observedRoots st) := by
+    intro x hx
+    exact (List.mem_append.1 hx).elim (typedOut x)
+      (observedRoots_sound laws hm' hw later (fun n hn => grow.mem n (G.mem n hn)) x)
   have madeOut : ∀ x ∈ mappedMade m us, ∃ W, contentValue (evalAll σ w out) x = some W := by
     intro x hx
     obtain ⟨W, got⟩ := hmade x hx
@@ -584,7 +659,7 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
     exact fun y hy => (huses u (hsub s mem hu) y hy).1
   refine (means_stated laws (hform g hgm) hg' (finalMap g g' hgm hg')).2
     (checkedValues_sound laws hder later choices facts (constantsInStore_stores hfold rfl rfl)
-      (typedOperands_sound later out.nodes (fun _ h => h) typedOut) madeOut bindings (fun p' hp' => ?_) fun s' hs1 => ?_)
+      (typedOperands_sound later out.nodes (fun _ h => h) allTyped) madeOut bindings (fun p' hp' => ?_) fun s' hs1 => ?_)
   · obtain ⟨p, hp, hpp⟩ := mapM_mem hps' p' hp'
     have hpm : p ∈ hs ++ ps ++ [g] := List.mem_append_left _ (List.mem_append_right _ hp)
     exact (means_shaped laws (hform p hpm) hpp (finalMap p p' hpm hpp)).1 (hps p hp)

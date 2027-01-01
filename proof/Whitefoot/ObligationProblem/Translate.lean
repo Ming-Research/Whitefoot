@@ -3180,11 +3180,14 @@ def Env.operandOrigin (E : Env σ) (defs : List (Nat × VerDef)) (a : Der.Atom) 
     | .error _ => Affine.var a
   | _ => Affine.var a
 
+def Env.isApplication (E : Env σ) (v : Nat) : Bool :=
+  E.vers[v]? matches some (.app _)
+
 /-- The same application at the older names of its operands [STATE-3].
 Applications remain outside the derivation's storage comparisons. -/
 def applicationTr (E : Env σ) (defs : List (Nat × VerDef)) : Key → Tr σ (List Lit)
   | .read v p =>
-    if !(E.vers[v]? matches some (.app _)) then .ok []
+    if !E.isApplication v then .ok []
     else
       let q := p.map (Der.Step.mapSub (Affine.bind (E.operandOrigin defs)))
       if p == q then .ok []

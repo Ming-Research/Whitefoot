@@ -151,6 +151,9 @@ def selected (st : State σ) (g : Rel) : Option (List Nat × List Nat) := do
   let opened := Der.openAll p init
   let one := (Der.instRound schemas opened (p.storage opened.reads) opened.allLits).1
   return (one.formed.map (·.1), (Der.complete p .negated).1.formed.map (·.1))
+#guard selected two goal == some ([0], [0, 1])
+#guard selected three goal == some ([0], [0, 1])
+#guard selected seeded (.truth2 .band goal (atLeast (n "y"))) == some ([0, 1], [0, 1, 2])
 #guard selected two (withWindows goal) == some ([0], [0, 1])
 #guard selected three (withWindows goal) == some ([0], [0, 1])
 #guard selected seeded (withWindows (.truth2 .band goal (atLeast (n "y")))) == some ([0, 1], [0, 1, 2])

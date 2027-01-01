@@ -69,6 +69,25 @@ def mappedMade (m : ReadMap) (us : List ReadUse) : List String :=
   (us.filterMap fun u =>
     if u.selection.isSome && (m.length u.root).isNone then u.mapped m else none).eraseDups
 
+/-- A comparison that holds without a condition evaluated both sides.
+A range instance may use one of their values even when the goal does not. -/
+def comparedNames (fact : Fact) : List String :=
+  match fact.cond, fact.route, fact.stated with
+  | [], none, .rel (.cmp _ a b) => evaluated a ++ evaluated b
+  | _, _, _ => []
+
+/-- A whole read of a current binding, with no frame default, has the
+binding's type when the state has already evaluated it. A synthetic
+referent has no binding of its own [STATE-6]. -/
+def observedRoots (st : State σ) : List String :=
+  ((st.facts.flatMap comparedNames).eraseDups).filter fun x =>
+    match st.node? x with
+    | some ⟨_, .val (.read ver []), ty⟩ =>
+      (σ.constant x).isNone && (defaultHeld σ ty).isNone &&
+      (st.tyOf ver).any (σ.sameTy ty) && st.names.any fun e =>
+        st.names.lookup e.1 == some e.2 && st.rootVer e.2 == some ver
+    | _ => false
+
 /-- A computed value has content only if each operand had its type.
 Nodes precede their operands, so one pass also reaches nested applications. -/
 def typedOperands : List (SNode σ) → List String → List String
@@ -107,7 +126,7 @@ def prepareClauses (st : State σ) (hs ps : List Stated) (g : Stated) : Option (
     if out.WellFormed then
       some {
         state := out
-        typed := typedOperands out.nodes (mappedTyped st t m us)
+        typed := typedOperands out.nodes (mappedTyped st t m us ++ observedRoots st)
         made := mappedMade m us ++ ContractMeasures.suppliedNames out bs
         held := hs'.map (ContractMeasures.stated bs)
         prems := ps'.map (ContractMeasures.stated bs)
