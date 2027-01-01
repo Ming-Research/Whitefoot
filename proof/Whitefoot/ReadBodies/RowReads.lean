@@ -169,9 +169,18 @@ theorem Fields.copies {atom : String} (kw : ReadWidths) (c : Ctx Ty) (val : Valu
     have walk : withAtom prm src act scope (fuel + 1)
         (.node atom [.node "place" (.node "pbase" [.leaf x] :: steps)]) k =
         .read ((Place.binding act b).below path) k := by
+      refine Eq.trans ?_ (h.place (m := {}) (k := fun q => .read q.place k) node inScope
+        (Nat.lt_of_succ_lt_succ enough)).2
       rw [withAtom]
-      simp only [Tree.kids, plain]
-      exact (h.place (m := {}) node inScope (Nat.lt_of_succ_lt_succ enough)).2
+      dsimp only [Tree.kids]
+      split
+      · next e => cases e
+      · next e => cases e
+      · next e => simp at e
+      · next e =>
+        obtain rfl := (List.cons.inj e).1
+        simp only [plain]
+      · next _ _ _ none_ => exact absurd rfl (none_ _)
     rw [walk, list]
     refine .read ?_ fun v got => .done ⟨rfl, v, ?_, rfl⟩
     · unfold Matches
