@@ -46,12 +46,12 @@ theorem target_names (ok : (reader g std).Accepts p) {caller : String} {off : Na
     (t.params.map Prod.fst).Nodup ∧ (t.params.map Prod.fst).all plainParam = true := by
   cases kind : t.kind with
   | supplied =>
-    obtain ⟨_,_,_,_,_,params,applied⟩ := supplied_lookup ok found kind
+    obtain ⟨_,_,_,_,_,params,_,applied⟩ := supplied_lookup ok found kind
     rw [params,List.map_map]
     exact ⟨(applied_params applied).1,(applied_params applied).2.1⟩
   | host =>
-    obtain ⟨c,atName,_,_,_,_,_,bd,h,params,_⟩ := host_lookup ok found kind
-    have plain := callable_plain ok (List.mem_of_find?_eq_some atName)
+    obtain ⟨c,atName,_,_,_,_,_,bd,h,params,_,_,listed,_⟩ := host_lookup ok found kind
+    have plain := callable_plain ok listed
     rw [(boundary_parameters h).1,List.map_map] at plain
     refine ⟨host_names ok found kind,?_⟩
     rw [params,List.map_map]
@@ -77,7 +77,7 @@ theorem closes_by_value (ok : (reader g std).Accepts p) {caller : String} {off :
     rw [no] at close
     contradiction
   | supplied =>
-    obtain ⟨a,s,_,_,which,params,applied⟩ := supplied_lookup ok found kind
+    obtain ⟨a,s,_,_,which,params,_,applied⟩ := supplied_lookup ok found kind
     have all := (applied_params applied).2.2 (eq_of_beq (which.symm.trans close))
     intro q hq
     have mode := List.mem_map_of_mem (f := fun x => x.2.2) hq

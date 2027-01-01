@@ -413,7 +413,7 @@ def readChapters (g : Given) (src : SourceProgram) (sites : List SourceSite) : P
 private theorem sourceBoundary {ps : Points} {b : Built} {o : Outer} {I : ChapterInput}
     {inputs : InputAt} {prog : Prog Ty RelClause} {f : SourceFn}
     (ok : (readFunction ps b o I inputs prog f).isSome = true) :
-    ∃ c, b.callable? f.name = some c ∧ (Modules.definitionOf b.parts.raw c.inst.fn).isSome = true ∧
+    ∃ c, b.callables.find? (·.name == f.name) = some c ∧ (Modules.definitionOf b.parts.raw c.inst.fn).isSome = true ∧
       (b.boundary? c).isSome = true := by
   obtain ⟨_,read⟩ := Option.isSome_iff_exists.mp ok
   unfold readFunction at read
@@ -448,7 +448,7 @@ private theorem readingSome {tc b ps inputs name} {xs : List (ResultAt tc b ps i
 theorem sourceView {b : Built} {o : Outer} {sites : List SourceSite} {c : CallReading}
     (read : readCallsChecked b o sites = .ok c) {f : SourceFn} (mem : f ∈ b.source.fns) :
     (c.readings.lookup f.name).isSome = true ∧
-    ∃ h, b.callable? f.name = some h ∧ (Modules.definitionOf b.parts.raw h.inst.fn).isSome = true ∧
+    ∃ h, b.callables.find? (·.name == f.name) = some h ∧ (Modules.definitionOf b.parts.raw h.inst.fn).isSome = true ∧
       (b.boundary? h).isSome = true := by
   unfold readCallsChecked at read
   cases ps : readPointsChecked b o sites with

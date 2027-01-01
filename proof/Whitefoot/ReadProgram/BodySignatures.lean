@@ -126,21 +126,37 @@ theorem boundary_lookup (ok : (reader g std).Accepts p) {c : Callable}
   have unique : ((project g p).built.callables.map Callable.name).Nodup := by
     rw [src.1]
     exact callable_unique _ _
-  rcases List.mem_append.mp mem with own | app
+  rcases List.mem_append.mp mem with real | formal
+  case inr =>
+    obtain ⟨h, listed, got⟩ := List.mem_filterMap.mp formal
+    obtain ⟨_, read, rfl⟩ := Option.map_eq_some_iff.mp got
+    obtain ⟨n, _, hit⟩ := List.mem_filterMap.mp listed
+    have eq : h.name = n := by simpa using List.find?_some hit
+    change (project g p).built.callable? h.name = some c at found
+    rw [eq, hit] at found
+    cases found
+    exact read
+  rcases List.mem_append.mp real with own | app
   · obtain ⟨h,listed,got⟩ := List.mem_filterMap.mp own
-    have atName := listed_find unique listed
+    have atName := Built.own_lookup (listed_find unique listed)
     unfold Built.hostFn at got
     split at got <;> obtain ⟨_,read,rfl⟩ := Option.map_eq_some_iff.mp got <;>
       have same : h = c := Option.some.inj (atName.symm.trans found) <;>
       subst c <;> exact read
   · obtain ⟨⟨a,s⟩,used,rfl⟩ := List.mem_map.mp app
-    have eq : c.name = s.fn.name := by simpa using List.find?_some found
     have applied : Applied (project g p).built a s := by
       apply outer_application
       rw [← src.2.1]
       exact used
-    exact False.elim (separate_names ok (List.mem_of_find?_eq_some found) used
-      (eq.trans (applied_key applied).1))
+    rw [src.2.1, src.1] at used
+    rw [src.1, applied.name] at found
+    have hit : (outerOf (builtOf g p)).app? a.id = some (a,s) := by
+      unfold Outer.app?
+      rw [List.find?_append, show (outerOf (builtOf g p)).apps.find? (·.1.id == a.id) = some (a,s)
+        from listed_find (freshApps _) used]
+      rfl
+    rw [(applicationOrigin hit).2] at found
+    contradiction
 
 private theorem grouped {A B C : Type} {xs : List A} {ys : List B} {f : A → Option B}
     (read : xs.mapM f = some ys) (left : A → C) (right : B → C)
@@ -187,7 +203,7 @@ private theorem input_fields (ok : (reader g std).Accepts p) {prm : RowParams} {
     · obtain ⟨c, found, hy⟩ := Option.bind_eq_some_iff.mp hy
       obtain ⟨sig, read, eq⟩ := Option.bind_eq_some_iff.mp hy
       cases eq
-      have bd := boundary_lookup ok mem found
+      have bd := boundary_lookup ok mem (Built.own_lookup found)
       have same := source_signature ok inv (List.mem_of_find?_eq_some found) bd read
       exact Prod.ext same.1 same.2
     · obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp hy
@@ -224,7 +240,10 @@ private theorem body_fields {inp : ReadBodies.Inputs Ty} {place : ReadBodies.Pla
 private theorem unchanged_fields (b : Built) (o : Outer) (views : String → Option (BodyView Ty)) :
     (functionsOf b o views).map fnFields = (functionsOf b o (fun _ => none)).map fnFields := by
   unfold functionsOf
-  rw [List.map_append,List.map_append,List.map_filterMap,List.map_filterMap]
+  simp only [List.map_append]
+  apply congrArg (· ++ _)
+  apply congrArg (· ++ _)
+  rw [List.map_filterMap, List.map_filterMap]
   congr 2
   funext c
   cases c.bodied <;> simp [Function.comp_def,fnFields]

@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ReadProgram.Bindings
 public import Whitefoot.ReadProgram.Hosts
 public import Whitefoot.TypeProof.Expansion
 public import Whitefoot.TypeProof.Sources
@@ -243,6 +244,7 @@ def reader (g : Given) (std : Modules.DirId) : Reader where
   setting p := (project g p).input.chapterSetting
   stateParams p := (project g p).params
   derives p := (project g p).derive
+  bindings p := let r := project g p; bindingsOf r.built r.outer r.code.base.params
   history _ := ValidityDigest.ofTrace
   BodyTy := Ty
   bodyTyEq := Ty.decEq

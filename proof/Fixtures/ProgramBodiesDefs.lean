@@ -134,6 +134,7 @@ def selectionFound (a : Reader) (p : SourceProgram) (caller : String) (off : Nat
 def selectsHost (p : SourceProgram) :=
   (project (inputs p none 64) p).outer.calls.any fun c => selectionFound (R p) p c.caller c.offset
 
+attribute [local irreducible] R in
 theorem hostConflict {p : SourceProgram} (hit : selectsHost p = true) : ¬ DeclarationsAgree (R p) p := by
   intro agree
   obtain ⟨c,_,h⟩ := List.any_eq_true.mp hit

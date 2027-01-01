@@ -109,7 +109,7 @@ theorem selected_contract (ok : (reader g std).Accepts p) {fn : String} {off : N
     rw [miss,app,closes]
     exact ⟨d,hd,result,contract⟩
   | host name writes ends =>
-    obtain ⟨c,atName,_,_,_,_,closes,_⟩ := host_lookup ok found kind
+    obtain ⟨c,atName,_,_,_,_,closes,_,_,_⟩ := host_lookup ok found kind
     obtain ⟨hs,result⟩ := host_signature (o := r.outer) (I := r.input) atName read
     obtain ⟨d,hd,_,contract,_⟩ := signature_context hs
     rw [atName,closes]

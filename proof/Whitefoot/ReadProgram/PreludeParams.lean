@@ -50,9 +50,7 @@ theorem applied_params {b : Built} {a : Prelude.Application} {s : Prelude.Specia
     (s.fn.boundary.params.map (·.name)).Nodup ∧
     (s.fn.boundary.params.map (·.name)).all plainParam = true ∧
     (a.name = "shared_close" → ∀ y ∈ s.fn.boundary.params, y.mode = .owned) := by
-  obtain ⟨_,_,_,_,_,read⟩ := applied
-  obtain ⟨raw,found,rfl⟩ := (application_name read).2.2
-  rw [← (application_name read).1] at found
+  obtain ⟨raw,found,rfl⟩ := applied.2
   unfold Prelude.specializationOf at found
   obtain ⟨f,hf,found⟩ := Option.bind_eq_some_iff.mp found
   have name : f.name = a.name := by simpa using List.find?_some hf

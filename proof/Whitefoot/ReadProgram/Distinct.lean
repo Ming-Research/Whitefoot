@@ -94,8 +94,8 @@ theorem host_names (ok : (reader g std).Accepts p) {caller : String} {off : Nat}
     (found : ((reader g std).params p).target caller off = some t)
     {fn : String} {writes : List String} {ends : Bool} (kind : t.kind = .host fn writes ends) :
     (t.params.map Prod.fst).Nodup := by
-  obtain ⟨c,atName,_,_,_,_,_,bd,h,params,_⟩ := host_lookup ok found kind
-  have unique := callable_names ok (List.mem_of_find?_eq_some atName)
+  obtain ⟨c,atName,_,_,_,_,_,bd,h,params,_,_,listed,_⟩ := host_lookup ok found kind
+  have unique := callable_names ok listed
   rw [(boundary_parameters h).1,List.map_map] at unique
   rw [params,List.map_map]
   exact unique

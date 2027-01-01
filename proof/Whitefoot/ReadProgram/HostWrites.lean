@@ -159,13 +159,13 @@ theorem host_written_types (ok : (reader g std).Accepts p)
     ((((reader g std).setting p).rowWrites sig.fn).map Prod.fst).mapM
       (writtenType (I := (project g p).input) sig) = some written := by
   let r := project g p
-  obtain ⟨c,hit,host,_⟩ := host_lookup ok found kind
+  obtain ⟨c,hit,_,_,_,_,_,_,_,_,_,_,listed,supplied⟩ := host_lookup ok found kind
   rw [(declaration_supplied ok read).1]
   rw [(rows g std p t.name).1,rowRegions,hit] at whole ⊢
   change declarationOf? r.built r.outer r.input.chapterSetting some t.name = _ at read
   unfold declarationOf? at read
   rw [hit] at read
-  simp only [host,Bool.false_eq_true,↓reduceIte] at read
+  simp only [supplied,Bool.not_true,Bool.false_eq_true,↓reduceIte] at read
   obtain ⟨_,hs,tail⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨_,_,tail⟩ := Option.bind_eq_some_iff.mp tail
   obtain ⟨ts,types,tail⟩ := Option.bind_eq_some_iff.mp tail
@@ -186,7 +186,7 @@ theorem host_written_types (ok : (reader g std).Accepts p)
       rfl
   have same : written = ts.map MT.owned := ownEq _ _ own
   rw [same,List.map_map]
-  apply ordered (I := r.input) ok (List.mem_of_find?_eq_some hit)
+  apply ordered (I := r.input) ok listed
     (signature_params (I := r.input) hs).1 (fun _ h => h) _ types
   intro e mem yes
   exact whole _ (List.mem_map_of_mem (List.mem_filter.mpr ⟨mem,yes⟩))

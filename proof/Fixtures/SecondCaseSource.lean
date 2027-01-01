@@ -72,6 +72,7 @@ theorem accepted : reader.Accepts program := by
     read := rfl
     invariants := rfl
     binds := rfl
+    bindings := rfl
     records := by
       intro r mem
       have eq : r = (([], "main.wf"), RecordKind.source, secondCaseBytes) := List.mem_singleton.mp mem

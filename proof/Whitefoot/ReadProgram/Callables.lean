@@ -302,6 +302,12 @@ def Built.inv (b : Built) : Inventory := ⟨b.parts.inv.decls ++ listDecls b.par
 
 def Built.callable? (b : Built) (fn : String) : Option Callable := b.named.find? (·.name == fn)
 
+theorem Built.own_lookup {b : Built} {n : String} {c : Callable}
+    (h : b.callables.find? (·.name == n) = some c) : b.callable? n = some c := by
+  unfold Built.callable? Built.named
+  rw [List.find?_append, h]
+  rfl
+
 /-- What the signatures and contracts leave unread. -/
 def Built.unreadCallables (b : Built) : List Unread := b.named.flatMap fun c => c.unread ++ c.unreadContract
 

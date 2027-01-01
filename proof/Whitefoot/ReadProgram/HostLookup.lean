@@ -9,6 +9,25 @@ public import Whitefoot.ReadProgram.Table
 namespace Kernel.ReadProgram
 attribute [local irreducible] project
 
+private theorem bound_host {b : Built} {t : FnTy} {h : Callable}
+    (got : boundCallee b t = some (some (.inr h))) :
+    h ∈ b.callables ∧ Modules.definitionOf b.parts.raw h.inst.fn = none := by
+  unfold boundCallee at got
+  split at got
+  · cases got
+  split at got
+  · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp got
+    cases eq
+  · split at got
+    · cases got
+    · rename_i missing
+      split at got
+      · rename_i a unique
+        cases got
+        have kept := List.mem_filter.mp (unique.symm ▸ (show h ∈ [h] by simp))
+        exact ⟨kept.1, by rw [eq_of_beq kept.2]; simpa using missing⟩
+      · cases got
+
 private theorem unit_host {b : Built} {u : Piece} {t : Option Tree} {call : OuterCall}
     (member : Sum.inl call ∈ unitCalls b u t) {h : Callable}
     (hit : call.called = .inr h) :
@@ -33,7 +52,15 @@ private theorem unit_host {b : Built} {u : Piece} {t : Option Tree} {call : Oute
             have kept := List.mem_filter.mp (unique.symm ▸ (show h ∈ [h] by simp))
             exact ⟨kept.1, by rw [eq_of_beq kept.2]; simpa using missing⟩
           · cases got
-      all_goals cases got
+      all_goals first
+        | cases got
+        | (split at got
+           · cases got
+           · rename_i k hk
+             cases got
+             obtain ⟨_, _, bound⟩ := Option.bind_eq_some_iff.mp hk
+             exact bound_host (bound.trans (congrArg (fun z => some (some z)) hit))
+           · cases got)
 
 private theorem outer_host {b : Built} {call : OuterCall}
     (mem : call ∈ (outerOf b).calls) {h : Callable} (hit : call.called = .inr h) :
@@ -55,7 +82,8 @@ theorem host_lookup (ok : (reader g std).Accepts p) {caller : String} {off : Nat
       r.outer.app? t.name = none ∧ h.name = t.name ∧
       fn = t.name ∧ t.closes = false ∧
       ∃ d, r.built.boundary? h = some d ∧ t.params = d.params.map (fun p => (p.name,p.mode)) ∧
-        t.waits = d.waits ∧ writes = (d.row.filter (·.cat == .writes)).map (·.root) := by
+        t.waits = d.waits ∧ writes = (d.row.filter (·.cat == .writes)).map (·.root) ∧
+        h ∈ r.built.callables ∧ h.supplied = true := by
   have src := parallelSource (projected ok).1
   obtain ⟨c,mem,h,f,_,_,hit,hf,target,name,closes,written⟩ := host_target ok found kind
   rw [src.2.1] at mem
@@ -64,14 +92,34 @@ theorem host_lookup (ok : (reader g std).Accepts p) {caller : String} {off : Nat
   rw [missing] at body
   obtain ⟨d,boundary,rfl⟩ := Option.map_eq_some_iff.mp hf
   have eq : h.name = t.name := by rw [target]; rfl
-  refine ⟨h,?_,body,?_,eq,name,closes,d,boundary,by rw [target]; rfl,by rw [target]; rfl,written⟩
+  refine ⟨h,?_,body,?_,eq,name,closes,d,boundary,by rw [target]; rfl,by rw [target]; rfl,written,listed,?_⟩
   · rw [← eq]
     have unique : ((project g p).built.callables.map Callable.name).Nodup := by
       rw [src.1]
       exact callable_unique g p
-    exact listed_find unique listed
+    exact Built.own_lookup (listed_find unique listed)
   · rw [← eq]
-    exact List.find?_eq_none.mpr fun ⟨a,s⟩ ha bad => separate_names ok listed ha (eq_of_beq bad).symm
+    cases app : (project g p).outer.app? h.name with
+    | none => rfl
+    | some pair =>
+      obtain ⟨a,s⟩ := pair
+      rw [src.2.1,src.1] at app
+      rw [src.1] at listed
+      have hit := builtOf_own (listed_find (callable_unique g p) listed)
+      rw [(applicationOrigin app).2] at hit
+      contradiction
+
+  · have plain : h.formal = false := by
+      rw [src.1] at listed
+      unfold builtOf assembledOf Built.binding calledOf at listed
+      obtain ⟨i,_,read⟩ := List.mem_filterMap.mp listed
+      obtain ⟨⟨_,_,_⟩,_,made⟩ := Option.bind_eq_some_iff.mp read
+      unfold callableAt at made
+      split at made <;> cases made
+      rfl
+    unfold Callable.supplied
+    rw [body,plain]
+    rfl
 
 theorem host_no_row (ok : (reader g std).Accepts p) {caller : String} {off : Nat} {t : CallTarget}
     {fn : String} {writes : List String} {ends : Bool}
@@ -89,7 +137,7 @@ theorem host_writes (ok : (reader g std).Accepts p) {caller : String} {off : Nat
     (found : ((reader g std).params p).target caller off = some t)
     (kind : t.kind = .host fn writes ends) :
     writes = (((reader g std).setting p).rowWrites t.name).map Prod.fst := by
-  obtain ⟨_,read,_,_,_,_,_,_,bd,_,_,written⟩ := host_lookup ok found kind
+  obtain ⟨_,read,_,_,_,_,_,_,bd,_,_,written,_⟩ := host_lookup ok found kind
   exact written.trans (boundary_row (o := (project g p).outer) read bd).symm
 
 end Kernel.ReadProgram

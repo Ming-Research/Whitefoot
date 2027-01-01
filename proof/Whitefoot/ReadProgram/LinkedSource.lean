@@ -125,9 +125,7 @@ theorem builtOf_supplied (g : Given) (src : SourceProgram) :
 /-- A name of one of the program's own functions finds that function. -/
 theorem builtOf_own {g : Given} {src : SourceProgram} {fn : String} {c : Callable}
     (own : (builtOf g src).callables.find? (·.name == fn) = some c) : (builtOf g src).callable? fn = some c := by
-  unfold Built.callable? Built.named
-  rw [List.find?_append, own]
-  rfl
+  exact Built.own_lookup own
 
 /-- The name of a formal is no instance's, and starts as one does. -/
 theorem FormalAt.name_chars (x : FormalAt) :
@@ -155,9 +153,9 @@ theorem FormalAt.name_apart (x : FormalAt) (b : Parts) (i : Inst) : x.name ≠ b
 
 /-- Where a name the setting finds comes from: a function of the program that
 has a declaration, at an instance, or a formal. -/
-theorem named_origin {g : Given} {src : SourceProgram} {c : Callable} (mem : c ∈ (builtOf g src).named) :
+theorem named_declaration {g : Given} {src : SourceProgram} {c : Callable} (mem : c ∈ (builtOf g src).named) :
     (∃ i m f d body tree, declarationOf (partsOf g src).raw i.fn = some (m, f, d) ∧
-      callableAt (partsOf g src) i m f d body tree = some c) ∨ ∃ x : FormalAt, c.name = x.name := by
+      callableAt (partsOf g src) i m f d body tree = some c) ∨ ∃ x : FormalAt, c = x.callable (partsOf g src) src := by
   rcases List.mem_append.1 mem with own | passed
   · obtain ⟨i, _, got⟩ := List.mem_filterMap.1 own
     obtain ⟨⟨m, f, d⟩, decl, read⟩ := Option.bind_eq_some_iff.1 got
@@ -166,10 +164,17 @@ theorem named_origin {g : Given} {src : SourceProgram} {c : Callable} (mem : c �
     unfold passedBy at passed
     rcases List.mem_append.1 (oneOfEach_mem (List.mem_filter.1 passed).1) with formal | function
     · obtain ⟨x, _, eq⟩ := List.mem_map.1 formal
-      exact .inr ⟨x, eq ▸ rfl⟩
+      exact .inr ⟨x, eq.symm⟩
     · obtain ⟨i, _, got⟩ := List.mem_filterMap.1 function
       obtain ⟨⟨m, f, d⟩, decl, read⟩ := Option.bind_eq_some_iff.1 got
       exact .inl ⟨i, m, f, d, _, _, decl, read⟩
+
+theorem named_origin {g : Given} {src : SourceProgram} {c : Callable} (mem : c ∈ (builtOf g src).named) :
+    (∃ i m f d body tree, declarationOf (partsOf g src).raw i.fn = some (m, f, d) ∧
+      callableAt (partsOf g src) i m f d body tree = some c) ∨ ∃ x : FormalAt, c.name = x.name := by
+  rcases named_declaration mem with h | ⟨x,rfl⟩
+  · exact .inl h
+  · exact .inr ⟨x,rfl⟩
 
 theorem suppliedAt_origin {b : Parts} {n : String} {args : ClosedArgs} {a : Prelude.Application}
     {s : Prelude.Specialization} (h : suppliedAt b n args = some (a, s)) :

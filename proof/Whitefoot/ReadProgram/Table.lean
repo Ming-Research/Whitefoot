@@ -2,6 +2,8 @@ module
 
 public import Whitefoot.ReadProgram.NamesAgree
 public import Whitefoot.ReadProgram.Targets
+public import Whitefoot.ReadProgram.WindowProof
+public import Whitefoot.SyntaxProof.Select
 
 @[expose] public section
 
@@ -48,7 +50,7 @@ private theorem callable_declared {g : Given} {p : SourceProgram} {c : Callable}
     rw [eq] at found
     cases found
 
-private theorem freshApps (xs : List (Prelude.Application × Prelude.Specialization)) :
+theorem freshApps (xs : List (Prelude.Application × Prelude.Specialization)) :
     ((xs.foldr (init := []) (fun a as => if as.any (·.1.id == a.1.id) then as else a :: as)).map
       (·.1.id)).Nodup := by
   induction xs with
@@ -68,23 +70,43 @@ theorem applied_key {b : Built} {a : Prelude.Application} {s : Prelude.Specializ
     (h : Applied b a s) :
     s.fn.name = a.id ∧ ∃ fs, a.id = b.parts.name ⟨.prel a.name,
       a.types.map (Ty.toTyRef 0) ++ a.consts.map (CArg.toTyRef 0), fs⟩ := by
-  obtain ⟨_, _, _, _, _, read⟩ := h
-  unfold applicationOf at read
-  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨⟨_,_⟩, _, read⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨⟨_,_⟩, _, read⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨fs, _, read⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
-  cases read
-  exact ⟨rfl,fs,rfl⟩
+  exact ⟨h.name, h.1⟩
+
+private theorem formal_origin {b : Built} {c : FormalCall} (mem : c ∈ (outerOf b).formals) :
+    ∃ x : FormalAt, c.formal = x.name := by
+  obtain ⟨⟨u,t⟩, _, got⟩ := List.mem_flatMap.mp (show c ∈ formalCalls b from mem)
+  unfold unitFormals at got
+  split at got
+  · contradiction
+  split at got
+  · contradiction
+  obtain ⟨⟨_,_⟩, _, got⟩ := List.mem_filterMap.mp got
+  obtain ⟨⟨x,_⟩, _, got⟩ := Option.bind_eq_some_iff.mp got
+  obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.mp got
+  obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.mp got
+  cases got
+  exact ⟨x,rfl⟩
+
+private theorem formal_names (b : Built) (o : Outer) :
+    (((o.formalDecls b).filterMap fun c => (b.boundary? c).map fun boundary =>
+      ({ name := c.name, boundary, body := none } : Fn Ty RelClause)).map Fn.name).Sublist
+        (o.formals.map (·.formal)).eraseDups := by
+  have keys : ((o.formalDecls b).map Callable.name).Sublist (o.formals.map (·.formal)).eraseDups := by
+    have sub := names_subset (xs := (o.formals.map (·.formal)).eraseDups)
+      (f := b.callable?) Callable.name id fun _ _ found => by simpa using List.find?_some found
+    rw [List.map_id] at sub
+    exact sub
+  refine List.Sublist.trans (names_subset _ _ ?_) keys
+  intro c f read
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp read
+  rfl
 
 theorem function_unique (g : Given) (p : SourceProgram) (views : String → Option (BodyView Ty)) :
     let b := builtOf g p
     ((functionsOf b (outerOf b) views).map Fn.name).Nodup := by
   intro b
   unfold functionsOf
-  rw [List.map_append, List.map_map]
+  rw [List.map_append, List.map_append, List.map_map]
   have names : ((outerOf b).apps.map fun x => x.2.fn.name) = (outerOf b).apps.map (·.1.id) := by
     apply List.map_congr_left
     intro x h
@@ -99,14 +121,27 @@ theorem function_unique (g : Given) (p : SourceProgram) (views : String → Opti
     intro c y read
     unfold Built.hostFn at read
     split at read <;> obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp read <;> rfl
-  refine List.nodup_append.mpr ⟨subset.nodup (callable_unique g p), freshApps _, ?_⟩
-  intro x hx y hy eq
-  obtain ⟨c, hc, rfl⟩ := List.mem_map.mp (subset.subset hx)
-  obtain ⟨⟨a,s⟩, ha, rfl⟩ := List.mem_map.mp hy
-  obtain ⟨i, name, notPrel⟩ := callable_declared (g := g) (p := p) hc
-  obtain ⟨fs, key⟩ := (applied_key (outer_application ha)).2
-  have same := name_injective (name.symm.trans (eq.trans key))
-  exact notPrel a.name (congrArg Modules.Inst.fn same)
+  have formal := formal_names b (outerOf b)
+  refine List.nodup_append.mpr ⟨List.nodup_append.mpr
+    ⟨subset.nodup (callable_unique g p), freshApps _, ?_⟩,
+    formal.nodup (SelectProof.nodup_eraseDups _ _ (Nat.le_refl _)), ?_⟩
+  · intro x hx y hy eq
+    obtain ⟨c, hc, rfl⟩ := List.mem_map.mp (subset.subset hx)
+    obtain ⟨⟨a,s⟩, ha, rfl⟩ := List.mem_map.mp hy
+    obtain ⟨i, name, notPrel⟩ := callable_declared (g := g) (p := p) hc
+    obtain ⟨fs, key⟩ := (applied_key (outer_application ha)).2
+    have same := name_injective (name.symm.trans (eq.trans key))
+    exact notPrel a.name (congrArg Modules.Inst.fn same)
+  · intro x hx y hy eq
+    obtain ⟨c, hc, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp (formal.subset hy))
+    obtain ⟨formal, key⟩ := formal_origin hc
+    rcases List.mem_append.mp hx with own | app
+    · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp (subset.subset own)
+      obtain ⟨i, name, _⟩ := callable_declared (g := g) (p := p) hf
+      exact formal.name_apart _ i (key.symm.trans (eq.symm.trans name))
+    · obtain ⟨⟨a,s⟩, ha, rfl⟩ := List.mem_map.mp app
+      obtain ⟨fs, name⟩ := (outer_application ha).1
+      exact formal.name_apart b.parts _ (key.symm.trans (eq.symm.trans name))
 
 theorem functions_agree {g : Given} {std : Modules.DirId} {p : SourceProgram}
     (ok : (reader g std).Accepts p) :
@@ -186,15 +221,26 @@ theorem supplied_lookup (ok : (reader g std).Accepts p) {fn : String} {off : Nat
     let r := project g p
     ∃ a s, r.outer.app? t.name = some (a,s) ∧ r.built.callable? t.name = none ∧
       t.closes = (a.name == "shared_close") ∧
-      t.params = s.fn.boundary.params.map (fun q => (q.name, q.mode)) ∧ Applied r.built a s := by
+      t.params = s.fn.boundary.params.map (fun q => (q.name, q.mode)) ∧
+      (a,s) ∈ r.outer.apps ∧ Applied r.built a s := by
   obtain ⟨_,a,s,_,app,used,name,target,_⟩ := supplied_target ok found kind
   have mem := List.mem_of_getElem? app
   have nd : ((project g p).outer.apps.map (·.1.id)).Nodup := by
     rw [(parallelSource (projected ok).1).2.1]
     exact freshApps _
-  refine ⟨a,s,?_,?_,by rw [target]; rfl,by rw [target]; rfl,used⟩
-  · rw [name]; exact listed_find nd mem
+  refine ⟨a,s,?_,?_,by rw [target]; rfl,by rw [target]; rfl,mem,used⟩
   · rw [name]
-    exact List.find?_eq_none.mpr fun c hc eq => separate_names ok hc mem (eq_of_beq eq)
+    unfold Outer.app?
+    rw [List.find?_append, show (project g p).outer.apps.find? (·.1.id == a.id) = some (a,s) from listed_find nd mem]
+    rfl
+  · rw [name]
+    have hit : (project g p).outer.app? a.id = some (a,s) := by
+      unfold Outer.app?
+      rw [List.find?_append, show (project g p).outer.apps.find? (·.1.id == a.id) = some (a,s) from listed_find nd mem]
+      rfl
+    have src := parallelSource (projected ok).1
+    rw [src.2.1,src.1] at hit
+    rw [src.1]
+    exact (applicationOrigin hit).2
 
 end Kernel.ReadProgram

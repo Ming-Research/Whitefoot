@@ -22,7 +22,7 @@ theorem supplied_contexts (ok : (reader g std).Accepts p) : SuppliedContexts (re
 /-- A function that closes shared state takes each argument by value. -/
 theorem close_modes (ok : (reader g std).Accepts p) : CloseModes (reader g std) p := by
   intro caller offset t entry found kind close q mem
-  obtain ⟨a,s,_,_,which,params,applied⟩ := supplied_lookup ok found kind
+  obtain ⟨a,s,_,_,which,params,_,applied⟩ := supplied_lookup ok found kind
   have all := (applied_params applied).2.2 (eq_of_beq (which.symm.trans close))
   rw [params] at mem
   obtain ⟨x,inside,rfl⟩ := List.mem_map.mp mem

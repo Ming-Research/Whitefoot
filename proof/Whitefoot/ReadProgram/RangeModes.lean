@@ -76,7 +76,7 @@ theorem supplied_ranges (ok : (reader g std).Accepts p)
             | .ref, .named (.prelude "Entries") _ _ _ => true
             | _, _ => false) := by
   let r := project g p
-  obtain ⟨a,s,app,miss,_,params,used⟩ := supplied_lookup ok found kind
+  obtain ⟨a,s,app,miss,_,params,_,used⟩ := supplied_lookup ok found kind
   refine ⟨a,s,app,params,?_⟩
   change declarationOf? r.built r.outer r.input.chapterSetting some t.name = _ at read
   unfold declarationOf? at read

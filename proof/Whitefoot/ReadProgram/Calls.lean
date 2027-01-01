@@ -65,7 +65,7 @@ structure RecordBody where
   position : String → String → Option SPos
 
 def recordBody (b : Built) (f : SourceFn) : Option RecordBody := do
-  let caller ← b.callable? f.name
+  let caller ← b.callables.find? (·.name == f.name)
   let (m, file, d) ← Modules.definitionOf b.parts.raw caller.inst.fn
   let scope := NameScope.of b.parts.given.modules b.parts.given.types b.parts.raw m file d
   return ⟨b, caller, f, scope, ← b.types f.name, bindingPosition f⟩

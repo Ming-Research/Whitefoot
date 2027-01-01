@@ -97,7 +97,7 @@ def declarationOf? (b : Built) (o : Outer) (σ : StateSetting) (toTy : MT → Op
   let owned (ts : List Ty) : Option (List σ.Ty) := ts.mapM fun t => toTy (.owned t)
   match b.callable? fn with
   | some c =>
-    if c.bodied then none else do
+    if !c.supplied then none else do
       let sig ← signatureOf b o σ toTy c
       let ty ← toTy (c.result b.parts).2
       let referents := c.params.filterMap fun (x, t) => (referentOf t).map (x, ·)

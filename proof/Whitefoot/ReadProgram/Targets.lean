@@ -38,7 +38,37 @@ theorem application_name {b : Parts} {cx : TCtx} {i : Modules.Inst} {pt : Nat} {
   exact ⟨rfl, rfl, raw, h, rfl⟩
 
 def Applied (b : Built) (a : Prelude.Application) (s : Prelude.Specialization) : Prop :=
-  ∃ cx i pt c n, applicationOf b.parts cx i pt c n = some (a,s)
+  (∃ fs, a.id = b.parts.name ⟨.prel a.name, a.types.map (Ty.toTyRef 0) ++
+    a.consts.map (CArg.toTyRef 0), fs⟩) ∧
+  ∃ raw, Prelude.specializationOf a.name a.types a.consts b.parts.inv = some raw ∧
+    s = { raw with fn := { raw.fn with name := a.id } }
+
+theorem Applied.name {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
+    (h : Applied b a s) : s.fn.name = a.id := by
+  obtain ⟨_, _, rfl⟩ := h.2
+  rfl
+
+private theorem supplied_applied {b : Built} {n : String} {args : ClosedArgs}
+    {a : Prelude.Application} {s : Prelude.Specialization}
+    (h : suppliedAt b.parts n args = some (a,s)) : Applied b a s := by
+  unfold suppliedAt at h
+  obtain ⟨fs, _, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨raw, found, h⟩ := Option.map_eq_some_iff.mp h
+  cases h
+  exact ⟨⟨fs, rfl⟩, raw, found, rfl⟩
+
+private theorem bound_applied {b : Built} {t : FnTy} {a : Prelude.Application} {s : Prelude.Specialization}
+    (h : boundCallee b t = some (some (.inl (a,s)))) : Applied b a s := by
+  unfold boundCallee at h
+  split at h
+  · cases h
+  split at h
+  · obtain ⟨_, supplied, eq⟩ := Option.map_eq_some_iff.mp h
+    cases eq
+    exact supplied_applied supplied
+  · split at h
+    · cases h
+    · split at h <;> cases h
 
 private theorem unit_application {b : Built} {u : Piece} {t : Option Tree} {call : OuterCall}
     (member : Sum.inl call ∈ unitCalls b u t) {a : Prelude.Application} {s : Prelude.Specialization}
@@ -55,13 +85,29 @@ private theorem unit_application {b : Built} {u : Piece} {t : Option Tree} {call
         · rename_i app eq
           cases got
           cases hit
-          exact ⟨_, _, _, _, _, eq⟩
+          unfold applicationOf at eq
+          obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp eq
+          obtain ⟨⟨_,_⟩, _, eq⟩ := Option.bind_eq_some_iff.mp eq
+          obtain ⟨⟨_,_⟩, _, eq⟩ := Option.bind_eq_some_iff.mp eq
+          obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp eq
+          obtain ⟨fs, _, eq⟩ := Option.bind_eq_some_iff.mp eq
+          obtain ⟨raw, found, eq⟩ := Option.bind_eq_some_iff.mp eq
+          cases eq
+          exact ⟨⟨fs, rfl⟩, raw, found, rfl⟩
         · cases got
       · split at got
         · contradiction
         · split at got <;> cases got
           contradiction
-      all_goals cases got
+      all_goals first
+        | cases got
+        | (split at got
+           · cases got
+           · rename_i k hk
+             cases got
+             obtain ⟨_, _, bound⟩ := Option.bind_eq_some_iff.mp hk
+             exact bound_applied (bound.trans (congrArg (fun z => some (some z)) hit))
+           · cases got)
 
 private theorem kept {α : Type} (test : α → List α → Bool) (xs : List α) (x : α)
     (mem : x ∈ xs.foldr (fun a as => if test a as then as else a :: as) []) : x ∈ xs := by
@@ -144,8 +190,7 @@ theorem supplied_target (ok : (reader g std).Accepts p) {fn : String} {off : Nat
           apply outer_application
           rw [← (parallelSource (projected ok).1).2.1]
           exact List.mem_of_getElem? app
-        obtain ⟨cx,inst,pt,c,n,read⟩ := applied
-        exact ⟨i,a,s,key,app,⟨cx,inst,pt,c,n,read⟩,(application_name read).2.1,rfl,rfl⟩
+        exact ⟨i,a,s,key,app,applied,applied.name,rfl,rfl⟩
 
 end Kernel.ReadProgram
 
@@ -232,25 +277,18 @@ theorem applied_boundary {b : Built} {a : Prelude.Application} {s : Prelude.Spec
     s.fn.boundary.supplied = true ∧
       s.fn.boundary.row.all (fun e => s.fn.boundary.params.any fun p =>
         p.name == e.root && p.mode != .owned) = true := by
-  obtain ⟨_, _, _, _, _, read⟩ := applied
-  have name := (application_name read).1
-  obtain ⟨raw, found, rfl⟩ := (application_name read).2.2
-  rw [← name] at found
+  obtain ⟨raw, found, rfl⟩ := applied.2
   have same := instantiated (a := a) (s := raw) found
   exact same.2.2
 
 theorem applied_body {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
     (applied : Applied b a s) : s.fn.body = none := by
-  obtain ⟨_, _, _, _, _, read⟩ := applied
-  obtain ⟨raw, found, rfl⟩ := (application_name read).2.2
-  rw [← (application_name read).1] at found
+  obtain ⟨raw, found, rfl⟩ := applied.2
   exact (instantiated (a := a) (s := raw) found).1
 
 theorem applied_names {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
     (applied : Applied b a s) : s.contract.params = s.fn.boundary.params.map (·.name) := by
-  obtain ⟨_, _, _, _, _, read⟩ := applied
-  obtain ⟨raw, found, rfl⟩ := (application_name read).2.2
-  rw [← (application_name read).1] at found
+  obtain ⟨raw, found, rfl⟩ := applied.2
   exact (instantiated (a := a) (s := raw) found).2.1
 
 theorem declaration_supplied {g : Given} {std : Modules.DirId} {p : SourceProgram}
@@ -284,7 +322,7 @@ theorem declaration_supplied {g : Given} {std : Modules.DirId} {p : SourceProgra
         rw [hd] at hs
         cases hs
         exact n
-      · rw [ctx, supplied]; simp [host]
+      · rw [ctx, supplied]; simpa using host
       · rw [ctx, results, result]; rfl
       · rw [ctx, params, sigparams]
         change c.params = (c.params.map marked).map (fun p => (p.1,p.2.1))
@@ -300,9 +338,16 @@ theorem declaration_supplied {g : Given} {std : Modules.DirId} {p : SourceProgra
     cases eq
     have n : a.id = name := by simpa using List.find?_some app
     have used : Applied r.built a s := by
-      apply outer_application
-      rw [← (parallelSource (projected ok).1).2.1]
-      exact List.mem_of_find?_eq_some app
+      have listed := List.mem_of_find?_eq_some app
+      unfold r at listed ⊢
+      rw [(parallelSource (projected ok).1).2.1] at listed
+      rcases List.mem_append.mp listed with called | bound
+      · exact outer_application called
+      · rw [outerOf_bound, (parallelSource (projected ok).1).1, builtOf_supplied] at bound
+        unfold suppliedBy at bound
+        obtain ⟨⟨_,_⟩, _, got⟩ := List.mem_filterMap.mp (oneOfEach_mem bound)
+        rw [(parallelSource (projected ok).1).1]
+        exact supplied_applied got
     obtain ⟨_, supplied, results, _⟩ := supplied_params (I := r.input) hd
     obtain ⟨fn, _, types, _⟩ := supplied_signature (I := r.input) hs
     refine ⟨fn.trans n, ?_, ?_, types⟩ <;> unfold suppliedSignature at hs <;>
