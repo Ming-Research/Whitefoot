@@ -261,6 +261,41 @@ theorem MemberReturns.of_earlier {env : Env} {start : EntryStart} {received : st
 
 #print axioms MemberReturns.of_earlier
 
+open PrefixInduction in
+/-- The unchanged successor is itself in the strict past. Thus even
+the last earlier turn needs no row comparison, and no capture proof
+is used for the step out of the pending frame. -/
+theorem MemberReturns.of_selected {env : Env} {start : EntryStart} {received : start.Formed}
+    (wit : Witness R) {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {limit : Nat}
+    (path : SelectedPrefix (R.started src start received) env ms ss limit) :
+    letI := R.bodyTypes src
+    let A := wit.realized src env start received
+    let Q := A.selected ms ss limit
+    Q.Static → constantsHeld A.tc A.prog (Machine.start A.code).store = true →
+    (∀ i, i + 1 < limit → Q.RealizesAt (ms i)) →
+    (∀ i, i + 2 < limit → Q.Carries (ms i) (ss i) (ms (i+1))) →
+    (∀ i, i + 1 < limit → (ms (i+1)).strand? s = (ms i).strand? s →
+      ∀ under k rs atEnd,
+        FrameReturns R src (ms i :: prior ms i) s under (ms i) (prior ms i) k rs atEnd →
+        DecisionEndsAt Q (ms i) k) →
+    MemberReturns R src (ms limit) (prior ms limit) s f := by
+  letI := R.bodyTypes src
+  intro A Q checks constants rows edges tails
+  apply MemberReturns.of_earlier (env := env) (received := received)
+    (ms := ms) (ss := ss) (limit := limit) wit
+  intro u n later sub same under k rs atEnd ret
+  obtain ⟨j, lt, rfl, eq⟩ := SelectedPrefix.strictSuffix sub
+  cases j with
+  | zero => simp [prior] at eq
+  | succ i =>
+    rw [prior] at eq
+    obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+    exact ⟨Realized.Selected.arrivedFrom (Q := A) path (i := i) (by omega)
+      checks constants (fun j hj => rows j (by omega)) (fun j hj => edges j (by omega)),
+      rows i lt, tails i lt same under k rs atEnd ret⟩
+
+#print axioms MemberReturns.of_selected
+
 private theorem trace_before {env : Env} {start : EntryStart} {received : start.Formed}
     (ex : Execution (R.started src start received) env (m :: xs))
     {n : Event} {ys : Path} (sub : n :: ys <:+ m :: xs) :

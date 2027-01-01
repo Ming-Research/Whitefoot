@@ -170,6 +170,25 @@ theorem strict_iff (le : i ≤ n) :
   have lt := Nat.lt_of_lt_of_le hk le
   exact ⟨atTurn path (Nat.le_of_lt lt), ms (k+1), ss k, ⟨k, lt, rfl, rfl, rfl⟩, segment hk le⟩
 
+/-- Only the rows and transitions strictly before the requested
+turn enter arrival. In particular the argument works when the row
+comparisons have been proved directly for call members. -/
+theorem arrivedFrom [DecidableEq T] (le : i ≤ n)
+    (checks : (Q.selected ms ss n).Static)
+    (constants : constantsHeld Q.tc Q.prog (Machine.start Q.code).store = true)
+    (rows : ∀ k < i, (Q.selected ms ss n).RealizesAt (ms k))
+    (edges : ∀ k < i, (Q.selected ms ss n).Carries (ms k) (ss k) (ms (k+1))) :
+    (Q.selected ms ss n).Arrived (ms i) := by
+  apply SeqRun.Arrived.of_past checks (atTurn path le) constants
+  · intro a prior
+    obtain ⟨k, lt, rfl⟩ := strict path le prior
+    exact rows k lt
+  · intro a s b edge
+    obtain ⟨k, lt, rfl, rfl, rfl⟩ := crossed path le edge
+    exact edges k lt
+
+#print axioms arrivedFrom
+
 variable [PointReading P] [DecidableEq T]
 
 theorem row (free : Q.MemberFree)
@@ -259,13 +278,9 @@ theorem facts (lt : i < n) : (Q.selected ms ss n).SourceFacts (ms i) :=
   Selected.facts h.path h.free (Nat.le_of_lt lt) t.machine t.answers
 
 theorem arrived (le : i ≤ n) : (Q.selected ms ss n).Arrived (ms i) := by
-  apply SeqRun.Arrived.of_past h.staticChecks (Selected.atTurn h.path le) h.constants
-  · intro a prior
-    obtain ⟨k, lt, rfl⟩ := Selected.strict h.path le prior
-    exact h.row (Nat.lt_of_lt_of_le lt le)
-  · intro a s b edge
-    obtain ⟨k, lt, rfl, rfl, rfl⟩ := Selected.crossed h.path le edge
-    exact Selected.carries h.path h.free (h.kept k (Nat.lt_of_lt_of_le lt le))
+  exact Selected.arrivedFrom h.path le h.staticChecks h.constants
+    (fun k lt => h.row (Nat.lt_of_lt_of_le lt le))
+    (fun k lt => Selected.carries h.path h.free (h.kept k (Nat.lt_of_lt_of_le lt le)))
 
 theorem reached (lt : i < n) : (Q.selected ms ss n).Reached (ms i) := by
   refine (h.arrived (Nat.le_of_lt lt)).source (h.row lt) (h.facts lt) ?_
