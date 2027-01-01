@@ -230,7 +230,7 @@ theorem MemberLaunch.produced (L : MemberLaunch c env ms p j st g members cells 
     have lt := (List.getElem?_eq_some_iff.mp (Option.map_eq_some_iff.mp here).choose_spec.1).1
     cases F.roles u z X f rest store evs ctl w.after w.before w.below look ran with
     | own at_ _ =>
-      exact .own (w.made.of_row reach (own_step step live who look ran.mode) ⟨at_, look, store, ran⟩ lt)
+      exact .own (CallProof.MadeAt.of_row w.made reach (own_step step live who look ran.mode) ⟨at_, look, store, ran⟩ lt)
     | callee before issued open_ strand _ =>
       refine .inside ⟨⟨_, _, _, _, _, _, _, _, _, before, issued, open_, strand, ?_⟩⟩
       rintro ⟨rfl, X', _, _, _, _, other, ranOther, late⟩
