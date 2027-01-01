@@ -116,6 +116,16 @@ either. -/
 #eval check "the other field differs" (arms whole ["invariant other: p.x != r.x;"] [])
 #eval check "either field may differ" (arms whole ["invariant other: p.left != r.left;"] [] pairOnly "Pair") { invariant := 1 }
 
+/-! A computed truth value that no branch has made a fact. Whether it is true
+rests on the tag too. -/
+
+def computed (pres : List String) : String :=
+  two single "Marked" pres
+    ["let equal = p == r;", "invariant known: band(band(p.x >= 0_u64, r.x >= 0_u64), equal is True);"]
+
+#eval check "a computed equality" (computed ["p.x == r.x"])
+#eval check "a computed equality, a field unknown" (computed []) { invariant := 1 }
+
 /-! A struct with an array in it. The first is a limit (`LEAN-L9/1205.md`): all
 parts are known equal, and no comparison of all parts covers an array. The
 second does not follow. -/
