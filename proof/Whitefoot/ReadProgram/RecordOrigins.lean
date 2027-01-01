@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ReadProgram.SourceProof
 public import Whitefoot.ReadRecords.ProgramProof
+public import Whitefoot.ReadRecords.ReturnOrigins
 
 @[expose] public section
 
@@ -130,12 +131,12 @@ private theorem itemData {f : FileId} {item : Tree} {d : DeclView} (syn : L3.Sou
     refine ⟨rfl, ?_, ?_, ?_⟩
     all_goals first | exact fun _ => q | exact fun _ => ⟨q, {file := f, role := .signature}, headerBinders (readGenerics {file := f, role := .signature} (child? n "generics")).1, rfl, rfl⟩ | intro h; cases h
 
-private theorem itemStatement {f : FileId} {item : Tree} {d : DeclView}
+private theorem itemFunction {f : FileId} {item n : Tree} {d : DeclView}
     (syn : L3.SourceRecord.ItemSyntax item) (hd : (readItem f item).1 = .decl d)
-    (fn : d.kind = .func) {s : Modules.StmtW} (mem : s ∈ d.stmts) :
-    StmtReading s (unreadIn f item = []) := by
-  obtain ⟨n, inside, good, named, _, _, _, data⟩ := itemData syn hd
-  have prod := (data fn).1
+    (inside : n ∈ item.kids) (prod : n.prod = "fn_decl") :
+    ∃ x, (readFn {file := f, role := .signature} n x).1 = d ∧
+      (unreadIn f item = [] → (readFn {file := f, role := .signature} n x).2.unread = []) := by
+  have named : n.prod ≠ "" := by rw [prod]; decide
   obtain ⟨valid, kind⟩ := good_item syn
   obtain ⟨m, one, _⟩ := item_node valid kind
   have same : n ∈ item.kids.filter (·.prod != "") := List.mem_filter.mpr ⟨inside, by simp [named]⟩
@@ -149,7 +150,7 @@ private theorem itemStatement {f : FileId} {item : Tree} {d : DeclView}
   | some x =>
     rw [label] at hd
     cases hd
-    exact readFn_statement (w := {file := f, role := .signature}) (x := x) good mem
+    exact ⟨x, rfl, id⟩
 
 /-- Only the selected files contribute to the unread list. -/
 def FileClean (p : SourceProgram) (f : FileId) : Prop :=
@@ -243,8 +244,10 @@ private theorem childInfo {item n : Tree} (syn : L3.SourceRecord.ItemSyntax item
 /-- The untyped record and the source rewriter select the same declaration by span. -/
 private theorem recordData {p : SourceProgram} {f : FileId} {d : DeclView}
     (hd : d ∈ ((readProgram p).view f).decls) :
-    DeclShape d ∧ (d.kind = .func → ∀ s ∈ d.stmts, StmtReading s (FileClean p f)) ∧
+    DeclShape d ∧
       ∃ n, declarationNode (treesOf p .source) f d = some n ∧ ReadRecords.Good n ∧
+      (d.kind = .func → ∃ x, (readFn {file := f, role := .signature} n x).1 = d ∧
+        (FileClean p f → (readFn {file := f, role := .signature} n x).2.unread = [])) ∧
       (d.kind = .struct → n.prod = "struct_decl") ∧
       (d.kind = .enum → n.prod = "enum_decl") ∧
       (d.kind = .func → n.prod = "fn_decl" ∧
@@ -273,13 +276,12 @@ private theorem recordData {p : SourceProgram} {f : FileId} {d : DeclView}
       · rw [eq] at same
         cases same
         exact ok.shape
-    constructor
-    · intro fn s hs
-      apply (itemStatement (every i hi) eq fn hs).enclosing
-      intro clean
-      exact List.flatMap_eq_nil_iff.mp (tree_clean (ReadRecords.mem_of_lookup ht) clean) i hi
     obtain ⟨n, hn, gn, named, span, data⟩ := itemData (every i hi) eq
-    refine ⟨n, ?_, gn, data⟩
+    have cleanItem : FileClean p f → unreadIn f i = [] := fun clean =>
+      List.flatMap_eq_nil_iff.mp (tree_clean (ReadRecords.mem_of_lookup ht) clean) i hi
+    refine ⟨n, ?_, gn, fun fn =>
+      (itemFunction (every i hi) eq hn (data.2.2 fn).1).elim fun x h =>
+        ⟨x, h.1, fun clean => h.2 (cleanItem clean)⟩, data⟩
     unfold declarationNode
     rw [ht, Option.bind_some]
     have mem : n ∈ items.flatMap Tree.kids := List.mem_flatMap.mpr ⟨i,hi,hn⟩
@@ -305,8 +307,25 @@ private theorem recordData {p : SourceProgram} {f : FileId} {d : DeclView}
 
 theorem recordStatement {p : SourceProgram} {f : FileId} {d : DeclView}
     (hd : d ∈ ((readProgram p).view f).decls) (fn : d.kind = .func)
-    {s : Modules.StmtW} (hs : s ∈ d.stmts) : StmtReading s (FileClean p f) :=
-  (recordData hd).2.1 fn s hs
+    {s : Modules.StmtW} (hs : s ∈ d.stmts) : StmtReading s (FileClean p f) := by
+    obtain ⟨n, _, good, origin, _⟩ := (recordData hd).2
+    obtain ⟨x, decl, quiet⟩ := origin fn
+    rw [← decl] at hs
+    exact (readFn_statement (w := {file := f, role := .signature}) (x := x) good hs).enclosing quiet
+
+theorem recordReturn {p : SourceProgram} {f : FileId} {d : DeclView}
+    (hd : d ∈ ((readProgram p).view f).decls) (fn : d.kind = .func)
+    {s : Modules.StmtW} {es : List Modules.ExprW} (hs : s ∈ d.stmts) (ret : s.kind = .ret es) :
+    ∃ n t, declarationNode (treesOf p .source) f d = some n ∧ ReadRecords.Good n ∧
+      Desc t n ∧ t.prod = "return_stmt" ∧ s.site = nodeSpan f t ∧
+      (gather (readExpr {file := f}) (children t "expr")).1 = es ∧
+      (FileClean p f → (readSimple {file := f} t).2.unread = []) := by
+  obtain ⟨n, picked, good, origin, _⟩ := (recordData hd).2
+  obtain ⟨x, decl, quiet⟩ := origin fn
+  rw [← decl] at hs
+  obtain ⟨t, sub, prod, site, exprs, reports⟩ :=
+    readFn_return (w := {file := f, role := .signature}) (n := n) (x := x) hs ret
+  exact ⟨n, t, picked, good, sub, prod, site, exprs, fun clean => reports (quiet clean)⟩
 
 theorem recordShape {p : SourceProgram} {f : FileId} {d : DeclView}
     (hd : d ∈ ((readProgram p).view f).decls) : DeclShape d :=
@@ -321,6 +340,7 @@ theorem recordOrigin {p : SourceProgram} {f : FileId} {d : DeclView}
       (d.kind = .func → n.prod = "fn_decl" ∧
         ∃ w outer, d.header.params = (readSignature .header w outer n).1.params ∧
           d.header.results = (readSignature .header w outer n).1.results) := by
-  exact (recordData hd).2.2
+  obtain ⟨n, picked, good, _, data⟩ := (recordData hd).2
+  exact ⟨n, picked, good, data⟩
 
 end Kernel.ReadProgram.Declarations

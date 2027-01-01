@@ -101,6 +101,43 @@ theorem StmtReading.return_item {clean : Prop} {stmt : Modules.StmtW} {es : List
     ⟨(good.childIn hk).good, (good.childIn hk).prod⟩) item
   exact ⟨w, n, e, good, prod, atE, valid, found, reports⟩
 
+open DeliveryProof
+
+theorem Good.subtree {n t : Tree} (good : Good n) (sub : Desc t n) : t ∈ n.subtrees := by
+  unfold Tree.subtrees
+  exact (all_mem _ _ _ (by have := size_bound good.shapes; omega)).mpr sub
+
+private theorem below_node {n t : Tree} (good : Good n) (sub : Desc t n)
+    (kind : t.prod = "return_stmt") : Good t := by
+  induction sub with
+  | refl => exact good
+  | kid mem inside ih =>
+    rcases good.below mem with ⟨x, rfl⟩ | valid
+    · have eq := Desc.leaf_inv inside
+      rw [eq] at kind
+      contradiction
+    exact ih valid
+
+/-- The returned expression comes from the declaration selected by the
+source builder, at its written list index before filtering calls. -/
+theorem record_return_item {p : SourceProgram} {f : Modules.FileId} {d : Modules.DeclView}
+    (hd : d ∈ ((readProgram p).view f).decls) (fn : d.kind = .func)
+    {s : Modules.StmtW} {es : List Modules.ExprW} (hs : s ∈ d.stmts) (ret : s.kind = .ret es)
+    {i : Nat} {c : Modules.CallW} (item : es[i]? = some (.call c)) :
+    ∃ n t e, ReadProgram.declarationNode (treesOf p .source) f d = some n ∧ Good n ∧
+      Desc t n ∧ t.prod = "return_stmt" ∧ s.site = nodeSpan f t ∧
+      (children t "expr")[i]? = some e ∧ Good e ∧ Desc e n ∧
+      (readExpr {file := f} e).1 = some (.call c) ∧
+      (ReadProgram.Declarations.FileClean p f → (readSimple {file := f} t).2.unread = []) := by
+  obtain ⟨n, t, picked, good, sub, prod, site, exprs, quiet⟩ :=
+    ReadProgram.Declarations.recordReturn hd fn hs ret
+  have valid := below_node good sub prod
+  rw [← exprs] at item
+  obtain ⟨e, index, ge, read⟩ := gathered_position (fun k hk =>
+    ⟨(valid.childIn hk).good, (valid.childIn hk).prod⟩) item
+  exact ⟨n, t, e, picked, good, sub, prod, site, index, ge,
+    child_desc sub (valid.childIn (List.mem_of_getElem? index)).mem, read, quiet⟩
+
 end Kernel.ReadRecords
 
 namespace Kernel.ReadProgram
