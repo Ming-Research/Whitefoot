@@ -307,9 +307,7 @@ def Judges.reachFast (J : Judges Q) (start : List BNode) : List BNode :=
 
 @[csimp] theorem Judges.reach_eq_fast : @Judges.reach = @Judges.reachFast := by
   funext Q J start
-  unfold Judges.reachFast
-  rw [Judges.reachRounds_eq]
-  rfl
+  exact (J.reachRounds_eq (List.range (J.nodes.length + 1)) start.eraseDups).symm
 
 /-- Whether the declared boundary of one of a member's calls reaches a type
 whose shared-access cell is one-word cell [TYPE-12]. -/
