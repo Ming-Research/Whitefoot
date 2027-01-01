@@ -318,7 +318,7 @@ theorem range_placed {o : ObservationPath} {base : Path} {ty : σ.Ty} {a : Owned
 
 /-- `terminal_kept` through a range: its elements are counted by the range itself, and
 below one of them the path is an ordinary one. -/
-theorem range_kept {o : ObservationPath} {base : Path} {ty : σ.Ty} {a b : Owned} {i : Nat} {r : Path}
+theorem range_terminal_kept {o : ObservationPath} {base : Path} {ty : σ.Ty} {a b : Owned} {i : Nat} {r : Path}
     {x : ObservedPart} (front : FromElements o) (plain : ∀ m, ObservationStep.measure m ∉ o) (each : .every ∉ o)
     (heads : HeadsAbove a b (i :: r))
     (within : ∀ el c d, σ.element ty = some el → a.at? [i] = some c → b.at? [i] = some d →
@@ -603,7 +603,7 @@ theorem attributed_kept {S T : State σ} {a b : ArrivalAt σ} {root vb : String}
       | cons i t =>
         have heads := K.heads
         rw [split] at heads
-        exact range_kept (front (mode.symm.trans range)) plain each heads
+        exact range_terminal_kept (front (mode.symm.trans range)) plain each heads
           (fun el c d => K.elements range i t el c d split) mem terminal
           (by rw [List.nil_append, ← split]; exact List.prefix_append _ _)
   obtain ⟨y, hy, sup, yp⟩ := shown
