@@ -411,6 +411,13 @@ theorem Received.entrySelections {i : Input R} {d : Reading R} (e : i.Received d
     EntrySelections d.witness i.src i.start i.base.entry.2.formed :=
   fun _ found _ _ _ param arg => e.selections found param arg
 
+theorem Received.sitePlaces {i : Input R} {d : Reading R} (e : i.Received d)
+    {placeTy : (R.setting i.src).Ty → Option R.BodyTy}
+    (types : PlaceTypes (R.setting i.src) (R.cells i.src) (R.ownType i.src) placeTy (R.bodies i.src) d.nodes)
+    (images : HandleTypes.FrozenImages (i.real d).run placeTy) :
+    SitePlaces d.witness i.src i.env i.start i.base.entry.2.formed :=
+  ⟨placeTy, types, fun _ _ _ _ _ _ _ _ _ => ⟨e.entrySelections, images⟩⟩
+
 /-- Both consumers take the same root evidence for the actual arguments. -/
 theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
     (formed : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true) :

@@ -658,7 +658,8 @@ theorem row_gave (h : SitePremises w permits src env start received)
     (ready : Ready m s f) (first : R.lastPoint src prior s f = none)
     {k n : Nat} {b : Body R.BodyTy} (point : w.nodeOf.node f.point = some (k, n))
     (body : (R.bodies src)[k]? = some b) :
-    ∃ (s0 : Store) (frames : List (Frame SourcePt)) (before : Machine SourcePt) H,
+    ∃ (s0 : Store) (frames : List (Frame SourcePt)) (before : Machine SourcePt)
+      (H : List (ObjId × ObjKind × R.BodyTy)),
       HandleTypes.Trail (w.realized src env start received).run before H ∧
       (∀ x, stackRootTy (R.bodies src) w.nodeOf frames s0 (.binding f.act x) = none) ∧
       (∀ q : Place, (∀ x, q.root ≠ .binding f.act x) → m.store.get? q = s0.get? q) ∧

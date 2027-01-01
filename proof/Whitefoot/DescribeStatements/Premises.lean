@@ -314,6 +314,17 @@ def FrozenArgument (σ : StateSetting) (sig : EntrySig σ) (act : ActId) (a : Ar
   ∃ x tx held z, (x, tx, true) ∈ sig.params ∧ a.store.get? (Place.binding act x) = some held ∧
     held.sel? = some z ∧ z.storage.root.isFrozen = true
 
+/-- Ordinary storage always has a place type. Where a reference can
+select frozen storage, the same map also covers the creation declarations
+and the entry selections use the initial declarations. -/
+def SitePlaces (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) : Prop :=
+  ∃ placeTy, PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf ∧
+    (RaceFreeRuns (R.started src start received) env → LaunchesNone (R.started src start received) env →
+    ∀ m, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
+      ∀ sig act (a : ArrivalAt (R.setting src)), a.store = m.store → FrozenArgument (R.setting src) sig act a →
+        EntrySelections w src start received ∧ HandleTypes.FrozenImages (w.realized src env start received).run placeTy)
+
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
@@ -403,11 +414,7 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
   accepts : R.Accepts src
   reads : R.Reads src
   types : TypesMatch (R.stateParams src) (R.cells src) (R.ownType src)
-  places : ∃ placeTy, PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf ∧
-    RaceFreeRuns (R.started src start received) env → LaunchesNone (R.started src start received) env →
-    ∀ m, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
-      ∀ sig act (a : ArrivalAt (R.setting src)), a.store = m.store → FrozenArgument (R.setting src) sig act a →
-        EntrySelections w src start received ∧ HandleTypes.FrozenImages (w.realized src env start received).run placeTy
+  places : SitePlaces w src env start received
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
@@ -529,6 +536,22 @@ theorem ReferencesOrdinary.no_frozen_argument {σ : StateSetting} {a : ArrivalAt
     | range => cases sel; exact List.mem_append_right _ List.mem_cons_self
   have plain := ordinary (.binding act x) held found z.storage part
   exact Bool.false_ne_true (plain.symm.trans frozen)
+
+theorem sitePlaces_of_ordinary {w : Witness R} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed}
+    (ordinary : RaceFreeRuns (R.started src start received) env → LaunchesNone (R.started src start received) env →
+      ∀ m, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
+        ReferencesOrdinary m.store) :
+    SitePlaces w src env start received ↔
+      ∃ placeTy, PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf := by
+  constructor
+  · rintro ⟨placeTy, types, _⟩
+    exact ⟨placeTy, types⟩
+  · rintro ⟨placeTy, types⟩
+    refine ⟨placeTy, types, ?_⟩
+    intro free quiet m reach sig act a store frozen
+    have plain : ReferencesOrdinary a.store := by rw [store]; exact ordinary free quiet m reach
+    exact (plain.no_frozen_argument sig act frozen).elim
 
 theorem ReferencesOrdinary.roots {store : Store} (h : ReferencesOrdinary store) {r : Root} {v : Held} {ts : List Place}
     (root : store.root? r = some v) (targets : v.targets = some ts) :
