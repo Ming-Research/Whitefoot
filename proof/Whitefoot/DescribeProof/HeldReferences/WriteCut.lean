@@ -176,16 +176,13 @@ theorem filled_after_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.A
   exact through_filled_at_cut know.laws well remaining.1 remaining.2.1 cover al typed.1 write
 
 open StateProof StateProof.Extend StateProof.Growing in
-/-- Only a returned continuation outside VersionStart still needs a
-starting point. No hypothesis about the outcome of its writes is used. -/
+/-- A return supplies its own starting point even if the prefix stops
+before the continuation finishes. -/
 theorem filled_of_return_points (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
-    (returned : ∀ p T b inputs, Kernel.TransferStart R src m prior p T b inputs →
-      ¬ VersionStart R src m prior p T b inputs →
-      ∀ u, inputs u → CoversUnder (R.setting src) T b u → NumberPoint True T u b) :
+    (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src) :
     ThroughWritesFilled R src env start m prior := by
   intro p T b inputs origin pre r suffix kind name post listed z out taken x batch given fresh cov c write
   have know := FormalsApart.runsKnown covered formed h.static
@@ -198,7 +195,29 @@ theorem filled_of_return_points (covered : RunsCovered) (formed : AcceptedCodeFo
   refine filled_after_prefix know h.accepts plain listed wf taken ?_ given fresh cov write
   by_cases from_ : VersionStart R src m prior p T b inputs
   · exact (version_start_point covered formed ways h free so waits plain listed from_).2
-  · exact returned _ _ _ _ origin from_
+  · cases origin with
+    | standing s act state stands => exact (from_ (.inl ⟨state, s, act, stands⟩)).elim
+    | inPlace s f edge => exact (from_ (.inr ⟨s, f, rfl, edge⟩)).elim
+    | returned s act state trace ended into args back entry _ _ _ =>
+      have keep := NumberReturns.of_ways (ways R w permits src env start received h free m prior so)
+      have sources := arguments_held h covered formed free so.execution
+      have valid := returning_validity h covered formed free so.execution
+      have types : True → WithNumbers.TypesStep R src := fun _ => WithNumbers.typed_steps know h.accepts
+      have returns := WithNumbers.return_points h covered formed free so.execution keep sources plain types valid
+      have run := WithNumbers.run_points h free
+        (EntryRows.noTransfer_before (h.lands free so.execution) covered so) so.execution
+        know waits plain types returns s act
+      exact WithNumbers.continuation_points know h.accepts plain types keep sources valid
+        (returning_empty_tags h covered formed free so.execution) trace ended into state args back entry
+        (fun U at_ v hv cv => (traced_keeps run trace (List.suffix_refl _) U at_ v hv cv).2)
+
+theorem filled_at_source (covered : RunsCovered) (formed : AcceptedCodeFormed)
+    (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (waits : ∀ n earlier, DescribedSoFar (R := R) src env start received n earlier →
+      ActiveCallTables R src (n :: earlier)) (plain : R.NoEntrySelections src) :
+    ReferentVersions.FilledAtSource R src env start received :=
+  fun n earlier so => filled_of_return_points covered formed ways h free so (waits n earlier so) plain
 
 /-- A surviving binding of the original capture, possibly distinct
 from the parameter that supplied it. -/
