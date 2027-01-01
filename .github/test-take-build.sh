@@ -142,7 +142,11 @@ assert 'checkout@' not in text.split('  receive:')[0]
 assert 'contents: write' not in text.split('  receive:')[1]
 assert 'lot-check.py --receive' in text
 assert "if: steps.checked.outputs.key != ''" in text.split('uses: ./.github/actions/cache-save')[1].split('with:')[0]
-for name, step in [('get', download), ('delete', cleanup)]:
+remove = text.split('  cleanup:')[1]
+assert 'steps.handoff.outputs.artifact-id' in text and 'id: handoff' in upload
+assert "if: always() && needs.download.outputs.pack != ''" in remove
+assert 'needs: [download, receive]' in remove and 'checkout@' not in remove
+for name, step in [('get', download), ('delete', cleanup), ('remove', remove)]:
     Path(name).write_text(textwrap.dedent(step.split('run: |\n')[1]))
 PY
 cat > bin/gh <<'SH'
@@ -150,6 +154,7 @@ cat > bin/gh <<'SH'
 case "$*" in
     *check-runs*) echo '{"check_runs":[{"app":{"id":7,"slug":"test"},"conclusion":"success","name":"wf-agents check"}]}' ;;
     *DELETE*releases/9) touch deleted ;;
+    'api --method DELETE repos/o/r/actions/artifacts/42') touch removed ;;
     *releases/9) jq -n '{draft:true,tag_name:("wf-build-" + env.CALL),author:{login:env.GITHUB_ACTOR},
                        assets:[{id:1,name:"part-000001"},{id:2,name:"part-000000"}]}' ;;
     *assets/1) printf c ;;
@@ -169,4 +174,6 @@ grep -Fxq trusted=true out
 if DIGEST=$call$call bash -eo pipefail get >/dev/null 2>&1; then exit 1; fi
 bash -eo pipefail delete
 test -f deleted
+PACK=42 bash -eo pipefail remove
+test -f removed
 echo 'test-take-build: ok'

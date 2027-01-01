@@ -15,6 +15,8 @@ permissions:
 
 jobs:
   download:
+    outputs:
+      pack: ${{ steps.handoff.outputs.artifact-id }}
     permissions:
       contents: write
       checks: read
@@ -50,6 +52,7 @@ jobs:
           echo "$DIGEST  $RUNNER_TEMP/build.zst" | sha256sum -c -
 
       - uses: actions/upload-artifact@v7
+        id: handoff
         with:
           name: pack-${{ github.run_attempt }}
           path: ${{ runner.temp }}/build.zst
@@ -146,3 +149,18 @@ jobs:
           path: proof/.lake/whitefoot-anchor.json
           include-hidden-files: true
           retention-days: 90
+
+  cleanup:
+    needs: [download, receive]
+    if: always() && needs.download.outputs.pack != ''
+    permissions:
+      actions: write
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Delete the handoff artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACK: ${{ needs.download.outputs.pack }}
+        run: |
+          [[ $PACK =~ ^[0-9]+$ ]]
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$PACK"
