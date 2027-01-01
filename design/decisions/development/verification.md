@@ -357,8 +357,8 @@ An agent requests compute-regression before merge only when the task needs fresh
 The backend tests of indexed marks and fields and the conformance walk's accept cases run the host clang's LLVM verifier on emitted modules through one shared helper, not only the link.
 - rejected: an agent proposed dropping the explicit verifier calls and relying on clang rejecting invalid IR when it builds the executable; the owner rejected it, because that coverage depends on how the host clang was built and its message is cut from the CI result.
 
-### decision actions-cache-holds-sixty-gigabytes
-The organization and Whitefoot limit the Actions cache to 60 GB with a monthly budget of 5 USD.
+### decision actions-cache-holds-120-gigabytes
+The owner set the shared Actions cache limit to 120 GB.
 - replaced: A 30 GB limit was on main; the owner changed it, because a divided Lean check could lose its starting build before the last job restored it and spend about 50 minutes rebuilding modules (data: `research/investigations/lean-cache-size/README.md`).
 
 ### decision verified-proofs-fill-the-hosted-cache
@@ -370,8 +370,14 @@ Lake includes each fixture's file inputs in that module's build trace. The direc
 - replaced: Tracking only Lean sources and imports was on main; the overseer changed it for the owner, because changing a program read by `include_str` left a passing fixture in a kept build even when a fresh build failed.
 - rejected: an agent proposed adding the files to the library's dependencies; the overseer rejected it for the owner, because it would rebuild the whole model for a change to one fixture.
 
+### decision kept-lean-builds-share-an-anchor
+A formal pass becomes the anchor after a cold start or a difference over 600 MB. Use its ten newest formal differences. A work can also reuse its own differences on the previous anchor. Until its configuration has a formal anchor, a work keeps and reuses whole builds.
+- replaced: Keeping every build whole was on main; the owner approved trying to keep only differences, because fifty works at 2.4 GB each fill the cache. The overseer chose one shared anchor for the owner.
+- rejected: the overseer proposed a difference from each work's own starting build of main; the overseer rejected it for the owner, because 26 whole builds and 50 differences would take about 104 GB.
+
 ### decision lean-builds-start-from-the-closest-history
-Hosted checks minimize rebuilds from history, else main, using formal passes and for fast checks also work builds. A fast check whose chosen build is gone as its last job starts chooses again.
+Hosted checks minimize rebuilds from history, else main. Only fast checks admit work builds. Part zero sends the starting difference to the join. A miss prompts one fresh choice.
+- replaced: Restoring the start from cache alone was on main; the overseer changed it for the owner, because eviction during a divided build left the last machine rebuilding modules the parts had relied on.
 - replaced: Reusing the initial candidates at a fast join was on main; the architect changed it for the owner, because they may omit main and the selected build can disappear while parts run (data: `research/investigations/lean-cache-size/README.md`).
 - replaced: Trying exact main, exact work, the work's newest, then main's newest build in fast checks was on main; the architect changed it for the owner, because a check rebuilt for 1,799 s what main's own build already held (data: `research/investigations/test-economy/lean-build-starts.md`).
 - replaced: Saving no build of the engine's merge check was on main; the architect changed it for the owner, because works that merged main rebuilt the same tree for about an hour until a check of main saved one (data: `research/investigations/test-economy/lean-build-starts.md`).
