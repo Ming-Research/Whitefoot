@@ -33,6 +33,45 @@ structure SliceAt {σ : StateSetting} (S : State σ) (c : ArrivalAt σ) (v : SVa
   known : RefKnown σ S c v x (.ref b keys) t
   place : ({ root := none, through := some x, path := [] } : PlaceAt).Is S c v b
 
+/-- The count in a map's table is an integer. Storage with an element type
+has a length, so its reference cannot name that count at either cut. -/
+private theorem storage_not_number {σ : StateSetting} (laws : StateLaws σ) {t e : σ.Ty}
+    (element : σ.element t = some e) {h : Held} {S : Store} (there : ReferentThere σ S t h)
+    (w : EntriesWord) (number : HoldsNumber S h w) : False := by
+  obtain ⟨rfl, table⟩ := number
+  obtain ⟨x, found, typed⟩ := there
+  have same := Option.some.inj ((show ownedAt S w.place = some x from found).symm.trans (number_stored table))
+  subst x
+  have fit := typed_of_typedHeld (show typedHeld σ (.owned w.value) t = true from typed)
+  obtain ⟨_, long, _⟩ := laws.measure_present t "len" w.value fit (laws.element_len t e element)
+  exact Option.noConfusion ((laws.count_words.unmeasured _ _ _ t "len" fit).symm.trans long)
+
+/-- A bare reference has already been given before the endpoints. Recover
+its selection at the later cut, even when the endpoints consume bindings. -/
+theorem SliceAt.bare (given : OperandPremises env start received m prior s f K fn rd q written)
+    (targets : RunTargets R src m prior s f fn rd q written) (P : ThroughPremises R src m prior s f fn rd q written)
+    {tree : Tree} {at_ : PlaceAt} (cut : ThroughCut R src m prior s f fn rd q written tree at_ ref [] later st a out)
+    (empty : at_.path = []) {v : SValuation} (holds : out v) (covers : CoversUnder (R.setting src) st a v)
+    (content : contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.ref p ks))
+    (type : st.tyOf (st.canon ref) = some ty) (refers : (R.setting src).referent ty = some base)
+    (element : (R.setting src).element base = some el) : SliceAt st a v ref p ks base := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  have there := P.live.typed cut v holds covers _ _ _ content type refers
+  obtain ⟨x, found, _⟩ := there
+  have got : ownedAt a.store p = some x := found
+  have known := through_operand given targets P cut holds covers content type refers
+    ⟨p, List.mem_singleton_self _, owned_root got⟩
+    fun _ before _ => storage_not_number prem.laws element before
+  refine ⟨content, known, fun _ bad => nomatch bad, fun y goes => ?_⟩
+  have eq : some ref = some y := goes
+  cases eq
+  have well := (cut.stands.edge.formed prem.accepts prem.reads prem.laws).1
+  refine is_through prem.laws well covers content type refers known.valid known.selected known.kept known.there
+    known.paths rfl got (fun t one => through_alike P cut (front := []) (more := []) empty holds covers
+      content type refers known rfl got one) fun t one other => ?_
+  exact ⟨P.alike.address cut (front := []) (more := []) empty v holds covers _ _ _ t p x content type refers one other
+    (fun _ => storage_not_number prem.laws element known.there) rfl got, known.within t one other⟩
+
 theorem SliceAt.storage (given : OperandPremises env start received m prior s f K fn rd q written)
     (versions : VersionsHeld R src m prior s f)
     (edge : OnEdge R src m prior s f (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) :: later) st a out)

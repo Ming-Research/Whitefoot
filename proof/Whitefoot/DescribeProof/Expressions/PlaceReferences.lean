@@ -371,9 +371,9 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
           full first preEvals available List.mem_cons_self prem.laws well ready.plain
           valid places current input cover sourceValue sourceTy refer picked
 
-/-- What a reference was found to be where it was given it still is, where storage it refers
-to is still there, or where no step follows it and it is to no number of selected entries. -/
-theorem through_known (given : OperandPremises env start received m prior s f K fn rd q written)
+/-- Carry a selection across operand evaluation. A nonempty suffix rules out a count,
+as does a storage type when the endpoints follow the reference directly. -/
+theorem through_operand (given : OperandPremises env start received m prior s f K fn rd q written)
     (runTargets : RunTargets R src m prior s f fn rd q written)
     (P : ThroughPremises R src m prior s f fn rd q written)
     (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) (holds : out v)
@@ -381,18 +381,8 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     (content : contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h)
     (type : st.tyOf (st.canon ref) = some refTy) (refers : (R.setting src).referent refTy = some ty)
     (still : ∃ e ∈ heldPlaces h, (c.store.root? e.root).isSome = true)
-    (ordinary : at_.path = [] → after = [] ∧ GivenCut R src m prior s f fn rd q written p at_ ref after later st c out ∧
-      ∀ w, ¬ NumberRef (R.setting src) st v c.store ref w) :
+    (ordinary : ∀ S, ReferentThere (R.setting src) S ty h → at_.path = [] → ∀ w, ¬ HoldsNumber S h w) :
     RefKnown (R.setting src) st c v ref h ty := by
-  by_cases empty : at_.path = []
-  · obtain ⟨rfl, gcut, nonNumber⟩ := ordinary empty
-    obtain ⟨selected, kept⟩ := P.live.selected gcut v holds covers h refTy ty content type refers
-    exact ⟨P.live.valid cut v holds covers, P.live.typed cut v holds covers h refTy ty content type refers, selected, kept,
-      fun _ t one x hx => by
-        obtain ⟨_, _, _, _, path⟩ := starts_at given runTargets P.live P.starts gcut v holds covers h refTy ty content type refers
-          (fun _ => nonNumber) t one x hx
-        exact path,
-      fun _ one other => (whole_target P gcut empty holds covers content type refers nonNumber one other).1⟩
   obtain ⟨e, mem, there⟩ := still
   have valid := P.live.valid cut v holds covers
   have there_ := P.live.typed cut v holds covers h refTy ty content type refers
@@ -414,14 +404,15 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     rw [names] at type
     exact (A.carried.type has_).symm.trans type
   obtain ⟨selected1, kept1⟩ := P.live.selected gcut v1 holds1 covers1 h refTy ty content1 type1 refers
-  have lies := fun t one other => P.within gcut v1 holds1 covers1 h t content1 one other fun nowhere => absurd nowhere empty
+  have noNumber := ordinary c1.store (P.live.typed gcut.cut v1 holds1 covers1 h refTy ty content1 type1 refers)
+  have lies := fun t one other => P.within gcut v1 holds1 covers1 h t content1 one other noNumber
   have paths : (st1.applyAll between).holdersOf ref = [] →
       SpotPaths (R.setting src) (st1.applyAll between) v c ref h ty := by
     intro unheld t one x hx
     rw [filter_carried A.carried known has_] at one
     obtain ⟨ver, base, hv, hb, u, hu, led⟩ :=
       starts_at given runTargets P.live P.starts gcut v1 holds1 covers1 h refTy ty content1 type1 refers
-        (fun nil => absurd nil empty) t one x hx
+        (fun nil w n => noNumber nil w ⟨Option.some.inj (content1.symm.trans n.content), n.table⟩) t one x hx
     have present := spot_present there_ x hx
     obtain ⟨y, hy, link⟩ := P.links (between := between) gcut cut taken v1 v holds1 covers1 holds covers A
       unheld h refTy ty content1 type1 refers t one ver base hv hb x hx present u hu led
@@ -448,6 +439,31 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     rw [capture]
     simp [Capture.operands, Capture.parent?]
   | _ => exact has_
+
+/-- What a reference was found to be where it was given it still is, where storage it refers
+to is still there, or where no step follows it and it is to no number of selected entries. -/
+theorem through_known (given : OperandPremises env start received m prior s f K fn rd q written)
+    (runTargets : RunTargets R src m prior s f fn rd q written)
+    (P : ThroughPremises R src m prior s f fn rd q written)
+    (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) (holds : out v)
+    (covers : CoversUnder (R.setting src) st c v)
+    (content : contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h)
+    (type : st.tyOf (st.canon ref) = some refTy) (refers : (R.setting src).referent refTy = some ty)
+    (still : ∃ e ∈ heldPlaces h, (c.store.root? e.root).isSome = true)
+    (ordinary : at_.path = [] → after = [] ∧ GivenCut R src m prior s f fn rd q written p at_ ref after later st c out ∧
+      ∀ w, ¬ NumberRef (R.setting src) st v c.store ref w) :
+    RefKnown (R.setting src) st c v ref h ty := by
+  by_cases empty : at_.path = []
+  · obtain ⟨rfl, gcut, nonNumber⟩ := ordinary empty
+    obtain ⟨selected, kept⟩ := P.live.selected gcut v holds covers h refTy ty content type refers
+    exact ⟨P.live.valid cut v holds covers, P.live.typed cut v holds covers h refTy ty content type refers, selected, kept,
+      fun _ t one x hx => by
+        obtain ⟨_, _, _, _, path⟩ := starts_at given runTargets P.live P.starts gcut v holds covers h refTy ty content type refers
+          (fun _ => nonNumber) t one x hx
+        exact path,
+      fun _ one other => (whole_target P gcut empty holds covers content type refers nonNumber one other).1⟩
+  exact through_operand given runTargets P cut holds covers content type refers still
+    fun _ _ nil => absurd nil empty
 
 /-- The version of the root a plain target lies below, and what a parameter captured, lead
 alike to a place the walk went by. -/
