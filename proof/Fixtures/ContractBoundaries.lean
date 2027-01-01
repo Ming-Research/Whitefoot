@@ -7,12 +7,12 @@ def verdict (p : SourceProgram) := ((R p).readable p, checksPass (R p) p)
 
 -- [FN-4, REL-6] The actual must admit every argument the formal admits.
 -- The binding itself owes the check even if the body never invokes run.
-def application (bound : String) (formal : String := "") (body : String := "x") := bundle ("fn act(x: u64) -> result: u64 pure" ++ bound ++ " {
+def application (bound : String) (formal : String := "") (param : String := "x") := bundle ("fn act(x: u64) -> result: u64 pure" ++ bound ++ " {
   return x;
 }
 
-fn apply<fn run(n: u64) -> result: u64 pure" ++ formal ++ ">(x: u64) -> result: u64 pure {
-  return " ++ body ++ ";
+fn apply<fn run(" ++ param ++ ": u64) -> result: u64 pure" ++ formal ++ ">(x: u64) -> result: u64 pure {
+  return x;
 }
 
 fn main() -> result: unit pure {
@@ -32,11 +32,9 @@ def limited (limit : String) := application " contract {
   requires x < 4_u64;
 }" (" contract {
   requires n < " ++ limit ++ "_u64;
-}")
+}") "n"
 #guard verdict (limited "4") == (true, true)
 #guard verdict (limited "5") == (true, false)
-#eval let p := application "" "" "run(n: x)"
-      (verdict p, domain p, reprStr ((outerOf (builtOf (inputs p none 64) p)).unread.map (·.form)))
 
 -- [TYPE-6] A local name stays live in nested blocks, but ends with its block.
 def scopes (first second : String) := bundle ("fn main(a: u64) -> result: unit pure {
