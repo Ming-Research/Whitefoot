@@ -12,6 +12,8 @@ public import Whitefoot.DescribeProof.Forms.RowEnd
 public import Whitefoot.DescribeProof.ObjectsMade
 public import Whitefoot.DescribeProof.SiteRows
 public import Whitefoot.SafetyProof.EdgeReleases
+public import Whitefoot.OwnProofs.RowWrites
+public import Whitefoot.OwnProofs.RowPrefixPositions
 
 /-! # Which returning rows have run
 
@@ -380,6 +382,76 @@ theorem ReturnSeparation.of_last {v w : Machine SourcePt} {events : List RowEven
     | true => exact (more (last pre z val post eq shared)).elim
 
 #print axioms ReturnSeparation.of_last
+
+/-- An access may be followed by a binding in the same instruction.
+Only a plain write can do this, so a shared access last in the access
+list is also last in the complete record. -/
+private theorem shared_last {P : Type} {r : StrandReach} {row : Row P} {initial out : Store}
+    {events : List RowEvent} {ctl : Control P} (ran : execRow r row initial [] = .ok out events ctl)
+    (last : ∀ (pre : List Access) a post, RowEvent.accesses events = pre ++ a :: post →
+      a.shared = true → post = []) :
+    ∀ (before : List RowEvent) a value after,
+      events = before ++ .access a value :: after → a.shared = true → after = [] := by
+  intro before a value after eq shared
+  have empty : RowEvent.accesses after = [] := by
+    refine last (RowEvent.accesses before) a after ?_ shared
+    rw [eq, RowEvent.accesses_append]
+    rfl
+  revert eq
+  refine execRow_induction r row initial out events ctl ran
+    (fun _ es => es = before ++ .access a value :: after → after = []) ?_ ?_
+  · simp
+  intro current store acc x added next t path move rest ih split
+  have suffix : ∃ mid, added = mid ++ .access a value :: after := by
+    rcases List.append_eq_append_iff.mp split with ⟨mid, _, right⟩ | ⟨mid, _, right⟩
+    · exact ⟨mid, right⟩
+    cases mid with
+    | nil => exact ⟨[], right.symm⟩
+    | cons hd tl =>
+      have tail := (List.cons.inj right).2
+      rw [tail, RowEvent.accesses_append, move.one_access] at empty
+      simp at empty
+  obtain ⟨mid, right⟩ := suffix
+  have mem : RowEvent.access a value ∈ added := by
+    rw [right]
+    exact List.mem_append_right _ List.mem_cons_self
+  have same : a = x := by
+    rcases ExitSeparate.added_shape move _ mem with ⟨_, h⟩ | ⟨_, _, _, h⟩
+    · cases h
+      rfl
+    · cases h
+  rw [same] at shared
+  have one : added.length = 1 := by
+    cases move with
+    | write ha _ _ =>
+      have off : x.shared = false := StepCounts.notShared (by rw [ha]; decide) (by rw [ha]; rfl)
+      rw [off] at shared
+      cases shared
+    | _ => rfl
+  rw [right, List.length_append, List.length_cons] at one
+  exact List.length_eq_zero_iff.mp (by omega)
+
+/-- Apply the ownership row's access indices to this exact execution.
+The cut index counts accesses, excluding reference binding records. -/
+theorem ReturnSeparation.of_row {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    {v w : Machine SourcePt} (d : RowRun C P Ty)
+    (last : ∀ x : RowAccess d, x.access.shared = true →
+      (RowEvent.accesses x.prior).length + 1 = (nodeAccesses d.widths d.context d.input d.node.evs).length) :
+    ReturnSeparation n v w s d.events := by
+  apply ReturnSeparation.of_last
+  apply shared_last d.result
+  intro pre a post eq shared
+  have get : (RowEvent.accesses d.events)[pre.length]? = some a := by
+    rw [eq, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+    rfl
+  obtain ⟨x, index⟩ := d.access_at pre.length (List.getElem?_eq_some_iff.mp get).1
+  have hit := x.access_get
+  rw [index, get] at hit
+  have end_ := last x (by rw [← Option.some.inj hit]; exact shared)
+  rw [index, ← d.access_count, eq, List.length_append, List.length_cons] at end_
+  exact List.length_eq_zero_iff.mp (by omega)
+
+#print axioms ReturnSeparation.of_row
 
 /-- Both rows access the first place on which their input stores
 disagree. A conflicting write unordered with that prefix would
