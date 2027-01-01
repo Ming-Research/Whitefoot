@@ -1704,9 +1704,20 @@ example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.R
 /-- A live destination without a header survives predecessor deduplication. -/
 example {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
     {e : SymEdge σ} (live : e ∈ liveEdges prm sp src fn) (later : e.dst ≠ entryOf fn)
-    (plain : ∀ other ∈ liveEdges prm sp src fn, other.dst = e.dst → headerOf other.passed = none) :
+    (plain : ∀ other ∈ liveEdges prm sp src fn, other.dst = e.dst → DescribeProof.Formed.headerOf other.passed = none) :
     SPt.of e.dst ∈ (fnJoined prm sp src fn).map (·.1.1) :=
   SiteSteps.liveJoin prm sp src fn live later plain
+
+/-- Only loop arrivals need a header record. The destination determines
+the header for all edges reaching it. -/
+example {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
+    (settled : List (SPt × HeaderInfo)) {e : SymEdge σ} (live : e ∈ liveEdges prm sp src fn)
+    (opened : ∀ q, entryLoop fn.body e.dst.pos e.dst.phase = some q →
+      ∃ part, fnHeaderPart prm sp src fn settled q = some part ∧ part.2.2.2.1.1 = e.dst) :
+    e.dst = entryOf fn ∨ SPt.of e.dst ∈
+      (((fnLoops prm sp src fn).filterMap (fnHeaderPart prm sp src fn settled)).flatMap (·.1) ++
+        (fnJoined prm sp src fn).map (·.1)).map (·.1) :=
+  SiteSteps.liveDestination prm sp src fn settled live opened
 
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}

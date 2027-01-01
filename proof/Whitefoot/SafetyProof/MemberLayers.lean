@@ -528,7 +528,7 @@ private theorem joinPresent {σ : StateSetting} (prm : RowParams) (src : Source)
       have fork : ∃ p, forkOf prm src fn ((a :: b :: rest).map fun (e, _, _, _) => e.src) = some p := by
         unfold forkOf
         dsimp only
-        split <;> exact ⟨_, rfl⟩
+        split <;> split <;> exact ⟨_, rfl⟩
       obtain ⟨p, eq⟩ := fork
       simp only [eq]
       exact ⟨_, rfl⟩
@@ -536,7 +536,7 @@ private theorem joinPresent {σ : StateSetting} (prm : RowParams) (src : Source)
 /-- A live destination without a header survives predecessor deduplication. -/
 theorem liveJoin {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
     {e : SymEdge σ} (live : e ∈ liveEdges prm sp src fn) (later : e.dst ≠ entryOf fn)
-    (plain : ∀ other ∈ liveEdges prm sp src fn, other.dst = e.dst → headerOf other.passed = none) :
+    (plain : ∀ other ∈ liveEdges prm sp src fn, other.dst = e.dst → DescribeProof.Formed.headerOf other.passed = none) :
     SPt.of e.dst ∈ (fnJoined prm sp src fn).map (·.1.1) := by
   let walk := chainOf fn (sp.localInvariant fn)
   have clear : ∀ a ∈ liveEdges prm sp src fn, a.dst = e.dst → (walk a).2.2.2 = none := by
