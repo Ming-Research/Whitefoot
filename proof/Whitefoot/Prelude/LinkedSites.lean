@@ -29,6 +29,9 @@ structure LinkedSites where
   indirect : SourcePt → Bool := fun _ => false
 
 instance : Code LinkedSites SourcePt where
+  consts c := Code.consts c.sites
+  consts_static c := Code.consts_static c.sites
+  consts_names c := Code.consts_names c.sites
   entry c := c.sites.base.source.entryPt
   windowEntry c pt resume := do
     let (i, true) ← suppliedPoint? pt | none

@@ -472,7 +472,10 @@ theorem withPlace_steps {p : Tree} {x : Tok} {steps : List Tree} {r : String}
   rw [withPlace, kids]
   show (match List.lookup x.text names with
     | some r => withSteps prm source act names fuel { place := Place.binding act r } steps k
-    | none => .outside s!"the name {x.text} is not in scope") = _
+    | none =>
+      if (prm.constantStore.values.lookup x.text).isSome then
+        withSteps prm source act names fuel { place := ⟨.constant x.text, []⟩ } steps k
+      else .outside s!"the name {x.text} is not in scope") = _
   rw [scope]
 
 theorem withPlace_zero (p : Tree) (k : KeyedPlace → Row Q) :

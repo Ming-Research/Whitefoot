@@ -96,3 +96,4 @@ tests/conformance/cases/der1-pos-promised-after-two-conditional-calls.wf KeptPla
 tests/conformance/cases/systime-run-reads-and-sleep.wf HostSiteStages
 tests/conformance/cases/cancel-run-fired-before-wait.wf HostSiteStages
 tests/conformance/cases/cancel-run-never-is-independent.wf HostSiteStages
+tests/conformance/cases/sysappend-run-append-sync-read-back.wf HostConstantPlaces

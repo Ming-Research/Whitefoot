@@ -432,6 +432,18 @@ structure ReadProgram.BoundaryGraph where
   edges : List (BNode × List BNode)
   words : List Bool
 
+/-- Storage installed at entry. Invalid tables leave the body reading incomplete. -/
+structure ConstantStore where
+  values : List (String × Owned)
+  staticValues : values.all (fun x => !x.2.releaseWork) = true
+  distinct : (values.map Prod.fst).Nodup
+  valid : Bool := true
+
+def ConstantStore.checked (xs : List (String × Owned)) : ConstantStore :=
+  if h : xs.all (fun x => !x.2.releaseWork) = true ∧ (xs.map Prod.fst).Nodup then
+    ⟨xs, h.1, h.2, true⟩
+  else ⟨[], rfl, List.nodup_nil, false⟩
+
 /-- What the later parts give the rows. -/
 structure RowParams where
   boundaries : Option ReadProgram.BoundaryGraph := none
@@ -516,6 +528,7 @@ structure RowParams where
   [CONST-2], which a match's arm labelled by that name selects [GRAM-12];
   none, which the row reports, until that part gives it. -/
   constant : Source → String → Option Owned := fun _ _ => none
+  constantStore : ConstantStore := ⟨[], rfl, List.nodup_nil, true⟩
 
 /-- What a transfer passes on its way to the point it reaches, neither of
 which makes a step of its own: the header of an ordinary loop whose body it
@@ -1729,7 +1742,10 @@ def withPlace {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope :
     | .node "pbase" [.leaf x] :: steps =>
       match List.lookup x.text scope with
       | some r => withSteps prm src act scope fuel { place := Place.binding act r } steps k
-      | none => .outside s!"the name {x.text} is not in scope"
+      | none =>
+        if (prm.constantStore.values.lookup x.text).isSome then
+          withSteps prm src act scope fuel { place := ⟨.constant x.text, []⟩ } steps k
+        else .outside s!"the name {x.text} is not in scope"
     | _ => .outside "an entry place waits for part L4"
 
 -- spec TABLE.construct 02cd03a848056953
@@ -3103,6 +3119,9 @@ structure SourceCodeK where
   params : RowParams
 
 instance : Code SourceCodeK SourcePt where
+  consts c := c.params.constantStore.values
+  consts_static c := c.params.constantStore.staticValues
+  consts_names c := c.params.constantStore.distinct
   entry c := c.source.entryPt
   rowAt c pt act := sourceRowOf c.params c.source posInfo pt act
 

@@ -227,6 +227,7 @@ def rowInputsWith (b : Built) (o : Outer) (sel : Selected) (graph : Option Bound
       subscript := fun _ s => (at_ s).bind (·.subscript)
       measure := fun _ s => (at_ s).bind (·.measure)
       outcome := fun _ => forwardOutcome Prelude.okTag Prelude.errTag
+      constantStore := ConstantStore.checked (b.constants.map fun c => (constantName c.id, c.value))
       constant := fun _ x => (constantNamed b.constants x).map (·.value) }
     tc (o.apps.map (·.1)) (o.apps.map (·.2.fn)) (o.names b)
 

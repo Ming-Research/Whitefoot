@@ -26,6 +26,7 @@ private theorem input_empty {b : Built} {o : Outer} {prm : RowParams} {I : Chapt
     {inp : ReadBodies.Inputs Ty} (read : bodyInputs b o prm I = some inp) :
     ∀ pair ∈ inp.sigs, pair.2.nodes = [] := by
   unfold bodyInputs at read
+  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨_,sigs,eq⟩ := Option.bind_eq_some_iff.mp read
   cases eq
   apply map_each sigs

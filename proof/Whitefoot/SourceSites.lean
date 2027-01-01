@@ -649,6 +649,9 @@ def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :
     | some (.launch _ _ _) => sourceRowOf c.base.params c.base.source posInfo pt act
 
 instance : Code SiteCode SourcePt where
+  consts c := Code.consts c.base
+  consts_static c := Code.consts_static c.base
+  consts_names c := Code.consts_names c.base
   entry c := c.base.source.entryPt
   rowAt := SiteCode.rowAt
 

@@ -49,6 +49,7 @@ def Built.atomicModules (b : Built) (fn : String) (pos : SPos) (k : Nat) :
 
 def bodyInputs (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) :
     Option (ReadBodies.Inputs Ty) := do
+  guard prm.constantStore.valid
   let parts := b.parts
   let sigs ← (functionsOf b o (fun _ => none)).mapM fun f => do
     if let some d := b.source.fnDecl? f.name then

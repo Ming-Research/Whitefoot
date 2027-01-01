@@ -137,15 +137,18 @@ def Callable.parameter (c : Callable) (x : String) : Option (Ty × BindMode × A
   let root := if m == .own then SRoot.binding x else .refParam x
   return (t, m, { paths := [⟨root, []⟩] })
 
-/-- A whole integer constant became a literal in the expanded source, so
-it contributes no access. Resolve it in the record where it was written. -/
-def RecordBody.folded (r : RecordBody) (i : Nat) (x : String) : Option (Ty × Int) := do
+/-- Resolve the original spelling before projecting the expanded storage name. -/
+def RecordBody.constantEntry (r : RecordBody) (i : Nat) (x : String) : Option ConstEntry := do
   let stmt ← r.scope.d.stmts[i]?
   let key ← match lookup r.scope (constNameUse x (some i) stmt.site) with
     | .ok (.target (.decl d _) _) => some (ConstId.named d)
     | .ok (.local l) => some (.parameter r.caller.inst l.name)
     | _ => none
-  let c ← constantNamed r.built.constants (constantName key)
+  constantNamed r.built.constants (constantName key)
+
+/-- A whole integer constant became a literal in the expanded source. -/
+def RecordBody.folded (r : RecordBody) (i : Nat) (x : String) : Option (Ty × Int) := do
+  let c ← r.constantEntry i x
   return (c.type, ← c.int?)
 
 /-- A parameter's type and mode come from the signature. Like a local,
@@ -161,7 +164,10 @@ def RecordBody.places (r : RecordBody) (pos : SPos) (i : Nat)
     mode := fun x => (names.lookup x).bind fun key => (declared x key).map Prod.snd
     binding := fun x => do
       match names.lookup x with
-      | none => return ((← r.folded i x).1, .own, { paths := [] })
+      | none =>
+        let c ← r.constantEntry i x
+        let paths := if c.int?.isSome then [] else [CodePath.mk (.constant (constantName c.id)) []]
+        return (c.type, .own, { paths })
       | some key =>
         let (t, m) ← declared x key
         if m == .own then return (t, m, { paths := [⟨.binding key, []⟩] })
