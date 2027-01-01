@@ -383,9 +383,13 @@ theorem length_through (laws : StateLaws σ) {st : State σ} (well : st.WellForm
     | nil =>
       change some rty = some ty at type
       cases type
-      cases fixed : (fixedLen σ rty (.name "%array")).isSome <;>
-        simp [refers, fixed, Option.orElse, guard] at binds ⊢
-      exact ⟨U, long⟩
+      cases fixed : (fixedLen σ rty (.name "%array")).isSome with
+      | false =>
+        simp only [refers, Option.orElse, Option.bind_eq_bind, Option.bind_some, fixed] at binds
+        cases binds
+      | true =>
+        simp [refers, fixed, Option.orElse, guard]
+        exact ⟨U, long⟩
   left
   have binds : (st.bindMeasured ⟨.through ref, path⟩ "len").isSome = true := Option.isSome_iff_ne_none.mpr actual
   cases whole : st.refReads ref path with

@@ -39,8 +39,8 @@ private theorem length_view {ρ : StateSetting} {st view : State ρ} {ty : ρ.Ty
     ∃ len, st.lengthAt ⟨.root "owner",[]⟩ = some (view,len) ∧
       (fixedLen ρ ty t = some len ∨ len = .measure t "len") := by
   cases e : fixedLen ρ ty t with
-  | some n => exact ⟨n, by simp [State.lengthAt,whole,measured,e], .inl rfl⟩
-  | none => exact ⟨_, by simp [State.lengthAt,whole,measured,e,has], .inr rfl⟩
+  | some n => exact ⟨n, by simp [State.lengthAt,State.lengthBase,whole,measured,e], .inl rfl⟩
+  | none => exact ⟨_, by simp [State.lengthAt,State.lengthBase,whole,measured,e,has], .inr rfl⟩
 
 -- The first missing selector now has evidence even at a covered input.
 set_option maxHeartbeats 1200000 in
