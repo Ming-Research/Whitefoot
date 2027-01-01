@@ -2162,6 +2162,7 @@ public import Whitefoot.SafetyProof.EdgeInstallations
 public import Whitefoot.SafetyProof.EdgeTransfers
 public import Whitefoot.SafetyProof.EdgeReleases
 public import Whitefoot.SafetyProof.MemberResults
+public import Whitefoot.SafetyProof.ReturnPrefix
 public import Whitefoot.SafetyProof.EdgeSettling
 public import Whitefoot.SafetyProof.EdgeTracking
 public import Whitefoot.SafetyProof.EdgeFacts
