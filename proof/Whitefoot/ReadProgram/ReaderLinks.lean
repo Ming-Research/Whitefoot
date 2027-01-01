@@ -267,7 +267,7 @@ private theorem checkedHeader {p : Modules.Program} {pr : Modules.Params} {m n :
   have same := (L3.definitionRecord found).1
   subst n
   have direct := (implementationLookup forms name).trans found
-  unfold Modules.entryDeclaration
+  simp only [Modules.entryDeclaration]
   cases graph : p.isBundleModule m with
   | true => exact ⟨f, d, direct, rfl⟩
   | false =>
@@ -275,7 +275,9 @@ private theorem checkedHeader {p : Modules.Program} {pr : Modules.Params} {m n :
     cases face : (p.view m.interfaceFile).decls.find? (fun d => d.name == name && d.kind == .func) with
     | none => exact ⟨f, d, direct, rfl⟩
     | some h =>
-      obtain ⟨named, func⟩ := Bool.and_eq_true_iff.mp (List.find?_some face)
+      have props := List.find?_some face
+      simp only [Bool.and_eq_true] at props
+      obtain ⟨named, func⟩ := props
       have kind : h.kind = .func := by
         cases e : h.kind <;> rw [e] at func <;> first | rfl | cases func
       refine ⟨m.interfaceFile, h, rfl, L3.definitionHeader (n := m) graph clean
@@ -319,5 +321,58 @@ theorem selected_headers {α : Type} {g : Given} {src : SourceProgram} {r : Decl
   simp only [Prod.mk.injEq] at pair
   obtain ⟨rfl, rfl, rfl⟩ := pair
   exact ⟨_, _, _, _, _, call, atDecl, fit, headers⟩
+
+private theorem normalizedValue {pr : Modules.Params} {p : Modules.Program} {m : ModId}
+    {k : FileId} {x : Modules.Param} {name : String}
+    (fit : Modules.processValue pr p m k x name = true) :
+    x.kind = "" ∧ (x.ty.toks []).map (Modules.ntok (Modules.identity pr p m k) ⟨[], [], []⟩) =
+      [.ident (Modules.declarationKey ⟨p.stdRoot, ["process"]⟩ name)] := by
+  unfold Modules.processValue at fit
+  obtain ⟨mode, ty⟩ := Bool.and_eq_true_iff.mp fit
+  refine ⟨beq_iff_eq.mp mode, ?_⟩
+  split at ty <;> try contradiction
+  rename_i q written
+  split at ty <;> try contradiction
+  rename_i r d resolved
+  have same := beq_iff_eq.mp ty
+  subst r
+  have tok : Modules.nameTok [] q 0 = .path q := by
+    unfold Modules.nameTok
+    cases q.single? <;> rfl
+  rw [written]
+  simp [Modules.TyW.toks, tok, Modules.ntok, Modules.identity, List.findSome?_cons,
+    resolved, Modules.Target.text, Modules.DeclRef.text]
+
+/-- Transfer the complete value lists to the definition before packing results.
+The two records need not spell the path to the process module alike. -/
+theorem definition_process {pr : Modules.Params} {p : Modules.Program} {m : ModId}
+    {k f : FileId} {h d : DeclView}
+    (fit : Modules.processSignature pr p m k h = true)
+    (headers : Modules.normalize (Modules.identity pr p m k) h.header =
+      Modules.normalize (Modules.identity pr p m f) d.header) :
+    let s := Modules.normalize (Modules.identity pr p m f) d.header
+    s.generics = [] ∧
+      (s.params = [] ∨ ∃ x, s.params = [⟨x, "", [.ident
+        (Modules.declarationKey ⟨p.stdRoot, ["process"]⟩ "Inputs")]⟩]) ∧
+      ∃ y, s.results = [⟨y, "", [.ident
+        (Modules.declarationKey ⟨p.stdRoot, ["process"]⟩ "ExitStatus")]⟩] := by
+  rw [← headers]
+  simp only [Modules.processSignature, Bool.and_eq_true] at fit
+  obtain ⟨⟨plain, inputs⟩, status⟩ := fit
+  have nongeneric : h.header.generics = [] := by
+    cases e : h.header.generics <;> simp [Modules.DeclView.generic, e] at plain ⊢
+  refine ⟨by simp [Modules.normalize, nongeneric], ?_, ?_⟩
+  · split at inputs
+    · rename_i args
+      left
+      simp [Modules.normalize, args]
+    · rename_i x args
+      obtain ⟨mode, ty⟩ := normalizedValue inputs
+      exact Or.inr ⟨x.name, by simp [Modules.normalize, nongeneric, args, mode, ty]⟩
+    · contradiction
+  · split at status <;> try contradiction
+    rename_i y results
+    have ty := (normalizedValue status).2
+    exact ⟨y.name, by simp [Modules.normalize, nongeneric, results, ty]⟩
 
 end Kernel.ReadProgram.Declarations
