@@ -62,7 +62,7 @@ theorem Grows.mapM {f : α → Rd Ty β} (h : ∀ a, Grows (f a)) : ∀ l : List
 
 theorem Grows.forM {f : α → Rd Ty PUnit} : ∀ {l : List α}, (∀ a ∈ l, Grows (f a)) → Grows (l.forM f)
   | [], _ => Grows.pure _
-  | a :: l, h => (h a List.mem_cons_self).bind fun _ => Grows.forM fun b mem => h b (List.mem_cons_of_mem _ mem)
+  | a :: _, h => (h a List.mem_cons_self).bind fun _ => Grows.forM fun b mem => h b (List.mem_cons_of_mem _ mem)
 
 theorem Grows.forIn {f : α → σ → Rd Ty (ForInStep σ)} (h : ∀ a b, Grows (f a b)) :
     ∀ (l : List α) (b : σ), Grows (forIn l b f)
@@ -307,9 +307,10 @@ theorem patternOf_grows (fields : List String) (binds : List (String × String))
   grows
 local macro_rules | `(tactic| grows_step) => `(tactic| exact patternOf_grows _ _)
 
+unseal Grows in
+/-- What a reading that grows leaves of what was there. -/
 theorem Grows.keeps {x : Rd Ty α} (h : Grows x) {m m' : Made Ty} {a : α} (run : x.run m = .ok (a, m')) :
-    Grown m m' := by
-  unseal Grows in exact h m a m' run
+    Grown m m' := h m a m' run
 
 theorem arms_grows (established : List String) (s : Scrutinee Ty) (t : Ty) (temporary : List String) :
     Grows (arms at_ established s t temporary) := by
@@ -318,7 +319,6 @@ theorem arms_grows (established : List String) (s : Scrutinee Ty) (t : Ty) (temp
   dsimp only
   refine Grows.both (P := fun r => ∀ p ∈ r.2, Grows p) (forIn_keeps ?_ _ _ fun _ mem => by cases mem) fun r hr => ?_
   · intro a b hb m r m' h
-    dsimp only at h
     split at h
     · obtain ⟨c, m₁, one, h⟩ := bind_ok h
       obtain ⟨rfl, rfl⟩ := pure_ok h
@@ -458,6 +458,7 @@ theorem countedNodes_grows :
   grows
 local macro_rules | `(tactic| grows_step) => `(tactic| exact countedNodes_grows _)
 
+set_option maxHeartbeats 2000000 in
 theorem stmtNodes_grows :
     Grows (stmtNodes at_) := by
   unfold stmtNodes

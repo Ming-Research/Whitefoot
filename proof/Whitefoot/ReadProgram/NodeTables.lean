@@ -114,7 +114,7 @@ theorem suffix_atom {ks : List Tree} (h : RootTypes.Derived (.node "psuffix" ks)
       obtain ⟨_, rfl⟩ := leaf h1
       obtain ⟨_, rfl⟩ := leaf h4
       cases h2 with
-      | ref _ _ _ =>
+      | ref _ _ =>
         cases shape
         exact ⟨rfl, by simp⟩
     · obtain ⟨_, rfl⟩ := leaf sh
