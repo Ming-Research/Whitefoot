@@ -73,6 +73,18 @@ theorem wrong_first_write (other : Site σ) (diff : s.put ≠ other.put) (last :
     ¬ Runs p.cut [.finish other] last :=
   different_site p other (fun h => diff (congrArg Site.put h)) last
 
+/-- With current validity the very same edit is an ordinary step.
+Without it the pending record does not grant an ordinary access. -/
+theorem ordinary_boundary {st : State σ} {v : SValuation}
+    (write : SecondWrite s st v mid b) :
+    ActTaken σ st v mid b s.last ↔ referenceValid st mid v s.ref = true := by
+  refine ⟨?_, write.ordinary⟩
+  rintro ⟨_, _, _, _, _, _, valid, _⟩
+  exact valid
+
+#print axioms ordinary_boundary
+#print axioms SecondWrite.of_written
+#print axioms Pending.take
 #print axioms wrong_target
 #print axioms wrong_first_write
 #print axioms pending_of_steps

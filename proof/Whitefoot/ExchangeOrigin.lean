@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.StateSource
 public import Whitefoot.RowPrefix
-public import Whitefoot.RowActsStatements.Common
+public import Whitefoot.RowActsStatements.Writes
 
 /-!
 # The two reads and the first write at an exchange cut [OP-11]
@@ -468,5 +468,51 @@ theorem Pending.complete {s : Site σ} {mid out} (p : Pending s mid out)
     (result : Runs b [.act (.lit s.name .unit s.unitTy)] c) :
     Runs start s.instructions c :=
   walks.append (p.prefix_run.append (finish.append result))
+
+/-- The address and saved value satisfy the same write judgment used
+by ordinary indirect writes. Current validity is a separate condition. -/
+theorem SecondWrite.written {s : Site σ} {st : State σ} {v : SValuation} {mid last : ArrivalAt σ}
+    (write : SecondWrite s st v mid last) :
+    WrittenAt st v mid s.q (some (.owned s.x)) s.last := by
+  obtain ⟨t, only, address, _⟩ := write.address
+  exact ⟨⟨t, only, address⟩, write.saved⟩
+
+theorem SecondWrite.ordinary {s : Site σ} {st : State σ} {v : SValuation} {mid last : ArrivalAt σ}
+    (write : SecondWrite s st v mid last) (valid : referenceValid st mid v s.ref = true) :
+    ActTaken σ st v mid last s.last := by
+  obtain ⟨t, only, address, attributed, apart⟩ := write.address
+  have among : t ∈ (st.targetsOf st.nodes.length s.ref).filter
+      (RefTarget.selected v (evalAll σ v st)) := by rw [only]; exact List.mem_singleton.2 rfl
+  obtain ⟨listed, selected⟩ := List.mem_filter.1 among
+  refine ⟨t, s.q, some (.owned s.x), listed, selected, only, valid, address, write.saved, write.put,
+    write.kept, attributed, apart, write.store, write.history, write.resolves, ?_⟩
+  intro g same
+  cases same
+  exact ⟨s.ty, write.typed, write.value⟩
+
+/-- The actual value written is typed by the saved left expression
+and the type of the destination in the intermediate state. -/
+theorem SecondWrite.of_written {s : Site σ} {st : State σ} {v : SValuation} {mid last : ArrivalAt σ}
+    (written : WrittenAt st v mid s.q (some (.owned s.x)) s.last)
+    (known : s.last.WritesTyped st)
+    (typed : ((st.tyOf (st.canon s.ref)).bind σ.referent).bind (pathTy σ · s.right.path) = some s.ty)
+    (value : ValueTyped st v (s.name ++ " operand 0"))
+    (resolves : TemporaryResolves σ st v mid s.ref)
+    (paths : ∀ t, (st.targetsOf st.nodes.length s.ref).filter
+      (RefTarget.selected v (evalAll σ v st)) = [t] →
+      attributedWrite st mid t.root s.q true = true ∧ PlaceApart st mid t.root s.q)
+    (put : mid.store.put s.q (some (.owned s.x)) = some last.store)
+    (kept : mid.sameBut last) (store : StoreTyped σ (st.perform s.last) last)
+    (history : historyAfter st mid last s.q (some (.owned s.x)) (.write s.q) = true) :
+    SecondWrite s st v mid last := by
+  obtain ⟨⟨t, only, address⟩, saved⟩ := written
+  exact ⟨⟨t, only, address, paths t only⟩, resolves, saved, typed,
+    value _ _ saved.1.symm (known s.ty typed), put, kept, store, history⟩
+
+theorem Pending.take {s : Site σ} {mid out} (p : Pending s mid out) {last : ArrivalAt σ}
+    (write : ∀ v, out v → CoversUnder σ p.cut.st mid v → SecondWrite s p.cut.st v mid last) :
+    Runs p.cut [.finish s] (.plain (p.cut.st.perform s.last) last (From p.cut (.finish s) last)) :=
+  Runs.taken_one (.finish s p last _) rfl fun v hv cover =>
+    ⟨[], fun _ _ => rfl, write v hv cover, trivial⟩
 
 end Kernel.ExchangeOrigin

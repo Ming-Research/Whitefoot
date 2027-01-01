@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ExchangeOrigin
 public import Whitefoot.DescribeProof.OwnWriteApart
 public import Whitefoot.DescribeProof.OwnWriteHistory
 public import Whitefoot.DescribeProof.RootTypes.Proved
@@ -274,21 +275,19 @@ theorem saved_apart (K : RowFacts R w permits src env start received m prior s f
       exact apart
     · exact FormalsApart.own_apart (r := entryName x) out
 
-/-- The act is taken into the store with the change, and the arrival after it has the
-validity the row's records leave, once what the state then observes is typed. -/
-theorem change_taken (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
+/-- Choose the new history from the actual arrival and the row records.
+This part does not use the validity of the reference authorizing the edit. -/
+theorem change_arrival (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
     (ready : Ready m s f) {strand : Strand SourcePt} (found : m.strand? s = some strand)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
     {act : Act (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent}
-    (row : InRow R src m prior s f acc [act] st a held) (known : act.WritesTyped st) {p : Place} {h : Option Held}
-    {store : Store} (written : ∀ v, held v → CoversUnder (R.setting src) st a v →
-      WrittenAt st v a p h act ∧ WriteStands st v a act ∧ act.Leaves st h)
-    (makes : act.writes = true →
-      ∃ t, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p h t)
-    (put : a.store.put p h = some store)
-    (typed : ∀ v, held v → CoversUnder (R.setting src) st a v → ∀ a1 : ArrivalAt (R.setting src), a1.store = store →
-      a1.entry = a.entry → a1.place = a.place → StoreTyped (R.setting src) (st.perform act) a1) :
-    ∃ a1 out, ActsTaken (R.setting src) st [act] a a1 held out ∧ a1.store = store ∧ a1.place = a.place ∧
+    (row : InRow R src m prior s f acc [act] st a held)
+    {p : Place} {h : Option Held} {store : Store}
+    (written : ∀ v, held v → CoversUnder (R.setting src) st a v → WrittenAt st v a p h act)
+    (put : a.store.put p h = some store) :
+    ∃ a1 : ArrivalAt (R.setting src), a1.store = store ∧ a1.entry = a.entry ∧ a1.place = a.place ∧
+      a1.took = a.took ∧
+      (∀ v, held v → CoversUnder (R.setting src) st a v → historyAfter st a a1 p h (changeEvent p h) = true) ∧
       ∀ t, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p h t →
         KeepsReferences (st.perform act) f.readAct t store →
         ValidOn m s f.readAct acc (changeRecords p h) st a (st.perform act) a1 := by
@@ -323,23 +322,18 @@ theorem change_taken (K : RowFacts R w permits src env start received m prior s 
         unfold now
         rw [emit_more record]
         exact change_here value refers whole)
-    refine ⟨{ a with store := store, history := H }, _, FormsProof.taken_here fun v hv cover => ?_, rfl, rfl,
-      fun t row keeps => ?_⟩
-    · obtain ⟨at_, stands, leaves⟩ := written v hv cover
-      exact change_act K outside on placed known hv cover at_ stands put leaves
-        (fun own value => by
-          obtain ⟨t, row⟩ := makes own
-          exact makes_no_constant row value) rfl rfl rfl rfl (typed v hv cover _ rfl rfl rfl) (after _ rfl)
+    refine ⟨{ a with store := store, history := H }, rfl, rfl, rfl, rfl,
+      fun _ _ _ => after _ rfl, fun t row keeps => ?_⟩
     · exact validOn_of_change record (t := t) put keeps
         (makes_recorded K.premises K.attempts ready found row)
-        (change_older K.premises.laws wf formed placed cover0 (written v0 hv0 cover0).1 put) valid
+        (change_older K.premises.laws wf formed placed cover0 (written v0 hv0 cover0) put) valid
         (fun r mem => entries _ (saved_mem r mem)) fun r mem => chosen _ (among r mem)
   · obtain ⟨T, holds⟩ := FormsProof.trace_of_valid now (roots ++ saved)
     have same : ∀ r ∈ (st.perform act).roots,
         (R.setting src).refValid (R.history src T) (.binding f.readAct r.1) = now (.binding f.readAct r.1) :=
       fun r mem => (reads T _).1.trans (holds _ (List.mem_append_left _ (among r mem)))
-    refine ⟨{ a with store := store, history := R.history src T }, _,
-      FormsProof.taken_here fun v hv cover => (some_ ⟨v, hv, cover⟩).elim, rfl, rfl,
+    refine ⟨{ a with store := store, history := R.history src T }, rfl, rfl, rfl, rfl,
+      fun v hv cover => (some_ ⟨v, hv, cover⟩).elim,
       fun t _ _ => ⟨?_, (fun _ => same), fun _ r mem =>
         (reads T _).1.trans (holds _ (List.mem_append_right _ (saved_mem r mem)))⟩⟩
     unfold ValidWith keepsValid
@@ -347,6 +341,80 @@ theorem change_taken (K : RowFacts R w permits src env start received m prior s 
     have same := same r mem
     show (!now (.binding f.readAct r.1) || (R.setting src).refValid (R.history src T) (.binding f.readAct r.1)) = true
     rw [same, Bool.not_or_self]
+
+/-- The act is taken into the store with the change, and the arrival after it has the
+validity the row's records leave, once what the state then observes is typed. -/
+theorem change_taken (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
+    (ready : Ready m s f) {strand : Strand SourcePt} (found : m.strand? s = some strand)
+    (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
+    {act : Act (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent}
+    (row : InRow R src m prior s f acc [act] st a held) (known : act.WritesTyped st) {p : Place} {h : Option Held}
+    {store : Store} (written : ∀ v, held v → CoversUnder (R.setting src) st a v →
+      WrittenAt st v a p h act ∧ WriteStands st v a act ∧ act.Leaves st h)
+    (makes : act.writes = true →
+      ∃ t, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p h t)
+    (put : a.store.put p h = some store)
+    (typed : ∀ v, held v → CoversUnder (R.setting src) st a v → ∀ a1 : ArrivalAt (R.setting src), a1.store = store →
+      a1.entry = a.entry → a1.place = a.place → StoreTyped (R.setting src) (st.perform act) a1) :
+    ∃ a1 out, ActsTaken (R.setting src) st [act] a a1 held out ∧ a1.store = store ∧ a1.place = a.place ∧
+      ∀ t, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p h t →
+        KeepsReferences (st.perform act) f.readAct t store →
+        ValidOn m s f.readAct acc (changeRecords p h) st a (st.perform act) a1 := by
+  obtain ⟨a1, stored, entry, place, took, after, valid⟩ :=
+    change_arrival K ready found outside row (fun v hv cv => (written v hv cv).1) put
+  refine ⟨a1, _, FormsProof.taken_here fun v hv cover => ?_, stored, place, valid⟩
+  obtain ⟨at_, stands, leaves⟩ := written v hv cover
+  exact change_act K outside row.1 (row.2.2 v hv cover) known hv cover at_ stands put leaves
+    (fun own value => by
+      obtain ⟨t, made⟩ := makes own
+      exact makes_no_constant made value) stored entry place took (typed v hv cover a1 stored entry place)
+      (after v hv cover)
+
+open ExchangeOrigin
+
+/-- The second write shares the row history, attribution and separation
+proof with a normal write. Its input cut retains both actual reads and
+the first write. The remaining store typing obligation concerns this
+edit at the intermediate store. -/
+theorem exchange_taken (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
+    (ready : Ready m s f) {strand : Strand SourcePt} (found : m.strand? s = some strand)
+    (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
+    {site : Site (R.setting src)} {held : SValuation → Prop} (pending : Pending site a held)
+    {acc : List RowEvent}
+    (row : InRow R src m prior s f acc [site.last] pending.cut.st a held)
+    (known : site.last.WritesTyped pending.cut.st)
+    (target : ((pending.cut.st.tyOf (pending.cut.st.canon site.ref)).bind (R.setting src).referent).bind
+      (pathTy (R.setting src) · site.right.path) = some site.ty)
+    (written : ∀ v, held v → CoversUnder (R.setting src) pending.cut.st a v →
+      WrittenAt pending.cut.st v a site.q (some (.owned site.x)) site.last ∧
+      TemporaryResolves (R.setting src) pending.cut.st v a site.ref ∧
+      ValueTyped pending.cut.st v (site.name ++ " operand 0"))
+    {t store : Store}
+    (made : RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc site.q (some (.owned site.x)) t)
+    (kept : KeepsReferences (pending.cut.st.perform site.last) f.readAct t store)
+    (put : a.store.put site.q (some (.owned site.x)) = some store)
+    (typed : ∀ v, held v → CoversUnder (R.setting src) pending.cut.st a v →
+      ∀ a1 : ArrivalAt (R.setting src), a1.store = store → a1.entry = a.entry → a1.place = a.place →
+        StoreTyped (R.setting src) (pending.cut.st.perform site.last) a1) :
+    ∃ a1 out, Runs pending.cut [.finish site] (.plain (pending.cut.st.perform site.last) a1 out) ∧
+      a1.store = store ∧ a1.place = a.place ∧
+      ValidOn m s f.readAct acc (changeRecords site.q (some (.owned site.x))) pending.cut.st a
+        (pending.cut.st.perform site.last) a1 := by
+  obtain ⟨a1, stored, entry, place, took, after, valid⟩ :=
+    change_arrival K ready found outside row (fun v hv cv => (written v hv cv).1) put
+  refine ⟨a1, _, pending.take (last := a1) ?_, stored, place, valid t made kept⟩
+  intro v hv cover
+  obtain ⟨at_, resolves, value⟩ := written v hv cover
+  have edit := put.trans (congrArg some stored.symm)
+  refine SecondWrite.of_written at_ known target value resolves ?_ edit
+    ⟨entry, place, took, kept_constants edit (makes_no_constant made rfl)⟩
+    (typed v hv cover a1 stored entry place) (after v hv cover)
+  intro tg only
+  have into : WritesInto pending.cut.st v tg.root site.last := ⟨tg, only, rfl⟩
+  obtain ⟨wf, formed, _⟩ := trail_on K outside row.1 ⟨v, hv⟩
+  simp only [State.actsFormed, Bool.and_true] at formed
+  have attr := attributed_through K row.1 hv cover wf formed at_ into put
+  exact ⟨attr, write_apart K outside row.1 (row.2.2 v hv cover) hv cover rfl at_ into put attr⟩
 
 end DescribeProof.OwnWriteTaken
 end Kernel
