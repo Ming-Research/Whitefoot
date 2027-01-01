@@ -164,4 +164,52 @@ theorem Transitions.last_read {m : Machine SourcePt} {g : Frame SourcePt} {k : N
     current here (visible_read found) s frame rest strand stack, pos, run, point, kept, content, number⟩
 
 #print axioms Transitions.last_read
+
+private theorem carry_suffix
+    {fn : String} {o : SiteOffset}
+    (suffix : OffsetsSeen.Unchanged c env y fn o start initial u L)
+    (P : Machine SourcePt → Ledger → Prop) (atRead : P start initial)
+    (advance : ∀ b w l, P b l → stepBy c env.solo b y = some w →
+      OffsetsSeen.Delivered c env y b w → P w (l.step c.code b (.strand y) w)) :
+    P u L := by
+  induction suffix with
+  | refl => exact atRead
+  | step _ step _ ih => exact advance _ _ _ ih step (OffsetsSeen.delivered step)
+
+/-- Keep an invariant of the chosen isolated execution at the very
+frame that supplies the symbolic value. Each step exposes the actual
+host inputs, including on the suffix after the frame has returned. -/
+theorem Transitions.last_read_delivered {m : Machine SourcePt} {g : Frame SourcePt} {k : Nat}
+    {p : SitePlace} {history launch : Ledger} (a : SoloOffset.Visit c env m g k p history)
+    (steps : Transitions c env a.strand p prm f D row alive a.first
+      ⟨(a.strand,0), root.region, EnteredCut root⟩)
+    (G : RunGround prm src f p.path (siteJudge prm src f p.path) D row alive (some root) bound)
+    {r name : String} {here : SPos} {st : SiteState src} {i n : Nat}
+    (hit : p.offsets[i]? = some (.value r here))
+    (value : a.observed launch i (.value r here) = some n)
+    (look : codeAt prm src f p.path (siteJudge prm src f p.path) { fn := p.fn, pos := here } = some st)
+    (own : st.formal? r = none)
+    (named : (SiteOffset.value r here).value? p.fn
+      (siteStatesOf (soloCode prm src f p.path) (siteJudge prm src f p.path)) = some name)
+    (P : Machine SourcePt → Ledger → Prop)
+    (birth : P a.first (history.handoff c.code m g a.first))
+    (advance : ∀ b w l, P b l → stepBy c env.solo b a.strand = some w →
+      OffsetsSeen.Delivered c env a.strand b w → P w (l.step c.code b (.strand a.strand) w)) :
+    ∃ u seen L, ∃ x : ActiveCut src, ∃ v z s frame rest,
+      OffsetsSeen c env a.strand p.fn p.offsets a.first (history.handoff c.code m g a.first) u seen L ∧
+      P u L ∧ offsetAt a.strand p.fn u (.value r here) = some n ∧
+      OffsetsSeen.Unchanged c env a.strand p.fn (.value r here) u L a.last a.ledger ∧
+      P a.last a.ledger ∧ u.strand? a.strand = some s ∧ s.frames = frame :: rest ∧ x.id = frame.act ∧
+      x.cut.point = { fn := p.fn, pos := here } ∧
+      x.Reached prm f p.path (siteJudge prm src f p.path) D row alive bound root ∧
+      SitePoint row alive st x.cut.arrival x.cut.prior v ∧ SiteSteps.Begun (some root) st v ∧
+      contentIn (evalAll _ v st) name = some (.owned (.int 64 false z)) ∧ z.toNat = n := by
+  obtain ⟨u, seen, L, x, v, z, s, frame, rest, path, found, suffix, strand, stack, active,
+    pos, run, point, kept, content, number⟩ := steps.last_read a G hit value look own named
+  have atRead := (path.carry P birth (fun b w l h step =>
+    advance b w l h step (OffsetsSeen.delivered step))).1
+  exact ⟨u, seen, L, x, v, z, s, frame, rest, path, atRead, found, suffix,
+    carry_suffix suffix P atRead advance, strand, stack, active, pos, run, point, kept, content, number⟩
+
+#print axioms Transitions.last_read_delivered
 end Kernel.SiteEdges
