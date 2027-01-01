@@ -715,7 +715,7 @@ theorem single_return {R : Reader} {source : SourceProgram} {w : Witness R} {per
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     {s0 : Tree} {st : State (R.setting source)} {inputs : SValuation → Prop}
     (pr : DescribePremises w permits source env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
     (ex : Execution (R.started source start received) env (m :: prior))
     (described : R.Described source env start (m :: prior)) (walks : ExpressionsTake R source env start m prior)
     (h : Here R source m prior s f strand fn s0 st inputs)
@@ -854,7 +854,7 @@ theorem ordinary_return_ends {R : Reader} {source : SourceProgram} {w : Witness 
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     {s0 : Tree} {st : State (R.setting source)} {inputs : SValuation → Prop}
     (pr : DescribePremises w permits source env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
     (ex : Execution (R.started source start received) env (m :: prior))
     (described : R.Described source env start (m :: prior)) (walks : ExpressionsTake R source env start m prior)
     (h : Here R source m prior s f strand fn s0 st inputs)

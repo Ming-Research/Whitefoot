@@ -56,7 +56,7 @@ private theorem opened_states {store : Store} {act : ActId} {pos : SPos} {ts : L
 
 /-- The step that stands before a launch is left out: the frame is at a point
 without a caller, as each frame of a machine whose row was executed is. -/
-private theorem ready_states (covered : StepStaysCovered) :
+private theorem ready_states (covered : RunsCovered) :
     ∀ (N : Nat) (prior : List (Machine SourcePt)) (m : Machine SourcePt), prior.length < N →
       LandsAt w permits src env entryStart received m → DescribedSoFar (R := R) src env entryStart received m prior →
       ∀ (s : StrandId) (f : Frame SourcePt), Ready m s f → f.point.caller = none →
@@ -146,7 +146,7 @@ private theorem ready_states (covered : StepStaysCovered) :
 
 /-- A strand that waits is at no row, so `plain` asks nothing of it. -/
 theorem previous_opening {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)}
+    (covered : RunsCovered) {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env entryStart received m prior) {s : StrandId}
     (plain : ∀ g, Ready m s g → g.point.caller = none) {f : Frame SourcePt} {x : String} {pos : SPos} {p : Place}
     (placed : (R.reading src m prior s f).place (referentName (binderName x pos)) = some p) :

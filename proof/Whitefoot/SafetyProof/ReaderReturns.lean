@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.SafetyProof.ReaderFrames
+public import Whitefoot.SafetyProof.RunCovered
 public import Whitefoot.SafetyProof.ReaderWindows
 public import Whitefoot.DescribeProof.Forms.Start
 public import Whitefoot.DescribeProof.Entries
@@ -27,7 +28,6 @@ theorem callerAt (land : LandsOn w permits src env start received ms ss n)
 /-- Only the call's source, strictly before the resumption, needs a
 realized row. Its frame and description belong to that same suffix. -/
 theorem hereAtCall (land : LandsOn w permits src env start received ms ss n)
-    (covered : StepStaysCovered)
     (so : DescribedSoFar (R := R) src env start received (ms n) (prior ms n))
     {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}
@@ -39,7 +39,7 @@ theorem hereAtCall (land : LandsOn w permits src env start received ms ss n)
   have caller := callerAt old row.ready
   obtain ⟨z, fn, t, st, inputs, here⟩ := here_at land.toStaticPremises reach quiet
     (fun a mem => ((reached_strands runs.1 runs.2.2.1).2.2 a mem).redirect)
-    caller covered (so.before _ row.before) row.ready (land.source _ _ _ _ _ _ _ _ _ row)
+    caller runsCovered (so.before _ row.before) row.ready (land.source _ _ _ _ _ _ _ _ _ row)
   obtain rfl := Option.some.inj (here.at_.symm.trans row.running)
   exact ⟨fn, t, st, inputs, here⟩
 
@@ -95,7 +95,6 @@ structure Deliveries (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
             WayOn R src m xs s f q (st.applyAll before) info after a1 args a2 result)
 
 theorem resume (land : LandsOn w permits src env start received ms ss n)
-    (covered : StepStaysCovered)
     (so : DescribedSoFar (R := R) src env start received (ms n) (prior ms n))
     (calls : ∀ u ys, (u :: ys) <:+ prior ms n → CallsTake R src env start u ys)
     (reads : ReadsThere R src (ms n) (prior ms n))
@@ -106,7 +105,7 @@ theorem resume (land : LandsOn w permits src env start received ms ss n)
     ReturnGoesOn R src env start (ms n) (prior ms n) := by
   constructor
   · intro s f ready arrives made earlier g strand store events calleePt passed dests next row passes
-    obtain ⟨fn, t, base, vals, here⟩ := hereAtCall land covered so row
+    obtain ⟨fn, t, base, vals, here⟩ := hereAtCall land so row
     obtain ⟨q, before, info, after, into, finish⟩ := delivery.body writes s f ready arrives made earlier
       g strand store events calleePt passed dests next row passes fn t base vals here
       (windows s _ made earlier g strand store events calleePt passed dests next row)
@@ -119,7 +118,7 @@ theorem resume (land : LandsOn w permits src env start received ms ss n)
     exact finish st inputs a1 args at_ follow slots argued closed a2 params result atEnd h rs kept post
       (return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post).2.2
   · intro s f ready arrives made earlier g strand store events dest next row passes
-    obtain ⟨fn, t, base, vals, here⟩ := hereAtCall land covered so row
+    obtain ⟨fn, t, base, vals, here⟩ := hereAtCall land so row
     obtain ⟨closed, q, before, info, after, st, inputs, a1, args, at_, a2, params, result, atEnd,
       child, under, u, ys, h, rs, kept, finish⟩ := delivery.joined writes calls s f ready arrives
         made earlier g strand store events dest next row passes fn t base vals here

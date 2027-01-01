@@ -386,7 +386,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 /-- Only starting the join and completing an atomic statement remain beside the
 jumps. Neither evaluates an operand. -/
 theorem later_sharing_row {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env entryStart received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (described : R.Described src env entryStart (m :: prior)) (others : OthersKeep R src env m prior)

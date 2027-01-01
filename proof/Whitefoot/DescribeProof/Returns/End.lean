@@ -325,7 +325,7 @@ theorem callee_ends (h : DescribePremises w permits src env start received)
 for the frame proof come from the same step. The step that writes back
 to the caller is outside the interval of the callee's own writes. -/
 theorem returning_turns (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume)) :

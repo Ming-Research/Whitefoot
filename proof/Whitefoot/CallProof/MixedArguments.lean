@@ -509,7 +509,7 @@ theorem _root_.Kernel.RunTo.launchFacts (run : RunTo c env ms p) (cells : CellsA
 cut and the endpoint are fixed throughout the prefix induction. Only a changing
 turn needs the comparison at its common launch. -/
 theorem MixedInputs.keeps (M : MixedInputs prog c env r J view ms p)
-    {before last} (cut : TraceCut (ms p) before last) (end_ : MemberEndpoint c env J view (ms p))
+    {before last} (cut : TraceCut (ms p) before last) (end_ : MemberRows c env J view (ms p))
     (launches : RunLaunchFacts c env J view ms p) (own7 : SeparatesAsOwn7 c.code J view) :
     ∀ u, u ≤ p → ∀ act, InUse c env ms u act → ActivationKeepsArguments c env prog r ms u act := by
   obtain ⟨entry, made, changes⟩ := M.entry

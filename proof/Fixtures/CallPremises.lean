@@ -176,6 +176,7 @@ def holed (es : List (Option Int)) (cap : Nat) : Owned :=
 slot of its parameter `p`, and not the window as a whole. -/
 def elements (writes : Bool) : StateSetting :=
   { tables with
+    listedLayout := fun _ => none
     toRelSetting := { tables.toRelSetting with
       slot := fun _ w z => do
         let n ← natAt? w [Layout.len]

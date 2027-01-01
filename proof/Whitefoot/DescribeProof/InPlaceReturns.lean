@@ -69,7 +69,7 @@ theorem given_in_place {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt
 theorem row_at_call {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
     {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
@@ -79,11 +79,9 @@ theorem row_at_call {w : Witness R} {permits : HostPermits} {env : Env}
       ∀ entry passed dest next walk, c ≠ .start entry passed dest next walk := by
   have ran := h.earlier so.execution row.before
   have caller := Others.ready_plain ran row.ready
-  have formed := acceptedCodeFormed R src h.accepts h.reads
   obtain ⟨inputs, walked, _⟩ := (so.before _ row.before).1 s g row.ready
     (SiteCode.has_of_ran h.contexts.sites caller row.row)
-  obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _ inputs h.laws h.sound
-    h.accepts.headers formed (traced_run walked.traced)
+  obtain ⟨st, _, state, _⟩ := covered R src h.accepts h.reads h.laws h.sound _ _ inputs (traced_run walked.traced)
   have state : R.stateAt src (SPt.of g.point) = some st := state
   have noSite : ∀ ms cells next, c ≠ .overlap ms cells next := by
     rintro ms cells next rfl
@@ -156,7 +154,7 @@ private theorem jump_plain {w : Witness R} {permits : HostPermits} {env : Env}
 the operation ended in an ordinary jump. -/
 theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
-    {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered)
+    {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : RunsCovered)
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
@@ -178,7 +176,7 @@ section Return
 variable {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
     {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {c : Control SourcePt}

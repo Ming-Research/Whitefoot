@@ -130,7 +130,7 @@ theorem inputs : MixedInputs prog termCode env real judgesOfCase view ms 16 wher
 /-- Every activation in use, `put`'s among them, keeps what it was passed. -/
 theorem keeps {u : Nat} (le : u ≤ 16) {act : ActId} (used : InUse termCode env ms u act) :
     ActivationKeepsArguments termCode env prog real ms u act :=
-  inputs.keeps cut endpoint launch_supply (siteCode_separatesAsOwn7 termCode env) u le act used
+  inputs.keeps cut endpoint.rows launch_supply (siteCode_separatesAsOwn7 termCode env) u le act used
 
 theorem put_runs : ∀ t < 17, 13 ≤ t → ((ms t).strand? [2, 0]).any (fun st => st.mode matches .run && st.pending.isEmpty &&
     st.frames.head?.any fun fr => fr.act == ([2, 0], 1) && real.site fr.point == some ("put", 0)) = true := by

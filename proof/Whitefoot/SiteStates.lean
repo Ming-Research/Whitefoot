@@ -325,14 +325,17 @@ def quotientIndices (first second : List Nat) : Option (List Nat) := do
 open ObligationProblem in
 def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g : Stated)
     (families : List (Fact × RangeClause × String × Term)) : Option (State σ) := do
-  let us := (ps ++ [g]).flatMap Stated.readUses
-  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
-  let ps' ← ps.mapM (Stated.checkedValues σ m · [])
-  let g' ← g.checkedValues σ m []
-  let fs := t.facts ++ ps'.map premise
-  let E := envOf t (mappedTyped st t m us) (mappedMade m us) fs [] false g'
-  let (goal, more) ← (goalTr E false g').toOption
-  let p := E.problem fs [] g' goal more
+  let c ← prepareClauses st [] ps g
+  let fs := c.state.facts ++ c.prems.map premise
+  let env := fun shown => envOf c.state c.typed c.made fs [] shown c.goal
+  -- As `derivesValues` asks it: a clause one of whose ranges need not have a
+  -- value is read with that known. That each has one is its own question there.
+  let shown := match c.goal with
+    | .rel _ => false
+    | .range _ => (goalTr (env false) false c.goal).toOption.isNone
+  let E := env shown
+  let (goal, more) ← (goalTr E shown c.goal).toOption
+  let p := E.problem fs [] c.goal goal more
   let (base, schemas) := Der.St.init p .negated
   let opened := Der.openAll p base
   let first := opened.allLits
@@ -363,6 +366,7 @@ def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g :
       out := out.addFact given.id given.cond given.stated given.source given.route
   return out
 
+open ObligationProblem in
 /-- The state a question uses. Only the finite instances of the stored
 families selected by this question are presented to DER-1. -/
 def rowProblem {σ : StateSetting} (st : State σ) (o : Obligation) : Option (State σ) :=
@@ -372,8 +376,8 @@ def rowProblem {σ : StateSetting} (st : State σ) (o : Obligation) : Option (St
     let (ps, g) := match o with
       | .entails ps g => (ps, g)
       | .holds _ _ g _ | .routed _ _ g => ([], g)
-      | .defined _ _ t => ([], Stated.rel (.paired t t))
-      | .scopedDefined _ _ bs t => ([], Stated.range ⟨"", bs, [], [.paired t t]⟩)
+      | .defined _ _ t => ([], definedQuestion st [] t)
+      | .scopedDefined _ _ bs t => ([], definedQuestion st bs t)
     selectedFamilies base ps g fs
 
 def rowDerives {σ : StateSetting} (st : State σ) (o : Obligation) : Bool :=
@@ -499,14 +503,16 @@ def siteInputsFor {I : ChapterInput} (st : State I.chapterSetting) (acts : List 
     (wanted : Act I.chapterSetting → Bool) :=
   siteActInputs st (acts.reverse.dropWhile (fun a => !wanted a)).reverse
 
+def siteNeedsInput {σ : StateSetting} (a : Act σ) : Bool :=
+  (a matches .row .. | .formRange .. | .slice ..) ||
+      a.place?.any (fun p => !p.path.subscripts.isEmpty)
+
 def siteFaults {I : ChapterInput} (sp : SourceStateParams I.chapterSetting)
     (derives : State I.chapterSetting → Obligation → Bool) (st : Option (State I.chapterSetting))
     (acts : List (Act I.chapterSetting)) : List SiteFault :=
   match st with
-  | none => acts.filterMap fun a => if (a matches .row .. | .formRange .. | .slice ..) ||
-      a.place?.any (fun p => !p.path.subscripts.isEmpty) then some .noState else none
-  | some start => (siteInputsFor start acts fun a => (a matches .row .. | .formRange .. | .slice ..) ||
-      a.place?.any (fun p => !p.path.subscripts.isEmpty)).zipIdx.flatMap fun ((here, a), i) =>
+  | none => acts.filterMap fun a => if siteNeedsInput a then some .noState else none
+  | some start => (siteInputsFor start acts siteNeedsInput).zipIdx.flatMap fun ((here, a), i) =>
     let subs := a.place?.toList.flatMap (judgeSubscriptsWith derives siteActs start (acts.take i))
     subs ++ match a with
       | .row _ r args _ => siteRowFaults sp derives here r args
@@ -518,14 +524,9 @@ def siteFaults {I : ChapterInput} (sp : SourceStateParams I.chapterSetting)
 `ObligationProblem.derivesStated` reads it. -/
 def basisDecides {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
   open ObligationProblem in
-  let us := g.readUses
-  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
-  st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
-    statedShapedB g &&
-    match g.checkedValues σ m [] with
-    | some g' => (problemOf t (mappedTyped st t m us) [] false g' (made := mappedMade m us)).any fun p =>
-        decide p.WellFormed && Der.basis Der.TheoryChoice.first p
-    | none => false
+  readable st [g] && (prepareClauses st [] [] g).any fun c =>
+    (problemOf c.state c.typed [] false c.goal (made := c.made)).any fun p =>
+      decide p.WellFormed && Der.basis Der.TheoryChoice.first p
 
 /-- The value a term names in a state, where it is a name. -/
 def valueNamed {σ : StateSetting} (st : State σ) : Term → Option String

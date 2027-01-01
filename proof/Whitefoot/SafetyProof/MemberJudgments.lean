@@ -164,7 +164,7 @@ theorem indexAt {act : Act (siteStateSetting src)}
   have sub : (⟨base, front ++ .index i :: tl⟩ : ActPath).path.subscripts ≠ [] := by
     simp [SPath.subscripts, List.filterMap_append]
   have h := List.flatMap_eq_nil_iff.mp clean _ (inputAt (before := before) (a := act) (by
-    simp [place, sub]))
+    simp [siteNeedsInput, place, sub]))
   have left := (List.append_eq_nil_iff.mp h).1
   rw [place, List.take_left] at left
   have j : judgeSubscriptsWith (siteDerivationFor src c) siteActs st before

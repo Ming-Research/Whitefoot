@@ -97,7 +97,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 set_option maxHeartbeats 1000000 in
 /-- A result a statement declares, takes apart into its names, writes back at the
 place it updates, or leaves in its own slots. -/
-theorem statement_result (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem statement_result (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
     (accepted : AcceptedCodeFormed) (apart : CallWriteApart R src env start m prior)
     (writes : CallWritesBack R src env start m prior) (returnReads : ReadsThere R src m prior)
@@ -330,7 +330,7 @@ theorem statement_result (h : DescribePremises w permits src env start received)
         · exact none_)
 
 /-- A result of a list of return expressions. -/
-theorem listed_result (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem listed_result (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
     (so : DescribedSoFar (R := R) src env start received m prior) (reads : ReadsThere R src m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
@@ -379,7 +379,7 @@ theorem listed_result (h : DescribePremises w permits src env start received) (c
 
 /-- Every form of a statement, and every place in a list of return expressions,
 takes a body's result as the machine has it. -/
-theorem body_takes_result (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem body_takes_result (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
     (accepted : AcceptedCodeFormed) (apart : CallWriteApart R src env start m prior)
     (writes : CallWritesBack R src env start m prior) (reads : ReadsThere R src m prior)

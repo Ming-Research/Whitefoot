@@ -895,7 +895,7 @@ def cellsOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMe
 are proved, the cells they accumulate told as such; none when one of them has no
 view. -/
 def membersOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
-    (ms : List SoloMember) (within : List (List SoloMember) := []) : Option (List (Member SitePlace × Bool)) :=
+    (ms : List SoloMember) (within : List InnerSite := []) : Option (List (Member SitePlace × Bool)) :=
   ms.mapM fun m => memberOf prm src f outer m ((cellsOf prm src f outer serves ms).map (·.root)) within
 
 /-! ## What a certificate's reading leaves out -/

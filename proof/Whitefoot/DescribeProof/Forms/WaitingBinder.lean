@@ -39,7 +39,7 @@ private theorem state_spared (r : Root) (i : ObjId) :
     machineRel]
 
 theorem waiting_binder (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (others : OthersKeep R src env m prior) {seen : List (Held × Nat)} (look : m.strand? s = some st)
     (owes : st.pending = []) (mode : st.mode = .atomic o hd seen next) (frames : st.frames = f :: callers)
@@ -150,7 +150,7 @@ theorem waiting_binder (h : DescribePremises w permits src env start received)
 /-- A root of the state where a strand waits is at the binding of its own name, or
 outside the activation where the store holds no reference. -/
 theorem waiting_named (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (others : OthersKeep R src env m prior) (live : m.ended = none) {seen : List (Held × Nat)}
     (look : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .atomic o hd seen next)

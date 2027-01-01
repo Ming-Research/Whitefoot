@@ -12,6 +12,7 @@ public import Whitefoot.MemberView
 public import Whitefoot.EntryRegions
 public import Whitefoot.WriteActs
 public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.StateProof.MeasuredState
 
 /-!
 # The shared readings of symbolic execution (part L8)
@@ -392,9 +393,18 @@ variable (R : Reader)
 def Reads (src : SourceProgram) : Prop :=
   StateReading (R.source src) (R.params src) (R.stateParams src) (Code.consts (P := SourcePt) (R.code src))
 
-/-- A symbolic run of the program's symbolic code. -/
+/-- The point `p` has a state, and one valuation among `inputs` under which it
+covers the arrival `a` also types what the state measures (`Measured`). -/
+def Seen (src : SourceProgram) (p : SPt) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) : Prop :=
+  ∃ st v, R.stateAt src p = some st ∧ StateProof.Measured st a inputs v
+
+/-- A symbolic run of the program's symbolic code, which keeps of each arrival
+at a loop's header and at a local invariant that the state there covers it
+(`Seen`). A run whose transfers alone are allowed can reach an arrival there
+that no valuation covers, so whoever takes such an edge gives this of it. The
+run's other arrivals are then covered too (`RunsCovered`). -/
 abbrev Run (src : SourceProgram) (p : SPt) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) : Prop :=
-  SymRun (R.setting src) (R.symbolic src) (R.derives src) p a inputs
+  SymRun (R.setting src) (R.symbolic src) (R.derives src) (R.Seen src) p a inputs
 
 /-- The transfers one step of the machine passes, one or more but at a member's
 return (`here`): each point
@@ -499,6 +509,17 @@ def BeginsAt (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Mach
     R.StepWay src (fun _ _ => True) p a (fun _ => True) (SPt.of f.point) last to_
 
 end Reader
+
+/-- Every arrival a recorded run of an accepted program reaches is covered under
+a valuation of the run, in the state at its point, and the state's carried
+forms hold there. An arrival on the way ends a run of its own. Proved in
+`SafetyProof/RunCovered.lean`. -/
+def RunsCovered : Prop :=
+  ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src → StateLaws (R.setting src) →
+    DerivesSound (R.setting src) (R.derives src) →
+      ∀ (p : SPt) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop), R.Run src p a inputs →
+        ∃ st v, stateAt (R.symbolic src) (R.derives src) p = some st ∧ inputs v ∧ CoversUnder (R.setting src) st a v ∧
+          CarriedHold (R.setting src) st v a.entry a.store a.history
 
 /-! ### What a strand owes after its row -/
 

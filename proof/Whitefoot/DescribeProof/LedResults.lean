@@ -24,7 +24,7 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
 
 /-- The ordinary case obtains store typing from the same standing
 arrival and the same prefix as the version conditions. -/
-theorem at_point (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem at_point (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect)
     (typed : ReferentsTyped) (known : ReferentsKnown)
     (pr : DescribePremises w permits src env start received)
@@ -44,7 +44,7 @@ theorem at_point (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
   have types : TypesAt (st.applyAll done) v b :=
     typed covered formed roots ways selects R w permits src env start received pr race m prior soFar
       s act p a inputs stands st _ done uses transfer state rfl b out taken v held covers
-  have folds := folds_at_point covered formed pr stands (acts_keepConstants taken held).1
+  have folds := folds_at_point covered pr stands (acts_keepConstants taken held).1
   have entry := (entries_run (FormalsApart.runsKnown covered formed pr.static) hf (standing_run stands) fn st state).1
   have paths := PathInputs.of_transfer (pre := done) (later := uses) (tail := [])
     pr.accepts pr.reads pr.laws hf fn (by rw [List.append_nil]; exact transfer) taken held covers
@@ -53,7 +53,7 @@ theorem at_point (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
 
 /-- The second transfer after a call, or a row stopping before the
 end of either transfer. Only the acts of the row need versions. -/
-theorem at_edge (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem at_edge (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (roots : SourceRootsTyped) (known : ReferentsKnown)
     (pr : DescribePremises w permits src env start received)
     (edge : OnEdge R src m prior s frame uses st b out)
@@ -67,7 +67,7 @@ theorem at_edge (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
   obtain ⟨f, hf, part⟩ := RootTypes.transfers_parts R src transfer
   have fn : (SPt.of frame.point).fn = f.name :=
     ((RootTypes.part_coded R src pr.accepts pr.reads pr.laws hf).2 _ part).1
-  have folds := folds_at_edge covered formed pr from_ (acts_keepConstants taken held).1
+  have folds := folds_at_edge covered pr from_ (acts_keepConstants taken held).1
   have entry := entries_at_edge (FormalsApart.runsKnown covered formed pr.static) pr.accepts hf fn from_
   have paths := PathInputs.of_transfer pr.accepts pr.reads pr.laws hf fn transfer taken held covers
   exact on_transfer pr.accepts pr.reads pr.laws pr.sound pr.parts roots known hf transfer fn taken

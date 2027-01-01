@@ -24,7 +24,7 @@ holds a reference still stands at the caller's own binding. The row can put
 a reference only in a binding of its own activation. -/
 theorem ended_reference {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     {n made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     (before : DescribedSoFar (R := R) src env start received made earlier)
@@ -115,7 +115,7 @@ private theorem reachable_kept {s : StrandId} {a k : ActId} {holding : List ObjI
 
 theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) {m made atEnd : Machine SourcePt}
     {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g k : Frame SourcePt}
     (so : DescribedSoFar (R := R) src env start received m prior)

@@ -381,7 +381,7 @@ theorem layerSource {given : ReadProgram.Given} {src : SourceProgram} {r : Paral
     exact ⟨ready, branch⟩
   intro a mem
   obtain ⟨key, listed, atKey⟩ := (mapM_some_each mapped).2 a mem
-  have inView := perm.mem_iff.mp (List.mem_append_left extra listed)
+  have inView := perm.mem_iff.mp (List.mem_append_left extra (List.mem_append_left _ listed))
   obtain ⟨b, here, rfl⟩ := List.mem_map.mp inView
   rw [L.origin, L.count, launch_view (views := r.views) run L.site L.begins.begins.step L.begins.lt]
   refine ⟨b, here, atKey, ?_⟩

@@ -37,10 +37,11 @@ def SourceSite.Derived (prm : RowParams) (src : Source) (s : SourceSite) : Prop 
         pi.stmt.prod = "for_stmt" ∧ (enterWith f.body s.first 0).isSome = true)
 
 /-- A site that another is granted inside stays a derived one where it stays
-permitted: the judgment reads the other's members, and nothing else of the site
+permitted: the judgment reads the other's record, and nothing else of the site
 changes. -/
 private theorem holding_derived {prm : RowParams} {src : Source} {g s : SourceSite} (d : g.Derived prm src)
-    (kept : (!g.around s || sitePermitted prm src (g.holding s)) = true) : (g.holding s).Derived prm src := by
+    (kept : (!g.around s || sitePermitted prm src (g.holding prm src s)) = true) :
+    (g.holding prm src s).Derived prm src := by
   unfold SourceSite.holding at kept ⊢
   split
   · rename_i around
@@ -50,8 +51,8 @@ private theorem holding_derived {prm : RowParams} {src : Source} {g s : SourceSi
 
 /-- Granting a derived site that fits leaves all of them derived. -/
 private theorem grant_derived {prm : RowParams} {src : Source} {granted : List SourceSite} {s : SourceSite}
-    (all : ∀ g ∈ granted, g.Derived prm src) (fit : fits (sitePermitted prm src) granted s = true) (d : s.Derived prm src) :
-    ∀ g ∈ grant granted s, g.Derived prm src := by
+    (all : ∀ g ∈ granted, g.Derived prm src) (fit : fits (sitePermitted prm src) prm src granted s = true) (d : s.Derived prm src) :
+    ∀ g ∈ grant prm src granted s, g.Derived prm src := by
   intro g hg
   unfold grant at hg
   rcases List.mem_append.mp hg with hg | hg
@@ -65,12 +66,12 @@ def Taken (prm : RowParams) (src : Source) (f : SourceFn) (granted : List Source
     (outer : List SoloMember) (b : SPos) (i k : Nat) : Prop :=
   let s : SourceSite := { fn := f.name, first := b ++ [i], count := k, outer }
   s.direct src = true ∧ (following f.body (b ++ [i + (k - 1)])).isSome = true ∧
-    fits (sitePermitted prm src) granted s = true
+    fits (sitePermitted prm src) prm src granted s = true
 
 private theorem runLength_taken (prm : RowParams) (src : Source) (f : SourceFn) (granted : List SourceSite)
     (outer : List SoloMember) (b : SPos) (i len : Nat) :
-    runLength (sitePermitted prm src) src f granted outer b i len = 1 ∨
-      Taken prm src f granted outer b i (runLength (sitePermitted prm src) src f granted outer b i len) := by
+    runLength (sitePermitted prm src) prm src f granted outer b i len = 1 ∨
+      Taken prm src f granted outer b i (runLength (sitePermitted prm src) prm src f granted outer b i len) := by
   unfold runLength
   refine foldl_keeps (K := fun k => k = 1 ∨ Taken prm src f granted outer b i k) ?_ _ _ (.inl rfl)
   intro best count h
@@ -93,7 +94,7 @@ private theorem positions_last (fn : String) (b : SPos) (i n : Nat) (outer : Lis
 private theorem blockSites_derived (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember)
     (b : SPos) (len : Nat) (found : src.fn? f.name = some f) :
     ∀ (fuel : Nat) (granted : List SourceSite) (i : Nat), (∀ s ∈ granted, s.Derived prm src) →
-      ∀ s ∈ blockSites (sitePermitted prm src) src f outer b len fuel granted i, s.Derived prm src
+      ∀ s ∈ blockSites (sitePermitted prm src) prm src f outer b len fuel granted i, s.Derived prm src
   | 0, _, _, all => all
   | fuel + 1, granted, i, all => by
     simp only [blockSites]
@@ -107,8 +108,8 @@ private theorem blockSites_derived (prm : RowParams) (src : Source) (f : SourceF
         have same : src.fn? f.name = some g := same
         rw [found] at same
         cases same
-        obtain ⟨n, length⟩ : ∃ n, runLength (sitePermitted prm src) src f granted outer b i len = n + 1 :=
-          ⟨runLength (sitePermitted prm src) src f granted outer b i len - 1, by omega⟩
+        obtain ⟨n, length⟩ : ∃ n, runLength (sitePermitted prm src) prm src f granted outer b i len = n + 1 :=
+          ⟨runLength (sitePermitted prm src) prm src f granted outer b i len - 1, by omega⟩
         rw [length, Nat.add_sub_cancel] at goes
         rw [length, positions_last, Option.bind_some]
         simpa only [following, Option.isSome_map] using goes
@@ -117,7 +118,7 @@ private theorem blockSites_derived (prm : RowParams) (src : Source) (f : SourceF
 private theorem loopSite_derived {prm : RowParams} {src : Source} {f : SourceFn} (found : src.fn? f.name = some f)
     {granted : List SourceSite} {outer : List SoloMember} {q : SPos} {s : SourceSite}
     (h : loopSite (sitePermitted prm src) prm src f granted outer q = some s) :
-    fits (sitePermitted prm src) granted s = true ∧ s.Derived prm src := by
+    fits (sitePermitted prm src) prm src granted s = true ∧ s.Derived prm src := by
   unfold loopSite at h
   split at h
   · rename_i pi info
@@ -307,7 +308,7 @@ private theorem waits_startless {c : MemberCtx} (quiet : c.waits = false) {p : S
 
 /-- A member's view preserves its waiting and control checks. -/
 theorem memberOf_control {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {cells : List String} {within : List (List SoloMember)} {v : Member SitePlace × Bool}
+    {m : SoloMember} {cells : List String} {within : List InnerSite} {v : Member SitePlace × Bool}
     (h : memberOf prm src f outer m cells within = some v) :
     (MemberCtx.of prm src f outer m cells within).waits = v.1.mayWait ∧ m.leaves f = v.1.leaves := by
   unfold memberOf at h
@@ -359,7 +360,7 @@ private theorem permitted_still {prm : RowParams} {src : Source} {s : SourceSite
 /-- A statement that has a view, and that leads to the next one of its site, is
 one the launch makes an entry of. -/
 private theorem member_entry {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {first p : SPos}
-    {outer : List SoloMember} {m : Member SitePlace × Bool} {cells : List String} {within : List (List SoloMember)}
+    {outer : List SoloMember} {m : Member SitePlace × Bool} {cells : List String} {within : List InnerSite}
     (h : memberOf prm src f outer (.statement first p) cells within = some m) (leads : s.leadsOn f p = true)
     (inside : Option MemberAt)
     (caller : ActId) (refs : List (String × Held)) : ∃ e, siteMember prm src s f inside caller refs p = .ok e := by

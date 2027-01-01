@@ -105,7 +105,7 @@ theorem child_activation {R : Reader} {src : SourceProgram} {w : Witness R} {per
     {m n atEnd : Machine SourcePt} {prior later : List (Machine SourcePt)}
     {t : StrandId} {under : Strand SourcePt} {h : Frame SourcePt} {rs : List Owned}
     (pr : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
-    (covered : StepStaysCovered) (so : DescribedSoFar (R := R) src env start received m prior)
+    (covered : RunsCovered) (so : DescribedSoFar (R := R) src env start received m prior)
     (ret : FrameReturns R src prior t under n later h rs atEnd)
     (alone : under.frames = [h]) (child : t ≠ []) : h.act = (t, 0) := by
   have last := soFar_before so ret.before

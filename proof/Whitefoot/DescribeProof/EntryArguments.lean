@@ -401,7 +401,7 @@ theorem reference_operands (accepts : R.Accepts src) (reads : R.Reads src)
 
 /-- At first arrival recover the comparison at the actual calling row,
 and the exact list it must establish in the caller's store. -/
-theorem incoming (extra : BoundReading w src env entryStart received) (passes : RowsPassArguments) (covered : StepStaysCovered)
+theorem incoming (extra : BoundReading w src env entryStart received) (passes : RowsPassArguments) (covered : RunsCovered)
     (formed : AcceptedCodeFormed) (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
     (h : DescribePremises w permits src env entryStart received)
     (free : RaceFreeRuns (R.started src entryStart received) env) {m made : Machine SourcePt}
@@ -582,7 +582,7 @@ end DescribeProof.EntryArguments
 open DescribeProof DescribeProof.EntryRows DescribeProof.EntryArguments DescribeProof.OwnWriteApart StateProof in
 /-- Where a row entered a function of the source, the node its activation begins in reads
 each parameter's regions as the state does, with the arguments the row passed. -/
-theorem DescribeProof.EntryArguments.entry_node (passes : RowsPassArguments) (covered : StepStaysCovered)
+theorem DescribeProof.EntryArguments.entry_node (passes : RowsPassArguments) (covered : RunsCovered)
     (formed : AcceptedCodeFormed) (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect) {R : Reader} {w : Witness R}
     {permits : HostPermits} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}

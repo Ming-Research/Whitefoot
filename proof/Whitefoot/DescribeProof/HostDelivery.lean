@@ -217,7 +217,7 @@ theorem replay_writes (h : DescribePremises w permits src env start received)
     (puts_readback writes values replay apart).2, fun _ => puts_apart writes values replay⟩
 
 theorem host_goes_on (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)

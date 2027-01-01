@@ -36,7 +36,7 @@ theorem acceptedTransfersFormed (R : Reader) (src : SourceProgram) (accepts : R.
   have states := Formed.accepted_states R src accepts reads laws
   have formed := acceptedCodeFormed R src accepts reads
   constructor
-  · intro p a ins run
+  · intro _ p a ins run
     obtain ⟨s, hs⟩ := SiteSteps.run_stated accepts reads run
     exact states p (Formed.states_fed _ _ p s hs).1
   · intro q p acts st into at_

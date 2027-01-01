@@ -56,16 +56,17 @@ inductive SiteForm where
 /-- An overlap site: the function, the position of a run's first statement and
 how many statements it holds, or the position of a counted loop, which is one
 statement. `outer` are the members of sites it lies in, the outermost first,
-whose own facts its members are judged with (`soloCode`). `inner` are the members
-of the sites granted inside its own, each by the whole path that leads to it:
-what a statement there accesses is compared with what that member knows alone. -/
+whose own facts its members are judged with (`soloCode`). `inner` are the sites
+granted inside its members: what a statement of one accesses is compared with what
+the inner member it lies in knows alone, and the join of one is an access of the
+member it lies in (`MemberCtx.joinAccesses`). -/
 structure SourceSite where
   fn : String
   first : SPos
   count : Nat := 1
   form : SiteForm := .run
   outer : List SoloMember := []
-  inner : List (List SoloMember) := []
+  inner : List InnerSite := []
   deriving DecidableEq, Repr
 
 /-- The positions of a site's statements, in order. -/
@@ -236,7 +237,7 @@ def ViewLater.asked (x : ViewLater) : Member SitePlace × Bool := (x.1, x.2.get)
 
 /-- `memberOf` with the obligations left to be asked. -/
 def memberLater (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
-    (cells : List String) (within : List (List SoloMember)) : Option ViewLater :=
+    (cells : List String) (within : List InnerSite) : Option ViewLater :=
   let c := MemberCtx.of prm src f outer m cells within
   match m with
   | .statement _ p =>
@@ -248,7 +249,7 @@ def memberLater (prm : RowParams) (src : Source) (f : SourceFn) (outer : List So
   | .iteration _ => if c.bindsReference then none else some (c.view, Thunk.mk fun _ => c.proved)
 
 theorem memberLater_asked (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
-    (cells : List String) (within : List (List SoloMember)) :
+    (cells : List String) (within : List InnerSite) :
     memberOf prm src f outer m cells within = (memberLater prm src f outer m cells within).map ViewLater.asked := by
   unfold memberOf memberLater
   cases m with
@@ -347,7 +348,7 @@ def cellsFrom (prm : RowParams) (src : Source) (c : FnReads) (flow : RefFlow) (o
 
 /-- `memberLater` from the reading of the function named `fn`. -/
 def memberFrom {src : Source} (A : SiteAnswers src) (fn : String) (c : FnReads) (flow : RefFlow)
-    (outer : List SoloMember) (m : SoloMember) (cells : List String) (within : List (List SoloMember)) :
+    (outer : List SoloMember) (m : SoloMember) (cells : List String) (within : List InnerSite) :
     Option ViewLater :=
   let k := MemberCtx.ofRead c flow outer m cells within
   let proved := Thunk.mk fun _ => A.ready c.f.name && ((A.unsigned () && k.owesNothing) || A.proved fn outer m)
@@ -384,7 +385,7 @@ def sitePermittedBy (prm : RowParams) (src : Source) (A : SiteAnswers src) (s : 
     | none => false
 
 theorem memberFrom_direct {prm : RowParams} {src : Source} {fn : String} {f : SourceFn} (named : src.fn? fn = some f)
-    (outer : List SoloMember) (m : SoloMember) (cells : List String) (within : List (List SoloMember)) :
+    (outer : List SoloMember) (m : SoloMember) (cells : List String) (within : List InnerSite) :
     memberFrom (.direct prm src) fn (.of prm src f) (.of (.of prm src f)) outer m cells within =
       memberLater prm src f outer m cells within := by
   have proved : (SiteAnswers.direct prm src).proved fn outer m =
@@ -429,22 +430,34 @@ theorem sitePermittedBy_direct (prm : RowParams) (src : Source) :
 def SourceSite.around (g s : SourceSite) : Bool :=
   g.fn == s.fn && g.solo.any fun m => (g.outer ++ [m]).isPrefixOf s.outer
 
-/-- A site with another granted too, whose members it holds where that one lies
-in one of its own. -/
-def SourceSite.holding (g s : SourceSite) : SourceSite :=
-  if g.around s then { g with inner := g.inner ++ s.solo.map fun m => s.outer ++ [m] } else g
+/-- A site as the members around it read it. Its cells do not depend on the
+sites granted inside it, so what is recorded stays right as more are. -/
+def SourceSite.asInner (prm : RowParams) (src : Source) (s : SourceSite) : InnerSite where
+  first := s.first
+  outer := s.outer
+  members := s.solo
+  joins := (s.cells prm src).map fun c =>
+    (c.root, match c.how with
+      | .op _ _ => some c.how.key
+      | .mark _ => none)
+
+/-- A site with another granted too, which it holds where that one lies in one of
+its own members. -/
+def SourceSite.holding (prm : RowParams) (src : Source) (g s : SourceSite) : SourceSite :=
+  if g.around s then { g with inner := g.inner ++ [s.asInner prm src] } else g
 
 /-- Whether a site may be granted beside those of `granted`: the judgment
 `permitted` (`sitePermitted`) permits it, and permits each that it lies in still, what is accessed inside its members
 compared with what those know alone. Two layers of members share no fact an
 earlier member establishes [PAR-1], so an outer site may rest on one that the
-members of an inner site would lose. The outer one is then kept, and the inner
-one is not granted. -/
-def fits (permitted : SourceSite → Bool) (granted : List SourceSite) (s : SourceSite) : Bool :=
-  permitted s && granted.all fun g => !g.around s || permitted (g.holding s)
+members of an inner site would lose, or conflict with what the join of the inner
+one accesses. The outer one is then kept, and the inner one is not granted. -/
+def fits (permitted : SourceSite → Bool) (prm : RowParams) (src : Source) (granted : List SourceSite) (s : SourceSite) : Bool :=
+  permitted s && granted.all fun g => !g.around s || permitted (g.holding prm src s)
 
 /-- The sites granted with one more. -/
-def grant (granted : List SourceSite) (s : SourceSite) : List SourceSite := granted.map (·.holding s) ++ [s]
+def grant (prm : RowParams) (src : Source) (granted : List SourceSite) (s : SourceSite) : List SourceSite :=
+  granted.map (·.holding prm src s) ++ [s]
 
 /-- How many statements from index `i` of the block at `b` of `f` the
 longest permitted run holds that fits the sites granted before it, or 1 when no
@@ -452,29 +465,29 @@ run of two can start there. An extension needs a direct normal successor to the
 next member (`SourceSite.direct`), so a join [WAIT-3] stays in the starter
 between sites, and one after the new last member, which the starter takes at the
 launch (`siteRow`). -/
-def runLength (permitted : SourceSite → Bool) (src : Source) (f : SourceFn) (granted : List SourceSite) (outer : List SoloMember)
+def runLength (permitted : SourceSite → Bool) (prm : RowParams) (src : Source) (f : SourceFn) (granted : List SourceSite) (outer : List SoloMember)
     (b : SPos) (i len : Nat) : Nat :=
   (List.range (len - i + 1)).foldl (fun best count =>
     let s : SourceSite := { fn := f.name, first := b ++ [i], count, outer }
     if best + 1 == count && s.direct src && (following f.body (b ++ [i + best])).isSome &&
-        fits permitted granted s then count
+        fits permitted prm src granted s then count
     else best) 1
 
 /-- The sites `granted` with the runs of the block at `b` of `f`, which holds
 `len` statements: from each index not yet in a run, the longest permitted run,
 when it holds two statements or more. `fuel` bounds the scan. -/
-def blockSites (permitted : SourceSite → Bool) (src : Source) (f : SourceFn) (outer : List SoloMember) (b : SPos)
+def blockSites (permitted : SourceSite → Bool) (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (b : SPos)
     (len : Nat) :
     Nat → List SourceSite → Nat → List SourceSite
   | 0, granted, _ => granted
   | fuel + 1, granted, i =>
     if len ≤ i then granted
     else
-      let k := runLength permitted src f granted outer b i len
+      let k := runLength permitted prm src f granted outer b i len
       if 2 ≤ k then
-        blockSites permitted src f outer b len fuel (grant granted { fn := f.name, first := b ++ [i], count := k, outer })
+        blockSites permitted prm src f outer b len fuel (grant prm src granted { fn := f.name, first := b ++ [i], count := k, outer })
           (i + k)
-      else blockSites permitted src f outer b len fuel granted (i + 1)
+      else blockSites permitted prm src f outer b len fuel granted (i + 1)
 
 /-- The name on the machine of the binder of the counted loop at `q`. -/
 def loopBinder (s : Tree) (q : SPos) : String := binderName ((bindsIn s 0).headD "") (q ++ [0])
@@ -494,7 +507,7 @@ def loopSite (permitted : SourceSite → Bool) (prm : RowParams) (src : Source) 
     let site : SourceSite := { fn := f.name, first := q, form := loopForm pi.stmt, outer }
     if pi.stmt.prod == "for_stmt" && (enterWith f.body q 0).isSome &&
         ((siteBindings src f prm).lookup (loopBinder pi.stmt q)).any (·.isInt 64 false) &&
-        fits permitted granted site then some site else none
+        fits permitted prm src granted site then some site else none
   | none => none
 
 /-- The sites `granted` with those at and below the block at `b` of `f`, which
@@ -510,7 +523,7 @@ def sitesIn (permitted : SourceSite → Bool) (prm : RowParams) (src : Source) (
     match blockAt f.body b with
     | none => granted
     | some ss =>
-      (List.range ss.length).foldl (init := blockSites permitted src f outer b ss.length ss.length granted 0) fun granted i =>
+      (List.range ss.length).foldl (init := blockSites permitted prm src f outer b ss.length ss.length granted 0) fun granted i =>
         let p := b ++ [i]
         let outer := match granted.find? fun s => s.form == .run && s.positions.contains p with
           | some r => outer ++ [.statement r.first p]
@@ -518,7 +531,7 @@ def sitesIn (permitted : SourceSite → Bool) (prm : RowParams) (src : Source) (
         let loop := loopSite permitted prm src f granted outer p
         let outer := if loop.isNone then outer else outer ++ [.iteration p]
         (List.range (((stmtAt f.body p).map fun s => (blocksOf s).length).getD 0)).foldl
-          (init := loop.elim granted (grant granted)) fun granted k =>
+          (init := loop.elim granted (grant prm src granted)) fun granted k =>
           sitesIn permitted prm src f fuel granted outer (p ++ [k])
 
 /-- The overlap sites of a source: in each block of each function, the

@@ -92,7 +92,7 @@ theorem facts_at_call {made : Machine SourcePt} {earlier : List (Machine SourceP
     {c : Control SourcePt} {st : State (R.setting src)} {inputs args : SValuation → Prop}
     {a1 : ArrivalAt (R.setting src)} {q : SPt}
     (h : DescribePremises w permits src env entryStart received)
-    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : StepStaysCovered)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (row : CallRow R src prior s f.readAct made earlier g strand store events c)
@@ -119,7 +119,7 @@ theorem covering_at_call {made : Machine SourcePt} {earlier : List (Machine Sour
     {c : Control SourcePt} {st : State (R.setting src)} {inputs args : SValuation → Prop}
     {a1 : ArrivalAt (R.setting src)} {q : SPt}
     (h : DescribePremises w permits src env entryStart received)
-    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : StepStaysCovered)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (row : CallRow R src prior s f.readAct made earlier g strand store events c)
