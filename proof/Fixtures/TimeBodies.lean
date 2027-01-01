@@ -54,7 +54,7 @@ private def execute (src : SourceProgram) (input : EntryStart) (expected : Owned
     sites := fun _ => r.code.sites
     library := fun _ => r.library (fun _ => false) }
   let env := ({} : Env).unordered
-  let c := reader.code src
+  let some c := reader.codeFor src env.inputs | throw (IO.userError "could not link supplied definitions")
   match runFrom c env 128 (startWith c input) with
   | .ended [.owned result] m =>
     unless result == expected do throw (IO.userError "wrong return value")
