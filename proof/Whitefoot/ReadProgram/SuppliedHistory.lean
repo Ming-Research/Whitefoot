@@ -4,6 +4,7 @@ public import Whitefoot.SafetyPremises.States
 public import Whitefoot.SafetyProof.PrefixInduction
 public import Whitefoot.DescribeProof.CallerRecords
 public import Whitefoot.DescribeProof.WindowInterval
+public import Whitefoot.CallProof.CallWritten
 
 /-! # Entry and subsequent turns of a supplied activation on one history -/
 
@@ -135,11 +136,41 @@ decreasing_by
   simp only [List.length_cons] at h k ⊢
   omega
 
+private theorem runningCut {start a : Machine P} {past : List (Machine P)}
+    (history : ExecutionFrom c env start (last :: later)) (going : last.ended = none)
+    (sub : (a :: past) <:+ (last :: later)) : a.ended = none := by
+  cases (interval history sub).2 with
+  | refl => exact going
+  | step _ _ _ _ step _ => exact ReadyArrivalsProof.running_of_stepAt step
+
+/-- A main return ends the machine. Every other successful return
+removes this frame, even if the result still has to be released. -/
+private theorem noReturn {a b : Machine P} {store : Store} {events : List RowEvent}
+    {results : List Owned} (turn : RowTurn c env a b s st f fs)
+    (safe : (s ≠ [] ∨ fs ≠ []) ∨ b.ended = none)
+    (live : (FrameSlot.mk s fs.length f.act).live b = true)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) a.store [] = .ok store events (.ret results)) :
+    False := by
+  obtain ⟨look, empty, mode, stack, step, _⟩ := turn
+  rcases safe with inner | going
+  · obtain ⟨next, found, frames⟩ := pop step look empty mode stack row inner
+    simp [FrameSlot.live, frame?, found, frames] at live
+  obtain ⟨_, _, n, _, control, rfl⟩ := ReplaySteps.rowNextOfWith step look empty mode stack row
+  obtain ⟨next, id, frames, strands⟩ :=
+    CallProof.return_frames control (show n.ended = none from going)
+  rw [ReplaySteps.stamped_strands] at strands
+  have found : n.strand? s = some next := by
+    change Strands.strandAt n.strands s = _
+    rw [strands]
+    exact Strands.strandAt_setL_self (y := st) look id.symm
+  simp [FrameSlot.live, frame?, ExitOthers.commit_strand?, found, frames] at live
+
 /-- While a returning frame survives, cleanup can advance the step
 counter and change the pending queue, but cannot execute the return.
 This conclusion concerns the strand only, not the shared store. -/
-theorem ToRow.stays (scan : ToRow c env s f fs last later m prior st)
-    (inner : s ≠ [] ∨ fs ≠ [])
+private theorem ToRow.staysAt (scan : ToRow c env s f fs last later m prior st)
+    (safe : ∀ b past, (b :: past) <:+ (last :: later) →
+      (s ≠ [] ∨ fs ≠ []) ∨ b.ended = none)
     (path : (FrameSlot.mk s fs.length f.act).Through (m :: prior) (last :: later))
     (returns : ∀ store out events ctl,
       execRow st.reach (Code.rowAt c f.point f.act) store [] = .ok out events ctl →
@@ -148,15 +179,26 @@ theorem ToRow.stays (scan : ToRow c env s f fs last later m prior st)
       last.strand? s = some { st with steps, pending } := by
   induction scan with
   | @idle _ _ current _ look => exact ⟨current.steps, current.pending, Nat.le_refl _, look⟩
-  | @row _ _ _ _ _ current _ left right turn =>
-    obtain ⟨look, empty, mode, frames, step, _⟩ := turn
-    have atRow : Returning c s current f fs := ⟨empty, mode, frames, inner, returns⟩
+  | row _ left right turn =>
     have live := path.present _ _ (left.trans (List.suffix_cons _ _)) right
-    exact False.elim ((atRow.other (env := env) (src := .strand s) look step live).1 rfl)
+    obtain ⟨store, events, ctl, _, _, ran, _⟩ := turn.2.2.2.2.2
+    obtain ⟨_, eq⟩ := returns store _ _ _ ran
+    rw [eq] at ran
+    exact (noReturn turn (safe _ _ right) live ran).elim
   | pending _ left right _ _ _ _ _ _ _ _ ih =>
     have sub := path.restrict (left.trans (List.suffix_cons _ _)) right (List.suffix_refl _)
     obtain ⟨steps, pending, le, look⟩ := ih sub returns
     exact ⟨steps, pending, Nat.le_trans (Nat.le_succ _) le, look⟩
+
+theorem ToRow.stays (scan : ToRow c env s f fs last later m prior st)
+    (inner : s ≠ [] ∨ fs ≠ [])
+    (path : (FrameSlot.mk s fs.length f.act).Through (m :: prior) (last :: later))
+    (returns : ∀ store out events ctl,
+      execRow st.reach (Code.rowAt c f.point f.act) store [] = .ok out events ctl →
+      ∃ results, ctl = .ret results) :
+    ∃ steps pending, st.steps ≤ steps ∧
+      last.strand? s = some { st with steps, pending } := by
+  scan.staysAt (fun _ _ _ => .inl inner) path returns
 
 private theorem resumeReturns {inputs : Inputs} {R : Reader} {src : SourceProgram} {sites : Prelude.LinkedSites}
     {reach : StrandReach} {top : Frame SourcePt} {i : Nat} {name : String}
@@ -176,6 +218,27 @@ private theorem resumeReturns {inputs : Inputs} {R : Reader} {src : SourceProgra
 
 /-- Scan the given history from installation of the resume point,
 even when there are still releases to perform at either cut. -/
+private theorem resumePrefixAt {R : Reader} {src : SourceProgram} {sites : Prelude.LinkedSites}
+    {first a z : Machine SourcePt} {strand : Strand SourcePt}
+    {top : Frame SourcePt} {below : List (Frame SourcePt)}
+    {past tail : List (Machine SourcePt)} {i : Nat} {name : String}
+    {row : ActId → Row SourcePt}
+    (prepared : R.codeFor src env.inputs = some sites)
+    (point : top.point = Prelude.resumePt i)
+    (selected : Prelude.suppliedRow? sites.definitions (Prelude.resumePt i) = some (name, row))
+    (initial : FrameStep.Inv a) (found : a.strand? s = some strand)
+    (mode : strand.mode = .run)
+    (stack : strand.frames = top :: below) (safe : (s ≠ [] ∨ below ≠ []) ∨ z.ended = none)
+    (history : ExecutionFrom sites env first (z :: tail))
+    (path : (FrameSlot.mk s below.length top.act).Through (a :: past) (z :: tail)) :
+    ToRow sites env s top below z tail a past strand ∧
+    ∃ steps pending, strand.steps ≤ steps ∧
+      z.strand? s = some { strand with steps, pending } := by
+  have scan := toRow history path.ordered initial found mode stack
+  refine ⟨scan, scan.staysAt (fun _ _ sub => safe.imp_right fun going =>
+    runningCut history going sub) path ?_⟩
+  exact resumeReturns prepared point selected
+
 theorem resumePrefix {R : Reader} {src : SourceProgram} {sites : Prelude.LinkedSites}
     {first a z : Machine SourcePt} {strand : Strand SourcePt}
     {top : Frame SourcePt} {below : List (Frame SourcePt)}
@@ -192,9 +255,7 @@ theorem resumePrefix {R : Reader} {src : SourceProgram} {sites : Prelude.LinkedS
     ToRow sites env s top below z tail a past strand ∧
     ∃ steps pending, strand.steps ≤ steps ∧
       z.strand? s = some { strand with steps, pending } := by
-  have scan := toRow history path.ordered initial found mode stack
-  refine ⟨scan, scan.stays inner path ?_⟩
-  exact resumeReturns prepared point selected
+  exact resumePrefixAt prepared point selected initial found mode stack (.inl inner) history path
 
 /-- A supplied resume row can only return. If its activation survives
 through the cut, all intervening steps belong to other sources. This
@@ -304,13 +365,13 @@ private theorem continuingStack {P : Type} {env : Env} {m n : Machine P}
 /-- The entry step of a surviving inner frame installed the continuation
 of this definition. Keep the window state computed at the operation,
 including a scope exit that queues releases before the return. -/
-theorem RowTurn.continues {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSites}
+private theorem RowTurn.continuesAt {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSites}
     {a b : Machine SourcePt} {s : StrandId} {st : Strand SourcePt}
     {f : Frame SourcePt} {fs : List (Frame SourcePt)} {name : String}
     (turn : RowTurn c env a b s st f fs)
     (prepared : R.codeFor src env.inputs = some c)
     (marked : (c.layout (R.layout src)).supplied f.point = some name)
-    (inner : s ≠ [] ∨ fs ≠ []) (live : (FrameSlot.mk s fs.length f.act).live b = true) :
+    (safe : (s ≠ [] ∨ fs ≠ []) ∨ b.ended = none) (live : (FrameSlot.mk s fs.length f.act).live b = true) :
     ∃ i after store events ctl ps, f.point = suppliedPt i ∧
       suppliedRow? c.definitions (resumePt i) = some (name, after) ∧
       execRow st.reach (Code.rowAt c f.point f.act) a.store [] = .ok store events ctl ∧
@@ -319,11 +380,11 @@ theorem RowTurn.continues {R : Reader} {src : SourceProgram} {env : Env} {c : Li
         { windowStrand { st with steps := st.steps + 1 } fs ctl
             (windowBoundary c a.store store st f fs ctl) with
           frames := { f with point := resumePt i } :: fs, pending := ps } := by
-  obtain ⟨look, empty, mode, stack, step, store, events, ctl, n, e, row, ran, done⟩ := turn
+  have look := turn.1
+  obtain ⟨store, events, ctl, n, e, row, ran, done⟩ := turn.2.2.2.2.2
   have notRet (v : Owned) (eq : ctl = .ret [v]) : False := by
     rw [eq] at row
-    obtain ⟨next, found, frames⟩ := pop step look empty mode stack row inner
-    simp [FrameSlot.live, frame?, found, frames] at live
+    exact noReturn turn safe live row
   obtain ⟨i, _, _, _, _, _, _, _, built, phase, rows, resume⟩ :=
     LinkedSites.rowsFromSupply (Reader.execution_parts prepared).1 marked
   have actual := row
@@ -341,6 +402,23 @@ theorem RowTurn.continues {R : Reader} {src : SourceProgram} {env : Env} {c : Li
     · exact (notRet v ret).elim
   · obtain ⟨v, ret⟩ := supply_after_returns built after actual
     exact (notRet v ret).elim
+
+theorem RowTurn.continues {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSites}
+    {a b : Machine SourcePt} {s : StrandId} {st : Strand SourcePt}
+    {f : Frame SourcePt} {fs : List (Frame SourcePt)} {name : String}
+    (turn : RowTurn c env a b s st f fs)
+    (prepared : R.codeFor src env.inputs = some c)
+    (marked : (c.layout (R.layout src)).supplied f.point = some name)
+    (inner : s ≠ [] ∨ fs ≠ []) (live : (FrameSlot.mk s fs.length f.act).live b = true) :
+    ∃ i after store events ctl ps, f.point = suppliedPt i ∧
+      suppliedRow? c.definitions (resumePt i) = some (name, after) ∧
+      execRow st.reach (Code.rowAt c f.point f.act) a.store [] = .ok store events ctl ∧
+      PrivateControl f.act (resumePt i) ctl ∧
+      b.strand? s = some
+        { windowStrand { st with steps := st.steps + 1 } fs ctl
+            (windowBoundary c a.store store st f fs ctl) with
+          frames := { f with point := resumePt i } :: fs, pending := ps } := by
+  exact turn.continuesAt prepared marked (.inl inner) live
 
 #print axioms RowTurn.continues
 
@@ -360,8 +438,7 @@ theorem phases {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStar
       m₀ s₀ st₀ f₀ m s st f fn sig ty written)
     (formed : start.Formed) (prepared : R.codeFor src env.inputs = some c)
     (history : ExecutionFrom c env (startWith c start) (m :: later))
-    (same : FrameSlot.Same (m₀ :: before) (m :: later) s₀ s st₀ st f₀ f)
-    (inner : s₀ ≠ [] ∨ st₀.frames.tail ≠ []) :
+    (same : FrameSlot.Same (m₀ :: before) (m :: later) s₀ s st₀ st f₀ f) :
     (BeforeDispatch c env s₀ st₀ m₀ before m later ∧ st = st₀ ∧ f = f₀) ∨
     ∃ a b earlier fs i after out events ctl z,
       (m₀ :: before) <:+ (a :: earlier) ∧ (b :: a :: earlier) <:+ (m :: later) ∧
@@ -382,11 +459,11 @@ theorem phases {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStar
     exact .inl ⟨idle, eq, (List.cons.inj top).1.symm⟩
   have path := same.through
   have stack := turn.2.2.2.1
-  rw [stack, List.tail_cons] at path inner
+  rw [stack, List.tail_cons] at path
   have through := path.restrict (left.trans (List.suffix_cons b _)) right (List.suffix_refl _)
   have live := path.present b _ (left.trans (List.suffix_cons b _)) right
   obtain ⟨i, after, out, events, ctl, ps, point, selected, row, control, installed⟩ :=
-    turn.continues prepared h.first inner live
+    turn.continuesAt prepared h.first (.inr (FrameSlot.runningCut history h.runs.2.1 right)) live
   let g := { f₀ with point := resumePt i }
   let z := { windowStrand { st₀ with steps := st₀.steps + 1 } fs ctl
     (windowBoundary c a.store out st₀ f₀ fs ctl) with frames := g :: fs, pending := ps }
@@ -396,8 +473,8 @@ theorem phases {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStar
   have toEntry := FrameStep.inv_reaches h.began.1 initial
   have inv := FrameStep.inv_reaches
     (FrameSlot.interval (FrameSlot.interval history right).1 (left.trans (List.suffix_cons b _))).2 toEntry
-  obtain ⟨scan, steps, pending, le, final⟩ := resumePrefix (top := g) (below := fs)
-    prepared rfl selected inv found (show z.mode = .run from turn.2.2.1) rfl inner history through
+  obtain ⟨scan, steps, pending, le, final⟩ := FrameSlot.resumePrefixAt (top := g) (below := fs)
+    prepared rfl selected inv found (show z.mode = .run from turn.2.2.1) rfl (.inr h.runs.2.1) history through
   have eq := Option.some.inj (now.symm.trans final)
   rw [eq] at top empty
   change g :: fs = f :: rest at top
