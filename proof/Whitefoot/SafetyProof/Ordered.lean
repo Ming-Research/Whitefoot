@@ -483,6 +483,10 @@ def withDeclarations (ct : String → R.BodyTy) (ot : Nat → R.BodyTy) : Readin
       caller := fun x => if x ∈ i.start.caller.map Prod.fst then some (ct x) else none
       object := fun k => i.start.objects[k]?.map fun _ => ot k } }
 
+/-- Fix one joint witness for all chapters of this execution. -/
+noncomputable def startReading : Reading R :=
+  i.withDeclarations d i.base.entry.2.typed.choose i.base.entry.2.typed.choose_spec.choose
+
 /-- Choose the storage tables once, before using the reading for the
 execution. The caller and object domains are exact even when no argument
 refers to them. No uniqueness of the typing witnesses is needed. -/
@@ -496,7 +500,7 @@ theorem initialReading {i : Input R} {d : Reading R} {b : Body R.BodyTy}
     (shape : EntryBindings.processParams inputs b.params)
     (modes : ∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params) :
     ∃ ct ot,
-      let read := i.withDeclarations d ct ot
+      let read := i.startReading d
       StartTyped (R.cells i.src) (R.bodies i.src)[0]?
         ((R.bodies i.src).constants (Code.consts (R.code i.src))) i.start ct ot ∧
       StatesMeet (σ := R.setting i.src) (R.ownType i.src)
@@ -504,7 +508,9 @@ theorem initialReading {i : Input R} {d : Reading R} {b : Body R.BodyTy}
       i.Initial read ∧
       (∀ x t, read.nodes.caller x = some t ↔ (∃ v, (x, v) ∈ i.start.caller) ∧ ct x = t) ∧
       (∀ k t, read.nodes.object k = some t ↔ (∃ o, i.start.objects[k]? = some o) ∧ ot k = t) := by
-  obtain ⟨ct, ot, typed, meets⟩ := i.base.entry.2.typed
+  let ct := i.base.entry.2.typed.choose
+  let ot := i.base.entry.2.typed.choose_spec.choose
+  obtain ⟨typed, meets⟩ := i.base.entry.2.typed.choose_spec.choose_spec
   let read := i.withDeclarations d ct ot
   have caller : ∀ x t, read.nodes.caller x = some t ↔
       (∃ v, (x, v) ∈ i.start.caller) ∧ ct x = t := by
