@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.CapturePrefix
 public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.OwnProofs.MemberRows
 public import Whitefoot.OwnProofs.Strands
@@ -361,7 +362,11 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
     (named : programPlacesNamed S.tc S.pr S.prog = true)
     (formed : referencesFormed S.prog x.runs (Code.entryStart (P := P) S.code).args = true)
     {ms : Nat → Machine SourcePt} {turn : Nat} (here : m = ms turn)
-    (history : ∀ u, S.StrictlyBefore q u → HeaderStore ms turn u.store)
+    {qs : Nat → Machine P} {limit cut : Nat}
+    (start : S.At (qs 0)) (atCut : q = qs cut) (upto : cut ≤ limit)
+    (goes : ∀ i < limit, ∃ src, S.Goes (qs i) src (qs (i + 1)))
+    (indexed : ∀ a src b, S.Goes a src b → ∃ i < limit, a = qs i ∧ b = qs (i + 1))
+    (history : ∀ i < limit, i < cut → HeaderStore ms turn (qs i).store)
     (physicalBounds : ∀ i ≤ turn, ∀ loc h, (ms i).store.get? loc = some h → h.counted)
     (retained : RetainedAt ms turn k)
     (view : b.store = m.asSource.store) (carry : k.Carries b q)
@@ -376,7 +381,11 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
       nodeAt? S.tc S.prog S.pr n j = some (c, a, node) ∧
       RowAnswers S.tc st.reach (started.code.rowAt f.point f.act)
       (nodeTape (keyWidths physical).key c (x.runs n) a node) m.store := by
-  have prior := fun u h => (history u h).counts physicalBounds
+  have prior : ∀ u, S.StrictlyBefore q u → ∀ loc h, u.store.get? loc = some h → h.counted := by
+    intro u earlier
+    rw [atCut] at earlier
+    obtain ⟨i, lt, rfl⟩ := CapturePrefix.projected_before start goes indexed earlier
+    exact (history i (Nat.lt_of_lt_of_le lt upto) lt).counts physicalBounds
   have physicalCounts : ∀ loc h, m.store.get? loc = some h → h.counted := by
     rw [here]
     exact physicalBounds turn (Nat.le_refl _)

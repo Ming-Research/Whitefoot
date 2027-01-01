@@ -73,6 +73,52 @@ section Projected
 
 variable {Ty : Type} {S : SeqRun C P Ty} {ms : Nat → Machine P} {n : Nat}
 
+theorem projected_growth (start : S.At (ms 0))
+    (goes : ∀ i < n, ∃ src, S.Goes (ms i) src (ms (i + 1))) :
+    ∀ j ≤ n, ∀ i < j, (ms i).taken < (ms j).taken := by
+  have reach (i) (hi : i ≤ n) : S.At (ms i) := by
+    induction i with
+    | zero => exact start
+    | succ i ih =>
+      obtain ⟨_, step⟩ := goes i hi
+      exact (ih (Nat.le_of_succ_le hi)).tail step
+  intro j hj
+  induction j with
+  | zero => intro i hi; omega
+  | succ j ih =>
+    intro i hi
+    obtain ⟨_, step⟩ := goes j hj
+    have more := (reach j (Nat.le_of_succ_le hj)).taken_lt step
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with lt | rfl
+    · exact Nat.lt_trans (ih (Nat.le_of_succ_le hj) i lt) more
+    · exact more
+
+/-- On a finite projection, a path to a cut cannot use an edge from
+that cut or a later one. This includes shifts and repeated source points. -/
+theorem projected_before (start : S.At (ms 0))
+    (goes : ∀ i < n, ∃ src, S.Goes (ms i) src (ms (i + 1)))
+    (indexed : ∀ a src b, S.Goes a src b → ∃ i < n, a = ms i ∧ b = ms (i + 1))
+    {k : Nat} {u : Machine P} (before : S.StrictlyBefore (ms k) u) :
+    ∃ i < k, u = ms i := by
+  obtain ⟨atU, v, src, step, path⟩ := before
+  obtain ⟨i, hi, eq, _⟩ := indexed u src v step
+  have grows : ∀ a b, S.At a → S.Passes a b → a.taken ≤ b.taken := by
+    intro a b atA passed
+    change StepPath S.Goes a b at passed
+    induction passed with
+    | refl => exact Nat.le_refl _
+    | step _ _ _ _ first _ ih =>
+      exact Nat.le_trans (Nat.le_of_lt (atA.taken_lt first)) (ih (atA.tail first))
+  have less := Nat.lt_of_lt_of_le (atU.taken_lt step) (grows v _ (atU.tail step) path)
+  rw [eq] at less
+  refine ⟨i, ?_, eq⟩
+  rcases Nat.lt_trichotomy i k with lt | same | later
+  · exact lt
+  · exact False.elim (Nat.ne_of_lt less (congrArg (fun j => (ms j).taken) same))
+  · exact False.elim (Nat.lt_asymm less (projected_growth start goes i (Nat.le_of_lt hi) k later))
+
+#print axioms projected_before
+
 /-- A projection may shift between machine steps. Use the run's own edges. -/
 theorem projected_at (start : S.At (ms 0))
     (goes : ∀ i < n, ∃ src, S.Goes (ms i) src (ms (i + 1)))
@@ -80,22 +126,7 @@ theorem projected_at (start : S.At (ms 0))
     ∀ k ≤ n, ∀ i ≤ k,
       ({ S with val := valuation ms k values S.val } : SeqRun C P Ty).val (ms i) = values i := by
   classical
-  have reach (i) (hi : i ≤ n) : S.At (ms i) := by
-    induction i with
-    | zero => exact start
-    | succ i ih =>
-      obtain ⟨_, step⟩ := goes i hi
-      exact (ih (Nat.le_of_succ_le hi)).tail step
-  have grows (j) (hj : j ≤ n) : ∀ i < j, (ms i).taken < (ms j).taken := by
-    induction j with
-    | zero => intro i hi; omega
-    | succ j ih =>
-      intro i hi
-      obtain ⟨_, step⟩ := goes j hj
-      have more := (reach j (Nat.le_of_succ_le hj)).taken_lt step
-      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with lt | rfl
-      · exact Nat.lt_trans (ih (Nat.le_of_succ_le hj) i lt) more
-      · exact more
+  have grows := projected_growth start goes
   intro k hk i hi
   exact valuation_of_growth (n := k) (ms := ms)
     (fun j hj => grows j (Nat.le_trans hj hk)) hi values S.val
