@@ -166,8 +166,9 @@ def complete (p : SourceProgram) : Bool :=
 
 #guard [constants,carrying "4_u64"].all fun p =>
   (readParallel given p).toOption.any fun r =>
-    r.unread.isEmpty && (Code.consts r.code).isEmpty &&
-      r.built.constants.any fun c =>
+    r.unread.isEmpty && !r.built.constants.isEmpty &&
+      Code.consts r.code == r.built.constants.map (fun c => (constantName c.id, c.value)) &&
+      r.built.constants.all fun c =>
         let x := constantName c.id
         (r.input.chapterSetting.constant x).any fun t =>
           r.input.chapterSetting.typed c.value t.1

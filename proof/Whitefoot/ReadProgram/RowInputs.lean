@@ -224,7 +224,7 @@ def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
       key := fun _ s => (at_ s).bind (·.key)
       measure := fun _ s => (at_ s).bind (·.measure)
       outcome := fun _ => forwardOutcome Prelude.okTag Prelude.errTag
-      constants := b.constants.map fun c => (constantName c.id, c.value) }
+      constants := fun _ => b.constants.map fun c => (constantName c.id, c.value) }
     tc (o.apps.map (·.1)) (o.apps.map (·.2.fn)) (o.names b)
 
 /-- The executable lookup agrees with the declaration lookup when the
@@ -233,7 +233,7 @@ theorem rowInputs_constant (b : Built) (o : Outer) (sel : Selected) (src : Sourc
     (names : (b.constants.map fun c => constantName c.id).Nodup)
     (static : b.constants.all (fun c => !c.value.releaseWork) = true) :
     (rowInputs b o sel).constant src x = (constantNamed b.constants x).map (·.value) := by
-  have installed : (rowInputs b o sel).installed =
+  have installed : (rowInputs b o sel).installed src =
       b.constants.map (fun c => (constantName c.id, c.value)) := by
     unfold RowParams.installed
     split

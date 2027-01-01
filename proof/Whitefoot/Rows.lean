@@ -514,33 +514,33 @@ structure RowParams where
   handle does not ask. `NamedHandle.settles` is the judgment's own field. -/
   settles : Source → SourcePt → Nat → Option Bool := fun _ _ _ => none
   /-- Named items and instantiated const parameters [CONST-2, FN-2]. -/
-  constants : List (String × Owned) := []
+  constants : Source → List (String × Owned) := fun _ => []
 
 /-- Use the same table for the initial roots and for match labels. Even
 handwritten parameters must satisfy both invariants of Code. An invalid
 table supplies no constants, so it cannot certify a required declaration. -/
-def RowParams.installed (p : RowParams) : List (String × Owned) :=
-  if (p.constants.map (·.1)).Nodup ∧ p.constants.all (fun x => !x.2.releaseWork) = true
-  then p.constants else []
+def RowParams.installed (p : RowParams) (src : Source) : List (String × Owned) :=
+  if ((p.constants src).map (·.1)).Nodup ∧ (p.constants src).all (fun x => !x.2.releaseWork) = true
+  then p.constants src else []
 
-theorem RowParams.installed_names (p : RowParams) : (p.installed.map (·.1)).Nodup := by
+theorem RowParams.installed_names (p : RowParams) (src : Source) : ((p.installed src).map (·.1)).Nodup := by
   unfold installed
   split
   next h => exact h.1
   · exact List.nodup_nil
 
-theorem RowParams.installed_static (p : RowParams) :
-    p.installed.all (fun x => !x.2.releaseWork) = true := by
+theorem RowParams.installed_static (p : RowParams) (src : Source) :
+    (p.installed src).all (fun x => !x.2.releaseWork) = true := by
   unfold installed
   split
   next h => exact h.2
   · rfl
 
-def RowParams.constant (p : RowParams) (_src : Source) (x : String) : Option Owned :=
-  (p.installed.find? (·.1 == x)).map (·.2)
+def RowParams.constant (p : RowParams) (src : Source) (x : String) : Option Owned :=
+  ((p.installed src).find? (·.1 == x)).map (·.2)
 
 theorem RowParams.constant_mem {p : RowParams} {src : Source} {x : String} {v : Owned}
-    (found : p.constant src x = some v) : (x, v) ∈ p.installed := by
+    (found : p.constant src x = some v) : (x, v) ∈ p.installed src := by
   unfold constant at found
   obtain ⟨⟨y, w⟩, hit, eq⟩ := Option.map_eq_some_iff.mp found
   have name : y = x := by simpa using List.find?_some hit
@@ -3125,9 +3125,9 @@ structure SourceCode where
 
 instance : Code SourceCode SourcePt where
   entry c := c.source.entryPt
-  consts c := c.params.installed
-  consts_names c := c.params.installed_names
-  consts_static c := c.params.installed_static
+  consts c := c.params.installed c.source
+  consts_names c := c.params.installed_names c.source
+  consts_static c := c.params.installed_static c.source
   rowAt c pt act := sourceRowOf c.params c.source c.memo.info pt act
 
 /-- A source's code that reads each statement position's data off the
@@ -3139,9 +3139,9 @@ structure SourceCodeK where
 
 instance : Code SourceCodeK SourcePt where
   entry c := c.source.entryPt
-  consts c := c.params.installed
-  consts_names c := c.params.installed_names
-  consts_static c := c.params.installed_static
+  consts c := c.params.installed c.source
+  consts_names c := c.params.installed_names c.source
+  consts_static c := c.params.installed_static c.source
   rowAt c pt act := sourceRowOf c.params c.source posInfo pt act
 
 end Kernel

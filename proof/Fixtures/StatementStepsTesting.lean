@@ -392,7 +392,8 @@ private def pickedText := program (tokenDecl ++ fnText "picked(n: u64) -> made: 
       | a => a) ++
     expect "another value of a const is not found" ((treeOf (armed 3 "low")).any fun tree =>
       !(runProblems tree (symOf tree none { params with
-        constants := ("low", .int 64 false 4) :: params.constants })).isEmpty) ++
+        constants := fun src => (params.constants src).map fun (x, v) =>
+          (x, if x == "low" then .int 64 false 4 else v) })).isEmpty) ++
     expect "a delivered object in another root is not found" (findsHolder deliveredNew) ++
     expect "an assigned object in another root is not found" (findsHolder setNew) ++
     expect "an exchange that leaves its second place is not found" (findsExchangeWithout "second" fields) ++
