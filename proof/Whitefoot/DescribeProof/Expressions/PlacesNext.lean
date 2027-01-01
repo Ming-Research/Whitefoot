@@ -88,9 +88,7 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
       refine parts.of_bare given P.held P.through P.versions is borrowed mem origin edge placed base says ends row
         from_ empty shape single stand input ?_
       intro T result order step lt v holds covers t one d formal other
-      rcases roots lt v holds covers t one with ordinary | whole
-      · cases ordinary.symm.trans formal
-      · exact (other whole).elim
+      exact (other (roots lt v holds covers t one d formal)).elim
     exact P.runs parts borrowed mem origin is edge placed base of_ says rowBase ends row stand input single direct known bare
   elements := fun is walked found goes makes edge placed taken content _ =>
     elements_known given P.held is walked found goes makes edge placed taken content

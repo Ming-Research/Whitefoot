@@ -266,22 +266,28 @@ def RunTargets : Prop :=
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
         ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
 
-/-- A bare slice is covered if it is empty or each selected formal
-is the whole storage at its entry place. -/
+/-- A direct target needs only the selected storage. For a path below it,
+a whole observation also gives the type of the enclosing value at this cut. -/
+def PlainSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (t : RefTarget) (d : FormalReads) : Prop :=
+  t.capture = .plain ∧ (t.path = [] ∨
+    d.mode = none ∧ [] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false)
+
+/-- For an empty result no target needs a slot in the version. -/
 def BareSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (out : SValuation → Prop)
     (name lo hi : String) (ty : σ.Ty) (made : RunSource) (at1 : PlaceAt) (form : List (Act σ)) (z u : Int) : Prop :=
   ∃ ref len, made.parent = some ref ∧ at1.path = [] ∧
     form = [.slice name len ref made.mode lo hi ty (.sub (.name hi) (.name lo))] ∧
     (z < u → ∀ v, out v → CoversUnder σ st a v → ∀ t,
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
-        st.formal? t.root = none ∨ (t.capture = .plain ∧ t.path = []))
+        ∀ d, st.formal? t.root = some d → PlainSlice st a v t d)
 
 /-- The acts that form a run of storage name what the run is taken of and the run made, after
 its base and its endpoints (#2272). Of a run that a reference holds this is proved
 (`RunActsOf.of_run`), of a place reached with no reference (`RunActsOf.of_root`), and of one
 that a reference leads to where the acts know it below a root, an ordinary one
 (`RunActsOf.of_known`) or a parameter's referent (`RunActsOf.of_formal`). Bare slices
-of ordinary roots or whole formal referents are handled by `RunActsOf.of_bare`. -/
+of ordinary roots or formal referents covered by `PlainSlice` are handled by `RunActsOf.of_bare`. -/
 def RunsNamed : Prop :=
   ∀ {name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u},
     RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form → borrowedRun e = some run →

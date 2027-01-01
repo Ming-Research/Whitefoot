@@ -6,6 +6,7 @@ public import Whitefoot.DescribeProof.Expressions.RunBounds
 public import Whitefoot.DescribeProof.Expressions.RunTypes
 public import Whitefoot.DescribeProof.Expressions.RunVersions
 public import Whitefoot.DescribeProof.Expressions.RunsNamed
+public import Whitefoot.DescribeProof.Returns.Shown
 
 /-!
 # Slicing storage through a reference (#2272)
@@ -265,15 +266,15 @@ theorem SliceAt.observed {σ : StateSetting} (laws : StateLaws σ) {S : State σ
     · exact full
     · exact False.elim (Bool.false_ne_true (no.symm.trans (Bool.and_eq_true_iff.1 special).2))
 
-/-- A slice of the whole referent needs no continuing validity of the
-original parameter. The selected copy supplies the current storage and
-the observation supplies its length in the version. -/
+/-- For an empty target path the copy supplies the storage directly.
+For a longer path a whole observation identifies the enclosing value
+with its typed version. Neither argument uses the current binding. -/
 theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
     (well : S.WellFormed = true) {c : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ S c v)
     {b el : σ.Ty} (A : SliceAt S c v ref p ks b) {t : RefTarget}
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t])
-    (plain : t.capture = .plain) (empty : t.path = [])
-    {d : FormalReads} (formal : S.formal? t.root = some d)
+    {d : FormalReads} (scope : PlainSlice S c v t d)
+    (formal : S.formal? t.root = some d)
     (version : SliceVersion S v t.root d)
     (captured : c.capture d = contentIn (evalAll σ v S) d.capture)
     {derives : State σ → Obligation → Bool}
@@ -295,8 +296,21 @@ theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State
   change S.lengthAt ⟨.through ref, []⟩ = some view at length
   have whole := single_length (List.mem_filter.1 among).1 source.ref_kind (by rw [length]; rfl)
   obtain ⟨_, _, bound, _⟩ := lengthAt_whole length (.inr whole)
-  have observed := (A.observed laws well covers one (by rw [bound]; rfl)).2
-  rw [empty] at observed
+  obtain ⟨plain, scope⟩ := scope
+  obtain ⟨reads, observed⟩ := A.observed laws well covers one (by rw [bound]; rfl)
+  have ok := targetsOf_ok (wellFormed_iff.mp well) _ _ t (List.mem_filter.1 among).1
+  have fixed := canonical_self (f := S.canon) t.path (fun y hy => canon_of_has well (ok.path y hy))
+  obtain ⟨_, chosen, leads⟩ := A.place.names.2 rfl ref rfl
+  rw [one] at chosen
+  cases chosen
+  have under : placeUnder σ S v t.root t.path = some p := by
+    unfold placeUnder
+    rw [fixed]
+    rcases Writes.throughPlace_at leads with ⟨_, atPath⟩ | ⟨bad, _⟩
+    · change placeAtPath σ S v t.root (t.path ++ []) = some p at atPath
+      rw [List.append_nil] at atPath
+      exact atPath
+    · simp [plain] at bad
   rcases source with ⟨_, ⟨ty', path, same⟩, parent, atParent, selected⟩ | ⟨saved, _⟩ |
     ⟨_, other, _⟩ | ⟨_, _, _, _, element, _⟩
   rotate_left
@@ -305,10 +319,7 @@ theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State
   · exact (other plain).elim
   · rw [plain] at element
     cases element
-  rw [empty] at path selected
-  have eq : baseTy = b := (Option.some.inj (show some baseTy = some ty' from path)).trans
-    (laws.same_ty _ _ same).symm
-  subst baseTy
+  have pathType : pathTy σ baseTy t.path = some b := path.trans (congrArg some (laws.same_ty _ _ same).symm)
   obtain ⟨q', h, _, located, content, _, entry⟩ := HeldReferences.formal_captured covers (mem_of_lookup _ current) formal
   rw [covers.2.1, located] at here
   have eqPlace := Option.some.inj here
@@ -317,6 +328,8 @@ theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State
     rw [projection_of_formal formal] at atParent ⊢
     cases mode' : d.mode with
     | some m =>
+      have empty := scope.resolve_right (fun h => by cases h.1.symm.trans mode')
+      rw [empty] at selected
       rw [mode'] at atParent entry
       have atParent : contentIn (evalAll σ v S) d.capture = some parent := atParent
       have eqParent := Option.some.inj (content.symm.trans atParent)
@@ -338,21 +351,36 @@ theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State
   rw [proj] at atParent
   have par : some (Held.ref q []) = some parent := atParent
   cases par
-  have samePlace : q = p := Option.some.inj (show some q = some p from selected)
-  subst q
-  have got : ownedAt c.store p = some w := by unfold ownedAt; rw [storage.stored]
-  have under : placeUnder σ S v t.root [] = some p := by
-    unfold placeUnder placeAtPath
-    rw [covers.2.1, located, current, proj]
-    rfl
-  have actual : formalPlace σ S v c t.root [] = some p := by
+  have actual : formalPlace σ S v c t.root t.path = some p := by
     unfold formalPlace
-    simp only [formal, current, Option.bind_some, typed, captured, content, Option.bind_eq_bind]
-    rfl
-  obtain ⟨V, W, x, k, part⟩ := version_part laws well covers formal current typed (path := []) (t := b) rfl version captured
+    simp only [formal, current, Option.bind_some, typed, captured, content, Option.bind_eq_bind, fixed]
+    exact selected
+  have there : ReferentThere σ c.store baseTy (.ref q keys) := by
+    rcases scope with empty | ⟨mode', wholeRead⟩
+    · rw [empty] at selected pathType
+      have samePlace := Option.some.inj (show some q = some p from selected)
+      have sameType := Option.some.inj (show some baseTy = some b from pathType)
+      subst q
+      subst baseTy
+      exact A.known.there
+    · obtain ⟨_, _, agree⟩ := covers.2.2.2.1 (t.root, ver) (mem_of_lookup _ current)
+      dsimp only at agree
+      unfold RootAgreement at agree
+      rw [formal] at agree
+      obtain ⟨_, _, F⟩ := Iterations.formalParts_of laws agree
+      have now := Returns.whole_observed F (by rw [mode']; rfl) wholeRead
+      rw [← Option.some.inj (content.symm.trans F.capture)] at now
+      obtain ⟨_, _, V, root, type, value, fits⟩ := version.content
+      cases Option.some.inj (current.symm.trans root)
+      cases Option.some.inj (typed.symm.trans type)
+      rw [proj] at fits
+      have good : σ.typed V baseTy = true := (show ReadBase σ baseTy (some V) false from fits) V rfl
+      exact ⟨V, now.symm.trans value, Bool.and_eq_true_iff.mpr ⟨inTypeRange_of_typed laws good, good⟩⟩
+  have got : ownedAt c.store p = some w := by unfold ownedAt; rw [storage.stored]
+  obtain ⟨V, W, x, k, part⟩ := version_part laws well covers formal current typed pathType version captured
     (fun h held => by
       cases content.symm.trans held
-      exact A.known.there) rfl under actual got
+      exact there) (reads plain) under actual got
   refine part.run laws covers current cells storage.ranges storage.element made least ?_
   intro n long
   rcases observed with read | ⟨_, known⟩
@@ -660,7 +688,7 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
                RunMade ((R.params src).subscript (R.source src) run.step) a.store z u h result →
                z < u → ∀ v, out v → CoversUnder (R.setting src) T a v → ∀ t,
                  (T.targetsOf T.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v T)) = [t] →
-                 ∀ d, T.formal? t.root = some d → ¬ (t.capture = .plain ∧ t.path = []) →
+                 ∀ d, T.formal? t.root = some d → ¬ PlainSlice T a v t d →
                    runInVersion (R.setting src) T v a t.root (some result) = true) :
     NamedOf ((st.applyAll bs).applyAll (ls ++ us)) form lo hi a out h ∧
       ∀ result, z.toNat ≤ u.toNat →
@@ -710,14 +738,14 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
   refine slice_storage_named given versions final words ⟨v, hv, cv⟩ bound
     cells kind elems resultTy element ordinary at_ order runMade ?_
   intro lt w hw cw target one d formal
-  by_cases whole : target.capture = .plain ∧ target.path = []
+  by_cases whole : PlainSlice T a w target d
   · have selected := at_ w hw cw
     have version := versions final w hw cw target.root d formal
     obtain ⟨_, _, _, current, _⟩ := version.content
     have captured := P.captures cut.stands w hw cw target.root d (by rw [current]; rfl) formal
     obtain ⟨_, storage⟩ := selected.storage given versions final words bound kind elems hw cw
     obtain ⟨least, _, _⟩ := words.count prem.reads prem.laws ⟨w, hw, cw⟩ order runMade
-    exact selected.whole_slots prem.laws (final.formed prem.accepts prem.reads prem.laws).1 cw one whole.1 whole.2
+    exact selected.whole_slots prem.laws (final.formed prem.accepts prem.reads prem.laws).1 cw one whole
       formal version captured (slice_interval_judged prem.accepts final) cells storage runMade (by omega)
   · exact required lt w hw cw target one d formal whole
 
