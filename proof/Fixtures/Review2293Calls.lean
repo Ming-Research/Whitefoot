@@ -5,9 +5,8 @@ import Fixtures.ReadBodyRows
 /-!
 # Borrowed elements and runs beside moves, read from the source [GRAM-13, REF-4, EFF-5]
 
-Each program passes a borrow whose offsets are fields beside a field that the call moves. The
-expected lists follow the text of each argument: an offset under the moved field overlaps it
-and a sibling does not [OWN-7].
+A field move consumes its owner [WIN-3]. The call compares all evaluated positions
+against that owner, even when the selected borrow itself survives the move.
 -/
 
 namespace Review2293.Runs
@@ -58,13 +57,16 @@ private def pair (first second : String) : SourceProgram := program
     "  requires s2.token.number <= 2_u64;\n} {\n  return " ++ first ++ ", " ++ second ++ ";\n}\n\n")
   "  let (x, y) = pair(v: &v, s: move s, s2: move s2);\n  return x;\n"
 
+private def firstSafe := "look(at: &v^[1_u64], token: move s.token)"
+private def secondSafe := "look(at: &v^[1_u64], token: move s2.token)"
 private def firstRead := "look(at: &v^[s.k], token: move s.token)"
 private def firstTaken := "look(at: &v^[s.token.number], token: move s.token)"
 private def secondRead := "look(at: &v^[s2.k], token: move s2.token)"
 private def secondTaken := "look(at: &v^[s2.token.number], token: move s2.token)"
 
 private def cases : List (String × SourceProgram × List String) := [
-  ("two borrows", one "both(a: &v[s.k], b: &v[s.lo], token: move s.token)", []),
+  ("two borrows", one "both(a: &v[s.k], b: &v[s.lo], token: move s.token)",
+    ["EFF-5 both(a: &v[s.k], b: &v[s.lo], token: move s.token);"]),
   ("the first of two borrows", one "both(a: &v[s.token.number], b: &v[s.k], token: move s.token)",
     ["EFF-5 both(a: &v[s.token.number], b: &v[s.k], token: move s.token);"]),
   ("the second of two borrows", one "both(a: &v[s.k], b: &v[s.token.number], token: move s.token)",
@@ -80,11 +82,20 @@ private def cases : List (String × SourceProgram × List String) := [
     ["EFF-5 look(at: &v[s.token.number], token: move s.token);"]),
   ("a return", program "" "  return look(at: &v[s.token.number], token: move s.token);\n",
     ["EFF-5 look(at: &v[s.token.number], token: move s.token);"]),
-  ("a return of a sibling", program "" "  return look(at: &v[s.k], token: move s.token);\n", []),
+  ("a return of a sibling", program "" "  return look(at: &v[s.k], token: move s.token);\n",
+    ["EFF-5 look(at: &v[s.k], token: move s.token);"]),
+  ("only the upper endpoint", one "look(at: &v[0_u64..s.hi][1_u64], token: move s.token)",
+    ["EFF-5 look(at: &v[0_u64..s.hi][1_u64], token: move s.token);"]),
+  ("only the lower endpoint", one "look(at: &v[s.lo..3_u64][1_u64], token: move s.token)",
+    ["EFF-5 look(at: &v[s.lo..3_u64][1_u64], token: move s.token);"]),
+  ("a previous capture", program "" "  let r = &v[s.k];\n  return look(at: r, token: move s.token);\n", []),
   -- The two calls of a result list hold their offsets under one name, one after the other.
-  ("a list, neither", pair firstRead secondRead, []),
+  ("a list, neither", pair firstSafe secondSafe, []),
+  ("a list, both siblings", pair firstRead secondRead, [s!"EFF-5 {firstRead}, {secondRead};"]),
   ("a list, the first", pair firstTaken secondRead, [s!"EFF-5 {firstTaken}, {secondRead};"]),
-  ("a list, the second", pair firstRead secondTaken, [s!"EFF-5 {secondTaken};"])]
+  ("a list, both conflict", pair firstRead secondTaken, [s!"EFF-5 {firstRead}, {secondTaken};"]),
+  ("a list, the second sibling", pair firstSafe secondRead, [s!"EFF-5 {secondRead};"]),
+  ("a list, the second", pair firstSafe secondTaken, [s!"EFF-5 {secondTaken};"])]
 
 #eval Kernel.Modules.Fixtures.Forms.demand <| cases.flatMap fun (what, src, want) =>
   let got := callVerdicts src

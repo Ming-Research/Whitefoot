@@ -1005,6 +1005,14 @@ def joinedOffset (twice : Bool) (write : Option String) : SourceProgram :=
     "  return see(" ++ borrow ++ ", " ++ actual ++ ");\n}\n" ++
     "fn main() -> result: unit pure { return unit; }\n")
 
+-- Derive the order from the holder at the call, independently of the recorded
+-- offset list. The only alternatives in these programs are plain local roots.
+private def joinedRoots (st : AState Ty) : Option (List CodePath) :=
+  letI : DecidableEq Ty := Ty.decEq
+  (Kernel.resolve st ⟨.binding (binderName "r" [4]), [.deref]⟩).mapM fun
+    | .path ⟨root, []⟩ => some ⟨root, []⟩
+    | _ => none
+
 private def joinedExpansion (twice : Bool) : Option Bool :=
   atRecordedCall (joinedOffset twice none) ["pick", "token"] [6] fun b _ _ node site st _ => Id.run do
     let some f := b.source.fns.find? (·.params == ["pick", "token"]) | return false
@@ -1015,7 +1023,7 @@ private def joinedExpansion (twice : Bool) : Option Bool :=
     let j : CodePath := ⟨.binding (binderName "j" [2]), []⟩
     let holder : Arg Ty := .ref ⟨.binding (binderName "r" [4]), [.deref]⟩
     letI : DecidableEq Ty := Ty.decEq
-    let paths := (site.borrowOffsets.take 2).map Prod.snd
+    let some paths := joinedRoots st | return false
     let expected := paths.map (0, ·)
     return node.sameArg st holder (.ref paths) && paths.contains i && paths.contains j &&
       site.borrowOffsets == (if twice then expected ++ expected else expected) &&
@@ -1027,11 +1035,11 @@ private def joinedExpansion (twice : Bool) : Option Bool :=
 
 -- The paths contributed by every single occurrence must reproduce the recorded list.
 def expansionFailures : List String := [false, true].flatMap fun twice =>
-  let got := atRecordedCall (joinedOffset twice none) ["pick", "token"] [6] fun b _ _ _ site _ _ => Id.run do
+  let got := atRecordedCall (joinedOffset twice none) ["pick", "token"] [6] fun b _ _ _ site st _ => Id.run do
     let some f := b.source.fns.find? (·.params == ["pick", "token"]) | return false
     let some s := stmtAt f.body [6] | return false
     let [e] := rowExprs s.stmt | return false
-    let paths := (site.borrowOffsets.take 2).map Prod.snd
+    let some paths := joinedRoots st | return false
     let exactList := fun reads => resolvedReads (fun _ _ _ => some paths) (operandsOf e) == some reads
     let reads := site.borrowOffsets
     return exactList reads && !exactList reads.reverse && !exactList (reads.drop 2) &&
@@ -1241,8 +1249,10 @@ private def offsetCases : List (String × String × Nat × List (Nat × CodePath
     if first == index && v == binderName "v" [0] then [] else [s!"another read first: {reprStr first}"]
   | got => [s!"an offset under an offset: {reprStr got}"]
 
-#eval expectComparison (besideMove "&v[s.lo..s.hi][s.k]" "s.token") []
-#eval expectComparison (besideMove "&v[s.k]" "s.token") []
+#eval expectComparison (besideMove "&v[s.lo..s.hi][s.k]" "s.token")
+  ["EFF-5 look(at: &v[s.lo..s.hi][s.k], token: move s.token);"]
+#eval expectComparison (besideMove "&v[s.k]" "s.token")
+  ["EFF-5 look(at: &v[s.k], token: move s.token);"]
 -- A whole binding moves here, so the call is one row, and its offsets are no held values.
 #eval expectComparison (besideMove "&v[other.number]" "other")
   ["EFF-5 look(at: &v[other.number], token: move other);"]

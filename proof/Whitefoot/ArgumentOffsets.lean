@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.StateReading
-public import Whitefoot.ReadProgram.Calls
+public import Whitefoot.ReadProgram.Functions
 public import Whitefoot.ViewsProof.Pairs
 
 /-!
@@ -324,11 +324,18 @@ theorem PlaceScope.read_parts {sc : PlaceScope} {p : PlaceW} {actual : ActualPla
   | mk x ss site =>
     rw [PlaceScope.read] at found
     obtain ⟨⟨ty, mode, base⟩, binding, found⟩ := Option.bind_eq_some_iff.mp found
-    simp only [bind, Option.bind] at found
-    repeat' first | contradiction | split at found
+    try dsimp only at found
+    split at found
+    all_goals try contradiction
     all_goals
-      cases found
-      exact ⟨by assumption, ty, mode, base, _, binding, rfl⟩
+      obtain ⟨below, _, found⟩ := Option.bind_eq_some_iff.mp found
+      obtain ⟨offsets, named, found⟩ := Option.bind_eq_some_iff.mp found
+      try dsimp only at found
+      repeat' first
+        | (obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp found
+           cases result
+           exact ⟨named, ty, _, base, below, binding, rfl⟩)
+        | split at found
 
 /-- Every target of a held reference is translated in the order supplied by the
 ownership state. Every translated path resolves back to its original location. -/
@@ -383,9 +390,9 @@ def stepPlaces : PStep → List PlaceW
 
 def atomPlaces : AtomW → List PlaceW
   | .lit .. => []
-  | .read p | .move p | .borrow p => placeReads p
+  | .read p | .move p | .borrow p => offsetPlaceReads p
 
-def placeReads : PlaceW → List PlaceW
+def offsetPlaceReads : PlaceW → List PlaceW
   | ⟨x, ss, site⟩ => offsetPlaces ss ++ [⟨x, ss, site⟩]
 end
 
@@ -439,9 +446,9 @@ theorem PlaceScope.atom_groups (sc : PlaceScope) : ∀ (a : AtomW) {xs : List Co
     exact sc.place_groups p read
 
 theorem PlaceScope.place_groups (sc : PlaceScope) : ∀ (p : PlaceW) {actual : ActualPlaces},
-    sc.read p = some actual → sc.groups (placeReads p) = some (actual.offsets ++ actual.paths)
+    sc.read p = some actual → sc.groups (offsetPlaceReads p) = some (actual.offsets ++ actual.paths)
   | ⟨x, ss, site⟩, _, read => by
-    rw [placeReads]
+    rw [offsetPlaceReads]
     exact groups_append (sc.offsets_groups ss (read_parts read).1) (by simp [groups, read])
 end
 
@@ -462,31 +469,38 @@ theorem argument_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
   unfold writtenOffsets
   split at made
   · next ref =>
-    rw [if_pos ref]
-    cases a <;> simp only [bind, Option.bind] at made
+    rw [ite_eq_left ref]
+    cases a <;> try contradiction
     all_goals
-      repeat' first | contradiction | split at made
+      obtain ⟨p, read, made⟩ := Option.bind_eq_some_iff.mp made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
       cases made
-      exact sc.offsets_groups _ (read_parts (by assumption)).1
+      apply sc.offsets_groups
+      exact (PlaceScope.read_parts read).1
   · next own =>
-    rw [if_neg own]
-    cases a <;> simp only [bind, Option.bind] at made
+    rw [ite_eq_right own]
+    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
+    cases a <;> try contradiction
     all_goals
-      repeat' first | contradiction | split at made
+      repeat' obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
       cases made
       rfl
 
 /-- Before any interference verdict, every argument of a successfully read call
 contributes the ordered groups of its own positions, under its own number. -/
-theorem callAt_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
-    {target : String} {callee : Boundary Ty RelClause} {c : Modules.CallW} {site : CallSite}
-    (made : callAt tc concrete target callee c sc.read sc.value = some site) :
+def CallGroups (sc : PlaceScope) (callee : Boundary Ty RelClause) (c : Modules.CallW)
+    (site : CallSite) : Prop :=
     ∃ inputs : List ActualArg,
       inputs.length = c.args.length ∧ c.args.length = callee.params.length ∧
       site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i, a) => a.borrowOffsets.map (i, ·)) ∧
       ∀ (i : Nat) formal label a, callee.params[i]? = some formal → c.args[i]? = some (label, a) →
         ∃ actual, inputs[i]? = some actual ∧
-          sc.groups (writtenOffsets formal a) = some actual.borrowOffsets := by
+          sc.groups (writtenOffsets formal a) = some actual.borrowOffsets
+
+theorem callAt_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
+    {target : String} {callee : Boundary Ty RelClause} {c : Modules.CallW} {site : CallSite}
+    (made : callAt tc concrete target callee c sc.read sc.value = some site) :
+    CallGroups sc callee c site := by
   unfold callAt at made
   obtain ⟨_, check, made⟩ := Option.bind_eq_some_iff.mp made
   obtain ⟨inputs, mapped, made⟩ := Option.bind_eq_some_iff.mp made
@@ -499,10 +513,38 @@ theorem callAt_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
   obtain ⟨len, atIndex⟩ := ordered_mapM mapped
   refine ⟨inputs, by simp [len, count], count, rfl, ?_⟩
   intro i formal label a hp ha
-  have h := atIndex i (formal, label, a) (by simp [List.getElem?_zip, hp, ha])
-  obtain ⟨bound, _⟩ := List.getElem?_eq_some_iff.mp ha
+  obtain ⟨bp, ep⟩ := List.getElem?_eq_some_iff.mp hp
+  obtain ⟨bound, ea⟩ := List.getElem?_eq_some_iff.mp ha
+  have h := atIndex i (formal, label, a) (by
+    rw [List.getElem?_eq_getElem (by simp [bp, bound]), List.getElem_zip, ep, ea])
   have inside : i < inputs.length := by simpa [len, count] using bound
   rw [List.getElem?_eq_getElem inside] at h
   exact ⟨_, List.getElem?_eq_getElem inside, argument_groups h⟩
+
+/-- Starts and tail transfers retain the same argument groups as ordinary calls.
+Use the boundary and the occurrence's place reader that produced the node. -/
+theorem RecordBody.callNode_groups {r : RecordBody} {ps : Points} {o : Outer}
+    {prog : Prog Ty RelClause} {I : ChapterInput} {flow : ReferenceFacts}
+    {pt : SourcePt} {i : Nat} {stmt : Modules.StmtW} {tree : Tree} {c : Modules.CallW}
+    {use : CallUse} {node : NodeView Ty} {site : CallSite}
+    (made : r.callNode ps o prog I flow pt i stmt tree c use = some node)
+    (atSite : node.callSite? = some site) :
+    ∃ target callee, callTarget r.built o r.caller.inst c = some target ∧
+      boundaryOf prog target = some callee ∧ CallGroups use.places callee c site := by
+  unfold RecordBody.callNode at made
+  obtain ⟨target, resolved, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨callee, boundary, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨raw, read, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨⟨tail, sole, direct⟩, _, made⟩ := Option.bind_eq_some_iff.mp made
+  refine ⟨target, callee, resolved, boundary, ?_⟩
+  try dsimp only at made
+  split at made
+  · obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
+    cases made
+    cases atSite
+    exact callAt_groups read
+  · cases made
+    cases atSite
+    exact callAt_groups read
 
 end Kernel.ReadProgram
