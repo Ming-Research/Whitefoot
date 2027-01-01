@@ -338,7 +338,9 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
     {nodes : SourcePt → Option (Nat × Nat)} {fns : Prog T K}
     {site : SourcePt → Option (String × Nat)} {fn : SourceFn} {pi : PosInfo}
     {f : Frame SourcePt} {st : Strand SourcePt} {m : Machine SourcePt} {b : Machine P}
-    {k : InOrder.Kept} {rest : Held → Held → Row P} (physical : Valuation)
+    {k : InOrder.Kept} {control : Control SourcePt → Control P}
+    {next : Int → Int → List (String × Held) → SourcePt} {leave : SourcePt}
+    {home : String → ActId} {names : List String} (physical : Valuation)
     {q : Machine P} {z : Strand P} {g : Frame P} {out : Store}
     {es : List RowEvent} {ctl : Control P}
     (reached : S.Reached q) (running : S.Running q s z g)
@@ -348,10 +350,9 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
     (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧ started.code.hasMember w = true)
     (body : started.code.base.source.fn? f.point.fn = some fn) (phase : f.point.phase = 2)
     (loop : started.code.isLoop f.point.fn f.point.pos = true) (info : posInfo fn f.point.pos = some pi)
-    (shape : Code.rowAt S.code g.point g.act =
-      .read (Place.binding g.act (loopBinder pi.stmt f.point.pos)) fun v =>
-        .read (Place.binding g.act (hiddenName "upper" f.point.pos)) (rest v))
-    (reads : ∀ a ∈ RowEvent.accesses es, a.kind = .read ∧ a.claim = false)
+    (projected : Code.rowAt S.code g.point g.act = InOrder.row control
+      (headerReads (Place.binding g.act (loopBinder pi.stmt f.point.pos))
+        (Place.binding g.act (hiddenName "upper" f.point.pos)) home names next leave))
     (expand : ∀ (kw : KeyWidths) (c : Ctx T) (runs : String → Option Bool)
       (a : AState T) (node : Node T), ∃ widths,
         expandBlocks (nodeTape sourceWidths c runs a node) widths = some (nodeTape kw c runs a node))
@@ -372,6 +373,16 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
       nodeAt? S.tc S.prog S.pr n j = some (c, a, node) ∧
       RowAnswers S.tc st.reach (started.code.rowAt f.point f.act)
       (nodeTape (keyWidths physical).key c (x.runs n) a node) m.store := by
+  have edge := ran
+  rw [projected] at edge
+  have reads := headerEdgeReads edge
+  have pair : ∃ rest : Held → Held → Row P, Code.rowAt S.code g.point g.act =
+      .read (Place.binding g.act (loopBinder pi.stmt f.point.pos)) fun v =>
+        .read (Place.binding g.act (hiddenName "upper" f.point.pos)) (rest v) := by
+    rw [projected]
+    simp only [headerReads, InOrder.row]
+    exact ⟨_, rfl⟩
+  obtain ⟨rest, shape⟩ := pair
   have attempts : RowPart.FrameAttempts S q z g := by
     intro n j c a node point found
     apply attempts_of_realized S reached running point found ran
@@ -380,10 +391,11 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
   obtain ⟨n, j, fnBody, node, input, point, lookup, atNode, state⟩ := RowPart.node_of reached running
   let d := RowPart.ofFramePrefix reached attempts running point lookup atNode state .entry
   have physicalPoint := same.symm.trans point
-  have stable := headerStoresOnEdge d ran (fun a mem => (reads a mem).1)
+  have stable : HeaderStores d := headerStoresOnEdge d ran (fun a mem => (reads a mem).1)
   exact ⟨n, j, d.context, input, node, physicalPoint, d.nodeAtRow,
     headerTurn d physical typed physicalPoint role body phase loop info shape stable
-      (fun kw => expand kw _ _ _ _) named formed prior physicalCounts kept view carry accepts sitesFormed texts once run act⟩
+      (fun kw => expand kw _ _ _ _) named formed prior physicalCounts kept view carry
+      accepts sitesFormed texts once run act⟩
 
 #print axioms savedHeaderTurn
 
