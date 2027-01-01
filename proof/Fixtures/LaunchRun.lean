@@ -1719,6 +1719,27 @@ example {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src :
         (fnJoined prm sp src fn).map (·.1)).map (·.1) :=
   SiteSteps.liveDestination prm sp src fn settled live opened
 
+/-- Only loop records and internal dependencies are supplied. -/
+example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let prm := R.params src
+    let source := R.source src
+    let sp := siteStateParams source prm
+    let c := siteSym prm source fn
+    (∀ settled (core : List (SPt × Into (siteStateSetting source) SPt)),
+      c.table = (buildFn prm sp source fn settled).table →
+      c.table = core ++ ((exitEdges prm sp source fn).filterMap SymEdge.exitPoints).flatMap (·.1) →
+      (∀ e ∈ liveEdges prm sp source fn, ∀ q, entryLoop fn.body e.dst.pos e.dst.phase = some q →
+        ∃ part, fnHeaderPart prm sp source fn settled q = some part) ∧
+      ∀ x ∈ fnPointsOnEdges prm sp source fn ++
+        ((fnLoops prm sp source fn).filterMap (fnHeaderPart prm sp source fn settled)).flatMap (·.1) ++
+        (fnJoined prm sp source fn).map (·.1),
+        ∀ d ∈ x.2.deps, d ∈ core.map (·.1) ∧
+          ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps) →
+    SymCode.Ordered c :=
+  SiteSteps.liveOrder accepts read sites listed
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
