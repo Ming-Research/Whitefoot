@@ -406,8 +406,8 @@ and the conversions among them, and 29 that must pass.
 `.github/test-proof-cache.sh` holds 18 more, each with a false statement that then
 holds without an axiom, and 6 that must pass.
 The check of main refuses none of these 57 (the same run and
-[53069425291](https://github.com/Ming-Research/Whitefoot/actions/runs/53069425291)).
-The whole model passes with no exemption ([53063900085](https://github.com/Ming-Research/Whitefoot/actions/runs/53063900085)).
+[53070122208](https://github.com/Ming-Research/Whitefoot/actions/runs/53070122208)).
+The whole model passes with no exemption ([53070119642](https://github.com/Ming-Research/Whitefoot/actions/runs/53070119642)).
 A first form of the rule let 6 of them pass, which have a type parameter inside a
 library type, a weaker premise, or a parameter that hides the library's instance,
 and it stopped with an internal error on a seventh, a `ForIn'` (local runs; run
