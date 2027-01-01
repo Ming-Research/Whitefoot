@@ -411,6 +411,10 @@ for name in $workflows io-hosts-windows; do
     reads "$workflow" "a make target of $name.yml" < "$work/make-$name"
 done
 
+# Host fixtures build the POSIX runtime and read the standard interfaces.
+awk '$1 ~ /^(compiler|lib)\// { print $1 }' proof/fixture-inputs > "$work/host-inputs"
+reads proof 'the Lean fixture inputs' < "$work/host-inputs"
+
 # The columns of the workflows that a pull request starts by its paths name
 # those paths.
 for name in proof map-sanitizers map-sanitizers-macos; do
