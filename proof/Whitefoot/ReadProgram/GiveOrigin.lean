@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.Issue
+public import Whitefoot.DescribeProof.CallLanding
 public import Whitefoot.DescribeProof.RootTypes.Arrive
 
 /-! # A branch-local delivery identifies its own call [GIVE-1, OP-10] -/
@@ -62,19 +63,21 @@ private theorem localCandidate {c : SiteCode} {fn : SourceFn} {raw : Tree}
     obtain ⟨tok, head, hit⟩ := Option.bind_eq_some_iff.mp hit
     obtain ⟨target, _, hit⟩ := Option.bind_eq_some_iff.mp hit
     split at hit
-    · obtain ⟨next, resumed, hit⟩ := Option.bind_eq_some_iff.mp hit
+    · obtain ⟨next, resumed, checked⟩ := Option.bind_eq_some_iff.mp hit
       change (guard (next = ({ fn := name, pos, phase := 1 } : SourcePt)) >>= fun _ =>
-        some tok.start) = some offset at hit
+        some tok.start) = some offset at checked
+      have token : tok.start = offset := by
+        obtain ⟨_, _, out⟩ := Option.bind_eq_some_iff.mp checked
+        exact Option.some.inj out
       by_cases eq : next = ({ fn := name, pos, phase := 1 } : SourcePt)
       · subst next
         have localPos : q = pos := localPosition (by simp [Formed.prodAt, placed, notLoop]) resumed
         subst q
         have same : tree = raw := Option.some.inj ((Option.mem_toList.mp atQ).symm.trans placed)
         subst tree
-        have token : tok.start = offset := by simpa [guard] using hit
         exact ⟨e, List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.mp expr),
           by simp [writtenOffset, kids, called, head, token]⟩
-      · simp [guard, eq, show (failure : Option Unit) = none from rfl] at hit
+      · simp [guard, eq, show (failure : Option Unit) = none from rfl] at checked
     · cases hit
   · cases hit
 
@@ -116,5 +119,73 @@ theorem giveWindow {R : Reader} {src : SourceProgram} {inputs : Inputs} {c : Lin
   rw [SiteCode.giveUnique lookup placed give candidate found]
 
 #print axioms giveWindow
+
+end Kernel.Reader
+
+namespace Kernel.Reader
+open Prelude DescribeProof CallLanding
+
+private theorem deliveryPoint {prm : RowParams} {src : Source} {fn : SourceFn} {pos : SPos}
+    {raw : Tree} {l : Landing} {saved : SourcePt}
+    (placed : stmtAt fn.body pos = some raw) (give : raw.stmt.prod = "give_stmt")
+    (landed : Landed prm src fn pos raw.stmt l)
+    (next : l.next.map (CallLanding.pointOf fn.name) = some saved) :
+    saved = { fn := fn.name, pos, phase := 1 } := by
+  cases landed with
+  | @given q x _ _ =>
+    have localReturn : ∀ a, stmtContinuation posInfo fn pos a = ((pos, 1), []) := by
+      intro a
+      simp [stmtContinuation, posInfo, placed, give]
+    change ((followingWith fn.body q).map (stmtContinuation posInfo fn pos)).map
+      (CallLanding.pointOf fn.name) = some saved at next
+    obtain ⟨a, found, rfl⟩ := Option.map_eq_some_iff.mp next
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp found
+    rw [localReturn]
+  | tested other => rcases other with h | h | h | h <;> simp [give] at h
+  | tuple h | packed h | value h | bound h | passed h | returned h | assigned h
+  | updated h | released h | discarded h | alone h => simp [give] at h
+
+/-- The actual call records the local point before either branch reaches
+the common successor. A part move's holding row cannot issue this call. -/
+theorem giveSaved {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSites}
+    (prepared : R.codeFor src env.inputs = some c)
+    {p entry saved : SourcePt} (caller : p.caller = none)
+    {fn : SourceFn} {raw : Tree}
+    (lookup : (R.source src).fn? p.fn = some fn) (placed : stmtAt fn.body p.pos = some raw)
+    (give : raw.stmt.prod = "give_stmt") (phase : p.phase = 0)
+    {act : ActId} {reach : StrandReach} {store out : Store} {events : List RowEvent}
+    {args : List (String × Held)} {dests : List Place}
+    (ran : execRow reach (Code.rowAt c p act) store [] = .ok out events (.call entry args dests saved)) :
+    saved = { fn := p.fn, pos := p.pos, phase := 1 } := by
+  have enters : EntryRows.Entering (.call entry args dests saved) entry args := .inl ⟨_, _, rfl⟩
+  have row := EntryRows.siteSourceBegins (ph := 0) caller (by exact fun no => no)
+    (preparedIssue prepared ran enters).2
+  rw [(execution_parts prepared).2.1] at row
+  have named : p.fn = fn.name := by
+    unfold Source.fn? at lookup
+    have h := List.find?_some lookup
+    exact (eq_of_beq h).symm
+  obtain ⟨pi, info, stmt, following⟩ : ∃ pi, posInfo fn p.pos = some pi ∧
+      pi.stmt = raw.stmt ∧ pi.next = followingWith fn.body p.pos := by
+    unfold posInfo
+    rw [placed]
+    exact ⟨_, rfl, rfl, rfl⟩
+  have stage : listStage? c.sites.base.params (R.source src) p.fn pi.stmt p.phase = none := by
+    simp [listStage?, stmt, give]
+  unfold sourceRowOf sourceRowWith at row
+  simp only [caller, lookup, info, stage] at row
+  cases moved : partMove? pi.scope pi.stmt with
+  | some m =>
+    simp only [moved, phase, ↓reduceIte] at row
+    exact False.elim (own_execRow_finishes reach (holdRow_quiet (ph := 0)) row)
+  | none =>
+    simp only [moved] at row
+    have lands := own_execRow_finishes reach (stmtRow_lands named caller following) row
+    obtain ⟨l, landed, _, next⟩ := lands
+    rw [stmt] at landed
+    rw [named]
+    exact deliveryPoint placed give landed next
+
+#print axioms giveSaved
 
 end Kernel.Reader
