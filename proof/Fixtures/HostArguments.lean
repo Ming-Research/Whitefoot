@@ -1,3 +1,4 @@
+import Whitefoot.ReadProgram.Parallel.Defs
 import Fixtures.HostInvocation
 import Fixtures.HostRunSource
 
@@ -10,20 +11,19 @@ private def program := HostRunSource.fromCase
 def invocationOf (id : String) (program : SourceProgram) (arrange : Conformance.Arrangement) : HostReplay.Invocation :=
   let b := builtOf given program
   let o := outerOf b
-  let sel := selectedOf b
-  -- Select the sites once for this reading. Only the supplied rows and
-  -- their release walks depend on the execution's map inputs.
-  let apps := o.apps.map Prod.fst
-  let calls := o.names b
-  let prm := rowInputs b o sel
+  -- Use the same sites and ownership reading as readParallel. The
+  -- bare row parameters lack assignment, scope exit and release data.
   let selection : Except String SiteCode := do
-    unless (unreadSource given program ++ o.unread ++ sel.unread).isEmpty do throw "unread source"
-    let some c := LinkedSites.ofSource b.inv {} prm b.source apps calls | throw "not linked"
-    return c.sites
+    unless (unreadSource given program ++ o.unread ++ (selectedOf b).unread).isEmpty do
+      throw "unread source"
+    let points ← (readPointsChecked b o (programSites b o)).mapError fun errors =>
+      s!"unread bodies: {reprStr errors}"
+    return points.code
+  let apps := o.apps.map Prod.fst
   let prepare : Inputs → Except String LinkedSites := fun inputs => do
     let sites ← selection
     let some definitions := sourceDefinitions b.inv inputs apps | throw "not linked"
-    let params := linkedParams prm (executionCells b.inv inputs) apps (definitions.map (·.fn)) calls
+    let params := linkedParams sites.base.params (executionCells b.inv inputs) apps (definitions.map (·.fn)) []
     return { sites := { sites with base := { sites.base with params } }, definitions }
   ⟨id, b, prepare, arrange⟩
 
