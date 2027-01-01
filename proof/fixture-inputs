@@ -69,3 +69,5 @@ lib/std/fs/module.wfm HostProbe
 lib/std/net/module.wfm HostProbe
 lib/std/modules.wfg HostProbe
 tests/conformance/cases/run-sysarg-count-and-get.wf HostProbe
+tests/conformance/cases/run-sysout-redirect-same-sink-order.wf HostProbe
+tests/conformance/cases/systime-run-deadline-ends-accept.wf HostProbe

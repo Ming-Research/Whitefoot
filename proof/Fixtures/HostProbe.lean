@@ -108,7 +108,7 @@ namespace Kernel.ReadProgram.Fixtures.HostProbe
 open Modules.Fixtures.Forms (inputOf mainFile libFile)
 open Prelude
 
-def caseSrc : SourceProgram :=
+def fromCase (text : String) : SourceProgram :=
   let std := Modules.Reader.stdDir
   let faces := [("time", include_str "../../lib/std/time/module.wfm"),
                 ("io", include_str "../../lib/std/io/module.wfm"),
@@ -118,8 +118,10 @@ def caseSrc : SourceProgram :=
                 ("process", include_str "../../lib/std/process/module.wfm")]
   let graph := String.intercalate "\n" (((include_str "../../lib/std/modules.wfg").splitOn "\n").take 6) ++ "\n"
   inputOf (.bundle [mainFile]) ([[], std] ++ faces.map fun p => std ++ [p.1])
-    ([(mainFile, include_str "../../tests/conformance/cases/run-sysarg-count-and-get.wf"),
+    ([(mainFile, text),
       ((std, "modules.wfg"), graph)] ++ faces.map fun p => (libFile p.1 "module.wfm", p.2))
+
+def caseSrc := fromCase (include_str "../../tests/conformance/cases/run-sysarg-count-and-get.wf")
 
 def pack (xs : List Owned) (k : Nat := 0) := Owned.agg false k (Parts.ofList (xs.map some))
 
@@ -204,5 +206,46 @@ def actual : String := Id.run do
   let s := actual
   unless s.endsWith "-> 110 effects 9" && s.contains "-> 100 effects 12" do
     throw <| IO.userError s
+
+end Kernel.ReadProgram.Fixtures.HostProbe
+
+namespace Kernel.ReadProgram.Fixtures.HostProbe
+open Prelude
+
+def costCheck : Bool := Id.run do
+  let some m := (Owned.emptyMap 1).setAt [Layout.slots, Sparse.index [97]]
+    (some (.agg false 1 (.full (.int 8 false 42) .nil))) | return false
+  let base : MapInputs := {}
+  let paid := { base with cost := fun _ fresh =>
+    if fresh.isEmpty then {} else { required := [8], moves := [.acquire 8] } }
+  let some (a, .next 0) := base.scan m 0 (2^64) (some 0) {} | return false
+  let some (b, .needs 8) := paid.scan m 0 (2^64) (some 0) {} | return false
+  let some (z, .next 0) := paid.scan m 0 (2^64) (some 8) {} | return false
+  return a.keys == [[97]] && a.bytes == 0 && b.keys.isEmpty && z.keys == a.keys && z.bytes == 8
+
+#guard costCheck
+
+def gap (s : String) : String :=
+  let src := fromCase s
+  let b := builtOf given src
+  let o := outerOf b
+  let unread := (unreadSource given src ++ o.unread ++ (selectedOf b).unread).map (·.form)
+  let cancels := o.calls.filterMap fun call => call.called.getRight?.map (·.inst.fn.name)
+  s!"unread {reprStr (unread.take 6)} host {reprStr (cancels.filter fun n => n.contains "cancel")}"
+
+
+
+def gapRead := gap (include_str "../../tests/conformance/cases/run-sysout-redirect-same-sink-order.wf")
+def gapTime := gap (include_str "../../tests/conformance/cases/systime-run-deadline-ends-accept.wf")
+
+#eval show IO Unit from do
+  let tc := executionCells (builtOf given caseSrc).inv {}
+  let t := fun name => Ty.named (.host name) [] [] []
+  for name in ["std::process::ExitStatus", "std::text::HostString"] do
+    unless fitsTy tc (t name) (mark 0) && !fitsTy tc (t name) (mark 1) &&
+        !fitsTy tc (t name) (pack [.int 8 false 1]) do throw <| IO.userError ("fit " ++ name)
+  IO.println ("WF2466 redirect " ++ gapRead ++ " deadline " ++ gapTime)
+  unless gapRead.contains "cancel_never" && gapTime.contains "cancel_never" do
+    throw <| IO.userError (gapRead ++ " / " ++ gapTime)
 
 end Kernel.ReadProgram.Fixtures.HostProbe
