@@ -40,6 +40,33 @@ theorem acts_know (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State
     obtain ⟨one, rest⟩ := RootTypes.formed_cons formed
     exact perform_known laws wf one x (acts_know laws (acts := acts) (RootTypes.perform_wf laws wf one) rest x mem)
 
+open StateProof.Iterations in
+/-- Where a header's listed versions keep presence up to a back edge, a root it does not
+replace has parts there just where it had them on entering the loop. -/
+theorem stay_of_good (laws : StateLaws σ) {E S : State σ} {i : HeaderInfo} {nexts : List (State σ)}
+    (wfE : E.WellFormed = true) (wf : S.WellFormed = true) (kept : i.keptByNexts E nexts = true) (mem : S ∈ nexts)
+    {b : ArrivalAt σ} {after : SValuation → Prop} (good : ∀ pj cs, PartsOnly cs → Good r pj cs old plain S b after)
+    {v v0 : SValuation} (hv : after v) (cov : CoversUnder σ S b v) (link : KeepsInputs E v0 v)
+    (spared : i.replacesBinding r = false) (root : E.rootVer r = some old) {now : String}
+    (last : S.rootVer r = some now) :
+    Stay plain (contentIn (evalAll σ v0 E) old) (contentIn (evalAll σ v S) now) := by
+  obtain ⟨off, alone⟩ := Bool.or_eq_false_iff.1 spared
+  have part : (i.placesOf r).any (·.whole) = false := by
+    apply List.any_eq_false.2
+    intro c hc whole
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
+    obtain ⟨mem, name⟩ := List.mem_filter.1 hx
+    exact List.any_eq_false.1 off x mem (Bool.and_eq_true_iff.2 ⟨name, whole⟩)
+  obtain ⟨ok, _, listed⟩ := backedge_listed kept mem (takes_part kept mem alone part) root last
+  have parts : PartsOnly (i.placesOf r) := by
+    intro c hc
+    exact ⟨Bool.eq_false_iff.2 (List.any_eq_false.1 part c hc), Bool.eq_false_iff.2 (List.any_eq_false.1 ok c hc)⟩
+  have same := good _ _ parts v hv cov.1 cov.2.1 _ (fun _ _ h => h) now last
+    (lists_of_lookup (wellFormed_iff.1 wf) listed)
+  rw [content_carried wfE wf (backedge_nodes laws kept mem) link
+    (RootKeys.version_has (wellFormed_iff.1 wfE) root)] at same
+  exact same
+
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {s : StrandId} {act : ActId} {q e p y : SPt}
   {eacts acts : List (Act (R.setting src))} {i : HeaderInfo} {est st : State (R.setting src)}
@@ -131,7 +158,6 @@ theorem stretch_good (covered : StepStaysCovered) (h : StaticPremises w permits 
   exact acts_good h.laws parts taken (wellFormed_iff.1 g.two) ((formed_into code stateQ).1 p acts next st state)
     (has_grown g hold) (no_effect h.accepts h.reads h.laws (transfer_next next)) (good st state)
 
-open StateProof.Iterations in
 /-- Compare the versions at the first entry and the back edge, under
 the valuations linked by the stretch. -/
 theorem stretch_stay (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
@@ -148,22 +174,8 @@ theorem stretch_stay (covered : StepStaysCovered) (h : StaticPremises w permits 
     (visible : Visible (est.applyAll eacts) previous r plain) :
     Stay plain (contentIn (evalAll (R.setting src) v0 (est.applyAll eacts)) old)
       (contentIn (evalAll (R.setting src) v (st.applyAll acts)) now) := by
-  obtain ⟨off, alone⟩ := Bool.or_eq_false_iff.1 spared
-  have part : (i.placesOf r).any (·.whole) = false := by
-    apply List.any_eq_false.2
-    intro c hc whole
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
-    obtain ⟨mem, name⟩ := List.mem_filter.1 hx
-    exact List.any_eq_false.1 off x mem (Bool.and_eq_true_iff.2 ⟨name, whole⟩)
-  obtain ⟨ok, _, listed⟩ := backedge_listed kept mem (takes_part kept mem alone part) root last
-  have parts : PartsOnly (i.placesOf r) := by
-    intro c hc
-    exact ⟨Bool.eq_false_iff.2 (List.any_eq_false.1 part c hc), Bool.eq_false_iff.2 (List.any_eq_false.1 ok c hc)⟩
-  have good := stretch_good covered h into stateE next state taken since parts root visible
-    v hv cov.1 cov.2.1 _ (fun _ _ h => h) now last (lists_of_lookup (wellFormed_iff.1 wf) listed)
-  have wfE := body_wf h.accepts h.reads h.laws into stateE
-  rw [content_carried wfE wf (backedge_nodes h.laws kept mem) link
-    (RootKeys.version_has (wellFormed_iff.1 wfE) root)] at good
-  exact good
+  exact stay_of_good h.laws (body_wf h.accepts h.reads h.laws into stateE) wf kept mem
+    (fun _ _ parts => stretch_good covered h into stateE next state taken since parts root visible) hv cov link spared
+    root last
 
 end Kernel.DescribeProof.Headers

@@ -296,6 +296,37 @@ theorem judged_header {m : SoloMember} {ms : List SoloMember} {q e : SPt} {info 
     kept_beside enter.differ.facts same (Bool.and_eq_true_iff.1 last.2).2, ?_⟩
   exact (values_alike enter.differ _ derive info).apart _ |>.trans apart.2
 
+/-- **Each state that goes on with a loop has the endpoints' names where the entering state
+has them**, in an accepted member. -/
+theorem judged_names {m : SoloMember} {ms : List SoloMember} {q e : SPt} {info : HeaderInfo}
+    {acts : List (Act (siteStateSetting src))} {st : SiteState src}
+    (ok : m.owesNothing prm src f (soloCode prm src f ms) = true) (to : m.holds f.name q = true)
+    (inside : q ∈ (soloCode prm src f ms).order) (from_ : m.holds f.name e = true)
+    (froms : ∀ x ∈ SymCode.nextInputs (soloCode prm src f ms) q, m.holds f.name x.1 = true)
+    (into : SymCode.into (soloCode prm src f ms) q = Into.header e acts info)
+    (at_ : SiteSteps.siteAt (soloCode prm src f ms) (siteDerivationFor src (soloCode prm src f ms)) e = some st) :
+    ∀ t ∈ nextStates (soloCode prm src f ms) (siteDerivationFor src (soloCode prm src f ms)) q,
+      ∀ y ∈ info.endpoints, t.names.lookup y = (siteActs st acts).names.lookup y := by
+  intro t mem y is
+  have here := formed_of_owes ok to inside
+  have enter := (judged_edge ok from_ to inside (acts := acts)
+    (List.mem_append_left _ (by rw [into]; exact List.mem_singleton.2 rfl)) at_).beside
+  have same := nexts_beside (edges := SymCode.nextInputs (soloCode prm src f ms) q) fun x mem t found =>
+    (judged_edge ok (froms x mem) to inside (List.mem_append_right _ mem) found).beside
+  unfold SymCode.formedAt at here
+  dsimp only at here
+  rw [into] at here
+  simp only [Into.formedIn, at_, Option.map_some, Option.getD_some] at here
+  have last := Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 here).2
+  have next := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 last.2).1).1).2
+  obtain ⟨s, among, beside⟩ := same.source t mem
+  have one := Bool.and_eq_true_iff.1 (List.all_eq_true.1 next s among)
+  have named := List.all_eq_true.1 one.2 y (List.mem_append.2 (.inl is))
+  obtain ⟨⟨F, eq⟩, _⟩ := beside.differ.facts
+  obtain ⟨⟨G, eq'⟩, _⟩ := enter.differ.facts
+  rw [eq, eq']
+  exact beq_iff_eq.1 named
+
 #print axioms formed_beside
 #print axioms kept_beside
 #print axioms judged_header

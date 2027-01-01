@@ -154,7 +154,7 @@ theorem member_shuts {q e : SPt} {eacts : List (Act (siteStateSetting src))} {h 
   have shut : ∀ acts : List (Act (siteStateSetting src)), OpensAt f p.pos acts → Shuts acts x := by
     intro acts opens act mem z ver ty site eq same
     subst same
-    have at_ := opens act mem z ver ty site eq
+    have at_ := (opens act mem).2 z ver ty site eq
     obtain ⟨y, name⟩ := at_.referent
     have ref : referentBinding z ≠ none := by
       rw [name, referentBinding_referentName]
@@ -349,7 +349,7 @@ theorem join (h : LoopsStay prm src f ms derive D loops p a) {j : String} {fork 
   have formed := F.each r inside (at_.judged r (within loop mem))
   rw [into] at formed
   have ok : EdgeFormed st acts := (formed.1 (p, acts) arm).2 st look
-  have base := body_carries laws F headed at_.clear at_.inside at_.judged entering p st look here
+  have base := body_carries laws F headed at_.clear at_.judged entering p st look here
   have fresh : loop.enter.namesJoin j = false := by
     rw [eq]
     exact (base.adds (siteActs_more laws ok base.wf) (edge_wf laws ok base.wf)).fresh free

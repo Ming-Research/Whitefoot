@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Forms.EdgeRoots
 public import Whitefoot.DescribeProof.Headers.Stays
 public import Whitefoot.DescribeProof.Others.Roots
 public import Whitefoot.DescribeProof.TransferShapes
@@ -30,9 +31,11 @@ variable {σ : StateSetting} {f : SourceFn}
 
 /-! ## The acts of an edge -/
 
-/-- The roots the acts open are of the atomic statement at the position. -/
+/-- The roots the acts open are of the atomic statement at the position, and none of the
+acts writes a call's effect. -/
 def OpensAt (f : SourceFn) (pos : SPos) (acts : List (Act σ)) : Prop :=
-  ∀ act ∈ acts, ∀ r ver ty site, act = .atomic r ver ty site → AtomicPoints.RootAt f pos r
+  ∀ act ∈ acts, writesEffect act = false ∧
+    ∀ r ver ty site, act = .atomic r ver ty site → AtomicPoints.RootAt f pos r
 
 theorem opensAt_nil {pos : SPos} : OpensAt (σ := σ) f pos [] := fun _ h => by cases h
 
@@ -43,8 +46,9 @@ theorem opensAt_filter {pos : SPos} {xs : List (Act σ)} {keep : Act σ → Bool
     OpensAt f pos (xs.filter keep) := fun act mem => h act (List.mem_filter.1 mem).1
 
 theorem opensAt_closed {pos : SPos} {xs : List (Act σ)} (h : Opening.Closed xs) : OpensAt f pos xs := by
-  intro act mem r ver ty site eq
+  intro act mem
   have shut := h act mem
+  refine ⟨closed_no_effect shut, fun r ver ty site eq => ?_⟩
   rw [eq] at shut
   cases shut
 
@@ -55,11 +59,13 @@ theorem edge_opens {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
   by_cases first : prodAt f.body e.src.pos = some "atomic_stmt" ∧ e.src.phase = 0
   · obtain ⟨s0, stands, kind⟩ := Option.map_eq_some_iff.1 first.1
     obtain ⟨_, _, all, _⟩ := symEdges_first stands first.2 kind e mem
-    intro act here r ver ty site eq
+    intro act here
     rcases all act here with shut | ⟨x, target, targets, _, _, _, is⟩
-    · rw [eq] at shut
+    · refine ⟨closed_no_effect shut, fun r ver ty site eq => ?_⟩
+      rw [eq] at shut
       cases shut
-    · rw [eq] at is
+    · refine ⟨by rw [is]; rfl, fun r ver ty site eq => ?_⟩
+      rw [eq] at is
       injection is with root
       exact ⟨s0, x, target, stands, kind, targets, root⟩
   · exact opensAt_closed (Opening.symEdges_shut prm sp src (fun kind zero => first ⟨kind, zero⟩) e mem)
@@ -356,7 +362,7 @@ theorem body_shuts (accepts : R.Accepts src) (reads : R.Reads src) (laws : State
     cases mem
   obtain ⟨f, hf, pos, rfl, kind⟩ := loop_header reads into
   obtain rfl : g = f := function_same reads hg hf (named.symm.trans to_)
-  have at_ := opens act mem z ver ty site eq
+  have at_ := (opens act mem).2 z ver ty site eq
   obtain ⟨ver', has⟩ := Option.isSome_iff_exists.1 root
   obtain ⟨y, name⟩ := at_.referent
   have under : pos <+: p.pos := by

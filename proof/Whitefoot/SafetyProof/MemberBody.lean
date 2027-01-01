@@ -327,6 +327,17 @@ theorem carries_join (laws : StateLaws σ) {j : String} {fork : State σ} {input
 
 end Carried
 
+/-- A site's step adds facts alone to what its ordinary act leaves. -/
+theorem siteAct_more (laws : StateLaws (siteStateSetting src)) {t : SiteState src} (w : WF t)
+    {act : Act (siteStateSetting src)} (ok : (taken t act).formedIn t = true) :
+    Adds (t.perform (taken t act)) (siteAct t act) ∧ WF (siteAct t act) := by
+  have one := perform_addsWF laws w (taken t act) ok
+  have facts := siteAct_adds t act
+  obtain ⟨fs, eq⟩ := facts.shape
+  exact ⟨⟨fun n mem => by rw [eq]; exact mem, fun x n found => by rw [eq]; exact found, facts.keeps,
+    by rw [eq], fun k mem => by rw [eq]; exact mem⟩,
+    wellFormed_iff.1 (siteAct_wf one.2.wellFormed (records_formed laws w.wellFormed ok))⟩
+
 /-- The site's steps add to a state and change nothing it has. -/
 theorem siteActs_more (laws : StateLaws (siteStateSetting src)) {acts : List (Act (siteStateSetting src))}
     {t : SiteState src} (h : EdgeFormed t acts) (w : WF t) : Adds t (siteActs t acts) := by
@@ -337,13 +348,8 @@ theorem siteActs_more (laws : StateLaws (siteStateSetting src)) {acts : List (Ac
       rw [h.ordinary]
       exact h.formed [] act acts rfl
     have one := perform_addsWF laws w (taken t act) ok
-    have facts := siteAct_adds t act
-    obtain ⟨fs, eq⟩ := facts.shape
-    have two : Adds (t.perform (taken t act)) (siteAct t act) :=
-      ⟨fun n mem => by rw [eq]; exact mem, fun x n found => by rw [eq]; exact found, facts.keeps,
-        by rw [eq], fun k mem => by rw [eq]; exact mem⟩
-    exact (one.1.trans two).trans (ih h.tail (wellFormed_iff.1 (siteAct_wf one.2.wellFormed
-      (records_formed laws w.wellFormed ok))))
+    obtain ⟨two, next⟩ := siteAct_more laws w ok
+    exact (one.1.trans two).trans (ih h.tail next)
 
 theorem edge_dep {σ : StateSetting} {i : Into σ SPt} {p : SPt} {acts : List (Act σ)} (edge : (p, acts) ∈ i.edges) :
     p ∈ i.deps := by
@@ -354,48 +360,59 @@ theorem edge_dep {σ : StateSetting} {i : Into σ SPt} {p : SPt} {acts : List (A
     cases List.mem_singleton.1 edge
     exact List.mem_cons_self
 
-/-- **Each state of a loop's body has what the state entering the loop has**, and so has the
-state at the loop's header. -/
-theorem body_carries (laws : StateLaws (siteStateSetting src)) {derive : SiteState src → Obligation → Bool}
+/-- The state at a header the code has, from the state before its entering edge. -/
+theorem header_at (laws : StateLaws (siteStateSetting src)) {derive : SiteState src → Obligation → Bool}
+    {D : SPt → Prop} (F : PointsFormed (soloCode prm src f ms) derive D) {q e : SPt}
+    {eacts : List (Act (siteStateSetting src))} {h : HeaderInfo}
+    (headed : SymCode.into (soloCode prm src f ms) q = .header e eacts h) (judged : D q) {est st : SiteState src}
+    (at_ : (siteStatesOf (soloCode prm src f ms) derive).lookup e = some est)
+    (look : (siteStatesOf (soloCode prm src f ms) derive).lookup q = some st) :
+    (siteActs est eacts).WellFormed = true ∧ st = (Kernel.header _ derive (siteActs est eacts) h).readMeasures ∧
+      ∃ nexts, h.formedIn (siteActs est eacts) nexts = true := by
+  obtain ⟨inside, made, _⟩ := SoloTable.stated_at (soloCode prm src f ms) derive F.listed.once look
+  have formed := F.each q inside judged
+  rw [headed] at formed made
+  have wfE : WF est := siteTable_wf laws (solo_named prm src f ms) F (siteTable_some.2 ⟨formed.1, at_⟩)
+  obtain ⟨ok, asked⟩ := formed.2 est at_
+  refine ⟨(edge_wf laws ok wfE).wellFormed, ?_, asked⟩
+  unfold siteTransfer at made
+  obtain ⟨t, ruled, rfl⟩ := Option.map_eq_some_iff.1 made
+  unfold siteTransferRule at ruled
+  dsimp only at ruled
+  obtain ⟨u, arrived, rfl⟩ := Option.map_eq_some_iff.1 ruled
+  obtain ⟨s, state, rfl⟩ := Option.map_eq_some_iff.1 arrived
+  obtain rfl := Option.some.inj (at_.symm.trans state)
+  rfl
+
+/-- **Each state of a loop's body has what a state has that the one at the header has.** -/
+theorem body_from (laws : StateLaws (siteStateSetting src)) {derive : SiteState src → Obligation → Bool}
     {D : SPt → Prop} (F : PointsFormed (soloCode prm src f ms) derive D) {q e : SPt}
     {eacts : List (Act (siteStateSetting src))} {h : HeaderInfo}
     (headed : SymCode.into (soloCode prm src f ms) q = .header e eacts h) (clear : Clear f.name ms q)
-    (inside : q ∈ (soloCode prm src f ms).order) (judged : ∀ x, x = q ∨ BodyOf prm src f q x → D x)
-    {est : SiteState src} (at_ : (siteStatesOf (soloCode prm src f ms) derive).lookup e = some est) :
+    (judged : ∀ x, x = q ∨ BodyOf prm src f q x → D x) {B : SiteState src}
+    (start : ∀ st, (siteStatesOf (soloCode prm src f ms) derive).lookup q = some st → Carries B st) :
     ∀ x st, (siteStatesOf (soloCode prm src f ms) derive).lookup x = some st → x = q ∨ BodyOf prm src f q x →
-      Carries (siteActs est eacts) st := by
-  have named := solo_named prm src f ms
-  have atQ := F.each q inside (judged q (.inl rfl))
-  rw [headed] at atQ
-  have wfE : WF est := siteTable_wf laws named F (siteTable_some.2 ⟨atQ.1, at_⟩)
-  have start : Carries (siteActs est eacts) (siteActs est eacts) := .refl (edge_wf laws (atQ.2 est at_).1 wfE)
+      Carries B st := by
   refine stated_induct (c := soloCode prm src f ms) (derive := derive) F.listed.once
-    (P := fun x st => x = q ∨ BodyOf prm src f q x → Carries (siteActs est eacts) st) ?_
+    (P := fun x st => x = q ∨ BodyOf prm src f q x → Carries B st) ?_
   intro x st look pre closed old here
+  rcases here with rfl | within
+  · exact start st look
   obtain ⟨mem, made, _⟩ := SoloTable.stated_at (soloCode prm src f ms) derive F.listed.once look
-  have formed := F.each x mem (judged x here)
+  have formed := F.each x mem (judged x (.inr within))
   have edges : ∀ y acts s,
       (y, acts) ∈ (SymCode.into (soloCode prm src f ms) x : Into (siteStateSetting src) SPt).edges →
       (siteStatesOf (soloCode prm src f ms) derive).lookup y = some s → EdgeFormed s acts →
-        Carries (siteActs est eacts) (siteActs s acts) := by
+        Carries B (siteActs s acts) := by
     intro y acts s edge state ok
-    rcases here with same | within
-    · rw [same, headed] at edge
-      cases List.mem_singleton.1 edge
-      obtain rfl := Option.some.inj (at_.symm.trans state)
-      exact start
-    · have from_ := member_body_edge headed clear (List.mem_append_left _ edge) within
-      have before := old y (closed x (.inl rfl) y (edge_dep edge)) s state from_
-      exact before.adds (siteActs_more laws ok before.wf) (edge_wf laws ok before.wf)
-  have outside : ∀ sig, (SymCode.into (soloCode prm src f ms) x : Into (siteStateSetting src) SPt) ≠ .entry sig := by
-    intro sig enters
-    rcases here with same | within
-    · rw [same, headed] at enters
-      cases enters
-    · exact member_entry_outside headed enters within
+    have from_ := member_body_edge headed clear (List.mem_append_left _ edge) within
+    have before := old y (closed x (.inl rfl) y (edge_dep edge)) s state from_
+    exact before.adds (siteActs_more laws ok before.wf) (edge_wf laws ok before.wf)
+  have outside : ∀ sig, (SymCode.into (soloCode prm src f ms) x : Into (siteStateSetting src) SPt) ≠ .entry sig :=
+    fun sig enters => member_entry_outside headed enters within
   unfold siteTransfer at made
   obtain ⟨t, ruled, rfl⟩ := Option.map_eq_some_iff.1 made
-  suffices raw : Carries (siteActs est eacts) t from
+  suffices raw : Carries B t from
     raw.adds (readMeasures_more laws raw.wf).quiet.adds (readMeasures_more laws raw.wf).wf
   clear made look closed old
   generalize (SymCode.into (soloCode prm src f ms) x : Into (siteStateSetting src) SPt) = i
@@ -434,6 +451,22 @@ theorem body_carries (laws : StateLaws (siteStateSetting src)) {derive : SiteSta
     intro u made
     obtain ⟨s, state, rfl⟩ := Option.map_eq_some_iff.1 made
     exact edges y.1 y.2 s edge state ((formed.1 y edge).2 s state)
+
+/-- **Each state of a loop's body has what the state entering the loop has**, and so has the
+state at the loop's header. -/
+theorem body_carries (laws : StateLaws (siteStateSetting src)) {derive : SiteState src → Obligation → Bool}
+    {D : SPt → Prop} (F : PointsFormed (soloCode prm src f ms) derive D) {q e : SPt}
+    {eacts : List (Act (siteStateSetting src))} {h : HeaderInfo}
+    (headed : SymCode.into (soloCode prm src f ms) q = .header e eacts h) (clear : Clear f.name ms q)
+    (judged : ∀ x, x = q ∨ BodyOf prm src f q x → D x)
+    {est : SiteState src} (at_ : (siteStatesOf (soloCode prm src f ms) derive).lookup e = some est) :
+    ∀ x st, (siteStatesOf (soloCode prm src f ms) derive).lookup x = some st → x = q ∨ BodyOf prm src f q x →
+      Carries (siteActs est eacts) st := by
+  refine body_from laws F headed clear judged fun st look => ?_
+  obtain ⟨wf, same, nexts, formed⟩ := header_at laws F headed (judged q (.inl rfl)) at_ look
+  have raw := (Carries.refl (wellFormed_iff.1 wf)).header laws derive formed
+  rw [same]
+  exact raw.adds (readMeasures_more laws raw.wf).quiet.adds (readMeasures_more laws raw.wf).wf
 
 #print axioms member_body_edge
 #print axioms body_carries

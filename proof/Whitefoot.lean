@@ -3241,6 +3241,8 @@ public import Whitefoot.SafetyProof.MemberBody
 public import Whitefoot.SafetyProof.MemberPoints
 public import Whitefoot.SafetyProof.MemberProducts
 public import Whitefoot.SafetyProof.MemberStays
+public import Whitefoot.SafetyProof.MemberKept
+public import Whitefoot.SafetyProof.MemberTurns
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.DescribeProof.Operations
 public import Whitefoot.DescribeProof.Formed.Inputs

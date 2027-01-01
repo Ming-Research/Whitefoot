@@ -377,20 +377,13 @@ theorem settle_shape {c : FnCode σ} {s : Nat} {hs : List (SPt × HeaderInfo)} (
       exact ⟨(own _ (Formed.mem_of_lookup _ _ _ found)).1, (each (H, info) hy).2⟩
     · exact each (H, info) hy
 
-end Function
-
-variable {R : Reader} {src : SourceProgram}
-
-/-- Both properties of a generated header, before its state is evaluated. -/
-theorem header_shape (reads : R.Reads src) {q p : SPt} {acts : List (Act (R.setting src))} {h : HeaderInfo}
-    (mem : (q, .header p acts h) ∈ (R.symbolic src).table) : HeaderShape h := by
-  rw [Formed.symbolic_table] at mem
-  obtain ⟨f, hf, mem⟩ := List.mem_flatMap.1 mem
-  obtain ⟨sig, entry, _⟩ := reads.entry f hf
+/-- Both properties of a header a function's settled code has. -/
+theorem settled_shape {sig : EntrySig σ} (entry : sp.entry f = some sig) {steps : Nat} {q p : SPt}
+    {acts : List (Act σ)} {h : HeaderInfo} (mem : (q, .header p acts h) ∈ (settledFn prm sp src steps f).table) :
+    HeaderShape h := by
   obtain ⟨settled, own, table⟩ : ∃ settled : List (SPt × HeaderInfo), (∀ x ∈ settled, HeaderShape x.2) ∧
-      (Formed.partOf R src f).table =
-        (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table := by
-    unfold Formed.partOf settledFn
+      (settledFn prm sp src steps f).table = (buildFn prm sp src f settled).table := by
+    unfold settledFn
     dsimp only
     split
     · exact ⟨[], fun _ h => (by cases h), rfl⟩
@@ -401,6 +394,18 @@ theorem header_shape (reads : R.Reads src) {q p : SPt} {acts : List (Act (R.sett
   rw [table] at mem
   obtain ⟨q', part, _, found, _, _, _, rfl⟩ := Formed.header_part entry mem
   exact (part_shape own found).2
+
+end Function
+
+variable {R : Reader} {src : SourceProgram}
+
+/-- Both properties of a generated header, before its state is evaluated. -/
+theorem header_shape (reads : R.Reads src) {q p : SPt} {acts : List (Act (R.setting src))} {h : HeaderInfo}
+    (mem : (q, .header p acts h) ∈ (R.symbolic src).table) : HeaderShape h := by
+  rw [Formed.symbolic_table] at mem
+  obtain ⟨f, hf, mem⟩ := List.mem_flatMap.1 mem
+  obtain ⟨sig, entry, _⟩ := reads.entry f hf
+  exact settled_shape entry mem
 
 /-- Each header of a source's symbolic code has a counter that takes its next
 value from its own root. -/

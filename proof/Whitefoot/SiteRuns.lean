@@ -232,7 +232,8 @@ private theorem joined_rule {j : String} {fork : SPt} {inputs : List (SPt × Lis
   rw [hf, hs]
   rfl
 
-private theorem next_state {q p : SPt} {acts : List (Act (siteStateSetting src))} {st : SiteState src}
+/-- The state an edge back to a header leaves is among those the header goes on from. -/
+theorem next_state {q p : SPt} {acts : List (Act (siteStateSetting src))} {st : SiteState src}
     (mem : (p, acts) ∈ SymCode.nextInputs c q) (at_ : siteAt c derive p = some st) :
     siteActs st acts ∈ nextStates c derive q := by
   refine List.mem_filterMap.mpr ⟨(p, acts), mem, ?_⟩
