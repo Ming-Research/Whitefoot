@@ -69,6 +69,98 @@ private theorem return_logs (ret : FrameReturns R src prior s under n later k rs
     (m := (a.emit under.id (activationEnd a k.act)).dropActivation k.act)
     (m' := y) pre kept wrote
 
+/-- The same strand, including the entire stack, remains installed
+at every machine from the pending row through the chosen source. -/
+def StillRunning (s : StrandId) (under : Strand SourcePt)
+    (first last : List (Machine SourcePt)) : Prop :=
+  first <:+ last ∧ ∀ v ys, first <:+ v :: ys → v :: ys <:+ last → v.strand? s = some under
+
+theorem first_strand_change
+    (ex : Execution (R.started src start received) env (m :: xs))
+    (sub : n :: later <:+ m :: xs) (running : n.strand? s = some under) :
+    StillRunning s under (n :: later) (m :: xs) ∨
+    ∃ v w ys source, w :: v :: ys <:+ m :: xs ∧ StillRunning s under (n :: later) (v :: ys) ∧
+      stepAt (R.started src start received) env v source = some w ∧ w.strand? s ≠ v.strand? s := by
+  induction xs generalizing m with
+  | nil =>
+    refine .inl ⟨sub, ?_⟩
+    intro v ys lo hi
+    have len := hi.length_le
+    simp only [List.length_cons, List.length_nil] at len
+    have eq := lo.eq_of_length_le (by simp only [List.length_cons]; omega)
+    cases eq
+    exact running
+  | cons u rest ih =>
+    rcases List.suffix_cons_iff.mp sub with eq | older
+    · cases eq
+      refine .inl ⟨List.suffix_refl _, ?_⟩
+      intro v ys lo hi
+      cases lo.eq_of_length_le hi.length_le
+      exact running
+    obtain ⟨⟨source, step⟩, prev⟩ := ex
+    rcases ih prev older with still | ⟨v, w, ys, turn, seen, waits, ran, changed⟩
+    · by_cases same : m.strand? s = u.strand? s
+      · refine .inl ⟨older.trans (List.suffix_cons _ _), ?_⟩
+        intro v ys lo hi
+        rcases List.suffix_cons_iff.mp hi with eq | earlier
+        · cases eq
+          exact same.trans (still.2 _ _ older (List.suffix_refl _))
+        exact still.2 _ _ lo earlier
+      exact .inr ⟨u, m, rest, source, List.suffix_refl _, still, step, same⟩
+    exact .inr ⟨v, w, ys, turn, seen.trans (List.suffix_cons _ _), waits, ran, changed⟩
+
+/-- Replaying the row at the first change suffices. The store
+after the replay may differ from the pending row's output. -/
+theorem replay_return_logs {v w : Machine SourcePt} {ys : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: xs))
+    (sub : w :: v :: ys <:+ m :: xs)
+    (still : StillRunning s under (n :: later) (v :: ys))
+    {source : StepSource} (step : stepAt (R.started src start received) env v source = some w)
+    (changed : w.strand? s ≠ v.strand? s)
+    (ret : FrameReturns R src prior s under n later k rs atEnd)
+    (stack : under.frames = k :: saved :: rest)
+    {t evs} (ran : execRow under.reach (Code.rowAt (R.code src) k.point k.act)
+      n.store [] = .ok t evs (.ret rs))
+    (agree : ∀ a ∈ RowEvent.accesses evs, FrameReads.Reads n.store v.store a.place) :
+    ∃ t', (v.afterRow s t' evs).trace.toList <+: m.trace.toList := by
+  obtain ⟨t', replay, _⟩ := FrameReads.rowAlike _ ran agree
+  have found := still.2 v ys still.1 (List.suffix_refl _)
+  obtain ⟨_, st, old, active⟩ := ret.ready
+  have eq := Option.some.inj (old.symm.trans ret.running)
+  subst st
+  have here : FrameReturns R src (v :: ys) s under v ys k rs (v.afterRow s t' evs) := by
+    refine ⟨List.suffix_refl _, ⟨running_of_stepAt step, _, found, active⟩, ?_, found, t', evs, replay, rfl⟩
+    intro u prev before lt
+    exact (Nat.not_le_of_lt lt (Nat.le_of_succ_le_succ before.length_le)).elim
+  have reach := newest_reached (execution_suffix _ v ys ex ((List.suffix_cons w _).trans sub))
+  exact ⟨t', (return_logs here stack reach step changed).trans
+    (ObjectPlaces.tracePrefix (newest_reached (execution_suffix _ w _ ex sub))
+      (ObjectsMade.reaches_between _ _ ex sub))⟩
+
+#print axioms first_strand_change
+#print axioms replay_return_logs
+
+theorem unchanged_return_empty (here : m.strand? s = some under)
+    (ready : Ready m s f ∨ Reader.WaitsAtGuard m s f)
+    (member : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true)
+    (stack : under.frames = k :: saved :: rest) {t evs}
+    (ran : execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] =
+      .ok t evs (.ret rs)) : evs = [] := by
+  have top : ∃ fs, under.frames = f :: fs := by
+    rcases ready with ⟨_, z, look, _, _, _, fs, frames⟩ | ⟨z, fs, _, _, _, _, look, _, _, frames⟩
+    all_goals
+      have equal := Option.some.inj (here.symm.trans look)
+      subst z
+      exact ⟨fs, frames⟩
+  obtain ⟨fs, frames⟩ := top
+  have eq := (List.cons.inj (stack.symm.trans frames)).1
+  subst k
+  obtain ⟨called, phase⟩ := Bool.and_eq_true_iff.mp member
+  obtain ⟨a, role⟩ := Option.isSome_iff_exists.mp called
+  have returns : f.point.returnsMember = true := by
+    simp only [SourcePt.returnsMember, called, phase, Bool.true_or, Bool.and_true]
+  exact (MemberStacks.return_row (c := R.code src) role returns ran).2.1
+
 /-- If a different strand took the last step and the same frame
 is still on top at the member return, its row has no events. -/
 theorem return_prefix_or_pending
@@ -91,21 +183,9 @@ theorem return_prefix_or_pending
     · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
       rcases List.suffix_cons_iff.mp path with eq | earlier
       · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-        have top : ∃ fs, under.frames = f :: fs := by
-          rcases ready with ⟨_, z, look, _, _, _, fs, frames⟩ | ⟨z, fs, _, _, _, _, look, _, _, frames⟩
-          all_goals
-            have equal := Option.some.inj (here.symm.trans look)
-            subst z
-            exact ⟨fs, frames⟩
-        obtain ⟨fs, frames⟩ := top
-        have eq := (List.cons.inj (stack.symm.trans frames)).1
-        subst k
-        obtain ⟨called, phase⟩ := Bool.and_eq_true_iff.mp member
-        obtain ⟨a, role⟩ := Option.isSome_iff_exists.mp called
-        have returns : f.point.returnsMember = true := by
-          simp only [SourcePt.returnsMember, called, phase, Bool.true_or, Bool.and_true]
         obtain ⟨t, evs, ran, rfl⟩ := ret.row
-        obtain ⟨_, rfl, _⟩ := MemberStacks.return_row (c := R.code src) role returns ran
+        have empty := unchanged_return_empty (R := R) (src := src) (n := n) here ready member stack ran
+        subst evs
         left
         rw [FormsProof.afterRow_events, List.map_nil, Machine.emit_nil]
         exact ObjectPlaces.tracePrefix reach (ObjectsMade.reaches_between _ _ ex sub)

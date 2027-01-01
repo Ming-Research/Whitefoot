@@ -149,13 +149,44 @@ theorem member_empty (accepts : R.Accepts src) (reads : R.Reads src)
 
 #print axioms member_empty
 
-/-- A pending row can be compared by access even when events from
-other strands intervene. Reads need no counterpart. -/
+/-- Only the kinds of the row events matter. Other strands may
+have run before the replay and other roots may have been rebound. -/
 def ReturnAccesses (n m : Event) (events : List RowEvent) : Prop :=
-  ∀ ev ∈ events, ∃ a, ev.toEvKind = .access a ∧
-    (a.kind = .read ∨ ∃ e ∈ stepEvents n m, e.kind = .access a)
+  ∀ ev ∈ events, ∃ e ∈ stepEvents n m, e.kind = ev.toEvKind
 
 open OtherSteps in
+private theorem valid_row_subset {r : Root} {new : List Kernel.Event}
+    (quiet : ∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b → q ≠ r)
+    {i ts base}
+    (kept : ∀ e ∈ new, Unbinding e → Spares r ts base e ∧ completesState r ts base e = false)
+    (more : List Kernel.Event) (t : History) (old : Kernel.refValid t r = true)
+    (last : lastBind t r = some (i, ts, base))
+    (logged : ∀ e ∈ more, ∃ x ∈ new, ∃ ev : RowEvent, e.kind = ev.toEvKind ∧ x.kind = ev.toEvKind) :
+    Kernel.refValid (t ++ more.toArray) r = true := by
+  induction more generalizing t with
+  | nil => simpa using old
+  | cons e more ih =>
+    obtain ⟨x, hx, ev, kind, same⟩ := logged e List.mem_cons_self
+    rw [ConsumeKeeps.append_cons_toArray]
+    have next : Kernel.refValid (t.push e) r = true ∧ lastBind (t.push e) r = some (i, ts, base) := by
+      cases ev with
+      | refBind q us b =>
+        have ne := quiet x hx q us b same
+        refine ⟨(valid_after_bind (q := q) (ts := us) (b := b) kind ne).trans old, ?_⟩
+        rw [Creation.last_push, kind]
+        simp [RowEvent.toEvKind, ne, last]
+      | access a v =>
+        change e.kind = .access a at kind
+        change x.kind = .access a at same
+        have un : Unbinding e := by intro q us b; rw [kind]; simp
+        have ux : Unbinding x := by intro q us b; rw [same]; simp
+        have eq : lastBind (t.push e) r = lastBind t r := last_unbinding un
+        refine ⟨Creation.valid_push last old e eq ?_ (by simp [completesState, kind]), eq.trans last⟩
+        intro event invalid
+        apply (kept x hx ux).1 event
+        simpa only [invEvOf, kind, same] using invalid
+    exact ih _ next.1 next.2 fun y hy => logged y (List.mem_cons_of_mem _ hy)
+
 theorem ReturnAccesses.valid {n : Event} {events : List RowEvent}
     (accesses : ReturnAccesses n m events) (record : n.record = true)
     {r : Root} {new : List Kernel.Event}
@@ -169,33 +200,13 @@ theorem ReturnAccesses.valid {n : Event} {events : List RowEvent}
   obtain ⟨old, kept⟩ := valid_since new n.trace quiet now
   obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid old
   obtain ⟨more, eq, logged⟩ := ExitSeparate.afterRow_new n y store events record
-  have kinds : ∀ e ∈ more, ∃ a, e.kind = .access a ∧
-      (a.kind = .read ∨ ∃ x ∈ new, x.kind = .access a) := by
-    intro e mem
-    obtain ⟨ev, he, kind⟩ := logged e mem
-    obtain ⟨a, ha, seen⟩ := accesses ev he
-    rw [StepCounts.stepEvents_append appended] at seen
-    exact ⟨a, kind.trans ha, seen⟩
   rw [eq]
-  have unboundMore : ∀ e ∈ more, Unbinding e := by
-    intro e mem q us b
-    obtain ⟨_, kind, _⟩ := kinds e mem
-    rw [kind]
-    simp
-  apply (valid_quiet more n.trace last unboundMore).mpr
-  · refine ⟨old, ?_⟩
-    intro e mem
-    obtain ⟨a, kind, seen⟩ := kinds e mem
-    refine ⟨?_, by simp [completesState, kind]⟩
-    intro ev invalid
-    rcases seen with read | ⟨x, hx, access⟩
-    · simp [invEvOf, kind, read] at invalid
-    have unbound : Unbinding x := by
-      intro q us b
-      rw [access]
-      simp
-    apply (kept i ts base last x hx unbound).1 ev
-    simpa only [invEvOf, kind, access] using invalid
+  apply valid_row_subset quiet (kept i ts base last) more n.trace old last
+  intro e mem
+  obtain ⟨ev, he, kind⟩ := logged e mem
+  obtain ⟨x, hx, same⟩ := accesses ev he
+  rw [StepCounts.stepEvents_append appended] at hx
+  exact ⟨x, hx, ev, kind, same⟩
 
 #print axioms ReturnAccesses.valid
 
@@ -214,7 +225,9 @@ structure MemberReturns (R : Reader) (src : SourceProgram) (m : Event) (xs : Pat
     u :: prior <:+ xs → ∀ n later, prior = n :: later → u.strand? s = n.strand? s →
     ∀ under k rs, FrameReturns R src prior s under n later k rs atEnd →
     ∀ t evs, execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] =
-      .ok t evs (.ret rs) → atEnd = n.afterRow s t evs → ReturnAccesses n m evs
+      .ok t evs (.ret rs) → atEnd = n.afterRow s t evs →
+    ∀ v w ys, w :: v :: ys <:+ m :: xs → StillRunning s under (n :: later) (v :: ys) →
+    w.strand? s ≠ v.strand? s → ∀ a ∈ RowEvent.accesses evs, FrameReads.Reads n.store v.store a.place
 
 private theorem trace_before {env : Env} {start : EntryStart} {received : start.Formed}
     (ex : Execution (R.started src start received) env (m :: xs))
@@ -222,6 +235,35 @@ private theorem trace_before {env : Env} {start : EntryStart} {received : start.
     n.trace.toList <+: m.trace.toList :=
   ObjectPlaces.tracePrefix (newest_reached (execution_suffix _ n ys ex sub))
     (ObjectsMade.reaches_between xs m ex sub)
+
+theorem pending_accesses {env : Env} {start : EntryStart} {received : start.Formed}
+    (ex : Execution (R.started src start received) env (m :: xs))
+    (ready : Ready m s f ∨ Reader.WaitsAtGuard m s f)
+    (member : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true)
+    {n atEnd : Event} {prior later : Path} (sub : n :: later <:+ m :: xs)
+    {under k rs saved rest} (ret : FrameReturns R src prior s under n later k rs atEnd)
+    (stack : under.frames = k :: saved :: rest) {t evs}
+    (ran : execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] = .ok t evs (.ret rs))
+    (agree : ∀ v w ys, w :: v :: ys <:+ m :: xs → StillRunning s under (n :: later) (v :: ys) →
+      w.strand? s ≠ v.strand? s → ∀ a ∈ RowEvent.accesses evs, FrameReads.Reads n.store v.store a.place) :
+    ReturnAccesses n m evs := by
+  rcases first_strand_change ex sub ret.running with still | ⟨v, w, ys, _, seen, waits, step, changed⟩
+  · have here := still.2 _ _ sub (List.suffix_refl _)
+    have empty := unchanged_return_empty (R := R) (src := src) (n := n) here ready member stack ran
+    subst evs
+    exact fun _ mem => by cases mem
+  obtain ⟨out, logs⟩ := replay_return_logs ex seen waits step changed ret stack ran
+    (agree v w ys seen waits changed)
+  have earlier := execution_suffix _ v ys ex ((List.suffix_cons w _).trans seen)
+  have record := (FrameReach.struct_reaches (newest_reached earlier)).inv.record
+  have pre := trace_before earlier waits.1
+  intro ev he
+  obtain ⟨e, mem, kind⟩ := HeldReferences.row_logged record logs he
+  obtain ⟨more, eq⟩ := (HeldReferences.afterRow_grows (s := s) (t := out) (evs := evs) record).trans logs
+  rw [StepCounts.stepEvents_append eq.symm] at mem
+  exact ⟨e, by rw [FrameStep.stepEvents_extend pre eq.symm]; exact List.mem_append_right _ mem, kind⟩
+
+#print axioms pending_accesses
 
 /-- A joined call resumes from the joining row. The last row of a
 callee comes after the call even when it returns immediately. A waiting
@@ -487,12 +529,13 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
       · exact (logged done).elim
       change prior = n :: later at last
       obtain ⟨t, evs, ran, finish⟩ := ret.row
-      have accesses := (returns member).finish u prior path made earlier g strand store events
+      have agree := (returns member).finish u prior path made earlier g strand store events
         (.call entry passed dests resume) params atEnd row
         (.body entry passed dests resume k rs body paramsAt) pre info into unseen
         entry passed dests resume rfl earlier_ n later last (equal.trans ret.running.symm)
         under k rs ret t evs ran finish
       have subN := ret.before.trans ((List.suffix_cons u prior).trans path)
+      have accesses := pending_accesses ex readyNow member subN ret stack ran agree
       have record := (FrameReach.struct_reaches (newest_reached
         (execution_suffix _ n later ex subN))).inv.record
       have traceN : R.Traced src s f.readAct (n :: later) pt arr inputsN := by
