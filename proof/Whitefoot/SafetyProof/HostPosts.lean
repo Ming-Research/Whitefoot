@@ -29,7 +29,8 @@ theorem ownedOperandAt {τ : RelSetting} {params : List (RootEntry τ)} {hs : Li
     | cons h tail =>
       obtain ⟨name, root, value, ty⟩ := a
       rw [List.map_cons,List.map_cons,List.cons.injEq] at modes
-      cases value <;> cases h <;> try contradiction
+      have mode := modes.1
+      cases value <;> cases h <;> try cases mode <;> done
       all_goals
         simp only [List.filterMap_cons, List.cons.injEq] at values
         cases i with
@@ -38,8 +39,7 @@ theorem ownedOperandAt {τ : RelSetting} {params : List (RootEntry τ)} {hs : Li
           cases actual
           exact congrArg Held.owned values.1
         | succ j =>
-          apply ih modes.2 _ slot actual
-          first | exact values | exact values.2
+          first | exact ih modes.2 values slot actual | exact ih modes.2 values.2 slot actual
 
 /-- A bound can be read even when an unrelated moved operand is missing.
 The root used to name the retained value may differ between the frames. -/
