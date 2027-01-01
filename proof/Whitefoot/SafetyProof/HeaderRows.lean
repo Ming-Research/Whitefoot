@@ -872,4 +872,80 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
 
 #print axioms savedHeaderTurn
 
+/-- Answer at the node supplied by the physical turn. The stack lookup,
+row shape and node lookup on the projected side all use the same cut. -/
+theorem savedHeaderAtCut {K : Type} {x : SourceTypes T}
+    {R : Realized (Started SiteCode) SourcePt T}
+    {S : SeqRun (InOrder.Program (Started SiteCode)) (InOrder.Point SourcePt) T}
+    {ms : Nat → Machine SourcePt} {turn : Nat}
+    {f : Frame SourcePt} {fs : List (Frame SourcePt)} {st : Strand SourcePt}
+    {out : Store} {after : List RowEvent} {dest : SourcePt}
+    (prefixRun : RunTo R.code R.env ms turn) (ordered : NoneTaken (ms turn))
+    (actual : Launch.Running R.code R.env (ms turn) st f fs out after (.goto dest))
+    {n j : Nat} {c : Ctx T} {a : AState T} {node : Node T}
+    (point : R.nodeOf f.point = some (n,j))
+    (lookup : nodeAt? S.tc S.prog S.pr n j = some (c,a,node))
+    {fns : Prog T K} {site : SourcePt → Option (String × Nat)} {fn : SourceFn} {pi : PosInfo}
+    (typed : SourceTyped x R.code.code S.tc S.pr S.prog R.nodeOf.node fns site)
+    (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧ R.code.code.hasMember w = true)
+    (body : R.code.code.base.source.fn? f.point.fn = some fn) (phase : f.point.phase = 2)
+    (loop : R.code.code.isLoop f.point.fn f.point.pos = true) (info : posInfo fn f.point.pos = some pi)
+    (r : ReadBodies.ReadBodies T) (generated : R.nodeOf.node = R.code.code.nodeOf r)
+    (ends : R.nodeOf.memberEnd = R.code.code.memberEndNode r)
+    (mapEq : S.nodeOf = InOrder.nodes R.nodeOf) (codeEq : S.code.code = R.code)
+    (moves : S.moving = InOrder.moving R) (idles : S.idle = InOrder.idle R)
+    (expand : ∀ (kw : KeyWidths) (ctx : Ctx T) (runs : String → Option Bool)
+      (state : AState T) (nd : Node T), ∃ widths,
+        expandBlocks (nodeTape sourceWidths ctx runs state nd) widths = some (nodeTape kw ctx runs state nd))
+    (named : programPlacesNamed S.tc S.pr S.prog = true)
+    (formed : referencesFormed S.prog x.runs (Code.entryStart (P := InOrder.Point SourcePt) S.code).args = true)
+    {qs : Nat → Machine (InOrder.Point SourcePt)} {limit cut : Nat} {sources : Nat → StepSource}
+    (first : qs 0 = Machine.start S.code) (upto : cut ≤ limit)
+    (edges : S.Goes = CapturePrefix.traceEdges qs sources limit) (sound : S.Sound)
+    (checks : S.Static) (constants : constantsHeld S.tc S.prog (Machine.start S.code).store = true)
+    (waiting : ∃ waits, WaitsFormed waits S.prog) (plain : literalsWithoutHandles S.prog = true)
+    (turns : ∀ i ≤ cut, ProjectedTurn S (qs i))
+    (captures : ∀ i < cut, S.Carries (qs i) (sources i) (qs (i + 1)))
+    (history : ∀ i < limit, i < cut → HeaderStore ms turn (qs i).store)
+    (physicalBounds : ∀ i ≤ turn, ∀ loc h, (ms i).store.get? loc = some h → h.counted)
+    {k : InOrder.Kept} {b : Machine (InOrder.Point SourcePt)} {steps : StrandId → Nat → Nat}
+    (retained : RetainedAt ms turn k)
+    (view : b.store = (ms turn).asSource.store) (carry : k.Carries b (qs cut))
+    (ended : b.ended = (ms turn).ended)
+    (stacks : b.strands = (ms turn).strands.map
+      (InOrder.strand InOrder.Point.own (boundaryStack R.nodeOf (ms turn)) steps))
+    (pair : ∀ w, f.point.caller = some (.member w) →
+      f.act ≠ w.base ∧ f.dests = [] ∧ f.children = [] ∧
+      ∃ g rest, InOrder.stack R.nodeOf (fs.map (boundaryFrame (ms turn))) = g :: rest ∧ g.act = w.base)
+    {ty : SourceTyping} (accepts : sourceRejections R.code.code.base.params R.code.code.base.source ty = [])
+    (sitesFormed : SitesFormed R.code.code)
+    (texts : ReaderTexts R.code.code.base.params R.code.code.base.source)
+    (once : ty.SettlesAsRows R.code.code.base.params R.code.code.base.source) :
+    RowAnswers S.tc st.reach (Code.rowAt R.code f.point f.act)
+      (nodeTape (keyWidths (R.val (ms turn) f)).key c (x.runs n) a node) (ms turn).store := by
+  have run : OrderedFrame R.code R.env (ms turn) st.id st f :=
+    ⟨⟨ReadyArrivalsProof.execution_reaches (PrefixInduction.actual prefixRun) _ _
+      (ReadyArrivalsProof.fromStart_last _ _), actual.live, actual.lookup, actual.empty,
+      actual.mode, fs, actual.frames⟩, ordered⟩
+  have atQ : S.At (qs cut) := by
+    refine ⟨sound, ?_⟩
+    rw [← first]
+    exact CapturePrefix.tracePath edges (Nat.zero_le _) upto
+  obtain ⟨z, g, next, leave, running, same, act, _, row⟩ :=
+    boundaryHeader r generated ends mapEq codeEq run.1 actual.frames atQ moves idles
+      stacks ended carry role body phase loop info pair
+  obtain ⟨n', j', c', a', node', index, found, answers⟩ :=
+    savedHeaderTurn (R.val (ms turn) f) running actual.row typed same role body phase loop info
+      row (List.Subset.refl _) expand named formed (ms := ms) (turn := turn) rfl first rfl upto edges
+      checks constants waiting plain turns captures history physicalBounds retained view carry
+      accepts sitesFormed texts once run act.symm
+  rw [point] at index
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj index)
+  rw [lookup] at found
+  obtain ⟨rfl, eq⟩ := Prod.mk.inj (Option.some.inj found)
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+  exact answers
+
+#print axioms savedHeaderAtCut
+
 end Kernel.MemberEntry
