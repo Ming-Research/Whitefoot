@@ -41,6 +41,7 @@ def StatementReader.Offsets (s : StatementReader) (use : CallUse) (j prior : Nat
     site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i,a) => a.borrowOffsets.map (i, ·)) ∧
     ∀ (i : Nat) formal label a, callee.params[i]? = some formal → c.args[i]? = some (label,a) →
       ∃ actual : ActualArg, ∃ groups : List ActualPlaces, inputs[i]? = some actual ∧
+        (∀ p, a = .borrow p → (formal.mode != .owned) = true) ∧
         groups.length = (writtenOffsets formal a).length ∧ actual.borrowOffsets = groups.flatMap (·.paths) ∧
         ∀ (k : Nat) p, (writtenOffsets formal a)[k]? = some p →
           ∃ g, groups[k]? = some g ∧ use.places.read p = some g ∧
@@ -53,9 +54,9 @@ theorem StatementReader.offsets {s : StatementReader} {j prior : Nat} {use : Cal
   obtain ⟨inputs, len, arity, flat, each⟩ := groups
   refine ⟨inputs, len, arity, flat, ?_⟩
   intro i formal label a hp ha
-  obtain ⟨actual, atArg, found⟩ := each i formal label a hp ha
+  obtain ⟨actual, atArg, mode, found⟩ := each i formal label a hp ha
   obtain ⟨gs, count, paths, atPos⟩ := PlaceScope.groups_positions found
-  refine ⟨actual, gs, atArg, count, paths, ?_⟩
+  refine ⟨actual, gs, atArg, mode, count, paths, ?_⟩
   intro k p pos
   obtain ⟨g, atGroup, read⟩ := atPos k p pos
   exact ⟨g, atGroup, read, expand used read⟩

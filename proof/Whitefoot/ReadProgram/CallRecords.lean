@@ -169,7 +169,7 @@ def StatementReader.WrittenGroups (s : StatementReader) (use : CallUse) (j prior
           ∃ g, groups[k]? = some g ∧ use.places.read p = some g ∧
             s.reader.points.flow.atOccurrence j prior = some use.state ∧ s.Expansion use p g.paths) ∧
         ((ReadRecords.readCall w (.node "call" ck)).2.unread = [] →
-          ∀ p, a = .borrow p → (formal.mode != .owned) = true →
+          ∀ p, a = .borrow p →
             ReadRecords.OffsetOrder w ((offsetsOf atom).flatMap fun t => atomReads t.size t)
               (writtenOffsets formal a)) ∧
         (functionNamesAt ck (some (callee.params.map (·.name))) = some [] → label = some formal.name)
@@ -187,9 +187,10 @@ theorem StatementReader.written_groups {s : StatementReader} {use : CallUse} {j 
   intro i label atom arg
   obtain ⟨formal, a, param, source, atArg, names⟩ :=
     written_operand (callee := callee) good read arity arg
-  obtain ⟨actual, groups, pos, size, paths, expand⟩ := each i formal _ a param atArg
+  obtain ⟨actual, groups, pos, ref, size, paths, expand⟩ := each i formal _ a param atArg
   refine ⟨formal, a, actual, groups, param, source, atArg, pos, size, paths, expand, ?_, names⟩
-  intro clean p borrowed mode
+  intro clean p borrowed
+  have mode := ref p borrowed
   subst a
   obtain ⟨v, _, atomRead, order⟩ := ReadRecords.call_offset_order good read clean arg
   have same : v = .borrow p := Option.some.inj (atomRead.symm.trans source)

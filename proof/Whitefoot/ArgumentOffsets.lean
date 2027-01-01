@@ -634,6 +634,17 @@ theorem argument_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
       cases made
       rfl
 
+private theorem borrow_mode {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
+    {formal : BoundaryParam Ty} {a : AtomW} {actual : ActualArg}
+    (made : argumentAt tc concrete sc.read sc.value formal a = some actual)
+    (p : PlaceW) (borrowed : a = .borrow p) : (formal.mode != .owned) = true := by
+  subst a
+  unfold argumentAt at made
+  split at made
+  · assumption
+  · obtain ⟨_, _, impossible⟩ := Option.bind_eq_some_iff.mp made
+    contradiction
+
 /-- Before any interference verdict, every argument of a successfully read call
 contributes the ordered groups of its own positions, under its own number. -/
 def CallGroups (sc : PlaceScope) (callee : Boundary Ty RelClause) (c : Modules.CallW)
@@ -643,6 +654,7 @@ def CallGroups (sc : PlaceScope) (callee : Boundary Ty RelClause) (c : Modules.C
       site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i, a) => a.borrowOffsets.map (i, ·)) ∧
       ∀ (i : Nat) formal label a, callee.params[i]? = some formal → c.args[i]? = some (label, a) →
         ∃ actual, inputs[i]? = some actual ∧
+          (∀ p, a = .borrow p → (formal.mode != .owned) = true) ∧
           sc.groups (writtenOffsets formal a) = some actual.borrowOffsets
 
 theorem callAt_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
@@ -667,7 +679,7 @@ theorem callAt_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
     rw [List.getElem?_eq_getElem (by rw [List.length_zip]; omega), List.getElem_zip, ep, ea])
   have inside : i < inputs.length := by simpa [len, count] using bound
   rw [List.getElem?_eq_getElem inside] at h
-  exact ⟨_, List.getElem?_eq_getElem inside, argument_groups h⟩
+  exact ⟨_, List.getElem?_eq_getElem inside, borrow_mode (sc := sc) h, argument_groups h⟩
 
 private theorem filtered_position {α β : Type} {f : α → Option β} {xs : List α}
     {n : Nat} {y : β} (hit : (xs.filterMap f)[n]? = some y) :
