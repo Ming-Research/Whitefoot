@@ -646,7 +646,7 @@ private def intervalRegion : RowRegion := { path := [], selection := .interval "
 
 private def intervalBoundary : Boundary T Unit :=
   ⟨[⟨"r", .ref, "Slots<u64>"⟩, ⟨"lo", .owned, "u64"⟩, ⟨"hi", .owned, "u64"⟩],
-    [], [intervalWrite], false, [], [], false⟩
+    [], [intervalWrite], false, [], [], false, false⟩
 
 private def intervalBody : BodyView T :=
   { nodes := [.other], statements := [0], entry := 0, normalExit := 2, returnSink := 1,
