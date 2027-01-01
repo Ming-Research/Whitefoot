@@ -314,7 +314,8 @@ theorem ordinaryInput {m n : Machine SourcePt} {st : Strand SourcePt}
 
 #print axioms ordinaryInput
 
-private theorem launch {st : Strand SourcePt} {fs : List (Frame SourcePt)}
+/-- A launch begins the activation of each of its entries. -/
+theorem launch {st : Strand SourcePt} {fs : List (Frame SourcePt)}
     {store evs entries cells next}
     (reach : Reaches c env (Machine.start c) (ms j))
     (ready : Launch.Running c env (ms j) st g fs store evs (.overlap entries cells next))

@@ -1423,6 +1423,8 @@ public import Whitefoot.CallProof.HandBackHomes
 public import Whitefoot.CallProof.HandBackCaptures
 public import Whitefoot.CallProof.InputOperands
 public import Whitefoot.CallProof.InputReach
+public import Whitefoot.CallProof.InputSlots
+public import Whitefoot.CallProof.InputLinks
 public import Whitefoot.CallProof.StepValues
 public import Whitefoot.CallProof.CopyValues
 public import Whitefoot.CallProof.StateReach
