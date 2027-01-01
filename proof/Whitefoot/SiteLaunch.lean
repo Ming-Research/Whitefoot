@@ -465,6 +465,42 @@ private theorem beforeRedirect {fn : String} {first here : SPos} {pre post : Lis
       _ List.mem_cons_self rfl
   · exact ne (congrArg SPt.pos (List.mem_singleton.mp same)).symm
 
+private theorem checkedAgreement {src : Source} (c : SrcCode (siteStateSetting src)) (fn : String)
+    (first x y : SPos) {pre post : List SPt} (ordered : SymCode.Ordered c)
+    (cut : c.order = pre ++ { fn, pos := first } :: post)
+    (entrances : ∀ z ∈ [x, y], SoloTable.Entrance fn c.order (.statement first z))
+    (outside : ∀ q ∈ pre ++ [{ fn, pos := first }], ∀ e acts h, SymCode.into c q = .header e acts h →
+      ∀ z ∈ [x, y], (SoloMember.statement first z).holds fn q = false) :
+    let a := enterAlone src fn c (.statement first x)
+    let b := enterAlone src fn c (.statement first y)
+    let p : SPt := { fn, pos := first }
+    (∀ q ∈ pre ++ [p], ∀ prev acts inv site, SymCode.into c q = .invariant prev acts inv site →
+      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = true →
+      ∀ st, SiteSteps.siteAt a (siteDerivationFor src a) prev = some st →
+        (owedAtInvariant inv).all (siteDerivationFor src a (siteActs st acts)) = true ∧
+        (owedAtInvariant inv).all (siteDerivationFor src b (siteActs st acts)) = true) →
+    SiteSteps.siteAt a (siteDerivationFor src a) p = SiteSteps.siteAt b (siteDerivationFor src b) p := by
+  intro a b p checked
+  have edge (z : SPos) (member : z ∈ [x, y]) (q : SPt) (mem : q ∈ pre ++ [p]) :
+      SymCode.into (enterAlone src fn c (.statement first z)) q = SymCode.into c q :=
+    (SiteWithdrawal.statement_before src fn c first z q
+      (beforeRedirect ordered.1 cut (entrances z member) mem)
+      (fun e acts h eq => outside q mem e acts h eq z member)).2
+  have mx : x ∈ [x, y] := List.mem_cons_self
+  have my : y ∈ [x, y] := List.mem_cons_of_mem _ List.mem_cons_self
+  obtain ⟨ax, oa⟩ := SoloTable.enter_ordered ordered (entrances x mx)
+  obtain ⟨by_, ob⟩ := SoloTable.enter_ordered ordered (entrances y my)
+  refine checkedEntry oa ob (ax.trans cut) ?_ ?_
+  · intro q mem
+    refine ⟨?_, (edge x mx q mem).trans (edge y my q mem).symm⟩
+    rw [by_, cut]
+    rcases List.mem_append.mp mem with left | right
+    · exact List.mem_append_left _ left
+    · rw [List.mem_singleton.mp right]
+      exact List.mem_append_right _ List.mem_cons_self
+  · intro q mem prev acts inv site eq
+    exact checked q mem prev acts inv site ((edge x mx q mem).symm.trans eq)
+
 theorem statementAgreement {src : Source} (c : SrcCode (siteStateSetting src)) (fn : String)
     (first x y : SPos) {pre post : List SPt} (ordered : SymCode.Ordered c)
     (cut : c.order = pre ++ { fn, pos := first } :: post)
@@ -477,22 +513,9 @@ theorem statementAgreement {src : Source} (c : SrcCode (siteStateSetting src)) (
     let b := enterAlone src fn c (.statement first y)
     let p : SPt := { fn, pos := first }
     SiteSteps.siteAt a (siteDerivationFor src a) p = SiteSteps.siteAt b (siteDerivationFor src b) p := by
-  let p : SPt := { fn, pos := first }
-  have same (z : SPos) (member : z ∈ [x, y]) :
-      let d := enterAlone src fn c (.statement first z)
-      SiteSteps.siteAt c (siteDerivationFor src c) p = SiteSteps.siteAt d (siteDerivationFor src d) p := by
-    obtain ⟨order, formed⟩ := SoloTable.enter_ordered ordered (entrances z member)
-    refine sharedEntry ordered formed cut ?_ plain
-    intro q mem
-    refine ⟨?_, (SiteWithdrawal.statement_before src fn c first z q
-      (beforeRedirect ordered.1 cut (entrances z member) mem)
-      (fun e acts h eq => outside q mem e acts h eq z member)).2.symm⟩
-    rw [order, cut]
-    rcases List.mem_append.mp mem with left | right
-    · exact List.mem_append_left _ left
-    · rw [List.mem_singleton.mp right]
-      exact List.mem_append_right _ List.mem_cons_self
-  exact (same x List.mem_cons_self).symm.trans (same y (List.mem_cons_of_mem _ List.mem_cons_self))
+  apply checkedAgreement c fn first x y ordered cut entrances outside
+  intro q mem prev acts inv site eq scaled
+  exact (Bool.false_ne_true ((plain q mem prev acts inv site eq).symm.trans scaled)).elim
 
 #print axioms statementAgreement
 
@@ -520,6 +543,51 @@ private theorem orderedRow {src : Source} {c : SrcCode (siteStateSetting src)}
     rw [cut] at once
     exact ((List.nodup_append.mp once).2.2 _ before _ List.mem_cons_self rfl).elim
 
+theorem checkedSibling {src : Source} (rules : SiteRules src) (prm : RowParams) (f : SourceFn)
+    (outer : List SoloMember) (first here : SPos) {pre post : List SPt}
+    {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
+    {a : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation} :
+    let c := soloCode prm src f outer
+    let p : SPt := { fn := f.name, pos := first }
+    let base := soloCode prm src f (outer ++ [.statement first first])
+    let d := soloCode prm src f (outer ++ [.statement first here])
+    SymCode.Ordered c → c.order = pre ++ p :: post →
+    SoloTable.Entrance f.name c.order (.statement first here) →
+    (∀ q ∈ pre ++ [p], ∀ e acts h, SymCode.into c q = .header e acts h →
+      ∀ z ∈ [first, here], (SoloMember.statement first z).holds f.name q = false) →
+    (∀ q ∈ pre ++ [p], ∀ prev acts inv site, SymCode.into c q = .invariant prev acts inv site →
+      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = true →
+      ∀ st, SiteSteps.siteAt base (siteDerivationFor src base) prev = some st →
+        (owedAtInvariant inv).all (siteDerivationFor src base (siteActs st acts)) = true ∧
+        (owedAtInvariant inv).all (siteDerivationFor src d (siteActs st acts)) = true) →
+    SiteSteps.siteAt base (siteDerivationFor src base) p = some s → SitePoint row alive s a prior v →
+    ∃ start, SiteSteps.siteAt d (siteDerivationFor src d) { fn := f.name, pos := here } = some start ∧
+      CoversUnder (siteStateSetting src) start a v ∧ StoresFold a ∧ SitePoint row alive start a prior v := by
+  intro c p base d ordered cut entrance outside checked look point
+  have entrances : ∀ z ∈ [first, here], SoloTable.Entrance f.name c.order (.statement first z) := by
+    intro z mem
+    rcases List.mem_cons.mp mem with eq | last
+    · subst z
+      exact fun ne => (ne rfl).elim
+    · rw [List.mem_singleton.mp last]
+      exact entrance
+  have same : SiteSteps.siteAt base (siteDerivationFor src base) p =
+      SiteSteps.siteAt d (siteDerivationFor src d) p := by
+    unfold base d at checked ⊢
+    simp only [soloCode, List.foldl_append, List.foldl_cons, List.foldl_nil] at checked ⊢
+    exact checkedAgreement c f.name first first here ordered cut entrances outside checked
+  have formed : SymCode.Ordered d := by
+    unfold d
+    simp only [soloCode, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    exact (SoloTable.enter_ordered ordered entrance).2
+  have usePoint := SiteSteps.statement_point rules prm f outer first here {} point
+  have noDrop : withheldCode prm src f (outer ++ [.statement first here]) {} = d := by
+    simp [withheldCode, SrcCode.withholding, d]
+  rw [noDrop] at usePoint
+  apply usePoint formed (same.symm.trans look)
+  intro ne
+  exact ⟨(entrance ne).1, orderedRow ordered (entrance ne).1⟩
+
 theorem siblingPoint {src : Source} (rules : SiteRules src) (prm : RowParams) (f : SourceFn)
     (outer : List SoloMember) (first here : SPos) {pre post : List SPt}
     {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
@@ -538,30 +606,11 @@ theorem siblingPoint {src : Source} (rules : SiteRules src) (prm : RowParams) (f
     ∃ start, SiteSteps.siteAt d (siteDerivationFor src d) { fn := f.name, pos := here } = some start ∧
       CoversUnder (siteStateSetting src) start a v ∧ StoresFold a ∧ SitePoint row alive start a prior v := by
   intro c p base d ordered cut entrance outside plain look point
-  have entrances : ∀ z ∈ [first, here], SoloTable.Entrance f.name c.order (.statement first z) := by
-    intro z mem
-    rcases List.mem_cons.mp mem with eq | last
-    · subst z
-      exact fun ne => (ne rfl).elim
-    · rw [List.mem_singleton.mp last]
-      exact entrance
-  have same : SiteSteps.siteAt base (siteDerivationFor src base) p =
-      SiteSteps.siteAt d (siteDerivationFor src d) p := by
-    unfold base d
-    simp only [soloCode, List.foldl_append, List.foldl_cons, List.foldl_nil]
-    exact statementAgreement c f.name first first here ordered cut entrances outside plain
-  have formed : SymCode.Ordered d := by
-    unfold d
-    simp only [soloCode, List.foldl_append, List.foldl_cons, List.foldl_nil]
-    exact (SoloTable.enter_ordered ordered entrance).2
-  have usePoint := SiteSteps.statement_point rules prm f outer first here {} point
-  have noDrop : withheldCode prm src f (outer ++ [.statement first here]) {} = d := by
-    simp [withheldCode, SrcCode.withholding, d]
-  rw [noDrop] at usePoint
-  apply usePoint formed (same.symm.trans look)
-  intro ne
-  exact ⟨(entrance ne).1, orderedRow ordered (entrance ne).1⟩
+  refine checkedSibling rules prm f outer first here ordered cut entrance outside ?_ look point
+  intro q mem prev acts inv site eq scaled
+  exact (Bool.false_ne_true ((plain q mem prev acts inv site eq).symm.trans scaled)).elim
 
+#print axioms checkedSibling
 #print axioms siblingPoint
 
 end Kernel.MemberEntry
