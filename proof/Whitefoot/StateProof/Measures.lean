@@ -335,7 +335,7 @@ theorem measureRead_more (hl : StateLaws σ) {st : State σ} (w : WF st) {y m : 
       exact measureNode_content rd.wf hmade ht' (contentValue_some hu) hb hrange
   rcases h with type | ⟨rel, mem, stated, source⟩
   · exact typeFact_true hl rd.wf.wellFormed a hmade rfl (by rw [hck]; rfl) type
-  exact relFact_true stated (by rw [source]; decide)
+  exact relFact_true stated (by rw [source]; decide) (by rw [source]; decide)
     (hl.measures _ m _ (.name k) _ c z (evalVal_node rd.wf.wellFormed hnT hk hcT a.entry a.store a.history) hz
       (evalVal_node rd.wf.wellFormed hmade rfl hck a.entry a.store a.history) htc
       (evalVal_node_measure rd.wf.wellFormed hnT hk hcT a.entry a.store a.history) rel mem)
