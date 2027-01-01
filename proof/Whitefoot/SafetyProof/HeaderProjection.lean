@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.SafetyProof.HeaderCopies
+public import Whitefoot.DescribeProof.SiteReturn
 public import Whitefoot.OwnProofs.KeptSteps
 public import Whitefoot.OwnProofs.NamedBindings
 public import Whitefoot.OwnProofs.Overlap
@@ -101,6 +102,68 @@ theorem projectedCounts {P : Type} {b q : Machine P}
       exact renamedRootCount (m := m) counts hit
 
 
+/-- Removing an activation introduces no new range. This also applies
+to stores between projected turns. -/
+theorem dropCounts {s : Store} (counts : DescribeProof.StoreCounts s) (act : ActId) :
+    DescribeProof.StoreCounts (s.dropActivation act) := by
+  apply DescribeProof.StoreCounts.of_roots
+  intro root h get
+  exact counts ⟨root, []⟩ h (Store.root?_of_dropActivation get)
+
+/-- Each write copies the value of the immediately preceding read.
+The next name is checked in the store left by that write. -/
+theorem handBackCounts {r : StrandReach} {own : ActId} {owner : String → ActId}
+    {names : List String} {s t : Store} {before after : List RowEvent} {ctl : Control SourcePt}
+    (counts : DescribeProof.StoreCounts s)
+    (ran : execRow r (Row.handBackEach own owner names) s before = .ok t after ctl) :
+    ctl = .ret [] ∧ DescribeProof.StoreCounts t := by
+  induction names generalizing s before with
+  | nil =>
+    rw [Row.handBackEach, execRow] at ran
+    cases ran
+    exact ⟨rfl, counts⟩
+  | cons name names ih =>
+    rw [Row.handBackEach, execRow] at ran
+    split at ran
+    · rename_i v _ get
+      have bound := counts _ v get
+      split at ran
+      · exact ih counts ran
+      · rw [execRow] at ran
+        split at ran
+        · rename_i next _ put
+          refine ih (DescribeProof.StoreCounts.put counts put ?_) ran
+          intro h eq
+          rw [← Option.some.inj eq]
+          exact bound
+        · cases ran
+    · cases ran
+
+/-- A member returning to a caller passes the range bound through all
+handback writes and the actual removal of the member activation. -/
+theorem memberReturnCounts {code : Started SiteCode} {env : Env}
+    {m u : Machine SourcePt} {st : Strand SourcePt} {f g : Frame SourcePt}
+    {fs : List (Frame SourcePt)} {t : Store} {events : List RowEvent}
+    {ctl : Control SourcePt} {w : MemberAt}
+    (running : Launch.Running code env m st f (g :: fs) t events ctl)
+    (step : stepBy code env m st.id = some u)
+    (role : f.point.caller = some (.member w)) (placed : code.code.hasMember w = true)
+    (phase : f.point.phase = memberReturnPhase)
+    (counts : DescribeProof.StoreCounts m.store) : DescribeProof.StoreCounts u.store := by
+  have row := running.row
+  change execRow st.reach (Code.rowAt code.code f.point f.act) m.store [] = _ at row
+  rw [DescribeProof.Loop.returnRow role placed phase] at row
+  obtain ⟨rfl, written⟩ := handBackCounts counts row
+  obtain ⟨next, eff, raw, rfl⟩ := ReplaySteps.rowNextOf step running.lookup running.empty
+    running.mode running.frames running.row
+  change DescribeProof.StoreCounts next.store
+  rw [DescribeProof.MemberStacks.ret_next raw, ReplayEffects.setStrand_store,
+    Machine.dropActivation_store, Machine.emit_store, ReplaySteps.stamped_store]
+  exact dropCounts written f.act
+
+#print axioms handBackCounts
+#print axioms memberReturnCounts
+
 section Prefix
 
 variable {ms : Nat → Machine SourcePt} {n : Nat}
@@ -161,30 +224,17 @@ theorem HeaderStore.extend {s : Store} {j : Nat} (history : HeaderStore ms n s) 
 theorem HeaderStore.counts {s : Store} (history : HeaderStore ms n s)
     (physical : ∀ i ≤ n, ∀ p h, (ms i).store.get? p = some h → h.counted) :
     ∀ p h, s.get? p = some h → h.counted := by
-  suffices roots : ∀ r h, s.root? r = some h → h.counted by
-    rintro ⟨r, path⟩ h hit
-    cases path with
-    | nil => exact roots r h hit
-    | cons =>
-      obtain ⟨_, rfl⟩ := ov_get_deep (by simp) hit
-      trivial
+  change DescribeProof.StoreCounts s
   induction history with
   | boundary before view carry kept =>
-    intro r h hit
     exact projectedCounts view carry (physical _ (Nat.le_of_lt before))
-      (kept.counts fun i le => physical i (Nat.le_trans le (Nat.le_of_lt before))) ⟨r, []⟩ h hit
-  | drop act _ ih =>
-    intro r h hit
-    exact ih r h (Store.root?_of_dropActivation hit)
+      (kept.counts fun i le => physical i (Nat.le_trans le (Nat.le_of_lt before)))
+  | drop act _ ih => exact dropCounts ih act
   | binder root v _ ih =>
-    intro r h hit
-    by_cases same : r = root
-    · subst r
-      rw [Store.root?_setRoot_self] at hit
-      cases hit
-      trivial
-    · rw [Store.root?_setRoot_other _ _ same] at hit
-      exact ih r h hit
+    apply DescribeProof.StoreCounts.setRoot ih
+    intro h hit
+    cases hit
+    trivial
 
 #print axioms RetainedAt.finish
 #print axioms HeaderStore.counts
