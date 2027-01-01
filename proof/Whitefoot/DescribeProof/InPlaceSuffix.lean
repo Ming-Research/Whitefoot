@@ -458,6 +458,18 @@ theorem second_arguments {names : List String} {k : Nat} {target : Option Arriva
   exact second_arguments_before_leaves (extra := []) mem lift call at_
     (by rw [List.map_nil, List.append_nil]) within_
 
+private abbrev BindingCut (R : Reader) (src : SourceProgram) (made : Machine SourcePt)
+    (earlier : List (Machine SourcePt)) (s : StrandId) (g : Frame SourcePt)
+    (S : State (R.setting src)) (vs : SValuation → Prop) (b : ArrivalAt (R.setting src))
+    (reach : StrandReach) (ed : SymEdge (R.setting src)) (c : SymCall (R.setting src))
+    (first : List (Act (R.setting src))) (ends : List String)
+    (t : Store) (ev : List RowEvent) (control : Control SourcePt) : Prop :=
+  ∃ (gone : List String) (d : SymEdge (R.setting src)), ∃ last out,
+    ed.call = some { c with after := c.after ++ gone.map Act.leave } ∧
+    d.dst = ed.dst ∧ d.dst.caller = none ∧
+    GoingCut R src made earlier s g S vs (some b) reach d t ev control
+      first [] [] (ends ++ gone) [] last out
+
 /-- The operation resumes with a write, then ends the supplied operand
 bindings before the lexical roots. Only lexical roots request releases. -/
 private theorem binding_cut {S : State (R.setting src)} {vs out : SValuation → Prop}
@@ -472,12 +484,7 @@ private theorem binding_cut {S : State (R.setting src)} {vs out : SValuation →
     (along : AlongFrom R src made earlier s g S vs (some b) first last out)
     (valid : ValidAs made s g.readAct es (S.applyAll first) last)
     (places : last.place = (R.reading src made earlier s g).place) :
-    Does strand.reach (fun t ev control =>
-      ∃ (gone : List String) (d : SymEdge (R.setting src)) last out,
-        ed.call = some { c with after := c.after ++ gone.map Act.leave } ∧
-        d.dst = ed.dst ∧ d.dst.caller = none ∧
-        GoingCut R src made earlier s g S vs (some b) strand.reach d t ev control
-          first [] [] (ends ++ gone) [] last out)
+    Does strand.reach (BindingCut R src made earlier s g S vs b strand.reach ed c first ends)
       True (edge (fun q _ => q) (R.params src) posInfo fn g.readAct g.point.pos 0 []
         (followingWith fn.body dest) [] ends) last.store es := by
   unfold mkEdge at mem
@@ -575,33 +582,22 @@ theorem second_binding_receives {x ver : String} {dest : SPos} {expr : Tree} {fu
   have closed : Opening.Closed c.after := by
     rw [acts]
     exact Opening.closed_cons (Opening.opening_binder (σ := R.setting src) x x dest actual.info.result ver) Opening.closed_nil
-  have post : ∃ (gone : List String) (d : SymEdge (R.setting src)) last out,
-      ed.call = some { c with after := c.after ++ gone.map Act.leave } ∧
-      d.dst = ed.dst ∧ d.dst.caller = none ∧
-      GoingCut R src made earlier s g S vs (some b) strand.reach d store events ctl
-        c.after [] [] (ends ++ gone) [] last out := by
+  have post : BindingCut R src made earlier s g S vs b strand.reach ed c c.after ends store events ctl := by
     obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_ read item shape called
     have ran := row.row
     rw [exec] at ran
     unfold vs at origin ⊢
     rw [← held] at origin ran stood ⊢
     let first : List (Act (R.setting src)) := [.declare x (binderName x dest) actual.info.result ver]
-    let post := fun t ev ctl =>
-      ∃ (gone : List String) (d : SymEdge (R.setting src)) last out,
-        ed.call = some { c with after := c.after ++ gone.map Act.leave } ∧
-        d.dst = ed.dst ∧ d.dst.caller = none ∧
-        GoingCut R src made earlier s g S (FromCall (initial.applyAll e.acts) actual.info a b result.held args)
-          (some b) strand.reach d t ev ctl first [] [] (ends ++ gone) [] last out
-    have finished : post store events ctl := by
-      rw [acts] at atWrite
-      refine (after_binding (Post := post) (result := result) (x := x) (pos := dest) (ver := ver) (tail := taken)
-        h.accepts h.reads h.laws writes here.ready here.at_ here.reach_plain atWrite origin rfl typed stood ?_).1 _ _ _ ran
-      intro d out es more valid placed
-      exact binding_cut here.named mem
-        (fun pt gone _ member => h.reads.places.releases.leaving pt g.readAct gone member)
-        bound (params_own h.reads here.mem) (Formed.within_one rfl) more valid (placed.trans at_.place)
-    obtain ⟨gone, d, last, out, shape', dst, caller, going⟩ := finished
-    exact ⟨gone, d, last, out, shape', dst, caller, by rw [acts]; exact going⟩
+    let post := BindingCut R src made earlier s g S
+      (FromCall (initial.applyAll e.acts) actual.info a b result.held args) b strand.reach ed c first ends
+    rw [acts] at atWrite ⊢
+    refine (after_binding (Post := post) (result := result) (x := x) (pos := dest) (ver := ver) (tail := taken)
+      h.accepts h.reads h.laws writes here.ready here.at_ here.reach_plain atWrite origin rfl typed stood ?_).1 _ _ _ ran
+    intro d out es more valid placed
+    exact binding_cut here.named mem
+      (fun pt gone _ member => h.reads.places.releases.leaving pt g.readAct gone member)
+      bound (params_own h.reads here.mem) (Formed.within_one rfl) more valid (placed.trans at_.place)
   obtain ⟨gone, d, last, out, shape', dst, caller, going⟩ := post
   let saved := move.held.map fun z => binderName z.1 g.point.pos
   have srcEq : e.src = g.point := by simp only [lift, leaving, shape']

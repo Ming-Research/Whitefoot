@@ -3,6 +3,8 @@ module
 public import Whitefoot.DescribeProof.Forms.ListTypes
 public import Whitefoot.DescribeProof.Forms.Returning.Resuming
 public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.DescribeProof.RootTypes.BindingKeys
+public import Whitefoot.DescribeProof.RootTypes.Slots
 
 /-!
 # Incoming edges of a staged return (#2124)
@@ -217,6 +219,79 @@ theorem retained_completed (live : edge ∈ Formed.liveEdges prm sp src fn)
     refine ⟨?_, found⟩
     unfold afterListed
     split <;> omega
+
+section SavedTypes
+
+open DescribeProof.RootTypes
+
+/-- The typing evidence of one saved operand follows its source item,
+even when a different rewrite is active. This describes a binding and
+does not assert that the machine still owns the value. -/
+structure RetainedOperand (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
+    (fn : SourceFn) (pos : SPos) (xs : List Tree) (phase j k : Nat) (m : PartMove)
+    (x : String × Tree) (root : String) (ty : σ.Ty) : Prop where
+  retained : Retained (scopeAt fn pos) xs phase j m
+  numbered : Numbered m.held
+  operand : m.held[k]? = some x
+  binding : root = binderName (listedKey j x.1) pos
+  typed : (pos, atomExpr (heldAtom x.2)) ∈ typedExprs fn → operandTy sp fn pos (heldAtom x.2) = some ty
+  parts : MovesParts σ prm src fn pos m
+
+variable {j k : Nat} {m : PartMove} {x : String × Tree} {root : String} {ty : σ.Ty}
+
+/-- Specialize the saving row's type invariant to the operand selected by
+the local rewrite. The saving action and subsequent lookup agree on its key. -/
+theorem retained_operand_save {bound : List (String × Owned)} {pt : SourcePt}
+    (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
+    (stands : stmtAt fn.body pt.pos = some s0)
+    (stage : listStage? prm src fn.name s0.stmt pt.phase = some (es, i, false))
+    (start : pt.phase = 0 ∧ i = 0 ∨ pt.phase = 20 + 2 * i)
+    (item : es[i]? = some e) (saved : (listedItem (scopeAt fn pt.pos) i e).move? = some m)
+    (operand : m.held[k]? = some x)
+    (want : Want prm sp src fn pt.pos pt.phase (binderName (listedKey i x.1) pt.pos) ty) :
+    let it := listedItem (scopeAt fn pt.pos) i e
+    (it.saving m).held[k]? = some (listedKey i x.1, x.2) ∧
+    (it.names pt.pos m).lookup x.1 = some (binderName (listedKey i x.1) pt.pos) ∧
+    RetainedOperand prm sp src fn pt.pos es it.resume i k m x (binderName (listedKey i x.1) pt.pos) ty := by
+  have active : m ∈ heldMoves prm src fn pt.pos pt.phase := by
+    rw [stage_held stands stage]
+    exact Option.mem_toList.2 (Option.bind_eq_some_iff.2 ⟨e, item, saved⟩)
+  have number := held_numbered reads hf active
+  have hx := List.mem_of_getElem? operand
+  obtain ⟨other, slot, y, hy, key, typed, parts⟩ := want.slot (saved_slot number hx (some i) pt.pos)
+  have sameMove := held_one active (slots_held slot)
+  subst other
+  rw [save_index stands stage, Option.map_some] at key
+  have localEq : x.1 = y.1 := binder_name (binder_name key)
+  have sameOperand := number.one hx hy localEq
+  subst y
+  have pair := listed_binding_lookup (listedItem (scopeAt fn pt.pos) i e) pt.pos m number operand
+  exact ⟨pair.1, pair.2, ⟨(retained_save (j := i) (m := m) start item saved).2 (.inr ⟨rfl, rfl⟩),
+    number, operand, rfl, typed, parts⟩⟩
+
+/-- A later save adds its own bindings without replacing earlier evidence. -/
+theorem RetainedOperand.save {pos : SPos} {phase : Nat} {move : PartMove}
+    (old : RetainedOperand prm sp src fn pos es phase j k m x root ty)
+    (start : phase = 0 ∧ i = 0 ∨ phase = 20 + 2 * i)
+    (item : es[i]? = some e) (saved : (listedItem (scopeAt fn pos) i e).move? = some move) :
+    RetainedOperand prm sp src fn pos es (listedItem (scopeAt fn pos) i e).resume j k m x root ty :=
+  { old with retained := (retained_save start item saved).2 (.inl old.retained) }
+
+/-- The actual result edge, including the return from a call, preserves
+the same operand number, original atom, binding and type. -/
+theorem RetainedOperand.completed
+    (old : RetainedOperand prm sp src fn edge.src.pos es edge.src.phase j k m x root ty)
+    (live : edge ∈ Formed.liveEdges prm sp src fn)
+    (stands : stmtAt fn.body edge.dst.pos = some s0) (ret : s0.stmt.prod = "return_stmt")
+    (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
+    (item : es[i]? = some e) (phase : edge.dst.phase = afterListed es.length i) :
+    RetainedOperand prm sp src fn edge.dst.pos es edge.dst.phase j k m x root ty := by
+  have kept := (retained_completed live stands ret exprs item phase j m).2 old.retained
+  have pos := (producing_phase live stands ret exprs item phase).1
+  rw [pos] at old
+  exact { old with retained := kept }
+
+end SavedTypes
 
 open DescribeProof.RootTypes in
 private theorem declared_item {bound : List (String × Owned)} (reads : StateReading src prm sp bound) (laws : StateLaws σ)
