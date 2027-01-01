@@ -2,7 +2,9 @@ import Fixtures.ArrivalMoments
 import Fixtures.BodyReturns
 import Fixtures.SelectedRuns
 import Fixtures.SuppliedCallStates
+import Fixtures.States
 import Whitefoot.StateTypesProof
+import Whitefoot.WriteBackStatements
 
 /-!
 # Where an update writes its call's result
@@ -14,18 +16,15 @@ type there (`Act.WritesTyped`). The programs here are run, and both are checked
 at the return of each update: of a binding, of a field behind a reference of
 the same function, and of one behind a reference parameter.
 
-The regions of a reference parameter's observations (`TargetRegions`) are not
-decided: `regions` says whether the target's root is no parameter's referent,
-where the condition asks nothing.
+In the runs, `regions` records whether the target's root is no parameter's
+referent, where the condition asks nothing. The separate indexed parameter
+examples prove and refute `TargetRegions` with a nonempty row.
 
 In the last programs the callee appends to the window the target is an element
 of. Its row writes the window's `len` and `next`, which are no prefix of the
 element [OP-12], and the path is read again in a store whose window has another
-length. The state accepts the callee where its row also reads the window. With
-the two writes alone it refuses the callee's own append: `State.knownSelection`
-takes a reference passed on as known only by a row entry that covers all it
-names, so the lengths `place_back` reads are not those the callee's requirement
-speaks of, and `callRejections` names that call.
+length. The state accepts the append both with a read of the whole window
+and with the two writes alone. In both cases it can forward the length.
 -/
 
 namespace ReturnedWrites
@@ -156,6 +155,53 @@ def beside (q : Place) : Place := { q with path := [0] }
 
 end ReturnedWrites
 
+/-! ## A parameter's region after its index was rebound -/
+
+namespace ReturnedWrites.Indexed
+
+open Kernel StateProbe
+
+def observedParameter : FormalReads :=
+  { parameter := "p", capture := "&p", mode := none, params := ["p", "i"], byValue := ["i"],
+    result := "result", reads := [], writes := [{ path := [.index "i"] }],
+    requirements := [], postconditions := [] }
+
+def returned : State stSetting :=
+  { nodes := [⟨"v", .ver .base, RelProbe.T.arr RelProbe.u64⟩, ⟨entryVerName "i", .ver .base, RelProbe.u64⟩],
+    roots := [("p^", "v")], known := [("p^", observedParameter)] }
+
+def rebound (supplied : Bool) : ArrivalAt stSetting :=
+  let args : List (String × Held) :=
+    [("p", .ref (pl "xs") []), ("xs", .owned (.fullArray [RelProbe.u 2, RelProbe.u 3]))]
+  { arrive (("i", o 1) :: args) with entry := storeOf (if supplied then ("i", o 0) :: args else args) }
+
+def paths (a : ArrivalAt stSetting) : List ObservationPath :=
+  observedParameter.regions stSetting
+    (frozenIndex returned a.entry (a.inputs observedParameter) observedParameter) false
+
+-- The selected index distinguishes the two bindings even though both are in bounds.
+example : paths (rebound true) = [[.index 0]] := rfl
+
+theorem selects_entry : TargetRegions returned (rebound true) "p^" := by
+  intro old root d formal ty typed path mem
+  have same : ("p^", old) = ("p^", "v") := List.mem_singleton.mp root
+  cases (Prod.mk.inj same).2
+  change some observedParameter = some d at formal
+  cases formal
+  change some (RelProbe.T.arr RelProbe.u64) = some ty at typed
+  cases typed
+  change path ∈ [[ObservationStep.index 0]] at mem
+  obtain rfl := List.mem_singleton.mp mem
+  exact fun _ _ => trivial
+
+-- Reading the current binding instead would make the missing position appear valid.
+theorem missing_entry : ¬ TargetRegions returned (rebound false) "p^" := by
+  intro selects
+  have bad := selects "v" List.mem_cons_self observedParameter rfl _ rfl [.missing] List.mem_cons_self
+  exact bad
+
+end ReturnedWrites.Indexed
+
 /-! ## A callee that changes the target's window -/
 
 namespace ReturnedWrites.Appending
@@ -207,7 +253,7 @@ def updates (p : Prog) (saved : Place → Place := id) : List Update :=
 /-- A row that saved the next slot of the window, the one the callee fills. -/
 def nextSlot (q : Place) : Place := { q with path := q.path.dropLast ++ [1] }
 
--- The states accept both programs and cover each machine of their runs.
+-- The states accept all three programs and cover each machine of their runs.
 -- A row of the two writes alone gives the length the callee forwards.
 #eval report "updates beside an append" [byBinding, byReference, writesAlone]
 #eval StartedArguments.expect "an update beside an append" (updates byBinding)
