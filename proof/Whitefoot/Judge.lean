@@ -81,17 +81,18 @@ def nodeCheck [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K)
   | .matchOn t arms hasElse => (err2Check t arms hasElse).map (L6Fail.err2 i)
   | .other => none
 
-/-- The first access a call at node `i` of `self`'s body makes that no entry
-of `self`'s row states: what EFF-2 rejects of that call (`eff2Check`). -/
+/-- The first access of a call or exchange at this node that the enclosing
+row does not state. Borrowed offsets are evaluated at the call. -/
 def undeclaredAt (prog : Prog T K) (self : Boundary T K) (b : BodyView T) (i : Nat) : Option PathAccess :=
-  match b.node i with
-  | .call site _ | .tail site _ =>
-    (match boundaryOf prog site.callee with
-     | some callee =>
-       ((callAccesses callee site.args).filterMap fun e => project self.valueParams e.access).find?
-         fun a => !self.row.any (·.states a)
-     | none => none)
-  | _ => none
+  let accesses := match (b.node i).callSite? with
+    | some site =>
+      borrowOffsetEffects site.borrowOffsets ++
+        ((boundaryOf prog site.callee).toList.flatMap fun callee => callAccesses callee site.args)
+    | none =>
+      ((b.exchanges.lookup i).toList.flatMap fun exchange =>
+        borrowOffsetEffects exchange.offsets ++ exchangeEffects exchange)
+  (accesses.filterMap fun e => project self.valueParams (b.rowAccess i e.access)).find?
+    fun a => !self.row.any (·.states a)
 
 /-- The rejection a node's failure `x` gives: a call that fails EFF-5 and also
 makes an access its function's row does not state fails EFF-2 at the same
@@ -119,9 +120,14 @@ def fnCheck [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K)
       match fails.head? with
       | some x => some (firstRule prog f.boundary b x)
       | none =>
-        match eff1Check f.boundary.params f.boundary.row with
-        | some x => some (.eff1 x)
-        | none => (eff2Check prog f.boundary b).map L6Fail.eff2
+        let exchangeFails := b.exchanges.findSome? fun (i, exchange) =>
+          (exchangeOperandCheck ((states i).withRow f.boundary) exchange).map (L6Fail.eff5 i)
+        match exchangeFails with
+        | some x => some (firstRule prog f.boundary b x)
+        | none =>
+          match eff1Check f.boundary.params f.boundary.row with
+          | some x => some (.eff1 x)
+          | none => (eff2Check prog f.boundary b).map L6Fail.eff2
 
 /-- A program passes chapter 9: every function passes `fnCheck`, what
 OWN-7's judgment reads at each point of each function's body being

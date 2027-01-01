@@ -355,6 +355,11 @@ structure CallSite where
   updates : Bool := false
   deriving DecidableEq, Repr
 
+/-- The targets and evaluated offset reads of an exchange, by argument. -/
+structure ExchangeOperands where
+  targets : List (List CodePath)
+  offsets : List (Nat × CodePath)
+
 /-- What the parts that own them give of a call marked as a guaranteed
 self-tail transfer [FN-10]: whether it is the sole expression of a return
 statement and its callee resolves directly to the enclosing function at that
@@ -434,6 +439,8 @@ structure BodyView (T : Type) where
   /-- At each node, private occurrence names for repeated captures of an
   entry value and the corresponding formal. Only EFF-2 uses this table. -/
   aliases : List (Nat × List (String × String)) := []
+  /-- Exchanges retain their operand evaluations without becoming boundary calls. -/
+  exchanges : List (Nat × ExchangeOperands) := []
 
 /-- The node a body numbers `i`. -/
 def BodyView.node {T : Type} (b : BodyView T) (i : Nat) : NodeView T :=

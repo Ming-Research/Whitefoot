@@ -1615,7 +1615,9 @@ theorem accepted_row (h : Accepted prog states) {fn : String} {f : Fn T K} {b : 
     · cases ok
     · split at ok
       · cases ok
-      · exact Option.map_eq_none_iff.mp ok
+      · split at ok
+        · cases ok
+        · exact Option.map_eq_none_iff.mp ok
 
 /-- EFF-5 of an accepted call. -/
 theorem accepted_call {self : Boundary T K} {st : OverlapAt T} {i : Nat} {node : NodeView T} {site : CallSite}

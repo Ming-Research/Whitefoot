@@ -630,8 +630,8 @@ impl<'unit> Checker<'_, 'unit> {
                 &actual_anchors,
                 &actual_modes,
             )?;
-        // [EFF-5] substitute, compare pairwise, then project the surviving
-        // footprint onto the caller's own row [EFF-2].
+        // [EFF-5, EFF-2] Substitute the row for both call comparison and
+        // projection onto the caller's row.
         // [EFF-3] a call inherits its callee's allocation fact.
         if signature.declared_effects.allocates {
             effects.add_allocation();
@@ -867,7 +867,46 @@ impl<'unit> Checker<'_, 'unit> {
                 origin: proof_origin,
             });
         }
-        self.check_call_pairwise_disjointness(node, signature, &compared, bindings)?;
+        self.project_call_effects(
+            FunctionContext {
+                check_context,
+                function,
+            },
+            node,
+            &substituted,
+            bindings,
+            &mut effects,
+            (signature, formal.is_none()),
+        )?;
+        let comparison =
+            self.check_call_pairwise_disjointness(node, signature, &compared, bindings);
+        if let Err(CheckStop::Issue(issue)) = &comparison
+            && issue.rule == SemanticRule::Eff5
+            && self.types.effect_repairs.checks_row(function.declaration)
+        {
+            // [EFF-2, EFF-5] A call with an uncovered access fails EFF-2
+            // first. Only the call's accesses are known here.
+            let graph = &self.types.effect_graph;
+            let declared = &function.declared_effects;
+            if !graph.covers_exhibited(declared, &effects) {
+                let suggested = graph.suggestion(&effects, Some(declared)).row;
+                let (missing, _) = self
+                    .types
+                    .effect_row_difference(&effects, &suggested, declared, function)?;
+                return self.types.declarations.issue_node(
+                    SemanticRule::Eff2,
+                    node,
+                    SemanticIssueKind::EffectMismatch {
+                        mechanical_fix: None,
+                        expected_row: None,
+                        found_row: self.types.render_effect_row(declared, function)?,
+                        missing,
+                        extra: Vec::new(),
+                    },
+                );
+            }
+        }
+        comparison?;
         self.check_contract_reads_passed_on(
             FunctionContext {
                 check_context,
@@ -890,17 +929,6 @@ impl<'unit> Checker<'_, 'unit> {
             signature,
             &substituted,
             bindings,
-        )?;
-        self.project_call_effects(
-            FunctionContext {
-                check_context,
-                function,
-            },
-            node,
-            &substituted,
-            bindings,
-            &mut effects,
-            (signature, formal.is_none()),
         )?;
         if formal.is_none() && self.body.repair_calls.is_some() {
             let call = self.effect_repair_call(
@@ -1464,6 +1492,10 @@ impl<'unit> Checker<'_, 'unit> {
                 // at the call's positions.
                 mechanical_fix: if exchange {
                     "exchange equal or disjoint places without an ancestor relation"
+                } else if matches!(left.stated, CheckedCallAccess::Offsets { .. })
+                    || matches!(right.stated, CheckedCallAccess::Offsets { .. })
+                {
+                    "bind the conflicting subscript or range endpoint to a local before the call, and use that local in the argument"
                 } else if left.key_set || right.key_set {
                     super::super::super::repairs::KEY_SET_OVERLAP
                 } else if left.argument == right.argument

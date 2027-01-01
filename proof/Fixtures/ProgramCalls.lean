@@ -1109,32 +1109,20 @@ private def twoOffsets (other : Nat) : SourceProgram :=
 #eval expectComparison (twoOffsets 2) []
 #eval expectComparison (twoOffsets 1) ["EFF-5 copy_within(values: &values, i: first, j: 1_u64);"]
 
-end Kernel.ReadProgram.Fixtures
+private def swapWithOffset :=
+  include_str "../../tests/conformance/cases/eff5-neg-swap-borrow-offset-beside-target.wf"
 
-namespace Kernel.ReadProgram.Fixtures
+#eval expectComparison (bundle swapWithOffset)
+  ["EFF-5 swap(first: &v^[t.number], second: &t);"]
+#eval expectComparison (bundle (swapWithOffset.replace
+  "  swap(first: &v^[t.number]" "  let k = t.number;\n  swap(first: &v^[k]")) []
+#eval expectComparison (bundle ((swapWithOffset.replace "  let t = Token(number: 0_u64);\n" "").replace
+  "swap(first: &v^[t.number], second: &t)" "swap(first: &v^[0_u64], second: &v^[0_u64])")) []
 
-def swapWithOffset (offset : String) := bundle
-  ("nocopy struct Token { number: u64; }\n" ++
-   "fn exchange(v: &Array<Token, 1>) -> result: unit writes(v) {\n" ++
-   "  let t = Token(number: 0_u64);\n" ++
-   "  let k = t.number;\n" ++
-   "  swap(first: &v^[" ++ offset ++ "], second: &t);\n  return unit;\n}\n")
-
-#guard (callVerdicts (swapWithOffset "t.number")).any fun vs =>
-  vs.length == 1 && vs.all (·.startsWith "EFF-5 ")
-#guard callVerdicts (swapWithOffset "k") == some []
-
-def endpointRow (row : String) := bundle
-  ("struct Bounds { lo: u64; data: Array<u64, 1>; }\n" ++
-   "fn reset(run: &[u64], lo: &u64) -> result: unit writes(lo) {\n" ++
-   "  set lo^ = 0_u64;\n  return unit;\n}\n" ++
-   "fn example(s: &Bounds) -> result: unit " ++ row ++ " contract {\n" ++
-   "  requires s^.lo <= 1_u64;\n} {\n" ++
-   "  let v = array_filled::<u64, 1>(value: 0_u64);\n" ++
-   "  reset(run: &v[s^.lo..s^.data.len], lo: &s^.lo);\n  return unit;\n}\n")
-
-#guard callVerdicts (endpointRow "writes(s.lo)") == some ["EFF-2"]
-#guard (callVerdicts (endpointRow "reads(s.data.len), writes(s.lo)")).any fun vs =>
-  vs.length == 1 && vs.all (·.startsWith "EFF-5 ")
+#eval expectComparison (bundle (include_str
+  "../../tests/conformance/cases/eff2-neg-uncovered-borrow-endpoint-beside-call-conflict.wf")) ["EFF-2"]
+#eval expectComparison (bundle (include_str
+  "../../tests/conformance/cases/eff5-neg-covered-borrow-endpoint-beside-call-conflict.wf"))
+  ["EFF-5 reset(run: &v[s^.lo..s^.data.len], lo: &s^.lo);"]
 
 end Kernel.ReadProgram.Fixtures

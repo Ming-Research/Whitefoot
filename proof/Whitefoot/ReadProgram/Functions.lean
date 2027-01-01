@@ -78,6 +78,7 @@ def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
   guard flow.analysis.converged
   let mut nodes := List.replicate part.body.nodes.length (NodeView.other : NodeView Ty)
   let mut effects : List (Nat × List PathAccess) := []
+  let mut exchanges : List (Nat × ExchangeOperands) := []
   let mut aliases : List (Nat × List (String × String)) := []
   let mut answers : List (Nat × OverlapAt Ty) := []
   let mut sites : List (Nat × Modules.Site) := []
@@ -105,8 +106,25 @@ def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
         let prior := node.evs.findIdx? fun
           | .call .. | .update .. | .start .. => true
           | _ => false
+        let exchange := node.evs.findIdx? fun
+          | .swap .. => true
+          | _ => false
         let facts := points.facts j
-        let some use := r.atUse I flow pos i j (prior.getD 0) facts.positions facts.captures (points.raw j) | none
+        let some use := r.atUse I flow pos i j ((prior <|> exchange).getD 0)
+            facts.positions facts.captures (points.raw j) | none
+        if exchange.isSome then
+          let [c] ← stmt.calls.filterM (fun c => (· == .exchange) <$> r.callKind i c) | none
+          let args ← c.args.mapM fun (_, a) => do
+            match a with
+            | .borrow p =>
+              let places ← use.places.read p
+              return (places.paths, places.offsets)
+            | .read p =>
+              let places ← use.places.read p
+              return (places.paths, [])
+            | _ => none
+          let offsets := args.zipIdx.flatMap fun ((_, reads), arg) => reads.map (arg, ·)
+          exchanges := (j, ⟨args.map (·.1), offsets⟩) :: exchanges
         if !use.env.aliases.isEmpty then aliases := (j, use.env.aliases) :: aliases
         answers := (j, use.node) :: answers
         if phase == 0 && first.isNone then
@@ -135,7 +153,7 @@ def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
     | _, _ => none
   let states ← (List.range nodes.length).mapM fun j => answers.lookup j
   let (view, written) ← ps.control r nodes fun j => (effects.lookup j).getD []
-  return ⟨{ view with aliases }, states, sites ++ written, flow.analysis⟩
+  return ⟨{ view with aliases, exchanges := exchanges.reverse }, states, sites ++ written, flow.analysis⟩
 
 /-- Number source bodies once. Supplied functions have boundaries and
 no source nodes. The preliminary program is used for signatures only. -/
