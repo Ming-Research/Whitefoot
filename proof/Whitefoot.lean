@@ -430,6 +430,10 @@ public import Whitefoot.ThirdCaseStateProof.Local
 public import Whitefoot.ThirdCaseStateProof.Headers
 public import Whitefoot.ThirdCaseStateProof.Calls
 public import Whitefoot.ThirdCaseStateProof.Bounds
+public import Whitefoot.ThirdCaseStateProof.Operations
+public import Whitefoot.ThirdCaseStateProof.Places
+public import Whitefoot.ThirdCaseStateProof.Contracts
+public import Whitefoot.ThirdCaseStateProof.Formation
 public import Whitefoot.ThirdCaseStateProof.States
 public import Whitefoot.ThirdCaseStateProof
 public import Whitefoot.Prelude.LinkedPoints
