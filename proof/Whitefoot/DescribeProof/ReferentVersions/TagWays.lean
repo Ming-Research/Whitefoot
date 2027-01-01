@@ -133,4 +133,43 @@ theorem named_way (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w : 
     (h : l.names σ projected w ty at_ q = true) : ∃ P, TagSteps σ projected ty P (tagsTo (some w) q) at_ := by
   exact location_way (names_steps laws h)
 
+theorem placed_path {src : RangeSource} {l : HeaderLoc} {base : Option Place} {parent : Option Held} {ty : σ.Ty}
+    {w : Owned} {at_ : Option σ.Ty} {p : Place} (h : src.placed σ l base parent (some ty) (some w) at_ p = true) :
+    ∃ q tp, src.versionPath base parent p = some q ∧ at_ = some tp ∧
+      l.names σ src.projection.isSome w ty tp q = true := by
+  unfold RangeSource.placed at h
+  cases path : src.versionPath base parent p with
+  | none =>
+    rw [path] at h
+    cases h
+  | some q =>
+    rw [path] at h
+    cases at_ with
+    | none => cases h
+    | some tp => exact ⟨q, tp, rfl, rfl, h⟩
+
+/-- Each place a written argument holds is one its location names, at the type the
+argument gives it. -/
+theorem held_named (laws : StateLaws σ) {src : RangeSource} {base : Option Place} {parent : Option Held} {arg : Held} {refTy : Option σ.Ty}
+    {rty ty : σ.Ty} {w : Owned} (within : src.within σ base parent (some arg) refTy (some ty) (some w) = true)
+    (some_ : src.locs.isEmpty = false) (refers : refTy.bind σ.referent = some rty) {y : Place} (hy : y ∈ heldPlaces arg) :
+    ∃ (tp : σ.Ty) (l : HeaderLoc) (q : Path), (y, tp) ∈ arg.typedPlaces rty ∧ src.versionPath base parent y = some q ∧
+      LocSteps σ l (if l.mode.isSome then [.index "*"] else []) src.projection.isSome ty (tagsTo (some w) q) tp := by
+  cases arg with
+  | owned => cases hy
+  | ref p ks =>
+    rw [RangeSource.within, some_, Bool.false_or, Option.any_some] at within
+    obtain ⟨one, _⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 within y hy)
+    obtain ⟨l, _, one⟩ := List.any_eq_true.1 one
+    obtain ⟨q, tp, path, at_, names⟩ := placed_path (Bool.and_eq_true_iff.1 one).2
+    obtain rfl : rty = tp := Option.some.inj (refers.symm.trans at_)
+    obtain rfl : y = p := List.mem_singleton.1 (show y ∈ [p] from hy)
+    exact ⟨rty, l, q, List.mem_cons_self, path, names_steps laws names⟩
+  | range b es ks =>
+    obtain ⟨tp, l, _, q, elem, path, _, steps⟩ := within_element laws within some_ hy
+    rw [refers, Option.bind_some] at elem
+    refine ⟨tp, l, q, ?_, path, steps⟩
+    exact List.mem_flatMap.mpr ⟨tp, by rw [elem]; exact List.mem_cons_self,
+      List.mem_map.mpr ⟨y, hy, rfl⟩⟩
+
 end Kernel.ReferentVersions

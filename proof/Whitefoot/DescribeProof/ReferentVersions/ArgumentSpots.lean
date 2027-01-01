@@ -12,7 +12,7 @@ public import Whitefoot.DescribeProof.WaysKept.Written
 A call that writes through a reference into what a parameter of the caller
 refers to writes at or below a place the argument holds. Steps of types lead to
 that place from one the parameter was given (`argument_spot`): the argument's
-location names them in the parameter's version (`named_way`), and a write's place
+location names them in the parameter's version (`location_way`), and a write's place
 has values of one shape above it in the version and in the store (`writesAlike`).
 -/
 
@@ -43,47 +43,6 @@ theorem tagsOf_shape (o : Option Owned) (r : Path) :
   cases o.bind fun x => x.at? r with
   | none => rfl
   | some a => cases a <;> rfl
-
-theorem placed_path {src : RangeSource} {l : HeaderLoc} {base : Option Place} {parent : Option Held} {ty : σ.Ty}
-    {w : Owned} {at_ : Option σ.Ty} {p : Place} (h : src.placed σ l base parent (some ty) (some w) at_ p = true) :
-    ∃ q tp, src.versionPath base parent p = some q ∧ at_ = some tp ∧
-      l.names σ src.projection.isSome w ty tp q = true := by
-  unfold RangeSource.placed at h
-  cases path : src.versionPath base parent p with
-  | none =>
-    rw [path] at h
-    cases h
-  | some q =>
-    rw [path] at h
-    cases at_ with
-    | none => cases h
-    | some tp => exact ⟨q, tp, rfl, rfl, h⟩
-
-/-- Each place a written argument holds is one its location names, at the type the
-argument gives it. -/
-theorem held_named {src : RangeSource} {base : Option Place} {parent : Option Held} {arg : Held} {refTy : Option σ.Ty}
-    {rty ty : σ.Ty} {w : Owned} (within : src.within σ base parent (some arg) refTy (some ty) (some w) = true)
-    (some_ : src.locs.isEmpty = false) (refers : refTy.bind σ.referent = some rty) {y : Place} (hy : y ∈ heldPlaces arg) :
-    ∃ (tp : σ.Ty) (l : HeaderLoc) (q : Path), (y, tp) ∈ arg.typedPlaces rty ∧ src.versionPath base parent y = some q ∧
-      l.names σ src.projection.isSome w ty tp q = true := by
-  unfold RangeSource.within at within
-  rw [some_, Bool.false_or, Option.any_some] at within
-  cases arg with
-  | owned => cases hy
-  | ref p ks =>
-    obtain ⟨one, _⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 within y hy)
-    obtain ⟨l, _, one⟩ := List.any_eq_true.1 one
-    obtain ⟨q, tp, path, at_, names⟩ := placed_path (Bool.and_eq_true_iff.1 one).2
-    obtain rfl : rty = tp := Option.some.inj (refers.symm.trans at_)
-    obtain rfl : y = p := List.mem_singleton.1 (show y ∈ [p] from hy)
-    exact ⟨rty, l, q, List.mem_cons_self, path, names⟩
-  | range b es ks =>
-    obtain ⟨one, _⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 within y hy)
-    obtain ⟨l, _, one⟩ := List.any_eq_true.1 one
-    obtain ⟨q, tp, path, at_, names⟩ := placed_path (Bool.and_eq_true_iff.1 one).2
-    obtain ⟨rty', at', elem⟩ := Option.bind_eq_some_iff.1 (show (refTy.bind σ.referent).bind σ.element = some tp from at_)
-    obtain rfl : rty = rty' := Option.some.inj (refers.symm.trans at')
-    exact ⟨tp, l, q, range_spot elem hy, path, names⟩
 
 theorem typed_once {h : Held} {ty t t' : σ.Ty} {x : Place} (one : (x, t) ∈ h.typedPlaces ty)
     (two : (x, t') ∈ h.typedPlaces ty) : t = t' := by
@@ -123,7 +82,7 @@ theorem argument_spot (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {
   obtain ⟨qx, pathX, alike⟩ := paths x mem
   rw [root, Option.bind_some] at value
   rw [held, type, value] at within
-  obtain ⟨tp', l, qy, listed', pathY, names⟩ := held_named within (write_located wf parented ht) refers (typed_held listed)
+  obtain ⟨tp', l, qy, listed', pathY, names⟩ := held_named laws within (write_located wf parented ht) refers (typed_held listed)
   obtain rfl := typed_once listed listed'
   have pathY : pathOf st v t.root ref y = some qy := pathY
   -- What the parameter holds, and how the state reads it.
@@ -170,7 +129,7 @@ theorem argument_spot (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {
     unfold tagAt
     rw [← content]
     rfl
-  obtain ⟨P, steps⟩ := named_way laws names
+  obtain ⟨P, steps⟩ := location_way names
   have atY := K.path ref y qy pathY
   cases mode : d.mode with
   | none =>
