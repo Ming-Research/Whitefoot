@@ -121,7 +121,7 @@ theorem held_of_activationRoots {s : Store} {act : ActId} {r : Root} (mem : r �
 statements' names. -/
 structure Relation (k : Kept) (m : Machine P) (scope : Root → Prop) : Prop where
   /-- The names in scope hold the same. -/
-  scoped : ∀ r, scope r → (k.add m).store.root? r = m.store.root? r
+  agree : ∀ r, scope r → (k.add m).store.root? r = m.store.root? r
   /-- What either holds, and what the kept references add. -/
   holds : ∀ r h, (k.add m).store.root? r = some h ↔ m.store.root? r = some h ∨ k.root? r = some h
   /-- A kept reference takes no name that holds something. -/
@@ -167,12 +167,12 @@ theorem Stands.relation {k : Kept} {m : Machine P} {scope : Root → Prop} (h : 
     obtain ⟨v, found⟩ := Option.ne_none_iff_exists'.mp some_
     have mem := mem_of_root? found
     exact ⟨h.finished _ mem, h.unscoped _ mem⟩
-  have scoped : ∀ r, scope r → (k.add m).store.root? r = m.store.root? r := by
+  have agree : ∀ r, scope r → (k.add m).store.root? r = m.store.root? r := by
     intro r in_
     have none_ : k.root? r = none := Classical.byContradiction fun some_ => (apart r some_).2 in_
     change (k.store m.store).root? r = _
     rw [root?_store, none_, Option.or_none]
-  refine ⟨scoped, ?_, apart, ?_, rfl, h.ends⟩
+  refine ⟨agree, ?_, apart, ?_, rfl, h.ends⟩
   · intro r v
     change (k.store m.store).root? r = some v ↔ _
     rw [root?_store]
@@ -183,7 +183,7 @@ theorem Stands.relation {k : Kept} {m : Machine P} {scope : Root → Prop} (h : 
         Classical.byContradiction fun some_ => nomatch value.symm.trans (apart r some_).1
       simp [none_]
   · intro r v in_ value q at_
-    rw [scoped r in_] at value
+    rw [agree r in_] at value
     refine Classical.byContradiction fun some_ => ?_
     obtain ⟨w, found⟩ := Option.ne_none_iff_exists'.mp some_
     exact h.unpointed _ (mem_of_root? found) r v in_ value q at_ rfl

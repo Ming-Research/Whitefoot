@@ -12,9 +12,10 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 local instance : DecidableEq Ty := Ty.decEq
 
 /-- A reference formed before the loop and read by every iteration. -/
-def outside := bundle "fn main(a: &Array<u64, 4>, k: u64) -> result: unit reads(a[k]) contract {
+def outside := bundle "fn main(a: &Array<u64, 4>, w: &u64, k: u64) -> result: unit reads(a[k]), writes(w) contract {
   requires k < 4_u64;
 } {
+  set w^ = 1_u64;
   let r = &a^[k];
   for (
     i in 1_u64..3_u64
@@ -131,11 +132,38 @@ def report (src : SourceProgram) :=
   (readParallel given src).toOption.map fun r =>
     (r.unread.length, r.code.sites.map fun s => (s.first, s.count), rows r)
 
+/-- The events of each node, by their places. -/
+def events (r : Parallel) := r.calls.points.bodies.prog.map fun b => b.nodes.map fun n =>
+  (n.evs.map fun e => ((match e with
+    | .init x _ => "init " ++ x
+    | .assign .. => "assign"
+    | .read _ => "read"
+    | _ => "other"), e.places.map placeText), n.succ, n.back)
+
+/-- Why the loop of `main` at `q` is a site or none. -/
+def permission (r : Parallel) (q : SPos) :=
+  let prm := r.code.base.params
+  let src := r.code.base.source
+  let s : SourceSite := { fn := "main", first := q, form := .loop }
+  (sitePermitted prm src s, s.certificatesHold prm src, (s.members prm src).map fun ms =>
+    (ms.map (fun x => (x.1.mayWait, x.1.leaves)), (s.view src (ms.map (·.1))).map fun v =>
+      v.permits (judgesOf prm src ms (s.loops src))))
+
+def loops (body : String) := bundle ("fn main() -> result: unit pure {
+  for (
+    i in 1_u64..3_u64
+  ) {
+" ++ body ++ "  }
+  return unit;
+}
+")
+
 #eval report outside
+#eval (readParallel given outside).toOption.map events
 #eval report taking
-#eval (readParallel given taking).toOption.map fun r => (r.calls.points.bodies.prog.map fun b =>
-  b.nodes.map fun n => (reprStr n.evs, n.succ, n.back))
-#eval (readParallel given outside).toOption.map fun r => (r.calls.points.bodies.prog.map fun b =>
-  b.nodes.map fun n => (reprStr n.evs, n.succ, n.back))
+#eval [taking, loops "    let s = slots_new::<u64, 2>();\n",
+  loops "    let s = slots_new::<u64, 2>();\n    place_back(window: &s, value: i);\n",
+  loops "    let s = array_filled::<u64, 2>(value: i);\n    let x = s[1_u64];\n"].map fun p =>
+    (readParallel given p).toOption.map fun r => (r.unread.length, permission r [0])
 
 end LoopNodeAnswers
