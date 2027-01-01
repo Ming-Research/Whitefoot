@@ -82,7 +82,7 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
     (places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env)
     (returns : ∀ s f, Ready n s f ∨ Reader.WaitsAtGuard n s f →
       (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true →
-      MemberReturns R src (R.started src start received) env n ys s f)
+      MemberReturns R src n ys s f)
     (bindings : ∀ s f, Ready n s f ∨ Reader.WaitsAtGuard n s f →
       ∀ r d, (track f.readAct).used r → (track f.readAct).known.lookup r = some d →
         FixedSteps R src n ys s f.readAct d.parameter) :
