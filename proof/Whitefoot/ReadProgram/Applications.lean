@@ -132,6 +132,8 @@ def outerOf (b : Built) : Outer :=
     unread := found.filterMap Sum.getRight?
     bound := b.supplied }
 
+theorem outerOf_bound (b : Built) : (outerOf b).bound = b.supplied := rfl
+
 /-- A host function as chapter 9 and the rows hold one [HOST-3]. -/
 def Built.hostFn (b : Built) (c : Callable) : Option (Fn Ty RelClause) :=
   (b.boundary? c).map fun boundary => { name := c.name, boundary, body := none, host := true }

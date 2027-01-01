@@ -36,7 +36,9 @@ private theorem notRow (b : Parts) (i : Modules.Inst) (op : Op) :
 private theorem formalNotRow (x : FormalAt) (op : Op) : OpFamily.ofSpelling? x.name ≠ some (.op op) := by
   intro eq
   have all : (OpFamily.all.all fun f => f.spelling.toList.head? != some '@') = true := by decide +kernel
-  have spelled : (OpFamily.op op).spelling = x.name := eq_of_beq (List.find?_some eq)
+  have spelled : (OpFamily.op op).spelling = x.name := by
+    have same := List.find?_some eq
+    exact eq_of_beq same
   have apart := List.all_eq_true.mp all _ (List.mem_of_find?_eq_some eq)
   rw [spelled, x.name_chars] at apart
   simp at apart
@@ -95,6 +97,8 @@ private theorem outerName (g : Given) (src : SourceProgram) {a}
     ∃ i, a.1.id = (builtOf g src).parts.name i := by
   rcases List.mem_append.mp mem with mem | bound
   case inr =>
+    obtain ⟨a, s⟩ := a
+    rw [outerOf_bound] at bound
     obtain ⟨⟨i, _, eq⟩, _⟩ := supplied_origin bound
     exact ⟨i, eq⟩
   unfold outerOf at mem

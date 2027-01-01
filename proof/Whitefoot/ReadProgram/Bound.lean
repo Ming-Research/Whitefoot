@@ -377,6 +377,23 @@ def suppliedBound (bs : List BoundAt) : List (String × ClosedArgs) :=
     | some (_, .supplied n a) => some (n, a)
     | _ => none
 
+/-- The formals and the functions of some bindings, each name once, but for the
+functions the program calls. -/
+def passedBy (b : Built) (src : SourceProgram) (bs : List BoundAt) : List Callable :=
+  (oneOfEach Callable.name ((formalsBound bs).map (·.callable b.parts src) ++
+    (functionsBound bs).filterMap (callableOf b src))).filter fun c => !b.callables.any (·.name == c.name)
+
+/-- The functions of the prelude that some bindings bind, each name once. -/
+def suppliedBy (b : Parts) (bs : List BoundAt) : List (Prelude.Application × Prelude.Specialization) :=
+  oneOfEach (·.1.id) ((suppliedBound bs).filterMap fun (n, a) => suppliedAt b n a)
+
+/-- The constants that the contracts of those formals and functions name, but
+for those of the functions the program calls. -/
+def constantsBy (b : Built) (bs : List BoundAt) : List ConstEntry :=
+  (oneOfEach (constantName ·.id) ((formalsBound bs).flatMap FormalAt.constants ++
+    (functionsBound bs).flatMap (parameterConstants b.parts))).filter fun c =>
+      !b.constants.any (constantName ·.id == constantName c.id)
+
 /-- The program with the names that its bindings use and its calls may not:
 each formal, whose declaration a call through it is judged by, and each
 function that is bound. They are found after the program's own, so no name
@@ -384,15 +401,14 @@ that had a declaration gets another (`builtOf_own`). -/
 def builtOf (g : Given) (src : SourceProgram) : Built :=
   let b := calledOf g src
   let bound := bindingsWritten b
-  let formals := formalsBound bound
-  let functions := functionsBound bound
-  let constants := formals.flatMap FormalAt.constants ++ functions.flatMap (parameterConstants b.parts)
-  { b with
-    passed := (oneOfEach Callable.name (formals.map (·.callable b.parts src) ++ functions.filterMap (callableOf b src))).filter fun c =>
-      !b.callables.any (·.name == c.name)
-    supplied := oneOfEach (·.1.id) ((suppliedBound bound).filterMap fun (n, a) => suppliedAt b.parts n a)
-    constants := b.constants ++ (oneOfEach (constantName ·.id) constants).filter fun c =>
-      !b.constants.any (constantName ·.id == constantName c.id) }
+  { b with passed := passedBy b src bound, supplied := suppliedBy b.parts bound
+           constants := b.constants ++ constantsBy b bound }
+
+theorem builtOf_passed (g : Given) (src : SourceProgram) :
+    (builtOf g src).passed = passedBy (calledOf g src) src (bindingsWritten (calledOf g src)) := rfl
+
+theorem builtOf_supplied (g : Given) (src : SourceProgram) :
+    (builtOf g src).supplied = suppliedBy (partsOf g src) (bindingsWritten (calledOf g src)) := rfl
 
 theorem builtOf_source (g : Given) (src : SourceProgram) : (builtOf g src).source = sourceOf g src := rfl
 
@@ -436,7 +452,9 @@ theorem named_origin {g : Given} {src : SourceProgram} {c : Callable} (mem : c �
   · obtain ⟨i, _, got⟩ := List.mem_filterMap.1 own
     obtain ⟨⟨m, f, d⟩, decl, read⟩ := Option.bind_eq_some_iff.1 got
     exact .inl ⟨i, m, f, d, _, _, decl, read⟩
-  · rcases List.mem_append.1 (oneOfEach_mem (List.mem_filter.1 passed).1) with formal | function
+  · rw [builtOf_passed] at passed
+    unfold passedBy at passed
+    rcases List.mem_append.1 (oneOfEach_mem (List.mem_filter.1 passed).1) with formal | function
     · obtain ⟨x, _, eq⟩ := List.mem_map.1 formal
       exact .inr ⟨x, eq ▸ rfl⟩
     · obtain ⟨i, _, got⟩ := List.mem_filterMap.1 function
@@ -458,6 +476,8 @@ theorem supplied_origin {g : Given} {src : SourceProgram} {a : Prelude.Applicati
     (∃ i : Inst, i.fn = .prel a.name ∧ a.id = (partsOf g src).name i) ∧
       ∃ z, Prelude.specializationOf a.name a.types a.consts (partsOf g src).inv = some z ∧
         s.fn.boundary = z.fn.boundary := by
+  rw [builtOf_supplied] at mem
+  unfold suppliedBy at mem
   obtain ⟨⟨n, args⟩, _, got⟩ := List.mem_filterMap.1 (oneOfEach_mem mem)
   exact suppliedAt_origin got
 

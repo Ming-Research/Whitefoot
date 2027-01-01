@@ -184,7 +184,9 @@ private theorem origin {g : Given} {src : SourceProgram} {fn : String} {a : Prel
     {s : Prelude.Specialization} (found : (outerOf (builtOf g src)).app? fn = some (a, s)) :
     FromPrelude (partsOf g src) a s := by
   rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with mem | bound
-  case inr => exact supplied_origin bound
+  case inr =>
+    rw [outerOf_bound] at bound
+    exact supplied_origin bound
   simp only [outerOf] at mem
   obtain ⟨call, hcall, named⟩ := List.mem_filterMap.mp (kept _ _ mem)
   obtain ⟨z, hz, eq⟩ := List.mem_filterMap.mp hcall
@@ -271,18 +273,16 @@ private theorem empty (I : ChapterInput) (name : String)
     cases stored
     rfl
 
-/-- Every operation selected by the program reader uses the reference
-indices and writes of its own record. Construction results have no windows. -/
-theorem chapterInput_records (g : Given) (src : SourceProgram) (prm : RowParams) :
-    let b := builtOf g src
-    RecordRows (chapterInput b (outerOf b) prm).chapterSetting := by
-  intro b fn name h
-  let o := outerOf b
+private theorem records_of (b : Built) (o : Outer) (prm : RowParams)
+    (apps : ∀ {fn a s}, o.app? fn = some (a, s) → FromPrelude b.parts a s)
+    (outside : ∀ {i : Modules.Inst} {n : String}, i.fn = .prel n → b.callable? (b.parts.name i) = none) :
+    RecordRows (chapterInput b o prm).chapterSetting := by
+  intro fn name h
   change (o.app? fn).bind (fun (a, s) => operationOf b.relationInput.cells a s) = some name at h
   obtain ⟨⟨a, s⟩, found, op⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨⟨i, pre, idEq⟩, z, hz, boundary⟩ := origin found
+  obtain ⟨⟨i, pre, idEq⟩, z, hz, boundary⟩ := apps found
   have exactName : a.id = fn := by simpa using List.find?_some found
-  have noSource : b.callable? fn = none := by rw [← exactName, idEq]; exact apart pre
+  have noSource : b.callable? fn = none := by rw [← exactName, idEq]; exact outside pre
   dsimp only at op
   unfold operationOf at op
   split at op
@@ -311,6 +311,13 @@ theorem chapterInput_records (g : Given) (src : SourceProgram) (prm : RowParams)
     subst name
     apply Or.inr
     exact empty (chapterInput b o prm) a.id (by rw [idEq]; exact distinct b.parts i)
+
+/-- Every operation selected by the program reader uses the reference
+indices and writes of its own record. Construction results have no windows. -/
+theorem chapterInput_records (g : Given) (src : SourceProgram) (prm : RowParams) :
+    let b := builtOf g src
+    RecordRows (chapterInput b (outerOf b) prm).chapterSetting :=
+  records_of (builtOf g src) (outerOf (builtOf g src)) prm (fun found => origin found) fun pre => apart pre
 
 theorem chapterInput_windows (g : Given) (src : SourceProgram) (prm : RowParams) :
     let b := builtOf g src
