@@ -213,9 +213,8 @@ theorem parts_argued {rd : ActReads σ} {fuel : Nat} {nm : String → String} (p
 /-- What a start is given: its arguments' acts and names, in order. -/
 theorem start_argued {caller : String} {rd : ActReads σ} {fuel : Nat} {e : Tree} {nm : String → String} {result site : String}
     {acts : List (Act σ)} {info : CallInfo σ} {g : String} {as : List (String × Tree)}
-    (direct : sp.formalOf caller e = none)
     (h : startCall prm sp src caller rd fuel e nm result site = some (acts, info)) (spawn : startedCall? prm src caller e = some (g, as)) :
-    ∃ ps, Argued rd fuel nm as ps ∧ acts = argumentActs ps ∧ info.values = ps.map fun p => (p.1, p.2.2) := by
+    ∃ ps, Argued rd fuel nm (sp.judgedArgs caller e as) ps ∧ acts = argumentActs ps ∧ info.values = ps.map fun p => (p.1, p.2.2) := by
   unfold startCall at h
   rw [spawn] at h
   obtain ⟨⟨g', as'⟩, same, h⟩ := Option.bind_eq_some_iff.1 h
@@ -224,7 +223,6 @@ theorem start_argued {caller : String} {rd : ActReads σ} {fuel : Nat} {e : Tree
   obtain ⟨⟨acts', info'⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨none_, h⟩ := RootTypes.guarded h
   cases h
-  rw [judgedArgs_direct direct] at made
   unfold callInfoOf callInfoBy at made
   obtain ⟨parts, read, eq⟩ := Option.map_eq_some_iff.1 made
   cases eq
@@ -339,6 +337,39 @@ theorem argument_value {σ : StateSetting} {info : CallInfo σ} {st : State σ} 
   simp only [Option.any_some, Bool.and_eq_true] at one
   exact ⟨one.1, nodup, (Option.any_eq_true _ _).1 one.2⟩
 
+/-- At a start, the value of an argument in the caller is the value
+passed at that ordinal, even when the child uses another name. -/
+theorem start_value_at (laws : StateLaws (R.setting src)) (accepts : R.Accepts src) (wf : st0.WellFormed = true)
+    {as : List (String × Tree)} {ps : List (String × List (Act (R.setting src)) × String)}
+    (argued : Argued rd fuel nm as ps) {b : ArrivalAt (R.setting src)} {out : SValuation → Prop}
+    (along : Along R src m prior s f st0 inputs (argumentActs ps) b out) {hs : List Held}
+    (stand : Stand R src (st0.applyAll (argumentActs ps)) b out ps hs)
+    (formed : st0.actsFormed (argumentActs ps) = true) {info : CallInfo (R.setting src)}
+    (values : info.values = ps.map fun p => (p.1, p.2.2))
+    (plain : ∀ {y x : String}, (y, x) ∈ info.values →
+      ∃ ty, (y, ty) ∈ info.ctx.params ∧ ((R.setting src).referent ty).isSome = false)
+    (given : (SPt.of f.point, argumentActs ps, info) ∈ (R.symbolic src).starts)
+    {target : List String} {i : Nat} {y x z : String} {h : Held}
+    (named : info.values[i]? = some (y, x)) (passed : (target.zip hs)[i]? = some (z, h)) :
+    ∀ v, out v → contentIn (evalAll (R.setting src) v (st0.applyAll (argumentActs ps)))
+      ((st0.applyAll (argumentActs ps)).canon x) = some h := by
+  intro v holds
+  have mem := List.mem_of_getElem? named
+  obtain ⟨ty, param, refers⟩ := plain mem
+  obtain ⟨s0, state0, args⟩ := StartsPrecede.start_formed accepts given
+  obtain rfl : s0 = st0 := Option.some.inj (state0.symm.trans along.state)
+  have value := (argument_value args mem param refers).1
+  rw [values, List.getElem?_map] at named
+  obtain ⟨p, here, eq⟩ := Option.map_eq_some_iff.1 named
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+  have inside := List.mem_of_getElem? here
+  have given_ := (List.getElem?_zip_eq_some.1 passed).2
+  have some_ : argumentActs ps ≠ [] := by
+    intro none_
+    obtain ⟨t', nm', gives⟩ := argued.each inside
+    exact atom_acts gives (List.flatMap_eq_nil_iff.1 none_ p inside)
+  exact value_everywhere laws along.taken some_ wf formed value (stand i p h here given_) v holds
+
 /-- A start gives the function it starts what its row evaluated the arguments to,
 where the state's one start is that of these arguments. -/
 theorem start_gives (laws : StateLaws (R.setting src)) (accepts : R.Accepts src) (wf : st0.WellFormed = true)
@@ -363,28 +394,22 @@ theorem start_gives (laws : StateLaws (R.setting src)) (accepts : R.Accepts src)
   injection eq with _ same _ _ _
   subst same
   obtain ⟨rfl, rfl⟩ := alone acts info' given
+  obtain ⟨i, here⟩ := List.mem_iff_getElem?.1 passed
+  have name := (List.getElem?_zip_eq_some.1 here).1
+  have keys : as.map Prod.fst = info.values.map Prod.fst := by
+    rw [values, List.map_map]
+    exact argued.names
+  rw [keys, List.getElem?_map] at name
+  obtain ⟨⟨y', x'⟩, atIndex, eq⟩ := Option.map_eq_some_iff.1 name
+  change y' = y at eq
+  subst y'
   obtain ⟨ty, param, refers⟩ := plain mem
-  obtain ⟨s0, state0, args⟩ := StartsPrecede.start_formed accepts given
-  obtain rfl : s0 = st0 := Option.some.inj (state0.symm.trans along.state)
-  obtain ⟨value, nodup, _⟩ := argument_value args mem param refers
-  rw [values] at mem nodup
-  obtain ⟨p, inside, eq⟩ := List.mem_map.1 mem
-  cases eq
-  obtain ⟨i, here⟩ := List.mem_iff_getElem?.1 inside
-  obtain ⟨j, there⟩ := List.mem_iff_getElem?.1 passed
-  obtain ⟨name, given_⟩ := List.getElem?_zip_eq_some.1 there
-  have name : (ps.map (·.1))[j]? = some p.1 := by rw [← argued.names]; exact name
-  have nodup : (ps.map (·.1)).Nodup := by
-    rw [List.map_map] at nodup
-    exact nodup
-  have first : (ps.map (·.1))[i]? = some p.1 := by rw [List.getElem?_map, here]; rfl
-  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.1 first
-  obtain rfl : i = j := (List.Nodup.getElem?_inj lt nodup).mp (first.trans name.symm)
-  have some_ : argumentActs ps ≠ [] := by
-    intro none_
-    obtain ⟨t', nm', gives⟩ := argued.each inside
-    exact atom_acts gives (List.flatMap_eq_nil_iff.1 none_ p inside)
-  exact value_everywhere laws along.taken some_ wf formed value (stand i p h here given_) v holds
+  obtain ⟨s0, _, args⟩ := StartsPrecede.start_formed accepts given
+  have nodup := (argument_value args mem param refers).2.1
+  have same := (StateProof.Bounds.lookup_mem_nodup _ nodup mem).symm.trans
+    (StateProof.Bounds.lookup_mem_nodup _ nodup (List.mem_of_getElem? atIndex))
+  obtain rfl := Option.some.inj same
+  exact start_value_at laws accepts wf argued along stand formed values plain given atIndex here v holds
 
 end Row
 
