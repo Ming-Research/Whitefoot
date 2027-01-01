@@ -34,15 +34,15 @@ variable {r : Parallel} {S : Realized (Started LinkedSites) SourcePt Ty}
 
 local notation "runCells" => executionCells r.built.parts.inv S.env.inputs
 
-/-- A creation row names a continuation, so the running frame must be
+/-- A row that continues names a continuation, so the running frame must be
 at the entry. This argument uses no reachability or later return. -/
-theorem creationEntry
+theorem continuingEntry {ctl : Control SourcePt}
     (statement : LinkedStatement r.built.parts.inv S.env.inputs (r.outer.apps.map Prod.fst)
       r.declarationIndex S S.code.code f mark)
-    (ran : S.result m st f = .ok out es (.create kind walk value dest next)) :
+    (ran : S.result m st f = .ok out es ctl) (edge : next ∈ ctl.continuations) :
     mark.entry = true := by
   obtain ⟨_, _, turn⟩ := statement.turn
-  obtain ⟨_, i, _, _, pt, _⟩ := turn.continuation ran (n := next) (by simp [Control.continuations])
+  obtain ⟨_, i, _, _, pt, _⟩ := turn.continuation ran edge
   have phase := statement.phase
   rw [pt] at phase
   change some (i, true) = some (mark.instanceIndex, mark.entry) at phase
@@ -66,7 +66,7 @@ theorem objectCreated (nodes : S.nodeOf = r.linkedNodes S.code.code base)
     m.store.get? ((Place.binding f.act param.name).redirectBy st.reach.redirect) = some (.owned value) ∧
     S.nodeOf.creationResume mark.instanceIndex f.point next = true ∧
     CreationFlow S.code f.point next kind walk := by
-  have first := creationEntry statement ran
+  have first := continuingEntry statement ran (next := next) (by simp [Control.continuations])
   have resumed := (continuation nodes statement ran (n := next) (by simp [Control.continuations])).2.2
   have pt := (statement.selected first).1
   obtain ⟨enter, after⟩ := LinkedSites.object_rows (c := S.code.code) statement.linked index chosen params creator
@@ -98,7 +98,7 @@ theorem decisionCreated (nodes : S.nodeOf = r.linkedNodes S.code.code base)
     walk = releaseWalk runCells SuppliedCreation.content ∧ dest = resultPlace f.act ∧
     next = resumePt mark.instanceIndex ∧ S.nodeOf.creationResume mark.instanceIndex f.point next = true ∧
     CreationFlow S.code f.point next kind walk := by
-  have first := creationEntry statement ran
+  have first := continuingEntry statement ran (next := next) (by simp [Control.continuations])
   have resumed := (continuation nodes statement ran (n := next) (by simp [Control.continuations])).2.2
   have pt := (statement.selected first).1
   obtain ⟨enter, after⟩ := LinkedSites.decision_rows (c := S.code.code) statement.linked index chosen name params
@@ -122,5 +122,105 @@ theorem decisionCreated (nodes : S.nodeOf = r.linkedNodes S.code.code base)
     rw [after] at ok
     obtain ⟨v, eq, _⟩ := takeResult_ran ok
     exact ⟨v, eq⟩
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+private theorem decisionArity :
+    (function? "decision_cell_new").map (fun f => f.header.params.length) = some 0 := by
+  decide +kernel
+
+private theorem decisionParams
+    (chosen : specializationOf app.name app.types app.consts r.built.parts.inv = some sel)
+    (name : sel.fn.name = "decision_cell_new") : sel.fn.boundary.params = [] := by
+  unfold specializationOf at chosen
+  obtain ⟨fn, source, built⟩ := Option.bind_eq_some_iff.mp chosen
+  unfold Function.instantiate Function.instantiateIn at built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨ps, read, built⟩ := Option.bind_eq_some_iff.mp built
+  split at built <;> try contradiction
+  iterate 4
+    obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  cases Option.some.inj built
+  change fn.name = "decision_cell_new" at name
+  have equal := source
+  unfold function? at equal
+  have hit := List.find?_some equal
+  have original : fn.name = app.name := eq_of_beq hit
+  rw [← original, name] at source
+  have arity := decisionArity
+  rw [source] at arity
+  have empty : fn.header.params = [] := List.length_eq_zero_iff.mp (Option.some.inj arity)
+  rw [empty] at read
+  change some [] = some ps at read
+  change ps = []
+  exact (Option.some.inj read).symm
+
+/-- The row at this index uses the selected declaration even though the
+linked function is stored under its application name. -/
+theorem entryOrigin {ctl : Control SourcePt}
+    (statement : LinkedStatement r.built.parts.inv S.env.inputs (r.outer.apps.map Prod.fst)
+      r.declarationIndex S S.code.code f mark)
+    (first : mark.entry = true)
+    (index : (r.outer.apps.map Prod.fst)[mark.instanceIndex]? = some app)
+    (chosen : specializationOf app.name app.types app.consts r.built.parts.inv = some sel)
+    (ran : S.result m st f = .ok out es ctl) :
+    ObjectOrigin runCells sel.fn ctl := by
+  obtain ⟨orig, built, hit⟩ := linkDefinitions_selected statement.linked index chosen
+  have row : Code.rowAt S.code.code f.point f.act = orig.first f.act := by
+    rw [(statement.selected first).1]
+    change linkedRow S.code.code.definitions S.code.code.sites.rowAt (suppliedPt mark.instanceIndex) f.act = _
+    rw [linkedRow, suppliedRow?_entry, hit]
+    rfl
+  unfold Realized.result at ran
+  rw [statement.dispatch, row] at ran
+  exact supply_objectOrigin built ran
+
+/-- Share and close also select the declaration on the entry step itself. -/
+theorem continuingOrigin {ctl : Control SourcePt}
+    (statement : LinkedStatement r.built.parts.inv S.env.inputs (r.outer.apps.map Prod.fst)
+      r.declarationIndex S S.code.code f mark)
+    (ran : S.result m st f = .ok out es ctl) (edge : next ∈ ctl.continuations) :
+    mark.entry = true ∧ ∃ app sel, (r.outer.apps.map Prod.fst)[mark.instanceIndex]? = some app ∧
+      r.declarationIndex app.id = some mark.fn ∧
+      specializationOf app.name app.types app.consts r.built.parts.inv = some sel ∧
+      ObjectOrigin runCells sel.fn ctl := by
+  have first := continuingEntry statement ran edge
+  obtain ⟨_, a, spec, idx, decl, chosen⟩ := statement.selected first
+  exact ⟨first, a, spec, idx, decl, chosen, entryOrigin statement first idx chosen ran⟩
+
+/-- Classification needs neither a supplied name hypothesis nor a return step. -/
+theorem created (nodes : S.nodeOf = r.linkedNodes S.code.code base)
+    (statement : LinkedStatement r.built.parts.inv S.env.inputs (r.outer.apps.map Prod.fst)
+      r.declarationIndex S S.code.code f mark)
+    (ran : S.result m st f = .ok out es (.create kind walk value dest next)) :
+    mark.entry = true ∧ dest = resultPlace f.act ∧ next = resumePt mark.instanceIndex ∧
+    S.nodeOf.creationResume mark.instanceIndex f.point next = true ∧
+    CreationFlow S.code f.point next kind walk ∧
+    ∃ app sel ty, (r.outer.apps.map Prod.fst)[mark.instanceIndex]? = some app ∧
+      r.declarationIndex app.id = some mark.fn ∧
+      specializationOf app.name app.types app.consts r.built.parts.inv = some sel ∧
+      sel.fn.name = kind.creatorName ∧ S.nodeOf.creationType S.prog f.point kind = some ty ∧
+      walk = releaseWalk runCells ty ∧
+      ((kind = .word ∧ ty = SuppliedCreation.content ∧ value = SuppliedCreation.initial) ∨
+       (kind ≠ .word ∧ ∃ p, sel.fn.boundary.params = [p] ∧ ty = p.type ∧
+        m.store.get? ((Place.binding f.act p.name).redirectBy st.reach.redirect) = some (.owned value))) := by
+  obtain ⟨first, a, spec, idx, decl, chosen, origin⟩ :=
+    continuingOrigin statement ran (next := next) (by simp [Control.continuations])
+  unfold ObjectOrigin at origin
+  rcases origin with name | ⟨p, params, walkEq, op⟩
+  · obtain ⟨word, initial, typed, released, slot, point, resume, flow⟩ :=
+      decisionCreated nodes statement idx chosen name (decisionParams chosen name) ran
+    subst kind
+    exact ⟨first, slot, point, resume, flow, a, spec, _, idx, decl, chosen, name,
+      typed, released, Or.inl ⟨rfl, rfl, initial⟩⟩
+  · rw [walkEq] at op
+    obtain ⟨_, name, typed, released, slot, point, stored, resume, flow⟩ :=
+      objectCreated nodes statement idx chosen params op ran
+    exact ⟨first, slot, point, resume, flow, a, spec, _, idx, decl, chosen, name,
+      typed, released, Or.inr ⟨(creatorName op).2, p, params, rfl, stored⟩⟩
+
+#print axioms created
 
 end Kernel.ReadProgram.Parallel
