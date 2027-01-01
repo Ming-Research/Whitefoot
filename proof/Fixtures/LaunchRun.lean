@@ -155,39 +155,53 @@ theorem edge_each {hist : (siteStateSetting src).History} :
         exact edge_each (hist := hist) rest pre act post tail
     · cases h
 
+/-- With no known formal and no edit to an existing root, every intermediate
+arrival meets the support conditions of an empty effect row. -/
+theorem support_of {st : SiteState src} {acts : List (Act (siteStateSetting src))}
+    (each : ∀ pre act post, acts = pre ++ act :: post →
+      (siteActs st pre).known = [] ∧ (taken (siteActs st pre) act).writes = false)
+    (id : ActId) (a : ArrivalAt (siteStateSetting src)) (prior : SValuation → Prop) :
+    StepsSupport [] id st acts a prior := by
+  intro pre act post eq d mid _
+  obtain ⟨known, quiet⟩ := each pre act post eq
+  have off : ∀ r, FormalsApart.Off (siteActs st pre) d r := by
+    intro r p _ x _ formal
+    rw [known] at formal
+    cases formal
+  refine ⟨⟨fun r _ _ => off r, fun r _ => off r, fun x e look => ?_⟩, Unit, {}, d.store, rfl, ?_, ?_⟩
+  · rw [known] at look
+    cases look
+  · intro e mem
+    have mem : e ∈ ([] : List RowEntry) := mem
+    cases mem
+  · intro before x after same writes
+    have mem : x ∈ [taken (siteActs st pre) act] := by
+      rw [same]
+      exact List.mem_append_right _ List.mem_cons_self
+    rw [List.mem_singleton.1 mem, quiet] at writes
+    cases writes
+
 /-- A passing edge meets the premises of a run's edge, under any constraint on
 the valuations before it. `main` has no parameter and an empty effect row. -/
 theorem edge_sound {hist : (siteStateSetting src).History} {acts : List (Act (siteStateSetting src))}
     {st : SiteState src} {a b : ArrivalAt (siteStateSetting src)} (h : edgeB hist st acts a = some b) (id : ActId)
     (prior : SValuation → Prop) : ∃ out, SiteEdge [] id st acts a b prior out := by
   obtain ⟨out, run⟩ := edge_performs h prior
-  refine ⟨out, run, fun act mem => ?_, fun pre act post eq d mid _ => ?_⟩
+  refine ⟨out, run, fun act mem => ?_, support_of ?_ id a prior⟩
   · obtain ⟨pre, post, eq⟩ := List.append_of_mem mem
     have plain := (edge_each h pre act post eq).1
     cases act with
     | lit => rfl
     | declare => rfl
     | _ => cases plain
-  · obtain ⟨plain, known⟩ := edge_each h pre act post eq
-    have off : ∀ r, FormalsApart.Off (siteActs st pre) d r := by
-      intro r p _ x _ formal
-      rw [known] at formal
-      cases formal
-    refine ⟨⟨fun r _ _ => off r, fun r _ => off r, fun x e look => ?_⟩, Unit, {}, d.store, rfl, ?_, ?_⟩
-    · rw [known] at look
-      cases look
-    · intro e mem
-      have mem : e ∈ ([] : List RowEntry) := mem
-      cases mem
-    · intro before x after same writes
-      have mem : x ∈ [taken (siteActs st pre) act] := by
-        rw [same]
-        exact List.mem_append_right _ List.mem_cons_self
-      rw [List.mem_singleton.1 mem, taken_plain plain] at writes
-      cases act with
-      | lit => cases writes
-      | declare => cases writes
-      | _ => cases plain
+  · intro pre act post eq
+    obtain ⟨plain, known⟩ := edge_each h pre act post eq
+    refine ⟨known, ?_⟩
+    rw [taken_plain plain]
+    cases act with
+    | lit => rfl
+    | declare => rfl
+    | _ => cases plain
 
 /-! ## A header that states nothing -/
 
