@@ -237,10 +237,7 @@ namespace Kernel.SafetyAssembly.Input
 
 open DescribeProof ReferentVersions StateProof JointInduction.ReaderCalls
 
-/-- At the local edge input the program entry needs no incoming row.
-For later first readings ask only about the step that actually entered
-the function. No argument of the pending call has to return. -/
-theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
+theorem Initial.installed_on {R : Reader} {i : Input R} {d : Reading R}
     (initial : i.Initial d) {m : Event} {xs : Path} {read : Event → Store}
     (ex : Execution i.code i.env (m :: xs)) (none_ : NoneTaken m) (past : i.Past d read m)
     (views : letI := R.bodyTypes i.src;
@@ -252,9 +249,6 @@ theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
     (reads : R.Reads i.src) (laws : StateLaws (R.setting i.src))
     (sound : DerivesSound (R.setting i.src) (R.derives i.src))
     (places : RowsNameTheirPlaces (P := SourcePt) i.code i.env)
-    (ends : RegionReads.AllSelectionsEnd (R.setting i.src) ((R.symbolic i.src).transfers (R.derives i.src)))
-    (entries : EntryRowsListed d.witness i.src)
-    (filled : ∀ n later, n :: later <:+ m :: xs → ThroughWritesFilled R i.src i.env i.start n later)
     (plain : i.Plain m xs) (members : i.MemberEntryRows d xs)
     (decls : DeclarationsAgree R i.src)
     (listed : ∀ pt k j, d.nodes pt = some (k, j) → k < (R.bodies i.src).length)
@@ -262,14 +256,12 @@ theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
     (compared : ∀ u ys, u :: ys <:+ xs → ∀ {s st h rest store events entry args dests resume},
       RanRow i.code u s st h rest store events (.call entry args dests resume) →
       ∀ k b, d.nodes entry = some (k, 0) → (R.bodies i.src)[k]? = some b → PassedRowsApart b args)
-    (cuts : ∀ s g, Ready m s g → ∀ fn ∈ (R.source i.src).fns, (SPt.of g.point).fn = fn.name →
-      ∀ body, FnRow R d.witness i.src fn body →
-        RunCuts R i.src s g.readAct fn.name body.row (knownOf R i.src fn) (UsedIn R i.src fn.name) (m :: xs)) :
-    ArgumentInputs d.witness i.src m xs := by
+    {s : StrandId} {act : ActId} {p e : SPt} {a : ArrivalAt (R.setting i.src)}
+    {n : Event} {prior : Path} {f : Frame SourcePt}
+    (began : BeganWith R i.src s act (m :: xs) p a n prior f e)
+    {fn : SourceFn} (member : fn ∈ (R.source i.src).fns) (name : p.fn = fn.name) :
+    f.point = entryOf fn ∧ EntryRowFacts d.witness i.src fn n.store act := by
   have earlier := Past.earlier_race_free past ex
-  refine argumentInputs_of_installation (start := i.start) (received := i.base.entry.2.formed)
-    ⟨i.accepts, reads, laws⟩ sound ex none_ formed texts once ends entries filled places earlier ?_ cuts
-  intro s g _ n prior f e began fn member name
   cases prior with
   | nil => exact initial.installed views reads ex began member name
   | cons u ys =>
@@ -314,6 +306,123 @@ theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
     rw [← point] at call
     rw [call] at row
     exact compared u ys sub row k b node code
+
+/-- Each trace on this one history uses the row of its installation.
+Keep the body for the argument and return proofs, even after choosing
+the shared tracking function. -/
+def HistoryRows {R : Reader} (w : Witness R) (src : SourceProgram)
+    (history : List (Machine SourcePt)) (track : ActId → FormalTracking) : Prop :=
+  ∀ s act ms p a inputs, ms <:+ history → R.Traced src s act ms p a inputs →
+    ∀ st, R.stateAt src p = some st →
+    ∃ fn body, fn ∈ (R.source src).fns ∧ p.fn = fn.name ∧ FnRow R w src fn body ∧
+      track act = ⟨body.row, knownOf R src fn, UsedIn R src fn.name⟩ ∧
+      RowStart (knownOf R src fn) body act st a ∧
+      TraceCases R src s act fn.name body.row (knownOf R src fn) (UsedIn R src fn.name) history ∧
+      RunCuts R src s act fn.name body.row (knownOf R src fn) (UsedIn R src fn.name) history
+
+theorem HistoryRows.arguments {R : Reader} {src : SourceProgram} {w : Witness R}
+    {history : Path} {track : ActId → FormalTracking} (rows : HistoryRows w src history track)
+    (rules : MeasureRules R src)
+    (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+    (entries : EntryRowsListed w src) {m : Event} {xs : Path} (sub : m :: xs <:+ history) :
+    ArgumentInputs w src m xs := by
+  apply argumentInputs_of_trace rules ends entries
+  intro s g _ st inputs state trace fn member name
+  obtain ⟨other, body, mem, named, row, _, start, steps, _⟩ := rows _ _ _ _ _ _ sub trace st state
+  obtain rfl := Formed.function_same rules.reads mem member (named.symm.trans name)
+  refine ⟨body, row, start, ?_⟩
+  exact {
+    params := fun ms p a prior within => steps.params ms p a prior (within.trans sub)
+    acts := fun ms p a prior within => steps.acts ms p a prior (within.trans sub)
+    settled := fun ms p a prior b within => steps.settled ms p a prior b (within.trans sub)
+    header := fun L ms p a prior within => steps.header L ms p a prior (within.trans sub)
+    returned := fun ms p a prior within => steps.returned ms p a prior (within.trans sub)
+  }
+
+theorem Initial.history_rows {R : Reader} {i : Input R} {d : Reading R}
+    (initial : i.Initial d) {m : Event} {xs : Path} {read : Event → Store}
+    (ex : Execution i.code i.env (m :: xs)) (none_ : NoneTaken m) (past : i.Past d read m)
+    (views : letI := R.bodyTypes i.src;
+      ViewsAgree (R.cells i.src) (R.answers i.src) (R.bodies i.src) (R.functions i.src)
+        (R.nodeStates i.src) d.views)
+    (formed : SitesFormed (R.code i.src))
+    (texts : ReaderTexts (R.code i.src).base.params (R.code i.src).base.source)
+    (once : (R.typing i.src).SettlesAsRows (R.code i.src).base.params (R.code i.src).base.source)
+    (reads : R.Reads i.src) (laws : StateLaws (R.setting i.src))
+    (sound : DerivesSound (R.setting i.src) (R.derives i.src))
+    (places : RowsNameTheirPlaces (P := SourcePt) i.code i.env)
+    (ends : RegionReads.AllSelectionsEnd (R.setting i.src) ((R.symbolic i.src).transfers (R.derives i.src)))
+    (entries : EntryRowsListed d.witness i.src)
+    (filled : ∀ n later, n :: later <:+ m :: xs → ThroughWritesFilled R i.src i.env i.start n later)
+    (plain : i.Plain m xs) (members : i.MemberEntryRows d xs)
+    (decls : DeclarationsAgree R i.src)
+    (listed : ∀ pt k j, d.nodes pt = some (k, j) → k < (R.bodies i.src).length)
+    (nodes : ∀ n u ys, n :: u :: ys <:+ m :: xs → (i.real d).run.EntryNodes n)
+    (compared : ∀ u ys, u :: ys <:+ xs → ∀ {s st h rest store events entry args dests resume},
+      RanRow i.code u s st h rest store events (.call entry args dests resume) →
+      ∀ k b, d.nodes entry = some (k, 0) → (R.bodies i.src)[k]? = some b → PassedRowsApart b args)
+    (cuts : ∀ s act ms p a inputs, ms <:+ m :: xs → R.Traced i.src s act ms p a inputs →
+      ∀ fn ∈ (R.source i.src).fns, p.fn = fn.name → ∀ body, FnRow R d.witness i.src fn body →
+        RunCuts R i.src s act fn.name body.row (knownOf R i.src fn) (UsedIn R i.src fn.name) (m :: xs)) :
+    ∃ track, TracksHistory R d.witness i.src (m :: xs) track ∧
+      HistoryRows d.witness i.src (m :: xs) track := by
+  have know := FormalsApart.runsKnown_of_rules runsCovered acceptedCodeFormed i.accepts reads laws sound
+  obtain ⟨track, tracks⟩ := tracking i d formed texts once reads laws sound ex none_
+  refine ⟨track, tracks, ?_⟩
+  intro s act ms p a inputs sub trace st state
+  obtain ⟨_, mem⟩ := Formed.stated_entry reads state
+  rw [Formed.symbolic_table] at mem
+  obtain ⟨fn, member, part⟩ := List.mem_flatMap.mp mem
+  have name : p.fn = fn.name := Formed.part_named R i.src reads member _ part
+  obtain ⟨_, _, _, _, began⟩ := (traced_places know i.accepts ex trace sub).1
+  obtain ⟨point, body, row, apart, elements, copies⟩ :=
+    initial.installed_on ex none_ past views formed texts once reads laws sound places
+      plain members decls listed nodes compared began member name
+  have starts := starts_at_installation know ex none_ i.accepts formed texts once ends entries
+    began member name point row places (Past.earlier_race_free past ex) apart elements copies
+  have localCuts := cuts s act ms p a inputs sub trace fn member name body row
+  exact ⟨fn, body, member, name, row, tracks s act ms p a inputs sub trace fn member name body row,
+    starts ms p a inputs sub trace name st state,
+    trace_cases_on know i.accepts ex ends entries filled row member starts localCuts, localCuts⟩
+
+#print axioms Initial.history_rows
+#print axioms HistoryRows.arguments
+
+/-- At the local edge input the program entry needs no incoming row.
+For later first readings ask only about the step that actually entered
+the function. No argument of the pending call has to return. -/
+theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
+    (initial : i.Initial d) {m : Event} {xs : Path} {read : Event → Store}
+    (ex : Execution i.code i.env (m :: xs)) (none_ : NoneTaken m) (past : i.Past d read m)
+    (views : letI := R.bodyTypes i.src;
+      ViewsAgree (R.cells i.src) (R.answers i.src) (R.bodies i.src) (R.functions i.src)
+        (R.nodeStates i.src) d.views)
+    (formed : SitesFormed (R.code i.src))
+    (texts : ReaderTexts (R.code i.src).base.params (R.code i.src).base.source)
+    (once : (R.typing i.src).SettlesAsRows (R.code i.src).base.params (R.code i.src).base.source)
+    (reads : R.Reads i.src) (laws : StateLaws (R.setting i.src))
+    (sound : DerivesSound (R.setting i.src) (R.derives i.src))
+    (places : RowsNameTheirPlaces (P := SourcePt) i.code i.env)
+    (ends : RegionReads.AllSelectionsEnd (R.setting i.src) ((R.symbolic i.src).transfers (R.derives i.src)))
+    (entries : EntryRowsListed d.witness i.src)
+    (filled : ∀ n later, n :: later <:+ m :: xs → ThroughWritesFilled R i.src i.env i.start n later)
+    (plain : i.Plain m xs) (members : i.MemberEntryRows d xs)
+    (decls : DeclarationsAgree R i.src)
+    (listed : ∀ pt k j, d.nodes pt = some (k, j) → k < (R.bodies i.src).length)
+    (nodes : ∀ n u ys, n :: u :: ys <:+ m :: xs → (i.real d).run.EntryNodes n)
+    (compared : ∀ u ys, u :: ys <:+ xs → ∀ {s st h rest store events entry args dests resume},
+      RanRow i.code u s st h rest store events (.call entry args dests resume) →
+      ∀ k b, d.nodes entry = some (k, 0) → (R.bodies i.src)[k]? = some b → PassedRowsApart b args)
+    (cuts : ∀ s g, Ready m s g → ∀ fn ∈ (R.source i.src).fns, (SPt.of g.point).fn = fn.name →
+      ∀ body, FnRow R d.witness i.src fn body →
+        RunCuts R i.src s g.readAct fn.name body.row (knownOf R i.src fn) (UsedIn R i.src fn.name) (m :: xs)) :
+    ArgumentInputs d.witness i.src m xs := by
+  have earlier := Past.earlier_race_free past ex
+  refine argumentInputs_of_installation (start := i.start) (received := i.base.entry.2.formed)
+    ⟨i.accepts, reads, laws⟩ sound ex none_ formed texts once ends entries filled places earlier ?_ cuts
+  intro s g _ n prior f e began fn member name
+  exact initial.installed_on ex none_ past views formed texts once reads laws sound places
+    plain members decls listed nodes compared began member name
 
 #print axioms Initial.argumentInputs
 
