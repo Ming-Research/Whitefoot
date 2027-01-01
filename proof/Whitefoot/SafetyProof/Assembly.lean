@@ -8,6 +8,7 @@ public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.HandBackPrivate
 public import Whitefoot.CallProof.HandBackListing
 public import Whitefoot.OwnProofs.ReadsTyped
+public import Whitefoot.OwnProofs.MemberFacts
 public import Whitefoot.SafetyProof.PrefixFrames
 public import Whitefoot.CallProof.Progress
 public import Whitefoot.SafetyProof.Calls
@@ -62,6 +63,71 @@ theorem concreteLawful (g : ReadProgram.Given) (src : SourceProgram) (prm : RowP
   intro _ _ program variants fields constants
   obtain ⟨keeps, changes⟩ := ReadProgram.chapterInput_windows g src prm program
   exact ⟨program, concretePlain g src prm, variants, fields, constants, keeps, changes⟩
+
+section
+variable {C P : Type} [Code C P] {c : C} {env : Env} {u v : Machine P} {src : StepSource}
+
+private theorem initialStrand {st : Strand P} (mem : st ∈ (Machine.start c).strands) :
+    st.steps = 0 ∧ st.mode = .run := by
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at mem
+  subst st
+  exact ⟨rfl, rfl⟩
+
+/-- The first step either ends execution or advances the initial strand's
+count. There is no outstanding host request at entry. -/
+private theorem firstCannotReturn (step : stepAt c env (Machine.start c) src = some v)
+    (rest : Reaches c env v (Machine.start c)) : False := by
+  have past : v.ended.isSome = true ∨ ∃ st, v.strand? [] = some st ∧ 0 < st.steps := by
+    cases src with
+    | terminate => exact .inl (terminate_ended step)
+    | host s =>
+      simp only [stepAt] at step
+      split at step
+      · unfold produceStep at step
+        cases look : (Machine.start c : Machine P).strand? s with
+        | none => simp [look] at step
+        | some st =>
+          have mode := (initialStrand (c := c) (st := st) (List.mem_of_find?_eq_some look)).2
+          simp [look, mode] at step
+      · contradiction
+    | strand s =>
+      change stepBy c env (Machine.start c) s = some v at step
+      obtain ⟨_, _, next⟩ := stepBy_next step
+      obtain ⟨st, look, _⟩ := (stepStrand_next_shape next).2.1
+      have mem : st ∈ (Machine.start c).strands := List.mem_of_find?_eq_some look
+      have root := strand?_id look
+      simp only [Machine.start, Machine.startAt, List.mem_singleton] at mem
+      rw [mem] at root
+      change [] = s at root
+      subst s
+      rcases StrandSteps.ownCount (.refl _) step look with done | ⟨y, found, inc⟩
+      · exact .inl done
+      · exact .inr ⟨y, found, by omega⟩
+  rcases InOrder.counted_along ((Reaches.refl (Machine.start c)).tail step) rest past with done | ⟨st, look, pos⟩
+  · cases done
+  · exact (Nat.ne_of_gt pos) (initialStrand (c := c) (st := st) (List.mem_of_find?_eq_some look)).1
+
+private theorem noReturn (reach : Reaches c env (Machine.start c) u)
+    (step : stepAt c env u src = some v) (rest : Reaches c env v (Machine.start c)) : False := by
+  cases reach with
+  | refl => exact firstCannotReturn step rest
+  | step _ _ _ _ first path => exact firstCannotReturn first (path.trans (.step _ _ _ src step rest))
+
+theorem rowsAtStart (c : C) (env : Env) : RowsStayLocalIn c env (Machine.start c : Machine P) := by
+  have never {m : Machine P} {s : StrandId} (taken : StepTaken c env (Machine.start c) m s) : False := by
+    obtain ⟨reach, _, step, rest⟩ := taken
+    exact noReturn (src := .strand s) reach step rest
+  refine ⟨fun _ _ _ _ _ _ _ taken => (never taken).elim,
+    fun _ _ st _ _ _ _ reach step rest => (noReturn (src := .host st.id) reach step rest).elim,
+    fun _ _ _ _ _ _ _ _ _ taken => (never taken).elim, ?_⟩
+  intro m st _ _ _ _ _ _ _ _ pass mem mode
+  obtain ⟨reach, back⟩ := pass
+  cases back with
+  | refl => rw [(initialStrand mem).2] at mode; contradiction
+  | step _ _ _ _ first rest => exact (noReturn reach first rest).elim
+
+#print axioms rowsAtStart
+end
 
 namespace Input
 variable {R : Reader} (i : Input R) (d : Reading R)
@@ -223,8 +289,6 @@ structure Members : Prop where
   reads : letI := R.bodyTypes i.src;
     i.AtCut d (CallProof.WrapperReads (R.functions i.src) i.code i.env (i.calls d))
   states : i.AtCut d fun ms p => ∀ q, q ≤ p → PassedStatesHeldAt i.code i.env (i.calls d) ms q
-  /-- No step leads to the start, so `Static.places` says nothing there. -/
-  startRows : RowsStayLocalIn i.code i.env (Machine.start i.code : Event)
   mixed : letI := R.bodyTypes i.src;
           i.AtCut d (CallProof.MixedReads (R.functions i.src) i.code i.env (i.calls d) (R.judges i.src) (i.view d) d.entry)
   other : letI := R.bodyTypes i.src;
@@ -427,7 +491,7 @@ theorem chapters (s : i.Static d) (h : i.Local d i.sourceStore)
         have causes : CallProof.CausePremises (R.functions i.src) i.code (i.calls d) i.env ms p :=
           ⟨run, laid, s.paths, inputs.controls, fun t lt => CallProof.HandBackSources.of_members (owners t lt)⟩
         have stays : RowsStayLocalIn i.code i.env (ms p) :=
-          (Nat.eq_zero_or_pos p).elim (fun zero => by rw [zero, run.1]; exact b.startRows)
+          (Nat.eq_zero_or_pos p).elim (fun zero => by rw [zero, run.1]; exact rowsAtStart _ _)
             (s.stays (fun m reach => (all m reach).order.1) run)
         have basis := s.basis
         ⟨(b.mixed ms p run endpoint before last cut).inputs run laid s.paths s.written basis.values stays .own
