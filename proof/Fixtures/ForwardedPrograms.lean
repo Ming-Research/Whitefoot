@@ -310,6 +310,139 @@ fn main() -> result: unit pure {
 }
 "
 
+/-- Other rows over a place read twice. Each function states a requirement again,
+of the same reads, where only the part its row names is known. -/
+private def rereads := "struct Stack {
+  slots: Slots<u64, 4>;
+  count: u64;
+}
+
+fn within(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires imin(iand(p^.len, 1_u64), 3_u64) < 1_u64;
+} {
+  invariant kept_within: imin(iand(p^.len, 1_u64), 3_u64) < 1_u64;
+  return p^.len;
+}
+
+fn pair(p: &Slots<u64, 4>, q: &Slots<u64, 4>) -> n: u64 reads(p.len), reads(q.len) contract {
+  requires imin(p^.len, q^.len) < 2_u64;
+} {
+  invariant kept_pair: imin(p^.len, q^.len) < 2_u64;
+  if p^.len < 2_u64 {
+    return p^.len;
+  }
+  return q^.len;
+}
+
+fn member(s: &Stack) -> n: u64 reads(s.slots.len) contract {
+  requires imin(s^.slots.len, 3_u64) < 2_u64;
+} {
+  invariant kept_member: imin(s^.slots.len, 3_u64) < 2_u64;
+  return s^.slots.len;
+}
+
+fn number(s: &Stack) -> n: u64 reads(s.count) contract {
+  requires imin(s^.count, 3_u64) < 2_u64;
+} {
+  invariant kept_number: imin(s^.count, 3_u64) < 2_u64;
+  return s^.count;
+}
+
+fn element(w: &Slots<Slots<u64, 4>, 2>, j: u64) -> n: u64 reads(w[j].len) contract {
+  requires j < w^.len;
+  requires imin(w^[j].len, 3_u64) < 2_u64;
+} {
+  invariant kept_element: imin(w^[j].len, 3_u64) < 2_u64;
+  return w^[j].len;
+}
+
+fn head(r: &Ring<u64, 4>) -> n: u64 reads(r.head) contract {
+  requires imin(r^.head, 3_u64) < 2_u64;
+} {
+  invariant kept_head: imin(r^.head, 3_u64) < 2_u64;
+  return r^.head;
+}
+
+fn until(p: &Slots<u64, 4>, b: &Array<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires forall low(k in 0_u64..imin(p^.len, 3_u64)): b^[k] < 5_u64;
+} {
+  invariant kept_until: forall low(k in 0_u64..imin(p^.len, 3_u64)): b^[k] < 5_u64;
+  return p^.len;
+}
+
+fn through(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires imin(p^.len, 3_u64) < 2_u64;
+} {
+  let r = &p^;
+  invariant kept_through: imin(r^.len, 3_u64) < 2_u64;
+  return r^.len;
+}
+
+fn before(p: &Slots<u64, 4>) -> n: u64 writes(p.last), writes(p.len) contract {
+  requires p^.len > 0_u64;
+  requires imin(p^.len, 3_u64) == 2_u64;
+  ensures imin(entry(p)^.len, 3_u64) == 2_u64;
+} {
+  let x = take_back(window: p);
+  return x;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
+"
+
+/-- Each function states of another window, part, element, measure or version what
+its requirement says of the first. -/
+private def others := "struct Stack {
+  left: Slots<u64, 4>;
+  right: Slots<u64, 4>;
+}
+
+fn window(p: &Slots<u64, 4>, q: &Slots<u64, 4>) -> n: u64 reads(q.len) contract {
+  requires imin(p^.len, 3_u64) < 2_u64;
+} {
+  invariant other_window: imin(q^.len, 3_u64) < 2_u64;
+  return q^.len;
+}
+
+fn field(s: &Stack) -> n: u64 reads(s.right.len) contract {
+  requires imin(s^.left.len, 3_u64) < 2_u64;
+} {
+  invariant other_field: imin(s^.right.len, 3_u64) < 2_u64;
+  return s^.right.len;
+}
+
+fn element(w: &Slots<Slots<u64, 4>, 2>, i: u64, j: u64) -> n: u64 reads(w[j].len) contract {
+  requires i < w^.len;
+  requires j < w^.len;
+  requires imin(w^[i].len, 3_u64) < 2_u64;
+} {
+  invariant other_element: imin(w^[j].len, 3_u64) < 2_u64;
+  return w^[j].len;
+}
+
+fn measure(r: &Ring<u64, 4>) -> n: u64 reads(r.len) contract {
+  requires imin(r^.head, 3_u64) < 2_u64;
+} {
+  invariant other_measure: imin(r^.len, 3_u64) < 2_u64;
+  return r^.len;
+}
+
+fn version(p: &Slots<u64, 4>) -> n: u64 writes(p.last), writes(p.len) contract {
+  requires p^.len > 0_u64;
+  requires imin(p^.len, 3_u64) == 2_u64;
+} {
+  let x = take_back(window: p);
+  invariant other_version: imin(p^.len, 3_u64) == 2_u64;
+  return x;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
+"
+
 /-- What is not as expected of a text with one line changed. -/
 private def verdict (text old new : String) (expected : List (String × String)) : List String :=
   if !old.isEmpty && (text.splitOn old).length != 2 then [s!"{old}: not one line"] else
@@ -363,6 +496,14 @@ private def nothing := "requires p^.len >= 0_u64;"
 #eval demand (verdict again "  invariant kept: imin(p^.len, 3_u64) < 2_u64;\n" "" [])
 #eval demand (verdict again "requires imin(p^.len, 3_u64) < 2_u64;" nothing
   [("requirement", "let n = least(w: p);"), ("state", "invariant kept: imin(p^.len, 3_u64) < 2_u64;")])
+
+#eval demand (verdict rereads "" "" [])
+#eval demand <|
+  let expected := [("window", "imin(q^.len, 3_u64) < 2_u64;"), ("field", "imin(s^.right.len, 3_u64) < 2_u64;"),
+    ("element", "imin(w^[j].len, 3_u64) < 2_u64;"), ("measure", "imin(r^.len, 3_u64) < 2_u64;"),
+    ("version", "imin(p^.len, 3_u64) == 2_u64;")].map fun (f, clause) => ("state", s!"invariant other_{f}: {clause}")
+  let got := refused (bundle others)
+  if got.length == expected.length && expected.all got.contains then [] else [s!"others: {got}, not {expected}"]
 
 /-! ## A step that the basis makes redundant [PRF-1, DER-3] -/
 
