@@ -70,14 +70,16 @@ def destinations (ps : Points) (pt : SourcePt) (stmt : Modules.StmtW)
 def RecordBody.callNode (r : RecordBody) (ps : Points) (o : Outer)
     (prog : Prog Ty RelClause) (I : ChapterInput) (flow : ReferenceFacts)
     (pt : SourcePt) (i : Nat) (stmt : Modules.StmtW) (tree : Tree) (c : Modules.CallW)
-    (use : CallUse) : Option (NodeView Ty) := do
-  let target ← callTarget r.built o r.caller.inst c
-  let callee ← boundaryOf prog target
-  let site ← callAt I.cells (concreteInstance r.caller.inst) target callee c use.places.read use.places.value
+    (use : CallUse) : Except String (NodeView Ty) := do
+  let some target := callTarget r.built o r.caller.inst c | throw "target"
+  let some callee := boundaryOf prog target | throw "boundary"
+  let some site := callAt I.cells (concreteInstance r.caller.inst) target callee c
+      use.places.read use.places.value | throw "arguments"
   let site := { site with starts := (spawnBinding? tree).isSome || (spawnStatement? tree).isSome }
-  let (tail, sole, direct) ← r.transferShape i c
+  let some (tail, sole, direct) := r.transferShape i c | throw "transfer shape"
   if tail then
-    return .tail site (← tailAt I.cells I.partDepth flow.body use.state sole direct)
+    let some tailFacts := tailAt I.cells I.partDepth flow.body use.state sole direct | throw "tail facts"
+    return .tail site tailFacts
   return .call site (destinations ps pt stmt site)
 
 /-- The settled reference analysis is available before reading call
@@ -220,26 +222,43 @@ in the shared numbering. Only its location and event offset come from
 the ownership pass. A missing occurrence cannot erase a recorded call. -/
 def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
     (inputs : RecordBody → ReadBodies.ReadBody Ty → Boundary Ty RelClause → Nat → PointInputs) (prog : Prog Ty RelClause)
-    (f : SourceFn) : Option (CheckedBody I.cells b ps inputs f.name) := do
-  let record ← recorded (recordBody b f)
+    (f : SourceFn) : Except ReadBodies.UnreadForm (CheckedBody I.cells b ps inputs f.name) := do
+  let decl := (b.callable? f.name).map (·.site)
+  let missing := fun (site : Option Modules.Site) (what : String) =>
+    ({ fn := f.name, site, form := .form s!"unread call body: {what}" } : ReadBodies.UnreadForm)
+  let some record := recorded (recordBody b f) |
+    throw (missing decl "record")
   let r := record.val
-  let boundary ← recorded (b.boundary? r.caller)
+  let some boundary := recorded (b.boundary? r.caller) |
+    throw (missing decl "boundary")
   let self := boundary.val
-  let partAt ← recorded (ps.bodies.parts.lookup f.name).join
+  let some partAt := recorded (ps.bodies.parts.lookup f.name).join |
+    throw (missing decl "body")
   let part := partAt.val
-  let fn ← recorded (ps.bodies.parts.findIdx? (·.1 == f.name))
+  let some fn := recorded (ps.bodies.parts.findIdx? (·.1 == f.name)) |
+    throw (missing decl "function number")
   let points := inputs r part self fn.val
   let flow := points.flow
-  guard flow.analysis.converged
+  unless flow.analysis.converged do throw (missing decl "reference convergence")
+  -- A failed formation can leave a later operand without a holder. Retain
+  -- the existing analysis alongside the stop, without deriving it again.
+  let operandStop := fun site why =>
+    match flow.analysis.rejections.head? with
+    | none => missing site why
+    | some issue => missing site s!"{why}, ownership {issue.rule} at node {issue.node}: {issue.payload}"
   let mut nodes := List.replicate part.body.nodes.length (NodeView.other : NodeView Ty)
   let mut effects : List (Nat × List PathAccess) := []
   let mut aliases : List (Nat × List (String × String)) := []
   let mut answers : List (AnswerAt I.cells points) := []
   let mut sites : List (Nat × Modules.Site) := []
   for pos in (part.points.map fun p => p.1.1).eraseDups do
-    let (i, stmt) ← r.statement pos
-    let tree ← stmtAt f.body pos
-    let calls ← r.boundaryCalls i stmt
+    let some (i, stmt) := r.statement pos |
+      throw (missing decl s!"statement {pos}")
+    let here := some stmt.site
+    let some tree := stmtAt f.body pos |
+      throw (missing here "statement tree")
+    let some calls := r.boundaryCalls i stmt |
+      throw (missing here "call classification")
     -- An ordinary assignment locates its destination on resumption.
     -- An in-place call already takes the destination at the transfer.
     let delayed := match stmt.kind with
@@ -254,43 +273,53 @@ def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
     for ((p, phase), _) in part.points do
       if p != pos then continue
       let pt : SourcePt := { fn := f.name, pos, phase }
-      let (_, js) ← ps.bodies.nodesOf pt
+      let some (_, js) := ps.bodies.nodesOf pt |
+        throw (missing here s!"nodes at phase {phase}")
       for j in js do
-        let node ← part.body.nodes[j]?
+        let some node := part.body.nodes[j]? |
+          throw (missing here s!"node {j}")
         let prior := node.evs.findIdx? fun
           | .call .. | .update .. | .start .. => true
           | _ => false
         let facts := points.facts j
-        let some checked := nodeUse r I flow pos i j (prior.getD 0) facts.positions facts.captures (points.raw j) | none
+        let some checked := nodeUse r I flow pos i j (prior.getD 0) facts.positions facts.captures (points.raw j) |
+          throw (missing here s!"operand state at node {j}")
         let use := checked.val
         if !use.env.aliases.isEmpty then aliases := (j, use.env.aliases) :: aliases
         answers := ⟨(j, use.node), checked.property⟩ :: answers
         if phase == 0 && first.isNone then
           first := some j
-          let accesses ← r.contributions use.places i stmt (!delayed) true
+          let some accesses := r.contributions use.places i stmt (!delayed) true |
+            throw (operandStop here s!"effects at node {j}")
           effects := (j, accesses) :: effects
         if phase == 1 && pending then
           pending := false
-          let accesses ← r.contributions use.places i stmt true false
+          let some accesses := r.contributions use.places i stmt true false |
+            throw (operandStop here s!"effects at node {j}")
           effects := (j, accesses) :: effects
         last := some j
         if prior.isSome then
-          let c :: rest := remaining | none
+          let c :: rest := remaining | throw (missing here s!"call occurrence at node {j}")
           remaining := rest
-          let kind ← r.callNode ps o prog I flow pt i stmt tree c use
+          let kind ← (r.callNode ps o prog I flow pt i stmt tree c use).mapError fun why =>
+            operandStop (some c.site) s!"call {why} at node {j}"
           nodes := nodes.set j kind
           sites := (j, c.site) :: sites
         else
           sites := (j, stmt.site) :: sites
-    guard (remaining.isEmpty && !pending)
-    let j ← last
-    let finish ← r.finishNode pos tree i stmt
+    unless remaining.isEmpty && !pending do throw (missing here "unplaced call or destination")
+    let some j := last |
+      throw (missing here "last node")
+    let some finish := r.finishNode pos tree i stmt |
+      throw (missing here "statement exit")
     match finish, nodes[j]? with
     | .other, _ | .ret _, some (.tail ..) => pure ()
     | _, some .other => nodes := nodes.set j finish
-    | _, _ => none
-  let states ← recorded ((List.range nodes.length).mapM fun j => answers.find? (·.val.1 == j))
-  let control ← ps.checkedControl r nodes fun j => (effects.lookup j).getD []
+    | _, _ => throw (missing here "conflicting exit")
+  let some states := recorded ((List.range nodes.length).mapM fun j => answers.find? (·.val.1 == j)) |
+    throw (missing decl "node answers")
+  let some control := ps.checkedControl r nodes (fun j => (effects.lookup j).getD []) |
+    throw (missing decl "control flow")
   let view := control.val.1
   let written := control.val.2
   return ⟨⟨{ view with aliases }, states.val.map (·.val.2), sites ++ written, flow.analysis⟩, by
@@ -307,10 +336,10 @@ def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
     exact ⟨h.1, f, r, part, self, fn.val, rfl, record.property, boundary.property, fn.property, partAt.property, h.2⟩⟩
 
 abbrev ResultAt (tc : TypeCells Ty) (b : Built) (ps : Points) (inputs : InputAt) :=
-  Σ name : String, Option (CheckedBody tc b ps inputs name)
+  Σ name : String, Except ReadBodies.UnreadForm (CheckedBody tc b ps inputs name)
 
 def readingsOf {tc b ps inputs} (xs : List (ResultAt tc b ps inputs)) :=
-  xs.filterMap fun x => x.2.map fun f => (x.1, f.val)
+  xs.filterMap fun x => x.2.toOption.map fun f => (x.1, f.val)
 
 private theorem lookupInput {tc b ps inputs} (name : String) (f : FunctionReading)
     (xs : List (ResultAt tc b ps inputs)) (h : (readingsOf xs).lookup name = some f) :
@@ -339,10 +368,9 @@ def readCallsChecked (b : Built) (o : Outer) (sites : List SourceSite) :
   let inputs := ps.inputs b o I
   let prog := functionsOf b o (fun _ => none)
   let results : List (ResultAt I.cells b ps inputs) := b.source.fns.map fun f => ⟨f.name, readFunction ps b o I inputs prog f⟩
-  let bad := results.filterMap fun ⟨name, body⟩ =>
-    if body.isSome then none else
-      some ({ fn := name, site := (b.callable? name).map (·.site)
-              form := .form "unread call body" } : ReadBodies.UnreadForm)
+  let bad := results.filterMap fun x => match x.2 with
+    | .error why => some why
+    | .ok _ => none
   if !bad.isEmpty then throw bad
   let readings := readingsOf results
   let functions := functionsOf b o fun name => (readings.lookup name).map FunctionReading.view
@@ -427,24 +455,29 @@ def readChapters (g : Given) (src : SourceProgram) (sites : List SourceSite) : P
 
 private theorem sourceBoundary {ps : Points} {b : Built} {o : Outer} {I : ChapterInput}
     {inputs : InputAt} {prog : Prog Ty RelClause} {f : SourceFn}
-    (ok : (readFunction ps b o I inputs prog f).isSome = true) :
+    {checked : CheckedBody I.cells b ps inputs f.name}
+    (ok : readFunction ps b o I inputs prog f = .ok checked) :
     ∃ c, b.callable? f.name = some c ∧ (Modules.definitionOf b.parts.raw c.inst.fn).isSome = true ∧
       (b.boundary? c).isSome = true := by
-  obtain ⟨_,read⟩ := Option.isSome_iff_exists.mp ok
-  unfold readFunction at read
-  obtain ⟨r,_,read⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨bd,_,_⟩ := Option.bind_eq_some_iff.mp read
-  have recd := r.property
-  have boundary := Option.isSome_iff_exists.mpr ⟨_,bd.property⟩
-  unfold recordBody at recd
-  obtain ⟨c,atName,recd⟩ := Option.bind_eq_some_iff.mp recd
-  obtain ⟨⟨_,_,_⟩,defn,recd⟩ := Option.bind_eq_some_iff.mp recd
-  obtain ⟨_,_,eq⟩ := Option.bind_eq_some_iff.mp recd
-  rw [← Option.some.inj eq] at boundary
-  exact ⟨c,atName,Option.isSome_iff_exists.mpr ⟨_,defn⟩, boundary⟩
+  unfold readFunction at ok
+  dsimp only at ok
+  split at ok
+  · rename_i r _
+    split at ok
+    · rename_i bd _
+      have recd := r.property
+      have boundary := Option.isSome_iff_exists.mpr ⟨_,bd.property⟩
+      unfold recordBody at recd
+      obtain ⟨c,atName,recd⟩ := Option.bind_eq_some_iff.mp recd
+      obtain ⟨⟨_,_,_⟩,defn,recd⟩ := Option.bind_eq_some_iff.mp recd
+      obtain ⟨_,_,eq⟩ := Option.bind_eq_some_iff.mp recd
+      rw [← Option.some.inj eq] at boundary
+      exact ⟨c,atName,Option.isSome_iff_exists.mpr ⟨_,defn⟩, boundary⟩
+    · cases ok
+  · cases ok
 
 private theorem readingSome {tc b ps inputs name} {xs : List (ResultAt tc b ps inputs)}
-    {f : CheckedBody tc b ps inputs name} (mem : ⟨name,some f⟩ ∈ xs) :
+    {f : CheckedBody tc b ps inputs name} (mem : ⟨name,.ok f⟩ ∈ xs) :
     ((readingsOf xs).lookup name).isSome = true := by
   induction xs with
   | nil => contradiction
@@ -479,11 +512,10 @@ theorem sourceView {b : Built} {o : Outer} {sites : List SourceSite} {c : CallRe
       have hit := good _ (List.mem_map_of_mem mem)
       dsimp only at hit
       split at hit
-      · rename_i present
-        refine ⟨?_,sourceBoundary present⟩
-        obtain ⟨x,hx⟩ := Option.isSome_iff_exists.mp present
+      · contradiction
+      · rename_i x hx
+        refine ⟨?_,sourceBoundary hx⟩
         apply readingSome (f := x)
         exact List.mem_map.mpr ⟨f,mem,by rw [hx]⟩
-      · contradiction
 
 end Kernel.ReadProgram

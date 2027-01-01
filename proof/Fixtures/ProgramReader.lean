@@ -67,7 +67,7 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
   ["[]", "[]", "[]"]
 #guard ["Shared<u64>", "SharedRead<u64>"].all fun kind =>
   domain (atomicSource kind " when value^ == 0_u64") ==
-    reprStr [ReadBodies.Unread.form "unread call body"]
+    reprStr [ReadBodies.Unread.form "unread call body: control flow"]
 
 -- No body of a repeatable function is judged, so the word alone takes the
 -- verdict away [REP-1].
