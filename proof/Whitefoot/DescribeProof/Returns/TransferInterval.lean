@@ -463,6 +463,40 @@ private theorem variants_last_range {T : Type} {tc : TypeCells T} {v : Valuation
     rw [VariantsHeld] at tags
     exact ⟨tags.1, fun y next => ih (tags.2 y next)⟩
 
+/-- On a single place, failure is a wrong payload tag at the selected
+child, or a storage step whose descriptor could actually be read. -/
+def FailedBase {T : Type} (st : Store) (q d : Place) (step : StepR T) : Prop :=
+  (∃ variant i, step = .payload variant i ∧ ¬ tagHeld st (.one q) step ∧
+    (q.below [i]).covers d = true) ∨
+  (∃ t n h c, step.baseTy? = some t ∧ descriptor st q = some (n, h, c))
+
+private theorem failed_base {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Valuation}
+    {st : Store} {q d : Place} {step : StepR T} {u : Sel}
+    (atStep : selStep tc v st (.one q) step = some u) (above : Over d u)
+    (bad : ¬ tagHeld st (.one q) step ∨ Sel.stepBound tc v st (.one q) step = false ∨
+      Sel.stepShaped tc v st (.one q) step = false) : FailedBase st q d step := by
+  cases step with
+  | payload variant i =>
+    change some (Sel.one (q.below [i])) = some u at atStep
+    cases atStep
+    simp [Over, Sel.reach] at above
+    simp only [Sel.stepBound, Sel.stepShaped, Bool.true_eq_false, or_false] at bad
+    exact .inl ⟨variant, i, rfl, bad, above⟩
+  | deref | field | key | keys | measure =>
+    simp [tagHeld, Sel.stepBound, Sel.stepShaped] at bad
+  | segment t i =>
+    simp only [selStep] at atStep
+    split at atStep
+    · rename_i a n h c get desc
+      exact .inr ⟨t, n, h, c, rfl, desc⟩
+    · cases atStep
+  | index | range | part | page | segAll =>
+    cases desc : descriptor st q with
+    | none => simp [selStep, desc] at atStep
+    | some triple =>
+      obtain ⟨n, h, c⟩ := triple
+      exact .inr ⟨_, n, h, c, rfl, desc⟩
+
 /-- The first failed check is at a place above the write, or at a
 nonfinal range of captured elements. An index into captured elements
 already had to be in bounds for the walk to produce a selection. -/
@@ -471,7 +505,9 @@ def FailedCut {T : Type} [DecidableEq T] (tc : TypeCells T) (v : Valuation) (st 
   ∃ pre step post z, ss = pre ++ step :: post ∧ VariantsHeld tc v st x pre ∧
     StandsFrom tc v st x pre z ∧ Over d z ∧
     (¬ tagHeld st z step ∨ z.stepBound tc v st step = false ∨ z.stepShaped tc v st step = false) ∧
-    (∀ b es, z = .elems b es → ∃ t lo hi, step = .range t lo hi ∧ post ≠ [])
+    (∀ q, z = .one q → FailedBase st q d step) ∧
+    (∀ b es, z = .elems b es → ∃ t lo hi, step = .range t lo hi ∧ post ≠ [] ∧ b.keyed = false ∧
+      v lo < es.length ∧ es.length < v hi ∧ ∃ p ∈ (es.drop (v lo)).take (v hi - v lo), p.covers d = true)
 
 theorem FailedStep.locate {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Valuation} {st : Store}
     {x y : Sel} {ss : List (StepR T)} {d : Place}
@@ -489,19 +525,35 @@ theorem FailedStep.locate {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Val
   obtain ⟨p, mem, cov⟩ := hit
   have above := over_start (tc := tc) (val := v) (S := st) (x := z) (y := y) nd tail
     (d := d) ⟨p, Sel.places_reach mem, cov⟩
-  refine ⟨pre, step, post, z, rfl, tags, stood, above, failed, ?_⟩
-  rintro b es rfl
-  have next : ∃ u, selStep tc v st (.elems b es) step = some u := by
-    change post.foldl (ovStep tc v st) (selStep tc v st (.elems b es) step) = some y at tail
-    cases eq : selStep tc v st (.elems b es) step with
-    | some u => exact ⟨u, rfl⟩
+  have next : ∃ u, selStep tc v st z step = some u ∧ Over d u := by
+    change post.foldl (ovStep tc v st) (selStep tc v st z step) = some y at tail
+    cases eq : selStep tc v st z step with
+    | some u =>
+      rw [eq] at tail
+      have rest : .deref ∉ post := fun mem => nd (List.mem_cons_of_mem _ mem)
+      exact ⟨u, rfl, over_start rest tail ⟨p, Sel.places_reach mem, cov⟩⟩
     | none => rw [eq, walk_sees.foldl_none] at tail; contradiction
-  obtain ⟨u, atStep⟩ := next
+  obtain ⟨u, atStep, after⟩ := next
+  refine ⟨pre, step, post, z, rfl, tags, stood, above, failed, ?_, ?_⟩
+  · rintro q rfl
+    exact failed_base atStep after failed
+  rintro b es rfl
   cases step with
   | range t lo hi =>
-    refine ⟨t, lo, hi, rfl, ?_⟩
-    rintro rfl
-    exact cut (variants_last_range tags t lo hi) (.inr ⟨pre, t, lo, hi, _, rfl, stood, tail⟩)
+    have more : post ≠ [] := by
+      rintro rfl
+      exact cut (variants_last_range tags t lo hi) (.inr ⟨pre, t, lo, hi, _, rfl, stood, tail⟩)
+    cases key : b.keyed with
+    | true => simp [selStep, key] at atStep
+    | false =>
+      simp only [selStep, key, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at atStep
+      subst u
+      simp only [Over, Sel.reach, RunBase.advance_keyed, key, Bool.false_eq_true, ↓reduceIte] at after
+      obtain ⟨a, member, over⟩ := after
+      have len := List.length_pos_of_mem member
+      rw [List.length_take, List.length_drop] at len
+      simp [tagHeld, Sel.stepBound, Sel.len?, Sel.stepShaped, Sel.lenShaped] at failed
+      exact ⟨t, lo, hi, rfl, more, key, by omega, by omega, a, member, over⟩
   | index t i =>
     change es[v i]?.map Sel.one = some u at atStep
     obtain ⟨a, found, _⟩ := Option.map_eq_some_iff.mp atStep
