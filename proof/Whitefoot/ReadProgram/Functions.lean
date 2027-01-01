@@ -140,16 +140,20 @@ def StatementReader.visit (s : StatementReader) (cur : CallCursor) (atNode : Nat
   let effects ← s.accesses cur phase j use
   let aliases := if use.env.aliases.isEmpty then cur.out.aliases else (j, use.env.aliases) :: cur.out.aliases
   let out := { cur.out with effects, aliases, answers := (j, use.node) :: cur.out.answers }
-  let next := { cur with out, last := some j, began := cur.began || phase == 0,
-                 pending := cur.pending && phase != 1 }
+  let next := { cur with
+    out
+    last := some j
+    began := cur.began || phase == 0
+    pending := cur.pending && phase != 1 }
   match prior with
   | none => return { next with out := { out with sites := (j, s.stmt.site) :: out.sites } }
   | some _ =>
     let c :: rest := cur.remaining | none
     let d := s.reader
     let kind ← d.r.callNode d.ps d.o d.prog d.input d.points.flow (s.point phase) s.i s.stmt s.tree c use
-    return { next with remaining := rest,
-             out := { out with nodes := out.nodes.set j kind, sites := (j, c.site) :: out.sites } }
+    return { next with
+      remaining := rest
+      out := { out with nodes := out.nodes.set j kind, sites := (j, c.site) :: out.sites } }
 
 def NodeReading.finish (out : NodeReading) (j : Nat) (finish : NodeView Ty) : Option NodeReading :=
   match finish, out.nodes[j]? with
