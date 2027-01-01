@@ -1,0 +1,195 @@
+module
+
+public import Whitefoot.SafetyProof.EdgeTracking
+public import Whitefoot.ViewsProof.Typed
+
+/-! # The row and saved arguments at a first reading
+
+At program start the entry checks supply the two bindings. For a
+call or start, compare them in the store made by binding that row's
+arguments. Neither comparison needs a return. -/
+
+@[expose] public section
+
+
+namespace Kernel.ReferentVersions
+
+variable {R : Reader} {w : Witness R} {src : SourceProgram} {g : SourceFn} {body : Body R.BodyTy}
+
+/-- Read the row directly at the mapped entry node, without asking
+for the frame to have taken a step there. -/
+theorem FnRow.of_node
+    (views : letI := R.bodyTypes src;
+      ViewsAgree (R.cells src) (R.answers src) (R.bodies src) (R.functions src) (R.nodeStates src) w.views)
+    {i j : Nat} (node : w.nodeOf.node (entryOf g) = some (i, j))
+    (code : (R.bodies src)[i]? = some body) (inside : j < body.nodes.length) :
+    FnRow R w src g body := by
+  letI := R.bodyTypes src
+  have cl := ViewsProof.clauses views.program
+  obtain ⟨fn, v, found, has, _⟩ := ViewsProof.view_exists cl.functions cl.numbered code
+    (List.getElem?_eq_getElem inside)
+  refine ⟨i, j, fn, v, w.views.node i j, R.nodeStates src (w.views.name i) (w.views.node i j),
+    node, code, ?_, ?_⟩
+  · unfold viewAt
+    rw [found, Option.bind_some, has]
+    rfl
+  · have rows := (Bool.and_eq_true_iff.mp (ViewsProof.functionsAll_at cl.rows code found)).1
+    exact List.all_eq_true.mp rows j (List.mem_range.mpr inside)
+
+/-- The facts used from one actual installation, before tracing
+the activation to any of its later points. -/
+def EntryRowFacts (w : Witness R) (src : SourceProgram) (fn : SourceFn) (store : Store) (act : ActId) : Prop :=
+  ∃ b, FnRow R w src fn b ∧ ParameterWritesApart store b act ∧ ElementsKept store b act ∧
+    ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+      store.root? (.binding act (entryName x)) = store.root? (.binding act x)
+
+open DescribeProof
+
+theorem installed_of_entering
+    (views : letI := R.bodyTypes src;
+      ViewsAgree (R.cells src) (R.answers src) (R.bodies src) (R.functions src) (R.nodeStates src) w.views)
+    (names : namesFormed (R.bodies src) = true)
+    {val : Valuation} {caller j : Nat} {st store : Store} {act fresh : ActId}
+    {before : Nat → Option Store} {frames : List (Frame SourcePt)} {events : List RowEvent}
+    {ctl : Control SourcePt} {args : List (String × Held)}
+    (enters : EntryRows.Entering ctl (entryOf g) args)
+    (real : stepRealizes (R.cells src) val (R.bodies src) w.nodeOf (R.answers src)
+      caller j st act before frames (.ok store events ctl) = true)
+    {m : Machine SourcePt} (stored : m.store = bindArgs store fresh args)
+    (entry : ∀ i, w.nodeOf (entryOf g) = some (i, 0) →
+      ∃ b, (R.bodies src)[i]? = some b ∧ 0 < b.nodes.length ∧ rowsApartHeld m.store b fresh = true) :
+    EntryRowFacts w src g m.store fresh := by
+  obtain ⟨i, node, _⟩ := EntryRows.entering_names enters real
+  obtain ⟨b, code, inside, apart⟩ := entry i node
+  refine ⟨b, FnRow.of_node (w := w) views node code inside, parameterWritesApart apart, elementsKept apart, ?_⟩
+  intro x t param
+  obtain ⟨v, one, two⟩ := EntryArguments.entering_copies enters real node code param
+  have distinct := EntryRows.entering_distinct names enters real
+  rw [stored]
+  exact (bindArgs_lookup store fresh args distinct two).trans (bindArgs_lookup store fresh args distinct one).symm
+
+/-- A call member can resume at the point of the frame below.
+Its callee and ordered arguments are unchanged by that reading. -/
+theorem entering_read {store : Store} {caller started : Nat} {b : Body R.BodyTy}
+    {f : Frame SourcePt} {rest : List (Frame SourcePt)} {node : Node R.BodyTy}
+    {ctl seen : Control SourcePt} {args : List (String × Held)} {entry : SourcePt}
+    (enters : EntryRows.Entering ctl entry args)
+    (read : MemberControl.read store b caller w.nodeOf f rest started node ctl = some seen) :
+    EntryRows.Entering seen entry args := by
+  rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩
+  · cases dests with
+    | nil =>
+      cases rest with
+      | nil =>
+        simp only [MemberControl.read] at read
+        split at read
+        · cases read
+          exact .inl ⟨_, _, rfl⟩
+        · cases read
+      | cons below tail =>
+        simp only [MemberControl.read] at read
+        split at read
+        · cases read
+          exact .inl ⟨_, _, rfl⟩
+        · split at read
+          · cases read
+            exact .inl ⟨_, _, rfl⟩
+          · cases read
+    | cons q qs =>
+      simp only [MemberControl.read] at read
+      split at read
+      · cases read
+        exact .inl ⟨_, _, rfl⟩
+      · cases read
+  · simp only [MemberControl.read] at read
+    split at read
+    · cases read
+      exact .inr ⟨_, _, _, rfl⟩
+    · cases read
+
+/-- Apply the comparison to the actual successful frame, even when
+its physical activation differs from the one interpreting the row. -/
+theorem installed_of_frame
+    (views : letI := R.bodyTypes src;
+      ViewsAgree (R.cells src) (R.answers src) (R.bodies src) (R.functions src) (R.nodeStates src) w.views)
+    (names : namesFormed (R.bodies src) = true)
+    {val : Valuation} {caller j started : Nat} {st store : Store} {fresh : ActId}
+    {before : Nat → Option Store} {f : Frame SourcePt} {rest : List (Frame SourcePt)}
+    {events : List RowEvent} {ctl : Control SourcePt} {args : List (String × Held)}
+    (enters : EntryRows.Entering ctl (entryOf g) args)
+    (real : frameRealizes (R.cells src) val (R.bodies src) w.nodeOf (R.answers src)
+      caller j st before f rest started (.ok store events ctl) = true)
+    {m : Machine SourcePt} (stored : m.store = bindArgs store fresh args)
+    (entry : ∀ i, w.nodeOf (entryOf g) = some (i, 0) →
+      ∃ b, (R.bodies src)[i]? = some b ∧ 0 < b.nodes.length ∧ rowsApartHeld m.store b fresh = true) :
+    EntryRowFacts w src g m.store fresh := by
+  unfold frameRealizes frameRealizesAt at real
+  obtain ⟨at_, found, ok⟩ := (Option.any_eq_true _ _).mp real
+  obtain ⟨seen, saw, acts⟩ := (Option.any_eq_true _ _).mp ok
+  obtain ⟨control, read, rfl⟩ := seenResult_ok saw
+  have realized : stepRealizes (R.cells src) val (R.bodies src) w.nodeOf (R.answers src)
+      caller j st f.readAct before (readFrames w.nodeOf (f :: rest)) (.ok store events control) = true := by
+    unfold stepRealizes
+    rw [found]
+    exact acts
+  exact installed_of_entering (w := w) (src := src) (m := m) views names (entering_read (w := w) enters read) realized stored entry
+
+#print axioms installed_of_frame
+#print axioms installed_of_entering
+
+end Kernel.ReferentVersions
+
+namespace Kernel.SafetyAssembly.Input
+
+open DescribeProof ReferentVersions
+
+variable {R : Reader} {i : Input R} {d : Reading R}
+
+/-- An empty predecessor list identifies the actual program entry,
+including its node, argument copies and effect row. -/
+theorem Initial.installed (initial : i.Initial d)
+    (views : letI := R.bodyTypes i.src;
+      ViewsAgree (R.cells i.src) (R.answers i.src) (R.bodies i.src) (R.functions i.src)
+               (R.nodeStates i.src) d.views)
+    (reads : R.Reads i.src) {m n : Event} {xs : Path} {s : StrandId} {act : ActId}
+    {p e : SPt} {a : ArrivalAt (R.setting i.src)} {f : Frame SourcePt} {fn : SourceFn}
+    (ex : Execution i.code i.env (m :: xs))
+    (began : BeganWith R i.src s act (m :: xs) p a n [] f e)
+    (member : fn ∈ (R.source i.src).fns) (name : p.fn = fn.name) :
+    f.point = entryOf fn ∧ EntryRowFacts d.witness i.src fn n.store act := by
+  obtain ⟨rfl, rfl, rfl⟩ := first_start (R := R) (src := i.src) (entryStart := i.start)
+    (received := i.base.entry.2.formed) (execution_suffix _ n [] ex began.sub) began.ready
+  obtain ⟨sig, signature, _⟩ := i.base.entry.1
+  obtain ⟨g, found, _⟩ := Option.bind_eq_some_iff.mp signature
+  have point : (R.entryFrame i.src i.start).point = entryOf g := by
+    show (R.source i.src).entryPt = entryOf g
+    simp only [Source.entryPt, found]
+  have plain : (R.entryFrame i.src i.start).point.caller = none := (R.code i.src).entry_caller
+  have same := began.fn
+  rw [SPt.of_plain plain] at same
+  have named : (R.entryFrame i.src i.start).point.fn = fn.name := same.symm.trans name
+  rw [point, (Formed.entry_point g).1] at named
+  have eq := Formed.function_same reads (List.mem_of_find?_eq_some found) member named
+  subst fn
+  have own : i.start.act = act := by
+    have role : (R.entryFrame i.src i.start).point.memberOf = none := by
+      simp [SourcePt.memberOf, SourcePt.callAct?, SourcePt.inside, plain]
+    exact (MemberStacks.readAct_of_none (f := R.entryFrame i.src i.start) role).symm.trans began.act_
+  rw [← own]
+  obtain ⟨b, code, inside⟩ := initial.first
+  have node : d.witness.nodeOf.node (entryOf g) = some (0, 0) := by
+    rw [← point]
+    exact initial.entry
+  have args := initial.received.args b code
+  refine ⟨point, b, FnRow.of_node (R := R) (src := i.src) (w := d.witness) views node code inside,
+    parameterWritesApart args.apart, elementsKept args.apart, ?_⟩
+  intro x t param
+  obtain ⟨v, one, two, _⟩ := entry_pair args.names args.copies param
+  have lookup : ∀ y, (y, v) ∈ i.start.args →
+      (Machine.start i.code : Machine SourcePt).store.root? (.binding i.start.act y) = some v :=
+    fun _ arg => Machine.start_arg (c := i.code) arg
+  exact (lookup _ two).trans (lookup _ one).symm
+
+#print axioms Initial.installed
+
+end Kernel.SafetyAssembly.Input

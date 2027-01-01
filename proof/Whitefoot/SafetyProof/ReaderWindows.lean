@@ -3,7 +3,7 @@ module
 public import Whitefoot.DescribeProof.ReferentVersions.RunCases
 public import Whitefoot.DescribeProof.WaysKept.CallActs
 public import Whitefoot.SafetyProof.ArgumentWindows
-public import Whitefoot.SafetyProof.EdgeTracking
+public import Whitefoot.SafetyProof.EdgeEntries
 public import Whitefoot.SafetyProof.ReaderAnswers
 public import Whitefoot.SafetyProof.RunCovered
 
@@ -137,10 +137,7 @@ theorem argumentInputs_of_installation (rules : MeasureRules R src)
     (installed : ∀ s g, Ready m s g → ∀ n ys f e,
       BeganWith R src s g.readAct (m :: xs) (SPt.of g.point) (R.reading src m xs s g) n ys f e →
       ∀ fn ∈ (R.source src).fns, (SPt.of g.point).fn = fn.name →
-      f.point = entryOf fn ∧
-      ∃ body, FnRow R w src fn body ∧ ParameterWritesApart n.store body g.readAct ∧
-        ElementsKept n.store body g.readAct ∧ ∀ x t, (x, t, BindMode.ref) ∈ body.params →
-          n.store.root? (.binding g.readAct (entryName x)) = n.store.root? (.binding g.readAct x))
+      f.point = entryOf fn ∧ EntryRowFacts w src fn n.store g.readAct)
     (cuts : ∀ s g, Ready m s g → ∀ fn ∈ (R.source src).fns, (SPt.of g.point).fn = fn.name →
       ∀ body, FnRow R w src fn body →
         RunCuts R src s g.readAct fn.name body.row (knownOf R src fn) (UsedIn R src fn.name) (m :: xs)) :
@@ -235,3 +232,63 @@ theorem writesAtReturn (before : CallWriteApartBefore R src env start m xs)
 #print axioms windowsAtRow
 
 end Kernel.JointInduction.ReaderCalls
+
+namespace Kernel.SafetyAssembly.Input
+
+open DescribeProof ReferentVersions StateProof JointInduction.ReaderCalls
+
+/-- At the local edge input the program entry needs no incoming row.
+For later first readings ask only about the step that actually entered
+the function. No argument of the pending call has to return. -/
+theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
+    (initial : i.Initial d) {m : Event} {xs : Path} {read : Event → Store}
+    (ex : Execution i.code i.env (m :: xs)) (none_ : NoneTaken m) (past : i.Past d read m)
+    (views : letI := R.bodyTypes i.src;
+      ViewsAgree (R.cells i.src) (R.answers i.src) (R.bodies i.src) (R.functions i.src)
+        (R.nodeStates i.src) d.views)
+    (formed : SitesFormed (R.code i.src))
+    (texts : ReaderTexts (R.code i.src).base.params (R.code i.src).base.source)
+    (once : (R.typing i.src).SettlesAsRows (R.code i.src).base.params (R.code i.src).base.source)
+    (reads : R.Reads i.src) (laws : StateLaws (R.setting i.src))
+    (sound : DerivesSound (R.setting i.src) (R.derives i.src))
+    (places : RowsNameTheirPlaces (P := SourcePt) i.code i.env)
+    (ends : RegionReads.AllSelectionsEnd (R.setting i.src) ((R.symbolic i.src).transfers (R.derives i.src)))
+    (entries : EntryRowsListed d.witness i.src)
+    (filled : ∀ n later, n :: later <:+ m :: xs → ThroughWritesFilled R i.src i.env i.start n later)
+    (entered : ∀ s g, Ready m s g → ∀ n u ys f e,
+      BeganWith R i.src s g.readAct (m :: xs) (SPt.of g.point) (R.reading i.src m xs s g) n (u :: ys) f e →
+      f.point.memberOf = none → f.act = g.readAct →
+      ∀ fn ∈ (R.source i.src).fns, (SPt.of g.point).fn = fn.name →
+        f.point = entryOf fn ∧
+        (∃ k st h rest store events ctl args caller j,
+          RanRow i.code u k st h rest store events ctl ∧ EntryRows.Entering ctl f.point args ∧
+          n.store = bindArgs store f.act args ∧ d.nodes h.point = some (caller, j) ∧
+          frameRealizes (R.cells i.src) (d.ownVal u h) (R.bodies i.src) d.nodes (R.answers i.src)
+            caller j u.store (rowStoreBefore i.code u st h) h rest (u.counts h.origin).started
+            (.ok store events ctl) = true) ∧
+        ∀ k, d.nodes f.point = some (k, 0) →
+          ∃ b, (R.bodies i.src)[k]? = some b ∧ 0 < b.nodes.length ∧ rowsApartHeld n.store b f.act = true)
+    (cuts : ∀ s g, Ready m s g → ∀ fn ∈ (R.source i.src).fns, (SPt.of g.point).fn = fn.name →
+      ∀ body, FnRow R d.witness i.src fn body →
+        RunCuts R i.src s g.readAct fn.name body.row (knownOf R i.src fn) (UsedIn R i.src fn.name) (m :: xs)) :
+    ArgumentInputs d.witness i.src m xs := by
+  have earlier := Past.earlier_race_free past ex
+  refine argumentInputs_of_installation (start := i.start) (received := i.base.entry.2.formed)
+    ⟨i.accepts, reads, laws⟩ sound ex none_ formed texts once ends entries filled places earlier ?_ cuts
+  intro s g ready n prior f e began fn member name
+  cases prior with
+  | nil => exact initial.installed views reads ex began member name
+  | cons u ys =>
+    obtain ⟨role, own, _⟩ := first_outside (start := i.start) (received := i.base.entry.2.formed)
+      ex none_ i.accepts formed texts once places earlier began
+    obtain ⟨point, ⟨_, _, _, _, _, _, _, _, _, _, _, enters, stored, _, real⟩, atEntry⟩ :=
+      entered s g ready n u ys f e began role own fn member name
+    rw [point] at enters atEntry
+    refine ⟨point, ?_⟩
+    rw [← own]
+    exact installed_of_frame (w := d.witness) (src := i.src) (m := n)
+      views initial.names enters real stored atEntry
+
+#print axioms Initial.argumentInputs
+
+end Kernel.SafetyAssembly.Input
