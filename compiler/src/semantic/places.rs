@@ -1668,7 +1668,7 @@ pub(crate) fn named_place(expression: &CheckedExpression) -> Option<NamedPlace> 
             named(root, steps, vec![segment.place_step()], NamingForm::Range)
         }
         CheckedExpression::BorrowRangeIndex { place, .. } => named(
-            PlaceRoot::Binding(place.root.binding),
+            place.root.root,
             Vec::new(),
             place.place_path(),
             NamingForm::Borrow,

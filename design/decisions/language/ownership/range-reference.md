@@ -31,9 +31,10 @@ A page reference is one captured page step in the filled window; distinct proved
 - rejected: an agent proposed inferring separation from page arithmetic that depends on the target; the owner rejected it, because the fact language has no relation between a slot and its page.
 
 ### decision run-selectors-as-direct-bases
-A selected segment or page is a direct base for its length read and for element subscripts, whose elements are ordinary element places.
+A selected segment, page or range is a direct base for its length and element subscripts, and a range step's run also for another range step; the elements are ordinary element places.
 - rejected: an agent proposed requiring a borrow before every length read or element access; the owner rejected it, because these places name exactly the place their `&` forms resolve to and add no proof or permission mechanism.
 - rejected: an agent proposed limiting the selected elements to reads and writes; the owner rejected it, because a selected element names exactly an ordinary element place and adds no proof or permission mechanism.
+- rejected: an agent proposed requiring a binding before selecting a second range; the overseer rejected it for the owner, because the same range would require an extra local binding.
 
 ### decision range-referent-only-as-base
 The referent `r^` of a range reference is admitted only as the base of an element subscript, a range step or its `len`; any other use, `&r^` included, is refused with repairs.

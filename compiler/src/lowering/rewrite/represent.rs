@@ -3001,9 +3001,9 @@ impl Representation<'_, '_> {
                 };
                 // The run is reached through a range a holder holds, through
                 // a selection before it, or from the place's base.
-                let range = match self.range_base(&run, state)? {
+                let range = match self.formed_below(out, &run, state, &mut deferred)? {
                     Some(range) => Some(range),
-                    None => self.formed_below(out, &run, state, &mut deferred)?,
+                    None => self.range_base(&run, state)?,
                 };
                 let (segments, referent) = match range {
                     Some((slice, steps)) => {

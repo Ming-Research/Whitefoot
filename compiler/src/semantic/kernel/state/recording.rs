@@ -35,8 +35,8 @@ use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::analysis_form::AnalysisInputs;
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::model::{
-    BindingId, CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst,
-    FunctionId,
+    BindingId, CheckedConstant, CheckedFunction, CheckedMeasure, CheckedNominal, CheckedType,
+    DerivedConst, FunctionId,
 };
 
 /// One function's state as the hook formed and checked it.
@@ -742,7 +742,19 @@ fn check_accesses(
                     Accessed::Unresolved { .. } => true,
                 }
         });
-        if !reads {
+        // The length of a directly selected range is the difference of its
+        // evaluated endpoints and selects no storage [REF-4, MSR-1], so a
+        // read of it may have no access at all.
+        let sliced_length = accesses.is_empty()
+            && matches!(
+                ir_place.steps.as_slice(),
+                [
+                    ..,
+                    IrStep::Range { .. },
+                    IrStep::Measure(CheckedMeasure::Length)
+                ]
+            );
+        if !reads && !sliced_length {
             return Err(StateFailure(format!(
                 "the read of place {} at {point:?} has the accesses {accesses:?}",
                 place.0

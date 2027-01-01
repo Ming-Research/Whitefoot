@@ -1,22 +1,26 @@
 # 8. 函数边界
 
-调用者只看参数、结果、效果行和契约，递归也一样，见[契约](09-contracts.md)。
+调用者只看参数、结果、效果行和[契约](09-contracts.md)。
 
 结果后写 `reads(路径)` 和 `writes(路径)`，空行写 `pure`。路径从引用参数开始，不写 `^`。
 
 ## 效果行要和函数体一模一样
 
-写多了被拒，写少了也被拒。函数体读了什么、写了什么，行里就恰好写什么。
+每次访问都要有声明覆盖，每条声明也要有访问支持。声明覆盖本路径及其下方的访问。
 
-能过：
+能过：直接传度量只读它自己的路径。
 
 ```whitefoot
-fn peek(n: &u64) -> r: u64 reads(n) {
-  return n^;
+fn same(x: u64) -> result: u64 pure {
+  return x;
+}
+
+fn head(r: &Ring<u64, 8>) -> result: u64 reads(r.head) {
+  return same(x: r^.head);
 }
 ```
 
-被拒：函数体只读，行里却声明了写。
+被拒：声明了写，函数体只读。
 
 ```whitefoot reject EFF-2
 fn peek(n: &u64) -> r: u64 writes(n) {
@@ -24,11 +28,15 @@ fn peek(n: &u64) -> r: u64 writes(n) {
 }
 ```
 
-被拒：反过来，函数体读了，行里写 `pure`。
+被拒：没声明这次度量读取。
 
 ```whitefoot reject EFF-2
-fn peek(n: &u64) -> r: u64 pure {
-  return n^;
+fn same(x: u64) -> result: u64 pure {
+  return x;
+}
+
+fn head(r: &Ring<u64, 8>) -> result: u64 pure {
+  return same(x: r^.head);
 }
 ```
 
@@ -378,48 +386,47 @@ fn use_it(x: &u64) -> out: unit writes(x) {
 
 ## 移走的按值实参，也算对那个位置的一次访问
 
-`move` 一个按值实参，就是对它所在位置的消耗。要是同一个调用的引用实参读的是这个所有者里的另一块，也算重叠，被拒。
+`move` 一个字段会消耗整个所有者。同一调用里，按值或借用实参为求下标和区间端点而读的位置都参加冲突比较。
 
-能过：引用实参读 `pair.input`，移走的是另一个局部变量 `c`。
+能过：先绑定 `s.k`，再借用 `&v[k]`。
 
 ```whitefoot
-struct Pair {
-  input: Box<u64>;
-  other: Box<u64>;
+nocopy struct Slot {
+  k: u64;
+  token: Box<u64>;
 }
 
-fn peek(input: &Box<u64>, consumed: Box<u64>) -> r: u64 reads(input) {
-  return input^.inner;
+fn look(at: &u64, token: Box<u64>) -> result: u64 reads(at) {
+  return at^ +wrap token.inner;
 }
 
 fn demo() -> out: unit pure {
-  let a = box_new::<u64>(value: 1_u64);
-  let b = box_new::<u64>(value: 2_u64);
-  let c = box_new::<u64>(value: 3_u64);
-  let pair = Pair(input: move a, other: move b);
-  let seen = peek(input: &pair.input, consumed: move c);
+  let v = array_filled::<u64, 3>(value: 3_u64);
+  let t = box_new::<u64>(value: 1_u64);
+  let s = Slot(k: 1_u64, token: move t);
+  let k = s.k;
+  let x = look(at: &v[k], token: move s.token);
   return unit;
 }
 ```
 
-被拒：移走的是 `pair.other`，这是在消耗 `pair` 整个所有者。
+被拒：借用实参求下标时读了 `s.k`，另一个实参消耗整个 `s`。
 
 ```whitefoot reject EFF-5
-struct Pair {
-  input: Box<u64>;
-  other: Box<u64>;
+nocopy struct Slot {
+  k: u64;
+  token: Box<u64>;
 }
 
-fn peek(input: &Box<u64>, consumed: Box<u64>) -> r: u64 reads(input) {
-  return input^.inner;
+fn look(at: &u64, token: Box<u64>) -> result: u64 reads(at) {
+  return at^ +wrap token.inner;
 }
 
 fn demo() -> out: unit pure {
-  let a = box_new::<u64>(value: 1_u64);
-  let b = box_new::<u64>(value: 2_u64);
-  let c = box_new::<u64>(value: 3_u64);
-  let pair = Pair(input: move a, other: move b);
-  let seen = peek(input: &pair.input, consumed: move pair.other);
+  let v = array_filled::<u64, 3>(value: 3_u64);
+  let t = box_new::<u64>(value: 1_u64);
+  let s = Slot(k: 1_u64, token: move t);
+  let x = look(at: &v[s.k], token: move s.token);
   return unit;
 }
 ```

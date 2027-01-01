@@ -398,9 +398,12 @@ impl<'unit> Checker<'_, 'unit> {
             } else {
                 questioned.contains(&named.paths)
             };
+            let offset = matches!(named.holder, CheckedReferenceHolder::Offsets(_))
+                .then(|| named.paths.clone());
             if !judged {
                 self.judge_update_named_places(call, &place, named, bindings)?;
             }
+            questioned.extend(offset);
         }
         Ok(questioned)
     }
