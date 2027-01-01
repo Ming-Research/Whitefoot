@@ -34,6 +34,7 @@ def TransferReturn.FinalCoverage (t : TransferReturn R src env start prior)
       (∀ name, x.place.root ≠ .constant name) → Standing x.place.root t.next.store →
       FirstRowWrite (turn m prior) t.since.length t.later.length evs i x.place →
       ∀ d ∈ writeEntryPlaces t.next.store body t.fresh.act, d.covers x.place = true →
+        FinalSelection w src env start received m prior t.later.length t.fresh.act fn t.under t.k evs i x →
         StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
           t.first t.fresh.act x.place
 
@@ -114,7 +115,7 @@ theorem TransferReturn.apart_of_observations (pr : DescribePremises w permits sr
     have suffix : (m :: t.n :: t.later) <:+ m :: prior := ⟨[], congrArg (List.cons m) eq.symm⟩
     have placed := final eq (fun step => recorded ⟨m, suffix, step⟩) fn body current out evs L.ran
     rw [history] at placed
-    exact absent (.inr placed)
+    exact absent (.inr ⟨L.stack, placed⟩)
   rw [← stores, ended] at edits
   rw [ended] at taken
   have kept : ∀ p : Place, W.Old p.root → a2.store.get? p = out.get? p := fun p old =>

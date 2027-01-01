@@ -264,6 +264,50 @@ theorem replacement_turns {W : Ongoing (w.realized src env start received).run}
   rw [atV] at result
   exact result
 
+private theorem reads_keep_input {P : Type} {r : StrandReach} {initial now : Store}
+    {start row : Row P} {events : List RowEvent} (path : RowPrefix r start initial row now events)
+    (reads : ∀ a ∈ RowEvent.accesses events, a.kind = .read) : now = initial := by
+  induction path with
+  | entry => rfl
+  | step _ move ih =>
+    rw [RowEvent.accesses_append, move.one_access] at reads
+    exact (move.read_store (reads _ (by simp))).trans
+      (ih fun a ha => reads a (List.mem_append_left _ ha))
+
+/-- The first non-read access sees the row input, even if the row
+has no corresponding step in the trace. -/
+private theorem before_first_write {P : Type} {r : StrandReach} {point : P} {row : Row P}
+    {s out now : Store} {evs : List RowEvent} {ctl : Control P} {i : Nat}
+    (ran : execRow r row s [] = .ok out evs ctl) (lt : i < (RowEvent.accesses evs).length)
+    (before : row.storeBefore r point s i = some now)
+    (reads : ∀ a ∈ (RowEvent.accesses evs).take i, a.kind = .read) : now = s := by
+  obtain ⟨_, path⟩ := execRow_induction r row s out evs ctl ran
+    (fun t acc => ∃ next, RowPrefix r row s next t acc)
+    ⟨_, .entry⟩ (fun pre move _ _ => ⟨_, .step pre move⟩)
+  obtain ⟨_, _, _, _, _, _, _, _, pre, _, len, split⟩ := CutRow.cut_at path lt
+  rw [← len] at before reads
+  rw [split, List.append_assoc, RowEvent.accesses_append, List.take_left] at reads
+  exact (Option.some.inj (before.symm.trans pre.storeBefore)).trans (reads_keep_input pre reads)
+
+/-- The actual returning node and the access in its own prefix store.
+When that store is the input store, the node path already covers the
+access there. The returning activation can be a successor of the first. -/
+def FinalSelection (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) (last : Machine SourcePt) (history : List (Machine SourcePt))
+    (e : Nat) (A : ActId) (fn : Nat) (st : Strand SourcePt) (fr : Frame SourcePt)
+    (evs : List RowEvent) (i : Nat) (x : Access) : Prop :=
+  letI := R.bodyTypes src
+  let ms := turn last history
+  let c := R.started src start received
+  let r := w.realization src
+  let name := w.views.name fn
+  BegunFrom c env ms history.length A fr.act ∧ PassedTo c env r ms history.length A e x.place ∧
+    ∃ j f b now, AtNode (R.functions src) r fr.point name j f b ∧
+      rowStoreBefore c (ms e) st fr i = some now ∧
+      NodeReaches (R.functions src) r (ms e) fr now name j b true x.place ∧
+      ((∀ a ∈ (RowEvent.accesses evs).take i, a.kind = .read) → now = (ms e).store) ∧
+      (now = (ms e).store → NodePath (R.functions src) r (ms e) fr (ms e).store name j b true x.place)
+
 /-- From the store the arguments were read in to the end of the last row, a
 root older than the replaced activation changes only at places the new
 activation's own row covers, whose parents the store of its first row had. -/
@@ -281,11 +325,13 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
     (run : RunningFrame (R.started src start received) env n W.call.strand under f)
     (lastRow : (∃ next, (next :: n :: later) <:+ (last :: history) ∧
         stepBy (R.started src start received) env n W.call.strand = some next) ∨
-      (letI := R.bodyTypes src
+      (under.frames = f :: W.below ∧
+       letI := R.bodyTypes src
        ∀ (i : Nat) (x : Access), (RowEvent.accesses evs)[i]? = some x → x.writes = true → W.Old x.place.root →
          (∀ name, x.place.root ≠ .constant name) → Standing x.place.root v.store →
          FirstRowWrite (turn last history) prior.length later.length evs i x.place →
          ∀ d ∈ writeEntryPlaces v.store W.body g.act, d.covers x.place = true →
+           FinalSelection w src env start received last history later.length g.act W.call.fn under f evs i x →
            StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src) a g.act x.place))
     (ran : (w.realized src env start received).result n under f = .ok out evs ctl) :
     letI := R.bodyTypes src
@@ -305,14 +351,41 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
       exact F.keeps_outside (f := f) (st := under) (ctl := ctl) (evs := evs)
         (by rw [atN]; exact run) (by rw [atN, atNext]; exact step)
         (by rw [atN]; exact ran)
-    · refine F.keeps_outside_of (f := f) (st := under) (ctl := ctl) (evs := evs)
+    · obtain ⟨stack, placed⟩ := placed
+      have runN : RunningFrame (R.started src start received) env (turn last history later.length)
+          W.call.strand under f := by rw [atN]; exact run
+      obtain ⟨_, _, top, _⟩ := (F.progress _ F.after (Nat.le_refl _)).1
+      obtain ⟨j, point⟩ := (only_top (A := w.realized src env start received) top runN.2.2.1 stack).2
+      have site := h.runs.1 f.point W.call.fn j point
+      obtain ⟨hy, hh⟩ := running_mem runN
+      obtain ⟨_, entryAt, _⟩ := chained_all (F.premises.laid.chained runN.1 under hy) f hh
+      obtain ⟨_, fn, body, declared, sourceBody, _⟩ := F.premises.laid.at_site entryAt site
+      have node : AtNode (R.functions src) (w.realization src) f.point (w.views.name W.call.fn)
+          (w.views.node W.call.fn j) fn body := ⟨site, declared, sourceBody⟩
+      refine F.keeps_outside_of (f := f) (st := under) (ctl := ctl) (evs := evs)
         (by rw [atN]; exact run) (by rw [atN]; exact ran) ?_
       intro i x at_ writes old untouched d hd over
       have alive := old.2.2
       rw [atV] at alive
       have seen := placed i x at_ writes old.1 old.2.1 alive untouched d (by rw [P.act]; exact hd) over
-      rw [← atA, P.act] at seen
-      exact seen
+      have rowN : execRow under.reach (Code.rowAt (R.started src start received) f.point f.act)
+          (turn last history later.length).store [] = .ok out evs ctl := by rw [atN]; exact ran
+      obtain ⟨chain, passed, now, before, reaches⟩ := F.final_node h.unlaunched runN node rowN
+        at_ old.1 old.2.1 ⟨d, hd, over⟩
+      rw [writes] at reaches
+      have selected : FinalSelection w src env start received last history later.length g.act W.call.fn under f evs i x := by
+        rw [P.act]
+        refine ⟨chain, passed, _, fn, body, now, node, before, reaches,
+          before_first_write (point := f.point) rowN (List.getElem?_eq_some_iff.mp at_).1 before, ?_⟩
+        intro same
+        refine F.premises.node_reached (Nat.le_refl _) (Nat.le_of_lt F.last) F.last (running_has runN)
+          (n := 0) (.inl ⟨rfl, same⟩) runN node reaches ?_
+        rintro ⟨t, k', _, _, _, le, pre, _⟩
+        unfold Precedes at pre
+        omega
+      have covered := seen selected
+      rw [← atA, P.act] at covered
+      exact covered
   have edits := transfer_roots F (by rw [atV]; exact P.stored)
     (fun q old_ => by rw [atA]; exact P.old_kept (h.runsAt free P.first.1).source old_)
     (by rw [atV, atN]; exact segment.path exN) (by rw [atN]; exact run) kept
