@@ -164,6 +164,14 @@ example {σ : StateSetting} (sp : SourceStateParams σ) (d : Tree)
     let x := constantName c.id
     (r.input.chapterSetting.constant x).any (fun t => r.input.chapterSetting.typed c.value t.1) &&
       (Machine.start r.code).store.get? ⟨.constant x, []⟩ == some (.owned c.value)
+def borrowLimit := bundle
+  ("const limit: u64 = 2_u64;\n\n" ++
+   "fn g(a: &u64, b: u64) -> result: u64 reads(a) {\n  return a^;\n}\n\n" ++
+   "fn main() -> result: u64 pure {\n  let b = 9_u64;\n  return g(a: &limit, b: b);\n}\n")
+
+#guard testRead borrowLimit fun r => r.built.constants.length == 1
+#guard execute borrowLimit == "2"
+
 #guard execute scalar == "3" && execute (carrying "4_u64") == "4"
 #guard testRead pathName fun r => r.built.constants.any fun c =>
   let x := constantName c.id

@@ -107,8 +107,8 @@ def atOf (n : Nat) : Modules.Inst := ⟨.decl (bundleModuleOf reads) "at", [[.co
   ["fn", instanceName (atOf n), "(", "x", ":", "u64", ")", "->", "result", ":", "u64", "pure", "contract", "{",
     "requires", "x", "<", constantName (.parameter (atOf n) "n"), ";", "}", "{", "let", "y", "=", "x", "<",
     s!"{n}_u64", ";", "return", s!"{n}_u64", ";", "}"]
--- the element of the constant is what the rows cannot read
-#guard formsOf reads == [.constantPlace]
+-- The array constant is the base of an indexed place.
+#guard formsOf reads == []
 #guard (tableOf reads).map (·.2.2) == [none, some 3, some 5]
 
 /-! ## Types, literals and variants at two instances -/
