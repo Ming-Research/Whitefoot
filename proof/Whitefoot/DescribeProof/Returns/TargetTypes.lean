@@ -87,6 +87,7 @@ theorem written_entry_typed (d : RowDone C P T) {x : String} {t : T} (param : (x
       simp only [elem] at typed
       exact ⟨e, elem, CallFill.address_of_typed fixed (List.all_eq_true.1 typed q mem), List.all_eq_true.1 fits q mem⟩
 
+omit [DecidableEq T] in
 private theorem tag_of_fit {tc : TypeCells T} {t : T} (open_ : (tc.primitive t || tc.handle t) = false) {m : Nat}
     {a : Owned} {ps : List Path} (free : ps.contains [] = false) (fit : fitsF tc m t a ps = true) :
     a.tag?.isSome = true := by
