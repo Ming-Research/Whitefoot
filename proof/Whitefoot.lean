@@ -3218,6 +3218,7 @@ public import Whitefoot.SafetyProof.SiteRows
 public import Whitefoot.SafetyProof.SiteNames
 public import Whitefoot.SafetyProof.OrdinaryFacts
 public import Whitefoot.SafetyProof.SiteJoins
+public import Whitefoot.SafetyProof.SiteHeaders
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.DescribeProof.Operations
 public import Whitefoot.DescribeProof.Formed.Inputs
