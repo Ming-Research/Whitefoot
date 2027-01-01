@@ -315,7 +315,7 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
   unfold derivesStated at h
   dsimp only at h
   generalize hus : (hs ++ ps ++ [g]).flatMap Stated.readUses = us at h hsrc
-  generalize hr : st.valuesFor (us.map (·.root)) (entryVersion st) (some us) = q at h
+  generalize hr : st.valuesFor (us.map (·.root)) (entryVersion st) (some us) (parts := true) = q at h
   obtain ⟨t, m⟩ := q
   dsimp only at h
   simp only [Bool.and_eq_true] at h
@@ -330,10 +330,10 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
   subst hbound
   let a : ArrivalAt σ := { store := now, entry, history, place := v.place, took := v.took }
   have hin : ∀ i ∈ m.inputs, st.has i.name = false := by
-    have h1 := valuesForExtends σ laws st (us.map (·.root)) (entryVersion st) (some us) hw
-      (fun r ver hv => (hev r ver hv).2.1)
+    have h1 := StateProof.Extend.valuesFor_inv laws (wellFormed_iff.1 hw) (us.map (·.root)) (entryVersion st)
+      (some us) true
     rw [hr] at h1
-    exact h1.2.2.2.2
+    exact h1.new
   have hfresh : ∀ n ∈ st.nodes, (m.batch σ (overRoots a roots)).lookup n.name = none := fun n hn =>
     batch_fresh _ hin (has_of_mem hn)
   have hm' := models_supply _ hfresh hm

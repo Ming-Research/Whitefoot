@@ -74,7 +74,7 @@ scope that a constant has too, each read of the clauses has a value there, and
 the one derivation derives the clause over those values. -/
 def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
   let us := (hs ++ ps ++ [g]).flatMap Stated.readUses
-  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
+  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us) (parts := true)
   st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
     (hs ++ ps ++ [g]).all statedShapedB &&
     match hs.mapM (Stated.checkedValues σ m · []), ps.mapM (Stated.checkedValues σ m · []),

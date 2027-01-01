@@ -105,9 +105,12 @@ def los : List Rel := [eq (lo (deref "a")) (lit 6), eq (lo (deref "b")) (lit 6)]
 def pairs : St := params .pair (eq (deref "a") (deref "b") :: los)
 #guard derived pairs (.rel (eq (lo (deref "r")) (lit 6)))
 #guard !derived pairs (.rel (eq (hi (deref "r")) (lit 6)))
--- Clauses that read `a^.lo` alone say nothing of the whole of `a^`, which is
--- what `r^` reads (#2093).
-#guard limit (params .pair los) (.rel (eq (lo (deref "r")) (lit 6)))
+-- Clauses that read `a^.lo` and `b^.lo` alone give that part of `r^`, and no other.
+#guard derived (params .pair los) (.rel (eq (lo (deref "r")) (lit 6)))
+#guard !derived (params .pair los) (.rel (eq (lo (deref "r")) (lit 5)))
+#guard !derived (params .pair [eq (lo (deref "a")) (lit 6)]) (.rel (eq (lo (deref "r")) (lit 6)))
+#guard !derived (params .pair [eq (lo (deref "a")) (lit 6), eq (lo (deref "b")) (lit 7)])
+  (.rel (eq (lo (deref "r")) (lit 6)))
 #guard !derived (params .pair los) (.rel (eq (hi (deref "r")) (lit 6)))
 
 end TwoTargets
