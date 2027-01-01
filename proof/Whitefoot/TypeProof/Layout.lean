@@ -1125,8 +1125,8 @@ private theorem exists_step (de : Declarations inv) (con : Concrete inv t)
 /-- If a concrete type lacks a pair, some child lacks one too. In the
 finite cover of owned parts this would give a cycle below the root. -/
 private theorem exists_raw (finite : PartTypesFinite) (reg : Regular inv)
-    (stored : Stored inv t) (no : ¬ CyclicBelow inv t) : ∃ p, raw inv t = some p := by
-  obtain ⟨xs,_,mem⟩ := finite inv t reg (stored.2 t (.refl _)).1
+    (concrete : ∀ u, Reach (layoutStepTys inv) t u → Concrete inv u) (no : ¬ CyclicBelow inv t) : ∃ p, raw inv t = some p := by
+  obtain ⟨xs,_,mem⟩ := finite inv t reg (concrete t (.refl _)).1
   let missing := fun u => Reach (layoutStepTys inv) t u ∧ ¬ ∃ p, raw inv u = some p
   have cover : ∀ u, missing u → u ∈ xs :=
     fun u h => (mem u).mpr (RootCycles.layoutReach_owned h.1)
@@ -1135,7 +1135,7 @@ private theorem exists_raw (finite : PartTypesFinite) (reg : Regular inv)
     apply Classical.byContradiction
     intro stop
     apply absent
-    apply exists_step reg.1 (stored.2 u path)
+    apply exists_step reg.1 (concrete u path)
     intro v edge
     apply Classical.byContradiction
     intro miss
@@ -1149,10 +1149,18 @@ private theorem exists_raw (finite : PartTypesFinite) (reg : Regular inv)
 
 end LayoutProof
 
+/-- Layout computation needs concrete descendants and absence of cycles.
+A type used only as a page element need not have its own placement. -/
+theorem layoutOfDescendants (finite : PartTypesFinite) {inv : Inventory} {t : Ty}
+    (reg : Regular inv) (concrete : ∀ u, Reach (layoutStepTys inv) t u → Concrete inv u)
+    (no : ¬ CyclicBelow inv t) : ∃ p, layoutOf inv t = some p := by
+  obtain ⟨p,h⟩ := LayoutProof.exists_raw finite reg concrete no
+  exact ⟨p, (layoutDecides.1 inv reg t p (concrete t (.refl _)).1).mpr (LayoutProof.raw_iff.mp h)⟩
+
 theorem layoutAcyclicWellFormed_of (finite : PartTypesFinite) : LayoutAcyclicWellFormed := by
   intro inv t reg stored no
-  obtain ⟨p,h⟩ := LayoutProof.exists_raw finite reg stored no
-  rw [(layoutDecides.1 inv reg t p (stored.2 t (.refl _)).1).mpr (LayoutProof.raw_iff.mp h)]
+  obtain ⟨p,h⟩ := layoutOfDescendants finite reg stored.2 no
+  rw [h]
   rfl
 
 end Kernel

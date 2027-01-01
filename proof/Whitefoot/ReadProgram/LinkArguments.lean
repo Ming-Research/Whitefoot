@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ReadProgram.Linkable
 public import Whitefoot.ReadProgram.LinkCapacity
+public import Whitefoot.TypeProof.ArgumentColumns
 
 /-! # Literal arguments of reachable supplied applications -/
 
@@ -85,6 +86,45 @@ theorem reachedArguments {e : SuccessfulEntry} {xs : List Argument}
   obtain ⟨n, rfl⟩ := values c hc
   rfl
 
+/-- Follow only dependencies of the ceiling calculation. A nested type
+argument behind a fixed-size wrapper need not be a layout dependency. -/
+theorem pageLayout {e : SuccessfulEntry} {i : Instance} {t root : Ty}
+    (reach : e.reaches i) (value : e.rootAt i root)
+    (path : Reach (layoutStepTys e.inv) root t) : ∃ pair, layoutOf e.inv t = some pair := by
+  obtain ⟨sel, u, pass⟩ := e.modules
+  have regular : Regular e.inv := (moduleVerdictSources _ _ sel _ u pass).2.2.1
+  obtain ⟨stored, _, acyclic⟩ := successfulRootsHold e.enc e.faithful _ _ sel _ u pass
+    e.view e.r e.entry e.success i reach root value
+  refine layoutOfDescendants partTypesFinite regular
+    (fun x hx => stored.2 x (RootCycles.reach_trans path hx)) ?_
+  rintro ⟨x, hx, cycle⟩
+  exact acyclic ⟨x, RootCycles.reach_trans path hx, cycle⟩
+
+/-- A scalar used only as a type argument of paged_page_len has no
+corresponding value in the caller. Its key and property row suffice. -/
+theorem scalarPageLayout {e : SuccessfulEntry} {i : Instance} {t : Ty}
+    (reach : e.reaches i) (mem : t ∈ typeParts i.args)
+    (scalar : match t with
+      | .int .. | .float _ | .unit => True
+      | _ => False) : ∃ pair, layoutOf e.inv t = some pair := by
+  obtain ⟨sel, u, pass⟩ := e.modules
+  have regular : Regular e.inv := (moduleVerdictSources _ _ sel _ u pass).2.2.1
+  have applied := (e.view e.r e.entry i reach).2.2.2.2.2.1 t (key_mem mem)
+  have one : ∃ pair, layoutPair e.inv 1 t = some pair := by
+    cases t with
+    | int b s =>
+      rw [layoutPair]
+      unfold rowOf
+      split <;> exact ⟨_, rfl⟩
+    | float b =>
+      rw [layoutPair]
+      unfold rowOf
+      split <;> exact ⟨_, rfl⟩
+    | unit => exact ⟨_, rfl⟩
+    | _ => exact False.elim scalar
+  obtain ⟨pair, h⟩ := one
+  exact ⟨pair, (layoutDecides.1 e.inv regular t pair applied).mpr ⟨1, h⟩⟩
+
 /-- Check only the argument columns consumed by each builder. In particular,
 a direct window operation need not have a separate reachable callee. -/
 theorem linkSources {r : Parallel} {g : Given} {R : Reader} {src : SourceProgram}
@@ -136,6 +176,8 @@ theorem linkReached {r : Parallel} {g : Given} {R : Reader} {src : SourceProgram
     obtain ⟨xs, reach, types, _⟩ := expanded app mem other
     exact ⟨xs, types, fun x hx => ⟨_, reach, .inl ⟨x, hx, .self _⟩⟩⟩
 
+#print axioms scalarPageLayout
+#print axioms pageLayout
 #print axioms linkSources
 #print axioms literalTypes
 #print axioms reachedArguments
