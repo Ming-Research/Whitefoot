@@ -270,7 +270,7 @@ theorem RecordBody.statement_site {r : RecordBody} {pos : SPos} {i : Nat} {stmt 
   obtain ⟨site, found, selected⟩ := Option.bind_eq_some_iff.mp selected
   have test := List.find?_some selected
   have same : stmt.site = site := beq_iff_eq.mp test
-  exact ⟨indexed_iff.mp (List.mem_of_find?_eq_some selected), by rw [same]; exact found⟩
+  exact ⟨L3.indexed_iff.mp (List.mem_of_find?_eq_some selected), by rw [same]; exact found⟩
 
 /-- The production reader supplies the ownership analysis, occurrence and
 boundary. The caller need only identify a call in the returned view. -/
@@ -348,7 +348,90 @@ theorem row_target_origin {b : Built} {o : Outer} {sel : Selected} {caller : Str
     have mem := ReadRecords.mem_of_lookup named
     unfold Outer.names at mem
     obtain ⟨c, _, key⟩ := List.mem_filterMap.mp mem
+    unfold Outer.link at key
     split at key <;> obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp key <;> cases eq
   · cases hit
+
+/-- The first linked occurrence at the key. Keep the original prefix even
+when some earlier calls have no entry in the linked name table. -/
+private theorem first_link {o : Outer} {b : Built} {xs : List OuterCall} {key : String × Nat}
+    {name : Prelude.CallName} (hit : (xs.filterMap (o.link b)).lookup key = some name) :
+    ∃ pre : List OuterCall, ∃ c post, xs = pre ++ c :: post ∧ (pre.filterMap (o.link b)).lookup key = none ∧
+      o.link b c = some (key, name) := by
+  induction xs with
+  | nil => cases hit
+  | cons c xs ih =>
+    rw [List.filterMap_cons] at hit
+    cases h : o.link b c with
+    | none =>
+      rw [h] at hit
+      obtain ⟨pre, a, post, eq, absent, found⟩ := ih hit
+      exact ⟨c :: pre, a, post, by rw [eq]; rfl, by rw [List.filterMap_cons, h]; exact absent, found⟩
+    | some pair =>
+      obtain ⟨k, v⟩ := pair
+      rw [h] at hit
+      change ((k, v) :: xs.filterMap (o.link b)).lookup key = some name at hit
+      rw [List.lookup_cons] at hit
+      cases same : key == k with
+      | true =>
+        rw [same] at hit
+        have eq := beq_iff_eq.mp same
+        cases eq
+        cases hit
+        exact ⟨[], c, xs, rfl, rfl, h⟩
+      | false =>
+        rw [same] at hit
+        obtain ⟨pre, a, post, eq, absent, found⟩ := ih hit
+        refine ⟨c :: pre, a, post, by rw [eq]; rfl, ?_, found⟩
+        rw [List.filterMap_cons, h]
+        change ((k, v) :: pre.filterMap (o.link b)).lookup key = none
+        rw [List.lookup_cons, same]
+        exact absent
+
+/-- The application at the linked index has the identifier that selected
+it, including when another call uses the same specialization. -/
+theorem linked_call_origin {b : Built} {o : Outer} {sel : Selected} {caller : String}
+    {offset : Nat} {target : CallTarget}
+    (hit : (rowInputs b o sel).target caller offset = some target) :
+    ∃ pre : List OuterCall, ∃ c post, o.calls = pre ++ c :: post ∧
+      (pre.filterMap (o.link b)).lookup (caller, offset) = none ∧
+      c.caller = caller ∧ c.offset = offset ∧
+      target.name = (match c.called with | .inl a => a.1.id | .inr h => h.name) := by
+  obtain ⟨fn, name, _, supplied | host⟩ := row_target_origin hit
+  · obtain ⟨i, app, spec, named, atIndex, idEq, _, _⟩ := supplied
+    obtain ⟨pre, c, post, eq, absent, linked⟩ := first_link (xs := o.calls) (o := o) (b := b) named
+    refine ⟨pre, c, post, eq, absent, ?_⟩
+    unfold Outer.link at linked
+    cases kind : c.called with
+    | inr h =>
+      rw [kind] at linked
+      obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.mp linked
+      cases bad
+    | inl a =>
+      rw [kind] at linked
+      obtain ⟨k, index, same⟩ := Option.map_eq_some_iff.mp linked
+      obtain ⟨key, label⟩ := Prod.mk.inj same
+      cases label
+      obtain ⟨lt, test, _⟩ := List.findIdx?_eq_some_iff_getElem.mp index
+      rw [List.getElem?_eq_getElem lt] at atIndex
+      rw [Option.some.inj atIndex] at test
+      exact ⟨(Prod.mk.inj key).1, (Prod.mk.inj key).2, name.trans (idEq.symm.trans (beq_iff_eq.mp test))⟩
+  · obtain ⟨ends, named, _⟩ := host
+    obtain ⟨pre, c, post, eq, absent, linked⟩ := first_link (xs := o.calls) (o := o) (b := b) named
+    refine ⟨pre, c, post, eq, absent, ?_⟩
+    unfold Outer.link at linked
+    cases kind : c.called with
+    | inl a =>
+      rw [kind] at linked
+      obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.mp linked
+      cases bad
+    | inr h =>
+      rw [kind] at linked
+      obtain ⟨g, installed, same⟩ := Option.map_eq_some_iff.mp linked
+      obtain ⟨key, label⟩ := Prod.mk.inj same
+      cases label
+      unfold Built.hostFn at installed
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp installed
+      exact ⟨(Prod.mk.inj key).1, (Prod.mk.inj key).2, name⟩
 
 end Kernel.ReadProgram

@@ -137,12 +137,14 @@ def Built.hostFn (b : Built) (c : Callable) : Option (Fn Ty RelClause) :=
 def Outer.indexOf? (o : Outer) (name : String) : Option Nat :=
   o.apps.findIdx? (·.1.id == name)
 
+/-- The linked name of one occurrence, keyed by caller and callee token. -/
+def Outer.link (o : Outer) (b : Built) (c : OuterCall) : Option ((String × Nat) × Prelude.CallName) :=
+  match c.called with
+  | .inl a => (o.indexOf? a.1.id).map fun i => ((c.caller, c.offset), .supplied i)
+  | .inr h => (b.hostFn h).map fun fn => ((c.caller, c.offset), .host fn (endsExecution b.parts.raw h.inst.fn))
 /-- What each call names, as the linked source takes it. -/
 def Outer.names (o : Outer) (b : Built) : List ((String × Nat) × Prelude.CallName) :=
-  o.calls.filterMap fun c =>
-    match c.called with
-    | .inl a => (o.indexOf? a.1.id).map fun i => ((c.caller, c.offset), .supplied i)
-    | .inr h => (b.hostFn h).map fun fn => ((c.caller, c.offset), .host fn (endsExecution b.parts.raw h.inst.fn))
+  o.calls.filterMap (o.link b)
 
 /-- An application by its name in the source. -/
 def Outer.app? (o : Outer) (fn : String) : Option (Prelude.Application × Prelude.Specialization) :=
