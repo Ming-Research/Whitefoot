@@ -54,7 +54,7 @@ theorem Naming.sel (N : Naming g back) (u : Sel) :
   cases u with
   | one p => exact congrArg Sel.one (N.place p)
   | elems b es =>
-    change Sel.elems ⟨(b.toPlace.renamed g).renamed back, b.keyed⟩
+    change Sel.elems ⟨(b.toPlace.renamed g).renamed back, b.start⟩
       ((es.map (Place.renamed g)).map (Place.renamed back)) = _
     have both : Place.renamed back ∘ Place.renamed g = id := funext N.place
     rw [N.place, List.map_map, both, List.map_id]
@@ -298,10 +298,10 @@ theorem Naming.below (z : Sel) (t : T) (lo hi : Nat) :
       simp only [Option.bind_some, RowsAlong.slotPlaces_renamed]
       split <;> rfl
   | elems c es =>
-    simp only [MemberSelections.renamed, Sel.rangeBelow]
+    simp only [MemberSelections.renamed, Sel.rangeBelow, RunBase.keyed]
     split
     · rfl
-    · rw [Option.map_some, MemberSelections.renamed, List.map_take, List.map_drop]
+    · (rw [Option.map_some, MemberSelections.renamed, List.map_take, List.map_drop]) <;> rfl
 
 theorem Naming.present {steps : List (StepR T)} {y : Sel}
     (root : rootSel (s.renamed g) b r = (rootSel s a r).map (MemberSelections.renamed g))
