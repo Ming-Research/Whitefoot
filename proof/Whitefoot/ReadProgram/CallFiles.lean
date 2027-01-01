@@ -228,7 +228,7 @@ theorem StatementReader.ReturnArguments.clean {g : Given} {src : SourceProgram}
     (passed : L3.ModulesPass g.modules g.types sel (ReadRecords.readProgram src) u)
     (record : recordBody (builtOf g src) s.reader.f = some s.reader.r)
     (quiet : ReadRecords.unreadProgram src = []) :
-    ∃ w n e, ReadRecords.Good n ∧ n.prod = "return_stmt" ∧
+    ∃ w n e, s.reader.r.ReturnTree src s.stmt w n e ∧ ReadRecords.Good n ∧ n.prod = "return_stmt" ∧
       (ReadRecords.children n "expr")[item]? = some e ∧ (ReadRecords.readExpr w e).1 = some (.call c) ∧
       ((∃ ck, ReadRecords.child? e "call" = some (.node "call" ck) ∧
         ReadRecords.Good (.node "call" ck) ∧ (ReadRecords.readCall w (.node "call" ck)).1 = some c ∧
@@ -240,8 +240,8 @@ theorem StatementReader.ReturnArguments.clean {g : Given} {src : SourceProgram}
           (callArgs ck).map Prod.fst = (callee.params.map (·.name)).map some)) ∨
        (ReadRecords.child? e "call" = none ∧ ∃ t, ReadRecords.child? e "truth_apply" = some t ∧
          (ReadRecords.readTruth w t).1 = some c)) := by
-  obtain ⟨w, n, e, good, prod, index, expr, reports, origin⟩ := args
-  refine ⟨w, n, e, good, prod, index, expr, ?_⟩
+  obtain ⟨w, n, e, tree, good, prod, index, expr, reports, origin⟩ := args
+  refine ⟨w, n, e, tree, good, prod, index, expr, ?_⟩
   rcases origin with ⟨ck, child, valid, read, span, count, _, clean, groups, names⟩ | truth
   · exact .inl ⟨ck, child, valid, read, clean (reports (RecordBody.caller_clean passed record quiet)),
       span, count, groups, names⟩

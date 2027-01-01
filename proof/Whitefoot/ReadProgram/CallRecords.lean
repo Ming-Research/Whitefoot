@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.CallExpansion
+public import Whitefoot.ReadProgram.CallIdentity
 public import Whitefoot.ReadProgram.OffsetOrder
 public import Whitefoot.ReadProgram.RecordOrigins
 public import Whitefoot.TypeProof.Calls
@@ -107,7 +108,7 @@ theorem Good.subtree {n t : Tree} (good : Good n) (sub : Desc t n) : t ∈ n.sub
   unfold Tree.subtrees
   exact (all_mem _ _ _ (by have := size_bound good.shapes; omega)).mpr sub
 
-private theorem below_node {n t : Tree} (good : Good n) (sub : Desc t n)
+theorem good_return {n t : Tree} (good : Good n) (sub : Desc t n)
     (kind : t.prod = "return_stmt") : Good t := by
   induction sub with
   | refl => exact good
@@ -131,7 +132,7 @@ theorem record_return_item {p : SourceProgram} {f : Modules.FileId} {d : Modules
       (ReadProgram.Declarations.FileClean p f → (readSimple {file := f} t).2.unread = []) := by
   obtain ⟨n, t, picked, good, sub, prod, site, exprs, quiet⟩ :=
     ReadProgram.Declarations.recordReturn hd fn hs ret
-  have valid := below_node good sub prod
+  have valid := good_return good sub prod
   rw [← exprs] at item
   obtain ⟨e, index, ge, read⟩ := gathered_position (fun k hk =>
     ⟨(valid.childIn hk).good, (valid.childIn hk).prod⟩) item
@@ -335,12 +336,76 @@ theorem StatementReader.WrittenGroups.positions {s : StatementReader} {use : Cal
   rw [paths, List.getElem?_map, inside]
   rfl
 
+/-- Keep the declaration selected by the caller instance with the
+statement and its original expression, before filtering boundary calls. -/
+def RecordBody.ReturnTree (r : RecordBody) (src : SourceProgram) (stmt : Modules.StmtW)
+    (w : ReadRecords.Where) (n e : Tree) : Prop :=
+  w.file = r.scope.f ∧ stmt.site = ReadRecords.nodeSpan w.file n ∧
+  Modules.definitionOf (ReadRecords.readProgram src) r.caller.inst.fn =
+    some (r.scope.m, r.scope.f, r.scope.d) ∧
+  ∃ root, declarationNode (ReadRecords.treesOf src .source) r.scope.f r.scope.d = some root ∧
+    ReadRecords.Good root ∧ DeliveryProof.Desc n root ∧ DeliveryProof.Desc e root
+
+theorem RecordBody.return_tree {g : Given} {src : SourceProgram} {f : SourceFn}
+    {r : RecordBody} {pos : SPos} {i : Nat} {stmt : Modules.StmtW} {tree : Tree}
+    {es : List Modules.ExprW} {item : Nat} {c : Modules.CallW}
+    (record : recordBody (builtOf g src) f = some r) (written : stmtAt f.body pos = some tree)
+    (selected : r.statement pos = some (i, stmt)) (ret : stmt.kind = .ret es)
+    (atItem : es[item]? = some (.call c)) :
+    ∃ w n e, r.ReturnTree src stmt w n e ∧ ReadRecords.Good n ∧ n.prod = "return_stmt" ∧
+      (ReadRecords.children n "expr")[item]? = some e ∧ ReadRecords.Good e ∧
+      (ReadRecords.readExpr w e).1 = some (.call c) ∧
+      (Declarations.FileClean src r.scope.f → (ReadRecords.readSimple w n).2.unread = []) := by
+  unfold recordBody at record
+  obtain ⟨caller, _, record⟩ := Option.bind_eq_some_iff.mp record
+  obtain ⟨⟨m,file,d⟩, defn, record⟩ := Option.bind_eq_some_iff.mp record
+  obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
+  cases record
+  have mem := List.mem_of_getElem? (RecordBody.statement_site (tree := tree) (by exact written) selected).1
+  have inside : d ∈ ((ReadRecords.readProgram src).view file).decls ∧ d.kind = .func := by
+    cases h : caller.inst.fn with
+    | prel => rw [h] at defn; contradiction
+    | decl =>
+      rw [h] at defn
+      have info := L3.definitionRecord defn
+      exact ⟨info.2.2.1, info.2.2.2.2.1⟩
+  obtain ⟨root, n, e, decl, good, sub, prod, site, index, valid, below, hit, quiet⟩ :=
+    ReadRecords.record_return_item inside.1 inside.2 mem ret atItem
+  exact ⟨{file := file}, n, e, ⟨rfl, site, defn, root, decl, good, sub, below⟩,
+    ReadRecords.good_return good sub prod, prod, index, valid, hit, quiet⟩
+
+/-- Decoding the callee token suffices to compare full call spans.
+Neither a matching function name nor equal operands identify a call. -/
+theorem RecordBody.ReturnTree.linked_site {g : Given} {src : SourceProgram}
+    {r : RecordBody} {stmt : Modules.StmtW} {w : ReadRecords.Where} {n e : Tree}
+    {ck : List Tree} {c : Modules.CallW} {entry : OuterCall} {a : Tok}
+    (tree : r.ReturnTree src stmt w n e)
+    (child : ReadRecords.child? e "call" = some (.node "call" ck))
+    (span : c.site = ReadRecords.nodeSpan w.file (.node "call" ck))
+    (mem : entry ∈ (outerOf (builtOf g src)).calls)
+    (caller : entry.caller = (builtOf g src).parts.name r.caller.inst)
+    (token : CalleeAt (.node "call" ck) a)
+    (decoded : ((builtOf g src).spread.back entry.offset entry.offset).2.1 = a.start) :
+    c.site = entry.site := by
+  obtain ⟨file, _, defn, root, decl, good, _, below⟩ := tree
+  obtain ⟨m, f, d, original, call, _, found, picked, _, _, _, site, _, unique⟩ :=
+    outer_written mem caller
+  change Modules.definitionOf (ReadRecords.readProgram src) r.caller.inst.fn = _ at found
+  rw [defn] at found
+  cases found
+  change declarationNode (ReadRecords.treesOf src .source) r.scope.f r.scope.d = _ at picked
+  rw [decl] at picked
+  cases picked
+  have sub := good.subtree (ReadRecords.child_desc below (List.mem_of_find?_eq_some child))
+  have same := unique _ _ sub token decoded
+  rw [span, file, same, site]
+
 /-- The declaration used by the final call supplies the names, while
 the expression at the original result ordinal supplies the labels.
 Keep the grammar's truth-row alternative explicit. -/
 def StatementReader.ReturnArguments (s : StatementReader) (src : SourceProgram) (use : CallUse) (j prior : Nat)
     (site : CallSite) (item : Nat) (c : Modules.CallW) (callee : Boundary Ty RelClause) : Prop :=
-    ∃ w n e, ReadRecords.Good n ∧ n.prod = "return_stmt" ∧
+    ∃ w n e, s.reader.r.ReturnTree src s.stmt w n e ∧ ReadRecords.Good n ∧ n.prod = "return_stmt" ∧
       (ReadRecords.children n "expr")[item]? = some e ∧ (ReadRecords.readExpr w e).1 = some (.call c) ∧
       (Declarations.FileClean src s.reader.r.scope.f → (ReadRecords.readSimple w n).2.unread = []) ∧
       ((∃ ck, ReadRecords.child? e "call" = some (.node "call" ck) ∧
@@ -365,15 +430,9 @@ theorem StatementReader.return_arguments {g : Given} {src : SourceProgram} {s : 
     (ret : s.stmt.kind = .ret es) (atItem : es[item]? = some (.call c))
     (offsets : s.Offsets use j prior callee c site) :
     s.ReturnArguments src use j prior site item c callee := by
-  have fn : s.reader.r.fn = s.reader.f := by
-    unfold recordBody at record
-    obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
-    obtain ⟨⟨_, _, _⟩, _, record⟩ := Option.bind_eq_some_iff.mp record
-    obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
-    exact congrArg RecordBody.fn (Option.some.inj record).symm
-  have ok := RecordBody.statement_ok (tree := s.tree) record (by rw [fn]; exact written) selected
-  obtain ⟨w, n, e, good, prod, index, shaped, read, reports⟩ := ok.return_item ret atItem
-  refine ⟨w, n, e, good, prod, index, read, reports, ?_⟩
+  obtain ⟨w, n, e, tree, good, prod, index, shaped, read, reports⟩ :=
+    RecordBody.return_tree record written selected ret atItem
+  refine ⟨w, n, e, tree, good, prod, index, read, reports, ?_⟩
   rcases ReadRecords.expr_call_origin shaped read with ⟨ck, child, valid, call⟩ | truth
   · obtain ⟨⟨_, head⟩, span, len, args⟩ := ReadRecords.call_arguments_at valid call
     exact .inl ⟨ck, child, valid, call, span, len.symm.trans (Exists.choose_spec offsets).2.1,
