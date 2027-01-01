@@ -114,14 +114,14 @@ theorem supplied_target (ok : (reader g std).Accepts p) {fn : String} {off : Nat
   let r := project g p
   cases key : (r.outer.names r.built).lookup (fn,off) with
   | none =>
-    unfold rowInputs Prelude.linkedParams at found
+    unfold rowInputs rowInputsWith Prelude.linkedParams at found
     dsimp only at found
     unfold r at key
     rw [key] at found
     change (none : Option CallTarget) = some t at found
     cases found
   | some k =>
-    unfold rowInputs Prelude.linkedParams at found
+    unfold rowInputs rowInputsWith Prelude.linkedParams at found
     dsimp only at found
     unfold r at key
     rw [key] at found
@@ -180,7 +180,7 @@ theorem host_target {g : Given} {std : Modules.DirId} {p : SourceProgram}
       r.built.hostFn h = some f ∧ t = Prelude.hostTarget r.built.relationInput.cells f ends ∧
       fn = t.name ∧ t.closes = false ∧ writes = (f.boundary.row.filter (·.cat == .writes)).map (·.root) := by
   rw [target_read ok] at found
-  unfold rowInputs Prelude.linkedParams at found
+  unfold rowInputs rowInputsWith Prelude.linkedParams at found
   dsimp only at found
   cases key : ((project g p).outer.names (project g p).built).lookup (caller,off) with
   | none =>

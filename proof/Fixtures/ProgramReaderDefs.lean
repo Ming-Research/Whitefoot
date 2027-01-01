@@ -144,8 +144,8 @@ end ProgramReader
 namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 
-def atomicSource (kind : String) := bundle ("fn main(cell: " ++ kind ++ ") -> result: unit pure waits {
-  atomic value = &cell {
+def atomicSource (kind : String) (condition : String := "") := bundle ("fn main(cell: " ++ kind ++ ") -> result: unit pure waits {
+  atomic value = &cell" ++ condition ++ " {
     let n = value^;
   }
   return unit;

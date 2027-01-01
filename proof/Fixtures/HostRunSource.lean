@@ -1,5 +1,6 @@
 import Fixtures.ProgramSource
 import Whitefoot.ReadProgram.RowInputs
+import Whitefoot.ReadProgram.LinkedSource
 import Whitefoot.Prelude.Cancellation
 
 /-! PRE-2 functions with bodies must have source units and their own calls.

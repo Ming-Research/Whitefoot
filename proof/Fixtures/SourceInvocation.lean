@@ -26,10 +26,10 @@ theorem link_reading {p : SourceProgram} {entry : Option Modules.DeclRef} {fuel 
     (host : Inputs) :
     (programReader p entry fuel).executionCode p r.built.inv (r.outer.apps.map Prod.fst) host =
       Reader.linkSites r.code r.built.inv (r.outer.apps.map Prod.fst) host := by
-  have same : project (ReadProgram.inputs p entry fuel) p = r := by
-    unfold project
+  have same : ReadProgram.project (ReadProgram.inputs p entry fuel) p = r := by
+    unfold ReadProgram.project
     rw [read]
-  change Reader.linkSites (project (ReadProgram.inputs p entry fuel) p).code _ _ _ = _
-  rw [same]
+  exact congrArg (fun a : Parallel =>
+    Reader.linkSites a.code r.built.inv (r.outer.apps.map Prod.fst) host) same
 
 end Kernel.HostReplay

@@ -64,7 +64,7 @@ theorem declaration_fit (ok : (reader g std).Accepts p)
   have listed : ∃ k, ((caller,off),k) ∈ r.outer.names r.built := by
     have h := found
     rw [target_read ok] at h
-    unfold rowInputs Prelude.linkedParams at h
+    unfold rowInputs rowInputsWith Prelude.linkedParams at h
     dsimp only at h
     cases key : ((project g p).outer.names (project g p).built).lookup (caller,off) with
     | none =>
