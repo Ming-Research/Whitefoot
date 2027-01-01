@@ -44,15 +44,17 @@ theorem memberFacts (h : SiteInputs c env J r) (g : Grounds c env J r)
     (edge : stepAt c env v src = some w) (past : Before c env (Finished c env J r) w)
     (now : Finished c env J r w)
     (cover : CoveredIn (viewsAt c r.views w) (denotesAt c env (launchDenotes r) w) w)
+    (layers : RowsKeptBy (FrozenBorrow.Order.Supported c env (viewsAt c r.views w)
+      (denotesAt c env (launchDenotes r) w) w) c env w)
     (rest : Supplement c env J r D w) (cut : PrefixRoom.Cut env w) : FactsAt c env J r D w := by
   have free := (past v w src reach edge (.refl _)).order.1
-  have inputs := raceInputsFromLaunches h.choice h.formed h.views h.names h.plain
-    (h.cells v w src reach free edge) (h.waits v w src reach free edge)
-    (h.places v w src reach free edge) reach edge free
-    (fun _ _ _ a b d => g.atSite (past _ _ _ a b d).facts) cover
   have counts : Before c env HandlesCountedIn w := fun _ _ _ a b d => (past _ _ _ a b d).count
+  have inputs := raceInputsFromLaunches h.choice h.formed h.views h.names h.plain
+    (h.cells v w src reach free edge) (h.waits v w src reach free edge counts)
+    (h.places v w src reach free edge) layers reach edge free
+    (fun _ _ _ a b d => g.atSite (past _ _ _ a b d).facts) cover
   exact cut.facts (reach.tail edge) inputs.sound inputs.choice inputs.values
-    ⟨inputs.covered, inputs.positions, inputs.sites, inputs.localRows,
+    ⟨inputs.covered, inputs.positions, inputs.sites, inputs.localRows, inputs.layered,
       counts.inclusive now.count, inputs.tails, inputs.names⟩
     rest.obligations rest.lawful rest.sites rest.resources rest.soloHandles
 
@@ -169,9 +171,9 @@ theorem statements {X : TraceProperty} {J : Judges SitePlace} {r : LaunchReading
       Finished c env J r m ∧ Earlier c env J r D m := by
     obtain ⟨xs, run⟩ := execution_of_reaches reach
     refine fullHistoryWith h g rules taken (fun ne => False.elim (ne rfl)) ?_ run
-    intro u z s prev edge before earlier done cover _ cut
+    intro u z s prev edge before earlier done cover layers _ cut
     obtain ⟨rows, calls⟩ := step memberPrefixesMatch u z s prev edge before earlier
-    exact memberFacts h g prev edge before done cover
+    exact memberFacts h g prev edge before done cover layers
       (supply u z s prev edge before earlier done rows calls) cut
   exact compose step (fun m reach => (all m reach).1) (fun m reach => (all m reach).2)
 

@@ -203,7 +203,9 @@ theorem fullHistoryWith {K : Machine SourcePt → Prop} (h : SiteInputs c env J 
     (start : K (Machine.start c))
     (keep : ∀ u z s, Reaches c env (Machine.start c) u → stepAt c env u s = some z →
       Before c env (Finished c env J r) z → Before c env K z → Finished c env J r z →
-      CoveredIn (viewsAt c r.views z) (denotesAt c env (launchDenotes r) z) z → K z)
+      CoveredIn (viewsAt c r.views z) (denotesAt c env (launchDenotes r) z) z →
+      RowsKeptBy (FrozenBorrow.Order.Supported c env (viewsAt c r.views z)
+        (denotesAt c env (launchDenotes r) z) z) c env z → K z)
     {m xs} (ex : Execution c env (m :: xs)) : Finished c env J r m ∧ K m := by
   refine walkHistories (fun z _ => Finished c env J r z ∧ K z) ?_ ?_ ex
   · intro _
@@ -220,7 +222,10 @@ theorem fullHistoryWith {K : Machine SourcePt → Prop} (h : SiteInputs c env J 
   · have done := (orderedHistory (h.orderedSites g) rules run clean).2
     have none : NoneTaken u := fun x mem =>
       clean x (members_of_reaches reach (.step u z z s edge (.refl _)) mem)
-    exact ⟨done, keep u z s reach edge before earlier done (LaunchAccesses.coveredAfterNone reach edge none)⟩
+    have prior : Before c env NoneTaken z := fun a b src first go way x mem =>
+      clean x (members_of_reaches first (.step a b z src go way) mem)
+    exact ⟨done, keep u z s reach edge before earlier done (LaunchAccesses.coveredAfterNone reach edge none)
+      (layeredOfNone prior (h.places u z s reach old.1.order.1 edge) _ _)⟩
   have count := taken.count u ys s z prev edge clean
     (fun none => (orderedHistory (h.orderedSites g) rules prev none).1) old.1 before
   have cover : CoveredIn (viewsAt c r.views z) (denotesAt c env (launchDenotes r) z) z := by
@@ -236,7 +241,7 @@ theorem fullHistoryWith {K : Machine SourcePt → Prop} (h : SiteInputs c env J 
     (fun _ _ _ a b d => g.atSite (before _ _ _ a b d).facts) cover
     (fun _ _ _ a b d => (before _ _ _ a b d).count) count
   have done : Finished c env J r z := ⟨count, order, taken.launch z _ run clean before count order⟩
-  exact ⟨done, keep u z s reach edge before earlier done cover⟩
+  exact ⟨done, keep u z s reach edge before earlier done cover layers⟩
 
 theorem fullHistory (h : SiteInputs c env J r) (g : Grounds c env J r)
     (rules : OrderedRules c env J r X) (taken : TakenRules c env J r X)

@@ -413,8 +413,8 @@ theorem chapters (s : i.Static d) (h : i.Local d i.sourceStore)
       Earlier i.code i.env (R.judges i.src) (i.view d) D m := by
     obtain ⟨xs, ex⟩ := execution_of_reaches reach
     refine fullHistoryWith sites s.grounds rules taken (fun ne => (ne rfl).elim) ?_ ex
-    intro u z src prev edge before earlier done cover _ cut
-    exact memberFacts sites s.grounds prev edge before done cover
+    intro u z src prev edge before earlier done cover layers _ cut
+    exact memberFacts sites s.grounds prev edge before done cover layers
       (supply u z src prev edge before earlier done cut) cut
   have all (m : Event) (reach : Reaches i.code i.env (Machine.start i.code) m) :=
     (history m reach).1
