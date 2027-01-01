@@ -94,6 +94,7 @@ theorem stateReading (read : readParallel g program = .ok r)
   refine {
     other with
     table := ?_
+    direct := DescribeProof.formalOf_empty fun _ _ => rfl
     operation := ?_
     instanceArguments := StateReading.instanceArguments _ _ _ r.calls ok s.boundary
     rowKeys := StateReading.rowKeys r derives read states s.keys

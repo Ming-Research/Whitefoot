@@ -375,7 +375,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
       obtain ⟨stays, quiet, slots⟩ := goes q there
       have started := spawn
       rw [H.named] at started
-      obtain ⟨ps, argued, rfl, values⟩ := start_argued made started
+      obtain ⟨ps, argued, rfl, values⟩ := start_argued (h.reads.direct _ _) made started
       rw [there, launch_edges (pt := opening f.point) stays quiet] at edges
       have only : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
           [leaving f.point gone (launchEdge (opening f.point) q (argumentActs ps) info)] :=

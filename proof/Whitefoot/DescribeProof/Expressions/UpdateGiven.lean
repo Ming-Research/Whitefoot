@@ -32,7 +32,7 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
     (kind : tree.prod = "set_stmt") (update : updateOf (R.params src) (R.source src) tree = some u)
     {nm : String → String} {result site ver : String} {put : Act (R.setting src)}
-    (read : updateActs rd fuel dc u.param u.place nm result site ver = some (before, info, put))
+    (read : updateActs rd fuel dc (dc.firstParam u.param) u.place nm result site ver = some (before, info, put))
     (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :
@@ -42,14 +42,12 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
   obtain ⟨hg, ck, kids, sub⟩ := callOf_args is
   have origins := Arguments.call_origins ((at_.origin _ ck call kids).origin (f := f) at_.listed) kids
   have typed := Arguments.call_typed H.base.reads at_.mem at_.listed kids (at_.inside _ ck call kids)
+  have same : dc.callee = u.fn.name ∧ dc.args = (u.param, a) :: u.rest :=
+    source_reading (H.base.reads.direct _ _) is declared
+  rw [show dc.firstParam u.param = u.param by unfold DeclaredCall.firstParam; rw [same.2]; rfl] at read
   obtain ⟨_, _, _, placed, _⟩ := update_read read
   obtain ⟨place, source⟩ := target_typed H.base.reads at_ kind update expr kids is updated
     (typed a (sub a List.mem_cons_self)) placed
-  have same : dc.callee = u.fn.name ∧ dc.args = (u.param, a) :: u.rest := by
-    unfold declaredCall? at declared
-    rw [is] at declared
-    obtain ⟨d, _, rfl⟩ := Option.map_eq_some_iff.1 declared
-    exact ⟨rfl, rfl⟩
   have made := CallEdges.given_update (CallEdges.rowReads_measure at_.listed) (CallEdges.declared_of declared)
     ⟨(u.param, a), by rw [same.2]; exact List.mem_cons_self, _, updated⟩ read
   obtain ⟨pi, stEq, sc, _, row⟩ := row_stmt H ready found at_ (siteless ran evaluates)

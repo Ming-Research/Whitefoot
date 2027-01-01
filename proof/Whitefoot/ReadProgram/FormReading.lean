@@ -428,7 +428,10 @@ theorem SourceForms.localTypes {g : Given} {program : SourceProgram} (read : rea
   · rename_i ck shape
     rw [actual]
     simp only [expressionType,shape]
-    unfold calledDecl at eq
+    rw [DescribeProof.calledDecl_direct] at eq
+    rotate_left
+    · exact fun _ _ => rfl
+    unfold namedDecl at eq
     cases status : resolveCall p src (.node "call" ck) <;> rw [status] at eq <;> try contradiction
     all_goals try dsimp only at eq
     all_goals first

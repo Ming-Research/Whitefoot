@@ -114,7 +114,7 @@ theorem inPlace : ∀ f ∈ (B).source.fns, ∀ (pt : SourcePt) (stmt : Tree) (s
       ∀ (ws : List Owned) (r : Owned), TypedAs Σ₀ (dc.decl.ctx.params.map (·.2)) ws →
         (P).operation dc.callee (callTargs ck) ws = .ok r → (Σ₀).typed r dc.decl.resultTy = true := by
   intro f _ pt stmt scope fuel e dc ck _ _ h ends _
-  obtain ⟨ks, _, op, found⟩ := declaredCall_operation h ends
+  obtain ⟨ks, _, op, found⟩ := declaredCall_operation (DescribeProof.formalOf_empty (fun _ _ => rfl) _ _) h ends
   unfold resolveCall at op
   split at op
   · rename_i node _

@@ -193,7 +193,8 @@ theorem Resumes.names (returns : Resumes ctl dests resume) {caller : String} {e 
     exact ⟨t.name, ⟨ck, kids, mark, .inr ⟨n, t, callee, inst, rfl⟩⟩,
       tok.start, t, writes, target, kind, rfl, wait rfl⟩
 
-theorem stage_lands (returns : Resumes ctl dests resume) (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (caller : pt.caller = none)
+theorem stage_lands (direct : ∀ caller e, sp.formalOf caller e = none)
+    (returns : Resumes ctl dests resume) (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (caller : pt.caller = none)
     (stands : stmtAt f.body pt.pos = some t)
     (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es ctl)
     (edge : ed ∈ symEdgesOf prm sp src f pt) (called : ed.call = some c)
@@ -231,10 +232,10 @@ theorem stage_lands (returns : Resumes ctl dests resume) (found : src.fn? pt.fn 
   obtain ⟨e', dc, other, decl, byDecl⟩ := (symEdges_stage stands stage edge).2.1 c called
   obtain rfl := Option.some.inj (listed.symm.trans other)
   refine ⟨?_, places, next, ?_⟩
-  · rw [byDecl.callee, (names_declared names decl).2]
+  · rw [byDecl.callee, (names_declared (direct _ _) names decl).2]
     exact entryAt
   apply stage_call_lands caller stands edge called stage
   obtain ⟨_, rfl, _⟩ := stage_facts stage
-  exact listed_declared listed origin decl
+  exact listed_declared (direct _ _) listed origin decl
 
 end Kernel.DescribeProof.CallLanding

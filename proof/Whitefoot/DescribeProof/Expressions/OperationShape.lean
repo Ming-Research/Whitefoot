@@ -81,9 +81,9 @@ theorem first_expression (one : s.prod = "let_stmt" → (among letParts s.kids).
   | assigned is expr | given is expr | alone is expr | returned is expr => simp [rowExprs, is, expr]
 
 theorem operation_of {σ : StateSetting} {sp : SourceStateParams σ} {dc : DeclaredCall σ}
-    {caller : String} (read : declaredCall? prm sp src caller e = some dc) (runs : dc.endsRow = false) :
+    {caller : String} (direct : sp.formalOf caller e = none) (read : declaredCall? prm sp src caller e = some dc) (runs : dc.endsRow = false) :
     ∃ ck, e.kids = [.node "call" ck] ∧ resolveCall prm src (.node "call" ck) = .operation dc.callee := by
-  rcases declared_cases read with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
+  rcases declared_direct direct read with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
       ⟨ck, _, _, _, _, _, kids, _, resolved, _, rfl⟩
   · cases runs
   · cases runs

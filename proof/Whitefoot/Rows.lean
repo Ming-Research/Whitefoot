@@ -1886,7 +1886,10 @@ def withExprs {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope :
   | e :: rest, k => withExpr prm src act scope fuel e fun h => withExprs prm src act scope fuel rest fun hs => k (h :: hs)
 
 /-- The function an expression calls, with its named arguments, when it is a
-call without a marker whose callee resolves to a function of the source. -/
+call without a marker whose callee resolves to a function of the source. The
+arguments stand in the declared order [GRAM-8], so each has the name of the
+parameter of its ordinal: a call through a function formal writes the formal's
+names, and the function bound to it may have others [FN-4]. -/
 def callOf (prm : RowParams) (src : Source) (e : Tree) : Option (SourceFn × List (String × Tree)) :=
   match e.kids with
   | [.node "call" ck] =>
@@ -1896,7 +1899,7 @@ def callOf (prm : RowParams) (src : Source) (e : Tree) : Option (SourceFn × Lis
       | .function name =>
         (src.fn? name).map fun g =>
           let args := callArgs ck
-          (g, (args.zip g.params).map fun ((n, a), p) => (n.getD p, a))
+          (g, (args.zip g.params).map fun ((_, a), p) => (p, a))
       | _ => none
   | _ => none
 
@@ -1957,7 +1960,7 @@ def spawnOf (prm : RowParams) (src : Source) (e : Tree) : Option (SourceFn × Li
     | .function name =>
       (src.fn? name).map fun g =>
         let args := callArgs ck
-        (g, (args.zip g.params).map fun ((n, a), p) => (n.getD p, a))
+        (g, (args.zip g.params).map fun ((_, a), p) => (p, a))
     | _ => none
   | none => none
 

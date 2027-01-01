@@ -504,71 +504,33 @@ abbrev Fns (src : Source) : Prop := ∀ g ∈ src.fns, FnNames g
 theorem fnOf (hs : Fns src) {name : String} {g : SourceFn} (h : src.fn? name = some g) : FnNames g :=
   hs g (List.mem_of_find?_eq_some h)
 
-private theorem written {ck : List Tree} (h : ∀ k ∈ ck, k.Clean) :
-    ∀ a ∈ callArgs ck, (∀ x, a.1 = some x → PlainName x) ∧ a.2.Clean := by
+private theorem named {ck : List Tree} {g : SourceFn} (hg : FnNames g) :
+    ∀ a ∈ ((callArgs ck).zip g.params).map (fun ((_, a), p) => ((p, a) : String × Tree)), PlainName a.1 := by
   intro a ha
-  unfold callArgs at ha
-  split at ha
-  · have c := foundIn h (by assumption)
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
-    exact ⟨fun _ e => (by simp at e), kid c (List.mem_filter.mp hx).1⟩
-  · have c := foundIn h (by assumption)
-    obtain ⟨x, hx, e⟩ := List.mem_filterMap.mp ha
-    try dsimp only at e
-    have xc := kid c (List.mem_filter.mp hx).1
-    split at e
-    · rename_i kids
-      cases e
-      refine ⟨fun y eq => ?_, kid xc (by rw [kids]; simp)⟩
-      have eq := Option.some.inj eq
-      subst eq
-      exact (leaf (kid xc (by rw [kids]; simp))).plain
-    · cases e
-  · cases ha
-
-private theorem named {ck : List Tree} (h : ∀ k ∈ ck, k.Clean) {g : SourceFn} (hg : FnNames g) :
-    ∀ a ∈ ((callArgs ck).zip g.params).map (fun ((n, a), p) => ((n.getD p, a) : String × Tree)),
-      PlainName a.1 := by
-  intro a ha
-  obtain ⟨⟨⟨n, t⟩, p⟩, mem, rfl⟩ := List.mem_map.mp ha
-  obtain ⟨left, right⟩ := List.of_mem_zip mem
-  cases n with
-  | none => exact (hg.params p right).plain
-  | some x => exact (written h _ left).1 x rfl
+  obtain ⟨⟨_, p⟩, mem, rfl⟩ := List.mem_map.mp ha
+  exact (hg.params p (List.of_mem_zip mem).2).plain
 
 theorem call (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree)}
-    (eq : callOf prm src e = some (g, as)) (h : e.Clean) : ∀ a ∈ as, PlainName a.1 := by
+    (eq : callOf prm src e = some (g, as)) : ∀ a ∈ as, PlainName a.1 := by
   unfold callOf at eq
   split at eq
-  · rename_i ck kids
-    have c : ∀ k ∈ ck, k.Clean := fun k hk => kid (first h kids) hk
-    split at eq
+  · split at eq
     · cases eq
     · split at eq
       · obtain ⟨g', hg, pair⟩ := Option.map_eq_some_iff.mp eq
         cases pair
-        exact named c (fnOf hs hg)
+        exact named (fnOf hs hg)
       · cases eq
   · cases eq
 
 theorem spawn (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree)}
-    (eq : spawnOf prm src e = some (g, as)) (h : e.Clean) : ∀ a ∈ as, PlainName a.1 := by
+    (eq : spawnOf prm src e = some (g, as)) : ∀ a ∈ as, PlainName a.1 := by
   unfold spawnOf at eq
   split at eq
-  · rename_i ck called
-    have c : ∀ k ∈ ck, k.Clean := by
-      unfold spawnCall? at called
-      split at called
-      · rename_i kids
-        split at called
-        · cases called
-          exact fun k hk => kid (first h kids) hk
-        · cases called
-      · cases called
-    split at eq
+  · split at eq
     · obtain ⟨g', hg, pair⟩ := Option.map_eq_some_iff.mp eq
       cases pair
-      exact named c (fnOf hs hg)
+      exact named (fnOf hs hg)
     · cases eq
   · cases eq
 
@@ -578,7 +540,7 @@ theorem update (hs : Fns src) {s : Tree} (h : s.Clean) {u : UpdateCall} (eq : up
   split at eq
   · rename_i g x a rest called
     obtain ⟨e, at_, called⟩ := Option.bind_eq_some_iff.mp called
-    have names := call hs called (found h at_)
+    have names := call hs called
     have both : PlainName x ∧ ∀ a ∈ rest, PlainName a.1 :=
       ⟨names (x, a) List.mem_cons_self, fun a ha => names a (List.mem_cons_of_mem _ ha)⟩
     split at eq

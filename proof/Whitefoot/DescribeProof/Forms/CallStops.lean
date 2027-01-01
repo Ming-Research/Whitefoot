@@ -431,8 +431,8 @@ theorem instance_row_stops (borrows : ArgumentBorrowsPresent) (H : Known w permi
       targetRow (fun q _ => q) (R.params src) (R.source src) f.readAct rd.names fuel' t ts dest resume)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
-  obtain ⟨argsEq, _⟩ := instance_reading inst declared
-  obtain ⟨values, _⟩ := instance_operands inst declared count
+  obtain ⟨argsEq, _⟩ := instance_reading (H.base.reads.direct _ _) inst declared
+  obtain ⟨values, _⟩ := instance_operands (H.base.reads.direct _ _) inst declared count
   obtain ⟨ck, _, kids, _⟩ := instance_shape inst
   have typed := call_typed H.base.reads mem reading kids inside
   have origins := call_origins origin kids
@@ -487,7 +487,7 @@ theorem updated_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits sr
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
     (kind : tree.prod = "set_stmt") {u : UpdateCall} (update : updateOf (R.params src) (R.source src) tree = some u)
     {nm : String → String} {result site ver : String} {put : Act (R.setting src)}
-    (read : updateActs rd fuel dc u.param u.place nm result site ver = some (before, info, put))
+    (read : updateActs rd fuel dc (dc.firstParam u.param) u.place nm result site ver = some (before, info, put))
     (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
@@ -496,14 +496,11 @@ theorem updated_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits sr
   obtain ⟨_, ck, kids, sub⟩ := callOf_args is
   have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside _ ck call kids)
   have origins := call_origins ((at_.origin _ ck call kids).origin (f := f) at_.listed) kids
+  have args : dc.args = (u.param, a) :: u.rest := (source_reading (H.base.reads.direct _ _) is declared).2
+  rw [show dc.firstParam u.param = u.param by unfold DeclaredCall.firstParam; rw [args]; rfl] at read
   obtain ⟨_, _, _, placed, _⟩ := update_read read
   obtain ⟨place, source⟩ := target_typed H.base.reads at_ kind update expr kids is updated
     (typed a (sub a List.mem_cons_self)) placed
-  have args : dc.args = (u.param, a) :: u.rest := by
-    unfold declaredCall? at declared
-    rw [is] at declared
-    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 declared
-    rfl
   have phase : ∀ t acc, ArgumentPhase R src fn f.point tree m.store (u.rest.map (·.2)) t acc := fun _ _ =>
     at_phase at_ (.update kind update)
   obtain ⟨pi, stEq, sc, stmtRead, row⟩ := row_stmt H ready found at_ alone
@@ -537,19 +534,20 @@ theorem instance_update_stops (borrows : ArgumentBorrowsPresent) (H : Known w pe
     (update : targetUpdateOf? (R.params src) (R.source src) fn.name tree = some u) {param : String}
     (first : u.target.params.head?.map (·.1) = some param)
     {nm : String → String} {result site ver : String} {put : Act (R.setting src)}
-    (read : updateActs rd fuel dc param u.place nm result site ver = some (before, info, put))
+    (read : updateActs rd fuel dc (dc.firstParam param) u.place nm result site ver = some (before, info, put))
     (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
   obtain ⟨e', a, expr, inst, updated, test⟩ := target_update update
   obtain rfl := EntryCalls.rowCall_same at_.one call (.assigned kind expr)
   have count := at_.arity (.inl ⟨rfl, call⟩) inst
-  obtain ⟨others, args, values, params⟩ := updated_operands inst declared count first
+  obtain ⟨others, args, values, params⟩ := updated_operands (H.base.reads.direct _ _) inst declared count first
   obtain ⟨ck, _, kids, _⟩ := instance_shape inst
   have trees := instance_values kids inst
   have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside _ ck call kids)
   have origins := call_origins ((at_.origin _ ck call kids).origin (f := f) at_.listed) kids
   rw [← trees] at typed origins
+  rw [show dc.firstParam param = param by unfold DeclaredCall.firstParam; rw [args]; rfl] at read
   obtain ⟨_, _, _, placed, _⟩ := update_read read
   obtain ⟨isPlace, node⟩ := first_typed H.base.reads at_ kind test expr kids (fun label b more head => by
     rw [head, List.map_cons] at trees
@@ -645,7 +643,7 @@ theorem stage_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src 
     refine ⟨pi, pos, ?_⟩
     rw [stage]
     exact ⟨rfl, rfl, e, item, called⟩
-  rcases declared_cases declared with ⟨g, as, d, called, _, eq⟩ | ⟨t, ts, _, none_, inst, _, _⟩ |
+  rcases declared_direct (H.base.reads.direct _ _) declared with ⟨g, as, d, called, _, eq⟩ | ⟨t, ts, _, none_, inst, _, _⟩ |
       ⟨ck, op, d, as, none_, inst, kids, _, resolved, _, eq⟩
   · have same : dc.args = as := by rw [eq]
     subst as
@@ -730,7 +728,7 @@ theorem call_stops_with (borrows : ArgumentBorrowsPresent)
     obtain ⟨rd, fuel, written, e, dc, call⟩ := CallPoints.stage_call H.base.reads caller mem stage is
     exact stage_stops borrows H described ready found mem call alone state stands listed ran owner
   · rcases read with ⟨plain, nm, result, site, read⟩ | ⟨u, nm, result, site, ver, put, kind, update, read, names⟩
-    · rcases declared_cases declared with ⟨g, as, _, is, _, eq⟩ | ⟨t, ts, _, _, inst, _⟩ |
+    · rcases declared_direct (H.base.reads.direct _ _) declared with ⟨g, as, _, is, _, eq⟩ | ⟨t, ts, _, _, inst, _⟩ |
           ⟨ck, op, d, as, _, _, kids, _, resolved, _, eq⟩
       · exact entered_stops borrows H described ready found at_ alone state stands listed call is (by rw [eq])
           (fun kind => (not_updated (plain kind)).1) read ran owner

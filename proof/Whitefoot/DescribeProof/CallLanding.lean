@@ -442,7 +442,7 @@ def Landing.Takes (rd : ActReads σ) (fuel : Nat) (pos : SPos) (s : Tree) (info 
           [Act.read (σ := σ) (val x) (binderName "%results" pos) [.field r],
            .declare x (binderName x pos) (val x) (new x)]) ++ [.leave (binderName "%results" pos)]
   | .updated param place _, acts => ∃ dc nm result site ver before put,
-      updateActs rd fuel dc param place nm result site ver = some (before, info, put) ∧ acts = [put]
+      updateActs rd fuel dc (dc.firstParam param) place nm result site ver = some (before, info, put) ∧ acts = [put]
   | .held _ _, acts => acts = []
 
 /-- The second row after a part move also ends the bindings holding
@@ -632,7 +632,7 @@ theorem land_alone {c : Tree} {rest : List Tree} {next : Option Arrival} (named 
 set_option maxHeartbeats 16000000 in
 /-- An edge of a statement whose call enters a function of the source takes the
 result, and goes on, as the statement's form has it. -/
-theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
+theorem stmtEdges_lands (direct : ∀ caller e, sp.formalOf caller e = none) (named : pt.fn = f.name) (caller : pt.caller = none) :
     LandsAs prm sp src rd fuel f pt s (stmtEdges prm sp src f pt s rd fuel) := by
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
@@ -742,7 +742,8 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
     fun kind decl side => ⟨_, call_assigned kind side, decl⟩
   have hUpdate : ∀ (k : Nat) (dc : DeclaredCall σ) (param : String) (place : Tree) acts info put owns, Making prm sp src f.name s dc →
       (testKind? s).getD s.prod = "set_stmt" → updatedBy? prm src f.name s = some (param, place) →
-      updateActs rd fuel dc param place nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
+      updateActs rd fuel dc (dc.firstParam param) place nm (nm0 "result") (nm0 "call") (nm "written") =
+        some (acts, info, put) →
       LandsAs prm sp src rd fuel f pt s (edge k resume acts (some { info, after := [put] }) owns) :=
     fun _ _ _ _ _ _ _ _ made kind update given =>
       as_made made ((update_result given).trans resultName)
@@ -768,7 +769,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
     obtain ⟨c', call', is⟩ := Option.bind_eq_some_iff.1 is
     obtain rfl := Option.some.inj (call.symm.trans call')
     obtain ⟨results, res, is⟩ := Option.bind_eq_some_iff.1 is
-    simp only [listResults, calls, Option.some.injEq] at res
+    simp only [listResults, calls, judgedResults_direct (direct _ _), Option.some.injEq] at res
     subst results
     obtain ⟨_, _, is⟩ := Option.bind_eq_some_iff.1 is
     cases is

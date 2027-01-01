@@ -209,6 +209,7 @@ theorem holding {prm : RowParams} {src : Source} {pt : SourcePt} {pi : PosInfo} 
 source, passes arguments to an instance, or writes an operation's value. -/
 theorem delivery_row {pt : SourcePt} {pi : PosInfo} {es : List Tree} {i : Nat} {second : Bool}
     {value : Tree} (item : es[i]? = some e) (listed : listedExpr pi.scope es i second = some value)
+    (direct : sp.formalOf pt.fn value = none)
     (decl : declaredCall? prm sp src pt.fn value = some dc) (act : ActId) :
     let scope := stageNames pi.scope pt.pos es i
     let row := listRow (fun q _ => q) prm src pt act pi es i second
@@ -231,7 +232,7 @@ theorem delivery_row {pt : SourcePt} {pi : PosInfo} {es : List Tree} {i : Nat} {
     subst value
     simp only [↓reduceIte]
   all_goals
-    rcases declared_cases decl with ⟨g, args, _, body, _⟩ | ⟨t, args, d, body, inst, known, rfl⟩ |
+    rcases declared_direct direct decl with ⟨g, args, _, body, _⟩ | ⟨t, args, d, body, inst, known, rfl⟩ |
       ⟨ck, op, _, _, body, inst, kids, plain, resolved, _⟩
     · exact .inl ⟨g, args, by simp only [body]⟩
     · obtain ⟨_, _, _, _, _, at_⟩ := instance_shape inst

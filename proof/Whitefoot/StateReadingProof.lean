@@ -268,8 +268,10 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     (integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
       ty = σ.int bits signed)
     (unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned),
-      σ.measure (σ.int bits signed) m w = none) :
+      σ.measure (σ.int bits signed) m w = none)
+    (direct : ∀ caller start, sp.formal caller start = none := by intros; rfl) :
     StateReading (readSource tree) prm sp bound where
+  direct := DescribeProof.formalOf_empty direct
   table := table
   operation := operation
   instanceArguments := instances

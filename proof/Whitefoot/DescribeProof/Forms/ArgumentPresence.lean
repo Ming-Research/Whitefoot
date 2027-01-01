@@ -73,7 +73,7 @@ theorem listed_instance_operands {fn : SourceFn} {pi : PosInfo} {es : List Tree}
     rw [stage]
     exact ⟨rfl, item⟩
   obtain ⟨operands, order⟩ := CallTaken.instance_operands_of_reading reads.instanceArguments
-    function position selected inst declared
+    function position selected (reads.direct _ _) inst declared
   have ordinary : callOf (R.params src) (R.source src) e = none := by
     cases call : callOf (R.params src) (R.source src) e with
     | none => rfl

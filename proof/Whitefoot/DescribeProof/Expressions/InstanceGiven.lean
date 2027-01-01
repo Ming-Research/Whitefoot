@@ -93,10 +93,10 @@ section Trees
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {caller : String}
   {e s : Tree} {dc : DeclaredCall σ} {t : CallTarget} {ts : List Tree}
 
-theorem instance_reading (inst : instanceOf? prm src caller none e = some (t, ts))
+theorem instance_reading (direct : sp.formalOf caller e = none) (inst : instanceOf? prm src caller none e = some (t, ts))
     (read : declaredCall? prm sp src caller e = some dc) :
     dc.args = (t.params.map (·.1)).zip ts ∧ dc.callee = t.name := by
-  rcases declared_cases read with ⟨_, _, _, called, _⟩ | ⟨_, _, _, _, inst', _, rfl⟩ | ⟨_, _, _, _, _, none_, _⟩
+  rcases declared_direct direct read with ⟨_, _, _, called, _⟩ | ⟨_, _, _, _, inst', _, rfl⟩ | ⟨_, _, _, _, _, none_, _⟩
   · rw [callOf_instance (caller := caller) called] at inst
     cases inst
   · rw [inst] at inst'
@@ -108,12 +108,12 @@ theorem instance_reading (inst : instanceOf? prm src caller none e = some (t, ts
 /-- The operands of an update by an instance: the target's value for the first
 parameter, and the others in the parameters' order. -/
 theorem updated_operands {u : TargetUpdate} {a : Tree} {param : String}
-    (inst : instanceOf? prm src caller none e = some (u.target, a :: u.rest))
+    (direct : sp.formalOf caller e = none) (inst : instanceOf? prm src caller none e = some (u.target, a :: u.rest))
     (declared : declaredCall? prm sp src caller e = some dc) (count : (a :: u.rest).length = u.target.params.length)
     (first : u.target.params.head?.map (·.1) = some param) :
     ∃ others, dc.args = (param, a) :: others ∧ others.map (·.2) = u.rest ∧
       param :: others.map (·.1) = u.target.params.map (·.1) := by
-  obtain ⟨argsEq, _⟩ := instance_reading inst declared
+  obtain ⟨argsEq, _⟩ := instance_reading direct inst declared
   cases ps : u.target.params with
   | nil => rw [ps] at first; cases first
   | cons p ps' =>
@@ -329,8 +329,8 @@ theorem instance_read (borrows : HostArgumentBorrowsPresent) (matchHost : HostRe
       targetRow (fun q _ => q) (R.params src) (R.source src) f.readAct rd.names fuel' t ts dest resume)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c) :
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
-  obtain ⟨argsEq, callee⟩ := instance_reading inst declared
-  obtain ⟨values, order⟩ := instance_operands inst declared count
+  obtain ⟨argsEq, callee⟩ := instance_reading (H.base.reads.direct _ _) inst declared
+  obtain ⟨values, order⟩ := instance_operands (H.base.reads.direct _ _) inst declared count
   obtain ⟨ck, _, kids, _⟩ := instance_shape inst
   obtain ⟨offset, target⟩ := instance_target inst
   have typed := call_typed H.base.reads mem reading kids inside
@@ -403,7 +403,7 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (matchHost : Hos
     (update : targetUpdateOf? (R.params src) (R.source src) fn.name tree = some u) {param : String}
     (first : u.target.params.head?.map (·.1) = some param)
     {nm : String → String} {result site ver : String} {put : Act (R.setting src)}
-    (read : updateActs rd fuel dc param u.place nm result site ver = some (before, info, put))
+    (read : updateActs rd fuel dc (dc.firstParam param) u.place nm result site ver = some (before, info, put))
     (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :
@@ -411,15 +411,16 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (matchHost : Hos
   obtain ⟨e', a, expr, inst, updated, test⟩ := target_update update
   obtain rfl := EntryCalls.rowCall_same at_.one call (.assigned kind expr)
   have count := at_.arity (.inl ⟨rfl, call⟩) inst
-  obtain ⟨_, callee⟩ := instance_reading inst declared
-  obtain ⟨_, order⟩ := instance_operands inst declared count
-  obtain ⟨others, args, values, params⟩ := updated_operands inst declared count first
+  obtain ⟨_, callee⟩ := instance_reading (H.base.reads.direct _ _) inst declared
+  obtain ⟨_, order⟩ := instance_operands (H.base.reads.direct _ _) inst declared count
+  obtain ⟨others, args, values, params⟩ := updated_operands (H.base.reads.direct _ _) inst declared count first
   obtain ⟨ck, _, kids, _⟩ := instance_shape inst
   obtain ⟨offset, target⟩ := instance_target inst
   have trees := instance_values kids inst
   have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
   have origins := call_origins ((at_.origin e ck call kids).origin (f := f) at_.listed) kids
   rw [← trees] at typed origins
+  rw [show dc.firstParam param = param by unfold DeclaredCall.firstParam; rw [args]; rfl] at read
   obtain ⟨_, _, _, placed, _⟩ := update_read read
   obtain ⟨isPlace, node⟩ := first_typed H.base.reads at_ kind test expr kids (fun label b more head => by
     rw [head, List.map_cons] at trees

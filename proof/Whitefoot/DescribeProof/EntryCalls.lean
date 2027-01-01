@@ -417,13 +417,13 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
   {marked : Bool} {e : Tree} {name : String}
 
 /-- An expression that calls a declared function is a call of it. -/
-theorem names_declared (names : Names prm src caller marked e name) {dc : DeclaredCall σ}
+theorem names_declared (direct : sp.formalOf caller e = none) (names : Names prm src caller marked e name) {dc : DeclaredCall σ}
     (h : declaredCall? prm sp src caller e = some dc) : marked = false ∧ dc.callee = name := by
   obtain ⟨ck, kids, mark, resolved⟩ := names
   have one : ∀ {ck' : List Tree}, e.kids = [.node "call" ck'] → ck = ck' := fun kids' => by
     rw [kids] at kids'
     simpa using kids'
-  rcases declared_cases h with ⟨g, as, d, call, _, rfl⟩ | ⟨t, as, d, _, inst, _, rfl⟩ |
+  rcases declared_direct direct h with ⟨g, as, d, call, _, rfl⟩ | ⟨t, as, d, _, inst, _, rfl⟩ |
     ⟨ck', _, _, _, _, _, kids', _, callee', _⟩
   · unfold callOf at call
     split at call
@@ -461,7 +461,7 @@ theorem declared_unmarked {ck : List Tree} (kids : e.kids = [.node "call" ck]) {
 /-- The original list element names a declared call even when the row
 uses temporary bindings for moved operands. -/
 theorem listed_declared {scope : List (String × String)} {s : Tree} {i : Nat} {second : Bool}
-    {dc : DeclaredCall σ}
+    {dc : DeclaredCall σ} (direct : sp.formalOf caller e = none)
     (listed : listedExpr scope (s.kids.filter (·.prod == "expr")) i second = some e)
     (resolved : (∃ entry args, Enters prm src caller false e entry args) ∨
       ∃ fn, CallsHost prm src caller e fn)
@@ -486,12 +486,12 @@ theorem listed_declared {scope : List (String × String)} {s : Tree} {i : Nat} {
   rcases source with ⟨n, g, callee, found⟩ | ⟨n, t, callee, inst⟩
   · have names : Names prm src caller false e n := ⟨ck, kids, spawn, .inl callee⟩
     have named : g.name = n := by simpa using List.find?_some found
-    rw [(names_declared names decl).2] at declared
+    rw [(names_declared direct names decl).2] at declared
     simp [declaredCall?, callOf, original, ordinary, unmarked, path, callee, found, named, declared]
   · have names : Names prm src caller false e t.name :=
       ⟨ck, kids, spawn, .inr ⟨n, t, callee, inst, rfl⟩⟩
     have target : instanceAt prm caller (.node "call" ck0) = some t := same.target.symm.trans inst
-    rw [(names_declared names decl).2] at declared
+    rw [(names_declared direct names decl).2] at declared
     simp [declaredCall?, callOf, instanceOf?, original, ordinary, unmarked, path, callee, target, declared]
 
 /-- An expression that starts a call starts one of the function or the instance
@@ -573,7 +573,7 @@ theorem staged_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
   obtain ⟨e', dc, listed', made, given⟩ := call c called
   obtain rfl := Option.some.inj (listed.symm.trans listed')
   obtain ⟨q, after, into, mem⟩ := edge_into accepts reads hg he0 called
-  refine ⟨_, _, ⟨_, _, _, _, dc, given⟩, given.callee.trans (names_declared names made).2, List.mem_append_left _
+  refine ⟨_, _, ⟨_, _, _, _, dc, given⟩, given.callee.trans (names_declared (reads.direct _ _) names made).2, List.mem_append_left _
     (List.mem_filter.2 ⟨mem, ?_⟩), .inl ⟨rfl, q, after, into⟩⟩
   have phase : e0.src.phase = 0 ∨ 20 ≤ e0.src.phase := by
     unfold listStage? at stage
@@ -650,7 +650,9 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
       rw [← acts, ← given, posEq] at givenBy
       obtain ⟨q, after, into⟩ := into
       exact ⟨whole, _, rowed, .inl ⟨dc, q, after, into, made, givenBy⟩⟩
-    · obtain ⟨_, given, _, _, y, as, aty, spawned⟩ := sited.2 before info (startEq.trans started)
+    · obtain ⟨_, given, _, _, y, as, aty, callee, spawned, judged⟩ := sited.2 before info (startEq.trans started)
+      rw [judgedName_direct (reads.direct _ _)] at judged
+      subst judged
       obtain rfl := rowCall_same one aty.call at_
       exact ⟨whole, _, rowed, .inr ⟨as, starts, given, aty, spawned⟩⟩
   -- A result list has more than the one expression such a row evaluates.
@@ -720,7 +722,7 @@ theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
     · exact ⟨n, .inr ext⟩
   obtain ⟨_, _, before, info, listed, ⟨dc, q, after, into, decl, given⟩ | ⟨_, starts, given, _, spawned⟩⟩ :=
     placed_makes accepts reads caller hf named stands kids res placed
-  · obtain ⟨plain, callee⟩ := names_declared names decl
+  · obtain ⟨plain, callee⟩ := names_declared (reads.direct _ _) names decl
     exact ⟨before, info, ⟨_, _, _, _, dc, given⟩, given.callee.trans callee, listed, .inl ⟨plain, q, after, into⟩⟩
   · obtain ⟨marked_, callee⟩ := names_started names spawned
     exact ⟨before, info, given, callee, listed, .inr ⟨marked_, starts⟩⟩
@@ -745,7 +747,7 @@ theorem owed_enters (reads : R.Reads src) {p : SourcePt} (caller : p.caller = no
   · obtain ⟨_, _, _, ⟨dc, q, after, into, made, given⟩ | ⟨_, starts, given, _, spawned⟩⟩ :=
       placed_listed reads caller hf named stands placed listed (by rw [SPt.of_plain caller]; exact named)
         (by rw [SPt.of_plain caller])
-    · obtain ⟨plain, callee⟩ := names_declared names made
+    · obtain ⟨plain, callee⟩ := names_declared (reads.direct _ _) names made
       exact ⟨by rw [given.callee, callee]; exact entered, ⟨_, _, _, _, dc, given⟩, .inl ⟨plain, q, after, into⟩⟩
     · obtain ⟨start, callee⟩ := names_started names spawned
       exact ⟨by rw [callee]; exact entered, given, .inr ⟨start, starts⟩⟩
@@ -760,7 +762,7 @@ theorem owed_enters (reads : R.Reads src) {p : SourcePt} (caller : p.caller = no
     rcases kind with ⟨into, _, acts, c, called, eq⟩ | ⟨_, started⟩
     · obtain ⟨e', dc, expr', made, given⟩ := call c called
       obtain rfl := Option.some.inj (expr.symm.trans expr')
-      obtain ⟨plain, callee⟩ := names_declared names made
+      obtain ⟨plain, callee⟩ := names_declared (reads.direct _ _) names made
       rw [← acts, ← eq] at given
       exact ⟨by rw [given.callee, callee]; exact entered, ⟨_, _, _, _, dc, given⟩, .inl ⟨plain, into⟩⟩
     · rw [none_] at started
