@@ -141,3 +141,90 @@ end Kernel.MemberEntry
 #print axioms Kernel.MemberEntry.hostBoundPosts
 #print axioms Kernel.MemberEntry.ownedOperandAt
 #print axioms Kernel.MemberEntry.hostParameterBound
+
+namespace Kernel.MemberEntry
+
+private theorem passedModes {ps : List (String × PassMode)} {hs : List Held} {xs}
+    (pass : passArgs ps hs = .ok xs) :
+    ps.map (·.2 != .owned) = hs.map (fun h => h.targets.isSome) := by
+  induction ps generalizing hs xs with
+  | nil => cases hs <;> cases pass; rfl
+  | cons p ps ih =>
+    obtain ⟨x,m⟩ := p
+    cases hs with
+    | nil => cases pass
+    | cons h hs =>
+      rw [passArgs] at pass
+      cases tail : passArgs ps hs with
+      | error => rw [tail] at pass; cases pass
+      | ok ys =>
+        rw [tail] at pass
+        rw [List.map_cons, List.map_cons, ih tail]
+        cases m <;> cases h <;> cases pass <;> rfl
+
+/-- The names a bound uses are limited to the result and parameters
+whose values survive the argument row. -/
+inductive BoundFrom (result : String) (kept : String → Prop) : Term → Prop where
+  | literal b s z : BoundFrom result kept (.lit b s z)
+  | resultName : BoundFrom result kept (.name result)
+  | payload v k : BoundFrom result kept (.payload (.name result) v k)
+  | parameter x : kept x → BoundFrom result kept (.name x)
+
+/-- One invocation supplies both the values observed by the contract and
+the ordered write targets. Neither conclusion uses any later host action. -/
+theorem hostAtTarget {R : Reader} {program : SourceProgram} {Q : Type}
+    {mk : SourcePt → List Passed → Q} {t : CallTarget} {hs : List Held} {dst : Place} {resume : Q}
+    {reach : StrandReach} {store after : Store} {before events : List RowEvent}
+    {fn names args waits dest writes next params targets sig ty written d}
+    {prm src pt act scope fuel} {atoms : List (Option String × Tree)}
+    (agrees : DeclarationAgrees R program t sig ty written d)
+    (kind : t.kind = .host fn names false)
+    (run : execRow reach (enterTarget mk t hs dst (some resume)) store before =
+      .ok after events (.host fn args waits dest writes next))
+    (passed : HostPassed (R.setting program) sig args writes params targets)
+    (read : ∀ x ∈ names, ∀ (k : Nat) u, sig.params[k]? = some (x,u,true) →
+      ∃ mode label atom v, t.params[k]? = some (x,mode) ∧ atoms[k]? = some (label,atom) ∧
+        hs[k]? = some v ∧ readHostAtom prm src pt act scope fuel after (x,mode) atom = some v)
+    (shape : names.Pairwise fun x _ => (sig.ranges.lookup x).isSome = false)
+    (kept : String → Prop)
+    (recover : ∀ x, kept x → ∃ (k : Nat) u label atom w,
+      sig.params[k]? = some (x,u,false) ∧ t.params[k]? = some (x,.owned) ∧
+      atoms[k]? = some (label,atom) ∧ hs[k]? = some (.owned w) ∧
+      readHostAtom prm src pt act scope fuel after (x,.owned) atom = some (.owned w))
+    (bounds : ∀ e ∈ sig.contract.ensures, ∃ op a b,
+      (e.atResult sig.contract.result).1 = .rel (.cmp op a b) ∧
+      BoundFrom sig.contract.result kept a ∧ BoundFrom sig.contract.result kept b) :
+    let entries := readHostEntries sig t prm src pt act scope fuel after atoms
+    HostPostsAgree (R.setting program) sig ty entries params (.binding act sig.contract.result) after ∧
+      hostTargets? (R.setting program) entries names = some targets := by
+  refine ⟨?_, targetsOfReadAtoms agrees kind run passed read shape⟩
+  have control : args = hs.filterMap (fun h => match h with
+      | .owned w => some w | _ => none) ∧
+      sig.params.map (·.2.2) = hs.map (fun h => h.targets.isSome) := by
+    unfold enterTarget withPassed at run
+    rw [kind] at run
+    cases pass : passArgs t.params hs with
+    | error => rw [pass] at run; cases run
+    | ok actual =>
+      rw [pass] at run
+      cases run
+      exact ⟨rfl, agrees.modes.trans (passedModes pass)⟩
+  rw [control.1] at passed
+  apply hostBoundPosts
+  intro e mem
+  obtain ⟨op,a,b,eq,ha,hb⟩ := bounds e mem
+  suffices ∀ z, BoundFrom sig.contract.result kept z →
+      HostBound (R.setting program) (readHostEntries sig t prm src pt act scope fuel after atoms)
+        params sig.contract.result z from ⟨op,a,b,eq,this a ha,this b hb⟩
+  intro z hz
+  cases hz with
+  | literal => exact .literal _ _ _
+  | resultName => exact .resultName
+  | payload => exact .payload _ _
+  | parameter x hx =>
+    obtain ⟨_,_,_,_,_,decl,param,arg,slot,value⟩ := recover x hx
+    exact hostParameterBound agrees.formed passed control.2 decl param arg slot value
+
+end Kernel.MemberEntry
+
+#print axioms Kernel.MemberEntry.hostAtTarget
