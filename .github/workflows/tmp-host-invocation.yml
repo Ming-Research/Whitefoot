@@ -1,0 +1,44 @@
+name: Lean host invocation
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: perl .github/run-check.pl build-host make -C compiler CC=clang lean-host
+      - shell: bash
+        run: |
+          set -eu
+          host=$PWD/compiler/.scratch/completion-test/lean-host
+          cd "$RUNNER_TEMP"
+          mkdir invocation
+          cd invocation
+          timeout 60 "$host" <<'IN' > actual
+          begin x x x 3 x63617365 x616c706861 xff
+          text.args_count
+          text.arg_get 0
+          text.arg_get 2
+          text.arg_get 3
+          fs.close_directory_write
+          fs.close_directory
+          time.instant_after 10 30
+          process.exit_status 7
+          end
+          IN
+          cat actual
+          grep -Ex 'inputs [1-9][0-9]* [1-9][0-9]*' actual
+          tail -n +2 actual | diff -u - <(printf '%s\n' 'number 3' 'string x63617365' 'string xff' invalid unit unit 'instant 40' 'status 7')
+          set +e
+          timeout 60 "$host" <<'IN' > rejected
+          begin x x x 1 x61
+          unknown
+          end
+          IN
+          rc=$?
+          set -e
+          echo "unknown request exit $rc"
+          test "$rc" = 1
+          grep -Fx 'error unsupported host request' rejected

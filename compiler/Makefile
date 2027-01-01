@@ -1163,3 +1163,11 @@ completion-windows-wine:
 	completion-core-read-sanitize completion-default-route-test ordinary-values-test \
 	completion-default-route-sanitize completion-default-route-tsan sched-smoke \
 	sched-deque-test sched-deque-tsan sched-policy-test sched-split-policy-cases floor-test sched-wake-measure completion-windows-cross completion-windows-route-build windows-runtime-sources completion-windows-wine
+
+# Native host operations for the Lean interpreter, with the same POSIX
+# runtime units as the compiler. The interpreter calls the C bodies directly.
+.PHONY: lean-host
+lean-host: $(COMPLETION_TMP)/lean-host
+$(COMPLETION_TMP)/lean-host: ../proof/host.c $(filter %.c,$(call runtime_sources,posix)) $(COMPLETION_HEADERS) runtime-units.mk Makefile
+	@mkdir -p "$(@D)"
+	$(CC) -std=c11 -O2 -pthread -Wall -Wextra -Werror -Isrc/backend $(filter %.c,$^) -o "$@"
