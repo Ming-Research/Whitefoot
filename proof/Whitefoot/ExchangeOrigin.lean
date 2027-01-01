@@ -514,6 +514,23 @@ theorem Pending.take {s : Site σ} {mid out} (p : Pending s mid out) {last : Arr
   Runs.taken_one (.finish s p last _) rfl fun v hv cover =>
     ⟨[], fun _ _ => rfl, write v hv cover, trivial⟩
 
+/-- A holder invalidated by the first edit stays invalid when the
+second edit writes elsewhere. This uses the intermediate history, even
+when the two locations carry identical values. -/
+theorem SecondWrite.ended {s : Site σ} {st : State σ} {v : SValuation} {mid last : ArrivalAt σ}
+    (write : SecondWrite s st v mid last) {r : String × String} (mem : r ∈ st.roots)
+    {q : Place} (place : mid.place r.1 = some q) (away : q ≠ s.q)
+    {h : Held} (held : mid.store.get? q = some h) (refers : h.targets.isNone = false)
+    (ended : σ.refValid mid.history q.root = false) : σ.refValid last.history q.root = false := by
+  have valid := (Bool.and_eq_true_iff.mp write.history).1
+  simp only [validAfter, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true, beq_iff_eq] at valid
+  rcases valid r mem q place with eq | here
+  · exact (away eq).elim
+  rcases here h held with none_ | same
+  · rw [refers] at none_
+    cases none_
+  · simpa only [ended, Bool.false_and] using same
+
 end Kernel.ExchangeOrigin
 
 namespace Kernel.ActsTaken
@@ -570,7 +587,7 @@ theorem At.state (h : At a xs b) : b.st = a.st.applyAll xs := by
 
 /-- A suffix starting at a pending cut cannot reinterpret the raw act
 as an ordinary through, even when the holder is still valid. -/
-theorem At.pending {s : Site σ} {mid out} {p : Pending s mid out} {action : Act σ}
+theorem At.pending {s : Site σ} {mid out} {p : ExchangeOrigin.Pending s mid out} {action : Act σ}
     (h : At p.cut (action :: xs) c) :
     action = s.last ∧ ∃ next, Runs p.cut [.finish s] next ∧ next.origin = .ordinary ∧ At next xs c := by
   obtain ⟨ops, eq, run⟩ := h
@@ -607,5 +624,12 @@ theorem At.plain_one {st : State σ} {u : ArrivalAt σ} {prior : SValuation → 
     | finish s =>
       obtain ⟨_, advance, _⟩ := taken.head
       exact (ordinary_rejected s st u prior s.last advance.matches.1).elim
+
+theorem At.pending_one {s : Site σ} {mid out} {p : ExchangeOrigin.Pending s mid out}
+    {action : Act σ} (h : At p.cut [action] c) :
+    action = s.last ∧ Runs p.cut [.finish s] c ∧ c.origin = .ordinary := by
+  obtain ⟨eq, next, finish, clear, rest⟩ := h.pending
+  cases rest.empty
+  exact ⟨eq, finish, clear⟩
 
 end Kernel.ActsTaken

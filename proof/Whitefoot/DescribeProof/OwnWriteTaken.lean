@@ -379,7 +379,7 @@ edit at the intermediate store. -/
 theorem exchange_taken (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
     (ready : Ready m s f) {strand : Strand SourcePt} (found : m.strand? s = some strand)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
-    {site : Site (R.setting src)} {held : SValuation → Prop} (pending : Pending site a held)
+    {site : Site (R.setting src)} {held : SValuation → Prop} (pending : ExchangeOrigin.Pending site a held)
     {acc : List RowEvent}
     (row : InRow R src m prior s f acc [site.last] pending.cut.st a held)
     (known : site.last.WritesTyped pending.cut.st)

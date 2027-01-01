@@ -5,7 +5,7 @@ namespace Review2416Pending
 open Kernel Kernel.ExchangeOrigin
 
 variable {σ : StateSetting} {s : Site σ} {mid : ArrivalAt σ} {out : SValuation → Prop}
-  (p : Pending s mid out) (b : ArrivalAt σ)
+  (p : ExchangeOrigin.Pending s mid out) (b : ArrivalAt σ)
 
 theorem finish (step : Prepare p.cut (.finish s) b (fun _ => True)) :
     Runs p.cut [.finish s] (.plain (p.cut.st.perform s.last) b (From p.cut (.finish s) b)) :=
@@ -93,6 +93,30 @@ theorem stripped_at (last : Cut σ) {v : SValuation} (input : out v)
   obtain ⟨_, _, _, _, _, _, valid, _⟩ := ordinary
   exact Bool.noConfusion ((ended batch fresh).symm.trans valid)
 
+/-- Splitting at the actual intermediate arrival cannot let the finish
+restore the pre-write history of the holder of entries. -/
+theorem stale_history (last : Cut σ) {action : Act σ} (run : ActsTaken.At p.cut [action] last)
+    {w : SValuation} (hw : last.admits w) {r : String × String} (mem : r ∈ p.cut.st.roots)
+    {q : Place} (place : mid.place r.1 = some q) (away : q ≠ s.q)
+    {h : Held} (held : mid.store.get? q = some h) (refers : h.targets.isNone = false)
+    (live : σ.refValid s.atReads.history q.root = true)
+    (ended : σ.refValid mid.history q.root = false) :
+    action = s.last ∧ last.origin = .ordinary ∧ last.arrival.history ≠ s.atReads.history := by
+  obtain ⟨eq, finish, clear⟩ := run.pending_one
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, write, _⟩ := p.transitions finish hw
+  have dead := write.ended mem place away held refers ended
+  refine ⟨eq, clear, ?_⟩
+  intro stale
+  rw [stale, live] at dead
+  cases dead
+
+theorem overwritten {st : State σ} {v : SValuation}
+    (changed : contentIn (evalAll σ v st) (st.canon (s.name ++ " operand 0")) ≠ some (.owned s.x)) :
+    ¬ SecondWrite s st v mid b :=
+  fun write => changed write.saved.1.symm
+
+#print axioms stale_history
+#print axioms overwritten
 #print axioms stripped_at
 #print axioms ActsTaken.At.split
 #print axioms ActsTaken.At.append
