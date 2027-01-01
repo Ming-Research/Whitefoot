@@ -766,13 +766,12 @@ example {src : Source} (rules : SiteRules src) {row : List RowEntry} {alive : St
     (point : SitePoint row alive s a prior v) (derive : SiteState src → Obligation → Bool)
     {h : HeaderInfo} {n : Counted} (formed : (alone h).formedIn s [] = true)
     (counter : h.counted = some n) {lo hi : Int}
-    (localLower : ∀ r, s.names.lookup n.lower = some r → s.formal? r = none)
     (lower : ((s.names.lookup n.lower).bind a.place).bind a.store.get? = some (.owned (.int 64 false lo)))
     (upper : ((s.names.lookup n.upper).bind a.place).bind a.store.get? = some (.owned (.int 64 false hi)))
-    (unused : s.rootVer n.root = none)
+    (noEntry : s.has (entryVerName n.root) = false)
     (free : ∀ node ∈ (header _ derive s (alone h)).nodes, n.root ∉ node.placeRoots) :
     CountedRange derive s a h n lo hi :=
-  MemberEntry.rangeFromReads rules point derive formed counter localLower lower upper unused free
+  MemberEntry.rangeFromReads rules point derive formed counter lower upper noEntry free
 
 end LaunchRun
 
