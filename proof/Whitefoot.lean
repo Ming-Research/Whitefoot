@@ -2039,6 +2039,7 @@ public import Whitefoot.OwnProofs.KeptReferences
 public import Whitefoot.OwnProofs.KeptSteps
 public import Whitefoot.OwnProofs.NamedSteps
 public import Whitefoot.OwnProofs.NamedTurns
+public import Whitefoot.OwnProofs.NamedContexts
 public import Whitefoot.OwnProofs.NamedStep
 public import Whitefoot.OwnProofs.NamedModes
 public import Whitefoot.OwnProofs.WiderStore

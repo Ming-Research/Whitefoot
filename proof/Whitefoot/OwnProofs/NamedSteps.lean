@@ -756,7 +756,7 @@ theorem Reading.call (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {
   cases ok
   exact ⟨_, rfl, (((h.bind R fix args).emit st.id (f st).id _ _).setCounts a.origin _).setFrames F stack⟩
 
-private theorem zip_renamed : ∀ (ps : List Place) (vs : List Held),
+theorem zip_renamed : ∀ (ps : List Place) (vs : List Held),
     (ps.map (Place.renamed g)).zip (vs.map (Held.renamed g)) =
       (ps.zip vs).map fun x => (x.1.renamed g, x.2.renamed g)
   | [], _ => rfl

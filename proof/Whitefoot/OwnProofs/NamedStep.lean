@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.OwnProofs.NamedTurns
+public import Whitefoot.OwnProofs.NamedContexts
 public import Whitefoot.OwnProofs.MemberActions
 
 /-!
@@ -179,12 +179,40 @@ inductive Onward (g : Root → Root) (p : P → Q) (k : List (Frame P) → List 
       (gives : ∀ o c, env'.inputs.inputValue o c = (env.inputs.inputValue o c).renamed g)
       (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs) :
       Onward g p k test env env' counts a as b bs (.input dest next) (.input (dest.renamed g) next')
+  | start {entry next : P} {entry' next' : Q} {args : List (String × Held)} {dest : Option Place}
+      {walk : Option (Owned → List ObjId)} (fix : Fixed g (a.origin ++ [(counts a.origin).started], 0))
+      (first : k [{ point := entry, act := (a.origin ++ [(counts a.origin).started], 0),
+          origin := a.origin ++ [(counts a.origin).started] }] =
+        [{ point := entry', act := (a.origin ++ [(counts a.origin).started], 0),
+          origin := a.origin ++ [(counts a.origin).started] }])
+      (stack : k ({ a with
+            point := next, children := a.children ++ [a.origin ++ [(counts a.origin).started]] } :: as) =
+        { b with point := next', children := b.children ++ [a.origin ++ [(counts a.origin).started]] } :: bs) :
+      Onward g p k test env env' counts a as b bs (.start entry args dest next walk)
+        (.start entry' (args.map fun x => (x.1, x.2.renamed g)) (dest.map (Place.renamed g)) next' walk)
+  | join {next : P} (children : b.children = a.children)
+      (stack : k ({ a with children := [] } :: as) = { b with children := [] } :: bs) :
+      Onward g p k test env env' counts a as b bs (.join next) (.join (p next))
+  | joinOne {dest : Place} {next : P} (children : b.children = a.children)
+      (stack : ∀ i, k ({ a with children := a.children.filter (· != i) } :: as) =
+        { b with children := a.children.filter (· != i) } :: bs) :
+      Onward g p k test env env' counts a as b bs (.joinOne dest next) (.joinOne (dest.renamed g) (p next))
+  | lastRet {results : List Owned} (above : as = []) (above' : bs = []) (act : b.act = a.act) (fix : Fixed g a.act)
+      (children : b.children.isEmpty = a.children.isEmpty) :
+      Onward g p k test env env' counts a as b bs (.ret results) (.ret results)
+  | hostWaits {fn : HostFn} {args : List Owned} {dest : Place} {writes : List Place} {next : P}
+      (stack : k ({ a with point := next } :: as) = { b with point := p next } :: bs) :
+      Onward g p k test env env' counts a as b bs (.host fn args true dest writes next)
+        (.host fn args true (dest.renamed g) (writes.map (Place.renamed g)) (p next))
+  | endExecution {fn : HostFn} {args : List Owned} {status : Held} {dest dest' : Option Place} :
+      Onward g p k test env env' counts a as b bs (.endExecution fn args status dest)
+        (.endExecution fn args status dest')
 
 /-- The control and its counterpart lead to machines that read alike. -/
 theorem Onward.takes {env env' : Env} {a : Frame P} {as : List (Frame P)} {b : Frame Q} {bs : List (Frame Q)}
     {ctl : Control P} {ctl' : Control Q} {xs xs' : List Access} {es es' : List Effect}
     (h : Reading g (namedStrand g p tests k steps) m n) (R : Names g) (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty)
-    (straight : st.redirect = []) (origin : b.origin = a.origin)
+    (zero : ∀ s, steps s 0 = 0) (straight : st.redirect = []) (origin : b.origin = a.origin)
     (on : Onward g p k (tests st.id) env env' m.counts a as b bs ctl ctl')
     (ok : applyControl env m st a as ctl xs es = .next m' es') :
     ∃ n', applyControl env' n (namedStrand g p tests k steps st) b bs ctl' xs' es = .next n' es' ∧
@@ -202,10 +230,19 @@ theorem Onward.takes {env env' : Env} {a : Frame P} {as : List (Frame P)} {b : F
   | create stack => exact h.creates R F straight origin stack ok
   | share stack => exact h.shares R F straight stack ok
   | close stack => exact h.closes R F straight stack ok
-  | atomicBegin => exact h.atomicBegin F M rfl rfl ok
+  | @atomicBegin o header next =>
+    exact h.atomicBegin (header := header) (header' := namedHeader g (tests st.id) header) F M rfl rfl ok
   | atomicEnd stack => exact h.atomicEnd F M stack ok
   | host outcome written stack => exact h.hosts R F straight origin outcome written stack ok
   | input gives stack => exact h.inputs R F straight origin gives stack ok
+  | start fix first stack => exact h.starts R empty origin zero fix first stack ok
+  | join children stack => exact h.join empty children stack ok
+  | joinOne children stack => exact h.joinOne R empty children stack ok
+  | lastRet above above' act fix children =>
+    subst above above'
+    exact h.lastRet R empty straight act fix children ok
+  | hostWaits stack => exact h.waits empty origin stack ok
+  | endExecution => exact h.endsExecution rfl origin ok
 
 /-! ## A step -/
 
@@ -264,7 +301,7 @@ theorem Reading.stepOwed (h : Reading g (namedStrand g p tests k steps) m n) (R 
 /-- A row's step is the same step under the other names, where the row at the
 frame above the other stack gives the results the names make of the first. -/
 theorem Reading.stepRow (h : Reading g (namedStrand g p tests k steps) m n) (R : Names g)
-    (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty)
+    (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty) (zero : ∀ s, steps s 0 = 0)
     (origins : ∀ st, (namedStrand g p tests k steps st).origin = st.origin) (orders : SameOrders env env')
     (once : (m.strands.map (·.id)).Nodup) (taken : stepBy c env m s = some m') (ready : n.exhausted env' = false)
     (found : m.strand? s = some st) (owes : st.pending = []) (runs : st.mode = .run) (straight : st.redirect = [])
@@ -296,7 +333,8 @@ theorem Reading.stepRow (h : Reading g (namedStrand g p tests k steps) m n) (R :
     have after := (h.ticked once found).afterRow R (RowFormedStep.row_acts row) st.id st.id evs
     have counts : (m.afterRow st.id t evs).counts = m.counts := funext (Machine.afterRow_counts m st.id t evs)
     rw [← counts, ← id_] at on
-    obtain ⟨n₁, same, next⟩ := Onward.takes (st := { st with steps := st.steps + 1 }) after R empty straight
+    obtain ⟨n₁, same, next⟩ := Onward.takes (st := { st with steps := st.steps + 1 }) after R empty
+      (fun t => (tick_other fun both => absurd both.2 (Nat.succ_ne_zero _).symm).trans (zero t)) straight
       origin on ran
     refine ⟨n₁, ?_, next⟩
     rw [← same]
