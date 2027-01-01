@@ -73,7 +73,7 @@ pub(crate) use frontier::is_recursion_budget_symbol;
 use frontier::{Grain, RecursiveFrontiers, recursion_budget_symbol};
 pub use parallel::module_requires_parallel_runtime;
 use parallel::{
-    HandedOut, LoopSplitSite, ParallelThunks, parallel_pool_query_declaration,
+    HandedOut, LoopSplitSite, ParallelThunks, entered_clone_set, parallel_pool_query_declaration,
     parallel_pool_query_fallback, parallel_recursion_budget_declaration,
     parallel_recursion_budget_fallback, parallel_runtime_declarations, parallel_runtime_fallback,
     parallel_split_budget_declaration, parallel_split_budget_fallback, sequential_clone_set,
@@ -247,7 +247,7 @@ pub(crate) fn sequential_entry_symbol(
                 TargetLayout::host().map_err(BackendFailure::TargetLayout)?,
                 function,
                 overlap,
-                &|_| false,
+                &|_, _| false,
             )?
             .is_some()
             {
@@ -349,6 +349,7 @@ fn emit_module(
     } else {
         HashSet::new()
     };
+    let entered_clones = entered_clone_set(program);
     let frontiers = RecursiveFrontiers::new(program, &frontier_clones);
     // The recursive groups whose members pass one shared environment record
     // among themselves (compiler/recursive-environment).
@@ -379,6 +380,7 @@ fn emit_module(
                 parallel: &mut thunks,
                 sequential_clones: None,
                 refusal_clones: &refusal_clones,
+                entered_clones: &entered_clones,
                 frontiers: &frontiers,
                 grain: None,
                 window_address_facts,
@@ -421,6 +423,7 @@ fn emit_module(
                     parallel: &mut thunks,
                     sequential_clones: None,
                     refusal_clones: &refusal_clones,
+                    entered_clones: &entered_clones,
                     frontiers: &frontiers,
                     grain: Some(grain),
                     window_address_facts,
@@ -442,6 +445,8 @@ fn emit_module(
         sequential_clone_set(program)
     } else if frontiers.is_used() {
         frontier_clones
+    } else if !entered_clones.is_empty() {
+        entered_clones.clone()
     } else {
         HashSet::new()
     };
@@ -459,6 +464,7 @@ fn emit_module(
                         parallel: &mut thunks,
                         sequential_clones: Some(&clones),
                         refusal_clones: &refusal_clones,
+                        entered_clones: &entered_clones,
                         frontiers: &frontiers,
                         grain: None,
                         window_address_facts,
@@ -1687,6 +1693,8 @@ struct FunctionEmitter<'program, 'state> {
     sequential_clones: Option<&'state HashSet<u32>>,
     /// Existing clones callable from the opt-in refused-compute edge.
     refusal_clones: &'state HashSet<u32>,
+    /// The functions with a clone that a marked call may enter.
+    entered_clones: &'state HashSet<u32>,
     frontiers: &'state RecursiveFrontiers,
     /// The budgeted world this emission renders, or `None` for a function no
     /// family holds — which is every function of a default build.
@@ -1735,6 +1743,8 @@ struct ModuleState<'state> {
     sequential_clones: Option<&'state HashSet<u32>>,
     /// Existing clones callable from the opt-in refused-compute edge.
     refusal_clones: &'state HashSet<u32>,
+    /// The functions with a clone that a marked call may enter.
+    entered_clones: &'state HashSet<u32>,
     frontiers: &'state RecursiveFrontiers,
     grain: Option<Grain>,
     window_address_facts: WindowAddressFacts,
@@ -1757,6 +1767,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             parallel,
             sequential_clones,
             refusal_clones,
+            entered_clones,
             frontiers,
             grain,
             window_address_facts,
@@ -1781,10 +1792,17 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         if sequential_clones.is_none() {
             for overlap in function.overlaps() {
                 // One ordinary ABI, with a budget field only for a synthesized variant.
-                let Some(frames) =
-                    ordinary_overlap_lane_frames(program, target, function, overlap, &|callee| {
+                let Some(frames) = ordinary_overlap_lane_frames(
+                    program,
+                    target,
+                    function,
+                    overlap,
+                    &|callee, site| {
                         grain.is_some_and(|grain| frontiers.stays(callee, grain))
-                    })?
+                            && !(entered_clones.contains(&callee)
+                                && function.sequential_calls.contains(&site))
+                    },
+                )?
                 else {
                     continue;
                 };
@@ -1847,6 +1865,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             handed_out: Vec::new(),
             sequential_clones,
             refusal_clones,
+            entered_clones,
             frontiers,
             grain,
             grain_next: None,
@@ -1999,7 +2018,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         name: &str,
         site: IrValueId,
     ) -> (String, Option<&str>) {
-        let (symbol, stays) = self.callee_entry(ordinal, name);
+        let (symbol, stays) = self.callee_entry(ordinal, name, site);
         if !stays {
             return (symbol, None);
         }
@@ -2012,13 +2031,19 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         (symbol, budget)
     }
 
-    pub(super) fn callee_symbol(&self, ordinal: u32, name: &str) -> String {
-        self.callee_entry(ordinal, name).0
+    pub(super) fn callee_symbol(&self, ordinal: u32, name: &str, site: IrValueId) -> String {
+        self.callee_entry(ordinal, name, site).0
     }
 
     /// The symbol one call names, and whether it stays inside this function's
-    /// budgeted component and so carries a budget.
-    fn callee_entry(&self, ordinal: u32, name: &str) -> (String, bool) {
+    /// budgeted component and so carries a budget. A call the lowering marks
+    /// enters the callee's clone from every world; a callee with none hands
+    /// nothing out and has one copy.
+    fn callee_entry(&self, ordinal: u32, name: &str, site: IrValueId) -> (String, bool) {
+        if self.entered_clones.contains(&ordinal) && self.function.sequential_calls.contains(&site)
+        {
+            return (sequential_clone_symbol(name), false);
+        }
         match (self.sequential_clones, self.grain) {
             (Some(clones), _) if clones.contains(&ordinal) => {
                 (sequential_clone_symbol(name), false)
@@ -3614,7 +3639,7 @@ fn ordinary_overlap_lane_frames(
     target: TargetLayout,
     function: &IrFunction,
     overlap: &IrOverlap,
-    carries_budget: &dyn Fn(u32) -> bool,
+    carries_budget: &dyn Fn(u32, IrValueId) -> bool,
 ) -> Result<Option<Vec<(IrValueId, TargetAggregateLayout)>>, BackendFailure> {
     let mut frames = Vec::with_capacity(overlap.handed_out().len());
     for member in overlap.handed_out() {
@@ -3635,7 +3660,7 @@ fn ordinary_overlap_lane_frames(
             program.elements(),
             callee.parameters().iter().map(|(_, ty)| *ty),
             callee.result(),
-            carries_budget(ordinal),
+            carries_budget(ordinal, *member),
         )
         .map_err(BackendFailure::TargetLayout)?
         else {

@@ -12,7 +12,8 @@ use std::collections::{HashMap, HashSet};
 use super::{CountedLoop, Decline, Layout, Regions, RewriteFailure, intern, whole_place};
 use crate::lowering::builder::{
     accumulator_decline_detail, early_load_decline_detail, early_read_decline_detail,
-    entered_map_decline_detail, payload_family_decline_detail, undescribed_split_decline_detail,
+    entered_map_decline_detail, payload_family_decline_detail, sequential_call_detail,
+    undescribed_split_decline_detail,
 };
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
@@ -48,6 +49,13 @@ pub(crate) struct Outlined {
     /// The indexed families whose cells each leaf keeps private, in the
     /// order the loop's permission lists them.
     pub(crate) indexed: Vec<OutlinedFamily>,
+    /// The calls of the chunk that enter their callee's sequential clone,
+    /// since a split in the callee would first read what another iteration
+    /// of this loop, or of one around it, may write.
+    pub(crate) sequential: Vec<NodePath>,
+    /// The ones this loop marks, each with what the ledger says of it. Each
+    /// is in this chunk or in one nested in it.
+    pub(crate) marked: Vec<(NodePath, String)>,
 }
 
 /// One indexed family of an outlined loop [PAR-2]: the place of its run in
@@ -489,11 +497,11 @@ pub(super) fn candidates<'p>(
 }
 
 /// The candidates left where each overlapped loop keeps apart what its
-/// iterations read and write. A loop is declined whose iterations read early,
-/// where they form a reference or call a function that splits, a word that
-/// another may write. Of two nested loops of which the inner one's split
-/// would first read what an iteration of the outer one may write, the inner
-/// one is declined: the outer one overlaps more.
+/// iterations read and write. A loop whose iterations load a pointer early
+/// that another may replace is declined. Of two nested loops of which the
+/// inner one's split would first read what an iteration of the outer one may
+/// write, the inner one is declined: the outer one overlaps more. Such a
+/// split in a callee is given up at the call ([`Outlined::sequential`]).
 fn without_conflicts<'p>(
     function: &IrFunction,
     candidates: Vec<Candidate<'p>>,
@@ -505,7 +513,7 @@ fn without_conflicts<'p>(
         let early = candidate
             .added
             .iter()
-            .find(|refusal| !matches!(refusal.conflict.read, AddedRead::Loop { .. }));
+            .find(|refusal| matches!(refusal.conflict.read, AddedRead::Formation(_)));
         match early {
             Some(refusal) => declined.push((path, early_load_decline_detail(&refusal.ledger))),
             None => left.push((path, candidate)),
@@ -602,7 +610,7 @@ pub(super) fn outline(
             layout,
             index,
             chunk,
-            (&[], &[]),
+            (&[], &[], &[]),
             &mut removed,
         )?);
     }
@@ -621,8 +629,9 @@ struct Outlining<'o, 'p> {
 /// Outlines candidate `index` into chunk number `chunk` of the function or
 /// chunk it is nested in, whose leaf reaches the indexed families
 /// `inherited` and around which the enclosing candidates may replace the
-/// bindings `replaced`, the candidates nested in it first: their chunks are
-/// the outer chunk's own, numbered within it.
+/// bindings `replaced` and enter the sequential clones of the calls `around`,
+/// the candidates nested in it first: their chunks are the outer chunk's own,
+/// numbered within it.
 #[allow(clippy::too_many_arguments)]
 fn outline_tree(
     function: &mut IrFunction,
@@ -630,7 +639,7 @@ fn outline_tree(
     layout: &mut Layout,
     index: usize,
     chunk: u32,
-    (inherited, replaced): (&[OutlinedFamily], &[BindingId]),
+    (inherited, replaced, around): (&[OutlinedFamily], &[BindingId], &[NodePath]),
     removed: &mut HashSet<IrBlockId>,
 ) -> Result<Outlined, RewriteFailure> {
     let candidate = &outlining.candidates[index];
@@ -648,6 +657,16 @@ fn outline_tree(
                     .is_some()
             }),
     );
+    let mut sequential = around.to_vec();
+    let mut marked = Vec::new();
+    for refusal in candidate.added {
+        if let AddedRead::Call { call, .. } | AddedRead::Copy { call, .. } = &refusal.conflict.read
+            && !sequential.contains(call)
+        {
+            sequential.push(call.clone());
+            marked.push((call.clone(), sequential_call_detail(&refusal.ledger)));
+        }
+    }
     // Each indexed family's run, by a place the function and the chunk
     // share.
     let indexed = outline_families(function, outlining.checked, candidate.indexed, inherited)?;
@@ -662,11 +681,11 @@ fn outline_tree(
             layout,
             inner,
             number,
-            (&indexed, &held),
+            (&indexed, &held, &sequential),
             removed,
         )?);
     }
-    outline_one(
+    let mut outlined = outline_one(
         function,
         outlining.checked,
         outlining.regions,
@@ -676,7 +695,10 @@ fn outline_tree(
         chunk,
         (nested, indexed, &held),
         removed,
-    )
+    )?;
+    outlined.sequential = sequential;
+    outlined.marked = marked;
+    Ok(outlined)
 }
 
 /// One indexed family a split loop's chunk reaches, as [`outline_families`]
@@ -1006,6 +1028,7 @@ fn outline_one(
     outlined.source_calls = Vec::new();
     outlined.counted_ranges = Vec::new();
     outlined.overlaps = Vec::new();
+    outlined.sequential_calls = Vec::new();
     let u64_type = IrType::Checked(intern(
         &mut outlined,
         CheckedType::Integer(IntegerType::U64),
@@ -1335,6 +1358,8 @@ fn outline_one(
         statement: path,
         position: range.start,
         indexed,
+        sequential: Vec::new(),
+        marked: Vec::new(),
     })
 }
 

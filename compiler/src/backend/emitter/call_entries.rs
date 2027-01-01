@@ -1100,6 +1100,7 @@ mod tests {
             blocks,
             counted_ranges: Vec::new(),
             overlaps: Vec::new(),
+            sequential_calls: Vec::new(),
             synthesis: None,
             waits: false,
         }

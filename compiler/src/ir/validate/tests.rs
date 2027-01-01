@@ -173,6 +173,7 @@ fn valid() -> IrFunction {
         ],
         counted_ranges: Vec::new(),
         overlaps: Vec::new(),
+        sequential_calls: Vec::new(),
         synthesis: None,
         waits: false,
     }
@@ -469,6 +470,7 @@ fn run_function() -> IrFunction {
         ],
         counted_ranges: Vec::new(),
         overlaps: Vec::new(),
+        sequential_calls: Vec::new(),
         synthesis: None,
         waits: false,
     }
@@ -515,6 +517,28 @@ fn a_use_of_a_parameter_the_declared_effects_leave_out_is_refused() {
     });
     let found = validate_unnamed_parameters(&function).unwrap_err();
     assert_eq!((found.block, found.value), (Some(1), Some(0)));
+}
+
+/// A mark that a call enters its callee's sequential clone names the result of
+/// a call: on any other value, the call it was meant for would split.
+#[test]
+fn a_mark_on_a_value_no_call_defines_is_refused() {
+    let mut function = run_function();
+    function.sequential_calls = vec![IrValueId(2)];
+    let found = validate_rewritten(&function).unwrap_err();
+    assert_eq!(
+        (found.invariant, found.value),
+        (IrInvariant::Phase, Some(2))
+    );
+    function.blocks[2].instructions = vec![IrInstruction::Define {
+        result: IrValueId(2),
+        ty: function.values[2],
+        operation: IrOperation::Call {
+            function: 0,
+            arguments: Vec::new(),
+        },
+    }];
+    assert_eq!(validate_rewritten(&function), Ok(()));
 }
 
 fn to_first_arm() -> IrTerminator {

@@ -29,7 +29,7 @@ use crate::semantic::{
 use crate::target::{LANE_FRAME_BYTES, parallel_lane_frame_layout};
 use crate::{
     IrBlock, IrBlockId, IrConstant, IrFunction, IrInstruction, IrNodeId, IrOperation, IrStep,
-    IrTerminator, IrType, IrValueId,
+    IrTerminator, IrType, IrValueId, NodePath,
 };
 
 const U64: IrType = IrType::Integer {
@@ -46,7 +46,7 @@ fn fresh(function: &mut IrFunction, ty: IrType) -> Result<IrValueId, RewriteFail
 
 /// The node of source path `path` in `function`'s node table, which gains
 /// it if it lacks it.
-fn node_of(function: &mut IrFunction, path: &crate::NodePath) -> Result<IrNodeId, RewriteFailure> {
+fn node_of(function: &mut IrFunction, path: &NodePath) -> Result<IrNodeId, RewriteFailure> {
     let nodes = &mut function.analysis.nodes;
     let index = match nodes.iter().position(|known| known == path) {
         Some(index) => index,
@@ -111,7 +111,8 @@ struct Placed {
 /// chunks the expanding step outlined, by the chunk numbers the placeholders
 /// name. Each of `helpers` is filed, and each loop whose split `layout` says
 /// is declined is noted in the ledger, in statement order among the splits:
-/// before the split of every loop whose statement comes after it.
+/// before the split of every loop whose statement comes after it. Gives the
+/// calls marked in the chunks to enter their callee's sequential clone.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn complete<'c>(
     function: &mut IrFunction,
@@ -125,13 +126,14 @@ pub(crate) fn complete<'c>(
     groups: &Groups<'_>,
     index: usize,
     symbol: &'c str,
-) -> Result<(), RewriteFailure> {
+) -> Result<Vec<NodePath>, RewriteFailure> {
     if splits.len() != chunks.len() {
         return Err(RewriteFailure::malformed());
     }
     let mut splits = splits.into_iter().map(Some).collect::<Vec<_>>();
     let mut completions = Vec::with_capacity(chunks.len());
     let mut helpers = helpers.into_iter().peekable();
+    let mut entered = Vec::new();
     let mut declined = std::mem::take(&mut layout.declined).into_iter().peekable();
     // In statement order: the declined loops and the helpers' sites that
     // come before a split's loop are noted and filed before the split is.
@@ -164,7 +166,8 @@ pub(crate) fn complete<'c>(
             position,
             counted_at,
             indexed,
-            ..
+            sequential,
+            marked,
         } = outlined;
         let (families, mut reductions) = families(context, &indexed, &split.families)?;
         split.signature.families = families;
@@ -211,7 +214,7 @@ pub(crate) fn complete<'c>(
         // The loops split in the chunk, completed as part of the chunk before
         // this split is decided.
         let inner = std::mem::take(&mut chunk_layout.chunks);
-        complete(
+        let mut reached = complete(
             &mut chunk,
             &mut chunk_layout,
             inner,
@@ -233,6 +236,9 @@ pub(crate) fn complete<'c>(
         // split, so the chunk's groups are selected as the body's, before its
         // captures are pruned.
         chunk.overlaps = groups.select(&chunk, context, symbol);
+        reached.extend(mark_calls(&mut chunk, &sequential));
+        all_reached(&marked, &reached)?;
+        entered.append(&mut reached);
         let reconstructions = signature
             .captures
             .iter()
@@ -452,6 +458,9 @@ pub(crate) fn complete<'c>(
             &statement,
             &split_detail(actualization, captures.len()),
         ));
+        for (_, note) in &marked {
+            synthesis.note(split_line(symbol, &statement, note));
+        }
         completions.push((split, Completion::Kept(out)));
     }
     for (statement, detail) in declined {
@@ -486,7 +495,34 @@ pub(crate) fn complete<'c>(
     for placed in placed {
         place(layout, placed)?;
     }
-    Ok(())
+    Ok(entered)
+}
+
+/// Marks the calls of `chunk` whose paths `sequential` holds to enter their
+/// callee's sequential clone, and gives the paths of the ones marked.
+pub(super) fn mark_calls(chunk: &mut IrFunction, sequential: &[NodePath]) -> Vec<NodePath> {
+    let (results, paths): (Vec<_>, Vec<_>) = chunk
+        .sourced_calls()
+        .into_iter()
+        .filter(|(_, _, path)| sequential.contains(path))
+        .map(|(_, result, path)| (result, path.clone()))
+        .unzip();
+    chunk.sequential_calls = results;
+    paths
+}
+
+/// Each call a split loop marks is one of `reached`, the calls marked in its
+/// chunk and in those nested in it: without its mark, a call would enter the
+/// version of its callee that splits.
+pub(super) fn all_reached(
+    marked: &[(NodePath, String)],
+    reached: &[NodePath],
+) -> Result<(), RewriteFailure> {
+    if marked.iter().all(|(call, _)| reached.contains(call)) {
+        Ok(())
+    } else {
+        Err(RewriteFailure::malformed())
+    }
 }
 
 /// How many instructions at the start of a chunk's entry rebuild a capture

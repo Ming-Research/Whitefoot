@@ -2433,6 +2433,10 @@ pub struct IrFunction {
     /// Counted extents retained only for the scheduler's work estimate.
     pub(crate) counted_ranges: Vec<IrCountedRange>,
     pub(crate) overlaps: Vec<IrOverlap>,
+    /// The results of the calls that enter their callee's sequential clone
+    /// though this function may run in the overlapped world: a split in the
+    /// callee would first read what a concurrent iteration may write.
+    pub(crate) sequential_calls: Vec<IrValueId>,
     pub(crate) synthesis: Option<IrSynthesis>,
     /// [WAIT-1] whether the function waits: its declaration writes `waits`,
     /// or it is the wrapper a context start runs. The backend lowers such a

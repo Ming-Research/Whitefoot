@@ -75,6 +75,29 @@ fn a_rebuilt_ancestor_holds_no_scalar() {
     }
 }
 
+/// A loop that splits around a call whose callee's split would read what
+/// another iteration writes calls the callee's sequential clone, in both of
+/// its own versions; a call of the same callee elsewhere enters the version
+/// that splits.
+#[test]
+fn a_marked_call_enters_the_sequential_clone() {
+    let module = emit_with_overlap(PROGRAM);
+    let marked = definitions(&module, "_par_chunk_callee_records.");
+    assert!(!marked.is_empty(), "`callee_records` splits");
+    for body in marked {
+        assert!(body.contains("@wf__par_seq_gated_row("), "{body}");
+        assert!(!body.contains("@wf_gated_row("), "{body}");
+    }
+    let beside = definitions(&module, "beside_records")
+        .into_iter()
+        .filter(|body| !body.contains("_par_seq_"))
+        .collect::<Vec<_>>();
+    assert!(
+        beside.iter().any(|body| body.contains("@wf_gated_row(")),
+        "{beside:?}"
+    );
+}
+
 /// Loops whose leaves run a function that splits again over the leaf's own
 /// copy, and one whose helper reads a length of an entry it computes in the
 /// body. Each total is the sum of the indices the iterations added.

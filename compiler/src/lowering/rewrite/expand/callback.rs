@@ -43,6 +43,7 @@ pub(super) fn outline(
     outlined.source_calls = Vec::new();
     outlined.counted_ranges = Vec::new();
     outlined.overlaps = Vec::new();
+    outlined.sequential_calls = Vec::new();
     outlined.result = IrType::Checked(intern(&mut outlined, CheckedType::Bool)?);
     let mut instructions = Vec::with_capacity(1 + captures.len() + guard.len());
     let mut origins = Vec::with_capacity(instructions.capacity());
