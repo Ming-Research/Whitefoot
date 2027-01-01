@@ -335,7 +335,7 @@ theorem within_root (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
       · cases found
 
 /-- So is the root of each place a row's reading gives a binding. -/
-theorem reading_known (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {pt : SourcePt} {tree : Tree}
+theorem read_known_root (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {pt : SourcePt} {tree : Tree}
     {rd : ActReads σ} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp src f pt) {r : String} {rp : ReferentPlace}
     (place : rd.place r = some rp) : KnownRoot f rp.root := by

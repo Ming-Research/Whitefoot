@@ -141,7 +141,7 @@ theorem RunActsOf.starts (given : OperandPremises env start received m prior s f
   have star := listed_wild listed r rp (bound.symm.trans referent)
   have fixed : rp.path.subscripts = [] := no_subscripts star plain
   have canonical : rp.path.canonical (st1.applyAll between).canon = rp.path := canonical_plain _ fixed
-  have known := reading_known H.reads hf listed (bound.symm.trans referent)
+  have known := read_known_root H.reads hf listed (bound.symm.trans referent)
   obtain ⟨well0, formed0⟩ := edge0.formed H.accepts H.reads H.laws
   have reads : (Act.read x r [] : Act (R.setting src)).formedIn st0 = true := (RootTypes.formed_cons formed0).1
   have own := (edge0.named H.accepts H.reads H.laws given.fn_ listed scope).1
