@@ -19,7 +19,7 @@ A compared pair under two reference parameters, one side a write, is admitted on
 ### decision by-value-arguments-join-the-comparison
 Arguments contribute their offset and endpoint reads to the call's pairwise comparison, and a by-value argument also contributes its copy read or whole-owner consumption.
 - rejected: an agent proposed leaving by-value arguments out of the comparison, since nothing about them is in the row; the owner rejected it, because moving out of a place that a second argument also reaches is the same interference as two writes.
-- replaced: Only by-value arguments' offset reads entered the comparison; the overseer changed it for the owner, because borrowing and copying should follow the same rule.
+- replaced: Comparing offset reads only for by-value arguments was on main; the overseer changed it for the owner, because borrowing and copying should follow the same rule.
 - rejected: an agent proposed limiting a field move's overlap to the field; the overseer rejected it for the owner, because the call would give the move an exception to consuming its whole owner.
 
 ### decision contract-reads-join-the-comparison
