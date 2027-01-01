@@ -369,6 +369,28 @@ def unrun : List (String × String) :=
 #eval expectNone "rows that differ from the nodes read from the source" <| programs.flatMap fun (what, text) =>
   ((compared text).filter fun d => !unrun.contains (what, d)).map fun d => s!"{what}: {d}\n"
 
+/-- Probe the release walks at the exact saving nodes. Each field has its
+own handle, so walking a moved field or the other owner changes the result. -/
+private def siblingWalks : Option (List (List ObjId)) := do
+  let text ← programs.lookup "two parts passed to successive calls"
+  let inp ← inputsFrom (headText ++ text)
+  let r ← (readBodies inp).toOption
+  let act : ActId := ([], 0)
+  let fields : List (Place × ObjId) := [
+    ((Place.binding act "p").below [0], ([], 11)),
+    ((Place.binding act "p").below [1], ([], 22)),
+    ((Place.binding act "q").below [0], ([], 33)),
+    ((Place.binding act "q").below [1], ([], 44))]
+  [0, 21, 22, 23, 17].mapM fun phase => do
+    let walks ← r.remaining inp.tc { fn := "f", pos := [0], phase } act
+    let ids ← walks.mapM fun (p, walk) => do
+      let id ← fields.lookup p
+      return walk (.handle id)
+    return ids.flatten
+
+#eval expectEq "only the two saves release siblings, once each"
+  siblingWalks (some [[([], 22)], [], [([], 33)], [], []])
+
 /-- A loop that nothing leaves: the run is cut after its steps, and what comes
 after the call is not run. -/
 def endless : String := withMain "fn f(a: u64) -> result: u64 pure { loop { } }" "let x = f(a: 1_u64);"

@@ -533,10 +533,10 @@ private theorem binding_cut {S : State (R.setting src)} {vs out : SValuation →
     split
     · rename_i empty _
       exact does_finish ⟨gone, d, last, out, rfl, rfl, rfl, go _ (.inl ⟨.inl (congrArg Control.goto dst.symm), empty⟩) rfl⟩
-    · refine does_finish ⟨gone, d, last, out, rfl, rfl, rfl, go _ (.inr ⟨_, by rw [dst]⟩) ?_⟩
+    · let rel := (R.params src).release { fn := fn.name, pos := g.point.pos, phase := 0 } g.readAct gone
+      refine does_finish ⟨gone, d, last, out, rfl, rfl, rfl, go _ (.inr ⟨rel, by rw [dst, List.nil_append]⟩) ?_⟩
       unfold leftOwed
-      refine owed_first strand.reach (names := ends ++ gone) (first := []) (rel := (R.params src).release
-        { fn := fn.name, pos := g.point.pos, phase := 0 } g.readAct gone)
+      refine owed_first strand.reach (names := ends ++ gone) (first := []) (rel := rel)
         (fun _ hx => by cases hx) fun x hx => ?_
       obtain ⟨n, hn, eq⟩ := released _ _ x hx
       refine ⟨n, List.mem_append_right ends hn, by rw [eq]; rfl, fun y hy same => ?_⟩
