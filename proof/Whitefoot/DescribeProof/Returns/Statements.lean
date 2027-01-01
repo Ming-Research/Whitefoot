@@ -556,4 +556,21 @@ def ReturnsKeepStore : Prop :=
     (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) →
     OfCalls ReturnKeepsStore
 
+open DescribeProof.Returns in
+/-- #2189. The proof identifies the declaration of the frame that returned.
+For source functions it establishes `ExitNamed`, `RouteFits` and `ExitSources`
+at the exit. For a supplied definition the trusted guarantee applies from
+the actual entry through the final row. `SuppliedReferencesValid` gives
+validity at the two bindings read through, independently of the postconditions.
+`ClosedStateHolds` gives the extra clauses of a close. A call that ended by
+self-tail transfers (#2202) reads each transfer's call as returned, from the
+last activation back to the first, so it takes what `ReturnsKeepStore` takes of
+the store after a call and `TransferWritesApartAfter`. -/
+def CalleesGuarantee : Prop :=
+  FramesAgree → ParametersReachStorage → CallPlacesLed →
+  WrittenPartsResolve → LengthsFollowed → TransferWritesApartAfter →
+  JoinsReachTheirStarts → SuppliedReturnsReadThere →
+    (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → OfEntries ClosedStateHolds →
+    OfCalls BodilessCallDescribed → OfCalls CalleeGuarantees
+
 end Kernel

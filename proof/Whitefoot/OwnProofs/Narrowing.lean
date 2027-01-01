@@ -864,7 +864,6 @@ private theorem step_at (h : R.Reached m)
             obtain ⟨body, hbody, hi, hnd, rfl⟩ := nodeAt?_some hat
             simp only [stepActs, Bool.and_eq_true] at hacts
             have stays := controlMatches_stays hnd hacts.2
-            have hb := hb run res
             refine transfer (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
               (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })
               (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by rw [hMc]; exact (loc.allocated h).1)

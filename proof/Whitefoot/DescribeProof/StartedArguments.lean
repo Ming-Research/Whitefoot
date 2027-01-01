@@ -181,18 +181,21 @@ theorem joinedEntriesMeet : JoinedEntriesMeet := by
 from the return, and that a join is in the reach of its start. -/
 theorem returnsGiveGuarantees (passed : RowsPassArguments) (apart : EntryArgumentsApart)
     (entered : SuppliedEntriesMeet) (objects : ObjectStatesKept)
+    (frames : FramesAgree) (storage : ParametersReachStorage) (led : CallPlacesLed)
+    (resolve : DescribeProof.Returns.WrittenPartsResolve) (lengths : DescribeProof.Returns.LengthsFollowed)
+    (apartAfter : DescribeProof.Returns.TransferWritesApartAfter)
     (reach : JoinsReachTheirStarts) (callees : CalleesGuarantee) (on : ReturnsGoOn) :
     ReturnsGiveGuarantees := by
-  intro returned suppliedReads closed inPlace parts windows back writes covered formed typed others rows ways references reads R w
+  intro _ suppliedReads closed inPlace parts windows back writes covered formed typed others rows ways references reads R w
     permits src env start received h free m prior so
   have entries := entered passed apart
   have closes := closed objects entered
+  have gives := callees frames storage led resolve lengths apartAfter reach suppliedReads entries closes inPlace
   exact DescribeProof.returnGives
-    (callees reach returned suppliedReads entries closes inPlace writes covered formed typed others rows ways references reads R
-      w permits src env start received h free m prior so)
-    (on callees reach returned suppliedReads entries closes (joinedEntriesMeet passed apart) inPlace parts windows back writes covered
-      formed typed others rows ways references
-      reads R w permits src env start received h free m prior so)
+    (gives writes covered formed typed others rows ways references reads R w permits src env start received h free m
+      prior so)
+    (on gives reach (joinedEntriesMeet passed apart) parts windows back writes covered formed typed others rows ways
+      references reads R w permits src env start received h free m prior so)
 
 #print axioms joinedEntriesMeet
 

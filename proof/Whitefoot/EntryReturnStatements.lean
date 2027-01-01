@@ -34,8 +34,9 @@ proved.
   and that the state a close hands back satisfies its type's invariants
   (`ClosedStatesHold`, #2176, with the handback facts from #2452). It is in two halves, which
   `returnsGiveGuarantees` puts together: `CalleesGuarantee`
-  (proved in `DescribeProof/CalleeEnds/Guarantees.lean`, #2189) and
-  `ReturnsGoOn` (#2187), which takes the first. Of a join both take that it is
+  (`DescribeProof/Returns/Statements.lean`, proved in
+  `DescribeProof/CalleeEnds/Guarantees.lean`, #2189) and `ReturnsGoOn` (#2187),
+  which takes what the first gives. Of a join both take that it is
   in the reach of its start (`JoinsReachTheirStarts`, #2187).
 - `InPlaceCallsDescribed` (#2192) combines the statements for operations
   completed in the row (`RowCallsDescribed`, proved in
@@ -1008,17 +1009,6 @@ structure CalleeGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (_ : Ent
   body : BodyGives R src m prior
   joined : JoinGives R src m prior
 
-/-- #2189. The proof identifies the declaration of the frame that returned.
-For source functions it establishes `ExitNamed`, `RouteFits` and `ExitSources`
-at the exit. For a supplied definition the trusted guarantee applies from
-the actual entry through the final row. `SuppliedReferencesValid` gives
-validity at the two bindings read through, independently of the postconditions.
-`ClosedStateHolds` gives the extra clauses of a close. -/
-def CalleesGuarantee : Prop :=
-  JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere →
-    (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → OfEntries ClosedStateHolds →
-    OfCalls BodilessCallDescribed → OfCalls CalleeGuarantees
-
 /-- The caller goes on after a call that ran a body from one of the call's
 continuations, whatever arrival after the call is `BodyKept`. -/
 def BodyGoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
@@ -1060,17 +1050,16 @@ structure ReturnGoesOn (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySt
   body : BodyGoesOn R src m prior
   joined : JoinGoesOn R src m prior
 
-/-- #2187. It takes the first half: the state after the call covers the arrival
-there because the callee's guarantees hold (`CallContinuationCovered`), and the
+/-- #2187. It takes what the callee guarantees: the state after the call covers the
+arrival there because those guarantees hold (`CallContinuationCovered`), and the
 acts after the call are taken where it does. A library call can also
 implement an operation table row. Its entry witness supplies the operands
 for checking the result and the writes at that row, and `CallsHoldWindows`
 what the row read of the windows it was passed. `CallsWriteBack` says where an
 in-place update writes its result. -/
 def ReturnsGoOn : Prop :=
-  CalleesGuarantee → JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere →
-    (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → OfEntries ClosedStateHolds →
+  OfCalls CalleeGuarantees → JoinsReachTheirStarts →
     (BeforeReads fun R src env start _ prior => DescribeProof.JoinStore.JoinedEntries R src env start prior) →
-    OfCalls BodilessCallDescribed → HeaderPartsFollow → CallsHoldWindows → CallsWriteBack → OfCalls ReturnGoesOn
+    HeaderPartsFollow → CallsHoldWindows → CallsWriteBack → OfCalls ReturnGoesOn
 
 end Kernel
