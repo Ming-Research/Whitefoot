@@ -45,9 +45,81 @@ def EntryRowFacts (w : Witness R) (src : SourceProgram) (fn : SourceFn) (store :
 
 open DescribeProof
 
+/-- Only pairs from different parameters with a write need a
+comparison. Keep the entire arguments, including range bases. -/
+def PassedRowsApart {T : Type} (b : Body T) (args : List (String × Held)) : Prop :=
+  ∀ e ∈ b.row, e.cat = .writes → ∀ other ∈ b.row, other.path.param ≠ e.path.param →
+    ∀ v w, (e.path.param, v) ∈ args → (other.path.param, w) ∈ args →
+      ∀ p ∈ heldRowPlaces e.path (some v), rowApartFrom p (some w) other.path = true
+
+theorem PassedRowsApart.of_checked {Ty : Type} [DecidableEq Ty] {c : Ctx Ty}
+    {val : Valuation} {st store : Store} {act fresh : ActId} {sa : AState Ty} {b : Body Ty}
+    {args : List (String × Held)} {written : List (Arg Ty)} {off : Nat}
+    (h : CheckedCall c val st store act sa b args written off)
+    (hb : EntryBindings b store fresh args)
+    (href : ∀ e ∈ b.row, ∃ t, (e.path.param, t, BindMode.ref) ∈ b.params)
+    (hcomp : ComparedRows c sa b written off)
+    {u : Store} {G : TargetMap} {rt : Root → Option Ty}
+    (good : Joins.Good (fun _ => True) sa)
+    (shared : targetsShared c.tc val u rt c.body act G sa = true)
+    (facts : RowComparison.Facts c.tc c.proves val st u act)
+    (roots : ∀ name, rootSel u act (.refParam name) = rootSel st act (.refParam name))
+    (ground : RowComparison.Ground c val st act) (opened : StatesOpened c.body st u act)
+    (formed : ∀ e i p v, RowActual c val st store act sa b written off e i p v →
+      resolveFormation c val u act [] p = v.sel?) :
+    PassedRowsApart b args := by
+  intro e he write other ho different v w one two
+  obtain ⟨_, _, x, left, _, atLeft⟩ := h.rowActual (e := e) hb (href e he)
+  obtain ⟨_, _, y, right, _, atRight⟩ := h.rowActual (e := other) hb (href other ho)
+  obtain rfl : x = v := Option.some.inj ((hb.lookup (List.mem_of_getElem? atLeft)).symm.trans (hb.lookup one))
+  obtain rfl : y = w := Option.some.inj ((hb.lookup (List.mem_of_getElem? atRight)).symm.trans (hb.lookup two))
+  exact List.all_eq_true.mp (h.actualsApart hcomp good shared facts roots ground opened formed
+    he write ho different left right)
+
+#print axioms PassedRowsApart.of_checked
+
+theorem apart_of_passed {T : Type} [DecidableEq T] {tc : TypeCells T}
+    {prog : OwnProgram T} {pr : Nat → Nat → Query T → Bool} {i : Nat} {b : Body T}
+    (formed : programFormed tc pr prog = true)
+    (code : prog[i]? = some b) {ctl : Control SourcePt} {entry : SourcePt}
+    {args : List (String × Held)} {store : Store} {fresh : ActId}
+    (copies : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+      (∃ dests resume, ctl = .call entry args dests resume) ∧
+      ∃ v, (x, v) ∈ args ∧ (entryName x, v) ∈ args)
+    (distinct : (args.map Prod.fst).Nodup)
+    (compared : ∀ dests resume, ctl = .call entry args dests resume → PassedRowsApart b args) :
+    rowsApartHeld (bindArgs store fresh args) b fresh = true := by
+  have rows : rowsOnRefParams prog = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp formed).2).1
+  have param : ∀ e ∈ b.row, ∃ t, (e.path.param, t, BindMode.ref) ∈ b.params := by
+    intro e he
+    obtain ⟨⟨x, t, mode⟩, mem, both⟩ := List.any_eq_true.mp
+      (List.all_eq_true.mp (List.all_eq_true.mp rows b (List.mem_of_getElem? code)) e he)
+    simp only [Bool.and_eq_true, beq_iff_eq] at both
+    obtain ⟨rfl, rfl⟩ := both
+    exact ⟨t, mem⟩
+  unfold rowsApartHeld
+  apply List.all_eq_true.mpr
+  intro e he
+  by_cases write : e.cat = .writes
+  · simp only [write, bne_self_eq_false, Bool.false_or]
+    apply List.all_eq_true.mpr
+    intro other ho
+    by_cases same : other.path.param = e.path.param
+    · simp [same]
+    obtain ⟨t, left⟩ := param e he
+    obtain ⟨u, right⟩ := param other ho
+    obtain ⟨⟨dests, resume, call⟩, v, actual, saved⟩ := copies _ t left
+    obtain ⟨w, second, kept⟩ := (copies _ u right).2
+    simp only [beq_eq_false_iff_ne.mpr same, Bool.false_or,
+      bindArgs_lookup store fresh args distinct saved, bindArgs_lookup store fresh args distinct kept]
+    exact List.all_eq_true.mpr (compared dests resume call e he write other ho same v w actual second)
+  · simp [write]
+
 theorem installed_of_entering
     (views : letI := R.bodyTypes src;
       ViewsAgree (R.cells src) (R.answers src) (R.bodies src) (R.functions src) (R.nodeStates src) w.views)
+    (formed : programFormed (R.cells src) (R.answers src) (R.bodies src) = true)
     (names : namesFormed (R.bodies src) = true)
     {val : Valuation} {caller j : Nat} {st store : Store} {act fresh : ActId}
     {before : Nat → Option Store} {frames : List (Frame SourcePt)} {events : List RowEvent}
@@ -57,14 +129,19 @@ theorem installed_of_entering
       caller j st act before frames (.ok store events ctl) = true)
     {m : Machine SourcePt} (stored : m.store = bindArgs store fresh args)
     (entry : ∀ i, w.nodeOf (entryOf g) = some (i, 0) →
-      ∃ b, (R.bodies src)[i]? = some b ∧ 0 < b.nodes.length ∧ rowsApartHeld m.store b fresh = true) :
+      ∃ b, (R.bodies src)[i]? = some b ∧ 0 < b.nodes.length ∧
+        ∀ dests resume, ctl = .call (entryOf g) args dests resume → PassedRowsApart b args) :
     EntryRowFacts w src g m.store fresh := by
   obtain ⟨i, node, _⟩ := EntryRows.entering_names enters real
-  obtain ⟨b, code, inside, apart⟩ := entry i node
+  obtain ⟨b, code, inside, compared⟩ := entry i node
+  have distinct := EntryRows.entering_distinct names enters real
+  have apart : rowsApartHeld m.store b fresh = true := by
+    rw [stored]
+    exact apart_of_passed formed code
+      (fun _ _ param => EntryArguments.entering_reference enters real node code param) distinct compared
   refine ⟨b, FnRow.of_node (w := w) views node code inside, parameterWritesApart apart, elementsKept apart, ?_⟩
   intro x t param
   obtain ⟨v, one, two⟩ := EntryArguments.entering_copies enters real node code param
-  have distinct := EntryRows.entering_distinct names enters real
   rw [stored]
   exact (bindArgs_lookup store fresh args distinct two).trans (bindArgs_lookup store fresh args distinct one).symm
 
@@ -112,6 +189,7 @@ its physical activation differs from the one interpreting the row. -/
 theorem installed_of_frame
     (views : letI := R.bodyTypes src;
       ViewsAgree (R.cells src) (R.answers src) (R.bodies src) (R.functions src) (R.nodeStates src) w.views)
+    (formed : programFormed (R.cells src) (R.answers src) (R.bodies src) = true)
     (names : namesFormed (R.bodies src) = true)
     {val : Valuation} {caller j started : Nat} {st store : Store} {fresh : ActId}
     {before : Nat → Option Store} {f : Frame SourcePt} {rest : List (Frame SourcePt)}
@@ -121,7 +199,8 @@ theorem installed_of_frame
       caller j st before f rest started (.ok store events ctl) = true)
     {m : Machine SourcePt} (stored : m.store = bindArgs store fresh args)
     (entry : ∀ i, w.nodeOf (entryOf g) = some (i, 0) →
-      ∃ b, (R.bodies src)[i]? = some b ∧ 0 < b.nodes.length ∧ rowsApartHeld m.store b fresh = true) :
+      ∃ b, (R.bodies src)[i]? = some b ∧ 0 < b.nodes.length ∧
+        ∀ dests resume, ctl = .call (entryOf g) args dests resume → PassedRowsApart b args) :
     EntryRowFacts w src g m.store fresh := by
   unfold frameRealizes frameRealizesAt at real
   obtain ⟨at_, found, ok⟩ := (Option.any_eq_true _ _).mp real
@@ -132,7 +211,17 @@ theorem installed_of_frame
     unfold stepRealizes
     rw [found]
     exact acts
-  exact installed_of_entering (w := w) (src := src) (m := m) views names (entering_read (w := w) enters read) realized stored entry
+  refine installed_of_entering (w := w) (src := src) (m := m) views formed names
+    (entering_read (w := w) enters read) realized stored ?_
+  intro i node
+  obtain ⟨b, code, inside, compare⟩ := entry i node
+  refine ⟨b, code, inside, ?_⟩
+  intro dests resume call
+  rcases enters with ⟨ds, r, eq⟩ | ⟨_, _, _, rfl⟩
+  · exact compare ds r eq
+  · simp only [MemberControl.read] at read
+    split at read <;> cases read
+    cases call
 
 #print axioms installed_of_frame
 #print axioms installed_of_entering

@@ -257,13 +257,11 @@ theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
     (filled : ∀ n later, n :: later <:+ m :: xs → ThroughWritesFilled R i.src i.env i.start n later)
     (plain : i.Plain m xs) (members : i.MemberEntryRows d xs)
     (decls : DeclarationsAgree R i.src)
-    (entered : ∀ s g, Ready m s g → ∀ n u ys f e,
-      BeganWith R i.src s g.readAct (m :: xs) (SPt.of g.point) (R.reading i.src m xs s g) n (u :: ys) f e →
-      f.point.memberOf = none → f.act = g.readAct →
-      ∀ fn ∈ (R.source i.src).fns, (SPt.of g.point).fn = fn.name →
-        Began i.code u n s f →
-        ∀ k, d.nodes f.point = some (k, 0) →
-          ∃ b, (R.bodies i.src)[k]? = some b ∧ 0 < b.nodes.length ∧ rowsApartHeld n.store b f.act = true)
+    (listed : ∀ pt k j, d.nodes pt = some (k, j) → k < (R.bodies i.src).length)
+    (nodes : ∀ n u ys, n :: u :: ys <:+ m :: xs → (i.real d).run.EntryNodes n)
+    (compared : ∀ u ys, u :: ys <:+ xs → ∀ {s st h rest store events entry args dests resume},
+      RanRow i.code u s st h rest store events (.call entry args dests resume) →
+      ∀ k b, d.nodes entry = some (k, 0) → (R.bodies i.src)[k]? = some b → PassedRowsApart b args)
     (cuts : ∀ s g, Ready m s g → ∀ fn ∈ (R.source i.src).fns, (SPt.of g.point).fn = fn.name →
       ∀ body, FnRow R d.witness i.src fn body →
         RunCuts R i.src s g.readAct fn.name body.row (knownOf R i.src fn) (UsedIn R i.src fn.name) (m :: xs)) :
@@ -271,7 +269,7 @@ theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
   have earlier := Past.earlier_race_free past ex
   refine argumentInputs_of_installation (start := i.start) (received := i.base.entry.2.formed)
     ⟨i.accepts, reads, laws⟩ sound ex none_ formed texts once ends entries filled places earlier ?_ cuts
-  intro s g ready n prior f e began fn member name
+  intro s g _ n prior f e began fn member name
   cases prior with
   | nil => exact initial.installed views reads ex began member name
   | cons u ys =>
@@ -290,7 +288,6 @@ theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
       (received := i.base.entry.2.formed) settle ⟨R.typing i.src, i.accepts.contexts, texts, once⟩
       (fun v zs part => noTail v zs (part.trans sub)) (execution_suffix _ _ _ ex began.sub)
       (noneTaken_suffix _ _ _ _ ex none_ began.sub) began.ready role began.first
-    have atEntry := entered s g ready n u ys f e began role own fn member name step
     have bound : ∃ k st h rest store events ctl args,
         RanRow i.code u k st h rest store events ctl ∧ EntryRows.Entering ctl f.point args ∧
         n.store = bindArgs store f.act args := by
@@ -301,11 +298,22 @@ theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
     obtain ⟨_, _, _, real⟩ := Past.entering_row past ex plain members sub row enters
     have point := Past.entered_function past ex plain know formed settle decls sub row enters member
       (began.fn.symm.trans name)
-    rw [point] at enters atEntry
+    rw [point] at enters
     refine ⟨point, ?_⟩
     rw [← own]
-    exact installed_of_frame (w := d.witness) (src := i.src) (m := n)
-      views initial.names enters real stored atEntry
+    refine installed_of_frame (w := d.witness) (src := i.src) (m := n)
+      views initial.program initial.names enters real stored ?_
+    intro k node
+    rw [← point] at node
+    have inside := listed _ _ _ node
+    let b := (R.bodies i.src)[k]
+    have code : (R.bodies i.src)[k]? = some b := List.getElem?_eq_getElem inside
+    obtain ⟨live, st, found, _, empty, mode, rest, frames⟩ := began.ready
+    refine ⟨b, code, nodes n u ys began.sub live found empty mode frames node code, ?_⟩
+    intro dests resume call
+    rw [← point] at call
+    rw [call] at row
+    exact compared u ys sub row k b node code
 
 #print axioms Initial.argumentInputs
 

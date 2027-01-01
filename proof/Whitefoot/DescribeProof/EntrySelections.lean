@@ -46,13 +46,15 @@ theorem argsMatch_types {c : Ctx Ty} {val : Valuation} {store : Store} {act : Ac
 
 /-- A row that enters a function binds each reference it passes twice: to the parameter,
 and to the name that keeps what the parameter was given. A start passes none. -/
-theorem entering_copies {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
+theorem entering_reference {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store} {act : ActId} {before : Nat → Option Store}
     {frames : List (Frame SourcePt)} {store : Store} {events : List RowEvent} {c : Control SourcePt} {entry : SourcePt}
     {args : List (String × Held)} (enters : EntryRows.Entering c entry args)
     (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store events c) = true) {i k : Nat}
     {body : Body Ty} (at_ : nodeOf entry = some (i, k)) (code : prog[i]? = some body) {x : String} {t : Ty}
-    (param : (x, t, BindMode.ref) ∈ body.params) : ∃ v, (x, v) ∈ args ∧ (entryName x, v) ∈ args := by
+    (param : (x, t, BindMode.ref) ∈ body.params) :
+    (∃ dests resume, c = .call entry args dests resume) ∧
+    ∃ v, (x, v) ∈ args ∧ (entryName x, v) ∈ args := by
   have paired : ∀ {f : Nat}, nodeOf entry = some (f, 0) →
       args.map (·.1) = ((prog[f]?).map Body.boundNames).getD [] → (match prog[f]? with
         | some cb => entryArgsMatch cb args
@@ -86,13 +88,13 @@ theorem entering_copies {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram
         unfold callArgsMatch at passed
         rw [last] at passed
         dsimp only at passed
-        exact paired control.1.1.1 control.1.1.2 (Bool.and_eq_true_iff.1 passed).2
+        exact ⟨⟨_, _, rfl⟩, paired control.1.1.1 control.1.1.2 (Bool.and_eq_true_iff.1 passed).2⟩
       · rename_i last
         simp only [Bool.and_eq_true, beq_iff_eq] at control
         unfold callArgsMatch at passed
         rw [last] at passed
         dsimp only at passed
-        exact paired control.1.1.1 control.1.1.2 (Bool.and_eq_true_iff.1 passed).2
+        exact ⟨⟨_, _, rfl⟩, paired control.1.1.1 control.1.1.2 (Bool.and_eq_true_iff.1 passed).2⟩
       · cases control
     · dsimp only at control
       rw [Bool.and_eq_true] at control
@@ -115,6 +117,15 @@ theorem entering_copies {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram
         simp only [Option.map_some, Option.getD_some, Body.boundNames, List.length_map, List.length_append] at names types
         omega
       · cases control
+
+theorem entering_copies {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store} {act : ActId} {before : Nat → Option Store}
+    {frames : List (Frame SourcePt)} {store : Store} {events : List RowEvent} {c : Control SourcePt} {entry : SourcePt}
+    {args : List (String × Held)} (enters : EntryRows.Entering c entry args)
+    (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store events c) = true) {i k : Nat}
+    {body : Body Ty} (at_ : nodeOf entry = some (i, k)) (code : prog[i]? = some body) {x : String} {t : Ty}
+    (param : (x, t, BindMode.ref) ∈ body.params) : ∃ v, (x, v) ∈ args ∧ (entryName x, v) ∈ args := by
+  exact (entering_reference enters h at_ code param).2
 
 end Row
 
