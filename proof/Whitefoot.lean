@@ -3706,6 +3706,7 @@ public import Whitefoot.ReadBodies.Body
 public import Whitefoot.ReadBodies.Exprs
 public import Whitefoot.ReadBodies.Launches
 public import Whitefoot.ReadBodies.Life
+public import Whitefoot.ReadBodies.NestedPlaces
 public import Whitefoot.ReadBodies.PlaceCuts
 public import Whitefoot.ReadBodies.PlainPlaces
 public import Whitefoot.ReadBodies.Releases

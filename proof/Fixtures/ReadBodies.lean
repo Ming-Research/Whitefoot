@@ -403,4 +403,23 @@ def capacityRead (ty : String) (viaRef : Bool) : Bool := Id.run do
   ["Slots<u64, 4>", "Ring<u64, 4>"].flatMap fun ty =>
     [false, true].filterMap fun ref => if capacityRead ty ref then none else some s!"{ty}, reference {ref}"
 
+/-- The first read of `return a[limit]` is the named constant's place, in the
+row and in the list its node gives [CONST-2, GRAM-13]. -/
+def constantOffset : Option String := Id.run do
+  let some inp := inputsOf ("const limit: u64 = 1_u64; " ++
+    "fn f(a: Array<u64, 2>) -> result: u64 pure { return a[limit]; }") | return some "no program"
+  let prm := { inp.prm with constants := fun _ => [("limit", .int 64 false 1)] }
+  let .read p _ := sourceRowOf prm inp.src inp.info { fn := "f", pos := [0], phase := 0 } ([], 0) | return some "no read"
+  if p != ⟨.constant "limit", []⟩ then return some "the row reads another place first"
+  let .ok r := readBodies inp | return some "no bodies"
+  let pr := fun _ _ _ => true
+  if !programFormed inp.tc pr r.prog then return some "the program has not the form of chapter 7"
+  let some fn := inp.index "f" | return some "no function"
+  let some (_, j) := r.nodeAt "f" ([0], 0) | return some "no node"
+  let some (c, a, node) := nodeAt? inp.tc r.prog pr fn j | return some "no state"
+  let some first := (nodeAccesses oneRead c a node.evs).head? | return some "no access"
+  return if first.locs.any (fun l => l.root == .constant "limit") then none else some "the node lists another read first"
+
+#eval expectEq "a subscript by a named constant" constantOffset none
+
 end Kernel.ReadBodies.Fixtures

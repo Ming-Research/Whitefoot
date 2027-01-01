@@ -292,24 +292,26 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
             go (.index t i)
     | _ => throw (.form "a place step of no form")
 
-/-- The symbol of an offset: a literal's or a constant's, which no step reads;
-a binding's, which the step that captures it reads; or that of any other
-operand, recorded with its spelling at the selector. -/
+/-- The symbol of an offset: a literal's, which no step reads; a binding's,
+which the step that captures it reads; or that of any other operand, recorded
+with its spelling at the selector. A named constant is such an operand, for the
+row reads its place too [CONST-2]. -/
 def offsetOf (at_ : At Ty) : Nat → Tree → Rd Ty Sym
   | 0, _ => throw (.form "an offset nested deeper than its tokens")
   | fuel + 1, a =>
+    let operand : Rd Ty Sym := do
+      match ← atomOf at_ fuel a with
+      | .val (.lit _) => capture at_ a none
+      | .val (.use p sp) => capture at_ a none (some (p, sp))
+      | .ref _ => throw (.form "an offset that is a reference")
     match a.kids with
     | [.leaf _] => capture at_ a none
     | [.node "place" [.node "pbase" [.leaf x]]] =>
       match at_.scope.lookup x.text with
       | some r => do
         capture at_ a (some r)
-      | none => capture at_ a none
-    | _ => do
-      match ← atomOf at_ fuel a with
-      | .val (.lit _) => capture at_ a none
-      | .val (.use p sp) => capture at_ a none (some (p, sp))
-      | .ref _ => throw (.form "an offset that is a reference")
+      | none => operand
+    | _ => operand
 end
 
 /-- The fuel a tree's reading needs. -/
