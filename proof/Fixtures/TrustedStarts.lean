@@ -54,9 +54,15 @@ example : HandleOrigin.FrozenContents (retained false) := by
   | zero => cases get; cases mem
   | succ => cases get
 
-example : ¬ HandleOrigin.FrozenContents (retained true) := by
+theorem hiddenContents : ¬ HandleOrigin.FrozenContents (retained true) := by
   intro safe
   exact safe 1 _ rfl rfl ([], 0) List.mem_cons_self 0 _ rfl rfl rfl
+
+/-- The exclusion is independent of the declaration chosen for the
+caller, the entry's signature and the host's execution history. -/
+theorem hidden_not_trusted (R : Reader) (permits : HostPermits) (src : SourceProgram) (env : Env) :
+    ¬ R.TrustedBase permits src env (retained true) :=
+  fun base => hiddenContents base.frozen
 
 private def contents (i : Nat) := if i = 0 then Ty.u64 else handle
 
@@ -246,6 +252,47 @@ namespace InitialObjects
 
 private def frozen := Ty.prelude "Frozen" [.u64]
 private def decision := Ty.prelude "DecisionState" []
+
+/-- A word handle names a word object. A host handle has an opaque
+representation. Neither is a handle to a shared object, although SHARE-1
+excludes both types from frozen contents. -/
+private def retainedPart (word : Bool) : Ty :=
+  if word then .prelude "DecisionCell" [] else hosted "std::process::MemoryMeter"
+
+private def withPart (word : Bool) : EntryStart :=
+  let cell : StartObject := ⟨.word, 1, .agg false 0 .nil, releaseWalk actual decision⟩
+  let value := if word then Owned.handle ([], 1) else .agg false 0 .nil
+  let outer : StartObject := ⟨.frozen, 1, value, releaseWalk actual (retainedPart word)⟩
+  { caller := [("k", .handle ([], 0))]
+    objects := if word then [outer, cell] else [outer] }
+
+theorem retainedPartTyped (word : Bool) :
+    let input := withPart word
+    let ct := fun _ : String => Ty.prelude "Frozen" [retainedPart word]
+    let ot := fun i : Nat => if i = 0 then retainedPart word else decision
+    input.Formed ∧ FrozenKept ({} : Body Ty) input ∧ StartTyped actual (some {}) [] input ct ot := by
+  apply checked_start
+  · cases word <;> decide +kernel
+  · intro i x get
+    match i with
+    | 0 | 1 => cases word <;> cases get <;> rfl
+    | _ + 2 => cases word <;> cases get
+
+theorem retainedPartContents (word : Bool) : HandleOrigin.FrozenContents (withPart word) := by
+  intro i x get kind o mem j y eq found
+  match i with
+  | 0 =>
+    cases word with
+    | false => cases get; cases mem
+    | true =>
+      cases get
+      change o ∈ [(([], 1) : ObjId)] at mem
+      have id : (1 : Nat) = j := (Prod.mk.inj ((List.mem_singleton.mp mem).symm.trans eq)).2
+      cases id
+      cases found
+      decide
+  | 1 => cases word <;> cases get <;> cases kind
+  | _ + 2 => cases word <;> cases get
 
 private def nodes (P : Type) (ot : Nat → Ty) : NodeMap P Ty where
   node := fun _ => none

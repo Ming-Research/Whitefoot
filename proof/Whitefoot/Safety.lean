@@ -547,6 +547,13 @@ def WritesNoFrozen (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : 
 
 end Conditions
 
+/-- The value restriction at invocation, independent of the types chosen
+for the caller. It applies even to objects kept only by the caller. -/
+def HandleOrigin.FrozenContents (s : EntryStart) : Prop :=
+  ∀ (i : Nat) (x : StartObject), s.objects[i]? = some x → x.kind = .frozen →
+    ∀ o ∈ x.value.handles, ∀ (j : Nat) (y : StartObject),
+      o = ([], j) → s.objects[j]? = some y → y.kind ≠ .shared
+
 namespace Reader
 
 variable (R : Reader)
@@ -575,6 +582,8 @@ one.
   invariants the type carries [INV-2], and the walk of that type [STOR-3]. The
   place an argument lets the entry write is no constant's and
   no frozen object's.
+- `frozen`: no frozen value in the starting store holds a handle to a
+  shared object [SHARE-1], including values retained by the caller.
 - `host`: the host's execution histories meet appendix B, and the outcomes it
   produces its declarations [HOST-2, HOST-3]. The construct table's rows
   call the host where the reader names a host function's instance
@@ -609,6 +618,7 @@ structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) 
   definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src) (R.code src) env
     (R.startOf src start)
   choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (R.startOf src start)
+  frozen : HandleOrigin.FrozenContents start
 
 /-! ## The three statements -/
 

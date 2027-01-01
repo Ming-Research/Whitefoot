@@ -48,12 +48,14 @@ theorem trusted {permits : HostPermits}
     (formed : StartFormed (R.cells src) (R.bodies src)[0]? start
       (StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
         (R.startOf src start).store start) ((R.bodies src).constants (Code.consts (R.code src))))
+    (frozen : HandleOrigin.FrozenContents start)
     (historyOK : permits (Kernel.history (R.startOf src start).trace))
     (confined : SuppliedConfined (R.code src) (R.functions src) (R.layout src))
     (ordinary : (R.layout src).supplied (R.entryFrame src start).point = none)
     (row : localRow R src start = true) :
     R.TrustedBase permits src env start where
   entry := ⟨entry_of_checked checked, formed⟩
+  frozen := frozen
   host := {
     histories := fun _ reach => (only_start reach).symm ▸ historyOK
     outcomes := by

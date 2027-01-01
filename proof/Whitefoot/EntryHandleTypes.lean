@@ -337,13 +337,6 @@ theorem entry_frozen (agree : HandleTypeAgreement tc table number valid decision
       simpa [atp, path, startHandle, get, k] using test
     exact ⟨u, rfl, by rw [state]; rfl⟩
 
-/-- The value restriction at invocation, independent of the types chosen
-for the caller. It applies even to objects kept only by the caller. -/
-def FrozenContents (s : EntryStart) : Prop :=
-  ∀ (i : Nat) (x : StartObject), s.objects[i]? = some x → x.kind = .frozen →
-    ∀ o ∈ x.value.handles, ∀ (j : Nat) (y : StartObject),
-      o = ([], j) → s.objects[j]? = some y → y.kind ≠ .shared
-
 theorem FrozenContents.excludes (safe : FrozenContents (Code.entryStart (P := P) c))
     {i : Nat} {x : StartObject} (get : (Code.entryStart c).objects[i]? = some x)
     (frozen : x.kind = .frozen) :

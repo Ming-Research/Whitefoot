@@ -171,7 +171,7 @@ theorem Static.initialCreations (s : i.Static d) (initial : i.Initial d)
     {table : TypeTable} {number : R.BodyTy → Nat} {valid : R.BodyTy → Prop} {decision : R.BodyTy}
     (flag : ∀ e u, (R.cells i.src).object e = some u → (R.cells i.src).handle e = true)
     (agree : HandleTypeAgreement (R.cells i.src) table number valid decision)
-    (safe : HandleOrigin.FrozenContents i.start) (last : Event)
+    (last : Event)
     (rows : ActualCreationFacts i.code i.env last (R.cells i.src) d.nodes (R.bodies i.src)
       (HandleTypes.Trail (i.real d).run) table number valid) :
     let H := i.start.creations d.nodes.object
@@ -186,8 +186,8 @@ theorem Static.initialCreations (s : i.Static d) (initial : i.Initial d)
     EntryCreationTypes.canonical objects
   have held := EntryBindings.handles flag (modes sig named) received i.base.entry.2.formed typed types
   exact ⟨(CreationHistory.of_run (i.real d) last).first, CreationTypesAt.start (c := i.code) types,
-    HandleOrigin.initial_frozen (c := i.code) agree typed types held safe,
-    (i.real d).creationLists last initial.cells agree typed types held safe rows⟩
+    HandleOrigin.initial_frozen (c := i.code) agree typed types held i.base.frozen,
+    (i.real d).creationLists last initial.cells agree typed types held i.base.frozen rows⟩
 
 theorem Static.basis (s : i.Static d) : i.Basis d := by
   letI := R.bodyTypes i.src
