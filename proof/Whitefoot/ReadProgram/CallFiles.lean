@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.Modules.GraphFacts
 public import Whitefoot.TypeProof.CallArguments
+public import Whitefoot.TypeProof.EntryViews
 public import Whitefoot.ReadProgram.CallRecords
 
 /-! # The definition files of the instances in the program walk -/
@@ -21,7 +22,7 @@ private theorem unit_declared {p : Program} {u : BoundUnit} (bound : Modules.bou
   obtain ⟨f, hf, decls⟩ := List.mem_flatMap.mp files
   obtain ⟨d, hd, rfl⟩ := List.mem_map.mp decls
   obtain ⟨inside, body⟩ := List.mem_filter.mp hd
-  have kind := eq_of_beq (Bool.and_eq_true_iff.mp body).1
+  have kind := L3.GeneratedProof.func_of_beq (Bool.and_eq_true_iff.mp body).1
   have listed : (f,d) ∈ moduleDecls p m :=
     List.mem_flatMap.mpr ⟨f, (List.mem_filter.mp hf).1, List.mem_map.mpr ⟨d, inside, rfl⟩⟩
   refine ⟨hm, ?_⟩
@@ -37,7 +38,7 @@ private theorem unit_declared {p : Program} {u : BoundUnit} (bound : Modules.bou
     obtain ⟨all, test⟩ := List.mem_filter.mp hy
     obtain ⟨pair, fn⟩ := Bool.and_eq_true_iff.mp test
     exact ⟨y, List.mem_filter.mpr ⟨all, by simp [(Bool.and_eq_true_iff.mp pair).1]⟩,
-      eq_of_beq fn, eq_of_beq same⟩
+      L3.GeneratedProof.func_of_beq fn, eq_of_beq same⟩
 
 private theorem root_declared {g : Given} {p : Program} {u : BoundUnit}
     (bound : Modules.boundUnit p = .ok u) (i : Inst) (mem : i ∈ roots g p) :
@@ -63,5 +64,93 @@ theorem instance_declared {g : Given} {src : SourceProgram} {u : BoundUnit} {sel
   exact Modules.closure_declared (pr := g.modules) (fuel := g.fuel)
     (qs := List.range (roots g (typedProgram g src)).length) passed.raw.bound (L3.CallArguments.typed_calls passed)
     (root_declared (g := g) passed.raw.bound) hx
+
+private theorem callable_instance {g : Given} {src : SourceProgram} {name : String} {c : Callable}
+    (found : (builtOf g src).callable? name = some c) : c.inst ∈ (partsOf g src).instances := by
+  have mem : c ∈ (builtOf g src).callables := List.mem_of_find?_eq_some found
+  unfold builtOf at mem
+  dsimp only at mem
+  obtain ⟨i, hi, made⟩ := List.mem_filterMap.mp mem
+  obtain ⟨⟨m,f,d⟩, _, made⟩ := Option.bind_eq_some_iff.mp made
+  dsimp only at made
+  unfold callableAt at made
+  split at made
+  · cases made
+    exact hi
+  · cases made
+
+/-- The record body and the walk use the same caller instance. Its file
+belongs to the implementation records of that instance's module. -/
+theorem RecordBody.caller_file {g : Given} {src : SourceProgram} {f : SourceFn} {r : RecordBody}
+    (record : recordBody (builtOf g src) f = some r) :
+    r.caller.inst ∈ (partsOf g src).instances ∧
+    r.scope.f ∈ (ReadRecords.readProgram src).recordsOf r.scope.m ∧
+    ∃ name, r.caller.inst.fn = .decl r.scope.m name := by
+  unfold recordBody at record
+  obtain ⟨caller, found, record⟩ := Option.bind_eq_some_iff.mp record
+  obtain ⟨⟨m,file,d⟩, defn, record⟩ := Option.bind_eq_some_iff.mp record
+  obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
+  cases record
+  refine ⟨callable_instance found, ?_⟩
+  change file ∈ (ReadRecords.readProgram src).recordsOf m ∧ ∃ name, caller.inst.fn = .decl m name
+  cases h : caller.inst.fn with
+  | prel => rw [h] at defn; contradiction
+  | decl n name =>
+    rw [h] at defn
+    obtain ⟨rfl, hf, _⟩ := L3.definitionRecord defn
+    exact ⟨(List.mem_filter.mp hf).1, name, rfl⟩
+
+theorem RecordBody.typed_selected {g : Given} {src : SourceProgram} {f : SourceFn} {r : RecordBody}
+    {u : BoundUnit} {sel : Modules.Select}
+    (passed : L3.ModulesPass g.modules g.types sel (ReadRecords.readProgram src) u)
+    (record : recordBody (builtOf g src) f = some r) : r.scope.m ∈ u.modules := by
+  obtain ⟨mem, _, name, fn⟩ := caller_file record
+  have declared := instance_declared passed mem
+  rw [fn] at declared
+  exact declared.1
+
+/-- For graph builds, typing preserves the bound unit, so this covers
+linked host and supplied calls as well as ordinary instance calls. -/
+theorem RecordBody.graph_clean {g : Given} {src : SourceProgram} {f : SourceFn} {r : RecordBody}
+    {u : BoundUnit} {sel : Modules.Select} {root : Modules.DirId}
+    (passed : L3.ModulesPass g.modules g.types sel (ReadRecords.readProgram src) u)
+    (graph : (ReadRecords.readProgram src).main = .graph root)
+    (record : recordBody (builtOf g src) f = some r)
+    (clean : ReadRecords.unreadProgram src = []) : Declarations.FileClean src r.scope.f := by
+  have bound := passed.raw.bound
+  rw [EntryChange.typedUnitEq _ _ _ graph] at bound
+  exact Declarations.selected_clean bound (Modules.GraphFacts.record_mem bound
+    (typed_selected passed record) (caller_file record).2.1) clean
+
+/-- A successful instance lookup uses a typed call in the caller's
+definition. Such a call can only have been filled in a source module,
+even if typing the bundle selected additional library modules. -/
+theorem RecordBody.direct_clean {g : Given} {src : SourceProgram} {f : SourceFn} {r : RecordBody}
+    {site : Modules.Site} {target : Inst}
+    (record : recordBody (builtOf g src) f = some r)
+    (called : ReadRecords.calledInstance g.modules (typedProgram g src) r.caller.inst site = some target)
+    (clean : ReadRecords.unreadProgram src = []) : Declarations.FileClean src r.scope.f := by
+  obtain ⟨_, file, name, fn⟩ := caller_file record
+  unfold ReadRecords.calledInstance Modules.callsOf at called
+  rw [fn] at called
+  cases defn : Modules.definitionOf (typedProgram g src) (.decl r.scope.m name) with
+  | none => rw [defn] at called; cases called
+  | some triple =>
+    obtain ⟨m, file', d⟩ := triple
+    rw [defn] at called
+    obtain ⟨same, hf, hd, _⟩ := L3.definitionRecord defn
+    subst m
+    have existsCall := congrArg Option.isSome called
+    obtain ⟨step, hs, _⟩ := List.findSome?_isSome_iff.mp existsCall
+    obtain ⟨c, hc, _⟩ := List.mem_filterMap.mp hs
+    have selected := (L3.ViewProof.typed_call (pr := g.modules) (l3 := g.types)
+      (m := r.scope.m) (f := file') (d := d) (ReadRecords.readProgram_format src)
+      (List.mem_filter.mp hf).1 hd hc).1
+    unfold Modules.Program.unitModules at selected
+    cases bound : Modules.boundUnit (ReadRecords.readProgram src) with
+    | ok u =>
+      rw [bound] at selected
+      exact Declarations.selected_clean bound (Modules.GraphFacts.record_mem bound selected file) clean
+    | reject | input => rw [bound] at selected; contradiction
 
 end Kernel.ReadProgram

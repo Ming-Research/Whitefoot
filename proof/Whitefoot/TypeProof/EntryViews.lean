@@ -125,7 +125,7 @@ private theorem unitEq {r : DirId} (hm : p.main = .graph r)
     rw [rootClear _ ((mainEq p es).trans hm) hq, rootClear p hm hp]
   · simp only [entryFailure, otherGraph p es hm hd]
 
-private theorem typedUnitEq (pr : Modules.Params) (l3 : L3Params) {r : DirId}
+theorem typedUnitEq (pr : Modules.Params) (l3 : L3Params) {r : DirId}
     (hm : p.main = .graph r) : boundUnit (p.typed pr l3) = boundUnit p := by
   exact graphUnitEq hm ⟨rfl, rfl, rfl, fun _ => rfl, rfl⟩ (fun _ => rfl)
 
