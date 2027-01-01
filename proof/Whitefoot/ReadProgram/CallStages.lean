@@ -2,6 +2,9 @@ module
 
 public import Whitefoot.ArgumentOffsets
 public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.DescribeProof.Expressions.StageRows
+public import Whitefoot.DescribeProof.ListLanding
+public import Whitefoot.DescribeProof.RootTypes.Wants
 public import Whitefoot.TreeEquality
 
 /-! # Which return item a recovered call evaluates -/
@@ -167,5 +170,108 @@ theorem saving_no_call {prm : RowParams} {src : Source} {f : SourceFn} {pos : SP
     · rw [held] at plain
       cases plain
     · cases bad
+
+private theorem held_lookup {prm : RowParams} {src : Source} {f : SourceFn} {pos : SPos}
+    {s e : Tree} {es : List Tree} {i : Nat} {m : PartMove}
+    (here : stmtAt f.body pos = some s)
+    (start : listStage? prm src f.name s.stmt 0 = some (es, 0, false))
+    (item : es[i]? = some e)
+    (held : partMove? (scopeAt f pos) (.node "return_stmt" [e]) = some m) :
+    (heldRows prm src f pos).find? (fun row => row.1 == some (21 + 2 * i)) =
+      some (some (21 + 2 * i), m) := by
+  cases got : (heldRows prm src f pos).find? (fun row => row.1 == some (21 + 2 * i)) with
+  | none =>
+    have mem : (some (21 + 2 * i), m) ∈ heldRows prm src f pos := by
+      simp only [heldRows, here, start]
+      exact List.mem_filterMap.mpr ⟨i, List.mem_range.mpr (List.getElem?_eq_some_iff.mp item).1,
+        by simp [item, held]⟩
+    apply False.elim
+    apply List.find?_eq_none.mp got _ mem
+    simp
+  | some row =>
+    obtain ⟨key, part⟩ := row
+    have checked := List.find?_some got
+    have keyEq : key = some (21 + 2 * i) := eq_of_beq checked
+    subst key
+    have move := held_item here start item (List.mem_of_find?_eq_some got)
+    rw [held] at move
+    cases move
+    rfl
+
+open DescribeProof DescribeProof.Formed
+
+/-- On a live evaluation edge the source reading succeeds for the actual
+expression of the row. Neither a phase equation nor a successful lookup
+of the held operands is required from the caller. -/
+theorem live_list_written {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {bound : List (String × Owned)} {f : SourceFn} {pt : SourcePt}
+    {s expr : Tree} {es : List Tree} {i : Nat} {second : Bool} {ed : SymEdge σ}
+    (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+    (live : ed ∈ liveEdges prm sp src f) (source : ed.src = pt)
+    (here : stmtAt f.body pt.pos = some s)
+    (stage : listStage? prm src f.name s.stmt pt.phase = some (es, i, second))
+    (listed : listedExpr (scopeAt f pt.pos) es i second = some expr) :
+    ∃ written, es[i]? = some written ∧ writtenCallAt prm src f pt.pos pt.phase expr = some written := by
+  have facts := EntryCalls.stage_facts stage
+  have start : listStage? prm src f.name s.stmt 0 = some (es, 0, false) := by
+    have active := facts.2.2.2
+    rw [facts.2.1]
+    unfold listStage? at active ⊢
+    rw [ite_eq_left (beq_iff_eq.mpr facts.1)] at active ⊢
+    dsimp only at active ⊢
+    split at active
+    · rename_i many
+      rw [ite_eq_left many]
+      rfl
+    · exact (active rfl).elim
+  have eval := listed
+  unfold listedExpr at eval
+  obtain ⟨e, item, eval⟩ := Option.bind_eq_some_iff.mp eval
+  have time := CallLanding.listed_phase live source here stage listed item
+  have written := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived reads hf here))
+    (e := e) (by rw [SourceStarts.return_rows facts.1, ← facts.2.1]; exact List.mem_of_getElem? item)
+  have one : rowExprs (.node "return_stmt" [e]) = [e] := by
+    change [e].filter (·.prod == "expr") = [e]
+    simp [written.prod]
+  refine ⟨e, item, ?_⟩
+  cases move : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) with
+  | none =>
+    rw [move] at eval
+    cases eval
+    have phase : pt.phase = (if i == 0 then 0 else 20 + 2 * i) := by
+      simpa [move] using time.symm
+    have plain : second = false := by
+      by_cases zero : i = 0
+      · exact (RootTypes.stage_return stage).2.2 (by simp [phase, zero])
+      have large : 20 ≤ pt.phase := by simp [phase, zero]
+      have parity : ((pt.phase - 20) % 2 == 1) = second :=
+        congrArg (fun a => a.2.2) (Option.some.inj (((RootTypes.stage_next stage).2 _ large).symm.trans stage))
+      rw [← parity]
+      have even : (pt.phase - 20) % 2 ≠ 1 := by
+        simp [zero] at phase
+        omega
+      simpa using even
+    have ne : pt.phase ≠ 21 + 2 * i := by split at phase <;> omega
+    subst second
+    have original : writtenSource prm src f.name s.stmt pt.phase =
+        some (.node "return_stmt" [e], some (21 + 2 * i)) := by
+      simp [writtenSource, start, stage, item, beq_iff_eq.mpr phase]
+    simp [writtenCallAt, here, original, one, evaluatesWritten, move, ne, sameTree_self]
+  | some m =>
+    rw [move] at eval
+    cases second
+    · cases eval
+    cases eval
+    have phase : pt.phase = 21 + 2 * i := by
+      simp only [move, Option.isSome_some, ↓reduceIte] at time
+      omega
+    obtain ⟨single, back⟩ := CallPoints.moved_returned written move
+    have lookup := held_lookup here start item move
+    have original : writtenSource prm src f.name s.stmt pt.phase =
+        some (.node "return_stmt" [e], some (21 + 2 * i)) := by
+      simp [writtenSource, start, stage, item, beq_iff_eq.mpr phase]
+    generalize (rowExprs m.stmt).headD e = generated at single back ⊢
+    simp only [writtenCallAt, here, Option.bind_some, original, one]
+    simp [evaluatesWritten, move, phase, lookup, single, back, sameTree_self]
 
 end Kernel

@@ -89,7 +89,7 @@ private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc :
 
 /-- The phase used by listedValues is the one that evaluates the call.
 An odd phase has a preceding move, and the first element starts at zero. -/
-private theorem listed_phase {x e : Tree}
+theorem listed_phase {x e : Tree}
     (live : ed ∈ liveEdges prm sp src f) (source : ed.src = pt)
     (stands : stmtAt f.body pt.pos = some t)
     (stage : listStage? prm src f.name t.stmt pt.phase = some (xs, i, second))
