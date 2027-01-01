@@ -114,7 +114,7 @@ theorem traced_auxiliary (h : DescribePremises w permits src env start received)
       have S := initial.acts h.laws valid (known_along h hg first before).2 taken ⟨v, hv⟩
       have done := (ret v hv cov).1
       obtain ⟨kept, place, _⟩ := done.1
-      have next := S.called h.laws call kept place
+      have next := S.called (b := a2) h.laws call kept place
       have entry := (unplaced_kept taken ⟨v, hv⟩).2.1
       have passed : Physical R src g body act a2 := by
         unfold Physical

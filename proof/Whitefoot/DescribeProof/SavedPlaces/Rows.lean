@@ -68,7 +68,8 @@ theorem valued_named (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : 
   have took := after.1.trans (back.1.2.2.1.trans cover.1.symm)
   have cw : CoversUnder σ S a w := FollowsProof.coversUnder_same memo took place cover
   have rooted := call_rooted formed
-  obtain ⟨c, K, _⟩ := root_capture laws cw rooted back.1 (mem_of_lookup _ hroot)
+  obtain ⟨c, K', _⟩ := root_capture laws cw rooted back.1 (mem_of_lookup _ hroot)
+  have K : StateProof.CallWrites.Captured S w a b root c := ⟨K'.apart, K'.path, K'.stored, K'.after⟩
   have reached := reached_row laws wf formed cover back after keeps inputs
   have hev : S.has ev = true := has_of_isVer (wf_rootVer wf (root, ev) (mem_of_lookup _ hroot))
   have wt : (callWritten σ S info).WellFormed = true := reached.inv.wf.wellFormed

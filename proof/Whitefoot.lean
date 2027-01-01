@@ -2063,7 +2063,6 @@ public import Whitefoot.DescribeProof.ClauseReads.Declared
 public import Whitefoot.DescribeProof.ClauseReads.PassedReferences
 public import Whitefoot.DescribeProof.ClauseReads.Begins
 public import Whitefoot.DescribeProof.ClauseReads.OwedReads
-public import Whitefoot.DescribeProof.ClauseReads.ParameterNames
 public import Whitefoot.DescribeProof.ClauseReads.FirstReplacement
 public import Whitefoot.DescribeProof.ClauseReads.WrittenChain
 public import Whitefoot.DescribeProof.ClauseReads.Replaced

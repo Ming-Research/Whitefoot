@@ -57,9 +57,10 @@ theorem Replacement.serving (pr : StaticPremises w permits src env start receive
       store args ((w.realized src env start received).run.rootTy st.frames store) := by
   letI := R.bodyTypes src
   have body : (R.bodies src)[W.call.fn]? = some W.body := current.body
+  have unready := P.unready ex
   exact ⟨P.ready, P.checked, fun boundary named i p hi mode rd hrd eq u ts given targets c chosen =>
     transfer_read_apart pr P.made.1 P.made.2.2.2.2.2.1 P.row P.node body boundary named i p hi mode rd hrd eq u ts given
-      targets c (P.checked.writes c chosen), P.first, rfl, P.node, P.unready ex⟩
+      targets c (P.checked.writes c chosen), P.first, rfl, P.node, unready⟩
 
 /-- A reference parameter of the function, by the name its contract has for it,
 was passed twice: at its own name and at the one that keeps it. -/
@@ -71,7 +72,8 @@ theorem Serving.reference (pr : DescribePremises w permits src env start receive
     (places : ∀ x, referentBinding x = none → own.place x = some (.binding W.call.act x)) {p : Place} {held : Held}
     (place : own.place x = some p) (value : own.entry.get? p = some held) (refers : ∀ u, held ≠ .owned u) :
     letI := R.bodyTypes src
-    x ∈ fn.params ∧ (R.stateParams src).entry fn = some sig ∧ ∃ boundary i y,
+    x ∈ fn.params ∧ (R.stateParams src).entry fn = some sig ∧ ∃ (boundary : Boundary R.BodyTy R.Clause) (i : Nat)
+        (y : BoundaryParam R.BodyTy),
       boundaryOf (R.functions src) fn.name = some boundary ∧
       boundaryOf (R.functions src) (w.views.name W.call.fn) = some boundary ∧
       boundary.params[i]? = some y ∧ y.name = x ∧ y.mode ≠ .owned ∧ (x, y.type, BindMode.ref) ∈ W.body.params ∧

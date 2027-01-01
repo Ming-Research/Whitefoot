@@ -114,6 +114,7 @@ theorem started_serving (pr : DescribePremises w permits src env start received)
     unfold Store.root? at none
     have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ mem
     simp at no
+    exact no rfl
   · intro z hz r
     obtain ⟨v, eq⟩ := values z hz
     rw [eq]

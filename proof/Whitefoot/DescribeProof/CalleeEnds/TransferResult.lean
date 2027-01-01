@@ -109,7 +109,7 @@ theorem transfer_end (pr : DescribePremises w permits src env start received)
     obtain ⟨⟨t, c⟩, hc⟩ := Option.isSome_iff_exists.1 hx
     obtain ⟨_, present, -⟩ := EntryRows.constant_there (env := env) (received := received) pr.reads hc
     have eq := (firstSame x t c hc).trans (kept.same.2.2.2 x t c hc)
-    rw [← eq, present a P.first.1]
+    rw [← FrameStep.get?_of_root (q := ⟨.constant x, []⟩) eq, present a P.first.1]
     rfl
   have available : ∀ v, values v → CoversUnder (R.setting src) (σ.applyAll before) a1 v →
       ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
@@ -158,7 +158,7 @@ theorem transfer_end (pr : DescribePremises w permits src env start received)
   have run : R.Run src q a2 (FromCall (σ.applyAll before) info a1 a2 (bodyResult info h.act rs).held values) :=
     return_run (traced_run at_.traced) back
   obtain ⟨T, _, state, _, _, _⟩ := covered _ _ _ _ _ _ pr.laws pr.sound pr.accepts.headers code run
-  have wellCalled : WF (callContinuation (R.setting src) (σ.applyAll before) info) :=
+  have wellCalled : Extend.WF (callContinuation (R.setting src) (σ.applyAll before) info) :=
     (Extend.callContinuation_wf pr.laws (Extend.wellFormed_iff.1 handed.wellFormed) formed).2
   have madeT : T = (callContinuation (R.setting src) (σ.applyAll before) info).readMeasures := by
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made code.1 state)
@@ -174,8 +174,8 @@ theorem transfer_end (pr : DescribePremises w permits src env start received)
       p.root ∉ fn.params.map fun y => Root.binding W.call.act (entryName y) := by
     intro r hr p place inside
     obtain ⟨y, hy, eq⟩ := List.mem_map.1 inside
-    rw [madeT, (readMeasures_more pr.laws wellCalled).quiet.roots] at hr
-    obtain ⟨r', hr', name⟩ := caller_roots pr.laws rootless handed.wellFormed formed r hr
+    rw [madeT, (Extend.readMeasures_more pr.laws wellCalled).quiet.roots] at hr
+    obtain ⟨r', hr', name⟩ := DescribeProof.caller_roots pr.laws rootless handed.wellFormed formed r hr
     rw [kept.same.2.1, at_.place, ← name] at place
     have whole := placed W.call.strand old P.row.ready σ at_.state r' hr' p place
       (.inl ⟨entryName y, by rw [← eq, actM]⟩)
@@ -228,7 +228,7 @@ theorem transfer_end (pr : DescribePremises w permits src env start received)
     exact arriving_value pr.laws placedCode.formed placedCode.wf receives state taken (.step leads) state' ⟨v, cov⟩
       fun _ => value.supplies pr.laws (placedCode.wf _ _ state)
   · intro T' state' v hv _
-    obtain rfl := step_state code state state' leads
+    obtain rfl := Formed.step_state code state state' leads
     obtain ⟨u, hu, keep, _⟩ := Formed.leaves_back taken leaves v hv
     have value := (ResultDeclaration.result_value pr.laws handed.wellFormed formed given.typed hu).1
     have grown := Grows.measures pr.laws wellCalled.wellFormed

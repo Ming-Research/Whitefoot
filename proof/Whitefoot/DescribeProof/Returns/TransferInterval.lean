@@ -46,7 +46,6 @@ structure Replacement (w : Witness R) (src : SourceProgram) (env : Env) (start :
   top : z.frames = g :: W.below
   act : g.act = (W.call.act.1, k)
   node : (w.realized src env start received).nodeOf g.point = some (W.call.fn, 0)
-  received : EntryRows.Received a store g.act args
   kept : ∀ r, EntryRecords.Survives z.id z.holding old.act r → (∀ x, r ≠ .binding g.act x) →
     a.store.root? r = store.root? r
   current : ∃ n, ∃ le, ((W.atNumber k (Nat.le_of_lt later)).atNumber n le).At a
@@ -54,6 +53,7 @@ structure Replacement (w : Witness R) (src : SourceProgram) (env : Env) (start :
     W.call.fn W.body) a store args
   checked : Checked (CallWrites.replacing (w.realized src env start received) a W.call.strand z g W.below
     W.call.fn W.body) store args ((w.realized src env start received).run.rootTy st.frames store)
+  received : EntryRows.Received a store g.act args
 
 theorem only_top {C P T : Type} [Code C P] {A : Realized C P T} {W : Ongoing A.run} {m : Machine P}
     {st : Strand P} {f : Frame P} (now : W.At m) (found : m.strand? W.call.strand = some st)
@@ -245,8 +245,9 @@ theorem replacement_turns {W : Ongoing (w.realized src env start received).run}
     have ready := ClauseReads.ready_of_running going'
     rw [owner] at ready
     exact ClauseReads.clearing_first P.clearing exA (turn last history i) l before fr ready eq
-  rw [← atV]
-  exact CallTurns.of_transfer (R := A) (w := W) (s := W.call.strand) (st := st) premises (calls_untouched h free run none')
+  have result : CallTurns (W.transferred k (Nat.le_of_lt P.later) (turn last history (earlier.length + 1)).store)
+      (R.functions src) (w.realization src) (turn last history) history.length earlier.length prior.length
+      later.length := CallTurns.of_transfer (R := A) (w := W) (s := W.call.strand) (st := st) premises (calls_untouched h free run none')
     (h.callRuns free (turn last history) _ run none').standing (h.runsAt free (reaches _ (Nat.le_refl _))).source
     (SiteSteps.rows_local h.contexts.places free _) (fun t le => good_at h free (reaches t le)) (by omega)
     (by rw [atM, atV]; exact P.made) (by rw [atM]; exact P.transfer) (by rw [atV]; exact P.now)
@@ -260,6 +261,8 @@ theorem replacement_turns {W : Ongoing (w.realized src env start received).run}
       exact segment.deep _ l (List.suffix_of_suffix_length_le there sub
         (by simp only [List.length_cons]; omega)) (by omega))
     h.runs h.callPaths.waiting h.callPaths.opens first (by omega) (by rw [atA]; exact P.first) P.act P.top P.node node
+  rw [atV] at result
+  exact result
 
 /-- From the store the arguments were read in to the end of the last row, a
 root older than the replaced activation changes only at places the new
@@ -306,7 +309,7 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
         (turn last history prior.length) (W.call.act.1, k) d := covered
     rwa [atA, ← P.act] at covered
   · rwa [atA] at parents
-  · exact kept.1
+  · exact kept.2.1
 
 /-- Each edit of `replacement_edits` lies under a place the transfer's row
 writes in the outgoing activation's own terms. -/
@@ -329,18 +332,18 @@ theorem replacement_listed {W : Ongoing (w.realized src env start received).run}
     (declared : CallEdges.Given (R.stateParams src) before info)
     (gives : ArgumentsPassed R src st before info a0 inputs store g.point args a1 values)
     (well : (st.applyAll before).WellFormed = true) (formed : info.formedIn (st.applyAll before) = true)
-    {v : SValuation} (hv : values v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
-    (given : ReturnArgs (R.setting src) (st.applyAll before) info v (parameters g.act info args))
+    {val : SValuation} (hv : values val) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 val)
+    (given : ReturnArgs (R.setting src) (st.applyAll before) info val (parameters g.act info args))
     (one : let S := st.applyAll before
-      ∀ x ∈ callWrites (R.setting src) info S.canon, ∃ t qs, StateProof.CallWrites.chosenTargets S v x = [t] ∧
-        rowPlaces (R.setting src) S v a1.store x.1 t x.2 = some qs)
+      ∀ x ∈ callWrites (R.setting src) info S.canon, ∃ t qs, StateProof.CallWrites.chosenTargets S val x = [t] ∧
+        rowPlaces (R.setting src) S val a1.store x.1 t x.2 = some qs)
     (reads : letI := R.bodyTypes src
       EntryReadings (R.started src start received) env (R.functions src) (w.realization src) a g.act
         sig (parameters g.act info args)) :
     letI := R.bodyTypes src
     ListedAt (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
         a g.act d ∧ ParentsThere a.store d) ∧ W.Old d.root ∧ ∀ x, d.root ≠ .constant x)
-      (st.applyAll before) info a1 v := by
+      (st.applyAll before) info a1 val := by
   letI := R.bodyTypes src
   have sub : (n :: later) <:+ (last :: history) := within.trans (List.suffix_cons _ _)
   have F := replacement_turns h free ex none_ within P segment

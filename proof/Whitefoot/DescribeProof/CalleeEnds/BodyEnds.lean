@@ -71,7 +71,7 @@ theorem called_serving (pr : DescribePremises w permits src env start received)
   have fresh : ¬ FrameStep.Allocated made f.act := fun old => Nat.lt_irrefl _ old.1
   have absent : f.act ∉ made.store.acts := fun mem =>
     fresh ((FrameStep.inv_reaches reach (FrameStep.inv_start _)).acts _ mem)
-  have bound : Bound next store f.act passed :=
+  have bound : EntryRows.Bound next store f.act passed :=
     ⟨begun.stored, begun.distinct, StatementBindings.fresh_root (R := (w.realized src env start received).run)
       owned row.row absent, begun.valid⟩
   have lastOwned := (pr.runsAt free (newest_reached (soFar_before so ret.before).execution)).source
@@ -116,7 +116,7 @@ theorem body_ends (pr : DescribePremises w permits src env start received)
     (ends : CalleeEnds R src prior s g.act earlier h rs atEnd)
     {fn : SourceFn} (mem : fn ∈ (R.source src).fns) (point : entry = entryOf fn) :
     ∃ first n later k, (first :: made :: earlier) <:+ prior ∧
-      Bound first store (g.origin, (made.counts g.origin).acts) passed ∧
+      EntryRows.Bound first store (g.origin, (made.counts g.origin).acts) passed ∧
       k.readAct = (g.origin, (made.counts g.origin).acts) ∧ (R.reading src n later s k).entry = first.store ∧
       LogicalEnd R src (g.origin, (made.counts g.origin).acts) fn.name (R.reading src n later s k) rs atEnd.store
         (bodyHistory R src (m :: prior) made earlier g h atEnd) := by

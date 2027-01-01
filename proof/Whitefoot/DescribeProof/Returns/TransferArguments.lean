@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
+public import Whitefoot.DescribeProof.Expressions.Arguments
 public import Whitefoot.DescribeProof.Returns.EntryCopies
 public import Whitefoot.DescribeProof.Returns.TransferInterval
 public import Whitefoot.DescribeProof.Returns.WrittenArguments
@@ -45,6 +46,7 @@ theorem Replacement.passed_old
     (began : W.first.val = W.call.act.2) {x : String} {u : Held} {ts : List Place}
     (given : (entryName x, u) ∈ args) (targets : u.targets = some ts) :
     ∀ q ∈ ts ++ u.support.places, W.Old q.root := by
+  letI : StackOrder.Named := StackOrder.everyObject
   obtain ⟨_, _, now⟩ := P.current
   obtain ⟨_, _, _, _, _, _, holding⟩ := now.parts P.first.2.2.1
   have below := StackOrder.tail_below P.made.1 P.turn.1 P.turn.2 _ given ts targets
@@ -58,7 +60,7 @@ theorem Replacement.passed_old
     | binding b x =>
       have home : b.1 = g.act.1 := newer.1
       have lower : b.2 < old.act.2 := under.2 b x rfl
-      refine ⟨home.trans (congrArg Prod.fst P.act), ?_⟩
+      refine ⟨home.trans (show g.act.1 = W.call.act.1 by rw [P.act]), ?_⟩
       show b.2 < W.first.val
       rw [began, ← P.outgoing]
       exact lower
