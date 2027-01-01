@@ -2260,6 +2260,9 @@ public import Whitefoot.SafetyProof.FirstStops
 public import Whitefoot.SafetyProof.OperandStops
 public import Whitefoot.SafetyProof.LaunchBinder
 public import Whitefoot.SafetyProof.LaunchTurn
+public import Whitefoot.SafetyProof.MemberGuard
+public import Whitefoot.SafetyProof.SiteResults
+public import Whitefoot.SafetyProof.FirstTurnInputs
 public import Whitefoot.SafetyProof.StarterFacts
 public import Whitefoot.SafetyProof.StarterLanded
 public import Whitefoot.SafetyProof.StarterPremise
