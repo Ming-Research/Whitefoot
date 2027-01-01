@@ -112,7 +112,7 @@ private def compared (offset : String) (change : List (Nat × CodePath) → List
   guard (movedPart? moved == some "s")
   let consumed ← localFields moved
   guard (consumed == loc "s" [.field "token"])
-  let path := fun (_ : Nat) (a : Tree) => localFields a
+  let path := fun (_ _ : Nat) (a : Tree) => (localFields a).map fun p => [p]
   let recover := fun phase => sourceReads path DeclaredPlaces.params src f [3] phase e "look"
   let reads ← recover afterPartMove
   guard ((recover 0).isNone && (recover 21).isNone)

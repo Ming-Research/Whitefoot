@@ -134,10 +134,16 @@ theorem mem_borrowReads {args : List Tree} {i : Nat} {t : Tree} :
     exact List.mem_flatMap.mpr ⟨(i, o), mem_borrowOccurrences.mpr ⟨a, arg, offset⟩,
       List.mem_map.mpr ⟨t, (mem_atomReads _ _ _ (Nat.le_refl _)).mpr read, rfl⟩⟩
 
-/-- The paths of the reads. `path` names the place of an argument's read as it is where the
-read is evaluated. A read it cannot name leaves the call without a list. -/
-def resolvedReads (path : Nat → Tree → Option CodePath) (args : List Tree) : Option (List (Nat × CodePath)) :=
-  (borrowReads args).mapM fun x => (path x.1 x.2).map (x.1, ·)
+/-- Resolve each occurrence by its position in the ordered read list, supplying
+the argument number and atom. Failure to resolve any occurrence fails the list. -/
+abbrev OffsetTargets := Nat → Nat → Tree → Option (List CodePath)
+
+def targetGroup (path : OffsetTargets) (x : (Nat × Tree) × Nat) : Option (List (Nat × CodePath)) :=
+  (path x.2 x.1.1 x.1.2).map fun ps => ps.map (x.1.1, ·)
+
+/-- Keep all targets of each occurrence together, including equal repeated reads. -/
+def resolvedReads (path : OffsetTargets) (args : List Tree) : Option (List (Nat × CodePath)) :=
+  ((borrowReads args).zipIdx.mapM (targetGroup path)).map List.flatten
 
 private theorem mapM_both {α β : Type} {f : α → Option β} : ∀ {xs : List α} {ys : List β}, xs.mapM f = some ys →
     (∀ x ∈ xs, ∃ y ∈ ys, f x = some y) ∧ ∀ y ∈ ys, ∃ x ∈ xs, f x = some y
@@ -163,24 +169,65 @@ private theorem mapM_both {α β : Type} {f : α → Option β} : ∀ {xs : List
       · obtain ⟨u, inside, eq⟩ := back z mem
         exact ⟨u, List.mem_cons_of_mem _ inside, eq⟩
 
-/-- The list has the read of every offset, under its own argument. -/
-theorem resolvedReads_complete {path : Nat → Tree → Option CodePath} {args : List Tree} {reads : List (Nat × CodePath)}
-    (found : resolvedReads path args = some reads) {i : Nat} {a o t : Tree} (arg : args[i]? = some a)
-    (offset : o ∈ offsetsOf a) (read : OffsetRead o t) : ∃ p, path i t = some p ∧ (i, p) ∈ reads := by
-  obtain ⟨y, mem, eq⟩ := (mapM_both found).1 (i, t) (mem_borrowReads.mpr ⟨a, o, arg, offset, read⟩)
-  obtain ⟨p, named, same⟩ := Option.map_eq_some_iff.mp eq
-  subst same
-  exact ⟨p, named, mem⟩
+/-- A successful reconstruction consists of one group per occurrence in order.
+The target at position j in that group has the occurrence's supplier. -/
+theorem resolvedReads_complete {path : OffsetTargets} {args : List Tree} {reads : List (Nat × CodePath)}
+    (found : resolvedReads path args = some reads) :
+    ∃ groups : List (List (Nat × CodePath)), reads = groups.flatten ∧ groups.length = (borrowReads args).length ∧
+      ∀ k i t, (borrowReads args)[k]? = some (i, t) →
+        ∃ ps, path k i t = some ps ∧ groups[k]? = some (ps.map (i, ·)) ∧
+          ∀ j, (ps.map (i, ·))[j]? = ps[j]?.map (i, ·) := by
+  unfold resolvedReads at found
+  obtain ⟨groups, mapped, rfl⟩ := Option.map_eq_some_iff.mp found
+  have ordered : ∀ {xs : List ((Nat × Tree) × Nat)} {ys}, xs.mapM (targetGroup path) = some ys →
+      ys.length = xs.length ∧ ∀ k x, xs[k]? = some x → targetGroup path x = ys[k]? := by
+    intro xs
+    induction xs with
+    | nil =>
+      intro ys h
+      rw [List.mapM_nil] at h
+      cases h
+      exact ⟨rfl, by simp⟩
+    | cons a xs ih =>
+      intro ys h
+      rw [List.mapM_cons] at h
+      obtain ⟨y, here, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨zs, rest, h⟩ := Option.bind_eq_some_iff.mp h
+      cases h
+      obtain ⟨len, atIndex⟩ := ih rest
+      refine ⟨by simp [len], ?_⟩
+      intro k x hx
+      cases k with
+      | zero => cases hx; exact here
+      | succ k => exact atIndex k x hx
+  obtain ⟨len, atIndex⟩ := ordered mapped
+  refine ⟨groups, rfl, by simpa using len, ?_⟩
+  intro k i t h
+  have hx : (borrowReads args).zipIdx[k]? = some ((i, t), k) := by
+    simp [List.getElem?_zipIdx, h]
+  have eq := atIndex k _ hx
+  obtain ⟨bound, _⟩ := List.getElem?_eq_some_iff.mp h
+  have inside : k < groups.length := by simpa [len] using bound
+  have hg := List.getElem?_eq_getElem inside
+  rw [hg] at eq
+  unfold targetGroup at eq
+  obtain ⟨ps, named, same⟩ := Option.map_eq_some_iff.mp eq
+  exact ⟨ps, named, hg.trans (congrArg some same.symm), fun _ => List.getElem?_map⟩
 
-/-- Each entry of the list is a read of an offset of the argument it names. -/
-theorem resolvedReads_attributed {path : Nat → Tree → Option CodePath} {args : List Tree} {reads : List (Nat × CodePath)}
+/-- Each listed read comes from an indexed occurrence and one of its targets. -/
+theorem resolvedReads_attributed {path : OffsetTargets} {args : List Tree} {reads : List (Nat × CodePath)}
     (found : resolvedReads path args = some reads) {i : Nat} {p : CodePath} (mem : (i, p) ∈ reads) :
-    ∃ a o t, args[i]? = some a ∧ o ∈ offsetsOf a ∧ OffsetRead o t ∧ path i t = some p := by
-  obtain ⟨⟨j, t⟩, inside, eq⟩ := (mapM_both found).2 (i, p) mem
-  obtain ⟨q, named, same⟩ := Option.map_eq_some_iff.mp eq
+    ∃ k t ps j, (borrowReads args)[k]? = some (i, t) ∧ path k i t = some ps ∧ ps[j]? = some p := by
+  unfold resolvedReads at found
+  obtain ⟨groups, mapped, rfl⟩ := Option.map_eq_some_iff.mp found
+  obtain ⟨g, inside, target⟩ := List.mem_flatten.mp mem
+  obtain ⟨⟨⟨a, t⟩, k⟩, occurs, eq⟩ := (mapM_both mapped).2 g inside
+  unfold targetGroup at eq
+  obtain ⟨ps, named, rfl⟩ := Option.map_eq_some_iff.mp eq
+  obtain ⟨q, hq, same⟩ := List.mem_map.mp target
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-  obtain ⟨a, o, arg, offset, read⟩ := mem_borrowReads.mp inside
-  exact ⟨a, o, t, arg, offset, read, named⟩
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hq
+  exact ⟨k, t, ps, j, List.mk_mem_zipIdx_iff_getElem?.mp occurs, named, hj⟩
 
 /-! ## The call a source point makes -/
 
@@ -216,14 +263,14 @@ theorem writtenCallAt_source {prm : RowParams} {src : Source} {fn : SourceFn} {p
 
 /-- The borrow reads of the call of `callee` that the source writes at a point, from the
 expression `expr` its row at `phase` evaluates. -/
-def sourceReads (path : Nat → Tree → Option CodePath) (prm : RowParams) (src : Source) (fn : SourceFn) (pos : SPos)
+def sourceReads (path : OffsetTargets) (prm : RowParams) (src : Source) (fn : SourceFn) (pos : SPos)
     (phase : Nat) (expr : Tree) (callee : String) : Option (List (Nat × CodePath)) := do
   let written ← writtenCallAt prm src fn pos phase expr
   let args ← suppliedOperands prm src callee written
   resolvedReads path args
 
 /-- Whether a site lists exactly the borrow reads of the call the source writes, in order. -/
-def CallSite.readsSource (site : CallSite) (path : Nat → Tree → Option CodePath) (prm : RowParams) (src : Source)
+def CallSite.readsSource (site : CallSite) (path : OffsetTargets) (prm : RowParams) (src : Source)
     (fn : SourceFn) (pos : SPos) (phase : Nat) (expr : Tree) : Bool :=
   sourceReads path prm src fn pos phase expr site.callee == some site.borrowOffsets
 
@@ -232,22 +279,29 @@ def CallSite.readsSource (site : CallSite) (path : Nat → Tree → Option CodeP
 and endpoint an argument evaluates is listed under that argument and apart from every write
 of another, a move included, and the site lists no other read. -/
 theorem source_offsets_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K] {callee : Boundary T K}
-    {o : OverlapAt T} {site : CallSite} {path : Nat → Tree → Option CodePath} {prm : RowParams} {src : Source}
+    {o : OverlapAt T} {site : CallSite} {path : OffsetTargets} {prm : RowParams} {src : Source}
     {fn : SourceFn} {pos : SPos} {phase : Nat} {expr : Tree}
     (reads : site.readsSource path prm src fn pos phase expr = true) (ok : (eff5Check o callee site).isNone = true) :
     ∃ written, writtenCallAt prm src fn pos phase expr = some written ∧
-      (∀ i a off t, (operandsOf written)[i]? = some a → off ∈ offsetsOf a → OffsetRead off t →
-        ∃ p, path i t = some p ∧ (i, p) ∈ site.borrowOffsets ∧
-          ∀ e ∈ callAccesses callee site.args, e.arg ≠ i → e.access.write = true → o.disjoint p e.access.path = true) ∧
-      ∀ i p, (i, p) ∈ site.borrowOffsets →
-        ∃ a off t, (operandsOf written)[i]? = some a ∧ off ∈ offsetsOf a ∧ OffsetRead off t ∧ path i t = some p := by
+      (∀ i p, (i, p) ∈ site.borrowOffsets →
+        ∃ k t ps j, (borrowReads (operandsOf written))[k]? = some (i, t) ∧ path k i t = some ps ∧ ps[j]? = some p) ∧
+      ∀ k i t, (borrowReads (operandsOf written))[k]? = some (i, t) →
+        ∃ ps, path k i t = some ps ∧ ∀ p ∈ ps, (i, p) ∈ site.borrowOffsets ∧
+          ∀ e ∈ callAccesses callee site.args, e.arg ≠ i → e.access.write = true → o.disjoint p e.access.path = true := by
   have found := beq_iff_eq.mp reads
   unfold sourceReads at found
   obtain ⟨written, recovered, found⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨args, supplied, found⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨_, _, _, _, _, _, rfl⟩ := suppliedOperands_at supplied
-  refine ⟨written, recovered, fun i a off t arg offset read => ?_, fun i p mem => resolvedReads_attributed found mem⟩
-  obtain ⟨p, named, mem⟩ := resolvedReads_complete found arg offset read
-  exact ⟨p, named, mem, fun e effect other write => ViewsProof.borrow_offset_apart ok mem effect other write⟩
+  obtain ⟨groups, flat, _, complete⟩ := resolvedReads_complete found
+  refine ⟨written, recovered, fun _ _ mem => resolvedReads_attributed found mem, ?_⟩
+  intro k i t h
+  obtain ⟨ps, named, group, _⟩ := complete k i t h
+  refine ⟨ps, named, ?_⟩
+  intro p hp
+  have mem : (i, p) ∈ site.borrowOffsets := by
+    rw [flat]
+    exact List.mem_flatten.mpr ⟨_, List.mem_of_getElem? group, List.mem_map.mpr ⟨p, hp, rfl⟩⟩
+  exact ⟨mem, fun e effect other write => ViewsProof.borrow_offset_apart ok mem effect other write⟩
 
 end Kernel

@@ -1032,7 +1032,11 @@ def expansionFailures : List String := [false, true].flatMap fun twice =>
     let some s := stmtAt f.body [6] | return false
     let [e] := rowExprs s.stmt | return false
     let paths := (site.borrowOffsets.take 2).map Prod.snd
-    return resolvedReads (fun _ _ => paths.head?) (operandsOf e) == some site.borrowOffsets
+    let exactList := fun reads => resolvedReads (fun _ _ _ => some paths) (operandsOf e) == some reads
+    let reads := site.borrowOffsets
+    return exactList reads && !exactList reads.reverse && !exactList (reads.drop 2) &&
+      (List.range reads.length).all fun k =>
+        !exactList (reads.eraseIdx k) && !exactList (reads.modify k fun x => (1, x.2))
   if got == some true then [] else [s!"source expansion, repeated {twice}: {repr got}"]
 
 /-- The joined selector case from eff5-neg-key-set-of-one-joined-entries-reference-written.
