@@ -61,6 +61,16 @@ theorem preparedInterval (formed : start.Formed)
       exact ⟨newest_reached actualRun, live', look, empty, mode', stack⟩
     · exact (FrameSlot.ordinary actualRun cut found idle top look empty stack).mpr same.symm
 
+/-- The start wrapper changes the initial arguments only. Both forms
+of installation retain the same row, bound store and trace test. -/
+theorem began_started {code : Started LinkedSites} :
+    Began code issued installed s f ↔ Began code.code issued installed s f := by
+  constructor <;> intro began <;> cases began with
+  | call row stored valid =>
+    exact .call ⟨row.ready, row.found, row.frames, row.ran⟩ stored valid
+  | start row stored valid =>
+    exact .start ⟨row.ready, row.found, row.frames, row.ran⟩ stored valid
+
 /-- Keep the actual call or start, including binding and reference
 validity, at the step immediately before the running entry. -/
 theorem preparedInstallation (formed : start.Formed)
@@ -88,12 +98,9 @@ theorem preparedInstallation (formed : start.Formed)
   · rw [atIssue, atEntry, stepBy_started]
     exact step
   · rw [atIssue, atEntry]
-    cases began with
-    | call row stored valid =>
-      exact .call ⟨row.ready, row.found, row.frames, row.ran⟩ stored valid
-    | start row stored valid =>
-      exact .start ⟨row.ready, row.found, row.frames, row.ran⟩ stored valid
+    exact (began_started (code := code)).mpr began
 
+#print axioms began_started
 #print axioms preparedInstallation
 
 /-- A call or start executes the refreshed site row, including in members.

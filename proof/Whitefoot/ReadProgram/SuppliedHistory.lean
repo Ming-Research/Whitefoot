@@ -182,7 +182,7 @@ private theorem ToRow.staysAt (scan : ToRow c env s f fs last later m prior st)
   | row _ left right turn =>
     have live := path.present _ _ (left.trans (List.suffix_cons _ _)) right
     obtain ⟨store, events, ctl, _, _, ran, _⟩ := turn.2.2.2.2.2
-    obtain ⟨_, eq⟩ := returns store _ _ _ ran
+    obtain ⟨_, eq⟩ := returns _ store events ctl ran
     rw [eq] at ran
     exact (noReturn turn (safe _ _ right) live ran).elim
   | pending _ left right _ _ _ _ _ _ _ _ ih =>
@@ -198,7 +198,7 @@ theorem ToRow.stays (scan : ToRow c env s f fs last later m prior st)
       ∃ results, ctl = .ret results) :
     ∃ steps pending, st.steps ≤ steps ∧
       last.strand? s = some { st with steps, pending } := by
-  scan.staysAt (fun _ _ _ => .inl inner) path returns
+  exact scan.staysAt (fun _ _ _ => .inl inner) path returns
 
 private theorem resumeReturns {inputs : Inputs} {R : Reader} {src : SourceProgram} {sites : Prelude.LinkedSites}
     {reach : StrandReach} {top : Frame SourcePt} {i : Nat} {name : String}
