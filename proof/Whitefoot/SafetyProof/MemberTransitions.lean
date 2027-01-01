@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.Arrivals
+public import Whitefoot.CopyNames
+public import Whitefoot.ReferenceSelection
 public import Whitefoot.SiteInstances
 public import Whitefoot.SafetyProof.MemberCuts
 public import Whitefoot.SafetyProof.MemberPoints
@@ -410,6 +412,58 @@ theorem launch_snapshot {c : Started SiteCode} {env : Env} {m : Machine SourcePt
   refine ⟨?_, rfl⟩
   change m.store = siteStore _ _ m g
   simp only [siteStore, plain, Bool.false_eq_true, ↓reduceIte, launchStore, names, Store.renamed_id]
+
+/-- A source binder ends in its position, even for a hidden endpoint.
+It cannot be replaced by an opened state in the launch ledger. -/
+private theorem binder_ordinary (act : ActId) (x : String) (pos : SPos) :
+    openingKey act (.binding act (binderName x pos)) = false := by
+  obtain ⟨u, closed⟩ := position_closed pos
+  have last : (binderName x pos).toList.getLast? = some ']' := by
+    rw [binderName, String.toList_append, closed, ← List.append_assoc, List.getLast?_concat]
+  simp only [openingKey, namesOpened, last, show (some ']' == some '^') = false by decide,
+    Bool.and_false, Bool.false_and]
+
+/-- Read the binding under the launching frame's name. Its machine
+owner can be an ancestor. No equality of whole stores is required. -/
+theorem launch_binder {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} (history : Machine SourcePt → Ledger)
+    {x : String} {pos : SPos} {value : Owned}
+    (read : m.store.get? (Place.binding (homeIn g.point.inside g.act (binderName x pos)) (binderName x pos)) =
+      some (.owned value)) :
+    (siteLaunchStore c env m g history).get? (Place.binding g.act (binderName x pos)) = some (.owned value) := by
+  change (siteLaunchStore c env m g history).root? (.binding g.act (binderName x pos)) = _
+  unfold siteLaunchStore
+  rw [siteStore_ordinary _ _ _ _ _ (binder_ordinary g.act x pos)]
+  exact ReferenceSelection.launchLookup (r := binderName x pos) (f := g) (m := m) (h := .owned value) read
+
+/-- Transfer just the two endpoint reads of a counted launch.
+The comparison is with the binding before redirection at launch,
+even if the earlier strand had its own redirection table. -/
+theorem launch_endpoint {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} (history : Machine SourcePt → Ledger)
+    {src : Source} {b : ArrivalAt (siteStateSetting src)} {parent : Strand SourcePt}
+    {lo hi : Int} {refs inside} {stmt : Tree} {pos : SPos}
+    (caller : g.point.caller = some (.launch (some (lo,hi)) refs inside))
+    (locate : ∀ r ∈ [loopBinder stmt pos, hiddenName "upper" pos],
+      b.place r = some (parent.reached (Place.binding (homeIn inside g.act r) r)))
+    (same : ∀ r ∈ [loopBinder stmt pos, hiddenName "upper" pos],
+      let p := Place.binding (homeIn inside g.act r) r
+      b.store.get? (parent.reached p) = m.store.get? p) :
+    ∀ r ∈ [loopBinder stmt pos, hiddenName "upper" pos], ∀ p z,
+      b.place r = some p → b.store.get? p = some (.owned (.int 64 false z)) →
+      (siteLaunchStore c env m g history).get? (Place.binding g.act r) = some (.owned (.int 64 false z)) := by
+  intro r mem p z place read
+  have eq := Option.some.inj (place.symm.trans (locate r mem))
+  rw [eq, same r mem] at read
+  have owner : g.point.inside = inside := by simp [SourcePt.inside, caller]
+  rw [← owner] at read
+  rcases List.mem_cons.mp mem with rfl | last
+  · exact launch_binder (g := g) (x := (bindsIn stmt 0).headD "") (pos := pos ++ [0]) history read
+  · obtain rfl := List.mem_singleton.mp last
+    exact launch_binder (g := g) (x := "#" ++ "upper") (pos := pos) history read
+
+#print axioms launch_binder
+#print axioms launch_endpoint
 
 /-- Formation includes the predecessors before the member. Restricting
 the domain to the body would lose the incoming edge of the header. -/
