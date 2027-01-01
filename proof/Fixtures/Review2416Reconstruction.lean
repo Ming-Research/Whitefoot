@@ -96,6 +96,7 @@ theorem finish_suffix {σ : StateSetting} {s : ExchangeOrigin.Site σ} {mid out}
 #print axioms Kernel.ActsTaken.Edge.append
 #print axioms Kernel.ActsTaken.Edge.exchange_walks
 #print axioms Kernel.DescribeProof.exchange_records
+#print axioms Kernel.DescribeProof.exchange_read
 #print axioms Kernel.DescribeProof.exchange_saved
 #print axioms Kernel.DescribeProof.exchange_finish
 #print axioms finish_interface

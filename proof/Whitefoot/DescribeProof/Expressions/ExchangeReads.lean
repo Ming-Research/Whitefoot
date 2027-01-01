@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.DescribeProof.ClauseReads.Shape
+public import Whitefoot.DescribeProof.Expressions.ActsRead
 public import Whitefoot.DescribeProof.Expressions.ExchangeEdit
 public import Whitefoot.DescribeProof.Expressions.Walking
 public import Whitefoot.DescribeProof.Forms.MovedRead
