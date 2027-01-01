@@ -69,6 +69,13 @@ def siteSide (same : List (Option Nat)) (second : Bool) : Sym → Sym
 /-- The prefix of the names one member's own values have. -/
 def sideTag (second : Bool) : String := if second then "%second " else "%first "
 
+/-- The state at the header of a counted loop, with its binder's value and version. -/
+def headerLaunch {I : ChapterInput} (c : SrcCode I.chapterSetting) (header : SPt) :
+    Option (State I.chapterSetting × Option (String × String)) :=
+  match siteStateAt c (siteDerivationIn c) header, c.table.lookup header with
+  | some st, some (.header _ _ h) => h.counted.map fun b => (st, some (b.value, b.ver))
+  | _, _ => none
+
 /-- The two members two places are compared for, by the paths that lead to the
 accesses: `outer` are the members their site lies in, and each path begins with
 the site's own member and goes on through the members inside it. `withheld` is
@@ -101,11 +108,8 @@ def launch : Option (State (siteStateSetting src) × Option (String × String)) 
     let c := soloCode prm src s.f s.outer
     (siteStateAt c (siteDerivationFor src c) { fn := s.f.name, pos := first }).map (·, none)
   | some (.iteration q) =>
-    let c := soloCode prm src s.f (s.outer ++ [.iteration q])
-    let header : SPt := { fn := s.f.name, pos := q, tag := "header" }
-    match siteStateAt c (siteDerivationFor src c) header, c.table.lookup header with
-    | some st, some (.header _ _ h) => h.counted.map fun b => (st, some (b.value, b.ver))
-    | _, _ => none
+    headerLaunch (I := siteInput src) (soloCode prm src s.f (s.outer ++ [.iteration q]))
+      { fn := s.f.name, pos := q, tag := "header" }
   | none => none
 
 /-- Whether a name is one the launch gives both members: any its state has but

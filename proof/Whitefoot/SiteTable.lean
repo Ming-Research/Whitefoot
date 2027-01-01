@@ -55,12 +55,7 @@ def launchFrom {I : ChapterInput} (fn : String) (m : SoloMember) (around own : T
   | .statement first _ =>
     let c := around.get
     (siteStateAt c (siteDerivationIn c) { fn, pos := first }).map (·, none)
-  | .iteration q =>
-    let c := own.get
-    let header : SPt := { fn, pos := q, tag := "header" }
-    match siteStateAt c (siteDerivationIn c) header, c.table.lookup header with
-    | some st, some (.header _ _ h) => h.counted.map fun b => (st, some (b.value, b.ver))
-    | _, _ => none
+  | .iteration q => headerLaunch own.get { fn, pos := q, tag := "header" }
 
 section Members
 
@@ -74,6 +69,7 @@ def memberAnswers (around : Thunk (SrcCode I.chapterSetting)) (m : SoloMember) :
   { code, states, launch := Thunk.mk fun _ => launchFrom f.name m around code
     owesNothing := Thunk.mk fun _ => (m.unprovedIn prm src f sp code.get derives.get states.get).isEmpty }
 
+set_option genSizeOfSpec false in
 /-- A member with those that lie inside it. -/
 inductive MemberTree (I : ChapterInput) where
   | node (facts : MemberAnswers I) (inside : Thunk (List (SoloMember × MemberTree I)))
@@ -115,7 +111,8 @@ theorem MemberTree.find_build (all : List SoloMember) : ∀ (path : List SoloMem
     split at h
     · cases h
     rename_i m' facts more found
-    have same : m' = m := eq_of_beq (List.find?_some found)
+    have picked := List.find?_some found
+    have same : m' = m := eq_of_beq picked
     have mem := List.mem_of_find?_eq_some found
     cases fuel with
     | zero =>
@@ -185,7 +182,8 @@ theorem siteTable_fn {I : ChapterInput} {prm : RowParams} {src : Source} {sp : S
     ∃ f, src.fn? n = some f ∧ x = fnTable prm src sp f := by
   unfold SiteTable.fn? at h
   obtain ⟨⟨k, y⟩, found, rfl⟩ := Option.map_eq_some_iff.mp h
-  have same : k = n := eq_of_beq (List.find?_some found)
+  have picked := List.find?_some found
+  have same : k = n := eq_of_beq picked
   obtain ⟨g, _, made⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some found)
   obtain ⟨f, named, made⟩ := Option.map_eq_some_iff.mp made
   obtain ⟨here, made⟩ := Prod.mk.inj made
@@ -309,8 +307,8 @@ theorem tabledAnswers_direct (prm : RowParams) (src : Source) : tabledAnswers pr
             cases m with
             | statement first here => rfl
             | iteration q =>
-              unfold SitePair.launch
-              dsimp only [List.head?_cons]
+              show _ = headerLaunch (I := siteInput src) (soloCode prm src f (outer ++ [.iteration q]))
+                { fn := f.name, pos := q, tag := "header" }
               rw [soloCode_last]
               rfl
           exact congrArg some (congr (congrArg (SoloKey.readsWith prm src ⟨n, outer, [m], {}⟩ f) states) launch)
