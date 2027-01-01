@@ -141,14 +141,19 @@ theorem answersAt {C : Type} [Code C P] [BEq P] [PointReading P] {c : C} {env : 
     (r : ArrivalReading σ P) (prior : List (Machine P))
     (origin : ∀ i j (q : Query T), q.isApart = false → pr i j q = true → prOfStates derives heads prog atNode i j q = true)
     (frames : ∀ s y f i j, RunningFrame c env m s y f → node f.point = some (i, j) →
-      ∃ st a u, r.aligned node atNode m s f prior = some (i, j, st, a) ∧
+      (atNode i j).isSome = true → ∃ st a u, r.aligned node atNode m s f prior = some (i, j, st, a) ∧
         CoversUnder σ st a u ∧ AnswerLaws tc prog derives heads pr m f i j st a u (val m f)) :
     StateAnswersAt c env tc pr node val m := by
   intro s y f i j run point
-  obtain ⟨st, a, u, aligned, cover, laws⟩ := frames s y f i j run point
-  have state := alignedState point aligned
   intro v keys q ordinary yes
-  exact laws.answer state cover yes (origin i j q ordinary yes) v keys
+  have positive := origin i j q ordinary yes
+  have present : (atNode i j).isSome = true := by
+    cases h : atNode i j with
+    | some => rfl
+    | none => simp [prOfStates, h] at positive
+  obtain ⟨st, a, u, aligned, cover, laws⟩ := frames s y f i j run point present
+  have state := alignedState point aligned
+  exact laws.answer state cover yes positive v keys
 
 /-- At a turn before any permission has been taken, including the launch
 itself, use just this execution's covers and the reader's static node map. -/
@@ -161,13 +166,14 @@ theorem startedAnswers {R : Reader} {src : SourceProgram} {start : EntryStart} {
     (origin : ∀ i j (q : Query T), q.isApart = false → pr i j q = true →
       prOfStates (R.derives src) heads prog atNode i j q = true)
     (frames : NoneTaken m → ∀ s y f i j, RunningFrame (R.started src start received) env m s y f →
-      node f.point = some (i, j) → ∃ st u, R.stateAt src (SPt.of f.point) = some st ∧
+      node f.point = some (i, j) → (R.stateAt src (SPt.of f.point)).isSome = true → ∃ st u, R.stateAt src (SPt.of f.point) = some st ∧
         CoversUnder (R.setting src) st (R.reading src m prior s f) u ∧
         AnswerLaws tc prog (R.derives src) heads pr m f i j st (R.reading src m prior s f) u (val m f)) :
     StateAnswersAt (R.started src start received) env tc pr node val m := by
   apply answersAt (reading R src) prior origin
-  intro s y f i j run point
-  obtain ⟨st, u, state, cover, laws⟩ := frames ordered s y f i j run point
+  intro s y f i j run point present
+  rw [same _ _ _ point] at present
+  obtain ⟨st, u, state, cover, laws⟩ := frames ordered s y f i j run point present
   exact ⟨st, _, u, alignedAt ex run point (same _ _ _ point) state, cover, laws⟩
 
 end Kernel.ArrivalValues

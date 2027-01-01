@@ -455,8 +455,8 @@ theorem CallsAt.replaceValues (h : CallsAt prog c r J R env e tc pr nodeOf val m
     CallsAt prog c { r with val := v } J R env e tc pr nodeOf v ms n runs := by
   have current := same n (Nat.le_refl _)
   have entry : EntryCallKeptAt c env prog { r with val := v } e ms n := by
-    intro used fn f b at_
-    exact h.paths.entry used fn f b ⟨at_.site, at_.fn, at_.body⟩
+    intro used fn f b j at_
+    exact h.paths.entry used fn f b (j := j) ⟨at_.site, at_.fn, at_.body⟩
   have answers : AnswersHoldAt c env { r with val := v } (ms n) := by
     have old := h.ordinary
     unfold AnswersHoldAt at old

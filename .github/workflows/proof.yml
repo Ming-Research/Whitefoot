@@ -88,7 +88,13 @@ on:
       - spec/kernel-appendix.md
       - proof/**
       - tests/conformance/**
+      - lib/std/fs/module.wfm
+      - lib/std/io/module.wfm
+      - lib/std/modules.wfg
+      - lib/std/net/module.wfm
       - lib/std/process/module.wfm
+      - lib/std/text/module.wfm
+      - lib/std/time/module.wfm
       - tests/programs/bound_context_block_end.wf
       - tests/programs/heap_run.wf
       - .github/workflows/proof.yml
@@ -107,7 +113,13 @@ on:
       - spec/kernel-appendix.md
       - proof/**
       - tests/conformance/**
+      - lib/std/fs/module.wfm
+      - lib/std/io/module.wfm
+      - lib/std/modules.wfg
+      - lib/std/net/module.wfm
       - lib/std/process/module.wfm
+      - lib/std/text/module.wfm
+      - lib/std/time/module.wfm
       - tests/programs/bound_context_block_end.wf
       - tests/programs/heap_run.wf
       - .github/workflows/proof.yml

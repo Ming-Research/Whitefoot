@@ -261,8 +261,8 @@ stages = re.findall(r'^    "(proof-[a-z]+|\$build_label) lake (?:exe|build)', Pa
 if [stage.replace('$build_label', 'proof-build') for stage in stages] != list(junit['LEAN_STAGES']):
     raise SystemExit(f"junit.py: LEAN_STAGES are not the stages of proof-check.sh: {stages}")
 PY
-for fixture in lib/std/process/module.wfm tests/programs/bound_context_block_end.wf tests/programs/heap_run.wf; do
-    scope="$work/proof-scope-${fixture##*/}"
+for fixture in lib/std/modules.wfg lib/std/time/module.wfm lib/std/process/module.wfm tests/programs/bound_context_block_end.wf tests/programs/heap_run.wf; do
+    scope="$work/proof-scope-${fixture//\//-}"
     mkdir "$scope"
     (
         cd "$scope"
@@ -1721,14 +1721,18 @@ estimated_inputs() {
     git config user.email test@example.invalid
     git config commit.gpgsign false
     commit() { git commit -q -a -m "$1"; }
-    mkdir -p proof/Fixtures lib .github
+    mkdir -p proof/Fixtures proof/Model lib .github
     echo 'toolchain' > proof/lean-toolchain
     echo 'lakefile' > proof/lakefile.lean
     for made in Reader Inner Quoting; do echo 'import Base' > "proof/Fixtures/$made.lean"; done
     echo 'import Fixtures.Reader' > proof/Fixtures/User.lean
+    echo '-- reads a text' > proof/Model/Texts.lean
+    echo 'import Model.Texts' > proof/Model/User.lean
     echo one > lib/input.wfm
+    echo one > lib/texts.wfm
     echo one > proof/Fixtures/inner.wf
-    printf '%s\n' '?lib/input.wfm Reader' 'proof/Fixtures/inner.wf Inner' 'proof/Solo.lean Quoting' > proof/fixture-inputs
+    printf '%s\n' '?lib/input.wfm Reader' 'proof/Fixtures/inner.wf Inner' 'proof/Solo.lean Quoting' \
+        'lib/texts.wfm Model/Texts' > proof/fixture-inputs
     for made in proof-check.sh proof-sources.pl change-scope.sh; do printf 'touch "%s"\n' "$work/ran" > ".github/$made"; done
     ln -s "$work/secret" proof/Linked.lean
     echo 'import Base' > "$work/secret"
@@ -1746,7 +1750,7 @@ print(hashlib.sha256(b"".join(hashlib.sha256(open(p, "rb").read()).digest() for 
         estimated
     }
     inputs_request "$built"
-    expect_answer 'inputs as they were' '.state == "complete" and .uncounted == 0 and .modules.total == 9'
+    expect_answer 'inputs as they were' '.state == "complete" and .uncounted == 0 and .modules.total == 11'
     # The same proof/ with another input: CI calls it the same sources, and the
     # newest commit with that tree is the checked one.
     echo 'another two' > lib/input.wfm
@@ -1810,7 +1814,13 @@ print(hashlib.sha256(b"".join(hashlib.sha256(open(p, "rb").read()).digest() for 
     commit alone
     inputs_request "$built"
     expect_answer 'a program changed alone' '.modules.rebuild == 1 and .uncounted == 0 and (.uncertain | index("shared_library")) == null'
-    git reset -q --hard HEAD~3
+    # A reader named by its path under proof/, outside Fixtures, and its importer.
+    built=$(git rev-parse HEAD:proof)
+    echo two > lib/texts.wfm
+    commit text
+    inputs_request "$built"
+    expect_answer 'an input of a module outside Fixtures' '.state == "complete" and .modules.rebuild == 0 and .uncounted == 2 and (.uncertain | index("fixture_inputs")) != null'
+    git reset -q --hard HEAD~4
     built=$(git rev-parse HEAD~1:proof)
     [ ! -e "$work/ran" ] || fail 'the estimate ran a script of the commit'
     [ -z "$(git status --porcelain)" ] || fail "the estimate wrote $(git status --porcelain)"
@@ -1821,7 +1831,7 @@ print(hashlib.sha256(b"".join(hashlib.sha256(open(p, "rb").read()).digest() for 
     expect_answer 'an import cycle' "(.uncertain | index(\"import_cycle\")) != null and .modules.rebuild == 3 and $no_seconds"
     # Forty modules of 100 s that import one: enough work for several machines.
     echo WHITEFOOT_PROOF_TARGETS > .github/proof-check.sh
-    git rm -q -r proof/Fixtures proof/fixture-inputs proof/Linked.lean
+    git rm -q -r proof/Fixtures proof/Model proof/fixture-inputs proof/Linked.lean
     echo '10000 Base.lean' > "$work/wide-times"
     for made in {10..49}; do
         echo 'import Base' > "proof/M$made.lean"
@@ -3409,6 +3419,16 @@ for estimate in 1768.619 3000; do
     else
         within "$limit" $((90 * 60 - 53)) || fail "formal build cutoff after preparation gave $limit s"
     fi
+done
+# A part that starts from nothing has at least 3600 s. One that starts from a
+# kept build has its budget and 300 s, and its budget is the same.
+for sample in ' 3600' 'restored 3160'; do
+    cache=${sample% *}
+    WHITEFOOT_PROOF_CACHE=$cache BUDGET_TABLE=$work/slow-part WHITEFOOT_PROOF_TARGETS='+H' \
+        WHITEFOOT_PROOF_ESTIMATE=1137.090 run_model "part-from-${cache:-nothing}"
+    limit=$(limit_of "$work/part-from-${cache:-nothing}.txt" proof-build-part)
+    [ "$limit" = "${sample##* }" ] || fail "a part from ${cache:-nothing} was allowed $limit s"
+    expect_budget "part-from-${cache:-nothing}" proof-build-part 2860
 done
 job_minutes() {
     sed -n "/^  $1:$/,/^  [a-z]/s/^    timeout-minutes: //p" "$workflow"

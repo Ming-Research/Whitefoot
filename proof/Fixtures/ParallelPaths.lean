@@ -67,15 +67,32 @@ def repeated := argProgram "Array<Array<u64, 4>, 4>" "buffer^[i][i]"
 #guard graph branch == some (0,4,[10,0,1,2],3,[[5,6],[3],[3],[],[10],[1],[2],[],[7],[7],[0]],none)
 #guard (graph afterReturn).any fun (_,_,_,_,_,failure) => failure == some (.unreachable 5)
 
--- Actual layout entry and the structural vertex demanded by ControlCellsStructural.
+-- Actual layout entry and the structural vertex before it.
 #guard [loneReturn,trip].all fun p => layout p == some (true,some ("main",0),some 0,2,1,true,true)
 #guard [middle,branch].all fun p => layout p == some (true,some ("main",0),some 0,4,3,true,true)
+
+-- Preserve the two refutations of the original direct-edge requirement.
+def DirectControl {C P T K : Type} [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
+  (∃ (fn : String) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f ∧ f.body = some b ∧
+    r.entry fn = some (Code.entry c) ∧ r.site (Code.entry c) = some (fn, b.entry)) ∧
+  (∀ (fn : String) (f : Fn T K) (b : BodyView T) (e : P),
+    prog.fn? fn = some f → f.body = some b → r.entry fn = some e → r.site e = some (fn, b.entry)) ∧
+  (∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
+    r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
+    RowEnds (fun ctl =>
+        (∀ n ∈ ctl.continuations,
+          (∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∨ r.memberEnd n = some fn) ∧
+        ∀ n ∈ ctl.memberEntries,
+          (∃ j, r.site n = some (fn, j) ∧ j ∈ reachableVertices b) ∨ r.memberEnd n = some fn)
+      (fun _ => True) (Code.rowAt c pt act)) ∧
+  ∀ (fn : String) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f → f.body = some b →
+    b.numbered = true
 
 theorem structuralMismatch {r : Parallel} {a : Realization Ty SourcePt}
     {f : Fn Ty RelClause} {v : BodyView Ty} {p : SourcePt}
     (fn : r.calls.functions.fn? "main" = some f) (body : f.body = some v)
     (entry : a.entry "main" = some p) (site : a.site p = some ("main",0)) (different : v.entry ≠ 0) :
-    ¬ ControlCellsStructural r.code r.calls.functions a := by
+    ¬ DirectControl r.code r.calls.functions a := by
   intro law
   have h := law.2.1 "main" f v p fn body entry
   rw [site] at h
@@ -179,7 +196,7 @@ fn main(items: &Array<u64, 4>) -> result: unit reads(items) {
 }
 "
 
--- ControlCellsStructural also requires direct edges between consecutive machine points.
+-- DirectControl also requires direct edges between consecutive machine points.
 #guard continuation ordinary == some (0,[1],[some 1],some ("main",1),none)
 #guard continuation middle == some (0,[6],[some 1],some ("main",1),none)
 theorem continuationMismatch {r : Parallel} {a : Realization Ty SourcePt}
@@ -188,7 +205,7 @@ theorem continuationMismatch {r : Parallel} {a : Realization Ty SourcePt}
     (source : a.site p = some ("main",0)) (dest : a.site q = some ("main",1))
     (notEnd : a.memberEnd q = none) (different : 1 ∉ v.succ 0)
     (row : execRow reach (Code.rowAt r.code p act) store [] = .ok store' events ctl)
-    (cont : q ∈ ctl.continuations) : ¬ ControlCellsStructural r.code r.calls.functions a := by
+    (cont : q ∈ ctl.continuations) : ¬ DirectControl r.code r.calls.functions a := by
   intro law
   have atRow := law.2.2.1 p act "main" 0 f v source fn body
   rcases (atRow.exec row).1 q cont with ⟨j,h,mem⟩ | ended
@@ -222,12 +239,37 @@ end ParallelPaths
 
 namespace ParallelPaths
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ParallelLaws
--- The inverted bodiesAgree guard alone cannot detect an opened root that the body lacks.
+-- The path check must still reject an opened root that the body lacks.
 def strayRoot (r : Parallel) : Parallel :=
   let bad := r.calls.readings.map fun (fn,b) =>
     (fn,{ b with states := b.states.map fun st => { st with opened := [("stray",Ty.u64)] } })
   {r with calls := {r.calls with readings := bad}}
 #guard [loneReturn,pair].all fun p => (readParallel given p).toOption.any fun r =>
   let bad := strayRoot r
-  withPath r && expectedViews (testViews bad) && entriesRelated bad && !withPath bad
+  withPath r && testViews bad == (List.replicate 15 true).set 2 false && entriesRelated bad && !withPath bad
+end ParallelPaths
+
+namespace ParallelPaths
+open Kernel
+
+private def graph (edges : Nat → List Nat) : BodyView Ty where
+  nodes := [.other, .other]
+  statements := [0,1]
+  entry := 2
+  vertices := 4
+  normalExit := 0
+  returnSink := 1
+  succ := edges
+  contributes _ := []
+
+private def first (edges : Nat → List Nat) :=
+  let b := graph edges
+  firstExecution b b.vertices b.entry
+
+#guard first (fun | 2 => [3] | 3 => [0] | _ => [1]) == some 0
+#guard first (fun | 2 => [0,1] | _ => [0]) == none
+#guard first (fun | 2 => [4] | _ => [0]) == none
+#guard first (fun | 2 => [3] | _ => [2]) == none
+#guard first (fun | 2 => [1] | _ => [0]) != some 0
+
 end ParallelPaths
