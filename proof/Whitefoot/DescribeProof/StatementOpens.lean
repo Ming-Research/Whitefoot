@@ -181,7 +181,8 @@ theorem listEdges_closed (rd : ActReads σ) (fuel : Nat) (es : List Tree) (i : N
       · exact edges_nil
   split
   · exact edges_nil
-  · split
+  · dsimp only [listedItem, ListedItem.resume]
+    split
     · exact hValue _ _ _ closed_nil
     · split
       · exact hValue _ _ _ (closed_map fun _ => rfl)
@@ -375,7 +376,7 @@ theorem opens_atomless {R : Reader} {src : SourceProgram} (reads : R.Reads src) 
     simp only [symEdgesOf, at_, stage] at he
     exact listEdges_closed _ _ _ _ _ e he
   | none =>
-    simp only [symEdgesOf, at_, stage, whole] at he
+    simp only [symEdgesOf, at_, stage, statementMove_none whole] at he
     exact stmtEdges_atomless _ _ zero kind e he
 
 end SiteEdges

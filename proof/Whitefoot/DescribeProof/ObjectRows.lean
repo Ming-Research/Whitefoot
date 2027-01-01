@@ -412,7 +412,7 @@ the expression whose value it makes. -/
 theorem listRow_whole (whole : partMove? pi.scope (.node "return_stmt" [e]) = none) :
     Single prm src (· = e) act pi.scope pi.fuel (listRow (fun q _ => q) prm src pt act pi es i second) := by
   unfold listRow
-  simp only [there, whole]
+  simp only [there, listedItem, whole]
   split
   · exact .quiet (callRow_ends_at fun _ _ _ _ _ _ => True.intro)
   · split
@@ -425,10 +425,10 @@ theorem listRow_whole (whole : partMove? pi.scope (.node "return_stmt" [e]) = no
 
 /-- So does the second row of a stage whose expression moves a part. -/
 theorem listRow_second {m : PartMove} (moved : partMove? pi.scope (.node "return_stmt" [e]) = some m) :
-    Single prm src (· = (rowExprs m.stmt).headD e) act (m.names pt.pos ++ pi.scope) pi.fuel
+    Single prm src (· = (rowExprs m.stmt).headD e) act ((listedItem pi.scope i e).names pt.pos m ++ pi.scope) pi.fuel
       (listRow (fun q _ => q) prm src pt act pi es i true) := by
   unfold listRow
-  simp only [there, moved, ↓reduceIte]
+  simp only [there, listedItem, moved, ListedItem.evaluated, ↓reduceIte]
   split
   · exact .quiet (callRow_ends_at fun _ _ _ _ _ _ => True.intro)
   · split
@@ -443,7 +443,7 @@ theorem listRow_second {m : PartMove} (moved : partMove? pi.scope (.node "return
 theorem listRow_first {m : PartMove} (moved : partMove? pi.scope (.node "return_stmt" [e]) = some m) :
     RowFinishes Uncreated (listRow (fun q _ => q) prm src pt act pi es i false) := by
   unfold listRow
-  simp only [there, moved, Bool.false_eq_true, ↓reduceIte]
+  simp only [there, listedItem, moved, Bool.false_eq_true, ↓reduceIte]
   exact holdRow_uncreated
 
 end Listed
@@ -653,7 +653,7 @@ theorem listEdges_whole (whole : partMove? rd.names (.node "return_stmt" [e]) = 
     (object : objectOf prm src e = some (op, [a])) :
     ∀ ed ∈ listEdges prm sp src f pt rd fuel es i second, Made rd fuel a ed := by
   unfold listEdges
-  simp only [there, whole, (makes_of object).undeclared, object]
+  simp only [there, listedItem, whole, (makes_of object).undeclared, object]
   split
   · next value _ => exact made_edge value
   · intro _ h
@@ -663,9 +663,9 @@ theorem listEdges_whole (whole : partMove? rd.names (.node "return_stmt" [e]) = 
 theorem listEdges_second {m : PartMove} (moved : partMove? rd.names (.node "return_stmt" [e]) = some m)
     (object : objectOf prm src ((rowExprs m.stmt).headD e) = some (op, [a])) :
     ∀ ed ∈ listEdges prm sp src f pt rd fuel es i true,
-      Made { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } fuel a ed := by
+      Made { rd with names := (listedItem rd.names i e).names pt.pos m ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } fuel a ed := by
   unfold listEdges
-  simp only [there, moved, (makes_of object).undeclared, object, ↓reduceIte]
+  simp only [there, listedItem, moved, ListedItem.evaluated, (makes_of object).undeclared, object, ↓reduceIte]
   split
   · next value _ => exact made_edge value
   · intro _ h

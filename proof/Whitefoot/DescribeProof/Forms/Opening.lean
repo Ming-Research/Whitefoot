@@ -495,7 +495,8 @@ theorem listEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       · exact shut_nil
   split
   · exact shut_nil
-  · split
+  · dsimp only [listedItem, ListedItem.resume]
+    split
     · exact hValue _ _ _ closed_nil
     · split
       · exact hValue _ _ _ (closed_map fun _ => rfl)
@@ -519,6 +520,7 @@ theorem symEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
       · exact stmtEdges_shut _ _ _ _ _ _ fun kind => away (prod.trans (congrArg some kind))
       · rename_i m moved
         have plain : m.stmt.prod ≠ "atomic_stmt" := fun kind => by
+          have moved := statementMove_some moved
           rw [whole_atomic ((partMove_prod moved).symm.trans kind)] at moved
           cases moved
         split

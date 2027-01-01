@@ -272,6 +272,7 @@ theorem stage_held (hs : stmtAt f.body pos = some s0)
   rw [hs]
   dsimp only
   rw [stage]
+  rfl
 
 theorem stage_leaving (hs : stmtAt f.body pos = some s0)
     (stage : listStage? prm src f.name s0.stmt phase = some (es, i, second)) :
@@ -353,6 +354,7 @@ theorem listEdges_row (reads : StateReading src prm sp bound) (laws : StateLaws 
     cases hx
   · next e he =>
     rw [he, Option.bind_some] at held
+    dsimp only [listedItem, ListedItem.resume]
     split
     · next none_ =>
       have none_ : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) = none := none_

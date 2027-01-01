@@ -248,7 +248,8 @@ theorem listEdges_startless (prm : RowParams) (sp : SourceStateParams σ) (src :
       · exact startless_nil
   split
   · exact startless_nil
-  · split
+  · dsimp only [listedItem, ListedItem.resume]
+    split
     · exact hValue _ _ _
     · split
       · exact hValue _ _ _
@@ -357,7 +358,7 @@ theorem start_edge {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
       cases start
     | none =>
       simp only [stage] at he
-      cases moves : partMove? (scopeAt f pt.pos) s0.stmt with
+      cases moves : statementMove? prm src f.name (scopeAt f pt.pos) s0.stmt with
       | none =>
         simp only [moves] at he
         obtain ⟨alone, row⟩ := stmtEdges_starts prm sp src s0.stmt _ _ e he before info start
@@ -367,7 +368,7 @@ theorem start_edge {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
         exact alone
       | some m =>
         simp only [moves] at he
-        have same : m.stmt.prod = s0.stmt.prod := partMove_prod moves
+        have same : m.stmt.prod = s0.stmt.prod := partMove_prod (statementMove_some moves)
         by_cases zero : pt.phase = 0
         · rw [zero] at he
           simp only [beq_self_eq_true, ↓reduceIte] at he
@@ -400,11 +401,11 @@ theorem start_edge {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
             rfl
           · rw [shape]
             exact row.call
-          · exact blockless (moved_form moves row.form.1) (same ▸ row.form.2)
+          · exact blockless (moved_form (statementMove_some moves) row.form.1) (same ▸ row.form.2)
           · intro e' he'
             have list0 : listStage? prm src f.name s0.stmt 0 = none := by
               have kind : s0.stmt.prod = "let_stmt" ∨ s0.stmt.prod = "expr_stmt" := same ▸ row.form.2
-              unfold listStage?
+              rw [listStage_eq]
               rcases kind with kind | kind <;> simp [kind]
             unfold symEdgesOf at he'
             simp only [at', list0, moves, beq_self_eq_true, ↓reduceIte] at he'

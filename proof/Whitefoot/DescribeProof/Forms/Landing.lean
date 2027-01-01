@@ -273,7 +273,7 @@ theorem no_exits (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (stands 
   have here := atPos.trans (beq_iff_eq.1 samePos)
   have listed : listStage? (R.params src) (R.source src) fn.name s0.stmt e.src.phase = none := by
     simp [listStage_eq, ret]
-  simp only [symEdgesOf, here, stands, listed, moved] at he
+  simp only [symEdgesOf, here, stands, listed, statementMove_none moved] at he
   rw [stmtEdges_continue _ _ _ _ _ ret passed e he] at ends
   cases ends
 
