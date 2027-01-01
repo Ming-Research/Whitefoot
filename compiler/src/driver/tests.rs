@@ -789,6 +789,40 @@ fn process_signature_follows_the_graph_and_the_unnamed_selection() {
                 assert_eq!(failure.rule_id(), Some("PROG-3"));
             }
         }
+        // Keep the selected function fixed across the graph edit. A cached
+        // composition must notice that another declaration in this very
+        // module became a named entry, even though its records are identical.
+        for entry in [
+            super::ModuleEntry::Named("app"),
+            super::ModuleEntry::Function {
+                module: "pkg",
+                function: "run",
+            },
+        ] {
+            let direct = super::check_module_entry(&graph, &inputs, entry, limits);
+            let verdict = |cache| {
+                super::entry_verdict(&graph, &inputs, entry, limits, cache, &[])
+                    .expect("a composition verdict")
+            };
+            let fresh = verdict(None);
+            let cached = verdict(Some(&cache));
+            let warm = verdict(Some(&cache));
+            assert_eq!(fresh.outcome(), cached.outcome());
+            assert_eq!(fresh.outcome(), warm.outcome());
+            assert!(warm.reused());
+            if extra.is_empty() {
+                direct.expect("the only named entry fits");
+                assert!(matches!(
+                    fresh.outcome(),
+                    super::CheckOutcome::Accepted { .. }
+                ));
+            } else {
+                let failure = direct.expect_err("the sibling entry returns unit");
+                assert_eq!(failure.rule_id(), Some("PROG-3"));
+                assert!(matches!(fresh.outcome(),
+                    super::CheckOutcome::Rejected { rule, .. } if rule.as_deref() == Some("PROG-3")));
+            }
+        }
         if extra.is_empty() {
             let entry = super::ModuleEntry::Function {
                 module: "pkg",
