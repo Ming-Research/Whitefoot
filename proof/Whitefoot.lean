@@ -427,6 +427,10 @@ public import Whitefoot.ThirdCaseStateProof.Sites
 public import Whitefoot.ThirdCaseStateProof.Coverage
 public import Whitefoot.ThirdCaseStateProof.Complete
 public import Whitefoot.ThirdCaseStateProof.Local
+public import Whitefoot.ThirdCaseStateProof.Headers
+public import Whitefoot.ThirdCaseStateProof.Calls
+public import Whitefoot.ThirdCaseStateProof.Bounds
+public import Whitefoot.ThirdCaseStateProof.States
 public import Whitefoot.ThirdCaseStateProof
 public import Whitefoot.Prelude.LinkedPoints
 public import Whitefoot.Prelude.LinkedSites

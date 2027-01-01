@@ -22,7 +22,7 @@ so the finite check covers even a point not known in advance. -/
 theorem headers_of_checks (c : SrcCode setting) (hs : headerChecks c 1 = [true]) :
     HeadersAccepted setting c derives := by
   intro q e acts h st into state
-  have mem := DescribeProof.into_mem into (by intros; contradiction)
+  have mem := DescribeProof.into_mem into (by intro _ _ eq; cases eq)
   unfold headerChecks at hs
   have good := listed hs mem
   simp only [Option.getD_some, state, Option.any_some, Bool.and_eq_true,
