@@ -386,6 +386,11 @@ def Store.storedKeys (s : Store) (p : Place) : List Nat :=
 def withoutRepeats (l : List Nat) : List Nat :=
   l.foldr (fun n rest => if rest.contains n then rest else n :: rest) []
 
+/- [WAIT-2] restricts the destination elements and the copies contributing
+to each one. For a family we select the union of stored keys. At a selected
+key reduceCell also folds the identities of the absent entries. The model's
+[PAR-1] permission accounts for nested targets at launch, so it can decline
+an outer overlap that the write's branch condition permits (#2212). -/
 /-- The parts of cell number `i` a join combines: a cell that is one place,
 always; of a family, the cells some member's copy stores an entry for. No other
 cell of a family is read or written. -/

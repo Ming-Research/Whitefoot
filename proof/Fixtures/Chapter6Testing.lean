@@ -2824,6 +2824,53 @@ private def sharedFileScope (entries : Bool) : NameScope :=
     ((expandArgsAt 8 sc none default [tyN "A"]).run' []).1.isSome
 #guard (expandArgs (sharedFileScope true) none default [tyN "A"]).1.isSome
 
+-- FN-3 needs eight binding visits here. A completed expansion can
+-- serve another occurrence with one visit, but zero permits no lookup.
+#guard
+  let sc := sharedFileScope true
+  let read := fun depth => expandArgsAt depth sc none default [tyN "A"]
+  match (read 7).run' [], (read 8).run [] with
+  | (none, []), ((some [.entry f _ _], []), memo) =>
+    match (read 0).run' memo, (read 1).run memo with
+    | (none, []), ((some [.entry g _ _], []), after) =>
+      f == g && after.length == memo.length
+    | _, _ => false
+  | _, _ => false
+
+-- FN-3 nesting consumes a level per raw function on a path. A sibling
+-- starts at the original level, and a failed child loses the whole list.
+#guard
+  let sc := NameScope.of fixtureParams l3Fixture repeatedBindingScope.p rootMod rootMain outer2Def
+  let nested := fun name => XArg.raw (here "outer2") [[.fnArg (here name) 0]]
+  let read := fun fuel name => (resolveFnsAt 0 sc none default fuel
+    [.formal 3, nested "plain", nested name]).run' []
+  match read 1 "plain", read 2 "plain", read 2 "missing" with
+  | none, some [.formal 3, .entry f [.entry g [] none] none, .entry h [.entry i [] none] none], none =>
+    f == fnOf "outer2" && h == f && g == fnOf "plain" && i == g
+  | _, _, _ => false
+
+-- FN-2 and FN-3 preserve argument positions within each kind. The
+-- child reappears as a sibling before another member of the same group.
+#guard
+  let key : EntryId := (fnOf "B", 0)
+  let other : EntryId := (fnOf "B", 1)
+  let child := XArg.entry (fnOf "g") [.formal 2] (some key)
+  let parent := XArg.entry (fnOf "f") [.c (.param 1), child, .ty (.param 0), .formal 4] none
+  let last := XArg.entry (fnOf "h") [] (some other)
+  let g := FnArg.ref (fnOf "g") [] [.formal 2]
+  let f := FnArg.ref (fnOf "f") [[.param 0], [.param 4]] [g, .formal 4]
+  let h := FnArg.ref (fnOf "h") [] []
+  let (args, memo) := (Kernel.fnArgsOf 3 [parent, child, .formal 1, last]).run []
+  args == [f, g, .formal 1, h] && memo == [(other, h), (key, g)]
+
+-- Compare the host identity with Lean's String.splitOn, including
+-- non-source strings in the domain of DeclId.toRef.
+#guard
+  ["", "std", "::", "std::process::ExitStatus", "::a::", "std::a::::b",
+   "std:::x:y::z", "std::λ:::::\u540d"].all fun path =>
+    let parts := (path.splitOn "::").drop 1
+    (DeclId.host path).toRef ["lib"] == .decl ⟨["lib"], parts.dropLast⟩ (parts.getLast?.getD "")
+
 -- Named consts follow the same shared file. In the bundle a leads to b,
 -- c and the bundle's own x, which reads the standard module's a through
 -- an alias. There the chain ends at the file's x. Five stored declarations

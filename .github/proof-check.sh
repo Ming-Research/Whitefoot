@@ -81,6 +81,11 @@
 # A build with nothing restored and no estimate may take as long as a whole
 # model takes, so its stage is given at least 2400 s whatever the workflow's
 # limit (research/investigations/test-economy/ci-check-reporting.md).
+# A part of a divided build from nothing is given at least 3600 s: on
+# 2026-12-31 such parts took up to 2186 s on an estimate of 1043 s, past the
+# limit their budget gives on two classes of machine
+# (research/investigations/test-economy/lean-stage-budgets.md, "Parts of a
+# build from nothing"). The budget, which reports a slow part, stays as it is.
 # WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT raises the minimum for any build
 # without an estimate, including restores. The job deadline still applies.
 #
@@ -108,6 +113,10 @@
 #                                           narrow or wide
 #   restore without a source record or      proof-build-unestimated, its own row;
 #   without an estimate                     class wide
+#   the files WHITEFOOT_PROOF_FILES names   class files-narrow where the estimate
+#                                           is at most 125 s, files otherwise;
+#                                           a narrow one is kept only where it
+#                                           was stopped at its limit
 #
 # A workflow sets WHITEFOOT_PROOF_CACHE to `restored` after restoring the Lake
 # build directory it keeps between runs. A restored directory may also hold the
@@ -263,6 +272,8 @@ if [ -n "$files" ]; then
     if [ "$build_estimate" = - ]; then
         build_label=proof-build-unestimated
         build_estimate=
+    elif awk -v s="$build_estimate" 'BEGIN { exit !(s <= 125) }'; then
+        build_class=files-narrow
     fi
     echo "proof-check: named modules $targets, estimated seconds: ${build_estimate:-unknown}"
 elif [ -n "$part_targets" ]; then
@@ -272,6 +283,8 @@ elif [ -n "$part_targets" ]; then
     [ -n "$build_estimate" ] || { echo "proof-check: WHITEFOOT_PROOF_TARGETS needs WHITEFOOT_PROOF_ESTIMATE" >&2; exit 1; }
     echo "proof-check: one machine's part of a divided build; it runs as $build_label"
     echo "proof-check: estimated rebuild $build_estimate s of $build_estimate s for this part"
+    # A part of a build from nothing takes about twice its estimate.
+    [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ] || build_floor=3600
 elif [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     classified=$(perl "$sources" classify "$logs/plan") || { echo "proof-check: classifying the modules to rebuild failed" >&2; exit 1; }
     if [ "$classified" = unknown ]; then

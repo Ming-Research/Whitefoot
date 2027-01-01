@@ -271,6 +271,34 @@ example (machine : Store) (wrote : (pair.emptied [token]).put count (some (.owne
     decide
   · exact (BodyReturns.keptRootB_iff (r := count.root)).mp (by decide)
 
+/-- A change beside the one place a call selected is no edit of that call, and
+neither is a change to the shape of the value that holds the place [EFF-2]. -/
+private def reshaped : Store :=
+  { pair with roots := [(BodyReturns.other "p", .owned (.agg false 1 (Parts.ofList [some (u 8), some (u 2)])))] }
+
+private def tagOf : Option Held → Option Nat
+  | some (.owned (.agg _ tag _)) => some tag
+  | _ => none
+
+private theorem head_tag {a b : Option Held} (same : RowKept.SameHead a b) : tagOf a = tagOf b := by
+  cases same <;> rfl
+
+example : CallProof.KeptOutside (fun _ => True) (· = token) pair (pair.emptied [token]) := by
+  intro r _
+  exact FrameStep.Edits.of_put (p := token) (w := none) rfl ⟨token, rfl, ov_covers_refl _⟩ r
+
+example : ¬ CallProof.KeptOutside (fun _ => True) (· = count) pair (pair.emptied [token]) := by
+  intro kept
+  exact absurd (kept.apart (q := token) trivial (by rintro d rfl; decide)) (by decide)
+
+example : ¬ CallProof.KeptOutside (fun _ => True) (· = count) pair reshaped := by
+  intro kept
+  have same := kept.head (q := ⟨count.root, []⟩) trivial (by rintro d rfl; decide)
+  exact absurd (head_tag same) (by decide)
+
+#guard ancestorsKept [("p", count)] pair (pair.emptied [token]) ("p", count)
+#guard !ancestorsKept [("p", count)] pair reshaped ("p", count)
+
 /-- An empty range has no target to check. Its base and the key set
 that selected it are still needed, even at the place itself. -/
 private def emptyRange : Held := .range count.run [] [token]

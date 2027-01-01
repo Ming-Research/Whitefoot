@@ -10,8 +10,11 @@ their owners independently of the row and of the values read. -/
 
 namespace Kernel
 
+/-- Whether a returning member leaves its receiver's binding as it is. The
+value it holds under the name is no reference, or names a place of the
+member's own activation, which ends here with the place. -/
 def HandBack.departing (own : ActId) (v : Held) : Bool :=
-  v.places.any fun p => match p.root with
+  v.targets.isNone || v.places.any fun p => match p.root with
     | .binding a _ => a == own
     | _ => false
 
@@ -92,6 +95,12 @@ theorem stepsOfRun (plain : r.redirect = [])
           exact ⟨ret, .put d get (Bool.eq_false_iff.mpr keep) valid steps⟩
         · cases run
     · cases run
+
+/-- What a member writes back is a reference. -/
+theorem departing_targets {v : Held} (stays : departing own v = false) : v.targets.isSome = true := by
+  cases h : v.targets with
+  | none => simp [departing, h] at stays
+  | some => rfl
 
 theorem refBind {v : Held} {ts : List Place} (targets : v.targets = some ts) (dest : ActId) (n : String) :
     RowEvent.ofWrite (write dest n) (Place.binding dest n) v =

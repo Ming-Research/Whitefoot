@@ -104,7 +104,7 @@ def one (keyed : Bool) (get : String → List HeaderLoc) (t : RefTarget) : List 
   let below := fun l => runLoc l t.capture.steps t.capture.mode?
   match t.capture, t.capture.parent? with
   | .saved l, _ => [l]
-  | .element p path, _ => ((get p).filter (·.root == t.root)).map fun l => childLoc l path t.entriesLength
+  | .element p path, _ => ((get p).filter (·.root == t.root)).map fun l => childLoc l path t.entriesLength t.numbered
   | _, some p => ((get p).filter (·.root == t.root)).map below
   | _, none => [below (rootLoc keyed t)]
 
@@ -160,7 +160,7 @@ def step (S : State σ) (keep : RefTarget → Bool) (n : Nat) (x : String) : Lis
     | .saved l, _ => (ls ++ [l], seen)
     | .element p path, _ =>
       let (ps, next) := S.locationsIn keep (fun _ l => some l) n p seen
-      (ls ++ (ps.filter (·.root == t.root)).map (fun l => childLoc l path t.entriesLength), next)
+      (ls ++ (ps.filter (·.root == t.root)).map (fun l => childLoc l path t.entriesLength t.numbered), next)
     | _, some p =>
       let (ps, next) := S.locationsIn keep (fun _ l => some l) n p seen
       (ls ++ (ps.filter (·.root == t.root)).map below, next)
@@ -299,7 +299,7 @@ below a known prefix if a previous header hid the rest. -/
 theorem locations_child (wf : S.WellFormed = true) (hx : S.has x = true) {t : RefTarget}
     (ht : t ∈ S.targetsOf S.nodes.length x) {way : SPath} (cap : t.capture = .element y way)
     {d : HeaderLoc} (mem : d ∈ S.locationsOf t y) (root : d.root = t.root) :
-    childLoc d way t.entriesLength ∈ S.locationsOf t x := by
+    childLoc d way t.entriesLength t.numbered ∈ S.locationsOf t x := by
   refine target_mem wf hx ht ?_
   simp only [one, cap]
   exact List.mem_map.2 ⟨d, List.mem_filter.2 ⟨mem, beq_iff_eq.2 root⟩, rfl⟩

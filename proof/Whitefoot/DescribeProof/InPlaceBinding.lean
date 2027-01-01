@@ -212,7 +212,7 @@ theorem continuing_cases {w : Witness R} {permits : HostPermits} {env : Env}
          (stmt.prod = "let_stmt" → formOf stmt = none)) := by
   obtain ⟨q, before, info, after, into⟩ := passes
   have pass : PassesCall (R.symbolic src) (SPt.of g.point) := ⟨q, before, info, after, into⟩
-  rcases CallPoints.call_at h.reads here.caller into with five | listed | opening
+  rcases CallPoints.call_at h.reads here.caller into with five | listed | transfer | opening
   · have no := (row_in_place (h.lands free so.execution) covered so ready arrives row noJoin pass).1
     rw [SPt.of_plain here.caller] at no
     exact (no five).elim
@@ -222,6 +222,13 @@ theorem continuing_cases {w : Witness R} {permits : HostPermits} {env : Env}
     cases here.stands.symm.trans at_
     exact .inl (stage_returns h covered formed free known parts expressions so reads ready arrives row
       noCall noJoin noHost here pass others stage)
+  · -- The expression of a transfer is no operation, which this row ran.
+    obtain ⟨other, _, _, _, _, _, _, call⟩ := transfer
+    have eq := Option.some.inj (call.found.symm.trans here.fn_)
+    subst other
+    obtain ⟨_, _, _, _, _, _, _, _, _, read, first, decl, _⟩ :=
+      continuing_operation h covered free expressions so ready arrives row noCall noJoin noHost here pass
+    exact (call.no_operation read first decl).elim
   obtain ⟨other, stmt, rd, fuel, written, point, x, _, called, _⟩ := opening
   have eq := Option.some.inj (point.found.symm.trans here.fn_)
   subst other

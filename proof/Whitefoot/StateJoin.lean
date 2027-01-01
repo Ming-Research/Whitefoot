@@ -1334,9 +1334,11 @@ def HeaderInfo.indices (h : HeaderInfo) : List String :=
   (h.summaries.flatMap fun (r, ls) => ls.flatMap fun l =>
     (h.indexPath r l.root l.path).subscripts).eraseDups
 
-/-- A holder has one location for a root, so the root names its choice. -/
-def HeaderInfo.choiceName (h : HeaderInfo) (r root : String) : String :=
-  h.name ++ " choice " ++ readComponent r ++ "@" ++ readComponent root
+/-- A holder has one location for a root, and beside a cover the number of the
+entries the root's parameter refers to (`HeaderLoc.numbered`), so the two name
+its choice. -/
+def HeaderInfo.choiceName (h : HeaderInfo) (r root : String) (number : Bool := false) : String :=
+  h.name ++ (if number then " number " else " choice ") ++ readComponent r ++ "@" ++ readComponent root
 
 /-- The target a location gives the holder `r`, chosen by an input of its
 own, whose content is the reference the iteration has. Only a plain shape
@@ -1349,7 +1351,7 @@ def HeaderInfo.target {σ : StateSetting} (h : HeaderInfo) (bases : State σ) (r
     path := h.indexPath r l.root l.path
     capture := if l.plain then .plain else .saved l
     projection := bases.projectionOf l.root
-    choice := some (h.choiceName r l.root)
+    choice := some (h.choiceName r l.root l.numbered)
     entriesLength := l.entriesLength
     lengths := l.lengths }
 
@@ -1357,9 +1359,9 @@ def HeaderInfo.targets {σ : StateSetting} (h : HeaderInfo) (bases : State σ)
     (r : String) (ls : List HeaderLoc) : List RefTarget :=
   ls.map (h.target bases r)
 
-/-- The names of a holder's choices, one for each root. -/
+/-- The names of a holder's choices, one for each location. -/
 def HeaderInfo.choiceNames (h : HeaderInfo) (r : String) (ls : List HeaderLoc) : List String :=
-  ls.map fun l => h.choiceName r l.root
+  ls.map fun l => h.choiceName r l.root l.numbered
 
 /-- What a loop's invariants state, in written order. -/
 def HeaderInfo.stated (h : HeaderInfo) : List Stated :=
@@ -1398,7 +1400,7 @@ with the binder at `b + 1`. -/
 def nextBatchState {σ : StateSetting} (input : State σ) (h : HeaderInfo) : State σ :=
   input.withBinder h (h.counted.map (·.next))
 
--- spec STATE-5 3d121cdac1098a25
+-- spec STATE-5 220f88e98b3655f9
 -- spec STATE-5 42c5538b0272151b
 -- spec STATE-5 7249828fa74b2fcc
 -- spec STATE-5 37e67becdcb3b070

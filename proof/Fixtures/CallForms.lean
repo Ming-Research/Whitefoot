@@ -473,7 +473,7 @@ private def oneNew : List Pick := [("shared_new", [u8], [])]
 
 /-- A transfer after a whole-statement start, with a plain argument or with
 one that moves a part. The contexts are joined first. -/
-private def afterStart (part : Bool) : String := textOf (ticket ++
+def afterStart (part : Bool) : String := textOf (ticket ++
   ["struct Halves {", "  kept: Ticket;", "  seen: u8;", "}", "",
    "fn tick(x: u8) -> r: unit pure waits {", "  return unit;", "}", "",
    "fn go(n: u64, t: Ticket) -> r: u8 pure waits {", "  if n == 0_u64 {", "    let Ticket(value: v) = move t;",

@@ -922,4 +922,50 @@ theorem All.alone [Code C P] {c : C} {env : Env} {y : StrandId} {inside : Machin
       (fun w p => counted w (.step _ _ _ here first p)) (h.step inv (counted a (.refl _)) first')
 
 end HeldLive
+
+/-! ## The strands that exist along an execution -/
+
+namespace HandleOrder
+
+/-- A step keeps each strand a member or a context. -/
+theorem member_step {C P : Type} [Code C P] {c : C} {env : Env} {u n : Machine P} {src : StepSource}
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some n) :
+    ∀ t y, u.strand? t = some y → ∃ z, n.strand? t = some z ∧ z.member = y.member := by
+  have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step
+  intro t y look
+  rcases HeldLive.stepRecords step with ⟨x, X, here, _, next, follows, _⟩ | same
+  · by_cases eq : t = src.concerns
+    · subst eq
+      cases Option.some.inj (look.symm.trans here)
+      exact ⟨X, next, follows.same.member⟩
+    · refine ⟨y, Classical.byContradiction fun changed => ?_, rfl⟩
+      have none := (rel.strands t eq fun same => changed (same.trans look)).1
+      rw [look] at none
+      cases none
+  · refine ⟨y, ?_, rfl⟩
+    unfold Machine.strand? at look ⊢
+    rw [same]
+    exact look
+
+/-- Each strand stays a member or a context along an execution. -/
+theorem member_kept {C P : Type} [Code C P] {c : C} {env : Env} {u n : Machine P}
+    (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u n) :
+    ∀ t y, u.strand? t = some y → ∃ z, n.strand? t = some z ∧ z.member = y.member := by
+  induction path with
+  | refl => exact fun _ y look => ⟨y, look, rfl⟩
+  | step a b d src first _ ih =>
+    intro t y look
+    obtain ⟨z, hz, one⟩ := member_step reach first t y look
+    obtain ⟨w, hw, two⟩ := ih (reach.tail first) t z hz
+    exact ⟨w, hw, two.trans one⟩
+
+/-- A context stays one. -/
+theorem context_kept {C P : Type} [Code C P] {c : C} {env : Env} {u n : Machine P}
+    (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u n) {x : StrandId}
+    (h : IsContext u x) : IsContext n x := by
+  obtain ⟨y, look, plain⟩ := h
+  obtain ⟨z, there, same⟩ := member_kept reach path x y look
+  exact ⟨z, there, same.trans plain⟩
+
+end HandleOrder
 end Kernel

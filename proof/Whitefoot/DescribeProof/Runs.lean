@@ -32,11 +32,8 @@ theorem return_run {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] {c 
     {a1 a2 : ArrivalAt σ} {args : SValuation → Prop} {good : P → ArrivalAt σ → (SValuation → Prop) → Prop}
     (run : SymRun σ c derives good p a before)
     (back : SymReturn c derives p a before a1 args a2 q b after) :
-    SymRun σ c derives good q b after := by
-  cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ acts returned entry posts invs rest =>
-    exact .continuation q p pre post info st a a1 a2 b before args after params result into at_ run acts returned
-      entry posts invs rest
+    SymRun σ c derives good q b after :=
+  .continuation q p a a1 a2 b before args after run back
 
 theorem traced_run {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {p : SPt}
     {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (h : R.Traced src s act ms p a inputs) :

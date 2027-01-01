@@ -206,7 +206,7 @@ theorem returned (before : Here R src G p a prior)
   obtain ⟨_, _, formedIn⟩ := FormsProof.formed_into formed state
   subst eq
   cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken _ _ _ _ rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into at_ taken _ _ _ _ rest =>
     rw [into] at made formedIn I
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn

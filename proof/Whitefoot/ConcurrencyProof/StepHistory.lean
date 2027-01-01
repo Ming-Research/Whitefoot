@@ -16,7 +16,8 @@ Two facts of the history of a strand's record.
   releases a record owes, and `StepWalk` carries it over the step.
 * `beganAt`: a strand that waits at an atomic statement began it with a row
   that ran the statement's control, and has read at most the guard's words
-  (`modeAfter` gives the case of one step).
+  (`modeAfter` gives the case of one step). It reaches the state of no object
+  (`waitsUnheld`).
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
@@ -337,8 +338,8 @@ none or starts reading again. -/
 theorem modeAfter {x X : Strand P} {o : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P}
     (step : stepBy c env m s = some n) (hs : m.strand? s = some x) (hX : n.strand? s = some X)
     (mode : X.mode = .atomic o h seen next) :
-    X.frames = x.frames ∧
-      ((seen = [] ∧ ∃ f callers store evs, StepUses.Ran c m x f callers store evs (.atomicBegin o h next)) ∨
+    X.frames = x.frames ∧ X.reach = x.reach ∧
+      ((seen = [] ∧ x.reach.holding = [] ∧ ∃ f callers store evs, StepUses.Ran c m x f callers store evs (.atomicBegin o h next)) ∨
         ∃ old, x.mode = .atomic o h old next ∧
           (seen = [] ∨ (old.length < h.words.length ∧ seen.length = old.length + 1) ∨ seen = old)) := by
   obtain ⟨v, es, raw⟩ := stepBy_next step
@@ -359,9 +360,9 @@ theorem modeAfter {x X : Strand P} {o : ObjId} {h : Atomic} {seen : List (Held �
     rw [stepStrand_pending hend look active room hp] at raw
     rcases ReplaySteps.pending_strands raw with ⟨_, _, _, eq⟩ | ⟨_, _, eq⟩
     · obtain rfl := pick eq hid
-      exact ⟨rfl, .inr ⟨seen, mode, .inr (.inr rfl)⟩⟩
+      exact ⟨rfl, rfl, .inr ⟨seen, mode, .inr (.inr rfl)⟩⟩
     · obtain rfl := pick eq hid
-      exact ⟨rfl, .inr ⟨seen, mode, .inr (.inr rfl)⟩⟩
+      exact ⟨rfl, rfl, .inr ⟨seen, mode, .inr (.inr rfl)⟩⟩
   | nil =>
     cases hm : x.mode with
     | joining ids cells next' =>
@@ -383,7 +384,7 @@ theorem modeAfter {x X : Strand P} {o : ObjId} {h : Atomic} {seen : List (Held �
         · cases raw
           obtain rfl := ChildEvents.strand?_setStrand (by exact hid) hX
           cases mode
-          exact ⟨rfl, .inr ⟨old, rfl, .inr (.inl ⟨(List.getElem?_eq_some_iff.mp here).1, by simp⟩)⟩⟩
+          exact ⟨rfl, rfl, .inr ⟨old, rfl, .inr (.inl ⟨(List.getElem?_eq_some_iff.mp here).1, by simp⟩)⟩⟩
         · cases raw
       · split at raw
         · cases raw
@@ -397,7 +398,7 @@ theorem modeAfter {x X : Strand P} {o : ObjId} {h : Atomic} {seen : List (Held �
             · cases raw
               obtain rfl := ChildEvents.strand?_setStrand (by exact hid) hX
               cases mode
-              exact ⟨rfl, .inr ⟨old, rfl, .inl rfl⟩⟩
+              exact ⟨rfl, rfl, .inr ⟨old, rfl, .inl rfl⟩⟩
             · cases raw
     | run =>
       have idle : ∀ o h a n, x.mode ≠ .atomic o h a n := by
@@ -425,10 +426,22 @@ theorem modeAfter {x X : Strand P} {o : ObjId} {h : Atomic} {seen : List (Held �
         exact idle _ _ _ _ mode
       cases ctl with
       | atomicBegin o' h' next' =>
+        have empty : x.reach.holding = [] := by
+          simp only [applyControl] at raw
+          split at raw
+          · cases raw
+          · rename_i no
+            cases hh : x.reach.holding with
+            | nil => rfl
+            | cons y ys =>
+              refine absurd ?_ no
+              show (!x.reach.holding.isEmpty) = true
+              rw [hh]
+              rfl
         obtain ⟨_, eq⟩ := Strands.ctlAtomicBegin_strands raw
         obtain rfl := pick eq hid
         cases mode
-        exact ⟨rfl, .inl ⟨rfl, f, callers, store, evs, ⟨hp, hm, frames, row⟩⟩⟩
+        exact ⟨rfl, rfl, .inl ⟨rfl, empty, f, callers, store, evs, ⟨hp, hm, frames, row⟩⟩⟩
       | _ =>
         exfalso
         simp only [applyControl] at raw
@@ -488,8 +501,8 @@ theorem beganAt (reach : Reaches c env (Machine.start c) m) :
         obtain rfl : s = s' := same
         obtain ⟨_, _, raw⟩ := stepBy_next (step : stepBy c env a s = some b)
         obtain ⟨_, ⟨x, found, _⟩, _⟩ := stepStrand_next_shape raw
-        obtain ⟨frames, began | ⟨old, was, more⟩⟩ := modeAfter step found look mode
-        · obtain ⟨rfl, f, callers, store, evs, ran⟩ := began
+        obtain ⟨frames, _, began | ⟨old, was, more⟩⟩ := modeAfter step found look mode
+        · obtain ⟨rfl, _, f, callers, store, evs, ran⟩ := began
           exact ⟨Nat.zero_le _, a, b, x, f, callers, store, evs, ⟨before, step, .refl _⟩, found, ran,
             frames.trans ran.frames⟩
         · obtain ⟨le, m₀, m₁, y, f, callers, store, evs, was', found', ran, eq⟩ := ih s x o h old next found was
@@ -527,6 +540,55 @@ theorem beganAt (reach : Reaches c env (Machine.start c) m) :
     · obtain ⟨le, m₀, m₁, y, f, callers, store, evs, was', more⟩ :=
         ih s X o h seen next (modeOther before step same look mode) mode
       exact ⟨le, m₀, m₁, y, f, callers, store, evs, on was', more⟩
+
+/-- A strand that waits at a statement reaches the state of no object: it began
+the statement inside no other [SHARE-3]. -/
+theorem waitsUnheld (reach : Reaches c env (Machine.start c) m) :
+    ∀ s X o h seen next, m.strand? s = some X → X.mode = .atomic o h seen next → X.reach.holding = [] := by
+  refine reaches_invariant (fun m : Machine P => ∀ s X o h seen next, m.strand? s = some X →
+    X.mode = .atomic o h seen next → X.reach.holding = []) ?_ ?_ reach
+  · intro s X o h seen next look mode
+    have mem := List.mem_of_find?_eq_some look
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at mem
+    subst mem
+    cases mode
+  · intro a b src before ih step s X o h seen next look mode
+    by_cases same : s = src.concerns
+    · cases src with
+      | strand s' =>
+        obtain rfl : s = s' := same
+        obtain ⟨_, _, raw⟩ := stepBy_next (step : stepBy c env a s = some b)
+        obtain ⟨_, ⟨x, found, _⟩, _⟩ := stepStrand_next_shape raw
+        obtain ⟨_, reaches, ⟨_, empty, _⟩ | ⟨old, was, _⟩⟩ := modeAfter step found look mode
+        · rw [reaches, empty]
+        · rw [reaches]
+          exact ih s x o h old next found was
+      | host s' =>
+        exfalso
+        obtain rfl : s = s' := same
+        simp only [stepAt] at step
+        split at step <;> try contradiction
+        unfold produceStep at step
+        split at step <;> try contradiction
+        rename_i x found
+        split at step <;> try contradiction
+        split at step <;> try contradiction
+        dsimp only at step
+        split at step <;> try contradiction
+        cases step
+        rw [show ∀ (u : Machine P) (es : List Effect), (commit u es).strand? s = u.strand? s from
+          fun _ _ => rfl] at look
+        have id : x.id = s := StepWalk.found_id found
+        have eq := ChildEvents.strand?_setStrand (by exact id) look
+        rw [eq] at mode
+        cases mode
+      | terminate =>
+        have was : a.strand? s = some X := by
+          unfold Machine.strand? at look ⊢
+          rw [← HeldLive.terminateStrands step]
+          exact look
+        exact ih s X o h seen next was mode
+    · exact ih s X o h seen next (modeOther before step same look mode) mode
 
 end
 

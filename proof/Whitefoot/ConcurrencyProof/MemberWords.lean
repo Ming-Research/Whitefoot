@@ -36,12 +36,14 @@ def Reads (u n : Machine P) (source : Place → Prop) : Prop :=
   ∀ p, source p → ∃ e ∈ stepEvents u n, e.kind = .access { kind := .read, place := p }
 
 /-- How a step that is no cleanup accesses the frozen value or the word of
-object `o`. -/
-inductive ValueUse (u n : Machine P) (src : StepSource) (o : ObjId) (a : Access) : Prop
+object `o`. The step reads the object's handle, or `kept` holds of a frozen
+object. -/
+inductive ValueUse (kept : ObjId → Prop) (u n : Machine P) (src : StepSource) (o : ObjId) (a : Access) : Prop
   | made (own : o.1 = u.originOf src.concerns) (absent : u.obj? o = none) (there : n.obj? o ≠ none)
   | selected {x y : Strand P} {f : Frame P} {source : Place → Prop} (look : u.strand? src.concerns = some x)
       (reach : ∀ i ∈ y.reach.holding, i ∈ x.reach.holding ∨ x.mode.begun i = true)
-      (sel : SelectsHandle u.store y f source o) (reads : Reads u n source)
+      (sel : SelectsHandle kept u.store y f source o ∨ a.place.root = .frozen o ∧ kept o)
+      (reads : Reads u n source)
       (links : ∀ p i, source p → p.root = .frozen i → u.liveAt i = true)
       (live : u.liveRoot o a.place.root = true) (word : a.place.root = .word o → a.shared = true)
       (frozen : a.place.root = .frozen o → a.writes = false)
@@ -71,9 +73,10 @@ theorem kind_of_root {k : ObjKind} {i : ObjId} (h : k.root i = .frozen o ∨ k.r
   cases k <;> simp [ObjKind.root] at h ⊢ <;> exact h
 
 theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some n)
-    (faith : RowsStayLocalIn c env n) (own : u.sourceCleans src = false) (he : e ∈ stepEvents u n)
+    (faith : RowsStayLocalIn c env n) {kept : Machine P → StrandId → ObjId → Prop} (rows : RowsKeptBy kept c env n)
+    (own : u.sourceCleans src = false) (he : e ∈ stepEvents u n)
     (kind : e.kind = .access a) (root : a.place.root = .frozen o ∨ a.place.root = .word o) :
-    ValueUse u n src o a := by
+    ValueUse (kept u src.concerns) u n src o a := by
   obtain ⟨j, low, hj⟩ := HandleOrder.step_index he
   have uses : e.kind.usesObject o = true := by rw [kind]; exact HandleOrder.access_uses root
   obtain ⟨s, x, before, rfl, look, here, seen, _, _⟩ := HandleOrder.origin reach step low hj uses
@@ -95,18 +98,19 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
     rw [h o] at uses
     cases uses
   | @row f _ _ _ _ prior _ rest deferred ran split all =>
-    have sources := (faith.1 u x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.1
+    have sources := (rows.1 u x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).1
+    rw [id] at sources
     have here := sources.1 _ _ _ split
     have links := HandleOrder.links_of sources
     have adm := ReplayMatch.rowAdmittedFrom x.reach _ ran.row (by simp [RowEvent.accesses]) { a with deferred }
       (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
-    have both := here
+    have both : HandleSource _ _ _ _ prior a.place := here
     refine .selected (y := x) (f := f) look (fun _ h => .inl h) (source := ReadIn prior) ?_ (reads all)
       (fun q t' h r => links q t' (by unfold ReadIn at h ⊢; rw [split]; exact List.mem_append_left _ h) r) ?_
       (fun r => ReplayMatch.word_shared adm r) fun r => ?_
-    · rcases root with r | r <;>
-        · simp only [HandleSource, r] at both
-          exact both.1
+    · rcases root with r | r <;> simp only [HandleSource, r] at both
+      · exact both.1.imp (fun h => h) fun h => ⟨r, h⟩
+      · exact .inl both.1
     · rcases root with r | r <;>
         · simp only [HandleSource, r] at both
           rw [r]
@@ -128,8 +132,9 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
     obtain ⟨le, _, _, _, f, callers, _, _, _, _, _, frames⟩ :=
       StepHistory.beganAt reach s x _ _ _ _ look mode
     have size : seen'.length = h.words.length := Nat.le_antisymm le (List.getElem?_eq_none_iff.mp all)
-    have sources := (faith.2.2.2 u x f callers o' h seen' next true reads'
-      ⟨reach, .step _ _ _ _ step (.refl _)⟩ mem mode frames size tested).1 taken
+    have sources := rows.2 u x f callers o' h seen' next true reads' taken mem mode frames size tested
+    have side : kept u x.id = kept u (StepSource.strand s).concerns := congrArg (kept u) id
+    rw [side] at sources
     have both := sources.1 _ _ _ split
     have links := HandleOrder.links_of sources
     have k := HandleOrder.test_kind _ tested (fun _ h => absurd h List.not_mem_nil) a
@@ -141,9 +146,9 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
     · have held : i ∈ h.held o' := by simpa [Strand.reach, Atomic.held] using held
       rw [mode]
       exact List.contains_iff_mem.mpr held
-    · rcases root with r | r <;>
-        · simp only [HandleSource, r] at both
-          exact both.1
+    · rcases root with r | r <;> simp only [HandleSource, r] at both
+      · exact both.1.imp (fun h => h) fun h => ⟨r, h⟩
+      · exact .inl both.1
     · rcases root with r | r <;>
         · simp only [HandleSource, r] at both
           rw [r]
@@ -340,11 +345,12 @@ theorem private_own (h : u.privateWord z (.word o) = true) : z <+: o.1 := by
 
 /-- A strand that reaches the state of none of the objects confined to `z`,
 and reads no binding under `z`, selects no handle confined to `z`. -/
-theorem selects_none {f : Frame P} {source : Place → Prop} {os : List ObjId}
+theorem selects_none {kept : ObjId → Prop} {f : Frame P} {source : Place → Prop} {os : List ObjId}
     (closed : u.handlesConfined z os = true)
     (away : ∀ i ∈ y.reach.holding, ∃ h ∈ u.strands, ¬ z <+: h.id ∧ (i ∈ h.reach.holding ∨ h.mode.begun i = true))
     (noRead : ∀ p, source p → ∀ act name, p.root = .binding act name → ¬ z <+: act.1)
-    (sel : SelectsHandle u.store y f source o) (listed : o ∈ os) : False := by
+    (borrowed : ∀ i, kept i → i ∉ os)
+    (sel : SelectsHandle kept u.store y f source o) (listed : o ∈ os) : False := by
   unfold Machine.handlesConfined at closed
   have entry {p : Place} {h : Held} {i : ObjId} (get : u.store.get? p = some h) (has : i ∈ h.handleList)
       (mem : i ∈ os) : (∀ act name, p.root = .binding act name → z <+: act.1) ∧
@@ -374,6 +380,8 @@ theorem selects_none {f : Frame P} {source : Place → Prop} {os : List ObjId}
       rcases own with own | own <;> simp [out', own] at none
   | @frozen t p h i _ source' root get has ih =>
     exact ih ((entry get has listed).2 t (.inr root))
+  | @field t p h i here source' root get has =>
+    exact borrowed t here ((entry get has listed).2 t (.inr root))
 
 section
 variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
@@ -396,7 +404,7 @@ theorem Beside.wordInside (B : Beside c env m z k s t) (facts : MemberFacts c en
     private_own (B.confined facts (path.tail step) (records.activeKey key found live)
       (List.mem_of_mem_drop he) (by rw [origin']; exact origin)
       (.inr ⟨a, kind, h, root⟩))
-  cases valueUse reach step facts.faithful.stayLocal own he kind (.inr root) with
+  cases valueUse reach step facts.faithful.stayLocal facts.faithful.stayLocal.keptBy own he kind (.inr root) with
   | made own' _ _ => rw [own', eq]; exact origin
   | selected _ _ _ _ _ _ word => exact shared (word root)
   | guard _ _ _ _ read => exact shared (by simp [Access.shared, root, read])
@@ -435,14 +443,20 @@ theorem Beside.wordOutside (B : Beside c env m z k s t) (facts : MemberFacts c e
     rcases StepEvents.source step hd with ⟨es, eo, x, hx⟩ | ⟨_, v, other⟩
     · exact ⟨List.mem_of_mem_drop hd, es.trans eq, by rw [eo, ← eq]; exact (ownerOf reach hx).under⟩
     · exact absurd other (no v)
-  cases valueUse reach step facts.faithful.stayLocal own he kind (.inr root) with
+  cases valueUse reach step facts.faithful.stayLocal facts.faithful.stayLocal.keptBy own he kind (.inr root) with
   | made own' _ _ =>
     rw [own', eq] at inside
     exact origin inside
   | @selected x y f source look holds sel reads _ live =>
     have priv := confined live
     simp only [Machine.privateWord, Bool.and_eq_true, List.contains_iff_mem] at priv
-    refine selects_none priv.2 (fun i h => ⟨x, List.mem_of_find?_eq_some look, ?_, holds i h⟩) ?_ sel priv.1.2
+    have below : ¬ z <+: src.concerns := by
+      rw [eq]
+      exact fun h => origin (Lineage.chain h (by rw [← eq]; exact (ownerOf reach look).under))
+    have above : ¬ z <+: u.originOf src.concerns := by rw [eq]; exact origin
+    have sel := sel.resolve_right fun h => by rw [root] at h; cases h.1
+    refine selects_none priv.2 (fun i h => ⟨x, List.mem_of_find?_eq_some look, ?_, holds i h⟩) ?_
+      (fun i => ObjectPlaces.keepsOutside priv.2 below above) sel priv.1.2
     · rw [foundId look, eq]
       exact fun h => origin (Lineage.chain h (by rw [← eq]; exact (ownerOf reach look).under))
     · intro p from' act name at'

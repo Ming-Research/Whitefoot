@@ -110,7 +110,6 @@ private theorem read_ends (ih : Evaluation K prm src act scope fuel) {p} (h : Pl
       obtain ⟨b, m⟩ := pair
       obtain ⟨base, bound⟩ := shape.measure read
       cases m with
-      | constant => exact ih.place base (by omega) fun _ => hk _
       | word => exact ih.place base (by omega) fun _ => .read _ _ hk
       | elements =>
         conv => arg 3; whnf

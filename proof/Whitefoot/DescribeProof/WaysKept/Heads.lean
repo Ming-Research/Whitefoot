@@ -190,10 +190,10 @@ theorem Path.heads (p : Path m n keep) (q : Place) (live : Alive m n q keep) :
 
 /-- An event that writes or consumes a strict ancestor of `z` ends a reference
 to `z` [REF-2]. -/
-theorem covered_ends (r : Root) (ts : List Place) (base : RefSupport) {e : Event} {x : Access} {q z : Place} (kind : e.kind = .access x)
+theorem covered_ends_for (binding : Option (Root × List Place × RefSupport)) {e : Event} {x : Access} {q z : Place} (kind : e.kind = .access x)
     (writes : x.writes = true) (covers : x.place.covers q = true) (above : q.covers z = true)
     (lt : q.path.length < z.path.length) :
-    ∃ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev ∧ invalidates machineRel ev z = true := by
+    ∃ ev, invEvOf (fun _ => none) e binding = some ev ∧ invalidates machineRel ev z = true := by
   have over := ov_covers_trans covers above
   have shorter : x.place.path.length < z.path.length :=
     Nat.lt_of_le_of_lt (ov_covers_iff.mp covers).2.length_le lt
@@ -209,14 +209,18 @@ theorem covered_ends (r : Root) (ts : List Place) (base : RefSupport) {e : Event
   | write => exact ⟨_, rfl, proper⟩
   | consume =>
     refine ⟨_, rfl, ?_⟩
-    split
-    · exact proper
-    · exact eaten
+    split <;> split <;> first | exact proper | exact eaten
+
+theorem covered_ends (r : Root) (ts : List Place) (base : RefSupport) {e : Event} {x : Access} {q z : Place} (kind : e.kind = .access x)
+    (writes : x.writes = true) (covers : x.place.covers q = true) (above : q.covers z = true)
+    (lt : q.path.length < z.path.length) :
+    ∃ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev ∧ invalidates machineRel ev z = true :=
+  covered_ends_for _ kind writes covers above lt
 
 /-- On the way from one machine to another, the head of every place above `z` is
 kept where no event between them ends a reference to `z`. -/
-theorem Path.above {r : Root} {ts : List Place} {base : RefSupport} (path : Path m n keep) {z : Place} (live : Alive m n z keep)
-    (spared : ∀ e ∈ stepEvents m n, ∀ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev →
+theorem Path.above {binding : Option (Root × List Place × RefSupport)} (path : Path m n keep) {z : Place} (live : Alive m n z keep)
+    (spared : ∀ e ∈ stepEvents m n, ∀ ev, invEvOf (fun _ => none) e binding = some ev →
       invalidates machineRel ev z = false)
     {q : Place} (above : q.covers z = true) (lt : q.path.length < z.path.length) :
     SameHead (m.store.get? q) (n.store.get? q) := by
@@ -224,7 +228,7 @@ theorem Path.above {r : Root} {ts : List Place} {base : RefSupport} (path : Path
   rcases path.heads q (fun act name r => live act name (root.trans r)) with
     same | ⟨e, he, x, kind, writes, covers⟩
   · exact same
-  · obtain ⟨ev, is, ends⟩ := covered_ends r ts base kind writes covers above lt
+  · obtain ⟨ev, is, ends⟩ := covered_ends_for binding kind writes covers above lt
     rw [spared e he ev is] at ends
     cases ends
 
@@ -270,6 +274,24 @@ theorem Path.valid (path : Path m n keep) {r : Root} {i : Nat} {ts : List Place}
     {z : Place} (mem : z ∈ ts) (live : Alive m n z keep) {q : Place} (above : q.covers z = true)
     (lt : q.path.length < z.path.length) : SameHead (m.store.get? q) (n.store.get? q) :=
   path.above live (spared_since valid last old mem) above lt
+
+theorem support_hit {base : RefSupport} {z : Place} (mem : z ∈ base.places)
+    {e : Event} {x : Access} (kind : e.kind = .access x) (writes : x.writes = true)
+    (over : x.place.covers z = true) :
+    ∃ ev, invEvOf (fun _ => none) e = some ev ∧ base.endedBy ev = true := by
+  unfold invEvOf
+  rw [kind]
+  dsimp only
+  have hit : base.endedBy (.write x.place) = true :=
+    List.any_eq_true.mpr ⟨z, mem, over⟩
+  cases hk : x.kind with
+  | read => simp [Access.writes, hk] at writes
+  | write => exact ⟨_, rfl, hit⟩
+  | consume =>
+    refine ⟨_, rfl, ?_⟩
+    split
+    · exact hit
+    · exact List.any_eq_true.mpr ⟨z, mem, over⟩
 
 theorem spared_support {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
     (valid : refValid n.trace r = true) (last : lastBind n.trace r = some (i, ts, base)) (old : i < m.trace.size)

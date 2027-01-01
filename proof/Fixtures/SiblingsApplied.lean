@@ -550,7 +550,7 @@ def entryCall : EntryCall FTy where
   passed := fun _ => loc "a"
 
 theorem made : EntryCallMade code prog real entryCall := by
-  intro fn f b at_
+  intro fn f b j at_
   obtain ⟨rfl, _, rfl, rfl⟩ := at_point at_ (rfl : siteIn layout (0, 0) = some ("main", 0)) main_fn rfl
   have none_ : ∀ {w : Bool} {cv : CodePath}, (w, cv) ∈ comparedCovers mainFn.boundary → False :=
     fun {w cv} mem => by cases (show (w, cv) ∈ ([] : List (Bool × CodePath)) from mem)
@@ -1006,7 +1006,7 @@ theorem positions_kept (n : Machine Pt) : CoverPositionsKeptAt code takeAll prog
   · intro _ _ _ _ _ k w cv x ts us _ _ _ _ _ res res'
     cases (show some (Loc.path ⟨.refParam x, ts⟩) = some (.path ⟨.refParam x, us⟩) from res.symm.trans res')
     rfl
-  · intro _ w cv x ts us _ res res'
+  · intro _ j _ w cv x ts us _ res res'
     cases (show some (Loc.path ⟨.refParam x, ts⟩) = some (.path ⟨.refParam x, us⟩) from res.symm.trans res')
     rfl
 

@@ -172,10 +172,10 @@ pub(in crate::semantic) fn named_binding(expression: &CheckedExpression) -> Opti
         | CheckedExpression::ContainerMeasure { root, .. }
         | CheckedExpression::ReadStorage { root, .. } => root.binding(),
         CheckedExpression::BufferIndex { root, .. } => Some(root.binding),
-        CheckedExpression::RangeMeasure { root, .. } => Some(root.binding),
+        CheckedExpression::RangeMeasure { root, .. } => root.binding(),
         CheckedExpression::RangeElementMeasure { place, .. }
         | CheckedExpression::RangeIndex { place, .. }
-        | CheckedExpression::BorrowRangeIndex { place, .. } => Some(place.root.binding),
+        | CheckedExpression::BorrowRangeIndex { place, .. } => place.root.binding(),
         CheckedExpression::BorrowSegment { root, .. } => root.binding(),
         CheckedExpression::RangeOf { source, .. } => source.binding(),
         CheckedExpression::ArrayIndex { root, .. } => match root {

@@ -864,8 +864,9 @@ def morePrograms : List (String × String × List Target) := [
   ("a conditional beside an assignment", text [] (words ++ ["  if x == 0_u64 {", "    set x = 1_u64;", "  }",
     "  set y = 2_u64;"]), [runAt "main" [2]]),
   ("an unchanged reference", text [] (words ++ ["  let r = &x;"] ++ times 2 ["    let z = i;"]),
-    [loopAt "main" [3] [0, 1]]),
-  ("by its own name", text [] ([array "a" 3, "  let r = &a;"] ++ times 3 ["    set a[i] = i;"]), [loopAt "main" [2]]),
+    [runAt "main" [2], loopAt "main" [3] [0, 1] (some [3])]),
+  ("by its own name", text [] ([array "a" 3, "  let r = &a;"] ++ times 3 ["    set a[i] = i;"]),
+    [runAt "main" [1], loopAt "main" [2] [0, 1, 2] (some [2])]),
   ("three declarations", text [] (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]), [runAt "main" [0] none 3]),
   ("a call with a body", text ["fn one() -> result: u64 pure {", "  return 1_u64;", "}"]
     (words ++ ["  set x = one();", "  set y = 1_u64;"]), [runAt "main" [2]]),
@@ -944,8 +945,8 @@ def accumulatingPrograms : List (String × String × List Target) :=
   let sum := fun body => text [] ("  let s = 10_u64;" :: times 4 body)
   let paired := [loopAt "main" [2] [0, 1, 2, 3], runAt "main" [2, 0, 0] (some [2, 0]) 2 4]
   let besideCase := fun inside other => text [] (["  let c = 0_u64;", "  let s = 1_u64;", "  let y = 0_u64;",
-    "  let z = 5_u64;", "  let r = &s;", "  if c == 0_u64 {"] ++ inside ++ ["  }"] ++ other)
-  let besideSites := [runAt "main" [0] none 4, runAt "main" [5]]
+    "  let r = &s;", "  let z = r^ +wrap 4_u64;", "  if c == 0_u64 {"] ++ inside ++ ["  }"] ++ other)
+  let besideSites := [runAt "main" [0] none 3, runAt "main" [5]]
   [("saturating sum", text [] ("  let s = 250_u8;" :: times 2 ["    set s = s +sat 3_u8;"]),
     [loopAt "main" [1] [0, 1]]),
    ("Boolean xor", text [] ("  let b = 0_u64 == 0_u64;" :: times 3 ["    let bit = i == 1_u64;",
@@ -1044,11 +1045,11 @@ def scheduledReferences : List (String × Target) := [
   ("put at the iteration's index", loopAt "main" [1]),
   ("put from the caller's index beside a write", runAt "main" [4]),
   ("a loop over a parameter that is a part of an array", loopAt "pour" [0]),
-  ("the original prefix and rebound suffix of a slice at a nonzero offset", runAt "paint" [2]),
+  ("the original prefix and rebound suffix of a slice at a nonzero offset", runAt "paint" [3]),
   ("a declaration by a conditional", runAt "main" [2]),
   ("a loop through a reference that an assignment has rebound", loopAt "main" [4]),
   ("a loop through a reference that a branch has rebound", loopAt "main" [5]),
-  ("a copy of a reference rebound since beside the element that one leads to", runAt "main" [5]),
+  ("a copy of a reference rebound since beside the element that one leads to", runAt "main" [4] none 3),
   ("a loop through a reference that each round rebinds alike",
     { loopAt "main" [3, 0, 0, 0, 0] with repeats := 2 }),
   ("a loop through a reference that each round rebinds to another shape",
@@ -1075,7 +1076,7 @@ def selectedReferences : List (String × List String × Target) :=
     ("an element through it beside the array it led to before", [], runAt "main" [4]),
     ("a parameter rebound to a local", [array "a" 3, array "b" 3, "  pour(a: &a, b: &b);"], loopAt "pour" [2]),
     ("two parts of the one run a reference leads to", [], runAt "main" [5]),
-    ("the copy of one rebound to another array since, beside that array", [], runAt "main" [5]),
+    ("the copy of one rebound to another array since, beside that array", [], runAt "main" [4] none 3),
     ("a part of a run whose reference is rebound since", [], runAt "main" [4]),
     ("the element the round before formed it for beside this round's of another array", [],
       runAt "main" [3, 0, 0] none 2 2),

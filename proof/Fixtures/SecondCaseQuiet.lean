@@ -207,7 +207,7 @@ theorem Passed.race {env : Env} (passed : Passed env) (m : M) (reach : Reaches s
   refine ⟨Unit, judge, view, denotes, ?_⟩
   refine ⟨fun _ _ _ _ _ _ _ _ _ no => False.elim no, fun _ _ _ => rfl, start_values, ?_,
     ⟨fun _ _ _ _ _ _ _ _ _ no => False.elim no, fun _ _ _ _ _ _ no => False.elim no⟩, ⟨?_, ?_, ?_⟩,
-    ⟨?_, ?_, ?_, ?_⟩, ?_, ?_⟩
+    ⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_⟩, ?_, ?_⟩
   · intro _ _ _ _ _ _ _ _ mem
     rw [passed.members reach] at mem
     cases mem
@@ -237,6 +237,15 @@ theorem Passed.race {env : Env} (passed : Passed env) (m : M) (reach : Reaches s
     exact absurd mode (q.mode mem)
   · intro m₀ st _ _ _ _ _ _ _ _ pass mem mode
     obtain ⟨x, q, same⟩ := passed.strands pass.1
+    rw [same] at mem
+    exact absurd mode (q.mode mem)
+  · intro m₀ st f callers s' evs ctl taken mem mode pending frames row
+    obtain ⟨reach₀, _, step, _⟩ := taken
+    have q := (passed.open_ m₀ reach₀ (ended_of_stepBy step)).2
+    exact rowHandles_of_rowSourcesB _
+      (rowsStayLocalAt_row q.stays mem mode pending frames row (by simp [passed.step reach₀ step]))
+  · intro m₀ st _ _ _ _ _ _ _ _ taken mem mode
+    obtain ⟨x, q, same⟩ := passed.strands taken.1
     rw [same] at mem
     exact absurd mode (q.mode mem)
   · intro _ _ _ _ _ _ _ _ _ pass _ _ _ _ _ _ mem

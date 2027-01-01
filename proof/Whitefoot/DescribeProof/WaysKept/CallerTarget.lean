@@ -71,7 +71,6 @@ theorem body_target (h : DescribePremises w permits src env start received)
     (know : FormalsApart.RunsKnown R src) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
@@ -88,7 +87,8 @@ theorem body_target (h : DescribePremises w permits src env start received)
     (taken : ActsTaken (R.setting src) st before (R.reading src made earlier s g) a1 inputs args)
     {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 { a2 with history := view } params result)
     {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
     (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
     (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
@@ -101,7 +101,7 @@ theorem body_target (h : DescribePremises w permits src env start received)
     (tables : tg.entriesLength = true → TablesKept a1.store a2.store held)
     (selected : targetAt (R.setting src) (st.applyAll before) v a1.store tg held ty = true) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
-  refine heads.target_with_tables h.laws (body_present h know free ex direct row ends leaves actual into state taken admits covers
+  refine heads.target_with_tables h.laws (body_present h know free ex row ends leaves actual into state taken admits covers
     returned mem place holds valid1 valid2) ?_ tables selected
   intro p a b el tp path r origin _ _ here there along walk
   have refers : held.targets = some (heldPlaces held) := by

@@ -104,8 +104,10 @@ theorem fnCheck_row [DecidableEq T] [ContractReads K] {prog : Prog T K} {states 
       · cases h
       · split at h
         · cases h
-        · rename_i form
-          exact form
+        · split at h
+          · cases h
+          · rename_i form
+            exact form
 
 end Row
 

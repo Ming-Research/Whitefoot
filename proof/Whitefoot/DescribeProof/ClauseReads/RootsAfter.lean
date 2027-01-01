@@ -250,7 +250,7 @@ theorem row_same {prior : List (Machine SourcePt)} {s : StrandId} {act : ActId} 
 at the moment the way from that row agrees with, the bindings of `ends` that the
 state `S` has no more ended: the binding is declared as the read takes it, and
 stands. `S` keeps the roots where the relation is read (`here`). -/
-theorem after_stands (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
+theorem after_stands {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView}
     {ends : List Root} (moment : R.Moment src m prior s f t ends) {n : Machine SourcePt}
@@ -459,7 +459,7 @@ theorem after_stands (covered : RunsCovered) {w : Witness R} {permits : HostPerm
           · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
             exact so
           · exact soFar_before so earlier'
-        exact calls_keep covered hy atReturn livey between mine row.ready row.running res actsy firsty at'.point at'.body
+        exact calls_keep hy atReturn livey between mine row.ready row.running res actsy firsty at'.point at'.body
           at'.left usable
       · obtain ⟨fn2, j2, b2, o2, val, rt, releasing, point2, body2, left2, agree⟩ :=
           left_first (R := w.realized src env start received) exy hy.landed livey between mine changed row.ready row.running res

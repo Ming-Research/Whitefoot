@@ -3414,6 +3414,18 @@ theorem tail_outside (d : RowWhole C P Ty) {entry : P} {args : List (String × H
   exact ⟨List.all_eq_true.mpr fun q hq => (roots.1 q hq).outside,
     List.all_eq_true.mpr fun q hq => (roots.2 q hq).outside⟩
 
+/-- What a self-tail transfer passes selects bindings of activations below the
+one it replaces, so none begun since the callers stopped [FN-10]. -/
+theorem tail_below {m : Machine P} {K : Machine P → Prop} {sid : StrandId} {st : Strand P} {f : Frame P}
+    {store : Store} {evs : List RowEvent} {entry : P} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))} (h : R.ReachedWith K m) (run : R.Running m sid st f)
+    (res : R.result m st f = .ok store evs (.tail entry args rel)) :
+    ∀ z ∈ args, ∀ ts, z.2.targets = some ts →
+      ExitFacts.rootsOf ts z.2.support (Below R.order f.act) := by
+  have pushed := pushed_at h run res
+  intro z hz ts ht
+  exact (pushed z hz).2 ts ht
+
 /-- Only bindings hold references in the store a row leaves, and each selects
 places its activation can reach, a range's base and each key set it depends on
 included. This covers every

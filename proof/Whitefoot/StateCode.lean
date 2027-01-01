@@ -2072,7 +2072,7 @@ counted binder's. -/
 def HeaderInfo.hasRoot {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (r : String) : Prop :=
   (∃ ver, (r, ver) ∈ entering.roots) ∨ ∃ b, h.counted = some b ∧ b.root = r
 
--- spec STATE-5 3d121cdac1098a25
+-- spec STATE-5 220f88e98b3655f9
 /-- An arrival at a loop's header in a later iteration has each root of the
 header (`HeaderInfo.hasRoot`) where an earlier one has it: a root the body
 opens may be elsewhere in each iteration, as the state of an atomic statement
@@ -2172,7 +2172,7 @@ def incomingTargets {σ : StateSetting} (input : State σ) (v : SValuation) (r :
     (RefTarget.selected v (evalAll σ v input))
 
 /-- Read the incoming symbolic target before replacing any header
-inputs. The choice of its root holds the reference the incoming state gives
+inputs. The choice of its location holds the reference the incoming state gives
 the holder, and every other choice is cleared, a previous iteration's
 included. Two formal roots can have the same place but different identities. -/
 def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (input : State σ)
@@ -2180,9 +2180,9 @@ def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (input : State
   v.supply (h.summaries.flatMap fun (r, ls) =>
     let live := (a.place r).any fun p => σ.refValid a.history p.root
     let saved := (input.rootVer r).bind (contentIn (evalAll σ v input))
-    let roots := if live then (incomingTargets input v r).map (·.root) else []
+    let taken := if live then (incomingTargets input v r).map (fun t => (t.root, t.numbered)) else []
     (h.summaryName r, (a.place r).bind a.store.get?) ::
-      ls.map fun l => (h.choiceName r l.root, if roots == [l.root] then saved else none))
+      ls.map fun l => (h.choiceName r l.root l.numbered, if taken == [(l.root, l.numbered)] then saved else none))
 
 /-- The value each opaque subscript of a holder's location has at the
 arrival: the one at the same position of the incoming target's path. -/
@@ -2293,6 +2293,31 @@ arrival there as it was: `untouchedB`, and every named constant. -/
 def Untouched (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Prop :=
   untouchedB σ st v a a' = true ∧ ConstantsKept σ.toRelSetting a.store a'.store
 
+/-- A call's return, from the point that makes the call to its continuation:
+what `SymRun.continuation` asks beside the run at the call. The arguments are
+evaluated at `a1`, under the valuations `args`, and `a2` is the arrival the call
+leaves, before the acts that take its result. The contract uses one
+history for all valuations. The subsequent acts use the history of
+the actual continuation at `a2`. The two are one for a callee with an operation
+row, which runs no body that could transfer. -/
+inductive SymReturn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C) (derives : State σ → Obligation → Bool) :
+    P → ArrivalAt σ → (SValuation → Prop) → ArrivalAt σ → (SValuation → Prop) → ArrivalAt σ →
+      P → ArrivalAt σ → (SValuation → Prop) → Prop
+  | mk (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ) (a a1 a2 a' : ArrivalAt σ)
+      (prior args out : SValuation → Prop) (params : List (RootEntry σ.toRelSetting))
+      (result : RootEntry σ.toRelSetting) (history : σ.History) :
+      SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
+      ActsTaken σ st before a a1 prior args →
+      (∀ v, args v → CoversUnder σ (st.applyAll before) a1 v →
+        CallReturned σ (st.applyAll before) info v a1 { a2 with history } params result ∧
+        ReturnArgs σ (st.applyAll before) info v params) → ResultEntry σ info result →
+      PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store history) →
+      InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store history) →
+      ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a'
+        (FromCall (st.applyAll before) info a1 a2 result.held args) out →
+      (∀ op, σ.rowOp info.callee = some op → history = a2.history) →
+      SymReturn c derives p a prior a1 args a2 q a' out
+
 /-- The arrivals of a symbolic code's points, as its edges and the acts on
 them carry an arrival from one point to the next: the entry of a function;
 a step's edge; a join's input `i`, which records that the join took it; the
@@ -2372,18 +2397,9 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
         ReadSources σ (nextBatchState (st.applyAll acts) h) v a' (h.stated.flatMap Stated.readUses)) →
       good q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out) →
       SymRun σ c derives good q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
-  | continuation (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ)
-      (a a1 a2 a' : ArrivalAt σ) (prior args out : SValuation → Prop)
-      (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) :
-      SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
-      SymRun σ c derives good p a prior → ActsTaken σ st before a a1 prior args →
-      (∀ v, args v → CoversUnder σ (st.applyAll before) a1 v →
-        CallReturned σ (st.applyAll before) info v a1 a2 params result ∧
-        ReturnArgs σ (st.applyAll before) info v params) → ResultEntry σ info result →
-      PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
-      InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
-      ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a'
-        (FromCall (st.applyAll before) info a1 a2 result.held args) out → SymRun σ c derives good q a' out
+  | continuation (q p : P) (a a1 a2 a' : ArrivalAt σ) (prior args out : SValuation → Prop) :
+      SymRun σ c derives good p a prior → SymReturn c derives p a prior a1 args a2 q a' out →
+      SymRun σ c derives good q a' out
   | invariant (q p : P) (acts : List (Act σ)) (inv : LocalInvariant) (site : String) (st : State σ)
       (a a' : ArrivalAt σ) (prior out : SValuation → Prop) :
       SymCode.into c q = .invariant p acts inv site → stateAt c derives p = some st →
@@ -2417,10 +2433,8 @@ theorem SymRun.weaken {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] 
       counts took available sums held sources has ihPrev ih =>
     exact .headerNext q p e acts eacts h st est prev a a' last prior out into next stateE state ihPrev ih taken
       unwritten binder counts took available sums held sources (weaker _ _ _ has)
-  | continuation q p before after info st a a1 a2 a' prior args out params result into state _ acts returned entry
-      posts invs rest ih =>
-    exact .continuation q p before after info st a a1 a2 a' prior args out params result into state ih acts returned
-      entry posts invs rest
+  | continuation q p a a1 a2 b before args after _ back ih =>
+    exact .continuation q p a a1 a2 b before args after ih back
   | invariant q p acts inv site st a a' prior out into state _ taken apart available held has ih =>
     exact .invariant q p acts inv site st a a' prior out into state ih taken apart available held (weaker _ _ _ has)
   | others p a a' inputs _ entry place took untouched ih =>
@@ -2934,11 +2948,13 @@ def State.allLocations {σ : StateSetting} (st : State σ) (x : String) : List H
 
 /-- Whether a header's summaries describe what an input brings [REF-1]: each
 summarized root has a version there whose places are known and read through
-the targets, a location of the header describes each of those targets, and one
-takes in each location the reference has there (`HeaderLoc.takesIn`). The
+the targets, a location of the header describes each of those targets, and the
+locations of its root take in each location the reference has there
+(`HeaderLoc.takesIn`). The
 version of a range formal holds the entries and not their number, so a cover
 there describes no length of the formal itself, but it does those of maps below
-the elements. A target
+the elements. That number has a location of its own (`HeaderLoc.numbered`),
+which describes it alone. A target
 has only the path to what it was taken of, so the first does not give the
 second. The summaries are settled over the states of an earlier pass, under a
 derivation that derives nothing, so this asks both of the states the header is
@@ -2947,9 +2963,10 @@ def HeaderInfo.describesInput {σ : StateSetting} (h : HeaderInfo) (input : Stat
   h.summaries.all fun (r, ls) => (input.rootVer r).any fun ver =>
     input.placesKnown ver && input.readsTarget ver &&
       ((input.targetsOf input.nodes.length ver).all fun t => ls.any fun l =>
-        l.describes t && (!l.cover || !t.entriesLength || (input.projectionOf t.root).isNone ||
-          !t.path.isEmpty)) &&
-      (input.allLocations ver).all fun d => ls.any (·.takesIn d)
+        l.describes t && ((!l.cover || !t.entriesLength || (input.projectionOf t.root).isNone ||
+          !t.path.isEmpty) && l.numbered == t.numbered)) &&
+      (input.allLocations ver).all fun d => ls.any (·.takesIn d) &&
+        ls.all fun l => l.root != d.root || l.numbered || l.takesIn d
 
 /-- Whether the counted binder's root is its own: no name the invariants read
 but the binder's names it in the state on entering the loop. The binder is a

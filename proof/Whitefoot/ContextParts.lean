@@ -103,6 +103,20 @@ gives it. -/
 def RowsNameTheirPlaces : Prop :=
   AfterRaceFree c env fun m : Machine P => RowsStayLocalIn c env m
 
+/-- `D` reads each site launched on the way to `m` at a machine that launched
+it. Which one it takes can differ from site to site. -/
+def ReadAtLaunches (m : Machine P) (D : Denotes Q) : Prop :=
+  ∀ o n, (∃ y : Machine P × Frame P, Launched c env m o n y.1 y.2) →
+    ∃ y : Machine P × Frame P, Launched c env m o n y.1 y.2 ∧ D o n = den y.1 y.2
+
+/-- Each frozen value that a step used by a borrow, with no read of its handle,
+had a route of live handles from a binding or a state outside, and the views
+of the taken sites around the step leave the holders of that same route alone.
+This holds in whichever launching machine each site's places are read. -/
+def RoutesLayered : Prop :=
+  AfterRaceFree c env fun m => ∀ D : Denotes Q, ReadAtLaunches c env den m D →
+    RowsKeptBy (FrozenBorrow.Order.Supported c env (viewsAt c views m) D m) c env m
+
 /-- Each live object's count of handles is the number of handles held. -/
 def HandlesAreCounted : Prop :=
   AfterRaceFree c env fun m : Machine P => ∀ m₀, PassesThrough c env m m₀ → HandlesCountedIn m₀
@@ -117,6 +131,32 @@ machine's redirection reaches [WAIT-2]. -/
 def CopiesAreUnnamed : Prop :=
   AfterRaceFree c env fun m : Machine P => CopiesUnnamedIn c env m
 
+theorem PlaceReading.same {a b : PlaceReading Q} (place : a.place = b.place) (words : a.words = b.words)
+    (found : a.found = b.found) : a = b := by
+  cases a
+  cases b
+  cases place
+  cases words
+  cases found
+  rfl
+
+/-- What a launched site's places stand for is read at one machine that
+launched it. -/
+theorem denotesAt_launched {c : C} {env : Env} {den : Machine P → Frame P → PlaceReading Q} {m : Machine P}
+    {o : StrandId} {n : Nat} (h : ∃ y : Machine P × Frame P, Launched c env m o n y.1 y.2) :
+    denotesAt c env den m o n = den h.choose.1 h.choose.2 := by
+  apply PlaceReading.same
+  · funext k p x
+    exact propext ⟨fun ⟨_, v⟩ => v, fun v => ⟨h, v⟩⟩
+  · funext k p x
+    exact propext ⟨fun ⟨_, v⟩ => v, fun v => ⟨h, v⟩⟩
+  · funext k p x w
+    exact propext ⟨fun ⟨_, v⟩ => v, fun v => ⟨h, v⟩⟩
+
+theorem denotesAt_reads (c : C) (env : Env) (den : Machine P → Frame P → PlaceReading Q) (m : Machine P) :
+    ReadAtLaunches c env den m (denotesAt c env den m) :=
+  fun _ _ h => ⟨h.choose, h.choose_spec, denotesAt_launched h⟩
+
 /-- The parts give what chapter 12's race statement takes of an execution's
 steps. -/
 theorem StepsFaithful.of_parts {c : C} {env : Env} {J : Judges Q} {views : P → SiteView Q}
@@ -124,6 +164,7 @@ theorem StepsFaithful.of_parts {c : C} {env : Env} {J : Judges Q} {views : P →
     (covered : MemberAccessesCovered c env views den) (positions : LaunchWordsApart c env J views den)
     (launches : LaunchesFitTheirViews c env J views den)
     (waits : WaitsAreInTheView c env J views) (places : RowsNameTheirPlaces (P := P) c env)
+    (layered : RoutesLayered c env views den)
     (counted : HandlesAreCounted (P := P) c env) (tails : FirstFramesMakeNoTail c env views)
     (names : CopiesAreUnnamed (P := P) c env) :
     AfterRaceFree c env fun m => StepsFaithful c env J (viewsAt c views m) (denotesAt c env den m) m :=
@@ -132,6 +173,7 @@ theorem StepsFaithful.of_parts {c : C} {env : Env} {J : Judges Q} {views : P →
       positions := positions m m' src reach free step
       sites := ⟨launches m m' src reach free step, waits m m' src reach free step⟩
       stayLocal := places m m' src reach free step
+      layered := layered m m' src reach free step _ (denotesAt_reads c env den m')
       counted := counted m m' src reach free step
       firstFrame := tails m m' src reach free step
       names := names m m' src reach free step }

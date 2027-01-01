@@ -47,6 +47,26 @@ theorem prefixes (K : Machine P → Prop)
     have le := StrandSteps.taken_le (hu.tail step) rest
     exact ih u hu (by omega)
 
+/-- A machine may have several histories. Keep the numbered witnesses
+for all of them beside the facts that depend on the machine alone. -/
+def Completed (c : C) (env : Env) (K : Machine P → Prop)
+    (X : (Nat → Machine P) → Nat → Prop) (u : Machine P) : Prop :=
+  K u ∧ ∀ ms n, RunTo c env ms n → ms n = u → X ms n
+
+/-- Compute the local result before completing the destination. Only
+strict predecessors supply complete facts, even on a different final
+edge or after the first taken site. -/
+theorem localBeforeCompletion (K L : Machine P → Prop) (X : (Nat → Machine P) → Nat → Prop)
+    (localStep : ∀ u, Reaches c env (Machine.start c) u →
+      PrefixInduction.Before c env (Completed c env K X) u → L u)
+    (complete : ∀ u, Reaches c env (Machine.start c) u →
+      PrefixInduction.Before c env (Completed c env K X) u → L u → Completed c env K X u)
+    (reach : Reaches c env (Machine.start c) m) : L m := by
+  apply localStep m reach
+  intro u _ _ hu _ _
+  exact prefixes (Completed c env K X)
+    (fun v hv past => complete v hv past (localStep v hv past)) hu
+
 /-- Pin a local predicate to the *same* launch. At a nested launch K must
 already give the starter's current frame and its inherited permissions,
 their denotations at each saved launch, and the actual store and resource
@@ -166,7 +186,8 @@ theorem assemble (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (initial : ∀ y k b, MemberStart c env m y k b → I y k b b)
     (advance : ∀ y k b u v, I y k b u → stepBy c env.solo u y = some v → I y k b v)
     (read : ∀ y k b n, I y k b n →
-      J.obligations ((V k.origin k.site).member k.index) = .proved → At c env V den y n)
+      J.obligations ((V k.origin k.site).member k.index) = .proved →
+        At c env V den y n ∧ SoloLayers c env V den b m n y)
     (count : ∀ y k b n, I y k b n → StoredHandlesLive n ∧ HandlesCountedIn n) :
     ObligationsSound c J V den env m ∧
     ∀ y k b, MemberStart c env m y k b →
@@ -174,7 +195,7 @@ theorem assemble (J : Judges Q) (V : Views Q) (den : Denotes Q)
   constructor
   · intro y k b birth ok n path
     have h := read y k b n (along path (advance y k b) (initial y k b birth)) ok
-    exact ⟨h.defined, h.row, h.names, h.cover⟩
+    exact ⟨h.1.defined, h.1.row, h.1.names, h.1.cover, h.2⟩
   · intro y k b birth n path
     exact count y k b n (along path (advance y k b) (initial y k b birth))
 

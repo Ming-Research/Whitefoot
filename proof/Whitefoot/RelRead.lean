@@ -326,7 +326,8 @@ def localInvariant (n : Tree) : Option LocalInvariant :=
     let uses := rest.filter (·.prod == "proof_use")
     match relation (fuelOf r) r, uses.mapM proofUse with
     | some rel, some steps =>
-      some { name := x.text, rel, certificate := if uses.isEmpty then none else some steps }
+      some { name := x.text, rel, certificate := if uses.isEmpty then none else some steps
+             proofOffset := if uses.isEmpty then 0 else x.start }
     | _, _ => none
   | _ => none
 

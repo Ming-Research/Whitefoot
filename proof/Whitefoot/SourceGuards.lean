@@ -175,7 +175,6 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
               | none => true) = true) (hk : ∀ h, OnlyReads (k h)) :
         OnlyReads
           (match measured? prm src p with
-          | some (b, .constant m) => withPlace prm src act scope n b fun _ => k (.owned (.int 64 false m))
           | some (b, .word path) => withPlace prm src act scope n b fun q => .read (q.below path).place k
           | some (b, .elements) =>
             match runBorrow? b with
@@ -205,7 +204,6 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
         have parts := Bool.and_eq_true_iff.mp kept
         exact ⟨parts.1, Bool.and_eq_true_iff.mp parts.2⟩
       cases cell with
-      | constant m => exact place b _ base.1 fun _ => hk _
       | word path => exact place b _ base.1 fun q => .read _ k hk
       | elements =>
         dsimp only
@@ -272,7 +270,7 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
           rcases cell : measured? prm src p with _ | ⟨b, how⟩
           · exact whole
           cases how with
-          | constant | elements | word => exact whole
+          | elements | word => exact whole
           | entries =>
             dsimp only
             cases holds : referentHolder? b with

@@ -486,9 +486,10 @@ theorem rowTransfer (facts : MemberFacts c env J V den T m) (empty : st.pending 
   have shares : ∀ o dest next, ctl = .share o dest next →
       ∃ ob, (m.afterStampedRow st.id a' evs stampS).obj? o = some ob ∧ 0 < ob.handles := by
     rintro o dest next rfl
+    have borrowed := ObjectPlaces.soloRoutes facts hist pos lookT framesT emptyT run.row
     obtain ⟨ob, found, _, counted⟩ := ObjectPlaces.coverReads (ObjectPlaces.stepLaw c) facts hist pos
-      (fun p need _ => place p need) lookT sources.2.2.1 (fun p read _ => needs _ read)
-      (fun _ h => h) sources.2.2.2.1
+      (fun p need _ => place p need) lookT borrowed.1 (fun p read _ => needs _ read)
+      (fun _ h => h) (.inl borrowed.2)
     obtain ⟨ob', found', _, same⟩ := rowObject (s := st.id) (store := a') (evs := evs) (rowStamp c m a' st f fs (.share o dest next)) found
     exact ⟨ob', found', by rw [same]; exact counted⟩
   have shown : ∀ p,

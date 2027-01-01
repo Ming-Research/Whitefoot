@@ -1,6 +1,10 @@
 module
 
 public import Whitefoot.DescribeProof.CalleeEnds.Child
+public import Whitefoot.DescribeProof.CalleeEnds.LaunchLine
+public import Whitefoot.DescribeProof.Returns.Started
+public import Whitefoot.DescribeProof.FrameLevels
+public import Whitefoot.DescribeProof.ReturnEntry
 
 /-! # The arguments of the actual start that a join observes (#2189) -/
 
@@ -25,7 +29,11 @@ theorem joined_entry {R : Reader} {src : SourceProgram} {w : Witness R} {permits
     (absent : launch.strand? t = none) (present : (first.strand? t).isSome = true)
     (calls : CallsTake R src env start launch launchPrior) :
     (first :: launch :: launchPrior) <:+ (n :: later) ∧
-    ∃ f strand store events ctl st inputs a1 args, Ready first t f ∧ f.act = h.act ∧
+    ∃ f strand store events ctl st inputs a1 args, Ready first t f ∧ f.act = (t, 0) ∧
+      AboveIn t 0 first launch launchPrior (n :: later) ∧ (∀ z ∈ passed, ∃ v, z.2 = .owned v) ∧
+      (∃ y fa b, ∃ rising : CallWrites.Rising (w.realized src env start received).run (t, 0), ∃ rt,
+        Returns.Serving w src env start received (Returns.startedCall t fa b rising) first (launch :: launchPrior) y f
+          store passed rt) ∧
       ¬ FrameStep.Allocated launch f.act ∧ EntryRows.Bound first store f.act passed ∧
       EntryRows.PassedTo R src launch launchPrior s g strand store events ctl f.point passed st acts info inputs a1 args := by
   have sub := birth_before so.execution (birth.trans before) absent ret.before ret.running
@@ -46,8 +54,9 @@ theorem joined_entry {R : Reader} {src : SourceProgram} {w : Witness R} {permits
   let ctl : Control SourcePt := .start entry passed (some dest) next rel
   have row : RanRow (R.started src start received) launch s strand g rest store events ctl :=
     ⟨started.ready, found, frames, ran⟩
-  obtain ⟨child, f, ready, point, id, began, stored, valid⟩ := started_child own row live absent present
-  have enters : Entering ctl entry passed := .inr ⟨_, _, _, rfl⟩
+  obtain ⟨f, ready, point, id, began, stored, valid, child, birthed, single⟩ :=
+    started_child own row live absent present
+  have enters : Entering ctl entry passed := .inr (.inl ⟨_, _, _, rfl⟩)
   have inside := enters_source pr free runs.reaches row enters
   have described := atFirst.before _ (List.suffix_refl _)
   have distinct := row_distinct runs covered described row enters inside
@@ -59,9 +68,10 @@ theorem joined_entry {R : Reader} {src : SourceProgram} {w : Witness R} {permits
   obtain ⟨pt, control, names, given, _⟩ := owed_row pr.accepts pr.reads (Others.ready_plain runs row.ready)
     state owed ran enters.passes
   have samePoint : entry = pt := by
-    rcases control with ⟨_, _, bad⟩ | ⟨_, _, _, eq⟩
+    rcases control with ⟨_, _, bad⟩ | ⟨_, _, _, eq⟩ | ⟨_, bad⟩
     · cases bad
     · exact (Control.start.inj eq).1
+    · cases bad
   subst pt
   obtain ⟨a1, args, taken⟩ := (calls.starts described s g strand row.ready found acts info st inputs started.given state
     walked store events entry passed (some dest) next rel ran).2
@@ -69,8 +79,15 @@ theorem joined_entry {R : Reader} {src : SourceProgram} {w : Witness R} {permits
   rw [← List.append_nil acts] at transfer
   obtain ⟨well, folds, covers⟩ := transfer_covers covered R src pr.accepts pr.reads pr.laws pr.sound transfer state
     (traced_run walked.traced) taken.1
-  refine ⟨sub, f, strand, store, events, ctl, st, inputs, a1, args, ready,
-    id.trans (child_activation pr free covered so ret alone child).symm, fresh, bound, ?_⟩
+  have ranAt : RanRow (R.started src start received) launch s strand g rest store events
+      (.start f.point passed (some dest) next rel) := by
+    rw [point]
+    exact row
+  obtain ⟨values, fa, b, rising, serves⟩ :=
+    Returns.started_serving pr free atFirst.execution ranAt ready birthed single id fresh bound
+  refine ⟨sub, f, strand, store, events, ctl, st, inputs, a1, args, ready, id,
+    child_interval (soFar_before so ret.before).execution sub ret.running alone, values,
+    ⟨child, fa, b, rising, _, serves⟩, fresh, bound, ?_⟩
   rw [point]
   exact ⟨row.ready, found, ran, enters, names, state, walked.traced, owed, given, taken, well, folds, covers⟩
 

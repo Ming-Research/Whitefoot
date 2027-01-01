@@ -69,6 +69,8 @@ theorem accepted : reader.Accepts program := by
   have gives := gives
   simp only [Bool.and_eq_true, List.isEmpty_iff] at flow judged gives
   exact {
+    read := rfl
+    invariants := rfl
     binds := rfl
     records := by
       intro r mem

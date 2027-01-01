@@ -59,9 +59,9 @@ def enriched (r : Parallel) : Bool := Id.run do
   return false
 
 
--- Only the equality of the structural and executable entries fails.
+-- The entry path connects the structural graph to the numbered nodes.
 def expectedViews (checks : List Bool) : Bool :=
-  checks == [true,true,false,true,true,true,true,true,true,true,true,true,true,true,true]
+  checks == List.replicate 15 true
 
 def entriesRelated (r : Parallel) := r.calls.readings.all fun (_,b) =>
   firstExecution b.view b.view.vertices b.view.entry == some 0

@@ -7,9 +7,10 @@ public import Whitefoot.OwnProofs.ConstantsKept
 
 /-! # The orders follow the holders of a handle (#1950)
 
-Proves `HoldersKeepOrder`: the creation of a live object is settled for every
-holder of its handles, and each leading use of a step that used the object is
-seen at a holder or comes before the end of a handle.
+The creation of a live object is settled for every holder of its handles
+(`creations_settled`), and each leading use of a step that read a handle of the
+object is seen at a holder or comes before the end of a handle (`kept_after`).
+`HandlesOrdered.lean` joins these with the uses of a borrowed value.
 
 Both halves follow one step (`taken_comes`, `taken_settled`, `taken_kept`).
 What is seen at a holder whose handle the step takes comes before a leading
@@ -22,8 +23,8 @@ A place under a frozen value is taken by the release of the value, after the
 end of its object's life, on the strand that ended it. The creation half has
 the creation of that object before the release from `HandlesInOrder`. The use
 half has its use before the end of its life from its own holders, at a machine
-with a shorter trace (`released_after`); that is why `uses_kept` goes by
-induction on the size of the trace first, and then along the execution.
+with a shorter trace (`released_after`); that is why the uses go by induction
+on the size of the trace first, and then along the execution.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
@@ -500,11 +501,6 @@ theorem creations_settled (g : Good c env J V den m) (runs : m.ended = none)
 
 /-! ## The uses -/
 
-/-- Each leading use of a step that used a live object is kept. -/
-def UsesKept (c : C) (env : Env) (m : Machine P) : Prop :=
-  ∀ o, m.liveAt o = true → ∀ (m₀ m₁ : Machine P) (s : StepSource) (i : Nat), StepOn c env m m₀ m₁ s →
-    (∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject o = true) → LeadingUse m₀ m₁ i → Kept c env m o i
-
 /-- An event made after the machine `m₀` was made by a step after it. -/
 theorem locate_from (start : Reaches c env (Machine.start c) m₀) (path : Reaches c env m₀ m) :
     m₀.trace.size ≤ i → m.trace[i]? = some e → ∃ b₀ b₁ s, Reaches c env m₀ b₀ ∧
@@ -521,11 +517,34 @@ theorem locate_from (start : Reaches c env (Machine.start c) m₀) (path : Reach
       exact ⟨b₀, b₁, s, path, step', after.tail step, rest⟩
     · exact ⟨x, y, src, before, step, .refl _, Nat.le_of_not_lt old, hi⟩
 
+/-- A holder is left, or the use comes before the end of a handle. The end of
+the object's life needs no record of who saw the use at that holder. -/
+def Lasting (m : Machine P) (o : ObjId) (i : Nat) : Prop :=
+  (∃ h, m.heldAt o h = true) ∨
+    ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.kind = .handleEnd o ∧ AtOrBefore m.trace i k
+
+theorem Kept.lasting (kept : Kept c env m o i) : Lasting m o i :=
+  kept.imp (fun ⟨h, held, _⟩ => ⟨h, held⟩) id
+
+/-- Each leading use of a step that used a live object lasts. -/
+def UsesLast (c : C) (env : Env) (m : Machine P) : Prop :=
+  ∀ o, m.liveAt o = true → ∀ (m₀ m₁ : Machine P) (s : StepSource) (i : Nat), StepOn c env m m₀ m₁ s →
+    (∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject o = true) → LeadingUse m₀ m₁ i → Lasting m o i
+
+/-- The uses last at every shorter trace. A use can end a borrowed container,
+so the argument on one trace asks this of the traces before that end. -/
+def Shorter (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q) (N : Nat) : Prop :=
+  ∀ b : Machine P, Good c env J V den b → b.trace.size < N → b.ended = none → UsesLast c env b
+
+theorem Shorter.mono {N N' : Nat} (le : N ≤ N') (last : Shorter (P := P) c env J V den N') :
+    Shorter (P := P) c env J V den N :=
+  fun b g short => last b g (Nat.lt_of_lt_of_le short le)
+
 /-- What is seen at a frozen value by a use of its object happens before the
 release of the value. -/
 theorem released_after (g : Good c env J V den m') (t : Turn c env J V den m m' src)
     (shorter : ∀ b : Machine P, Good c env J V den b → b.trace.size < m'.trace.size → b.ended = none →
-      UsesKept c env b)
+      UsesLast c env b)
     (w : UsedUnended c env m u i) (low : m.trace.size ≤ l) (hl : m'.trace[l]? = some e)
     (kl : e.kind = .access a) (writes : a.writes = true) (root : a.place.root = .frozen u) :
     HappensBefore m'.trace i l := by
@@ -552,27 +571,30 @@ theorem released_after (g : Good c env J V den m') (t : Turn c env J V den m m' 
     have begin' := Lineage.append start path
     have T' : Turn c env J V den b₀ b₁ s' := (g.back (begin'.tail step) rest).turn begin' step
     have order : HappensBefore b₁.trace k q := by
-      refine life_from T' (fun live => ?_) lowq hq' ends
-      exact (shorter b₀ (g.back begin' (.step _ _ _ _ step rest)) (Nat.lt_of_le_of_lt lowq (inside hq)) T'.running
-        u live a₀ a₁ s k ⟨on.before, on.step, path⟩ ⟨v, mem, using'⟩ lead).imp
-          (fun ⟨h, held, _, w⟩ => ⟨h, held, w.1⟩) fun h => h
+      refine life_of_holder_or_end T' (fun live => ?_) lowq hq' ends
+      exact shorter b₀ (g.back begin' (.step _ _ _ _ step rest)) (Nat.lt_of_le_of_lt lowq (inside hq)) T'.running
+        u live a₀ a₁ s k ⟨on.before, on.step, path⟩ ⟨v, mem, using'⟩ lead
     exact hb_trans (before_longer (prefix_of_reaches (begin'.tail step) rest) order)
       (same_hb less hq hl (strand.trans own.symm))
 
-/-- Each leading use of a step that uses an object is kept after the step. -/
-theorem first_kept (t : Turn c env J V den m m' src) (runs : m'.ended = none) (live : m'.liveAt o = true)
+/-- Each leading use of a step that uses an object is kept after the step, or
+the step read the frozen value with no read of a handle, where the frame keeps
+the object as `kept` says. -/
+theorem first_kept (t : Turn c env J V den m m' src) {kept : Machine P → StrandId → ObjId → Prop}
+    (rows : RowsKeptBy kept c env m') (runs : m'.ended = none) (live : m'.liveAt o = true)
     (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e) (using' : e.kind.usesObject o = true)
-    (lead : LeadingUse m m' i) : Kept c env m' o i := by
-  rcases source t low hj using' with ⟨q, d, lowq, hq, made⟩ | ⟨there, holder⟩
+    (lead : LeadingUse m m' i) : Kept c env m' o i ∨ kept m src.concerns o := by
+  rcases source t rows low hj using' with ⟨q, d, lowq, hq, made⟩ | ⟨there, holder | lent⟩
   · obtain ⟨_, _, p, _, _, _, here⟩ := create_born t.reach t.step lowq hq made
     have held : m'.heldAt o (.place p) = true := decide_eq_true here
     obtain ⟨_, _, _, same, ⟨hs, adm⟩, _⟩ := sole_holder t.reach t.step
       (t.faithful.counted m' ⟨t.next, .refl _⟩) runs lowq hq made held
     cases same
-    exact .inl ⟨_, held, plain_place fun _ => (ChildEvents.admitted_write_not_object rfl rfl adm).2,
+    exact .inl <| .inl ⟨_, held, plain_place fun _ => (ChildEvents.admitted_write_not_object rfl rfl adm).2,
       seen_of_settled t.next (Nat.le_trans (start_size t.reach) lead.1)
         (created_settled t runs lowq hq made held lead (.inl rfl))⟩
-  · rcases holder live with ⟨h, held, plain, w⟩ | ⟨q, d, lowq, hq, ends⟩
+  · refine .inl ?_
+    rcases holder live with ⟨h, held, plain, w⟩ | ⟨q, d, lowq, hq, ends⟩
     · rcases HandleSteps.holders_lose t.reach t.step h held with still | takes
       · exact .inl ⟨h, still, plain, w i lead⟩
       · exact taken_kept t runs (live_before t.reach t.step live there) live held plain takes
@@ -580,79 +602,44 @@ theorem first_kept (t : Turn c env J V den m m' src) (runs : m'.ended = none) (l
     · have lt := ending_last t.reach t.step lead lowq hq ends
       obtain ⟨lowi, b, hi, use, _⟩ := lead
       exact .inr ⟨q, d, hq, ends, .inr (own_before t lowi hi use hq (by rw [ends]; rfl) lt)⟩
+  · exact .inr lent
 
-theorem uses_kept : ∀ (N : Nat) (m : Machine P), Good c env J V den m →
-    m.trace.size < N → m.ended = none → UsesKept c env m := by
-  intro N
-  induction N with
-  | zero => exact fun _ _ less => absurd less (Nat.not_lt_zero _)
-  | succ N ih =>
-    intro m g less runs o live m₀ m₁ s i on ⟨u, mem, using'⟩ lead
-    have start := on.before.tail on.step
-    have T := (g.back start on.after).turn on.before on.step
-    obtain ⟨j, lowj, hj⟩ := step_index mem
-    have there := there_after T lowj hj using'
-    refine reaches_invariant (fun x : Machine P => Reaches c env x m → x.ended = none → x.liveAt o = true →
-      Kept c env x o i) ?_ ?_ on.after (.refl _) runs live
-    · intro _ runs live
-      exact first_kept T runs live lowj hj using' lead
-    · intro x y src path ih' step rest runs live
-      have begin' := Lineage.append start path
-      have gy := g.back (begin'.tail step) rest
-      have t := gy.turn begin' step
-      have was := live_before begin' step live (stays start path there)
-      rcases ih' (.step _ _ _ _ step rest) t.running was with ⟨h, held, plain, w⟩ | ⟨k, e, hk, kind, before⟩
-      · rcases HandleSteps.holders_lose begin' step h held with still | takes
-        · exact .inl ⟨h, still, plain, seen_next t w⟩
-        · have old : i < x.trace.size := by
-            obtain ⟨_, _, hi, _⟩ := lead
-            exact Nat.lt_of_lt_of_le (inside hi) (size_le start path)
-          refine taken_kept t runs was live held plain takes
-            (Nat.le_trans (start_size on.before) lead.1) (taken_comes t old plain takes w.1 ?_)
-          intro p v eq r l d a low hl kl writes cov
-          have most := size_le (begin'.tail step) rest
-          exact released_after gy t (fun b gb short => ih b gb (by omega)) (w.2 p v eq r) low hl kl writes
-            ((covers_root cov).symm.trans r)
-      · exact .inr ⟨k, e, at_longer t.pre hk, kind, before.longer t.pre⟩
+/-- Once an actual take has supplied the ordinary holder witness, the
+continuation no longer needs the path of the original borrow. -/
+theorem kept_next (g : Good c env J V den m') (t : Turn c env J V den m m' src)
+    (shorter : ∀ b : Machine P, Good c env J V den b → b.trace.size < m'.trace.size → b.ended = none →
+      UsesLast c env b)
+    (runs : m'.ended = none) (was : m.liveAt o = true) (live : m'.liveAt o = true)
+    (first : (Machine.start c : Machine P).trace.size ≤ i) (old : i < m.trace.size)
+    (kept : Kept c env m o i) : Kept c env m' o i := by
+  rcases kept with ⟨h, held, plain, w⟩ | ⟨k, e, hk, kind, before⟩
+  · rcases HandleSteps.holders_lose t.reach t.step h held with still | takes
+    · exact .inl ⟨h, still, plain, seen_next t w⟩
+    · refine taken_kept t runs was live held plain takes first (taken_comes t old plain takes w.1 ?_)
+      intro p v eq r l d a low hl kl writes cov
+      exact released_after g t shorter (w.2 p v eq r) low hl kl writes ((covers_root cov).symm.trans r)
+  · exact .inr ⟨k, e, at_longer t.pre hk, kind, before.longer t.pre⟩
 
-/-- Both halves at a machine that meets the premises, the first for each
-creation a step made. -/
-theorem holders_keep (g : Good c env J V den m) (runs : m.ended = none)
-    (live : m.liveAt o = true) :
-    (∀ (i : Nat) (e : Event), (Machine.start c : Machine P).trace.size ≤ i → m.trace[i]? = some e →
-      e.kind = .create o → ∀ h, m.heldAt o h = true → SettledFor c env m i h) ∧
-    ∀ (m₀ m₁ : Machine P) (src : StepSource) (i : Nat), StepOn c env m m₀ m₁ src →
-      (∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject o = true) → LeadingUse m₀ m₁ i →
-      (∃ h, m.heldAt o h = true ∧ SeenAt c env m o i h) ∨
-        ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.kind = .handleEnd o ∧ AtOrBefore m.trace i k :=
-  ⟨fun _ _ first hi made _ held => creations_settled g runs live first hi made held,
-    fun m₀ m₁ s i on used lead => (uses_kept _ m g (Nat.lt_succ_self _) runs o live m₀ m₁ s i on used lead).imp
-      (fun ⟨h, held, _, w⟩ => ⟨h, held, w.1⟩) fun h => h⟩
-
-end HolderOrder
-
-/-- The creation of a live object comes before whoever holds a handle of it,
-and each use of the object before whoever takes the handle last. -/
-theorem holdersKeepOrder : HoldersKeepOrder := by
-  intro C P Q _ c env J V den m sound permitted values reach faithful free order runs o live
-  obtain ⟨settled, kept⟩ :=
-    HolderOrder.holders_keep ⟨sound, permitted, values, reach, faithful, free, order⟩ runs live
-  exact ⟨settled, kept⟩
-
-namespace HolderOrder
-
-theorem handlesOrdered : HandlesOrdered :=
-  handlesOrdered_of statementUsesOrdered handlesMove holdersKeepOrder
-
-theorem frozenWordsOrdered : FrozenWordsOrdered :=
-  frozenWordsOrdered_of handlesOrdered
-
-theorem chapterTwelveRaceFree : ChapterTwelveRaceFree :=
-  chapterTwelveRaceFree_of bindingsOrdered statesOrdered handlesOrdered frozenWordsOrdered
-
-#print axioms handlesOrdered
-#print axioms frozenWordsOrdered
-#print axioms chapterTwelveRaceFree
+/-- Follow a use that is kept at the end of its step along the rest of the
+execution. What made it so, a read or a take, no longer matters. -/
+theorem kept_after (g : Good c env J V den m) (last : Shorter (P := P) c env J V den m.trace.size)
+    {m₁ : Machine P} (on : StepOn c env m m₀ m₁ src) (there : m₁.obj? o ≠ none) (lead : LeadingUse m₀ m₁ i)
+    (now : m₁.ended = none → m₁.liveAt o = true → Kept c env m₁ o i) (runs : m.ended = none)
+    (live : m.liveAt o = true) : Kept c env m o i := by
+  have start := on.before.tail on.step
+  refine reaches_invariant (fun x : Machine P => Reaches c env x m → x.ended = none → x.liveAt o = true →
+    Kept c env x o i) ?_ ?_ on.after (.refl _) runs live
+  · exact fun _ => now
+  · intro x y src path ih' step rest runs live
+    have begin' := Lineage.append start path
+    have gy := g.back (begin'.tail step) rest
+    have t := gy.turn begin' step
+    have was := live_before begin' step live (stays start path there)
+    have most := size_le (begin'.tail step) rest
+    refine kept_next gy t (last.mono most) runs was live
+      (Nat.le_trans (start_size on.before) lead.1) ?_ (ih' (.step _ _ _ _ step rest) t.running was)
+    obtain ⟨_, _, hi, _⟩ := lead
+    exact Nat.lt_of_lt_of_le (inside hi) (size_le start path)
 
 end HolderOrder
 
