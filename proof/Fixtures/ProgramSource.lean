@@ -299,14 +299,14 @@ open Kernel.Modules.Reader (stdDir)
 
 /-- Two named entries, a private alternative and an unselected generic.
 The process function has an interface and no source body. -/
-def entryGraph (secondResult : String) (extra : String := "") : SourceProgram :=
+def entryGraph (secondResult : String) (extra : String := "") (aliases : String := "") : SourceProgram :=
   inputOf (.graph []) [[], stdDir, stdDir ++ ["process"]]
     [(([], "modules.wfg"), "pkg: [std::process];\n\nentry one = pkg::first;\nentry two = pkg::second;\n"),
      ((stdDir, "modules.wfg"), "pkg::process: [];\n"),
      ((stdDir ++ ["process"], "module.wfm"),
       "public opaque nocopy struct ExitStatus {\n}\n\npublic struct Inputs {\n  drivers: u64;\n}\n\npublic fn exit_status(code: u8) -> result: ExitStatus pure doc \"Reports code.\";\n"),
      (([], "module.wfm"),
-      "public fn first() -> result: std::process::ExitStatus pure doc \"One.\";\n\npublic fn second() -> result: " ++
+      aliases ++ "public fn first() -> result: std::process::ExitStatus pure doc \"One.\";\n\npublic fn second() -> result: " ++
       secondResult ++ " pure doc \"Two.\";\n"),
      (([], "main.wf"),
       "fn first() -> result: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n\n" ++
@@ -332,17 +332,46 @@ def selecting (name : String) : Given := { given with entry := some (.decl ⟨[]
 
 -- The same typed records are judged with and without the private selection.
 open Kernel.Modules Kernel.Modules.Fixtures in
-def privateVerdict (selected : Option DeclRef) : Modules.Verdict :=
-  let src := entryGraph "std::process::ExitStatus"
-    "\nfn main() -> result: unit pure {\n  return unit;\n}\n"
+def graphVerdict (src : SourceProgram) (selected : Option DeclRef) : Modules.Verdict :=
   let p := typedProgram given src
   check fixtureParams given.fuel (selectFor p) (chapter6Judgments fixtureParams l3Fixture)
     (perFunction (chapter6InstanceCheck fixtureParams l3Fixture)) fixtureSupplied p selected
+
+def privateVerdict (selected : Option DeclRef) : Modules.Verdict :=
+  graphVerdict (entryGraph "std::process::ExitStatus"
+    "\nfn main() -> result: unit pure {\n  return unit;\n}\n") selected
 
 #guard privateVerdict none == .accept
 #guard privateVerdict (selecting "first").entry == .accept
 #guard match privateVerdict (selecting "main").entry with
   | .reject r => r.rule == "PROG-3" && r.site.file == mainFile && r.site.stop == r.site.start + 4
+  | _ => false
+
+-- Use the full module judgment so that MOD-15 also compares the
+-- interface alias with the qualified spelling in the definition.
+def aliasedEntry := entryGraph "Status" "" "alias Status = std::process::ExitStatus;\n\n"
+
+#guard graphVerdict aliasedEntry (selecting "second").entry == .accept
+#guard graphVerdict entries (selecting "third").entry == .accept
+#guard match graphVerdict (entryGraph "unit") (selecting "first").entry with
+  | .reject r => r.rule == "PROG-3" && r.site.file == ([], "module.wfm")
+  | _ => false
+
+def privateInputs := entryGraph "std::process::ExitStatus"
+  ("\nfn main(invocation: std::process::Inputs)" ++ Process.statusBody)
+
+#guard graphVerdict privateInputs (selecting "main").entry == .accept
+#guard graphVerdict (entryGraph "std::process::ExitStatus" ("\n" ++ Process.generic))
+  (selecting "first").entry == .accept
+
+-- A private homonym has the right short name and field, but a
+-- different declaration. Only selecting the function makes it an entry.
+def homonymEntry := entryGraph "std::process::ExitStatus"
+  ("\nstruct Inputs {\n  drivers: u64;\n}\n\nfn main(invocation: Inputs)" ++ Process.statusBody)
+
+#guard graphVerdict homonymEntry (selecting "first").entry == .accept
+#guard match graphVerdict homonymEntry (selecting "main").entry with
+  | .reject r => r.rule == "PROG-3" && r.site.file == mainFile
   | _ => false
 
 def mainText (g : Given) (src : SourceProgram) : Option (List String) :=
@@ -357,6 +386,7 @@ def expectedMain (localValue : Option String) : List String :=
 #guard ["first", "second", "third"].all fun f =>
   signatureReports (selecting f) (ReadRecords.readProgram entries) == [] && unreadSource (selecting f) entries == []
 #guard mainText (selecting "first") entries == some (expectedMain none)
+#guard mainText (selecting "second") aliasedEntry == some (expectedMain (some "2_u8"))
 #guard [("second", "2_u8"), ("third", "3_u8")].all fun (f, x) =>
   mainText (selecting f) entries == some (expectedMain (some x))
 #guard ["first", "second", "third"].all fun f =>

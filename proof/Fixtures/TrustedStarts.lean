@@ -329,7 +329,7 @@ private theorem scalarWalk (i : Nat) (x : StartObject) (get : (retained false).o
 typing. Use the actual body and constants, including unused constants. -/
 private theorem unsharedStart {input : EntryStart} {ct : String → Ty} {ot : Nat → Ty}
     (formed : input.Formed) (typed : StartTyped actual (some {}) [] input ct ot)
-    (kinds : ∀ i x, input.objects[i]? = some x → x.kind ≠ .shared)
+    (kinds : ∀ (i : Nat) (x : StartObject), input.objects[i]? = some x → x.kind ≠ .shared)
     (b : Body Ty) (params : b.params = []) (constants : List (String × Ty × Owned))
     {σ : StateSetting} (ownType : σ.Ty → Option Ty) (history : σ.History) (store : Store) :
     StartFormed actual (some b) input (StatesMeet (σ := σ) ownType history store input) constants where
