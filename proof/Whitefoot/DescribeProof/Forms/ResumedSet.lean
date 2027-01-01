@@ -106,7 +106,7 @@ theorem Here.target_fits (h : Here R src m prior s f strand fn s0 st0 inputs) (a
       (fun _ free => nameTy_scope free) (fun x a held ver ty hv ht => ?_) S.names S.refers
     exfalso
     have want := typed _ ty (rootTyOf_some hv ht)
-    obtain ⟨m', hm, _⟩ := want.slot (RootTypes.saved_slot S.numbered (StateProof.mem_of_lookup _ held) none f.point.pos)
+    obtain ⟨m', hm, _⟩ := RootTypes.Want.current reads h.mem S.numbered (StateProof.mem_of_lookup _ held) (index := none) (.inl rfl) want
     rw [noSlots] at hm
     cases hm
   have base := S.place_typed (prm := R.params src) (src := R.source src) fit

@@ -290,7 +290,7 @@ theorem list_brings (stands : stmtAt f.body pt.pos = some t) (kind : t.stmt.prod
     · exact hValue _ _ _ named_nil
     · next m moves =>
       split
-      · exact hValue _ _ _ (named_map fun _ _ => trivial)
+      · exact hValue _ _ _ named_nil
       · split
         · next made =>
           exact mk_brings reads hf stands (aims_own quiet _ (by omega)) no_est

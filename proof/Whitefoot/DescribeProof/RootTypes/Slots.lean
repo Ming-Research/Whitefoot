@@ -138,7 +138,7 @@ theorem parts_wanted {index : Option Nat} (key : saveIndex prm src f pos phase =
   subst x
   have slot := saved_slot (held_numbered reads hf held) hz index pos
   refine ⟨fun b => absurd b (slot_no_binding reads hf slot), fun b _ e => absurd e (slot_no_referent slot),
-    fun no => absurd slot no, fun _ => ⟨m, hm, z, hz, by rw [key], fun mem => ?_, parts⟩⟩
+    fun no => absurd slot no, fun _ => .inl ⟨m, hm, z, hz, by rw [key], fun mem => ?_, parts⟩⟩
   obtain ⟨ks, atom⟩ : ∃ ks, heldAtom z.2 = .node "atom" ks := by
     obtain ⟨ks, e⟩ := (all z hz).2.1
     unfold heldAtom

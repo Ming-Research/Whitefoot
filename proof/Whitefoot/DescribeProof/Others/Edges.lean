@@ -487,7 +487,7 @@ theorem listEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
     split
     · exact hValue _ _ _ closed_nil
     · split
-      · exact hValue _ _ _ (closed_map fun _ => rfl)
+      · exact hValue _ _ _ closed_nil
       · split
         · exact mkEdge_inner flat (aims_own (by simp only [closedPhase, Bool.or_eq_false_iff, beq_eq_false_iff_ne]; omega))
             fun _ => no_call

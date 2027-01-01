@@ -736,7 +736,7 @@ theorem listEdges_tidy {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
     · exact hValue _ _ _ tidy_nil
     · next m moves =>
       split
-      · exact hValue _ _ _ (Free.tidy free_leaves)
+      · exact hValue _ _ _ tidy_nil
       · split
         · next made =>
           exact edges_made (Free.tidy (part_free (some i) (m := m) made (numbered e m at_ moves))) fun _ e => by cases e
@@ -978,14 +978,14 @@ theorem temps_walk (laws : StateLaws σ) {rootTy : String → Option σ.Ty} {pag
     obtain ⟨want, clean⟩ := O.left e he r ty way.1 out
     refine ⟨⟨want, free, fun s zero => ?_⟩, fun q headed => ⟨clean q headed, free⟩⟩
     have at_ := (live_at _ _ _ _ he).1
-    have out : r ∉ RootTypes.goneAt prm src f e.src.pos e.src.phase := fun h => out (by
-      unfold goneOn
-      rw [zero, ite_eq_right (by decide)]
-      exact h)
-    rcases RootTypes.want_left way.1 out with clean | ⟨stays, some_⟩
-    · exact clean.slot s
-    · obtain ⟨_, _, _, _, later⟩ := RootTypes.slots_carried at_ (RootTypes.not_joined at_ (live_edge he).2) stays some_
-      exact later zero
+    cases idx : saveIndex prm src f e.src.pos e.src.phase with
+    | some i => exact (RootTypes.stage_carried idx at_ way.1).2.1 zero
+    | none =>
+      obtain ⟨active, ordinary⟩ := RootTypes.outside_items (sp := sp) (ty := ty) idx out
+      rcases RootTypes.want_left way.1 active (ordinary (by omega)) with clean | ⟨stays, some_⟩
+      · exact clean.slot s
+      · obtain ⟨_, _, _, _, later⟩ := RootTypes.slots_carried at_ (RootTypes.not_joined at_ (live_edge he).2) stays some_
+        exact later zero
   · obtain ⟨called, passes, has⟩ := O.binder e he q o b own headed opened counted
     exact ⟨called, passes, fun st hst _ hf => has st hst (known e he st hst) hf⟩
 

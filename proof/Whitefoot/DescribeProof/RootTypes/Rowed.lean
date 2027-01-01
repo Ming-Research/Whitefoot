@@ -124,8 +124,8 @@ waits for a join. -/
 theorem row_good (here : pt.pos ∈ fnPositions f) (w : WF st) (typed : Typed (Want prm sp src f pt.pos pt.phase) st)
     (res : Reached prm sp src f pt.pos pt.phase st) :
     ∀ e ∈ symEdgesOf prm sp src f pt,
-      RowGood (Want prm sp src f pt.pos pt.phase) (goneOn prm src f e pt.pos pt.phase) st e := by
-  unfold symEdgesOf goneOn
+      RowGood (Want prm sp src f pt.pos pt.phase) (rowGone prm src f e pt.pos pt.phase) st e := by
+  unfold symEdgesOf rowGone
   split
   · intro e he
     cases he
@@ -313,6 +313,160 @@ theorem mk_at {established : List String} {k p : Nat} {passed : List Passed} {ac
   cases List.mem_singleton.1 hx
   cases eq
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+/-- The saving edge resumes this item. All other item edges advance,
+including the edge whose result comes from a call. -/
+theorem item_destination {es : List Tree} {i : Nat} {second : Bool} {fuel : Nat} {rd : ActReads σ}
+    (hs : stmtAt f.body pt.pos = some s0) :
+    ∀ e ∈ listEdges prm sp src f pt rd fuel es i second,
+      e.passed = [] ∧ e.dst.pos = pt.pos ∧
+        (e.dst.phase = afterListed es.length i ∨ e.dst.phase = 20 + 2 * i + 1) := by
+  let P := fun e : SymEdge σ => e.passed = [] ∧ e.dst.pos = pt.pos ∧
+    (e.dst.phase = afterListed es.length i ∨ e.dst.phase = 20 + 2 * i + 1)
+  have made : ∀ p, (p = afterListed es.length i ∨ p = 20 + 2 * i + 1) →
+      ∀ acts call owns, ∀ e ∈ mkEdge (σ := σ) f pt [] 0 (some ((pt.pos, p), [])) acts call owns, P e := by
+    intro p hp acts call owns e he
+    unfold mkEdge at he
+    rw [Option.map_some, stays_here hs] at he
+    obtain ⟨x, hx, eq⟩ := List.mem_map.mp he
+    cases List.mem_singleton.mp hx
+    cases eq
+    cases call <;> exact ⟨rfl, rfl, hp⟩
+  unfold listEdges
+  extract_lets nm value
+  have delivers : ∀ r x ends, ∀ e ∈ value r x ends, P e := by
+    intro r x ends
+    simp only [value]
+    split
+    · split
+      · exact made _ (.inl rfl) _ _ _
+      · exact fun _ h => by cases h
+    · split
+      · intro e he
+        obtain ⟨d, hd, rfl⟩ := List.mem_map.mp he
+        exact made _ (.inl rfl) _ _ _ d hd
+      · exact fun _ h => by cases h
+    · exact fun _ h => by cases h
+    · split
+      · exact made _ (.inl rfl) _ _ _
+      · exact fun _ h => by cases h
+  split
+  · exact fun _ h => by cases h
+  · dsimp only [listedItem, ListedItem.resume]
+    split
+    · exact delivers _ _ _
+    · split
+      · exact delivers _ _ _
+      · split
+        · exact made _ (.inr rfl) _ _ _
+        · exact fun _ h => by cases h
+
+theorem saved_stage {i : Nat} (idx : saveIndex prm src f pos phase = some i) :
+    ∃ s, stmtAt f.body pos = some s ∧ ∃ es second,
+      listStage? prm src f.name s.stmt phase = some (es, i, second) := by
+  unfold saveIndex at idx
+  obtain ⟨⟨es, j, second⟩, found, rfl⟩ := Option.map_eq_some_iff.mp idx
+  obtain ⟨s, hs, stage⟩ := Option.bind_eq_some_iff.mp found
+  exact ⟨s, hs, es, second, stage⟩
+
+theorem Earlier.ends {r : String} {ty : σ.Ty} (h : Earlier prm sp src f pos phase r ty) :
+    r ∈ listedEndsAt f pos := by
+  obtain ⟨j, saved, idx, _, m, hm, x, hx, eq, _⟩ := h
+  obtain ⟨s, hs, es, second, stage⟩ := saved_stage idx
+  rw [stage_held hs stage] at hm
+  obtain ⟨e, item, moved⟩ := Option.bind_eq_some_iff.mp (Option.mem_toList.mp hm)
+  have exprs : es = s.stmt.kids.filter (·.prod == "expr") := stage_exprs stage
+  simp only [listedEndsAt, hs, Option.map_some, Option.getD_some, ← exprs, listedOperandEnds,
+    List.mem_reverse, List.mem_flatMap]
+  refine ⟨(e, j), List.mem_zipIdx_iff_getElem?.mpr item, ?_⟩
+  exact ListedItem.mem_operandRoots.mpr ⟨m, moved, x, hx, eq⟩
+
+theorem Earlier.collecting {r : String} {ty : σ.Ty} (h : Earlier prm sp src f pos 17 r ty) :
+    collectingAt prm src f pos 17 = true := by
+  obtain ⟨_, _, idx, _⟩ := h
+  obtain ⟨s, hs, es, second, stage⟩ := saved_stage idx
+  unfold collectingAt
+  rw [hs, Option.bind_some]
+  unfold listStage? at stage ⊢
+  cases ht : stagedList? prm src f.name s.stmt with
+  | none => rw [ht] at stage; cases stage
+  | some => rfl
+
+theorem outside_items {e : SymEdge σ} {r : String} {ty : σ.Ty}
+    (idx : saveIndex prm src f pos phase = none)
+    (off : r ∉ goneOn prm src f e pos phase) :
+    ¬Earlier prm sp src f pos phase r ty ∧
+    (e.dst.phase ≠ 16 → r ∉ goneAt prm src f pos phase) := by
+  constructor
+  · intro earlier
+    have pack : phase = 17 := by
+      obtain ⟨_, _, _, before, _⟩ := earlier
+      rcases before with h | ⟨_, now, _⟩
+      · exact h
+      · rw [idx] at now; cases now
+    subst phase
+    apply off
+    rw [goneOn, ite_eq_left earlier.collecting]
+    exact earlier.ends
+  · intro away mem
+    apply off
+    unfold goneOn
+    split
+    · next collecting =>
+      obtain ⟨_, stage⟩ := Bool.and_eq_true_iff.mp collecting
+      obtain ⟨_, found⟩ := Option.isSome_iff_exists.mp stage
+      obtain ⟨s, hs, listed⟩ := Option.bind_eq_some_iff.mp found
+      unfold listStage? at listed
+      obtain ⟨es, staged, _⟩ := Option.bind_eq_some_iff.mp listed
+      have empty : heldMoves prm src f pos phase = [] := by
+        unfold heldMoves
+        rw [hs]
+        dsimp only
+        cases h : listStage? prm src f.name s.stmt phase with
+        | none => simp [statementMove?, staged]
+        | some x => rw [save_index hs h] at idx; cases idx
+      rw [gone_nil (.inl empty)] at mem
+      cases mem
+    · simp only [rowGone, beq_eq_false_iff_ne.mpr away, idx, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      exact mem
+
+theorem stage_carried {i : Nat} {e : SymEdge σ} {r : String} {ty : σ.Ty}
+    (idx : saveIndex prm src f pt.pos pt.phase = some i)
+    (he : e ∈ symEdgesOf prm sp src f pt) (want : Want prm sp src f pt.pos pt.phase r ty) :
+    e.passed = [] ∧ e.dst.phase ≠ 0 ∧ Want prm sp src f e.dst.pos e.dst.phase r ty := by
+  obtain ⟨s, hs, es, second, stage⟩ := saved_stage idx
+  unfold symEdgesOf at he
+  simp only [hs, stage] at he
+  obtain ⟨passed, here, dest⟩ := item_destination hs he
+  rw [here]
+  have next := (stage_next stage).2
+  have range := (stage_return stage).2.1
+  unfold afterListed at dest
+  have later : e.dst.phase = 17 ∨ 20 ≤ e.dst.phase ∧ i ≤ (e.dst.phase - 20) / 2 := by
+    split at dest <;> omega
+  refine ⟨passed, by omega, want.binding, want.referent, want.kind, fun slot => ?_⟩
+  rcases want.slot slot with ⟨m, hm, x, hx, eq, rest⟩ | ⟨j, saved, origin, before, rest⟩
+  · rw [idx] at eq
+    rcases later with pack | ⟨large, le⟩
+    · exact .inr ⟨i, pt.phase, idx, .inl pack, m, slots_held hm, x, hx, eq, rest⟩
+    have stage' := next _ large
+    have idx' := save_index hs stage'
+    rw [Option.map_some] at idx'
+    rcases Nat.eq_or_lt_of_le le with same | lt
+    · refine .inl ⟨m, ?_, x, hx, ?_, rest⟩
+      · rw [stage_slots hs stage', stage_held hs stage', ← same]
+        rw [stage_slots hs stage, stage_held hs stage] at hm
+        exact hm
+      · rw [idx', ← same]
+        exact eq
+    · exact .inr ⟨i, pt.phase, idx, .inr ⟨_, idx', lt⟩, m, slots_held hm, x, hx, eq, rest⟩
+  · refine .inr ⟨j, saved, origin, ?_, rest⟩
+    rcases later with pack | ⟨large, le⟩
+    · exact .inl pack
+    rcases before with pack | ⟨k, at_, lt⟩
+    · omega
+    have same := Option.some.inj (idx.symm.trans at_)
+    exact .inr ⟨(e.dst.phase - 20) / 2, save_index hs (next _ large), by omega⟩
 
 /-- No edge goes on past the join of a transfer: its row ends the activation. -/
 theorem not_joined {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt) (none_ : e.exit = none) :

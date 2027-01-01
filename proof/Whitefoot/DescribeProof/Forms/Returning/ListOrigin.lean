@@ -260,7 +260,7 @@ theorem retained_operand_save {bound : List (String × Owned)} {pt : SourcePt}
     exact Option.mem_toList.2 (Option.bind_eq_some_iff.2 ⟨e, item, saved⟩)
   have number := held_numbered reads hf active
   have hx := List.mem_of_getElem? operand
-  obtain ⟨other, slot, y, hy, key, typed, parts⟩ := want.slot (saved_slot number hx (some i) pt.pos)
+  obtain ⟨other, slot, y, hy, key, typed, parts⟩ := Want.current reads hf number hx (index := some i) (.inr (by rw [save_index stands stage]; rfl)) want
   have sameMove := held_one active (slots_held slot)
   subst other
   rw [save_index stands stage, Option.map_some] at key

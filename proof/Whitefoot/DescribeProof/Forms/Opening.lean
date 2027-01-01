@@ -499,7 +499,7 @@ theorem listEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     split
     · exact hValue _ _ _ closed_nil
     · split
-      · exact hValue _ _ _ (closed_map fun _ => rfl)
+      · exact hValue _ _ _ closed_nil
       · split
         · exact mkEdge_closed (partMove_closed (by assumption))
         · exact shut_nil

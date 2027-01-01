@@ -426,7 +426,7 @@ theorem listEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
   · split
     · exact hValue _ _ _ batch_nil
     · split
-      · exact hValue _ _ _ (batch_map fun _ => rfl)
+      · exact hValue _ _ _ batch_nil
       · split
         · exact mkEdge_batch (LengthEdges.moved (by assumption)) trivial
         · exact edges_nil

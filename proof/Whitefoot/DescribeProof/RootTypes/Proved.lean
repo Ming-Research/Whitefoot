@@ -144,29 +144,36 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
       exact gives _ ((keeps_acts laws w f3).value val)
   · obtain ⟨mem, none_⟩ := live_edge he
     have at_ := (edge_at prm sp src f mem).1
-    by_cases wait : (e.dst.phase == 16) = true
-    · have wait := eq_of_beq wait
-      obtain ⟨here, slots, index⟩ := slots_joined at_ none_ wait
-      refine ⟨?_, fun q headed => ?_⟩
-      · rw [here]
-        refine ⟨want.binding, want.referent, want.kind, fun s => ?_⟩
-        rw [index]
-        obtain ⟨m, hm, rest⟩ := want.slot s
-        exact ⟨m, by rw [slots]; exact slots_held hm, rest⟩
-      · have loop := (Formed.live_arrives prm sp src f e he).1.1.symm.trans headed
-        dsimp only at loop
-        rw [wait, joined_unlooped] at loop
-        cases loop
-    have off : r ∉ goneAt prm src f e.src.pos e.src.phase := fun h => off (by
-      unfold goneOn
-      rw [ite_eq_right wait]
-      exact h)
-    rcases want_left want off with clean | ⟨stays, some_⟩
-    · exact ⟨clean.want _ _, fun _ _ => clean⟩
-    · obtain ⟨passed, here, slots, index, _⟩ := slots_carried at_ (not_joined at_ none_) stays some_
-      refine ⟨?_, fun q headed => by rw [passed] at headed; cases headed⟩
-      rw [here]
-      exact ⟨want.binding, want.referent, want.kind, fun s => by rw [slots, index]; exact want.slot s⟩
+    cases idx : saveIndex prm src f e.src.pos e.src.phase with
+    | some i =>
+      obtain ⟨passed, _, next⟩ := stage_carried idx at_ want
+      exact ⟨next, fun q headed => by rw [passed] at headed; cases headed⟩
+    | none =>
+      obtain ⟨active, out⟩ := outside_items (sp := sp) (ty := ty) idx off
+      by_cases wait : (e.dst.phase == 16) = true
+      · have wait := eq_of_beq wait
+        obtain ⟨here, slots, index⟩ := slots_joined at_ none_ wait
+        refine ⟨?_, fun q headed => ?_⟩
+        · rw [here]
+          refine ⟨want.binding, want.referent, want.kind, fun s => ?_⟩
+          left
+          unfold Current
+          rw [index]
+          obtain ⟨m, hm, rest⟩ := (want.slot s).resolve_right active
+          exact ⟨m, by rw [slots]; exact slots_held hm, rest⟩
+        · have loop := (Formed.live_arrives prm sp src f e he).1.1.symm.trans headed
+          dsimp only at loop
+          rw [wait, joined_unlooped] at loop
+          cases loop
+      rcases want_left want active (out (fun h => wait (beq_iff_eq.mpr h))) with clean | ⟨stays, some_⟩
+      · exact ⟨clean.want _ _, fun _ _ => clean⟩
+      · obtain ⟨passed, here, slots, index, _⟩ := slots_carried at_ (not_joined at_ none_) stays some_
+        refine ⟨?_, fun q headed => by rw [passed] at headed; cases headed⟩
+        rw [here]
+        exact ⟨want.binding, want.referent, want.kind, fun s => .inl (by
+          unfold Current
+          rw [slots, index]
+          exact (want.slot s).resolve_right active)⟩
   · obtain ⟨s0, x, hs, is, one, root, _⟩ := headerInfo_counts counts opened b counted
     unfold entersOwn at own
     rw [Bool.and_eq_true] at own
@@ -306,7 +313,9 @@ theorem transfer_off_entry (R : Reader) (src : SourceProgram) (accepts : R.Accep
 machine makes for itself, or the slot of a value a part move holds there. -/
 def Named (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) (r : String) : Prop :=
   r ∈ bindingRoots f ∨ (∃ b, r = referentName b) ∨ (∃ w ∈ machineWords, ∃ q, r = binderName w q) ∨
-    ∃ m ∈ heldMoves prm src f pos phase, ∃ x ∈ m.held, r = binderName (saveKey (saveIndex prm src f pos phase) x.1) pos
+    ∃ saved, ∃ m ∈ heldMoves prm src f pos saved, ∃ x ∈ m.held,
+      r = binderName (saveKey (saveIndex prm src f pos saved) x.1) pos ∧
+      (saved = phase ∨ phase = 17 ∨ ∃ i j, saveIndex prm src f pos phase = some i ∧ saveIndex prm src f pos saved = some j ∧ j < i)
 
 theorem want_named {pos : SPos} {phase : Nat} {st : State σ} (w : WF st) (typed : Typed (Want prm sp src f pos phase) st) :
     ∀ r ver, st.rootVer r = some ver → Named prm src f pos phase r := by
@@ -314,8 +323,13 @@ theorem want_named {pos : SPos} {phase : Nat} {st : State σ} (w : WF st) (typed
   obtain ⟨ty, ht⟩ := Writes.version_typed w hv
   have want := typed r ty (rootTyOf_some hv ht)
   by_cases slot : Slot r
-  · obtain ⟨m, hm, x, hx, e, _⟩ := want.slot slot
-    exact .inr (.inr (.inr ⟨m, slots_held hm, x, hx, e⟩))
+  · refine .inr (.inr (.inr ?_))
+    rcases want.slot slot with ⟨m, hm, x, hx, e, _⟩ | ⟨j, saved, idx, before, m, hm, x, hx, e, _⟩
+    · exact ⟨phase, m, slots_held hm, x, hx, e, .inl rfl⟩
+    · refine ⟨saved, m, hm, x, hx, by rw [idx]; exact e, .inr ?_⟩
+      rcases before with pack | ⟨i, now, lt⟩
+      · exact .inl pack
+      · exact .inr ⟨i, j, now, idx, lt⟩
   · rcases want.kind slot with h | h | h
     · exact .inl h
     · obtain ⟨b, _, eq⟩ := h

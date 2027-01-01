@@ -223,9 +223,15 @@ def goneAt (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase :
 
 /-- The slots that leave on an edge: those of the row at its source, but none
 where a transfer waits for a join, whose own edge lets them leave. -/
-def goneOn (prm : RowParams) (src : Source) (f : SourceFn) (e : SymEdge σ) (pos : SPos) (phase : Nat) : List String :=
+def rowGone (prm : RowParams) (src : Source) (f : SourceFn) (e : SymEdge σ) (pos : SPos) (phase : Nat) : List String :=
   if e.dst.phase == 16 then []
   else if (saveIndex prm src f pos phase).isSome then [] else goneAt prm src f pos phase
+
+def collectingAt (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) : Bool :=
+  phase == 17 && ((stmtAt f.body pos).bind fun s => listStage? prm src f.name s.stmt 0).isSome
+
+def goneOn (prm : RowParams) (src : Source) (f : SourceFn) (e : SymEdge σ) (pos : SPos) (phase : Nat) : List String :=
+  if collectingAt prm src f pos phase then listedEndsAt f pos else rowGone prm src f e pos phase
 
 /-- What the roots that are no slot are: bindings, what the bindings refer to,
 and the machine's own. -/
@@ -248,6 +254,23 @@ structure Clean (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f 
   kind : Kinds f r
   slot : ¬Slot r
 
+/-- The current rewrite, including the saving row itself. -/
+def Current (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat)
+    (r : String) (ty : σ.Ty) : Prop :=
+  ∃ m ∈ slotsAt prm src f pos phase, ∃ x ∈ m.held, r = binderName (saveKey (saveIndex prm src f pos phase) x.1) pos ∧
+    ((pos, atomExpr (heldAtom x.2)) ∈ typedExprs f → operandTy sp f pos (heldAtom x.2) = some ty) ∧
+    MovesParts σ prm src f pos m
+
+/-- An earlier item keeps its own source move and type through collection.
+The witness uses the original saving phase, without replaying earlier items. -/
+def Earlier (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat)
+    (r : String) (ty : σ.Ty) : Prop :=
+  ∃ j saved, saveIndex prm src f pos saved = some j ∧
+    (phase = 17 ∨ ∃ i, saveIndex prm src f pos phase = some i ∧ j < i) ∧
+    ∃ m ∈ heldMoves prm src f pos saved, ∃ x ∈ m.held, r = binderName (listedKey j x.1) pos ∧
+      ((pos, atomExpr (heldAtom x.2)) ∈ typedExprs f → operandTy sp f pos (heldAtom x.2) = some ty) ∧
+      MovesParts σ prm src f pos m
+
 /-- What a point wants of the type of a root. A slot is of a move whose first
 row has acts, so its parts are places that have types (`MovesParts`). -/
 structure Want (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat)
@@ -255,18 +278,45 @@ structure Want (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
   binding : r ∈ bindingRoots f → Fixed prm sp src f r ty
   referent : ∀ b ∈ bindingRoots f, r = referentName b → ∃ t, Fixed prm sp src f b t ∧ σ.referent t = some ty
   kind : ¬Slot r → Kinds f r
-  slot : Slot r → ∃ m ∈ slotsAt prm src f pos phase, ∃ x ∈ m.held, r = binderName (saveKey (saveIndex prm src f pos phase) x.1) pos ∧
-    ((pos, atomExpr (heldAtom x.2)) ∈ typedExprs f → operandTy sp f pos (heldAtom x.2) = some ty) ∧
-    MovesParts σ prm src f pos m
+  slot : Slot r → Current prm sp src f pos phase r ty ∨ Earlier prm sp src f pos phase r ty
+
+theorem Want.current {phase : Nat} {ty : σ.Ty} {index : Option Nat} {m : PartMove} {x : String × Tree}
+    (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+    (number : Numbered m.held) (hx : x ∈ m.held)
+    (idx : index = none ∨ index = saveIndex prm src f pos phase)
+    (h : Want prm sp src f pos phase (binderName (saveKey index x.1) pos) ty) :
+    Current prm sp src f pos phase (binderName (saveKey index x.1) pos) ty := by
+  rcases h.slot (saved_slot number hx index pos) with cur | ⟨j, _, _, before, n, hn, y, hy, eq, _⟩
+  · exact cur
+  have key := binder_name eq
+  cases index with
+  | none =>
+    obtain ⟨k, hk⟩ := List.getElem?_of_mem hx
+    obtain ⟨l, hl⟩ := List.getElem?_of_mem hy
+    rw [number k x hk, held_numbered reads hf hn l y hl] at key
+    exact absurd key (local_not_listed k l j)
+  | some i =>
+    change binderName x.1 [i] = binderName y.1 [j] at key
+    have same : i = j := (List.cons.inj (binder_position key)).1
+    have now := (idx.resolve_left (Option.some_ne_none _)).symm
+    rcases before with rfl | ⟨k, at_, lt⟩
+    · unfold saveIndex listStage? at now
+      cases hs : stmtAt f.body pos with
+      | none => simp [hs] at now
+      | some s =>
+        cases ht : stagedList? prm src f.name s.stmt <;> simp [hs, ht] at now
+    · have := Option.some.inj (now.symm.trans at_)
+      omega
 
 theorem Clean.want {r : String} {ty : σ.Ty} (h : Clean prm sp src f r ty) (pos : SPos) (phase : Nat) :
     Want prm sp src f pos phase r ty := ⟨h.binding, h.referent, fun _ => h.kind, fun s => absurd s h.slot⟩
 
 theorem want_left {phase : Nat} {r : String} {ty : σ.Ty} (h : Want prm sp src f pos phase r ty)
+    (active : ¬Earlier prm sp src f pos phase r ty)
     (stays : r ∉ goneAt prm src f pos phase) : Clean prm sp src f r ty ∨
       leavingSlots prm src f pos phase = false ∧ slotsAt prm src f pos phase ≠ [] := by
   by_cases s : Slot r
-  · obtain ⟨m, hm, x, hx, e, _⟩ := h.slot s
+  · obtain ⟨m, hm, x, hx, e, _⟩ := (h.slot s).resolve_right active
     refine .inr ⟨?_, fun none_ => by rw [none_] at hm; cases hm⟩
     cases leaves : leavingSlots prm src f pos phase with
     | false => rfl
@@ -297,13 +347,13 @@ theorem roots_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     intro b hb ver hv
     obtain ⟨ty, ht, want⟩ := at_ hv
     rw [ht, want.binding hb _ _ map]
-  refine ⟨bindings, roots_referent reads hf map bindings fun b hb ver hv => ?_, fun index _ m hm x hx mem ver hv => ?_⟩
+  refine ⟨bindings, roots_referent reads hf map bindings fun b hb ver hv => ?_, fun index idx m hm x hx mem ver hv => ?_⟩
   · obtain ⟨ty, ht, want⟩ := at_ hv
     obtain ⟨t, fixed, refers⟩ := want.referent b hb rfl
     rw [ht, fixed _ _ map, Option.bind_some, refers]
   · obtain ⟨ty, ht, want⟩ := at_ hv
     have number := held_numbered reads hf hm
-    obtain ⟨m', hm', x', hx', e, is, _⟩ := want.slot (saved_slot number hx index pos)
+    obtain ⟨m', hm', x', hx', e, is, _⟩ := Want.current reads hf number hx idx want
     cases held_one (slots_held hm') hm
     cases number.one hx' hx (save_key_local number hx hx' (binder_name e)).symm
     rw [ht, is mem]

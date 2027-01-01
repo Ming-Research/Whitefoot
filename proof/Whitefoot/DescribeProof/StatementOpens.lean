@@ -185,7 +185,7 @@ theorem listEdges_closed (rd : ActReads σ) (fuel : Nat) (es : List Tree) (i : N
     split
     · exact hValue _ _ _ closed_nil
     · split
-      · exact hValue _ _ _ (closed_map fun _ => rfl)
+      · exact hValue _ _ _ closed_nil
       · split
         · next made => exact mkEdge_closed (moves_closed made)
         · exact edges_nil
