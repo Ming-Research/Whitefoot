@@ -6,20 +6,17 @@ jobs:
   handoffs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Count handoffs on this tree and on the tree of the first probe
+      - name: Count handoffs
         run: |
           sh .github/host-toolchain.sh start sanitizers
           sudo sysctl -w kernel.core_pattern=core
-          git worktree add "$RUNNER_TEMP/probed" 771166b354 > /dev/null
-          for tree in "$GITHUB_WORKSPACE" "$RUNNER_TEMP/probed"; do
-            (cd "$tree" && CARGO_TARGET_DIR="$RUNNER_TEMP/target-$(basename "$tree")" cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked > /dev/null 2>&1)
-          done
+          CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked > /dev/null 2>&1
           sh .github/host-toolchain.sh wait sanitizers > /dev/null
           grep -m 1 'model name' /proc/cpuinfo
-          source=compiler/tests/programs/ready_beside_computations.wf
-          python3 research/investigations/timing-test-flakes/handoffs.py this "$RUNNER_TEMP/target-$(basename "$GITHUB_WORKSPACE")/gate/whitefootc" $source "$RUNNER_TEMP/a"
-          python3 research/investigations/timing-test-flakes/handoffs.py probed "$RUNNER_TEMP/target-probed/gate/whitefootc" $source "$RUNNER_TEMP/b"
+          python3 -u research/investigations/timing-test-flakes/handoffs.py "$RUNNER_TEMP/target/gate/whitefootc" compiler/tests/programs/ready_beside_computations.wf "$RUNNER_TEMP/a"
