@@ -13,6 +13,7 @@ public import Whitefoot.StateProof.Header.Summaries
 public import Whitefoot.StateProof.Call
 public import Whitefoot.StateProof.CallReads
 public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.MeasureInputs
 
 @[expose] public section
 
@@ -37,8 +38,7 @@ theorem provedHeaderCoversEveryIteration : HeaderCoversEveryIteration :=
 
 theorem provedCallReadMapAgrees : CallReadMapAgrees := callReadMapAgrees_of transfersExtend tableReads
 
-theorem provedCallContinuationCovered : CallContinuationCovered :=
-  callContinuationCovered_of readMapMeans callWritesCovered provedCallReadMapAgrees
+theorem provedCallContinuationCovered : CallContinuationCovered := callContinuationCovered
 
 theorem provedLocalInvariantHolds : LocalInvariantHolds := localInvariantHolds_of transfersExtend valuesForCovered readMapMeans
 

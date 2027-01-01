@@ -1333,6 +1333,7 @@ def rangeSetting : StateSetting :=
       | .ref (.one t) => some (MT.owned t)
       | .ref (.run paged t) => some (MT.owned (.run paged t))
       | _ => none
+    listedLayout := fun _ => none
     element := fun
       | .owned (.run _ t) => some (MT.owned t)
       | _ => none

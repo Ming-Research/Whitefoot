@@ -878,6 +878,13 @@ def afterReset (src : Source) (fn : String) (p k : SPos) : Bool := Id.run do
 #guard !writesUnplaced (rows ["  set r^[0_u64] = array_filled::<u64, 4>(value: 1_u64);"]) "pour" [0]
 #guard !writesUnplaced (rows ["  let e = &r^[1_u64];", "  set e^ = array_filled::<u64, 4>(value: 1_u64);"]) "pour" [1]
 
+-- The site uses the source's slot function. Both run layouts read a
+-- capture in order, while a window needs its descriptor.
+#guard ((siteStateSetting (mainOf [])).listedLayout (.owned (.run false (.int 64 false)))).isSome
+#guard ((siteStateSetting (mainOf [])).listedLayout (.owned (.run true (.int 64 false)))).isSome
+#guard ((siteStateSetting (mainOf [])).listedLayout
+  (.owned (Kernel.Ty.prelude "Slots" [.int 64 false] [.lit 4]))).isNone
+
 /-- A state whose value `n` is the sum of value `n - 1` with itself, and value 0
 one of kind `first`: written out, value 64 names value 0 more than 10^19 times. -/
 def doubled (first : NodeKind) : State (siteStateSetting (mainOf [])) :=

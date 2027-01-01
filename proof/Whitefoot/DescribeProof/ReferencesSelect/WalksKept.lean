@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.StateProof.CheckedReads
 public import Whitefoot.DescribeProof.ReferencesSelect.Leads
 public import Whitefoot.StateProof.CallWrites.Mixed
 
@@ -25,77 +26,6 @@ namespace ReferencesSelect
 open StateProof StateProof.Writes
 
 variable {σ : StateSetting}
-
-/-! ## A walk by its first step -/
-
-/-- Whether the value above a path's last step has the part it names, which may
-hold no value. -/
-def room (w : Owned) (t : Path) : Bool :=
-  (w.at? t.dropLast).any fun c => decide (t.getLast?.getD 0 < c.partCount)
-
-theorem room_one (w : Owned) (i : Nat) : room w [i] = decide (i < w.partCount) := by
-  show (w.at? []).any _ = _
-  rw [at_nil]
-  rfl
-
-theorem room_slot (w : Owned) (ty : σ.Ty) (k : Nat) :
-    room w (σ.toRelSetting.slotPath ty k) = (w.at? (σ.slotsPath ty)).any fun a => decide (k < a.partCount) := by
-  unfold room RelSetting.slotPath
-  rw [List.dropLast_concat, List.getLast?_concat]
-  rfl
-
-/-- A walk goes to the first step's part, and on from the value there. -/
-theorem walk_cons (idx : String → Option Int) (w : Owned) (ty : σ.Ty) (s : SStep) (rest : SPath) :
-    walkPath σ idx w ty (s :: rest) =
-      ((Writes.stepAt idx s).bind fun o => ObservationStep.part σ w ty o).bind fun e =>
-        match w.at? e.1 with
-        | some c => (walkPath σ idx c e.2 rest).map fun x => (e.1 ++ x.1, x.2)
-        | none => if rest.isEmpty && room w e.1 then some e else none := by
-  cases s with
-  | field f =>
-    have hr : ((Writes.stepAt idx (.field f)).bind fun o => ObservationStep.part σ w ty o) =
-      (σ.field ty f).map fun e => ([e.1], e.2) := rfl
-    rw [hr]
-    simp only [walkPath]
-    cases σ.field ty f with
-    | none => rfl
-    | some e =>
-      obtain ⟨i, el⟩ := e
-      simp only [Option.map_some, Option.bind_some, room_one]
-      cases w.at? [i] <;> rfl
-  | payload vn f =>
-    have hr : ((Writes.stepAt idx (.payload vn f)).bind fun o => ObservationStep.part σ w ty o) =
-      ObservationStep.part σ w ty (.payload vn f) := rfl
-    rw [hr]
-    simp only [walkPath, ObservationStep.part]
-    cases σ.variants ty with
-    | none => rfl
-    | some vs =>
-      cases σ.payloadField ty vn f with
-      | none => rfl
-      | some e =>
-        obtain ⟨i, el⟩ := e
-        dsimp only
-        by_cases hc : (w.tag?.isSome && indexIn vn vs == w.tag?) = true
-        · simp only [hc, ↓reduceIte, Option.bind_some, room_one]
-          cases w.at? [i] <;> rfl
-        · rw [ite_eq_right hc, ite_eq_right hc]
-          rfl
-  | index x =>
-    rw [part_index]
-    simp only [walkPath]
-    cases σ.element ty with
-    | none => rfl
-    | some el =>
-      cases idx x with
-      | none => rfl
-      | some z =>
-        dsimp only [Option.bind_some]
-        cases σ.slot ty w z with
-        | none => rfl
-        | some k =>
-          simp only [Option.map_some, Option.bind_some, room_slot]
-          cases w.at? (σ.toRelSetting.slotPath ty k) <;> rfl
 
 /-- A part a walk reaches in a value of a type holds a value. -/
 theorem walk_present (laws : StateLaws σ) {idx : String → Option Int} : ∀ (p : SPath) (a : Owned) (ty tq : σ.Ty)

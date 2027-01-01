@@ -1,6 +1,7 @@
 import Whitefoot.Prelude.WindowEdits
 import Whitefoot.Prelude.InstanceApplications
 import Whitefoot.Prelude.LinkedPoints
+import Whitefoot.RowPrefix
 import Fixtures.CallFormsTesting
 import Fixtures.CallValues
 import Fixtures.ChapterSetting
@@ -762,25 +763,53 @@ def Prog.run (p : Prog) (l : Linked) : List (Machine SourcePt) :=
 def rowOf (l : Linked) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) :=
   (m.strand? s).map fun st => execRow st.reach (Code.rowAt l.code (linkedAt f.point) f.act) m.store []
 
+/-- Read the callee's reference arguments at entry, before the returning
+frame disappears. A private observation belongs to this activation even
+when an earlier trip through the same call used the same symbolic name. -/
+private def returnInputs {σ : StateSetting} (F : FactsSpec σ) (k : FactsCarry)
+    (sa : StepArrival SourcePt) (edge : Arrive σ) (f : Frame SourcePt)
+    (store : Store) (history : σ.History) (result : Held) : List (String × Option Held) := Id.run do
+  let some q := edge.called | return []
+  let .continuation pt acts info _ := SymCode.into F.sym q | return []
+  let some st := Kernel.stateAt F.sym F.derives pt | return []
+  let before := st.applyAll acts
+  let m := (callReadMap σ before info).2
+  if m.inputs.isEmpty then return []
+  let a := arrivalRead σ F.hist F.referent (some k.records) sa.strand f k.prev
+  let params : List (RootEntry σ.toRelSetting) := info.refs.filterMap fun (x, ref) => do
+    let ty ← before.tyOf (before.canon ref)
+    let h ← a.entry.get? (.binding f.act x)
+    return ⟨x, .binding f.act x, h, ty⟩
+  let out : RootEntry σ.toRelSetting :=
+    ⟨info.contract.result, .binding f.act info.contract.result, result, info.resultTy⟩
+  return m.batch σ (returnFrame σ params out a.entry store history)
+
 /-- The witness of an activation that goes on after a call, with the call's
 result: what the callee's last row returns, or what the host gave. -/
-def resultWitness (l : Linked) {σ : StateSetting} (c : SrcCode σ) (k : FactsCarry) (next : Machine SourcePt)
+def resultWitness (l : Linked) {σ : StateSetting} (F : FactsSpec σ) (k : FactsCarry) (next : Machine SourcePt)
     (sa : StepArrival SourcePt) : Option (ActId × Wit) := do
   let act := sa.frame.act
   let w ← k.wits.lookup act
-  let [edge] := c.arrive w.last sa.frame.point | none
+  let [edge] := F.sym.arrive w.last sa.frame.point | none
   let name ← edge.result
   let f ← sa.stepped
-  let v : Held ← match sa.how with
+  let (v, inputs) ← match sa.how with
     | .back => match rowOf l k.prev sa.strand f with
-      | some (.ok _ _ (.ret vs)) => some (.owned (packResults vs))
+      | some (.ok store events (.ret vs)) =>
+        let v := Held.owned (packResults vs)
+        let history := F.hist (k.prev.afterRow sa.strand store events).trace
+        some (v, returnInputs F k sa edge f store history v)
       | _ => none
-    | _ => ((next.trace.toList.drop k.prev.trace.size).findSome? fun e => match e.kind with
+    | _ => do
+      let v ← ((next.trace.toList.drop k.prev.trace.size).findSome? fun e => match e.kind with
         | .hostNow _ _ _ v _ _ => some v
         | _ => none).orElse fun _ => (k.prev.strand? sa.strand).bind fun st => match st.mode with
           | .host _ _ _ _ out => out
           | _ => none
-  return (act, { w with own := (name, v) :: w.own.filter (·.1 != name) })
+      pure (v, [])
+  let own := inputs.foldl (fun acc (x, h) =>
+    h.toList.map (fun value => (x, value)) ++ acc.filter (·.1 != x)) w.own
+  return (act, { w with own := (name, v) :: own.filter (·.1 != name) })
 
 def Prog.facts (p : Prog) (l : Linked) (c : SrcCode p.setting) : FactsSpec p.setting :=
   { src := l.src, sym := c, derives := p.derives, hist := ValidityDigest.ofTrace, referent := referentBinding }
@@ -795,7 +824,7 @@ def linkedCarries {σ : StateSetting} (l : Linked) (F : FactsSpec σ) (ms : List
       | [] => []
       | k :: _ =>
         let arrivals := stepArrivals k.prev next
-        let results := arrivals.filterMap (resultWitness l F.sym k next)
+        let results := arrivals.filterMap (resultWitness l F k next)
         let wits := results ++ k.wits.filter fun w => (results.lookup w.1).isNone
         factsFrom F k.records wits k.problems arrivals next :: ks).reverse
 

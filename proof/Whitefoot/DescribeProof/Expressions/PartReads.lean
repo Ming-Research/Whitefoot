@@ -648,7 +648,7 @@ theorem target_known {st : State σ} {ref : String} {path : SPath} {v : SValuati
     {t : RefTarget} (formed : (st.refReads ref path).isSome = true) (one : st.selectedReadTargets ref v memo = [t])
     (other : t.capture ≠ .plain) (ordinary : t.entriesLength = false) : st.versionRead t.root t.path = true := by
   obtain ⟨_, _, _, read⟩ := target_read_at formed one
-  unfold State.refReadAt at read
+  unfold State.refReadAt State.refReadVersion at read
   obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.1 read
   split at read
   · next plain => exact absurd (by simpa using plain) other

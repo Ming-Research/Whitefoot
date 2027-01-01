@@ -205,6 +205,7 @@ namespace GrownBeside
 
 def rings : StateSetting :=
   { IndexSupport.layout with
+    listedLayout := fun _ => none
     toRelSetting := { IndexSupport.layout.toRelSetting with
       slotsPath := fun _ => [Layout.slots]
       slot := fun _ w z => do

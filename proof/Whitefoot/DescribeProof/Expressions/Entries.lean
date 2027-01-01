@@ -65,7 +65,7 @@ theorem _root_.Kernel.NumberAt.content (n : NumberAt st v s ref t path ver w) (o
     (read : st.refReadAt ty ref (path.canonical st.canon) origin { t with cond := c } = some r) :
     r.content σ v (evalAll σ v st) st.tyOf = some (.owned w.value) := by
   have no : (t.capture == .plain) = false := by simpa using other
-  unfold State.refReadAt at read
+  unfold State.refReadAt State.refReadVersion at read
   obtain ⟨ver', root, read⟩ := Option.bind_eq_some_iff.1 read
   have same : ver' = ver := Option.some.inj (root.symm.trans n.version)
   subst ver'

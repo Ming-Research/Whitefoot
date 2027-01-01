@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.StateJoin
+public import Whitefoot.ContractMeasures
 public import Whitefoot.RelStatements
 
 /-!
@@ -229,6 +229,28 @@ def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
         st.mapSelections m p r t old s!"{info.site} {p}^ at the exit" false
       | none => st.mapAlternatives m p r before.rootVer) (st, m)
 
+namespace ContractMeasures
+
+variable {σ : StateSetting}
+
+/-- Keep the route and the capture-avoiding mapping of the original
+clause. Only its mapped numerical occurrences may change. -/
+def addPost (st : State σ) (bs : List Binding) (id : String) (s : Stated) (m : ReadMap)
+    (route : Option (String × String) := none) : State σ :=
+  match s.checkedValues σ m (route.toList.map Prod.fst) with
+  | some body => st.addRead id [] (stated bs body) .call route
+  | none => st
+
+/-- Written and carried postconditions use the same prepared observations. -/
+def posts (st : State σ) (info : CallInfo σ) (m : ReadMap) (bs : List Binding) : State σ :=
+  let st := info.contract.ensures.zipIdx.foldl (fun (st : State σ) (e, k) =>
+    let (body, tag) := e.atResult info.contract.result
+    addPost st bs s!"{info.site} postcondition {k}" body m (tag.map fun v => (info.result, v))) st
+  info.carriedPosts.zipIdx.foldl (fun (st : State σ) (s, k) =>
+    addPost st bs s!"{info.site} invariant {k}" s m) st
+
+end ContractMeasures
+
 -- spec CALL-6 79cae568936784f8
 -- spec CALL-6 cf24398f5de6bfe1
 -- spec STATE-2 a278b4f9cdff27b9
@@ -244,14 +266,15 @@ new version of each referent the call writes in place of a read at the exit
 [MSR-3], a routed postcondition holding where its result holds its variant,
 then each type invariant REL-3 gives as a postcondition, read as one over
 the result or the referent its binder names. Multiple ordinary header
-paths use a private observation of the selected argument. -/
+paths use a private observation of the selected argument. Only a measure of
+such an observation reads the measure of the version selected at its own time
+(`ContractMeasures.prepare`): an entry read the version before the writes, an
+exit read the one after them. -/
 def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
-  let (st, m) := callReadMap σ st info
-  let st := info.contract.ensures.zipIdx.foldl (fun (st : State σ) (e, k) =>
-    let (body, tag) := e.atResult info.contract.result
-    st.addMapped s!"{info.site} postcondition {k}" body m .call (tag.map fun v => (info.result, v))) st
-  info.carriedPosts.zipIdx.foldl (fun (st : State σ) (s, k) =>
-    st.addMapped s!"{info.site} invariant {k}" s m .call) st
+  let read := callReadMap σ st info
+  let prepared := ContractMeasures.prepare read.1 read.2 st.rootVer
+    (info.returnClauses.flatMap fun p => p.1.readUses)
+  ContractMeasures.posts prepared.1 info read.2 prepared.2
 
 /-- Check a routed clause where it was written. Replacing its binders
 by payload paths at the call can increase the size of the expression. -/

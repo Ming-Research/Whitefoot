@@ -50,6 +50,7 @@ def shelfRel : RelSetting :=
 
 abbrev shelves : StateSetting :=
   { settingWith itemField with
+    listedLayout := fun _ => none
     toRelSetting := shelfRel
     rangeCells := some shelfCells }
 

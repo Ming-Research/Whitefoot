@@ -1006,17 +1006,7 @@ theorem listed_slot (paged : Bool) (e : Ty) (element : (I.element (.owned (.run 
     (V : Owned) (z : Int) (lo : 0 ≤ z) (hi : z.toNat < V.partCount) :
     (I.chapterSetting.slot (.owned (.run paged e)) V z).map
       (I.chapterSetting.toRelSetting.slotPath (.owned (.run paged e))) = some [z.toNat] := by
-  obtain ⟨el, elem⟩ := Option.isSome_iff_exists.mp element
-  have len : I.measureNat (.owned (.run paged e)) "len" V = some V.partCount := by cases paged <;> rfl
-  have whole : I.cells.segmented (.run paged e) = false := by cases paged <;> rfl
-  have found : I.slot (.owned (.run paged e)) V z = some z.toNat := by
-    simp only [slot, elem, whole, len, run_reads]
-    simp [lo]
-    omega
-  show (I.slot (.owned (.run paged e)) V z).map _ = _
-  rw [found]
-  show some (I.chapterSetting.toRelSetting.slotPath (.owned (.run paged e)) z.toNat) = _
-  rw [slotPath_run rfl]
+  exact I.listedRunLayout paged e element V z lo hi
 
 end ChapterInput
 end Kernel

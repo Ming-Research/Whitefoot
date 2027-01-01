@@ -22,6 +22,7 @@ private def absent : Member SitePlace := { accesses := [], mayWait := true }
 private def oldSetting (src : Source) : StateSetting :=
   let d := SiteTypes.read src
   { secondCaseStateSetting with
+    listedLayout := fun _ => none
     toRelSetting := d.base
     partSteps := if d.signatures.isEmpty then fun _ => [] else d.cellsOf.partSteps }
 

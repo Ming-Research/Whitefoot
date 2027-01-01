@@ -53,7 +53,7 @@ def countedSlot (t : MT) (w : Owned) (z : Int) : Option Nat :=
   | some (_, n), some ps => if decide (0 ≤ z) && decide (z < (n : Int)) && ps.length == n then some z.toNat else none
   | _, _ => none
 
-def counting : StateSetting := { secondCaseStateSetting with slot := countedSlot }
+def counting : StateSetting := { secondCaseStateSetting with listedLayout := fun _ => none, slot := countedSlot }
 
 theorem counting_not_lawful : ¬ StateLaws counting := by
   intro laws
@@ -91,6 +91,7 @@ def ofRuns : MT := .owned (arrayTy (.run false (.int 8 false)) 1)
 /-- The second program's setting with the elements of every array. -/
 def nested : StateSetting :=
   { secondCaseStateSetting with
+    listedLayout := fun _ => none
     element := fun t => match t with
       | .owned (.named (.prelude "Array") [e] [.lit _] _) => some (MT.owned e)
       | t => secondCaseStateSetting.element t }

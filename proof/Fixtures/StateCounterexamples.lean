@@ -2421,7 +2421,7 @@ sequence, which the overlay takes from the later content, its tag included. -/
 namespace OverlaidTag
 
 def cxTag : StateSetting :=
-  { cx with slot := fun t w z => if w.tag? == some 0 && w.partCount == 3 then none else tSlot t w z }
+  { cx with listedLayout := fun _ => none, slot := fun t w z => if w.tag? == some 0 && w.partCount == 3 then none else tSlot t w z }
 def ty : cxTag.Ty := T.projection u64
 def before : Owned := .agg false 0 (Parts.ofList [some (u 1), some (u 2)])
 def after : Owned := .agg false 1 (Parts.ofList [some (u 1), some (u 2), some (u 3)])
@@ -2479,7 +2479,7 @@ def gConstant : String → Option (T × Option Int)
   | _ => none
 
 def cxGroup : StateSetting :=
-  { cx with field := gField, slotsPath := gSlotsPath, slot := gSlot, rowSlots := gOffsets,
+  { cx with listedLayout := fun _ => none, field := gField, slotsPath := gSlotsPath, slot := gSlot, rowSlots := gOffsets,
             constant := gConstant, measurePath := fun _ _ _ => none }
 
 def ty : cxGroup.Ty := T.projection T.pair
@@ -4320,7 +4320,7 @@ namespace RangeLength
 
 def rel : RelSetting :=
   { RelProbe.setting with element := fun t => match t with | .pair => some u64 | t => tElement t }
-def cfg : StateSetting := { cx with toRelSetting := rel }
+def cfg : StateSetting := { cx with listedLayout := fun _ => none, toRelSetting := rel }
 def clause : Stated := .rel (.defined "+defined" (len (deref "p")) (lit 0))
 def ctx : PlaceCtx rel := { params := [("p", T.ref (T.arr u64))] }
 def source : RelFrame rel :=
@@ -5610,8 +5610,8 @@ example (r : Bool) :
 
 /-! ### The two statements piece 9 composes, on real-shaped calls
 
-`CallWritesCovered` (piece 9a) and `CallReadMapAgrees` (piece 9b) are
-premises of `callContinuationCovered_of`. Their computable conclusions are
+`callContinuationCovered` composes `CallWritesCovered` (piece 9a) and
+`CallReadMapAgrees` (piece 9b). Their computable conclusions are
 checked here on `nested`, which writes through `q` at the site `inner`, and
 on `readOnly`, which writes nothing and whose postcondition reads `arg^`.
 Each check has a control: a wrong value of the new input is rejected.
@@ -6440,6 +6440,7 @@ def lengthWord (a : Owned) : Option Int := do
 
 def layout : StateSetting :=
   { stSetting with
+    listedLayout := fun _ => none
     toRelSetting := { setting with
       slotsPath := fun _ => []
       slot := fun _ a z => do
@@ -6868,7 +6869,7 @@ setting (`not_lawful`). -/
 namespace SlotPastLength
 
 def long : StateSetting :=
-  { cx with toRelSetting :=
+  { cx with listedLayout := fun _ => none, toRelSetting :=
       { RelProbe.setting with slot := fun (t : T) w z =>
           if t == T.wordStorage && decide (0 ≤ z ∧ z < 2) then some z.toNat else tSlot t w z } }
 def words (second : Int) : Owned :=
@@ -10162,6 +10163,7 @@ def isPair : T → Bool
 /-- `pair` is here the type of the trees, whose elements are its parts. -/
 def nest : StateSetting :=
   { cx with
+    listedLayout := fun _ => none
     toRelSetting := { cx.toRelSetting with
       field := fun t f => if isPair t then none else tField t f
       element := fun t => if isPair t then some T.pair else tElement t

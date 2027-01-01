@@ -13,6 +13,9 @@ proof/Fixtures/DeclaredHeaderWrites/range-parameter.wf DeclaredHeaderWrites
 proof/Fixtures/DeclaredHeaderWrites/range.wf DeclaredHeaderWrites
 proof/Fixtures/DeclaredHeaderWrites/ring-next-and-length.wf DeclaredHeaderWrites
 proof/Fixtures/DeclaredHeaderWrites/segment.wf DeclaredHeaderWrites
+proof/Fixtures/Forwarded/append.wf ReferentVersions
+proof/Fixtures/Forwarded/element.wf ReferentVersions
+proof/Fixtures/Forwarded/take.wf ReferentVersions
 proof/Fixtures/JoinPaths/chosen.wf JoinPaths
 proof/Fixtures/JoinPaths/equal.wf JoinPaths
 proof/Fixtures/JoinPaths/exits.wf JoinPaths

@@ -3,6 +3,7 @@ module
 public import Whitefoot.StateProof.Call
 public import Whitefoot.StateProof.CallReads
 public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.MeasureInputs
 public import Whitefoot.StateProof.ReadMap
 public import Whitefoot.StateProof.Extend
 public import Whitefoot.DescribeProof.InPlaceSteps
@@ -104,10 +105,8 @@ theorem continuation_admits (h : DescribePremises w permits src env start receiv
   obtain ⟨wf, _, v, hv, cov⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound
     formed at_.state (traced_run at_.traced) at_.taken
   obtain ⟨back, given⟩ := returned v hv cov
-  have extend := StateProof.callContinuationCovered_of readMapMeans callWritesCovered
-    (StateProof.callReadMapAgrees_of transfersExtend tableReads)
   obtain ⟨u, cover, keeps, value, supplied⟩ :=
-    extend _ _ _ _ _ v params result h.laws wf call cov back given post.typed post.posts post.invariants
+    StateProof.callContinuationCovered _ _ _ _ _ v params result h.laws wf call cov back given post.typed post.posts post.invariants
   exact ⟨u, ⟨⟨v, hv, cov, keeps⟩, value, supplied⟩, cover⟩
 
 /-- What remains for the statement once the operation has given its

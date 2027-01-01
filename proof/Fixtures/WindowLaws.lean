@@ -73,13 +73,13 @@ def cellsOf (k : Kind) (mode : Option RangeKind) : TypeCells T :=
 -- The type of the run a range refers to forms ranges and is no value's: the law
 -- leaves its elements where they are, and asks its offsets to be its slots.
 def runOf (slot : Int → Nat) : StateSetting :=
-  { layout .plain with slotsPath := fun _ => [], slot := fun _ _ z => if 0 ≤ z then some (slot z) else none }
+  { layout .plain with listedLayout := fun _ => none, slotsPath := fun _ => [], slot := fun _ _ z => if 0 ≤ z then some (slot z) else none }
 #guard runSlots (runOf Int.toNat) (cellsOf .plain (some .contiguous)) (T.arr u64) []
 #guard !runSlots (runOf Int.toNat) (cellsOf .plain (some .contiguous)) (T.arr u64) windows
 -- A ring said to form ranges.
 #guard !runSlots (layout .ring) (cellsOf .ring (some .contiguous)) (T.arr u64) windows
 -- A window with its slots elsewhere, for each kind of run.
-def moved (k : Kind) : StateSetting := { layout k with slotsPath := fun _ => [7] }
+def moved (k : Kind) : StateSetting := { layout k with listedLayout := fun _ => none, slotsPath := fun _ => [7] }
 #guard !runSlots (moved .plain) (cellsOf .plain (some .contiguous)) (T.arr u64) windows
 #guard !runSlots (moved .paged) (cellsOf .paged none) (T.arr u64) windows
 #guard !runSlots (moved .plain) { cellsOf .plain none with segmented := fun _ => true } (T.arr u64) windows
@@ -94,7 +94,7 @@ def supported (ps : List Path) : StateSetting := { layout .ring with layoutSuppo
 #guard [Kind.plain, .ring, .paged].all fun k => withinBoth (layout k) (T.arr u64) windows
 #guard windows.all fun w => ((layout .ring).measurePath (T.arr u64) w "len").isSome && ((layout .ring).measure (T.arr u64) "len" w).isSome
 -- Offsets counted from the last element back.
-#guard !withinBoth { layout .plain with slot := fun ty w z => ((layout .plain).measure ty "len" w).map fun n => (n - 1 - z).toNat }
+#guard !withinBoth { layout .plain with listedLayout := fun _ => none, slot := fun ty w z => ((layout .plain).measure ty "len" w).map fun n => (n - 1 - z).toNat }
   (T.arr u64) windows
 
 /-! ## The parts of a window, and what a row leaves as it was -/
@@ -107,6 +107,7 @@ open StateCounter.HeaderChanges (window cell ringTy slotsTy)
 row runs by the operation table's own function. -/
 def rows (ring : Bool) : StateSetting :=
   { formals with
+    listedLayout := fun _ => none
     slot := fun (t : T) w z => match t with
       | .arr _ => do
         let n ← natAt? w [Layout.len]
@@ -231,7 +232,7 @@ def retags : StateSetting :=
         | w => w, r) }
 #guard !keeps retags "place_back" [(T.arr u64, win false [7, 8] 3), (u64, u 9)]
 def loses : StateSetting :=
-  { rows false with slot := fun ty w z => if natAt? w [Layout.len] == some 3 then none else (rows false).slot ty w z }
+  { rows false with listedLayout := fun _ => none, slot := fun ty w z => if natAt? w [Layout.len] == some 3 then none else (rows false).slot ty w z }
 #guard !keeps loses "place_back" [(T.arr u64, win false [7, 8] 3), (u64, u 9)]
 -- The two windows of a row taken for each other.
 def crossed : StateSetting := { rows false with rowRefs := fun f => ((rows false).rowRefs f).reverse }

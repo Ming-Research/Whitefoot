@@ -1,0 +1,18 @@
+fn work(x: &u64, r: &Slots<u64, 4>, v: u64) -> done: unit writes(x), writes(r.len), writes(r.next) contract {
+  requires 0_u64 < r^.len;
+  requires r^.len < r^.cap;
+} {
+  doc "Borrow an element, write through a separate parameter and append.";
+  let e = &r^[0_u64];
+  set x^ = 9_u64;
+  place_back(window: r, value: v);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "Pass the first slot and its window.";
+  let w = slots_new::<u64, 4>();
+  place_back(window: &w, value: 1_u64);
+  work(x: &w[0_u64], r: &w, v: 3_u64);
+  return std::process::exit_status(code: 3_u8);
+}

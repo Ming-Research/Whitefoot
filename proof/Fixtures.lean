@@ -833,4 +833,5 @@ import Fixtures.CertificatePrograms
 import Fixtures.Review2400
 import Fixtures.Review2400Lookup
 import Fixtures.Review2400Trace
+import Fixtures.ForwardedPrograms
 import Fixtures.DeclarationFormsTesting

@@ -122,7 +122,7 @@ theorem plain_readable {st : State σ} (well : st.WellFormed = true) {ref : Stri
     st.versionRead t.root (t.path ++ path.canonical st.canon) = true ∧
       ∀ y ∈ SPath.subscripts (t.path ++ path.canonical st.canon), st.canon y = y := by
   obtain ⟨_, _, _, read⟩ := target_read_at formed one
-  unfold State.refReadAt at read
+  unfold State.refReadAt State.refReadVersion at read
   obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.1 read
   simp only [plain, beq_self_eq_true, ↓reduceIte] at read
   obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.1 read

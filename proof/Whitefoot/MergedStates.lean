@@ -92,6 +92,7 @@ def value : SVal → SVal
   | .projection ver src => .projection (g.node ver) (g.source src)
   | .extent ref => .extent (g.node ref)
   | .measure x m => .measure (g.node x) m
+  | .checkedMeasure x y m => .checkedMeasure (g.node x) (g.node y) m
   | .ref ts => .ref (ts.map g.target)
   | .summary ts => .summary (ts.map g.target)
   | .guarded ts src => .guarded (ts.map g.target) (src.map g.node)

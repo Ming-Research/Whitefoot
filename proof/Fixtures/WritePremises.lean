@@ -538,6 +538,7 @@ theorem every_get {f : Owned → Bool} : ∀ (ps : Parts) (k : Nat) (w : Owned),
 /-- `layout`, with each part of a window an integer. -/
 def checked : StateSetting :=
   { layout with
+    listedLayout := fun _ => none
     toRelSetting := { layout.toRelSetting with element := fun t => match t with | .arr _ => some u64 | _ => none }
     typed := fun w ty => match ty, w with
       | .arr _, .agg _ _ ps => every (tTyped · u64) ps
