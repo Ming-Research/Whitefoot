@@ -26,7 +26,8 @@ example
 
 /-- A counted binder's step that states another type than its literal's is no such step. -/
 example {ty : MT} {root a one next : String} (other : ty ≠ MT.owned (.int 64 false)) :
-    ¬ RowBlocks.Counted (siteSourceParams src prm) [.read a root [], .lit one (.int 64 false 1) (MT.owned (.int 64 false)),
+    ¬ RowBlocks.Counted (siteSourceParams src prm) [.read a root [],
+      .lit one (.int 64 false 1) (MT.owned (.int 64 false)),
       .row next (rowKeyOf "+" []) [a, one] ty] := by
   rintro ⟨_, _, _, _, _, _, eq⟩
   cases eq

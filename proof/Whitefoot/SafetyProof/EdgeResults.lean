@@ -119,9 +119,10 @@ theorem site_results
     fun _ _ eq => h.typed reads laws hf starts F eq
 
 /-- `site_facts` with the types of the operations read from the source. -/
-theorem judged_facts {R : Reader} {parts : SiteParts R} {program : SourceProgram} {fr : Frame SourcePt} {fn : SourceFn}
-    {ms : List SoloMember} {D : SPt → Prop}
-    {B : SiteState (R.source program) → ArrivalAt (siteStateSetting (R.source program)) → (SValuation → Prop) → Prop}
+theorem judged_facts {R : Reader} {parts : SiteParts R} {program : SourceProgram} {fr : Frame SourcePt}
+    {fn : SourceFn} {ms : List SoloMember} {D : SPt → Prop}
+    {B : SiteState (R.source program) → ArrivalAt (siteStateSetting (R.source program)) →
+      (SValuation → Prop) → Prop}
     {row : List RowEvent → List (Act (siteStateSetting (R.source program))) → SiteState (R.source program) →
       ArrivalAt (siteStateSetting (R.source program)) → (SValuation → Prop) → Prop}
     (undeclared : ∀ path row, (R.params program).callee (R.source program) path = .operation row →
@@ -137,9 +138,10 @@ theorem judged_facts {R : Reader} {parts : SiteParts R} {program : SourceProgram
     fun edge => site_results undeclared reads laws (List.mem_of_find?_eq_some found) starts F edge
 
 /-- `site_performs` with the types of the operations read from the source. -/
-theorem judged_performs {R : Reader} {parts : SiteParts R} {program : SourceProgram} {fr : Frame SourcePt} {fn : SourceFn}
-    {ms : List SoloMember} {D : SPt → Prop}
-    {B : SiteState (R.source program) → ArrivalAt (siteStateSetting (R.source program)) → (SValuation → Prop) → Prop}
+theorem judged_performs {R : Reader} {parts : SiteParts R} {program : SourceProgram} {fr : Frame SourcePt}
+    {fn : SourceFn} {ms : List SoloMember} {D : SPt → Prop}
+    {B : SiteState (R.source program) → ArrivalAt (siteStateSetting (R.source program)) →
+      (SValuation → Prop) → Prop}
     {row : List RowEvent → List (Act (siteStateSetting (R.source program))) → SiteState (R.source program) →
       ArrivalAt (siteStateSetting (R.source program)) → (SValuation → Prop) → Prop}
     (undeclared : ∀ path row, (R.params program).callee (R.source program) path = .operation row →
