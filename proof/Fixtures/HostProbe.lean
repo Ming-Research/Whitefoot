@@ -72,7 +72,7 @@ def walk (c : LinkedCode SourcePt) (probe : LinkedCode SourcePt) (env : Env) :
           | .ref p _ => ((s.get? (st.reached p)).map showValue).getD 98
           | _ => showValue h
         observations := seen ++ [vs.length, v]
-    let some next := pick c env m | return s!"stop {reprStr (stopsOf c env m)} after {observations}"
+    let some next := Kernel.pick c env m | return s!"stop {reprStr (stopsOf c env m)} after {observations}"
     return walk c probe env n next observations
 
 def attempt (isText tag : Bool) : String := Id.run do
