@@ -137,7 +137,7 @@ theorem run_borrow_parts {p : Tree} {run : RunBorrow} (h : runBorrow? p = some r
 binding refers to, or below a run formed at a range step. -/
 theorem place_cases {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree} {acts : List (Act σ)}
     {at_ : PlaceAt} (found : placeActs rd name (fuel + 1) p = some (acts, at_)) :
-    ∃ x r steps, p.kids = .node "pbase" [.leaf x] :: steps ∧ List.lookup x.text rd.names = some r ∧
+    ∃ x r steps, p.kids = .node "pbase" [.leaf x] :: steps ∧ rd.base x.text = some r ∧
       ((∃ fuel', stepsActs rd name fuel' 0 steps = some (acts, at_.path) ∧ at_.root = some r ∧ at_.through = none ∧
           at_.referent = none) ∨
         (∃ t s rest as, steps = s :: rest ∧ s.kids = [.leaf t] ∧ stepsActs rd name fuel 0 rest = some (as, at_.path) ∧

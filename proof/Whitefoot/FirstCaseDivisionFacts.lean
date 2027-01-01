@@ -711,7 +711,7 @@ theorem divisionSafe_of_covered {sym : SrcCode firstCaseStateSetting} {c : Sourc
   have hr : bindingRefers st r (referentName r) = true := by
     rw [hst] at hrefers
     simpa using hrefers
-  obtain ⟨p', ks, hbind, hheld⟩ := rootHeld_int (referentBinding_referentName r) hb
+  obtain ⟨p', ks, hbind, hheld⟩ := rootHeld_int (constantOfRoot_referentName r) (referentBinding_referentName r) hb
   have hsame := bindingRefers_place hr hcov (by
     simp [arrivalRead, placesAt, hplain, Frame.readAct, hpt, (SourcePt.reading_plain hpoint).1]) hbind
   rw [hp] at hsame

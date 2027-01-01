@@ -778,6 +778,14 @@ theorem reaches_keeps_constants [Code C P] {c : C} {env : Env} {m : Machine P}
   have k := reaches_kept hr (pendingApart_start c)
   ⟨k.consts, k.now⟩
 
+/-- What a constant's storage holds is a value, and no reference. -/
+theorem constant_owned [Code C P] {c : C} {env : Env} {m : Machine P} (hr : Reaches c env (Machine.start c) m)
+    {x : String} {v : Held} (get : m.store.get? ⟨.constant x, []⟩ = some v) : v.targets = none := by
+  rw [Store.get?_root, (reaches_keeps_constants hr).1 x] at get
+  rcases Machine.start_root?_some get with held | ⟨_, _, _, _, rfl⟩
+  · cases held
+  · rfl
+
 open ConstantsKept in
 /-- No access an execution records writes a place under a named constant's
 root. -/

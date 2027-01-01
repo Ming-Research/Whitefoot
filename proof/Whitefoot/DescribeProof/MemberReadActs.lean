@@ -132,9 +132,10 @@ theorem readAllocated {ty : SourceTyping} {prior : ReadOrigins.History}
     (read : R.ReadsRoot src (m.asStatements b.code) (prior.map (Machine.asStatements b.code)) s f (.binding a n)) :
     Allocated m a := by
   obtain ⟨reach, all⟩ := along ex
-  rcases ReadOrigins.selected read with ⟨_, eq⟩ | ⟨p, ⟨t, ht, x, hit⟩, root⟩
+  rcases ReadOrigins.selected read with ⟨_, eq⟩ | ⟨_, eq⟩ | ⟨p, ⟨t, ht, x, hit⟩, root⟩
   · cases eq
     exact (FrameReach.struct_reaches reach).inv.acts _ live
+  · cases eq
   change t ∈ (m :: prior).map (Machine.asStatements b.code) at ht
   obtain ⟨v, hv, rfl⟩ := List.mem_map.mp ht
   obtain ⟨ra, rest⟩ := all v hv

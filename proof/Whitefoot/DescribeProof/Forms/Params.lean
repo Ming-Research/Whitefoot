@@ -27,19 +27,19 @@ open ReadTrees (param_shaped params_kid)
 /-- A name that is no referent's root and not the slot of a displaced value. -/
 def OwnName (x : String) : Prop := referentBinding x = none ∧ x ≠ displacedName
 
-theorem own_of_chars {x : String} (h : ∀ c ∈ x.toList, c ≠ '^' ∧ c ≠ '$') : OwnName x := by
+theorem own_of_chars {x : String} (h : ∀ c ∈ x.toList, c ≠ '^' ∧ c ≠ '$' ∧ c ≠ '!') : OwnName x := by
   constructor
   · unfold referentBinding
     split
     · rename_i rest eq
       have mem : '^' ∈ x.toList := List.mem_reverse.1 (by rw [eq]; exact List.mem_cons_self)
       exact absurd rfl (h _ mem).1
-    · rfl
+    · exact constantOfRoot_unmarked fun mem => (h _ mem).2.2 rfl
   · intro eq
     have mem : '$' ∈ x.toList := by
       rw [eq]
       decide +kernel
-    exact absurd rfl (h _ mem).2
+    exact absurd rfl (h _ mem).2.1
 
 theorem own_binder (x : String) (pos : SPos) : OwnName (binderName x pos) := by
   refine ⟨binder_own x pos, fun eq => ?_⟩
@@ -183,7 +183,8 @@ theorem lower_text : ∀ (fuel pos : Nat) (bs : Bytes) (ts : List Tok), formToke
         · exact lower_text fuel _ _ rest hr t later sh
       · cases h
 
-theorem cont_char : ∀ b, b < 128 → isLowerCont b = true → Char.ofNat b ≠ '^' ∧ Char.ofNat b ≠ '$' := by
+theorem cont_char : ∀ b, b < 128 → isLowerCont b = true →
+    Char.ofNat b ≠ '^' ∧ Char.ofNat b ≠ '$' ∧ Char.ofNat b ≠ '!' := by
   decide +kernel
 
 theorem ident_own {t : Tok} (shaped : t.shaped = true) (ident : satisfies t .ident = true) : OwnName t.text := by

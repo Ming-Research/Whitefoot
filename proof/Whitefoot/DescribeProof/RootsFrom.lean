@@ -37,8 +37,23 @@ variable {σ : StateSetting}
 /-- The state gives the root a version. -/
 def HasRoot (st : State σ) (r : String) : Prop := ∃ ver, (r, ver) ∈ st.roots
 
+/-- The root stands for no referent: it is a binding's or a constant's. -/
+def PlainRoot (r : String) : Prop := referentBinding r = none ∨ ∃ c, r = State.constRootName c
+
+theorem PlainRoot.own {r : String} (h : PlainRoot r) (off : constantOfRoot r = none) : referentBinding r = none := by
+  rcases h with own | ⟨c, rfl⟩
+  · exact own
+  · rw [constantOfRoot_name] at off
+    cases off
+
+theorem PlainRoot.no_referent {r : String} (h : PlainRoot r) (x : String) : r ≠ referentName x := by
+  rintro rfl
+  have own := h.own (constantOfRoot_referentName x)
+  rw [referentBinding_referentName] at own
+  cases own
+
 /-- The root stands for no referent, and the state observes none there. -/
-def ValueRoot (st : State σ) (r : String) : Prop := referentBinding r = none ∧ st.known.lookup r = none
+def ValueRoot (st : State σ) (r : String) : Prop := PlainRoot r ∧ st.known.lookup r = none
 
 /-- `T` observes the referents `S` does, and each root of `T` is one of `S` or
 stands for no referent. -/
@@ -194,28 +209,6 @@ theorem writeThrough_from (st : State σ) (ref : String) (targets : List RefTarg
     · exact .refl s
   · exact .refl s
 
-/-- The root of a named constant stands for no referent. -/
-theorem constRoot_own (laws : StateLaws σ) {k : String} (named : (σ.constant k).isSome = true) :
-    referentBinding (State.constRootName k) = none := by
-  have off : '^' ∉ k.toList := fun mem => laws.const_names k named '^' mem (by decide)
-  have split_ : (State.constRootName k).toList.reverse = k.toList.reverse ++ "const ".toList.reverse := by
-    unfold State.constRootName
-    rw [String.toList_append, List.reverse_append]
-  unfold referentBinding
-  rw [split_]
-  cases back : k.toList.reverse with
-  | nil => rfl
-  | cons c rest =>
-    have ne : c ≠ '^' := by
-      rintro rfl
-      exact off (List.mem_reverse.1 (by rw [back]; exact List.mem_cons_self))
-    rw [List.cons_append]
-    split
-    · next eq =>
-      injection eq with one _
-      exact absurd one ne
-    · rfl
-
 /-- A root the state has no version at entry of is no observed referent. -/
 theorem known_off {st : State σ} (wf : st.WellFormed = true) {r : String} (none_ : st.has (entryVerName r) = false) :
     st.known.lookup r = none :=
@@ -224,11 +217,10 @@ theorem known_off {st : State σ} (wf : st.WellFormed = true) {r : String} (none
     rw [same, none_] at here
     cases here
 
-theorem constRead_from (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {name k : String}
+theorem constRead_from {st : State σ} (wf : st.WellFormed = true) {name k : String}
     (formed : st.constantFormed k = true) : RootsFrom st (st.constRead name k) := by
-  obtain ⟨ty, folded, named, _, none_, _⟩ := constantFormed_spec formed
-  have value : ValueRoot st (State.constRootName k) :=
-    ⟨constRoot_own laws (by rw [named]; rfl), known_off wf none_⟩
+  obtain ⟨_, _, _, _, none_, _⟩ := constantFormed_spec formed
+  have value : ValueRoot st (State.constRootName k) := ⟨.inr ⟨k, rfl⟩, known_off wf none_⟩
   have rooted : RootsFrom st (st.constRoot k) := by
     unfold State.constRoot
     dsimp only
@@ -444,7 +436,7 @@ theorem headerValues_from (laws : StateLaws σ) (derives : State σ → Obligati
   have base := headerSummaries_from st h
   split
   · next b counted =>
-    have value : ValueRoot st b.root := ⟨own b counted, lookup_off _ (ok.binder b counted)⟩
+    have value : ValueRoot st b.root := ⟨.inl (own b counted), lookup_off _ (ok.binder b counted)⟩
     have read : RootsFrom st ((headerSummaries st h).valuesFor [b.lower, b.upper] (fun _ => none) (some [])).1 :=
       base.trans (from_quiet (valuesFor_inv laws made.wf [b.lower, b.upper] (fun _ => none) (some [])).quiet)
     split

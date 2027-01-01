@@ -1525,6 +1525,24 @@ theorem reading_place {root : String} (own : referentBinding root = none) :
   unfold placesAt
   rw [own]
 
+/-- The root of a constant is the constant's own storage, whatever the
+activation. -/
+theorem reading_constant (c : String) :
+    (R.reading src m prior s f).place (State.constRootName c) = some ⟨.constant c, []⟩ := by
+  show placesAt _ _ _ _ (State.constRootName c) = _
+  unfold placesAt
+  rw [referentBinding_constant]
+  dsimp only
+  rw [constantOfRoot_name, rootPlace_constant]
+
+/-- A root of a binding of the activation's own or of a constant is where
+`rootPlace` has it. -/
+theorem reading_base {root : String} (base : referentBinding root = none ∨ ∃ c, root = State.constRootName c) :
+    (R.reading src m prior s f).place root = some (rootPlace f.readAct root) := by
+  rcases base with own | ⟨c, rfl⟩
+  · rw [reading_place own, rootPlace_binding _ (constantOfRoot_own own)]
+  · rw [reading_constant, rootPlace_constant]
+
 end Simple
 
 end FormsProof

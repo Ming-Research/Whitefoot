@@ -151,8 +151,10 @@ the place each refers to where the code knows it; the
 type of a literal's value; the type of an expression there; and, for a place
 that ends in a measure, the base it is taken of and how it is read
 (`measured?`) [MSR-1]; how a subscript selects of a map (`RowParams.key`)
-[OP-4]; and whether a root is a reference binding whose referent the source fixes
-(`knownReference`). -/
+[OP-4]; whether a root is a reference binding whose referent the source fixes
+(`knownReference`); and the root of each constant a place may name where no
+binding has the name (`constantRoots`), which the body's entry gave its
+version. -/
 structure ActReads (σ : StateSetting) where
   names : List (String × String)
   referent : String → Option String := fun _ => none
@@ -163,6 +165,29 @@ structure ActReads (σ : StateSetting) where
   key : Tree → Option KeyOffset := fun _ => none
   storage : Tree → Option SelectorCells := fun _ => none
   fixed : String → Bool := fun _ => false
+  constant : String → Option String := fun _ => none
+
+/-- The root a place's base names: the binding in scope, else the constant of
+that name, as a row finds its storage (`Rows.withPlace`). -/
+def ActReads.base {σ : StateSetting} (rd : ActReads σ) (x : String) : Option String :=
+  (List.lookup x rd.names).or (rd.constant x)
+
+theorem ActReads.base_bound {σ : StateSetting} {rd : ActReads σ} {x r : String} (scope : List.lookup x rd.names = some r) :
+    rd.base x = some r := by
+  unfold ActReads.base
+  rw [scope]
+  rfl
+
+theorem ActReads.base_cases {σ : StateSetting} {rd : ActReads σ} {x r : String} (base : rd.base x = some r) :
+    List.lookup x rd.names = some r ∨ List.lookup x rd.names = none ∧ rd.constant x = some r := by
+  unfold ActReads.base at base
+  cases scope : List.lookup x rd.names with
+  | some r' =>
+    rw [scope] at base
+    exact .inl base
+  | none =>
+    rw [scope] at base
+    exact .inr ⟨rfl, base⟩
 
 /-- A place as acts reach it: its root, the path below the root, and the
 name of the reference value it is reached through, where its first step
@@ -238,13 +263,17 @@ def PlaceAt.reading {σ : StateSetting} (q : PlaceAt) (name : String) : Option (
   | some root => some (.read name root q.path)
   | none => q.through.map fun ref => .readThrough name ref q.path
 
+/-- Whether an act of the body may write at the root: a constant is never
+written [CONST-2]. -/
+def writableRoot (r : String) : Bool := (constantOfRoot r).isNone
+
 /-- The act that writes the value `v` to the place, its version named `ver`:
 through the reference it is reached through, whose value gives the root, or
 of its root [STATE-3]. -/
 def PlaceAt.writing {σ : StateSetting} (q : PlaceAt) (v ver : String) : Option (Act σ) :=
   match q.through with
   | some r => some (.through r q.path (.value v) ver)
-  | none => q.root.map fun root => .write root q.path (.value v) ver
+  | none => (q.root.filter writableRoot).map fun root => .write root q.path (.value v) ver
 
 /-- A place step as a step of a symbolic path, a subscript or a range
 standing for any value [STATE-5]: a field step `. IDENT`, an enum payload
@@ -370,7 +399,7 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
       (placeActs rd name fuel p).bind fun (as, q) =>
         match q.root, q.through with
         | some root, none =>
-          if q.path.isEmpty then some (as ++ [.read name root [], .write root [] .consumed (name ++ " consumed")], name)
+          if q.path.isEmpty && writableRoot root then some (as ++ [.read name root [], .write root [] .consumed (name ++ " consumed")], name)
           else none
         | _, _ => none
     | [p] =>
@@ -436,7 +465,7 @@ def placeActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → T
   | fuel + 1, p =>
     match p.kids with
     | .node "pbase" [.leaf x] :: steps =>
-      (List.lookup x.text rd.names).bind fun r =>
+      (rd.base x.text).bind fun r =>
         let above := steps.takeWhile fun s => !hasNode s.kids "range_tail"
         match steps.drop above.length with
         | s :: rest => do
@@ -749,7 +778,9 @@ def updateActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : Declare
   let old := nm s!"argument {param}"
   let (as, q) ← placeActs rd old fuel place
   let (take, put) ← match q.root, q.through with
-    | some root, none => some (Act.read (σ := σ) old root q.path, Act.write root q.path (.value result) ver)
+    | some root, none =>
+      if writableRoot root then some (Act.read (σ := σ) old root q.path, Act.write root q.path (.value result) ver)
+      else none
     | some root, some r => some (.read old root q.path, .through r q.path (.value result) ver)
     | none, some r => some (.readThrough old r q.path, .through r q.path (.value result) ver)
     | none, none => none

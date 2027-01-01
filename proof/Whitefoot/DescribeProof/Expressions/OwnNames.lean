@@ -179,7 +179,9 @@ theorem BindingRoot.own (reads : StateReading source prm sp bound) (hf : fn ∈ 
     refine String.toList_injective ?_
     rw [referentName, String.toList_append, show "^".toList = ['^'] by decide, String.toList_ofList,
       ← List.reverse_reverse r.toList, ends, List.reverse_cons]
-  · rfl
+  · rcases h with h | ⟨x, q, rfl⟩
+    · exact constantOfRoot_unmarked (param_char reads hf h (by decide))
+    · exact constantOfRoot_own (FormsProof.binder_own x q)
 
 /-- A name a reading of a statement gives a root stands for a binding of the
 function. -/

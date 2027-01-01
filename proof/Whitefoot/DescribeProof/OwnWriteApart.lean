@@ -747,7 +747,7 @@ theorem value_place (placed : RootsPlaced R src m prior s f a) {r : String} (non
   · exact absurd none_ some_
 
 /-- A root that stands for a referent is at an object's state, at the activation's
-binding of its own name, or outside the activation. -/
+binding of its own name, or outside the activation, as a constant's is. -/
 theorem state_place (reach : ParametersReach R w src m prior s f body fn b n o rt)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
     (placed : RootsPlaced R src m prior s f a) {r x : String} (some_ : referentBinding r = some x) {q : Place}
@@ -761,6 +761,11 @@ theorem state_place (reach : ParametersReach R w src m prior s f body fn b n o r
     unfold placesAt at hq
     rw [some_] at hq
     dsimp only at hq
+    split at hq
+    · next constant =>
+      cases hq
+      rw [rootPlace_of _ constant]
+      exact .inr (.inr rfl)
     split at hq
     · rename_i p found
       cases hq

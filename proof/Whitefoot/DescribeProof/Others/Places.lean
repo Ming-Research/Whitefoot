@@ -201,7 +201,7 @@ structure PlacedAt (R : Reader) (src : SourceProgram) {C Ty : Type} [Code C Sour
   given : ∀ z p, PointsTo t f.readAct z p → Pointed Q holding f.readAct rest p
   roots : ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ x ∈ state.roots, ∀ p,
     (R.reading src m prior s f).place x.1 = some p →
-      p = Place.binding f.readAct x.1 ∨ (∃ o, o ∈ holding ∧ p = ⟨.state o, []⟩) ∨ ∃ z, PointsTo t f.readAct z p
+      p = rootPlace f.readAct x.1 ∨ (∃ o, o ∈ holding ∧ p = ⟨.state o, []⟩) ∨ ∃ z, PointsTo t f.readAct z p
 
 theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : RunsCovered) {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env entryStart received m prior) {s : StrandId} {y : Strand SourcePt} (look : m.strand? s = some y)
@@ -229,12 +229,17 @@ theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entrySta
     cases ref : referentBinding x.1 with
     | none =>
       simp only [placesAt, ref] at at_
-      exact .inl (Option.some.inj at_).symm
+      exact .inl (by rw [rootPlace_binding _ (constantOfRoot_own ref)]; exact (Option.some.inj at_).symm)
     | some z =>
-      simp only [placesAt, ref, List.lookup_nil] at at_
-      split at at_
-      · exact .inl (Option.some.inj at_).symm
-      · exact .inr (.inr ⟨z, referred_points at_⟩)
+      cases constant : constantOfRoot x.1 with
+      | some _ =>
+        simp only [placesAt, ref, constant] at at_
+        exact .inl (Option.some.inj at_).symm
+      | none =>
+        simp only [placesAt, ref, constant, List.lookup_nil] at at_
+        split at at_
+        · exact .inl (by rw [rootPlace_binding _ constant]; exact (Option.some.inj at_).symm)
+        · exact .inr (.inr ⟨z, referred_points at_⟩)
   rw [origin] at record
   rw [← own] at record facts origin
   obtain ⟨entry, place, _⟩ := reading_record record
@@ -245,9 +250,16 @@ theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entrySta
   cases ref : referentBinding x.1 with
   | none =>
     rw [ref] at at_
-    exact .inl (Option.some.inj at_).symm
+    exact .inl (by rw [rootPlace_binding _ (constantOfRoot_own ref)]; exact (Option.some.inj at_).symm)
   | some z =>
     rw [ref] at at_
+    dsimp only at at_
+    cases constant : constantOfRoot x.1 with
+    | some _ =>
+      rw [constant] at at_
+      exact .inl (Option.some.inj at_).symm
+    | none =>
+    rw [constant] at at_
     dsimp only at at_
     rw [point] at at'
     have plain : ({ f.point with phase := f.point.sourcePhase, caller := none } : SourcePt).caller = none := rfl
@@ -258,7 +270,7 @@ theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entrySta
       exact Formed.found_fn h.reads hf
     obtain ⟨ver, has⟩ := rooted xmem
     rcases root_open R src h.accepts h.reads h.laws hf (pt := { f.point with phase := f.point.sourcePhase, caller := none })
-        named plain at' has (by rw [ref]; exact fun no => by cases no) with
+        named plain at' has constant (by rw [ref]; exact fun no => by cases no) with
       ⟨a, param, eq⟩ | ⟨b, ⟨t, a, target, stands', _, targets, eq⟩, o⟩
     · obtain rfl : z = a := by
         rw [eq, referentBinding_referentName] at ref
@@ -291,13 +303,14 @@ theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entrySta
 
 /-- Where the roots of the state at a strand's point are, of a frame that reads
 in the activation `f.readAct`, its own or, of a member of an overlap site, its
-caller's: at the binding of its own name there, or outside that activation; and
+caller's: at the binding of its own name there or, of a constant's root, at the
+constant (`rootPlace`), or outside that activation; and
 neither they nor what a parameter captured lie in the state of an object that
 `holding` does not have. -/
 structure RootsSit (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f : Frame SourcePt) (holding : List ObjId) : Prop where
   roots : ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ x ∈ state.roots, ∀ p,
-    (R.reading src m prior s f).place x.1 = some p → p = Place.binding f.readAct x.1 ∨
+    (R.reading src m prior s f).place x.1 = some p → p = rootPlace f.readAct x.1 ∨
       (∀ y, p.root ≠ .binding f.readAct y) ∧ ∀ o, p.root = .state o → o ∈ holding
   captures : ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ x ∈ state.roots,
     ∀ d, state.formal? x.1 = some d → ∀ v, (R.reading src m prior s f).capture d = some v →
@@ -312,7 +325,8 @@ theorem RootsSit.apart {m : Machine SourcePt} {prior : List (Machine SourcePt)} 
   refine List.all_eq_true.2 fun ⟨x, ver⟩ mem => Bool.and_eq_true_iff.2 ⟨?_, ?_⟩
   · refine Formed.option_all.2 fun p place => bne_iff_ne.2 fun root => none_ ?_
     rcases sit.roots state state_ (x, ver) mem p place with rfl | ⟨_, states⟩
-    · cases root
+    · unfold rootPlace at root
+      split at root <;> cases root
     · exact states o root
   · exact Formed.option_all.2 fun d formal => Formed.option_all.2 fun v capture => List.all_eq_true.2 fun p mem' =>
       bne_iff_ne.2 fun root => none_ (sit.captures state state_ (x, ver) mem d formal v capture p mem' o root)
@@ -330,7 +344,18 @@ theorem RootsSit.named {m : Machine SourcePt} {prior : List (Machine SourcePt)} 
       p = Place.binding f.readAct x.1 := by
   intro x mem p place either
   rcases sit.roots state state_ x mem p place with own | ⟨away, _⟩
-  · exact own
+  · cases constant : constantOfRoot x.1 with
+    | none => rw [own, rootPlace_binding _ constant]
+    | some c =>
+      have at_ : p = ⟨.constant c, []⟩ := own.trans (rootPlace_of _ constant)
+      have away : ∀ y, p.root ≠ .binding f.readAct y := fun y root => by
+        rw [at_] at root
+        cases root
+      exfalso
+      rcases either with ⟨y, root⟩ | ⟨v, get, refers⟩
+      · exact away y root
+      · rw [bare x mem p place away v get] at refers
+        cases refers
   · exfalso
     rcases either with ⟨y, root⟩ | ⟨v, get, refers⟩
     · exact away y root
@@ -349,7 +374,10 @@ theorem PlacedAt.readable (at_ : PlacedAt R src Q m prior s holding f rest t)
     ∀ x ∈ state.roots, ∀ p, (R.reading src m prior s f).place x.1 = some p → Readable id s holding p.root := by
   intro x mem p place
   rcases at_.roots state state_ x mem p place with rfl | ⟨o, held, rfl⟩ | ⟨z, points⟩
-  · exact at_.origin
+  · unfold rootPlace
+    split
+    · exact True.intro
+    · exact at_.origin
   · exact held
   · have pointed := (at_.given z p points)
     refine readable_of_accessible (ord := ActOrder.machine) at_.origin p.root pointed.reaches ?_
@@ -362,7 +390,8 @@ were captured at, sit where `RootsSit` says. -/
 theorem PlacedAt.sits (at_ : PlacedAt R src Q m prior s holding f rest t)
     (known : ∀ state, R.stateAt src (SPt.of f.point) = some state → FormsProof.FormalsNamed state)
     (plain : ∀ state, R.stateAt src (SPt.of f.point) = some state →
-      ∀ x ∈ state.roots, ∀ y, referentBinding x.1 = some y → referentBinding y = none) :
+      ∀ x ∈ state.roots, constantOfRoot x.1 = none → ∀ y, referentBinding x.1 = some y →
+        referentBinding y = none) :
     RootsSit R src m prior s f holding where
   roots := by
     intro state state_ x mem p place
@@ -376,8 +405,11 @@ theorem PlacedAt.sits (at_ : PlacedAt R src Q m prior s holding f rest t)
   captures := by
     intro state state_ x mem d formal v capture p mem' o root
     have own : referentBinding d.parameter = none := by
-      refine plain state state_ x mem d.parameter ?_
-      rw [(known state state_).named formal, referentBinding_referentName]
+      have name := (known state state_).named formal
+      refine plain state state_ x mem ?_ d.parameter ?_
+      · rw [name]
+        exact constantOfRoot_referentName _
+      · rw [name, referentBinding_referentName]
     have entry := at_.entry
     obtain ⟨_, place⟩ := at_.places
     have bound : t.root? (.binding f.readAct d.parameter) = some v := by
@@ -407,7 +439,12 @@ theorem PlacedAt.bare {Q : Realized C SourcePt Ty} {st : Strand SourcePt} (at_ :
       ∀ v, m.store.get? p = some v → v.targets.isNone = true := by
   intro x mem p place away v get
   rcases at_.roots state state_ x mem p place with rfl | ⟨o, _, rfl⟩ | ⟨z, points⟩
-  · exact absurd rfl (away x.1)
+  · cases constant : constantOfRoot x.1 with
+    | none => exact absurd (by rw [rootPlace_binding _ constant]) (away x.1)
+    | some c =>
+      rw [rootPlace_of _ constant] at get
+      rw [constant_owned (Realized.run_at.mp reach.2.2.1) get]
+      rfl
   · rw [StackOrder.object_owned reach (k := .shared) (o := o) get]
     rfl
   · rw [pointed_owned reach (Realized.run_running.mpr run) frames (at_.given z p points) get]
@@ -415,15 +452,16 @@ theorem PlacedAt.bare {Q : Realized C SourcePt Ty} {st : Strand SourcePt} (at_ :
 
 end Facts
 
-/-- A root's binding is a source name or a binder's key, so no root is its referent's
-referent. -/
+/-- A root's binding is a source name or a binder's key, so no root but a constant's is
+its referent's referent. -/
 theorem binding_plain (h : StaticPremises w permits src env entryStart received) {pt : SourcePt} (plain : pt.caller = none)
     {state : State (R.setting src)} (state_ : R.stateAt src (SPt.of pt) = some state) :
-    ∀ x ∈ state.roots, ∀ y, referentBinding x.1 = some y → referentBinding y = none := by
-  intro x mem y ref
+    ∀ x ∈ state.roots, constantOfRoot x.1 = none → ∀ y, referentBinding x.1 = some y →
+      referentBinding y = none := by
+  intro x mem off y ref
   obtain ⟨fn, hf, named, _⟩ := Formed.point_edge h.accepts h.reads plain state_
   obtain ⟨ver, has⟩ := rooted mem
-  rcases root_open R src h.accepts h.reads h.laws hf named plain state_ has (by rw [ref]; exact fun no => by cases no) with
+  rcases root_open R src h.accepts h.reads h.laws hf named plain state_ has off (by rw [ref]; exact fun no => by cases no) with
     ⟨a, param, eq⟩ | ⟨b, ⟨t, a, _, _, _, _, eq⟩, _⟩
   · obtain rfl : y = a := by
       rw [eq, referentBinding_referentName] at ref
@@ -432,9 +470,13 @@ theorem binding_plain (h : StaticPremises w permits src env entryStart received)
     | none => rfl
     | some z =>
       exfalso
-      refine RootTypes.param_char h.reads hf param (c := '^') (by decide) ?_
-      rw [AtomicPoints.referent_name bound, referentName, String.toList_append]
-      exact List.mem_append_right _ (by decide)
+      rcases AtomicPoints.referent_name bound with named | named
+      · refine RootTypes.param_char h.reads hf param (c := '^') (by decide) ?_
+        rw [named, referentName, String.toList_append]
+        exact List.mem_append_right _ (by decide)
+      · refine RootTypes.param_char h.reads hf param (c := '!') (by decide) ?_
+        rw [named, constRootName_chars]
+        simp
   · have key : x.1 = referentName (binderName a (b ++ [0])) := eq
     rw [key, referentBinding_referentName] at ref
     rw [← Option.some.inj ref]

@@ -60,8 +60,12 @@ the trailing dereference marker. -/
 theorem plain_saved {x : String} (plain : referentBinding x = none) :
     referentBinding (entryName x) = none := by
   change referentBinding ("$in" ++ x) = none
+  have off : constantOfRoot ("$in" ++ x) = none := by
+    unfold constantOfRoot
+    rw [String.toList_append, show "$in".toList = ['$', 'i', 'n'] by decide]
+    rfl
   unfold referentBinding at *
-  rw [String.toList_append, List.reverse_append]
+  rw [String.toList_append, List.reverse_append, off]
   cases h : x.toList.reverse with
   | nil => rfl
   | cons c rest =>

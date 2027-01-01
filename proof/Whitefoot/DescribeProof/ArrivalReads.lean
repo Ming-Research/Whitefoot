@@ -153,13 +153,18 @@ theorem places_within {entry : Store} (ok : HoldsWithin entry) {opened : List (S
   unfold placesAt at at_
   split at at_
   · split at at_
-    · rename_i found
+    · next constant =>
       cases at_
-      exact h _ (Opening.mem_of_lookup found)
+      rw [rootPlace_of _ constant]
+      exact True.intro
     · split at at_
-      · cases at_
-        exact own_accessible _ _
-      · exact referred_within ok at_
+      · rename_i found
+        cases at_
+        exact h _ (Opening.mem_of_lookup found)
+      · split at at_
+        · cases at_
+          exact own_accessible _ _
+        · exact referred_within ok at_
   · cases at_
     exact own_accessible _ _
 
@@ -273,7 +278,8 @@ theorem opens_same (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     (hf : f ∈ (R.source src).fns) (named : p.fn = f.name) {s0 : Tree} (stands : stmtAt f.body p.pos = some s0)
     {e : SymEdge (R.setting src)}
     (edge : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) f p) :
-    (R.symbolic src).opens p = e.opens ∧ ∀ r ∈ e.opens, referentBinding r.1 = some r.2 := by
+    (R.symbolic src).opens p = e.opens ∧ ∀ r ∈ e.opens,
+      referentBinding r.1 = some r.2 ∧ constantOfRoot r.1 = none := by
   by_cases first : s0.stmt.prod = "atomic_stmt" ∧ p.phase = 0
   · obtain ⟨kind, phase⟩ := first
     have opens := Opening.opens_at accepts reads caller state hf named stands phase kind
@@ -281,7 +287,7 @@ theorem opens_same (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     refine ⟨opens.trans eq.symm, fun r mem => ?_⟩
     rw [eq] at mem
     obtain ⟨t, _, rfl⟩ := List.mem_map.1 mem
-    exact referentBinding_referentName _
+    exact ⟨referentBinding_referentName _, constantOfRoot_referentName _⟩
   · have away : Formed.prodAt f.body p.pos = some "atomic_stmt" → p.phase ≠ 0 := by
       intro kind phase
       refine first ⟨?_, phase⟩
@@ -317,7 +323,8 @@ theorem places_opened {m n : Machine SourcePt} {prior later : List (Machine Sour
     (before : recordOf R src (n :: later) s g.readAct = some r)
     (after : recordOf R src (m :: prior) s f.readAct = some r') (entry : r'.entry = r.entry)
     {opens : List (String × String)} (opened : r'.opened = openedAfter m.store f.readAct opens r.opened)
-    {place : String → Option Place} (names : ∀ r ∈ opens, referentBinding r.1 = some r.2)
+    {place : String → Option Place} 
+    (names : ∀ r ∈ opens, referentBinding r.1 = some r.2 ∧ constantOfRoot r.1 = none)
     (bound : ∀ r ∈ opens, ∃ q, referredPlace m.store f.readAct r.2 = some q ∧ place r.1 = some q) :
     (R.reading src m prior s f).entry = (R.reading src n later s g).entry ∧
       ∀ y, (R.reading src m prior s f).place y =
@@ -331,7 +338,7 @@ theorem places_opened {m n : Machine SourcePt} {prior later : List (Machine Sour
   · obtain ⟨t, mem, hy⟩ := List.any_eq_true.1 hit
     obtain rfl := eq_of_beq hy
     obtain ⟨q, _, eq⟩ := bound t mem
-    simp [placesAt, names t mem, look, hit, eq]
+    simp [placesAt, (names t mem).1, (names t mem).2, look, hit, eq]
   · simp only [placesAt, look, ite_eq_right hit]
 
 

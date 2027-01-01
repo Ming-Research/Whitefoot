@@ -326,29 +326,49 @@ def bindingRoots (f : SourceFn) : List String :=
         (if s.stmt.prod == "for_stmt" then countedCaptures pos else [])
     | none => []
 
-/-- An installed root must be distinct from all lexical roots and cannot
-be a reference parameter's referent. -/
+/-- An installed root must be distinct from all lexical roots. -/
 def constantRootFree (f : SourceFn) (k : String) : Bool :=
-  let r := State.constRootName k
-  decide (r ∉ bindingRoots f) && (referentBinding r).isNone
+  decide (State.constRootName k ∉ bindingRoots f)
 
-/-- Resolved declarations used in a body, in installation order. Keep only
-names known both to the machine and to the symbolic setting. -/
-def usedConstantNames (σ : StateSetting) (prm : RowParams) (src : Source) (f : SourceFn) (trees : List Tree) : List String :=
-  -- Clause and certificate names are resolved by the relation reader.
-  -- Only an executable place needs a version for the operand walk.
-  let used := trees.flatMap fun t =>
+/-- The declarations a body's places may name, in installation order: those
+known both to the machine and to the symbolic setting. Clause and certificate
+names are resolved by the relation reader; only an executable place needs a
+version for the operand walk. -/
+def usedConstantNames (σ : StateSetting) (prm : RowParams) (src : Source) (f : SourceFn) : List String :=
+  let used := (fnPositions f).flatMap fun pos => ((stmtAt f.body pos).map Tree.stmt).toList.flatMap fun t =>
     (ownNodes true ((t.tokens.length + 1) * 128) t).filterMap fun
       | .node "pbase" [.leaf x] => some x.text
       | _ => none
   (prm.installed src).filterMap fun (x, _) =>
     if used.contains x && (σ.constant x).isSome && constantRootFree f x then some x else none
 
-/-- A constant place in an initializer uses the version installed at body
-entry. Local bindings still win, and the write scope stays unchanged. -/
-def ActReads.withConstants {σ : StateSetting} (rd : ActReads σ) (prm : RowParams) (src : Source)
-    (f : SourceFn) (e : Tree) : ActReads σ :=
-  { rd with names := rd.names ++ (usedConstantNames σ prm src f [e]).map fun x => (x, State.constRootName x) }
+/-- The root of each constant the body's places may name. -/
+def constantRoots (σ : StateSetting) (prm : RowParams) (src : Source) (f : SourceFn) (x : String) : Option String :=
+  if (usedConstantNames σ prm src f).contains x then some (State.constRootName x) else none
+
+theorem constantRoots_some {σ : StateSetting} {prm : RowParams} {src : Source} {f : SourceFn} {x r : String}
+    (h : constantRoots σ prm src f x = some r) :
+    r = State.constRootName x ∧ (σ.constant x).isSome = true ∧ constantRootFree f x = true ∧
+      (prm.constant src x).isSome = true := by
+  unfold constantRoots at h
+  split at h
+  · next has =>
+    cases h
+    have mem := List.contains_iff_mem.1 has
+    unfold usedConstantNames at mem
+    dsimp only at mem
+    obtain ⟨⟨y, v⟩, listed, is⟩ := List.mem_filterMap.1 mem
+    dsimp only at is
+    split at is
+    · next all =>
+      cases is
+      simp only [Bool.and_eq_true] at all
+      refine ⟨rfl, all.1.2, all.2, ?_⟩
+      unfold RowParams.constant
+      rw [Option.isSome_map, List.find?_isSome]
+      exact ⟨_, listed, beq_self_eq_true _⟩
+    · cases is
+  · cases h
 
 -- spec SHARE-2 68d11f1e3039559a
 /-- The edges of the row of the statement `s` at a point, as `stmtRow` makes
@@ -627,7 +647,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       | none, some _, _ => startEdge next e
       | none, none, some _ => objectEdge resume e (nm "object") root (bind (nm "object"))
       | none, none, none =>
-        match exprActs prm sp src (rd.withConstants prm src f e) σ.truth fuel (nm "value") e with
+        match exprActs prm sp src rd σ.truth fuel (nm "value") e with
         | some (acts, v) => edge 0 next (acts ++ bind v) none []
         | none => []
     | _, _ => []
@@ -920,7 +940,7 @@ def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
     let rd : ActReads σ :=
       { names := scope, referent := referentAt f pt.pos, place := selectedReferent (prm.storage src) f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos,
         measure := measured? prm src, key := prm.key src, storage := prm.storage src,
-        fixed := knownReference f }
+        fixed := knownReference f, constant := constantRoots σ prm src f }
     if let some (es, i, second) := listStage? prm src f.name s pt.phase then
       listEdges prm sp src f pt rd fuel es i second
     else

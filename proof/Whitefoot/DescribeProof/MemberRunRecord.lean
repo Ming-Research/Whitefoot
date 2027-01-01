@@ -72,7 +72,16 @@ private theorem fromRecord {r : ArrivalRecord SourcePt}
   | some x =>
     rw [ref] at place
     dsimp only at place
-    rcases AtomicPoints.root_open R src accepts reads laws hf (pt := pt) name.symm rfl state has
+    cases constant : constantOfRoot key with
+    | some c =>
+      rw [constant] at place
+      cases place
+      rw [rootPlace_of _ constant] at root
+      cases root
+    | none =>
+    rw [constant] at place
+    dsimp only at place
+    rcases AtomicPoints.root_open R src accepts reads laws hf (pt := pt) name.symm rfl state has constant
         (by rw [ref]; exact fun no => by cases no) with ⟨z, param, id⟩ | ⟨b, origin, active⟩
     · rw [id, referentBinding_referentName] at ref
       have paramEq : z = x := Option.some.inj ref

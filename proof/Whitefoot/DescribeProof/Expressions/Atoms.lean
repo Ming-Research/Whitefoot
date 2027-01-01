@@ -139,7 +139,7 @@ theorem withPlace_name {t : Tok} {r : String} (scope : List.lookup t.text names 
 theorem placeActs_name {t : Tok} {r : String} (scope : List.lookup t.text rd.names = some r) :
     placeActs rd name (fuel + 1) (.node pr [.node "pbase" [.leaf t]]) =
       some ([], { root := some r, path := [] }) := by
-  simp [placeActs, kids_node, scope]
+  simp [placeActs, kids_node, ActReads.base_bound scope]
 
 end Forms
 

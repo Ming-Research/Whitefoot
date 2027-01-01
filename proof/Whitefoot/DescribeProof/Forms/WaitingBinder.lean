@@ -160,7 +160,7 @@ theorem waiting_named (h : DescribePremises w permits src env start received)
       m.store.get? (Place.binding f.act (binderName z.1 (f.point.pos ++ [0]))) = some (.ref ⟨.state i, []⟩))
     {state : State (R.setting src)}
     (state_ : R.stateAt src (SPt.of f.point) = some state) :
-    ∀ r ∈ state.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → q = Place.binding f.readAct r.1 ∨
+    ∀ r ∈ state.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → q = rootPlace f.readAct r.1 ∨
       (∀ y, q.root ≠ .binding f.readAct y) ∧ ∀ v, m.store.get? q = some v → v.targets = none := by
   obtain ⟨_, at_⟩ := RootPlaces.placed_at (h.runsAt free (newest_reached so.execution)).toLandsAt covered so look frames
   have empty : st.holding = [] := by

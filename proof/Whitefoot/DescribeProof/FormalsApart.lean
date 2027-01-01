@@ -45,10 +45,11 @@ def Off (st : State σ) (a : ArrivalAt σ) (r : String) : Prop :=
     p.root ≠ q.root
 
 /-- Each root the state observes no referent at is apart from every observed
-referent (`roots`), and so is the place of every name that stands for no referent
+referent (`roots`), but for a constant's, which a caller may pass a reference to,
+and so is the place of every name that stands for no referent
 (`values`). The state observes a parameter's referent at the root of its name (`named`). -/
 structure Separate (st : State σ) (a : ArrivalAt σ) : Prop where
-  roots : ∀ r, HasRoot st r → st.known.lookup r = none → Off st a r
+  roots : ∀ r, HasRoot st r → st.known.lookup r = none → constantOfRoot r = none → Off st a r
   values : ∀ r, referentBinding r = none → Off st a r
   named : ∀ x d, st.known.lookup x = some d → x = referentName d.parameter
 
@@ -90,11 +91,11 @@ theorem Separate.within {S T : State σ} {a b : ArrivalAt σ} (h : Separate S a)
     · exact apart p hp x old known q hq
     · rw [none_] at known
       cases known
-  refine ⟨fun r has unknown => off r ?_, fun r own => off r (h.values r own),
+  refine ⟨fun r has unknown plain => off r ?_, fun r own => off r (h.values r own),
     fun x d found => h.named x d (by rw [← from_.known]; exact found)⟩
   rcases from_.roots r has with old | ⟨own, _⟩
-  · exact h.roots r old (by rw [← from_.known]; exact unknown)
-  · exact h.values r own
+  · exact h.roots r old (by rw [← from_.known]; exact unknown) plain
+  · exact h.values r (own.own plain)
 
 theorem Separate.along {S T : State σ} {a b : ArrivalAt σ} (h : Separate S a) (from_ : RootsFrom S T)
     (place : b.place = a.place) : Separate T b := h.within from_.toRootsWithin place
@@ -128,13 +129,13 @@ theorem Separate.placed {S T : State σ} {a b : ArrivalAt σ} {root : String} (h
     · exact new (here eq) p (by rw [← eq]; exact hp) x hasS someS q hq
     · rw [place r eq] at hp
       exact old eq p hp x hasS someS q hq
-  refine ⟨fun r has none_ => off r (fun ne => ?_) fun eq => .inl (by rw [← eq]; exact has),
+  refine ⟨fun r has none_ plain => off r (fun ne => ?_) fun eq => .inl (by rw [← eq]; exact has),
     fun r own => off r (fun _ => h.values r own) fun eq => .inr (by rw [← eq]; exact own),
     fun x d found => ?_⟩
   · rcases roots r has with eq | old | ⟨own, _⟩
     · exact absurd eq ne
-    · exact h.roots r old (by rw [← known r ne]; exact none_)
-    · exact h.values r own
+    · exact h.roots r old (by rw [← known r ne]; exact none_) plain
+    · exact h.values r (own.own plain)
   · have ne : x ≠ root := by
       intro eq
       rw [eq, unknown] at found
@@ -493,7 +494,7 @@ theorem entry_separate {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} (arr
         have some_ := listed_known _ known
         rw [← here.1, unknown] at some_
         cases some_
-  refine ⟨fun r has unknown => off r (plain r has unknown), off, fun x d found => ?_⟩
+  refine ⟨fun r has unknown _ => off r (plain r has unknown), off, fun x d found => ?_⟩
   have mem := mem_of_lookup _ found
   rw [shape.known] at mem
   obtain ⟨⟨y, ty, isRef⟩, _, eq⟩ := List.mem_map.1 mem
@@ -603,7 +604,7 @@ theorem held_covered {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : Pla
 theorem Separate.beside (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v : SValuation} (h : Separate st a)
     (wf : st.WellFormed = true) (cover : CoversUnder σ st a v) (rooted : st.formalsRooted = true) :
     FollowsProof.Beside st a := by
-  intro r ver mem none_ p hp root mem' d formal c cap e inside
+  intro r ver mem none_ plain p hp root mem' d formal c cap e inside
   obtain ⟨x, o⟩ := root
   have formal : st.formal? x = some d := formal
   have unknown := (Iterations.formal?_known wf r).symm.trans none_
@@ -620,7 +621,7 @@ theorem Separate.beside (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ}
   have known : (st.known.lookup x).isSome = true := by
     rw [← Iterations.formal?_known wf x, formal]
     rfl
-  have apart := h.roots r ⟨ver, mem⟩ unknown p hp x ⟨o, mem'⟩ known q hq
+  have apart := h.roots r ⟨ver, mem⟩ unknown plain p hp x ⟨o, mem'⟩ known q hq
   exact apart_of_covers (apart_of_root apart.symm) (held_covered F.held e inside)
 
 end DescribeProof.FormalsApart

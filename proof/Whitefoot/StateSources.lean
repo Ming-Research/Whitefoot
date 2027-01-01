@@ -181,9 +181,6 @@ def measureOf (st : State σ) (name x m : String) : State σ :=
       (fun st (f, i) => st.addFact s!"{name}:measure{i}" [] (.rel f) .measure) st
   | none => st
 
-/-- The root of a named constant. -/
-def constRootName (c : String) : String := "const " ++ c
-
 /-- The version at a constant's root is fixed by its declaration. -/
 def constVersion (c : String) : String := "K " ++ c
 
@@ -1116,11 +1113,31 @@ def referentName (x : String) : String := x ++ "^"
 
 /-- The binding a root reached through a reference is the referent of: the
 binding `x` of a root `x^` (`referentName`), a reference parameter or an
-atomic statement's binding, which holds the reference. -/
+atomic statement's binding, which holds the reference. The root of a constant
+(`State.constRootName`) is no binding of the activation either, and is given the
+constant's name. Every root this gives nothing for is a binding. -/
 def referentBinding (r : String) : Option String :=
   match r.toList.reverse with
   | '^' :: rest => some (String.ofList rest.reverse)
-  | _ => none
+  | _ => constantOfRoot r
+
+theorem referentBinding_constant (c : String) : referentBinding (State.constRootName c) = some c := by
+  unfold referentBinding
+  split
+  · next rest ends =>
+    rw [constRootName_chars] at ends
+    simp at ends
+  · exact constantOfRoot_name c
+
+theorem constantOfRoot_own {r : String} (h : referentBinding r = none) : constantOfRoot r = none := by
+  unfold referentBinding at h
+  split at h
+  · cases h
+  · exact h
+
+theorem constantOfRoot_referentName (x : String) : constantOfRoot (referentName x) = none :=
+  constantOfRoot_last (front := x.toList) (last := '^')
+    (by rw [referentName, String.toList_append, show "^".toList = ['^'] by decide]) (by decide)
 
 /-- A carried invariant is rewritten in its own binder frame. Formation
 uses the type of that binder and the declaration's constants. -/
@@ -1772,10 +1789,11 @@ def constantFormed (st : State σ) (k : String) : Bool :=
       | _ => false
 
 /-- Placing a declaration must neither change an earlier address nor
-start an entry-store comparison for a version left by another input. -/
+start an entry-store comparison for a version left by another input. A
+constant's root is none a declaration places. -/
 def placementFresh (st : State σ) (root : String) : Bool :=
   (st.rootVer root).isNone && !st.has (entryVerName root) &&
-    st.nodes.all fun n =>
+    ((st.nodes.all fun n =>
       match n.kind with
       | .val (.summary ts) | .val (.ref ts) => ts.all (·.root != root)
       | .val (.refRead reads _) => reads.all fun r => r.source.all (·.root != root)
@@ -1783,7 +1801,7 @@ def placementFresh (st : State σ) (root : String) : Bool :=
       | .ver (.slots _ src _ _) | .ver (.region _ _ src _) => src.root != root
       | .val (.handed call) => call.targets.all (·.src.root != root)
       | .ver (.stored _ call _ t) => t.src.root != root && call.targets.all (·.src.root != root)
-      | _ => true
+      | _ => true) && (constantOfRoot root).isNone)
 
 def referencePath (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) : Bool :=
   path.subscripts.all st.readsVal && (st.versionType root path).any fun selected =>

@@ -22,7 +22,7 @@ open DescribeProof DescribeProof.RootTypes DescribeProof.KnownReferents FormsPro
 variable {σ : StateSetting} {f : SourceFn} {rd : ActReads σ}
 
 structure DirectSource (f : SourceFn) (rd : ActReads σ) : Prop where
-  names : ∀ x r, rd.names.lookup x = some r → ∀ y, r ≠ referentName y
+  names : ∀ x r, rd.base x = some r → ∀ y, r ≠ referentName y
   refers : ∀ r y, y ∈ f.params → rd.referent r = some (referentName y) → Points f r (referentName y)
 
 theorem DirectSource.place (src : DirectSource f rd) {p : Tree} {name : String} {fuel : Nat}

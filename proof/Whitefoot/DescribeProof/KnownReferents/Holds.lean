@@ -234,7 +234,7 @@ def Calm (F : Fixes) : Act σ → Prop
   | .constant .. => False
   | .formRange _ _ root _ _ sel _ => ¬ F.Whole root ∧ CaptureClear (fun r => ¬ F.Whole r) sel
   | .form _ root .. | .declare _ root .. => ¬ F.Whole root
-  | .write root _ wk _ => ¬ F.Whole root ∧ (∀ y, root ≠ referentName y) ∧ wk ≠ .effect
+  | .write root _ wk _ => ¬ F.Whole root ∧ referentBinding root = none ∧ wk ≠ .effect
   | .through _ _ wk ver => WrittenStem ver ∧ ∃ x, wk = .value x
   | .atomic root .. => ¬ F.Whole root ∧ ∀ e ∈ F.known, e.1 ≠ root
   | .leave root => ¬ F.passed root ∧ (∀ e ∈ F.known, e.1 ≠ root) ∧
@@ -305,7 +305,7 @@ theorem calm_same (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F st
         · exact (setRoot_rootVer_ne _ _ (ne r hr)).trans (addNode_rootVer _ _ _ _ _)
         · rfl
     | write root place wk ver =>
-      obtain ⟨off, _⟩ : ¬ F.Whole root ∧ (∀ y, root ≠ referentName y) ∧ wk ≠ .effect := calm
+      obtain ⟨off, _⟩ : ¬ F.Whole root ∧ referentBinding root = none ∧ wk ≠ .effect := calm
       have ne : ∀ r, F.Whole r → r ≠ root := fun r hr e => off (e ▸ hr)
       refine ⟨nodes, ?_, fun r hr => ?_⟩
       · show (st.write root (place.canonical st.canon) (st.canonWrite wk) ver).known = st.known

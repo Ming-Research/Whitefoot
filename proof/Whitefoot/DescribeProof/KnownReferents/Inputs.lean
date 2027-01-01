@@ -29,7 +29,7 @@ def Offsets (A : Tree → Prop) (steps : List Tree) : Prop :=
 /-- A place may start with a fixed reference only if the first step is
 through it, or the entire use is a bare read. -/
 def Starts (F : Fixes) (rd : ActReads σ) (bare : Bool) (x : Tok) (steps : List Tree) : Prop :=
-  ∀ r, rd.names.lookup x.text = some r → F.Whole r →
+  ∀ r, rd.base x.text = some r → F.Whole r →
     (bare = true ∧ steps = []) ∨ (steps.take 1).any isReferentStep = true
 
 def PathInput (F : Fixes) (rd : ActReads σ) (A : Tree → Prop) (bare : Bool) (p : Tree) : Prop :=
@@ -38,7 +38,7 @@ def PathInput (F : Fixes) (rd : ActReads σ) (A : Tree → Prop) (bare : Bool) (
 structure Inputs (F : Fixes) (rd : ActReads σ) (A : Tree → Prop) : Prop where
   refers : ∀ r R, rd.referent r = some R → ¬F.Whole R
   place : ∀ r rp, rd.place r = some rp → ¬F.Whole rp.root
-  names : ∀ x r, rd.names.lookup x = some r → ∀ y, r ≠ referentName y
+  names : ∀ x r, rd.base x = some r → RootsMade.PlainRoot r
   measure : ∀ p b how, rd.measure p = some (b, how) →
     ∃ s, p.kids = b.kids ++ [s] ∧ isReferentStep s = false
   fixed : ∀ r, F.Whole r → rd.fixed r = true
@@ -155,12 +155,13 @@ theorem PathInput.cut {x : Tok} {rest : List Tree} (h : PathInput F rd A bare p)
 
 /-- A place may give a root directly or identify a run's storage by a
 reference with a known path. Both ways lead away from reference bindings. A root
-it gives with no reference to go through is a binding, not what one refers to. -/
+it gives with no reference to go through is a binding or a constant, not what one
+refers to. -/
 structure PathOutput (F : Fixes) (bare : Bool) (q : PlaceAt) : Prop where
   root : bare = false → ∀ r, q.root = some r → ¬F.Whole r
   place : ∀ rp, q.referent = some rp → ¬F.Whole rp.root
   through : ∀ y, q.through = some y → ∀ r, q.root = some r → ¬F.Whole r
-  direct : q.through = none → ∀ r, q.root = some r → ∀ y, r ≠ referentName y
+  direct : q.through = none → ∀ r, q.root = some r → RootsMade.PlainRoot r
 
 def RunOutput (F : Fixes) (src : RunSource) : Prop :=
   ∀ r path, src.place = some (r, path) → ¬F.Whole r

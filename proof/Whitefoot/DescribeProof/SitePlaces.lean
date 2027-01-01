@@ -130,13 +130,18 @@ theorem places_local {entry : Store} (ok : Lineage.Roots entry) {opened : List (
   unfold placesAt at at_
   split at at_
   · split at at_
-    · rename_i found
+    · next constant =>
       cases at_
-      exact h _ (Formed.mem_of_lookup _ _ _ found)
+      rw [rootPlace_of _ constant]
+      exact fun _ _ root => by cases root
     · split at at_
-      · cases at_
-        exact own_local _ _
-      · exact referred_local ok at_
+      · rename_i found
+        cases at_
+        exact h _ (Formed.mem_of_lookup _ _ _ found)
+      · split at at_
+        · cases at_
+          exact own_local _ _
+        · exact referred_local ok at_
   · cases at_
     exact own_local _ _
 

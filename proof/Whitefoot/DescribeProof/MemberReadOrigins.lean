@@ -86,23 +86,26 @@ private theorem records : ∀ (prior : History) (t : Machine SourcePt), t :: pri
 private theorem places {entry : Store} (old : ∃ t ∈ ms, t.store = entry)
     {os : List (String × Place)} {act : ActId} (h : ∀ e ∈ os, Captured ms act e.2)
     {r : String} {p : Place} (at_ : placesAt entry os act referentBinding r = some p) :
-    p = Place.binding act r ∨ Captured ms act p := by
+    p = rootPlace act r ∨ Captured ms act p := by
   unfold placesAt at at_
   split at at_
   · split at at_
-    · rename_i found
-      cases at_
-      exact .inr (h _ (Opening.mem_of_lookup found))
-    · split at at_
-      · exact .inl (Option.some.inj at_).symm
-      · obtain ⟨t, ht, rfl⟩ := old
-        exact .inr ⟨t, ht, _, at_⟩
-  · exact .inl (Option.some.inj at_).symm
+    · exact .inl (Option.some.inj at_).symm
+    · next plain =>
+      split at at_
+      · rename_i found
+        cases at_
+        exact .inr (h _ (Opening.mem_of_lookup found))
+      · split at at_
+        · exact .inl (by rw [rootPlace_binding _ plain]; exact (Option.some.inj at_).symm)
+        · obtain ⟨t, ht, rfl⟩ := old
+          exact .inr ⟨t, ht, _, at_⟩
+  · next own => exact .inl (by rw [rootPlace_binding _ (constantOfRoot_own own)]; exact (Option.some.inj at_).symm)
 
 theorem placeAt {R : Reader} {src : SourceProgram} {prior : History} {s : StrandId}
     {f : Frame SourcePt} {n : String} {p : Place}
     (at_ : (R.reading src m prior s f).place n = some p) :
-    p = Place.binding f.readAct n ∨ Captured (m :: prior) f.readAct p := by
+    p = rootPlace f.readAct n ∨ Captured (m :: prior) f.readAct p := by
   obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
     (opens := (R.symbolic src).opens) prior m
   have hw' : R.recordsOf src (m :: prior) = some w := hw
@@ -120,11 +123,14 @@ theorem placeAt {R : Reader} {src : SourceProgram} {prior : History} {s : Strand
 
 theorem selected {R : Reader} {src : SourceProgram} {prior : History} {s : StrandId}
     {f : Frame SourcePt} {r : Root} (read : R.ReadsRoot src m prior s f r) :
-    (∃ n, r = .binding f.readAct n) ∨ ∃ p, Captured (m :: prior) f.readAct p ∧ p.root = r := by
+    (∃ n, r = .binding f.readAct n) ∨ (∃ c, r = .constant c) ∨ ∃ p, Captured (m :: prior) f.readAct p ∧ p.root = r := by
   obtain ⟨_, _, x, _, p, at_, rfl⟩ := read
   rcases placeAt at_ with rfl | cap
-  · exact .inl ⟨_, rfl⟩
-  · exact .inr ⟨_, cap, rfl⟩
+  · unfold rootPlace
+    split
+    · exact .inr (.inl ⟨_, rfl⟩)
+    · exact .inl ⟨_, rfl⟩
+  · exact .inr (.inr ⟨_, cap, rfl⟩)
 
 #print axioms selected
 

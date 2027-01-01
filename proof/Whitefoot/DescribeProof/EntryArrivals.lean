@@ -134,7 +134,7 @@ theorem Bound.argument {m : Machine SourcePt} {store : Store} {f : Frame SourceP
 
 theorem referent_place {entry : Store} {act : ActId} {x : String} (undeclared : declaredInBody x = false) :
     placesAt entry [] act referentBinding (referentName x) = referredPlace entry act x := by
-  simp [placesAt, referentBinding_referentName, undeclared]
+  simp [placesAt, referentBinding_referentName, constantOfRoot_referentName, undeclared]
 
 /-- The referent of a binding is the place its typed capture was taken of. -/
 theorem captured_referred {σ : StateSetting} {s t : Store} {act : ActId} {x : String} {h : Held} {rty : σ.Ty}

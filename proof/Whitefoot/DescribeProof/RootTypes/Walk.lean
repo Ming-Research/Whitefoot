@@ -341,6 +341,7 @@ theorem bodyConstants_wanted {W : String → σ.Ty → Prop}
     refine aux _ ?_ s
     intro k mem
     unfold usedConstantNames at mem
+    dsimp only at mem
     obtain ⟨⟨x, _⟩, _, h⟩ := List.mem_filterMap.mp mem
     dsimp only at h
     split at h

@@ -286,7 +286,7 @@ theorem want_referent (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
   exact ⟨t, fixed, h⟩
 
 theorem constant_head (k : String) : (State.constRootName k).toList.head? = some 'c' := by
-  rw [State.constRootName, String.toList_append]
+  rw [constRootName_chars]
   rfl
 
 theorem constant_no_hidden (k key : String) (pos : SPos) : State.constRootName k ≠ hiddenName key pos := by
@@ -303,11 +303,11 @@ theorem constant_no_machine (k : String) : ¬Machine (State.constRootName k) := 
 
 theorem want_constant (k : String) (free : constantRootFree f k = true) (ty : σ.Ty) :
     Clean prm sp src f (State.constRootName k) ty := by
-  simp only [constantRootFree, Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none] at free
-  refine ⟨fun hb => absurd hb free.1, fun b _ e => ?_, .inr (.inr (.inr ⟨k, rfl⟩)), ?_⟩
-  · have h := free.2
-    rw [e, referentBinding_referentName] at h
-    cases h
+  simp only [constantRootFree, decide_eq_true_eq] at free
+  refine ⟨fun hb => absurd hb free, fun b _ e => ?_, .inr (.inr (.inr ⟨k, rfl⟩)), ?_⟩
+  · have same := constantOfRoot_name k
+    rw [e, constantOfRoot_referentName] at same
+    cases same
   · rintro ⟨n, q, eq⟩
     have head := constant_head k
     rw [eq, binder_chars, held_chars] at head

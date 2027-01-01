@@ -378,6 +378,8 @@ theorem placed_inside {w : Witness R} {permits : HostPermits} {m : Machine Sourc
   unfold placesAt
   rw [show referentBinding (openedAt c x).1 = some (openedAt c x).2 from referentBinding_referentName _]
   dsimp only [Option.map_some, Option.getD_some]
+  rw [show constantOfRoot (openedAt c x).1 = none from constantOfRoot_referentName _]
+  dsimp only
   rw [place]
 
 end Execution

@@ -160,6 +160,8 @@ theorem previous_opening {m : Machine SourcePt} (h : LandsAt w permits src env e
     f.readAct referentBinding (referentName (binderName x pos)) = some p at placed
   unfold placesAt at placed
   rw [referentBinding_referentName] at placed
+  dsimp only at placed
+  rw [constantOfRoot_referentName] at placed
   cases hit : rec? with
   | none =>
     rw [hit] at placed

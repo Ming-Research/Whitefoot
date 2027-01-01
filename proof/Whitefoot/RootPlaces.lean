@@ -30,31 +30,34 @@ the referent of a reference to a run a parameter received as the run's
 elements in order, so that is what such a root holds [REF-4]. -/
 def rootHeldBy (referent : String → Option String) (entry store : Store) (place : String → Option Place)
     (act : ActId) (r : String) : Option Held :=
-  match (referent r).bind fun x => entry.get? (Place.binding act x) with
+  match (if (constantOfRoot r).isSome then none else referent r).bind fun x => entry.get? (Place.binding act x) with
   | some (.range _ es _) => some (.owned (projectRange store es))
   | _ => (place r).bind store.get?
 
 /-- What a root of an activation holds in one store, each reference read there:
 what a read through the reference reaches at a point, and what a root held at
 the activation's entry. The binding of a referent root is the one its name
-gives (`referentBinding`). -/
+gives (`referentBinding`), and a constant's root holds the constant's value. -/
 def rootHeld (store : Store) (act : ActId) (r : String) : Option Held :=
-  match referentBinding r with
-  | some x =>
-    match store.get? (Place.binding act x) with
-    | some (.ref p _) => store.get? p
-    | some (.range _ es _) => some (.owned (projectRange store es))
-    | _ => none
-  | none => store.get? (Place.binding act r)
+  match constantOfRoot r with
+  | some _ => store.get? (rootPlace act r)
+  | none =>
+    match referentBinding r with
+    | some x =>
+      match store.get? (Place.binding act x) with
+      | some (.ref p _) => store.get? p
+      | some (.range _ es _) => some (.owned (projectRange store es))
+      | _ => none
+    | none => store.get? (Place.binding act r)
 
 /-- Where the referent of a binding holds an integer, the binding holds a
 reference to one place, which holds it. -/
 theorem rootHeld_int {store : Store} {act : ActId} {r x : String} {bits : Nat} {signed : Bool} {z : Int}
-    (hr : referentBinding r = some x) (h : rootHeld store act r = some (.owned (.int bits signed z))) :
+    (off : constantOfRoot r = none) (hr : referentBinding r = some x) (h : rootHeld store act r = some (.owned (.int bits signed z))) :
     ∃ p ks, store.get? (Place.binding act x) = some (.ref p ks) ∧
       store.get? p = some (.owned (.int bits signed z)) := by
   unfold rootHeld at h
-  rw [hr] at h
+  rw [off, hr] at h
   dsimp only at h
   split at h
   · rename_i p ks he

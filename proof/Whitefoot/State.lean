@@ -267,6 +267,87 @@ def State.nodeRoots {σ : StateSetting} (st : State σ) : List String :=
 /-- The name of a parameter's root at entry, and of its version there. -/
 def entryVerName (x : String) : String := "entry " ++ x
 
+/-- The root of a named constant. No other root ends so: a binding's name ends
+as its source name or its position does, and a referent's with `^`. -/
+def State.constRootName (c : String) : String := "const " ++ c ++ "!"
+
+/-- The constant whose root `r` is, where it is one's (`State.constRootName`). -/
+def constantOfRoot (r : String) : Option String :=
+  match r.toList with
+  | 'c' :: 'o' :: 'n' :: 's' :: 't' :: ' ' :: rest =>
+    match rest.reverse with
+    | '!' :: back => some (String.ofList back.reverse)
+    | _ => none
+  | _ => none
+
+theorem constRootName_chars (c : String) :
+    (State.constRootName c).toList = 'c' :: 'o' :: 'n' :: 's' :: 't' :: ' ' :: (c.toList ++ ['!']) := by
+  rw [State.constRootName, String.toList_append, String.toList_append]
+  simp [show "const ".toList = ['c', 'o', 'n', 's', 't', ' '] by decide, show "!".toList = ['!'] by decide]
+
+theorem constantOfRoot_name (c : String) : constantOfRoot (State.constRootName c) = some c := by
+  unfold constantOfRoot
+  rw [constRootName_chars]
+  simp [String.ofList_toList]
+
+theorem constantOfRoot_some {r c : String} (h : constantOfRoot r = some c) : r = State.constRootName c := by
+  unfold constantOfRoot at h
+  split at h
+  · next rest is =>
+    split at h
+    · next back ends =>
+      cases h
+      refine String.toList_injective ?_
+      have ends := congrArg List.reverse ends
+      rw [List.reverse_reverse, List.reverse_cons] at ends
+      rw [is, ends, constRootName_chars, String.toList_ofList]
+    · cases h
+  · cases h
+
+/-- A name that ends otherwise is no constant's root. -/
+theorem constantOfRoot_last {r : String} {front : List Char} {last : Char} (ends : r.toList = front ++ [last])
+    (ne : last ≠ '!') : constantOfRoot r = none := by
+  cases found : constantOfRoot r with
+  | none => rfl
+  | some c =>
+    have is := congrArg String.toList (constantOfRoot_some found)
+    rw [ends, constRootName_chars] at is
+    have is := congrArg List.getLast? is
+    simp at is
+    exact absurd is ne
+
+/-- A name without the mark is no constant's root. -/
+theorem constantOfRoot_unmarked {r : String} (off : '!' ∉ r.toList) : constantOfRoot r = none := by
+  cases found : constantOfRoot r with
+  | none => rfl
+  | some c =>
+    refine absurd ?_ off
+    rw [constantOfRoot_some found, constRootName_chars]
+    simp
+
+/-- Where the storage of a root stands in activation `act`: a constant's root is
+the program's storage of the constant, the same in every activation [CONST-2],
+and any other root the activation's binding of its name. -/
+def rootPlace (act : ActId) (r : String) : Place :=
+  match constantOfRoot r with
+  | some c => ⟨.constant c, []⟩
+  | none => Place.binding act r
+
+theorem rootPlace_constant (act : ActId) (c : String) :
+    rootPlace act (State.constRootName c) = ⟨.constant c, []⟩ := by
+  unfold rootPlace
+  rw [constantOfRoot_name]
+
+theorem rootPlace_of (act : ActId) {r c : String} (h : constantOfRoot r = some c) :
+    rootPlace act r = ⟨.constant c, []⟩ := by
+  unfold rootPlace
+  rw [h]
+
+theorem rootPlace_binding (act : ActId) {r : String} (h : constantOfRoot r = none) :
+    rootPlace act r = Place.binding act r := by
+  unfold rootPlace
+  rw [h]
+
 /-- A valuation of a state's symbolic values for one arrival: the content of
 each version with no cases, each value of its own (a header version's own
 content, and the content an effect write leaves, among them), the input

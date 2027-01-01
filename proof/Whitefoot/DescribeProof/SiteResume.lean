@@ -654,7 +654,8 @@ theorem release_point (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source
         litTy := (R.stateParams src).litTy, exprTy := (R.stateParams src).exprTy f pos,
         measure := measured? (R.params src) (R.source src), key := (R.params src).key (R.source src),
         storage := (R.params src).storage (R.source src),
-        fixed := knownReference f })
+        fixed := knownReference f,
+        constant := constantRoots (R.setting src) (R.params src) (R.source src) f })
     (fuel := s0.stmt.tokens.length * 4 + 8) at_ kind next
   refine ⟨e, ?_, made, bare⟩
   refine List.mem_filter.2 ⟨?_, ?_⟩

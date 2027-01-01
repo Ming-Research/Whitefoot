@@ -128,16 +128,20 @@ one place, whatever the body assigns to the binding later, since an assignment
 moves no object [REF-1]. A reference parameter's referent is where that
 reference pointed at the activation's entry [STATE-6]. The state an atomic
 statement's handle reaches is where the statement's binding pointed as its
-block was entered, which `opened` gives by the root's name [SHARE-2]. Any
+block was entered, which `opened` gives by the root's name [SHARE-2]. The root
+of a constant is the constant's own storage (`rootPlace`). Any
 other root is the activation's binding of its name; no state has a root of the
 name `referent` gives any other binding. -/
 def placesAt (entry : Store) (opened : List (String × Place)) (act : ActId) (referent : String → Option String)
     (r : String) : Option Place :=
   match referent r with
   | some x =>
-    match opened.lookup r with
-    | some p => some p
-    | none => if declaredInBody x then some (Place.binding act r) else referredPlace entry act x
+    match constantOfRoot r with
+    | some _ => some (rootPlace act r)
+    | none =>
+      match opened.lookup r with
+      | some p => some p
+      | none => if declaredInBody x then some (Place.binding act r) else referredPlace entry act x
   | none => some (Place.binding act r)
 
 /-- An activation keeps its entry store and latest machine point. For each

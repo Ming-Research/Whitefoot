@@ -113,10 +113,7 @@ private theorem direct_binding (accepts : R.Accepts src) (reads : R.Reads src)
       referentBinding r = none := by
   obtain ⟨_, walk⟩ := continuation_walks accepts reads laws at_
   have mem : Act.write r path kind ver ∈ after := by rw [cut]; exact List.mem_append_right _ List.mem_cons_self
-  have binding : referentBinding r = none := by
-    cases eq : referentBinding r with
-    | none => rfl
-    | some x => exact absurd (AtomicPoints.referent_name eq) ((walk.writes mem).2.1 x)
+  have binding : referentBinding r = none := (walk.writes mem).2.1
   have wf := accepted_wellFormed R src accepts reads laws
   have known := FormsProof.states_referents laws (acceptedCodeFormed R src accepts reads) wf _ _ at_.state
   have w := StateProof.Extend.wellFormed_iff.mp (wf _ _ at_.state)

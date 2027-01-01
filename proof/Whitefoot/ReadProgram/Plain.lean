@@ -11,12 +11,12 @@ attribute [local irreducible] project
 variable {g : Given} {std : Modules.DirId} {p : SourceProgram}
 
 private theorem simple_byte : ∀ b, b < 128 → isLowerCont b = true →
-    Char.ofNat b ≠ '@' ∧ Char.ofNat b ≠ '$' ∧ Char.ofNat b ≠ '%' ∧ Char.ofNat b ≠ '^' := by
+    Char.ofNat b ≠ '@' ∧ Char.ofNat b ≠ '$' ∧ Char.ofNat b ≠ '%' ∧ Char.ofNat b ≠ '^' ∧ Char.ofNat b ≠ '!' := by
   decide +kernel
 
 private theorem ident_plain {x : String} (h : L3.SourceRecord.token [.ident] x = true) :
     plainParam x = true := by
-  have clean : ∀ c ∈ x.toList, c ≠ '@' ∧ c ≠ '$' ∧ c ≠ '%' ∧ c ≠ '^' := by
+  have clean : ∀ c ∈ x.toList, c ≠ '@' ∧ c ≠ '$' ∧ c ≠ '%' ∧ c ≠ '^' ∧ c ≠ '!' := by
     unfold L3.SourceRecord.token at h
     split at h
     · rename_i t form
@@ -32,7 +32,7 @@ private theorem ident_plain {x : String} (h : L3.SourceRecord.token [.ident] x =
       omega
     · contradiction
   have own := (FormsProof.own_of_chars (x := x)
-    (fun c m => ⟨(clean c m).2.2.2,(clean c m).2.1⟩)).1
+    (fun c m => ⟨(clean c m).2.2.2.1,(clean c m).2.1,(clean c m).2.2.2.2⟩)).1
   have off : '@' ∉ x.toList := fun m => (clean _ m).1 rfl
   have no : isEntryName x = false := by
     unfold isEntryName

@@ -1845,13 +1845,20 @@ theorem covers_placed {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'
 
 /-! ## A binding's coming to exist -/
 
+/-- A root placed anew is no constant's. -/
+theorem placementFresh_plain {st : State σ} {root : String} (h : st.placementFresh root = true) :
+    constantOfRoot root = none := by
+  unfold State.placementFresh at h
+  simp only [Bool.and_eq_true] at h
+  exact Option.isNone_iff_eq_none.1 h.2.2
+
 /-- The parts of a fresh placement's formation. -/
 theorem placementFresh_parts {st : State σ} {root : String} (h : st.placementFresh root = true) :
     st.rootVer root = none ∧ st.has (entryVerName root) = false ∧ ∀ n ∈ st.nodes, root ∉ n.placeRoots := by
   unfold State.placementFresh at h
   simp only [Bool.and_eq_true] at h
   refine ⟨Option.isNone_iff_eq_none.1 h.1.1, by simpa using h.1.2, fun n hn => ?_⟩
-  have h' := List.all_eq_true.1 h.2 n hn
+  have h' := List.all_eq_true.1 h.2.1 n hn
   intro hm
   have targets : ∀ ts : List RefTarget, ts.all (·.root != root) = true → root ∉ ts.map (·.root) := by
     intro ts hts hmem

@@ -97,9 +97,14 @@ theorem binder_own (x : String) (pos : SPos) : referentBinding (binderName x pos
     unfold binderName
     rw [String.toList_append, eq, ← List.append_assoc, List.reverse_append]
     rfl
+  have off : constantOfRoot (binderName x pos) = none := by
+    refine constantOfRoot_last (front := (x ++ "@").toList ++ u) (last := ']') ?_ (by decide)
+    have back := congrArg List.reverse shape
+    rw [List.reverse_reverse, List.reverse_cons, List.reverse_reverse] at back
+    exact back
   unfold referentBinding
   rw [shape]
-  simp
+  exact off
 
 /-- The roots only an edge's acts have: a construct keeps in them the value it
 tests or takes apart, for which its row has no binding. -/
