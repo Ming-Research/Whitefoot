@@ -276,6 +276,41 @@ def Judges.reach (J : Judges Q) (start : List BNode) : List BNode :=
     (fun seen _ => seen ++ ((seen.flatMap J.next).filter fun n => !seen.contains n).eraseDups)
     start.eraseDups
 
+/-- Once a round adds no node, all remaining rounds have the same input.
+Keep the original traversal order, including the order of simultaneous discoveries. -/
+def Judges.reachStep (J : Judges Q) (seen : List BNode) : List BNode :=
+  seen ++ ((seen.flatMap J.next).filter fun n => !seen.contains n).eraseDups
+
+def Judges.reachRounds (J : Judges Q) : List Nat → List BNode → List BNode
+  | [], seen => seen
+  | _ :: rest, seen =>
+    let more := J.reachStep seen
+    if more = seen then seen else J.reachRounds rest more
+
+theorem Judges.reachRounds_eq (J : Judges Q) (rounds : List Nat) (seen : List BNode) :
+    J.reachRounds rounds seen = rounds.foldl (fun acc _ => J.reachStep acc) seen := by
+  induction rounds generalizing seen with
+  | nil => rfl
+  | cons n rest ih =>
+    simp only [reachRounds, List.foldl_cons]
+    split
+    · rename_i fixed
+      rw [fixed]
+      clear ih
+      induction rest with
+      | nil => rfl
+      | cons _ _ step =>
+        rw [List.foldl_cons, fixed]
+        exact step
+    · exact ih _
+
+def Judges.reachFast (J : Judges Q) (start : List BNode) : List BNode :=
+  J.reachRounds (List.range (J.nodes.length + 1)) start.eraseDups
+
+@[csimp] theorem Judges.reach_eq_fast : @Judges.reach = @Judges.reachFast := by
+  funext Q J start
+  exact (J.reachRounds_eq (List.range (J.nodes.length + 1)) start.eraseDups).symm
+
 /-- Whether the declared boundary of one of a member's calls reaches a type
 whose shared-access cell is one-word cell [TYPE-12]. -/
 def Judges.reachesWord (J : Judges Q) (calls : List BNode) : Bool :=
