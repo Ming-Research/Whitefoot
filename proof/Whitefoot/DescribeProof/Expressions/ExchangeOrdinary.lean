@@ -26,9 +26,6 @@ theorem ExchangePrefix.ordinary (c : ExchangePrefix u)
       (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) = [t])
     (own : c.T.formal? t.root = none) (plain : t.capture = .plain)
     (keys : ∀ g, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g → g.selectors = [])
-    (aliases : ∀ name, u.l.through = some name → 1 < (c.T.targetsOf c.T.nodes.length name).length →
-      ∀ a ∈ c.T.holdersOf c.ref, ∀ b ∈ c.T.holdersOf c.ref, a.1 ≠ b.1 →
-      ∀ loc, u.endWalk.place a.1 = some loc → (R.setting src).refValid u.endWalk.history loc.root = true)
     (temporary : c.T.holdersOf c.ref = [] →
       TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref) ∧
       ∀ run es ks, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some (.range run es ks) →
@@ -41,25 +38,10 @@ theorem ExchangePrefix.ordinary (c : ExchangePrefix u)
       c.write.rooted.known,fun _ _ => by rw [c.write.rooted.canon],fun _ _ => by rw [c.memo],c.took,c.places⟩
   have same := (filter_carried carry (known_of_content content) (has_of_tyOf typed)).trans one
   apply c.target covered formed h free so (A := A)
-  refine ⟨alive,?_,?_,fun e => (temporary e).1,fun e => (temporary e).2,?_,?_,?_⟩
+  refine ⟨alive,?_,fun e => (temporary e).1,fun e => (temporary e).2,?_,?_,?_⟩
   · intro _ g key got mem
     rw [keys g got] at mem
     cases mem
-  · intro name other k rv via among skip old was away
-    obtain ⟨⟨chosen,only,_⟩,_⟩ := (c.named c.v c.before c.cv).1.2 name via
-    have many : 1 < (c.T.targetsOf c.T.nodes.length name).length := by
-      cases choices : c.T.targetsOf c.T.nodes.length name with
-      | nil => rw [choices] at among; cases among
-      | cons first rest =>
-        cases rest with
-        | cons => simp
-        | nil =>
-          rw [choices,List.mem_singleton] at among
-          subst first
-          rw [choices] at only
-          simp [skip] at only
-    obtain ⟨loc,placed,_⟩ := c.cv.2.2.2.1 rv (List.mem_filter.1 was).1
-    exact ⟨rv,was,away,loc,placed,aliases name via many rv was (other.root,k) old (away other among) loc placed⟩
   · intro _ target unique formal
     cases (List.cons.inj (one.symm.trans unique)).1
     exact (formal own).elim

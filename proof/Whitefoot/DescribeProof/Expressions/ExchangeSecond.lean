@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeThrough
 public import Whitefoot.DescribeProof.Expressions.ExchangeRange
 public import Whitefoot.DescribeProof.Expressions.ExchangeSiteHeld
 public import Whitefoot.DescribeProof.Expressions.ExchangeTemporaryRoot
+public import Whitefoot.DescribeProof.Expressions.ExchangeUnaliased
 public import Whitefoot.DescribeProof.Expressions.ExchangeUnheld
 public import Whitefoot.DescribeProof.OwnWriteApart
 public import Whitefoot.DescribeProof.Expressions.PlaceRows
@@ -114,6 +115,34 @@ theorem ExchangePrefix.alias_value {w : Witness R} {env : Env} {start : EntrySta
     exact value.trans content
   · exact absurd kind (alive.plain r ver n old _ root node)
 
+/-- No target of a reference is a binding that holds the second operand's
+reference, so no candidate the first write skipped is one. -/
+theorem ExchangePrefix.unaliased {w : Witness R} {env : Env} {start : EntryStart}
+    {received : start.Formed} {permits : HostPermits} {A : Place → (R.setting src).Ty → Prop}
+    (c : ExchangePrefix u) (know : FormalsApart.RunsKnown R src)
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (alive : AliveNumbers c.T c.v u.endWalk A) {n : Nat} {name k : String} {t : RefTarget}
+    (among : t ∈ c.T.targetsOf n name) (holder : (t.root,k) ∈ c.T.holdersOf c.ref) : False := by
+  obtain ⟨wf,_⟩ := c.edge.formed h.accepts h.reads h.laws
+  obtain ⟨⟨_,_,place⟩,_⟩ := (c.named c.v c.before c.cv).2.2 c.ref c.via
+  obtain ⟨g,tr,_,content,typed,refer,sel⟩ := HeldReferences.through_parts place
+  obtain ⟨root,_,_,types⟩ := holder_link_of_plain h.laws wf alive.plain holder
+  have once := exchange_roots_once know h.accepts c.edge
+  have machine := (edge_unreferred h.accepts h.reads h.laws c.edge).target among
+    (RootTypes.rootTyOf_some (once.listed_ver root) (types.symm.trans typed)) refer
+  obtain ⟨loc,placed,_⟩ := c.cv.2.2.2.1 _ root
+  have refers : g.targets.isNone = false := by
+    obtain ⟨_,shape,_⟩ := selected_below sel
+    rcases shape with ⟨_,rfl⟩ | ⟨_,_,_,rfl,_⟩ <;> rfl
+  have reads := c.reads
+  have cover := c.cv
+  rw [c.read] at cover
+  have admits := (acts_back (acts := [u.i,u.j]) reads ⟨c.v,c.before,cover⟩).1
+  rw [c.state] at admits
+  exact u.reserved_unheld h free so machine admits placed ((c.alias_value h alive holder placed).trans content) refers
+
 /-- Facts needed only about the prefix at hand. No clause mentions
 the execution of the remaining write. -/
 structure ExchangeSources (w : Witness R) (c : ExchangePrefix u) (A : Place → (R.setting src).Ty → Prop) : Prop where
@@ -121,11 +150,6 @@ structure ExchangeSources (w : Witness R) (c : ExchangePrefix u) (A : Place → 
   selectors : c.T.holdersOf c.ref ≠ [] → ∀ g key, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g →
     key ∈ g.selectors → u.p.covers key = true →
     ∀ fn j body, w.nodeOf u.f.point = some (fn,j) → (R.bodies src)[fn]? = some body → EntryKey m.store body u.f.act key
-  aliases : ∀ name t k rv, u.l.through = some name → t ∈ c.T.targetsOf c.T.nodes.length name →
-    t.selected c.v (evalAll (R.setting src) c.v c.T) = false → (t.root,k) ∈ c.T.holdersOf c.ref →
-    rv ∈ c.T.holdersOf c.ref → (∀ j ∈ c.T.targetsOf c.T.nodes.length name, rv.1 ≠ j.root) →
-    ∃ a ∈ c.T.holdersOf c.ref, (∀ j ∈ c.T.targetsOf c.T.nodes.length name, a.1 ≠ j.root) ∧
-      ∃ loc, u.endWalk.place a.1 = some loc ∧ (R.setting src).refValid u.endWalk.history loc.root = true
   tracked : c.T.holdersOf c.ref = [] → TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref)
   slots : c.T.holdersOf c.ref = [] → ∀ run es ks,
     contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some (.range run es ks) →
@@ -335,22 +359,11 @@ theorem ExchangePrefix.target (c : ExchangePrefix u)
   rcases exchange_site_held covered formed h free so u c.S c.state c.T c.read c.reads c.sy c.named c.taken
       c.before c.cv c.memo c.places c.took c.cz c.write c.via empty srcs.live with
     done_ | ⟨g,key,value,mem,hit,fn,j,body,node,lookup,local_⟩ |
-    ⟨name,t,k,rv,via,among,skip,holder,was,_,ne,noLive⟩ |
+    ⟨name,t,k,_,_,among,_,holder,_⟩ |
     ⟨t,g,tr,el,one,_,_,value,type,refer,at_,sel,valid,resolves⟩
   · exact done_
   · exact (local_ (srcs.selectors empty g key value mem hit fn j body node lookup)).elim
-  · obtain ⟨⟨r,ver⟩,mem,away,loc,placed,live⟩ := srcs.aliases name t k rv via among skip holder was ne
-    have stable := exchange_other_version (S := c.T) (r := r) u.wc
-      (fun direct => by rw [via] at direct; cases direct) (by
-        intro ref eq
-        cases Option.some.inj (via.symm.trans eq)
-        exact away)
-    obtain ⟨⟨_,_,place⟩,_⟩ := (c.named c.v c.before c.cv).2.2 c.ref c.via
-    obtain ⟨_,_,_,value,typed,_⟩ := HeldReferences.through_parts place
-    have once := exchange_roots_once (FormalsApart.runsKnown covered formed h.static) h.accepts c.edge
-    have kept := (exchange_holder_version (c.edge.formed h.accepts h.reads h.laws).1 once c.write
-      c.memo mem typed value stable).1
-    exact (noLive (r,ver) mem kept loc placed live (c.alias_value h srcs.live mem placed)).elim
+  · exact (c.unaliased (FormalsApart.runsKnown covered formed h.static) h free so srcs.live among holder).elim
   exact c.address h.laws (c.edge.formed h.accepts h.reads h.laws).1 srcs one value type refer at_ sel valid resolves
 
 /-- Request the lower facts only on a described execution, for the

@@ -1799,6 +1799,7 @@ public import Whitefoot.OwnProofs.PartRows
 public import Whitefoot.OwnProofs.CutRow
 public import Whitefoot.OwnProofs.PartBoundaries
 public import Whitefoot.OwnProofs.EventCut
+public import Whitefoot.OwnProofs.ReservedBindings
 public import Whitefoot.OwnProofs.ReferencePlaces
 public import Whitefoot.OwnProofs.AccessAdmission
 public import Whitefoot.OwnProofs.EntryWrites
@@ -3157,6 +3158,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeListing
 public import Whitefoot.DescribeProof.Expressions.ExchangeHeld
 public import Whitefoot.DescribeProof.Expressions.ExchangeSite
 public import Whitefoot.DescribeProof.Expressions.ExchangeSiteHeld
+public import Whitefoot.DescribeProof.Expressions.ExchangeUnaliased
 public import Whitefoot.DescribeProof.Expressions.ExchangeSecond
 public import Whitefoot.DescribeProof.Expressions.ExchangeOrdinary
 public import Whitefoot.DescribeProof.Expressions.ExchangeBefore
@@ -3268,6 +3270,8 @@ public import Whitefoot.DescribeProof.RootTypes.Taken
 public import Whitefoot.DescribeProof.RootTypes.Rowed
 public import Whitefoot.DescribeProof.RootTypes.Proved
 public import Whitefoot.DescribeProof.KnownReferents.Targets
+public import Whitefoot.DescribeProof.KnownReferents.FormedRoots
+public import Whitefoot.DescribeProof.KnownReferents.PlainRoots
 public import Whitefoot.DescribeProof.KnownReferents.Holds
 public import Whitefoot.DescribeProof.KnownReferents.Transfers
 public import Whitefoot.DescribeProof.KnownReferents.Code

@@ -2531,6 +2531,11 @@ structure StateLaws (σ : StateSetting) : Prop where
   greatest value nor variants, so a reference is a value of it as it stands
   [TYPE-12, REF-1] (L3). -/
   referent_plain : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.range ty = none ∧ σ.variants ty = none
+  /-- Nor has it a part: no step, of a place or of a range, goes on from a reference
+  but through what it refers to [TYPE-12, REF-1] (L3). -/
+  referent_no_part : ∀ (ty u : σ.Ty), σ.referent ty = some u → (∀ f, σ.field ty f = none) ∧
+    (∀ vn f, σ.payloadField ty vn f = none) ∧ σ.element ty = none ∧
+    ∀ tc : TypeCells σ.Ty, σ.rangeCells = some tc → tc.elem ty = none
   /-- L3 gives every type with elements, the referent of a range among
   them, the measure `len` a range's element count is read as. -/
   element_len : ∀ (ty el : σ.Ty), σ.element ty = some el → σ.hasMeasure ty "len" = true

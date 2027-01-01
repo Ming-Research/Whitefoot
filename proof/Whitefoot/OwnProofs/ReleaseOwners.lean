@@ -1231,6 +1231,19 @@ theorem Destination.not_entry {x : String} (h : Destination x) (y : String) : x 
 
 end
 
+/-- No write of a node names a binding whose name begins with `%`. -/
+theorem written_unreserved {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty}
+    {node : Node Ty} {a : AState Ty} (reached : R.Reached m) (body : R.prog[fn]? = some b) (at_ : b.nodes[j]? = some node)
+    (state : R.stateAt fn j = some a) {sa : SAccess Ty}
+    (access : sa ∈ nodeAccesses kw (ctxAt R.tc (R.pr fn) b j) a node.evs) (write : sa.kind = .write) {l : Loc Ty}
+    (loc : l ∈ sa.locs) {x : String} (root : l.root = .binding x) : x.startsWith "%" = false := by
+  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := reached.1
+  obtain ⟨pre, e, post, k, events, made⟩ := access_event (ctxAt R.tc (R.pr fn) b j) access
+  have good := good_before reached body at_ state events
+  have mem : e ∈ node.evs := by simp [events]
+  have targets := event_targets (kw := kw) (c := ctxAt R.tc (R.pr fn) b j) names body at_ good k e mem
+  exact (targets sa made write l loc x root).apart
+
 /-- No row writes a parameter's entry copy: an event's write names a source
 binding or one of the machine's temporaries. -/
 theorem ordinary_write_names {C P : Type} [Code C P] (d : RowRun C P Ty)

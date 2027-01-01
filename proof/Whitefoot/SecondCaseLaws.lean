@@ -719,6 +719,13 @@ theorem referent_plain (ty u : MT) (h : secondCaseStateSetting.referent ty = som
   obtain ⟨_, _, rfl, _⟩ := referent_spec h
   exact ⟨rfl, rfl⟩
 
+theorem referent_no_part (ty u : MT) (h : secondCaseStateSetting.referent ty = some u) :
+    (∀ f, secondCaseStateSetting.field ty f = none) ∧
+      (∀ vn f, secondCaseStateSetting.payloadField ty vn f = none) ∧ secondCaseStateSetting.element ty = none ∧
+      ∀ tc : TypeCells MT, secondCaseStateSetting.rangeCells = some tc → tc.elem ty = none := by
+  obtain ⟨_, _, rfl, _⟩ := referent_spec h
+  exact ⟨fun _ => rfl, fun _ _ => rfl, rfl, fun _ cells => nomatch cells⟩
+
 theorem equal_values : EqualValues secondCaseStateSetting := by
   intro ty a b ta tb domain reads
   have node := domain [] ty rfl rfl
@@ -997,6 +1004,7 @@ theorem laws : StateLaws secondCaseStateSetting where
   int_no_field := fun _ _ _ => rfl
   int_no_payload := fun _ _ _ _ => rfl
   referent_plain := referent_plain
+  referent_no_part := referent_no_part
   element_len := element_len
   slot_outside := slot_outside
   parts_distinct := parts_distinct

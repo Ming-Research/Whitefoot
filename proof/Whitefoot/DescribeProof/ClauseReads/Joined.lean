@@ -304,10 +304,11 @@ private theorem walk_entry {f : SourceFn} {inv : SPos → Option LocalInvariant}
   · cases h
   · cases eq
 
-/-- A function's code is entered by the function's signature alone. -/
+/-- A function's code is entered at one point, by the function's signature alone. -/
 theorem table_entry (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (settled : List (SPt × HeaderInfo)) {sig sig' : EntrySig σ} (entry : sp.entry f = some sig) {q : SPt}
-    (h : (q, Into.entry sig') ∈ (buildFn prm sp src f settled).table) : sig' = sig := by
+    (h : (q, Into.entry sig') ∈ (buildFn prm sp src f settled).table) :
+    q = { fn := f.name, pos := [], tag := "entry" } ∧ sig' = sig := by
   rw [buildFn_table prm sp src f settled entry] at h
   rcases List.mem_append.1 h with h | h
   · rcases List.mem_append.1 h with h | h
@@ -316,7 +317,7 @@ theorem table_entry (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
         · -- The entry's points.
           rcases List.mem_append.1 h with h | h
           · rcases List.mem_cons.1 h with h | h
-            · injection (Prod.mk.inj h).2
+            · exact ⟨(Prod.mk.inj h).1, by injection (Prod.mk.inj h).2⟩
             · unfold entryChain at h
               exact (walk_entry h).elim
           · cases (Prod.mk.inj (List.mem_singleton.1 h)).2
@@ -400,7 +401,7 @@ theorem entry_declared (reads : R.Reads src) {q : SPt} {sig : EntrySig (R.settin
   have named := part_named R src reads hf _ mem
   obtain ⟨settled, sig', entry, table, _⟩ := part_built R src reads f hf
   rw [table] at mem
-  rw [table_entry _ _ _ f settled entry mem]
+  rw [(table_entry _ _ _ f settled entry mem).2]
   exact ⟨f, hf, named, entry⟩
 
 /-- A continuation of a source's code is the call of an edge of one of its

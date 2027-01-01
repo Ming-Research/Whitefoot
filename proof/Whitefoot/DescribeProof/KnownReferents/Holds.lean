@@ -191,7 +191,7 @@ the source reaches through a reference alone; a write through a reference puts a
 value there. -/
 def Calm (F : Fixes) : Act σ → Prop
   | .constant .. => False
-  | .formRange _ _ root _ _ sel _ => ¬ F.Whole root ∧ CaptureClear (fun r => ¬ F.Whole r) sel
+  | .formRange _ _ root _ _ sel _ => ¬ F.Whole root ∧ CaptureClear root sel
   | .form _ root .. | .declare _ root .. => ¬ F.Whole root
   | .write root _ wk _ => ¬ F.Whole root ∧ (∀ y, root ≠ referentName y) ∧ wk ≠ .effect
   | .through _ _ wk ver => WrittenStem ver ∧ ∃ x, wk = .value x

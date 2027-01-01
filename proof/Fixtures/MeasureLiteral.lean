@@ -218,6 +218,7 @@ theorem laws (b : Bool) : StateLaws (setting b) where
   int_no_field := by intros; rfl
   int_no_payload := by intros; rfl
   referent_plain := by intro _ _ h; cases h
+  referent_no_part := by intro _ _ h; cases h
   element_len := by intro _ _ h; cases h
   slot_outside := by intro _ _ _ _ h; cases h
   parts_distinct := by intro _ _ _ _ _ _ _ h; rw [no_part] at h; cases h

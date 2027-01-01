@@ -29,13 +29,13 @@ def targetsIn : NodeKind → List RefTarget
   | .val (.summary ts) | .val (.ref ts) => ts
   | _ => []
 
-/-- A saved location is read directly when computing the next header. -/
-def CaptureClear (A : String → Prop) : Capture → Prop
-  | .saved l => A l.root
+/-- A saved location lies below the root its target is of. -/
+def CaptureClear (root : String) : Capture → Prop
+  | .saved l => l.root = root
   | _ => True
 
 def TargetClear (A : String → Prop) (t : RefTarget) : Prop :=
-  A t.root ∧ CaptureClear A t.capture
+  A t.root ∧ CaptureClear t.root t.capture
 
 /-- Each target `T` stores that `st` does not is of a root `A` allows. -/
 def Stores (A : String → Prop) (st T : State σ) : Prop :=
@@ -482,9 +482,9 @@ theorem stores_formRef (st : State σ) (name root : String) (path : SPath) (ty :
   · exact .refl st
 
 theorem stores_formRange (st : State σ) (name length root : String) (path : SPath) (ty : σ.Ty) (selector : Capture)
-    (extent : Term) (h : A root ∧ CaptureClear A selector) :
+    (extent : Term) (h : A root ∧ CaptureClear root selector) :
     Stores A st (st.formRange name length root path ty selector extent) := by
-  have cap : CaptureClear A (selector.canonical st.canon) := by
+  have cap : CaptureClear root (selector.canonical st.canon) := by
     cases selector <;> first | exact trivial | exact h.2
   unfold State.formRange
   split
@@ -602,7 +602,7 @@ theorem stores_binder (st : State σ) (x upper : String) (inside : Bool) (site :
 /-- The root an act forms a reference to is one `A` allows. -/
 def FormsIn (A : String → Prop) : Act σ → Prop
   | .form _ root .. => A root
-  | .formRange _ _ root _ _ sel _ => A root ∧ CaptureClear A sel
+  | .formRange _ _ root _ _ sel _ => A root ∧ CaptureClear root sel
   | _ => True
 
 theorem stores_act {st : State σ} (c : Clear A st) (act : Act σ) (h : FormsIn A act) :
@@ -714,10 +714,10 @@ theorem stores_header (derives : State σ → Obligation → Bool) (st : State �
         ((stores_value _ _ _ _ fun u hu => ?_).trans ((stores_plain _ _ _ _).trans (stores_setRoot _ _ _)))
       obtain ⟨l, hl, rfl⟩ := List.mem_map.1 hu
       refine ⟨summed _ mem l hl, ?_⟩
-      change CaptureClear A (if l.plain then .plain else .saved l)
+      change CaptureClear l.root (if l.plain then .plain else .saved l)
       split
       · exact trivial
-      · exact summed _ mem l hl
+      · exact rfl
     · exact .refl s
   have values : Stores A st (headerValues σ derives st h) := by
     unfold headerValues
@@ -849,7 +849,7 @@ theorem clear_entry (sig : EntrySig σ) (own : ∀ p ∈ sig.params, p.2.2 = tru
             (stores_value _ _ _ _ fun u hu => ?_)
             (stores_placed _ (entryVerName x) (.ver (.value ("&" ++ x))) ty rfl rfl))
         refine one_target hu ⟨own _ mem ref, ?_⟩
-        change CaptureClear A (((formalReads σ sig x).mode.map Capture.formal).getD .plain)
+        change CaptureClear (referentName x) (((formalReads σ sig x).mode.map Capture.formal).getD .plain)
         cases (formalReads σ sig x).mode <;> exact trivial
       · exact .refl s
     · exact stores_placed s (entryVerName x) (.ver .base) ty rfl rfl

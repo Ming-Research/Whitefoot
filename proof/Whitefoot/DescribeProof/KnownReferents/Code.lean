@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.KnownReferents.FormedRoots
 public import Whitefoot.DescribeProof.KnownReferents.Transfers
 public import Whitefoot.DescribeProof.RootTypes.Placed
 
@@ -11,7 +12,7 @@ do those of each entry of its code (`table_walks`): the walk of an edge past
 invariant statements only parts its acts by the roots that leave. The rounds
 that settle the headers of the function's loops take the places a header
 summarizes from states of the code, where no reference is to a binding whose
-referent the source fixes (`states_clear`), so no header summarizes one or gives
+referent the source fixes (`statesOf_clear`), so no header summarizes one or gives
 one a version (`settle_avoids`). `good_states` says then that what `Good` says
 holds of the state of each point of an accepted program's function.
 -/
@@ -344,129 +345,6 @@ theorem table_walks (W : FnWalks F prm sp src f) (entry : sp.entry f = some sig)
 
 /-! ## The states that settle the headers -/
 
-/-- No state of a code whose acts form no reference to these bindings has one,
-whatever the code forms. -/
-theorem states_clear {fn : String}
-    (each : ∀ p ∈ SymCode.order c, IntoWalks F fn (SymCode.into c p) ∨ SymCode.into c p = .step p []) :
-    ∀ x ∈ statesOf c derives, Clear (fun r => ¬ F.Whole r) x.2 := by
-  have acts : ∀ {st : State σ} {as : List (Act σ)}, Clear (fun r => ¬ F.Whole r) st → Walks F as →
-      Clear (fun r => ¬ F.Whole r) (st.applyAll as) := fun h w => clear_acts h w.forms
-  unfold statesOf
-  refine fold_keeps (P := fun acc : List (SPt × State σ) => ∀ x ∈ acc, Clear (fun r => ¬ F.Whole r) x.2) _ _
-    (fun _ h => by cases h) fun acc old p hp => ?_
-  have look : ∀ q st, acc.lookup q = some st → Clear (fun r => ¬ F.Whole r) st := fun q st h =>
-    old _ (RootTypes.lookup_mem h)
-  split
-  · next st made =>
-    intro x hx
-    rcases List.mem_cons.1 hx with rfl | hx
-    · unfold transfer at made
-      obtain ⟨s, rule, rfl⟩ := Option.map_eq_some_iff.1 made
-      refine (stores_readMeasures s).clear ?_
-      rcases (each p hp).symm with none_ | W
-      · rw [none_] at rule
-        obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 rule
-        exact look p t ht
-      cases into : SymCode.into c p with
-      | entry sig =>
-        rw [into] at rule W
-        cases rule
-        exact clear_entry sig (show Enters F sig from W).apart
-      | step q as =>
-        rw [into] at rule W
-        obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 rule
-        exact acts (look q t ht) W.2
-      | join j fk ins =>
-        rw [into] at rule W
-        dsimp only [transferRule] at rule
-        split at rule
-        · next fs sts hf hs =>
-          cases rule
-          refine clear_join j (look fk fs hf) fun s hs' => ?_
-          obtain ⟨y, hy, made⟩ := StateProof.Extend.mapM_mem _ hs s hs'
-          obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 made
-          exact acts (look y.1 t ht) (W y hy).2
-        · cases rule
-      | header q as h =>
-        rw [into] at rule W
-        obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 rule
-        exact (stores_header derives _ h W.2.targets).clear (acts (look q t ht) W.1.2)
-      | continuation q before info after =>
-        rw [into] at rule W
-        obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 rule
-        exact acts ((stores_call _ info).clear (acts (look q t ht) W.2.1)) W.2.2
-      | invariant q as inv site =>
-        rw [into] at rule W
-        obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 rule
-        exact (stores_invariant derives _ inv site).clear (acts (look q t ht) W.2)
-    · exact old x hx
-  · exact old
-
-/-- Locations and those of the values read on the way, each below a root `A` has. -/
-def LocsIn (A : String → Prop) (r : List HeaderLoc × List (String × List HeaderLoc)) : Prop :=
-  (∀ l ∈ r.1, A l.root) ∧ ∀ e ∈ r.2, ∀ l ∈ e.2, A l.root
-
-/-- The locations of a reference lie below roots no binding of these is, where
-its state refers to none and the headers so far summarize none. -/
-theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) {known : String → Option HeaderLoc}
-    (saved : ∀ choice l, known choice = some l → A l.root) : ∀ (n : Nat) (x : String)
-      (seen : List (String × List HeaderLoc)), (∀ e ∈ seen, ∀ l ∈ e.2, A l.root) →
-      LocsIn A (st.locationsIn (fun _ => true) (fun t _ => t.choice.bind known) n x seen) := by
-  intro n
-  induction n with
-  | zero => exact fun _ _ h => ⟨fun _ h => (by cases h), h⟩
-  | succ n ih =>
-    intro x seen old
-    unfold State.locationsIn
-    split
-    · next ls found => exact ⟨old _ (lookup_some_mem found), old⟩
-    · split
-      next ls' seen' made =>
-      have all : LocsIn A (ls', seen') := by
-        rw [← made]
-        refine fold_keeps (P := LocsIn A) _ _ ⟨fun _ h => (by cases h), old⟩ fun acc held t ht => ?_
-        obtain ⟨ls, seen'⟩ := acc
-        obtain ⟨h1, h2⟩ := held
-        have here : A t.root := targetsOf_clear c _ (List.mem_filter.1 ht).1
-        have more : ∀ (ms : List HeaderLoc), (∀ l ∈ ms, A l.root) → ∀ l ∈ ls ++ ms, A l.root :=
-          fun ms hm l hl => (List.mem_append.1 hl).elim (h1 l) (hm l)
-        have mapped : ∀ (g : HeaderLoc → HeaderLoc) (ps : List HeaderLoc), (∀ l, (g l).root = l.root) →
-            ∀ l ∈ (ps.filter (·.root == t.root)).map g, A l.root := by
-          intro g ps same l hl
-          obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hl
-          rw [same, eq_of_beq (List.mem_filter.1 hm).2]
-          exact here
-        dsimp only
-        split
-        · refine ⟨more _ fun l hl => ?_, h2⟩
-          obtain ⟨choice, _, hk⟩ := Option.bind_eq_some_iff.1 (Option.mem_toList.1 hl)
-          exact saved choice l hk
-        · refine ⟨more _ (mapped _ _ ?_), (ih _ seen' h2).2⟩
-          intro l
-          split <;> rfl
-        · refine ⟨more _ (mapped _ _ ?_), (ih _ seen' h2).2⟩
-          intro l
-          split <;> rfl
-        · refine ⟨more _ fun l hl => ?_, h2⟩
-          rw [List.mem_singleton.1 hl]
-          split <;> exact here
-      refine ⟨fun l hl => all.1 l (List.mem_eraseDups.1 hl), fun e he => ?_⟩
-      rcases List.mem_cons.1 he with rfl | he
-      · exact fun l hl => all.1 l (List.mem_eraseDups.1 hl)
-      · exact all.2 e he
-
-theorem joinLoc_clear {A : String → Prop} {ls : List HeaderLoc} {l : HeaderLoc} (h : ∀ d ∈ ls, A d.root)
-    (hl : A l.root) : ∀ d ∈ joinLoc ls l, A d.root := by
-  intro d hd
-  unfold joinLoc at hd
-  split at hd
-  · obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hd
-    split <;> exact h m hm
-  · rcases List.mem_append.1 hd with hd | hd
-    · exact h d hd
-    · rw [List.mem_singleton.1 hd]
-      exact hl
-
 /-- What the rounds that settle a function's headers take their locations from
 walks as `table_walks` says. -/
 structure CodeWalks (F : Fixes) (fn : String) (c : FnCode σ) : Prop where
@@ -474,97 +352,39 @@ structure CodeWalks (F : Fixes) (fn : String) (c : FnCode σ) : Prop where
   nexts : ∀ n ∈ c.nexts, ∀ x ∈ n.2, x.1.fn = fn ∧ Walks F x.2
   headers : ∀ x ∈ c.headers, OpenAvoids F x.2
 
-theorem statesWith_clear {fn : String} {c : FnCode σ} (W : CodeWalks F fn c) {hs : List (SPt × HeaderInfo)}
-    (all : AllAvoid F hs) : ∀ x ∈ c.statesWith hs, Clear (fun r => ¬ F.Whole r) x.2 := by
-  unfold FnCode.statesWith
-  dsimp only
-  refine states_clear (fn := fn) fun p _ => ?_
-  let table := c.table.map fun (q, i) => (q, match i with
-    | .header e acts h => Into.header e acts ((hs.lookup q).getD h)
-    | i => i)
-  show IntoWalks F fn (((table.find? (·.1 == p)).map (·.2)).getD (.step p [])) ∨
-    ((table.find? (·.1 == p)).map (·.2)).getD (.step p []) = .step p []
-  cases found : table.find? (·.1 == p) with
-  | none => exact .inr rfl
-  | some t =>
-    refine .inl ?_
-    have mem := List.mem_of_find?_eq_some found
-    unfold table at mem
-    obtain ⟨⟨q, i⟩, hy, rfl⟩ := List.mem_map.1 mem
-    have walked := W.table _ hy
-    cases i with
-    | header e acts h =>
-      refine ⟨walked.1, ?_⟩
-      show Avoids F ((hs.lookup q).getD h)
-      cases at_ : hs.lookup q with
-      | none => exact walked.2
-      | some h' => exact all _ (RootTypes.lookup_mem at_)
-    | _ => exact walked
-
-theorem inputs_clear {fn : String} {c : FnCode σ} (W : CodeWalks F fn c) {hs : List (SPt × HeaderInfo)}
-    (all : AllAvoid F hs) (H : SPt) :
-    ∀ st ∈ c.headerInputs (c.statesWith hs) H, Clear (fun r => ¬ F.Whole r) st := by
-  have input : ∀ (x : SPt × List (Act σ)) st, Walks F x.2 →
-      ((c.statesWith hs).lookup x.1).map (·.applyAll x.2) = some st → Clear (fun r => ¬ F.Whole r) st := by
-    intro x st w h
-    obtain ⟨s, hs, rfl⟩ := Option.map_eq_some_iff.1 h
-    exact clear_acts (statesWith_clear W all _ (RootTypes.lookup_mem hs)) w.forms
-  intro st hst
-  unfold FnCode.headerInputs at hst
-  dsimp only at hst
-  rcases List.mem_append.1 hst with h | h
-  · split at h
-    · next e acts h0 found =>
-      exact input (e, acts) st (W.table _ (RootTypes.lookup_mem found)).1.2 (Option.mem_toList.1 h)
-    · cases h
-  · obtain ⟨x, hx, made⟩ := List.mem_filterMap.1 h
-    cases found : c.nexts.lookup H with
-    | none => rw [found] at hx; cases hx
-    | some l =>
-      rw [found] at hx
-      exact input x st (W.nexts _ (RootTypes.lookup_mem found) x hx).2 made
+/-- So none of its acts forms a reference to a binding whose referent the source fixes. -/
+theorem CodeWalks.forms {fn : String} {c : FnCode σ} (W : CodeWalks F fn c) : CodeForms (fun r => ¬ F.Whole r) c := by
+  refine ⟨fun t ht => ?_, fun n hn x hx _ => (W.nexts n hn x hx).2.forms⟩
+  have walked := W.table t ht
+  obtain ⟨q, i⟩ := t
+  cases i with
+  | entry sig => exact (show Enters F sig from walked).apart
+  | step => exact walked.2.forms
+  | join => exact fun x hx => (walked x hx).2.forms
+  | header => exact ⟨walked.1.2.forms, walked.2.targets⟩
+  | continuation => exact ⟨walked.2.1.forms, walked.2.2.forms⟩
+  | invariant => exact walked.2.forms
 
 theorem round_avoids {fn : String} {c : FnCode σ} (W : CodeWalks F fn c) (gone : List (SPt × String))
     {hs : List (SPt × HeaderInfo)} (all : AllAvoid F hs) : AllAvoid F (c.joinRound gone hs) := by
   intro x hx
+  have targets := round_targets W.forms gone (fun y hy => (all y hy).targets) x hx
   unfold FnCode.joinRound at hx
   dsimp only at hx
   obtain ⟨⟨H, h⟩, mem, rfl⟩ := List.mem_map.1 hx
   have A := all _ mem
-  have saved : ∀ choice l, (hs.findSome? fun (_, h) => h.locOf choice) = some l → ¬ F.Whole l.root := by
-    intro choice l found
-    obtain ⟨y, hy, found⟩ := List.exists_of_findSome?_eq_some found
-    unfold HeaderInfo.locOf at found
-    obtain ⟨z, hz, found⟩ := List.exists_of_findSome?_eq_some found
-    exact (all y hy).targets z hz l (List.mem_of_find?_eq_some found)
-  have each : ∀ y ∈ (((((c.headers.lookup H).map (·.holders)).getD []).filter fun r => !gone.contains (H, r)).filterMap
-      fun r =>
-        let ls := (c.headerInputs (c.statesWith hs) H).foldl (fun ls st =>
-          ((st.rootVer r).toList.flatMap (FnCode.locations hs st)).foldl joinLoc ls) ((h.summaries.lookup r).getD [])
-        if ls.isEmpty then none else some (r, ls)), ¬ F.Whole y.1 ∧ ∀ l ∈ y.2, ¬ F.Whole l.root := by
-    intro y hy
-    obtain ⟨r, hr, made⟩ := List.mem_filterMap.1 hy
-    dsimp only at made
-    split at made
-    · cases made
-    · cases made
-      constructor
-      · have hr := (List.mem_filter.1 hr).1
-        cases found : c.headers.lookup H with
-        | none => rw [found] at hr; cases hr
-        | some o =>
-          rw [found] at hr
-          exact (W.headers _ (RootTypes.lookup_mem found)).holders r hr
-      · refine fold_keeps (P := fun ls : List HeaderLoc => ∀ l ∈ ls, ¬ F.Whole l.root) _ _ ?_ fun ls old st hst => ?_
-        · cases found : h.summaries.lookup r with
-          | none => exact fun _ h => by cases h
-          | some ls => exact A.targets _ (lookup_some_mem found)
-        · refine fold_keeps (P := fun ls : List HeaderLoc => ∀ l ∈ ls, ¬ F.Whole l.root) _ _ old fun ls old l hl => ?_
-          obtain ⟨v, _, hl⟩ := List.mem_flatMap.1 hl
-          have clear := locations_clear (inputs_clear W all H st hst) saved (st.nodes.length + 1) v []
-            fun _ h => by cases h
-          exact joinLoc_clear (A := fun r => ¬ F.Whole r) (l := l) old (clear.1 l hl)
-  exact ⟨A.writes, fun y hy => (each y hy).1, fun y hy => (each y hy).2, A.binder⟩
+  refine ⟨A.writes, fun y hy => ?_, targets, A.binder⟩
+  obtain ⟨r, hr, made⟩ := List.mem_filterMap.1 hy
+  dsimp only at made
+  split at made
+  · cases made
+  · cases made
+    have hr := (List.mem_filter.1 hr).1
+    cases found : c.headers.lookup H with
+    | none => rw [found] at hr; cases hr
+    | some o =>
+      rw [found] at hr
+      exact (W.headers _ (RootTypes.lookup_mem found)).holders r hr
 
 theorem rounds_avoid {fn : String} {c : FnCode σ} (W : CodeWalks F fn c) (gone : List (SPt × String)) :
     ∀ (n : Nat) (hs hs' : List (SPt × HeaderInfo)), AllAvoid F hs → c.rounds gone n hs = some hs' → AllAvoid F hs'

@@ -399,6 +399,18 @@ theorem referent_plain (ty u : MT) (h : I.chapterSetting.referent ty = some u) :
   | ref r => exact ⟨rfl, rfl⟩
   | _ => cases h
 
+theorem referent_no_part (ty u : MT) (h : I.chapterSetting.referent ty = some u) :
+    (∀ f, I.chapterSetting.field ty f = none) ∧ (∀ vn f, I.chapterSetting.payloadField ty vn f = none) ∧
+      I.chapterSetting.element ty = none ∧
+      ∀ tc : TypeCells MT, I.chapterSetting.rangeCells = some tc → tc.elem ty = none := by
+  cases ty with
+  | ref r =>
+    refine ⟨fun _ => rfl, fun _ _ => rfl, rfl, fun tc cells => ?_⟩
+    have cells : some I.cells.overModes = some tc := cells
+    cases cells
+    rfl
+  | _ => cases h
+
 theorem range_ordered (ty : MT) (lo hi : Int) (h : I.chapterSetting.range ty = some (lo, hi)) : lo ≤ hi :=
   MT.range_ordered h
 
