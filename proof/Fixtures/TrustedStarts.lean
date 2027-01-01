@@ -1252,7 +1252,7 @@ open Probe.Calls in
 private def shrink (reqs : List RelClause) : Boundary Ty RelClause :=
   ⟨[⟨"v", .ref, .u64⟩, ⟨"w", .ref, window⟩], [.u64],
     [ent .reads "v" [], ent .writes "w" [.part .last], ent .writes "w" [.measure "len"]],
-    false, reqs, [], false⟩
+    false, reqs, [], false, false⟩
 
 private def resolved : OverlapAt Ty :=
   { tc := actual, opened := [], pr := fun _ => false

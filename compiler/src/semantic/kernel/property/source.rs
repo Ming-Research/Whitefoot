@@ -154,18 +154,6 @@ const COLUMNS: &[Column] = &[
         ],
     ),
     (
-        "Changes by itself",
-        "changes",
-        "Changes",
-        &[
-            ("yes", "Yes"),
-            ("no", "No"),
-            ("by host table", "ByHostTable"),
-            ("by argument", "ByArgument"),
-            ("-", "NotApplicable"),
-        ],
-    ),
-    (
         "Settles once",
         "settles",
         "Settles",
@@ -264,14 +252,14 @@ const FORMS: &[(&str, &str)] = &[
 ];
 
 /// The header every property table has, chapter 6's and appendix B's.
-const HEADER: &str = "| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Settles once | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |";
+const HEADER: &str = "| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Settles once | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |";
 
 /// The header of TYPE-12's table of values.
 const VALUES_HEADER: &str = "| Column | Value | Meaning |";
 
-/// The header of each host module's table of its opaque structs' Changes by
-/// itself and Settles once cells [PRE-2].
-const HOST_CELLS_HEADER: &str = "| Opaque struct | Changes by itself | Settles once |";
+/// The header of each host module's table of its opaque structs' Settles once
+/// cells [PRE-2].
+const HOST_CELLS_HEADER: &str = "| Opaque struct | Settles once |";
 
 /// The table as Rust source: a function `generated() -> Table` over the
 /// property block's types, from the core `spec` and its appendix file
@@ -310,12 +298,7 @@ pub(crate) fn generate(spec: &str, appendix: &str) -> Result<String, Vec<String>
         );
     }
     out.push_str("        ],\n        host_cells: vec![\n");
-    for (module, name, changes, settles) in host_cells {
-        let changes = if changes {
-            "Changes::Yes"
-        } else {
-            "Changes::No"
-        };
+    for (module, name, settles) in host_cells {
         let settles = if settles {
             "Settles::Yes"
         } else {
@@ -323,7 +306,7 @@ pub(crate) fn generate(spec: &str, appendix: &str) -> Result<String, Vec<String>
         };
         let _ = writeln!(
             out,
-            "            HostCells {{ module: {module:?}.to_owned(), name: {name:?}.to_owned(), changes: {changes}, settles: {settles} }},"
+            "            HostCells {{ module: {module:?}.to_owned(), name: {name:?}.to_owned(), settles: {settles} }},"
         );
     }
     out.push_str("        ],\n        prelude_modifiers: vec![\n");
@@ -593,10 +576,10 @@ fn host_row(
     Some((names, row_source(row, values, "appendix B's row", faults)))
 }
 
-/// Each host module's opaque structs with their Changes by itself and Settles
-/// once cells, from its marker line ``std::<m>`, the record
-/// `<m>/module.wfm`:` and the table after it.
-fn host_cells(appendix: &str, faults: &mut Vec<String>) -> Vec<(String, String, bool, bool)> {
+/// Each host module's opaque structs with their Settles once cells, from its
+/// marker line ``std::<m>`, the record `<m>/module.wfm`:` and the table after
+/// it.
+fn host_cells(appendix: &str, faults: &mut Vec<String>) -> Vec<(String, String, bool)> {
     let mut found = Vec::new();
     let yes = |cell: Option<&String>| match cell.map(String::as_str) {
         Some("yes") => Some(true),
@@ -629,9 +612,9 @@ fn host_cells(appendix: &str, faults: &mut Vec<String>) -> Vec<(String, String, 
                     .first()
                     .and_then(|name| name.strip_prefix('`'))
                     .and_then(|name| name.strip_suffix('`'));
-                match (name, yes(row.get(1)), yes(row.get(2))) {
-                    (Some(name), Some(changes), Some(settles)) if row.len() == 3 => {
-                        found.push((current.clone(), name.to_owned(), changes, settles));
+                match (name, yes(row.get(1))) {
+                    (Some(name), Some(settles)) if row.len() == 2 => {
+                        found.push((current.clone(), name.to_owned(), settles));
                     }
                     _ => faults.push(format!("std::{current}'s table has the row {row:?}")),
                 }

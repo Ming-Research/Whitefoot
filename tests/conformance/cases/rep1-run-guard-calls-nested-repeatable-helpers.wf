@@ -1,0 +1,30 @@
+struct Queue {
+  first: u64;
+  second: u64;
+}
+
+fn doubled(value: u64) -> result: u64 pure repeatable {
+  return value *wrap 2_u64;
+}
+
+fn reached(queue: &Queue, goal: u64) -> result: Bool reads(queue) repeatable {
+  let total = doubled(value: queue^.first);
+  for (step in 0_u64..3_u64) {
+    set total = total +wrap queue^.second;
+  }
+  return total >= goal;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let initial = Queue(first: 1_u64, second: 1_u64);
+  let state = shared_new::<Queue>(value: initial);
+  atomic queue = &state when reached(queue: queue, goal: 5_u64) {
+    set queue^.first = 4_u64;
+  }
+  atomic queue = &state when reached(queue: queue, goal: 11_u64) {
+    if queue^.first == 4_u64 {
+      return std::process::exit_status(code: 0_u8);
+    }
+  }
+  return std::process::exit_status(code: 1_u8);
+}

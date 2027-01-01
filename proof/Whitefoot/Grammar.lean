@@ -106,8 +106,9 @@ def grammar : List Production := [
   ⟨"vfield", "GRAM-2", .seq [.opt (k "public"), .term .ident, k ":", r "type"]⟩,
   -- spec GRAM-2 60c1c5a42de1c14e
   -- spec GRAM-2 4ab85b4ea7bfda3f
-  -- spec GRAM-2 33be63670f7be798
-  ⟨"fn_decl", "GRAM-2", .seq [k "fn", .term .ident, .opt (r "generics"), k "(", .opt (r "param_list"), k ")", k "->", .alt [r "result_binding", .seq [k "(", r "result_binding", .plus (.seq [k ",", r "result_binding"]), k ")"]], r "effects", .opt (k "waits"), .opt (r "contract_block"), .alt [k ";", r "doc", .seq [k "{", .opt (r "doc"), .star (r "stmt"), k "}"]]]⟩,
+  -- spec GRAM-2 1a705ab3063fd102
+  -- spec REP-1 5894e656003a8c01
+  ⟨"fn_decl", "GRAM-2", .seq [k "fn", .term .ident, .opt (r "generics"), k "(", .opt (r "param_list"), k ")", k "->", .alt [r "result_binding", .seq [k "(", r "result_binding", .plus (.seq [k ",", r "result_binding"]), k ")"]], r "effects", .opt (.alt [k "waits", k "repeatable"]), .opt (r "contract_block"), .alt [k ";", r "doc", .seq [k "{", .opt (r "doc"), .star (r "stmt"), k "}"]]]⟩,
   -- spec GRAM-2 4846b289cb657f89
   -- spec GRAM-3 18d0bb3a898e67f0
   ⟨"result_binding", "GRAM-2", .seq [.term .ident, k ":", r "rtype"]⟩,
@@ -117,8 +118,8 @@ def grammar : List Production := [
   ⟨"binding_decl", "GRAM-2", .seq [k "binding", .term .typeid, k ":", .alt [r "pack_use", .seq [r "type_path", .opt (r "targs")]], k "{", .opt (r "doc"), .star (r "fn_bind"), k "}"]⟩,
   -- spec GRAM-2 89b1426b075812d8
   -- spec GRAM-2 125ac304fa39b007
-  -- spec GRAM-2 2df2e6861e3169e5
-  ⟨"fn_sig", "GRAM-2", .seq [k "fn", .term .ident, k "(", .opt (r "param_list"), k ")", k "->", .alt [r "result_binding", .seq [k "(", r "result_binding", .plus (.seq [k ",", r "result_binding"]), k ")"]], r "effects", .opt (k "waits"), .opt (r "contract_block")]⟩,
+  -- spec GRAM-2 0dc7a4434b42d4df
+  ⟨"fn_sig", "GRAM-2", .seq [k "fn", .term .ident, k "(", .opt (r "param_list"), k ")", k "->", .alt [r "result_binding", .seq [k "(", r "result_binding", .plus (.seq [k ",", r "result_binding"]), k ")"]], r "effects", .opt (.alt [k "waits", k "repeatable"]), .opt (r "contract_block")]⟩,
   -- spec GRAM-2 62487280d5635718
   ⟨"pack_use", "GRAM-2", .seq [.term .typeid, .opt (r "targs")]⟩,
   -- spec GRAM-2 2ba01b1564eabb3c
