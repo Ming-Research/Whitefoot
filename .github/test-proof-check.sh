@@ -2493,6 +2493,16 @@ expect_share 'a build that one machine ends as soon' '' 2 5 0
         : > output
         bash -e "$work/$workflow-wait.sh" > log 2>&1 && [ ! -s output ] || fail "$workflow: the division was there: $(cat log)"
         [ "$(bash -e "$work/$workflow-build.sh")" = '+A|12.5|6' ] || fail "$workflow: the build does not make what the division gives"
+        # A build that only ran out of memory leaves the verdict to the join.
+        mkdir -p proof-logs
+        cp .github/proof-check.sh check.kept
+        printf 'printf "%%b" "$SAID" > "$1/proof-build-part.log"; exit 1\n' > .github/proof-check.sh
+        killed='error: Lean exited with code 137\n'
+        SAID="${killed}error: build failed\n" bash -e "$work/$workflow-build.sh" > log 2>&1 || fail "$workflow: a part out of memory decided: $(cat log)"
+        grep -q '^::warning::Memory ran out' log || fail "$workflow: a part out of memory did not say so: $(cat log)"
+        ! SAID="${killed}error: A.lean:1:2: no\nerror: build failed\n" bash -e "$work/$workflow-build.sh" > log 2>&1 || fail "$workflow: memory hid a rejected module"
+        ! SAID='error: build failed\n' bash -e "$work/$workflow-build.sh" > log 2>&1 || fail "$workflow: a failed build passed"
+        mv check.kept .github/proof-check.sh
     done
     # The fast check says why it failed.
     for undivided in true ''; do

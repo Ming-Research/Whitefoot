@@ -887,7 +887,14 @@ jobs:
           WHITEFOOT_PROOF_TARGETS=$(cat "$RUNNER_TEMP/share/targets")
           WHITEFOOT_PROOF_ESTIMATE=$(cat "$RUNNER_TEMP/share/estimate")
           export WHITEFOOT_PROOF_TARGETS WHITEFOOT_PROOF_ESTIMATE
-          bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
+          bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs" && exit || status=$?
+          # Where memory ran out and Lean rejected nothing, the job `proof`
+          # builds what is missing and decides. A module stopped on another
+          # machine ends with 137 here too.
+          log=$RUNNER_TEMP/proof-logs/proof-build-part.log
+          grep -qx 'error: Lean exited with code 137' "$log" || exit "$status"
+          ! grep '^error: ' "$log" | grep -vxE 'error: (Lean exited with code 137|build failed)' || exit "$status"
+          echo "::warning::Memory ran out; the job proof builds what this machine did not."
 
       # The posix format keeps the fractions of a file's time, which the module
       # timings are read from.
