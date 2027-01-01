@@ -521,7 +521,7 @@ theorem Starts.ends (h : Starts N scope p) {a b : Tree} (e : rangeEnds? p = some
     split at e
     · next found =>
       cases e
-      have mem := List.mem_cons_of_mem (.leaf t) (List.mem_cons_of_mem lo (List.mem_of_find?_eq_some found))
+      have mem := List.mem_cons_of_mem (.leaf t) (List.mem_cons_of_mem _ (List.mem_of_find?_eq_some found))
       rw [← kids] at mem
       have inner := h.kid mem
       exact ⟨h.kid (by rw [kids]; exact List.mem_cons_of_mem _ List.mem_cons_self),
@@ -1265,6 +1265,16 @@ theorem header_reach (S : Names T act N) {pt : SourcePt} {pi : PosInfo} (at_ : P
     · exact .outside _
   · exact .result _
 
+/-- What an atomic statement ends its row with: it begins on the object of the
+handle it is to share, with the others beside it. -/
+private theorem finishAtomic (S : Names T act N) {pt : SourcePt} {pi : PosInfo} (at_ : PointNames N f pt.pos)
+    (hc : pi.stmt.Clean) (hs : ScopeOf N pi.scope) {readOnly : Bool} {os : List ObjId} {k : Nat} {o : ObjId} {next : P}
+    (got : ∀ i ∈ os, Got i) (at_k : os[k]? = some o) :
+    RowReach T Got fresh
+      (.finish (.atomicBegin o { atomicHeader prm src pt act pi readOnly with beside := os.eraseIdx k } next)) := by
+  refine finishBegin (os := os) (k := k) got at_k rfl rfl fun vs => ?_
+  exact header_reach (prm := prm) (src := src) (readOnly := readOnly) S at_ hc hs vs
+
 private theorem spawnedOf {s : Tree} {x : String} {ck : List Tree} (e : spawnBinding? s = some (x, ck))
     (h : s.Clean) : OpenName x := SourceNames.spawned h e
 
@@ -1323,7 +1333,7 @@ private theorem stmtRow_reach (S : Names T act N) (rd : ReleasesNamed prm) {pt :
          | exact finishStart (by assumption) (someDest (by place_reach S at_ give))
          | exact finishExit (oneRelease (by place_reach S at_ give))
          | exact finishExit (released S rd (return_names S at_))
-         | exact finishBegin (by assumption) (by assumption) rfl rfl (header_reach S at_ hc hs)
+         | exact finishAtomic S at_ hc hs (by assumption) (by assumption)
          | dsimp only
          | split)
     | (with_reducible refine reach_edge S rd at_ ?_ ?_

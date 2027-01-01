@@ -77,7 +77,7 @@ theorem MemberLaunch.free_of_descendant {j : Nat} {st : Strand P} {g : Frame P}
         have := reserved _ _ under
         omega
       exact StrandTrace.inside (cut.earlier ((getElem?_of_prefix pre bj).trans seen)
-        (now.endpoint run lt) rfl kind (Nat.lt_of_lt_of_le bj (Nat.le_trans sizes now.fresh)) (distinct _ seen))
+        (now.endpoint run lt) rfl (HandleOrder.use_of_access kind) (Nat.lt_of_lt_of_le bj (Nat.le_trans sizes now.fresh)) (distinct _ seen))
     · cases accesses
   have eq : conflict before i b = conflict (ms j).trace i b :=
     conflict_congr ((getElem?_of_prefix cut.initial (Nat.lt_trans ib inside)).symm.trans
