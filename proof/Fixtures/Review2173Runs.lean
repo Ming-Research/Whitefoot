@@ -52,12 +52,15 @@ end Review2173
 namespace Review2173
 open Kernel Kernel.ReadProgram ProgramReader
 
-#eval let a := R pops
-      letI := a.bodyTypes pops
-      (a.readable pops, checksPass a pops, domain pops, accepted (a.cells pops) (a.answers pops) (a.bodies pops),
-       (callRejections (a.symbolic pops) (a.derives pops)).map (·.site))
-#guard (R pops).readable pops && !checksPass (R pops) pops &&
-  (callRejections ((R pops).symbolic pops) ((R pops).derives pops)).length == 2
+-- [OP-17] The two calls see lengths 2 and 1. Ownership still refuses
+-- this program independently of the two satisfied requirements.
+#guard
+  let a := R pops
+  letI := a.bodyTypes pops
+  let c := a.symbolic pops
+  a.readable pops && !checksPass a pops &&
+    !accepted (a.cells pops) (a.answers pops) (a.bodies pops) &&
+    c.owedCalls.length == 2 && (callRejections c (a.derives pops)).isEmpty
 #guard [EntrySelectors.Trial.same,.other,.vacant].map keyEntry ==
   [some (true,true,true),some (true,true,false),some (true,true,false)]
 #guard library == some (true,true,true,true,true,true)
