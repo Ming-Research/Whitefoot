@@ -1,13 +1,47 @@
 module
 
 import all Init.Data.String.Defs
+public import Whitefoot.DescribeProof.MeasureCells
+public import Whitefoot.ReadProgram.Aggregates
 public import Whitefoot.ReadProgram.Parallel
+public import Whitefoot.ReadProgram.ParallelLaws
+public import Whitefoot.SitePoints
 public import Whitefoot.SafetyProof.LaunchPositions
 public import Whitefoot.SafetyProof.SourceBirth
 public import Whitefoot.SiteStates
 
 @[expose] public section
 
+
+namespace Kernel.SiteSteps
+open StateProof
+
+/-- The site setting uses the chapter's exact row facts and measure cells.
+Their value measures cannot introduce a second source. -/
+theorem SiteRules.ofLaws {src : Source} (laws : StateLaws (siteStateSetting src)) :
+    SiteRules src := by
+  have cells : SourceCells (siteStateSetting src) := chapterCells (siteInput src)
+  exact ⟨laws, cells, cells.sources⟩
+
+/-- Read the window records from the program used to build this code.
+The inventory's declaration conditions are checked on that same source. -/
+theorem SiteRules.ofParallel {given : ReadProgram.Given} {src : SourceProgram}
+    {r : ReadProgram.Parallel} {code : SiteCode}
+    (read : ReadProgram.readParallel given src = .ok r) (same : code = r.code)
+    (plain : (siteInput code.base.source).StructsPlain)
+    (names : ReadProgram.Laws.DistinctNames (siteInput code.base.source)) :
+    SiteRules code.base.source := by
+  have source : code.base.source = ReadProgram.sourceOf given src := by
+    rw [same]
+    exact (ReadProgram.parallelSource read).2.2.1
+  rw [source] at plain names ⊢
+  exact SiteRules.ofLaws (siteStateLaws (ReadProgram.siteLawful _ plain names.variantNames
+    names.fieldNames (ReadProgram.sourceRecords given src)))
+
+#print axioms SiteRules.ofLaws
+#print axioms SiteRules.ofParallel
+
+end Kernel.SiteSteps
 
 namespace Kernel.MemberEntry
 
