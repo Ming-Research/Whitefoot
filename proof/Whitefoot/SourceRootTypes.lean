@@ -41,6 +41,21 @@ def saveKey (index : Option Nat) (x : String) : String :=
   | none => x
   | some i => listedKey i x
 
+/-- Expression names stay local while the binding keys distinguish list items. -/
+def PartMove.savedNames (m : PartMove) (pos : SPos) (index : Option Nat) : List (String × String) :=
+  m.held.map fun (x, _) => (x, binderName (saveKey index x) pos)
+
+theorem saveKey_head {x : String} (index : Option Nat) (h : x.toList.head? = some '#') :
+    (saveKey index x).toList.head? = some '#' := by
+  cases index with
+  | none => exact h
+  | some i =>
+    unfold saveKey listedKey binderName
+    rw [String.toList_append, String.toList_append]
+    cases hx : x.toList <;> rw [hx] at h
+    · cases h
+    · exact h
+
 /-- The roots of a state at a position of a function have the types the source
 gives them, `rootTy` giving each binding's.
 

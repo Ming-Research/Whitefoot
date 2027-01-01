@@ -133,6 +133,9 @@ theorem moved_row_exact {pm : PartMove} (caller : pt.caller = none) (fn_ : src.f
     rfl
   · unfold rowReads
     rw [stands]
+    have index : saveIndex prm src fn pt.pos (SPt.of pt).phase = none := by
+      simp [saveIndex, stands, SPt.of_plain caller, ← named, listed]
+    rw [index]
     refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨pm, ?_, rfl⟩))
     unfold heldMoves
     rw [stands]

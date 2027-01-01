@@ -91,7 +91,7 @@ variable {fn : SourceFn} {pt : SourcePt} {s0 value stmt : Tree} {es : List Tree}
 
 /-- The value a stage evaluates calls a declared function when its item does. -/
 theorem ValueRow.declared_same
-    (form : ValueRow (actReads prm sp src fn pt) pt.pos s0.stmt e second stmt rd written value gone)
+    (form : ValueRow (actReads prm sp src fn pt) pt.pos s0.stmt e i second stmt rd written value gone)
     (W : RootTypes.Written e) :
     (declaredCall? prm sp src caller value).isSome = (declaredCall? prm sp src caller e).isSome := by
   cases form with
@@ -129,7 +129,7 @@ theorem called_declared {rd : ActReads (R.setting program)}
     (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e)
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
-      f.point.pos s0.stmt e second stmt rd written value gone)
+      f.point.pos s0.stmt e i second stmt rd written value gone)
     (calls : (callOf (R.params program) (R.source program) value).isSome = true ∨
       (instanceOf? (R.params program) (R.source program) f.point.fn none value).isSome = true) :
     ∃ dc, declaredCall? (R.params program) (R.stateParams program) (R.source program) fn.name value = some dc := by
@@ -158,12 +158,12 @@ theorem called_declared {rd : ActReads (R.setting program)}
       unfold listEdges at mem
       cases form with
       | direct none_ =>
-        simp only [item, none_, undeclared, object] at mem
+        simp only [item, listedItem, none_, undeclared, object] at mem
         split at mem
         · next gives => exact enters ⟨FormsProof.no_call gives, no_instance gives f.point.fn none⟩
         · cases mem
       | held move moves later =>
-        simp only [item, moves, later, ↓reduceIte, undeclared, object] at mem
+        simp only [item, listedItem, moves, later, ↓reduceIte, ListedItem.evaluated, undeclared, object] at mem
         split at mem
         · next gives => exact enters ⟨FormsProof.no_call gives, no_instance gives f.point.fn none⟩
         · cases mem

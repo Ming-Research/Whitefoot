@@ -29,18 +29,18 @@ def stageName (pt : SourcePt) (tag : String) := s!"{pt.pos}.{pt.phase} {tag}"
 
 /-- The two ways a stage reaches its value. A stage holding operands
 on its first row is handled by `stage_first`. -/
-inductive ValueRow (base : ActReads σ) (pos : SPos) (s e : Tree) (second : Bool) :
+inductive ValueRow (base : ActReads σ) (pos : SPos) (s e : Tree) (i : Nat) (second : Bool) :
     Tree → ActReads σ → (Tree → Tree) → Tree → List String → Prop where
   | direct (none_ : partMove? base.names (.node "return_stmt" [e]) = none) :
-      ValueRow base pos s e second s base id e []
+      ValueRow base pos s e i second s base id e []
   | held (move : PartMove) (moves : partMove? base.names (.node "return_stmt" [e]) = some move)
       (later : second = true) :
-      ValueRow base pos s e second move.stmt
-        { base with names := move.names pos ++ base.names, exprTy := fun t => base.exprTy (move.written t) }
-        move.written ((rowExprs move.stmt).headD e) ((move.names pos).map (·.2))
+      ValueRow base pos s e i second move.stmt
+        { base with names := (listedItem base.names i e).names pos move ++ base.names, exprTy := fun t => base.exprTy (move.written t) }
+        move.written ((rowExprs move.stmt).headD e) (((listedItem base.names i e).names pos move).map (·.2))
 
 theorem ValueRow.reads
-    (form : ValueRow (actReads prm sp src fn pt) pt.pos s0.stmt e second stmt rd written value gone)
+    (form : ValueRow (actReads prm sp src fn pt) pt.pos s0.stmt e i second stmt rd written value gone)
     (stands : stmtAt fn.body pt.pos = some s0) (named : pt.fn = fn.name) (caller : pt.caller = none)
     (stageAt : listStage? prm src pt.fn s0.stmt pt.phase = some (es, i, second)) (item : es[i]? = some e) :
     (stmt, rd, s0.stmt.tokens.length * 4 + 8, pt.pos, written) ∈ rowReads prm sp src fn pt := by
@@ -53,6 +53,10 @@ theorem ValueRow.reads
     rw [item, Option.bind_some, moves'] at held
     unfold rowReads
     rw [stands]
+    have index : saveIndex prm src fn pt.pos (SPt.of pt).phase = some i := by
+      rw [SPt.of_plain caller]
+      exact RootTypes.save_index stands stageAt
+    rw [index]
     apply List.mem_append_left
     apply List.mem_cons_of_mem
     apply List.mem_map.2
@@ -61,7 +65,7 @@ theorem ValueRow.reads
 /-- A call returns to the next stage. Held names leave when it returns,
 after the argument acts. The declaration fixes the result type. -/
 theorem ValueRow.call_edge {pi : PosInfo} {dc : DeclaredCall σ} {fuel : Nat} {edge : SymEdge σ}
-    (form : ValueRow (actReads prm sp src fn pt) pt.pos s0.stmt e second stmt rd written value gone)
+    (form : ValueRow (actReads prm sp src fn pt) pt.pos s0.stmt e i second stmt rd written value gone)
     (stands : stmtAt fn.body pt.pos = some s0) (caller : pt.caller = none)
     (info : posInfo fn pt.pos = some pi) (is : pi.stmt.prod = "return_stmt") (grown : Grown pi.stmt)
     (stage : listStage? prm src pt.fn s0.stmt pt.phase = some (es, i, second)) (item : es[i]? = some e)
@@ -76,7 +80,7 @@ theorem ValueRow.call_edge {pi : PosInfo} {dc : DeclaredCall σ} {fuel : Nat} {e
   unfold listEdges at mem
   cases form with
   | direct none_ =>
-    simp only [item, none_, decl] at mem
+    simp only [item, listedItem, none_, decl] at mem
     split at mem
     · next made =>
       rw [atEdge] at mem
@@ -84,7 +88,7 @@ theorem ValueRow.call_edge {pi : PosInfo} {dc : DeclaredCall σ} {fuel : Nat} {e
       exact ⟨_, _, made, (RootTypes.info_result made).1, (RootTypes.info_result made).2, rfl, rfl, rfl, rfl⟩
     · cases mem
   | held move moves later =>
-    simp only [item, moves, later, ↓reduceIte, decl] at mem
+    simp only [item, listedItem, moves, later, ↓reduceIte, ListedItem.evaluated, decl] at mem
     split at mem
     · next made =>
       rw [atEdge] at mem

@@ -928,20 +928,7 @@ theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn}
         rw [one] at mem
         rw [List.mem_singleton.1 mem]
         exact row_listed stands inside
-    have there : ((listedItem pi.scope i x).names pt.pos m ++ pi.scope).lookup z.1 =
-        some (binderName (listedKey i z.1) pt.pos) := by
-      unfold ListedItem.names
-      dsimp only [listedItem]
-      generalize m.held = saved at held ⊢
-      induction saved with
-      | nil => cases held
-      | cons a rest ih =>
-        obtain ⟨key, atom⟩ := a
-        rw [List.map_cons, List.cons_append, List.lookup_cons]
-        by_cases same : z.1 = key
-        · rw [same, beq_self_eq_true]
-        · rw [beq_eq_false_iff_ne.2 same]
-          exact ih ((List.mem_cons.1 held).resolve_left fun eq => same (congrArg Prod.fst eq))
+    have there := listed_lookup (move := m) (scope := pi.scope) (listedItem pi.scope i x) pt.pos held
     have result : ∃ pre v more, es = pre ++ .access { kind := .consume, place := .binding act (binderName (listedKey i z.1) pt.pos) } v ::
         more ∧ ∀ ev ∈ more, ¬ Binds ev := by
       split at ran

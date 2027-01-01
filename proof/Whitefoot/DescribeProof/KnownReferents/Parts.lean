@@ -139,8 +139,8 @@ theorem slot_atoms (hs : stmtAt f.body q = some s) (held : m ∈ heldMoves prm s
   have all := RootTypes.held_reads (RootTypes.body_derived reads hf) hs held
   exact fun x hx => ⟨(all x hx).1, (all x hx).2.1⟩
 
-theorem partMove_walks (hs : stmtAt f.body q = some s) (held : m ∈ heldMoves prm src f q ph) {nm : String → String}
-    (got : partMoveActs (scopeReads prm sp src f q) fuel q m nm = some acts) : Walks (sourceFixes sp f) acts := by
+theorem partMove_walks (index : Option Nat) (hs : stmtAt f.body q = some s) (held : m ∈ heldMoves prm src f q ph) {nm : String → String}
+    (got : partMoveActs (scopeReads prm sp src f q) fuel q (m.saved index) nm = some acts) : Walks (sourceFixes sp f) acts := by
   have I := source_inputs reads hf (scope_names reads hf q)
   have atoms := slot_atoms reads hf hs held
   unfold partMoveActs at got
@@ -151,8 +151,16 @@ theorem partMove_walks (hs : stmtAt f.body q = some s) (held : m ∈ heldMoves p
     obtain ⟨_, h⟩ := RootTypes.guarded h
     obtain ⟨⟨as, v⟩, got, h⟩ := Option.bind_eq_some_iff.1 h
     cases h
-    have w := (evaluations I fuel).atom _ _ (held_operand reads hf hs held hx) _ got
-    exact w.append (walks_one (held_clear reads hf q (atoms _ hx).1))
+    obtain ⟨z, hz, eq⟩ : ∃ z ∈ m.held, (x, a) = (saveKey index z.1, z.2) := by
+      cases index with
+      | none => exact ⟨(x, a), hx, rfl⟩
+      | some i =>
+        simp only [PartMove.saved] at hx
+        obtain ⟨z, hz, same⟩ := List.mem_map.mp hx
+        exact ⟨z, hz, same.symm⟩
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    have w := (evaluations I fuel).atom _ _ (held_operand reads hf hs held hz) _ got
+    exact w.append (walks_one (held_clear reads hf q (saveKey_head index (atoms _ hz).1)))
   cases got
   refine Walks.append ?_ (walks_all fun a ha => ?_)
   · exact walks_flatten each

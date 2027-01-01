@@ -55,7 +55,7 @@ theorem first_unlisted (fn_ : src.fn? pt.fn = some fn) (stands : stmtAt fn.body 
     cases moved : partMove? (scopeAt fn pt.pos) s0.stmt with
     | none => rfl
     | some m =>
-      simp only [moved] at group
+      simp only [statementMove_at_zero first listed, moved] at group
       rw [ite_eq_left first] at group
       cases group
 

@@ -55,7 +55,7 @@ private theorem many_exit (prm : RowParams) (sp : SourceStateParams σ) (src : S
     (fn : SourceFn) (pos : SPos) {s : Tree} (kind : s.prod = "return_stmt")
     (many : 2 ≤ (s.kids.filter (·.prod == "expr")).length) :
     statementExit prm sp src fn pos s =
-      (sp.declared fn.name).map fun _ => { value := s!"{pos}.0 values", info := { mayHold := none } } := by
+      (sp.declared fn.name).map fun _ => { value := s!"{pos}.0 {"values"}", info := { mayHold := none } } := by
   simp only [statementExit, kind, beq_self_eq_true, ↓reduceIte]
   split
   · next e eq => rw [eq] at many; simp at many
@@ -91,9 +91,9 @@ theorem symEdges_exit {prm : RowParams} {sp : SourceStateParams σ} {src : Sourc
           | some m =>
             have root := RootTypes.root_of (RootTypes.stmt_derived reads hf stands)
             obtain ⟨_, es, stmt, _, all⟩ := RootTypes.partMove_restored raw fun e he => RootTypes.row_written root he
-            rw [RootTypes.rowStmt_some raw, stmt, SourceStarts.return_refill kind,
-              SourceStarts.refill_count (is := (·.prod == "expr")) s0.stmt.kids es (fun e he => by simpa using all e he)]
-            exact many
+            rw [RootTypes.rowStmt_some raw, stmt, SourceStarts.return_refill kind]
+            exact Nat.le_trans many (Nat.le_of_eq (SourceStarts.refill_count (is := (·.prod == "expr")) s0.stmt.kids es
+              (fun e he => by simpa using all e he)).symm)
         rw [many_exit _ _ _ _ _ ((RootTypes.rowStmt_prod fn pt.pos s0).trans kind) count,
           ← many_exit prm sp src fn pt.pos kind many]
         exact stmtEdges_exit _ _ _ _ _

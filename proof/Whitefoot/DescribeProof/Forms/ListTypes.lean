@@ -31,11 +31,11 @@ private theorem singleton_row (W : RootTypes.Written e) :
     RowKids e (.node "return_stmt" [e]) := .returns _ (by simp [W.prod])
 
 theorem ValueRow.source_call
-    (form : ValueRow (actReads prm sp src fn pt) pt.pos s0.stmt e second stmt rd written value gone)
+    (form : ValueRow (actReads prm sp src fn pt) pt.pos s0.stmt e i second stmt rd written value gone)
     (W : RootTypes.Written e) {ck' : List Tree} (call : value.kids = [.node "call" ck']) :
     ∃ ck t, Restated prm src written (.node "return_stmt" [e]) t e value ck ck' ∧
       rd.exprTy value = sp.exprTy fn pt.pos e ∧
-      ∀ y ∈ gone, ∃ x, y = binderName x pt.pos ∧ rd.names.lookup x = some y ∧
+      ∀ y ∈ gone, ∃ x, y = binderName (listedKey i x) pt.pos ∧ rd.names.lookup x = some y ∧
         (∃ a ∈ argumentsOf ck, (movedPart? a).isSome = true) ∧
         (moveOf x ∈ argumentsOf ck' ∨
           (∃ b ∈ argumentsOf ck', Borrowing b) ∧ ∃ a ∈ argumentsOf ck, Borrowing a) := by
@@ -58,9 +58,9 @@ theorem ValueRow.source_call
     refine ⟨ck, _, same, ?_, fun y there => ?_⟩
     · change sp.exprTy fn pt.pos (move.written _) = _
       rw [same.back]
-    · rw [PartMove.names, List.map_map] at there
+    · rw [ListedItem.names, List.map_map] at there
       obtain ⟨z, inside, rfl⟩ := List.mem_map.1 there
-      exact ⟨z.1, rfl, held_lookup pt.pos inside, part, held z inside⟩
+      exact ⟨z.1, rfl, listed_lookup (listedItem (actReads prm sp src fn pt).names i e) pt.pos inside, part, held z inside⟩
 
 /-- An operation on an object enters no function. -/
 theorem object_only {as : List Tree} (object : objectOf prm src e = some (op, as)) (caller : String) :
@@ -149,7 +149,7 @@ variable {R : Reader} {program : SourceProgram} {m : Machine SourcePt} {prior : 
 /-- A held expression belongs to the rewrite of this result at its evaluation phase. -/
 theorem ValueRow.source {rd : ActReads (R.setting program)}
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
-      f.point.pos s0.stmt e second stmt rd written value gone)
+      f.point.pos s0.stmt e i second stmt rd written value gone)
     (h : Here R program m prior s f strand fn s0 st0 inputs) (reads : R.Reads program)
     (at_ : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e) :
@@ -181,14 +181,14 @@ theorem object_types (h : Here R program m prior s f strand fn s0 st0 inputs)
     (at_ : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e) {rd : ActReads (R.setting program)}
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
-      f.point.pos s0.stmt e second stmt rd written value gone) {a : Tree}
+      f.point.pos s0.stmt e i second stmt rd written value gone) {a : Tree}
     (object : objectOf (R.params program) (R.source program) value = some (op, [a])) :
     (∃ ak, a = .node "atom" ak) ∧ (f.point.pos, written (atomExpr a)) ∈ typedExprs fn ∧
     rd.exprTy value = (R.stateParams program).exprTy fn f.point.pos e ∧
     (∀ ty, rd.exprTy value = some ty → ∀ o, typedHeld (R.setting program) (.owned (.handle o)) ty = true) ∧
     (listedValues (R.params program) (R.stateParams program) (R.source program) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? =
       some (stageName f.point "object") ∧
-    ∀ y ∈ gone, ∃ x, y = binderName x f.point.pos ∧ rd.names.lookup x = some y ∧ a = moveOf x := by
+    ∀ y ∈ gone, ∃ x, y = binderName (listedKey i x) f.point.pos ∧ rd.names.lookup x = some y ∧ a = moveOf x := by
   obtain ⟨ret, exprs, _⟩ := stage (pt := f.point) (s0 := s0) at_
   have inside : e ∈ rowExprs s0.stmt := by
     simp only [rowExprs, ret, exprs]
@@ -261,7 +261,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
     (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e)
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
-      f.point.pos s0.stmt e second stmt rd written value gone)
+      f.point.pos s0.stmt e i second stmt rd written value gone)
     (object : objectOf (R.params program) (R.source program) value = some (op, [a])) :
     Continues R program env m prior s f strand ∧
       Fills R program env m s f strand i es.length ((R.stateParams program).exprTy fn f.point.pos e) := by
@@ -292,9 +292,9 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
     dsimp only [base]
     cases form with
     | direct none_ =>
-      simp only [item, none_, call, instance_, object, fuels, fuel, here.caller]
+      simp only [item, listedItem, none_, call, instance_, object, fuels, fuel, here.caller]
     | held move moves later =>
-      simp only [item, moves, later, ↓reduceIte, call, instance_, object, fuels, fuel, here.caller]
+      simp only [item, listedItem, moves, later, ↓reduceIte, ListedItem.evaluated, call, instance_, object, fuels, fuel, here.caller]
   have stages : symEdgesOf (R.params program) (R.stateParams program) (R.source program) fn f.point =
       listEdges (R.params program) (R.stateParams program) (R.source program) fn f.point base fuel es i second := by
     unfold symEdgesOf
@@ -318,7 +318,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
     dsimp only [base] at mem
     cases form with
     | direct none_ =>
-      simp only [item, none_, undeclared, object] at mem
+      simp only [item, listedItem, none_, undeclared, object] at mem
       split at mem
       · next gives ty =>
         rw [edgeAt] at mem
@@ -327,7 +327,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
         exact ⟨_, _, _, gives, ty, rfl, rfl, rfl, rfl⟩
       · cases mem
     | held move moves later =>
-      simp only [item, moves, later, ↓reduceIte, undeclared, object] at mem
+      simp only [item, listedItem, moves, later, ↓reduceIte, ListedItem.evaluated, undeclared, object] at mem
       split at mem
       · next gives ty =>
         rw [edgeAt] at mem
@@ -373,7 +373,7 @@ theorem object_filled {rd : ActReads (R.setting program)} {op : ObjectOp} {a : T
     (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e)
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
-      f.point.pos s0.stmt e second stmt rd written value gone)
+      f.point.pos s0.stmt e i second stmt rd written value gone)
     (object : objectOf (R.params program) (R.source program) value = some (op, [a])) :
     Fills R program env m s f strand i es.length ((R.stateParams program).exprTy fn f.point.pos e) := by
   intro t events ctl ran m1 st1 step found

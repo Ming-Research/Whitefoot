@@ -111,6 +111,7 @@ theorem list_walks (hs : stmtAt f.body pt.pos = some s)
     have own := (Own.self (t := s.stmt) (by rw [is]; decide)).kid R inside (by rw [expr]; decide)
     have seen := stmt_seen reads hf hs (by rw [is]; decide) (by rw [is]; decide) own
     rw [he, Option.bind_some] at held
+    dsimp only [listedItem, ListedItem.resume, ListedItem.evaluated]
     split
     · have plain : Seen f pt.pos (noMove.written e) := by rw [written_none rfl]; exact seen
       exact hValue (scope_names reads hf _) (seen_args .nil plain expr) .nil
@@ -123,12 +124,15 @@ theorem list_walks (hs : stmtAt f.body pt.pos = some s)
       · have atoms := slot_atoms reads hf hs slot
         have source : e ∈ rowExprs s.stmt := by rw [rowExprs, is]; exact mem
         obtain ⟨back, kind⟩ := list_restored expr (RootTypes.row_written R source) moves
-        exact hValue (held_names reads hf _ atoms) (seen_args atoms (by rw [back]; exact seen) kind)
-          (held_leaves reads hf formal m pt.pos)
+        refine hValue (item_names reads hf i _ atoms) (seen_args atoms (by rw [back]; exact seen) kind) ?_
+        refine walks_all fun a ha => ?_
+        obtain ⟨_, member, rfl⟩ := List.mem_map.mp ha
+        obtain ⟨⟨x, _⟩, _, rfl⟩ := List.mem_map.mp member
+        exact local_leave reads hf formal (listedKey i x) pt.pos
       · split
         · next made =>
           exact edge_walk reads hf formal (fun _ h => by cases h) (literal_site _ (by omega))
-            (partMove_walks reads hf hs slot made)
+            (partMove_walks reads hf (some i) hs slot made)
         · exact edges_nil
 
 end Kernel.DescribeProof.KnownReferents

@@ -992,6 +992,7 @@ theorem listEdges_kept (real : z ∈ bindingRoots f) (stands : stmtAt f.body pt.
   split
   · exact kept_nil
   · next e he =>
+    dsimp only [listedItem, ListedItem.resume]
     split
     · exact hValue _ _ _ off_nil
     · next m moves =>
@@ -1005,8 +1006,12 @@ theorem listEdges_kept (real : z ∈ bindingRoots f) (stands : stmtAt f.body pt.
         rw [names] at moves
         rw [he, Option.bind_some, moves]
         exact List.mem_singleton.2 rfl
+      dsimp only
       split
-      · exact hValue _ _ _ (off_held reads hf real held _)
+      · refine hValue _ _ _ (off_pairs fun x mem eq => ?_)
+        obtain ⟨y, there, rfl⟩ := List.mem_map.mp mem
+        have eq := Act.leave.inj eq
+        exact RootTypes.slot_no_binding reads hf (RootTypes.saved_slot held there (some i) pt.pos) (eq ▸ real)
       · split
         · next made =>
           exact kept_mk (on _ (by omega)) (off_within (_root_.Kernel.FormsProof.partMoveActs_within made))
@@ -1029,6 +1034,7 @@ theorem symEdges_kept : Kept (deferredTuple prm sp src f) f z (symEdgesOf prm sp
         rw [RootTypes.rowStmt_none none_] at kept
         exact kept _ _
       · next m moves =>
+        have raw := statementMove_some moves
         split
         · next first =>
           split
@@ -1061,9 +1067,9 @@ theorem symEdges_kept : Kept (deferredTuple prm sp src f) f z (symEdgesOf prm sp
             obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
             have at0 : e0.src = { pt with phase := 0 } :=
               ((stmtEdges_fine (f := f) (pt := { pt with phase := 0 }) prm sp src m.stmt _ _
-                (by simp [prodAt, stands, partMove_prod moves]) (partMove_binds (f := f) stands moves)).2.1 e0 he0).1
+                (by simp [prodAt, stands, partMove_prod raw]) (partMove_binds (f := f) stands raw)).2.1 e0 he0).1
             have kept0 := stmtEdges_kept (pt := { pt with phase := 0 }) reads hf real accepts stands
-            rw [RootTypes.rowStmt_some moves] at kept0
+            rw [RootTypes.rowStmt_some raw] at kept0
             have carries := kept0 _ _ e0 he0
             unfold Carries at carries
             rw [at0] at carries
@@ -1088,7 +1094,7 @@ theorem symEdges_kept : Kept (deferredTuple prm sp src f) f z (symEdgesOf prm sp
               split at mem
               · cases mem
               · exact leaves _ mem rfl
-          · rw [RootTypes.rowStmt_some moves] at kept
+          · rw [RootTypes.rowStmt_some raw] at kept
             exact kept _ _
 
 /-- Each edge between the points of the function carries the bindings due where
