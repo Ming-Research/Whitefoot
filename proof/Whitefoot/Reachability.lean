@@ -789,12 +789,80 @@ theorem Safe.results (h : Safe m) {r : StrandReach} {ids : List StrandId}
       | exact ih h ok
       | (rename_i _ hw; exact ih (h.write hw) ok)
 
+private theorem total_filter (xs : List (Strand P)) (p : Strand P → Bool) (i : ObjId) :
+    total (xs.filter p) i ≤ total xs i := by
+  induction xs with
+  | nil => exact Nat.le_refl _
+  | cons x xs ih =>
+    rw [List.filter_cons, total_cons]
+    split
+    · rw [total_cons]
+      exact Nat.add_le_add_left ih _
+    · exact Nat.le_trans ih (Nat.le_add_left _ _)
+
+theorem Safe.retire (h : Safe m) {g : GuardAttempt P} (ready : g.canRetire m s = true) :
+    Safe (g.retire m) := by
+  have less := h.less (fun i => total_filter m.strands (fun x => !g.child x.id) i)
+  have keys := (h.counts g.origin (m.counts g.origin) (Nat.le_refl _)).originKeys
+  have reset : ((m.setCounts g.origin g.base).origins.map Prod.fst).Nodup := keys
+  refine ⟨h.1, List.Pairwise.sublist (List.Sublist.map _ List.filter_sublist) h.ids,
+    List.Pairwise.sublist (List.Sublist.map _ List.filter_sublist) reset,
+    h.objectKeys, ?_, less.balance⟩
+  intro i v mem
+  have present : (i, v) ∈ m.objects := mem
+  simp only [GuardAttempt.canRetire, Bool.and_eq_true, Bool.not_eq_true'] at ready
+  have outside : g.privateObject i = false := by
+    cases hit : g.privateObject i with
+    | false => rfl
+    | true =>
+      have bad : m.objects.any (fun e => g.privateObject e.1) = true :=
+        List.any_eq_true.mpr ⟨(i, v), present, hit⟩
+      rw [ready.1.1.1.1.1] at bad
+      contradiction
+  simp only [GuardAttempt.privateObject, Bool.or_eq_false_iff] at outside
+  rw [StepWalk.counts_retire, outside.1]
+  by_cases eq : i.1 = g.origin
+  · simpa [eq] using outside.2
+  · simpa [eq] using h.bound i v present
+
+theorem Safe.guardReturn (h : Safe m) {g : GuardAttempt P} {order : List StrandId}
+    {eff es : List Effect} (hp : st.pending = [])
+    (ok : finishGuard order eff m st g = .next n es) : Safe n := by
+  unfold finishGuard at ok
+  split at ok
+  · cases ok
+  · rename_i answer reads evaluated
+    have clear : Safe { m with store := m.store.setRoot g.result none } :=
+      h.store (h.1.set _ _)
+    have cut := clear.emit st.id (g.resultEvents reads) (by
+      intro k hk
+      rcases List.mem_append.mp hk with access | cleanup
+      · obtain ⟨_, _, rfl⟩ := List.mem_map.mp access
+        rfl
+      · simp only [List.mem_cons, List.not_mem_nil, or_false] at cleanup
+        rcases cleanup with rfl | rfl <;> rfl)
+    have quiet : NoLifeOwed st.pending := by simp [NoLifeOwed, hp]
+    simp only [settleGuard] at ok
+    split at ok
+    · cases ok
+      exact (cut.emit st.id (g.header.effects g.target) (by
+        intro k hk
+        obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+        rfl)).quietSet _ quiet
+    · split at ok
+      · rename_i ready
+        cases ok
+        exact (cut.retire ready).quietSet _ quiet
+      · cases ok
+
 /-! ## The shared walk over all sources -/
 
 def Kept (s : StrandId) (a m : Machine P) : Prop := FrameStep.Rel s a m ∧ Safe m
 
+def Finished (s : StrandId) (a m : Machine P) : Prop := FrameStep.After s a m ∧ Safe m
+
 theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
-    StepWalk c env s (Kept (P := P) s) := by
+    StepWalk c env s (Kept (P := P) s) (Finished s) := by
   let w := frameWalk c env s
   exact {
     pending := fun h hs ok hid hp hf step mode same =>
@@ -850,6 +918,10 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
       exact le
     reduce := fun h ok own => ⟨w.reduce h.1 ok own, h.2.reduceAll ok⟩
     results := fun h ok own => ⟨w.results h.1 ok own, h.2.results ok⟩
+    guardReturn := fun h hs hid attempt current stack hp steps mode rel held ctx origins dest ok =>
+      ⟨w.guardReturn h.1 hs hid attempt current stack hp steps mode rel held ctx origins dest ok,
+       h.2.guardReturn hp ok⟩
+    finish := fun h => ⟨.ordinary h.1, h.2⟩
     commit := fun h => ⟨w.commit h.1, h.2⟩
     note := fun h => ⟨w.note h.1, h.2⟩ }
 
@@ -976,7 +1048,7 @@ theorem SeqRun.At.safe (h : R.At m) : Safe m := by
   refine (StepWalk.goes (walk R.code R.env src.concerns) (Reachability.host src.concerns)
     ⟨FrameStep.Rel.refl here.inv, old⟩ rfl rfl (here.steps goes)
     (fun _ act k => ⟨k.1.drop act, k.2.store (k.2.1.drop act)⟩) fun _ _ _ _ _ turn => ?_).2
-  exact ⟨turn.rel here.inv, old.quietSet _ fun _ _ mem => by cases mem⟩
+  exact ⟨.ordinary (turn.rel here.inv), old.quietSet _ fun _ _ mem => by cases mem⟩
 
 theorem SeqRun.At.wellFormed (h : R.At m) : m.WellFormed := wellFormed_of h.safe h.inv h.strandIds_nodup
 

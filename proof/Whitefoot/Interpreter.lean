@@ -663,8 +663,14 @@ def GuardAttempt.usesPrivate (g : GuardAttempt P) (st : Strand P) : Bool :=
   if g.child st.id then !(st.member && st.completed && st.pending.isEmpty)
   else st.frames.any (fun f => g.child f.origin)
 
+/-- Even a dead object keeps its creation identity in the object table.
+REP-1 forbids creation, but arbitrary script rows may have created one. -/
+def GuardAttempt.privateObject (g : GuardAttempt P) (i : ObjId) : Bool :=
+  g.child i.1 || (i.1 == g.origin && decide (g.base.creations ≤ i.2))
+
 def GuardAttempt.canRetire (g : GuardAttempt P) (m : Machine P) (s : StrandId) : Bool :=
-  decide (0 < g.base.acts) && !g.child s && !g.frames.any (fun f => g.child f.origin) &&
+  !m.objects.any (fun e => g.privateObject e.1) &&
+    decide (0 < g.base.acts) && !g.child s && !g.frames.any (fun f => g.child f.origin) &&
     !m.store.acts.any g.localAct && !m.strands.any g.usesPrivate
 
 /-- Pending changes belong to the installation of their recipient.

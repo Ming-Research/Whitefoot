@@ -1604,7 +1604,7 @@ theorem After.now (h : After s a m) : Inv m := by
   | ordinary rel => exact rel.now
   | @retry u x st g rel found attempt hid frames clear mode free ready saved =>
     simp only [GuardAttempt.canRetire, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at ready
-    obtain ⟨⟨⟨⟨positive, issuer⟩, callers⟩, storage⟩, strands⟩ := ready
+    obtain ⟨⟨⟨⟨⟨_, positive⟩, issuer⟩, callers⟩, storage⟩, strands⟩ := ready
     have retired : Inv (g.retire u) := by
       apply rel.now.retire g positive
       · intro act mem

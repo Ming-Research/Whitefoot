@@ -846,6 +846,26 @@ theorem changeSteps_reached (st : Strand P) (k : Nat) (ws : Carried) :
 theorem Congr.states (h : R a b) (os : List ObjId) : guardStates a os = guardStates b os := by
   simp only [guardStates, (c.like h).root?]
 
+omit c in
+private theorem privateObject_iff (m : Machine P) (g : GuardAttempt P) :
+    m.objects.any (fun e => g.privateObject e.1) = true ↔
+      ∃ i, m.obj? i ≠ none ∧ g.privateObject i = true := by
+  rw [List.any_eq_true]
+  constructor
+  · rintro ⟨⟨i, v⟩, mem, hit⟩
+    refine ⟨i, ?_, hit⟩
+    unfold Machine.obj?
+    cases hf : m.objects.find? (·.1 == i) with
+    | none => exact absurd (by simp : (i == i) = true) (List.find?_eq_none.mp hf _ mem)
+    | some => simp
+  · rintro ⟨i, present, hit⟩
+    unfold Machine.obj? at present
+    cases hf : m.objects.find? (·.1 == i) with
+    | none => simp [hf] at present
+    | some pair =>
+      have eq : pair.1 = i := by simpa using List.find?_some hf
+      exact ⟨pair, List.mem_of_find?_eq_some hf, by rw [eq]; exact hit⟩
+
 theorem Congr.settle (h : R a b) (order : List StrandId) (es : List Effect)
     (st : Strand P) (hid : st.id = s) (k : Nat) (ws : Carried)
     (hk : ok k st.steps) (hw : wk ws st.windows) (g : GuardAttempt P) (answer : Bool) :
@@ -855,7 +875,11 @@ theorem Congr.settle (h : R a b) (order : List StrandId) (es : List Effect)
   have acts : a.store.acts.any g.localAct = b.store.acts.any g.localAct := by
     rw [Bool.eq_iff_iff]
     simp only [List.any_eq_true, (c.like h).acts]
-  simp only [settleGuard, GuardAttempt.canRetire, c.states h, c.shared h, acts, c.privateUses h]
+  have objects : a.objects.any (fun e => g.privateObject e.1) =
+      b.objects.any (fun e => g.privateObject e.1) := by
+    rw [Bool.eq_iff_iff, privateObject_iff, privateObject_iff]
+    simp only [c.obj h]
+  simp only [settleGuard, GuardAttempt.canRetire, c.states h, c.shared h, acts, objects, c.privateUses h]
   split
   · have point : Plain (g.header.effects g.target) := by
       intro e mem

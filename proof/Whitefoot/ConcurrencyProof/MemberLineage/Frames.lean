@@ -561,7 +561,7 @@ theorem Retained.retry (h : Retained m v (fun _ => True))
   · intro pos x
     have base : 0 < a.base.acts := by
       simp only [GuardAttempt.canRetire, Bool.and_eq_true, decide_eq_true_eq] at ready
-      exact ready.1.1.1.1
+      exact ready.1.1.1.1.2
     rw [StepWalk.counts_retire]
     split
     · exact Nat.zero_lt_one
