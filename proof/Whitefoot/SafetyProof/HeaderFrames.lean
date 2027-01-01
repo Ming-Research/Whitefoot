@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ReadBodies.Launches
 public import Whitefoot.SafetyProof.HeaderAttempts
 public import Whitefoot.DescribeProof.MemberHomes
 public import Whitefoot.OwnProofs.NodeAcceptance
@@ -55,6 +56,58 @@ theorem noHeaderLaunch {code : SiteCode} {pt : SourcePt}
   · cases site.form <;> simp [plain, phase]
   · cases site.form <;> simp [member, phase]
 
+private theorem headerFrameParts {code : SiteCode} (m : Machine SourcePt) {f : Frame SourcePt}
+    (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧ code.hasMember w = true)
+    (phase : f.point.phase = 2) :
+    let g := m.statementFrame f
+    g.point.fn = f.point.fn ∧ g.point.pos = f.point.pos ∧
+      g.point.phase = 2 ∧ (g.point.caller = none ∨
+        ∃ w, g.point.caller = some (.member w) ∧ code.hasMember w = true) ∧
+      homeIn g.point.inside g.act = (fun _ => g.act) := by
+    intro g
+    rcases role with plain | ⟨w, member, has⟩
+    · have same : g.point = f.point := by
+        simp [g, Machine.statementFrame, SourcePt.atSite, plain]
+      rw [same]
+      exact ⟨rfl, rfl, phase, .inl plain, by rw [SourcePt.inside, plain]; rfl⟩
+    · have same : g.point = { f.point with caller := some (.member w.atSite) } := by
+        simp [g, Machine.statementFrame, SourcePt.atSite, member]
+      rw [same]
+      exact ⟨rfl, rfl, phase, .inr ⟨w.atSite, rfl, has⟩, rfl⟩
+
+private theorem headerBodyPoint {code : SiteCode} {pt : SourcePt}
+    (role : pt.caller = none ∨ ∃ w, pt.caller = some (.member w) ∧ code.hasMember w = true)
+    (phase : pt.phase = 2) :
+    code.memberEnd pt = none ∧ code.bodyPoint pt = some (pt.pos, 2) ∧
+      SPt.of pt = SPt.of { fn := pt.fn, pos := pt.pos, phase := 2 } := by
+  have last : code.memberEnd pt = none := by
+    rcases role with plain | ⟨w, member, _⟩
+    · simp [SiteCode.memberEnd, plain]
+    · simp [SiteCode.memberEnd, member, phase, memberReturnPhase]
+  refine ⟨last, ?_, ?_⟩
+  · rw [SiteCode.bodyPoint, last, noHeaderLaunch role phase, phase] <;> rfl
+  · rcases role with plain | ⟨w, member, _⟩
+    · simp [SPt.of, SourcePt.sourcePhase, SourcePt.callAct?, plain, phase]
+    · simp [SPt.of, SourcePt.sourcePhase, SourcePt.callAct?, member, phase]
+
+/-- A generated header keeps both the body lookup and the reverse source
+check when a member's private bindings are read under the starter. -/
+theorem headerFrameNode {Ty : Type} {code : SiteCode} (r : ReadBodies.ReadBodies Ty)
+    (m : Machine SourcePt) {f : Frame SourcePt}
+    (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧ code.hasMember w = true)
+    (phase : f.point.phase = 2) :
+    code.memberEndNode r (m.statementFrame f).point = none ∧
+      code.nodeOf r (m.statementFrame f).point = code.nodeOf r f.point := by
+  obtain ⟨name, pos, two, member, _⟩ := headerFrameParts m role phase
+  obtain ⟨last, atView, backView⟩ := headerBodyPoint member two
+  obtain ⟨_, atRow, backRow⟩ := headerBodyPoint role phase
+  constructor
+  · rw [SiteCode.memberEndNode, last] <;> rfl
+  · unfold SiteCode.nodeOf
+    simp only [atView, atRow, backView, backRow, name, pos]
+
+#print axioms headerFrameNode
+
 /-- The statement frame retains the outer caller's region, but all the
 references the header reads are now under the reaching activation. -/
 theorem statementHeader {code : SiteCode} {m : Machine SourcePt} {f : Frame SourcePt}
@@ -70,20 +123,7 @@ theorem statementHeader {code : SiteCode} {m : Machine SourcePt} {f : Frame Sour
         headerReads (Place.binding g.act i) (Place.binding g.act top)
           (fun _ => g.act) (usedRefs fn [f.point.pos]) done exit := by
   let g := m.statementFrame f
-  have parts : g.point.fn = f.point.fn ∧ g.point.pos = f.point.pos ∧
-      g.point.phase = 2 ∧ (g.point.caller = none ∨
-        ∃ w, g.point.caller = some (.member w) ∧ code.hasMember w = true) ∧
-      homeIn g.point.inside g.act = (fun _ => g.act) := by
-    rcases role with plain | ⟨w, member, has⟩
-    · have same : g.point = f.point := by
-        simp [g, Machine.statementFrame, SourcePt.atSite, plain]
-      rw [same]
-      exact ⟨rfl, rfl, phase, .inl plain, by rw [SourcePt.inside, plain]; rfl⟩
-    · have same : g.point = { f.point with caller := some (.member w.atSite) } := by
-        simp [g, Machine.statementFrame, SourcePt.atSite, member]
-      rw [same]
-      exact ⟨rfl, rfl, phase, .inr ⟨w.atSite, rfl, has⟩, rfl⟩
-  obtain ⟨name, pos, two, member, homes⟩ := parts
+  obtain ⟨name, pos, two, member, homes⟩ := headerFrameParts m role phase
   refine ⟨name, pos, two, ?_⟩
   have atBody : code.base.source.fn? g.point.fn = some fn := by rw [name]; exact body
   have atInfo : posInfo fn g.point.pos = some pi := by rw [pos]; exact info

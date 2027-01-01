@@ -596,6 +596,53 @@ theorem boundaryRunning {s : StrandId} {st : Strand SourcePt} {f : Frame SourceP
 #print axioms boundaryCalm
 #print axioms boundaryRunning
 
+/-- Specialize the boundary lookup to generated bodies. The same projected
+frame supplies both the node index and the row used by savedHeaderTurn. -/
+theorem boundaryHeader {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    {fs : List (Frame SourcePt)} {fn : SourceFn} {pi : PosInfo}
+    {U : SeqRun (InOrder.Program (Started SiteCode)) (InOrder.Point SourcePt) Ty}
+    (r : ReadBodies.ReadBodies Ty) (generated : R.nodeOf.node = R.code.code.nodeOf r)
+    (ends : R.nodeOf.memberEnd = R.code.code.memberEndNode r)
+    (mapEq : U.nodeOf = InOrder.nodes R.nodeOf) (codeEq : U.code.code = R.code)
+    (run : RunningFrame R.code R.env m s st f)
+    (frames : st.frames = f :: fs) (atQ : U.At q)
+    (moves : U.moving = moving R) (idles : U.idle = idle R)
+    (stacks : b.strands = m.strands.map (strand InOrder.Point.own (boundaryStack R.nodeOf m) steps))
+    (ended : b.ended = m.ended) (carry : k.Carries b q)
+    (role : f.point.caller = none ∨
+      ∃ w, f.point.caller = some (.member w) ∧ R.code.code.hasMember w = true)
+    (body : R.code.code.base.source.fn? f.point.fn = some fn) (phase : f.point.phase = 2)
+    (loop : R.code.code.isLoop f.point.fn f.point.pos = true) (info : posInfo fn f.point.pos = some pi)
+    (pair : ∀ w, f.point.caller = some (.member w) →
+      f.act ≠ w.base ∧ f.dests = [] ∧ f.children = [] ∧
+      ∃ g rest, stack R.nodeOf (fs.map (boundaryFrame m)) = g :: rest ∧ g.act = w.base) :
+    ∃ z g next leave, U.Running q s z g ∧ U.nodeOf g.point = R.nodeOf f.point ∧
+      g.act = (m.statementFrame f).act ∧ g.origin = f.origin ∧
+      Code.rowAt U.code g.point g.act = InOrder.row (InOrder.control (m.statementFrame f).point none)
+        (headerReads (Place.binding g.act (loopBinder pi.stmt f.point.pos))
+          (Place.binding g.act (hiddenName "upper" f.point.pos)) (fun _ => g.act)
+          (usedRefs fn [f.point.pos]) next leave) := by
+  obtain ⟨active, node⟩ := headerFrameNode r m role phase
+  rw [← ends] at active
+  have simple : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) := by
+    rcases role with plain | ⟨w, mem, _⟩
+    · exact .inl plain
+    · exact .inr ⟨w, mem⟩
+  obtain ⟨z, g, running, point, act, origin⟩ :=
+    boundaryRunning run frames atQ moves idles stacks ended carry simple active pair
+  obtain ⟨_, _, _, next, leave, row⟩ := statementHeader (m := m) role body phase loop info
+  refine ⟨z, g, next, leave, running, ?_, act, origin, ?_⟩
+  · rw [point, mapEq]
+    change R.nodeOf.node (m.statementFrame f).point = R.nodeOf.node f.point
+    rw [generated]
+    exact node
+  · rw [point, act]
+    change InOrder.row (InOrder.control (m.statementFrame f).point none)
+      (U.code.code.code.rowAt (m.statementFrame f).point (m.statementFrame f).act) = _
+    rw [codeEq, row]
+
+#print axioms boundaryHeader
+
 end Boundary
 
 section Projection
