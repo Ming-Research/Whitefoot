@@ -56,11 +56,11 @@ theorem held_after (laws : StateLaws σ) {acts : List (Act σ)} {S : State σ} {
   rw [none_] at mem
   cases mem
 
-/-- A value new to a state is held by no version of the state after an act that adds no
-version. -/
+/-- A value new to a state is held by no version of the state after an act that adds only
+versions of observed non-reference values. -/
 theorem formed_temporary {S T : State σ} {name : String} {ts : List RefTarget} {ty : σ.Ty} (w : WF S) (wT : WF T)
     (new : S.has name = false) (node : (⟨name, .val (.ref ts), ty⟩ : SNode σ) ∈ T.nodes)
-    (versions : ∀ n ∈ T.nodes, ∀ v, n.kind = .ver v → n ∈ S.nodes) : T.temporaryReference name = true := by
+    (versions : ∀ n ∈ T.nodes, ∀ v, n.kind = .ver v → n ∈ S.nodes ∨ ∃ y, v = .value y ∧ ObservedValue T y) : T.temporaryReference name = true := by
   have found : T.node? name = some ⟨name, .val (.ref ts), ty⟩ := node?_of_mem (wf_parts wT.wellFormed).1 node
   unfold State.temporaryReference
   rw [found, Bool.and_eq_true]
@@ -69,9 +69,13 @@ theorem formed_temporary {S T : State σ} {name : String} {ts : List RefTarget} 
   cases kind with
   | val _ => rfl
   | ver k =>
+    rcases versions _ mem k rfl with old | ⟨y, rfl, seen⟩
+    case inr =>
+      apply observed_not_temporary wT.wellFormed seen (x := name)
+      rw [found]
     have away : ∀ y ∈ SNode.reads (⟨nm, .ver k, t⟩ : SNode σ), y ≠ name := by
       intro y reads eq
-      have there := w.reads (versions _ mem k rfl) y reads
+      have there := w.reads old y reads
       rw [eq, new] at there
       cases there
     cases k with

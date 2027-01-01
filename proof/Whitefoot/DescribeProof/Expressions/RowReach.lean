@@ -459,11 +459,11 @@ theorem run_parts {sub? : Option Subscript} {base lo hi : Held} {V : Held → (�
     · exact (no_stop (why := "a run past the elements of the run it is taken of") walk fun k => by
         simp only [withRun, order, past, ↓reduceIte]).elim
     · have form : (fun k => withRun (Q := Q) sub? (.range b ps ks) (.owned (.int 64 false l)) (.owned (.int 64 false u))
-          fun run => V run k) = V (.range b ((ps.drop l.toNat).take (u.toNat - l.toNat)) ks) := by
+          fun run => V run k) = V (.range (b.advance l.toNat) ((ps.drop l.toNat).take (u.toNat - l.toNat)) ks) := by
         funext k
         simp only [withRun, order, past, ↓reduceIte]
       rw [form] at walk
-      exact ⟨s, _, es, ⟨b, _, ks, rfl, .inr ⟨b, ps, ks, rfl, fun e mem =>
+      exact ⟨s, _, es, ⟨b.advance l.toNat, _, ks, rfl, .inr ⟨b, ps, ks, rfl, fun e mem =>
         List.mem_of_mem_drop (List.mem_of_mem_take mem)⟩⟩, walk⟩
   | ref g ks =>
     cases sub? with
@@ -472,14 +472,14 @@ theorem run_parts {sub? : Option Subscript} {base lo hi : Held} {V : Held → (�
         simp only [withRun, order, ↓reduceIte]).elim
     | some sub =>
       have made : ∀ h c, RunOf (.ref g ks)
-          (.range (Place.run g) (slotPlaces sub g h c (offsets l.toNat u.toNat)) ks) := fun h c =>
+          (.range (g.run.advance l.toNat) (slotPlaces sub g h c (offsets l.toNat u.toNat)) ks) := fun h c =>
         ⟨_, _, ks, rfl, .inl ⟨g, ks, rfl, fun e mem => by
           obtain ⟨n, _, rfl⟩ := List.mem_map.1 mem
           exact ⟨_, rfl⟩⟩⟩
       cases reads : sub.reads with
       | false =>
         have form : (fun k => withRun (Q := Q) (some sub) (.ref g ks) (.owned (.int 64 false l)) (.owned (.int 64 false u))
-            fun run => V run k) = V (.range (Place.run g) (slotPlaces sub g 0 0 (offsets l.toNat u.toNat)) ks) := by
+            fun run => V run k) = V (.range (g.run.advance l.toNat) (slotPlaces sub g 0 0 (offsets l.toNat u.toNat)) ks) := by
           funext k
           simp only [withRun, order, reads, Bool.false_eq_true, ↓reduceIte]
         rw [form] at walk
@@ -488,7 +488,7 @@ theorem run_parts {sub? : Option Subscript} {base lo hi : Held} {V : Held → (�
         let last : Int → Held → (β → Row Q) → Row Q := fun h w k =>
           match w with
           | .owned (.int 64 false c) =>
-            V (.range (Place.run g) (slotPlaces sub g h.toNat c.toNat (offsets l.toNat u.toNat)) ks) k
+            V (.range (g.run.advance l.toNat) (slotPlaces sub g h.toNat c.toNat (offsets l.toNat u.toNat)) ks) k
           | _ => .outside "a capacity that is no u64"
         let first : Held → (β → Row Q) → Row Q := fun w k =>
           match w with

@@ -527,7 +527,7 @@ theorem unreferred_acts (laws : StateLaws σ)
 
 /-- So does a step that keeps the types of the roots and stores no new target. -/
 theorem Unreferred.same {st T : State σ} (h : Unreferred st) (types : ∀ r, T.rootTyOf r = st.rootTyOf r)
-    (stores : ∀ A : String → Prop, Stores A st T) : Unreferred T :=
+    (stores : ∀ A : String → Prop, Stores (TargetClear A) st T) : Unreferred T :=
   fun z ty u named found refers => (stores _).clear (h z ty u named ((types z).symm.trans found) refers)
 
 theorem Unreferred.measured (laws : StateLaws σ) {st T : State σ} (h : Unreferred st) (w : WF st) (m : Measured st T) :

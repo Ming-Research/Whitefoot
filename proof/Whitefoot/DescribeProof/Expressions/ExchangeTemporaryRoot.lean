@@ -34,7 +34,7 @@ theorem exchange_temporary_root (laws : StateLaws σ) (wf : S.WellFormed = true)
     (ordinary : S.formal? tg.root = none) (length_ : tg.entriesLength = false)
     (slots : ∀ run es ks, g = .range run es ks → ExchangeSlots run.toPlace es) :
     ∀ x ∈ g.typedPlaces ty, (ownedAt b.store x.1).isSome = true ∧
-      ∃ u ∈ rootSpots σ T w b tg.root, LedFrom σ b.store u.1 u.2 x.1 x.2 := by
+      ∃ u ∈ rootSpots σ T w b tg, LedFrom σ b.store u.1 u.2 x.1 x.2 := by
   obtain ⟨t,only,target,_,paths⟩ := resolves empty g tr ty content typed refer
   cases (List.cons.inj (one.symm.trans only)).1
   obtain ⟨start,k,loc,ver,roots⟩ := HeldReferences.target_root cv target
@@ -44,7 +44,7 @@ theorem exchange_temporary_root (laws : StateLaws σ) (wf : S.WellFormed = true)
   have own : T.formal? tg.root = none := by
     unfold State.formal? at ordinary ⊢
     rw [write.rooted.names,write.rooted.known,ordinary]
-  have spot : (start,rt) ∈ rootSpots σ T w b tg.root := by
+  have spot : (start,rt) ∈ rootSpots σ T w b tg := by
     apply List.mem_append_left
     simp [own,places,loc,now,type]
   intro x mem

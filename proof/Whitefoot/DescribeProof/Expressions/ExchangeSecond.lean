@@ -174,7 +174,7 @@ structure ExchangeSources (w : Witness R) (c : ExchangePrefix u) (A : Place → 
     c.T.formal? t.root ≠ none → ∀ g tr ty,
     contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g →
     c.T.tyOf (c.T.canon c.ref) = some tr → (R.setting src).referent tr = some ty →
-    ∀ slot ∈ g.typedPlaces ty, ∃ r held x, HeldStart c.T c.v u.endWalk t.root r held x ∧
+    ∀ slot ∈ g.typedPlaces ty, ∃ r held x, HeldStart c.T c.v u.endWalk t r held x ∧
     LedFrom (R.setting src) u.endWalk.store x.1 x.2 slot.1 slot.2 ∧
     ∀ key ∈ held.selectors, u.p.covers key = true →
     ∀ fn j body, w.nodeOf u.f.point = some (fn,j) → (R.bodies src)[fn]? = some body → EntryKey m.store body u.f.act key

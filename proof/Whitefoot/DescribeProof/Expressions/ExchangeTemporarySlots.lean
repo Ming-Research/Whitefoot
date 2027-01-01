@@ -101,9 +101,9 @@ private theorem slice_slots (laws : StateLaws σ) {S : State σ} (w : WF S) {nam
   obtain ⟨_, own⟩ := output_own (RootTypes.perform_wf laws w one).wellFormed output
     (ts := (S.targetsOf S.nodes.length ref).filterMap (S.sliceTarget (S.canon ref) mode (S.canon lo) (S.canon hi)))
     (ty := ty) (formed_reference_node new) content
-  rcases exchange_slice laws taken own with ⟨original, found, sub⟩ | direct
+  rcases exchange_slice laws taken own with ⟨base, _, original, found, rfl, sub⟩ | direct
   · rw [evalAll_supply v S batch fresh] at found
-    exact (parent v holds covers run original ks found).subset sub
+    exact (parent v holds covers base original ks found).subset sub
   · exact .formed direct
 
 /-- So are those of a run formed below a root. -/
@@ -134,9 +134,9 @@ private theorem range_slots (laws : StateLaws σ) {S : State σ} (w : WF S) {nam
     cases own.symm.trans own'
     exact ⟨σ.toRelSetting.slotsPath base, each⟩
   | some ref =>
-    obtain ⟨original, keys, found, sub⟩ := exchange_interval laws taken own
+    obtain ⟨base, _, original, keys, found, rfl, sub⟩ := exchange_interval laws taken own
     rw [evalAll_supply v S batch fresh] at found
-    exact (above ref rfl v holds covers run original keys found).subset sub
+    exact (above ref rfl v holds covers base original keys found).subset sub
 
 /-- A part of what a reference is to holds no run, so a slice of it is of a place. -/
 private theorem part_holds_no_run (laws : StateLaws σ) {S : State σ} (w : WF S) {name ref : String} {path : SPath}

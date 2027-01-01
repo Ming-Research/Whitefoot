@@ -249,7 +249,7 @@ structure ExchangeCuts (l : PlaceAt) (S : State σ) (a : ArrivalAt σ) (prior : 
     σ.referent tr = some ty → ∀ t,
     (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll σ w T)) = [t] →
     targetAt σ T w b.store t g ty = true → ∀ x ∈ g.typedPlaces ty, (ownedAt b.store x.1).isSome = true ∧
-      ∃ u ∈ rootSpots σ T w b t.root, LedFrom σ b.store u.1 u.2 x.1 x.2
+      ∃ u ∈ rootSpots σ T w b t, LedFrom σ b.store u.1 u.2 x.1 x.2
 
 /-- The first selection survives even a whole-binding take in the
 second operand. A root used by the read may coexist with the reference

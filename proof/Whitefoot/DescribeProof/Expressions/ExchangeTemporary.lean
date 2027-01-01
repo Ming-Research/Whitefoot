@@ -20,6 +20,21 @@ open FormsProof StateProof StateProof.Extend StateProof.Growing
 
 variable {σ : StateSetting} {S : State σ} {x : String}
 
+/-- A snapshot records a non-reference node, so it cannot bind a temporary. -/
+theorem observed_not_temporary {y : String} (wf : S.WellFormed = true) (seen : ObservedValue S y)
+    (isRef : (match S.node? x with
+      | some ⟨_, .val (.ref _), _⟩ => true
+      | _ => false) = true) : (y != x) = true := by
+  apply bne_iff_ne.2
+  intro eq
+  obtain ⟨n, mem, named, plain⟩ := seen
+  rw [← eq, ← named, node?_of_mem (wf_parts wf).1 mem] at isRef
+  obtain ⟨nm, kind, ty⟩ := n
+  cases kind with
+  | ver => cases isRef
+  | val k =>
+    cases k <;> first | cases isRef; done | exact plain _ rfl
+
 private theorem temporary_step (laws : StateLaws σ) (wf : S.WellFormed = true)
     {op : Act σ} (formed : op.formedIn S = true) (arg : Formed.argumentAct op = true)
     (has_ : S.has x = true) (temp : S.temporaryReference x = true) :
@@ -46,9 +61,13 @@ private theorem temporary_step (laws : StateLaws σ) (wf : S.WellFormed = true)
     cases kind : n.kind with
     | val _ => rfl
     | ver k =>
-      have ok := List.all_eq_true.1 temp.2 n (keeps.versions n mem k kind)
-      rw [kind] at ok
-      exact ok
+      rcases keeps.versions n mem k kind with old | ⟨y, rfl, seen⟩
+      · have ok := List.all_eq_true.1 temp.2 n old
+        rw [kind] at ok
+        exact ok
+      · apply observed_not_temporary (wellFormed_iff.2 well) seen (x := x)
+        rw [node]
+        exact temp.1
 
 theorem exchange_unbound (laws : StateLaws σ) {bs : List (Act σ)}
     (wf : S.WellFormed = true) (formed : S.actsFormed bs = true)

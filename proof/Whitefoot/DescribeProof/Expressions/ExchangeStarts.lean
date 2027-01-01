@@ -28,19 +28,20 @@ variable {σ : StateSetting} {S T : State σ} {v w : SValuation} {a b : ArrivalA
 
 /-- The binding `r` is valid and refers to the place `x` by `h`, through a target in
 `root`, so a path into `root` may start at `x`. -/
-def HeldStart (S : State σ) (v : SValuation) (a : ArrivalAt σ) (root r : String) (h : Held)
+def HeldStart (S : State σ) (v : SValuation) (a : ArrivalAt σ) (root : RefTarget) (r : String) (h : Held)
     (x : Place × σ.Ty) : Prop :=
   ∃ ver pos el t, (r, ver) ∈ S.roots ∧ a.place r = some pos ∧ σ.refValid a.history pos.root = true ∧
     contentIn (evalAll σ v S) ver = some h ∧ (S.tyOf ver).bind σ.referent = some el ∧ S.placesKnown ver = true ∧
-    (S.targetsOf S.nodes.length ver).filter (RefTarget.selected v (evalAll σ v S)) = [t] ∧ t.root = root ∧
+    (S.targetsOf S.nodes.length ver).filter (RefTarget.selected v (evalAll σ v S)) = [t] ∧ t.root = root.root ∧
+    (!t.entriesLength && (t.writable || !root.writable)) = true ∧
     x ∈ h.typedPlaces el
 
 /-- Every start below a parameter's referent is one that a valid binding gives. -/
-theorem HeldStart.of_spot {root : String} (formal : S.formal? root ≠ none) {x : Place × σ.Ty}
+theorem HeldStart.of_spot {root : RefTarget} (formal : S.formal? root.root ≠ none) {x : Place × σ.Ty}
     (spot : x ∈ rootSpots σ S v a root) : ∃ r h, HeldStart S v a root r h x := by
   unfold rootSpots at spot
   rcases List.mem_append.1 spot with own | binding
-  · cases is : S.formal? root with
+  · cases is : S.formal? root.root with
     | none => exact (formal is).elim
     | some d => simp [is] at own
   · obtain ⟨⟨r, ver⟩, mem, atRoot⟩ := List.mem_flatMap.1 binding
@@ -49,32 +50,32 @@ theorem HeldStart.of_spot {root : String} (formal : S.formal? root ≠ none) {x 
     · next h el t content typed one =>
       split at atRoot
       · next ok =>
-        rw [Bool.and_eq_true, Bool.and_eq_true] at ok
-        obtain ⟨pos, loc, live⟩ := (Option.any_eq_true _ _).1 ok.1.1
-        exact ⟨r, h, ver, pos, el, t, mem, loc, live, content, typed, ok.1.2, one, eq_of_beq ok.2, atRoot⟩
+        rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at ok
+        obtain ⟨pos, loc, live⟩ := (Option.any_eq_true _ _).1 ok.1.1.1
+        exact ⟨r, h, ver, pos, el, t, mem, loc, live, content, typed, ok.1.1.2, one, eq_of_beq ok.1.2, ok.2, atRoot⟩
       · cases atRoot
     · cases atRoot
 
-theorem HeldStart.spot {root r : String} {h : Held} {x : Place × σ.Ty} (start : HeldStart S v a root r h x) :
+theorem HeldStart.spot {root : RefTarget} {r : String} {h : Held} {x : Place × σ.Ty} (start : HeldStart S v a root r h x) :
     x ∈ rootSpots σ S v a root := by
-  obtain ⟨ver, pos, el, t, mem, loc, live, content, typed, known, one, same, here⟩ := start
+  obtain ⟨ver, pos, el, t, mem, loc, live, content, typed, known, one, same, usable, here⟩ := start
   unfold rootSpots
   refine List.mem_append_right _ (List.mem_flatMap.2 ⟨(r, ver), mem, ?_⟩)
   dsimp only
   rw [content, typed, one]
   dsimp only
   rw [ite_eq_left (by
-    rw [Bool.and_eq_true, Bool.and_eq_true]
-    exact ⟨⟨(Option.any_eq_true _ _).2 ⟨pos, loc, live⟩, known⟩, beq_iff_eq.2 same⟩)]
+    rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true]
+    exact ⟨⟨⟨(Option.any_eq_true _ _).2 ⟨pos, loc, live⟩, known⟩, beq_iff_eq.2 same⟩, usable⟩)]
   exact here
 
 /-- The binding that gives a start holds the reference in the store, and is no parameter's
 referent. -/
 theorem HeldStart.stored (cv : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} (al : AliveNumbers S v a A)
-    {root r : String} {h : Held} {x : Place × σ.Ty} (start : HeldStart S v a root r h x) :
+    {root : RefTarget} {r : String} {h : Held} {x : Place × σ.Ty} (start : HeldStart S v a root r h x) :
     S.formal? r = none ∧ h.targets.isNone = false ∧
       ∃ pos, a.place r = some pos ∧ a.store.get? pos = some h := by
-  obtain ⟨ver, pos, el, _, mem, loc, _, content, typed, known, _, _, here⟩ := start
+  obtain ⟨ver, pos, el, _, mem, loc, _, content, typed, known, _, _, _, here⟩ := start
   obtain ⟨tr, typed, refers⟩ := Option.bind_eq_some_iff.1 typed
   have own : S.formal? r = none := by
     cases formal : S.formal? r with
@@ -96,7 +97,7 @@ theorem StoredSlots.emptied {s t : Store} (slots : StoredSlots s) (less : Emptie
 
 /-- The first write of an exchange leaves a start of a path to the element `slot`, where it
 is at no key set the binding depends on. -/
-theorem exchange_start_kept {l : PlaceAt} {right fresh root old into : String} {op : Act σ}
+theorem exchange_start_kept {l : PlaceAt} {right fresh root old : String} {into : RefTarget} {op : Act σ}
     {prior out : SValuation → Prop} {A : Place → σ.Ty → Prop} {x y : Owned} {p base : Place} {steps : Path}
     {bt : σ.Ty}
     (wf : S.WellFormed = true) (once : RootsMade.OneEach S) (al : AliveNumbers S v a A)
@@ -112,7 +113,7 @@ theorem exchange_start_kept {l : PlaceAt} {right fresh root old into : String} {
     (safe : p.covers slot.1 = true → p = slot.1) (keys : ∀ key ∈ h.selectors, p.covers key = false) :
     start ∈ rootSpots σ (S.perform op) w b into := by
   obtain ⟨own, refers, pos', loc', stored⟩ := at_.stored cv al
-  obtain ⟨ver, pos, el, t, mem, loc, live, content, typed, known, one, same, here⟩ := at_
+  obtain ⟨ver, pos, el, t, mem, loc, live, content, typed, known, one, same, usable, here⟩ := at_
   cases Option.some.inj (loc.symm.trans loc')
   have below : ∃ e, ((∃ ks, h = .ref e ks) ∨ ∃ b es ks, h = .range b es ks ∧ e ∈ es) ∧
       e.covers slot.1 = true := by
@@ -137,7 +138,7 @@ theorem exchange_start_kept {l : PlaceAt} {right fresh root old into : String} {
   exact HeldStart.spot (r := r) (h := h) ⟨ver, pos', el, t, mem_of_lookup _ (stays.trans (once.listed_ver mem)), now,
     valid.2 keys, (carry.content has_).trans content, by rw [carry.type has_]; exact typed,
     (known_in wf write.wf.wellFormed write.rooted.adds.nodes has_).trans known,
-    (filter_carried carry (.inl has_) canon).trans one, same, here⟩
+    (filter_carried carry (.inl has_) canon).trans one, same, usable, here⟩
 
 end Starts
 

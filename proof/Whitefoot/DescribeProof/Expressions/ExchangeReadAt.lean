@@ -63,7 +63,7 @@ private theorem exchange_formal_read (covered : RunsCovered) (formed : AcceptedC
   · by_cases empty : path = []
     · subst path
       exact FormsProof.referent_led pr.laws well cv formal captured place
-    have folds := LedAlike.folds_at_edge covered formed pr origin (acts_keepConstants taken given).1
+    have folds := LedAlike.folds_at_edge covered pr origin (acts_keepConstants taken given).1
     have entry := LedAlike.entries_at_edge (FormalsApart.runsKnown covered formed pr.static)
       pr.accepts hf same origin
     have paths := LedAlike.PathInputs.of_transfer pr.accepts pr.reads pr.laws hf same transfer taken given cv

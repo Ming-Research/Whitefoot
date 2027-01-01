@@ -71,7 +71,7 @@ theorem exchange_retain_spot (laws : StateLaws σ) (wf : S.WellFormed = true)
 /-- Only a binding contributing a path to the selected root needs to
 retain its version and validity. Ordinary roots can change version. -/
 theorem exchange_spot_after (after : AfterTaken act S T a.store b.store v w)
-    (placed : b.place = a.place) {root : String} {u : Place × σ.Ty}
+    (placed : b.place = a.place) {root : RefTarget} {u : Place × σ.Ty}
     (spot : u ∈ rootSpots σ S v a root)
     (retain : ∀ r ver p, (r, ver) ∈ S.roots → a.place r = some p → σ.refValid a.history p.root = true →
       ∀ g ty, contentIn (evalAll σ v S) ver = some g → (S.tyOf ver).bind σ.referent = some ty →
@@ -82,12 +82,12 @@ theorem exchange_spot_after (after : AfterTaken act S T a.store b.store v w)
   unfold rootSpots at spot ⊢
   rcases List.mem_append.1 spot with own | binding
   · apply List.mem_append_left
-    cases typed : (S.rootVer root).bind S.tyOf with
+    cases typed : (S.rootVer root.root).bind S.tyOf with
     | none => simp [typed] at own
     | some ty =>
       obtain ⟨ver, hv, ht⟩ := Option.bind_eq_some_iff.1 typed
-      obtain ⟨ver', hv', ht'⟩ := after.typed root ver ty hv ht
-      have now : (T.rootVer root).bind T.tyOf = some ty := Option.bind_eq_some_iff.2 ⟨ver', hv', ht'⟩
+      obtain ⟨ver', hv', ht'⟩ := after.typed root.root ver ty hv ht
+      have now : (T.rootVer root.root).bind T.tyOf = some ty := Option.bind_eq_some_iff.2 ⟨ver', hv', ht'⟩
       rw [HeaderArrived.formal_known carry.before carry.after carry.known, placed, now, ← typed]
       exact own
   · obtain ⟨⟨r, ver⟩, mem, atRoot⟩ := List.mem_flatMap.1 binding
@@ -96,9 +96,9 @@ theorem exchange_spot_after (after : AfterTaken act S T a.store b.store v w)
     · next g ty t content typed one =>
       split at atRoot
       · next ok =>
-        rw [Bool.and_eq_true, Bool.and_eq_true] at ok
-        obtain ⟨p, hp, live⟩ := (Option.any_eq_true _ _).1 ok.1.1
-        obtain ⟨kept, valid⟩ := retain r ver p mem hp live g ty content typed ok.1.2 atRoot
+        rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at ok
+        obtain ⟨p, hp, live⟩ := (Option.any_eq_true _ _).1 ok.1.1.1
+        obtain ⟨kept, valid⟩ := retain r ver p mem hp live g ty content typed ok.1.1.2 atRoot
         have has_ := has_of_isVer (wf_rootVer carry.before (r, ver) mem)
         have canon : S.has (S.canon ver) = true := by rw [canon_of_has carry.before has_]; exact has_
         refine List.mem_append_right _ (List.mem_flatMap.2 ⟨(r, ver), kept, ?_⟩)
@@ -107,9 +107,9 @@ theorem exchange_spot_after (after : AfterTaken act S T a.store b.store v w)
           content, typed, one]
         dsimp only
         rw [ite_eq_left (by
-          rw [Bool.and_eq_true, Bool.and_eq_true, placed,
+          rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, placed,
             known_in carry.before carry.after carry.adds.nodes has_]
-          exact ⟨⟨(Option.any_eq_true _ _).2 ⟨p, hp, valid⟩, ok.1.2⟩, ok.2⟩)]
+          exact ⟨⟨⟨(Option.any_eq_true _ _).2 ⟨p, hp, valid⟩, ok.1.1.2⟩, ok.1.2⟩, ok.2⟩)]
         exact atRoot
       · cases atRoot
     · cases atRoot
@@ -146,7 +146,7 @@ theorem exchange_temporary_paths (after : AfterTaken act S T a.store b.store v w
       S.placesKnown ver = true → ∀ u ∈ h.typedPlaces el, u.1.root = q.root →
       (r, ver) ∈ T.roots ∧ σ.refValid b.history p.root = true) :
     ∀ x ∈ g.typedPlaces ty, (ownedAt b.store x.1).isSome = true ∧
-      ∃ u ∈ rootSpots σ T w b t.root, LedFrom σ b.store u.1 u.2 x.1 x.2 := by
+      ∃ u ∈ rootSpots σ T w b t, LedFrom σ b.store u.1 u.2 x.1 x.2 := by
   obtain ⟨tg, only, target, _, paths⟩ := temp empty g tr ty content typed refers
   rw [filter_carried after.carried (known_of_content content) (has_of_tyOf typed), only] at one
   cases one

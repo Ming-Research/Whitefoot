@@ -131,14 +131,15 @@ theorem exchange_interval (laws : StateLaws σ) {a c : ArrivalAt σ}
     {name len root lo hi parent : String} {path : SPath} {mode : RangeMode} {extent : Term}
     (taken : ActTaken σ S v a c (.formRange name len root path ty (.interval mode lo hi (some parent)) extent))
     {b : RunBase} {es ks : List Place} (own : v.own name = some (.range b es ks)) :
-    ∃ original keys, contentIn (evalAll σ v S) (S.canon parent) = some (.range b original keys) ∧
+    ∃ base offset original keys, contentIn (evalAll σ v S) (S.canon parent) = some (.range base original keys) ∧
+      b = base.advance offset ∧
       ∀ x ∈ es, x ∈ original := by
   obtain ⟨_, _, _, _, _, _, _, cells, _, _, _, _, _, selection, value, _⟩ := rangeAt_parts taken.2.2.1
   obtain ⟨b', slots, keys, rfl, run⟩ := selectionAt_run laws cells (fun h => by cases h) selection
   rw [own] at value
   cases value
-  obtain ⟨original, ks', _, _, found, _, _, _, _, _, sub⟩ := run
-  refine ⟨original, ks', found, ?_⟩
+  obtain ⟨base, original, ks', _, _, found, shift, _, _, _, _, _, sub⟩ := run
+  refine ⟨base, _, original, ks', found, shift, ?_⟩
   rw [sub]
   exact fun _ mem => List.mem_of_mem_drop (List.mem_of_mem_take mem)
 
@@ -148,7 +149,8 @@ theorem exchange_slice (laws : StateLaws σ) {a c : ArrivalAt σ}
     {name len ref lo hi : String} {mode : RangeMode} {extent : Term}
     (taken : ActTaken σ S v a c (.slice name len ref mode lo hi ty extent))
     {b : RunBase} {es ks : List Place} (own : v.own name = some (.range b es ks)) :
-    (∃ original, contentIn (evalAll σ v S) (S.canon ref) = some (.range b original ks) ∧
+    (∃ base offset original, contentIn (evalAll σ v S) (S.canon ref) = some (.range base original ks) ∧
+      b = base.advance offset ∧
       ∀ x ∈ es, x ∈ original) ∨
     TakesSlots σ ((S.tyOf (S.canon ref)).bind σ.referent) (some ty) (some (.range b es ks)) := by
   obtain ⟨_, _, slice, direct⟩ := taken
@@ -162,9 +164,9 @@ theorem exchange_slice (laws : StateLaws σ) {a c : ArrivalAt σ}
     cases eq
     obtain ⟨_, _, _, _, _, eq, _, _, _, _, source⟩ := runPartOf_parts laws cells part
     cases eq
-    rcases source with ⟨original, found, _, sub⟩ | ⟨found, _⟩
+    rcases source with ⟨parent, original, found, shift, _, sub⟩ | ⟨found, _⟩
     · left
-      refine ⟨original, found, ?_⟩
+      refine ⟨parent, _, original, found, shift, ?_⟩
       rw [sub]
       exact fun _ mem => List.mem_of_mem_drop (List.mem_of_mem_take mem)
     · right

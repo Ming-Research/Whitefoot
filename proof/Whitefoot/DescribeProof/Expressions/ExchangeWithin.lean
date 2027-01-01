@@ -210,7 +210,7 @@ theorem ExchangePrefix.sources (c : ExchangePrefix u) (covered : RunsCovered) (f
   cases (List.cons.inj (one.symm.trans only)).1
   obtain ⟨_, x, spot, way⟩ := led slot mem
   obtain ⟨r, held, from_⟩ := HeldStart.of_spot formal spot
-  exact ⟨r, held, x, from_, way, fun key inside hit => starts t.root r held x from_ key inside hit⟩
+  exact ⟨r, held, x, from_, way, fun key inside hit => starts t r held x from_ key inside hit⟩
 
 #print axioms ExchangePrefix.within_points
 #print axioms ExchangePrefix.sources
