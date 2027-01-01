@@ -341,8 +341,8 @@ theorem headerPart_settled (settled settled' : List (SPt × HeaderInfo)) {q : SP
   dsimp only at h ⊢
   split at h
   · rename_i e0 vs0 entering header0 rest found
-    rw [found]
-    dsimp only
+    try rw [found]
+    try dsimp only
     cases o : Kernel.headerOf prm sp src f q e0.dst (liveEdges prm sp src f) with
     | none => rw [o] at h; cases h
     | some opened =>

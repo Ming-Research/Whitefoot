@@ -30,8 +30,8 @@ namespace Kernel.DescribeProof.KnownReferents
 
 open StateProof StateProof.Growing StateProof.ValueActs
 open StateProof.Extend hiding Plain
-open RootTypes (Measured Want Clean Typed Machine Gives rootTyOf_some rootTyOf_perform rootTyOf_measures rootTyOf_call
-  rootTyOf_invariant constant_grows perform_wf applyAll_wf PartList entryLists part_coded part_placed map_read
+open RootTypes (Measured Want Clean Typed Gives rootTyOf_some rootTyOf_perform rootTyOf_measures rootTyOf_call
+  rootTyOf_invariant constant_grows perform_wf applyAll_wf PartList entryLists part_coded part_placed
   walk_ok entry_formed base_all lookup_mem)
 open _root_.Kernel.DescribeProof.Formed
 
@@ -407,8 +407,8 @@ the machine names it. -/
 theorem reference_root_machine {bound : List (String × Owned)} (reads : StateReading src prm sp bound)
     (hf : f ∈ src.fns) {r : String} {ty u : σ.Ty} (plain : PlainRoot prm sp src f r) (want : Clean prm sp src f r ty)
     (refers : σ.referent ty = some u) (single : ∀ t u : σ.Ty, σ.referent t = some u → σ.referent u = none) :
-    Machine r := by
-  obtain ⟨rootTy, pageTy, map⟩ := map_read reads hf
+    RootTypes.Machine r := by
+  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
   have referent : ∀ b ∈ bindingRoots f, r ≠ referentName b := by
     intro b hb eq
     obtain ⟨t, _, holds⟩ := want.referent b hb eq
@@ -427,12 +427,13 @@ theorem reference_root_machine {bound : List (String × Owned)} (reads : StateRe
 /-- No reference of the state is to a root that holds one there, but for the roots
 the machine names. -/
 def Unreferred (st : State σ) : Prop :=
-  ∀ z ty u, ¬Machine z → st.rootTyOf z = some ty → σ.referent ty = some u → Clear (· ≠ z) st
+  ∀ z ty u, ¬RootTypes.Machine z → st.rootTyOf z = some ty → σ.referent ty = some u → Clear (· ≠ z) st
 
 /-- A reference's target is of no root that holds a reference. -/
 theorem Unreferred.target {st : State σ} (h : Unreferred st) {n : Nat} {x : String} {t : RefTarget}
-    (mem : t ∈ st.targetsOf n x) {ty u : σ.Ty} (typed : st.rootTyOf t.root = some ty) (refers : σ.referent ty = some u) :
-    Machine t.root :=
+    (mem : t ∈ st.targetsOf n x) {ty u : σ.Ty} (typed : st.rootTyOf t.root = some ty)
+    (refers : σ.referent ty = some u) :
+    RootTypes.Machine t.root :=
   Classical.byContradiction fun named => targetsOf_clear (h t.root ty u named typed refers) t mem rfl
 
 /-- Where the source fixes the type of each root, as at a function's entry and at a
@@ -445,8 +446,8 @@ theorem unreferred_clean {bound : List (String × Owned)} (reads : StateReading 
   exact reference_root_machine reads hf (eq ▸ (c n hn t ht).1) (typed z ty found) refers laws.referent_not_reference
 
 /-- A root a state can place is one no reference of it is to. -/
-theorem clear_fresh {A : String → Prop} {st : State σ} (c : Clear A st) {z : String} (fresh : st.placementFresh z = true) :
-    Clear (· ≠ z) st := by
+theorem clear_fresh {A : String → Prop} {st : State σ} (c : Clear A st) {z : String}
+    (fresh : st.placementFresh z = true) : Clear (· ≠ z) st := by
   intro n hn t ht
   refine ⟨fun eq => (placementFresh_parts fresh).2.2 n hn ?_, (c n hn t ht).2⟩
   obtain ⟨name, kind, ty⟩ := n
@@ -477,7 +478,9 @@ theorem unreferred_act (laws : StateLaws σ) (constants : ∀ x ty n, σ.constan
   intro z ty u named found refers
   rcases rootTyOf_perform laws w formed found with before | gives
   · have C := h z ty u named before refers
-    refine (stores_act C a ((formed_root laws formed).mono fun r ⟨t, at_, plain⟩ eq => ?_)).clear C
+    refine (stores_act C a ((formed_root laws formed).mono fun r made => ?_)).clear C
+    intro eq
+    obtain ⟨t, at_, plain⟩ := made
     rw [eq, before] at at_
     cases at_
     rw [refers] at plain
@@ -544,8 +547,9 @@ theorem clean_typed (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : St
     (h : stateAt (R.symbolic prog) (R.derives prog) { fn := f.name, pos, tag } = some st) :
     Typed (Clean (R.params prog) (R.stateParams prog) (R.source prog) f) st := by
   obtain ⟨_, _, entry, counts, P, _⟩ := part_placed R prog accepts reads laws hf
-  obtain ⟨_, _, map⟩ := map_read reads hf
-  have O := walk_ok (c := R.symbolic prog) (derives := R.derives prog) reads laws hf map entry (entry_formed P entry) counts
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads hf
+  have O := walk_ok (c := R.symbolic prog) (derives := R.derives prog) reads laws hf map entry
+    (entry_formed P entry) counts
   have B := base_all laws P entry O _ st h rfl
   rcases at_ with rfl | rfl
   · exact B.2.1 tagClass_entry st h
@@ -610,7 +614,7 @@ theorem states_unreferred (accepts : R.Accepts prog) (reads : R.Reads prog) (law
     exact m (Clear (· ≠ z)) (fun t c => (stores_readMeasures t).clear c) (clear_join j fork inputs)
   | header q acts hd =>
     rw [tables] at inPart
-    obtain ⟨q', _, _, _, rfl, _⟩ := ClauseReads.header_part entry inPart
+    obtain ⟨q', _, _, _, rfl, _⟩ := header_part entry inPart
     exact clean (clean_typed accepts reads laws hf (.inr rfl) h)
   | continuation q before info after =>
     obtain ⟨s, hs, hP, formed, call, rest, m⟩ := came
