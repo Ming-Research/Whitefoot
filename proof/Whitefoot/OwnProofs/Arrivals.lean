@@ -152,8 +152,7 @@ theorem handles_on_arrival (arrived : R.Arrived m) (live : m.ended = none) : m.h
 
 omit plain past types in
 /-- A row that keeps the handles makes none. -/
-theorem row_handles (keeps : R.RowsKeepHandlesAt m)
-    (bare : R.ReachedWith (fun _ => True) m) (s : StrandId) (st : Strand P) (f : Frame P)
+theorem row_handles (keeps : R.RowsKeepHandlesAt m) (s : StrandId) (st : Strand P) (f : Frame P)
     (running : R.Running m s st f) : rowHandlesHeld R.code m st f = true := by
   unfold rowHandlesHeld
   split
@@ -173,7 +172,7 @@ theorem SeqRun.Arrival.facts (h : R.Arrival m) (rows : R.RowsKeepHandleTypesAt m
     (states : R.StatesFitAt m) : R.facts m :=
   ⟨h.live, outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare,
     ⟨states, begins_typed plain past types rows bare⟩,
-    frozen, handles_on_arrival plain past types (SeqRun.ReachedOver.arrived bare), row_handles keeps bare,
+    frozen, handles_on_arrival plain past types (SeqRun.ReachedOver.arrived bare), row_handles keeps,
     fun _ => words_on_arrival plain past types (SeqRun.ReachedOver.arrived bare), bindings_alike plain past types rows bare⟩
 
 /-- With the facts of its strict predecessors these are the facts of every

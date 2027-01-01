@@ -110,7 +110,7 @@ theorem listed_image {allow : Prop} {x : Place} (whole : WholeCells r)
     ∃ q, Physical.Image r allow p q ∧ q.covers x = true ∧ q.path = p.path := by
   cases image with
   | plain out => exact ⟨p, .plain out, ov_covers_refl _, rfl⟩
-  | copy permitted ok d below outside inside =>
+  | copy permitted ok d below outside inside ordinary =>
     obtain ⟨root, sub⟩ := ov_covers_iff.mp below
     have same : (d.redirectBy r).root = (p.redirectBy r).root := by
       unfold Place.redirectBy
@@ -122,7 +122,8 @@ theorem listed_image {allow : Prop} {x : Place} (whole : WholeCells r)
       unfold Place.outsideCopies at outside ⊢
       rwa [root] at outside
     have path := redirect_path whole ok p
-    refine ⟨p.redirectBy r, .copy permitted ok p (ov_covers_refl _) out (same ▸ inside),
+    refine ⟨p.redirectBy r, .copy permitted ok p (ov_covers_refl _) out (same ▸ inside)
+      (by rwa [root] at ordinary),
       ov_covers_iff.mpr ⟨same, ?_⟩, path⟩
     rw [path, redirect_path whole ok d]
     exact sub

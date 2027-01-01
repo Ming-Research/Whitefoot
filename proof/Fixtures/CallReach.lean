@@ -307,7 +307,7 @@ theorem at_length (part : WinPart) (growth : part = .next ∨ part = .free) :
   have bad := h false "x" "y" [] [] index [] "Slots<u64>" part w 2 0 4
     ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
     ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
-    (by decide) growth ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ rfl
+    (by decide) growth rfl ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ rfl
   cases bad
 
 open DescribeProof.Returns
@@ -367,7 +367,7 @@ example (part : WinPart) (growth : part = .next ∨ part = .free)
     (self := boundary part) (o := point) (val := atIndex 2) (s := shared) (act := act)
     ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
     ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
-    (by decide) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ (by simp [PlainSteps]) rfl rfl rfl (by decide)
+    (by decide) rfl ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ (by simp [PlainSteps]) rfl rfl rfl (by decide)
     rfl rfl (fun _ => ⟨windows, growth⟩) (by omega)
   cases kept
 
@@ -408,7 +408,7 @@ example (part : WinPart) (growth : part = .next ∨ part = .free)
     (self := boundary part) (o := point) (val := atIndex 1) (s := shared) (act := act)
     ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
     ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
-    (by decide) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ path pos rfl rfl rfl rfl (by decide)
+    (by decide) rfl ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ path pos rfl rfl rfl rfl (by decide)
     rfl rfl (fun _ => ⟨windows, growth⟩) (by omega)
 
 def rangeBoundary (part : WinPart) :=
@@ -441,7 +441,7 @@ example (b : Body T) (pr : Query T → Bool) :
     apartGround cells pr b (atIndex 1) shared act ⟨.refParam "x", [index]⟩
       ⟨.refParam "y", [.part "Slots<u64>" .next]⟩ ≠ true := by
   exact ⟨by decide +kernel, windowSlotsNotGrounded (xs := []) (ys := []) (rest := [])
-    (w := w) (a := index) (by rfl) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩⟩
+    (w := w) (a := index) (by rfl) rfl ⟨rfl, rfl⟩ ⟨rfl, rfl⟩⟩
 
 end Growth
 end CallReach

@@ -40,7 +40,7 @@ theorem delivery_of_row (d : RowDone C P Ty) (shape : CaptureFresh.sourceShape d
 
 theorem Delivery.kept (saved : Delivery d entry G chosen s rt)
     (closed : RowEdit.ClosedTypes rt) (wf : rangesWellFormed s = true) (refs : SharesKept.RefsKept s t d.f.act)
-    (same : ∀ h ∈ d.output.holders, h.invalid = none → ∀ r,
+    (same : ∀ h ∈ d.output.holders, h.invalid = none → ∀ r, r.isFrozen = false →
       ExitHistory.RootPoints s d.f.act h.name r → t.root? r = s.root? r)
     (types : ∀ h ∈ d.output.holders, h.invalid = none → ∀ r,
       ExitHistory.RootPoints s d.f.act h.name r → (∃ T, rt r = some T) → rt' r = rt r) :

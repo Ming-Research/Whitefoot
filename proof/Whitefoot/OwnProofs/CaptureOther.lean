@@ -76,14 +76,14 @@ theorem other_selection {s : StrandId} {fn j : Nat} {b : Body Ty} {a : AState Ty
   have types : R.rootTy y.frames n.store = R.rootTy y.frames m.store := rootTy_same bindings
   refine Paths.keep_selection (a := a) good (fun _ => rfl) (ranges_at live start.agreed.agree look mem)
     (.of_same (bindings g mem)) ?_ (fun _ _ _ r _ _ => congrFun types r) member valid wit
-  intro z hz ok r hit
+  intro z hz ok r nf hit
   obtain ⟨value, ts, root, targets, sel⟩ := hit
   have named : Named R m.store g r :=
     ⟨z.name, value, ts, root, targets, sel, fn, j, b, a, point, body, state, z, hz, ok, rfl⟩
   obtain ⟨accessible, owned⟩ := named_at reach live look mem named
   exact other_roots reach start step goes strand busy
     (fun eq => away (eq.symm.trans (ExitOthers.strand_id look))) r
-    (StrandLocal.readable_of_accessible (ExitHistory.frame_ids reach live strand g mem) r accessible owned)
+    (StrandLocal.readable_of_accessible (ExitHistory.frame_ids reach live strand g mem) r nf accessible owned)
 
 /-- Transfer the chosen witnesses, including the selectors of every
 valid holder. The source agreement gives the frame's actual site.
@@ -113,12 +113,12 @@ theorem Landing.other (account : Account R.toRealized m g.act prior rs v)
   have held : Paths prior R.tc v n.store (R.rootTy y.frames n.store) g.act G b a := by
     refine paths.kept (fun _ => rfl) (ranges_at live start.agreed.agree look mem)
       (.of_same (bindings g mem)) ?_ (fun _ _ _ r _ _ => congrFun types r)
-    intro h hx valid r hit
+    intro h hx valid r nf hit
     obtain ⟨value, ts, root, targets, sel⟩ := hit
     have named : Named R m.store g r :=
       ⟨h.name, value, ts, root, targets, sel, fn, j, b, a, point, body, state, h, hx, valid, rfl⟩
     obtain ⟨accessible, owned⟩ := named_at reach live look mem named
-    exact same r (StrandLocal.readable_of_accessible (names g mem) r accessible owned)
+    exact same r (StrandLocal.readable_of_accessible (names g mem) r nf accessible owned)
   have both := Paths.account (R := R) (m := m) (old := v) held free (before.tail step)
     found mem point body state account.operands (.inl rfl)
   exact ⟨both.1, both.2, fun _ _ => rfl,
@@ -178,6 +178,7 @@ theorem Landing.started (d : RowDone C P Ty) {entry p : P} {args : List (String 
   obtain ⟨a, state, paths⟩ := entry_paths (rt := d.R.rootTy y.frames n.store)
     (act := (RowControl.child d, 0)) (SeqRun.bodyChecks_of_realizes d.reached.1)
     given.body (starts fn b given.point given.body) wf next (fun _ _ hp => given.no_ref hp)
+    (fun _ _ hp => given.no_ref hp)
   have comp : CaptureFresh.compatible b 0 rs = true :=
     CaptureFresh.compatible_of_reads (fun _ _ _ => rfl) same
   have operands : ∀ i z, (i, z) ∈ rs → next (.at i) = z :=

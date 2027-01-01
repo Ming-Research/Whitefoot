@@ -755,7 +755,7 @@ theorem RowPremises.within_entry (R : RowPremises prog c r env ms p) {A : ActId}
     (within : RunsWithin c env prog r ms p A fr.act) {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (at_ : AtNode prog r fr.point fn i f b) (bound : i < b.nodes.length) {X : PathAccess}
     (mem : X ∈ nodeContributes prog b i) {y : String} (root : X.path.root = .refParam y) (has : (ms e).hasFrame A)
-    {w : Bool} {d : Place}
+    {w : Bool} {d : Place} (nf : d.root.isFrozen = false)
     (cov : (r.states fn i).CoversDuring (r.val (ms u) fr) (ms e).store A (r.targets (ms u) fr) w
       (X.path.upTo (anchorSteps X.path.steps).length) d) :
     ∃ q s₂ st₂ g k en, q ≤ u ∧ RunningFrame c env (ms q) s₂ st₂ g ∧ g.act = A ∧ AtNode prog r g.point fn k f b ∧
@@ -781,12 +781,12 @@ theorem RowPremises.within_entry (R : RowPremises prog c r env ms p) {A : ActId}
   obtain ⟨q, s₂, st₂, g, k, us, before, run₂, act, at₂, E₂, shapes, vals⟩ :=
     R.positions_within within (Nat.le_trans le upto) run rfl at_ he E
   subst act
-  obtain ⟨v, hv, _⟩ := entry_root E here
+  obtain ⟨v, hv, _⟩ := entry_root E nf here
   have same : ∀ R', (ms e).store.root? R' =
       (rootStore (ms q).store (ms e).store g.act ⟨.refParam en.root, en.steps⟩).root? R' := fun R' =>
     (root_store_same rfl (R.same_entry (by omega) upto (running_has run₂) has en.root) R').symm
   exact ⟨q, s₂, st₂, g, k, en, before, run₂, rfl, at₂, he, wr,
-    covers_alike_at (vg := r.val (ms q) g) (tg := r.targets (ms q) g) (R.paths.cells _ _ _ _) hv
+    covers_alike_at nf (vg := r.val (ms q) g) (tg := r.targets (ms q) g) (R.paths.cells _ _ _ _) hv
       ((root_same same g.act _).symm.trans hv) ⟨fun z _ => same z.root, fun z _ => same z.root⟩
       shapes vals E.plain E.cuts E₂.cuts here⟩
 
@@ -805,7 +805,7 @@ theorem Reading.from_within (F : Reading prog c r env ms p t n s x a) {j : Nat} 
     Claim prog c r env ms t n j A a.writes a.place := by
   have tp := F.lt
   obtain ⟨q, s₂, st₂, g, k, en, before, run₂, act, at₂, he, wr, cover⟩ :=
-    F.all.within_entry le (by omega) run within at_ bound mem root has cov
+    F.all.within_entry le (by omega) run within at_ bound mem root has passed.unfrozen cov
   subst act
   exact F.settled begins₀ lt₀ from_ passed (t₁ := e) (n₁ := 0) (by omega) (Nat.le_trans before le) (.inl ⟨rfl, rfl⟩)
     run₂ at₂ he (fun w => wr (write w)) true cover

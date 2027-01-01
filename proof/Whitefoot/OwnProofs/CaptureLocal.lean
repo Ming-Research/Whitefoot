@@ -23,7 +23,7 @@ structure LocalEdit (d : RowDone C P Ty) (s : Store) : Prop where
   ranges : rangesWellFormed s = true
   types : d.R.rootTy d.st.frames s = d.R.rootTy d.st.frames d.store
   older : ∀ g ∈ d.st.frames, d.R.order.rank g.act < d.R.order.rank d.f.act →
-    ∀ r, ExitFacts.accessible d.R.order g.act r → ExitFacts.stateHeld d.st.holding r →
+    ∀ r, r.isFrozen = false → ExitFacts.accessible d.R.order g.act r → ExitFacts.stateHeld d.st.holding r →
       s.root? r = d.store.root? r
   top : ∀ entry G chosen,
     Delivery d entry G chosen d.store (d.R.rootTy d.st.frames d.store) →
@@ -42,14 +42,14 @@ theorem LocalEdit.lower {s : Store} (edit : LocalEdit d s) (stack : d.st.frames 
   rw [stack] at order
   have sub : g ∈ d.st.frames := by rw [stack]; exact List.mem_cons_of_mem _ hg
   have same := edit.older g sub ((List.pairwise_cons.mp order).1 g hg).2
-  refine paths.kept (fun _ => rfl) (ranges_after d) (.of_same fun _ => same _ ExitFacts.accessible.self trivial)
+  refine paths.kept (fun _ => rfl) (ranges_after d) (.of_same fun _ => same _ rfl ExitFacts.accessible.self trivial)
     ?_ (fun _ _ _ r _ _ => congrFun edit.types r)
-  rintro h hm valid r ⟨held, ts, root, targets, sel⟩
+  rintro h hm valid r nf ⟨held, ts, root, targets, sel⟩
   have named : Named d.R d.store g r :=
     ⟨h.name, held, ts, root, targets, sel, fn, j, b, a, point, body, state, h, hm, valid, rfl⟩
   obtain ⟨acc, heldState⟩ := named_at d.reached d.running.2.1 d.running.2.2.1 sub
     (named_back d.running.2.1 d.history.share d.running.2.2.1 stack after hg named)
-  exact same _ acc heldState
+  exact same _ nf acc heldState
 
 private theorem after_binding {u : Store} {e : Ev Ty} {v : Owned} {s : Store}
     (last : d.node.evs.getLast? = some e) (writes : x ∈ e.valueWrites)
@@ -80,8 +80,8 @@ private theorem after_binding {u : Store} {e : Ev Ty} {v : Owned} {s : Store}
     rcases List.mem_cons.mp hz with rfl | hz
     · rfl
     · exact List.all_eq_true.mp pre.ranges z (List.mem_filter.mp hz).1
-  · intro g hg older r acc held
-    rw [written, ← pre.older g hg older r acc held]
+  · intro g hg older r nf acc held
+    rw [written, ← pre.older g hg older r nf acc held]
     refine Store.root?_setRoot_other _ _ ?_
     rintro rfl
     exact Nat.not_le_of_lt older acc.le
@@ -134,14 +134,14 @@ theorem close_edit {handle dest : Place} (stack : d.st.frames = d.f :: rest)
   have types : d.R.rootTy d.st.frames n.store = d.R.rootTy d.st.frames d.store :=
     StrandLocal.stackRootTy_congr release.sameOn d.st.frames fun g _ => release.bindRead plain g.act
   refine ⟨released_ranges release (ranges_after d), types, ?_, ?_⟩
-  · intro g _ older r acc _
+  · intro g _ older r _ acc _
     refine release.root r ?_
     rintro rfl
     exact Nat.not_le_of_lt older acc.le
   · intro tr G chosen saved
     refine saved.kept (fun _ => rfl) (ranges_after d) (release.refs plain d.f.act) ?_
       (fun _ _ _ r _ _ => congrFun types r)
-    rintro h hm valid r ⟨held, ts, root, targets, sel⟩
+    rintro h hm valid r _ ⟨held, ts, root, targets, sel⟩
     refine release.root r ?_
     obtain ⟨one, base⟩ := ConsumeKeeps.heldAvoids_roots (RowControl.dead_away d dead h hm valid held root) targets
     exact of_points (Z := fun r => r ≠ .binding d.f.act y) ⟨one, base⟩ sel
@@ -162,7 +162,7 @@ theorem share_edit {o : ObjId} {dest : Place} (stack : d.st.frames = d.f :: rest
       some n.store := by rw [done]; exact stored
   rw [Strand.reached_nil straight] at put
   exact after_binding last List.mem_cons_self (fun before => ⟨before, rfl⟩)
-    ⟨ranges_after d, rfl, fun _ _ _ _ _ _ => rfl, fun _ _ _ saved => saved⟩ (fun _ => rfl)
+    ⟨ranges_after d, rfl, fun _ _ _ _ _ _ _ => rfl, fun _ _ _ saved => saved⟩ (fun _ => rfl)
     (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).1 put
 
 theorem input_edit {dest : Place} (stack : d.st.frames = d.f :: rest)
@@ -193,7 +193,7 @@ theorem input_edit {dest : Place} (stack : d.st.frames = d.f :: rest)
     rw [done]
     exact stored
   exact after_binding last List.mem_cons_self (fun before => ⟨before, rfl⟩)
-    ⟨ranges_after d, rfl, fun _ _ _ _ _ _ => rfl, fun _ _ _ saved => saved⟩ (fun _ => rfl)
+    ⟨ranges_after d, rfl, fun _ _ _ _ _ _ _ => rfl, fun _ _ _ saved => saved⟩ (fun _ => rfl)
     (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).1 put
 
 /-- The fresh state write precedes the handle write. Use the row's
@@ -232,15 +232,15 @@ theorem create_edit {kind : ObjKind} {walk : Owned → List ObjId} {value : Owne
       rcases List.mem_cons.mp hz with rfl | hz
       · rfl
       · exact List.all_eq_true.mp held.2 _ (List.mem_filter.mp hz).1
-    · intro g hg _ r acc hs
-      exact same.root r (StrandLocal.readable_of_accessible (ids g hg) r acc hs)
+    · intro g hg _ r nf acc hs
+      exact same.root r (StrandLocal.readable_of_accessible (ids g hg) r nf acc hs)
     · intro tr G chosen saved
       refine saved.kept (fun _ => rfl) held.2 (.of_same mine) ?_ (fun _ _ _ r _ _ => congrFun types r)
-      rintro h hm valid r ⟨v, ts, root, targets, sel⟩
+      rintro h hm valid r nf ⟨v, ts, root, targets, sel⟩
       have acc := StackOrder.targetsAfterRow d.reached d.running d.ran root targets
       have hs := states.1 h hm valid v ts root targets
       exact same.root r (StrandLocal.readable_of_accessible (ids d.f (by rw [stack]; exact List.mem_cons_self))
-        r (of_points acc sel) (of_points hs sel))
+        r nf (of_points acc sel) (of_points hs sel))
   have outside : passedRefsOutside t d.f.act = true := by
     refine List.all_eq_true.mpr fun z hz => ?_
     rcases List.mem_cons.mp hz with rfl | hz

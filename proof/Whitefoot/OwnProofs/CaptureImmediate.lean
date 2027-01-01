@@ -50,7 +50,7 @@ theorem Immediate.out (kind : Immediate d p) (stack : d.st.frames = d.f :: rest)
       LocalEdit d n.store := by
     have eq : n.store = d.store := by rw [done]; exact store.trans (Machine.afterRow_store _ _ _ _)
     rw [eq]
-    exact ⟨ranges_after d, rfl, fun _ _ _ _ _ _ => rfl, fun _ _ _ saved => saved⟩
+    exact ⟨ranges_after d, rfl, fun _ _ _ _ _ _ _ => rfl, fun _ _ _ saved => saved⟩
   have sets : n.strands = u.strands := by rw [done]; rfl
   cases kind with
   | jump eq =>

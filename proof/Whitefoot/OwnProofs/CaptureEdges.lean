@@ -151,8 +151,8 @@ theorem outside (paths : Paths tracks tc val s rt act G b a) (closed : RowEdit.C
 
 theorem keep_selection (good : Joins.Holders (fun _ => True) a.holders)
     (closed : RowEdit.ClosedTypes rt) (wf : rangesWellFormed s = true) (refs : SharesKept.RefsKept s t act)
-    (same : ∀ h ∈ a.holders, h.invalid = none → ∀ r, ExitHistory.RootPoints s act h.name r →
-      t.root? r = s.root? r)
+    (same : ∀ h ∈ a.holders, h.invalid = none → ∀ r, r.isFrozen = false →
+      ExitHistory.RootPoints s act h.name r → t.root? r = s.root? r)
     (types : ∀ h ∈ a.holders, h.invalid = none → ∀ r, ExitHistory.RootPoints s act h.name r →
       (∃ T, rt r = some T) → rt' r = rt r)
     {h : Holder Ty} (mem : h ∈ a.holders) (valid : h.invalid = none) {w : RowSelection Ty}
@@ -168,8 +168,14 @@ theorem keep_selection (good : Joins.Holders (fun _ => True) a.holders)
   have named (q : Place) (hq : q ∈ w.targets ∨ w.held.basePlace = some q) :
       ExitHistory.RootPoints s act h.name q.root :=
     ⟨w.held, w.targets, wit.1.1, wit.1.2.1, .inl (points q hq)⟩
-  exact SharesKept.witness_kept wit (RowEdit.known_outside wit.1 closed) facts.known facts.suffix wf refs
-    (fun q hq => same h mem valid _ (named q hq))
+  have out := RowEdit.known_outside wit.1 closed
+  have ordinary (q : Place) (hq : q ∈ w.targets ∨ w.held.basePlace = some q) : q.root.isFrozen = false := by
+    rcases hq with target | base
+    · exact out.1 q target
+    · obtain ⟨r, hr, eq⟩ := Option.map_eq_some_iff.mp base
+      exact eq ▸ out.2 r hr
+  exact SharesKept.witness_kept wit out facts.known facts.suffix wf refs
+    (fun q hq => same h mem valid _ (ordinary q hq) (named q hq))
     (fun q hq => types h mem valid _ (named q hq)
       (SharesKept.selects_typed wit.1.2.1 sel typed (points q hq)))
 
@@ -177,8 +183,8 @@ theorem keep_selection (good : Joins.Holders (fun _ => True) a.holders)
 the selected path when the reference bindings and selected roots agree. -/
 theorem kept (paths : Paths tracks tc val s rt act G b a)
     (closed : RowEdit.ClosedTypes rt) (wf : rangesWellFormed s = true) (refs : SharesKept.RefsKept s t act)
-    (same : ∀ h ∈ a.holders, h.invalid = none → ∀ r, ExitHistory.RootPoints s act h.name r →
-      t.root? r = s.root? r)
+    (same : ∀ h ∈ a.holders, h.invalid = none → ∀ r, r.isFrozen = false →
+      ExitHistory.RootPoints s act h.name r → t.root? r = s.root? r)
     (types : ∀ h ∈ a.holders, h.invalid = none → ∀ r, ExitHistory.RootPoints s act h.name r →
       (∃ T, rt r = some T) → rt' r = rt r) :
     Paths tracks tc val t rt' act G b a := by
@@ -444,7 +450,7 @@ theorem returned {C P : Type} [Code C P] {R : SeqRun C P Ty} {m m1 : Machine P}
       ⟨x.name, held, ts, root, targets, sel, i, k, b, a, point, body, state, x, hx, ok, rfl⟩
   have dropped : Paths tracks R.tc val u (R.rootTy (g :: rest) u) h.act G b a := by
     refine paths.kept (fun _ => rfl) after.ranges (.of_same (bindings h hh)) ?_ ?_
-    · intro x hx ok q hit
+    · intro x hx ok q _ hit
       have acc := (named_at reach live hs (sub h hh) (back x hx ok q hit)).1
       refine other q ?_
       intro y eq

@@ -171,10 +171,10 @@ theorem ResumeStore.lower {f g : Frame P} {rest : List (Frame P)}
   rw [stack] at order
   have older := ((List.pairwise_cons.mp order).1 g below).2
   rw [act] at older
-  have same (r) (acc : ExitFacts.accessible d.R.order g.act r) (held : ExitFacts.stateHeld y.holding r) :
+  have same (r) (nf : r.isFrozen = false) (acc : ExitFacts.accessible d.R.order g.act r) (held : ExitFacts.stateHeld y.holding r) :
       (ms (i+1)).store.root? r = (ms i).store.root? r := by
     refine kept.roots r (StrandLocal.readable_of_accessible
-      (ExitHistory.frame_ids reach live member g was) r acc held) ?_
+      (ExitHistory.frame_ids reach live member g was) r nf acc held) ?_
     intro name eq
     subst r
     exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le older (ExitFacts.accessible.le acc))
@@ -191,13 +191,13 @@ theorem ResumeStore.lower {f g : Frame P} {rest : List (Frame P)}
   have result : Paths prior d.R.tc v (ms (i+1)).store (d.R.rootTy z.frames (ms (i+1)).store)
       g.act G b a := by
     refine paths.kept (fun _ => rfl) (ranges_at live agree.agree look was)
-      (.of_same fun _ => same _ ExitFacts.accessible.self trivial) ?_ (fun _ _ _ r _ _ => congrFun types r)
-    intro h mem valid r hit
+      (.of_same fun _ => same _ rfl ExitFacts.accessible.self trivial) ?_ (fun _ _ _ r _ _ => congrFun types r)
+    intro h mem valid r nf hit
     obtain ⟨value, ts, root, targets, sel⟩ := hit
     have named : Named d.R (ms i).store g r :=
       ⟨h.name, value, ts, root, targets, sel, fn, j, b, a, pos, body, state, h, mem, valid, rfl⟩
     obtain ⟨acc, held⟩ := named_at reach live look was named
-    exact same r acc held
+    exact same r nf acc held
   have both := Paths.account (R := d.R) (m := ms i) (old := v) (reads := []) result free
     (now.tail step) found dest pos body state (by simp) (.inl rfl)
   exact ⟨both.1, both.2, fun _ _ => rfl, .ordinary (.kept (.inl rfl) (.below (R := d.R) now look stack below)), .same _ _⟩

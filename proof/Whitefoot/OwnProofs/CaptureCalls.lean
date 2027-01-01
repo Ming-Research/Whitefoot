@@ -242,7 +242,7 @@ theorem Paths.pushed (d : RowDone C P Ty) {resume : P} {args : List (String × H
   · intro x
     rw [stored]
     exact bindArgs_other _ _ _ _ (away _ ExitFacts.accessible.self)
-  · intro _ _ _ r hit
+  · intro _ _ _ r _ hit
     rw [stored]
     exact bindArgs_other _ _ _ _ (free hit)
   · intro _ _ _ r hit typed

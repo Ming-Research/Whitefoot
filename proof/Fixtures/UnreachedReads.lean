@@ -243,7 +243,7 @@ theorem valid_of_static {R : Reader} {w : Witness R} {src : SourceProgram} {env 
     ⟨premises_of_realizes (R := w.realized src env start received) real answers h.constants
       (h.handles free) (h.quiet free) (h.walks free) (h.starts free) h.waits
       (InOrder.stateContentsFit_of_realizes (R := w.realized src env start received) real answers h.constants
-        (h.handles free) (h.quiet free) (h.walks free) (h.starts free) h.waits (h.types free) h.literals) frozen
+        (h.handles free) (h.quiet free) (h.walks free) (h.starts free) h.waits frozen (h.types free) h.literals) frozen
       (h.types free) h.literals m ⟨run.1.1, run.2⟩ (free m run.1.1), ⟨s, run.1⟩, node⟩ an r here valid
 
 /-! ## The roots an edge reads, against chapter 7's state at its node -/

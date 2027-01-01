@@ -800,7 +800,7 @@ theorem facts_of_runs
   rotate_left
   · obtain ⟨rest, frames⟩ := running.2.2.2.2.2
     rcases h.rows last reach (.refl _) limit s st f rest running frames with
-      ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩
+      ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩ | lib
     · obtain ⟨g, gs, runs, k⟩ := h.view_faces h.passed_last running frames
         (h.speaks_at h.passed_last running frames (by rw [at_]; simp))
       exact (k.rowHandles (last := last)).symm.trans (known.rowHandles s _ g runs)
@@ -808,6 +808,8 @@ theorem facts_of_runs
       rw [(MemberControl.handover ends).1, execRow]
       exact List.all_eq_true.mpr fun z mem => List.all_eq_true.mpr fun x has =>
         List.any_eq_true.mpr ⟨z, mem, List.contains_iff_mem.mpr has⟩
+    · obtain ⟨g, gs, runs, k⟩ := h.view_faces h.passed_last running frames (.inl lib.own)
+      exact (k.rowHandles (last := last)).symm.trans (known.rowHandles s _ g runs)
   · obtain ⟨rest, frames⟩ := running.2.2.2.2.2
     obtain ⟨g, gs, runs, k⟩ := h.view_faces h.passed_last running frames
       (h.speaks_at h.passed_last running frames (by rw [at_]; simp))

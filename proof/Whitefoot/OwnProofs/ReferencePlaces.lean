@@ -67,11 +67,13 @@ theorem all_map {α : Type} {f : α → SAccess Ty} {l : List α} (each : ∀ x,
 
 theorem all_direct {p : RPlace Ty} : AllKnown (directAccesses kw c st p) := by
   intro sa mem
-  rcases EventCut.resolve_kinds mem with ⟨x, locs, _⟩ | ⟨_, _, _, is, _⟩ | ⟨byte, _⟩
+  rcases EventCut.resolve_kinds mem with ⟨x, locs, _⟩ | ⟨_, _, _, is, _⟩ | ⟨byte, _⟩ | ⟨_, is, _⟩
   · exact .inr (.inr (.inl ⟨x, locs⟩))
   · rw [is]
     exact known_placed
   · exact .inr (.inr (.inr (.inl byte)))
+  · rw [is]
+    exact known_placed
 
 theorem all_value {p : RPlace Ty} : AllKnown (valueRead kw c st p) := by
   intro sa mem
@@ -173,8 +175,9 @@ theorem clean_cut (bound : ∀ r ts base, RowEvent.refBind r ts base ∈ d.event
     rcases d.path.reference_origin (CutRow.claims_owned (d := d)) root targets with old | new
     · exact targets.symm.trans (CutRow.start_clean (d := d) r own v old)
     · obtain ⟨x, t, is, decl⟩ := bound _ _ _ new
-      rcases own with ⟨o, other⟩ | ⟨u, t', ty⟩
-      · rcases other with other | other <;> rw [is] at other <;> cases other
+      rcases own with ⟨k, o, other⟩ | ⟨u, t', ty⟩
+      · rw [is] at other
+        cases k <;> cases other
       · rw [is] at ty
         have same := CutRow.own_of_type ty
         rw [decl] at same

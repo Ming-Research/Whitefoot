@@ -55,7 +55,7 @@ theorem formal_lookup_agreement (lawful : LawfulCells tc) (cells : o.tc = tc) {D
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
     (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
     (since : ∀ e ∈ D, ∃ z, StateProof.UnderRow.Placed self o val s act z e) {p : Place}
-    (writable : CallWritable tc rt a.store p) {y : String} (ne : y ≠ d.parameter)
+    (writable : CallWritable tc rt a.store p) (unfrozen : p.root.isFrozen = false) {y : String} (ne : y ≠ d.parameter)
     (source : StateProof.UnderRow.Placed self o val s act y p)
     {part : ObservedPart} {z : Place}
     (member : part ∈ observed S d (a.inputs d) a.entry ty (captureContents a.store h))
@@ -87,7 +87,8 @@ theorem formal_lookup_agreement (lawful : LawfulCells tc) (cells : o.tc = tc) {D
   · rw [admission_at_length old, admission_at_length now, same]
   obtain ⟨ys, base, op, head, cap, cy, right, tyEq, storage, desc, len, fit, grow, shrink⟩ :=
     crossed w n m word old now same v xs r rest cx left pos
-  exact lookup_kept cx cy (Ne.symm ne) left right path pos tyEq storage desc len fit old now
+  exact lookup_kept cx cy (Ne.symm ne) (by rw [word] at unfrozen; exact unfrozen) left right path pos tyEq storage
+    desc len fit old now
     (fun up => ⟨windows, grow up⟩) (fun down => ⟨apart, shrink down⟩)
 
 end Kernel.DescribeProof.Returns

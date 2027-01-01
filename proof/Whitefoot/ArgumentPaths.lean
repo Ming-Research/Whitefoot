@@ -296,14 +296,15 @@ def StepR.beforeGrowth (val : Valuation) (n : Nat) : StepR T → Bool
   | _ => true
 
 /-- At a window shared by two compared parameters, a write to next or free
-requires the other path's captured position to clear the growth. Only the
+requires the other path's captured position to clear the growth. The window
+lies outside frozen values, whose lengths never change. Only the
 prefixes up to the window must stand. Requiring the index to stand would
 assume the very bound needed to exclude a newly visible element. -/
 def RowWindowsApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
     (val : Valuation) (now : Store) (act : ActId) : Prop :=
   ∀ v x y xs ys step rest t part w n head cap,
     o.CoverAt self v x (xs ++ step :: rest) → o.CoverAt self true y (ys ++ [.part t part]) →
-    x ≠ y → (part = .next ∨ part = .free) →
+    x ≠ y → (part = .next ∨ part = .free) → w.root.isFrozen = false →
     (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act (.one w) →
     (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one w) →
     descriptor now w = some (n, head, cap) → step.beforeGrowth val n = true

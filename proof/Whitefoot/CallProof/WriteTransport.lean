@@ -25,7 +25,8 @@ theorem MemberLaunch.selected_write [DecidableEq T] {view : LaunchReading Source
     (selection : launchDenotes view (ms j) g k.index key original)
     (covers : original.covers logical = true)
     (route : (actual = logical ∧ ¬ CopyRoot actual.root) ∨
-      (CopyRoot actual.root ∧ logical.outsideCopies = true ∧ actual = logical.redirectBy st.redirect ∧
+      (CopyRoot actual.root ∧ logical.outsideCopies = true ∧ logical.root.isFrozen = false ∧
+        actual = logical.redirectBy st.redirect ∧
         ∀ cell ∈ cells, cell.places.covers logical ≠ true)) :
     ∃ q, Physical.Image st.redirect (Physical.Ordinary (view.views g.point) cells.length k.index key)
         original q ∧ q.covers actual = true ∧ q.path = original.path ∧
@@ -39,13 +40,13 @@ theorem MemberLaunch.selected_write [DecidableEq T] {view : LaunchReading Source
     refine ⟨q, image, hit, same, original, selection, ?_⟩
     rw [starterRedirect_at reach L.site, cellCount_at L.site]
     exact image
-  rcases route with ⟨rfl, plain⟩ | ⟨copy, outside, eq, misses⟩
+  rcases route with ⟨rfl, plain⟩ | ⟨copy, outside, unfrozen, eq, misses⟩
   · exact ⟨original, .plain (by rw [← (ov_covers_iff.mp covers).1]; exact plain), covers, rfl⟩
   have ordinary := L.missed_key names clear misses selection covers
   rw [cellCount_at L.site] at ordinary
   rw [eq] at copy ⊢
   exact listed_image (whole_redirects reach st mem)
-    (.copy ordinary (copy_origins reach st mem).valid logical covers outside copy)
+    (.copy ordinary (copy_origins reach st mem).valid logical covers outside copy unfrozen)
 
 open RowKept
 

@@ -134,7 +134,7 @@ theorem Usable.direct_named (R : ReadsBinding d acc x h) (T : Tries d acc value 
       simp [Held.targets] at targets) U.named.root U.named.keyed mem T.matched T.held
         (law d) (roots_exist d) U.parts U.named.direct beside
         (fun byte => ground_at I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured beside
-          (U.resolution_stands (OffsetReads.direct mem) (I.under inside) T.matched T.held byte))
+          (U.resolution_stands mem (I.under inside) T.matched T.held byte))
     refine ⟨?_, named⟩
     rcases named with through | sub
     · exact U.valid x through

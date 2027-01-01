@@ -17,6 +17,6 @@ theorem OwnershipPremises.contents (h : OwnershipPremises w src env start receiv
     StateContentsFit (w.realized src env start received) :=
   InOrder.stateContentsFit_of_realizes (R := w.realized src env start received)
     (codeRealizes accepts h free never) (h.holds free never) h.constants (h.handles free) (h.quiet free)
-    (h.walks free) (h.starts free) h.waits (h.types free) h.literals
+    (h.walks free) (h.starts free) h.waits (h.frozen free never) (h.types free) h.literals
 
 end Kernel

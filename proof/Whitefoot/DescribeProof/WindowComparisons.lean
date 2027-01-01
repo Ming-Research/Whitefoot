@@ -37,7 +37,7 @@ private theorem entry_encloses_window {x : String} {xs rest : List (StepR T)} {a
   exact ⟨u, by rw [cut]; exact hu.2, around⟩
 
 theorem windowSlotsNotGrounded {b : Body T} {x y : String} {xs ys rest : List (StepR T)}
-    {a : StepR T} {t : T} {part : WinPart} (slot : a.isSlot = true)
+    {a : StepR T} {t : T} {part : WinPart} (slot : a.isSlot = true) (unfrozen : w.root.isFrozen = false)
     (left : (⟨.refParam x, xs⟩ : RPlace T).Stands tc val st act (.one w))
     (right : (⟨.refParam y, ys⟩ : RPlace T).Stands tc val st act (.one w)) :
     apartGround tc pr b val st act ⟨.refParam x, xs ++ a :: rest⟩
@@ -50,7 +50,7 @@ theorem windowSlotsNotGrounded {b : Body T} {x y : String} {xs ys rest : List (S
   obtain ⟨_, _, _, _, query, _⟩ := RowComparison.compared_places apart
   have sep : (Sel.one w).Apart (.one w) :=
     RowComparison.apart_under (RowComparison.query_apart query hu hv) hx hy
-  have miss := (ov_no_prefix_of_apart (sep.1 w (by simp [Sel.reach]) w (by simp [Sel.reach]))).2
+  have miss := (ov_no_prefix_of_apart (ov_unfrozen unfrozen (sep.1 w (by simp [Sel.reach]) w (by simp [Sel.reach])))).2
   rw [ov_covers_refl] at miss
   cases miss
 
@@ -73,7 +73,7 @@ private theorem cover_answer {K : Type} [TypeSys T] [ContractReads K] {self : Bo
 theorem windowComparisonsAtCalls : WindowComparisonsAtCalls := by
   intro R w permits src env start received h free m prior so
   letI := R.bodyTypes src
-  intro s st fr fn i f running site hf v x y xs ys step rest t part window n head cap left right ne _ hx hy _
+  intro s st fr fn i f running site hf v x y xs ys step rest t part window n head cap left right ne _ unfrozen hx hy _
   have ordered : OrderedFrame (R.started src start received) env m s st fr := ⟨running, so.inOrder⟩
   obtain ⟨k, j, node⟩ := h.runs.placed _ _ _ site
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (site.symm.trans (h.runs.site _ _ _ node)))
@@ -90,7 +90,7 @@ theorem windowComparisonsAtCalls : WindowComparisonsAtCalls := by
   obtain ⟨b, _, ground⟩ := (rows m trivial).2 s st fr k j ordered node p q answer
   rw [← views.cells k j, ← h.runs.values m fr] at ground
   have no (slot : step.isSlot = true) : False :=
-    windowSlotsNotGrounded (rest := rest) (t := t) (part := part) slot hx hy ground
+    windowSlotsNotGrounded (rest := rest) (t := t) (part := part) slot unfrozen hx hy ground
   cases step <;> first | rfl | exact (no rfl).elim
 
 end Kernel

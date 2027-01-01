@@ -431,6 +431,7 @@ theorem Tracked.witness {d : RowDone C P Ty} {G : TargetMap} {s : Store} {past :
     (tr : Tracked d G s past tracks h w) : RowShares.WitnessIn d.toRowContext.toInput G s h w :=
   ⟨⟨tr.1.root, tr.1.places, tr.1.member, tr.1.selection, tr.1.2⟩, tr.2.2⟩
 
+omit [DecidableEq Ty] in
 /-- The binding of an atomic statement holds a state. -/
 private theorem atomic_state {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place} {support : RefSupport}
     (h : atomicBindMatches act evs r ts support = true) : ∃ o, ts = [⟨.state o, []⟩] ∧ support = ⟨none, []⟩ := by

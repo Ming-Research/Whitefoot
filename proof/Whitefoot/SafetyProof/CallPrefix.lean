@@ -477,7 +477,7 @@ theorem CallsAt.replaceValues (h : CallsAt prog c r J R env e tc pr nodeOf val m
     exact old
   have arrival := SelectedCallArrival.replaceValues (selectArrival sources h.arrival) path same now
   refine ⟨arrivalOfSelected path arrival,
-    ⟨?_, entry⟩, ?_, ⟨?_, entry⟩, ⟨?_, ?_, ?_⟩, answers, ?_, callsJudgedTruly answers,
+    ⟨?_, entry⟩, ?_, ?_, ⟨?_, entry⟩, ⟨?_, ?_, ?_⟩, answers, ?_, callsJudgedTruly answers,
     launchesJudgedTruly answers (fun _ _ _ _ _ _ _ _ => rfl)⟩
   · intro act used j s st g gn k gf gb site f b begins lt at_ call fn body
     have old := h.paths.called act used j s st g gn k gf gb site f b begins lt

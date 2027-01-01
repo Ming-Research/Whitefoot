@@ -337,7 +337,7 @@ theorem stateContentsFit_of_realizes
     (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
-    (waiting : ∃ waits, WaitsFormed waits R.prog)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (frozen : FrozenValuesFit R)
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) :
     StateContentsFit R := by
   rintro m ⟨reach, limit⟩
@@ -349,7 +349,8 @@ theorem stateContentsFit_of_realizes
   have states := CountedRuns.states (R := inOrder R sizes m)
     (h.realizes localReal (h.captures (relation_parts localReal).2.2))
     (h.answers fun u _ => holds u) constants (h.keepsHandles keeps) (h.quietHosts bare)
-    (h.exits exits) (h.starts starts) waiting (h.keepsHandleTypes rows) plain _ h.here
+    (h.exits exits) (h.starts starts) waiting (h.frozenContents frozen)
+    (h.keepsHandleTypes rows) plain _ h.here
   exact h.original_states states.1 states.2
 
 #print axioms stateContentsFit_of_realizes

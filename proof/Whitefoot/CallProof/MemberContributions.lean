@@ -97,7 +97,9 @@ theorem MemberInputs.cutGrounds (I : MemberInputs c env r J view ms p)
       listed.stands listed.selected
     refine listed.base together route held target selected before ?_ here cut
     unfold Sel.inFrozen at nf ⊢
-    rw [← (together.path _ before).1, view.frozen]
+    have storage := (together.path _ before).1
+    simp only [id_eq] at storage
+    rw [← storage, view.frozen]
     exact nf
   · intro needs
     obtain ⟨plain, nd, valid, _, _, D, names⟩ := lengths h step here needs

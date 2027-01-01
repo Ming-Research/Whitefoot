@@ -115,7 +115,7 @@ theorem RowPremises.nested_entry (R : RowPremises prog c r env ms p)
       case inr.inl =>
         obtain ⟨le, et⟩ := executing_times exec when
         obtain ⟨q, s₃, st₃, h, k, en, before₂, run₂, own, node₂, he, _, entry⟩ :=
-          R.within_entry le (Nat.le_trans et tp) run within node bound mem root has
+          R.within_entry le (Nat.le_trans et tp) run within node bound mem root has passed.unfrozen
             (covers_less (w := false) (fun h => nomatch h) (ov_covers_refl _) cov)
         have current := R.recalled_entry (Nat.le_trans before₂ le) (Nat.le_trans et tp) run₂ node₂ he passed.unfrozen entry
         rw [own] at current

@@ -61,7 +61,7 @@ theorem Landing.pending (account : Account R.toRealized m g.act prior rs v)
     have kept : Paths prior R.tc v n.store (R.rootTy dest.frames n.store) g.act G b a := by
       refine paths.kept (fun _ => rfl) (ranges_at live start.agreed.agree look was) refs ?_
         (fun _ _ _ r _ _ => congrFun types r)
-      rintro h hx valid r ⟨value, ts, root, targets, sel⟩
+      rintro h hx valid r _ ⟨value, ts, root, targets, sel⟩
       exact same.root r (away r ⟨h.name, value, ts, root, targets, sel, fn, j, b, a,
         point, body, state, h, hx, valid, rfl⟩)
     have both := Paths.account (R := R) (m := m) (old := v) kept free after found mem point body state
@@ -96,10 +96,10 @@ theorem Landing.pending (account : Account R.toRealized m g.act prior rs v)
         exact ConsumeKeeps.Released.of_put put
       suffices pair : ConsumeKeeps.NoRef p.root m.store ∧ ConsumeKeeps.RootUnheld R m s p.root from
         preserve stack released.sameOn (fun h _ => released.bindRead pair.1 h.act)
-          (released.refs pair.1 g.act) (fun _ named => named_ne pair.2 look was named)
+          (released.refs pair.1 g.act) (fun _ named => ConsumeKeeps.unread_ne (pair.2.unread s st look g was) named)
       rcases origin with ⟨k, o, place⟩ | ⟨f, callers, frames, binding⟩ | ⟨a, gone, _⟩ | replaced
       · subst place
-        exact ConsumeKeeps.object_unheld exitStackOrigins stateRootsHeld awaitedStatesHeld reach live look hp
+        exact ConsumeKeeps.object_unheld exitStackOrigins stateRootsHeld awaitedStatesHeld reach live start.agreed look hp
       · refine ⟨?_, ConsumeKeeps.rootUnheld_binding exitStackOrigins reach live look due frames binding⟩
         by_cases whole : p.path = []
         · exact wholeBindingReleaseHoldsNoRef C P Ty R m s st f callers p walk tail reach live look hp
@@ -145,8 +145,8 @@ theorem Landing.pending (account : Account R.toRealized m g.act prior rs v)
         simp [ne]
       · intro r named y
         have owed : Pending.drop a ∈ st.pending := by rw [hp]; exact List.mem_cons_self
-        exact named_ne (ConsumeKeeps.rootUnheld_replaced (p := ⟨.binding a y, []⟩)
-          exitStackOrigins reach live look due rep own owed rfl) look was named
+        exact ConsumeKeeps.unread_ne ((ConsumeKeeps.rootUnheld_replaced (p := ⟨.binding a y, []⟩)
+          exitStackOrigins reach live look due rep own owed rfl).unread s st look g was) named
 
 /-- A close consumes the object's state and fills the owned receiver.
 Use the clearance recorded at the close for the top frame and stack
@@ -199,7 +199,7 @@ theorem Landing.delivery {o : ObjId} {d : Place} {tail : List Pending}
   have well := released_ranges released wf
   have between : Paths prior R.tc v mid (R.rootTy st.frames mid) g.act G c a := by
     refine paths.kept (fun _ => rfl) wf (.of_same (binding g.act)) ?_ (fun _ _ _ r _ _ => congrFun typesMid r)
-    rintro h hx valid r ⟨w, ts, root, targets, sel⟩
+    rintro h hx valid r nf ⟨w, ts, root, targets, sel⟩
     have named : Named R m.store g r :=
       ⟨h.name, w, ts, root, targets, sel, i, l, c, a, site, code, state, h, hx, valid, rfl⟩
     obtain ⟨acc, held⟩ := named_at reach live look was named
@@ -208,7 +208,8 @@ theorem Landing.delivery {o : ObjId} {d : Place} {tail : List Pending}
     subst r
     cases k : ob.kind with
     | shared => rw [k] at held; exact unheld held
-    | frozen | word => rw [k] at acc; exact acc
+    | frozen => rw [k] at nf; cases nf
+    | word => rw [k] at acc; exact acc
   have result : Paths prior R.tc v n.store (R.rootTy dest.frames n.store) g.act G c a := by
     rw [types]
     have pos := was
@@ -241,7 +242,7 @@ theorem Landing.delivery {o : ObjId} {d : Place} {tail : List Pending}
         exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le older (ExitFacts.accessible.le acc))
       refine between.kept (fun _ => rfl) well (.of_same fun _ => same _ ExitFacts.accessible.self) ?_
         (fun _ _ _ _ _ _ => rfl)
-      rintro h hx valid r ⟨w, ts, root, targets, sel⟩
+      rintro h hx valid r _ ⟨w, ts, root, targets, sel⟩
       have named : Named R m.store g r :=
         ⟨h.name, w, ts, (binding _ _).symm.trans root, targets, sel, i, l, c, a,
           site, code, state, h, hx, valid, rfl⟩

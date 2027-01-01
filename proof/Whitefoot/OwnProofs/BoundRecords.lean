@@ -296,7 +296,7 @@ theorem initial_records {now : Prop} (reach : R.ReachedOver now K (Machine.start
     (fun x i ts support last => ?_) 0 0 b at_ hb
   · obtain ⟨y, t, par, rfl | rfl⟩ := StartState.reference_names reach.1 hb mem ref
     · exact .inl ⟨t, par⟩
-    · exact .inr ⟨y, rfl⟩
+    · exact .inr ⟨(y, t, .ref), par, rfl⟩
   · obtain ⟨v, mem, _, ref⟩ := entry_pair args.names args.copies par
     exact ⟨v, mem, ref⟩
   · obtain ⟨y, v, root, mem, targets, _⟩ := StartState.last_argument last

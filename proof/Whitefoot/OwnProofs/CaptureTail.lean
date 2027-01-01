@@ -127,7 +127,7 @@ theorem Paths.tail_lower {g : Frame P} {fn j : Nat} {b : Body Ty} {a : AState Ty
       (by rw [stack]; exact List.mem_cons_of_mem _ mem) named).1
   rw [stored]
   refine out.kept (fun _ => rfl) (ranges_after d) (.of_same fun _ => bindArgs_other _ _ _ _ (away _ ExitFacts.accessible.self))
-    (fun h hm ok r hit => bindArgs_other _ _ _ _ (free r (old h hm ok r hit))) ?_
+    (fun h hm ok r _ hit => bindArgs_other _ _ _ _ (free r (old h hm ok r hit))) ?_
   intro h hm valid r hit _
   have named := old h hm valid r hit
   refine (TailSteps.entered_types (d := d) (g := TailSteps.next d entry) rfl rfl (TailSteps.enters ctl)

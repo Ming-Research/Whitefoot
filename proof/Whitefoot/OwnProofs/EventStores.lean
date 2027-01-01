@@ -1344,10 +1344,11 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
         cases names with
         | itself _ _ _ eq => rw [eq] at place; cases place
         | resolves mem =>
-          rcases resolve_subjects mem with ⟨_, _, _, no, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨⟨_, _, _, byte⟩, _⟩
+          rcases resolve_subjects mem with ⟨_, _, _, no, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨⟨_, _, _, byte⟩, _⟩ | ⟨_, eq, _⟩
           · rcases no with no | ⟨_, no⟩ <;> rw [no] at key <;> cases key
           · rw [eq] at key; cases key
           · rw [byte] at key; cases key
+          · rw [eq] at key; cases key
       | word => unfold accessKind; rw [place, key]; trivial
       | crossing => unfold accessKind; rw [place, key]; trivial
       | key r =>

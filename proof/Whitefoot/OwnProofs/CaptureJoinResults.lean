@@ -58,14 +58,14 @@ theorem WaitingOn.cleanup (wait : WaitingOn d p ms ss start i y)
   rw [← act] at old ⊢
   refine Paths.keep_selection (a := d.output) original.good (fun _ => rfl) (ranges_at live agree look top)
     (.of_same (bindings f top)) ?_ (fun _ _ _ r _ _ => congrFun types r) mem valid old
-  intro a ha ok r hit
+  intro a ha ok r nf hit
   obtain ⟨v, ts, root, targets, sel⟩ := hit
   have named : Named d.R (ms i).store f r :=
     ⟨a.name, v, ts, root, targets, sel, d.fn, d.j, d.b, d.input, here, d.body, d.state,
       a, kept a ha ok, ok, rfl⟩
   obtain ⟨accessible, owned⟩ := named_at reach live look top named
   exact same r (StrandLocal.readable_of_accessible (ExitHistory.frame_ids reach live strand f top)
-    r accessible owned)
+    r nf accessible owned)
 
 theorem WaitingOn.join_delivery (wait : WaitingOn d p ms ss start i y)
     (past : ∀ j, start < j → j < i → d.R.Reached (ms j) ∧ d.R.Arrival (ms j) ∧

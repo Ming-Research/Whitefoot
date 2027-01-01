@@ -76,7 +76,8 @@ def OrdinarySource [DecidableEq T] (c : Started SiteCode) (view : LaunchReading 
         let logical := original.below suffix
         let physicalPlace : Place := ⟨b.place.root, original.path⟩
         ((b.place = logical ∧ ¬ CopyRoot b.place.root) ∨
-          (CopyRoot b.place.root ∧ logical.outsideCopies = true ∧ b.place = logical.redirectBy st.redirect ∧
+          (CopyRoot b.place.root ∧ logical.outsideCopies = true ∧ logical.root.isFrozen = false ∧
+            b.place = logical.redirectBy st.redirect ∧
             ∀ cell ∈ cells, cell.places.covers logical ≠ true)) ∧
         (if d = j then PositionBasis rootTy typeOf corresponds (ms j) key physicalPlace
          else PositionBasis rootTy typeOf corresponds (ms (d + 1)) key physicalPlace)

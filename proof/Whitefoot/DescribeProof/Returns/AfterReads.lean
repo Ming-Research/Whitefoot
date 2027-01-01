@@ -227,7 +227,7 @@ theorem index_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {t baseTy : T} {part : WinPart} {w : Place} {i : Sym} {n m head cap : Nat}
     (cx : o.CoverAt self v x (xs ++ .index baseTy i :: rest))
     (cy : o.CoverAt self true y (ys ++ [.part t part]))
-    (ne : x ≠ y)
+    (ne : x ≠ y) (unfrozen : w.root.isFrozen = false)
     (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
     (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
     (plain : PlainSteps xs) (storage : o.tc.segmented baseTy = false)
@@ -239,7 +239,7 @@ theorem index_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
       lengthAdmits (ownedAt b (w.below [Layout.len])) (val i) := by
   rcases Nat.lt_trichotomy n m with up | eq | down
   · obtain ⟨windows, growth⟩ := grow up
-    have bound := windows v x y xs ys (.index baseTy i) rest t part w n head cap cx cy ne growth left right desc
+    have bound := windows v x y xs ys (.index baseTy i) rest t part w n head cap cx cy ne growth unfrozen left right desc
     exact growth_keeps (step := .index baseTy i) (val := val) old now (Nat.le_of_lt up) bound rfl
   · rw [admission_at_length old, admission_at_length now, eq]
   · obtain ⟨apart, last⟩ := shrink down
@@ -258,7 +258,7 @@ theorem range_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {t : T} {part : WinPart} {w : Place} {lo hi : Sym} {i n m head cap : Nat}
     (cx : o.CoverAt self v x (xs ++ [.range t lo hi]))
     (cy : o.CoverAt self true y (ys ++ [.part t part]))
-    (ne : x ≠ y)
+    (ne : x ≠ y) (unfrozen : w.root.isFrozen = false)
     (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
     (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
     (storage : o.tc.segmented t = false) (desc : descriptor s w = some (n, head, cap))
@@ -270,7 +270,7 @@ theorem range_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
       lengthAdmits (ownedAt b (w.below [Layout.len])) i := by
   rcases Nat.lt_trichotomy n m with up | eq | down
   · obtain ⟨windows, growth⟩ := grow up
-    have bound := windows v x y xs ys (.range t lo hi) [] t part w n head cap cx cy ne growth left right desc
+    have bound := windows v x y xs ys (.range t lo hi) [] t part w n head cap cx cy ne growth unfrozen left right desc
     refine growth_keeps (step := .range t lo hi) (val := val) old now (Nat.le_of_lt up) bound ?_
     change (val lo : Int) ≤ (i : Int) ∧ (i : Int) < (val hi : Int)
     omega
@@ -291,7 +291,7 @@ theorem lookup_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {t u : T} {sel : Sel} {r : StepR T} {part : WinPart} {w : Place} {i : Int} {n m head cap : Nat}
     (cx : o.CoverAt self v x (xs ++ r :: rest))
     (cy : o.CoverAt self true y (ys ++ [.part t part]))
-    (ne : x ≠ y)
+    (ne : x ≠ y) (unfrozen : w.root.isFrozen = false)
     (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
     (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
     (path : RegionReads.FromTyped o.tc u sel (xs ++ r :: rest))
@@ -317,13 +317,13 @@ theorem lookup_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
       have natural : i = (i.toNat : Int) := by omega
       exact natural.trans (congrArg Int.ofNat (pos i.toNat natural).symm)
     rw [eq]
-    exact index_kept cx cy ne left right plain storage desc len fit old now grow shrink
+    exact index_kept cx cy ne unfrozen left right plain storage desc len fit old now grow shrink
   | range b lo hi =>
     change some b = some t at base
     obtain rfl := Option.some.inj base
     obtain rfl := last _ lo hi rfl
     obtain ⟨j, rfl, lower, upper⟩ := pos
-    exact range_kept cx cy ne left right storage desc fit old now grow shrink lower upper
+    exact range_kept cx cy ne unfrozen left right storage desc fit old now grow shrink lower upper
   | segment b j =>
     change some b = some t at base
     obtain rfl := Option.some.inj base

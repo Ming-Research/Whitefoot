@@ -182,7 +182,8 @@ theorem MemberLaunch.ordinary_after [DecidableEq T]
         let logical := original.below suffix
         let physicalPlace : Place := ⟨b.place.root, original.path⟩
         ((b.place = logical ∧ ¬ CopyRoot b.place.root) ∨
-          (CopyRoot b.place.root ∧ logical.outsideCopies = true ∧ b.place = logical.redirectBy st.redirect ∧
+          (CopyRoot b.place.root ∧ logical.outsideCopies = true ∧ logical.root.isFrozen = false ∧
+            b.place = logical.redirectBy st.redirect ∧
             ∀ cell ∈ cells, cell.places.covers logical ≠ true)) ∧
         (∀ i, d < i → i ≤ t → b.place.root.inLifetime (ms i)) ∧
         (if d = j then b.place.root.inLifetime (ms j) ∧

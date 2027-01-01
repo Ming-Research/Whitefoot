@@ -65,8 +65,8 @@ theorem each_objects {Q : Type} (as : List (List (String × Held))) (m : Machine
 
 /-- Member arguments are references. Installing them cannot introduce
 an owned handle, even between successive installations. -/
-private theorem next_handles {Q : Type} {a : ActId} (m : Machine Q) (i : Nat)
-    {args : List (String × Held)} (refs : ∀ z ∈ args, ∃ y, z.2 = .ref (Place.binding a y)) :
+private theorem next_handles {Q : Type} (m : Machine Q) (i : Nat)
+    {args : List (String × Held)} (refs : ∀ z ∈ args, z.2.targets.isSome = true) :
     ∀ z ∈ (beginNext s o site m i args).store.roots, ∀ x ∈ z.2.handleList, z ∈ m.store.roots := by
   unfold beginNext
   rw [FrameStep.emit_store]
@@ -78,19 +78,24 @@ private theorem next_handles {Q : Type} {a : ActId} (m : Machine Q) (i : Nat)
   | nil => exact fun _ _ h _ _ => h
   | cons first rest ih =>
     obtain ⟨n, v⟩ := first
-    obtain ⟨y, eq⟩ := refs (n, v) List.mem_cons_self
-    change v = _ at eq
-    subst v
+    have reference : v.targets.isSome = true := refs (n, v) List.mem_cons_self
+    have empty : v.handleList = [] := by
+      cases v with
+      | owned => cases reference
+      | ref => rfl
+      | range => rfl
     intro b z mem x has
     have inStep := ih (fun e he => refs e (List.mem_cons_of_mem _ he))
-      (b.setRoot (.binding id n) (some (.ref (Place.binding a y)))) z mem x has
+      (b.setRoot (.binding id n) (some v)) z mem x has
     rcases List.mem_cons.mp inStep with rfl | old
-    · cases has
+    · change x ∈ v.handleList at has
+      rw [empty] at has
+      cases has
     · exact (List.mem_filter.mp old).1
 
 omit [PointReading P] in
-private theorem each_handles {Q : Type} {a : ActId} (m : Machine Q) (i : Nat)
-    (es : Launch.Entries P) (refs : ∀ e ∈ es, ∀ z ∈ e.2, ∃ y, z.2 = .ref (Place.binding a y)) :
+private theorem each_handles {Q : Type} (m : Machine Q) (i : Nat)
+    (es : Launch.Entries P) (refs : ∀ e ∈ es, ∀ z ∈ e.2, z.2.targets.isSome = true) :
     ∀ z ∈ (beginEach s o site m i (es.map Prod.snd)).store.roots, ∀ x ∈ z.2.handleList, z ∈ m.store.roots := by
   induction es generalizing m i with
   | nil => exact fun _ h _ _ => h
@@ -301,7 +306,7 @@ theorem begins_path {pieces : Machine (Point P) → StepSource → Machine (Poin
         ∀ o ∈ z.2.handleList, z ∈ u.store.roots := by
       intro z mem x has
       exact handles z (next_handles (s := t.id) (o := f.origin) (site := site) B i
-        (passed (pt, args) List.mem_cons_self).2 z mem x has) x has
+        (fun z hz => ((passed (pt, args) List.mem_cons_self).2 z hz).reference) z mem x has) x has
     refine .step _ ((beginNext t.id f.origin site B i args).setStrand
       (entering R sizes t f fs (installing R u f entry) (k + 1))) _ (.strand t.id) (given _ _ _ ⟨start, timed, finish, rfl,
       .inr (enter_mid live found active frames here kept node lo (by omega) objects handles),
@@ -591,7 +596,7 @@ theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Po
   have mid₃ : Mid R sizes u t (B₂.setStrand (entering R sizes t f fs (installing R u f entry) k₂)) :=
     enter_mid live found running.active frames here kept₂ known (by omega) (by rw [count]; omega)
       (each_objects _ _ _) (each_handles (s := t.id) (o := f.origin) (site := (u.counts f.origin).sites)
-        B₁ 0 ((entry, args) :: ms) fun e he => (passed e he).2)
+        B₁ 0 ((entry, args) :: ms) fun e he z hz => ((passed e he).2 z hz).reference)
   -- the first member's node is no loop head
   have quiet : ∀ st g gs fn' j bd, ((view u).setStrand (entering R sizes t f fs q₁ k₁)).strand? t.id = some st →
       st.frames = g :: gs → nodes R.nodeOf g.point = some (fn', j) → R.prog[fn']? = some bd →
