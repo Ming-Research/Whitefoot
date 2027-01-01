@@ -143,13 +143,14 @@ theorem acts_nodes (laws : StateLaws (siteStateSetting src)) {acts : List (Act (
         subst first'
         exact .inr ⟨before, name, r, a, b, ty, after, rest', key, clean, is⟩
 
-/-- What the judgment of a code gives of the transfers into the points of a
-region, such as a member's own, and what is given of the points outside it. -/
+/-- What the judgment of a code gives of the transfers into the points `region`
+holds of, such as a member's own with those before it. Each edge into one that
+has a state to begin in comes from another. -/
 structure TableFormed (c : SrcCode (siteStateSetting src)) (derive : SiteState src → Obligation → Bool)
-    (available : List (SPt × HeldProducts)) (region : SPt → Prop) : Prop where
-  wf : ∀ p st, SiteSteps.siteAt c derive p = some st → st.WellFormed = true
-  edge : ∀ q, region q → ∀ p acts st, (p, acts) ∈ (SymCode.into c q : Into (siteStateSetting src) SPt).edges →
-    SiteSteps.siteAt c derive p = some st → EdgeFormed st acts ∧ RowsFit st acts
+    (region : SPt → Prop) : Prop where
+  wf : ∀ p, region p → ∀ st, SiteSteps.siteAt c derive p = some st → st.WellFormed = true
+  edge : ∀ q, region q → ∀ p acts, (p, acts) ∈ (SymCode.into c q : Into (siteStateSetting src) SPt).edges →
+    ∀ st, SiteSteps.siteAt c derive p = some st → region p ∧ EdgeFormed st acts ∧ RowsFit st acts
   joined : ∀ q, region q → ∀ j fork inputs fs sts, SymCode.into c q = .join j fork inputs →
     SiteSteps.siteAt c derive fork = some fs → edgeStates c derive inputs = some sts → joinFormed j fs sts = true
   header : ∀ q, region q → ∀ p acts info st, SymCode.into c q = .header p acts info →
@@ -158,7 +159,6 @@ structure TableFormed (c : SrcCode (siteStateSetting src)) (derive : SiteState s
     SiteSteps.siteAt c derive p = some st → info.formedIn (siteActs st before) = true ∧
       EdgeFormed (callContinuation _ (siteActs st before) info) after ∧
       RowsFit (callContinuation _ (siteActs st before) info) after
-  outside : ∀ p, ¬ region p → ∀ st, SiteSteps.siteAt c derive p = some st → ∀ z ∈ savedAt available p, SavedNode st z
 
 /-- A point with a state is one the walk has. -/
 theorem listed_of_state {p : SPt} {st : SiteState src} (look : SiteSteps.siteAt c derive p = some st) :
@@ -183,9 +183,10 @@ private theorem made_from (ordered : SymCode.Ordered c) {q : SPt} {s : SiteState
   exact ⟨raw, eq, is.symm⟩
 
 private theorem node_step (laws : StateLaws (siteStateSetting src)) (ordered : SymCode.Ordered c)
-    (table : ProductTable c derive available) {region : SPt → Prop} (ok : TableFormed c derive available region)
+    (table : ProductTable c derive available) {region : SPt → Prop} (ok : TableFormed c derive region)
     {q : SPt} (here : region q)
-    (ih : ∀ p ∈ (SymCode.into c q : Into (siteStateSetting src) SPt).deps, ∀ st, SiteSteps.siteAt c derive p = some st →
+    (ih : ∀ p ∈ (SymCode.into c q : Into (siteStateSetting src) SPt).deps, region p → ∀ st,
+      SiteSteps.siteAt c derive p = some st →
       ∀ z ∈ savedAt available p, SavedNode st z) {s : SiteState src} (look : SiteSteps.siteAt c derive q = some s) :
     ∀ z ∈ savedAt available q, SavedNode s z := by
   intro z mem
@@ -197,9 +198,9 @@ private theorem node_step (laws : StateLaws (siteStateSetting src)) (ordered : S
       (siteActs st acts).WellFormed = true ∧
         ∀ z ∈ productsAfter src st acts (savedAt available p), SavedNode (siteActs st acts) z := by
     intro p acts st edge dep at_
-    obtain ⟨formed, fit⟩ := edges p acts st edge at_
-    obtain ⟨wf, _, nodes⟩ := acts_nodes laws (ok.wf p st at_) formed fit
-    exact ⟨wf, fun z mem => nodes z ((made_origin mem).imp_left (ih p dep st at_ z))⟩
+    obtain ⟨from_, formed, fit⟩ := edges p acts edge st at_
+    obtain ⟨wf, _, nodes⟩ := acts_nodes laws (ok.wf p from_ st at_) formed fit
+    exact ⟨wf, fun z mem => nodes z ((made_origin mem).imp_left (ih p dep from_ st at_ z))⟩
   have joined := ok.joined q here
   have header_ := ok.header q here
   have returned := ok.returned q here
@@ -266,14 +267,15 @@ private theorem node_step (laws : StateLaws (siteStateSetting src)) (ordered : S
     exact ((nodes z (saved_invariant at_ mem)).kept after quiet.adds.nodes).kept
       (closed laws after).1 (closed laws after).2
 
-/-- **Every product saved at a point is a node of the state there**, whichever
-path the state was made over. -/
+/-- **Every product saved at a point of the region is a node of the state there**,
+whichever path the state was made over. -/
 theorem made_nodes (laws : StateLaws (siteStateSetting src)) (ordered : SymCode.Ordered c)
-    (table : ProductTable c derive available) {region : SPt → Prop} (ok : TableFormed c derive available region)
-    {p : SPt} {st : SiteState src} (look : SiteSteps.siteAt c derive p = some st) :
+    (table : ProductTable c derive available) {region : SPt → Prop} (ok : TableFormed c derive region)
+    {p : SPt} (here : region p) {st : SiteState src} (look : SiteSteps.siteAt c derive p = some st) :
     ∀ z ∈ savedAt available p, SavedNode st z := by
   have all : ∀ n (before after : List SPt), before.length = n → SymCode.order c = before ++ after →
-      ∀ p ∈ before, ∀ st, SiteSteps.siteAt c derive p = some st → ∀ z ∈ savedAt available p, SavedNode st z := by
+      ∀ p ∈ before, region p → ∀ st, SiteSteps.siteAt c derive p = some st →
+        ∀ z ∈ savedAt available p, SavedNode st z := by
     intro n
     induction n with
     | zero =>
@@ -281,7 +283,7 @@ theorem made_nodes (laws : StateLaws (siteStateSetting src)) (ordered : SymCode.
       rw [List.length_eq_zero_iff.mp size] at mem
       cases mem
     | succ n ih =>
-      intro before after size order p mem st look
+      intro before after size order p mem here st look
       rcases List.eq_nil_or_concat before with none_ | ⟨early, last, eq⟩
       · rw [none_] at mem
         cases mem
@@ -291,13 +293,11 @@ theorem made_nodes (laws : StateLaws (siteStateSetting src)) (ordered : SymCode.
       have order' : SymCode.order c = early ++ last :: after := by simpa using order
       have earlier := ih early (last :: after) size' order'
       rcases List.mem_append.mp mem with old | new
-      · exact earlier p old st look
+      · exact earlier p old here st look
       obtain rfl := List.mem_singleton.mp new
-      by_cases here : region p
-      · exact node_step laws ordered table ok here
-          (fun d dep st at_ => earlier d (ordered.2.1 early p after order' d dep) st at_) look
-      · exact ok.outside p here st look
-  exact all _ (SymCode.order c) [] rfl (List.append_nil _).symm p (listed_of_state look) st look
+      exact node_step laws ordered table ok here
+        (fun d dep from_ st at_ => earlier d (ordered.2.1 early p after order' d dep) from_ st at_) look
+  exact all _ (SymCode.order c) [] rfl (List.append_nil _).symm p (listed_of_state look) here st look
 
 /-! ## They hold along a run -/
 
@@ -319,7 +319,8 @@ value there**, at every valuation the run leaves that covers the arrival. Of a
 run that begins at a member it asks the same of the member's first arrival. -/
 theorem run_products (rules : SiteRules src) (ordered : SymCode.Ordered c)
     (sound : DerivesSound (siteStateSetting src) derive) (table : ProductTable c derive available)
-    {region : SPt → Prop} (ok : TableFormed c derive available region)
+    {region : SPt → Prop} (ok : TableFormed c derive region)
+    (reached : ∀ q ∈ c.order, (∀ m, base = some m → m.region q) → region q)
     (begun : ∀ m, base = some m → SiteSteps.siteAt c derive m.point = some m.state ∧
       SitePoint row alive m.state m.at_ m.prior m.value)
     (start : ∀ m, base = some m → ∀ z ∈ savedAt available m.point, ∀ v, m.prior v →
@@ -360,7 +361,7 @@ theorem run_products (rules : SiteRules src) (ordered : SymCode.Ordered c)
       exact (made_origin (saved_step look mem)).imp_left fun old => ih.1 st look z (.inl old)
     · exact .inl (ih.1 st look z (.inr outer))
   | join q j fork fs inputs sts i p acts st a b prior out loops listed edge atFork states formed wfs rooted selected
-      look fresh before taken ih =>
+      look fresh within before taken ih =>
     obtain ⟨s, v, here, point, _⟩ := run_covered rules ordered sound before begun
     obtain rfl := Option.some.inj (look.symm.trans here)
     obtain ⟨_, next, _, _⟩ := point.acts rules taken
@@ -385,7 +386,7 @@ theorem run_products (rules : SiteRules src) (ordered : SymCode.Ordered c)
       ((performs_saved laws taken.run point.measured.wf.wellFormed from_ v left_ covered).kept wf joined sub keeps).kept
         joined (closed laws joined).1 (closed laws joined).2 fun _ _ => rfl
     rcases mem with mem | outer
-    · have node := made_nodes laws ordered table ok at_ z mem
+    · have node := made_nodes laws ordered table ok (reached q listed within) at_ z mem
       rw [table q listed _ at_, edge] at mem
       obtain ⟨x, y, r⟩ := z
       obtain ⟨st', at', w, other⟩ := join_input mem (List.mem_of_getElem? selected)
@@ -521,7 +522,8 @@ theorem run_products (rules : SiteRules src) (ordered : SymCode.Ordered c)
 operands hold. -/
 theorem run_valid (rules : SiteRules src) (ordered : SymCode.Ordered c)
     (sound : DerivesSound (siteStateSetting src) derive) (table : ProductTable c derive available)
-    {region : SPt → Prop} (ok : TableFormed c derive available region)
+    {region : SPt → Prop} (ok : TableFormed c derive region)
+    (reached : ∀ q ∈ c.order, (∀ m, base = some m → m.region q) → region q)
     (begun : ∀ m, base = some m → SiteSteps.siteAt c derive m.point = some m.state ∧
       SitePoint row alive m.state m.at_ m.prior m.value)
     (start : ∀ m, base = some m → ∀ z ∈ savedAt available m.point, ∀ v, m.prior v →
@@ -529,9 +531,11 @@ theorem run_valid (rules : SiteRules src) (ordered : SymCode.Ordered c)
     {p : SPt} {a : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {loops : List (OpenLoop src)}
     (run : RunFrom c derive row alive id base p a prior loops) {s : SiteState src}
     (look : SiteSteps.siteAt c derive p = some s) {v : SValuation} (input : prior v) (cover : CoversUnder _ s a v) :
-    ValidProducts (contentIndex (evalAll _ v s)) (savedAt available p) :=
-  valid_of_saved (ok.wf p s look) fun z mem =>
-    (run_products rules ordered sound table ok begun start run).1 s look z (.inl mem) v input cover
+    ValidProducts (contentIndex (evalAll _ v s)) (savedAt available p) := by
+  obtain ⟨t, _, here, point, _⟩ := run_covered rules ordered sound run begun
+  obtain rfl := Option.some.inj (look.symm.trans here)
+  exact valid_of_saved point.measured.wf.wellFormed fun z mem =>
+    (run_products rules ordered sound table ok reached begun start run).1 s look z (.inl mem) v input cover
 
 #print axioms made_nodes
 #print axioms run_products

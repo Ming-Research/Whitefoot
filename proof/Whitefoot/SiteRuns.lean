@@ -72,16 +72,20 @@ structure VisitReads (row : List RowEntry) (alive : String → Prop) (derive : S
     (info.stated.flatMap Stated.readUses) (TracksSelection row alive (headerValues _ derive enter info))
 
 /-- Where a member begins: the point it enters, the state there, its first
-arrival and a valuation that covers it. -/
+arrival and a valuation that covers it. Its run stays at the points `region`
+holds of. -/
 structure Entered (src : Source) where
   point : SPt
   state : SiteState src
   at_ : ArrivalAt (siteStateSetting src)
   prior : SValuation → Prop
   value : SValuation
+  region : SPt → Prop
 
 /-- A run over the code of a member, in the states of its own table. With no
-`base` it begins at the function's entry, and else where the member does. -/
+`base` it begins at the function's entry, and else where the member does. At a
+join it says that the member holds the point: what the other arms made is known
+there from the member's judgment alone. -/
 inductive RunFrom (c : SrcCode (siteStateSetting src)) (derive : SiteState src → Obligation → Bool)
     (row : List RowEntry) (alive : String → Prop) (id : ActId) (base : Option (Entered src)) :
     SPt → ArrivalAt (siteStateSetting src) → (SValuation → Prop) → List (OpenLoop src) → Prop
@@ -96,6 +100,7 @@ inductive RunFrom (c : SrcCode (siteStateSetting src)) (derive : SiteState src �
       edgeStates c derive inputs = some sts → joinFormed j fs sts = true →
       (∀ s ∈ sts, s.WellFormed = true) → (∀ s ∈ sts, s.knownRooted = true) →
       inputs[i]? = some (p, acts) → siteAt c derive p = some st → (siteActs st acts).namesJoin j = false →
+      (∀ m, base = some m → m.region q) →
       RunFrom c derive row alive id base p a prior loops → SiteEdge row id st acts a b prior out →
       RunFrom c derive row alive id base q (joinArrival b j i)
         (fun w => ∃ v, out v ∧ CoversUnder _ (siteActs st acts) b v ∧ w = v.atJoin (siteActs st acts) b j i) loops
@@ -299,7 +304,7 @@ theorem run_covered (rules : SiteRules src) (ordered : SymCode.Ordered c)
     rw [look]
     rfl
   | join q j fork fs inputs sts i p acts st a b prior out loops listed edge atFork states formed wfs rooted selected
-      look fresh _ taken ih =>
+      look fresh _ _ taken ih =>
     obtain ⟨s, v, here, point, open_⟩ := ih
     obtain rfl := Option.some.inj (look.symm.trans here)
     obtain ⟨w, next, keeps, sub⟩ := point.acts rules taken

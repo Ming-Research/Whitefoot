@@ -3238,6 +3238,7 @@ public import Whitefoot.SafetyProof.SiteJoins
 public import Whitefoot.SafetyProof.SiteHeaders
 public import Whitefoot.SafetyProof.AddedCalls
 public import Whitefoot.SafetyProof.MemberPoints
+public import Whitefoot.SafetyProof.MemberProducts
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.DescribeProof.Operations
 public import Whitefoot.DescribeProof.Formed.Inputs

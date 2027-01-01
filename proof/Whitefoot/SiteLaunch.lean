@@ -316,7 +316,8 @@ theorem members_share {enter : SiteState src} {v : SValuation} (wf : enter.WellF
 
 /-- Two iterations of one launch, each on its own path in the member's code.
 At any two arrivals, one on each path, both states are covered and give one
-content to each value computed before the loop. -/
+content to each value computed before the loop. `region` holds of the points the
+iterations stay at. -/
 theorem iterations_share (rules : SiteRules src) {code : SrcCode (siteStateSetting src)}
     {derive : SiteState src → Obligation → Bool} (ordered : SymCode.Ordered code)
     (sound : DerivesSound (siteStateSetting src) derive) {row : List RowEntry} {alive : String → Prop} {id : ActId}
@@ -325,11 +326,11 @@ theorem iterations_share (rules : SiteRules src) {code : SrcCode (siteStateSetti
     (listed : p ∈ code.order) (into : SymCode.into code p = .header e acts (alone info))
     (look : siteAt code derive e = some st) (run : SiteRun code derive row alive id e a prior loops)
     (taken : SiteEdge row id st acts a b prior out) {n : Counted} {lower upper : Int}
-    (range : CountedRange derive (siteActs st acts) b info n lower upper) :
+    (range : CountedRange derive (siteActs st acts) b info n lower upper) (region : SPt → Prop) :
     ∀ (y₁ y₂ : StrandId) (z₁ z₂ : Int), FreshPlacement (siteActs st acts) b (.binding (y₁, 0) n.root) →
       FreshPlacement (siteActs st acts) b (.binding (y₂, 0) n.root) →
       lower ≤ z₁ → z₁ < upper → 0 ≤ z₁ → z₁ < 2 ^ 64 → lower ≤ z₂ → z₂ < upper → 0 ≤ z₂ → z₂ < 2 ^ 64 →
-      ∃ m₁ m₂ : Entered src, m₁.point = p ∧ m₂.point = p ∧
+      ∃ m₁ m₂ : Entered src, m₁.point = p ∧ m₂.point = p ∧ m₁.region = region ∧ m₂.region = region ∧
         m₁.at_ = launchedAt b y₁ n.root z₁ ∧ m₂.at_ = launchedAt b y₂ n.root z₂ ∧
         ∀ {p₁ p₂ a₁ a₂ prior₁ prior₂ loops₁ loops₂},
           RunFrom code derive row alive (y₁, 0) (some m₁) p₁ a₁ prior₁ loops₁ →
@@ -342,9 +343,9 @@ theorem iterations_share (rules : SiteRules src) {code : SrcCode (siteStateSetti
   intro y₁ y₂ z₁ z₂ fresh₁ fresh₂ low₁ high₁ zero₁ bound₁ low₂ high₂ zero₂ bound₂
   obtain ⟨w₁, _, _, from₁, enters₁, in₁⟩ := each y₁ z₁ fresh₁ low₁ high₁ zero₁ bound₁
   obtain ⟨w₂, _, _, from₂, enters₂, in₂⟩ := each y₂ z₂ fresh₂ low₂ high₂ zero₂ bound₂
-  let m₁ : Entered src := ⟨p, start, launchedAt b y₁ n.root z₁, FromLaunch (siteActs st acts) b out, w₁⟩
-  let m₂ : Entered src := ⟨p, start, launchedAt b y₂ n.root z₂, FromLaunch (siteActs st acts) b out, w₂⟩
-  refine ⟨m₁, m₂, rfl, rfl, rfl, rfl, ?_⟩
+  let m₁ : Entered src := ⟨p, start, launchedAt b y₁ n.root z₁, FromLaunch (siteActs st acts) b out, w₁, region⟩
+  let m₂ : Entered src := ⟨p, start, launchedAt b y₂ n.root z₂, FromLaunch (siteActs st acts) b out, w₂, region⟩
+  refine ⟨m₁, m₂, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
   intro p₁ p₂ a₁ a₂ prior₁ prior₂ loops₁ loops₂ run₁ run₂
   obtain ⟨s₁, v₁, found₁, point₁, sub₁, kept₁⟩ := member_covered (m := m₁) rules ordered sound found enters₁ run₁
   obtain ⟨s₂, v₂, found₂, point₂, sub₂, kept₂⟩ := member_covered (m := m₂) rules ordered sound found enters₂ run₂

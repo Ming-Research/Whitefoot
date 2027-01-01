@@ -506,12 +506,13 @@ theorem entries {x : Found} {lower upper : Int} (h : ok x lower upper = true) (r
 arrivals, one on each path, both states are covered and give one content to
 each value computed before the loop. -/
 theorem shares {x : Found} {lower upper : Int} (h : ok x lower upper = true) (rules : SiteRules source)
-    (ordered : SymCode.Ordered x.code) (sound : DerivesSound _ x.derive) :
+    (ordered : SymCode.Ordered x.code) (sound : DerivesSound _ x.derive) (region : SPt → Prop) :
     ∃ (enter : SiteState source) (b : ArrivalAt (siteStateSetting source)) (n : String), b.store = x.last.store ∧
       ∀ (y₁ y₂ : StrandId) (z₁ z₂ : Int), FreshPlacement enter b (.binding (y₁, 0) n) →
         FreshPlacement enter b (.binding (y₂, 0) n) → lower ≤ z₁ → z₁ < upper → 0 ≤ z₁ → z₁ < 2 ^ 64 →
         lower ≤ z₂ → z₂ < upper → 0 ≤ z₂ → z₂ < 2 ^ 64 →
         ∃ m₁ m₂ : Entered source, m₁.point = x.loop ∧ m₂.point = x.loop ∧
+          m₁.region = region ∧ m₂.region = region ∧
           m₁.at_ = launchedAt b y₁ n z₁ ∧ m₂.at_ = launchedAt b y₂ n z₂ ∧
           ∀ {p₁ p₂ a₁ a₂ prior₁ prior₂ loops₁ loops₂},
             RunFrom x.code x.derive [] (fun _ => True) (y₁, 0) (some m₁) p₁ a₁ prior₁ loops₁ →
@@ -521,7 +522,7 @@ theorem shares {x : Found} {lower upper : Int} (h : ok x lower upper = true) (ru
               ∀ n ∈ enter.nodes, contentIn (evalAll _ v₁ s₁) n.name = contentIn (evalAll _ v₂ s₂) n.name := by
   obtain ⟨e, acts, info, st, a, b, prior, out, loops, n, l⟩ := launched h (fun _ => True) ([], 0)
   exact ⟨siteActs st acts, b, n.root, l.store,
-    iterations_share rules ordered sound l.listed l.into l.look l.run l.edge l.range⟩
+    iterations_share rules ordered sound l.listed l.into l.look l.run l.edge l.range region⟩
 
 def declares {σ : StateSetting} : Act σ → Bool
   | .declare .. => true
