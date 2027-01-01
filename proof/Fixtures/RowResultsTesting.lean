@@ -266,15 +266,31 @@ def givenConversion (x : Term) : State σ :=
 #guard derived (entry [all 0 1 (converts (elem "v" (n "k")))]) (converts (elem "v" (number 0)))
 
 /-! DER-1 reaches the read behind an integer application in a comparison. -/
-def swapped (lo : Int) : State σ :=
-  (entry [all lo 4 (.cmp .le (rowOf "ibswap" [elem "a" (n "k")]) (number 4))]).applyAll
+def swappedUnder (lo : Int) (clause : Term → Rel) : State σ :=
+  (entry [all lo 4 (clause (rowOf "ibswap" [elem "a" (n "k")]))]).applyAll
     [.lit "idx" (.int 64 false 1) (.owned Ty.u64), .read "word" "a" [.index "idx"],
      .row "swapped" "ibswap" ["word"] (.owned Ty.u64), localValue "swapped"]
+
+def swapped (lo : Int) := swappedUnder lo fun t => .cmp .le t (number 4)
 
 #guard (swapped 1).WellFormed
 #guard derived (swapped 1) (.cmp .le (n "swapped") (number 4))
 #guard !derived (swapped 1) (.cmp .le (n "swapped") (number 3))
 #guard !derived (swapped 2) (.cmp .le (n "swapped") (number 4))
+
+/-- REL-2 permits a computed value inside an affine expression on either
+side. The selected tuple supplies exactly the same bound in each case. -/
+def affineBound (clause : Term → Rel) : Bool :=
+  let inside := swappedUnder 1 clause
+  let outside := swappedUnder 2 clause
+  let goal := fun z => Rel.cmp .le (n "swapped") (number z)
+  inside.WellFormed && outside.WellFormed && derived inside (goal 4) &&
+    !derived inside (goal 3) && !derived outside (goal 4)
+
+#guard affineBound fun t => .cmp .le (.add t (number 1)) (number 5)
+#guard affineBound fun t => .cmp .le (number 1) (.sub (number 5) t)
+#guard affineBound fun t => .cmp .le (.mul (number 2) (.add (number 1) t)) (number 10)
+#guard affineBound fun t => .cmp .le (.sub (.mul t (number 2)) (number 1)) (number 7)
 
 /-! STATE-3. Both effect entries select in the incoming Pair. Its head is
 an array of two bytes. A later entry must not discard the first one's path. -/
