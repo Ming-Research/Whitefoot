@@ -34,6 +34,16 @@ theorem run_covers {b : Place} {es ks : List Place} {k : RunBase} {ty : σ.Ty}
     (each : ∀ q ∈ es, b.covers q = true) {y : Place × σ.Ty} (mem : y ∈ (Held.range k es ks).typedPlaces ty) :
     b.covers y.1 = true := each y.1 (places_held mem)
 
+/-- A place that is a word beside the places steps lead to has no elements and no entries. -/
+theorem wordType_elements {s : Store} {A : Place → σ.Ty → Prop} {x : Place} {ty el : σ.Ty}
+    (at_ : Placed σ s A (x, ty)) (word : Wordlike σ s A x) (source : σ.element ty = some el ∨ σ.entry ty = some el) :
+    False := by
+  rcases at_ with one | one
+  · have off := word x ty ⟨x, ty, one, ledFrom_self s _ _⟩
+    rw [covers_self] at off
+    cases off
+  · exact source.elim (fun h => one.type.whole none _ _ (.slot 0 el h)) fun h => one.type.whole none _ _ (.entry 0 el h)
+
 /-- A path that goes on from the one place a reference refers to, by the same path of the
 root or below the same element, is settled. -/
 theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ}
@@ -44,7 +54,8 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
     (proj : tg'.projection = tg.projection)
     (longer : (tg.capture = .plain ∧ tg'.capture = .plain ∧ tg'.path = tg.path ++ more) ∨
       ∃ par way, tg.capture = .element par way ∧ tg'.capture = .element par (way ++ more) ∧ tg'.path = tg.path)
-    (counts : CountedPath σ st v more) (noLength : tg'.entriesLength = false) :
+    (counts : CountedPath σ st v more) (noLength : tg'.entriesLength = false)
+    (lengths : tg'.lengths = tg.lengths) :
     Settled σ st v s (Reached σ s A) tg' (.ref q ks) ty := by
   obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_ was.fixed.noLength
   have stand := stand_of cover hp hr hty hb
@@ -60,11 +71,14 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
     · exact one
   have own' : tg'.projection = st.projectionOf tg'.root := by rw [proj, root, own]
   have placed := placed_led (was.places (q0, ty0) List.mem_cons_self) led
-  have words : ∀ x ∈ (Held.ref q ks).typedPlaces ty, Wordlike σ s (Reached σ s A) x.1 → ReadOnly st tg'.root := by
+  have words : ∀ x ∈ (Held.ref q ks).typedPlaces ty, Wordlike σ s (Reached σ s A) x.1 → WordTarget st tg' (.ref q ks) := by
     intro x mem word
     rw [List.mem_singleton.1 mem] at word
-    rw [root]
-    exact was.word (q0, ty0) List.mem_cons_self (placed.2 word)
+    refine (was.word (q0, ty0) List.mem_cons_self (placed.2 word)).part root lengths fun other => ?_
+    rcases longer with ⟨cap, _⟩ | ⟨_, _, _, cap, _⟩
+    · exact absurd cap other
+    · rw [cap]
+      nofun
   have places : ∀ x ∈ (Held.ref q ks).typedPlaces ty, Placed σ s (Reached σ s A) x := by
     intro x mem
     rw [List.mem_singleton.1 mem]
@@ -187,7 +201,8 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
     (hrt : (st.tyOf ref).bind σ.referent = some ty0) (hg : contentIn (evalAll σ v st) ref = some h)
     (plain : tg.capture ≠ .plain) (elem : ∀ par way, tg.capture ≠ .element par way) (root : tg'.root = tg.root)
     (path : tg'.path = tg.path) (cap : tg'.capture = .element ref more)
-    (proj : tg'.projection = st.projectionOf tg.root) (noLength : tg'.entriesLength = false) :
+    (proj : tg'.projection = st.projectionOf tg.root) (noLength : tg'.entriesLength = false)
+    (lengths : tg'.lengths = tg.lengths) :
     Settled σ st v s (Reached σ s A) tg' (.ref q ks) ty := by
   obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_ was.fixed.noLength
   have stand := stand_of cover hp hr hty hb
@@ -229,8 +244,7 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
     exact placed.1
   · intro x mem word
     rw [List.mem_singleton.1 mem] at word
-    rw [root]
-    exact was.word y0 mem0 (placed.2 word)
+    exact (was.word y0 mem0 (placed.2 word)).part root lengths fun _ => by rw [cap]; nofun
   · intro ne p' v' baseTy' parent' h1 h2 h3 h4 y mem above
     obtain rfl := Option.some.inj (h1.symm.trans hp')
     obtain rfl := Option.some.inj (h2.symm.trans hr')
@@ -300,8 +314,10 @@ theorem shorter_settled {st : State σ} {v : SValuation} {s : Store} {A : Place 
     fun x mem => run.each x (some_.subset mem)⟩, fun x mem => placed_same (was.places x (mem_ x mem)), ?_, ?_, ?_,
     ⟨.inr (by rw [proj, root]), ?_, ?_, ?_, ?_, nofun, by rw [path]; exact was.fixed.counted, noLength⟩⟩
   · intro x mem word
-    rw [root]
-    exact was.word x (mem_ x mem) ((placed_led (was.places x (mem_ x mem)) (ledFrom_self s x.1 x.2)).2 word)
+    rcases was.word x (mem_ x mem) ((placed_led (was.places x (mem_ x mem)) (ledFrom_self s x.1 x.2)).2 word) with
+      only | ⟨_, _, _, _, one⟩
+    · exact .inl (by rw [root]; exact only)
+    · cases one
   · intro ne p' v' baseTy' parent' h1 h2 h3 h4 y mem above
     rw [path] at ne
     rw [root] at h1 h2 h4
@@ -397,8 +413,10 @@ theorem slots_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a 
     rw [← eq] at one
     exact one
   · intro x mem word
-    rw [root]
-    exact was.word (b.toPlace, ty0) List.mem_cons_self ((placed_led first (led x.1 (typedPlaces x mem).1)).2 word)
+    have beside := (placed_led first (led x.1 (typedPlaces x mem).1)).2 word
+    rcases was.word (b.toPlace, ty0) List.mem_cons_self beside with only | _
+    · exact .inl (by rw [root]; exact only)
+    · exact (wordType_elements first beside source).elim
   · intro ne p' v' baseTy' parent' h1 h2 h3 h4 y mem above
     rw [path] at ne
     rw [root] at h1 h2 h4

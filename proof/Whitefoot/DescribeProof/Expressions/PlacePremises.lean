@@ -291,7 +291,7 @@ def SpotStarts : Prop :=
     (at_.path = [] → ∀ w, ¬ NumberRef (R.setting src) st v c.store ref w) →
     ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
     ∀ x ∈ h.typedPlaces ty, ∃ ver base, st.rootVer t.root = some ver ∧ st.tyOf ver = some base ∧
-      ∃ u ∈ rootSpots (R.setting src) st v c t.root, LedFrom (R.setting src) c.store u.1 u.2 x.1 x.2
+      ∃ u ∈ rootSpots (R.setting src) st v c t, LedFrom (R.setting src) c.store u.1 u.2 x.1 x.2
 
 /-- #2259 keeps an anchor for the path. Its holder can change. The new
 anchor need only lead to the old one, never all the way to the element. -/
@@ -309,8 +309,8 @@ def SpotLinks : Prop :=
     ∀ t, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v S)) = [t] →
     ∀ ver base, S.rootVer t.root = some ver → S.tyOf ver = some base →
     ∀ x ∈ h.typedPlaces ty, (ownedAt c.store x.1).isSome = true →
-    ∀ u ∈ rootSpots (R.setting src) S v a t.root, LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2 →
-    ∃ y ∈ rootSpots (R.setting src) (S.applyAll between) w c t.root,
+    ∀ u ∈ rootSpots (R.setting src) S v a t, LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2 →
+    ∃ y ∈ rootSpots (R.setting src) (S.applyAll between) w c t,
       LedFrom (R.setting src) c.store y.1 y.2 u.1 u.2
 
 /-- The premises about references that places in use go through, one for each owner. -/

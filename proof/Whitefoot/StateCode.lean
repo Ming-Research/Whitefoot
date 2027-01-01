@@ -1089,23 +1089,25 @@ def TemporarySelects (σ : StateSetting) (st : State σ) (v : SValuation) (s : S
     st.tyOf (st.canon ref) = some t → σ.referent t = some ty →
       SelectedSource σ st v s ref h ty ∧ TargetKept σ st v ref
 
-/-- The places a reference with a target in the root `root` is taken from, each with its
+/-- The places a reference with the target `target` of a root `root` is taken from, each with its
 type: that of the root, where no parameter's reference gives it, and each that a root with
 a valid binding refers to, where its version has a known place and selects a target in
 `root` too. No step leads on from a length of selected entries, so a reference to one is
-no such place. -/
-def rootSpots (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (root : String) :
+no such place. Nor is one that may be a length, as a loop's header saved it, for a target
+a write can go through: a reference taken from it may be a length as well
+(`RefTarget.writable`). -/
+def rootSpots (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (target : RefTarget) :
     List (Place × σ.Ty) :=
   let memo := evalAll σ v st
-  (match st.formal? root, a.place root, (st.rootVer root).bind st.tyOf with
+  (match st.formal? target.root, a.place target.root, (st.rootVer target.root).bind st.tyOf with
     | none, some p, some ty => [(p, ty)]
     | _, _, _ => []) ++
   st.roots.flatMap fun (r, ver) =>
     match contentIn memo ver, (st.tyOf ver).bind σ.referent,
         (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo) with
     | some h, some ty, [t] =>
-      if ((a.place r).any fun p => σ.refValid a.history p.root) && st.placesKnown ver && t.root == root &&
-          !t.entriesLength
+      if ((a.place r).any fun p => σ.refValid a.history p.root) && st.placesKnown ver && t.root == target.root &&
+          (!t.entriesLength && (t.writable || !target.writable))
       then h.typedPlaces ty else []
     | _, _, _ => []
 
@@ -1122,7 +1124,7 @@ def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (a : 
     ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
       targetAt σ st v a.store t h ty = true ∧ InputsKept st t.cond ∧
       ∀ x ∈ h.typedPlaces ty, (ownedAt a.store x.1).isSome = true ∧
-        ∃ u ∈ rootSpots σ st v a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2
+        ∃ u ∈ rootSpots σ st v a t, LedFrom σ a.store u.1 u.2 x.1 x.2
 
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a

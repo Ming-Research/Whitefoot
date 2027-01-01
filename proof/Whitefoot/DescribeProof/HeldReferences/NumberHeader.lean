@@ -72,7 +72,7 @@ theorem projected_exact (formed : h.formedIn E nexts = true) (describes : h.desc
   obtain ⟨c, hc⟩ := Option.isSome_iff_exists.mp proj
   have narrow : d.cover = false := by simpa [mark, nil, hc] using allowed
   simp [nonplain, narrow, mark, nil] at fits
-  exact ⟨fits.2.2.1, fits.2.2.2.2⟩
+  exact ⟨fits.2.2.1.1, fits.2.2.1.2.2⟩
 
 /-- Each input supplies either the ordinary path witnesses or a projected
 view and the size of the overlaid version. An empty projection still has

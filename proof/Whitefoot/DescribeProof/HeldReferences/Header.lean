@@ -356,6 +356,26 @@ theorem summary_pair (laws : StateLaws σ) (A : Arrived E I h) (formed : h.forme
   subst l'
   exact ⟨l, hl, tg, fits, settled, selected, good, counts⟩
 
+/-- A location that describes a target saved where a length may lie is a cover that says so. -/
+theorem describes_lengths {l : HeaderLoc} {tg : RefTarget} (fits : l.describes tg = true)
+    (mark : tg.lengths = true) (other : tg.capture ≠ .plain) : l.lengths = true ∧ l.plain = false := by
+  unfold HeaderLoc.describes at fits
+  have rest := (Bool.and_eq_true_iff.1 fits).2
+  cases plain : l.plain with
+  | true =>
+    rw [plain, ite_eq_left rfl] at rest
+    exact absurd (eq_of_beq (Bool.and_eq_true_iff.1 rest).1) other
+  | false =>
+    rw [plain, ite_eq_right Bool.false_ne_true] at rest
+    have rest := (Bool.and_eq_true_iff.1 rest).2
+    cases cover : l.cover with
+    | true =>
+      rw [cover, ite_eq_left rfl] at rest
+      simpa [RefTarget.writable, mark] using rest
+    | false =>
+      rw [cover, ite_eq_right Bool.false_ne_true] at rest
+      simp [mark] at rest
+
 /-- Shortening a path never introduces a step. A nonempty path in the
 summary therefore has the same parent location in the input. -/
 theorem settled_summary (laws : StateLaws σ) (A : Arrived E I h) (formed : h.formedIn E nexts = true)
@@ -372,8 +392,11 @@ theorem settled_summary (laws : StateLaws σ) (A : Arrived E I h) (formed : h.fo
   rw [← SavedPaths.indexPath_named] at same
   refine ⟨good, old.places, ?_, ?_, ?_, fixed⟩
   · intro x mem word
-    obtain ⟨d, formal, writes⟩ := old.word x mem word
-    refine ⟨d, ?_, writes⟩
+    rcases old.word x mem word with ⟨d, formal, writes⟩ | ⟨mark, other, one⟩
+    case inr =>
+      obtain ⟨lengths, plain⟩ := describes_lengths fits mark other
+      exact .inr ⟨lengths, by simp [HeaderInfo.target, plain], one⟩
+    refine .inl ⟨d, ?_, writes⟩
     change (headerSummaries E h).formal? l.root = some d
     rw [root, JoinCovered.formal_same A.wI wf (made.rooted.known.trans A.known.symm)]
     exact formal

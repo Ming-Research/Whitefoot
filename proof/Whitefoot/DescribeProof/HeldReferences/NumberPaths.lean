@@ -225,12 +225,12 @@ theorem write_target {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (known : S.placesKnown ref = true) {t : RefTarget}
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t])
     {h : Held} {ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some h)
-    (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty) (noLength : t.entriesLength = false) :
+    (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty) (writes : t.writable = true) :
     targetAt σ S v a.store t h ty = true ∧
       ∀ x ∈ h.typedPlaces ty, Reached σ a.store A x.1 x.2 ∨ (Wordlike σ a.store A x.1 ∧ ReadOnly S t.root) := by
   obtain ⟨tr, ht, refers⟩ := Option.bind_eq_some_iff.1 typed
   have has := has_of_tyOf ht
-  refine ⟨?_, number_reference_spots laws wf cover al has valid resolves known one content ht refers noLength⟩
+  refine ⟨?_, number_reference_spots laws wf cover al has valid resolves known one content ht refers writes⟩
   by_cases empty : S.holdersOf ref = []
   · obtain ⟨tg, selected, at_, _⟩ := resolves empty h tr ty content ht refers
     obtain rfl : t = tg := (List.cons.inj (one.symm.trans selected)).1
@@ -248,10 +248,10 @@ theorem ordinary_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t])
     {h : Held} {ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some h)
     (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty) (ordinary : S.formal? t.root = none)
-    (noLength : t.entriesLength = false) :
+    (writes : t.writable = true) :
     ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2 := by
-  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed noLength
-  obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target noLength
+  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed writes
+  obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target (writable_ordinary writes)
   have stand := stand_of cover hp hr ht hb
   have place : a.place t.root = some p := by rw [← cover.2.1, hp]
   have spot := (al.root t.root ver p base (mem_of_lookup _ hr) ordinary place ht).2
@@ -286,12 +286,12 @@ theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty)
     {d : FormalReads} (formal : S.formal? t.root = some d) (writes : d.writes ≠ [])
     (live : formalValid S a t.root = true) (kept : S.passedKept t.root = true)
-    (noLength : t.entriesLength = false) :
+    (free : t.writable = true) :
     (∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2) ∧
     ∀ cap base, a.capture d = some cap → (S.rootVer t.root).bind S.tyOf = some base →
       ReferentThere σ a.store base cap := by
-  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed noLength
-  obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target noLength
+  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed free
+  obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target (writable_ordinary free)
   have stand := stand_of cover hp hr ht hb
   obtain ⟨cap, captured, there⟩ := typed_capture wf cover al params was hr formal ht live kept
   unfold State.passedKept at kept
@@ -354,12 +354,12 @@ theorem ordinary_paths_on_edge {R : Reader} {src : SourceProgram} {m : Machine S
   obtain ⟨made, kept, _⟩ := number_transfer know accepts plain listed
   obtain ⟨ok, tail⟩ := actsKept_append (xs := pre) kept
   have formed : (Act.through ref path what ver).formedIn (T.applyAll pre) = true := tail.1
-  have noLength := through_ordinary formed one
+  have writes := through_writable formed one
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨A, al⟩ := transfer_alive know accepts plain (pre := pre) (post := [.through ref path what ver] ++ post)
     listed wf taken (fun u hu cv => (initial u hu cv).2.1) given cover
   exact ordinary_write_paths know.laws (kept_wf know.laws wf ok) cover al valid resolves formed.2 one
-    content typed ordinary noLength
+    content typed ordinary writes
 
 variable {env : Env} {start : EntryStart} {received : start.Formed}
 

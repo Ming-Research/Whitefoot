@@ -759,11 +759,11 @@ theorem kept_later (h : Later S T v w) {ref : String} (known : Known S ref) (has
   exact inputs_later h (kept t one)
 
 /-- A read adds no binding or version from which a temporary can be taken. -/
-theorem rootSpots_later (h : Later S T v w) (a : ArrivalAt σ) (root : String) :
-    rootSpots σ T w a root = rootSpots σ S v a root := by
-  have type : (T.rootVer root).bind T.tyOf = (S.rootVer root).bind S.tyOf := by
+theorem rootSpots_later (h : Later S T v w) (a : ArrivalAt σ) (target : RefTarget) :
+    rootSpots σ T w a target = rootSpots σ S v a target := by
+  have type : (T.rootVer target.root).bind T.tyOf = (S.rootVer target.root).bind S.tyOf := by
     rw [h.quiet.rootVer]
-    cases at_ : S.rootVer root with
+    cases at_ : S.rootVer target.root with
     | none => rfl
     | some ver => exact h.type (h.version at_)
   unfold rootSpots

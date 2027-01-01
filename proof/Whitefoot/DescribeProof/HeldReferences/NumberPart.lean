@@ -95,7 +95,7 @@ theorem ordinary_same (laws : StateLaws σ) (wf : S.WellFormed = true)
       obtain ⟨zs, rfl⟩ := given_same laws (by rfl) content given
       obtain rfl : ty = ty' := Option.some.inj pathTy'
       exact ⟨part_settled laws cover zs settled pathTy' sel source content ne (by rw [cap]; nofun)
-        rfl rfl rfl rfl (by rw [cap] at run; simp [run, settled.fixed.noLength]), there zs⟩
+        rfl rfl rfl rfl (by rw [cap] at run; simp [run, settled.fixed.noLength]) rfl, there zs⟩
   · rw [cap] at nil eq
     change below = [] at nil
     subst below
@@ -113,7 +113,7 @@ theorem ordinary_same (laws : StateLaws σ) (wf : S.WellFormed = true)
       obtain ⟨zs, rfl⟩ := given_same laws (by rfl) old given
       obtain rfl : base = ty' := Option.some.inj pathTy'
       exact ⟨extended_settled laws cover zs settled pathTy' sel rfl rfl (.inr ⟨par, [], cap, rfl, rfl⟩)
-        (by simp [CountedPath, SPath.subscripts]) settled.fixed.noLength, there zs⟩
+        (by simp [CountedPath, SPath.subscripts]) settled.fixed.noLength rfl, there zs⟩
 
 theorem number_source (wf : S.WellFormed = true) (read : S.readsVal ref = true)
     (mem : tg ∈ S.targetsOf S.nodes.length ref)

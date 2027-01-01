@@ -185,10 +185,10 @@ theorem typed_through (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
   obtain ⟨adds, after⟩ := perform_addsWF laws well _ formed
   obtain ⟨all, passed, past⟩ := past_through (place := path) (wk := k) well (Writes.through_formed well formed)
   obtain ⟨t, p, y, among, _, one, valid, under, gives, put, same, attr, apart, _, hist, resolves, _⟩ := taken
-  have ordinary := through_ordinary formed one
+  have writes := through_writable formed one
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨⟨has, _⟩, _⟩, _⟩, _⟩, _⟩, known⟩ := formed
-  obtain ⟨tp, led⟩ := number_through_led laws wf cover al (has_of_isVal has) valid resolves known one under ordinary attr
+  obtain ⟨tp, led⟩ := number_through_led laws wf cover al (has_of_isVal has) valid resolves known one under writes attr
   refine typed_put laws wf after.wellFormed adds.nodes output.1 cover same al was led put apart
     (gone_of_gives coded gives) hist (part t p y tp one under gives put led) ?_
   intro r name mem
@@ -275,7 +275,7 @@ theorem through_typed (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
   have value := used_there laws wf cover al was.1 valid resolves known content typed0 refers
   obtain ⟨z, hz, q, tq, eqp, way, pathed, x, hx, _⟩ := OwnWriteTyped.selected_led laws sel value
   have reached : Reached σ a.store A p' tq := by
-    rcases number_reference_spots laws wf cover al (has_of_tyOf typed0) valid resolves known one content typed0 refers (through_ordinary formed one) z hz with
+    rcases number_reference_spots laws wf cover al (has_of_tyOf typed0) valid resolves known one content typed0 refers (through_writable formed one) z hz with
       ⟨u, tu, spot, way'⟩ | ⟨_, only⟩
     · exact ⟨u, tu, spot, ledFrom_trans way' ⟨q, eqp, way⟩⟩
     · rw [readOnly_attributes only] at attributed

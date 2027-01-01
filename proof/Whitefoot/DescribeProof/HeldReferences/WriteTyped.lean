@@ -358,7 +358,7 @@ theorem through_typed (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
   have value := used_there laws wf cover al was.1 valid resolves known content typed0 refers
   obtain ⟨z, hz, q, tq, eqp, way, pathed, x, hx, _⟩ := OwnWriteTyped.selected_led laws sel value
   have reached : Reached σ a.store A p' tq := by
-    rcases reference_spots laws wf cover al (has_of_tyOf typed0) valid resolves known one content typed0 refers z hz with
+    rcases reference_spots laws wf cover al (has_of_tyOf typed0) valid resolves known one content typed0 refers (through_writable formed one) z hz with
       ⟨u, tu, spot, way'⟩ | ⟨_, only⟩
     · exact ⟨u, tu, spot, ledFrom_trans way' ⟨q, eqp, way⟩⟩
     · rw [readOnly_attributes only] at attributed

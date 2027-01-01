@@ -14,20 +14,6 @@ open StateProof StateProof.Extend StateProof.Growing
 
 variable {σ : StateSetting} {S : State σ} {info : CallInfo σ} {ref : String} {row : RowRegion}
 
-theorem call_writable (formed : info.formedIn S = true) (mem : (ref, row) ∈ callWrites σ info S.canon)
-    {tg : RefTarget} (listed : tg ∈ S.targetsOf S.nodes.length ref) : tg.entriesLength = false := by
-  obtain ⟨w, hw, actual⟩ := List.mem_filterMap.mp mem
-  unfold CallInfo.formedIn at formed
-  have h := (Bool.and_eq_true_iff.mp formed).1
-  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨_, each⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
-  have ok := List.all_eq_true.mp each w hw
-  rw [actual] at ok
-  simp only [Option.any_some, Bool.and_eq_true] at ok
-  obtain ⟨_, _, valid⟩ := (Option.any_eq_true _ _).mp ok.2
-  have write := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp valid).2 tg listed)).1
-  exact writable_ordinary write
-
 theorem number_written_argument {v : SValuation} {a b : ArrivalAt σ}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
     {A : Place → σ.Ty → Prop} {arg : Held} {t ty : σ.Ty}
@@ -38,11 +24,12 @@ theorem number_written_argument {v : SValuation} {a b : ArrivalAt σ}
     ∃ tg qs, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [tg] ∧
       Settled σ S v a.store A tg arg ty ∧ rowPlaces σ S v a.store ref tg row = some qs ∧
       ∀ d ∈ qs, ∀ x ∈ arg.typedPlaces ty, A x.1 x.2 := by
-  refine written_argument back mem (tracked.ordinary ?_) content typed refers known
-  intro tg one
-  exact call_writable formed mem (List.mem_filter.mp (show tg ∈
+  have writes : ∀ tg, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [tg] →
+      tg.writable = true := fun tg one => call_writable formed mem (List.mem_filter.mp (show tg ∈
     (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) by
       rw [one]; exact List.mem_cons_self)).1
+  exact written_argument back mem writes (tracked.ordinary fun tg one => writable_ordinary (writes tg one)) content typed
+    refers known
 
 variable {R : Reader} {src : SourceProgram}
 

@@ -258,7 +258,7 @@ theorem root_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {s :
     exact placed.1
   · intro x mem word
     rw [List.mem_singleton.1 mem] at word
-    exact (spots y0 mem0).2 (placed.2 word)
+    exact .inl ((spots y0 mem0).2 (placed.2 word))
   · intro _ p' v' baseTy' parent' h1 h2 h3 h4 y mem _
     obtain rfl := Option.some.inj (h1.symm.trans stand.place)
     obtain rfl := Option.some.inj (h2.symm.trans hr)

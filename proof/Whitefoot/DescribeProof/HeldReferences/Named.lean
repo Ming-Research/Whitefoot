@@ -455,7 +455,7 @@ theorem named_refPart_at (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed
       obtain ⟨ks, rfl⟩ := given_place
         (t := { tg with ver := ver0, path := tg.path ++ path.canonical S.canon, capture := .plain }) wS rfl own hr at_ given
       exact ⟨extended_settled laws cover ks settled typedMore sel rfl rfl (.inl ⟨cap, rfl, rfl⟩) counted
-        settled.fixed.noLength, partThere ty typedMore ks⟩
+        settled.fixed.noLength rfl, partThere ty typedMore ks⟩
     | element par below =>
       rw [cap] at eq eqRaw
       dsimp only at eq eqRaw
@@ -496,7 +496,7 @@ theorem named_refPart_at (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed
         (t := { tg with ver := ver0, capture := .element par (below ++ path.canonical S.canon) }) rfl own hr
         (canon_of_has wS hasPar) at_ given
       exact ⟨extended_settled laws cover ks settled typedMore sel rfl rfl (.inr ⟨par, below, cap, rfl, rfl⟩) counted
-        settled.fixed.noLength,
+        settled.fixed.noLength rfl,
         partThere ty typedMore ks⟩
     | _ =>
       rw [cap] at eq eqRaw noLength
@@ -521,7 +521,7 @@ theorem named_refPart_at (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed
           entriesLength := _ })
         rfl rfl hr canon at_ given
       exact ⟨part_settled laws cover ks settled typedMore sel source content (by rw [cap]; nofun) (by rw [cap]; nofun)
-        rfl rfl rfl rfl noLength, partThere ty typedMore ks⟩
+        rfl rfl rfl rfl noLength rfl, partThere ty typedMore ks⟩
 
 theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name ref : String} {path : SPath}
     {t : σ.Ty} (formed : (Act.refPart name ref path t : Act σ).formedIn S = true) (ordinary : PartOrdinary S ref path)

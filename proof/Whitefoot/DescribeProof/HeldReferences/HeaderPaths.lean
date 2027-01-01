@@ -360,7 +360,7 @@ theorem describes_noLength {l : HeaderLoc} {tg : RefTarget} (fits : l.describes 
     rw [steps] at plain
     simp at plain
   · rw [ite_eq_right plain, cover, ite_eq_right Bool.false_ne_true] at rest
-    have same := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 rest).2).1
+    have same := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 rest).2).1).1
     rw [marked, old] at same
     cases same
 

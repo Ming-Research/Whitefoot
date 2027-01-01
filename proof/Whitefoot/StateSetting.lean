@@ -431,15 +431,15 @@ def RefTarget.writable (t : RefTarget) : Bool := !t.entriesLength && !t.lengths
 shape where the location is plain, and otherwise a known prefix of the
 target's path and a reference of the same kind [REF-1]. A cover describes every
 place below its prefix, and any other location a length of selected entries
-only where it is that length's own. A cover describes a place that may be a
-length only where it says that it has one (`HeaderLoc.lengths`). -/
+only where it is that length's own. Only a cover describes a place that may be a
+length, and only where it says that it has one (`HeaderLoc.lengths`). -/
 def HeaderLoc.describes (l : HeaderLoc) (t : RefTarget) : Bool :=
   l.root == t.root &&
     if l.plain then t.capture == .plain && t.path.shape == l.path.shape
     else t.capture.mode? == l.mode && l.path.shape.isPrefixOf t.path.shape &&
       (if l.cover then l.lengths || t.writable
        else l.entriesLength == t.entriesLength &&
-        (!t.entriesLength || (t.capture != .plain && l.path.length == t.path.length)))
+        (!t.entriesLength || (t.capture != .plain && l.path.length == t.path.length)) && !t.lengths)
 
 /-- Whether a header's location takes in another one: the same places, or, below
 its known prefix, that one's among others. -/

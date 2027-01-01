@@ -367,6 +367,20 @@ theorem aliveNumbers_call (laws : StateLaws σ) {S : State σ} {info : CallInfo 
     exact TracksEither.extend track wf well sub formal inputs took (fun r _ => congrFun place r) has
       (fun tg _ _ _ _ k t => forward tg.root k t)
 
+/-- A parameter's row writes only through a target that is and may be no length. -/
+theorem call_writable {S : State σ} {info : CallInfo σ} {ref : String} {row : RowRegion} (formed : info.formedIn S = true) (mem : (ref, row) ∈ callWrites σ info S.canon)
+    {tg : RefTarget} (listed : tg ∈ S.targetsOf S.nodes.length ref) : tg.writable = true := by
+  obtain ⟨w, hw, actual⟩ := List.mem_filterMap.mp mem
+  unfold CallInfo.formedIn at formed
+  have h := (Bool.and_eq_true_iff.mp formed).1
+  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨_, each⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
+  have ok := List.all_eq_true.mp each w hw
+  rw [actual] at ok
+  simp only [Option.any_some, Bool.and_eq_true] at ok
+  obtain ⟨_, _, valid⟩ := (Option.any_eq_true _ _).mp ok.2
+  exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp valid).2 tg listed)).1
+
 /-- A row attributed to the selected root rules out a read-only
 argument. Keep the type of each argument place, even when the row
 writes only a part of it. An empty row supplies no attribution. -/
@@ -374,7 +388,8 @@ theorem written_argument {S : State σ} {info : CallInfo σ} {v : SValuation}
     {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
     {A : Place → σ.Ty → Prop} {ref : String} {row : RowRegion} {arg : Held} {t ty : σ.Ty}
     (back : CallReturned σ S info v a b params result) (mem : (ref, row) ∈ callWrites σ info S.canon)
-    (tracked : Tracked σ S v a.store A ref) (content : contentIn (evalAll σ v S) ref = some arg)
+    (writes : ∀ tg, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [tg] →
+      tg.writable = true) (tracked : Tracked σ S v a.store A ref) (content : contentIn (evalAll σ v S) ref = some arg)
     (typed : S.tyOf ref = some t) (refers : σ.referent t = some ty) (known : S.placesKnown ref = true) :
     ∃ tg qs, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [tg] ∧
       Settled σ S v a.store A tg arg ty ∧ rowPlaces σ S v a.store ref tg row = some qs ∧
@@ -387,7 +402,7 @@ theorem written_argument {S : State σ} {info : CallInfo σ} {v : SValuation}
   rcases settled.places x hx with spot | word
   · exact spot
   have written := (each d hd).1
-  rw [readOnly_attributes (settled.word x hx word.beside)] at written
+  rw [readOnly_attributes ((settled.word x hx word.beside).readOnly (writes tg one))] at written
   cases written
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -434,7 +449,13 @@ theorem Ordinary.call_arguments (know : FormalsApart.RunsKnown R src) (accepts :
     (by rw [List.append_nil]; exact listed) wf taken here holds cover
   refine ⟨A, al, ?_⟩
   intro ref row h t ty mem source content typed refers known
-  refine written_argument back mem (tracked ref ?_) content typed refers known
+  have formed := (call_transfer accepts know.reads into state).2.2
+  have writes : ∀ tg, ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length ((S.applyAll pre).canon ref)).filter
+      (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll pre))) = [tg] → tg.writable = true := fun tg one =>
+    call_writable formed mem (List.mem_filter.mp (show tg ∈ ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length
+      ((S.applyAll pre).canon ref)).filter (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll pre))) by
+        rw [one]; exact List.mem_cons_self)).1
+  refine written_argument back mem writes (tracked ref ?_) content typed refers known
   rcases source with held | made | ⟨before, act, since, eq, gives, old, new, operands, spare⟩
   · exact .inl held
   · exact .inr (.inl made)

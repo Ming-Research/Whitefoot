@@ -470,12 +470,12 @@ theorem ProjectedPaths.on_edge {t : RefTarget} {g : Held} {ty : (R.setting src).
 theorem projected_at_cut {σ : StateSetting} {T : State σ} {u : SValuation} {b : ArrivalAt σ}
     {A : Place → σ.Ty → Prop} {t : RefTarget} {g : Held} {ty : σ.Ty}
     (laws : StateLaws σ) (cover : CoversUnder σ T b u) (al : AliveNumbers T u b A)
-    (settled : Settled σ T u b.store A t g ty) (rooted : T.formalsRooted = true) :
+    (settled : Settled σ T u b.store A t g ty) (free : t.writable = true) (rooted : T.formalsRooted = true) :
     HasEntry T → TypedAt T u b → (∀ d, T.formal? t.root = some d → d.writes ≠ []) →
       ProjectedPaths T u b t g ty := by
   intro entry was authority d formal ne
   have writes := authority d formal
-  exact ⟨projected_copy_paths laws cover al settled formal rooted writes ne,
+  exact ⟨projected_copy_paths laws cover al settled formal rooted writes free ne,
     fun holder _ _ cap type => (capture_from_holder laws entry cover al was rooted formal holder cap type).1⟩
 
 /-- The target uses the whole original cell. Its holder may now have
@@ -553,11 +553,12 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
       ∀ d c base, S.formal? t.root = some d → a.capture d = some c →
         (S.rootVer t.root).bind S.tyOf = some base → ReferentThere (R.setting src) a.store base c) := by
   obtain ⟨entry, write, ⟨A, al⟩, was⟩ := edge_write_cut covered formed ways h free so waits plain edge given cover
-  have ordinary := through_ordinary write one
+  have writes := through_writable write one
+  have ordinary := writable_ordinary writes
   simp only [Act.formedIn, Bool.and_eq_true] at write
   obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.mp typed
   have there := used_there h.laws entry.1 cover al was valid resolves write.2 content type refers
-  obtain ⟨target, spots⟩ := WithNumbers.write_target h.laws entry.1 cover al valid resolves write.2 one content typed ordinary
+  obtain ⟨target, spots⟩ := WithNumbers.write_target h.laws entry.1 cover al valid resolves write.2 one content typed writes
   obtain ⟨_, _, _, _, _, hr, _, ht, _⟩ := targetAt_open target ordinary
   obtain ⟨_, _, _, _, _, _, _, node⟩ :=
     OwnWriteApart.nodeRow_of (h.runsAt free (newest_reached so.execution)) (h.rowsApart free so.inOrder) ready
@@ -573,7 +574,7 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
         exact ordinary)
     obtain ⟨tg, only, settled⟩ := tracked_name canon tracked content type refers write.2
     obtain rfl := (List.cons.inj (only.symm.trans one)).1
-    exact projected_at_cut h.laws cover al settled write.1.2 entry was authority
+    exact projected_at_cut h.laws cover al settled writes write.1.2 entry was authority
   refine ⟨there, projected, ?_⟩
   intro casesAt
   apply paths_from_target h.laws entry cover al was target spots ordinary write.1.2

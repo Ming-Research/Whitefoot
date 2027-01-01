@@ -66,11 +66,12 @@ def second : Place := (pl "op").below [1]
 def idle : Owned := .agg false 0 (Parts.ofList [some (u 5), some (u 6)])
 
 /-- `op` holds a `Branch`, and `r` a reference a loop's header saved, below `op`. With
-`length` the header says that it is a length of selected entries. -/
-def startWith (length : Bool) : Cx :=
+`length` the header says that it is a length of selected entries, and with `lengths` that
+one may lie under the cover. -/
+def startWith (length : Bool) (lengths : Bool := false) : Cx :=
   let loc : HeaderLoc := { root := "op", steps := [], cover := true }
   let saved : RefTarget := { cond := [], root := "op", ver := "op0", path := [], capture := .saved loc, choice := some "pick" }
-  let saved := { saved with entriesLength := length }
+  let saved := { saved with entriesLength := length, lengths }
   let st := ({} : Cx).applyAll [.lit "b" (branch 1 2) T.insn, .declare "op" "op" "b" "op0", .lit "other" (branch 3 4) T.insn,
       .lit "idle" idle T.insn, .lit "w" (u 9) u64]
   let st := st.addNode "pick" (.val .own) (T.ref u64)
@@ -86,12 +87,16 @@ def entered : ArrivalAt cx :=
 def values : SValuation := val entered [] [("pick", .ref second), ("h", .ref second)]
 
 /-- A reference in `r` is a place another may be taken from, but for one to a length of
-selected entries: no step leads on from it. -/
-def spots (length : Bool) : List Place :=
-  (rootSpots cx (startWith length) values entered "op").map (·.1)
+selected entries: no step leads on from it. One that may be a length is no such place for
+a target that a write goes through, and is one for a target that may be a length too. -/
+def spots (length lengths target : Bool) : List Place :=
+  (rootSpots cx (startWith length lengths) values entered
+    { cond := [], root := "op", ver := "op0", path := [], lengths := target }).map (·.1)
 
-#guard spots false == [pl "op", second]
-#guard spots true == [pl "op"]
+#guard spots false false false == [pl "op", second]
+#guard spots true false false == [pl "op"]
+#guard spots false true false == [pl "op"]
+#guard spots false true true == [pl "op", second]
 
 /-- What a write of `op` leaves of the history: `r` has ended. -/
 def recorded : HistoryOf cx := fun act _ _ (t : List Root) =>

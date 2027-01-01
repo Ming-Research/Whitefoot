@@ -22,7 +22,7 @@ theorem call_target_row {σ : StateSetting} {S : State σ} {info : CallInfo σ}
     (formed : info.formedIn S = true) (mem : (y, region) ∈ σ.rowWrites info.callee)
     (passed : info.refs.lookup y = some ref) (canon : S.canon (S.canon ref) = S.canon ref)
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t]) :
-    t.entriesLength = false ∧ ∃ row, (S.canon ref, row) ∈ callWrites σ info S.canon := by
+    t.writable = true ∧ ∃ row, (S.canon ref, row) ∈ callWrites σ info S.canon := by
   have args := (Bool.and_eq_true_iff.mp formed).1
   simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at args
   obtain ⟨⟨⟨⟨⟨⟨⟨_, writes⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := args
@@ -31,7 +31,7 @@ theorem call_target_row {σ : StateSetting} {S : State σ} {info : CallInfo σ}
   obtain rfl := Option.some.inj (lookup.symm.trans passed)
   have listed : x ∈ callWrites σ info S.canon := List.mem_filterMap.mpr ⟨_, mem, actual⟩
   refine ⟨?_, x.2, ?_⟩
-  · apply Returns.written_ordinary (v := v) formed listed
+  · apply Returns.written_writable (v := v) formed listed
     unfold StateProof.CallWrites.chosenTargets
     rw [eq, targetsOf_canon _ canon]
     exact one
@@ -251,7 +251,8 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have known := EntryRows.references_known (Bool.and_eq_true_iff.mp called).1 passed
   obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.mp typed
   have canon := canon_of_has entry.1 (has_of_tyOf type)
-  obtain ⟨ordinary, row, actual⟩ := call_target_row called mem passed canon one
+  obtain ⟨unmarked, row, actual⟩ := call_target_row called mem passed canon one
+  have ordinary := writable_ordinary unmarked
   obtain ⟨tg, only, settled⟩ := tracked_name canon (tracked.ordinary fun tg eq => by
     rw [targetsOf_canon _ canon, one] at eq
     cases eq
@@ -270,14 +271,14 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     OwnWriteApart.nodeRow_of (h.runsAt free (newest_reached so.execution)) (h.rowsApart free so.inOrder) ready
   have authority : ∀ d, (S.applyAll pre).formal? t.root = some d → d.writes ≠ [] := fun _ formal =>
     Returns.call_authority_at h node at_ actual canonical formal (mem_of_lookup _ hr) ht
-  have projected := projected_at_cut h.laws cover al settled rooted entry was authority
+  have projected := projected_at_cut h.laws cover al settled unmarked rooted entry was authority
   refine ⟨entry, was, ordinary, projected, ?_⟩
   intro casesAt
   refine paths_from_target h.laws entry cover al was settled.at_ ?_ ordinary rooted ?_
   · intro x hx
     rcases settled.places x hx with place | word
     · exact .inl (reached_mem place)
-    · exact .inr ⟨word.beside, settled.word x hx word.beside⟩
+    · exact .inr ⟨word.beside, (settled.word x hx word.beside).readOnly unmarked⟩
   · intro d formal nonempty
     have writes := authority d formal
     rcases casesAt d formal nonempty with retained | whole | holder

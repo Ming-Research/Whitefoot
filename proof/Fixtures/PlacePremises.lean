@@ -478,8 +478,8 @@ def spotChecks (text : String) : Except String (List Bool) := do
     | throw "no formation"
   let σ := tracedOf d
   let points := h.typedPlaces ty
-  let starts := rootSpots σ first.st first.v first.a t.root
-  let ends := rootSpots σ c.st c.v c.a t.root
+  let starts := rootSpots σ first.st first.v first.a t
+  let ends := rootSpots σ c.st c.v c.a t
   let check := fun (xs ys : List (Place × σ.Ty)) => points.all fun x =>
     xs.any fun u => ledB σ first.a.store u.1 u.2 x.1 x.2 &&
       ys.any fun y => ledB σ c.a.store y.1 y.2 u.1 u.2
