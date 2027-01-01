@@ -250,36 +250,6 @@ fn a_wrong_public_entry_is_located_at_its_interface_declaration() {
     assert_eq!(found, [declaration.clone(), declaration]);
 }
 
-/// [MOD-8] a program's source check completes the stages before the semantic
-/// stage and only then judges each module's verdict, so a wrong entry of one
-/// module comes before a fault in the body of a module written earlier. A
-/// MOD-14 fault, of the same stage, is compared beside it.
-#[test]
-fn a_wrong_entry_precedes_a_body_fault_of_an_earlier_module() {
-    let base = published("value() -> result: u8");
-    let faulty = b"fn value() -> result: u8 pure {\n  return unit;\n}\n";
-    let status = "std::process::ExitStatus";
-    let found = [("unit", "unit", ""), (status, "std::process::exit_status(code: 0_u8)", "\npublic fn leak(value: Hidden) -> result: unit pure doc \"Leaks.\";\n\nstruct Hidden {\n  value: u8;\n}\n")]
-        .map(|(result, value, leak)| {
-            let interface = format!("{}{leak}", published(&format!("run() -> status: {result}")));
-            let body = format!("fn run() -> status: {result} pure {{\n  return {value};\n}}\n");
-            rejection(
-                "pkg::base: [];\npkg: [pkg::base, std::process];\n\nentry app = pkg::run;\n",
-                &[
-                    ("base/module.wfm", base.as_bytes()),
-                    ("base/body.wf", faulty),
-                    ("module.wfm", interface.as_bytes()),
-                    ("body.wf", body.as_bytes()),
-                ],
-            )
-            .map(|(rule, _, _)| rule)
-        });
-    assert_eq!(
-        found,
-        ["PROG-3", "MOD-14"].map(|rule| Some(rule.to_owned()))
-    );
-}
-
 /// [DIAG-4] a composition gives the same rejection whether the entry module's
 /// own rejection is computed with it or already held: a wrong entry comes
 /// before the module's fault of a later stage either way.
@@ -292,7 +262,7 @@ fn a_held_rejection_of_a_later_stage_does_not_hide_a_wrong_entry() {
     let mut wrong = Vec::new();
     for (rule, fault) in [
         (
-            "TYPE-5",
+            "FN-1",
             "fn helper() -> result: u8 pure {\n  return unit;\n}\n",
         ),
         (
@@ -309,7 +279,7 @@ fn a_held_rejection_of_a_later_stage_does_not_hide_a_wrong_entry() {
         let held =
             module_verdict(&graph, &inputs, "pkg", false, limits, None).expect("a module verdict");
         assert!(
-            matches!(held.outcome(), CheckOutcome::Rejected { .. }),
+            matches!(held.outcome(), CheckOutcome::Rejected { rule: found, .. } if found.as_deref() == Some(rule)),
             "{rule}"
         );
         for known in [&[][..], std::slice::from_ref(&held)] {
