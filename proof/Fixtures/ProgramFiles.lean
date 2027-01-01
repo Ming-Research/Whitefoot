@@ -34,7 +34,7 @@ def suffixBytes :=
 #guard !hostRecords suffixBytes
 #guard !(R suffixBytes).readable suffixBytes
 
-/-- The missing application is at the same source span as the one
+/- The missing application is at the same source span as the one
 resolved by the unchanged interface. -/
 #guard
   let original := project (inputs readBytes none 64) readBytes

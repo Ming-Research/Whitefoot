@@ -412,8 +412,7 @@ local instance hostBodyEq : DecidableEq Ty := Ty.decEq
 /-- Only the static projection is consulted. An ordinary reference and
 a contiguous range have distinct run entries, even with an empty destination. -/
 private def declaredSlot (ordinal : Nat) (wrongType : Bool) (run : Option Bool)
-    (writes : List String) : Option Bool := do
-  let p := readBytes
+    (writes : List String) (p : SourceProgram := readBytes) : Option Bool := do
   let r := project (inputs p none 64) p
   let [call] := r.outer.calls | none
   let t ← r.code.base.params.target call.caller call.offset
@@ -442,5 +441,22 @@ private def orderedWrites := ["factory", "file", "destination"]
 #guard declaredSlot 2 false none orderedWrites == some false
 #guard declaredSlot 2 false (some true) orderedWrites == some false
 #guard declaredSlot 2 false (some false) ["file", "factory", "destination"] == some false
+
+/-- With the fixture's empty range the branch returns before the call.
+The stand-in handles only exercise control flow, as in beforeHost. -/
+private def skippedRead := files
+  (((readSource.replace "Result<u64, std::io::ReadStop>" "u64").replace "  let x ="
+    "  if destination^.len == 0_u64 {\n    return 7_u64;\n  }\n  let x =").replace "return x;" "return 9_u64;")
+
+#guard checksPass (R skippedRead) skippedRead
+#guard declaredSlot 2 false (some false) orderedWrites skippedRead == some true
+#guard
+  let a := R skippedRead
+  match Kernel.runFrom (a.code skippedRead) {} 100 (a.startOf skippedRead (fileStart false)) with
+  | .ended [.owned (.int 64 false 7)] m =>
+    !m.trace.toList.any fun e => match e.kind with
+      | .hostCall .. | .hostNow .. => true
+      | _ => false
+  | _ => false
 
 end HostCallReading
