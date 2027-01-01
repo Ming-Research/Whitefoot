@@ -422,7 +422,8 @@ private theorem resume_kept {m n u : Machine P} {st : Strand P} {fs : List (Fram
   split at h
   · rename_i g active
     split at h
-    · unfold finishGuard at h
+    · split at h <;> try contradiction
+      unfold finishGuard at h
       split at h
       · cases h
       · rename_i answer reads test

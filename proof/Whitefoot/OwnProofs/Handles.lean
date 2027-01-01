@@ -683,7 +683,8 @@ private theorem resume_ok (hm : ReleaseTrace m) {st : Strand P} {order : List St
   split at h
   · rename_i a active
     split at h
-    · unfold finishGuard at h
+    · split at h <;> try contradiction
+      unfold finishGuard at h
       split at h
       · cases h
       · rename_i answer reads evaluated

@@ -383,6 +383,7 @@ theorem resume_stack {m n : Machine P} {st x : Strand P} {s : StrandId}
     · rename_i test
       have pair := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp test).1).2
       obtain ⟨acts, origins⟩ := Bool.and_eq_true_iff.mp pair
+      split at ok <;> try contradiction
       unfold finishGuard at ok
       split at ok
       · cases ok
