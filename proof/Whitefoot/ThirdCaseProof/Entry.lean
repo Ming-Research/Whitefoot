@@ -25,8 +25,10 @@ def entryWalk := walkEntry moduleParams 64 instances typedProgram entry
 /-- Operations are checked at their sites. The closure visits only the
 entry, the helper and the supplied process declaration. -/
 theorem reachableFunctions :
-    entryWalk.functions.map (fun x => x.1.fn) =
-      [.decl ⟨[], []⟩ "main", .decl ⟨[], []⟩ "total", .decl ⟨std, ["process"]⟩ "exit_status"] ∧
+    entryWalk.functions =
+      [(⟨.decl ⟨[], []⟩ "main", [], []⟩, none),
+       (⟨.decl ⟨[], []⟩ "total", [], []⟩, some 0),
+       (⟨.decl ⟨std, ["process"]⟩ "exit_status", [], []⟩, some 0)] ∧
     entryWalk.ended = true := by
   decide +kernel
 

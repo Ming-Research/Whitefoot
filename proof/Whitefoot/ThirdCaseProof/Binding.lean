@@ -29,7 +29,11 @@ def heapUnit : BoundUnit := (formedUnit (boundUnit typedProgram)).get unitPresen
 
 private theorem recoverUnit (result : Modules.Formed BoundUnit) (h : (formedUnit result).isSome) :
     result = .ok ((formedUnit result).get h) := by
-  cases result <;> simp [formedUnit] at *
+  cases result with
+  | ok _ => rfl
+  | reject _ | input _ =>
+    change false = true at h
+    contradiction
 
 theorem boundUnit_eq : boundUnit typedProgram = .ok heapUnit :=
   recoverUnit (boundUnit typedProgram) unitPresent
