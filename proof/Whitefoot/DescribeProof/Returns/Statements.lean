@@ -433,7 +433,8 @@ end BodyReturn
 /-- A self-tail transfer whose call returned [CALL-6]: the row that made it,
 the first turn of the activation that replaced the caller's, and the return row
 of the activation that ran last at the same depth. Nothing says that the
-replaced activation runs again. -/
+replaced activation runs again. The strand of the return row can take that
+row's step (`stepped`), which need not be the next one of the execution. -/
 structure TransferReturn (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (prior : List (Machine SourcePt)) where
   calling : ArgumentsMade R src
@@ -474,6 +475,8 @@ structure TransferReturn (R : Reader) (src : SourceProgram) (env : Env) (start :
   frames : begun.frames = fresh :: callers
   returns : FrameReturns R src prior calling.s under n later k rs atEnd
   level : under.frames = k :: callers
+  stepped : ∃ (received : start.Formed) (x : Machine SourcePt),
+    stepBy (R.started src start received) env n calling.s = some x
 
 namespace TransferReturn
 

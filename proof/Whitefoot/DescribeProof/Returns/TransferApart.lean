@@ -2,7 +2,6 @@ module
 
 public import Whitefoot.DescribeProof.Returns.ObservationGround
 public import Whitefoot.DescribeProof.Returns.Body
-public import Whitefoot.DescribeProof.Returns.End
 public import Whitefoot.DescribeProof.Returns.TransferHandoff
 
 /-! # Comparing every restored store of a returned self transfer -/
@@ -17,44 +16,20 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {env : Env} {start : EntryStart} {received : start.Formed}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
-/-- The remaining access coverage when the row returns but the
-machine cannot take that strand's step, even on its own branch. -/
-def TransferReturn.FinalCoverage (t : TransferReturn R src env start prior)
-    (w : Witness R) (received : start.Formed) (m : Machine SourcePt) : Prop :=
-  letI := R.bodyTypes src
-  let c := t.calling
-  ∀ a2, t.Restores a2 → ∀ v, c.args v → CoversUnder (R.setting src) c.state c.a1 v →
-  ∀ name u, (name, u) ∈ t.passed → ∀ p ∈ heldPlaces u,
-  MixedReplay (callPlaces (R.setting src) c.state c.info v c.a1.store) c.a1.store a2.store t.atEnd.store p →
-  prior = t.n :: t.later →
-  stepBy (R.started src start received) env t.n c.s = none →
-  ∀ fn body,
-    let W := replacing (w.realized src env start received) c.made c.s t.strand c.g t.callers fn body
-    W.At c.made →
-    ∀ out evs, execRow t.under.reach (Code.rowAt (R.code src) t.k.point t.k.act) t.n.store [] =
-      .ok out evs (.ret t.rs) →
-    ∀ (i : Nat) (x : Access), (RowEvent.accesses evs)[i]? = some x → x.writes = true → W.Old x.place.root →
-      (∀ name, x.place.root ≠ .constant name) → Standing x.place.root t.next.store →
-      FirstRowWrite (turn m prior) t.since.length t.later.length evs i x.place →
-      ∀ d ∈ writeEntryPlaces t.next.store body t.fresh.act, d.covers x.place = true →
-        FinalSelection w src env start received m prior t.since.length t.later.length t.fresh.act fn t.under t.k evs i x →
-        StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
-          t.first t.fresh.act x.place
-
 /-- The transfer fixes its own arguments. Use them at its replacement's
 entry and take the final values from the actual returning frame. -/
-theorem TransferReturn.apart_of_coverage (pr : DescribePremises w permits src env start received)
+theorem TransferReturn.apart_of_resolves (pr : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (frames : FramesAgree) (reach : ParametersReachStorage) (led : CallPlacesLed)
     (rowsPass : RowsPassArguments) (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
-    (t : TransferReturn R src env start prior) (resolve : t.Resolves) (final : t.FinalCoverage w received m) :
+    (t : TransferReturn R src env start prior) (resolve : t.Resolves) :
     t.WritesApart := by
   letI := R.bodyTypes src
   let c := t.calling
-  obtain ⟨fn, body, b, since, out, evs, history, current, P, L, ended⟩ := t.handoff pr free so
+  obtain ⟨fn, body, b, since, out, evs, _, current, P, L, ended⟩ := t.handoff pr free so
   let W := replacing (w.realized src env start received) c.made c.s t.strand c.g t.callers fn body
   have inner := t.returns.before
   have subA := P.within.trans inner
@@ -92,48 +67,32 @@ theorem TransferReturn.apart_of_coverage (pr : DescribePremises w permits src en
   rw [point] at gives'
   have reads := passed_readings rowsPass covered formed typed others rows ways references pr free soA handed
     gives' P.first point distinct P.received arrives first sigEntry
-  obtain ⟨listed, ends⟩ := replacement_listed pr free so.execution so.inOrder inner P t.segment current handed.mem
+  have listed := replacement_listed pr free so.execution so.inOrder inner P t.segment current handed.mem
     point handed.callee sigEntry handed.given gives handed.wellFormed ok hv cov (params v hv cov) (one v hv cov) reads
+  have edits : KeptOutside W.Old
+      (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
+        t.first t.fresh.act d ∧ ParentsThere t.first.store d) ∧ W.Old d.root ∧ ∀ x, d.root ≠ .constant x)
+      t.store out := by
+    -- The next machine of the execution may be another strand's. Extend only
+    -- the prefix ending at n, for the physical edit bound alone.
+    obtain ⟨_, next, step⟩ := t.stepped
+    have ex := Execution.cons_strand step (soFar_before so inner).execution
+    have ordered := Realized.noneTaken_of_launchesNone pr.unlaunched (newest_reached ex)
+    exact replacement_edits pr free ex ordered (List.suffix_refl _) P t.segment L.run step L.ran
+  rw [← stores] at edits
+  rw [ended] at taken
+  have kept : ∀ p : Place, W.Old p.root → a2.store.get? p = out.get? p := fun p old =>
+    (selected_agreement (ps := []) (changed_at_return taken.outside taken.around) taken.taken
+      edits listed old (by simp)).1
   refine replay_typed pr covered free soM frames reach
     (led covered formed ways references R w permits src env start received pr free c.made c.earlier soM)
     t.row.ready c.at_ gives ?_ handed.wellFormed hv cov taken (returned _ v hv cov) (fun x hx => ?_)
     separate apart lookups
   · intro x region written ty rty param refers u passed
-    have fit := P.written pr free (soFar_before so inner).execution L current handed.mem point handed.callee c.at_.into
-      written param refers passed
-    rw [← ended] at fit
-    refine tail_part_replayed pr.static stores taken fit ?_
-    intro p hp mixed
-    have old := P.reference_old pr current rfl handed.mem point handed.callee c.at_.into param refers passed p hp
-    have edits : KeptOutside W.Old
-        (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
-          t.first t.fresh.act d ∧ ParentsThere t.first.store d) ∧ W.Old d.root ∧ ∀ x, d.root ≠ .constant x)
-        t.store t.atEnd.store := by
-      rw [ended]
-      cases step : stepBy (R.started src start received) env t.n c.s with
-      | some next =>
-        -- The recorded successor may be another strand's. Extend only
-        -- the prefix ending at n, for the physical edit bound alone.
-        have ex := Execution.cons_strand step (soFar_before so inner).execution
-        have ordered := Realized.noneTaken_of_launchesNone pr.unlaunched (newest_reached ex)
-        exact replacement_edits pr free ex ordered (List.suffix_refl _) P t.segment L.run
-          (.inl ⟨next, List.suffix_refl _, step⟩) L.ran
-      | none =>
-        have eq : prior = t.n :: t.later := by
-          by_cases lt : t.later.length + 1 < prior.length
-          · obtain ⟨x, _, _, recorded⟩ := return_step pr free so.execution t.returns lt
-            have impossible := step.symm.trans recorded
-            cases impossible
-          exact (inner.eq_of_length_le (Nat.le_of_not_lt lt)).symm
-        have placed := final a2 restored v hv cov x u passed p hp mixed eq step fn body current out evs L.ran
-        rw [history] at placed
-        exact replacement_edits pr free so.execution so.inOrder inner P t.segment L.run
-          (.inr ⟨L.stack, ends, placed⟩) L.ran
-    rw [← stores, ended] at edits
-    rw [ended] at taken
-    rw [ended] at mixed
-    exact mixed.2.1 (selected_agreement (ps := []) (changed_at_return taken.outside taken.around)
-      taken.taken edits listed old (by simp)).1
+    exact tail_part pr.static stores kept
+      (P.written pr free (soFar_before so inner).execution L current handed.mem point handed.callee c.at_.into
+        written param refers passed)
+      fun p hp => P.reference_old pr current rfl handed.mem point handed.callee c.at_.into param refers passed p hp
   · obtain ⟨target, _, only, _⟩ := one v hv cov x hx
     exact ⟨target, only⟩
 

@@ -946,22 +946,6 @@ private theorem edit_below_storage {rt : Root → Option Ty} {a : Access}
     exact (List.append_cancel_left splitPath).symm
 
 omit [DecidableEq Ty] in
-/-- An uncovered storage changes only inside its slots when the only
-descriptor edit allowed by the classification is at another base. -/
-theorem slot_edit_of_put {rt : Root → Option Ty} {a : Access} {q : Place} {t : Ty} {w : Option Held}
-    (base : storageAt tc s rt q = some t)
-    (classified : RowEdit.classified tc s rt a (fun p _ => p = q))
-    (wr : a.kind ≠ .read) (put : s.put a.place w = some u) (safe : a.place.covers q = false) :
-    ∀ v', u.get? q = some (.owned v') → ∃ v, s.get? q = some (.owned v) ∧ SegmentSlotEdit v v' := by
-  intro v' get
-  rcases put_at_uncovered put safe with eq | ⟨x, x', tail, z, before, after, eq, hn, ed⟩
-  · exact ⟨v', eq.symm.trans get, .inl rfl⟩
-  obtain ⟨j, rest, rfl⟩ := edit_below_storage (uses := fun p _ => p = q)
-    (step := .deref) base rfl classified wr eq hn
-  obtain rfl := Held.owned.inj (Option.some.inj (after.symm.trans get))
-  exact ⟨x, before, .inr ⟨j, rest, z, ed⟩⟩
-
-omit [DecidableEq Ty] in
 private theorem descriptor_apart {rt : Root → Option Ty} {a : Access}
     {uses : Place → StepR Ty → Prop} {q : Place} {step : StepR Ty} {t : Ty}
     (base : storageAt tc s rt q = some t) (here : uses q step)

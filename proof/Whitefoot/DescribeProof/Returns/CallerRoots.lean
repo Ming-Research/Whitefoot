@@ -302,7 +302,7 @@ theorem transfer_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K
     (cleaned : ∀ q, w.Old q → (ms a₀).store.root? q = before.root? q)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth (ms (j + 1)) (ms e))
     (run : RunningFrame R.code R.env (ms e) w.call.strand st f)
-    (kept : KeptOutside F.Kept F.Covered (ms a₀).store store)
+    (step : stepBy R.code R.env (ms e) w.call.strand = some (ms (e + 1)))
     (ran : R.result (ms e) st f = .ok store evs ctl) :
     KeptOutside w.Old (fun q => (F.Covered q ∧ ParentsThere (ms a₀).store q) ∧ F.Kept q.root) before store := by
   have jp : j + 1 ≤ p := Nat.le_trans F.after (Nat.le_of_lt F.last)
@@ -313,7 +313,7 @@ theorem transfer_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K
   have active : w.call.act ∈ (ms (j + 1)).store.acts := by
     rw [stored, (FrameStep.bindArgs_roots _ _ _).1]
     exact List.mem_cons_self
-  have edits := (keep_with_parents kept).widen
+  have edits := (keep_with_parents (F.keeps_outside run step ran)).widen
     (B := fun q => (F.Covered q ∧ ParentsThere (ms a₀).store q) ∧ F.Kept q.root)
     fun q covered kept => ⟨q, ⟨covered, kept⟩, ov_covers_refl q⟩
   intro root old

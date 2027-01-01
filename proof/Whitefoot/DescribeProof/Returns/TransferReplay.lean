@@ -140,7 +140,7 @@ theorem transfer_kept (pr : DescribePremises w permits src env start received)
       given, segment := seg, act := freshAct, point := rfl, dests := P.dests
       installed := ⟨received, P.made.2.2.2.1, P.clearing⟩, starts := P.starts, within := P.within
       ready := ClauseReads.ready_of_running P.first, unready := P.unready exA, found := P.first.2.2.1
-      frames := P.top, returns := ret, level }
+      frames := P.top, returns := ret, level, stepped := ⟨received, next, step⟩ }
   have parts := resolve.2 frames reach led rowsPass argsApart entered writes covered codeFormed rootsTyped others
     rowsTake ways references R w permits src env start received pr free top hist so B
   have words := lengths.2 frames reach led rowsPass argsApart entered writes covered codeFormed rootsTyped others
@@ -196,10 +196,10 @@ theorem transfer_kept (pr : DescribePremises w permits src env start received)
   obtain ⟨arrives, first⟩ := EntryRows.unready_arrival pr free exA (ClauseReads.ready_of_running P.first) (P.unready exA)
   have reads := passed_readings rowsPass covered codeFormed rootsTyped others rowsTake ways references pr free soA handed
     gives' P.first point distinct P.received arrives first entrySig
-  have edits := replacement_edits pr free so.execution so.inOrder inner P full run (.inl ⟨next, within, step⟩) ran
+  have edits := replacement_edits pr free so.execution so.inOrder within P full run step ran
   rw [← stores] at edits
-  have listed := fun v hv cov => (replacement_listed (val := v) pr free so.execution so.inOrder inner P full current mem
-    point callee entrySig declared gives well formed hv cov (params v hv cov) (one v hv cov) reads).1
+  have listed := fun v hv cov => replacement_listed (val := v) pr free so.execution so.inOrder inner P full current mem
+    point callee entrySig declared gives well formed hv cov (params v hv cov) (one v hv cov) reads
   obtain ⟨a2, same, recorded, kept, keptAt, away, replayed, taken⟩ := tail_replay (args := values) history
     (fun _ hd => hd.2.1) (fun _ hd => hd.2.2) edits separate parents listed
   have taken' : ∀ v, values v → CoversUnder (R.setting src) (σ.applyAll before) a1 v →

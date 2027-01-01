@@ -690,68 +690,6 @@ theorem Reading.settled (F : Reading prog c r env ms p t n s x a) {j : Nat} {s�
 
 /-! ## From an activation to the one that began it -/
 
-/-- The entry named by a node, read with the frame's original
-referent but with the contents at the selected turn. -/
-def EntryCover (r : Realization T P) (m : Machine P) (g : Frame P) (gn : String) (k : Nat)
-    (gf : Fn T K) (S : Store) (w : Bool) (d : Place) : Prop :=
-  ∃ en ∈ gf.boundary.row, (w = true → en.cat = .writes) ∧
-    (r.states gn k).CoversDuring (r.val m g)
-      (rootStore m.store S g.act ⟨.refParam en.root, en.steps⟩) g.act (r.targets m g) w
-      ⟨.refParam en.root, en.steps⟩ d
-
-theorem RowPremises.contributed_entry (R : RowPremises prog c r env ms p)
-    {g : Frame P} {q e : Nat} {w : Bool} {d : Place} {gn : String} {k : Nat}
-    {gf : Fn T K} {gb : BodyView T} (at₀ : AtNode prog r g.point gn k gf gb) (bound : k < gb.nodes.length)
-    {X : PathAccess} (mem : X ∈ nodeContributes prog gb k) (write : w = true → X.write = true) {y : String}
-    (root : X.path.root = .refParam y)
-    (cov : (r.states gn k).CoversDuring (r.val (ms q) g) (rootStore (ms q).store (ms e).store g.act X.path) g.act
-      (r.targets (ms q) g) w (X.path.upTo (anchorSteps X.path.steps).length) d) :
-    EntryCover r (ms q) g gn k gf (ms e).store w d := by
-  obtain ⟨en, he, wr, cuts⟩ := entry_named R.laid.accepted (R.unnamed _ (ViewsProof.fn_name at₀.fn).1) at₀ bound
-    mem root
-  have eroot : X.path.root = .refParam en.root := (congrArg CodePath.root (cuts 0 (Nat.zero_le _)).2.2).symm
-  have same : rootStore (ms q).store (ms e).store g.act X.path =
-      rootStore (ms q).store (ms e).store g.act ⟨.refParam en.root, en.steps⟩ := by
-    unfold rootStore
-    rw [eroot]
-  refine ⟨en, he, fun h => wr (write h), ?_⟩
-  intro m lem
-  change m ≤ en.steps.length at lem
-  obtain ⟨leA, leX, eq⟩ := cuts m lem
-  have here := cov m (by
-    show m ≤ (X.path.steps.take _).length
-    rw [List.length_take]
-    omega)
-  rw [up_to_cut _ leA, same] at here
-  have aligned := R.paths.projection gn gf gb k at₀.fn at₀.body (ms q) g at₀.site X mem _ root m leA
-  rw [← eq] at aligned
-  exact aligned.during here
-
-/-- Transport an entry across a recorded handoff. Its referent is
-read from the calling frame even when that frame has been replaced. -/
-theorem RowPremises.entry_before (R : RowPremises prog c r env ms p)
-    {g : Frame P} {u q e : Nat} {w : Bool} {d : Place} {gn : String} {k : Nat}
-    {gf : Fn T K} {gb : BodyView T} {st : Strand P} {strand : StrandId}
-    (le : u ≤ q) (next : q ≤ e) (lt : e < p) (upto : e ≤ t)
-    (run : RunningFrame c env (ms q) strand st g) (at_ : AtNode prog r g.point gn k gf gb)
-    (has : (ms u).hasFrame g.act) (h : EntryCover r (ms q) g gn k gf (ms e).store w d)
-    (clean : ¬ Touched ms u e 0 d) : RowCovers c env prog r ms t g.act (ms u).store w d := by
-  obtain ⟨en, he, wr, cover⟩ := h
-  have qp : q ≤ p := by omega
-  obtain ⟨ts, k₀, E⟩ := R.entry qp run at_ he
-  have same : rootSel (ms u).store g.act (.refParam en.root) =
-      rootSel (rootStore (ms q).store (ms e).store g.act ⟨.refParam en.root, en.steps⟩) g.act (.refParam en.root) :=
-    referent_congr ((R.same_entry qp (by omega) (running_has run) has en.root).trans root_store_entry.symm)
-  refine ⟨q, strand, st, g, gn, k, gf, gb, Nat.le_trans next upto, run, rfl, at_, en, he, wr, ?_⟩
-  refine covers_back (Tch := Touched ms u e 0) true (fun m => ⟨k₀ + m, E.cuts m⟩) same
-    ⟨E.plain, E.part, fun i step z here sel => ?_⟩ (fun z hz => ?_) cover
-  · refine R.crossing u q e 0 (ms e).store strand st g gn k gf gb ⟨.refParam en.root, en.steps⟩ (.path ⟨.refParam en.root, ts⟩)
-      (.path ⟨.refParam en.root, ts.take i⟩) step (ts.drop (i + 1)) z (by omega) qp lt has (.inl ⟨rfl, rfl⟩)
-      run at_ (.inl ⟨en, he, rfl⟩) E.whole (.inl ?_) sel
-    show Loc.path ⟨.refParam en.root, ts.take i ++ [step] ++ ts.drop (i + 1)⟩ = _
-    rw [steps_split here]
-  · exact Bool.eq_false_iff.mpr fun over => clean (hz.under over)
-
 /-- A path that a frame's node contributes covers the access in a store since the
 frame ran the node: so does an entry of the frame's row. -/
 theorem Reading.from_contributed (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P}
@@ -764,8 +702,24 @@ theorem Reading.from_contributed (F : Reading prog c r env ms p t n s x a) {j : 
     (cov : (r.states gn k).CoversDuring (r.val (ms q) g) (rootStore (ms q).store (ms e).store g.act X.path) g.act
       (r.targets (ms q) g) a.writes (X.path.upTo (anchorSteps X.path.steps).length) a.place) :
     Claim prog c r env ms t n j g.act a.writes a.place := by
-  obtain ⟨en, he, wr, cover⟩ := F.all.contributed_entry (g := g) (q := q) (e := e) at₀ bound mem write root cov
-  exact F.settled begins₀ lt₀ from_ passed (t₁ := e) (n₁ := 0) (by omega) le (.inl ⟨rfl, rfl⟩) run at₀ he wr true cover
+  obtain ⟨en, he, wr, cuts⟩ := entry_named F.all.laid.accepted (F.all.unnamed _ (ViewsProof.fn_name at₀.fn).1) at₀ bound
+    mem root
+  have eroot : X.path.root = .refParam en.root := (congrArg CodePath.root (cuts 0 (Nat.zero_le _)).2.2).symm
+  have same : rootStore (ms q).store (ms e).store g.act X.path =
+      rootStore (ms q).store (ms e).store g.act ⟨.refParam en.root, en.steps⟩ := by
+    unfold rootStore
+    rw [eroot]
+  refine F.settled begins₀ lt₀ from_ passed (t₁ := e) (n₁ := 0) (by omega) le (.inl ⟨rfl, rfl⟩) run at₀ he
+    (fun w => wr (write w)) true fun m lem => ?_
+  obtain ⟨leA, leX, eq⟩ := cuts m lem
+  have here := cov m (by
+    show m ≤ (X.path.steps.take _).length
+    rw [List.length_take]
+    omega)
+  rw [up_to_cut _ leA, same] at here
+  have aligned := F.all.paths.projection gn gf gb k at₀.fn at₀.body (ms q) g at₀.site X mem _ root m leA
+  rw [← eq] at aligned
+  exact aligned.during here
 
 /-- Between an activation and a member that runs its own statements every launch
 stands at a node that is no call. So the positions of an entry have the values
@@ -1018,13 +972,18 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
   obtain ⟨X, _, mem, facts⟩ := R.call_over_source lt less upto begins at₀ node passed h
   exact ⟨X, mem, facts⟩
 
-theorem RowPremises.member_entry (R : RowPremises prog c r env ms p)
-    {g : Frame P} {w : Bool} {d : Place} (tp : t < p) {q : Nat} {s₁ : StrandId}
+/-- An entry of the row covers the access as the run of members began one: so
+does the same entry for the frame that began it. -/
+theorem Reading.rise_member (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P}
+    {g₀ g : Frame P} (begins₀ : BeginsAt c env (ms j) s₀ st₀ g₀ (ms (j + 1)) g.act) (lt₀ : j < p)
+    (from_ : BegunFrom c env ms p g.act x) (passed : PassedTo c env r ms p g.act t a.place) {q : Nat} {s₁ : StrandId}
     {st₁ : Strand P} {next : ActId} (begins : BeginsAt c env (ms q) s₁ st₁ g (ms (q + 1)) next) (ltq : q < t)
     {gn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} (at₀ : AtNode prog r g.point gn k gf gb)
     (node : (gb.node k).callSite? = none)
-    (h : RowCovers c env prog r ms t next (ms (q + 1)).store w d) :
-    EntryCover r (ms q) g gn k gf (ms (q + 1)).store w d := by
+    (h : RowCovers c env prog r ms t next (ms (q + 1)).store a.writes a.place) :
+    Claim prog c r env ms t n j g.act a.writes a.place := by
+  have R := F.all
+  have tp := F.lt
   have qp : q ≤ p := by omega
   have qp' : q < p := by omega
   obtain ⟨q', s', st', fr, fn, i, f, b, le', run', rfl, at', en, he, wr, cov⟩ := h
@@ -1057,19 +1016,6 @@ theorem RowPremises.member_entry (R : RowPremises prog c r env ms p)
       (root_store_other (entry_holds own no)).symm
   have cover := covers_alike_at (vg := r.val (ms q) g) (tg := r.targets (ms q) g) (R.paths.cells _ _ _ _) hu there roots
     shapes vals E.plain E.cuts E₁.cuts cov
-  exact ⟨en, he, wr, cover⟩
-
-/-- An entry of the row covers the access as the run of members began one: so
-does the same entry for the frame that began it. -/
-theorem Reading.rise_member (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P}
-    {g₀ g : Frame P} (begins₀ : BeginsAt c env (ms j) s₀ st₀ g₀ (ms (j + 1)) g.act) (lt₀ : j < p)
-    (from_ : BegunFrom c env ms p g.act x) (passed : PassedTo c env r ms p g.act t a.place) {q : Nat} {s₁ : StrandId}
-    {st₁ : Strand P} {next : ActId} (begins : BeginsAt c env (ms q) s₁ st₁ g (ms (q + 1)) next) (ltq : q < t)
-    {gn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} (at₀ : AtNode prog r g.point gn k gf gb)
-    (node : (gb.node k).callSite? = none)
-    (h : RowCovers c env prog r ms t next (ms (q + 1)).store a.writes a.place) :
-    Claim prog c r env ms t n j g.act a.writes a.place := by
-  obtain ⟨en, he, wr, cover⟩ := F.all.member_entry F.lt begins ltq at₀ node h
   exact F.settled begins₀ lt₀ from_ passed (t₁ := q + 1) (n₁ := 0) (by omega) (Nat.le_succ q) (.inl ⟨rfl, rfl⟩)
     begins.running at₀ he wr true cover
 

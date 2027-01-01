@@ -2983,7 +2983,6 @@ public import Whitefoot.DescribeProof.Returns.EntryCopies
 public import Whitefoot.DescribeProof.Returns.History
 public import Whitefoot.DescribeProof.Returns.EntryNode
 public import Whitefoot.DescribeProof.Returns.Interval
-public import Whitefoot.DescribeProof.Returns.TransferSlots
 public import Whitefoot.DescribeProof.Returns.TransferInterval
 public import Whitefoot.DescribeProof.Returns.TransferArguments
 public import Whitefoot.DescribeProof.Returns.TransferHandoff
