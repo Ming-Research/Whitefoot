@@ -1592,6 +1592,30 @@ example {prm : RowParams} {source : Source} {bound : List (String × Owned)} {fn
   exact SoloTable.solo_ordered prm source fn path
     (SiteSteps.siteOrdered reads listed invariants machine) entrances
 
+/-- Only dependency positions are compared with the accepted program.
+No equality of states or derivations is needed. -/
+example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let c := siteSym (R.params src) (R.source src) fn
+    (∀ x ∈ c.table, ∀ d ∈ x.2.deps, d ∈ c.table.map (·.1) ∧
+      ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps) →
+    SymCode.Ordered c :=
+  SiteSteps.acceptedOrder accepts read sites listed
+
+/-- Each redirected statement follows the first in the original function.
+Iterations need no extra entrance condition, even with withheld facts. -/
+example {src : Source} (prm : RowParams) (f : SourceFn) (path : List SoloMember) (w : Withheld) :
+    let c := siteSym prm src f
+    SymCode.Ordered c →
+    (∀ first here, SoloMember.statement first here ∈ path → first ≠ here →
+      let p : SPt := { fn := f.name, pos := first }
+      (∃ s, SiteSteps.siteAt c (siteDerivationFor src c) p = some s) ∧
+      Relation.TransGen (fun a b : SPt => a ∈ (SymCode.into c b).incoming) p
+        { fn := f.name, pos := here }) →
+    SymCode.Ordered (withheldCode prm src f path w) :=
+  MemberEntry.routedOrder prm src f path w
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
