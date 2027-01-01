@@ -6,6 +6,7 @@ public import Whitefoot.DescribeProof.HeldReferences.NumberBase
 public import Whitefoot.DescribeProof.HeldReferences.TypedOpen
 public import Whitefoot.DescribeProof.HeldReferences.Apart
 public import Whitefoot.DescribeProof.HeldReferences.Named
+public import Whitefoot.DescribeProof.HeldReferences.ProjectedNumbers
 
 /-! # The length of a selection from a map the function itself reaches
 
@@ -39,7 +40,7 @@ theorem underLengths_alike {T : State σ} {w : SValuation} (alike : TargetAlike 
 projection a formal captured.
 
 - `hit`: the check of the target finds the number in the map's table.
-- `outside`: the target does not start at a formal's own run.
+- `outside`: the map is not the one a formal's own run was selected in.
 - `table`: no place the activation writes leads into the table.
 - `saved`: the path's steps are kept as those of a saved reference are. -/
 structure LocalLength (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (A : Place → σ.Ty → Prop)
@@ -47,7 +48,7 @@ structure LocalLength (σ : StateSetting) (st : State σ) (v : SValuation) (s : 
   mark : tg.entriesLength = true
   other : tg.capture ≠ .plain
   hit : targetAt σ st v s tg h ty = true
-  outside : tg.path = [] → st.projectionOf tg.root = none
+  outside : ∀ z : EntriesWord, z.held = h → Outside st v tg z.map
   recorded : tg.projection = st.projectionOf tg.root
   table : ∀ z : EntriesWord, z.held = h → Wordlike σ s A (z.map.below [Layout.lengths])
   saved : ∃ l : HeaderLoc, l.mode = none ∧ Settled σ st v s A (underLengths tg l) h ty
@@ -67,14 +68,17 @@ theorem LocalLength.typed (was : LocalLength σ st v s A tg h ty) (laws : StateL
 /-- The length of a selection the activation formed has no captured elements
 to compare its table with. -/
 theorem LocalLength.tables (was : LocalLength σ st v s A tg h ty) : OwnTables st v s t tg h := by
-  intro c g proj _ nil _
-  rw [was.outside nil] at proj
-  cases proj
+  intro c g proj cap nil apart z eq
+  obtain ⟨g', cap', holds⟩ := was.outside z eq nil c proj
+  obtain rfl := Option.some.inj (cap'.symm.trans cap)
+  obtain ⟨_, es, _, rfl, covered⟩ := Held.holds_range holds
+  obtain ⟨y, hy, over⟩ := List.any_eq_true.mp covered
+  exact absurd over (Bool.eq_false_iff.mp (apart z eq y hy))
 
 theorem LocalLength.move {T : State σ} {w : SValuation} (was : LocalLength σ st v s A tg h ty)
     (alike : TargetAlike st T v w tg) : LocalLength σ T w s A tg h ty := by
   obtain ⟨l, none_, settled⟩ := was.saved
-  exact ⟨was.mark, was.other, (alike.at_ s h ty).trans was.hit, fun nil => alike.proj.trans (was.outside nil),
+  exact ⟨was.mark, was.other, (alike.at_ s h ty).trans was.hit, fun z eq => (was.outside z eq).move alike,
     was.recorded.trans alike.proj.symm, was.table, l, none_, settled_move (underLengths_alike alike l) settled⟩
 
 theorem LocalLength.cond (was : LocalLength σ st v s A tg h ty) (c : Cond) :
@@ -110,7 +114,7 @@ theorem LocalLength.within (was : LocalLength σ st v s A tg h ty) (sub : ∀ y 
 
 /-- The check of a length finds it at or below the place the target's path names, so
 the target resolves as that of a saved reference does. -/
-theorem under_hit {q : Place} {ks : List Place} (outside : tg.path = [] → st.projectionOf tg.root = none)
+theorem under_hit {q : Place} {ks : List Place} (outside : ∀ z : EntriesWord, z.held = .ref q ks → Outside st v tg z.map)
     (mark : tg.entriesLength = true) (other : tg.capture ≠ .plain)
     (hit : targetAt σ st v s tg (.ref q ks) ty = true) (l : HeaderLoc) (none_ : l.mode = none) :
     targetAt σ st v s (underLengths tg l) (.ref q ks) ty = true := by
@@ -145,12 +149,17 @@ theorem under_hit {q : Place} {ks : List Place} (outside : tg.path = [] → st.p
           exact covers_through upper over
       simp [above, guard]
     | some c =>
-      have nonempty : tg.path.isEmpty = false := by
-        refine Bool.eq_false_iff.2 fun empty => ?_
-        rw [outside (List.isEmpty_iff.1 empty)] at proj
-        cases proj
-      rw [proj, nonempty] at number
-      obtain ⟨_, es, _, rfl, covered⟩ := Held.holds_range (numberAt_inside number)
+      have held : parent.holds q = true := by
+        by_cases nil : tg.path = []
+        · obtain ⟨z, same, _, _⟩ := number_word number
+          obtain ⟨g, cap, holds⟩ := outside z same nil c proj
+          rw [proj] at hb
+          have here : contentIn (evalAll σ v st) c = some parent := hb
+          rw [← Option.some.inj (cap.symm.trans here)]
+          exact holds_word same holds
+        · rw [proj, show tg.path.isEmpty = false from Bool.eq_false_iff.2 fun e => nil (List.isEmpty_iff.1 e)] at number
+          exact numberAt_inside number
+      obtain ⟨_, es, _, rfl, covered⟩ := Held.holds_range held
       obtain ⟨y, hy, upper⟩ := List.any_eq_true.mp covered
       dsimp only
       cases found : es.find? fun y : Place => y.covers q with
@@ -235,6 +244,141 @@ theorem LocalLength.off (was : LocalLength σ st v s A tg h ty) (laws : StateLaw
     settled_off agree same off settled⟩
   have here : z.map.root = q.root := by change z.place.root = q.root; rw [(Held.ref.inj eq).1]
   exact wordlike_off agree (fun y ty ne => (same y ty ne).1) (fun e => root (here.symm.trans e)) (was.table z eq)
+
+/-- Where a run of entries is taken through a formal's own run, its map lies in one of
+that run's elements. -/
+theorem run_within {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {m : Place} {es ks : List Place}
+    (settled : Settled σ st v s A tg (.range ⟨m, true⟩ es ks) ty) (outside : Outside st v tg m) :
+    ∀ c, st.projectionOf tg.root = some c → ∃ g, contentIn (evalAll σ v st) c = some g ∧ g.holds m = true := by
+  intro c proj
+  by_cases nil : tg.path = []
+  · exact outside nil c proj
+  obtain ⟨p, k, b, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open settled.at_ settled.fixed.noLength
+  have stand := stand_of cover hp hr ht hb
+  obtain ⟨q, known, above⟩ := way_above stand way
+  have over : q.covers m = true := above m (List.mem_singleton.2 rfl)
+  unfold pathPlace at known
+  rw [ite_eq_right fun e => nil (List.isEmpty_iff.1 e)] at known
+  obtain ⟨y, hy, up⟩ := source_covers known
+  rw [proj] at hb
+  refine ⟨parent, hb, ?_⟩
+  rcases stand.kind with ⟨none_, _⟩ | ⟨_, _, _, _, _, rfl, _⟩
+  · rw [proj] at none_
+    cases none_
+  · exact List.any_eq_true.mpr ⟨y.1, places_held hy, covers_through up over⟩
+
+/-- The target of the length of a run of entries that `par` has. -/
+def lengthPart (st : State σ) (par ver : String) (tg : RefTarget) : RefTarget :=
+  { tg with ver, capture := .element par [.field "len"], projection := st.projectionOf tg.root, entriesLength := true }
+
+/-- The length of a run of entries whose map the function itself reaches. -/
+theorem LocalLength.ofRun (laws : StateLaws σ) {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {word : EntriesWord}
+    {es : List Place} (settled : Settled σ st v s A tg (.range ⟨word.map, true⟩ es word.keys) ty)
+    (root : LocalRoot σ st v tg word.map) (safe : MapSafe σ s A word.map)
+    (table : (ownedAt s word.map).any word.inMap = true) {par : String}
+    (content : contentIn (evalAll σ v st) par = some (.range ⟨word.map, true⟩ es word.keys))
+    (typed : (st.tyOf par).bind σ.referent = some ty)
+    (view : EntriesWord.ofView σ ty (.range ⟨word.map, true⟩ es word.keys) [.field "len"] = some word) (ver : String) :
+    LocalLength σ st v s A (lengthPart st par ver tg) word.held (σ.int 64 false) := by
+  obtain ⟨p, k, b, parent, hp, hr, hv, ht, hb, way⟩ := targetAt_open settled.at_ settled.fixed.noLength
+  have stand := stand_of cover hp hr ht hb
+  obtain ⟨q, known, above⟩ := way_above stand way
+  have over : q.covers word.map = true := above word.map (List.mem_singleton.2 rfl)
+  have below : q.covers word.place = true := covers_through over (ov_covers_below _ _)
+  obtain ⟨_, _, _, bound, _⟩ := view_count view
+  have inside : (!(st.projectionOf tg.root).isSome || parent.holds word.map) = true := by
+    cases proj : st.projectionOf tg.root with
+    | none => rfl
+    | some c =>
+      obtain ⟨g, cap, holds⟩ := run_within cover settled root.outside c proj
+      rw [proj] at hb
+      have here : contentIn (evalAll σ v st) c = some parent := hb
+      rw [← Option.some.inj (cap.symm.trans here), holds]
+      rfl
+  have number : numberAt σ s (st.projectionOf tg.root).isSome tg.path.isEmpty parent (pathTy σ b tg.path) word.held
+      word.place q = true := by
+    unfold numberAt
+    exact Bool.and_eq_true_iff.mpr ⟨below, Bool.or_eq_true_iff.mpr (.inr ((Option.any_eq_true _ _).mpr
+      ⟨word, MapPaths.ofHeld_held bound, Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
+        ⟨Bool.and_eq_true_iff.mpr ⟨beq_self_eq_true _, table⟩, over⟩, inside⟩⟩))⟩
+  have found : (pathPlace σ st v s tg p b parent).any (numberAt σ s (st.projectionOf tg.root).isSome tg.path.isEmpty
+      parent (pathTy σ b tg.path) word.held word.place) = true :=
+    (Option.any_eq_true _ _).mpr ⟨q, known, number⟩
+  unfold pathPlace at found
+  have hit : targetAt σ st v s (lengthPart st par ver tg) word.held (σ.int 64 false) = true := by
+    simpa [lengthPart, targetAt, hp, hr, hv, ht, hb, content, typed, view, laws.same_ty_refl, Capture.isSaved, EntriesWord.held]
+      using found
+  have outer : ∀ z : EntriesWord, z.held = .ref word.place word.keys → Outside st v (lengthPart st par ver tg) z.map := by
+    intro z eq
+    rw [MapPaths.held_inj (show z.held = word.held from eq)]
+    exact root.outside
+  have beside := safe.wordlike laws
+  let l : HeaderLoc := { root := tg.root, steps := [], cover := true }
+  refine ⟨rfl, by simp [lengthPart], hit, outer, rfl, fun z eq => ?_, l, rfl,
+    under_hit outer rfl (by simp [lengthPart]) hit l rfl, ?_, ?_, ?_, ?_, .inr rfl, ?_, ?_, ?_, ?_, ?_, settled.fixed.counted, rfl⟩
+  · rw [MapPaths.held_inj eq]
+    exact beside
+  · intro x mem
+    rw [List.mem_singleton.1 mem]
+    refine .inr ⟨wordlike_below beside (covers_iff.mpr ⟨rfl, [word.count], by simp [Place.below, EntriesWord.place]⟩), ?_, ?_⟩
+    · intro u n eq _
+      have path : (word.map.path ++ [Layout.lengths]) ++ [word.count] = u.path ++ [n] := by
+        have paths : word.map.path ++ [Layout.lengths, word.count] = u.path ++ [n] := congrArg Place.path eq
+        rw [← paths]
+        simp
+      have start := (List.append_inj' path rfl).1
+      have same : u = word.map.below [Layout.lengths] := by
+        have root : word.map.root = u.root := congrArg Place.root eq
+        cases u
+        simp only at root start
+        rw [← root, ← start]
+        rfl
+      rw [same]
+      exact beside
+    · intro tag path el step
+      cases step with
+      | field _ _ _ h => rw [laws.int_no_field] at h; cases h
+      | payload _ _ _ _ _ _ h => rw [laws.int_no_payload] at h; cases h
+      | slot _ _ h => rw [laws.int_no_element] at h; cases h
+      | entry _ _ h => rw [laws.int_no_entry] at h; cases h
+  · exact fun _ _ _ => .inr ⟨rfl, by simp [underLengths], word.place, word.keys, rfl⟩
+  · intro ne p' ver' b' parent' hp' hr' ht' hb' y mem up
+    obtain ⟨x, hx, up⟩ := up
+    rw [List.mem_singleton.1 hx] at up
+    exact base_placed settled (stand_of cover hp' hr' ht' hb') hr' ne (by
+      obtain rfl := Option.some.inj (hp.symm.trans hp')
+      obtain rfl := Option.some.inj (hr.symm.trans hr')
+      obtain rfl := Option.some.inj (ht.symm.trans ht')
+      obtain rfl := Option.some.inj (hb.symm.trans hb')
+      exact known) (z := word.map) (List.mem_singleton.2 rfl) over below mem up
+  · intro _ _ _ _ eq
+    simp [underLengths] at eq
+  · intro _ _ _ eq
+    simp [EntriesWord.held] at eq
+  · intro _ _ _ eq
+    simp [EntriesWord.held] at eq
+  · intro _ _ _ _ _ eq
+    simp [underLengths] at eq
+  · intro _ _ _ eq
+    simp [EntriesWord.held] at eq
+  · intro z zs eq el r past
+    have place : word.place = z := (Held.ref.inj eq).1
+    rw [← place] at past
+    have past := (past_alike (t' := underLengths (lengthPart st par ver tg) l) (t := tg) rfl rfl root.recorded.symm
+      word.place).symm.trans past
+    rcases past_known laws stand root.recorded known with ⟨t, _, each⟩ | none_
+    · obtain ⟨d, parts⟩ := covers_split over
+      have here := each d
+      have path : word.place = ⟨q.root, q.path ++ (d ++ [Layout.lengths, word.count])⟩ := by
+        unfold EntriesWord.place
+        rw [parts]
+        simp [Place.below]
+      rw [← parts] at here
+      rw [path, each] at past
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj past)
+      exact .inr ⟨by simp, (root.sunk _ _ here).imp id fun some_ => slot_below some_ _⟩
+    · rw [none_] at past
+      cases past
 
 /-- The name holds a length of selected entries whose map the activation
 itself reaches. -/

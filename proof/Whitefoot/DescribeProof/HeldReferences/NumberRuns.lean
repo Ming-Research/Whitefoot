@@ -62,7 +62,7 @@ theorem made_runs (laws : StateLaws σ) (wf : S.WellFormed = true)
     (follows : Follows σ (S.perform act) w a.store (Reached σ a.store A) ((S.perform act).canon name))
     (source : ∀ tg ∈ ts, tg.selected u (evalAll σ u S) = true → tg.capture.isRun = true →
       ∀ m es ks ty, tg.given σ u (evalAll σ u S) S.tyOf name = some (.range ⟨m, true⟩ es ks) →
-      σ.referent t = some ty → KeyedRoot S u tg m ∧ MapSafe σ a.store A m) :
+      σ.referent t = some ty → RunRoot σ S u tg m ∧ MapSafe σ a.store A m) :
     TracksRun (S.perform act) w a.store (Reached σ a.store A) ((S.perform act).canon name) := by
   obtain ⟨q, well⟩ := perform_quiet laws (wellFormed_iff.mp wf) _ formed quiet
   have wt := well.wellFormed
@@ -84,17 +84,13 @@ theorem made_runs (laws : StateLaws σ) (wf : S.WellFormed = true)
     rw [active]; exact List.mem_cons_self)
   have isVal := isVal_iff.mpr ⟨_, _, node?_of_mem (wf_parts wt).1 node, rfl⟩
   have given := given_of_node wf wt q.adds.nodes node (output.2 name isVal).symm ok active value
-  obtain ⟨⟨nil, addr, c, xs, zs, proj, parent, slots⟩, safe⟩ :=
-    source tg listed chosen (run_place settled.at_) m es ks ty given ref
-  have has : S.has c = true := by
-    cases e : S.has c with
-    | true => rfl
-    | false => rw [contentIn_of_not_has e] at parent; cases parent
-  refine ⟨⟨nil, (congrFun place _).trans addr, c, xs, zs, ?_,
-    (content_kept wf wt q.adds.nodes output.1 has).trans parent, slots⟩, safe.reached laws⟩
-  unfold State.projectionOf
-  rw [q.formal?]
-  exact proj
+  obtain ⟨root, safe⟩ := source tg listed chosen (run_place settled.at_) m es ks ty given ref
+  have back := target_alike (w := u) wf wt wf q.adds.nodes (fun _ h => h) q.formal? (fun _ => rfl)
+    (fun n hn => (output.1 n hn).symm) (ok tg listed) (fun _ => by rw [place]) (fun k b hk ht => by
+      have old := (q.rootVer tg.root).symm.trans hk
+      exact ⟨k, old, (tyOf_cases wf wt q.adds.nodes (.inl (has_of_isVer (wf_rootVer wf _ (mem_of_lookup _ old))))).symm.trans ht⟩)
+    settled.at_
+  exact ⟨root.move (alike_symm back), safe.reached laws⟩
 
 theorem TracksEither.run {x : String} (old : TracksEither S u a.store A x) :
     TracksRun S u a.store A x := by

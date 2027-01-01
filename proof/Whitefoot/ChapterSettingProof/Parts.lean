@@ -357,14 +357,20 @@ theorem part_plain (ty el : MT) (part : (∃ f i, I.chapterSetting.field ty f = 
   | ref _ | unread _ =>
     rcases part with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | h <;> cases h
 
+theorem int_no_part (b : Nat) (s : Bool) : I.cells.elem (.int b s) = none := by
+  show L3.slotType I.inv (.int b s) = none
+  unfold L3.slotType elementType
+  generalize (rowOf I.inv (.int b s)).parts = parts
+  cases parts <;> rfl
+
 theorem int_no_element (b : Nat) (s : Bool) : I.chapterSetting.element (I.chapterSetting.int b s) = none := by
-  have none_ : I.cells.elem (.int b s) = none := by
-    show L3.slotType I.inv (.int b s) = none
-    unfold L3.slotType elementType
-    generalize (rowOf I.inv (.int b s)).parts = parts
-    cases parts <;> rfl
   show (if _ then none else (I.cells.elem (.int b s)).bind partMode) = none
-  rw [none_]
+  rw [int_no_part]
+  split <;> rfl
+
+theorem int_no_entry (b : Nat) (s : Bool) : I.chapterSetting.entry (I.chapterSetting.int b s) = none := by
+  show (if _ then (I.cells.elem (.int b s)).bind partMode else none) = none
+  rw [int_no_part]
   split <;> rfl
 
 theorem int_no_field (b : Nat) (s : Bool) (f : String) :

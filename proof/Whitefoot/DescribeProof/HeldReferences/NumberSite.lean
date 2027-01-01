@@ -75,10 +75,34 @@ theorem number_at_table (hit : src.numberAtMap σ base none capture t rt version
       obtain ⟨proj, _, _, valid, rfl⟩ := hit
       exact ⟨by simp [proj], x, rfl, valid⟩
 
+/-- The number of a formal's own run is of a map that lies in none of the run's elements. -/
+theorem own_apart {g : Held} (nil : path = [])
+    (hit : src.numberAtMap σ base (some g) capture t rt version path = some word) : g.holds word.map = false := by
+  unfold RangeSource.numberAtMap at hit
+  obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+  obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+  obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+  obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+  obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+  dsimp only at hit
+  split at hit
+  · obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+    obtain ⟨w, saved, hit⟩ := Option.bind_eq_some_iff.mp hit
+    obtain ⟨_, _, e⟩ := Option.bind_eq_some_iff.mp hit
+    cases Option.some.inj e
+    cases base with
+    | none => cases saved
+    | some p =>
+      refine Bool.eq_false_iff.mpr fun inside => ?_
+      have under := holds_word (q := word.place) (ks := word.keys) rfl inside
+      rw [Kernel.WaysKept.MapPaths.saved_apart saved] at under
+      cases under
+  · next no => exact absurd (List.isEmpty_iff.mpr nil) no
+
 /-- A number found in a version, but for one of a captured selection itself, is in the
 table of the map that the version has at some path. -/
 theorem number_table (hit : src.number σ base parent capture t rt version path pre = some word)
-    (own : pre = [] → parent = none) :
+    (own : pre = [] → ∀ g, parent = some g → path = [] ∧ g.holds word.map = true) :
     src.projection.isSome = parent.isSome ∧ ∃ q x, partPlace base parent q = some word.map ∧
       version.bind (·.at? q) = some x ∧ word.inMap x = true := by
   unfold RangeSource.number RangeSource.numberUnder at hit
@@ -86,7 +110,12 @@ theorem number_table (hit : src.number σ base parent capture t rt version path 
   · unfold RangeSource.numberFor at first
     split at first
     · next empty =>
-      obtain rfl := own (List.isEmpty_iff.mp empty)
+      obtain rfl : parent = none := by
+        cases parent with
+        | none => rfl
+        | some g =>
+          obtain ⟨nil, inside⟩ := own (List.isEmpty_iff.mp empty) g rfl
+          exact absurd inside (Bool.eq_false_iff.mp (own_apart nil first))
       have base := number_base first
       obtain ⟨proj, x, value, valid⟩ := number_at_table first
       refine ⟨proj, [], x, ?_, ?_, valid⟩
@@ -134,7 +163,8 @@ theorem part_lands {projection : Option String} {p : Place} {q : Path} (proj : p
 
 /-- Where a version has a number, it has it at the path that leads to its place. -/
 theorem number_leads {k : Path} (apart : StateProof.SavedInput.Apart src.projection parent)
-    (hit : src.number σ base parent capture t rt version path pre = some word) (own : pre = [] → parent = none)
+    (hit : src.number σ base parent capture t rt version path pre = some word)
+    (own : pre = [] → ∀ g, parent = some g → path = [] ∧ g.holds word.map = true)
     (leads : src.versionPath base parent word.place = some k) : version.bind (·.at? k) = some word.value := by
   obtain ⟨proj, q, x, place, at_, valid⟩ := number_table hit own
   have lands := (part_lands proj place).append [Layout.lengths, word.count]

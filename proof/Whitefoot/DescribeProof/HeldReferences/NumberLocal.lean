@@ -71,9 +71,16 @@ theorem taken_alias_local (laws : StateLaws σ) (wf : st.WellFormed = true) (cov
       (memo := evalAll σ v st) (tyOf := st.tyOf) was.hit (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
     rw [pc, Option.bind_some] at val
     exact (stand_of cover hp hr ht (by rw [pc]; exact val)).apart _ _ _ rfl
+  have inside : tg.path = [] → ∀ g, (st.projectionOf tg.root).bind (contentIn (evalAll σ v st)) = some g →
+      g.holds word.map = true := by
+    intro nil g found
+    obtain ⟨c, proj, cap⟩ := Option.bind_eq_some_iff.mp found
+    obtain ⟨g', cap', holds⟩ := was.outside word rfl nil c proj
+    rw [Option.some.inj (cap.symm.trans cap')]
+    exact holds
   obtain ⟨rfl, ver, at_⟩ := taken_alias_read laws wf formed taken one content was.mark was.other table
-    fun _ _ _ _ _ _ _ same number leads => number_leads (by rw [same]; exact apart) number
-      (fun nil => by simp [was.outside nil]) leads
+    fun _ _ _ _ _ _ _ same number nil leads => number_leads (by rw [same]; exact apart) number
+      (fun empty g found => ⟨nil, inside empty g found⟩) leads
   obtain ⟨_, value, _⟩ := FormsProof.number_form_at laws wf formed one taken.2.2.1 was.other
     (fun _ _ => was.recorded) at_ FormsProof.counted_nil
   obtain ⟨quiet, well⟩ := perform_quiet laws (wellFormed_iff.mp wf) _ formed rfl
@@ -124,10 +131,10 @@ theorem number_part_local (laws : StateLaws σ) (wf : S.WellFormed = true)
     (taken : ActTaken σ S u a b (.refPart name ref path ty))
     (output : ActOutput S (.refPart name ref path ty) u w)
     (after : CoversUnder σ (S.perform (.refPart name ref path ty)) b w)
-    (track : TracksLocal σ S u a.store A (S.canon ref)) :
+    (made : let T := S.perform (.refPart name ref path ty)
+            (∃ h, contentIn (evalAll σ u T) (T.canon name) = some h) ∧ TracksLocal σ T u b.store A (T.canon name)) :
     let T := S.perform (.refPart name ref path ty)
     NumberFollows T w b.store A (T.canon name) ∧ TypedName T w b.store (T.canon name) := by
-  have made := taken_alias_local laws wf cover formed taken track
   have moved := local_part_moved laws wf formed cover taken output after made
   obtain ⟨⟨h, content⟩, _⟩ := made
   obtain ⟨now, has, keeps, _, _⟩ := part_keeps laws wf formed cover taken output after content

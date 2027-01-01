@@ -292,12 +292,12 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
   obtain ⟨u, only, settled⟩ := (al.held r x p (mem_of_lookup _ hx) hp live).atTarget content hty refers check.1.1.1
   obtain rfl : u = t := List.singleton_inj.1 (only.symm.trans one)
   by_cases number : ∃ word : EntriesWord, g = word.held ∧ word.count < 2 ^ 64 ∧ u.writable = false ∧
-      u.capture.mode? = none ∧ (u.entriesLength = true → u.path = [] → I.projectionOf u.root = none) ∧
+      u.capture.mode? = none ∧
       (I.tyOf x).bind σ.referent = some (σ.int 64 false) ∧
       ∃ b parent, v.place u.root = some b ∧ parentIn (evalAll σ v I) (I.projectionOf u.root) b = some parent ∧
         HeldReferences.Inside I u b parent word.place
   case pos =>
-    obtain ⟨word, rfl, bound, unwritten, single, outside, refty, b, parent, place, cap, inside⟩ := number
+    obtain ⟨word, rfl, bound, unwritten, single, refty, b, parent, place, cap, inside⟩ := number
     obtain ⟨ev, first⟩ := located
     have pe := projection_known A.wf A.shares.wf A.shares.known u.root
     have addr : a.place u.root = some b := by rw [← A.covers.2.1]; exact place
@@ -311,7 +311,7 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
     right
     right
     rw [bases, ← pe, at_]
-    exact ⟨unwritten, single, outside, word, rfl, bound, by rw [← type]; exact refty, version_path_kept current inside⟩
+    exact ⟨unwritten, single, word, rfl, bound, by rw [← type]; exact refty, version_path_kept current inside⟩
   rcases settled with ⟨settled, _⟩ | ⟨q, ks, rfl, mark, other, hit, info, _⟩ | here
   case inr.inl =>
     obtain ⟨rfl, word, eq, _⟩ := HeldReferences.length_word laws mark other hit
@@ -347,12 +347,11 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
     obtain ⟨q, ks, rfl⟩ := here.ref
     obtain ⟨rfl, word, eq, bound, _⟩ := HeldReferences.length_word laws here.mark here.other here.hit
     obtain ⟨rfl, rfl⟩ := Held.ref.inj eq
-    exact (number ⟨word, rfl, bound, by simp [RefTarget.writable, here.mark], here.single, fun _ => here.outside,
+    exact (number ⟨word, rfl, bound, by simp [RefTarget.writable, here.mark], here.single,
       by rw [hty]; exact refers, here.inside cover⟩).elim
   rcases n r x (mem_of_lookup _ hx) check.1.1.1 ref p hp live u one g hg with named | ⟨unwritten, other, refty, word, rfl, bound⟩
   case inr =>
-    exact (number ⟨word, rfl, bound, unwritten, HeldReferences.single_target settled.at_,
-      fun mark => Bool.noConfusion (settled.fixed.noLength.symm.trans mark), refty,
+    exact (number ⟨word, rfl, bound, unwritten, HeldReferences.single_target settled.at_, refty,
       HeldReferences.settled_inside cover settled other⟩).elim
   obtain ⟨⟨ver, found, names⟩, _⟩ := named
   have has := has_of_isVer (wf_rootVer wi (r, x) (mem_of_lookup _ hx))

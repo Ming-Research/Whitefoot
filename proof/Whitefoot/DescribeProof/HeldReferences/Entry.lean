@@ -63,7 +63,7 @@ theorem word_above_none (laws : StateLaws σ) (beside : WordsApart σ) {s : Stor
   obtain ⟨d, ty, w, z, base, _, named, rfl⟩ := word
   obtain ⟨i, rest, rfl, low, short, apart⟩ := beside ty w z named
   have first := component_wordlike laws led base apart
-  refine ⟨wordlike_below first (covers_iff.2 ⟨rfl, (List.prefix_append_right_inj d.path).2 ⟨rest, rfl⟩⟩), ?_, type⟩
+  refine ⟨wordlike_below first (covers_iff.2 ⟨rfl, (List.prefix_append_right_inj d.path).2 ⟨rest, rfl⟩⟩), ?_, type.whole⟩
   intro u n eq le
   have paths : d.path ++ i :: rest = u.path ++ [n] := congrArg Place.path eq
   have roots : d.root = u.root := by

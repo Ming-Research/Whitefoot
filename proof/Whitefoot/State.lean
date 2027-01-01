@@ -969,10 +969,9 @@ def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base :
     let keys := (parent.map Held.selectors).getD []
     let src : RangeSource := ⟨t.root, "", t.projection, []⟩
     l.root == t.root && l.entriesLength && t.path.shape == l.path.shape &&
-      if t.path.isEmpty && t.projection.isSome then
-        (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
-          (src.numberAtMap σ base parent (some (.ref p keys)) at_ ty w []).isSome
-      else src.numberPlace σ base parent at_ p
+      (t.path.isEmpty && t.projection.isSome && (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
+          (src.numberAtMap σ base parent (some (.ref p keys)) at_ ty w []).isSome ||
+        src.numberPlace σ base parent at_ p)
   else
     let src : RangeSource := ⟨t.root, "", t.projection, []⟩
     src.placed σ l base parent ty w at_ p ||

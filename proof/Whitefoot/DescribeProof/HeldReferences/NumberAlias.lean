@@ -99,7 +99,7 @@ theorem taken_alias_read (laws : StateLaws σ) (wf : st.WellFormed = true)
     (lead : ∀ (ver : String) (k : Path) (src : RangeSource) (capture : Option Held) (t rt : Option σ.Ty) (way : SPath),
       src.projection = st.projectionOf tg.root →
       src.number σ (v.place tg.root) ((st.projectionOf tg.root).bind (contentIn (evalAll σ v st))) capture t rt
-        (contentValue (evalAll σ v st) ver) way tg.path = some word →
+        (contentValue (evalAll σ v st) ver) way tg.path = some word → way = [] →
       src.versionPath (v.place tg.root) ((st.projectionOf tg.root).bind (contentIn (evalAll σ v st))) word.place = some k →
       (contentValue (evalAll σ v st) ver).bind (·.at? k) = some word.value) :
     path = [] ∧ ∃ ver, NumberAt st v a.store ref tg [] ver word := by
@@ -134,7 +134,7 @@ theorem taken_alias_read (laws : StateLaws σ) (wf : st.WellFormed = true)
   rcases shape with ⟨nil, value, _⟩ | ⟨eq, es, _, value, _⟩
   · rw [value] at address
     obtain ⟨at_, leads⟩ := address_empty nil address
-    exact ⟨at_, lead _ _ _ _ _ _ _ rfl number leads⟩
+    exact ⟨at_, lead _ _ _ _ _ _ _ rfl number nil leads⟩
   · rw [value, eq] at address
     cases address
 
@@ -153,7 +153,7 @@ theorem taken_alias_at (laws : StateLaws σ) (wf : st.WellFormed = true)
   obtain ⟨k, base, par, hp, hr, _, ht, hb, _, table, _⟩ := projected_view proj nil mark other (outside proj) hit
   obtain rfl := Option.some.inj (cap.symm.trans hb)
   refine taken_alias_read laws wf formed taken one held mark other table ?_
-  intro _ k src _ _ _ _ same _ leads
+  intro _ k src _ _ _ _ same _ _ leads
   exfalso
   have parent : parentIn (evalAll σ v st) (st.projectionOf tg.root) word.map = some g := by rw [proj]; exact cap
   have inside : Inside st tg word.map g word.place := by

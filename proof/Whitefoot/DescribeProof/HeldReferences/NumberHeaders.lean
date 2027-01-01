@@ -52,9 +52,15 @@ theorem summary_target (laws : StateLaws σ) (A : Arrived E I h) (formed : h.for
   rcases old with ⟨was, runs⟩ | ⟨q, ks, value, mark, other, hit, info, safe⟩ | own
   · refine .inl ⟨settled_summary laws A formed keeps place fits was good
       (fixed_summary laws A formed cover keeps place fits was good counts), fun m es ks held => ?_⟩
-    obtain ⟨⟨nil, addr, c, xs, zs, hc, cap, slots⟩, safe⟩ := runs m es ks held
-    exact ⟨⟨empty nil, by change w.place new.root = _; rw [place, eq, addr],
-      c, xs, zs, heq.trans hc, (parent c hc).trans cap, slots⟩, safe⟩
+    obtain ⟨⟨nil, addr, c, xs, zs, hc, cap, slots⟩ | own, safe⟩ := runs m es ks held
+    · exact ⟨.inl ⟨empty nil, by change w.place new.root = _; rw [place, eq, addr],
+        c, xs, zs, heq.trans hc, (parent c hc).trans cap, slots⟩, safe⟩
+    · subst held
+      refine ⟨.inr ⟨fun _ c hc => ?_, proj, fun el q past => ?_⟩, safe⟩
+      · obtain ⟨g, cap, holds⟩ := run_within cover was own.outside c (heq.symm.trans hc)
+        exact ⟨g, (parent c (heq.symm.trans hc)).trans cap, holds⟩
+      · exact ((fixed_summary_anchors laws A formed cover keeps place fits was good counts).2 m
+          (List.mem_singleton.2 rfl) el q past).elim (own.sunk el q) And.right
   rotate_left
   · -- Below a cover the length is one of the places the cover has. At its own location
     -- it stays exact, and its path is kept as the cover of that location would keep it.
@@ -105,8 +111,10 @@ theorem summary_target (laws : StateLaws σ) (A : Arrived E I h) (formed : h.for
           exact SavedPaths.named_length _ _
         rw [nil] at named
         exact List.length_eq_zero_iff.mp (long.symm.trans named.symm)
-      have outside : new.path = [] → (headerSummaries E h).projectionOf new.root = none :=
-        fun nil => heq.trans (own.outside (back nil))
+      have outside : ∀ z : EntriesWord, z.held = .ref q ks → Outside (headerSummaries E h) w new z.map := by
+        intro z same nil c hc
+        obtain ⟨g, cap, holds⟩ := own.outside z same (back nil) c (heq.symm.trans hc)
+        exact ⟨g, (parent c (heq.symm.trans hc)).trans cap, holds⟩
       have otherNew : new.capture ≠ .plain := by simp [new, HeaderInfo.target, plain]
       let wider : HeaderLoc := { l with cover := true, lengths := true }
       have fits' : wider.describes (underLengths tg l0) = true := by

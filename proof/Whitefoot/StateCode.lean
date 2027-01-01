@@ -2651,6 +2651,8 @@ structure StateLaws (σ : StateSetting) : Prop where
   int_no_field : ∀ (b : Nat) (s : Bool) (f : String), σ.field (σ.int b s) f = none
   /-- Nor variants, so no arm binds a payload of it (L3). -/
   int_no_payload : ∀ (b : Nat) (s : Bool) (v f : String), σ.payloadField (σ.int b s) v f = none
+  /-- Nor is it a map's type, which has entries (L3). -/
+  int_no_entry : ∀ (b : Nat) (s : Bool), σ.entry (σ.int b s) = none := by exact fun _ _ => rfl
   /-- A type with a referent is a reference's, which has neither a least and a
   greatest value nor variants, so a reference is a value of it as it stands
   [TYPE-12, REF-1] (L3). -/

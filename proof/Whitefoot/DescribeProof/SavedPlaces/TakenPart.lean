@@ -361,7 +361,7 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
   case inr.inl => exact scalar (.inl (taken_alias_tracks laws wf cover formed taken number))
   case inr.inr => exact scalar (.inr (taken_alias_local laws wf cover formed taken here))
   rcases part_origin laws wf formed cover taken tracked runs with ⟨tg, p, one, origin⟩ | number
-  case inr => exact scalar (.inl number)
+  case inr => exact scalar number
   refine was.named.formed_case laws wf formed rfl cover ⟨A, al, follows⟩ taken output after (name := name) rfl node
     (partTarget_ok (wellFormed_iff.1 wf) isRef sub) ?_
   intro t ht sel g' given

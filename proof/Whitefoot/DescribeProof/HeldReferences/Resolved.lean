@@ -404,7 +404,7 @@ theorem placed_led {s : Store} {A : Place → σ.Ty → Prop} {y : Place × σ.T
     cases this
   · obtain ⟨p, rfl, way⟩ := way
     obtain ⟨rfl, rfl⟩ : p = [] ∧ y.2 = el :=
-      (leads_first way).elim id fun ⟨_, _, _, _, step, _⟩ => absurd step (word.type.whole _ _ _)
+      (leads_first way).elim id fun ⟨_, _, _, _, step, _⟩ => absurd step (word.type _ _ _)
     have same : y.1.below [] = y.1 := by simp [Place.below]
     rw [same]
     exact ⟨.inr (word.map fun z _ one x tx there => one x tx (reached_again there)), fun _ => word.beside⟩

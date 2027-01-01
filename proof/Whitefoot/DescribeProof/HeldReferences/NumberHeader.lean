@@ -128,7 +128,7 @@ theorem local_placed (laws : StateLaws σ) {B : State σ} {r : String} {l : Head
     {base : Option Place} {parent : Option Held} {ty : Option σ.Ty} {value : Option Owned} {word : EntriesWord}
     (fits : l.describes tg = true) (nonplain : l.plain = false) (empty : l.suffix = [])
     (unwritten : tg.writable = false) (single : tg.capture.mode? = none)
-    (outside : tg.entriesLength = true → tg.path = [] → B.projectionOf l.root = none) (bound : word.count < 2 ^ 64)
+    (bound : word.count < 2 ^ 64)
     (inside : (RangeSource.versionPath ⟨l.root, "", B.projectionOf l.root, []⟩ base parent word.place).isSome = true) :
     (h.target B r l).placed σ l base parent ty value (some (σ.int 64 false)) word.place = true := by
   have number := numberPlace_word laws bound inside
@@ -153,32 +153,18 @@ theorem local_placed (laws : StateLaws σ) {B : State σ} {r : String} {l : Head
   · have cover := Bool.eq_false_iff.mpr cover
     rw [cover, ite_eq_right Bool.false_ne_true] at kind
     obtain ⟨kind, short⟩ := Bool.and_eq_true_iff.mp kind
-    obtain ⟨same, size⟩ := Bool.and_eq_true_iff.mp kind
+    have same := (Bool.and_eq_true_iff.mp kind).1
     have mark : tg.entriesLength = true := by
       have unwritten : (!tg.entriesLength && !tg.lengths) = false := unwritten
       rw [short, Bool.and_true] at unwritten
       simpa using unwritten
     have exact_ : l.entriesLength = true := (eq_of_beq same).trans mark
-    have size : l.path.length = tg.path.length := by
-      rw [mark] at size
-      simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at size
-      exact eq_of_beq size.2
-    have own : ((h.indexPath r l.root l.path).isEmpty && (B.projectionOf l.root).isSome) = false := by
-      refine Bool.eq_false_iff.mpr fun both => ?_
-      obtain ⟨nil, some_⟩ := Bool.and_eq_true_iff.mp both
-      have none_ : l.path.length = 0 := by
-        have len := congrArg List.length shape
-        rw [List.isEmpty_iff.mp nil] at len
-        simpa [SPath.shape] using len.symm
-      rw [outside mark (List.length_eq_zero_iff.mp (size.symm.trans none_))] at some_
-      cases some_
     change (if l.entriesLength = true then _ else _) = true
     rw [exact_, ite_eq_left rfl]
     change (l.root == l.root && true && (h.indexPath r l.root l.path).shape == l.path.shape &&
-      if ((h.indexPath r l.root l.path).isEmpty && (B.projectionOf l.root).isSome) = true then _
-      else RangeSource.numberPlace ⟨l.root, "", B.projectionOf l.root, []⟩ σ base parent (some (σ.int 64 false)) word.place) = true
-    rw [own, ite_eq_right Bool.false_ne_true, shape]
-    simpa using number
+      (_ || RangeSource.numberPlace ⟨l.root, "", B.projectionOf l.root, []⟩ σ base parent (some (σ.int 64 false)) word.place)) = true
+    rw [number, Bool.or_true, shape]
+    simp
 
 /-- Each input supplies either the ordinary path witnesses or a projected
 view and the size of the overlaid version, or the place of a length whose map is none
@@ -203,7 +189,7 @@ theorem headerPlaced_with_numbers (laws : StateLaws σ) (wf : E.WellFormed = tru
         EntriesWord.ofView σ ty parent [.field "len"] = some word ∧ g = word.held ∧
         placeType σ (E.versionType r []) g = some (σ.int 64 false) ∧
         contentValue memo x = some a' ∧ a'.partCount = word.count ∧ parent.holds word.place = false) ∨
-      (t.writable = false ∧ t.capture.mode? = none ∧ (t.entriesLength = true → t.path = [] → proj = none) ∧ ∃ word : EntriesWord,
+      (t.writable = false ∧ t.capture.mode? = none ∧ ∃ word : EntriesWord,
         g = word.held ∧ word.count < 2 ^ 64 ∧ placeType σ (E.versionType r []) g = some (σ.int 64 false) ∧
         (RangeSource.versionPath ⟨t.root, "", proj, []⟩ (w.place t.root) (proj.bind (contentIn memo))
           word.place).isSome = true)) :
@@ -234,7 +220,7 @@ theorem headerPlaced_with_numbers (laws : StateLaws σ) (wf : E.WellFormed = tru
   rw [choice]
   rcases alt with ⟨short, at_⟩ |
     ⟨mark, path, projected, c, ty, parent, word, value, proj, place, cap, ht, view, same, type, hc, size, apart⟩ |
-    ⟨unwritten, single, outside, word, same, bound, type, inside⟩
+    ⟨unwritten, single, word, same, bound, type, inside⟩
   · obtain ⟨d, hd, dr, _, q, T, bt, el, path, hbt, type, _, ns⟩ := at_ p hp
     obtain ⟨z, hz, named⟩ := ns _ (List.mem_singleton_self _)
     have hbt' : S.tyOf t.ver = some bt := hbt
@@ -255,6 +241,6 @@ theorem headerPlaced_with_numbers (laws : StateLaws σ) (wf : E.WellFormed = tru
     have loc : p = word.place := List.mem_singleton.mp (by rw [same] at hp; exact hp)
     rw [loc]
     exact local_placed laws (incoming_fits formed describes hr hl hv one root).1 nonplain (empty r ls hr l hl)
-      unwritten single outside bound inside
+      unwritten single bound inside
 
 end Kernel.DescribeProof.HeldReferences

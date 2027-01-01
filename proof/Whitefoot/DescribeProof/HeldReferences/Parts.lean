@@ -42,7 +42,7 @@ theorem wordType_elements {s : Store} {A : Place → σ.Ty → Prop} {x : Place}
   · have off := word x ty ⟨x, ty, one, ledFrom_self s _ _⟩
     rw [covers_self] at off
     cases off
-  · exact source.elim (fun h => one.type.whole none _ _ (.slot 0 el h)) fun h => one.type.whole none _ _ (.entry 0 el h)
+  · exact source.elim (fun h => one.type none _ _ (.slot 0 el h)) fun h => one.type none _ _ (.entry 0 el h)
 
 /-- A path that goes on from the one place a reference refers to, by the same path of the
 root or below the same element, is settled. -/
