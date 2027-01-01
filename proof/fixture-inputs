@@ -71,9 +71,9 @@ tests/conformance/cases/wait3-pos-spawn-statement.wf FirstCaseCorners
 tests/programs/bound_context_block_end.wf ProgramCalls
 tests/programs/heap_run.wf HeaderFactsTesting PartialWrites
 tests/programs/payload_subruns.wf SubRunsTesting
-tests/conformance/manifest.jsonl HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting
-proof/host.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting
-compiler/Makefile HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting
+tests/conformance/manifest.jsonl HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+proof/host.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/Makefile HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
 tests/conformance/cases/run-syshost-nontext-argv-bytes-roundtrip.wf HostTextTesting
 tests/conformance/cases/run-syshost-nontext-argv-utf8-invalid.wf HostTextTesting
 tests/conformance/cases/run-syshost-copybytes-toosmall-unchanged.wf HostTextTesting
@@ -87,3 +87,4 @@ tests/conformance/cases/wait2-run-exit-from-entry.wf HostExitTesting
 tests/conformance/cases/wait2-run-exit-from-nested-call.wf HostExitTesting
 tests/conformance/cases/wait2-run-exit-status-max.wf HostExitTesting
 tests/conformance/cases/wait2-run-exit-status-zero.wf HostExitTesting
+tests/conformance/cases/systcp-run-accepted-addresses-match-the-client.wf HostTcpTesting

@@ -860,3 +860,4 @@ import Fixtures.HostTextTesting
 import Fixtures.HostDeadlineTesting
 import Fixtures.HostSleepTesting
 import Fixtures.HostExitTesting
+import Fixtures.HostTcpTesting
