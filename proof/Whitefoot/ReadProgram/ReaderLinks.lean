@@ -3,6 +3,8 @@ module
 public import Whitefoot.Modules.CompositionProof
 public import Whitefoot.ReadRecords.ProgramProof
 public import Whitefoot.TypeProof.ModuleReports
+public import Whitefoot.TypeProof.BoundaryConsts
+public import Whitefoot.TypeProof.InputInventory
 public import Whitefoot.ReadProgram.Parallel
 public import Whitefoot.ReadProgram.SignatureLaws
 
@@ -106,21 +108,23 @@ stop earlier, at the interface of the same module. -/
 theorem selected_records {g : Given} {p : Modules.Program} {r : DeclRef}
     (selected : entryOf g p = some r) :
     (∃ a, Modules.definitionOf p r = some a) ∧
-    (∃ a, Modules.entryDeclaration p r = some a) := by
+    (∃ a, Modules.entryDeclaration p r = some a) ∧
+    (∃ m name, m ∈ p.unitModules ∧ r = .decl m name) := by
   unfold entryOf at selected
   obtain ⟨⟨s, f, d⟩, mem, good⟩ := List.any_eq_true.mp (Option.filter_eq_some_iff.mp selected).2
   have eq : s = r := Modules.declRef_eq_of_beq (Bool.and_eq_true_iff.mp good).1
   subst s
   unfold unitFunctions at mem
   split at mem
-  · obtain ⟨m, _, files⟩ := List.mem_flatMap.mp mem
+  · rename_i u bound
+    obtain ⟨m, member, files⟩ := List.mem_flatMap.mp mem
     obtain ⟨k, file, items⟩ := List.mem_flatMap.mp files
     obtain ⟨v, keep, pair⟩ := List.mem_map.mp items
     change (DeclRef.decl m v.name, k, v) = (r, f, d) at pair
     have refEq := (Prod.mk.inj pair).1
     subst r
     obtain ⟨decl, kind⟩ := List.mem_filter.mp keep
-    constructor
+    refine ⟨?_, ?_, m, v.name, ?_, rfl⟩
     · unfold Modules.definitionOf
       exact recordLookup (p := p) (m := m) file decl
         (fun a => a.name == v.name && a.kind == .func && a.body)
@@ -132,6 +136,7 @@ theorem selected_records {g : Given} {p : Modules.Program} {r : DeclRef}
       exact recordLookup (p := p) (m := m) listed decl
         (fun a => a.name == v.name && a.kind == .func)
         (Bool.and_eq_true_iff.mpr ⟨by simp, (Bool.and_eq_true_iff.mp kind).1⟩)
+    · simpa only [Modules.Program.unitModules, bound] using member
   · simp at mem
 
 theorem selected_process {α : Type} {g : Given} {p : Modules.Program} {r : DeclRef}
@@ -142,7 +147,7 @@ theorem selected_process {α : Type} {g : Given} {p : Modules.Program} {r : Decl
     (selected : entryOf g p = some r) :
     ∃ m f d, Modules.entryDeclaration p r = some (m, f, d) ∧
       Modules.processSignature g.modules p m f d = true := by
-  obtain ⟨⟨m, f, d⟩, found⟩ := (selected_records selected).2
+  obtain ⟨⟨m, f, d⟩, found⟩ := (selected_records selected).2.1
   exact ⟨m, f, d, found, Modules.check_processSignature selects checked
     (entryOf_candidate selected) found⟩
 
@@ -224,8 +229,95 @@ theorem selected_raw {α : Type} {g : Given} {src : SourceProgram} {r : DeclRef}
   obtain ⟨n, k, h, found, fit⟩ := selected_process selects checked selected
   refine ⟨⟨m, f, d.untyped, ?_, ?_⟩, n, k, h.untyped, ?_, ?_⟩
   · rw [erasedDefinition, defn] <;> rfl
-  · rw [declarationOf, erasedDefinition, defn] <;> rfl
+  · rw [declarationOf.eq_def, erasedDefinition, defn] <;> rfl
   · rw [erasedDeclaration, found] <;> rfl
   · rw [erasedSignature]; exact fit
+
+/-- MOD-7 ensures that a function in an implementation record has a
+body. Asking for that body therefore leaves the lookup unchanged. -/
+private theorem implementationLookup {p : Modules.Program} {m : ModId}
+    (forms : Modules.mod7 p m = []) (name : String) :
+    ((p.implRecords m).findSome? fun f =>
+      ((p.view f).decls.find? fun d => d.name == name && d.kind == .func).map fun d => (m, f, d)) =
+      Modules.definitionOf p (.decl m name) := by
+  unfold Modules.definitionOf
+  apply L3.InputInventory.findSome?_congr'
+  intro f file
+  obtain ⟨listed, impl⟩ := List.mem_filter.mp file
+  have side : p.isInterfaceOf m f = false := by
+    unfold Modules.Program.isInterfaceOf
+    cases h : Modules.isInterface f <;> cases b : p.isBundleModule m <;> simp [h, b] at impl ⊢
+  apply congrArg (Option.map fun d => (m, f, d))
+  apply L3.InputInventory.find?_congr'
+  intro d mem
+  cases kind : d.kind == .func with
+  | false => simp
+  | true =>
+    have quiet := List.filterMap_eq_nil_iff.mp (List.flatMap_eq_nil_iff.mp forms f listed) d
+      (List.mem_filter.mpr ⟨mem, kind⟩)
+    cases body : d.body <;> simp [side, body] at quiet ⊢
+
+private theorem checkedHeader {p : Modules.Program} {pr : Modules.Params} {m n : ModId}
+    {name : String} {f : FileId} {d : DeclView}
+    (forms : Modules.mod7 p m = []) (clean : Modules.mod15 pr p m = [])
+    (found : Modules.definitionOf p (.decl m name) = some (n, f, d)) :
+    ∃ k h, Modules.entryDeclaration p (.decl m name) = some (m, k, h) ∧
+      Modules.normalize (Modules.identity pr p m k) h.header =
+        Modules.normalize (Modules.identity pr p m f) d.header := by
+  have same := (L3.definitionRecord found).1
+  subst n
+  have direct := (implementationLookup forms name).trans found
+  unfold Modules.entryDeclaration
+  cases graph : p.isBundleModule m with
+  | true => exact ⟨f, d, direct, rfl⟩
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte, List.findSome?_cons]
+    cases face : (p.view m.interfaceFile).decls.find? (fun d => d.name == name && d.kind == .func) with
+    | none => exact ⟨f, d, direct, rfl⟩
+    | some h =>
+      obtain ⟨named, func⟩ := Bool.and_eq_true_iff.mp (List.find?_some face)
+      have kind : h.kind = .func := by
+        cases e : h.kind <;> rw [e] at func <;> first | rfl | cases func
+      refine ⟨m.interfaceFile, h, rfl, L3.definitionHeader (n := m) graph clean
+        (List.mem_of_find?_eq_some face) kind ?_⟩
+      rw [beq_iff_eq.mp named]
+      exact found
+
+/-- Composition checks the selected module even if the graph has no
+named entry. The two headers use their own scopes for aliases. -/
+theorem selected_headers {α : Type} {g : Given} {src : SourceProgram} {r : DeclRef}
+    {sel : Modules.Select} {u : Modules.BoundUnit}
+    {checks : Modules.InstanceChecks α} {supplied : DeclRef → Bool}
+    (pass : L3.ModulesPass g.modules g.types sel (ReadRecords.readProgram src) u)
+    (checked : Modules.check g.modules g.fuel sel (chapter6Judgments g.modules g.types)
+      checks supplied (typedProgram g src) g.entry = .accept)
+    (selected : entryOf g (typedProgram g src) = some r) :
+    let raw := ReadRecords.readProgram src
+    ∃ m f d k h, declarationOf raw r = some (m, f, d) ∧
+      Modules.entryDeclaration raw r = some (m, k, h) ∧
+      Modules.processSignature g.modules raw m k h = true ∧
+      Modules.normalize (Modules.identity g.modules raw m k) h.header =
+        Modules.normalize (Modules.identity g.modules raw m f) d.header := by
+  obtain ⟨m, name, member, eq⟩ := (selected_records selected).2.2
+  subst r
+  have bound : Modules.boundUnit (typedProgram g src) = .ok u := pass.raw.bound
+  simp only [Modules.Program.unitModules, bound] at member
+  have all := L3.cleanJudgments (u := u) pass.raw.selects pass.raw.verdict m member
+  have forms : Modules.mod7 (typedProgram g src) m = [] :=
+    all Modules.mod7Judgment (List.mem_append_left _ (by simp [Modules.chapter5Judgments]))
+  have clean : Modules.mod15 g.modules (typedProgram g src) m = [] :=
+    all (Modules.mod15Judgment g.modules) (List.mem_append_left _ (by simp [Modules.chapter5Judgments]))
+  have back : (typedProgram g src).untyped = ReadRecords.readProgram src :=
+    L3.roundTrip _ _ _ pass.source
+  rw [← ReportModules.mod7, back] at forms
+  rw [← ReportModules.mod15, back] at clean
+  obtain ⟨⟨n, f, d, found, call⟩, a, b, c, decl, fit⟩ := selected_raw pass.raw.selects checked selected
+  have same := (L3.definitionRecord found).1
+  subst n
+  obtain ⟨k, h, atDecl, headers⟩ := checkedHeader forms clean found
+  have pair := Option.some.inj (decl.symm.trans atDecl)
+  simp only [Prod.mk.injEq] at pair
+  obtain ⟨rfl, rfl, rfl⟩ := pair
+  exact ⟨_, _, _, _, _, call, atDecl, fit, headers⟩
 
 end Kernel.ReadProgram.Declarations
