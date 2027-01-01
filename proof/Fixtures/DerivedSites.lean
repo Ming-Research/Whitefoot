@@ -404,7 +404,7 @@ def localDelivery : Source :=
     (sourceBindingAt f p).any fun b => b.declaration == some q && b.name == binderName x q
   let n := [3, 0, 0]
   let delivery := [3, 0, 2]
-  gives [3, 0, 0, 0, 0] [3] "r" && gives [3, 0, 0, 1, 0] n "n" &&
+  gives [3, 0, 0, 0, 0] n "n" && gives [3, 0, 0, 1, 0] n "n" &&
     gives delivery [3] "r" && gives [3, 1, 0] [3] "r" &&
     namedBases f ((SoloMember.statement delivery delivery).statementNodes f) == [binderName "t" [3, 0, 1]]
 
