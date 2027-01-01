@@ -146,10 +146,11 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
     have at_ := (edge_at prm sp src f mem).1
     by_cases wait : (e.dst.phase == 16) = true
     · have wait := eq_of_beq wait
-      obtain ⟨here, slots⟩ := slots_joined at_ none_ wait
+      obtain ⟨here, slots, index⟩ := slots_joined at_ none_ wait
       refine ⟨?_, fun q headed => ?_⟩
       · rw [here]
         refine ⟨want.binding, want.referent, want.kind, fun s => ?_⟩
+        rw [index]
         obtain ⟨m, hm, rest⟩ := want.slot s
         exact ⟨m, by rw [slots]; exact slots_held hm, rest⟩
       · have loop := (Formed.live_arrives prm sp src f e he).1.1.symm.trans headed
@@ -162,10 +163,10 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
       exact h)
     rcases want_left want off with clean | ⟨stays, some_⟩
     · exact ⟨clean.want _ _, fun _ _ => clean⟩
-    · obtain ⟨passed, here, slots, _⟩ := slots_carried at_ (not_joined at_ none_) stays some_
+    · obtain ⟨passed, here, slots, index, _⟩ := slots_carried at_ (not_joined at_ none_) stays some_
       refine ⟨?_, fun q headed => by rw [passed] at headed; cases headed⟩
       rw [here]
-      exact ⟨want.binding, want.referent, want.kind, fun s => by rw [slots]; exact want.slot s⟩
+      exact ⟨want.binding, want.referent, want.kind, fun s => by rw [slots, index]; exact want.slot s⟩
   · obtain ⟨s0, x, hs, is, one, root, _⟩ := headerInfo_counts counts opened b counted
     unfold entersOwn at own
     rw [Bool.and_eq_true] at own
@@ -305,7 +306,7 @@ theorem transfer_off_entry (R : Reader) (src : SourceProgram) (accepts : R.Accep
 machine makes for itself, or the slot of a value a part move holds there. -/
 def Named (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) (r : String) : Prop :=
   r ∈ bindingRoots f ∨ (∃ b, r = referentName b) ∨ (∃ w ∈ machineWords, ∃ q, r = binderName w q) ∨
-    ∃ m ∈ heldMoves prm src f pos phase, ∃ x ∈ m.held, r = binderName x.1 pos
+    ∃ m ∈ heldMoves prm src f pos phase, ∃ x ∈ m.held, r = binderName (saveKey (saveIndex prm src f pos phase) x.1) pos
 
 theorem want_named {pos : SPos} {phase : Nat} {st : State σ} (w : WF st) (typed : Typed (Want prm sp src f pos phase) st) :
     ∀ r ver, st.rootVer r = some ver → Named prm src f pos phase r := by

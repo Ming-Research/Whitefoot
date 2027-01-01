@@ -678,7 +678,7 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     refine absurd ?_ some_
     rw [stages]
     unfold listEdges
-    simp only [at_, names, listedItem, ListedItem.saving, ListedItem.resume, moves, remains, Bool.false_eq_true, ↓reduceIte]
+    simp only [at_, names, listedItem, ListedItem.saving, moves, remains, Bool.false_eq_true, ↓reduceIte]
   | some left =>
     cases gives : partMoveActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
         (s0.stmt.tokens.length * 4 + 8) f.point.pos (move.saved (some i))
@@ -687,7 +687,7 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       refine absurd ?_ some_
       rw [stages]
       unfold listEdges
-      simp only [at_, names, listedItem, ListedItem.saving, ListedItem.resume, moves, remains, gives, Bool.false_eq_true, ↓reduceIte]
+      simp only [at_, names, listedItem, ListedItem.saving, moves, remains, gives, Bool.false_eq_true, ↓reduceIte]
     | some acts =>
       refine hold_point h ordinary premises expressions writes free so borrows described info
         (by unfold HeldStatement; rw [stmt, stage]; exact ⟨rfl, e, at_, rfl⟩)

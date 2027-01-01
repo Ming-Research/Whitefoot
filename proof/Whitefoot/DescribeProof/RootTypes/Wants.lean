@@ -179,9 +179,46 @@ def hasSlots (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase
 def slotsAt (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) : List PartMove :=
   if hasSlots prm src f pos phase = true then heldMoves prm src f pos phase else []
 
+theorem save_index {s : Tree} {phase : Nat} {stage : Option (List Tree × Nat × Bool)}
+    (hs : stmtAt f.body pos = some s) (at_ : listStage? prm src f.name s.stmt phase = stage) :
+    saveIndex prm src f pos phase = stage.map (·.2.1) := by
+  rw [saveIndex, hs, Option.bind_some, at_]
+
+theorem saved_slot {m : PartMove} (number : Numbered m.held) {x : String × Tree} (hx : x ∈ m.held)
+    (index : Option Nat) (p : SPos) : Slot (binderName (saveKey index x.1) p) := by
+  obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
+  refine ⟨(i, index), p, ?_⟩
+  rw [number i x hi]
+  cases index <;> rfl
+
+theorem local_not_listed (k j i : Nat) : s!"#held{k}" ≠ listedKey i s!"#held{j}" := by
+  intro eq
+  have mem : '@' ∈ (s!"#held{k}").toList := by
+    rw [eq, listedKey, binder_chars]
+    exact List.mem_append_right _ List.mem_cons_self
+  rw [held_chars] at mem
+  have digit : '@' ∈ (toString k).toList := by simpa using mem
+  exact absurd (L3.digits_toList k '@' digit) (by decide)
+
+theorem save_key_local {a b : Option Nat} {x y : String × Tree} {m : PartMove}
+    (number : Numbered m.held) (hx : x ∈ m.held) (hy : y ∈ m.held)
+    (eq : saveKey a x.1 = saveKey b y.1) : x.1 = y.1 := by
+  cases a <;> cases b
+  · exact eq
+  · obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
+    obtain ⟨j, hj⟩ := List.getElem?_of_mem hy
+    rw [number i x hi, number j y hj] at eq
+    exact absurd eq (local_not_listed i j _)
+  · obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
+    obtain ⟨j, hj⟩ := List.getElem?_of_mem hy
+    rw [number i x hi, number j y hj] at eq
+    exact absurd eq.symm (local_not_listed j i _)
+  · simp only [saveKey, listedKey] at eq
+    exact binder_name eq
+
 /-- The slots that leave with the row at a phase. -/
 def goneAt (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) : List String :=
-  if leavingSlots prm src f pos phase = true then (heldMoves prm src f pos phase).flatMap fun m => (m.names pos).map (·.2)
+  if leavingSlots prm src f pos phase = true then (heldMoves prm src f pos phase).flatMap fun m => ((m.saved (saveIndex prm src f pos phase)).names pos).map (·.2)
   else []
 
 /-- The slots that leave on an edge: those of the row at its source, but none
@@ -217,7 +254,7 @@ structure Want (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
   binding : r ∈ bindingRoots f → Fixed prm sp src f r ty
   referent : ∀ b ∈ bindingRoots f, r = referentName b → ∃ t, Fixed prm sp src f b t ∧ σ.referent t = some ty
   kind : ¬Slot r → Kinds f r
-  slot : Slot r → ∃ m ∈ slotsAt prm src f pos phase, ∃ x ∈ m.held, r = binderName x.1 pos ∧
+  slot : Slot r → ∃ m ∈ slotsAt prm src f pos phase, ∃ x ∈ m.held, r = binderName (saveKey (saveIndex prm src f pos phase) x.1) pos ∧
     ((pos, atomExpr (heldAtom x.2)) ∈ typedExprs f → operandTy sp f pos (heldAtom x.2) = some ty) ∧
     MovesParts σ prm src f pos m
 
@@ -236,8 +273,14 @@ theorem want_left {phase : Nat} {r : String} {ty : σ.Ty} (h : Want prm sp src f
       refine absurd ?_ stays
       unfold goneAt
       rw [ite_eq_left leaves]
-      refine List.mem_flatMap.2 ⟨m, slots_held hm, List.mem_map.2 ⟨(x.1, binderName x.1 pos), ?_, e.symm⟩⟩
-      exact List.mem_map.2 ⟨x, hx, rfl⟩
+      let index := saveIndex prm src f pos phase
+      let y := saveKey index x.1
+      refine List.mem_flatMap.2 ⟨m, slots_held hm, List.mem_map.2 ⟨(y, binderName y pos), ?_, e.symm⟩⟩
+      refine List.mem_map.2 ⟨(y, x.2), ?_, rfl⟩
+      change (saveKey index x.1, x.2) ∈ (m.saved index).held
+      cases index with
+      | none => exact hx
+      | some i => exact List.mem_map.2 ⟨x, hx, rfl⟩
   · exact .inl ⟨h.binding, h.referent, h.kind s, s⟩
 
 /-- Where every root has a type the point wants, the roots have the source's
@@ -253,16 +296,15 @@ theorem roots_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     intro b hb ver hv
     obtain ⟨ty, ht, want⟩ := at_ hv
     rw [ht, want.binding hb _ _ map]
-  refine ⟨bindings, roots_referent reads hf map bindings fun b hb ver hv => ?_, fun m hm x hx mem ver hv => ?_⟩
+  refine ⟨bindings, roots_referent reads hf map bindings fun b hb ver hv => ?_, fun index _ m hm x hx mem ver hv => ?_⟩
   · obtain ⟨ty, ht, want⟩ := at_ hv
     obtain ⟨t, fixed, refers⟩ := want.referent b hb rfl
     rw [ht, fixed _ _ map, Option.bind_some, refers]
   · obtain ⟨ty, ht, want⟩ := at_ hv
     have number := held_numbered reads hf hm
-    obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
-    obtain ⟨m', hm', x', hx', e, is, _⟩ := want.slot ⟨(i, none), pos, by rw [number i x hi]⟩
+    obtain ⟨m', hm', x', hx', e, is, _⟩ := want.slot (saved_slot number hx index pos)
     cases held_one (slots_held hm') hm
-    cases number.one hx' hx (binder_name e).symm
+    cases number.one hx' hx (save_key_local number hx hx' (binder_name e)).symm
     rw [ht, is mem]
 
 /-! ## The roots an act may give a type -/

@@ -976,7 +976,7 @@ theorem temps_walk (laws : StateLaws σ) {rootTy : String → Option σ.Ty} {pag
       exact h)
     rcases RootTypes.want_left way.1 out with clean | ⟨stays, some_⟩
     · exact clean.slot s
-    · obtain ⟨_, _, _, later⟩ := RootTypes.slots_carried at_ (RootTypes.not_joined at_ (live_edge he).2) stays some_
+    · obtain ⟨_, _, _, _, later⟩ := RootTypes.slots_carried at_ (RootTypes.not_joined at_ (live_edge he).2) stays some_
       exact later zero
   · obtain ⟨called, passes, has⟩ := O.binder e he q o b own headed opened counted
     exact ⟨called, passes, fun st hst _ hf => has st hst (known e he st hst) hf⟩

@@ -71,7 +71,7 @@ theorem taking_not (h : Taking s) {d : String} (is : s.prod = d)
 /-! ## A row that is no stage of a result list -/
 
 theorem unstaged_held (hs : stmtAt f.body pos = some s0) (stage : listStage? prm src f.name s0.stmt phase = none) :
-    heldMoves prm src f pos phase = (partMove? (scopeAt f pos) s0.stmt).toList := by
+    heldMoves prm src f pos phase = (statementMove? prm src f.name (scopeAt f pos) s0.stmt).toList := by
   unfold heldMoves
   rw [hs]
   dsimp only
@@ -157,10 +157,13 @@ theorem row_good (here : pt.pos ∈ fnPositions f) (w : WF st) (typed : Typed (W
             self := stmt_same bare
             returned := fun one => returned_of fun taking => ?_ } e he).row sub) _
         have := res.result one s0 hs
+        have ordinary : s0.stmt.prod ≠ "return_stmt" := fun eq => taking_not taking eq (.inr (.inr rfl))
+        simp [statementMove?, stagedList?, ordinary] at none_
         rw [rowStmt_none none_] at this
         exact this taking
       · next m moves =>
         rw [moves] at held
+        have moves := statementMove_some moves
         have held : heldMoves prm src f pt.pos pt.phase = [m] := held
         have mem : m ∈ heldMoves prm src f pt.pos pt.phase := by
           rw [held]
@@ -181,7 +184,8 @@ theorem row_good (here : pt.pos ∈ fnPositions f) (w : WF st) (typed : Typed (W
               fun _ h => (nomatch h), fun _ h => (nomatch h), fun h => (nomatch h), fun _ h => (nomatch h)⟩
             · unfold leaving
               rw [List.map_nil, List.append_nil]
-            · exact parts_wanted reads laws hf map here (by rw [slots_first zero]; exact mem) made w typed formed
+            · exact parts_wanted reads laws hf map here (m := m) (index := none)
+                (save_index hs stage) (by rw [slots_first zero]; exact mem) made w typed formed
           · intro e he
             cases he
         · next other =>
@@ -189,7 +193,7 @@ theorem row_good (here : pt.pos ∈ fnPositions f) (w : WF st) (typed : Typed (W
           · next second =>
             have out : leavingSlots prm src f pt.pos pt.phase = true := leaves.trans second
             have H := held_read reads hf map here mem (res.parts out m mem)
-            rw [gone_of held out]
+            rw [gone_of held out, save_index hs stage]
             intro e he
             obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
             exact (stmtEdges_good (pt := { pt with phase := 0 }) reads laws hf _ (P := True)
@@ -250,6 +254,11 @@ theorem takes_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt) (non
   dsimp only at he
   rw [stage] at he
   dsimp only at he
+  have ordinary : s1.stmt.prod ≠ "return_stmt" := fun eq =>
+    taking_not taking ((rowStmt_prod f pt.pos s1).trans eq) (.inr (.inr rfl))
+  have raw : statementMove? prm src f.name (scopeAt f pt.pos) s1.stmt = partMove? (scopeAt f pt.pos) s1.stmt := by
+    simp [statementMove?, stagedList?, ordinary]
+  rw [raw] at he
   cases moves : partMove? (scopeAt f pt.pos) s1.stmt with
   | none =>
     rw [moves] at he first
@@ -317,7 +326,8 @@ theorem not_joined {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt) (non
 statement. -/
 theorem slots_joined {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt) (none_ : e.exit = none)
     (wait : e.dst.phase = 16) : e.dst.pos = pt.pos ∧
-      slotsAt prm src f pt.pos e.dst.phase = heldMoves prm src f pt.pos pt.phase := by
+      slotsAt prm src f pt.pos e.dst.phase = heldMoves prm src f pt.pos pt.phase ∧
+      saveIndex prm src f pt.pos e.dst.phase = saveIndex prm src f pt.pos pt.phase := by
   obtain ⟨here, unstaged⟩ := (symEdges_land prm sp src e he none_).joined wait
   refine ⟨here, ?_⟩
   cases hs : stmtAt f.body pt.pos with
@@ -331,8 +341,10 @@ theorem slots_joined {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt) (n
       refine ite_eq_left ?_
       unfold hasSlots
       rw [wait] <;> rfl
-    rw [slots, unstaged_held hs (CallEdges.stage_joined wait),
-      unstaged_held hs (unstaged s0 (by rw [here]; exact hs))]
+    have before := unstaged s0 (by rw [here]; exact hs)
+    constructor
+    · rw [slots, unstaged_held hs (CallEdges.stage_joined wait), unstaged_held hs before]
+    · rw [save_index hs (CallEdges.stage_joined wait), save_index hs before]
 
 /-- The join of a transfer is no loop's first point. -/
 theorem joined_unlooped (body : List Tree) (pos : SPos) : Formed.entryLoop body pos 16 = none := by
@@ -347,7 +359,8 @@ statement's first row. -/
 theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt) (alive : pt.phase ≠ 16)
     (stays : leavingSlots prm src f pt.pos pt.phase = false) (some_ : slotsAt prm src f pt.pos pt.phase ≠ []) :
     e.passed = [] ∧ e.dst.pos = pt.pos ∧
-      slotsAt prm src f pt.pos e.dst.phase = slotsAt prm src f pt.pos pt.phase ∧ e.dst.phase ≠ 0 := by
+      slotsAt prm src f pt.pos e.dst.phase = slotsAt prm src f pt.pos pt.phase ∧
+      saveIndex prm src f pt.pos e.dst.phase = saveIndex prm src f pt.pos pt.phase ∧ e.dst.phase ≠ 0 := by
   unfold symEdgesOf at he
   cases hs : stmtAt f.body pt.pos with
   | none =>
@@ -379,7 +392,7 @@ theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt) (
       | some e1 =>
         rw [elem] at he some_
         rw [Option.bind_some] at some_ ⊢
-        dsimp only at he
+        dsimp only [listedItem, ListedItem.resume] at he
         cases moves : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e1]) with
         | none =>
           rw [moves] at some_
@@ -391,8 +404,9 @@ theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt) (
           split at he
           · obtain ⟨here, phase, passed, _⟩ := mk_at hs he
             rw [phase]
-            refine ⟨passed, here, ?_, by omega⟩
-            rw [stage_slots hs stage', stage_held hs stage', elem, Option.bind_some, moves]
+            refine ⟨passed, here, ?_, ?_, by omega⟩
+            · rw [stage_slots hs stage', stage_held hs stage', elem, Option.bind_some, moves]
+            · rw [save_index hs stage', save_index hs stage] <;> rfl
           · cases he
     | none =>
       have held := unstaged_held hs stage
@@ -409,7 +423,7 @@ theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt) (
       rw [slots_first zero, held] at some_ ⊢
       rw [stage] at he
       dsimp only at he
-      cases moves : partMove? (scopeAt f pt.pos) s0.stmt with
+      cases moves : statementMove? prm src f.name (scopeAt f pt.pos) s0.stmt with
       | none =>
         rw [moves] at some_
         exact absurd rfl some_
@@ -420,9 +434,11 @@ theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt) (
         split at he
         · cases List.mem_singleton.1 he
           have second := second_unstaged prm src f s0
-          refine ⟨rfl, rfl, ?_, show afterPartMove ≠ 0 by decide⟩
-          show slotsAt prm src f pt.pos afterPartMove = _
-          rw [slots_second ((unstaged_leaving hs second).trans rfl), unstaged_held hs second, moves]
+          refine ⟨rfl, rfl, ?_, ?_, show afterPartMove ≠ 0 by decide⟩
+          · show slotsAt prm src f pt.pos afterPartMove = _
+            rw [slots_second ((unstaged_leaving hs second).trans rfl), unstaged_held hs second, moves]
+          · show saveIndex prm src f pt.pos afterPartMove = _
+            rw [save_index hs second, save_index hs stage]
         · cases he
 
 /-! ## A counted loop's preheader -/
@@ -545,7 +561,7 @@ theorem binder_bound (reads : StateReading src prm sp bound) (hf : f ∈ src.fns
     | none => rfl
     | some x => exact absurd (is.symm.trans (stage_return h).1) (by decide)
   have bare := stmt_same (stmt_bare_at reads hf hs)
-  cases moves : partMove? (scopeAt f pt.pos) s0.stmt with
+  cases moves : statementMove? prm src f.name (scopeAt f pt.pos) s0.stmt with
   | some m =>
     refine absurd (slots_carried he (by rw [zero]; decide) ?_ ?_).1 headed
     · rw [unstaged_leaving hs stage, zero] <;> rfl
