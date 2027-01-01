@@ -86,10 +86,10 @@ def ProcessReading : Prop :=
   ∃ b inputs f view, (R.bodies i.src)[0]? = some b ∧
     EntryBindings.processParams inputs b.params ∧
     (∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params) ∧
-    AtNode (R.functions i.src) (i.calls d) (Code.entry i.code : SourcePt)
-      (d.views.name 0) (BodyView.entry view) f view ∧
+    d.nodes (Code.entry i.code) = some (0, 0) ∧
+    (R.functions i.src).fn? (d.views.name 0) = some f ∧ f.body = some view ∧
     d.entry = CallProof.processCall (d.views.name 0) f.boundary
-      ((i.calls d).states (d.views.name 0) view.entry).tc
+      ((i.calls d).states (d.views.name 0) (d.views.node 0 0)).tc
 
 structure Static : Prop where
   views : letI := R.bodyTypes i.src;
@@ -132,7 +132,9 @@ theorem Static.made (s : i.Static d) :
     letI := R.bodyTypes i.src
     EntryCallMade i.code (R.functions i.src) (i.calls d) d.entry := by
   letI := R.bodyTypes i.src
-  obtain ⟨b, inputs, f, view, first, shape, modes, node, call⟩ := s.process
+  obtain ⟨b, inputs, f, view, first, shape, modes, entry, fn, body, call⟩ := s.process
+  have node : AtNode (R.functions i.src) (i.calls d) (Code.entry i.code : SourcePt)
+      (d.views.name 0) (d.views.node 0 0) f view := ⟨s.runs.site _ _ _ entry, fn, body⟩
   have sig := ViewsProof.functionsAll_at (ViewsProof.clauses s.views.agree.program).signatures
     first node.fn
   try dsimp only at sig
@@ -729,21 +731,20 @@ theorem afterOverlap (p : LaunchParts true) : OverlappedGroupsGiveFacts :=
 
 /-- Program formation and the point layout are independent of which
 caller storage is present. Cell laws come from the corresponding view. -/
-structure Input.EntryLayout {R : Reader} (i : Input R) (d : Reading R) : Prop where
+structure Input.EntryLayout {R : Reader} (i : Input R) : Prop where
   program : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true
   names : namesFormed (R.bodies i.src) = true
-  entry : d.nodes (Code.entry i.code) = some (0, 0)
   nonempty : ∀ b, (R.bodies i.src)[0]? = some b → 0 < b.nodes.length
 
 theorem Input.EntryLayout.initial {R : Reader} {i : Input R} {d : Reading R}
-    (layout : i.EntryLayout d) (s : i.Static (i.startReading d)) :
+    (layout : i.EntryLayout) (s : i.Static (i.startReading d)) :
     i.Initial (i.startReading d) := by
   letI := R.bodyTypes i.src
-  obtain ⟨b, inputs, _, _, first, shape, modes, _⟩ := s.process
+  obtain ⟨b, inputs, _, _, first, shape, modes, entry, _⟩ := s.process
   have cells := s.lawful ((i.startReading d).views.name 0) ((i.startReading d).views.node 0 0)
   rw [s.views.agree.cells] at cells
   obtain ⟨_, _, _, _, initial, _⟩ := Input.initialReading (i := i) (d := d)
-    layout.program layout.names layout.entry cells first (layout.nonempty b first) shape modes
+    layout.program layout.names entry cells first (layout.nonempty b first) shape modes
   exact initial
 
 #print axioms Input.EntryLayout.initial
@@ -752,7 +753,7 @@ structure Pieces (R : Reader) (read : Input R → Reading R) : Prop where
   typed : TypedRowsEnd
   ordered : OrderedLaunchParts
   taken : LaunchParts true
-  layout : ∀ i : Input R, i.EntryLayout (read i)
+  layout : ∀ i : Input R, i.EntryLayout
   static : ∀ i : Input R, i.Static (i.startReading (read i))
   history : ∀ i : Input R, i.Initial (i.startReading (read i)) → i.Local (i.startReading (read i)) i.sourceStore
   formation : ∀ i : Input R, i.Formation (i.startReading (read i))

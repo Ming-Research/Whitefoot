@@ -612,6 +612,8 @@ theorem selected_boundary {α : Type} {g : Given} {src : SourceProgram} {r : Dec
 
 #print axioms selected_boundary
 
+local instance : DecidableEq Ty := Ty.decEq
+
 /-- A bodied first callable contributes the first function. The
 two view checks then locate ownership body zero and transfer the full
 parameter and result lists, without assuming a lookup in that body list. -/

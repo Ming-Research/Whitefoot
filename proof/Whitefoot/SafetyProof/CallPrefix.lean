@@ -117,19 +117,14 @@ theorem processFootprint {b : Boundary T K}
 
 /-- Apply the ordinary EFF-5 and path judgments at the selected node.
 The node witness fixes the callee and the table used at that point. -/
-theorem process_made {name : String} {f : Fn T K} {b : BodyView T}
-    (node : AtNode prog r (Code.entry c : P) name b.entry f b)
+theorem process_at {name : String} {j : Nat} {f : Fn T K} {b : BodyView T}
+    (_node : AtNode prog r (Code.entry c : P) name j f b)
     (owned : ∀ p ∈ f.boundary.params, p.mode = .owned)
     (row : f.boundary.row = [])
     (args : ∀ x h, (x, h) ∈ (Code.entryStart (P := P) c).args → h.targets = none) :
-    EntryCallMade c prog r (processCall name f.boundary (r.states name b.entry).tc) := by
-  intro other g view atNode
-  have same := (Prod.mk.inj (Option.some.inj (atNode.site.symm.trans node.site))).1
-  subst other
-  have fnEq := Option.some.inj (atNode.fn.symm.trans node.fn)
-  subst g
-  have bodyEq := Option.some.inj (atNode.body.symm.trans node.body)
-  subst view
+    (processCall name f.boundary (r.states name j).tc).Made f.boundary (r.states name j)
+      (r.val (Machine.start c) (startFrame c)) (Machine.start c : Machine P).store
+      (startFrame (P := P) c).act := by
   have covers : comparedCovers f.boundary = [] := by
     simp [comparedCovers, Boundary.rowCovers, row, selfFootprint, processFootprint owned]
   have values : byValueEffects (selfArgs f.boundary) = [] := by
@@ -161,6 +156,23 @@ theorem process_made {name : String} {f : Fn T K} {b : BodyView T}
       rcases processActual owned i with miss | ⟨y, hit⟩
       · simp [h, miss] at eq
       · simp [h, hit] at eq
+
+/-- The point lookup fixes the function and node for every witness
+of the entry call, even when the control graph has leading vertices. -/
+theorem process_made {name : String} {j : Nat} {f : Fn T K} {b : BodyView T}
+    (node : AtNode prog r (Code.entry c : P) name j f b)
+    (owned : ∀ p ∈ f.boundary.params, p.mode = .owned)
+    (row : f.boundary.row = [])
+    (args : ∀ x h, (x, h) ∈ (Code.entryStart (P := P) c).args → h.targets = none) :
+    EntryCallMade c prog r (processCall name f.boundary (r.states name j).tc) := by
+  intro other g view atNode
+  obtain ⟨same, point⟩ := Prod.mk.inj (Option.some.inj (atNode.site.symm.trans node.site))
+  subst other j
+  have fnEq := Option.some.inj (atNode.fn.symm.trans node.fn)
+  subst g
+  exact process_at atNode owned row args
+
+#print axioms process_at
 
 /-- What the program, its code and its reading give before any execution. -/
 structure CallBasis (prog : Prog T K) (c : C) (r : Realization T P) (e : EntryCall T) (tc : TypeCells T)
