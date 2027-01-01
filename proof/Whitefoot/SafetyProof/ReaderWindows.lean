@@ -1,7 +1,9 @@
 module
 
+public import Whitefoot.DescribeProof.WaysKept.CallActs
 public import Whitefoot.SafetyProof.ArgumentWindows
 public import Whitefoot.SafetyProof.ReaderAnswers
+public import Whitefoot.SafetyProof.RunCovered
 
 /-! # Window evidence at the calling turn, before the return -/
 
@@ -29,6 +31,83 @@ def ArgumentInputs (w : Witness R) (src : SourceProgram) (m : Machine SourcePt)
       (SPt.of g.point).fn = fn.name ∧
       TraceCases R src s g.readAct (SPt.of g.point).fn body.row known used (m :: xs) ∧
       ActsSupport body.row g.readAct st before (R.reading src m xs s g) inputs
+
+/-- The whole argument prefix can only write by consuming a binding.
+No indirect write or result from the pending call is needed. -/
+theorem argument_support (rules : MeasureRules R src)
+    (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+    (entries : EntryRowsListed w src)
+    {s : StrandId} {g : Frame SourcePt} {q : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} {st : State (R.setting src)} {inputs args : SValuation → Prop}
+    {a1 : ArrivalAt (R.setting src)} (call : ArgumentsAt R src m xs s g q before info after st inputs a1 args)
+    {fn : SourceFn} {body : Body R.BodyTy} (row : FnRow R w src fn body)
+    (member : fn ∈ (R.source src).fns) (name : (SPt.of g.point).fn = fn.name)
+    (startRow : RowStart (knownOf R src fn) body g.readAct st (R.reading src m xs s g)) :
+    ActsSupport body.row g.readAct st before (R.reading src m xs s g) inputs := by
+  obtain ⟨listed, formed, _⟩ := call_transfer rules.accepts rules.reads call.into call.state
+  refine startRow.support rules.laws formed ?_ ?_
+  · intro pre post eq
+    rw [eq] at listed
+    exact ⟨(known_along_source rules.accepts rules.reads rules.laws member listed name).2,
+      row.selected_of_regions rules.accepts rules.reads rules.laws ends entries member listed name⟩
+  · intro pre action post eq writes c d out taken x batch given fresh cover one
+    have mem : action ∈ before := by
+      rw [eq]
+      exact List.mem_append_right _ List.mem_cons_self
+    have operand := WaysKept.call_operands rules.reads call.into action mem
+    have names := listed_names rules.accepts rules.reads rules.laws member name listed action mem
+    rw [eq] at listed
+    cases action with
+    | write root path wk ver =>
+      exact ⟨names.2, write_beside rules.accepts rules.reads rules.laws member name listed names.1⟩
+    | through => cases operand
+    | _ => cases writes
+
+/-- Identify the caller from the state at the source. The installation and
+trace evidence concern that frame on this history, including member frames
+whose reads belong to the enclosing activation. -/
+theorem argumentInputs_of_trace (rules : MeasureRules R src)
+    (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+    (entries : EntryRowsListed w src)
+    (atFrame : ∀ s g, Ready m s g → ∀ st inputs,
+      R.stateAt src (SPt.of g.point) = some st →
+      R.Traced src s g.readAct (m :: xs) (SPt.of g.point) (R.reading src m xs s g) inputs →
+      ∀ fn ∈ (R.source src).fns, (SPt.of g.point).fn = fn.name →
+      ∃ body, FnRow R w src fn body ∧
+        RowStart (knownOf R src fn) body g.readAct st (R.reading src m xs s g) ∧
+        TraceCases R src s g.readAct fn.name body.row (knownOf R src fn) (UsedIn R src fn.name) (m :: xs)) :
+    ArgumentInputs w src m xs := by
+  intro s g ready _ _ _ _ _ _ _ _ _ q before info after st inputs a1 args call
+  obtain ⟨_, mem⟩ := Formed.stated_entry rules.reads call.state
+  rw [Formed.symbolic_table] at mem
+  obtain ⟨fn, member, part⟩ := List.mem_flatMap.1 mem
+  have name : (SPt.of g.point).fn = fn.name := Formed.part_named R src rules.reads member _ part
+  obtain ⟨body, row, startRow, cases_⟩ := atFrame s g ready st inputs call.state call.traced fn member name
+  refine ⟨fn, body, knownOf R src fn, UsedIn R src fn.name, row, member, name, ?_,
+    argument_support rules ends entries call row member name startRow⟩
+  rw [name]
+  exact cases_
+
+/-- Once the cases on this history are known, the recorded source run
+suffices to obtain the value comparison for every covered argument input.
+There is no need for evidence about the outgoing edge at this machine. -/
+theorem argument_values (rules : MeasureRules R src) (sound : DerivesSound (R.setting src) (R.derives src))
+    {s : StrandId} {g : Frame SourcePt} {q : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} {st : State (R.setting src)} {inputs args : SValuation → Prop}
+    {a1 : ArrivalAt (R.setting src)} (call : ArgumentsAt R src m xs s g q before info after st inputs a1 args)
+    {row : List RowEntry} {known : List (String × FormalReads)} {used : String → Prop}
+    (steps : TraceCases R src s g.readAct (SPt.of g.point).fn row known used (m :: xs))
+    (support : ActsSupport row g.readAct st before (R.reading src m xs s g) inputs) :
+    ValuesUnder row (fun _ => False) (st.applyAll before) a1 args := by
+  have know := FormalsApart.runsKnown_of_rules runsCovered acceptedCodeFormed
+    rules.accepts rules.reads rules.laws sound
+  have values := steps.traced (alive := fun _ => False) know call.traced (List.suffix_refl _) rfl
+    (fun _ _ impossible => False.elim impossible)
+  have formed := (call_transfer rules.accepts rules.reads call.into call.state).2.1
+  exact support.apply rules.laws (know.states _ _ call.state) formed call.taken (values st call.state)
+
+#print axioms argument_values
+#print axioms argumentInputs_of_trace
 
 def FrameWindows (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (xs : List (Machine SourcePt)) (s : StrandId) (g : Frame SourcePt) : Prop :=

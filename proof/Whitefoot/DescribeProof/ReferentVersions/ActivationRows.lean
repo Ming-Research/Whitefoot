@@ -46,15 +46,29 @@ theorem FnRow.unique {other : Body R.BodyTy} (one : FnRow R w src g body) (two :
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (node.symm.trans node'))
   exact Option.some.inj (code'.symm.trans code)
 
+/-- The correspondence at the entry node alone, independent of a run. -/
+def EntryRowsListed (w : Witness R) (src : SourceProgram) : Prop :=
+  letI := R.bodyTypes src
+  RegionReads.EntryRegionsListed (R.setting src) (R.cells src)
+    ((R.source src).fns.filterMap fun g => ((R.stateParams src).entry g).map fun sig => (entryOf g, sig))
+    w.nodeOf.node (R.bodies src) (R.functions src) (R.nodeStates src) w.views
+
 /-- What a state on the way through a list of acts knows of the parameters. -/
-theorem known_along_static (h : StaticPremises w permits src env start received) (hg : g ∈ (R.source src).fns)
+theorem known_along_source
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src)) (hg : g ∈ (R.source src).fns)
     {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name) :
     Extend.WF (st.applyAll pre) ∧ (st.applyAll pre).known = knownOf R src g := by
-  obtain ⟨wf, good⟩ := KnownReferents.good_along (G := KnownReferents.sourceFixes (R.stateParams src)) h.accepts
-    h.reads h.laws (KnownReferents.source_sound h.accepts h.reads h.laws)
-    (KnownReferents.source_walks R src h.accepts h.reads h.laws) hg p st (pre ++ post) pre post listed name rfl
+  obtain ⟨wf, good⟩ := KnownReferents.good_along (G := KnownReferents.sourceFixes (R.stateParams src)) accepts
+    reads laws (KnownReferents.source_sound accepts reads laws)
+    (KnownReferents.source_walks R src accepts reads laws) hg p st (pre ++ post) pre post listed name rfl
   exact ⟨wf, good.known⟩
+
+theorem known_along_static (h : StaticPremises w permits src env start received) (hg : g ∈ (R.source src).fns)
+    {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name) :
+    Extend.WF (st.applyAll pre) ∧ (st.applyAll pre).known = knownOf R src g :=
+  known_along_source h.accepts h.reads h.laws hg listed name
 
 theorem known_along (h : DescribePremises w permits src env start received) (hg : g ∈ (R.source src).fns)
     {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
@@ -64,7 +78,8 @@ theorem known_along (h : DescribePremises w permits src env start received) (hg 
 
 /-- The parameter of the declaration whose referent a transfer prefix has the
 version of, with the type the source fixes for it. -/
-theorem referent_fixed (h : StaticPremises w permits src env start received)
+theorem referent_fixed_source
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name)
     {r ver : String} {d : FormalReads} {ty : (R.setting src).Ty}
@@ -74,21 +89,21 @@ theorem referent_fixed (h : StaticPremises w permits src env start received)
       (R.setting src).referent xty = some ty ∧ d = formalReads (R.setting src) sig x ∧
       ∀ rootTy pageTy, RootTypes.MapGiven (R.params src) (R.stateParams src) (R.source src) g rootTy pageTy →
         rootTy x = some xty := by
-  obtain ⟨wf, known⟩ := known_along_static h hg listed name
+  obtain ⟨wf, known⟩ := known_along_source accepts reads laws hg listed name
   have mem := formal
   rw [KnownReferents.formal_known wf, known] at mem
   have mem := StateProof.mem_of_lookup _ mem
-  obtain ⟨sig, entry, _⟩ := h.reads.entry g hg
-  have formed := EntryRows.entry_formed h.accepts h.reads hg entry
-  have names := KnownReferents.known_param h.reads hg entry formed _ mem
+  obtain ⟨sig, entry, _⟩ := reads.entry g hg
+  have formed := EntryRows.entry_formed accepts reads hg entry
+  have names := KnownReferents.known_param reads hg entry formed _ mem
   have here : knownOf R src g = (entryRoots (R.setting src) sig).known :=
-    (KnownReferents.source_entry h.reads hg entry).known
+    (KnownReferents.source_entry reads hg entry).known
   rw [here] at mem
   obtain ⟨x, xty, rty, param, referent, rfl⟩ := EntryArguments.known_param formed mem
-  obtain ⟨_, typed⟩ := (RootTypes.coded R src h.accepts h.reads h.laws hg).along p st _ pre post listed name rfl
+  obtain ⟨_, typed⟩ := (RootTypes.coded R src accepts reads laws hg).along p st _ pre post listed name rfl
   have want := typed r ty (RootTypes.rootTyOf_some root type)
   obtain ⟨t, fixed, refers⟩ := want.referent x (List.mem_append_left _ names.1) names.2
-  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read h.reads hg
+  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hg
   have one : rootTy x = some t := fixed rootTy pageTy map.toMapGiven
   obtain ⟨u, given, two⟩ := map.given (some xty, rootTy x) (by
     unfold typeEquations
@@ -101,8 +116,23 @@ theorem referent_fixed (h : StaticPremises w permits src env start received)
   obtain rfl : ty = rty := Option.some.inj (refers.symm.trans referent)
   exact ⟨sig, x, _, entry, param, referent, rfl, fixed⟩
 
+theorem referent_fixed (h : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name)
+    {r ver : String} {d : FormalReads} {ty : (R.setting src).Ty}
+    (formal : (st.applyAll pre).formal? r = some d) (root : (st.applyAll pre).rootVer r = some ver)
+    (type : (st.applyAll pre).tyOf ver = some ty) :
+    ∃ sig x xty, (R.stateParams src).entry g = some sig ∧ (x, xty, true) ∈ sig.params ∧
+      (R.setting src).referent xty = some ty ∧ d = formalReads (R.setting src) sig x ∧
+      ∀ rootTy pageTy, RootTypes.MapGiven (R.params src) (R.stateParams src) (R.source src) g rootTy pageTy →
+        rootTy x = some xty :=
+  referent_fixed_source h.accepts h.reads h.laws hg listed name formal root type
+
 /-- Read the entry declaration at the referent type of a transfer prefix. -/
-theorem listed_at_entry (h : StaticPremises w permits src env start received)
+theorem listed_at_entry_of_regions
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+    (entries : EntryRowsListed w src)
     (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name)
     {i j : Nat} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy} {n : Nat} {o : OverlapAt R.BodyTy}
@@ -114,11 +144,24 @@ theorem listed_at_entry (h : StaticPremises w permits src env start received)
     letI := R.bodyTypes src
     ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧ RegionReads.EntryListed (R.setting src) (R.cells src) fn.boundary o d ty t := by
   letI := R.bodyTypes src
-  obtain ⟨sig, x, t, entry, param, referent, rfl, _⟩ := referent_fixed h hg listed name formal root type
-  obtain ⟨_, member, region'⟩ := h.entries (entryOf g) sig
+  obtain ⟨sig, x, t, entry, param, referent, rfl, _⟩ := referent_fixed_source accepts reads laws hg listed name formal root type
+  obtain ⟨_, member, region'⟩ := entries (entryOf g) sig
     (List.mem_filterMap.2 ⟨g, hg, by simp only [entry, Option.map_some]⟩) i j node body fn b n o code view
-    x t ty param referent (h.ends p st pre post listed r _ formal)
+    x t ty param referent (ends p st pre post listed r _ formal)
   exact ⟨_, member, region'⟩
+
+theorem listed_at_entry (h : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name)
+    {i j : Nat} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy} {n : Nat} {o : OverlapAt R.BodyTy}
+    (node : w.nodeOf.node (entryOf g) = some (i, j)) (code : (R.bodies src)[i]? = some body)
+    (view : viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o))
+    {r ver : String} {d : FormalReads} {ty : (R.setting src).Ty}
+    (formal : (st.applyAll pre).formal? r = some d) (root : (st.applyAll pre).rootVer r = some ver)
+    (type : (st.applyAll pre).tyOf ver = some ty) :
+    letI := R.bodyTypes src
+    ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧ RegionReads.EntryListed (R.setting src) (R.cells src) fn.boundary o d ty t :=
+  listed_at_entry_of_regions h.accepts h.reads h.laws h.ends h.entries hg listed name node code view formal root type
 
 /-- The type ownership declares a parameter with is the one of its referent. -/
 theorem owned_referent (h : DescribePremises w permits src env start received)
@@ -143,15 +186,24 @@ theorem owned_referent (h : DescribePremises w permits src env start received)
 /-- Each written region of a state of the function is under an entry of the
 row checked at the function's entry. The type a state has for a referent is
 the one the declaration gives, since the source fixes it. -/
-theorem FnRow.selected_static (row : FnRow R w src g body) (h : StaticPremises w permits src env start received)
+theorem FnRow.selected_of_regions (row : FnRow R w src g body)
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+    (entries : EntryRowsListed w src)
     (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name) :
     RowsSelected (R.setting src) (st.applyAll pre) body.row := by
   letI := R.bodyTypes src
   obtain ⟨i, j, fn, b, n, o, node, code, view, same⟩ := row
   intro r d ver ty formal root type region member _ _ _ held eval
-  obtain ⟨_, _, region'⟩ := listed_at_entry h hg listed name node code view formal root type
+  obtain ⟨_, _, region'⟩ := listed_at_entry_of_regions accepts reads laws ends entries hg listed name node code view formal root type
   exact signature_entry same region' held member eval
+
+theorem FnRow.selected_static (row : FnRow R w src g body) (h : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name) :
+    RowsSelected (R.setting src) (st.applyAll pre) body.row :=
+  row.selected_of_regions h.accepts h.reads h.laws h.ends h.entries hg listed name
 
 /-- The entry of the row for one written region at any positions, with the way it goes in
 the type of an ordinary parameter. -/
@@ -312,6 +364,30 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {act : ActId}
   {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} {g : SourceFn}
 
+/-- Use the entry copies and separation of the installation found on
+this trace. All four facts refer to the same store and reading activation. -/
+theorem traced_start_of_entry (know : RunsKnown R src) (accepts : R.Accepts src)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs) (within : ms <:+ m :: prior)
+    (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
+    (installed : ∀ m0 prior0 f e, BeganWith R src s act (m :: prior) p a m0 prior0 f e →
+      ∃ body, FnRow R w src g body ∧ EntryRecords.OutsideRefs m0.store act ∧
+        ParameterWritesApart m0.store body act ∧ ElementsKept m0.store body act ∧
+        ∀ r d, (knownOf R src g).lookup r = some d → m0.store.root? (.binding act (entryName d.parameter)) =
+          m0.store.root? (.binding act d.parameter)) :
+    ∃ body, FnRow R w src g body ∧ ∀ st, R.stateAt src p = some st → RowStart (knownOf R src g) body act st a := by
+  obtain ⟨⟨m0, prior0, f, e, began⟩, places⟩ := traced_places know accepts ex trace within
+  obtain ⟨body, row, outside, apart, elements, saved⟩ := installed m0 prior0 f e began
+  rw [← began.entry] at outside apart elements
+  refine ⟨body, row, fun st state => ?_⟩
+  obtain ⟨wf, known⟩ := known_state accepts know.reads know.laws state hg name
+  refine ⟨wf, known, entries_there accepts know.reads know.laws state g hg name,
+    ?_, traced_apart know trace outside st state, apart, elements⟩
+  intro r d found
+  unfold ArrivalAt.capture
+  rw [places g hg name _ (StateProof.mem_of_lookup _ found), began.entry]
+  exact saved r d found
+
 theorem traced_start (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs) (within : ms <:+ m :: prior)
@@ -319,8 +395,9 @@ theorem traced_start (h : DescribePremises w permits src env start received) (co
     ∃ body, FnRow R w src g body ∧ ∀ st, R.stateAt src p = some st → RowStart (knownOf R src g) body act st a := by
   letI := R.bodyTypes src
   have know := runsKnown covered acceptedCodeFormed h.static
-  obtain ⟨⟨m0, prior0, f, e, began⟩, _⟩ := traced_places know h.accepts so.execution trace within
-  obtain ⟨point, own, reach, i, j, body, fn, b, n, o, K, _⟩ := began_row h covered free so began hg name
+  apply traced_start_of_entry know h.accepts so.execution trace within hg name
+  intro m0 prior0 f e began
+  obtain ⟨point, own, reach, i, j, body, fn, b, n, o, K, saved⟩ := began_row h covered free so began hg name
   obtain ⟨_, ⟨apart, elements⟩, same⟩ := frame_rows h free reach began.ready K
   have so0 : DescribedSoFar (R := R) src env start received m0 prior0 := by
     rcases List.suffix_cons_iff.1 began.sub with eq | sub
@@ -329,15 +406,12 @@ theorem traced_start (h : DescribePremises w permits src env start received) (co
     · exact soFar_before so sub
   have outside := EntryRecords.reading_outside (h.lands free so0.execution)
     (EntryRows.noTransfer_before (h.lands free so0.execution) covered so0) so0.execution began.ready
-  rw [began.read, began.act_, ← began.entry] at outside
-  rw [own, ← began.entry] at apart elements
+  rw [began.read, began.act_] at outside
+  rw [own] at apart elements
   have node : w.nodeOf.node (entryOf g) = some (i, j) := by
     rw [← point]
     exact K.node
-  refine ⟨body, ⟨i, j, fn, b, n, o, node, K.code, K.view, same⟩, fun st state => ?_⟩
-  obtain ⟨wf, known⟩ := known_state h.accepts h.reads h.laws state hg name
-  exact ⟨wf, known, entries_there h.accepts h.reads h.laws state g hg name,
-    traced_saved h covered know free so trace within hg name, traced_apart know trace outside st state, apart, elements⟩
+  exact ⟨body, ⟨i, j, fn, b, n, o, node, K.code, K.view, same⟩, outside, apart, elements, saved⟩
 
 theorem standing_start (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)

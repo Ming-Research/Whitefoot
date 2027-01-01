@@ -539,23 +539,6 @@ theorem began_row (h : DescribePremises w permits src env start received) (cover
   rw [own] at one two
   exact two.trans one.symm
 
-/-- Along a run of an activation, chapter 9's copy of each argument in the entry
-store is the parameter's capture. -/
-theorem traced_saved (h : DescribePremises w permits src env start received) (covered : RunsCovered)
-    (know : FormalsApart.RunsKnown R src)
-    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
-    {ms : List (Machine SourcePt)} {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
-    (trace : R.Traced src s act ms p a inputs) (within : ms <:+ m :: prior) {g : SourceFn}
-    (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) :
-    ∀ r d, (knownOf R src g).lookup r = some d →
-      a.entry.root? (.binding act (entryName d.parameter)) = a.capture d := by
-  intro r d found
-  obtain ⟨⟨m0, prior0, f, e, began⟩, places⟩ := traced_places know h.accepts so.execution trace within
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, saved⟩ := began_row h covered free so began hg name
-  unfold ArrivalAt.capture
-  rw [places g hg name _ (StateProof.mem_of_lookup _ found), began.entry]
-  exact saved r d found
-
 end Source
 
 end Kernel.ReferentVersions
