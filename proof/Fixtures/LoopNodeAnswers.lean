@@ -5,7 +5,8 @@ import Whitefoot.Realizes
 
 Each program has one loop. At each node the questions range over the captured
 symbols and the places that the body and the node's entering state name. The
-answers are the ones the reader gives the node, the function's row included. -/
+answers are the ones the reader gives the node, the function's row included.
+The judgment permits no site at the second loop, so its site is given by hand. -/
 
 namespace LoopNodeAnswers
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
@@ -78,14 +79,12 @@ def locPlaces : Loc Ty → List (RPlace Ty)
   | .path p => [p]
   | .cover a _ s _ => [a, { a with steps := a.steps ++ s }]
 
-/-- At a node: its source phase, whether the reader has a state there, its
-events, the questions other than separations answered yes, the separations
-answered yes, and those of both that change what the node's events do. -/
+/-- At a node: its source phase, whether the reader has a state there, the
+questions other than separations answered yes, the separations answered yes,
+and those of both that change what the node's events do. -/
 structure Row where
-  node : Nat
   phase : Nat
   state : Bool
-  asked : Nat
   values : List String
   apart : List String
   used : List String
@@ -131,25 +130,12 @@ def rows (r : Parallel) : List Row :=
               decide (run (fun x => x != q && pr fn j x) ≠ run (pr fn j))
             let pt := ps.sourcePoint fn j
             out := out ++ [{
-              node := j, phase := (pt.map (·.phase)).getD 0
+              phase := (pt.map (·.phase)).getD 0
               state := pt.any fun p => (states.lookup (SPt.of p)).isSome
-              asked := asked.length
-              values := (yes.filter (!·.isApart)).map queryText
-              apart := (yes.filter (·.isApart)).map queryText
+              values := ((yes.filter (!·.isApart)).map queryText).eraseDups
+              apart := ((yes.filter (·.isApart)).map queryText).eraseDups
               used := used.map queryText }]
   return out
-
-def report (src : SourceProgram) :=
-  (readParallel given src).toOption.map fun r =>
-    (r.unread.length, r.code.sites.map fun s => (s.first, s.count), rows r)
-
-/-- The events of each node, by their places. -/
-def events (r : Parallel) := r.calls.points.bodies.prog.map fun b => b.nodes.map fun n =>
-  (n.evs.map fun e => ((match e with
-    | .init x _ => "init " ++ x
-    | .assign .. => "assign"
-    | .read _ => "read"
-    | _ => "other"), e.places.map placeText), n.succ, n.back)
 
 /-- A program read with the given sites. -/
 def readAt (p : SourceProgram) (sites : List SourceSite) : Option Parallel := do
@@ -160,9 +146,31 @@ def readAt (p : SourceProgram) (sites : List SourceSite) : Option Parallel := do
 
 def site (q : SPos) : SourceSite := { fn := "main", first := q, count := 1, form := .loop }
 
-#eval report outside
-#eval (readParallel given taking).toOption.map fun r => (r.unread.length, r.code.sites.length)
-#eval (readAt taking []).map fun r => (events r, rows r)
-#eval (readAt taking [site [0]]).map fun r => (events r, rows r)
+/-- The rows of the header and the launch, both of phase 2 in the source, and
+of the update. -/
+def between (r : Parallel) : List Row := (rows r).filter fun x => x.phase == 2 || x.phase == loopLaunchPhase
+
+def separate : List String := ["w^ apart a^[0]", "a^[0] apart w^"]
+
+-- The function's row separates two reference parameters at every node. No
+-- question about the captured offset is answered yes: its term is known only at
+-- the node that captures it, where the question whether it is in bounds is.
+#guard (readParallel given outside).toOption.any fun r =>
+  r.unread.isEmpty && r.code.sites.map (fun s => (s.first, s.count)) == [([2], 1)] &&
+    between r == [⟨2, true, [], separate, []⟩, ⟨2, true, [], separate, []⟩,
+      ⟨loopLaunchPhase, false, [], separate, []⟩] &&
+    (rows r).any fun x => x.values.contains "0 < len a^"
+
+-- No state is read at the update of a loop that is a site, so nothing but the
+-- row answers yes there. The header and the launch compare the literal offset
+-- with itself. Whether the element kept is still within the length is asked
+-- after the call, at the node that ends the temporaries of its statement and
+-- not at the update.
+#guard (readAt taking [site [0]]).any fun r =>
+  between r == [⟨2, true, ["0 <= 0"], [], []⟩, ⟨2, true, ["0 <= 0"], [], []⟩, ⟨loopLaunchPhase, false, [], [], []⟩] &&
+    (rows r).any fun x => x.phase == 1 && x.values.contains "0 < len s@[0, 0, 0]"
+
+-- The same loop run in order has a state at its update.
+#guard (readAt taking []).any fun r => (rows r).any fun x => x == ⟨3, true, ["0 <= 0"], [], []⟩
 
 end LoopNodeAnswers
