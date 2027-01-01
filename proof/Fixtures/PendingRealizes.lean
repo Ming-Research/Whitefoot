@@ -21,6 +21,7 @@ scoped instance : TypeSys String where
   intRange _ := none
   variants _ := none
   resultParts _ := none
+  rangeReferent _ := false
   step _ _ := none
   invariantReads _ _ _ := []
 
@@ -83,16 +84,16 @@ def writes (x : String) : Entry := { cat := .writes, root := x, steps := [] }
 
 def putF : Fn String Unit where
   name := "put"
-  boundary := ⟨[⟨"s", .ref, "u64"⟩, ⟨"v", .owned, "u64"⟩], ["unit"], [writes "s"], false, [], [], false⟩
+  boundary := ⟨[⟨"s", .ref, "u64"⟩, ⟨"v", .owned, "u64"⟩], ["unit"], [writes "s"], false, [], [], false, false⟩
   body := some putBody
 def workF : Fn String Unit where
   name := "work"
   boundary := ⟨[⟨"a", .ref, "Array<u64, 2>"⟩, ⟨"b", .ref, "Array<u64, 2>"⟩], ["unit"], [writes "a", writes "b"],
-    false, [], [], false⟩
+    false, [], [], false, false⟩
   body := some workBody
 def mainF : Fn String Unit where
   name := "main"
-  boundary := ⟨[], ["u64"], [], false, [], [], false⟩
+  boundary := ⟨[], ["u64"], [], false, [], [], false, false⟩
   body := some mainBody
 
 def prog : Prog String Unit := [putF, workF, mainF]
@@ -907,7 +908,7 @@ theorem at_end {pt : SourcePt} {fn : String} (h : real.memberEnd pt = some fn) :
 theorem members : MembersRealized termCode prog real := by
   refine ⟨fun pt fn h => ?_, fun pt fn h => ?_, fun fn e h => ?_, fun pt act fn i f b site hf hb => ?_⟩
   · obtain ⟨site, inner, row⟩ := at_end h
-    exact ⟨site, rfl, inner, row⟩
+    exact ⟨site, rfl, inner, fun act => .empty (row act)⟩
   · obtain ⟨e, mem, at_, eq⟩ := of_lookup h
     obtain ⟨x, there, rfl⟩ := List.mem_map.mp mem
     have placed : ((lookup layout pt).map (·.1)) = some fn := by
