@@ -394,7 +394,7 @@ theorem exchange_taken (K : RowFacts R w permits src env start received m prior 
       ((site.written.tyOf (site.written.canon site.ref)).bind (R.setting src).referent).bind
       (pathTy (R.setting src) · site.right.path) = some site.ty)
     (resolved : ∀ v, held v → CoversUnder (R.setting src) site.written a v →
-      Resolved site site.written a v)
+      ExchangeOrigin.Resolved site site.written a v)
     (saved : ∀ v, held v → CoversUnder (R.setting src) site.written a v →
       contentIn (evalAll (R.setting src) v site.written) (site.written.canon (site.name ++ " operand 0")) =
         some (.owned site.x) ∧ ValueTyped site.written v (site.name ++ " operand 0"))

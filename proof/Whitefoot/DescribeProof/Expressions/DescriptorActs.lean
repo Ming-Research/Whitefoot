@@ -103,10 +103,10 @@ theorem capture_taken (laws : StateLaws σ) (well : st.WellFormed = true)
     · rfl
     · simp only [addFact_roots, addValue_roots]
   by_cases known : (st.perform act).isVal ((st.perform act).canon name) = true
-  · refine ⟨_, .known st act [] a a a prior _ h _ known ?_ (.nil ..), fun _ from_ _ => from_.2⟩
+  · refine ⟨_, .known st act [] a a a prior _ h _ (permit := .ordinary trivial) known ?_ (.nil ..), fun _ from_ _ => from_.2⟩
     intro v hv cov
     exact ⟨_,own_fresh fresh h,(step v hv cov).1,(step v hv cov).2.1⟩
-  · refine ⟨_, .cons st act [] a a a prior _ ?_ (.nil ..), ?_⟩
+  · refine ⟨_, .cons st act [] a a a prior _ (permit := .ordinary trivial) ?_ (.nil ..), ?_⟩
     · exact fun v hv cov => False.elim (known (step v hv cov).2.2)
     · rintro w ⟨v,_,hv,cov,_⟩ _
       exact False.elim (known (step v hv cov).2.2)

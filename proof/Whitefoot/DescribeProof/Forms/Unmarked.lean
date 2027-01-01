@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Forms.Taken
 public import Whitefoot.StateProof.Writes
+public import Whitefoot.RowActsStatements.Forms
 
 /-!
 # A run whose last arrival saves nothing (#2416)

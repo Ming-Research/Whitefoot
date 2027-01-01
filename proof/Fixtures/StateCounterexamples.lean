@@ -5533,7 +5533,8 @@ private theorem frame_kept (r : Bool) : (a r).sameBut (left r) := by
 
 example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := by
   refine ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, slot 1, some (o 9),
-    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_, ?resolves, ?leaves⟩
+    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_, ?resolves, ?leaves,
+    savedAfter_none (by cases r <;> rfl), fun _ => by cases r <;> rfl⟩
   case leaves =>
     intro g eq
     obtain rfl : o 9 = g := Option.some.inj eq
@@ -5547,7 +5548,7 @@ example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := b
          obtain rfl : u64 = ty := Option.some.inj (show some u64 = some ty from referent)
          exact ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, rfl, rfl⟩)
   · cases r <;> exact List.mem_cons_self
-  all_goals cases r <;> first | rfl | exact ⟨rfl, rfl⟩
+  all_goals cases r <;> first | rfl | exact .inl rfl | exact ⟨rfl, rfl⟩
 
 -- Realize the very same physical change as a nested call. Its only
 -- effect is the second reference's whole target.
