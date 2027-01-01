@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.ReadingEvidence
+public import Whitefoot.ReadProgram.OperationNames
 public import Whitefoot.ReadProgram.LiteralOrigins
 public import Whitefoot.ReadProgram.JudgedKeys
 
@@ -84,7 +85,32 @@ structure OtherTypes : Prop where
       borrowedOutright x.2 = some p → entriesBorrow? ((prm).key src) p = some (m,set) →
       (sp).exprTy f x.1 x.2 = some ty → EntriesTyped sp f x.1 m set ty
 
-theorem stateReading (read : readParallel g program = .ok r)
+/-- Installing the ownership release functions preserves call resolution
+and the declarations selected by the state reader. -/
+theorem operationsDirect (read : readParallel g program = .ok r) :
+    DescribeProof.OperationsDirect prm sp src := by
+  obtain ⟨_, params⟩ := releases read
+  unfold Parallel.params Parallel.input
+  rw [params, (parallelSource read).2.1, (parallelSource read).1]
+  intro e ck row d kids op declared caller
+  have direct := Declarations.operationsDirect (g := g) (p := program) e ck row d kids op declared caller
+  exact direct
+
+/-- Completeness gives a listed chain at each formal token. In particular
+the formal denotes a callable rather than a supplied operation. -/
+theorem formalRows (read : readParallel g program = .ok r) (complete : r.unread = []) :
+    (sp).FormalRows := by
+  obtain ⟨built, outer, _, _, _, clear⟩ := parallelSource read
+  have data := (clear complete).1
+  simp only [unreadData, Built.unread, List.append_eq_nil_iff] at data
+  have linked : (outerOf (builtOf g program)).unread = [] := data.2.1.1.1.1.1.2
+  obtain ⟨_, params⟩ := releases read
+  unfold Parallel.params Parallel.input
+  rw [params, outer, built]
+  intro caller e name d found
+  exact Declarations.formalRows (g := g) (p := program) linked caller e name d found
+
+theorem stateReading (read : readParallel g program = .ok r) (complete : r.unread = [])
     (derives : State r.input.chapterSetting → Obligation → Bool)
     (ok : letI := r.built.typeSys; Accepted r.calls.functions r.calls.nodeStates)
     (states : stateRejections sp src r.symbolic derives = [])
@@ -94,6 +120,8 @@ theorem stateReading (read : readParallel g program = .ok r)
     Kernel.StateReading src prm sp bound := by
   refine {
     other with
+    operationsDirect := operationsDirect read
+    formalRows := formalRows read complete
     table := ?_
     operation := ?_
     instanceArguments := StateReading.instanceArguments _ _ _ r.calls ok s.boundary
@@ -170,7 +198,7 @@ def callView (p : SourceProgram) : CallView :=
 
 /-- Supply the reading premise of SitePremises. The calls and transfers are
 judged by acceptance, once on the tables of the same program. -/
-theorem readsOfAccepted (read : readParallel g program = .ok r)
+theorem readsOfAccepted (read : readParallel g program = .ok r) (complete : r.unread = [])
     (accepts : R.Accepts program)
     (derives : State r.input.chapterSetting → Obligation → Bool)
     (code : stateView R program =
@@ -187,6 +215,6 @@ theorem readsOfAccepted (read : readParallel g program = .ok r)
   change StateView.reads (Code.consts (P := SourcePt) (R.code program)) (stateView R program)
   rw [calls] at ok
   rw [code] at judged ⊢
-  exact stateReading read derives ok judged t p s types places other
+  exact stateReading read complete derives ok judged t p s types places other
 
 end Kernel.ReadProgram.Laws
