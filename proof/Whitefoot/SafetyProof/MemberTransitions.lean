@@ -481,6 +481,60 @@ theorem launch_eval {src : Source} (s : SiteState src) (v : SValuation)
     exact (evalAll_place_fresh { v with place := rest } place (root := x)
       (fun r ne => by simp [rest, ne]) s (fun n hn => free n hn x (by simp))).trans prev
 
+/-- Ordinary roots move with the launch namespace. Formal roots
+remain at their captured places and compare only the region there. -/
+structure LaunchReads {src : Source} (s : SiteState src) (a : ArrivalAt (siteStateSetting src))
+    (m : Machine SourcePt) (g : Frame SourcePt) (place : String → Option Place) (now : Store) : Prop where
+  ordinary : ∀ rv ∈ s.roots, ∀ old, a.place rv.1 = some old →
+      s.formal? rv.1 = none → ∃ p : Place,
+        place rv.1 = some (p.renamed (ReferenceSelection.names g)) ∧
+        openingKey g.act (ReferenceSelection.names g p.root) = false ∧
+        m.store.get? p = a.store.get? old ∧
+        (∀ h, a.store.get? old = some h → h.renamed (ReferenceSelection.names g) = h) ∧
+        (s.has (entryVerName rv.1) = true →
+          a.entry.get? (p.renamed (ReferenceSelection.names g)) = a.entry.get? old)
+  formal : ∀ rv ∈ s.roots, ∀ d, s.formal? rv.1 = some d → ∀ old, a.place rv.1 = some old →
+    place rv.1 = some old ∧ ∀ z, old.covers z = true → now.get? z = a.store.get? z
+
+/-- Reinterpret an arrival with ordinary and formal roots at launch. Each
+physical place is compared separately with the earlier read. Entry
+values keep their original store and branch choices are unchanged. -/
+theorem launch_coverage_of_reads {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} (history : Machine SourcePt → Ledger)
+    {src : Source} {s : SiteState src} {v : SValuation} {a : ArrivalAt (siteStateSetting src)}
+    (wf : s.WellFormed = true) (covered : CoversUnder _ s a v)
+    (place : String → Option Place) (changed : List String)
+    (away : ∀ r ∉ changed, place r = a.place r)
+    (free : ∀ n ∈ s.nodes, ∀ r ∈ changed, r ∉ n.placeRoots)
+    (roots : LaunchReads s a m g place (siteLaunchStore c env m g history)) :
+    let w := { v with place := place }
+    CoversUnder _ s { a with
+      place := place
+      store := siteLaunchStore c env m g history
+      history := ValidityDigest.ofTrace m.trace } w ∧ KeepsInputs s v w := by
+  obtain ⟨took, placed, choices, reads, facts⟩ := covered
+  have same := launch_eval s v place changed
+    (fun r h => (away r h).trans (congrFun placed.symm r)) free
+  have kept : KeepsInputs s v { v with place := place } := fun n _ => by rw [same]
+  refine ⟨⟨took, rfl, choices, ?_, ?_⟩, kept⟩
+  · intro rv mem
+    obtain ⟨old, loc, agree⟩ := reads rv mem
+    rw [same]
+    cases formal : s.formal? rv.1 with
+    | none =>
+      obtain ⟨p, atLaunch, plain, physical, stable, saved⟩ := roots.ordinary rv mem old loc formal
+      exact ⟨_, atLaunch, launch_agreement history formal agree plain physical stable saved⟩
+    | some d =>
+      obtain ⟨atLaunch, unchanged⟩ := roots.formal rv mem d formal old loc
+      refine ⟨old, atLaunch, ?_⟩
+      simp only [RootAgreement, formal] at agree ⊢
+      refine formalAgreement_store ?_ agree
+      intro h ty cap type
+      rw [captureContents_same unchanged (formalAgreement_capture agree cap type).1]
+      exact ⟨rfl, fun _ _ => ⟨rfl, fun _ => rfl⟩⟩
+  · exact factsHold_of_agreement wf kept (fun _ _ h => h) (fun _ _ _ _ => rfl)
+      (fun x _ _ is => absurd (is.symm.trans (no_constants (src := src) x)) (Option.some_ne_none _)) facts
+
 /-- Reinterpret an arrival with ordinary roots at launch. Each
 physical place is compared separately with the earlier read. Entry
 values keep their original store and branch choices are unchanged. -/
@@ -504,22 +558,55 @@ theorem launch_coverage {c : Started SiteCode} {env : Env} {m : Machine SourcePt
       place := place
       store := siteLaunchStore c env m g history
       history := ValidityDigest.ofTrace m.trace } w ∧ KeepsInputs s v w := by
-  obtain ⟨took, placed, choices, reads, facts⟩ := covered
-  have same := launch_eval s v place changed
-    (fun r h => (away r h).trans (congrFun placed.symm r)) free
-  have kept : KeepsInputs s v { v with place := place } := fun n _ => by rw [same]
-  refine ⟨⟨took, rfl, choices, ?_, ?_⟩, kept⟩
-  · intro rv mem
-    obtain ⟨old, loc, agree⟩ := reads rv mem
-    obtain ⟨ordinary, p, atLaunch, plain, physical, stable, saved⟩ := roots rv mem old loc
-    refine ⟨_, atLaunch, ?_⟩
-    rw [same]
-    exact launch_agreement history ordinary agree plain physical stable saved
-  · exact factsHold_of_agreement wf kept (fun _ _ h => h) (fun _ _ _ _ => rfl)
-      (fun x _ _ is => absurd (is.symm.trans (no_constants (src := src) x)) (Option.some_ne_none _)) facts
+  apply launch_coverage_of_reads history wf covered place changed away free
+  constructor
+  · exact fun rv mem old loc _ => (roots rv mem old loc).2
+  · intro rv mem d formal old loc
+    exact absurd (formal.symm.trans (roots rv mem old loc).1) (Option.some_ne_none _)
+
+/-- Carry the original measures, row types and captured versions to
+one common launch valuation before installing any private binders. -/
+theorem launch_point {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} (history : Machine SourcePt → Ledger)
+    {src : Source} {s : SiteState src} {v : SValuation} {a : ArrivalAt (siteStateSetting src)}
+    {row : List RowEntry} {alive : String → Prop} {prior : SValuation → Prop}
+    (point : SitePoint row alive s a prior v)
+    (place : String → Option Place) (changed : List String)
+    (away : ∀ r ∉ changed, place r = a.place r)
+    (free : ∀ n ∈ s.nodes, ∀ r ∈ changed, r ∉ n.placeRoots)
+    (roots : LaunchReads s a m g place (siteLaunchStore c env m g history)) :
+    let w := { v with place := place }
+    SitePoint row alive s { a with
+      place := place
+      store := siteLaunchStore c env m g history
+      history := ValidityDigest.ofTrace m.trace } (FromLaunch s a prior) w ∧ KeepsInputs s v w := by
+  have wf := point.measured.wf
+  have hw := wf.wellFormed
+  have cov := point.measured.covered
+  obtain ⟨cover, keep⟩ := launch_coverage_of_reads history hw cov place changed away free roots
+  have sub : ∀ n ∈ s.nodes, n ∈ s.nodes := fun _ h => h
+  refine ⟨⟨?_, point.typed.took rfl, ?_⟩, keep⟩
+  · refine point.measured.advance wf sub rfl keep rfl ?_
+      ⟨v, point.measured.input, cov, keep⟩ cover ?_
+    · exact fun x _ _ is => absurd (is.symm.trans (no_constants (src := src) x)) (Option.some_ne_none _)
+    · intro p hp
+      exact point.measured.typed.inherited wf wf sub keep hp
+  · have values : ReferentVersions.AtFormals s v
+        (ReferentVersions.ValueAt _ row alive (siteLaunchStore c env m g history)) := by
+      intro r d formal
+      obtain ⟨ver, ty, h, root, type, cap, was⟩ := point.values r d formal
+      obtain ⟨old, loc, agree⟩ := cov.2.2.2.1 (r, ver) (mem_of_lookup _ root)
+      have unchanged := (roots.formal (r, ver) (mem_of_lookup _ root) d formal old loc).2
+      dsimp only at agree
+      simp only [RootAgreement, formal] at agree
+      exact ⟨ver, ty, h, root, type, cap,
+        was.kept (captureContents_same unchanged (formalAgreement_capture agree cap type).1)⟩
+    exact values.surviving hw hw sub (fun _ _ h => ⟨h, rfl⟩) keep
 
 #print axioms launch_eval
+#print axioms launch_coverage_of_reads
 #print axioms launch_coverage
+#print axioms launch_point
 
 /-- A source binder ends in its position, even for a hidden endpoint.
 It cannot be replaced by an opened state in the launch ledger. -/
