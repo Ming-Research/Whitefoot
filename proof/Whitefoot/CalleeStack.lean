@@ -178,73 +178,11 @@ theorem Homes.ordered (homes : Homes p (f :: fs)) (es : Launch.Entries SourcePt)
     · exact .inl ⟨g, List.mem_append_right _ here, eq⟩
     · exact .inr parent
 
-/-- What a frame reads in is of origins at or above its own: the activation
-whose statement it stands at, and those a launch resolved its names to. -/
-structure Seated (f : Frame SourcePt) : Prop where
-  act : f.act.1 = f.origin
-  read : f.readAct.1 <+: f.origin
-  seen : ∀ w, f.point.inside = some w → ∀ name a, (name, a) ∈ w.seen → a.1 <+: f.origin
-
-theorem Seated.free (plain : f.point.memberOf = none) (act : f.act.1 = f.origin) : Seated f := by
-  refine ⟨act, by rw [readAct_of_none plain, act]; exact List.prefix_refl _, fun w eq => ?_⟩
-  rw [outside_of_free plain] at eq
-  cases eq
-
-theorem Seated.home (ok : Seated f) (name : String) : (homeIn f.point.inside f.act name).1 <+: f.origin := by
-  have own : f.act.1 <+: f.origin := by rw [ok.act]; exact List.prefix_refl _
-  cases inside : f.point.inside with
-  | none => exact own
-  | some w =>
-    change (w.home f.act name).1 <+: f.origin
-    unfold MemberAt.home
-    split
-    · exact own
-    cases hit : w.seen.lookup name with
-    | none => exact own
-    | some a => exact ok.seen w inside name a (selected hit)
-
-/-- A frame of a member that `f` launches. -/
-theorem Seated.launched (ok : Seated f) (act : g.act.1 = g.origin) (role : Wraps f.readAct g.point)
-    (saved : SavedAt f g.point) (pre : f.origin <+: g.origin) : Seated g := by
-  obtain ⟨_, _, entry⟩ := role
-  refine ⟨act, by rw [readAct_of_some entry]; exact ok.read.trans pre, fun w inside name a mem => ?_⟩
-  rw [← saved.fromStarter inside mem]
-  exact (ok.home name).trans pre
-
-/-- Each frame is seated, and the statement it stands at is of an activation
-of the stack or of the one the waiting starter reads in. -/
-def Seats (p : Option (Frame SourcePt)) : Frames → Prop
-  | [] => True
-  | f :: fs => Seated f ∧ ((∃ g ∈ f :: fs, g.act = f.readAct) ∨ ∃ h, p = some h ∧ h.readAct = f.readAct) ∧
-      Seats p fs
-
-theorem Seats.free (plain : f.point.memberOf = none) (act : f.act.1 = f.origin) (tail : Seats p fs) :
-    Seats p (f :: fs) :=
-  ⟨.free plain act, .inl ⟨f, List.mem_cons_self, (readAct_of_none plain).symm⟩, tail⟩
-
-theorem Seats.ordered (seats : Seats p (f :: fs)) (es : Launch.Entries SourcePt)
-    (roles : ∀ e ∈ es, Wraps f.readAct e.1) (saved : ∀ e ∈ es, SavedAt f e.1) (d : Nat) :
-    Seats p (ReplayEffects.orderedFrames f.origin d es ++ f :: fs) := by
-  induction es generalizing d with
-  | nil => exact seats
-  | cons e es ih =>
-    obtain ⟨q, args⟩ := e
-    simp only [ReplayEffects.orderedFrames, List.cons_append]
-    have role := roles (q, args) List.mem_cons_self
-    refine ⟨seats.1.launched rfl role (saved (q, args) List.mem_cons_self) (List.prefix_append _ _), ?_,
-      ih (fun e he => roles e (List.mem_cons_of_mem _ he)) (fun e he => saved e (List.mem_cons_of_mem _ he)) (d+1)⟩
-    obtain ⟨_, _, entry⟩ := role
-    rw [readAct_of_some entry]
-    rcases seats.2.1 with ⟨g, here, eq⟩ | parent
-    · exact .inl ⟨g, List.mem_cons_of_mem _ (List.mem_append_right _ here), eq⟩
-    · exact .inr parent
-
 structure Stack (ms : Ledger) (c : Started SiteCode) (p : Option (Frame SourcePt)) (xs : Frames) : Prop where
   extend : ∀ tail : Frames, (tail = [] ∨ ∃ h rest, tail = h :: rest ∧ p = some h) →
     Chain c tail → Chain c (xs ++ tail)
   tags : ∀ g ∈ xs, Tagged ms g
   homes : Homes p xs
-  seats : Seats p xs
 
 def Onward (c : Started SiteCode) (xs : Frames) (q : SourcePt) : Prop :=
   c.code.Good q ∧ ∀ h rest, xs = h :: rest → SameRole q h.point

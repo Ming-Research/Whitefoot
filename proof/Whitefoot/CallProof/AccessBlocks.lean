@@ -165,7 +165,7 @@ theorem Cut.alignWith (X : Cut c env last i e u v a) (I : Inputs c env)
 
 /-- A taken member gives a visible turn without requiring the child
 to have stepped. Its strand is fresh just before this launch. -/
-private theorem launch_event {ms : Nat → Machine P} {p j : Nat} {st : Strand P} {g : Frame P}
+theorem launch_event {ms : Nat → Machine P} {p j : Nat} {st : Strand P} {g : Frame P}
     {xs : List (P × List (String × Held))} {cs : List Cell} {next : P} {y : StrandId} {k : MemberKey}
     (L : MemberLaunch c env ms p j st g xs cs next y k) :
     ∃ i e, AtTurn ms j i e := by

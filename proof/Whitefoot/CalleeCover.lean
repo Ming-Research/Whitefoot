@@ -221,6 +221,38 @@ structure CalleeStatementsCovered (c : Started SiteCode) (env : Env) : Prop wher
       n.CalledBy z y f → stepBy c env.solo n y = some n' →
       CalleeCovers c.code n n' z f ((n.beginning? z f.act y).or (at_ y)) ∧ CalleeOperandCovers c.code n z y f
 
+/-! ## The coverage at one step -/
+
+/-- `CalleeStatementsCovered` at the step of `src` from `u` to `m`, as
+`StatementsCoveredAt` is for the members' own statements. -/
+structure CalleeStatementsCoveredAt (c : Started SiteCode) (env : Env) (u m : Machine SourcePt)
+    (src : StepSource) : Prop where
+  run : ∀ s, src = .strand s → ∀ (y : StrandId) (k : MemberKey) (f : Frame SourcePt) (now : StrandId → Option Begun),
+    FollowedRuns c env (Machine.beginning? y f.act) (fun _ => True) (Machine.start c) (fun _ => none) u now →
+    (y, k) ∈ u.members → u.CalledBy y s f →
+    CalleeCovers c.code u m y f ((u.beginning? y f.act s).or (now s)) ∧ CalleeOperandCovers c.code u y s f
+  alone : ∀ (y z : StrandId) (k j : MemberKey) (start : Machine SourcePt) (f : Frame SourcePt)
+      (now : StrandId → Option Begun),
+    MemberStart c env m y k start → (z, j) ∈ start.members → z <+: y →
+    FollowedRuns c env (Machine.beginning? z f.act) (fun _ => True) (Machine.start c) (fun _ => none) start now →
+    ∀ (n n' : Machine SourcePt) (at_ : StrandId → Option Begun),
+      FollowedRuns c env.solo (Machine.beginning? z f.act) (· = y) start now n at_ →
+      n.CalledBy z y f → stepBy c env.solo n y = some n' →
+      CalleeCovers c.code n n' z f ((n.beginning? z f.act y).or (at_ y)) ∧ CalleeOperandCovers c.code n z y f
+
+/-- The coverage of every execution is that of each of its steps. -/
+theorem callees_iff {c : Started SiteCode} {env : Env} :
+    CalleeStatementsCovered c env ↔ EveryStep c env (CalleeStatementsCoveredAt c env) := by
+  constructor
+  · intro all u m src reach free step
+    refine ⟨?_, all.alone u m src reach free step⟩
+    rintro s rfl y k f now run member called
+    exact all.run y k u m s f now run free member called step
+  · intro each
+    refine ⟨?_, fun u m src reach free step => (each u m src reach free step).alone⟩
+    intro y k u m s f now run free member called step
+    exact (each u m (.strand s) run.reaches free step).run s rfl y k f now run member called
+
 /-! ## A test of one step -/
 
 /-- Whether an access told, `u`, covers an access of place `p`, where a place of

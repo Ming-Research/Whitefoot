@@ -299,6 +299,52 @@ structure StatementsCovered (c : Started SiteCode) (env : Env)
       StatementCovers c.code (denotesAt c env den m) n n' z y j (at_.next z n y) ∧
         OperandCovers c.code (denotesAt c env den m) n z y j
 
+/-! ## The coverage at one step -/
+
+theorem FollowedRuns.reaches {X : Type} {c : Started SiteCode} {env : Env} {row : Machine SourcePt → StrandId → Option X}
+    {who : StrandId → Prop} {m n : Machine SourcePt} {now at_ : StrandId → Option X}
+    (run : FollowedRuns c env row who m now n at_) : Reaches c env m n := by
+  induction run with
+  | refl => exact .refl _
+  | step s _ _ edge ih => exact ih.tail (s := .strand s) edge
+  | host src _ _ edge ih => exact ih.tail (s := src) edge
+
+/-- `P` holds of every step an execution takes from a machine whose trace has
+no race. -/
+def EveryStep (c : Started SiteCode) (env : Env) (P : Machine SourcePt → Machine SourcePt → StepSource → Prop) : Prop :=
+  ∀ u m src, Reaches c env (Machine.start c) u → ¬ Race u.trace → stepAt c env u src = some m → P u m src
+
+/-- `StatementsCovered` at the step of `src` from `u` to `m`: of the step
+itself, and of the run alone of each member launched by `m`. -/
+structure StatementsCoveredAt (c : Started SiteCode) (env : Env)
+    (den : Machine SourcePt → Frame SourcePt → PlaceReading SitePlace) (u m : Machine SourcePt)
+    (src : StepSource) : Prop where
+  run : ∀ s, src = .strand s → ∀ (y : StrandId) (k : MemberKey) (now : ExecutingStatements),
+    ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) u now → (y, k) ∈ u.members →
+    StatementCovers c.code (denotesAt c env den m) u m y s k (now.next y u s) ∧
+      OperandCovers c.code (denotesAt c env den m) u y s k
+  alone : ∀ (y z : StrandId) (k j : MemberKey) (start : Machine SourcePt) (now : ExecutingStatements),
+    MemberStart c env m y k start → (z, j) ∈ start.members → z <+: y →
+    ExecutingRuns c env z (fun _ => True) (Machine.start c) (fun _ => none) start now →
+    ∀ (n n' : Machine SourcePt) (at_ : ExecutingStatements), ExecutingRuns c env.solo z (· = y) start now n at_ →
+      stepBy c env.solo n y = some n' →
+      StatementCovers c.code (denotesAt c env den m) n n' z y j (at_.next z n y) ∧
+        OperandCovers c.code (denotesAt c env den m) n z y j
+
+/-- The coverage of every execution is that of each of its steps. -/
+theorem statements_iff {c : Started SiteCode} {env : Env}
+    {den : Machine SourcePt → Frame SourcePt → PlaceReading SitePlace} :
+    StatementsCovered c env den ↔ EveryStep c env (StatementsCoveredAt c env den) := by
+  constructor
+  · intro all u m src reach free step
+    refine ⟨?_, all.alone u m src reach free step⟩
+    rintro s rfl y k now run member
+    exact all.run y k u m now s run free member step
+  · intro each
+    refine ⟨?_, fun u m src reach free step => (each u m src reach free step).alone⟩
+    intro y k u m now s run free member step
+    exact (each u m (.strand s) run.reaches free step).run s rfl y k now run member
+
 /-! ## A test of one step -/
 
 /-- What a test reads a view's places by: each stands for the place `stands`

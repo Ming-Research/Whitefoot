@@ -77,7 +77,7 @@ theorem OnPrefix.extend (h : OnPrefix c env ms src n history)
 
 /-- A launch leaves the execution going. The controls that end one are
 a return from the entry and an end event. -/
-private theorem launchLive {m next : Machine SourcePt} {st : Strand SourcePt} {f : Frame SourcePt}
+theorem launchLive {m next : Machine SourcePt} {st : Strand SourcePt} {f : Frame SourcePt}
     {members : List (SourcePt × List (String × Held))} {cells : List Cell} {pt : SourcePt}
     (site : AtSite c m st f members cells pt)
     (taken : stepAt c env m (.strand st.id) = some next) : next.ended = none := by

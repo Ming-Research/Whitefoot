@@ -97,9 +97,23 @@ theorem birthAtLaunch {st : Strand SourcePt} {g : Frame SourcePt}
 
 #print axioms birthAtLaunch
 
+/-- The machine at which a launch begins lists none of its members. -/
+theorem launch_new {c : Started SiteCode} {env : Env} {xs : Nat → Machine SourcePt} {p j : Nat}
+    {s : Strand SourcePt} {f : Frame SourcePt} {as : List (SourcePt × List (String × Held))} {cs : List Cell}
+    {r : SourcePt} {y : StrandId} {k : MemberKey} (L : MemberLaunch c env xs p j s f as cs r y k) :
+    (y, k) ∉ (xs j).members := by
+  intro old
+  have known : CalleeRows.Known (xs j) :=
+    reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) CalleeRows.Known (CalleeRows.Known.initial c)
+      (fun _ _ _ _ h step => h.step step) L.begins.begins.running.1
+  have := known.used _ old f.origin (((xs j).counts f.origin).started + k.index)
+    (by rw [L.id]; exact List.prefix_refl _)
+  omega
+
 /-- The launch chosen by the endpoint reading and the requested
-run agree on the starter even before the child makes an access. -/
-theorem matchLaunch {c : Started SiteCode} {env : Env} {xs : Nat → Machine SourcePt} {p j : Nat}
+run agree on the starter even before the child makes an access. The chosen
+one starts the member in a step that records an event. -/
+theorem matchBirth {c : Started SiteCode} {env : Env} {xs : Nat → Machine SourcePt} {p j : Nat}
     {s : Strand SourcePt} {f g : Frame SourcePt} {m : Machine SourcePt}
     {as : List (SourcePt × List (String × Held))} {cs : List Cell} {r : SourcePt}
     {y : StrandId} {k : MemberKey} (I : Kernel.AccessComparison.Inputs c env)
@@ -107,7 +121,8 @@ theorem matchLaunch {c : Started SiteCode} {env : Env} {xs : Nat → Machine Sou
     (L : MemberLaunch c env xs p j s f as cs r y k)
     (selected : Launched c env (xs p) k.origin k.site m g) :
     m.strand? s.id = some s ∧ f = g ∧ (xs j).counts k.origin = m.counts k.origin ∧
-      Kernel.AccessComparison.Meet c env (xs j) m := by
+      Kernel.AccessComparison.Meet c env (xs j) m ∧ (y, k) ∉ m.members ∧
+      ∃ next, stepAt c env m (.strand s.id) = some next ∧ (y, k) ∈ next.members ∧ stepEvents m next ≠ [] := by
   obtain ⟨st, entries, cells, next, v, site, first, rest⟩ := selected.passed
   obtain ⟨ys, q, l, z, done, lt, start, after⟩ := path_through selected.reached first rest
   have present : (y, k) ∈ (ys q).members := by rw [done]; exact mem
@@ -118,8 +133,25 @@ theorem matchLaunch {c : Started SiteCode} {env : Env} {xs : Nat → Machine Sou
   obtain ⟨actor, frame, count, _, _, meet⟩ :=
     Kernel.AccessComparison.compareLaunches I (siteCode_sitesAnyStore c.code) run z done.symm L R
       (by rw [start]; exact selected.raceFree)
+  obtain ⟨_, _, turn⟩ := Kernel.AccessComparison.launch_event R
+  have begun : stepAt c env (ys l) (.strand s.id) = some (ys (l + 1)) := by
+    rw [actor]
+    exact R.begins.begins.step
   rw [← start]
-  exact ⟨by rw [actor]; exact R.site.1, frame, count, meet⟩
+  exact ⟨by rw [actor]; exact R.site.1, frame, count, meet, launch_new R, _, begun, R.begins.listed,
+    List.ne_nil_of_mem (StrandTrace.mem_events turn.fresh turn.seen)⟩
+
+theorem matchLaunch {c : Started SiteCode} {env : Env} {xs : Nat → Machine SourcePt} {p j : Nat}
+    {s : Strand SourcePt} {f g : Frame SourcePt} {m : Machine SourcePt}
+    {as : List (SourcePt × List (String × Held))} {cs : List Cell} {r : SourcePt}
+    {y : StrandId} {k : MemberKey} (I : Kernel.AccessComparison.Inputs c env)
+    (run : RunTo c env xs p) (mem : (y, k) ∈ (xs p).members)
+    (L : MemberLaunch c env xs p j s f as cs r y k)
+    (selected : Launched c env (xs p) k.origin k.site m g) :
+    m.strand? s.id = some s ∧ f = g ∧ (xs j).counts k.origin = m.counts k.origin ∧
+      Kernel.AccessComparison.Meet c env (xs j) m :=
+  have h := matchBirth I run mem L selected
+  ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1⟩
 
 /-- Reading all three fields uses the very same chosen machine and frame. -/
 private theorem atChoice {Q : Type} {k : MemberKey}
