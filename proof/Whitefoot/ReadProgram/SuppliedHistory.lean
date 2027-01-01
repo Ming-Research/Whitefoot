@@ -3,6 +3,7 @@ module
 public import Whitefoot.SafetyPremises.States
 public import Whitefoot.SafetyProof.PrefixInduction
 public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.WindowInterval
 
 /-! # Entry and subsequent turns of a supplied activation on one history -/
 
@@ -55,36 +56,135 @@ theorem interval (formed : start.Formed)
   rw [first, rest, last, tail]
   exact same
 
-/-- Record a source for every intervening step. The last machine need
-not have a successor, so this also applies before a final execRow. -/
-def OtherSteps (code : C) (env : Env) (ms : Nat → Machine SourcePt) (s : StrandId) (i n : Nat) : Prop :=
-  ∀ k, i ≤ k → k < n → ∃ by_, by_ ≠ StepSource.strand s ∧
-    stepAt code env (ms k) by_ = some (ms (k + 1))
-
-theorem firstTurn {ms : Nat → Machine SourcePt} {i n : Nat}
-    (run : RunTo code env ms n) (s : StrandId) (le : i ≤ n) :
-    OtherSteps code env ms s i n ∨
-      ∃ j, i ≤ j ∧ j < n ∧ OtherSteps code env ms s i j ∧
-        stepBy code env (ms j) s = some (ms (j + 1)) := by
-  induction n with
-  | zero => exact .inl fun _ _ lt => by omega
-  | succ n ih =>
-    by_cases past : i ≤ n
-    · rcases ih ⟨run.1, fun k lt => run.2 k (by omega)⟩ past with earlier | ⟨j, lo, hi, prev, step⟩
-      · obtain ⟨by_, step⟩ := run.2 n (by omega)
-        by_cases own : by_ = .strand s
-        · subst by_
-          exact .inr ⟨n, past, Nat.lt_succ_self _, earlier, step⟩
-        · left
-          intro k lo hi
-          by_cases last : k = n
-          · subst k
-            exact ⟨by_, own, step⟩
-          exact earlier k lo (by omega)
-      · exact .inr ⟨j, lo, by omega, prev, step⟩
-    · exact .inl fun _ lo hi => by omega
-
 #print axioms interval
-#print axioms firstTurn
+
+end Kernel.SuppliedRunsFor
+
+namespace Kernel.FrameSlot
+
+variable {C P : Type} [Code C P] {c : C} {env : Env} {s : StrandId}
+  {m last : Machine P} {prior later : List (Machine P)} {st : Strand P}
+  {f : Frame P} {fs : List (Frame P)}
+
+/-- A successful row on the original history. Its stamp and deferred
+window work both use the actual stack and the pre-operation store. -/
+def RowTurn (c : C) (env : Env) (a b : Machine P) (s : StrandId) (st : Strand P)
+    (f : Frame P) (fs : List (Frame P)) : Prop :=
+  a.strand? s = some st ∧ st.pending = [] ∧ st.mode = .run ∧ st.frames = f :: fs ∧
+  stepBy c env a s = some b ∧
+  ∃ store evs ctl n e, execRow st.reach (Code.rowAt c f.point f.act) a.store [] = .ok store evs ctl ∧
+    applyControl env (a.afterStampedRow st.id store evs (rowStamp c a store st f fs ctl))
+      (windowStrand { st with steps := st.steps + 1 } fs ctl (windowBoundary c a.store store st f fs ctl))
+      f fs ctl (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
+      .next n e ∧ b = commit n e
+
+/-- Scan only as far as the next row. A prefix may stop before the first
+turn or between pending actions. Each pending turn keeps its old tail and
+the work inserted at its head, and recurses on a strictly shorter interval. -/
+inductive ToRow (c : C) (env : Env) (s : StrandId) (f : Frame P) (fs : List (Frame P))
+    (last : Machine P) (later : List (Machine P)) :
+    Machine P → List (Machine P) → Strand P → Prop where
+  | idle {m prior st} :
+      BeforeDispatch c env s st m prior last later → last.strand? s = some st →
+      ToRow c env s f fs last later m prior st
+  | row {m prior st a b earlier} :
+      BeforeDispatch c env s st m prior a earlier →
+      (m :: prior) <:+ (a :: earlier) → (b :: a :: earlier) <:+ (last :: later) →
+      RowTurn c env a b s st f fs → ToRow c env s f fs last later m prior st
+  | pending {m prior st a b earlier p ps n e} {added : List Pending} :
+      BeforeDispatch c env s st m prior a earlier →
+      (m :: prior) <:+ (a :: earlier) → (b :: a :: earlier) <:+ (last :: later) →
+      a.strand? s = some st → stepBy c env a s = some b → st.pending = p :: ps →
+      pendingStep a { st with steps := st.steps + 1, pending := ps } p = .next n e →
+      b = commit n e → (∀ act, Pending.drop act ∉ added) →
+      b.strands = Strands.setL a.strands { st with steps := st.steps + 1, pending := added ++ ps } →
+      ToRow c env s f fs last later b (a :: earlier)
+        { st with steps := st.steps + 1, pending := added ++ ps } →
+      ToRow c env s f fs last later m prior st
+
+theorem toRow {start : Machine P} (history : ExecutionFrom c env start (last :: later))
+    (sub : (m :: prior) <:+ (last :: later)) (initial : FrameStep.Inv m)
+    (found : m.strand? s = some st) (mode : st.mode = .run) (frames : st.frames = f :: fs) :
+    ToRow c env s f fs last later m prior st := by
+  cases due : st.pending with
+  | nil =>
+    rcases locate_dispatch initial found mode history sub with
+      ⟨look, idle⟩ | ⟨a, b, xs, left, right, look, before, step⟩
+    · exact .idle idle look
+    exact .row before left right ⟨look, due, mode, frames, step, ReplaySteps.rowNext step look due mode frames⟩
+  | cons p ps =>
+    have stack : st.frames ≠ [] := by simp [frames]
+    rcases locate_pending initial found mode stack due history sub with
+      ⟨look, idle⟩ | ⟨a, b, xs, left, right, look, before, step, n, e, added, ran, done, drops, strands⟩
+    · exact .idle idle look
+    let next := { st with steps := st.steps + 1, pending := added ++ ps }
+    have lookup : b.strand? s = some next := by
+      rw [Machine.strand?, strands]
+      exact FrameStep.strand?_setStrand_self a (st := next) (strand?_id look) look
+    have more : (m :: prior) <:+ (b :: a :: xs) := left.trans (List.suffix_cons _ _)
+    have inv := FrameStep.inv_reaches (interval (interval history right).1 more).2 initial
+    exact .pending before left right look step due ran done drops strands
+      (toRow history right inv lookup mode frames)
+termination_by later.length - prior.length
+decreasing_by
+  have h := left.length_le
+  have k := right.length_le
+  simp only [List.length_cons] at h k ⊢
+  omega
+
+#print axioms toRow
+
+end Kernel.FrameSlot
+
+namespace Kernel.SuppliedRunsFor
+open FrameSlot Prelude
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {m₀ m : Machine SourcePt} {s₀ s : StrandId} {st₀ st : Strand SourcePt}
+  {f₀ f : Frame SourcePt} {fn : String} {sig : EntrySig (R.setting src)}
+  {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+
+/-- The first dispatch from a running entry has no pending work. Keep both
+cuts so the continuation can be scanned on exactly the remaining suffix. -/
+theorem entryTurn {C : Type} [Code C SourcePt] {code : C} {layout : PointLayout SourcePt}
+    (formed : start.Formed)
+    (h : SuppliedRunsFor (R := R) src env start code layout m₀ s₀ st₀ f₀ m s st f fn sig ty written)
+    {before later : List (Machine SourcePt)}
+    (history : ExecutionFrom code env (startWith code start) (m :: later))
+    (sub : (m₀ :: before) <:+ (m :: later)) :
+    (m.strand? s₀ = some st₀ ∧ BeforeDispatch code env s₀ st₀ m₀ before m later) ∨
+    ∃ a b earlier fs, (m₀ :: before) <:+ (a :: earlier) ∧ (b :: a :: earlier) <:+ (m :: later) ∧
+      BeforeDispatch code env s₀ st₀ m₀ before a earlier ∧ RowTurn code env a b s₀ st₀ f₀ fs := by
+  obtain ⟨reach, _, found, empty, mode, fs, stack⟩ := h.began
+  have initial : FrameStep.Inv (startWith code start : Machine SourcePt) :=
+    FrameStep.inv_start (⟨code, start, formed⟩ : Started C)
+  rcases locate_dispatch (FrameStep.inv_reaches reach initial) found mode history sub with
+    idle | ⟨a, b, earlier, left, right, look, prior, step⟩
+  · exact .inl idle
+  exact .inr ⟨a, b, earlier, fs, left, right, prior, look, empty, mode, stack, step,
+    ReplaySteps.rowNext step look empty mode stack⟩
+
+/-- Classify the first operation at its own pre-row store, which can
+differ from the installation store after other strands have run. -/
+theorem entryControl {c : LinkedSites} (prepared : R.codeFor src env.inputs = some c)
+    (h : SuppliedRunsFor (R := R) src env start c (c.layout (R.layout src))
+      m₀ s₀ st₀ f₀ m s st f fn sig ty written)
+    {a b : Machine SourcePt} {fs : List (Frame SourcePt)}
+    (turn : RowTurn c env a b s₀ st₀ f₀ fs) :
+    ∃ out events ctl,
+      execRow st₀.reach (Code.rowAt c f₀.point f₀.act) a.store [] = .ok out events ctl ∧
+      ((∃ value, ctl = .ret [value]) ∨
+        (ownedByNoKind ctl ∧ ctl.memberEntries = [] ∧
+          ∃ i after, f₀.point = suppliedPt i ∧
+            suppliedRow? c.definitions (resumePt i) = some (fn, after) ∧
+            ∀ p ∈ ctl.continuations, p = resumePt i)) := by
+  obtain ⟨_, _, _, _, _, out, events, ctl, _, _, ran, _⟩ := turn
+  obtain ⟨_, found⟩ := LinkedSites.marked_iff.mp h.first
+  refine ⟨out, events, ctl, ran, ?_⟩
+  exact linkedRow_control (Reader.execution_parts prepared).1 found
+    (site := c.sites.rowAt) (a := f₀.act) ran
+
+#print axioms entryTurn
+#print axioms entryControl
 
 end Kernel.SuppliedRunsFor
