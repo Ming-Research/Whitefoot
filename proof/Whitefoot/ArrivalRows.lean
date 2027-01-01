@@ -279,6 +279,80 @@ theorem RowTurn.binding {c : C} {env : Env} {m u : Machine P} {a : ActId} {x : S
 
 #print axioms RowTurn.binding
 
+/-- Absolute start and length determine the endpoint readings for a
+fixed parent origin. Owned data and keyed selections give no reading. -/
+def rangeInfo (slot : Option Held) : Option (Nat × Nat) :=
+  slot.bind fun h => (h.base.bind RunBase.start).map fun start =>
+    (start, (h.targets.getD []).length)
+
+private theorem partInfo {s t : Store} {p : Place} {v : Option Held}
+    (put : s.put p v = some t) (part : p.path ≠ []) :
+    rangeInfo (t.root? p.root) = rangeInfo (s.root? p.root) := by
+  unfold Store.put at put
+  split at put
+  · contradiction
+  split at put
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp put
+    have old : ∃ o, s.root? p.root = some (.owned o) := ⟨_, by assumption⟩
+    obtain ⟨_, root⟩ := old
+    rw [Store.root?_setRoot_self, root]
+    rfl
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp put
+    have old : ∃ o, s.root? p.root = some (.owned o) := ⟨_, by assumption⟩
+    obtain ⟨_, root⟩ := old
+    rw [Store.root?_setRoot_self, root]
+    rfl
+  · cases put
+
+theorem rowInfo {r : StrandReach} {row : Row P} {s t : Store} {evs : List RowEvent}
+    {ctl : Control P} {root : Root} (ok : execRow r row s [] = .ok t evs ctl)
+    (whole : ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.place.root = root → a.place.path ≠ []) :
+    rangeInfo (t.root? root) = rangeInfo (s.root? root) := by
+  refine execRow_induction r row s t evs ctl ok
+    (fun u _ => rangeInfo (u.root? root) = rangeInfo (s.root? root)) rfl ?_
+  intro _ prior acc a added next u _ move run ih
+  obtain ⟨_, he⟩ := own_execRow_extends r next u (acc ++ added) t evs ctl run
+  have one : RowEvent.accesses added = [a] := move.one_access
+  have mem : a ∈ RowEvent.accesses evs := by
+    rw [he]
+    unfold RowEvent.accesses at one ⊢
+    rw [List.filterMap_append, List.filterMap_append, one]
+    simp
+  rcases move.storeEffect with ⟨rfl, _⟩ | ⟨_, put, nr, _⟩
+  · exact ih
+  by_cases same : a.place.root = root
+  · subst root
+    exact (partInfo put (whole a mem nr rfl)).trans ih
+  · exact (congrArg rangeInfo (put_same put same : u.root? root = prior.root? root)).trans ih
+
+/-- Edits through a caller's fields can change its owned value. Only
+whole-slot edits could install or erase a saved range there. -/
+def PartTurn (c : C) (env : Env) (m u : Machine P) (a : ActId) (x : String) : Prop :=
+  ∃ s st k fs store evs ctl, stepBy c env m s = some u ∧ m.strand? s = some st ∧
+    st.pending = [] ∧ st.mode = .run ∧ st.frames = k :: fs ∧
+    execRow st.reach (Code.rowAt c k.point k.act) m.store [] = .ok store evs ctl ∧
+    (∀ access ∈ RowEvent.accesses evs, access.kind ≠ .read →
+      access.place.root = .binding a x → access.place.path ≠ []) ∧
+    controlAway m st k a x ctl
+
+theorem PartTurn.info {c : C} {env : Env} {m u : Machine P} {a : ActId} {x : String}
+    (turn : PartTurn c env m u a x) :
+    rangeInfo (u.store.root? (.binding a x)) = rangeInfo (m.store.root? (.binding a x)) := by
+  obtain ⟨s, st, k, fs, store, evs, ctl, step, look, empty, mode, stack, row, whole, away⟩ := turn
+  obtain ⟨stamp, windows, w, e, taken, rfl⟩ :=
+    ReplaySteps.rowNextOfWith step look empty mode stack row
+  let next := { st with steps := st.steps + 1, windows }
+  have safe : controlAway m next k a x ctl := by
+    cases ctl with
+    | host _ _ waits => cases waits <;> exact away
+    | _ => exact away
+  have after := controlBinding (st := next) (stamp := stamp) (store := store) (evs := evs) safe taken
+  rw [ReplaySteps.stamped_store] at after
+  exact (congrArg rangeInfo (show w.store.root? (.binding a x) = store.root? (.binding a x) from after)).trans
+    (rowInfo row whole)
+
+#print axioms PartTurn.info
+
 /-- A waiting call writes the supplied prefix on production and the
 result on resumption. In both cases use the redirected addresses. -/
 def HostTurn (c : C) (env : Env) (m u : Machine P) (a : ActId) (x : String) : Prop :=

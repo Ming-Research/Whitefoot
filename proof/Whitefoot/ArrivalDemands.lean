@@ -381,23 +381,25 @@ def rangeDemand (tc : TypeCells T) (name : String) (n : Nat) (lo hi : Sym) : Dem
     locHolds tc v m.store f.readAct (.path (p.extend [.range t lo hi])) ts held.base = true ∧
     (i = lo ∨ i = hi) ∧ k = v i
 
-/-- A preserved binding gives a common reading through every forward
-and backward step. This includes two incoming edges with a shared end.
-The two symbols may coincide, in which case the range has length zero. -/
-theorem rangeCompatible {link : Links P} (tc : TypeCells T) (name : String) (n : Nat)
+/-- The numerical constraints use only the absolute start and length.
+Owned fields may differ on the two sides of a transport edge. -/
+theorem rangeInfoCompatible {link : Links P} (tc : TypeCells T) (name : String) (n : Nat)
     (lo hi : Sym) (kept : ∀ m f u g i, link m f u g i →
-      m.store.root? (.binding f.readAct name) = u.store.root? (.binding g.readAct name)) :
+      rangeInfo (m.store.root? (.binding f.readAct name)) =
+        rangeInfo (u.store.root? (.binding g.readAct name))) :
     Compatible link (rangeDemand tc name n lo hi) := by
   classical
-  let read (h : Held) (i : Sym) :=
-    let lower := (h.base.bind RunBase.start).getD 0 - n
-    if i = lo then lower else lower + (h.targets.getD []).length
+  let read (info : Nat × Nat) (i : Sym) :=
+    let lower := info.1 - n
+    if i = lo then lower else lower + info.2
   let val : Machine P → Frame P → Valuation := fun m f i =>
-    ((m.store.root? (.binding f.readAct name)).map (fun h => read h i)).getD 0
+    ((rangeInfo (m.store.root? (.binding f.readAct name))).map (fun h => read h i)).getD 0
   apply necessary val
   · rintro m f i k ⟨v, p, parent, t, held, ts, got, targets, before, start, holds, which, rfl⟩
     obtain ⟨pos, len⟩ := rangeInputs before start holds
-    simp only [val, got, Option.map_some, Option.getD_some, read, pos, targets]
+    have info : rangeInfo (m.store.root? (.binding f.readAct name)) = some (n + v lo, ts.length) := by
+      simp only [rangeInfo, got, Option.bind_some, pos, targets, Option.getD_some, Option.map_some]
+    simp only [val, info, Option.map_some, Option.getD_some, read]
     by_cases eq : i = lo
     · rw [ite_eq_left eq, eq]
       omega
@@ -405,6 +407,16 @@ theorem rangeCompatible {link : Links P} (tc : TypeCells T) (name : String) (n :
       omega
   · intro m f u g i edge
     simp only [val, kept m f u g i edge]
+
+/-- A preserved binding gives a common reading through every forward
+and backward step. This includes two incoming edges with a shared end.
+The two symbols may coincide, in which case the range has length zero. -/
+theorem rangeCompatible {link : Links P} (tc : TypeCells T) (name : String) (n : Nat)
+    (lo hi : Sym) (kept : ∀ m f u g i, link m f u g i →
+      m.store.root? (.binding f.readAct name) = u.store.root? (.binding g.readAct name)) :
+    Compatible link (rangeDemand tc name n lo hi) := by
+  exact rangeInfoCompatible tc name n lo hi fun m f u g i edge =>
+    congrArg rangeInfo (kept m f u g i edge)
 
 #print axioms rangeCompatible
 
@@ -597,14 +609,22 @@ theorem callerCleanupTurn {f owner k : Frame P} {rest : List (Frame P)}
 #print axioms cleanupTurn
 #print axioms callerCleanupTurn
 
+def RangeTurn (run : SeqRun C P T) (name : String) (m : Machine P) (f : Frame P) (u : Machine P) : Prop :=
+  BindingTurn run name m f u ∨ PartTurn run.code run.env m u f.readAct name
+
 def waitLinks (run : SeqRun C P T) (name : String) : Links P := fun m f u g i =>
-  links run.toRealized m f u g i ∧ BindingTurn run name m f u
+  links run.toRealized m f u g i ∧ RangeTurn run name m f u
 
 theorem waitRanges (run : SeqRun C P T) (name : String) (n : Nat) (lo hi : Sym) :
     Compatible (waitLinks run name) (rangeDemand run.tc name n lo hi) := by
-  apply rangeCompatible
+  apply rangeInfoCompatible
   intro m f u g i edge
   obtain ⟨link, turn⟩ := edge
+  rcases turn with turn | part
+  case inr =>
+    rw [links_activation link]
+    exact part.info.symm
+  apply congrArg rangeInfo
   rcases turn with row | host | turn
   · rw [links_activation link]
     exact row.binding.symm
@@ -666,7 +686,7 @@ def headerNeeds (run : SeqRun C P T) : Demand P := fun m f i n =>
 equalities remain in force and the assignment defaults them to zero. -/
 def headerEdges (run : SeqRun C P T) : Links P := fun m f u g i =>
   links run.toRealized m f u g i ∧
-    ∀ j name root e, i = .header j name root [.range] e → BindingTurn run name m f u
+    ∀ j name root e, i = .header j name root [.range] e → RangeTurn run name m f u
 
 theorem headerCompatible (run : SeqRun C P T) :
     Compatible (headerEdges run) (headerNeeds run) := by
@@ -799,18 +819,18 @@ theorem headerRenewals (run : SeqRun C P T) :
 frames. Only retained range identities need a wait turn at their own
 name. A caller below a join has a distinct activation, so its entire
 valuation is preserved without inspecting any of its declarations. -/
-theorem waitLandings (run : SeqRun C P T) :
+theorem rangeLandings (run : SeqRun C P T) :
     ∃ v : Machine P → Frame P → Valuation,
       (∀ m f u g next rb a, Landing run.toRealized m f u g next rb a →
         (∀ h ∈ a.holders, h.invalid = none → h.name ∈ rb → DirectTargets h) →
         (∀ j name root e, Retained rb a (.header j name root [.range] e) →
-          BindingTurn run name m f u) →
+          RangeTurn run name m f u) →
         CapturesCarried run.tc rb a (v m f) (v u g) u.store g.readAct ∧
           ∀ rt, HeaderLayouts run.tc rb a (v u g) u.store rt g.readAct) ∧
       (∀ m f u g st next, Edge run.toRealized m f u g st next →
         ∀ h rest k tail, speakers st.frames = h :: rest → f ∈ rest →
           speakers next.frames = k :: tail → g ∈ tail →
-          (∀ name, BindingTurn run name m f u) → v u g = v m f) := by
+          (∀ name, RangeTurn run name m f u) → v u g = v m f) := by
   obtain ⟨v, same, renew⟩ := headerRenewals run
   refine ⟨v, ?_, ?_⟩
   · intro m f u g next rb a land direct turns
@@ -830,6 +850,26 @@ theorem waitLandings (run : SeqRun C P T) :
   · intro m f u g st next edge h rest k tail top prior head below turn
     exact funext fun i => same m f u g i
       ⟨.inl ⟨st, next, edge, h, rest, k, tail, top, prior, head, below⟩, fun _ name _ _ _ => turn name⟩
+
+theorem waitLandings (run : SeqRun C P T) :
+    ∃ v : Machine P → Frame P → Valuation,
+      (∀ m f u g next rb a, Landing run.toRealized m f u g next rb a →
+        (∀ h ∈ a.holders, h.invalid = none → h.name ∈ rb → DirectTargets h) →
+        (∀ j name root e, Retained rb a (.header j name root [.range] e) →
+          BindingTurn run name m f u) →
+        CapturesCarried run.tc rb a (v m f) (v u g) u.store g.readAct ∧
+          ∀ rt, HeaderLayouts run.tc rb a (v u g) u.store rt g.readAct) ∧
+      (∀ m f u g st next, Edge run.toRealized m f u g st next →
+        ∀ h rest k tail, speakers st.frames = h :: rest → f ∈ rest →
+          speakers next.frames = k :: tail → g ∈ tail →
+          (∀ name, BindingTurn run name m f u) → v u g = v m f) := by
+  obtain ⟨v, land, wait⟩ := rangeLandings run
+  exact ⟨v, fun m f u g next rb a edge direct turns =>
+    land m f u g next rb a edge direct fun j name root e held => .inl (turns j name root e held),
+    fun m f u g st next edge h rest k tail top prior head below turn =>
+      wait m f u g st next edge h rest k tail top prior head below fun name => .inl (turn name)⟩
+
+#print axioms rangeLandings
 
 theorem callerJoinTurn {run : SeqRun C P T} {m u : Machine P} {f k owner : Frame P}
     {s : StrandId} {y : Strand P} {rest : List (Frame P)} {ids : List StrandId} {p : P}
