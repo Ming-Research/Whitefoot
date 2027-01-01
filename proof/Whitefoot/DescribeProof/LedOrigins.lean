@@ -39,7 +39,8 @@ theorem DirectSource.place (src : DirectSource f rd) {p : Tree} {name : String} 
       have no := src.names _ _ named y
       dsimp only at made
       split at made
-      · obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      · obtain ⟨⟨_, _⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
+        obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
         obtain ⟨⟨_, _⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
         obtain ⟨⟨_, _⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
         cases made

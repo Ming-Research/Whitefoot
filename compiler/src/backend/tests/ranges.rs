@@ -1388,6 +1388,114 @@ fn opaque_u64(value: u64) -> result: u64 pure {
 }
 "#;
 
+/// [REF-4, OP-4] A place that selects through a range step reads and writes the
+/// cell the base holds at the range's start plus the subscript, for a field
+/// below the element, a heap array, a constant and a run that moves with a loop.
+/// Exit 12 checks that both nonzero relative offsets use the starts captured
+/// at the borrow even after the endpoint variable is reassigned.
+#[test]
+fn direct_range_places_read_and_write_the_original_storage() {
+    let source = br#"struct Row {
+  cells: Array<u64, 3>;
+}
+
+struct WideRow {
+  cells: Array<u64, 4>;
+}
+
+const table: Array<u64, 4> =[31_u64, 37_u64, 41_u64, 43_u64];
+
+fn pick(rows: &Array<Row, 2>) -> result: u64 reads(rows) {
+  return rows^[1_u64..2_u64][0_u64].cells[1_u64..3_u64][0_u64];
+}
+
+fn put(rows: &Array<Row, 2>, value: u64) -> result: unit writes(rows) {
+  set rows^[1_u64..2_u64][0_u64].cells[1_u64..3_u64][0_u64] = value;
+  return unit;
+}
+
+fn from_table() -> result: u64 pure {
+  return table[1_u64..4_u64][2_u64];
+}
+
+fn weigh(values: &Array<u64>) -> result: u64 reads(values) {
+  let total = 0_u64;
+  let count = values^.len;
+  for (i in 0_u64..count) {
+    let rest = values^[i..count].len;
+    let head = values^[i..count][0_u64];
+    let part = head *wrap rest;
+    set total = total +wrap part;
+  }
+  return total;
+}
+
+fn read_through(cell: &u64) -> result: u64 reads(cell) {
+  return cell^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let cells = array_filled::<u64, 3>(value: 2_u64);
+  let row = Row(cells: cells);
+  let rows = array_filled::<Row, 2>(value: row);
+  set rows[1_u64].cells[1_u64] = 7_u64;
+  let seen = pick(rows: &rows);
+  if seen != 7_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  put(rows: &rows, value: 11_u64);
+  if rows[1_u64].cells[1_u64] != 11_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  if rows[1_u64].cells[2_u64] != 2_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  let heap = box_array_filled::<u64>(count: 4_u64, value: 5_u64);
+  let weight = weigh(values: &heap.inner);
+  if weight != 50_u64 {
+    return std::process::exit_status(code: 5_u8);
+  }
+  let last = from_table();
+  if last != 43_u64 {
+    return std::process::exit_status(code: 6_u8);
+  }
+  let first = &rows[1_u64..2_u64];
+  let second = &first^[0_u64].cells[1_u64..3_u64];
+  let named = read_through(cell: &second^[0_u64]);
+  if named != 11_u64 {
+    return std::process::exit_status(code: 7_u8);
+  }
+  set second^[0_u64] = 17_u64;
+  let again = pick(rows: &rows);
+  if again != 17_u64 {
+    return std::process::exit_status(code: 8_u8);
+  }
+  if rows[1_u64].cells[0_u64] != 2_u64 {
+    return std::process::exit_status(code: 9_u8);
+  }
+  if rows[1_u64].cells[2_u64] != 2_u64 {
+    return std::process::exit_status(code: 10_u8);
+  }
+  if rows[0_u64].cells[1_u64] != 2_u64 {
+    return std::process::exit_status(code: 11_u8);
+  }
+  let wide_cells = array_filled::<u64, 4>(value: 0_u64);
+  let wide_row = WideRow(cells: wide_cells);
+  let wide_rows = array_filled::<WideRow, 3>(value: wide_row);
+  let start = 1_u64;
+  let cell = &wide_rows[start..3_u64][1_u64].cells[start..4_u64][2_u64];
+  set start = 0_u64;
+  set cell^ = 9_u64;
+  if wide_rows[2_u64].cells[3_u64] != 9_u64 {
+    return std::process::exit_status(code: 12_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    let output = compile_and_run(&emit_with_overlap(source));
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
 /// A range-reference parameter carries the reference facts on the element
 /// pointer it crosses the call as (compiler/backend-facts). [EFF-5] rejects
 /// every call whose written range may overlap another argument's path, the

@@ -383,6 +383,7 @@ impl Over<'_> {
             }
             let point = state.end(self.sources[*arm]);
             let mut former = Former::new(state, point);
+            former.domain_state(point, &self.inputs.facts[*arm]);
             for fact in &self.inputs.facts[*arm] {
                 former.fact(fact)?;
             }

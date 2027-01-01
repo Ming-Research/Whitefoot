@@ -520,120 +520,167 @@ theorem RelKept.terms {bs : List Binder} : ∀ {r : Rel}, RelKept L r → ∀ u 
     (List.mem_append.1 hu).elim (TermKept.terms (t := t) (fun cs u hu => h cs u (List.mem_append_left _ hu)) u)
       (TermKept.terms (t := .entry t) (fun cs u hu => h cs u (List.mem_append_right _ hu)) u)
 
-/-! ### The measures kept terms read -/
+/-! ### The parts kept terms read -/
+
+/-- A read of a field, a payload, an element or a measure. -/
+def readsPart : Term → Bool
+  | .field .. | .payload .. | .index .. | .measure .. => true
+  | _ => false
 
 mutual
-theorem formed_measures : ∀ n : Term, EntryNormal n → Tame L n → ∀ (a : Term) (k : String),
-    Term.measure a k ∈ n.formedReads → Kept L (.measure a k)
-  | .lit .., _, _, a, k, h => by simp [Term.formedReads] at h
-  | .flt .., _, _, a, k, h => by simp [Term.formedReads] at h
-  | .name _, _, _, a, k, h => by simp [Term.formedReads] at h
-  | .entry _, _, _, a, k, h => by simp [Term.formedReads] at h
-  | .field t _, hn, ht, a, k, h => by
-    have h' : Term.measure a k ∈ t.formedReads := by simpa [Term.formedReads] using h
-    rcases ht with hd | hs
-    · simp [Term.directLength?] at hd
-    · exact formed_measures t hn (Or.inr (by simpa only [Solid] using hs)) a k h'
-  | .payload t _ _, hn, ht, a, k, h => by
-    have h' : Term.measure a k ∈ t.formedReads := by simpa [Term.formedReads] using h
-    rcases ht with hd | hs
-    · simp [Term.directLength?] at hd
-    · exact formed_measures t hn (Or.inr (by simpa only [Solid] using hs)) a k h'
-  | .measure t m, hn, ht, a, k, h => by
-    have h' : Term.measure a k ∈ t.formedReads ∨ Term.measure a k = .measure t m := by
+theorem formed_parts : ∀ n : Term, EntryNormal n → Tame L n → ∀ q ∈ n.formedReads, readsPart q = true → Kept L q
+  | .lit .., _, _, q, h, _ => by simp [Term.formedReads] at h
+  | .flt .., _, _, q, h, _ => by simp [Term.formedReads] at h
+  | .name x, _, _, q, h, p => by
+    have h' : q = .name x := by simpa only [Term.formedReads, List.mem_singleton] using h
+    rw [h'] at p
+    cases p
+  | .entry t, _, _, q, h, p => by
+    have h' : q = .entry t := by simpa only [Term.formedReads, List.mem_singleton] using h
+    rw [h'] at p
+    cases p
+  | .field t f, hn, ht, q, h, p => by
+    have h' : q ∈ t.formedReads ∨ q = .field t f := by
       simpa only [Term.formedReads, List.mem_append, List.mem_singleton] using h
-    rcases h' with h' | h'
+    rcases h' with h' | rfl
+    · rcases ht with hd | hs
+      · simp [Term.directLength?] at hd
+      · exact formed_parts t hn (Or.inr (by simpa only [Solid] using hs)) q h' p
+    · exact ⟨hn, ht⟩
+  | .payload t v f, hn, ht, q, h, p => by
+    have h' : q ∈ t.formedReads ∨ q = .payload t v f := by
+      simpa only [Term.formedReads, List.mem_append, List.mem_singleton] using h
+    rcases h' with h' | rfl
+    · rcases ht with hd | hs
+      · simp [Term.directLength?] at hd
+      · exact formed_parts t hn (Or.inr (by simpa only [Solid] using hs)) q h' p
+    · exact ⟨hn, ht⟩
+  | .measure t m, hn, ht, q, h, p => by
+    have h' : q ∈ t.formedReads ∨ q = .measure t m := by
+      simpa only [Term.formedReads, List.mem_append, List.mem_singleton] using h
+    rcases h' with h' | rfl
     · rcases ht with hd | hs
       · obtain ⟨⟨x, b⟩, hd⟩ := Option.isSome_iff_exists.1 hd
         have shape := direct_shape hd
         injection shape with e _
         rw [e] at h'
-        cases b <;> simp [Term.formedReads] at h'
-      · exact formed_measures t hn (Or.inr (by simpa only [Solid] using hs)) a k h'
-    · rw [h']
-      exact ⟨hn, ht⟩
-  | .deref t, hn, ht, a, k, h => by
-    have h' : Term.measure a k ∈ t.formedReads := by simpa [Term.formedReads] using h
-    by_cases hx : ∃ x, t = .name x
-    · obtain ⟨x, rfl⟩ := hx
-      simp [Term.formedReads] at h'
-    by_cases he : ∃ x, t = .entry (.name x)
-    · obtain ⟨x, rfl⟩ := he
-      simp [Term.formedReads] at h'
+        cases b <;> simp [Term.formedReads] at h' <;> rcases h' with rfl | rfl <;> cases p
+      · exact formed_parts t hn (Or.inr (by simpa only [Solid] using hs)) q h' p
+    · exact ⟨hn, ht⟩
+  | .deref t, hn, ht, q, h, p => by
+    have h' : q ∈ t.formedReads ∨ q = .deref t := by
+      simpa only [Term.formedReads, List.mem_append, List.mem_singleton] using h
+    rcases h' with h' | rfl
+    · by_cases hx : ∃ x, t = .name x
+      · obtain ⟨x, rfl⟩ := hx
+        exact formed_parts (.name x) hn (Or.inr (by simp only [Solid])) q h' p
+      by_cases he : ∃ x, t = .entry (.name x)
+      · obtain ⟨x, rfl⟩ := he
+        exact formed_parts (.entry (.name x)) hn (Or.inr (by simp only [Solid])) q h' p
+      rcases ht with hd | hs
+      · simp [Term.directLength?] at hd
+      · rw [solid_deref (fun x h => hx ⟨x, h⟩) (fun x h => he ⟨x, h⟩)] at hs
+        exact formed_parts t hn (Or.inr hs) q h' p
+    · cases p
+  | .index t i, hn, ht, q, h, p => by
+    have h' : (q ∈ t.formedReads ∨ q ∈ i.formedReads) ∨ q = .index t i := by
+      simpa only [Term.formedReads, List.mem_append, List.mem_singleton] using h
+    rcases h' with h' | rfl
+    · rcases ht with hd | hs
+      · simp [Term.directLength?] at hd
+      · have hs' : Solid L t ∧ (i.directLength?.isSome = true ∨ Solid L i) := by simpa only [Solid] using hs
+        exact h'.elim (fun h => formed_parts t hn.1 (Or.inr hs'.1) q h p) fun h => formed_parts i hn.2 hs'.2 q h p
+    · exact ⟨hn, ht⟩
+  | .row _ _ args, hn, ht, q, h, p => by
     rcases ht with hd | hs
     · simp [Term.directLength?] at hd
-    · rw [solid_deref (fun x h => hx ⟨x, h⟩) (fun x h => he ⟨x, h⟩)] at hs
-      exact formed_measures t hn (Or.inr hs) a k h'
-  | .index t i, hn, ht, a, k, h => by
-    have h' : Term.measure a k ∈ t.formedReads ∨ Term.measure a k ∈ i.formedReads := by
-      simpa [Term.formedReads] using h
-    rcases ht with hd | hs
-    · simp [Term.directLength?] at hd
-    · have hs' : Solid L t ∧ (i.directLength?.isSome = true ∨ Solid L i) := by simpa only [Solid] using hs
-      exact h'.elim (formed_measures t hn.1 (Or.inr hs'.1) a k) (formed_measures i hn.2 hs'.2 a k)
-  | .row _ _ args, hn, ht, a, k, h => by
-    rcases ht with hd | hs
-    · simp [Term.directLength?] at hd
-    · exact formed_measuresTs args hn (by simpa only [Solid] using hs) a k (by simpa only [Term.formedReads] using h)
-  | .add c d, hn, ht, a, k, h => by
-    have h' : Term.measure a k ∈ c.formedReads ∨ Term.measure a k ∈ d.formedReads := by
+    · exact formed_partsTs args hn (by simpa only [Solid] using hs) q (by simpa only [Term.formedReads] using h) p
+  | .add c d, hn, ht, q, h, p => by
+    have h' : q ∈ c.formedReads ∨ q ∈ d.formedReads := by
       simpa only [Term.formedReads, List.mem_append] using h
     rcases ht with hd | hs
     · simp [Term.directLength?] at hd
     · have hs' : (c.directLength?.isSome = true ∨ Solid L c) ∧ (d.directLength?.isSome = true ∨ Solid L d) := by
         simpa only [Solid] using hs
-      exact h'.elim (formed_measures c hn.1 hs'.1 a k) (formed_measures d hn.2 hs'.2 a k)
-  | .sub c d, hn, ht, a, k, h => by
-    have h' : Term.measure a k ∈ c.formedReads ∨ Term.measure a k ∈ d.formedReads := by
+      exact h'.elim (fun h => formed_parts c hn.1 hs'.1 q h p) fun h => formed_parts d hn.2 hs'.2 q h p
+  | .sub c d, hn, ht, q, h, p => by
+    have h' : q ∈ c.formedReads ∨ q ∈ d.formedReads := by
       simpa only [Term.formedReads, List.mem_append] using h
     rcases ht with hd | hs
     · simp [Term.directLength?] at hd
     · have hs' : (c.directLength?.isSome = true ∨ Solid L c) ∧ (d.directLength?.isSome = true ∨ Solid L d) := by
         simpa only [Solid] using hs
-      exact h'.elim (formed_measures c hn.1 hs'.1 a k) (formed_measures d hn.2 hs'.2 a k)
-  | .mul c d, hn, ht, a, k, h => by
-    have h' : Term.measure a k ∈ c.formedReads ∨ Term.measure a k ∈ d.formedReads := by
+      exact h'.elim (fun h => formed_parts c hn.1 hs'.1 q h p) fun h => formed_parts d hn.2 hs'.2 q h p
+  | .mul c d, hn, ht, q, h, p => by
+    have h' : q ∈ c.formedReads ∨ q ∈ d.formedReads := by
       simpa only [Term.formedReads, List.mem_append] using h
     rcases ht with hd | hs
     · simp [Term.directLength?] at hd
     · have hs' : (c.directLength?.isSome = true ∨ Solid L c) ∧ (d.directLength?.isSome = true ∨ Solid L d) := by
         simpa only [Solid] using hs
-      exact h'.elim (formed_measures c hn.1 hs'.1 a k) (formed_measures d hn.2 hs'.2 a k)
+      exact h'.elim (fun h => formed_parts c hn.1 hs'.1 q h p) fun h => formed_parts d hn.2 hs'.2 q h p
 
-theorem formed_measuresTs : ∀ ts : Terms, EntryNormalTs ts → SolidTs L ts → ∀ (a : Term) (k : String),
-    Term.measure a k ∈ Terms.formedReads ts → Kept L (.measure a k)
-  | .nil, _, _, a, k, h => by simp [Terms.formedReads] at h
-  | .cons t r, hn, hs, a, k, h => by
-    have h' : Term.measure a k ∈ t.formedReads ∨ Term.measure a k ∈ Terms.formedReads r := by
+theorem formed_partsTs : ∀ ts : Terms, EntryNormalTs ts → SolidTs L ts → ∀ q ∈ Terms.formedReads ts,
+    readsPart q = true → Kept L q
+  | .nil, _, _, q, h, _ => by simp [Terms.formedReads] at h
+  | .cons t r, hn, hs, q, h, p => by
+    have h' : q ∈ t.formedReads ∨ q ∈ Terms.formedReads r := by
       simpa only [Terms.formedReads, List.mem_append] using h
     have hs' : (t.directLength?.isSome = true ∨ Solid L t) ∧ SolidTs L r := by simpa only [SolidTs] using hs
-    exact h'.elim (formed_measures t hn.1 hs'.1 a k) (formed_measuresTs r hn.2 hs'.2 a k)
+    exact h'.elim (fun h => formed_parts t hn.1 hs'.1 q h p) fun h => formed_partsTs r hn.2 hs'.2 q h p
 end
 
-theorem TermKept.measures {t : Term} (h : TermKept L t) {a : Term} {k : String} (hm : Term.measure a k ∈ t.reads) :
-    Kept L (.measure a k) :=
-  formed_measures t.norm h.norm.1 h.norm.2 a k hm
+theorem TermKept.parts {t : Term} (h : TermKept L t) {q : Term} (hq : q ∈ t.reads) (p : readsPart q = true) :
+    Kept L q :=
+  formed_parts t.norm h.norm.1 h.norm.2 q hq p
 
-theorem RelKept.measures {a : Term} {k : String} : ∀ {r : Rel}, RelKept L r → Term.measure a k ∈ r.reads →
-    Kept L (.measure a k)
-  | .truth1 _ a, h, hm => RelKept.measures (r := a) h hm
+theorem RelKept.parts {q : Term} (p : readsPart q = true) : ∀ {r : Rel}, RelKept L r → q ∈ r.reads → Kept L q
+  | .truth1 _ a, h, hm => RelKept.parts p (r := a) h hm
   | .truth2 _ a b, h, hm =>
-    (List.mem_append.1 hm).elim (RelKept.measures (r := a) (fun cs u hu => h cs u (List.mem_append_left _ hu)))
-      (RelKept.measures (r := b) (fun cs u hu => h cs u (List.mem_append_right _ hu)))
+    (List.mem_append.1 hm).elim (RelKept.parts p (r := a) (fun cs u hu => h cs u (List.mem_append_left _ hu)))
+      (RelKept.parts p (r := b) (fun cs u hu => h cs u (List.mem_append_right _ hu)))
   | .cmp _ a b, h, hm =>
-    (List.mem_append.1 hm).elim (TermKept.measures (t := a) (fun cs u hu => h cs u (List.mem_append_left _ hu)))
-      (TermKept.measures (t := b) (fun cs u hu => h cs u (List.mem_append_right _ hu)))
+    (List.mem_append.1 hm).elim
+      (fun hm => TermKept.parts (t := a) (fun cs u hu => h cs u (List.mem_append_left _ hu)) hm p)
+      fun hm => TermKept.parts (t := b) (fun cs u hu => h cs u (List.mem_append_right _ hu)) hm p
   | .defined _ a b, h, hm =>
-    (List.mem_append.1 hm).elim (TermKept.measures (t := a) (fun cs u hu => h cs u (List.mem_append_left _ hu)))
-      (TermKept.measures (t := b) (fun cs u hu => h cs u (List.mem_append_right _ hu)))
+    (List.mem_append.1 hm).elim
+      (fun hm => TermKept.parts (t := a) (fun cs u hu => h cs u (List.mem_append_left _ hu)) hm p)
+      fun hm => TermKept.parts (t := b) (fun cs u hu => h cs u (List.mem_append_right _ hu)) hm p
   | .paired a b, h, hm =>
-    (List.mem_append.1 hm).elim (TermKept.measures (t := a) (fun cs u hu => h cs u (List.mem_append_left _ hu)))
-      (TermKept.measures (t := b) (fun cs u hu => h cs u (List.mem_append_right _ hu)))
-  | .isV t _ _, h, hm => TermKept.measures (t := t) (fun cs u hu => h cs u hu) hm
-  | .bare t, h, hm => TermKept.measures (t := t) (fun cs u hu => h cs u hu) hm
+    (List.mem_append.1 hm).elim
+      (fun hm => TermKept.parts (t := a) (fun cs u hu => h cs u (List.mem_append_left _ hu)) hm p)
+      fun hm => TermKept.parts (t := b) (fun cs u hu => h cs u (List.mem_append_right _ hu)) hm p
+  | .isV t _ _, h, hm => TermKept.parts (t := t) (fun cs u hu => h cs u hu) hm p
+  | .bare t, h, hm => TermKept.parts (t := t) (fun cs u hu => h cs u hu) hm p
   | .unchanged t, h, hm =>
-    (List.mem_append.1 hm).elim (TermKept.measures (t := t) (fun cs u hu => h cs u (List.mem_append_left _ hu)))
-      (TermKept.measures (t := .entry t) (fun cs u hu => h cs u (List.mem_append_right _ hu)))
+    (List.mem_append.1 hm).elim
+      (fun hm => TermKept.parts (t := t) (fun cs u hu => h cs u (List.mem_append_left _ hu)) hm p)
+      fun hm => TermKept.parts (t := .entry t) (fun cs u hu => h cs u (List.mem_append_right _ hu)) hm p
+
+theorem RelKept.measures {a : Term} {k : String} {r : Rel} (h : RelKept L r) (hm : Term.measure a k ∈ r.reads) :
+    Kept L (.measure a k) := h.parts rfl hm
+
+/-- What a defined read says of its last step has kept uses where the read has. -/
+theorem definedGuards_kept {t : Term} (h : Kept L t) : ∀ r ∈ definedGuards t, RelKept L r := by
+  intro r hr
+  have solid (no : t.directLength? = none) : Solid L t := h.2.resolve_left fun hd => by
+    rw [no] at hd
+    cases hd
+  have plain {u : Term} (normal : EntryNormal u) (tame : Tame L u) : TermKept L u := Kept.uses ⟨normal, tame⟩
+  cases t with
+  | index t i =>
+    have hs : Solid L t ∧ (i.directLength?.isSome = true ∨ Solid L i) := by simpa only [Solid] using solid rfl
+    have ki := plain h.1.2 hs.2
+    rcases List.mem_cons.1 hr with rfl | hr
+    · exact cmp_kept (lit_kept _ _ _) ki
+    · rw [List.mem_singleton.1 hr]
+      exact cmp_kept ki (plain (u := .measure t "len") h.1.1 (Or.inr (by simpa only [Solid] using hs.1)))
+  | payload t vn f =>
+    have hs : Solid L t := by simpa only [Solid] using solid rfl
+    rw [List.mem_singleton.1 hr]
+    exact plain h.1 (Or.inr hs)
+  | _ => cases hr
 
 /-! ### Clauses under binders -/
 
@@ -814,22 +861,21 @@ theorem variantValues_kept : ∀ t : Term, TermKept L t → ∀ v ∈ variantVal
   | .mul .., _, _, hv => by cases hv
 
 theorem distinctTerms_mem {t : Term} {ts : List Term} (h : t ∈ distinctTerms ts) : t ∈ ts := by
-  have fold : ∀ (ts acc : List Term),
-      t ∈ ts.foldl (fun ts t => if ts.any (·.beq t) then ts else ts ++ [t]) acc → t ∈ acc ∨ t ∈ ts := by
+  have all : ∀ (ts found : List Term), t ∈ distinctTerms ts found → t ∈ found ∨ t ∈ ts := by
     intro ts
     induction ts with
     | nil => exact fun _ h => Or.inl h
     | cons a ts ih =>
-      intro acc h
-      rcases ih _ h with h | h
-      · dsimp only at h
-        split at h
-        · exact Or.inl h
+      intro found h
+      unfold distinctTerms at h
+      split at h
+      · exact (ih _ h).imp_right (List.mem_cons_of_mem _)
+      · rcases ih _ h with h | h
         · rcases List.mem_append.1 h with h | h
           · exact Or.inl h
           · rw [List.mem_singleton.1 h]
             exact Or.inr List.mem_cons_self
-      · exact Or.inr (List.mem_cons_of_mem _ h)
-  exact (fold ts [] h).resolve_left (by simp)
+        · exact Or.inr (List.mem_cons_of_mem _ h)
+  exact (all ts [] h).resolve_left (by simp)
 
 end Kernel.ObligationProblem

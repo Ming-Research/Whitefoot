@@ -98,7 +98,7 @@ theorem Here.held_place_named (h : Here R src m prior s f strand fn s0 st0 input
     rw [ite_eq_left moved]
     exact typed
   obtain ⟨u, read, same⟩ := place_value laws gives whole wf formed rooted (o := some t) (by
-    refine ⟨fun x steps held path t' u' hk below start walk => ?_, fun x above s rest _ _ _ _ _ _ _ hk => ?_⟩
+    refine ⟨fun x steps held path t' u' hk below start walk => ?_, fun x above s rest _ _ _ _ _ hk => ?_⟩
     · have hk : [Tree.node "pbase" [.leaf y]] = .node "pbase" [.leaf x] :: steps := hk
       cases hk
       obtain ⟨off, as⟩ := below

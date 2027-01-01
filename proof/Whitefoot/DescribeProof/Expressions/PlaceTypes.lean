@@ -250,7 +250,7 @@ theorem reached_as {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel 
     cases gives
   | succ fuel =>
     obtain ⟨x, r, steps, kids, _, ⟨_, walk, _⟩ | ⟨t, s1, rest, as, rfl, word, walk, _⟩ |
-      ⟨above, s1, rest, run, as, made, bs, rfl, each, range, _, _, walk, _⟩⟩ := place_cases gives
+      ⟨above, s1, rest, run, as, made, bs, rfl, _, range, _, _, walk, _⟩⟩ := place_cases gives
     all_goals
       have as_ := steps_as _ _ _ _ _ walk
       rw [kids]
@@ -261,7 +261,7 @@ theorem reached_as {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel 
       rw [(reached_held word as_).2]
       exact as_
     · show StepsAs (reachedSteps (above ++ s1 :: rest)) _
-      rw [reached_ranged each range]
+      rw [reached_ranged range (steps_shapes walk)]
       exact as_
 
 /-- The steps of a place that the source writes nowhere select no part. -/
@@ -616,7 +616,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
       rw [← applyAll_append] at has
       have below : reachedSteps (p.kids.drop 1) = rest := by
         rw [kids]
-        exact reached_ranged each range
+        exact reached_ranged range (steps_shapes walk)
       have as_ := steps_as _ _ _ _ _ walk
       rw [below]
       -- A place a statement walks without the source typing it has no range step.
@@ -668,12 +668,9 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
         suffix s1 (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))
       have isRest : ∀ k ∈ rest, k.prod = "psuffix" := fun k mem =>
         suffix k (List.mem_append_left _ (List.mem_append_right _ (List.mem_cons_of_mem _ mem)))
-      rw [prod] at forms runs type
-      have base : run.base = .node "place" (.node "pbase" [.leaf x] :: above) := by
-        rw [run_base forms]
-        show Tree.node "place" ((Tree.node "pbase" [.leaf x] :: above) ++ [s1]).dropLast = _
-        rw [List.dropLast_concat]
-      obtain ⟨held', path', reach⟩ := run_below runs base each
+      have start := RunStart.of_place gives kids each
+      have priorSteps := run_path runs forms start range
+      rw [prod] at forms type
       obtain ⟨run', forms'⟩ := RootTypes.run_written (q' := "place") atoms isRun forms
       have made_ : mv.written (.node "place" (.node "pbase" [.leaf x] :: (above ++ [s1]))) =
           .node "place" (.node "pbase" [.leaf x] :: (above.map mv.written ++ [mv.written s1])) := by
@@ -691,24 +688,19 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
         intro i k rest' split_ step
         subst split_
         refine run_steps reads laws hf map typed (x := x) (above := above.map mv.written) (s := mv.written s1)
-          (next := mv.written k) (path := path') (run := run') (i := i) ?_ here ?_ ((range_written atoms isRun).trans range)
-          (reach.written atoms isAbove) (by rw [prod']; exact forms')
+          (next := mv.written k) (run := run') (i := i) ?_ here (priorSteps.written atoms isAbove)
+          ((range_written atoms isRun).trans range) (by rw [prod']; exact forms')
           (step.written atoms (isRest k List.mem_cons_self)) (by rw [prod']; exact type)
         · rw [shape]
           show Tree.node "pbase" [.leaf x] :: ((above ++ s1 :: k :: rest') ++ more).map mv.written = _
           simp only [List.map_append, List.map_cons, List.append_assoc, List.cons_append]
-        · intro k' mem
-          obtain ⟨k0, mem0, rfl⟩ := List.mem_map.1 mem
-          exact (range_written atoms (isAbove k0 mem0)).trans (each k0 mem0)
       refine ⟨ty, has.1, .inr ?_, .inr has, fun t el i tail refers element path => ?_⟩
       · refine run_refers reads hf typed (x := x) (above := above.map mv.written) (s := mv.written s1)
-          (rest := (rest ++ more).map mv.written) (run := run') ?_ (fun k' mem => ?_)
+          (rest := (rest ++ more).map mv.written) (run := run') ?_
           ((range_written atoms isRun).trans range) (by rw [prod']; exact forms') (by rw [prod']; exact type)
         · rw [shape]
           show Tree.node "pbase" [.leaf x] :: ((above ++ s1 :: rest) ++ more).map mv.written = _
           simp only [List.map_append, List.map_cons, List.append_assoc, List.cons_append]
-        · obtain ⟨k0, mem0, rfl⟩ := List.mem_map.1 mem
-          exact (range_written atoms (isAbove k0 mem0)).trans (each k0 mem0)
       · rw [path] at as_
         obtain ⟨k, rest', split_, step⟩ := steps_indexed as_
         obtain ⟨t', el', refers', element', _, selects⟩ := goes_on split_ step

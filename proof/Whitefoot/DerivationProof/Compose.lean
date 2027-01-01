@@ -5,6 +5,7 @@ public import Whitefoot.DerivationProof.FM
 public import Whitefoot.DerivationProof.Theory
 public import Whitefoot.DerivationProof.Elaborate
 public import Whitefoot.DerivationProof.Names
+public import Whitefoot.DerivationProof.DomainValues
 public import Whitefoot.DerivationProof.Decide
 public import Whitefoot.DerivationProof.Choice
 public import Whitefoot.DerivationProof.Setwise
@@ -81,10 +82,6 @@ end Kernel.Der.ComposeProof
 namespace Kernel
 
 open Der Der.ComposeProof
-
-/-- DER-1 step 3 is sound. -/
-theorem derTheorySound : DerTheorySound :=
-  derTheorySound_of derSolveExact derFMDecidesRational
 
 /-- No choice of DER-1 step 3 changes its verdict. -/
 theorem derTheoryChoiceFree : DerTheoryChoiceFree :=
