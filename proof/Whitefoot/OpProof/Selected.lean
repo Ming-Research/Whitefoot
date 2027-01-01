@@ -59,34 +59,23 @@ private theorem int_cast {inv : Inventory} {ctx : List Bound} {o : Op} {targs ty
     (h : rowReinterpretInt.admits inv ctx o targs tys = some rt) : ∃ s d, intPair? targs = some (s, d) := by
   cases pair : intPair? targs with
   | some p => exact ⟨p.1, p.2, rfl⟩
-  | none =>
-    have h : (match intPair? targs, tys with
-      | some (s, d), [t] => if reinterpretIntPair s d && t == s.ty then some d.ty else none
-      | _, _ => none) = some rt := h
-    rw [pair] at h
-    cases h
+  | none => simp [rowReinterpretInt, pair] at h
 
 private theorem float_cast {inv : Inventory} {ctx : List Bound} {o : Op} {targs tys : List Ty} {rt : Ty}
     (h : rowReinterpretFloat.admits inv ctx o targs tys = some rt) :
     ∃ s d, numPair? targs = some (s, d) ∧ reinterpretFloatPair s d = true := by
-  have h : (match numPair? targs, tys with
-    | some (s, d), [t] => if reinterpretFloatPair s d && t == s.ty then some d.ty else none
-    | _, _ => none) = some rt := h
   cases pair : numPair? targs with
-  | none =>
-    rw [pair] at h
-    cases h
+  | none => simp [rowReinterpretFloat, pair] at h
   | some p =>
     obtain ⟨s, d⟩ := p
     refine ⟨s, d, rfl, ?_⟩
-    rw [pair] at h
     rcases tys with _ | ⟨t, _ | ⟨_, _⟩⟩
-    · cases h
-    · dsimp only at h
+    · simp [rowReinterpretFloat, pair] at h
+    · simp only [rowReinterpretFloat, pair] at h
       split at h
       · next both => exact (Bool.and_eq_true_iff.mp both).1
       · cases h
-    · cases h
+    · simp [rowReinterpretFloat, pair] at h
 
 /-- **The row that gives a family's value is the one its types select.** -/
 theorem apply_selected {inv : Inventory} {ctx : List Bound} {o : Op} {targs tys : List Ty} {row : ScalarRow} {rt : Ty}
@@ -99,7 +88,8 @@ theorem apply_selected {inv : Inventory} {ctx : List Bound} {o : Op} {targs tys 
       rw [this]
       exact applied
     have there := List.mem_of_find?_eq_some found
-    have decoded : (other.decode o targs ws).isSome = true := List.find?_some found
+    have decoded : (other.decode o targs ws).isSome = true :=
+      List.find?_some (p := fun row => (row.decode o targs ws).isSome) found
     have here : row ∈ o.rows := by
       obtain ⟨inside, has, _⟩ := Op.select?_some selected
       exact List.mem_filter.mpr ⟨inside, has⟩

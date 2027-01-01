@@ -90,8 +90,9 @@ theorem RowsRan.append {xs ys : List (Act σ)} {w : SValuation} (first : RowsRan
       rw [← (List.cons.inj eq).1]
       exact first [] x xs rfl
     | cons p pre =>
-      obtain ⟨rfl, eq⟩ := List.cons.inj eq
-      exact ih first.tail second pre act post eq
+      obtain ⟨same, rest⟩ := List.cons.inj eq
+      subst same
+      exact ih first.tail second pre act post rest
 
 /-- What is known of the operations at the end of some acts is known where a valuation
 has the same contents there. -/

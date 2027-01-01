@@ -368,7 +368,7 @@ theorem row_ends {source : Source} {sp : SourceStateParams σ} {bound : List (St
           value v _ (holds v out).1 (holds v out).2 ?_⟩
       have formed' : st.actsFormed [.row name r xs ty] = true := by
         simp only [State.actsFormed, Bool.and_eq_true]
-        exact ⟨formed, rfl⟩
+        exact ⟨formed, trivial⟩
       obtain ⟨u, before, covered, keeps⟩ := acts_from laws taken wf formed' v out covers
       obtain ⟨len, values, _⟩ := (stands u before covered).owned owned
       intro pre act post eq

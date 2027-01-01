@@ -108,8 +108,10 @@ theorem expression_ran (given : EdgePremises W K fn rd q written)
   rcases expression_form is gives with
     ⟨ak, rfl⟩ | ⟨r, args, applied⟩ | ⟨ck, tag, fields, kids, target⟩ | ⟨ck, kids, target⟩
   · rw [exprActs_atom] at gives
-    have taken := (atom_evaluated atoms (a := .node "atom" ak) (fuel := fuel) (k := k) rfl typed
-      (origin.kid List.mem_cons_self) gives edge placed row present).taken
+    have taken : EndsTaken K (withExpr (R.params src) (R.source src) f.readAct rd.names fuel (atomExpr (.node "atom" ak))) acts
+        (fun st _ v h => StandsFor rd st (atomExpr (.node "atom" ak)) x v h) acc st b held :=
+      (atom_evaluated atoms (a := .node "atom" ak) (fuel := fuel) (k := k) rfl typed
+        (origin.kid List.mem_cons_self) gives edge placed row present).taken
     exact EndsTaken.adds taken fun _ _ _ v _ _ _ says =>
       ⟨says, (rowFree_argument ((Formed.argument_walks rd fuel').atom _ _ _ gives)).ran st v⟩
   · exact operation_ran given atoms applied typed origin gives edge placed row
