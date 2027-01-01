@@ -120,6 +120,30 @@ theorem argument_ref {st : State σ} {v : SValuation} (args : ReturnArgs σ st i
   rw [(Prod.mk.inj eq).2]
   exact refers
 
+/-- What a callee gives in the frame of its own exit holds in the caller's
+frame of the return, where the two frames hold the same arguments and agree on
+what each clause reads through them. -/
+theorem ends_moved {st : State σ} {v : SValuation} (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info)
+    (args : ReturnArgs σ st info v xs) (named : r.name = info.contract.result ∧ r.ty = info.resultTy)
+    (value : ∃ w, r.held = .owned w) (typed : typedHeld σ r.held r.ty = true)
+    (first : ConstantsKept σ.toRelSetting before start) (last : ConstantsKept σ.toRelSetting after finish)
+    (agree : ∀ e ∈ xs, (σ.referent e.ty).isSome = true → info.readsThrough e.name →
+      σ.refValid hist e.root = σ.refValid past e.root ∧ HeldAgree before start e.held ∧ HeldAgree after finish e.held)
+    (ends : PostconditionsAtReturn σ info (returnFrame σ xs r before after hist) ∧
+      InvariantsAtReturn σ info (returnFrame σ xs r before after hist)) :
+    ResultEntry σ info r ∧ PostconditionsAtReturn σ info (returnFrame σ xs r start finish past) ∧
+      InvariantsAtReturn σ info (returnFrame σ xs r start finish past) := by
+  have same : SameArguments info xs xs before after start finish hist past :=
+    ⟨args.2.1, args.2.1, rfl, fun e he => ⟨e, he, rfl, rfl, rfl, fun ref => agree e he (argument_ref args he ref)⟩⟩
+  have outside : info.contract.result ∉ info.ctx.params.map (·.1) := by
+    rw [← args.1, List.map_map]
+    exact (List.nodup_cons.1 args.2.1).1
+  have moved := transfer laws plain shape outside (same.like first last named.1 named.1 rfl rfl) ends.1 ends.2
+  obtain ⟨w, hw⟩ := value
+  rw [hw, named.2] at typed
+  exact ⟨⟨named.1, named.2, w, hw, typed_of_typedHeld typed⟩, moved.1, moved.2⟩
+
 theorem result_of_exit {R : Reader} {src : SourceProgram} {info : CallInfo (R.setting src)}
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
     {a a1 a2 : ArrivalAt (R.setting src)} {st : State (R.setting src)} {v : SValuation}
@@ -136,15 +160,8 @@ theorem result_of_exit {R : Reader} {src : SourceProgram} {info : CallInfo (R.se
         (returnFrame (R.setting src) params result a.entry a.store a.history) ∧
       InvariantsAtReturn (R.setting src) info (returnFrame (R.setting src) params result a.entry a.store a.history)) :
     ResultGiven R src info a1 a2 params result := by
-  have same : SameArguments info params params a.entry a.store a1.store a2.store a.history a2.history :=
-    ⟨args.2.1, args.2.1, rfl, fun e he => ⟨e, he, rfl, rfl, rfl, fun ref => agree e he (argument_ref args he ref)⟩⟩
-  have outside : info.contract.result ∉ info.ctx.params.map (·.1) := by
-    rw [← args.1, List.map_map]
-    exact (List.nodup_cons.1 args.2.1).1
-  have moved := transfer laws (fun x ty k h => (reads.constants x ty k h).1) shape outside
-    (same.like first last named.1 named.1 rfl rfl) ends.1 ends.2
-  obtain ⟨w, hw⟩ := value
-  rw [hw, named.2] at typed
-  exact ⟨⟨named.1, named.2, w, hw, typed_of_typedHeld typed⟩, moved.1, moved.2⟩
+  obtain ⟨entry, posts, invs⟩ := ends_moved laws (fun x ty k h => (reads.constants x ty k h).1) shape args named value
+    typed first last agree ends
+  exact ⟨entry, posts, invs⟩
 
 end Kernel.DescribeProof.CalleeEnds

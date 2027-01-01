@@ -74,6 +74,55 @@ theorem ancestors (edits : KeptOutside (fun _ => True) (Listed ws) a b)
     simp only [p] at was now
     simp [was, now, eq]
 
+open StateProof.CallWrites (mem_callPlaces chosenTargets)
+
+/-- What a call returned, from the places its row writes and the values its
+clauses read, under one valuation. The setting is any, so the code may be the
+whole function's or a member's. -/
+theorem assembled {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation} {a b : ArrivalAt σ}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} (same : a.sameBut b)
+    (compared : callCompared σ st info v a.store params = true)
+    (outside : ∀ p, (∀ w ∈ callPlaces σ st info v a.store, ¬ w.2.overlaps p) → b.store.get? p = a.store.get? p)
+    (one : ∀ w ∈ callWrites σ info st.canon, ∃ t qs, chosenTargets st v w = [t] ∧
+      rowPlaces σ st v a.store w.1 t w.2 = some qs)
+    (written : ∀ w ∈ callPlaces σ st info v a.store, attributedWrite st a w.1 w.2 = true ∧
+      PlaceApart st a w.1 w.2 (atCall := true) ∧ PlaceApart st b w.1 w.2 (atCall := true) ∧
+      ancestorsKept (callPlaces σ st info v a.store) a.store b.store w = true)
+    (shown : shownAlike σ st v a b (callPlaces σ st info v a.store) = true)
+    (lookups : lookupsKept st a b (callPlaces σ st info v a.store) = true)
+    (read : CallReadSources σ st info v (returnFrame σ params result a.store b.store b.history))
+    (typed : StoreTyped σ st b) (constants : ConstantsKept σ.toRelSetting a.entry a.store)
+    (table : ∀ op, σ.rowOp info.callee = some op →
+      rowExecuted σ info.callee params result a.store b.store = true ∧ rowAgrees σ st info v a b params = true) :
+    CallReturned σ st info v a b params result := by
+  have rows : rowExecuted σ info.callee params result a.store b.store = true ∧
+      rowAgrees σ st info v a b params = true := by
+    cases body : σ.rowOp info.callee with
+    | none => simp [rowExecuted, rowAgrees, body]
+    | some op => exact table op body
+  refine ⟨same, compared, ?_, ?_, shown, lookups, read, typed, constants, rows⟩
+  · intro p free
+    apply outside
+    rintro ⟨r, q⟩ hq
+    obtain ⟨w, hw, t, ht, _, hq⟩ := mem_callPlaces.mp hq
+    obtain ⟨listed, yes⟩ := List.mem_filter.mp ht
+    obtain ⟨t', qs, unique, resolved⟩ := one w hw
+    rw [unique] at ht
+    have eq := List.mem_singleton.mp ht
+    subst t'
+    rw [resolved] at hq
+    exact free w hw t listed yes qs resolved q hq
+  · intro w hw
+    obtain ⟨t, qs, unique, resolved⟩ := one w hw
+    refine ⟨t, qs, unique, resolved, fun q hq => ?_⟩
+    have mem : (t.root, q) ∈ callPlaces σ st info v a.store := by
+      refine mem_callPlaces.mpr ⟨w, hw, t, ?_, rfl, ?_⟩
+      · rw [unique]
+        exact List.mem_singleton_self _
+      · rw [resolved]
+        exact hq
+    exact written _ mem
+
 variable {R : Reader} {src : SourceProgram} {prior earlier : List (Machine SourcePt)} {s : StrandId}
   {made atEnd : Machine SourcePt} {g : Frame SourcePt} {store : Store} {events : List RowEvent}
   {c : Control SourcePt} {st : State (R.setting src)} {info : CallInfo (R.setting src)}
@@ -99,8 +148,6 @@ theorem takenAfter (same : a1.sameBut a2)
     exact Bool.eq_false_iff.mpr (free (x, q) listed)
   around := ancestors edits separate shapes
   taken := fun w hw => place_of_emptied kept (targets w hw).1 (targets w hw).2
-
-open StateProof.CallWrites (mem_callPlaces chosenTargets)
 
 /-- Apply the call comparison at this very return. The second half of
 `CallWriteApart` takes the store constructed above, so the lookup result
@@ -135,33 +182,8 @@ theorem returned {env : Env} {start : EntryStart} {m : Machine SourcePt} {f : Fr
   obtain ⟨first, later⟩ := apart s f ready arrived made earlier g strand store events c row k before info after st
     inputs a1 args at_ v value covers
   obtain ⟨last, lookups, _⟩ := later a2 params atEnd taken
-  have rows : rowExecuted (R.setting src) info.callee params result a1.store a2.store = true ∧
-      rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 params = true := by
-    cases body : (R.setting src).rowOp info.callee with
-    | none => simp [rowExecuted, rowAgrees, body]
-    | some op => exact table op body
-  refine ⟨taken.same, compared, ?_, ?_, shown, lookups,
-    fun cl tag hc u hu => ⟨available cl tag hc u hu, source cl tag hc u hu⟩, typed, constants, rows⟩
-  · intro p free
-    apply taken.outside
-    rintro ⟨r, q⟩ hq
-    obtain ⟨w, hw, t, ht, _, hq⟩ := mem_callPlaces.mp hq
-    obtain ⟨listed, yes⟩ := List.mem_filter.mp ht
-    obtain ⟨t', qs, unique, resolved⟩ := one w hw
-    rw [unique] at ht
-    have eq := List.mem_singleton.mp ht
-    subst t'
-    rw [resolved] at hq
-    exact free w hw t listed yes qs resolved q hq
-  · intro w hw
-    obtain ⟨t, qs, unique, resolved⟩ := one w hw
-    refine ⟨t, qs, unique, resolved, fun q hq => ?_⟩
-    have mem : (t.root, q) ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store := by
-      refine mem_callPlaces.mpr ⟨w, hw, t, ?_, rfl, ?_⟩
-      · rw [unique]
-        exact List.mem_singleton_self _
-      · rw [resolved]
-        exact hq
-    exact ⟨(first _ mem).1, (first _ mem).2, last _ mem, taken.around _ mem⟩
+  exact assembled taken.same compared taken.outside one
+    (fun w hw => ⟨(first w hw).1, (first w hw).2, last w hw, taken.around w hw⟩) shown lookups
+    (fun cl tag hc u hu => ⟨available cl tag hc u hu, source cl tag hc u hu⟩) typed constants table
 
 end Kernel.DescribeProof.Returns
