@@ -474,10 +474,10 @@ theorem starterKeeps
     have rows := (given.facts.obligations y k start birth proved a pre).2.1
     exact ih (snoc pre here move) (keepsStep kept rows move)
 
-theorem keepsAt
+theorem memberKeepsAt
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {inside : Machine P → Prop} {w : Machine P}
-    (path : StepsAlone c env.solo b.starter.id inside q w) : Keeps b.starter.id current w := by
+    (path : StepsAlone c env.solo b.starter.id inside q w) : MemberKeeps b.starter.id current w := by
   have earlier := given.input.earlier
   have running := given.input.running.1
   rw [given.paused.id] at earlier running path ⊢
@@ -489,8 +489,13 @@ theorem keepsAt
   obtain ⟨s, hs, _, _, _, marked⟩ := starterKeeps given pre given.paused.alone initial
   have flag : current.member = true := (Option.some.inj (hs.symm.trans running)) ▸ marked
   have atQ : MemberKeeps y current q := ⟨current, running, given.input.running.2.1, rfl, rfl, flag⟩
-  obtain ⟨d, hd, run, hold, ro, _⟩ :=
-    starterKeeps given (weaken path) (given.paused.alone.trans pre) atQ
+  exact starterKeeps given (weaken path) (given.paused.alone.trans pre) atQ
+
+theorem keepsAt
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    {inside : Machine P → Prop} {w : Machine P}
+    (path : StepsAlone c env.solo b.starter.id inside q w) : Keeps b.starter.id current w := by
+  obtain ⟨d, hd, run, hold, ro, _⟩ := memberKeepsAt given path
   exact ⟨d, hd, run, hold, ro⟩
 
 /-- The child's record at its launch. -/

@@ -525,7 +525,9 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
       | (cases ok; exact (h.lastReturn _).set _)
       | (cases ok; exact h.set _)
       | (rename_i hw; cases ok; exact (((h.emit _).drop _).writes hw).set _)
-      | (rename_i hw; exact Before.resumed ok (((h.emit _).drop _).writes hw) attempt holds)
+      | (rename_i hw
+         have resumed := Before.resumed (x := x) (a := a) ok
+         exact resumed (((h.emit _).drop _).writes hw) attempt holds)
   case tail =>
     repeat' split at ok
     all_goals first

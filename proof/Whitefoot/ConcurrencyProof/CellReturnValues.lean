@@ -66,7 +66,7 @@ theorem returnPuts (step : stepBy c env m y = some n) (look : m.strand? y = some
   obtain ⟨stamp, windows, next, effects, act, rfl⟩ := rowNextOfWith step look idle mode frames row
   have apart : ∀ name, q.root ≠ .binding f.act name := by
     intro name eq
-    exact ((ReplayEffects.ret_cons act rfl).2.2.2 f.act |>.mp (live _ _ eq)).2 rfl
+    exact ((ReplayEffects.ret_acts act rfl) f.act |>.mp (live _ _ eq)).2 rfl
   let base := m.afterStampedRow st.id store events stamp
   have drop : Edits (Returned st f results) q.root store
       ((base.emit st.id (activationEnd base f.act)).dropActivation f.act).store := by

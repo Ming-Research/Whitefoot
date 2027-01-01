@@ -490,9 +490,9 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
   obtain ⟨s₀, lookS₀, hs₀, holdS₀, roS₀, windows, queue₀⟩ := run₁.stack
   have sameS : s₀ = s₁ := Option.some.inj (lookS₀.symm.trans look₁)
   rw [sameS] at hs₀ holdS₀ roS₀ windows queue₀
-  obtain ⟨s₂, lookS₂, modeS, holdC, roC⟩ := ReplayControl.keepsAt given pathQ₁
+  obtain ⟨s₂, lookS₂, modeS, holdC, roC, marked⟩ := ReplayControl.memberKeepsAt given pathQ₁
   have sameS₂ : s₂ = s₁ := Option.some.inj (lookS₂.symm.trans look₁)
-  rw [sameS₂] at modeS holdC roC
+  rw [sameS₂] at modeS holdC roC marked
   have modeT : t.mode = .run := by
     have h := congrArg Strand.mode hs₀
     exact h.symm.trans modeS
@@ -544,9 +544,9 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
     cases fs with
     | cons g gs =>
       -- A return within the child.
-      obtain ⟨childless, strandsU, countsU, actsU⟩ := ReplayEffects.ret_cons ctlStep rfl
+      obtain ⟨childless, strandsU, countsU, actsU⟩ := ReplayEffects.ret_cons ctlStep rfl crec.member
       obtain ⟨_, strandsW, countsW, actsW⟩ :=
-        ReplayEffects.ret_cons (g := g) (gs := gs ++ rest) ctlStepS rfl
+        ReplayEffects.ret_cons (g := g) (gs := gs ++ rest) ctlStepS rfl marked
       simp only [ReplaySteps.stamped_strands] at strandsU strandsW
       simp only [ReplaySteps.stamped_store, (PlaceFrame.rowFrame row).1] at actsU
       simp only [ReplaySteps.stamped_store, (PlaceFrame.rowFrame row').1] at actsW
@@ -614,7 +614,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
         rfl
       rw [unchanged] at ctlStepS
       obtain ⟨childless, strandsW, countsW, actsW⟩ :=
-        ReplayEffects.ret_cons (g := g) (gs := gs) ctlStepS ((List.nil_append rest).trans hrest)
+        ReplayEffects.ret_cons (g := g) (gs := gs) ctlStepS ((List.nil_append rest).trans hrest) marked
       simp only [ReplaySteps.stamped_strands] at strandsU strandsW
       simp only [ReplaySteps.stamped_store, (PlaceFrame.rowFrame row).1] at actsU
       simp only [ReplaySteps.stamped_store, (PlaceFrame.rowFrame row').1] at actsW

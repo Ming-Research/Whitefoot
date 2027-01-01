@@ -540,11 +540,47 @@ theorem released_admitted {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f :
        simp at hx)
     | cases shape
 
-/-- A return to a caller frame: the returning activation ends, the caller
+/-- Settling a guard can rewind counts but cannot bring back the callee. -/
+theorem resume_acts {order : List StrandId} {eff e : List Kernel.Effect}
+    {m n : Machine P} {st : Strand P} {ds : List Place}
+    (ok : resumeCaller order eff m st ds = .next n e) : n.store.acts = m.store.acts := by
+  unfold resumeCaller at ok
+  split at ok
+  · split at ok
+    · split at ok
+      · unfold finishGuard at ok
+        split at ok
+        · cases ok
+        · simp only [settleGuard] at ok
+          split at ok
+          · cases ok
+            rw [ReplaySteps.setStrandActs, Machine.emit_store, Machine.emit_store]
+            exact FrameStep.setRoot_acts _ _ _
+          · split at ok
+            · cases ok
+              simp only [ReplaySteps.setStrandActs, GuardAttempt.retire, Machine.setCounts,
+                Machine.emit_store, FrameStep.setRoot_acts]
+            · cases ok
+      · cases ok
+    · cases ok; rfl
+  · cases ok; rfl
+
+theorem ret_acts {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f g : Frame P}
+    {callers gs : List (Frame P)} {r : List Owned} {accs : List Access} {eff e : List Kernel.Effect}
+    (h : applyControl env m1 st f callers (.ret r) accs eff = .next m₂ e) (hc : callers = g :: gs) :
+    ∀ a, a ∈ m₂.store.acts ↔ a ∈ m1.store.acts ∧ a ≠ f.act := by
+  subst hc
+  obtain ⟨_, hw, resumed, _⟩ := applyControl_ret_cons h
+  intro a
+  rw [resume_acts resumed, (writePairs_moves hw).1, ReplaySteps.dropActs, Machine.emit_store,
+    ReplaySteps.memDrop]
+
+/-- A member return to a caller frame: the returning activation ends, the caller
 runs, and no count changes. -/
 theorem ret_cons {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f g : Frame P}
     {callers gs : List (Frame P)} {r : List Owned} {accs : List Access} {eff e : List Kernel.Effect}
-    (h : applyControl env m1 st f callers (.ret r) accs eff = .next m₂ e) (hc : callers = g :: gs) :
+    (h : applyControl env m1 st f callers (.ret r) accs eff = .next m₂ e) (hc : callers = g :: gs)
+    (member : st.member = true) :
     f.children = [] ∧ m₂.strands = setL m1.strands { st with frames := callers } ∧
       (∀ o, m₂.counts o = m1.counts o) ∧ (∀ a, a ∈ m₂.store.acts ↔ a ∈ m1.store.acts ∧ a ≠ f.act) := by
   subst hc
@@ -559,22 +595,18 @@ theorem ret_cons {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f g : Frame 
         rw [hch] at full
         exact absurd rfl full
   refine ⟨childless, ?_⟩
-  simp only [applyControl, childless, List.isEmpty_nil, List.isEmpty_cons, Bool.not_true,
-    Bool.and_false, Bool.false_eq_true, ↓reduceIte] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h
-       have hw := ‹writePairs _ _ _ _ = .ok _›
-       refine ⟨?_, ?_, ?_⟩
-       · simp only [Strands.setStrand_strands, writePairs_strands hw, Machine.dropActivation,
-           Machine.dropActivations, Machine.emit_strands]
-       · intro o
-         exact ((writePairs_moves hw).2 o).trans
-           ((ReplaySteps.dropCounts _ _ o).trans (StepWalk.counts_emit _ _ _ o))
-       · intro a
-         rw [ReplaySteps.setStrandActs, (writePairs_moves hw).1, ReplaySteps.dropActs, Machine.emit_store,
-           ReplaySteps.memDrop])
+  obtain ⟨v, hw, resumed, _⟩ := applyControl_ret_cons h
+  have eq : m₂ = v.setStrand { st with frames := g :: gs } := by
+    simp only [resumeCaller, member, Bool.not_true, Bool.false_and, Bool.false_eq_true,
+      ↓reduceIte] at resumed ⊢
+    split at resumed <;> cases resumed <;> rfl
+  refine ⟨?_, ?_, ret_acts h rfl⟩
+  · rw [eq, Strands.setStrand_strands, writePairs_strands hw, Machine.dropActivation_strands,
+      Machine.emit_strands]
+  · intro o
+    rw [eq]
+    exact ((writePairs_moves hw).2 o).trans
+      ((ReplaySteps.dropCounts _ _ o).trans (StepWalk.counts_emit _ _ _ o))
 
 /-- A last return keeps every count. -/
 theorem lastReturn_counts (m : Machine P) (s : StrandId) (act : ActId) (o : StrandId) :

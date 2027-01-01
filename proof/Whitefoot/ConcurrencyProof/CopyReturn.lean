@@ -50,7 +50,7 @@ theorem returnEdits (inv : Inv m) (step : stepBy c env m y = some n)
     intro name eq
     have mem := live f.act name eq
     rw [done] at mem
-    exact ((ReplayEffects.ret_cons raw rfl).2.2.2 f.act |>.mp mem).2 rfl
+    exact ((ReplayEffects.ret_acts raw rfl) f.act |>.mp mem).2 rfl
   have start := CopyChanges.quietRow (y := st.id) (stamp := stamp) inv row quiet
   have base := (start.emit st.id (activationEnd (m.afterStampedRow st.id store evs stamp) f.act)).drop f.act apart
   simp only [applyControl, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at raw

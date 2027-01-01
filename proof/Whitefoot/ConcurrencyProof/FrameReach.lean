@@ -1814,7 +1814,7 @@ theorem atomic_steps (inv : FrameStep.Inv m) (mem : x ∈ m.strands) (hend : m.e
                 receiver := f.act, name, origin := f.origin, base := m.counts f.origin } }
             have fields := goto_fields running next
             exact Steps.keep inv mem live (X := running.goto next)
-              (by (simp only [Strands.setStrand_strands, hp, live]) <;> rfl)
+              (by simp only [Strands.setStrand_strands, running, hp, live])
               (StepWalk.goto_id _ _) fields.1 (fields.2.1.trans live) fields.2.2.1
               (keys_goto _ _) (by rw [StepWalk.goto_pending])
               (by rw [fields.2.2.2, hm]; exact fun _ => rfl) (fun org => org_goto next org)

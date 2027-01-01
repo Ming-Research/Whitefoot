@@ -226,7 +226,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
         rintro ⟨x, used⟩ eq
         refine ReplayCleanup.keepsFirst given (ReplayControl.snoc pos.begun trivial step) remaining'
           (fun mem => ?_) x used
-        exact (((ReplayEffects.ret_cons ctlT rfl).2.2.2 (z, 0)).mp mem).2 eq.symm
+        exact (((ReplayEffects.ret_acts ctlT rfl) (z, 0)).mp mem).2 eq.symm
       exact returned (t := child) (s := starter) (f := f)
         (g := g) (gs := gs) (g₂ := g) (gs₂ := gs ++ rest) S₂ V' relU.now.record copiesKept
         entry targets sub

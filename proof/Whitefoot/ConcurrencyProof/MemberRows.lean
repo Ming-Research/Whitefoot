@@ -184,8 +184,8 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
   · obtain ⟨r, rfl⟩ := isRet
     cases fs with
     | cons g gs =>
-      obtain ⟨_, strandsS, countsS, _⟩ := ReplayEffects.ret_cons ctlS rfl
-      obtain ⟨_, strandsT, countsT, _⟩ := ReplayEffects.ret_cons ctlT rfl
+      obtain ⟨_, strandsS, countsS, _⟩ := ReplayEffects.ret_cons ctlS rfl both.control.2.2.2.2.2.2.2.2.1
+      obtain ⟨_, strandsT, countsT, _⟩ := ReplayEffects.ret_cons ctlT rfl both.control.2.2.2.2.2.2.2.2.2.1
       rw [ReplaySteps.stamped_strands] at strandsS strandsT
       have lookS := ReplayAdvance.foundAt e strandsS both.lookS rfl
       have lookT := ReplayAdvance.foundAt e₂ strandsT both.lookT rfl
