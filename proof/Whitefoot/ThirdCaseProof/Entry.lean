@@ -1,5 +1,7 @@
 module
 
+meta import Lean
+import all Init.Util
 import all Init.Data.String.Search
 import all Init.Data.Int.Repr
 import all Init.ShareCommon
@@ -21,6 +23,29 @@ set_option maxHeartbeats 4000000
 
 def entry : EntryDecl := { name := "main", path := ⟨.pkg, ["main"]⟩, site := default }
 def entryWalk := walkEntry moduleParams 64 instances typedProgram entry
+
+private def probeValue := entryWalk.functions
+
+open Lean in
+run_meta do
+  let env ← getEnv
+  let mut e := mkConst ``probeValue
+  let mut heads : Array Name := #[]
+  for _ in [:250] do
+    let .ok w := Lean.Kernel.whnf env {} e | throwError "kernel whnf failed"
+    match w.getAppFn with
+    | .proj _ _ v => e := v
+    | .const n _ =>
+      if n == ``WellFounded.apply then
+        let args := w.getAppArgs
+        logWarning m!"Recursion type {args[0]!}, input head {args[3]!.getAppFn}"
+      heads := heads.push n
+      let some (.recInfo r) := env.find? n | break
+      let some arg := w.getAppArgs[r.getMajorIdx]? | break
+      e := arg
+    | _ => break
+  unless heads.back? == some ``List.cons || heads.back? == some ``Option.none do
+    logWarning m!"Reduction heads {heads.toList.reverse.take 12}"
 
 /-- Operations are checked at their sites. The closure visits only the
 entry, the helper and the supplied process declaration. -/
