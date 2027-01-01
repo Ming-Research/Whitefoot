@@ -108,7 +108,8 @@ private theorem askedRows {σ : StateSetting} {s t : State σ} {act : Act σ}
   cases ask with
   | row _ _ args _ => exact operandRows s args
   | index _ len => exact (RowsFrom.lengthAt len).trans (RowsFrom.bindOperand _ _ _ _)
-  | @ends _ lo hi _ _ => exact (RowsFrom.bindOperand s "the lower endpoint" "the lower endpoint's version" lo).trans
+  | @ends _ lo hi _ _ =>
+    exact (RowsFrom.bindOperand s "the lower endpoint" "the lower endpoint's version" lo).trans
       (RowsFrom.bindOperand _ "the upper endpoint" "the upper endpoint's version" hi)
   | upper _ len => exact (RowsFrom.lengthAt len).trans (RowsFrom.bindOperand _ _ _ _)
   | page read => exact (RowsFrom.bindMeasured read).trans (RowsFrom.bindOperand _ _ _ _)
