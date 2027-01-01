@@ -6,6 +6,7 @@ public import Whitefoot.DescribeProof.MemberSavedPrefix
 public import Whitefoot.OwnProofs.NamedModes
 public import Whitefoot.SafetyProof.MemberControls
 public import Whitefoot.SafetyProof.NamedStacks
+public import Whitefoot.SafetyProof.WaitingPoints
 
 /-!
 # A statement's turn in the source's names
@@ -127,45 +128,111 @@ theorem along_points {f : Root → Root} {G : SourcePt → Prop} {d d' : Control
 
 /-! ## The machine before the turn -/
 
-/-- The machine before turn `i`, which strand `s` takes, is the projected one `n`
-in the names of the members running. -/
-structure Before (b : Started SiteCode) (env env' : Env) (ms : Nat → Machine SourcePt) (i : Nat)
+/-- The tests are those the waiting atomic statements have in the source. -/
+def Tested (m : Machine SourcePt) (tests : StrandId → List Held → Test) : Prop :=
+  ∀ x ∈ m.strands, ∀ o h seen next, x.mode = .atomic o h seen next → tests x.id = h.test
+
+/-- The machine before turn `i` is the projected one `n` in the names of the
+members running. -/
+structure Stood (b : Started SiteCode) (env env' : Env) (ms : Nat → Machine SourcePt) (i : Nat)
     (nodes : NodeMap SourcePt Ty) (tests : StrandId → List Held → Test) (steps : StrandId → Nat → Nat)
-    (n : Machine (InOrder.Point SourcePt)) (s : StrandId) : Prop where
+    (n : Machine (InOrder.Point SourcePt)) : Prop where
   run : RunTo b env ms i
   none_ : NoneTaken (ms i)
-  stay : RowsStayLocalIn b env (ms (i + 1))
-  taken : stepBy b env (ms i) s = some (ms (i + 1))
   same : env'.inputs = env.inputs
   read : Reading (viewNames (ms i).running) (readStrand nodes (viewNames (ms i).running) tests steps) (ms i) n
   zero : ∀ s, steps s 0 = 0
   ready : n.exhausted env' = false
   bare : n.memberWindows = []
+  tested : Tested (ms i) tests
 
-/-- The projected run takes the turn, and is read so after it. -/
+/-- The same before a turn that strand `s` takes. -/
+structure Before (b : Started SiteCode) (env env' : Env) (ms : Nat → Machine SourcePt) (i : Nat)
+    (nodes : NodeMap SourcePt Ty) (tests : StrandId → List Held → Test) (steps : StrandId → Nat → Nat)
+    (n : Machine (InOrder.Point SourcePt)) (s : StrandId) : Prop
+    extends Stood b env env' ms i nodes tests steps n where
+  stay : RowsStayLocalIn b env (ms (i + 1))
+  taken : stepBy b env (ms i) s = some (ms (i + 1))
+
+/-- The projected run takes the turn, and is read so after it, with the test of
+each waiting atomic statement. -/
 def Turned (b : Started SiteCode) (env' : Env) (ms : Nat → Machine SourcePt) (i : Nat)
     (nodes : NodeMap SourcePt Ty) (steps : StrandId → Nat → Nat) (n : Machine (InOrder.Point SourcePt))
     (s : StrandId) (st : Strand SourcePt) : Prop :=
   ∃ n' tests', stepBy (InOrder.Program.mk b) env' n s = some n' ∧
     Reading (viewNames (ms i).running)
-      (readStrand nodes (viewNames (ms i).running) tests' (NamedSteps.tick steps s st.steps)) (ms (i + 1)) n'
+      (readStrand nodes (viewNames (ms i).running) tests' (NamedSteps.tick steps s st.steps)) (ms (i + 1)) n' ∧
+    Tested (ms (i + 1)) tests'
+
+section Tests
+
+variable {b : Started SiteCode} {env : Env} {m m' : Machine SourcePt} {s : StrandId} {st : Strand SourcePt}
+
+/-- A turn that runs no row begins no atomic statement. -/
+theorem Tested.kept (old : Tested m tests) (reach : Reaches b env (Machine.start b) m)
+    (step : stepBy b env m s = some m') (found : m.strand? s = some st)
+    (idle : ¬ (st.pending = [] ∧ st.mode = .run)) : Tested m' tests := by
+  intro x mem o h seen next mode
+  have look := strand?_of_nodup (strandIds_nodup (reach.tail (s := .strand s) step)) mem
+  by_cases own : x.id = s
+  · rw [own] at look
+    have id_ : st.id = s := StepWalk.found_id found
+    rcases (StepHistory.modeAfter step found look mode).2.2 with ⟨_, _, _, _, _, _, ran⟩ | ⟨seen', was, _⟩
+    · exact absurd ⟨ran.owes, ran.mode⟩ idle
+    · rw [own.trans id_.symm]
+      exact old st (List.mem_of_find?_eq_some found) o h seen' next was
+  · have was := StepHistory.modeOther (src := .strand s) reach step own look mode
+    exact old x (List.mem_of_find?_eq_some was) o h seen next mode
+
+/-- After a turn that runs a row, the test of the strand that took it is the
+one the row's control gives, where it begins an atomic statement. -/
+theorem Tested.row (old : Tested m tests) (reach : Reaches b env (Machine.start b) m)
+    (step : stepBy b env m s = some m') (found : m.strand? s = some st) (runs : st.mode = .run)
+    {a : Frame SourcePt} {as : List (Frame SourcePt)} (frames : st.frames = a :: as) {t : Store}
+    {evs : List RowEvent} {ctl : Control SourcePt}
+    (row : execRow st.reach (Code.rowAt b a.point a.act) m.store [] = .ok t evs ctl) {test : List Held → Test}
+    (begins : ∀ o h q, ctl = .atomicBegin o h q → test = h.test) : Tested m' (retest tests s test) := by
+  intro x mem o h seen next mode
+  have look := strand?_of_nodup (strandIds_nodup (reach.tail (s := .strand s) step)) mem
+  unfold retest
+  by_cases own : x.id = s
+  · rw [own] at look
+    rw [ite_eq_left own]
+    rcases (StepHistory.modeAfter step found look mode).2.2 with ⟨_, _, _, _, _, _, ran⟩ | ⟨_, was, _⟩
+    · obtain ⟨rfl, _⟩ := List.cons.inj (ran.frames.symm.trans frames)
+      cases ran.row.symm.trans row
+      exact begins o h next rfl
+    · rw [runs] at was
+      cases was
+  · rw [ite_eq_right own]
+    have was := StepHistory.modeOther (src := .strand s) reach step own look mode
+    exact old x (List.mem_of_find?_eq_some was) o h seen next mode
+
+end Tests
+
+namespace Stood
+
+variable {b : Started SiteCode} {ty : SourceTyping} {env env' : Env} {ms : Nat → Machine SourcePt} {i : Nat}
+  {n : Machine (InOrder.Point SourcePt)}
+
+theorem orders (B : Stood b env env' ms i nodes tests steps n) : SameOrders env env' :=
+  ⟨congrArg (·.sharedOrder) B.same, congrArg (·.hostOrder) B.same, congrArg (·.handleEndOrder) B.same,
+    congrArg (·.firstEnd) B.same, congrArg (·.termination) B.same⟩
+
+theorem reach (B : Stood b env env' ms i nodes tests steps n) : Reaches b env (Machine.start b) (ms i) :=
+  B.run.started (Nat.le_refl i)
+
+theorem placed (B : Stood b env env' ms i nodes tests steps n) (I : CalleeRows.Inputs b ty) :
+    Located b.code (ms i) :=
+  located I.accepts I.formed I.texts I.once B.reach B.none_
+
+end Stood
 
 namespace Before
 
 variable {b : Started SiteCode} {ty : SourceTyping} {env env' : Env} {ms : Nat → Machine SourcePt} {i : Nat}
   {n : Machine (InOrder.Point SourcePt)} {s : StrandId} {st : Strand SourcePt} {a : Frame SourcePt}
   {as : List (Frame SourcePt)}
-
-theorem orders (B : Before b env env' ms i nodes tests steps n s) : SameOrders env env' :=
-  ⟨congrArg (·.sharedOrder) B.same, congrArg (·.hostOrder) B.same, congrArg (·.handleEndOrder) B.same,
-    congrArg (·.firstEnd) B.same, congrArg (·.termination) B.same⟩
-
-theorem reach (B : Before b env env' ms i nodes tests steps n s) : Reaches b env (Machine.start b) (ms i) :=
-  B.run.started (Nat.le_refl i)
-
-theorem placed (B : Before b env env' ms i nodes tests steps n s) (I : CalleeRows.Inputs b ty) :
-    Located b.code (ms i) :=
-  located I.accepts I.formed I.texts I.once B.reach B.none_
 
 /-- No member's names move an activation that has not begun. -/
 theorem fixed_next {c : SiteCode} {m : Machine SourcePt} (here : Located c m) (o : StrandId) :
@@ -209,7 +276,8 @@ theorem turns (B : Before b env env' ms i nodes tests steps n s) (here : Located
       (namedStack nodes (viewNames (ms i).running)) (ms i).counts a as y ys)
     (alone : staysInside ctl' = false → Alone (viewNames (ms i).running) L E
       (namedStack nodes (viewNames (ms i).running)) (ms i).counts a as y ys)
-    (enters : ∀ e ∈ ctl'.entries, E e) : Turned b env' ms i nodes steps n s st := by
+    (enters : ∀ e ∈ ctl'.entries, E e)
+    (begins : ∀ o h q, ctl = .atomicBegin o h q → beginTest (tests s) ctl' = h.test) : Turned b env' ms i nodes steps n s st := by
   have mem := List.mem_of_find?_eq_some found
   have straight : st.redirect = [] := by
     have flat := here.straight st mem
@@ -237,7 +305,7 @@ theorem turns (B : Before b env env' ms i nodes tests steps n s) (here : Located
     B.zero readStrand_origin B.orders here.inv.nd B.taken B.ready found owes runs straight frames stack origin
     row row' (.inr ⟨windows, own, appliesNoWindow_free _ _ _⟩) (.inr ⟨B.bare, own, appliesNoWindow_free _ _ _⟩)
     (by rw [test]; exact on)
-  exact ⟨n', _, step, next⟩
+  exact ⟨n', _, step, next, B.tested.row B.reach B.taken found runs frames row begins⟩
 
 /-! ## A function's own statement -/
 
@@ -278,16 +346,30 @@ theorem ownTurn (B : Before b env env' ms i nodes tests steps n s) (I : CalleeRo
       (sourceRowOf b.code.base.params b.code.base.source posInfo a.point a.act) :=
     OwedRows.sourceRow_onward I.accepts I.texts (good_steady (B.good I found frames) caller)
   obtain ⟨goes, enters⟩ := along_points follows (own_execRow_finishes st.reach onward ran).2
+  have begins : ∀ o h q, ctl = .atomicBegin o h q → beginTest (tests s) ctl' = h.test := by
+    rintro o h q rfl
+    cases follows with
+    | atomicBegin _ _ _ =>
+      have given := own_execRow_finishes st.reach (b.code.givesHeaders a.point a.act) row
+      have given' := own_execRow_finishes st.reach (b.code.givesHeaders a.point a.act) (s := n.store) (by
+        show execRow st.reach (b.code.rowAt a.point a.act) n.store [] = _
+        rw [is]
+        exact ran')
+      have here := congrArg Atomic.test given
+      have there := congrArg Atomic.test given'
+      exact there.trans here.symm
   refine B.turns here found owes runs frames (namedStack_plain caller as) rfl row (pt := a.point) (ctl' := ctl')
     ?_ (beside_plain follows fun q at_ => ⟨rfl, (goes q at_).1⟩) plainStacks (fun _ => plainAlone caller fixed)
-    fun e at_ => (enters e at_).1
+    (fun e at_ => (enters e at_).1) begins
   show execRow st.reach (InOrder.row (InOrder.control a.point none) (b.code.rowAt a.point a.act)) n.store [] = _
   rw [is]
   exact ran'
 
 /-! ## A member's statement -/
 
-private theorem member_row {c : SiteCode} {pt : SourcePt} {w : MemberAt} {own : ActId} (site : c.siteAt pt = none)
+/-- The row of a member's ordinary statement is the source's row under the names
+the member gives its places. -/
+theorem member_row {c : SiteCode} {pt : SourcePt} {w : MemberAt} {own : ActId} (site : c.siteAt pt = none)
     (caller : pt.caller = some (.member w)) (has : c.hasMember w = true) (phase : pt.phase ≠ memberReturnPhase)
     (ord : MemberSelections.Ordinary c.marking { pt with caller := none }) :
     c.rowAt pt own =
@@ -391,7 +473,7 @@ theorem memberTurn (B : Before b env env' ms i nodes tests steps n s) (I : Calle
     (pt := a.point.atSite (viewNames (ms i).running)) (ctl' := w.atSite.control w.base d') ?_
     (beside_member w a.act reads map to follows stays next fun ends rel q eq e at_ x name root _ _ =>
       mine ends rel q eq e at_ x name root)
-    (memberStacks apart dests children below base) ?_ ?_
+    (memberStacks apart dests children below base) ?_ ?_ ?_
   · show execRow st.reach (InOrder.row (InOrder.control (a.point.atSite (viewNames (ms i).running)) none)
       (b.code.rowAt (a.point.atSite (viewNames (ms i).running)) w.base)) n.store [] = _
     have there : b.code.rowAt (a.point.atSite (viewNames (ms i).running)) w.base =
@@ -410,6 +492,12 @@ theorem memberTurn (B : Before b env env' ms i nodes tests steps n s) (I : Calle
     have same : (w.atSite.control w.base d').entries = d'.entries := by cases d' <;> rfl
     rw [same] at at_
     exact (enters e at_).1
+  · intro o h q is
+    have role : a.point.caller ≠ none := by
+      rw [caller]
+      exact Option.some_ne_none _
+    exact absurd ⟨o, h, q, is⟩
+      (own_execRow_finishes st.reach (WaitingOutside.quiet I.formed (B.good I found frames) role a.act) row)
 
 end Before
 

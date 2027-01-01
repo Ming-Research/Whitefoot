@@ -52,7 +52,10 @@ theorem owedTurn (B : Before b env env' ms i nodes tests steps n s) (I : CalleeR
     ⟨viewNames_rootMap _, viewNames_injective _⟩ (namedStack_empty nodes _) readStrand_origin B.orders here.inv.nd
     B.taken B.ready found owed fun act is =>
       fixed_owed here (List.mem_of_find?_eq_some found) (by rw [owed, is]; exact List.mem_cons_self)
-  exact ⟨n', tests, step, next⟩
+  refine ⟨n', tests, step, next, B.tested.kept B.reach B.taken found ?_⟩
+  rintro ⟨none_, _⟩
+  rw [owed] at none_
+  cases none_
 
 /-- A turn at which the strand takes the host's answer to its call and goes on.
 The stack is read as it is for the frame's own rows. -/
@@ -78,7 +81,10 @@ theorem resumeTurn (B : Before b env env' ms i nodes tests steps n s) (I : Calle
   obtain ⟨n', step, more⟩ := B.read.stepResume (d := InOrder.Program.mk b)
     ⟨viewNames_rootMap _, viewNames_injective _⟩ (namedStack_empty nodes _) readStrand_origin B.orders here.inv.nd
     B.taken B.ready found owes straight mode frames stack goes
-  exact ⟨n', tests, step, more⟩
+  refine ⟨n', tests, step, more, B.tested.kept B.reach B.taken found ?_⟩
+  rintro ⟨_, runs⟩
+  rw [mode] at runs
+  cases runs
 
 end Before
 

@@ -210,7 +210,8 @@ structure Near (p n : SourcePt) : Prop where
   inner : ∀ w, p.caller = some (.member w) → n.caller = some (.member w)
   within : ∀ w, n.caller = some (.member w) → ∃ x : SourcePt, x.caller = none ∧ n = w.next x
 
-private theorem next_caller (w : MemberAt) {q : SourcePt} (plain : q.caller = none) :
+/-- A member's statement goes on in the member. -/
+theorem next_caller (w : MemberAt) {q : SourcePt} (plain : q.caller = none) :
     (w.next q).caller = some (.member w) := by
   unfold MemberAt.next
   rw [plain]
