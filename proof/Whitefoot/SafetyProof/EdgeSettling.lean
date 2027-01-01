@@ -281,9 +281,9 @@ theorem MemberReturns.of_selected {env : Env} {start : EntryStart} {received : s
     MemberReturns R src (ms limit) (prior ms limit) s f := by
   letI := R.bodyTypes src
   intro A Q checks constants rows edges tails
-  apply MemberReturns.of_earlier (env := env) (received := received)
+  refine MemberReturns.of_earlier (env := env) (received := received)
     (ms := ms) (ss := ss) (limit := limit) wit
-  intro u n later sub same under k rs atEnd ret
+    (fun u n later sub same under k rs atEnd ret => ?_)
   obtain ⟨j, lt, rfl, eq⟩ := SelectedPrefix.strictSuffix sub
   cases j with
   | zero => simp [prior] at eq
