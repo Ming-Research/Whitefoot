@@ -110,7 +110,7 @@ theorem asked_iff {x : (List String × List (String × String) × List String) �
     rintro ⟨middle, p, after, eq, _⟩
     cases middle <;> cases eq
   | a :: xs, before => by
-    have rest := asked_iff xs (before ++ [a]) (x := x) (d := d)
+    have rest : x ∈ (productWalk d (before ++ [a] ++ xs)).2.2 ↔ _ := asked_iff xs (before ++ [a])
     rw [show before ++ [a] ++ xs = before ++ a :: xs by simp, productWalk_snoc, productStep_asked,
       List.mem_append] at rest
     rw [rest]
@@ -240,7 +240,8 @@ theorem products_agree (stable : underived src fn m c final = final) (mine : ∀
       exact List.mem_singleton.mpr rfl
     generalize productsInto src (productWalk (c.without final) before).1 (productWalk (c.without final) before).2.1
       (.invariant q acts inv site) = made at own ⊢
-    have listed := List.mem_filter.mpr ⟨own, beq_self_eq_true (productHistory (siteActs st acts))⟩
+    have listed := List.mem_filter (p := fun x => x.1 == productHistory (siteActs st acts)).mpr
+      ⟨own, beq_self_eq_true (productHistory (siteActs st acts))⟩
     have same : ∀ x ∈ (productWalk (c.without final) (c.without final).order).2.2.filter
         (fun x => x.1 == productHistory (siteActs st acts)), x.2 = made := by
       intro x mem
