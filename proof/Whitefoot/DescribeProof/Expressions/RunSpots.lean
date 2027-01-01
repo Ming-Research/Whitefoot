@@ -143,7 +143,7 @@ theorem RunActsOf.of_spot (given : OperandPremises env start received m prior s 
   have ordinary : at1.path = [] → ∀ tr, st.rootTyOf r = some tr →
       (R.setting src).referent tr ≠ some ((R.setting src).int 64 false) := by
     intro empty tr root refers
-    have same := (typeAt root refers (by simp only [empty, pathTy])).1
+    have same := (typeAt root refers ((congrArg (pathTy (R.setting src) _) empty).trans rfl)).1
     rw [same, prem.laws.int_no_range tc 64 false cells] at kind
     cases kind
   have found := fun u (hu : out0 u) (cu : CoversUnder (R.setting src) (st.applyAll bs) c0 u) =>
