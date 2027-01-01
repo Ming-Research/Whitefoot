@@ -123,7 +123,8 @@ theorem rowFollows (settle : RowsSettle b b.code.Good) (ok : Loop.PlainRows b.co
   | none =>
     obtain ⟨ty, accepts, texts, once⟩ := ok
     have settled := (settle.rows f.point f.act good).exec row
-    have leads := nonSiteRoles accepts texts once good site row settled
+    have leads := nonSiteContinuations accepts texts once good site row settled
+      (fun p => p.memberOf = f.point.memberOf) fun _ same _ => same
     cases ctl
     case call | start => exact leads.2
     case atomicBegin => exact leads.2
