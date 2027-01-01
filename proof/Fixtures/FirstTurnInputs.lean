@@ -275,4 +275,34 @@ example {source : Source} {prm : RowParams} {fn : SourceFn} {members : List Solo
       occ.op.isChecked = true → ty = MT.owned rt) : ResultsTyped st acts :=
   SiteEdges.ResultsTyped.ofTaken laws edge initial taken ran typed checked
 
+example {σ : StateSetting} {st : State σ} {acts xs ys : List (Act σ)}
+    {first last : ArrivalAt σ} {prior out : SValuation → Prop} {u : SValuation}
+    {name r : String} {args : List String} {ty : σ.Ty}
+    (laws : StateLaws σ) (well : st.WellFormed = true) (formed : st.actsFormed acts = true)
+    (taken : ActsTaken σ st acts first last prior out) (held : out u)
+    (eq : acts = xs ++ .row name r args ty :: ys)
+    (old : ∀ n ∈ (st.applyAll xs).nodes, ∀ zs, n.kind = .val (.row r zs) → n.ty = ty →
+      ∀ h, contentIn (evalAll σ u (st.applyAll xs)) n.name = some h → typedHeld σ h n.ty = true) :
+    ValueTyped ((st.applyAll xs).perform (.row name r args ty)) u name :=
+  rowValueAt laws well formed taken held eq old
+
+example {source : Source} {prm : RowParams} {fn : SourceFn} {members : List SoloMember} {pt : SPt}
+    {st : SiteState source} {acts rest : List (Act (siteStateSetting source))}
+    {first last : ArrivalAt (siteStateSetting source)} {out : SValuation → Prop}
+    (laws : StateLaws (siteStateSetting source))
+    (edge : SiteEdges.SiteEdge prm source fn members D pt st (acts ++ rest))
+    (initial : Measured st first prior v)
+    (taken : ActsTaken _ st acts first last prior out)
+    (ran : ∀ u, out u → CoversUnder _ (st.applyAll acts) last u → RowsRan st acts u)
+    (typed : ∀ u, out u → CoversUnder _ (st.applyAll acts) last u →
+      ∀ xs name r args ty ys, acts = xs ++ .row name r args ty :: ys →
+      ∀ n ∈ (st.applyAll xs).nodes, ∀ zs, n.kind = .val (.row r zs) → n.ty = ty →
+      ∀ h, contentIn (evalAll (siteStateSetting source) u (st.applyAll xs)) n.name = some h → typedHeld (siteStateSetting source) h n.ty = true)
+    (checked : ∀ xs name r args ty ys occ selected rt,
+      acts = xs ++ .row name r args ty :: ys →
+      readOccurrence (σ := siteStateSetting source) MT.ownedTy? (st.applyAll xs) r args = some occ →
+      occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (selected, rt) →
+      occ.op.isChecked = true → ty = MT.owned rt) : ResultsTyped st acts :=
+  SiteEdges.ResultsTyped.ofReused laws edge initial taken ran typed checked
+
 end Kernel.MemberEntry
