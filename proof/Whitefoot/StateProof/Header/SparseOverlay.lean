@@ -16,7 +16,7 @@ directly and need not have this property.
 
 namespace Kernel.Sparse
 
-private def gather (d : EntryDefault) (read : Nat → Option Owned) : List Nat → Option Sparse
+def gather (d : EntryDefault) (read : Nat → Option Owned) : List Nat → Option Sparse
   | [] => some (.nil d)
   | i :: rest => (pack d i (read i)).bind fun ps =>
       (gather d read rest).map fun tail => tail.put i ps
