@@ -497,7 +497,7 @@ variable {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness
 
 /-- The body of a function has its signature's reference parameters, and its row
 writes through each that the setting's row writes through. -/
-theorem body_signature (h : DescribePremises w permits src env start received) {g : SourceFn}
+theorem body_signature (h : SitePremises w permits src env start received) {g : SourceFn}
     (hg : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)} (entry : (R.stateParams src).entry g = some sig)
     {k n : Nat} {b : Body R.BodyTy} {node : Node R.BodyTy} (body : (R.bodies src)[k]? = some b)
     (atNode : b.nodes[n]? = some node) (named : w.views.name k = g.name) :
@@ -566,13 +566,14 @@ theorem body_signature (h : DescribePremises w permits src env start received) {
 /-! ## What the row passed -/
 
 /-- A frame that executes a row next stands at a node of a body. -/
-theorem ready_body (h : DescribePremises w permits src env start received)
+theorem ready_body (h : SitePremises w permits src env start received)
+    (quiet : LaunchesNone (R.started src start received) env)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
     ∃ k n b node, w.nodeOf.node f.point = some (k, n) ∧ (R.bodies src)[k]? = some b ∧ b.nodes[n]? = some node := by
   obtain ⟨live, st, found, _, owes, mode, callers, frames⟩ := ready
-  obtain ⟨k, n, point, real⟩ := realizes_at (h.runsAt free reach).source.1
+  obtain ⟨k, n, point, real⟩ := realizes_at (h.reachedAt quiet free m reach).1.1
     (Realized.run_running.mpr <| show RunningFrame (R.started src start received) env m s st f from
       ⟨reach, live, found, owes, mode, callers, frames⟩)
   unfold stepRealizes at real
@@ -588,7 +589,8 @@ theorem ready_body (h : DescribePremises w permits src env start received)
     exact ⟨k, n, b, node, point, body, atNode⟩
 
 /-- The entry's caller has no root that an activation which is not its own has. -/
-theorem caller_none (h : DescribePremises w permits src env start received)
+theorem caller_none (h : SitePremises w permits src env start received)
+    (quiet : LaunchesNone (R.started src start received) env)
     (free : RaceFreeRuns (R.started src start received) env) {act : ActId}
     (other : ¬ FrameReach.Lends (R.started src start received) act) (x : String) :
     w.nodeOf.callerTy (.binding act x) = none := by
@@ -598,7 +600,7 @@ theorem caller_none (h : DescribePremises w permits src env start received)
     cases typed : w.nodeOf.caller x with
     | none => rfl
     | some t =>
-      obtain ⟨v, mem⟩ := (h.ownership.realizes free h.unlaunched).2.2.2.1.typed x t typed
+      obtain ⟨v, mem⟩ := (h.ownership.realizes free quiet).2.2.2.1.typed x t typed
       exact absurd ⟨root, List.ne_nil_of_mem mem⟩ other
   · rfl
 
@@ -648,7 +650,8 @@ theorem call_history (h : SitePremises w permits src env start received)
 /-- A first arrival reads the store that another store became when the arguments were
 bound. In that one chapter 7 types what each reference parameter was given, from the
 roots of the caller's strand. -/
-theorem row_gave (h : DescribePremises w permits src env start received)
+theorem row_gave (h : SitePremises w permits src env start received)
+    (quiet : LaunchesNone (R.started src start received) env)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
     (noTail : EntryRecords.NoTransfer R src start received prior) {s : StrandId} {f : Frame SourcePt}
@@ -668,12 +671,12 @@ theorem row_gave (h : DescribePremises w permits src env start received)
     have none_ : frames.find? (·.act == act) = none :=
       List.find?_eq_none.2 fun g hg => by simpa using apart g hg
     simp only [stackRootTy, none_]
-    exact caller_none h free other x
+    exact caller_none h quiet free other x
   cases prior with
   | nil =>
     obtain ⟨machine, -, frame⟩ := first_start ex ready
     subst machine frame
-    have rest := h.ownership.realizes free h.unlaunched
+    have rest := h.ownership.realizes free quiet
     have entry : w.nodeOf.node (Code.entry (R.code src)) = some (0, 0) := rest.2.2.1.1
     have zero : k = 0 := by
       have same := point.symm.trans entry
@@ -695,8 +698,8 @@ theorem row_gave (h : DescribePremises w permits src env start received)
     have ex0 := (execution_tail ex).2
     have reach0 := newest_reached ex0
     have bounds := (PlaceFrame.reached reach0).2.2
-    have owned := (h.runsAt free reach0).owned
-    have begun := first_began (h.lands free ex) ex ready noTail first
+    have owned := h.reachedAt quiet free made reach0
+    have begun := first_began_of_unlaunched h quiet ex ready noTail first
     have away : ∀ {store : Store} {act : ActId} {args : List (String × Held)}, m.store = bindArgs store act args →
         ∀ q : Place, (∀ x, q.root ≠ .binding act x) → m.store.get? q = store.get? q := by
       intro store act args stored q out
@@ -707,7 +710,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
       have new : (g.origin, (made.counts g.origin).acts) ∉ made.store.acts :=
         fun mem => Nat.lt_irrefl _ (bounds.number _ mem)
       obtain ⟨H, _, distinct, refs⟩ :=
-        call_history h.toSitePremises h.unlaunched free reach0 row point body
+        call_history h quiet free reach0 row point body
       refine ⟨store, st.frames, untyped (fun lent => new (FrameReach.lends_reaches reach0 lent).2.1) (fun f hf eq => ?_),
         away stored, fun x t held param there => ?_⟩
       · have live := frameActivationsExist (Started SiteCode) SourcePt (R.started src start received) env made s st
@@ -739,7 +742,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
           .ok store events (.start entry args dest next walk) := row.ran
       obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of_outside owned.1 (Realized.run_running.mpr run) res
       obtain ⟨fa, cb, given⟩ := RowControl.start_args
-        (SharesKept.contextOf owned.1 owned.2 (Realized.run_running.mpr run) row.frames res at') rfl
+        (SharesKept.contextOf owned.1 owned.2.2.1 (Realized.run_running.mpr run) row.frames res at') rfl
       have enter : w.nodeOf.node entry = some (fa, 0) := given.point
       have callee : (R.bodies src)[fa]? = some cb := given.body
       have point : w.nodeOf.node entry = some (k, n) := point
@@ -770,14 +773,14 @@ theorem enters_located (h : DescribePremises w permits src env start received)
   have reach := newest_reached ex'
   obtain ⟨g, hg, named, entry⟩ := entry_function h.reads into
   have fn : f.point.fn = g.name := (way_function h.reads way).trans named
-  obtain ⟨k, n, b, node, point, body, atNode⟩ := ready_body h free reach ready
+  obtain ⟨k, n, b, node, point, body, atNode⟩ := ready_body h.toSitePremises h.unlaunched free reach ready
   obtain ⟨placeTy, types⟩ := h.places
-  obtain ⟨listed, spared⟩ := body_signature h hg entry body atNode ((h.callees.functions _ _ _ point).source g hg fn).symm
+  obtain ⟨listed, spared⟩ := body_signature h.toSitePremises hg entry body atNode ((h.callees.functions _ _ _ point).source g hg fn).symm
   obtain ⟨rootTy, pageTy, _, given, agree⟩ := h.bindings g hg f.point k n b fn point body
   have earlier : prior' <:+ prior := by
     refine List.suffix_of_suffix_length_le ((List.suffix_cons _ _).trans sub) (List.suffix_cons _ _) ?_
     exact Nat.le_of_succ_le_succ sub.length_le
-  obtain ⟨s0, frames, fresh, same, passed⟩ := row_gave h free ex'
+  obtain ⟨s0, frames, fresh, same, passed⟩ := row_gave h.toSitePremises h.unlaunched free ex'
     (fun n later within => noTail n later (within.trans earlier)) ready first point body
   obtain ⟨atEntry, place⟩ := EntryRows.first_places ex' arrives first
   have acts : f.readAct = f.act := Others.read_ready (h.runsAt free reach).toLandsAt ready
