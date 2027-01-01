@@ -1887,6 +1887,25 @@ example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.
       b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed :=
   SiteSteps.counterEntry accepts reads listed named caller seen atRow kind phase left mem
 
+/-- The induction supplies an ordinary edge at every remaining row and handles loop control. -/
+example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
+    {fn : SourceFn} (listed : fn ∈ (R.source src).fns) {σ : StateSetting} (left : SourceStateParams σ) :
+    let prm := R.params src
+    let source := R.source src
+    let right := R.stateParams src
+    (∀ pt ∈ fnPoints fn, ∀ s, stmtAt fn.body pt.pos = some s →
+      ¬ (s.stmt.prod = "for_stmt" ∧ (pt.phase = 0 ∨ pt.phase = 2 ∨ pt.phase = 3)) →
+      ¬ ((s.stmt.prod = "loop_stmt" ∧ (pt.phase = 0 ∨ pt.phase = 1)) ∨
+        ((s.stmt.prod = "break_stmt" ∨ s.stmt.prod = "continue_stmt") ∧ (pt.phase = 0 ∨ pt.phase = 13)) ∨
+        (s.stmt.prod = "invariant_stmt" ∧ pt.phase = 0)) →
+      ∀ ordinary ∈ symEdgesOf prm right source fn pt,
+      ∀ a ∈ symEdgesOf prm left source fn pt, a.exit.isSome = false →
+        ∃ b ∈ symEdgesOf prm right source fn pt, b.exit.isSome = false ∧
+          b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed) →
+    ∀ e ∈ liveEdges prm left source fn, ∃ b ∈ liveEdges prm right source fn,
+      b.src = e.src ∧ b.dst = e.dst ∧ b.k = e.k ∧ b.call.isSome = e.call.isSome ∧ b.passed = e.passed :=
+  SiteSteps.acceptedTransfer accepts reads listed left
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
