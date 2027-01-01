@@ -8,7 +8,7 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
   let a := R p
   letI := a.bodyTypes p
   throw (IO.userError (reprStr (
-    isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p)),
+    SafetyControls.isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p)),
     accepted (a.cells p) (a.answers p) (a.bodies p),
     (a.functions p).map fun f => (fnCheck (a.functions p) (a.nodeStates p f.name) f).isNone,
     (a.invariantFailures p).isEmpty)))

@@ -604,7 +604,7 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
         refine (wholes name ks b ⟨b, i, none⟩ _ plain place).append (L' := _) fun row' now at_ => ?_
         obtain ⟨rfl, v, got, rfl⟩ := at_
         obtain ⟨from_, els, keys, rfl, count, along, entry_⟩ := sup.bytes _ _ _ _ bytes got
-        refine (Follows.bytes (K := fun row t => t = now ∧ ∃ key, HoldsBytes now els key ∧
+        refine (Follows.bytes (K := fun row u => u = now ∧ ∃ key, HoldsBytes now els key ∧
             row = withSteps N.prm N.src act N.scope fuel { q with place := q.place.entry key } rest k)
           straight (by simp [count]) (fun n p' sa at_ listed => ?_) fun key holds => ⟨rfl, key, holds, rfl⟩).append
           fun row' now at_ => ?_
@@ -644,7 +644,7 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
               rw [kids] at ranged
               unfold hasNode at ranged single
               rw [List.any_cons, List.any_cons, name] at ranged
-              exact single ranged
+              exact (single ranged).elim
         · exact .stop
     · rw [withRangeStep, ends]
       dsimp only
@@ -665,7 +665,7 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
       | @run from_ els keys plain silent here =>
         rw [silent]
         simp only [Bool.false_eq_true, ↓reduceIte]
-        refine (Follows.rerun (K := fun row t => t = now ∧ ∃ b es, row = withElement N.prm N.src act N.scope fuel
+        refine (Follows.rerun (K := fun row u => u = now ∧ ∃ b es, row = withElement N.prm N.src act N.scope fuel
             (.range b es keys) steps k ∧ Along N.c.tc N.val entry now act N.st (p.extend [.range t i j]) (.elems b es))
           fun order bound => ?_).append fun row' now at_ => ?_
         · rw [numLo, numHi] at order
