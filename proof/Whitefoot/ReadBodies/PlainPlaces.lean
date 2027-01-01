@@ -58,22 +58,22 @@ theorem Fields.reads (h : Fields prm src at_ whole n steps es path) :
       rw [stepsOf]
       simp only [RPlace.extend, List.append_nil]
       rfl
-  | field shape base node row root tail ih =>
+  | @field _ i _ _ _ _ _ _ _ _ shape base node row root tail ih =>
     intro fuel p m enough
     cases fuel with
     | zero => cases enough
     | succ fuel =>
-      have next := ih fuel (p.extend [.field _]) m (Nat.lt_of_succ_lt_succ enough)
+      have next := ih fuel (p.extend [.field i]) m (Nat.lt_of_succ_lt_succ enough)
       rw [stepsOf]
       simp only [shape, At.placeTy, base, need, pure_bind, node]
       rw [next]
       simp only [RPlace.extend, List.append_assoc, List.singleton_append]
-  | payload shape base node row tail ih =>
+  | @payload _ v i _ _ _ _ _ _ _ _ _ _ shape base node row tail ih =>
     intro fuel p m enough
     cases fuel with
     | zero => cases enough
     | succ fuel =>
-      have next := ih fuel (p.extend [.payload _ _]) m (Nat.lt_of_succ_lt_succ enough)
+      have next := ih fuel (p.extend [.payload v i]) m (Nat.lt_of_succ_lt_succ enough)
       rw [stepsOf]
       simp only [shape, At.placeTy, base, need, pure_bind, node]
       rw [next]
@@ -129,13 +129,18 @@ theorem Fields.selects (h : Fields prm src at_ whole n steps es path)
       some (.one (q.below path)) := by
   induction h generalizing q with
   | nil => simp only [List.foldl_nil, Place.below, List.append_nil]
-  | field _ _ _ _ _ _ ih | payload _ _ _ _ _ ih =>
-    rw [List.foldl_cons]
-    simp only [Option.bind_some, selStep]
-    rw [ih]
-    simp only [Place.below, List.append_assoc, List.singleton_append]
+  | @field _ i _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih =>
+    exact (ih (q.below [i])).trans (by simp only [Place.below, List.append_assoc, List.singleton_append])
+  | @payload _ _ i _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih =>
+    exact (ih (q.below [i])).trans (by simp only [Place.below, List.append_assoc, List.singleton_append])
 
-variable [DecidableEq Ty]
+theorem Fields.noLength (h : Fields prm src at_ whole n steps es path)
+    (tc : TypeCells Ty) (val : Valuation) (s : Store) (q : Place) :
+    takesLength tc val s (some (.one q)) es = false := by
+  induction h generalizing q with
+  | nil => rfl
+  | @field _ i _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih => exact ih (q.below [i])
+  | @payload _ _ i _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih => exact ih (q.below [i])
 
 private theorem silentSteps {off : Sym → List (SAccess Ty)} {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty}
     {p : RPlace Ty} {d : Nat} {written : List (StepR Ty)} (parts : ∀ e ∈ written, isPart e = true)
@@ -181,6 +186,49 @@ theorem Fields.through (h : Fields prm src at_ whole n steps es path)
   rw [silentSteps h.parts (d := 1) (by unfold writtenSteps; rw [some_])]
   rw [some_]
 
+/-- The access at the end of a place of fields below a binding is the one
+its event lists: a read, a consumption or a write, in the store before it. -/
+theorem Fields.matched [DecidableEq Ty] (h : Fields prm src at_ whole n steps es path)
+    (tc : TypeCells Ty) (val : Valuation) (entry now : Store) (act : ActId) (dests : List Place)
+    (st : AState Ty) (r : String) (kind : AccessKind) :
+    accessMatches tc val entry now act dests
+      { kind, place := (Place.binding act r).below path }
+      ⟨kind, resolve st ⟨.binding r, es⟩, false, some ⟨.binding r, es⟩, none⟩ = true := by
+  have loc : resolve st ⟨.binding r, es⟩ = [.path ⟨.binding r, es⟩] := by
+    unfold resolve
+    cases es with
+    | nil => rfl
+    | cons e rest =>
+      have part := h.parts e List.mem_cons_self
+      cases e <;> first | rfl | cases part
+  have conc : concretize tc val now act ⟨.binding r, es⟩ =
+      some (.one ((Place.binding act r).below path)) := h.selects tc val now (Place.binding act r)
+  have bounded : Loc.boundedAt tc val now act (.path ⟨.binding r, es⟩) = true := by
+    refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
+    · refine List.all_eq_true.mpr fun i _ => ?_
+      dsimp only [Loc.known]
+      cases hit : es[i]? with
+      | none => rfl
+      | some e =>
+        have part := h.parts e (List.mem_of_getElem? hit)
+        cases e <;> first | rfl | cases part
+    · refine List.all_eq_true.mpr fun i _ => ?_
+      dsimp only [Loc.known]
+      cases hit : es[i]? with
+      | none => rfl
+      | some e =>
+        have part := h.parts e (List.mem_of_getElem? hit)
+        cases e <;> first | (cases part; done) | exact Option.all_eq_true.mpr fun _ _ => rfl
+  have stored : Loc.stored tc val now act (.path ⟨.binding r, es⟩) ((Place.binding act r).below path) = true := by
+    unfold Loc.stored
+    simp only [Loc.known, conc, rootSel, h.noLength, Option.map_some, Option.getD_some, Sel.places,
+      List.any_cons, List.any_nil, Bool.or_false, Bool.not_false, Bool.and_true]
+    simp [Place.covers]
+  have reached : concretizesB tc val now act (.path ⟨.binding r, es⟩) ((Place.binding act r).below path) = true := by
+    simp [concretizesB, conc, Sel.places]
+  unfold accessMatches
+  simp [loc, Loc.known, formationStore, reached, bounded, stored]
+
 /-- A whole place of fields below a binding in scope: the event's path, and
 the row at that path, from the same tree. -/
 theorem Fields.place {Q : Type} {x : Tok} {r : String} {act : ActId} {scope : List (String × String)}
@@ -206,6 +254,7 @@ theorem Fields.place {Q : Type} {x : Tok} {r : String} {act : ActId} {scope : Li
       rfl
 
 #print axioms Fields.place
+#print axioms Fields.matched
 #print axioms Fields.silent
 #print axioms Fields.through
 #print axioms Fields.selects
