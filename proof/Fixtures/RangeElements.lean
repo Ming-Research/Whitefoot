@@ -235,8 +235,8 @@ private def nestedReading (fn place : String) (alter : List (String × Option Wh
 private def fieldFormed (wrong : Bool) : Option Bool := do
   let tree ← DeclaredPlaces.treeOf (sourceWith picked)
   let sp := DeclaredPlaces.declaredParams tree none
-  let sp := { sp with exprTy := fun f pos e =>
-    if wrong && read e == ("&" ++ innerBase) then refTy (.int .u64) else sp.exprTy f pos e }
+  let alter := if wrong then [("&" ++ innerBase, refTy (.int .u64))] else []
+  let sp := { sp with exprTy := fun f pos e => (alter.lookup (read e)).getD (sp.exprTy f pos e) }
   let c := Kernel.srcCode DeclaredPlaces.params sp (readSource tree)
   let (_, state, acts) ← (c.transfers srcDerives).find? fun (site, _, _) =>
     site.fn == "pick" && site.pos == [0]

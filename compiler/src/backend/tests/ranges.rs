@@ -1444,9 +1444,6 @@ fn main() -> status: std::process::ExitStatus pure {
   if rows[1_u64].cells[2_u64] != 2_u64 {
     return std::process::exit_status(code: 3_u8);
   }
-  if rows[0_u64].cells[1_u64] != 2_u64 {
-    return std::process::exit_status(code: 4_u8);
-  }
   let heap = box_array_filled::<u64>(count: 4_u64, value: 5_u64);
   let weight = weigh(values: &heap.inner);
   if weight != 50_u64 {

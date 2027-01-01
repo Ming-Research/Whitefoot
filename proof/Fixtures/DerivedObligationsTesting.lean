@@ -323,7 +323,7 @@ def implied : Stated := .rel (.truth2 .bor (.truth1 .bnot query) (.cmp .le (n "x
 #guard !derived (base [.rel (eq (n "y") (lit 0))]) (.rel query)
 #guard !derived (base []) (.rel query)
 
-/-- Inspect the two predicates emitted by the translator before and after
+/- Inspect the two predicates emitted by the translator before and after
 DER-1 selects k = 0. The guard must use truth and require production,
 just as a negated query in a disjunction does. -/
 open ObligationProblem in

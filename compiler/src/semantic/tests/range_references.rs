@@ -292,9 +292,8 @@ const FIELD_SELECTIONS: [&str; 3] = [
 fn a_direct_range_selects_the_named_cell() {
     for body in FIELD_SELECTIONS {
         let wrong = row_selection(body).replace("result: u64 reads", "result: u8 reads");
-        assert_rule_kind(wrong.as_bytes(), SemanticRule::Type5, |kind| {
-            matches!(kind, SemanticIssueKind::TypeMismatch { expected, found, .. }
-                if expected == "u8" && found == "u64")
+        assert_rule_kind(wrong.as_bytes(), SemanticRule::Fn1, |kind| {
+            matches!(kind, SemanticIssueKind::ReturnMismatch)
         });
         let known = |cell: &str| {
             row_selection(body).replace(
