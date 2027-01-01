@@ -149,6 +149,56 @@ theorem member_empty (accepts : R.Accepts src) (reads : R.Reads src)
 
 #print axioms member_empty
 
+/-- A pending row can be compared by access even when events from
+other strands intervene. Reads need no counterpart. -/
+def ReturnAccesses (n m : Event) (events : List RowEvent) : Prop :=
+  ∀ ev ∈ events, ∃ a, ev.toEvKind = .access a ∧
+    (a.kind = .read ∨ ∃ e ∈ stepEvents n m, e.kind = .access a)
+
+open OtherSteps in
+theorem ReturnAccesses.valid {n : Event} {events : List RowEvent}
+    (accesses : ReturnAccesses n m events) (record : n.record = true)
+    {r : Root} {new : List Kernel.Event}
+    (grows : m.trace = n.trace ++ new.toArray)
+    (quiet : ∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b → q ≠ r)
+    (now : Kernel.refValid m.trace r = true) (store : Store) (y : StrandId) :
+    Kernel.refValid (n.afterRow y store events).trace r = true := by
+  have appended : m.trace.toList = n.trace.toList ++ new := by
+    rw [grows, FrameStep.trace_toList_append]
+  rw [grows] at now
+  obtain ⟨old, kept⟩ := valid_since new n.trace quiet now
+  obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid old
+  obtain ⟨more, eq, logged⟩ := ExitSeparate.afterRow_new n y store events record
+  have kinds : ∀ e ∈ more, ∃ a, e.kind = .access a ∧
+      (a.kind = .read ∨ ∃ x ∈ new, x.kind = .access a) := by
+    intro e mem
+    obtain ⟨ev, he, kind⟩ := logged e mem
+    obtain ⟨a, ha, seen⟩ := accesses ev he
+    rw [StepCounts.stepEvents_append appended] at seen
+    exact ⟨a, kind.trans ha, seen⟩
+  rw [eq]
+  have unboundMore : ∀ e ∈ more, Unbinding e := by
+    intro e mem q us b
+    obtain ⟨_, kind, _⟩ := kinds e mem
+    rw [kind]
+    simp
+  apply (valid_quiet more n.trace last unboundMore).mpr
+  · refine ⟨old, ?_⟩
+    intro e mem
+    obtain ⟨a, kind, seen⟩ := kinds e mem
+    refine ⟨?_, by simp [completesState, kind]⟩
+    intro ev invalid
+    rcases seen with read | ⟨x, hx, access⟩
+    · simp [invEvOf, kind, read] at invalid
+    have unbound : Unbinding x := by
+      intro q us b
+      rw [access]
+      simp
+    apply (kept i ts base last x hx unbound).1 ev
+    simpa only [invEvOf, kind, access] using invalid
+
+#print axioms ReturnAccesses.valid
+
 /-- The continuation and the execution can be checked once per member
 return, independently of the parameters whose validity is needed. -/
 structure MemberReturns (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
@@ -160,9 +210,11 @@ structure MemberReturns (R : Reader) (src : SourceProgram) (m : Event) (xs : Pat
     ∀ pre info, SymCode.into (R.symbolic src) (SPt.of f.point) =
       .continuation (SPt.of g.point) pre info [] →
     (∀ ys, ¬ (ctl.goesOnFrom made atEnd :: ys) <:+ m :: xs) →
-    (∃ entry passed dests resume, ctl = .call entry passed dests resume ∧
-      u :: prior <:+ xs ∧ ∃ n later, prior = n :: later ∧ u.strand? s = n.strand? s) →
-      (ctl.goesOnFrom made atEnd).trace.toList <+: m.trace.toList
+    ∀ entry passed dests resume, ctl = .call entry passed dests resume →
+    u :: prior <:+ xs → ∀ n later, prior = n :: later → u.strand? s = n.strand? s →
+    ∀ under k rs, FrameReturns R src prior s under n later k rs atEnd →
+    ∀ t evs, execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] =
+      .ok t evs (.ret rs) → atEnd = n.afterRow s t evs → ReturnAccesses n m evs
 
 private theorem trace_before {env : Env} {start : EntryStart} {received : start.Formed}
     (ex : Execution (R.started src start received) env (m :: xs))
@@ -409,36 +461,48 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
       sub, row, point, _, ends, _, leaves, _⟩ := ended
     have path := sub.trans within
     have origin := row.before.trans ((List.suffix_cons u prior).trans path)
-    obtain ⟨_, _, _, trace⟩ := entry_before_ready ex origin row.ready row.own walk.traced within
+    obtain ⟨pt, arr, inputsN, trace⟩ := entry_before_ready ex origin row.ready row.own walk.traced within
     obtain ⟨_, grows, quiet⟩ :=
       fixed_extension know accepts formed texts once steps ex none_ origin trace
     have lo := call_history_start (execution_suffix _ u prior ex path) row ends
     obtain ⟨same, excludes, pre, info, into⟩ := same
     rw [← point] at into
-    have hi : (ctl.goesOnFrom made atEnd).trace.toList <+: m.trace.toList := by
-      by_cases seen : ∃ ys, (ctl.goesOnFrom made atEnd :: ys) <:+ m :: xs
-      · obtain ⟨ys, sub'⟩ := seen
-        exact trace_before ex sub'
-      by_cases logged : (ctl.goesOnFrom made atEnd).trace.toList <+: m.trace.toList
-      · exact logged
-      apply (returns member).finish u prior path made earlier g strand store events ctl params
-        atEnd row ends pre info into (fun ys h => seen ⟨ys, h⟩)
-      cases ends with
-      | joined => exact (seen ⟨earlier, origin⟩).elim
-      | host _ _ _ _ _ _ st _ _ found _ wrote =>
-        have eq := Option.some.inj (found.symm.trans row.running)
-        subst st
-        have prefix_ := host_return_prefix (execution_suffix _ u prior ex path) row wrote
-        exact (logged (prefix_.trans (trace_before ex path))).elim
-      | inPlace _ _ _ _ _ _ _ _ call _ _ _ =>
-        exact (excludes g point _ _ _ _ _ _ _ call).elim
-      | body entry passed dests resume _ _ body _ =>
-        obtain ⟨under, n, later, _, _, ret, _, stack, _⟩ := body.returns
-        rcases return_prefix_or_pending ex path readyNow member ret stack with done | ⟨earlier_, last, same⟩
-        · exact (logged done).elim
-        exact ⟨entry, passed, dests, resume, rfl, earlier_, n, later, last, same.trans ret.running.symm⟩
     rw [same, leaves.1, (validity _ _).1]
-    exact valid_between grows quiet lo hi now
+    by_cases logged : (ctl.goesOnFrom made atEnd).trace.toList <+: m.trace.toList
+    · exact valid_between grows quiet lo logged now
+    have unseen : ∀ ys, ¬ (ctl.goesOnFrom made atEnd :: ys) <:+ m :: xs :=
+      fun _ seen => logged (trace_before ex seen)
+    cases ends with
+    | joined => exact (unseen earlier origin).elim
+    | host _ _ _ _ _ _ st _ _ found _ wrote =>
+      have eq := Option.some.inj (found.symm.trans row.running)
+      subst st
+      have prefix_ := host_return_prefix (execution_suffix _ u prior ex path) row wrote
+      exact (logged (prefix_.trans (trace_before ex path))).elim
+    | inPlace _ _ _ _ _ _ _ _ call _ _ _ =>
+      exact (excludes g point _ _ _ _ _ _ _ call).elim
+    | body entry passed dests resume k rs body paramsAt =>
+      obtain ⟨under, n, later, _, _, ret, _, stack, _⟩ := body.returns
+      rcases return_prefix_or_pending ex path readyNow member ret stack with done | ⟨earlier_, last, equal⟩
+      · exact (logged done).elim
+      change prior = n :: later at last
+      obtain ⟨t, evs, ran, finish⟩ := ret.row
+      have accesses := (returns member).finish u prior path made earlier g strand store events
+        (.call entry passed dests resume) params atEnd row
+        (.body entry passed dests resume k rs body paramsAt) pre info into unseen
+        entry passed dests resume rfl earlier_ n later last (equal.trans ret.running.symm)
+        under k rs ret t evs ran finish
+      have subN := ret.before.trans ((List.suffix_cons u prior).trans path)
+      have record := (FrameReach.struct_reaches (newest_reached
+        (execution_suffix _ n later ex subN))).inv.record
+      have traceN : R.Traced src s f.readAct (n :: later) pt arr inputsN := by
+        rw [← last]
+        obtain ⟨more, eq⟩ := row.before
+        rw [← eq]
+        exact traced_later trace more
+      obtain ⟨_, growth, fixed⟩ := fixed_extension know accepts formed texts once steps ex none_ subN traceN
+      subst atEnd
+      exact accesses.valid record growth fixed now t s
   · rintro u ys sub g ready arrives same ⟨p, a, inputs, trace⟩ t ends moment st state now
     have old := fixed_since know accepts formed texts once steps ex none_ sub trace now
     rw [← same] at old
