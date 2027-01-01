@@ -143,6 +143,62 @@ theorem call_sides (h : StaticPremises w permits src env start received) {made :
     (eq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1)
     (fun _ _ actual => CallWrites.argument_located d rfl last called body actual) (.inr ⟨rd, hrd, rfl⟩) found
 
+/-- A reference parameter of a call in the three views of the function it
+enters: the declaration the symbolic code reads, the boundary of chapter 9 and
+the body of chapter 7. The three give its referent one type. -/
+theorem param_view (h : StaticPremises w permits src env start received)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {f : SourceFn}
+    (hf : f ∈ (R.source src).fns) {entry : SourcePt} (point : entry.fn = f.name) {fa : Nat}
+    (enter : w.nodeOf.node entry = some (fa, 0)) {cb : Body R.BodyTy} (callee : (R.bodies src)[fa]? = some cb)
+    (distinct : cb.boundNames.Nodup) {q p : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (named : info.callee = f.name) {x : String} {ty rty : (R.setting src).Ty} (param : (x, ty) ∈ info.ctx.params)
+    (referent : (R.setting src).referent ty = some rty) :
+    letI := R.bodyTypes src
+    ∀ boundary, boundaryOf (R.functions src) f.name = some boundary → cb.params = boundary.bodyParams →
+      ∃ decl : DeclaredFn (R.setting src), ∃ tyOf : R.BodyTy → (R.setting src).Ty,
+        CallViewsAgree f.name (decl.sig f.name) tyOf boundary ∧
+        info.contract = (decl.sig f.name).contract ∧ info.ctx = (decl.sig f.name).ctx ∧
+        (R.stateParams src).declared f.name = some decl ∧
+        ∃ a ∈ boundary.params, a.name = x ∧ a.mode ≠ .owned ∧ (x, a.type, BindMode.ref) ∈ cb.params ∧
+          R.ownType src rty = some a.type := by
+  letI := R.bodyTypes src
+  intro boundary of_f params
+  have refers : ((R.setting src).referent ty).isSome = true := by rw [referent]; rfl
+  obtain ⟨decl, declared, contract, ctx, -⟩ := continuation_declared h.reads into
+  rw [named] at declared
+  obtain ⟨tyOf, reading⟩ := h.callsRead
+  obtain ⟨sig, entered, _, agreed⟩ := stateCallsAgree h.reads reading hf of_f
+  obtain ⟨sig', entered', _, _, params', _⟩ := h.reads.declared f hf decl declared
+  obtain rfl := Option.some.inj (entered.symm.trans entered')
+  obtain ⟨rootTy, _, _, equations, decls⟩ := h.bindings f hf entry fa 0 cb point enter callee
+  have rooted : rootTy x = some ty := by
+    have mem := param
+    rw [ctx, params'] at mem
+    obtain ⟨⟨y, t, r⟩, listed, eq⟩ := List.mem_map.1 mem
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    exact equations.parameter entered listed
+  have agree := agreed decl declared (entry_formed h.reads code hf entered)
+  have inSig : (x, ty, ((R.setting src).referent ty).isSome) ∈ (decl.sig f.name).params := by
+    rw [ctx] at param
+    exact List.mem_map.2 ⟨_, param, rfl⟩
+  obtain ⟨a, ha, aname⟩ : ∃ a ∈ boundary.params, a.name = x := by
+    have mem : x ∈ boundary.params.map (·.name) := by
+      rw [← agree.params]
+      exact List.mem_map.2 ⟨_, inSig, rfl⟩
+    exact List.mem_map.1 mem
+  have amode : a.mode ≠ .owned := by
+    have mode : ((R.setting src).referent ty).isSome = (a.mode != .owned) := agree.modes _ inSig a ha aname.symm
+    rw [refers] at mode
+    exact bne_iff_ne.1 mode.symm
+  have inBody : (x, a.type, BindMode.ref) ∈ cb.params := by
+    rw [params]
+    exact List.mem_map.2 ⟨a, ha, by simp [aname, amode]⟩
+  have own := decls x ty a.type .ref rooted (StructuralRow.param_decl distinct inBody)
+  rw [referent] at own
+  exact ⟨decl, tyOf, agree, contract, ctx, declared, a, ha, aname, amode, inBody, own⟩
+
 /-- Identify the argument and the comparison protecting a contract read
 before deciding whether the original activation still holds the parameter. -/
 theorem read_compared {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
@@ -174,7 +230,6 @@ theorem read_compared {m : Machine SourcePt} (h : LandsAt w permits src env star
           (stateBeforeLast (ctxAt (R.cells src) (R.answers src fn) b j) a node.evs)
           cb (CallAccess.callActuals e) (callOffset e) i := by
   letI := R.bodyTypes src
-  have refers : ((R.setting src).referent ty).isSome = true := by rw [referent]; rfl
   have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
     fun x ty k h' => (h.reads.constants x ty k h').1
   have shape := returnShape_of (continuation_formed code into state)
@@ -198,36 +253,11 @@ theorem read_compared {m : Machine SourcePt} (h : LandsAt w permits src env star
   have name : f.name = w.views.name fa := named.trans viewed.symm
   have point : entry.fn = f.name := by rw [begins]; exact (Formed.entry_point f).1
   have callee_name : info.callee = f.name := named.symm
-  obtain ⟨decl, declared, contract, ctx, -⟩ := continuation_declared h.reads into
-  rw [callee_name] at declared
-  obtain ⟨tyOf, reading⟩ := h.callsRead
   have of_f : boundaryOf (R.functions src) f.name = some boundary := by
     rw [name]
     exact of_name
-  obtain ⟨sig, entered, _, agreed⟩ := stateCallsAgree h.reads reading hf of_f
-  -- The type both views give the parameter's referent.
-  obtain ⟨sig', entered', _, _, params', _⟩ := h.reads.declared f hf decl declared
-  obtain rfl := Option.some.inj (entered.symm.trans entered')
-  obtain ⟨rootTy, _, _, equations, decls⟩ := h.bindings f hf entry fa 0 cb point enter callee
-  have rooted : rootTy u.root = some ty := by
-    have mem := param
-    rw [ctx, params'] at mem
-    obtain ⟨⟨x, t, r⟩, listed, eq⟩ := List.mem_map.1 mem
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-    exact equations.parameter entered listed
-  have agree := agreed decl declared (entry_formed h.reads code hf entered)
-  have inSig : (u.root, ty, ((R.setting src).referent ty).isSome) ∈ (decl.sig f.name).params := by
-    rw [ctx] at param
-    exact List.mem_map.2 ⟨_, param, rfl⟩
-  obtain ⟨p, hp, pname⟩ : ∃ p ∈ boundary.params, p.name = u.root := by
-    have mem : u.root ∈ boundary.params.map (·.name) := by
-      rw [← agree.params]
-      exact List.mem_map.2 ⟨_, inSig, rfl⟩
-    exact List.mem_map.1 mem
-  have pmode : p.mode ≠ .owned := by
-    have mode : ((R.setting src).referent ty).isSome = (p.mode != .owned) := agree.modes _ inSig p hp pname.symm
-    rw [refers] at mode
-    exact bne_iff_ne.1 mode.symm
+  obtain ⟨_, _, agree, contract, ctx, _, p, hp, pname, pmode, _, own⟩ :=
+    param_view h.static code hf point enter callee bound.distinct into callee_name param referent boundary of_f params
   obtain ⟨rd, hrd, at_root⟩ :=
     return_read_named h.laws plain shape agree contract ctx hs hu selects hp pmode pname
   -- The parameter's position, and the reference bound there.
@@ -242,9 +272,6 @@ theorem read_compared {m : Machine SourcePt} (h : LandsAt w permits src env star
   obtain rfl : v = v' := Option.some.inj ((bound.lookup given).symm.trans (bound.lookup one))
   obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.1 refers'
   subst position
-  have own : ((R.setting src).referent ty).bind (R.ownType src) = some p.type :=
-    decls u.root ty p.type .ref rooted (StructuralRow.param_decl bound.distinct (List.mem_of_getElem? inBody))
-  rw [referent] at own
   exact ⟨fn, j, b, node, e, fa, ws, cb, i, p.type, ts, at_, caller, atNode, last, called,
     callee, inBody, two, targets, own, read⟩
 

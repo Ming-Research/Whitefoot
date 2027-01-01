@@ -72,11 +72,6 @@ theorem alive_or_absent (under : w.At first) (arrived : R.run.Reached first)
       ((FrameStep.Rel.refl (s := w.call.strand) last).row (y := w.call.strand) ran).now
     exact ⟨absent start here gone, by simpa only [Machine.afterRow_store] using absent final here ended⟩
 
-/-- The activation an entry begins is in its store. -/
-theorem begun_active (begun : CallWrites.Begun w first before args) : w.call.act ∈ first.store.acts := by
-  rw [begun.stored, (FrameStep.bindArgs_roots _ _ _).1]
-  exact List.mem_cons_self
-
 /-- A passed reference has an entry copy even when no return clause
 reads it. The copy need only exist at entry to locate the older root. -/
 theorem passed_roots (begun : CallWrites.Begun w first before args)
@@ -115,13 +110,15 @@ theorem passed_roots (begun : CallWrites.Begun w first before args)
     rw [same] at old
     exact Ongoing.young (w := w) (a := returning) (x := z) later old
 
-/-- An entry copy's targets and support are at roots the caller can
-read. Their paths keep their heads, with a strict bound only for targets. -/
-theorem copy_heads (begun : CallWrites.Begun w first before args)
+/-- An entry copy's targets and support are at roots older than the activation.
+Their paths keep their heads, with a strict bound only for targets, from a store
+`before` that has those roots as the activation's first machine. -/
+theorem ready_heads (begun : ReadyArgs w first before args)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth first n)
     (reach : R.run.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
     (ran : R.result n st f = .ok store evs ctl)
     {x : String} {v : Held} {ts : List Place} (given : (entryName x, v) ∈ args) (ht : v.targets = some ts)
+    (stored : ∀ q ∈ ts ++ v.support.places, first.store.root? q.root = before.root? q.root)
     (selection : ContractSelection first.trace (n.afterRow w.call.strand store evs).trace
       (.binding w.call.act (entryName x)) ts v.support) :
     ∀ under, (n.afterRow w.call.strand store evs).strand? w.call.strand = some under →
@@ -165,14 +162,10 @@ theorem copy_heads (begun : CallWrites.Begun w first before args)
   rw [targets] at part
   have mem := List.mem_append.mpr (part.imp_left And.left)
   have same : first.store.root? d.root = before.root? d.root := by
-    rw [begun.stored]
-    apply bindArgs_other
-    intro y eq
-    have older := old z mem
-    rw [(ov_covers_iff.mp above).1, eq] at older
-    exact Ongoing.young (w := w) (a := w.call.act) (x := y) (Nat.le_refl _) older
+    rw [(ov_covers_iff.mp above).1]
+    exact stored z mem
   rw [← get?_of_root (q := d) same]
-  rcases alive_or_absent begun.under begun.reached (begun_active begun) path reach run ran steps (old z mem) above with live | ⟨a, b⟩
+  rcases alive_or_absent begun.under begun.reached (start.bound _ (entryName x) (by rw [begun.root given]; rfl)) path reach run ran steps (old z mem) above with live | ⟨a, b⟩
   · rcases part with ⟨target, ne⟩ | support
     · have lt : d.path.length < z.path.length := Nat.lt_of_not_ge fun le => ne (FitEdit.same_of_cover above le)
       rw [← Machine.afterRow_store n w.call.strand store evs]
@@ -192,5 +185,26 @@ theorem copy_heads (begun : CallWrites.Begun w first before args)
       simp [selectionSurvives, is, hit] at survives
   · rw [a, b]
     exact .same _
+
+/-- `ready_heads` where a call bound the arguments. -/
+theorem copy_heads (begun : CallWrites.Begun w first before args)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth first n)
+    (reach : R.run.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
+    (ran : R.result n st f = .ok store evs ctl)
+    {x : String} {v : Held} {ts : List Place} (given : (entryName x, v) ∈ args) (ht : v.targets = some ts)
+    (selection : ContractSelection first.trace (n.afterRow w.call.strand store evs).trace
+      (.binding w.call.act (entryName x)) ts v.support) :
+    ∀ under, (n.afterRow w.call.strand store evs).strand? w.call.strand = some under →
+      (∀ q ∈ ts ++ v.support.places, KeptRoot w.call.strand under.holding f.act q.root) ∧
+      WaysKept.HeadsKept before store v := by
+  obtain ⟨_, _, ready, act⟩ := begun.running
+  have roots := begun.under.passed_old begun.first begun.reached ready act (begun.root given) ht
+  refine ready_heads begun.ready path reach run ran given ht (fun q hq => ?_) selection
+  have older : w.Old q.root := (List.mem_append.mp hq).elim (roots.1 q) (roots.2 q)
+  rw [begun.stored]
+  apply bindArgs_other
+  intro y eq
+  rw [eq] at older
+  exact Ongoing.young (w := w) (a := w.call.act) (x := y) (Nat.le_refl _) older
 
 end Kernel.DescribeProof.Returns

@@ -89,7 +89,7 @@ theorem source_result (covered : StepStaysCovered) (accepts : R.Accepts src) (re
     (named : result.name = info.contract.result ∧ result.ty = info.resultTy)
     (value : result.held = .owned (packResults rs)) (atEntry : ParametersAtEntry act params)
     {passed : List (String × Held)} {store : Store}
-    (mem : ∀ e ∈ params, (e.name, e.held) ∈ passed) (bound : EntryRows.Bound first store act passed)
+    (mem : ∀ e ∈ params, (e.name, e.held) ∈ passed) (bound : EntryRows.Received first store act passed)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) first)
     (initialStore : (R.reading src n later s h).entry = first.store) (own : h.readAct = act)
     (there : ∀ e ∈ params, info.readsThrough e.name → ((R.setting src).referent e.ty).isSome = true →

@@ -138,6 +138,67 @@ private theorem returned_of (h : StaticPremises w permits src env start received
     fun u ts given targets => reads boundary of_name i p hi mode rd hrd (at_root.trans pname.symm) u ts
       (by rw [pname]; exact given) targets
 
+/-- What EFF-5 compared where a transfer's row ran: each place the new activation's
+own row writes lies apart from what a reference parameter that a contract clause
+reads through selects and depends on. -/
+theorem transfer_read_apart (h : StaticPremises w permits src env start received) {made : Machine SourcePt}
+    (reached : (w.realized src env start received).run.Reached made)
+    (agreed : (w.realized src env start received).run.AgreedRun made) {s : StrandId} {st : Strand SourcePt}
+    {old : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store} {events : List RowEvent}
+    {entry : SourcePt} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (row : RanRow (w.realized src env start received).code made s st old callers store events (.tail entry args rel))
+    {fn : Nat} {b : Body R.BodyTy} (point : w.nodeOf entry = some (fn, 0)) (caller : (R.bodies src)[fn]? = some b) :
+    letI := R.bodyTypes src
+    ∀ boundary, boundaryOf (R.functions src) (w.views.name fn) = some boundary →
+      ∀ (i : Nat) (p : BoundaryParam R.BodyTy), boundary.params[i]? = some p → p.mode ≠ .owned →
+        ∀ rd ∈ boundary.contractReads, rd.read.param = p.name →
+          ∀ u ts, (entryName p.name, u) ∈ args → u.targets = some ts → ∀ c,
+            (∃ e ∈ b.row, e.cat = .writes ∧ ∃ h, (entryName e.path.param, h) ∈ args ∧
+              c ∈ heldRowPlaces e.path (some h)) →
+            (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ u.support.places, c.covers q = false := by
+  letI := R.bodyTypes src
+  rintro boundary named i p hi mode' rd hrd eq u ts given targets c ⟨e, inRow, cat, a₀, copied, hc⟩
+  let A := w.realized src env start received
+  obtain ⟨live₀, z, here, _, empty, run, _⟩ := row.ready
+  obtain rfl := Option.some.inj (row.found.symm.trans here)
+  have running₀ : A.run.Running made s st old :=
+    ⟨⟨reached.2.2.1, rfl, Realized.run_calm⟩, live₀, row.found, empty, run, callers, row.frames⟩
+  have result : A.run.result made st old = .ok store events (.tail entry args rel) := row.ran
+  obtain ⟨fn₀, j, b₀, node, a, out, at'⟩ := SharesKept.at_of reached running₀ result
+  let d := SharesKept.contextOf reached agreed running₀ row.frames result at'
+  have enter : A.run.nodeOf entry = some (fn₀, 0) := TailSteps.enters (d := d) rfl
+  have efn : fn₀ = fn := (Prod.mk.inj (Option.some.inj (enter.symm.trans point))).1
+  subst fn₀
+  have eb : b₀ = b := Option.some.inj (at'.body.symm.trans caller)
+  subst b₀
+  have va := h.ownership.views.agree
+  obtain ⟨boundary', named', params, distinct⟩ := ViewsProof.body_view va caller
+  have ebound : boundary' = boundary := Option.some.inj (named'.symm.trans named)
+  subst boundary'
+  have byRef : b.params[i]? = some (p.name, p.type, .ref) := by
+    rw [params]
+    unfold Boundary.bodyParams
+    rw [List.getElem?_map, hi]
+    simp [mode']
+  refine CallWrites.tail_apart d rfl byRef given targets ?_ e inRow cat a₀ copied c hc
+  intro pre post ws dest actual splitAt located
+  have arg := ReleaseOwners.check_at (R := A.run) _ (ViewsProof.clauses va.program).arguments
+    at'.body at'.atNode at'.state splitAt
+  have atCall : Ev.call fn actual ws dest true ∈ node.evs := by
+    change node.evs = pre ++ Ev.call fn actual ws dest true :: post at splitAt
+    rw [splitAt]
+    simp
+  have idx := found_at (f := fun q : BoundaryParam R.BodyTy => q.name) distinct hi
+  have calls : boundaryOf (R.functions src) (w.views.name fn) = some boundary := named
+  obtain ⟨g₉, hg, beq⟩ := Option.map_eq_some_iff.1 calls
+  rw [(d.capturePositions pre).2.2.1] at located ⊢
+  exact ViewsProof.tail_read_apart va h.ownership.views.calls caller at'.atNode atCall arg calls
+    (fun _ _ _ _ view => by
+      obtain ⟨_, _, _, o_eq⟩ := ViewsProof.viewAt_some view
+      rw [o_eq]
+      exact h.paths.appended _ _)
+    (beq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1) located hrd (by rw [eq]; exact idx)
+
 /-- Each reference parameter a returned function's exits read through is valid
 where it returned, and its place holds a value in the store the read selects. -/
 theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
@@ -217,50 +278,9 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
     refine ⟨_, entry_begins runsₙ.toLandsAt ex' returns.ready first, fun root => ?_⟩
     refine returned_of h.static code begun checked path ownedₙ running res act hf name entered owed ht through
       param apart (fun boundary named i p hi mode' rd hrd eq u ts given targets c chosen => ?_) root refers
-    obtain ⟨e, inRow, cat, a₀, copied, hc⟩ := checked.writes c chosen
     have madeAt := atReady.toLandsAt.earlier ex₁ left
-    let A := w.realized src env start received
-    obtain ⟨live₀, z, here, _, empty, run, _⟩ := row.ready
-    obtain rfl := Option.some.inj (row.found.symm.trans here)
-    have running₀ : A.run.Running made y.id st old :=
-      ⟨⟨madeAt.source.2.2.1, rfl, Realized.run_calm⟩, live₀, row.found, empty, run, callers, row.frames⟩
-    have result : A.run.result made st old = .ok before events (.tail g.point args rel) := row.ran
-    obtain ⟨fn₀, j, b₀, node, a, out, at'⟩ := SharesKept.at_of madeAt.source running₀ result
-    let d := SharesKept.contextOf madeAt.source madeAt.owned.2 running₀ row.frames result at'
-    have enter : A.run.nodeOf g.point = some (fn₀, 0) := TailSteps.enters (d := d) rfl
-    have efn : fn₀ = fn := (Prod.mk.inj (Option.some.inj (enter.symm.trans point))).1
-    subst fn₀
-    have eb : b₀ = b := Option.some.inj (at'.body.symm.trans body)
-    subst b₀
-    letI := R.bodyTypes src
-    have va := h.ownership.views.agree
-    have caller : (R.bodies src)[fn]? = some b := body
-    obtain ⟨boundary', named', params, distinct⟩ := ViewsProof.body_view va caller
-    have ebound : boundary' = boundary := Option.some.inj (named'.symm.trans named)
-    subst boundary'
-    have byRef : b.params[i]? = some (p.name, p.type, .ref) := by
-      rw [params]
-      unfold Boundary.bodyParams
-      rw [List.getElem?_map, hi]
-      simp [mode']
-    refine CallWrites.tail_apart d rfl byRef given targets ?_ e inRow cat a₀ copied c hc
-    intro pre post ws dest actual splitAt located
-    have arg := ReleaseOwners.check_at (R := A.run) _ (ViewsProof.clauses va.program).arguments
-      at'.body at'.atNode at'.state splitAt
-    have atCall : Ev.call fn actual ws dest true ∈ node.evs := by
-      change node.evs = pre ++ Ev.call fn actual ws dest true :: post at splitAt
-      rw [splitAt]
-      simp
-    have idx := found_at (f := fun q : BoundaryParam R.BodyTy => q.name) distinct hi
-    have calls : boundaryOf (R.functions src) (w.views.name fn) = some boundary := named
-    obtain ⟨g₉, hg, beq⟩ := Option.map_eq_some_iff.1 calls
-    rw [(d.capturePositions pre).2.2.1] at located ⊢
-    exact ViewsProof.tail_read_apart va h.ownership.views.calls caller at'.atNode atCall arg calls
-      (fun _ _ _ _ view => by
-        obtain ⟨_, _, _, o_eq⟩ := ViewsProof.viewAt_some view
-        rw [o_eq]
-        exact h.paths.appended _ _)
-      (beq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1) located hrd (by rw [eq]; exact idx)
+    exact transfer_read_apart h.static madeAt.source madeAt.owned.2 row point body boundary named i p hi mode' rd hrd
+      eq u ts given targets c (checked.writes c chosen)
   | called begins from_ pending₀ mode₀ stack row act depth path =>
     refine ⟨_, entry_begins runsₙ.toLandsAt ex' returns.ready begins, fun root => ?_⟩
     rw [depth] at path

@@ -161,7 +161,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
       obtain ⟨sig, entrySig, _⟩ := h.reads.entry fn mem
       refine ⟨.inl ⟨fn, mem, atEntry, callee⟩, ⟨sig, .inl ⟨fn, mem, atEntry, callee.symm, entrySig⟩⟩, ?_⟩
       exact source_compared (fn := fn) (strand := strand) (g := g) (events := events)
-        (c := .call entry passed dests resume) (inputs := inputs) h free ex apart bound
+        (c := .call entry passed dests resume) (inputs := inputs) h free ex reach apart bound.received bound.distinct
         ⟨⟨row.ready, row.running, row.row, .inl ⟨dests, resume, by rw [atEntry]⟩,
           .inl ⟨fn, mem, rfl, callee.symm⟩, at_.state, at_.traced, owed, declared, given, well, folds, someValue⟩,
           mem, callee⟩

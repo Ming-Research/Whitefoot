@@ -66,7 +66,7 @@ theorem exit_frame {f : SourceFn} (reads : R.Reads src) (hf : f ∈ (R.source sr
     (entry : (R.stateParams src).entry f = some sig) (entered : EntryFrame.Entered sig info)
     (contract : info.contract = sig.contract)
     {caller st : State (R.setting src)} {w : SValuation} (args : ReturnArgs (R.setting src) caller info w params)
-    (mem : ∀ e ∈ params, (e.name, e.held) ∈ passed) (bound : EntryRows.Bound m store act passed)
+    (mem : ∀ e ∈ params, (e.name, e.held) ∈ passed) (bound : EntryRows.Received m store act passed)
     {n : Machine SourcePt} {later : List (Machine SourcePt)} {s : StrandId} {h : Frame SourcePt}
     (own : h.readAct = act) (endReads : R.EndReadsIn src act fnName a (R.reading src n later s h) finish view)
     (first : a.entry = m.store) {start : SPt} (into : SymCode.into (R.symbolic src) start = .entry sig)
@@ -86,8 +86,8 @@ theorem exit_frame {f : SourceFn} (reads : R.Reads src) (hf : f ∈ (R.source sr
   · rw [(endReads.2 start sig into fn e.name param).1]
     unfold Reader.reading arrivalRead
     simp only [own, EntryRows.parameter_place plain]
-  · rw [first, bound.stored]
-    exact bindArgs_lookup store act passed bound.distinct (mem e he)
+  · rw [first]
+    exact (Store.get?_root _ _).trans (bound.bindings.placed _ _ (mem e he))
 
 theorem body_agrees {caller : State (R.setting src)} (formed : info.formedIn caller = true)
     (entered : EntryFrame.Entered sig info) (args : ReturnArgs (R.setting src) caller info v params)
