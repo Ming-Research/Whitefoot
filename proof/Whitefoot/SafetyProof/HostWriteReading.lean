@@ -159,7 +159,7 @@ theorem readWritable {args writes params targets read}
     rw [h] at mode
     change true = _ at mode
     refine .inr ⟨⟨b, es, ks, rfl⟩, Option.isSome_iff_exists.mpr ⟨ty, ?_⟩⟩
-    simpa only [← mode, if_true] using rest
+    simpa only [← mode, ite_true] using rest
 
 /-- The only value comparison needed for each write is with the argument
 actually selected by the control. An unrelated moved operand may be absent. -/
@@ -197,7 +197,8 @@ theorem targetsAtHost {Q : Type} {mk : SourcePt → List Passed → Q}
       apply List.map_congr_left
       intro w hw
       obtain ⟨e, found, _, same⟩ := recover w.1 (List.mem_map_of_mem hw)
-      simp only [Function.comp_apply, selectedBy, found, same]
+      simp only [selectedBy, found, same]
+      rfl
 
 #print axioms recoveredTargets
 #print axioms targetsAtHost
