@@ -1,9 +1,10 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.LengthExchange
+public import Whitefoot.DescribeProof.Expressions.ProjectedStages
 
 /-!
-# Length occurrences in source transfers (#2272)
+# Length and slice occurrences in source transfers (#2272)
 
 A sequence can end in arbitrary writes when no length follows them.
 Only sequences followed by more operands need the store count at exit.
@@ -34,55 +35,74 @@ theorem unchanged {keep : Act σ → Bool} (drops : DropsLeaves keep) (ev : _roo
     cases ev.rootless _ mem
 
 def Located (xs : List (Act σ)) : Prop :=
-  ∀ keep, DropsLeaves keep → ∀ {st : State σ}, StateLaws σ → HasEntry st → st.actsFormed (xs.filter keep) = true →
+  ∀ keep, DropsLeaves keep → ProjectionStages.Before (xs.filter keep) ∧
+    ∀ {st : State σ}, StateLaws σ → HasEntry st → st.actsFormed (xs.filter keep) = true →
     ∀ first rest name ref, xs.filter keep = first ++ .lengthOf name ref :: rest →
       ∃ rd, LengthAt rd st first name ref
 
 def Sequence (xs : List (Act σ)) : Prop :=
-  Located xs ∧ ∀ keep, DropsLeaves keep → ∀ {st : State σ}, StateLaws σ → HasEntry st →
+  Located xs ∧ ∀ keep, DropsLeaves keep → ProjectionStages.Blocks (xs.filter keep) ∧
+    ∀ {st : State σ}, StateLaws σ → HasEntry st →
     st.actsFormed (xs.filter keep) = true → KeepsCounts st (xs.filter keep)
 
-def Free (xs : List (Act σ)) : Prop := ∀ a ∈ xs, readsLength a = false
+def checksRun (a : Act σ) : Bool := readsLength a || ProjectionStages.isSlice a
+
+def Free (xs : List (Act σ)) : Prop := ∀ a ∈ xs, checksRun a = false
+
+theorem Free.no_slice (free : Free xs) (keep : Act σ → Bool) :
+    ∀ a ∈ xs.filter keep, ProjectionStages.isSlice a = false := by
+  intro a mem
+  have no := free a (List.mem_filter.1 mem).1
+  cases a <;> first | rfl | cases no
 
 theorem Free.located (free : Free xs) : Located xs := by
-  intro keep _ st _ _ _ first rest name ref eq
+  intro keep _
+  refine ⟨.free (free.no_slice keep), ?_⟩
+  intro st _ _ _ first rest name ref eq
   have mem : Act.lengthOf name ref ∈ xs.filter keep := eq.symm ▸ List.mem_append_right _ List.mem_cons_self
   cases free _ (List.mem_filter.1 mem).1
 
 theorem Located.ending (found : Located xs) (free : Free ys) : Located (xs ++ ys) := by
-  intro keep drops st laws entry formed first rest name ref eq
-  rw [List.filter_append] at formed eq
+  intro keep drops
+  rw [List.filter_append]
+  refine ⟨(found keep drops).1.ending (free.no_slice keep), ?_⟩
+  intro st laws entry formed first rest name ref eq
   rcases length_split eq with ⟨tail, left⟩ | ⟨inside, _, right⟩
-  · exact found keep drops laws entry (RootTypes.formed_append formed).1 first tail name ref left
+  · exact (found keep drops).2 laws entry (RootTypes.formed_append formed).1 first tail name ref left
   · have mem : Act.lengthOf name ref ∈ ys.filter keep := by
       rw [right]
       exact List.mem_append_right _ List.mem_cons_self
     cases free _ (List.mem_filter.1 mem).1
 
 theorem Sequence.thenLocated (h : Sequence xs) (k : Located ys) : Located (xs ++ ys) := by
-  intro keep drops st laws entry formed first rest name ref eq
-  rw [List.filter_append] at formed eq
+  intro keep drops
+  rw [List.filter_append]
+  refine ⟨(h.1 keep drops).1.append (h.2 keep drops).1 (k keep drops).1, ?_⟩
+  intro st laws entry formed first rest name ref eq
   obtain ⟨front, back⟩ := RootTypes.formed_append formed
   rcases length_split eq with ⟨tail, left⟩ | ⟨inside, rfl, right⟩
-  · exact h.1 keep drops laws entry front first tail name ref left
-  · obtain ⟨reading, stage⟩ := k keep drops laws (entry.acts laws front) back inside rest name ref right
-    exact ⟨reading, LengthAt.after (h.2 keep drops laws entry front) stage⟩
+  · exact (h.1 keep drops).2 laws entry front first tail name ref left
+  · obtain ⟨reading, stage⟩ := (k keep drops).2 laws (entry.acts laws front) back inside rest name ref right
+    exact ⟨reading, LengthAt.after ((h.2 keep drops).2 laws entry front) stage⟩
 
 theorem Sequence.append (h : Sequence xs) (k : Sequence ys) : Sequence (xs ++ ys) := by
   refine ⟨h.thenLocated k.1, ?_⟩
-  intro keep drops st laws entry formed
-  rw [List.filter_append] at formed ⊢
+  intro keep drops
+  rw [List.filter_append]
+  refine ⟨(h.2 keep drops).1.append (k.2 keep drops).1, ?_⟩
+  intro st laws entry formed
   obtain ⟨front, back⟩ := RootTypes.formed_append formed
-  exact KeepsCounts.append (h.2 keep drops laws entry front) (k.2 keep drops laws (entry.acts laws front) back)
+  exact KeepsCounts.append ((h.2 keep drops).2 laws entry front) ((k.2 keep drops).2 laws (entry.acts laws front) back)
 
 theorem operands (ops : OperandActs xs) (walk : LengthWalk rd xs) : Sequence xs := by
   constructor
   case right =>
     intro keep drops
     rw [unchanged drops ops.evaluated]
-    exact fun _ _ _ => KeepsCounts.operands ops
+    exact ⟨.ordinary (fun a mem => .operand (ops a mem)), fun _ _ _ => KeepsCounts.operands ops⟩
   intro keep drops
   rw [unchanged drops ops.evaluated]
+  refine ⟨.operands ops, ?_⟩
   intro st _ _ _ first rest name ref eq
   exact ⟨rd, LengthStages.operands (st := st) ops walk first rest name ref eq⟩
 
@@ -95,7 +115,8 @@ theorem place {p : Tree} {q : PlaceAt} (made : placeActs rd name fuel p = some (
 theorem expr {truth : σ.Ty} {e : Tree} (made : exprActs prm sp src rd truth fuel name e = some (xs, x)) :
     Sequence xs := by
   constructor <;> intro keep drops <;> rw [unchanged drops (expr_evaluated made)]
-  case right => exact fun laws entry => KeepsCounts.expr laws entry made
+  case right => exact ⟨(ProjectionStages.expr made).2, fun laws entry => KeepsCounts.expr laws entry made⟩
+  refine ⟨(ProjectionStages.expr made).1, ?_⟩
   intro st _ _ _ first rest name ref eq
   exact ⟨rd, expr_stages (st := st) made first rest name ref eq⟩
 
@@ -103,6 +124,7 @@ theorem truncated {truth : σ.Ty} {e : Tree} {n : Nat}
     (made : exprActs prm sp src rd truth fuel name e = some (xs, x)) : Located (xs.take n) := by
   intro keep drops
   rw [unchanged (xs := xs.take n) drops (fun a mem => expr_evaluated made a (List.mem_of_mem_take mem))]
+  refine ⟨(ProjectionStages.expr made).1.take n, ?_⟩
   intro st _ _ _ first rest name ref eq
   refine ⟨rd, expr_stages (st := st) made first (rest ++ xs.drop n) name ref ?_⟩
   calc
@@ -112,6 +134,7 @@ theorem truncated {truth : σ.Ty} {e : Tree} {n : Nat}
 theorem target {p : Tree} (made : targetActs rd fuel name x p = some xs) : Located xs := by
   intro keep drops
   rw [unchanged drops (target_evaluated made)]
+  refine ⟨ProjectionStages.target made, ?_⟩
   intro st _ _ _ first rest name ref eq
   exact ⟨rd, target_stages (st := st) made first rest name ref eq⟩
 
@@ -145,6 +168,7 @@ theorem moved {pos : SPos} {nm : String → String} {m : PartMove}
         obtain ⟨_, _, eq⟩ := List.mem_map.1 right
         cases eq
   rw [same]
+  refine ⟨.local_steps (ProjectionStages.moved made), ?_⟩
   intro st laws entry formed first rest name ref eq
   exact ⟨rd, part_move_at_entry laws entry made formed first rest name ref eq⟩
 
@@ -173,10 +197,9 @@ theorem handles {inner : List (String × String)} {tag : Nat → String → Stri
 
 theorem bindings {tag : Nat → String → String} {items : List ((Tree × String × String) × Nat)}
     (made : stateBinds sp rd tag items = some xs) : Sequence xs := by
-  have same : ∀ keep, DropsLeaves keep → xs.filter keep = xs := by
-    intro keep drops
+  have shape : ∀ a ∈ xs, checksRun a = false ∧ ∀ r, a ≠ .leave r := by
     induction items generalizing xs with
-    | nil => rw [stateBinds] at made; cases made; rfl
+    | nil => rw [stateBinds] at made; cases made; exact fun _ mem => nomatch mem
     | cons item rest ih =>
       obtain ⟨⟨_, _, _⟩, _⟩ := item
       rw [stateBinds] at made
@@ -186,19 +209,25 @@ theorem bindings {tag : Nat → String → String} {items : List ((Tree × Strin
       dsimp only at made
       obtain ⟨_, later, made⟩ := Option.bind_eq_some_iff.mp made
       cases made
-      rw [List.filter_append, ih later, List.filter_eq_self.mpr]
       intro a mem
-      cases h : keep a with
-      | true => rfl
-      | false =>
-        obtain ⟨_, rfl⟩ := drops _ h
-        simp at mem
-  constructor <;> intro keep drops <;> rw [same keep drops]
-  · intro st laws entry formed first rest name ref eq
-    subst xs
-    cases (state_binds_counted laws made entry.1 formed).2 _ (List.mem_append_right _ List.mem_cons_self)
-  · intro st laws entry formed
-    exact (state_binds_counted laws made entry.1 formed).1
+      rcases List.mem_append.1 mem with front | tail
+      · simp at front
+        rcases front with rfl | rfl | rfl <;> exact ⟨rfl, fun _ h => nomatch h⟩
+      · exact ih later a tail
+  refine ⟨Free.located (fun a mem => (shape a mem).1), ?_⟩
+  intro keep drops
+  have same : xs.filter keep = xs := by
+    apply List.filter_eq_self.mpr
+    intro a mem
+    cases h : keep a with
+    | true => rfl
+    | false =>
+      obtain ⟨r, eq⟩ := drops a h
+      exact False.elim ((shape a mem).2 r eq)
+  rw [same]
+  refine ⟨.openings made, ?_⟩
+  intro st laws entry formed
+  exact (state_binds_counted laws made entry.1 formed).1
 
 theorem parts {α : Type} {l : List α} {g : α → Option (List (Act σ) × String)}
     {results : List (List (Act σ) × String)} (made : l.mapM g = some results)
@@ -207,7 +236,9 @@ theorem parts {α : Type} {l : List α} {g : α → Option (List (Act σ) × Str
   clear made
   induction results with
   | nil => exact ⟨Free.located (fun _ mem => nomatch mem), by
-    intro _ _ _ _ _ _
+    intro _ _
+    refine ⟨.ordinary (fun _ mem => nomatch mem), ?_⟩
+    intro _ _ _ _
     exact KeepsCounts.operands operand_nil⟩
   | cons part rest ih =>
     exact (all part List.mem_cons_self).append (ih fun p mem => all p (List.mem_cons_of_mem _ mem))

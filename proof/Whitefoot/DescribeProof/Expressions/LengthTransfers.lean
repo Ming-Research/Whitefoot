@@ -241,4 +241,12 @@ theorem transfer {R : Reader} {prog : SourceProgram} (reads : R.Reads prog)
   · exact plain (code.2.1 n hn y hy) e
   · exact plain (code.2.2 s hs) e
 
+theorem before_slice {R : Reader} {prog : SourceProgram} (reads : R.Reads prog)
+    {p : SPt} {st : State (R.setting prog)} {first rest : List (Act (R.setting prog))}
+    {act : Act (R.setting prog)}
+    (mem : (p, some st, first ++ act :: rest) ∈ (R.symbolic prog).transfers (R.derives prog))
+    (hit : ProjectionStages.isSlice act = true) : ProjectionStages.Blocks first := by
+  have stages := (transfer reads mem (fun _ => true) (fun _ h => nomatch h)).1
+  exact stages first act rest hit (List.filter_eq_self.mpr fun _ _ => rfl)
+
 end Kernel.DescribeProof.LengthEdges
