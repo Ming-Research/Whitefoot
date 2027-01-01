@@ -21,30 +21,81 @@ def linked : Linked := (link thirdCaseSource (normal 12).inputs).get (by decide 
 theorem link_eq : link thirdCaseSource (normal 12).inputs = some linked :=
   (Option.some_get _).symm
 
-/-- Enumerate the actual lists, including every statement nested in the loop. -/
-private theorem cons {α : Type} {P : α → Prop} {x : α} {xs : List α}
-    (head : P x) (tail : ∀ y ∈ xs, P y) : ∀ y ∈ x :: xs, P y := by
-  simpa only [List.forall_mem_cons] using And.intro head tail
+/-- Recognize the two measured relations. Neither invariant type needs
+a decision procedure for equality of arbitrary certificates. -/
+private def grown : List HeaderInvariant → Bool
+  | [.rel n (.cmp .eq (.measure (.field (.name b) i) m) (.name a))] =>
+    decide ((n, b, i, m, a) = ("grown", "built", "inner", "len", "at"))
+  | _ => false
 
-private theorem nil {α : Type} {P : α → Prop} : ∀ y ∈ ([] : List α), P y := by simp
+private theorem grown_eq {hs : List HeaderInvariant} (h : grown hs = true) :
+    hs = [.rel "grown" (.cmp .eq (.measure (.field (.name "built") "inner") "len") (.name "at"))] := by
+  unfold grown at h
+  split at h <;> simp_all
+
+private def filled : Option LocalInvariant → Bool
+  | some ⟨n, .cmp .ge (.measure (.field (.name b) i) m) (.lit w false z), none⟩ =>
+    decide ((n, b, i, m, w, z) = ("complete", "built", "inner", "len", 64, 4))
+  | _ => false
+
+private theorem filled_eq {i : Option LocalInvariant} (h : filled i = true) :
+    i = some ⟨"complete", .cmp .ge (.measure (.field (.name "built") "inner") "len") (.lit 64 false 4),
+      none⟩ := by
+  unfold filled at h
+  split at h <;> simp_all
+
+private def headerOK (f : SourceFn) (x : SPos × Tree) : Bool :=
+  ((x.2.stmt.kids.filter (·.prod == "header_invariant")).mapM RelRead.headerInvariant).any fun hs =>
+    let actual := (stateParams linked).headerInvariants f x.1
+    let expected := hs.map (HeaderInvariant.measures setting.toRelSetting
+      (scopeNameTy linked.src linked.prm (stateParams linked) f (headerScope f x.1 x.2)))
+    (actual.isEmpty && expected.isEmpty) || (grown actual && grown expected)
+
+private def localOK (f : SourceFn) (x : SPos × Tree) : Bool :=
+  let actual := (stateParams linked).localInvariant f x.1
+  if x.2.stmt.prod = "invariant_stmt" then
+    (RelRead.localInvariant x.2.stmt).any fun i =>
+      filled actual && filled (some (i.measures setting.toRelSetting
+        (scopeNameTy linked.src linked.prm (stateParams linked) f (scopeAt f x.1))))
+  else actual.isNone
+
+private theorem statements :
+    linked.src.fns.all (fun f => (statementsOf f).all fun x =>
+      (headerOK f x && localOK f x) &&
+      (x.2.stmt.kids.find? (·.prod == "apart_clause")).isNone) = true := by
+  decide +kernel
 
 private theorem headers : HeadersRead linked.src linked.prm (stateParams linked) := by
-  unfold HeadersRead
-  repeat' first | apply nil | apply cons
-  all_goals exact ⟨_, rfl, rfl⟩
+  intro f hf x hx
+  have ok := List.all_eq_true.mp (List.all_eq_true.mp statements f hf) x hx
+  have h := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
+  unfold headerOK at h
+  obtain ⟨hs, read, agree⟩ := (Option.any_eq_true _ _).mp h
+  refine ⟨hs, read, ?_⟩
+  rcases Bool.or_eq_true_iff.mp agree with empty | measured
+  · obtain ⟨a, b⟩ := Bool.and_eq_true_iff.mp empty
+    exact (List.isEmpty_iff.mp a).trans (List.isEmpty_iff.mp b).symm
+  · obtain ⟨a, b⟩ := Bool.and_eq_true_iff.mp measured
+    exact (grown_eq a).trans (grown_eq b).symm
 
 private theorem locals : LocalsRead linked.src linked.prm (stateParams linked) := by
-  unfold LocalsRead
-  repeat' first | apply nil | apply cons
-  all_goals
-    first
-    | rw [if_pos (by rfl)]
-      exact ⟨_, rfl, rfl⟩
-    | rw [if_neg (by decide +kernel)]
-      rfl
+  intro f hf x hx
+  have ok := List.all_eq_true.mp (List.all_eq_true.mp statements f hf) x hx
+  have h := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).2
+  unfold localOK at h
+  dsimp only at h
+  split
+  · rename_i yes
+    rw [ite_eq_left yes] at h
+    obtain ⟨i, read, agree⟩ := (Option.any_eq_true _ _).mp h
+    obtain ⟨a, b⟩ := Bool.and_eq_true_iff.mp agree
+    exact ⟨i, read, (filled_eq a).trans (filled_eq b).symm⟩
+  · rename_i no
+    rw [ite_eq_right no] at h
+    exact Option.isNone_iff_eq_none.mp h
 
 theorem reading : ThirdCaseReading :=
-  ⟨linked, link_eq, headers, locals, by decide +kernel, by decide +kernel, rfl, rfl⟩
+  ⟨linked, link_eq, headers, locals, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-- No source construct here consumes a concurrency typing answer. -/
 theorem contextInputs :
@@ -52,17 +103,20 @@ theorem contextInputs :
     atomicStmtsOf linked.prm linked.src firstCaseTyping = [] ∧
     shareCasesOf linked.prm linked.src firstCaseTyping = [] ∧
     repeatableBodiesOf linked.prm linked.src firstCaseTyping = [] :=
-  ⟨rfl, rfl, rfl, rfl⟩
+  by
+    refine ⟨?_, ?_, ?_, ?_⟩ <;> apply List.isEmpty_iff.mp <;> decide +kernel
 
 theorem contexts : ThirdCaseContexts := by
   refine ⟨linked, link_eq, ?_, ?_, ?_⟩
   · obtain ⟨starts, atoms, shares, reps⟩ := contextInputs
     simp [sourceRejections, starts, atoms, shares, reps]
-  · unfold SeparationsRead
-    repeat' first | apply nil | apply cons
-    all_goals rfl
-  · repeat' first | apply nil | apply cons
-    all_goals rfl
+  · intro f hf x hx
+    have ok := List.all_eq_true.mp (List.all_eq_true.mp statements f hf) x hx
+    rw [Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp ok).2]
+    rfl
+  · intro f hf x hx
+    have ok := List.all_eq_true.mp (List.all_eq_true.mp statements f hf) x hx
+    exact Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp ok).2
 
 /-- The linked source names the same two specializations, local helper
 and process function as the calls of main. -/

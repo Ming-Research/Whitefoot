@@ -8,7 +8,7 @@ import all Init.Data.String.Slice
 import all Init.Data.String.Pattern.String
 import all Init.Data.String.Pattern.Basic
 import all Init.Data.String.Defs
-public import Whitefoot.ThirdCaseStatements
+public import Whitefoot.ThirdCaseProof.Source
 
 @[expose] public section
 
@@ -76,6 +76,14 @@ end Kernel.Modules
 namespace Kernel.HeapCase
 open Modules
 
+/-- Reuse the derivation from the bytes when projecting the module records. -/
+theorem sourceTrees : ReadRecords.treesOf bundle .source = [(file, thirdCaseTree)] := by
+  obtain ⟨tokens, derived⟩ := parses
+  have tree : ReadRecords.treeOf .source thirdCaseBytes = some thirdCaseTree := by
+    unfold ReadRecords.treeOf
+    rw [derived]
+  simp [ReadRecords.treesOf, bundle, tree]
+
 private def first : Select := fun xs => xs.head?.map (·.2)
 
 private def passes : Verdict → Bool
@@ -84,7 +92,9 @@ private def passes : Verdict → Bool
 
 set_option maxHeartbeats 4000000 in
 private theorem concrete : verdict 64 first = .accept := by
-  have h : passes (verdict 64 first) = true := by decide +kernel
+  have h : passes (verdict 64 first) = true := by
+    simp only [verdict, program, ReadRecords.readProgram, sourceTrees]
+    decide +kernel
   generalize verdict 64 first = v at h ⊢
   cases v <;> first | rfl | contradiction
 
@@ -102,6 +112,7 @@ additional instance visit. The polymorphic operations belong to the prelude. -/
 theorem recordDeclarations :
     program.records.map (fun r => (r.2.decls.map fun d => (d.name, d.generic))) =
       [[("total", false), ("main", false)], [("ExitStatus", false), ("exit_status", false)]] := by
+  simp only [program, ReadRecords.readProgram, sourceTrees]
   decide +kernel
 
 end Kernel.HeapCase

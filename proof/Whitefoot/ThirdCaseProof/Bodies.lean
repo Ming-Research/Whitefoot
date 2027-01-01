@@ -22,7 +22,7 @@ local instance : TypeSys Ty := L3.typeSys inv (fun _ _ _ => [])
 set_option maxHeartbeats 4000000
 
 theorem layout : ThirdCaseLayout :=
-  ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
+  ⟨rfl, rfl, rfl, rfl, by decide +kernel, fun _ => rfl⟩
 
 theorem ownershipAccepted : ThirdCaseOwnership := by
   unfold ThirdCaseOwnership
@@ -43,7 +43,7 @@ theorem functionOrder :
     callProgram.map (·.name) = ["main", "total", "box_slots_new#0", "place_back#1", exitFn.name] ∧
     callProgram.map (fun f => f.boundary.bodyParams) = (bodies false).map (·.params) ∧
     callProgram.map (fun f => f.boundary.results) = (bodies false).map (·.results) :=
-  ⟨rfl, rfl, rfl⟩
+  by decide +kernel
 
 /-- Chapter 7 stops before next and keeps len. The ownership call lists
 the writes after substituting the inner field for window. -/
