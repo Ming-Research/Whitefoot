@@ -657,6 +657,7 @@ import Fixtures.BodyReturns
 import Fixtures.CapturedReturn
 import Fixtures.CapturedFootprint
 import Fixtures.ScopedCountExit
+import Fixtures.RangePrefixes
 import Fixtures.CapturedCountTesting
 import Fixtures.ReturnedWrites
 import Fixtures.ArgumentStores
