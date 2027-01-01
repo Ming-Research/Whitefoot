@@ -73,54 +73,6 @@ variable (h : DescribePremises w permits src env start received) (covered : Runs
 
 include h covered free so filled row
 
-/-- The acts taken from a point the run passed. -/
-theorem traced_support {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs)
-    (within : ms <:+ m :: prior) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
-    (state : R.stateAt src p = some st) {acts : List (Act (R.setting src))}
-    (listed : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src)) :
-    ActsSupport body.row act st acts a inputs := by
-  obtain ⟨other, row', begins⟩ := traced_start h covered free so trace within hg name
-  obtain rfl := row.unique row'
-  obtain ⟨n, later, rfl⟩ := traced_some trace
-  have fills := filled n later (so_at so within)
-  exact listed_support h row (begins st state) hg name listed
-    (fills_at fills h.accepts h.reads h.laws hg name (.standing s act state ⟨a, trace, .inl rfl⟩) listed)
-
-/-- The acts taken after a call the run made returned. -/
-theorem returned_support {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs)
-    (within : ms <:+ m :: prior) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
-    (state : R.stateAt src p = some st) {q : SPt} {a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
-    (ended : R.CallEnded src s act ms p q a a1 args a2) {pre post : List (Act (R.setting src))}
-    {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p pre info post)
-    (taken : ActsTaken (R.setting src) st pre a a1 inputs args)
-    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    (ret : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-      CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
-      ReturnArgs (R.setting src) (st.applyAll pre) info v params)
-    (entry : ResultEntry (R.setting src) info result)
-    (posts : PostconditionsAtReturn (R.setting src) info
-      (returnFrame (R.setting src) params result a1.store a2.store a2.history))
-    (invs : InvariantsAtReturn (R.setting src) info
-      (returnFrame (R.setting src) params result a1.store a2.store a2.history))
-    {b : ArrivalAt (R.setting src)} {after : SValuation → Prop}
-    (rest : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll pre) info) post a2 b
-      (FromCall (st.applyAll pre) info a1 a2 result.held args) after)
-    (some_ : ∃ v, FromCall (st.applyAll pre) info a1 a2 result.held args v) :
-    ActsSupport body.row act (callContinuation (R.setting src) (st.applyAll pre) info) post a2
-      (FromCall (st.applyAll pre) info a1 a2 result.held args) := by
-  obtain ⟨other, row', begins⟩ := traced_start h covered free so trace within hg name
-  obtain rfl := row.unique row'
-  obtain ⟨n, later, rfl⟩ := traced_some trace
-  have fills := filled n later (so_at so within)
-  have listed := post_listed into state
-  obtain ⟨_, ⟨v, given, cover, _⟩, _⟩ := some_
-  obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
-  have known := (known_along (post := []) h hg (by rw [List.append_nil]; exact edge) name).2
-  obtain ⟨kept, place, _⟩ := (ret v given cover).1.1
-  exact listed_support h row (((begins st state).acts h.laws formed known taken ⟨v, given⟩).called h.laws call kept place)
-    hg name listed (fills_at fills h.accepts h.reads h.laws hg name
-      (.returned s act state trace ended into taken ret entry posts invs ⟨b, after, rest⟩) listed)
-
 /-- The acts of a transfer from either origin of a row's acts. -/
 theorem origin_support (origin : Origin R src m prior s act p st a inputs) (some_ : ∃ v, inputs v)
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {acts : List (Act (R.setting src))}
@@ -141,7 +93,7 @@ end Supports
 /-! ## What was valid before -/
 
 /-- Along the acts of a transfer no parameter the function uses becomes valid. -/
-theorem listed_back (h : DescribePremises w permits src env start received) (covered : RunsCovered)
+theorem listed_back (know : RunsKnown R src) (accepts : R.Accepts src)
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {body : Body R.BodyTy}
     (S : RowStart (knownOf R src g) body act st a) {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -149,27 +101,80 @@ theorem listed_back (h : DescribePremises w permits src env start received) (cov
     (taken : ActsTaken (R.setting src) st pre a b inputs out) (some_ : ∃ v, out v) :
     Back (knownOf R src g) (UsedIn R src g.name) a b := by
   intro r d uses found live
-  have know := runsKnown covered acceptedCodeFormed h.static
-  have formed := transfers_formed R src h.accepts h.reads _ _ _ listed
+  have formed := transfers_formed R src accepts know.reads _ _ _ listed
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   have formal : ∀ before after, pre = before ++ after → (st.applyAll before).formal? r = some d := by
     intro before after eq
     rw [eq, List.append_assoc] at listed
-    obtain ⟨wf, known⟩ := known_along h hg listed name
+    obtain ⟨wf, known⟩ := known_along_source accepts know.reads know.laws hg listed name
     rw [KnownReferents.formal_known wf, known]
     exact found
   have use : FixedUse (R := R) (src := src) st pre r d :=
-    SourceUse.fixed (p := p) (by unfold SourceUse; rw [name]; exact uses) know h.accepts listed
+    SourceUse.fixed (p := p) (by unfold SourceUse; rw [name]; exact uses) know accepts listed
       (formal pre [] (List.append_nil _).symm)
-  refine use.back h.laws formed.1 (fun before after eq => ?_) (fun before after eq => ?_) ?_ taken some_ live
+  refine use.back know.laws formed.1 (fun before after eq => ?_) (fun before after eq => ?_) ?_ taken some_ live
   · have grown := formed.1
     rw [eq, FormsProof.actsFormed_append, Bool.and_eq_true] at grown
-    exact (S.entries.kept (RootTypes.keeps_acts h.laws S.wf grown.1).nodes) (r, d) (StateProof.mem_of_lookup _ found)
+    exact (S.entries.kept (RootTypes.keeps_acts know.laws S.wf grown.1).nodes) (r, d) (StateProof.mem_of_lookup _ found)
   · have at_ := formal before after eq
     rw [eq, List.append_assoc] at listed
-    exact transfer_versions h.accepts h.reads h.laws listed at_
+    exact transfer_versions accepts know.reads know.laws listed at_
   · intro before action after eq writes
     exact fills before action (after ++ post) (by rw [eq, List.append_assoc]; rfl) writes
+
+/-- The same transfer origin supplies both the row comparison and
+backward validity. Only the write facts for this suffix are used. -/
+theorem supported_transfer (know : RunsKnown R src) (accepts : R.Accepts src)
+    (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+    (entries : EntryRowsListed w src) (filled : ThroughWritesFilled R src env start m prior)
+    {body : Body R.BodyTy} (row : FnRow R w src g body)
+    (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
+    (S : RowStart (knownOf R src g) body act st a)
+    (origin : TransferStart R src m prior p st a inputs)
+    {acts : List (Act (R.setting src))}
+    (listed : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
+    {b : ArrivalAt (R.setting src)} {out : SValuation → Prop}
+    (taken : ActsTaken (R.setting src) st acts a b inputs out) (some_ : ∃ v, out v) :
+    ActsSupport body.row act st acts a inputs ∧ Back (knownOf R src g) (UsedIn R src g.name) a b := by
+  have fills := fills_at filled accepts know.reads know.laws hg name origin listed
+  refine ⟨S.support know.laws (transfers_formed R src accepts know.reads _ _ _ listed) ?_ fills, ?_⟩
+  · intro pre post eq
+    rw [eq] at listed
+    exact ⟨(known_along_source accepts know.reads know.laws hg listed name).2,
+      row.selected_of_regions accepts know.reads know.laws ends entries hg listed name⟩
+  · exact listed_back (pre := acts) (post := []) know accepts hg name S (by simpa using listed)
+      (by simpa using fills) taken some_
+
+/-- The binding of a parameter is the activation's own. -/
+theorem unended_iff (know : RunsKnown R src) (accepts : R.Accepts src)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs)
+    (within : ms <:+ m :: prior) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {b : ArrivalAt (R.setting src)}
+    (place : b.place = a.place) {r : String} {d : FormalReads} (found : (knownOf R src g).lookup r = some d) :
+    Unended b d ↔ (R.setting src).refValid b.history (.binding act d.parameter) = true := by
+  have at_ := (traced_places know accepts ex trace within).2 g hg name
+    (r, d) (StateProof.mem_of_lookup _ found)
+  unfold Unended
+  rw [place, at_]
+  exact Iff.rfl
+
+/-- Another reading of a point a run stands at shows no parameter valid that was
+not. -/
+theorem settled_back_on (know : RunsKnown R src) (accepts : R.Accepts src)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs)
+    (within : ms <:+ m :: prior) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {b : ArrivalAt (R.setting src)}
+    (place : b.place = a.place) (valid : R.ValidFrom src act p a b) :
+    Back (knownOf R src g) (UsedIn R src g.name) a b := by
+  intro r d _ found live
+  obtain ⟨st, _, state, _⟩ := know.covered _ _ _ (traced_run trace)
+  obtain ⟨wf, known⟩ := known_state accepts know.reads know.laws state hg name
+  obtain ⟨⟨ver, root⟩, _⟩ := parameter_roots accepts know.reads know.laws state r d (by
+    rw [KnownReferents.formal_known wf, known]
+    exact found)
+  rw [unended_iff know accepts ex trace within hg name place found] at live
+  rw [unended_iff know accepts ex trace within hg name rfl found]
+  exact valid st state _ root live
 
 section Backs
 
@@ -180,34 +185,11 @@ variable (h : DescribePremises w permits src env start received) (covered : Runs
 include h covered free so
 
 omit free in
-/-- The binding of a parameter is the activation's own. -/
-theorem unended_iff {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs)
-    (within : ms <:+ m :: prior) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {b : ArrivalAt (R.setting src)}
-    (place : b.place = a.place) {r : String} {d : FormalReads} (found : (knownOf R src g).lookup r = some d) :
-    Unended b d ↔ (R.setting src).refValid b.history (.binding act d.parameter) = true := by
-  have at_ := (traced_places (runsKnown covered acceptedCodeFormed h.static) h.accepts so.execution trace within).2 g hg name
-    (r, d) (StateProof.mem_of_lookup _ found)
-  unfold Unended
-  rw [place, at_]
-  exact Iff.rfl
-
-omit free in
-/-- Another reading of a point a run stands at shows no parameter valid that was
-not. -/
 theorem settled_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs)
     (within : ms <:+ m :: prior) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {b : ArrivalAt (R.setting src)}
     (place : b.place = a.place) (valid : R.ValidFrom src act p a b) :
-    Back (knownOf R src g) (UsedIn R src g.name) a b := by
-  intro r d _ found live
-  have know := runsKnown covered acceptedCodeFormed h.static
-  obtain ⟨st, _, state, _⟩ := know.covered _ _ _ (traced_run trace)
-  obtain ⟨wf, known⟩ := known_state h.accepts h.reads h.laws state hg name
-  obtain ⟨⟨ver, root⟩, _⟩ := parameter_roots h.accepts h.reads h.laws state r d (by
-    rw [KnownReferents.formal_known wf, known]
-    exact found)
-  rw [unended_iff h covered so trace within hg name place found] at live
-  rw [unended_iff h covered so trace within hg name rfl found]
-  exact valid st state _ root live
+    Back (knownOf R src g) (UsedIn R src g.name) a b :=
+  settled_back_on (runsKnown covered acceptedCodeFormed h.static) h.accepts so.execution trace within hg name place valid
 
 include filled
 
@@ -220,7 +202,7 @@ theorem traced_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act m
   obtain ⟨_, _, begins⟩ := traced_start h covered free so trace within hg name
   obtain ⟨n, later, rfl⟩ := traced_some trace
   have fills := filled n later (so_at so within)
-  exact listed_back h covered hg name (begins st state) listed
+  exact listed_back (runsKnown covered acceptedCodeFormed h.static) h.accepts hg name (begins st state) listed
     (fills_at fills h.accepts h.reads h.laws hg name (.standing s act state ⟨a, trace, .inl rfl⟩) listed) taken some_
 
 /-- The same after a call the run made returned. -/
@@ -252,7 +234,8 @@ theorem returned_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act
   have known := (known_along (post := []) h hg (by rw [List.append_nil]; exact edge) name).2
   obtain ⟨kept, place, _⟩ := (ret v given cover).1.1
   have S := ((begins st state).acts h.laws formed known taken ⟨v, given⟩).called h.laws call kept place
-  exact listed_back (post := []) h covered hg name S (by rw [List.append_nil]; exact listed) (by
+  exact listed_back (post := []) (runsKnown covered acceptedCodeFormed h.static) h.accepts hg name S
+    (by rw [List.append_nil]; exact listed) (by
     rw [List.append_nil]
     exact fills_at fills h.accepts h.reads h.laws hg name
       (.returned s act state trace ended into taken ret entry posts invs ⟨b, after, rest⟩) listed) rest some_
@@ -268,7 +251,7 @@ theorem origin_back (origin : Origin R src m prior s act p st a inputs)
     · exact .standing s act state stands
     · subst point
       exact .inPlace s f edge
-  exact listed_back h covered hg name begins listed
+  exact listed_back (runsKnown covered acceptedCodeFormed h.static) h.accepts hg name begins listed
     (fills_at (filled m prior so) h.accepts h.reads h.laws hg name from_ listed)
     taken some_
 

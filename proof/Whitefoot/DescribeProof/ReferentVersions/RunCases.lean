@@ -170,22 +170,29 @@ theorem call_cuts (h : DescribePremises w permits src env start received) (cover
     (cuts.returned _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
       alive lasts before params result ret v given cover)⟩
 
-theorem trace_cases (h : DescribePremises w permits src env start received) (covered : RunsCovered)
-    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
-    (filled : FilledAtSource R src env start received) {body : Body R.BodyTy} (row : FnRow R w src g body)
-    (hg : g ∈ (R.source src).fns)
+/-- The cases for a single history. Every trace starts with the
+chosen function row. Writes are required only at nonempty suffixes,
+including the actual continuation of each compatible return. -/
+theorem trace_cases_on (know : RunsKnown R src) (accepts : R.Accepts src)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+    (entries : EntryRowsListed w src)
+    (filled : ∀ n later, n :: later <:+ m :: prior → ThroughWritesFilled R src env start n later)
+    {body : Body R.BodyTy} (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns)
+    (begins : ∀ ms p a inputs, ms <:+ m :: prior → R.Traced src s act ms p a inputs → p.fn = g.name →
+      ∀ st, R.stateAt src p = some st → RowStart (knownOf R src g) body act st a)
     (cuts : RunCuts R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior)) :
     TraceCases R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior) where
-  params := fun _ _ _ _ _ _ _ _ state => parameter_roots h.accepts h.reads h.laws state
+  params := fun _ _ _ _ _ _ _ _ state => parameter_roots accepts know.reads know.laws state
   acts := by
     intro ms p a inputs within trace name st state acts mid out taken some_ q b after goes
-    have listed := goes_listed h.reads state goes
-    exact ⟨transfers_formed R src h.accepts h.reads _ _ _ listed,
-      traced_support h covered free so filled row trace within hg name state listed,
-      traced_back (post := []) h covered free so filled trace within hg name state
-        (by rw [List.append_nil]; exact listed) taken some_⟩
+    obtain ⟨n, later, rfl⟩ := traced_some trace
+    have listed := goes_listed know.reads state goes
+    exact ⟨transfers_formed R src accepts know.reads _ _ _ listed,
+      supported_transfer know accepts ends entries (filled n later within) row hg name
+        (begins _ _ _ _ within trace name st state) (.standing s act state ⟨a, trace, .inl rfl⟩) listed taken some_⟩
   settled := fun _ _ _ _ _ within trace name place valid =>
-    settled_back h covered so trace within hg name place valid
+    settled_back_on know accepts ex trace within hg name place valid
   header := by
     intro L ms p a inputs within over name st state acts mid out taken q e eacts hd est into enter edge
     exact ⟨cuts.entered L ms p a inputs within over name st state acts mid out taken q e eacts hd est into enter,
@@ -193,24 +200,46 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
   returned := by
     intro ms p a inputs within trace name q a1 args a2 ended pre post info st into state taken params result ret
       entry posts invs b after rest some_
-    obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
-    have given := (unplaced_kept rest some_).1
-    have ⟨_, ⟨first, holds, cover, _⟩, _⟩ := given
-    have support := traced_support h covered free so filled row trace within hg name state edge
-    have whole : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
-      rw [List.append_nil]
-      exact edge
-    have since := returned_back h covered free so filled trace within hg name state ended into taken ret entry posts
-      invs rest some_
-    refine ⟨⟨support, returned_support h covered free so filled row trace within hg name state ended into taken ret
-      entry posts invs rest given⟩,
-      ((traced_back h covered free so filled trace within hg name state whole taken ⟨first, holds⟩).trans
-        (cuts.kept _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
-          ⟨first, holds, cover⟩ (ret first holds cover).1.1.2.1)).trans
-        since, fun alive lasts before => ?_⟩
-    have wf := FormsProof.acts_wellFormed h.laws (Formed.accepted_wellFormed R src h.accepts h.reads h.laws p st state) formed
-    exact call_from_inputs (params := params) h.laws wf call before
-      (call_cuts h covered free so row hg cuts trace within name ended into state taken ret (lasts.back since) before)
+    obtain ⟨n, later, rfl⟩ := traced_some trace
+    have startRow := begins _ _ _ _ within trace name st state
+    have fills := filled n later within
+    obtain ⟨edge, formed, call⟩ := call_transfer accepts know.reads into state
+    obtain ⟨_, ⟨first, holds, cover, _⟩, _⟩ := (unplaced_kept rest some_).1
+    obtain ⟨support, earlier⟩ := supported_transfer know accepts ends entries fills row hg name startRow
+      (.standing s act state ⟨a, trace, .inl rfl⟩) edge taken ⟨first, holds⟩
+    have whole : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by simpa using edge
+    have known := (known_along_source accepts know.reads know.laws hg whole name).2
+    have argsRow := startRow.acts know.laws formed known taken ⟨first, holds⟩
+    obtain ⟨kept, place, _⟩ := (ret first holds cover).1.1
+    obtain ⟨postSupport, since⟩ := supported_transfer know accepts ends entries fills row hg name
+      (argsRow.called know.laws call kept place)
+      (.returned s act state trace ended into taken ret entry posts invs ⟨b, after, rest⟩)
+      (post_listed into state) rest some_
+    have across := cuts.kept _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
+      ⟨first, holds, cover⟩ place
+    refine ⟨⟨support, postSupport⟩, (earlier.trans across).trans since, fun alive lasts before => ?_⟩
+    refine call_from_inputs (params := params) know.laws argsRow.wf.wellFormed call before ?_
+    intro v given cov
+    obtain ⟨back, actual⟩ := ret v given cov
+    have selected := row.selected_of_regions accepts know.reads know.laws ends entries hg whole name
+    exact ⟨back, actual, argsRow.returned know.laws selected call cov back (before v given cov)
+      (cuts.returned _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
+        alive (lasts.back since) before params result ret v given cov)⟩
+
+#print axioms trace_cases_on
+
+theorem trace_cases (h : DescribePremises w permits src env start received) (covered : RunsCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+    (filled : FilledAtSource R src env start received) {body : Body R.BodyTy} (row : FnRow R w src g body)
+    (hg : g ∈ (R.source src).fns)
+    (cuts : RunCuts R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior)) :
+    TraceCases R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior) := by
+  refine trace_cases_on (runsKnown covered acceptedCodeFormed h.static) h.accepts so.execution h.ends h.entries
+    (fun n later sub => filled n later (so_at so sub)) row hg ?_ cuts
+  intro ms p a inputs within trace name
+  obtain ⟨_, other, begins⟩ := traced_start h covered free so trace within hg name
+  obtain rfl := row.unique other
+  exact begins
 
 /-- A transfer's origin is a point of an activation of one function, whose row
 its entry's check gives. -/

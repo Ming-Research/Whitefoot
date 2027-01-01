@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.ReferentVersions.RunCases
 public import Whitefoot.DescribeProof.WaysKept.CallActs
 public import Whitefoot.SafetyProof.ArgumentWindows
 public import Whitefoot.SafetyProof.ReaderAnswers
@@ -87,6 +88,36 @@ theorem argumentInputs_of_trace (rules : MeasureRules R src)
     argument_support rules ends entries call row member name startRow⟩
   rw [name]
   exact cases_
+
+/-- Each trace supplies its own installation. The entry node identifies
+the same body for the current call and for every earlier trace of its
+function, even when the activation number alone would be ambiguous. -/
+theorem argumentInputs_on (rules : MeasureRules R src) (sound : DerivesSound (R.setting src) (R.derives src))
+    (ex : Execution (R.started src start received) env (m :: xs))
+    (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+    (entries : EntryRowsListed w src)
+    (filled : ∀ n later, n :: later <:+ m :: xs → ThroughWritesFilled R src env start n later)
+    (begins : ∀ s g, Ready m s g → ∀ ms p a inputs, ms <:+ m :: xs →
+      R.Traced src s g.readAct ms p a inputs → ∀ fn ∈ (R.source src).fns, (SPt.of g.point).fn = fn.name → p.fn = fn.name →
+      ∃ body, FnRow R w src fn body ∧ ∀ st, R.stateAt src p = some st →
+        RowStart (knownOf R src fn) body g.readAct st a)
+    (cuts : ∀ s g, Ready m s g → ∀ fn ∈ (R.source src).fns, (SPt.of g.point).fn = fn.name →
+      ∀ body, FnRow R w src fn body →
+        RunCuts R src s g.readAct fn.name body.row (knownOf R src fn) (UsedIn R src fn.name) (m :: xs)) :
+    ArgumentInputs w src m xs := by
+  have know := FormalsApart.runsKnown_of_rules runsCovered acceptedCodeFormed
+    rules.accepts rules.reads rules.laws sound
+  apply argumentInputs_of_trace rules ends entries
+  intro s g ready st inputs state trace fn member name
+  obtain ⟨body, row, here⟩ := begins s g ready _ _ _ _ (List.suffix_refl _) trace fn member name name
+  refine ⟨body, row, here st state, trace_cases_on know rules.accepts ex ends entries filled row member ?_
+    (cuts s g ready fn member name body row)⟩
+  intro ms p a prior sub walked named
+  obtain ⟨_, other, origin⟩ := begins s g ready ms p a prior sub walked fn member name named
+  obtain rfl := row.unique other
+  exact origin
+
+#print axioms argumentInputs_on
 
 /-- Once the cases on this history are known, the recorded source run
 suffices to obtain the value comparison for every covered argument input.
