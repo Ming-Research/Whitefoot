@@ -3428,6 +3428,8 @@ public import Whitefoot.DescribeProof.Expressions.LengthExchange
 public import Whitefoot.DescribeProof.Expressions.LengthEdges
 public import Whitefoot.DescribeProof.Expressions.LengthStatements
 public import Whitefoot.DescribeProof.Expressions.LengthTransfers
+public import Whitefoot.DescribeProof.Expressions.RowBlocks
+public import Whitefoot.DescribeProof.Expressions.RowLists
 public import Whitefoot.DescribeProof.Expressions.LengthsCounted
 public import Whitefoot.DescribeProof.Expressions.MeasureTypes
 public import Whitefoot.DescribeProof.Expressions.PlaceMeasures

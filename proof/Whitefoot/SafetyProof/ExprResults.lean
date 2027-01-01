@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.SafetyProof.SiteResults
-public import Whitefoot.DescribeProof.Expressions.Operations
+public import Whitefoot.DescribeProof.Expressions.RowBlocks
 public import Whitefoot.DescribeProof.RootTypes.Evaluated
 
 /-!
@@ -21,6 +21,7 @@ namespace Kernel.SiteResults
 
 open StateProof StateProof.Extend DescribeProof DescribeProof.RootTypes
 open SiteEdges (ResultsTyped)
+open RowBlocks (expr_rowFree)
 
 /-! ## The acts -/
 
@@ -52,43 +53,6 @@ private theorem last_row {name name' r r' : String} {args args' : List String} {
       obtain ⟨same, rest⟩ := List.cons.inj eq
       obtain ⟨one, two⟩ := last_row (fun b mem => free b (List.mem_cons_of_mem _ mem)) rest
       exact ⟨by rw [one, same], two⟩
-
-/-- An expression that applies no row makes no operation. -/
-private theorem expr_rowFree {fuel : Nat} {name x : String} {e : Tree} {acts : List (Act σ)} {truth : σ.Ty}
-    (none_ : rowApplied prm src e = none) (made : exprActs prm sp src rd truth fuel name e = some (acts, x)) :
-    RowFree acts := by
-  have whole := made
-  unfold rowApplied at none_
-  unfold exprActs at made
-  dsimp only at none_ made
-  split at made
-  · next hk =>
-    rw [hk] at none_
-    cases none_
-  · exact atom_rowFree made
-  · next hk =>
-    rw [hk] at none_
-    cases none_
-  · next ck hk =>
-    split at made
-    · next row target =>
-      rw [hk] at none_
-      have none_ : (match resolveCall prm src (.node "call" ck) with
-          | .operation row => some (rowKeyOf row (callTargs ck), (callArgs ck).map Prod.snd)
-          | _ => none) = none := none_
-      rw [target] at none_
-      cases none_
-    · next target => exact exchange_rowFree hk target whole
-    · obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
-      cases made
-      exact rowFree_one rfl
-    · obtain ⟨parts, each, made⟩ := Option.bind_eq_some_iff.1 made
-      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
-      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
-      cases made
-      exact rowFree_append (parts_of _ 0 _ each).rowFree (rowFree_one rfl)
-    · cases made
-  · cases made
 
 /-- After the acts of an expression's operands each operand's name stands for a
 value of the type the reading gives the operand. -/
