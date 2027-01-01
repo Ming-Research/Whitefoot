@@ -44,8 +44,7 @@ theorem counted {st : Strand SourcePt} {s : Store} {q : SourcePt} {g : Frame Sou
   obtain ⟨z, got, rfl⟩ := valued
   unfold seenBy at got
   rw [home_binding at_ ordinary r, shared] at got
-  unfold countIn
-  rw [got]
+  simp only [countIn, got]
 
 /-! ## The values the readings give -/
 
@@ -101,7 +100,7 @@ theorem visit_value {first y : StrandId} {start : Machine SourcePt} {seen : List
     · cases top
   have now : offsetAt y q.fn u (.value r q.here) = some (v (.at i)) := by
     unfold offsetAt
-    rw [look, Option.bind_some]
+    simp only [look, Option.bind_some]
     cases frames : st.frames with
     | nil =>
       rw [frames] at head

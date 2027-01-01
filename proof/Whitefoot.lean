@@ -1436,6 +1436,7 @@ public import Whitefoot.CallProof.MemberCells
 public import Whitefoot.CallProof.MemberHistory
 public import Whitefoot.CallProof.LocalHistory
 public import Whitefoot.CallProof.AloneAtLaunch
+public import Whitefoot.CallProof.ChosenVisit
 public import Whitefoot.CallProof.MemberWalk
 public import Whitefoot.CallProof.MemberStart
 public import Whitefoot.CallProof.MemberTouches
