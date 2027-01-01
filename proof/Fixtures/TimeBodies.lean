@@ -45,7 +45,7 @@ private def check (label text : String) (names : List String) : IO Unit := do
 #eval check "redirect" (include_str "../../tests/conformance/cases/run-sysout-redirect-same-sink-order.wf") []
 #eval check "deadline" (include_str "../../tests/conformance/cases/systime-run-deadline-ends-accept.wf") ["instant_reached"]
 
-/-- A matching filename alone, or the same text in a user file, cannot
+/- A matching filename alone, or the same text in a user file, cannot
 give a body the cancellation constructors. -/
 #eval show IO Unit from do
   let root := Modules.Reader.stdDir

@@ -440,13 +440,14 @@ def Control.concurrent : Control P → Bool
   | _ => false
 
 /-- The controls the row of a library definition's body may end with: going
-on, leaving scopes, a creation, a close, an input and a return. A library body
+on, leaving scopes, a creation, a share, a close, an input and a return. A library body
 calls and starts nothing, asks the host for nothing and has no atomic
 statement. -/
 def Control.suppliedRow : Control P → Bool
   | .goto _ => true
   | .scopeExit .. => true
   | .create .. => true
+  | .share .. => true
   | .close .. => true
   | .input .. => true
   | .ret _ => true

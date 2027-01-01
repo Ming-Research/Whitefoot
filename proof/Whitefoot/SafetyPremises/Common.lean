@@ -83,6 +83,35 @@ start are the program's from `start` (`startWith_started`). -/
 def Reader.started (R : Reader) (src : SourceProgram) (start : EntryStart) (received : start.Formed) :
     Started SiteCode := ⟨R.code src, start, received⟩
 
+/-- The execution carries the very table prepared with its environment. -/
+def Reader.startedFor (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (formed : start.Formed) {c : Prelude.LinkedSites} (_prepared : R.codeFor src env.inputs = some c) :
+    Started Prelude.LinkedSites := ⟨c, start, formed⟩
+
+/-- Chapter 9 uses the linked entry and continuation layout and evaluates
+operands with the parameters installed in the same site's rows. -/
+def Witness.realizationFor {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
+    {c : Prelude.LinkedSites} (_prepared : R.codeFor src env.inputs = some c) :
+    Realization R.BodyTy SourcePt :=
+  let layout := c.layout (R.layout src)
+  { w.realization src with
+    site := layout.site, entry := layout.entry, supplied := layout.supplied
+    operand := sourceOperand c.sites }
+
+/-- Chapter 7 keeps the witness's valuation and uses the ownership
+numbering of the linked program, including its private continuations. -/
+def Witness.realizedFor {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (formed : start.Formed) {c : Prelude.LinkedSites}
+    (prepared : R.codeFor src env.inputs = some c) (nodes : NodeMap SourcePt R.BodyTy) :
+    Realized (Started Prelude.LinkedSites) SourcePt R.BodyTy where
+  code := R.startedFor src env start formed prepared
+  env := env
+  tc := R.cells src
+  pr := R.answers src
+  prog := R.bodies src
+  nodeOf := nodes
+  val := w.ownVal
+
 /-- How a witness reads the views of the program's sites at their launches, with
 chapter 9's targets. The views are the reader's own. -/
 def Witness.launchReading {R : Reader} (w : Witness R) (src : SourceProgram) :

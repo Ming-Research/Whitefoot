@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.SafetyPremises.Common
 public import Whitefoot.ReadProgram.Library
 public import Whitefoot.Prelude.LinkedTurn
 
@@ -10,9 +11,11 @@ public import Whitefoot.Prelude.LinkedTurn
 namespace Kernel
 open Prelude
 
-def Reader.startedFor (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
-    (formed : start.Formed) {c : LinkedSites} (_prepared : R.codeFor src env.inputs = some c) :
-    Started LinkedSites := ⟨c, start, formed⟩
+theorem Reader.startedFor_start {R : Reader} {src : SourceProgram} {env : Env}
+    {start : EntryStart} (formed : start.Formed) {c : LinkedSites}
+    (prepared : R.codeFor src env.inputs = some c) :
+    Machine.start (R.startedFor src env start formed prepared) = R.startOf src start :=
+  (Reader.execution_parts prepared).2.2.2.1 start
 
 namespace ReadProgram
 
@@ -50,8 +53,7 @@ private theorem bodyNames {inp : ReadBodies.Inputs Ty} {place : ReadBodies.Placi
   unfold ReadBodies.readBodies at ok
   split at ok <;> cases ok
   constructor
-  · rw [List.map_map, List.map_map]
-    rfl
+  · simp only [List.map_map, Function.comp_def]
   · simp only [List.length_map]
 
 def Points.Numbered (ps : Points) (b : Built) (o : Outer) : Prop :=
