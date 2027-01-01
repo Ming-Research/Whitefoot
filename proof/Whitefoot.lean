@@ -2063,6 +2063,7 @@ public import Whitefoot.PlaceWalk
 public import Whitefoot.PlaceAccesses
 public import Whitefoot.OperandReads
 public import Whitefoot.WalkAtLaunch
+public import Whitefoot.OrderedReading
 public import Whitefoot.ReferencePrefixes
 public import Whitefoot.ReferenceEdges
 public import Whitefoot.ReferenceInputs
