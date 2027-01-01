@@ -40,6 +40,25 @@ theorem headerCounts (view : b.store = m.asSource.store) (carry : k.Carries b q)
 /-- Use the actual lookup to identify the prepared value before looking
 up its declaration in the projected activation. This covers a range
 with no elements, whose base still determines the key flag. -/
+theorem headerSelected {T : Type} {body : Body T} {runs : String → Option Bool}
+    {act : ActId} {p : Place} {x : String} {v : Held} {ty : T}
+    (view : b.store = m.asSource.store) (carry : k.Carries b q)
+    (get : m.store.get? p = some v) (ref : v.targets.isSome = true)
+    (mapped : p.renamed (viewNames m.running) = Place.binding act x)
+    (held : ReferenceKinds.HeldSo body runs q.store act)
+    (named : body.decl? x = some (ty, .ref)) :
+    ∃ z, v.sel? = some z ∧ z.run? = runs x := by
+  have found := headerGet view carry get
+  rw [mapped] at found
+  cases v with
+  | owned _ => cases ref
+  | ref p ks =>
+    exact ⟨.one p, rfl, held x ty named _ (.one (p.renamed (viewNames m.running))) found rfl⟩
+  | range base es ks =>
+    let g := viewNames m.running
+    exact ⟨.elems base es, rfl, held x ty named _
+      (.elems ⟨base.toPlace.renamed g, base.start⟩ (es.map (·.renamed g))) found rfl⟩
+
 theorem headerSelection {T : Type} {body : Body T} {runs : String → Option Bool}
     {act : ActId} {r : StrandReach} {home : String → ActId} {names : List String}
     {value : String → Held}
@@ -55,16 +74,7 @@ theorem headerSelection {T : Type} {body : Body T} {runs : String → Option Boo
   have ref := prepared.reference x mem
   rw [Option.some.inj ((prepared.lookup x mem).symm.trans get)] at ref
   obtain ⟨ty, named⟩ := decl x mem
-  have found := headerGet view carry get
-  rw [mapped x mem] at found
-  cases v with
-  | owned _ => cases ref
-  | ref p ks =>
-    exact ⟨.one p, rfl, held x ty named _ (.one (p.renamed (viewNames m.running))) found rfl⟩
-  | range base es ks =>
-    let g := viewNames m.running
-    exact ⟨.elems base es, rfl, held x ty named _
-      (.elems ⟨base.toPlace.renamed g, base.start⟩ (es.map (·.renamed g))) found rfl⟩
+  exact headerSelected view carry get ref (mapped x mem) held named
 
 private theorem headerEndpointAllowed {r : StrandReach} {base : ActId} {x : String} {v : Held}
     (straight : r.redirect = []) (live : base ∈ q.store.acts)
@@ -180,6 +190,7 @@ theorem projectedHeaderAnswers {T K : Type} [DecidableEq T] {tc : TypeCells T}
 #print axioms projectedHeaderAnswers
 #print axioms headerGet
 #print axioms headerCounts
+#print axioms headerSelected
 #print axioms headerSelection
 
 end Kernel.MemberEntry
