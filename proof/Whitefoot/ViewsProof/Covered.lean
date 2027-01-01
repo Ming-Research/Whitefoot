@@ -445,7 +445,22 @@ theorem under_at (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accept
       let zpath : CodePath := { q with steps := q.steps ++ e₁.steps.map (substStep callee site.args) }
       let z : CallEffect := ⟨i', ⟨e₁.cat == .writes, zpath⟩, some e₁.steps⟩
       have hz : z ∈ callee.substRow site.args := mem_substRow.mpr ⟨e₁, he₁, i', hi', paths, hp, q, hq, rfl⟩
-      have contributed : z.access ∈ nodeContributes prog v' n' := by
+      have covered := ca.covered
+      unfold rowAtSite at covered
+      obtain ⟨formal, lookup, u, hu, cov⟩ : ∃ formal, boundaryOf prog site.callee = some formal ∧
+          ∃ u ∈ formal.substRow site.args, StateProof.SuppliedComparison.covers z u = true := by
+        cases lookup : boundaryOf prog site.callee with
+        | none => rw [lookup] at covered; cases covered
+        | some formal =>
+          rw [lookup] at covered
+          exact ⟨formal, rfl, List.any_eq_true.mp (List.all_eq_true.mp covered z hz)⟩
+      simp only [StateProof.SuppliedComparison.covers, Bool.and_eq_true, beq_iff_eq] at cov
+      obtain ⟨⟨⟨ordinal, writes⟩, roots⟩, steps⟩ := cov
+      have stronger : z.access.write = true → u.access.write = true := by
+        intro w
+        simpa [w] using writes
+      have pre := List.isPrefixOf_iff_prefix.mp steps
+      have contributed : u.access ∈ nodeContributes prog v' n' := by
         unfold nodeContributes
         refine List.mem_append_right _ ?_
         have hs := ca.makes
@@ -454,14 +469,14 @@ theorem under_at (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accept
           rw [hx] at hs
           cases hs
           dsimp only
-          rw [ca.calls]
-          exact List.mem_map.mpr ⟨z, row_accesses hz, rfl⟩
+          rw [lookup]
+          exact List.mem_map.mpr ⟨u, row_accesses hu, rfl⟩
         | tail s facts =>
           rw [hx] at hs
           cases hs
           dsimp only
-          rw [ca.calls]
-          exact List.mem_map.mpr ⟨z, row_accesses hz, rfl⟩
+          rw [lookup]
+          exact List.mem_map.mpr ⟨u, row_accesses hu, rfl⟩
         | _ => rw [hx] at hs; cases hs
       have ypath : y.access.path = { q with steps := q.steps ++ staticSteps e₁.steps } := by
         rw [eqy]
@@ -493,19 +508,24 @@ theorem under_at (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accept
               | tail s facts => rw [hx] at two hs; cases hs; exact two
               | _ => rw [hx] at hs; cases hs
             unfold constArgsOk at ok
-            rw [ca.calls] at ok
-            have param := List.findIdx?_eq_some_iff_getElem.mp hi'
+            rw [lookup] at ok
+            have written : u.access.write = true := stronger writes
+            obtain ⟨e₂, he₂, k₂, hi₂, _, _, _, _, eq₂⟩ := mem_substRow.mp hu
+            rw [eq₂] at written ordinal
+            change i' = k₂ at ordinal
+            subst k₂
+            have param := List.findIdx?_eq_some_iff_getElem.mp hi₂
             obtain ⟨len, named, _⟩ := param
             have three := List.all_eq_true.mp ok i' (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hp).1)
             try dsimp only at three
-            rw [hp, List.getElem?_eq_getElem (show i' < callee.params.length from len)] at three
+            rw [hp, List.getElem?_eq_getElem (show i' < formal.params.length from len)] at three
             dsimp only at three
             have yes : (paths.any fun x => match x.root with
                 | .constant _ => true
                 | _ => false) = true := List.any_eq_true.mpr ⟨q, hq, by rw [root]⟩
-            have also : (callee.row.any fun e => e.root == (callee.params[i']'len).name && e.cat == .writes) = true := by
-              refine List.any_eq_true.mpr ⟨e₁, he₁, Bool.and_eq_true_iff.mpr ⟨?_, writes⟩⟩
-              have : (callee.params[i']'len).name = e₁.root := beq_iff_eq.mp named
+            have also : (formal.row.any fun e => e.root == (formal.params[i']'len).name && e.cat == .writes) = true := by
+              refine List.any_eq_true.mpr ⟨e₂, he₂, Bool.and_eq_true_iff.mpr ⟨?_, written⟩⟩
+              have : (formal.params[i']'len).name = e₂.root := beq_iff_eq.mp named
               rw [this]
               exact beq_self_eq_true _
             rcases Bool.or_eq_true_iff.mp three with none' | none'
@@ -516,22 +536,28 @@ theorem under_at (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accept
         rfl
       | refParam x =>
         have zroot : z.access.path.root = .refParam x := root
-        obtain ⟨e', he', param, cat, m, len, place⟩ := entry_of cl.rows hb hn at' hv eff2 contributed zroot
+        obtain ⟨e', he', param, cat, m, len, place⟩ := entry_of cl.rows hb hn at' hv eff2 contributed (roots.symm.trans zroot)
         have cut : staticSteps z.access.path.steps = staticSteps y.access.path.steps := by
           rw [ypath]
           exact static_append callee site.args q.steps e₁.steps
+        have lenU := len
+        have len : m ≤ (staticSteps z.access.path.steps).length :=
+          Nat.le_trans len (takeWhile_prefix RStep.isStatic pre).length_le
         rw [cut] at len
         have take : z.access.path.steps.take m = y.access.path.steps.take m := by
           rw [take_static _ len, take_static _ (by rw [cut]; exact len), cut]
         have path : ({ z.access.path with steps := z.access.path.steps.take m } : CodePath) =
             { y.access.path with steps := y.access.path.steps.take m } := by
           rw [take, ypath]
-        rw [path] at place
+        have first : ({ u.access.path with steps := u.access.path.steps.take m } : CodePath) =
+            { z.access.path with steps := z.access.path.steps.take m } := by
+          rw [take_prefix pre (Nat.le_trans lenU (static_anchor _)), roots]
+        rw [first, path] at place
         have same := Loc.path.inj (Option.some.inj
           ((known m (Nat.le_trans len (static_anchor _))).symm.trans place))
         refine under_of he' param ?_ (lroot.trans (qroot.trans root)) resolved same.symm
         intro isWrite
-        exact cat (by rw [← isWrite, ← write, ywrite])
+        exact cat (stronger (by rw [← isWrite, ← write, ywrite]))
       | binding y' => unfold underEntry; rw [resolved, lroot.trans (qroot.trans root)]; rfl
       | state y' => unfold underEntry; rw [resolved, lroot.trans (qroot.trans root)]; rfl
     · rintro p g as ws rfl l hl

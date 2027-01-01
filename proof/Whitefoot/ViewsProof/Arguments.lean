@@ -73,7 +73,8 @@ structure CallAt (tc : TypeCells T) (bodies : OwnProgram T) (prog : Prog T K) (s
     (v : BodyView T) (n : Nat) (o : OverlapAt T) (site : CallSite) (callee : Boundary T K) : Prop where
   view : viewAt prog states vm fn j = some (f, v, n, o)
   makes : (v.node n).callSite? = some site
-  calls : boundaryOf prog site.callee = some callee
+  calls : boundaryOf prog site.targetName = some callee
+  covered : rowAtSite prog site callee = true
   count : args.length = site.args.length
   same : ∀ (i : Nat) (a : Arg T), args[i]? = some a → ∃ x, site.args[i]? = some x ∧ o.sameArg st a x = true
   selectors : o.sameSelectors st args site = true
@@ -101,14 +102,14 @@ theorem call_at {fn : Nat} {c : Ctx T} {st : AState T} {e : Ev T}
     | some site =>
       rw [hs] at h
       dsimp only at h
-      cases hc : boundaryOf prog site.callee with
+      cases hc : boundaryOf prog site.targetName with
       | none => rw [hc] at h; cases h
       | some callee =>
         rw [hc] at h
         dsimp only at h
         simp only [Bool.and_eq_true] at h
-        obtain ⟨⟨⟨⟨len, same⟩, sel⟩, paths⟩, eff⟩ := h
-        refine ⟨f, v, n, o, site, callee, ⟨hv, hs, hc, beq_iff_eq.mp len, ?_, sel, ?_, ?_⟩, ?_⟩
+        obtain ⟨⟨⟨⟨⟨covered, len⟩, same⟩, sel⟩, paths⟩, eff⟩ := h
+        refine ⟨f, v, n, o, site, callee, ⟨hv, hs, hc, covered, beq_iff_eq.mp len, ?_, sel, ?_, ?_⟩, ?_⟩
         · intro i a ha
           obtain ⟨hi, _⟩ := List.getElem?_eq_some_iff.mp ha
           have here := List.all_eq_true.mp same i (List.mem_range.mpr hi)
@@ -133,7 +134,7 @@ theorem call_at {fn : Nat} {c : Ctx T} {st : AState T} {e : Ev T}
 /-- The limit at one call. -/
 theorem coarse_at (h : coarseCallsOk prog states = true) {f : Fn T K} (hf : f ∈ prog) {v : BodyView T}
     (hv : f.body = some v) {n : Nat} (hn : n < v.nodes.length) {site : CallSite}
-    (hs : (v.node n).callSite? = some site) {callee : Boundary T K} (hc : boundaryOf prog site.callee = some callee) :
+    (hs : (v.node n).callSite? = some site) {callee : Boundary T K} (hc : boundaryOf prog site.targetName = some callee) :
     cutCallOk callee ((states f.name n).withRow f.boundary) (v.written n) site = true ∧
       wholeCallOk callee ((states f.name n).withRow f.boundary) site = true := by
   unfold coarseCallsOk callsAll at h

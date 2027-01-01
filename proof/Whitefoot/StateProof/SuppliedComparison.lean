@@ -21,13 +21,6 @@ open ComparedCalls
 
 variable {T K P : Type} [TypeSys T] [ContractReads K]
 
-/-- A covering effect must belong to the same operand even when two
-operands happen to be the same place. A write must cover a write. -/
-def covers (actual formal : CallEffect) : Bool :=
-  actual.arg == formal.arg && (!actual.access.write || formal.access.write) &&
-    actual.access.path.root == formal.access.path.root &&
-    formal.access.path.steps.isPrefixOf actual.access.path.steps
-
 /-- Row reads may use a formal write. Only proof reads may also use a
 formal footprint. Captured lengths are handled by EFF-5's footprint. -/
 def coveredAt (actual formal : Boundary T K) (args : List CallArg) : Bool :=

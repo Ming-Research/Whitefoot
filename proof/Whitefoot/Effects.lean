@@ -317,6 +317,13 @@ structure CallEffect where
   declared : Option (List RStep)
   deriving DecidableEq, Repr
 
+/-- A covering effect must belong to the same operand even when two
+operands happen to be the same place. A write must cover a write. -/
+def StateProof.SuppliedComparison.covers (actual formal : CallEffect) : Bool :=
+  actual.arg == formal.arg && (!actual.access.write || formal.access.write) &&
+    actual.access.path.root == formal.access.path.root &&
+    formal.access.path.steps.isPrefixOf actual.access.path.steps
+
 -- spec EFF-2 621860c43ebc51b0
 /-- The substituted row: each entry rooted at reference parameter `i` takes
 each path of actual argument `i`'s path set and appends its suffix, its

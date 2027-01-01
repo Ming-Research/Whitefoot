@@ -281,7 +281,7 @@ def HostSelections (caller callee : List RowEntry) {R : Reader} (w : Witness R) 
       (∀ other ∈ paths, ∀ place, (R.nodeStates src fn i).resolve other = some place →
         argLocHolds (R.cells src) (w.callVal m g) store g.act place ts u.base = true →
           HostSelectedWrite caller callee m.store g.act x u place.root) ∧
-      ∀ actual, boundaryOf (R.functions src) site.callee = some actual →
+      ∀ actual, boundaryOf (R.functions src) site.targetName = some actual →
         actual.params.findIdx? (·.name == x) = some k →
         (x, []) ∈ actual.entriesOf .writes → BareWrite callee x
 
@@ -356,7 +356,7 @@ theorem HostSelections.written {R : Reader} {w : Witness R} {src : SourceProgram
     (passed : HostPassed (R.setting src) sig args writes params targets)
     (formed : sig.formed = true) (unique : (params.map (·.name)).Nodup)
     (whole : ∀ w ∈ (R.setting src).rowWrites sig.fn, w.2 = { path := [] })
-    {actual : Boundary R.BodyTy R.Clause} (lookup : boundaryOf (R.functions src) site.callee = some actual)
+    {actual : Boundary R.BodyTy R.Clause} (lookup : boundaryOf (R.functions src) site.targetName = some actual)
     (names : sig.params.map (·.1) = actual.params.map (·.name))
     (regions : actual.regionsRead (R.setting src) sig.fn = true) :
     ∀ e ∈ params, e.held.targets.isSome = true → ∀ region,

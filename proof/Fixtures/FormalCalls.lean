@@ -1,5 +1,5 @@
 import Whitefoot.StateProof.SuppliedComparison
-import Whitefoot.ReadProgram.Parallel.Defs
+import Fixtures.ParallelLaws
 import Fixtures.GenericBodies
 import Fixtures.ProgramRows
 import Whitefoot.FirstCase
@@ -254,6 +254,9 @@ private def checkHostWrites : IO Unit := do
   let .ok r := readParallel given hostWrites | throw (IO.userError "missing parallel reading")
   let _ := r.built.typeSys
   let [link] := r.outer.formals | throw (IO.userError "expected one formal call")
+  let views := ParallelLaws.testViews r
+  unless views[4]? == some true && views[6]? == some true do
+    throw (IO.userError s!"nodesAgree and argumentsAgree must hold for both calls: {views}")
   let mut hits := []
   for c in r.outer.calls do
     let bound := c.caller == link.caller
