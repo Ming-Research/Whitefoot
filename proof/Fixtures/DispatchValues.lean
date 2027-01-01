@@ -62,6 +62,7 @@ inductive Cell where
   deriving DecidableEq
 
 instance : TypeSys Cell where
+  rangeReferent _ := false
   intRange
     | .byte => some (0, 255)
     | .word => some (0, 18446744073709551615)
@@ -114,7 +115,7 @@ def body : BodyView Cell :=
       | _ => [],
     contributes := fun _ => [] }
 
-def mainFn : Fn Cell Unit := { name := "main", boundary := ⟨[], [], [], false, [], [], false⟩, body := some body }
+def mainFn : Fn Cell Unit := { name := "main", boundary := ⟨[], [], [], false, [], [], false, false⟩, body := some body }
 
 def prog : Prog Cell Unit := [mainFn]
 

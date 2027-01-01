@@ -88,26 +88,98 @@ theorem read_parameter (laws : StateLaws σ)
     (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none)
     (shape : ReturnShape info) (outside : info.contract.result ∉ info.ctx.params.map (·.1))
     {s : Stated} {tag : Option String} (hs : (s, tag) ∈ info.returnClauses)
-    (x : String) (through : StatedThrough x s) : x ≠ info.contract.result ∧ ReturnReference σ info x ∧ info.readsThrough x := by
+    (x : String) (through : StatedThrough x s) : x ≠ info.contract.result ∧ ReturnReference σ info x ∧ Mentions info x := by
   have ref := statedRooted_through s (return_rooted laws plain shape hs) through
   obtain ⟨ty, hp, refers⟩ := ref
   exact ⟨fun eq => outside (List.mem_map.2 ⟨_, hp, eq⟩), ⟨ty, hp, refers⟩, s, tag, hs, stated_used s through⟩
+
+/-- Taking a count across the return changes neither the binding nor
+its type. No claim about either store or the validity bits is used. -/
+theorem counts_like {f g : RelFrame σ.toRelSetting} {T : String → Prop}
+    (same : Like f g (fun _ => True) T) (c : Contract) (free : f.bound = []) :
+    contractCount σ c f = contractCount σ c g := by
+  funext x
+  rcases same.entries x trivial (by rw [free]; rfl) with
+    ⟨e, d, left, right, held, ty⟩ | ⟨left, right, _⟩
+  · have count : f.retainedLength x = g.retainedLength x := by
+      simp [RelFrame.retainedLength, left, right, held, ty, free, same.bound.symm]
+    unfold contractCount
+    rw [left, right, count]
+    by_cases param : x ∈ c.params <;> simp [param, ty]
+  · unfold contractCount
+    rw [left, right]
+    by_cases param : x ∈ c.params <;> simp [param]
+
+def CountsRetained (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
+  ∀ x, Mentions info x → ¬ info.readsThrough x → ∃ n, contractCount σ info.contract f x = some n
+
+theorem retained_of_counts {f : RelFrame σ.toRelSetting} (free : f.bound = [])
+    (counts : ReturnCounts σ info f) : CountsRetained info f := by
+  rintro x ⟨s, tag, hc, u, hu, rfl, sel⟩ absent
+  have yes : info.capturedCount u = true := by
+    cases h : info.capturedCount u with
+    | true => rfl
+    | false => exact False.elim (absent ⟨s, tag, hc, u, hu, rfl, sel, h⟩)
+  obtain ⟨param, available⟩ := counts s tag hc u hu yes
+  obtain ⟨n, value, _⟩ := available.value (by rw [free]; rfl)
+  obtain ⟨_, e, ty, _, _, _, _, _, found, ref, ordinary, _⟩ := available
+  refine ⟨n, ?_⟩
+  unfold contractCount
+  rw [found]
+  simp [param, ref, ordinary, value]
+  rfl
+
+/-- A joined call has no reference arguments. -/
+theorem counts_of_plain {st : State σ} {v : SValuation}
+    (args : ReturnArgs σ st info v xs)
+    (plain : ∀ e ∈ xs, (σ.referent e.ty).isSome = true → False)
+    {f : RelFrame σ.toRelSetting} : ReturnCounts σ info f := by
+  intro _ _ _ u _ cap
+  obtain ⟨_, cls⟩ := Bool.and_eq_true_iff.mp cap
+  unfold EntrySig.captures CallInfo.sig at cls
+  obtain ⟨p, mem, yes⟩ := List.any_eq_true.mp cls
+  rw [← args.1] at mem
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
+  exact False.elim (plain e he (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp yes).1).2)
+
+theorem remaining_parameter {f : RelFrame σ.toRelSetting} (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none)
+    (shape : ReturnShape info) (outside : info.contract.result ∉ info.ctx.params.map (·.1))
+    (counts : CountsRetained info f)
+    {s : Stated} {tag : Option String} (hs : (s, tag) ∈ info.returnClauses)
+    (x : String) (through : StatedThrough x (s.withCounts (contractCount σ info.contract f))) :
+    x ≠ info.contract.result ∧ ReturnReference σ info x ∧ info.readsThrough x := by
+  obtain ⟨u, mem, root, sel, other⟩ := remaining_used s through
+  have original := uses_through s (return_rooted laws plain shape hs) u mem sel
+  rw [root] at original
+  obtain ⟨ne, ref, mention⟩ := read_parameter laws plain shape outside hs x original
+  refine ⟨ne, ref, ?_⟩
+  refine Classical.byContradiction fun absent => ?_
+  obtain ⟨n, count⟩ := counts x mention absent
+  obtain ⟨_, _, early, _, direct⟩ := only_counts laws plain shape absent hs mem root sel
+  exact other n count early direct
 
 theorem transfer {f g : RelFrame σ.toRelSetting} (laws : StateLaws σ)
     (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none)
     (shape : ReturnShape info) (outside : info.contract.result ∉ info.ctx.params.map (·.1))
     (same : Like f g (fun _ => True) (fun x => x ≠ info.contract.result ∧ ReturnReference σ info x ∧ info.readsThrough x))
+    (free : f.bound = []) (counts : CountsRetained info f)
     (posts : PostconditionsAtReturn σ info f) (invs : InvariantsAtReturn σ info f) :
     PostconditionsAtReturn σ info g ∧ InvariantsAtReturn σ info g := by
   constructor
   · intro e he
     have mem : e.atResult info.contract.result ∈ info.returnClauses :=
       List.mem_append_left _ (List.mem_map.2 ⟨e, he, rfl⟩)
-    exact exitHolds_like same trivial _ (fun _ _ => trivial)
-      (read_parameter laws plain shape outside mem) (posts e he)
+    unfold returnClause
+    rw [← counts_like same info.contract free]
+    exact exitHolds_like same trivial (returnClause σ info.contract f (e.atResult info.contract.result))
+      (fun _ _ => trivial) (remaining_parameter laws plain shape outside counts mem) (posts e he)
   · intro s hs
     have mem : (s, none) ∈ info.returnClauses := List.mem_append_right _ (List.mem_map.2 ⟨s, hs, rfl⟩)
-    exact holds_like same s (fun _ _ => trivial) (read_parameter laws plain shape outside mem) (invs s hs)
+    rw [← counts_like same info.contract free]
+    exact holds_like same _ (fun _ _ => trivial)
+      (remaining_parameter laws plain shape outside counts mem) (invs s hs)
 
 theorem argument_ref {st : State σ} {v : SValuation} (args : ReturnArgs σ st info v xs)
     {e : RootEntry σ.toRelSetting} (he : e ∈ xs) (ref : ReturnReference σ info e.name) :
@@ -132,6 +204,7 @@ theorem result_of_exit {R : Reader} {src : SourceProgram} {info : CallInfo (R.se
     (agree : ∀ e ∈ params, ((R.setting src).referent e.ty).isSome = true → info.readsThrough e.name →
       (R.setting src).refValid a.history e.root = (R.setting src).refValid a2.history e.root ∧
       HeldAgree a.entry a1.store e.held ∧ HeldAgree a.store a2.store e.held)
+    (counts : ReturnCounts (R.setting src) info (returnFrame (R.setting src) params result a1.store a2.store a2.history))
     (ends : PostconditionsAtReturn (R.setting src) info
         (returnFrame (R.setting src) params result a.entry a.store a.history) ∧
       InvariantsAtReturn (R.setting src) info (returnFrame (R.setting src) params result a.entry a.store a.history)) :
@@ -141,8 +214,12 @@ theorem result_of_exit {R : Reader} {src : SourceProgram} {info : CallInfo (R.se
   have outside : info.contract.result ∉ info.ctx.params.map (·.1) := by
     rw [← args.1, List.map_map]
     exact (List.nodup_cons.1 args.2.1).1
+  have like := same.like (r := result) (t := result) first last named.1 named.1 rfl rfl
+  have retained := retained_of_counts rfl counts
+  unfold CountsRetained at retained
+  rw [← counts_like like info.contract rfl] at retained
   have moved := transfer laws (fun x ty k h => (reads.constants x ty k h).1) shape outside
-    (same.like first last named.1 named.1 rfl rfl) ends.1 ends.2
+    like rfl retained ends.1 ends.2
   obtain ⟨w, hw⟩ := value
   rw [hw, named.2] at typed
   exact ⟨⟨named.1, named.2, w, hw, typed_of_typedHeld typed⟩, moved.1, moved.2⟩

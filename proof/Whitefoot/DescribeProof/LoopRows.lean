@@ -14,7 +14,7 @@ namespace Kernel.DescribeProof.Loop
 variable {w : MemberAt} {own : ActId} {r : StrandReach} {t u : Store}
   {acc evs : List RowEvent} {ctl : Control SourcePt}
 
-private theorem read_ok {p : Place} {k : Held → Row SourcePt}
+private theorem readTrace {p : Place} {k : Held → Row SourcePt}
     (h : execRow r (.read p k) t acc = .ok u evs ctl) :
     ∃ v more, t.get? (p.redirectBy r.redirect) = some v ∧
       more = acc ++ [.access { kind := .read, place := p.redirectBy r.redirect } none] ∧
@@ -24,6 +24,12 @@ private theorem read_ok {p : Place} {k : Held → Row SourcePt}
   · rename_i v _ get
     exact ⟨v, _, get, rfl, h⟩
   · cases h
+
+theorem read_ok {p : Place} {k : Held → Row SourcePt}
+    (h : execRow r (.read p k) t acc = .ok u evs ctl) :
+    ∃ v more, t.get? (p.redirectBy r.redirect) = some v ∧ execRow r (k v) t more = .ok u evs ctl := by
+  obtain ⟨v, more, get, _, next⟩ := readTrace h
+  exact ⟨v, more, get, next⟩
 
 private theorem write_ok {a : ActId} {n : String} {v : Held} {next : Row SourcePt}
     (plain : r.redirect = [])
@@ -97,7 +103,7 @@ theorem handBackTrace (plain : r.redirect = [])
   | cons n ns ih =>
     intro s before same run
     rw [Row.handBackEach] at run
-    obtain ⟨v, more, get, added, row⟩ := read_ok run
+    obtain ⟨v, more, get, added, row⟩ := readTrace run
     rw [plain] at get added
     change s.root? (.binding own n) = some v at get
     have initial := (same n).symm.trans get
@@ -341,7 +347,7 @@ theorem prepared {names : List String} {home : String → ActId}
     exact ⟨rfl, args, rfl, by simp, fun _ hx => .inl hx⟩
   | cons n ns ih =>
     rw [readRefs] at h
-    obtain ⟨v, _, get, _, next⟩ := read_ok h
+    obtain ⟨v, _, get, _, next⟩ := readTrace h
     obtain ⟨same, refs, go, eq, reads⟩ := ih next
     refine ⟨same, refs, go, by simpa using eq, fun x hx => ?_⟩
     rcases reads x hx with added | found
@@ -362,16 +368,16 @@ def withinFrame (inside : Option MemberAt) (a : ActId) (row : Row SourcePt) :=
 
 variable {inside : Option MemberAt}
 
-private theorem readIn (a : ActId) (n : String) (k : Held → Row SourcePt) :
+theorem readIn (a : ActId) (n : String) (k : Held → Row SourcePt) :
     withinFrame inside a (.read (Place.binding a n) k) =
     .read (Place.binding (homeIn inside a n) n) fun v => withinFrame inside a (k v) := by
   cases inside <;> simp [withinFrame, MemberAt.row, MemberAt.place, Place.binding, homeIn]
 
-private theorem gotoIn (a : ActId) (p : SourcePt) :
+theorem gotoIn (a : ActId) (p : SourcePt) :
     withinFrame inside a (.finish (.goto p)) = .finish (.goto (backTo inside p)) := by
   cases inside <;> rfl
 
-private theorem refsIn (a : ActId) (names : List String) (args : List (String × Held))
+theorem refsIn (a : ActId) (names : List String) (args : List (String × Held))
     (k : List (String × Held) → SourcePt) :
     withinFrame inside a (readRefs (fun _ => a) names args (fun xs => .finish (.goto (k xs)))) =
     readRefs (homeIn inside a) names args (fun xs => .finish (.goto (backTo inside (k xs)))) := by
@@ -398,9 +404,9 @@ theorem guardRow (info : posInfo fn pt.pos = some pi)
       (lo < hi ∧ ∃ refs, ctl = .goto (backTo inside { fn := pt.fn, pos := pt.pos, phase := loopLaunchPhase, caller := some (.launch (some (lo, hi)) refs none) }) ∧ refs.map Prod.fst = usedRefs fn [pt.pos] ∧
         ∀ x ∈ refs, t.get? ((Place.binding (homeIn inside own x.1) x.1).redirectBy r.redirect) = some x.2)) := by
   simp only [loopHeaderRow, info, readIn] at h
-  obtain ⟨_, _, read, _, row⟩ := read_ok h
+  obtain ⟨_, _, read, _, row⟩ := readTrace h
   cases binder.symm.trans read
-  obtain ⟨_, _, read', _, row'⟩ := read_ok row
+  obtain ⟨_, _, read', _, row'⟩ := readTrace row
   cases upper.symm.trans read'
   simp only at row'
   split at row'
@@ -420,7 +426,7 @@ theorem endRow (info : posInfo fn pt.pos = some pi) (plain : r.redirect = [])
     u = t.setRoot (.binding (homeIn inside own (loopBinder pi.stmt pt.pos)) (loopBinder pi.stmt pt.pos)) (some (.owned (.int 64 false hi))) ∧
     ctl = .goto (backTo inside { pt with phase := 2 }) := by
   simp only [loopEndRow, info, readIn] at h
-  obtain ⟨_, _, read, _, row⟩ := read_ok h
+  obtain ⟨_, _, read, _, row⟩ := readTrace h
   rw [plain] at read
   cases upper.symm.trans read
   simp only [writeIn] at row

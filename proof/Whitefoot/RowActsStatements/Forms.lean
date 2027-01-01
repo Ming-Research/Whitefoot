@@ -325,7 +325,7 @@ structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) 
 /-- What every group is proved from: the parts of `RowTakesActs` before the
 forms. -/
 def GroupReachesEdges (group : RowGroup) : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed (GroupTakesEdges group)
@@ -353,7 +353,7 @@ the arrival has the complete values the row can read at a walk
 does not change it (`FollowsAfter`). The four groups of forms give it
 (`formsReachEdges_of_groups`). -/
 def FormsReachEdges : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic → GuardedStatesTyped →
       EveryDescribed StepsTakeEdges

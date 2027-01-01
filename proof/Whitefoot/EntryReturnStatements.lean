@@ -32,7 +32,7 @@ proved.
   the callee returns (`ReturnedReferencesValid`, proved), that what the clauses of
   a library or host function read is there (`SuppliedReturnsReadThere`, #2176),
   and that the state a close hands back satisfies its type's invariants
-  (`ClosedStatesHold`, #2176, with the handback facts from #2301). It is in two halves, which
+  (`ClosedStatesHold`, #2176, with the handback facts from #2452). It is in two halves, which
   `returnsGiveGuarantees` puts together: `CalleesGuarantee`
   (proved in `DescribeProof/CalleeEnds/Guarantees.lean`, #2189) and
   `ReturnsGoOn` (#2187), which takes the first. Of a join both take that it is
@@ -119,6 +119,7 @@ structure StoreKept (R : Reader) (src : SourceProgram) (ms : List (Machine Sourc
   given : ∀ v, args v → CoversUnder (R.setting src) st a1 v → ReturnArgs (R.setting src) st info v params
   call : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
     (∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
+      info.capturedCount u = false →
       u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store a2.history)) →
     CallReturned (R.setting src) st info v a1 a2 params result
   ended : CallEnds R src ms s made earlier g store events params atEnd c
@@ -191,6 +192,7 @@ structure BodyKept (R : Reader) (src : SourceProgram) (ms : List (Machine Source
     (result : RootEntry (R.setting src).toRelSetting) (atEnd : Machine SourcePt) (h : Frame SourcePt)
     (rs : List Owned) : Prop
     extends StoreKept R src ms s made earlier g store events c st info a1 args a2 params result atEnd where
+  counts : ReturnCounts (R.setting src) info (returnFrame (R.setting src) params result a1.store a2.store a2.history)
   ends : CalleeEnds R src ms.tail s g.act earlier h rs atEnd
   returned : result.held = .owned (packResults rs)
   named : result.name = info.contract.result ∧ result.ty = info.resultTy
@@ -227,14 +229,14 @@ structure JoinKept (R : Reader) (src : SourceProgram) (ms : List (Machine Source
 through selects one target (`ReferencesSelect`, #2161). -/
 def OfEntries (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed KeepsWays → ReferencesSelect → ClauseReadsAvailable → EveryDescribed S
 
 /-- What `OfEntries` takes but `ClauseReadsAvailable`, for a statement that
 itself gives what the clauses of a return read, or is taken by one that does. -/
 def BeforeReads (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed S
 
 /-! ## What a call writes is apart from what other roots read (#2178) -/
@@ -361,7 +363,7 @@ def CallLed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
 way to a reference's target is kept as `ReferencesSelect` keeps it (#2161). #2441
 proves it. -/
 def CallPlacesLed : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed CallLed
+  RunsCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed CallLed
 
 /-! ## Entries (#1992) -/
 
@@ -485,7 +487,7 @@ def RowPassesArguments (R : Reader) (src : SourceProgram) (env : Env) (start : E
       ArgumentsPassed R src st before info (R.reading src m prior s f) inputs store entry args a1 values
 
 def RowsPassArguments : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed RowPassesArguments
 
 /-- Where a caller's row entered a function, the places the function's row and
@@ -578,15 +580,14 @@ def Reader.OwedAtEnd (R : Reader) (src : SourceProgram) (sig : EntrySig (R.setti
     ∃ q p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after ∧
       info.callee = sig.fn ∧ info.contract = sig.contract ∧ o ∈ invariantsOwedAtExit info
 
-/-- The reference parameter whose referent a read of a root selects, and
-whether it selects it at the function's entry. -/
-def Term.throughParameter? : Term → Option (String × Bool)
-  | .deref (.name x) => some (x, false)
-  | .deref (.entry (.name x)) => some (x, true)
-  | _ => none
+/-- A continuation of this function needs the referent, as witnessed
+by a specific non-count read in its translated return clauses. -/
+def Reader.TargetAtEnd (R : Reader) (src : SourceProgram) (sig : EntrySig (R.setting src)) (x : String) : Prop :=
+  ∃ q pt before info after, SymCode.into (R.symbolic src) q = .continuation pt before info after ∧
+    info.callee = sig.fn ∧ info.contract = sig.contract ∧ info.readsThrough x
 
 /-- Where a function returned, each reference parameter that an obligation of
-its ends reads through is valid in the machine after its last row's events
+its ends reads through for storage is valid in the machine after its last row's events
 (`FrameReturns`), at the binding that keeps what the function was given
 (`entryName`), and a place it refers to holds a value in the store the read
 selects. A name that the postcondition's route binds is a field of the result
@@ -603,6 +604,7 @@ def ReturnedReferenceValid (R : Reader) (src : SourceProgram) (_ : Env) (_ : Ent
     ∀ o, R.OwedAtEnd src sig o → ∀ t ∈ o.rootReads, ∀ x atEntry, t.throughParameter? = some (x, atEntry) →
     x ∈ sig.params.map (·.1) →
     (∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x) →
+    R.TargetAtEnd src sig x →
     ∀ p held, (R.reading src n later s h).place x = some p → (R.reading src n later s h).entry.get? p = some held →
       (∀ w, held ≠ .owned w) →
       (R.setting src).refValid (R.history src atEnd.trace) (.binding h.act (entryName x)) = true ∧

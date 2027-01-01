@@ -9,7 +9,9 @@ public import Whitefoot.StateProof.Exit
 
 The call checks each clause in the context with its own result type.
 Use that context for formation. Neither the exit state nor the return
-frame depends on the context stored on the entry signature.
+frame depends on the context stored on the entry signature. The sources of
+each clause are found once, from the call's clauses: a parameter that none of
+them reads through needs its argument's count alone.
 -/
 
 @[expose] public section
@@ -32,7 +34,7 @@ theorem signature_names {sig : EntrySig σ} (formed : sig.formed = true) :
   exact ⟨by simpa using apart, (List.nodup_append.1 (of_decide_eq_true unique)).1⟩
 
 theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Bool}
-    (sound : DerivesSound σ derives) {sig : EntrySig σ} (formed : sig.formed = true) {info : CallInfo σ}
+    (sound : DerivesCountedSound σ derives) {sig : EntrySig σ} (formed : sig.formed = true) {info : CallInfo σ}
     (shape : ReturnShape info) (contract : info.contract = sig.contract)
     (ctx : info.ctx.params = sig.params.map (fun p => (p.1, p.2.1)))
     (apart : RouteNamesApart σ info.contract)
@@ -48,6 +50,7 @@ theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Boo
     (values : ∀ e ∈ params, σ.referent e.ty = none → ∃ w, e.held = .owned w)
     (there : ∀ e ∈ params, info.readsThrough e.name → (σ.referent e.ty).isSome = true →
       ∀ early, PassedThere σ a.entry a.store a.history early e)
+    (counts : ReturnCounts σ info (returnFrame σ params result a.entry a.store a.history))
     {ex : ExitInfo} {number : Route → Option Nat}
     (numbers : ∀ rt, number rt = (σ.variants info.resultTy).bind (indexIn rt.variant))
     (tags : ∀ ns, ex.mayHold = some ns → ∃ w n, result.held = .owned w ∧ w.tag? = some n ∧ n ∈ ns)
@@ -56,7 +59,7 @@ theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Boo
     (valid : ∀ o ∈ owedAtExit sig.contract ex false number ++ invariantsOwedAtExit info,
       ∀ t ∈ o.rootReads, ∀ x early, t.throughParameter? = some (x, early) → x ∈ sig.params.map (·.1) →
       (∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x) →
-      ∀ p held, a.place x = some p → a.entry.get? p = some held → (∀ w, held ≠ .owned w) →
+      info.readsThrough x → ∀ p held, a.place x = some p → a.entry.get? p = some held → (∀ w, held ≠ .owned w) →
         σ.refValid a.history (.binding act (entryName x)) = true ∧
           ∀ q formed, held = .ref q formed → ((if early then a.entry else a.store).get? q).isSome = true) :
     PostconditionsAtReturn σ info (returnFrame σ params result a.entry a.store a.history) ∧
@@ -74,20 +77,22 @@ theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Boo
   have fits : ∀ o i rt, exitRoute sig.contract o = some (i, rt) → RouteFits σ sig.contract result.ty rt := by
     rw [← contract, ty]
     exact fun _ _ _ => exit_route_fits shape.clauses apart keys
-  have both : ∀ o ∈ owedAtExit sig.contract ex false number ++ invariantsOwedAtExit info,
-      exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true ∧
+  have named_ : result.name = info.contract.result :=
+    frame.2.2.2.1.trans (congrArg Contract.result contract.symm)
+  -- What an obligation reads has its source in the frame it is read in.
+  have available : ∀ o, OwedReads info o → OwedCounts info o → ∀ g,
+      ((exitRoute sig.contract o = none ∧ g = returnFrame σ params result a.entry a.store a.history) ∨
+        ∃ i rt, exitRoute sig.contract o = some (i, rt) ∧
+          payloadFrame σ (returnFrame σ params result a.entry a.store a.history) sig.contract.result rt = some g) →
+      ∀ u ∈ o.readUses, u.ContractSource σ sig.contract g True True := by
+    rw [← contract]
+    exact fun o owed counted => owed.available laws counted types distinct named_ value
+      (fun x h => (stand x h).2) values there counts fun _ _ h => h
+  have sources : ∀ o, OwedReads info o → OwedCounts info o →
       ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o := by
-    intro o ho
-    have owed : OwedReads info o := by
-      rcases List.mem_append.1 ho with post | inv
-      · rw [← contract] at post
-        exact owed_reads laws plain shape post (route_fresh shape.clauses apart keys)
-      · exact owed_invariant_reads laws plain shape inv
-    have named := owed.exit_named laws keys (contract.symm ▸ (List.nodup_cons.1 unique).2) types frame.2.2.1 stand
-    rw [contract] at named
-    refine ⟨exitReads_of laws names unique frame atEntry named (fits o) (fun t ht x early sel =>
-      valid o ho t ht x early sel (names ▸ (named.through t ht x early sel).1)),
-      exitSources_of laws formed record read (names ▸ unique) frame.2.2.2.2.2.1 cover ?_ ?_ ?_ ?_⟩
+    intro o owed counted
+    refine exitSources_of laws formed record read (names ▸ unique) frame.2.2.2.2.2.1 cover ?_ ?_ ?_
+      (available o owed counted)
     · intro i rt route
       obtain ⟨e, he, eq⟩ := route_of_exit route
       rw [← contract] at he
@@ -105,26 +110,49 @@ theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Boo
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
       have yes : flag = true := ((params_apart formed).2.2 _ hp).2.symm.trans ref
       exact ⟨_, yes ▸ hp⟩
-    · rw [← contract]
-      exact owed.available laws types distinct (frame.2.2.2.1.trans (congrArg Contract.result contract.symm))
-        value (fun x h => (stand x h).2) values there
-  refine ⟨exitDerivedGivesReturn σ derives { sig with ctx := info.returnCtx } info ex number st r a v params result
-    sound laws record.wf read contract names unique ?_ (fun o h => proved o (List.mem_append_left _ h))
-    (fun o h => (both o (List.mem_append_left _ h)).1) (fun o h => (both o (List.mem_append_left _ h)).2)
-    fold cover kept frame ?_ ?_ tags,
-    exitDerivedGivesInvariants σ derives sig info st r a v params result sound laws record.wf read names unique
-      (fun o h => proved o (List.mem_append_right _ h)) (fun o h => (both o (List.mem_append_right _ h)).1)
-      (fun o h => (both o (List.mem_append_right _ h)).2) fold cover kept frame⟩
+  -- A clause an exit owes reads what the return holds: a count from its argument.
+  have goals : ∀ o ∈ owedAtExit sig.contract ex false number, o.definedRead? = none →
+      exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true ∧
+      ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o := by
+    intro o ho goal
+    have post := ho
+    rw [← contract] at post
+    have owed := owed_reads laws plain shape post (route_fresh shape.clauses apart keys)
+    have counted := owed_counts laws plain shape post goal (route_fresh shape.clauses apart keys)
+    have named := owed.exit_named laws keys (contract.symm ▸ (List.nodup_cons.1 unique).2) types frame.2.2.1 stand
+    rw [contract] at named
+    refine ⟨exitReads_of laws names unique frame atEntry named (fits o) fun t ht x early sel other => ?_,
+      sources o owed counted⟩
+    by_cases physical : info.readsThrough x
+    · exact .inr (valid o (List.mem_append_left _ ho) t ht x early sel (names ▸ (named.through t ht x early sel).1)
+        other physical)
+    · refine .inl ⟨counted.only ht sel physical, ?_⟩
+      obtain ⟨u, hu, rfl, chosen⟩ := counted.reads t ht x early sel
+      obtain ⟨param, count⟩ := ((owed.uses u hu).2 (by rw [chosen]; rfl)).2.counted physical counts
+        (fun _ _ h => h) chosen (counted.counts u hu early chosen physical).1
+      obtain ⟨n, here⟩ := count.contract param rfl
+      rw [← contract, here]
+      rfl
+  refine ⟨(exitDerivedGivesReturn σ derives sig info ex number st r a v params result
+    sound laws record.wf read contract shape.clauses names unique proved goals ?_
+    fold cover kept frame ?_ ?_ tags).1,
+    (exitDerivedGivesInvariants σ derives sig info st r a v params result sound laws record.wf read contract
+      shape.clauses names unique
+      (fun o h => by
+        have derived := proved o (List.mem_append_right _ h)
+        obtain ⟨_, _, _, rfl⟩ := owed_invariant h
+        exact derived)
+      (fun o h => by
+        obtain ⟨i, s, clause, rfl⟩ := owed_invariant h
+        exact sources _ (clause_reads laws plain shape clause i) (clause_counts laws plain shape clause i))
+      fold cover kept frame).1⟩
+  · intro e he
+    have clause : ((e.atResult sig.contract.result).1, (e.atResult sig.contract.result).2) ∈ info.returnClauses := by
+      rw [← contract] at he ⊢
+      exact List.mem_append_left _ (List.mem_map.2 ⟨e, he, rfl⟩)
+    exact available _ (clause_reads laws plain shape clause 0) (clause_counts laws plain shape clause 0) _
+      (.inl ⟨rfl, rfl⟩)
   · intro e he rt route
-    change e ∈ sig.contract.ensures at he
-    rw [← contract] at he
-    have clauses := shape.clauses
-    simp only [CallInfo.clausesFormed, Bool.and_eq_true, List.all_eq_true] at clauses
-    have h := clauses.1 e he
-    simp only [Ensures.formedForMap, route, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
-    exact h
-  · intro e he rt route
-    change e ∈ sig.contract.ensures at he
     rw [← contract] at he
     obtain ⟨vs, n, variants, index⟩ := (route_fits shape.clauses apart keys he route).variant
     rw [numbers, variants, Option.bind_some, index]

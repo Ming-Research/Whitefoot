@@ -25,6 +25,59 @@ theorem turn_of_made (made : MadeAt ms t n s x a) :
   rw [stepEvents, List.getElem?_drop, Array.getElem?_toList] at seen
   exact ⟨_, e, ⟨Nat.le_add_right _ i, seen⟩, kind, strand⟩
 
+/-- A single descendant access locates the launch before any race.
+The two accesses ending a race before the launch cannot include the
+new strand or any of its descendants. -/
+theorem MemberLaunch.free_of_descendant {j : Nat} {st : Strand P} {g : Frame P}
+    {members : List (P × List (String × Held))} {cells : List Cell} {next : P}
+    {y : StrandId} {k : MemberKey} (L : MemberLaunch c env ms p j st g members cells next y k)
+    (run : RunTo c env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (lt : t < p) (made : MadeAt ms t n s x a) (under : y <+: s) :
+    ¬ Race (ms j).trace := by
+  intro race
+  obtain ⟨i, b, ib, bj, clash, unordered⟩ := races_elim race
+  have jp := Nat.le_of_lt L.begins.lt
+  have reach := run.started jp
+  have pre := prefix_of_reaches reach (run.reaches jp (Nat.le_refl _))
+  have inside : b < before.size := by
+    obtain ⟨_, e, now, kind, rfl⟩ := turn_of_made made
+    have jt : j < t := by
+      apply Nat.lt_of_not_ge
+      intro le
+      obtain ⟨actor, look, _⟩ := made.actor
+      have early := run.started (Nat.le_of_lt lt)
+      have reserved := (FrameReach.struct_reaches early).inv.ids actor (List.mem_of_find?_eq_some look)
+      rw [Lineage.foundId look] at reserved
+      have used := (StrandTrace.growth early (run.reaches le jp)).reserved reserved
+      rw [L.id] at under
+      have := used _ _ under
+      omega
+    have sizes : (ms j).trace.size ≤ (ms t).trace.size := by
+      simpa using (prefix_of_reaches reach (run.reaches (Nat.le_of_lt jt) (Nat.le_of_lt lt))).length_le
+    have accesses := clash
+    unfold conflict at accesses
+    split at accesses
+    · rename_i _ seen
+      have distinct : ∀ d : Event, (ms j).trace[b]? = some d → d.strand ≠ e.strand := by
+        intro d found eq
+        obtain ⟨actor, look⟩ := (StrandTrace.logged reach).known b d found
+        have reserved := (FrameReach.struct_reaches reach).inv.ids actor (List.mem_of_find?_eq_some look)
+        rw [Lineage.foundId look, eq] at reserved
+        rw [L.id] at under
+        have := reserved _ _ under
+        omega
+      exact StrandTrace.inside (cut.earlier ((getElem?_of_prefix pre bj).trans seen)
+        (now.endpoint run lt) rfl kind (Nat.lt_of_lt_of_le bj (Nat.le_trans sizes now.fresh)) (distinct _ seen))
+    · cases accesses
+  have eq : conflict before i b = conflict (ms j).trace i b :=
+    conflict_congr ((getElem?_of_prefix cut.initial (Nat.lt_trans ib inside)).symm.trans
+      (getElem?_of_prefix pre (Nat.lt_trans ib bj)))
+      ((getElem?_of_prefix cut.initial inside).symm.trans (getElem?_of_prefix pre bj))
+  exact cut.free (races_intro ib inside (eq.trans clash) fun chain =>
+    unordered (transGen_of_prefix pre (transGen_of_extension cut.initial chain) bj))
+
+#print axioms MemberLaunch.free_of_descendant
+
 /-- A different strand acts later, so this step began within the original
 race-free prefix, even on the path chosen by the launch reading. -/
 theorem TraceCut.before_other {before : Array Event} {last : StrandId}
@@ -154,7 +207,7 @@ structure MemberInputs (c : Started SiteCode) (env : Env) (r : Realization T Sou
   rows : RowsStayLocalIn c env (ms p)
   states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q
   counted : ∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m
-  redirects : RedirectInputs c env J view
+  redirects : RedirectRows c env J view
   grounds : ∀ m g, LaunchingAt c env m g → LaunchGroundsAt J view m g
   spared : WritesSpareWords c env view
   joint : ∀ j st g xs cs next y k, MemberLaunch c env ms p j st g xs cs next y k →
@@ -194,21 +247,14 @@ theorem MemberInputs.common_write (I : MemberInputs c env r J view ms p)
   obtain ⟨l, k, mv, my, tl, tk, origin, site, ne⟩ := siblings
   have bound := Nat.lt_trans less lt
   have path := run.before (Nat.le_of_lt bound)
-  obtain ⟨j, st, g, members, cells, next, L⟩ := member_launched path my tk
-  obtain ⟨j', st', g', members', cells', next', R⟩ := member_launched path mv tl
-  obtain ⟨sameTime, sameStrand, sameFrame⟩ := launched_together path R L origin site
-  subst j' st' g'
-  obtain ⟨_, _, _, _, _, _, row⟩ := L.site
-  obtain ⟨_, _, _, _, _, _, row'⟩ := R.site
-  rw [row] at row'
-  cases row'
+  obtain ⟨j, st, g, members, cells, next, R, L⟩ := common_launch path mv my tl tk origin site
   have distinct : z ≠ s := by
     intro same
     rw [same] at vz
     have len : v.length = y.length := by rw [L.id, R.id]; simp
     exact diff (Lineage.equal (Lineage.shorter vz ys (Nat.le_of_eq len)) (Nat.le_of_eq len.symm))
   have beforeWrite := cut.before_other run lt less made prior distinct (Nat.le_refl u)
-  have free := cut.before_other run lt less made prior distinct (Nat.le_of_lt L.begins.lt)
+  have free := (R.within (Nat.lt_trans R.begins.lt bound)).free_of_descendant run cut bound prior vz
   have early := Nat.lt_trans L.begins.lt less
   have left := L.within (Nat.lt_trans early lt)
   have right := R.within (Nat.lt_trans early lt)

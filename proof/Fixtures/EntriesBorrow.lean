@@ -52,6 +52,7 @@ private def keySet := Place.binding act "keys"
 private def walkSetting : StateSetting :=
   { ChapterSettingCases.input.chapterSetting with
     constant := fun _ => none
+    theorySup := ObligationProblem.sup { ChapterSettingCases.input.relSetting with constant := fun _ => none }
     rowPaths := fun fn x =>
       if fn == "walk" && x == "before" then [{ path := [], selection := .measure "len" }] else [] }
 
@@ -319,6 +320,8 @@ theorem walkReading : StateReading walkSource walkRows walkParams [] := by
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
     ChapterSettingCases.input.count_words.whole
     (fun _ h => (integerAt h).2) rfl (fun _ _ _ _ h => (integerAt h).1) ?_
+    ⟨(StateProof.chapterCells ChapterSettingCases.input).rows,
+      (StateProof.chapterCells ChapterSettingCases.input).measures⟩ rfl
   · obtain ⟨toks, h⟩ := walkParses
     exact ⟨_, _, toks, h⟩
   · intro path row h

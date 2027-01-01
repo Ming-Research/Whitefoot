@@ -27,7 +27,7 @@ fn orderly(one: &Bool, two: &Bool, three: &Bool) -> result: Bool reads(one), rea
   return band(second, third);
 }
 
-fn all(one: &Bool, two: &Bool, three: &Bool) -> result: Bool reads(one), reads(two), reads(three) {
+fn all(one: &Bool, two: &Bool, three: &Bool) -> result: Bool reads(one), reads(two), reads(three) repeatable {
   let both = band(one^, two^);
   return band(both, three^);
 }

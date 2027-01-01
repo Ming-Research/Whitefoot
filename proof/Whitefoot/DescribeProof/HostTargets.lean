@@ -194,7 +194,7 @@ theorem host_live {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (covered : StepStaysCovered)
+    (covered : RunsCovered)
     {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {act : ActId} {g : Frame SourcePt} {strand : Strand SourcePt}
@@ -226,7 +226,7 @@ theorem target_at_host {R : Reader} {w : Witness R} {permits : HostPermits} {src
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (covered : StepStaysCovered) (led : EveryDescribed CallLed) (selects : EveryDescribed SelectsReferences)
+    (covered : RunsCovered) (led : EveryDescribed CallLed) (selects : EveryDescribed SelectsReferences)
     {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {act : ActId} {g : Frame SourcePt} {strand : Strand SourcePt}
@@ -324,7 +324,7 @@ theorem typed_after_host {R : Reader} {w : Witness R} {permits : HostPermits} {s
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (covered : StepStaysCovered) (frames : FramesAgree) (reach : ParametersReachStorage)
+    (covered : RunsCovered) (frames : FramesAgree) (reach : ParametersReachStorage)
     (led : EveryDescribed CallLed) (selects : EveryDescribed SelectsReferences)
     {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)

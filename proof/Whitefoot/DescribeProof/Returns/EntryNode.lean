@@ -47,7 +47,7 @@ theorem entry_readings {R : Reader} {w : Witness R} {permits : HostPermits} {src
     {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     {fn : SourceFn} {sig : EntrySig (R.setting src)}
-    (passes : RowsPassArguments) (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (passes : RowsPassArguments) (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
     (h : DescribePremises w permits src env start received)

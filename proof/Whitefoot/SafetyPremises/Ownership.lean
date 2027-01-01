@@ -1,7 +1,8 @@
 module
 
 public import Whitefoot.OperandsFollow
-public import Whitefoot.SafetyPremises.Common
+public import Whitefoot.Unlaunched
+public import Whitefoot.SafetyPremises.Origins
 
 @[expose] public section
 
@@ -22,11 +23,25 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
     (loops : List (CertifiedLoop Q)) : Prop :=
   ∀ l ∈ loops, ∃ f ∈ fns, ∃ x ∈ statementsOf f, ∃ c, sp.separation f x.1 = some c ∧ l.steps = c.steps
 
+/-- Local obligations at the end of this execution. A guard is not an
+instruction of the running row. Machine reasons are discharged separately. -/
+def OtherOwnershipSites (c : Started SiteCode) (e : Env) (m : Machine SourcePt) : Prop :=
+  ∀ s why site, siteAt c m s = some site → site ≠ .row → siteGroup site why ≠ .machine →
+    stepStrand c e m s = .stop (.stuck why) → stuckOwner why ≠ some .ownership
+
+structure OrderedChecks (c : Started SiteCode) (e : Env) (m : Machine SourcePt) : Prop where
+  row : ∀ s st f, RunningFrame c e m s st f → ∀ why,
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why →
+    stuckOwner why ≠ some .ownership
+  other : OtherOwnershipSites c e m
+
 /-- What chapter 7's statements take (part L4).
 
 - `views`: chapter 7's bodies and chapter 9's functions describe one program,
   read as typing judged it, within the limit of what is proved
   (`ViewPremises`, whose fields name the items that owe them).
+- `ordered` uses the original execution even when members rename bindings.
+  Only executions without launches use `realizes` and `holds`.
 - `realizes`: the code realizes what no judgment of the two views gives,
   `RealizesRest`. The construct table's rows owe its steps for every program
   (part L2, #1225). They meet the whole `RealizesProgram` for the first
@@ -127,9 +142,13 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
 structure OwnershipPremises : Prop where
   views : letI := R.bodyTypes src; ViewPremises (R.cells src) (R.answers src) (R.bodies src) (R.functions src)
     (R.nodeStates src) w.views
-  realizes : RaceFreeRuns (R.started src start received) env →
+  ordered : ∀ m xs, Execution (R.started src start received) env (m :: xs) → NoneTaken m →
+    OrderedChecks (R.started src start received) env m
+  origins : ∀ m xs, Execution (R.started src start received) env (m :: xs) → NoneTaken m →
+    OrderedOrigins w src env start received m
+  realizes : RaceFreeRuns (R.started src start received) env → LaunchesNone (R.started src start received) env →
     RealizesRest (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
-  holds : RaceFreeRuns (R.started src start received) env →
+  holds : RaceFreeRuns (R.started src start received) env → LaunchesNone (R.started src start received) env →
     ProvesHolds (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
   afterOverlap : RaceFreeRuns (R.started src start received) env →
     OwnershipStopsIn (R.started src start received) env MembersOverlapped

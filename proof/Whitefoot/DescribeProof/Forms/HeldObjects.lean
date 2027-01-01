@@ -42,7 +42,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 /-- Where the atomic statement at `b` is open, its roots are placed at the states of
 just the objects the strand holds. -/
 theorem held_named {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) {strand : Strand SourcePt} (at_ : m.strand? s = some strand)
     {fn : SourceFn} (fn_ : (R.source src).fn? f.point.fn = some fn) (mem : fn ∈ (R.source src).fns)

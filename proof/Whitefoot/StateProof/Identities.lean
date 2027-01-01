@@ -123,21 +123,21 @@ theorem identityVal_keeps {s : State σ} {v w : SValuation} (h : KeepsInputs s v
     rw [Option.bind_some, Option.bind_some, he]
 
 theorem headIdentitiesKept : HeadIdentitiesKept := by
-  intro C P σ _ _ c derives q a inputs hl hf hrun
+  intro C P σ _ _ c derives good q a inputs hl hf hrun
   have pack : ∀ {p : P} {b : ArrivalAt σ} {prior : SValuation → Prop} {s : State σ} {v w : SValuation},
-      SymRun σ c derives p b prior → prior v → ComesFrom σ c derives q p s → KeepsInputs s v w →
-      ∃ p b prior s v, SymRun σ c derives p b prior ∧ prior v ∧ ComesFrom σ c derives q p s ∧
+      SymRun σ c derives good p b prior → prior v → ComesFrom σ c derives q p s → KeepsInputs s v w →
+      ∃ p b prior s v, SymRun σ c derives good p b prior ∧ prior v ∧ ComesFrom σ c derives q p s ∧
         KeepsInputs s v w ∧ ∀ heads rest, identityVal heads s w rest = identityVal heads s v rest :=
     fun h1 h2 h3 h4 => ⟨_, _, _, _, _, h1, h2, h3, h4, identityVal_keeps h4⟩
   have formed : ∀ {p : P} {b : ArrivalAt σ} {prior : SValuation → Prop} {st : State σ},
-      SymRun σ c derives p b prior → stateAt c derives p = some st → st.WellFormed = true := by
+      SymRun σ c derives good p b prior → stateAt c derives p = some st → st.WellFormed = true := by
     intro p b prior st h hst
     obtain ⟨st', hs, hw⟩ := hf.state p b prior h
     rw [hst] at hs
     cases hs
     exact hw
   cases hrun with
-  | entry _ sig _ hinto _ => exact Or.inl ⟨sig, hinto⟩
+  | entry _ sig _ hinto => exact Or.inl ⟨sig, hinto⟩
   | step p _ acts st b _ prior _ hinto hst hr hacts =>
     refine Or.inr fun w hw => ?_
     obtain ⟨v, hv, hk⟩ := acts_keep hl hacts (formed hr hst) (hf.step _ _ _ _ hinto hst) w hw

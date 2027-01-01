@@ -8,8 +8,7 @@ public import Whitefoot.DescribeProof.MeasuredOccurrences
 The joint induction proves a measured valuation at each prefix on which no
 member overlapped. Reading it at every ready occurrence gives the bounds the
 joins recorded and the forms they carried, which coverage of the arrivals
-alone leaves out. `StepStaysCovered` is no premise here. The supplier of
-`JointSteps` may still take it. -/
+alone leaves out. -/
 
 @[expose] public section
 

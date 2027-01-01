@@ -18,7 +18,7 @@ theorem window_values {R : Reader} {src : SourceProgram} {w : Witness R} {permit
     {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
     {op : String} (table : (R.setting src).rowOp b.info.callee = some op) :
@@ -42,7 +42,7 @@ theorem window_values {R : Reader} {src : SourceProgram} {w : Witness R} {permit
     {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (b : BodyReturn R src m prior)
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
     {op : String} (table : (R.setting src).rowOp b.info.callee = some op) :

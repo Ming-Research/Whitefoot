@@ -61,12 +61,12 @@ structure EntersAndReturns (R : Reader) (src : SourceProgram) (env : Env) (start
 says, other sources keep what a state reads, and the clauses' reads are
 available. The requirements hold at an entry because the caller's state, which
 derives them, covers the call, and the postconditions at a return because the
-callee's covers its end: so a run is covered (`StepStaysCovered`) by code that
+callee's covers its end: so a run is covered (`RunsCovered`) by code that
 is formed (`AcceptedCodeFormed`). A call can be the last act of a loop's body:
 the versions over the back edge that leaves its return take
 `HeaderPartsFollow`, as after an overlap site (`SiteStepsTaken`). -/
 def EntriesAndReturns : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ClauseReadsAvailable →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ClauseReadsAvailable →
     HeaderPartsFollow → EveryDescribed EntersAndReturns
 
 end Kernel

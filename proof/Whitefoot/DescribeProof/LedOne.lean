@@ -82,7 +82,7 @@ theorem address_at_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt
     {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
     {walked uses future tail : List (Act (R.setting src))} {act : Act (R.setting src)} {v : SValuation}
     {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (roots : SourceRootsTyped) (known : ReferentsKnown)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (roots : SourceRootsTyped) (known : ReferentsKnown)
     (pr : DescribePremises w permits src env start received)
     {f : SourceFn} (fn : (R.source src).fn? frame.point.fn = some f)
     (edge : OnEdge R src m prior s frame (walked ++ uses) st a inputs)
@@ -105,7 +105,7 @@ theorem address_at_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt
   have know := FormalsApart.runsKnown covered formed pr.static
   have entry := entries_at_edge know pr.accepts hf name from_
   have all := first.append taken
-  have folds := folds_at_edge covered formed pr from_ (acts_keepConstants all held).1
+  have folds := folds_at_edge covered pr from_ (acts_keepConstants all held).1
   rw [← List.append_assoc done walked uses] at transfer
   rw [← State.applyAll_append] at covers types bases projected formal typed ⊢
   apply prefix_on_transfer pr.accepts pr.reads pr.laws pr.sound pr.parts roots known hf transfer name all
@@ -135,7 +135,7 @@ theorem prefix_at_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
     {walked uses future tail : List (Act (R.setting src))} {act : Act (R.setting src)} {v : SValuation}
     {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (roots : SourceRootsTyped) (known : ReferentsKnown)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (roots : SourceRootsTyped) (known : ReferentsKnown)
     (pr : DescribePremises w permits src env start received)
     {f : SourceFn} (fn : (R.source src).fn? frame.point.fn = some f)
     (edge : OnEdge R src m prior s frame (walked ++ uses) st a inputs)

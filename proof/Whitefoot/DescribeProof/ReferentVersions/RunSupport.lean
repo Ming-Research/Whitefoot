@@ -62,7 +62,7 @@ theorem post_listed {q : SPt} {pre post : List (Act (R.setting src))} {info : Ca
 
 section Supports
 
-variable (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+variable (h : DescribePremises w permits src env start received) (covered : RunsCovered)
   (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
   (filled : EveryDescribed ThroughWritesFilled) {body : Body R.BodyTy} (row : FnRow R w src g body)
 
@@ -133,7 +133,7 @@ end Supports
 /-! ## What was valid before -/
 
 /-- Along the acts of a transfer no parameter the function uses becomes valid. -/
-theorem listed_back (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem listed_back (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {body : Body R.BodyTy}
     (S : RowStart (knownOf R src g) body act st a) {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -165,7 +165,7 @@ theorem listed_back (h : DescribePremises w permits src env start received) (cov
 
 section Backs
 
-variable (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+variable (h : DescribePremises w permits src env start received) (covered : RunsCovered)
   (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
   (filled : EveryDescribed ThroughWritesFilled)
 

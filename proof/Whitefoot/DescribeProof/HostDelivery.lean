@@ -81,7 +81,7 @@ theorem read_only_kept {ms earlier : List (Machine SourcePt)} {s : StrandId}
     (kind : t.kind = .host host names false) (agree : DeclarationAgrees R src t sig ty written d)
     (callee : info.callee = t.name)
     (noneWritten : (R.setting src).rowWrites info.callee = [])
-    (noReads : ∀ x, ¬ info.readsThrough x)
+    (noReads : ReadsNoReferent info)
     (folds : StoresFold a) (typed : StoreTyped (R.setting src) st a)
     (given : ∀ v, args v → CoversUnder (R.setting src) st a v → ReturnArgs (R.setting src) st info v params)
     (checked : ∀ v, args v → CoversUnder (R.setting src) st a v →
@@ -99,7 +99,7 @@ theorem read_only_kept {ms earlier : List (Machine SourcePt)} {s : StrandId}
       (by simp only [rowExecuted, noRow, Option.all_none])
       (by simp only [rowAgrees, noRow, Option.all_none])
       (host_read_sources noReads available st v)
-  · exact fun e _ reads => (noReads e.name reads).elim
+  · exact fun e _ reads => (noReads.through e.name reads).elim
   · intro v _ _ q mem
     simp [callPlaces, empty] at mem
 
@@ -217,7 +217,7 @@ theorem replay_writes (h : DescribePremises w permits src env start received)
     (puts_readback writes values replay apart).2, fun _ => puts_apart writes values replay⟩
 
 theorem host_goes_on (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)

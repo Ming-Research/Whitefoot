@@ -8,7 +8,10 @@ import Whitefoot.StateProof.Measures
 /-! # A measure demanded only after taking the other arm of a join
 
 The symbolic code can observe an untyped literal from the untaken arm.
-The capacity link holds on every typed value. -/
+The capacity link holds on every typed value. So the state at the point a
+symbolic run reaches need not cover the arrival, where the run keeps nothing of
+its edges (`EveryRunCovered`). A run that keeps what a source program's edges give
+does (`runsCovered`), and no source program has this code's edge (`outside_source`). -/
 
 namespace MeasureLiteral
 open Kernel Kernel.StateProof Kernel.StateProof.Extend
@@ -43,8 +46,8 @@ def setting (full : Bool) : StateSetting where
       if m == "len" then some 1 else if m == "cap" then some (if full || a.tag?.isSome then 1 else 0)
       else none
     else none
-  History := Unit
-  refValid := fun _ _ => false
+  History := Bool
+  refValid := fun h _ => h
   rowType := fun _ _ _ => none
   rowTotal := fun _ _ => false
   rowQuery := fun _ => false
@@ -124,6 +127,11 @@ theorem laws (b : Bool) : StateLaws (setting b) where
     apply Or.comm.mp
     rw [← sibling]
     simpa only [Rel.names, Term.names, Rel.reads, List.mem_eraseDups, List.filterMap_append, List.mem_append] using hz
+  measure_facts_uses := by
+    intro ty m x y r hr bs u hu
+    obtain ⟨_, _, rfl⟩ := link hr
+    exact (List.mem_append.mp hu).imp id fun h => ⟨"cap", h⟩
+  validity_extends := fun _ _ => ⟨true, rfl, fun _ _ => rfl⟩
   row_facts_stable := by intro _ _ _ _ _ _ h; cases h
   measure_facts_stable := by
     intro ty m x y hx hy r hr
@@ -297,7 +305,7 @@ instance : SymCode (Code b d) Point (setting b) where
 
 def code (b d : Bool) : Code b d := .only
 def derive (b : Bool) : State (setting b) → Obligation → Bool := fun _ _ => false
-def initial (b : Bool) : ArrivalAt (setting b) := ⟨{}, {}, (), fun _ => none, fun _ => none⟩
+def initial (b : Bool) : ArrivalAt (setting b) := ⟨{}, {}, false, fun _ => none, fun _ => none⟩
 def arrived (b : Bool) : ArrivalAt (setting b) :=
   { initial b with took := fun x => if x == "j" then some 0 else none }
 def empty (b : Bool) := stateAtEntry (setting b) (sig b)
@@ -354,7 +362,7 @@ theorem entered (b : Bool) : EntryArrival (setting b) (sig b) (initial b) := by
   · intro _ h; cases h
 
 theorem merged_run (b d : Bool) :
-    SymRun (setting b) (code b d) (derive b) .merge (arrived b) (prior b) :=
+    SymRun (setting b) (code b d) (derive b) (fun _ _ _ => True) .merge (arrived b) (prior b) :=
   .join .merge "j" .start (arms b) 0 .start [] (empty b) (initial b) (initial b)
     (fun _ => True) (fun _ => True) rfl rfl rfl
     (.entry Point.start (sig b) (initial b) rfl (entered b)) (.nil _ _ _)
@@ -372,7 +380,7 @@ theorem taken (b d : Bool) (v : SValuation) :
   cases d <;> kernel_rfl
 
 theorem run (b d : Bool) :
-    SymRun (setting b) (code b d) (derive b) .test (arrived b) (out b d) :=
+    SymRun (setting b) (code b d) (derive b) (fun _ _ _ => True) .test (arrived b) (out b d) :=
   .step Point.merge Point.test [test b d] (merged b) (arrived b) (arrived b) (prior b) (out b d)
     rfl (merge_lookup b d) (merged_run b d)
     (.cons _ _ [] _ (arrived b) _ _ _ (fun v _ _ => ⟨[], fun _ _ => rfl, taken b d (v.supply [])⟩)
@@ -380,7 +388,7 @@ theorem run (b d : Bool) :
 
 theorem joined (b : Bool) : prior b (chosen b) ∧
     CoversUnder (setting b) (merged b) (arrived b) (chosen b) ∧
-    CarriedHold (setting b) (merged b) (chosen b) {} {} () := by
+    CarriedHold (setting b) (merged b) (chosen b) {} {} false := by
   refine ⟨⟨absent, trivial, checkCovers_sound (kind := id) (by kernel_rfl) rfl rfl, rfl⟩,
     checkCovers_sound (kind := id) (by kernel_rfl) rfl rfl, ?_⟩
   intro _ h; cases h
@@ -389,7 +397,7 @@ theorem before_reads (b d : Bool) :
     transferRule (setting b) (derive b) (stateAt (code b d) (derive b)) (SymCode.into (code b d) .test)
       = some (raw b d) ∧ out b d (chosen b) ∧
     CoversUnder (setting b) (raw b d) (arrived b) (chosen b) ∧
-    CarriedHold (setting b) (raw b d) (chosen b) {} {} () := by
+    CarriedHold (setting b) (raw b d) (chosen b) {} {} false := by
   refine ⟨by kernel_rfl, ⟨chosen b, [], (joined b).1, (joined b).2.1, fun _ _ => rfl,
     taken b d _, fun _ _ => rfl, fun _ _ => rfl⟩, ?_, ?_⟩
   · cases d <;> exact checkCovers_sound (kind := id) (by kernel_rfl) rfl rfl
@@ -397,7 +405,7 @@ theorem before_reads (b d : Bool) :
 
 def conclusion (b d : Bool) : Prop :=
   ∃ st v, stateAt (code b d) (derive b) .test = some st ∧ out b d v ∧
-    CoversUnder (setting b) st (arrived b) v ∧ CarriedHold (setting b) st v {} {} ()
+    CoversUnder (setting b) st (arrived b) v ∧ CarriedHold (setting b) st v {} {} false
 
 theorem literal_control : conclusion false false :=
   ⟨raw false false, chosen false, by kernel_rfl, (before_reads false false).2⟩
@@ -441,12 +449,22 @@ theorem no_cover (v : SValuation) : ¬ CoversUnder (setting false) (closed false
   have mem : linkFact ∈ (closed false true).facts := List.mem_of_getElem? (i := 3) (by kernel_rfl)
   have bad := (cov.2.2.2.2 linkFact mem rfl).1 True.intro
   have failed : evalRel (setting false).toRelSetting
-      (frameOf (setting false) (closed false true) (evalAll (setting false) v (closed false true)) {} {} ())
+      (frameOf (setting false) (closed false true) (evalAll (setting false) v (closed false true)) {} {} false)
       (.cmp .le (.name "measure len of x") (.measure (.name "x") "cap")) = some false := by kernel_rfl
   replace bad := failed.symm.trans bad
   cases bad
 
-theorem refuted : ¬ StepStaysCovered := by
+/-- Every arrival a symbolic run reaches is covered by the state its point
+holds, for every formed code and sound derivation, whatever the run keeps. -/
+def EveryRunCovered : Prop :=
+  ∀ {C P : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] (c : C)
+    (derives : State σ → Obligation → Bool) (p : P) (a : ArrivalAt σ) (inputs : SValuation → Prop),
+    StateLaws σ → DerivesSound σ derives → HeadersAccepted σ c derives →
+    CodeFormed σ c derives → SymRun σ c derives (fun _ _ _ => True) p a inputs →
+    ∃ st v, stateAt c derives p = some st ∧ inputs v ∧ CoversUnder σ st a v ∧
+      CarriedHold σ st v a.entry a.store a.history
+
+theorem refuted : ¬ EveryRunCovered := by
   intro step
   have sound : DerivesSound (setting false) (derive false) := by intro _ _ _ _ h; cases h
   obtain ⟨st, v, found, _, cov, _⟩ := step (setting false) (code false true) (derive false) .test

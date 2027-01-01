@@ -130,7 +130,7 @@ the replay. The frame and its callers survive both waiting intervals. -/
 theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received) (known : CodeKnown R src)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt}

@@ -228,7 +228,7 @@ theorem return_took (h : StaticPremises w permits src env start received) {p r :
 
 /-- A stretch inside a loop keeps the input each join the entering state names
 took. -/
-theorem since_took (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
+theorem since_took (covered : RunsCovered) (h : StaticPremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     (since : R.Since src s act (InBody R src q) q visited previous earlier ms p a inputs) :
     TookKept (est.applyAll eacts) previous a := by
@@ -254,7 +254,7 @@ theorem since_took (covered : StepStaysCovered) (h : StaticPremises w permits sr
 
 /-- What holds at the last arrival of a stretch holds with the acts of a further
 iteration's edge: they leave the joins, the entry store and the constants. -/
-theorem next_keeps (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
+theorem next_keeps (covered : RunsCovered) (h : StaticPremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     {acts : List (Act (R.setting src))} (next : (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q)
     {st : State (R.setting src)} (state : R.stateAt src p = some st) {a' : ArrivalAt (R.setting src)}

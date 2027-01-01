@@ -180,7 +180,7 @@ theorem host_body_named (h : DescribePremises w permits src env start received)
 execution, given the three conditions for the execution. The
 version of a parameter's referent comes from the caller's own run. -/
 theorem host_call_described (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (accepted : AcceptedCodeFormed)
+    (covered : RunsCovered) (accepted : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
@@ -196,7 +196,7 @@ theorem host_call_described (h : DescribePremises w permits src env start receiv
     HostCallDescribed R src env start m prior := by
   intro s f ready arrives made earlier g strand store events fn args waits dest writes next row passes
   obtain ⟨closed, caller, t, e, live, source, dst, c, called, landed, into, atCall⟩ :=
-    delivery_at h covered free known so row .host passes
+    delivery_at h covered free so row .host passes
   refine ⟨e.callPoint, e.acts, c.info, (walkLeaves e c.after).2, into, ?_⟩
   intro st inputs a1 out at_ initial slots given
   have here := atCall st inputs a1 out at_ initial slots

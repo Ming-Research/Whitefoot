@@ -673,7 +673,7 @@ theorem apply_created {r : StrandReach} {op : ObjectOp} {h : Held} {d : Place} {
 /-- Where a row that makes an object runs, the acts the code lists for the object
 are taken, up to the store the row leaves, and the name they give what the object
 is made with has the object's value, which is of the name's type. -/
-theorem created_value (H : FormsProof.Here R src m prior s f strand fn s0 st0 inputs) (covered : StepStaysCovered)
+theorem created_value (H : FormsProof.Here R src m prior s f strand fn s0 st0 inputs) (covered : RunsCovered)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (sound : DerivesSound (R.setting src) (R.derives src)) (validity : ReadsTrace (R.setting src) (R.history src))
     (expressions : ExpressionsTake R src env start m prior)

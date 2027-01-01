@@ -712,7 +712,7 @@ theorem call_binding (reads : R.Reads src) {ms : List (Machine SourcePt)} {s : S
 elements. Use the caller's binding to compare the two machine stores. -/
 theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) :
     ReturningEmptyTags R src ms := by
@@ -734,7 +734,7 @@ theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received :
 
 theorem Ordinary.return_points {w : Witness R} {permits : HostPermits} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior))
     (keep : ReturnsKeep R src (m :: prior)) (sources : ArgumentsHeld R src (m :: prior))

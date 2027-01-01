@@ -247,7 +247,7 @@ def LeadsAlike (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m 
 type where a parameter leads, and from `ReferentsKnown` that a parameter whose referent
 an act names has there what it was passed. -/
 def ReferentsLedAlike : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsKnown → EveryDescribed LeadsAlike
 
 /-! ## The key sets of a reference whose root the source knows -/
@@ -281,7 +281,7 @@ def KeepsRootKeys (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) 
 
 /-- #2201 proves the equality at both origins using the known referents of #2193. -/
 def RootKeysKept : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsKnown → EveryDescribed KeepsRootKeys
 
 /-- An expression that moves a binding or exchanges two places writes, and one
@@ -292,7 +292,7 @@ store has there (`ReferentsTyped`). A subscript below a parameter's referent lea
 one slot in the version and in the store (`ReferentsLedAlike`). A reference formed below
 one whose root the source knows has the key sets of that one (`KeepsRootKeys`). -/
 def ExpressionsTakeActs : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       OthersAndAtomic → EveryDescribed ExpressionsTake
 

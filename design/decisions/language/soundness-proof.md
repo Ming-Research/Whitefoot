@@ -898,6 +898,10 @@ Part L8 reads each member run in order in the activation that reached the site, 
 At an overlap site the Lean model reads the outer reference variables its members use one step before the launch and hands each member their values, overlapped or run in order.
 - rejected: an agent proposed letting a member's row follow one more reference, through the launching activation's variable; the architect rejected it for the owner, because the deep proofs that a member's rows stay local would change, and with them the statement another item is proving.
 
+### decision lean-arguments-are-read-where-each-name-belongs
+The Lean proof that a call keeps its arguments reads each name of a member's frame in the activation that owns it, a saved parameter in its function's.
+- rejected: an agent proposed that a launch also save in the member each parameter its function never rebinds, under the saved name; the architect rejected it for the owner, because rebound parameters would stay uncovered and the machine's binding and scope records would change.
+
 ### decision lean-members-hand-back-the-references-they-bind
 In Lean, overlapped or in order, a member's last step writes back each reference variable it binds that outlives it, unless the reference names a place in the member's own activation.
 - rejected: an agent proposed the starter taking the reference back at the join as it does an accumulated variable; the architect rejected it for the owner, because it changes the join step all groups share and its proofs, and a group run in order has no join.
@@ -1143,8 +1147,16 @@ The heap case separates the window model, the statements, the acceptance and exe
 The Lean chapter setting interprets each unknown element layout consistently across page counts, proves the bounds for every interpretation and uses the actual layout when known.
 - rejected: an agent proposed evaluating only concrete Paged values and judging generic page counts separately; the architect rejected it for the owner, because that would restrict generic construction and require a second proof of the bounds.
 
+### decision lean-links-library-definitions-for-each-execution
+Lean prepares the supplied definitions and release walks with the execution's map inputs; their names, declarations and entry points are the same for every input.
+- rejected: an agent proposed one table of definitions that takes the inputs at each operation and release; the architect rejected it for the owner, because that would thread map inputs through the common execution and lifetime rules as well as the map operations.
+
+### decision lean-identifies-invocations-by-installation
+Lean identifies an invocation by the frame's installation and uninterrupted presence on that execution's stack, even when a later attempt reuses its number.
+- rejected: an agent proposed storing a permanent invocation identifier in the machine; the architect rejected it for the owner, because calls, cleanup, waits and parallel members would have to carry it and the proof would have to exclude its influence on behavior.
+
 ### decision built-in-instances-must-match-standard-implementations
-Literal, operator, order and BEq instances on built-ins in the Lean model must unfold to independently synthesized standard ones; a Decidable value needs no check, as its type fixes it.
+In the Lean model an instance on library types must unfold to the library's where it has one; literal, operator, order and BEq ones need one to match; Decidable values go unchecked.
 - rejected: an agent proposed checking only registrations as they happen; the architect rejected it for the owner, because checking declarations covers local instances and structure projections without hooks in each module (data: `research/investigations/spec-proof/instance-types.md`).
 - rejected: an agent proposed that a Decidable value unfold to the standard one too; the architect rejected it for the owner, because four proved list decisions would be rewritten to catch no further change of meaning (data: `research/investigations/spec-proof/instance-types.md`).
 

@@ -33,15 +33,14 @@ example (rules : MeasureRules R src) {p q fork : SPt} {st : State (R.setting src
   obtain ⟨_, post, _⟩ := before.afterActs rules.laws rules.cells taken ok.1 (shape (p, acts) mem)
   exact JoinCovered.basis_kept rules.laws post.wf.wellFormed post.covered post.stores
 
-example {x : MeasureHistory R src} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    {f : Frame SourcePt} {row alive inputs} (steps : MeasureSteps x row alive) (rules : MeasureRules R src)
-    (sound : DerivesSound (R.setting src) (R.derives src)) (turns : x.turns = m :: prior) (act : x.act = f.readAct)
-    (calls : ∀ n ∈ m :: prior, n.CallsOnly (R.code src))
-    (walk : R.Walked src x.strand x.act x.turns (SPt.of f.point) (R.reading src m prior x.strand f) inputs) :
-    MeasuredAt R src (Machine.asStatements (R.code src) m)
-      (prior.map (Machine.asStatements (R.code src))) x.strand f := by
-  obtain ⟨_, _, run⟩ := steps.measured rules sound walk
-  exact measuredAt_calls turns act calls run
+/-- A walk to a ready arrival and the path of its edges measure the arrival. -/
+example {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {row alive inside inputs} (rules : MeasureRules R src) (sound : DerivesSound (R.setting src) (R.derives src))
+    (walk : R.Walked src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (path : StatePath (R.symbolic src) (R.derives src) row f.readAct alive inside (SPt.of f.point)
+      (R.reading src m prior s f) inputs) : MeasuredAt R src m prior s f := by
+  obtain ⟨st, v, record⟩ := path.record (rules.code sound)
+  exact ⟨inputs, st, v, walk.traced, record.lookup, record.measured⟩
 
 variable {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
@@ -54,7 +53,7 @@ example (ex : Execution (R.started src start received) env (m :: prior))
 
 example (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m)
     (evidence : MeasuredOccurrences R src (m :: prior) (Machine.asStatements (R.code src)))
-    (free : RaceFreeRuns (R.started src start received) env) (order : DescribedInOrder (R := R) src env start received) :
+    (free : RaceFreeRuns (R.started src start received) env) (order : OperationsInOrder (R := R) src env start received) :
     ∀ s why, RunsSource (R := R) src m s →
       stepStrand (R.started src start received) env m s = .stop (.stuck why) → stuckOwner why ≠ some .operations :=
   order.stops free m prior ex none_ (measured_coverage ex (Machine.asStatements_ids _) evidence)

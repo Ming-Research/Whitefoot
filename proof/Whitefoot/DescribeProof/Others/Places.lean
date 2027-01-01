@@ -202,7 +202,7 @@ structure PlacedAt (R : Reader) (src : SourceProgram) {C Ty : Type} [Code C Sour
     (R.reading src m prior s f).place x.1 = some p →
       p = Place.binding f.readAct x.1 ∨ (∃ o, o ∈ holding ∧ p = ⟨.state o, []⟩) ∨ ∃ z, PointsTo q.entry f.readAct z p
 
-theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered) {prior : List (Machine SourcePt)}
+theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : RunsCovered) {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env entryStart received m prior) {s : StrandId} {y : Strand SourcePt} (look : m.strand? s = some y)
     {f : Frame SourcePt} {rest : List (Frame SourcePt)} (frames : y.frames = f :: rest) :
     ∃ q, PlacedAt R src (w.realized src env entryStart received) m prior s y.holding f rest q := by

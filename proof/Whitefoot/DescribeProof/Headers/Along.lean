@@ -43,7 +43,7 @@ def GoodAt (R : Reader) (src : SourceProgram) (r : String) (pj : Option String) 
     (old : String) (plain : Prop) (p : SPt) (a : ArrivalAt (R.setting src)) (before : SValuation → Prop) : Prop :=
   ∀ st, R.stateAt src p = some st → Good r pj cs old plain st a before
 
-theorem edge_good (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
+theorem edge_good (covered : RunsCovered) (h : StaticPremises w permits src env start received)
     (outer : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     (parts : PartsOnly cs) (hold : (est.applyAll eacts).has old = true)
     (here : p = q ∨ InBody R src q p) (within : InBody R src q y)
@@ -110,7 +110,7 @@ theorem edge_good (covered : StepStaysCovered) (h : StaticPremises w permits src
       subst eq
       refine join_good h.laws formed wfs place (by simp) ?_
         (has_grown (Grows.acts h.laws (wf _ _ state) ok) (strong _ state)) ?_ acted
-      · obtain ⟨U, v, stateU, _, cov, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) y _ _ h.laws h.sound h.accepts.headers code run
+      · obtain ⟨U, v, stateU, _, cov, _⟩ := covered R src h.accepts h.reads h.laws h.sound y _ _ run
         rw [atY] at stateU
         cases stateU
         intro u ht

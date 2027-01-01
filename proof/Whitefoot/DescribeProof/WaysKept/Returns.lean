@@ -229,7 +229,7 @@ def HostReturn (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt))
 reference argument. The body case retains the row and the return in
 the same execution prefix. -/
 theorem return_cases (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
     {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}

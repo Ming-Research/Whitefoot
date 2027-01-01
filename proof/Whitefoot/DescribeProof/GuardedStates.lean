@@ -66,7 +66,7 @@ theorem OneType.same {w : Witness R} {m n n' : Machine SourcePt} {prior later la
 /-- A row that begins an atomic statement on an object is the first of the statement,
 and the map gives the statement's state type the object's one type. -/
 theorem row_type {w : Witness R} {permits : HostPermits} {n : Machine SourcePt} (h : RunsAt w permits src env start received n)
-    (covered : StepStaysCovered) {later : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received n later)
+    (covered : RunsCovered) {later : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received n later)
     (described : R.Described src env start (n :: later)) {s : StrandId} {f : Frame SourcePt} (ready : Ready n s f)
     {x : Strand SourcePt} (look : n.strand? s = some x) {store : Store} {evs : List RowEvent} {o : ObjId} {hd : Atomic}
     {next : SourcePt} (row : execRow x.reach (Code.rowAt (R.code src) f.point f.act) n.store [] =
@@ -138,7 +138,7 @@ theorem row_type {w : Witness R} {permits : HostPermits} {n : Machine SourcePt} 
 /-- The type of the waiting statement's opening act maps to the object's
 unique creation type. -/
 theorem begun_type {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
+    (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} {st : Strand SourcePt} {callers : List (Frame SourcePt)} {o : ObjId} {hd : Atomic}
     {seen : List (Held × Nat)} {next : SourcePt} (look : m.strand? s = some st) (mode : st.mode = .atomic o hd seen next)
     (frames : st.frames = f :: callers) {st0 : State (R.setting src)} {acts : List (Act (R.setting src))}
@@ -179,7 +179,7 @@ theorem bound_unique {store : Store} {act : ActId} {root : String} {i j : ObjId}
 
 /-- Every wait of an execution on an object opens it at the object's one type. -/
 theorem waits_as {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
+    (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {o : ObjId} {own : R.BodyTy}
     (sub : (made :: earlier) <:+ (m :: prior)) (one : OneType w src env start received made o own) :
     WaitsAs R src (m :: prior) o own := by
@@ -197,7 +197,7 @@ theorem waits_as {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
 /-- A shared object recorded at `m` was brought or made at a type mapped to its
 creation type. Earlier descriptions alone say so. -/
 theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
+    (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {o : ObjId} {own : R.BodyTy} (sub : (made :: earlier) <:+ (m :: prior))
     (one : OneType w src env start received made o own) {ty : (R.setting src).Ty} (type : R.ownType src ty = some own)
@@ -210,10 +210,12 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
       ⟨n, n', later, s, within, absent, here, step, st, f, store, es, k, walk, v, d, next, run, row, key⟩
   · -- One of the start.
     obtain ⟨ob, found⟩ := Option.ne_none_iff_exists'.1 began
-    obtain ⟨i, x, rfl, get, _⟩ := Machine.start_obj?_some found
+    obtain ⟨y, read, kind⟩ := shared
+    have shared : ob.kind = .shared :=
+      (kind_along (newest_reached so.execution) (OtherStep.Inv.start _) found read).symm.trans kind
+    obtain ⟨i, x, rfl, get, rfl⟩ := Machine.start_obj?_some found
     have get : start.objects[i]? = some x := get
     obtain ⟨objectTy, gives, meets⟩ := h.started
-    have shared := ((StartState.realized (R := (w.realized src env start received).run) h.landed.arrived.1).objects i x get).1
     refine .brought objectTy i x rfl get shared (fun m1 mem s1 g i1 brought waits => ?_) meets ?_
     · obtain ⟨st1, callers, primary, hd, seen, next, look, _, mode, frames, _⟩ := waits
       obtain ⟨before, after, eq⟩ := List.append_of_mem mem
@@ -292,7 +294,7 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
 /-- A shared object recorded at `m` meets every type mapped to its creation type,
 where the unheld states meet their types there. -/
 theorem recorded_meets {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
+    (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     (objects : R.ObjectStatesHold src env start (m :: prior)) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {o : ObjId} {own : R.BodyTy} (sub : (made :: earlier) <:+ (m :: prior))
     (one : OneType w src env start received made o own) {ty : (R.setting src).Ty} (type : R.ownType src ty = some own)
@@ -303,7 +305,7 @@ theorem recorded_meets {w : Witness R} {permits : HostPermits} {m : Machine Sour
 /-- A step that lets go of an object is the completion of a statement that
 waited for it earlier in the execution. -/
 theorem handed_back {w : Witness R} {permits : HostPermits} {m m' : Machine SourcePt}
-    (h : LandsAt w permits src env start received m') (covered : StepStaysCovered)
+    (h : LandsAt w permits src env start received m') (covered : RunsCovered)
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     (described : R.Described src env start (m :: prior)) {from_ : StepSource}
     (step : stepAt (R.started src start received) env m from_ = some m') {o : ObjId} {y : Strand SourcePt}
@@ -342,7 +344,7 @@ def BeginsShared (src : SourceProgram) (start : EntryStart) (received : start.Fo
 /-- What a guard's wait knows of the objects it names, from the executed prefix.
 Neither the guard's fit nor its answer is among the inputs. -/
 theorem guard_opens {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
+    (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     (kinds : BeginsShared (R := R) src start received prior) {s : StrandId} {f : Frame SourcePt} {st : Strand SourcePt}
     {callers : List (Frame SourcePt)} {primary : ObjId} {header : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
     (look : m.strand? s = some st) (mode : st.mode = .atomic primary header seen next) (frames : st.frames = f :: callers) :
@@ -389,7 +391,7 @@ theorem counts_before {w : Witness R} {permits : HostPermits} {m : Machine Sourc
 /-- **The guards' reads at a landed machine**, from the object states there. The
 machine may have ended. -/
 theorem guarded_landed {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
+    (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     (objects : R.ObjectStatesHold src env start (m :: prior)) (kinds : BeginsShared (R := R) src start received prior) :
     GuardedStates R src m :=
   guarded_at so.execution objects (counts_before h so.execution)

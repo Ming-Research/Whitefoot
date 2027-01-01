@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.EventReads
+public import Whitefoot.CallProof.HandBackVisit
 public import Whitefoot.SafetyPremises.Composition
 public import Whitefoot.DescribeProof.LoopRows
 public import Whitefoot.MemberSteps
@@ -75,8 +76,7 @@ theorem Handed.result (steps : Handed w own ns t u) (x : String) (mem : x ∈ ns
   | @skip n names s last v get leaves tail ih =>
     by_cases later : x ∈ names
     · exact ih later
-    have same : x = n := (List.mem_cons.mp mem).resolve_right later
-    subst n
+    obtain rfl := (List.mem_cons.mp mem).resolve_right later
     refine ⟨v, get, ?_⟩
     rw [ite_eq_left leaves]
     exact tail.keeps _ fun y hy eq => later ((Root.binding.inj eq).2.symm ▸ hy)
@@ -92,22 +92,21 @@ theorem Handed.result (steps : Handed w own ns t u) (x : String) (mem : x ∈ ns
         cases eq
         simp only [stays, Bool.false_eq_true, ↓reduceIte]
       · rw [Store.root?_setRoot_other _ _ (fun eq => same (Root.binding.inj eq).2)]
-    have same : x = n := (List.mem_cons.mp mem).resolve_right later
-    subst n
+    obtain rfl := (List.mem_cons.mp mem).resolve_right later
     refine ⟨v, get, ?_⟩
-    rw [ite_eq_right (Bool.eq_false_iff.mp stays)]
-    refine (tail.keeps (.binding (w.owner own x) x) ?_).trans (Store.root?_setRoot_self _ _ _)
-    intro y hy eq
-    exact later ((Root.binding.inj eq).2.symm ▸ hy)
+    rw [ite_eq_right (Bool.eq_false_iff.mp stays), tail.keeps (.binding (w.owner own x) x) (fun y hy eq => later ((Root.binding.inj eq).2.symm ▸ hy))]
+    exact Store.root?_setRoot_self _ _ _
 
-variable {T : Type} {tc : TypeCells T} {b : Body T} {runs : String → Option Bool}
+variable {T : Type} [DecidableEq T] {tc : TypeCells T} {b : Body T} {runs : String → Option Bool}
 
+omit [DecidableEq T] in
 private theorem kindNamed (g : Root → Root) (k : Option (Kind T)) (v : Held) :
     Kind.admitsAt tc k (v.renamed g) ↔ Kind.admitsAt tc k v := by
   cases k with
   | none => exact Iff.rfl
   | some k => cases k <;> cases v <;> simp [Kind.admitsAt, Kind.admits, Held.renamed]
 
+omit [DecidableEq T] in
 /-- The body's tape applies to every actual read, including a read that
 skips the write. No successful execution of the row is needed. -/
 theorem handBackAnswers {r : StrandReach} (plain : r.redirect = [])
@@ -131,6 +130,7 @@ theorem handBackAnswers {r : StrandReach} (plain : r.redirect = [])
       rw [afterWrite read] at found
       exact typed x (List.mem_cons_of_mem _ hx) z found
 
+omit [DecidableEq T] in
 /-- Transport the declaration and run classification at the resumed
 node through the actual name of each private binding. -/
 theorem handBackNamed {r : StrandReach} (plain : r.redirect = []) {m : Machine SourcePt}
@@ -149,6 +149,7 @@ activation. A copy keeps it, a new binding needs its own selection. -/
 def ReturnValue (b : Body T) (runs : String → Option Bool) (x : String) (v : Held) : Prop :=
   (∃ ty, b.decl? x = some (ty, .ref)) ∧ ∃ z, v.sel? = some z ∧ z.run? = runs x
 
+omit [DecidableEq T] in
 /-- A successful prefix suffices, even when the rest of the return
 never runs. The private value has its original selection before the
 departure test, so the result also covers a skipped write. -/
@@ -176,6 +177,7 @@ theorem handBackSelection {r : StrandReach} {pre : List RowEvent}
 
 #print axioms handBackSelection
 
+omit [DecidableEq T] in
 theorem lengthWord (word : ∀ v, fitsTy tc tc.word v = true ↔ v.isInt 64 false = true) (n : Nat) :
     fitsTy tc tc.word (.int 64 false n) = true ↔ n < 2 ^ 64 := by
   rw [word]
@@ -183,6 +185,7 @@ theorem lengthWord (word : ∀ v, fitsTy tc tc.word v = true ↔ v.isInt 64 fals
     ↓reduceIte, decide_eq_true_eq]
   omega
 
+omit [DecidableEq T] in
 theorem ReturnValue.admits {x : String} {v : Held} (value : ReturnValue b runs x v)
     (word : ∀ h, fitsTy tc tc.word h = true ↔ h.isInt 64 false = true)
     (count : v.counted) : Kind.admitsAt tc (bindingKind b runs x) v := by
@@ -198,6 +201,7 @@ theorem ReturnValue.admits {x : String} {v : Held} (value : ReturnValue b runs x
     rw [bindingKind, decl, ← table]
     exact ⟨rfl, (lengthWord word es.length).mpr count⟩
 
+omit [DecidableEq T] in
 /-- Only the names actually handed back need classifications. All
 lengths are bounded in the reachable store at the start of this row. -/
 theorem Handed.typedReads {r : StrandReach} (h : Handed w own ns t u)
@@ -245,3 +249,39 @@ theorem Handed.readsAt {R : Reader} {wit : Witness R} {src : SourceProgram} {env
 #print axioms handBackNamed
 
 end Kernel.DescribeProof.Loop
+
+namespace Kernel.CallProof
+
+/-- Only the identity and outer paths come from the member history. -/
+def ReturnOwners {T : Type} (c : Started SiteCode) (r : Realization T SourcePt)
+    (env : Env) (ms : Nat → Machine SourcePt) (t : Nat) : Prop :=
+  ∀ s st fr name owner names store events n a now,
+      HandBackAt c r env ms t n s st fr name owner names store events a now →
+      ∃ w : MemberAt, fr.point.caller = some (.member w) ∧ c.code.hasMember w = true ∧
+        fr.point.phase = memberReturnPhase ∧
+        ∀ key ∈ w.bound, (Place.binding fr.act key).outsideCopies = true →
+          ∀ d, w.outer.lookup key = some d → HandBackPath c env ms t d fr.act
+
+/-- The source reading supplies the actual member and the launch path
+of each receiving binding. The execution determines which access of
+which name occurred, including reads that led to a skipped write. -/
+theorem HandBackSources.of_members {T : Type} {c : Started SiteCode}
+    {r : Realization T SourcePt} {env : Env} {ms : Nat → Machine SourcePt} {t : Nat}
+    (members : ReturnOwners c r env ms t) :
+    HandBackSources c r env ms t := by
+  intro s st fr name owner names store events n a now cut
+  obtain ⟨w, role, placed, phase, paths⟩ :=
+    members s st fr name owner names store events n a now cut
+  apply cut.source (other := w.owner fr.act)
+    (keys := w.bound.filter fun key => (Place.binding fr.act key).outsideCopies)
+    (DescribeProof.Loop.returnRow role placed phase fr.act)
+  intro key mem
+  obtain ⟨bound, outside⟩ := List.mem_filter.mp mem
+  unfold MemberAt.owner
+  cases dest : w.outer.lookup key with
+  | none => exact .self
+  | some d => exact paths key bound outside d dest
+
+#print axioms HandBackSources.of_members
+
+end Kernel.CallProof

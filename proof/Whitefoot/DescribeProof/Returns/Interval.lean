@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.Forms.Hidden
 public import Whitefoot.DescribeProof.Returns.CallerRoots
 public import Whitefoot.DescribeProof.Returns.End
 public import Whitefoot.DescribeProof.SiteReturns
+public import Whitefoot.SafetyProof.Contexts
 
 /-!
 # Writes of a source call up to the row that returns
@@ -47,6 +48,21 @@ theorem row_facts (h : DescribePremises w permits src env start received)
     CallProof.RowPremises (R.functions src) (R.started src start received) (w.realization src) env ms p := by
   letI := R.bodyTypes src
   have F := h.callRuns free ms p run none_
+  have layers : 0 < p → CallProof.RowPremises (R.functions src) (R.started src start received)
+      (w.realization src) env ms p := by
+    intro pos
+    cases p with
+    | zero => exact (Nat.lt_irrefl _ pos).elim
+    | succ q =>
+      obtain ⟨srcStep, step⟩ := run.2 q (Nat.lt_succ_self q)
+      have reach := run.started (Nat.le_succ q)
+      have prior := free _ reach
+      obtain ⟨_, _, typed, _⟩ := h.base.entry.2.typed
+      have D := h.contexts.redirectInputs typed.callerPlain h.accepts h.rows.texts
+        (permittedLaunches_started (received := received) h.base.choice)
+      have endpoint := D.endpoint _ _ srcStep reach prior step
+      have cut := CallProof.traceCut reach prior step
+      exact (h.contexts.members ms (q + 1) run endpoint _ _ cut).row
   exact {
     run
     laid := ⟨h.accepts.calls, (h.calls.realizes free).1, h.calls.structural, h.calls.members, h.base.supplied⟩
@@ -68,6 +84,9 @@ theorem row_facts (h : DescribePremises w permits src env start received)
     stored := F.stored
     arguments := F.arguments
     rows := F.rows
+    wrappers := fun t n s x a j z st g A lt =>
+      (layers (Nat.lt_of_le_of_lt (Nat.zero_le t) lt)).wrappers t n s x a j z st g A lt
+    handBack := fun t lt => (layers (Nat.lt_of_le_of_lt (Nat.zero_le t) lt)).handBack t lt
     guards := F.guards
     joins := F.joins
     supplied := F.supplied
@@ -228,7 +247,7 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
     {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))
@@ -270,7 +289,7 @@ theorem returned_edits_at {m made : Machine SourcePt} {prior earlier : List (Mac
     {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))

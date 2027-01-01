@@ -80,7 +80,7 @@ open _root_.Kernel.DescribeProof.Formed (edge_live call_route walkLeaves)
 trace at the same point need not admit the same valuations. -/
 theorem here_at_arguments {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered)
     {fn : SourceFn} {s0 : Tree} {initial : State (R.setting src)} {inputs domain args : SValuation → Prop}
     {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {a : ArrivalAt (R.setting src)}
@@ -90,8 +90,7 @@ theorem here_at_arguments {w : Witness R} {permits : HostPermits} {env : Env}
       (R.reading src made earlier s g) domain)
     (slots : R.SlotsHold src g (R.reading src made earlier s g) domain) :
     Here R src made earlier s g strand fn s0 initial domain := by
-  obtain ⟨st, v, stateEq, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src)
-    _ _ domain h.laws h.sound h.accepts.headers (formed R src h.accepts h.reads) (traced_run at_.traced)
+  obtain ⟨st, v, stateEq, holds, covers, _⟩ := covered R src h.accepts h.reads h.laws h.sound _ _ domain (traced_run at_.traced)
   have coveredState := Option.some.inj (at_.state.symm.trans stateEq)
   subst st
   exact
@@ -103,7 +102,7 @@ theorem here_at_arguments {w : Witness R} {permits : HostPermits} {env : Env}
 Its input slots and version agreement must be those of that walk. -/
 theorem listed_returns {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -149,7 +148,7 @@ theorem listed_returns {w : Witness R} {permits : HostPermits} {env : Env}
   intro state domain a args at_ follows slots given
   have stateIs := Option.some.inj (here.state.symm.trans at_.state)
   subst state
-  have current := here_at_arguments h covered formed here at_ follows slots
+  have current := here_at_arguments h covered here at_ follows slots
   refine operation_goes_on h covered formed free known parts so reads ready arrives row ?_ ?_ ?_
     closed hf live source dst call at_ follows given
     (operation_list_receives h known free so.execution ready arrives stage row current read item shape sc
@@ -271,7 +270,7 @@ theorem stage_operation {w : Witness R} {permits : HostPermits} {env : Env}
 
 theorem stage_returns {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (expressions : EveryDescribed ExpressionsTake)
@@ -290,7 +289,7 @@ theorem stage_returns {w : Witness R} {permits : HostPermits} {env : Env}
     (stage : listStage? (R.params src) (R.source src) fn.name s0.stmt g.point.phase = some (xs, i, second)) :
     OperationReturns R src m prior s f made earlier g store events ctl := by
   obtain ⟨_, _, _, _, _, _, _, _, _, read, head, decl, inside, _⟩ :=
-    continuing_operation h covered formed free expressions so ready arrives row noCall noJoin noHost here passes
+    continuing_operation h covered free expressions so ready arrives row noCall noJoin noHost here passes
   have reach := newest_reached (soFar_before so row.before).execution
   obtain ⟨_, _, step, _, _⟩ := left_by (h.lands free so.execution) so.execution ready arrives row
   obtain ⟨jump, sc, actualRow, d, edge, ⟨c, call⟩, original⟩ :=
@@ -307,7 +306,7 @@ the continuation. Its initial state is fixed by the point of the row.
 A saved result may be waiting in a slot of the next row. -/
 theorem saving_arrival {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -343,7 +342,7 @@ theorem saving_arrival {w : Witness R} {permits : HostPermits} {env : Env}
   intro state domain a args at_ initial slots given
   have stateIs := Option.some.inj (here.state.symm.trans at_.state)
   subst state
-  have current := here_at_arguments h covered formed here at_ initial slots
+  have current := here_at_arguments h covered here at_ initial slots
   refine operation_goes_on h covered formed free known parts so reads ready arrives row ?_ ?_ ?_
     closed hf live source dst called at_ initial given (take live at_ current)
   all_goals rcases next with rfl | ⟨_, _, rfl⟩ <;> intros <;> exact fun eq => by cases eq
@@ -351,7 +350,7 @@ theorem saving_arrival {w : Witness R} {permits : HostPermits} {env : Env}
 /-- The next row reads no saved value. -/
 theorem following_arrival {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -388,7 +387,7 @@ theorem following_arrival {w : Witness R} {permits : HostPermits} {env : Env}
 
 theorem following_returns {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -476,7 +475,7 @@ theorem chosen_assignment {σ : StateSetting} {prm : RowParams} {sp : SourceStat
 
 theorem assignment_returns {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)

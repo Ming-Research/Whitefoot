@@ -191,7 +191,15 @@ private theorem last_return (h : DescribePremises w permits src env start receiv
   have changed : ¬ x.strand? s = n.strand? s := by
     intro same
     obtain ⟨_, y, found, ready⟩ := ret.ready
-    exact ret.last x _ past (Nat.lt_succ_self _) ⟨live, y, same.trans found, ready⟩
+    have stays : (FrameSlot.mk s under.frames.tail.length k.act).Through (n :: later) (x :: n :: later) := by
+      rw [stack, List.tail_cons]
+      refine ⟨List.suffix_cons _ _, fun u l left right => ?_⟩
+      rcases List.suffix_cons_iff.mp right with eq | old
+      · cases eq
+        exact FrameSlot.at_top (same.trans ret.running) stack
+      · cases old.eq_of_length_le left.length_le
+        exact FrameSlot.at_top ret.running stack
+    exact ret.last x _ past (Nat.lt_succ_self _) stays ⟨live, y, same.trans found, ready⟩
   have own := FrameLevels.own_step (newest_reached (soFar_before so ret.before).execution) ret.ready step live changed
   obtain ⟨_, y, found, _, due, mode, _⟩ := ret.ready
   obtain rfl := Option.some.inj (ret.running.symm.trans found)
@@ -308,7 +316,7 @@ theorem callee_ends (h : DescribePremises w permits src env start received)
     · exact (still.not_ready reach ready back).elim
     refine ⟨n, later, under, k, rest, store', events', rs, rfl, taken, found, frames, ran, lt, ?_⟩
     refine { before := List.suffix_refl _, ready := atRow, last := ?_, running := found, row := ⟨_, _, ran, rfl⟩ }
-    intro y past sub' later' _
+    intro y past sub' later' _ _
     have le := sub'.length_le
     simp only [List.length_cons] at le
     omega
@@ -317,7 +325,7 @@ theorem callee_ends (h : DescribePremises w permits src env start received)
 for the frame proof come from the same step. The step that writes back
 to the caller is outside the interval of the callee's own writes. -/
 theorem returning_turns (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume)) :

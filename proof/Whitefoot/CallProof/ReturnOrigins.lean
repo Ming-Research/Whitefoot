@@ -422,20 +422,31 @@ theorem returnValueAlong [DecidableEq T] {code : Started SiteCode} {env : Env}
   obtain ⟨j, lt, source, step, changed, kept⟩ := lastValueChange run member get
   exact ReturnOrigin.value changed (origins j lt source step changed kept)
 
-/-- At a member end the body belongs to the node about to be
-exposed. Use the last records for this very frame and the actual tape
-of its witness. The row and its steps come from the return boundary. -/
+/-- A return identifies the member's end even when the lower frame
+starts another iteration and has a different node. -/
+theorem returnMarker {c : SiteCode} {prog : OwnProgram T} {nodes : NodeMap SourcePt T}
+    {f below : Frame SourcePt} (back : MemberControl.returnsTo c prog nodes f below = true) :
+    ∃ p, nodes.memberEnd f.point = some p := by
+  unfold MemberControl.returnsTo at back
+  rcases Bool.or_eq_true_iff.mp back with ordinary | member
+  · unfold MemberControl.resumes at ordinary
+    obtain ⟨p, found, _⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp ordinary).2
+    exact ⟨p, found⟩
+  · obtain ⟨p, found, _⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp member).2
+    exact ⟨p, found⟩
+
+/-- The end marker identifies the body whose declarations and tape
+classify the values read by the member. -/
 theorem Handed.returnAnswers {R : Reader} {wit : Witness R} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
     {ms : Nat → Machine SourcePt} {n : Nat}
-    {s : StrandId} {st : Strand SourcePt} {f below : Frame SourcePt} {w : MemberAt}
+    {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {w : MemberAt}
     {ns : List String} {fn j : Nat} {body : Body R.BodyTy}
     (handed : Handed w f.act ns m.store u)
     (chapters : ChapterPremises wit src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (frame : OrderedFrame (R.started src start received) env m s st f)
-    (resume : MemberControl.resumes wit.nodeOf f below = true)
-    (node : wit.nodeOf below.point = some (fn, j)) (found : (R.bodies src)[fn]? = some body)
+    (node : wit.nodeOf.memberEnd f.point = some (fn, j)) (found : (R.bodies src)[fn]? = some body)
     (row : Code.rowAt (R.started src start received) f.point f.act = Row.handBackEach f.act (w.owner f.act) ns)
     (plain : st.reach.redirect = []) (log : ExitHistory.Logged m.store m.trace)
     (run : RunTo (R.started src start received) env ms n) (last : ms n = m)
@@ -449,7 +460,7 @@ theorem Handed.returnAnswers {R : Reader} {wit : Witness R} {src : SourceProgram
       (∀ x ∈ ns, ∃ ty, b.decl? x = some (ty, .ref)) ∧
       RowAnswers (R.cells src) st.reach (Code.rowAt (R.started src start received) f.point f.act)
         (ns.map (bindingKind b (wit.types.runs a))) m.store := by
-  refine ⟨fn, j, body, (InOrder.resume_node resume).1.trans node, found, ?_⟩
+  refine ⟨fn, j, body, node, found, ?_⟩
   rw [row]
   subst m
   apply handed.readsAt (m := ms n) (fn := fn) (body := body) plain chapters free frame.1.1
@@ -459,6 +470,7 @@ theorem Handed.returnAnswers {R : Reader} {wit : Witness R} {src : SourceProgram
   obtain ⟨record, ref⟩ := returnRecordAlong run member log get value
   exact record.value log get ref
 
+#print axioms returnMarker
 #print axioms preparedReferences
 #print axioms returnValueAlong
 #print axioms formationKindsOfRow

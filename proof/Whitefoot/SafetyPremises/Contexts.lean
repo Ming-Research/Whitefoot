@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ConcurrencyProof.WaitCalls
+public import Whitefoot.ConcurrencyProof.WordInputs
 public import Whitefoot.SafetyPremises.Common
 public import Whitefoot.CallProof.MemberFrozen
 public import Whitefoot.SourceCopies
@@ -37,16 +38,19 @@ reduced cell holds at a join, which `ContextPremises` adds.
   (#762). The endpoint reading in `cells` alone cannot identify its store.
 - `members`: local row, state and call inputs on paths to the endpoint
   (`CallProof.MemberLocals`). The section on remaining inputs in
-  `S5-PREMISES/2204.md` lists each with its owner and grounds, and those
-  that no item owns yet. L4's `EffectCover` stops at the first taken launch,
+  `S5-PREMISES/2204.md` and the updates in `2254.md` and `2307.md` list
+  the providers and outstanding reader obligations. L4's `EffectCover` stops at the first taken launch,
   so #2118 owes what they take of chapter 7 after it.
 - `places`: rows name places of their frames (#1921).
 - `tellsWaits` and `callsWait`: members' views
   retain the waiting flags by index, and calls obey WAIT-1 with terminating
   host instances declared waiting (#2169). Together with acceptance and
   `RowPremises.texts` and the exit restriction from `permitted` these give waiting coverage (#1922).
-- `words`: the separate condition on reaching other members' one-word cells
-  (see `S5-PREMISES/1922.md`).
+- `creations`: what the one-word cells take (`WordOrigins.WordInputs`): the
+  creation history, the types of the occupied roots, and what each call of a
+  member receives and lets out through its declared boundary. From it
+  `WordInputs.words` proves that word calls are told (`S5-PREMISES/2275.md`
+  lists each part with its owner).
 - `counted`: the count of handles on the store, which part L4 gives
   (`reached_of_realizes`) where the frames agree (#814), the rows keep handles
   and their types (#1225), the source says which functions wait (`WaitsFormed`,
@@ -94,11 +98,11 @@ structure ContextFacts : Prop where
       CallProof.MemberEndpoint (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
       ∀ before last, CallProof.TraceCut (ms p) before last →
         CallProof.MemberLocals (R.functions src) (R.started src start received) env
-          (w.realization src) (w.launchReading src) ms p
+          (w.realization src) (R.judges src) (w.launchReading src) ms p
   places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env
   tellsWaits : ViewsTellWaits (R.code src) (R.views src)
   callsWait : CallsDeclareWaits (R.code src).base.params (R.code src).base.source = true
-  words : WordCallsAreTold (R.started src start received) env (R.judges src) (R.views src)
+  creations : WordOrigins.WordInputs (R.started src start received) env (R.judges src) (R.views src) (R.cells src)
   counted : HandlesAreCounted (P := SourcePt) (R.started src start received) env
   permitted : SitesPermitted (R.code src)
   sites : SitesFormed (R.code src)
