@@ -16,20 +16,20 @@ inductive Aligned : List RStep → List RStep → Bool → Prop where
   | partialEnd {xs} : Aligned xs [] false
   | captured {i x xs ys whole} : Aligned (.below i x :: xs) ys whole
   | step {x y xs ys whole} : x.alike y = true → Aligned xs ys whole → Aligned (x :: xs) (y :: ys) whole
+  | page {i j xs ys whole} : Aligned xs ys whole → Aligned (.page i :: xs) (.field "pages" :: .index j :: ys) whole
 
 private theorem isAt (p : CodePath) {xs ys : List RStep} {whole : Bool} (h : Aligned xs ys whole) :
     ({ p with steps := xs } : CodePath).isAt ys whole = true := by
+  change RStep.along whole xs ys = true
   induction h with
   | exactEnd => rfl
-  | partialEnd => simp [CodePath.isAt]
-  | captured => simp [CodePath.isAt, anchorSteps, RStep.isBelow]
+  | @partialEnd xs => cases xs with
+    | nil => rfl
+    | cons x xs => cases x <;> rfl
+  | captured => rfl
   | @step x y xs ys w alike _ ih =>
-    cases hb : x.isBelow
-    · simp [CodePath.isAt, anchorSteps] at ih
-      simp [CodePath.isAt, anchorSteps, hb, alike]
-      exact ⟨ih.1, ih.2.imp_right fun h =>
-        ⟨of_decide_eq_true h.1, h.2.imp_left of_decide_eq_true⟩⟩
-    · simp [CodePath.isAt, anchorSteps, hb]
+    cases x <;> cases y <;> simp [RStep.alike] at alike <;> simp [RStep.along, RStep.isBelow, RStep.alike, ih, *]
+  | page _ ih => simpa [RStep.along, RStep.isBelow] using ih
 
 variable {σ : StateSetting} {T K : Type} {info : CallInfo σ} {st : State σ}
   {b : Boundary T K} {args : List CallArg} {name : String → String}
@@ -55,6 +55,8 @@ private theorem extend {xs ys us vs : List RStep} {whole : Bool} (h : Aligned xs
   | captured => exact .captured
   | @step x y xs ys w alike _ ih =>
     cases w <;> exact .step alike ih
+  | @page i j xs ys w _ ih =>
+    cases w <;> exact .page ih
 
 /-- #2170 supplies the paths of each actual reference, before any effects
 are appended. -/

@@ -54,11 +54,20 @@ def SStep.readAs {Ty : Type} : SStep → StepR Ty → Bool
   | .index _, .index .. | .index _, .segment .. | .index _, .key _ => true
   | _, _ => false
 
-/-- Whether the steps `steps` end with `lead` and then the path `path`. -/
+/-- Whether chapter 7 can read the symbolic path as these steps (`SStep.readAs`). The state
+has the page selector and its position as two steps, and chapter 7 as one. -/
+def readAlong {Ty : Type} : SPath → List (StepR Ty) → Bool
+  | [], [] => true
+  | .field f :: .index _ :: path, .page .. :: rest => f == "pages" && readAlong path rest
+  | s :: path, t :: rest => s.readAs t && readAlong path rest
+  | _, _ => false
+
+/-- Whether the steps `steps` end with a step `lead` takes and then the path `path`. -/
 def endsAs {Ty : Type} (lead : StepR Ty → Bool) (path : SPath) (steps : List (StepR Ty)) : Bool :=
-  match steps.drop (steps.length - (path.length + 1)) with
-  | s :: rest => lead s && rest.length == path.length && (path.zip rest).all fun (a, b) => a.readAs b
-  | [] => false
+  (List.range steps.length).any fun i =>
+    match steps.drop i with
+    | s :: rest => lead s && readAlong path rest
+    | [] => false
 
 /-- Whether the place `p` is the one `path` below the reference value `ref`: the
 path below the referent of a binding that holds the value, or, where none has
@@ -68,7 +77,9 @@ def State.writesThrough {σ : StateSetting} {Ty : Type} (st : State σ) (ref : S
   if st.temporaryReference (st.canon ref) then
     endsAs (fun | .range .. => true | _ => false) path p.steps
   else
-    p.steps.length == path.length + 1 && endsAs (fun | .deref => true | _ => false) path p.steps &&
+    (match p.steps with
+      | .deref :: rest => readAlong path rest
+      | _ => false) &&
       (st.holdersOf ref).any fun r => p.root == .binding r.1
 
 /-! ## The contributed path -/
@@ -112,15 +123,24 @@ def RStep.alike : RStep → RStep → Bool
   | .index _, .index _ | .range .., .range .. | .page _, .page _ => true
   | s, t => s == t
 
+/-- Whether the steps `own` are the steps `known`, positions apart, up to an unknown
+descendant in `own`. Where `known` is not the whole of a place's steps, either may end
+before the other. The state has the page selector and its position as two steps, and
+chapter 9 as one. -/
+def RStep.along (whole : Bool) : List RStep → List RStep → Bool
+  | [], known => !whole || known.isEmpty
+  | s :: own, known => s.isBelow ||
+      match s, known with
+      | .page _, .field f :: .index _ :: rest => f == "pages" && RStep.along whole own rest
+      | s, t :: rest => s.alike t && RStep.along whole own rest
+      | _, [] => !whole
+
 /-- Whether the path `p` has the steps `known`, positions apart. Where `known` is
 the whole of a place's steps (`whole`), `p` has these and no more. Where it is a
 prefix, or `p` goes on below the unknown descendant of a loop's header
 [REF-1], the steps before are those both have: a row's entry has no such
 descendant, so one that covers `p` ends before it. -/
-def CodePath.isAt (p : CodePath) (known : List RStep) (whole : Bool) : Bool :=
-  let own := anchorSteps p.steps
-  ((own.zip known).all fun (s, t) => s.alike t) &&
-    (!whole || (own.length ≤ known.length && (own.length < p.steps.length || own.length == known.length)))
+def CodePath.isAt (p : CodePath) (known : List RStep) (whole : Bool) : Bool := RStep.along whole p.steps known
 
 /-- Whether each target of the reference value under a reference parameter has
 its place among the paths `written`, rooted at that parameter, whichever way the

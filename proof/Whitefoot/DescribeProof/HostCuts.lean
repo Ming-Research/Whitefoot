@@ -54,6 +54,7 @@ private theorem root_anchor {root : SRoot} {steps known : List RStep} {whole : B
     (force : match known with | [] => whole = true | s :: _ => s.isStatic = false)
     (aligned : CodePath.isAt ⟨root, steps.map RStep.duringCall⟩ (known.map RStep.duringCall) whole = true) :
     staticSteps steps = [] := by
+  change RStep.along whole (steps.map RStep.duringCall) (known.map RStep.duringCall) = true at aligned
   cases steps with
   | nil => rfl
   | cons step tail =>
@@ -61,14 +62,12 @@ private theorem root_anchor {root : SRoot} {steps known : List RStep} {whole : B
     | nil =>
       change whole = true at force
       subst whole
-      cases step <;> first | rfl | simp [CodePath.isAt, anchorSteps, RStep.duringCall, RStep.isBelow] at aligned
+      cases step <;> first | rfl | simp [RStep.along, RStep.duringCall, RStep.isBelow] at aligned
     | cons s rest =>
       change s.isStatic = false at force
-      unfold CodePath.isAt at aligned
-      have pairs := (Bool.and_eq_true_iff.mp aligned).1
       cases step <;> first | rfl | (
         cases s <;> simp [RStep.isStatic] at force <;>
-          simp [anchorSteps, RStep.duringCall, RStep.isBelow, RStep.alike, beq_iff_eq] at pairs)
+          simp [RStep.along, RStep.duringCall, RStep.isBelow, RStep.alike] at aligned)
 
 private theorem static_prefix_nil {steps : List RStep} (empty : staticSteps steps = []) (n : Nat) :
     staticSteps (steps.take n) = [] := by
@@ -106,30 +105,23 @@ theorem below_whole {rows : List RowEntry} {e : RowEntry} {d : FormalReads}
     refine ⟨e, entry, write, param, [], base, path, ?_, rfl, (Option.some.inj placed).symm⟩
     simp [CutPath, RowPath.below, whole, Place.below]
 
-private theorem static_zip {steps known : List RStep}
-    (pairs : ((anchorSteps (steps.map RStep.duringCall)).zip (known.map RStep.duringCall)).all
-      (fun (s, t) => s.alike t) = true)
-    (len : (anchorSteps (steps.map RStep.duringCall)).length ≤ (known.map RStep.duringCall).length) :
+private theorem static_along {steps known : List RStep}
+    (aligned : RStep.along true (steps.map RStep.duringCall) (known.map RStep.duringCall) = true) :
     staticSteps steps <+: staticSteps known := by
   induction steps generalizing known with
   | nil => exact List.nil_prefix
   | cons s rest ih =>
     by_cases fixed : s.isStatic = true
-    · have anchor : anchorSteps ((s :: rest).map RStep.duringCall) =
-          s.duringCall :: anchorSteps (rest.map RStep.duringCall) := by
-        cases s <;> first | rfl | cases fixed
-      rw [anchor] at len pairs
-      cases known with
-      | nil => cases len
+    · cases known with
+      | nil => cases s <;> simp [RStep.isStatic] at fixed <;>
+          simp [RStep.along, RStep.duringCall, RStep.isBelow] at aligned
       | cons t tail =>
-        rw [List.map_cons, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at pairs
-        have same : s = t := by
-          have matchStep := pairs.1
+        have both : s = t ∧ RStep.along true (rest.map RStep.duringCall) (tail.map RStep.duringCall) = true := by
           cases s <;> simp [RStep.isStatic] at fixed <;>
-            cases t <;> simp [RStep.duringCall, RStep.alike, beq_iff_eq] at matchStep ⊢ <;> exact matchStep
-        subst t
+            cases t <;> simp [RStep.along, RStep.duringCall, RStep.isBelow, RStep.alike] at aligned ⊢ <;> exact aligned
+        obtain ⟨rfl, more⟩ := both
         simp only [staticSteps, List.takeWhile_cons_of_pos fixed]
-        exact List.cons_prefix_cons.mpr ⟨rfl, ih pairs.2 (Nat.le_of_succ_le_succ len)⟩
+        exact List.cons_prefix_cons.mpr ⟨rfl, ih more⟩
     · simp only [staticSteps, List.takeWhile_cons, fixed]
       exact List.nil_prefix
 
@@ -219,16 +211,13 @@ theorem host_writer (h : DescribePremises w permits src env start received)
     obtain ⟨rfl, pre⟩ := field no fields
     have matched : CodePath.isAt ⟨y.path.root, y.path.steps.map RStep.duringCall⟩
         ((known ++ steps).map RStep.duringCall) true = true := (Bool.and_eq_true_iff.mp aligned).2
-    unfold CodePath.isAt at matched
-    obtain ⟨pairs, bound⟩ := Bool.and_eq_true_iff.mp matched
-    simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at bound
     have prefixPath : e.steps <+: b.rowSteps (w.views.node i k) y := List.prefix_iff_eq_take.mpr
       (congrArg CodePath.steps (path.symm.trans (cuts e.steps.length len).2))
     have prefixStatic : staticSteps e.steps <+: staticSteps y.path.steps := by
       rw [← ViewsProof.row_static b (w.views.node i k) y]
       exact ViewsProof.takeWhile_prefix RStep.isStatic prefixPath
     exact ⟨r, hr, e.steps, written, prefixStatic.trans
-      ((static_zip (steps := y.path.steps) (known := known ++ steps) pairs bound.1).trans pre)⟩
+      ((static_along (steps := y.path.steps) (known := known ++ steps) matched).trans pre)⟩
   intro force f hf fname callerBody row
   obtain ⟨m, l, other, _, _, overlap, entry, _, view, same⟩ := row
   have entryKey := (h.callees.functions (entryOf f) m l entry).source f hf (Formed.entry_point f).1

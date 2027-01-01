@@ -223,6 +223,14 @@ def PlaceScope.steps (sc : PlaceScope) : Ty → List Modules.PStep → Option (L
       else if (callStep sc.inv t (.measure x)).isSome then next (.measure x)
       else next (.field x)
 
+/-- The lengths that selecting a page reads, wherever the selection is written [REF-4, OP-15],
+each as the steps before the page and then the length. -/
+def pageLengths (steps : List RStep) : List (List RStep) :=
+  (List.range steps.length).filterMap fun k =>
+    match steps[k]? with
+    | some (.page _) => some (steps.take k ++ [.measure "len"])
+    | _ => none
+
 mutual
 /-- Resolve a place of a record. Reading a reference argument by its name
 and reborrowing its referent give the same paths. -/
@@ -243,7 +251,8 @@ def PlaceScope.read (sc : PlaceScope) : PlaceW → Option ActualPlaces
       | _, _ => some base.selectors
     return {
       paths := base.paths.map fun p => { p with steps := p.steps ++ below }
-      offsets := base.offsets ++ offsets
+      offsets := base.offsets ++ offsets ++
+        base.paths.flatMap fun p => (pageLengths below).map fun steps => { p with steps := p.steps ++ steps }
       selectors }
 
 def PlaceScope.offsets (sc : PlaceScope) : List Modules.PStep → Option (List CodePath)
