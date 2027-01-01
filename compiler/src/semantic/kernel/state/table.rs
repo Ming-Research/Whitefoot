@@ -877,7 +877,11 @@ impl State<'_> {
         // before comparison stops at the tail.
         if matches!(
             overlap,
-            Overlap::Possible | Overlap::Meet { meet: Meet::Stop, .. }
+            Overlap::Possible
+                | Overlap::Meet {
+                    meet: Meet::Stop,
+                    ..
+                }
         ) && written.iter().any(|step| matches!(step, Step::Tail(_)))
         {
             let place = self.places.path(root, written);

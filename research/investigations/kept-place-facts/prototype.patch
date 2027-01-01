@@ -5,10 +5,10 @@ index 2b9b2b0ff0..23d6e65104 100644
 @@ -22,6 +22,7 @@
  //! two as the state after the row (`StorageRow::changes`); it keeps no slot
  //! for the third, since a header's subscript stands for any offset [STATE-5].
- 
+
 +use std::borrow::Cow;
  use std::collections::HashMap;
- 
+
  use super::super::number::Num;
 @@ -796,7 +797,7 @@ impl State<'_> {
          };
@@ -20,7 +20,7 @@ index 2b9b2b0ff0..23d6e65104 100644
              path,
              vec![(written, Written::Value(value))],
 @@ -841,10 +842,14 @@ impl State<'_> {
- 
+
      /// Whether `writes` give `path` a value that is nothing it held before,
      /// as [`Self::apply`] compares them.
 -    fn renews(&mut self, path: &[Step], writes: &[(Path, Written)]) -> Result<bool, StateFailure> {
@@ -40,7 +40,7 @@ index 2b9b2b0ff0..23d6e65104 100644
 @@ -856,11 +861,36 @@ impl State<'_> {
          Ok(false)
      }
- 
+
 +    /// `path`, a read's below `root`, as it is compared with `written`, and
 +    /// how the two stand. Unknown steps of a written path are any path to a
 +    /// place of the type they end at, so a read that no such place meets is
