@@ -238,7 +238,7 @@ def ViewLater.asked (x : ViewLater) : Member SitePlace × Bool := (x.1, x.2.get)
 
 /-- `memberOf` with the obligations left to be asked. -/
 def memberLater (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
-    (cells : List String) (within : List (List SoloMember)) : Option ViewLater :=
+    (cells : List String) (within : List InnerSite) : Option ViewLater :=
   let c := MemberCtx.of prm src f outer m cells within
   match m with
   | .statement _ p =>
@@ -250,7 +250,7 @@ def memberLater (prm : RowParams) (src : Source) (f : SourceFn) (outer : List So
   | .iteration _ => if c.bindsReference then none else some (c.view, Thunk.mk fun _ => c.proved)
 
 theorem memberLater_asked (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
-    (cells : List String) (within : List (List SoloMember)) :
+    (cells : List String) (within : List InnerSite) :
     memberOf prm src f outer m cells within = (memberLater prm src f outer m cells within).map ViewLater.asked := by
   unfold memberOf memberLater
   cases m with
