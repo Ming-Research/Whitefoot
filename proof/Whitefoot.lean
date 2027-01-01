@@ -2090,6 +2090,8 @@ public import Whitefoot.OperandReads
 public import Whitefoot.WalkAtLaunch
 public import Whitefoot.OrderedReading
 public import Whitefoot.ReadValues
+public import Whitefoot.ReadAtLaunch
+public import Whitefoot.OperandAtLaunch
 public import Whitefoot.ReferencePrefixes
 public import Whitefoot.ReferenceEdges
 public import Whitefoot.ReferenceInputs

@@ -54,10 +54,12 @@ variable {c : Started SiteCode} {env : Env} {history : Machine SourcePt → Ledg
   {f g : Frame SourcePt} {k : Nat} {q : SitePlace} {v : Valuation}
 
 /-- Each offset that the member evaluates is one of the statement at hand, whose
-binding holds the number. -/
-def ReadHere (u : Machine SourcePt) (g : Frame SourcePt) (q : SitePlace) (v : Valuation) : Prop :=
+binding holds the number, or was fixed when the member formed a reference
+(`saved`). -/
+def ReadHere (u : Machine SourcePt) (g : Frame SourcePt) (q : SitePlace) (v : Valuation)
+    (saved : Nat → SiteOffset → Nat → Prop) : Prop :=
   ∀ i o, q.offsets[i]? = some o → q.localOffset o = true →
-    ∃ r, o = .value r q.here ∧ countIn u.store g r = some (v (.at i))
+    (∃ r, o = .value r q.here ∧ countIn u.store g r = some (v (.at i))) ∨ saved i o (v (.at i))
 
 /-- Each other offset has its number in the launch's ledger. -/
 def FixedBefore (c : Started SiteCode) (env : Env) (history : Machine SourcePt → Ledger) (m₀ : Machine SourcePt)
@@ -65,16 +67,31 @@ def FixedBefore (c : Started SiteCode) (env : Env) (history : Machine SourcePt �
   ∀ i o, q.offsets[i]? = some o → q.localOffset o = false →
     launchOffset (launchLedger c env m₀ f history) f.act o = some (v (.at i))
 
+/-- What each visit that is at `u` has for an offset of a member left in order. -/
+def OrderedSaved (c : Started SiteCode) (env : Env) (history : Machine SourcePt → Ledger) (m₀ : Machine SourcePt)
+    (q : SitePlace) (y s : StrandId) (u : Machine SourcePt) (i : Nat) (o : SiteOffset) (n : Nat) : Prop :=
+  ∀ seen L, OrderedVisits c env y q.fn q.offsets m₀ (history m₀) false s u seen L →
+    orderedOffset c.code.base.params c.code.base.source u L s seen i o = some n
+
+/-- What each visit that is at `u` has for an offset of a member that runs alone. -/
+def VisitSaved (c : Started SiteCode) (env : Env) (history : Machine SourcePt → Ledger) (m₀ : Machine SourcePt)
+    (f : Frame SourcePt) (q : SitePlace) (first : StrandId) (start : Machine SourcePt) (y : StrandId)
+    (u : Machine SourcePt) (i : Nat) (o : SiteOffset) (n : Nat) : Prop :=
+  ∀ seen L, MemberVisits c env q.fn q.offsets q.nestedRegions first start ((history m₀).handoff c.code m₀ f start)
+      y u seen L →
+    memberOffset c.code.base.params c.code.base.source u L y seen i o = some n
+
 theorem ordered_value {y s : StrandId} {pt : SourcePt} (run : Reaches c env m₀ u)
     (mem : (y, ({ origin := f.origin, site := (m₀.counts f.origin).sites, index := k, taken := false } : MemberKey)) ∈
       u.members)
     (row : u.ownRow? y s = some pt) (top : rowFrame? u (.strand s) = some g) (fn : pt.fn = q.fn)
     (pos : pt.pos = q.here) (phase : pt.phase = 0) (fixed : FixedBefore c env history m₀ f q v)
-    (reads : ReadHere u g q v) : OrderedValue c env m₀ f k q v history := by
+    (reads : ReadHere u g q v (OrderedSaved c env history m₀ q y s u)) : OrderedValue c env m₀ f k q v history := by
   obtain ⟨seen, L, path⟩ :=
     OrderedVisits.of_reaches (y := y) (fn := q.fn) (os := q.offsets) (L₀ := history m₀) s run
   refine ⟨fixed, y, false, s, u, seen, L, pt, path, mem, row, fn, pos, phase, fun i o hit here => ?_⟩
-  obtain ⟨r, rfl, count⟩ := reads i o hit here
+  obtain ⟨r, rfl, count⟩ | saved := reads i o hit here
+  case inr => exact saved seen L path
   have now : orderedAt y s q.fn u (.value r q.here) = some (v (.at i)) := by
     simp [orderedAt, row, top, fn, pos, phase, count]
   have last := path.read_here hit now
@@ -85,10 +102,12 @@ theorem visit_value {first y : StrandId} {start : Machine SourcePt} {seen : List
     (path : MemberVisits c env q.fn q.offsets q.nestedRegions first start
       ((history m₀).handoff c.code m₀ f start) y u seen L)
     (stands : standsAt y q.fn q.here u = true) (top : rowFrame? u (.strand y) = some g)
-    (fixed : FixedBefore c env history m₀ f q v) (reads : ReadHere u g q v) :
+    (fixed : FixedBefore c env history m₀ f q v)
+    (reads : ReadHere u g q v (VisitSaved c env history m₀ f q first start y u)) :
     SiteValue c env m₀ f k q v history := by
   refine ⟨fixed, first, start, y, u, seen, begins, L, path, stands, fun i o hit here => ?_⟩
-  obtain ⟨r, rfl, count⟩ := reads i o hit here
+  obtain ⟨r, rfl, count⟩ | saved := reads i o hit here
+  case inr => exact saved seen L path
   unfold standsAt at stands
   rw [top, Option.any_some] at stands
   obtain ⟨st, look, roles⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp stands).2

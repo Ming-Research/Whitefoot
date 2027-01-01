@@ -163,19 +163,27 @@ section Listed
 
 variable {c : Started SiteCode} {env : Env} {history : Machine SourcePt → Ledger} {m : Machine SourcePt}
   {f : Frame SourcePt} {i : Nat} {u : FootAccess SitePlace} {q : SitePlace} {v : Valuation} {d : Place}
+  {values : Machine SourcePt → Frame SourcePt → Nat → SitePlace → Valuation → Prop}
+
+/-- The reading of a site's view at its launch under the values `values` admits.
+It is `siteReading` for a taken site and `statementReading` for any. -/
+noncomputable def readingWith (c : Started SiteCode) (env : Env) (history : Machine SourcePt → Ledger)
+    (values : Machine SourcePt → Frame SourcePt → Nat → SitePlace → Valuation → Prop) :
+    LaunchReading SourcePt SitePlace String :=
+  { siteReading c env history with value := values }
 
 /-- An entry whose location selects `d` in the launch store stands for it. -/
-theorem selected_denotes (mem : u ∈ (((siteReading c env history).views f.point).member i).accesses)
-    (external : u.own = false) (resolved : u.place = some q) (value : SiteValue c env m f i q v history)
-    (stands : (siteReading c env history).Stands m f v q.loc.duringCall)
+theorem selected_denotes (mem : u ∈ ((c.code.launchView f.point).member i).accesses)
+    (external : u.own = false) (resolved : u.place = some q) (value : values m f i q v)
+    (stands : (readingWith c env history values).Stands m f v q.loc.duringCall)
     (selected : q.loc.duringCall.select siteCells v (siteLaunchStore c env m f history) f.act
         (fun k => headerTarget (launchLedger c env m f history) (siteLaunchStore c env m f history) f.act k.2) =
       some (.one (d.renamed (names f)))) :
-    launchDenotes (siteReading c env history) m f i q d := by
-  have listed : ListedSelection (siteReading c env history) m f i u q q.loc v (.one (d.renamed (names f))) :=
+    launchDenotes (readingWith c env history values) m f i q d := by
+  have listed : ListedSelection (readingWith c env history values) m f i u q q.loc v (.one (d.renamed (names f))) :=
     { mem, external, resolved, named := rfl, value, stands, selected }
   have at_ := listed.place (z := d.renamed (names f)) (List.mem_singleton_self _)
-  have back : (siteReading c env history).place f.point f.act (d.renamed (names f)) = d := names_back f d
+  have back : (readingWith c env history values).place f.point f.act (d.renamed (names f)) = d := names_back f d
   rwa [back] at at_
 
 end Listed
