@@ -22,6 +22,8 @@ private theorem row_empty (st : State σ) (args : List String) (op x : String) (
   | [a,b] =>
     simp only [List.map_cons, List.map_nil] at mem
     unfold State.rowOperand State.termOf at mem
+    generalize st.fixedFactor op a = left at mem
+    generalize st.fixedFactor op b = right at mem
     repeat' split at mem
     all_goals
       unfold exactRowFacts at mem
