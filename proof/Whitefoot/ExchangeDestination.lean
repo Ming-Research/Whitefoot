@@ -61,7 +61,9 @@ theorem Destination.write_stands {st : State σ} {a : ArrivalAt σ} {v : SValuat
   constructor
   · exact fun h => h.2.1
   · intro valid
-    refine ⟨by intro bad; cases bad, valid, d.resolves, ?_⟩
+    refine ⟨?_, valid, d.resolves, ?_⟩
+    · intro bad
+      cases bad
     intro x same
     cases same
     exact typed

@@ -632,4 +632,22 @@ theorem At.pending_one {s : Site σ} {mid out} {p : ExchangeOrigin.Pending s mid
   cases rest.empty
   exact ⟨eq, finish, clear⟩
 
+/-- A completed indirect exchange on the source edge. The operand walks
+can themselves contain exchanges. Each must have cleared its pending
+write by the time this pair of reads starts. -/
+theorem At.exchange {s : Site σ} {mid out} (p : ExchangeOrigin.Pending s mid out)
+    (walks : At a (s.leftActs ++ s.rightActs) (.plain s.start s.atReads p.prior))
+    (finish : Runs p.cut [.finish s] b)
+    (result : At b [.lit s.name .unit s.unitTy] c)
+    {acts : List (Act σ)}
+    (translated : exchangeActs s.rd s.fuel s.name s.first s.second = some (acts, s.name)) :
+    At a acts c := by
+  have eq := congrArg Prod.fst (Option.some.inj (translated.symm.trans s.translated))
+  change acts = s.leftActs ++ s.rightActs ++ [s.i, s.j, s.put, s.last, .lit s.name .unit s.unitTy] at eq
+  rw [eq]
+  have prefixRun : At (.plain s.start s.atReads p.prior) [s.i, s.j, s.put] p.cut :=
+    ⟨[.act s.i, .act s.j, .act s.put], rfl, p.prefix_run⟩
+  have finishRun : At p.cut [s.last] b := ⟨[.finish s], rfl, finish⟩
+  exact walks.append (prefixRun.append (finishRun.append result))
+
 end Kernel.ActsTaken

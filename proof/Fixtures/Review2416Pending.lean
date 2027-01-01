@@ -115,6 +115,20 @@ theorem overwritten {st : State σ} {v : SValuation}
     ¬ SecondWrite s st v mid b :=
   fun write => changed write.saved.1.symm
 
+/-- Even equal old values and equal addresses cannot license a finish
+from a different placement or a different position in the row. -/
+theorem wrong_placement (other : Site σ)
+    (diff : s.atReads.place ≠ other.atReads.place) (last : Cut σ) :
+    ¬ Runs p.cut [.finish other] last :=
+  different_site p other (fun h => diff (congrArg (fun site : Site σ => site.atReads.place) h)) last
+
+theorem wrong_prefix (other : Site σ) (diff : s.records ≠ other.records) (last : Cut σ) :
+    ¬ Runs p.cut [.finish other] last :=
+  different_site p other (fun h => diff (congrArg Site.records h)) last
+
+#print axioms wrong_placement
+#print axioms wrong_prefix
+#print axioms ActsTaken.At.exchange
 #print axioms stale_history
 #print axioms overwritten
 #print axioms stripped_at
