@@ -96,10 +96,11 @@ end ProgramReader
 namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ParallelPaths
 
+-- The graph of branch is formed, but its test 1_u64 < 2_u64 is decided [OP-5].
 #guard [trip, middle, branch, afterReturn, same, swapped, mix, structArg, deep, repeated,
   constantIndex, boundIndex, ParallelVariants.owned, ParallelVariants.nested,
   ParallelExecution.fromMain true, ParallelExecution.fromMain false, formed].map sample ==
-  [(true, []), (true, []), (true, []), (false, [22]), (true, []), (true, []), (true, []), (true, []), (false, []),
+  [(true, []), (true, []), (false, []), (false, [22]), (true, []), (true, []), (true, []), (true, []), (false, []),
    (true, []), (true, []), (false, []), (false, []), (true, []), (true, []), (false, [22]), (true, [])]
 
 end ProgramReader

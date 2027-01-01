@@ -44,6 +44,35 @@ def entryless (divisor : String) :=
 #guard shape (entryless "2_u64") == (Result.noEntry, false, true, [])
 #guard ((shape (entryless "0_u64")).1, (shape (entryless "0_u64")).2.2.2.map (·.1)) == (Result.refused, ["states"])
 
+private def branchReport (p : SourceProgram) :=
+  let (result, _, failed) := report (inputs p none 64) p
+  (result, failed.map fun (f : Failed) => (f.name, f.found.map Finding.rule))
+
+#guard branchReport ParallelPaths.branch == (Result.refused, [("branches", ["OP-5"])])
+
+-- The constructor fixes the value of inner. Passing the test through a
+-- function without a postcondition leaves the branch undecided.
+private def boxBranch (indirect : Bool) := bundle ("fn seen_at_run(value: Bool) -> result: Bool pure {
+  return value;
+}
+
+fn main() -> result: unit pure {
+  let b = box_new::<u64>(value: 7_u64);
+  let seen = b.inner;
+" ++ (if indirect then "  let tested = seen == 7_u64;
+  let outcome = seen_at_run(value: tested);
+  if outcome {
+" else "  if seen == 7_u64 {
+") ++ "    return unit;
+  } else {
+    return unit;
+  }
+}
+")
+
+#guard branchReport (boxBranch false) == (Result.refused, [("branches", ["OP-5"])])
+#guard branchReport (boxBranch true) == (Result.accepted, [])
+
 private def scaled (hi : Nat) (proof : Bool) : SourceProgram :=
   let src := "fn probe(x: u64, y: u64) -> result: unit pure contract {\n  requires x <= 100_u64;\n  requires y <= 100_u64;\n  requires x <= y;\n} {\n  for (i in 3_u64.." ++ toString hi ++ "_u64) {\n    let scaled_x = i * x;\n    let scaled_y = i * y;\n    invariant scaled: scaled_x <= scaled_y" ++
     (if proof then " {\n      use i times (x <= y);\n    }" else ";") ++
@@ -53,8 +82,8 @@ private def scaled (hi : Nat) (proof : Bool) : SourceProgram :=
 private def productReport (hi : Nat) (steps : Bool) :=
   let p := scaled hi steps
   let (result, _, failed) := report (inputs p none 64) p
-  let first := failed.head?.bind fun f => f.found.head?
-  (result, first.map fun f => (f.rules, f.what == "redundant certificate"))
+  let first : Option Finding := failed.head?.bind fun (f : Failed) => f.found.head?
+  (result, first.map fun (f : Finding) => (f.rules, f.what == "redundant certificate"))
 
 -- The singleton gives the multiplier a known value. A second possible
 -- value makes the same certificate necessary.
