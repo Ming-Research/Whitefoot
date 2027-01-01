@@ -913,3 +913,4 @@ import Fixtures.HostReplaceTesting
 import Fixtures.HostCalendarTesting
 import Fixtures.HostIdentityTesting
 import Fixtures.HostTcpTesting
+import Fixtures.HostConnectionTesting
