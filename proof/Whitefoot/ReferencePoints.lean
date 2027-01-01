@@ -347,7 +347,7 @@ theorem SiteCode.Good.roles {code : SiteCode} {pt : SourcePt} (good : code.Good 
       (pt.phase = 0 ∨ pt.returnsMember = true)) ∨
     ∃ v, pt.caller = some (.member v) ∧ code.hasMember v = true ∧
       (pt.phase ≠ memberReturnPhase →
-        OwedRows.Steady code.base.source { pt with caller := none } ∧ code.InMember v pt) := by
+        Steady code.base.source { pt with caller := none } ∧ code.InMember v pt) := by
   unfold SiteCode.Good at good
   cases role : pt.caller with
   | none => exact .inl rfl
@@ -447,7 +447,7 @@ theorem memberRow (ok : ReferenceSource c.code) (past : Followed c env m L)
   obtain ⟨ty, accepts⟩ := ok.accepts
   have good := ok.goodAt past run
   have facts : c.code.hasMember v = true ∧
-      OwedRows.Steady c.code.base.source { f.point with caller := none } ∧ c.code.InMember v f.point := by
+      Steady c.code.base.source { f.point with caller := none } ∧ c.code.InMember v f.point := by
     rcases good.roles away with none_ | ⟨_, call, _⟩ | ⟨w, tag, held, inner⟩
     · rw [role] at none_; cases none_
     · rw [role] at call; cases call

@@ -294,11 +294,11 @@ theorem staysOnStack {f : Frame SourcePt} {fs : List (Frame SourcePt)}
   | goto p =>
     have strands := Strands.goto_strands control
     rw [ReplaySteps.rowMachine_strands] at strands
-    exact put _ rfl strands List.mem_cons_self
+    exact put _ (by rfl) strands List.mem_cons_self
   | call entry args dests p =>
     have strands := Strands.call_strands control
     rw [ReplaySteps.rowMachine_strands] at strands
-    exact put _ rfl strands (List.mem_cons_of_mem _ List.mem_cons_self)
+    exact put _ (by rfl) strands (List.mem_cons_of_mem _ List.mem_cons_self)
   | start entry args dest p walk =>
     obtain ⟨S, strands, _⟩ := Strands.start_strands control
     rw [ReplaySteps.rowMachine_strands] at strands
@@ -310,46 +310,46 @@ theorem staysOnStack {f : Frame SourcePt} {fs : List (Frame SourcePt)}
   | join p =>
     have strands := Strands.join_strands control
     rw [ReplaySteps.rowMachine_strands] at strands
-    exact put _ rfl strands List.mem_cons_self
+    exact put _ (by rfl) strands List.mem_cons_self
   | joinOne dest p =>
     obtain ⟨_, _, _, _, _, strands⟩ := Strands.joinOne_strands control
     rw [ReplaySteps.rowMachine_strands] at strands
-    exact put _ rfl strands List.mem_cons_self
+    exact put _ (by rfl) strands List.mem_cons_self
   | create kind walk value dest p =>
     have strands := Strands.ctlCreate_strands control
     rw [ReplaySteps.rowMachine_strands] at strands
-    exact put _ rfl strands List.mem_cons_self
+    exact put _ (by rfl) strands List.mem_cons_self
   | share o dest p =>
     have strands := Strands.ctlShare_strands control
     rw [ReplaySteps.rowMachine_strands] at strands
-    exact put _ rfl strands List.mem_cons_self
+    exact put _ (by rfl) strands List.mem_cons_self
   | close handle dest p =>
     obtain ⟨_, _, _, _, strands⟩ := Strands.ctlClose_strands control
     rw [ReplaySteps.rowMachine_strands] at strands
-    exact put _ rfl strands List.mem_cons_self
+    exact put _ (by rfl) strands List.mem_cons_self
   | scopeExit ends rel p =>
     have strands := ReplaySteps.scopeExit_exact control
     rw [ReplaySteps.rowMachine_strands] at strands
-    exact put _ rfl strands List.mem_cons_self
+    exact put _ (by rfl) strands List.mem_cons_self
   | atomicBegin o how p =>
     have strands := (Strands.ctlAtomicBegin_strands control).2
     rw [ReplaySteps.rowMachine_strands] at strands
-    refine put _ rfl strands ?_
+    refine put _ (by rfl) strands ?_
     change f.act ∈ Stack st
     simp only [Stack, FrameReach.keys, run.frames, List.map_cons, FrameReach.key]
     exact List.mem_cons_self
   | atomicEnd p =>
     obtain ⟨_, strands⟩ := Strands.ctlAtomicEnd_strands control
     rw [ReplaySteps.rowMachine_strands] at strands
-    exact put _ rfl strands List.mem_cons_self
+    exact put _ (by rfl) strands List.mem_cons_self
   | input dest p =>
     have strands := Strands.ctlInput_strands control
     rw [ReplaySteps.rowMachine_strands] at strands
-    exact put _ rfl strands List.mem_cons_self
+    exact put _ (by rfl) strands List.mem_cons_self
   | host name args waits dest writes p =>
     obtain ⟨_, strands, _⟩ := Strands.ctlHost_strands control
     rw [ReplaySteps.rowMachine_strands] at strands
-    exact put _ rfl strands List.mem_cons_self
+    exact put _ (by rfl) strands List.mem_cons_self
   | overlap es cells p =>
     have mem := List.mem_of_find?_eq_some run.lookup
     cases choice : env.overlap f.origin (m.counts f.origin).sites with

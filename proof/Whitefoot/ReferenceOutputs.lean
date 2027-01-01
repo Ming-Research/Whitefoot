@@ -521,7 +521,7 @@ theorem FnReads.untouched.nested {c : FnReads} {sites : List SourceSite} {m inne
       simp only [forms, Option.bind_some] at made
       split at made
       · cases Option.some.inj made
-        have ne := check (x, .ordinary t) (List.mem_append_left _ (by simp [forms]))
+        have ne := check (r, .ordinary t) (List.mem_append_left _ (by simp [forms]))
         simp at ne
       · cases made
   obtain ⟨places, groups⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp safe).2
