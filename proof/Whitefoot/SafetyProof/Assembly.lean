@@ -129,7 +129,8 @@ variable {i d}
 /-- The actual first point is inhabited. In particular the implication
 in EntryCallMade applies to this body at its own entry index. -/
 theorem Static.processNode (s : i.Static d) :
-    ∃ f (view : BodyView R.BodyTy), AtNode (R.functions i.src) (i.calls d) (Code.entry i.code : SourcePt)
+    ∃ (f : Fn R.BodyTy R.Clause) (view : BodyView R.BodyTy),
+      AtNode (R.functions i.src) (i.calls d) (Code.entry i.code : SourcePt)
       (d.views.name 0) view.entry f view ∧
       d.views.node 0 0 = view.entry ∧ view.entry < view.nodes.length := by
   letI := R.bodyTypes i.src
@@ -186,6 +187,23 @@ theorem Static.made (s : i.Static d) :
   apply CallProof.process_made node owned row
   intro x h mem
   exact (EntryBindings.process_support shape (modes decl named) received typed mem).1
+
+/-- The invocation at the selected node, with the very first frame's
+valuation and store. This also witnesses that the universal entry
+obligation in the call induction has an instance. -/
+theorem Static.invocation (s : i.Static d) :
+    letI := R.bodyTypes i.src
+    ∃ (f : Fn R.BodyTy R.Clause) (view : BodyView R.BodyTy),
+      AtNode (R.functions i.src) (i.calls d) (Code.entry i.code : SourcePt)
+        (d.views.name 0) view.entry f view ∧ view.entry < view.nodes.length ∧
+      d.entry.Made f.boundary ((i.calls d).states (d.views.name 0) view.entry)
+        ((i.calls d).val (Machine.start i.code) (startFrame i.code))
+        (Machine.start i.code : Machine SourcePt).store (startFrame (P := SourcePt) i.code).act := by
+  letI := R.bodyTypes i.src
+  obtain ⟨f, view, node, _, bound⟩ := s.processNode
+  exact ⟨f, view, node, bound, s.made _ f view node⟩
+
+#print axioms Static.invocation
 
 /-- The same declarations type the original arguments, caller and objects
 and seed the execution's creation history. Only the invocation uses the
