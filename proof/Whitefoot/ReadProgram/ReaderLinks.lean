@@ -7,6 +7,7 @@ public import Whitefoot.TypeProof.BoundaryConsts
 public import Whitefoot.TypeProof.BoundaryNames
 public import Whitefoot.TypeProof.FullTypes
 public import Whitefoot.TypeProof.InputInventory
+public import Whitefoot.TypeProof.Instances
 public import Whitefoot.ReadProgram.Parallel
 public import Whitefoot.ReadProgram.SignatureLaws
 
@@ -299,12 +300,14 @@ theorem selected_headers {α : Type} {g : Given} {src : SourceProgram} {r : Decl
     let raw := ReadRecords.readProgram src
     ∃ m f d k h, declarationOf raw r = some (m, f, d) ∧
       Modules.entryDeclaration raw r = some (m, k, h) ∧
+      L3.Side g.modules g.types raw m f d ∧
       Modules.processSignature g.modules raw m k h = true ∧
       Modules.normalize (Modules.identity g.modules raw m k) h.header =
         Modules.normalize (Modules.identity g.modules raw m f) d.header := by
   obtain ⟨m, name, member, eq⟩ := (selected_records selected).2.2
   subst r
   have bound : Modules.boundUnit (typedProgram g src) = .ok u := pass.raw.bound
+  have typedMember := member
   simp only [Modules.Program.unitModules, bound] at member
   have all := L3.cleanJudgments (u := u) pass.raw.selects pass.raw.verdict m member
   have forms : Modules.mod7 (typedProgram g src) m = [] :=
@@ -322,7 +325,19 @@ theorem selected_headers {α : Type} {g : Given} {src : SourceProgram} {r : Decl
   have pair := Option.some.inj (decl.symm.trans atDecl)
   simp only [Prod.mk.injEq] at pair
   obtain ⟨rfl, rfl, rfl⟩ := pair
-  exact ⟨_, _, _, _, _, call, atDecl, fit, headers⟩
+  have rawMember : m ∈ (ReadRecords.readProgram src).unitModules := by
+    obtain ⟨v, rawBound⟩ := L3.typedUnitOk pass.raw.bound
+    rw [← back] at rawBound ⊢
+    apply ReportModules.entryModule rawBound typedMember
+    intro files main
+    unfold entryOf at selected
+    have chosen := (Option.filter_eq_some_iff.mp selected).1
+    rw [main] at chosen
+    exact (DeclRef.decl.inj (Option.some.inj chosen)).1.symm
+  obtain ⟨_, file, inFile, _, func, _⟩ := L3.definitionRecord found
+  have listed : (f, d) ∈ moduleDecls (ReadRecords.readProgram src) m :=
+    List.mem_flatMap.mpr ⟨f, (List.mem_filter.mp file).1, List.mem_map.mpr ⟨d, inFile, rfl⟩⟩
+  exact ⟨_, _, _, _, _, call, atDecl, L3.side_of pass rawMember listed func, fit, headers⟩
 
 private theorem normalizedValue {pr : Modules.Params} {p : Modules.Program} {m : ModId}
     {k : FileId} {x : Modules.Param} {name : String}
@@ -376,124 +391,6 @@ theorem definition_process {pr : Modules.Params} {p : Modules.Program} {m : ModI
     rename_i y results
     have ty := (normalizedValue status).2
     exact ⟨y.name, by simp [Modules.normalize, nongeneric, results, ty]⟩
-
-/-- The mode survives instance substitution even when a type is unread.
-The boundary below rules out that unread case. -/
-private theorem valueMode (sc : NameScope) (x : Modules.Param) (mode : x.kind = "")
-    (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
-    ((paramMT sc x).subst σ ρ φ).isRef = false := by
-  unfold paramMT
-  rw [mode]
-  cases declaredTy sc x.ty <;> rfl
-
-theorem callable_process {b : Parts} {i : Modules.Inst} {m : ModId} {k f : FileId}
-    {h d : DeclView} {bodied : Bool} {tree : Option Tree} {c : Callable}
-    (fit : Modules.processSignature b.given.modules b.raw m k h = true)
-    (headers : Modules.normalize (Modules.identity b.given.modules b.raw m k) h.header =
-      Modules.normalize (Modules.identity b.given.modules b.raw m f) d.header)
-    (made : callableAt b i m f d bodied tree = some c) :
-    (c.params = [] ∨ ∃ x t, c.params = [(x, t)] ∧ t.isRef = false) ∧
-      ∃ y u, c.results = [(y, u)] := by
-  obtain ⟨_, args, y, result⟩ := definition_process fit headers
-  obtain ⟨out, single, _⟩ := List.map_eq_singleton_iff.mp result
-  unfold callableAt at made
-  split at made <;> try contradiction
-  cases made
-  constructor
-  · rcases args with empty | ⟨x, one⟩
-    · have none := List.map_eq_nil_iff.mp empty
-      left
-      simp only [none, List.map_nil]
-    · obtain ⟨a, params, eq⟩ := List.map_eq_singleton_iff.mp one
-      have mode : a.kind = "" := congrArg Modules.NParam.kind eq
-      right
-      simp only [params, List.map_cons, List.map_nil]
-      exact ⟨_, _, rfl, valueMode _ a mode _ _ _⟩
-  · simp only [single, List.map_cons, List.map_nil]
-    exact ⟨_, _, rfl⟩
-
-theorem process_boundary {c : Callable} {σ : RelSetting} {toTy : MT → Option σ.Ty}
-    {constants : List String} {bd : Boundary Ty RelClause}
-    (args : c.params = [] ∨ ∃ x t, c.params = [(x, t)] ∧ t.isRef = false)
-    (boundary : c.boundary σ toTy constants = some bd) :
-    bd.params = [] ∨ ∃ x t, bd.params = [⟨x, .owned, t⟩] := by
-  unfold Callable.boundary at boundary
-  obtain ⟨ps, params, boundary⟩ := Option.bind_eq_some_iff.mp boundary
-  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
-  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
-  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
-  cases boundary
-  rcases args with empty | ⟨x, t, one, mode⟩
-  · rw [empty] at params
-    have eq : [] = ps := Option.some.inj params
-    exact Or.inl eq.symm
-  · rw [one] at params
-    cases t with
-    | ref => cases mode
-    | unread => cases params
-    | owned u =>
-      have eq : [⟨x, .owned, u⟩] = ps := Option.some.inj params
-      exact Or.inr ⟨x, u, eq.symm⟩
-
-/-- Recover the single owned result from the same list read at the
-boundary, before the contract reader can pack multiple results. -/
-private theorem process_result {c : Callable} {σ : RelSetting} {toTy : MT → Option σ.Ty}
-    {constants : List String} {bd : Boundary Ty RelClause}
-    (single : ∃ y u, c.results = [(y, u)])
-    (boundary : c.boundary σ toTy constants = some bd) :
-    ∃ y u, c.results = [(y, .owned u)] ∧ bd.results = [u] := by
-  unfold Callable.boundary at boundary
-  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
-  obtain ⟨rs, results, boundary⟩ := Option.bind_eq_some_iff.mp boundary
-  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
-  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
-  cases boundary
-  obtain ⟨y, t, one⟩ := single
-  rw [one] at results
-  cases t with
-  | ref | unread => cases results
-  | owned u =>
-    have eq : [u] = rs := Option.some.inj results
-    exact ⟨y, u, one, eq.symm⟩
-
-/-- The internal name selects exactly the instance with empty actual
-lists. Recover its definition from the callable table, then use the
-module verdict for that same selection and both record scopes. -/
-theorem selected_boundary {α : Type} {g : Given} {src : SourceProgram} {r : DeclRef}
-    {sel : Modules.Select} {u : Modules.BoundUnit}
-    {checks : Modules.InstanceChecks α} {supplied : DeclRef → Bool}
-    {c : Callable} {bd : Boundary Ty RelClause}
-    (pass : L3.ModulesPass g.modules g.types sel (ReadRecords.readProgram src) u)
-    (checked : Modules.check g.modules g.fuel sel (chapter6Judgments g.modules g.types)
-      checks supplied (typedProgram g src) g.entry = .accept)
-    (selected : entryOf g (typedProgram g src) = some r)
-    (found : (builtOf g src).callable? "main" = some c)
-    (boundary : (builtOf g src).boundary? c = some bd) :
-    c.inst = ⟨r, [], []⟩ ∧
-    (bd.params = [] ∨ ∃ x t, bd.params = [⟨x, .owned, t⟩]) ∧
-    ∃ y t, c.results = [(y, .owned t)] ∧ bd.results = [t] := by
-  have name : c.name = "main" := by simpa using List.find?_some found
-  have mem := List.mem_of_find?_eq_some found
-  obtain ⟨i, _, got⟩ := List.mem_filterMap.mp mem
-  obtain ⟨⟨m, f, d⟩, decl, made⟩ := Option.bind_eq_some_iff.mp got
-  have key := keyOf made
-  have named : (partsOf g src).name i = "main" := key.1.symm.trans name
-  change (match entryOf g (typedProgram g src) with
-    | some q => ReadRecords.unitName ⟨q, [], []⟩ i
-    | none => ReadRecords.instanceName i) = "main" at named
-  rw [selected] at named
-  have same : i = ⟨r, [], []⟩ := ReadRecords.unitName_main.mp named
-  subst i
-  obtain ⟨n, file, defn, k, h, call, _, fit, headers⟩ := selected_headers pass checked selected
-  change declarationOf (ReadRecords.readProgram src) r = some (m, f, d) at decl
-  have pair := Option.some.inj (call.symm.trans decl)
-  simp only [Prod.mk.injEq] at pair
-  obtain ⟨rfl, rfl, rfl⟩ := pair
-  obtain ⟨args, single⟩ := callable_process (b := partsOf g src) fit headers made
-  unfold Built.boundary? at boundary
-  exact ⟨key.2.2.2.1, process_boundary args boundary, process_result single boundary⟩
-
-#print axioms selected_boundary
 
 /-- Decode a normalized nominal in the implementation's own scope.
 Successful elaboration supplies the lookup. The normalized identity
@@ -577,7 +474,7 @@ private theorem processSlot {pr : Modules.Params} {l3 : L3Params} {p : Modules.P
           simp only [L3.SourceRecord.arguments, List.isEmpty_iff] at args
           subst rest
           exact ⟨q, rfl, path⟩
-        | succ => cases image
+        | succ => exact absurd (List.cons.inj image).2 (List.cons_ne_nil _ _)
   rw [written] at image
   unfold paramMT
   rw [written, mode]
@@ -646,7 +543,8 @@ theorem exact_boundary {b : Parts} {i : Modules.Inst} {m : ModId} {k f : FileId}
     (made : callableAt b i m f d bodied tree = some c)
     (boundary : c.boundary σ toTy constants = some bd) :
     (bd.params = [] ∨ ∃ x, bd.params = [⟨x, .owned, processType b.raw "Inputs"⟩]) ∧
-    bd.results = [processType b.raw "ExitStatus"] := by
+    ∃ y, c.results = [(y, .owned (processType b.raw "ExitStatus"))] ∧
+      bd.results = [processType b.raw "ExitStatus"] := by
   obtain ⟨args, y, u, single, result⟩ := callable_exact side fit headers made
   unfold Callable.boundary at boundary
   obtain ⟨ps, params, boundary⟩ := Option.bind_eq_some_iff.mp boundary
@@ -667,9 +565,49 @@ theorem exact_boundary {b : Parts} {i : Modules.Inst} {m : ModId} {k f : FileId}
   · rw [single] at results
     rcases result with rfl | rfl
     · have eq : [processType b.raw "ExitStatus"] = rs := Option.some.inj results
-      exact eq.symm
+      exact ⟨y, single, eq.symm⟩
     · cases results
 
 #print axioms exact_boundary
+
+/-- The internal name selects exactly the instance with empty actual
+lists. Recover its definition from the callable table, then use the
+module verdict for that same selection and both record scopes. -/
+theorem selected_boundary {α : Type} {g : Given} {src : SourceProgram} {r : DeclRef}
+    {sel : Modules.Select} {u : Modules.BoundUnit}
+    {checks : Modules.InstanceChecks α} {supplied : DeclRef → Bool}
+    {c : Callable} {bd : Boundary Ty RelClause}
+    (pass : L3.ModulesPass g.modules g.types sel (ReadRecords.readProgram src) u)
+    (checked : Modules.check g.modules g.fuel sel (chapter6Judgments g.modules g.types)
+      checks supplied (typedProgram g src) g.entry = .accept)
+    (selected : entryOf g (typedProgram g src) = some r)
+    (found : (builtOf g src).callable? "main" = some c)
+    (boundary : (builtOf g src).boundary? c = some bd) :
+    let raw := ReadRecords.readProgram src
+    c.inst = ⟨r, [], []⟩ ∧
+    (bd.params = [] ∨ ∃ x, bd.params = [⟨x, .owned, processType raw "Inputs"⟩]) ∧
+    ∃ y, c.results = [(y, .owned (processType raw "ExitStatus"))] ∧
+      bd.results = [processType raw "ExitStatus"] := by
+  have name : c.name = "main" := by simpa using List.find?_some found
+  have mem := List.mem_of_find?_eq_some found
+  obtain ⟨i, _, got⟩ := List.mem_filterMap.mp mem
+  obtain ⟨⟨m, f, d⟩, decl, made⟩ := Option.bind_eq_some_iff.mp got
+  have key := keyOf made
+  have named : (partsOf g src).name i = "main" := key.1.symm.trans name
+  change (match entryOf g (typedProgram g src) with
+    | some q => ReadRecords.unitName ⟨q, [], []⟩ i
+    | none => ReadRecords.instanceName i) = "main" at named
+  rw [selected] at named
+  have same : i = ⟨r, [], []⟩ := ReadRecords.unitName_main.mp named
+  subst i
+  obtain ⟨n, file, defn, k, h, call, _, side, fit, headers⟩ := selected_headers pass checked selected
+  change declarationOf (ReadRecords.readProgram src) r = some (m, f, d) at decl
+  have pair := Option.some.inj (call.symm.trans decl)
+  simp only [Prod.mk.injEq] at pair
+  obtain ⟨rfl, rfl, rfl⟩ := pair
+  unfold Built.boundary? at boundary
+  exact ⟨key.2.2.2.1, exact_boundary (b := partsOf g src) side fit headers made boundary⟩
+
+#print axioms selected_boundary
 
 end Kernel.ReadProgram.Declarations
