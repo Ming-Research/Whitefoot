@@ -926,7 +926,7 @@ theorem within_run (laws : StateLaws σ) {src : RangeSource} {base : Option Plac
     src.placed σ l base parent (some ty) (some w) ((refTy.bind σ.referent).bind σ.element) p) &&
     (src.versionPath base parent p).all fun q => (some w).all (·.unmapped q)) ||
     src.entryWithin σ base parent (refTy.bind σ.referent) (some ty) (some w) p) = true at one
-  rcases Bool.or_eq_true.mp one with plain | selected
+  rcases Bool.or_eq_true_iff.mp one with plain | selected
   · obtain ⟨l, hl, good⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp plain).1
     obtain ⟨mode, placed⟩ := Bool.and_eq_true_iff.mp good
     unfold RangeSource.placed at placed
