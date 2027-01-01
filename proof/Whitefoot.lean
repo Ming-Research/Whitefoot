@@ -878,6 +878,7 @@ public import Whitefoot.DescribeProof.MemberRunWaiting
 public import Whitefoot.DescribeProof.MemberRunBetween
 public import Whitefoot.DescribeProof.MemberRunSelf
 public import Whitefoot.DescribeProof.SlotNames
+public import Whitefoot.DescribeProof.PlacePaths
 public import Whitefoot.DescribeProof.RowTargets
 public import Whitefoot.DescribeProof.RowStatements
 public import Whitefoot.DescribeProof.RowBorrows
