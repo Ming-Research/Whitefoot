@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.FrozenFrames
 public import Whitefoot.OwnProofs.OtherStrands
 public import Whitefoot.OwnProofs.SharesKept
 public import Whitefoot.OwnProofs.Suspended
@@ -113,15 +114,15 @@ theorem near_walk (reach : R.Reached m) (sh : R.Shift m s m') (holding : List Ob
       exact Nat.lt_of_le_of_lt (accessible.le hq) (hz.2 u changes a x rfl (hq.1.symm.trans mine))
     | constant c => exact .inr (NB.constant c)
     | state o => exact .inr (NB.state o)
-    | frozen o => exact False.elim hq
+    | frozen o => exact .inr (NB.of_frozen rfl)
     | word o => exact False.elim hq
 
 /-- What a frame reaches and its strand reads is near. -/
 theorem near_reach (reach : R.Reached m) (sh : R.Shift m s m') (found : m.strand? t = some o) (mem : g ∈ o.frames)
-    (r : Root) (acc : accessible R.order g.act r) (held : stateHeld o.holding r) : Near sh t o.holding r := by
+    (r : Root) (nf : r.isFrozen = false) (acc : accessible R.order g.act r) (held : stateHeld o.holding r) : Near sh t o.holding r := by
   have ids : R.order.home g.act.1 = t :=
     (ExitHistory.frame_ids reach sh.live (List.mem_of_find?_eq_some found) g mem).trans (ExitOthers.strand_id found)
-  refine ⟨readable_of_accessible ids r acc held, fun u changes a x e mine => ?_⟩
+  refine ⟨readable_of_accessible ids r nf acc held, fun u changes a x e mine => ?_⟩
   subst e
   have same : t = s := ids.symm.trans (acc.1.symm.trans mine)
   subst same
@@ -144,8 +145,19 @@ theorem stack (reach : R.Reached m) (run : R.AgreedRun m) (after : R.At m') (sh 
     have quiet := near_quiet (t := t) here sh o.holding
     obtain ⟨new, events, apart⟩ := quiet.events
     rw [← frames]
+    have same := near_same (t := t) here sh o.holding
+    have still : FrozenStill R (R.val m) m m' o.frames := by
+      refine FrozenFrames.still_named reach run sh.live found
+        (fun g hg _ => same.root _ (near_reach reach sh found hg _ rfl .self trivial))
+        (fun g hg r nf named => ?_) (.of_all fun _ => sh.root fun _ _ _ eq => nomatch eq) ?_
+      · obtain ⟨acc, held⟩ := named_at reach sh.live found hg named
+        exact same.root r (near_reach reach sh found hg r nf acc held)
+      · obtain ⟨es, trace, separate⟩ :=
+          (OtherStrands.shift_quiet_of (Z := Handled m.store) here sh
+            (fun _ _ _ ⟨_, _, eq, _⟩ => by cases eq)).events
+        exact ⟨es, trace, fun e he => (separate e he).1⟩
     exact ExitOthers.stackAgrees_roots (R := R) (v := fun _ g => R.val m g) stateRootsHeld reach sh.live found
-      after.wellFormed.2.1
+      still after.wellFormed.2.1
       (near_same here sh o.holding) (near_walk reach sh o.holding ranges) (fun g mem => near_reach reach sh found mem)
       ((quiet.ranges ranges).trans ranges.symm)
       ⟨new, [], by rw [events]; simp, fun e he => (apart e he).1, fun _ h => by cases h⟩
@@ -157,11 +169,12 @@ theorem shares (reach : R.Reached m) (run : R.AgreedRun m) (sh : R.Shift m s m')
     (mem : g ∈ o.frames) : Keeps R (R.val m g) m'.store o.frames g := by
   have same := near_same (t := t) reach.2.2.1 sh o.holding
   have bindings : ∀ g ∈ o.frames, ∀ n, m'.store.root? (.binding g.act n) = m.store.root? (.binding g.act n) :=
-    fun g hg _ => same.root _ (near_reach reach sh found hg _ .self trivial)
+    fun g hg _ => same.root _ (near_reach reach sh found hg _ rfl .self trivial)
   exact Keeps.kept reach (ranges_at sh.live run.agree found mem) (.of_same (bindings g mem))
-    (fun r named => by
+    (FrozenFrames.kept_of reach run sh.live (.of_all fun _ => sh.root fun _ _ _ eq => nomatch eq) t o found g mem)
+    (fun r nf named => by
       obtain ⟨reached, held⟩ := named_at reach sh.live found mem named
-      exact same.root r (near_reach reach sh found mem r reached held))
+      exact same.root r (near_reach reach sh found mem r nf reached held))
     (fun r _ _ => congrFun (rootTy_same bindings) r) (run.share sh.live t o found g mem)
 
 /-- A stack whose first frame a shift leaves at its node, at another point of

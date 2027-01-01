@@ -160,8 +160,11 @@ private theorem formed_before (ctl : d.ctl = .tail entry bindings rel) {pre post
   obtain ⟨z, picked, _⟩ := arg.walk.concrete
   have formed := arg.formed.trans picked
   have away := d.tailAway ctl hw picked
-  exact (((call.origin row.actual typed arg).outer formed away).formedAt (d.tailAgree events exits cut) formed
-    away).trans (formed.symm.trans row.selection.formed)
+  have cross : CrossesOutside d p := fun q hq => d.tailSelectors ctl hw picked q (by
+    rw [arg.keys]
+    exact List.mem_append_right _ hq)
+  exact (((call.origin row.actual typed arg).outer formed away cross).formedAt (d.tailAgree events exits cut) formed
+    away cross).trans (formed.symm.trans row.selection.formed)
 
 /-- On entry two parameters of which the row writes one select apart: the call
 compared the arguments (`refArgsApart`). -/
@@ -267,7 +270,6 @@ theorem keys_apart (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBinding
   obtain ⟨G, shared⟩ := d.shared
   have hp : pre <+: d.node.evs := ⟨_, events.symm⟩
   obtain ⟨before, prior, cut⟩ := d.toRowRun.boundary_exists pre hp
-  have early := d.tailAgree events exits cut
   have good := RowEdit.prefix_good (d := d.toRowRun) hp
   have params : rowsOnRefParams d.R.prog = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp d.reached.1.2.1).2).1
@@ -285,9 +287,13 @@ theorem keys_apart (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBinding
   obtain ⟨i, a, v, row, copy, _⟩ := call.rowActual (e := r) bind
     (rowParameter params (List.mem_of_getElem? d.body) hr)
   have under := (entry_under ctl bind hr writes hp).1
+  have nf : p.root.isFrozen = false := by
+    obtain ⟨e, he, cat, w, hw, covers⟩ := under
+    rw [ov_frozen_covers covers]
+    exact d.toRowContext.entry_unfrozen he cat hw
   rw [copy] at hp
   obtain ⟨l, hl, y, hy, left⟩ := row.operand call good (d.sharedAt shared.1 cut)
-    (formed_before ctl events exits bind call cut r i a v row) hp
+    (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) (formed_before ctl events exits bind call cut r i a v row) hp nf
   have written := row.substituted hr
   rw [writes] at written
   have within : l.extend (r.path.steps.map RowStep.toStepR) ∈ resolve (d.captures pre).input (r.path.subst a) := by
@@ -307,10 +313,11 @@ theorem keys_apart (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBinding
     have here : (entryName x.1, w) ∈ bindings := which.elim (fun e => e.symm ▸ one) (fun e => e.symm ▸ two)
     have same : held = w := Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup here))
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp param
-    obtain ⟨w', hm, j, c, _, actual, typed, arg, _⟩ := call.atParam bind hk
+    obtain ⟨w', hm, j, c, pos, actual, typed, arg, _⟩ := call.atParam bind hk
     have same' : w = w' := Option.some.inj ((bind.lookup one).symm.trans (bind.lookup hm))
-    rw [same, same', arg.keys] at hq
-    obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
+    rw [same, same'] at hq
+    obtain ⟨rt, x, agree, fresh, keys⟩ := d.tailFormed ctl events exits call cut hm actual
+      (by obtain rfl : k = j := pos; simp [paramTys, d.body, hk]) typed arg
     have passed : c ∈ (Ev.call d.fn eargs ws dest true).refArgs :=
       List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? actual, rfl⟩
     have clear : ∀ z, EntryKey d.m.store d.b d.f.act z → p.covers z = false := by
@@ -322,17 +329,10 @@ theorem keys_apart (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBinding
         have miss := (shared.2.2 z key).2 e he cat w hw
         rw [ov_covers_trans covers hit] at miss
         cases miss
-    have kept : ∀ n, d.b.isRef n = true → ∀ u, d.store.root? (.binding d.f.act n) = some u → u.sel? ≠ none →
-        before.root? (.binding d.f.act n) = some u := by
-      intro n isRef u found _
-      rw [early (.binding d.f.act n) ?_]
-      · exact found
-      · rintro y ⟨t, own⟩ eq
-        obtain ⟨_, rfl⟩ := Root.binding.inj eq
-        simp [Body.isRef, own] at isRef
     exact KeySetCalls.argument_missed shared (no_begin ctl) events cut passed
-      (KeySetCalls.typed_direct typed.referent) nd valid (final := d.store) kept
-      (sub := substRow d.b eargs 0) (ws := ws) (by simp [Ev.calledRow, d.body]) written within left hy clear hq
+      (KeySetCalls.typed_direct typed.referent) (RowBinding.fresh_suffix fresh) agree fresh
+      (sub := substRow d.b eargs 0) (ws := ws) (by simp [Ev.calledRow, d.body]) written within left hy nf clear
+      (keys q hq)
 
 /-! ## The frames that wait -/
 
@@ -437,6 +437,31 @@ theorem free (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f 
   have all := h.callFresh d.running.2.2.2.1 d.running.2.2.2.2.1 stack d.ran
   rw [h.strandId] at all
   exact ⟨all.1, all.2.2.1⟩
+
+/-- A self-tail transfer has no waiting copy of the old top frame.
+Use the actual arguments of its replacement to recover both bindings. -/
+theorem inherited_tail (step : d.R.StepFrom d.m d.strand d.st m')
+    (stack : d.st.frames = d.f :: callers) (ctl : d.ctl = .tail entry bindings rel)
+    {b : Body Ty} {original formal : String} {ty : Ty} {z : Sel} {h : Held}
+    (body : d.R.prog[0]? = some b) (read : b.inRow original = true)
+    (old : EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) original d.m.store
+      (d.R.rootTy d.st.frames d.m.store) ty z)
+    (param : (formal, ty, BindMode.ref) ∈ d.b.params) (arg : (formal, h) ∈ bindings)
+    (sel : h.sel? = some z) :
+    ∃ st, m'.strand? d.strand = some st ∧ st.frames = next d entry :: callers ∧
+      EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) original m'.store
+        (d.R.rootTy st.frames m'.store) ty z ∧
+      EntriesTyped.FrozenBinding d.R.tc m'.store (d.R.rootTy st.frames m'.store) (fresh d) formal ty ∧
+      EntriesTyped.FrozenBinding d.R.tc m'.store (d.R.rootTy st.frames m'.store) (fresh d) (entryName formal) ty := by
+  have ran := d.ran
+  rw [ctl] at ran
+  obtain ⟨stored, _, st, strands, id, _, _, frames⟩ :=
+    step.tailControl d.running.2.2.2.1 d.running.2.2.2.2.1 stack ran
+  have found := SharesKept.own_strand step strands id
+  have typed := EntryKeys.inherited_bind (d := d) step found frames stored body read old
+  have bind := entry_bindings ctl (free step stack).2
+  exact ⟨st, found, frames, typed, EntryKeys.inherited_copies typed stored bind param arg sel
+    (d.tailRanges ctl (formal, h) arg)⟩
 
 theorem ranges (ctl : d.ctl = .tail entry bindings rel) :
     rangesWellFormed (bindArgs d.store act bindings) = true := by
@@ -592,7 +617,8 @@ theorem _root_.Kernel.tailStepShares : TailStepShares := by
   have origin : R.order.home f.origin = s :=
     ((reached_inv1 reach.1 reach.2.2.1).2 st (List.mem_of_find?_eq_some hs) f
       (by rw [hfr]; exact List.mem_cons_self)).2.trans (ExitOthers.strand_id hs)
-  refine allShare_step hfrom strands id wf (fun t o ne ho _ r reads => ?_) fun g mem => ?_
+  refine allShare_step hfrom strands id wf (fun t o ne ho _ r reads => ?_)
+    (fun t o _ ho g hg => FrozenFrames.step_kept hfrom t o ho g hg) fun g mem => ?_
   · refine (unread r fun x eq => ?_).trans ((row_unread reach hfrom.2.1 run hfr hres ne ho).root r reads)
     subst eq
     have mine : R.order.home f.origin = t := reads
@@ -639,7 +665,8 @@ theorem _root_.Kernel.tailStepShares : TailStepShares := by
       rintro r named x rfl
       have acc := (named_at reach live hs mem' (named_back live shares hs hfr after hg named)).1
       exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt acc.le lt)
-    refine Keeps.kept reach after.ranges (.of_same fun n => unread _ (own_ n)) (fun r named => unread r (away r named))
+    refine Keeps.kept reach after.ranges (.of_same fun n => unread _ (own_ n)) (.of_all fun x => unread _ fun _ eq => by cases eq)
+      (fun r _ named => unread r (away r named))
       (fun r named _ => (types r (away r named)).trans ?_) (after.keeps g hg)
     have kept : R.rootTy callers store = R.rootTy callers m.store := row_types (d := row) hfr fun _ hx => hx
     have whole : R.rootTy st.frames store = R.rootTy st.frames m.store :=

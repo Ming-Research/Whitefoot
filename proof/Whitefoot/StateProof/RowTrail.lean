@@ -34,15 +34,15 @@ variable {σ : StateSetting} {T K : Type} [DecidableEq T] {tc : TypeCells T} {va
 /-! ## The roots a path leads to -/
 
 theorem stands_roots {st : Store} {x z : Sel} {ts : List (StepR T)} {ok : Root → Prop}
-    (h : StandsFrom tc val st x ts z) (nd : .deref ∉ ts) (hx : x.RootsIn ok) : z.RootsIn ok :=
+    (h : StandsFrom tc val st x ts z) (nd : .deref ∉ ts) (hx : x.RootsIn ok) (frozen : ∀ o, ok (.frozen o)) : z.RootsIn ok :=
   CallProof.roots_under (RowComparison.encloses_steps nd (ViewsProof.stepsFrom_of_held h.1 h.2)
-    (RowComparison.encloses_self x)) hx
+    (RowComparison.encloses_self x)).outside hx frozen
 
 theorem selects_roots {st : Store} {x y : Sel} {ts : List (StepR T)} {ok : Root → Prop}
-    (h : SelectsNow tc val st x ts y) (nd : .deref ∉ ts) (hx : x.RootsIn ok) : ∀ e ∈ y.places, ok e.root := by
+    (h : SelectsNow tc val st x ts y) (nd : .deref ∉ ts) (hx : x.RootsIn ok) (frozen : ∀ o, ok (.frozen o)) : ∀ e ∈ y.places, ok e.root := by
   rcases h with h | ⟨front, t, lo, hi, z, rfl, h, hy⟩
-  · exact (stands_roots h nd hx).1
-  · have hz := stands_roots h (fun hm => nd (List.mem_append.2 (Or.inl hm))) hx
+  · exact (stands_roots h nd hx frozen).1
+  · have hz := stands_roots h (fun hm => nd (List.mem_append.2 (Or.inl hm))) hx frozen
     intro e he
     cases z with
     | one c =>
@@ -66,7 +66,7 @@ path as it is, and one of a call the row makes under either. -/
 def Entered (self : Boundary T K) (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId) (y : String)
     (q : Place) : Prop :=
   ∃ c ts us x X, (true, c) ∈ comparedCovers self ∧ o.resolve c = some (.path ⟨.refParam y, ts⟩) ∧ .deref ∉ ts ∧
-    StepsReached ts us ∧ rootSel st act (.refParam y) = some x ∧ SelectsNow o.tc val st x us X ∧ q ∈ X.places
+    StepsReached ts us ∧ rootSel st act (.refParam y) = some x ∧ SelectsNow o.tc val st x us X ∧ q ∈ X.places ∧ q.root.isFrozen = false
 
 /-- The place lies under what a written entry of the parameter `y` selects now. -/
 def Placed (self : Boundary T K) (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId) (y : String)
@@ -83,16 +83,19 @@ theorem Entered.away {y y' : String} {q : Place} (h : Entered self o val s act y
     (res : o.resolve c = some (.path ⟨.refParam y', ts⟩)) (nd : .deref ∉ ts) {us : List (StepR T)}
     (reached : StepsReached ts us) {x : Sel}
     (root : rootSel s act (.refParam y') = some x) : Away o.tc val s q x us := by
-  obtain ⟨c', ps, ps', x', X, hc', res', nd', reached', root', now, hq⟩ := h
+  obtain ⟨c', ps, ps', x', X, hc', res', nd', reached', root', now, hq, nf⟩ := h
   exact away_of_rowApart whole below (rowApart_of ne hc' hc res' res nd' nd) reached' reached
-    (selects_of root' (CallProof.reached_deref reached' nd') now) hq root (CallProof.reached_deref reached nd)
+    (selects_of root' (CallProof.reached_deref reached' nd') now) hq root (CallProof.reached_deref reached nd) nf
 
 /-- The root of a place under a written entry is one its parameter leads to. -/
 theorem Placed.root {y : String} {p : Place} (h : Placed self o val s act y p) {ok : Root → Prop}
     (roots : ∀ x, rootSel s act (.refParam y) = some x → x.RootsIn ok) : ok p.root := by
-  obtain ⟨q, ⟨_, _, _, x, _, _, _, nd, reached, hx, now, hq⟩, cov⟩ := h
+  obtain ⟨q, ⟨_, _, _, x, _, _, _, nd, reached, hx, now, hq, nf⟩, cov⟩ := h
   rw [(ov_covers_iff.1 cov).1]
-  exact selects_roots now (CallProof.reached_deref reached nd) (roots x hx) q hq
+  have start : x.RootsIn (fun r => ok r ∨ r.isFrozen = true) :=
+    ⟨fun z hz => .inl ((roots x hx).1 z hz), fun b hb => .inl ((roots x hx).2 b hb)⟩
+  exact (selects_roots now (CallProof.reached_deref reached nd) start (fun _ => .inr rfl) q hq).resolve_right
+    (by simp [nf])
 
 /-! ## A parameter's referent at a row -/
 
@@ -167,7 +170,7 @@ theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : 
     (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
     (since : ∀ e ∈ D, ∃ z, Placed self o val s act z e) {root ver : String} (hd : S.formal? root = some d)
     (hver : S.rootVer root = some ver) (hty : S.tyOf ver = some ty) {p : Place}
-    {step : Bool} (attributed : attributedWrite S a root p step = true) :
+    {step : Bool} (nf : p.root.isFrozen = false) (attributed : attributedWrite S a root p step = true) :
     Placed self o val s act d.parameter p := by
   subst cells
   unfold attributedWrite at attributed
@@ -214,7 +217,8 @@ theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : 
       · unfold ObservedPart.prefixOnly at hs
         rw [plain] at hs
         exact absurd hs Bool.false_ne_true
-      · exact ⟨e, ⟨c, ts0, ts, x, Y, hc, res, nd, reached, F.root, now, he⟩, ov_covers_trans cov' cov⟩
+      · exact ⟨e, ⟨c, ts0, ts, x, Y, hc, res, nd, reached, F.root, now, he,
+          (ov_frozen_covers (ov_covers_trans cov' cov)).symm.trans nf⟩, ov_covers_trans cov' cov⟩
     · obtain ⟨y', q, entered, under⟩ := since e he
       · by_cases same : y' = d.parameter
         · rw [same] at entered
@@ -305,7 +309,7 @@ theorem formal_paths {D : List Place} (F : FormalAt σ o.tc rt val self o s act 
     · obtain ⟨y, q', entered, cov⟩ := since e he
       by_cases same : y = d.parameter
       · rw [same] at entered
-        obtain ⟨c', ts', us', x', X, hc', res', nd', reached', root', now, hq⟩ := entered
+        obtain ⟨c', ts', us', x', X, hc', res', nd', reached', root', now, hq, _⟩ := entered
         rw [F.root] at root'
         cases root'
         exact Or.inr fun z hz => ov_apart_of_covers ((away true c' ts' hc' res' nd' us' reached').1 X now q' hq)

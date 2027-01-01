@@ -265,8 +265,9 @@ theorem Here.whole_entry (H : Here d pre e post s prior) {p : String} {tp : Ty}
     (hp : (p, tp, BindMode.ref) ∈ d.b.params) (row : d.b.inRow p = true) {sel : Sel}
     (hs : rootSel d.m.store d.f.act (.refParam p) = some sel) {v : Ty}
     (hv : RowFormedStep.placeTy d.R.tc tp sel = some v) {l : Place} (hl : l ∈ sel.places)
-    (fit : holdsFitExcept d.R.tc s v l [] = true) (nc : ∀ c, l.root ≠ .constant c) : Whole d s v l := by
-  refine ⟨fit, placeAt_of_typed nc ?_⟩
+    (fit : holdsFitExcept d.R.tc s v l [] = true) (nc : ∀ c, l.root ≠ .constant c)
+    (nf : l.root.isFrozen = false) : Whole d s v l := by
+  refine ⟨fit, placeAt_of_typed nc nf ?_⟩
   obtain ⟨ks, saved⟩ := rootSel_param hs
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
   have ok := List.all_eq_true.mp (EntriesTyped.inputFacts d).2.1 i
@@ -318,39 +319,63 @@ theorem Here.whole_entry (H : Here d pre e post s prior) {p : String} {tp : Ty}
 boundary of the row to another: no access of the row writes over one
 (`RowKeySets.entry_apart`) or writes the binding that holds it [PRE-1,
 EFF-5]. -/
-theorem entry_keys_kept {pre' : List (Ev Ty)} {u : Store} {prior' : List RowEvent}
-    (cut : d.boundary pre s prior) (cut' : d.boundary pre' u prior') (keys : EntryKeySetsHeld d s) :
-    EntryKeySetsHeld d u := by
+private theorem entry_keys_keptWith {pre' : List (Ev Ty)} {u : Store} {prior' : List RowEvent}
+    (cut : d.boundary pre s prior) (cut' : d.boundary pre' u prior')
+    (backing : Store → String → Held → Prop)
+    (keys : EntryKeySetsHeld d s (backing s))
+    (move : ∀ x (e : Held), (∀ q ∈ e.selectors, selectorBacked (s.get? q) = true → selectorBacked (u.get? q) = true) →
+      (∀ q ∈ e.selectors, q.root.isFrozen = false → ∀ o, s.get? q = some (.owned (.handle o)) →
+        u.get? q = some (.owned (.handle o))) →
+      Anchors.ValuesKept s u → backing s x e → backing u x e) :
+    EntryKeySetsHeld d u (backing u) := by
   obtain ⟨_, shared⟩ := d.shared
   have fixed {pre1 : List (Ev Ty)} {v : Store} {prior1 : List RowEvent} (c : d.boundary pre1 v prior1) :
       (∀ name, v.root? (.binding d.f.act (entryName name)) =
         d.m.store.root? (.binding d.f.act (entryName name))) ∧
       ∀ q, EntryKey d.m.store d.b d.f.act q →
-        selectorBacked (v.get? q) = selectorBacked (d.m.store.get? q) := by
+        selectorBacked (v.get? q) = selectorBacked (d.m.store.get? q) ∧
+          (∀ i, v.get? q = some (.owned (.handle i)) ↔ d.m.store.get? q = some (.owned (.handle i))) := by
     refine d.toRowRun.boundary_invariant (Q := fun v =>
       (∀ name, v.root? (.binding d.f.act (entryName name)) =
         d.m.store.root? (.binding d.f.act (entryName name))) ∧
       ∀ q, EntryKey d.m.store d.b d.f.act q →
-        selectorBacked (v.get? q) = selectorBacked (d.m.store.get? q))
-      ⟨fun _ => rfl, fun _ _ => rfl⟩
+        selectorBacked (v.get? q) = selectorBacked (d.m.store.get? q) ∧
+          (∀ i, v.get? q = some (.owned (.handle i)) ↔ d.m.store.get? q = some (.owned (.handle i))))
+      ⟨fun _ => rfl, fun _ _ => ⟨rfl, fun _ => .rfl⟩⟩
       (fun x before => ⟨fun name => (RowPrefixReferencesProof.entry_binding d x name).trans (before.1 name),
         fun q entry => ?_⟩) c
-    refine Eq.trans ?_ (before.2 q entry)
+    obtain ⟨back, handle⟩ := before.2 q entry
     rcases RowKept.edit_of_advance x.advance with eq | ⟨wr, edit, _⟩
-    · rw [eq]
+    · rw [← eq]
+      exact ⟨back, handle⟩
     · have apart := RowKeySets.entry_apart d shared.2.2 x wr entry
-      exact (edit.head (by rw [apart]; exact Bool.false_ne_true)).backed_eq
+      have head := edit.head (q := q) (by rw [apart]; exact Bool.false_ne_true)
+      exact ⟨head.backed_eq.trans back, fun i => ⟨fun get => (handle i).mp (head.handle_back get),
+        fun get => RowKept.SameHead.handle head ((handle i).mpr get)⟩⟩
   obtain ⟨rootsS, backS⟩ := fixed cut
   obtain ⟨rootsU, backU⟩ := fixed cut'
   intro p hp held root
   have start := (rootsU p.1).symm.trans root
   have here := keys p hp held ((rootsS p.1).trans start)
-  refine ⟨?_, here.2⟩
-  show (held.selectors.all fun q => selectorBacked (u.get? q)) = true
-  refine List.all_eq_true.mpr fun q hq => ?_
-  have entry : EntryKey d.m.store d.b d.f.act q := ⟨p, hp, held, start, hq⟩
-  rw [backU q entry, ← backS q entry]
-  exact List.all_eq_true.mp here.1 q hq
+  obtain ⟨_, pathS, _⟩ := cut.2.2
+  obtain ⟨_, pathU, _⟩ := cut'.2.2
+  have entry : ∀ q ∈ held.selectors, EntryKey d.m.store d.b d.f.act q := fun q hq => ⟨p, hp, held, start, hq⟩
+  exact ⟨move p.1 held
+    (fun q hq back => by rw [(backU q (entry q hq)).1, ← (backS q (entry q hq)).1]; exact back)
+    (fun q hq _ i get => ((backU q (entry q hq)).2 i).mpr (((backS q (entry q hq)).2 i).mp get))
+    (.of_roots ((RowEdit.prefix_frozen pathU).trans (RowEdit.prefix_frozen pathS).symm)) here.1, here.2⟩
+
+theorem entry_keys_kept {pre' : List (Ev Ty)} {u : Store} {prior' : List RowEvent}
+    (cut : d.boundary pre s prior) (cut' : d.boundary pre' u prior') (keys : EntryKeySetsHeld d s) :
+    EntryKeySetsHeld d u := by
+  exact entry_keys_keptWith cut cut' (fun v _ e => selectorRootsLive v e = true) keys
+    (fun _ _ => Anchors.live_moved)
+
+theorem saved_keys_kept {pre' : List (Ev Ty)} {u : Store} {prior' : List RowEvent}
+    (cut : d.boundary pre s prior) (cut' : d.boundary pre' u prior') (keys : EntryKeySetsHeld d s (SavedBacking d.b s)) :
+    EntryKeySetsHeld d u (SavedBacking d.b u) := by
+  exact entry_keys_keptWith cut cut' (SavedBacking d.b) keys
+    (fun _ _ keep _ _ old q mem demand => keep q mem (old q mem demand))
 
 /-- The event leaves all three classes of places whole, including when
 there is no further event in the node. -/
@@ -418,9 +443,22 @@ theorem Here.shaped_of (H : Here d pre e post s prior) {u : Store} {prior' : Lis
               refine FitEdit.fit_of_same (RowOperands.get_congr ?_) (each l hl)
               rw [hc]
               exact (consts c).trans (H.before.consts c).symm
-            · have hole := EntryOccupancy.target_hole d row (EntryOccupancy.rootSel_targets hs l hl)
+            cases nf : l.root.isFrozen with
+            | true =>
+              have still : ∀ {v : Store} {later : List RowEvent}, ∀ {pre' : List (Ev Ty)}, d.boundary pre' v later →
+                  v.frozenRoots = d.m.store.frozenRoots := fun c =>
+                d.toRowRun.boundary_invariant (Q := fun v => v.frozenRoots = d.m.store.frozenRoots) rfl
+                  (fun x h => (RowEdit.advance_frozen x.advance).trans h) c
+              refine FitEdit.fit_of_same (RowOperands.get_congr ?_) (each l hl)
+              obtain ⟨o, root⟩ : ∃ o, l.root = .frozen o := by
+                cases root : l.root <;> simp [root, Root.isFrozen] at nf
+                exact ⟨_, rfl⟩
+              rw [root]
+              exact RowEdit.frozen_root ((still cut').trans (still H.cut).symm) o
+            | false =>
+              have hole := EntryOccupancy.target_hole d row (EntryOccupancy.rootSel_targets hs l hl)
               exact (keeps v l (.inr (List.mem_append_left _ hole))
-                (H.whole_entry hp row hs hv hl (each l hl) fun c hc => constant ⟨c, hc⟩)).1
+                (H.whole_entry hp row hs hv hl (each l hl) (fun c hc => constant ⟨c, hc⟩) nf)).1
         simpa [row] using goal
   · intro x t q hb hd ho
     exact (keeps t q (.inr (List.mem_append_right _ (List.mem_filterMap.mpr ⟨x, hb, ho⟩))) (H.whole_open hb hd ho)).1

@@ -78,12 +78,13 @@ private theorem same_fit {T : Type} {tc : TypeCells T} {t : T}
 
 /-- The two shapes of the caller's pending destination (as in
 `Dests.dest_shape`). For an emptied update, use the consumed operand
-and the reference operand selected at the same cut of the caller row.
+and the reference operand selected at the same cut of the caller row. The
+emptied place is a written one, so it is in no frozen value.
 No control check on the entered definition is needed. -/
 def Destination {T : Type} [DecidableEq T] (tc : TypeCells T) (caller : ActId)
     (value : Held) (ds : List Place) (d : Place) : Prop :=
   (∃ y, d = Place.binding caller y) ∨
-  (ds = [d] ∧ ∃ (ctx : Ctx T) (a : AState T), ∃ p fn args ws q,
+  (ds = [d] ∧ d.root.isFrozen = false ∧ ∃ (ctx : Ctx T) (a : AState T), ∃ p fn args ws q,
     ctx.tc = tc ∧ argumentsApart ctx a (.update p fn args ws) = true ∧
     (true, p) ∈ (Ev.update p fn args ws).argPlaces ctx ∧
     (false, q) ∈ (Ev.update p fn args ws).argPlaces ctx ∧
@@ -116,7 +117,7 @@ theorem dest_apart {T : Type} [DecidableEq T] {tc : TypeCells T} {t : T}
     (checked : Destination tc caller v ds d) (fit : selFitsExcept tc before [] t v.sel? = true)
     (gone : before.get? d = none) (z : Place) (hz : z ∈ heldPlaces v) : d.overlaps z = false := by
   rcases checked with ⟨y, rfl⟩ |
-    ⟨_, ctx, a, p, fn, args, ws, q, _, pairs, take, pass, val, entry, now, G, l, r, left, right,
+    ⟨_, nf, ctx, a, p, fn, args, ws, q, _, pairs, take, pass, val, entry, now, G, l, r, left, right,
       facts, hl, hr, picked, given, dest, sel⟩
   · obtain ⟨u, here⟩ := occupied fit z hz
     apply Bool.eq_false_iff.mpr
@@ -133,7 +134,7 @@ theorem dest_apart {T : Type} [DecidableEq T] {tc : TypeCells T} {t : T}
   · have sep := moveApart pairs take pass l hl r hr
     have distinct := (RowComparison.compare facts picked given).2.2 (by simp [overlapsLoc]; exact sep)
     have eq : heldPlaces v = right.places := by cases v <;> cases sel <;> rfl
-    exact distinct.1 _ dest _ (eq ▸ hz)
+    exact ov_unfrozen nf (distinct.1 _ dest _ (eq ▸ hz))
 
 /-- The type check on the return row is needed only if this parameter
 was written. Otherwise its selected values survive every edit. -/

@@ -41,11 +41,13 @@ def records {Ty : Type} (store : Store) (trace : History) (act : ActId) (a : ASt
       recorded trace 0 r ts held.support ∧ rootsOf ts held.support allowed
 
 /-- An activation can reach its own bindings and those of older activations
-the same strand runs, named constants and shared state [SHARE-2]. This bound
-on roots does not establish the lifetime of a shared object. -/
+the same strand runs, named constants, shared state [SHARE-2] and the values of
+frozen objects [SHARE-1]. This bound on roots does not establish the lifetime
+of an object: the state of a shared one is held by the statement that opened
+it, and the value of a frozen one by the handle the reference records. -/
 def accessible (ord : ActOrder) (act : ActId) : Root → Prop
   | .binding a _ => ord.home a.1 = ord.home act.1 ∧ (a = act ∨ ord.rank a < ord.rank act)
-  | .constant _ | .state _ => True
+  | .constant _ | .state _ | .frozen _ => True
   | _ => False
 
 theorem accessible.self {ord : ActOrder} {act : ActId} {x : String} : accessible ord act (.binding act x) :=
@@ -66,7 +68,7 @@ theorem accessible.up {ord : ActOrder} {b act : ActId} {r : Root} (h : accessibl
   | _ => exact h
 
 /-- A reference parameter's entry target can reach only older bindings,
-constants or shared state [REF-1]. This includes each key set the reference depends on [PRE-1]. -/
+constants shared state or frozen values [REF-1]. This includes each key set the reference depends on [PRE-1]. -/
 def parameterRoots {Ty : Type} (ord : ActOrder) (store : Store) (act : ActId) (b : Body Ty) : Prop :=
   ∀ x t, (x, t, BindMode.ref) ∈ b.params →
     ∀ held ts, store.root? (.binding act (entryName x)) = some held → held.targets = some ts →

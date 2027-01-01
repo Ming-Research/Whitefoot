@@ -81,7 +81,7 @@ def resolveIn (tc : TypeCells T) (b : Body T) (crossed : List (Nat × String)) (
     match p.steps.span (!·.isBelow) with
     | (anchor, .below h x :: suffix) =>
       (stepsIn tc t anchor).bind fun a => (b.decl? x).bind fun d => (stepsIn tc d.1 suffix).map fun s =>
-        .cover ⟨p.root, a⟩ (h, x) s (crossed.contains (h, x))
+        .cover ⟨p.root, a⟩ (h, x) s { measure := crossed.contains (h, x) }
     | (steps, _) => (stepsIn tc t steps).map fun s => .path ⟨p.root, s⟩
 
 /-- A program in both views. Function `k` of chapter 7's is named `f` and its
@@ -130,6 +130,7 @@ def Both.clauses (x : Both) : List (String × Bool) :=
     ("accesses", accessesAgree x.tc x.pr x.low.prog x.prog x.states x.map),
     ("arguments", argumentsAgree x.tc x.pr x.low.prog x.prog x.states x.map),
     ("writes", writesFromRows x.low.prog),
+    ("written routes", writtenRoutesAgree x.prog x.states),
     ("formations", formationsAgree x.tc x.pr x.low.prog x.prog x.states x.map)]
 
 /-- The clauses that refuse a program. -/

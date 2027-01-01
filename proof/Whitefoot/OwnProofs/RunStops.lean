@@ -44,6 +44,16 @@ def HeadersMatchTheirStatements (R : SeqRun C P Ty) : Prop :=
     h.readOnly = readOnlyStatement c node ∧ (h.test (seen.map (·.1))).attemptsAll (h.held o)
       (guardRealizes c R.prog R.nodeOf st.frames (R.val m f) m.store f.act a node) m.store [] = true
 
+omit [DecidableEq Ty] in
+/-- `Kernel.WritesPermitted` at one machine of the run. -/
+def WritesPermittedAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  (∀ s st f, R.Running m s st f → StepWritesOrdinary (Code.rowAt R.code f.point f.act) st f m.store) ∧
+    HostWritesOrdinary m
+
+omit [DecidableEq Ty] in
+/-- `Kernel.WritesPermitted` at the machines of the run. -/
+def WritesPermitted (R : SeqRun C P Ty) : Prop := ∀ m, R.At m → R.WritesPermittedAt m
+
 end
 
 /-- `Kernel.RowStopsExcluded` of the run's machines. -/
@@ -96,7 +106,7 @@ def OwnershipStepsProgress : Prop :=
     resultsReceived R.tc R.prog = true → R.RowsKeepHandles → R.HostValuesHoldNoHandle →
     R.ExitsWalkTheirType → R.StartsWalkTheirType → R.EdgeInputs →
     programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing →
-    (∃ waits, WaitsFormed waits R.prog) → R.StateContentsFit →
+    (∃ waits, WaitsFormed waits R.prog) → R.StateContentsFit → R.FrozenValuesFit →
     R.RowsKeepHandleTypes → literalsWithoutHandles R.prog = true →
     ∀ (m : Machine P) (s : StrandId) (why : String), R.At m →
       stepStrand R.code R.env m s = .stop (.stuck why) → stuckOwner why ≠ some .ownership

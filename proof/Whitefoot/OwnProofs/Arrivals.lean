@@ -131,21 +131,60 @@ theorem words_on_arrival (arrived : R.Arrived m) : WordsThereOn R.tc R.prog R.no
   obtain ⟨H, trail⟩ := Trail.of_reaches arrived.2.2.1
   exact words_there arrived trail (trailed plain trail arrived past types live) live
 
+/-- At a machine each before which is reached, the objects the stored handles
+name live and count a handle. -/
+theorem handles_on_arrival (arrived : R.Arrived m) (live : m.ended = none) : m.handlesLive := by
+  intro h mem o named
+  obtain ⟨H, trail⟩ := Trail.of_reaches arrived.2.2.1
+  have count := trailed plain trail arrived past types live
+  have stored : 0 < (storeHandles m.store).count o :=
+    List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨h, mem, named⟩)
+  have balance := count.balance o
+  obtain ⟨ob, found, some_⟩ := HandleCount.counted_object (m := m) (o := o) (by omega)
+  refine ⟨ob, found, ?_, some_⟩
+  have bound := (arrived.2.2.1.safe.balance o).2
+  cases alive : ob.live with
+  | true => rfl
+  | false =>
+    rw [found] at bound
+    simp only [Reachability.positive, Reachability.live, alive, some_, ↓reduceIte, Bool.false_eq_true] at bound
+    omega
+
+omit plain past types in
+/-- A row that keeps the handles makes none. -/
+theorem row_handles (keeps : R.RowsKeepHandlesAt m)
+    (bare : R.ReachedWith (fun _ => True) m) (s : StrandId) (st : Strand P) (f : Frame P)
+    (running : R.Running m s st f) : rowHandlesHeld R.code m st f = true := by
+  unfold rowHandlesHeld
+  split
+  · rename_i store evs ctl res
+    obtain ⟨fn, j, point, _⟩ := realizes_at bare.1 running
+    have kept := (keeps s st f fn j store evs ctl running point res).1
+    refine List.all_eq_true.mpr fun h mem => List.all_eq_true.mpr fun o named => ?_
+    have old : o ∈ storeHandles m.store :=
+      kept.mem_iff.mp (List.mem_append_left _ (List.mem_flatMap.mpr ⟨h, mem, named⟩))
+    obtain ⟨h', mem', named'⟩ := List.mem_flatMap.mp old
+    exact List.any_eq_true.mpr ⟨h', mem', List.contains_iff_mem.mpr named'⟩
+  · rfl
+
 /-- The facts of the machine, once its own row is there to read. -/
 theorem SeqRun.Arrival.facts (h : R.Arrival m) (rows : R.RowsKeepHandleTypesAt m)
     (bare : R.ReachedWith (fun _ => True) m) (waiting : ∃ waits, WaitsFormed waits R.prog)
+    (keeps : R.RowsKeepHandlesAt m) (frozen : R.FrozenFitAt m)
     (states : R.StatesFitAt m) : R.facts m :=
   ⟨h.live, outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare,
     ⟨states, begins_typed plain past types rows bare⟩,
+    frozen, handles_on_arrival plain past types (SeqRun.ReachedOver.arrived bare), row_handles keeps bare,
     fun _ => words_on_arrival plain past types (SeqRun.ReachedOver.arrived bare), bindings_alike plain past types rows bare⟩
 
 /-- With the facts of its strict predecessors these are the facts of every
 machine on every path to it. -/
 theorem SeqRun.Arrival.passedFacts (h : R.Arrival m) (rows : R.RowsKeepHandleTypesAt m)
     (bare : R.ReachedWith (fun _ => True) m) (waiting : ∃ waits, WaitsFormed waits R.prog)
+    (keeps : R.RowsKeepHandlesAt m) (frozen : R.FrozenFitAt m)
     (states : R.StatesFitAt m) (before : R.Before R.facts m) :
     R.passedFacts m :=
-  before.inclusive (h.facts plain past types rows bare waiting states)
+  before.inclusive (h.facts plain past types rows bare waiting keeps frozen states)
 
 end
 

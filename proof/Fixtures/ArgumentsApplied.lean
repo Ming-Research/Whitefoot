@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.Arguments
 import Whitefoot.CallProof.Kept
 import Whitefoot.PremiseWalk
 import Fixtures.ArgumentPaths
@@ -485,6 +486,158 @@ theorem made (twice : Bool) : EntryCallMade (code twice) prog real entryCall := 
       steps := fun _ _ _ _ _ _ _ mem => (none_ mem).elim }
   · exact absurd (e.symm.trans (first _ mem rfl)) (by decide +kernel)
 
+namespace FrozenEntry
+
+/-! A local counterexample to inferring TYPE-2 from the entry path's root
+and PlainSteps. No source program or run is assumed here. -/
+
+def writer := bnd [refP "p"] [ent .writes "p" []]
+def actual := loc "h" [.field "inner"]
+def operand : Loc FTy := .path ⟨.binding "h", [.content]⟩
+def view : OverlapAt FTy where
+  tc := cells
+  opened := []
+  pr := fun _ => false
+  resolve p := some (.path ⟨p.root, p.steps.map fun
+    | .field "inner" => .content
+    | s => placed s⟩)
+
+def caller : EntryCall FTy where
+  site := { callee := "write", args := [.ref [actual]] }
+  state := view
+  val := fun _ => 0
+  act := ([], 0)
+  passed := fun _ => actual
+
+def activation : ActId := ([], 1)
+def target : Place := ⟨.frozen ([], 0), []⟩
+def start : Store :=
+  { acts := [caller.act, activation]
+    roots := [(.binding caller.act "h", .owned (.handle ([], 0))),
+      (.binding activation (entryName "p"), .ref target [.binding caller.act "h"]),
+      (.binding activation "p", .ref target [.binding caller.act "h"]),
+      (target.root, num 7)] }
+
+#guard operand.throughContent
+example : rootSel start activation (.refParam "p") = some (.one target) := rfl
+
+theorem made_crossing : caller.Made writer view caller.val start activation := by
+  constructor
+  · exact Option.isNone_iff_eq_none.mp (by decide +kernel)
+  · intro q yes
+    cases (show false = true from yes)
+  · intro y paths arg
+    by_cases hy : y = "p"
+    · subst y
+      cases arg
+      exact List.mem_cons_self
+    · have none_ : writer.argument caller.site.args y = none := by
+        simp [Boundary.argument, writer, bnd, refP, List.findIdx?_cons, Ne.symm hy]
+      cases none_.symm.trans arg
+  · refine ⟨by decide +kernel, ?_⟩
+    intro w cv x u mem root sel
+    have covers : comparedCovers writer = [(true, ArgumentPathCases.par "p")] := by decide +kernel
+    rw [covers] at mem
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    obtain rfl : "p" = x := SRoot.refParam.inj root
+    have picked : rootSel start activation (.refParam "p") = some (.one target) := rfl
+    obtain rfl := Option.some.inj (sel.symm.trans picked)
+    refine ⟨⟨[actual], rfl⟩, ⟨?_, fun b hb => by cases hb⟩, fun _ => ?_⟩
+    · intro p hp
+      rw [List.mem_singleton.mp hp]
+      exact ⟨rfl, rfl⟩
+    · exact ⟨operand, .one target, rfl, by decide +kernel, rfl, rfl, .refl _⟩
+  · exact fun _ => .inl ⟨"h", rfl⟩
+  · rfl
+  · intro y l res
+    obtain rfl : l = operand := Option.some.inj res.symm
+    intro s hs
+    rw [show s = .content from List.mem_singleton.mp hs]
+    rfl
+  · rfl
+  · intro a l res
+    cases res
+    rfl
+  · intro w cv q x ts l' compared _ root res found
+    cases compared with
+    | read rd _ mem =>
+      have none_ : writer.contractReads = [] := List.isEmpty_iff.mp (by decide +kernel)
+      rw [none_] at mem
+      cases mem
+    | row e he =>
+      obtain rfl : e = ent .writes "p" [] := List.mem_singleton.mp he
+      obtain rfl : "p" = x := SRoot.refParam.inj root
+      obtain rfl : ts = [] := congrArg RPlace.steps (Loc.path.inj (Option.some.inj res.symm))
+      obtain rfl : l' = operand := Option.some.inj found.symm
+      exact ⟨List.not_mem_nil, operand, [], rfl, rfl, trivial, rfl⟩
+
+open Kernel.CallProof
+
+/-- The crossing at the caller and the bare parameter at the receiver
+both fail the writing projection, for different reasons. -/
+example : ¬ WriteStarts start caller.act (fun _ => none) operand := by
+  intro h
+  exact h.2.2 List.mem_cons_self
+
+example : ¬ WriteStarts start activation (fun _ => none)
+    (.path ⟨.refParam "p", []⟩ : Loc FTy) := by
+  intro h
+  have nf := (h.1 (.one target) rfl).storage
+  cases nf
+
+example : WriteStarts start caller.act (fun _ => none)
+    (.path ⟨.binding "h", []⟩ : Loc FTy) := by
+  refine ⟨?_, List.not_mem_nil, List.not_mem_nil⟩
+  intro x eq
+  cases eq
+  exact ⟨fun p hp => by cases List.mem_singleton.mp hp; rfl, fun _ hb => by cases hb⟩
+
+example : ¬ OrdinaryRoots (.elems target.run []) := by
+  intro h
+  cases h.storage
+
+example : ¬ WriteStarts start caller.act (fun _ => some (.elems target.run []))
+    (.cover ⟨.binding "h", []⟩ (0, "cursor") [] {} : Loc FTy) := by
+  intro h
+  have nf := (h.2.1 (.elems target.run []) rfl).storage
+  cases nf
+
+def routeProgram (site : CallSite) : Prog FTy Clause :=
+  [{ mainFn with body := some (inOrder [.call site 0]) },
+   { name := "write", boundary := writer, body := none }]
+
+#guard !writtenRoutesAgree (routeProgram caller.site) (fun _ _ => view)
+#guard !writtenRoutesAgree
+  (routeProgram { caller.site with args := [.ref [loc "h" [], actual]] }) (fun _ _ => view)
+#guard writtenRoutesAgree
+  (routeProgram { caller.site with args := [.ref [loc "h" []]] }) (fun _ _ => view)
+#guard writtenRoutesAgree prog (fun _ _ => view)
+
+def valueProgram (move : Bool) : Prog FTy Clause :=
+  let site := { caller.site with args := [.byValue move (some actual) [] "i"] }
+  [{ mainFn with body := some (inOrder [.call site 0]) },
+   { name := "write", boundary := bnd [valP "i"] [], body := none }]
+
+#guard writtenRoutesAgree (valueProgram false) (fun _ _ => view)
+#guard !writtenRoutesAgree (valueProgram true) (fun _ _ => view)
+
+def ownProgram (write : Bool) : Prog FTy Clause :=
+  [{ mainFn with body := some (inOrder [.other] fun _ => [⟨write, actual⟩]) }]
+
+#guard writtenRoutesAgree (ownProgram false) (fun _ _ => view)
+#guard !writtenRoutesAgree (ownProgram true) (fun _ _ => view)
+
+#guard !callRoutes view (fun _ => none) caller.site writer
+#guard callRoutes view (fun _ => none)
+  { caller.site with args := [.ref [loc "h" []]] } writer
+#guard !mappedOrdinary (fun _ => some (.elems target.run []))
+  (.cover ⟨.binding "h", []⟩ (0, "cursor") [] {} : Loc FTy)
+#guard !writeRoute (.cover ⟨.binding "h", []⟩ (0, "cursor") [] { content := true } : Loc FTy)
+
+#print axioms made_crossing
+
+end FrozenEntry
+
 /-! ## The premises of the run -/
 
 /-- No strand waits at an atomic statement. -/
@@ -717,6 +870,7 @@ theorem passed_stand (twice : Bool) (n : Machine Pt) : PassedPathsStandAt (code 
 
 /-- `Store.KeepsStorage`, decided: `cells` has no segments. -/
 def keepsStorage (st st' : Store) (w : Place) : Bool :=
+  st.keepsHandle st' w &&
   (match descriptor st w, descriptor st' w with
     | some (n, h, c), some (n', h', c') =>
       h == h' && c == c' && decide (n ≤ n') && (decide (c < n) || decide (n' ≤ c))
@@ -731,8 +885,9 @@ theorem keeps_of {st st' : Store} {w : Place} (h : keepsStorage st st' w = true)
     Store.KeepsStorage cells st st' w := by
   unfold keepsStorage at h
   rw [Bool.and_eq_true] at h
-  obtain ⟨words, parts⟩ := h
-  refine ⟨fun n hd c at_ => ?_, fun k t ps at_ => ?_, fun _ _ _ _ _ _ => rfl⟩
+  obtain ⟨both, parts⟩ := h
+  obtain ⟨handle, words⟩ := Bool.and_eq_true_iff.mp both
+  refine ⟨fun n hd c at_ => ?_, fun k t ps at_ => ?_, fun _ _ _ _ _ _ => rfl, fun o here => ?_⟩
   · rw [at_] at words
     cases e : descriptor st' w with
     | none =>
@@ -757,6 +912,7 @@ theorem keeps_of {st st' : Store} {w : Place} (h : keepsStorage st st' w = true)
         | agg k' t' ps' => exact ⟨_, _, _, rfl⟩
         | _ => cases parts
       | _ => cases parts
+  · exact Store.keepsHandle_of handle here
 
 theorem window_kept (twice : Bool) :
     ∀ q < 5, keepsStorage (ms twice q).store (ms twice (q + 1)).store (v ([], 0) "a") = true := by
@@ -807,11 +963,41 @@ theorem storage_at {twice : Bool} {q : Nat} {act : ActId} {w : Place}
   cases sel
   rfl
 
+/-- A step from a storage outside every frozen value that crosses no handle
+selects nothing in one. -/
+theorem step_outside {tc : TypeCells FTy} {val : Valuation} {st : Store} {w : Place} {a : StepR FTy} {u : Sel}
+    (ordinary : w.root.isFrozen = false) (nd : a ≠ .deref) (nc : a ≠ .content)
+    (sel : ovStep tc val st (some (.one w)) a = some u) : u.inFrozen = false :=
+  (ov_step_side (sel := .one w) trivial nd nc sel).trans ordinary
+
 theorem changes (twice : Bool) :
     ∀ q, q < 5 → StorageChangesNamedAt (code twice) {} prog real entryCall (ms twice) q := by
-  intro q lt act w _ storage
-  obtain rfl := storage_at storage
-  exact .inl fun _ _ => keeps_of (window_kept twice q lt)
+  intro q lt
+  refine ⟨fun act w _ storage => ?_, fun act _ j s st g gn k gf gb site paths a _ begins at₀ node arg mem l u res _
+    _ sel frozen => ?_, fun _ paths a arg => ?_⟩
+  · obtain rfl := storage_at storage
+    exact .inl fun _ _ => keeps_of (window_kept twice q lt)
+  · -- Both paths passed start at `a`, and at most one step selects an element.
+    obtain ⟨_, _, _, rfl⟩ := begins_at begins
+    obtain ⟨rfl, rfl, rfl⟩ := call_at at₀ node
+    have outside : u.inFrozen = false := by
+      rcases List.mem_cons.mp arg with e | arg
+      · cases e
+        obtain rfl := List.mem_singleton.mp mem
+        obtain rfl := (exact_some (p := loc "a" [.index "i"]) res).2
+        exact step_outside (w := .binding (head (ms twice 1)).act "a") (a := placed (.index "i")) rfl
+          (fun e => by cases e) (fun e => by cases e) sel
+      · rcases List.mem_cons.mp arg with e | arg
+        · cases e
+          obtain rfl := List.mem_singleton.mp mem
+          obtain rfl := (exact_some (p := loc "a") res).2
+          have sel : some (Sel.one (Place.binding (head (ms twice 1)).act "a")) = some u := sel
+          cases sel
+          rfl
+        · cases arg
+    rw [outside] at frozen
+    cases frozen
+  · cases (show CallArg.ref paths ∈ ([] : List CallArg) from arg)
 
 /-! ### The positions, the answers and the references -/
 

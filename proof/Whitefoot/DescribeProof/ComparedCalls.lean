@@ -10,8 +10,8 @@ public import Whitefoot.DescribeStatements
 of the states there and of the functions' rows: `RowApartHoldsAt`, which
 `rowApartSound` gives where no parallel group's permission was taken
 (`KeptRowApartAt.all`), and `RowRangesApartHoldsAt` of the ranges a window's
-length has passed. An induction over an execution takes it at each machine
-once it has the answers there.
+length has passed. The activation history supplies the ordinary roots of writing arguments
+from the checked routes up to that machine.
 -/
 
 @[expose] public section
@@ -23,22 +23,26 @@ namespace DescribeProof
 variable {R : Reader}
 
 theorem comparedCallsApart {w : Witness R} {src : SourceProgram} {env : Env}
-    {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-    (accepted : letI := R.bodyTypes src; Accepted (R.functions src) (w.realization src).states)
+    {start : EntryStart} {received : start.Formed}
+    {ms : Nat → Machine SourcePt} {n : Nat} {e : EntryCall R.BodyTy}
+    (setting : letI := R.bodyTypes src;
+      CallProof.Setting (R.functions src) (R.started src start received) (w.realization src) env e ms n)
+    (checked : letI := R.bodyTypes src;
+      CallProof.CheckedRoutes (R.functions src) (R.started src start received) (w.realization src) env e ms n)
+    (own : ∀ s st fr, RunningFrame (R.started src start received) env (ms n) s st fr → fr.readAct = fr.act)
     (realized : RealizesCalls (R.started src start received) env (R.functions src) (w.realization src))
-    (paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src))
-    (cells : ∀ fn i, LawfulCells ((w.realization src).states fn i).tc)
     (written : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary)
-    (answers : AnswersHoldAt (R.started src start received) env (w.realization src) m) (held : ReferencesHeldAt (R.started src start received) env m)
-    (targets : CoverTargetsHeldAt (R.started src start received) env (R.functions src) (w.realization src) m)
-    (rows : letI := R.bodyTypes src; RowApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m)
-    (ranges : letI := R.bodyTypes src; RowRangesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m) :
-    ComparedCallsApart w src env start received m := by
+    (answers : AnswersHoldAt (R.started src start received) env (w.realization src) (ms n)) (held : ReferencesHeldAt (R.started src start received) env (ms n))
+    (targets : CoverTargetsHeldAt (R.started src start received) env (R.functions src) (w.realization src) (ms n))
+    (rows : letI := R.bodyTypes src; RowApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) (ms n))
+    (ranges : letI := R.bodyTypes src; RowRangesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) (ms n)) :
+    ComparedCallsApart w src env start received (ms n) := by
   intro s st fr fn i site callee store evs ctl args run at_ node resolved ran passed
   obtain ⟨f, b, hf, hb, call⟩ := node
   letI := R.bodyTypes src
-  exact CallProof.argumentsApart accepted realized paths cells written answers held targets rows ranges run at_ hf hb
-    call resolved ran passed
+  exact CallProof.argumentsApart setting.laid.accepted realized setting.paths setting.cells written answers held
+    targets rows ranges run at_ hf hb call resolved ran passed
+    (.read (own s st fr run) (setting.callWrites checked run ⟨at_, hf, hb⟩ call resolved))
 
 end DescribeProof
 end Kernel

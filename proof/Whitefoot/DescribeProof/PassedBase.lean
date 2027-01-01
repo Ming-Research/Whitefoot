@@ -56,7 +56,7 @@ theorem unrooted_spares {store : Store} {u : Held} {act : ActId} {y : String}
     · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hq
       exact away _ (.inr ⟨b, Option.mem_toList.1 hb, rfl⟩) root
     · have live : selectorBacked (store.get? q) = true := List.all_eq_true.1
-        (show (u.selectors.all fun q => selectorBacked (store.get? q)) = true from selectors) q hq
+        (show (u.selectors.all fun q => selectorBacked (store.get? q)) = true from (Bool.and_eq_true_iff.mp selectors).1) q hq
       have empty : store.get? q = none := FrameStep.get?_of_root?_none (by rw [root]; exact none_)
       rw [empty] at live
       exact absurd (show false = true from live) Bool.false_ne_true

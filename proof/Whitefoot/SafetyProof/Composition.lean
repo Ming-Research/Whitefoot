@@ -58,7 +58,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       h.ownership.named h.ownership.states h.ownership.results
       (h.ownership.handles free) (h.ownership.quiet free)
       (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
-      h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
+      h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free) (h.ownership.frozen free)
       (h.ownership.types free) h.ownership.literals
   have own : StopsExcluded (R.started src start received) env .ownership := by
     intro m s why reach

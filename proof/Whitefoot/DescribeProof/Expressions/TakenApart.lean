@@ -71,7 +71,7 @@ theorem struck_root {gone : List String}
   obtain ⟨sb, _, index, matched, _, kind, _⟩ := CutRow.access_at d path₂ move
   rw [size] at index
   obtain ⟨y, hy, q, locs, rooted, direct⟩ := strikes sb lt index (kind ▸ nonread)
-  exact ⟨y, hy, RowShape.path_root matched locs rooted direct⟩
+  exact ⟨y, hy, RowShape.path_root matched locs rooted direct nonread⟩
 
 /-- No access of an event's operands is at, above or under a place that the row
 took since the boundary before the event. -/

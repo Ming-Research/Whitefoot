@@ -214,15 +214,15 @@ theorem MemberInputs.copy_step (I : MemberInputs c env r J view ms p)
   · exact .inl own
   obtain ⟨z, q, cl, dest, _, plain, _, _, hit, root, inherited, stands, redirected, misses⟩ :=
     end_.copy_source R.run L early lt under made own copy
-  have old : ¬ OwnRoot y ((ms t).standsFor a.place).root := by
+  have sourceRoot : ((ms t).standsFor a.place).root = cl.root := by
     rw [stands]
-    obtain ⟨d, sub, part, above⟩ := (CellPlaces.covers_iff _ _).mp hit
-    have eq := (ov_covers_iff.mp above).1.trans part.root
-    rw [eq]
+    obtain ⟨_, _, part, above⟩ := (CellPlaces.covers_iff _ _).mp hit
+    exact (ov_covers_iff.mp above).1.trans part.root
+  obtain ⟨act, name, binding, used⟩ := reserved _ _ _ _ _ _ _ _ L free _ inherited
+  change cl.root = .binding act name at binding
+  have old : ¬ OwnRoot y ((ms t).standsFor a.place).root := by
+    rw [sourceRoot, binding]
     intro mine
-    obtain ⟨act, name, h, used⟩ := reserved _ _ _ _ _ _ _ _ L free _ inherited
-    change cl.root = .binding act name at h
-    rw [h] at mine
     have pre : y <+: act.1 := List.isPrefixOf_iff_prefix.mp mine
     rw [L.id] at pre
     exact Nat.not_lt_of_ge (Nat.le_add_right _ k.index) (used _ _ pre)
@@ -243,7 +243,10 @@ theorem MemberInputs.copy_step (I : MemberInputs c env r J view ms p)
     rw [starterRedirect_at start L.site]
     have valid := (copy_origins start _ (List.mem_of_find?_eq_some L.site.1)).valid
     refine Physical.redirected (I.joint _ _ _ _ _ _ _ _ L free) (a := (ms t).asCell a)
-      rfl valid ?_ ?_ copy ?_ cover
+      rfl valid ?_ ?_ ?_ copy ?_ cover
+    · change ((ms t).standsFor a.place).root.isFrozen = false
+      rw [sourceRoot, binding]
+      rfl
     · change ((ms t).standsFor a.place).outsideCopies = true
       rw [stands]
       exact plain

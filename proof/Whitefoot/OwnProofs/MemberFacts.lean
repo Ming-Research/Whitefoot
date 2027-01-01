@@ -543,6 +543,44 @@ theorem mid_live {t : Strand P} {b : Machine (Point P)} (mid : Mid R sizes u t b
   · rw [mid.others x.id eq] at look
     exact there x (List.mem_of_find?_eq_some look) o holds
 
+omit [DecidableEq Ty] in
+/-- A control translation leaves both the row's final store and the
+inventory of handles against which it is checked unchanged. -/
+theorem Faces.rowHandles {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
+    {gs : List (Frame (Point P))} {st : Strand P} {f : Frame P} {rest : List (Frame P)}
+    (k : Faces R sizes u s t g gs st f rest) :
+    rowHandlesHeld (S).code (view u) t g = rowHandlesHeld R.code u st f := by
+  unfold rowHandlesHeld
+  have eq := k.result_eq (last := last)
+  unfold Realized.result at eq
+  rw [eq]
+  cases execRow st.reach (Code.rowAt R.code f.point f.act) u.store [] <;> rfl
+
+/-- Only calm boundaries need a strand projection. A running row has
+a source frame and its actual cut, including when its continuation stops. -/
+theorem Ordered.frozenAt (h : Ordered R sizes last)
+    (fit : ∀ u, Passed R sizes last u → FrozenContentsFit R.code R.env R.tc R.prog R.nodeOf u)
+    {b : Machine (Point P)} (at_ : (S).At b) : (S).FrozenFitAt b := by
+  constructor
+  · intro calm s t look
+    obtain ⟨u, rfl, p⟩ := h.boundary at_ calm
+    unfold project at look
+    rw [lookup] at look
+    obtain ⟨st, found, rfl⟩ := Option.map_eq_some_iff.mp look
+    have current := (fit u p).1 s st found
+    rw [h.types p (List.mem_of_find?_eq_some found)] at current
+    exact current
+  · intro s t g running n w cut
+    obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
+    rw [k.before_eq (last := last)] at cut
+    have current := (fit u p).2 s st f k.running n w cut
+    rw [← k.types (last := last) w] at current
+    exact current
+
+theorem Ordered.frozenContents (h : Ordered R sizes last) (fit : FrozenValuesFit R) :
+    (S).FrozenValuesFit :=
+  fun _ at_ => h.frozenAt (fun u p => fit u ⟨p.reach, h.untaken p⟩) at_
+
 /-- The facts about the objects of an execution hold at the machines of the
 run that reads it. -/
 theorem Ordered.passedFacts (h : Ordered R sizes last)
@@ -550,9 +588,10 @@ theorem Ordered.passedFacts (h : Ordered R sizes last)
     (S).passedFacts v := by
   intro b at_ _
   have at_start : Passed R sizes last (Machine.start R.code) := ⟨.refl _, originalPath R sizes h.path⟩
-  have live : b.statementsLive := by
-    have of_view : ∀ {u}, Passed R sizes last u → (view u).statementsLive := fun p =>
-      (live_view _).mpr (facts _ p.reach p.finish).statementsLive
+  have live : b.statementsLive ∧ (b.ended = none → b.handlesLive) := by
+    have of_view : ∀ {u}, Passed R sizes last u →
+        (view u).statementsLive ∧ ((view u).ended = none → (view u).handlesLive) := fun p =>
+      ⟨(live_view _).mpr (facts _ p.reach p.finish).statementsLive, (facts _ p.reach p.finish).handles⟩
     rcases at_.last with rfl | ⟨a, src, _, goes⟩
     · have start := of_view at_start
       rw [project_start] at start
@@ -563,8 +602,15 @@ theorem Ordered.passedFacts (h : Ordered R sizes last)
       · rcases after with rfl | mid
         · exact of_view ⟨start.tail timed, finish⟩
         · have p : Passed R sizes last u := ⟨start, .step _ _ _ _ timed.1 finish⟩
-          exact mid_live mid (SeqRun.machinesWellFormed _ _ _ (S) _ at_).1 (facts u p.reach p.finish).statementsLive
-  refine ⟨live, fun s t g fn j running at' => ?_, ?_, fun calm => ?_, fun s t g fn j running at' => ?_⟩
+          have prior := facts u p.reach p.finish
+          refine ⟨mid_live mid (SeqRun.machinesWellFormed _ _ _ (S) _ at_).1 prior.statementsLive, ?_⟩
+          intro _ z mem x has
+          unfold Machine.obj?
+          rw [mid.objects]
+          exact prior.handles mid.live z (mid.handles z mem x has) x has
+  refine ⟨live.1, fun s t g fn j running at' => ?_, ?_,
+    h.frozenAt (fun u p => (facts u p.reach p.finish).frozen) at_, live.2,
+    fun s t g running => ?_, fun calm => ?_, fun s t g fn j running at' => ?_⟩
   · obtain ⟨u, _, _, _, _, rfl, p, _⟩ := h.source running
     exact h.outsideState (facts u p.reach p.finish).outsideState s t g fn j running at'
   · refine ⟨⟨fun alive calm => ?_, fun s t g fn j running at' => ?_, fun alive calm => ?_⟩, fun alive calm => ?_⟩
@@ -576,6 +622,8 @@ theorem Ordered.passedFacts (h : Ordered R sizes last)
       exact (h.contentsFit p (facts u p.reach p.finish).contents).closeFit alive calm
     · obtain ⟨u, rfl, p⟩ := h.boundary at_ calm
       exact (h.contentsFit p (facts u p.reach p.finish).contents).beginType alive calm
+  · obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
+    exact (k.rowHandles (last := last)).trans ((facts u p.reach p.finish).rowHandles s st f k.running)
   · obtain ⟨u, rfl, p⟩ := h.boundary at_ calm
     exact (h.wordsThere p).mpr (facts u p.reach p.finish).words
   · obtain ⟨u, _, _, _, _, rfl, p, _⟩ := h.source running
@@ -646,7 +694,7 @@ theorem Ordered.headers (h : Ordered R sizes last) (headers : HeadersMatchTheirS
           unfold guardRealizes
           dsimp only
           (rw [here, here']) <;> rfl
-        | _ => rfl
+        | _ => unfold guardRealizes; rw [here]; rfl
     | _ => rw [md'] at md; cases md
 
 /-- The premises of the relation at a machine of the run. -/
@@ -702,6 +750,7 @@ theorem facts_of_runs
     (rows : ∀ {sizes : Extra}, StepPath (Timed R.code R.env sizes) (Machine.start R.code) last → Ordered R sizes last)
     (reach : Reaches R.code R.env (Machine.start R.code) last) (limit : NoneTaken last)
     (states : StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf last)
+    (frozen : FrozenContentsFit R.code R.env R.tc R.prog R.nodeOf last)
     (facts : ∀ sizes, Ordered R sizes last →
       (inOrder R sizes last).MachineFacts (project (ofExtra sizes) R.nodeOf last)) :
     MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf last := by
@@ -710,12 +759,23 @@ theorem facts_of_runs
   have known := facts sizes h
   refine ⟨(live_view last).mp known.statementsLive, fun s st f fn j running at_ => ?_,
     ⟨states, fun live st mem f after os begins o ho => ?_⟩,
+    frozen, known.handles, fun s st f running => ?_,
     (h.wordsThere h.passed_last).mp (known.words (Ordered.calm_view last)), fun s st f fn j running at_ => ?_⟩
   · obtain ⟨rest, frames⟩ := running.2.2.2.2.2
     obtain ⟨g, gs, runs, k⟩ := h.view_faces h.passed_last running frames
       (h.speaks_at h.passed_last running frames (by rw [at_]; simp))
     exact (k.outside (last := last) _ _).symm.trans (known.outsideState s _ g fn j runs (k.node.trans at_))
   rotate_left
+  · obtain ⟨rest, frames⟩ := running.2.2.2.2.2
+    rcases h.rows last reach (.refl _) limit s st f rest running frames with
+      ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩
+    · obtain ⟨g, gs, runs, k⟩ := h.view_faces h.passed_last running frames
+        (h.speaks_at h.passed_last running frames (by rw [at_]; simp))
+      exact (k.rowHandles (last := last)).symm.trans (known.rowHandles s _ g runs)
+    · unfold rowHandlesHeld
+      rw [(MemberControl.handover ends).1, execRow]
+      exact List.all_eq_true.mpr fun z mem => List.all_eq_true.mpr fun x has =>
+        List.any_eq_true.mpr ⟨z, mem, List.contains_iff_mem.mpr has⟩
   · obtain ⟨rest, frames⟩ := running.2.2.2.2.2
     obtain ⟨g, gs, runs, k⟩ := h.view_faces h.passed_last running frames
       (h.speaks_at h.passed_last running frames (by rw [at_]; simp))

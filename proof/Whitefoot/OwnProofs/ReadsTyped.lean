@@ -62,16 +62,27 @@ theorem boundaryFacts_start (d : RowSite P T) (h : d.Entered)
     refs := refs }
   · obtain ⟨v, ts, root, places, _, exist, there, fit⟩ := holder_of_frameAgrees h.agrees mem valid
     have hit := List.all_eq_true.mp shared.1 g mem
-    simp only [valid, Option.isSome_none, Bool.false_or, root, places, Bool.and_eq_true, List.any_eq_true] at hit
-    obtain ⟨qualified, loc, member, ⟨selected, known⟩, _⟩ := hit
+    simp only [valid, Option.isSome_none, Bool.false_or, root, places, Bool.or_eq_true, Bool.and_eq_true,
+      List.any_eq_true] at hit
+    have keys : selectorRootsLive d.entry v = true := by
+      unfold heldFits at fit
+      split at fit
+      · exact (Bool.and_eq_true_iff.mp fit).2
+      · cases fit
+    rcases hit with ⟨inside, isRef⟩ | ⟨qualified, loc, member, ⟨selected, known⟩, _⟩
+    · obtain ⟨sel, eq, side⟩ := RowBinding.frozen_start inside
+      have selects : v.sel? = some sel := by rw [eq]; cases sel <;> rfl
+      have sibs := RowBinding.stored_sibs (ks := v.selectors) (ExitOthers.rangesWellFormed_of_frameAgrees h.agrees)
+        (by rw [← eq]; exact root)
+      refine .inr ⟨v, root, inside, isRef, fun q hq => ?_, fit, keys⟩
+      rw [(RowFormedStep.held_parts selects).1] at hq
+      refine ⟨(ov_place_frozen sibs hq).trans side, List.all_eq_true.mp exist q ?_⟩
+      rw [Option.some.inj (places.symm.trans (RowFormedStep.held_parts selects).1)]
+      exact hq
     have typed := List.all_eq_true.mp holders g mem
     simp only [valid, Option.isSome_none, Bool.false_or] at typed
-    refine ⟨⟨v, ts, loc⟩, selectedIn_iff.mpr ⟨root, places, member, selected, exist, there, typed,
-      fun _ => heldFitsWithHoles T _ _ _ _ _ _ fit⟩, qualified, known, ?_⟩
-    unfold heldFits at fit
-    split at fit
-    · exact (Bool.and_eq_true_iff.mp fit).2
-    · cases fit
+    exact .inl ⟨⟨v, ts, loc⟩, selectedIn_iff.mpr ⟨root, places, member, selected, exist, there, typed,
+      fun _ => heldFitsWithHoles T _ _ _ _ _ _ fit⟩, qualified, known, keys⟩
 
 end Start
 
@@ -151,8 +162,9 @@ theorem facts_at {d : RowPart C P Ty} {runs : String → Option Bool} {pre post 
     entries := fun _ mem => h.entry_at mem
     opened := fun _ mem => h.open_at mem
     held := fun g mem valid => by
-      obtain ⟨w, selected, qualified, known, keys, _⟩ := boundary.held g mem valid
-      exact ⟨w, selected, qualified, known, keys⟩
+      rcases boundary.held g mem valid with ⟨w, selected, qualified, known, keys, _⟩ | frozen
+      · exact .inl ⟨w, selected, qualified, known, keys⟩
+      · exact .inr frozen
     shared := ⟨G, shared⟩
     params := params
     wellFormed := formed
@@ -266,7 +278,7 @@ theorem read_typed (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     event_stands d boundaries named refs index
   exact (eventReadsTyped P Ty (site d runs) (entered d runs named)).1 (answered d runs) pre post e left right
     sa d.st.reach _ d.row _ d.store _ _ d.events a holding h split facts inside reads moves
-    ⟨marked, matched, held⟩ defined got
+    ⟨marked, matched, held⟩ d.contents defined got
 
 omit [DecidableEq Ty] in
 /-- The kinds of the accesses from one on. -/
@@ -437,7 +449,7 @@ theorem flatReadsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Cod
     refine test_answers (accs := guardReads (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) a node)
       (fun q k acc ok => ?_) _ [] header.2
     simp only [guardRealizes] at ok
-    obtain ⟨sa, index, ok⟩ := any_witness ok
+    obtain ⟨sa, index, ok⟩ := any_witness (Bool.and_eq_true_iff.mp ok).2
     obtain ⟨matched, held⟩ := Bool.and_eq_true_iff.mp ok
     refine ⟨sa, index, fun w => ?_, fun v defined got => ?_⟩
     · have kind := (matched_kind matched).1
@@ -445,7 +457,7 @@ theorem flatReadsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Cod
       cases kind
     · exact (eventReadsTyped P Ty d entered).2 y p guard (h.held o) sa q v only bound
         (refs m s x f fs fn j b reach live look none_ frames point body).1 (List.mem_of_getElem? index)
-        ⟨fun claim => by simp at claim, matched, held⟩ defined got
+        ⟨fun claim => by simp at claim, matched, held⟩ (here.known.frozen.1 Realized.run_calm s x look) defined got
 
 /-- Only the source construct table owes the correspondence between the
 captured symbols and the operands of the walk. The generic proof above

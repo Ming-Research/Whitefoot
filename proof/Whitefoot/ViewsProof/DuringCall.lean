@@ -316,7 +316,7 @@ theorem separatedBefore_reached {pr' : Query T → Bool}
 
 /-- OWN-7 for two locations as the calls that name them reach them: where the
 judgment separates the two at a state whose answers are true, what they select
-with a last `next` as `free` and a last `last` as `filled` is apart, the base
+with a last `next` as `free` and a last `last` as `filled` is apart outside frozen values, the base
 of a range that selects nothing included, given that two places of different roots the state answers apart are apart
 when read so. -/
 theorem locationsApart_duringCall {targets : Nat × String → Option Sel} (cells : LawfulCells tc)

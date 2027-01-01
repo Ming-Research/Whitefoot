@@ -132,6 +132,10 @@ theorem byte_place (mem : sa ∈ resolveAccesses kw c a p) (byte : KeyByte sa) {
             simp only [get] at value
             rw [beq_iff_eq.mp value]
             rfl
+      | content =>
+        simp only [hs, List.mem_singleton] at inside
+        rw [inside] at hk
+        cases hk
       | part t w =>
         simp only [hs, List.mem_cons, List.not_mem_nil, or_false] at inside
         rcases inside with h | h | h <;> exact (word _ _ _ h).elim
@@ -204,7 +208,7 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
   split at held₂
   case h_2 => cases held₂
   rename_i y fresh₂
-  have hT : a.place ∈ y.places := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held₂).1).1
+  have hT : a.place ∈ y.places := List.contains_iff_mem.mp (heldAddressParts held₂).1
   have reach : Reaches I p y := reaches_of_fresh (I.recut path₂) same namedp.root validp fresh₂
   have cap : ∀ z, Captured d.context q z → a.place.root ≠ .binding d.f.act z := fun z hz root =>
     free take z hz l₂ hl₂ ((RowKept.root_known l₂).trans
@@ -231,10 +235,11 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
         exact U.valid k (.inr ref)
       have off := E.off (U.key_placed ref (locs ▸ hm)) (I.under mem m hm) conc
       exact E.byte_beside holds off (E.prefix_beside reach hT validp (.inl ⟨k, rfl⟩) validk
-        (key_outlives I.judged take (by rw [hx]; simp) hq ref) fresh within fun cover => off (ov_covers_iff.mp cover).1)
+        (key_outlives I.judged take (by rw [hx]; simp) hq ref) (fun _ _ => rfl) fresh within fun cover => off (ov_covers_iff.mp cover).1)
     have off := E.off (U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.direct
       (fun z hz => (J.captured z hz).2) res byte hm) (I.under mem m hm) conc
-    rcases resolve_reads res byte with ⟨z, locs, _, why⟩ | ⟨n, w, s, rfl, index, slot, through⟩
+    rcases resolve_reads res byte with ⟨z, locs, _, why⟩ | ⟨n, w, s, rfl, index, slot, through⟩ |
+      ⟨n, rfl, index, through⟩
     · have whole := at_binding T.matched locs
       rw [whole]
       refine ov_overlaps_of_root ?_
@@ -248,12 +253,16 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
         exact hz
       · rw [cut_whole index]
         exact apart
+    · refine E.handle_beside reach hT validp (q := q) (n := n) J.named.root
+        (fun z hz => valid z (through.symm.trans hz)) (extra := q.steps.drop (n + 1)) ?_ T.held off
+      rw [cut_whole index]
+      exact apart
   · have held := T.held
     simp only [accessHeld] at held
     split at held
     · rename_i sel fresh
-      exact E.place_beside reach hT validp J.named.root valid apart fresh
-        (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1)
+      exact E.place_beside reach hT validp J.named.root valid apart (fun _ nf => RowEdit.writtenTy_of nf) fresh
+        (List.contains_iff_mem.mp (heldAddressParts held).1)
         (E.off (U.located hm (Usable.plain T.held)) (I.under mem m hm) conc)
     · cases held
 

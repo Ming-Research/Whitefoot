@@ -313,7 +313,20 @@ theorem address {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.
   -- the row writes through this parameter, so its argument selects no descriptor word
   have written : h.cb.writesParam r.path.param = true := List.any_eq_true.mpr ⟨r, inRow, by simp [cat]⟩
   have whole : RowEdit.selectionTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) T z = true := by
-    simpa [argPlaced, written] using placed
+    obtain ⟨some_, slots⟩ := placed
+    obtain ⟨from', _⟩ := d.calledWrites h.last h.callee h.body h.called h.check h.output inRow cat row place
+      (h.opened (List.mem_cons_of_mem _ (h.mem_writes mem)))
+    have nf : z.storage.root.isFrozen = false := by
+      rw [← heldRowPlaces_root sel slots place]
+      rcases from' with ⟨e, he, cat, w, hw, cover⟩ | ⟨x, root⟩ | ⟨o, root, _⟩
+      · rw [KeySetCalls.entries_same d] at hw
+        rw [ov_frozen_covers cover]
+        exact d.toRowContext.entry_unfrozen he cat hw
+      · rw [root]
+        rfl
+      · rw [root]
+        rfl
+    simpa [argPlaced, argSelection, written, nf] using some_
   have distinct := boundNames_nodup d.reached.1.2.2.2.2.2.2.2.2.1 (List.mem_of_getElem? h.body)
   have decl := StructuralRow.param_decl distinct (List.mem_of_getElem? param)
   have checked := List.all_eq_true.mp h.typed r inRow
@@ -386,7 +399,10 @@ theorem written_clear {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R
   intro z hz valid w root
   obtain ⟨t, _, type, _, _, address⟩ := h.address mem
   cases prim : d.R.tc.primitive t with
-  | true => exact RowEditAccess.primitive_clear address prim (d.qualifiedAfter z hz valid w root)
+  | true =>
+    exact (d.qualifiedAfter z hz valid w root).elim
+      (fun inside => WaitingKept.frozen_clear inside (RowEdit.ClosedTypes.outside (fun _ => rfl) address))
+      (RowEditAccess.primitive_clear address prim)
   | false =>
     obtain ⟨targets, base, _⟩ := ((h.writes_from mem).2 t type prim).2 z hz valid w root
     exact inside_clear targets base
@@ -546,15 +562,32 @@ theorem same {r : Root} (h : Written ps s t) (away : ∀ p ∈ ps, (∀ c, p.roo
   | refl => exact .refl _ _
   | put mem plain wrote _ ih => exact (StoreSame.put_spare wrote (.other (away _ mem plain))).trans ih
 
-/-- A live key set that no written place covers stays live. -/
-theorem backed (h : Written ps s t) (away : ∀ p ∈ ps, (∀ c, p.root ≠ .constant c) → p.covers q = false)
-    (live : selectorBacked (s.get? q) = true) : selectorBacked (t.get? q) = true := by
+/-- What the head of a value says of a place that no written place covers
+stays. -/
+theorem heads (h : Written ps s t) (away : ∀ p ∈ ps, (∀ c, p.root ≠ .constant c) → p.covers q = false)
+    {Q : Option Held → Prop} (same : ∀ {a b}, RowKept.SameHead a b → Q a → Q b) (old : Q (s.get? q)) :
+    Q (t.get? q) := by
   induction h with
-  | refl => exact live
+  | refl => exact old
   | put mem plain wrote _ ih =>
     refine ih ?_
     have edit : RowKept.Edit _ _ _ := .inr ⟨_, wrote⟩
-    exact (edit.head (by rw [away _ mem plain]; exact Bool.false_ne_true)).backed live
+    exact same (edit.head (by rw [away _ mem plain]; exact Bool.false_ne_true)) old
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A sibling write can change the owner without changing the address
+type of a handle under it. Only proper ancestors must be protected. -/
+theorem address {tc : TypeCells Ty} {rt rt' : Root → Option Ty} (h : Written ps s t)
+    (safe : ∀ p ∈ ps, (∀ c, p.root ≠ .constant c) → RowKept.Protected p q)
+    (decl : rt' q.root = rt q.root) :
+    RowEdit.addressTy tc t rt' q = RowEdit.addressTy tc s rt q := by
+  have fixed : RowEdit.addressTy tc t rt q = RowEdit.addressTy tc s rt q := by
+    induction h with
+    | refl => rfl
+    | put mem plain wrote _ ih =>
+      have edit : RowKept.Edit _ _ _ := .inr ⟨_, wrote⟩
+      exact ih.trans (edit.address (safe _ mem plain) rfl)
+  exact (RowOperands.addressTy_congr (q := q) (s := t) (u := t) rfl decl).trans fixed
 
 /-- The writes begin and end no activation. -/
 theorem acts (h : Written ps s t) : t.acts = s.acts := by

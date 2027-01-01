@@ -99,6 +99,12 @@ theorem node_at (split : d.node.evs = pre ++ e :: post) {n : Nat} (lt : n < (acc
 
 theorem law (d : RowPart C P Ty) : LawfulCells d.R.tc := d.reached.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
+/-- The types the access of the written place `p` is judged at, at the cut:
+those its handles name for frozen values, the declared ones elsewhere. -/
+@[reducible] def _root_.Kernel.RowPart.written (d : RowPart C P Ty) (p : RPlace Ty) : Root → Option Ty :=
+  RowEdit.writtenTy d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
+    (boundSoFar d.f.act d.events) (boundSelectors d.f.act d.events) p
+
 namespace Inside
 variable (I : Inside d pre post e)
 include I
@@ -131,6 +137,19 @@ theorem listed {sa : SAccess Ty} (h : sa ∈ accs d pre e) :
 theorem under {sa : SAccess Ty} (h : sa ∈ accs d pre e) :
     ∀ l ∈ sa.locs, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row (sa.kind != .read) l = true :=
   List.all_eq_true.mp (List.all_eq_true.mp (nodeAccessesUnderRow d.nodeAtRow d.reached.1.2.2.2.2.2.1) sa (I.listed h))
+
+/-- A write or a consumption whose locations the row covers for one is in no
+frozen value [SHARE-1]. -/
+theorem unfrozen {acc : Access} {dests : List Place} {sa : SAccess Ty}
+    (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act dests acc sa = true)
+    (nonread : sa.kind ≠ .read) (under : ∀ l ∈ sa.locs, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true) :
+    acc.place.root.isFrozen = false := by
+  by_cases word : sa.isWord = true
+  · obtain ⟨o, place⟩ := Access.word_of (matched_word matched word).2.1
+    rw [place]
+    rfl
+  obtain ⟨l, hl, stores⟩ := match_stored matched (Bool.eq_false_iff.mpr word) (by rw [(matched_kind matched).1]; exact nonread)
+  exact stores_unfrozen I.S (under l hl) stores
 
 /-- A write or a consumption of the event is at no state of a statement on a
 read-only handle. -/
@@ -215,6 +234,28 @@ theorem key_placed {k : String} (ref : KeyRef d.context p k) {l : Loc Ty}
   exact U.operands.placed (p := keyPlace k) (q := keyPlace k) I.good U.dead (key_ready through (U.keys k ref))
     (fun z => by simp [keyPlace]) (fun none_ => by rw [through] at none_; cases none_) rfl rfl hl
 
+/-- Storage evidence shared by definedness and reference classification. -/
+theorem resolution_stands {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p)
+    (under : ∀ l ∈ sa.locs, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) {acc : Access}
+    {dests : List Place}
+    (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act dests acc sa = true)
+    (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
+      acc sa = true) :
+    ¬ KeyByte sa →
+      RowEdit.lengthPlace d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = true ∨
+        acc.place.root.isFrozen = true ∨ Stands d left acc.place := by
+  intro byte
+  have named : acc.kind ≠ .read ∨ (∃ p, sa.place = some p) ∨ ∃ x, sa.locs = [bindingLoc x] := by
+    rcases resolve_reads mem byte with ⟨x, locs, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨_, eq, _⟩
+    · exact .inr (.inr ⟨x, locs⟩)
+    all_goals exact .inr (.inl ⟨_, by rw [eq] <;> rfl⟩)
+  rcases access_stored (c := d.context) matched held (OffWord.resolve sa mem) named with len | inside | ⟨l, hl, stores⟩
+  · exact .inl len
+  · exact .inr (.inl inside)
+  · refine .inr (.inr ?_)
+    exact ⟨l, U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.direct
+      (fun x cap => (U.captured x cap).2.1) mem byte hl, _, under l hl, stores⟩
+
 /-- Each read of the resolution of the place is of a place that is there, and
 that the strand may read. The places emptied are not above the one read
 (`beside`), of a key's byte neither (`byte`). -/
@@ -225,22 +266,14 @@ theorem resolved {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
       acc sa = true) (beside : ¬ KeyByte sa → ∀ g ∈ K, g.covers acc.place = false)
     (byte : ∀ k z, KeyRef d.context p k → RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store
-      (d.R.rootTy d.st.frames d.store) d.f.act (boundSoFar d.f.act d.events) (keyPlace k) = some z →
+      (RowEdit.writtenTy d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
+        (boundSoFar d.f.act d.events) (boundSelectors d.f.act d.events) (keyPlace k)) d.f.act
+      (boundSoFar d.f.act d.events) (keyPlace k) = some z →
       acc.place ∈ z.places → sa.locs = resolve (d.after pre) (keyPlace k) → ∀ g ∈ K, g.covers acc.place = false) :
     There d.context d.store d.f.act (boundSoFar d.f.act d.events) p acc.place ∧
       acc.admitted d.st.reach.holding = true := by
   have kind := (matched_kind matched).1
-  have locs : ¬ KeyByte sa →
-      RowEdit.lengthPlace d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = true ∨ Stands d left acc.place := by
-    intro byte
-    have named : acc.kind ≠ .read ∨ (∃ p, sa.place = some p) ∨ ∃ x, sa.locs = [bindingLoc x] := by
-      rcases resolve_reads mem byte with ⟨x, locs, _⟩ | ⟨_, _, _, eq, _⟩
-      · exact .inr (.inr ⟨x, locs⟩)
-      · exact .inr (.inl ⟨_, by rw [eq]; rfl⟩)
-    rcases access_stored (c := d.context) matched held (OffWord.resolve sa mem) named with len | ⟨l, hl, stores⟩
-    · exact .inl len
-    · exact .inr ⟨l, U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.direct
-        (fun x cap => (U.captured x cap).2.1) mem byte hl, _, under l hl, stores⟩
+  have locs := U.resolution_stands mem under matched held
   obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched (OffWord.resolve sa mem)
   have typed : ∀ k, KeyRef d.context p k → KeyTyped d.context k :=
     fun k ⟨i, step, var, _⟩ => U.named.keyed i (written_sub step) k var
@@ -251,7 +284,7 @@ theorem resolved {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
       (U.valid k (.inr ref)) sel within (byte k (.elems base es) ref fresh within same)
       (U.key_placed ref (same ▸ hl)) (under l hl) conc)
     (roots_exist d) U.parts U.named.direct U.named.root
-    (fun ls m w eq _ => beside (by rintro ⟨_, _, _, h⟩; rw [eq] at h; cases h)) mem matched held
+    beside mem matched held
   exact ⟨there, read_admitted I.path₁ I.S I.B U.carries.refs U.valid there.1
     (kind.trans (resolveAccesses_read mem))⟩
 
@@ -288,10 +321,12 @@ theorem itself {kind : AccessKind} {mark : Bool}
       ((∀ i, p.steps.getLast? ≠ some (.measure i)) → ∀ t, d.b.placeTy d.R.tc p = some t →
         holdsFitExcept d.R.tc d.store t acc.place K = true) := by
   have locs : RowEdit.lengthPlace d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = true ∨
-      Stands d left acc.place := by
-    rcases access_stored (c := d.context) matched held rfl (.inr (.inl ⟨p, rfl⟩)) with len | ⟨l, hl, stores⟩
+      acc.place.root.isFrozen = true ∨ Stands d left acc.place := by
+    rcases access_stored (c := d.context) matched held rfl (.inr (.inl ⟨p, rfl⟩)) with len | inside | ⟨l, hl, stores⟩
     · exact .inl len
-    · exact .inr ⟨l, U.located hl (plain held), _, under l hl, stores⟩
+    · exact .inr (.inl inside)
+    · refine .inr (.inr ?_)
+      exact ⟨l, U.located hl (plain held), _, under l hl, stores⟩
   exact place_itself (c := d.context) (rt := d.R.rootTy d.st.frames d.store) (gone := K) (law d)
     (ground_at I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured beside
       locs) (roots_exist d) beside U.parts U.named.root held
@@ -318,7 +353,9 @@ theorem resolves {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
     (inside : sa ∈ accs d pre e) {acc : Access} {value : Option Held} (T : Tries d acc value sa)
     (beside : ¬ KeyByte sa → ∀ g ∈ K, g.covers acc.place = false)
     (byte : ∀ k z, KeyRef d.context p k → RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store
-      (d.R.rootTy d.st.frames d.store) d.f.act (boundSoFar d.f.act d.events) (keyPlace k) = some z →
+      (RowEdit.writtenTy d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
+        (boundSoFar d.f.act d.events) (boundSelectors d.f.act d.events) (keyPlace k)) d.f.act
+      (boundSoFar d.f.act d.events) (keyPlace k) = some z →
       acc.place ∈ z.places → sa.locs = resolve (d.after pre) (keyPlace k) → ∀ g ∈ K, g.covers acc.place = false) :
     GoesOn d acc := by
   have kind : acc.kind = .read := (matched_kind T.matched).1.trans (resolveAccesses_read mem)

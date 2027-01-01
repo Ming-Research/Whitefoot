@@ -1,4 +1,5 @@
 import Lean
+import Whitefoot.Attempts
 import Whitefoot.OwnLiterals
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.Prelude.MapRows
@@ -198,6 +199,7 @@ def rows : List TRow := [
   { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous },
   { name := "HandlePair", fields := ["Shared", "Shared<u8>"] },
   { name := "HandleChoice", variants := [["Shared"], ["Shared<u8>"]] },
+  { name := "Frozen<KeySet>", handle := true, releaseAction := true, object := some (.frozen, "KeySet") },
   { name := "Frozen<u64>", handle := true, releaseAction := true, object := some (.frozen, "u64") },
   { name := "Frozen<Frozen<u64>>", handle := true, releaseAction := true, object := some (.frozen, "Frozen<u64>") },
   { name := "DecisionState", copy := true, variants := [[], [], []] },
@@ -917,16 +919,24 @@ return of a started context meets a walk that ends other handles of the
 result than the walk of the function's result type (`StartsWalkTheirType`,
 read at the one value the walk is applied to); or a value that passes between
 it and the host holds a handle (`HostValuesHoldNoHandle`). And whether the row
-hands on a handle no access of its event found at that type
+hands on a handle no access of its event found at that type, or leaves one
+after some of its accesses at a type the store before it held it at nowhere
 (`RowsKeepHandleTypes`). Beside them, a value the environment gives the step
 that is not of its declared type's shape (`HostValuesFit`, a premise of the
 relation that reads the environment). -/
 def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
     (f : Frame Pt) (here : String) (res : RowResult Pt) : List Finding :=
+  -- attemptsAll visits the initial store and the continuation of each
+  -- completed access, including the terminal outside or finish.
+  let rootTy := stackRootTy L.prog { node := fun p => some p } st.frames
+  let origins := Row.attemptsAll st.reach (fun _ u _ =>
+    u.roots.all fun x => rootKeepsTypes cells (rootTy m.store) (rootTy u) m.store u x.1)
+    (L.rowAt f.point f.act) m.store []
+  let originFinding := if origins then [] else [("RowsKeepHandleTypes", here)]
   match nodeAt? cells L.prog L.pr f.point.1 f.point.2, res with
   | some (c, st0, node), .ok store evs ctl =>
     let typed := handleTypesKeptFrom (keyWidths (valOf vals f.act)) c L.prog (rowStoreBefore L m st f)
-      (RowEvent.accesses evs) ctl 0 0 st0 node.evs
+        (RowEvent.accesses evs) ctl 0 0 st0 node.evs
     let rels := (nodeReleases c st0 node.evs).1
     let kept := sameHandles (storeHandles m.store) (storeHandles store ++ ctl.carriedHandles)
     let tempsFit := rels.all fun (l, t) =>
@@ -961,14 +971,14 @@ def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (vals : Vals
           | _, _ => true
       | _ => true
     (if kept && tempsFit then [] else [("RowsKeepHandles", here)]) ++
-      (if typed then [] else [("RowsKeepHandleTypes", here)]) ++
+      (if typed then originFinding else [("RowsKeepHandleTypes", here)]) ++
       (if walks then [] else [("ExitsWalkTheirType", here)]) ++
       (if copies then [] else [("ReturnedCopiesOwnNothing", here)]) ++
       (if resultWalked cells m f c.body.results ctl then [] else [("StartsWalkTheirType", here)]) ++
       (if (ctl.hostHandles env f.origin (m.counts f.origin) store).isEmpty then [] else
         [("HostValuesHoldNoHandle", here)]) ++
       (if controlValuesFit env c (valOf vals f.act) L.prog node store m f ctl then [] else [("HostValuesFit", here)])
-  | _, _ => []
+  | _, _ => originFinding
 
 /-- The frames of a strand, from `g` down, that do not agree with the
 analysis's state on entry to their node (`frameAgrees`, the roots' types read

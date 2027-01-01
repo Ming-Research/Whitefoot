@@ -32,7 +32,7 @@ theorem update {C P : Type} [Code C P] {r : RowDone C P Ty}
       (stateBeforeLast r.context r.input r.node.evs) = true)
     (ok : (evStep r.context (stateBeforeLast r.context r.input r.node.evs)
       (.update p fn args ws)).2 = [])
-    (pending : r.ctl.pendingDest = [d])
+    (pending : r.ctl.pendingDest = [d]) (nf : d.root.isFrozen = false)
     (selected : resolvePlace r.R.tc r.b (r.R.val r.m r.f) r.store r.f.act p = some (.one d))
     (matched : updateMatches r.context (r.R.val r.m r.f) r.store r.f.act r.input
       (stateBeforeLast r.context r.input r.node.evs) r.node.evs r.events p [d] old = true) :
@@ -56,9 +56,12 @@ theorem update {C P : Type} [Code C P] {r : RowDone C P Ty}
   have held : ∀ g ∈ (stateBeforeLast r.context r.input r.node.evs).holders, g.invalid = none →
       ∃ x, (s.root? (.binding r.f.act g.name)).bind Held.sel? = some x := by
     intro g live valid
-    obtain ⟨_, _, x, read, _⟩ := RowComparison.holder good shared live valid
+    obtain ⟨x, read, _⟩ := RowComparison.holder good shared live valid
     exact ⟨x, read⟩
-  exact SlotFilled.fresh (r := r.toRowContext.toInput) cut held (FirstEvent.access access) (fun name _ => roots name) noPart
-    checked mem
+  have ready := FirstEvent.access access
+  have closed := (RowBinding.boundary_fresh (d := r.toRowContext.toInput) cut (fun _ => r.toRowRun.typesAfter_of)
+    (RowBinding.held_sel shared (RowBinding.boundary_ranges (d := r.toRowContext.toInput) cut) ready.1)
+    (fun name _ => (roots name).symm) checked mem nf).2
+  exact SlotFilled.fresh (r := r.toRowContext.toInput) cut held ready (fun name _ => roots name) noPart closed mem
 
 end Kernel.CallPosition

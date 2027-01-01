@@ -1733,7 +1733,7 @@ overlaps a place the cover selects, one under a place of its anchor. -/
 def coverDisjointButOverlapAt (L : Lowered) (pt : Pt) (p anchor : RPlace T) : Bool :=
   match stepAt L pt with
   | some (m, f, _) =>
-    judgeLoc cells (L.pr pt.1 pt.2) (.path p) (.cover anchor (0, "x") [] false) == .disjoint &&
+    judgeLoc cells (L.pr pt.1 pt.2) (.path p) (.cover anchor (0, "x") [] {}) == .disjoint &&
       (selPlaces cells ringVal m.store f.act p).any fun a =>
         (selPlaces cells ringVal m.store f.act anchor).any fun c => a.overlaps c
   | none => false
@@ -8996,7 +8996,7 @@ def pageStore (h : Held) : Store :=
 reference still has to respect the parameter's kind. -/
 def coveredArg (t : T) (held arg : Held) : Bool :=
   let c := ctxAt cells (fun _ _ => false) (pageParam t) 0
-  let a : AState T := { holders := [{ name := "r", targets := [.cover ⟨.constant "W", []⟩ (0, "r") [] false] }] }
+  let a : AState T := { holders := [{ name := "r", targets := [.cover ⟨.constant "W", []⟩ (0, "r") [] {}] }] }
   let st := pageStore held
   argsMatch c Sym.own st oneAct a [t] [.ref (via "r")] [arg]
 
@@ -9497,7 +9497,7 @@ private def reslicePageCover (index : Bool := false) : Lowered :=
   let some holder := state.holders.find? (fun (h : Holder T) => h.name == "r")
     | throw (IO.userError "missing range on entry to the re-slice row")
   expectEq "the loop joins both range captures at the page prefix"
-    (holder.targets == [Loc.cover anchor (2, "r") [] false] && holder.invalid.isNone) true
+    (holder.targets == [Loc.cover anchor (2, "r") [] {}] && holder.invalid.isNone) true
   let visits := (machinesFrom L 40 (Machine.start L) []).filterMap fun (m, vals) => do
     let (strand, frame) ← rootFrame m
     guard (frame.point == (0, 3) && strand.pending.isEmpty)
@@ -9527,7 +9527,7 @@ private def reslicePageCover (index : Bool := false) : Lowered :=
   let body : Body T := { exchangeRowBody with locals := ("p", paged, .own) :: exchangeRowBody.locals }
   let entry := { exchangeRowEntry with
     live := "p" :: exchangeRowEntry.live
-    holders := [{ name := "s", targets := [.cover (at_ "p" [.page paged 0]) (0, "s") [] false] }] }
+    holders := [{ name := "s", targets := [.cover (at_ "p" [.page paged 0]) (0, "s") [] {}] }] }
   let test := fun base => exchangeRowRules body entry [.le 2 2, .leLen 2 base]
     [.swap (via "s") (B "b"), .formRange "slice" (via "s") 2 2] tc
   expectEq "a window below a page cover uses the exchanged length"
@@ -10011,8 +10011,11 @@ example (frames : FramesAgree) {R : SeqRun C P Ty} {m : Machine P} {st : Strand 
     ∀ pw ∈ rel, store.holds pw.1 = true :=
   occupiedReleases_of_framesAgree frames C P Ty R m st f fn j hr inputs store evs _ rel hres rfl
 
-example : FramesAgree → FirstEventReady → SeqRun.NoHoleObserved :=
-  noHoleObserved_of_framesAgree
+example (support : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat) (b : Body Ty) (a : AState Ty), R.runs m st f fn j → R.prog[fn]? = some b →
+      R.stateAt fn j = some a → EntriesTyped.FrameBindings R.tc m.store (R.rootTy st.frames m.store) b f.act a) :
+    FramesAgree → FirstEventReady → SeqRun.NoHoleObserved :=
+  fun frames ready => noHoleObserved_of_framesAgree frames ready support
 
 -- The same first-event statement applies to a return or share, with
 -- either a single or an aggregate source, even if execution gets stuck.
@@ -10258,7 +10261,7 @@ def coverWordWrite : List (List Bool) :=
   let s : Store := {
     roots := [(w.root, .owned (full [u 1, u 2])), (.binding oneAct "r", .ref slot)]
     acts := [oneAct] }
-  let loc : Loc T := .cover (B "w") (0, "cur") [] false
+  let loc : Loc T := .cover (B "w") (0, "cur") [] {}
   let write : Access := { kind := .write, place := w.below [Layout.len] }
   [(⟨.ref slot, [slot], loc⟩ : RowSelection T), ⟨.range w.run [], [], loc⟩].map fun sel =>
     [keepsTests [] [] write sel, wordsKept cells Sym.own s oneAct "r" write sel,

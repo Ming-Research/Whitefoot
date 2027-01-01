@@ -207,14 +207,16 @@ theorem LaunchGroundsAt.separation {r : LaunchReading P Q T} {m₀ : Machine P} 
     · exact ⟨none, h⟩
     · exact ⟨some rels, lower, cl, b, view, steps, h⟩
   obtain ⟨ask, asked⟩ := asked
-  refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
-  exact (F.selected_apart ⟨ne, lp, lq, asked, el, el'⟩ hv hv' sl sl' ex ey).1 x px y qy
+  have clear := (F.selected_apart ⟨ne, lp, lq, asked, el, el'⟩ hv hv' sl sl' ex ey).1 x px y qy
+  refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp clear ?_
+  simp only [Place.clashes, r.frozen, Bool.and_eq_true] at over ⊢
+  exact ⟨r.keeps _ _ _ _ over.1, over.2⟩
 
 theorem LaunchGroundsAt.positions {r : LaunchReading P Q T} {m₀ : Machine P} {f : Frame P}
     (F : LaunchGroundsAt J r m₀ f) (spared : WritesSpareWordsAt r m₀ f) :
     PositionReadsApart J (fun _ _ => r.views f.point) (fun _ _ => launchDenotes r m₀ f) := by
   refine ⟨fun _ _ k k' p q w y ne words stands writes says => ?_, fun _ _ _ _ _ _ hf => ?_⟩
-  · have notUnder := spared k k' p q w y words stands writes
+  · have notUnder := spared.1 k k' p q w y words stands writes
     obtain ⟨lp, l, v, el, hv, sl, ⟨selx, ex⟩, wl, reads, sel, esel, w, mem, rfl⟩ := words
     obtain ⟨lq, l', v', el', hv', sl', sely, ey, y, qy, rfl⟩ := stands
     have apart : selx.Apart sely := by
@@ -228,11 +230,28 @@ theorem LaunchGroundsAt.positions {r : LaunchReading P Q T} {m₀ : Machine P} {
     have clear : w.covers y = false := by
       refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp notUnder ?_
       exact r.covers _ _ _ _ over
+    have nf := spared.2 _ _ _ _ _ lp el hv sl ex
+    have spares : ∀ o, ViewsProof.OwnerCut (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) l.duringCall o →
+        y.covers o = false := by
+      intro o owner
+      refine Bool.eq_false_iff.mpr fun over => ?_
+      have above := ov_covers_trans over (ViewsProof.owner_covers sl.held sl.target ex nf owner)
+      have nfy : y.root.isFrozen = false := (ov_frozen_covers above).symm.trans nf
+      cases selx with
+      | one a =>
+        exact Bool.eq_false_iff.mp (ov_unfrozen_right nfy (apart.1 a (List.mem_singleton.mpr rfl) y qy))
+          (Bool.or_eq_true_iff.mpr (.inr above))
+      | elems b es => exact Bool.eq_false_iff.mp (ov_unfrozen nfy (apart.2.2 y qy b rfl)) above
     refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
-    exact ViewsProof.word_apart (ViewsProof.wordOf sl.held sl.target ex reads esel mem) apart qy clear
-  · obtain ⟨_, l, v, _, _, sl, ⟨selx, ex, x, px, rfl⟩, _, wl, reads, sel, esel, w, mem, rfl⟩ := hf
+    exact ViewsProof.word_apart (ViewsProof.wordOf sl.held sl.target ex reads esel mem) spares clear
+  · obtain ⟨lp, l, v, el, hv, sl, ⟨selx, ex, x, px, rfl⟩, _, wl, reads, sel, esel, w, mem, rfl⟩ := hf
+    have word := ViewsProof.wordOf sl.held sl.target ex reads esel mem
+    have nfw : w.root.isFrozen = false := by
+      obtain ⟨o, d, rfl, owner⟩ := word.storage
+      exact (ov_frozen_covers (ViewsProof.owner_covers sl.held sl.target ex (spared.2 _ _ _ _ _ lp el hv sl ex)
+        owner)).symm.trans (spared.2 _ _ _ _ _ lp el hv sl ex)
     refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
-    exact (ViewsProof.wordOf sl.held sl.target ex reads esel mem).beside x px
+    exact ov_unfrozen_right nfw (word.beside x px)
 
 /-- For any code, at any of its launches: a run of statements, a counted loop
 or one with a certificate. The places of both members are selected in the one

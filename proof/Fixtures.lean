@@ -282,7 +282,6 @@ import Fixtures.WrittenValuesTesting
 import Fixtures.OwnershipState
 import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipHandleCycle
-import Fixtures.ObjectContents
 import Fixtures.CountedRows
 import Fixtures.CountedRuns
 import Fixtures.CountedSubscripts
@@ -469,6 +468,7 @@ import Fixtures.StatedFormsTesting
 import Fixtures.OwnershipHostTesting
 import Fixtures.OwnershipHostCornersTesting
 import Fixtures.HostCallRealizes
+import Fixtures.StatedFormsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
 import Fixtures.ObjectStates
@@ -649,6 +649,7 @@ import Fixtures.WrittenBack
 import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
+import Fixtures.FrozenContents
 import Fixtures.PassedOwnership
 import Fixtures.PassedReferences
 import Fixtures.PassedSignatures

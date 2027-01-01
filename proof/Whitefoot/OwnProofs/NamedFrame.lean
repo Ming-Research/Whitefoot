@@ -27,7 +27,7 @@ def Checks.input (d : Checks T) (g : Root → Root) (ok : Held → Prop) (locate
     (a.updateTarget = true → dests = [a.place]) ∧
     LocatedAt d.c.tc d.v entry now locate d.act a sa ∧
     ∀ viewed, NamedAs g ok now viewed → d.before (RowEvent.accesses prior).length = some viewed →
-      Checks.Operand d.c d.v entry now (d.types viewed) g locate d.act prior a sa
+      Checks.Operand d.c d.v entry now (d.types viewed) (d.judged g prior viewed) g locate d.act prior a sa
 
 theorem Checks.checked (d : Checks T) (pair : NamedRows g ok D C R entry d.entry r u)
     (eq : ∀ n, g (.binding (locate n) n) = .binding d.act n)
@@ -56,6 +56,9 @@ theorem frame (pair : NamedRows g ok D C R entry source r u)
       Checks.input ⟨c, v, source, u.storeBefore R f.point source,
         stackRootTy prog nodes (readFrames nodes (f :: rest)), f.readAct, control.pendingDest,
         nodeAccesses (keyWidths v) c st node.evs⟩ g ok locate entry now prior a)
+    (crossings : completedCrossings c v source (u.storeBefore R f.point source) f.readAct
+      (RowEvent.accesses (es.map (RowEvent.renamed g)))
+      (nodeAccesses (keyWidths v) c st node.evs) none = true)
     (claims : ((es.map (RowEvent.renamed g)).all fun
       | .access a value => !a.claim || ((value.bind Held.targets).isNone &&
           !node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding f.readAct x))
@@ -73,7 +76,7 @@ theorem frame (pair : NamedRows g ok D C R entry source r u)
   have checks := d.complete g ran count (by
     intro row now prior a added next after past move finish
     obtain ⟨_, attempted, _⟩ := move.attempted
-    exact d.checked pair eq past attempted f.point rfl (each past move finish))
+    exact d.checked pair eq past attempted f.point rfl (each past move finish)) crossings
   rw [sourceRun]
   simp only [frameRealizes, frameRealizesAt, at_, Option.any_some, seenResult, read, Option.map_some,
     stepRealizesAt, stepActs, Bool.and_eq_true]
@@ -107,6 +110,8 @@ theorem attempted (pair : NamedRows g ok D C R entry source r u)
              recordsFollow c.tc v source f.readAct (nodeCaptures c v f.readAct before st node.evs) acc = true ∧
              rowSourcesTo c prog v source rt f.readAct before k ⟨st, 0, 0, []⟩ node.evs = true ∧
              variantsHeldTo (keyWidths v) c before (RowEvent.accesses acc) 0 0 st node.evs = true ∧
+             (∀ viewed, before k = some viewed → completedCrossings c v source before f.readAct (RowEvent.accesses acc)
+               (nodeAccesses (keyWidths v) c st node.evs) (some viewed) = true) ∧
              (∀ sa, (nodeAccesses (keyWidths v) c st node.evs)[k]? = some sa → (!a.claim || sa.isWord) = true) ∧
              ((value.map (Held.renamed g)).all fun w => write.any (·.stores c.tc w)) = true ∧
              (((row.claimed R now).map (Held.renamed g)).all fun w => write.any (·.stores c.tc w)) = true) :
@@ -120,10 +125,10 @@ theorem attempted (pair : NamedRows g ok D C R entry source r u)
   obtain ⟨src, viewed, pre, cut⟩ := pair.atPrefix past
   have same : viewed = store := Option.some.inj ((pre.storeBefore (point := f.point)).symm.trans before)
   subst store
-  obtain ⟨records, sources, variants, claim, write, claimed⟩ := other
+  obtain ⟨records, sources, variants, crossings, claim, write, claimed⟩ := other
   refine ⟨src, viewed, pre, ?_⟩
   simp only [attemptRealizes, cut.attempt attempt, cut.claimed, Bool.and_eq_true]
-  refine ⟨⟨⟨records, sources⟩, variants⟩, ?_⟩
+  refine ⟨⟨⟨⟨records, sources⟩, variants⟩, crossings _ (pre.storeBefore (point := f.point))⟩, ?_⟩
   exact (Option.any_eq_true _ _).mpr ⟨sa, at_, by
     simp only [Bool.and_eq_true]
     exact ⟨⟨⟨⟨claim sa at_, hm⟩, hh⟩, write⟩, claimed⟩⟩

@@ -83,7 +83,6 @@ private theorem saved_off (reach : R.run.Reached m) (history : R.run.AgreedRun m
   obtain ⟨_, waiting⟩ := all
   obtain ⟨_, _, pending, _⟩ := waiting
   obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.ready d hd
-  unfold pendingPosition at position
   have typed := (Bool.and_eq_true_iff.mp position).1
   have low : (f :: rest) <:+ st.frames := by
     rw [frames]
@@ -91,7 +90,8 @@ private theorem saved_off (reach : R.run.Reached m) (history : R.run.AgreedRun m
   have root := WaitingKept.suffix_root reach (List.mem_of_find?_eq_some found) low typed
   have fixed : ∀ c, d.root ≠ .constant c := fun c at' => nc c (by rw [eq] at at'; exact at')
   have address : RowEdit.addressTy R.tc m.store (R.run.rootTy st.frames m.store) d = some t :=
-    (RowOperands.addressTy_congr rfl root).trans (CallFill.address_of_typed fixed typed)
+    (RowOperands.addressTy_congr rfl root).trans (CallFill.address_of_typed fixed
+      (RowEdit.typedAt_some fixed (pending_unfrozen position) typed) typed)
   rw [eq, RowEdit.part_untyped i storage] at address
   cases address
 
@@ -115,9 +115,10 @@ private theorem host_off (reach : R.run.Reached m) (history : R.run.AgreedRun m)
   have typed : ∃ t, RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = some t := by
     rcases List.mem_cons.mp hq with rfl | mem
     · obtain ⟨t, _, position, _⟩ := HostSites.dest_ready stack h
-      unfold pendingPosition at position
-      exact ⟨t, CallFill.address_of_typed (fun c at' => nc c (by rw [eq] at at'; exact at'))
-        (Bool.and_eq_true_iff.mp position).1⟩
+      have fixed : ∀ c, q.root ≠ .constant c := fun c at' => nc c (by rw [eq] at at'; exact at')
+      have here := (Bool.and_eq_true_iff.mp position).1
+      exact ⟨t, CallFill.address_of_typed fixed
+        (RowEdit.typedAt_some fixed (pending_unfrozen position) here) here⟩
     · rw [h.written] at mem
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
       obtain ⟨t, _, _, _, _, address⟩ := h.address hy

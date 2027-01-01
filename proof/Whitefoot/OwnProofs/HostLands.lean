@@ -111,11 +111,12 @@ omit [Code C P] in
 write leaves alone, and exists. -/
 theorem root_fits (at' : Level R T N L) (place : Lands R T N.store q ty)
     (acts : Alive R T N.store) (enters : Enters R T hs q) :
-    ∃ u holes, walk R.tc N.store ⟨q.root, []⟩ u q.path = some ty ∧
+    ∃ u holes, RowKept.walk R.tc N.store ⟨q.root, []⟩ u q.path = some ty ∧
       holdsFitExcept R.tc N.store u ⟨q.root, []⟩ holes = true ∧
       (∀ p ∈ holes, p ∈ L ∨ UpdateReturn.Aside R.tc ty q p) ∧ N.store.rootExists q.root = true ∧
       ({ kind := .write, place := q } : Access).admitted hs = true := by
   obtain ⟨u, declared, walk⟩ := typed_walk (Bool.and_eq_true_iff.mp place.position).1 place.fixed
+    (RowEdit.typedAt_some place.fixed (pending_unfrozen place.position) (Bool.and_eq_true_iff.mp place.position).1)
   cases root : q.root with
   | constant c => exact (place.fixed c root).elim
   | word o =>
@@ -198,7 +199,7 @@ omit [DecidableEq Ty] in
 /-- A place whose root fits its type but at places that do not cover it takes
 each value of the place's type, a map's entry too [PRE-1, MAP-1]. -/
 theorem takes_at {tc : TypeCells Ty} {st : Store} {u : Ty} {holes : List Place}
-    (type : walk tc st ⟨q.root, []⟩ u q.path = some ty)
+    (type : RowKept.walk tc st ⟨q.root, []⟩ u q.path = some ty)
     (fits : holdsFitExcept tc st u ⟨q.root, []⟩ holes = true) (off : ∀ p ∈ holes, p.covers q = true → p = q)
     (fit : fitsTy tc ty v = true) : st.takesAt q v = true := by
   obtain ⟨r, path⟩ := q
@@ -268,7 +269,7 @@ theorem write_lands (at' : Level R T N L) (place : Lands R T N.store q ty) (fit 
     ∃ N', lifecycleWrite N s hs q (.owned v) = .ok N' ∧ N'.store.acts = N.store.acts := by
   obtain ⟨u, holes, type, fits, beside, root, admits⟩ := root_fits at' place acts enters
   have last := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp place.position).2).2
-  refine write_defined (CallFill.exists_of_last root last) admits (takes_at type fits (fun p hp cover => ?_) fit)
+  refine write_defined (CallFill.exists_of_last root (Bool.and_eq_true_iff.mp last).1) admits (takes_at type fits (fun p hp cover => ?_) fit)
   have apart : UpdateReturn.Aside R.tc ty q p → p = q := by
     rintro (no | ⟨same, _⟩)
     · simp [Place.overlaps, cover] at no
@@ -478,7 +479,7 @@ theorem waiting_enters (headers : R.HeadersMatchTheirStatements) (readOnly : rea
   intro q hq
   refine ⟨fun o root => ?_, fun y root => ?_⟩
   rotate_left
-  · have read := OtherRoots.host_readable reach mem mode q hq
+  · have read := OtherRoots.host_readable reach mem mode q hq (by rw [root]; rfl)
     rw [root] at read
     exact (show R.order.home [] = x.id from read).symm.trans reach.2.2.1.root
   have held : o ∈ x.holding := by

@@ -80,7 +80,7 @@ def unedited : StoreEdits.Limits where
 /-- A caller that agrees with the store the row left under the types of the
 whole stack agrees with it under those of the callers. -/
 private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet : d.node.beginsAtomic = false)
-    (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a = true)
+    (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a)
     (nd : (d.store.roots.map (·.1)).Nodup) {tr : History}
     (old : frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy d.st.frames d.store) b g.act L [] a = true) :
     frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy callers d.store) b g.act L [] a = true := by
@@ -106,13 +106,13 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
       named := by
         intro x q ks held
         rcases CallScope.row_reference d.reached d.running d.ran held rfl with prior | ⟨⟨n, eq⟩, _⟩
-        · exact reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) prior rfl
+        · exact (reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) prior rfl).read
         · exact ((h.outside (Foot.own x)).own n eq).elim
-      known := by
+      holders := by
         intro z mem valid
-        obtain ⟨w, before, after⟩ := h.known_after share mem valid
-        exact ⟨w, after, fun q hq => ⟨trivial, same_type h (holder_foot d.reached d.running h.suf h.waits.point
-          h.waits.body h.waits.state mem valid before.1 before.2.1 (.inl (.inl ⟨q, hq, rfl⟩)))⟩, fun _ _ => trivial⟩
+        obtain ⟨v, ts, u, before, after, targets, decl, _, _, holds⟩ := h.holds_after share mem valid
+        exact ⟨v, ts, u, after, targets, decl, fun q hq => ⟨trivial, same_type h (holder_foot d.reached d.running h.suf
+          h.waits.point h.waits.body h.waits.state mem valid before targets (.inl (.inl ⟨q, hq, rfl⟩)))⟩, holds⟩
       keys := fun _ _ _ _ _ _ _ => trivial
       valid := fun _ _ _ ref => ref
       fit := fun _ _ _ _ fits => fits
@@ -251,6 +251,68 @@ theorem dest_source (stack : d.st.frames = d.f :: g :: fs) {fi next : Nat} {b : 
   · exact .inr (.inl ⟨name, rfl, fun _ => d.reached.result_live body atNodeg edge last mem state⟩)
   · exact site_source called runs pointSite body atNodeg edge act res kept last state entries
 
+/-- A result going to the entry caller's storage goes through an actual
+write of the waiting frame. A result local to that frame cannot be in the
+reserved caller activation. -/
+theorem destination_write (stack : d.st.frames = d.f :: g :: fs)
+    {b : Body Ty} (entry : d.R.prog[0]? = some b) {q : Place} (dest : q ∈ d.f.dests) :
+    EntryKeys.CallerWrites b (Code.entryStart d.R.code) q := by
+  have mem := List.mem_of_find?_eq_some d.running.2.2.1
+  have below := d.reached.stack d.running.2.1 d.running.2.2.1
+  rw [stack, StackBelow] at below
+  have waits := (SharesKept.agrees_top d.history.agree d.running stack d.point d.body d.state).2
+  simp only [SeqRun.SuspendedAgree, List.nil_append] at waits
+  obtain ⟨⟨fn, j, caller, a, point, body, state, agree⟩, _, _, older⟩ := waits
+  have src := dest_source stack point body state (fun _ _ param row => entry_reference agree param row) dest
+  intro y v arg root
+  rcases src with ⟨e, he, writes, z, hz, cover⟩ | ⟨x, localRoot, _⟩ | ⟨o, sharedRoot, _⟩
+  · have attributed := EntryKeys.caller_write entry d.reached mem fs g _ _
+      (fun k hk => by rw [stack]; exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hk))
+      older below.2.2.2 z ⟨fn, j, caller, point, body, WriteSource.entry_place he writes hz⟩
+    obtain ⟨w, written, over⟩ := attributed y v arg ((ov_covers_iff.mp cover).1.symm.trans root)
+    exact ⟨w, written, ov_covers_trans over cover⟩
+  · have hg : g ∈ d.st.frames := by rw [stack]; exact List.mem_cons_of_mem _ List.mem_cons_self
+    exact (StackOrder.callerAct_apart d.reached mem hg
+      ⟨(Root.binding.inj (localRoot.symm.trans root)).1, fun empty => by rw [empty] at arg; cases arg⟩).elim
+  · rw [root] at sharedRoot
+    cases sharedRoot
+
+/-- Replay the same external route through the returning row, removal of
+the activation, and the concrete result writes in their execution order. -/
+theorem inherited_return (stack : d.st.frames = d.f :: g :: fs)
+    {b : Body Ty} {name : String} {ty : Ty} {z : Sel}
+    (entry : d.R.prog[0]? = some b) (read : b.inRow name = true)
+    (old : EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name d.m.store
+      (d.R.rootTy d.st.frames d.m.store) ty z)
+    {out : Store} (writes : HostPlaces.Written d.f.dests (dropped d).store out) :
+    EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name out
+      (d.R.rootTy (g :: fs) out) ty z := by
+  have mem := List.mem_of_find?_eq_some d.running.2.2.1
+  have row := EntryKeys.inherited_at_boundary d.toRowContext entry read old d.toRowContext.finalBoundary
+  have caller {y : String} {v : Owned} (arg : (y, v) ∈ (Code.entryStart d.R.code).caller) :
+      CallerAct d.R ([], 0) := ⟨rfl, fun empty => by rw [empty] at arg; cases arg⟩
+  have sub : ∀ k ∈ g :: fs, k ∈ d.st.frames :=
+    fun _ hk => by rw [stack]; exact List.mem_cons_of_mem _ hk
+  have popped : EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name (dropped d).store
+      (d.R.rootTy (g :: fs) (dropped d).store) ty z := by
+    refine row.moved (.of_roots (RowEdit.frozen_drop d.f.act)) ?_
+    intro q k a src _ head
+    obtain ⟨y, v, arg, root, _⟩ := src.caller
+    have top : d.f ∈ d.st.frames := by rw [stack]; exact List.mem_cons_self
+    have same : (dropped d).store.root? q.root = d.store.root? q.root := by
+      refine RootKept.dropActivation_same d.store d.f.act (r := q.root) ?_
+      intro x eq
+      have act := (Root.binding.inj (eq.symm.trans root)).1
+      exact StackOrder.callerAct_apart d.reached mem top (by rw [act]; exact caller arg)
+    have decl : d.R.rootTy (g :: fs) (dropped d).store q.root = d.R.rootTy d.st.frames d.store q.root := by
+      rw [root]
+      exact (ReturnPlaces.caller_type d.reached mem sub (caller arg) _ y).trans
+        (EntryKeys.caller_type d.reached mem arg d.store).symm
+    exact ⟨RowOperands.get_congr same, (RowEdit.handleHead_root same decl).trans head⟩
+  exact EntryKeys.written_selection_at popped read writes
+    (FrozenSteps.dests_unfrozen d.history d.running stack)
+    (fun _ hp => destination_write stack entry hp) (fun _ _ _ => rfl)
+
 /-- A place with a source in the caller is no constant. -/
 theorem source_fixed (stack : d.st.frames = d.f :: g :: fs)
     (before : d.R.SuspendedAgree d.m d.st.frames [] d.f (g :: fs)) {fi next : Nat} {b : Body Ty} {a : AState Ty}
@@ -293,7 +355,7 @@ include stack before point body state in
 /-- What a frame of the callers is and rests on where the row starts. -/
 theorem caller_at {k : Frame P} {b : Body Ty} {a : AState Ty} (here : (callerFrames d g fs bg ag).At d.R k b a) :
     ∃ above rest fn r, (above :: k :: rest) <:+ (d.f :: g :: fs) ∧ Here d (g :: fs) above k rest fn r b a ∧
-      (∃ G, targetsShared d.R.tc (d.R.val d.m k) d.m.store (startTy d.toRowContext.toInput) b k.act G a = true) ∧
+      (∃ G, frameShared d.R.tc (d.R.val d.m k) d.m.store (startTy d.toRowContext.toInput) b k.act G a) ∧
       ∃ L, frameAgrees d.R.tc (d.R.val d.m k) d.m.store d.m.trace (startTy d.toRowContext.toInput) b k.act L [] a = true := by
   obtain ⟨mem, fn, r, point', body', state'⟩ : k ∈ g :: fs ∧ ∃ fn r, d.R.nodeOf k.point = some (fn, r) ∧
       d.R.prog[fn]? = some b ∧ d.R.stateAt fn r = some a := by
@@ -310,12 +372,13 @@ include stack ctl before nd in
 has ended. -/
 theorem saved_typed {above k : Frame P} {rest : List (Frame P)} (suf : (above :: k :: rest) <:+ (g :: fs))
     {p : Place} (hp : p ∈ above.dests) :
-    ∃ t, typedAt d.R.tc (dropped d).store (d.R.rootTy (k :: rest) (dropped d).store) t p = true := by
+    p.root.isFrozen = false ∧
+      ∃ t, typedAt d.R.tc (dropped d).store (d.R.rootTy (k :: rest) (dropped d).store) t p = true := by
   obtain ⟨_, _, older⟩ := popped stack ctl before nd
   obtain ⟨younger, eq⟩ := suf
   obtain ⟨_, _, _, t, _, _, _, position⟩ := OpenStates.pending_of_suspended (R := d.R.valuedAt d.m) fs d.f.dests g
     older younger above k rest eq.symm p hp
-  exact ⟨t, (Bool.and_eq_true_iff.mp position).1⟩
+  exact ⟨pending_unfrozen position, t, (Bool.and_eq_true_iff.mp position).1⟩
 
 include stack ctl before nd dropNd point body state in
 /-- Every caller agrees and rests on what it needs once the activation has
@@ -355,9 +418,9 @@ theorem ended_level
     rw [state] at state₂
     obtain rfl := Option.some.inj state₂
     exact ⟨G, held⟩
-  · obtain ⟨t, typed⟩ := saved_typed stack ctl before nd suf hp
+  · obtain ⟨nf, t, typed⟩ := saved_typed stack ctl before nd suf hp
     obtain ⟨_, _, _, _, h', _⟩ := callers_here stack before (by rw [stack]; exact suf.trans (List.suffix_cons _ _))
-    exact k.saved_root h' hp typed
+    exact k.saved_root h' hp nf typed
   · exact (ReturnPlaces.caller_type d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
       (fun z hz => by rw [stack]; exact List.mem_cons_of_mem _ hz)
       (StackOrder.callerAct_of_typed d.reached typed) _ x).trans typed
@@ -409,7 +472,7 @@ theorem ended_lands {q : Place} (hq : q ∈ d.f.dests) {t : Ty}
       obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node here point₁ body₁ state₁
       obtain ⟨apart, wf⟩ := parts agree
       exact k.site here (fun _ out => source_live here src typed wf out)
-        (fun _ row _ root _ hz => source_entries here src apart wf row root hz)
+        (fun _ row _ root _ hz => source_entries here src apart wf row root hz (pending_unfrozen position))
         (fun z mem valid w root => by
           have all := List.all_eq_true.mp (clear z mem valid w root) q hq
           simpa using all)
@@ -423,12 +486,12 @@ theorem ended_lands {q : Place} (hq : q ∈ d.f.dests) {t : Ty}
         pending_clear (d := q) fs d.f.dests g (List.mem_append_left _ hq) older _ mem
       obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node h' point₁ body₁ state₁
       exact k.site h' (fun _ out => dead_apart h'.waits (place suf) out)
-        (fun _ row _ root _ hz => entry_protects d.reached d.running h'.suf h'.order h'.waits (place suf) apart wf row
-          root hz)
+        (fun _ row _ root _ hz => entry_protects d.reached d.running h'.suf h'.order h'.waits (place suf)
+          (pending_unfrozen position) apart wf row root hz)
         clear (keys _ (List.mem_cons_of_mem _ mem) point' body' state')
-  · obtain ⟨u, typedP⟩ := saved_typed stack ctl before nd suf hp
+  · obtain ⟨nf, u, typedP⟩ := saved_typed stack ctl before nd suf hp
     obtain ⟨_, _, _, _, h', _⟩ := callers_here stack before (by rw [stack]; exact suf.trans (List.suffix_cons _ _))
-    exact k.saved h' (place suf) hp typedP fixed typed
+    exact k.saved h' (place suf) hp nf typedP fixed typed
 
 end Level
 
@@ -515,6 +578,28 @@ private theorem resumed (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: f
     have mem : x ∈ g :: fs := List.mem_cons_of_mem _ hx
     exact (capturesKept_step m m' s h.carries s s st X x x h.1.2.2.1 h.goes h.2.2.1
       (by rw [hs]; exact List.mem_cons_of_mem _ mem) found rfl).2.2 f (g :: fs) g fs hs mem frames hx
+
+/-- A return to a waiting caller preserves the typed selection in the
+successor's actual store and the stack found there. -/
+theorem inherited_after_return {d : RowDone C P Ty} {out : Machine P} {results : List Owned}
+    (step : d.R.StepFrom d.m d.strand d.st out) (ctl : d.ctl = .ret results)
+    (stack : d.st.frames = d.f :: g :: fs) {b : Body Ty} {name : String} {ty : Ty} {z : Sel}
+    (entry : d.R.prog[0]? = some b) (read : b.inRow name = true)
+    (old : EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name d.m.store
+      (d.R.rootTy d.st.frames d.m.store) ty z) :
+    ∃ next, out.strand? d.strand = some next ∧ next.frames = g :: fs ∧
+      EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name out.store
+        (d.R.rootTy next.frames out.store) ty z := by
+  have ran := d.ran
+  rw [ctl] at ran
+  obtain ⟨⟨found, _⟩, y, held, wrote, stored, _⟩ :=
+    returned step d.running.2.2.2.1 d.running.2.2.2.2.1 stack ran
+  refine ⟨_, found, rfl, inherited_return stack entry read old ?_⟩
+  have writes := HostPlaces.pairs_written (ps := d.f.dests) _ wrote
+    (fun _ hp => (List.of_mem_zip hp).1)
+  rw [Machine.dropActivation_store, Machine.emit_store, Machine.afterRow_store] at writes
+  rw [stored]
+  exact writes
 
 /-- The last return of a strand leaves it no frame. -/
 private theorem last_agrees {results : List Owned} (h : R.StepFrom m s st m') (hp : st.pending = [])

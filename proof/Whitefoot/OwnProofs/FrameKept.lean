@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.OwnProofs.ConsumeKeeps
+public import Whitefoot.OwnProofs.FrozenBindings
+public import Whitefoot.OwnProofs.KeySetEdits
 public import Whitefoot.OwnProofs.ReferenceNames
 public import Whitefoot.OwnProofs.RowEditClass
 public import Whitefoot.OwnProofs.RowOwners
@@ -13,8 +15,8 @@ A frame that waits agrees with its state in one store, and a chain of edits
 (`StoreEdits.Chain`) leads to another. `Carries` states what the edits must
 respect for the frame to agree in the second store as well: they keep the live
 bindings, the entry targets its row reaches, what its valid references
-select and the key sets those depend on, and they are in no binding that is
-not live. `Carries.agrees` is the
+select and the key sets and handles those depend on, they leave a location of
+each such reference selecting it, and they are in no binding that is not live. `Carries.agrees` is the
 agreement in the second store. The row of an ordinary node and the write a
 return makes to an update's target both go through it.
 -/
@@ -73,18 +75,21 @@ theorem state_held {tc : TypeCells Ty} {val : Valuation} {l : Loc Ty} {ts : List
     {x : String} {r : Root} (resolved : Joins.Resolved l) (holds : locHolds tc val s act l ts base = true)
     (root : l.root = .state x) (sel : ExitHistory.Selects ts base r) :
     ∃ q ks, s.root? (.binding act x) = some (.ref q ks) := by
-  have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
+  have encl := Joins.enclosed_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encl
-  have atRoot := Joins.enclose_prefix _ _ resolved encl
+  have atRoot := Joins.enclosed_prefix _ _ resolved encl
   rw [Joins.known_root, root] at atRoot
   have found : rootSel s act (.state x) ≠ none := by
     intro empty
     rw [empty] at atRoot
-    rcases sel with ⟨q, hq, _⟩ | ⟨q, hq, _⟩
-    · obtain ⟨p, hp, _⟩ := atRoot.1 q hq
-      exact ov_cell_none hp
-    · rcases atRoot.2 q hq with ⟨p, hp, _⟩ | ⟨es, eq⟩
+    have covers {q : Place} (h : Joins.Covered s none q) : False := by
+      rcases h with ⟨p, hp, _⟩ | ⟨p, hp, _⟩
       · exact ov_cell_none hp
+      · exact ov_reach_none hp
+    rcases sel with ⟨q, hq, _⟩ | ⟨q, hq, _⟩
+    · exact covers (atRoot.1 q hq)
+    · rcases atRoot.2 q hq with under | ⟨es, eq⟩
+      · exact covers under
       · cases eq
   simp only [rootSel] at found
   split at found
@@ -102,8 +107,8 @@ variable {Ty : Type} [DecidableEq Ty] {k : Limits} {tc : TypeCells Ty} {val : Va
 
 /-- Edits in no binding that may hold a reference are in none a reference is
 read through: its own, an entry copy or an open statement's. -/
-theorem still_read (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
-    (named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.MayHoldRef b x)
+theorem still_read (still : ∀ x, ReferenceNames.ReadUnder b x → k.still (.binding act x))
+    (named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.ReadUnder b x)
     {z : Holder Ty} {w : RowSelection Ty} (resolved : Joins.Resolved w.loc)
     (known : w.Known tc val act s rt b z) : ∀ n ∈ readThrough z.name w.loc.root, k.still (.binding act n) := by
   obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
@@ -134,13 +139,90 @@ theorem still_read (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.b
 /-- What a valid reference selected in the first store it selects in the
 second, where the edits are in no binding that may hold a reference. -/
 theorem known_after (law : LawfulCells tc) (chain : Chain k tc rt s t)
-    (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
-    (named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.MayHoldRef b x)
+    (still : ∀ x, ReferenceNames.ReadUnder b x → k.still (.binding act x))
+    (named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.ReadUnder b x)
     {z : Holder Ty} (resolved : ∀ l ∈ z.targets, Joins.Resolved l) {w : RowSelection Ty}
     (known : w.Known tc val act s rt b z) (targets : ∀ q ∈ w.targets, k.kept q)
     (base : ∀ q ∈ w.held.base, k.kept (q.below [Layout.slots])) : w.Known tc val act t rt b z := by
   have resolved := resolved w.loc known.2.2.1
   exact chain.known law (fun bad => resolved _ bad rfl) (still_read still named resolved known) targets base known
+
+/-- Where the reference of a valid holder stands in the store `s`: at a
+selection outside every frozen value, or in a frozen value that a handle it
+records leads to [SHARE-1]. -/
+def Stands (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
+    (z : Holder Ty) : Prop :=
+  (∃ w : RowSelection Ty, w.Known tc val act s rt b z) ∨
+    ∃ G v, s.root? (.binding act z.name) = some v ∧ v.intoFrozen = true ∧ b.isRef z.name = true ∧
+      FrozenAt tc val s rt b act G z v
+
+/-- A location of such a holder selects what its binding holds. -/
+theorem Stands.holds {z : Holder Ty} (h : Stands tc val s rt b act z) : ∃ v ts u,
+    s.root? (.binding act z.name) = some v ∧ v.targets = some ts ∧ b.decl? z.name = some (u, .ref) ∧
+      ∃ l ∈ z.targets, locHolds tc val s act l ts v.base = true := by
+  rcases h with ⟨w, known⟩ | ⟨G, v, root, inside, ref, l, hl, holds, _⟩
+  · obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
+    exact ⟨_, _, u, known.1, known.2.1, decl, w.loc, known.2.2.1, known.2.2.2.1⟩
+  · obtain ⟨u, decl⟩ := RowOperands.isRef_decl ref
+    cases v with
+    | owned => cases inside
+    | ref p ks => exact ⟨_, _, u, root, rfl, decl, l, hl, holds⟩
+    | range c es ks => exact ⟨_, _, u, root, rfl, decl, l, hl, holds⟩
+
+omit [DecidableEq Ty] in
+/-- A reference into a frozen value selects places. -/
+theorem targets_of_frozen {v : Held} (inside : v.intoFrozen = true) : ∃ ts, v.targets = some ts := by
+  cases v with
+  | owned => cases inside
+  | ref | range => exact ⟨_, rfl⟩
+
+omit [DecidableEq Ty] in
+/-- A reference into a frozen value selects only places of frozen values. -/
+theorem frozen_places {r : Root} {v : Held} (wf : rangesWellFormed s = true) (root : s.root? r = some v)
+    (inside : v.intoFrozen = true) :
+    (∀ q ∈ v.targets.getD [], q.root.isFrozen = true) ∧ ∀ q ∈ v.base, q.root.isFrozen = true := by
+  cases v with
+  | owned => cases inside
+  | ref p ks =>
+    refine ⟨fun q hq => ?_, fun q hq => by cases hq⟩
+    rw [List.mem_singleton.mp hq]
+    exact inside
+  | range c es ks =>
+    refine ⟨fun q hq => ?_, fun q hq => ?_⟩
+    · obtain ⟨n, at_⟩ := (Kernel.ov_root_range wf root).1 q hq
+      rw [at_]
+      exact inside
+    · obtain rfl := Option.some.inj hq
+      exact inside
+
+omit [DecidableEq Ty] in
+/-- A reference into a frozen object cannot select inside the destination
+of a write, even when that destination is its handle. -/
+theorem frozen_clear {held : Held} {q : Place} (inside : held.intoFrozen = true) (nf : q.root.isFrozen = false) :
+    held.selectsInside q = false := by
+  have miss {p : Place} (h : p.root.isFrozen = true) : q.covers p = false := by
+    refine Bool.eq_false_iff.mpr fun hit => ?_
+    rw [ov_frozen_covers hit, nf] at h
+    cases h
+  cases held with
+  | owned => rfl
+  | ref p ks => exact Bool.and_eq_false_iff.mpr (.inl (miss (p := p) inside))
+  | range base es ks => exact miss (p := base.toPlace) inside
+
+/-- A chain of edits that keeps each key set and handle a reference into a
+frozen value depends on leaves it standing in that value: no edit writes a
+frozen value [SHARE-1]. -/
+theorem frozen_after (law : LawfulCells tc) (chain : Chain k tc rt s t) (wf : rangesWellFormed s = true)
+    (still : ∀ x, ReferenceNames.ReadUnder b x → k.still (.binding act x))
+    (binders : ∀ n ∈ b.atomicBinders, ReferenceNames.ReadUnder b n) {G : TargetMap} {z : Holder Ty} {v : Held}
+    (resolved : ∀ l ∈ z.targets, Joins.Resolved l) (keys : ∀ y ∈ v.selectors, k.kept (y.below [Layout.slots]))
+    (old : FrozenAt tc val s rt b act G z v) : FrozenAt tc val t rt b act G z v := by
+  refine FrozenBindings.frozenAt_kept wf (.of_all (RowEdit.frozen_root (KeySets.chain_frozen chain)))
+    (fun name => by simp only [rootSel, chain.root (still _ (.inr ⟨name, rfl⟩))])
+    (fun l hl m => resolved l hl _ m rfl) (fun k' _ state q hq reads handle => ?_) old
+  have now := KeySets.chain_handle chain (keys q hq) handle
+  exact ⟨KeySets.chain_reads law chain (keys q hq)
+    (fun n => ⟨fun _ => still _ (.inr ⟨n, rfl⟩), fun eq => still _ (binders n (state n eq))⟩) reads, now.1, now.2⟩
 
 /-- What a chain of edits from the store `s` to `t` must respect for the
 activation `act` of body `b`, which agrees with its state `a` in `s` but at the
@@ -162,9 +244,10 @@ structure Carries (k : Limits) (tc : TypeCells Ty) (val : Valuation) (rt rt' : R
   entryTypes : ∀ (i : Nat) (x : String) (u : Ty), b.params[i]? = some (x, u, .ref) →
     ∀ v, s.root? (.binding act (entryName x)) = some v → ∀ z ∈ v.targets.getD [], rt' z.root = rt z.root
   resolved : ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l
-  named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.MayHoldRef b x
-  known : ∀ z ∈ a.holders, z.invalid = none → ∃ w : RowSelection Ty, w.Known tc val act s rt b z ∧
-    (∀ q ∈ w.targets, k.kept q ∧ rt' q.root = rt q.root) ∧ ∀ q ∈ w.held.base, k.kept (q.below [Layout.slots])
+  named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.ReadUnder b x
+  holders : ∀ z ∈ a.holders, z.invalid = none → ∃ v ts u, s.root? (.binding act z.name) = some v ∧
+    v.targets = some ts ∧ b.decl? z.name = some (u, .ref) ∧ (∀ q ∈ ts, k.kept q ∧ rt' q.root = rt q.root) ∧
+    ∃ l ∈ z.targets, locHolds tc val t act l ts v.base = true
   keys : ∀ z ∈ a.holders, z.invalid = none → ∀ v, s.root? (.binding act z.name) = some v →
     ∀ y ∈ v.selectors, k.kept (y.below [Layout.slots])
   valid : ∀ z ∈ a.holders, z.invalid = none → refValid tr (.binding act z.name) = true →
@@ -180,7 +263,7 @@ namespace Carries
 variable (h : Carries k tc val rt rt' s t tr tr' b act a L L')
 include h
 
-theorem ref_dead {x : String} (ref : ReferenceNames.MayHoldRef b x) : x ∉ a.live := by
+theorem ref_dead {x : String} (ref : ReferenceNames.ReadUnder b x) : x ∉ a.live := by
   rcases ref with ⟨u, decl⟩ | ⟨y, rfl⟩
   · intro live
     obtain ⟨v, own⟩ := h.own _ live
@@ -327,16 +410,15 @@ private theorem references (old : refsTyped tc s rt b act a = true) : refsTyped 
     | some i => rfl
     | none =>
       simp only [valid, Option.isSome_none, Bool.false_or] at was ⊢
-      obtain ⟨w, known, kept, _⟩ := h.known z mem valid
-      obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
+      obtain ⟨v0, ts, u, held, targets, decl, kept, _⟩ := h.holders z mem valid
       unfold holderTyped at was ⊢
       simp only [decl] at was ⊢
       have dead := h.ref_dead (.inl ⟨u, decl⟩)
       have each : ∀ v, s.root? (.binding act z.name) = some v → ∀ q ∈ v.targets.getD [],
           k.kept q ∧ rt' q.root = rt q.root := by
         intro v root q hq
-        obtain rfl := Option.some.inj (known.1.symm.trans root)
-        exact kept q (by simpa [known.2.1] using hq)
+        obtain rfl := Option.some.inj (held.symm.trans root)
+        exact kept q (by simpa [targets] using hq)
       refine Bool.or_eq_true_iff.mpr ((Bool.or_eq_true_iff.mp was).imp (h.binding_typed dead each) fun word => ?_)
       obtain ⟨mark, word⟩ := Bool.and_eq_true_iff.mp word
       exact Bool.and_eq_true_iff.mpr ⟨mark, h.binding_word dead each word⟩
@@ -360,27 +442,27 @@ theorem agrees (old : frameAgrees tc val s tr rt b act L [] a = true) :
   | some i => rfl
   | none =>
     obtain ⟨v, ts, root, targets, _, exist, ref, fits⟩ := holder z mem valid
-    obtain ⟨w, known, keptTargets, keptBase⟩ := h.known z mem valid
-    obtain rfl := Option.some.inj (known.1.symm.trans root)
-    obtain rfl := Option.some.inj (known.2.1.symm.trans targets)
-    obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
-    have known' := known_after h.law h.chain (fun x ref => h.still x (h.ref_dead ref)) h.named
-      (h.resolved z mem) known (fun q hq => (keptTargets q hq).1) keptBase
+    obtain ⟨v', ts', u, root', targets', decl, keptTargets, l, hl, holds⟩ := h.holders z mem valid
+    obtain rfl := Option.some.inj (root'.symm.trans root)
+    obtain rfl := Option.some.inj (targets'.symm.trans targets)
+    have now := (h.same (h.ref_dead (.inl ⟨u, decl⟩))).trans root
     have typedZ : bindingTyped tc s rt act u z.name = true ∨ bindingWord tc s rt act u z.name = true := by
       have was := List.all_eq_true.mp typedParts.2 z mem
       simp only [valid, Option.isSome_none, Bool.false_or, holderTyped, decl] at was
       exact (Bool.or_eq_true_iff.mp was).imp id fun word => (Bool.and_eq_true_iff.mp word).2
-    have both : selFitsExcept tc s L u w.held.sel? = true ∧ selectorRootsLive s w.held = true := by
+    have both : selFitsExcept tc s L u v'.sel? = true ∧ selectorRootsLive s v' = true := by
       simpa [heldFits, decl] using fits
-    have fits' : selFitsExcept tc t L' u w.held.sel? = true :=
+    have fits' : selFitsExcept tc t L' u v'.sel? = true :=
       h.sel_fits root typedZ (fun q hq => (keptTargets q (by simpa [targets] using hq)).1)
         both.1
-    have live : selectorRootsLive t w.held = true := List.all_eq_true.mpr fun y hy =>
-      h.chain.sameHead (h.keys z mem valid _ known.1 y hy) (ov_covers_below y _) below_lt
-        (Q := fun x => selectorBacked x = true) (fun same old => same.backed_eq.trans old)
-        (List.all_eq_true.mp both.2 y hy)
-    simp only [Option.isSome_none, Bool.false_or, known'.1, targets, Bool.and_eq_true]
-    refine ⟨⟨⟨List.any_eq_true.mpr ⟨w.loc, known.2.2.1, known'.2.2.2.1⟩, ?_⟩, h.valid z mem valid ref⟩, ?_⟩
+    have live : selectorRootsLive t v' = true := Anchors.live_moved
+      (fun y hy => h.chain.sameHead (h.keys z mem valid _ root y hy) (ov_covers_below y _) below_lt
+        (Q := fun x => selectorBacked x = true) fun same old => same.backed_eq.trans old)
+      (fun y hy _ o => h.chain.sameHead (h.keys z mem valid _ root y hy) (ov_covers_below y _) below_lt
+        (Q := fun x => x = some (.owned (.handle o))) fun same old => same.handle old)
+      (.of_roots (KeySets.chain_frozen h.chain)) both.2
+    simp only [Option.isSome_none, Bool.false_or, now, targets, Bool.and_eq_true]
+    refine ⟨⟨⟨List.any_eq_true.mpr ⟨l, hl, holds⟩, ?_⟩, h.valid z mem valid ref⟩, ?_⟩
     · exact List.all_eq_true.mpr fun q hq =>
         h.chain.existsAt (keptTargets q hq).1 (List.all_eq_true.mp exist q hq)
     · simp only [heldFits, decl, referentHoles]

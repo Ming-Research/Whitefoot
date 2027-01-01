@@ -174,8 +174,8 @@ selection within what its known prefix selects, the meaning of `R.**`
 def Loc.targetHeld {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
     (targets : Nat × String → Option Sel) : Loc T → Bool
   | .path _ => true
-  | .cover a t _ measured =>
-    (targets t).any fun sel => sel.wellFormed && locSelects tc val st act (.cover a t [] measured) sel.places sel.base?
+  | .cover a t _ crossed =>
+    (targets t).any fun sel => sel.wellFormed && locSelects tc val st act (.cover a t [] crossed) sel.places sel.base?
 
 /-- Whether one location is where the path of another ends sooner: its path cut
 short, or, of a loop-header summary, the known prefix cut short or the

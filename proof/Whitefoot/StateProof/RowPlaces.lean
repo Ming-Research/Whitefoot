@@ -214,11 +214,11 @@ theorem selects_step {x z : Sel} {r : StepR T} {ts : List (StepR T)} (h : Select
       obtain ⟨y, hy, tail⟩ := stands_step pre
       exact ⟨stands_first pre, y, hy, .inr ⟨rest, t, l, u, w, rfl, tail, cut⟩⟩
 
-theorem selects_under {c : Place} {ts : List (StepR T)} {y : Sel} (nd : .deref ∉ ts)
+theorem selects_under {c : Place} {ts : List (StepR T)} {y : Sel} (plain : ∀ r ∈ ts, plainStep r = true)
     (h : SelectsNow tc val st (.one c) ts y) : ∀ e ∈ y.places, c.covers e = true := by
   rcases h with full | ⟨front, _, _, _, _, rfl, pre, cut⟩
-  · exact stands_under nd full
-  · exact below_under cut (stands_under (fun hm => nd (List.mem_append_left _ hm)) pre)
+  · exact stands_under plain full
+  · exact below_under cut (stands_under (fun r hm => plain r (List.mem_append_left _ hm)) pre)
 
 /-- For a range wholly in bounds, cutting it at the length gives the same places. -/
 theorem selects_range {x y : Sel} {b : T} {l h : Sym} (sel : SelectsNow tc val st x [.range b l h] y) :
@@ -290,7 +290,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     obtain ⟨_, y, hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     have hy' : some (Sel.one (p.below [i])) = some y := hy
     cases hy'
-    have under := selects_under (seen_direct rest) next e he
+    have under := selects_under (seen_plain rest) next e he
     have there : (ownedAt st p).isSome = true :=
       above p [i] (List.cons_ne_nil _ _) (ov_covers_trans under hc)
     rw [observe_field idx f o base t u i _ hf, ite_eq_left there, ← part p i] at typed ⊢
@@ -338,7 +338,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     have hy' := hy
     rw [sel] at hy'
     cases hy'
-    have under := selects_under (seen_direct rest) next e hm
+    have under := selects_under (seen_plain rest) next e hm
     obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1
       (above p (Layout.slotPath ((tc.subscript b).slot d c (val s))) (List.cons_ne_nil _ _) (ov_covers_trans under hc))
     obtain ⟨wn, wh, wc⟩ := words_of ha hd

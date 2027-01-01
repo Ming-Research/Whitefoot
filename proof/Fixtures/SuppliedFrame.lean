@@ -24,7 +24,7 @@ def limits (act : ActId) (w : String) : Limits where
   apart q := q.root ≠ .binding act w
   under := [Place.binding act w]
 
-private def refs (tc : TypeCells Ty) (s : Store) (tr : History) (b : Body Ty)
+private def refs (tc : TypeCells Ty) (s after : Store) (tr : History) (b : Body Ty)
     (act : ActId) (dest : Place) (h : Holder Ty) : Bool :=
   h.invalid.isSome || ((s.root? (.binding act h.name)).any fun v =>
     v.base.isNone && v.selectors.isEmpty && !v.selectsInside dest &&
@@ -34,7 +34,8 @@ private def refs (tc : TypeCells Ty) (s : Store) (tr : History) (b : Body Ty)
         | .binding a _ => a == act && q.path.isEmpty
         | _ => false) &&
       h.targets.any fun l => locHolds tc (fun _ => 0) s act l ts v.base &&
-        l.knownTyped tc (fun _ => 0) s (types b act) act)
+        l.knownTyped tc (fun _ => 0) s (types b act) act &&
+        locHolds tc (fun _ => 0) after act l ts v.base)
 
 private def named (s : Store) (b : Body Ty) (act : ActId) :=
   s.roots.all fun (r, v) => match r, v with
@@ -52,7 +53,7 @@ def check (tc : TypeCells Ty) (s t : Store) (tr : History) (b : Body Ty)
     (a.live.all fun x => !machineName x && (b.decl? x).any (fun p => p.2 == .own)) &&
     typedAt tc s (types b act) u q && holdsFitExcept tc t u q [d] &&
     (a.holders.all fun h => h.targets.all fun l => l.known.steps.isEmpty) &&
-    named s b act && a.holders.all (refs tc s tr b act d) &&
+    named s b act && a.holders.all (refs tc s t tr b act d) &&
     (t.get? d).all (fun v => !v.releaseWork)
 
 private theorem sameStore {s t : Store} (roots : s.roots = t.roots) (acts : s.acts = t.acts) :
@@ -80,7 +81,7 @@ theorem carries {tc : TypeCells Ty} {s t : Store} {tr tr' : History} {b : Body T
     fit⟩, resolved⟩, names⟩, held⟩, quiet⟩ := ok
   have changed : s.setRoot (.binding act w) (t.root? (.binding act w)) = t := sameStore roots acts
   have chain : Chain (limits act w) tc (types b act) s t := by
-    refine .step .refl (p := Place.binding act w) ⟨.inr ⟨t.root? (.binding act w), ?_⟩, wf, ?_, ?_, ?_, ?_, .inl rfl⟩
+    refine .step .refl (p := Place.binding act w) ⟨.inr ⟨t.root? (.binding act w), ?_⟩, wf, ?_, ?_, ?_, ?_, .inl rfl, fun _ => rfl, rfl⟩
     · exact congrArg some changed
     · intro c; simp [Place.binding]
     · rintro _ ⟨x, rfl⟩ r _ lt
@@ -95,6 +96,7 @@ theorem carries {tc : TypeCells Ty} {s t : Store} {tr tr' : History} {b : Body T
       v.base = none ∧ v.selectors = [] ∧ v.selectsInside (Place.binding act dest) = false ∧
       refValid tr' (.binding act z.name) = true ∧
       RowSelection.Known tc (fun _ => 0) act s (types b act) b z ⟨v, ts, l⟩ ∧
+      locHolds tc (fun _ => 0) t act l ts v.base = true ∧
       ∀ q ∈ ts, (limits act w).kept q := by
     intro z mem valid
     have h := List.all_eq_true.mp held z mem
@@ -107,8 +109,8 @@ theorem carries {tc : TypeCells Ty} {s t : Store} {tr tr' : History} {b : Body T
       | some ts =>
         simp only [hv, ht, Option.any, Bool.and_eq_true, Option.isNone_iff_eq_none,
           List.isEmpty_iff, Bool.not_eq_true', List.any_eq_true] at h
-        obtain ⟨⟨⟨⟨⟨base, keys⟩, away⟩, valid'⟩, qual⟩, all, l, member, loc, known⟩ := h
-        refine ⟨v, ts, l, rfl, ht, base, keys, away, valid', ⟨hv, ht, member, loc, qual, known⟩, ?_⟩
+        obtain ⟨⟨⟨⟨⟨base, keys⟩, away⟩, valid'⟩, qual⟩, all, l, member, ⟨loc, known⟩, after⟩ := h
+        refine ⟨v, ts, l, rfl, ht, base, keys, away, valid', ⟨hv, ht, member, loc, qual, known⟩, after, ?_⟩
         rintro ⟨r, path⟩ atQ
         have hq := List.all_eq_true.mp all _ atQ
         cases r <;> simp at hq
@@ -135,8 +137,15 @@ theorem carries {tc : TypeCells Ty} {s t : Store} {tr tr' : History} {b : Body T
     have h := List.all_eq_true.mp names _ (StrandLocal.mem_of_root? got)
     exact .inl (decl (by simpa using h))
   · intro z mem valid
-    obtain ⟨v, ts, l, _, _, base, _, _, _, known, kept⟩ := validRefs z mem valid
-    exact ⟨⟨v, ts, l⟩, known, fun q h => ⟨kept q h, rfl⟩, by simp [base]⟩
+    obtain ⟨v, ts, l, root, targets, _, _, _, _, known, after, kept⟩ := validRefs z mem valid
+    obtain ⟨_, _, member, _, qual, _⟩ := known
+    obtain ⟨u, decl⟩ : ∃ u, b.decl? z.name = some (u, .ref) := by
+      have qual : v.qualified tc s (types b act) b z = true := qual
+      unfold Held.qualified at qual
+      split at qual
+      · exact ⟨_, by assumption⟩
+      · cases qual
+    exact ⟨v, ts, u, root, targets, decl, fun q h => ⟨kept q h, rfl⟩, l, member, after⟩
   · intro z mem valid v got
     obtain ⟨_, _, _, hv, _, _, keys, _⟩ := validRefs z mem valid
     cases Option.some.inj (hv.symm.trans got)

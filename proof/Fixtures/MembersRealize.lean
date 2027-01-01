@@ -386,6 +386,7 @@ theorem noAnswers {G : Grouped} (env : Env) (silent : ∀ fn j q, G.low.pr fn j 
   cases yes
 
 theorem movesOwner_tests : Tests (movesOwner.run) Sym.own movesOwner.low.insOf placeable 60 where
+  frozen := FrozenEvidence.of_walk (steps := 60) (by decide +kernel)
   valuation := rfl
   static := by decide +kernel
   entry := rfl
@@ -407,6 +408,7 @@ theorem movesOwner_tests : Tests (movesOwner.run) Sym.own movesOwner.low.insOf p
   literals := by decide +kernel
 
 theorem insideCall_tests : Tests (insideCall.run) Sym.own insideCall.low.insOf placeable 60 where
+  frozen := FrozenEvidence.of_walk (steps := 60) (by decide +kernel)
   valuation := rfl
   static := by decide +kernel
   entry := rfl
@@ -457,6 +459,7 @@ theorem keepsReference_answers : ProvesHolds keepsReference {} cells keepsRefere
   exact here
 
 theorem keepsReference_tests : Tests (keepsReference.run) Sym.own keepsReference.low.insOf placeable 60 where
+  frozen := FrozenEvidence.of_walk (steps := 60) (by decide +kernel)
   valuation := rfl
   static := by decide +kernel
   entry := rfl

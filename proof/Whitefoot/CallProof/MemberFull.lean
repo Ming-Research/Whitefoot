@@ -48,7 +48,7 @@ theorem MemberInputs.listed_full (I : MemberInputs c env r J view ms p)
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k d := by
   have entry := R.current_entry qu run at_ (full.anchor.less (w := false) (fun h => nomatch h) (ov_covers_refl _))
   rw [first] at entry
-  have refers := R.current_refers L (Nat.le_trans ut (Nat.le_of_lt lt)) entry
+  have refers := R.current_refers L (Nat.le_trans ut (Nat.le_of_lt lt)) passed.unfrozen entry
   obtain ⟨X, mem, ⟨arg, root⟩, mode, whole, l, res, route, hit⟩ := full.route
   obtain ⟨C, start⟩ := readings X mem arg root mode whole l res route hit
   exact I.listed_contribution R cut lt made named history L ys fresh outer from_ passed refers free

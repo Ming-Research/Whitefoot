@@ -120,6 +120,7 @@ theorem Usable.captured_holds (R : ReadsBinding d acc x h) (cap : Captured d.con
 that the analysis holds valid before the event and that the place goes through
 or a subscript of it is read from. -/
 theorem Usable.reads_named (R : ReadsBinding d acc x h) (T : Tries d acc value sa)
+    (inside : sa ∈ accs d pre e) (beside : ∀ g ∈ K, g.covers acc.place = false)
     (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p) :
     h.targets = none ∨ FirstEvent.Valid (d.after pre).holders x ∧
       (Through d.context p x ∨ SubscriptOf d.context p x) := by
@@ -131,6 +132,9 @@ theorem Usable.reads_named (R : ReadsBinding d acc x h) (T : Tries d acc value s
       rw [R.holds] at get
       obtain rfl := Option.some.inj get
       simp [Held.targets] at targets) U.named.root U.named.keyed mem T.matched T.held
+        (law d) (roots_exist d) U.parts U.named.direct beside
+        (fun byte => ground_at I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured beside
+          (U.resolution_stands mem (I.under inside) T.matched T.held byte))
     refine ⟨?_, named⟩
     rcases named with through | sub
     · exact U.valid x through
@@ -142,9 +146,10 @@ theorem Usable.reads_named (R : ReadsBinding d acc x h) (T : Tries d acc value s
 /-- The same where no subscript of the place is read from a reference
 variable. -/
 theorem Usable.reads_through (R : ReadsBinding d acc x h) (T : Tries d acc value sa)
+    (inside : sa ∈ accs d pre e) (beside : ∀ g ∈ K, g.covers acc.place = false)
     (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p) (owned : SubscriptsOwned d.context p) :
     h.targets = none ∨ Through d.context p x := by
-  rcases U.reads_named R T mem with none_ | ⟨valid, through | sub⟩
+  rcases U.reads_named R T inside beside mem with none_ | ⟨valid, through | sub⟩
   · exact .inl none_
   · exact .inr through
   · obtain ⟨g, found, _⟩ := valid
@@ -171,11 +176,11 @@ theorem ReadsBinding.handles (R : ReadsBinding d acc x h) (I : Inside d pre post
     obtain ⟨l, y, r, left', p, hx, before, reads, hp, at_⟩ := attempted_operand inside
     obtain ⟨b, U⟩ := operand_usable I made clean places eq count hx before reads hp
     rcases at_ with res | ⟨kind, _, rfl⟩
-    · exact (U.reads_through R T res (owned p (places y (by rw [hx]; simp) p hp))).imp_right fun through =>
+    · exact (U.reads_through R T (by rw [eq]; simp) (by simp) res (owned p (places y (by rw [hx]; simp) p hp))).imp_right fun through =>
         operand_valid I clean places eq count hx before reads hp through
     · exact .inl (U.reads_owned R (by rw [eq]; simp) T (by simp))
   resolves := fun _ ready parts named reads mem =>
-    ((bare_usable I eq count reads ready parts named).reads_named R T mem).imp_right fun valid =>
+    ((bare_usable I eq count reads ready parts named).reads_named R T (by rw [eq]; simp) (by simp) mem).imp_right fun valid =>
       bare_valid I eq count reads valid.1
   takes := by
     rintro p kind mark _ ready parts named reads rfl
@@ -309,7 +314,7 @@ theorem assign_reads {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
       cases r <;> cases steps <;> simp [RPlace.wholeBinding] at whole
       simp [resolveAccesses, writtenSteps, holderOf] at res
     | displaces =>
-      exact ((usable judged reads).reads_through R T res (owned p List.mem_cons_self)).imp_right fun through =>
+      exact ((usable judged reads).reads_through R T (by rw [eq]; simp) (by simp) res (owned p List.mem_cons_self)).imp_right fun through =>
         assign_valid I eq count before reads through
   · obtain ⟨rfl, rfl, judged⟩ := first _ _ _ _ last kind
     refine .inl ((usable judged fun t ht => ?_).reads_owned R mem T (by simp))
@@ -343,7 +348,7 @@ theorem update_reads {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List
     · obtain ⟨b, U⟩ := read_left I take eq count hx before reads hq
       exact ⟨b, [], U, by simp⟩
   rcases at_ with res | ⟨kind, _, rfl⟩
-  · exact (U.reads_through R T res (owned q ((update_judged I.judged).1 y (by rw [hx]; simp) q hq))).imp_right fun through =>
+  · exact (U.reads_through R T mem beside res (owned q ((update_judged I.judged).1 y (by rw [hx]; simp) q hq))).imp_right fun through =>
       update_valid I eq count hx before reads hq through
   · exact .inl (U.reads_owned R mem T beside)
 

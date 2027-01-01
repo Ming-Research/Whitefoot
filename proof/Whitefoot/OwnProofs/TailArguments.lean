@@ -73,60 +73,88 @@ theorem RowDone.tailKeys (d : RowDone C P Ty) {entry : P} {bindings : List (Stri
     {rel : List (Place × (Owned → List ObjId))} (ctl : d.ctl = .tail entry bindings rel)
     (backed : ∀ pre before prior, pre <+: d.node.evs → d.boundary pre before prior →
       ∀ g ∈ (d.captures pre).input.holders, g.invalid = none →
-        ∃ w, RowSelected d.toRowRun g before prior w ∧ selectorRootsLive before w.held = true) :
+        ∃ w, RowHolds d.toRowRun g before prior w ∧ selectorRootsLive before w.held = true) :
     ∀ n v, (n, v) ∈ bindings → selectorRootsLive d.store v = true := by
   obtain ⟨pre, post, ws, dest, eargs, events, exits, ⟨fresh, bind⟩, call, _⟩ := d.checkedTail ctl
   have hp : pre <+: d.node.evs := ⟨_, events.symm⟩
   obtain ⟨before, prior, cut⟩ := d.toRowRun.boundary_exists pre hp
   have agree := d.tailAgree events exits cut
   refine call.passed bind (Q := fun v => selectorRootsLive d.store v = true) (fun _ => rfl) ?_
-  intro i x p v t mem actual typed arg
+  intro i x p v t mem actual _ typed arg
   have origin := call.origin actual typed arg
-  have keys := arg.keys
-  have quiet (empty : pathSelectors d.store d.f.act (fun _ => none) p = []) :
-      selectorRootsLive d.store v = true := by
-    unfold selectorRootsLive
-    rw [keys, empty]
-    rfl
-  cases origin with
-  | own x _ xs _ _ nd =>
-    apply quiet
-    cases xs with
-    | nil => rfl
-    | cons a _ =>
-      cases a with
-      | deref => exact absurd List.mem_cons_self nd
-      | _ => rfl
-  | constant _ _ xs => exact quiet (by cases xs <;> rfl)
-  | holder g _ xs hd hg hv _ _ =>
-    change v.selectors = ((d.store.root? (.binding d.f.act g.name)).map Held.selectors).getD [] at keys
-    cases stored : d.store.root? (.binding d.f.act g.name) with
-    | none =>
-      unfold selectorRootsLive
-      rw [keys, stored]
-      rfl
-    | some held =>
-    rw [stored] at keys
-    change v.selectors = held.selectors at keys
-    obtain ⟨w, sel, live⟩ := backed pre before prior hp cut g hg hv
-    have same : before.root? (.binding d.f.act g.name) = d.store.root? (.binding d.f.act g.name) := by
-      apply agree
-      rintro y ⟨u, own⟩ eq
-      have name := (Root.binding.inj eq).2
-      rw [← name] at own
-      cases hd.symm.trans own
-    obtain rfl : held = w.held := Option.some.inj (stored.symm.trans (same.symm.trans sel.root))
-    obtain ⟨ts, _, targets, _⟩ := arg.location
-    have outside := (StackOrder.tail_outside d.toRowWhole ctl (x, v) mem ts targets).2
-    apply List.all_eq_true.mpr
+  obtain ⟨nd, _⟩ := origin.ready (c := d.context) (RowEdit.prefix_good (d := d.toRowRun) hp)
+  obtain ⟨ts, _, targets, _⟩ := arg.location
+  have outside := (StackOrder.tail_outside d.toRowWhole ctl (x, v) mem ts targets).2
+  have away := fun q (hq : q ∈ v.selectors) =>
+    outside_root (List.all_eq_true.mp outside q (List.mem_append_right _ hq))
+  -- a holder's reference is the one it held at the boundary, and so is each place it depends on
+  have holderSame : ∀ g : Holder Ty, ∀ t, d.b.decl? g.name = some (t, .ref) →
+      before.root? (.binding d.f.act g.name) = d.store.root? (.binding d.f.act g.name) := by
+    intro g t hd
+    apply agree
+    rintro y ⟨u, own⟩ eq
+    have name := (Root.binding.inj eq).2
+    rw [← name] at own
+    cases hd.symm.trans own
+  have placeSame : ∀ q ∈ v.selectors, d.store.get? q = before.get? q := by
     intro q hq
-    have away := outside_root (List.all_eq_true.mp outside q (List.mem_append_right _ hq))
-    rw [keys] at hq
-    have kept : before.get? q = d.store.get? q := by
-      unfold Store.get?
-      rw [agree q.root fun y _ => away y]
-    rw [← kept]
-    exact List.all_eq_true.mp live q hq
+    unfold Store.get?
+    rw [agree q.root fun y _ => away q hq y]
+  refine Anchors.live_iff.mpr ⟨fun q hq => ?_, ?_⟩
+  rotate_left
+  · obtain ⟨sel, picked, _⟩ := arg.walk.concrete
+    refine FrozenBindings.formed_anchored (c := d.context)
+      (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d.toRowContext)).2 nd (arg.formed.trans picked) picked
+      arg.keys fun held starts => ?_
+    cases origin with
+    | own _ _ _ _ _ plain =>
+      rcases starts with ⟨r, hr, _⟩ | ⟨_, root, _⟩
+      · obtain ⟨_, eq, _⟩ := RowBinding.holder_shape hr
+        cases eq
+        exact absurd List.mem_cons_self plain
+      · cases root
+    | constant _ _ _ _ plain =>
+      rcases starts with ⟨r, hr, _⟩ | ⟨_, root, _⟩
+      · obtain ⟨_, eq, _⟩ := RowBinding.holder_shape hr
+        cases eq
+      · cases root
+    | holder g _ xs hd hg hv _ _ =>
+      have inherits := fun q hq => FrozenBindings.start_inherited (q := q) starts hq
+      rcases starts with ⟨r, hr, stored⟩ | ⟨_, root, _⟩
+      · obtain ⟨_, eq, _⟩ := RowBinding.holder_shape hr
+        cases eq
+        obtain ⟨w, sel, live⟩ := backed pre before prior hp cut g hg hv
+        obtain rfl : held = w.held := Option.some.inj (stored.symm.trans ((holderSame g _ hd).symm.trans sel.root))
+        refine Anchors.anchored_moved (fun q hq _ o get => ?_) (.of_all fun o => ?_) (Anchors.live_iff.mp live).2
+        · exact (placeSame q (by rw [arg.keys]; exact List.mem_append_left _ (inherits q hq))).trans get
+        · exact (agree (.frozen o) fun y _ eq => by cases eq).symm
+      · cases root
+  have key := hq
+  rw [arg.keys] at key
+  rcases List.mem_append.mp key with own | crossed
+  rotate_left
+  · obtain ⟨sel, picked⟩ : ∃ sel, v.sel? = some sel := by
+      cases v with
+      | owned => cases targets
+      | ref => exact ⟨_, rfl⟩
+      | range => exact ⟨_, rfl⟩
+    have formed := arg.formed
+    rw [picked] at formed
+    refine FrozenBindings.crossed_backed (c := d.context) (val := d.R.val d.m d.f) nd (sel := sel) ?_ crossed
+    rw [RowOperands.resolve_split]
+    unfold resolveFormation at formed
+    rw [RowOperands.resolve_split] at formed
+    exact RowBinding.formation_raw _ _ formed
+  cases origin with
+  | own _ _ _ _ _ plain | constant _ _ _ _ plain =>
+    rw [direct_selectors plain (fun _ eq => by cases eq)] at own
+    cases own
+  | holder g _ xs hd hg hv _ _ =>
+    change q ∈ ((d.store.root? (.binding d.f.act g.name)).map Held.selectors).getD [] at own
+    obtain ⟨w, sel, live⟩ := backed pre before prior hp cut g hg hv
+    rw [← holderSame g _ hd, sel.root] at own
+    rw [placeSame q hq]
+    exact Anchors.backed_of live own
 
 /-- Each range a self-tail transfer passes keeps its base and its elements. -/
 theorem RowDone.tailRanges (d : RowDone C P Ty) {entry : P} {bindings : List (String × Held)}
@@ -137,6 +165,6 @@ theorem RowDone.tailRanges (d : RowDone C P Ty) {entry : P} {bindings : List (St
   have ranges := (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d.toRowContext)).2
   rintro ⟨n, v⟩ mem
   exact call.passed bind (Q := fun v => ∀ r : Root, rangeHeldOk (r, v) = true) (fun _ _ => rfl)
-    (fun _ _ _ _ _ _ actual _ arg r => call.argumentRange law ranges actual arg r) n v mem
+    (fun _ _ _ _ _ _ actual _ _ arg r => call.argumentRange law ranges actual arg r) n v mem
 
 end Kernel

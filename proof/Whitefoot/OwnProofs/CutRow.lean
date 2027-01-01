@@ -224,8 +224,8 @@ end Typed
 section Cuts
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowPart C P Ty)
 
-/-- A root a type is known of, or an object's state or word. -/
-def OwnRoot (r : Root) : Prop := (∃ o, r = .state o ∨ r = .word o) ∨ ∃ u t, d.R.rootTy d.st.frames u r = some t
+/-- A root a type is known of, an object's state, or a frozen object's value. -/
+def OwnRoot (r : Root) : Prop := (∃ (k : ObjKind) (o : ObjId), r = k.root o) ∨ ∃ u t, d.R.rootTy d.st.frames u r = some t
 
 /-- No such root holds a reference. -/
 def Clean (s : Store) : Prop := ∀ r, OwnRoot d r → ∀ v, s.root? r = some v → v.targets = none
@@ -283,9 +283,8 @@ theorem own_of_type {u : Store} {x : String} {t : Ty}
   exact PlaceReads.decl_of_type d.point d.body ty
 
 theorem start_clean : Clean d d.m.store := by
-  rintro r (⟨o, rfl | rfl⟩ | ⟨u, t, ty⟩) v root
-  · exact StackOrder.object_owned d.reached (k := .shared) (o := o) root
-  · exact StackOrder.object_owned d.reached (k := .word) (o := o) root
+  rintro r (⟨k, o, rfl⟩ | ⟨u, t, ty⟩) v root
+  · exact StackOrder.object_owned d.reached (k := k) (o := o) root
   · cases r with
     | binding a x =>
       rcases typed_binding ty with caller | ⟨g, fn, j, b, mem, rfl, point, body, decl⟩
@@ -297,7 +296,7 @@ theorem start_clean : Clean d d.m.store := by
         exfalso
         have user := Creation.declared_name (names_formed (d := d)) body decl
         rcases WaitingWrites.reference_name d.reached d.running (rest := below) ⟨above, frames.symm⟩ point body root
-            targets with ⟨t', ref⟩ | ⟨y, rfl⟩
+            targets with ⟨t', ref⟩ | ⟨y, _, rfl⟩
         · rw [decl] at ref
           cases ref
         · rw [Creation.entry_machine] at user
@@ -325,14 +324,16 @@ theorem found_clean {s : Store} (clean : Clean d s) {a : Access} {sa : SAccess T
     dsimp only at held
     split at held
     · rename_i sel fresh
-      obtain ⟨mem, edit⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1
+      obtain ⟨mem, edit⟩ := heldAddressParts held
       obtain ⟨⟨r, path⟩, eq⟩ : ∃ q, a.place = q := ⟨_, rfl⟩
       rw [eq] at mem get
       cases path with
       | cons i path => exact below_owned get
       | nil =>
         have type : (d.context.body.placeTy d.context.tc p).any
-            (fun t => RowEdit.addressTy d.context.tc s (d.R.rootTy d.st.frames s) a.place == some t) = true ∨
+            (fun t => RowEdit.addressTy d.context.tc s (RowEdit.writtenTy d.context (d.R.val d.m d.f) d.m.store s
+              (d.R.rootTy d.st.frames s) d.f.act (boundSoFar d.f.act prior) (boundSelectors d.f.act prior) p) a.place ==
+                some t) = true ∨
             ∃ i, p.steps.getLast? = some (.measure i) := by
           unfold RowEdit.editTyped at edit
           split at edit
@@ -354,13 +355,19 @@ theorem found_clean {s : Store} (clean : Clean d s) {a : Access} {sa : SAccess T
           rw [eq] at addr
           unfold RowEdit.addressTy at addr
           obtain ⟨t', ty, _⟩ := Option.bind_eq_some_iff.mp addr
-          exact clean r (.inr ⟨s, t', ty⟩) v get
+          cases nf : r.isFrozen with
+          | true =>
+            cases r <;> simp [Root.isFrozen] at nf
+            exact clean _ (.inl ⟨.frozen, _, rfl⟩) v get
+          | false =>
+            rw [RowEdit.writtenTy_of (r := r) nf] at ty
+            exact clean r (.inr ⟨s, t', ty⟩) v get
         · exact (measure_below last fresh mem).elim
     · cases held
   · rcases matched_cases matched with ⟨_, _, word, _⟩ | ⟨_, storage⟩
     · obtain ⟨o, place⟩ := Access.word_of word
       rw [place, Store.get?_root] at get
-      exact clean _ (.inl ⟨o, .inr rfl⟩) v get
+      exact clean _ (.inl ⟨.word, o, rfl⟩) v get
     · rw [none_] at storage
       cases storage
 
@@ -643,9 +650,9 @@ theorem clean_at (split : d.node.evs = pre ++ e :: post) (goes : ∀ x ∈ pre, 
               have at_ := binding_place (y := y) (by rw [locs]) matched
               rw [place] at at_
               obtain rfl : r = .binding d.f.act y := congrArg Place.root at_
-              rcases own with ⟨o, eq | eq⟩ | ⟨u, t', ty⟩
-              · cases eq
-              · cases eq
+              rcases own with outer | ⟨u, t', ty⟩
+              · obtain ⟨k, o, eq⟩ := outer
+                cases k <;> cases eq
               · have := own_of_type ty
                 rw [decl] at this
                 cases this
@@ -748,7 +755,7 @@ theorem kept_at (split : d.node.evs = pre ++ e :: post) (goes : ∀ x ∈ pre, x
   · have h := (d.cut path).here
     unfold attemptRealizes at h
     simp only [Bool.and_eq_true] at h
-    exact h.1.1.1
+    exact h.1.1.1.1
   · intro p a v q eq sa static
     have small : (RowEvent.accesses p).length < (RowEvent.accesses acc).length := by
       rw [eq, RowEvent.accesses_append, List.length_append]

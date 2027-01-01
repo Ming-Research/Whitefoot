@@ -202,6 +202,12 @@ private theorem creationRow : creation.run.RealizesAt (Machine.start firstCaseCo
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨_, all⟩, _⟩ := firstCase_realizes firstCaseEnv
     exact all _ trivial s st f store evs ctl fn j b node run waits ok (unfiltered point) body at_
 
+private theorem noFrozenTypes (t : String) : firstCaseCells.frozenType t = none := by
+  simp only [TypeCells.frozenType, firstCaseCells]
+  by_cases h : (t == "Shared<u64>") = true
+  · simp [h]
+  · by_cases k : (t == "Shared<u8>") = true <;> simp [h, k]
+
 /-- The facts of the shared objects there, judged by the same two nodes. -/
 private theorem creationFacts : creation.run.SourceFacts (Machine.start firstCaseCode) := by
   have rows : frameFactsB firstCaseCode firstCaseCells firstCaseBodies firstCaseNoFacts creation.nodeOf
@@ -217,6 +223,7 @@ private theorem creationFacts : creation.run.SourceFacts (Machine.start firstCas
   refine ⟨Realized.run_machineFacts (R := creation) (noMembers 1) (.refl _)
     ⟨(statementObjectsLiveB_iff _).mp (by decide +kernel), ?_,
       ⟨⟨fun _ st mem => ?_, ?_, fun _ st mem => ?_⟩, fun _ st mem f after os capture o _ => ?_⟩,
+      .of_no_handles noFrozenTypes, fun _ => handlesLiveB_iff.mp (by decide +kernel), ?_,
       wordsThere_of_wordless firstCase_wordless _, ?_⟩,
     Realized.run_provesHoldsAt (R := creation) (noMembers 1) (noAnswers _ _ _)⟩
   · intro s st f fn j run point
@@ -231,6 +238,10 @@ private theorem creationFacts : creation.run.SourceFacts (Machine.start firstCas
     exact closes
   · obtain rfl := only st mem
     cases quiet.symm.trans capture
+  · intro s st f run
+    obtain ⟨rfl, rfl⟩ := runningAtStart run
+    show rowHandlesHeld firstCaseCode (Machine.start firstCaseCode) entryStrand entryFrame = true
+    decide +kernel
   · intro s st f fn j run point
     obtain ⟨rfl, rfl⟩ := runningAtStart run
     exact (frameFactsB_spec firstCaseIns_eq point rows).2.2
@@ -361,7 +372,8 @@ example : ¬ creation.run.RealizesAt afterCreation := by
 /-- The creation's row and history, all the count of the next machine reads. -/
 private theorem creationEvidence : CountSteps.SourceEvidence creation.run (Machine.start firstCaseCode) ∧
     creation.run.RowsKeepHandleTypesAt (Machine.start firstCaseCode) :=
-  evidence_of_rows creationSource ((entryChecks 1).initial (startsRun 1)) fun s st f run => by
+  evidence_of_rows creationSource ((entryChecks 1).initial (startsRun 1))
+    (prefixOrigins_of_no_handles noFrozenTypes) fun s st f run => by
     obtain ⟨rfl, rfl⟩ := runningAtStart run
     decide +kernel
 
@@ -435,12 +447,14 @@ private theorem startArrives : full.run.AgreedRun beforeBegin ∧
     (OpenStates.running_agrees run (Realized.run_running.mpr running) stack).1⟩
 
 -- Only the step from the begin takes where its strand names state, the fit of
--- what is open, the types the objects were created with and that the bindings
--- naming one object are declared alike. With them and the begin's row, the
+-- what is open, the types the objects were created with, that its row makes no
+-- handle and that the bindings naming one object are declared alike. With them and the begin's row, the
 -- arrival is a source.
 example (arrived : full.run.Arrived beforeBegin)
     (outside : OutsideState full.code full.env full.tc full.pr full.prog full.nodeOf beforeBegin)
     (contents : ContentsFit full.code full.env full.tc full.pr full.prog full.nodeOf beforeBegin)
+    (rowHandles : ∀ (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt),
+      RunningFrame full.code full.env beforeBegin s st f → rowHandlesHeld full.code beforeBegin st f = true)
     (alike : ∀ (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (fn j : Nat),
       RunningFrame full.code full.env beforeBegin s st f → full.nodeOf f.point = some (fn, j) →
         rowNamesAlike (nodeAt? full.tc full.prog full.pr fn j) beforeBegin.store f.readAct
@@ -450,6 +464,7 @@ example (arrived : full.run.Arrived beforeBegin)
     full.run.Reached beforeBegin ∧ full.run.passedFacts beforeBegin := by
   have facts := Realized.run_machineFacts (firstCase_memberFree firstCaseEnv) reachedBegin
     ⟨(statementObjectsLiveB_iff _).mp (by decide +kernel), outside, contents,
+      .of_no_handles noFrozenTypes, fun _ => handlesLiveB_iff.mp (by decide +kernel), rowHandles,
       wordsThere_of_wordless firstCase_wordless _, alike⟩
   have source := arrived.source row ⟨facts, answers⟩ past
   exact ⟨source, SeqRun.ReachedWith.passedFacts source⟩
@@ -514,18 +529,18 @@ variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] (R : Reali
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
-    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R) (frozen : FrozenValuesFit R)
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
-include real holds constants keeps bare exits starts waiting contents rows plain
+include real holds constants keeps bare exits starts waiting contents frozen rows plain
 
 /-- With members run in order. -/
 example : ∀ m, OrderedAt R.code R.env m → m.statementsLive :=
-  statementObjectsLive_of_realizes real holds constants keeps bare exits starts waiting contents rows plain
+  statementObjectsLive_of_realizes real holds constants keeps bare exits starts waiting contents frozen rows plain
 
 example (free : R.MemberFree) :
     ∀ m, Reaches R.code R.env (Machine.start R.code) m → BeginsUnheld R.run m ∧ R.run.Reached m ∧ HandlesCountedIn m :=
   fun m reach =>
-    have all := reached_of_realizes free real holds constants keeps bare exits starts waiting contents rows plain m reach
+    have all := reached_of_realizes free real holds constants keeps bare exits starts waiting contents frozen rows plain m reach
     ⟨all.2.1, all.1, all.2.2.2⟩
 
 end
@@ -558,6 +573,7 @@ example (env : Env) (keeps : RowsKeepHandles (firstCaseRun env))
     firstCase_consts keeps bare exits starts
     ⟨_, firstCase_waits⟩
     (fun x here => ((firstCase_premises env x here.1).2.2.2.2.2.2 x here.1 (.refl _)).contents.toStatesFit)
+    (fun x hx => ((firstCase_premises env x hx.1).2.2.2.2.2.2 x hx.1 (.refl _)).frozen)
     rows firstCase_literals m reach
 
 end OwnFixture

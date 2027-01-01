@@ -84,7 +84,7 @@ theorem begin_read_at (d : RowRun C P Ty) (only : d.node.evs = [.atomicBegin n p
   obtain ⟨_, records, path, count, refs⟩ := read_prefix d .entry _ lead _ (Nat.le_refl _)
   rw [show (RowEvent.accesses []).length = 0 from rfl, Nat.zero_add] at count
   obtain ⟨unchanged, prior⟩ := x.path.same_cut d.f.point path count.symm
-  refine ⟨x, sa, rfl, unchanged, by rw [prior]; exact refs, ?_, ?_⟩
+  refine ⟨x, sa, rfl, unchanged, by rw [prior]; exact refs.1, ?_, ?_⟩
   · have witness := at'
     obtain ⟨post, _, _, split, _⟩ := witness
     rw [only] at split
@@ -109,7 +109,8 @@ private theorem read_admitted {r : StrandReach} {u v : Store} {row next : Row P}
 /-- A handle walk outside any atomic block reads only local bindings
 and constants, including when it follows a parameter's reference. -/
 theorem begin_readable (d : RowRun C P Ty) (only : d.node.evs = [.atomicBegin n p guard]) {a : Access}
-    (mem : a ∈ RowEvent.accesses d.events) (read : a.kind = .read) (unheld : d.st.reach.holding = []) :
+    (mem : a ∈ RowEvent.accesses d.events) (read : a.kind = .read) (unheld : d.st.reach.holding = [])
+    (ordinary : a.place.root.isFrozen = false) :
     StrandLocal.Readable d.R.order.home (d.R.order.home d.f.act.1) [] a.place.root := by
   obtain ⟨x, sa, rfl, same, _, at', handle, _, source⟩ := begin_read_at d only mem read
   have storage : sa.isWord = false := by
@@ -119,7 +120,7 @@ theorem begin_readable (d : RowRun C P Ty) (only : d.node.evs = [.atomicBegin n 
   have matched := (x.positions.2 _ _ _ at').2.1
   rw [same] at matched
   obtain ⟨_, l, _, hit⟩ := RowOwners.match_loc matched storage
-  refine StrandLocal.readable_of_accessible (act := d.f.act) rfl _
+  refine StrandLocal.readable_of_accessible (act := d.f.act) rfl _ ordinary
     (StackOrder.entry_accessible d.runs hit) ?_
   have admitted := read_admitted x.advance read
   rw [Access.admitted, unheld] at admitted

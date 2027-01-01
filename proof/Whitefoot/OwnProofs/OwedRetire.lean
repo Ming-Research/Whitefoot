@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.ConsumeKeeps
 public import Whitefoot.OwnProofs.ExitOthers
 public import Whitefoot.OwnProofs.ExitRootKept
+public import Whitefoot.OwnProofs.FrozenFrames
 public import Whitefoot.OwnProofs.RowNext
 
 /-!
@@ -46,7 +47,7 @@ theorem own_step_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {s
     R.AllAgree m' := by
   have carries := hfrom.carries
   have goes := hfrom.goes
-  obtain ⟨reach, agree, _, step, _⟩ := hfrom
+  obtain ⟨reach, agree, _, step, _⟩ := id hfrom
   have hend : m.ended = none := by
     obtain ⟨u, e, hu⟩ := stepBy_next step
     exact (stepStrand_next_shape hu).1
@@ -75,7 +76,8 @@ theorem own_step_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {s
         ∀ e ∈ new1, EvApart (Readable R.order.home t other.holding) e := by
       obtain ⟨new, htrace, hapart⟩ := hnew
       exact ⟨new, [], by simpa using htrace, hapart t other.holding hts, by simp⟩
-    exact ExitOthers.stackAgrees_of_unread hS reach carries hend goes hother hother' rfl (hsame t other.holding hts)
+    exact ExitOthers.stackAgrees_of_unread hS reach carries hend goes hother hother' rfl
+      (FrozenFrames.still_step hfrom hother (hsame t other.holding hts).root) (hsame t other.holding hts)
       hrangeOld hrange hadd old
 
 end
@@ -84,61 +86,6 @@ end
 theorem own_unread {home : StrandId → StrandId} {s t : StrandId} {holding : List ObjId} {a : ActId} {x : String}
     (ha : home a.1 = s) (hts : t ≠ s) : ¬ Readable home t holding (.binding a x) :=
   fun h => hts ((show home a.1 = t from h).symm.trans ha)
-
-/-- The events of a release are apart from every root but the one it consumes. -/
-theorem evApart_of_harmless {Z : Root → Prop} {d : Root} {e : Event} (h : ConsumeKeeps.Harmless d e)
-    (hd : ¬ Z d) : EvApart Z e := by
-  have h' : ConsumeKeeps.InertKind e.kind ∨ ConsumeKeeps.ConsumeKind d e.kind := h
-  refine ⟨fun q ts b hk => ?_, fun a hk _ hz => ?_, fun rs hk => ?_, fun o hk => ?_⟩
-  · rw [hk] at h'
-    exact (h'.elim id id : False).elim
-  · rw [hk] at h'
-    rcases h' with h' | h'
-    · exact h'
-    · obtain ⟨_, _, hr⟩ := h'
-      exact hd (hr ▸ hz)
-  · rw [hk] at h'
-    exact (h'.elim id id : False).elim
-  · rw [hk] at h'
-    exact (h'.elim id id : False).elim
-
-/-- The scope end of a retiring activation names bindings of it only. -/
-theorem activationEnd_own {P : Type} {m : Machine P} {act : ActId} {k : EvKind}
-    (h : k ∈ activationEnd m act) :
-    ∃ roots, k = .scopeEnd roots ∧ ∀ r ∈ roots, ∃ n, r = .binding act n := by
-  unfold activationEnd at h
-  generalize hl : (m.store.activationRoots act).filter (fun r => !m.endedBindings.contains r) = l at h
-  cases l with
-  | nil => cases h
-  | cons r0 rs =>
-    refine ⟨r0 :: rs, List.mem_singleton.mp h, fun r hr => ?_⟩
-    rw [← hl] at hr
-    obtain ⟨n, e, _⟩ := (SameOn.mem_activationRoots m.store act r).mp (List.mem_filter.mp hr).1
-    exact ⟨n, e⟩
-
-/-- The step that retires an activation: the activation's end and its removal,
-and the strand after it, with the frames and the mode it had and the rest of
-what it owed. -/
-theorem drop_step_shape {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
-    {st : Strand P} {a : ActId} {tail : List Pending} (hstep : stepBy c env m s = some m')
-    (hst : m.strand? s = some st) (hp : st.pending = Pending.drop a :: tail) :
-    ∃ (X : Strand P) (e : List Effect), X.id = s ∧ X.frames = st.frames ∧
-      (X.pending = tail ∧ X.mode = st.mode) ∧ m' = commit (((m.emit s (activationEnd m a)).dropActivation a).setStrand X) e := by
-  obtain ⟨n, e, hs, hm'⟩ := ConsumeKeeps.stepBy_commit hstep
-  obtain ⟨hend, ⟨st0, hst0, hc⟩, hx⟩ := stepStrand_next_shape hs
-  have e0 : st0 = st := Option.some.inj (hst0.symm.trans hst)
-  subst e0
-  have hid : st0.id = s := strand?_id hst
-  rw [stepStrand_pending hend hst hc hx hp] at hs
-  simp only [pendingStep] at hs
-  split at hs
-  · cases hs
-  · injection hs with h1 h2
-    subst h1
-    rw [hid] at hm'
-    refine ⟨_, e, ?_, ?_, ⟨?_, ?_⟩, hm'⟩ <;> rfl
-
-/-! ## The end of a replaced activation -/
 
 /-- The roots the frames of strand `s` read while it owes the end of the
 activation `a` its first frame, of activation `top`, replaced. -/
@@ -158,12 +105,12 @@ theorem Below.binding {a b : ActId} {n : String} (h : Below ord a (.binding b n)
   ⟨h.1.1, h.1.2.resolve_left fun eq => h.2 n (by rw [eq])⟩
 
 theorem Below.kept {a top : ActId} {holding : List ObjId} {r : Root} (h : Below ord a r)
-    (held : ExitFacts.stateHeld holding r) : Kept ord (ord.home a.1) top a holding r := by
+    (nf : r.isFrozen = false) (held : ExitFacts.stateHeld holding r) : Kept ord (ord.home a.1) top a holding r := by
   cases r with
   | binding b n => exact ⟨h.binding.1, .inr h.binding.2⟩
   | constant _ => exact trivial
   | state _ => exact held
-  | frozen _ => exact h.1.elim
+  | frozen _ => cases nf
   | word _ => exact h.1.elim
 
 theorem Below.closed {a top : ActId} {holding : List ObjId} {r : Root} (h : Below ord a r) :
@@ -172,7 +119,7 @@ theorem Below.closed {a top : ActId} {holding : List ObjId} {r : Root} (h : Belo
   | binding b n => exact .inl ⟨h.binding.1, .inr h.binding.2⟩
   | constant c => exact .inr (NB.constant c)
   | state o => exact .inr (NB.state o)
-  | frozen _ => exact h.1.elim
+  | frozen _ => exact .inr (NB.of_frozen rfl)
   | word _ => exact h.1.elim
 
 section
@@ -188,9 +135,10 @@ theorem replaced_stack_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : Strand
       ∀ e ∈ new, ∃ roots, e.kind = .scopeEnd roots ∧ ∀ r ∈ roots, ∃ n, r = .binding a n)
     {holes releasing : List Place} (old : R.StackAgrees m holes releasing st.frames) :
     R.StackAgrees m' holes releasing st.frames := by
+  have whole := hfrom
   have carries := hfrom.carries
   have goes := hfrom.goes
-  obtain ⟨reach, _, hst, step, _⟩ := hfrom
+  obtain ⟨reach, _, hst, step, _, history, _⟩ := hfrom
   have hend : m.ended = none := by
     obtain ⟨u, e, hu⟩ := stepBy_next step
     exact (stepStrand_next_shape hu).1
@@ -211,7 +159,7 @@ theorem replaced_stack_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : Strand
         | binding c n => exact ⟨acc.1.trans own, .inr (Nat.lt_of_le_of_lt acc.le lt)⟩
         | constant _ => exact trivial
         | state _ => exact trivial
-        | frozen _ => exact acc.elim
+        | frozen _ => exact trivial
         | word _ => exact acc.elim
       · rintro z rfl
         exact Nat.not_le_of_lt lt acc.le
@@ -259,8 +207,16 @@ theorem replaced_stack_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : Strand
   have origins := (exitStackOrigins C P Ty R m (R.order.home a.1) st reach hend hst).2.2
   have held := hS C P Ty R m (R.order.home a.1) st reach hend hst
   have named : ∀ k ∈ st.frames, ∀ x, ExitFacts.selectionHeld m.store st.holding k.act x →
-      NamedIn (Kept R.order (R.order.home a.1) g0.act a st.holding) m.store k.act x := fun k hk x states =>
-    namedIn_of (A := Below R.order a) (fun _ below held => below.kept held) (bounded k.act x (inFrames k hk x)) states
+      NamedIn (fun r => r.isFrozen = false → Kept R.order (R.order.home a.1) g0.act a st.holding r) m.store k.act x := fun k hk x states =>
+    namedIn_of (A := Below R.order a) (fun _ nf below held => below.kept nf held) (bounded k.act x (inFrames k hk x)) states
+  have still : FrozenStill R (R.val m) m m' st.frames :=
+    FrozenFrames.still_named reach history hend hst (fun k hk n => same.root _ (inFrames k hk n))
+      (fun k hk r nf sel => by
+        have states := (SharesKept.named_at reach hend hst hk sel).2
+        obtain ⟨x, v, ts, root, targets, points, _⟩ := sel
+        exact same.root r ((SharesKept.of_points (bounded k.act x (inFrames k hk x) v ts root targets) points).kept nf
+          states))
+      (FrozenSteps.handles_by reach history step) (FrozenFrames.step_events whole)
   have reach' : R.At m' := reach.2.2.1.tail goes
   have carried := val_of_kept (R := R) (src := .strand (R.order.home a.1)) carries reach.2.2.1 (fun h => nomatch h) goes hst hst' hfr
   have apart : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
@@ -274,7 +230,7 @@ theorem replaced_stack_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : Strand
     exact gone n
   refine stackAgrees_local st.frames ?_ ?_ ?_ old
   · intro k hk holed rel
-    refine frameAgreesAt_named same reach.2.2.1.wellFormed.2.1
+    refine frameAgreesAt_named same still hk reach.2.2.1.wellFormed.2.1
       reach'.wellFormed.2.1 walk (inFrames k hk)
       (stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) same st.frames fun g hg => .of_all (inFrames g hg))
       hrange (fun fn j b sa hn hb hs => ?_) apart (carried k hk)
@@ -283,14 +239,14 @@ theorem replaced_stack_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : Strand
     exact ⟨fun x t mem row => named k hk _ (passed x t mem row), fun h hh valid =>
       ⟨named k hk _ (holders h hh valid), fun v ts root targets => ((records h hh valid).2 v ts root targets).1⟩⟩
   · exact fun k hk up hup => waitsHeldAt_local same (inFrames k hk) (inFrames up hup)
-  · exact ExitOthers.pendingHeld_roots same inFrames fun up hup d hd => by
+  · exact ExitOthers.pendingHeld_roots same inFrames fun up hup d hd nf => by
       have states := (held up hup).1 d hd
       have near := StackOrder.destsBelow reach hmem up hup d hd
       rw [frames] at hup
       rcases List.mem_cons.mp hup with rfl | low
       · obtain ⟨_, below⟩ := StackOrder.replacedOrder reach hmem howed frames
-        exact Below.kept (below d hd) states
-      · refine Below.kept ⟨?_, ?_⟩ states
+        exact Below.kept (below d hd) nf states
+      · refine Below.kept ⟨?_, ?_⟩ nf states
         · cases root : d.root with
           | binding b n =>
             have acc := near.1
@@ -299,7 +255,7 @@ theorem replaced_stack_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : Strand
               (strand?_id hst)), .inr (Nat.lt_of_le_of_lt acc.le (above up low))⟩
           | constant _ => exact trivial
           | state _ => exact trivial
-          | frozen _ => have acc := near.1; rw [root] at acc; exact acc.elim
+          | frozen _ => rw [root] at nf; cases nf
           | word _ => have acc := near.1; rw [root] at acc; exact acc.elim
         · intro n root
           have acc := near.1

@@ -24,7 +24,7 @@ The model and its fixtures share one precompiled Lean library, and each has a ro
 
 ### decision lean-model-files-are-lean-modules
 Every file of the Lean model is a Lean module with its definitions exposed, so what imports it does not depend on its proofs; the fixtures are ordinary files.
-- replaced: Model files outside Lean's module system were on main; the owner changed it, because a change inside one proof rebuilt every file that imports it, 748 s against 21 s (data: `research/investigations/test-economy/lean-rebuilds.md`).
+- replaced: Keeping model files outside Lean's module system was on main; the owner changed it, because a change inside one proof rebuilt every file that imports it, 748 s against 21 s (data: `research/investigations/test-economy/lean-rebuilds.md`).
 
 ### decision the-host-layer-is-modeled-once
 The model has one host call layer; appendix B's host functions and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
@@ -299,7 +299,8 @@ In an L4 body with an atomic begin or end, every backedge from a node labelled b
 - rejected: an agent proposed propagating atomic labels over all edges to a fixed point; the architect rejected it for the owner, because keeping more irregular graphs would require another propagation procedure, a termination proof and changes to the proofs that use the labels.
 
 ### decision l4-exit-history-bounds-reference-roots
-Part L4's exit history admits constants, shared state and bindings on the same strand up to the current activation, with a strict bound for entry copies.
+L4's exit history admits constants, shared state, registered frozen roots and bindings on the same strand up to the current activation, strictly older for entry copies.
+- replaced: A bound limited to constants, shared state and bindings was on main; the architect changed it for the owner, because a row may overwrite a reference before it ends, so its frozen targets, empty bases and selecting keys need registration at formation.
 - rejected: an agent proposed also relating every valid state reference to an unfinished atomic statement; the architect rejected it for the owner, because this would add tracking through calls and widen the interface of the parallel exit proofs.
 
 ### decision call-aliasing-covers-by-the-selection-at-the-call
@@ -333,11 +334,11 @@ L4 checks each re-slice against the elements available at formation after earlie
 - rejected: an agent proposed requiring the upper bound at formation only as a premise of the length theorem; the architect rejected it for the owner, because the shared check would still admit a truncated slice and each use of the theorem would need a separate proof of the bound.
 
 ### decision l4-realization-judges-each-access-in-the-store-before-it
-L4's realization judges each access of a step in the store the step's earlier accesses leave, a reference parameter's root naming the target the step started with.
+L4 judges each access in the store earlier accesses leave, keeping the initial parameter target, and pairs each completed explicit frozen crossing's handle result with the object selected there.
 - rejected: an agent proposed a program-form premise excluding nodes whose accesses read a binding or measure an earlier event of the node writes; the architect rejected it for the owner, because the theorems would leave such nodes out, and a construct row making them would bring the gap back.
 
 ### decision row-cover-is-judged-at-each-access
-The Lean model's effect cover reads a path's places in the store before each access and counts, for a read, the words `head`, `cap` and segment boundaries that say which places the path selects.
+Before each access the Lean model checks effect cover including resolution reads of head, capacity, segment boundaries and each explicit frozen crossing's handle under the operand's read entry.
 - rejected: an agent proposed a condition that no later event of a node depends on a length an earlier one changed; the architect rejected it for the owner, because it is the smaller change but leaves programs with several operations in one step out of the proof.
 - rejected: an agent proposed that effect rows name `reads(r.head)` for an element of a ring; the architect rejected it for the owner, because every function that reads a ring's element would write one more entry, which shows how the ring is stored.
 
@@ -574,7 +575,8 @@ Each member that accumulates elements of an array has one sparse copy in the Lea
 - rejected: an agent proposed leaving the machine as it was, listing only places known at the launch; the architect rejected it for the owner, because loops that choose their elements as they run, such as a histogram, would never have a proof of parallel safety.
 
 ### decision lean-references-carry-their-selecting-key-sets
-Lean references carry their targets and selecting key sets through aliases, projections and calls, so a write to a selecting set invalidates even an empty or unchanged selection.
+Lean aliases and calls preserve ordered selectors, recording inherited dependencies before the outer handle and each selecting key set after its own dependencies, even for empty selections.
+- replaced: recording only selecting key sets was on main; the architect changed it for the owner, because replacing the handle a reference crossed can end it while another handle still leads to the same value.
 - rejected: an agent proposed tracking dependencies in a separate table; the architect rejected it for the owner, because every transfer, rebinding and scope exit would need to update the table and preserve its agreement with the references.
 
 ### decision lean-key-set-selection-is-an-act-of-its-own
@@ -628,7 +630,8 @@ The run facts part L4's release stops need are parts of the inductions that coun
 - rejected: an agent proposed inductions of their own, leaving the merged proofs as they were; the architect rejected it for the owner, because each change of a machine step would edit about four more case splits and the parts on rows and handles would need a bridge to the same facts.
 
 ### decision l4-handle-types-are-a-row-premise-of-their-own
-Beside `RealizesProgram`, `RowsKeepHandleTypes` says that each handle a row hands on, in a result, an argument or a returned value, is one its accesses found at that type.
+Beside `RealizesProgram`, `RowsKeepHandleTypes` traces handed-on handles and each completed access's typed frozen handles to the same object and type at entry or in newly opened state.
+- replaced: checking only what the row handed on was on main; the architect changed it for the owner, because an intermediate write can introduce a mistyped handle even when the next access stops the row.
 - rejected: an agent proposed adding the comparison to the realization relation; the architect rejected it for the owner, because merged definitions and proofs would change and collide with the works changing the same definition.
 
 ### decision l4-frame-invariant-says-only-live-bindings-own
@@ -636,7 +639,7 @@ Part L4's frame invariant says a frame holds a value whose release does work onl
 - rejected: an agent proposed an invariant of the release block's own, proved for each kind of step, leaving the shared invariant unchanged; the owner rejected it, because that block would redo the three frame blocks' case proofs for one fact, a second similar structure to maintain.
 
 ### decision l4-invariant-types-what-references-select
-L4's frame invariant holds, beside `heldFits`, that a reference selects a place of its root's typing, through no primitive or handle, a descriptor word its location may name, or a constant's place.
+Beside `heldFits`, L4 types each valid selection at its root, including constants and permitted descriptor words, restarting at a frozen root with the content type of the supporting handle.
 - rejected: an agent proposed that conjunct in place of `heldFits` and of the fit of reached parameters' entry targets, which follow from it; the owner rejected it, because `heldFits`'s merged definition and proofs would be redone, and the derivation is unverified once part of the root is moved out.
 - rejected: an agent proposed a frame invariant conjunct typing each reached entry target by its physical address; the architect rejected it for the owner, because every block keeping the invariant, merged ones too, would prove a second typing kept.
 - rejected: an agent proposed recording each update destination's physical address in the waiting frame; the architect rejected it for the owner, because the waiting proofs would keep one more fact and a destination under another pending copy target stays unproved.
@@ -646,6 +649,10 @@ Chapter 7's fit judges that a value is of its exact type, its scalars, flags, ta
 - replaced: a fit that asked of a scalar only that its type be primitive was on main; the architect changed it for the owner, because machine steps stop on a width or a sign the fit did not tell apart.
 - replaced: a fit that left a value's allocation flag, tag, head, constant capacity and segment boundaries unjudged was on main; the architect changed it for the owner, because chapter 8's judgment asks them and a second premise had to say them of what a call's references name.
 - rejected: an agent proposed a second invariant for exact types beside the shape; the architect rejected it for the owner, because the merged proofs that each step keeps the shape would be done again for it.
+
+### decision l4-frozen-fit-follows-every-typed-handle
+L4 requires exact fit at every typed frozen handle, including each nested path to the same object, at ordered machines and successful row cuts. Actual overlap and later joins need separate evidence.
+- rejected: an agent proposed deriving fit after overlap from the same row checks; the architect rejected it for the owner, because a member can install an object after its row without those checks comparing its creation control (data: `research/investigations/spec-redesign/LEAN-L4/2121.md`).
 
 ### decision lean-source-rows-are-typed-by-a-walk-over-types
 Whether a source's rows are typed is judged by a walk that follows the machine's order of reads over the types alone, beside the acceptance judgment.
@@ -745,7 +752,7 @@ L4 requires distinct parameters and L3's `LawfulCells`: slot maps bounded and in
 - rejected: an agent proposed recording segment boundaries in the Lean model so that increasing boundaries keep segments apart; the architect rejected it for the owner, because that rewrites the shared segment description and other blocks' proofs and fixtures, and delays the call proofs.
 
 ### decision l4-call-bindings-are-checked-in-the-shared-premises
-Part L4 checks reference arguments at the call for referent steps, storage and element types, layout through no primitive or handle, bounds, new variants, and exact targets with range bases and order.
+L4 checks argument steps, storage and element types, bounds, new variants, exact ordered targets, bases and selectors, and layout stopping at primitives and restarting only at frozen crossings.
 - rejected: an agent proposed extra premises on the call proof alone until composition; the architect rejected it for the owner, because other blocks would still admit overwritten parameters and changed ranges, and composition would require changing and checking the call proof's interface again.
 - rejected: an agent proposed deferring shared checks of storage types and argument bounds by assuming them in the call proof; the architect rejected it for the owner, because other blocks would still admit vacant slots and composition would need to redo the checks.
 - rejected: an agent proposed assuming correct referent steps in the call proof alone; the architect rejected it for the owner, because other blocks could still pass nonexistent fields and composition would have to change and recheck the call proof's interface.
@@ -820,11 +827,13 @@ For covers of one target, L4 rules out ancestry by depth only if logical levels 
 - rejected: an agent proposed requiring compatible layouts, resolved suffixes and restrictions on consumption and release comparisons as premises; the architect rejected it for the owner, because part 5c4 lacks those premises and its statement and callers would have to change.
 
 ### decision l4-apart-answers-require-the-covering-comparison
-For two reference parameters L4 checks each positive apart answer against the covering entries the caller compared, one written, and checks their actual selections apart at node entry.
+L4 grounds parameter separation in covering comparisons with a write, checking selections at node entry and protecting ordinary prefixes through the first handle both ways.
+- replaced: comparing final selections at node entry alone was on main; the architect changed it for the owner, because a write can replace the record holding a handle without touching the frozen byte it selects.
 - rejected: an agent proposed checking boundary dependencies only for filled and last slots; the architect rejected it for the owner, because each other use would still need to rule out answers without a caller comparison.
 
 ### decision l4-apart-answers-speak-of-a-range-base
-If both paths meet bounds and shape checks, L4's `.apart` says their selections, including map lengths, do not overlap and neither covers the other's range base, even for an empty range.
+For paths meeting bounds and shape checks, L4's `.apart` separates selections including map lengths and protects even empty range bases, allowing overlap only in frozen storage.
+- replaced: unconditional physical separation of well-shaped selections was on main; the architect changed it for the owner, because two handles can reach the same immutable value and every actual writer still needs physical separation.
 - replaced: separation regardless of bounds and shape was on main; the architect changed it for the owner, because in a full two-slot `Ring` the out-of-bounds index 2 selects the same slot as index 0 (data: `research/investigations/spec-redesign/S5-PREMISES/1967.md`).
 - rejected: an agent proposed keeping the meaning, asking the answer only of parameter pairs the row lists, and an invariant conjunct that no place a parameter may write covers another's range base; the architect rejected it for the owner, because every merged block would prove the conjunct kept.
 
@@ -968,6 +977,16 @@ The Lean statement that the derivation is sound in a state takes that each refer
 A code of the Lean model carries what its entry receives, as it carries its named constants' values: the arguments, the caller's storage they reach and the objects their handles name.
 - rejected: an agent proposed a start as a parameter of every statement; the architect rejected it for the owner, because about 820 places would change and every running proof would have to follow at its merge, for the same theorems.
 - rejected: an agent proposed the arguments in the execution environment beside the host's outcomes; the architect rejected it for the owner, because about as much would change and the draft does not list the entry's arguments among the inputs of an execution.
+
+### decision lean-inherited-frozen-references-keep-their-caller-source
+An inherited frozen selection keeps its original parameter, caller handle place and identity through forwarding, with current support for every valid holder and each saved occurrence the row uses.
+- rejected: an agent proposed requiring the supporting handle in every reference's selectors; the architect rejected it for the owner, because the caller can keep the handle and pass only the reference under the existing entry checks.
+- rejected: an agent proposed current backing for every saved frozen dependency; the architect rejected it for the owner, because an unused copy can still name a released key set after its holder ends (data: `research/investigations/spec-redesign/LEAN-L4/2121.md`).
+
+### decision lean-frozen-content-is-a-path-step
+L4's `StepR.content` follows the stored frozen handle to its object's root, including recursively under a descendant cover, preserving the written read path through calls.
+- rejected: an agent proposed an independent starting root for the frozen value; the architect rejected it for the owner, because that loses the parameter a read belongs to and the handle a cursor followed.
+- rejected: an agent proposed treating every pair of paths through frozen handles as overlapping; the architect rejected it for the owner, because this would deny read sharing through distinct paths that can reach the same value.
 
 ### decision lean-starts-may-hold-shared-objects
 An entry's arguments in the Lean model may hold handles of shared objects, which the implementation created before it calls the entry and whose handles are counted from the start.

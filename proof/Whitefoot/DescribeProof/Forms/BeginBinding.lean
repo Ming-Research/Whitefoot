@@ -21,16 +21,19 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 private theorem read_root {d : RowRun C P Ty} {x : RowAccess d} {sa : SAccess Ty}
     {pre : List (Ev Ty)} {e : Ev Ty} (at' : x.atEvent pre e sa) (read : x.access.kind = .read)
-    {p : RPlace Ty} (placed : sa.place = some p) :
+    {p : RPlace Ty} (placed : sa.place = some p) (nf : x.access.place.root.isFrozen = false) :
     ∃ t, d.R.rootTy d.st.frames x.before x.access.place.root = some t := by
   obtain ⟨_, _, mem, fresh, edit⟩ := (x.positions.2 _ _ _ at').2.2.2 p placed
+  rw [← show d.typesAfter x.before x.prior p x.access.place.root =
+    d.R.rootTy d.st.frames x.before x.access.place.root from
+    RowEdit.writtenTy_of nf]
   unfold RowEdit.editTyped at edit
   simp only [read, beq_self_eq_true, ↓reduceIte] at edit
   split at edit
   · rename_i i last
     obtain ⟨q, ws, _, below, address, _⟩ := RowShape.fresh_measure last fresh mem
     rw [below]
-    exact (show RowEdit.Placed d.context.tc x.before (d.R.rootTy d.st.frames x.before) q from
+    exact (show RowEdit.Placed d.context.tc x.before (d.typesAfter x.before x.prior p) q from
       .inl ⟨_, address⟩).rooted
   · obtain ⟨_, _, selected⟩ := any_witness edit
     exact (RowEdit.placed_of_selection selected).rooted
@@ -48,7 +51,7 @@ theorem begin_binding_read (d : RowRun C P Ty) {n y : String} {p : RPlace Ty} {g
     cases place : sa.place with
     | none => rfl
     | some q =>
-      obtain ⟨_, typed⟩ := read_root at' read place
+      obtain ⟨_, typed⟩ := read_root at' read place (by rw [root]; rfl)
       rw [root, RowShares.binder_untyped (d := d) (RowShares.binder_mem only begun) _] at typed
       cases typed
   refine ⟨x, sa, rfl, same, refs, at', handle, inside, ?_, absent⟩

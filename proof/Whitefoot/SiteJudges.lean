@@ -664,7 +664,7 @@ def SitePlace.loc (p : SitePlace) : Loc String :=
   match p.current with
   | none => .path p.place
   | some t => if p.localHeader t.loop then .path p.place
-              else .cover p.place (0, targetName t.loop t.holder) t.steps false
+              else .cover p.place (0, targetName t.loop t.holder) t.steps {}
 
 /-- OWN-7's judgment of two places of two members by answers to its questions,
 each side's symbols its own but for the offsets that are one value

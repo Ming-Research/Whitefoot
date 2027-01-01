@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.EntryAnchors
 public import Whitefoot.OwnProofs.HandleCount
 public import Whitefoot.OwnProofs.RowLastBinding
 public import Whitefoot.OwnProofs.RowEntriesTyped
@@ -148,7 +149,7 @@ theorem mem_typed {ty : Ty} {v : Owned} {o : ObjId} {u : ObjKind × Ty} :
 /-- Below place `a`, a place of type `ty`, a handle of `o` stands at a handle
 type that names objects of kind and content type `u`. -/
 def HeldAt (tc : TypeCells Ty) (s : Store) (a : Place) (ty : Ty) (o : ObjId) (u : ObjKind × Ty) : Prop :=
-  ∃ l e, s.get? (a.below l) = some (.owned (.handle o)) ∧ walk tc s a ty l = some e ∧
+  ∃ l e, s.get? (a.below l) = some (.owned (.handle o)) ∧ RowKept.walk tc s a ty l = some e ∧
     tc.handle e = true ∧ tc.object e = some u
 
 /-- The handles below a place that holds a value are the value's. -/
@@ -222,7 +223,7 @@ theorem goodHeld_plain {H : List (ObjId × ObjKind × Ty)} {ty : Ty} {h : Held}
 
 /-- What a place of the root holds at its type, the root holds. -/
 theorem Good.read {H : List (ObjId × ObjKind × Ty)} {q : Place} {T ty : Ty} (good : Good tc H s q.root T)
-    (there : walk tc s ⟨q.root, []⟩ T q.path = some ty) {h : Held} (get : s.get? q = some h) :
+    (there : RowKept.walk tc s ⟨q.root, []⟩ T q.path = some ty) {h : Held} (get : s.get? q = some h) :
     GoodHeld tc H ty h := by
   intro o u mem
   cases h with
@@ -251,7 +252,7 @@ theorem setAt_handle {v : Owned} {l : Path} {w : Option Owned} {o : ObjId} (h : 
 or `w` holds it at the place's type. -/
 theorem Good.put {H : List (ObjId × ObjKind × Ty)} {q : Place} {T : Ty} {w : Option Held} (good : Good tc H s q.root T)
     (put : s.put q w = some t)
-    (new : ∀ h, w = some h → (∃ ty, walk tc s ⟨q.root, []⟩ T q.path = some ty ∧ GoodHeld tc H ty h) ∨
+    (new : ∀ h, w = some h → (∃ ty, RowKept.walk tc s ⟨q.root, []⟩ T q.path = some ty ∧ GoodHeld tc H ty h) ∨
       ∀ v, h = .owned v → ∀ l o, v.at? l ≠ some (.handle o)) : Good tc H t q.root T := by
   intro o u held
   obtain ⟨l, e, get, at_, handle, state⟩ := held
@@ -277,11 +278,11 @@ theorem Good.put {H : List (ObjId × ObjKind × Ty)} {q : Place} {T : Ty} {w : O
     obtain ⟨v, rfl, below⟩ := found
     rcases new _ rfl with ⟨ty, there, value⟩ | plain
     · have safe : Protected q q := protect fun _ => Nat.le_refl _
-      have there' : walk tc t ⟨q.root, []⟩ T q.path = some ty := by
+      have there' : RowKept.walk tc t ⟨q.root, []⟩ T q.path = some ty := by
         rw [← edit.walk safe tc q.path ⟨q.root, []⟩ T (by cases q; rfl)]
         exact there
       rw [walk_suffix k q.path there'] at at_
-      have at_ : walk tc t q ty k = some e := at_
+      have at_ : RowKept.walk tc t q ty k = some e := at_
       rw [walk_owned here] at at_
       exact value o u (mem_typed.mpr ⟨k, e, below, at_, handle, state⟩)
     · exact (plain v rfl k o below).elim
@@ -305,11 +306,116 @@ theorem Good.apart {H : List (ObjId × ObjKind × Ty)} {q : Place} {r : Root} {T
 /-- The root an address with a type is under, and the walk to it. -/
 theorem address_walk [DecidableEq Ty] {rt : Root → Option Ty} {q : Place} {ty : Ty}
     (typed : RowEdit.addressTy tc s rt q = some ty) (there : s.placeExists q = true) :
-    ∃ T, rt q.root = some T ∧ walk tc s ⟨q.root, []⟩ T q.path = some ty := by
+    ∃ T, rt q.root = some T ∧ RowKept.walk tc s ⟨q.root, []⟩ T q.path = some ty := by
   unfold RowEdit.addressTy at typed
   obtain ⟨T, root, route⟩ := Option.bind_eq_some_iff.mp typed
   exact ⟨T, root, RowLastBinding.route_walk q.path.length q.path (Nat.le_refl _) ⟨q.root, []⟩ T ty route
     fun k lt => RowLastBinding.owned_prefix (r := q.root) (p := q.path) there k lt⟩
 
+/-- The type of a frozen handle's value is the one its object is named at. -/
+theorem frozenType_object {t u : Ty} (h : tc.frozenType t = some u) :
+    tc.object t = some (.frozen, u) ∧ tc.handle t = true := by
+  unfold TypeCells.frozenType at h
+  split at h
+  · rename_i object
+    split at h
+    · rename_i handle
+      exact ⟨by rw [object, Option.some.inj h], handle⟩
+    · cases h
+  · cases h
+
+/-- The root an address with a type is under, and the walk to it, where the
+place holds a value. -/
+theorem address_held [DecidableEq Ty] {rt : Root → Option Ty} {q : Place} {ty : Ty} {v : Owned}
+    (typed : RowEdit.addressTy tc s rt q = some ty) (get : s.get? q = some (.owned v)) :
+    ∃ T, rt q.root = some T ∧ RowKept.walk tc s ⟨q.root, []⟩ T q.path = some ty := by
+  unfold RowEdit.addressTy at typed
+  obtain ⟨T, root, route⟩ := Option.bind_eq_some_iff.mp typed
+  refine ⟨T, root, RowLastBinding.route_walk q.path.length q.path (Nat.le_refl _) ⟨q.root, []⟩ T ty route
+    fun k lt => ?_⟩
+  refine get_owned_of_below (l := q.path.drop k) (w := v) (fun nil => ?_) ?_
+  · have len := congrArg List.length nil
+    simp only [List.length_drop, List.length_nil] at len
+    omega
+  · have same : (Place.below ⟨q.root, []⟩ (q.path.take k)).below (q.path.drop k) = q := by
+      simp [Place.below, List.take_append_drop]
+    rw [same]
+    exact get
+
+/-- A frozen root's type is one the list has of its object, where the roots of
+declared types and the listed frozen values hold only handles of the list.
+What holds of each such object a stored handle names holds of this one. -/
+theorem occurrence_listed [DecidableEq Ty] {H : List (ObjId × ObjKind × Ty)} {rt : Root → Option Ty}
+    {o : ObjId} {T : Ty} (B : ObjId → Prop) (declared : ∀ r t, rt r = some t → Good tc H s r t)
+    (inner : ∀ x t, (x, ObjKind.frozen, t) ∈ H → Good tc H s (.frozen x) t)
+    (named : ∀ q x, s.get? q = some (.owned (.handle x)) → B x)
+    (found : RowEdit.FrozenOccurrence tc s rt o T) : (o, ObjKind.frozen, T) ∈ H ∧ B o := by
+  refine RowEdit.FrozenOccurrence.prove (fun x u => (x, ObjKind.frozen, u) ∈ H ∧ B x) ?_ ?_ found
+  · intro q x t u get addr names
+    obtain ⟨object, handle⟩ := frozenType_object names
+    obtain ⟨_, root, there⟩ := address_held addr get
+    exact ⟨(declared _ _ root).read there get x (.frozen, u)
+      (show (_, _) ∈ typedHandles tc t (.handle x) from
+        mem_typed.mpr ⟨[], t, by simp [Owned.at?], by simp [typeAtPath], handle, object⟩), named q x get⟩
+  · rintro x t ⟨listed, _⟩ v root l y e u at_ ty names
+    obtain ⟨object, handle⟩ := frozenType_object names
+    have whole : s.get? ⟨.frozen x, []⟩ = some (.owned v) := root
+    have get : s.get? (Place.below ⟨.frozen x, []⟩ l) = some (.owned (.handle y)) := by
+      rw [ov_get_path whole, at_]
+      rfl
+    exact ⟨inner x t listed y (.frozen, u) ⟨l, e, get, (walk_owned whole tc t l).trans ty, handle, object⟩,
+      named _ y get⟩
+
+theorem reach_listed [DecidableEq Ty] {H : List (ObjId × ObjKind × Ty)} {rt : Root → Option Ty} {hs : List Place}
+    {o : ObjId} {T : Ty} (B : ObjId → Prop) (declared : ∀ r t, rt r = some t → Good tc H s r t)
+    (inner : ∀ x t, (x, ObjKind.frozen, t) ∈ H → Good tc H s (.frozen x) t)
+    (named : ∀ q x, s.get? q = some (.owned (.handle x)) → B x)
+    (found : RowEdit.reachTy tc s rt hs (.frozen o) = some T) : (o, ObjKind.frozen, T) ∈ H ∧ B o := by
+  exact occurrence_listed B declared inner named (.of_reachTy found)
+
 end HandleTypes
+
+namespace EntryAnchors
+
+variable {Ty : Type} {b : Body Ty} {start : EntryStart} {written : List Place}
+  {s : Store} {q p : Place} {k : ObjId}
+
+/-- A live source is enumerated even when another field of the caller
+binding has changed. Use the current value at the original path. -/
+theorem Source.listed (origin : Source start written q k) (live : Live s q k p) :
+    q ∈ RowEdit.callerPaths s := by
+  obtain ⟨x, _, _, root, _⟩ := origin.caller
+  have get := live.handle
+  have current : ∃ v, s.root? q.root = some (.owned v) ∧ v.at? q.path = some (.handle k) := by
+    cases path : q.path with
+    | nil =>
+      refine ⟨.handle k, ?_, rfl⟩
+      simpa only [Store.get?, path] using get
+    | cons i rest =>
+      cases held : s.root? q.root with
+      | none => simp [Store.get?, path, held] at get
+      | some h =>
+        cases h with
+        | owned v =>
+          refine ⟨v, rfl, ?_⟩
+          simp only [Store.get?, path, held] at get
+          obtain ⟨w, hw, eq⟩ := Option.map_eq_some_iff.mp get
+          exact hw.trans (congrArg some (Held.owned.inj eq))
+        | _ => simp [Store.get?, path, held] at get
+  obtain ⟨v, held, atPath⟩ := current
+  rw [root] at held
+  refine List.mem_flatMap.mpr ⟨_, ov_root?_mem held, ?_⟩
+  change q ∈ v.handlePaths.map (fun path => Place.mk (.binding ([], 0) x) path)
+  exact List.mem_map.mpr ⟨q.path, HandleTypes.mem_paths _ _ atPath, by rw [← root]⟩
+
+/-- Current address typing is separate from the original parameter's
+permission. The listed head has the identity retained through forwarding. -/
+theorem ProtectedBy.typed_head {x : String} {tc : TypeCells Ty} {rt : Root → Option Ty} {t u : Ty}
+    (h : ProtectedBy b start x s q k p) (typed : RowEdit.addressTy tc s rt q = some t)
+    (kind : tc.frozenType t = some u) :
+    (k, u) ∈ (RowEdit.callerPaths s).filterMap (RowEdit.handleHead tc s rt) := by
+  refine List.mem_filterMap.mpr ⟨q, h.source.listed h.live, ?_⟩
+  simp only [RowEdit.handleHead, h.live.handle, typed, Option.bind_some, kind]
+
+end EntryAnchors
 end Kernel

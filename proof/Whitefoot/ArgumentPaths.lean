@@ -125,12 +125,6 @@ window at `w` leave or move. It may be that storage itself. -/
 def Sel.Outside (x : Sel) (w : Place) : Prop :=
   (w.covers x.storage = true → x.storage = w) ∧ ∀ b ∈ x.base?, b.toPlace ≠ w
 
-/-- Every step of a location, those of a loop-header summary's suffix after
-those of its known prefix. -/
-def Loc.allSteps : Loc T → List (StepR T)
-  | .path p => p.steps
-  | .cover a _ suffix _ => a.steps ++ suffix
-
 /-! ## The references of an activation as they were -/
 
 /-- Whether a root holds a reference. -/
@@ -243,8 +237,8 @@ parameters `ok` holds of.
   Each may be read as a call reaches it, a last `next` as `free` and a last
   `last` as `filled` (`stepsDuringCall`): the judgment tells the two parts
   apart from what it tells the slot of the moment apart from [WIN-2].
-- `removed`: where one of the two ends in a window's last or filled part, what
-  the other selects lies nowhere below the window and is no range of its
+- `removed`: where one of the two ends in the last or filled part of a window
+  outside frozen values, whose elements no step removes, what the other selects lies nowhere below the window and is no range of its
   elements, an empty one included (`Sel.Outside`), and the whole of it is apart
   from the window.
 - `constant`: a parameter the row writes refers to no named constant. -/
@@ -256,7 +250,7 @@ structure CoversApart [DecidableEq T] [TypeSys T] [ContractReads K] (ok : String
     (∀ X, (⟨.refParam x, xs'⟩ : RPlace T).Present o.tc val now act X → X.Apart Y) ∧
       ∀ k Z, (⟨.refParam x, xs'.take k⟩ : RPlace T).Stands o.tc val now act Z → Y.clears Z
   removed : ∀ v w x y xs ys t a, o.CoverAt bnd v x xs → o.CoverAt bnd w y (ys ++ [.part t a]) → x ≠ y →
-    ok x → ok y → (v || w) = true → a.holdsLast = true → ∀ W, (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one W) →
+    ok x → ok y → (v || w) = true → a.holdsLast = true → ∀ W, W.root.isFrozen = false → (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one W) →
     (∀ k Z, PlainSteps (xs.take k) → (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act Z → Z.Outside W) ∧
       ∀ X, PlainSteps xs → (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X → X.Apart (.one W)
   constant : ∀ e ∈ bnd.row, e.cat = .writes → ∀ u, rootSel now act (.refParam e.root) = some u →
@@ -309,7 +303,8 @@ def OverlapAt.OwnEntries (o : OverlapAt T) (self : Boundary T K) (x : String) (v
 entries of its row at one parameter (`OverlapAt.OwnEntries`), one of them a
 write: a place the first selects, or holds below the present length where it
 ends in a range past it, overlaps none of the other's and covers no storage a
-standing part of the other's path ends at. The function's own body is judged
+standing part of the other's path ends at, outside frozen storage [SHARE-1].
+The function's own body is judged
 against each entry alone [EFF-2], so nothing a node of it answers says this
 (`rowApart` speaks of two parameters). -/
 def OwnEntriesApart [DecidableEq T] (self : Boundary T K) (o : OverlapAt T) (val : Valuation) (now : Store)
@@ -318,8 +313,8 @@ def OwnEntriesApart [DecidableEq T] (self : Boundary T K) (o : OverlapAt T) (val
     ((⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X ∨
       (⟨.refParam x, xs⟩ : RPlace T).StandsBelow o.tc val now act X) → ∀ p ∈ X.places,
     (∀ Y, ((⟨.refParam x, ys⟩ : RPlace T).Stands o.tc val now act Y ∨
-        (⟨.refParam x, ys⟩ : RPlace T).StandsBelow o.tc val now act Y) → ∀ q ∈ Y.places, p.overlaps q = false) ∧
-      ∀ k z, (⟨.refParam x, ys.take k⟩ : RPlace T).Stands o.tc val now act z → p.covers z.storage = false
+        (⟨.refParam x, ys⟩ : RPlace T).StandsBelow o.tc val now act Y) → ∀ q ∈ Y.places, p.clashes q = false) ∧
+      ∀ k z, (⟨.refParam x, ys.take k⟩ : RPlace T).Stands o.tc val now act z → p.strikes z.storage = false
 
 /-- Answers that `pr` gives and that are true of store `st`, those whether two
 places are apart left aside, from which OWN-7's judgment separates two

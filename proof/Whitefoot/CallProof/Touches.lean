@@ -38,19 +38,19 @@ def Meets (x : Sel) (w : Place) : Prop := ∀ u : Sel, u.holds w = true → ¬ u
 theorem Inside.meets {x : Sel} {w : Place} (h : Inside x w) : Meets x w := by
   intro u there apart
   obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp there
-  have clear : u.holds x.storage = false := clears_of_apart apart
+  have clear : u.holds x.storage = false := clears_of_apart apart h.outsideFrozen
   rw [ov_holds_iff.mpr ⟨q, hq, ov_covers_trans cov h.2⟩] at clear
   cases clear
 
 theorem Meets.around {x y : Sel} {w : Place} (h : Meets x w) (enc : Encloses (some y) x.places x.base?) : Meets y w :=
-  fun u there apart => h u there (apart_under apart (encloses_self u) enc)
+  fun u there apart => h u there (apart_under apart (encloses_self (st := {}) u).outside enc)
 
 theorem Meets.begins {x x' : Sel} {w : Place} (h : Meets x w) (pre : x.IsPrefix x') : Meets x' w :=
   fun u there apart => h u there (prefix_apart (Sel.IsPrefix.refl u) pre apart)
 
 theorem Meets.root {x : Sel} {w : Place} (h : Meets x w) {ok : Root → Prop} (r : x.RootsIn ok) : ok w.root := by
   refine Classical.byContradiction fun no => h (.one w) (one_holds w) ?_
-  refine (roots_apart (A := fun R => ¬ ok R) (B := ok) (fun _ a b => a b) ⟨fun p hp => ?_, fun b hb => ?_⟩ r).1
+  refine (roots_apart (A := fun R => ¬ ok R) (B := ok) (fun _ _ a b => a b) ⟨fun p hp => ?_, fun b hb => ?_⟩ r).1
   · obtain rfl := List.mem_singleton.mp hp
     exact no
   · cases hb
@@ -150,7 +150,8 @@ bounds and select the same. -/
 theorem reads_select {l l' : Loc T} {x : Sel} (h : l.ReadsAs v v' tg tg' l') (held : l.heldAt tc v s a tg = true)
     (target : l.targetHeld tc v s a tg = true) (sel : l.select tc v s a tg = some x)
     (root : ∀ z, rootSel s a l.known.root = some z →
-      rootSel u b l'.known.root = some z ∧ z.RootsIn fun R => s.root? R = u.root? R) :
+      rootSel u b l'.known.root = some z ∧ z.RootsIn fun R => s.root? R = u.root? R)
+    (frozen : ∀ o, s.root? (.frozen o) = u.root? (.frozen o)) :
     l'.heldAt tc v' u b tg' = true ∧ l'.targetHeld tc v' u b tg' = true ∧ l'.select tc v' u b tg' = some x := by
   cases l with
   | path p =>
@@ -159,7 +160,7 @@ theorem reads_select {l l' : Loc T} {x : Sel} (h : l.ReadsAs v v' tg tg' l') (he
     | path q =>
       obtain ⟨_, shapes, vals⟩ := h
       have there := stands_alike (r := p.root) (r' := q.root) (ts := p.steps) (us := q.steps)
-        (show (⟨p.root, p.steps⟩ : RPlace T).Stands tc v s a x from ⟨held, sel⟩) shapes vals root
+        (show (⟨p.root, p.steps⟩ : RPlace T).Stands tc v s a x from ⟨held, sel⟩) shapes vals root (closed_of_frozen frozen)
       exact ⟨there.1, rfl, there.2⟩
   | cover p t ss m =>
     cases l' with
@@ -169,9 +170,9 @@ theorem reads_select {l l' : Loc T} {x : Sel} (h : l.ReadsAs v v' tg tg' l') (he
       have cut := ViewsProof.cut_of_held held target sel p.steps.length
       rw [show (Loc.cover p t ss m).known.take p.steps.length = p from ViewsProof.take_whole p] at cut
       obtain ⟨y, sy, _⟩ := cut_stands cut
-      have sy' := stands_alike (r := p.root) (r' := q.root) (ts := p.steps) (us := q.steps) sy shapes₀ vals₀ root
+      have sy' := stands_alike (r := p.root) (r' := q.root) (ts := p.steps) (us := q.steps) sy shapes₀ vals₀ root (closed_of_frozen frozen)
       obtain ⟨nd₀, z, hz, walk⟩ := steps_of_stands (r := p.root) (ts := p.steps) sy
-      have roots := steps_roots (root z hz).2 nd₀ walk
+      have roots := steps_roots (root z hz).2 nd₀ walk (closed_of_frozen frozen)
       simp only [Loc.heldAt, Bool.and_eq_true, Bool.not_eq_true'] at held
       obtain ⟨⟨_, no⟩, steps⟩ := held
       have nd : .deref ∉ ss := fun mem => by
@@ -187,8 +188,8 @@ theorem reads_select {l l' : Loc T} {x : Sel} (h : l.ReadsAs v v' tg tg' l') (he
         simp only [Loc.select, e] at sel
         have enc := cover_iff.mp target.2
         rw [show concretize tc v s a p = some y from sy.2] at enc
-        have walk' := steps_alike (from_shapes shapes false) vals (fun no => by cases no) nd (roots_under enc roots)
-          (ViewsProof.stepsFrom_of_held steps sel)
+        have walk' := steps_alike (from_shapes shapes false) vals (fun no => by cases no) nd (roots_under enc.outside roots frozen)
+          (ViewsProof.stepsFrom_of_held steps sel) (closed_of_frozen frozen)
         refine ⟨?_, ?_, ?_⟩
         · simp only [Loc.heldAt, Bool.and_eq_true, Bool.not_eq_true', e', Option.all_some]
           refine ⟨⟨sy'.1, ?_⟩, held_steps walk'⟩
@@ -198,7 +199,10 @@ theorem reads_select {l l' : Loc T} {x : Sel} (h : l.ReadsAs v v' tg tg' l') (he
         · simp only [Loc.targetHeld, e', Option.any_some, Bool.and_eq_true]
           refine ⟨target.1, cover_iff.mpr ?_⟩
           rw [show concretize tc v' u b q = some y from sy'.2]
-          exact enc
+          have carry : ∀ q, Covered s (some y) q → Covered u (some y) q :=
+            fun _ h => h.imp_right fun hit =>
+              hit.kept (fun _ hp => (reach_root roots hp).symm) (fun o => (frozen o).symm)
+          exact ⟨fun q hq => carry q (enc.1 q hq), fun b hb => (enc.2 b hb).imp_left (carry b)⟩
         · simp only [Loc.select, e']
           exact fold_steps walk'
 
@@ -221,12 +225,13 @@ def LocTouches (k : Bool) (tc : TypeCells T) (val : Valuation) (st : Store) (act
 
 theorem LocTouches.alike {k : Bool} {l l' : Loc T} {w : Place} (h : LocTouches k tc v s a tg l w)
     (reads : l.ReadsAs v v' tg tg' l') (root : ∀ z, rootSel s a l.known.root = some z →
-      rootSel u b l'.known.root = some z ∧ z.RootsIn fun R => s.root? R = u.root? R) :
+      rootSel u b l'.known.root = some z ∧ z.RootsIn fun R => s.root? R = u.root? R)
+    (frozen : ∀ o, s.root? (.frozen o) = u.root? (.frozen o)) :
     LocTouches k tc v' u b tg' l' w := by
   obtain ⟨c, us, x, rfl, nd, held, target, sel, how⟩ := h
   obtain ⟨c', us', rfl, reads', shapes⟩ := reads_split reads
   rw [extend_root, extend_root] at root
-  obtain ⟨held', target', sel'⟩ := reads_select reads' held target sel root
+  obtain ⟨held', target', sel'⟩ := reads_select reads' held target sel root frozen
   have empty : us = [] → us' = [] := fun e => by
     rw [e] at shapes
     exact List.map_eq_nil_iff.mp (Eq.symm shapes)
@@ -247,7 +252,7 @@ theorem LocTouches.alike {k : Bool} {l l' : Loc T} {w : Place} (h : LocTouches k
 separated on no true grounds. -/
 theorem touches_apart {o : OverlapAt T} {val : Valuation} {entry now : Store} {act : ActId}
     {targets : Nat × String → Option Sel} {l r : Loc T} {w : Place}
-    (hl : LocTouches true o.tc val now act targets l w) (hr : LocTouches false o.tc val now act targets r w)
+    (nf : w.root.isFrozen = false) (hl : LocTouches true o.tc val now act targets l w) (hr : LocTouches false o.tc val now act targets r w)
     (sep : Grounded o val entry now act l r) : False := by
   obtain ⟨_, facts, rows, gone, _, judged⟩ := sep
   obtain ⟨q, vs, y, rfl, _, hq, tq, sq, how⟩ := hl
@@ -266,13 +271,14 @@ theorem touches_apart {o : OverlapAt T} {val : Valuation} {entry now : Store} {a
         rwa [List.take_zero, extend_nil] at this
       have clear : y.holds x.storage = false := ViewsProof.cutClears facts rows judged.symm cut known
         ((ViewsProof.targetHeld_extend c us).trans tc') hc tc' hq tq sc sq
+        ((ov_frozen_covers (covered_storage low)).trans nf)
       obtain ⟨z, hz, cov⟩ := ov_holds_iff.mp there
       rw [ov_holds_iff.mpr ⟨z, hz, ov_covers_trans cov (covered_storage low)⟩] at clear
       cases clear
   · rcases side with rfl | low
     · rw [extend_nil] at judged
-      exact meets _ (one_holds w) (removed_apart facts gone last judged.symm plain hc tc' hq tq sc sq).swap
-    · exact low (removed_outside facts rows gone last judged.symm plain known hc tc' hq tq sc sq)
+      exact meets _ (one_holds w) (removed_apart facts gone last judged.symm plain hc tc' hq tq sc sq nf).swap
+    · exact low (removed_outside facts rows gone last judged.symm plain known hc tc' hq tq sc sq nf)
 
 /-! ## What a path and a function's covers touch -/
 
@@ -298,15 +304,15 @@ theorem reaches_touches {o : OverlapAt T} {val : Valuation} {st : Store} {act : 
 storage's root. -/
 theorem touch_root {k : Bool} {o : OverlapAt T} {val : Valuation} {st : Store} {act : ActId}
     {targets : Nat × String → Option Sel} {p : CodePath} {w : Place}
-    (rooted : ∀ l, o.resolve p = some l → l.known.root = p.root) (h : PathTouches k o val st act targets p w) :
+    (nf : w.root.isFrozen = false) (rooted : ∀ l, o.resolve p = some l → l.known.root = p.root) (h : PathTouches k o val st act targets p w) :
     ∃ z, rootSel st act p.root = some z ∧ ∀ ok : Root → Prop, z.RootsIn ok → ok w.root := by
   cases k with
-  | true => exact reaches_root rooted (reaches_touches.mpr h)
+  | true => exact reaches_root nf rooted (reaches_touches.mpr h)
   | false =>
     obtain ⟨_, res, c, us, x, rfl, _, held, target, sel, _, meets, _⟩ := h
     obtain ⟨z, hz, roots⟩ := select_roots held target sel
     rw [← extend_root c us, rooted _ res] at hz
-    exact ⟨z, hz, fun ok r => meets.root (roots ok r)⟩
+    exact ⟨z, hz, fun ok r => meets.root (roots ok r) nf⟩
 
 variable [TypeSys T] [ContractReads K]
 
@@ -331,6 +337,7 @@ variable {self : Boundary T K} {o : OverlapAt T} {val : Valuation} {st : Store} 
 
 /-- `covers_transfer`, of a cover that touches a storage. -/
 theorem touch_transfer {k : Bool} {o₀ : OverlapAt T} {v₀ : Valuation} {s₀ : Store} {a₀ : ActId}
+    (frozen : ∀ x, st.root? (.frozen x) = s₀.root? (.frozen x))
     (h : CoverTouches k self o val st act w) (cells : o.tc = o₀.tc)
     (alike : ∀ w c x ts, (w, c) ∈ comparedCovers self → c.root = .refParam x →
       o.resolve c = some (.path ⟨.refParam x, ts⟩) →
@@ -340,12 +347,12 @@ theorem touch_transfer {k : Bool} {o₀ : OverlapAt T} {v₀ : Valuation} {s₀ 
       rootSel s₀ a₀ (.refParam x) = some u ∧ u.RootsIn fun R => st.root? R = s₀.root? R) :
     CoverTouches k self o₀ v₀ s₀ a₀ w := by
   cases k with
-  | true => exact names_transfer h cells alike refs
+  | true => exact names_transfer frozen h cells alike refs
   | false =>
     obtain ⟨e, he, ts, res, n, x, plain, hx, meets, side⟩ := h
     obtain ⟨us, res', shapes, vals⟩ := alike _ _ e.root ts (row_cover he) rfl res
     have hx' := stands_alike hx (shapes_take shapes n) (positions_take vals n)
-      fun z hz => refs _ _ e.root z (row_cover he) rfl hz
+      (fun z hz => refs _ _ e.root z (row_cover he) rfl hz) (closed_of_frozen frozen)
     rw [cells] at hx'
     refine ⟨e, he, us, res', n, x, plain_shapes (shapes_take shapes n) plain, hx', meets, side.imp_left fun le => ?_⟩
     rw [← from_length (from_shapes shapes false)]
@@ -354,7 +361,7 @@ theorem touch_transfer {k : Bool} {o₀ : OverlapAt T} {v₀ : Valuation} {s₀ 
 /-- An access at a node, under a reference parameter of the function, that
 touches a storage is under a cover of the row that does [EFF-2]. -/
 theorem cover_of_touch {k : Bool} {prog : Prog T K} {b : BodyView T} {i : Nat} {x : PathAccess} {y : String}
-    {targets : Nat × String → Option Sel} (exact_ : eff2Check prog self b = none) (lt : i < b.nodes.length)
+    {targets : Nat × String → Option Sel} (nf : w.root.isFrozen = false) (exact_ : eff2Check prog self b = none) (lt : i < b.nodes.length)
     (mem : x ∈ nodeContributes prog b i) (write : k = true → x.write = true) (root : x.path.root = .refParam y)
     (cut : ∀ (a : CodePath) n l, o.resolve a = some l →
       ∃ l', o.resolve { a with steps := a.steps.take n } = some l' ∧ l'.CutOf l)
@@ -365,7 +372,7 @@ theorem cover_of_touch {k : Bool} {prog : Prog T K} {b : BodyView T} {i : Nat} {
     (h : PathTouches k o val st act targets x.path w) : CoverTouches k self o val st act w := by
   cases k with
   | true =>
-    exact cover_of_write exact_ lt mem (write rfl) root cut (fun c l => own true c l) projection (reaches_touches.mpr h)
+    exact cover_of_write exact_ lt mem (write rfl) root cut (fun c l => own true c l) projection nf (reaches_touches.mpr h)
   | false =>
     obtain ⟨l, res, c, us, z, rfl, _, held, target, sel, plain, meets, side⟩ := h
     obtain ⟨e, he, name, steps, _⟩ := stated_by_row exact_ lt mem root
@@ -400,7 +407,7 @@ theorem cover_of_touch {k : Bool} {prog : Prog T K} {b : BodyView T} {i : Nat} {
         Meets x w ∧ (ts.length ≤ n ∨ ¬ x.Outside w) by
       obtain ⟨n, u, safe, stands, hit, side'⟩ := this
       refine ⟨n, u, plain_shapes (shapes_take shapes n) safe,
-        stands_alike stands (shapes_take shapes n) (positions_take vals n) ?_, hit, ?_⟩
+        stands_alike stands (shapes_take shapes n) (positions_take vals n) ?_ (closed_of_frozen (fun _ => rfl)), hit, ?_⟩
       · exact fun _ h => ⟨h, fun _ _ => rfl, fun _ _ => rfl⟩
       · rw [← from_length (from_shapes shapes false)]
         exact side'

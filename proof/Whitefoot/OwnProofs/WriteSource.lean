@@ -311,6 +311,7 @@ theorem write_structural (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nonre
     exact .own y (by rw [whole]; rfl)
   | some p =>
     obtain ⟨sel, _, member, fresh, typed⟩ := operand p place
+    have address := (x.edit_address nonread p).trans address
     have noWord : ∀ i, p.steps.getLast? ≠ some (.measure i) := by
       intro i last
       obtain ⟨ys, steps⟩ := List.getLast?_eq_some_iff.mp last
@@ -344,8 +345,8 @@ private theorem window_parts {d : RowRun C P Ty} {pre : List (Ev Ty)} {op : RPla
     cases z with
     | elems q es => simp [formationStep, selStep] at last
     | one q =>
-      have base : RowEdit.storageAt d.R.tc k.take.before (d.R.rootTy d.st.frames k.take.before) q =
-          some k.windowTy := beq_iff_eq.mp fits
+      have base : RowEdit.storageAt d.R.tc k.take.before
+          (d.typesAfter k.take.before k.take.prior (op.extend [.part k.windowTy .last])) q = some k.windowTy := beq_iff_eq.mp fits
       exact (Bool.or_eq_false_iff.mp (RowEdit.storage_facts base).2.1).1
   · cases last
 
@@ -531,7 +532,8 @@ theorem consume_origin (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (kind : 
   obtain ⟨_, matched, _, _⟩ := facts pre e sa at'
   obtain ⟨kind', mark'⟩ := matched_kind matched
   obtain ⟨l, loc, here⟩ := List.any_eq_true.mp (matched_storage matched (matched_consume matched kind))
-  have here := (Bool.and_eq_true_iff.mp here).1
+  have stored := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp here).2).2
+  have stored := (Bool.or_eq_true_iff.mp stored).resolve_left (by simp [kind])
   rw [kind] at kind'
   rw [mark] at mark'
   obtain ⟨post, left, right, events, inside, count⟩ := id at'
@@ -539,7 +541,7 @@ theorem consume_origin (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (kind : 
   have binding : ∀ y, l.known.root = .binding y → l.known.hasDeref = false →
       ∃ y, x.access.place.root = .binding d.f.act y := by
     intro y root nd
-    obtain ⟨r, hr, cover⟩ := rootCovers nd here
+    obtain ⟨r, hr, cover⟩ := storedRoot nd stored
     rw [root] at hr
     have eq : r = Place.binding d.f.act y := ov_reach_one.mp hr
     exact ⟨y, (ov_covers_iff.mp cover).1.trans (congrArg Place.root eq)⟩

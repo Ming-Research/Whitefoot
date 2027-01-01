@@ -146,6 +146,12 @@ theorem firstCase_premises (env : Env) (m : Machine SourcePt)
   runPremises_of_walk firstCase_realizes firstCaseIns_eq firstCase_typedWalk firstCaseNode_realized
     firstCaseNode_live (fun _ _ h => (Bool.and_eq_true_iff.mp h).1)
     (fun _ _ h => by simpa using (Bool.and_eq_true_iff.mp h).2) (fun _ _ _ => rfl) firstCase_consts
+    (fun _ _ _ => FrozenContentsFit.of_no_handles fun t => by
+      change firstCaseCells.frozenType t = none
+      simp only [TypeCells.frozenType, firstCaseCells]
+      by_cases h : (t == "Shared<u64>") = true
+      · simp [h]
+      · by_cases k : (t == "Shared<u8>") = true <;> simp [h, k])
     (fun _ x _ _ => wordsThere_of_wordless firstCase_wordless x) env m hr
 
 /-- The first case's run, as the statements of part L4 take it. -/

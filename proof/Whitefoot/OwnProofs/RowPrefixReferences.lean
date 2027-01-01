@@ -267,6 +267,7 @@ private theorem local_location {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {
   have hrow := List.all_eq_true.mp allowed l mem
   let s := formationStore d.m.store x.before d.f.act l.known.root
   obtain ⟨r, hr, cover⟩ := rootCovers (by simpa using (Bool.and_eq_true_iff.mp hrow).1) concrete
+    (by rw [localRoot]; rfl)
   have actual : r.root = .binding d.f.act name :=
     (ov_covers_iff.mp cover).1.symm.trans localRoot
   rw [Joins.known_root] at hr

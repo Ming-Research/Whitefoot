@@ -117,7 +117,7 @@ def RPlace.duringCall (p : RPlace Ty) : RPlace Ty := { p with steps := stepsDuri
 below its current target. -/
 def Loc.duringCall : Loc Ty → Loc Ty
   | .path p => .path p.duringCall
-  | .cover a t suffix measured => .cover a t (stepsDuringCall suffix) measured
+  | .cover a t suffix crossed => .cover a t (stepsDuringCall suffix) crossed
 
 end
 
@@ -199,7 +199,8 @@ end
 
 /-- OWN-7, line 1: in a realized run, where the judgment at a frame's node
 says two resolved places are disjoint, no machine place the one selects
-overlaps one the other selects: for places whose subscripts and ranges are
+overlaps one the other selects, outside the value of a frozen object
+(`Place.clashes`), which two handles may name [SHARE-1]: for places whose subscripts and ranges are
 within their bases' `len` in the machine's store, under the run's values of
 their captured symbols (`boundsHold`), with each step meeting the shape
 conditions at the selection it steps from (`shapedAlong`, `Sel.stepShaped`):
@@ -216,13 +217,14 @@ def OverlapSound : Prop :=
     ∀ p q : RPlace Ty, judge R.tc (R.pr fn j) p q = .disjoint →
       boundsHold R.tc (R.val m f) m.store f.readAct p = true → boundsHold R.tc (R.val m f) m.store f.readAct q = true →
       shapedAlong R.tc (R.val m f) m.store f.readAct p = true → shapedAlong R.tc (R.val m f) m.store f.readAct q = true →
-      ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.overlaps b = false
+      ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.clashes b = false
 
 /-- OWN-7, lines 4 and 11: where the judgment says one place, the two select
 the same machine places; where every position is transparent, and where the
 two are equal or disjoint as the exchange reads it (`equalOrDisjoint`)
 [OP-11], every pair of them is equal or does not overlap, in a store whose
-references the frame agrees with (`heldWellFormed`). -/
+references the frame agrees with (`heldWellFormed`). It holds in a frozen
+object's value too: two handles name one object, and then one place, or two. -/
 def SameOrDisjointSound : Prop :=
   ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j → heldWellFormed m.store f.readAct = true →
@@ -237,7 +239,7 @@ def SameOrDisjointSound : Prop :=
 descendant of R, on either side of the judgment. -/
 def CoverSound : Prop :=
   ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Query Ty → Bool) (a : RPlace Ty)
-    (t : Nat × String) (s : List (StepR Ty)) (crossed : Bool) (q : RPlace Ty),
+    (t : Nat × String) (s : List (StepR Ty)) (crossed : PathCrossings) (q : RPlace Ty),
     q.root = a.root → (q.steps <+: a.steps ∨ a.steps <+: q.steps) →
       judgeLoc tc pr (.cover a t s crossed) (.path q) ≠ .disjoint ∧
         judgeLoc tc pr (.path q) (.cover a t s crossed) ≠ .disjoint
@@ -607,27 +609,61 @@ def HostValuesHoldNoHandleAt (R : Realized C P Ty) (m : Machine P) : Prop :=
 
 def HostValuesHoldNoHandle (R : Realized C P Ty) : Prop := ∀ m, HostValuesHoldNoHandleAt R m
 
-/-- Every row step of a running frame hands on only handles its events' own
-accesses found, each at the type it was found at (`handleTypesKeptFrom`): in
-an operation's result, in the arguments of a call, a self-tail transfer, an
-update and a start, in a
-returned value, and as the object of a further handle or of a statement begun.
-Realization holds these values to their shapes, and a handle's shape does not
-say of what kind its object is nor what type it was created at; what an assignment, an exchange, a
-selection and an aggregate write, realization follows to what the row found
-(`evWrites`). It speaks of one row and of no frame's agreement. The operation
-table's rows owe it for the operations, and the construct table for the rest,
-in #1225. -/
-def RowsKeepHandleTypesAt (R : Realized C P Ty) (m : Machine P) : Prop :=
-  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+/-- The typed handles root `r` holds in store `s`, at the type `rt` gives it
+(`typedHandles`). -/
+def rootHandles (tc : TypeCells Ty) (rt : Root → Option Ty) (s : Store) (r : Root) : List (ObjId × ObjKind × Ty) :=
+  match s.root? r, rt r with
+  | some h, some t => h.typedHandles tc t
+  | _, _ => []
+
+/-- The typed handles the roots of store `s` hold. -/
+def storedHandles (tc : TypeCells Ty) (rt : Root → Option Ty) (s : Store) : List (ObjId × ObjKind × Ty) :=
+  s.roots.flatMap fun x => rootHandles tc rt s x.1
+
+/-- Whether root `r` of `u`, a store a row begun in `s` leaves after some of
+its accesses, holds each typed handle alike a root of `s` does. A state that a
+begin has just given a type is as `s` holds it, and a handle `s` holds names
+its object at that type. -/
+def rootKeepsTypes (tc : TypeCells Ty) (before after : Root → Option Ty) (s u : Store) (r : Root) : Bool :=
+  (rootHandles tc after u r).all (storedHandles tc before s).contains ||
+    (u.root? r == s.root? r &&
+      match r, after r with
+      | .state o, some t => (storedHandles tc before s).contains (o, .shared, t)
+      | _, _ => false)
+
+/-- Every handle of a frozen object visible at a successful cut of the
+row has the identity and content type of one present on entry. A newly
+opened state can supply it at the type of the shared handle that opened
+that unchanged state. The continuation may have stopped [SHARE-1]. -/
+def PrefixHandleOriginsOn (R : Realized C P Ty) (m : Machine P)
+    (frames : Strand P → List (Frame P)) (runs : StrandId → Strand P → Frame P → Prop) : Prop :=
+  ∀ s st f, runs s st f →
+    ∀ n u, rowStoreBefore R.code m st f n = some u →
+      ∀ q o t, RowEdit.handleHead R.tc u (stackRootTy R.prog R.nodeOf (frames st) u) q = some (o, t) →
+        (∃ p, RowEdit.handleHead R.tc m.store (stackRootTy R.prog R.nodeOf (frames st) m.store) p = some (o, t)) ∨
+        ∃ i a, q.root = .state i ∧ u.root? (.state i) = m.store.root? (.state i) ∧
+          stackRootTy R.prog R.nodeOf (frames st) u (.state i) = some a ∧
+          (i, ObjKind.shared, a) ∈ storedHandles R.tc (stackRootTy R.prog R.nodeOf (frames st) m.store) m.store ∧
+          RowEdit.handleHead R.tc m.store (fun r => if r = .state i then some a else none) q = some (o, t)
+
+/-- Include every running frame, even when the row stops. -/
+def PrefixHandleOrigins [PointReading P] (R : Realized C P Ty) (m : Machine P) : Prop :=
+  PrefixHandleOriginsOn R m (fun st => readFrames R.nodeOf st.frames) (RunningFrame R.code R.env m)
+
+/-- A completed row hands on only handles found at their declared types.
+The operation and construct tables also account for intermediate storage,
+including the successful accesses preceding a stop. -/
+def RowsKeepHandleTypesAt [PointReading P] (R : Realized C P Ty) (m : Machine P) : Prop :=
+  (∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
     (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P),
     OrderedFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
     nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
     R.result m st f = .ok store evs ctl →
     handleTypesKeptFrom (keyWidths (R.val m f)) c R.prog (rowStoreBefore R.code m st f) (RowEvent.accesses evs) ctl
-      0 0 a node.evs = true
+      0 0 a node.evs = true) ∧
+  PrefixHandleOrigins R m
 
-def RowsKeepHandleTypes (R : Realized C P Ty) : Prop := ∀ m, RowsKeepHandleTypesAt R m
+def RowsKeepHandleTypes [PointReading P] (R : Realized C P Ty) : Prop := ∀ m, RowsKeepHandleTypesAt R m
 
 /-- The store a scope exit's `k`th release meets: the row's, each place an
 earlier release of the exit names consumed. -/

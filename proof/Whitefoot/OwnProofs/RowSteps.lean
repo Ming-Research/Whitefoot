@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.OwnProofs.Anchors
+public import Whitefoot.OwnProofs.ReachRoots
 public import Whitefoot.OwnProofs.RowInput
 public import Whitefoot.OwnProofs.Store
 public import Whitefoot.OwnProofs.Joins
@@ -20,6 +22,73 @@ of the invariant, the shape of what a holder selects among them
 
 
 namespace Kernel
+
+section
+variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {val : Valuation} {entry : Store}
+  {act : ActId} {before later : Nat → Option Store} {xs ys : List Access}
+  {ss ts : List (SAccess Ty)} {stop : Option Store}
+
+/-- A cut depends only on the previous results and the current address. -/
+theorem crossingAt_of_prefix {n : Nat} {now : Option Store}
+    (prior : ss.take n = ts.take n) (next : ss[n]? = ts[n]?)
+    (same : ∀ i, i < n → foundAt before xs i = foundAt later ys i)
+    (h : crossingAt c val entry later act ys ts n now = true) :
+    crossingAt c val entry before act xs ss n now = true := by
+  have eq : (fun i => if i < n then foundAt before xs i else none) =
+      (fun i => if i < n then foundAt later ys i else none) := by
+    funext i
+    split
+    · exact same i ‹_›
+    · rfl
+  unfold crossingAt
+  rw [prior, next, eq]
+  exact h
+
+/-- Restrict completed checks to the successful accesses of a shorter row.
+The shorter row need not have an access after its cut. -/
+theorem completedCrossings_prefix (size : xs.length ≤ ys.length)
+    (static : ∀ n, n < xs.length → ss.take n = ts.take n ∧ ss[n]? = ts[n]?)
+    (made : ∀ n, n < xs.length → xs[n]? = ys[n]?)
+    (stores : ∀ n, n < xs.length → before n = later n)
+    (h : completedCrossings c val entry later act ys ts stop = true) :
+    completedCrossings c val entry before act xs ss none = true := by
+  have results : ∀ i, i < xs.length → foundAt before xs i = foundAt later ys i := by
+    intro i lt
+    unfold foundAt
+    rw [made i lt, stores i lt]
+  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr ?_, rfl⟩
+  intro n mem
+  have lt := List.mem_range.mp mem
+  obtain ⟨prior, next⟩ := static n lt
+  have checks := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 n
+    (List.mem_range.mpr (Nat.lt_of_lt_of_le lt size))
+  obtain ⟨useNow, result⟩ := Bool.and_eq_true_iff.mp checks
+  refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
+  · rw [stores n lt]
+    exact crossingAt_of_prefix prior next (fun i hi => results i (Nat.lt_trans hi lt)) useNow
+  · rw [next, results n lt]
+    exact result
+
+/-- At a next attempt on a successful run the actual store is the store
+before that access. The attempt uses none of its result. -/
+theorem completedCrossings_attempt {a : Access} {s : Store}
+    (here : before xs.length = some s)
+    (h : completedCrossings c val entry before act (xs ++ a :: ys) ss none = true) :
+    completedCrossings c val entry before act xs ss (some s) = true := by
+  have made : ∀ i, i < xs.length → xs[i]? = (xs ++ a :: ys)[i]? :=
+    fun _ lt => (List.getElem?_append_left lt).symm
+  have prefixChecks := completedCrossings_prefix (ss := ss) (by simp) (fun _ _ => ⟨rfl, rfl⟩)
+    made (fun _ _ => rfl) h
+  have step := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 xs.length (by simp)
+  have useNow := (Bool.and_eq_true_iff.mp step).1
+  rw [here] at useNow
+  refine Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp prefixChecks).1, ?_⟩
+  refine crossingAt_of_prefix rfl rfl ?_ useNow
+  intro i lt
+  unfold foundAt
+  rw [made i lt]
+
+end
 
 variable {kw : ReadWidths}
 
@@ -97,6 +166,55 @@ theorem execRow_induction (r : StrandReach) (start : Row P) (initial final : Sto
     simp only [execRow, RowResult.ok.injEq] at run
     rw [← run.1, ← run.2.1]
     exact q
+
+/-- No row changes a frozen value. -/
+theorem execRow_frozen {r : StrandReach} {start : Row P} {initial final : Store} {events : List RowEvent}
+    {ctl : Control P} (ok : execRow r start initial [] = .ok final events ctl) :
+    final.frozenRoots = initial.frozenRoots :=
+  execRow_induction r start initial final events ctl ok (fun s _ => s.frozenRoots = initial.frozenRoots) rfl
+    fun _ move _ same => (RowEdit.advance_frozen move).trans same
+
+/-- Cutting a row replaces its continuation with a finish. That execution
+cannot edit frozen storage, even if the original continuation gets stuck. -/
+theorem rowStoreBefore_frozen {C : Type} [Code C P] {c : C} {m : Machine P} {st : Strand P}
+    {f : Frame P} {n : Nat} {u : Store} (cut : rowStoreBefore c m st f n = some u) :
+    u.frozenRoots = m.store.frozenRoots := by
+  unfold rowStoreBefore at cut
+  split at cut
+  · cases cut
+    rfl
+  dsimp only at cut
+  split at cut
+  · rename_i ok
+    cases cut
+    exact execRow_frozen ok
+  · cases cut
+
+/-- Transfer a property of object identities and content types from row
+entry to every type found at a cut. The only additional entry sources are
+the states of typed shared handles. Nested handles are read at entry too. -/
+theorem PrefixHandleOrigins.transfer {C Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty]
+    {R : Realized C P Ty} {m : Machine P} (origins : PrefixHandleOrigins R m)
+    {s : StrandId} {st : Strand P} {f : Frame P} (run : RunningFrame R.code R.env m s st f)
+    {n : Nat} {u : Store} (cut : rowStoreBefore R.code m st f n = some u)
+    (A : ObjId → Ty → Prop)
+    (entry : ∀ p o t, RowEdit.handleHead R.tc m.store (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) m.store) p = some (o, t) → A o t)
+    (opened : ∀ i a, (i, ObjKind.shared, a) ∈ storedHandles R.tc (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) m.store) m.store →
+      ∀ (q : Place) (o : ObjId) (t : Ty), q.root = .state i →
+        RowEdit.handleHead R.tc m.store (fun r => if r = .state i then some a else none) q = some (o, t) → A o t)
+    (nested : ∀ x t, A x t → ∀ v, m.store.root? (.frozen x) = some (.owned v) →
+      ∀ l y e w, v.at? l = some (.handle y) → typeAtPath R.tc t v l = some e →
+        R.tc.frozenType e = some w → A y w)
+    {o : ObjId} {t : Ty}
+    (found : RowEdit.FrozenOccurrence R.tc u (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) u) o t) : A o t := by
+  induction found with
+  | @head q x w head =>
+    rcases origins s st f run n u cut q x w head with ⟨p, h⟩ | ⟨i, b, root, _, _, named, h⟩
+    · exact entry p x w h
+    · exact opened i b named q x w root h
+  | nested _ root get addr ty prior =>
+    rw [RowEdit.frozen_root (rowStoreBefore_frozen cut)] at root
+    exact nested _ _ prior _ root _ _ _ _ get addr ty
 
 /-- A binding adds a trace record without consuming a static access. -/
 theorem RowAdvance.one_access {r : StrandReach} {row next : Row P} {s t : Store}
@@ -612,22 +730,12 @@ theorem selFitsExcept_same {u s : Store} {t : Ty} {holes : List Place} {sel : Se
       exact ⟨fun h q hq => by rw [← each q hq]; exact h q hq,
         fun h q hq => by rw [each q hq]; exact h q hq⟩
 
-/-- Whether a held selection's key roots are live reads the store only at
-those keys. -/
-theorem selectorRootsLive_same {u s : Store} {held : Held}
-    (same : ∀ q ∈ held.selectors, u.get? q = s.get? q) :
-    selectorRootsLive u held = selectorRootsLive s held := by
-  unfold selectorRootsLive
-  rw [Bool.eq_iff_iff]
-  simp only [List.all_eq_true]
-  exact ⟨fun h q hq => by rw [← same q hq]; exact h q hq,
-    fun h q hq => by rw [same q hq]; exact h q hq⟩
-
 /-- The fit of what a binding holds reads only the values at the places it
-selects and at the key sets it depends on. -/
+selects and at the key sets and handles it depends on, and the frozen values
+stored handles name. -/
 theorem heldFits_same {u s : Store} {holes : List Place} {b : Body Ty} {x : String} {held : Held}
     (same : ∀ sel, held.sel? = some sel → ∀ q ∈ sel.places, u.get? q = s.get? q)
-    (sameKeys : ∀ q ∈ held.selectors, u.get? q = s.get? q) :
+    (sameKeys : ∀ q ∈ held.selectors, u.get? q = s.get? q) (kept : HandlesKept s u) :
     heldFits tc u holes b x held = heldFits tc s holes b x held := by
   have fit : ∀ t, selFitsExcept tc u holes t held.sel? = selFitsExcept tc s holes t held.sel? := by
     intro t
@@ -643,16 +751,16 @@ theorem heldFits_same {u s : Store} {holes : List Place} {b : Body Ty} {x : Stri
     · rfl
     · show (selFitsExcept tc u holes t held.sel? && selectorRootsLive u held) =
         (selFitsExcept tc s holes t held.sel? && selectorRootsLive s held)
-      rw [fit t, selectorRootsLive_same sameKeys]
+      rw [fit t, Anchors.live_same sameKeys kept]
 
 /-- `heldFits_same` at a captured selection. -/
 theorem heldFits_capture_same {u s : Store} {holes : List Place} {b : Body Ty} {x : String} {sel : Sel}
     {ks : List Place} (same : ∀ q ∈ sel.places, u.get? q = s.get? q)
-    (sameKeys : ∀ q ∈ ks, u.get? q = s.get? q) :
+    (sameKeys : ∀ q ∈ ks, u.get? q = s.get? q) (kept : HandlesKept s u) :
     heldFits tc u holes b x (sel.capture ks) = heldFits tc s holes b x (sel.capture ks) := by
   have hs : (sel.capture ks).sel? = some sel := by cases sel <;> rfl
   have hk : (sel.capture ks).selectors = ks := by cases sel <;> rfl
-  refine heldFits_same (fun other h => ?_) (by rw [hk]; exact sameKeys)
+  refine heldFits_same (fun other h => ?_) (by rw [hk]; exact sameKeys) kept
   obtain rfl := Option.some.inj (hs.symm.trans h)
   exact same
 
@@ -1133,8 +1241,9 @@ theorem StepRow.apart_of (s : StepRow C P Ty) (outside : s.R.outsideState s.m) (
 agreement and sharing. -/
 @[reducible] def StepRowContext.done (s : StepRowContext C P Ty) : RowDone C P Ty where
   toRowContext := {
-    toRowRun := s.toStepRow.whole.toRowRun, reached := s.reached,
-    apart := s.toStepRow.apart_of s.reached.known.outsideState, agrees := s.agrees, shared := s.shared, history := s.history }
+    toRowRun := s.toStepRow.whole.toRowRun, reached := s.reached, apart := s.toStepRow.apart_of s.reached.known.outsideState, agrees := s.agrees,
+    shared := s.shared, history := s.history
+    contents := fun path => s.reached.known.frozen.2 _ _ _ s.running _ _ path.storeBefore }
   full := rfl
   starts := rfl
 
@@ -1210,7 +1319,7 @@ theorem RowAccess.matched {d : RowRun C P Ty} (x : RowAccess d) : x.Matched := b
   rw [hacc] at hm
   obtain ⟨sa, hi, hs⟩ := accessesMatch_at _ _ _ _ _ hm
   rw [hrecs] at hheld
-  have hh := accessesHeld_at x.prior [] _ hheld hi
+  have hh := accessesHeld_at x.prior [] _ (Bool.and_eq_true_iff.mp hheld).1 hi
   rw [List.nil_append] at hh
   have hb := x.path.storeBefore (point := d.f.point)
   rw [hb, Option.any_some] at hs hh
@@ -1224,16 +1333,19 @@ theorem RowAccess.matched {d : RowRun C P Ty} (x : RowAccess d) : x.Matched := b
 /-- No binding in the row. Read the actual selection from the entry
 agreement and target sharing, with the same valuation and stack root
 types. Sharing chooses the qualified location. Agreement supplies
-existence, validity, the typed position and the shape with no hole. -/
+existence, validity, the typed position and the shape with no hole, and of a
+reference into a frozen value these alone. -/
 theorem selected_on_entry (d : RowInput C P Ty) (h : Holder Ty)
     (hin : h ∈ d.input.holders) (hv : h.invalid = none) :
-    ∃ w, RowSelected d.toRowRun h d.m.store [] w ∧
-      heldFits d.R.tc d.m.store [] d.b h.name w.held = true := by
+    (∃ w, RowSelected d.toRowRun h d.m.store [] w ∧
+      heldFits d.R.tc d.m.store [] d.b h.name w.held = true) ∨
+      ∃ held, RowFrozen d.toRowRun h d.m.store [] held ∧
+        heldFits d.R.tc d.m.store [] d.b h.name held = true := by
   obtain ⟨v, ts, root, targets, _, existsAt, valid, fit⟩ := holder_of_frameAgrees d.agrees hin hv
   obtain ⟨G, shared⟩ := d.shares
   have hit := List.all_eq_true.mp shared h hin
-  simp only [hv, Option.isSome_none, Bool.false_or, root, targets, Bool.and_eq_true, List.any_eq_true] at hit
-  obtain ⟨qualified, loc, mem, ⟨selected, known⟩, _⟩ := hit
+  simp only [hv, Option.isSome_none, Bool.false_or, root, targets, Bool.or_eq_true, Bool.and_eq_true,
+    List.any_eq_true] at hit
   have empty : (d.m.afterRow d.strand d.m.store []).trace = d.m.trace := by
     cases hr : d.m.record <;>
       simp [Machine.afterRow, Machine.emit, Machine.noteClaims, RowEvent.accesses, hr]
@@ -1245,29 +1357,34 @@ theorem selected_on_entry (d : RowInput C P Ty) (h : Holder Ty)
     have t := holders h hin
     simp only [hv, Option.isSome_none, Bool.false_or] at t
     exact t
-  refine ⟨⟨v, ts, loc⟩, RowSelected.intro root targets mem selected existsAt ?_ typed
+  rcases hit with ⟨inside, ref⟩ | ⟨qualified, loc, mem, ⟨selected, known⟩, _⟩
+  · exact .inr ⟨v, ⟨root, inside, ref, by rw [targets]; exact existsAt, by rw [empty]; exact valid, typed,
+      heldFitsWithHoles Ty _ _ _ _ _ _ fit⟩, fit⟩
+  refine .inl ⟨⟨v, ts, loc⟩, RowSelected.intro root targets mem selected existsAt ?_ typed
     (fun _ => heldFitsWithHoles Ty _ _ _ _ _ _ fit) qualified known, fit⟩
   rw [empty]
   exact valid
 
 /-- The induction hypothesis is needed only if the suffix does not bind
 this root. A new binding supplies all the witnesses together. Every later
-access keeps those same witnesses by parts 5 and 6. -/
+access keeps those same witnesses by parts 5 and 6. A reference into a frozen
+value is kept the same way, and its location is read once, at the end. -/
 theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
     (sound : RowInvalidationSound) (keysApart : RowSelectorsApart) (kept : RowSelectionKept)
-    (d : RowDone C P Ty)
+    (frozenKept : RowFrozenKept) (located : RowFrozenLocated) (d : RowDone C P Ty)
     (h : Holder Ty) (hm : h ∈ d.output.holders) (hv : h.invalid = none) :
-    ∃ w, RowSelected d.toRowRun h d.store d.events w := by
+    ∃ w, RowHolds d.toRowRun h d.store d.events w := by
   let root := Root.binding d.f.act h.name
   let Q := fun (s : Store) (es : List RowEvent) =>
-    ∀ tail, d.events = es ++ tail → ¬ BindsRoot root tail → ∃ w, RowSelected d.toRowRun h s es w
+    ∀ tail, d.events = es ++ tail → ¬ BindsRoot root tail →
+      (∃ w, RowSelected d.toRowRun h s es w) ∨ ∃ held, RowFrozen d.toRowRun h s es held
   have finished : Q d.store d.events := by
     refine execRow_induction d.st.reach d.start d.m.store
       d.store d.events d.ctl d.result Q ?_ ?_
     · intro tail he noBind
       have noneHere : ¬ BindsRoot root d.events := by rw [he, List.nil_append]; exact noBind
-      obtain ⟨w, selected, _⟩ := selected_on_entry d.toRowContext.toInput h (entry C P Ty d h hm hv noneHere) hv
-      exact ⟨w, selected⟩
+      exact (selected_on_entry d.toRowContext.toInput h (entry C P Ty d h hm hv noneHere) hv).imp
+        (fun ⟨w, selected, _⟩ => ⟨w, selected⟩) fun ⟨held, frozen, _⟩ => ⟨held, frozen⟩
     · intro row s acc a added next t pre move run ih tail he noLater
       let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
       have survives : x.SurvivesTo h := by
@@ -1282,11 +1399,20 @@ theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
           rcases List.mem_append.mp mem with here | later
           · exact binds ⟨ts, base, here⟩
           · exact noLater ⟨ts, base, later⟩
-        obtain ⟨w, hw⟩ := ih (added ++ tail) (he.trans (List.append_assoc _ _ _)) noBind
-        have safe := (sound C P Ty d x h w matched survives binds hw).keeps
-          (keysApart C P Ty d x h w matched survives binds hw)
-        exact ⟨w, kept C P Ty d x h w matched survives binds hw safe⟩
-  exact finished [] (List.append_nil _).symm (by simp [BindsRoot])
+        rcases ih (added ++ tail) (he.trans (List.append_assoc _ _ _)) noBind with ⟨w, hw⟩ | ⟨held, frozen⟩
+        · have safe := (sound C P Ty d x h w matched survives binds hw).keeps
+            (keysApart C P Ty d x h w.held matched survives binds hw.root)
+          exact .inl ⟨w, kept C P Ty d x h w matched survives binds hw safe⟩
+        · exact .inr ⟨held, frozenKept C P Ty d x h held matched survives binds frozen
+            (keysApart C P Ty d x h held matched survives binds frozen.root)⟩
+  rcases finished [] (List.append_nil _).symm (by simp [BindsRoot]) with ⟨w, hw⟩ | ⟨held, frozen⟩
+  · exact ⟨w, hw.holds⟩
+  have member : h ∈ (d.captures d.node.evs).input.holders := by
+    rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
+    exact hm
+  obtain ⟨l, mem, selects⟩ :=
+    located C P Ty d _ _ _ d.finalBoundary h member hv held frozen.root frozen.inside frozen.ref
+  exact ⟨_, RowHolds.of_frozen frozen mem selects⟩
 
 end
 
@@ -1295,14 +1421,14 @@ it takes, some of them still to prove. In particular, no invariant of all reache
 is assumed: the running frame's map of its target identities is a
 hypothesis of the statement, as are both invariants at the machines before
 the row, and `SeqRun.StepFrom` supplies them. The typed
-position of each valid holder at the row's end is `RowSelected`'s, and the
+position of each valid holder at the row's end is `RowHolds`'s, and the
 shape of what it selects `RowHeldFit`'s. -/
 theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTargetsFit)
     (owners : RowOwnersLive) (apart : RowEntriesApart)
     (typed : RowEntriesTyped) (wellFormed : RowHeldWellFormed)
     (entry : RowEntryHolder) (bound : RowLastBinding)
     (sound : RowInvalidationSound) (keysApart : RowSelectorsApart) (kept : RowSelectionKept)
-    (heldFit : RowHeldFit) :
+    (frozenKept : RowFrozenKept) (located : RowFrozenLocated) (heldFit : RowHeldFit) :
     RowEventsAgreeShared := by
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl
     hr hrun hp hb hn ha ho hag hsh hist hok
@@ -1313,7 +1439,7 @@ theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTar
   have fit : fitsIn R.tc store b f.act ctl.pendingDest o = true := by
     simp only [fitsIn, Bool.and_eq_true]
     exact ⟨live C P Ty d, entries C P Ty d⟩
-  have selected := rowSelected_at_finish entry bound sound keysApart kept d
+  have selected := rowSelected_at_finish entry bound sound keysApart kept frozenKept located d
   unfold frameAgrees refsTyped
   simp only [Bool.and_eq_true, List.all_eq_true]
   refine ⟨⟨⟨fit, owners C P Ty d⟩, ⟨apart C P Ty d, typed C P Ty d, ?_⟩,

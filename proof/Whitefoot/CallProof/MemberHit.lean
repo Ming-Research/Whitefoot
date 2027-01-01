@@ -68,7 +68,7 @@ theorem MemberInputs.member_hit (I : MemberInputs c env r J view ms p)
       (V.origin.trans L.origin.symm) (V.count.trans L.count.symm)) ut paths
   obtain ⟨sel, selected, over⟩ := hit
   rw [R.member_select qu (Nat.le_trans ut tp) run live at_ contrib root res route held target] at selected
-  obtain ⟨start, launched, covers, _⟩ := R.member_walk L after qu (Nat.lt_of_le_of_lt ut lt) run live first at_ contrib root res route
+  obtain ⟨start, launched, covers, _⟩ := R.member_walk L after qu (Nat.lt_of_le_of_lt ut lt) run live first at_ contrib root res route passed.unfrozen
     stable selected over
   exact ⟨start, R.initial_walk I.rows L qp run first at_ contrib root res route held target launched, covers⟩
 

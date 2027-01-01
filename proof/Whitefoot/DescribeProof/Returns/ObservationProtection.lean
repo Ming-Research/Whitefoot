@@ -10,7 +10,8 @@ public import Whitefoot.DescribeProof.WaysKept.Enters
 Both parameters use the types of the same entry stack. Only the
 ancestors within the writing parameter's saved target are compared.
 A saved target can lie under a named constant, where its address comes
-from the call's own test of the argument.
+from the call's own test of the argument. No written place is in a
+frozen value, which the stack of the entry says (`writesNotFrozen`).
 -/
 
 @[expose] public section
@@ -59,6 +60,7 @@ theorem SupportSite.formal_off (site : SupportSite tc s act body base c j)
     (p := q) ⟨q, selected, ov_covers_refl q⟩
   apply ov_apart_of_covers _ over (ov_covers_refl _)
   have own := addresses _ _ param (written_param mem rfl writes) _ held
+  have listed := WriteSource.entry_place mem writes selected
   rw [held] at selected
   cases cap with
   | owned => rw [heldRowPlaces_owned] at selected; cases selected
@@ -66,7 +68,7 @@ theorem SupportSite.formal_off (site : SupportSite tc s act body base c j)
     rw [heldRowPlaces_range] at selected
     split at selected
     · obtain ⟨_, _, each⟩ := own
-      exact typed_spares_support window elem site.slot off (each q selected)
+      exact typed_spares_support window elem site.slot off (each q selected listed)
     · cases selected
   | ref p keys =>
     rw [heldRowPlaces_ref, List.mem_singleton] at selected
@@ -219,9 +221,14 @@ theorem traced_entry_types {R : Reader} {w : Witness R} {permits : HostPermits} 
   have top := (SharesKept.agrees_top runs.owned.2.agree running frames loc code state).1
   rw [own] at top
   simp only [frameAgrees, refsTyped, fitsIn, Bool.and_eq_true] at top
+  have below := runs.source.stack live found
+  rw [frames] at below
+  have plain := writesNotFrozen rest [] f _ (OpenStates.running_agrees runs.run running frames).2 below i j _ loc code
+  rw [own] at plain
   rw [began.entry]
   refine ⟨CountRows.cells_lawful runs.source, ⟨_, written_addresses (s0 := s0)
-    (rt0 := stackRootTy (R.bodies src) w.nodeOf callers s0) top.1.2.1.2.1 top.1.1.1.2 ?_ ?_ fun _ => rfl⟩, top.1.1.1.2⟩
+    (rt0 := stackRootTy (R.bodies src) w.nodeOf callers s0) top.1.2.1.2.1 top.1.1.1.2
+    (Bool.and_eq_true_iff.mp top.1.2.2).2 plain ?_ ?_ fun _ => rfl⟩, top.1.1.1.2⟩
   · intro x t held param saved
     obtain ⟨v, one, two⟩ := copies _ _ _ K.node K.code x t param
     rw [own] at one two

@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Returns.ObservationOrigin
 public import Whitefoot.OwnProofs.CallFill
 public import Whitefoot.OwnProofs.RowHeldFit
 public import Whitefoot.OwnProofs.OpenBelow
+public import Whitefoot.OwnProofs.WriteSource
 
 /-!
 # Entry addresses of written reference parameters
@@ -102,15 +103,16 @@ theorem written_binding (typed : entriesTyped tc s rt b a = true) (fit : entryTa
   exact ⟨by simpa [hi, listed, argTyped, wr] using one, written_fit fit param member root⟩
 
 /-- The addresses of what each written reference parameter holds: its
-target, or the elements of its range. The root can be a named constant,
-whose storage the row reaches and does not write. -/
+target, or the elements of its range that the row lists. The root can be
+a named constant, whose storage the row reaches and does not write. -/
 def WrittenAddresses (tc : TypeCells T) (s : Store) (rt : Root → Option T) (b : Body T) (a : ActId) : Prop :=
   ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.writesParam x = true →
     ∀ held, s.root? (.binding a (entryName x)) = some held →
       match held with
       | .owned _ => True
       | .ref p _ => RowEdit.addressTy tc s rt p = some t
-      | .range _ es _ => ∃ u, tc.elem t = some u ∧ ∀ q ∈ es, RowEdit.addressTy tc s rt q = some u
+      | .range _ es _ => ∃ u, tc.elem t = some u ∧ ∀ q ∈ es, q ∈ writeEntryPlaces s b a →
+          RowEdit.addressTy tc s rt q = some u
 
 /-- An element of a typed range selection has an address of the element's type. -/
 theorem selected_element {run : RunBase} {es : List Place} {q : Place} {u : T}
@@ -128,9 +130,12 @@ theorem selected_element {run : RunBase} {es : List Place} {q : Place} {u : T}
 
 /-- The position test says nothing of a place under a named constant. There
 the call's test of the selection gives the type, and both stores and both
-root types agree at a constant. -/
+root types agree at a constant. Neither test says anything in a frozen
+value, so the row must list no place there (`ordinary`). -/
 theorem written_addresses {s0 : Store} {rt0 : Root → Option T}
     (typed : entriesTyped tc s rt b a = true) (fit : entryTargetsFit tc s b a [] = true)
+    (ranges : rangesWellFormed s = true)
+    (ordinary : ∀ q ∈ writeEntryPlaces s b a, q.root.isFrozen = false)
     (given : ∀ x t held, (x, t, BindMode.ref) ∈ b.params → s.root? (.binding a (entryName x)) = some held →
       ∃ z, held.sel? = some z ∧ argPlaced tc s0 rt0 b x t z = true)
     (constants : ∀ y, s.root? (.constant y) = s0.root? (.constant y))
@@ -140,9 +145,11 @@ theorem written_addresses {s0 : Store} {rt0 : Root → Option T}
   obtain ⟨root, cat⟩ := Bool.and_eq_true_iff.mp both
   have binding := (written_binding typed fit param member (beq_iff_eq.mp root) (beq_iff_eq.mp cat)).1
   obtain ⟨z, sel, placed⟩ := given x t held param saved
-  simp only [argPlaced, writes, Bool.not_true, Bool.false_and, Bool.or_false] at placed
   have constant : ∀ y, RowShares.selRoot z = .constant y → RowEdit.selectionTyped tc s rt t z = true := by
     intro y at_
+    have base : z.storage.root = .constant y := by cases z <;> exact at_
+    simp only [argPlaced, argSelection, base, Root.isFrozen, writes, Bool.not_true, Bool.false_and, Bool.or_false,
+      Bool.false_or] at placed
     have stores : s.root? (RowOperands.anchor z).root = s0.root? (RowOperands.anchor z).root := by
       have eq : (RowOperands.anchor z).root = .constant y := by cases z <;> exact at_
       rw [eq]
@@ -158,7 +165,13 @@ theorem written_addresses {s0 : Store} {rt0 : Root → Option T}
     by_cases h : ∃ y, p.root = .constant y
     · obtain ⟨y, at_⟩ := h
       simpa only [RowEdit.selectionTyped, beq_iff_eq] using constant y at_
-    · exact CallFill.address_of_typed (fun y eq => h ⟨y, eq⟩) (by simpa only [bindingTyped, saved] using binding)
+    · have fixed : ∀ y, p.root ≠ .constant y := fun y eq => h ⟨y, eq⟩
+      have outside : p.root.isFrozen = false :=
+        ordinary (p.below e.path.below) (WriteSource.entry_place member (beq_iff_eq.mp cat) (by
+          rw [beq_iff_eq.mp root, saved, heldRowPlaces_ref]
+          exact List.mem_singleton_self _))
+      have here : typedAt tc s rt t p = true := by simpa only [bindingTyped, saved] using binding
+      exact CallFill.address_of_typed fixed (RowEdit.typedAt_some fixed outside here) here
   | range run es ks =>
     change some (Sel.elems run es) = some z at sel
     obtain rfl := Option.some.inj sel
@@ -168,12 +181,14 @@ theorem written_addresses {s0 : Store} {rt0 : Root → Option T}
       | none => rw [elem] at binding; cases binding
       | some u => exact ⟨u, rfl⟩
     rw [elem] at binding
-    refine ⟨u, elem, fun q mem => ?_⟩
+    refine ⟨u, elem, fun q mem listed => ?_⟩
     by_cases h : ∃ y, q.root = .constant y
     · obtain ⟨y, at_⟩ := h
-      obtain ⟨k, eq⟩ := (ov_range_ok (Bool.and_eq_true_iff.mp placed).2).1 q mem
+      obtain ⟨k, eq⟩ := (ov_root_range ranges saved).1 q mem
       exact selected_element (constant y (by rw [eq] at at_; exact at_)) elem mem
-    · exact CallFill.address_of_typed (fun y eq => h ⟨y, eq⟩) (List.all_eq_true.mp binding q mem)
+    · have fixed : ∀ y, q.root ≠ .constant y := fun y eq => h ⟨y, eq⟩
+      have here := List.all_eq_true.mp binding q mem
+      exact CallFill.address_of_typed fixed (RowEdit.typedAt_some fixed (ordinary q listed) here) here
 
 omit [DecidableEq T] in
 theorem fits_below_address (law : LawfulCells tc) (fit : holdsFitExcept tc s t base [] = true)
@@ -202,8 +217,9 @@ theorem ObservationOrigin.written_address (origin : ObservationOrigin w m n base
       FitsBelow R.tc m.store (R.run.rootTy w.below m.store) base := by
   obtain ⟨rt, typed, fits, same⟩ := origin.entry_facts reach agree
   obtain ⟨binding, fit⟩ := written_binding typed fits param member root writes
+  have here : typedAt R.tc m.store rt t base = true := by simpa only [bindingTyped, held] using binding
   have addr : RowEdit.addressTy R.tc m.store rt base = some t :=
-    CallFill.address_of_typed fixed (by simpa only [bindingTyped, held] using binding)
+    CallFill.address_of_typed fixed (RowEdit.typedAt_some fixed (Ongoing.old_unfrozen origin.old) here) here
   have lower : RowEdit.addressTy R.tc m.store (R.run.rootTy w.below m.store) base = some t :=
     (RowOperands.addressTy_congr rfl same).trans addr
   exact ⟨lower, fits_below_address law (by simpa only [rootSel, held, selFitsExcept] using fit) lower⟩

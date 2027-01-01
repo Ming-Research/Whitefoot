@@ -66,13 +66,12 @@ def startStore (constants : List (String × Ty × Owned)) (start : EntryStart) :
 the entry's body `b` is a reference to a place of that type [TYPE-8], to a
 descriptor word where the row does not write through `x` [TYPE-2], or to
 elements of a storage of the parameter's element type, read from the types of
-the roots of the start and of the named constants (`argPlaced`, as for any
-argument), and whether each place it depends on is a key set's [PRE-1]. -/
+the roots of the start (including frozen objects) and the named constants, and whether each place it depends on is a key set's [PRE-1]. -/
 def startSelects (tc : TypeCells Ty) (constants : List (String × Ty × Owned)) (start : EntryStart)
     (callerTy : String → Ty) (objectTy : Nat → Ty) (b : Body Ty) (x : String) (t : Ty) (h : Held) : Bool :=
   let store := startStore constants start
   let rootTy := startRootTy constants callerTy objectTy
-  h.sel?.any (argPlaced tc store rootTy b x t) &&
+  h.sel?.any (argSelection tc store rootTy b x t) &&
     h.selectors.all fun q => (RowEdit.addressTy tc store rootTy q).any tc.keySet
 
 /-- What the implementation passes the entry, whose body is `entry`, is of
@@ -94,6 +93,19 @@ structure StartTyped (tc : TypeCells Ty) (entry : Option (Body Ty)) (constants :
     ∃ v, (x, Held.owned v) ∈ start.args ∧ startValue tc start.objects objectTy t v = true
   refs : ∀ b, entry = some b → ∀ (x : String) (t : Ty), (x, t, BindMode.ref) ∈ b.params →
     ∀ h, (x, h) ∈ start.args → startSelects tc constants start callerTy objectTy b x t h = true
+
+/-- The argument's declared position includes a frozen root's object
+type. The stack-only test accepts such roots without supplying that type. -/
+theorem StartTyped.selection {tc : TypeCells Ty} {entry : Option (Body Ty)}
+    {constants : List (String × Ty × Owned)} {start : EntryStart}
+    {callerTy : String → Ty} {objectTy : Nat → Ty} {b : Body Ty}
+    (typed : StartTyped tc entry constants start callerTy objectTy)
+    (body : entry = some b) {x : String} {t : Ty} {h : Held} {z : Sel}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, h) ∈ start.args)
+    (sel : h.sel? = some z) :
+    argSelection tc (startStore constants start) (startRootTy constants callerTy objectTy) b x t z = true := by
+  have check := (Bool.and_eq_true_iff.mp (typed.refs b body x t param h arg)).1
+  simpa only [sel, Option.any_some] using check
 
 /-- The caller of a typed start keeps no binding under the name of a member's
 copy of a cell or of a temporary. -/

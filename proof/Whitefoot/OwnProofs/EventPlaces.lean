@@ -62,7 +62,7 @@ wherever it has a referent step, and so does a word of it. -/
 theorem named_word (named : Named c a b) (typed : stepsTyped c.tc c.body (b.extend [.part t .last]) = true) :
     Named c a (b.extend [.measure w]) := by
   refine ⟨fun _ through mem => ?_, named.root, fun s hs i hi => ?_, fun i hi => named.keyed i ?_⟩
-  · have direct := no_deref typed ⟨.part t .last, by simp [RPlace.extend], rfl⟩
+  · have direct := no_deref typed ⟨.part t .last, by simp [RPlace.extend], .inl rfl⟩
       ((FirstEvent.holder_extend _ _ _ (by simp)).trans
         ((FirstEvent.holder_extend _ _ _ (by simp)).symm.trans through))
     refine direct (List.mem_append_left _ ((List.mem_append.mp mem).resolve_right ?_))
@@ -639,12 +639,12 @@ theorem binding_event (J : EventJudged c a e) (assign : ∀ p s, e ≠ .assign p
       (fun p m mem => by exact source_place mem) eq H with go | ⟨l, _, rest⟩
     · exact go
     · exact writes_go H rest (whole_one x)
-  | close x y => exact writes_go H (l := left) whole (whole_one x)
   | share x s t =>
     rcases leaves_split s.leaves (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) clean
       (fun p m mem => by exact source_place mem) eq H with go | ⟨l, _, rest⟩
     · exact go
     · exact writes_go H rest (by simp)
+  | close x y => exact writes_go H (l := left) whole (whole_one x)
   | start f args x =>
     rcases leaves_split args (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) clean
       (fun p m mem => by exact source_place mem) eq H with go | ⟨l, _, rest⟩

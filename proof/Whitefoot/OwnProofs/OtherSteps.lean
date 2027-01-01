@@ -213,7 +213,7 @@ theorem bound_object {o : ObjId} (old : frameAgrees tc val store trace rt b act 
     · exact holders h hm
     · simp [saved, valid, present, fit, decl, heldFits, selFitsExcept, selectorRootsLive, Held.selectors, Held.sel?,
         Held.targets, locHolds, locSelects, concretize, rootSel, Sel.matchesCapture, Held.base, Loc.boundedAt,
-        boundedIn, shapedAlong, Loc.known]
+        Held.anchored, Held.named, Held.basePlace, Root.isFrozen, boundedIn, shapedAlong, Loc.known]
 
 /-- The binding a joined strand's result lands in holds nothing whose release
 does work: the analysis holds it dead, or its type is primitive. -/
@@ -334,7 +334,8 @@ theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o :
       obtain ⟨⟨_, _, _, _, _, _, _, agrees⟩, _⟩ := before
       exact ExitOthers.rangesWellFormed_of_frameAgrees agrees
     rw [stack]
-    refine ExitOthers.stackAgrees_of_unread stateRootsHeld reach hfrom.carries live hfrom.goes hs own stack ?_ ranges (by rw [stored])
+    refine ExitOthers.stackAgrees_of_unread stateRootsHeld reach hfrom.carries live hfrom.goes hs own stack
+      (FrozenFrames.still_step hfrom hs fun r _ => by rw [stored]) ?_ ranges (by rw [stored])
       ⟨new, [], ?_, fun e he => (apart e he).1, fun _ h => by cases h⟩ before
     · rw [stored]
       exact ⟨fun _ _ => rfl, fun _ _ _ => Iff.rfl⟩
@@ -502,8 +503,21 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
     obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ended
     have eq : i = s := (homes i hi).symm.trans reads
     exact notMine (eq ▸ hi)
+  have still : StrandLocal.FrozenStill R (R.val m) m x st.frames := by
+    refine FrozenFrames.still_of (m' := x) reach hfrom.2.2.2.2.2.1 live hs same.root
+      (.of_all fun y => dropped_frozen _ m.store y) ⟨J ++ E, by
+        show (m.trace ++ J.toArray) ++ E.toArray = _
+        apply Array.ext'
+        simp, fun e he => ?_⟩
+    rcases List.mem_append.mp he with he | he
+    · exact apart_of_inert (inert e he)
+    · obtain ⟨i, _, roots, kind, all⟩ := ends e he
+      refine ExitOthers.evApart_scopeEnd kind fun r hr => ?_
+      obtain ⟨y, rfl⟩ := all r hr
+      exact fun ⟨_, _, eq, _⟩ => nomatch eq
   have after : (R.valuedAt m).StackAgrees x [] [] st.frames :=
     ExitOthers.stackAgrees_unread (v := fun _ g => R.val m g) stateRootsHeld reach live hs
+      ⟨still.kept, still.lands, still.apart⟩
       (dropped_single _ _ reach.2.2.1.wellFormed.2.1) same ranges
       (ranges'.trans ranges.symm)
       ⟨J, E, rfl, fun e he => apart_of_inert (inert e he), endsApart⟩ (fun _ _ _ _ _ _ _ _ _ => .inl rfl) before
@@ -632,13 +646,15 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
           held.selectsInside (Place.binding g.act name) = false := by
       intro z hz valid held root
       have shares := same_keeps reach live hfrom.2.1 hfrom.2.2.2.2.1 hs (u := x.store)
-        (fun r reads => dropped_reads homes m.store notMine reads) g top
+        (fun r reads => dropped_reads homes m.store notMine reads) (dropped_frozen _ m.store) g top
       obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := shares
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
       obtain rfl := Option.some.inj (body.symm.trans body')
       obtain rfl := Option.some.inj (state.symm.trans state')
       have old := keptIn z hz valid
-      obtain ⟨witness, holds⟩ := RowShares.witness_of_shared shared.1 old valid
+      rcases RowShares.witness_of_shared shared.1 old valid with ⟨v, hv, inside, _⟩ | ⟨witness, holds⟩
+      · rw [Option.some.inj (root.symm.trans hv)]
+        exact WaitingKept.frozen_clear inside rfl
       obtain rfl := Option.some.inj (root.symm.trans holds.1.1)
       exact SharesKept.surviving_clear (c := ctxAt R.tc (R.pr fn) b j) decl hz valid holds
         (WaitingKept.state_paths reach body state z old witness.loc holds.1.2.2.1).1 ranges' receives.stack outside

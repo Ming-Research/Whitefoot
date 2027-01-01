@@ -175,13 +175,15 @@ that carries the certificate, and only for the relations that loop's own
 step judgment gives its steps [PRF-1]. A filling whose step judgment is part
 L10's `StepJudge.at` the loop's state after its endpoints are evaluated
 gives only relations that hold there (`StepsHoldInEnteringState`), so a
-derivation sound with premises that hold meets it. -/
+derivation sound with premises that hold meets it. Two places held apart may
+meet in the value of one frozen object, which both members only read
+(`Place.clashes`) [SHARE-1]. -/
 def SeparationSound {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : Prop :=
   ∀ o n k k' p q x y, k ≠ k' → den o n k p x → den o n k' q y →
     (J.separate p q = .proved ∨
       k < k' ∧ ∃ l b rels, V o n = .certified l ∧ judgeProofSteps (J.steps l) b l.steps = .ok rels ∧
         J.separateWith rels p q = .proved) →
-    x.overlaps y = false
+    x.clashes y = false
 
 /-- No write a member's view lists touches a word another member's reads
 depend on. The first part speaks of two places of distinct members that the
@@ -1702,7 +1704,8 @@ def MemberReordering {P : Type} (m : Machine P) (env env' : Env) : Prop :=
 -- spec PAR-1 2c5f21deeda384ab
 /-- [PAR-1] separates program accesses of different members of a taken
 site. A conflict with object cleanup needs the handle order of [EXEC-4]
-in `ChapterTwelveRaceFree`. -/
+in `ChapterTwelveRaceFree`, and so has one in the value of a frozen object,
+where two places the site's judgment separates may meet. -/
 def PermissionSeparates : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P),
@@ -1711,7 +1714,7 @@ def PermissionSeparates : Prop :=
     CopiesUnnamedIn c env m →
     ∀ (i j : Nat) (e e' : Event), m.trace[i]? = some e → m.trace[j]? = some e' →
       Apart m e.origin e'.origin → m.objectReleaseAt i = false → m.objectReleaseAt j = false →
-      conflict m.trace i j = false
+      (∀ a, e.kind = .access a → a.place.root.isFrozen = false) → conflict m.trace i j = false
 
 -- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec PAR-1 a53e44f372cd968a
@@ -1947,7 +1950,7 @@ def CertificateGivesDisjointness : Prop :=
       a.own = false → b.own = false → (a.use.writes || b.use.writes) = true →
       accumulatingPair (J.accOf .certificate [l.iteration]) a.use b.use = false →
       ∃ p q, a.place = some p ∧ b.place = some q ∧
-        ∀ x y, den o n k p x → den o n k' q y → x.overlaps y = false
+        ∀ x y, den o n k p x → den o n k' q y → x.clashes y = false
 
 -- spec WAIT-3 e1ad815f0cb259af
 /-- [WAIT-3]: a started strand's accesses are the storage moved or copied into

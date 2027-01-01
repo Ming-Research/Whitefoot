@@ -237,6 +237,12 @@ theorem points_place {v : Held} {ts : List Place} {p : Place} (h : p ∈ ts ∨ 
   obtain ⟨b, at_, rfl⟩ := Option.map_eq_some_iff.1 base
   exact List.mem_append_left _ (List.mem_map.2 ⟨b, Option.mem_toList.2 at_, rfl⟩)
 
+theorem points_places {v : Held} {ts : List Place} {p : Place} (targets : v.targets = some ts)
+    (h : p ∈ ts ∨ v.basePlace = some p) : p ∈ v.places := by
+  unfold Held.places
+  rw [targets]
+  exact List.mem_append.2 (points_place h)
+
 /-- The function at the frame's point declares the binding `x` as a value. -/
 def ValueAt (R : Realized C P Ty) (k : Frame P) (x : String) : Prop :=
   ∃ fn j b t, R.nodeOf k.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.decl? x = some (t, .own)
@@ -245,6 +251,7 @@ def ValueAt (R : Realized C P Ty) (k : Frame P) (x : String) : Prop :=
 of a strand that holds `held`. -/
 structure Pointed (R : Realized C P Ty) (held : List ObjId) (act : ActId) (rest : List (Frame P)) (p : Place) :
     Prop where
+  ordinary : p.root.isFrozen = false
   reaches : ExitFacts.accessible R.run.order act p.root
   away : ∀ y, p.root ≠ .binding act y
   states : ∀ o, p.root = .state o → o ∈ held ∧ ∃ k ∈ rest, StateHeld.Opened R.run k
@@ -300,7 +307,7 @@ theorem pointed_owned {now : Prop} {K : Machine P → Prop} (reach : R.run.Reach
         have user := Creation.declared_name names body decl
         rw [Store.get?_root] at get
         rcases WaitingWrites.reference_name reach run (g := k) (rest := below) ⟨f :: above, by simp [stack, frames]⟩ point
-            body get targets with ⟨t', ref⟩ | ⟨y, rfl⟩
+            body get targets with ⟨t', ref⟩ | ⟨y, _, rfl⟩
         · rw [decl] at ref
           cases ref
         · rw [Creation.entry_machine] at user
@@ -314,7 +321,7 @@ theorem pointed_owned {now : Prop} {K : Machine P → Prop} (reach : R.run.Reach
       rfl
     | state o => exact StackOrder.object_owned reach (k := .shared) (o := o) get
     | word o => exact False.elim pt.reaches
-    | frozen o => exact False.elim pt.reaches
+    | frozen o => cases pt.ordinary
 
 /-- The functions of a call's caller and callee, the names it binds in the callee's
 activation, and what the reference it gives each reference parameter may select. -/
@@ -355,7 +362,8 @@ theorem argument_typed (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (r
     (res : R.result m st f = .ok u evs (.call entry args dests q)) {n : Machine P} (after : R.run.Arrived n)
     {s' : StrandId} {st' : Strand P} {g : Frame P} (run' : R.run.Running n s' st' g) (point : g.point = entry)
     {x : String} {v : Held} {ts : List Place} (bound : n.store.root? (.binding g.act x) = some v)
-    (targets : v.targets = some ts) (mem : (x, v) ∈ args) {r : Root} (sel : ExitHistory.Selects ts v.base r) :
+    (targets : v.targets = some ts) (mem : (x, v) ∈ args) {r : Root} (sel : ExitHistory.Selects ts v.base r)
+    (plain : ReferencesOrdinary n.store) :
     ∃ T, R.run.rootTy st.frames u r = some T := by
   obtain ⟨_, _, _, fa, cb, _, _, enter, body, names, nodup, refs⟩ := call_row reach agreed run stack res
   have given : ∀ y t, (y, t, BindMode.ref) ∈ cb.params → x = y ∨ x = entryName y → ∃ T, R.run.rootTy st.frames u r = some T := by
@@ -368,7 +376,16 @@ theorem argument_typed (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (r
     obtain rfl : v = w := by
       have := Formed.same_of_nodup_map nodup (x, v) mem (x, w) there rfl
       exact (Prod.mk.inj this).2
-    exact SharesKept.selects_typed targets sel' (SharesKept.arg_placed typed) sel
+    have outside : z.storage.root.isFrozen = false := by
+      cases v with
+      | owned => cases targets
+      | ref q ks =>
+        cases sel'
+        exact plain _ _ bound q (ref_places.mpr (.inl rfl))
+      | range b es ks =>
+        cases sel'
+        exact plain _ _ bound _ (range_places.mpr (.inr (.inl rfl)))
+    exact SharesKept.selects_typed targets sel' (SharesKept.arg_placed outside typed) sel
   have name : x ∈ cb.boundNames := by
     rw [← names]
     exact List.mem_map_of_mem mem
@@ -381,7 +398,7 @@ theorem argument_typed (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (r
   have user := Creation.declared_name formed body decl
   obtain ⟨rest, frames⟩ := run'.2.2.2.2.2
   rcases WaitingWrites.reference_name after run' (g := g) (rest := rest) (by rw [frames]; exact List.suffix_refl _)
-      (by rw [point]; exact enter) body bound targets with ⟨t', ref⟩ | ⟨y, rfl⟩
+      (by rw [point]; exact enter) body bound targets with ⟨t', ref⟩ | ⟨y, _, rfl⟩
   · rw [decl] at ref
     cases ref
   · rw [Creation.entry_machine] at user
@@ -395,7 +412,7 @@ theorem called_given (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (run
     (store : n.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) {s' : StrandId} {st' : Strand P}
     {g : Frame P} (run' : R.run.Running n s' st' g) (point : g.point = entry)
     (callee : g.act = (f.origin, (m.counts f.origin).acts)) {x : String} {p : Place}
-    (h : PointsTo n.store g.act x p) : Pointed R st.holding g.act ({ f with point := q } :: fs) p := by
+    (plain : ReferencesOrdinary n.store) (h : PointsTo n.store g.act x p) : Pointed R st.holding g.act ({ f with point := q } :: fs) p := by
   obtain ⟨v, ts, bound, targets, place⟩ := h
   have reaches := StackOrder.targetsAt after bound targets
   have unbegun : (f.origin, (m.counts f.origin).acts) ∉ m.store.acts := fun inside =>
@@ -412,8 +429,9 @@ theorem called_given (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (run
     rcases points_place place with here | here
     · exact List.all_eq_true.mp passed.1 p here
     · exact List.all_eq_true.mp passed.2 p here
-  obtain ⟨T, typed⟩ := argument_typed reach agreed run stack res after run' point bound targets mem (points_selects place)
-  refine ⟨?_, fun y same => ?_, fun o root => ?_, fun a y root => ?_, fun c root => ?_⟩
+  obtain ⟨T, typed⟩ := argument_typed reach agreed run stack res after run' point bound targets mem (points_selects place) plain
+  refine ⟨plain _ v bound p (points_places targets place), ?_, fun y same => ?_, fun o root => ?_, fun a y root => ?_,
+    fun c root => ?_⟩
   · rcases points_place place with here | here
     · exact reaches.1 p here
     · exact reaches.2 p here
@@ -447,6 +465,7 @@ theorem called_given (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (run
 /-- What a reference that the entry received points to, and that nothing there holds a
 reference as the execution starts [PROG-3]. -/
 theorem start_pointed {now : Prop} {K : Machine P → Prop} (reach : R.run.ReachedOver now K (Machine.start R.run.code)) {held : List ObjId} {x : String} {p : Place}
+    (plain : ReferencesOrdinary (Machine.start R.run.code : Machine P).store)
     (h : PointsTo (Machine.start R.run.code : Machine P).store (Code.entryStart (P := P) R.run.code).act x p) :
     Pointed R held (Code.entryStart (P := P) R.run.code).act [] p ∧
       ∀ v, (Machine.start R.run.code : Machine P).store.get? p = some v → v.targets = none := by
@@ -455,7 +474,8 @@ theorem start_pointed {now : Prop} {K : Machine P → Prop} (reach : R.run.Reach
   obtain ⟨_, arg, admits⟩ := StartState.reference bound targets
   have admits := admits p (points_place place)
   have pointed : Pointed R held (Code.entryStart (P := P) R.run.code).act [] p := by
-    refine ⟨?_, fun y => ?_, fun o root => ?_, fun a y root => ?_, fun c root => ?_⟩
+    refine ⟨plain _ v bound p (points_places targets place), ?_, fun y => ?_, fun o root => ?_, fun a y root => ?_,
+      fun c root => ?_⟩
     · rcases points_place place with here | here
       · exact reaches.1 p here
       · exact reaches.2 p here
@@ -479,7 +499,16 @@ theorem start_pointed {now : Prop} {K : Machine P → Prop} (reach : R.run.Reach
         · rw [eq, EntryStart.lookup_of_mem nd two] at found
           exact (Option.some.inj found).symm
       obtain ⟨z, sel, typed⟩ := args.selections y t param v one
-      obtain ⟨T, ty⟩ := SharesKept.selects_typed targets sel (SharesKept.arg_placed typed) (points_selects place)
+      have outside : z.storage.root.isFrozen = false := by
+        cases v with
+        | owned => cases targets
+        | ref q ks =>
+          cases sel
+          exact plain _ _ bound q (ref_places.mpr (.inl rfl))
+        | range b es ks =>
+          cases sel
+          exact plain _ _ bound _ (range_places.mpr (.inr (.inl rfl)))
+      obtain ⟨T, ty⟩ := SharesKept.selects_typed targets sel (SharesKept.arg_placed outside typed) (points_selects place)
       rw [root] at ty
       exact ⟨_, T, ty⟩
   exact ⟨pointed, fun v get => pointed_owned reach (StartState.running reach.2.2.1) rfl pointed get⟩
@@ -704,7 +733,8 @@ theorem given :
       simp at this
     cases eq
     refine born_given h ex (s := []) ⟨rfl, _, rfl, rfl, rfl, rfl, [], rfl⟩ (fun _ _ eq => nomatch eq) ?_
-    exact fun x p at_ => start_pointed (R := w.realized src env entryStart received) reach at_
+    exact fun x p at_ => start_pointed (R := w.realized src env entryStart received) reach
+      (h.frozenUnread _ h.reaches).1 at_
   | cons m0 before ih =>
     intro m h ex noTail live y mem g rest sub
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
@@ -814,7 +844,8 @@ theorem given :
           refine born_given h ex ready (fun m1 before' e => ?_) fun x p at_ => ?_
           · cases e
             exact fun al => Nat.lt_irrefl _ al.1
-          · have pointed := called_given reach0 agreed0 running frames res reach bound running' rfl rfl at_
+          · have pointed := called_given reach0 agreed0 running frames res reach bound running' rfl rfl
+              (h.frozenUnread m h.reaches).1 at_
             rw [hold]
             exact ⟨pointed, fun v get => pointed_owned reach running' framed_ pointed get⟩
         · -- The frames from the caller down were there.

@@ -150,16 +150,7 @@ theorem retained_kind :
   simp only [← EntryStart.mem_creations, entries]
   simp [byte, Ty.u64]
 
-/-- The general object evidence below cannot supply the extra stack
-hypothesis of the old entry consumer. -/
-theorem retained_not_shared :
-    ¬ ∀ (i : Nat) (x : StartObject), (retained false).objects[i]? = some x → x.kind = .shared := by
-  intro all
-  have kind := all 0 ⟨.frozen, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩ rfl
-  cases kind
-
--- The same start passes an actual reference and owns a frozen handle.
--- Its object obligations hold even though the legacy stack bound fails.
+-- The start passes a reference into a frozen object and owns a handle of it.
 private def referenceTypes : NodeMap OwnFixture.Pt OwnFixture.T where
   node := some
   caller x := if x == "k" then some "Shared" else none
@@ -184,13 +175,115 @@ theorem keepsFrozen_objects :
     cases found
     rfl
 
-theorem keepsFrozen_not_shared_at_reference :
-    ¬ ∀ (x : String) (h : Held), (x, h) ∈ keepsFrozen.args → h.targets.isSome = true →
-      ∀ (i : Nat) (obj : StartObject), keepsFrozen.objects[i]? = some obj → obj.kind = .shared := by
-  intro all
-  have kind := all "r" (.ref frozenValue) List.mem_cons_self rfl 0
-    ⟨.frozen, 2, OwnFixture.u 5, releaseWalk OwnFixture.cells "u64"⟩ rfl
-  cases kind
+namespace UnrelatedFrozen
+
+-- The entry reads a number of its caller, which also keeps a handle of a
+-- frozen object. A reference argument beside an object that is not shared
+-- is an ordinary start.
+private def body : Body OwnFixture.T :=
+  { params := [("r", "u64", .ref)], locals := [("y", "u64", .own)], row := [OwnFixture.rowReads "r"],
+    nodes := [OwnFixture.nd [.init "y" (.leaf (OwnFixture.bare (OwnFixture.via "r")))] [1],
+      OwnFixture.nd [OwnFixture.retStatus 0] []] }
+
+private def input : EntryStart :=
+  { args := passes "r" (lent "k")
+    caller := [("k", OwnFixture.u 4), ("f", .handle ([], 0))]
+    objects := [{ object "u64" 1 (OwnFixture.u 5) with kind := .frozen }] }
+
+private def callerTy (x : String) : OwnFixture.T := if x == "f" then "Shared" else "u64"
+
+private def types : NodeMap OwnFixture.Pt OwnFixture.T where
+  node := some
+  caller x := if x == "k" then some "u64" else if x == "f" then some "Shared" else none
+  object i := if i == 0 then some "u64" else none
+
+private theorem check : startCheck OwnFixture.EntryStartTesting.frozenCells body input callerTy
+    (fun _ => "u64") = true := by decide +kernel
+
+private def program : Started OwnFixture.Lowered :=
+  ⟨{ prog := [body] }, input, (checked_start check (one_walk rfl)).1⟩
+
+#guard OwnFixture.exitOf (ran { prog := [body] } input) == some 0
+
+private theorem bound {x : String} {v : Owned} (mem : (x, v) ∈ input.caller) :
+    (x = "k" ∧ v = OwnFixture.u 4) ∨ (x = "f" ∧ v = .handle ([], 0)) := by
+  change (x, v) ∈ [("k", OwnFixture.u 4), ("f", Owned.handle ([], 0))] at mem
+  rcases List.mem_cons.mp mem with eq | rest
+  · exact .inl (Prod.mk.inj eq)
+  · exact .inr (Prod.mk.inj (List.mem_singleton.mp rest))
+
+theorem realized : EntryRealized (P := OwnFixture.Pt) program
+    OwnFixture.EntryStartTesting.frozenCells [body] types where
+  toEntryObjects := by
+    refine HandleOrigin.entry_objects (callerTy := callerTy) (objectTy := fun _ => "u64")
+      (checked_start check (one_walk rfl)).2.2 (EntryCreationTypes.canonical ?_) ?_ ?_
+    · intro i x get
+      cases i with
+      | zero => rfl
+      | succ => cases get
+    · intro x v mem
+      rcases bound mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide +kernel
+    · intro b found
+      cases found
+      rfl
+  typed x t decl := by
+    change (if x == "k" then some "u64" else if x == "f" then some "Shared" else none) = some t at decl
+    split at decl
+    · rename_i eq
+      obtain rfl := beq_iff_eq.mp eq
+      exact ⟨_, List.mem_cons_self⟩
+    · split at decl
+      · rename_i eq
+        obtain rfl := beq_iff_eq.mp eq
+        exact ⟨_, List.mem_cons_of_mem _ List.mem_cons_self⟩
+      · cases decl
+  caller x v mem := by
+    rcases bound mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · exact ⟨"u64", by decide +kernel, by decide +kernel⟩
+    · exact ⟨"Shared", by decide +kernel, by decide +kernel⟩
+  named x v mem := by
+    rcases bound mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide +kernel
+  args b found := by
+    change some body = some b at found
+    obtain rfl := Option.some.inj found
+    have only : ∀ x t, (x, t, BindMode.ref) ∈ body.params → x = "r" ∧ t = "u64" := by
+      intro x t mem
+      cases List.mem_singleton.mp mem
+      exact ⟨rfl, rfl⟩
+    have arg : ∀ v, ("r", v) ∈ input.args → v = .ref (lent "k") := by
+      intro v mem
+      rcases List.mem_cons.mp mem with first | last
+      · exact (Prod.mk.inj first).2
+      · exact absurd (Prod.mk.inj (List.mem_singleton.mp last)).1 (by decide +kernel)
+    refine ⟨⟨by decide +kernel, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel⟩, ?_, ?_, ?_⟩
+    · intro x t mem v hv
+      obtain ⟨rfl, rfl⟩ := only x t mem
+      obtain rfl := arg v hv
+      exact ⟨.one (lent "k"), rfl, by decide +kernel⟩
+    · intro x t mem
+      cases List.mem_singleton.mp mem
+    · intro x t mem v hv
+      obtain ⟨rfl, rfl⟩ := only x t mem
+      obtain rfl := arg v hv
+      exact ⟨.inl ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, rfl⟩
+    · intro x t mem v hv
+      obtain ⟨rfl, rfl⟩ := only x t mem
+      obtain rfl := arg v hv
+      decide +kernel
+    · intro x t mem write
+      obtain ⟨rfl, rfl⟩ := only x t mem
+      cases write
+    · rintro q ⟨p, mem, e, saved, sel⟩
+      obtain rfl := List.mem_singleton.mp mem
+      change some (Held.ref (lent "k")) = some e at saved
+      cases saved
+      cases sel
+    · intro q mem
+      cases mem
+    · intro q mem
+      cases mem
+
+end UnrelatedFrozen
 
 namespace SoleLoan
 
@@ -480,7 +573,6 @@ theorem scalar_realized {C P : Type} [Code C P] (c : C) :
     EntryRealized (P := P) (⟨c, retained false, (checked_start scalarCheck scalarWalk).1⟩ : Started C)
       actual [{}] (nodes P (fun _ => .u64)) where
   toEntryObjects := scalar c
-  stack _ _ mem := by cases mem
   typed x t decl := by
     change (if x == "k" then some frozen else none) = some t at decl
     split at decl
@@ -497,7 +589,7 @@ theorem scalar_realized {C P : Type} [Code C P] (c : C) :
   args b found := by
     change some ({} : Body Ty) = some b at found
     cases found
-    refine ⟨rfl, rfl, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl, ?_, ?_, ?_⟩
+    refine ⟨⟨rfl, rfl, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl⟩, ?_, ?_, ?_⟩
     · intro _ _ mem; cases mem
     · intro _ _ mem; cases mem
     · intro _ _ mem; cases mem
@@ -1012,7 +1104,7 @@ theorem no_call {K : Type} [TypeSys Ty] [ContractReads K] {b : Boundary Ty K}
   have lawful : LawfulCells o.tc := cells.symm ▸ actualCells_lawful (Inventory.of []) L3.segmentsLengths
   have apart := CallProof.entry_apart made lawful made.selects (fun _ _ => trivial)
   have outside := (apart.removed false true "v" "w" [] [] window .last read write
-    (by decide) trivial trivial rfl rfl a ⟨rfl, rfl⟩).1 0 (.one first)
+    (by decide) trivial trivial rfl rfl a rfl ⟨rfl, rfl⟩).1 0 (.one first)
     (by simp [PlainSteps]) ⟨rfl, rfl⟩
   have same : first = a := outside.1 rfl
   exact (by decide : first ≠ a) same
@@ -1104,8 +1196,8 @@ example (full : Bool) (σ : StateSetting) (own : σ.Ty → Option Ty) (hist : σ
     | _ + 1 => cases get
 
 -- The saved argument still gives the static window root in both cases.
--- Thus the unfrozen field alone rules out this input, independently of
--- the temporary stack condition or the types used for the arguments.
+-- Thus the unfrozen field alone rules out this input, whatever types the
+-- arguments are given.
 example (full : Bool) (rt : Root → Option Ty) :
     ¬ EntryArguments actual { roots := (input full).roots } rt body (input full).act (input full).args := by
   intro args

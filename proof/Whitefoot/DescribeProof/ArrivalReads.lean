@@ -35,15 +35,21 @@ open ReadyArrivalsProof StrandLocal Others StateProof
 
 /-! ## Roots an activation may read -/
 
+/-- A root an activation may read that is not of a frozen value. -/
+def OrdinaryWithin (act : ActId) (r : Root) : Prop :=
+  ExitFacts.accessible .machine act r ∧ r.isFrozen = false
+
 /-- What each reference of a store selects is what its binding's activation may
 read. -/
 def HoldsWithin (t : Store) : Prop :=
   ∀ (act : ActId) (x : String) (v : Held), t.root? (.binding act x) = some v →
-    ∀ q ∈ v.places, ExitFacts.accessible .machine act q.root
+    ∀ q ∈ v.places, OrdinaryWithin act q.root
 
 theorem holds_within {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
-    {now : Prop} {K : Machine P → Prop} (reach : R.run.ReachedOver now K m) : HoldsWithin m.store := by
+    {now : Prop} {K : Machine P → Prop} (reach : R.run.ReachedOver now K m)
+    (plain : ReferencesOrdinary m.store) : HoldsWithin m.store := by
   intro act x v hv q hq
+  refine ⟨?_, plain _ v hv q hq⟩
   cases ht : v.targets with
   | none =>
     cases v with
@@ -57,12 +63,12 @@ theorem holds_within {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C
       exact selected q mem
     · exact support q mem
 
-theorem own_accessible (act : ActId) (x : String) : ExitFacts.accessible .machine act (Place.binding act x).root :=
-  ⟨rfl, .inl rfl⟩
+theorem own_accessible (act : ActId) (x : String) : OrdinaryWithin act (Place.binding act x).root :=
+  ⟨⟨rfl, .inl rfl⟩, rfl⟩
 
 theorem referred_within {t : Store} (ok : HoldsWithin t) {act : ActId} {x : String} {p : Place}
-    (h : referredPlace t act x = some p) : ExitFacts.accessible .machine act p.root := by
-  have held : ∀ v, t.get? (Place.binding act x) = some v → ∀ q ∈ v.places, ExitFacts.accessible .machine act q.root :=
+    (h : referredPlace t act x = some p) : OrdinaryWithin act p.root := by
+  have held : ∀ v, t.get? (Place.binding act x) = some v → ∀ q ∈ v.places, OrdinaryWithin act q.root :=
     fun v hv q hq => ok act x v hv q hq
   unfold referredPlace at h
   split at h
@@ -76,8 +82,8 @@ theorem referred_within {t : Store} (ok : HoldsWithin t) {act : ActId} {x : Stri
 
 theorem opened_within {t : Store} (ok : HoldsWithin t) (act : ActId) :
     ∀ (pairs : List (String × String)) (opened : List (String × Place)),
-      (∀ e ∈ opened, ExitFacts.accessible .machine act e.2.root) →
-        ∀ e ∈ openedAfter t act pairs opened, ExitFacts.accessible .machine act e.2.root
+      (∀ e ∈ opened, OrdinaryWithin act e.2.root) →
+        ∀ e ∈ openedAfter t act pairs opened, OrdinaryWithin act e.2.root
   | [], _, h => h
   | (r, x) :: rest, opened, h => by
     refine opened_within ok act rest
@@ -94,7 +100,7 @@ variable {P : Type}
 /-- What an activation's record gives is what it may read. -/
 structure RecordWithin (act : ActId) (r : ArrivalRecord P) : Prop where
   entry : HoldsWithin r.entry
-  opened : ∀ e ∈ r.opened, ExitFacts.accessible .machine act e.2.root
+  opened : ∀ e ∈ r.opened, OrdinaryWithin act e.2.root
 
 /-- Every record of a list gives what its activation may read. -/
 def RecordsWithin (w : ArrivalState P) : Prop := ∀ s act r, w.get (s, act) = some r → RecordWithin act r
@@ -143,8 +149,8 @@ theorem records_within : ∀ (prior : List (Machine P)) (m : Machine P), (∀ n 
 end Records
 
 theorem places_within {entry : Store} (ok : HoldsWithin entry) {opened : List (String × Place)} {act : ActId}
-    (h : ∀ e ∈ opened, ExitFacts.accessible .machine act e.2.root) {referent : String → Option String} {r : String} {p : Place}
-    (at_ : placesAt entry opened act referent r = some p) : ExitFacts.accessible .machine act p.root := by
+    (h : ∀ e ∈ opened, OrdinaryWithin act e.2.root) {referent : String → Option String} {r : String} {p : Place}
+    (at_ : placesAt entry opened act referent r = some p) : OrdinaryWithin act p.root := by
   unfold placesAt at at_
   split at at_
   · split at at_
@@ -170,12 +176,13 @@ theorem stores_within {w : Witness R} {permits : HostPermits} {m : Machine Sourc
   intro n hn
   obtain ⟨later, earlier, eq⟩ := List.append_of_mem hn
   exact holds_within (R := w.realized src env start received) (h.suffix ex ⟨later, eq.symm⟩).landed.arrived
+    (h.frozenUnread n (h.suffix ex ⟨later, eq.symm⟩).reaches).1
 
 /-- Each root an arrival places is at one the activation it is read in may
 read. -/
 theorem placed_within {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ok : ∀ n ∈ m :: prior, HoldsWithin n.store) (s : StrandId) (f : Frame SourcePt) {r : String} {p : Place}
-    (at_ : (R.reading src m prior s f).place r = some p) : ExitFacts.accessible .machine f.readAct p.root := by
+    (at_ : (R.reading src m prior s f).place r = some p) : OrdinaryWithin f.readAct p.root := by
   obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
     (opens := (R.symbolic src).opens) prior m
   have hw' : R.recordsOf src (m :: prior) = some w := hw
@@ -201,7 +208,7 @@ theorem placed_readable {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     ∀ x ∈ state.roots, ∀ p, (R.reading src m prior s f).place x.1 = some p → Readable ActOrder.machine.home s holding p.root := by
   rintro ⟨y, ver⟩ mem p at_
   have near := placed_within ok s f at_
-  refine readable_of_accessible (ord := .machine) own p.root near ?_
+  refine readable_of_accessible (ord := .machine) own p.root near.2 near.1 ?_
   cases root : p.root with
   | state o =>
     show o ∈ holding

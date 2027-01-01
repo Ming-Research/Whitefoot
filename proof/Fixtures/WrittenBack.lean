@@ -193,7 +193,9 @@ stands for. -/
   (writtenPathsResolve (contributing updated (wr (par "r" [.measure "len"]))) updated.states) false
 #eval expectEq "a written path through a summary that crossed a measure"
   (let x := { cursorUpdated with crossed := [[], [(2, "cur")]] }; writtenPathsResolve x.prog x.states) false
-#guard !(Loc.cover ⟨.refParam "t", []⟩ (2, "cur") [.deref] false : Loc T).storageOnly
+#guard !(Loc.cover ⟨.refParam "t", []⟩ (2, "cur") [.deref] {} : Loc T).storageOnly
+#guard !(Loc.path ⟨.refParam "t", [.content]⟩ : Loc T).storageOnly
+#guard !(Loc.cover ⟨.refParam "t", []⟩ (2, "cur") [] { content := true } : Loc T).storageOnly
 
 /-- Whether the summary that `cursorUpdated` writes through has its target in
 storage under `t` at the update, the target the one the machine holds or

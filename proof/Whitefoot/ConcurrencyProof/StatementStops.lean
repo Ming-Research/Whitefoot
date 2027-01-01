@@ -139,15 +139,15 @@ variable [PointReading P] {R : Realized C P Ty} {G : P → Prop} (free : R.Membe
   (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
   (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
   (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
-  (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
+  (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R) (frozen : FrozenValuesFit R)
   (types : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
-include free rows real holds constants keeps bare exits starts waiting contents types plain
+include free rows real holds constants keeps bare exits starts waiting contents frozen types plain
 
 /-- SHARE-2: no strand is stuck where an atomic statement begins. -/
 theorem statementStops_never (reach : Reaches R.code R.env (Machine.start R.code) m)
     (h : stepStrand R.code R.env m s = .stop (.stuck why)) : why ∉ statementStops := by
   obtain ⟨here, unheld, run, _⟩ :=
-    reached_of_realizes free real holds constants keeps bare exits starts waiting contents types plain m reach
+    reached_of_realizes free real holds constants keeps bare exits starts waiting contents frozen types plain m reach
   rcases SourceStops.stopped rows reach h with fine | stop
   · exact fun mem => fine.2 (List.mem_append_left _ (List.mem_append_left _ mem))
   · cases stop with
@@ -174,7 +174,7 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
     (reach : Reaches R.code R.env (Machine.start R.code) m)
     (h : stepStrand R.code R.env m s = .stop (.stuck why)) : why ∉ guardStops := by
   obtain ⟨here, _⟩ :=
-    reached_of_realizes free real holds constants keeps bare exits starts waiting contents types plain m reach
+    reached_of_realizes free real holds constants keeps bare exits starts waiting contents frozen types plain m reach
   rcases SourceStops.stopped rows reach h with fine | stop
   · exact fun mem => fine.2 (List.mem_append_left _ (List.mem_append_right _ mem))
   · cases stop with

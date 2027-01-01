@@ -39,7 +39,7 @@ theorem word_not_binding {b : RPlace Ty} {w : Nat} (at_ : acc.place = Place.bind
   simp only [accessHeld, placed] at held
   split at held
   · rename_i sel fresh
-    have mem := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1
+    have mem := List.contains_iff_mem.mp (heldAddressParts held).1
     rcases RowKept.fresh_measure (root := b.root) (ys := b.steps) fresh with ⟨q, _, rfl⟩ | ⟨q, len, rfl⟩
     · have here : acc.place = q.below [w] := List.mem_singleton.mp mem
       have path := congrArg Place.path (at_.symm.trans here)
@@ -58,7 +58,10 @@ theorem reference_named {kw : ReadWidths} {dests : List Place} (at_ : acc.place 
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (keyed : ∀ i, .key i ∈ p.steps → ∀ x, c.body.keyVar? i = some x → KeyTyped c x)
     (mem : sa ∈ resolveAccesses kw c a p) (matched : accessMatches c.tc val entry s act dests acc sa = true)
-    (held : accessHeld c val entry s rt act prior acc sa = true) : Through c p r ∨ SubscriptOf c p r := by
+    (held : accessHeld c val entry s rt act prior acc sa = true) {gone : List Place}
+    (law : LawfulCells c.tc) (roots : RootsExist s) (parts : namesPart p = false)
+    (direct : DirectSlots c p) (beside : ∀ g ∈ gone, g.covers acc.place = false)
+    (ground : ¬ KeyByte sa → Ground c s rt act (boundSoFar act prior) gone acc.place p) : Through c p r ∨ SubscriptOf c p r := by
   have bound : ∀ {x : String}, sa.locs = [bindingLoc x] → x = r := by
     intro x locs
     have eq := (at_binding matched locs).symm.trans at_
@@ -144,7 +147,8 @@ theorem reference_named {kw : ReadWidths} {dests : List Place} (at_ : acc.place 
             unfold keyHeld at held
             dsimp only at held
             rw [at_] at held
-            cases fresh : RowEdit.fresh c val entry s rt act (boundSoFar act prior) (keyPlace x) with
+            cases fresh : RowEdit.fresh c val entry s (RowEdit.writtenTy c val entry s rt act (boundSoFar act prior)
+                (boundSelectors act prior) (keyPlace x)) act (boundSoFar act prior) (keyPlace x) with
             | none => simp [fresh] at held
             | some z =>
               cases z with
@@ -158,6 +162,29 @@ theorem reference_named {kw : ReadWidths} {dests : List Place} (at_ : acc.place 
                   | owned v => exact (value v get).elim
                   | ref => simp [get] at held
                   | range => simp [get] at held
+      | content =>
+        simp only [hs, List.mem_singleton] at inside
+        have G := ground (by
+          rintro ⟨_, _, _, eq⟩
+          rw [inside] at eq
+          cases eq)
+        rw [inside] at held
+        simp only [accessHeld] at held
+        split at held
+        · rename_i sel fresh
+          obtain ⟨within, edit⟩ := heldAddressParts held
+          have found := place_there law rfl (K := OwnOrigin c s act (boundSoFar act prior) p)
+            beside rfl (prefix_parts parts _) (fun z start _ => ?_)
+            (fun frozen => .inr (.inr (.inr frozen)))
+            (fun _ => content_good law G.contents ⟨_, rfl⟩) (fun _ _ get => RowFormedStep.value_exists roots get)
+            fresh (List.contains_iff_mem.mp within) edit
+          · obtain ⟨v, get⟩ := found.2.2.2.1
+            rw [at_] at get
+            exact (value v get).elim
+          have cut : d = (writtenSteps c p).1 := by rw [written]
+          rw [handle_start cut] at start
+          exact start_good law G ⟨_, rfl⟩ (direct ⟨_, ms, .inr rfl⟩) root start
+        · cases held
       | part t w =>
         simp only [hs, List.mem_cons, List.not_mem_nil, or_false] at inside
         rcases inside with h | h | h <;> exact (word h).elim

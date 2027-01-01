@@ -96,8 +96,7 @@ theorem caller {val : Valuation} {tr tr' : History} {L L' dests : List Place}
       L'.all (fun d => !x.selectsInside d) = true) := by
   have holders : ∀ z ∈ a.holders, z.invalid = none → k.still (.binding act z.name) := by
     intro z mem valid
-    obtain ⟨_, known, _⟩ := edits.known z mem valid
-    obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
+    obtain ⟨_, _, u, _, _, decl, _⟩ := edits.holders z mem valid
     exact edits.still _ (edits.ref_dead (.inl ⟨u, decl⟩))
   refine ⟨edits.agrees before, waits (fixed := k.still) body above state (fun _ h => edits.chain.root h)
     (fun x h => edits.still x (edits.machine x h)) holders protectedEntries waiting, ?_, ?_⟩

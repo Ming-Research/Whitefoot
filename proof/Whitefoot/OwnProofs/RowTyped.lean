@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.CallFill
 public import Whitefoot.OwnProofs.EventHandles
 
 /-!
@@ -23,6 +24,116 @@ namespace Kernel
 namespace HandleTypes
 
 open RowShape
+
+/-! ## Frozen handles at a cut -/
+
+section Origins
+variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+  {o : ObjId} {t : Ty}
+
+/-- The enumeration descends into occupied parts only. A successful
+physical address and a handle there suffice, including in a partial move. -/
+theorem head_in_root {q : Place} (head : RowEdit.handleHead tc s rt q = some (o, t)) :
+    (∃ h, s.root? q.root = some h) ∧ (o, ObjKind.frozen, t) ∈ rootHandles tc rt s q.root := by
+  unfold RowEdit.handleHead at head
+  split at head
+  · rename_i x u get typed
+    obtain ⟨hx, hu⟩ := Prod.mk.inj (Option.some.inj head)
+    subst o t
+    obtain ⟨e, addr, frozen⟩ := Option.bind_eq_some_iff.mp typed
+    obtain ⟨T, root, walk⟩ := address_held addr get
+    obtain ⟨kind, handle⟩ := frozenType_object frozen
+    have atRoot : HeldAt tc s ⟨q.root, []⟩ T x (.frozen, u) :=
+      ⟨q.path, e, by simpa [Place.below] using get, walk, handle, kind⟩
+    obtain ⟨v, here⟩ := heldAt_owned atRoot
+    have value : s.root? q.root = some (.owned v) := here
+    refine ⟨⟨_, value⟩, ?_⟩
+    rw [rootHandles, value, root]
+    exact (heldAt_value here).mp atRoot
+  · cases head
+
+/-- A finite list of object and type pairs witnessing fit. Every declared
+frozen head must be listed and every child is checked at its own path.
+The list need not assign unique types to identities. -/
+def closedContents (tc : TypeCells Ty) (rt : Root → Option Ty) (s : Store)
+    (claims : List (ObjId × Ty)) : Bool :=
+  ((storedHandles tc rt s).all fun
+    | (x, .frozen, a) => claims.contains (x, a)
+    | _ => true) &&
+  claims.all fun (x, a) =>
+    match s.root? (.frozen x) with
+    | some (.owned v) => fitsTy tc a v && (frozenHandles tc a v).all claims.contains
+    | _ => false
+
+theorem fits_of_closed {claims : List (ObjId × Ty)} (ok : closedContents tc rt s claims = true) :
+    FrozenFits tc rt s := by
+  obtain ⟨heads, children⟩ := Bool.and_eq_true_iff.mp ok
+  intro x a found
+  have listed : (x, a) ∈ claims := by
+    induction found with
+    | @head q o t head =>
+      obtain ⟨⟨h, root⟩, mem⟩ := head_in_root head
+      have inStore : (o, ObjKind.frozen, t) ∈ storedHandles tc rt s :=
+        List.mem_flatMap.mpr ⟨(q.root, h), ov_root?_mem root, mem⟩
+      exact List.contains_iff_mem.mp (List.all_eq_true.mp heads _ inStore)
+    | @nested x t v l y e u _ root get ty kind ih =>
+      have row := List.all_eq_true.mp children (x, t) ih
+      dsimp only at row
+      rw [root] at row
+      have child : (y, u) ∈ frozenHandles tc t v :=
+        List.mem_filterMap.mpr ⟨l, mem_paths l v get, by simp [get, ty, kind]⟩
+      exact List.contains_iff_mem.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp row).2 _ child)
+  have row := List.all_eq_true.mp children (x, a) listed
+  dsimp only at row
+  split at row
+  · rename_i v root
+    exact ⟨v, root, (Bool.and_eq_true_iff.mp row).1⟩
+  · cases row
+
+omit [DecidableEq Ty] in
+/-- Recover the actual address of an enumerated frozen handle. -/
+theorem head_of_stored (listed : (o, ObjKind.frozen, t) ∈ storedHandles tc rt s) :
+    ∃ p, RowEdit.handleHead tc s rt p = some (o, t) := by
+  obtain ⟨⟨r, _⟩, _, mem⟩ := List.mem_flatMap.mp listed
+  change (o, ObjKind.frozen, t) ∈ rootHandles tc rt s r at mem
+  unfold rootHandles at mem
+  split at mem
+  · rename_i h T here top
+    cases h with
+    | owned v =>
+      have get : s.get? ⟨r, []⟩ = some (.owned v) := here
+      obtain ⟨l, e, found, walk, handle, kind⟩ :=
+        (heldAt_value (tc := tc) (ty := T) (o := o) (u := (.frozen, t)) get).mpr mem
+      have addr : RowEdit.addressTy tc s rt (Place.below ⟨r, []⟩ l) = some e := by
+        simpa [RowEdit.addressTy, Place.below, top] using CallFill.walk_route l walk
+      exact ⟨Place.below ⟨r, []⟩ l, by simp [RowEdit.handleHead, found, addr, TypeCells.frozenType, kind, handle]⟩
+    | _ => cases mem
+  · cases mem
+
+/-- Checking the actual roots at each successful cut discharges the
+prefix clause independently of the control the row ultimately returns. -/
+theorem origins_of_roots {C P : Type} [Code C P] [PointReading P] {R : Realized C P Ty} {m : Machine P}
+    (checks : ∀ s st f, RunningFrame R.code R.env m s st f →
+      ∀ n u, rowStoreBefore R.code m st f n = some u →
+        (u.roots.all fun x => rootKeepsTypes R.tc (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) m.store)
+          (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) u) m.store u x.1) = true) : PrefixHandleOrigins R m := by
+  intro s st f run n u cut q x T head
+  obtain ⟨⟨_, here⟩, mem⟩ := head_in_root head
+  have ok := List.all_eq_true.mp (checks s st f run n u cut) _ (ov_root?_mem here)
+  change rootKeepsTypes R.tc (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) m.store) (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) u) m.store u q.root = true at ok
+  unfold rootKeepsTypes at ok
+  rcases Bool.or_eq_true_iff.mp ok with listed | state
+  · exact .inl (head_of_stored (List.contains_iff_mem.mp (List.all_eq_true.mp listed _ mem)))
+  obtain ⟨same, named⟩ := Bool.and_eq_true_iff.mp state
+  have eq := eq_of_beq same
+  split at named
+  · rename_i i a root ty
+    refine .inr ⟨i, a, root, root ▸ eq, root ▸ ty, List.contains_iff_mem.mp named, ?_⟩
+    refine (RowEdit.handleHead_root eq ?_).symm.trans head
+    simpa [root] using ty
+  · cases named
+
+end Origins
 
 /-! ## The checks of a node, at one event -/
 
@@ -109,7 +220,7 @@ theorem here_at (noBegin : d.node.beginsAtomic = false) {pre post : List (Ev Ty)
     Here d.toRowContext.toInput pre e post s prior := by
   have keys := EntryKeys.entryKeySetsHeld d.toRowContext
   have B := RowBoundary.boundary_sound d.toRowContext keys (endShaped d) _ pre s prior rfl cut
-  exact ⟨split, cut, RowFormedStep.before_at (d := d.toRowContext.toInput) split cut noBegin B.shaped, B.fits keys split cut, B.occupied⟩
+  exact ⟨split, cut, RowFormedStep.before_at (d := d.toRowContext.toInput) split cut noBegin B.shaped, B.fits keys split cut, B.occupied cut⟩
 
 /-- The store at each event boundary of a completed row is sound. -/
 theorem boundaries_sound (noBegin : d.node.beginsAtomic = false) (plain : literalsWithoutHandles d.R.prog = true)
@@ -411,7 +522,7 @@ theorem row_typed (rows : R.RowsKeepHandleTypesAt m) (plain : literalsWithoutHan
   unfold Realized.result at exec
   rw [exec] at hz
   obtain ⟨c, a, node, at_, _, _⟩ := stepRealizes_ok hz
-  have kept := rows s st f fn j c a node store evs ctl running point at_ res
+  have kept := rows.1 s st f fn j c a node store evs ctl running point at_ res
   obtain ⟨b, body, input, atNode, context⟩ := nodeAt?_some at_
   have state := Realized.stateAt_of (R := R) body input
   suffices main : (∀ r t, TypedRoot R H m.strands r t → Good R.tc H store r t) ∧
@@ -459,7 +570,7 @@ theorem begin_names (rows : R.RowsKeepHandleTypesAt m) (reach : R.ReachedWith (f
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
   rw [ran] at hz
   obtain ⟨c, a, node', at_, acts, _⟩ := stepRealizes_ok hz
-  have kept := rows s st f fn j c a node' after evs _ running point at_ res
+  have kept := rows.1 s st f fn j c a node' after evs _ running point at_ res
   obtain ⟨b', body', input, atNode', context⟩ := nodeAt?_some at_
   obtain rfl := Option.some.inj (body.symm.trans body')
   obtain rfl := Option.some.inj (atNode.symm.trans atNode')

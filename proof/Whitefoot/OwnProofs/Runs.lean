@@ -496,12 +496,12 @@ def capturesKeptOn (R : SeqRun C P Ty) (m m' : Machine P) (src : StepSource) : P
       ∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
       (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) →
       CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g') m'.store g'.act ∧
-      HeaderLayouts R.tc (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
+      HeaderLayouts R.tc b (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
     (∀ rest g0 rest', st.frames = g :: rest → st'.frames = g0 :: rest' → g' ∈ rest' →
       ∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
       (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) →
       CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g') m'.store g'.act ∧
-      HeaderLayouts R.tc (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
+      HeaderLayouts R.tc b (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
     (∀ g0 rest g1 rest', st.frames = g0 :: rest → g ∈ rest → st'.frames = g1 :: rest' → g' ∈ rest' →
       R.val m' g' = R.val m g)
 
@@ -536,6 +536,16 @@ structure ContentsFit (R : SeqRun C P Ty) (m : Machine P) : Prop extends R.State
     m.walks.any (·.1 == o) = true ∧
       ∀ t, R.CreatedAs m o t → beginAtType R.tc R.prog R.nodeOf st.frames f after o t = true
 
+/-- Frozen contents on each stack and at each successful cut of a running row. -/
+def FrozenFitAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  (R.Calm m → ∀ s st, m.strand? s = some st →
+    FrozenFits R.tc (stackRootTy R.prog R.nodeOf st.frames m.store) m.store) ∧
+  ∀ s st f, R.Running m s st f → ∀ n u, rowStoreBefore R.code m st f n = some u →
+    FrozenFits R.tc (stackRootTy R.prog R.nodeOf st.frames u) u
+
+def FrozenValuesFit (R : SeqRun C P Ty) : Prop :=
+  ∀ m, R.At m → R.FrozenFitAt m
+
 /-- `Kernel.MachineFacts` at a machine of the run. -/
 structure MachineFacts (R : SeqRun C P Ty) (m : Machine P) : Prop where
   /-- The objects atomic statements hold or have begun on live. -/
@@ -545,6 +555,9 @@ structure MachineFacts (R : SeqRun C P Ty) (m : Machine P) : Prop where
   outsideState : R.outsideState m
   /-- The states of the objects fit their creation types. -/
   contents : R.ContentsFit m
+  frozen : R.FrozenFitAt m
+  handles : m.ended = none → m.handlesLive
+  rowHandles : ∀ s st f, R.Running m s st f → rowHandlesHeld R.code m st f = true
   /-- The word of each cell with a handle in the store is there. -/
   words : R.Calm m → WordsThereOn R.tc R.prog R.nodeOf (·.frames) m
   /-- The statement bindings of a running frame that name one object are
@@ -647,13 +660,14 @@ def RowsKeepHandles (R : SeqRun C P Ty) : Prop := ∀ m, R.RowsKeepHandlesAt m
 
 /-- `Kernel.RowsKeepHandleTypesAt` at a machine of the run. -/
 def RowsKeepHandleTypesAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
-  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+  (∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
     (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P),
     R.Running m s st f → R.nodeOf f.point = some (fn, j) →
     nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
     R.result m st f = .ok store evs ctl →
     handleTypesKeptFrom (keyWidths (R.val m f)) c R.prog (rowStoreBefore R.code m st f) (RowEvent.accesses evs) ctl
-      0 0 a node.evs = true
+      0 0 a node.evs = true) ∧
+  PrefixHandleOriginsOn R.toRealized m (·.frames) (R.Running m)
 
 /-- `Kernel.RowsKeepHandleTypes` at the machines of the run. -/
 def RowsKeepHandleTypes (R : SeqRun C P Ty) : Prop := ∀ m, R.RowsKeepHandleTypesAt m
@@ -740,7 +754,7 @@ def OverlapSound : Prop :=
     ∀ p q : RPlace Ty, judge R.tc (R.pr fn j) p q = .disjoint →
       boundsHold R.tc (R.val m f) m.store f.act p = true → boundsHold R.tc (R.val m f) m.store f.act q = true →
       shapedAlong R.tc (R.val m f) m.store f.act p = true → shapedAlong R.tc (R.val m f) m.store f.act q = true →
-      ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.overlaps b = false
+      ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.clashes b = false
 
 /-- `Kernel.SameOrDisjointSound` of the run's machines. -/
 def SameOrDisjointSound : Prop :=

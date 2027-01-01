@@ -223,7 +223,7 @@ theorem supplied_parts {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K
     (operands : OperandTypes sig tyOf actual o rt s params) :
     ∃ parts, comparisonParts σ sig s params = some parts ∧
       ∀ a ∈ parts, EntryApart.ArgumentOrigin actual o val s (targetOf (σ := σ) params) a := by
-  apply argument_parts (rt := rt) typed lawful
+  refine (argument_parts (rt := rt) typed lawful ?_).imp fun _ parts => ⟨parts.1, fun a ha => (parts.2 a ha).1⟩
   intro r d known
   obtain ⟨x, ty, _, mem, _, rfl⟩ := known_param formed known
   obtain ⟨t, ⟨p, hp, name, rfl⟩, ref, listed⟩ := regions.listed x ty mem
@@ -268,7 +268,7 @@ theorem selection_of_path {a : ComparedPart} {e : CallEffect}
     (lies : LiesOn o.tc v m.store u ts a.support a.place) : Selection r m fr fn i a e := by
   have roots : u.RootsIn fun R => m.store.root? R = m.store.root? R :=
     ⟨fun _ _ => rfl, fun _ _ => rfl⟩
-  have go := argument_along (o := o) (og := r.states fn i) cells roots nd shapes vals
+  have go := argument_along (o := o) (og := r.states fn i) cells roots (closed_of_frozen fun _ => rfl) nd shapes vals
     operand.held operand.target operand.select pre
   rcases lies with ⟨support, k, atCut⟩ | ⟨y, selects, p, mem, covers⟩
   · obtain ⟨z, held, target, sel, begins⟩ := go k _ (ViewsProof.stepsFrom_of_held atCut.1 atCut.2)
@@ -293,6 +293,7 @@ theorem selection_of_path {a : ComparedPart} {e : CallEffect}
         | elems b' es' => exact ⟨b', es', rfl⟩
       obtain ⟨us', t', lo', hi', rfl, len, elo, ehi, same, kept⟩ :=
         below_alike shapes vals many (fun h => nd (List.mem_append.mpr (.inl h))) roots walk
+          (closed_of_frozen fun _ => rfl)
       obtain ⟨x, hx, sub⟩ := rangeBelow_alike same kept begins cut
       rw [elo, ehi, cells] at hx
       rw [← len, List.take_left] at held target sel
@@ -1052,6 +1053,21 @@ theorem DescribeProof.EntryArguments.entry_node (passes : RowsPassArguments) (co
     · exact .inl addr
     · exact .inr (.inr leaf)
 
+/-- What a parameter selects is in no frozen value, where no reference of the store leads
+into one. -/
+theorem ReferencesOrdinary.selected {store : Store} (plain : ReferencesOrdinary store) {act : ActId}
+    {y : String} {x : Sel} (root : rootSel store act (.refParam y) = some x) :
+    ∀ q ∈ x.places, q.root.isFrozen = false := by
+  simp only [rootSel] at root
+  split at root
+  · rename_i p ks stored
+    cases root
+    exact fun q hq => plain _ _ stored q (ref_places.mpr (.inl (List.mem_singleton.mp hq)))
+  · rename_i b es ks stored
+    cases root
+    exact fun q hq => plain _ _ stored q (range_places.mpr (.inl hq))
+  · cases root
+
 open DescribeProof DescribeProof.EntryRows DescribeProof.EntryArguments DescribeProof.OwnWriteApart StateProof in
 /-- The places the row and the contract of a function select from the arguments a row
 passed it are apart where one is written. -/
@@ -1070,7 +1086,8 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
     · obtain ⟨_, _, _, _, _, _, _, K, _, each⟩ := entry_node passes covered formed typed others rows ways references
         h free so ready arrives first hg point entry
       rw [(first_places so.execution arrives first).1]
-      exact EntryApart.comparedApart_entry h.laws (by rw [K.cells]; exact K.lawful) K.whole K.below K.own each
+      exact EntryApart.comparedApart_entry h.laws (by rw [K.cells]; exact K.lawful) K.whole K.below K.own
+        (fun _ _ => ReferencesOrdinary.selected (h.frozenUnread m (newest_reached so.execution)).1) each
     · obtain ⟨sid, caller, strand, store, events, c, args, st, before, info, inputs, a1, vs, v, params,
         fn, i, site, actual, formal, path, tyOf, resolve, row, call, gives, hv, cov, ordered, mem, loc, named,
         valid, order, token, selected, compared, binding, direct, regions, lawful, ⟨rt, val, ch, positions,

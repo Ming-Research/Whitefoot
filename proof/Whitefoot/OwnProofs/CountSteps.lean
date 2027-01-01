@@ -915,7 +915,7 @@ theorem row_taken (keeps : R.RowsKeepHandlesAt m) (joins : Joins R m.strands) (r
     have active := moves.active count.active
     have registry := moves.registry count.registry
     rw [Machine.afterRow_store] at active
-    rcases root.before grows names.1 with old | ⟨a, x, rfl, new⟩ | ⟨o, t', rfl, new⟩
+    rcases root.before grows names.1 with old | ⟨a, x, rfl, new⟩ | ⟨k, o, t', rfl, new⟩
     · have once := fun o t t' h h' => grows.once o t t' (grows.keeps _ h) (grows.keeps _ h')
       exact ((row_typed rows plain reach run count.registry once (count.typed H before) running res).1 r t old).mono
         grows.keeps
@@ -925,7 +925,7 @@ theorem row_taken (keeps : R.RowsKeepHandlesAt m) (joins : Joins R m.strands) (r
       rw [(row_kept _ ⟨reach.2.2.1.wellFormed.2.1, count.active, rfl⟩ exec).acts]
       exact new
     · refine good_root fun v here => ?_
-      obtain ⟨ob, found, _⟩ := registry.state .shared o v (by rw [Machine.afterRow_store]; exact here)
+      obtain ⟨ob, found, _⟩ := registry.state k o v (by rw [Machine.afterRow_store]; exact here)
       have mem : ∃ ob, (o, ob) ∈ (m.afterRow st.id store evs).objects := by
         obtain ⟨⟨q, w⟩, first, _⟩ := Option.map_eq_some_iff.mp found
         have key : q = o := by simpa using List.find?_some first
@@ -1042,6 +1042,11 @@ theorem typed_start (checks : R.EntryChecks) :
     | state o =>
       obtain ⟨i, x, eq, get, _, rfl⟩ := held.objectRoot (k := .shared) rfl
       obtain ⟨j, _, eq', _, _, type⟩ := mem_startCreations.mp (show (o, .shared, t) ∈ startCreations R from root)
+      obtain rfl := (Prod.mk.inj (eq.symm.trans eq')).2
+      exact fun o u here => mem_startCreations.mpr (entry.heldByObjects i t x type get o u here)
+    | frozen o =>
+      obtain ⟨i, x, eq, get, _, rfl⟩ := held.objectRoot (k := .frozen) rfl
+      obtain ⟨j, _, eq', _, _, type⟩ := mem_startCreations.mp (show (o, .frozen, t) ∈ startCreations R from root)
       obtain rfl := (Prod.mk.inj (eq.symm.trans eq')).2
       exact fun o u here => mem_startCreations.mpr (entry.heldByObjects i t x type get o u here)
     | _ => exact root.elim

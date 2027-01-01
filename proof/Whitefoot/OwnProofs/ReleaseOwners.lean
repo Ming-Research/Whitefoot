@@ -29,7 +29,7 @@ variable {Ty : Type}
 /-! ## A release of a part comes with the release of its root -/
 
 def Under (x : String) (l : Loc Ty) : Prop :=
-  ∃ ss, l = .path ⟨.binding x, ss⟩ ∧ StepR.deref ∉ ss
+  ∃ ss, l = .path ⟨.binding x, ss⟩ ∧ StepR.deref ∉ ss ∧ StepR.content ∉ ss
 
 /-! A part must still have the release of its owner ahead of it when
 it is processed. The property of the name is independent of which
@@ -80,7 +80,7 @@ variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
 private theorem sibling_paths (c : Ctx Ty) (x : String) (t : Ty) (pre ss : List (StepR Ty))
-    (hp : .deref ∉ pre) (hs : .deref ∉ ss) :
+    (hp : .deref ∉ pre) (hs : .deref ∉ ss) (outside : .content ∉ pre) :
     ∀ a ∈ siblingReleases.go c x t pre ss, Under x a.1 := by
   induction ss generalizing t pre with
   | nil => simp [siblingReleases.go]
@@ -88,9 +88,14 @@ private theorem sibling_paths (c : Ctx Ty) (x : String) (t : Ty) (pre ss : List 
     have hne : StepR.deref ≠ s := fun e => hs (List.mem_cons.mpr (.inl e))
     have hpre : StepR.deref ∉ pre ++ [s] := by simp [hp, hne]
     intro a h
-    have deeper (w : Ty) := ih w _ hpre (fun h => hs (List.mem_cons_of_mem _ h)) a
+    by_cases handle : s = .content
+    · subst s
+      simp [siblingReleases.go] at h
+    have next : StepR.content ∉ pre ++ [s] := by simp [outside, Ne.symm handle]
+    have deeper (w : Ty) := ih w _ hpre (fun h => hs (List.mem_cons_of_mem _ h)) next a
     cases hw : stepTy c.tc t s <;> cases s <;>
       simp only [siblingReleases.go, hw, mem_sibling_walk, List.not_mem_nil, false_or] at h
+    all_goals try contradiction
     all_goals try exact deeper _ h
     all_goals try
       refine Or.elim h ?_ (deeper _)
@@ -101,7 +106,7 @@ private theorem sibling_paths (c : Ctx Ty) (x : String) (t : Ty) (pre ss : List 
       split at hk
       · contradiction
       obtain ⟨u, _, rfl⟩ := Option.map_eq_some_iff.mp hk
-      exact ⟨_, rfl, by simp [hp]⟩
+      exact ⟨_, rfl, by simp [hp, outside]⟩
 
 private theorem siblings (c : Ctx Ty) (p : RPlace Ty)
     (allow : ∀ x, ownRoot c p = some x → p.steps.isEmpty ≠ true → ok x) :
@@ -131,7 +136,7 @@ private theorem siblings (c : Ctx Ty) (p : RPlace Ty)
       rw [List.drop_append_of_le_length le] at h ⊢
       refine ⟨x, allow x hx nonempty, ?_, t, List.mem_append_right _ (List.mem_singleton_self _)⟩
       rcases List.mem_append.mp h with h | h
-      · exact sibling_paths c x t [] p.steps (by simp) hd _ (List.mem_of_mem_drop h)
+      · exact sibling_paths c x t [] p.steps (by simp) hd (by simp) _ (List.mem_of_mem_drop h)
       · obtain ⟨rfl, _⟩ := Prod.mk.inj (List.mem_singleton.mp h)
         exact ⟨[], rfl, by simp⟩
     · exact .empty
@@ -267,11 +272,11 @@ theorem Ordered.concrete (hc : Ordered ok ls) (h : releasesMatch tc val store ac
     ∃ x, ok x ∧ q.root = .binding act x ∧ (⟨q.root, []⟩ : Place) ∈ (rs.drop i).map Prod.fst := by
   have hm := drop_matches h i
   obtain ⟨l, t, hl, hq'⟩ := (matched hm).1 q hq
-  obtain ⟨x, hx, ⟨ss, rfl, hd⟩, u, hu⟩ := hc i _ _ hl
+  obtain ⟨x, hx, ⟨ss, rfl, hd, outside⟩, u, hu⟩ := hc i _ _ hl
   have mem : q ∈ selPlaces tc val store act ⟨.binding x, ss⟩ := List.contains_iff_mem.mp hq'
   rw [ov_selPlaces, ov_conc_fold] at mem
   obtain ⟨p, hp, hpq⟩ := ov_fold_covers_nd ss (fun s hs e => hd (e ▸ hs))
-    (rootSel store act (.binding x)) q (ov_places_reach mem)
+    (rootSel store act (.binding x)) q (ov_places_reach mem) (.inr outside)
   have he : p = Place.binding act x := ov_reach_one.mp hp
   obtain ⟨r, hr, hr'⟩ := (matched hm).2 _ _ hu
   have he' : r = Place.binding act x := List.mem_singleton.mp (List.contains_iff_mem.mp hr')
@@ -919,17 +924,18 @@ private theorem host_dests (hr : R.Reached m) (hb : R.prog[fn]? = some b)
   have one := List.all_eq_true.mp here (l.extend (r.path.steps.map RowStep.toStepR))
     (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hloc)
   have root : (l.extend (r.path.steps.map RowStep.toStepR)).root = l.root := by cases l <;> rfl
-  -- The judgment refuses a location that crosses a measure at a written parameter.
-  have through : l.throughMeasure = false := by
-    have passes : PassesArgs R.prog e cb eargs lead.length := by
-      rcases all.kind with ⟨⟨ws', d, rfl⟩, rfl⟩ | ⟨p', ws', w, t, rfl, rfl, _⟩
-      · exact .inl ⟨_, _, _, _, rfl, rfl, body⟩
-      · exact .inr ⟨_, _, _, rfl, rfl, body⟩
-    exact passes.noMeasure_at (measuresUnwritten_of_accepted hr.1.1 hb hj (Realized.ins_of_stateAt hb ha) he)
-      actual name.1 (List.any_eq_true.mpr ⟨r, inRow, by simp [cat, name.2]⟩) hloc
+  have passes : PassesArgs R.prog e cb eargs lead.length := by
+    rcases all.kind with ⟨⟨ws', d, rfl⟩, rfl⟩ | ⟨p', ws', w, t, rfl, rfl, _⟩
+    · exact .inl ⟨_, _, _, _, rfl, rfl, body⟩
+    · exact .inr ⟨_, _, _, rfl, rfl, body⟩
+  have written : cb.writesParam param.1 = true := List.any_eq_true.mpr ⟨r, inRow, by simp [cat, name.2]⟩
+  have through := passes.noMeasure_at
+    (measuresUnwritten_of_accepted hr.1.1 hb hj (Realized.ins_of_stateAt hb ha) he) actual name.1 written hloc
+  have outside := passes.noContent_at
+    (frozenUnwritten_of_accepted hr.1.1 hb hj (Realized.ins_of_stateAt hb ha) he) actual name.1 written hloc
   simp only [argLocHolds, Bool.and_eq_true, Bool.not_eq_true'] at holds
   obtain ⟨⟨⟨nd, _⟩, plain⟩, _⟩ := holds
-  rw [through, Bool.false_or] at plain
+  rw [through, Bool.false_or, outside, Bool.false_or] at plain
   rcases place_root names (caller_names hr) entries ht nd
       (fun z hz => under_reached (underRow_of_entry one) z (root.trans hz))
       (List.all_eq_true.mp plain x mem) (fun _ _ => rfl) with ok | ⟨z, hz, eq⟩

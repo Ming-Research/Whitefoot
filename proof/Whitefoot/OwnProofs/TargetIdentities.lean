@@ -301,7 +301,7 @@ theorem TargetsAt.add {ls : List (Loc Ty)} (h : TargetsAt j rb name ls) (l : Loc
   · exact h
   let same := ls.filter (·.root == l.root)
   let cov : Loc Ty := .cover ⟨l.root, anchor same l.known.steps⟩ (j, name) []
-    (l.throughMeasure || same.any Loc.throughMeasure)
+    (l.crossed.or (crossedAny same))
   change TargetsAt j rb name (if same.isEmpty then ls ++ [l.asOwn (j, name)] else
     if same == [cov] then ls else ls.filter (·.root != l.root) ++ [cov])
   split
@@ -645,7 +645,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
     {rb : List String} {b : Body Ty} {rootTy : Root → Option Ty}
     (tr : Transfer k (o.atHeader k rb) a) (hg : Good allow o) (hi : OnEntry k rb a.holders)
     (hc : CapturesCarried tc rb a val val' store act) (hwf : rangesWellFormed store = true)
-    (layouts : HeaderLayouts tc rb a val' store rootTy act)
+    (layouts : HeaderLayouts tc b rb a val' store rootTy act)
     (hs : ∀ y ∈ o.holders, y.invalid = none → (∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
       targetsShared tc val store rootTy b act G { holders := [y] } = true) :
     targetsShared tc val' store rootTy b act (renew k store act G) a = true := by
@@ -672,6 +672,8 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
         | some ts => exact ⟨held, ts, rfl, hts⟩
     simp only [Option.isSome_none, Bool.false_or, he, hts]
     simp only [hvy, hn, Option.isSome_none, Bool.false_or, he, hts] at hr
+    rcases Bool.or_eq_true_iff.mp hr with frozen | hr
+    · exact Bool.or_eq_true_iff.mpr (.inl frozen)
     obtain ⟨qualified, hit⟩ := Bool.and_eq_true_iff.mp hr
     obtain ⟨l, hl, hw⟩ := List.any_eq_true.mp hit
     obtain ⟨hh, hb⟩ := Bool.and_eq_true_iff.mp hw
@@ -682,6 +684,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
       obtain ⟨u, hu, m⟩ := List.any_eq_true.mp m
       obtain ⟨z, hz, m⟩ := ht.1 (stable_mayWord b) ⟨u, hu, m⟩
       exact List.any_eq_true.mpr ⟨z, hz, m⟩
+    refine Bool.or_eq_true_iff.mpr (.inr ?_)
     refine Bool.and_eq_true_iff.mpr ⟨qualified_moved hn mark qualified, List.any_eq_true.mpr ?_⟩
     by_cases hm : x.name ∈ rb
     · have hmy : rb.contains y.name = true := by rw [hn]; exact List.contains_iff_mem.mpr hm
@@ -697,7 +700,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
         exact hh
       obtain ⟨u, hu, _, sel⟩ := ht.1 (stable_known tc v store rootTy act ts held.base (t := (k, x.name)))
         ⟨l.atHeader k y.name, conv, resolved_atHeader hd, kept⟩
-      have located := layouts x hx hv hm ⟨v, by
+      have located := (layouts x hx hv hm).1 ⟨v, by
         simp only [holderLocated, he, hts]
         exact List.any_eq_true.mpr ⟨u, hu, sel⟩⟩
       simp only [holderLocated, he, hts] at located
@@ -733,7 +736,7 @@ theorem shares_stay {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val val' :
     {store : Store} {act : ActId} {G : TargetMap} {k : Nat} {a : AState Ty} {rb : List String}
     {b : Body Ty} {rootTy : Root → Option Ty} (hi : OnEntry k rb a.holders)
     (hc : CapturesCarried tc rb a val val' store act) (hwf : rangesWellFormed store = true)
-    (layouts : HeaderLayouts tc rb a val' store rootTy act)
+    (layouts : HeaderLayouts tc b rb a val' store rootTy act)
     (hs : targetsShared tc val store rootTy b act G a = true) :
     targetsShared tc val' store rootTy b act (renew k store act G) a = true := by
   unfold targetsShared at hs ⊢
@@ -752,12 +755,15 @@ theorem shares_stay {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val val' :
       | some ts =>
         simp only [he, hts] at hr
         simp only [Option.isSome_none, Bool.false_or, hts]
+        rcases Bool.or_eq_true_iff.mp hr with frozen | hr
+        · exact Bool.or_eq_true_iff.mpr (.inl frozen)
         obtain ⟨qualified, hit⟩ := Bool.and_eq_true_iff.mp hr
         obtain ⟨l, hl, hw⟩ := List.any_eq_true.mp hit
         obtain ⟨hh, hb⟩ := Bool.and_eq_true_iff.mp hw
+        refine Bool.or_eq_true_iff.mpr (.inr ?_)
         refine Bool.and_eq_true_iff.mpr ⟨qualified, List.any_eq_true.mpr ?_⟩
         by_cases hm : x.name ∈ rb
-        · have located := layouts x hx hv hm ⟨val, by
+        · have located := (layouts x hx hv hm).1 ⟨val, by
             simp only [holderLocated, he, hts]
             exact List.any_eq_true.mpr ⟨l, hl, hh⟩⟩
           simp only [holderLocated, he, hts] at located
@@ -785,7 +791,7 @@ theorem TargetIdentities.edge_shares {C P Ty : Type} [Code C P] [DecidableEq Ty]
     (ho : R.outAt fn j = some o) (ha : R.stateAt fn k = some a)
     (hcarry : CapturesCarried R.tc (reboundAt b k) a val val' store act)
     (hwf : rangesWellFormed store = true)
-    (layouts : HeaderLayouts R.tc (reboundAt b k) a val' store rootTy act)
+    (layouts : HeaderLayouts R.tc b (reboundAt b k) a val' store rootTy act)
     (hs : ∀ y ∈ o.holders, y.invalid = none → (∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
       targetsShared R.tc val store rootTy b act G { holders := [y] } = true) :
     targetsShared R.tc val' store rootTy b act (TargetIdentities.renew k store act G) a = true := by

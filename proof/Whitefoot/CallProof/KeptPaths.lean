@@ -131,6 +131,15 @@ theorem formation_keeps {a : StepR T} {z y : Sel} (nd : a ≠ .deref) (plain : a
     | measure => cases plain
     | field i => exact ⟨y, formation_of rfl rfl (formation_sel h), Sel.IsPrefix.refl y⟩
     | payload v i => exact ⟨y, formation_of rfl rfl (formation_sel h), Sel.IsPrefix.refl y⟩
+    | content =>
+      simp only [selStep] at sel
+      split at sel
+      · rename_i o here
+        have same := (kept w rfl rfl).2.2.2 o here
+        refine ⟨y, formation_of rfl rfl ?_, Sel.IsPrefix.refl y⟩
+        simp only [selStep, same]
+        exact sel
+      · cases sel
     | key i =>
       simp only [selStep] at sel
       split at sel
@@ -204,7 +213,7 @@ theorem formation_keeps {a : StepR T} {z y : Sel} (nd : a ≠ .deref) (plain : a
       · rename_i v n hd c hv d
         obtain ⟨n', d', le, _⟩ := desc rfl d
         obtain ⟨v', hv'⟩ := desc_owned d'
-        have extent := (kept w rfl rfl).2.2 t (val i) v v' hv hv'
+        have extent := (kept w rfl rfl).2.2.1 t (val i) v v' hv hv'
         simp only [Sel.stepBound, Sel.len?, (ov_desc_words d).1, Option.any_some, decide_eq_true_eq] at b
         refine ⟨y, formation_of ?_ ?_ ?_, Sel.IsPrefix.refl y⟩
         · simp only [Sel.stepBound, Sel.len?, (ov_desc_words d').1, Option.any_some, decide_eq_true_eq]
@@ -253,9 +262,11 @@ theorem place_keeps {p : RPlace T} {x : Sel} (plain : PlainSteps p.steps)
   exact ⟨x', stands_of_steps nd (root.trans hz) steps', pre⟩
 
 theorem encloses_prefix {y y' : Sel} {ts : List Place} {base : Option RunBase} (pre : y.IsPrefix y')
-    (h : Encloses (some y) ts base) : Encloses (some y') ts base := by
-  have under : ∀ q, Under (some y) q → Under (some y') q :=
-    fun q ⟨p, hp, cov⟩ => ⟨p, prefix_cell pre hp, cov⟩
+    (h : EnclosesIn s (some y) ts base) : EnclosesIn s (some y') ts base := by
+  have under : ∀ q, Covered s (some y) q → Covered s (some y') q := by
+    rintro q (⟨p, hp, cov⟩ | ⟨p, hp, chain⟩)
+    · exact .inl ⟨p, prefix_cell pre hp, cov⟩
+    · exact .inr ⟨p, prefix_reach pre hp, chain⟩
   refine ⟨fun q hq => under q (h.1 q hq), fun q hq => ?_⟩
   rcases h.2 q hq with low | ⟨es, eq⟩
   · exact .inl (under q low)
@@ -266,6 +277,46 @@ theorem encloses_prefix {y y' : Sel} {ts : List Place} {base : Option RunBase} (
       cases pre.1
       exact .inr ⟨es', rfl⟩
 
+/-- A target beyond the anchor may depend on a handle hidden by the
+cover. Keep the recorded handle's value and the intermediate objects of
+one chain from it. Other fields of the anchor may change. -/
+def ChainKept (s u : Store) (y : Sel) (q : Place) : Prop :=
+  ∃ p ∈ y.reach, ∃ h o xs x, p.covers h = true ∧ s.get? h = some (.owned (.handle o)) ∧
+    u.get? h = s.get? h ∧ q.root = .frozen x ∧ Leads s h xs x ∧
+    ∀ z ∈ xs, u.root? (.frozen z) = s.root? (.frozen z)
+
+/-- Only the intermediate objects are traversed. The last step identifies
+the target without reading its contents. -/
+theorem leads_kept {p : Place} {xs : List ObjId} {x : ObjId} (h : Leads s p xs x)
+    (same : u.get? p = s.get? p) (roots : ∀ z ∈ xs, u.root? (.frozen z) = s.root? (.frozen z)) :
+    Leads u p xs x := by
+  induction h with
+  | last here =>
+    obtain ⟨v, get, mem⟩ := here
+    exact .last ⟨v, same.trans get, mem⟩
+  | past here _ ih =>
+    obtain ⟨v, get, mem⟩ := here
+    exact .past ⟨v, same.trans get, mem⟩
+      (ih (roots _ List.mem_cons_self) (fun z hz => roots z (List.mem_cons_of_mem _ hz)))
+
+theorem chain_entered {y : Sel} {q : Place} (h : ChainKept s u y q) : EnteredO u (some y) q := by
+  obtain ⟨p, hp, _, _, xs, x, cover, _, same, root, leads, roots⟩ := h
+  exact ⟨p, hp, xs, x, root, (leads_kept leads same roots).above cover⟩
+
+/-- The physical part of enclosure is independent of store contents.
+A frozen target outside it needs the chain for that particular target. -/
+theorem kept_enclosure {y : Sel} {sel : Sel} (enc : EnclosesIn s (some y) sel.places sel.base?)
+    (chains : ∀ q, (q ∈ sel.places ∨ ∃ b, sel.base? = some b ∧ q = b.toPlace) → ¬ Under (some y) q →
+      EnteredO s (some y) q → ChainKept s u y q) : EnclosesIn u (some y) sel.places sel.base? := by
+  have carry : ∀ q, (q ∈ sel.places ∨ ∃ b, sel.base? = some b ∧ q = b.toPlace) →
+      Covered s (some y) q → Covered u (some y) q := by
+    intro q mem h
+    by_cases physical : Under (some y) q
+    · exact .inl physical
+    · exact .inr (chain_entered (chains q mem physical (h.resolve_left physical)))
+  refine ⟨fun q hq => carry q (.inl hq) (enc.1 q hq), fun b hb => ?_⟩
+  exact (enc.2 b hb).imp_left (carry b (.inr ⟨b, hb, rfl⟩))
+
 /-- A location that meets its bounds and shapes, and whose storages are kept,
 does later, and selects what it did or what that begins. -/
 theorem location_keeps {l : Loc T} {targets : Nat × String → Option Sel} {x : Sel} (plain : PlainSteps l.allSteps)
@@ -274,7 +325,10 @@ theorem location_keeps {l : Loc T} {targets : Nat × String → Option Sel} {x :
       ((l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known) → step.readsStorage = true →
       l'.select tc val s act targets = some (.one w) → Store.KeepsStorage tc s u w)
     (held : l.heldAt tc val s act targets = true) (target : l.targetHeld tc val s act targets = true)
-    (hx : l.select tc val s act targets = some x) :
+    (hx : l.select tc val s act targets = some x)
+    (hidden : ∀ a t suffix crossed sel y, l = .cover a t suffix crossed → targets t = some sel →
+      concretize tc val s act a = some y → ∀ q, (q ∈ sel.places ∨ ∃ b, sel.base? = some b ∧ q = b.toPlace) →
+      ¬ Under (some y) q → EnteredO s (some y) q → ChainKept s u y q) :
     l.heldAt tc val u act targets = true ∧ l.targetHeld tc val u act targets = true ∧
       ∃ x', l.select tc val u act targets = some x' ∧ x.IsPrefix x' := by
   -- The known prefix, whole.
@@ -319,9 +373,38 @@ theorem location_keeps {l : Loc T} {targets : Nat × String → Option Sel} {x :
         rw [show concretize tc val u act a = some y' from sy'.2]
         have enc := cover_iff.mp target.2
         rw [show concretize tc val s act a = some y from sy.2] at enc
-        exact encloses_prefix py enc
+        exact encloses_prefix py (kept_enclosure enc (hidden a t suffix measured sel y rfl e sy.2))
       · simp only [Loc.select, e]
         exact fold_steps walk
+
+/-- A location that selects outside every frozen value reached none through its
+target, so its storages alone keep it. -/
+theorem location_keeps_ordinary {l : Loc T} {targets : Nat × String → Option Sel} {x : Sel}
+    (hwf : rangesWellFormed s = true) (plain : PlainSteps l.allSteps)
+    (root : rootSel u act l.known.root = rootSel s act l.known.root)
+    (kept : ∀ (l' : Loc T) (step : StepR T) (ts : List (StepR T)) (w : Place),
+      ((l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known) → step.readsStorage = true →
+      l'.select tc val s act targets = some (.one w) → Store.KeepsStorage tc s u w)
+    (held : l.heldAt tc val s act targets = true) (target : l.targetHeld tc val s act targets = true)
+    (hx : l.select tc val s act targets = some x) (nf : x.inFrozen = false) :
+    l.heldAt tc val u act targets = true ∧ l.targetHeld tc val u act targets = true ∧
+      ∃ x', l.select tc val u act targets = some x' ∧ x.IsPrefix x' := by
+  refine location_keeps plain root kept held target hx ?_
+  intro a t suffix crossed sel y eq ht _ q mem _ entered
+  obtain ⟨_, _, _, o, frozen, _⟩ := entered
+  rw [eq] at held target hx
+  obtain ⟨sel', F⟩ := ViewsProof.fromTarget held target hx
+  obtain rfl := Option.some.inj (ht.symm.trans F.target)
+  have sibs := (ViewsProof.formed_sibs F.formed).1
+  have inside : sel.inFrozen = true := by
+    rcases mem with mem | ⟨b, hb, at_⟩
+    · exact (ov_place_frozen sibs mem).symm.trans (congrArg Root.isFrozen frozen)
+    · cases sel with
+      | one => cases hb
+      | elems c es =>
+        cases hb
+        exact (congrArg (fun p : Place => p.root.isFrozen) at_).symm.trans (congrArg Root.isFrozen frozen)
+  exact absurd (ov_fold_frozen hwf sibs F.noDeref F.walk (.inl inside)) (by simp [nf])
 
 end CallProof
 end Kernel

@@ -222,7 +222,7 @@ theorem seen_length {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     obtain ⟨_, y, hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     have hy' : some (Sel.one (p.below [i])) = some y := hy
     cases hy'
-    have under := selects_under (seen_direct rest) next e he
+    have under := selects_under (seen_plain rest) next e he
     have there : (ownedAt st p).isSome = true :=
       above p [i] (List.cons_ne_nil _ _) (ov_covers_trans under hc)
     rw [observe_field idx f o base t u i _ hf, ite_eq_left there, ← part p i] at backed ⊢
@@ -267,7 +267,7 @@ theorem seen_length {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     have hy' := hy
     rw [sel] at hy'
     cases hy'
-    have under := selects_under (seen_direct rest) next e hm
+    have under := selects_under (seen_plain rest) next e hm
     obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1
       (above p (Layout.slotPath ((tc.subscript b).slot d c (val s))) (List.cons_ne_nil _ _) (ov_covers_trans under hc))
     obtain ⟨wn, wh, wc⟩ := words_of ha hd
@@ -440,18 +440,18 @@ theorem region_index {row : RowRegion} {eval : Term → Option Int} {z : Int}
 
 /-- `OwnEntry.stands_over` of a path that may take a measure of a window. -/
 theorem stands_within : ∀ {ts : List (StepR T)} {x z : Sel}, StandsFrom tc val st x ts z → .deref ∉ ts →
-    MeasuresOne tc val st x ts → ∀ e ∈ z.places, ∃ c ∈ x.places, c.covers e = true
-  | [], _, _, h, _, _, e, he => by
+    MeasuresOne tc val st x ts → ∀ e ∈ z.places, e.root.isFrozen = false → ∃ c ∈ x.places, c.covers e = true
+  | [], _, _, h, _, _, e, he, _ => by
     cases stands_end h
     exact ⟨e, he, ov_covers_refl e⟩
-  | r :: ts, x, _, h, nd, one, e, he => by
+  | r :: ts, x, _, h, nd, one, e, he, nf => by
     obtain ⟨y, hy, next⟩ := stands_step h
     have rest : MeasuresOne tc val st y ts := by
       intro i m hi
       obtain ⟨c, hc⟩ := one (i + 1) m (by rw [List.getElem?_cons_succ]; exact hi)
       rw [List.take_succ_cons, walk_cons, hy] at hc
       exact ⟨c, hc⟩
-    obtain ⟨c, hc, cov⟩ := stands_within next (fun hm => nd (List.mem_cons_of_mem _ hm)) rest e he
+    obtain ⟨c, hc, cov⟩ := stands_within next (fun hm => nd (List.mem_cons_of_mem _ hm)) rest e he nf
     have first : ∃ c' ∈ x.places, c'.covers c = true := by
       by_cases hm : ∃ m, r = .measure m
       · obtain ⟨m, rfl⟩ := hm
@@ -463,6 +463,7 @@ theorem stands_within : ∀ {ts : List (StepR T)} {x z : Sel}, StandsFrom tc val
         rw [List.mem_singleton.1 hc]
         exact ⟨p, List.mem_singleton.2 rfl, ov_covers_below _ _⟩
       · exact step_over hy (fun eq => nd (by rw [eq]; exact List.mem_cons_self)) (fun m eq => hm ⟨m, eq⟩) c hc
+          (.inl ((ov_frozen_covers cov).symm.trans nf))
     obtain ⟨c', hc', cov'⟩ := first
     exact ⟨c', hc', ov_covers_trans cov' cov⟩
 
@@ -482,7 +483,7 @@ theorem measures_drop {x y : Sel} {ts : List (StepR T)} (h : MeasuresOne tc val 
 under a place of the prefix, also when the range is taken of a captured run. -/
 theorem strict_prefix {x X : Sel} {ts : List (StepR T)} {k : Nat} (lt : k < ts.length)
     (sel : SelectsNow tc val st x ts X) (nd : .deref ∉ ts) (one : MeasuresOne tc val st x ts)
-    {e : Place} (he : e ∈ X.places) :
+    {e : Place} (he : e ∈ X.places) (nf : e.root.isFrozen = false) :
     ∃ Y, StandsFrom tc val st x (ts.take k) Y ∧ ∃ c ∈ Y.places, c.covers e = true := by
   have cover_front : ∀ {us : List (StepR T)} {Z : Sel}, StandsFrom tc val st x us Z →
       .deref ∉ us → MeasuresOne tc val st x us → ∀ q ∈ Z.places, q.covers e = true →
@@ -490,7 +491,7 @@ theorem strict_prefix {x X : Sel} {ts : List (StepR T)} {k : Nat} (lt : k < ts.l
     intro us Z full direct measures q hq cov
     obtain ⟨Y, front, back⟩ := stands_take k full
     obtain ⟨c, hc, above⟩ := stands_within back (fun hm => direct (List.mem_of_mem_drop hm))
-      (measures_drop measures k front.2) q hq
+      (measures_drop measures k front.2) q hq ((ov_frozen_covers cov).symm.trans nf)
     exact ⟨Y, front, c, hc, ov_covers_trans above cov⟩
   rcases sel with full | ⟨front, t, l, h, z, rfl, pre, cut⟩
   · exact cover_front full nd one e he (ov_covers_refl e)
@@ -520,7 +521,7 @@ theorem selected_entry {x X : Sel} {ts : List (StepR T)} (k : Nat)
     (sel : SelectsNow tc val st x (stepsDuringCall ts) X)
     (vs : VariantsHeld tc val st x (stepsDuringCall ts))
     (fits : FitsAlong tc val st (Shaped tc) x (stepsDuringCall ts)) (nd : .deref ∉ ts)
-    (one : MeasuresOne tc val st x (stepsDuringCall ts)) {e : Place} (he : e ∈ X.places) :
+    (one : MeasuresOne tc val st x (stepsDuringCall ts)) {e : Place} (he : e ∈ X.places) (nf : e.root.isFrozen = false) :
     ∃ Z, SelectsNow tc val st x (stepsDuringCall (ts.take k)) Z ∧
       VariantsHeld tc val st x (stepsDuringCall (ts.take k)) ∧
       FitsAlong tc val st (Shaped tc) x (stepsDuringCall (ts.take k)) ∧
@@ -530,7 +531,7 @@ theorem selected_entry {x X : Sel} {ts : List (StepR T)} (k : Nat)
     exact ⟨X, sel, vs, fits, e, he, ov_covers_refl e⟩
   have lt : k < (stepsDuringCall ts).length := by rw [duringCall_length]; omega
   have direct : .deref ∉ stepsDuringCall ts := CallProof.reached_deref (Or.inr rfl) nd
-  obtain ⟨Y, front, c, hc, cov⟩ := strict_prefix lt sel direct one he
+  obtain ⟨Y, front, c, hc, cov⟩ := strict_prefix lt sel direct one he nf
   have vs := variants_take k vs
   have fits := fits_take k fits
   rcases ViewsProof.stepsDuringCall_take ts k with eq | eq
@@ -669,7 +670,7 @@ theorem call_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ} {
     (vs : VariantsHeld tc val a.store x (stepsDuringCall ts))
     (fits : FitsAlong tc val a.store (Shaped tc) x (stepsDuringCall ts)) (nd : .deref ∉ ts)
     (one : MeasuresOne tc val a.store x (stepsDuringCall ts)) {e z : Place} (he : e ∈ X.places)
-    (hc : e.covers z = true)
+    (hc : e.covers z = true) (nf : z.root.isFrozen = false)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt a.store c).isSome = true)
     (found : ∀ row ∈ d.writes, CallEntryMatches σ tc (comparedCovers self) o.resolve d
         (frozenIndex S a.entry (a.inputs d) d) val ty t row us →
@@ -678,7 +679,7 @@ theorem call_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ} {
     attributedWrite S a root z = true := by
   obtain ⟨row, mem, goes, whole, measured⟩ := listed.counted _ val read c _ entry res
   obtain ⟨ps, places⟩ := Option.isSome_iff_exists.1 (found row mem ⟨⟨c, entry, res⟩, goes, whole, measured⟩)
-  obtain ⟨Z, stands', vs', fits', c', hc', cov⟩ := selected_entry k stands vs fits nd one he
+  obtain ⟨Z, stands', vs', fits', c', hc', cov⟩ := selected_entry k stands vs fits nd one he ((ov_frozen_covers hc).symm.trans nf)
   have widened : SameShapes (stepsDuringCall (ts.take k)) (stepsDuringCall us) := by
     unfold SameShapes at sh ⊢
     rw [CallProof.steps_shape, CallProof.steps_shape, sh]

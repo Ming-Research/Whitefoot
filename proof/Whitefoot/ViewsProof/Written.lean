@@ -115,7 +115,7 @@ theorem contributed_location {P : Type} [PointReading P] {tc : TypeCells T} {r :
         ∃ z ∈ r.reachedAt m now fr fn i write { y.path with steps := y.path.steps.take n },
           z.covers q = true := by
       rintro ⟨i, eq⟩
-      obtain ⟨z, hz, covers⟩ := accessedPrefix resolved selects stored i
+      obtain ⟨z, hz, covers⟩ := accessedPrefix resolved selects stored passed.unfrozen i
       refine ⟨z, selected (w.known.take n) (by rw [reaches]; exact List.mem_cons_self) z ?_, covers⟩
       rw [eq]
       exact hz

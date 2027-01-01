@@ -363,6 +363,22 @@ theorem run_statesFit (free : R.MemberFree) (fit : StatesFit R.code R.env R.tc R
     exact here
   closeFit live _ st mem := MemberFree.delivered_own (fit.closeFit live st mem)
 
+omit [DecidableEq Ty] in
+theorem run_frozenFit (free : R.MemberFree) (reach : Reaches R.code R.env (Machine.start R.code) m)
+    (fit : FrozenContentsFit R.code R.env R.tc R.prog R.nodeOf m) : R.run.FrozenFitAt m := by
+  constructor
+  · intro _ s st look
+    have atStart := fit.1 s st look
+    rw [readFrames_plain _ (free.stack reach look)] at atStart
+    exact atStart
+  · intro s st f running n u cut
+    have atCut := fit.2 s st f (run_running.mp running) n u cut
+    rw [free.frames running] at atCut
+    exact atCut
+
+theorem run_frozen (free : R.MemberFree) (fit : FrozenValuesFit R) : R.run.FrozenValuesFit :=
+  fun m reach => run_frozenFit free (run_at.mp reach) (fit m (free.at_ reach))
+
 theorem run_machineFacts (free : R.MemberFree) (reach : Reaches R.code R.env (Machine.start R.code) m)
     (facts : MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf m) : R.run.MachineFacts m where
   statementsLive := facts.statementsLive
@@ -370,6 +386,9 @@ theorem run_machineFacts (free : R.MemberFree) (reach : Reaches R.code R.env (Ma
     have here := facts.outsideState s st f fn j (run_running.mp running) at_
     rw [free.own running, free.frames running] at here
     exact here
+  frozen := run_frozenFit free reach facts.frozen
+  handles := facts.handles
+  rowHandles s st f running := facts.rowHandles s st f (run_running.mp running)
   contents := {
     run_statesFit free facts.contents.toStatesFit with
     beginType := fun live _ st mem f after os begins o ho => by
@@ -409,8 +428,12 @@ theorem run_rowsKeepHandles (free : R.MemberFree) (keeps : RowsKeepHandles R) : 
   exact both
 
 theorem run_rowsKeepHandleTypes (free : R.MemberFree) (keeps : RowsKeepHandleTypes R) : R.run.RowsKeepHandleTypes :=
-  fun m s st f fn j c a node store evs ctl running at_ inBody ran =>
-    keeps m s st f fn j c a node store evs ctl (free.ordered running) at_ inBody ran
+  fun m => ⟨fun s st f fn j c a node store evs ctl running at_ inBody ran =>
+    (keeps m).1 s st f fn j c a node store evs ctl (free.ordered running) at_ inBody ran,
+    fun s st f run n u cut q o t head => by
+      have origins := (keeps m).2 s st f (run_running.mp run) n u cut q o t
+      simp only [free.frames run] at origins
+      exact origins head⟩
 
 omit [DecidableEq Ty] in
 theorem run_hostValues (free : R.MemberFree) (quiet : HostValuesHoldNoHandle R) : R.run.HostValuesHoldNoHandle :=
@@ -456,8 +479,6 @@ theorem consumedNotReused : ConsumedNotReused := consumedNotReused_of_framesAgre
 
 theorem headerSummaryCovers : HeaderSummaryCovers := headerSummaryCovers_of_framesAgree framesAgree
 
-theorem noHoleObserved : NoHoleObserved := noHoleObserved_of_framesAgree framesAgree firstEventReady
-
 theorem releaseFixedPerEdge : ReleaseFixedPerEdge :=
   releaseFixedPerEdge_of_parts distinctReleases (occupiedReleases_of_framesAgree framesAgree)
 
@@ -488,13 +509,27 @@ theorem reached_of_realizes (free : R.MemberFree) (real : RealizesProgram R.code
     (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
-    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R) (frozen : FrozenValuesFit R)
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
     (m : Machine P) (reach : Reaches R.code R.env (Machine.start R.code) m) :
     R.run.Reached m ∧ BeginsUnheld R.run m ∧ R.run.AgreedRun m ∧ HandlesCountedIn m :=
   SeqRun.reached_of_realizes (R := R.run) (run_realizes free real) (run_provesHolds free holds) constants
     (run_rowsKeepHandles free keeps) (run_hostValues free bare) (run_exits free exits) (run_starts free starts) waiting
-    (run_stateContents free contents) (run_rowsKeepHandleTypes free rows) plain m (run_at.mpr reach)
+    (run_stateContents free contents) (run_frozen free frozen) (run_rowsKeepHandleTypes free rows) plain m (run_at.mpr reach)
+
+/-- Conditional composition using the general frozen-content obligation. -/
+theorem premises_of_frozen_contents (fit : FrozenContentsFitOfRealization)
+    (free : R.MemberFree) (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
+    (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
+    (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
+    (m : Machine P) (reach : Reaches R.code R.env (Machine.start R.code) m) :
+    R.run.Reached m ∧ BeginsUnheld R.run m ∧ R.run.AgreedRun m ∧ HandlesCountedIn m :=
+  reached_of_realizes free real holds constants keeps bare exits starts waiting contents
+    (fit C P Ty R real holds constants keeps bare exits starts waiting contents rows plain) rows plain m reach
 
 end
 

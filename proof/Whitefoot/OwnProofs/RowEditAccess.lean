@@ -40,12 +40,12 @@ one above it does [PRE-1]. -/
 def keyRel (c : Ctx Ty) : PlaceRel (Loc Ty) String :=
   { staticRel c with properPrefix := (staticRel c).prefixOrSelf }
 
-/-- A valid holder carried through invalidation passed the test at every key
-set it depends on. -/
-theorem invalidate_keys (c : Ctx Ty) (a : AState Ty)
+/-- A valid holder carried through invalidation passed the test at every place
+it stands on (`Holder.supports`). -/
+theorem invalidate_supports (c : Ctx Ty) (a : AState Ty)
     (e : InvEv (Loc Ty) String) (why : String) (h : Holder Ty)
     (valid : h.invalid = none) (kept : h ∈ (a.invalidate c e why).holders) :
-    ∀ k ∈ h.dependencies, invalidates (keyRel c) e k.selector = false := by
+    ∀ l ∈ h.supports, invalidates (keyRel c) e l = false := by
   change h ∈ a.holders.map (fun old =>
     if old.invalid.isNone && old.endedBy c e then
       { old with invalid := some why } else old) at kept
@@ -55,16 +55,22 @@ theorem invalidate_keys (c : Ctx Ty) (a : AState Ty)
     simp [valid] at changed
   · rename_i untouched
     subst old
-    intro k hk
-    cases hit : invalidates (keyRel c) e k.selector with
+    intro l hl
+    cases hit : invalidates (keyRel c) e l with
     | false => rfl
     | true =>
       exfalso
       apply untouched
-      have any : (h.dependencies.any fun d =>
-          invalidates { staticRel c with properPrefix := (staticRel c).prefixOrSelf } e d.selector) = true :=
-        List.any_eq_true.mpr ⟨k, hk, hit⟩
+      have any : h.supports.any (invalidates { staticRel c with properPrefix := (staticRel c).prefixOrSelf } e) = true :=
+        List.any_eq_true.mpr ⟨l, hl, hit⟩
       simp only [valid, Option.isNone_none, Bool.true_and, Holder.endedBy, any, Bool.or_true]
+
+/-- So it passed the test at every key set it depends on. -/
+theorem invalidate_keys (c : Ctx Ty) (a : AState Ty)
+    (e : InvEv (Loc Ty) String) (why : String) (h : Holder Ty)
+    (valid : h.invalid = none) (kept : h ∈ (a.invalidate c e why).holders) :
+    ∀ k ∈ h.dependencies, invalidates (keyRel c) e k.selector = false :=
+  fun _ hk => invalidate_supports c a e why h valid kept _ (Holder.selector_supports hk)
 
 private theorem invalidations_survive {α : Type} (c : Ctx Ty) (a : AState Ty)
     (edits : List α) (event : α → InvEv (Loc Ty) String) (why : String)
@@ -285,12 +291,13 @@ theorem write_tests {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : Ac
     {w : RowSelection Ty} (hx : l.selectsUnder c.tc val now act G xs)
     (hy : w.loc.selectsUnder c.tc val now act G y)
     (yt : y.places = w.targets) (yb : y.base? = w.held.base)
-    (static : mayProperPrefixAt c l w.loc = false) {p : Place} (hp : p ∈ xs.places) :
+    (static : mayProperPrefixAt c l w.loc = false) {p : Place} (hp : p ∈ xs.places)
+    (nf : p.root.isFrozen = false) :
     (∀ q ∈ w.targets, machineRel.properPrefix p q = false) ∧
       ∀ b ∈ w.held.base, p.covers b = false := by
   obtain ⟨apart, missing⟩ := (cmp.2 G l w.loc xs y hx hy).1 static
-  exact ⟨fun q hq => apart p hp q (by rw [yt]; exact hq),
-    fun b hb => missing p hp b (by rw [yb]; exact hb)⟩
+  exact ⟨fun q hq => ov_unfrozen nf (apart p hp q (by rw [yt]; exact hq)),
+    fun b hb => ov_unfrozen nf (missing p hp b (by rw [yb]; exact hb))⟩
 
 /-- The same for a consumption, where the test is the covering of a place. -/
 theorem consume_tests {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
@@ -298,11 +305,12 @@ theorem consume_tests {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : 
     {w : RowSelection Ty} (hx : l.selectsUnder c.tc val now act G xs)
     (hy : w.loc.selectsUnder c.tc val now act G y)
     (yt : y.places = w.targets) (yb : y.base? = w.held.base)
-    (static : mayPrefixOrSelf c.tc c.proves l w.loc = false) {p : Place} (hp : p ∈ xs.places) :
+    (static : mayPrefixOrSelf c.tc c.proves l w.loc = false) {p : Place} (hp : p ∈ xs.places)
+    (nf : p.root.isFrozen = false) :
     (∀ q ∈ w.targets, p.covers q = false) ∧ ∀ b ∈ w.held.base, p.covers b = false := by
   obtain ⟨apart, missing⟩ := (cmp.2 G l w.loc xs y hx hy).2.1 static
-  exact ⟨fun q hq => apart p hp q (by rw [yt]; exact hq),
-    fun b hb => missing p hp b (by rw [yb]; exact hb)⟩
+  exact ⟨fun q hq => ov_unfrozen nf (apart p hp q (by rw [yt]; exact hq)),
+    fun b hb => ov_unfrozen nf (missing p hp b (by rw [yb]; exact hb))⟩
 
 /-! ## What the types of the selected places leave to the tests -/
 

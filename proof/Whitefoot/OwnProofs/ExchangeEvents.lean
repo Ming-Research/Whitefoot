@@ -209,18 +209,6 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     intro i s h
     rw [exchange_shape, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
     exact h
-  -- the read of the second place
-  obtain ⟨Y, Q, hY, hQ⟩ : ∃ Y Q, Chosen I G q Y ∧ Q ∈ Y.places := by
-    obtain ⟨row, s, acc, path, a, size, _, held⟩ := located_at I (n := (lead d pre p q).length + 1)
-      (by omega) (at_ (i := 1) rfl)
-    have same := reads_roots (I.recut path) (left := lead d pre p q ++ [itsAccess (d.after pre) .read p])
-      (right := [itsAccess (d.after pre) .write p, itsAccess (d.after pre) .write q]) (sa := itsAccess (d.after pre) .read q)
-      (by rw [List.append_assoc]; rfl) (by rw [List.length_append]; exact size) (fun s hs => by
-        rcases List.mem_append.mp hs with hs | hs
-        · exact lead_reads s hs
-        · rw [List.mem_singleton.mp hs])
-    obtain ⟨Y, hY, hQ⟩ := access_chosen (I.recut path) entry same namedq validq held
-    exact ⟨Y, _, hY, hQ⟩
   -- the first write
   obtain ⟨row₂, s₂, acc₂, a, added, next, u, _, path₂, move, size, _⟩ :=
     CutRow.cut_at d.path (i := (nodeAccesses d.widths d.context d.input pre).length + ((lead d pre p q).length + 2))
@@ -245,9 +233,10 @@ theorem second_goes (I : Inside d pre post (.swap p q))
   obtain ⟨⟨_, there₂, _⟩, occ₂, _⟩ := U₂.itself (I.under mem₂) T₂.matched T₂.held (by simp)
   obtain ⟨kind₂, l₂, hl₂, _⟩ := RowOwners.match_loc T₂.matched rfl
   have nmp := RowEditEvents.nonmeasure_of_kept keptp hl₂
+  have nf₂ : a.place.root.isFrozen = false := (I.recut path₂).unfrozen T₂.matched (by simp) (I.under mem₂)
   have address₂ : RowEdit.addressTy d.R.tc s₂ (d.R.rootTy d.st.frames s₂) a.place = some t :=
-    access_address (d := d.cut path₂) (fun r => by rw [kind₂] at r; cases r) nmp typ T₂.held
-  obtain ⟨X, hX, hP⟩ := access_chosen (I.recut path₂) entry same₂ namedp validp T₂.held
+    access_address (d := d.cut path₂) (fun r => by rw [kind₂] at r; cases r) nf₂ nmp typ T₂.held
+  obtain ⟨X, hX, hP⟩ := access_chosen (I.recut path₂) entry same₂ namedp validp nf₂ nmp typ T₂.held
   have hX : Chosen I G p X := hX
   obtain ⟨v₂, some₂, put⟩ := wrote kind₂ (T₂.plain rfl)
   obtain ⟨w₂, rfl, fit₂⟩ := exchange_value (I.recut path₂) (k := 0) (by omega) size T₂ typ tyq some₂
@@ -286,6 +275,28 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     intro W z above way safe
     rw [types₂]
     exact (kept₂.on_way (off _) (by simp) above way).put (law d) put address₂ occ₂ there₂ fit₂ safe
+  -- the read of the second place, which starts and steps as the write does
+  have nf : acc.place.root.isFrozen = false :=
+    I.unfrozen T.matched (by simp) (I.under (by rw [exchange_shape]; simp))
+  obtain ⟨Y, Q, hY, hQ, outside⟩ : ∃ Y Q, Chosen I G q Y ∧ Q ∈ Y.places ∧ Q.root.isFrozen = false := by
+    obtain ⟨row, s, acc', path, a', size, matched, held⟩ := located_at I (n := (lead d pre p q).length + 1)
+      (by omega) (at_ (i := 1) rfl)
+    obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched rfl
+    have same := reads_roots (I.recut path) (left := lead d pre p q ++ [itsAccess (d.after pre) .read p])
+      (right := [itsAccess (d.after pre) .write p, itsAccess (d.after pre) .write q]) (sa := itsAccess (d.after pre) .read q)
+      (by rw [List.append_assoc]; rfl) (by rw [List.length_append]; exact size) (fun s hs => by
+        rcases List.mem_append.mp hs with hs | hs
+        · exact lead_reads s hs
+        · rw [List.mem_singleton.mp hs])
+    obtain ⟨z₁, begins₁, side₁⟩ := access_side (I.recut path) namedq.root validq (fun x _ => same _) held
+    obtain ⟨z₂, begins₂, side₂⟩ := access_side I namedq.root validq refs T.held
+    obtain rfl : z₁ = z₂ := (show Begins I q z₁ from begins₁).same begins₂
+    have outside : a'.place.root.isFrozen = false := Bool.eq_false_iff.mpr fun inside => by
+      rw [side₂.mpr (side₁.mp inside)] at nf
+      cases nf
+    obtain ⟨Y, hY, hQ⟩ := access_chosen (I.recut path) entry same namedq validq outside
+      (RowEditEvents.nonmeasure_of_kept keptq hl) tyq held
+    exact ⟨Y, _, hY, hQ, outside⟩
   -- the second write
   have mem : itsAccess (d.after pre) .write q ∈ accs d pre (.swap p q) := by rw [exchange_shape]; simp
   have kind : acc.kind = .write := (matched_kind T.matched).1
@@ -307,16 +318,20 @@ theorem second_goes (I : Inside d pre post (.swap p q))
       have parts := (RowFormedStep.held_parts sel).1
       rw [targets] at parts
       have mem : z ∈ z₀.places := Option.some.inj parts ▸ hz
-      refine way above onway (not_above sibs below (exchange_chosen I hX hY) hP hQ mem fun b es eq bad => ?_)
+      refine way above onway (not_above sibs below (exchange_chosen I hX hY) hP hQ mem
+        (SeqRun.unfrozen_of_address address₂) outside fun b es eq bad => ?_)
       -- the row of slots of a storage has no type, and the first place has one
-      obtain ⟨_, storage⟩ := held_storage I (validq x through) root' (eq ▸ sel)
+      rcases held_storage I (validq x through) root' (eq ▸ sel) with inside | ⟨_, storage⟩
+      · rw [bad] at nf₂
+        rw [show b.root.isFrozen = false from nf₂] at inside
+        cases inside
       have none_ := RowEdit.part_untyped Layout.slots
         ((RowOperands.storageAt_congr (same₂ _) (congrFun types₁ _)).trans storage)
       rw [← bad, address₂] at none_
-      cases none_) (.inr ⟨l, placed, _, under, stores⟩)
+      cases none_) (.inr (.inr ⟨l, placed, _, under, stores⟩))
   obtain ⟨⟨origin, there, _⟩, ⟨w', get⟩, _⟩ := place_itself (c := d.context) (rt := d.R.rootTy d.st.frames d.store)
     (gone := []) (law d) ground (roots_exist d) (by simp) partsq namedq.root T.held
-  have address := access_address (fun r => by rw [kind] at r; cases r) (RowEditEvents.nonmeasure_of_kept keptq hl) tyq T.held
+  have address := access_address (fun r => by rw [kind] at r; cases r) nf (RowEditEvents.nonmeasure_of_kept keptq hl) tyq T.held
   refine advance T.starts (T.plain rfl) there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
   · rw [kind] at rd
     cases rd
@@ -334,7 +349,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     have address₃ : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) a.place = some t := by
       rw [types₂, RowEdit.addressTy_put put fun _ => Nat.le_refl _]
       exact address₂
-    refine below_entry (write_fixed I under stores) (EntriesTyped.typed_of_address address₃ ⟨w₂, now⟩)
+    refine below_entry (write_fixed I under stores) (RowEdit.address_some rfl address) (EntriesTyped.typed_of_address address₃ ⟨w₂, now⟩)
       (FitEdit.fit_of_get now fit₂) (EntriesTyped.typed_of_address address ⟨w', get⟩) strict.1 (fun eq => ?_) parent
     rw [eq] at strict
     exact Nat.lt_irrefl _ strict.2

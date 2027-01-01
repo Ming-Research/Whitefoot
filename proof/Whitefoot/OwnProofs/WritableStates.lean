@@ -380,7 +380,7 @@ theorem argument_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = 
     {ts : List Place} {l : Loc Ty} {sel : Sel} (ht : h.targets = some ts)
     (hl : l ∈ resolve (d.captures pre).input p)
     (holds : argLocHolds d.R.tc (d.R.val d.m d.f) d.store d.f.act l ts h.base = true)
-    (through : l.throughMeasure = false) (hsel : h.sel? = some sel)
+    (through : l.throughMeasure = false ∧ l.throughContent = false) (hsel : h.sel? = some sel)
     (formed : resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p = some sel) :
     ∀ q ∈ ovPlaces (rowSels r.path.steps h.sel?), ∀ o, q.root = .state o →
       S o ∨ WritableAt d.R d.m.trace d.f o := by
@@ -389,7 +389,7 @@ theorem argument_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = 
   obtain ⟨paths, _⟩ := written_checks d readOnly he
   obtain ⟨under, keeps⟩ := paths sub ws row i _ written
   obtain ⟨nd, place, valid⟩ := argument_facts d he calls arg
-  have stored := FirstEvent.extend_stored ht holds through hq
+  have stored := FirstEvent.extend_stored ht holds through.1 through.2 hq
   have uses : SelUses sel o := by
     have hq' := hq
     rw [hsel] at hq'
@@ -486,11 +486,15 @@ theorem written_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
     passes.noMeasure_at (measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode
       (Realized.ins_of_stateAt d.body d.state) (StructuralRow.split_last last)) actual param
       (List.any_eq_true.mpr ⟨r, hr, by simp [hw]⟩) hl
+  have outside : l.throughContent = false :=
+    passes.noContent_at (frozenUnwritten_of_accepted d.reached.1.1 d.body d.atNode
+      (Realized.ins_of_stateAt d.body d.state) (StructuralRow.split_last last)) actual param
+      (List.any_eq_true.mpr ⟨r, hr, by simp [hw]⟩) hl
   have hl' : l ∈ resolve (d.captures d.node.evs.dropLast).input p := by
     rw [(d.capturePositions _).2.2.1]
     exact hl
   exact ⟨h, ts, mem, ht, argument_source d readOnly frames same plain input (StructuralRow.split_last last)
-    (.of_callee hcallee) (call_quiet hcallee) row written arg ht hl' holds through hsel formed⟩
+    (.of_callee hcallee) (call_quiet hcallee) row written arg ht hl' holds ⟨through, outside⟩ hsel formed⟩
 
 /-- The node of a self-tail transfer has no statement open. -/
 theorem tail_closed {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
@@ -534,11 +538,16 @@ theorem tail_written_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.pro
     cases tails
   obtain ⟨h, p, sel, i, t, mem, hsel, formed, written, passed, param, ts, ht, l, hl, holds⟩ := all r hr
   rw [hw] at written
-  have through : l.throughMeasure = false :=
-    PassesArgs.noMeasure_at (off := 0) (.inl ⟨d.fn, ws, dest, true, rfl, rfl, d.body⟩)
-      (measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) events)
-      passed (by simpa using param) (List.any_eq_true.mpr ⟨r, hr, by simp [hw]⟩)
-      (by rw [(d.capturePositions pre).2.2.1] at hl; exact hl)
+  have passes : PassesArgs d.R.prog (.call d.fn eargs ws dest true) d.b eargs 0 :=
+    .inl ⟨d.fn, ws, dest, true, rfl, rfl, d.body⟩
+  have writes : d.b.writesParam r.path.param = true := List.any_eq_true.mpr ⟨r, hr, by simp [hw]⟩
+  have here := hl
+  rw [(d.capturePositions pre).2.2.1] at here
+  have through : l.throughMeasure = false ∧ l.throughContent = false := ⟨passes.noMeasure_at
+    (measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) events)
+    passed (by simpa using param) writes here, passes.noContent_at
+    (frozenUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) events)
+    passed (by simpa using param) writes here⟩
   refine ⟨h, ts, mem, ht, fun q hq o root => ?_⟩
   rcases argument_source d readOnly frames same plain input events (.inl ⟨_, _, _, _, _, rfl⟩) quiet
       (show (Ev.call d.fn eargs ws dest true).calledRow d.R.prog = some (substRow d.b eargs 0, ws) by

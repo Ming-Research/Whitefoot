@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.Overlap
 public import Whitefoot.OwnProofs.RowEntriesApart
+public import Whitefoot.OwnProofs.WriteSource
 
 /-!
 # Places under distinct reference parameters' cut entries (#2199)
@@ -32,8 +33,9 @@ def ParameterWritesApart (s : Store) (b : Body T) (act : ActId) : Prop :=
     ∀ p q, UnderEntry s act e p → UnderEntry s act f q → p.overlaps q = false
 
 private theorem selected_apart {p q : Place} {v : Option Held} {path : RowPath}
-    (apart : rowApartFrom p v path = true) (mem : q ∈ heldRowPlaces path v) :
+    (apart : rowApartFrom p v path = true) (unfrozen : p.root.isFrozen = false) (mem : q ∈ heldRowPlaces path v) :
     p.overlaps q = false := by
+  simp only [rowApartFrom, unfrozen, Bool.false_or] at apart
   cases v with
   | none => simp at mem
   | some v =>
@@ -50,7 +52,10 @@ private theorem selected_apart {p q : Place} {v : Option Held} {path : RowPath}
         simpa only [Bool.not_eq_true'] using List.all_eq_true.mp h q mem
       | cons => simp [heldRowPlaces_range] at mem
 
-theorem parameterWritesApart (apart : rowsApartHeld s b act = true) :
+/-- Where a write entry selects no place of a frozen value, the comparison
+says of each place it selects that it misses the other parameters' entries. -/
+theorem parameterWritesApart (apart : rowsApartHeld s b act = true)
+    (unfrozen : ∀ q ∈ writeEntryPlaces s b act, q.root.isFrozen = false) :
     ParameterWritesApart s b act := by
   rintro e he write f hf diff p q ⟨x, hx, px⟩ ⟨y, hy, qy⟩
   simp only [rowsApartHeld] at apart
@@ -60,18 +65,15 @@ theorem parameterWritesApart (apart : rowsApartHeld s b act = true) :
   simp only [beq_eq_false_iff_ne.mpr diff, Bool.false_or] at pair
   have rows : rowApartFrom x (s.root? (.binding act (entryName f.path.param))) f.path = true :=
     List.all_eq_true.mp pair x hx
-  exact ov_apart_of_covers (selected_apart rows hy) px qy
+  exact ov_apart_of_covers (selected_apart rows (unfrozen x (WriteSource.entry_place he write hx)) hy) px qy
 
 theorem ParameterWritesApart.of_frame [DecidableEq T] {tc : TypeCells T} {val : Valuation}
     {trace : History} {rt : Root → Option T} {holes releasing : List Place} {a : AState T}
     {waiting : List (String × Place)}
-    (ok : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
+    (ok : frameAgrees tc val s trace rt b act holes releasing a waiting = true)
+    (unfrozen : ∀ q ∈ writeEntryPlaces s b act, q.root.isFrozen = false) :
     ParameterWritesApart s b act := by
   simp only [frameAgrees, Bool.and_eq_true] at ok
-  exact parameterWritesApart ok.1.2.1.1
-
-theorem ParameterWritesApart.after_row {C P : Type} [Code C P] [DecidableEq T] (d : RowDone C P T) :
-    ParameterWritesApart d.store d.b d.f.act :=
-  parameterWritesApart (rowEntriesApart C P T d)
+  exact parameterWritesApart ok.1.2.1.1 unfrozen
 
 end Kernel

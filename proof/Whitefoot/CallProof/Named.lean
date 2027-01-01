@@ -32,8 +32,10 @@ variable {T K C P : Type} [DecidableEq T]
 
 /-- What `x` selects lies below the storage at `w`, and is not all of it. A
 range of its elements, an empty one included, does. -/
-def Inside (x : Sel) (w : Place) : Prop :=
-  (∀ p ∈ x.places, w.covers p = true ∧ p ≠ w) ∧ w.covers x.storage = true
+structure Inside (x : Sel) (w : Place) : Prop where
+  below : ∀ p ∈ x.places, w.covers p = true ∧ p ≠ w
+  storage : w.covers x.storage = true
+  ordinary : w.root.isFrozen = false
 
 theorem Inside.within {x : Sel} {w : Place} (h : Inside x w) : ¬ x.Outside w := by
   rintro ⟨same, base⟩
@@ -62,47 +64,54 @@ theorem Inside.cell {x : Sel} {w p : Place} (h : Inside x w) (hp : ovCell (some 
 theorem one_holds (w : Place) : (Sel.one w).holds w = true :=
   ov_holds_iff.mpr ⟨w, ov_cell_one.mpr rfl, ov_covers_refl w⟩
 
-theorem Inside.under {x y : Sel} {w : Place} (h : Inside y w) (enc : Encloses (some y) x.places x.base?) :
-    Inside x w := by
+theorem Inside.outsideFrozen {x : Sel} {w : Place} (h : Inside x w) : x.inFrozen = false :=
+  (ov_frozen_covers h.storage).trans h.ordinary
+
+theorem Inside.under {x y : Sel} {w : Place} (h : Inside y w) (enc : Encloses (some y) x.places x.base?)
+    (sx : SibsO (some x)) (nf : x.inFrozen = false) : Inside x w := by
   have place : ∀ q, Under (some y) q → w.covers q = true ∧ q ≠ w := by
     rintro q ⟨p, hp, cov⟩
     obtain ⟨up, ne⟩ := h.cell hp
     exact ⟨ov_covers_trans up cov, fun e => ne (covers_antisymm (e ▸ cov) up)⟩
-  refine ⟨fun p hp => place p (enc.1 p hp), ?_⟩
+  refine ⟨fun p hp => place p (enc.1 p hp ((ov_place_frozen sx hp).trans nf)), ?_, h.ordinary⟩
   cases x with
-  | one q => exact (place q (enc.1 q List.mem_cons_self)).1
+  | one q => exact (place q (enc.1 q List.mem_cons_self nf)).1
   | elems b es =>
-    rcases enc.2 b rfl with low | ⟨es', eq⟩
+    rcases enc.2 b rfl nf with low | ⟨es', eq⟩
     · exact (place b low).1
     · cases eq
       exact h.2
 
 theorem Inside.begins {x x' : Sel} {w : Place} (h : Inside x' w) (pre : x.IsPrefix x') : Inside x w :=
-  ⟨fun p hp => h.1 p (pre.places_subset hp), by rw [(prefix_base pre).2]; exact h.2⟩
+  ⟨fun p hp => h.1 p (pre.places_subset hp), by rw [(prefix_base pre).2]; exact h.2, h.ordinary⟩
 
 section
 variable {tc : TypeCells T} {val : Valuation} {st : Store} {act : ActId} {targets : Nat × String → Option Sel}
 
 /-- Steps from one storage select strictly inside it. -/
 theorem inside_steps {a : StepR T} {ts : List (StepR T)} {w : Place} {x : Sel} (hwf : rangesWellFormed st = true)
-    (nd : .deref ∉ a :: ts) (h : stepsFrom tc val st (.one w) (a :: ts) = some x) : Inside x w := by
+    (nd : .deref ∉ a :: ts) (h : stepsFrom tc val st (.one w) (a :: ts) = some x) (nf : x.inFrozen = false) : Inside x w := by
   have walk : (a :: ts).foldl (ovStep tc val st) (some (.one w)) = some x := fold_steps h
-  obtain ⟨sibs, m, hm, depth⟩ := ov_suffixDepth hwf (sel := .one w) trivial nd walk
+  obtain ⟨sibs, m, hm, depth⟩ := ov_suffixDepth hwf (sel := .one w) trivial nd walk nf
   have pos := depth_below hm rfl
-  have enc := encloses_steps nd h (encloses_self (.one w))
+  have enc := (encloses_steps nd h (encloses_self (.one w))).outside
   have deep : (Sel.one w).pathDepth = w.path.length := rfl
   have up : ∀ q, Under (some (.one w)) q → w.covers q = true := by
     rintro q ⟨p, hp, cov⟩
     rw [ov_cell_one.mp hp] at cov
     exact cov
-  refine ⟨fun p hp => ⟨up p (enc.1 p hp), fun e => ?_⟩, ?_⟩
+  have ordinary : w.root.isFrozen = false := by
+    cases f : w.root.isFrozen with
+    | false => rfl
+    | true => exact absurd (ov_fold_frozen hwf (sel := .one w) trivial nd walk (.inl f)) (by simp [nf])
+  refine ⟨fun p hp => ⟨up p (enc.1 p hp ((ov_place_frozen sibs hp).trans nf)), fun e => ?_⟩, ?_, ordinary⟩
   · have len := ov_place_depth sibs hp
     rw [e] at len
     omega
   · cases x with
-    | one q => exact up q (enc.1 q List.mem_cons_self)
+    | one q => exact up q (enc.1 q List.mem_cons_self nf)
     | elems b es =>
-      rcases enc.2 b rfl with low | ⟨es', eq⟩
+      rcases enc.2 b rfl nf with low | ⟨es', eq⟩
       · exact up b low
       · cases eq
 
@@ -110,16 +119,16 @@ theorem inside_steps {a : StepR T} {ts : List (StepR T)} {w : Place} {x : Sel} (
 inside it. -/
 theorem inside_place {r : SRoot} {as ts : List (StepR T)} {a : StepR T} {w : Place} {x : Sel}
     (hwf : rangesWellFormed st = true) (h : (⟨r, as ++ a :: ts⟩ : RPlace T).Stands tc val st act x)
-    (hw : concretize tc val st act ⟨r, as⟩ = some (.one w)) : Inside x w := by
+    (hw : concretize tc val st act ⟨r, as⟩ = some (.one w)) (nf : x.inFrozen = false) : Inside x w := by
   obtain ⟨nd, bounds, shapes, hx⟩ := stands_iff.mp h
-  exact inside_steps hwf (fun m => nd (List.mem_append_right _ m)) (steps_of_walk _ _ _ _ bounds shapes hw hx)
+  exact inside_steps hwf (fun m => nd (List.mem_append_right _ m)) (steps_of_walk _ _ _ _ bounds shapes hw hx) nf
 
 /-- What a path selects lies strictly inside each storage it steps through. -/
 theorem inside_location {l l' : Loc T} {step : StepR T} {ts : List (StepR T)} {w : Place} {x : Sel}
     (hwf : rangesWellFormed st = true) (held : l.heldAt tc val st act targets = true)
     (target : l.targetHeld tc val st act targets = true) (sel : l.select tc val st act targets = some x)
     (through : (l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known)
-    (hw : l'.select tc val st act targets = some (.one w)) : Inside x w := by
+    (hw : l'.select tc val st act targets = some (.one w)) (nf : x.inFrozen = false) : Inside x w := by
   rw [extend_append, List.singleton_append] at through
   have known : ∀ p : RPlace T, l' = .path p → l.known = p.extend (step :: ts) → Inside x w := by
     intro p e eq
@@ -127,8 +136,31 @@ theorem inside_location {l l' : Loc T} {step : StepR T} {ts : List (StepR T)} {w
     have cut := ViewsProof.cut_of_held held target sel l.known.steps.length
     rw [ViewsProof.take_whole] at cut
     obtain ⟨y, sy, enc⟩ := cut_stands cut
+    have ys : SibsO (some y) := by
+      rw [← sy.2]
+      exact ov_sibs_fold hwf _ (ov_root_sibs hwf _).1
+    have xs : SibsO (some x) := by
+      cases l with
+      | path r =>
+        rw [← sel]
+        exact ov_sibs_fold hwf _ (ov_root_sibs hwf _).1
+      | cover a t suf m =>
+        obtain ⟨z, F⟩ := ViewsProof.fromTarget held target sel
+        rw [← F.walk]
+        exact ov_sibs_fold hwf _ (ViewsProof.formed_sibs F.formed).1
+    have outside : y.inFrozen = false := by
+      have low : ∀ q, Under (some y) q → q.root.isFrozen = false → y.inFrozen = false := by
+        rintro q ⟨z, hz, cov⟩ f
+        exact (ov_cell_frozen ys hz).symm.trans ((ov_frozen_covers cov).symm.trans f)
+      cases x with
+      | one q => exact low q (enc.1 q List.mem_cons_self nf) nf
+      | elems b es =>
+        rcases enc.2 b rfl nf with under | ⟨_, same⟩
+        · exact low b under nf
+        · cases same
+          exact nf
     rw [eq] at sy
-    exact (inside_place hwf (r := p.root) (as := p.steps) sy hw).under enc
+    exact (inside_place hwf (r := p.root) (as := p.steps) sy hw outside).under enc xs nf
   cases l' with
   | path p =>
     refine known p rfl ?_
@@ -146,7 +178,7 @@ theorem inside_location {l l' : Loc T} {step : StepR T} {ts : List (StepR T)} {w
       simp only [Loc.select, F.target] at hw
       have same : y = .one w := Option.some.inj ((fold_steps one).symm.trans hw)
       subst same
-      exact inside_steps hwf (fun m => F.noDeref (List.mem_append_right _ m)) rest
+      exact inside_steps hwf (fun m => F.noDeref (List.mem_append_right _ m)) rest nf
     · cases e
 
 end
@@ -194,7 +226,8 @@ theorem _root_.Kernel.CoversApart.spares {ok : String → Prop} (H : CoversApart
     obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp there
     obtain ⟨nd, z, hz, steps⟩ := steps_of_stands hX
     obtain rfl : u = z := Option.some.inj (hu.symm.trans hz)
-    obtain ⟨p, hp, c⟩ := cell_under (encloses_steps nd steps (encloses_self u)) hq
+    obtain ⟨p, hp, c⟩ := cell_under (encloses_steps nd steps (encloses_self u)).outside hq
+      ((ov_frozen_covers cov).symm.trans inside.ordinary)
     obtain ⟨up, ne⟩ := inside.cell hp
     exact ne (covers_antisymm (ov_covers_trans c cov) up)
   by_cases same : x = y
@@ -206,22 +239,23 @@ theorem _root_.Kernel.CoversApart.spares {ok : String → Prop} (H : CoversApart
     rcases names with ⟨X, hX, there⟩ | ⟨ts', t, p, rfl, last, hW⟩
     · obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp there
       have clear : X.holds u.storage = false := (H.reached k true x y xs ts _ _ cx cy
-        (.inl rfl) (.inl rfl) same kx ky write X (.inl hX)).2 0 u start
+        (.inl rfl) (.inl rfl) same kx ky write X (.inl hX)).2 0 u start inside.outsideFrozen
       rw [ov_holds_iff.mpr ⟨q, hq, ov_covers_trans cov inside.2⟩] at clear
       cases clear
-    · refine inside.within ((H.removed k true x y xs ts' t p cx cy same kx ky write last w hW).1 0 u ?_ start)
+    · refine inside.within ((H.removed k true x y xs ts' t p cx cy same kx ky write last w inside.ordinary hW).1 0 u ?_ start)
       rw [List.take_zero]
       exact fun b hb => absurd hb List.not_mem_nil
 
 omit [TypeSys T] [ContractReads K] in
 private theorem names_alike {o₀ : OverlapAt T} {v₀ : Valuation} {s₀ : Store} {a₀ : ActId} {w : Place}
+    (frozen : ∀ x, st.root? (.frozen x) = s₀.root? (.frozen x))
     {y : String} {ts us : List (StepR T)} (names : NamesAt o val st act w y ts)
     (cells : o.tc = o₀.tc) (shapes : SameShapes ts us) (vals : SamePositions val v₀ ts us)
     (same : ∀ u, rootSel st act (.refParam y) = some u →
       rootSel s₀ a₀ (.refParam y) = some u ∧ u.RootsIn fun R => st.root? R = s₀.root? R) :
     NamesAt o₀ v₀ s₀ a₀ w y us := by
   rcases names with ⟨X, hX, there⟩ | ⟨ts', t, p, rfl, last, hW⟩
-  · have hX' := stands_alike hX shapes vals same
+  · have hX' := stands_alike hX shapes vals same (closed_of_frozen frozen)
     rw [cells] at hX'
     exact .inl ⟨X, hX', there⟩
   · obtain ⟨us', rfl, shapes'⟩ := shapes_part shapes
@@ -230,12 +264,13 @@ private theorem names_alike {o₀ : OverlapAt T} {v₀ : Valuation} {s₀ : Stor
       simpa using this
     have vals' := positions_take vals ts'.length
     rw [List.take_left, len, List.take_left] at vals'
-    have hW' := stands_alike hW shapes' vals' same
+    have hW' := stands_alike hW shapes' vals' same (closed_of_frozen frozen)
     rw [cells] at hW'
     exact .inr ⟨us', t, p, rfl, last, hW'⟩
 
 /-- `covers_transfer`, of a cover that names a storage. -/
 theorem names_transfer {o₀ : OverlapAt T} {v₀ : Valuation} {s₀ : Store} {a₀ : ActId} {w : Place}
+    (frozen : ∀ x, st.root? (.frozen x) = s₀.root? (.frozen x))
     (h : CoverNames self o val st act w) (cells : o.tc = o₀.tc)
     (alike : ∀ w c x ts, (w, c) ∈ comparedCovers self → c.root = .refParam x →
       o.resolve c = some (.path ⟨.refParam x, ts⟩) →
@@ -248,7 +283,7 @@ theorem names_transfer {o₀ : OverlapAt T} {v₀ : Valuation} {s₀ : Store} {a
   obtain ⟨us, res', shapes, vals⟩ := alike true c y ts hc root res
   have same := fun z hz => refs true c y z hc root hz
   refine ⟨y, us, ⟨c, hc, root, res'⟩, ?_⟩
-  exact names_alike names cells shapes vals same
+  exact names_alike frozen names cells shapes vals same
 
 /-- A write at a node, under a reference parameter of the function, that
 reaches a storage is under a written cover that names it: the row states it
@@ -262,7 +297,7 @@ theorem cover_of_write {prog : Prog T K} {b : BodyView T} {i : Nat} {x : PathAcc
       ∃ ts, l = .path ⟨.refParam y, ts⟩)
     (projection : ∀ n ≤ (anchorSteps x.path.steps).length,
       ProjectedCut o val (x.path.upTo n) ((b.rowAccess i x).path.upTo n))
-    (reaches : o.ReachesStorage val st act targets x.path w) : CoverNames self o val st act w := by
+    (nf : w.root.isFrozen = false) (reaches : o.ReachesStorage val st act targets x.path w) : CoverNames self o val st act w := by
   obtain ⟨e, he, name, steps, wrote⟩ := stated_by_row exact_ lt mem root
   subst name
   have writes : (e.cat == .writes) = true := by
@@ -293,7 +328,7 @@ theorem cover_of_write {prog : Prog T K} {b : BodyView T} {i : Nat} {x : PathAcc
       change r = .refParam e.root at rootEq
       subst r
       rw [Option.some.inj (raw.symm.trans before)] at cutOf
-      refine ⟨ts, cutOf, fun h => ⟨e.root, us, ⟨_, cover, rfl, after⟩, names_alike h rfl sh vs ?_⟩⟩
+      refine ⟨ts, cutOf, fun h => ⟨e.root, us, ⟨_, cover, rfl, after⟩, names_alike (fun _ => rfl) h rfl sh vs ?_⟩⟩
       exact fun _ hx => ⟨hx, fun _ _ => rfl, fun _ _ => rfl⟩
   obtain ⟨l, u, held, target, sel, how⟩ := reaches
   -- A beginning of the known prefix selects storage around what is selected.
@@ -307,7 +342,7 @@ theorem cover_of_write {prog : Prog T K} {b : BodyView T} {i : Nat} {x : PathAcc
       unfold RPlace.take
       rw [← er, ← List.prefix_iff_eq_take.mp sub]
     rw [same] at sX
-    obtain ⟨p, hp, c⟩ := cell_under enc hq
+    obtain ⟨p, hp, c⟩ := cell_under enc hq ((ov_frozen_covers cov).symm.trans nf)
     exact ⟨X, sX, ov_holds_iff.mpr ⟨p, hp, ov_covers_trans c cov⟩⟩
   rcases how with ⟨res, there⟩ | ⟨t, p, last, res, rfl⟩
   · obtain ⟨ts, cutOf, at_⟩ := short l res

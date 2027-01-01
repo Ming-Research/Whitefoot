@@ -21,6 +21,14 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-27 Include frozen values in unknown descendant covers
+
+Rules: REF-1
+
+Summary: A loop reference can descend through frozen handles. The owner
+chose to include each value such a handle names in the cover so a cursor can
+walk a frozen list or tree without copying handles or using recursion.
+The reference keeps the readonly restrictions it crossed.
 ## 2026-12-27 Atomic guards may use the held states' invariants
 
 Rules: changed STATE-2

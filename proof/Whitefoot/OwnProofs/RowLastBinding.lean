@@ -76,33 +76,6 @@ theorem RowRun.output_user (d : RowRun C P Ty) {g : Holder Ty} (mem : g ∈ d.ou
     rw [(d.capturePositions d.node.evs).2.2.1, ← d.output_after]
     exact mem)
 
-/-- Of two cuts of one row, the one with no more accesses is a prefix of the
-other's records. -/
-theorem RowPrefix.prefix_of_le {r : StrandReach} {start row row' : Row P}
-    {initial s s' : Store} {es es' : List RowEvent} (point : P)
-    (h : RowPrefix r start initial row s es) (h' : RowPrefix r start initial row' s' es')
-    (le : (RowEvent.accesses es).length ≤ (RowEvent.accesses es').length) : es <+: es' := by
-  revert le
-  induction h' with
-  | entry =>
-    intro le
-    have zero : (RowEvent.accesses es).length = (RowEvent.accesses ([] : List RowEvent)).length :=
-      Nat.le_antisymm le (by simp [RowEvent.accesses])
-    have same := (RowPrefix.same_cut point h .entry zero).2
-    subst same
-    exact List.prefix_refl _
-  | @step row₁ s₁ acc a added next t path step ih =>
-    intro le
-    have count : (RowEvent.accesses (acc ++ added)).length = (RowEvent.accesses acc).length + 1 := by
-      have one := step.one_access
-      unfold RowEvent.accesses at one ⊢
-      rw [List.filterMap_append, one, List.length_append, List.length_singleton]
-    by_cases eq : (RowEvent.accesses es).length = (RowEvent.accesses (acc ++ added)).length
-    · have same := (RowPrefix.same_cut point h (.step path step) eq).2
-      subst same
-      exact List.prefix_refl _
-    · exact (ih (by omega)).trans (List.prefix_append acc added)
-
 /-- A record of a source binding names the access that writes it. -/
 theorem RowAccess.sourceAt_parts {d : RowRun C P Ty} {x : RowAccess d} {pre : List (Ev Ty)}
     {e : Ev Ty} {i : Nat} {name : String} {ts : List Place} {base : RefSupport}
@@ -183,11 +156,12 @@ section Stores
 
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- A holder whose every valid member has a witness has its targets shared. -/
+/-- A state whose every valid holder has a witness or a reference into a frozen
+value has its targets shared. -/
 theorem targetsShared_of_witnesses {tc : TypeCells Ty} {val : Valuation} {store : Store}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {G : TargetMap} {a : AState Ty}
     (witnessed : ∀ g ∈ a.holders, g.invalid = none →
-      ∃ w : RowSelection Ty, w.Witness tc val act G store rt b g) :
+      HeldFrozen store act b g ∨ ∃ w : RowSelection Ty, w.Witness tc val act G store rt b g) :
     targetsShared tc val store rt b act G a = true := by
   unfold targetsShared
   apply List.all_eq_true.mpr
@@ -195,8 +169,13 @@ theorem targetsShared_of_witnesses {tc : TypeCells Ty} {val : Valuation} {store 
   cases hv : g.invalid with
   | some _ => simp
   | none =>
-    obtain ⟨w, ⟨root, places, member, holds, qualified, known⟩, below⟩ := witnessed g mem hv
+    rcases witnessed g mem hv with ⟨held, stored, inside, ref⟩ | ⟨w, ⟨root, places, member, holds, qualified, known⟩, below⟩
+    · cases held with
+      | owned => cases inside
+      | ref q ks => simp only [stored, Held.targets, inside, ref, Bool.and_self, Bool.true_or, Bool.or_true]
+      | range q es ks => simp only [stored, Held.targets, inside, ref, Bool.and_self, Bool.true_or, Bool.or_true]
     simp only [Option.isSome_none, Bool.false_or, root, places]
+    refine Bool.or_eq_true_iff.mpr (.inr ?_)
     refine Bool.and_eq_true_iff.mpr ⟨qualified, List.any_eq_true.mpr ⟨w.loc, member, ?_⟩⟩
     exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨holds, known⟩, below⟩
 
@@ -472,6 +451,42 @@ theorem bound_of_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
     simp only [bindingWord, root]
     exact wordTyped_of_pos word ex
 
+/-- A reference variable's reference into a frozen value is at a typed position:
+its places are, and a range's elements fit the element type of its declared
+type. -/
+theorem holderTyped_frozen {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} (closed : RowEdit.ClosedTypes rt)
+    {b : Body Ty} {act : ActId} {h : Holder Ty} {sel : Sel} {ks holes : List Place}
+    (root : s.root? (.binding act h.name) = some (sel.capture ks)) (frozen : ∀ q ∈ sel.places, q.root.isFrozen = true)
+    (fits : heldFits tc s holes b h.name (sel.capture ks) = true) : holderTyped tc s rt b act h = true := by
+  unfold heldFits at fits
+  split at fits
+  · rename_i t decl
+    rw [show holderTyped tc s rt b act h = (bindingTyped tc s rt act t h.name ||
+      (h.targets.any (Loc.mayWord b) && bindingWord tc s rt act t h.name)) by
+        unfold holderTyped
+        rw [decl]]
+    refine Bool.or_eq_true_iff.mpr (.inl ?_)
+    cases sel with
+    | one q =>
+      have root : s.root? (.binding act h.name) = some (.ref q ks) := root
+      simp only [bindingTyped, root]
+      exact RowEdit.typedAt_frozen closed (frozen q (List.mem_singleton_self q))
+    | elems c es =>
+      have root : s.root? (.binding act h.name) = some (.range c es ks) := root
+      have fits := (Bool.and_eq_true_iff.mp fits).1
+      simp only [Sel.capture, Held.sel?, selFitsExcept] at fits
+      split at fits
+      · rename_i e ranged
+        have elem : tc.elem t = some e := by
+          unfold TypeCells.rangeElem? at ranged
+          split at ranged
+          · cases ranged
+          · exact ranged
+        simp only [bindingTyped, root, elem]
+        exact List.all_eq_true.mpr fun q hq => RowEdit.typedAt_frozen closed (frozen q hq)
+      · cases fits
+  · cases fits
+
 /-- A reference variable that holds a qualified selection of existing places has typed
 positions. -/
 theorem holderTyped_of_held {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
@@ -529,11 +544,13 @@ theorem rowLastBinding_fromInput {C P Ty : Type} [Code C P] [DecidableEq Ty]
     targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G d.input = true →
     ∀ pre s prior, d.boundary pre s prior →
       ∀ h ∈ (d.captures pre).input.holders, h.invalid = none →
-        ∃ w : RowSelection Ty, w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G s (d.R.rootTy d.st.frames s) d.b h)
+        HeldFrozen s d.f.act d.b h ∨
+          ∃ w : RowSelection Ty, w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G s (d.R.rootTy d.st.frames s) d.b h)
     (x : RowAccess d.toRowRun) (h : Holder Ty)
     (present : RowInput.presentAt d x) (_ : x.Matched) (survives : x.SurvivesTo h)
     (binds : BindsRoot (.binding d.f.act h.name) x.added) :
-    ∃ w, RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
+    (∃ w, RowSelected d.toRowRun h x.after (x.prior ++ x.added) w) ∨
+      ∃ held, RowFrozen d.toRowRun h x.after (x.prior ++ x.added) held := by
   obtain ⟨pre', s', prior', cut', hmem', hvalid, tail, htail, notBound⟩ := survives
   obtain ⟨ts, base, record⟩ := binds
   have user : machineName h.name = false := d.toRowRun.prefix_user cut'.1 hmem'
@@ -599,7 +616,7 @@ theorem rowLastBinding_fromInput {C P Ty : Type} [Code C P] [DecidableEq Ty]
     have hqual := wit.1.2.2.2.2.1
     have typed : holderTyped d.R.tc x.after (d.R.rootTy d.st.frames x.after) d.b d.f.act h = true :=
       holderTyped_of_held wit.1.1 hqual (by rw [wit.1.2.1]; exact exist)
-    refine ⟨w, RowSelected.intro (d := d.toRowRun) wit.1.1 wit.1.2.1 wit.1.2.2.1 wit.1.2.2.2.1
+    refine .inl ⟨w, RowSelected.intro (d := d.toRowRun) wit.1.1 wit.1.2.1 wit.1.2.2.1 wit.1.2.2.2.1
       exist (x.valid_at_bind record) typed ?_ hqual wit.1.2.2.2.2.2⟩
     intro _
     have mem : (⟨.state o, []⟩ : Place) ∈
@@ -614,8 +631,8 @@ theorem rowLastBinding_fromInput {C P Ty : Type} [Code C P] [DecidableEq Ty]
       first
       | simp only [ex, Bool.true_or]
       | simp [ex]
-    simp only [heldFits, decl, Held.sel?, selFitsExcept, selectorRootsLive, Held.selectors, List.all_nil,
-      Bool.and_true]
+    have live : selectorRootsLive x.after (.ref ⟨.state o, []⟩) = true := rfl
+    simp only [heldFits, decl, Held.sel?, selFitsExcept, live, Bool.and_true]
     exact fit
   · have eqn : h.name = name := by simpa using root
     subst eqn
@@ -687,7 +704,7 @@ theorem rowLastBinding_fromInput {C P Ty : Type} [Code C P] [DecidableEq Ty]
       rfl
     rw [fold] at hmem'
     have member := EntryHolder.earlier_of_unbound d.context post' free hvalid hmem'
-    obtain ⟨sel, l, pick, mem, write, roots, wit⟩ :=
+    obtain ⟨sel, pick, write, roots, sibs, wit⟩ :=
       RowBinding.binding_witness_at (d := d) x before after forms records shared member bound slot source unique
     obtain ⟨ht, hb, hp⟩ := capture_record pick
     have pres := present h.name ts base (sel.capture base.selectors)
@@ -700,30 +717,48 @@ theorem rowLastBinding_fromInput {C P Ty : Type} [Code C P] [DecidableEq Ty]
     have exist' : ((sel.capture base.selectors).targets.getD []).all x.after.placeExists = true := by
       rw [capture_targets_getD]
       exact exist
-    refine ⟨⟨sel.capture base.selectors, sel.places, l⟩,
+    have fit : (sel.places.all (outsideAct d.f.act) &&
+        (sel.capture base.selectors).base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
+        heldFits d.R.tc x.after (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name
+          (sel.capture base.selectors) = true := by
+      intro outside
+      have base' : (sel.capture base.selectors).base = base.base := congrArg RefSupport.base hb
+      have outside' : (ts.all (outsideAct d.f.act) && base.base.all (fun b => outsideAct d.f.act b.toPlace)) = true := by
+        rw [← hp, ← base']
+        exact outside
+      have same : ∀ q ∈ sel.places, x.after.get? q = x.before.get? q := by
+        intro q hq
+        rw [write]
+        exact get?_setRoot_other _ _ _ (roots q hq)
+      have sameKeys : ∀ q ∈ base.selectors, x.after.get? q = x.before.get? q := by
+        intro q hq
+        rw [write]
+        exact get?_setRoot_other _ _ _ (pres.2.1 q hq)
+      exact (heldFits_capture_same same sameKeys
+        (.of_all (RowEdit.frozen_root (RowEdit.advance_frozen x.advance)))).trans (pres.2.2 outside')
+    rcases wit with ⟨held, stored, inside, ref⟩ | ⟨l, mem, wit⟩
+    · have root : x.after.root? (.binding d.f.act h.name) = some (sel.capture base.selectors) := by
+        rw [write, Store.root?_setRoot_self]
+      obtain rfl : sel.capture base.selectors = held := Option.some.inj (root.symm.trans stored)
+      have frozen : ∀ q ∈ sel.places, q.root.isFrozen = true := fun q hq =>
+        (ov_place_frozen sibs hq).trans ((RowBinding.capture_frozen sel _).symm.trans inside)
+      have fit := fit (Bool.and_eq_true_iff.mpr
+        ⟨List.all_eq_true.mpr fun q hq => RowEdit.outside_frozen (frozen q hq), by
+          cases sel with
+          | one => rfl
+          | elems c es => exact RowEdit.outside_frozen (act := d.f.act) (q := c.toPlace) inside⟩)
+      exact .inr ⟨_, stored, inside, ref, exist', x.valid_at_bind record, holderTyped_frozen (fun _ => rfl) stored frozen fit, fit⟩
+    exact .inl ⟨⟨sel.capture base.selectors, sel.places, l⟩,
       RowSelected.intro (d := d.toRowRun) wit.1.1 wit.1.2.1 wit.1.2.2.1 wit.1.2.2.2.1 exist
-        (x.valid_at_bind record) (holderTyped_of_held wit.1.1 wit.1.2.2.2.2.1 exist') ?_
+        (x.valid_at_bind record) (holderTyped_of_held wit.1.1 wit.1.2.2.2.2.1 exist') fit
         wit.1.2.2.2.2.1 wit.1.2.2.2.2.2⟩
-    intro outside
-    have base' : (sel.capture base.selectors).base = base.base := congrArg RefSupport.base hb
-    have outside' : (ts.all (outsideAct d.f.act) && base.base.all (fun b => outsideAct d.f.act b.toPlace)) = true := by
-      rw [← hp, ← base']
-      exact outside
-    have same : ∀ q ∈ sel.places, x.after.get? q = x.before.get? q := by
-      intro q hq
-      rw [write]
-      exact get?_setRoot_other _ _ _ (roots q hq)
-    have sameKeys : ∀ q ∈ base.selectors, x.after.get? q = x.before.get? q := by
-      intro q hq
-      rw [write]
-      exact get?_setRoot_other _ _ _ (pres.2.1 q hq)
-    exact (heldFits_capture_same same sameKeys).trans (pres.2.2 outside')
 
 theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : RowSharingInduction)
     (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (h : Holder Ty)
     (present : FormedPlacesPresentAt d x) (matched : x.Matched) (survives : x.SurvivesTo h)
     (binds : BindsRoot (.binding d.f.act h.name) x.added) :
-    ∃ w, RowSelected d.toRowRun h x.after (x.prior ++ x.added) w :=
+    (∃ w, RowSelected d.toRowRun h x.after (x.prior ++ x.added) w) ∨
+      ∃ held, RowFrozen d.toRowRun h x.after (x.prior ++ x.added) held :=
   rowLastBinding_fromInput d.toInput ((induct framesDistinct rowComparisonSound rowPrefixCorrespondence
       RowBinding.rowBindingShares RowEditAccess.rowEditShares RowPop.rowPopShares).1 C P Ty d) x h present matched survives binds
 

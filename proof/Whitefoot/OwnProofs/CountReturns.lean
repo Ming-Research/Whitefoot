@@ -126,16 +126,9 @@ theorem wrote_store {M M' : Machine P} {s : StrandId} {hs : List ObjId} {d : Pla
 
 /-- A typed place under a root but a constant's has a typed root. -/
 theorem typedAt_root {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {t : Store} {rt : Root → Option Ty} {want : Ty} {q : Place}
-    (h : typedAt tc t rt want q = true) (away : ∀ c, q.root ≠ .constant c) :
-    ∃ T, rt q.root = some T ∧ typeUnder tc t T ⟨q.root, []⟩ q = some want := by
-  cases hq : q.root with
-  | constant c => exact absurd hq (away c)
-  | _ =>
-    simp only [typedAt, hq] at h
-    split at h
-    · rename_i T eq
-      exact ⟨T, eq, by simpa using h⟩
-    · cases h
+    (h : typedAt tc t rt want q = true) (nf : q.root.isFrozen = false) (away : ∀ c, q.root ≠ .constant c) :
+    ∃ T, rt q.root = some T ∧ typeUnder tc t T ⟨q.root, []⟩ q = some want :=
+  RowEdit.typedAt_type away (RowEdit.typedAt_some away nf h) h
 
 end Results
 
@@ -315,7 +308,7 @@ theorem Taken.received {g : Frame P} {rest : List (Frame P)} {v : Owned} {t₁ :
   rw [Machine.afterRow_store, List.mem_singleton.mp result] at typed
   obtain ⟨T₀, rooted, under⟩ : ∃ T₀, R.rootTy (g :: rest) u d.root = some T₀ ∧
       typeUnder R.tc u T₀ ⟨d.root, []⟩ d = some t₁ := by
-    refine typedAt_root typed fun c eq => ?_
+    refine typedAt_root typed (pending_unfrozen ready) fun c eq => ?_
     rcases target with ⟨_, _, root⟩ | ⟨_, root⟩ <;> (rw [root] at eq; cases eq)
   -- a frame that waits is not the one that returns
   have order := (waitingStackOrder C P Ty R m T.reach).1 st T.row.hmem

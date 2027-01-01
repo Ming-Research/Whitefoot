@@ -102,6 +102,7 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
   paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
   summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
   callees : CalleesNamed w src
+  frozenUnread : FrozenUnread (P := SourcePt) (R.started src start received) env
   typed : ∀ (t : (R.setting src).Ty) (s : R.BodyTy), R.ownType src t = some s →
     ∀ u, (R.setting src).typed u t = fitsTy (R.cells src) s u
   entryReads : EntryReadsApart w src start received
@@ -148,6 +149,7 @@ theorem DescribePremises.static (h : DescribePremises w permits src env start re
   contexts := ⟨h.contexts.sites, h.contexts.names⟩
   rows := ⟨h.rows.references, h.rows.parameterRuns, h.rows.texts, h.rows.once⟩
   callsRead := h.callsRead
+  frozenUnread := h.frozenUnread
   suppliedRead := h.suppliedRead
   paths := h.paths
   summaries := h.summaries
@@ -445,7 +447,7 @@ theorem DescribePremises.runsAt (h : DescribePremises w permits src env start re
   have plain := h.memberFree
   have all := reached_of_realizes (R := w.realized src env start received) plain real (h.ownership.holds free)
     h.ownership.constants (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free)
-    (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) (h.ownership.types free)
+    (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) (h.ownership.frozen free) (h.ownership.types free)
     h.ownership.literals
   have reached : ∀ u, UpTo (R.started src start received) env m u →
       Reaches (R.started src start received) env (Machine.start (R.started src start received)) u :=

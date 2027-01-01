@@ -152,7 +152,7 @@ theorem update_take (d : RowRun C P Ty) {pre : List (Ev Ty)} {p : RPlace Ty} {fn
       s.put x.access.place none = some x.after ∧
       ∃ t, d.b.placeTy d.R.tc p = some t ∧
         RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) x.access.place = some t := by
-  obtain ⟨x, _, _, before, _, facts⟩ := CallAccess.targetAt (r := d) last cut
+  obtain ⟨x, _, _, before, _, _, facts⟩ := CallAccess.targetAt (r := d) last cut
   obtain ⟨_, matched, _, operand⟩ := facts
   obtain ⟨kind, mark⟩ := matched_kind matched
   simp only [CallAccess.targetAccess, consumes, ↓reduceIte] at kind mark
@@ -160,9 +160,7 @@ theorem update_take (d : RowRun C P Ty) {pre : List (Ev Ty)} {p : RPlace Ty} {fn
     simp only [accessMatches, Bool.and_eq_true, mark, Bool.not_true, Bool.false_or, beq_iff_eq] at matched
     exact matched.1.2
   have take := (RowShape.advance_consume x.advance kind).1
-  obtain ⟨_, _, _, _, checked⟩ := operand p rfl
-  obtain ⟨t, ty, addr⟩ := RowEditClass.typed_address checked (by rw [kind]; decide)
-    (by intro write; rw [kind] at write; cases write)
+  obtain ⟨t, ty, addr⟩ := (CallAccess.taken operand (p := p) rfl kind).typed
   rw [before] at take addr
   exact ⟨x, before, dest, take, t, ty, addr⟩
 
@@ -187,17 +185,16 @@ private theorem argument_root (d : RowRun C P Ty) {pre : List (Ev Ty)} {e : Ev T
   rw [← (d.capturePositions pre).2.2.1] at clean
   have good := RowEdit.prefix_good (d := d) (pre := pre) ⟨[e], last.symm⟩
   have ok := Occupancy.moved_operands_ok d.context _ good.liveNodup e clean p operand
-  rcases RowOperands.consume_none ok with ⟨y, owner⟩ | ⟨z, root⟩
-  · obtain ⟨sel, fresh, placed⟩ := take.selected
-    obtain ⟨_, _, nd⟩ := RowOperands.ownRoot_some owner
-    obtain ⟨written, start⟩ := RowOperands.own_start owner
-      (formationStore d.m.store x.before d.f.act p.root) d.f.act (boundSoFar d.f.act x.prior)
-    have walk := (RowOperands.resolve_split _ d.context _ _ _ p).symm.trans (RowEdit.fresh_resolves fresh)
-    rw [written, start] at walk
-    exact ⟨y, RowOperands.under_places (RowOperands.fold_under (R := .binding d.f.act y)
-      p.steps (.one (Place.binding d.f.act y)) sel rfl nd walk) placed⟩
-  · exact absurd root (RowOperands.place_not_state d (by rw [last]; simp : e ∈ d.node.evs)
-      (RowKeyEdits.operand_place operand) z)
+  obtain ⟨⟨y, owner⟩, plain⟩ := RowOperands.consumed_owner
+    (RowOperands.place_not_state d (by rw [last]; simp : e ∈ d.node.evs) (RowKeyEdits.operand_place operand)) ok
+  obtain ⟨sel, fresh, placed⟩ := take.selected
+  obtain ⟨_, _, nd⟩ := RowOperands.ownRoot_some owner
+  obtain ⟨written, start⟩ := RowOperands.own_start owner
+    (formationStore d.m.store x.before d.f.act p.root) d.f.act (boundSoFar d.f.act x.prior)
+  have walk := (RowOperands.resolve_split _ d.context _ _ _ p).symm.trans (RowEdit.fresh_resolves fresh)
+  rw [written, start] at walk
+  exact ⟨y, RowOperands.under_places (RowOperands.fold_under (R := .binding d.f.act y)
+    p.steps (.one (Place.binding d.f.act y)) sel rfl nd plain walk) placed⟩
 
 /-- A marked take preserves fit outside its actual destination. At a
 proper subplace the old value witnesses occupancy for the address type. -/
@@ -208,7 +205,7 @@ private theorem take_fit (d : RowRun C P Ty) {x : RowAccess d} {p : RPlace Ty}
     holdsFitExcept d.R.tc x.after t ⟨.state o, []⟩ [x.access.place] = true := by
   by_cases same : x.access.place.root = .state o
   · have edit : RowKept.Edit x.before x.after x.access.place := .inr ⟨none, take.put⟩
-    refine edit.fit (fun c => by rw [same]; intro eq; cases eq)
+    refine edit.fit (fun c => by rw [same]; intro eq; cases eq) (by rw [same]; rfl)
       (fun _ => ⟨_, List.mem_singleton_self _, ov_covers_refl _, ?_⟩)
       (placeTyped_of_typed (OpenStates.typed_root root)) before
     rcases take.source (now := x.before) rfl with empty | ⟨w, u, get, addr⟩
@@ -302,7 +299,7 @@ theorem other_final (d : RowRun C P Ty) {pre : List (Ev Ty)} {e : Ev Ty}
     rcases RowOperands.consume_none ok with ⟨y, owner⟩ | ⟨z, root⟩
     · have locs := RowShares.placed_other d.context _ pre.length e na np sa mem nonread p place
       obtain ⟨binding, _, plain⟩ := RowOperands.ownRoot_some owner
-      rw [RowShape.path_root matched (locs.trans (RowEditEvents.resolve_own owner)) binding plain] at state
+      rw [RowShape.path_root matched (locs.trans (RowEditEvents.resolve_own owner)) binding plain nr] at state
       cases state
     · exact RowOperands.place_not_state d (by rw [last]; simp : e ∈ d.node.evs)
         (RowKeyEdits.operand_place moved) z root
@@ -452,7 +449,7 @@ private theorem through_last (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.
         ⟨by unfold boundaryHoles; exact ite_eq_left strict, Nat.lt_of_lt_of_le strict d.within.length_le⟩
       exact Here.step ⟨split, before, RowFormedStep.before_at split before quiet shape, selected, occupied⟩ next after
   have H : Here d pre e [] s prior :=
-    ⟨last, cut, RowFormedStep.before_at last cut quiet sound.shaped, sound.fits keys last cut, sound.occupied⟩
+    ⟨last, cut, RowFormedStep.before_at last cut quiet sound.shaped, sound.fits keys last cut, sound.occupied cut⟩
   have full := sound.shaped
   unfold BoundaryShaped at full
   rw [RowFormedStep.boundaryHoles_nil d (post := []) (e := e) last] at full
@@ -464,7 +461,7 @@ private theorem through_last (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.
   · exact H.swap after
   · exact H.pop after
 
-private theorem completed (d : StepRow C P Ty) (arrival : d.R.Arrival d.m)
+private theorem completed (d : StepRow C P Ty) (arrival : d.R.Arrival d.m) (fit : d.R.FrozenFitAt d.m)
     (past : ∀ u, d.R.StrictlyBefore d.m u → d.R.Reached u)
     (answers : d.R.AnswersAt d.m) (outside : d.R.outsideState d.m)
     (alike : rowNamesAlike (nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j) d.m.store d.f.act
@@ -473,13 +470,14 @@ private theorem completed (d : StepRow C P Ty) (arrival : d.R.Arrival d.m)
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
   let r : RowInput C P Ty :=
     { toRowRun := d.whole.toRowRun, answers, outside, alike, past, apart := d.apart_of outside,
+      contents := fun path => fit.2 _ _ _ d.running _ _ path.storeBefore,
       agrees := (SharesKept.agrees_top arrival.agreed.agree d.running stack d.point d.body d.state).1,
       shared := shares_of_running arrival.agreed.share d.running d.point d.body d.state }
   have types := OpenStateRootTyped.bindingTypes d.runs.2.2.1 past
   have keys := EntryKeys.keysOnArrival d.runs arrival.live past arrival.agreed
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
-  have live := (keys d.st mem).live d.f (by rw [stack]; exact List.mem_cons_self)
-  refine assemble d.whole arrival.agreed.fits types (through_last r (EntryKeys.entry_sets r live) ?_)
+  have top : d.f ∈ d.st.frames := by rw [stack]; exact List.mem_cons_self
+  refine assemble d.whole arrival.agreed.fits types (through_last r (EntryKeys.entry_sets r (fun _ => (keys d.st mem).sound top)) ?_)
   intro x t q hx decl saved
   obtain ⟨u, o, named, root, fit⟩ := entry d.whole arrival.agreed.fits types hx
   obtain rfl : u = t := (Prod.mk.inj (Option.some.inj (named.symm.trans decl))).1
@@ -489,7 +487,7 @@ private theorem completed (d : StepRow C P Ty) (arrival : d.R.Arrival d.m)
 /-- Application before establishing the facts of the current machine.
 Only strict predecessors supply full source evidence. -/
 theorem openFit {R : SeqRun C P Ty} {m : Machine P} (arrival : R.Arrival m)
-    (plain : literalsWithoutHandles R.prog = true) (past : CountSteps.EvidenceBefore R m)
+    (fit : R.FrozenFitAt m) (plain : literalsWithoutHandles R.prog = true) (past : CountSteps.EvidenceBefore R m)
     (types : R.Before R.RowsKeepHandleTypesAt m) (rows : R.RowsKeepHandleTypesAt m)
     (bare : R.ReachedWith (fun _ => True) m) (waiting : ∃ waits, WaitsFormed waits R.prog)
     (answers : R.AnswersAt m) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat)
@@ -499,7 +497,7 @@ theorem openFit {R : SeqRun C P Ty} {m : Machine P} (arrival : R.Arrival m)
   refine ofCompleted bare ?_ s st f fn j running point
   intro d hr hm
   subst R m
-  refine completed d arrival ?_ answers (outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare)
+  refine completed d arrival fit ?_ answers (outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare)
     (bindings_alike plain past types rows bare _ _ _ _ _ d.running d.point)
   rintro u ⟨hu, v, src, step, rest⟩
   exact (past u v src hu step rest).reached

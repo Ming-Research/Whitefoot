@@ -170,34 +170,19 @@ variable {σ : StateSetting} {Ty P : Type} [DecidableEq Ty] {tc : TypeCells Ty} 
   {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {rt : Root → Option Ty} {b : Body Ty}
 
 /-- A place a call may pass is below a root that has a type. -/
-theorem placed_rooted {st : Store} {x : String} {t : Ty} {q : Place} (placed : argPlaced tc st rt b x t (.one q) = true) :
+theorem placed_rooted {st : Store} {x : String} {t : Ty} {q : Place} (placed : argSelection tc st rt b x t (.one q) = true) :
     (rt q.root).isSome = true := by
   cases h : rt q.root with
   | some _ => rfl
-  | none => simp [argPlaced, RowEdit.selectionTyped, RowEdit.selectionPlaced, RowEdit.wordPos, RowEdit.addressTy, h] at placed
+  | none => simp [argSelection, RowEdit.selectionTyped, RowEdit.selectionPlaced, RowEdit.wordPos, RowEdit.addressTy, h] at placed
 
-/-- The root typing used for the arguments also places the storage
-of every range, even one with no elements. -/
-def ArgumentsLocated (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
-  (∃ T : Root → Option σ.Ty,
-    (∀ x ty isRef p, (x, ty, isRef) ∈ sig.params → a.place x = some p → p.path = [] ∧ T p.root = some ty) ∧
-    (∀ x tx p h ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some h →
-      σ.referent tx = some ty → ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
-        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ WordType σ u.2) ∧
-    ∀ x tx p base es ks ty, (x, tx, true) ∈ sig.params → a.place x = some p →
-      a.store.get? p = some (.range base es ks) → σ.referent tx = some ty →
-      ∃ u, PlaceLed σ T a.store base.toPlace u ∧ (∀ y ∈ es, ∃ k, y = base.below [Layout.slots, k]) ∧
-        ∀ tag path el, TypeStep σ tag u path el → ∃ k, path = [Layout.slots, k]) ∧
-  ∀ x tx p b es ks ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some (.range b es ks) →
-    σ.referent tx = some ty → ∀ e ∈ es, b.covers e = true ∧ (slotUnder σ ty (e.path.drop b.path.length)).isSome = true
-
-theorem ArgumentsLocated.led {sig : EntrySig σ} {a : ArrivalAt σ} (h : ArgumentsLocated σ sig a) :
+theorem _root_.Kernel.ArgumentsLocated.led {sig : EntrySig σ} {a : ArrivalAt σ} (h : ArgumentsLocated σ sig a) :
     ArgumentsLed σ sig a := by
   obtain ⟨⟨T, roots, given, _⟩, slots⟩ := h
   exact ⟨⟨T, roots, given⟩, slots⟩
 
 /-- What each reference parameter begins with is led to, where a store that has the
-same below every root but the new activation's types it (`argPlaced`). -/
+same below every root but the new activation's types it (`argSelection`). -/
 theorem arguments_located {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 : Store}
     (types : PlaceTypes σ tc ownType placeTy prog nodeOf)
     (elements : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → σ.element t = some u →
@@ -210,7 +195,7 @@ theorem arguments_located {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {
     (arrived : EntryArrival σ sig a)
     (passed : ∀ x tx ty held, (x, tx, true) ∈ sig.params → a.store.get? (Place.binding act x) = some held →
       σ.referent tx = some ty → ∃ t z, ownType ty = some t ∧ held.sel? = some z ∧
-        argPlaced tc s0 rt b x t z = true ∧ (b.writesParam x = false → ∀ row, (x, row) ∉ σ.rowWrites sig.fn)) :
+        argSelection tc s0 rt b x t z = true ∧ (b.writesParam x = false → ∀ row, (x, row) ∉ σ.rowWrites sig.fn)) :
     ArgumentsLocated σ sig a := by
   have roots := rootType_match typed
   have lifted : ∀ r ty, rootType placeTy rt r = some ty → beginType sig act (rootType placeTy rt) r = some ty ∧
@@ -308,7 +293,7 @@ theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 
     (arrived : EntryArrival σ sig a)
     (passed : ∀ x tx ty held, (x, tx, true) ∈ sig.params → a.store.get? (Place.binding act x) = some held →
       σ.referent tx = some ty → ∃ t z, ownType ty = some t ∧ held.sel? = some z ∧
-        argPlaced tc s0 rt b x t z = true ∧ (b.writesParam x = false → ∀ row, (x, row) ∉ σ.rowWrites sig.fn)) :
+        argSelection tc s0 rt b x t z = true ∧ (b.writesParam x = false → ∀ row, (x, row) ∉ σ.rowWrites sig.fn)) :
     ArgumentsLed σ sig a := by
   exact (arguments_located types elements words typed fresh same names bound arrived passed).led
 
@@ -621,6 +606,7 @@ theorem enters_located (h : DescribePremises w permits src env start received)
     {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (into : SymCode.into (R.symbolic src) p = .entry sig) (arrived : EntryArrival (R.setting src) sig a)
     (begins : R.BeginsAt src s act (m :: prior) p a) : ArgumentsLocated (R.setting src) sig a := by
+  have begun := begins
   obtain ⟨m', prior', f, last, to_, sub, ready, arrives, first, own, eq, way⟩ := begins
   have ex' := execution_suffix (m :: prior) m' prior' ex sub
   have reach := newest_reached ex'
@@ -649,6 +635,10 @@ theorem enters_located (h : DescribePremises w permits src env start received)
   have store : a.store = m'.store := by
     rw [eq]
     rfl
+  have at_f : act = f.act := own.symm.trans acts
+  subst at_f
+  by_cases frozen : FrozenArgument (R.setting src) sig f.act a
+  · exact h.frozenArguments free m prior s f.act p sig a ex into arrived begun frozen
   refine arguments_located (rt := stackRootTy (R.bodies src) w.nodeOf frames s0) (act := f.act) (s0 := s0) (b := b) types h.types.elements
     (fun _ => word_type types.within types.one types.word (CountRows.cells_lawful ((h.runsAt free reach).owned).1)
       h.typed)
@@ -670,7 +660,13 @@ theorem enters_located (h : DescribePremises w permits src env start received)
     have ownTy := agree x tx t .ref typed (StructuralRow.param_decl distinct param)
     dsimp only at ownTy
     rw [referent] at ownTy
-    exact ⟨t, z, ownTy, sel, placed, spared x⟩
+    have ordinary : z.storage.root.isFrozen = false := by
+      cases root : z.storage.root.isFrozen with
+      | false => rfl
+      | true => exact (frozen ⟨x, tx, held, z, mem, by rw [store]; exact there, sel, root⟩).elim
+    have checked : argSelection (R.cells src) s0 (stackRootTy (R.bodies src) w.nodeOf frames s0) b x t z = true := by
+      simpa only [argPlaced, ordinary, Bool.false_or] using placed
+    exact ⟨t, z, ownTy, sel, checked, spared x⟩
 
 theorem enters (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}

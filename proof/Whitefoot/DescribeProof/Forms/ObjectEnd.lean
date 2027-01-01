@@ -232,11 +232,15 @@ theorem created_root_apart (k : ObjKind) {o : ObjId}
     (apart : storeRootApart st0 (R.reading src m prior s f) (.state o) = true) :
     ∀ r ∈ st0.roots, ∀ p, (R.reading src m prior s f).place r.1 = some p → p.root ≠ k.root o := by
   intro r mem p there eq
-  have near := Arrivals.placed_within within s f there
+  have near := (Arrivals.placed_within within s f there).1
   rw [eq] at near
   cases k with
   | shared => exact apart_placed apart r mem p there eq
-  | frozen | word => exact near.elim
+  | frozen =>
+    have ordinary := (Arrivals.placed_within within s f there).2
+    rw [eq] at ordinary
+    cases ordinary
+  | word => exact near.elim
 
 /-- The end of a creation's row. -/
 theorem created_taken {k : ObjKind} {w : Witness R} {permits : HostPermits}

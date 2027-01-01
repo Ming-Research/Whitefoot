@@ -42,7 +42,7 @@ theorem taken_state (why : String) : ∀ (ls : List (Loc Ty)) (a : AState Ty), R
       LiveSelectors.SelectorsLive (ls.foldl (fun s l => s.invalidate c (.consume l) why) a) ∧
       ∀ g ∈ (ls.foldl (fun s l => s.invalidate c (.consume l) why) a).holders, g.invalid = none →
         g ∈ a.holders ∧ ∀ l ∈ ls, (∀ t ∈ g.targets, mayPrefixOrSelf c.tc c.proves l t = false) ∧
-          ∀ k ∈ g.dependencies, mayPrefixOrSelf c.tc c.proves l k.selector = false
+          ∀ k ∈ g.supports, mayPrefixOrSelf c.tc c.proves l k = false
   | [], _, inv, nodup, live => ⟨inv, nodup, live, fun _ mem _ => ⟨mem, fun _ h => by cases h⟩⟩
   | l :: ls, a, inv, nodup, live => by
     have next : RowOwners.RInv c (a.invalidate c (.consume l) why) :=
@@ -55,7 +55,7 @@ theorem taken_state (why : String) : ∀ (ls : List (Loc Ty)) (a : AState Ty), R
     obtain ⟨first, targets⟩ := RowEditAccess.invalidate_survives c a _ why g valid before
     refine ⟨first, fun m hm => ?_⟩
     rcases List.mem_cons.mp hm with rfl | hm
-    · exact ⟨targets, RowEditAccess.invalidate_keys c a _ why g valid before⟩
+    · exact ⟨targets, RowEditAccess.invalidate_supports c a _ why g valid before⟩
     · exact apart m hm
 
 end State
@@ -132,7 +132,7 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
       (targetAccess d.context (d.after pre) p) = true) {g : Holder Ty} (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none)
     (apart : ∀ l ∈ resolve (d.after pre) p,
       (∀ t ∈ g.targets, mayPrefixOrSelf d.context.tc d.context.proves l t = false) ∧
-        ∀ k ∈ g.dependencies, mayPrefixOrSelf d.context.tc d.context.proves l k.selector = false) {h : Held}
+        ∀ k ∈ g.supports, mayPrefixOrSelf d.context.tc d.context.proves l k = false) {h : Held}
     {ts : List Place} (stored : I.s₁.root? (.binding d.f.act g.name) = some h) (targets : h.targets = some ts)
     {z : Place} (hz : z ∈ ts ∨ z ∈ h.support.places) : a.place.covers z = false := by
   have target : targetAccess d.context (d.after pre) p = ⟨.consume, resolve (d.after pre) p, true, some p, none⟩ := by
@@ -152,58 +152,73 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
   have same : ∀ R, s.root? R = I.s₁.root? R :=
     reads_roots (I.recut path) shape size fun s hs => resolveAccesses_read hs
   have kind : a.kind = .consume := (matched_kind matched).1
+  have nf : a.place.root.isFrozen = false :=
+    (I.recut path).unfrozen matched (by simp) (I.under memp)
+  obtain ⟨_, _, typed⟩ := consume_address (d := d.cut path) nf kind held
+  obtain ⟨T, top, _⟩ := Option.bind_eq_some_iff.mp typed
+  have types := types_since (d := d) (gone := []) (by simp) fun R _ => same R
+  have rooted : d.R.rootTy d.st.frames I.s₁ a.place.root = some T := by rwa [← types]
+  have outside : z.root.isFrozen = true → a.place.covers z = false := fun inside =>
+    Bool.eq_false_iff.mpr fun cover => Bool.false_ne_true (nf.symm.trans ((ov_frozen_covers cover).symm.trans inside))
   -- the locations that select the place taken and what the reference holds
   simp only [accessHeld] at held
   split at held
   case h_2 => cases held
   rename_i y fresh
-  have hT : a.place ∈ y.places := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1
+  have hT : a.place ∈ y.places := List.contains_iff_mem.mp (heldAddressParts held).1
   have reach : Reaches I p y := reaches_of_fresh (I.recut path) same namedp.root validp fresh
   obtain ⟨G, shared⟩ := I.S.row.shared
   have entry : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G
     d.input = true := shared.1
-  obtain ⟨⟨l, hl, sx⟩, _⟩ := reach.chosen (I := I) entry validp
+  obtain ⟨⟨l, hl, sx⟩, _⟩ := reach.chosen (I := I) entry validp hT
+    (Option.isSome_iff_exists.mpr ⟨T, rooted⟩)
   have good : Joins.Good (fun _ => True) (d.after pre) := by
     have h := RowEdit.prefix_good (d := I.S.row.toRowRun) (pre := pre) (List.prefix_refl _)
     rw [I.S.state] at h
     exact h
   have mem' : g ∈ (I.S.row.captures pre).input.holders := by rw [I.S.state]; exact mem
-  obtain ⟨w, hw⟩ := RowShares.rowBoundaryWitnesses C P Ty I.S.row G shared.1 pre I.s₁ I.acc₁
-    I.S.row.finalBoundary g mem' valid
+  by_cases key : z ∈ h.selectors
+  · have quiet : ∀ e ∈ I.S.row.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
+      rintro e he n p guard rfl
+      have goes := I.S.goes _ he
+      simp [Ev.endsStep] at goes
+    rcases FrozenBindings.KeysOf.cases (RowKeySets.boundaries_keyed I.S.row.toInput shared quiet pre I.s₁ I.acc₁
+        I.S.row.finalBoundary g mem' valid h stored) key with frozen | entry | ⟨k, hk, _, v, vals, sel⟩
+    · exact outside frozen
+    · refine entry_missed I same memp (by simp) rfl (fun m hm => I.good.resolve_root (fun n eq => ?_) hm) matched entry
+      rcases namedp.root with ⟨x, hx⟩ | ⟨x, hx⟩ <;> rw [hx] at eq <;> cases eq
+    · have mine := RowKeyEdits.selected_plain (locs_plain I memq l hl) vals z sx
+      have at_ := RowComparison.selected (RowKeyEdits.reads_selects (KeySets.reads_iff.mp sel))
+      exact ov_unfrozen nf (((compared_under I vals mine at_).2.1 ((apart l hl).2 k hk)).1 _ hT z (by simp [Sel.places]))
+  have part : z ∈ ts ∨ ∃ b ∈ h.base, z = b.toPlace := by
+    refine hz.imp_right fun support => ?_
+    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ((List.mem_append.mp
+      (show z ∈ h.base.toList.map (·.toPlace) ++ h.selectors from support)).resolve_right key)
+    exact ⟨b, Option.mem_toList.mp hb, rfl⟩
+  rcases RowShares.rowBoundaryWitnesses C P Ty I.S.row G shared.1 pre I.s₁ I.acc₁
+    I.S.row.finalBoundary g mem' valid with ⟨held, here, inside, _⟩ | ⟨w, hw⟩
+  · have sameHeld : held = h := Option.some.inj (here.symm.trans stored)
+    subst h
+    apply outside
+    rcases part with member | ⟨base, eq, rfl⟩
+    · obtain ⟨sel, eq, frozen⟩ := RowBinding.frozen_start inside
+      have sibs := RowBinding.stored_sibs (ks := held.selectors) (RowBinding.boundary_ranges (d := I.S.row.toInput) I.S.row.finalBoundary)
+        (by rw [← eq]; exact here)
+      rw [eq] at targets
+      refine (ov_place_frozen sibs ?_).trans frozen
+      rwa [show sel.places = ts by cases sel <;> exact Option.some.inj targets]
+    · change held.base = some base at eq
+      cases held <;> simp only [Held.base, reduceCtorEq, Option.some.injEq] at eq
+      subst base
+      exact inside
   obtain ⟨old, ks, kept, _, selected, _⟩ := RowShares.holder_selected good mem hw
   have here : I.s₁.root? (.binding d.f.act g.name) = some (old.capture ks) := kept
   obtain rfl : old.capture ks = h := Option.some.inj (here.symm.trans stored)
   have beside := (chosen_compared I sx selected).2.1 ((apart l hl).1 w.loc hw.1.2.2.1)
-  have parts : z ∈ old.places ∨ (∃ b ∈ old.base?, z = b.toPlace) ∨ z ∈ ks := by
-    cases old with
-    | one q =>
-      obtain rfl : [q] = ts := Option.some.inj targets
-      rcases hz with hz | hz
-      · exact .inl hz
-      · exact .inr (.inr (by simpa [Sel.capture, Held.support, Held.base, Held.selectors, RefSupport.places] using hz))
-    | elems b es =>
-      obtain rfl : es = ts := Option.some.inj targets
-      rcases hz with hz | hz
-      · exact .inl hz
-      · have hz : z = b.toPlace ∨ z ∈ ks := by
-          simpa [Sel.capture, Held.support, Held.base, Held.selectors, RefSupport.places] using hz
-        exact .inr (hz.imp (fun eq => ⟨b, rfl, eq⟩) id)
-  rcases parts with there | ⟨b, hb, rfl⟩ | key
-  · exact beside.1 _ hT z there
-  · exact beside.2 _ hT b hb
-  -- a key set
-  have quiet : ∀ e ∈ I.S.row.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
-    rintro e he n p guard rfl
-    have goes := I.S.goes _ he
-    simp [Ev.endsStep] at goes
-  have inKeys : z ∈ (old.capture ks).selectors := by cases old <;> exact key
-  rcases RowKeySets.boundaries_keyed I.S.row.toInput shared quiet pre I.s₁ I.acc₁ I.S.row.finalBoundary g mem' valid
-      (old.capture ks) kept z inKeys with entry | ⟨k, hk, _, v, vals, sel⟩
-  · refine entry_missed I same memp (by simp) rfl (fun m hm => I.good.resolve_root (fun n eq => ?_) hm) matched entry
-    rcases namedp.root with ⟨x, hx⟩ | ⟨x, hx⟩ <;> rw [hx] at eq <;> cases eq
-  · have mine := RowKeyEdits.selected_plain (locs_plain I memq l hl) vals z sx
-    have at_ := RowComparison.selected (RowKeyEdits.reads_selects (KeySets.reads_iff.mp sel))
-    exact ((compared_under I vals mine at_).2.1 ((apart l hl).2 k hk)).1 _ hT z (by simp [Sel.places])
+  rcases part with member | ⟨base, eq, rfl⟩
+  · have same : old.places = ts := by cases old <;> exact Option.some.inj targets
+    exact ov_unfrozen nf (beside.1 _ hT z (same.symm ▸ member))
+  · exact ov_unfrozen nf (beside.2 _ hT base (by cases old <;> exact eq))
 
 omit [DecidableEq Ty] in
 /-- The take of an update's target keeps a reference that it is at or above
@@ -269,7 +284,7 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
       exact ⟨by rw [consumes]; simp, marked_kept consumes (mark.trans take) fun z hz =>
         target_misses I take path size matched held mem ok missed root places hz⟩
     · have kind := kind.trans takes_
-      refine ⟨by rw [kind]; simp, consume_kept kind (mark.trans plain) (RowShape.path_root matched locs rooted direct)
+      refine ⟨by rw [kind]; simp, consume_kept kind (mark.trans plain) (RowShape.path_root matched locs rooted direct nonread)
         fun z hz at_ => ?_⟩
       rcases holder_roots (d := d.cut I.path₁) I.S mem ok root places hz at_ with ⟨m, hm, there⟩ | ⟨k, hk, there⟩
       · exact (apart y hy).1 m hm there

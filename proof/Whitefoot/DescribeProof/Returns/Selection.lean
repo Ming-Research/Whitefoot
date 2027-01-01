@@ -190,7 +190,8 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     obtain ⟨_, _, _, endEq⟩ := returns.row
     rw [endEq, ExitOthers.afterRow_strand?] at hy
     rw [lastAct]
-    exact passed_roots begun checked path lastOwned returns.ready.1 hy clear hx
+    exact passed_roots begun checked path lastOwned returns.ready.1 hy clear
+      (h.frozenUnread next (newest_reached ex)).1 hx
 
   -- Use the node only for its chapter 9 name. Source membership comes
   -- from the lookup at the returning frame, never from the node.

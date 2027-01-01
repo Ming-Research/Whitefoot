@@ -150,8 +150,8 @@ theorem RowDone.argument_strict (d : RowDone C P Ty) {pre post : List (Ev Ty)} {
     (ready : (holderOf d.context p).all (fun r =>
       ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true)
     (bound : n ≤ (RowEvent.accesses d.events).length) (atNow : d.snapshot n = some now)
-    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store now (d.R.rootTy d.st.frames now) d.f.act
-      (d.captures pre).refs p = some (.one q))
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store now (d.typesIn now (d.captures pre) p) d.f.act
+      (d.captures pre).refs p = some (.one q)) (nf : q.root.isFrozen = false)
     (formed : resolveFormation d.context (d.R.val d.m d.f) s d.f.act [] p = some (.one q))
     (back : RowEdit.wordPos d.R.tc now (d.R.rootTy d.st.frames now) q = true →
       RowEdit.wordPos d.R.tc s (d.R.rootTy d.st.frames s) q = true) :
@@ -175,10 +175,25 @@ theorem RowDone.argument_strict (d : RowDone C P Ty) {pre post : List (Ev Ty)} {
   have plain := d.argument_plain split passes actual param written
   have nd := RowOperands.fresh_noDeref fresh
   have marked := RowBinding.source_marked (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
-    shared valid nd root ?_ ?_ fresh word ?_ here
+    shared (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) ?_ valid nd root ?_ ?_ fresh
+    ((RowEdit.wordPos_root (d.typesIn_of nf)).trans word) ?_ here
   · have marked : (resolve (d.captures pre).input p).any (Loc.mayWord d.b) = true := marked
     rw [plain] at marked
     cases marked
+  · intro name z ks hh stored
+    cases inside : z.inFrozen with
+    | false => rfl
+    | true =>
+      have start : (s.root? (.binding d.f.act name)).bind Held.sel? = some z := by
+        rw [stored]
+        cases z <;> rfl
+      unfold resolveFormation at formed
+      rw [RowOperands.resolve_split] at formed
+      simp only [RowOperands.startSel, hh, List.lookup, start] at formed
+      have there := RowComparison.formation_frozen (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) nd
+        (RowComparison.stored_sibs (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) start) inside formed
+      rw [show (Sel.one q).inFrozen = false from nf] at there
+      cases there
   · intro name _
     cases held : now.root? (.binding d.f.act name) with
     | none => trivial

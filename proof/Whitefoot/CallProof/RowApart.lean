@@ -170,7 +170,7 @@ theorem linked_at (paths : PathsResolveByStep prog r) {j n : Nat} {s₀ s : Stra
       node rfl
   have chosen : ∀ y paths, f.boundary.argument site.args y = some (.ref paths) → ch y ∈ paths :=
     fun y paths arg => (named y paths arg).1
-  refine ⟨held, ch, paths.cells _ _ _ _, chosen, ?_, ?_⟩
+  refine ⟨held, ch, paths.cells _ _ _ _, chosen, ?_, ?_, recall_closed⟩
   · intro w cv x u mem root hu
     rw [rootSel_recall] at hu
     obtain ⟨arg, roots, selected⟩ := through w cv x u mem root hu
@@ -241,7 +241,7 @@ theorem Setting.apart {e : EntryCall T} (H : Setting prog c r env e ms p) {q : N
     rw [same] at referents
     refine covers_transfer (entry_apart (H.made fn f b at₀) (H.cells _ _) (H.passed.entry used fn f b at₀)
       fun w hw => .inl ⟨w, hw, rfl⟩)
-      (H.paths.cells _ _ _ _) ?_ (same_referents referents)
+      (H.paths.cells _ _ _ _) ?_ (same_referents referents) recall_closed
     intro w cv x ts mem root res
     obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached (entry_reachable b) mem root res
     exact ⟨us, res', shapes,
@@ -286,6 +286,7 @@ theorem Setting.apart {e : EntryCall T} (H : Setting prog c r env e ms p) {q : N
     refine covers_transfer I (H.paths.cells _ _ _ _) ?_
       (same_referents
         ((H.passed.called _ used n s st fr gn i gf gb path run rfl at').2.1 j s₀ st₀ g k begins after at₀ node))
+      recall_closed
     intro w cv x ts mem root res
     obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached reached₀ mem root res
     exact ⟨us, res', shapes, ((H.kept _ path).1 s st fr gn i gf gb run at').2.1 _ s₀ st₀ g
@@ -305,8 +306,9 @@ theorem Setting.coversAt {e : EntryCall T} (H : Setting prog c r env e ms p)
     exact ⟨st, List.mem_of_find?_eq_some here, fr, by rw [frames]; exact List.mem_cons_self, .self⟩
   exact covers_transfer (H.apart began (Nat.le_refl _) used s st fr i f b running rfl at_ reached) rfl
       (fun _ _ _ ts _ _ res => ⟨ts, res, rfl, rfl⟩)
-      fun _ _ _ _ _ _ hu => ⟨by rw [rootSel_recall]; exact hu,
-        fun _ _ => (recall_self _).symm, fun _ _ => (recall_self _).symm⟩
+      (fun _ _ _ _ _ _ hu => ⟨by rw [rootSel_recall]; exact hu,
+        fun _ _ => (recall_self _).symm, fun _ _ => (recall_self _).symm⟩)
+      (closed_of_frozen fun _ => (recall_self _).symm)
 
 /-- Where the covers are apart under a valuation, so are the places a node's
 answers across parameters separate. -/

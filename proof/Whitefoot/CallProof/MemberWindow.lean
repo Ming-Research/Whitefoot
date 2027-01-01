@@ -33,7 +33,8 @@ def NamesBoundary (base companion : Loc T) : Prop :=
   companion = base.extend [.measure Layout.len] ∨ companion.CutOf base
 
 theorem NamesBoundary.hit {base companion : Loc T}
-    (h : NamesBoundary base companion) (sel : base.select tc val S act tg = some (.one w))
+    (h : NamesBoundary base companion) (nf : w.root.isFrozen = false)
+    (sel : base.select tc val S act tg = some (.one w))
     (plain : PlainSteps base.allSteps) (nd : .deref ∉ base.allSteps)
     (target : base.targetHeld tc val S act tg = true) :
     Hit tc val S act tg false (w.below [Layout.len]) companion.duringCall := by
@@ -41,7 +42,7 @@ theorem NamesBoundary.hit {base companion : Loc T}
   · refine ⟨.one (w.below [Layout.len]), ?_, _, List.mem_singleton.mpr rfl, ov_covers_refl _⟩
     rw [extend_during sel plain]
     rfl
-  · exact cut_hits (write := false) sel ⟨w, List.mem_singleton.mpr rfl, ov_covers_below w [Layout.len]⟩ plain nd target
+  · exact cut_hits (d := w.below [Layout.len]) nf (write := false) sel ⟨w, List.mem_singleton.mpr rfl, ov_covers_below w [Layout.len]⟩ plain nd target
       (fun h => nomatch h) above
 
 /-- The reader identifies the entry, its offsets and the location at
@@ -68,7 +69,9 @@ theorem ContributionReading.length {companion : Loc T} {write : Bool}
     ∃ b : Access, b.place.covers (w.below [Layout.len]) = true ∧
       ListedAt view.views (launchDenotes view) end_ m g y k b := by
   obtain ⟨u, q, loc, v, sel, listed, ordinary, _, same⟩ := reading
-  obtain ⟨x, chosen, over⟩ := path.hit (walkCut.selected cut) plain nd target
+  have nf : w.root.isFrozen = false := by
+    cases h : w.root <;> first | rfl | simp [h, Root.immutableB] at writable
+  obtain ⟨x, chosen, over⟩ := path.hit nf (walkCut.selected cut) plain nd target
   refine ⟨{ kind := .read, place := w.below [Layout.len] }, ov_covers_refl _, ?_⟩
   exact listed.of_hit same outside ordinary writable (fun h => nomatch h) (.inl rfl)
     ⟨x, initial x chosen, over⟩

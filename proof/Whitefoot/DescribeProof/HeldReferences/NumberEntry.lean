@@ -24,7 +24,7 @@ def EntryTables (sig : EntrySig σ) (a : ArrivalAt σ) (A : Place → σ.Ty → 
 theorem entry_tables {sig : EntrySig σ} {v : SValuation} {a : ArrivalAt σ}
     (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (stateAtEntry σ sig).readMeasures a v)
-    (located : WaysKept.ArgumentsLocated σ sig a)
+    (located : ArgumentsLocated σ sig a)
     (own : ∀ p ∈ sig.params, referentBinding p.1 = none) (separate : FormalsApart.Separate (entryRoots σ sig) a) :
     ∃ A, AliveNumbers (stateAtEntry σ sig).readMeasures v a A ∧ EntryTables sig a A := by
   have args := located.led

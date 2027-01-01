@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.LedPlaces
 public import Whitefoot.PlaceTypes
 public import Whitefoot.TableOperands
 public import Whitefoot.SuppliedSites
@@ -351,6 +352,63 @@ def SitesRunCalls (c : SiteCode) : Prop :=
   ∀ s ∈ c.sites, s.form = .run ∧ ∀ f, c.base.source.fn? s.fn = some f → ∀ p ∈ s.positions, ∀ pi,
     posInfo f p = some pi → callStatement c.base.params c.base.source pi.stmt = true
 
+/-- The root typing used for the arguments also places the storage
+of every range, even one with no elements. -/
+def ArgumentsLocated (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
+  (∃ T : Root → Option σ.Ty,
+    (∀ x ty isRef p, (x, ty, isRef) ∈ sig.params → a.place x = some p → p.path = [] ∧ T p.root = some ty) ∧
+    (∀ x tx p h ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some h →
+      σ.referent tx = some ty → ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
+        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ WordType σ u.2) ∧
+    ∀ x tx p base es ks ty, (x, tx, true) ∈ sig.params → a.place x = some p →
+      a.store.get? p = some (.range base es ks) → σ.referent tx = some ty →
+      ∃ u, PlaceLed σ T a.store base.toPlace u ∧ (∀ y ∈ es, ∃ k, y = base.below [Layout.slots, k]) ∧
+        ∀ tag path el, TypeStep σ tag u path el → ∃ k, path = [Layout.slots, k]) ∧
+  ∀ x tx p b es ks ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some (.range b es ks) →
+    σ.referent tx = some ty → ∀ e ∈ es, b.covers e = true ∧ (slotUnder σ ty (e.path.drop b.path.length)).isSome = true
+
+/-- Whether an arrival at an entry passes activation `act` a reference into a
+frozen value. -/
+def FrozenArgument (σ : StateSetting) (sig : EntrySig σ) (act : ActId) (a : ArrivalAt σ) : Prop :=
+  ∃ x tx held z, (x, tx, true) ∈ sig.params ∧ a.store.get? (Place.binding act x) = some held ∧
+    held.sel? = some z ∧ z.storage.root.isFrozen = true
+
+/-- One typing of the store's roots places every argument of an activation
+that receives a reference into a frozen value. The stack's roots type no
+frozen object, and the check of the call accepts such a reference by the
+handle it was formed from (`argPlaced`), so the type its content has comes
+from the creation of the object. -/
+def FrozenArgumentsLocated (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) : Prop :=
+  ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId) (act : ActId) (p : SPt)
+    (sig : EntrySig (R.setting src)) (a : ArrivalAt (R.setting src)),
+    Execution (R.started src start received) env (m :: prior) → SymCode.into (R.symbolic src) p = .entry sig →
+      EntryArrival (R.setting src) sig a → R.BeginsAt src s act (m :: prior) p a →
+        FrozenArgument (R.setting src) sig act a → ArgumentsLocated (R.setting src) sig a
+
+/-- No reference of a store selects, or depends on, a place of a frozen value. -/
+def ReferencesOrdinary (store : Store) : Prop :=
+  ∀ (r : Root) (v : Held), store.root? r = some v → ∀ q ∈ v.places, q.root.isFrozen = false
+
+theorem ReferencesOrdinary.roots {store : Store} (h : ReferencesOrdinary store) {r : Root} {v : Held} {ts : List Place}
+    (root : store.root? r = some v) (targets : v.targets = some ts) :
+    ExitFacts.rootsOf ts v.support (·.isFrozen = false) := by
+  have all := h r v root
+  unfold Held.places at all
+  rw [targets] at all
+  exact ⟨fun q hq => all q (List.mem_append_left _ hq), fun q hq => all q (List.mem_append_right _ hq)⟩
+
+/-- No reference an execution holds leads into a frozen value, at a machine or
+as a row ends, and no row accesses one. Chapter 7's arrivals agree with the
+machine at the roots a strand reads by itself (`StrandLocal.Readable`), which
+no frozen value is. #2121 extends that agreement to the values the strand's
+handles name and removes this premise. -/
+def FrozenUnread {C P : Type} [Code C P] (c : C) (env : Env) : Prop :=
+  ∀ m : Machine P, Reaches c env (Machine.start c) m → ReferencesOrdinary m.store ∧
+    ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent) (ctl : Control P),
+      RunningFrame c env m s st f → execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+        ReferencesOrdinary store ∧ ∀ a ∈ RowEvent.accesses evs, a.place.root.isFrozen = false
+
 /-- What each piece takes of a program (`SitePremises`), and that no execution
 of it launches a parallel group (`unlaunched`). The pieces read a running frame
 in its own activation, at a point that saves no caller. A member's frame is
@@ -362,6 +420,8 @@ here even at the machines before the launch. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop extends SitePremises w permits src env start received where
   unlaunched : LaunchesNone (R.started src start received) env
+  frozenArguments : RaceFreeRuns (R.started src start received) env → FrozenArgumentsLocated R src env start received
+  frozenUnread : FrozenUnread (P := SourcePt) (R.started src start received) env
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. The members that run are

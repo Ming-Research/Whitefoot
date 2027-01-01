@@ -88,7 +88,7 @@ private theorem entered_below {K : Machine P → Prop} (reach : R.ReachedWith K 
     (refs : ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧
       (args.map Prod.fst).Nodup ∧ cb.boundNames.Nodup ∧
       ∀ x h, (x, h) ∈ args → h.targets.isSome = true →
-        (∃ t, (x, t, BindMode.ref) ∈ cb.params) ∨ ∃ y, x = entryName y) :
+        (∃ t, (x, t, BindMode.ref) ∈ cb.params) ∨ ∃ p ∈ cb.params, x = entryName p.1) :
     Below R (bindArgs u (f.origin, (m.counts f.origin).acts) args)
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } rest := by
   rintro fn j b pt hb y hy ⟨r, point⟩
@@ -106,7 +106,7 @@ private theorem entered_below {K : Machine P → Prop} (reach : R.ReachedWith K 
       (.binding (f.origin, (m.counts f.origin).acts) z) = some held at get
     rw [Kernel.bindArgs_root nodup hw] at get
     cases get
-    rcases refs z w hw (by rw [ht]; rfl) with ⟨t, par⟩ | ⟨x, eq⟩
+    rcases refs z w hw (by rw [ht]; rfl) with ⟨t, par⟩ | ⟨x, _, eq⟩
     · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp par
       exact Guards.binder_not_param (Guards.atomicsFormed_of_form reach.1.2.1 hcb) hy i t .ref hi
     · have user := Guards.binder_not_machine reach.1.2.2.2.2.2.2.2.2.1 hcb hy
@@ -274,7 +274,8 @@ theorem parameterStateApart : ParameterStateApart := by
     obtain ⟨v, hv, vy⟩ := under_root nq hy
     rw [hp] at hu
     rw [hq] at hv
-    exact apart_under (apart_of_roots (roots u v ((restored _).trans hu) ((restored _).trans hv))) ux vy
+    exact apart_under (apart_of_roots fun a ha b hb _ _ => roots u v ((restored _).trans hu) ((restored _).trans hv) a ha b hb)
+      ux vy
   exact ⟨query_of_selections apart, query_of_selections fun y x hy hx => (apart x y hx hy).swap⟩
 
 end Kernel

@@ -20,8 +20,8 @@ Retain both the declaration's selection and the descendant in the copy. -/
 inductive Image (r : List (CellPlaces × Place)) (allow : Prop) (p : Place) : Place → Prop
   | plain (outside : ¬ CopyRoot p.root) : Image r allow p p
   | copy (allowed : allow) (ok : Redirects r) (d : Place) (below : p.covers d = true)
-      (outside : d.outsideCopies = true) (inside : CopyRoot (d.redirectBy r).root) :
-      Image r allow p (d.redirectBy r)
+      (outside : d.outsideCopies = true) (inside : CopyRoot (d.redirectBy r).root)
+      (ordinary : d.root.isFrozen = false) : Image r allow p (d.redirectBy r)
 
 theorem Image.apart {a b : Prop} (left : Image r a p x) (right : Image r b q y)
     (sep : p.overlaps q = false) : x.overlaps y = false := by
@@ -29,11 +29,11 @@ theorem Image.apart {a b : Prop} (left : Image r a p x) (right : Image r b q y)
   | plain hp =>
     cases right with
     | plain => exact sep
-    | copy _ _ _ _ _ hy => exact ov_overlaps_of_root (fun eq => hp (eq.symm ▸ hy))
-  | copy _ ok d sub hd hx =>
+    | copy _ _ _ _ _ hy _ => exact ov_overlaps_of_root (fun eq => hp (eq.symm ▸ hy))
+  | copy _ ok d sub hd hx _ =>
     cases right with
     | plain hq => exact ov_overlaps_of_root (fun eq => hq (eq ▸ hx))
-    | copy _ _ e sub' he _ =>
+    | copy _ _ e sub' he _ _ =>
       have apart := ov_apart_of_covers sep sub sub'
       apply Bool.eq_false_iff.mpr
       intro hit
@@ -41,6 +41,15 @@ theorem Image.apart {a b : Prop} (left : Image r a p x) (right : Image r b q y)
       rcases Bool.or_eq_true_iff.mp hit with h | h
       · exact Bool.or_eq_true_iff.mpr (.inl (original ok hd he h))
       · exact Bool.or_eq_true_iff.mpr (.inr (original ok he hd h))
+
+/-- Redirects copy storage belonging to a binding. A frozen value can
+therefore only have a plain image, even when two paths read it. -/
+theorem Image.clear {a b : Prop} (left : Image r a p x) (right : Image r b q y)
+    (sep : p.clashes q = false) : x.clashes y = false := by
+  refine ov_outside_of fun nf => left.apart right (ov_unfrozen ?_ sep)
+  cases left with
+  | plain => exact nf
+  | copy _ _ _ sub _ _ ordinary => exact (ov_frozen_covers sub).symm.trans ordinary
 
 /-- All entries sharing a cell key must still name just the cell.
 Position words are separate from the selected places. -/
@@ -98,15 +107,16 @@ theorem unchanged {v : SiteView Q} {count k : Nat} {D : PlaceReading Q}
 
 theorem redirected {v : SiteView Q} {count k : Nat} {D : PlaceReading Q}
     {u : FootAccess Q} {a b : Access} (joint : PlainJoint D k)
-    (mode : a.writes = b.writes) (valid : Redirects r) (outside : a.place.outsideCopies = true)
+    (mode : a.writes = b.writes) (valid : Redirects r) (ordinary : a.place.root.isFrozen = false)
+    (outside : a.place.outsideCopies = true)
     (hit : b.place = a.place.redirectBy r) (inside : CopyRoot b.place.root)
     (miss : ∀ key t, u.place = some key → D k key t → t.covers a.place = true → Ordinary v count k key)
     (src : u.Covers D k a) : u.Covers (reading v count r D) k b := by
   rw [hit] at inside
   have same : (a.place.redirectBy r).covers b.place = true := by rw [← hit]; exact ov_covers_refl _
   exact transport joint mode
-    (fun key t named sel sub => ⟨_, .copy (miss key t named sel sub) valid _ sub outside inside, same⟩)
-    (fun _ sub => ⟨_, .copy trivial valid _ sub outside inside, same⟩) src
+    (fun key t named sel sub => ⟨_, .copy (miss key t named sel sub) valid _ sub outside inside ordinary, same⟩)
+    (fun _ sub => ⟨_, .copy trivial valid _ sub outside inside ordinary, same⟩) src
 
 variable [Code C P] {c : C} {env : Env} {m : Machine P} {J : Judges Q} {V : Views Q}
   {views : P → SiteView Q} {count : P → Nat} {D : Machine P → Frame P → PlaceReading Q}
@@ -122,7 +132,7 @@ theorem separate (h : SeparationSound J V (denotesAt c env D m)) :
   intro o n k l a b x y ne left right sep
   obtain ⟨hx, p, px, ix⟩ := left
   obtain ⟨hy, q, qy, iy⟩ := right
-  exact ix.apart iy (h o n k l a b p q ne ⟨hx, px⟩ ⟨hy, qy⟩ sep)
+  exact ix.clear iy (h o n k l a b p q ne ⟨hx, px⟩ ⟨hy, qy⟩ sep)
 
 theorem words (h : PositionReadsApart J V (denotesAt c env D m)) :
     PositionReadsApart J V (denotesAt c env (atLaunch views count redirect D) m) := by

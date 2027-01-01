@@ -193,8 +193,14 @@ theorem entered : comparedApart layout signature m.store values = true := by
   rw [eq]
   show ComparedPart.separated (parts ++ []) = true
   rw [List.append_nil]
-  refine StateProof.SuppliedComparison.transfer (parts := parts) caller_judged refinement ?_ (internal_pairs parts eq)
-  intro a ha nd
+  refine StateProof.SuppliedComparison.transfer (parts := parts) caller_judged refinement ?_ ?_ (internal_pairs parts eq)
+  rotate_left
+  · have plain : (comparisonParts layout signature m.store values).any
+        (fun parts => parts.all fun a => !a.writes || !a.place.root.isFrozen) = true := by decide +kernel
+    intro a ha writes
+    rw [eq, Option.any_some] at plain
+    simpa [writes] using List.all_eq_true.mp plain a ha
+  intro a ha nd _
   have traceExists := List.all_eq_true.mp each a ha
   rw [nd, Bool.false_or] at traceExists
   obtain ⟨e, _, he⟩ := List.any_eq_true.mp traceExists

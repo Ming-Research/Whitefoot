@@ -102,16 +102,22 @@ theorem body_word (h : DescribePremises w permits src env start received)
     ClauseReads.call_sides h.static owned₀ run₀ (Realized.run_running.mp (SharesKept.running_of from_ pending mode stack)) stack row.row
   obtain ⟨pos, begun, checked, _⟩ :=
     CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called body
-  obtain ⟨_, _, _, _, copy⟩ := passed_reference begun checked given ht
+  obtain ⟨_, _, param, _, copy⟩ := passed_reference begun checked given ht
   obtain ⟨_, _, run₁, act₁⟩ := begun.running
-  have older := (begun.under.passed_old begun.reached run₁ act₁ (begun.root copy) ht).1 q target
+  have runₙ : (w.realized src env start received).run.Running n s under k :=
+    ⟨⟨ownedₙ.2.2.1, rfl, Realized.run_calm⟩, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
+  rcases (begun.under.passed_old begun.reached run₁ act₁ (begun.root copy) ht).1 q target with frozen | older
+  · -- The frozen value stays while the reference the call was passed names it.
+    have still := begun.frozen_kept checked (path.onRun (w.realized src env start received)) ownedₙ runₙ resₙ param copy ht
+      target frozen
+    rw [Machine.afterRow_store, FrameStep.get?_of_root (q := p.below [i]) (t' := storeₙ) (t := store)
+      (by simpa only [Place.below, inRoot] using still)]
+    exact .same _
   rw [← inRoot] at older
   have moved := begun.unmoved older
   have first : n₁.store.get? (p.below [i]) = store.get? (p.below [i]) :=
     FrameStep.get?_of_root (q := p.below [i]) moved
   rw [Machine.afterRow_store, ← first]
-  have runₙ : (w.realized src env start received).run.Running n s under k :=
-    ⟨⟨ownedₙ.2.2.1, rfl, Realized.run_calm⟩, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
   by_cases constant : ∃ c, p.root = .constant c
   · obtain ⟨c, eq⟩ := constant
     have still : storeₙ.root? p.root = store.root? p.root := by

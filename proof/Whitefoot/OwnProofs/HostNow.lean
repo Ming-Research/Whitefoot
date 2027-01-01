@@ -69,7 +69,7 @@ variable {d : RowDone C P Ty} {callers : List (Frame P)} {m' : Machine P} {name 
 
 theorem static_row (stack : d.st.frames = d.f :: callers) : (rowFrames d callers).Static d.R :=
   ⟨stack_order stack, ⟨d.fn, d.j, d.point, d.body⟩,
-    StepShares.output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm)⟩
+    SharesKept.output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm)⟩
 
 /-- The strand after a call that does not wait. -/
 abbrev wentOn (d : RowDone C P Ty) (callers : List (Frame P)) (n : P) : Strand P :=
@@ -148,7 +148,8 @@ theorem now_shares : d.R.AllShare m' := by
   have wf : rangesWellFormed m'.store = true := by
     rw [stored]
     exact level.rests.ranges
-  refine SharesKept.allShare_step from_ replaced id wf (fun t o ne ho busy r reads => ?_) ?_
+  refine SharesKept.allShare_step from_ replaced id wf (fun t o ne ho busy r reads => ?_)
+    (fun t o _ ho g hg => FrozenFrames.step_kept from_ t o ho g hg) ?_
   · exact (d.reached.2.2.1.same_of_quiet (src := .strand d.strand) from_.2.2.2.1
       (OtherStrands.step_quiet from_ d.running.2.2.2.1 ne ho busy)).root r reads
   · obtain ⟨G, shared⟩ := level.rests.shares

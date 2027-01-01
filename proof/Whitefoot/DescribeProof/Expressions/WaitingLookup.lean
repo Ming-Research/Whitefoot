@@ -244,6 +244,7 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
     (live : m.ended = none) (hs : m.strand? s = some st)
     (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next) (hf : st.frames = d.f :: callers)
     (localAct : d.f.readAct = d.f.act) (plain : d.st.reach.redirect = []) (unheld : d.st.reach.holding = [])
+    (ordinary : ∀ a ∈ RowEvent.accesses d.events, a.place.root.isFrozen = false)
     {W : (KeyedPlace → Row SourcePt) → Row SourcePt} {k : KeyedPlace → Row SourcePt}
     {v u : Store} {lead es : List RowEvent} {place : KeyedPlace}
     (start : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store (W k) v lead)
@@ -281,7 +282,8 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
   let part := RowPart.ofPrefix d.reached attempts d.running d.point d.body d.toRowWhole.atNode d.state
     (prefix_after start (passes k))
   have near : ∀ a ∈ RowEvent.accesses (lead ++ es), Z a.place.root := fun a mem =>
-    ⟨begin_readable d.toRowRun only (inside a mem).1 (reads a mem) unheld,
+    ⟨begin_readable d.toRowRun only (inside a mem).1 (reads a mem) unheld
+        (ordinary a (inside a mem).1),
       fun b hb => begin_apart d named only (begun b hb) (inside a mem).1 (reads a mem)⟩
   -- the reads of the handles before this one leave the store as it was
   have entered : v = d.m.store := (resolution_prefix part headers named states only start fun a mem =>

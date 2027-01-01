@@ -411,7 +411,7 @@ def joinedTargets : Bool := Id.run do
   let path (x : String) (measured : Bool) : Loc Ty :=
     let root := SRoot.refParam x
     let sym := Sym.header 1 "x" root [.index] 0
-    .cover ⟨root, []⟩ (1, "x") [.index t sym] measured
+    .cover ⟨root, []⟩ (1, "x") [.index t sym] { measure := measured }
   let st := ({} : AState Ty).bindRef "x" [path "a" false, path "b" true]
   let env := TargetReading.ofState I body st [] []
   let some ps := env.targets st "x" | return false

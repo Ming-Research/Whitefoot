@@ -28,6 +28,32 @@ is `ConstantsKept.lean`'s.
 
 namespace Kernel
 
+/-- The selected address and its edit typing in the placed branch of
+`accessHeld`, independent of the crossing and storage checks. -/
+theorem heldAddressParts {member typed crossing stored : Bool}
+    (h : (member && typed && crossing && stored) = true) :
+    member = true ∧ typed = true :=
+  Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
+
+/-- Address evidence for a handle read, before looking up the result. -/
+theorem heldHandle {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {now : Store} {rt : Root → Option Ty}
+    {p : RPlace Ty} {sel : Sel} {q : Place} {member typed prior stored : Bool}
+    (h : (member && typed && (prior && handleAddress c now rt p sel q) && stored) = true) :
+    sel = .one q ∧ ∃ t, c.body.placeTy c.tc p = some t ∧ c.tc.handle t = true ∧
+      RowEdit.addressTy c.tc now rt q = some t := by
+  have addr := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).2).2
+  cases sel with
+  | elems _ _ => cases addr
+  | one w =>
+    simp only [handleAddress, Bool.and_eq_true, beq_iff_eq] at addr
+    obtain ⟨rfl, check⟩ := addr
+    refine ⟨rfl, ?_⟩
+    cases decl : c.body.placeTy c.tc p with
+    | none => simp [decl] at check
+    | some t =>
+      refine ⟨t, rfl, ?_⟩
+      simpa [decl] using check
+
 variable {kw : ReadWidths}
 
 /-- The nested walk runs at the moved field's position. Its members and
@@ -1390,12 +1416,12 @@ theorem capturesKept_step {C P : Type} [Code C P] {R : SeqRun C P Ty}
       ∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
       (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) →
       CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g') m'.store g'.act ∧
-      HeaderLayouts R.tc (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
+      HeaderLayouts R.tc b (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
     (∀ rest g0 rest', st.frames = g :: rest → st'.frames = g0 :: rest' → g' ∈ rest' →
       ∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
       (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) →
       CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g') m'.store g'.act ∧
-      HeaderLayouts R.tc (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
+      HeaderLayouts R.tc b (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
     (∀ g0 rest g1 rest', st.frames = g0 :: rest → g ∈ rest → st'.frames = g1 :: rest' → g' ∈ rest' →
       R.val m' g' = R.val m g) :=
   h t t' st st' g g' reach (fun e => by cases e) step hst hg hst' act
@@ -1442,7 +1468,7 @@ theorem selStep_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} (sel : 
   | page t k =>
     have hk : v k = w k := h k (by simp [StepR.syms])
     cases sel <;> simp only [selStep, hk]
-  | part _ _ => cases sel <;> rfl
+  | part _ _ | content => cases sel <;> rfl
   | measure _ => cases sel <;> rfl
 
 omit [DecidableEq Ty] in
@@ -1510,7 +1536,7 @@ theorem boundedIn_holds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store}
     | range t lo hi =>
       have hh : v hi = w hi := hsyms hi (by simp [StepR.syms])
       simp only [Query.holds, hlen, hh]
-    | key _ | keys _ | segAll _ => rfl
+    | key _ | keys _ | segAll _ | content => rfl
     | page t i =>
       have hi : v i = w i := hsyms i (by simp [StepR.syms])
       simp only [Query.holds, concretize_congr (p.take n) hpre, hi]

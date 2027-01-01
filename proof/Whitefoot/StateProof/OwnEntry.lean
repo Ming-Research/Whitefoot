@@ -71,17 +71,15 @@ theorem stands_take : ∀ {ts : List (StepR T)} {x z : Sel} (k : Nat), StandsFro
 
 /-- One step to storage selects within what it is taken from. -/
 theorem step_over {x y : Sel} {r : StepR T} (hy : selStep tc val st x r = some y) (nd : r ≠ .deref)
-    (nm : ∀ m, r ≠ .measure m) : ∀ e ∈ y.places, ∃ c ∈ x.places, c.covers e = true := by
-  intro e he
+    (nm : ∀ m, r ≠ .measure m) : ∀ e ∈ y.places, e.root.isFrozen = false ∨ r ≠ .content →
+      ∃ c ∈ x.places, c.covers e = true := by
+  intro e he out
   cases x with
   | one q =>
     have at_ : ovStep tc val st (some (.one q)) r = some y := hy
-    have under : Joins.Under (some (.one q)) e := by
-      apply Joins.under_step (tc := tc) (v := val) (st := st) nd
-      rw [at_]
-      exact .of_mem he (ov_covers_refl _)
-    obtain ⟨a, ha, cov⟩ := under
-    rw [ov_cell_one.1 ha] at cov
+    obtain ⟨a, ha, cov⟩ := ov_step_covers (tc := tc) (val := val) (st := st) (some (.one q)) r
+      (.inl nd) e (by rw [at_]; exact Sel.places_reach he) out
+    rw [ov_reach_one.1 ha] at cov
     exact ⟨q, List.mem_singleton.2 rfl, cov⟩
   | elems b es =>
     cases r with
@@ -101,16 +99,19 @@ theorem step_over {x y : Sel} {r : StepR T} (hy : selStep tc val st x r = some y
 
 /-- What a path of storage selects lies within what it starts from. -/
 theorem stands_over : ∀ {ts : List (StepR T)} {x z : Sel}, StandsFrom tc val st x ts z → .deref ∉ ts →
-    (∀ m, StepR.measure m ∉ ts) → ∀ e ∈ z.places, ∃ c ∈ x.places, c.covers e = true
-  | [], _, _, h, _, _, e, he => by
+    (∀ m, StepR.measure m ∉ ts) → ∀ e ∈ z.places, e.root.isFrozen = false ∨ .content ∉ ts →
+      ∃ c ∈ x.places, c.covers e = true
+  | [], _, _, h, _, _, e, he, _ => by
     cases stands_end h
     exact ⟨e, he, ov_covers_refl e⟩
-  | r :: ts, _, _, h, nd, nm, e, he => by
+  | r :: ts, _, _, h, nd, nm, e, he, out => by
     obtain ⟨y, hy, next⟩ := stands_step h
     obtain ⟨c, hc, cov⟩ := stands_over next (fun hm => nd (List.mem_cons_of_mem _ hm))
       (fun m hm => nm m (List.mem_cons_of_mem _ hm)) e he
+      (out.imp_right fun nc mem => nc (List.mem_cons_of_mem _ mem))
     obtain ⟨c', hc', cov'⟩ := step_over hy (fun eq => nd (by rw [eq]; exact List.mem_cons_self))
       (fun m eq => nm m (by rw [eq]; exact List.mem_cons_self)) c hc
+      (out.imp (fun nf => (ov_frozen_covers cov).symm.trans nf) (fun nc eq => nc (eq ▸ List.mem_cons_self)))
     exact ⟨c', hc', ov_covers_trans cov' cov⟩
 
 /-- Renaming the captured positions preserves the formation and selection
@@ -120,7 +121,7 @@ theorem projected_stands {ts us : List (StepR T)} {x y : Sel}
     (h : StandsFrom tc val st x ts y) : StandsFrom tc val st x us y := by
   have raw := ViewsProof.stepsFrom_of_held h.1 h.2
   have named := CallProof.steps_alike (u := st) (CallProof.from_shapes sh false) vs
-    (fun no => by cases no) nd ⟨fun _ _ => rfl, fun _ _ => rfl⟩ raw
+    (fun no => by cases no) nd ⟨fun _ _ => rfl, fun _ _ => rfl⟩ raw (CallProof.closed_of_frozen (fun _ => rfl))
   exact ⟨CallProof.held_steps named, CallProof.fold_steps named⟩
 
 omit [DecidableEq T] in
@@ -217,6 +218,7 @@ theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ
     {x X : Sel} (sel : h.sel? = some x) (stands : StandsFrom tc val a.store x ts X)
     (vs : VariantsHeld tc val a.store x ts) (fits : FitsAlong tc val a.store (Shaped tc) x ts) (nd : .deref ∉ ts)
     (nm : ∀ m, StepR.measure m ∉ ts) {e z : Place} (he : e ∈ X.places) (hc : e.covers z = true)
+    (nf : z.root.isFrozen = false)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt a.store c).isSome = true) :
     attributedWrite S a root z true = true := by
   obtain ⟨row, mem, goes, whole, measured⟩ := listed.counted _ val read c _ entry res
@@ -234,7 +236,7 @@ theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ
       exact absurd (List.mem_of_mem_take hs) (nm m)
   obtain ⟨Y, one, two⟩ := stands_take k stands
   obtain ⟨c', hc', cov⟩ := stands_over two (fun hm => nd (List.mem_of_mem_drop hm))
-    (fun m hm => nm m (List.mem_of_mem_drop hm)) e he
+    (fun m hm => nm m (List.mem_of_mem_drop hm)) e he (.inl ((ov_frozen_covers hc).symm.trans nf))
   have parts : ∀ y ∈ observePath σ (fun x => frozenIndex S a.entry (a.inputs d) d (.name x))
       (row.region (frozenIndex S a.entry (a.inputs d) d)) [] ty (captureContents a.store h) (heldRange h),
       y.typed = true := by

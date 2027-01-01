@@ -147,11 +147,11 @@ theorem plain (route : Route tc l h) (nd : .deref ∉ l.allSteps) : .deref ∉ h
       exact fun h => (List.mem_append.mp h).elim front (word back hit)
 
 omit [TypeSys T] [ContractReads K] [Code C P] in
-theorem captured {a : RPlace T} {key : Nat × String} {ss : List (StepR T)} {m : Bool}
+theorem captured {a : RPlace T} {key : Nat × String} {ss : List (StepR T)} {m : PathCrossings}
     (route : Route tc l (.cover a key ss m)) {v : Valuation} {S : Store} {act : ActId}
     {tg : Nat × String → Option Sel} (held : l.heldAt tc v S act tg = true)
     (target : l.targetHeld tc v S act tg = true) {u : Sel} (hu : tg key = some u) :
-    ∃ z, rootSel S act a.root = some z ∧ ∀ ok : Root → Prop, z.RootsIn ok → u.RootsIn ok := by
+    ∃ z, rootSel S act a.root = some z ∧ ∀ ok : Root → Prop, z.RootsIn ok → u.RootsIn (fun R => R.isFrozen = false → ok R) := by
   rcases route with rfl | mem
   · exact target_roots held target hu
   cases l with
@@ -178,6 +178,7 @@ theorem RowPremises.member_walk (R : RowPremises prog c r env ms p)
     (root : a.root = .refParam x) (res : (r.states fn i).resolve a = some whole)
     (route : Route (r.states fn i).tc whole l)
     {d : Place} {write : Bool} {endSel : Sel}
+    (nf : d.root.isFrozen = false)
     (stable : StableCuts ms j t (r.states fn i).tc (r.val (ms q) fr)
       (walkBase (ms q).store fr.act (r.targets (ms q) fr) l) (walkSteps l) d)
     (sel : l.duringCall.select (r.states fn i).tc (r.val (ms q) fr) (ms t).store fr.act
@@ -223,7 +224,7 @@ theorem RowPremises.member_walk (R : RowPremises prog c r env ms p)
     rw [end_]
     rw [← base t (Nat.lt_of_lt_of_le after qt) (Nat.le_refl _)]
     cases l <;> exact sel
-  obtain ⟨startSel, selected, covered, same⟩ := StepsAlike.backToLaunch alike
+  obtain ⟨startSel, selected, covered, same⟩ := StepsAlike.backToLaunch nf alike
     (fun h bound ⟨_, touched, covers⟩ =>
       stable _ (by omega) (show j + 1 + h < t by omega) (touched.under covers)) wide last hit
   refine ⟨startSel, ?_, covered, same⟩
@@ -232,9 +233,10 @@ theorem RowPremises.member_walk (R : RowPremises prog c r env ms p)
   cases l <;> exact selected
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] in
-/-- A walk without dereferences reads only roots in its starting selection. -/
+/-- A walk without dereferences reads only its starting roots and frozen values. -/
 theorem walk_roots_same {tc : TypeCells T} {val : Valuation} {S E : Store} {ss : List (StepR T)}
     {start : Option Sel} (plain : .deref ∉ ss)
+    (frozen : ∀ o, S.root? (.frozen o) = E.root? (.frozen o))
     (same : ∀ u, start = some u → u.RootsIn (fun R => S.root? R = E.root? R)) :
     ss.foldl (ovStep tc val S) start = ss.foldl (ovStep tc val E) start := by
   induction ss generalizing start with
@@ -250,7 +252,7 @@ theorem walk_roots_same {tc : TypeCells T} {val : Valuation} {S E : Store} {ss :
         exact roots.1 q List.mem_cons_self
       rw [List.foldl_cons, List.foldl_cons, ← one]
       exact ih (fun mem => plain (List.mem_cons_of_mem _ mem))
-        (fun _ hx => step_roots roots (fun e => plain (e ▸ List.mem_cons_self)) hx)
+        (fun _ hx => step_roots roots (fun e => plain (e ▸ List.mem_cons_self)) hx (closed_of_frozen frozen))
 
 /-- Recalling the member's references at the contributing node cannot
 change the selected storage at the access. A captured target is checked
@@ -289,12 +291,16 @@ theorem RowPremises.member_select (R : RowPremises prog c r env ms p)
       rw [known]
       exact referent_congr (R.same_entry qp tp (running_has run) live x)
     rw [same]
-    exact walk_roots_same (deref_during plain) roots
+    exact walk_roots_same (deref_during plain) (fun _ => recall_other rfl) roots
   | cover anchor key suffix m =>
     refine walk_roots_same (ss := stepsDuringCall suffix) (start := r.targets (ms q) fr key)
-      (deref_during (fun h => plain (List.mem_append_right _ h))) ?_
+      (deref_during (fun h => plain (List.mem_append_right _ h))) (fun _ => recall_other rfl) ?_
     intro u hu
     obtain ⟨v, hv, below⟩ := route.captured held target hu
-    exact below _ (roots v hv)
+    refine roots_imp (below _ (roots v hv)) ?_
+    intro R imp
+    cases R with
+    | frozen o => exact recall_other rfl
+    | _ => exact imp rfl
 
 end Kernel.CallProof

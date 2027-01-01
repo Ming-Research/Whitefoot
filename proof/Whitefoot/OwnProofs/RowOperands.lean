@@ -13,8 +13,8 @@ operands and consumes moved own-mode bindings of the activation, and the scope
 exit after the call makes no access (`tailCallEnds`). So the stores of those
 positions agree at every root but the activation's own-mode bindings (`Agree`).
 The resolution of an argument starts at a reference variable or a root that no
-such write reaches, and every step after its start keeps the start's root, so
-it selects the same in each of those stores.
+such write reaches. Steps within that root keep it. A content step follows
+the selected handle into a frozen value, which no operand can change.
 -/
 
 @[expose] public section
@@ -53,11 +53,6 @@ theorem under_places {R : Root} {x : Sel} (h : under R x) {q : Place} (hq : q �
     exact h
   | elems b es => exact h.2 q hq
 
-theorem get_congr {s u : Store} {p : Place} (h : s.root? p.root = u.root? p.root) :
-    s.get? p = u.get? p := by
-  unfold Store.get?
-  rw [h]
-
 theorem slots_root {sub : Subscript} {q : Place} {h c : Nat} {offs : List Nat} :
     ∀ e ∈ slotPlaces sub q h c offs, e.root = q.root := by
   intro e he
@@ -85,15 +80,17 @@ theorem entriesAt_under {R : Root} {q : Place} {code : Nat} {y : Sel} (hq : q.ro
     · simp [nd] at h
 
 omit [DecidableEq Ty] in
-/-- A step other than a referent step selects under the root it starts at. -/
+/-- A step other than a referent step or one into a frozen value selects under the
+root it starts at. -/
 theorem selStep_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Root} {z y : Sel}
-    {a : StepR Ty} (hz : under R z) (ha : a ≠ .deref) (h : selStep tc val st z a = some y) :
+    {a : StepR Ty} (hz : under R z) (ha : a ≠ .deref) (hc : a ≠ .content) (h : selStep tc val st z a = some y) :
     under R y := by
   cases z with
   | one q =>
     have hq : q.root = R := hz
     cases a
     case deref => exact absurd rfl ha
+    case content => exact absurd rfl hc
     case field i =>
       simp only [selStep, Option.some.injEq] at h
       subst h
@@ -245,15 +242,29 @@ theorem foldl_none (step : Sel → StepR Ty → Option Sel) (steps : List (StepR
   | cons a steps ih => exact ih
 
 omit [DecidableEq Ty] in
-theorem fold_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Root} :
+/-- A step into a frozen value selects the whole of one. -/
+theorem selStep_enters {tc : TypeCells Ty} {val : Valuation} {st : Store} {z y : Sel}
+    (h : selStep tc val st z (.content : StepR Ty) = some y) : ∃ o, y = .one ⟨.frozen o, []⟩ := by
+  cases z with
+  | elems => cases h
+  | one q =>
+    simp only [selStep] at h
+    split at h
+    · exact ⟨_, (Option.some.inj h).symm⟩
+    · cases h
+
+omit [DecidableEq Ty] in
+/-- Steps other than a referent step select under one root, the root they start
+at or, past a step into a frozen value, a frozen value's. -/
+theorem fold_inside {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Root} :
     ∀ (steps : List (StepR Ty)) (z x : Sel), under R z → .deref ∉ steps →
       steps.foldl (fun (acc : Option Sel) a => acc.bind fun sel => formationStep tc val st sel a)
         (some z) = some x →
-      under R x
+      (.content ∉ steps ∧ under R x) ∨ (.content ∈ steps ∧ ∃ o, under (.frozen o) x)
   | [], z, x, hz, _, h => by
     have same : z = x := Option.some.inj h
     subst same
-    exact hz
+    exact .inl ⟨List.not_mem_nil, hz⟩
   | a :: rest, z, x, hz, hd, h => by
     have ha : a ≠ .deref := fun e => hd (by rw [← e]; exact List.mem_cons_self)
     have hrest : .deref ∉ rest := fun m => hd (List.mem_cons_of_mem _ m)
@@ -264,28 +275,76 @@ theorem fold_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Root}
       cases h
     | some y =>
       rw [hy] at h
-      exact fold_under rest y x (selStep_under hz ha (formation_sel hy)) hrest h
+      by_cases hc : a = .content
+      · subst hc
+        obtain ⟨o, rfl⟩ := selStep_enters (formation_sel hy)
+        refine .inr ⟨List.mem_cons_self, ?_⟩
+        rcases fold_inside rest (.one ⟨.frozen o, []⟩) x (R := .frozen o) rfl hrest h with ⟨_, inner⟩ | ⟨_, inner⟩
+        · exact ⟨o, inner⟩
+        · exact inner
+      · rcases fold_inside rest y x (selStep_under hz ha hc (formation_sel hy)) hrest h with ⟨no, inner⟩ | ⟨mem, inner⟩
+        · exact .inl ⟨fun m => (List.mem_cons.mp m).elim (fun e => hc e.symm) no, inner⟩
+        · exact .inr ⟨List.mem_cons_of_mem _ mem, inner⟩
+
+omit [DecidableEq Ty] in
+theorem fold_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Root} :
+    ∀ (steps : List (StepR Ty)) (z x : Sel), under R z → .deref ∉ steps → .content ∉ steps →
+      steps.foldl (fun (acc : Option Sel) a => acc.bind fun sel => formationStep tc val st sel a)
+        (some z) = some x →
+      under R x
+  | steps, z, x, hz, hd, hc, h =>
+    ((fold_inside steps z x hz hd h).resolve_right fun k => hc k.1).2
+
+omit [DecidableEq Ty] in
+/-- The first step into a frozen value has none before it. -/
+theorem first_content : ∀ steps : List (StepR Ty), .content ∈ steps →
+    ∃ n, steps[n]? = some .content ∧ .content ∉ steps.take n
+  | [], mem => absurd mem List.not_mem_nil
+  | a :: rest, mem => by
+    by_cases hc : a = .content
+    · exact ⟨0, by rw [hc]; rfl, by simp⟩
+    · obtain ⟨n, here, first⟩ := first_content rest ((List.mem_cons.mp mem).resolve_left fun e => hc e.symm)
+      refine ⟨n + 1, here, fun m => ?_⟩
+      rw [List.take_succ_cons] at m
+      exact (List.mem_cons.mp m).elim (fun e => hc e.symm) first
 
 omit [DecidableEq Ty] in
 /-- Resolution steps without a referent step select the same in two stores
-that hold the same at the root of what they select. -/
+that hold the same at the root of what they select, and at the root of each
+handle they step into a frozen value from. -/
 theorem fold_congr {tc : TypeCells Ty} {val : Valuation} {s u : Store} :
     ∀ (steps : List (StepR Ty)) (z x : Sel), .deref ∉ steps →
       steps.foldl (fun (acc : Option Sel) a => acc.bind fun sel => formationStep tc val s sel a)
         (some z) = some x →
+      (∀ n, steps[n]? = some .content → ∀ mid,
+        (steps.take n).foldl (fun (acc : Option Sel) a => acc.bind fun sel => formationStep tc val s sel a)
+          (some z) = some mid → s.root? (anchor mid).root = u.root? (anchor mid).root) →
       s.root? (anchor x).root = u.root? (anchor x).root →
       steps.foldl (fun (acc : Option Sel) a => acc.bind fun sel => formationStep tc val u sel a)
         (some z) = some x
-  | [], _, _, _, h, _ => h
-  | a :: rest, z, x, hd, h, hr => by
+  | [], _, _, _, h, _, _ => h
+  | a :: rest, z, x, hd, h, cross, hr => by
     have hrest : .deref ∉ rest := fun m => hd (List.mem_cons_of_mem _ m)
     have same : formationStep tc val s z a = formationStep tc val u z a := by
       apply formationStep_congr
       intro q hq
       subst hq
-      have hx := under_anchor (fold_under (R := q.root) (a :: rest) (.one q) x rfl hd h)
-      rw [hx] at hr
-      exact hr
+      by_cases hc : .content ∈ a :: rest
+      · obtain ⟨n, here, first⟩ := first_content (a :: rest) hc
+        cases mid : ((a :: rest).take n).foldl
+            (fun (acc : Option Sel) a => acc.bind fun sel => formationStep tc val s sel a) (some (.one q)) with
+        | none =>
+          rw [← List.take_append_drop n (a :: rest), List.foldl_append, mid,
+            foldl_none (formationStep tc val s)] at h
+          cases h
+        | some y =>
+          have at_ := under_anchor (fold_under (R := q.root) _ (.one q) y rfl
+            (fun m => hd (List.mem_of_mem_take m)) first mid)
+          have same := cross n here y mid
+          rwa [at_] at same
+      · have hx := under_anchor (fold_under (R := q.root) (a :: rest) (.one q) x rfl hd hc h)
+        rw [hx] at hr
+        exact hr
     simp only [List.foldl_cons, Option.bind_some] at h ⊢
     rw [← same]
     cases hy : formationStep tc val s z a with
@@ -294,39 +353,119 @@ theorem fold_congr {tc : TypeCells Ty} {val : Valuation} {s u : Store} :
       cases h
     | some y =>
       rw [hy] at h
-      exact fold_congr rest y x hrest h hr
+      exact fold_congr rest y x hrest h (fun n here mid hm => cross (n + 1) here mid (by
+        rw [List.take_succ_cons, List.foldl_cons, Option.bind_some, hy]
+        exact hm)) hr
 
-/-- Where the resolution of a written place starts: the selection its
-reference variable holds, an earlier binding of the node first, or its root's. -/
-def startSel (c : Ctx Ty) (st : Store) (act : ActId) (refs : List (String × Option Sel))
-    (p : RPlace Ty) : Option Sel :=
-  match holderOf c p with
-  | some r =>
-    match refs.lookup r with
-    | some sel => sel
-    | none => (st.root? (.binding act r)).bind Held.sel?
-  | none => rootSel st act p.root
+/-- What a step leaves is told by the store at its root alone. -/
+theorem parentFits_congr {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty} {z : Sel} {a : StepR Ty}
+    (h : s.root? (anchor z).root = u.root? (anchor z).root) :
+    RowEdit.parentFits tc s rt z a = RowEdit.parentFits tc u rt z a := by
+  cases z with
+  | one q =>
+    have get : s.get? q = u.get? q := get_congr h
+    have addr : RowEdit.addressTy tc s rt q = RowEdit.addressTy tc u rt q := addressTy_congr h rfl
+    have storage : RowEdit.storageAt tc s rt q = RowEdit.storageAt tc u rt q := storageAt_congr h rfl
+    cases a <;> simp only [RowEdit.parentFits, RowEdit.slotBase, get, addr, storage]
+  | elems b es =>
+    have h : s.root? b.root = u.root? b.root := h
+    have storage : RowEdit.storageAt tc s rt b = RowEdit.storageAt tc u rt b := storageAt_congr h rfl
+    have length : ∀ q : Place, q.root = b.root → RowEdit.lengthPlace tc s rt q = RowEdit.lengthPlace tc u rt q := by
+      intro q root
+      have here : s.root? q.root = u.root? q.root := by rw [root]; exact h
+      have parts (path : Path) : RowEdit.storageAt tc s rt ⟨q.root, path⟩ = RowEdit.storageAt tc u rt ⟨q.root, path⟩ :=
+        storageAt_congr here rfl
+      unfold RowEdit.lengthPlace
+      simp only [parts, get_congr here]
+    have length (n : Nat) := length (b.below [Layout.lengths, n]) rfl
+    cases a <;> simp only [RowEdit.parentFits, RowEdit.slotBase, length, storage]
+
+/-- `fold_congr` of the checked steps, from a selection under one root. -/
+theorem freshFold_congr {tc : TypeCells Ty} {val : Valuation} {s u : Store} {rt : Root → Option Ty} :
+    ∀ (steps : List (StepR Ty)) (z x : Sel) (R : Root), under R z → .deref ∉ steps →
+      steps.foldl (fun (acc : Option Sel) a => acc.bind fun sel => RowEdit.freshStep tc val s rt sel a)
+        (some z) = some x →
+      (∀ n, steps[n]? = some .content → ∀ mid,
+        (steps.take n).foldl (fun (acc : Option Sel) a => acc.bind fun sel => formationStep tc val s sel a)
+          (some z) = some mid → s.root? (anchor mid).root = u.root? (anchor mid).root) →
+      s.root? (anchor x).root = u.root? (anchor x).root →
+      steps.foldl (fun (acc : Option Sel) a => acc.bind fun sel => RowEdit.freshStep tc val u rt sel a)
+        (some z) = some x
+  | [], _, _, _, _, _, h, _, _ => h
+  | a :: rest, z, x, R, hz, hd, h, cross, hr => by
+    have hrest : .deref ∉ rest := fun m => hd (List.mem_cons_of_mem _ m)
+    have walk := RowEdit.fresh_fold _ _ h
+    have same : s.root? (anchor z).root = u.root? (anchor z).root := by
+      rw [under_anchor hz]
+      by_cases hc : .content ∈ a :: rest
+      · obtain ⟨n, here, first⟩ := first_content (a :: rest) hc
+        cases mid : ((a :: rest).take n).foldl
+            (fun (acc : Option Sel) a => acc.bind fun sel => formationStep tc val s sel a) (some z) with
+        | none =>
+          rw [← List.take_append_drop n (a :: rest), List.foldl_append, mid,
+            foldl_none (formationStep tc val s)] at walk
+          cases walk
+        | some y =>
+          have at_ := under_anchor (fold_under (R := R) _ z y hz (fun m => hd (List.mem_of_mem_take m)) first mid)
+          have same := cross n here y mid
+          rwa [at_] at same
+      · have hx := under_anchor (fold_under (R := R) (a :: rest) z x hz hd hc walk)
+        rw [hx] at hr
+        exact hr
+    have step : RowEdit.freshStep tc val s rt z a = RowEdit.freshStep tc val u rt z a := by
+      unfold RowEdit.freshStep
+      rw [parentFits_congr same, formationStep_congr a (fun q hq => by subst hq; exact same)]
+    simp only [List.foldl_cons, Option.bind_some] at h ⊢
+    rw [← step]
+    cases hy : RowEdit.freshStep tc val s rt z a with
+    | none =>
+      rw [hy, foldl_none (RowEdit.freshStep tc val s rt)] at h
+      cases h
+    | some y =>
+      rw [hy] at h
+      have formed : formationStep tc val s z a = some y := by
+        unfold RowEdit.freshStep at hy
+        split at hy
+        · exact hy
+        · cases hy
+      have next : ∃ R', under R' y := by
+        by_cases hc : a = .content
+        · subst hc
+          obtain ⟨o, rfl⟩ := selStep_enters (formation_sel formed)
+          exact ⟨.frozen o, rfl⟩
+        · exact ⟨R, selStep_under hz (fun e => hd (e ▸ List.mem_cons_self)) hc (formation_sel formed)⟩
+      obtain ⟨R', hy'⟩ := next
+      exact freshFold_congr rest y x R' hy' hrest h (fun n here mid hm => cross (n + 1) here mid (by
+        rw [List.take_succ_cons, List.foldl_cons, Option.bind_some, formed]
+        exact hm)) hr
 
 omit [DecidableEq Ty] in
-/-- A resolution is its start followed by the steps written below it. -/
-theorem resolve_split (step : Sel → StepR Ty → Option Sel) (c : Ctx Ty) (st : Store) (act : ActId)
-    (refs : List (String × Option Sel)) (p : RPlace Ty) :
-    resolvePlaceWith step c.body st act refs p =
-      (writtenSteps c p).2.foldl (fun (acc : Option Sel) a => acc.bind fun sel => step sel a)
-        (startSel c st act refs p) := by
+/-- A place starts in the current store where it starts at its formation there. -/
+theorem start_same (c : Ctx Ty) (st : Store) (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty) :
+    startSel c (formationStore st st act p.root) act refs p = startSel c st act refs p := by
   rcases p with ⟨root, steps⟩
-  cases root
-  case binding r =>
-    cases steps with
-    | nil => rfl
-    | cons a rest =>
-      cases a
-      case deref =>
-        cases hr : c.body.isRef r <;>
-          simp [resolvePlaceWith, writtenSteps, holderOf, startSel, hr] <;>
-          first | rfl | (cases List.lookup r refs <;> rfl)
-      all_goals rfl
-  all_goals rfl
+  cases root with
+  | refParam name =>
+    show rootSel (st.setRoot (.binding act (entryName name)) (st.root? (.binding act (entryName name)))) act
+      (.refParam name) = rootSel st act (.refParam name)
+    simp only [rootSel, Store.root?_setRoot_self]
+  | _ => rfl
+
+omit [DecidableEq Ty] in
+/-- What a place starts at lies under one root. -/
+theorem start_under {c : Ctx Ty} {st : Store} {act : ActId} {p : RPlace Ty} {z : Sel}
+    (wf : rangesWellFormed st = true) (start : startSel c st act [] p = some z) : ∃ R, under R z := by
+  have sibs : SibsO (some z) := by
+    unfold startSel at start
+    split at start
+    · exact RowComparison.stored_sibs wf start
+    · exact start ▸ (ov_root_sibs wf p.root).1
+  cases z with
+  | one q => exact ⟨q.root, rfl⟩
+  | elems b es =>
+    exact ⟨b.root, rfl, fun e he => by
+      obtain ⟨k, rfl⟩ := sibs e he
+      rfl⟩
 
 theorem freshStep_deref {tc : TypeCells Ty} {val : Valuation} {s : Store} {rt : Root → Option Ty}
     (z : Sel) : RowEdit.freshStep tc val s rt z .deref = none := by
@@ -422,41 +561,6 @@ theorem own_start {c : Ctx Ty} {p : RPlace Ty} {y : String} (h : ownRoot c p = s
   · simp only [writtenSteps, hh]
   · simp only [startSel, hh, root, rootSel]
 
-omit [DecidableEq Ty] in
-theorem route_congr {tc : TypeCells Ty} {s u : Store} {R : Root} (h : s.root? R = u.root? R) :
-    ∀ (l : Path) (q : Place) (t : Ty), q.root = R → RowEdit.route tc s q t l = RowEdit.route tc u q t l
-  | [], _, _, _ => rfl
-  | i :: rest, q, t, hq => by
-    have hg : s.get? q = u.get? q := get_congr (by rw [hq]; exact h)
-    have r1 : ∀ a, RowEdit.route tc s (q.below [i]) a rest = RowEdit.route tc u (q.below [i]) a rest :=
-      fun a => route_congr h rest (q.below [i]) a hq
-    rw [RowEdit.route, RowEdit.route]
-    cases rest with
-    | nil => simp only [hg, r1]
-    | cons j tail =>
-      have r2 : ∀ e, RowEdit.route tc s (q.below [i, j]) e tail =
-          RowEdit.route tc u (q.below [i, j]) e tail :=
-        fun e => route_congr h tail (q.below [i, j]) e hq
-      simp only [hg, r1, r2]
-termination_by l => l.length
-
-omit [DecidableEq Ty] in
-theorem addressTy_congr {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option Ty} {q : Place}
-    (h : s.root? q.root = u.root? q.root) (ht : rt q.root = rt' q.root) :
-    RowEdit.addressTy tc s rt q = RowEdit.addressTy tc u rt' q := by
-  unfold RowEdit.addressTy
-  rw [ht]
-  congr 1
-  funext t
-  exact route_congr h q.path ⟨q.root, []⟩ t rfl
-
-omit [DecidableEq Ty] in
-theorem storageAt_congr {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option Ty} {q : Place}
-    (h : s.root? q.root = u.root? q.root) (ht : rt q.root = rt' q.root) :
-    RowEdit.storageAt tc s rt q = RowEdit.storageAt tc u rt' q := by
-  unfold RowEdit.storageAt
-  rw [addressTy_congr h ht]
-
 /-- A selection's type reads the store only at its anchor's root. -/
 theorem typed_congr {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty} {t : Ty} {x : Sel}
     (h : s.root? (anchor x).root = u.root? (anchor x).root) :
@@ -486,6 +590,175 @@ theorem bindingLoc_place {tc : TypeCells Ty} {val : Valuation} {st : Store} {act
   simp [concretizesB, bindingLoc, concretize, rootSel, Sel.places] at h
   first | exact h | exact h.symm
 
+omit [DecidableEq Ty] in
+/-- A written place past a handle starts where its part up to the handle does. -/
+theorem cut_steps {c : Ctx Ty} {r : SRoot} {front rest : List (StepR Ty)}
+    (nd : .deref ∉ (writtenSteps c ⟨r, front ++ .content :: rest⟩).2) :
+    .deref ∉ (.content :: rest : List (StepR Ty)) ∧
+    holderOf c ⟨r, front ++ .content :: rest⟩ = holderOf c ⟨r, front⟩ ∧
+    (writtenSteps c ⟨r, front ++ .content :: rest⟩).2 = (writtenSteps c ⟨r, front⟩).2 ++ .content :: rest := by
+  have tail : .deref ∉ (.content :: rest : List (StepR Ty)) := by
+    intro m
+    refine nd ?_
+    unfold writtenSteps
+    split
+    · rename_i head tail _ eq
+      have eq' : front ++ .content :: rest = head :: tail := eq
+      cases front with
+      | nil =>
+        have eq'' := (List.cons.inj eq').2
+        rw [← eq'']
+        exact (List.mem_cons.mp m).resolve_left (by simp)
+      | cons b front =>
+        rw [← (List.cons.inj eq').2]
+        exact List.mem_append_right _ m
+    · exact List.mem_append_right _ m
+  have holder : holderOf c ⟨r, front ++ .content :: rest⟩ = holderOf c ⟨r, front⟩ :=
+    FirstEvent.holder_extend c ⟨r, front⟩ _ tail
+  have steps : (writtenSteps c ⟨r, front ++ .content :: rest⟩).2 =
+      (writtenSteps c ⟨r, front⟩).2 ++ .content :: rest := by
+    unfold writtenSteps
+    rw [holder]
+    cases hh : holderOf c ⟨r, front⟩ with
+    | none => rfl
+    | some x =>
+      obtain ⟨more, eq, _⟩ := RowBinding.holder_shape hh
+      cases eq
+      rfl
+  exact ⟨tail, holder, steps⟩
+
+omit [DecidableEq Ty] in
+theorem beforeContent_split : ∀ {steps front : List (StepR Ty)}, beforeContent steps = some front →
+    ∃ rest, steps = front ++ .content :: rest
+  | [], _, h => by cases h
+  | a :: steps, front, h => by
+    by_cases hc : a = .content
+    · subst hc
+      cases h
+      exact ⟨steps, rfl⟩
+    · have step : beforeContent (a :: steps) = (beforeContent steps).map (a :: ·) := by
+        cases a <;> first | rfl | exact absurd rfl hc
+      rw [step] at h
+      obtain ⟨tail, ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      obtain ⟨rest, eq⟩ := beforeContent_split ht
+      exact ⟨rest, by rw [eq]; rfl⟩
+
+theorem split_at {α : Type} : ∀ (l : List α) (m : Nat) (h : m < l.length),
+    l = l.take m ++ l[m] :: l.drop (m + 1)
+  | [], _, h => absurd h (Nat.not_lt_zero _)
+  | _ :: _, 0, _ => rfl
+  | x :: xs, m + 1, h => by
+    have ih := split_at xs m (Nat.lt_of_succ_lt_succ h)
+    rw [List.take_succ_cons, List.drop_succ_cons, List.cons_append]
+    exact congrArg (x :: ·) ih
+
+/-- Where resolution steps leave a place outside every frozen value to enter
+one, they enter it from the handle the place crosses. -/
+theorem crossed_first {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId} {p : RPlace Ty} {z : Sel} {n : Nat}
+    {q : Place} (wf : rangesWellFormed st = true) (nd : .deref ∉ (writtenSteps c p).2)
+    (start : startSel c st act [] p = some z) (here : (writtenSteps c p).2[n]? = some .content)
+    (walk : ((writtenSteps c p).2.take n).foldl (fun (acc : Option Sel) a => acc.bind fun sel =>
+      formationStep c.tc val st sel a) (some z) = some (.one q)) (nf : q.root.isFrozen = false) :
+    q ∈ crossedHandle c.tc c.body val st st act [] p := by
+  obtain ⟨m, at_, first⟩ := first_content _ (List.mem_of_getElem? here)
+  have len := (List.getElem?_eq_some_iff.mp here).1
+  have lenM := (List.getElem?_eq_some_iff.mp at_).1
+  rcases Nat.lt_trichotomy m n with lt | rfl | gt
+  · exfalso
+    have within : m < ((writtenSteps c p).2.take n).length := by rw [List.length_take]; omega
+    have cut := split_at ((writtenSteps c p).2.take n) m within
+    have get : ((writtenSteps c p).2.take n)[m] = .content := by
+      rw [List.getElem_take]
+      exact (List.getElem?_eq_some_iff.mp at_).2
+    rw [List.take_take, Nat.min_eq_left (Nat.le_of_lt lt), get] at cut
+    have tail : .deref ∉ ((writtenSteps c p).2.take n).drop (m + 1) :=
+      fun h => nd (List.mem_of_mem_take (List.mem_of_mem_drop h))
+    rw [cut, List.foldl_append, List.foldl_cons] at walk
+    cases mid : ((writtenSteps c p).2.take m).foldl (fun (acc : Option Sel) a => acc.bind fun sel =>
+        formationStep c.tc val st sel a) (some z) with
+    | none =>
+      rw [mid, Option.bind_none, foldl_none (formationStep c.tc val st)] at walk
+      cases walk
+    | some y =>
+      rw [mid, Option.bind_some] at walk
+      cases next : formationStep c.tc val st y .content with
+      | none =>
+        rw [next, foldl_none (formationStep c.tc val st)] at walk
+        cases walk
+      | some w =>
+        obtain ⟨o, rfl⟩ := selStep_enters (formation_sel next)
+        rw [next] at walk
+        have inner := RowComparison.formation_frozen (z := .one ⟨.frozen o, []⟩) wf tail trivial rfl walk
+        rw [show (Sel.one q).inFrozen = false from nf] at inner
+        cases inner
+  · have cut := split_at (writtenSteps c p).2 m lenM
+    rw [(List.getElem?_eq_some_iff.mp at_).2] at cut
+    generalize (writtenSteps c p).2.take m = front at cut first walk
+    generalize (writtenSteps c p).2.drop (m + 1) = rest at cut
+    rcases p with ⟨r, ps⟩
+    obtain ⟨front0, rfl, free⟩ : ∃ front0, ps = front0 ++ .content :: rest ∧ .content ∉ front0 := by
+      cases hh : holderOf c ⟨r, ps⟩ with
+      | none => exact ⟨front, by simpa [writtenSteps, hh] using cut, first⟩
+      | some x =>
+        obtain ⟨more, eq, _⟩ := RowBinding.holder_shape hh
+        cases eq
+        refine ⟨.deref :: front, ?_, fun h => (List.mem_cons.mp h).elim (fun e => by cases e) first⟩
+        have rest : more = front ++ .content :: rest := by simpa [writtenSteps, hh] using cut
+        rw [rest]
+        rfl
+    obtain ⟨_, holder, written⟩ := cut_steps nd
+    have same : (writtenSteps c ⟨r, front0⟩).2 = front := List.append_cancel_right (written.symm.trans cut)
+    have begin_ : startSel c st act [] ⟨r, front0⟩ = some z := by
+      rw [← start]
+      unfold startSel
+      rw [holder]
+    have found : resolvePlaceWith (selStep c.tc val st) c.body st act [] ⟨r, front0⟩ = some (.one q) := by
+      rw [resolve_split, same, begin_]
+      exact RowBinding.formation_raw _ _ walk
+    unfold crossedHandle
+    simp only [beforeContent_at free, Option.bind_some, found, nf]
+    simp
+  · refine absurd (List.mem_of_getElem? (i := n) ?_) first
+    rw [List.getElem?_take_of_lt gt]
+    exact here
+
+omit [DecidableEq Ty] in
+/-- The handle a place crosses in one store, it crosses in another where the
+place starts the same and each place the first store leads it to by a prefix of
+its steps the other leads it to. -/
+theorem crossed_back {c : Ctx Ty} {val : Valuation} {s u : Store} {act : ActId} {p : RPlace Ty} {x : Sel}
+    (nd : .deref ∉ (writtenSteps c p).2) (start : startSel c u act [] p = some x)
+    (start' : startSel c s act [] p = some x)
+    (back : ∀ (front rest : List (StepR Ty)) (q : Place), (writtenSteps c p).2 = front ++ .content :: rest →
+      front.foldl (fun (o : Option Sel) a => o.bind fun w => selStep c.tc val u w a) (some x) = some (.one q) →
+      front.foldl (fun (o : Option Sel) a => o.bind fun w => selStep c.tc val s w a) (some x) = some (.one q))
+    {q : Place} (h : q ∈ crossedHandle c.tc c.body val u u act [] p) :
+    q ∈ crossedHandle c.tc c.body val s s act [] p := by
+  rcases p with ⟨r, steps⟩
+  unfold crossedHandle at h ⊢
+  cases cut : beforeContent steps with
+  | none => simp [cut] at h
+  | some front =>
+    obtain ⟨rest, rfl⟩ := beforeContent_split cut
+    obtain ⟨_, holder, written⟩ := cut_steps nd
+    have same (st : Store) : startSel c st act [] ⟨r, front⟩ = startSel c st act [] ⟨r, front ++ .content :: rest⟩ := by
+      unfold startSel
+      rw [holder]
+    simp only [cut, Option.bind_some] at h ⊢
+    cases found : resolvePlaceWith (selStep c.tc val u) c.body u act [] ⟨r, front⟩ with
+    | none => simp [found] at h
+    | some m =>
+      cases m with
+      | elems => simp [found] at h
+      | one q' =>
+        rw [found] at h
+        have now : resolvePlaceWith (selStep c.tc val s) c.body s act [] ⟨r, front⟩ = some (.one q') := by
+          rw [resolve_split, same, start]  at found
+          rw [resolve_split, same, start']
+          exact back _ rest q' written found
+        rw [now]
+        exact h
+
 /-- The static accesses of a call's argument: its operand's, or its
 reference's resolution. -/
 def argAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : Arg Ty → List (SAccess Ty)
@@ -505,7 +778,7 @@ theorem argument_at {c : Ctx Ty} {val : Valuation} {entry : Store} {rt : Store �
       argumentSources c val entry rt act before s n ts args = true →
       args[i]? = some (.ref p) → ts[i]? = some t →
       (before (n + ((args.take i).flatMap (argAccesses (keyWidths val) c s.input)).length)).any
-        (fun now => sourceTyped c val entry now (rt now) act s.refs p t) = true
+        (fun now => sourceTyped c val entry now (rt now) act s.refs s.selectors p t) = true
   | [], _, _, _, _, _, _, ha, _ => by simp at ha
   | a :: as, [], _, _, _, _, h, _, _ => by cases a <;> simp [argumentSources] at h
   | a :: as, t0 :: ts, n, 0, p, t, h, ha, ht => by
@@ -531,15 +804,6 @@ theorem flatMap_take_le {α β : Type} (f : α → List β) (xs : List α) (i : 
     rw [List.take_append_drop]
   rw [List.flatMap_append, List.length_append] at h
   omega
-
-theorem split_at {α : Type} : ∀ (l : List α) (m : Nat) (h : m < l.length),
-    l = l.take m ++ l[m] :: l.drop (m + 1)
-  | [], _, h => absurd h (Nat.not_lt_zero _)
-  | _ :: _, 0, _ => rfl
-  | x :: xs, m + 1, h => by
-    have ih := split_at xs m (Nat.lt_of_succ_lt_succ h)
-    rw [List.take_succ_cons, List.drop_succ_cons, List.cons_append]
-    exact congrArg (x :: ·) ih
 
 omit [DecidableEq Ty] in
 /-- The events after a node's first self-tail call are scope exits. -/
@@ -665,6 +929,17 @@ theorem consume_none {c : Ctx Ty} {p : RPlace Ty} (h : consumeRejection c p = no
     | binding x => rw [hr] at h; simp at h
     | refParam x => rw [hr] at h; simp at h
     | constant x => rw [hr] at h; simp at h
+
+/-- A consumption outside an opened state takes from an owned binding
+without entering a frozen value [OWN-15, SHARE-1]. -/
+theorem consumed_owner {c : Ctx Ty} {p : RPlace Ty} (root : ∀ z, p.root ≠ .state z)
+    (ok : consumeRejection c p = none) : (∃ y, ownRoot c p = some y) ∧ .content ∉ p.steps := by
+  obtain ⟨y, owner⟩ := (consume_none ok).resolve_right fun ⟨z, hz⟩ => root z hz
+  refine ⟨⟨y, owner⟩, fun mem => ?_⟩
+  have hit : p.steps.any StepR.isContent = true := List.any_eq_true.mpr ⟨_, mem, rfl⟩
+  unfold consumeRejection at ok
+  rw [owner] at ok
+  cases hs : p.steps.any StepR.isSlot <;> simp [hs, hit] at ok
 
 /-- A formation the analysis accepts reads through a valid holder. -/
 theorem formation_holder {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
@@ -832,7 +1107,7 @@ theorem args_clean (d : RowInput C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {a
 theorem moved_owner (d : RowInput C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post) {p : RPlace Ty}
-    (mem : Arg.own (.use p .move) ∈ args) : ∃ y, ownRoot d.context p = some y := by
+    (mem : Arg.own (.use p .move) ∈ args) : (∃ y, ownRoot d.context p = some y) ∧ .content ∉ p.steps := by
   have clean := args_clean d hsplit
   have callMem : Ev.call fn args writes dest true ∈ d.node.evs := by
     rw [hsplit]
@@ -841,9 +1116,7 @@ theorem moved_owner (d : RowInput C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {
   obtain ⟨xs, ys, hxs⟩ := List.append_of_mem mem
   rw [hxs] at clean
   obtain ⟨_, _, _, leaf⟩ := argsFrom_split d.context xs _ ys _ [] clean
-  rcases consume_none (useLeaf_move_clean leaf) with owner | ⟨z, hz⟩
-  · exact owner
-  · exact absurd hz (place_not_state d.toRowRun callMem places z)
+  exact consumed_owner (place_not_state d.toRowRun callMem places) (useLeaf_move_clean leaf)
 
 /-- The holder of a self-call's reference argument is valid at the event's input. -/
 theorem holder_valid (d : RowInput C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
@@ -908,14 +1181,14 @@ theorem call_access (d : RowInput C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {
         · exact .inl (kind.trans (RowEditEvents.allRead_resolveAccesses _ _ _ _ hin))
         · right
           obtain ⟨sel, resolved, placed, _⟩ := operand q (by rw [hsa])
-          obtain ⟨y, owner⟩ := moved_owner d hsplit hargs
+          obtain ⟨⟨y, owner⟩, nc⟩ := moved_owner d hsplit hargs
           obtain ⟨_, own, nd⟩ := ownRoot_some owner
           obtain ⟨written, start⟩ := own_start owner
             (formationStore d.m.store x.before d.f.act q.root) d.f.act (boundSoFar d.f.act x.prior)
           have walk := (resolve_split _ d.context _ _ _ q).symm.trans resolved
           rw [written, start] at walk
           have inside := fold_under (R := .binding d.f.act y) q.steps (.one (Place.binding d.f.act y)) sel
-            rfl nd walk
+            rfl nd nc walk
           exact ⟨y, RowEditEvents.isOwn_decl own, under_places inside placed⟩
 
 theorem tail_total (d : RowInput C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}

@@ -55,12 +55,13 @@ structure ObservationOrigin (w : Ongoing R.run) (m n : Machine P) (base : Place)
 theorem origin_of_begun {before : Store} {args : List (String × Held)} (begun : Kernel.CallWrites.Begun w m before args)
     {x : String} {base : Place} {ks : List Place}
     (root : m.store.root? (.binding w.call.act (entryName x)) = some (.ref base ks))
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m n) :
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m n) (ordinary : base.root.isFrozen = false) :
     ObservationOrigin (rowChoices w m.store) m n base := by
   obtain ⟨st, f, run, here⟩ := begun.running
   have during := at_row_choices begun
   have old := during.passed_old begun.reached run here root (ts := [base]) rfl
-  exact ⟨during, fun _ h => h, ⟨st, f, ⟨Realized.run_at.mp run.1, run.2⟩, here⟩, old.1 base List.mem_cons_self, path⟩
+  exact ⟨during, fun _ h => h, ⟨st, f, ⟨Realized.run_at.mp run.1, run.2⟩, here⟩,
+    (old.1 base List.mem_cons_self).resolve_left (by rw [ordinary]; exact Bool.false_ne_true), path⟩
 
 /-- At the next ready row of this activation the same lower frames
 determine its depth, and the running node belongs to the saved body. -/
@@ -115,7 +116,8 @@ theorem origin_at_ready {n : Machine SourcePt} {prior : List (Machine SourcePt)}
     have initial := runs.source.earlier (Realized.run_at.mpr (.refl _)) (Realized.run_passes.mpr runs.reaches)
     obtain ⟨b, body, _⟩ := initial.2.2.2.2.2
     have begun := start_begun initial body
-    refine ⟨_, _, _, begins, saved, ?_, ?_, origin_of_begun begun root path⟩
+    refine ⟨_, _, _, begins, saved, ?_, ?_, origin_of_begun begun root path
+      (((runs.frozenUnread _ (Realized.run_at.mp begun.reached.2.2.1)).1.roots root rfl).1 base List.mem_cons_self)⟩
     · rfl
     · exact act.symm
   | called begins from_ pending mode stack row act depth path =>
@@ -127,7 +129,8 @@ theorem origin_at_ready {n : Machine SourcePt} {prior : List (Machine SourcePt)}
     obtain ⟨pos, begun, _⟩ :=
       call_checked from_ (runs.source.earlier from_.next_reached.2.2.1 (CallScope.reaches_of_above (Realized.run_passesAbove.mpr path.above)))
         pending mode stack row point caller atNode last called body
-    refine ⟨_, _, _, begins, saved, ?_, ?_, origin_of_begun begun root path⟩
+    refine ⟨_, _, _, begins, saved, ?_, ?_, origin_of_begun begun root path
+      (((runs.frozenUnread _ (Realized.run_at.mp begun.reached.2.2.1)).1.roots root rfl).1 base List.mem_cons_self)⟩
     · rfl
     · exact act.symm
 

@@ -70,7 +70,7 @@ theorem body_end_store (h : DescribePremises w permits src env start received)
     {q z : Place} (target : q ∈ us) (inRoot : z.root = q.root)
     (apart : ∀ d ∈ dests, store.get? d = none → d.overlaps z = false) :
     a2.store.get? z = atEnd.store.get? z ∧
-      ((∃ c, z.root = .constant c) → atEnd.store.get? z = store.get? z) := by
+      ((∃ c, z.root = .constant c) → atEnd.store.get? z = store.get? z) ∧ z.root.isFrozen = false := by
   obtain ⟨k, rs, ends, agree⟩ := kept
   obtain ⟨under, n, later, below, callers, returns, after, frames, waits⟩ := ends.returns
   have reach₀ := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
@@ -100,12 +100,14 @@ theorem body_end_store (h : DescribePremises w permits src env start received)
     CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called body
   obtain ⟨_, _, _, _, copy⟩ := passed_reference begun checked given ht
   obtain ⟨_, _, run₁, act₁⟩ := begun.running
-  have older := (begun.under.passed_old begun.reached run₁ act₁ (begun.root copy) ht).1 q target
+  have older := ((begun.under.passed_old begun.reached run₁ act₁ (begun.root copy) ht).1 q target).resolve_left (by
+    rw [((h.frozenUnread n₁ (reach₀.tail (s := .strand s) step)).1.roots (begun.root copy) ht).1 q target]
+    exact Bool.false_ne_true)
   rw [← inRoot] at older
   have runₙ : (w.realized src env start received).run.Running n s under k :=
     ⟨⟨ownedₙ.2.2.1, rfl, Realized.run_calm⟩, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
   have atN := (begun.under.through begun.reached (path.onRun (w.realized src env start received)) ownedₙ runₙ resₙ).1
-  constructor
+  refine ⟨?_, ?_, CallWrites.Ongoing.old_unfrozen older⟩
   · have readable := CallWrites.kept_readable atN ownedₙ liveₙ returns.running (Or.inl older)
     have look : (n.afterRow s storeₙ evsₙ).strand? s = some under :=
       (ExitOthers.afterRow_strand? n s storeₙ evsₙ s).trans returns.running
@@ -244,7 +246,7 @@ theorem argument_place (h : DescribePremises w permits src env start received)
   have apartY : ∀ dest ∈ dests, store.get? dest = none → dest.overlaps y = false :=
     fun dest hd gone => fits.taken dest hd gone y hy
   have callY : a1.store.get? y = store.get? y := actual.1.1 y apartY
-  obtain ⟨endY, constY⟩ := body_end_store h free ex direct row kept (passedAt e he) targets' hy rfl apartY
+  obtain ⟨endY, constY, ordinaryY⟩ := body_end_store h free ex direct row kept (passedAt e he) targets' hy rfl apartY
   obtain ⟨c, valC, shapeC⟩ := ClauseReads.fits_value fitCall
   obtain ⟨d, valD, shapeD⟩ := ClauseReads.fits_value fitEnd
   refine ⟨y, el, U, c, d, over, {
@@ -268,7 +270,8 @@ theorem argument_place (h : DescribePremises w permits src env start received)
       rw [valC, valD] at eq
       cases eq
       exact .inl rfl
-    have address := CallFill.address_of_typed (fun n eq => constant ⟨n, eq⟩) typed
+    have fixed : ∀ n, y.root ≠ .constant n := fun n eq => constant ⟨n, eq⟩
+    have address := CallFill.address_of_typed fixed (RowEdit.typedAt_some fixed ordinaryY typed) typed
     have roots := DescribeProof.WaysKept.rootType_match (placeTy := placeTy)
       (rt := (w.realized src env start received).run.rootTy strand.frames store) fun r s at_ =>
         DescribeProof.WaysKept.root_typed places

@@ -18,6 +18,8 @@ namespace Kernel
 open SeqRun
 
 structure RowInput (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowRun C P Ty where
+  contents : ∀ {row : Row P} {s : Store} {es : List RowEvent}, RowPrefix st.reach start m.store row s es →
+    FrozenFits R.tc (R.rootTy st.frames s) s
   answers : R.AnswersAt m
   outside : R.outsideState m
   alike : rowNamesAlike (nodeAt? R.tc R.prog R.pr fn j) m.store f.act
@@ -34,6 +36,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 @[reducible] def RowContext.toInput (d : RowContext C P Ty) : RowInput C P Ty where
   toRowRun := d.toRowRun
+  contents := d.contents
   answers := d.reached.known.answers
   outside := d.reached.known.outsideState
   alike := d.reached.known.namesAlike _ _ _ _ _ d.running d.point

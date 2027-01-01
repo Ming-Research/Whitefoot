@@ -48,12 +48,13 @@ def Named (R : SeqRun C P Ty) (fn : Nat) (x : String) (t : Ty) : Prop :=
 
 /-- The types of the roots of the strands `xs`: of a frame's binding, what its
 function gives it; of a binding of the entry's caller, the type its caller
-gives it; and of an object's state, the type `H` has of it. -/
+gives it; and of an object's state or frozen value, the type `H` has of it. -/
 def TypedRoot (R : SeqRun C P Ty) (H : List (ObjId × ObjKind × Ty)) (xs : List (Strand P)) : Root → Ty → Prop
   | .binding a x, t =>
     (∃ y ∈ xs, ∃ c ∈ y.frames, c.act = a ∧ ∃ fn k, R.nodeOf c.point = some (fn, k) ∧ Named R fn x t) ∨
       R.nodeOf.callerTy (.binding a x) = some t
   | .state o, t => (o, .shared, t) ∈ H
+  | .frozen o, t => (o, .frozen, t) ∈ H
   | _, _ => False
 
 omit [Code C P] [DecidableEq Ty] in
@@ -62,7 +63,7 @@ theorem typed_object {k : ObjKind} {o : ObjId} {t' : Ty}
     (root : TypedRoot R H xs (k.root o) t') : (o, k, t') ∈ H := by
   cases k with
   | shared => exact root
-  | frozen => exact False.elim root
+  | frozen => exact root
   | word => exact False.elim root
 
 /-- Strand `y` is to join strand `i`, which a frame with activation `a`
@@ -163,7 +164,7 @@ its object is new. -/
 theorem TypedRoot.before {y : StrandId} (grows : Grows R H H' m y) (frames : Frames R m m₂) {r : Root} {t : Ty}
     (root : TypedRoot R H' m₂.strands r t) :
     TypedRoot R H m.strands r t ∨ (∃ a x, r = .binding a x ∧ a ∉ m.store.acts) ∨
-      ∃ o t', r = .state o ∧ Creates R m y o (.shared, t') := by
+      ∃ k o t', r = ObjKind.root k o ∧ Creates R m y o (k, t') := by
   cases r with
   | binding a x =>
     rcases root with ⟨z, hz, c, hc, act, fn, k, point, named⟩ | outer
@@ -173,7 +174,8 @@ theorem TypedRoot.before {y : StrandId} (grows : Grows R H H' m y) (frames : Fra
     rcases frames z hz c hc with old | new
     · exact .inl (old_root old point named)
     · exact .inr (.inl ⟨_, _, rfl, new.2⟩)
-  | state o => exact (grows.back o (.shared, t) root).imp id fun new => .inr ⟨o, t, rfl, new⟩
+  | state o => exact (grows.back o (.shared, t) root).imp id fun new => .inr ⟨.shared, o, t, rfl, new⟩
+  | frozen o => exact (grows.back o (.frozen, t) root).imp id fun new => .inr ⟨.frozen, o, t, rfl, new⟩
   | _ => exact root.elim
 
 /-- The step passes on what its machine holds. -/
@@ -185,11 +187,11 @@ theorem Typed.passed {now : Prop} {K : Machine P → Prop} (typed : Typed R H m)
   obtain ⟨frames, names⟩ := back
   refine ⟨fun r t root => ?_, fun o d h => ?_, fun y hy v result a x to linked t root => ?_, fun y hy =>
     (typed.delivers y hy).mono grows.keeps⟩
-  · rcases root.before grows frames with old | ⟨a, x, rfl, new⟩ | ⟨o, t', rfl, new⟩
+  · rcases root.before grows frames with old | ⟨a, x, rfl, new⟩ | ⟨k, o, t', rfl, new⟩
     · exact (typed.roots r t old).mono grows.keeps
     · exact good_root fun v here => absurd (active _ _ _ here) new
     · refine good_root fun v here => ?_
-      obtain ⟨_, there, _⟩ := registry.state .shared o v here
+      obtain ⟨_, there, _⟩ := registry.state k o v here
       rw [(creates_fresh new).1] at there
       cases there
   · rcases names o d h with old | ⟨t, eq, _, _, _, one, capture⟩
@@ -204,11 +206,11 @@ theorem Typed.passed {now : Prop} {K : Machine P → Prop} (typed : Typed R H m)
       rw [same] at mem
       exact ⟨t, eq, grows.keeps _ mem⟩
   · obtain ⟨z, hz, link⟩ := linked
-    rcases root.before grows frames with old | ⟨a', x', eq, new⟩ | ⟨_, _, eq, _⟩
+    rcases root.before grows frames with old | ⟨a', x', eq, new⟩ | ⟨k, _, _, eq, _⟩
     · exact (typed.results y hy v result a x to ⟨z, hz, link⟩ t old).mono grows.keeps
     · rw [← (Root.binding.inj eq).1] at new
       exact absurd (linked_live reach hz link) new
-    · cases eq
+    · cases k <;> cases eq
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A strand that awaits nothing, and whose frames started no strand but those

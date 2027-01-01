@@ -251,12 +251,12 @@ theorem put_ready [DecidableEq Ty] {s : Store} {rt : Root → Option Ty} {q : Pl
     (top : rt q.root = some T) (fit : holdsFitExcept tc s T ⟨q.root, []⟩ L = true)
     (apart : ∀ p ∈ L, p = q ∨ q.overlaps p = false) (value : fitsTy tc t v = true) :
     ∃ s', s.put q (some (.owned v)) = some s' := by
-  refine put_part (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp position).2).2 fun m parent deep => ?_
+  refine put_part (pending_last position) fun m parent deep => ?_
   obtain ⟨r, path⟩ := q
   rcases rel_nil_or_snoc path with rfl | ⟨l, j, rfl⟩
   · exact (deep rfl).elim
   simp only [(rel_snoc_last l j).2] at parent
-  obtain ⟨U, declared, walk⟩ := RowKept.typed_walk (Bool.and_eq_true_iff.mp position).1 fixed
+  obtain ⟨U, declared, walk⟩ := RowKept.typed_walk (Bool.and_eq_true_iff.mp position).1 fixed (by rw [top]; rfl)
   obtain rfl := Option.some.inj (top.symm.trans declared)
   have free : ∀ h ∈ L, h.covers ((⟨r, []⟩ : Place).below l) = false := by
     intro h hh
@@ -325,7 +325,7 @@ theorem owner_fit (stack : d.st.frames = d.f :: callers)
       rcases List.mem_append.mp hp with hole | saved
       · exact clear p hole
       · obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.ready p saved
-        rcases saved_apart h place saved (Bool.and_eq_true_iff.mp position).1 (fun foot =>
+        rcases saved_apart h place saved (pending_unfrozen position) (Bool.and_eq_true_iff.mp position).1 (fun foot =>
             (EntriesTyped.typedAt_root (ended_types stack store (h.outside foot)).symm).trans written) with
           off | ⟨z, _, _, whole, _⟩
         · exact .inr off
@@ -377,7 +377,7 @@ theorem caller_fit (stack : d.st.frames = d.f :: callers) {results : List Owned}
   have out : ReturnPlaces.Outer d.R q.root := .inr ⟨act, x, root, outer⟩
   have away := ReturnPlaces.outer_binding d.reached mem here out
   obtain ⟨rfl, _⟩ := id outer
-  have read := ReturnPlaces.dest_read d.reached d.running.2.1 mem here hq
+  have read := ReturnPlaces.dest_read d.reached d.running.2.1 mem here hq (by rw [root]; rfl)
   rw [root] at read typed away ⊢
   have top : d.st.id = [] := (show d.R.order.home [] = d.st.id from read).symm.trans d.reached.2.2.1.root
   refine ⟨?_, ?_, fun p hp => ?_⟩
@@ -424,7 +424,7 @@ theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
   have opened : ∃ b x, d.R.OpenIn k b x := ⟨bk, x, fnk, jk, point, body, atomic, label⟩
   have held : o ∈ d.st.holding := by
     have read := ReturnPlaces.dest_read d.reached d.running.2.1 mem (k := d.f)
-      (by rw [stack]; exact List.mem_cons_self) hq
+      (by rw [stack]; exact List.mem_cons_self) hq (by rw [root]; rfl)
     rw [root] at read
     exact read
   have free : d.st.readOnly = false := by
@@ -494,7 +494,7 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
       (fun _ _ param row => entry_reference agree param row) hq
   have fixed := source_fixed stack before (a := a) here.waits.point here.waits.body src
   have last : lastPart (d.store.dropActivation d.f.act) q = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp position).2).2
+    pending_last position
   suffices all : (d.store.dropActivation d.f.act).rootExists q.root = true ∧
       ({ kind := .write, place := q } : Access).admitted d.st.writes = true ∧
       (q.path ≠ [] → ∃ T L, d.R.rootTy (g :: fs) (d.store.dropActivation d.f.act) q.root = some T ∧
@@ -512,7 +512,10 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
         exact put_ready fixed position top held apart fit
   cases root : q.root with
   | constant c => exact (fixed c root).elim
-  | frozen o => simp [typedAt, root, SeqRun.rootTy, stackRootTy] at typed
+  | frozen o =>
+    have nf := pending_unfrozen position
+    rw [root] at nf
+    cases nf
   | word o => simp [typedAt, root, SeqRun.rootTy, stackRootTy] at typed
   | state o =>
     obtain ⟨writes, fits⟩ := state_fit readOnly headers stack ctl hq distinct root

@@ -329,7 +329,7 @@ theorem PlacedAt.readable (at_ : PlacedAt R src Q m prior s holding f rest q)
   · exact at_.origin
   · exact held
   · have pointed := (at_.given z p points).1
-    refine readable_of_accessible (ord := ActOrder.machine) at_.origin p.root pointed.reaches ?_
+    refine readable_of_accessible (ord := ActOrder.machine) at_.origin p.root pointed.ordinary pointed.reaches ?_
     cases root : p.root with
     | state o => exact (pointed.states o root).1
     | _ => exact True.intro

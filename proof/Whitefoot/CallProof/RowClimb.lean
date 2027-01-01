@@ -95,19 +95,20 @@ theorem held_plain [DecidableEq T] {tc : TypeCells T} {val : Valuation} {targets
 
 theorem entry_root [DecidableEq T] {o : OverlapAt T} {e : Entry} {ts : List (StepR T)} {k₀ : Nat} (E : EntryAt o e ts k₀)
     {val : Valuation} {targets : Nat × String → Option Sel} {write : Bool} {d : Place}
-    (h : o.CoversDuring val m act targets write ⟨.refParam e.root, e.steps⟩ d) :
+    (nf : d.root.isFrozen = false) (h : o.CoversDuring val m act targets write ⟨.refParam e.root, e.steps⟩ d) :
     ∃ u, rootSel m act (.refParam e.root) = some u ∧ ∀ ok : Root → Prop, u.RootsIn ok → ok d.root := by
   obtain ⟨l, mem, hit⟩ := h 0 (Nat.zero_le _)
   obtain ⟨ss, rfl, nd⟩ := reached_path (E.cuts 0) (fun mem => E.plain (List.mem_of_mem_take mem)) mem
-  exact hit_root (deref_during nd) hit
+  exact hit_root nf (deref_during nd) hit
 
 /-- What a loop-header summary's current target selects lies under the roots of
 what its known prefix starts at. -/
 theorem target_roots [DecidableEq T] {tc : TypeCells T} {val : Valuation} {targets : Nat × String → Option Sel}
-    {k : RPlace T} {t : Nat × String} {ss : List (StepR T)} {measured : Bool}
+    {k : RPlace T} {t : Nat × String} {ss : List (StepR T)} {measured : PathCrossings}
     (held : (Loc.cover k t ss measured).heldAt tc val m act targets = true)
     (target : (Loc.cover k t ss measured).targetHeld tc val m act targets = true) {u : Sel} (hu : targets t = some u) :
-    ∃ v, rootSel m act k.root = some v ∧ ∀ ok : Root → Prop, v.RootsIn ok → u.RootsIn ok := by
+    ∃ v, rootSel m act k.root = some v ∧ ∀ ok : Root → Prop, v.RootsIn ok →
+      u.RootsIn (fun R => R.isFrozen = false → ok R) := by
   refine select_roots (l := .cover k t [] measured) ?_ target hu
   simp only [Loc.heldAt, Bool.and_eq_true] at held ⊢
   refine ⟨⟨held.1.1, rfl⟩, ?_⟩
@@ -277,7 +278,7 @@ theorem RowPremises.refers_same (R : RowPremises prog c r env ms p) {q q' : Nat}
 store too, where no write between the two covers the place. -/
 theorem RowPremises.earlier (R : RowPremises prog c r env ms p) {t e₁ e₂ : Nat} {A : ActId} {w : Bool} {d : Place}
     (le : e₁ ≤ e₂) (lt : e₂ < p) (upto : t ≤ p) (has₁ : (ms e₁).hasFrame A) (has₂ : (ms e₂).hasFrame A)
-    (h : RowCovers c env prog r ms t A (ms e₂).store w d) (untouched : ¬ Touched ms e₁ e₂ 0 d) :
+    (h : RowCovers c env prog r ms t A (ms e₂).store w d) (nf : d.root.isFrozen = false) (untouched : ¬ Touched ms e₁ e₂ 0 d) :
     RowCovers c env prog r ms t A (ms e₁).store w d := by
   obtain ⟨q, s, st, fr, fn, i, f, b, leq, run, rfl, at_, en, he, wr, cov⟩ := h
   have qp : q ≤ p := by omega
@@ -290,7 +291,7 @@ theorem RowPremises.earlier (R : RowPremises prog c r env ms p) {t e₁ e₂ : N
       exact (R.same_entry qp (by omega) (running_has run) has₂ en.root).trans root_store_entry.symm
     · exact (root_store_other eq).symm
   refine ⟨q, s, st, fr, fn, i, f, b, leq, run, rfl, at_, en, he, wr, ?_⟩
-  refine covers_back (Tch := Touched ms e₁ e₂ 0)
+  refine covers_back nf (Tch := Touched ms e₁ e₂ 0)
     (S := rootStore (ms q).store (ms e₂).store fr.act ⟨.refParam en.root, en.steps⟩) true (fun m => ⟨k₀ + m, E.cuts m⟩) ?_
     ⟨E.plain, E.part, fun k step w here sel => ?_⟩ (fun z hz => ?_) fun m lem => ?_
   · refine referent_congr (Eq.trans ?_ root_store_entry.symm)
@@ -359,7 +360,7 @@ theorem RowPremises.refers_up (R : RowPremises prog c r env ms p) {q t e : Nat} 
   have q'p : q' ≤ p := by omega
   have qp := Nat.le_of_lt lt
   obtain ⟨ts, k₀, E⟩ := R.entry q'p run' at' he
-  obtain ⟨u, hu, ur⟩ := entry_root E cov
+  obtain ⟨u, hu, ur⟩ := entry_root E passed.unfrozen cov
   have hu : rootSel (ms (q + 1)).store fr.act (.refParam en.root) = some u :=
     (referent_congr (R.same_entry le lt has begins.begun en.root)).trans hu
   obtain ⟨began, _⟩ := R.known q'p run' at'
@@ -375,7 +376,7 @@ theorem RowPremises.refers_up (R : RowPremises prog c r env ms p) {q t e : Nat} 
     obtain ⟨l, u', res, held, target, sel, pre⟩ := keep (.inl ⟨en, he, rfl⟩)
     obtain ⟨v, hv, vr⟩ := select_roots held target sel
     rw [R.paths.rooted gn k _ _ res, rootSel_recall] at hv
-    have over : ∀ ok : Root → Prop, v.RootsIn ok → ok d.root := fun ok hv => ur ok (prefix_roots pre (vr ok hv))
+    have over : ∀ ok : Root → Prop, v.RootsIn ok → ok d.root := fun ok hv => ur (fun R => R.isFrozen = false → ok R) (prefix_roots pre (vr ok hv)) passed.unfrozen
     obtain ⟨y, root⟩ := R.passed_root qp (Nat.le_of_lt less) begins.running at₀ node (argument_mem arg)
       (passedp en.root paths arg).1 hv over passed
     rw [root] at hv
@@ -392,13 +393,13 @@ theorem Linked.readAt {gn : String} {k i : Nat} {gf f : Fn T K} {gb b : BodyView
     (paths : PathsResolveByStep prog r) (parts : PartsEndPaths prog r) (unnamed : f.boundary.NamesNoSummary)
     (caller : AtNode prog r pt gn k gf gb) (rk : k ∈ reachableVertices gb) (node : (gb.node k).callSite? = some site)
     (callee : AtNode prog r pt' site.callee i f b) (ri : i ∈ reachableVertices b)
-    (he : en ∈ f.boundary.row) (kept : ok en.root)
+    (he : en ∈ f.boundary.row) (kept : ok en.root) (nf : d.root.isFrozen = false)
     (hit : (r.states site.callee i).CoversDuring v s a to_ w ⟨.refParam en.root, en.steps⟩ d) :
     (∃ ps, f.boundary.argument site.args en.root = some (.ref ps)) ∧
       (r.states gn k).CoversDuring vg S ga tg false
         { ch en.root with steps := (ch en.root).steps ++ en.steps.map (substStep f.boundary site.args) } d := by
   obtain ⟨ts, k₀, E⟩ := entry_at paths parts unnamed callee ri he
-  obtain ⟨u, hu, _⟩ := entry_root E hit
+  obtain ⟨u, hu, _⟩ := entry_root E nf hit
   obtain ⟨⟨ps, arg⟩, roots, selects⟩ := L.passed _ _ en.root u (row_cover he) rfl hu
   obtain ⟨l, u', res, held, target, sel, pre⟩ := selects kept
   have mem := L.chosen _ _ arg
@@ -415,7 +416,7 @@ theorem Linked.readAt {gn : String} {k i : Nat} {gf f : Fn T K} {gb b : BodyView
     have shapesLen := from_length shapes
     have entryLen := E.length
     omega
-  exact ⟨⟨ps, arg⟩, hits_call (write := false) (p := ch en.root) (qs := en.steps.map (substStep f.boundary site.args))
+  exact ⟨⟨ps, arg⟩, hits_call nf (write := false) (p := ch en.root) (qs := en.steps.map (substStep f.boundary site.args))
     L.cells hu roots pre sel plain (held_plain held) target (fun e => nomatch e) shapes vals E.plain
     (List.length_map _) (.inr rfl) E.cuts (fun m _ => paths.cut gn k _ m _ res)
     (fun m => by rw [Nat.zero_add]; exact cuts m) (covers_less (fun e => nomatch e) (ov_covers_refl _) hit)⟩
@@ -471,11 +472,11 @@ theorem Reading.settled (F : Reading prog c r env ms p t n s x a) {j : Nat} {s�
     obtain ⟨u, hu, roots⟩ : ∃ u, rootSel (rootStore (ms q).store S fr.act ⟨.refParam e.root, e.steps⟩) fr.act
         (.refParam e.root) = some u ∧ ∀ ok : Root → Prop, u.RootsIn ok → ok a.place.root := by
       cases during with
-      | true => exact hit_root (deref_during nd) hit
-      | false => exact hit_root nd hit
+      | true => exact hit_root passed.unfrozen (deref_during nd) hit
+      | false => exact hit_root passed.unfrozen nd hit
     exact ⟨e.root, u, same.trans hu, roots⟩
   refine .inr ⟨e₀, Nat.le_trans le₀ qt, first, q, s₁, st, fr, fn, i, f, b, qt, run, rfl, at_, e, he, wr, ?_⟩
-  refine covers_back (Tch := Touched ms e₀ t₁ n₁) during (fun m => ⟨k₀ + m, E.cuts m⟩) same
+  refine covers_back passed.unfrozen (Tch := Touched ms e₀ t₁ n₁) during (fun m => ⟨k₀ + m, E.cuts m⟩) same
     ⟨E.plain, E.part, fun k step w here sel => ?_⟩ (fun z hz => ?_) h
   · refine R.crossing e₀ q t₁ n₁ S s₁ st fr fn i f b ⟨.refParam e.root, e.steps⟩ (.path ⟨.refParam e.root, ts⟩)
       (.path ⟨.refParam e.root, ts.take k⟩) step (ts.drop (k + 1)) w (by omega) qp (by omega) first.has at_S run at_
@@ -541,7 +542,7 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
   obtain ⟨⟨ch, passedp, stands⟩, back⟩ := R.passed (ms q) s₁ st₁ g (ms (q + 1)) fr.act gn k gf gb site f.boundary begins
     (R.run.reaches (by omega) (Nat.le_refl p)) at₀ node bo
   obtain ⟨ts, k₀, E⟩ := R.entry q'p run' at' he
-  obtain ⟨u, hu, ur⟩ := entry_root E cov
+  obtain ⟨u, hu, ur⟩ := entry_root E passed.unfrozen cov
   obtain ⟨paths, arg⟩ := back en.root u hu
   obtain ⟨u₁, hu₁, keep⟩ := stands en.root paths arg
   obtain rfl : u = u₁ := Option.some.inj (hu.symm.trans hu₁)
@@ -573,7 +574,7 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
     refine roots_imp (roots_and (R.refs.referents (q + 1) q fr.act en.root u qp' qp begins.begun hu)
       (R.refs.referents (q + 1) (q + 1) fr.act en.root u qp' qp' begins.begun hu)) fun R' no => ?_
     exact (recall_other (recalls_none no.1 no.2)).symm
-  have hits := hits_call (og := r.states gn k) (vg := r.val (ms q) g) (S := (ms q).store.recall (ms (q + 1)).store g.act)
+  have hits := hits_call passed.unfrozen (og := r.states gn k) (vg := r.val (ms q) g) (S := (ms q).store.recall (ms (q + 1)).store g.act)
     (ga := g.act) (tg := r.targets (ms q) g) (p := ch en.root) (qs := en.steps.map (substStep f.boundary site.args))
     (R.paths.cells _ _ _ _) hu roots pre sel plain (held_plain held) target
     (fun w => R.arguments q qp' s₁ st₁ g fr.act gn k gf gb site f.boundary en paths (ch en.root) l begins at₀ node bo he
@@ -590,18 +591,20 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
   obtain ⟨v, hv, vr⟩ := select_roots held target sel
   have known := R.paths.rooted gn k _ _ res
   rw [known, rootSel_recall] at hv
-  have over : ∀ ok : Root → Prop, v.RootsIn ok → ok d.root := fun ok hv => ur ok (prefix_roots pre (vr ok hv))
+  have over : ∀ ok : Root → Prop, v.RootsIn ok → ok d.root := fun ok hv => ur (fun R => R.isFrozen = false → ok R) (prefix_roots pre (vr ok hv)) passed.unfrozen
   obtain ⟨y, root⟩ := R.passed_root qp (Nat.le_of_lt less) begins.running at₀ node argm chm hv over passed
   rw [root] at hv known path hits res''
   refine ⟨X.access, mem, writes, ⟨y, by rw [path]⟩, ?_⟩
   rw [path]
   -- The two views of the store the call left hold the same where the path goes.
-  have same : v.RootsIn fun R' =>
+  let agrees := fun R' =>
       (rootStore (ms q).store (ms (q + 1)).store g.act
         ⟨.refParam y, (ch en.root).steps ++ en.steps.map (substStep f.boundary site.args)⟩).root? R' =
-      ((ms q).store.recall (ms (q + 1)).store g.act).root? R' := by
+      ((ms q).store.recall (ms (q + 1)).store g.act).root? R'
+  have same : v.RootsIn agrees := by
     refine roots_imp (roots_and (R.refs.referents q q g.act y v qp qp (running_has begins.running) hv)
       (R.refs.referents q (q + 1) g.act y v qp qp' (running_has begins.running) hv)) fun R' no => ?_
+    unfold agrees
     rw [recall_other (recalls_none no.1 no.2)]
     exact root_store_other (entry_holds hv no.1)
   have there : rootSel ((ms q).store.recall (ms (q + 1)).store g.act) g.act (.refParam y) = some v :=
@@ -612,7 +615,12 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
   have known₁ : l₁.known.root = .refParam y := R.paths.rooted gn k _ _ res₁
   obtain ⟨nd, parts⟩ := R.parts gn gf gb k _ l₁ at₀.fn at₀.body
     (.inr ⟨X.access, mem, ⟨y, by rw [path]⟩, m, by rw [path]⟩) res₁
-  refine reached_back (Tch := fun _ => False) res₁ (same_alike (fun _ h => h) ?_ nd parts ?_ ?_) (fun _ h => h.elim)
+  refine reached_back passed.unfrozen (Tch := fun _ => False) res₁
+    (same_alike (ok := agrees) (by
+      intro _ o _ _
+      unfold agrees
+      rw [root_store_other (by intro h; cases h), recall_other (r := .frozen o) rfl])
+      (fun _ h => h) ?_ nd parts ?_ ?_) (fun _ h => h.elim)
     mem₀ true sel₀ hit
   · rw [known₁]
     exact ((referent_congr root_store_entry).trans hv).trans there.symm
@@ -631,7 +639,13 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
       obtain ⟨v', hv', roots'⟩ := target_roots held target hx
       rw [show k₁.root = .refParam y from known] at hv'
       obtain rfl := Option.some.inj (there.symm.trans hv')
-      exact roots' _ same
+      refine roots_imp (roots' _ same) ?_
+      intro R' imp
+      cases R' with
+      | frozen o =>
+        unfold agrees
+        rw [root_store_other (by intro h; cases h), recall_other (r := .frozen o) rfl]
+      | _ => exact imp rfl
 
 /-- An entry of the row covers the access as the run of members began one: so
 does the same entry for the frame that began it. -/
@@ -667,7 +681,7 @@ theorem Reading.rise_member (F : Reading prog c r env ms p t n s x a) {j : Nat} 
     omega
   have vals := (R.positions q' q'p s' st' fr gn i gf gb run' at').2.1 (ms q) s₁ st₁ g (ms (q + 1)) k _ _ en.root ts us
     begins (R.run.reaches later q'p) at₀ node (row_cover he) E.whole E₁.whole
-  obtain ⟨u, hu, _⟩ := entry_root E cov
+  obtain ⟨u, hu, _⟩ := entry_root E passed.unfrozen cov
   have own := R.refs.members q s₁ st₁ g fr.act gn k gf gb en.root u begins qp' at₀ node hu
   have there : rootSel (rootStore (ms q).store (ms (q + 1)).store g.act ⟨.refParam en.root, en.steps⟩) g.act
       (.refParam en.root) = some u := (referent_congr root_store_entry).trans own
@@ -675,7 +689,7 @@ theorem Reading.rise_member (F : Reading prog c r env ms p t n s x a) {j : Nat} 
       (rootStore (ms q).store (ms (q + 1)).store g.act ⟨.refParam en.root, en.steps⟩).root? R' :=
     roots_imp (R.refs.referents (q + 1) q fr.act en.root u qp' qp begins.begun hu) fun R' no =>
       (root_store_other (entry_holds own no)).symm
-  have cover := covers_alike_at (vg := r.val (ms q) g) (tg := r.targets (ms q) g) (R.paths.cells _ _ _ _) hu there roots
+  have cover := covers_alike_at passed.unfrozen (vg := r.val (ms q) g) (tg := r.targets (ms q) g) (R.paths.cells _ _ _ _) hu there roots
     shapes vals E.plain E.cuts E₁.cuts cov
   exact F.settled begins₀ lt₀ from_ passed (t₁ := q + 1) (n₁ := 0) (by omega) (Nat.le_succ q) (.inl ⟨rfl, rfl⟩)
     begins.running at₀ he wr true cover

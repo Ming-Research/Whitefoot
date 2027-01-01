@@ -194,7 +194,7 @@ theorem level_waiting (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
     obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := shares g hg
     obtain ⟨rfl, rfl, rfl, rfl⟩ := same_state point body state point' body' state'
     exact facts_of reach order hg point body (fun _ live => state_own reach body state live)
-      (state_paths reach body state) (names g hg point body) shared.1
+      (state_paths reach body state) (names g hg point body) shared.1 shared.2.1
   have awaited : x.awaited = [dest] := by
     unfold Strand.awaited
     rw [mode]
@@ -386,7 +386,8 @@ theorem awaits_waiting (reach : R.Reached m) (run : R.AgreedRun m) (mem : x ∈ 
         ((reached_inv1 here.1 here.2.2.1).2 x before g (by rw [stands.frames]; exact hg)).1
     have move : ∀ q ∈ d :: ws, ∀ ty, Lands R (framesAt R m x f callers b a) m.store q ty →
         Lands R (framesAt R m' x f callers b a) m'.store q ty := fun q hq ty lands => by
-      refine lands.move (rootTy_same own) (same q.root (OtherRoots.host_readable here before mode q hq))
+      refine lands.move (rootTy_same own) (same q.root (OtherRoots.host_readable here before mode q hq
+        (pending_unfrozen lands.position)))
         (fun g c e at' => ?_) (fun g c e at' y => ?_) fun above g rest suf => ⟨above, g, rest, suf, rfl⟩
       · exact ⟨g, e, at', rfl, fun _ h => h, fun z hz good => ⟨z, hz, good, rfl⟩⟩
       · rcases at' with ⟨rfl, _⟩ | ⟨hg, _⟩
@@ -474,6 +475,9 @@ theorem production_agrees (reach : R.Reached m) (run : R.AgreedRun m) {s : Stran
     obtain ⟨new, after, apart⟩ := quiet.events
     rw [← frames]
     exact ExitOthers.stackAgrees_kept (src := .host s) stateRootsHeld reach carries live (fun h => nomatch h) goes before found rfl
+      (FrozenFrames.still_of reach run live before (reach.2.2.1.same_of_quiet step quiet).root
+        (FrozenSteps.handles_production reach run step)
+        (FrozenFrames.production_events reach run (ExitHistory.recording reach) step))
       (reach.2.2.1.same_of_quiet step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
       ⟨new, [], by rw [after]; simp, fun e he => (apart e he).1, fun _ h => by cases h⟩ old
 
@@ -489,7 +493,8 @@ theorem production_shares (reach : R.Reached m) (run : R.AgreedRun m) {s : Stran
   intro g hg
   have ranges : rangesWellFormed m.store = true := ranges_at live run.agree before hg
   exact others_keep_at reach (src := .host s) carries (fun h => nomatch h) goes live run.agree run.share before found rfl (quiet.ranges ranges)
-    (reach.2.2.1.same_of_quiet step quiet).root g hg
+    (reach.2.2.1.same_of_quiet step quiet).root
+    (FrozenFrames.kept_of reach run live (FrozenSteps.handles_production reach run step) t o before) g hg
 
 theorem production_fits (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}
     (step : stepAt R.code R.env m (.host s) = some m') : OpenStates.FitsAs R (R.StateNamed m) m' := by
@@ -572,7 +577,7 @@ theorem resume_shares {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pen
   have id : x.id = s := ExitOthers.strand_id from_.2.2.1
   have found := own_strand from_ strands id
   refine allShare_step from_ strands id (by rw [store]; exact level.rests.ranges) (fun t o ne ho busy r reads => ?_)
-    fun g hg => ?_
+    (fun t o _ ho g hg => FrozenFrames.step_kept from_ t o ho g hg) fun g hg => ?_
   · exact (from_.1.2.2.1.same_of_quiet (src := .strand s) from_.2.2.2.1
       (OtherStrands.step_quiet from_ owes ne ho busy)).root r reads
   · exact (level.arrives stands from_.1 (src := .strand s) from_.carries (fun h => nomatch h) from_.goes from_.2.2.1 found rfl

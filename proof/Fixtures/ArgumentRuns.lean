@@ -357,6 +357,7 @@ def Taken.control? (c : CaseCode) (t : Taken) : Option (Control Pt) :=
 
 /-- `Store.KeepsStorage`, of the first segments of a type the cases name. -/
 def keepsStorage (st st' : Store) (w : Place) : Bool :=
+  st.keepsHandle st' w &&
   (match descriptor st w, descriptor st' w with
     | some (n, h, c), some (n', h', c') => h == h' && c == c' && decide (n ≤ n') && (decide (c < n) || decide (n' ≤ c))
     | some _, none => false

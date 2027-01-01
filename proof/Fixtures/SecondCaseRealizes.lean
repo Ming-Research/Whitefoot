@@ -51,7 +51,7 @@ private theorem carry (fn j : Nat) (b : Body String) (a : AState String)
     (ha : (analyzeBody secondCaseCells (secondCasePr fn) b).pass.ins[j]? = some (some a))
     (v v' : Valuation) (store : Store) (rt : Root → Option String) (act : ActId) :
     CapturesCarried secondCaseCells (reboundAt b j) a v v' store act ∧
-    HeaderLayouts secondCaseCells (reboundAt b j) a v' store rt act := by
+    HeaderLayouts secondCaseCells b (reboundAt b j) a v' store rt act := by
   constructor
   · intro g hg hinv
     refine ⟨fun hr _ => absurd hr (not_rebound_of_noReboundHolders no_rebound hb ha hg hinv), ?_⟩
@@ -110,11 +110,12 @@ private theorem row_ok {env : Env} {m : M} {s : StrandId} {st : Strand Pt} {f : 
     (run : RunningFrame secondCaseLowered env m s st f) :
     frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some }
       (valuation m f) ins m st f = true ∧ noCreation (rowResult m st f) = true ∧
-    frameFactsB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } ins m st f = true := by
+    frameFactsB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } ins m st f = true ∧
+    rowHandlesHeld secondCaseLowered m st f = true := by
   have h := live_node run.1 run.2.1
   unfold node at h
   have both := Bool.and_eq_true_iff.mp (runningAll_at (Bool.and_eq_true_iff.mp h).2 run)
-  exact ⟨(Bool.and_eq_true_iff.mp both.1).1, (Bool.and_eq_true_iff.mp both.1).2, both.2⟩
+  exact ⟨(Bool.and_eq_true_iff.mp both.1).1, (Bool.and_eq_true_iff.mp both.1).2, Bool.and_eq_true_iff.mp both.2⟩
 
 private theorem no_create (env : Env) :
     CreationsWalkTheirType secondCaseLowered env secondCaseCells secondCaseProg { node := some } := by
@@ -148,7 +149,13 @@ private theorem no_statements {env : Env} {m : M} (reach : Reaches secondCaseLow
 private theorem objects_live (x : M) (h : node x = true) : statementObjectsLiveB x = true := by
   unfold node at h
   simp only [Bool.and_eq_true] at h
-  exact h.1.2.1
+  exact h.1.2.1.1
+
+private theorem handles_live (x : M) (h : node x = true) : x.handlesLive := by
+  unfold node at h
+  simp only [Bool.and_eq_true] at h
+  exact handlesLiveB_iff.mp h.1.2.1.2
+
 
 /-- No execution of the transcription has a member. -/
 theorem noneTaken {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m) (live : m.ended = none) :
@@ -170,14 +177,15 @@ theorem facts {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m
     MachineFacts secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } m := by
   refine ⟨statements_live env m reach, fun s st f fn j run point => ?_,
     ⟨⟨fun live st mem => (no_statements reach live mem).1, fun s st f fn j run point => ?_,
-      fun live st mem => (no_statements reach live mem).2.1⟩,
+        fun live st mem => (no_statements reach live mem).2.1⟩,
       fun live st mem f after o capture => ?_⟩,
-    fun _ _ _ _ _ _ _ _ names => (Bool.false_ne_true names).elim, fun s st f fn j run point => ?_⟩
-  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).1
-  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).2.1
+    FrozenContentsFit.of_no_handles fun _ => rfl, fun live => handles_live m (live_node reach live),
+    fun _ _ _ run => (row_ok run).2.2.2, fun _ _ _ _ _ _ _ _ names => (Bool.false_ne_true names).elim, fun s st f fn j run point => ?_⟩
+  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2.1).1
+  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2.1).2.1
   · rw [(no_statements reach live mem).2.2] at capture
     cases capture
-  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).2.2
+  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2.1).2.2
 
 private theorem no_apart {fn j : Nat} {p q : RPlace String}
     (h : secondCasePr fn j (.apart p q) = true) : False := by

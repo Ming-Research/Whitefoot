@@ -122,9 +122,9 @@ inductive RunSeen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → 
 
 /-! ## Steps of the types they are taken from -/
 
-/-- A step that goes through no reference and looks no key up. -/
+/-- A step within owned storage that looks no key up. -/
 def plainStep : StepR T → Bool
-  | .deref | .key _ | .keys _ => false
+  | .deref | .content | .key _ | .keys _ => false
   | _ => true
 
 /-- A step that selects by the length of what it is taken from [WIN-2, REF-4], as

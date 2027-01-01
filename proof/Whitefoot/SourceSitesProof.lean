@@ -68,7 +68,7 @@ theorem siteCode_separationSoundIn (c : SiteCode) (act : ActId) :
       rw [siteSeparate_binding _ _ dp dq hp hq] at h
       cases h
   · have hr' : r' ≠ r := fun h => hr h.symm
-    simp [Place.overlaps, Place.covers, Place.binding, hr, hr']
+    simp [Place.clashes, Place.overlaps, Place.covers, Place.binding, hr, hr']
 
 theorem siteCode_separationSound (c : SiteCode) : SeparationSound c.judges c.views siteDenotes :=
   siteCode_separationSoundIn c ([], 0)

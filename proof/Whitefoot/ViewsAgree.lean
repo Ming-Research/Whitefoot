@@ -106,6 +106,16 @@ def accessesApart [DecidableEq T] (callee : Boundary T K) (o : OverlapAt T) (sit
 def wholeCallOk [DecidableEq T] (callee : Boundary T K) (o : OverlapAt T) (site : CallSite) : Bool :=
   accessesApart callee.wholeRefs o site
 
+/-- Whether a call writes and consumes apart from every handle a reference
+argument, or a key set it depends on, reaches a frozen value through
+[SHARE-1]. EFF-5 compares the argument's path, which the handle is a prefix of,
+where the callee's row names it. -/
+def handlesKept [DecidableEq T] (callee : Boundary T K) (o : OverlapAt T) (site : CallSite) : Bool :=
+  let reached := site.args.flatMap (fun | .ref paths => paths | _ => []) ++ site.selectors.map (·.2)
+  let ends := (callAccesses callee.cut site.args).filter (·.access.write)
+  reached.all fun a => (o.resolve a).all fun l => l.handlePart.all fun k =>
+    ends.all fun x => (o.resolve x.access.path).all fun m => !overlapsLoc o.tc o.pr m k
+
 /-- Whether `ok` holds of every call of a program, given the callee's
 boundary, the answers at the node with the function's row (`withRow`), the
 paths the node writes and the call. -/
@@ -123,7 +133,7 @@ def callsAll [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (st
         | some callee => ok callee ((states f.name i).withRow f.boundary) (b.written i) site
 
 /-- The limit of what is proved of a program's calls: EFF-5 accepts each call
-under the two coarser boundaries as well. An array passed twice whose callee
+under the two coarser boundaries as well, and none ends a handle an argument depends on (`handlesKept`). An array passed twice whose callee
 writes one element and reads another, by its row or by its contract, a range
 whose length the contract names beside a write of the whole array, and a value
 moved beside a reference into it that the callee's row does not name, pass
@@ -132,7 +142,8 @@ chapter 9 and fail this (`Fixtures/TwoViews.lean`, `Fixtures/ViewsRefused.lean`)
 does, and #2047 removes `wholeCallOk`. -/
 def coarseCallsOk [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
     Bool :=
-  callsAll prog states fun callee o kept site => cutCallOk callee o kept site && wholeCallOk callee o site
+  callsAll prog states fun callee o kept site =>
+    cutCallOk callee o kept site && (wholeCallOk callee o site && handlesKept callee o site)
 
 /-- The limit of what is proved of a function's reference parameters: where a
 function's row and contract hold two places apart (`rowApart`), its row alone
@@ -188,6 +199,21 @@ def nodeContributes (prog : Prog T K) (b : BodyView T) (i : Nat) : List PathAcce
        | some callee => (callAccesses callee site.args).map (·.access)
        | none => [])
     | _ => []
+
+/-- No crossing on any resolved write. A descriptor measure can be a
+write, so this check does not require storageOnly. -/
+def CallProof.writeRoute (l : Loc T) : Bool := !l.throughContent && !l.allSteps.contains .deref
+
+/-- Check full contributions, and each argument of a writing entry even
+when the caller's view cuts its contribution short. -/
+def writtenCallChecks (view : OverlapAt T) (test : Loc T → Bool)
+    (site : CallSite) (callee : Boundary T K) : Bool :=
+  let check := fun (a : CodePath) => (view.resolve a).all test
+  (callAccesses callee site.args).all (fun e => !e.access.write || check e.access.path) &&
+    callee.row.all fun e => e.cat != .writes ||
+      match callee.argument site.args e.root with
+      | some (.ref paths) => paths.all check
+      | _ => true
 
 /-! ## What the views say of one function -/
 
@@ -514,12 +540,21 @@ def argumentsAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
 def argumentsAgree : Bool :=
   programEvsAll tc pr bodies fun fn _ c st e => argumentsAt tc bodies prog states vm fn c st e
 
+/-- Check the paths before the ownership view shortens a row. Include
+by-value moves and the full alternatives passed to written formals. -/
+def writtenRoutesAgree : Bool :=
+  prog.all fun f => f.body.all fun b => (List.range b.nodes.length).all fun i =>
+    let view := states f.name i
+    ((b.contributes i).all fun a => !a.write || (view.resolve a.path).all CallProof.writeRoute) &&
+      (b.node i).callSite?.all fun site => (boundaryOf prog site.callee).all fun callee =>
+        writtenCallChecks view CallProof.writeRoute site callee
+
 /-- The part of `ViewsAgree` about the program alone. -/
 def viewsAgree : Bool :=
   functionsAgree bodies prog vm && signaturesAgree bodies prog vm && bodiesAgree bodies prog states vm &&
     rowsAgree bodies prog states vm && nodesAgree bodies prog vm && accessesAgree tc pr bodies prog states vm &&
     argumentsAgree tc pr bodies prog states vm && writesFromRows bodies &&
-    formationsAgree tc pr bodies prog states vm
+    formationsAgree tc pr bodies prog states vm && writtenRoutesAgree prog states
 
 /-- Chapter 7's bodies and chapter 9's functions describe one program under
 the map `vm`: the clauses of `viewsAgree`; one table of type cells; and one

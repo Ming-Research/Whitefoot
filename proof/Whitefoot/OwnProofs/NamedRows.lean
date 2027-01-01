@@ -74,7 +74,9 @@ theorem complete (g : Root → Root) {P : Type} {R : StrandReach} {r : Row P} {s
     (count : (RowEvent.accesses es).length = d.static.length)
     (each : ∀ {row now prior a added next after}, RowPrefix R r s row now prior →
       RowAdvance R row now a added next after → execRow R next after (prior ++ added) = .ok t es ctl →
-      d.one (prior.map (RowEvent.renamed g)) (a.renamed g)) :
+      d.one (prior.map (RowEvent.renamed g)) (a.renamed g))
+    (crossings : completedCrossings d.c d.v d.entry d.before d.act
+      (RowEvent.accesses (es.map (RowEvent.renamed g))) d.static none = true) :
     accessesHeld d.c d.v d.entry d.before d.types d.act (es.map (RowEvent.renamed g)) d.static = true ∧
     accessesMatch d.c.tc d.v d.entry d.before d.act d.dests (RowEvent.accesses (es.map (RowEvent.renamed g))) d.static = true := by
   have all : ∀ tail, d.remaining (es.map (RowEvent.renamed g)) tail → d.remaining [] (es.map (RowEvent.renamed g) ++ tail) := by
@@ -99,26 +101,40 @@ theorem complete (g : Root → Root) {P : Type} {R : StrandReach} {r : Row P} {s
     exact ⟨rfl, rfl⟩
   have h := all [] done_
   rw [List.append_nil] at h
-  exact h
+  obtain ⟨held, matches_⟩ := h
+  exact ⟨Bool.and_eq_true_iff.mpr ⟨held, crossings⟩, matches_⟩
 
-/-- Evidence at the actual operand. The type function is the declaration
-on the source stack, read at the image of the inspected physical root. -/
+/-- The types the source judges a written place at, in its store `viewed`
+before the access and after the named records `es` (`RowEdit.writtenTy`). -/
+def judged (g : Root → Root) (es : List RowEvent) (viewed : Store) (p : RPlace T) : Root → Option T :=
+  RowEdit.writtenTy d.c d.v d.entry viewed (d.types viewed) d.act (boundSoFar d.act (es.map (RowEvent.renamed g)))
+    (boundSelectors d.act (es.map (RowEvent.renamed g))) p
+
+/-- Evidence at the actual operand. The type functions are those of the
+source, read at the image of the inspected physical root: `types` declares
+the roots of its stack, and `judged` types what a written place reaches. -/
 inductive Operand (c : Ctx T) (v : Valuation) (entry now : Store) (types : Root → Option T)
+    (judged : RPlace T → Root → Option T)
     (g : Root → Root) (locate : String → ActId) (base : ActId) (es : List RowEvent)
     (a : Access) (sa : SAccess T) : Prop
   | whole (operand : sa.place = none) (subject : sa.subject = none)
   | written (p : RPlace T) (z : Sel)
     (operand : sa.place = some p)
-    (picked : RowEdit.fresh c v entry now (types ∘ g) (rootAct locate base p.root)
+    (picked : RowEdit.fresh c v entry now (judged p ∘ g) (rootAct locate base p.root)
       (boundSoFar (rootAct locate base p.root) es) p = some z)
     (hit : a.place ∈ z.places)
-    (typed : RowEdit.editTyped c now (types ∘ g) a p = true)
-    (readable : a.kind = .read → RowEdit.lengthPlace c.tc now (types ∘ g) a.place = true ∨
+    (typed : RowEdit.editTyped c now (judged p ∘ g) a p = true)
+    (crossing : ∀ q i, sa.subject = some (.crossing q i) → a.kind = .read ∧ p = q.take i ∧
+      crossingAddress c q i = true ∧ handleAddress c now (judged p ∘ g) p z a.place = true)
+    (readable : a.kind = .read → RowEdit.lengthPlace c.tc now (judged p ∘ g) a.place = true ∨
       ∃ l ∈ sa.locs, let act := rootAct locate base l.known.root
-                    l.stored c.tc v (formationStore entry now act l.known.root) act a.place = true)
+                    let st := formationStore entry now act l.known.root
+                    l.stored c.tc v st act a.place = true ∨
+                      (a.place.root.isFrozen = true ∧ l.throughContent = true ∧
+                        concretizesB c.tc v st act l a.place = true))
   | key (r : KeyRead) (b : RunBase) (ps : List Place)
     (operand : sa.place = none) (subject : sa.subject = some (.key r))
-    (picked : RowEdit.fresh c v entry now (types ∘ g) (locate r.var)
+    (picked : RowEdit.fresh c v entry now (judged (keyPlace r.var) ∘ g) (locate r.var)
       (boundSoFar (locate r.var) es) (keyPlace r.var) = some (.elems b ps))
     (size : r.byte = none → ps.length = (Sparse.bytes (v r.sym)).length)
     (read : ∀ n, r.byte = some n → ∃ byte, (Sparse.bytes (v r.sym))[n]? = some byte ∧
@@ -142,7 +158,7 @@ theorem atAttempt {g ok D C R entry r u} (pair : NamedRows g ok D C R entry d.en
     (dest : a.updateTarget = true → dests = [a.place])
     (hit : LocatedAt d.c.tc d.v entry now locate d.act a sa)
     (operand : ∀ viewed, NamedAs g ok now viewed → d.before (RowEvent.accesses prior).length = some viewed →
-      Operand d.c d.v entry now (d.types viewed) g locate d.act prior a sa) :
+      Operand d.c d.v entry now (d.types viewed) (d.judged g prior viewed) g locate d.act prior a sa) :
     d.one (prior.map (RowEvent.renamed g)) (a.renamed g) ∧
       ∃ src viewed, RowPrefix R u d.entry src viewed (prior.map (RowEvent.renamed g)) ∧
         src.attempt R = .access (a.renamed g) (value.map (Held.renamed g)) := by
@@ -156,10 +172,12 @@ theorem atAttempt {g ok D C R entry r u} (pair : NamedRows g ok D C R entry d.en
     exact matched pair.seen cut.seen pair.names pair.inj eq d.c.tc d.v dests a sa kind mark dest hit
   · cases operand viewed cut.seen store with
     | whole p sub => simp [accessHeld, p, sub]
-    | written p z op picked mem ty read =>
-      exact MemberSelections.written pair.seen cut.seen pair.names pair.inj eq _ _ _ _ _ _ p z op picked mem ty read
+    | written p z op picked mem ty cross read =>
+      exact MemberSelections.written pair.seen cut.seen pair.names pair.inj eq _ _ _ (d.judged g prior viewed p)
+        _ _ _ p z rfl op picked mem ty cross read
     | key k b ps op sub picked size read =>
-      exact MemberSelections.key pair.seen cut.seen pair.names pair.inj eq _ _ _ _ _ _ k b ps op sub picked size read
+      exact MemberSelections.key pair.seen cut.seen pair.names pair.inj eq _ _ _
+        (d.judged g prior viewed (keyPlace k.var)) _ _ _ k b ps rfl op sub picked size read
     | cell p q o flag op sub picked handle target ty =>
       exact MemberSelections.cell pair.seen cut.seen pair.names pair.inj eq _ _ _ _ _ _ p q o flag op sub picked handle target ty
 

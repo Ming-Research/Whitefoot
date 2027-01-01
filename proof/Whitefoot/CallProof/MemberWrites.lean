@@ -30,7 +30,7 @@ theorem Reading.member_clean (F : Reading prog c r env ms p t n s x a)
   obtain ⟨q, _, _, fr, _, _, _, _, qt, run, _, at_, en, he, _, cov⟩ :=
     (F.member L from_ passed).1
   obtain ⟨_, _, E⟩ := R.entry (Nat.le_trans qt (Nat.le_of_lt F.lt)) run at_ he
-  obtain ⟨u, hu, roots⟩ := entry_root E cov
+  obtain ⟨u, hu, roots⟩ := entry_root E passed.unfrozen cov
   have refers : RefersTo (ms (j + 1)).store (y, 0) a.place.root :=
     ⟨en.root, u, hu, roots⟩
   refine ⟨refers, ?_⟩
@@ -89,7 +89,7 @@ theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
         ⟨_, res | ⟨gn, h, gf, gb, X, at', bound, mem, mode, root, cov⟩⟩
     · exact .inl res
     · have after := runs.after
-      have early := R.earlier after (Nat.lt_of_le_of_lt et tp) le begins.begun runs.has row
+      have early := R.earlier after (Nat.lt_of_le_of_lt et tp) le begins.begun runs.has row passed.unfrozen
         (untouched _ _ (by omega) et)
       obtain ⟨X, mem, mode, root, cov⟩ := R.call_over lt less le begins at_ node parent early
       exact .inr ⟨fn, i, f, b, X, at_, call_bound node, mem, mode, root, cov⟩
@@ -101,7 +101,7 @@ theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
   have back := R.node_covers (e := j + 1) (t := q + 1) (n := 0) (d := a.place)
     (N := X.path.steps.length) (Nat.succ_le_succ (Nat.le_of_lt jq))
     (Nat.le_of_lt lt) (Nat.lt_of_le_of_lt less tp) live (.inl ⟨rfl, rfl⟩) begins.running at'
-    mem root (w := a.writes) true (fun m lem => cov m lem) (untouched _ _ (Nat.lt_succ_self _) less)
+    mem root passed.unfrozen (w := a.writes) true (fun m lem => cov m lem) (untouched _ _ (Nat.lt_succ_self _) less)
   rw [show X.path.upTo X.path.steps.length = X.path by simp [CodePath.upTo]] at back
   exact .inr ⟨gn, h, gf, gb, at', FullNode.of_covers bound mem ⟨arg, root⟩ mode back⟩
 

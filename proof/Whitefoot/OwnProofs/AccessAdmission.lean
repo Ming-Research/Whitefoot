@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.CallHistory
 public import Whitefoot.OwnProofs.EventCut
 public import Whitefoot.OwnProofs.WritableStates
+public import Whitefoot.OwnProofs.WritesPermitted
 public import Whitefoot.OwnProofs.RunStops
 
 /-!
@@ -12,7 +13,7 @@ An access of a binding is always admitted, and one of a constant where it
 reads (`Access.admitted`). A place in an object's state is reached through a
 reference variable, and a valid one selects a state only where an entry
 binding of the activation names it, or the statement open at the node holds
-its object (`state_src`). The strand holds the object either way
+its object (`state_src`). A frozen value is read under no guard. The strand holds the object either way
 (`read_admitted`).
 
 A write or a consumption also needs the strand not to be read-only. The row
@@ -81,15 +82,6 @@ theorem src_holding (S : CutRow.Standing d pre) {ts : List (Loc Ty)} {ds : List 
       (by rw [stack]; exact List.mem_cons_self) o (.inl named)
   · exact held
 
-/-- No `writes` entry of the row selects a place of a constant. -/
-theorem not_constant (d : RowPart C P Ty) {z : Place} (write : z ∈ writeEntryPlaces d.m.store d.b d.f.act) (c : String) :
-    z.root ≠ .constant c := by
-  obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
-  have below := d.reached.stack d.running.2.1 d.running.2.2.1
-  rw [stack] at below
-  exact writesNotConstant callers [] d.f _ (OpenStates.running_agrees d.history d.running stack).2 below
-    d.fn d.j d.b d.point d.body z write c
-
 section Cut
 variable (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row₁ s₁ acc₁)
   (S : CutRow.Standing (d.cut path₁) pre) (B : (d.cut path₁).Boundary pre)
@@ -97,10 +89,11 @@ variable (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act)
 include S B refs
 
 /-- A state a resolution inside an event finds a valid reference variable
-selecting has an origin, and the root of what it reaches has a type. -/
+selecting has an origin, and the root of what it reaches has a type but in a
+frozen value. -/
 theorem state_src {x : String} (valid : FirstEvent.Valid (d.after pre).holders x) {z : Sel}
     (hz : heldSel d.store d.f.act (boundSoFar d.f.act d.events) x = some z) {q : Place} (hq : q ∈ z.reach) :
-    (∃ T, d.R.rootTy d.st.frames s₁ q.root = some T) ∧ ∀ o, q.root = .state o →
+    (q.root.isFrozen = true ∨ ∃ T, d.R.rootTy d.st.frames s₁ q.root = some T) ∧ ∀ o, q.root = .state o →
       ∃ g, (d.after pre).holders.find? (·.name == x) = some g ∧
         StateLanding.Src S.row.toRowRun g.targets [] o := by
   have inside : pre <+: d.node.evs := ⟨S.e :: S.post, S.split.symm⟩
@@ -108,7 +101,25 @@ theorem state_src {x : String} (valid : FirstEvent.Valid (d.after pre).holders x
   have name : g.name = x := by simpa using List.find?_some found
   subst name
   have mem := List.mem_of_find?_eq_some found
-  obtain ⟨w, selected, qualified, _⟩ := B.held g mem ok
+  rcases B.held g mem ok with ⟨w, selected, qualified, _⟩ | ⟨held, root, into, _, present, _⟩
+  rotate_left
+  · have now : d.store.root? (.binding d.f.act g.name) = some held :=
+      (refs _ ((d.inv inside).declared g mem)).trans root
+    obtain ⟨z0, eq, frozen⟩ := RowBinding.frozen_start into
+    have sel : held.sel? = some z0 := by rw [eq]; cases z0 <;> rfl
+    obtain rfl : z = z0 := held_chosen d now sel hz
+    have at_ : q.root.isFrozen = true := by
+      rcases reach_root hq with hq | ⟨b, hb, same⟩
+      · refine (present q ?_).1
+        rw [(RowFormedStep.held_parts sel).1]
+        exact hq
+      · cases z with
+        | one => cases hb
+        | elems c es =>
+          obtain rfl := Option.some.inj hb
+          rw [same]
+          exact frozen
+    exact ⟨.inl at_, fun o root => by rw [root] at at_; cases at_⟩
   obtain ⟨root, places, _⟩ := selectedIn_iff.mp selected
   have root : s₁.root? (.binding d.f.act g.name) = some w.held := root
   have now : d.store.root? (.binding d.f.act g.name) = some w.held :=
@@ -122,13 +133,15 @@ theorem state_src {x : String} (valid : FirstEvent.Valid (d.after pre).holders x
   obtain ⟨targets, based⟩ := RowFormedStep.held_parts sel
   rcases reach_root hq with hq | ⟨b, hb, same⟩
   · refine ⟨?_, fun o at_ => ⟨g, found, ?_⟩⟩
-    · obtain ⟨_, v, placed, _⟩ := S.holder_fit B mem ok root targets hq
-      exact placed.rooted
+    · obtain ⟨_, ⟨frozen, _⟩ | ⟨v, placed, _⟩⟩ := S.holder_fit B mem ok root targets hq
+      · exact .inl frozen
+      · exact .inr placed.rooted
     · exact holder_src S mem ok ⟨w.held, _, root, targets, .inl ⟨q, hq, at_⟩⟩
   · have base : w.held.base = some b := based.trans hb
     refine ⟨?_, fun o at_ => ⟨g, found, ?_⟩⟩
     · obtain ⟨t, storage⟩ := (RowEditAccess.targets_typed (h := g) places qualified).2 b base
       rw [same]
+      refine .inr ?_
       exact RowFormedStep.PlaceAt.rooted (.inl (RowEdit.storage_facts storage).1)
     · exact holder_src S mem ok ⟨w.held, _, root, targets, .inr ⟨b, base, same.symm.trans at_⟩⟩
 
@@ -138,10 +151,19 @@ theorem read_admitted {p : RPlace Ty} (valid : ∀ x, Through d.context p x → 
     {a : Access} (origin : Origin d.context d.store d.f.act (boundSoFar d.f.act d.events) p a.place.root)
     (kind : a.kind = .read) : a.admitted d.st.reach.holding = true := by
   unfold Access.admitted
-  rcases origin with ⟨x, root⟩ | ⟨x, _, root⟩ | ⟨x, z, through, hz, q, hq, root⟩
+  have readable : a.place.root.isFrozen = true → a.admitted d.st.reach.holding = true := by
+    intro inside
+    unfold Access.admitted
+    cases hr : a.place.root <;> simp [hr, Root.isFrozen] at inside
+    simp [kind]
+  unfold Access.admitted at readable
+  rcases origin with ⟨x, root⟩ | ⟨x, _, root⟩ | ⟨x, z, through, hz, q, hq, root⟩ | inside
   · simp [root]
   · simp [root, kind]
-  · obtain ⟨⟨T, ty⟩, src⟩ := state_src path₁ S B refs (valid x through) hz hq
+  rotate_left
+  · exact readable inside
+  · obtain ⟨inside | ⟨T, ty⟩, src⟩ := state_src path₁ S B refs (valid x through) hz hq
+    · exact readable (by rw [root]; exact inside)
     cases at_ : a.place.root with
     | binding => rfl
     | constant => simp [kind]
@@ -185,21 +207,25 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
     · cases at_.symm.trans root
     · cases at_.symm.trans root
   | word =>
-    rcases origin with ⟨x, root⟩ | ⟨x, _, root⟩ | ⟨x, z, through, hz, q, hq, root⟩
+    rcases origin with ⟨x, root⟩ | ⟨x, _, root⟩ | ⟨x, z, through, hz, q, hq, root⟩ | inside
     · cases at_.symm.trans root
     · cases at_.symm.trans root
-    · obtain ⟨⟨T, ty⟩, _⟩ := state_src path₁ S B refs (valid x through) hz hq
+    · obtain ⟨inside | ⟨T, ty⟩, _⟩ := state_src path₁ S B refs (valid x through) hz hq
+      · rw [← root, at_] at inside
+        cases inside
       rw [← root, at_] at ty
       simp [SeqRun.rootTy, stackRootTy] at ty
+    · rw [at_] at inside
+      cases inside
   | frozen =>
-    rcases origin with ⟨x, root⟩ | ⟨x, _, root⟩ | ⟨x, z, through, hz, q, hq, root⟩
-    · cases at_.symm.trans root
-    · cases at_.symm.trans root
-    · obtain ⟨⟨T, ty⟩, _⟩ := state_src path₁ S B refs (valid x through) hz hq
-      rw [← root, at_] at ty
-      simp [SeqRun.rootTy, stackRootTy] at ty
+    have no := stores_unfrozen S under stored
+    rw [at_] at no
+    cases no
   | state o =>
-    rcases origin with ⟨x, root⟩ | ⟨x, _, root⟩ | ⟨x, z, through, hz, q, hq, root⟩
+    rcases origin with ⟨x, root⟩ | ⟨x, _, root⟩ | ⟨x, z, through, hz, q, hq, root⟩ | inside
+    rotate_right
+    · rw [at_] at inside
+      cases inside
     · cases at_.symm.trans root
     · cases at_.symm.trans root
     obtain ⟨_, src⟩ := state_src path₁ S B refs (valid x through) hz hq

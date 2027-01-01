@@ -113,6 +113,10 @@ structure CallsAt (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q)
     (val : Machine P → Frame P → Valuation) (ms : Nat → Machine P) (n : Nat) : Prop where
   arrival : CallArrival prog c r J R env e tc pr nodeOf val ms n
   paths : PathsKept prog c r env e ms n
+  writes : CheckedRoutes prog c r env e ms n →
+    ∀ {s st fr fn i f b site callee}, RunningFrame c env (ms n) s st fr →
+      AtNode prog r fr.point fn i f b → (b.node i).callSite? = some site →
+      boundaryOf prog site.callee = some callee → CallWrites r (ms n) fr fn i site callee
   selected : ArgumentsStillSelectAt c env prog r e ms n
   rows : RowsAt c env prog r (ms n)
   ordinary : AnswersHoldAt c env r (ms n)
@@ -185,6 +189,7 @@ theorem callsStep (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c 
   exact {
     arrival := A
     paths := paths
+    writes := fun checked => H.callWrites checked
     selected := H.passed
     rows := G.rowsAt H.passed ordered
     ordinary := answers
@@ -282,6 +287,7 @@ values the call passes are asked of the row that runs there
 (`ValueArgsRealizedAt`). -/
 theorem CallsAt.argumentsApart (h : CallsAt prog c r J R env e tc pr nodeOf val ms n)
     (B : CallBasis prog c r e tc pr vm nodeOf val)
+    (checked : CheckedRoutes prog c r env e ms n)
     (values : ValueArgsRealizedAt c env prog r (ms n)) (targets : CoverTargetsHeldAt c env prog r (ms n)) {s : StrandId}
     {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite}
     {callee : Boundary T K} {store : Store} {evs : List RowEvent} {ctl : Control P} {args : List (String × Held)}
@@ -292,6 +298,7 @@ theorem CallsAt.argumentsApart (h : CallsAt prog c r J R env e tc pr nodeOf val 
   argumentsApartAt B.laid.accepted values B.paths B.cells B.written h.ordinary
     (fun _ _ _ running => h.arrival.formed _ (running_mem running).1 _ (running_mem running).2) targets
     h.rows.apart h.rows.ranges run at_.site at_.fn at_.body call resolved ran passed
+    (h.writes checked run at_ call resolved)
 
 section Replace
 
@@ -325,6 +332,11 @@ omit [TypeSys T] [ContractReads K] in
 private theorem changesAt (same : ∀ i ≤ n, v (ms i) = r.val (ms i))
     (old : StorageChangesNamedAt c env prog r e ms n) :
     StorageChangesNamedAt c env prog { r with val := v } e ms n := by
+  refine ⟨?_, fun act used j s st g gn k gf gb site paths a lt begins at_ call arg mem => ?_, old.2.2⟩
+  rotate_left
+  · have kept := old.2.1 act used j s st g gn k gf gb site paths a lt begins ⟨at_.site,at_.fn,at_.body⟩ call arg mem
+    rw [← same j (Nat.le_of_lt lt)] at kept
+    exact kept
   intro act w used storage
   have prev : r.ArgumentStorage c env prog e ms n act w := by
     rcases storage with ⟨j,s,st,g,gn,k,gf,gb,site,paths,a,lt,begins,at_,call,arg,mem,steps⟩ | entry
@@ -332,7 +344,7 @@ private theorem changesAt (same : ∀ i ≤ n, v (ms i) = r.val (ms i))
       rw [← same j (Nat.le_of_lt lt)]
       exact steps
     · exact .inr entry
-  rcases old act w used prev with kept | ⟨src,s,st,fr,rest,step,who,lookup,due,frames,root,how⟩
+  rcases old.1 act w used prev with kept | ⟨src,s,st,fr,rest,step,who,lookup,due,frames,root,how⟩
   · exact .inl kept
   refine .inr ⟨src,s,st,fr,rest,step,who,lookup,due,frames,root,?_⟩
   rcases how with localRoot | ⟨q,y,g,le,run,id,last,names⟩ | ⟨j,y,g,next,lt,begins,waits,names⟩
@@ -414,7 +426,7 @@ theorem CallsAt.replaceValues (h : CallsAt prog c r J R env e tc pr nodeOf val m
     exact old
   have arrival := SelectedCallArrival.replaceValues (selectArrival sources h.arrival) path same now
   refine ⟨arrivalOfSelected path arrival,
-    ⟨?_, entry⟩, ⟨?_, entry⟩, ⟨?_, ?_, ?_⟩, answers, ?_, callsJudgedTruly answers,
+    ⟨?_, entry⟩, ?_, ⟨?_, entry⟩, ⟨?_, ?_, ?_⟩, answers, ?_, callsJudgedTruly answers,
     launchesJudgedTruly answers (fun _ _ _ _ _ _ _ _ => rfl)⟩
   · intro act used j s st g gn k gf gb site f b begins lt at_ call fn body
     have old := h.paths.called act used j s st g gn k gf gb site f b begins lt
@@ -422,6 +434,12 @@ theorem CallsAt.replaceValues (h : CallsAt prog c r J R env e tc pr nodeOf val m
     unfold PassedPaths Realization.selectedAt Realization.StillSelects at old
     rw [← same j (Nat.le_of_lt lt)] at old
     exact old
+  · intro checked s st fr fn i f b site callee run at_ call boundary x mem write l resolved
+    have routes : CheckedRoutes prog c r env e ms n :=
+      ⟨fun fn f b node => checked.entry fn f b ⟨node.site, node.fn, node.body⟩,
+        fun j le s st g gn k gf gb site callee run node =>
+          checked.call j le s st g gn k gf gb site callee run ⟨node.site, node.fn, node.body⟩⟩
+    exact h.writes routes run ⟨at_.site, at_.fn, at_.body⟩ call boundary x mem write l resolved
   · intro act used q s st fr fn i f b le run id at_
     obtain ⟨calls, members, first⟩ := h.selected.called act used q s st fr fn i f b le run id
       ⟨at_.site, at_.fn, at_.body⟩

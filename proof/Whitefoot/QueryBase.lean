@@ -124,7 +124,8 @@ theorem Base.read {base : Base tc b j st path last} (cover : CoversUnder σ st a
         (out := t) (ot := ot) (by simpa [placeTerm, rootTerm, name, type, isRef, ref] using tr)
       refine ⟨steps.1, steps.2.1, ?_⟩
       have root : selStep tc v a.store (.one (Place.binding act r)) .deref = some sel := by
-        cases target <;> simp [selStep, get]
+        change a.store.get? (Place.binding act r) = some _ at get
+        cases target <;> simp only [selStep, get] <;> rfl
       change follow tc v a.store (selStep tc v a.store (.one (Place.binding act r)) .deref) rest = some dest
       rw [root]
       exact steps.2.2

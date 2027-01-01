@@ -164,6 +164,13 @@ theorem single {a : StepR Ty} {z : Sel}
           exact keyed_slot base keyed _
         · simp [nd] at sel
     · contradiction
+  | content =>
+    simp only [selStep] at sel
+    split at sel
+    · obtain rfl := Option.some.inj sel
+      rw [List.mem_singleton.mp member]
+      rfl
+    · cases sel
   | field i | payload _ i =>
     apply atField i sel
     cases addr : RowEdit.addressTy tc s rt q with

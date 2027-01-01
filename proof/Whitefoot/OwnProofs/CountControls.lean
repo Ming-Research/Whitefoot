@@ -210,7 +210,7 @@ theorem Taken.creation {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {des
   · contradiction
 
 /-- A row that gives a further handle ends in the event that reads the handle,
-whose state type the new binding's type names. -/
+whose kind and type of object the new binding's type names. -/
 theorem Taken.further {o : ObjId} {dest : Place} {n : P}
     (T : Taken R m st f callers u evs (.share o dest n) M1 fn j b node hist hist' m₂) :
     ∃ x, dest = Place.binding f.act x ∧

@@ -161,11 +161,13 @@ theorem lift_effect (agree : agrees actual formal args = true) (origin : Origin 
 
 /-- Transfer the caller's comparison to the actual's observations.
 The two obligations after interpreting the actual paths concern single
-selections and the layout of pairs not compared by the formal. -/
+selections and the layout of pairs not compared by the formal. A part of a
+frozen value is apart from every written one, so it needs no path. -/
 theorem transfer [PointReading P] (judged : ArgumentsApart r m fr fn i site formal passed)
     (agree : agrees actual formal site.args = true) {parts : List ComparedPart}
-    (origins : ∀ a ∈ parts, a.descriptor = false → ∃ e, Origin actual site.args a e ∧
+    (origins : ∀ a ∈ parts, a.descriptor = false → a.place.root.isFrozen = false → ∃ e, Origin actual site.args a e ∧
       Selection r m fr fn i a e ∧ ∀ f, FromEffect actual formal site.args a e f → Selection r m fr fn i a f)
+    (written : ∀ a ∈ parts, a.writes = true → a.place.root.isFrozen = false)
     (inside : ∀ a ∈ parts, ∀ b ∈ parts, a.argument = b.argument →
       a.descriptor = false → b.descriptor = false → a.contractRead = false → b.contractRead = false →
       (a.writes = true ∨ b.writes = true) →
@@ -194,8 +196,17 @@ theorem transfer [PointReading P] (judged : ArgumentsApart r m fr fn i site form
       | true => exact .inr rfl
       | false => rw [wa, wb] at wr; exact absurd rfl wr
   have nd : a.descriptor = false ∧ b.descriptor = false := by simpa using desc
-  obtain ⟨e, he, _, sa⟩ := origins a ha nd.1
-  obtain ⟨g, hg, _, sb⟩ := origins b hb nd.2
+  by_cases roots : a.place.root = b.place.root
+  rotate_left
+  · have no := ov_overlaps_of_root roots
+    obtain ⟨c1, c2⟩ := Bool.or_eq_false_iff.mp no
+    simp [no, c1, c2]
+  have nf : a.place.root.isFrozen = false ∧ b.place.root.isFrozen = false := by
+    rcases w with wa | wb
+    · exact ⟨written a ha wa, roots ▸ written a ha wa⟩
+    · exact ⟨roots.symm ▸ written b hb wb, written b hb wb⟩
+  obtain ⟨e, he, _, sa⟩ := origins a ha nd.1 nf.1
+  obtain ⟨g, hg, _, sb⟩ := origins b hb nd.2 nf.2
   obtain ⟨f, hf⟩ := lift_effect agree he
   obtain ⟨k, hk⟩ := lift_effect agree hg
   by_cases same : a.argument = b.argument

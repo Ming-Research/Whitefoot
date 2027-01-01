@@ -456,7 +456,7 @@ theorem Given.named_context (G : Given prog c r J R env e ms p) {t : Nat} (le : 
   have ha : g.act ∈ framed st := head_framed frames
   have own := (StrandTrace.growth reach (G.run.reaches le (Nat.le_refl _))).owner (frame_owner reach look ha)
   refine (owner_context own context).trans ?_
-  obtain ⟨v, hv, roots⟩ := reaches_root (G.paths.rooted fn i a) reaches
+  obtain ⟨v, hv, roots⟩ := reaches_root (by rw [root]; rfl) (G.paths.rooted fn i a) reaches
   rw [rootSel_recall] at hv
   cases start : a.root with
   | binding z =>
@@ -640,12 +640,12 @@ theorem Given.beside (G : Given prog c r J R env e ms n) (old : PathsKept prog c
   obtain ⟨fn₁, k₁, gf₁, gb₁, at₁, _, node₁⟩ := launch.node G.laid G.paths G.run
   refine H.members_apart (w := w) G.rows G.runs launch launch' ne
     (G.launched _ _ _ _ _ _ lt₁ launch.site launch.choice launch.begins.begins.step)
-    (G.formed_at usedv (Nat.le_of_lt lt₁) launch.begins.begins.running) usedv usedv' ?_ ?_
+    (G.formed_at usedv (Nat.le_of_lt lt₁) launch.begins.begins.running) usedv usedv' P'.inside.ordinary ?_ ?_
   · -- What the step takes is of a binding of the first member, or a write under it names it.
     have wrote : ∀ {q : Nat} {st₀ : Strand P} {g : Frame P}, q ≤ n → RunningFrame c env (ms q) y st₀ g →
         BegunFrom c env ms n (v, 0) g.act → InUse c env ms n g.act → r.WriteNames prog (ms q) g (ms n).store w →
         MemberTouches true prog r c env ms n v w := fun le run from_ used names =>
-      H.wrote G.shut G.runs.passes G.runs.calls P'.const launch.begins from_ used le run names
+      H.wrote G.shut G.runs.passes G.runs.calls P'.inside.ordinary P'.const launch.begins from_ used le run names
     rcases how with ⟨i, root⟩ | ⟨q, st₀, g', le, run, same, _, names⟩ |
         ⟨i, st₀, g', next₀, lt, begins', which, names⟩
     · exact .inl ⟨fr.act, i, root, all _ top⟩
@@ -689,11 +689,11 @@ theorem Given.beside (G : Given prog c r J R env e ms n) (old : PathsKept prog c
     have usedg := InUse.before used begins lt
     obtain ⟨a, ha, start, touches⟩ := lent_touches G.paths (G.written f (List.mem_of_find?_eq_some hf)) at₀ reached node
       hf hb chosen arg named res held target sel plain inside
-    refine H.enter (k := false) G.shut G.runs.passes P'.const launch'.begins before (Nat.le_of_lt lt) begins.running at₀
+    refine H.enter (k := false) G.shut G.runs.passes P'.inside.ordinary P'.const launch'.begins before (Nat.le_of_lt lt) begins.running at₀
       (call_bound node) ha (fun no => by cases no) (fun o root => ?_) (fun no cover => ?_) touches
     · exact H.paths.opened gn gf gb k site paths (ch x) o at₀.fn at₀.body reached node (argument_mem arg)
         (chosen x paths arg) (start.symm.trans root)
-    · exact H.climb G.shut G.runs.passes G.runs.calls P'.const launch'.begins before usedg no j s st g gn k gf gb
+    · exact H.climb G.shut G.runs.passes G.runs.calls P'.inside.ordinary P'.const launch'.begins before usedg no j s st g gn k gf gb
         (Nat.le_of_lt lt) begins.running rfl at₀ cover
 
 /-- A step of a frame that a started context parts from the callee's strand
@@ -778,6 +778,13 @@ theorem Given.step_called {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (o
     exact reached
   have plain := G.paths.passed gn gf gb k site paths (ch x) l at₀.fn at₀.body reached node (argument_mem arg)
     (named x paths arg).1 res
+  have formed := G'.formed_at usedn (Nat.le_of_lt lt') begins.running
+  by_cases nf : u'.inFrozen = false
+  case neg =>
+    obtain ⟨held', target', x', sel', pre'⟩ := (G.changes n (Nat.lt_succ_self n)).2.1 act used j s st g gn k gf gb site
+      paths (ch x) lt' begins at₀ node (argument_mem arg) (named x paths arg).1 l u' res held target sel
+      (Bool.eq_true_of_ne_false nf)
+    exact ⟨l, x', res, held', target', sel', prefix_trans pre pre'⟩
   suffices kept : ∀ (l' : Loc T) (step : StepR T) (ts : List (StepR T)) (w : Place),
       ((l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known) → step.readsStorage = true →
       l'.select (r.states gn k).tc (r.val (ms j) g) ((ms j).store.recall (ms n).store g.act) g.act
@@ -785,13 +792,13 @@ theorem Given.step_called {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (o
       Store.KeepsStorage (r.states gn k).tc ((ms j).store.recall (ms n).store g.act)
         ((ms j).store.recall (ms (n + 1)).store g.act) w by
     obtain ⟨held', target', x', sel', pre'⟩ :=
-      location_keeps plain (by rw [rootSel_recall, rootSel_recall]) kept held target sel
+      location_keeps_ordinary (Bool.and_eq_true_iff.mp formed).2 plain (by rw [rootSel_recall, rootSel_recall]) kept
+        held target sel nf
     exact ⟨l, x', res, held', target', sel', prefix_trans pre pre'⟩
   intro l' step ts w through reads hw
   -- What the path steps through holds what was passed, and is of no reference.
   obtain ⟨reach₀, _, look₀, _, _, _, frames₀⟩ := id begins.running
-  have formed := G'.formed_at usedn (Nat.le_of_lt lt') begins.running
-  have inside' : Inside u' w := inside_location (Bool.and_eq_true_iff.mp formed).2 held target sel through hw
+  have inside' : Inside u' w := inside_location (Bool.and_eq_true_iff.mp formed).2 held target sel through hw nf
   have inside : Inside u w := inside'.begins pre
   have free : ∀ q, q ≤ n + 1 → (ms q).store.holdsReference w.root = false := fun q le =>
     inside_root (ok := fun R => (ms q).store.holdsReference R = false) inside
@@ -800,7 +807,7 @@ theorem Given.step_called {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (o
     fun q le => recall_other (recalls_none (free j (Nat.le_of_lt lt)) (free q le))
   suffices keeps : Store.KeepsStorage (r.states gn k).tc (ms n).store (ms (n + 1)).store w from
     keeps_congr keeps (stays n less) (stays (n + 1) (Nat.le_refl _))
-  rcases G.changes n (Nat.lt_succ_self n) act w used (.inl ⟨j, s, st, g, gn, k, gf, gb, site, paths, ch x, lt', begins,
+  rcases (G.changes n (Nat.lt_succ_self n)).1 act w used (.inl ⟨j, s, st, g, gn, k, gf, gb, site, paths, ch x, lt', begins,
     at₀, node, argument_mem arg, (named x paths arg).1, l, l', step, ts, res, held, target, through, reads, hw⟩) with
     keeps | ⟨src, y, sty, fr, rest, taken, source, look, _, frames, holds, how⟩
   · exact keeps gn k
@@ -812,7 +819,7 @@ theorem Given.step_called {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (o
       have old_ := inside_root inside' (roots _ (start_old reach₀
         (MemberRestriction.localRows (G.run.reaches (Nat.le_of_lt lt) (Nat.le_refl _)) G.rows)
         (List.mem_of_find?_eq_some look₀) (head_framed frames₀) hv))
-      exact old_
+      exact old_ inside.ordinary
     · intro k' root'
       rcases holds with ⟨_, _, other⟩ | ⟨_, other, _⟩ <;>
       · rw [root'] at other
@@ -872,6 +879,11 @@ theorem Given.step_entry {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (ol
   have kept₀ : ParamKept (ms n) f.boundary x := kept.before (G'.run.started (Nat.le_refl _))
     (G.run.reaches less (Nat.le_refl _))
   obtain ⟨l, u', res, held, target, sel, pre⟩ := still kept₀
+  by_cases nf : u'.inFrozen = false
+  case neg =>
+    obtain ⟨held', target', x', sel', pre'⟩ := (G.changes n (Nat.lt_succ_self n)).2.2 used paths (e.passed x)
+      (argument_mem arg) (M.chosen x paths arg) l u' res held target sel (Bool.eq_true_of_ne_false nf)
+    exact ⟨l, x', res, held', target', sel', prefix_trans pre pre'⟩
   suffices kept : ∀ (l' : Loc T) (step : StepR T) (ts : List (StepR T)) (w : Place),
       ((l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known) → step.readsStorage = true →
       l'.select e.state.tc e.val ((Machine.start c : Machine P).store.recall (ms n).store e.act) e.act
@@ -879,11 +891,12 @@ theorem Given.step_entry {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (ol
       Store.KeepsStorage e.state.tc ((Machine.start c : Machine P).store.recall (ms n).store e.act)
         ((Machine.start c : Machine P).store.recall (ms (n + 1)).store e.act) w by
     obtain ⟨held', target', x', sel', pre'⟩ :=
-      location_keeps (M.plain x l res) (by rw [rootSel_recall, rootSel_recall]) kept held target sel
+      location_keeps_ordinary (Bool.and_eq_true_iff.mp (formedAt n less usedn)).2 (M.plain x l res)
+        (by rw [rootSel_recall, rootSel_recall]) kept held target sel nf
     exact ⟨l, x', res, held', target', sel', prefix_trans pre pre'⟩
   intro l' step ts w through reads hw
   have inside : Inside u w := (inside_location (Bool.and_eq_true_iff.mp (formedAt n less usedn)).2 held target sel
-    through hw).begins pre
+    through hw nf).begins pre
   have free : ∀ q, q ≤ n + 1 → (ms q).store.holdsReference w.root = false := fun q le =>
     inside_root (ok := fun R => (ms q).store.holdsReference R = false) inside (none_ x u hu q le)
   have before : (Machine.start c : Machine P).store.holdsReference w.root = false :=
@@ -893,7 +906,7 @@ theorem Given.step_entry {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (ol
     fun q le => recall_other (recalls_none before (free q le))
   suffices keeps : Store.KeepsStorage e.state.tc (ms n).store (ms (n + 1)).store w from
     keeps_congr keeps (stays n less) (stays (n + 1) (Nat.le_refl _))
-  rcases G.changes n (Nat.lt_succ_self n) _ w used (.inr ⟨rfl, paths, e.passed x, argument_mem arg,
+  rcases (G.changes n (Nat.lt_succ_self n)).1 _ w used (.inr ⟨rfl, paths, e.passed x, argument_mem arg,
     M.chosen x paths arg, l, l', step, ts, res, held, target, through, reads, hw⟩) with
     keeps | ⟨src, y, sty, fr, rest, taken, _, look, _, frames, holds, how⟩
   · rw [← M.cells]

@@ -24,7 +24,7 @@ namespace ArgumentPathCases.SiblingsApplied
 open Kernel Probe Probe.Calls Probe.Dedup Probe.CallPlaces Probe.MemberEnds
 open Probe.Concurrency (takeAll)
 open ArgumentPathCases.Applied (cells lawful appending appending_ends withRef_ends not_length not_reference
-  keepsStorage keeps_of first_step acts acts_of stays entry_kept calm entry_injective)
+  keepsStorage keeps_of first_step step_outside acts acts_of stays entry_kept calm entry_injective)
 
 /-! ## The program and its code -/
 
@@ -939,9 +939,45 @@ theorem storage_at {q : Nat} (lt : q < 5) {act : ActId} {w : Place}
     · exact absurd e (by decide)
 
 theorem changes : ∀ q, q < 5 → StorageChangesNamedAt code takeAll prog real entryCall ms q := by
-  intro q lt act w _ storage
-  obtain rfl := storage_at lt storage
-  exact .inl fun _ _ => keeps_of (window_kept q lt)
+  intro q lt
+  refine ⟨fun act w _ storage => ?_, fun act _ j s st g gn k gf gb site paths a less begins at₀ node arg mem l u res _
+    _ sel frozen => ?_, fun _ paths a arg => ?_⟩
+  · obtain rfl := storage_at lt storage
+    exact .inl fun _ _ => keeps_of (window_kept q lt)
+  · have outside : u.inFrozen = false := by
+      rcases begins_at begins with ⟨_, pt, _, _⟩ | ⟨_, pt, _⟩ | ⟨here, pt, _, _⟩
+      · obtain ⟨rfl, rfl, rfl, rfl⟩ := at_main at₀ pt
+        cases (show some callH = some site from node)
+        cases List.mem_singleton.mp arg
+        obtain rfl := List.mem_singleton.mp mem
+        obtain rfl := (exact_some (p := loc "a") res).2
+        have sel : some (Sel.one (Place.binding g.act "a")) = some u := sel
+        cases sel
+        rfl
+      · obtain ⟨rfl, rfl, rfl, rfl⟩ := at_launch at₀ pt
+        cases node
+      · obtain ⟨rfl, rfl, rfl, rfl⟩ := at_call at₀ pt
+        cases (show some callF = some site from node)
+        cases List.mem_singleton.mp arg
+        obtain rfl := List.mem_singleton.mp mem
+        obtain rfl := (exact_some (p := elem) res).2
+        have sel : ovStep (real.states "h" 1).tc (real.val (ms j) g) ((ms j).store.recall (ms q).store g.act)
+            (rootSel ((ms j).store.recall (ms q).store g.act) g.act (.refParam "w")) (placed (.index "i")) =
+              some u := sel
+        cases root : rootSel ((ms j).store.recall (ms q).store g.act) g.act (.refParam "w") with
+        | none =>
+          rw [root] at sel
+          cases sel
+        | some y =>
+          rw [root] at sel
+          rcases refers (recall_refs (facts (reached (by omega))).refs (facts (reached (by omega))).refs g.act)
+            root with ⟨_, _, rfl⟩ | ⟨_, e, _⟩
+          · exact step_outside (w := windowAt) (a := placed (.index "i")) rfl (fun e => by cases e)
+              (fun e => by cases e) sel
+          · exact absurd e (by decide)
+    rw [outside] at frozen
+    cases frozen
+  · cases (show CallArg.ref paths ∈ ([] : List CallArg) from arg)
 
 /-! ### The positions -/
 

@@ -81,6 +81,23 @@ theorem known_of (typed : Typed d.R H d.m) {r : Root} {T : Ty}
     (h : d.R.rootTy d.st.frames d.m.store r = some T) : Known d H r T :=
   root_known (strand_mem d) typed h
 
+/-- So is a root with a type a written place is judged at, a frozen value's
+with them [SHARE-1]. -/
+theorem known_after (typed : Typed d.R H d.m) {u : Store}
+    (types : d.R.rootTy d.st.frames u = d.R.rootTy d.st.frames d.m.store) (sound : Sound d H u)
+    {prior : List RowEvent} {p : RPlace Ty} {r : Root} {T : Ty} (h : d.typesAfter u prior p r = some T) :
+    Known d H r T := by
+  cases nf : r.isFrozen with
+  | false =>
+    rw [d.typesAfter_of nf, types] at h
+    exact known_of typed h
+  | true =>
+    cases r with
+    | frozen o =>
+      refine .inl ((reach_listed (fun _ => True) (rt := d.R.rootTy d.st.frames u)
+        (fun r t root => sound r t (known_of typed (by rw [← types]; exact root)))
+        (fun x t listed => sound _ t (.inl listed)) (fun _ _ _ => trivial) h).1)
+    | _ => cases nf
 omit [Code C P] [DecidableEq Ty] in
 /-- Below a root that is no binding and no object's the store holds no
 handle. -/
@@ -125,7 +142,9 @@ theorem known_same (typed : Typed d.R H d.m) (once : ∀ o t t', (o, t) ∈ H �
     rcases known_of typed h with mem | ⟨_, eq⟩
     · exact (Prod.mk.inj (once o _ _ root mem)).2
     · cases eq
-  | _ => exact root.elim
+  | constant c => exact (nc c rfl).elim
+  | word _ => simp [SeqRun.rootTy, stackRootTy] at h
+  | frozen _ => simp [SeqRun.rootTy, stackRootTy] at h
 
 /-- What a binding of the running activation is known at its function gives it. -/
 theorem known_bind {y : String} {T : Ty} (known : Known d H (.binding d.f.act y) T) : Named d.R d.fn y T := by
@@ -154,7 +173,6 @@ theorem found_good (typed : Typed d.R H d.m) (x : RowAccess d) {pre : List (Ev T
     GoodHeld d.R.tc H t h := by
   obtain ⟨_, _, _, operand⟩ := x.positions.2 _ _ _ ev
   obtain ⟨_, _, _, _, edit⟩ := operand p hp
-  rw [types] at edit
   have law := run_lawful d
   have prim : d.R.tc.primitive d.R.tc.word = true := law.2.2.2.2.2.2.1
   have word : GoodHeld d.R.tc H d.R.tc.word h := primitive_good prim (law.2.2.2.2.2.1 _ prim).1
@@ -164,7 +182,7 @@ theorem found_good (typed : Typed d.R H d.m) (x : RowAccess d) {pre : List (Ev T
     exact word
   · rcases RowShape.edit_placed edit (fun i h => last ⟨i, h⟩) ty with addr | ⟨eq, _⟩
     · obtain ⟨T, root, walk⟩ := address_walk addr (RowShape.advance_exists x.advance)
-      exact (sound _ T (known_of typed root)).read walk get
+      exact (sound _ T (known_after typed types sound root)).read walk get
     · rw [eq]
       exact word
 

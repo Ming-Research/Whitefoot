@@ -83,15 +83,25 @@ theorem base_rooted {t : Ty} {base : RunBase} {es : List Place}
   | none => simp [stored] at placed
   | some u => exact RowEdit.Placed.rooted (.inl ⟨u, (RowEdit.storage_facts stored).1⟩)
 
-/-- A valid reference variable of a frame that agrees holds a selection of its
-declared type, each place of which exists and fits. -/
+/-- A valid reference variable of a frame that agrees holds a selection each
+place of which lies in a frozen value, or is a place of one type that holds a
+value of it. -/
 theorem holder_placed (agree : frameAgrees tc val s trace rt b act [] releasing a = true)
     (shared : frameShared tc val s rt b act G a) {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) :
-    ∃ v t sel u, s.root? (.binding act z.name) = some v ∧ b.decl? z.name = some (t, .ref) ∧ v.sel? = some sel ∧
-      RowEdit.selectionPlaced tc s rt t sel = true ∧ ∀ d ∈ sel.places, s.placeExists d = true ∧
-        RowFormedStep.PlaceAt tc s rt u d ∧ holdsFitExcept tc s u d [] = true := by
+    ∃ v t sel, s.root? (.binding act z.name) = some v ∧ b.decl? z.name = some (t, .ref) ∧ v.sel? = some sel ∧
+      ((∀ d ∈ sel.places, d.root.isFrozen = true) ∨ RowEdit.selectionPlaced tc s rt t sel = true ∧
+        ∃ u, ∀ d ∈ sel.places, s.placeExists d = true ∧ RowFormedStep.PlaceAt tc s rt u d ∧
+          holdsFitExcept tc s u d [] = true) := by
   obtain ⟨v, ts, root, targets, _, exist, _, fits⟩ := holder_of_frameAgrees agree mem valid
-  obtain ⟨⟨w, ⟨known, _, _, _, qualified, _⟩, _⟩, _⟩ := SharesKept.holder_of_frame shared mem valid
+  rcases RowShares.witness_of_shared shared.1 mem valid with
+    ⟨held, known, inside, ref⟩ | ⟨w, ⟨known, _, _, _, qualified, _⟩, _⟩
+  · obtain rfl : held = v := Option.some.inj (known.symm.trans root)
+    obtain ⟨t, decl⟩ := RowOperands.isRef_decl ref
+    obtain ⟨sel, eq, side⟩ := RowBinding.frozen_start inside
+    have selects : held.sel? = some sel := by rw [eq]; cases sel <;> rfl
+    have sibs := RowBinding.stored_sibs (ks := held.selectors) (ExitOthers.rangesWellFormed_of_frameAgrees agree)
+      (by rw [← eq]; exact root)
+    exact ⟨held, t, sel, root, decl, selects, .inl fun d hd => (ov_place_frozen sibs hd).trans side⟩
   have same : w.held = v := Option.some.inj (known.symm.trans root)
   rw [same] at qualified
   obtain ⟨t, sel, decl, selects, placed⟩ := qualified_placed qualified
@@ -101,23 +111,55 @@ theorem holder_placed (agree : frameAgrees tc val s trace rt b act [] releasing 
   obtain ⟨u', typed', fit⟩ := RowFormedStep.selFits_iff.mp fits.1
   obtain rfl := Option.some.inj (typed.symm.trans typed')
   obtain rfl := Option.some.inj (targets.symm.trans (RowFormedStep.held_parts selects).1)
-  exact ⟨v, t, sel, u, root, decl, selects, placed, fun d hd => ⟨List.all_eq_true.mp exist d hd, each d hd, fit d hd⟩⟩
+  exact ⟨v, t, sel, root, decl, selects, .inr ⟨placed, u, fun d hd =>
+    ⟨List.all_eq_true.mp exist d hd, each d hd, fit d hd⟩⟩⟩
 
-/-- So its places are sound, and what it reaches lies at a root of a type. -/
-theorem holder_good (agree : frameAgrees tc val s trace rt b act [] releasing a = true)
+/-- A valid reference variable of a frame that agrees holds a selection whose
+places exist and hold values, which fit outside every frozen value. -/
+theorem holder_good (closed : RowEdit.ClosedTypes rt) (agree : frameAgrees tc val s trace rt b act [] releasing a = true)
     (shared : frameShared tc val s rt b act G a) {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) :
     ∃ v sel, s.root? (.binding act z.name) = some v ∧ v.sel? = some sel ∧ v.targets = some sel.places ∧
       (∀ d ∈ sel.places, s.placeExists d = true ∧ s.holds d = true ∧ Sound tc s rt [] d) ∧
-        ∀ d ∈ sel.reach, ∃ T, rt d.root = some T := by
-  obtain ⟨v, t, sel, u, root, _, selects, placed, each⟩ := holder_placed agree shared mem valid
-  refine ⟨v, sel, root, selects, (RowFormedStep.held_parts selects).1, fun d hd => ?_, fun d hd => ?_⟩
-  · obtain ⟨there, at_, fit⟩ := each d hd
-    exact ⟨there, holds_of_holdsFitExcept_nil fit, good_of_placed at_ there fit⟩
+        ∀ d ∈ sel.reach, d.root.isFrozen = false → ∃ T, rt d.root = some T := by
+  obtain ⟨v, ts, root, targets, _, exist, _, fits⟩ := holder_of_frameAgrees agree mem valid
+  rcases RowShares.witness_of_shared shared.1 mem valid with
+    ⟨held, known, inside, ref⟩ | ⟨w, ⟨known, _, _, _, qualified, _⟩, _⟩
+  · obtain rfl : held = v := Option.some.inj (known.symm.trans root)
+    obtain ⟨t, decl⟩ := RowOperands.isRef_decl ref
+    obtain ⟨sel, eq, side⟩ := RowBinding.frozen_start inside
+    have selects : held.sel? = some sel := by rw [eq]; cases sel <;> rfl
+    simp only [heldFits, decl, Bool.and_eq_true] at fits
+    rw [selects] at fits
+    obtain ⟨u, _, fit⟩ := RowFormedStep.selFits_iff.mp fits.1
+    have places := (RowFormedStep.held_parts selects).1
+    obtain rfl := Option.some.inj (targets.symm.trans places)
+    have sibs := RowBinding.stored_sibs (ks := held.selectors) (ExitOthers.rangesWellFormed_of_frameAgrees agree)
+      (by rw [← eq]; exact root)
+    refine ⟨held, sel, root, selects, places, fun d hd => ⟨List.all_eq_true.mp exist d hd,
+      holds_of_holdsFitExcept_nil (fit d hd), fun ⟨T, ty⟩ => ?_⟩, fun d hd nf => ?_⟩
+    · have frozen := (ov_place_frozen sibs hd).trans side
+      cases hr : d.root <;> simp [hr, Root.isFrozen] at frozen
+      rw [hr, closed] at ty
+      cases ty
+    · exact absurd ((ov_reach_frozen sibs hd).trans side) (by simp [nf])
+  have same : w.held = v := Option.some.inj (known.symm.trans root)
+  rw [same] at qualified
+  obtain ⟨t, sel, decl, selects, placed⟩ := qualified_placed qualified
+  simp only [heldFits, decl, Bool.and_eq_true] at fits
+  rw [selects] at fits
+  obtain ⟨u, typed, each⟩ := RowFormedStep.placed_places placed
+  obtain ⟨u', typed', fit⟩ := RowFormedStep.selFits_iff.mp fits.1
+  obtain rfl := Option.some.inj (typed.symm.trans typed')
+  have places := (RowFormedStep.held_parts selects).1
+  obtain rfl := Option.some.inj (targets.symm.trans places)
+  refine ⟨v, sel, root, selects, places, fun d hd => ?_, fun d hd _ => ?_⟩
+  · have there := List.all_eq_true.mp exist d hd
+    exact ⟨there, holds_of_holdsFitExcept_nil (fit d hd), good_of_placed (each d hd) there (fit d hd)⟩
   · cases sel with
-    | one q => exact (each d hd).2.1.rooted
+    | one q => exact (each d hd).rooted
     | elems base es =>
       rcases ov_reach_elems.mp hd with inside | ⟨_, rfl⟩
-      · exact (each d inside).2.1.rooted
+      · exact (each d inside).rooted
       · exact base_rooted placed
 
 end Frame
@@ -286,10 +328,10 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
     rintro y ⟨z, found, valid⟩
     have name : z.name = y := by simpa using List.find?_some found
     rcases AState.mem_bindStates.mp (List.mem_of_find?_eq_some found) with ⟨old, _⟩ | ⟨w, hw, rfl⟩
-    · obtain ⟨v, sel, root, selects, places, good, rooted⟩ := holder_good agree shared old valid
+    · obtain ⟨v, sel, root, selects, places, good, rooted⟩ := holder_good (fun _ => rfl) agree shared old valid
       refine ⟨v, sel, name ▸ root, selects, good, fun d hd => ⟨?_, fun w word => ?_⟩⟩
       rotate_left
-      · obtain ⟨T, typed⟩ := rooted d hd
+      · obtain ⟨T, typed⟩ := rooted d hd (by rw [word]; rfl)
         rw [word] at typed
         cases show (none : Option Ty) = some T from typed
       have all := ((stateRootsHeld C P Ty R m s st reach live hs f top).2 fn j b a point body state).1 z old valid
@@ -347,7 +389,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
     rcases Bool.or_eq_true_iff.mp hy with alive | valid
     · exact there y (List.contains_iff_mem.mp alive)
     · obtain ⟨z, found, ok⟩ := any_witness valid
-      obtain ⟨v, _, root, _⟩ := holder_good agree shared (List.mem_of_find?_eq_some found)
+      obtain ⟨v, _, root, _⟩ := holder_good (fun _ => rfl) agree shared (List.mem_of_find?_eq_some found)
         (Option.isNone_iff_eq_none.mp ok)
       have name : z.name = y := by simpa using List.find?_some found
       rw [name] at root
@@ -408,7 +450,14 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
         have hy : b.syms.find? (·.1 == i) = some y := hy
         rw [hy] at alive
         have alive : a.readable y.2 = true := alive
-        exact readable y.2 alive }, ?_, ?_, ?_, valid⟩
+        exact readable y.2 alive
+      frozen := fun y through z hz d hd _ => by
+        obtain ⟨v, sel, root, selects, good⟩ := holds y (ready.1 y through)
+        have hz : (m.store.root? (.binding f.act y)).bind Held.sel? = some z := hz
+        rw [root, Option.bind_some, selects] at hz
+        obtain rfl := Option.some.inj hz
+        exact ⟨(good.1 d hd).1, (good.1 d hd).2.1⟩
+      contents := reach.known.frozen.1 calm s st hs }, ?_, ?_, ?_, valid⟩
     · cases parts : namesPart q with
       | false => rfl
       | true => simp [accessRejection, placeRejection, parts] at ok
@@ -426,7 +475,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
     calm live hs hp hm words others hf point (by simp [nodeAt?, body, input, atNode, ctxAt])
   refine ⟨_, header.2, fun q k acc ok => ?_⟩
   simp only [guardRealizes] at ok
-  obtain ⟨sa, index, ok⟩ := any_witness ok
+  obtain ⟨sa, index, ok⟩ := any_witness (Bool.and_eq_true_iff.mp ok).2
   obtain ⟨matched, held⟩ := Bool.and_eq_true_iff.mp ok
   have member := List.mem_of_getElem? index
   simp only [guardReads, only, Ev.guardAccesses] at member
@@ -473,7 +522,8 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
         (by rw [← at_, get]; simp) (fun v owned => by
           rw [← at_, get] at owned
           cases owned
-          cases targets) rooted keyed resolving matched held
+          cases targets) rooted keyed resolving matched held law roots parts (no_deref steps)
+          (gone := []) (by simp) (fun _ => ground q)
       rcases names with through | ⟨e, he, _, i, hi, z, found⟩
       · obtain ⟨z, found, ok⟩ := valid y through
         have name : z.name = y := by simpa using List.find?_some found
@@ -523,9 +573,12 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
   have admits : ({ kind := .read, place := q } : Access).admitted (h.held o) = true := by
     unfold Access.admitted
     dsimp only
-    rcases origin with ⟨y, root⟩ | ⟨y, _, root⟩ | ⟨y, z, through, selects, d, hd, root⟩
+    rcases origin with ⟨y, root⟩ | ⟨y, _, root⟩ | ⟨y, z, through, selects, d, hd, root⟩ | inside
     · simp [root]
     · simp [root]
+    rotate_left
+    · cases at_ : q.root <;> simp [at_, Root.isFrozen] at inside
+      simp
     · obtain ⟨v, sel, bound, selected, good⟩ := holds y (valid y through)
       have selects : (m.store.root? (.binding f.act y)).bind Held.sel? = some z := selects
       rw [bound, Option.bind_some, selected] at selects
@@ -538,7 +591,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
         exact List.contains_iff_mem.mpr within
       | _ => simp
   refine ⟨fun w word => ?_, by simp [Access.defined, exist, full, admits], valid_⟩
-  rcases origin with ⟨y, root⟩ | ⟨y, _, root⟩ | ⟨y, z, through, selects, d, hd, root⟩
+  rcases origin with ⟨y, root⟩ | ⟨y, _, root⟩ | ⟨y, z, through, selects, d, hd, root⟩ | inside
   · rw [root] at word
     cases word
   · rw [root] at word
@@ -548,6 +601,8 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
     rw [bound, Option.bind_some, selected] at selects
     obtain rfl := Option.some.inj selects
     exact (good.2 d hd).2 w (root.symm.trans word)
+  · rw [word] at inside
+    cases inside
 
 /-- SHARE-2, OWN-17 and REF-2: no evaluation of a waiting guard is stuck at a
 read. None is of a one-word cell: a guard reads bindings, constants and what

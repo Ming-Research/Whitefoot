@@ -82,7 +82,7 @@ theorem passed_roots (begun : CallWrites.Begun w first before args)
     {dests : List Place}
     (clear : ∀ x t, (x, t, BindMode.ref) ∈ w.body.params → ∀ v ts, (entryName x, v) ∈ args →
       v.targets = some ts → ∀ dest ∈ dests, before.get? dest = none → ∀ q ∈ ts, dest.overlaps q = false)
-    {x : String} {v : Held} (given : (x, v) ∈ args) :
+    (plain : ReferencesOrdinary first.store) {x : String} {v : Held} (given : (x, v) ∈ args) :
     ∀ q ∈ heldPlaces v, KeptRoot w.call.strand st.holding w.call.act q.root ∧
       ∀ dest ∈ dests, before.get? dest = none → dest.overlaps q = false := by
   intro q hq
@@ -102,7 +102,8 @@ theorem passed_roots (begun : CallWrites.Begun w first before args)
     have places : heldPlaces u = ts := by
       cases hu : u <;> rw [hu] at ht <;> cases ht <;> rfl
     obtain ⟨_, _, ready, act⟩ := begun.running
-    have old := (begun.under.passed_old begun.reached ready act (begun.root copy) ht).1 q (places ▸ hq)
+    have old := ((begun.under.passed_old begun.reached ready act (begun.root copy) ht).1 q (places ▸ hq)).resolve_left
+      (by rw [(plain.roots (begun.root copy) ht).1 q (places ▸ hq)]; exact Bool.false_ne_true)
     have last := (begun.under.steps begun.reached.2.2.1 (path.onRun R) reach fun _ => live).1
     refine ⟨⟨kept_readable last reach live found (.inl old), ?_⟩,
       fun dest mem gone => clear y t param u ts copy ht dest mem gone q (places ▸ hq)⟩
@@ -116,15 +117,18 @@ theorem copy_heads (begun : CallWrites.Begun w first before args)
     (path : DirectPath R.code R.env w.call.strand w.call.depth first n)
     (reach : R.run.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
     (ran : R.result n st f = .ok store evs ctl)
-    {x : String} {v : Held} {ts : List Place} (given : (entryName x, v) ∈ args) (ht : v.targets = some ts)
+    (plain : ReferencesOrdinary first.store) {x : String} {v : Held} {ts : List Place} (given : (entryName x, v) ∈ args) (ht : v.targets = some ts)
     (valid : refValid (n.afterRow w.call.strand store evs).trace (.binding w.call.act (entryName x)) = true) :
     ∀ under, (n.afterRow w.call.strand store evs).strand? w.call.strand = some under →
       (∀ q ∈ ts ++ v.support.places, KeptRoot w.call.strand under.holding w.call.act q.root) ∧
       WaysKept.HeadsKept before store v := by
   obtain ⟨_, _, ready, act⟩ := begun.running
   have roots := begun.under.passed_old begun.reached ready act (begun.root given) ht
+  have ordinary := plain.roots (begun.root given) ht
   have old : ∀ z ∈ ts ++ v.support.places, w.Old z.root := fun z hz =>
-    (List.mem_append.mp hz).elim (roots.1 z) (roots.2 z)
+    (List.mem_append.mp hz).elim
+      (fun hz => (roots.1 z hz).resolve_left (by rw [ordinary.1 z hz]; exact Bool.false_ne_true))
+      fun hz => (roots.2 z hz).resolve_left (by rw [ordinary.2 z hz]; exact Bool.false_ne_true)
   obtain ⟨last, new, trace, spared⟩ := begun.under.through begun.reached (path.onRun R) reach (Realized.run_running.mpr run) ran
   obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt begun.reached _ v ts (begun.root given) ht
   have kept : lastBind (n.afterRow w.call.strand store evs).trace (.binding w.call.act (entryName x)) =

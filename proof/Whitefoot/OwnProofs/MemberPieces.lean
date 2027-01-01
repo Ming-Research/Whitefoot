@@ -140,6 +140,7 @@ structure Mid (u : Machine P) (t : Strand P) (b : Machine (Point P)) : Prop wher
   others : ∀ s, s ≠ t.id → b.strand? s = (view u).strand? s
   from_ : base (ofExtra sizes) b = u
   objects : b.objects = u.objects
+  handles : ∀ z ∈ b.store.roots, ∀ o ∈ z.2.handleList, z ∈ u.store.roots
 
 omit [Code C P] in
 theorem Mid.inside {u : Machine P} {t : Strand P} {b : Machine (Point P)}
@@ -244,7 +245,8 @@ theorem mid_of {u : Machine P} {t : Strand P} {B : Machine (Point P)} {h : Frame
         R.val u (original h))
     (from_ : base (ofExtra sizes) (B.setStrand
       { mapped t with frames := { h with point := q } :: gs, pending := [], steps := k }) = u)
-    (objects : B.objects = u.objects) :
+    (objects : B.objects = u.objects)
+    (handles : ∀ z ∈ B.store.roots, ∀ o ∈ z.2.handleList, z ∈ u.store.roots) :
     Mid R sizes u t (B.setStrand { mapped t with frames := { h with point := q } :: gs, pending := [], steps := k }) := by
   have same (s : StrandId) : B.strand? s = (view u).strand? s := by
     unfold Machine.strand?
@@ -253,7 +255,7 @@ theorem mid_of {u : Machine P} {t : Strand P} {B : Machine (Point P)} {h : Frame
     unfold project
     rw [lookup, found]
     rfl
-  refine ⟨live, found, active, ⟨h, gs, q, k, shape, ?_, moves, lo, hi, value⟩, ?_, from_, objects⟩
+  refine ⟨live, found, active, ⟨h, gs, q, k, shape, ?_, moves, lo, hi, value⟩, ?_, from_, objects, handles⟩
   · rw [look_setStrand, same, initial]
     exact congrArg some (ite_eq_left (show t.id = t.id from rfl))
   · intro s ne
@@ -268,11 +270,12 @@ theorem mid_moving {u : Machine P} {t : Strand P} {B : Machine (Point P)} {h : F
     (found : u.strand? t.id = some t) (active : t.completed = false) (shape : stack R.nodeOf t.frames = h :: gs)
     (kept : B.strands = (view u).strands) (node : hasNode R (.own p) = true)
     (lo : boundary sizes t.id t.steps < k) (hi : k < boundary sizes t.id (t.steps + 1))
-    (objects : B.objects = u.objects) :
+    (objects : B.objects = u.objects)
+    (handles : ∀ z ∈ B.store.roots, ∀ o ∈ z.2.handleList, z ∈ u.store.roots) :
     Mid R sizes u t (B.setStrand { mapped t with
       frames := { h with point := .moving p u (R.val u (original h)) } :: gs, pending := [], steps := k }) :=
   mid_of R sizes live found active shape kept node lo hi rfl
-    (base_moving (ofExtra sizes) R.nodeOf kept ⟨t, List.mem_of_find?_eq_some found, rfl⟩ rfl rfl) objects
+    (base_moving (ofExtra sizes) R.nodeOf kept ⟨t, List.mem_of_find?_eq_some found, rfl⟩ rfl rfl) objects handles
 
 /-! ## A member's return -/
 
@@ -456,7 +459,11 @@ theorem retire_passes {pieces : Machine (Point P) → StepSource → Machine (Po
       (k := boundary sizes t.id t.steps + 1) running.live running.lookup running.active shape
       (by unfold retireBase; rw [Machine.dropActivation_strands, Machine.emit_strands]) known
       (Nat.lt_succ_self _) (by rw [count]; exact Nat.lt_succ_self _)
-      ((retire_objects _ _ _).trans rfl)
+      ((retire_objects _ _ _).trans rfl) (by
+        intro z mem _ _
+        unfold retireBase at mem
+        rw [Machine.dropActivation_store, FrameStep.emit_store] at mem
+        exact (List.mem_filter.mp mem).1)
     rw [value] at made
     exact made
   have idleAt : idle R (returningFrame f g).point = true := by

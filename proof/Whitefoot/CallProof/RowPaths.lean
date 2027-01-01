@@ -30,18 +30,6 @@ open Joins RowComparison RowOperands StrandLocal
 section
 variable {T : Type} {tc : TypeCells T} {val : Valuation} {s S : Store} {d : Place}
 
-theorem reach_root {x : Sel} {ok : Root → Prop} (h : x.RootsIn ok) {z : Place} (hz : z ∈ x.reach) : ok z.root := by
-  cases x with
-  | one p => exact h.1 z hz
-  | elems b es =>
-    simp only [Sel.reach] at hz
-    split at hz
-    · rcases List.mem_append.mp hz with hz | hz
-      · exact h.1 z hz
-      · rw [List.mem_singleton.mp hz]
-        exact h.2 b rfl
-    · exact h.1 z hz
-
 theorem prefix_roots {x y : Sel} {ok : Root → Prop} (pre : x.IsPrefix y) (h : y.RootsIn ok) : x.RootsIn ok := by
   cases x with
   | one p =>
@@ -85,7 +73,8 @@ theorem select_same (h : ∀ R, s.root? R = S.root? R) (act : ActId) (targets : 
 
 omit [DecidableEq T] in
 theorem fold_roots {ok : Root → Prop} {ss : List (StepR T)} {z y : Sel} (hz : z.RootsIn ok) (nd : .deref ∉ ss)
-    (h : ss.foldl (ovStep tc val s) (some z) = some y) : y.RootsIn ok := by
+    (h : ss.foldl (ovStep tc val s) (some z) = some y)
+    (closed : .content ∈ ss → ClosedUnderHandles s ok) : y.RootsIn ok := by
   induction ss generalizing z with
   | nil =>
     obtain rfl := Option.some.inj h
@@ -98,8 +87,9 @@ theorem fold_roots {ok : Root → Prop} {ss : List (StepR T)} {z y : Sel} (hz : 
       cases h
     | some x =>
       rw [first] at h
-      exact ih (step_roots hz (fun e => nd (e ▸ List.mem_cons_self)) first)
-        (fun mem => nd (List.mem_cons_of_mem _ mem)) h
+      exact ih (step_roots_of hz (fun e => nd (e ▸ List.mem_cons_self)) first
+        fun eq => closed (eq ▸ List.mem_cons_self))
+        (fun mem => nd (List.mem_cons_of_mem _ mem)) h fun mem => closed (List.mem_cons_of_mem _ mem)
 
 omit [DecidableEq T] in
 theorem deref_during {ss : List (StepR T)} (nd : .deref ∉ ss) : .deref ∉ stepsDuringCall ss := by
@@ -120,7 +110,7 @@ theorem deref_during {ss : List (StepR T)} (nd : .deref ∉ ss) : .deref ∉ ste
 
 /-- A path that selects a place over `d` starts at a selection whose roots hold
 that of `d`. -/
-theorem hit_root {act : ActId} {targets : Nat × String → Option Sel} {write : Bool} {R : SRoot} {ss : List (StepR T)}
+theorem hit_root (nf : d.root.isFrozen = false) {act : ActId} {targets : Nat × String → Option Sel} {write : Bool} {R : SRoot} {ss : List (StepR T)}
     (nd : .deref ∉ ss) (h : Hit tc val s act targets write d (.path ⟨R, ss⟩)) :
     ∃ u, rootSel s act R = some u ∧ ∀ ok : Root → Prop, u.RootsIn ok → ok d.root := by
   obtain ⟨y, hy, hit⟩ := h
@@ -132,9 +122,10 @@ theorem hit_root {act : ActId} {targets : Nat × String → Option Sel} {write :
   | some u =>
     rw [start] at hy
     refine ⟨u, rfl, fun ok hu => ?_⟩
+    have nc := no_cross nf nd hy (over_accessed hit)
     obtain ⟨z, hz, cov⟩ := over_accessed hit
     rw [covers_root cov]
-    exact reach_root (fold_roots hu nd hy) hz
+    exact reach_root (fold_roots hu nd hy fun mem => (nc mem).elim) hz
 
 omit [DecidableEq T] in
 /-- What a cut that resolves to a path reaches starts where the path does. -/
@@ -214,7 +205,7 @@ theorem same_storage {Tch : Place → Prop} {q : Place} (a : StepR T) (h : E.roo
     fun k t ps here => ⟨k, t, ps, hq.trans here⟩, fun _ _ v _ here => ⟨v, hq.trans here, fun _ => rfl⟩⟩
 
 omit [DecidableEq T] in
-theorem same_steps {Tch : Place → Prop} {ok : Root → Prop} (same : ∀ R, ok R → E.root? R = S.root? R)
+theorem same_steps {Tch : Place → Prop} {ok : Root → Prop} (closed : ClosedUnderHandles S ok) (same : ∀ R, ok R → E.root? R = S.root? R)
     {start : Option Sel} (roots : ∀ x, start = some x → x.RootsIn ok) {ss : List (StepR T)} (plain : .deref ∉ ss)
     (part : ∀ s ∈ ss.dropLast, ∀ t w, s ≠ .part t w) : StepsAlike tc val E S Tch start ss := by
   refine ⟨plain, part, fun k step w _ sel => .inr (same_storage step (same _ ?_))⟩
@@ -223,7 +214,7 @@ theorem same_steps {Tch : Place → Prop} {ok : Root → Prop} (same : ∀ R, ok
     rw [walk_sees.foldl_none] at sel
     cases sel
   | some x =>
-    exact (fold_roots (roots x rfl) (fun mem => plain (List.mem_of_mem_take mem)) sel).1 w List.mem_cons_self
+    exact (fold_roots (roots x rfl) (fun mem => plain (List.mem_of_mem_take mem)) sel fun _ => closed).1 w List.mem_cons_self
 
 theorem last_left {α : Type} {as bs : List α} {s : α} (h : s ∈ as.dropLast) : s ∈ (as ++ bs).dropLast := by
   cases bs with
@@ -250,15 +241,15 @@ theorem prefix_steps (l : Loc T) : (∀ s ∈ l.known.steps, s ∈ l.allSteps) �
 
 omit [DecidableEq T] in
 theorem same_alike {Tch : Place → Prop} {ok : Root → Prop} {act : ActId} {targets : Nat × String → Option Sel} {l : Loc T}
-    (same : ∀ R, ok R → E.root? R = S.root? R) (root : rootSel E act l.known.root = rootSel S act l.known.root)
+    (closed : ClosedUnderHandles S ok) (same : ∀ R, ok R → E.root? R = S.root? R) (root : rootSel E act l.known.root = rootSel S act l.known.root)
     (plain : .deref ∉ l.allSteps) (part : ∀ s ∈ l.allSteps.dropLast, ∀ t w, s ≠ .part t w)
     (roots : ∀ x, rootSel S act l.known.root = some x → x.RootsIn ok)
     (cover : ∀ k t s m x, l = .cover k t s m → targets t = some x → x.RootsIn ok) :
     LocAlike tc val E S Tch act targets l := by
   obtain ⟨all, last⟩ := prefix_steps l
-  refine ⟨root, same_steps same roots (fun mem => plain (all _ mem)) fun s hs => part s (last s hs), ?_⟩
+  refine ⟨root, same_steps closed same roots (fun mem => plain (all _ mem)) fun s hs => part s (last s hs), ?_⟩
   rintro k t s m rfl
-  exact same_steps same (fun x hx => cover k t s m x rfl hx) (fun mem => plain (List.mem_append_right _ mem))
+  exact same_steps closed same (fun x hx => cover k t s m x rfl hx) (fun mem => plain (List.mem_append_right _ mem))
     fun s hs => part s (last_right hs)
 
 theorem up_to_cut {m n : Nat} (a : CodePath) (le : m ≤ n) : (a.upTo n).upTo m = a.upTo m := by

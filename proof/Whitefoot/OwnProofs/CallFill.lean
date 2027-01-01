@@ -218,7 +218,7 @@ theorem address_prefix [DecidableEq Ty] (root : ∀ k, q.root ≠ .constant k) (
     (under : q.covers d = true) (there : RowEdit.addressTy tc s rt d = some e) :
     RowEdit.addressTy tc s rt q = some t := by
   obtain ⟨same, tail, path⟩ := ov_covers_iff.mp under
-  obtain ⟨a, decl, short⟩ := typed_walk here root
+  obtain ⟨a, decl, short⟩ := typed_walk here root (RowEdit.address_some (ov_covers_iff.mp under).1.symm there)
   unfold RowEdit.addressTy at there ⊢
   rw [same, ← path, decl, Option.bind_some] at there
   rw [decl, Option.bind_some]
@@ -306,9 +306,9 @@ theorem walk_route : ∀ (l : Path) {a : Place} {ty e : Ty},
 /-- A typed position at a root that is no constant has its physical address,
 of the type the position test gives it: the walk and the route step from the
 same types through the same parents. -/
-theorem address_of_typed [DecidableEq Ty] (nc : ∀ c, q.root ≠ .constant c)
+theorem address_of_typed [DecidableEq Ty] (nc : ∀ c, q.root ≠ .constant c) (top : (rt q.root).isSome = true)
     (here : typedAt tc s rt t q = true) : RowEdit.addressTy tc s rt q = some t := by
-  obtain ⟨a, decl, short⟩ := typed_walk here nc
+  obtain ⟨a, decl, short⟩ := typed_walk here nc top
   unfold RowEdit.addressTy
   rw [decl, Option.bind_some]
   exact walk_route q.path short
@@ -317,7 +317,8 @@ theorem address_of_typed [DecidableEq Ty] (nc : ∀ c, q.root ≠ .constant c)
 theorem typed_address [DecidableEq Ty] {act : ActId} {name : String}
     (root : q.root = .binding act name) (here : typedAt tc s rt t q = true) :
     RowEdit.addressTy tc s rt q = some t :=
-  address_of_typed (fun c eq => by rw [root] at eq; cases eq) here
+  have nc : ∀ c, q.root ≠ .constant c := fun c eq => by rw [root] at eq; cases eq
+  address_of_typed nc (RowEdit.typedAt_some nc (by rw [root]; rfl) here) here
 
 /-- A projection of a typed position has its relative type also when
 read from the declaration. Only the parent needs to be present. -/
@@ -344,8 +345,18 @@ theorem typed_below [DecidableEq Ty] {path : Path} {v : Owned} {u : Ty}
     cases rt q.root with
     | none => exact id
     | some a => exact fun ht => beq_iff_eq.mpr (extend a (beq_iff_eq.mp ht))
+  have inside :
+      (match rt q.root with
+       | some a => typeUnder tc s a ⟨q.root, []⟩ q == some t
+       | none => true) = true →
+      (match rt q.root with
+       | some a => typeUnder tc s a ⟨q.root, []⟩ (q.below path) == some u
+       | none => true) = true := by
+    cases rt q.root with
+    | none => exact id
+    | some a => exact fun ht => beq_iff_eq.mpr (extend a (beq_iff_eq.mp ht))
   obtain ⟨r, l⟩ := q
-  cases r <;> first | rfl | exact declared here
+  cases r <;> first | rfl | exact declared here | exact inside here
 
 private theorem slot_child {hp tag a b c sh st xs rest w}
     (get : (storage hp tag a b c sh st xs rest).at? (Layout.slots :: j :: l) = some w) :
@@ -647,7 +658,7 @@ variable [DecidableEq Ty] {holes : List Place}
 
 /-- Reuse the row transport for the first half of filling. Its exemption
 is still present, so the shape of the replacement is immaterial here. -/
-private theorem keep (edit : Edit s u d) (nc : ∀ c, d.root ≠ .constant c)
+private theorem keep (edit : Edit s u d) (nc : ∀ c, d.root ≠ .constant c) (top : (rt d.root).isSome = true)
     (here : typedAt tc s rt t q = true) (there : typedAt tc s rt e d = true)
     (prior : holdsFitExcept tc s t q (d :: holes) = true) :
     holdsFitExcept tc u t q (d :: holes) = true := by
@@ -658,7 +669,7 @@ private theorem keep (edit : Edit s u d) (nc : ∀ c, d.root ≠ .constant c)
   rcases edit.at_place safe with eq | ⟨v, v', l, w, hv, hv', addr, changed⟩
   · rw [← eq]; exact prior
   have under : q.covers d = true := by rw [addr]; exact ov_covers_below ..
-  obtain ⟨path, hp, ty⟩ := relative (fun c h => nc c (by rw [addr]; exact h)) here there under hv
+  obtain ⟨path, hp, ty⟩ := relative (fun c h => nc c (by rw [addr]; exact h)) (by rw [addr] at top; exact top) here there under hv
   have eq : path = l := by
     rw [addr] at hp
     exact List.append_cancel_left hp.symm
@@ -685,15 +696,16 @@ theorem fill {w : Owned} (edit : Edit s u d) (nc : ∀ c, d.root ≠ .constant c
     holdsFitExcept tc u t q holes = true := by
   obtain ⟨there, both⟩ := Bool.and_eq_true_iff.mp pos
   have filled := (Bool.and_eq_true_iff.mp both).1
-  have after := keep edit nc here there prior
+  have top : (rt d.root).isSome = true := RowEdit.typedAt_some nc (pending_unfrozen pos) there
+  have after := keep edit nc top here there prior
   by_cases under : q.covers d = true
   · have hr := (ov_covers_iff.mp under).1
     have ht := edit.typed (protect (fun h => by rw [safe h]; exact Nat.le_refl _)) here
     have hd := edit.typed (protect (fun _ => Nat.le_refl _)) there
     by_cases eq : q = d
     · subst q
-      obtain ⟨a, ha, ta⟩ := typed_walk ht nc
-      obtain ⟨b, hb, tb⟩ := typed_walk hd nc
+      obtain ⟨a, ha, ta⟩ := typed_walk ht nc top
+      obtain ⟨b, hb, tb⟩ := typed_walk hd nc top
       cases ha.symm.trans hb
       have := Option.some.inj (ta.symm.trans tb)
       subst t
@@ -727,7 +739,7 @@ theorem fill {w : Owned} (edit : Edit s u d) (nc : ∀ c, d.root ≠ .constant c
     have old := (Bool.or_eq_true_iff.mp after).resolve_left no
     split at old
     · rename_i v get
-      obtain ⟨suffix, hs, ty⟩ := relative (fun c h => nc c (hr.trans h)) ht hd under get
+      obtain ⟨suffix, hs, ty⟩ := relative (fun c h => nc c (hr.trans h)) (by rw [← hr]; exact top) ht hd under get
       obtain rfl := List.append_cancel_left (path.trans hs)
       rw [dest, below get] at value
       obtain ⟨v', read, same⟩ := Option.map_eq_some_iff.mp value

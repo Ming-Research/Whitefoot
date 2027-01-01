@@ -15,7 +15,8 @@ the event (`Bridge`) gives the value (`read_kind`).
 
 A guard is judged after all its statement's bindings are in scope. Each names
 an object whose state fits the type the binding declares. Other valid references
-hold what the frame has them hold (`guard_holds`).
+hold what the frame has them hold (`guard_holds`). A read in a frozen value
+has its type from the handles the read reference records (`FrozenFits`).
 
 `handle_read` says of the read of the handle an atomic statement begins on
 that it gives a handle, whether or not the statement then waits.
@@ -114,7 +115,7 @@ theorem event_read (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e :
     (F : BoundaryFacts d pre s trace prior)
     (made : evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e = left ++ sa :: right)
     (nw : sa.kind ≠ .write) (M : EventMoves d r row s prior left row' u acc) (makes : Makes d u acc a sa)
-    (get : u.get? a.place = some v) : Kind.admitsAt d.tc (accessKind d.context d.runs sa) v := by
+    (contents : FrozenFits d.tc (d.types u) u) (get : u.get? a.place = some v) : Kind.admitsAt d.tc (accessKind d.context d.runs sa) v := by
   by_cases word : sa.isWord = true
   · have mem : sa ∈ evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e := by
       rw [made]
@@ -123,7 +124,7 @@ theorem event_read (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e :
     exact True.intro
   obtain ⟨H, good, under, _, _, _, U, B, names⟩ :=
     event_stands h Ju split F made nw (Bool.eq_false_iff.mpr word) M
-  exact read_kind h H U good B names under makes get
+  exact read_kind h H U good B names under makes (fun _ => contents) get
 
 /-! ## The guard of an atomic statement -/
 
@@ -163,7 +164,7 @@ theorem guard_holds (h : d.Entered) (own : ∀ y ∈ (d.input.bindStates (guard.
     valid := fun r valid => by
       rcases cases_ r valid with ⟨_, _, t, saved, decl, _⟩ | ⟨z, mem, ok, rfl⟩
       · exact ⟨t, _, _, saved, decl, rfl⟩
-      · obtain ⟨v, t', sel, _, root, decl', selects, _⟩ := GuardReads.holder_placed agree shared mem ok
+      · obtain ⟨v, t', sel, root, decl', selects, _⟩ := GuardReads.holder_placed agree shared mem ok
         exact ⟨t', v, sel, root, decl', selects⟩
     state := fun y _ o' ks _ r held z valid stored sel q hq root => by
       rcases cases_ r valid with ⟨_, _, t, saved, _, stateTy, fit⟩ | ⟨g, mem, ok, rfl⟩
@@ -171,9 +172,13 @@ theorem guard_holds (h : d.Entered) (own : ∀ y ∈ (d.input.bindStates (guard.
         obtain rfl := Option.some.inj sel
         obtain rfl := List.mem_singleton.mp hq
         exact ⟨_, t, .inl (at_root stateTy), fit, ov_covers_refl _⟩
-      · obtain ⟨v, t', sel', w, stored', _, selects, _, each⟩ := GuardReads.holder_placed agree shared mem ok
+      · obtain ⟨v, t', sel', stored', _, selects, placed⟩ := GuardReads.holder_placed agree shared mem ok
         obtain rfl := Option.some.inj (stored'.symm.trans stored)
         obtain rfl := Option.some.inj (selects.symm.trans sel)
+        rcases placed with frozen | ⟨_, w, each⟩
+        · have inside := frozen q hq
+          rw [root] at inside
+          cases inside
         obtain ⟨_, at_, held⟩ := each q hq
         exact ⟨q, w, at_, held, ov_covers_refl q⟩ }
 
@@ -263,7 +268,8 @@ theorem guard_read (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]
     (bound : ∀ y ∈ (Ev.atomicBegin x p guard).begun, d.NamesState holding y)
     (refs : RefsKinded d.tc d.b d.runs d.entry d.f.act) {sa : SAccess T} {a : Access} {v : Held}
     (mem : sa ∈ guardReads (keyWidths d.val) d.context d.input d.node) (makes : Makes d d.entry [] a sa)
-    (get : d.entry.get? a.place = some v) : Kind.admitsAt d.tc (accessKind d.context d.runs sa) v := by
+    (contents : FrozenFits d.tc (d.types d.entry) d.entry) (get : d.entry.get? a.place = some v) :
+    Kind.admitsAt d.tc (accessKind d.context d.runs sa) v := by
   obtain ⟨node, ins⟩ := node_parts h
   simp only [guardReads, only, Ev.guardAccesses] at mem
   obtain ⟨q, hq, mem⟩ := List.mem_flatMap.mp mem
@@ -285,7 +291,8 @@ theorem guard_read (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]
     exact accessUnderRow_loc (c := d.context) (List.all_eq_true.mp covered sb (List.mem_flatMap.mpr ⟨q, hq, inside⟩))
       (locs ▸ hl)
   have H := guard_holds h U.operands.inv.own bound refs
-  exact read_kind h H U good ⟨fun _ _ => rfl, rfl, rfl, fun _ _ _ => rfl, fun _ at_ get _ => ⟨at_, get⟩⟩ names under makes get
+  exact read_kind h H U good ⟨fun _ _ => rfl, rfl, rfl, fun _ _ _ => rfl, fun _ at_ get _ => ⟨at_, get⟩⟩
+    names under makes (fun _ => contents) get
 
 /-! ## The handle an atomic statement begins on -/
 
@@ -299,7 +306,7 @@ theorem named_handle_read {target : RPlace T} {name : String} (named : (name, p)
       left ++ ⟨.read, resolve (d.after pre) p, false, some p, none⟩ :: right)
     (M : EventMoves d r row s prior left row' u acc)
     (makes : Makes d u acc a ⟨.read, resolve (d.after pre) p, false, some p, none⟩)
-    (get : u.get? a.place = some v) : ∃ o, v = .owned (.handle o) := by
+    (contents : FrozenFits d.tc (d.types u) u) (get : u.get? a.place = some v) : ∃ o, v = .owned (.handle o) := by
   obtain ⟨node, _⟩ := node_parts h
   have typed := (callsTyped_at h.bodies.calls h.body (List.mem_of_getElem? node)
     (show Ev.atomicBegin x target guard ∈ d.node.evs by rw [split]; simp)).1
@@ -316,7 +323,7 @@ theorem named_handle_read {target : RPlace T} {name : String} (named : (name, p)
     rw [handle] at no
     cases no
   obtain ⟨H, good, under, _, _, _, U, B, names⟩ := event_stands h Ju split F made (by simp) rfl M
-  obtain ⟨w, rfl, fit⟩ := read_value h H U good B names under makes get rfl ty nb
+  obtain ⟨w, rfl, fit⟩ := read_value h H U good B names under makes (fun _ => contents) get rfl ty nb
   rcases fits_cases fit with ⟨primitive, _⟩ | ⟨_, o, rfl⟩ | ⟨_, _, _, _, _, no, _⟩
   · have no := (law.2.2.2.2.2.1 th primitive).1
     rw [handle] at no
@@ -335,8 +342,8 @@ theorem handle_read (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)}
       left ++ ⟨.read, resolve (d.after pre) p, false, some p, none⟩ :: right)
     (M : EventMoves d r row s prior left row' u acc)
     (makes : Makes d u acc a ⟨.read, resolve (d.after pre) p, false, some p, none⟩)
-    (get : u.get? a.place = some v) : ∃ o, v = .owned (.handle o) := by
-  exact named_handle_read (guard.target_named x p) h Ju split F made M makes get
+    (contents : FrozenFits d.tc (d.types u) u) (get : u.get? a.place = some v) : ∃ o, v = .owned (.handle o) := by
+  exact named_handle_read (guard.target_named x p) h Ju split F made M makes contents get
 
 end Frame
 
@@ -345,9 +352,9 @@ end EventReads
 /-- Each read of an event, and of a guard, gives a value of the kind chapter
 7's view gives its place. -/
 theorem eventReadsTyped : EventReadsTyped := fun _ _ _ _ h =>
-  ⟨fun Ju _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ split F made nw M makes _ get =>
-    EventReads.event_read h Ju split F made nw M makes get,
-   fun _ _ _ _ _ _ _ only bound refs mem makes _ get =>
-    EventReads.guard_read h only bound refs mem makes get⟩
+  ⟨fun Ju _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ split F made nw M makes contents _ get =>
+    EventReads.event_read h Ju split F made nw M makes contents get,
+   fun _ _ _ _ _ _ _ only bound refs mem makes contents _ get =>
+    EventReads.guard_read h only bound refs mem makes contents get⟩
 
 end Kernel

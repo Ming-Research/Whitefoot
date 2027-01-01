@@ -378,7 +378,7 @@ theorem caller_kept_root {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (fun o no => others.apart s g strand callers o here.at_ frames (fun ho => no (held o ho)) st here.state)
     r mem p loc, ?_⟩
   intro x eq
-  have near := Arrivals.placed_within (R := R) (src := src) within s g loc
+  have near := (Arrivals.placed_within (R := R) (src := src) within s g loc).1
   rw [here.own, eq] at near
   exact Nat.not_le_of_lt higher near.le
 
@@ -601,10 +601,10 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     exact references r' prev p loc v get ref
   · intro x v get ok q mem
     have member : q ∈ v.places := List.mem_append_left _ (by cases v <;> exact mem)
-    have near := Arrivals.stores_within (h.lands free ex) ex m List.mem_cons_self f.readAct x v get q member
+    obtain ⟨near, ordinary⟩ := Arrivals.stores_within (h.lands free ex) ex m List.mem_cons_self f.readAct x v get q member
     have obj := ready_held h free reach ready found x v get ok q member
     rw [holding] at obj
-    refine ⟨⟨StrandLocal.readable_of_accessible mine q.root near obj, ?_⟩, ?_⟩
+    refine ⟨⟨StrandLocal.readable_of_accessible mine q.root ordinary near obj, ?_⟩, ?_⟩
     · intro y eq
       rw [own, eq] at near
       exact Nat.not_le_of_lt higher near.le

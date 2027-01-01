@@ -200,7 +200,6 @@ omit [PointReading P] in
 /-- What the entry's caller gives does not depend on the points. -/
 theorem entry_read (e : EntryRealized R.code R.tc R.prog R.nodeOf) :
     EntryRealized (Program.mk R.code) R.tc R.prog (nodes R.nodeOf) where
-  stack := e.stack
   typed := e.typed
   caller := e.caller
   named := e.named
@@ -380,12 +379,23 @@ theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : RowsKeepHandles 
 
 theorem Ordered.keepsHandleTypes (h : Ordered R sizes last) (keep : RowsKeepHandleTypes R) :
     (S).RowsKeepHandleTypes := by
-  intro v s t g fn j c a node store evs ctl running at_ inBody ran
-  obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
-  obtain ⟨ctl, row, rfl⟩ := k.ran ran
-  have both := keep u s st f fn j c a node store evs ctl ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) inBody row
-  rw [← handleTypesKept_shape, control_shape, handleTypesKept_shape, k.val_eq, k.before_eq]
-  exact both
+  intro v
+  constructor
+  · intro s t g fn j c a node store evs ctl running at_ inBody ran
+    obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
+    obtain ⟨ctl, row, rfl⟩ := k.ran ran
+    have both := (keep u).1 s st f fn j c a node store evs ctl ⟨k.running, h.untaken p⟩
+      (k.node.symm.trans at_) inBody row
+    rw [← handleTypesKept_shape, control_shape, handleTypesKept_shape, k.val_eq, k.before_eq]
+    exact both
+  · intro s t g running n w cut q o ty head
+    obtain ⟨u, st, f, rest, gs, rfl, _, k⟩ := h.source running
+    have types : stackRootTy (S).prog (S).nodeOf t.frames =
+        stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) :=
+      funext (fun store => k.types (last := last) store)
+    have src := (keep u).2 s st f k.running
+    rw [← k.before_eq (last := last), ← types] at src
+    exact src n w cut q o ty head
 
 theorem Ordered.quietHosts (h : Ordered R sizes last) (quiet : HostValuesHoldNoHandle R) :
     (S).HostValuesHoldNoHandle := by

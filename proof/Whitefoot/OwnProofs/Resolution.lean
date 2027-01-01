@@ -262,6 +262,63 @@ theorem call_arguments {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : List 
   unfold callStep at h
   exact (List.append_eq_nil_iff.mp h).1
 
+/-- A place that is ready and names no window's part is one the state accepts. -/
+theorem Ready.placed (h : Ready c a p) (parts : namesPart p = false) : placeRejection c a p = none := by
+  cases hh : holderOf c p with
+  | some r =>
+    obtain ⟨g, found, valid⟩ := h.1 r hh
+    simp [placeRejection, parts, hh, found, valid]
+  | none =>
+    cases ho : ownRoot c p with
+    | none => simp [placeRejection, parts, hh, deadUseRejection, ho]
+    | some x => simp [placeRejection, parts, hh, deadUseRejection, ho, h.2 x ho]
+
+/-- A reference operand names no window's part. -/
+theorem argument_parts (c : Ctx Ty) : ∀ (args : List (Arg Ty)) (z : Acc Ty), (args.foldl (argStep c) z).2 = [] →
+    ∀ p, Arg.ref p ∈ args → namesPart p = false
+  | [], _, _, _, mem => absurd mem List.not_mem_nil
+  | x :: xs, z, h, p, mem => by
+    have clean := ((operands c argPlace (argStep c) (argument c) xs (argStep c z x)).2 h).1
+    rcases List.mem_cons.mp mem with rfl | later
+    · have formed : formationRejection c z.1 p = none := by simpa using (List.append_eq_nil_iff.mp clean).2
+      unfold formationRejection at formed
+      split at formed
+      · cases formed
+      split at formed
+      · cases formed
+      have placed := access_placed (by assumption)
+      cases hn : namesPart p with
+      | false => rfl
+      | true => simp [placeRejection, hn] at placed
+    · exact argument_parts c xs _ h p later
+
+/-- What the state before an accepted call gives of its reference arguments. -/
+theorem ref_ready {e : Ev Ty} (clean : (evStep c a e).2 = []) (mem : p ∈ e.refArgs) :
+    Ready c a p ∧ namesPart p = false := by
+  have call {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : List String} (h : (callStep c a args ws d).2 = [])
+      (mem : Arg.ref p ∈ args) : Ready c a p ∧ namesPart p = false := by
+    refine ⟨call_arguments h p (List.mem_filterMap.mpr ⟨_, mem, rfl⟩), argument_parts c args (a, []) ?_ p mem⟩
+    unfold callStep at h
+    exact (List.append_eq_nil_iff.mp h).1
+  have written {args : List (Arg Ty)} (mem : p ∈ args.filterMap fun
+      | .ref p => some p
+      | .own _ => none) : Arg.ref p ∈ args := by
+    obtain ⟨x, hx, eq⟩ := List.mem_filterMap.mp mem
+    cases x with
+    | own => cases eq
+    | ref => cases eq; exact hx
+  cases e with
+  | call fn args ws dest tail => exact call (d := dest) clean (written mem)
+  | update q f args ws =>
+    simp only [evStep] at clean
+    split at clean
+    · contradiction
+    · refine call (ws := ws) (d := []) ?_ (written mem)
+      split at clean
+      · simp at clean
+      · exact clean
+  | _ => cases mem
+
 /-- A recorded write comes from one of the reference operands. Both
 ordinary calls and updates use this substitution, at different offsets. -/
 theorem write_ready {cb : Body Ty} {args : List (Arg Ty)} {off : Nat}
@@ -847,15 +904,17 @@ theorem row_places {path : RowPath} {h : Held} {q : Place} (hq : q ∈ heldRowPl
 
 /-- A captured prefix suffices for an exact path. For a cover the anchor
 stays fixed and the row steps can only descend from a captured target. What
-the steps write lies in storage a write may reach where the targets do. -/
+the steps write lies in storage a write may reach where the targets do, which
+no target through a measure or in a frozen value does. -/
 theorem extend_stored {l : Loc Ty} {held : Held}
     {ts : List Place} {steps : List RowStep} {q : Place} (ht : held.targets = some ts)
     (checks : argLocHolds tc v store act l ts held.base = true) (through : l.throughMeasure = false)
+    (outside : l.throughContent = false)
     (hq : q ∈ ovPlaces (rowSels steps held.sel?)) :
     (l.extend (steps.map RowStep.toStepR)).stored tc v store act q = true := by
   obtain ⟨rest, hl⟩ := Bool.and_eq_true_iff.mp checks
   have stored := (Bool.and_eq_true_iff.mp rest).2
-  rw [through, Bool.false_or] at stored
+  rw [through, outside, Bool.false_or, Bool.false_or] at stored
   have hs : ovPlaces held.sel? = ts := by cases held <;> cases ht <;> rfl
   obtain ⟨y, hy, hyq⟩ := rowSels_below hq
   rw [hs] at hy
@@ -865,11 +924,11 @@ theorem extend_stored {l : Loc Ty} {held : Held}
     obtain ⟨x, walk, hx, hc, hp⟩ := exact_selection ht hl
     rw [hx] at hq
     rw [Bool.not_eq_true'] at plain
-    have more : takesLength tc v store (some walk) (steps.map RowStep.toStepR) = false := by
+    have more : leavesStorage tc v store (some walk) (steps.map RowStep.toStepR) = false := by
       cases x with
       | one z =>
         cases walk with
-        | one => exact takesLength_one _ _
+        | one => exact leavesStorage_one _ _
         | elems => exact False.elim hp
       | elems b es =>
         cases steps with
@@ -893,8 +952,8 @@ theorem extend_stored {l : Loc Ty} {held : Held}
         rw [ov_conc_append, hc, hw]
         exact pre.places_subset hq
       · rw [Bool.not_eq_true']
-        refine takesLength_join plain ?_
-        change takesLength tc v store (p.steps.foldl (ovStep tc v store) (rootSel store act p.root))
+        refine leavesStorage_join plain ?_
+        change leavesStorage tc v store (p.steps.foldl (ovStep tc v store) (rootSel store act p.root))
           (steps.map RowStep.toStepR) = false
         rw [show p.steps.foldl (ovStep tc v store) (rootSel store act p.root) = some walk from hc]
         exact more
@@ -904,15 +963,17 @@ theorem extend_stored {l : Loc Ty} {held : Held}
 
 /-- Even if an event has another referent step, that step cannot
 redirect the selection. At a root the original target holds an owned
-value. Below a root the store can only give an owned value or nothing. -/
+value, and a frozen object's value holds no reference. Below a root the store
+can only give an owned value or nothing. -/
 theorem enclosed_fold (tc : TypeCells Ty) (v : Valuation) (store : Store) (ts : List Place)
     (ho : ∀ q ∈ ts, ∃ w, store.get? q = some (.owned w)) {outer : Option Sel}
     (steps : List (StepR Ty)) (start : Option Sel) (hs : ovPlaces start = ts)
-    (enclosed : ∀ q, ovCell start q → Joins.Under outer q) :
-    ∀ q ∈ ovPlaces (steps.foldl (ovStep tc v store) start), Joins.Under outer q := by
-  let inside := fun o => (∀ q, ovCell o q → Joins.Under outer q) ∧ ∀ q ∈ ovPlaces o, q.path = [] → q ∈ ts
-  have hi : inside start := ⟨enclosed, fun q hq _ => hs ▸ hq⟩
-  suffices inside (steps.foldl (ovStep tc v store) start) from fun q hq => this.1 q (.inl hq)
+    (enclosed : ∀ x, start = some x → Joins.EnclosesIn store outer x.places x.base?) :
+    ∀ x, steps.foldl (ovStep tc v store) start = some x → Joins.EnclosesIn store outer x.places x.base? := by
+  let inside := fun o : Option Sel => (∀ x, o = some x → Joins.EnclosesIn store outer x.places x.base?) ∧
+    ∀ q ∈ ovPlaces o, q.path = [] → q ∈ ts ∨ q.root.isFrozen = true
+  have hi : inside start := ⟨enclosed, fun q hq _ => .inl (hs ▸ hq)⟩
+  suffices inside (steps.foldl (ovStep tc v store) start) from this.1
   apply Joins.fold_inv inside hi
   intro o h step _
   by_cases hd : step = .deref
@@ -924,17 +985,32 @@ theorem enclosed_fold (tc : TypeCells Ty) (v : Valuation) (store : Store) (ts : 
         cases sel with
         | elems => rfl
         | one q =>
+          have deep (hq : q.path ≠ [] ∨ q.root.isFrozen = true) :
+              ovStep tc v store (some (.one q)) .deref = some (.one q) :=
+            ov_deref_deep (tc := tc) (val := v) (st := store) hq
           by_cases hq : q.path = []
-          · obtain ⟨w, hw⟩ := ho q (h.2 q (ov_mem_one.mpr rfl) hq)
-            simp [ovStep, selStep, hw]
-          · exact ov_deref_deep (tc := tc) (val := v) (st := store) hq
+          · rcases h.2 q (ov_mem_one.mpr rfl) hq with mem | frozen
+            · obtain ⟨w, hw⟩ := ho q mem
+              simp [ovStep, selStep, hw]
+            · exact deep (.inr frozen)
+          · exact deep (.inl hq)
     rw [he]
     exact h
-  · refine ⟨fun q hq => ?_, fun q hq root => ?_⟩
-    · obtain ⟨y, hy, cover⟩ := ov_step_cell hd hq
-      obtain ⟨z, hz, hzy⟩ := h.1 y hy
-      exact ⟨z, hz, ov_covers_trans hzy cover⟩
-    · obtain ⟨y, hy, cover⟩ := ov_step_cell hd (.inl hq)
+  · refine ⟨fun x hx => ?_, fun q hq root => ?_⟩
+    · cases o with
+      | none => cases hx
+      | some y =>
+        have self : Joins.EnclosesIn store (some x) x.places x.base? :=
+          ⟨fun w hw => .inl (.of_mem hw (ov_covers_refl w)), fun b hb => .inr (by
+            cases x with
+            | one => cases hb
+            | elems base es => cases hb; exact ⟨es, rfl⟩)⟩
+        rw [← hx] at self
+        exact (h.1 y rfl).trans (Joins.enclosed_prefix (tc := tc) (v := v) [step] (some y)
+          (fun s mem => by rw [List.mem_singleton.mp mem]; exact hd) self)
+    · by_cases hc : step = .content
+      · exact .inr (ov_content_frozen (hc ▸ ov_places_reach hq))
+      obtain ⟨y, hy, cover⟩ := ov_step_cell hd hc (.inl hq)
       obtain ⟨same, tail, path⟩ := ov_covers_iff.mp cover
       have empty := (List.append_eq_nil_iff.mp (path.trans root)).1
       rcases hy with hy | ⟨b, _, n, _, _, rfl⟩
@@ -966,16 +1042,15 @@ theorem extend_selection {held : Held} {ts : List Place} {x : String} {l : Loc T
     simp [Loc.extend, concretizesB, full, pre.places_subset hq]
   | cover anchor tag suf _ =>
     have hs : ovPlaces held.sel? = ts := by cases held <;> cases ht <;> rfl
-    have outer := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp hl).1
+    have outer := Joins.enclosed_of_selects (Bool.and_eq_true_iff.mp hl).1
     have hu := enclosed_fold tc v store ts (owned_targets hf ht) rest held.sel? hs (by
-      rintro w (hw | ⟨b, es, n, eq, map, rfl⟩)
-      · exact outer.1 w (hs ▸ hw)
-      · have base : held.base = some b := by cases held <;> cases eq; rfl
-        rcases outer.2 b base with ⟨u, hu, cov⟩ | ⟨es', eq'⟩
-        · exact ⟨u, hu, ov_covers_trans cov (ov_covers_below b _)⟩
-        · exact ⟨_, .inr ⟨b, es', n, eq', map, rfl⟩, ov_covers_refl _⟩)
-    rw [hr] at hu
-    exact Joins.under_iff.mpr (hu q hq)
+      intro x hx
+      have base : held.base = x.base? := by cases held <;> cases hx <;> rfl
+      rw [hx] at hs
+      have places : x.places = ts := hs
+      rw [places, ← base]
+      exact outer) sel hr
+    exact Joins.under_iff.mpr (hu.1 q hq)
 
 theorem resolve_ready {trace : History} {rootTy : Root → Option Ty} {a : AState Ty}
     {p : RPlace Ty} {sel : Sel} {c : Ctx Ty}

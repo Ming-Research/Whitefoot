@@ -131,14 +131,10 @@ theorem argument_located (d : RowDone C P Ty) {entry resume : P} {bindings : Lis
         rw [p] at here
         cases here
       | ref => exact ⟨x, t, rfl⟩
-  obtain ⟨v, _, k, a', eq, actual', typed, arg, _⟩ := call.atParam bound param
+  obtain ⟨_, _, k, a', eq, actual', _, arg, _⟩ := call.atParam bound param
   obtain rfl : i = k := by omega
   obtain rfl : a = a' := Arg.ref.inj (Option.some.inj (actual.symm.trans actual'))
-  obtain ⟨G, u, prior, _, cut, good, shared, _⟩ := d.sharedBeforeLast last
-  obtain ⟨formed, _⟩ := call.argumentBefore (d := d) last callee body cut actual param typed arg
-  obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
-  obtain ⟨z, hz, _⟩ := arg.walk.concrete
-  obtain ⟨r, hr, _⟩ := RowComparison.operand (c := d.context) good shared nd valid (formed.trans hz)
+  obtain ⟨_, r, _, hr, _⟩ := arg.location
   exact ⟨r, hr⟩
 
 /-- No place the call writes at (`CallScope.CallWritten`) lies strictly above a
@@ -173,17 +169,14 @@ theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
   obtain rfl : v = v' := Option.some.inj ((bind.lookup one).symm.trans (bind.lookup hm))
   obtain ⟨_, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d ctl
   obtain ⟨G, u, prior, _, cut, good, shared, facts, roots⟩ := d.sharedBeforeLast last
-  obtain ⟨formed, _⟩ := call.argumentBefore (d := d) last callee body cut actual param typed arg
+  obtain ⟨_, _, ⟨_, _, formed, _⟩⟩ := call.argumentBefore (d := d) last callee body cut actual param typed arg
   obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
   obtain ⟨z, hz, _⟩ := arg.walk.concrete
-  obtain ⟨r, hr, right⟩ := RowComparison.operand (c := d.context) good shared nd valid (formed.trans hz)
-  have dr := RowComparison.argumentSuffix (c := d.context) good nd hr
+  have wf := RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut
+  obtain ⟨sibs, located⟩ := RowComparison.operand (c := d.context) good shared wf nd valid (formed.trans hz)
   have sel : ts = z.places ∧ v.base = z.base? := by
-    clear right hr formed
-    cases v with
-    | owned => cases ht
-    | ref => cases hz; cases ht; exact ⟨rfl, rfl⟩
-    | range => cases hz; cases ht; exact ⟨rfl, rfl⟩
+    have parts := RowFormedStep.held_parts hz
+    exact ⟨Option.some.inj (ht.symm.trans parts.1), parts.2⟩
   have keys := d.calleeKeysApart ctl enter body fresh outside
   rintro c ⟨_, _, _, f, inRow, cat, w₀, copied, hc⟩
   obtain ⟨k, a', w, row, copy, _⟩ :=
@@ -207,15 +200,26 @@ theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
     have same : w₀ = v := Option.some.inj (copy.symm.trans (bind.lookup passed))
     rw [same] at hc
     exact below_passed (fun r => whole _ passed r) ht hc
-  · obtain ⟨l, hl, y, hy, left⟩ := row.operand call good shared
-      (call.rowBefore (d := d) last callee body cut f k a' w₀ row) hc
+  · have plain := RowDone.calleeWriteUnfrozen (d := d) last callee body inRow cat row hc
+    cases side : z.inFrozen with
+    | true =>
+      -- What the callee writes lies in no frozen value.
+      have proper := RowComparison.noProper (RowComparison.beside_frozen plain sibs side)
+      exact ⟨fun q hq => ov_unfrozen plain (proper.1 c (List.mem_singleton_self _) q (sel.1 ▸ hq)),
+        fun b hb => ov_unfrozen plain (proper.2 c (List.mem_singleton_self _) b (sel.2.symm.trans hb))⟩
+    | false =>
+    obtain ⟨r, hr, right⟩ := located side
+    have dr := RowComparison.argumentSuffix (c := d.context) good nd hr
+    obtain ⟨l, hl, y, hy, left⟩ := row.operand call good shared wf
+      (call.rowBefore (d := d) last callee body cut f k a' w₀ row) hc plain
     obtain ⟨nd', _⟩ := (call.origin row.actual typed₂ row.selection).ready good
     have dl := RowComparison.extendSuffix (RowComparison.argumentSuffix (c := d.context) good nd' hl) f.path.steps
     obtain ⟨extra, judged⟩ := read.judged k _ a written eq actual (l.extend (f.path.steps.map RowStep.toStepR))
       (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl) r hr
     have proper := RowComparison.cutNoProper (c := d.context) facts roots (fun p q answer => d.grounded p q answer)
       (StatesApart.at_boundary d.toRowContext.toInput cut) read.order left right dl dr judged
-    exact ⟨fun q hq => proper.1 c hy q (sel.1 ▸ hq), fun b hb => proper.2 c hy b (sel.2.symm.trans hb)⟩
+    exact ⟨fun q hq => ov_unfrozen plain (proper.1 c hy q (sel.1 ▸ hq)),
+      fun b hb => ov_unfrozen plain (proper.2 c hy b (sel.2.symm.trans hb))⟩
 
 /-- An in-place update that took its target's value compared the target with each
 reference it passes [OP-12, EFF-5]: the place overlaps nothing the reference
@@ -241,17 +245,22 @@ theorem argument_target_apart (d : RowDone C P Ty) {p : RPlace Ty} {g : Nat} {ac
     (∀ q ∈ ts, dest.overlaps q = false) ∧ ∀ b, v.base = some b → dest.covers b = false := by
   have callee : (Ev.update p g actuals ws).callee = some (g, ws) := rfl
   obtain ⟨G, u, prior, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast last
-  obtain ⟨formed, _⟩ := call.argumentBefore (d := d) last callee body cut actual param typed arg
+  obtain ⟨_, _, ⟨_, _, formed, _⟩⟩ := call.argumentBefore (d := d) last callee body cut actual param typed arg
   obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
   obtain ⟨z, hz, _⟩ := arg.walk.concrete
-  obtain ⟨r, hr, right⟩ := RowComparison.operand (c := d.context) good shared nd valid (formed.trans hz)
+  have plain : dest.root.isFrozen = false := d.pendingUnfrozen (by rw [alone]; simp)
+  obtain ⟨sibs, located⟩ := RowComparison.operand (c := d.context) good shared (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut)
+    nd valid (formed.trans hz)
   have sel : ts = z.places ∧ v.base = z.base? := by
-    clear right hr formed
-    cases v with
-    | owned => cases ht
-    | ref => cases hz; cases ht; exact ⟨rfl, rfl⟩
-    | range => cases hz; cases ht; exact ⟨rfl, rfl⟩
-  -- The row took the target's value, since the target is empty.
+    have parts := RowFormedStep.held_parts hz
+    exact ⟨Option.some.inj (ht.symm.trans parts.1), parts.2⟩
+  cases side : z.inFrozen with
+  | true =>
+    have clear := RowComparison.beside_frozen (q := dest) plain sibs side
+    exact ⟨fun q hq => ov_unfrozen plain (clear.1 dest (List.mem_singleton_self _) q (sel.1 ▸ hq)),
+      fun b hb => ov_unfrozen plain (clear.2.1 dest (List.mem_singleton_self _) b (sel.2.symm.trans hb))⟩
+  | false =>
+  obtain ⟨r, hr, right⟩ := located side
   obtain ⟨_, _, _, _, _, took⟩ :=
     CallAccess.target (r := d.toRowRun) (split_last last) cut alone selected matched
   have take : targetConsumed d.context p = true := by
@@ -264,7 +273,7 @@ theorem argument_target_apart (d : RowDone C P Ty) {p : RPlace Ty} {g : Nat} {ac
     simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowRun.context, ctxAt]
   have ready := updateReady (accepted_last_event d.reached.1.1 atNode last)
   obtain ⟨l, hl, s, inside, left⟩ := CallAccess.selectedTarget (d := d.toRowContext) (split_last last) cut good shared
-    ready alone selected matched
+    ready alone plain selected matched
   have consume : (true, p) ∈ (Ev.update p g actuals ws).argPlaces d.context := by
     simp [Ev.argPlaces, take]
   have pass : (false, a) ∈ (Ev.update p g actuals ws).argPlaces d.context :=
@@ -273,8 +282,8 @@ theorem argument_target_apart (d : RowDone C P Ty) {p : RPlace Ty} {g : Nat} {ac
   obtain ⟨pairs, _⟩ := lastCallChecks node (d.reached.comparedArguments d.body d.atNode d.state) last callee
   have sep := moveApart (c := d.context) pairs consume pass l hl r hr
   have clear := (RowComparison.compare facts left right).2.2 (by simp [overlapsLoc]; exact sep)
-  exact ⟨fun q hq => clear.1 dest inside q (sel.1 ▸ hq),
-    fun b hb => clear.2.1 dest inside b (sel.2.symm.trans hb)⟩
+  exact ⟨fun q hq => ov_unfrozen plain (clear.1 dest inside q (sel.1 ▸ hq)),
+    fun b hb => ov_unfrozen plain (clear.2.1 dest inside b (sel.2.symm.trans hb))⟩
 
 /-- `argument_target_apart`, of an update that enters a body, by the binding it
 passes the reference in. -/
@@ -338,7 +347,8 @@ theorem dest_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (Str
       rw [FrameStep.get?_of_root?_none none_] at there
       cases there
   obtain rfl : e = .update p g actual ws' := Option.some.inj (last.symm.trans here)
-  obtain ⟨rfl, rfl⟩ : g = fa ∧ ws' = ws := by simpa [Ev.callee] using callee
+  change some (g, ws') = some (fa, ws) at callee
+  obtain rfl : g = fa := (Prod.mk.inj (Option.some.inj callee)).1
   exact (target_apart d ctl last body fresh param passed ht alone gone).1
 
 variable {R : SeqRun C P Ty} {m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}

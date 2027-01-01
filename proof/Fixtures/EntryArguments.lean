@@ -539,10 +539,6 @@ theorem mixed_started {l : List (ObjId × ObjKind × T)}
 /-- What part L4 asks of an entry's start is met by one that passes a
 reference, a number and a handle. -/
 theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
-  stack _ _ _ _ i x get := by
-    cases i with
-    | zero => cases get; rfl
-    | succ => cases get
   typed := by
     intro x t h
     have h : (if x == "k" then some "u8" else none) = some t := h
@@ -587,7 +583,7 @@ theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
   args := by
     intro b body
     obtain rfl := Option.some.inj body
-    refine ⟨by decide +kernel, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel, ?_, ?_, ?_⟩
+    refine ⟨⟨by decide +kernel, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel⟩, ?_, ?_, ?_⟩
     · intro x t param v arg
       obtain ⟨rfl, rfl⟩ := mixed_ref param
       obtain rfl := mixed_r arg

@@ -97,6 +97,6 @@ theorem MemberInputs.base_untouched (I : MemberInputs c env r J view ms p)
   have outside := external v l V ne
   rw [(ov_covers_iff.mp cov).1] at outside
   exact Bool.eq_false_iff.mp (base_spared W (I.grounds _ _ launch)
-    L V ne base listed outside writes) over
+    L V ne base listed outside writes ((ov_frozen_covers cov).symm.trans passed.unfrozen)) over
 
 end Kernel.CallProof

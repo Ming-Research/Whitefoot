@@ -37,10 +37,10 @@ def word (s : List (StepR T)) (w : Nat) : Loc T := .path (ringAt (s ++ [.measure
 #guard (Loc.path (ringAt [.measure Layout.head])).positionReads cells == []
 #guard (Loc.path (ringAt [.field 0])).positionReads cells == []
 -- A cover's suffix reads below its target, its anchor from the root.
-#guard (Loc.cover (ringAt [.index "Ring<u64>" 0]) (3, "cur") [.index "Ring<u64>" 1] false).positionReads cells ==
+#guard (Loc.cover (ringAt [.index "Ring<u64>" 0]) (3, "cur") [.index "Ring<u64>" 1] {}).positionReads cells ==
   [word [] Layout.head, word [] Layout.cap,
-    .cover (ringAt [.index "Ring<u64>" 0]) (3, "cur") [.measure Layout.head] false,
-    .cover (ringAt [.index "Ring<u64>" 0]) (3, "cur") [.measure Layout.cap] false]
+    .cover (ringAt [.index "Ring<u64>" 0]) (3, "cur") [.measure Layout.head] {},
+    .cover (ringAt [.index "Ring<u64>" 0]) (3, "cur") [.measure Layout.cap] {}]
 
 /-! ## Programs whose rows name one element, and the state of an object -/
 

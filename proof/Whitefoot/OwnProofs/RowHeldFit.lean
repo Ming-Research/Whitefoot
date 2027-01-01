@@ -1163,23 +1163,15 @@ theorem root_typed {s : Store} {rt : Root → Option Ty} {q : Place} {u : Ty}
 /-- A typed position at a root other than a constant reads the root's
 declared type. -/
 theorem typed_parts [DecidableEq Ty] {s : Store} {rt : Root → Option Ty} {t : Ty} {x : Place}
-    (nc : ∀ c, x.root ≠ .constant c) (h : typedAt tc s rt t x = true) :
+    (nc : ∀ c, x.root ≠ .constant c) (top : (rt x.root).isSome = true) (h : typedAt tc s rt t x = true) :
     ∃ T, rt x.root = some T ∧ typeUnder tc s T ⟨x.root, []⟩ x = some t := by
-  unfold typedAt at h
-  cases hr : x.root
-  case constant c => exact absurd hr (nc c)
-  all_goals
-    simp only [hr] at h
-    split at h
-    · rename_i T hT
-      exact ⟨T, hT, by simpa using h⟩
-    · cases h
+  exact RowEdit.typedAt_type nc top h
 
 /-- A descriptor word that is a part of its root is a word position. -/
 theorem wordPos_of_typed [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {ty : Ty} {q : Place}
     (nc : ∀ c, q.root ≠ .constant c) (word : wordTyped tc s rt ty q = true) : RowEdit.wordPos tc s rt q = true := by
-  obtain ⟨z, ws, t, rfl, path, _, typed, _⟩ := wordTyped_storage word
-  exact wordPos_iff.mpr ⟨z, ws, t, rfl, path, CallFill.address_of_typed (q := z) nc typed⟩
+  obtain ⟨z, ws, t, rfl, path, _, typed, top⟩ := wordTyped_storage word
+  exact wordPos_iff.mpr ⟨z, ws, t, rfl, path, CallFill.address_of_typed (q := z) nc top typed⟩
 
 /-- No address lies at or below a word position. -/
 theorem word_covers_none {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty} {q w : Place}
@@ -1190,9 +1182,10 @@ theorem word_covers_none {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
 
 /-- A placed position outside a constant is one a reference may select. -/
 theorem placed_position [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty} {q : Place}
-    (nc : ∀ c, q.root ≠ .constant c) (here : placeTyped tc s rt t q = true) : RowEdit.Placed tc s rt q := by
+    (nc : ∀ c, q.root ≠ .constant c) (top : (rt q.root).isSome = true) (here : placeTyped tc s rt t q = true) :
+    RowEdit.Placed tc s rt q := by
   rcases Bool.or_eq_true_iff.mp here with typed | word
-  · exact .inl ⟨t, CallFill.address_of_typed nc typed⟩
+  · exact .inl ⟨t, CallFill.address_of_typed nc top typed⟩
   · exact .inr (wordPos_of_typed nc word)
 
 /-- A placed position above an address has one itself. -/
@@ -1201,7 +1194,7 @@ theorem address_of_placed [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt :
     (address : RowEdit.addressTy tc s rt w = some u) (cover : q.covers w = true) :
     RowEdit.addressTy tc s rt q = some t := by
   rcases Bool.or_eq_true_iff.mp here with typed | word
-  · exact CallFill.address_of_typed nc typed
+  · exact CallFill.address_of_typed nc (RowEdit.address_some (ov_covers_iff.mp cover).1.symm address) typed
   · rw [word_covers_none (wordPos_of_typed nc word) address] at cover
     cases cover
 
@@ -1352,7 +1345,7 @@ theorem local_root [DecidableEq Ty] {act : ActId} {s : Store} {val : Valuation} 
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encl
   have atRoot := Joins.enclose_prefix _ _ resolved encl
-  obtain ⟨p, hp, cover⟩ := (atRoot.1 q hq).reach
+  obtain ⟨p, hp, cover⟩ := (atRoot.1 q hq ((congrArg Root.isFrozen hr).trans rfl)).reach
   have ok := ov_root_ok outside l.known.root p hp
   have e : q.root = p.root := (ov_covers_iff.mp cover).1
   rw [← e, hr, Joins.known_root] at ok
@@ -1646,7 +1639,10 @@ theorem copied_slots {d : RowDone C P Ty} {q c : Place} {p : RPlace Ty} {t u e :
     (copied : RowOwners.Copied d q p t) (eq : q = c.below [Layout.slots])
     (address : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) c = some u)
     (el : d.R.tc.elem u = some e) {w : Owned} (value : d.store.get? q = some (.owned w)) : slotsPart w = false := by
-  rcases copied.placed with primitive | typed
+  have nf : q.root.isFrozen = false := by
+    rw [eq]
+    exact (SeqRun.unfrozen_of_address address : c.root.isFrozen = false)
+  rcases copied.placed nf with primitive | typed
   · exact slotsPart_of_primitive primitive (copied.value w value).1
   · rw [eq, slots_untyped address el] at typed
     cases typed
@@ -1721,7 +1717,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
         some T := by
       simp [RowEdit.addressTy, Place.binding, hT, RowEdit.route]
     have cov : (Place.binding d.f.act x).covers q = true := ov_covers_iff.mpr ⟨hroot, List.nil_prefix⟩
-    have occ := selected C P Ty d h w hm hv hs hfit q hq (.inl hout)
+    have occ := selected C P Ty d h w hm hv hs.holds hfit q hq (.inl hout)
       (fun hmem => by rw [entry_outside d.toRowContext.toInput hmem] at hout; contradiction) freeD
     exact toH (project law bf ta tq cov pre occ)
   | true =>
@@ -1743,7 +1739,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       by_cases under : ∃ e ∈ rowEntryTargets d.m.store d.b d.f.act d.j, e.covers q = true
       · obtain ⟨e, he, hc⟩ := under
         have ne : e ≠ q := fun eq => notIn (eq ▸ he)
-        exact selected C P Ty d h w hm hv hs hfit q hq (.inr ⟨e, he, hc, ne⟩) notIn freeD
+        exact selected C P Ty d h w hm hv hs.holds hfit q hq (.inr ⟨e, he, hc, ne⟩) notIn freeD
       · have noK : (exemptUnder q (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name)).contains [] =
             false := by
           cases hc : (exemptUnder q (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name)).contains [] with
@@ -1819,7 +1815,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
             have := above x hx
             rw [← eq, ov_covers_refl] at this
             contradiction
-          exact outer C P Ty d h w hm hv hs hfit q hq hout nc
+          exact outer C P Ty d h w hm hv hs.holds hfit q hq hout nc
             (fun z hz => above z (List.mem_append_left _ hz)) x hxE qx ne
             (fun p hp => freeHx p (dest_hole d.toRowContext h.name hp))
             (fun z hz hzc => top z (List.mem_append_left _ hz) hzc)
@@ -1952,11 +1948,11 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
       rcases List.mem_append.mp he with heE | heO
       · obtain ⟨tx, fx, tyx⟩ := entry_target d typed heE
         have ncE : ∀ c, e.root ≠ .constant c := fun c eq => nc c (rootE.trans eq)
-        rcases RowEdit.word_over path tz (placed_position ncE tyx) hcov with over | same
+        rcases RowEdit.word_over path tz (placed_position ncE (RowEdit.address_some rootE.symm tz) tyx) hcov with over | same
         · exact toH (down fx (address_of_placed ncE tyx tz over) over)
         · subst same
           rcases Bool.or_eq_true_iff.mp tyx with part | isWord
-          · have none := word_covers_none word (CallFill.address_of_typed (q := z.below ws) nc part)
+          · have none := word_covers_none word (CallFill.address_of_typed (q := z.below ws) nc (RowEdit.address_some (q := z) rfl tz) part)
             rw [ov_covers_refl] at none
             cases none
           · rw [wordTyped_ty isWord] at fx
@@ -1982,11 +1978,11 @@ boundary. -/
 theorem selectorRoots_live {C P Ty : Type} [Code C P] [DecidableEq Ty] (boundary : RowBoundarySelected)
     (d : RowDone C P Ty) {h : Holder Ty}
     {w : RowSelection Ty} (mem : h ∈ d.output.holders) (valid : h.invalid = none)
-    (selected : RowSelected d.toRowRun h d.store d.events w) : selectorRootsLive d.store w.held = true := by
+    (selected : RowHolds d.toRowRun h d.store d.events w) : selectorRootsLive d.store w.held = true := by
   have final : h ∈ (d.captures d.node.evs).input.holders := by
     rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
     exact mem
-  obtain ⟨w', selected', _, _, live⟩ := (boundary C P Ty d _ _ _ d.finalBoundary).2 h final valid
+  obtain ⟨w', selected', _, _, live, _⟩ := (boundary C P Ty d _ _ _ d.finalBoundary).2 h final valid
   rw [Option.some.inj (selected.root.symm.trans selected'.root)]
   exact live
 
@@ -1998,12 +1994,40 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
     (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped) (boundary : RowBoundarySelected) :
     RowHeldFit := by
   intro C P Ty _ _ d h w hm hv hs hfit
+  cases into : w.held.intoFrozen with
+  | true =>
+    have final : h ∈ (d.captures d.node.evs).input.holders := by
+      rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
+      exact hm
+    obtain ⟨w', selected', _, _, _, whole⟩ := (boundary C P Ty d _ _ _ d.finalBoundary).2 h final hv
+    rw [Option.some.inj (selected'.root.symm.trans hs.root)] at whole
+    have fit := whole into
+    unfold heldFits at fit ⊢
+    split at fit
+    · obtain ⟨fit, live⟩ := Bool.and_eq_true_iff.mp fit
+      refine Bool.and_eq_true_iff.mpr ⟨?_, live⟩
+      cases eq : w.held.sel? with
+      | none => rw [eq] at fit; cases fit
+      | some z =>
+        rw [eq] at fit
+        cases z with
+        | one q => exact holdsFit_mono (fun _ hz => absurd hz List.not_mem_nil) fit
+        | elems b es =>
+          unfold selFitsExcept at fit ⊢
+          dsimp only at fit ⊢
+          split at fit
+          · exact List.all_eq_true.mpr fun q hq =>
+              holdsFit_mono (fun _ hz => absurd hz List.not_mem_nil) (List.all_eq_true.mp fit q hq)
+          · cases fit
+    · cases fit
+  | false =>
+  have hs := hs.selected into
   obtain ⟨t, sel, hd, hsel, qual⟩ := qualified_placed hs.2.1
   · have targets := hs.places
     unfold heldFits
     rw [hd, hsel]
     show (selFitsExcept d.R.tc d.store _ t (some sel) && selectorRootsLive d.store w.held) = true
-    rw [selectorRoots_live boundary d hm hv hs, Bool.and_true]
+    rw [selectorRoots_live boundary d hm hv hs.holds, Bool.and_true]
     have oldFit : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
         selFitsExcept d.R.tc d.store (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) t
           (some sel) = true := by
@@ -2099,11 +2123,12 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
 /-- The obligations of `RowEventsAgreeShared` with the merged proofs and
 `rowHeldFit_of_occupied` in place of `RowHeldFit`. -/
 theorem rowEventsAgreeShared_of_open (bound : RowLastBinding) (sound : RowInvalidationSound)
-    (keysApart : RowSelectorsApart) (kept : RowSelectionKept) (selected : RowSelectedOccupied)
+    (keysApart : RowSelectorsApart) (kept : RowSelectionKept) (frozenKept : RowFrozenKept)
+    (located : RowFrozenLocated) (selected : RowSelectedOccupied)
     (outer : RowOuterEntryOccupied) (openTyped : OpenStateRootTyped) (boundary : RowBoundarySelected) :
     RowEventsAgreeShared :=
   rowEventsAgree_of_obligations rowLiveFit rowEntryTargetsFit rowOwnersLive rowEntriesApart
-    rowEntriesTyped rowHeldWellFormed rowEntryHolder bound sound keysApart kept
+    rowEntriesTyped rowHeldWellFormed rowEntryHolder bound sound keysApart kept frozenKept located
     (rowHeldFit_of_occupied selected outer rowEntriesTyped openTyped boundary)
 
 /-- `rowHeldFit_of_occupied` takes exactly these five statements. -/

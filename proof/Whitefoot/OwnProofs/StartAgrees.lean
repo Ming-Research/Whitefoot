@@ -78,6 +78,34 @@ private theorem before_ranges (c : C) : rangesWellFormed (before (P := P) c) = t
     cases eq
     rfl
 
+/-- The external frame follows from the original retained handles and
+the entry's argument checks. No argument needs a synthetic selector. -/
+theorem external_frame {tc : TypeCells Ty} {b : Body Ty} {rt : Root → Option Ty} (c : C)
+    (args : EntryInputs tc (Machine.start c : Machine P).store rt b
+      (Code.entryStart c).act (Code.entryStart c).args
+      (fun _ h => ∀ a ∈ h.selectors, selectorBacked ((Machine.start c : Machine P).store.get? a) = true))
+    (kept : FrozenKept b (Code.entryStart c)) (val : Valuation) :
+    EntryAnchors.InitialFrame tc val (Machine.start c : Machine P).store
+      (Machine.start c : Machine P).trace rt b (Code.entryStart c) := by
+  have distinct : b.boundNames.Nodup := by
+    rw [← args.names]
+    exact (Code.entryStart_formed (P := P) c).args
+  have bound : EntryBindings b (before (P := P) c) (Code.entryStart c).act (Code.entryStart c).args :=
+    ⟨before_fresh c, distinct, args.names, args.copies⟩
+  have values := (EntryInputs.external (c := c) args kept).2
+  have apart := args.apart
+  rw [store_eq c] at apart
+  rw [store_eq c, trace_eq c]
+  refine bound.external_agree (before_unborn c) (fun _ _ arg _ part => outside c arg part)
+    values ?_ (before_ranges c) apart (prepared c : Machine P) [] rfl val
+  intro x t _ base es ks arg
+  have away := outside c arg (q := base) (.inr (List.mem_append_left _ (by simp [Held.support, Held.base])))
+  cases root : base.root with
+  | binding a y =>
+    have ne : a ≠ (Code.entryStart (P := P) c).act := fun eq => away y (by rw [root, eq])
+    simp [outsideAct, root, ne]
+  | _ => simp [outsideAct, root]
+
 end StartState
 
 open StartState

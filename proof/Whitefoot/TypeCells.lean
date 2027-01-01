@@ -130,6 +130,15 @@ def TypeCells.state {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Option Ty :=
   | some (.shared, u) => some u
   | _ => none
 
+/-- A handle type with a state type names a shared object of that type. -/
+theorem TypeCells.object_of_state {Ty : Type} {tc : TypeCells Ty} {t u : Ty} (state : tc.state t = some u) :
+    tc.object t = some (.shared, u) := by
+  unfold TypeCells.state at state
+  split at state
+  · rename_i found
+    rw [found, Option.some.inj state]
+  · cases state
+
 /-- Whether the type is a one-word cell's handle type [SHARE-3]. -/
 def TypeCells.namesWord {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.handle t && (tc.object t).any (·.1 == .word)
@@ -142,15 +151,6 @@ theorem TypeCells.state_type {Ty : Type} {tc : TypeCells Ty} {t u v : Ty} (objec
   · rename_i w found
     rw [found] at object
     exact (Option.some.inj state).symm.trans (Option.some.inj object)
-  · cases state
-
-/-- A type with a state type names shared objects of that type. -/
-theorem TypeCells.object_of_state {Ty : Type} {tc : TypeCells Ty} {t u : Ty} (state : tc.state t = some u) :
-    tc.object t = some (.shared, u) := by
-  unfold TypeCells.state at state
-  split at state
-  · rename_i v found
-    rw [found, Option.some.inj state]
   · cases state
 
 def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=

@@ -109,7 +109,7 @@ theorem step_same {tc : TypeCells T} {val : Valuation} {s s' : Store} {x : Sel} 
   | elems b es => cases r <;> exact ⟨rfl, rfl, rfl⟩
   | one c =>
     cases r with
-    | deref => cases plain
+    | deref | content => cases plain
     | key => cases plain
     | keys => cases plain
     | field => exact ⟨rfl, rfl, rfl⟩
@@ -240,15 +240,16 @@ section Path
 
 variable [DecidableEq T] {tc : TypeCells T} {val : Valuation} {s s' : Store} {D : List Place}
 
-/-- What the steps select from one place lies below it. -/
-theorem stands_under {st : Store} {c : Place} {ts : List (StepR T)} {y : Sel} (nd : .deref ∉ ts)
+/-- The typed observation steps stay within the original place. -/
+theorem stands_under {st : Store} {c : Place} {ts : List (StepR T)} {y : Sel}
+    (plain : ∀ r ∈ ts, plainStep r = true)
     (h : StandsFrom tc val st (.one c) ts y) : ∀ e ∈ y.places, c.covers e = true := by
   intro e he
-  have self : Joins.Encloses (some (.one c)) (Sel.one c).places (Sel.one c).base? :=
-    ⟨fun q hq => ⟨q, Or.inl hq, ov_covers_refl q⟩, fun b hb => by cases hb⟩
-  obtain ⟨a, ha, cov⟩ := (RowComparison.encloses_steps nd (ViewsProof.stepsFrom_of_held h.1 h.2) self).1 e he
-  rw [ov_cell_one.1 ha] at cov
-  exact cov
+  have walk : ts.foldl (ovStep tc val st) (some (.one c)) = some y := h.2
+  obtain ⟨a, ha, cov⟩ := ov_fold_covers_nd (tc := tc) (val := val) (st := st) ts
+    (fun r hr eq => by subst r; cases plain _ hr) (some (.one c)) e
+    (by rw [walk]; exact Sel.places_reach he) (.inr fun mem => Bool.false_ne_true (plain _ mem))
+  rwa [ov_reach_one.mp ha] at cov
 
 omit [DecidableEq T] in
 /-- What a range of a selection holds below the length lies below what the
@@ -305,9 +306,6 @@ theorem stands_before :
   | nil => exact fun _ _ _ h => Or.inl h
   | cons r ts ih =>
     intro x y plain agree vs h
-    have nd : .deref ∉ r :: ts := fun hm => by
-      have := plain _ hm
-      cases this
     have go : (∀ c, x = .one c → r.baseTy?.isSome = true → SameHead tc s s' c) →
         StandsFrom tc val s x (r :: ts) y ∨ ∃ d, Met tc val s D x (r :: ts) d ∧ ∀ e ∈ y.places, d.covers e = true := by
       intro same
@@ -334,7 +332,7 @@ theorem stands_before :
       | true =>
         rcases agree.1 c rfl base with same | ⟨d, hd, cov⟩
         · exact go fun c' hc _ => by cases hc; exact same
-        · exact Or.inr ⟨d, ⟨hd, 0, c, ⟨rfl, rfl⟩, cov⟩, fun e he => ov_covers_trans cov (stands_under nd h e he)⟩
+        · exact Or.inr ⟨d, ⟨hd, 0, c, ⟨rfl, rfl⟩, cov⟩, fun e he => ov_covers_trans cov (stands_under plain h e he)⟩
 
 /-- `stands_before` of what a path selects now, a range at its end cut at the
 present length. -/

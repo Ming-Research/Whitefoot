@@ -129,6 +129,12 @@ def dependenciesOf (st : AState Ty) (p : RPlace Ty) : List (SelectionDep Ty) :=
     | none => []
   | _, _ => []
 
+/-- The locations a place a program writes stands on: the key sets of its
+reference variable and the handles its locations and they cross. -/
+def supportsOf (a : AState Ty) (p : RPlace Ty) : List (Loc Ty) :=
+  let sets := (dependenciesOf a p).map (·.selector)
+  sets ++ (resolve a p ++ sets).filterMap Loc.handlePart
+
 /-- Whether a written place names a window's part. -/
 def namesPart (p : RPlace Ty) : Bool :=
   p.steps.any fun
@@ -185,14 +191,27 @@ theorem access_placed {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
     (h : accessRejection c st p = none) : placeRejection c st p = none :=
   (Option.or_eq_none_iff.mp h).1
 
+/-- The places a reference stands on beside its targets: the key sets that
+select it [PRE-1], and the first handle through which a target or one of those
+sets lies in a frozen object's value [SHARE-1]. -/
+def Holder.supports (h : Holder Ty) : List (Loc Ty) :=
+  let sets := h.dependencies.map (·.selector)
+  sets ++ (h.targets ++ sets).filterMap Loc.handlePart
+
+omit [DecidableEq Ty] in
+theorem Holder.selector_supports {h : Holder Ty} {d : SelectionDep Ty} (hd : d ∈ h.dependencies) :
+    d.selector ∈ h.supports :=
+  List.mem_append_left _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
+
 -- spec PRE-1 55d6688b3ba9e87f
 /-- In addition to the ordinary prefix rule for targets, any write of
-the selecting set itself ends a borrow, even if the keys stay equal. -/
+the selecting set itself ends a borrow, even if the keys stay equal. So does
+one of a handle the reference reaches a frozen value through, which ends the
+path below it [REF-2]. -/
 def Holder.endedBy (h : Holder Ty) (c : Ctx Ty) (e : InvEv (Loc Ty) String) : Bool :=
   let rel := staticRel c
   h.targets.any (invalidates rel e) ||
-    h.dependencies.any fun d =>
-      invalidates { rel with properPrefix := rel.prefixOrSelf } e d.selector
+    h.supports.any (invalidates { rel with properPrefix := rel.prefixOrSelf } e)
 
 /-- The state with every reference whose locations an event reaches made
 invalid, recording the event. -/
@@ -345,7 +364,7 @@ depend on the shape of its entire base. -/
 def boundSupport (place : Loc Ty) : List (Loc Ty) :=
   let (root, steps) := match place with
     | .path p => (Loc.path { p with steps := [] }, p.steps)
-    | .cover a i s measured => (Loc.cover a i [] measured, s)
+    | .cover a i s crossed => (Loc.cover a i [] crossed, s)
   let (_, supports) := steps.foldl (fun ((base, acc) : Loc Ty × List (Loc Ty)) step =>
     let acc := match step with
       | .index .. => base.extend [.measure Layout.len] :: base.extend [.measure Layout.head] ::
@@ -1005,7 +1024,7 @@ def commonPrefix : List (StepR Ty) → List (StepR Ty) → List (StepR Ty)
   | a :: as, b :: bs => if a == b then a :: commonPrefix as bs else []
   | _, _ => []
 
--- spec REF-1 0cf440c725fd4c9a
+-- spec REF-1 a75aa79a52f26266
 -- spec REF-1 b8289ea7315928aa
 -- spec REF-1 dbeb98a099542fcd
 /-- A step as the description of reference variable `g` at loop head `h`
@@ -1037,11 +1056,11 @@ def RPlace.atHeader (h : Nat) (g : String) (p : RPlace Ty) : RPlace Ty :=
 /-- A location as the description of a reference variable `g` that the loop
 of head `h` may rebind holds it: a static path shape with opaque captured
 offsets, and a cover as the holder's own, at its anchor with the target
-identity `(h, g)` and no suffix, which keeps whether it crossed a measure
+identity `(h, g)` and no suffix, which keeps what it crossed (`Loc.crossed`)
 [REF-1]. -/
 def Loc.atHeader (h : Nat) (g : String) : Loc Ty → Loc Ty
   | .path p => .path (p.atHeader h g)
-  | .cover a t suf measured => .cover (a.atHeader h g) (h, g) [] (Loc.cover a t suf measured).throughMeasure
+  | .cover a t suf crossed => .cover (a.atHeader h g) (h, g) [] (Loc.cover a t suf crossed).crossed
 
 /-- A reference variable as loop head `h` takes it from an edge into the head:
 a variable of `rebound`, one a continuing path of the loop may rebind, with its
@@ -1106,13 +1125,13 @@ def reboundAt (b : Body Ty) (h : Nat) : List String :=
 
 /-- A location as a header's description takes it for a root it does not
 hold: a path as it is delivered, and a cover as the holder's own, at its
-anchor with the target identity `tgt` and no suffix, which keeps whether it
-crossed a measure [REF-1]. -/
+anchor with the target identity `tgt` and no suffix, which keeps what it
+crossed (`Loc.crossed`) [REF-1]. -/
 def Loc.asOwn (tgt : Nat × String) : Loc Ty → Loc Ty
-  | .cover a t suf measured => .cover a tgt [] (Loc.cover a t suf measured).throughMeasure
+  | .cover a t suf crossed => .cover a tgt [] (Loc.cover a t suf crossed).crossed
   | l => l
 
--- spec REF-1 0cf440c725fd4c9a
+-- spec REF-1 a75aa79a52f26266
 -- spec REF-1 3f5b9ed83ebd7953
 /-- One incoming location joined into a header's description of one
 reference variable, `tgt` naming the header and the variable. A shape already
@@ -1123,14 +1142,14 @@ own [REF-1]; otherwise the alternatives of that root become one cover
 `R.**` whose known prefix is the longest common identical prefix of them and
 the incoming location, which an existing cover's prefix only shortens and
 further descent leaves as it is. A cover holds no nested `**`, and it crossed
-a measure where an alternative it stands for did. -/
+what an alternative it stands for did. -/
 def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (Loc Ty) :=
   if cur.contains l then cur else
   let r := l.root
   let same := cur.filter (·.root == r)
   if same.isEmpty then cur ++ [l.asOwn tgt] else
   let pre := same.foldl (fun acc x => commonPrefix acc x.known.steps) l.known.steps
-  let cov : Loc Ty := .cover ⟨r, pre⟩ tgt [] (l.throughMeasure || same.any Loc.throughMeasure)
+  let cov : Loc Ty := .cover ⟨r, pre⟩ tgt [] (l.crossed.or (crossedAny same))
   if same == [cov] then cur else cur.filter (·.root != r) ++ [cov]
 
 /-- The location a group with common roots retains for one side of
@@ -1140,7 +1159,7 @@ def summarizePart (t : Nat × String) (same : List (Loc Ty)) (loc : Loc Ty) : Lo
   else if same.all (· == loc) then loc
   else
     let pre := same.foldl (fun p x => commonPrefix p x.known.steps) loc.known.steps
-    .cover ⟨loc.root, pre⟩ t [] (loc.throughMeasure || same.any Loc.throughMeasure)
+    .cover ⟨loc.root, pre⟩ t [] (loc.crossed.or (crossedAny same))
 
 def SelectionDep.matchesRoots (d x : SelectionDep Ty) : Bool :=
   x.target.root == d.target.root && x.selector.root == d.selector.root
@@ -1446,8 +1465,9 @@ one slot per root and two per pair of target and selector roots.
 A round that changes a summary adds a
 variable, ends a validity, loses the guarantee of a captured range,
 adds a root to a description, turns a root's shape
-into a cover once, shortens a cover's prefix, or marks a cover once as one
-that crossed a measure. A location a pass delivers
+into a cover once, shortens a cover's prefix, marks a cover once as one that
+crossed a measure or marks it once as one that
+entered a frozen object's value. A location a pass delivers
 is at most `grow` steps longer than the longest location of the summaries the
 pass started from, a shape enters a summary only where a root is added, a
 cover entering where a root is added keeps the anchor of the delivered cover,
@@ -1463,7 +1483,7 @@ def summaryFuel (b : Body Ty) : Nat :=
   -- For each pair of target and selector roots two more prefixes can
   -- grow and shorten, each bounded by the same argument as a target.
   let slots := b.nodes.length * names * (roots + 2 * roots * roots)
-  3 * b.nodes.length * names + slots * (grow * (slots + 1) + 3) + 2
+  3 * b.nodes.length * names + slots * (grow * (slots + 1) + 4) + 2
 
 /-- The contribution of a pass to each head's summary: what each backedge's
 state delivers, each variable the loop may rebind with opaque captured
@@ -1522,7 +1542,8 @@ in-place update, either operand of an exchange, or a reference argument at a
 parameter for which the callee's row has a `writes` entry. Each member of the
 target's set is judged [REF-1]. A window operation writes its measures itself,
 and a row may name one among its writes [EFF-2], so neither is judged here;
-the storage passed to such a row is no measure. -/
+the storage passed to such a row is no measure. That storage may lie in a frozen
+object's value, which `writesFrozen` judges. -/
 def writesMeasure (prog : OwnProgram Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
   let through := fun (p : RPlace Ty) => (resolve st p).any Loc.throughMeasure
   let passed := fun (f : Nat) (args : List (Arg Ty)) (off : Nat) =>
@@ -1540,6 +1561,33 @@ def writesMeasure (prog : OwnProgram Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
   | .call f args _ _ _ => passed f args 0
   | _ => false
 
+/-- Whether an event writes a place that may lie in a frozen object's value, in
+the state before it: the target of an assignment or an in-place update, either
+operand of an exchange, the storage an end take shortens, or a reference
+argument at a parameter for which the callee's row has a `writes` entry. Each
+member of the target's set is judged [REF-1]. The other events write only whole
+bindings, take owned values or are refused elsewhere (`storeRef` [REF-3]); each
+kind of event has its line, so that a new one is decided here. -/
+def writesFrozen (prog : OwnProgram Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
+  let through := fun (p : RPlace Ty) => (resolve st p).any Loc.throughContent
+  let passed := fun (f : Nat) (args : List (Arg Ty)) (off : Nat) =>
+    (List.range args.length).any fun i =>
+      match args[i]?, prog[f]? with
+      | some (.ref p), some cb =>
+        (match cb.params[i + off]? with
+         | some (x, _) => cb.writesParam x && through p
+         | none => false)
+      | _, _ => false
+  match e with
+  | .assign p _ => through p
+  | .swap p q => through p || through q
+  | .update p f args _ => through p || passed f args 1
+  | .call f args _ _ _ => passed f args 0
+  | .pop p _ => through p
+  | .init .. | .read _ | .formRef .. | .formRange .. | .formEntries .. | .test .. | .selectRef .. | .select ..
+  | .destructure .. | .ret .. | .storeRef .. | .share .. | .scopeExit _ | .branch _ | .start ..
+  | .join | .joinOne _ | .handle .. | .decide .. | .atomicBegin .. | .atomicEnd _ | .input .. | .close .. => false
+
 -- spec TYPE-2 295ad915c2692abb
 -- spec TYPE-2 b8996b0a79ecfaca
 -- spec REF-1 21d4358c077a9688
@@ -1556,6 +1604,22 @@ def measureRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (prog
       let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
       (node.evs.foldl (fun (acc : List OwnRejection × AState Ty) e =>
         (acc.1 ++ (if writesMeasure prog acc.2 e then [c.reject "TYPE-2" "a write to or through a measure"] else []),
+          (evStep c acc.2 e).1)) ([], st)).1
+    | _, _ => []
+
+/-- The writes into frozen objects' values a body makes, through the readonly
+field `inner` of a handle [TYPE-2, condition 3], each at the state its event is
+reached in, over the settled pass: a loop head's summary keeps whether a
+location crossed such a handle (`Loc.cover`). -/
+def frozenRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (prog : OwnProgram Ty) (b : Body Ty)
+    (po : PassOut Ty) : List OwnRejection :=
+  (List.range b.nodes.length).flatMap fun j =>
+    match (po.ins[j]?).bind id, b.nodes[j]? with
+    | some st, some node =>
+      let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
+      (node.evs.foldl (fun (acc : List OwnRejection × AState Ty) e =>
+        (acc.1 ++ (if writesFrozen prog acc.2 e then [c.reject "TYPE-2" "a write to or through a frozen object's value"]
+            else []),
           (evStep c acc.2 e).1)) ([], st)).1
     | _, _ => []
 
@@ -1631,7 +1695,7 @@ def checkOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) 
     | some b =>
       let an := analyzeBody tc (pr f) b
       an.rejections ++ measureRejections tc (pr f) prog b an.pass ++ updateArgumentRejections tc (pr f) b an.pass ++
-        clauseRejections tc (pr f) b an.pass
+        clauseRejections tc (pr f) b an.pass ++ frozenRejections tc (pr f) prog b an.pass
     | none => []
 
 -- spec OWN-8 84435b1d7435c227

@@ -34,7 +34,7 @@ theorem placed_root {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.acc
   simp only [accessHeld, hp] at hheld
   split at hheld
   · rename_i sel hsel
-    obtain ⟨⟨mem, typed⟩, _⟩ := (Bool.and_eq_true_iff.mp hheld).imp_left Bool.and_eq_true_iff.mp
+    obtain ⟨mem, typed⟩ := heldAddressParts hheld
     have nread : (x.access.kind == .read) = false :=
       Bool.eq_false_iff.mpr fun e => nr (beq_iff_eq.mp e)
     simp only [RowEdit.editTyped, nread, Bool.false_eq_true, ↓reduceIte] at typed
@@ -48,6 +48,11 @@ theorem placed_root {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.acc
       rotate_left
       · obtain ⟨b, n, t, rfl, storage, _⟩ := lengthPlace_iff.mp len
         obtain ⟨ht, _⟩ := RowEdit.storage_facts storage
+        have ht := x.typed_under nr (p := ⟨root, ys ++ [(StepR.measure i : StepR Ty)]⟩)
+          (show b.root = x.access.place.root by
+            rw [show x.access.place = b.below [Layout.lengths, n] by
+              simpa [Sel.places] using List.contains_iff_mem.mp mem]
+            rfl) ht
         have place : x.access.place = b.below [Layout.lengths, n] := by
           simpa [Sel.places] using List.contains_iff_mem.mp mem
         rw [place]
@@ -57,12 +62,15 @@ theorem placed_root {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.acc
       obtain ⟨t, ht, _⟩ := measure_word fits
       have place : x.access.place = q.below [i] := by
         simpa [Sel.places] using List.contains_iff_mem.mp mem
+      have ht := x.typed_under nr (p := ⟨root, ys ++ [(StepR.measure i : StepR Ty)]⟩)
+        (show q.root = x.access.place.root by rw [place]; rfl) ht
       have hrt : d.R.rootTy d.st.frames x.before q.root ≠ none := by
         intro hn
         simp [RowEdit.addressTy, hn] at ht
       rw [place]
       exact hrt
     · obtain ⟨t, _, ht⟩ := any_witness typed
+      have ht := x.typed_under nr (p := p) rfl (beq_iff_eq.mp ht)
       intro hn
       simp [RowEdit.addressTy, hn] at ht
   · contradiction
@@ -99,7 +107,8 @@ theorem root_class_of {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.a
     simp [concretizesB, bindingLoc, concretize, rootSel, Sel.places, Loc.known,
       formationStore] at hcon
     first | exact hcon | exact hcon.symm
-  | some p => exact .inr (placed_root x nr hp hheld)
+  | some p =>
+    exact .inr (placed_root x nr hp hheld)
 
 /-- `root_class_of` an access that is not of a cell's word. -/
 theorem root_class {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)

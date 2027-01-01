@@ -163,14 +163,14 @@ theorem overlapSound (runs : R.runs m st f fn j) (fit : heldWellFormed m.store f
     (shapeP : shapedAlong R.tc (R.val m f) m.store f.readAct p = true)
     (shapeQ : shapedAlong R.tc (R.val m f) m.store f.readAct q = true) :
     ∀ a ∈ selPlaces R.tc (R.val m f) m.store f.readAct p, ∀ b ∈ selPlaces R.tc (R.val m f) m.store f.readAct q,
-      a.overlaps b = false := by
+      a.clashes b = false := by
   obtain ⟨sizes, s, rest, g, gs, _, there, k⟩ := read_of_runs runs
   have all : ∀ (val : Valuation) (act : ActId),
       (inOrder R sizes m).val (InOrder.project (ofExtra sizes) R.nodeOf m) g = val →
       g.act = act → heldWellFormed m.store act = true →
       boundsHold R.tc val m.store act p = true → boundsHold R.tc val m.store act q = true →
       shapedAlong R.tc val m.store act p = true → shapedAlong R.tc val m.store act q = true →
-      ∀ a ∈ selPlaces R.tc val m.store act p, ∀ b ∈ selPlaces R.tc val m.store act q, a.overlaps b = false := by
+      ∀ a ∈ selPlaces R.tc val m.store act p, ∀ b ∈ selPlaces R.tc val m.store act q, a.clashes b = false := by
     rintro _ _ rfl rfl held
     exact SeqRun.overlapSound _ _ Ty (inOrder R sizes m) _ _ g fn j there held p q apart
   exact all _ _ (k.val_eq (last := m)) k.act fit boundP boundQ shapeP shapeQ
@@ -296,7 +296,7 @@ private theorem reached_view {sizes : Extra} (h : Ordered R sizes m)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
-    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R) (frozen : FrozenValuesFit R)
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) :
     (inOrder R sizes m).Reached (InOrder.project (ofExtra sizes) R.nodeOf m) ∧
       (inOrder R sizes m).AgreedRun (InOrder.project (ofExtra sizes) R.nodeOf m) ∧
@@ -305,7 +305,7 @@ private theorem reached_view {sizes : Extra} (h : Ordered R sizes m)
     (fun _ _ _ _ => trivial)
   have all := SeqRun.reached_of_realizes (R := inOrder R sizes m) (h.realizes real (h.captures (relation_parts real).2.2))
     (h.answers fun u _ => holds u) constants (h.keepsHandles keeps) (h.quietHosts bare) (h.exits exits) (h.starts starts) waiting
-    (h.stateContents contents) (h.keepsHandleTypes rows) plain _ h.here
+    (h.stateContents contents) (h.frozenContents frozen) (h.keepsHandleTypes rows) plain _ h.here
   exact ⟨all.1, all.2.2.1, all.2.2.2⟩
 
 /-- The facts about the objects hold, and the handles are counted, at every
@@ -315,7 +315,7 @@ theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pro
     (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
-    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R) (frozen : FrozenValuesFit R)
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
     (reach : Reaches R.code R.env (Machine.start R.code) m) (limit : NoneTaken m) :
     m.record = true ∧ PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf m ∧ HandlesCountedIn m := by
@@ -324,11 +324,12 @@ theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pro
     ordered_of_read path limit (relation_parts real).1 fun u _ => (relation_parts real).2.1 u trivial
   obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
   obtain ⟨_, agreed, counted⟩ :=
-    reached_view (made limit path) real holds constants keeps bare exits starts waiting contents rows plain
+    reached_view (made limit path) real holds constants keeps bare exits starts waiting contents frozen rows plain
   refine ⟨agreed.agree.1, fun u start finish => ?_, fun o ob look alive => ?_⟩
   · have before := limit.before start finish
-    exact facts_of_runs (fun path => made before path) start before (contents u ⟨start, before⟩) fun sizes h =>
-      (reached_view h real holds constants keeps bare exits starts waiting contents rows plain).1.2.1.toMachineFacts
+    exact facts_of_runs (fun path => made before path) start before (contents u ⟨start, before⟩)
+      (frozen u ⟨start, before⟩) fun sizes h =>
+      (reached_view h real holds constants keeps bare exits starts waiting contents frozen rows plain).1.2.1.toMachineFacts
   · exact (counted o ob look alive).trans (held_view m o)
 
 /-- The premises of the statements about runs, at a machine of such an execution
@@ -338,12 +339,12 @@ theorem premises_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pr
     (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
-    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R) (frozen : FrozenValuesFit R)
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
     (reach : Reaches R.code R.env (Machine.start R.code) m) (limit : NoneTaken m) (clean : ¬ Race m.trace) :
     RunPremises R.code R.env R.tc R.pr R.prog R.nodeOf R.val m := by
   obtain ⟨record, facts, _⟩ :=
-    reached_of_realizes real holds constants keeps bare exits starts waiting contents rows plain reach limit
+    reached_of_realizes real holds constants keeps bare exits starts waiting contents frozen rows plain reach limit
   exact .of_realizes real holds reach limit record clean constants facts
 
 /-! ## The stops -/
@@ -437,11 +438,11 @@ theorem ownershipStepsProgress (real : RealizesProgram R.code R.env R.tc R.pr R.
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R) (edges : EdgeInputs R)
     (owners : programReleasesOwners R.tc R.pr R.prog = true) (copies : ReturnedCopiesOwnNothing R)
-    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R) (frozen : FrozenValuesFit R)
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) :
     OwnershipStopsIn R.code R.env NoneTaken := by
   intro m s why reach limit step owned
-  have given := premises_of_realizes real holds constants keeps bare exits starts waiting contents rows plain
+  have given := premises_of_realizes real holds constants keeps bare exits starts waiting contents frozen rows plain
     reach limit (free m ⟨reach, limit⟩)
   obtain ⟨site, here⟩ := Stops.site_of_stop step owned
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g same =>
@@ -492,21 +493,21 @@ variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] {R : Reali
   (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
   (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
   (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
-  (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
+  (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R) (frozen : FrozenValuesFit R)
   (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
-include real holds constants keeps bare exits starts waiting contents rows plain
+include real holds constants keeps bare exits starts waiting contents frozen rows plain
 
 /-- The objects atomic statements hold or have begun on live at every machine of
 such an execution up to the first taken launch. -/
 theorem statementObjectsLive_of_realizes (m : Machine P) (here : OrderedAt R.code R.env m) : m.statementsLive :=
-  ((InOrder.reached_of_realizes real holds constants keeps bare exits starts waiting contents rows plain here.1
+  ((InOrder.reached_of_realizes real holds constants keeps bare exits starts waiting contents frozen rows plain here.1
     here.2).2.1 m here.1 (.refl _)).statementsLive
 
 /-- The premises of the statements about runs, at a machine of such an execution
 up to the first taken launch whose trace has no race. -/
 theorem premises_of_realizes (m : Machine P) (here : OrderedAt R.code R.env m) (clean : ¬ Race m.trace) :
     R.premises m :=
-  InOrder.premises_of_realizes real holds constants keeps bare exits starts waiting contents rows plain here.1 here.2
+  InOrder.premises_of_realizes real holds constants keeps bare exits starts waiting contents frozen rows plain here.1 here.2
     clean
 
 end
@@ -534,8 +535,8 @@ theorem unadmittedStopsExcluded : UnadmittedStopsExcluded :=
 /-- No strand is stuck for an ownership reason through the first taken launch. -/
 theorem ownershipStepsProgress : OwnershipStepsProgress :=
   fun _ _ _ _ _ _ _ real holds consts free attempt headers named states results keep quiet walks starts
-      edges owners copies waiting contents rows plain =>
+      edges owners copies waiting contents frozen rows plain =>
     InOrder.ownershipStepsProgress real holds consts free attempt headers named states results keep quiet walks starts
-      edges owners copies waiting contents rows plain
+      edges owners copies waiting contents frozen rows plain
 
 end Kernel

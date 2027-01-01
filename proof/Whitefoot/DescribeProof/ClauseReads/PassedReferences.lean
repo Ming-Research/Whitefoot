@@ -210,7 +210,7 @@ theorem passed_to_end {m : Machine SourcePt} (h : LandsAt w permits src env star
   obtain ⟨_, begun, _⟩ := CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called
     body
   exact ⟨kept.1, kept.2, counted, fits, Returns.copy_heads begun directPath ownedₙ
-    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ given ht kept.2⟩
+    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ (h.frozenUnread n₁ (reach₀.tail (s := .strand s) step)).1 given ht kept.2⟩
 
 end ClauseReads
 end Kernel

@@ -61,7 +61,7 @@ theorem entries (inj : ∀ a b, g a = g b → a = b) (p : Place) (code : Nat) :
 theorem desc (seen : NamedAs g ok s t) (p : Place) : descriptor t (p.renamed g) = descriptor s p := by
   simp only [descriptor, word seen]
 
-theorem step (seen : NamedAs g ok s t) (inj : ∀ a b, g a = g b → a = b)
+theorem step (seen : NamedAs g ok s t) (names : RootMap g) (inj : ∀ a b, g a = g b → a = b)
     (tc : TypeCells T) (v : Valuation) (x : Sel) (a : StepR T) :
     selStep tc v t (renamed g x) a = (selStep tc v s x a).map (renamed g) := by
   cases x with
@@ -81,10 +81,18 @@ theorem step (seen : NamedAs g ok s t) (inj : ∀ a b, g a = g b → a = b)
     cases a with
     | index => exact index seen tc v _ _ _
     | deref =>
+      simp only [renamed, selStep, seen.get, frozenRoot names]
+      cases s.get? p with
+      | none => rfl
+      | some h => cases h <;> cases p.root.isFrozen <;> rfl
+    | content =>
       simp only [renamed, selStep, seen.get]
       cases s.get? p with
       | none => rfl
-      | some h => cases h <;> rfl
+      | some h =>
+        cases h with
+        | owned v => cases v <;> first | rfl | simp [Held.renamed, renamed, Place.renamed, names.frozen]
+        | _ => rfl
     | key | keys =>
       simp only [renamed, selStep, seen.get]
       cases s.get? p with
@@ -136,12 +144,12 @@ theorem bound (seen : NamedAs g ok s t) (tc : TypeCells T) (v : Valuation) (x : 
     (renamed g x).stepBound tc v t a = x.stepBound tc v s a := by
   cases x <;> cases a <;> first | rfl | simp only [renamed, Sel.stepBound, Sel.len?, Sel.pageBound, word seen, List.length_map]
 
-theorem formed (seen : NamedAs g ok s t) (inj : ∀ a b, g a = g b → a = b)
+theorem formed (seen : NamedAs g ok s t) (names : RootMap g) (inj : ∀ a b, g a = g b → a = b)
     (tc : TypeCells T) (v : Valuation) (x : Sel) (a : StepR T) :
     formationStep tc v t (renamed g x) a = (formationStep tc v s x a).map (renamed g) := by
   rw [formationStep, formationStep, shape seen, bound seen]
   split
-  · exact step seen inj _ _ _ _
+  · exact step seen names inj _ _ _ _
   · rfl
 
 theorem walk {left right : Sel → StepR T → Option Sel}
@@ -199,7 +207,7 @@ theorem path (seen : NamedAs g ok s t) (names : RootMap g) (inj : ∀ a b, g a =
       (concretize tc v s (rootAct home base p.root) p).map (renamed g) := by
   unfold concretize
   rw [root seen names eq]
-  exact walk (step seen inj tc v) _ _
+  exact walk (step seen names inj tc v) _ _
 
 theorem selectionAt (seen : NamedAs g ok s t) (names : RootMap g) (inj : ∀ a b, g a = g b → a = b)
     {home : String → ActId} {base : ActId} (eq : ∀ n, g (.binding (home n) n) = .binding base n)

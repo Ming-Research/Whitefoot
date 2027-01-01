@@ -7,8 +7,9 @@ public import Whitefoot.OwnProofs.WalkOrder
 # The creations on one path to a machine
 
 `Trail R m H` says that `H` lists the objects a run starts with
-(`startCreations`), each with the type of its state, and those created on one
-path from the start to machine `m`, each with the type its creation made it at. An
+(`startCreations`), each with its kind and the type of its value, and those created on one
+path from the start to machine `m`, each with the kind and the type its creation
+made it at. An
 object's identity is its origin and its count there, so paths that part at a
 branch can create one identity at two types, and each path has a list of its
 own. Each creation on a path to `m` (`CreatedAs`) is in the list of a trail to

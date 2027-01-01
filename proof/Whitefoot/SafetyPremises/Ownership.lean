@@ -159,6 +159,7 @@ structure OwnershipPremises : Prop where
   edges : RaceFreeRuns (R.started src start received) env → EdgeInputs (w.realized src env start received)
   waits : ∃ waits, WaitsFormed waits (R.bodies src)
   contents : RaceFreeRuns (R.started src start received) env → StateContentsFit (w.realized src env start received)
+  frozen : RaceFreeRuns (R.started src start received) env → FrozenValuesFit (w.realized src env start received)
   types : RaceFreeRuns (R.started src start received) env → RowsKeepHandleTypes (w.realized src env start received)
   literals : literalsWithoutHandles (R.bodies src) = true
 

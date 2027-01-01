@@ -77,11 +77,12 @@ def runningAll (m : M) (test : Strand Pt → F → Bool) : Bool :=
 def node (m : M) : Bool :=
   envFree secondCaseLowered m && m.record &&
     (m.strands.all fun s => noStatement m s && noDelivery s && s.frames.tail.all fun f => (captures m f).isEmpty) &&
-    (statementObjectsLiveB m && m.members.isEmpty) &&
+    (statementObjectsLiveB m && handlesLiveB m && m.members.isEmpty) &&
     runningAll m fun s f =>
       frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } (valuation m f)
         ins m s f && noCreation (rowResult m s f) &&
-        frameFactsB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } ins m s f
+        (frameFactsB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } ins m s f &&
+          rowHandlesHeld secondCaseLowered m s f)
 
 /-- Only the generated bound is used. Check the shape of the translation
 before using its decision, since a general obligation can also be scoped. -/

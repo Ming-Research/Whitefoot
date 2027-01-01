@@ -9,6 +9,7 @@ public import Whitefoot.OwnProofs.RowOperands
 public import Whitefoot.RowActsStatements
 public import Whitefoot.SafetyProof
 public import Whitefoot.StateProof.CallWrites.Roots
+public import Whitefoot.StateProof.EntryApart
 public import Whitefoot.StateProof.OwnEntry
 public import Whitefoot.StateProof.RowTrail
 public import Whitefoot.ViewsProof.Program
@@ -40,6 +41,7 @@ namespace Kernel
 namespace DescribeProof.OwnWriteApart
 
 open StateProof RootsMade FormalsApart StateProof.UnderRow
+open StateProof.EntryApart (physical_root)
 open StateProof.Extend (fresh_name wellFormed_iff)
 
 /-! ## The node of a row -/
@@ -253,6 +255,31 @@ theorem formal_at (K : RowFacts R w permits src env start received m prior s f i
     cases hq'
     exact (covers_iff.1 (held_covered F.held e he)).1
 
+/-- What the reference passed to a parameter leads into is no frozen value. -/
+theorem formal_ordinary (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
+    {acts : List (Act (R.setting src))} {held : SValuation → Prop} (on : OnEdge R src m prior s f acts st a held)
+    {v : SValuation} (cover : CoversUnder (R.setting src) st a v) (rooted : st.formalsRooted = true) {r ver : String}
+    (mem : (r, ver) ∈ st.roots) {d : FormalReads} (hd : st.formal? r = some d) {q : Place}
+    (place : a.place r = some q) : q.root.isFrozen = false := by
+  obtain ⟨q', place', agree⟩ := cover.2.2.2.1 (r, ver) mem
+  dsimp only at place' agree
+  obtain rfl := Option.some.inj (place.symm.trans place')
+  unfold RootAgreement at agree
+  rw [hd] at agree
+  dsimp only at agree
+  obtain ⟨c, ty, F⟩ := Iterations.formalParts_of K.premises.laws agree
+  have entry := K.reach.entered acts st a held on r d c hd (CallWrites.formal_frame cover rooted mem hd F).1
+  have plain := (K.premises.frozenUnread m K.premises.reaches).1 _ c entry
+  have typed := F.held
+  cases c with
+  | owned => cases typed
+  | ref q0 ks =>
+    simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at typed
+    exact plain q (ref_places.mpr (.inl typed.1.2))
+  | range b0 es ks =>
+    simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at typed
+    exact plain q (range_places.mpr (.inr (.inl typed.1.1.1.2)))
+
 /-! ## The store a parameter is read in -/
 
 section Stores
@@ -285,23 +312,6 @@ theorem protected_at {a b : ArrivalAt σ} {d : FormalReads} {c : Held} (capA : a
   | some ty =>
     dsimp only
     rw [inputs, entry, content]
-
-/-- What a reference shows lies under the roots of the places it holds. -/
-theorem physical_root {c : Held} {y : ObservedPart} {z : Place} (h : physicalObservation c y = some z) :
-    ∃ e ∈ heldPlaces c, z.root = e.root := by
-  cases c with
-  | owned => cases h
-  | ref q ks =>
-    have h : some (⟨q.root, q.path ++ y.path⟩ : Place) = some z := h
-    cases h
-    exact ⟨q, List.mem_singleton.2 rfl, rfl⟩
-  | range b es ks =>
-    cases path : y.path with
-    | nil => simp [physicalObservation, path] at h
-    | cons i rest =>
-      simp only [physicalObservation, path] at h
-      obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.1 h
-      exact ⟨e, List.mem_of_getElem? he, rfl⟩
 
 end Stores
 
@@ -603,7 +613,7 @@ theorem written_placed (K : RowFacts R w permits src env start received m prior 
     rw [alike]
     exact K.reach.placed act st a held on v hv cover p c at_
   refine ⟨typed, placed_of_attributed (step := true) K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hd hver
-    hty ?_⟩
+    hty (by rw [root]; exact formal_ordinary K on cover rooted mem hd place) ?_⟩
   rw [attributed_at (a := a) (b := { a with store := t }) hd F.held F.held rfl rfl content]
   exact attributed
 
@@ -919,7 +929,7 @@ theorem attributed_through (K : RowFacts R w permits src env start received m pr
   letI := R.bodyTypes src
   have laws := K.premises.laws
   have rooted : st.formalsRooted = true := formed_rooted formed rfl
-  obtain ⟨u, p0, mem, hver, _, _⟩ := written_root laws wf cover formed at_ into put
+  obtain ⟨u, p0, mem, hver, hp0, atRoot⟩ := written_root laws wf cover formed at_ into put
   cases hd : st.formal? r with
   | none =>
     simp only [attributedWrite, hd]
@@ -943,7 +953,7 @@ theorem attributed_through (K : RowFacts R w permits src env start received m pr
       steps res (w.callVal m f) (K.node.projection y hy _ param)
     have direct := (ViewsProof.stepwise_at steps res).2.1
     refine OwnEntry.written_attributed (k := k) F.listed F.read entry res' sh vals hd F.held hver hty F.mode F.typed F.sel stands
-      variants fits ?_ plain hz under fun e' l' ne above => ?_
+      variants fits ?_ plain hz under (by rw [atRoot]; exact formal_ordinary K on cover rooted mem hd hp0) fun e' l' ne above => ?_
     · exact CallProof.deref_of.1 direct
     · obtain ⟨more, eq⟩ : ∃ more, p = e'.below (l' ++ more) := by
         obtain ⟨hr, more, hp⟩ := covers_iff.1 above

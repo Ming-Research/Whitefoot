@@ -79,7 +79,17 @@ theorem index (seen : NamedAs g ok s t) (tc : TypeCells T) (v : Valuation)
     simp only [renamed, selStep, List.getElem?_map]
     cases es[v i]? <;> rfl
 
-theorem indexed [DecidableEq T] (seen : NamedAs g ok s t) (tc : TypeCells T) (v : Valuation)
+theorem frozenRoot (names : RootMap g) (p : Place) :
+    (p.renamed g).root.isFrozen = p.root.isFrozen := by
+  change (g p.root).isFrozen = _
+  cases p.root with
+  | binding a x => obtain ⟨_, h⟩ := names.binding a x; rw [h]; rfl
+  | state o => rw [names.state]
+  | frozen o => rw [names.frozen]
+  | constant x => rw [names.constant]
+  | word o => rw [names.word]
+
+theorem indexed [DecidableEq T] (seen : NamedAs g ok s t) (names : RootMap g) (tc : TypeCells T) (v : Valuation)
     (a : ActId) (x : String) (ty : T) (i : Sym) (q : Place)
     (name : q.renamed g = Place.binding a x) {actual : Sel}
     (hit : (selStep tc v s (.one q) .deref).bind
@@ -88,10 +98,10 @@ theorem indexed [DecidableEq T] (seen : NamedAs g ok s t) (tc : TypeCells T) (v 
       viewed.capture [] = (actual.capture []).renamed g := by
   have deref : selStep tc v t (.one (q.renamed g)) .deref =
       (selStep tc v s (.one q) .deref).map (renamed g) := by
-    simp only [selStep, seen.get]
+    simp only [selStep, seen.get, frozenRoot names]
     cases s.get? q with
     | none => rfl
-    | some h => cases h <;> rfl
+    | some h => cases h <;> cases q.root.isFrozen <;> rfl
   refine ⟨renamed g actual, ?_, capture _⟩
   change (selStep tc v t (.one (Place.binding a x)) .deref).bind
     (fun u => selStep tc v t u (.index ty i)) = _

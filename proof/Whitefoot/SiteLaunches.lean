@@ -353,6 +353,14 @@ noncomputable def siteReading (c : Started SiteCode) (env : Env) : LaunchReading
   targets m₀ f t := headerTarget (launchLedger c env m₀ f) (siteLaunchStore c env m₀ f) f.act t.2
   store := siteLaunchStore c env
   place pt act p := p.renamed (swapOwner act (homeIn pt.inside act))
+  frozen pt act x := by
+    change (swapOwner act (homeIn pt.inside act) x.root).isFrozen = x.root.isFrozen
+    cases x.root with
+    | binding a n =>
+      obtain ⟨_, eq⟩ := (swapOwner_rootMap act (homeIn pt.inside act)).binding a n
+      rw [eq]
+      rfl
+    | _ => rfl
   keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (homeIn pt.inside act)) h
   covers _ _ _ _ h := Place.renamed_covers h
 
@@ -453,28 +461,34 @@ theorem kept_duringCall : ∀ ss : List (StepR String), ss.all isKept = true →
     rw [kept_duringCall (t :: ss) rest]
 
 /-- For a private current target, following its relative suffix stays
-under the prefix the view selects. The target can differ in each run.
+within the prefix or a frozen value reached through it. Ordinary places
+remain physically under the prefix. The target can differ in each run.
 The enclosure premise is the cover check of `Loc.targetHeld` [REF-1]. -/
 theorem SitePlace.privateSelection {p : SitePlace} {t : CurrentTarget} {v : Valuation}
     {st : Store} {act : ActId} {targets : Nat × String → Option Sel} {base result : Sel}
     (current : p.current = some t) (inside : p.localHeader t.loop = true)
     (kept : p.place.steps.all isKept = true)
-    (bound : locSelects siteCells v st act (.cover p.place (0, targetName t.loop t.holder) [] false)
+    (bound : locSelects siteCells v st act (.cover p.place (0, targetName t.loop t.holder) [] {})
       base.places base.base? = true)
     (resolved : StepR.deref ∉ t.steps) (walk : stepsFrom siteCells v st base t.steps = some result)
     {x : Place} (selected : x ∈ result.places) :
     ∃ s, p.loc.duringCall.select siteCells v st act targets = some s ∧
-      ∃ y ∈ s.reach, y.covers x = true := by
+      Joins.Covered st (some s) x ∧
+      (x.root.isFrozen = false → ∃ y ∈ s.reach, y.covers x = true) := by
   have under := RowComparison.encloses_steps resolved walk (Joins.cover_iff.mp bound)
-  have reaches := (under.1 x selected).reach
+  have reaches := under.1 x selected
   have eq : p.loc.duringCall = .path p.place := by
     simp [SitePlace.loc, current, inside, Loc.duringCall, RPlace.duringCall, kept_duringCall _ kept]
   rw [eq]
   cases h : concretize siteCells v st act p.place with
-  | none => rw [h] at reaches; simp [ovReach] at reaches
+  | none =>
+    rw [h] at reaches
+    rcases reaches with ⟨_, mem, _⟩ | ⟨_, mem, _⟩
+    · exact absurd mem ov_cell_none
+    · exact absurd mem ov_reach_none
   | some s =>
     rw [h] at reaches
-    exact ⟨s, h, reaches⟩
+    exact ⟨s, h, reaches, fun nf => (reaches.under nf).reach⟩
 
 /-- A place of field, payload, element and range steps is during a call what it is before. -/
 theorem SitePlace.loc_duringCall {p : SitePlace} (h : p.current = none ∧ p.place.steps.all isKept = true) :

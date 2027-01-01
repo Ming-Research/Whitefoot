@@ -4,6 +4,7 @@ public import Whitefoot.CallReadStatements
 public import Whitefoot.ConcurrencyProof.StepActs
 public import Whitefoot.DescribeProof.Since
 public import Whitefoot.OwnProofs.LeftNode
+public import Whitefoot.OwnProofs.PassedValid
 
 /-!
 # From a row to the strand's next machine in the activation (part L8, #2028)
@@ -59,7 +60,8 @@ theorem host_since (lands : R.Landed m') (reach : Reaches R.code R.env (Machine.
   · subst supplied
     exact .inr (left.supplied owned run step (Others.production_unbinding owned step))
   · refine .inr (left.others owned run lands.arrived.2.2.1 lands.run (running_of_stepAt step) live
-      (record_kept owned found mine supplied step live) (fun x found busy => ?_) fun x found busy => ?_)
+      (record_kept owned found mine supplied step live) (fun x found busy => ?_) (fun x found busy => ?_)
+      (CallWrites.step_calm owned step after))
     · exact Others.source_keeps owned run after step mine supplied found busy
     · exact Others.source_apart owned run after step live mine supplied found busy
 

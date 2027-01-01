@@ -72,18 +72,19 @@ theorem roots_readable {m : Machine SourcePt} (reach : (w.realized src env start
     (live : m.ended = none) {s : StrandId} {st : Strand SourcePt} (found : m.strand? s = some st)
     {g : Frame SourcePt} (hg : g ∈ st.frames) (own : g.act.1 = s) {x : String} {i : Nat} {ts : List Place}
     {base : RefSupport} (last : lastBind m.trace (.binding g.act (entryName x)) = some (i, ts, base))
-    (near : ExitFacts.rootsOf ts base (ExitFacts.accessible .machine g.act)) :
+    (near : ExitFacts.rootsOf ts base (ExitFacts.accessible .machine g.act))
+    (plain : ExitFacts.rootsOf ts base (·.isFrozen = false)) :
     ExitFacts.rootsOf ts base (Readable ActOrder.machine.home s st.holding) := by
   have held : ∀ o, ExitFacts.UsesState ts base o → o ∈ st.holding := fun o uses =>
     StateHeld.named_held atomicStackHolds reach live found g hg o (.inl ⟨x, i, ts, base, last, uses⟩)
   constructor
   · intro q hq
-    refine readable_of_accessible (ord := .machine) (act := g.act) own _ (near.1 q hq) ?_
+    refine readable_of_accessible (ord := .machine) (act := g.act) own _ (plain.1 q hq) (near.1 q hq) ?_
     cases eq : q.root with
     | state o => exact held o (.inl (.inl ⟨q, hq, eq⟩))
     | _ => exact True.intro
   · intro q hq
-    refine readable_of_accessible (ord := .machine) (act := g.act) own _ (near.2 q hq) ?_
+    refine readable_of_accessible (ord := .machine) (act := g.act) own _ (plain.2 q hq) (near.2 q hq) ?_
     cases eq : q.root with
     | state o =>
       rcases List.mem_append.1 hq with hq | hq
@@ -101,6 +102,7 @@ theorem kept_since (h : DescribePremises w permits src env start received)
     (ex : Execution (R.started src start received) env ms) {m₀ : Machine SourcePt} {before : List (Machine SourcePt)}
     {s : StrandId} {act : ActId} (own : act.1 = s) {x : String} {ts : List Place} {base : RefSupport}
     (near : ExitFacts.rootsOf ts base (ExitFacts.accessible .machine act))
+    (plain : ExitFacts.rootsOf ts base (·.isFrozen = false))
     {v : Held} (targets : v.targets = some ts) (support : v.support = base)
     (kept : ∀ m m' by_, Reaches (R.code src) env m₀ m → by_ = .strand s ∨ by_ = .host s →
       stepAt (R.code src) env m by_ = some m' → (∃ st ∈ m'.strands, ∃ g ∈ st.frames, g.act = act) →
@@ -147,7 +149,7 @@ theorem kept_since (h : DescribePremises w permits src env start received)
           exact OtherRoots.strand_of reached hst
         obtain ⟨⟨j, copy⟩, _⟩ := was (entryName x) (.inr rfl)
         have roots := roots_readable reached liveP found hg (ids.trans id_) (by rw [act_]; exact copy)
-          (by rw [act_]; exact near)
+          (by rw [act_]; exact near) plain
         obtain ⟨new, trace, apart⟩ := Others.source_apart (R := (w.realized src env start received).run) reached run
           ((h.lands free ex').edge (newest_reached ex0) step) step live (fun e => mine (.inl e)) (fun e => mine (.inr e))
           found (List.ne_nil_of_mem hg)
@@ -190,6 +192,7 @@ theorem kept_at_return (h : DescribePremises w permits src env start received)
     obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reached₀ _ _ _ (bound y mem) targets
     exact ⟨⟨i, last⟩, bindings.valid y v ts mem targets⟩
   obtain ⟨since, all⟩ := kept_since h free ex own₀ (StackOrder.targetsAt reached₀ (bound x given) targets)
+    (((h.frozenUnread m₀ (newest_reached ex₀)).1).roots (bound x given) targets)
     targets rfl keeps.kept recorded stays later n within (List.suffix_refl _) returns.ready.1
   obtain ⟨store, events, row, rfl⟩ := returns.row
   rw [same]

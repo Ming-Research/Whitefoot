@@ -56,7 +56,8 @@ theorem ended_reference {R : Reader} {w : Witness R} {permits : HostPermits} {sr
         (FrameSteps.row_holds (R := Q.run) owned (Realized.run_running.mpr run) ran s ne).1 x t ⟨v, ts, root, targets, .inl sel⟩
       have pointed := (origin.given z p points).1
       have more : Parameters.Pointed Q strand.holding g.readAct (g' :: callers) ⟨p.root, []⟩ :=
-        { reaches := pointed.reaches
+        { ordinary := pointed.ordinary
+          reaches := pointed.reaches
           away := pointed.away
           states := fun o at_ => (pointed.states o at_).imp_right fun ⟨x, mem, open_⟩ =>
             ⟨x, List.mem_cons_of_mem _ mem, open_⟩
@@ -107,9 +108,9 @@ structure CallerBack (R : Reader) (src : SourceProgram) (m atEnd : Machine Sourc
 /-- A place the caller may name, at an object its strand holds, is one the
 callee's end leaves. -/
 private theorem reachable_kept {s : StrandId} {a k : ActId} {holding : List ObjId} (mine : a.1 = s)
-    (higher : a.2 < k.2) {r : Root} (near : ExitFacts.accessible ActOrder.machine a r) (held : ExitFacts.stateHeld holding r) :
+    (higher : a.2 < k.2) {r : Root} (ordinary : r.isFrozen = false) (near : ExitFacts.accessible ActOrder.machine a r) (held : ExitFacts.stateHeld holding r) :
     KeptRoot s holding k r := by
-  refine ⟨readable_of_accessible (ord := .machine) mine r near held, fun y eq => ?_⟩
+  refine ⟨readable_of_accessible (ord := .machine) mine r ordinary near held, fun y eq => ?_⟩
   rw [eq] at near
   exact Nat.not_le_of_lt higher near.le
 
@@ -206,11 +207,11 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
       r' prev p loc v get ref
   · intro x v get valid q mem
     rw [← own] at get valid
-    have near := Arrivals.stores_within (h.lands free ex) ex m List.mem_cons_self f.readAct x v get q mem
+    obtain ⟨near, ordinary⟩ := Arrivals.stores_within (h.lands free ex) ex m List.mem_cons_self f.readAct x v get q mem
     have obj := ready_held h free reach ready found x v get valid q mem
     rw [holding] at obj
     rw [own] at near
-    exact reachable_kept mine higher near obj
+    exact reachable_kept mine higher ordinary near obj
   · intro x v get valid q mem
     cases targets : v.targets with
     | none =>
@@ -218,13 +219,17 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
       | owned => cases mem
       | ref | range => cases targets
     | some ts =>
+      have ordinary : q.root.isFrozen = false := by
+        have stored := get
+        rw [endEq, Machine.afterRow_store] at stored
+        exact ((h.frozenUnread n reachN).2 s under k _ _ _ runN ran).1 _ v stored q mem
       have mem : q ∈ ts ∨ q ∈ v.support.places := by
         have := List.mem_append.1 mem
         rwa [targets] at this
       obtain ⟨i, _, last, _⟩ := loggedEnd (.binding g.act x) v ts get targets
       have bounded := BoundRoots.return_within h free ex kept.ends x i ts v.support last
       have near : ExitFacts.accessible ActOrder.machine g.act q.root := mem.elim (bounded.1 q) (bounded.2 q)
-      refine reachable_kept mine higher near ?_
+      refine reachable_kept mine higher ordinary near ?_
       cases root : q.root with
       | state o =>
         have there := (quietRow x).symm.trans last
@@ -244,6 +249,7 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
       exact List.mem_cons_self
     rw [← savedN] at hd
     have near := OtherRoots.dest_readable (R := Q.run) ownedN liveN mem top hd
+      (FrozenFrames.all_dests_unfrozen ownedN (h.runsAt free reachN).owned.2 liveN runningN top d hd)
     rw [ExitOthers.strand_id runningN] at near
     exact ⟨near, fun x eq => Nat.lt_irrefl _ ((StackOrder.destsBelow ownedN mem k top d hd).2 k.act x eq)⟩
 

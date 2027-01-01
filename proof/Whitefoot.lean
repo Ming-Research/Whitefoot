@@ -923,6 +923,7 @@ public import Whitefoot.OwnProofs.Joins
 public import Whitefoot.OwnProofs.TargetIdentities
 public import Whitefoot.OwnProofs.SelectorIdentities
 public import Whitefoot.OwnProofs.KeySetCalls
+public import Whitefoot.OwnProofs.HandlePaths
 public import Whitefoot.OwnProofs.KeySetEdges
 public import Whitefoot.OwnProofs.KeySetEdits
 public import Whitefoot.OwnProofs.KeySetHeads
@@ -976,6 +977,8 @@ public import Whitefoot.OwnProofs.FrameSteps
 public import Whitefoot.OwnProofs.ExitFrames
 public import Whitefoot.OwnProofs.ExitHistory
 public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.OwnProofs.Anchors
+public import Whitefoot.OwnProofs.SharedHolders
 public import Whitefoot.OwnProofs.StackLocal
 public import Whitefoot.OwnProofs.ExitSeparate
 public import Whitefoot.OwnProofs.ExitOthers
@@ -1024,6 +1027,8 @@ public import Whitefoot.OwnProofs.SlotOfFit
 public import Whitefoot.OwnProofs.WriteSource
 public import Whitefoot.OwnProofs.WrittenFits
 public import Whitefoot.OwnProofs.WrittenRoots
+public import Whitefoot.OwnProofs.WrittenUnfrozen
+public import Whitefoot.OwnProofs.EntryAnchors
 public import Whitefoot.OwnProofs.EntryOccupancy
 public import Whitefoot.OwnProofs.StoreEdits
 public import Whitefoot.OwnProofs.RowEdits
@@ -1053,6 +1058,12 @@ public import Whitefoot.OwnProofs.Waiting
 public import Whitefoot.OwnProofs.WaitingCreate
 public import Whitefoot.OwnProofs.Aliasing
 public import Whitefoot.OwnProofs.Consequences
+public import Whitefoot.OwnProofs.Reach
+public import Whitefoot.OwnProofs.ReachRoots
+public import Whitefoot.OwnProofs.ReachTypes
+public import Whitefoot.OwnProofs.FrozenLocations
+public import Whitefoot.OwnProofs.FrozenBindings
+public import Whitefoot.OwnProofs.FrozenSteps
 public import Whitefoot.OwnProofs.Resolution
 public import Whitefoot.OwnProofs.OccupiedSlots
 public import Whitefoot.OwnProofs.RangeLength
@@ -1094,6 +1105,8 @@ public import Whitefoot.OwnProofs.RowControl
 public import Whitefoot.OwnProofs.RowStatements
 public import Whitefoot.OwnProofs.StartStep
 public import Whitefoot.OwnProofs.ShareStep
+public import Whitefoot.OwnProofs.QuietSteps
+public import Whitefoot.OwnProofs.FrozenFrames
 public import Whitefoot.OwnProofs.OtherStrands
 public import Whitefoot.OwnProofs.RowStepsAgree
 public import Whitefoot.OwnProofs.UpdateTarget
@@ -1707,6 +1720,7 @@ public import Whitefoot.OwnProofs.PartRows
 public import Whitefoot.OwnProofs.CutRow
 public import Whitefoot.OwnProofs.PartBoundaries
 public import Whitefoot.OwnProofs.EventCut
+public import Whitefoot.OwnProofs.WritesPermitted
 public import Whitefoot.OwnProofs.AccessAdmission
 public import Whitefoot.OwnProofs.EntryWrites
 public import Whitefoot.OwnProofs.EventAccesses

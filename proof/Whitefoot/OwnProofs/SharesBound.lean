@@ -87,7 +87,7 @@ theorem surviving_clear {a : AState Ty} {x : String} {T : Ty} (decl : c.body.dec
         | false => rfl
         | true =>
           have same : q.root = .binding act x := (ov_covers_iff.mp under).1
-          rw [roots q hq] at same
+          rw [roots q hq ((congrArg Root.isFrozen same).trans rfl)] at same
           exact (root (start_binding outside start same)).elim
       cases held : w.held with
       | owned v => rfl
@@ -98,6 +98,21 @@ theorem surviving_clear {a : AState Ty} {x : String} {T : Ty} (decl : c.body.dec
           exact List.mem_singleton_self q
         simp [Held.selectsInside, away q (.inl mem)]
       | range q es _ => exact away q (.inr (by rw [held]; rfl))
+
+/-- `surviving_clear` of a reference that may lie in a frozen value, which no
+write of a binding reaches [SHARE-1]. -/
+theorem surviving_held {a : AState Ty} {x : String} {T : Ty} (decl : c.body.decl? x = some (T, .own))
+    (mem : h ∈ (writeEffect c a (wholeOf x)).holders) (valid : h.invalid = none)
+    (known : HeldFrozen s act c.body h ∨ ∃ w : RowSelection Ty, w.Witness c.tc val act G s rt c.body h)
+    (resolved : ∀ l ∈ h.targets, Joins.Resolved l)
+    (wf : rangesWellFormed s = true) (typed : rt (.binding act x) = some T)
+    (outside : passedRefsOutside s act = true) {held : Held} (root : s.root? (.binding act h.name) = some held) :
+    held.selectsInside (Place.binding act x) = false := by
+  rcases known with ⟨v, hv, inside, _⟩ | ⟨w, hw⟩
+  · rw [Option.some.inj (root.symm.trans hv)]
+    exact WaitingKept.frozen_clear inside rfl
+  · rw [Option.some.inj (root.symm.trans hw.1.1)]
+    exact surviving_clear decl mem valid hw (resolved w.loc hw.1.2.2.1) wf typed outside
 
 /-- A reference the analysis holds valid after a write of a whole own-mode
 binding depends on no key set in the binding: an argument's lies outside the
@@ -115,7 +130,9 @@ theorem surviving_missed (law : LawfulCells c.tc) {a : AState Ty} {x : String} {
   | true =>
     exfalso
     have here : k.root = .binding act x := (ov_covers_iff.mp hit).1
-    rcases keys held root k hk with entry | ⟨d, hd, _, v, _, reads⟩
+    rcases FrozenBindings.KeysOf.cases (keys held root) hk with frozen | entry | ⟨d, hd, _, v, _, reads⟩
+    · rw [here] at frozen
+      cases frozen
     · have out := (apart k entry).1
       simp [outsideAct, here] at out
     · have reads := KeySets.reads_iff.mp reads
@@ -127,11 +144,11 @@ theorem surviving_missed (law : LawfulCells c.tc) {a : AState Ty} {x : String} {
         cases miss
       | false =>
         obtain ⟨z, start, eq⟩ := reads_start wf reads
-        have same := start_binding outside start (eq.symm.trans here)
+        have same := start_binding outside start ((eq ((congrArg Root.isFrozen here).trans rfl)).symm.trans here)
         have test := (survivesWrite mem valid (by simp [Body.placeTy, wholeOf, decl, stepsTy, prim])
           (.path (wholeOf x)) (by simp [resolve, wholeOf])).2 d hd
-        have hits : mayPrefixOrSelf c.tc c.proves (.path (wholeOf x)) d.selector = true :=
-          LiveTargets.whole_hits c x (by rw [← same]; cases d.selector <;> rfl)
+        have hits : mayPrefixOrSelf c.tc c.proves (.path (wholeOf x)) d = true :=
+          LiveTargets.whole_hits c x (by rw [← same]; cases d <;> rfl)
         rw [test] at hits
         cases hits
 
@@ -199,7 +216,7 @@ theorem own_free (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.prog[f
   have eq : x = n := (Root.binding.inj same).2
   subst eq
   obtain ⟨r, sel⟩ := ReferenceNames.selects_some targets
-  rcases names x r ⟨held, ts, root, targets, .inl sel⟩ with ⟨t, ref⟩ | ⟨y, rfl⟩
+  rcases names x r ⟨held, ts, root, targets, .inl sel⟩ with ⟨t, ref⟩ | ⟨y, _, rfl⟩
   · rw [decl] at ref
     cases ref
   · rw [Creation.entry_machine] at user
@@ -279,10 +296,12 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
       rw [← output]
       exact hy
     rw [types]
-    refine shared.put law (paths y hy valid) wf put plain (fun c eq => by cases eq) place (fun held root => ?_)
+    refine shared.put (fun _ => rfl) law (paths y hy valid) wf put plain (fun c eq => by cases eq) (by rfl) place (fun held root => ?_)
       (fun held root k hk _ => surviving_missed (c := ctxAt R.tc (R.pr fn) b j) law decl mem valid shared.2 apart wf
         typed outside root k hk) free
-    obtain ⟨w, hw⟩ := shared.1
+    rcases shared.1 with ⟨v, hv, inside, _⟩ | ⟨w, hw⟩
+    · rw [Option.some.inj (root.symm.trans hv)]
+      exact WaitingKept.frozen_clear inside rfl
     have clear := surviving_clear (c := ctxAt R.tc (R.pr fn) b j) decl mem valid hw
       (paths y hy valid w.loc hw.1.2.2.1).1 wf typed outside
     rw [Option.some.inj (root.symm.trans hw.1.1)]
@@ -294,8 +313,8 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     have same : ∀ r, ExitFacts.accessible R.order g.act r → m'.store.root? r = u.root? r := fun r reached => by
       rw [set]
       exact Store.root?_setRoot_other _ _ (other r reached)
-    exact Keeps.kept reach wf (.of_same fun n => same _ ExitFacts.accessible.self)
-      (fun r named => same r (below g hg r named)) (fun r _ _ => congrFun types r) (keeps g hg)
+    exact Keeps.kept reach wf (.of_same fun n => same _ ExitFacts.accessible.self) (.of_all fun x => same (.frozen x) True.intro)
+      (fun r _ named => same r (below g hg r named)) (fun r _ _ => congrFun types r) (keeps g hg)
 
 end Step
 

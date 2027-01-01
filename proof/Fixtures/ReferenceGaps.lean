@@ -19,22 +19,22 @@ def tid : Nat × String := (3, "cur")
 
 /-! ## A write at or below a cover's anchor keeps a reference at or above it [REF-2] -/
 
-#guard !mayProperPrefix cells noAnswer (.cover (B "x") tid [] false) (.path (B "x"))
-#guard !mayProperPrefix cells noAnswer (.cover ⟨.state "s", []⟩ tid [] false) (.path ⟨.state "s", []⟩)
-#guard !mayProperPrefix cells noAnswer (.cover (at_ "x" [.field 0]) tid [] false) (.path (B "x"))
+#guard !mayProperPrefix cells noAnswer (.cover (B "x") tid [] {}) (.path (B "x"))
+#guard !mayProperPrefix cells noAnswer (.cover ⟨.state "s", []⟩ tid [] {}) (.path ⟨.state "s", []⟩)
+#guard !mayProperPrefix cells noAnswer (.cover (at_ "x" [.field 0]) tid [] {}) (.path (B "x"))
 -- A consumption is also none of the paths at the anchor, and one strictly
 -- below it is none at a place above.
-#guard !mayPrefixOrSelf cells noAnswer (.cover (at_ "x" [.field 0]) tid [] false) (.path (B "x"))
+#guard !mayPrefixOrSelf cells noAnswer (.cover (at_ "x" [.field 0]) tid [] {}) (.path (B "x"))
 -- Controls: the anchor itself may be the consumed place, an element of a range
 -- is at the level of the range's elements, and a parameter may start at them.
-#guard mayPrefixOrSelf cells noAnswer (.cover (B "x") tid [] false) (.path (B "x"))
+#guard mayPrefixOrSelf cells noAnswer (.cover (B "x") tid [] {}) (.path (B "x"))
 #guard mayPrefixOrSelf cells noAnswer
-  (.cover (at_ "x" [.range "Range<u64>" 0 1, .index "Range<u64>" 0]) tid [] false) (.path (at_ "x" [.range "Range<u64>" 0 1]))
+  (.cover (at_ "x" [.range "Range<u64>" 0 1, .index "Range<u64>" 0]) tid [] {}) (.path (at_ "x" [.range "Range<u64>" 0 1]))
 #guard mayPrefixOrSelf cells noAnswer
-  (.cover ⟨.refParam "p", [.index "Range<u64>" 0]⟩ tid [] false) (.path ⟨.refParam "p", []⟩)
+  (.cover ⟨.refParam "p", [.index "Range<u64>" 0]⟩ tid [] {}) (.path ⟨.refParam "p", []⟩)
 -- Controls: a sibling below the anchor may lie below the written place.
-#guard mayProperPrefix cells noAnswer (.cover (B "x") tid [] false) (.path (at_ "x" [.field 0]))
-#guard mayProperPrefix cells noAnswer (.cover (B "x") tid [] false) (.cover (B "x") (3, "other") [] false)
+#guard mayProperPrefix cells noAnswer (.cover (B "x") tid [] {}) (.path (at_ "x" [.field 0]))
+#guard mayProperPrefix cells noAnswer (.cover (B "x") tid [] {}) (.cover (B "x") (3, "other") [] {})
 
 /-- `writeThroughCover` with `keep`, formed at `x` or at `x.1`, read after the
 write through the cursor. -/
@@ -60,28 +60,28 @@ def cursorWrite (kept : RPlace T) (t : T) (read : RPlace T) : Lowered := { prog 
 /-! ## A loop header holds one description of each root [REF-1] -/
 
 def entered : Holder T := { name := "cur", targets :=
-  [.cover (at_ "e" [.field 0]) (1, "cur") [] false, .cover (at_ "e" [.field 1]) (2, "cur") [] false] }
+  [.cover (at_ "e" [.field 0]) (1, "cur") [] {}, .cover (at_ "e" [.field 1]) (2, "cur") [] {}] }
 
 /-- What a loop header takes of a variable its loop may rebind. -/
 def seeded (ls : List (Loc T)) : List (Loc T) :=
   ((({ entered with targets := ls } : Holder T).atHeader 3 ["cur"]).joinEntering 3 ["cur"]).targets
 
-#guard seeded entered.targets == [.cover (B "e") tid [] false]
-#guard seeded [.cover (at_ "e" [.field 0]) (1, "cur") [] false, .path (at_ "e" [.field 1])] == [.cover (B "e") tid [] false]
-#guard seeded [.path (at_ "e" [.field 1]), .cover (at_ "e" [.field 0]) (1, "cur") [] false] == [.cover (B "e") tid [] false]
+#guard seeded entered.targets == [.cover (B "e") tid [] {}]
+#guard seeded [.cover (at_ "e" [.field 0]) (1, "cur") [] {}, .path (at_ "e" [.field 1])] == [.cover (B "e") tid [] {}]
+#guard seeded [.path (at_ "e" [.field 1]), .cover (at_ "e" [.field 0]) (1, "cur") [] {}] == [.cover (B "e") tid [] {}]
 -- Two shapes of one root become its cover too.
-#guard seeded [.path (at_ "e" [.field 0]), .path (at_ "e" [.field 1])] == [.cover (B "e") tid [] false]
+#guard seeded [.path (at_ "e" [.field 0]), .path (at_ "e" [.field 1])] == [.cover (B "e") tid [] {}]
 -- Paths that differ only in a captured value have one shape, and a cover's
 -- prefix keeps a step whose captured values differ.
 def anyElement : StepR T := .index "Slots<E>" (.header 3 "cur" (.binding "e") [.index] 0)
 #guard seeded [.path (at_ "e" [.index "Slots<E>" 5]), .path (at_ "e" [.index "Slots<E>" 6])] ==
   [.path (at_ "e" [anyElement])]
 #guard seeded [.path (at_ "e" [.index "Slots<E>" 5, .field 0]), .path (at_ "e" [.index "Slots<E>" 6, .field 1])] ==
-  [.cover (at_ "e" [anyElement]) tid [] false]
+  [.cover (at_ "e" [anyElement]) tid [] {}]
 -- Controls: one shape stays a path, and each root keeps its own description.
 #guard seeded [.path (at_ "e" [.field 0]), .path (at_ "f" [.field 1])] ==
   [.path (at_ "e" [.field 0]), .path (at_ "f" [.field 1])]
-#guard (seeded [.cover (at_ "e" [.field 0]) (1, "cur") [] false, .cover (B "f") (2, "cur") [] false]).length == 2
+#guard (seeded [.cover (at_ "e" [.field 0]) (1, "cur") [] {}, .cover (B "f") (2, "cur") [] {}]).length == 2
 -- So a write through the variable ends a reference into `e.2` [REF-2].
 #guard (seeded entered.targets).any fun w => mayProperPrefix cells noAnswer w (.path (at_ "e" [.field 2]))
 
@@ -93,7 +93,7 @@ def seededSets (one other : Loc T) : List (Loc T) :=
 
 -- Two shapes of one root become its cover for both targets.
 #guard seededSets (.path (at_ "e" [.field 0])) (.path (at_ "e" [.field 1])) ==
-  [.cover (B "e") (3, "$keyscur") [] false, .cover (B "e") (3, "$keyscur") [] false]
+  [.cover (B "e") (3, "$keyscur") [] {}, .cover (B "e") (3, "$keyscur") [] {}]
 -- Controls: one shape stays a path, and each root keeps its own description.
 #guard seededSets (.path (at_ "e" [.field 0])) (.path (at_ "e" [.field 0])) ==
   [.path (at_ "e" [.field 0]), .path (at_ "e" [.field 0])]
@@ -108,7 +108,7 @@ def enteredByTwo : Option (List (List (Loc T))) :=
     let edge := fun l => ({ holders := [{ entered with targets := [l] }] } : AState T)
     (passInput c (entered.targets.map edge) []).1.holders.map (·.targets)
 
-#guard enteredByTwo == some [[.cover (B "e") tid [] false]]
+#guard enteredByTwo == some [[.cover (B "e") tid [] {}]]
 
 /-! ## A statement binding rebound in its block [REF-1, SHARE-2] -/
 

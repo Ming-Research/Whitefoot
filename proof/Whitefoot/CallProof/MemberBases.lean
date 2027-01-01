@@ -57,21 +57,21 @@ def ListedBase (r : LaunchReading SourcePt Q T) (m : Machine SourcePt) (g : Fram
       w.covers (r.place g.point g.act sel.storage) = true
 
 /-- Any cut through one storage is above the resulting selection,
-including the base of a range without elements. -/
+including the base of an empty range, when the result is ordinary. -/
 theorem cut_storage {tc : TypeCells T} {val : Valuation} {S : Store} {start : Option Sel}
     {ss : List (StepR T)} {sel : Sel} {w : Place} {i : Nat} (nd : .deref ∉ ss)
     (cut : (ss.take i).foldl (ovStep tc val S) start = some (.one w))
-    (selected : ss.foldl (ovStep tc val S) start = some sel) :
+    (selected : ss.foldl (ovStep tc val S) start = some sel) (nf : sel.inFrozen = false) :
     w.covers sel.storage = true := by
   rw [← List.take_append_drop i ss, List.foldl_append, cut] at selected
   have enc : Joins.Encloses (some (.one w)) sel.places sel.base? :=
     Joins.enclose_prefix (tc := tc) (v := val) (st := S) (ss.drop i) _
       (fun _ mem eq => nd (eq ▸ List.mem_of_mem_drop mem))
-      (by rw [selected]; exact RowComparison.encloses_self sel)
+      (by rw [selected]; exact (RowComparison.encloses_self (st := S) sel).outside)
   have all := ViewsProof.storage_covers enc
   cases sel with
-  | one a => exact all.1 a (List.mem_singleton.mpr rfl)
-  | elems b es => exact all.2 b rfl
+  | one a => exact all.1 a (List.mem_singleton.mpr rfl) nf
+  | elems b es => exact all.2 b rfl nf
 
 /-- The launch reading may rename the storage of a captured reference.
 A corresponding selection suffices. No element need have been read. -/
@@ -84,10 +84,10 @@ theorem ListedBase.of_cut {m : Machine SourcePt} {i index : Nat} {w : Place}
     (selected : loc.duringCall.select (r.cells g.point) v (r.store m g) g.act (r.targets m g) = some sel)
     (nd : .deref ∉ ss) (cut : (ss.take i).foldl (ovStep tc val S) start = some (.one w))
     {actual : Sel} (walk : ss.foldl (ovStep tc val S) start = some actual)
-    (same : r.place g.point g.act sel.storage = actual.storage) :
+    (same : r.place g.point g.act sel.storage = actual.storage) (nf : actual.inFrozen = false) :
     ListedBase r m g index w :=
   ⟨u, mem, external, q, loc, v, sel, place, named, value, stands, selected,
-    same.symm ▸ cut_storage nd cut walk⟩
+    same.symm ▸ cut_storage nd cut walk nf⟩
 
 theorem base_spared (W : WriterFacts J r (ms j) g members.length cells z l d)
     (grounds : LaunchGroundsAt J r (ms j) g)
@@ -95,7 +95,8 @@ theorem base_spared (W : WriterFacts J r (ms j) g members.length cells z l d)
     (R : MemberLaunch c env ms p j st g members cells next z l)
     (ne : k.index ≠ l.index) {w : Place} (base : ListedBase r (ms j) g k.index w)
     (actual : ListedAt r.views (launchDenotes r) (ms p) (ms j) g z l d)
-    (outside : ¬ OwnRoot z d.place.root) (writing : d.writes = true) :
+    (outside : ¬ OwnRoot z d.place.root) (writing : d.writes = true)
+    (nf : d.place.root.isFrozen = false) :
     d.place.covers w = false := by
   obtain ⟨u, hu, un, q, loc, val, x, uq, named, value, stands, selected, under⟩ := base
   obtain ⟨_, v, hv, vn, vw, vc⟩ := (actual.ofWrite writing).resolve_left outside
@@ -123,10 +124,12 @@ theorem base_spared (W : WriterFacts J r (ms j) g members.length cells z l d)
   apply Bool.eq_false_iff.mpr
   intro hit
   have covers := r.reflects_cover (ov_covers_trans cd (ov_covers_trans hit under))
+  have ordinaryPlace : place.root.isFrozen = false :=
+    (r.frozen g.point g.act place).symm.trans ((ov_frozen_covers cd).symm.trans nf)
   cases x with
   | one a =>
-    exact Bool.eq_false_iff.mp (apart.1 a (List.mem_singleton.mpr rfl) place mem)
+    exact Bool.eq_false_iff.mp (ov_unfrozen_right ordinaryPlace (apart.1 a (List.mem_singleton.mpr rfl) place mem))
       (Bool.or_eq_true_iff.mpr (.inr covers))
-  | elems b es => exact Bool.eq_false_iff.mp (apart.2.2 place mem b rfl) covers
+  | elems b es => exact Bool.eq_false_iff.mp (ov_unfrozen ordinaryPlace (apart.2.2 place mem b rfl)) covers
 
 end Kernel.CallProof

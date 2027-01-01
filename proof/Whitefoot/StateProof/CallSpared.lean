@@ -176,6 +176,7 @@ theorem length_spared {rt : Root → Option T} {s t : Store} {D : List Place} {x
                 omega
               · cases hj)
             c' (List.mem_singleton.2 rfl)
+            (.inr fun hm => Bool.false_ne_true (typed.plain _ (List.mem_of_mem_take (front _ hm))))
           exact ⟨Y, one, a, ha, ov_covers_trans cov (ov_covers_below _ _)⟩
       have no := ov_apart_of_covers (away.1 Y (Or.inl stands) a ha) under cov
       unfold Place.overlaps at no

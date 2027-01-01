@@ -69,13 +69,14 @@ def TargetsTyped (d : RowDone C P Ty) (s : Store) : Prop :=
     typedAt d.R.tc d.m.store (startTy d.toRowContext.toInput) ty a = true → typedAt d.R.tc s (startTy d.toRowContext.toInput) ty a = true
 
 /-- A place with an address type when the row starts, or a component of a
-storage, or the slots of a key set [PRE-1], or a descriptor word. A key set is
-named through its slots, so that a write of the whole set does not keep it. -/
+storage, or the slots of a key set [PRE-1] or of a frozen object's handle
+[SHARE-1], or a descriptor word. A key set or a handle is named through a place
+below it, so that a write of the whole of it does not keep it. -/
 def Shaped (d : RowDone C P Ty) (z : Place) : Prop :=
   (∃ t, RowEdit.addressTy d.R.tc d.m.store (startTy d.toRowContext.toInput) z = some t) ∨
     (∃ b i t, z = b.below [i] ∧ RowEdit.storageAt d.R.tc d.m.store (startTy d.toRowContext.toInput) b = some t) ∨
     (∃ y t, z = y.below [Layout.slots] ∧ RowEdit.addressTy d.R.tc d.m.store (startTy d.toRowContext.toInput) y = some t ∧
-      d.R.tc.keySet t = true) ∨
+      d.R.tc.selects t = true) ∨
     RowEdit.wordPos d.R.tc d.m.store (startTy d.toRowContext.toInput) z = true
 
 /-- What the limits of a chain need for the edits of the row to respect them. -/
@@ -138,7 +139,7 @@ theorem address_protected (respects : Respects d k)
           cases above
         · rw [same] at lt
           exact Nat.lt_irrefl _ lt
-      · have no := RowEditClass.primitive_no_keySet (RowEditAccess.lawful d.toRowContext.toInput) prim address
+      · have no := RowEditClass.primitive_no_selects (RowEditAccess.lawful d.toRowContext.toInput) prim address
           ((chain.part (l := []) kept).trans start) key
         rcases cover_one cover with above | same
         · rw [no] at above
@@ -196,11 +197,11 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
   have whole : ∀ y, x.access.place = Place.binding d.f.act y →
       Step k d.R.tc (startTy d.toRowContext.toInput) x.before x.access.place x.after := fun y place =>
     ⟨edit, wf, nc, fun z kept => EntriesTyped.protect_apart fun root =>
-      (respects.outside z (.inl kept)).own y (by rw [← root, place]; rfl), clear, under, .inl (by rw [place]; rfl)⟩
+      (respects.outside z (.inl kept)).own y (by rw [← root, place]; rfl), clear, under, .inl (by rw [place]; rfl), fun _ => rfl, x.unfrozen nr⟩
   by_cases word : x.access.atWord = true
   · obtain ⟨o, place⟩ := Access.word_of word
     exact ⟨edit, wf, nc, fun z kept => EntriesTyped.protect_apart fun root =>
-      (respects.outside z (.inl kept)).word o (by rw [← root, place]), clear, under, .inl (by rw [place])⟩
+      (respects.outside z (.inl kept)).word o (by rw [← root, place]), clear, under, .inl (by rw [place]), fun _ => rfl, x.unfrozen nr⟩
   have off : x.access.atWord = false := Bool.eq_false_iff.mpr word
   cases begins : d.node.beginsAtomic with
   | true =>
@@ -219,7 +220,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
       rw [same] at address
       exact ⟨edit, wf, nc, fun z kept => address_protected respects chain kept
           (WriteSource.write_origin d.toRowContext.toInput x wr off) nc address parts,
-        clear, under, .inr (.inl ⟨t, address⟩)⟩
+        clear, under, .inr (.inl ⟨t, address⟩), fun _ => rfl, x.unfrozen nr⟩
     rcases RowEditAccess.access_place_run x nr off with
       ⟨_, _, ⟨t, at'⟩ | ⟨y, place, _⟩⟩ | ⟨pre, op, dest, post, sa, events, atEvent, nonread, written⟩
     · exact address t at'
@@ -231,6 +232,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
         obtain ⟨_, _, _, _, operand⟩ := take.takeOperand (op.extend [.part take.windowTy .last]) rfl
         obtain ⟨t, _, at'⟩ := RowEditClass.typed_address operand
           (by rw [take.takeKind]; decide) (by intro write; rw [take.takeKind] at write; cases write)
+        replace at' := (take.take.edit_address (by rw [take.takeKind]; decide) _).symm.trans at'
         rw [← before, ← access] at at'
         exact address t at'
       · obtain ⟨before, access⟩ := RowPop.matching_access_run (length.trans take.shortenIndex.symm)
@@ -244,7 +246,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
           structural_protected respects kept (WriteSource.take_structural d.toRowContext.toInput events boundary take) fixed
         exact ⟨edit, wf, nc,
           fun z kept => protected_below (away z kept) (by rw [place]; exact ov_covers_below _ _), clear, under,
-          .inr (.inr ⟨take.window, t, place, storage, away⟩)⟩
+          .inr (.inr ⟨take.window, t, place, storage, away⟩), fun _ => rfl, x.unfrozen nr⟩
 
 theorem Reach.start : Reach d k d.m.store := ⟨fun _ => rfl, fun _ _ _ typed => typed, .refl⟩
 

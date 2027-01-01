@@ -32,6 +32,12 @@ inductive Root where
   | word (o : ObjId)
   deriving DecidableEq, Repr
 
+/-- Whether a root is a frozen object's value, which only reads reach after
+the object is made [SHARE-1]. -/
+def Root.isFrozen : Root → Bool
+  | .frozen _ => true
+  | _ => false
+
 /-- The three kinds of object [EXEC-2]. -/
 inductive ObjKind where
   | shared
@@ -69,6 +75,15 @@ over a program's paths chapter 7 owns and must cover this one. -/
 def overlaps (p q : Place) : Bool :=
   p.covers q || q.covers p
 
+/-- Two places overlap outside a frozen object's value. Two handles may name
+one frozen object, so paths judged disjoint may meet in its value, which no
+step writes [OWN-7, SHARE-1]. -/
+def clashes (p q : Place) : Bool :=
+  p.overlaps q && !p.root.isFrozen
+
+/-- `q` is `p` or a place under it, outside a frozen object's value. -/
+def strikes (p q : Place) : Bool :=
+  p.covers q && !p.root.isFrozen
 end Place
 
 /-- The places one cell of an overlap site stands for: the place it names, or,
@@ -326,8 +341,17 @@ whose path ends in a range, run or page step [REF-4], that path: its `base`,
 the place the step applies to, and the element places the step selects, in
 logical order, captured when the reference is formed. Its element `i` is the
 place a subscript `r^[i]` selects and its length the reference's one measure
-`len`. Both forms also carry the key sets used to select entries. These
-are dependencies of validity, never additional targets. -/
+`len`.
+
+Both forms also carry the places of the key sets [PRE-1] and of the handles of
+frozen objects [SHARE-1] the reference depends on, its selectors. These are
+dependencies of validity, never additional targets. A reference formed at a
+written place records, in this order: those of the reference the place starts
+from; the handle it crosses, where it enters a frozen object's value from
+outside every such value, the first it crosses and the one that lies in none
+(a place that starts in such a value, or enters none, adds nothing); and, for
+entries of a map, the same two of the key set's own place and then that place.
+An argument temporary records what a binding does. -/
 inductive Held where
   | owned (v : Owned)
   | ref (p : Place) (selectors : optParam (List Place) [])
@@ -354,8 +378,9 @@ def Held.selectors : Held → List Place
   | .owned _ => []
   | .ref _ ks | .range _ _ ks => ks
 
-/-- The paths that support a reference independently of its targets.
-An empty selection retains both the map and the selecting set. -/
+/-- The paths that support a reference independently of its targets: the base
+of a range and the selectors (`Held`). An empty selection retains both the map
+and the selecting set. -/
 structure RefSupport where
   base : Option RunBase
   selectors : List Place
@@ -437,6 +462,9 @@ structure Store where
   acts : List ActId := []
 
 namespace Store
+
+/-- The frozen objects' values, each with its root. -/
+def frozenRoots (s : Store) : List (Root × Held) := s.roots.filter (·.1.isFrozen)
 
 /-- What a root holds. -/
 def root? (s : Store) (r : Root) : Option Held :=

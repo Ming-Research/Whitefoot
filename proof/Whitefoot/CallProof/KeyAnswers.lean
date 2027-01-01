@@ -102,7 +102,7 @@ theorem Setting.rowsKeyed (H : Setting prog c r env e ms p) (plain : CoversUnkey
     RowApartOn (ParamKept (ms p) f.boundary) f.boundary (r.states fn i) v (ms p).store fr.act :=
   H.rowsUnder running site hf (covers_transfer (H.coversAt running site hf) rfl
     (fun w cv x ts mem root res => ⟨ts, res, rfl, samePositionsOfKeys keys (plain fn i f w cv x ts hf mem root res)⟩)
-    fun _ _ _ _ _ _ hu => ⟨hu, fun _ _ => rfl, fun _ _ => rfl⟩)
+    (fun _ _ _ _ _ _ hu => ⟨hu, fun _ _ => rfl, fun _ _ => rfl⟩) (closed_of_frozen fun _ => rfl))
 
 section
 variable {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {vm : ViewMap} {nodeOf : P → Option (Nat × Nat)}

@@ -208,7 +208,7 @@ theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accep
     (read : CallsRead tc bodies)
     (formations : FormationsRead tc bodies) (other : otherEventsTyped tc bodies = true) : callsTyped tc bodies = true := by
   have views := va.program
-  unfold viewsAgree at views
+  have views := (Bool.and_eq_true_iff.mp views).1
   simp only [Bool.and_eq_true] at views
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨functions, signatures⟩, numbered⟩, _⟩, nodes⟩, _⟩, _⟩, _⟩, _⟩ := views
   obtain ⟨ty, cells, read⟩ := read

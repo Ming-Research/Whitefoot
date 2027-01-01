@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.EntryAnchors
 public import Whitefoot.OwnProofs.RowEntries
 public import Whitefoot.OwnProofs.RowKept
 public import Whitefoot.OwnProofs.ReleaseOwners
@@ -150,6 +151,75 @@ theorem route_walk {tc : TypeCells Ty} {s : Store} (l : Path) (a : Place) (u t :
           · simp [el, hi] at h
 termination_by l.length
 
+/-- A typed physical path restarts at the particular frozen occurrence
+that supplied its root. The endpoint may be vacant. -/
+def SupportedRoute (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) (t : Ty) : Prop :=
+  ∃ a, (rt q.root = some a ∨ ∃ x, q.root = .frozen x ∧ RowEdit.FrozenOccurrence tc s rt x a) ∧
+    RowEdit.route tc s ⟨q.root, []⟩ a q.path = some t
+
+section
+variable {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q : Place} {t u : Ty}
+
+omit [DecidableEq Ty] in
+theorem SupportedRoute.of_lookup {hs : List Place}
+    (typed : RowEdit.addressTy tc s (RowEdit.reachTy tc s rt hs) q = some t) :
+    SupportedRoute tc s rt q t := by
+  unfold RowEdit.addressTy at typed
+  obtain ⟨a, root, path⟩ := Option.bind_eq_some_iff.mp typed
+  refine ⟨a, ?_, path⟩
+  cases eq : q.root <;> rw [eq] at root
+  case frozen x => exact .inr ⟨x, rfl, .of_reachTy root⟩
+  all_goals exact .inl root
+
+omit [DecidableEq Ty] in
+theorem SupportedRoute.extend {l : Path} (origin : SupportedRoute tc s rt q t)
+    (step : RowEdit.route tc s q t l = some u) : SupportedRoute tc s rt (q.below l) u := by
+  obtain ⟨a, root, path⟩ := origin
+  exact ⟨a, root, (RowEdit.route_append path l).trans step⟩
+
+omit [DecidableEq Ty] in
+theorem SupportedRoute.cross {y : ObjId} (origin : SupportedRoute tc s rt q t)
+    (fit : FrozenFits tc rt s) (get : s.get? q = some (.owned (.handle y)))
+    (kind : tc.frozenType t = some u) : RowEdit.FrozenOccurrence tc s rt y u := by
+  obtain ⟨r, l⟩ := q
+  obtain ⟨a, source, path⟩ := origin
+  rcases source with declared | ⟨x, eq, parent⟩
+  · have address : RowEdit.addressTy tc s rt ⟨r, l⟩ = some t := by
+      change rt r = some a at declared
+      simp only [RowEdit.addressTy, declared, Option.bind_some]
+      exact path
+    exact .head (q := ⟨r, l⟩) (by simp only [RowEdit.handleHead, get, address, Option.bind_some, kind])
+  · change r = .frozen x at eq
+    subst r
+    obtain ⟨v, root, _⟩ := fit x a parent
+    have top : s.get? ⟨.frozen x, []⟩ = some (.owned v) := root
+    have atPath : v.at? l = some (.handle y) := by
+      have found := (ov_get_path top l).symm.trans get
+      obtain ⟨w, here, same⟩ := Option.map_eq_some_iff.mp found
+      exact (Held.owned.inj same) ▸ here
+    have typed := route_walk l ⟨.frozen x, []⟩ a t path ⟨_, get⟩
+    rw [RowKept.walk_owned top] at typed
+    exact .nested parent root atPath typed kind
+
+omit [DecidableEq Ty] in
+/-- The type of a successful content step comes from the handle just read.
+The new physical path starts at the child, ready for another crossing. -/
+theorem SupportedRoute.content {val : Valuation} {out : Sel} (origin : SupportedRoute tc s rt q t)
+    (fit : FrozenFits tc rt s) (kind : tc.frozenType t = some u)
+    (step : selStep tc val s (.one q) .content = some out) :
+    ∃ p v, out = .one p ∧ SupportedRoute tc s rt p u ∧
+      s.get? p = some (.owned v) ∧ fitsTy tc u v = true := by
+  simp only [selStep] at step
+  split at step
+  · rename_i y get
+    cases step
+    have found := origin.cross fit get kind
+    obtain ⟨v, root, ok⟩ := fit y u found
+    exact ⟨⟨.frozen y, []⟩, v, rfl, ⟨u, .inr ⟨y, rfl, found⟩, rfl⟩, root, ok⟩
+  · cases step
+
+end
+
 /-- An address type at an occupied place is its typed position. -/
 theorem typed_of_address {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty} {q : Place}
     (addr : RowEdit.addressTy tc s rt q = some t) (occ : ∃ v, s.get? q = some (.owned v)) :
@@ -186,6 +256,138 @@ theorem elem_of_rangeElem {tc : TypeCells Ty} {t e : Ty} (h : tc.rangeElem? t = 
   split at h
   · cases h
   · exact h
+
+/-- The physical typing carried onward from a formation. A descriptor
+word keeps its parent's route. Even an empty range has a typed base. -/
+def SupportedPosition (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
+    (t : Ty) : Sel → Prop
+  | .one q => SupportedRoute tc s rt q t ∨
+      t = tc.word ∧ ∃ n u, n < q.path.length ∧
+        SupportedRoute tc s rt ⟨q.root, q.path.take n⟩ u ∧ wordPath tc u (q.path.drop n) = true
+  | .elems base es => ∃ a e, SupportedRoute tc s rt base a ∧ tc.elem a = some e ∧
+      tc.rangeElem? t = some e ∧ ∀ q ∈ es, SupportedRoute tc s rt q e
+
+/-- The source place, object and declared type stay fixed while a
+selection is forwarded. Its permission to survive a step is separate. -/
+structure PositionAt (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
+    (q : Place) (k : ObjId) (a t : Ty) (z : Sel) : Prop where
+  head : RowEdit.handleHead tc s rt q = some (k, a)
+  replay : ∀ u rt', Anchors.Along q s u → RowEdit.handleHead tc u rt' q = some (k, a) →
+    SupportedPosition tc u rt' t z
+
+section
+variable {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option Ty}
+  {q : Place} {k : ObjId} {a t : Ty} {z : Sel}
+
+omit [DecidableEq Ty] in
+theorem PositionAt.current (h : PositionAt tc s rt q k a t z) : SupportedPosition tc s rt t z :=
+  h.replay s rt .refl h.head
+
+omit [DecidableEq Ty] in
+theorem PositionAt.moved (h : PositionAt tc s rt q k a t z) (kept : Anchors.ValuesKept s u)
+    (same : u.get? q = s.get? q) (typed : RowEdit.handleHead tc u rt' q = some (k, a)) :
+    PositionAt tc u rt' q k a t z :=
+  ⟨typed, fun v types next => h.replay v types ((Anchors.Along.of_kept (q := q) kept).trans same next)⟩
+
+omit [DecidableEq Ty] in
+/-- A sibling edit can change the root value. Protect the selected handle
+and its address through the edit, then replay the nested path from it. -/
+theorem PositionAt.edited {p : Place} (h : PositionAt tc s rt q k a t z)
+    (kept : Anchors.ValuesKept s u) (edit : RowKept.Edit s u p)
+    (clear : p.covers q ≠ true) (decl : rt' q.root = rt q.root) :
+    u.get? q = s.get? q ∧ PositionAt tc u rt' q k a t z := by
+  have same : u.get? q = s.get? q := by
+    have head := h.head
+    unfold RowEdit.handleHead at head
+    split at head
+    · rename_i x v get addr
+      exact ((edit.head clear).handle get).trans get.symm
+    · cases head
+  have safe := RowKept.protect (p := p) (q := q) (fun hit => (clear hit).elim)
+  exact ⟨same, h.moved kept same ((RowEdit.handleHead_kept same (edit.address safe decl)).trans h.head)⟩
+
+omit [DecidableEq Ty] in
+theorem PositionAt.kept_root (h : PositionAt tc s rt q k a t z) (kept : Anchors.ValuesKept s u)
+    (root : u.root? q.root = s.root? q.root) (decl : rt' q.root = rt q.root) :
+    PositionAt tc u rt' q k a t z :=
+  h.moved kept (RowOperands.get_congr root) ((RowEdit.handleHead_root root decl).trans h.head)
+
+end
+
+/-- Both a live holder and a used entry copy need the actual position
+when their referent is in frozen storage. -/
+def FrozenBinding (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
+    (act : ActId) (x : String) (t : Ty) : Prop :=
+  ∀ h, st.root? (.binding act x) = some h →
+    match h with
+    | .ref q _ => q.root.isFrozen = true → SupportedPosition tc st rt t (.one q)
+    | .range base es _ => (base.root.isFrozen = true ∨ ∃ q ∈ es, q.root.isFrozen = true) →
+        SupportedPosition tc st rt t (.elems base es)
+    | _ => True
+
+/-- The occupants consulted by a path start. Invalid holders and unused
+saved copies impose no requirement on a current frozen address. -/
+def FrameBindings (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
+    (b : Body Ty) (act : ActId) (a : AState Ty) : Prop :=
+  ∀ x u, ((∃ h ∈ a.holders, h.invalid = none ∧ h.name = x ∧ b.decl? x = some (u, .ref)) ∨
+    ∃ y, x = entryName y ∧ (y, u, BindMode.ref) ∈ b.params ∧ b.inRow y = true) →
+    FrozenBinding tc s rt act x u
+
+omit [DecidableEq Ty] in
+theorem FrozenBinding.of_selection {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {act : ActId} {x : String} {t : Ty} {h : Held} {z : Sel}
+    (get : s.root? (.binding act x) = some h) (sel : h.sel? = some z)
+    (shape : z.wellFormed = true)
+    (support : z.inFrozen = true → SupportedPosition tc s rt t z) :
+    FrozenBinding tc s rt act x t := by
+  intro v found
+  have eq := Option.some.inj (found.symm.trans get)
+  subst h
+  cases v with
+  | owned => cases sel
+  | ref => cases sel; exact support
+  | range base es ks =>
+    cases sel
+    intro inside
+    apply support
+    rcases inside with frozen | ⟨q, mem, frozen⟩
+    · exact frozen
+    obtain ⟨_, eq⟩ := (ov_range_ok (r := base.root) (b := base) (es := es) (keys := []) shape).1 q mem
+    rw [eq] at frozen
+    exact frozen
+
+theorem SupportedPosition.of_addresses {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {fromStore : Store} {source : Root → Option Ty} {t : Ty} {z : Sel}
+    (project : ∀ q : Place, q.root = z.storage.root →
+      ∀ a, RowEdit.addressTy tc fromStore source q = some a → SupportedRoute tc s rt q a)
+    (placed : RowEdit.selectionPlaced tc fromStore source t z = true) :
+    SupportedPosition tc s rt t z := by
+  cases z with
+  | one q =>
+    simp only [RowEdit.selectionPlaced, RowEdit.selectionTyped, RowEdit.wordPos, Bool.or_eq_true,
+      Bool.and_eq_true, beq_iff_eq] at placed
+    rcases placed with addr | ⟨word, parent⟩
+    · exact .inl (project q rfl _ addr)
+    obtain ⟨n, mem, found⟩ := List.any_eq_true.mp parent
+    cases addr : RowEdit.addressTy tc fromStore source ⟨q.root, q.path.take n⟩ with
+    | none => simp [addr] at found
+    | some u =>
+      exact .inr ⟨word, n, u, List.mem_range.mp mem, project ⟨q.root, q.path.take n⟩ rfl _ addr, by simpa [addr] using found⟩
+  | elems base es =>
+    have typed : RowEdit.selectionTyped tc fromStore source t (.elems base es) = true := by
+      simpa only [RowEdit.selectionPlaced, Bool.or_false] using placed
+    obtain ⟨a, e, storage, elem, decl, _, slots⟩ := RowEdit.range_types typed
+    have positions := (ov_range_ok (Bool.and_eq_true_iff.mp typed).2).1
+    refine ⟨a, e, project base rfl _ (RowEdit.storage_facts storage).1, elem, decl,
+      fun q mem => project q ?_ _ (slots q mem)⟩
+    obtain ⟨_, eq⟩ := positions q mem
+    exact (congrArg Place.root eq).trans rfl
+
+theorem SupportedPosition.of_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {hs : List Place} {t : Ty} {z : Sel}
+    (placed : RowEdit.selectionPlaced tc s (RowEdit.reachTy tc s rt hs) t z = true) :
+    SupportedPosition tc s rt t z :=
+  .of_addresses (fun _ _ _ addr => .of_lookup addr) placed
 
 /-- What `bindingTyped` asks of an entry binding, read from its selection. -/
 def selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (t : Ty) : Option Sel → Bool
@@ -276,7 +478,7 @@ theorem entry_protected {b : Body Ty} {s : Store} {act : ActId} (apart : rowsApa
     (saved : s.root? (.binding act (entryName x)) = some v) {z : Place} (hz : z ∈ v.targets.getD [])
     {e : RowEntry} (he : e ∈ b.row) (hcat : e.cat = .writes) {r p : Place}
     (hr : r ∈ heldRowPlaces e.path (s.root? (.binding act (entryName e.path.param))))
-    (cover : r.covers p = true) : RowKept.Protected p z := by
+    (cover : r.covers p = true) (nf : p.root.isFrozen = false) : RowKept.Protected p z := by
   by_cases hp : e.path.param = x
   · rw [hp, saved] at hr
     obtain ⟨q, hq, rfl⟩ := heldRowPlaces_target hr
@@ -296,7 +498,7 @@ theorem entry_protected {b : Body Ty} {s : Store} {act : ActId} (apart : rowsApa
     have h6 : rowApartFrom r (s.root? (.binding act (entryName e'.path.param))) e'.path = true :=
       List.all_eq_true.mp h4 r hr
     rw [hx, saved] at h6
-    exact rowApartFrom_protected h6 cover hz
+    exact rowApartFrom_protected h6 cover nf hz
 
 /-- A write the row check places under a `writes` entry replaces no proper
 ancestor of an entry target. -/
@@ -304,8 +506,8 @@ theorem covered_protected (d : RowInput C P Ty) {x : String} (row : d.b.inRow x 
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
     (hz : z ∈ v.targets.getD []) {e : RowEntry} (he : e ∈ d.b.row) (hcat : e.cat = .writes) {r p : Place}
     (hr : r ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))))
-    (cover : r.covers p = true) : RowKept.Protected p z :=
-  entry_protected (inputFacts d).1 (inputFacts d).2.2 row saved hz he hcat hr cover
+    (cover : r.covers p = true) (nf : p.root.isFrozen = false) : RowKept.Protected p z :=
+  entry_protected (inputFacts d).1 (inputFacts d).2.2 row saved hz he hcat hr cover nf
 
 /-- No write of the row replaces a proper ancestor of an entry target. -/
 theorem protected_write (d : RowInput C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
@@ -324,7 +526,7 @@ theorem protected_write (d : RowInput C P Ty) {x : String} (row : d.b.inRow x = 
         exact absurd hr (ov_entry_outside wf.1 x saved z hz n)
       · obtain ⟨e, he, hcat, r, hrr, cover⟩ :=
           d.toRowRun.write_cover mem wr ⟨a, n, same.trans hr, ha⟩
-        exact covered_protected d row saved hz he hcat hrr cover
+        exact covered_protected d row saved hz he hcat hrr cover (w.unfrozen (Access.not_read wr))
     | state o =>
       obtain ⟨⟨pre, ev, sa, at'⟩, facts⟩ := w.positions
       obtain ⟨_, matched, _, _⟩ := facts pre ev sa at'
@@ -347,7 +549,7 @@ theorem protected_write (d : RowInput C P Ty) {x : String} (row : d.b.inRow x = 
       rcases WriteSource.location_source d.toRowRun under stored
           (fun name eq => by rw [eq]; exact RowOperands.rootSel_formationStore _ _ _ _) with
         ⟨e, he, hcat, r, hrr, cover⟩ | ⟨y, _, own⟩ | ⟨y, o', root, proot, ks, bound⟩
-      · exact covered_protected d row saved hz he hcat hrr cover
+      · exact covered_protected d row saved hz he hcat hrr cover (w.unfrozen (Access.not_read wr))
       · rw [same, hr] at own
         cases own
       · obtain ⟨t, param⟩ := row_param d row
@@ -357,7 +559,10 @@ theorem protected_write (d : RowInput C P Ty) {x : String} (row : d.b.inRow x = 
         rw [root] at bound
         exact absurd hr ((StatesApart.at_access d w).1 x t y o' ks v z param binder bound saved (.inl hz))
     | constant c => exact absurd (same.trans hr) (nc c)
-    | frozen o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, SeqRun.rootTy, stackRootTy] at typed
+    | frozen o =>
+      have nf := w.unfrozen (Access.not_read wr)
+      rw [same, hr] at nf
+      cases nf
     | word o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, SeqRun.rootTy, stackRootTy] at typed
   · exact protect_apart same
 
@@ -458,6 +663,58 @@ theorem entry_or (d : RowInput C P Ty) {k : Nat} {x : String} {t : Ty} (param : 
 
 end Run
 end EntriesTyped
+
+namespace EntryAnchors
+
+variable {Ty : Type} {b : Body Ty} {start : EntryStart} {s : Store}
+
+/-- An inherited selection retains its original formal through aliases.
+The caller place supplying the type is also the place supplying liveness. -/
+def TypedSelection (tc : TypeCells Ty) (b : Body Ty) (start : EntryStart) (x : String)
+    (s : Store) (rt : Root → Option Ty) (t : Ty) (z : Sel) : Prop :=
+  z.inFrozen = true → ∃ q k a,
+    Source start (if b.inRow x then startWrites b start else []) q k ∧
+    Live s q k z.storage ∧ EntriesTyped.PositionAt tc s rt q k a t z
+
+variable {tc : TypeCells Ty} {rt : Root → Option Ty} {x : String} {t : Ty} {z : Sel}
+
+theorem TypedSelection.binding {act : ActId} {name : String} {h : Held}
+    (typed : TypedSelection tc b start x s rt t z)
+    (get : s.root? (.binding act name) = some h) (sel : h.sel? = some z)
+    (shape : z.wellFormed = true) : EntriesTyped.FrozenBinding tc s rt act name t := by
+  refine .of_selection get sel shape ?_
+  intro frozen
+  obtain ⟨_, _, _, _, _, position⟩ := typed frozen
+  exact position.current
+
+theorem TypedSelection.moved {u : Store} {rt' : Root → Option Ty}
+    (typed : TypedSelection tc b start x s rt t z) (values : Anchors.ValuesKept s u)
+    (keep : ∀ q k a, Source start (if b.inRow x then startWrites b start else []) q k →
+      Live s q k z.storage → RowEdit.handleHead tc s rt q = some (k, a) →
+      u.get? q = s.get? q ∧ RowEdit.handleHead tc u rt' q = some (k, a)) :
+    TypedSelection tc b start x u rt' t z := by
+  intro frozen
+  obtain ⟨q, k, a, source, live, position⟩ := typed frozen
+  obtain ⟨same, current⟩ := keep q k a source live position.head
+  exact ⟨q, k, a, source, live.moved values same, position.moved values same current⟩
+
+/-- Only a used original formal gives protection against the entry writes.
+Preservation of its address type is still required independently. -/
+theorem TypedSelection.used {u : Store} {rt' : Root → Option Ty}
+    (typed : TypedSelection tc b start x s rt t z) (read : b.inRow x = true)
+    (values : Anchors.ValuesKept s u)
+    (spared : ∀ q k, Source start (startWrites b start) q k →
+      s.get? q = some (.owned (.handle k)) → u.get? q = some (.owned (.handle k)))
+    (address : ∀ q k, ProtectedBy b start x s q k z.storage →
+      RowEdit.addressTy tc u rt' q = RowEdit.addressTy tc s rt q) :
+    TypedSelection tc b start x u rt' t z := by
+  apply typed.moved values
+  intro q k a source live head
+  rw [ite_eq_left read] at source
+  have same := (spared q k source live.handle).trans live.handle.symm
+  exact ⟨same, (RowEdit.handleHead_kept same (address q k ⟨read, source, live⟩)).trans head⟩
+
+end EntryAnchors
 
 /-- Part 4d (#1573), `RowEntriesTyped`: reached entry references select parts
 of their declared types after the row. The proof reads the incoming frame

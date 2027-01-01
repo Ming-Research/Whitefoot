@@ -147,7 +147,7 @@ of the two members cover them, and the places of those views are apart where
 the site's pair judgment permits it. One of them may be covered as a read of
 a word that says where a place of its view is; the other is then the write,
 and `word_of_pair` separates the two. Of the first access, the last premise is
-asked only outside its member's own storage. -/
+asked only outside its member's own storage. The first access is outside frozen values, where the views may meet. -/
 theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' : Machine P}
     {a d : Access} (separation : SeparationSound J V den) (positions : PositionReadsApart J V den)
     (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
@@ -157,8 +157,8 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
     (covA : AccessCovered V den n z k a) (covD : AccessCovered V den n' w l d)
     (writing : a.writes = true ∨ d.writes = true)
     (noPair : ¬ OwnRoot z a.place.root → ∀ cl ∈ b.cells,
-      ¬ (cl.places.covers a.place = true ∧ cl.places.covers d.place = true)) :
-    d.place.overlaps a.place = false := by
+      ¬ (cl.places.covers a.place = true ∧ cl.places.covers d.place = true))
+    (plain : a.place.root.isFrozen = false) : d.place.overlaps a.place = false := by
   by_cases root : d.place.root = a.place.root
   case neg => exact ov_overlaps_of_root root
   have notRight := Ordinary.notOtherRoot left right ne covA memberR
@@ -203,8 +203,8 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
       | false =>
         have proved : sep q r = .proved := by
           simpa [pairOk, un, vn, hw, both, hq, hr] using pair
-        exact ov_apart_of_covers (apart_of_proved separation valid ne hx ht proved
-          (proved_of_pairOk un vn hw both hq hr back)) ca cd
+        exact ov_unfrozen plain (ov_clear_covers (apart_of_proved separation valid ne hx ht proved
+          (proved_of_pairOk un vn hw both hq hr back)) ca cd)
     · -- The second reads a word; the first writes.
       cases Option.some.inj (hr'.symm.trans hr)
       have wa : a.writes = true := writing.resolve_right (by simp [rd])
@@ -243,10 +243,10 @@ theorem pairApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' : 
     (memberR : (w, l) ∈ n.members) (memberL : (z, k) ∈ n'.members)
     (covA : AccessCovered V den n z k a) (covD : AccessCovered V den n' w l d)
     (writing : d.writes = true)
-    (noCell : ¬ OwnRoot z a.place.root → ∀ cl ∈ b.cells, cl.places.covers a.place ≠ true) :
-    d.place.overlaps a.place = false :=
-  viewsApart facts.separation facts.faithful.positions facts.faithful.sites facts.permitted launch left
-    right ne memberR memberL covA covD (.inr writing) fun own cl mem both => noCell own cl mem both.1
+    (noCell : ¬ OwnRoot z a.place.root → ∀ cl ∈ b.cells, cl.places.covers a.place ≠ true)
+    (plain : a.place.root.isFrozen = false) : d.place.overlaps a.place = false :=
+  viewsApart facts.separation facts.faithful.positions facts.faithful.sites facts.permitted launch left right ne memberR
+    memberL covA covD (.inr writing) (fun own cl mem both => noCell own cl mem both.1) plain
 
 /-- Every change of an activation outside a child's subtree is kept along
 the child's run alone from the launch. -/
@@ -346,7 +346,7 @@ theorem memberJoinSiblingsApart : MemberJoinSiblingsApart := by
         have covD := coverAt facts launch starts1 pos1.birth pos'.alone srcZ'.members hi'
           (srcZ'.origin i' e' hge' hi') hk hrel
         have apart := pairApart facts launch starts0 starts1 idx (srcZ.members _ born1)
-          (srcZ'.members _ born0) covA covD hw (srcZ.cells a accA ord)
+          (srcZ'.members _ born0) covA covD hw (srcZ.cells a accA ord) ord.not_frozen
         rw [apart] at hov
         cases hov
       | true =>

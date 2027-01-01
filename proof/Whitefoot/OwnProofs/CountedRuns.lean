@@ -83,7 +83,7 @@ private theorem facts (real : R.realizes)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : R.RowsKeepHandles) (quiet : R.HostValuesHoldNoHandle)
     (exits : R.ExitsWalkTheirType) (starts : R.StartsWalkTheirType)
-    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : R.StateContentsFit)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : R.StateContentsFit) (frozen : R.FrozenValuesFit)
     (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true) :
     ∀ (n : Nat) (m : Machine P), R.At m → m.taken < n →
       R.facts m := by
@@ -106,8 +106,8 @@ private theorem facts (real : R.realizes)
     have types : R.Before R.RowsKeepHandleTypesAt m := fun u _ _ _ _ _ => rows u
     refine ⟨?_, outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare,
       ⟨contents m reach, begins_typed plain past types (rows m) bare⟩,
-      fun _ => words_on_arrival plain past types (SeqRun.ReachedOver.arrived bare),
-      bindings_alike plain past types (rows m) bare⟩
+      frozen m reach, handles_on_arrival plain past types (SeqRun.ReachedOver.arrived bare), row_handles (keeps m) bare,
+      fun _ => words_on_arrival plain past types (SeqRun.ReachedOver.arrived bare), bindings_alike plain past types (rows m) bare⟩
     rcases reach.last with rfl | ⟨u, src, before, last⟩
     · exact HeldLive.All.initial R.code
     · obtain ⟨less, here⟩ := passed u m src before last (.refl _)
@@ -135,13 +135,13 @@ theorem SeqRun.reached_of_realizes (real : R.realizes)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (exits : R.ExitsWalkTheirType) (starts : R.StartsWalkTheirType)
-    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : R.StateContentsFit)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : R.StateContentsFit) (frozen : R.FrozenValuesFit)
     (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true)
     (m : Machine P) (reach : R.At m) :
     R.Reached m ∧ BeginsUnheld R m ∧ R.AgreedRun m ∧ HandlesCountedIn m := by
   have here : R.Reached m := SeqRun.ReachedWith.of_all
     (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) reach constants fun w start _ =>
-    ⟨CountedRuns.facts real holds constants keeps bare exits starts waiting contents rows plain _ w start
+    ⟨CountedRuns.facts real holds constants keeps bare exits starts waiting contents frozen rows plain _ w start
       (Nat.lt_succ_self _), holds w⟩
   exact ⟨here, beginsUnheld_of_waits waiting here, CountedRuns.agreed keeps bare exits starts here⟩
 
@@ -153,11 +153,11 @@ theorem SeqRun.statementObjectsLive_of_realizes
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (exits : R.ExitsWalkTheirType) (starts : R.StartsWalkTheirType)
-    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : R.StateContentsFit)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : R.StateContentsFit) (frozen : R.FrozenValuesFit)
     (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true) :
     ∀ m, R.At m → m.statementsLive :=
   fun m reach =>
-    (SeqRun.reached_of_realizes real holds constants keeps bare exits starts waiting contents rows plain m reach).1.statementsLive
+    (SeqRun.reached_of_realizes real holds constants keeps bare exits starts waiting contents frozen rows plain m reach).1.statementsLive
 
 /-- The premises of the statements about runs, at a machine of such a run
 whose trace has no race. -/
@@ -166,12 +166,12 @@ theorem SeqRun.premises_of_realizes (real : R.realizes)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (exits : R.ExitsWalkTheirType) (starts : R.StartsWalkTheirType)
-    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : R.StateContentsFit)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : R.StateContentsFit) (frozen : R.FrozenValuesFit)
     (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true)
     (m : Machine P) (reach : R.At m) (clean : ¬ Race m.trace) :
     R.premises m := by
   obtain ⟨here, _, run, _⟩ :=
-    SeqRun.reached_of_realizes real holds constants keeps bare exits starts waiting contents rows plain m reach
+    SeqRun.reached_of_realizes real holds constants keeps bare exits starts waiting contents frozen rows plain m reach
   exact .of_realizes real holds reach run.agree.1 clean constants here.passedFacts
 
 end

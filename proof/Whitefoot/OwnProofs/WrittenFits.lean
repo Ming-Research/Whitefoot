@@ -51,7 +51,7 @@ theorem written_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
   obtain ⟨pos, begun, checked, clear, _⟩ :=
     call_checked_with_destinations made after pending mode stack row point caller node last called body
   have fits := begun.fits checked path reach run res ours param passed ht
-    fun c hc q hq => not_proper (checked.written_apart passed ht written c hc q hq)
+    fun c hc q hq => not_proper (checked.written_apart passed ht written (begun.plain checked) c hc q hq)
   exact ⟨clear x t param v ts passed ht, ⟨.binding g₀.act x, checked.whole _ passed _⟩, fits.1, fits.2⟩
 
 /-- Each such place is a part of its root by the types of the call's row, and
@@ -115,10 +115,19 @@ theorem written_above {callers : List (Frame P)} {fn' j' : Nat} {store₀ store 
     unfold Store.holds
     rw [there]
     rfl
+  rcases older with frozen | older
+  · have kept := (begun.frozen path reach run res passed ht (checked.selectors param passed)).1 q
+      (List.mem_append_left _ (List.mem_append_left _ (by rw [ht]; exact hq))) frozen
+    have same : store.root? z.root = store₀.root? z.root := by
+      rw [← (ov_covers_iff.mp above).1, kept, begun.stored]
+      refine bindArgs_other _ _ _ _ fun y eq => ?_
+      rw [eq] at frozen
+      cases frozen
+    rw [FrameStep.get?_of_root same]
   obtain ⟨edits, _⟩ := begun.edits path reach run res ours older present
   have cover := ov_covers_iff.mp above
   refine WritesUnder.shape_after edits cover.1.symm fun c hc =>
-    checked.written_apart passed ht written c hc q hq z above (Nat.lt_of_not_le fun back => ?_)
+    checked.written_apart passed ht written (begun.plain checked) c hc q hq z above (Nat.lt_of_not_le fun back => ?_)
   have eq : z.path = q.path := cover.2.eq_of_length (Nat.le_antisymm cover.2.length_le back)
   exact Bool.false_ne_true (strict.symm.trans (ov_covers_iff.mpr ⟨cover.1.symm, by rw [eq]; exact List.prefix_refl _⟩))
 

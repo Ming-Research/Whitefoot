@@ -714,7 +714,7 @@ def ringSuffixMoved : Option (List Finding × List Finding) := do
 -- in y's suffix even though its anchor, top, names no symbol.
 example {a : AState T} {y : Holder T} {v v' : Valuation} {st : Store} {act : ActId}
     (hy : y ∈ a.holders) (hv : y.invalid = none)
-    (hl : Loc.cover (B "top") (5, "x") [.index "Ring<Outer>" 0, .field 0] false ∈ y.targets)
+    (hl : Loc.cover (B "top") (5, "x") [.index "Ring<Outer>" 0, .field 0] {} ∈ y.targets)
     (hc : CapturesCarried cells [] a v v' st act) : v' 0 = v 0 :=
   ((hc y hy hv).2 (by simp)).1 _ hl 0 (by decide)
 
@@ -1174,7 +1174,7 @@ private def pageWitnesses : Option (Bool × Bool × Bool) := do
   let g : TargetMap := fun t => if t == target then some (.one (Place.binding act "w")) else none
   let check := targetsShared cells Sym.own s (pageWindowType act) c.body act g
   let shared := fun (k : Nat) =>
-    let l := Loc.cover (B "w") target [page k] false
+    let l := Loc.cover (B "w") target [page k] {}
     check { a with holders := [{ h with targets := [l] }] }
   return (check a, shared 1, shared 0)
 
@@ -1187,7 +1187,7 @@ private def pageReplayControls : Option (List (Bool × Bool)) := do
   let x := w.below [Layout.slots, 4]
   let y := w.below [Layout.slots, 5]
   let check := fun (step : StepR T) (base : Place) (ts : List Place) =>
-    let cover := Loc.cover (B "w") (2, "cur") [step] false
+    let cover := Loc.cover (B "w") (2, "cur") [step] {}
     (locHolds cells Sym.own s act (.path (at_ "w" [step])) ts (some base.run),
      cover.readsBelow cells Sym.own s (fun _ => some (.one w)) (.range base.run ts))
   return [check (page 1) w [], check (page 1) w [y], check (page 1) w [y, x],
@@ -1224,7 +1224,7 @@ private def memberPage : Option (List (Bool × Bool)) := do
   let x := w.below [Layout.slots, 4]
   let y := w.below [Layout.slots, 5]
   let p := via "s" [.index "Range<u64>" 0]
-  let sa : SAccess T := ⟨.read, [.cover (B "w") (2, "cur") [] false], false, some p, none⟩
+  let sa : SAccess T := ⟨.read, [.cover (B "w") (2, "cur") [] {}], false, some p, none⟩
   let check := fun (q : Place) (prior : List RowEvent) =>
     let a : Access := { kind := .read, place := q.renamed g }
     (accessMatches cells Sym.own t t base [] a sa,
@@ -1354,7 +1354,7 @@ private def pageAliasSlice (suffix : Option (List (StepR T))) : Option (Bool × 
   let h ← a.holders.find? (·.name == "s")
   let h := match suffix with
     | none => h
-    | some suf => { h with targets := [.cover (B "w") (2, "cur") suf false] }
+    | some suf => { h with targets := [.cover (B "w") (2, "cur") suf {}] }
   let input := { a with holders := [h] }
   guard (provedPage store act "w" 1)
   let body := { c.body with locals := c.body.locals ++ [("q", "Range<u64>", .ref)] }
@@ -1400,10 +1400,10 @@ private def coveredPageReslice (suffix : List (StepR T)) (useCapture : Bool) : O
       let entries := (seed.atHeader 2 names).holders
       let backs := [(back.atHeader 2 names)]
       (enterHolders 2 ("w" :: seed.live) entries (headerHolders [] entries 2 backs)).map (Holder.atHeader 2 names)
-    else seed.holders.map fun h => { h with targets := [.cover (B "w") (2, h.name) suffix false] }
+    else seed.holders.map fun h => { h with targets := [.cover (B "w") (2, h.name) suffix {}] }
   let expected := names.map fun n =>
     let anchor := if suffix.isEmpty then direct.atHeader 2 n else B "w"
-    [Loc.cover anchor (2, n) suffix false]
+    [Loc.cover anchor (2, n) suffix {}]
   guard (holders.map (·.targets) == expected)
   let input := { a with holders }
   let slice := StepR.range "Range<u64>" 0 1
@@ -1466,7 +1466,7 @@ private def coverRebindSlice (viaAlias : Bool) (hi : Sym) (entryProof : Bool) :
   let seed := (passEvents { c with body } a
     [.formRef "s" direct, .formRef "q" direct, .formRef "u" direct]).1
   let holders := seed.holders.map fun h =>
-    { h with targets := [.cover (B "w") (2, h.name) [] false] }
+    { h with targets := [.cover (B "w") (2, h.name) [] {}] }
   let input := { seed with holders, refSubjects := [] }
   let sliced := if viaAlias then "u" else "s"
   let slice := StepR.range "Range<u64>" 0 2
@@ -2192,7 +2192,7 @@ private def successiveBindings : Option (List Bool) := do
     return held.selects sel && root == .binding f.act "r" && targets == sel.places &&
       support == ⟨sel.base?, []⟩ &&
       (after.root? root).any (·.selects sel) &&
-      check pre.refs p t && check (boundSoFar f.act x.prior) p t &&
+      check pre.refs pre.selectors p t && check (boundSoFar f.act x.prior) (boundSelectors f.act x.prior) p t &&
       (resolveFormation c Sym.own x.before f.act (boundSoFar f.act x.prior) p).any held.selects
 
 #eval expectEq "successive bindings agree at formation, in the write record and at the next boundary"
@@ -2494,8 +2494,8 @@ private def pairFormation (L : Lowered) : Option (List Bool) := do
   let captured := captureSelection c Sym.own f.act pre (some now) binding "r"
   let source := resolveFormation c Sym.own now f.act (boundSoFar f.act atBind.prior) p
   let check := sourceTyped c Sym.own m.store now (frameTypes L st.frames now) f.act
-  guard (check pre.refs p "u64" == typed now &&
-    check (boundSoFar f.act atBind.prior) p "u64" == typed now)
+  guard (check pre.refs pre.selectors p "u64" == typed now &&
+    check (boundSoFar f.act atBind.prior) (boundSelectors f.act atBind.prior) p "u64" == typed now)
   return [captured.any (fun (_, sel, _) => (Held.ref field).selects sel),
     source.any (fun sel => (Held.ref field).selects sel),
     targetsShared cells Sym.own atBind.after (frameTypes L st.frames atBind.after) c.body f.act G out,
@@ -2526,7 +2526,7 @@ private def referentWalks : List (List Bool) :=
   let body : Body T := {locals := [("x", "Pair", .own), ("r", "u64", .ref)]}
   let write : Access := { kind := .write, place := p }
   let locs : List (Loc T) := [.path (at_ "x" [.field 0]), .path (at_ "x" [.field 0, .deref]),
-    .cover (B "x") (1, "cur") [.field 0] false, .cover (B "x") (1, "cur") [.field 0, .deref] false]
+    .cover (B "x") (1, "cur") [.field 0] {}, .cover (B "x") (1, "cur") [.field 0, .deref] {}]
   locs.map fun l =>
     let w : RowSelection T := ⟨.ref p, [p], l⟩
     [locHolds cells Sym.own s oneAct l [p] none, l.readsBelow cells Sym.own s G w.held,
@@ -2628,7 +2628,7 @@ private def nestedAlternatives (empty : Bool) : List Bool :=
   let b : Body T := { locals := [("a", outer, .own), ("r", ty, .ref)] }
   let G : TargetMap := fun _ => some (.one q)
   let steps := fun t => [StepR.index outer 0, if empty then .range t 1 1 else .index t 0]
-  let alternative := fun t u => Loc.cover (at_ "a" (steps t)) (1, "cur") (steps u) false
+  let alternative := fun t u => Loc.cover (at_ "a" (steps t)) (1, "cur") (steps u) {}
   let partials := [alternative "Slots<u64>" "Array<u64>", alternative "Array<u64>" "Slots<u64>"]
   let good := alternative "Slots<u64>" "Slots<u64>"
   let shared := fun ls => targetsShared tc Sym.own s rt b oneAct G

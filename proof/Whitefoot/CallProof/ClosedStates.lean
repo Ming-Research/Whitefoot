@@ -195,7 +195,7 @@ theorem opensWait_of_views [DecidableEq T] [TypeSys T] [ContractReads K] {tc : T
     (hf : prog.fn? (vm.name k) = some f)
     (opened : (states (vm.name k) (vm.node k j)).openedNames.contains a = true) : f.boundary.waits = true := by
   have views := va.program
-  unfold viewsAgree at views
+  have views := (Bool.and_eq_true_iff.mp views).1
   simp only [Bool.and_eq_true] at views
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨functions, _⟩, numbered⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := views
   obtain ⟨g, v, hg, hv, _⟩ := ViewsProof.view_exists functions numbered hb (List.getElem?_eq_getElem hj)

@@ -53,6 +53,7 @@ theorem word_length (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.acc
       obtain ⟨_, _, _, _, typed⟩ := k.takeOperand (op.extend [.part k.windowTy .last]) rfl
       obtain ⟨t, _, typed⟩ := RowEditClass.typed_address typed
         (by rw [k.takeKind]; decide) (by intro write; rw [k.takeKind] at write; cases write)
+      replace typed := (k.take.edit_address (by rw [k.takeKind]; decide) _).symm.trans typed
       rw [← before, ← access] at typed
       exact (untyped typed).elim
     · obtain ⟨_, access⟩ := RowPop.matching_access (shorten.trans k.shortenIndex.symm)

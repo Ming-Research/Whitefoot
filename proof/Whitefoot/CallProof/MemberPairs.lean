@@ -49,6 +49,9 @@ theorem listed_apart (run : RunTo c env ms p)
   have pair := pairs u hu v hv
   have back := backs u hu v hv
   have hw := vw writing
+  have nf : d.place.root.isFrozen = false := by
+    have writable := actual.notImmutable notRight writing
+    cases h : d.place.root <;> first | rfl | simp [h, Root.immutableB] at writable
   have ordinary := W.ordinary (D := physical c r.views (launchDenotes r) (ms j) g) notRight hv vc
     (fun i hi use q x place selected => Physical.cell (v := r.views g.point)
       (count := cellCount c g.point) (r := starterRedirect (ms j) g)
@@ -58,8 +61,8 @@ theorem listed_apart (run : RunTo c env ms p)
     simp [pairOk, un, vn, hw, ordinary, ua, vb] at pair
   · obtain ⟨_, hx, ix⟩ := hx
     obtain ⟨_, ht, it⟩ := ht
-    exact ov_apart_of_covers (ix.apart it (apart_of_proved grounds.separation (o := k.origin) (n := k.site)
-      valid ne hx ht pair (proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary ua vb back))) ca cd
+    exact ov_unfrozen_right nf (ov_clear_covers (ix.clear it (apart_of_proved grounds.separation (o := k.origin) (n := k.site)
+      valid ne hx ht pair (proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary ua vb back))) ca cd)
   · obtain ⟨_, hx, ix⟩ := hx
     obtain ⟨_, ht, it⟩ := ht
     exact ov_apart_of_covers (ix.apart it (word_of_proved (grounds.positions spared) (o := k.origin) (n := k.site)
