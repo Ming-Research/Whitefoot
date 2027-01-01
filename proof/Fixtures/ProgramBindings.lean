@@ -83,6 +83,25 @@ def under (promise : String) : String := "(n: u64) -> r: u64 pure contract {\n  
 #eval binds "a formal passed on by a function without an instance"
   (processBundle (include_str "../../tests/conformance/cases/fn4-neg-a-parameter-passes-on-an-unbounded-read.wf")) 0 []
 
+/-! ## Bindings written in a function that only a binding names [FN-2, FN-6] -/
+
+/-- `hold` passes `act` on, and only the entry names an instance of it: as its
+`op` or, as `keep` calls it, by a call. `more` stands before `main`. -/
+def onlyBound (actual op more : String) : SourceProgram := bundle
+  ("fn act" ++ actual ++ " {\n  return n;\n}\n\nfn inner<fn op" ++ wide ++
+    ">() -> result: unit pure {\n  return unit;\n}\n\nfn hold<T>(v: T) -> r: T pure {\n  let x = inner::<fn act>();\n  return v;\n}\n\n" ++
+    "fn keep<T>(v: T) -> r: T pure {\n  return hold::<T>(v: move v);\n}\n\n" ++
+    "interface Stage {\n  fn op(v: u64) -> r: u64 pure;\n}\n\nbinding Acting : Stage {\n  op = " ++ op ++ "::<u64>;\n}\n\n" ++ more ++
+    "fn main() -> result: unit pure {\n  return unit;\n}\n")
+
+#eval binds "a binding in a function that only an entry names" (onlyBound wide "hold" "") 2 []
+#eval binds "the same with an actual that requires more" (onlyBound tight "hold" "") 2
+  [("Kernel.PlaceKind.requirement 0", "fn act>();")]
+#eval binds "a binding in a function that only such a function calls" (onlyBound tight "keep" "") 2
+  [("Kernel.PlaceKind.requirement 0", "fn act>();")]
+#eval binds "a function that an entry names and a call reaches, once" (onlyBound wide "hold"
+  "fn use() -> r: u64 pure {\n  return hold::<u64>(v: 1_u64);\n}\n\n") 2 []
+
 /-! ## Bindings a generic type writes [FN-2] -/
 
 /-- `Wrap` binds `act` in the type of its field, and only an instance of
