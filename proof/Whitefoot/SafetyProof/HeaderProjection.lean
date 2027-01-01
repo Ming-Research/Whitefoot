@@ -15,7 +15,7 @@ variable {m b q : Machine SourcePt} {k : InOrder.Kept}
 
 /-- Only the store of the boundary machine is used. The projection may
 have inserted events and may still hold names of earlier iterations. -/
-theorem headerGet (view : b.store = m.asSource.store) (carry : k.Carries b q)
+theorem headerGet {P : Type} {b q : Machine P} (view : b.store = m.asSource.store) (carry : k.Carries b q)
     {p : Place} {v : Held} (get : m.store.get? p = some v) :
     q.store.get? (p.renamed (viewNames m.running)) = some (v.renamed (viewNames m.running)) := by
   have named : b.store.get? (p.renamed (viewNames m.running)) = some (v.renamed (viewNames m.running)) := by
@@ -94,10 +94,10 @@ private theorem wordBack {T : Type} {tc : TypeCells T} {v : Held} {g : Root → 
 
 /-- The projected row need only agree up to the second read. A stop at
 either endpoint or during the later preparation requires no launch. -/
-theorem headerEndpoints {T : Type} {tc : TypeCells T} {r u : StrandReach}
+theorem headerEndpoints {T P : Type} {b q : Machine P} {tc : TypeCells T} {r u : StrandReach}
     {home : String → ActId} {base : ActId} {i top : String}
     {names : List String} {next : Int → Int → List (String × Held) → SourcePt}
-    {leave : SourcePt} {rest : Held → Held → Row SourcePt}
+    {leave : SourcePt} {rest : Held → Held → Row P}
     (view : b.store = m.asSource.store) (carry : k.Carries b q)
     (mapped : ∀ x, (holderRead r home x).place.renamed (viewNames m.running) =
       Place.binding base x)
