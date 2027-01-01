@@ -1,5 +1,6 @@
 import Fixtures.ReadBodies
 import Whitefoot.ReadBodies.Releases
+import Whitefoot.ReadBodies.Scopes
 import Whitefoot.Attempts
 
 /-!
@@ -134,6 +135,7 @@ private def missingOperandEnd : Option (Nat × Bool) := do
     { n with evs := n.evs.map fun
       | .scopeExit ss => .scopeExit (ss.filter fun xs => !xs.any held)
       | ev => ev } }
+  guard (!changed.all (eventScopes inp.tc))
   return (names.length, scopesClosed inp.tc (fun _ _ _ => true) changed)
 
 #eval expectEq "omitting the saved operand exit breaks the branch join"
@@ -368,6 +370,26 @@ def unrun : List (String × String) :=
 
 #eval expectNone "rows that differ from the nodes read from the source" <| programs.flatMap fun (what, text) =>
   ((compared text).filter fun d => !unrun.contains (what, d)).map fun d => s!"{what}: {d}\n"
+
+/-- Use the numbered events alone to certify the exits, then transfer
+the result to the ownership analysis. -/
+private def certifiedScopes (inp : Inputs Ty) : Option Bool := do
+  let r ← (readBodies inp).toOption
+  if clean : (checkOwnership inp.tc inRange r.prog).isEmpty then
+    if events : r.prog.all (eventScopes inp.tc) then
+      have proof := scopes_of_events (r := r) (tc := inp.tc) (pr := inRange)
+        (List.isEmpty_iff.mp clean) events
+      return (⟨scopesClosed inp.tc inRange r.prog, proof⟩ : { ok : Bool // ok = true }).val
+    else return false
+  else return false
+
+#eval expectEq "saved operand joins certified from events"
+  ((inputsOf heldInBranch).bind certifiedScopes) (some true)
+
+#eval expectEq "loop and tail exits certified from events"
+  (["a fresh partial move at each loop iteration", "a self-tail call"].map fun label =>
+    (programs.lookup label).bind fun text => (inputsFrom (headText ++ text)).bind certifiedScopes)
+  [some true, some true]
 
 /-- Each walk sees the store left by its predecessors. In particular the
 owner is empty by the time its own release follows its last sibling. -/
