@@ -75,6 +75,22 @@ theorem versions_finish {σ : StateSetting} {s : ExchangeOrigin.Site σ}
   rw [run.state] at cover ⊢
   exact StateProof.FollowsProof.follows_finish p laws wf formed apart run.pending_one.2.1 before input cover
 
+theorem finish_interface {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (writes : WritesTake R src env start m prior) :
+    FinishWrites R src m prior := writes.finish
+
+/-- The tagged result of the write can be spliced at its input cut.
+The suffix starts at the plain output, with no second permission. -/
+theorem finish_suffix {σ : StateSetting} {s : ExchangeOrigin.Site σ} {mid out}
+    (p : ExchangeOrigin.Pending s mid out) {a b : ExchangeOrigin.Cut σ} {xs : List (Act σ)}
+    (prefixRun : ActsTaken.At a xs p.cut) (finish : ExchangeOrigin.Runs p.cut [.finish s] b) :
+    ActsTaken.At a (xs ++ [s.last]) b ∧ b.origin = .ordinary := by
+  have last : ActsTaken.At p.cut [s.last] b := ⟨[.finish s], rfl, finish⟩
+  exact ⟨prefixRun.append last, last.pending_one.2.2⟩
+
+#print axioms finish_interface
+#print axioms finish_suffix
+#print axioms Kernel.ExchangeOrigin.Resolved.written
 #print axioms covered_prefix
 #print axioms versions_finish
 #print axioms covered_finish

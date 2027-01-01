@@ -176,16 +176,6 @@ def TypesReferentsOnEdge (R : Reader) (src : SourceProgram) (_ : Env) (_ : Entry
       st.tyOf ver = some t → (R.setting src).referent t = some ty →
       st.placesKnown ver = true → ReferentThere (R.setting src) a.store ty h
 
-/-- The places a root's version stands for, each with its type: the root's own, or
-where the root is a parameter's referent those the parameter's reference selects. -/
-def rootPlaces {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) : List (Place × σ.Ty) :=
-  match (st.rootVer root).bind st.tyOf with
-  | none => []
-  | some ty =>
-    match st.formal? root with
-    | none => ((a.place root).map fun p => (p, ty)).toList
-    | some d => ((a.capture d).map (Held.typedPlaces ty)).getD []
-
 /-- Where a write goes through a valid reference on an edge of a running frame, the
 reference refers to values of its type, and steps of types lead to each place it holds
 from one of the root its target names (`rootPlaces`). A parameter's referent the write

@@ -736,6 +736,45 @@ theorem change_leaves (K : RowFacts R w permits src env start received m prior s
       exact ⟨tq, typed, value x rfl g tq (gives.1.symm.trans eq) (known tq typed)⟩
   | _ => trivial
 
+/-- An indirect edit uses the current type paths. Ordinary writes obtain
+them from a live reference, an exchange from the resolved pending target. -/
+private theorem through_change_typed
+    (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
+    (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
+    {ref x ver : String} {path : SPath} {held : SValuation → Prop}
+    (on : OnEdge R src m prior s f [.through ref path (.value x) ver] st a held)
+    (placed : RootsPlaced R src m prior s f a)
+    (known : (Act.through ref path (.value x) ver : Act (R.setting src)).WritesTyped st)
+    {v : SValuation} (hv : held v) (cover : CoversUnder (R.setting src) st a v)
+    {p : Place} {h : Option Held} (at_ : WrittenAt st v a p h (.through ref path (.value x) ver))
+    (value : ValueTyped st v x)
+    (storage : ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
+      TargetStorage st a v ref t.root)
+    {a1 : ArrivalAt (R.setting src)} (put : a.store.put p h = some a1.store)
+    (entry : a1.entry = a.entry) (place : a1.place = a.place) :
+    StoreTyped (R.setting src) (st.perform (.through ref path (.value x) ver)) a1 := by
+  letI := R.bodyTypes src
+  have laws := K.premises.laws
+  obtain ⟨wf, formed, _, _⟩ := trail_on K outside on ⟨v, hv⟩
+  simp only [State.actsFormed, Bool.and_true] at formed
+  have at_' := at_
+  obtain ⟨⟨t, only, goes⟩, gives⟩ := at_
+  have into : WritesInto st v t.root (Act.through ref path (.value x) ver : Act (R.setting src)) := ⟨t, only, rfl⟩
+  have rooted : st.formalsRooted = true := formed_rooted formed rfl
+  refine write_typed K outside on placed hv cover rfl at_' into put
+    (attributed_through K on hv cover wf formed at_' into put) entry place fun old mem hold => ?_
+  obtain ⟨content, some_⟩ := gives
+  obtain ⟨g, rfl⟩ := Option.isSome_iff_exists.1 some_
+  have owned := K.reach.owned ref path (.value x) ver st a held on v hv cover _ g at_'
+  refine through_typed laws wf cover rooted goes known content value owned
+    (storage t only)
+    ?_ put entry place old mem hold
+  intro old' mem' d hd ty hty
+  obtain ⟨ty2, _, _, _, _, hty2, G, _, _⟩ := formal_at K on cover rooted mem' hd (t := a.store) fun _ _ => rfl
+  obtain rfl := Option.some.inj (hty.symm.trans hty2)
+  obtain ⟨values, positioned⟩ := K.reach.evaluated _ st a held on _ d hd
+  exact region_selecting G.listed.selects values positioned
+
 /-- What a state observes after a write at a binding, through a reference, or by a
 declaration, is typed. -/
 theorem change_typed (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
@@ -759,27 +798,12 @@ theorem change_typed (K : RowFacts R w permits src env start received m prior s 
     exact direct_typed laws wf cover none_ known at_ whole value put place old mem hold
   | through ref path wk ver =>
     obtain ⟨kind, valid, resolves, value⟩ := stands
-    have at_' := at_
-    obtain ⟨⟨t, only, goes⟩, gives⟩ := at_
-    have into : WritesInto st v t.root (Act.through ref path wk ver : Act (R.setting src)) := ⟨t, only, rfl⟩
-    have rooted : st.formalsRooted = true := formed_rooted formed rfl
-    refine write_typed K outside on placed hv cover rfl at_' into put
-      (attributed_through K on hv cover wf formed at_' into put) entry place fun old mem hold => ?_
     cases wk with
     | effect => exact False.elim known
     | consumed => exact absurd rfl kind
     | value x =>
-      obtain ⟨content, some_⟩ := gives
-      obtain ⟨g, rfl⟩ := Option.isSome_iff_exists.1 some_
-      have owned := K.reach.owned ref path (.value x) ver st a held on v hv cover _ g at_'
-      refine through_typed laws wf cover rooted goes known content (value x rfl) owned
-        (led s f ready ref path (.value x) ver st a held on v hv cover valid resolves t only)
-        ?_ put entry place old mem hold
-      intro old' mem' d hd ty hty
-      obtain ⟨ty2, _, _, _, _, hty2, G, _, _⟩ := formal_at K on cover rooted mem' hd (t := a.store) fun _ _ => rfl
-      obtain rfl := Option.some.inj (hty.symm.trans hty2)
-      obtain ⟨values, positioned⟩ := K.reach.evaluated _ st a held on _ d hd
-      exact region_selecting G.listed.selects values positioned
+      exact through_change_typed K outside on placed known hv cover at_ (value x rfl)
+        (led s f ready ref path (.value x) ver st a held on v hv cover valid resolves) put entry place
   | declare y root x ver =>
     obtain ⟨own, at_p, content, _⟩ := at_
     exact declare_typed laws wf formed cover (K.reach.rooted y root x ver st a held on)
@@ -796,23 +820,49 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
   have led := led covered formed ways select R w permits src env start received h free m prior so
   have runs := h.runsAt free (newest_reached ex)
   have noTail := EntryRows.noTransfer_before runs.toLandsAt covered so
+  have facts : ∀ s f, Ready m s f → ∃ i j body fn b n o rt,
+      RowFacts R w permits src env start received m prior s f i j body fn b n o rt := by
+    intro s f ready
+    obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of runs (h.rowsApart free so.inOrder) ready
+    obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free m prior so s f ready i j node.node body fn b n o
+      node.code node.view
+    exact ⟨i, j, body, fn, b, n, o, rt, runs, (h.tries free).attempts, runsKnown covered formed h.static, node, reaches⟩
   refine ⟨fun s f strand ready found act st a held acc row known p g store written makes put => ?_,
     fun s f ready act changes =>
-      writes_follow covered formed h.static (EntryRecords.reading_outside runs.toLandsAt noTail ex ready) changes⟩
-  have outside := EntryRecords.reading_outside runs.toLandsAt noTail ex ready
-  obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of runs (h.rowsApart free so.inOrder) ready
-  obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free m prior so s f ready i j node.node body fn b n o
-    node.code node.view
-  have K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt :=
-    ⟨runs, (h.tries free).attempts, runsKnown covered formed h.static, node, reaches⟩
-  have leaves : ∀ v, held v → CoversUnder (R.setting src) st a v → act.Leaves st g := fun v hv cover =>
-    change_leaves K led ready outside row.1 known hv cover (written v hv cover).1 (written v hv cover).2 put
-  refine change_taken K ready found outside row known
-    (fun v hv cover => ⟨(written v hv cover).1, (written v hv cover).2, leaves v hv cover⟩) makes put
-    fun v hv cover a1 stored entry place => ?_
-  obtain ⟨at_, stands⟩ := written v hv cover
-  exact change_typed K led ready outside row.1 (row.2.2 v hv cover) known hv cover at_ stands (by rw [stored]; exact put)
-    entry place
+      writes_follow covered formed h.static (EntryRecords.reading_outside runs.toLandsAt noTail ex ready) changes, ?_⟩
+  · have outside := EntryRecords.reading_outside runs.toLandsAt noTail ex ready
+    obtain ⟨i, j, body, fn, b, n, o, rt, K⟩ := facts s f ready
+    have leaves : ∀ v, held v → CoversUnder (R.setting src) st a v → act.Leaves st g := fun v hv cover =>
+      change_leaves K led ready outside row.1 known hv cover (written v hv cover).1 (written v hv cover).2 put
+    refine change_taken K ready found outside row known
+      (fun v hv cover => ⟨(written v hv cover).1, (written v hv cover).2, leaves v hv cover⟩) makes put
+      fun v hv cover a1 stored entry place => ?_
+    obtain ⟨at_, stands⟩ := written v hv cover
+    exact change_typed K led ready outside row.1 (row.2.2 v hv cover) known hv cover at_ stands (by rw [stored]; exact put)
+      entry place
+  · intro s f strand ready found site a held p acc row known target resolved saved t store made kept put
+    have outside := EntryRecords.reading_outside runs.toLandsAt noTail ex ready
+    obtain ⟨i, j, body, fn, b, n, o, rt, K⟩ := facts s f ready
+    have typed : ∀ v, held v → CoversUnder (R.setting src) p.cut.st a v →
+        ∀ a1 : ArrivalAt (R.setting src), a1.store = store → a1.entry = a.entry → a1.place = a.place →
+          StoreTyped (R.setting src) (p.cut.st.perform site.last) a1 := by
+      intro v hv cover a1 stored entry place
+      obtain ⟨content, value⟩ := saved v hv cover
+      have d := resolved v hv cover
+      have written := d.written content
+      exact through_change_typed (ref := site.ref) (path := site.right.path)
+        (x := site.name ++ " operand 0") (ver := site.name ++ " second written")
+        K outside row.1 (row.2.2 v hv cover) known hv cover written value d.storage
+        (by rw [stored]; exact put) entry place
+    obtain ⟨a1, out, run, stored, placed, valid⟩ := exchange_taken K ready found outside p row known target
+      (fun v hv cover => (resolved v hv cover).destination) saved made kept put typed
+    refine ⟨a1, out, run, stored, placed, valid, ?_⟩
+    intro before u input cover
+    obtain ⟨v, _, hv, cv, _⟩ := run.from_one input
+    obtain ⟨wf, formed, sep, _⟩ := trail_on K outside row.1 ⟨v, hv⟩
+    simp only [State.actsFormed, Bool.and_true] at formed
+    exact FollowsProof.follows_finish p runs.laws wf formed
+      (sep.beside runs.laws wf cv (formed_rooted formed rfl)) run before input cover
 
 end DescribeProof.OwnWriteTyped
 end Kernel

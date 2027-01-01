@@ -10,15 +10,6 @@ namespace Kernel.ExchangeOrigin
 
 variable {σ : StateSetting} {s : Site σ} {mid : ArrivalAt σ} {out : SValuation → Prop}
 
-/-- A right place must still resolve to the captured physical location.
-In particular, any temporary must still resolve in the current store.
-This check by itself never grants permission for a write. -/
-structure Destination (st : State σ) (a : ArrivalAt σ) (v : SValuation)
-    (ref : String) (path : SPath) (q : Place) : Prop where
-  address : ∃ t, (st.targetsOf st.nodes.length ref).filter
-    (RefTarget.selected v (evalAll σ v st)) = [t] ∧ throughPlace σ st v a.store ref t path = some q
-  resolves : TemporaryResolves σ st v a ref
-
 theorem Destination.of_place {st : State σ} {a : ArrivalAt σ} {v : SValuation}
     {r : PlaceAt} {ref : String} {q : Place} (via : r.through = some ref) (place : r.Is st a v q) :
     Destination st a v ref r.path q :=
@@ -36,6 +27,14 @@ theorem Destination.ordinary {st : State σ} {a : ArrivalAt σ} {v : SValuation}
     refine ⟨fun _ bad => (nomatch bad), fun x hx => ?_⟩
     obtain rfl : ref = x := Option.some.inj (via.symm.trans hx)
     exact ⟨d.address, valid, d.resolves⟩
+
+/-- The saved value and the address have to agree in the same valuation
+and state that supply storage for the selected root. -/
+theorem Resolved.written {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    (d : Resolved s st a v)
+    (saved : contentIn (evalAll σ v st) (st.canon (s.name ++ " operand 0")) = some (.owned s.x)) :
+    WrittenAt st v a s.q (some (.owned s.x)) s.last :=
+  ⟨d.destination.address, saved.symm, rfl⟩
 
 /-- Pair the witness supplying this intermediate valuation with the
 destination resolved under it. The caller need not supply a second

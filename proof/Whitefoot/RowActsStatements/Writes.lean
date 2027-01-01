@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.RowActsStatements.Common
+public import Whitefoot.DescribeStatements.References
 
 @[expose] public section
 
@@ -76,6 +77,75 @@ def KeepsReferences {σ : StateSetting} (st : State σ) (act : ActId) (s t : Sto
   ∀ r ∈ st.roots, ∀ h : Held, t.root? (.binding act r.1) = some h → h.targets.isNone = false →
     s.root? (.binding act r.1) = some h
 
+/-- The places a root's version stands for, each with its type: the root's own, or
+where the root is a parameter's referent those the parameter's reference selects. -/
+def rootPlaces {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) : List (Place × σ.Ty) :=
+  match (st.rootVer root).bind st.tyOf with
+  | none => []
+  | some ty =>
+    match st.formal? root with
+    | none => ((a.place root).map fun p => (p, ty)).toList
+    | some d => ((a.capture d).map (Held.typedPlaces ty)).getD []
+
+/-- The information about a reference and its enclosing storage used
+to type a write. It can come from a row or from a returned call. -/
+def TargetStorage {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (ref root : String) : Prop :=
+  ∀ h rty, contentIn (evalAll σ v st) (st.canon ref) = some h →
+    (st.tyOf (st.canon ref)).bind σ.referent = some rty →
+    ReferentThere σ a.store rty h ∧
+    (∀ x ∈ h.typedPlaces rty, ∃ u ∈ rootPlaces st a root, ∃ q, x.1 = u.1.below q ∧
+      TypeLeads σ (tagsAt a.store u.1) u.2 q x.2) ∧
+    ∀ d c ty, st.formal? root = some d → a.capture d = some c → (st.rootVer root).bind st.tyOf = some ty →
+      ReferentThere σ a.store ty c
+
+namespace ExchangeOrigin
+
+variable {σ : StateSetting}
+
+/-- A right place must still resolve to the captured physical location.
+In particular, any temporary must still resolve in the current store.
+This check by itself never grants permission for a write. -/
+structure Destination (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (ref : String) (path : SPath) (q : Place) : Prop where
+  address : ∃ t, (st.targetsOf st.nodes.length ref).filter
+    (RefTarget.selected v (evalAll σ v st)) = [t] ∧ throughPlace σ st v a.store ref t path = some q
+  resolves : TemporaryResolves σ st v a ref
+
+/-- Storage evidence for the selected target in the actual intermediate
+store. A captured address alone does not supply the current type paths. -/
+structure Resolved (s : Site σ) (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop where
+  destination : Destination st a v s.ref s.right.path s.q
+  storage : ∀ t, (st.targetsOf st.nodes.length s.ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
+    TargetStorage st a v s.ref t.root
+
+end ExchangeOrigin
+
+/-- The second indirect edit uses the placement and validity of this
+exchange's captured reads. Its storage, history and version comparison
+all start at the intermediate arrival. -/
+def FinishWrites (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f strand, Ready m s f → m.strand? s = some strand →
+    ∀ (site : ExchangeOrigin.Site (R.setting src)) a held (p : ExchangeOrigin.Pending site a held) acc,
+    InRow R src m prior s f acc [site.last] p.cut.st a held → site.last.WritesTyped p.cut.st →
+    ((p.cut.st.tyOf (p.cut.st.canon site.ref)).bind (R.setting src).referent).bind
+      (pathTy (R.setting src) · site.right.path) = some site.ty →
+    (∀ v, held v → CoversUnder (R.setting src) p.cut.st a v → ExchangeOrigin.Resolved site p.cut.st a v) →
+    (∀ v, held v → CoversUnder (R.setting src) p.cut.st a v →
+      contentIn (evalAll (R.setting src) v p.cut.st) (p.cut.st.canon (site.name ++ " operand 0")) =
+        some (.owned site.x) ∧ ValueTyped p.cut.st v (site.name ++ " operand 0")) →
+    ∀ t store, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc site.q (some (.owned site.x)) t →
+    KeepsReferences (p.cut.st.perform site.last) f.readAct t store →
+    a.store.put site.q (some (.owned site.x)) = some store →
+    ∃ a1 out, ExchangeOrigin.Runs p.cut [.finish site] (.plain (p.cut.st.perform site.last) a1 out) ∧
+      a1.store = store ∧ a1.place = a.place ∧
+      ValidOn m s f.readAct acc (changeRecords site.q (some (.owned site.x))) p.cut.st a
+        (p.cut.st.perform site.last) a1 ∧
+      ((∀ v, held v → CoversUnder (R.setting src) p.cut.st a v → versionsFollow (R.setting src) p.cut.st v a = true) →
+        ∀ u, out u → CoversUnder (R.setting src) (p.cut.st.perform site.last) a1 u →
+          versionsFollow (R.setting src) (p.cut.st.perform site.last) u a1 = true)
+
 /-- The writes of a row.
 
 - `takes`: where the act names the place `p` and leaves `h` there, and the row,
@@ -92,7 +162,8 @@ def KeepsReferences {σ : StateSetting} (st : State σ) (act : ActId) (s t : Sto
   (`KeepsReferences`), the arrival has the validity its records leave
   (`ValidOn`).
 - `follows`: the versions follow the store after each act that changes it
-  (`Act.changesStore`). `FormsTakeActs` owes the same of the acts that do not. -/
+  (`Act.changesStore`). `FormsTakeActs` owes the same of the acts that do not.
+- `finish`: the exchange-specific write and its version comparison. -/
 structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   takes : ∀ s f strand, Ready m s f → m.strand? s = some strand →
@@ -106,5 +177,6 @@ structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStar
           KeepsReferences (st.perform act) f.readAct t store →
           ValidOn m s f.readAct acc (changeRecords p h) st a (st.perform act) a1
   follows : ∀ s f, Ready m s f → ∀ act, act.changesStore = true → FollowsAfter R src m prior s f act
+  finish : FinishWrites R src m prior
 
 end Kernel
