@@ -234,7 +234,7 @@ theorem Everyone.retire {g : GuardAttempt P} (all : Everyone m)
     rw [foundId hz]
     exact Bool.eq_false_iff.mpr outside
   have old := all i z hz
-  have keep : ∀ o, Owner m i o → FrameStep.Reserved (g.retire m) o → Owner (g.retire m) i o :=
+  have keep : ∀ o, Owner m i o → Lineage.Reserved (g.retire m) o → Owner (g.retire m) i o :=
     fun _ own used => ⟨used, own.under, fun j hj => own.longest j (earlier j hj)⟩
   refine ⟨fun act ha => keep _ (old.owner act ha) (inv.acts act (old.live act ha)).2,
     old.live, old.nodup, fun f hf => keep _ (old.ran f hf) (inv.frames z mem f hf), old.done, ?_⟩
