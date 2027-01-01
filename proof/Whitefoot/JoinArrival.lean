@@ -123,7 +123,7 @@ private theorem mapM_ok_at {A B E : Type} {f : A → Except E B} :
     rw [List.mapM_nil] at h
     have h : (.ok [] : Except E (List B)) = .ok ys := h
     cases h
-    intro j b at_
+    intro at_
     simp at at_
   | a :: l, ys, h => by
     rw [List.mapM_cons] at h
@@ -142,7 +142,8 @@ private theorem mapM_ok_at {A B E : Type} {f : A → Except E B} :
         rw [one, more] at h
         have h : (.ok (y :: zs) : Except E (List B)) = .ok ys := h
         cases h
-        intro j b at_
+        rename_i j b
+        intro at_
         cases j with
         | zero =>
           obtain rfl := Option.some.inj (show some y = some b from at_)
@@ -287,7 +288,7 @@ theorem entry_inside (i : CalleeRows.Inputs c ty) (reach : Reaches c env (Machin
     (inside_kept i reach path alloc ?_ z (List.mem_of_find?_eq_some look)) mem own
   intro z hz h facing act
   obtain ⟨b, here, same⟩ := facing_frame facing
-  have found : m₁.strand? z.id = some z := strand?_of_nodup inv.nd hz
+  have found : m₁.strand? z.id = some z := strand?_of_nodup (FrameReach.struct_reaches reach).nd hz
   have origin : b.origin = y := (StrandOrigins.homes reach _ _ found b here).symm.trans
     (congrArg Prod.fst (same.trans act))
   have one : z.id = y := StrandOrigins.originsApart reach found born here
