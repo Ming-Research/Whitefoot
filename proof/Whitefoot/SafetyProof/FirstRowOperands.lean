@@ -135,6 +135,32 @@ variable {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {fn : SourceFn}
   {st : State (R.setting src)} {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
   {later : List (Act (R.setting src))} {ps : List (List (Act (R.setting src)) × String)}
 
+/-- The key sets a parameter's referent has, all along the edges [REF-1]. -/
+def KeysKept (W : EdgeSource (R.setting src)) (rd : ActReads (R.setting src)) : Prop :=
+  ∀ {st0 a0 inputs pre post a1 out v}, W.begins st0 a0 inputs → W.edge st0 (pre ++ post) →
+    ActsTaken (R.setting src) st0 pre a0 a1 inputs out → out v →
+    CoversUnder (R.setting src) (st0.applyAll pre) a1 v →
+    ∀ r root p h, rd.referent r = some root → a1.place r = some p →
+      (R.setting src).refValid a1.history p.root = true → a1.store.get? p = some h →
+      ((st0.applyAll pre).rootVer r).isSome = true → formalValid (st0.applyAll pre) a1 root = true →
+      h.selectors = rootKeys (st0.applyAll pre) a1 root
+
+/-- What the induction reads of an edge, where the row and the arrivals have
+one store. No stop of the row needs to be told apart there. -/
+theorem viewPremises {Q : Type} {start : Row Q} {initial : Store} (facts : EdgeFacts R src f fn W)
+    (plain : reach.redirect = []) (V : ViewArrivals W f.readAct reach start initial Valid)
+    (reads : ∃ tree depth, (tree, rd, depth, q, written) ∈
+      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    (stands : ∀ {acts st a held}, W.At acts st a held → ∃ recorded, W.row recorded acts st a held)
+    (keys : KeysKept W rd) :
+    EdgePremises W (viewWalking facts.toEdgeTyping plain V) fn rd q written where
+  facts := facts
+  reads := reads
+  edge := fun on => on
+  inRow := fun on _ => stands on
+  keys := keys
+  sets := fun apart => absurd trivial apart
+
 /-- The source's operands stand where their acts, the next of the edge, begin.
 
 - `given`, `atoms`: what the induction reads of the edge and gives of each atom.
@@ -147,7 +173,7 @@ structure OperandWalk (T : EdgeTyping R src f fn W) (plain : reach.redirect = []
     (st : State (R.setting src)) (held : SValuation → Prop) : Prop where
   given : EdgePremises W (viewWalking T plain V) fn rd q written
   atoms : ∀ n, AtomsTo (viewWalking T plain V) fn rd q written n
-  made : ∃ depth, PartsOf rd depth ns ps
+  made : ∃ depth, DescribeProof.PartsOf rd depth ns ps
   typed : ∀ n ∈ ns, n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn
   origins : ∀ n ∈ ns, RowOrigin R src f fn rd q written n
   values : ∀ n ∈ ns, borrowedOutright (atomExpr n) = none
@@ -250,5 +276,6 @@ end Walk
 end Kernel.FirstRowView
 
 #print axioms Kernel.FirstRowView.viewedArguments
+#print axioms Kernel.FirstRowView.viewPremises
 #print axioms Kernel.FirstRowView.OperandWalk.member
 #print axioms Kernel.FirstRowView.OperandWalk.memberStops

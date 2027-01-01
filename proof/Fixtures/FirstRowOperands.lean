@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.EdgeResults
 import Whitefoot.SafetyProof.FirstRowOperands
 
 /-! # The operands of a member's first row along the edge a site judges [PAR-1] -/
@@ -46,5 +47,31 @@ example (T : EdgeTyping R src f fn W) (plain : reach.redirect = [])
       ActsTaken _ st pre b c held out ∧
       ∀ v, out v → CoversUnder _ (st.applyAll pre) c v → UndefinedBefore _ (st.applyAll pre) v pre rest act :=
   H.memberStops base store acts names owner path
+
+/-- The induction applies to the edges a site judges. Their facts come from the
+source and the judgment; the key sets of parameters stay a premise. -/
+example {parts : SiteParts R} {fr : Frame SourcePt} {ms : List SoloMember} {D : SPt → Prop} {Q : Type}
+    {start : Row Q} {initial : Store}
+    {B : SiteState (R.source src) → ArrivalAt (siteStateSetting (R.source src)) → (SValuation → Prop) → Prop}
+    (undeclared : ∀ path row, (R.params src).callee (R.source src) path = .operation row →
+      ∀ o, OpFamily.ofSpelling? row = some (.op o) → secondCaseDeclared (R.source src) row = none)
+    (reads : SiteReads (R.source src) (R.params src) (Code.consts (P := SourcePt) (R.code src)))
+    (laws : StateLaws (siteStateSetting (R.source src))) (found : (R.source src).fn? fr.point.fn = some fn)
+    (starts : ∀ sig, (siteStateParams (R.source src) (R.params src)).entry fn = some sig → sig.formed = true)
+    (F : PointsFormed (soloCode (R.params src) (R.source src) fn ms)
+      (siteJudge (R.params src) (R.source src) fn ms) D)
+    (plain : reach.redirect = [])
+    {Valid : List RowEvent → SiteState (R.source src) → ArrivalAt (siteStateSetting (R.source src)) → Prop}
+    {rd : ActReads (siteStateSetting (R.source src))} :
+    let W := SiteEdges.siteSource (R.params src) (R.source src) fn ms D (SPt.of fr.point) B fun _ _ _ _ _ => True
+    ∀ V : ViewArrivals (R := siteReader R parts) (src := src) W fr.readAct reach start initial Valid,
+      (∃ tree depth, (tree, rd, depth, q, written) ∈
+        rowReads (R.params src) (siteStateParams (R.source src) (R.params src)) (R.source src) fn fr.point) →
+      KeysKept (R := siteReader R parts) (src := src) W rd →
+      ∃ T, EdgePremises (R := siteReader R parts) (src := src) W
+        (viewWalking (R := siteReader R parts) (src := src) (fn := fn) T plain V) fn rd q written := by
+  intro W V listed keys
+  exact ⟨_, viewPremises (R := siteReader R parts) (src := src)
+    (SiteEdges.judged_facts undeclared reads laws found starts F) plain V listed (fun _ => ⟨[], trivial⟩) keys⟩
 
 end Kernel.FirstRowView
