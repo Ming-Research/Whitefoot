@@ -380,7 +380,7 @@ theorem listed_at {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
     ListedAt (fun d => (StandsUnderRow c env prog r (ms (j + 1)) k.act d ∧
       ParentsThere (ms (j + 1)).store d) ∧ KeptRoot s₁ under.holding k.act d.root ∧
       ∀ x, d.root ≠ .constant x) st info a1 v := by
-  rintro d ⟨⟨⟨s, y, fr, gn, n, gf, gb, run, same, at_, e, mem, write, ts, path, x, root, vs, X, stands, p', hp, over⟩,
+  rintro d ⟨⟨⟨s, y, fr, gn, n, gf, gb, run, same, at_, e, mem, write, ts, path, x, root, X, walk, p', hp, over⟩,
     above⟩, _, _⟩
   have upto := Nat.le_of_lt bound
   have jt := Nat.lt_trans after bound
@@ -405,6 +405,6 @@ theorem listed_at {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
     (fun q hq => (roots _ _ arg q hq).2)
   obtain ⟨_, equal⟩ := captures _ _ _ _ _ lookup refers tp held
   exact listed_parameter body well formed args one name mem write valid sameParams agree lawful ha key refers E
-    (captureContents_agree _ fun q hq => (equal q hq).trans (saved q hq)) path stands hp over vs above
+    (captureContents_agree _ fun q hq => (equal q hq).trans (saved q hq)) path walk hp over above
 
 end Kernel.DescribeProof.Returns
