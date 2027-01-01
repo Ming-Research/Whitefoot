@@ -166,7 +166,13 @@ theorem step_waits {R : SeqRun C P Ty}
               exact running hmode hh
             · exact .inl (quiet h2 rfl (here rfl) keep)
             · exact .inl (quiet h2 rfl (here rfl) keep)
-            · exact .inl (quiet h2 rfl (here rfl) keep)
+            · obtain ⟨zs, t, set, sub, idt, _, mode⟩ := h2.update
+              refine .inl (quiet set idt ?_ (fun z hz => keep z (sub z hz)))
+              rcases mode with eq | ⟨a, _, eq⟩
+              · exact here eq
+              · rintro ⟨_, _, _, _, _, bad⟩
+                rw [eq] at bad
+                cases bad
           | create kind walk value dest n => exact .inl (quiet (ctlCreate_strands hss) rfl (here rfl) keep)
           | start entry args dest n walk =>
             obtain ⟨S, h2, _, _, _, hSm, _⟩ := start_strands hss

@@ -174,8 +174,11 @@ theorem control_step {env : Env} {f : Frame P} {callers : List (Frame P)} {ctl :
       refine replaced' ?_
       intro _ _ mem
       simp at mem
-    · rw [same]
-      exact replaced' nothing
+    · obtain ⟨zs, t, set, sub, _, pending, _⟩ := same.update
+      rw [set]
+      intro y hy
+      have plain : Plain t.pending := by rw [pending]; exact nothing
+      exact (replaced' plain y hy).imp_left (sub y)
   case create => rw [ctlCreate_strands h]; exact replaced' nothing
   case start entry args dest next walk =>
     simp only [applyControl] at h

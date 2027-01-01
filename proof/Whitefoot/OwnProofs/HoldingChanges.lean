@@ -6,24 +6,14 @@ public import Whitefoot.OwnProofs.ExitStacks
 # Part L4: where a strand's holding changes (#1626)
 
 The first of the four proofs of `StateRootsHeld` (#1585): the objects a
-strand holds change only where a begun atomic statement's guard takes effect
-and where the statement ends [SHARE-3]. `HoldingChangePoints` says it of the
-machine's step alone, of every machine a realized run reaches. A step of any
-other kind (a row's other controls, a call, a return, a start, a join, a
-release, a guard's read or retry that still waits) keeps the strand's holding,
-a step of another strand keeps every other strand's, and a strand a step
-starts holds nothing.
+strand holds change when it acquires the objects, retries a call guard or
+ends the statement [SHARE-3]. Acquisition can precede the effect while the
+guard runs. Other strands retain their holdings in a realized sequential run.
 
-`HoldingChangesAreLabelled` ties the two points to the labels of the stacks
-that `AtomicStackHolds` reads: where a guard takes effect, the frame the
-strand goes on in is labelled with an open statement `x`, whose bindings name
-the held objects' states, and no frame below it is open; where the statement
-ends, the frame that ends it was labelled with the open statement, whose
-bindings name the objects, and the frame it goes on in is labelled closed. The
-statement is stated with `AtomicStackHolds` as a premise, which
-`OwnProofs/ExitHolding.lean` proves. Holding is read from the open label and its statement's binding at the machine each
-point leaves and reaches, never from a binding the store still keeps after a
-statement has ended.
+`HoldingChangesAreLabelled` locates the open statement even under helper
+frames. Retry restores the saved begin with a closed label. Statement end
+advances the frame that was open. Both conclusions use `AtomicStackHolds`,
+proved in `OwnProofs/ExitHolding.lean`.
 -/
 
 @[expose] public section
@@ -107,10 +97,10 @@ theorem StrandsAfter.of_setL {xs ys : List (Strand P)} {st st' : Strand P}
 /-! ## What a step does to a strand's holding -/
 
 /-- Strand `st`, which waits at a begun atomic statement, takes the step at
-which its guard takes effect: it holds the statement's objects and goes on
+which it acquires access. It holds the statement's objects and goes on
 at the statement's next point `next`, the successor of the begin's node
 (`AtomicWait`) [SHARE-3]. -/
-def GuardTakesEffect (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (st st' : Strand P) : Prop :=
+def GuardAcquires (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (st st' : Strand P) : Prop :=
   ∃ (o : ObjId) (hd : Atomic) (seen : List (Held × Nat)) (next : P) (g : Frame P) (rest : List (Frame P)),
     st.mode = .atomic o hd seen next ∧ st.pending = [] ∧ st.holding = [] ∧ st.frames = g :: rest ∧
       AtomicWait prog nodeOf g next ∧
@@ -127,13 +117,20 @@ def StatementEnds (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (st st' : Stran
       node.evs.getLast? = some (Ev.atomicEnd x) ∧ nodeOf n = some (fn, k) ∧
       st'.holding = [] ∧ st'.mode = .run ∧ st'.frames = { f with point := n } :: callers
 
+/-- Retry relinquishes the reservation and restores the saved begin. -/
+def GuardRetries (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (st st' : Strand P) : Prop :=
+  ∃ (a : GuardAttempt P) (p : Frame P) (ps : List (Frame P)),
+    st.attempt = some a ∧ a.frames = p :: ps ∧ AtomicWait prog nodeOf p a.entry ∧
+      st'.holding = [] ∧ st'.attempt = none ∧ st'.frames = a.frames ∧
+      st'.mode = .atomic a.target a.header [] a.entry
+
 /-- The strands `ys` after a step of `st`, which left it as `st'`: the lookups
-(`StrandsAfter`), and `st'` holds what `st` held, or holds by the guard's
-taking effect or the statement's end. -/
+(`StrandsAfter`) and the possible changes to its holdings. -/
 def HoldingStep (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (xs ys : List (Strand P))
     (st : Strand P) : Prop :=
   ∃ st', StrandsAfter xs ys st st' ∧
-    (st'.holding = st.holding ∨ GuardTakesEffect prog nodeOf st st' ∨ StatementEnds prog nodeOf st st')
+    (st'.holding = st.holding ∨ GuardAcquires prog nodeOf st st' ∨
+      StatementEnds prog nodeOf st st' ∨ GuardRetries prog nodeOf st st')
 
 section
 variable {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {xs ys : List (Strand P)}
@@ -162,13 +159,29 @@ theorem HoldingStep.start {S : Strand P} (hst : strandAt xs st.id = some st) (hS
 
 omit [DecidableEq Ty] in
 theorem HoldingStep.takes (hst : strandAt xs st.id = some st) (h : ys = setL xs st')
-    (hid : st'.id = st.id) (t : GuardTakesEffect prog nodeOf st st') : HoldingStep prog nodeOf xs ys st :=
+    (hid : st'.id = st.id) (t : GuardAcquires prog nodeOf st st') : HoldingStep prog nodeOf xs ys st :=
   ⟨st', StrandsAfter.of_setL hst h hid, .inr (.inl t)⟩
 
 omit [DecidableEq Ty] in
 theorem HoldingStep.ends (hst : strandAt xs st.id = some st) (h : ys = setL xs st')
     (hid : st'.id = st.id) (t : StatementEnds prog nodeOf st st') : HoldingStep prog nodeOf xs ys st :=
-  ⟨st', StrandsAfter.of_setL hst h hid, .inr (.inr t)⟩
+  ⟨st', StrandsAfter.of_setL hst h hid, .inr (.inr (.inl t))⟩
+
+omit [DecidableEq Ty] in
+theorem HoldingStep.returned {tc : TypeCells Ty} {g : Frame P} {rest : List (Frame P)}
+    {steps : Nat} {ws : List (ActId × List WindowExtent)}
+    (hst : strandAt xs st.id = some st) (shape : ShapeL tc prog nodeOf xs) (mem : st ∈ xs)
+    (stack : (lastFn nodeOf st.frames).isSome = true)
+    (h : Resumes xs { st with frames := g :: rest, steps, windows := ws } ys) :
+    HoldingStep prog nodeOf xs ys st := by
+  cases h with
+  | ordinary => exact HoldingStep.same hst rfl rfl rfl
+  | success .. => exact HoldingStep.same hst rfl rfl rfl
+  | retry a active privateOnly states turn =>
+    rw [shape.keepContexts a privateOnly]
+    obtain ⟨p, ps, eq, wait⟩ := ((shape.2.2 st mem).saved a active stack).wait
+    exact ⟨_, StrandsAfter.of_setL hst rfl rfl,
+      .inr (.inr (.inr ⟨a, p, ps, active, eq, wait, rfl, rfl, rfl, rfl⟩))⟩
 
 end
 
@@ -303,7 +316,11 @@ theorem step_holds {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
             · rw [hM1s] at h2
               exact HoldingStep.same hst h2 rfl rfl
             · rw [hM1s] at h2
-              exact HoldingStep.same hst h2 rfl rfl
+              have live : (lastFn R.nodeOf st.frames).isSome = true := by
+                have ok := hshape.frames
+                rw [hfr] at ok ⊢
+                exact lastFn_present ok
+              exact HoldingStep.returned hst hsh hmem live h2
           | create kind w v dest n =>
             have h2 := ctlCreate_strands hss
             rw [hM1s] at h2
@@ -487,14 +504,32 @@ theorem stackHolding_empty {C P Ty : Type} (R : SeqRun C P Ty) {s1 s2 : Store}
     · obtain ⟨_, bad, _⟩ := holds_target names
       cases bad
 
+theorem stackHolding_open {C P Ty : Type} {R : SeqRun C P Ty} {store : Store}
+    {fs : List (Frame P)} {objs : List ObjId}
+    (h : ExitFacts.stackHolding R store fs objs) (nonempty : objs ≠ []) :
+    ∃ f ∈ fs, ∃ x, opensAt R f (some x) ∧ NamesHeld R store f x objs := by
+  induction fs with
+  | nil => exact False.elim (nonempty h)
+  | cons f rest ih =>
+    have below (tail : ExitFacts.stackHolding R store rest objs) :
+        ∃ p ∈ f :: rest, ∃ x, opensAt R p (some x) ∧ NamesHeld R store p x objs := by
+      obtain ⟨p, mem, label⟩ := ih tail
+      exact ⟨p, List.mem_cons_of_mem _ mem, label⟩
+    rcases stackHolding_cons h with ⟨_, tail⟩ | ⟨fn, j, b, hn, hb, c⟩
+    · exact below tail
+    rcases c with ⟨_, tail⟩ | ⟨_, _, tail⟩ | ⟨x, hat, label, names, _⟩
+    · exact below tail
+    · exact below tail
+    · exact ⟨f, List.mem_cons_self, x, ⟨_, _, _, hn, hb, hat, label⟩, ⟨_, _, _, hn, hb, names⟩⟩
+
 end HoldingChanges
 
 /-! ## The two statements -/
 
 /-- A step of strand `s` of a machine a realized run reaches changes what the
 strands hold only as follows. The strand that takes the step goes on holding
-what it held, or, where a begun atomic statement's guard takes effect, holds
-the statement's objects, or, where a statement ends, holds nothing. Every
+what it held, or, on acquisition, holds the statement's objects, or,
+on retry or statement end, holds nothing. Every
 other strand holds what it held, and a strand the step starts holds nothing
 [SHARE-3]. -/
 def HoldingChangePoints : Prop :=
@@ -502,8 +537,8 @@ def HoldingChangePoints : Prop :=
     (s : StrandId) (st : Strand P),
     R.Reached m → m.strand? s = some st → stepBy R.code R.env m s = some m' →
     (∃ st', m'.strand? s = some st' ∧
-      (st'.holding = st.holding ∨ HoldingChanges.GuardTakesEffect R.prog R.nodeOf st st' ∨
-        HoldingChanges.StatementEnds R.prog R.nodeOf st st')) ∧
+      (st'.holding = st.holding ∨ HoldingChanges.GuardAcquires R.prog R.nodeOf st st' ∨
+        HoldingChanges.StatementEnds R.prog R.nodeOf st st' ∨ HoldingChanges.GuardRetries R.prog R.nodeOf st st')) ∧
     (∀ t other, t ≠ s → m.strand? t = some other →
       ∃ other', m'.strand? t = some other' ∧ other'.holding = other.holding) ∧
     (∀ t new, m.strand? t = none → m'.strand? t = some new → new.holding = [])
@@ -512,11 +547,11 @@ def HoldingChangePoints : Prop :=
 which statement is open, and the open statement's bindings name the held
 objects [SHARE-2, SHARE-3]. With `AtomicStackHolds`, which accounts for a
 strand's holding by the open label of its frames and the bindings of the
-statement they name, as a premise: where the guard takes effect, the frame
+statement they name, as a premise: on acquisition, the frame
 the strand goes on in is labelled with an open statement `x` whose bindings
 name the objects' states and no frame below it is open; where the statement
 ends, the frame that ends it is labelled with the open statement, whose
-bindings name the objects, and the frame it goes on in is labelled closed. -/
+bindings name the objects, and the frame it goes on in is labelled closed. On retry the restored begin is closed. -/
 def HoldingChangesAreLabelled : Prop :=
   AtomicStackHolds →
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P)
@@ -529,11 +564,16 @@ def HoldingChangesAreLabelled : Prop :=
         HoldingChanges.NamesHeld R m'.store g x st'.holding ∧
         ExitFacts.stackHolding R m'.store rest []) ∧
     (st.holding ≠ [] → st'.holding = [] →
-      ∃ (f : Frame P) (callers : List (Frame P)) (n : P) (x : String),
+      (∃ (f : Frame P) (callers : List (Frame P)) (n : P) (x : String),
         st.frames = f :: callers ∧ st'.frames = { f with point := n } :: callers ∧
         HoldingChanges.opensAt R f (some x) ∧
         HoldingChanges.NamesHeld R m.store f x st.holding ∧
-        HoldingChanges.opensAt R { f with point := n } none)
+        HoldingChanges.opensAt R { f with point := n } none) ∨
+      (HoldingChanges.GuardRetries R.prog R.nodeOf st st' ∧
+        (∃ f ∈ st.frames, ∃ x, HoldingChanges.opensAt R f (some x) ∧
+          HoldingChanges.NamesHeld R m.store f x st.holding) ∧
+        ∃ p ps, st'.frames = p :: ps ∧ HoldingChanges.opensAt R p none ∧
+          ExitFacts.stackHolding R m'.store ps []))
 
 open HoldingChanges in
 theorem holdingChangePoints : HoldingChangePoints := by
@@ -573,10 +613,10 @@ theorem holdingChangesAreLabelled : HoldingChangesAreLabelled := by
   have hA := A.1
   have hA' := A'.1
   refine ⟨?_, ?_⟩
-  · -- the guard takes effect
+  · -- acquisition
     intro h0 h1
     rcases hcase with hsame | ⟨o1, hd, seen, next, g, rest, hmode, hpend, hh0, hfr, hwait, hh1, hmd, hfr'⟩ |
-        ⟨f, callers, n, fn, j, k, b, node, x, hmode, hpend, hfr, hfn, hb, hnd, hl, hn', hh1, hmd, hfr'⟩
+        ⟨f, callers, n, fn, j, k, b, node, x, hmode, hpend, hfr, hfn, hb, hnd, hl, hn', hh1, hmd, hfr'⟩ | retry
     · exact absurd (hsame.trans h0) h1
     · rw [hfr, h0] at hA
       rw [hfr'] at hA'
@@ -598,13 +638,16 @@ theorem holdingChangesAreLabelled : HoldingChangesAreLabelled := by
       · exact ⟨{ g with point := next }, rest, x1, hfr', ⟨_, _, _, hn1, hb1, hA3, hlab⟩, ⟨_, _, _, hn1, hb1, names⟩,
           hrest'⟩
     · exact absurd hh1 h1
-  · -- the statement ends
+    · obtain ⟨_, _, _, _, _, _, empty, _⟩ := retry
+      exact absurd empty h1
+  · -- statement end or retry
     intro h0 h1
     rcases hcase with hsame | ⟨o1, hd, seen, next, g, rest, hmode, hpend, hh0, hfr, hwait, hh1, hmd, hfr'⟩ |
-        ⟨f, callers, n, fn, j, k, b, node, x, hmode, hpend, hfr, hfn, hb, hnd, hl, hn', hh1, hmd, hfr'⟩
+        ⟨f, callers, n, fn, j, k, b, node, x, hmode, hpend, hfr, hfn, hb, hnd, hl, hn', hh1, hmd, hfr'⟩ | retry
     · exact absurd (hsame.symm.trans h1) h0
     · exact absurd hh0 h0
-    · rw [hfr] at hA
+    · left
+      rw [hfr] at hA
       rw [hfr', h1] at hA'
       have hat := hasAtomic_of_end hnd (Ev.mem_of_getLast? hl)
       have c1 := stackHolding_node hA' hn' hb
@@ -619,6 +662,17 @@ theorem holdingChangesAreLabelled : HoldingChangesAreLabelled := by
         · exact ⟨f, callers, n, x3, hfr, hfr', ⟨_, _, _, hfn, hb, hA0, hlab0⟩, ⟨_, _, _, hfn, hb, names0⟩,
             ⟨_, _, _, hn', hb, hat, hlab⟩⟩
       · obtain ⟨_, bad, _⟩ := holds_target names2
+        cases bad
+    · refine .inr ⟨retry, stackHolding_open hA h0, ?_⟩
+      obtain ⟨a, p, ps, _, stack, wait, _, _, frames, _⟩ := retry
+      obtain ⟨fn, j, b, node, hn, hb, hnd, _, x, _, _, hl⟩ := wait
+      rw [frames, stack, h1] at hA'
+      have hat := hasAtomic_of_begin hnd (Ev.mem_of_getLast? hl)
+      rcases stackHolding_node hA' hn hb with ⟨off, _⟩ | ⟨_, label, tail⟩ | ⟨_, _, _, names, _⟩
+      · rw [hat] at off
+        cases off
+      · exact ⟨p, ps, frames.trans stack, ⟨_, _, _, hn, hb, hat, label⟩, tail⟩
+      · obtain ⟨_, bad, _⟩ := holds_target names
         cases bad
 
 end Kernel

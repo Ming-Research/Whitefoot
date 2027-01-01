@@ -505,9 +505,11 @@ theorem step_holding (reach : R.run.Reached m) {n : Machine P} (after : R.run.Ar
     · rw [own] at lx ly
       obtain rfl := Option.some.inj (hz.symm.trans lx)
       obtain rfl := Option.some.inj (hz'.symm.trans ly)
-      rcases change with same | ⟨_, _, _, _, _, _, _, _, empty, _⟩ | ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, empty, _⟩
+      rcases change with same | ⟨_, _, _, _, _, _, _, _, empty, _⟩ | ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, empty, _⟩ |
+          ⟨_, _, _, _, _, _, empty, _⟩
       · exact .inl same
       · exact .inr (.inl empty)
+      · exact .inr (.inr empty)
       · exact .inr (.inr empty)
     · obtain ⟨y', hy', keeps⟩ := others x.id x own lx
       obtain rfl := Option.some.inj (hy'.symm.trans ly)

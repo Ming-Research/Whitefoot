@@ -883,6 +883,19 @@ inductive Resumes (xs : List (Strand P)) (st : Strand P) : List (Strand P) → P
         waitStates := states
         waitTurn := turn })
 
+/-- Resuming cannot add another strand, issue a pending delivery or
+enter a host call. Only retry changes the mode. -/
+theorem Resumes.update {xs ys : List (Strand P)} {st : Strand P} (h : Resumes xs st ys) :
+    ∃ (zs : List (Strand P)) (t : Strand P), ys = setL zs t ∧ (∀ z ∈ zs, z ∈ xs) ∧
+      t.id = st.id ∧ t.pending = st.pending ∧
+      (t.mode = st.mode ∨ ∃ a : GuardAttempt P, st.attempt = some a ∧
+        t.mode = .atomic a.target a.header [] a.entry) := by
+  cases h with
+  | ordinary => exact ⟨xs, _, rfl, fun _ hz => hz, rfl, rfl, .inl rfl⟩
+  | success .. => exact ⟨xs, _, rfl, fun _ hz => hz, rfl, rfl, .inl rfl⟩
+  | retry a active _ _ _ =>
+    exact ⟨_, _, rfl, fun _ hz => (List.mem_filter.mp hz).1, rfl, rfl, .inr ⟨a, active, rfl⟩⟩
+
 theorem resume_strandList {order : List StrandId} {ds : List Place}
     (h : resumeCaller order eff m1 st ds = .next m₂ e) :
     Resumes m1.strands st m₂.strands := by
@@ -1468,6 +1481,16 @@ theorem lastFn_present {f : Frame P} {fs : List (Frame P)} (atf : AtFunctions no
     exact ih fun x hx => atf x (List.mem_cons_of_mem _ hx)
 
 omit [DecidableEq Ty] in
+theorem ShapeL.keepContexts {xs : List (Strand P)} (shape : ShapeL tc prog nodeOf xs)
+    (a : GuardAttempt P) (privateOnly : ∀ t ∈ xs, a.child t.id = true → t.member = true) :
+    xs.filter (fun t => !a.child t.id) = xs := by
+  apply List.filter_eq_self.mpr
+  intro t ht
+  cases hit : a.child t.id with
+  | false => rfl
+  | true => exact False.elim (Bool.false_ne_true ((shape.2.2 t ht).context.symm.trans (privateOnly t ht hit)))
+
+omit [DecidableEq Ty] in
 theorem ShapeL.returned {xs ys : List (Strand P)} {st : Strand P} {f g : Frame P}
     {rest : List (Frame P)} {steps : Nat} {ws : List (ActId × List WindowExtent)}
     (shape : ShapeL tc prog nodeOf xs) (found : strandAt xs st.id = some st) (mem : st ∈ xs)
@@ -1486,13 +1509,7 @@ theorem ShapeL.returned {xs ys : List (Strand P)} {st : Strand P} {f g : Frame P
     exact shape.step found mem rfl rfl rfl rfl rfl live live rfl last tail (.inl running) kids
       rfl (fun _ eq => by cases eq)
   | retry a active privateOnly states turn =>
-    have keep : xs.filter (fun t => !a.child t.id) = xs := by
-      apply List.filter_eq_self.mpr
-      intro t ht
-      cases hit : a.child t.id with
-      | false => rfl
-      | true => exact False.elim (Bool.false_ne_true ((shape.2.2 t ht).context.symm.trans (privateOnly t ht hit)))
-    rw [keep]
+    rw [shape.keepContexts a privateOnly]
     have saved := old.saved a active (by rw [← last]; exact lastFn_present tail)
     obtain ⟨p, ps, stack, wait⟩ := saved.wait
     exact shape.stepHold found mem rfl rfl rfl rfl List.nodup_nil live live rfl saved.last saved.frames
