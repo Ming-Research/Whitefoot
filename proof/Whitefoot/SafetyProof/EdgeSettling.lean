@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ViewsProof.Realized
+public import Whitefoot.DescribeProof.Others
 public import Whitefoot.DescribeProof.SiteRows
 public import Whitefoot.SafetyProof.MemberResults
 public import Whitefoot.SafetyProof.MemberTurns
@@ -482,6 +483,63 @@ def FixedSteps (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
     (∃ p a inputs, R.Traced src s act (u :: ys) p a inputs) →
     FrameStep.Allocated u act →
     ∀ e ∈ stepEvents u v, ∀ ts b, e.kind ≠ .refBind (.binding act x) ts b
+
+/-- Only a strand with no outstanding releases needs a binding check.
+For delayed host writes use the source of this particular step, which
+is strictly earlier even when the target is the newest machine. -/
+theorem FixedSteps.of_strands {i : Input R} {d : Reading R} {read : Event → Store}
+    {x : String} (past : i.Past d read m) (ex : Execution i.code i.env (m :: xs))
+    (places : RowsNameTheirPlaces (P := SourcePt) i.code i.env)
+    (strand : ∀ v u ys, v :: u :: ys <:+ m :: xs →
+      (∃ p a inputs, R.Traced i.src s act (u :: ys) p a inputs) →
+      FrameStep.Allocated u act →
+      ∀ t st, stepBy i.code i.env u t = some v → u.strand? t = some st → st.pending = [] →
+      ∀ e ∈ stepEvents u v, ∀ ts b, e.kind ≠ .refBind (.binding act x) ts b) :
+    FixedSteps R i.src m xs s act x := by
+  intro v u ys sub trace allocated
+  obtain ⟨⟨source, step⟩, earlier⟩ := execution_tail (execution_suffix _ v (u :: ys) ex sub)
+  have reach := newest_reached earlier
+  have record := (FrameReach.struct_reaches reach).inv.record
+  have unbound : (∃ new : List Kernel.Event, v.trace = u.trace ++ new.toArray ∧
+      ∀ e ∈ new, OtherSteps.Unbinding e) →
+      ∀ e ∈ stepEvents u v, ∀ ts b, e.kind ≠ .refBind (.binding act x) ts b := by
+    rintro ⟨new, growth, quiet⟩
+    have eq : v.trace.toList = u.trace.toList ++ new := by
+      rw [growth, FrameStep.trace_toList_append]
+    rw [StepCounts.stepEvents_append eq]
+    exact fun e he ts b => quiet e he _ ts b
+  cases source with
+  | strand t =>
+    have taken : stepBy i.code i.env u t = some v := step
+    obtain ⟨_, _, raw, _⟩ := ConsumeKeeps.stepBy_commit taken
+    obtain ⟨z, found, _⟩ := (stepStrand_next_shape raw).2.1
+    by_cases due : z.pending = []
+    · exact strand v u ys sub trace allocated t z taken found due
+    exact unbound (Others.owed_unbinding (R := (i.real d).run) record found due taken)
+  | host t =>
+    apply unbound
+    apply Others.production_unbinding_of (R := (i.real d).run) (s := t) step
+    intro z k dest writes next found mode
+    have prior : u :: ys <:+ xs := by
+      rcases List.suffix_cons_iff.mp sub with eq | shorter
+      · rw [(List.cons.inj eq).2]
+        exact List.suffix_refl _
+      exact (List.suffix_cons _ _).trans shorter
+    have rows := places u v (.host t) reach (past.earlier_race_free ex u ys prior) step
+    have id : z.id = t := by simpa using List.find?_some found
+    subst t
+    exact rows.2.1 u v z k dest writes next reach step (.refl _) found mode
+  | terminate =>
+    obtain ⟨status, _, _, _, _, _, _, logged⟩ := stepAt_terminate step
+    apply unbound
+    refine ⟨[{ strand := [], kind := .hostTermination status, origin := [], byHost := true }],
+      ?_, fun e he q ts b kind => ?_⟩
+    · rw [logged record]
+      simp
+    · rw [List.mem_singleton.mp he] at kind
+      cases kind
+
+#print axioms FixedSteps.of_strands
 
 private theorem trace_append_of_list {t u : History} {events : List Kernel.Event}
     (append : t.toList ++ events = u.toList) : u = t ++ events.toArray := by
