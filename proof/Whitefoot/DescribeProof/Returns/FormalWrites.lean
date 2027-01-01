@@ -143,6 +143,18 @@ def ObservationCut (row : List RowEntry) (d : FormalReads) (h : Held)
     ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧
       ∃ cut z, CutPath e h cut z ∧ r ++ part.path <+: cut
 
+/-- Strict parents keep their node up to the cut. Beyond it the
+complete subvalue agrees, including the defaults of nested maps. -/
+theorem ValueAt.write_layouts {σ : StateSetting} {row : List RowEntry} {alive : String → Prop}
+    {s : Store} {root : String} {d : FormalReads} {ty : σ.Ty} {h : Held} {v : Option Owned}
+    {q : Path} (value : ValueAt σ row alive s root d ty h v) (along : AlongCut row d h q) :
+    ∀ y : Path, y <+: q → writeShapeAt v y = writeShapeAt (captureContents s h) y := by
+  obtain ⟨e, mem, cat, param, cut, z, path, pre⟩ := along
+  have same := value.compared e mem cat param
+  rcases pre with pre | pre
+  · exact fun y le => same.layouts path (List.prefix_refl cut) y (le.trans pre)
+  · exact same.layouts path pre
+
 theorem ValueAt.observation_shapes {σ : StateSetting} {row : List RowEntry} {alive : String → Prop}
     {s : Store} {root : String} {d : FormalReads} {ty : σ.Ty} {h : Held} {v : Option Owned}
     {p : Place} {r : Path} {part : ObservedPart} (value : ValueAt σ row alive s root d ty h v)
@@ -286,17 +298,17 @@ theorem ValueAt.ref_destinations {σ : StateSetting} {row : List RowEntry} {aliv
     {p : Place} {ks : List Place} {r : Path} {actual stored : Owned} {ps : List Place}
     (value : ValueAt σ row alive s root d ty h v)
     (base : placeOf h r = some p) (here : ownedAt s p = some actual)
-    (contents : captureContents s h = some stored) (clear : stored.unmapped r = true)
+    (contents : captureContents s h = some stored) (_clear : stored.unmapped r = true)
     (write : RowRegion) (idx : String → Option Int)
     (physical : write.places σ idx arg (.ref p ks) (some actual) = some ps)
     (below : ∀ z ∈ ps, ∃ tail, z = p.below tail ∧ StateProof.CallWrites.Takes actual actual tail)
     (under : ∀ part ∈ write.parts σ idx arg (some actual) false,
       part.support = false → ObservationCut row d h p r part) :
     ∀ z ∈ ps, ∃ tail, z = p.below tail ∧ StateProof.CallWrites.Takes stored stored (r ++ tail) ∧
-      ∀ y : Path, y <+: r ++ tail → shapeAt v y = shapeAt (some stored) y := by
+      ∀ y : Path, y <+: r ++ tail → writeShapeAt v y = writeShapeAt (some stored) y := by
   have atArg := (content_placeOf s base).trans here
   rw [contents, Option.bind_some] at atArg
-  have above := DescribeProof.Returns.shapes_of_unmapped atArg clear
+  have above := DescribeProof.Returns.parents_of_read atArg
   unfold RowRegion.places at physical
   dsimp only at physical
   obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp physical
@@ -310,7 +322,10 @@ theorem ValueAt.ref_destinations {σ : StateSetting} {row : List RowEntry} {aliv
   refine ⟨part.path, eq, DescribeProof.Returns.takes_through atArg above takes, ?_⟩
   rw [← contents]
   obtain ⟨memPart, terminal⟩ := List.mem_filter.mp kept
-  exact value.observation_shapes (under part memPart (by simpa using terminal))
+  apply value.write_layouts
+  rcases under part memPart (by simpa using terminal) with below | ⟨_, _, e, mem, cat, param, cut, z, path, pre⟩
+  · exact below.along
+  · exact ⟨e, mem, cat, param, cut, z, path, .inl pre⟩
 
 open StateProof
 
@@ -373,9 +388,9 @@ private theorem formal_coordinates {σ : StateSetting} {st : State σ} {u : SVal
 /-- A named version path that reaches a value has only aggregate
 ancestors. Their shapes exclude keyed ancestors in physical storage. -/
 theorem unmapped_of_within {σ : StateSetting} {st : State σ} {u : SValuation}
-    {t : RefTarget} {ref ver : String} {w stored target : Owned} {h : Held} {p : Place} {r : Path}
-    (held : contentIn (evalAll σ u st) (st.rangeSource t.root ref).ref = some h)
-    (member : p ∈ heldPlaces h) (locs : (st.writeSource (st.locationsOf t) t.root ref).locs ≠ [])
+    {t : RefTarget} {ref ver : String} {w stored target : Owned} {ks : List Place} {p : Place} {r : Path}
+    (held : contentIn (evalAll σ u st) (st.rangeSource t.root ref).ref = some (.ref p ks))
+    (member : p ∈ heldPlaces (.ref p ks)) (locs : (st.writeSource (st.locationsOf t) t.root ref).locs ≠ [])
     (within : heldWithin σ st u t ref = true) (root : st.rootVer t.root = some ver)
     (version : contentValue (evalAll σ u st) ver = some w)
     (path : pathOf st u t.root ref p = some r) (part : w.at? r = some target)
@@ -388,7 +403,7 @@ theorem unmapped_of_within {σ : StateSetting} {st : State σ} {u : SValuation}
   rw [root, Option.any_some, version] at within
   change src.within σ (u.place t.root) _ (contentIn (evalAll σ u st) src.ref) _ _ (some w) = true at within
   rw [held] at within
-  have clear := DescribeProof.Returns.within_unmapped (src := src) (r := r) locs member path within
+  have clear := DescribeProof.Returns.within_unmapped (src := src) (ks := ks) (r := r) locs member path within
   have above := DescribeProof.Returns.shapes_of_unmapped part clear
   apply unmapped_iff.mpr
   intro y tail eq ne m keyed
@@ -458,8 +473,8 @@ theorem ValueAt.range_write_parts {σ : StateSetting} {st : State σ} {u : SValu
     (cap : contentIn (evalAll σ u st) d.capture = some h)
     {entry : Store} (typed : captureTyped σ ty d.mode entry b h = true)
     (contents : captureContents s h = some stored)
-    (held : contentIn (evalAll σ u st) (st.rangeSource t.root x.1).ref = some (.range base es ks))
-    (locs : ∀ q ∈ es, (st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [])
+    (_held : contentIn (evalAll σ u st) (st.rangeSource t.root x.1).ref = some (.range base es ks))
+    (_locs : ∀ q ∈ es, (st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [])
     (argTyped : captureTyped σ arg mode s p (.range base es ks) = true)
     (within : (st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st u t x.1 = true)
     (physical :
@@ -494,15 +509,10 @@ theorem ValueAt.range_write_parts {σ : StateSetting} {st : State σ} {u : SValu
   have placed := lands q r cut
   have atRoot := (content_placeOf s placed).trans here
   rw [contents, Option.bind_some] at atRoot
-  have shapes := (value.before_call (part := { path := r ++ tail }) (cut.append tail)).2.1
+  have shapes := value.write_layouts (cut.append tail).along
   rw [version, contents] at shapes
-  have atVersion := (cut.window value.agrees).trans here
-  rw [version, Option.bind_some] at atVersion
-  have named := locs q member
-  have clear := unmapped_of_within (t := t) (stored := stored) held member named (within named)
-    root version (paths r q placed) atVersion (fun y pre => shapes y (pre.trans (List.prefix_append _ _)))
   exact ⟨r ++ tail, paths _ _ (placeOf_append placed tail),
-    DescribeProof.Returns.takes_through atRoot (DescribeProof.Returns.shapes_of_unmapped atRoot clear)
+    DescribeProof.Returns.takes_through atRoot (DescribeProof.Returns.parents_of_read atRoot)
       (DescribeProof.Returns.takes_element part takes), fun y pre _ => shapes y pre⟩
 
 end Kernel.ReferentVersions

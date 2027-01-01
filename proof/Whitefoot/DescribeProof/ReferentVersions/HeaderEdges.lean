@@ -111,12 +111,9 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   have change := backedge_differs laws wf shares.wf formed kept next cover part first last type oldVal finish
   rw [projection_mode formal] at change
   have listed := (backedge_listed kept next part first last).1
-  obtain ⟨takes, room⟩ := overlay_takes laws listed d.mode.isSome o x ty
+  obtain ⟨takes, room⟩ := overlay_matched laws listed d.mode.isSome o x ty
   intro e mem cat param
-  refine (now.compared e mem cat param).overlay actual (named_closed _ _ _) change laid takes room mix ?_
-  intro base es ks eq cut z path
-  exact projected_reaches ⟨base, es, ks, eq, entering_count laws wf entry.cover entry.keeps formal first oldCap oldVal
-    base es ks eq⟩ actual mix path
+  exact (now.compared e mem cat param).overlay actual (named_closed _ _ _) change laid takes room mix
 
 /-- The transfer quantifies over the valuation chosen by FromHeader.
 Only a back edge needs a separate entering version. -/

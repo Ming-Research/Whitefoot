@@ -79,7 +79,7 @@ theorem ValueAt.kept {s t : Store} (before : ValueAt σ row alive s root d ty h 
     rw [← agrees_entry t e h q z path, same, agrees_entry s e h q z path]
     exact prior.values q z path
   · rw [same]
-    exact prior.above
+    exact prior.nodes
 
 variable {y : Owned} {q : Path} {prev next : Option Held}
 

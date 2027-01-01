@@ -93,7 +93,7 @@ theorem call_shapes {Q : Path → Prop} (mixed : Mixed Q o x y)
       rw [shapeAt_some, shapeAt_some, mixed.under a r ha takes (ad.trans dr)]
     · have outside : ∀ d, Q d → ¬ d <+: r := fun d hd dr => taken ⟨d, hd, dr⟩
       have rp := (List.prefix_or_prefix_of_prefix hr pre).resolve_right (outside p hp)
-      exact (mixed.above r outside).trans (shape_over due hp rp outside).1
+      exact (mixed.above r outside).trans (shapeAt_of_parents (shape_over due hp rp outside).1)
   · exact .inl fun r hr => mixed.above r fun p hp pr => changed ⟨p, hp, pr.trans hr⟩
 
 namespace SavedInput

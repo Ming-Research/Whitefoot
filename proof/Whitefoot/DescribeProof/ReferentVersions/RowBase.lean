@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.StateProof.Follows
+
 public import Whitefoot.DescribeProof.ReferentVersions.CaptureBase
 
 /-! # Presence along the path of a parameter write [STATE-5] -/
@@ -34,12 +36,41 @@ theorem AgreesAt.below (agree : AgreesAt s e h v) (path : CutPath e h cut z)
   obtain ⟨tail, rfl⟩ := under
   rw [HeaderPlaces.bind_at_append, HeaderPlaces.bind_at_append (captureContents s h), agree _ _ path, agrees_entry s e h _ _ path]
 
+open StateProof.FollowsProof
+
 /-- The part at each cut agrees, and the paths to it have the same
-aggregate shapes. Sibling values may differ. -/
+nodes, including the defaults of sparse tables. Sibling values may differ. -/
 structure ComparedAt (s : Store) (e : RowEntry) (h : Held) (v : Option Owned) : Prop where
   values : AgreesAt s e h v
-  above : ∀ r p, CutPath e h r p → ∀ y : Path, y <+: r → y ≠ r →
-    shapeAt v y = shapeAt (captureContents s h) y
+  nodes : ∀ r p, CutPath e h r p → ∀ y : Path, y <+: r → y ≠ r →
+    nodeAt v y = nodeAt (captureContents s h) y
+
+theorem shape_of_node_map {a b : Option Owned} (same : a.map Owned.node = b.map Owned.node) :
+    a.map Owned.shape = b.map Owned.shape := by
+  have project (w : Owned) : w.node.shape = w.shape := by
+    cases w <;> simp [Owned.node, Owned.shape, ofList_length]
+  simpa only [Option.map_map, Function.comp_def, project] using congrArg (Option.map Owned.shape) same
+
+theorem shape_of_nodes {a b : Option Owned} {q : Path} (same : nodeAt a q = nodeAt b q) :
+    shapeAt a q = shapeAt b q := shape_of_node_map same
+
+theorem ComparedAt.above (before : ComparedAt s e h v) (r : Path) (p : Place) (path : CutPath e h r p)
+    (y : Path) (pre : y <+: r) (ne : y ≠ r) :
+    shapeAt v y = shapeAt (captureContents s h) y :=
+  shape_of_nodes (before.nodes r p path y pre ne)
+
+theorem ComparedAt.layouts (cmp : ComparedAt s e h v) (path : CutPath e h cut z)
+    {q : Path} (under : cut <+: q) :
+    ∀ y : Path, y <+: q → writeShapeAt v y = writeShapeAt (captureContents s h) y := by
+  intro y pre
+  by_cases below : cut <+: y
+  · exact congrArg (Option.map Owned.writeShape) (cmp.values.below path below)
+  have same := cmp.nodes cut z path y ((List.prefix_or_prefix_of_prefix pre under).resolve_right below)
+    (fun eq => below (eq ▸ List.prefix_refl _))
+  have project (w : Owned) : w.node.writeShape = w.writeShape := by
+    cases w <;> simp [Owned.node, Owned.writeShape, ofList_length, Sparse.numbers]
+  simpa only [nodeAt, writeShapeAt, Option.map_map, Function.comp_def, project] using
+    congrArg (Option.map Owned.writeShape) same
 
 /-- A strict ancestor need only agree in shape. The outer option
 of the shape records whether the node itself is present. -/

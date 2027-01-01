@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.MeasureCalls
+public import Whitefoot.DescribeProof.ReferentVersions.CallNodes
 public import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths
 public import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
 public import Whitefoot.DescribeProof.ClauseReads.Shape
@@ -19,7 +20,8 @@ table result is a separate step after these writes.
 
 namespace Kernel.ReferentVersions
 
-open StateProof StateProof.CallWrites
+open StateProof StateProof.CallWrites StateProof.FollowsProof
+open DescribeProof.ReturnVersions (store_node mixed_node)
 
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
   {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
@@ -66,7 +68,7 @@ theorem AgreesAt.returned {e : RowEntry} (before : AgreesAt a.store e h (ownedOf
 
 /-- Extend the comparison past a previously completed call. For each
 ancestor the mixed version either takes it from the updated store or
-retains its previous shape. A write through another root cannot cover
+retains its previous node. A write through another root cannot cover
 that ancestor without also covering the cut. -/
 theorem ComparedAt.returned {e : RowEntry} {σ : StateSetting} {st : State σ} {info : CallInfo σ} {val : SValuation}
     {start stop : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
@@ -80,11 +82,13 @@ theorem ComparedAt.returned {e : RowEntry} {σ : StateSetting} {st : State σ} {
   refine ⟨before.values.returned returned capture apart writes, ?_⟩
   intro r z path y pre ne
   have kept (off : ∀ q, PathAt st info val start.store root q → ¬ q <+: y) :
-      shapeAt (ownedOf old) y = shapeAt (captureContents stop.store h) y := by
-    rw [before.above r z path y pre ne]
+      nodeAt (ownedOf old) y = nodeAt (captureContents stop.store h) y := by
+    rw [before.nodes r z path y pre ne]
     have prior := returned_of (u := val) rfl rfl rfl returned
-    refine (prior.changed.shape_at (c := h) (x := y) ?_).symm
-    intro place found dest written
+    symm
+    refine node_of_place fun place at_ => store_node prior.changed ?_
+    have found : placeOf h y = some place := by cases h <;> cases y <;> exact at_
+    intro dest written
     apply Bool.eq_false_iff.mpr
     intro covers
     rcases written_split root written with ⟨item, mem, q, paths, eq⟩ | other
@@ -94,14 +98,15 @@ theorem ComparedAt.returned {e : RowEntry} {σ : StateSetting} {st : State σ} {
   rcases writes with ⟨none_, rfl⟩ | ⟨_, rfl⟩ | ⟨w, x, m, rfl, input, rfl, mixed, layout⟩
   · exact kept fun q mem => absurd mem (none_ q)
   · rw [capture.after]
-  change shapeAt (some m) y = _
+  change nodeAt (some m) y = _
   by_cases under : ∃ q, PathAt st info val start.store root q ∧ q <+: y
   · obtain ⟨q, mem, prefixOfY⟩ := under
     obtain ⟨outer, written, first, takes⟩ := taken_at layout mem
-    rw [← capture.after, input, shapeAt_some, shapeAt_some, mixed.under outer y written takes (first.trans prefixOfY)]
+    rw [← capture.after, input]
+    exact congrArg (Option.map Owned.node) (mixed.under outer y written takes (first.trans prefixOfY))
   have off : ∀ q, PathAt st info val start.store root q → ¬ q <+: y :=
     fun q mem pre => under ⟨q, mem, pre⟩
-  exact (mixed.above y off).trans (kept off)
+  exact (mixed_node mixed layout y off).trans (kept off)
 
 /-- A static cut contains each physical write. For a window, use its
 outer field path and supply the type of the actual window there. -/

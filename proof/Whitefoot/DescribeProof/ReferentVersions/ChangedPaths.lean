@@ -45,10 +45,10 @@ theorem mixed_differences (mix : Mixed Q w p m) (due : ∀ q, Q q → Due Q w p 
     · obtain ⟨q, written, above⟩ := seen
       have eq := unchanged_below mix due written above fun y hy pre first =>
         Classical.byContradiction fun ne => off y ⟨hy, first, ne⟩ pre
-      rw [shapeAt_some, shapeAt_some, eq]
-    exact mix.above x fun q h pre => seen ⟨q, h, pre⟩
+      rw [writeShapeAt_some, writeShapeAt_some, eq]
+    exact mix.parents x fun q h pre => seen ⟨q, h, pre⟩
   · intro x off
-    refine content_ext fun r => ?_
+    refine write_content_ext fun r => ?_
     rw [← rel_at?_append, ← rel_at?_append]
     by_cases seen : ∃ q, Q q ∧ q <+: x ++ r
     · obtain ⟨q, written, above⟩ := seen
@@ -61,12 +61,12 @@ theorem mixed_differences (mix : Mixed Q w p m) (due : ∀ q, Q q → Due Q w p 
     have noneAbove : ∀ q, Q q → ¬ q <+: x ++ r := fun q h pre => seen ⟨q, h, pre⟩
     by_cases below : ∃ q, Q q ∧ x ++ r <+: q
     · obtain ⟨q, written, pre⟩ := below
-      have hs : ∀ v : Owned, shapeAt (v.at? x) r = shapeAt (some v) (x ++ r) := by
+      have hs : ∀ v : Owned, writeShapeAt (v.at? x) r = writeShapeAt (some v) (x ++ r) := by
         intro v
-        rw [shapeAt_some, rel_at?_append]
+        rw [writeShapeAt_some, rel_at?_append]
         rfl
       right
-      rw [hs, hs, mix.above _ noneAbove]
+      rw [hs, hs, mix.parents _ noneAbove]
       exact ⟨rfl, (shape_over due written pre noneAbove).2⟩
     exact Or.inl (mix.beside _ fun q h => ⟨noneAbove q h, fun pre => below ⟨q, h, pre⟩⟩)
 

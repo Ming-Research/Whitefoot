@@ -84,7 +84,8 @@ theorem layout_placeless (s t : Store) {c : Held} {x : Path} (h : placeOf c x = 
     cases x with
     | nil =>
       rw [writeShapeAt_nil, writeShapeAt_nil]
-      show some (some (.agg false 0 (projectSlots s es).length)) = some (some (.agg false 0 (projectSlots t es).length))
+      show some (some (WriteShape.agg false 0 (projectSlots s es).length)) =
+        some (some (WriteShape.agg false 0 (projectSlots t es).length))
       rw [projectSlots_length, projectSlots_length]
     | cons i r =>
       have hn : es[i]? = none := Option.map_eq_none_iff.1

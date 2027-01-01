@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.DescribeProof.ReferentVersions.CallNodes
+
 public import Whitefoot.DescribeProof.VersionsKept
 public import Whitefoot.StateProof.Follows
 public import Whitefoot.StateProof.CallWrites
@@ -25,35 +27,6 @@ before the call (`WindowsHeld`), it gives what the store holds after it.
 namespace Kernel.DescribeProof.ReturnVersions
 
 open StateProof StateProof.CallWrites StateProof.FollowsProof
-
-private theorem node_of_shape {a b : Option Owned} (same : a.map Owned.shape = b.map Owned.shape)
-    (agg : (b.map Owned.shape).join.isSome = true) : a.map Owned.node = b.map Owned.node := by
-  cases b with
-  | none => cases agg
-  | some b =>
-    cases b <;> try cases agg
-    cases a with
-    | none => cases same
-    | some a =>
-      cases a <;> simp_all [Owned.shape, Owned.node]
-
-private theorem store_node {W : Place → Prop} {s t : Store} (changed : Changed W s t)
-    {z : Place} (off : ∀ p, W p → p.covers z = false) :
-    (ownedAt t z).map Owned.node = (ownedAt s z).map Owned.node := by
-  by_cases above : ∃ p, W p ∧ z.covers p = true
-  · obtain ⟨p, mem, cov⟩ := above
-    have ne : z ≠ p := by
-      rintro rfl
-      have bad := off z mem
-      rw [StateProof.covers_self] at bad
-      cases bad
-    rcases changed.above p mem z cov ne off with
-      ⟨_, _, _, _, before, after, len⟩ | ⟨_, _, before, after, len⟩ <;>
-      simp only [before, after, Option.map_some, Owned.node, len]
-  · rw [changed.value fun p mem => ?_]
-    unfold Place.overlaps
-    rw [off p mem, Bool.false_or]
-    exact Bool.eq_false_iff.mpr fun h => above ⟨p, mem, h⟩
 
 variable {W F : Place → Prop} {Q : Path → Prop} {s t : Store} {c : Held} {free : Path → Bool}
 
@@ -90,15 +63,7 @@ theorem mixed (paths : OwnPaths W Q F c) (changed : Changed W s t)
     rw [after]
     exact congrArg (Option.map Owned.node) (parts.under r x hr (due r hr first) (pref.trans le))
   have off : ∀ q, Q q → ¬ q <+: x := fun q mem le => inside ⟨q, mem, le⟩
-  have old : nodeAt (some m) x = nodeAt (some w) x := by
-    by_cases above : ∃ q, Q q ∧ x <+: q
-    · obtain ⟨q, mem, le⟩ := above
-      obtain ⟨r, hr, pref, first⟩ := outermost q.length q (Nat.le_refl _) mem
-      have xr := (List.prefix_or_prefix_of_prefix le pref).resolve_right (off r hr)
-      exact node_of_shape (parts.above x off)
-        (((due r hr first).above x xr (fun eq => off r hr (by rw [eq]; exact List.prefix_refl _))).2)
-    · exact congrArg (Option.map Owned.node) (parts.beside x fun q mem =>
-        ⟨off q mem, fun le => above ⟨q, mem, le⟩⟩)
+  have old := mixed_node parts due x off
   rw [old]
   exact outside paths changed other before x off
 
