@@ -64,6 +64,29 @@ private def program (initial : Int) : Script := ⟨[
 private def drive (c : Script) (env : Env) (m : Machine Pt) (ids : List StrandId) :=
   ids.foldlM (stepBy c env) m
 
+/-- A raw row can name the outer destination from a nested call.
+That return still has a helper on the stack. Neither answer may finish
+the guard or rewind a counter past that live activation. -/
+private def nestedDestination (answer : Bool) : Option Bool := do
+  let c : Script := ⟨[
+    [ fun a => .finish (.create .shared Owned.handles (u8 0) (v a "h") (0, 1)),
+      fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o (header a) (0, 2))),
+      fun a => .finish (.call (1, 0) [] [v a "ready"] (0, 3)),
+      fun _ => .finish (.atomicEnd (0, 4)) ],
+    [ fun _ => .finish (.call (2, 0) [] [v ([], 0) "ready"] (1, 1)),
+      fun _ => .finish (.ret [.bool false]) ],
+    [ fun _ => .finish (.ret [.bool answer]) ]
+  ]⟩
+  let env : Env := { inputs := {} }
+  let m ← drive c env (Machine.start c) [[], [], [], [], [], []]
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  return st.attempt.isSome && st.holding == [([], 0)] && f.point == (1, 1) &&
+    m.shared == 0 && m.store.acts.contains f.act && f.act.2 < (m.counts []).acts
+
+#guard nestedDestination false == some true
+#guard nestedDestination true == some true
+
 private def deliveries (taken : Bool) : List StrandId :=
   if taken then [[4], [3], [3], [4], []] else [[], [], [], []]
 
