@@ -369,7 +369,7 @@ theorem steps_taken (given : EdgePremises W K fn rd q written) {n : Nat}
           (K.outside t "a subscript offset that is no u64")) fun operation => absurd operation (by decide +kernel)
       refine first.bind (V := afterOffset (R.params src) (R.source src) f.readAct rd.names fuel base s rest) ?_
       intro events x y b1 out taken left value alike stands1
-      have edge1 := K.edge_after rootless edge_ taken
+      have edge1 := K.edge_after rootless (atom_rowFree one) edge_ taken
       have placed1 := placed.after taken rootless
       by_cases word : ∃ z, x = .owned (.int 64 false z)
       · obtain ⟨z, rfl⟩ := word

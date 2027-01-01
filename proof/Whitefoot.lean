@@ -2928,6 +2928,7 @@ public import Whitefoot.StateProof.NamedClauses
 public import Whitefoot.StateProof.PointedNames
 public import Whitefoot.StateProof.NewNames
 public import Whitefoot.StateProof.AddedFacts
+public import Whitefoot.StateProof.AlikeViews
 public import Whitefoot.StateProof.TabledNames
 public import Whitefoot.SafetyProof.SiteEdges
 public import Whitefoot.SafetyProof.SiteRows

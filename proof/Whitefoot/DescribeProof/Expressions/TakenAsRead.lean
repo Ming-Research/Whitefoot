@@ -379,7 +379,7 @@ def takingWalk (h : RunsAt w permits src env start received m)
     row.row.imp_right fun ⟨real, seen, at_⟩ => ⟨real, seen, at_.stands, validWith_kept at_.valid roots⟩⟩
   left_kept := fun row roots => validOn_reads (fun _ mem => by cases mem) row.valid roots rfl
   left_after := validOn_after
-  edge_after := EdgeOf.after
+  edge_after := fun rootless _ => EdgeOf.after rootless
   edge_first := EdgeOf.first
   stays := (rowWalking h tries ready found plain writes True).stays
   read := by

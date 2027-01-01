@@ -522,7 +522,7 @@ variable {p : Tree} {at_ : PlaceAt} {ref name : String} {fuel : Nat} {acts later
 
 theorem RefFound.found_cut (F : RefFound R src m prior s f fn rd q written p at_ ref name fuel acts later st0 T b c held
     out v h refTy ty) : FoundCut R src m prior s f fn rd q written p at_ later T c out :=
-  ⟨F.is, F.walked, ⟨name, fuel, acts, st0, b, held, F.found, F.edge, F.placed, F.taken, F.same⟩, F.row⟩
+  ⟨F.is, F.walked, ⟨name, fuel, acts, st0, b, held, F.found, F.edge.whole, F.placed, F.taken, F.same⟩, F.row⟩
 
 theorem RefFound.cut (F : RefFound R src m prior s f fn rd q written p at_ ref name fuel acts later st0 T b c held out v h
     refTy ty) : ThroughCut R src m prior s f fn rd q written p at_ ref [] later T c out := F.found_cut.through F.goes F.use

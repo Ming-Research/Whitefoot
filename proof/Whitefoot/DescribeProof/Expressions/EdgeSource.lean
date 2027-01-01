@@ -2,6 +2,8 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.OwnNames
 public import Whitefoot.DescribeProof.Expressions.ListedRuns
+public import Whitefoot.DescribeProof.Expressions.RowsRan
+public import Whitefoot.StateProof.AddedFacts
 public import Whitefoot.RowActsStatements
 
 /-!
@@ -29,36 +31,35 @@ open RootTypes StateProof StateProof.Extend
 - `edge`: that the acts are those of an edge whose first act is taken in the state.
 - `begins`: the state, the arrival and the valuations an edge is taken from.
 - `row`: that the row stands at the arrival too, with the records it has made, where the acts are next.
-- `derives`: the derivation that judges the acts. -/
+- `told`: whether the judgments of the acts read the facts of operations the edge has made, so
+  that what a run knows of those goes with it (`RowsRan`). -/
 structure EdgeSource (σ : StateSetting) where
   edge : State σ → List (Act σ) → Prop
   begins : State σ → ArrivalAt σ → (SValuation → Prop) → Prop
   row : List RowEvent → List (Act σ) → State σ → ArrivalAt σ → (SValuation → Prop) → Prop
-  derives : State σ → Obligation → Bool
+  told : Prop
+
+/-- Where the judgments ask it, the run knows the values of the operations among the acts. -/
+def EdgeSource.Ran {σ : StateSetting} (W : EdgeSource σ) (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ)
+    (held : SValuation → Prop) : Prop :=
+  W.told → ∀ v, held v → CoversUnder σ (st.applyAll acts) a v → RowsRan st acts v
 
 /-- The arrival is part of the way along an edge of the source, `acts` being what
 the edge does next. -/
 def EdgeSource.At {σ : StateSetting} (W : EdgeSource σ) (acts : List (Act σ)) (st : State σ) (a : ArrivalAt σ)
     (held : SValuation → Prop) : Prop :=
   ∃ st0 a0 before after inputs, W.edge st0 (before ++ acts ++ after) ∧ st = st0.applyAll before ∧
-    W.begins st0 a0 inputs ∧ ActsTaken σ st0 before a0 a inputs held
+    W.begins st0 a0 inputs ∧ ActsTaken σ st0 before a0 a inputs held ∧ W.Ran st0 before a held
 
 namespace EdgeSource.At
 
 variable {σ : StateSetting} {W : EdgeSource σ} {xs ys : List (Act σ)} {st : State σ} {a b : ArrivalAt σ}
   {held out : SValuation → Prop}
 
-/-- After the first acts of an edge the others follow on it. -/
-theorem after (on : W.At (xs ++ ys) st a held) (taken : ActsTaken σ st xs a b held out) :
-    W.At ys (st.applyAll xs) b out := by
-  obtain ⟨st0, a0, before, after, inputs, mem, rfl, from_, first⟩ := on
-  exact ⟨st0, a0, before ++ xs, after, inputs, by simpa using mem, (State.applyAll_append _ _ _).symm, from_,
-    first.append taken⟩
-
 /-- The first acts of an edge are on it. -/
 theorem next (on : W.At (xs ++ ys) st a held) : W.At xs st a held := by
-  obtain ⟨st0, a0, before, after, inputs, mem, same, from_, first⟩ := on
-  exact ⟨st0, a0, before, ys ++ after, inputs, by simpa using mem, same, from_, first⟩
+  obtain ⟨st0, a0, before, after, inputs, mem, same, from_, first, ran⟩ := on
+  exact ⟨st0, a0, before, ys ++ after, inputs, by simpa using mem, same, from_, first, ran⟩
 
 end EdgeSource.At
 
@@ -84,26 +85,95 @@ structure EdgeTyping (R : Reader) (src : SourceProgram) (f : Frame SourcePt) (fn
   listed : ∀ {st acts pre post}, W.edge st acts → acts = pre ++ post →
     FormsProof.RunsListed (R.setting src) (st.applyAll pre)
 
+namespace EdgeSource.Ran
+
+variable {W : EdgeSource (R.setting src)} {xs ys post : List (Act (R.setting src))} {st0 : State (R.setting src)}
+  {a0 a b : ArrivalAt (R.setting src)} {inputs held out : SValuation → Prop}
+
+/-- What a run knows of the operations of some acts of an edge and then of more. -/
+theorem append (T : EdgeTyping R src f fn W) (edge : W.edge st0 (xs ++ ys ++ post)) (from_ : W.begins st0 a0 inputs)
+    (known : W.Ran st0 xs a held) (taken : ActsTaken (R.setting src) (st0.applyAll xs) ys a b held out)
+    (ran : W.Ran (st0.applyAll xs) ys b out) : W.Ran st0 (xs ++ ys) b out := by
+  intro told v holds covers
+  rw [State.applyAll_append] at covers
+  have formed := T.formed edge
+  rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at formed
+  have well := (T.formals from_).1
+  obtain ⟨u, admitted, covered, keeps⟩ := acts_from T.laws taken (Identities.acts_ok T.laws xs st0 well formed.1.1).2
+    formed.1.2 v holds covers
+  exact ((known told u admitted covered).kept T.laws well formed.1.1 keeps).append (ran told v holds covers)
+
+/-- What it knows after more acts it knew before them. -/
+theorem first (T : EdgeTyping R src f fn W) (edge : W.edge st0 (xs ++ ys ++ post)) (from_ : W.begins st0 a0 inputs)
+    (taken : ActsTaken (R.setting src) (st0.applyAll xs) ys a b held out) (known : W.Ran st0 (xs ++ ys) b out) :
+    W.Ran st0 xs a held := by
+  intro told v holds covers
+  have formed := T.formed edge
+  rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at formed
+  have well := (T.formals from_).1
+  obtain ⟨u, admitted, covered, keeps⟩ := acts_on T.laws taken (Identities.acts_ok T.laws xs st0 well formed.1.1).2
+    formed.1.2 v holds covers
+  rw [← State.applyAll_append] at covered
+  exact (known told u admitted covered).first.kept T.laws well formed.1.1 fun n mem => (keeps n mem).symm
+
+/-- Acts that make no operation leave nothing to know. -/
+theorem free (h : RowFree xs) : W.Ran st0 xs a held := fun _ v _ _ => h.ran st0 v
+
+end EdgeSource.Ran
+
+/-- After the first acts of an edge the others follow on it, where the run knows the
+operations among them. -/
+theorem EdgeSource.At.after_ran {W : EdgeSource (R.setting src)} {xs ys : List (Act (R.setting src))}
+    {st : State (R.setting src)} {a b : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
+    (T : EdgeTyping R src f fn W) (on : W.At (xs ++ ys) st a held) (taken : ActsTaken (R.setting src) st xs a b held out)
+    (ran : W.Ran st xs b out) : W.At ys (st.applyAll xs) b out := by
+  obtain ⟨st0, a0, before, after, inputs, mem, rfl, from_, first, known⟩ := on
+  exact ⟨st0, a0, before ++ xs, after, inputs, by simpa using mem, (State.applyAll_append _ _ _).symm, from_,
+    first.append taken, EdgeSource.Ran.append T (post := ys ++ after) (by simpa using mem) from_ known taken ran⟩
+
+/-- So they do where the first acts make no operation. -/
+theorem EdgeSource.At.after {W : EdgeSource (R.setting src)} {xs ys : List (Act (R.setting src))}
+    {st : State (R.setting src)} {a b : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
+    (T : EdgeTyping R src f fn W) (on : W.At (xs ++ ys) st a held) (free : RowFree xs)
+    (taken : ActsTaken (R.setting src) st xs a b held out) : W.At ys (st.applyAll xs) b out :=
+  on.after_ran T taken (.free free)
+
+/-- A state acceptance judges the acts `pre` of an edge from `st` in: it has the nodes of the
+one the acts give, and covers each arrival of a run along them that the other does. The facts it
+has beside those of the other are what the run knows of the operations. -/
+structure JudgedBeside {σ : StateSetting} (W : EdgeSource σ) (st : State σ) (pre : List (Act σ)) (S : State σ) :
+    Prop where
+  alike : FactsDiffer (st.applyAll pre) S
+  wellFormed : (st.applyAll pre).WellFormed = true → S.WellFormed = true
+  covers : ∀ {a0 inputs c mid}, W.begins st a0 inputs → ActsTaken σ st pre a0 c inputs mid → W.Ran st pre c mid →
+    ∀ v, mid v → CoversUnder σ (st.applyAll pre) c v → CoversUnder σ S c v
+
+/-- The state the acts give is one. -/
+theorem JudgedBeside.refl {σ : StateSetting} (W : EdgeSource σ) (st : State σ) (pre : List (Act σ)) :
+    JudgedBeside W st pre (st.applyAll pre) :=
+  ⟨.refl _, fun well => well, fun _ _ _ _ _ covers => covers⟩
+
 /-- What the walks of an evaluation read of the edges beside the types: the stores an edge
-is taken from hold the named constants, and the derivation is sound and answers for each
-subscript and each payload step an act's place has, where acceptance asks them
+is taken from hold the named constants, and for each subscript and each payload step an act's
+place has, a sound derivation answers at a state the acts before it are judged in
 (`subscriptRejections`, `payloadRejections`). -/
 structure EdgeFacts (R : Reader) (src : SourceProgram) (f : Frame SourcePt) (fn : SourceFn)
     (W : EdgeSource (R.setting src)) : Prop extends EdgeTyping R src f fn W where
-  sound : DerivesSound (R.setting src) W.derives
   folds : ∀ {st a inputs}, W.begins st a inputs → StoresFold a
   subscripts : ∀ {st : State (R.setting src)} {pre post : List (Act (R.setting src))} {act : Act (R.setting src)}
     {base : PathBase} {i : String} {front tl : SPath}, W.edge st (pre ++ act :: post) →
       act.place? = some ⟨base, front ++ .index i :: tl⟩ →
-    ∃ r, (st.applyAll (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) pre)).lengthAt
-        ⟨base, front⟩ = some r ∧
-      askRel W.derives (r.1.bindOperand "the offset" "the offset's version" i).1
-        (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = []
+    ∃ S derives, JudgedBeside W st
+        (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) pre) S ∧
+      DerivesSound (R.setting src) derives ∧ ∃ r, S.lengthAt ⟨base, front⟩ = some r ∧
+        askRel derives (r.1.bindOperand "the offset" "the offset's version" i).1
+          (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = []
   payloads : ∀ {st : State (R.setting src)} {pre post : List (Act (R.setting src))} {act : Act (R.setting src)}
     {base : PathBase} {variant g : String} {front tail : SPath}, W.edge st (pre ++ act :: post) →
       act.place? = some ⟨base, front ++ .payload variant g :: tail⟩ →
-    ∃ view enum ty, (st.applyAll ((⟨base, front ++ .payload variant g :: tail⟩ : ActPath).settled front.length pre)).bindPlace
-        ⟨base, front⟩ = some (view, enum, ty) ∧ askRel W.derives view (.isV enum false variant) = []
+    ∃ S derives, JudgedBeside W st ((⟨base, front ++ .payload variant g :: tail⟩ : ActPath).settled front.length pre) S ∧
+      DerivesSound (R.setting src) derives ∧ ∃ view enum ty, S.bindPlace ⟨base, front⟩ = some (view, enum, ty) ∧
+        askRel derives view (.isV enum false variant) = []
 
 theorem EdgeTyping.mem {W : EdgeSource (R.setting src)} (T : EdgeTyping R src f fn W) : fn ∈ (R.source src).fns :=
   List.mem_of_find?_eq_some T.fn_
@@ -115,16 +185,20 @@ def wholeEdge (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior :
   edge st acts := (SPt.of f.point, some st, acts) ∈ (R.symbolic src).transfers (R.derives src)
   begins := EdgeFrom R src m prior s f
   row := InRow R src m prior s f
-  derives := R.derives src
+  told := False
 
 variable {acts : List (Act (R.setting src))} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
   {held : SValuation → Prop}
 
 theorem _root_.Kernel.OnEdge.whole (on : OnEdge R src m prior s f acts st a held) :
-    (wholeEdge R src m prior s f).At acts st a held := on
+    (wholeEdge R src m prior s f).At acts st a held := by
+  obtain ⟨st0, a0, before, after, inputs, mem, same, from_, first⟩ := on
+  exact ⟨st0, a0, before, after, inputs, mem, same, from_, first, fun told => told.elim⟩
 
 theorem EdgeSource.At.onEdge (on : (wholeEdge R src m prior s f).At acts st a held) :
-    OnEdge R src m prior s f acts st a held := on
+    OnEdge R src m prior s f acts st a held := by
+  obtain ⟨st0, a0, before, after, inputs, mem, same, from_, first, _⟩ := on
+  exact ⟨st0, a0, before, after, inputs, mem, same, from_, first⟩
 
 /-- Acceptance and the reading of the source give it of the whole program. -/
 theorem wholeTyping (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))

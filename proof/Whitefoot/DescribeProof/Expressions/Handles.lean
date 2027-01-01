@@ -140,7 +140,7 @@ def handleWalking (plain : strand.reach.redirect = []) :
   stands_kept := fun row roots => ⟨row.reads, row.events, validWith_kept row.valid roots⟩
   left_kept := fun row roots => validOn_reads (fun _ mem => by cases mem) row.valid roots rfl
   left_after := validOn_after
-  edge_after := EdgeOf.after
+  edge_after := fun rootless _ => EdgeOf.after rootless
   edge_first := EdgeOf.first
   stays := fun _ => rfl
   consume := by

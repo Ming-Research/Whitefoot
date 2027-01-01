@@ -44,7 +44,7 @@ theorem _root_.Kernel.EdgeFrom.folds (covered : StepStaysCovered) (accepts : R.A
 /-- So they do at each cut of an edge that a run reaches. -/
 theorem EdgeSource.At.folds {W : EdgeSource (R.setting src)} {acts : List (Act (R.setting src))}
     (edge : W.At acts st a held) (F : EdgeFacts R src f fn W) (some_ : ∃ v, held v) : StoresFold a := by
-  obtain ⟨_, _, _, _, _, _, _, origin, taken⟩ := edge
+  obtain ⟨_, _, _, _, _, _, _, origin, taken, _⟩ := edge
   obtain ⟨v, holds⟩ := some_
   obtain ⟨_, entry, constants⟩ := acts_keepConstants taken holds
   exact storesFold_kept (F.folds origin) entry constants
@@ -55,20 +55,21 @@ theorem wholeFacts (covered : StepStaysCovered) (accepts : R.Accepts src) (reads
     (found : (R.source src).fn? f.point.fn = some fn) :
     EdgeFacts R src f fn (wholeEdge R src m prior s f) where
   toEdgeTyping := wholeTyping accepts reads laws found
-  sound := sound
   folds := fun origin => EdgeFrom.folds covered accepts reads laws sound origin
   subscripts := by
     intro st pre post act base i front tl transfer place
     have judged := accepts.states
     unfold stateRejections at judged
     simp only [List.append_eq_nil_iff] at judged
-    exact subscript_at judged.1.1.1.1.1.1.1.2 (p := SPt.of f.point) transfer place
+    exact ⟨_, R.derives src, .refl _ _ _, sound,
+      subscript_at judged.1.1.1.1.1.1.1.2 (p := SPt.of f.point) transfer place⟩
   payloads := by
     intro st pre post act base variant g front tail transfer place
     have judged := accepts.states
     unfold stateRejections at judged
     simp only [List.append_eq_nil_iff] at judged
-    exact payload_at judged.1.1.1.1.1.1.2 (p := SPt.of f.point) transfer place
+    exact ⟨_, R.derives src, .refl _ _ _, sound,
+      payload_at judged.1.1.1.1.1.1.2 (p := SPt.of f.point) transfer place⟩
 
 end Edge
 

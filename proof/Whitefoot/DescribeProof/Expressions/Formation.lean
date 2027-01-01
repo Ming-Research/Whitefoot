@@ -375,7 +375,7 @@ theorem references_form_of
     simp only [PlaceAt.forming, PlaceAt.formationRoot, root, through, Option.map_some, Option.some.injEq] at forming
     subst forming
     rfl
-  have next_ := K.edge_after (Formed.place_rootless found) edge taken
+  have next_ := K.edge_after (Formed.place_rootless found) (place_rowFree found) edge taken
   have here := given.edge next_
   have well := (here.formed h.accepts h.reads h.laws).1
   obtain ⟨_, initial⟩ := given.inRow edge before

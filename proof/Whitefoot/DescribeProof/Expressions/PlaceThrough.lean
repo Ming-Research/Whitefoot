@@ -109,7 +109,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
     · exact P.live.refers thr empty v holds covers h refTy content type
     · exact Option.isSome_iff_exists.1 some_
   have F : RefFound R src m prior s f fn rd q written p at_ ref name fuel acts later st0 T b c held out v h refTy ty :=
-    { is := cut.is, walked := cut.walked, goes, found, edge, placed, taken, same := is, use, row := cut.row, holds, covers,
+    { is := cut.is, walked := cut.walked, goes, found, edge := edge.onEdge, placed, taken, same := is, use, row := cut.row, holds, covers,
       content, type, refers }
   have there := P.live.typed thr v holds covers h refTy ty content type refers
   -- Each step below a value the reference leads to holds of the value there.

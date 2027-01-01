@@ -318,7 +318,7 @@ theorem place_read_evaluated (given : EdgePremises W K fn rd q written)
     (V := fun y k => .read y.place k) (.inr ⟨act, [], goes, rfl, at_place, among⟩) ?_
   intro events y z c out taken left value alike beside
   cases alike
-  have edge1 := K.edge_after rootless edge_ taken
+  have edge1 := K.edge_after rootless (place_rowFree found) edge_ taken
   obtain ⟨well, formed⟩ := (given.edge edge1).formed prem
   have formed : act.formedIn (st.applyAll as) = true := by
     simp only [State.actsFormed, Bool.and_eq_true] at formed

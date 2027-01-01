@@ -91,7 +91,7 @@ theorem stored_named (given : EdgePremises W K fn rd q written)
           StandsFor rd ((st.applyAll as).applyAll [act]) (atomExpr (.node "atom" [.node "place" ps])) name w h := by
   have prem := given.facts.toEdgeTyping
   have rootless : Formed.Rootless as := (Formed.walks_rootless rd fuel).place _ _ _ found
-  have edge1 := K.edge_after rootless edge taken
+  have edge1 := K.edge_after rootless (place_rowFree found) edge taken
   obtain ⟨well, formed⟩ := (given.edge edge1).formed prem
   have formed : act.formedIn (st.applyAll as) = true := by
     simp only [State.actsFormed, Bool.and_eq_true] at formed
@@ -192,7 +192,7 @@ theorem stored_evaluated (given : EdgePremises W K fn rd q written)
     have named := fun (h : Held) => stored_named (h := h) given facts measures mem measure last walked found measuring
       edge_ placed taken beside value (TypedAfter.after typed)
     have rootless : Formed.Rootless as := (Formed.walks_rootless rd fl).place _ _ _ found
-    obtain ⟨well, formed⟩ := (given.edge (K.edge_after rootless edge_ taken)).formed prem
+    obtain ⟨well, formed⟩ := (given.edge (K.edge_after rootless (place_rowFree found) edge_ taken)).formed prem
     have formed : act.formedIn (st.applyAll as) = true := by
       simp only [State.actsFormed, Bool.and_eq_true] at formed
       exact formed.1
@@ -347,7 +347,8 @@ theorem length_evaluated (given : EdgePremises W K fn rd q written)
         baseOrigin.borrow ran edge
         placed stands).bind (V := fun h (k : Held → Row Q) => withCount k h) ?_
       intro events h h' c out taken left value alike beside
-      exact count_evaluated given measures (K.edge_after ((Formed.walks_rootless rd fl).run _ _ _ _ ran) edge taken)
+      exact count_evaluated given measures (K.edge_after ((Formed.walks_rootless rd fl).run _ _ _ _ ran)
+        (rowFree_argument ((Formed.argument_walks rd fl).run _ _ _ _ ran)) edge taken)
         (TypedAfter.after typed) (fun v holds covers => (value v holds covers).1) alike beside
     · have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.node "atom" [.node "place" ps]) :
           (Held → Row Q) → Row Q) = fun _ => .outside "a length of a place that selects no entries" :=
@@ -383,7 +384,7 @@ theorem length_evaluated (given : EdgePremises W K fn rd q written)
         refine (binding_read given scope edge placed stands).bind (V := fun h (k : Held → Row Q) => withCount k h) ?_
         intro events h h' c out taken left value alike beside
         exact count_evaluated given measures (K.edge_after (fun _ inside => by
-          rw [List.mem_singleton.1 inside] <;> rfl) edge taken) (TypedAfter.after typed) value alike beside
+          rw [List.mem_singleton.1 inside] <;> rfl) (rowFree_one rfl) edge taken) (TypedAfter.after typed) value alike beside
     · have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.node "atom" [.node "place" ps]) :
           (Held → Row Q) → Row Q) = fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel
             (.node "place" [.node "pbase" [.leaf y]]) fun q => .read q.place
@@ -397,7 +398,7 @@ theorem length_evaluated (given : EdgePremises W K fn rd q written)
         refine (binding_read given scope edge placed stands).bind (V := fun h (k : Held → Row Q) => withEntriesLength (fun p _ => .read p k) h) ?_
         intro events h h' c out taken left value alike beside
         exact entries_evaluated given measures (K.edge_after (fun _ inside => by
-          rw [List.mem_singleton.1 inside] <;> rfl) edge taken) (TypedAfter.after typed) value alike beside
+          rw [List.mem_singleton.1 inside] <;> rfl) (rowFree_one rfl) edge taken) (TypedAfter.after typed) value alike beside
 
 /-- An atom that is a place is what the place or the measure it ends in gives. -/
 theorem reads_found (given : EdgePremises W K fn rd q written)

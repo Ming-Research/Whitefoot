@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.RowReads
 public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.Expressions.RowsRan
 
 /-!
 # What walks an expression (part L8, #2153)
@@ -62,9 +63,9 @@ structure Walking (σ : StateSetting) (Q : Type) (act : ActId) (E : Prop) where
   left_after : ∀ {acc evs more : List RowEvent} {st st1 st2 : State σ} {a b c : ArrivalAt σ},
     Left acc evs st a st1 b → Left (acc ++ evs) more st1 b st2 c → Left acc (evs ++ more) st a st2 c
   /-- After the first acts of an edge the others follow on it, where those
-  place no root. -/
+  place no root and make no operation. -/
   edge_after : ∀ {xs ys : List (Act σ)} {st : State σ} {a b : ArrivalAt σ} {held out : SValuation → Prop},
-    Formed.Rootless xs → Edge (xs ++ ys) st a held → ActsTaken σ st xs a b held out → Edge ys (st.applyAll xs) b out
+    Formed.Rootless xs → RowFree xs → Edge (xs ++ ys) st a held → ActsTaken σ st xs a b held out → Edge ys (st.applyAll xs) b out
   /-- The first acts of an edge are on it. -/
   edge_first : ∀ {xs ys : List (Act σ)} {st : State σ} {a : ArrivalAt σ} {held : SValuation → Prop},
     Edge (xs ++ ys) st a held → Edge xs st a held
@@ -180,7 +181,7 @@ def rowWalking (h : RunsAt w permits src env start received m) (tries : Attempts
   stands_kept := fun row roots => ⟨row.stands, validWith_kept row.valid roots⟩
   left_kept := fun row roots => validOn_reads (fun _ mem => by cases mem) row.valid roots rfl
   left_after := validOn_after
-  edge_after := EdgeOf.after
+  edge_after := fun rootless _ => EdgeOf.after rootless
   edge_first := EdgeOf.first
   stays := fun p => by rw [plain]; rfl
   read := by

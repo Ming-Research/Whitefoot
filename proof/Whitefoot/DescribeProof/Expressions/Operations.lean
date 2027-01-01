@@ -477,7 +477,7 @@ theorem operands_with_borrows (given : EdgePremises W K fn rd q written)
     obtain ⟨ak, rfl⟩ := node_of atom (by decide)
     obtain ⟨t, is, node⟩ := (given.edge edge).next.given h listed reads
       (exprActs_atom.trans one)
-    have edge' := K.edge_after rootless edge taken
+    have edge' := K.edge_after rootless (atom_rowFree (x := p.2) one) edge taken
     obtain ⟨wf, formed⟩ := (given.edge edge').next.formed h
     have here : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll p.1) c v →
         OperandStands rd (st.applyAll p.1) v (.node "atom" ak) p.2 x := fun v holds covers =>
@@ -651,7 +651,7 @@ theorem operation_ran (given : EdgePremises W K fn rd q written)
   have rootless : Rootless (ps.flatMap (·.1)) := fun act mem =>
     expr_rootless gives act (List.mem_append_left _ mem)
   have free : RowFree (ps.flatMap (·.1)) := made.rowFree
-  obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless edge taken)).next.formed h
+  obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless free edge taken)).next.formed h
   have formed : (Act.row x (rowKeyOf spelling targs) (ps.map (·.2)) ty).formedIn
       (st.applyAll (ps.flatMap (·.1))) = true := by
     simp only [State.actsFormed, Bool.and_eq_true] at formed

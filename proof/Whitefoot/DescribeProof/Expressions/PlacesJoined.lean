@@ -430,7 +430,7 @@ theorem foundCut_of (given : EdgePremises W K fn rd q written) {p : Tree}
   is := is
   walked := walked
   acts := ⟨name, fuel, acts, st, b, held, found, given.edge edge, placed, taken, rfl⟩
-  row := given.inRow (K.edge_after ((Formed.walks_rootless rd fuel).place _ _ _ found) edge taken) beside
+  row := given.inRow (K.edge_after ((Formed.walks_rootless rd fuel).place _ _ _ found) (place_rowFree found) edge taken) beside
 
 /-- A root that a place's acts reach with no reference is a binding of the activation, and
 no parameter's referent. -/
@@ -447,7 +447,7 @@ theorem root_ordinary (given : EdgePremises W K fn rd q written) {p : Tree}
   obtain ⟨tree, top, listed⟩ := given.reads
   have rootless : Formed.Rootless acts := (Formed.walks_rootless rd fuel).place _ _ _ found
   obtain ⟨x, scope⟩ := direct_root found none_ root
-  obtain ⟨own, plain⟩ := (given.edge (K.edge_after rootless edge taken)).named prem
+  obtain ⟨own, plain⟩ := (given.edge (K.edge_after rootless (place_rowFree found) edge taken)).named prem
     listed scope
   exact ⟨own, plain, fun v holds covers => placed.after taken rootless v holds covers x r scope⟩
 
@@ -471,7 +471,7 @@ theorem places_found (given : EdgePremises W K fn rd q written)
     (placeNeeds_of given facts is walked found (uses_self at_) edge placed) stands).says_stood ?_
   intro c out row evs taken beside v kp holds covers says
   refine ⟨says, fun there use => ?_, says.keys⟩
-  have edge1 := K.edge_after rootless edge taken
+  have edge1 := K.edge_after rootless (place_rowFree found) edge taken
   have cut := foundCut_of given is walked found edge placed taken beside
   by_cases number : at_.path = [] ∧ ∃ ref w, at_.through = some ref ∧
       NumberRef (R.setting src) (st.applyAll acts) v c.store ref w

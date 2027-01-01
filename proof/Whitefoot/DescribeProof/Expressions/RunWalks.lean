@@ -287,11 +287,11 @@ theorem ends_taken (given : EdgePremises W K fn rd q written) {fuel : Nat} {lo h
   refine (plain_atom_evaluated loTaken loPlain one edge placed stands).bind
     (V := fun l k => withAtom (R.params src) (R.source src) f.readAct rd.names fuel hi fun h => V l h k) ?_
   intro e1 l l' b1 out1 taken1 _ value1 alike1 stands1
-  have edge1 := K.edge_after rootless edge taken1
+  have edge1 := K.edge_after rootless (atom_rowFree one) edge taken1
   refine (plain_atom_evaluated hiTaken hiPlain two edge1 (placed.after taken1 rootless) stands1).bind
     (V := fun h k => V l h k) ?_
   intro e2 x x' c out taken2 _ value2 alike2 stands2
-  have edge2 := K.edge_after rootless' edge1 taken2
+  have edge2 := K.edge_after rootless' (atom_rowFree two) edge1 taken2
   obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed h
   have kept : ∀ v, out v → CoversUnder (R.setting src) ((st.applyAll ls).applyAll us) c v →
       StandsFor rd ((st.applyAll ls).applyAll us) (atomExpr lo) i v l := by
@@ -377,7 +377,7 @@ theorem element_taken (given : EdgePremises W K fn rd q written) {n : Nat}
     refine first.bind_either (V := afterElement (R.params src) (R.source src) f.readAct rd.names fuel
       (.range base es keys) rest) ?_
     intro events x y b1 out taken left value alike stands1
-    have edge1 := K.edge_after rootless edge_ taken
+    have edge1 := K.edge_after rootless (atom_rowFree one) edge_ taken
     have placed1 := placed.after taken rootless
     by_cases word : ∃ z, x = .owned (.int 64 false z)
     · obtain ⟨z, rfl⟩ := word

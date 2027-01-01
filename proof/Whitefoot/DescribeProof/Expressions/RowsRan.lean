@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.Expressions.Operands
+public import Whitefoot.DescribeProof.Forms.Held
 public import Whitefoot.StateProof.Identities
 
 /-!
@@ -56,6 +56,14 @@ theorem rowFree_argument {acts : List (Act σ)} (h : Formed.ArgumentActs acts) :
     | rfl
     | cases is
 
+theorem place_rowFree {rd : ActReads σ} {fuel : Nat} {name : String} {p : Tree} {acts : List (Act σ)} {q : PlaceAt}
+    (h : placeActs rd name fuel p = some (acts, q)) : RowFree acts :=
+  rowFree_argument ((Formed.argument_walks rd fuel).place name p _ h)
+
+theorem atom_rowFree {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree} {acts : List (Act σ)}
+    (h : atomActs rd name fuel a = some (acts, x)) : RowFree acts :=
+  rowFree_argument ((Formed.argument_walks rd fuel).atom name a _ h)
+
 theorem RowFree.ran {acts : List (Act σ)} (h : RowFree acts) (st : State σ) (w : SValuation) : RowsRan st acts w := by
   intro pre act post eq name r args ty is
   have plain := h act (by rw [eq]; exact List.mem_append_right _ List.mem_cons_self)
@@ -93,6 +101,10 @@ theorem RowsRan.append {xs ys : List (Act σ)} {w : SValuation} (first : RowsRan
       obtain ⟨same, rest⟩ := List.cons.inj eq
       subst same
       exact ih first.tail second pre act post rest
+
+/-- What is known of the operations of some acts is known of those before the last of them. -/
+theorem RowsRan.first {xs ys : List (Act σ)} {w : SValuation} (h : RowsRan st (xs ++ ys) w) : RowsRan st xs w :=
+  fun pre act post eq => h pre act (post ++ ys) (by rw [eq, List.append_assoc, List.cons_append])
 
 /-- What is known of the operations at the end of some acts is known where a valuation
 has the same contents there. -/

@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.RowsRan
 public import Whitefoot.DescribeProof.Expressions.RunTaken
 
 /-!
@@ -46,6 +47,13 @@ theorem RunForm.rootless {rd : ActReads σ} {name : String} {run : RunBorrow} {m
   | known => exact Formed.rootless_one rfl
   | part => exact Formed.rootless_one rfl
   | below => exact Formed.rootless_cons rfl (Formed.rootless_one rfl)
+
+theorem RunForm.rowFree {rd : ActReads σ} {name : String} {run : RunBorrow} {made : RunSource} {lo hi : String}
+    {ty : σ.Ty} {form : List (Act σ)} (h : RunForm rd name run made lo hi ty form) : DescribeProof.RowFree form := by
+  cases h with
+  | known => exact DescribeProof.rowFree_one rfl
+  | part => exact DescribeProof.rowFree_one rfl
+  | below => exact DescribeProof.rowFree_append (xs := [_]) (DescribeProof.rowFree_one rfl) (DescribeProof.rowFree_one rfl)
 
 /-- The acts of a run, part by part: its base's, its endpoints' and those that form it. -/
 structure RunActsOf (rd : ActReads σ) (name : String) (fuel : Nat) (run : RunBorrow) (e : Tree) (bs : List (Act σ))
