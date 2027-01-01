@@ -77,7 +77,7 @@ theorem Reads.types (h : Reads Z store store' frames) : R.rootTy frames store' =
   stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h.same frames
     fun g mem => .of_all (h.own g mem)
 
-theorem Reads.suspended (h : Reads Z x.store y.store frames) (trace : y.trace = x.trace)
+theorem Reads.suspended [Code C P] (h : Reads Z x.store y.store frames) (trace : y.trace = x.trace)
     (val : ∀ g, R.val y g = R.val x g) (sub : ∀ g ∈ callers, g ∈ frames)
     (dests : ∀ g ∈ frames, ∀ p ∈ g.dests, Z p.root)
     (lands : ∀ g ∈ callers, SharesKept.FrozenLands R (R.val x g) x.store y.store g)
@@ -549,7 +549,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     refine ⟨?_, by simp [SeqRun.SuspendedAgree]⟩
     have node := h.entryNodes live' there spend smode sframes given.point given.body
     have record : m'.record = true := ExitHistory.recording next
-    have made := (given.bindings fresh).agree (rt := d.R.rootTy [started d entry] m'.store)
+    have made := (given.bindings fresh).agree (lent := d.R.lent) (rt := d.R.rootTy [started d entry] m'.store)
       (rt' := d.R.rootTy [started d entry] m'.store) (tc := d.R.tc) unborn
       ⟨fun _ _ hp => given.passes hp, fun _ _ hp => given.no_ref hp, fun _ _ hp => given.no_ref hp,
         fun _ _ hp => given.no_ref hp⟩

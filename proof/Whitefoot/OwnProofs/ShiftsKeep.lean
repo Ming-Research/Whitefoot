@@ -48,7 +48,7 @@ theorem rootTy_head {f : Frame P} {pt : P} {origin : StrandId} {rest : List (Fra
 
 /-- The frames that wait agree alike in a stack of the same declared types,
 below a frame of the same point, activation and saved places. -/
-theorem suspended_move {frames frames' : List (Frame P)}
+theorem suspended_move [Code C P] {frames frames' : List (Frame P)}
     (types : R.rootTy frames' m.store = R.rootTy frames m.store) :
     ∀ (rest : List (Frame P)) (holes : List Place) (above above' : Frame P), above'.point = above.point →
       above'.act = above.act → above'.dests = above.dests → R.SuspendedAgree m frames holes above rest →

@@ -127,22 +127,34 @@ theorem of_created (path : R.At m) {o : ObjId} {t : Ty}
   exact ⟨H', k, trail', sub _ List.mem_cons_self⟩
 
 omit [DecidableEq Ty] in
-/-- What a trail lists was created on a path to its machine. -/
-theorem created (h : Trail R m H) : ∀ o t, (o, t) ∈ H → R.CreatedAs m o t.2 := by
+/-- Keep the kind as well as the type when recovering the declaration.
+Only frozen declarations supply types for frozen argument roots. -/
+theorem declaration (h : Trail R m H) : ∀ o t, (o, t) ∈ H →
+    StartedWith R.code R.nodeOf o t ∨
+      ∃ before next s, Creates R before s o t ∧ R.Goes before (.strand s) next ∧ R.Passes next m := by
   induction h with
-  | start =>
-    intro o t mem
-    obtain ⟨i, x, eq, get, _, type⟩ := mem_startCreations.mp mem
-    exact .inl ⟨i, x, eq, get, type⟩
+  | start => exact fun _ _ mem => .inl (mem_startCreations.mp mem)
   | made _ made step ih =>
     intro o t mem
     rcases List.mem_cons.mp mem with eq | mem
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-      obtain ⟨st, f, store, es, w, v, d, n, run, result, origin, key⟩ := made
-      exact .inr ⟨_, _, _, st, f, store, es, _, w, v, d, n, run, result, origin, key,
-        step, .refl _⟩
-    · exact (ih o t mem).later step
-  | kept _ _ step ih => exact fun o t mem => (ih o t mem).later step
+      exact .inr ⟨_, _, _, made, step, .refl _⟩
+    · refine (ih o t mem).imp_right fun ⟨u, v, s, origin, first, path⟩ =>
+        ⟨u, v, s, origin, first, path.trans (.step _ _ _ _ step (.refl _))⟩
+  | kept _ _ step ih =>
+    intro o t mem
+    exact (ih o t mem).imp_right fun ⟨u, v, s, origin, first, path⟩ =>
+      ⟨u, v, s, origin, first, path.trans (.step _ _ _ _ step (.refl _))⟩
+
+omit [DecidableEq Ty] in
+/-- What a trail lists was created on a path to its machine. -/
+theorem created (h : Trail R m H) : ∀ o t, (o, t) ∈ H → R.CreatedAs m o t.2 := by
+  intro o t mem
+  rcases h.declaration o t mem with started | ⟨before, next, s, made, step, tail⟩
+  · obtain ⟨i, x, eq, get, _, type⟩ := started
+    exact .inl ⟨i, x, eq, get, type⟩
+  · obtain ⟨st, f, store, es, w, v, d, n, run, result, origin, key⟩ := made
+    exact .inr ⟨before, next, s, st, f, store, es, t.1, w, v, d, n, run, result, origin, key, step, tail⟩
 
 end Trail
 
@@ -291,6 +303,43 @@ theorem Trail.once (h : Trail R m H) (o : ObjId) (t t' : ObjKind × Ty) (mem : (
       exact (new _ mem).elim
     · exact ih o' u u' mem mem'
   | kept _ _ step ih => exact ih (past_back step past)
+
+/-- Extend the stack's root types for all arguments of one call, using
+only the frozen declarations in the history at the call. -/
+def withFrozen (base : Root → Option Ty) (history : List (ObjId × ObjKind × Ty)) : Root → Option Ty
+  | .frozen o =>
+    match history.find? (·.1 == o) with
+    | some (_, .frozen, t) => some t
+    | _ => none
+  | r => base r
+
+/-- An argument can use any occurrence in this history. The first match
+gives exactly the same kind and content type. -/
+theorem Trail.frozen_type (h : Trail R m H) (base : Root → Option Ty) (o : ObjId) (t : Ty)
+    (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
+    withFrozen base H (.frozen o) = some t ↔ (o, .frozen, t) ∈ H := by
+  unfold withFrozen
+  cases found : H.find? (·.1 == o) with
+  | none =>
+    constructor
+    · intro eq
+      cases eq
+    · intro mem
+      have absent := List.find?_eq_none.mp found _ mem
+      simp at absent
+  | some entry =>
+    obtain ⟨q, k, a⟩ := entry
+    have key : q = o := by simpa using List.find?_some found
+    subst q
+    have mem := List.mem_of_find?_eq_some found
+    constructor
+    · intro eq
+      cases k <;> simp at eq
+      subst a
+      exact mem
+    · intro other
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (h.once real o (k, a) (.frozen, t) mem other past)
+      rfl
 
 /-- What the list `H'` of the machine after a step of strand `s` from `m` is
 to the list `H` of `m`: it has the creation the step makes and no other new
