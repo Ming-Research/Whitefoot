@@ -3527,6 +3527,7 @@ public import Whitefoot.ReadProgram.Functions
 public import Whitefoot.ReadProgram.CallExpansion
 public import Whitefoot.ReadProgram.CallOrigins
 public import Whitefoot.ReadProgram.CallRecords
+public import Whitefoot.ReadProgram.CallStages
 public import Whitefoot.ReadProgram.CallBoundary
 public import Whitefoot.ReadProgram.CallTokens
 public import Whitefoot.ReadProgram.Apart

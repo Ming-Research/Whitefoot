@@ -6,6 +6,7 @@ import all Init.Data.ToString.Extra
 import all Init.Data.String.Defs
 public import Whitefoot.BodyPositions
 public import Whitefoot.StateRows
+public import Whitefoot.TreeEquality
 public import Whitefoot.DescribeProof.DeclaredCalls
 public import Whitefoot.FirstCaseState
 public import Whitefoot.SecondCaseState
@@ -56,27 +57,6 @@ def regionPlaced (sig : EntrySig σ) (x : String) (r : RowRegion) : Bool :=
 writes. -/
 def rangesRead (sp : SourceStateParams σ) (d : Tree) : Bool :=
   d.prod != "fn_decl" || (sp.entry (readFn d)).all fun sig => decide (sig.ranges = writtenRanges d)
-
-mutual
-private theorem sameTree_eq : ∀ {x y : Tree}, Tree.same x y = true → x = y
-  | .leaf ⟨_, _, _, _⟩, .leaf ⟨_, _, _, _⟩, h => by
-    simp only [Tree.same, Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩ := h
-    rfl
-  | .node _ _, .node _ _, h => by
-    rw [Tree.same] at h
-    obtain ⟨name, kids⟩ := Bool.and_eq_true_iff.mp h
-    rw [eq_of_beq name, sameTrees_eq kids]
-  | .leaf _, .node _ _, h | .node _ _, .leaf _, h => by cases h
-
-private theorem sameTrees_eq : ∀ {xs ys : List Tree}, Tree.sameList xs ys = true → xs = ys
-  | [], [], _ => rfl
-  | _ :: _, _ :: _, h => by
-    rw [Tree.sameList] at h
-    obtain ⟨head, tail⟩ := Bool.and_eq_true_iff.mp h
-    rw [sameTree_eq head, sameTrees_eq tail]
-  | [], _ :: _, h | _ :: _, [], h => by cases h
-end
 
 /-- Compare with the entire source list, including any operand dropped by
 pairing it with too few parameter names. -/
