@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.CallIdentity
+public import Whitefoot.DescribeProof.Forms.Params
 
 /-! # The first callee token through rewriting -/
 
@@ -39,6 +40,25 @@ theorem callee_first {ks : List Tree} (h : Good (.node "callee" ks)) :
     change Shapes _ ls at pack
     obtain ⟨t, more, rfl, _, _⟩ := seq_term pack
     exact ⟨t, rest, .inr ⟨more, rfl⟩⟩
+
+theorem call_prefix {ks : List Tree} (h : Good (.node "call" ks)) :
+    ∃ cs rest, ks = .node "callee" cs :: rest ∨
+      ∃ t : Tok, (t.text = "musttail" ∨ t.text = "spawn") ∧ ks = .leaf t :: .node "callee" cs :: rest := by
+  have shape := h.rhs (q := "call") rfl (e := .seq [.opt (.alt [k "musttail", k "spawn"]),
+    r "callee", .opt (.seq [k "::", r "targs"]), k "(",
+    .opt (.alt [r "atom_list", r "fieldinit_list"]), k ")"]) (by decide +kernel)
+  change Shapes _ ks at shape
+  rcases seq_opt shape with plain | ⟨a, b, rfl, marker, body⟩
+  · obtain ⟨cs, rest, rfl, _⟩ := seq_ref plain
+    exact ⟨cs, rest, .inl rfl⟩
+  obtain ⟨cs, rest, rfl, _⟩ := seq_ref body
+  obtain ⟨x, hx, term⟩ := inv_alt marker
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+  rcases hx with rfl | rfl
+  · obtain ⟨t, rfl, word⟩ := inv_term term
+    exact ⟨cs, rest, .inr ⟨t, .inl (text_of_fixed word), rfl⟩⟩
+  · obtain ⟨t, rfl, word⟩ := inv_term term
+    exact ⟨cs, rest, .inr ⟨t, .inr (text_of_fixed word), rfl⟩⟩
 
 end Kernel.ReadRecords
 
@@ -90,5 +110,89 @@ theorem instance_start {ks : List Tree} (good : ReadRecords.Good (.node "callee"
       (inPlace (Tree.node "callee" ks).tokens [(.lower, name)]).toks = [u] ∧ u.start = t.start := by
   obtain ⟨t, rest, rfl | ⟨more, rfl⟩⟩ := ReadRecords.callee_first good <;>
     exact ⟨t, _, rfl, rfl, rfl⟩
+
+private theorem marker_kept (e : Setting) (t : Tok)
+    (word : t.text = "musttail" ∨ t.text = "spawn") : (leafOut e t).toks = [t] := by
+  obtain ⟨shape, text, start, stop⟩ := t
+  change text = "musttail" ∨ text = "spawn" at word
+  rcases word with rfl | rfl <;> cases shape <;> unfold leafOut <;> cases e.inst <;> rfl
+
+private def StartsAt (ks : List Tree) (t : Tok) (out : Out) : Prop :=
+  ∃ u : Tok, ∃ tail, out.toks =
+    (ks.takeWhile (·.prod != "callee")).flatMap Tree.tokens ++ u :: tail ∧ u.start = t.start
+
+private theorem joined_start {ks cs : List Tree} (good : ReadRecords.Good (.node "call" ks))
+    (child : ReadRecords.child? (.node "call" ks) "callee" = some (.node "callee" cs))
+    {t : Tok} (head : (Tree.node "callee" cs).tokens.head? = some t)
+    (e : Setting) (a : Around) (fuel : Nat) :
+    StartsAt ks t (Out.join (ks.map (rewrite e fuel a))) := by
+  obtain ⟨v, u, tail, first, eq, start⟩ := callee_start (good.child child).good e a fuel
+  cases Option.some.inj (first.symm.trans head)
+  obtain ⟨ls, rest, rfl | ⟨marker, word, rfl⟩⟩ := ReadRecords.call_prefix good
+  · change some (Tree.node "callee" ls) = some (.node "callee" cs) at child
+    cases child
+    refine ⟨u, tail ++ (Out.join (rest.map (rewrite e fuel a))).toks, ?_, start⟩
+    simp [Out.join, eq, Tree.prod]
+  · change some (Tree.node "callee" ls) = some (.node "callee" cs) at child
+    cases child
+    refine ⟨u, tail ++ (Out.join (rest.map (rewrite e fuel a))).toks, ?_, start⟩
+    rw [List.map_cons, rewrite]
+    simp [Out.join, eq, Tree.prod, Tree.tokens, marker_kept e marker word]
+
+private theorem app_toks (x y : Out) : (x ++ y).toks = x.toks ++ y.toks := rfl
+private theorem app_unread (x y : Out) : (x ++ y).unread = x.unread ++ y.unread := rfl
+
+private theorem replaced_start {ks cs : List Tree} {t : Tok} (word : Word) (ws : List Word) (rest : Out)
+    (head : (Tree.node "callee" cs).tokens.head? = some t) :
+    StartsAt ks t (({ toks := (ks.takeWhile (·.prod != "callee")).flatMap Tree.tokens } : Out) ++
+      inPlace (Tree.node "callee" cs).tokens (word :: ws) ++ rest) := by
+  simp [StartsAt, app_toks, inPlace, head]
+
+/-- The callee follows the original marker in the output of the entire
+call. Replacing a qualified name can also remove explicit type arguments. -/
+theorem rewrite_call_start {ks : List Tree} {e : Setting} {a : Around} {fuel : Nat}
+    (good : ReadRecords.Good (.node "call" ks))
+    (quiet : (rewrite e (fuel + 1) a (.node "call" ks)).unread = []) :
+    ∃ t u : Tok, ∃ tail, CalleeAt (.node "call" ks) t ∧
+      (rewrite e (fuel + 1) a (.node "call" ks)).toks =
+        (ks.takeWhile (·.prod != "callee")).flatMap Tree.tokens ++ u :: tail ∧ u.start = t.start := by
+  obtain ⟨c, hit, _⟩ := ReadRecords.readCall_ok (w := e.at) good rfl
+  obtain ⟨callee, found⟩ := good.has (q := "call") rfl "callee" (by decide +kernel)
+  have part := good.child found
+  obtain ⟨cs, rfl⟩ := FormsProof.node_of_prod (by decide) part.prod
+  obtain ⟨t, _, head, _, _⟩ := instance_start part.good ""
+  have token : CalleeAt (.node "call" ks) t :=
+    ⟨rfl, _, part.mem, part.good, part.prod, List.mem_of_head? head⟩
+  suffices start : StartsAt ks t (rewrite e (fuel + 1) a (.node "call" ks)) by
+    obtain ⟨u, tail, eq, same⟩ := start
+    exact ⟨t, u, tail, token, eq, same⟩
+  rw [rewrite] at quiet ⊢
+  simp [hit, found, clauseProductions] at quiet ⊢
+  generalize calleeOf e.scope none c = result at quiet ⊢
+  cases result with
+  | none => simp [Setting.report] at quiet
+  | some target =>
+    cases target with
+    | prelude | op => exact joined_start good found head _ _ _
+    | construct id v =>
+      simp only [app_unread, List.append_eq_nil_iff] at quiet
+      have emitted : ∃ w ws, constructionOut e (.node "callee" cs) id v =
+          inPlace (Tree.node "callee" cs).tokens (w :: ws) := by
+        have clean := quiet.1.2
+        dsimp only [constructionOut] at clean ⊢
+        generalize (ReadRecords.partsOf (.node "callee" cs)).pack.bind
+          (ReadRecords.child? · "targs") = list at clean ⊢
+        generalize list.bind (closedArguments e) = args at clean ⊢
+        cases list <;> cases args
+        all_goals first
+          | simp [Setting.report] at clean
+          | cases id <;> cases v <;> exact ⟨_, _, rfl⟩
+      obtain ⟨w, ws, eq⟩ := emitted
+      simp only [eq]
+      exact replaced_start w ws _ head
+    | source | formal | member =>
+      cases called : e.called c with
+      | some j => exact replaced_start _ _ _ head
+      | none => simp [called, Setting.report] at quiet
 
 end Kernel.ReadProgram
