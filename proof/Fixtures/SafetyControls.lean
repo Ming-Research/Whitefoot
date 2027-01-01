@@ -1,6 +1,7 @@
 import Whitefoot.CoverCheck
 import Whitefoot.Safety
 import Whitefoot.SuppliedConditions
+import Whitefoot.SafetyProof.HostWriteReading
 import Whitefoot.SafetyMachine
 import Whitefoot.StateReadingProof
 import Whitefoot.SecondCaseBodies
@@ -1382,6 +1383,58 @@ theorem fill_targets (n : Nat) :
   · change some (((filled n).map (·, MT.owned (.int 8 false))) ++ []) = _
     rw [List.append_nil]
     rfl
+
+private def withValue : EntrySig rangeSetting :=
+  { fillSignature with
+    params := ("source", MT.owned .unit, false) :: fillSignature.params
+    ctx := { fillSignature.ctx with params := ("source", MT.owned .unit) :: fillSignature.ctx.params }
+    contract := { fillSignature.contract with params := ["source", "dest"] } }
+
+/-- The control retains the value even when only the destination is readable. -/
+example (n : Nat) :
+    let consumed : RootEntry rangeSetting.toRelSetting :=
+      ⟨"source", .binding ([], 0) "source", .owned .unit, MT.owned .unit⟩
+    ∃ ts, HostPassed rangeSetting withValue [.unit] (filled n) (consumed :: fillParams n) ts ∧
+      hostTargets? rangeSetting (fillParams n) ["dest"] = some ts := by
+  intro consumed
+  obtain ⟨ts, passed, _⟩ := fill_targets n
+  have full : HostPassed rangeSetting withValue [.unit] (filled n) (consumed :: fillParams n) ts := by
+    refine ⟨rfl, ?_, rfl, passed.2.2.2.1, passed.2.2.2.2⟩
+    intro e mem
+    rcases List.mem_cons.mp mem with rfl | tail
+    · rfl
+    · exact passed.2.1 e tail
+  refine ⟨ts, full, MemberEntry.recoveredTargets (read := fillParams n) full ?_ ?_ ?_ ?_⟩
+  · intro x hx e found
+    change x ∈ ["dest"] at hx
+    obtain rfl := List.mem_singleton.mp hx
+    have mem : e ∈ fillParams n := List.mem_of_find?_eq_some found
+    obtain rfl := List.mem_singleton.mp mem
+    exact ⟨rfl, rfl⟩
+  · intro w hw
+    obtain rfl := List.mem_singleton.mp hw
+    refine ⟨(fillParams n).head (by simp [fillParams]), MT.owned (.run false (.int 8 false)),
+      rfl, rfl, .inr ⟨⟨(Place.binding ([], 0) "bytes").run, filled n, [], rfl⟩, rfl⟩⟩
+  · change filled n ++ [] = filled n
+    exact List.append_nil _
+  · exact List.pairwise_singleton _ _
+
+-- Even an empty write needs the destination binding and the right range flag.
+example : hostTargets? rangeSetting [] ["dest"] = none := rfl
+
+example : ¬ MemberEntry.WriteLookups { fillSignature with ranges := [] } (fillParams 0) ["dest"] := by
+  intro h
+  have mismatch := (h "dest" List.mem_cons_self ((fillParams 0).head (by simp [fillParams])) rfl).2
+  cases mismatch
+
+example : ¬ MemberEntry.WriteLookups
+    { fillSignature with params := [("dest", MT.ref (.run false (.int 64 false)), true)] }
+    (fillParams 0) ["dest"] := by
+  intro h
+  have mismatch := (h "dest" List.mem_cons_self ((fillParams 0).head (by simp [fillParams])) rfl).1
+  change some ("dest", MT.ref (.run false (.int 64 false)), true) =
+    some ("dest", MT.ref (.run false (.int 8 false)), true) at mismatch
+  cases mismatch
 
 /-- The environment whose host writes `values` at every call. -/
 def filling (values : List Held) : Env :=
