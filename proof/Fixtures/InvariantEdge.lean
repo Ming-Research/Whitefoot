@@ -42,12 +42,11 @@ theorem relationB_sound (constants : ∀ x, σ.constant x = none) {T : State σ}
   · intro u given cover
     rw [(pinned.alike wf given cover).sources]
     unfold ReadSources
-    intro x mem
+    intro _ x mem
     have mem : x ∈ (Stated.rel r).readUses := by simpa using mem
     obtain ⟨plain, held, owned⟩ := uses x mem
     refine ⟨fun y _ _ known => ?_, ?_, fun _ is => ?_⟩
-    · rw [show σ.toRelSetting.constant y = none from constants y] at known
-      cases known
+    · exact absurd known (by rw [show σ.toRelSetting.constant y = none from constants y]; exact Option.noConfusion)
     · unfold ReadUse.available
       rw [plain]
       dsimp only
@@ -135,7 +134,7 @@ end Edge
 end PathInstances
 
 namespace InvariantEdge
-open Kernel OwnFixture StateProof PathInstances EntryReturnInstances SecondCaseRuns
+open Kernel OwnFixture StateProof PathInstances EntryReturnInstances StatementInstances SecondCaseRuns
 open SecondCaseRuns.LoweredWalk (historyAt entryOf)
 
 /-- A program that states a local invariant of the binding before it. -/

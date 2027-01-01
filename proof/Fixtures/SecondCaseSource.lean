@@ -3,6 +3,7 @@ import Fixtures.SecondCaseControls
 import Whitefoot.SafetyProof.ArrivalPaths
 import Whitefoot.SafetyProof.RunCovered
 import Whitefoot.SecondCaseProof.Parses
+import Whitefoot.SecondCaseWalk
 
 /-!
 # The second program's source execution gives the edges the safety proof asks for
@@ -305,7 +306,7 @@ theorem frame_stands {xs : List M} (ex : Execution secondCaseCode env (m :: xs))
     have same : st.id = s := StepWalk.found_id found
     have open_ : ¬ (m.ended.isSome = true) := by simp [live]
     unfold readyOf
-    rw [if_neg open_]
+    rw [ite_eq_right open_]
     refine List.mem_filterMap.2 ⟨st, List.mem_of_find?_eq_some found, ?_⟩
     simp [run, empty, mode, frames, same]
   have h := stand _ mem
@@ -413,6 +414,94 @@ def holding (x : String) (z : Int) (act : ActId) (s : Store) : Store := LoweredW
 /-- `fill` computes the value of `v` in its first iteration, which is 3. -/
 def sums (k _ : Moment) : Bool :=
   (readyOf k.current).any fun x => x.2.point.fn == "fill" && x.2.point.pos == [0, 0, 0]
+
+/-! DIAGNOSTIC -/
+def sh (p : SPt) : String := s!"{p.fn}{p.pos}/{p.phase}/{p.tag}"
+def actName : Act LoweredWalk.T → String
+  | .lit .. => "lit" | .read .. => "read" | .readThrough .. => "readThrough" | .row .. => "row"
+  | .construct .. => "construct" | .form .. => "form" | .declare x .. => "declare " ++ x | .write x .. => "write " ++ x
+  | .through x .. => "through " ++ x | .branch .. => "branch" | .leave x => "leave " ++ x | .binder .. => "binder"
+  | .measureAt .. => "measureAt" | .measureThrough .. => "measureThrough" | .own .. => "own" | _ => "other"
+
+open PathInstances StatementInstances in
+def pinSteps (history : HistoryOf LoweredWalk.T) (later : SValuation) : State LoweredWalk.T → List (Act LoweredWalk.T) →
+    ArrivalAt LoweredWalk.T → SValuation → String
+  | _, [], _, _ => " end"
+  | st, act :: acts, a, c =>
+    let batch := supplied st act later
+    let head := s!" [{actName act} pins={pinsB st act batch} makes={State.makesPinned st act} take={(takeAct history later st (c.supply batch) a act).isSome}]"
+    match pinAct history later st act a c with
+    | some x => head ++ pinSteps history later (st.perform act) acts x.1 x.2
+    | none => head ++ " STOP"
+
+open PathInstances in
+def actsInfo (m : M) (later : SValuation) (body : Body String) (act : ActId) (st : State LoweredWalk.T)
+    (acts : List (Act LoweredWalk.T)) (z : Stand LoweredWalk.T) : String :=
+  s!"acts={acts.map actName} rooted={acts.all rooted} support={supportB (LoweredWalk.historyAt m) later body act st acts z.arrival z.value}" ++
+  s!" apart={rowsApartHeld z.arrival.entry body act} split={(splitWrite acts).map fun x => (x.1.map actName, x.2.2.map actName)}" ++
+  pinSteps (LoweredWalk.historyAt m) later st acts z.arrival z.value
+
+open PathInstances in
+def edgeInfo (m : M) (later : SValuation) (body : Body String) (act : ActId) (z : Stand LoweredWalk.T) (q : SPt) : String :=
+  let at_ := fun p => stateAt secondCaseSym secondCaseDerives p
+  let h := LoweredWalk.historyAt m
+  match SymCode.into secondCaseSym q with
+  | .step p acts => s!"step from {sh p} " ++ match at_ p with
+    | none => "no state"
+    | some st => actsInfo m later body act st acts z ++ match actsFrom h later body act st acts z.arrival z.value, at_ q with
+      | some x, some t => s!" settled={State.settled t (st.applyAll acts) x.1 x.2 (fun _ => false) []}"
+      | _, _ => " no acts"
+  | .header e eacts hd => s!"header from {sh e} next={(SymCode.nextInputs secondCaseSym q).map fun x => sh x.1} visit={z.visit.map fun v => sh v.1} " ++
+    match (SymCode.nextInputs secondCaseSym q).find? (fun x => decide (x.1 = z.point)), at_ z.point, at_ e, at_ q, z.visit with
+    | some input, some st, some est, some t, some (_, prev) =>
+      actsInfo m later body act st input.2 z ++
+      match actsFrom h later body act st input.2 z.arrival z.value with
+      | none => " no acts"
+      | some x =>
+        let enter := est.applyAll eacts
+        let inp := st.applyAll input.2
+        s!" no={hd.invariants.isEmpty} plain={hd.summaries.isEmpty} binder={binderB hd enter x.1 true} unwritten={unwrittenB enter hd prev x.1} next={nextB enter hd prev x.1} own={hd.counted.all fun k => (inp.formal? k.next).isNone} ends={endpointsB (nextBatchState inp hd) hd x.1} cuts={headerCutsB body.row enter inp hd x.1 x.2} pinned={headerPinned t enter hd x.1 x.2}"
+    | _, _, _, _, _ => "missing"
+  | .continuation .. => "continuation"
+  | .entry .. => "entry"
+  | _ => "other"
+
+def edgesInfo (m : M) (later : SValuation) (body : Body String) (act : ActId) (r : Option Owned) :
+    List SPt → PathInstances.Stand LoweredWalk.T → String
+  | [], z => match PathInstances.readsTo secondCaseSym secondCaseDerives z m.store (ValidityDigest.ofTrace m.trace) with
+    | some _ => " reads"
+    | none => " NO READS"
+  | q :: qs, z => match LoweredWalk.edgeTo later body act m r z q with
+    | some y => s!" ok {sh q};" ++ edgesInfo m later body act r qs y
+    | none => s!" FAIL {sh q}: " ++ edgeInfo m later body act z q
+
+def info (k : Moment) (m : M) : String :=
+  let next := nextMoment k m
+  String.join ((readyOf m).map fun (id, f) =>
+    s!"{sh (SPt.of f.point)} it={next.iterations} ret={next.returns} ok={next.ok} members={m.members.length} stands={standsAt m next.records next.trails (id, f)}" ++
+    if next.ok || !k.ok then "" else
+      match trailFor k.trails f with
+      | none => " new trail"
+      | some t =>
+        let a := arrivalAt m next.records id f
+        let path := if t.wit.last == f.point then [] else LoweredWalk.sourcePath t.wit.last f.point
+        s!"\n  at {sh t.stand.point} last={sh (SPt.of t.wit.last)} path={path.map fun p => sh (SPt.of p)} arrive={(secondCaseSym.arrive t.wit.last f.point).length}" ++
+        match path with
+        | [] => " none"
+        | q :: _ => match LoweredWalk.edgeWitness a t.act (returned k.current id) t.wit q with
+          | none => " no witness"
+          | some w =>
+            let rt := route t.stand.point 8 (SPt.of q)
+            s!" route={rt.map sh}" ++
+              edgesInfo m (witnessValuation secondCaseSource a t.act q w) t.body t.act (returned k.current id) rt t.stand)
+
+def trace : Nat → Moment → String
+  | 0, _ => ""
+  | n + 1, k => match nextMachines secondCaseCode ({} : Env).unordered k.current with
+    | m :: _ => "\n" ++ info k m ++ trace n (nextMoment k m)
+    | [] => "\nend"
+
+#eval IO.println (trace 88 firstMoment)
 
 #guard after sums same same == some true
 #guard after sums (holding (binderName "v" [0, 0, 0]) 3) same == some true
