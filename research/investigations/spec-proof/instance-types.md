@@ -366,7 +366,7 @@ the library that has no list of its own the check asks what the library supplies
   `Decidable`.
 - With every such instance erased, the library is asked for the same target, with
   the declaration's own instance parameters at hand and the outputs of the class
-  left open, as Lean leaves them. Where it has an instance, the declaration must
+  left open with their universes, as Lean leaves them. Where it has an instance, the declaration must
   have the same outputs and be definitionally equal to it. A parameter that answers
   by itself is not the library's instance, and the search goes on without it:
   `[Hashable N]` with `abbrev N := Nat` would otherwise hide the one for `Nat`.
@@ -384,15 +384,24 @@ the library that has no list of its own the check asks what the library supplies
   library instance whose premises can hold. Premises are followed to a depth of
   four. `CoeTail Int R` asks for a cast from `Int` to `R`, so it does not refuse
   `Coe α (List α)`.
+- A new meaning can be the premise of a library instance and so lead the search
+  another way to something the library has already. `MonadLift (StateT Bool Option)
+  (StateT Nat Option)` gives a second way from `Option`, and `ReprAtom (List Nat)`
+  another text for a list of lists. So for each library instance with such a
+  premise the others are filled from the library in every way, and Lean is asked
+  for the result without the declaration and with it. The two must agree. A premise
+  on the declaration's own parameters alone, as `Monad m`, is assumed.
 - Anything else is a meaning the library lacks, and is allowed.
 
-`proof/test-standard-instances.sh` holds 37 replaced instances, those of the table
-and the conversions among them, and 27 that must pass.
-`.github/test-proof-cache.sh` holds 9 more, each with a false statement that then
-holds by `rfl`, and 3 that must pass. The check of main refuses none of these 46
-([53061806129](https://github.com/Ming-Research/Whitefoot/actions/runs/53061806129)).
-The whole model passes with no exemption
-([53056637912](https://github.com/Ming-Research/Whitefoot/actions/runs/53056637912)).
+The check is compiled in `proof/StandardAxioms/Instances.lean`, which imports nothing
+of the model. Until 2026-12-31 it was compiled after the model's imports, and a
+global `instance : BEq Lean.Name := ⟨fun _ _ => false⟩` in a fixture answered its own
+comparisons: it then reported no replaced instance at all, this one included.
+
+`proof/test-standard-instances.sh` holds 39 replaced instances, those of the table
+and the conversions among them, and 29 that must pass.
+`.github/test-proof-cache.sh` holds 14 more, each with a false statement that then
+holds without an axiom, and 4 that must pass.
 A first form of the rule let 6 of them pass, which have a type parameter inside a
 library type, a weaker premise, or a parameter that hides the library's instance,
 and it stopped with an internal error on a seventh, a `ForIn'` (local runs; run
@@ -408,7 +417,7 @@ The rule can refuse more than a replacement in two ways:
   every type with a `Named` a `ToString`, and a `Named Nat` could carry another one
   than the library's. This is so for `BEq` and the operators too.
 
-Four gaps are left:
+Five gaps are left:
 
 - All candidates are erased together, so an instance the library could build only
   from another one of the project's on library types finds no reference and is
@@ -417,6 +426,9 @@ Four gaps are left:
   type `M`, `MonadLift Option M` and `MonadLift M (StateT Nat Option)` give a new
   way from `Option` to `StateT Nat Option`, which Lean may take before the
   library's. Neither is wrong alone, and the check looks at single declarations.
+- A new meaning is followed through one instance of the library, and through the
+  search for a lift, a state, an environment or a conversion that comes after it.
+  A longer way through other classes is not followed.
 - A library instance whose premises need a chain of more than four instances is not
   seen where the target has type parameters.
 - A dictionary written inline has no declaration, as before.

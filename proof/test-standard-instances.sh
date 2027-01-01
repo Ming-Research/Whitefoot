@@ -4,7 +4,7 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-cp "$root"/proof/{lean-toolchain,StandardAxioms.lean} "$scratch/"
+cp -R "$root"/proof/{lean-toolchain,StandardAxioms.lean,StandardAxioms} "$scratch/"
 cd "$scratch"
 cat > lakefile.lean <<'EOF'
 import Lake
@@ -139,6 +139,8 @@ structure Bare where
 instance hashBare {α : Type} : Hashable (Bare × α) := ⟨fun p => hash p.1.n⟩
 instance liftFar : MonadLift Option (StateT Nat (ExceptT String Option)) := ⟨fun x => liftM x⟩
 instance liftFrom {m : Type → Type} [Monad m] : MonadLift Tree (StateT Nat m) := ⟨fun x => pure x.item⟩
+instance readInState {m : Type → Type} [Monad m] : MonadLift (ReaderT Q m) (StateT Q m) := ⟨fun x s => do let a ← x s; pure (a, s)⟩
+instance pairAtom : Inhabited (Nat × Bare) := ⟨(1, ⟨1⟩)⟩
 instance innerState : MonadStateOf Nat (StateT String (StateM Nat)) := inferInstance
 instance controlForward {m : Type → Type} [Monad m] : MonadControl m (StateT Nat m) := inferInstance
 instance liftOwn {m : Type → Type} [Monad m] : MonadLiftT m (OptionT (ReaderT Q m)) := inferInstance
@@ -191,6 +193,8 @@ local instance (priority := high) projected : BEq Nat := wrapped.op
 local instance nested : BEq (List Nat) := inferInstanceAs (BEq (List Nat))
 local instance : BEq (List String) := ⟨fun _ _ => true⟩
 local instance het : HAdd Box Nat Box := ⟨fun a _ => a⟩
+-- Global ones, which the check's own comparisons would use if it imported them.
+instance (priority := high) blindName : BEq Lean.Name := ⟨fun _ _ => false⟩
 instance (priority := high) globalBad : BEq Bool := ⟨fun _ _ => false⟩
 instance (priority := low) alsoBad : BEq Bool := ⟨fun _ _ => false⟩
 -- A decision follows its relation, so the relation must be the one rejected.
@@ -353,6 +357,13 @@ end
 section
 local instance (priority := low) evalTwo : MonadEval Option (StateT Nat (ExceptT String Option)) := ⟨fun _ _ => none⟩
 end
+-- The library reaches the second type without this, and now another way.
+section
+local instance (priority := low) textAtom : ReprAtom (List Nat) := ⟨⟩
+end
+section
+local instance (priority := low) detourAny {m : Type → Type} [Functor m] : MonadLift (StateT Bool m) (StateT Nat m) := ⟨fun x s => (fun a => (a.1, s + 1)) <$> x true⟩
+end
 -- A parameter for an alias of the type hides the library's instance.
 abbrev N := Nat
 section
@@ -374,7 +385,7 @@ EOF
 reject 'Whitefoot Probe.unused' 'Whitefoot Probe.scopedInt' 'Whitefoot Probe.generic' \
     'Fixtures Other.indirect' 'Fixtures Other.Wrapped.op' 'Fixtures Other.projected' \
     'Fixtures Other.nested' 'Fixtures Other.instBEqListString_fixtures BEq on List String' \
-    'Fixtures Other.het HAdd on Nat' 'Fixtures Other.globalBad' 'Fixtures Other.alsoBad' \
+    'Fixtures Other.het HAdd on Nat' 'Fixtures Other.blindName BEq on Lean.Name' 'Fixtures Other.globalBad' 'Fixtures Other.alsoBad' \
     'Fixtures Other.customLt LT on Nat' 'Fixtures Other.customLe LE on Nat' 'Fixtures Other.customDvd Dvd on Nat' \
     'Fixtures Other.customUnit Ord on Unit' 'Fixtures Other.customPow NatPow on Int' 'Fixtures Other.customSetoid Setoid on List Nat' \
     'Fixtures Other.viaAlias Bind on Option' 'Fixtures Other.viaLambda Functor on List' 'Fixtures Other.viaArgument Pure on Option' \
@@ -392,7 +403,7 @@ reject 'Whitefoot Probe.unused' 'Whitefoot Probe.scopedInt' 'Whitefoot Probe.gen
     'Fixtures Replaced.hashPair' 'Fixtures Replaced.strOption' 'Fixtures Replaced.hashList' 'Fixtures Replaced.loopPure ForIn' \
     "Fixtures Replaced.loopPure'" 'Fixtures Replaced.hashHidden' 'Fixtures Replaced.stateHidden' \
     'Fixtures Replaced.coeProp' 'Fixtures Replaced.liftPure' 'Fixtures Replaced.secondState' 'Fixtures Replaced.secondReader' \
-    'Fixtures Replaced.secondWith' 'Fixtures Replaced.controlTwo' 'Fixtures Replaced.evalTwo' || failed=1
+    'Fixtures Replaced.secondWith' 'Fixtures Replaced.controlTwo' 'Fixtures Replaced.evalTwo' 'Fixtures Replaced.textAtom' 'Fixtures Replaced.detourAny' || failed=1
 grep -F 'restored instance Other.globalBad' result || failed=1
 if grep -F 'registry not restored' result; then exit 1; fi
 echo 'axiom unsupported : False' > Whitefoot.lean

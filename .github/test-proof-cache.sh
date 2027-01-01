@@ -10,7 +10,7 @@ scripts=$(cd -- "$(dirname -- "$0")" && pwd)
 # Use the same pinned Lake installation for the isolated checker roots. It
 # is under proof/, so that a change to it alone starts proof.yml.
 bash "$scripts/../proof/test-standard-instances.sh"
-# Edge cases of the instance check in proof/StandardAxioms.lean: carriers that
+# Edge cases of the instance check in proof/StandardAxioms/Instances.lean: carriers that
 # only a parameter's value makes built in, classes that reach a protected
 # operator through a library instance, and private declarations of files that
 # start with `module`, as the model's do. The reference is Lean itself: each
@@ -21,7 +21,7 @@ bash "$scripts/../proof/test-standard-instances.sh"
 instance_edges() (
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-cp "$scripts/../proof/"{lean-toolchain,StandardAxioms.lean} "$scratch/"
+cp -R "$scripts/../proof/"{lean-toolchain,StandardAxioms.lean,StandardAxioms} "$scratch/"
 cd "$scratch"
 cat > lakefile.lean <<'LEAN'
 import Lake
