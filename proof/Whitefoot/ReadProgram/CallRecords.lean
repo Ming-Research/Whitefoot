@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.CallExpansion
+public import Whitefoot.ReadProgram.OffsetOrder
 public import Whitefoot.ReadProgram.RecordOrigins
 public import Whitefoot.TypeProof.Calls
 public import Whitefoot.DescribeProof.Forms.Params
@@ -151,6 +152,10 @@ def StatementReader.WrittenGroups (s : StatementReader) (use : CallUse) (j prior
         (∀ (k : Nat) p, (writtenOffsets formal a)[k]? = some p →
           ∃ g, groups[k]? = some g ∧ use.places.read p = some g ∧
             s.reader.points.flow.atOccurrence j prior = some use.state ∧ s.Expansion use p g.paths) ∧
+        ((ReadRecords.readCall w (.node "call" ck)).2.unread = [] →
+          ∀ p, a = .borrow p → (formal.mode != .owned) = true →
+            ReadRecords.OffsetOrder w ((offsetsOf atom).flatMap fun t => atomReads t.size t)
+              (writtenOffsets formal a)) ∧
         (functionNamesAt ck (some (callee.params.map (·.name))) = some [] → label = some formal.name)
 
 theorem StatementReader.written_groups {s : StatementReader} {use : CallUse} {j prior : Nat}
@@ -167,7 +172,14 @@ theorem StatementReader.written_groups {s : StatementReader} {use : CallUse} {j 
   obtain ⟨formal, a, param, source, atArg, names⟩ :=
     written_operand (callee := callee) good read arity arg
   obtain ⟨actual, groups, pos, size, paths, expand⟩ := each i formal _ a param atArg
-  exact ⟨formal, a, actual, groups, param, source, atArg, pos, size, paths, expand, names⟩
+  refine ⟨formal, a, actual, groups, param, source, atArg, pos, size, paths, expand, ?_, names⟩
+  intro clean p borrowed mode
+  subst a
+  obtain ⟨v, _, atomRead, order⟩ := ReadRecords.call_offset_order good read clean arg
+  have same : v = .borrow p := Option.some.inj (atomRead.symm.trans source)
+  subst v
+  rw [writtenOffsets, if_pos mode]
+  exact order
 
 /-- The declaration used by the final call supplies the names, while
 the expression at the original result ordinal supplies the labels.

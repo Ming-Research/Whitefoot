@@ -328,8 +328,10 @@ theorem call_offset_order {w : Where} {ck : List Tree} {c : Modules.CallW}
     exact (List.append_eq_nil_iff.mp clean).2
   obtain ⟨valid, kind, quiet⟩ := operand_clean good args (List.mem_of_getElem? hit)
   obtain ⟨actual, found, _⟩ := readAtom_ok (w := w) valid kind
-  refine ⟨actual, ?_, found, borrow_order valid kind quiet found⟩
-  rw [← atArg i arg hit, recordOperand, found]
-  rfl
+  refine ⟨actual, ?_, found, ?_⟩
+  · rw [← atArg i arg hit, recordOperand, found]
+    rfl
+  · have order := borrow_order valid kind quiet found
+    cases actual <;> exact order
 
 end Kernel.ReadRecords
