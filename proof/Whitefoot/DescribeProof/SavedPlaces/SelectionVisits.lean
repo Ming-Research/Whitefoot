@@ -15,7 +15,7 @@ used to overlay the map is the one for the former.
 
 namespace Kernel.DescribeProof.SavedPlaces
 
-open StateProof StateProof.HeaderSummary StateProof.HeaderPlaces StateProof.Iterations
+open StateProof StateProof.SavedInput StateProof.HeaderSummary StateProof.HeaderPlaces StateProof.Iterations
 
 variable {σ : StateSetting} {S E : State σ} {h : HeaderInfo}
   {nexts : List (State σ)} {v w : SValuation} {a : ArrivalAt σ}
@@ -52,24 +52,18 @@ theorem SelectionOrigin.first_placed (origin : SelectionOrigin S v a ver t p el 
 /-- Read the actual header version on a back edge. A whole write uses
 storage directly. For a partial overlay both map parents come from the
 same incoming capture. -/
-theorem SelectionOrigin.next_placed (origin : SelectionOrigin S v a ver t p el ev)
+theorem SelectionOrigin.next_selection (origin : SelectionOrigin S v a ver t p el ev)
     (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : S.WellFormed = true)
     (cover : CoversUnder σ S a v)
     (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d)
     (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true)
     (next : S ∈ nexts) (uncounted : h.counted.map (·.root) ≠ some t.root)
-    (describes : h.describesInput S = true)
-    (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : S.rootVer r = some ver)
-    (root : t.root = l.root) (empty : l.suffix = []) (projection : target.projection = t.projection)
-    (ordinary : target.entriesLength = false)
-    (keys : Prelude.KeySet) (selectors : List Place) :
+    (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (root : t.root = l.root) :
     let T := headerSummaries E h
     let bv := ((headerBases E h).rootVer t.root).getD ""
     let arrived := h.atArrival E S a v (h.indexValues S v)
-    ∀ e ∈ heldPlaces ((Sel.entries p keys).capture selectors),
-      target.placed σ l (v.place t.root)
-        (t.projection.bind (contentIn (evalAll σ v S))) (T.tyOf bv)
-        (contentValue (evalAll σ arrived T) bv) (some el) e = true := by
+    NamesSelection S t ver (v.place t.root) (t.projection.bind (contentIn (evalAll σ v S)))
+      (T.tyOf bv) p el [contentValue (evalAll σ arrived T) bv, ownedOf (rootContent S a t.root)] := by
   have ok := headerFormed_of formed
   obtain ⟨old, first⟩ := ok.located r ls hr l hl
   rw [← root] at first
@@ -93,14 +87,35 @@ theorem SelectionOrigin.next_placed (origin : SelectionOrigin S v a ver t p el e
   rw [current] at named
   rcases next_value laws wf wi formed next inputs first typed unsummed uncounted base
       (summed unsummed) with whole | ⟨part, value⟩
-  · exact named.placed laws wi ok describes hr hl hv root empty projection ordinary
-      (origin.apart laws cover) (.inr (.inl whole)) keys selectors
+  · exact named.mixed (.inr (.inl whole))
   rw [finish, stored] at named tags
   rw [proj] at value
-  refine named.backedge_placed laws wf wi formed kept next cover part first origin.1 typed finish
-    proj ?_ describes hr hl hv root empty projection ordinary (origin.apart laws cover)
-    (fun o start => value o x start (CallWrites.owned_of_some stored)) keys selectors
-  intro q lands
-  exact ⟨tags q lands y List.mem_cons_self, tags q lands x (List.mem_cons_of_mem _ List.mem_cons_self)⟩
+  obtain ⟨o, start, overlaid⟩ := named.backedge laws wf wi formed kept next cover part first origin.1
+    typed finish proj (fun q lands =>
+      ⟨tags q lands y List.mem_cons_self, tags q lands x (List.mem_cons_of_mem _ List.mem_cons_self)⟩)
+  rw [value o x start (CallWrites.owned_of_some stored), stored]
+  exact overlaid
+
+theorem SelectionOrigin.next_placed (origin : SelectionOrigin S v a ver t p el ev)
+    (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : S.WellFormed = true)
+    (cover : CoversUnder σ S a v)
+    (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d)
+    (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true)
+    (next : S ∈ nexts) (uncounted : h.counted.map (·.root) ≠ some t.root)
+    (describes : h.describesInput S = true)
+    (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : S.rootVer r = some ver)
+    (root : t.root = l.root) (empty : l.suffix = []) (projection : target.projection = t.projection)
+    (ordinary : target.entriesLength = false)
+    (keys : Prelude.KeySet) (selectors : List Place) :
+    let T := headerSummaries E h
+    let bv := ((headerBases E h).rootVer t.root).getD ""
+    let arrived := h.atArrival E S a v (h.indexValues S v)
+    ∀ e ∈ heldPlaces ((Sel.entries p keys).capture selectors),
+      target.placed σ l (v.place t.root)
+        (t.projection.bind (contentIn (evalAll σ v S))) (T.tyOf bv)
+        (contentValue (evalAll σ arrived T) bv) (some el) e = true := by
+  have named := origin.next_selection laws wf wi cover formal formed kept next uncounted hr hl root
+  exact named.placed laws wi (headerFormed_of formed) describes hr hl hv root empty projection ordinary
+    (origin.apart laws cover) (.inl rfl) keys selectors
 
 end Kernel.DescribeProof.SavedPlaces

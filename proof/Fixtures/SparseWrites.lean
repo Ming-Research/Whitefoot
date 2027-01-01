@@ -36,6 +36,9 @@ open Addresses
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.formal_from_row
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.formal_of_values
 #print axioms DescribeProof.SavedPlaces.selection_entering
+#print axioms SavedInput.NamesSelection.saved
+#print axioms DescribeProof.SavedPlaces.entering_selection
+#print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_selection
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.first_placed
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_placed
 #print axioms SavedInput.NamesSelection.backedge_placed

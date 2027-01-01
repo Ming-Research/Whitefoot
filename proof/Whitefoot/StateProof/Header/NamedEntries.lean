@@ -44,15 +44,21 @@ theorem Named.selectEntries {map : σ.Ty} (n : Named σ l projected w ty T map q
   rw [eq]
   exact n.along
 
-/-- The same map is named at a header that covers the incoming location. -/
-theorem NamedMap.widen (n : NamedMap σ d projected w ty T el q)
-    (takes : l.takesIn d = true) (empty : l.suffix = []) :
-    ∃ U, NamedMap σ l projected w ty U el q := by
+/-- Choose the path once for all contents of the map. -/
+theorem mapTrail_of_takes (takes : l.takesIn d = true) (empty : l.suffix = []) (T : SPath) :
+    l.mode = d.mode ∧ ∃ U, mapTrail l U = mapTrail d T := by
   obtain ⟨mode, U, path⟩ := trail_of_takes takes empty T
   have same : mapTrail l U = mapTrail d T := by
     have both : mapTrail l U ++ lastOf d.mode = mapTrail d T ++ lastOf d.mode := by
       simpa only [mapTrail, List.append_assoc, mode, trail] using path
     exact List.append_cancel_right both
+  exact ⟨mode, U, same⟩
+
+/-- The same map is named at a header that covers the incoming location. -/
+theorem NamedMap.widen (n : NamedMap σ d projected w ty T el q)
+    (takes : l.takesIn d = true) (empty : l.suffix = []) :
+    ∃ U, NamedMap σ l projected w ty U el q := by
+  obtain ⟨mode, U, same⟩ := mapTrail_of_takes takes empty T
   refine ⟨U, mode.trans n.run, n.stands, ?_, n.slots⟩
   rw [same]
   exact n.along

@@ -106,6 +106,25 @@ theorem entering_mix (laws : StateLaws σ) (wf : E.WellFormed = true)
 
 /-- At first entry use the version actually chosen for the root of
 the map, independently of the summary binding for the selection. -/
+theorem entering_selection (laws : StateLaws σ) (wf : E.WellFormed = true)
+    (formed : h.formedIn E nexts = true) (inputs : HeaderInputs σ E h a v w)
+    {ver ev : String} {t : RefTarget} {p : Place} {el : σ.Ty}
+    (first : E.rootVer t.root = some ev)
+    (n : NamesSelection E t ver (v.place t.root) (t.projection.bind (contentIn (evalAll σ v E)))
+      (E.tyOf ev) p el [contentValue (evalAll σ v E) ev, ownedOf (rootContent E a t.root)]) :
+    let S := headerSummaries E h
+    let bv := ((headerBases E h).rootVer t.root).getD ""
+    NamesSelection E t ver (v.place t.root) (t.projection.bind (contentIn (evalAll σ v E)))
+      (S.tyOf bv) p el [contentValue (evalAll σ w S) bv, ownedOf (rootContent E a t.root)] := by
+  obtain ⟨node, _, found, _⟩ := Extend.isVer_iff.1
+    ((Extend.wellFormed_iff.1 wf).rootsVer (t.root, ev) (mem_of_lookup _ first))
+  have typed := Extend.tyOf_of_node? found
+  obtain ⟨bv, base, type, summed⟩ := HeaderBinder.typed_base laws wf formed first typed
+  have mix := entering_mix laws wf formed inputs first typed base summed
+  dsimp only
+  rw [base, Option.getD_some, type, ← typed]
+  exact n.mixed mix
+
 theorem selection_entering (laws : StateLaws σ) (wf : E.WellFormed = true)
     (formed : h.formedIn E nexts = true) (inputs : HeaderInputs σ E h a v w)
     (describes : h.describesInput E = true)
@@ -124,14 +143,8 @@ theorem selection_entering (laws : StateLaws σ) (wf : E.WellFormed = true)
     ∀ e ∈ heldPlaces (.range p.keyedBase (keys.keys.map p.entry) selectors),
       target.placed σ l (v.place t.root) (t.projection.bind (contentIn (evalAll σ v E)))
         (S.tyOf bv) (contentValue (evalAll σ w S) bv) (some el) e = true := by
-  obtain ⟨node, _, found, _⟩ := Extend.isVer_iff.1
-    ((Extend.wellFormed_iff.1 wf).rootsVer (t.root, ev) (mem_of_lookup _ first))
-  have typed := Extend.tyOf_of_node? found
-  obtain ⟨bv, base, type, summed⟩ := HeaderBinder.typed_base laws wf formed first typed
-  have mix := entering_mix laws wf formed inputs first typed base summed
-  dsimp only
-  rw [base, Option.getD_some, type, ← typed]
-  exact n.placed laws wf (headerFormed_of formed) describes hr hl hv root empty
-    projection ordinary apart mix keys selectors
+  have named := entering_selection laws wf formed inputs first n
+  exact named.placed laws wf (headerFormed_of formed) describes hr hl hv root empty
+    projection ordinary apart (.inl rfl) keys selectors
 
 end Kernel.DescribeProof.SavedPlaces
