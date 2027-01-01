@@ -665,10 +665,10 @@ theorem argument_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
       obtain ⟨base, read, _⟩ := Option.bind_eq_some_iff.mp made
       change sc.read p = some base at read
       rw [writtenOffsets, ite_eq_left ref]
-      simpa [borrowPaths, read] using sc.offsets_groups fresh p.steps (PlaceScope.read_parts fresh read).1
+      simpa [PlaceScope.borrowPaths, read] using sc.offsets_groups fresh p.steps (PlaceScope.read_parts fresh read).1
     · obtain ⟨_, _, impossible⟩ := Option.bind_eq_some_iff.mp made
       contradiction
-  | _ => simp [writtenOffsets, borrowPaths, groups]
+  | _ => simp [writtenOffsets, PlaceScope.borrowPaths, PlaceScope.groups]
 
 private theorem borrow_mode {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
     {formal : BoundaryParam Ty} {a : AtomW} {actual : CallArg × List CodePath}
@@ -804,7 +804,7 @@ theorem reading_origin {b : Built} {o : Outer} {sites : List SourceSite} {calls 
     dsimp only at kept
     obtain ⟨value, someValue, pair⟩ := Option.map_eq_some_iff.mp kept
     obtain ⟨keyEq, valueEq⟩ := Prod.mk.inj pair
-    exact ⟨f, source, keyEq, by rw [someValue]; exact congrArg some valueEq⟩
+    exact ⟨f, source, keyEq, Option.map_eq_some_iff.mpr ⟨value, someValue, valueEq⟩⟩
 
 /-- Starts and tail transfers retain the same argument groups as ordinary calls.
 Use the boundary and the occurrence's place reader that produced the node. -/
