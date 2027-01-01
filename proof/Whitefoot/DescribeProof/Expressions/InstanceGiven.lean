@@ -24,48 +24,14 @@ open Arguments CallPoints FormsProof
 
 /-! ## Modes and names -/
 
-/-- A list of parameters and the instance's modes have the same entries at
-the same names. -/
-theorem flag_mode {α : Type} {xs : List (String × α × Bool)} {ps : List (String × PassMode)}
-    (names : xs.map (·.1) = ps.map (·.1)) (modes : xs.map (·.2.2) = ps.map (·.2 != .owned))
-    {x : String × α × Bool} (mem : x ∈ xs) : ∃ mode, (x.1, mode) ∈ ps ∧ x.2.2 = (mode != .owned) := by
-  induction xs generalizing ps with
-  | nil => cases mem
-  | cons y ys ih =>
-    cases ps with
-    | nil => cases names
-    | cons p ps =>
-      obtain ⟨name, more⟩ := List.cons.inj names
-      obtain ⟨mode, rest⟩ := List.cons.inj modes
-      change y.1 = p.1 at name
-      change y.2.2 = (p.2 != .owned) at mode
-      rcases List.mem_cons.1 mem with rfl | mem
-      · exact ⟨p.2, by rw [name]; exact List.mem_cons_self, mode⟩
-      · obtain ⟨mode', there, is⟩ := ih more rest mem
-        exact ⟨mode', List.mem_cons_of_mem _ there, is⟩
-
-theorem references_mode {ps : List (String × PassMode)} (once : (ps.map (·.1)).Nodup) {x : String} {mode : PassMode}
-    (mem : (x, mode) ∈ ps) : (referencesOf ps).contains x = (mode != .owned) := by
-  cases flag : (mode != .owned) with
-  | true => exact List.contains_iff_mem.2 (List.mem_map.2 ⟨_, List.mem_filter.2 ⟨mem, flag⟩, rfl⟩)
-  | false =>
-    apply Bool.eq_false_iff.2
-    intro yes
-    obtain ⟨⟨y, other⟩, there, is⟩ := List.mem_map.1 (List.contains_iff_mem.1 yes)
-    obtain ⟨there, reference⟩ := List.mem_filter.1 there
-    change y = x at is
-    subst is
-    rw [value_once once there mem] at reference
-    exact absurd (reference.symm.trans flag) (by decide)
-
 /-- Passing keeps each name, and a value is a reference exactly where its
 parameter's mode is one. -/
 theorem passed_modes : ∀ {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)},
     passArgs ps hs = .ok args → args.map (·.1) = ps.map (·.1) ∧
-      ∀ b ∈ args, ∃ mode, (b.1, mode) ∈ ps ∧ b.2.targets.isSome = (mode != .owned)
+      hs.map (·.targets.isSome) = ps.map (·.2 != .owned)
   | [], [], args, h => by
     cases h
-    exact ⟨rfl, fun _ mem => by cases mem⟩
+    exact ⟨rfl, rfl⟩
   | [], _ :: _, args, h => by cases h
   | _ :: _, [], args, h => by cases h
   | (x, mode) :: ps, h :: hs, args, passed => by
@@ -80,11 +46,45 @@ theorem passed_modes : ∀ {ps : List (String × PassMode)} {hs : List Held} {ar
           | (cases passed; done)
           | (cases passed; exact ⟨rfl, rfl⟩)
       obtain ⟨rfl, kind⟩ := both
-      refine ⟨by rw [List.map_cons, List.map_cons, names], fun b mem => ?_⟩
-      rcases List.mem_cons.1 mem with rfl | mem
-      · exact ⟨mode, List.mem_cons_self, kind⟩
-      · obtain ⟨m, there, is⟩ := modes b mem
-        exact ⟨m, List.mem_cons_of_mem _ there, is⟩
+      exact ⟨congrArg (x :: ·) names, by rw [List.map_cons, List.map_cons, kind, modes]⟩
+
+/-- FN-4 compares modes position by position. The caller's names are
+needed only for looking up the types in its own declaration. -/
+theorem passed_at {σ : StateSetting} {ps : List (Part σ)} {as : List (String × Tree)}
+    {value : String → Tree → Option (List (Act σ) × String)} {nm : String → String}
+    {ctx : List (String × σ.Ty)} {target : List (String × PassMode)} {args actual : List (String × Held)}
+    (made : Made value nm ctx as ps) (once : (ps.map (·.1)).Nodup)
+    (order : as.map (·.1) = ctx.map (·.1))
+    (modes : ctx.map (fun p => (σ.referent p.2).isSome) = target.map (·.2 != .owned))
+    (given : passArgs target (args.map (·.2)) = .ok actual) :
+    ∀ hs : List Held, hs.length = ps.length → args = (ps.map (·.1)).zip hs →
+      ∀ p (h : Held), (p, h) ∈ ps.zip hs → h.targets.isSome = p.2.2.2 := by
+  have keys := made.names.trans order
+  rw [keys] at once
+  let flag := fun x => ((ctx.lookup x).bind σ.referent).isSome
+  have flags : ps.map (·.2.2.2) = target.map (·.2 != .owned) := by
+    calc
+      _ = (ps.map (·.1)).map flag := by
+        rw [List.map_map]
+        refine List.map_congr_left fun p hp => ?_
+        obtain ⟨ty, mem, is⟩ := made.kind p hp
+        change p.2.2.2 = ((ctx.lookup p.1).bind σ.referent).isSome
+        rw [StateProof.CallReads.lookup_of_mem once mem]
+        exact is
+      _ = ctx.map (fun p => (σ.referent p.2).isSome) := by
+        rw [keys, List.map_map]
+        refine List.map_congr_left fun ⟨x, ty⟩ mem => ?_
+        change ((ctx.lookup x).bind σ.referent).isSome = (σ.referent ty).isSome
+        rw [StateProof.CallReads.lookup_of_mem once mem, Option.bind_some]
+      _ = _ := modes
+  intro hs size paired p h mem
+  have same := (passed_modes given).2.trans flags.symm
+  have enough : hs.length ≤ (ps.map (·.1)).length := by rw [List.length_map]; exact Nat.le_of_eq size
+  rw [paired, List.map_snd_zip enough] at same
+  obtain ⟨i, pair⟩ := List.mem_iff_getElem?.1 mem
+  obtain ⟨hp, hh⟩ := List.getElem?_zip_eq_some.1 pair
+  have eq := congrArg (fun xs : List Bool => xs[i]?) same
+  simpa only [List.getElem?_map, hp, hh, Option.map_some, Option.some.injEq] using eq
 
 /-! ## The operands of an instance -/
 
@@ -229,25 +229,16 @@ theorem instance_arguments (matchHost : HostReferencesMatch) (H : Known w permit
   rw [named, decl] at decl'
   obtain rfl := Option.some.inj decl'
   have formed := EntryRows.listed_formed H.base.accepts listed state
-  have once : (t.params.map (·.1)).Nodup := by
-    rw [← order, ← made.names]
-    exact names_once formed values refs
-  have flags : ∀ p ∈ ps, p.2.2.2 = t.referenceParams.contains p.1 := by
-    intro p hp
-    obtain ⟨ty', mem, is⟩ := made.kind p hp
-    rw [ctx, agree.types] at mem
-    obtain ⟨x, hx, eq⟩ := List.mem_map.1 mem
-    have name : x.1 = p.1 := congrArg Prod.fst eq
-    have type : x.2.1 = ty' := congrArg Prod.snd eq
-    obtain ⟨mode, there, flag⟩ := flag_mode agree.params.1 agree.modes hx
-    rw [is, ← type, agree.referents x hx, flag, ← name]
-    exact (references_mode once there).symm
-  obtain ⟨names, modes⟩ := passed_modes passed
-  have kinds : ∀ b ∈ args, b.2.targets.isSome = t.referenceParams.contains b.1 := by
-    intro b hb
-    obtain ⟨mode, there, is⟩ := modes b hb
-    exact is.trans (references_mode once there).symm
-  have pass := done.passes H.base.laws made values refs formed flags kinds
+  have keys : as.map (·.1) = info.ctx.params.map (·.1) := by
+    rw [order, ctx, agree.types, ← agree.params.1, List.map_map]
+    rfl
+  have modes : info.ctx.params.map (fun p => ((R.setting src).referent p.2).isSome) =
+      t.params.map (·.2 != .owned) := by
+    rw [ctx, agree.types, List.map_map, ← agree.modes]
+    exact List.map_congr_left fun p hp => agree.referents p hp
+  have names := (passed_modes passed).1
+  have pass := done.passes_at H.base.laws made values refs formed
+    (passed_at made (names_once formed values refs) keys modes passed)
   have delivered : ∀ {v params}, ReturnArgs (R.setting src) (st.applyAll (ps.flatMap (·.2.1))) info v params →
       (∀ e ∈ params, (e.name, e.held) ∈ args) →
       HostValuesAgree params (hostValues args) ∧

@@ -252,6 +252,28 @@ theorem zip_name {α β γ : Type} (g : α → β) {xs : List α} {hs : List γ}
 /-- Where each value is of the kind its parameter asks, the values the row has
 for the arguments are those the call's names stand for in the frame it returns
 to. -/
+theorem Captured.passes_at (laws : StateLaws (R.setting src)) {info : CallInfo (R.setting src)}
+    {as : List (String × Tree)} {ps : List (Part (R.setting src))} {b : ArrivalAt (R.setting src)}
+    {out : SValuation → Prop} {args : List (String × Held)}
+    (done : Captured R src m prior s f st0 inputs rd as ps b out args)
+    {value : String → Tree → Option (List (Act (R.setting src)) × String)} {nm : String → String}
+    (made : Made value nm info.ctx.params as ps)
+    (values : info.values = ps.filterMap fun p => if p.2.2.2 then none else some (p.1, p.2.2.1))
+    (refs : info.refs = ps.filterMap fun p => if p.2.2.2 then some (p.1, p.2.2.1) else none)
+    (formed : info.argumentsFormed (st0.applyAll (ps.flatMap (·.2.1))) = true)
+    (kinds : ∀ hs : List Held, hs.length = ps.length → args = (ps.map (·.1)).zip hs →
+      ∀ p (h : Held), (p, h) ∈ ps.zip hs → h.targets.isSome = p.2.2.2) :
+    ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (ps.flatMap (·.2.1))) b v →
+      ∃ params, ReturnArgs (R.setting src) (st0.applyAll (ps.flatMap (·.2.1))) info v params ∧
+        ∀ e ∈ params, (e.name, e.held) ∈ args := by
+  intro v holds covers
+  obtain ⟨hs, rfl, _, stands⟩ := done.stands v holds covers
+  obtain ⟨len, each⟩ := stands_each stands
+  rw [← made.names] at ⊢
+  refine return_args laws values refs formed (by rw [len, List.length_map]) (fun p h mem => ?_) fun p h mem => ?_
+  · exact each p.2.2.1 h (zip_name (fun p : Part (R.setting src) => p.2.2.1) mem)
+  · exact kinds hs (by rw [len, List.length_map]) (by rw [made.names]) p h mem
+
 theorem Captured.passes (laws : StateLaws (R.setting src)) {info : CallInfo (R.setting src)}
     {as : List (String × Tree)} {ps : List (Part (R.setting src))} {b : ArrivalAt (R.setting src)}
     {out : SValuation → Prop} {args : List (String × Held)}
@@ -266,14 +288,9 @@ theorem Captured.passes (laws : StateLaws (R.setting src)) {info : CallInfo (R.s
     ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (ps.flatMap (·.2.1))) b v →
       ∃ params, ReturnArgs (R.setting src) (st0.applyAll (ps.flatMap (·.2.1))) info v params ∧
         ∀ e ∈ params, (e.name, e.held) ∈ args := by
-  intro v holds covers
-  obtain ⟨hs, rfl, _, stands⟩ := done.stands v holds covers
-  obtain ⟨len, each⟩ := stands_each stands
-  rw [← made.names] at kinds ⊢
-  refine return_args laws values refs formed (by rw [len, List.length_map]) (fun p h mem => ?_) fun p h mem => ?_
-  · exact each p.2.2.1 h (zip_name (fun p : Part (R.setting src) => p.2.2.1) mem)
-  · rw [flags p (List.of_mem_zip mem).1]
-    exact kinds (p.1, h) (zip_name (fun p : Part (R.setting src) => p.1) mem)
+  refine done.passes_at laws made values refs formed fun hs _ given p h mem => ?_
+  rw [flags p (List.of_mem_zip mem).1]
+  exact kinds (p.1, h) (by rw [given]; exact zip_name (fun p : Part (R.setting src) => p.1) mem)
 
 /-! ## Operations performed by the calling row -/
 
