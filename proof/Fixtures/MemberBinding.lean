@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.MemberRuns
 import Fixtures.PinnedActs
 import Fixtures.LaunchRun
 
@@ -221,9 +222,43 @@ theorem matchesEdge_sound (laws : StateLaws (siteStateSetting source)) {b : Bind
   | read | declare => rfl
   | _ => cases plain
 
-def agrees (b : Binding) : Bool :=
-  (edge b).any fun (st, acts) => matchesEdge b st acts
+open Kernel.SiteEdges
 
+def stepB (c : SrcCode (siteStateSetting source)) (b : Binding) (q : SPt) : Bool :=
+  match (SymCode.into c q : Into (siteStateSetting source) SPt) with
+  | .step p acts =>
+    decide (q ∈ c.order) && decide (p = SPt.of b.frame.point) &&
+      (siteAt c (siteDerivationFor source c) p).any fun st => matchesEdge b st acts
+  | _ => false
+
+theorem step_sound (laws : StateLaws (siteStateSetting source)) (f : SourceFn) (site : SourceSite)
+    (b : Binding) (q : SPt) (D : SPt → Prop) (alive : String → Prop) (base : Option (Entered source))
+    (ok : stepB (soloCode secondCaseParams source f [.iteration site.first]) b q = true) :
+    let ms := [SoloMember.iteration site.first]
+    let derive := siteJudge secondCaseParams source f ms
+    ∃ (st : SiteState source) (result : ArrivalAt (siteStateSetting source)) (out : SValuation → Prop),
+      codeAt secondCaseParams source f ms derive (SPt.of b.frame.point) = some st ∧
+      CoversUnder _ st (arrival b) (inputs b st) ∧ result.store = b.after.store ∧
+      Segment secondCaseParams source f ms derive D [] alive b.frame.act base
+        ⟨SPt.of b.frame.point, arrival b, fun v => v = inputs b st, []⟩ ⟨q, result, out, []⟩ := by
+  unfold stepB at ok
+  split at ok
+  all_goals try contradiction
+  rename_i p acts into
+  simp only [Bool.and_eq_true, decide_eq_true_eq, Option.any_eq_true] at ok
+  obtain ⟨⟨listed, rfl⟩, st, look, checkedEdge⟩ := ok
+  obtain ⟨covered, result, out, store, run⟩ := matchesEdge_sound laws checkedEdge
+  exact ⟨st, result, out, look, covered, store,
+    .snoc .nil (.step listed into look run (fun _ mem => (List.not_mem_nil mem).elim))⟩
+
+def agrees (b : Binding) : Bool := Id.run do
+  let some site := LaunchRun.siteIn source | return false
+  let some f := source.fn? "main" | return false
+  let some next := rowFrame? b.after (.strand b.strand) | return false
+  return (edge b).isSome &&
+    stepB (soloCode secondCaseParams source f [.iteration site.first]) b (SPt.of next.point)
+
+#print axioms step_sound
 #print axioms matchesEdge_sound
 
 #guard (binding 1).any fun b =>
