@@ -1037,7 +1037,15 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
   | .all, .range _ es _ =>
     decide (es.map (t.slotAt σ idx base parent (tyOf t.ver)) = (offsets 0 es.length).map some) &&
       es.all (t.led σ idx base (contentValue memo t.ver) (tyOf t.ver))
-  | .segment _, .range _ es _ =>
+  | .segment i, .range _ es _ =>
+    (if t.ownedRoot ∧ t.path = [] then
+      match σ.rangeCells, tyOf t.ver, contentValue memo t.ver, idx i with
+      | some tc, some ty, some w, some z =>
+        (tc.segmentExtent ty w z.toNat).any fun bounds =>
+          decide (es.map (t.slotAt σ idx base parent (tyOf t.ver)) =
+            (offsets bounds.1 bounds.2).map some)
+      | _, _, _, _ => false
+    else true) &&
     es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome &&
       t.led σ idx base (contentValue memo t.ver) (tyOf t.ver) p
   | .entries map set, .range b es ks =>

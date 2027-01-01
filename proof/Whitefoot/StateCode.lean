@@ -2804,6 +2804,10 @@ structure StateLaws (σ : StateSetting) : Prop where
     (tc.rangeKind ty ≠ none →
       (∀ (a : Owned) (z : Int) (i : Nat), σ.slot ty a z = some i → Int.ofNat i = z) ∧
         ∀ h c j, (tc.subscript ty).slot h c j = j)
+  /-- Successive segment extents in one descriptor do not overlap [REF-4]. -/
+  segment_order : ∀ (tc : TypeCells σ.Ty) (ty : σ.Ty), σ.rangeCells = some tc →
+    ∀ w i j a b c d, i < j → tc.segmentExtent ty w i = some (a, b) →
+      tc.segmentExtent ty w j = some (c, d) → b ≤ c
   /-- Page and segment selectors use storage offsets directly [REF-4]. -/
   descriptor_slots : ∀ (tc : TypeCells σ.Ty) (ty : σ.Ty), σ.rangeCells = some tc →
     0 < tc.pageSize ty ∨ tc.segmented ty = true → ∀ h c j, (tc.subscript ty).slot h c j = j

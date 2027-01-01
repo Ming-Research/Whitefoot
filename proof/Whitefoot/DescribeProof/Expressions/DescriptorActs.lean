@@ -88,7 +88,7 @@ theorem capture_taken (laws : StateLaws σ) (well : st.WellFormed = true)
     obtain ⟨nodes, content, isVal⟩ := run_formed laws well
       (e := st.canonTerm (.name (name ++ " extent")))
       (ts := [⟨[], root, ver, path.canonical st.canon, (sel.capture i).canonical st.canon,
-        st.projectionOf root, none, false, false⟩]) (by
+        st.projectionOf root, none, false, false, (st.formal? root).isNone⟩]) (by
         unfold captureAct
         show st.formRange name _ root path ty _ _ = _
         unfold State.formRange

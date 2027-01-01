@@ -2170,6 +2170,7 @@ structure RunAt where
   path : SPath
   span : Option (ZBound × ZBound)
   whole : Bool := false
+  segment : Option Nat := none
 
 /-- Whether a target's condition has no input another than the one the condition
 `c` has of the same join. -/
@@ -2218,7 +2219,7 @@ def Env.runsOf (E : Env σ) (pages : Bool) (c : Cond) : Nat → String → Optio
           some [{ root := t.root, ver := t.ver, path := t.path, span := some ({ names := [l] }, { names := [h] }) }]
         | .interval _ l h (some r), none =>
           match E.runsOf pages c n r with
-          | some us => some (us.map fun (u : RunAt) => { u with whole := false, span := u.span.map fun b => (b.1.plus l, b.1.plus h) })
+          | some us => some (us.map fun (u : RunAt) => { u with whole := false, segment := none, span := u.span.map fun b => (b.1.plus l, b.1.plus h) })
           | none => (E.basesOf c n r).bind fun bs => bs.mapM fun (b : RefTarget) =>
               if ((E.st.tyOf b.ver).bind fun ty => pathTy σ ty b.path).any fun ty => σ.slotsPath ty == [Layout.slots] then
                 some { root := b.root, ver := b.ver, path := b.path, span := some ({ names := [l] }, { names := [h] }) }
@@ -2227,8 +2228,9 @@ def Env.runsOf (E : Env σ) (pages : Bool) (c : Cond) : Nat → String → Optio
           some [{ root := t.root, ver := t.ver, path := t.path, span := if pages then E.pageSpan t i else none }]
         | .all, none =>
           some [{ root := t.root, ver := t.ver, path := t.path, span := none, whole := true }]
-        | .segment _, none =>
-          some [{ root := t.root, ver := t.ver, path := t.path, span := none }]
+        | .segment i, none =>
+          some [{ root := t.root, ver := t.ver, path := t.path, span := none,
+            segment := if t.ownedRoot ∧ t.path = [] then (E.st.litIndex i).map Int.toNat else none }]
         | _, _ => none : Option (List RunAt))).map List.flatten
     | _ => none
 
@@ -2746,13 +2748,19 @@ def separatedRuns (root : String) (a b : RunAt) : Bool :=
       a.ver = b.ver ∧ (h.atMost i = true ∨ j.atMost l = true))
   | _, _ => false
 
+def separatedSegments (root : String) (a b : RunAt) : Bool :=
+  match a.segment, b.segment with
+  | some i, some j => decide (a.root = root ∧ b.root = root ∧ a.path = [] ∧ b.path = [] ∧
+      a.ver = b.ver ∧ i ≠ j)
+  | _, _ => false
+
 /-- Two captures of all elements of one version have the same relative
 offsets. In that case skip a write only for a different offset. -/
 def Env.besideRun (E : Env σ) (src target : RangeSource) (x : String) (at_ : Option Nat) : Bool :=
   match E.runsOf true [] E.st.nodes.length src.ref, E.runsOf true [] E.st.nodes.length target.ref with
   | some us, some ws =>
     decide (src.projection = none ∧ target.projection = none ∧ src.root = target.root) &&
-      us.all fun a => ws.all fun b => separatedRuns src.root a b ||
+      us.all fun a => ws.all fun b => separatedRuns src.root a b || separatedSegments src.root a b ||
         (decide (a.root = src.root ∧ b.root = src.root ∧ a.path = [] ∧ b.path = [] ∧
           a.ver = b.ver ∧ a.whole = true ∧ b.whole = true ∧ src.ref ≠ target.ref) &&
           (E.st.litIndex x).any fun z => at_ != some z.toNat)

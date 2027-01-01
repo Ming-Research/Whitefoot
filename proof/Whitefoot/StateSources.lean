@@ -236,7 +236,7 @@ def formRange (st : State σ) (name length root : String) (path : SPath)
   | some ver =>
     let path := path.canonical st.canon
     let target : RefTarget :=
-      { cond := [], root, ver, path, capture := selector.canonical st.canon, projection := st.projectionOf root }
+      { cond := [], root, ver, path, capture := selector.canonical st.canon, projection := st.projectionOf root, ownedRoot := (st.formal? root).isNone }
     let st := st.addValue name (.ref [target]) ty
     let st := st.addValue length (.extent name) (σ.int 64 false)
     st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name length) extent)) .formation

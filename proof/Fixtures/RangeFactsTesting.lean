@@ -1,4 +1,5 @@
 import Fixtures.HeaderFactsTesting
+import Whitefoot.TypeCells
 
 /-!
 # More steps through a range, a rebound reference and an element of one (#2074)
@@ -277,7 +278,12 @@ end Rebound
 
 namespace Paired
 
-abbrev pages : StateSetting := { stSetting with rangeCells := some { cells with pageSize := fun _ => 4 } }
+abbrev pages : StateSetting :=
+  { stSetting with
+    rangeCells := some { cells with
+      pageSize := fun _ => 4
+      segmented := fun _ => true
+      segmentExtent := fun _ _ => L3.extent [4, 4, 1] } }
 
 /-- `let s = &xs.page(0); let t = &xs.page(1); set s^[0] = 3;` and, where
 `again`, `set t^[0] = 9;`, for the runs `first` and `second` of `xs`. Two pages,
@@ -318,6 +324,8 @@ def secondSlot := paired (.interval .contiguous "one" "three" none, 2)
 -- The third page of nine elements has just one element.
 #guard stays (.page "two", 1) (.page "zero", 4)
 #guard stays (.segment "zero", 4) (.segment "one", 4)
+#guard stays (.segment "two", 1) (.segment "zero", 4)
+#guard turns (.segment "one", 4) (.segment "one", 4)
 #guard stays (.interval .contiguous "zero" "one" none, 1) (.interval .contiguous "one" "three" none, 2)
 -- Reverse the shared endpoint and cross two writes. A second capture
 -- of the same interval, on the other hand, can overwrite the element.

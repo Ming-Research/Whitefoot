@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ChapterSettingProof.Layout
+public import Whitefoot.TypeProof.Cells
 public import Whitefoot.OwnProofs.Overlap
 
 /-!
@@ -115,6 +116,14 @@ theorem typed_no_run {ty : MT} {a : Owned} (h : I.typed a ty = true) : ty.isRun 
       | unit => exact absurd (show false = true from (Bool.and_eq_true_iff.1 fit).2) Bool.false_ne_true
     | _ => rfl
   | _ => rfl
+
+theorem segment_order (tc : TypeCells MT) (ty : MT) (h : I.chapterSetting.rangeCells = some tc) :
+    OrderedExtents (tc.segmentExtent ty) := by
+  have e : I.cells.overModes = tc := Option.some.inj h
+  subst tc
+  cases ty with
+  | owned t => exact L3.actualCells_ordered I.inv L3.segmentOps.lengths t
+  | _ => intro _ _ _ _ _ _ _ _ bad; cases bad
 
 theorem descriptor_slots (tc : TypeCells MT) (ty : MT) (h : I.chapterSetting.rangeCells = some tc)
     (kind : 0 < tc.pageSize ty ∨ tc.segmented ty = true) : ∀ hd c j, (tc.subscript ty).slot hd c j = j := by

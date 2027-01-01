@@ -241,7 +241,7 @@ theorem ParentFields.captured (laws : StateLaws σ)
           exact Option.isSome_iff_exists.mpr ⟨k, eq.symm⟩
         | segment =>
           simp only [RefTarget.fits, cap, atBase, type] at fit
-          exact FieldsAt.slot plain (Bool.and_eq_true_iff.mp (List.all_eq_true.mp fit p member)).1
+          exact FieldsAt.slot plain (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp fit).2 p member)).1
       · cases value
     · cases value
   · cases cap : t.capture with

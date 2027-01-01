@@ -1024,6 +1024,7 @@ theorem laws : StateLaws secondCaseStateSetting where
   entries_typed := fun _ _ _ _ _ _ h => nomatch h
   slot_inside := slot_inside
   run_slots := fun _ _ h => nomatch h
+  segment_order := fun _ _ h => nomatch h
   descriptor_slots := fun _ _ h => nomatch h
   slots_aligned := fun ty a b i z p q _ _ _ hp hq => slots_aligned ty a b i z p q hp hq
   support_beside_len := fun _ _ _ _ h => nomatch h

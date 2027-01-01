@@ -166,6 +166,9 @@ structure HeaderLoc where
   suffix : List ShapeStep := []
   mode : Option RangeMode := none
   lengths : Bool := false
+  /-- The root version at range formation agrees with the entire storage,
+  including segment boundaries. Formal observations need not do so. -/
+  ownedRoot : Bool := false
   deriving DecidableEq, Repr
 
 /-- The storage path at the start of a shape: the place itself where the shape

@@ -773,10 +773,10 @@ private theorem run_slot {src : RangeSource} {u : RunAt} {es : List Place} {i : 
     (held : RunHeld E v u es) (member : es[i]? = some p)
     (atSlot : src.versionPath (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st))) p = some q)
     (hty : E.st.tyOf u.ver = some ty) :
-    ∃ m, q = σ.slotsPath ty ++ [m] ∧ (u.whole = true → m = i) ∧
+    ∃ m, q = σ.slotsPath ty ++ [m] ∧ (u.whole = true → m = i) ∧ SegmentSlot E v u.ver ty m u.segment ∧
       ∀ s, u.span = some s → Int.ofNat m = s.1.val E.labels (E.mem v (evalAll σ v E.st)) + Int.ofNat i ∧
         Int.ofNat m < s.2.val E.labels (E.mem v (evalAll σ v E.st)) := by
-  obtain ⟨b, t, r, c, m, hb, ht, rfl, after, span, whole, _⟩ := held i p member
+  obtain ⟨b, t, r, c, m, hb, ht, rfl, after, span, whole, seg, _⟩ := held i p member
   rw [root] at hb
   rw [hb, versionPath_plain plain] at atSlot
   rw [hty] at ht
@@ -785,7 +785,7 @@ private theorem run_slot {src : RangeSource} {u : RunAt} {es : List Place} {i : 
   rw [path] at after
   have eq : (ty, r) = (c, σ.slotsPath c ++ [m]) := Option.some.inj after
   rw [Prod.mk.injEq] at eq
-  exact ⟨m, (Option.some.inj atSlot).symm.trans (by rw [eq.1]; exact eq.2), whole, span⟩
+  exact ⟨m, (Option.some.inj atSlot).symm.trans (by rw [eq.1]; exact eq.2), whole, seg, span⟩
 
 private theorem ZBound.atMost_val {a b : ZBound} (L : Labels) (g : String → Mem)
     (h : a.atMost b = true) : a.val L g ≤ b.val L g := by
@@ -808,9 +808,9 @@ private theorem beside_slots {src target : RangeSource} {a b : RunAt} {es fs : L
   · next l h x y left right =>
     obtain ⟨ra, rb, pa, pb, same, ends⟩ := of_decide_eq_true apart
     obtain ⟨_, ty, _, _, _, _, ht, _⟩ := ha _ _ hp
-    obtain ⟨m, rfl, _, first⟩ := run_slot plain ra pa ha hp hq ht
+    obtain ⟨m, rfl, _, _, first⟩ := run_slot plain ra pa ha hp hq ht
     rw [same] at ht
-    obtain ⟨n, rfl, _, second⟩ := run_slot other (rb.trans root) pb hb hp' hq' ht
+    obtain ⟨n, rfl, _, _, second⟩ := run_slot other (rb.trans root) pb hb hp' hq' ht
     have h1 := first _ left
     have h2 := second _ right
     dsimp only at h1 h2
@@ -825,6 +825,21 @@ private theorem beside_slots {src target : RangeSource} {a b : RunAt} {es fs : L
     · simpa using (pre.eq_of_length (by simp)).symm
     · simpa using pre.eq_of_length (by simp)
   · cases apart
+
+private theorem segment_ne (laws : StateLaws σ) {ty : σ.Ty} {ver : String} {m n i j : Nat}
+    (ne : i ≠ j) (a : SegmentSlot E v ver ty m (some i)) (b : SegmentSlot E v ver ty n (some j)) :
+    m ≠ n := by
+  obtain ⟨tc, w, l, h, hc, hw, first, lo, hi⟩ := a i rfl
+  obtain ⟨tc', w', x, y, hc', hw', second, low, high⟩ := b j rfl
+  rw [hc] at hc'
+  rw [hw] at hw'
+  cases hc'
+  cases hw'
+  rcases Nat.lt_or_gt_of_ne ne with lt | gt
+  · have le := laws.segment_order tc ty hc w i j l h x y lt first second
+    omega
+  · have le := laws.segment_order tc ty hc w j i x y l h gt second first
+    omega
 
 private theorem Base.beside_element (B : Base E v entry now hist) {src target : RangeSource}
     {w post : Owned} {i : Nat} {f : Place} {t : Path} {r : RunBase} {es ks : List Place} {p : Place} {q : Path} {x : String} {put : Option Owned}
@@ -866,7 +881,24 @@ private theorem Base.beside_element (B : Base E v entry now hist) {src target : 
     have sep := List.all_eq_true.1 (List.all_eq_true.1 all a ma) b mb
     have disjoint : u ≠ [] ∧ ¬ u <+: t ∧ ¬ t <+: u := by
       rcases Bool.or_eq_true_iff.1 sep with sep | test
-      · exact beside_slots plain other root sep ha hb he hd' hi hu'
+      · rcases Bool.or_eq_true_iff.1 sep with runs | segments
+        · exact beside_slots plain other root runs ha hb he hd' hi hu'
+        unfold separatedSegments at segments
+        split at segments
+        · next s1 s2 first second =>
+          obtain ⟨ra, rb, pa, pb, same, diff⟩ := of_decide_eq_true segments
+          obtain ⟨_, ty, _, _, _, _, hty, _⟩ := ha _ _ he
+          obtain ⟨m, mt, _, one, _⟩ := run_slot plain ra pa ha he hi hty
+          rw [same] at hty one
+          obtain ⟨n, nu, _, two, _⟩ := run_slot other (rb.trans root) pb hb hd' hu' hty
+          rw [first] at one
+          rw [second] at two
+          have ne := segment_ne B.laws diff one two
+          rw [mt, nu]
+          refine ⟨by simp, fun pre => ne ?_, fun pre => ne ?_⟩
+          · simpa using (pre.eq_of_length (by simp)).symm
+          · simpa using pre.eq_of_length (by simp)
+        · cases segments
       obtain ⟨both, skip⟩ := Bool.and_eq_true_iff.1 test
       obtain ⟨ra, rb, pa, pb, same, wa, wb, _⟩ := of_decide_eq_true both
       obtain ⟨j, lit, diff⟩ := (Option.any_eq_true _ _).1 skip

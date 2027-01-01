@@ -769,7 +769,7 @@ captures do. -/
 theorem rootTarget_ok {st : State σ} (w : WF st) {root ver : String} {path : SPath} {selector : Capture}
     (hv : st.rootVer root = some ver) (hsub : path.subscripts.all st.readsVal = true)
     (hops : selector.operands.all st.readsVal = true) :
-    TargetOk st ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none, false, false⟩ := by
+    TargetOk st ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none, false, false, (st.formal? root).isNone⟩ := by
   refine ⟨has_of_isVer (root_isVer w hv), subscripts_has hsub, fun y hy => ?_⟩
   have hy' : y ∈ ((selector.canonical st.canon).operands ++ (st.projectionOf root).toList) ++ choiceReads none := hy
   rcases List.mem_append.1 hy' with hy' | hy'

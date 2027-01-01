@@ -97,7 +97,7 @@ theorem interval {root : String} {sel : Capture}
     ∃ ver, st.rootVer root = some ver ∧
       FixedSource (st.perform (.formRange name len root path ty sel e)) name ty
         [{ cond := [], root, ver, path := path.canonical st.canon,
-           capture := sel.canonical st.canon, projection := st.projectionOf root }] := by
+           capture := sel.canonical st.canon, projection := st.projectionOf root, ownedRoot := (st.formal? root).isNone }] := by
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, range⟩, _⟩, _⟩, _⟩ := formed
   unfold State.referenceRange at range
