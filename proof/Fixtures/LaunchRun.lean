@@ -543,3 +543,23 @@ def declares {σ : StateSetting} : Act σ → Bool
 #print axioms shares
 
 end LaunchRun
+
+namespace LaunchRun
+open Kernel Kernel.SiteSteps
+
+/-- Different members can keep different invariants later. When the common
+prefix contains no scaled step, agreement at launch needs no product table. -/
+example {src : Source} {prm : RowParams} {f : SourceFn} {outer : List SoloMember}
+    {first x y : SPos} {pre post : List SPt} :
+    let a := soloCode prm src f (outer ++ [.statement first x])
+    let b := soloCode prm src f (outer ++ [.statement first y])
+    let p : SPt := { fn := f.name, pos := first }
+    SymCode.Ordered a → SymCode.Ordered b → a.order = pre ++ p :: post →
+    (∀ q ∈ pre ++ [p], q ∈ b.order ∧ SymCode.into a q = SymCode.into b q) →
+    (∀ q ∈ pre ++ [p], ∀ prev acts inv site, SymCode.into a q = .invariant prev acts inv site →
+      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = false) →
+    siteAt a (siteDerivationFor src a) p = siteAt b (siteDerivationFor src b) p := by
+  intro a b p oa ob cut common plain
+  exact MemberEntry.sharedEntry oa ob cut common plain
+
+end LaunchRun
