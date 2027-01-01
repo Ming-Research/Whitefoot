@@ -105,6 +105,40 @@ theorem instance_true {s view picked : SiteState src} {o : Obligation} {g : Fact
   rw [(recognized found).2] at family
   exact instance_holds (f := f) bounds ok lt family
 
+/-- One frame and valuation for every question at the point, including
+questions in views that bind operands. The dependency path is structural.
+Truth of a new instance still requires its condition and result route. -/
+structure SelectionsAt (c : SrcCode (siteStateSetting src)) (derive : SiteState src → Obligation → Bool)
+    (p : SPt) (s : SiteState src) (a : ArrivalAt (siteStateSetting src)) (v : SValuation) : Prop where
+  published : Published s.facts
+  holds : ∀ o picked, rowProblem s o = some picked →
+    FactsHold (siteStateSetting src) picked v a.entry a.store a.history
+  traced : ∀ view o picked g, RowsFrom s view → rowProblem view o = some picked →
+    g ∈ picked.facts → g ∉ view.facts →
+    ∃ f ∈ s.facts, ∃ clause x q j, rowFamily f = some (clause, x, q) ∧ j < 2 ^ 64 ∧
+      g = quotientInstance f clause x j ∧
+      (v.holds g.cond = true → g.Selected (valueFrame s a v) →
+        Holds (siteStateSetting src).toRelSetting (valueFrame s a v) g.stated) ∧
+      ∃ original extra, FirstRow c derive original ∧
+        RowPath c derive c.order p s f original extra ∧
+        rowFamily original = some (clause, x, q) ∧
+        f = { original with cond := extra ++ original.cond } ∧
+        g.cond = extra ++ original.cond ∧ g.route = original.route
+
+theorem selections_at {p : SPt} {s : SiteState src} {a : ArrivalAt (siteStateSetting src)} {v : SValuation}
+    (look : siteAt c derive p = some s) (published : Published s.facts) (cover : CoversUnder _ s a v) :
+    SelectionsAt c derive p s a v := by
+  refine ⟨published, fun _ _ picked => selected_hold picked published cover.2.2.2.2, ?_⟩
+  intro view o picked g rows problem mem new
+  obtain ⟨f, inside, clause, x, q, j, family, lt, eq, holds⟩ := instance_true published rows problem mem new cover
+  refine ⟨f, inside, clause, x, q, j, family, lt, eq, holds, ?_⟩
+  obtain ⟨original, extra, path, first, same⟩ := table_path c derive look inside (recognized family).1
+  subst g
+  subst f
+  exact ⟨original, extra, first, path, family, rfl, rfl, rfl⟩
+
+#print axioms selections_at
+
 /-- **Each instance picked at an arrival of a member is true there, and its
 family is traced**: to a point of the member, or to the state the member's code
 is entered from. The valuation is one for all of them, and gives what the member
@@ -129,10 +163,9 @@ theorem instance_traced (rules : SiteRules src) (once : c.order.Nodup)
               rowFamily old = some (clause, x, q) ∧ f = { old with cond := more ++ old.cond }) := by
   obtain ⟨v, point, _, keeps⟩ := member_covered rules once checks look enters run stated
   refine ⟨v, point.measured.covered, keeps, fun view o picked g rows problem mem new => ?_⟩
-  obtain ⟨f, inside, clause, x, q, j, family, lt, eq, holds⟩ :=
-    instance_true published rows problem mem new point.measured.covered
+  obtain ⟨f, inside, clause, x, q, j, family, lt, eq, holds, original, extra, _, path, same, _⟩ :=
+    (selections_at stated published point.measured.covered).traced view o picked g rows problem mem new
   refine ⟨f, inside, clause, x, q, j, family, lt, eq, holds, ?_⟩
-  obtain ⟨original, extra, path, same⟩ := family_path c derive stated (.refl s) inside family
   rcases carried_from once entered path here with ⟨q', own, recorded⟩ | ⟨before, old, more, at_, was, rfl⟩
   · exact .inl ⟨q', original, own, recorded, same⟩
   · exact .inr ⟨before, old, more, at_, was, family, rfl⟩

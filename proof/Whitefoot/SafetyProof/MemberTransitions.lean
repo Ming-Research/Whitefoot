@@ -237,6 +237,7 @@ def ActiveAccess (prm : RowParams) (f : SourceFn) (a : SoloOffset.Visit c env m 
     x.cut.point = { fn := p.fn, pos := p.here } ∧
     x.Reached prm f p.path (siteJudge prm src f p.path) (fun pt => B pt ∨ entry.region pt) row alive bound entry ∧
     SitePoint row alive st x.cut.arrival x.cut.prior v ∧ SiteSteps.Begun (some entry) st v ∧
+    codeAt prm src f p.path (siteJudge prm src f p.path) p.point = some st ∧
     ∀ r name (i n : Nat), p.offsets[i]? = some (.value r p.here) → st.formal? r = none →
       (SiteOffset.value r p.here).value? p.fn
         (siteStatesOf (soloCode prm src f p.path) (siteJudge prm src f p.path)) = some name →
@@ -256,7 +257,7 @@ theorem Transitions.access {B : SPt → Prop}
     steps.visible G a.path (visible_here a.here) look
   obtain ⟨s, frame, rest, strand, stack, _⟩ := visible_here a.here
   refine ⟨v, x, s, frame, rest, strand, stack,
-    current _ (visible_here a.here) _ _ _ strand stack, pos, run, point, kept, ?_⟩
+    current _ (visible_here a.here) _ _ _ strand stack, pos, run, point, kept, look, ?_⟩
   intro r name i n hit own named now
   exact ⟨fun _ => a.path.current hit now, reads r name i n hit own named now⟩
 
@@ -289,6 +290,40 @@ theorem ActiveAccess.paired {B C : SPt → Prop} {other : Entered src} {row' : L
   exact members_share (m₁ := root) (m₂ := other) wf wf₁ wf₂ point₁.measured.wf.wellFormed
     point₂.measured.wf.wellFormed in₁ in₂ from₁ from₂ sub₁ sub₂ kept₁ kept₂
 
+private theorem ActiveAccess.at_frame {B : SPt → Prop} {here : SiteState src} {v : SValuation}
+    (h : ActiveAccess prm f a root B row alive bound here v) :
+    ∃ x : ActiveCut src, x.cut.point = p.point ∧ CurrentFrame a.strand p.fn a.last x ∧
+      x.Reached prm f p.path (siteJudge prm src f p.path) (fun pt => B pt ∨ root.region pt)
+        row alive bound root ∧
+      SitePoint row alive here x.cut.arrival x.cut.prior v ∧ SiteSteps.Begun (some root) here v ∧
+      codeAt prm src f p.path (siteJudge prm src f p.path) p.point = some here := by
+  obtain ⟨x, s, frame, rest, strand, stack, active, pos, run, point, kept, look, _⟩ := h
+  refine ⟨x, pos, ?_, run, point, kept, look⟩
+  intro _ _ other g tail lookup frames
+  have eq := Option.some.inj (lookup.symm.trans strand)
+  subst other
+  have head := (List.cons.inj (stack.symm.trans frames)).1
+  exact active.trans (congrArg (fun fr : Frame SourcePt => fr.act) head)
+
+/-- Recover publication from the active run's formation evidence.
+The access valuation is fixed before choosing any question or branch. -/
+theorem ActiveAccess.selections {B : SPt → Prop} {here : SiteState src} {v : SValuation}
+    (h : ActiveAccess prm f a root B row alive bound here v)
+    (judged : B p.point ∨ root.region p.point) :
+    ∃ x : ActiveCut src, x.cut.point = p.point ∧ CurrentFrame a.strand p.fn a.last x ∧
+      x.Reached prm f p.path (siteJudge prm src f p.path) (fun pt => B pt ∨ root.region pt)
+        row alive bound root ∧
+      SitePoint row alive here x.cut.arrival x.cut.prior v ∧ SiteSteps.Begun (some root) here v ∧
+      SelectionsAt (soloCode prm src f p.path) (siteJudge prm src f p.path) p.point here x.cut.arrival v := by
+  obtain ⟨x, pos, current, run, point, kept, look⟩ := h.at_frame
+  refine ⟨x, pos, current, run, point, kept, ?_⟩
+  obtain ⟨_, _, _, G, _⟩ := run
+  have pub := states_published G.rules.laws (solo_named prm src f p.path) G.formed
+    (siteTable_some.mpr ⟨judged, look⟩)
+  exact selections_at look pub point.measured.covered
+
+#print axioms ActiveAccess.selections
+
 /-- Use the access valuation and history already chosen for this
 visit, without selecting a second interpretation for the quotient. -/
 theorem ActiveAccess.inherited {B : SPt → Prop} {entry here view : SiteState src}
@@ -303,14 +338,9 @@ theorem ActiveAccess.inherited {B : SPt → Prop} {entry here view : SiteState s
         row alive bound root ∧
       SitePoint row alive here x.cut.arrival x.cut.prior v ∧ SiteSteps.Begun (some root) here v ∧
       Holds (siteStateSetting src).toRelSetting (valueFrame here x.cut.arrival v) given.stated := by
-  obtain ⟨x, s, frame, rest, strand, stack, active, pos, run, point, kept, _⟩ := h
+  obtain ⟨x, pos, current, run, point, kept, _⟩ := h.at_frame
   obtain ⟨first, _, _, picked, truth⟩ := inheritedDivision_sound checked point.measured.covered
-  refine ⟨first, picked, x, pos, ?_, run, point, kept, truth⟩
-  intro _ _ other g tail lookup frames
-  have eq := Option.some.inj (lookup.symm.trans strand)
-  subst other
-  have head := (List.cons.inj (stack.symm.trans frames)).1
-  exact active.trans (congrArg (fun fr : Frame SourcePt => fr.act) head)
+  exact ⟨first, picked, x, pos, current, run, point, kept, truth⟩
 
 #print axioms ActiveAccess.inherited
 #print axioms Transitions.access
