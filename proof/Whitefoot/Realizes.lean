@@ -2126,7 +2126,11 @@ def structuralWritesCovered (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty �
     (evAccesses oneRead c st 0 e).all (fun acc =>
       acc.kind == .read || (acc.place.map fun p => under p acc.locs).getD true) &&
     (match e.calledRow prog with
-     | some (sub, _) => sub.all fun (_, k, p) => k != .writes || under p (resolve st p)
+     | some (sub, ws) => sub.all fun (_, k, p) =>
+       k != .writes || (under p (resolve st p) &&
+         -- A primitive recorded path cannot contain a structural write.
+         (!b.structural tc p || ws.all fun w =>
+           !(w.root == p.root && w.steps.isPrefixOf p.steps) || b.structural tc w))
      | none => true) &&
     (match e with
      | .update p .. | .pop p _ => under p (resolve st p)
@@ -2182,6 +2186,12 @@ def Ev.declaredEffects (prog : OwnProgram Ty) (formal : Option Nat) : Ev Ty →
 def substitutedWrites (sub : List (Nat × RowCat × RPlace Ty)) : List (RPlace Ty) :=
   sub.filterMap fun (_, k, p) => if k == .writes then some p else none
 
+/-- The argument position matters even if two operands select the same place.
+A write through the implementation can be narrower than its declaration. -/
+def writesCoveredBy (sub row : List (Nat × RowCat × RPlace Ty)) : Bool :=
+  sub.all fun (i, k, p) => k != .writes || row.any fun (j, cat, q) =>
+    i == j && cat == .writes && q.root == p.root && q.steps.isPrefixOf p.steps
+
 /-- Every recorded write comes from the declaration and all its writes
 are recorded. Every write the implementation performs must be accounted
 for as well. For a direct call these are the same row [EFF-5]. -/
@@ -2191,8 +2201,7 @@ def writesFromRows (prog : OwnProgram Ty) : Bool :=
     | some (sub, ws) =>
       ((e.declaredEffects prog node.formalRow).any fun row =>
         let want := substitutedWrites row
-        ws.all (want.contains ·) && want.all (ws.contains ·)) &&
-      (substitutedWrites sub).all (ws.contains ·)
+        (ws.all (want.contains ·) && want.all (ws.contains ·)) && writesCoveredBy sub row)
     | none => true
 
 /-- An update whose first argument copies its target compares that read

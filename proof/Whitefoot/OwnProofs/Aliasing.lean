@@ -94,14 +94,14 @@ private theorem initial {m₀ : Machine P} {g₀ : Frame P}
         rw [eq, fresh] at lt
         exact Nat.lt_irrefl _ lt
 
-/-- A place a call writes at: one of its written paths selects it in the store
+/-- A place a call writes at: one of its written paths covers it in the store
 `store` its calling row leaves, and a `writes` entry of the callee `b` writes it
 below the reference the call passes. A path that takes the length of selected
 entries of a map selects a word that no row writes [TYPE-2], and the second
 part leaves it out. -/
 abbrev CallWritten (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : ActId) (args : List (String × Held))
     (writes : List (RPlace Ty)) (b : Body Ty) (p : Place) : Prop :=
-  ∃ path ∈ writes, p ∈ selPlaces tc val store act path ∧ ∃ r ∈ b.row, r.cat = .writes ∧
+  ∃ path ∈ writes, (∃ y ∈ selPlaces tc val store act path, y.covers p = true) ∧ ∃ r ∈ b.row, r.cat = .writes ∧
     ∃ h, (entryName r.path.param, h) ∈ args ∧ p ∈ heldRowPlaces r.path (some h)
 
 /-- A call that begins is live at the machine its step leaves, with the places
@@ -136,8 +136,7 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
     exact Nat.lt_irrefl _ lt
   · intro r he wr q hq
     obtain ⟨p, hp, eq⟩ := selected r he wr
-    have mem : q ∈ selPlaces R.tc (R.val m₀ g₀) m₁.store f₁.act r.path.place := selPlaces_entry hq
-    rw [eq] at mem
+    have mem := eq q hq
     obtain ⟨cb, hcb, _, _, distinct, passes⟩ := call_selects before.1 run₀ point₀ row hb' hn' last called
     obtain rfl := Option.some.inj (hb.symm.trans hcb)
     obtain ⟨h, _, given, _⟩ := passes r he wr
@@ -186,6 +185,7 @@ theorem SeqRun.callAliasing : SeqRun.CallAliasing := by
   refine writes_under_call hr body ?_ res ha hw ho
   intro r he wr q hq
   obtain ⟨p, ⟨written, mem, hp, _⟩, covers⟩ := within.entry he wr hq
-  exact ⟨written, mem, p, hp, covers⟩
+  obtain ⟨y, hy, yp⟩ := hp
+  exact ⟨written, mem, y, hy, ov_covers_trans yp covers⟩
 
 end Kernel

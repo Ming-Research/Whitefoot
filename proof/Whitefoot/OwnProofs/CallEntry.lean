@@ -3215,7 +3215,7 @@ accounts for every resolution of it. -/
 def AttributedWrites (c : Ctx Ty) (sa : AState Ty) (b : Body Ty)
     (written : List (Arg Ty)) (off : Nat) (ws : List (RPlace Ty)) : Prop :=
   ∀ i p, (i, RowCat.writes, p) ∈ substRow b written off →
-    p ∈ ws ∧ ∀ l ∈ resolve sa p, underRow c.tc c.proves c.body.row true l = true
+    (∃ q ∈ ws, q.root = p.root ∧ q.steps <+: p.steps) ∧ ∀ l ∈ resolve sa p, underRow c.tc c.proves c.body.row true l = true
 
 /-- A write visible to the waiting caller starts at a target of the
 corresponding reference argument. An entry copy supplies it even when
@@ -3228,7 +3228,8 @@ theorem CheckedCall.writeActualIn (h : CheckedCall c val st store act sa b args 
     (hq : q ∈ writeEntryPlaces (bindArgs store fresh args) part fresh) :
     ∃ e i p v l, e ∈ part.row ∧ e.cat = .writes ∧
       CallRowSelection c val st store act sa b written off e i p v l ∧
-      q ∈ heldRowPlaces e.path (some v) ∧ e.path.subst p ∈ ws ∧
+      q ∈ heldRowPlaces e.path (some v) ∧
+      (∃ w ∈ ws, w.root = p.root ∧ w.steps <+: (e.path.subst p).steps) ∧
       underRow c.tc c.proves c.body.row true (l.extend (e.path.steps.map RowStep.toStepR)) = true ∧
       args[i + off]? = some (e.path.param, v) := by
   obtain ⟨e, mem, hm⟩ := List.mem_flatMap.mp hq
@@ -3251,7 +3252,8 @@ theorem CheckedCall.writeActual (h : CheckedCall c val st store act sa b args wr
     (hq : q ∈ writeEntryPlaces (bindArgs store fresh args) b fresh) :
     ∃ e i p v l, e ∈ b.row ∧ e.cat = .writes ∧
       CallRowSelection c val st store act sa b written off e i p v l ∧
-      q ∈ heldRowPlaces e.path (some v) ∧ e.path.subst p ∈ ws ∧
+      q ∈ heldRowPlaces e.path (some v) ∧
+      (∃ w ∈ ws, w.root = p.root ∧ w.steps <+: (e.path.subst p).steps) ∧
       underRow c.tc c.proves c.body.row true (l.extend (e.path.steps.map RowStep.toStepR)) = true ∧
       args[i + off]? = some (e.path.param, v) :=
   h.writeActualIn (fun _ he => he) hb href hw hq

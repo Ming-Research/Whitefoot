@@ -115,7 +115,7 @@ theorem Incoming.writes (a : Incoming w src env start received m made earlier s 
       a.e.declaredEffects (R.bodies src) a.n.formalRow = some row ∧
       (ws.all ((substitutedWrites row).contains ·) = true ∧
         (substitutedWrites row).all (ws.contains ·) = true) ∧
-      (substitutedWrites sub).all (ws.contains ·) = true := by
+      writesCoveredBy sub row = true := by
   letI := R.bodyTypes src
   have ok := a.checked
   simp only [suppliedAt, Bool.and_eq_true] at ok

@@ -44,7 +44,9 @@ def suppliedEvent [TypeSys T] (tc : TypeCells T) (bodies : OwnProgram T) (prog :
     | some e =>
       let c : Ctx T := { tc, pr, body, node := j, counted := countedAt body j }
       eventRowPresent bodies e &&
-        ((viewAt prog states vm fn j).any fun (_, v, n, _) => sameNode vm fn (v.node n) e) &&
+        ((viewAt prog states vm fn j).any fun (_, v, n, _) =>
+          sameNode vm fn (v.node n) e &&
+            sameWriteDeclaration bodies vm ((body.nodes[j]?).bind (·.formalRow)) (v.node n) e) &&
         argumentsAt tc bodies prog states vm fn c st e && writesFromRows bodies
 
 def valueRow [TypeSys T] (b : Boundary T K) : Bool :=
@@ -62,7 +64,7 @@ def selectionCore [TypeSys T] [ContractReads K] {σ : StateSetting}
   let some sig := declaration t.name | return false
   let some formal := boundaryOf prog site.callee | return false
   let actual := f.boundary
-  return pt == entry && f.body.isNone && !f.host && actual.supplied && sig.fn == t.name &&
+  return site.targetName == t.name && pt == entry && f.body.isNone && !f.host && actual.supplied && sig.fn == t.name &&
     t.params == actual.params.map (fun p => (p.name, p.mode)) &&
     sig.params.map (fun p => (p.1, p.2.2)) == actual.params.map (fun p => (p.name, p.mode != .owned)) &&
     actual.regionsRead σ t.name &&
@@ -132,7 +134,7 @@ theorem event_writes [TypeSys T] {tc : TypeCells T} {bs : OwnProgram T} {fs : Pr
       e.declaredEffects bs n.formalRow = some row ∧
       (ws.all ((substitutedWrites row).contains ·) = true ∧
         (substitutedWrites row).all (ws.contains ·) = true) ∧
-      (substitutedWrites sub).all (ws.contains ·) = true := by
+      writesCoveredBy sub row = true := by
   simp only [suppliedEvent, body, node, Option.bind_some, last, Bool.and_eq_true] at ok
   have present := ok.1.1.1
   have someRow : (e.calledRow bs).isSome = true := by
@@ -143,8 +145,8 @@ theorem event_writes [TypeSys T] {tc : TypeCells T} {bs : OwnProgram T} {fs : Pr
   have here := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp all b
     (List.mem_of_getElem? body)) n (List.mem_of_getElem? node)) e (List.mem_of_getLast? last)
   rw [eq] at here
-  obtain ⟨declared, included⟩ := Bool.and_eq_true_iff.mp here
-  obtain ⟨row, found, exactRow⟩ := (Option.any_eq_true _ _).mp declared
+  obtain ⟨row, found, both⟩ := (Option.any_eq_true _ _).mp here
+  obtain ⟨exactRow, included⟩ := Bool.and_eq_true_iff.mp both
   exact ⟨sub, ws, row, eq, found, Bool.and_eq_true_iff.mp exactRow, included⟩
 
 end Kernel

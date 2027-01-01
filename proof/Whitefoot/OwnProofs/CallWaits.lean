@@ -344,15 +344,11 @@ theorem SeqRun.ReachedOver.attributedWrites {now : Prop} {K : Machine P → Prop
   unfold rowsCover at hc
   have hall := atLastEvent (R := R) (Bool.and_eq_true_iff.mp hc).2 hb hn ha he
   have cover := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hall).1).2
-  have body := List.all_eq_true.mp hw b (List.mem_of_getElem? hb)
-  have events := List.all_eq_true.mp body node (List.mem_of_getElem? hn)
-  have paths := List.all_eq_true.mp events e (Ev.mem_of_getLast? he)
-  simp only [hrow] at cover paths
+  simp only [hrow] at cover
   intro c i p hp
-  refine ⟨?_, fun l hl => ?_⟩
-  · have hm := List.all_eq_true.mp (Bool.and_eq_true_iff.mp paths).2
-    refine List.contains_iff_mem.mp (hm p ?_)
-    exact List.mem_filterMap.mpr ⟨(i, .writes, p), hp, by simp⟩
+  obtain ⟨_, q, _, _, mem, root, pre⟩ := writes_of_rows hw (List.mem_of_getElem? hb)
+    (List.mem_of_getElem? hn) (Ev.mem_of_getLast? he) hrow hp
+  refine ⟨⟨q, mem, root, pre⟩, fun l hl => ?_⟩
   · have hu := List.all_eq_true.mp cover (i, .writes, p) hp
     have entry := List.all_eq_true.mp hu l hl
     exact underRow_of_entry entry
@@ -367,8 +363,9 @@ theorem SeqRun.ReachedOver.attributedStructural {now : Prop} {K : Machine P → 
     (hrow : e.calledRow R.prog = some (substRow cb written off, ws)) :
     let c := ctxAt R.tc (R.pr fn) b j
     ∀ i p, (i, RowCat.writes, p) ∈ substRow cb written off → b.structural R.tc p = true →
-      ∀ l ∈ resolve (stateBeforeLast c a node.evs) p,
-        underRow R.tc c.proves (b.structuralRow R.tc).row true l = true := by
+      (∀ l ∈ resolve (stateBeforeLast c a node.evs) p,
+        underRow R.tc c.proves (b.structuralRow R.tc).row true l = true) ∧
+      ∀ q ∈ ws, q.root = p.root → q.steps <+: p.steps → b.structural R.tc q = true := by
   obtain ⟨_, _, _, _, _, hc, _⟩ := h.1
   unfold rowsCover at hc
   have parts := (Bool.and_eq_true_iff.mp hc).1
@@ -376,11 +373,13 @@ theorem SeqRun.ReachedOver.attributedStructural {now : Prop} {K : Machine P → 
   have hall := atLastEvent (R := R) parts hb hn ha he
   have cover := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hall).1).2
   simp only [hrow] at cover
-  intro c i p hp structural l hl
+  intro c i p hp structural
   have hu := List.all_eq_true.mp cover (i, .writes, p) hp
   have write : (RowCat.writes != .writes) = false := by decide
   simp only [write, structural, Bool.not_true, Bool.false_or] at hu
-  exact List.all_eq_true.mp hu l hl
+  obtain ⟨under, ancestors⟩ := Bool.and_eq_true_iff.mp hu
+  refine ⟨List.all_eq_true.mp under, fun q mem root pre => ?_⟩
+  simpa [root, List.isPrefixOf_iff_prefix.mpr pre] using List.all_eq_true.mp ancestors q mem
 
 /-- What allows a write of the callee: a write of the waiting activation that
 covers it, a root in that activation, or a statement open there for a write in
@@ -2778,7 +2777,7 @@ statement holds the object (`held`). `row` is the part of the caller's row
 that accounts for the write. -/
 theorem RowDone.callWrites (d : RowDone C P Ty) {e : Ev Ty} {fa : Nat}
     {ws : List (RPlace Ty)} {p : RPlace Ty} {l : Loc Ty} {row : List RowEntry} {q : Place} {opened : Prop}
-    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws)) (named : p ∈ ws)
+    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws)) (named : ∃ w ∈ ws, w.root = p.root ∧ w.steps <+: p.steps)
     (loc : l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p)
     (under : underRow d.context.tc d.context.proves row true l = true)
     (stored : l.stored d.R.tc (d.R.val d.m d.f) d.store d.f.act q = true)
@@ -2789,10 +2788,11 @@ theorem RowDone.callWrites (d : RowDone C P Ty) {e : Ev Ty} {fa : Nat}
     ⟨r, inRow, writes, z, hz, cover⟩ | ⟨x', _, own⟩ | ⟨b, o, lroot, state, ks, bound⟩
   · exact .inl ⟨r, inRow, writes, z, by rw [heldRowPlaces_same r.path (refs _)]; exact hz, cover⟩
   · exact .inr (.inl ⟨x', own⟩)
-  · have places := called_place callee named
+  · obtain ⟨w, hw, same, _⟩ := named
+    have places := called_place callee hw
     have binder : b ∈ d.b.atomicBinders :=
       RowKeySets.resolved_state (d := d.toRowContext.toInput) (List.dropLast_prefix _)
-        (RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) places)
+        (fun z => same ▸ RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) places z)
         (by rw [(d.toRowRun.capturePositions _).2.2.1]; exact loc) b lroot
     have start := WriteSource.binder_start d.toRowRun binder
       (fun n z g begins => RowDone.callNoBegin (d := d) last callee _ begins n z g rfl) d.finalBoundary bound
@@ -2821,7 +2821,7 @@ theorem RowDone.callKeysApart (d : RowDone C P Ty) {e : Ev Ty} {fa i : Nat} {cb 
     (valid : g.invalid = none) (stored : d.store.root? (.binding d.f.act g.name) = some held)
     (tests : ∀ l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) (r.path.subst p),
       ∀ k ∈ g.dependencies, mayPrefixOrSelf d.R.tc d.context.proves l k.selector = false)
-    (hq : q ∈ heldRowPlaces r.path (some v))
+    {outer : Place} (hq : outer ∈ heldRowPlaces r.path (some v)) (above : outer.covers q = true)
     (source : (∃ e ∈ d.b.row, e.cat = .writes ∧
         ∃ z ∈ heldRowPlaces e.path (d.store.root? (.binding d.f.act (entryName e.path.param))),
           z.covers q = true) ∨
@@ -2903,8 +2903,8 @@ theorem RowDone.callKeysApart (d : RowDone C P Ty) {e : Ev Ty} {fa i : Nat} {cb 
     have clear := (RowComparison.compare factsAt (RowKeyEdits.selected_plain plain vals y left)
       (RowComparison.selected (RowKeyEdits.reads_selects (KeySets.reads_iff.mp reads)))).2.1
         (tests _ within k hk)
-    have miss := clear.1 q hx y (List.mem_singleton_self _)
-    rw [hit] at miss
+    have miss := clear.1 outer hx y (List.mem_singleton_self _)
+    rw [ov_covers_trans above hit] at miss
     cases miss
 
 /-- What a call passes to its callee: a key set an argument depends on lies
@@ -3013,11 +3013,11 @@ theorem RowDone.calleeKeysApart (d : RowDone C P Ty) {entry resume : P} {binding
       have under : underRow d.context.tc d.context.proves d.b.row true
           (l'.extend (r.path.steps.map RowStep.toStepR)) = true :=
         underRow_of_entry (List.all_eq_true.mp (List.all_eq_true.mp check.1.2 _ written') _ loc')
-      have named := writes_of_rows recorded (List.mem_of_getElem? d.body) (List.mem_of_getElem? d.atNode)
+      obtain ⟨_, _, _, _, named, same, _⟩ := writes_of_rows recorded (List.mem_of_getElem? d.body) (List.mem_of_getElem? d.atNode)
         (Ev.mem_of_getLast? last) sub written'
       exact KeySetCalls.entry_missed shared.2.2 (RowDone.callNoBegin (d := d) last callee) under
         (RowKeySets.resolved_state (d := d.toRowContext.toInput) (List.dropLast_prefix _)
-          (RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) (called_place callee named))
+          (fun z => same ▸ RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) (called_place callee named) z)
           (by rw [stEq]; exact loc')) stored entry
     exact KeySetCalls.argument_missed shared (RowDone.callNoBegin (d := d) last callee) events cut
       passed (KeySetCalls.typed_direct typed.referent) nd (by rw [stEq]; exact valid) (final := d.store)
@@ -3714,18 +3714,40 @@ theorem RowDone.calledWrites (d : RowDone C P Ty) {e : Ev Ty} {fa i : Nat} {cb :
     rw [output]
     exact localArgumentLive formed (d.reached.comparedArguments d.body d.atNode d.state)
       last callee pass sel.resolved localName initial
-  · refine ⟨source _ (d.reached.attributedStructural d.body d.atNode d.state last called i _
-      entry structural _ found), fun z hz valid w hw => ?_⟩
+  · obtain ⟨part, ancestors⟩ :=
+      d.reached.attributedStructural d.body d.atNode d.state last called i _ entry structural
+    refine ⟨source _ (part _ found), fun z hz valid w hw => ?_⟩
     rw [output] at hz
     obtain ⟨before, tests⟩ := survivesEvent callee
       (accepted_last_event d.reached.1.1 d.toRowWhole.nodeAtNode last) hz valid
-    simp only [Body.structural, Bool.not_eq_true'] at structural
-    have clear := d.calledApart last callee body call row before valid hw (fun l' hl' t ht =>
-      (tests _ named structural _ (by
-        rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl')).1 t ht) hq
-    exact ⟨clear.1, fun y hy => clear.2 y hy, d.callKeysApart last callee body call row named before
-      valid hw (fun l' hl' => (tests _ named structural l' hl').2) hq
+    obtain ⟨_, _, _, _, _, _, recorded, _⟩ := d.reached.1
+    obtain ⟨decl, path, foundRow, mem, kept, root, pre⟩ :=
+      writes_of_rows recorded (List.mem_of_getElem? d.body) (List.mem_of_getElem? d.atNode)
+        (Ev.mem_of_getLast? last) called entry
+    have declared : ∃ b, substRow b (callActuals e) (callOffset e) = decl := by
+      rcases Ev.callee_some callee with ⟨args, dest, rfl⟩ | ⟨a, args, rfl⟩ <;>
+        obtain ⟨b, _, eq⟩ := Option.map_eq_some_iff.mp foundRow <;> exact ⟨b, eq⟩
+    obtain ⟨b, rfl⟩ := declared
+    have shape := ancestors _ kept root pre
+    obtain ⟨t, rfl, shorter⟩ := shared_operand (r := r.path) row.actual mem pre
+    let parent : RowEntry := ⟨.writes, ⟨r.path.param, t.steps⟩⟩
+    have parentRow : RowActual d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+        (stateBeforeLast d.context d.input d.node.evs) cb (callActuals e) (callOffset e) parent i p v :=
+      ⟨row.param, row.actual, row.selection⟩
+    obtain ⟨whole, member, above⟩ := heldRowPlaces_prefix (a := parent.path) shorter hq
+    simp only [Body.structural, Bool.not_eq_true'] at shape
+    have clear := d.calledApart last callee body call parentRow before valid hw (fun l' hl' t ht =>
+      (tests _ kept shape _ (by
+        rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl')).1 t ht) member
+    refine ⟨?_, ?_, d.callKeysApart last callee body call parentRow kept before
+      valid hw (fun l' hl' => (tests _ kept shape l' hl').2) member above
       (from'.imp id (Or.imp id fun ⟨o, root, _, unnamed⟩ => ⟨o, root, unnamed⟩))⟩
+    · intro y hy
+      exact Bool.eq_false_iff.mpr fun over =>
+        Bool.noConfusion ((clear.1 y hy).symm.trans (properPrefix_of_cover above over))
+    · intro y hy
+      exact Bool.eq_false_iff.mpr fun over =>
+        Bool.noConfusion ((clear.2 y hy).symm.trans (ov_covers_trans above over))
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame with a statement open waits at a node inside one. -/

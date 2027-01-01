@@ -304,9 +304,9 @@ theorem writes_at {prog : OwnProgram Ty} {b : Body Ty} {node : Node Ty} {e : Ev 
   intro sub ws h
   have hh := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp hw b hb) node hn) e he
   rw [h] at hh
-  obtain ⟨row, found, both⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp hh).1
+  obtain ⟨row, found, both⟩ := (Option.any_eq_true _ _).mp hh
   refine ⟨node.formalRow, row, found, fun p hp => ?_⟩
-  have hc := List.all_eq_true.mp (Bool.and_eq_true_iff.mp both).1 p hp
+  have hc := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp both).1).1 p hp
   obtain ⟨⟨i, k, q⟩, hi, hq⟩ := List.mem_filterMap.mp (List.contains_iff_mem.mp hc)
   by_cases hk : k = .writes
   · simp [hk] at hq
