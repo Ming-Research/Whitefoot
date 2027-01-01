@@ -154,6 +154,31 @@ def linkedNodes (r : Parallel) (c : LinkedSites) (base : NodeMap SourcePt Ty) : 
 variable {R : Reader} {formal : String → Nat → Option String}
   {S : Realized (Started LinkedSites) SourcePt Ty}
 
+/-- The site alternative of dispatch rules out an operation at this
+point only. Earlier frames may already have recorded changes. -/
+theorem siteNoWindow {c : Started LinkedSites} {f : Frame SourcePt}
+    (site : suppliedRow? c.code.definitions f.point = none) (rest : List (Frame SourcePt)) :
+    appliesNoWindow c f rest = true := by
+  cases rest with
+  | nil => rfl
+  | cons g gs =>
+    change (Code.windowEntry c.code f.point g.point).isNone = true
+    suffices Code.windowEntry c.code f.point g.point = none by rw [this]; rfl
+    change (do
+      let (j, true) ← suppliedPoint? f.point | none
+      let defn ← c.code.definitions[j]?
+      defn.windowEntry (!c.code.indirect g.point)) = none
+    cases phase : suppliedPoint? f.point with
+    | none => rfl
+    | some pair =>
+      rcases pair with ⟨i, first⟩
+      cases first with
+      | false => rfl
+      | true =>
+        cases hit : c.code.definitions[i]? with
+        | none => simp [hit]
+        | some d => simp [suppliedRow?, phase, hit] at site
+
 /-- Dispatch from the actual row, including private continuations. The
 source alternative uses the linked parameters and the original sites. -/
 theorem dispatch (read : readParallel g src = .ok r)
