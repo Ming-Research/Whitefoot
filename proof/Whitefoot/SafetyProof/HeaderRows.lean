@@ -119,9 +119,12 @@ theorem headerTurn (d : RowPart C P T) {K : Type} {x : SourceTypes T} {code : Si
   have header := headerPlan x d.R.tc f.act absent role body phase loop info
   have words := (headerKinds checked header).1
   obtain ⟨_, alive, found, _, _, _, stack⟩ := d.running
-  have straight : d.st.reach.redirect = [] :=
+  have red : d.st.redirect = [] :=
     ((reached_strands d.reached.1 d.reached.2.2.1).2.2 d.st
       (List.mem_of_find?_eq_some found)).redirect
+  have straight : d.st.reach.redirect = [] := by
+    unfold Strand.reach
+    split <;> exact red
   have current := projectedCounts view carry physicalCounts kept
   have counts : ∀ u, d.R.UpTo d.m u → ∀ loc h, u.store.get? loc = some h → h.counted := by
     rintro u (earlier | ⟨_, rfl⟩)

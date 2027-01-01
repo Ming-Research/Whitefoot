@@ -9,6 +9,63 @@ public import Whitefoot.OwnProofs.NodeAcceptance
 
 namespace Kernel.MemberEntry
 
+/-- Locate the actual top frame in the exchanges. Filtering waiting
+frames of the same base never filters the top frame itself. -/
+theorem headerPlacesAtTop {C : Type} [Code C SourcePt] {code : C} {env : Env}
+    {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    (run : RunningFrame code env m s st f)
+    (plain : st.redirect = [])
+    (outside : f.point.inside = none → ∀ y ∈ m.running, ∀ x,
+      f.act ≠ y.2.base ∧ f.act ≠ y.2.home y.1 x)
+    (apart : m.running.Pairwise fun a b => a.2.ApartFrom a.1 b)
+    (x : String) :
+    (holderRead st.reach (homeIn f.point.inside f.act) x).place.renamed
+      (viewNames m.running) = Place.binding (m.statementFrame f).act x := by
+  have straight : st.reach.redirect = [] := by
+    unfold Strand.reach
+    split <;> exact plain
+  cases inside : f.point.inside with
+  | none =>
+    have fixed (xs : List (ActId × MemberAt))
+        (away : ∀ y ∈ xs, ∀ n, f.act ≠ y.2.base ∧ f.act ≠ y.2.home y.1 n) :
+        viewNames xs (.binding f.act x) = .binding f.act x := by
+      induction xs with
+      | nil => rfl
+      | cons y ys ih =>
+        obtain ⟨a, w⟩ := y
+        obtain ⟨base, home⟩ := away (a, w) List.mem_cons_self x
+        change f.act ≠ w.base at base
+        change f.act ≠ w.home a x at home
+        show viewNames ys (w.exchange a (.binding f.act x)) = _
+        simp only [MemberAt.exchange, swapOwner, base, home, ↓reduceIte]
+        exact ih (fun z hz => away z (List.mem_cons_of_mem _ hz))
+    rw [holderRead, straight]
+    have act : (m.statementFrame f).act = f.act := by
+      simp [Machine.statementFrame, Frame.asStatement, inside]
+    rw [act]
+    exact congrArg (fun root => Place.mk root []) (fixed m.running (outside inside))
+  | some w =>
+    obtain ⟨_, _, found, _, _, rest, stack⟩ := run
+    have mem : (f.act, w) ∈ m.running := by
+      refine List.mem_flatMap.mpr ⟨st, List.mem_of_find?_eq_some found, ?_⟩
+      rw [stack, runningMembers, inside]
+      exact List.mem_cons_self
+    obtain ⟨xs, ys, eq⟩ := List.append_of_mem mem
+    rw [eq] at apart
+    obtain ⟨_, tail, across⟩ := List.pairwise_append.mp apart
+    have act : (m.statementFrame f).act = w.base := by
+      simp [Machine.statementFrame, Frame.asStatement, inside]
+    rw [act]
+    refine memberHeaderPlaces eq ?_ straight x
+    intro y hy
+    rcases List.mem_append.mp hy with before | after
+    · intro n
+      obtain ⟨bb, bh, hb, hh⟩ := across y before (f.act, w) List.mem_cons_self n
+      exact ⟨Ne.symm bb, Ne.symm hb, Ne.symm bh, Ne.symm hh⟩
+    · exact (List.pairwise_cons.mp tail).1 y after
+
+#print axioms headerPlacesAtTop
+
 private theorem noHeaderLaunch {code : SiteCode} {pt : SourcePt}
     (role : pt.caller = none ∨ ∃ w, pt.caller = some (.member w) ∧ code.hasMember w = true)
     (phase : pt.phase = 2) : code.siteAt pt = none := by
