@@ -71,7 +71,10 @@ body.** The reading starts from what earlier points recorded, and the body's
 nodes are numbered from its drafts. -/
 theorem readBody_final [DecidableEq Ty] {inp : Inputs Ty} {f : SourceFn} {place : Placing Ty} {part : ReadBody Ty}
     (read : readBody inp f place = .ok part) :
-    ∃ types, inp.types f.name = some types ∧ ∃ (points : List BodyPt) (drafts : Drafts Ty),
+    ∃ types, inp.types f.name = some types ∧ ∃ (points : List BodyPt) (drafts placed : Drafts Ty)
+      (sig : Body Ty) (kept : ReadBody Ty) (last : Made Ty), place f drafts = .ok placed ∧
+      number inp.appliesRow f sig placed last = .ok kept ∧
+      number inp.appliesRow f sig (kept.returnsAtOnce placed) last = .ok part ∧
       ∀ p ∈ points, ∃ m m', readPoint inp f types p m = .ok m' ∧ m.Fresh ∧ Final part.body part.captures m' ∧
         (p, m'.done) ∈ drafts := by
   unfold readBody at read
@@ -84,17 +87,16 @@ theorem readBody_final [DecidableEq Ty] {inp : Inputs Ty} {f : SourceFn} {place 
       · cases read
       split at read
       · cases read
-      obtain ⟨_, _, read⟩ := success read
       obtain ⟨last, loop, read⟩ := success read
-      obtain ⟨_, _, read⟩ := success read
-      obtain ⟨_, _, read⟩ := success read
+      obtain ⟨placed, puts, read⟩ := success read
+      obtain ⟨kept, first, read⟩ := success read
       obtain ⟨offsets, syms, captures⟩ := number_records (mapped_ok read)
       obtain ⟨_, _, each⟩ := forIn_reads (inp := inp) (f := f) (types := types) (made := (·.1)) (drafts := (·.2))
         (fun p s r turn => by
           obtain ⟨m', one, turn⟩ := success turn
           cases turn
           exact ⟨_, rfl, mapped_ok one, rfl⟩) _ _ _ loop
-      refine ⟨_, last.2, fun p mem => ?_⟩
+      refine ⟨_, last.2, placed, _, kept, last.1, mapped_ok puts, mapped_ok first, mapped_ok read, fun p mem => ?_⟩
       obtain ⟨m, m', here, from_, to, there⟩ := each p mem
       exact ⟨m, m', here, fresh_empty.grown from_, (final_last offsets syms captures).before to, there⟩
     · cases read

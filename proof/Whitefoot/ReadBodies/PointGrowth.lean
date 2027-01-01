@@ -319,16 +319,16 @@ theorem arms_grows (established : List String) (s : Scrutinee Ty) (t : Ty) (temp
   dsimp only
   refine Grows.both (P := fun r => ∀ p ∈ r.2, Grows p) (forIn_keeps ?_ _ _ fun _ mem => by cases mem) fun r hr => ?_
   · intro a b hb m r m' h
-    split at h
-    · obtain ⟨c, m₁, one, h⟩ := bind_ok h
-      obtain ⟨rfl, rfl⟩ := pure_ok h
-      exact ⟨(choice_grows _ _ _).keeps one, _, rfl, hb⟩
-    · obtain ⟨rfl, rfl⟩ := pure_ok h
-      refine ⟨.refl _, _, rfl, fun p mem => ?_⟩
-      rcases List.mem_append.1 mem with mem | mem
-      · exact hb p mem
-      · rw [List.mem_singleton.1 mem]
-        grows
+    split at h <;> split at h <;> first
+      | (obtain ⟨c, m₁, one, h⟩ := bind_ok h
+         obtain ⟨rfl, rfl⟩ := pure_ok h
+         exact ⟨(choice_grows _ _ _).keeps one, _, rfl, hb⟩)
+      | (obtain ⟨rfl, rfl⟩ := pure_ok h
+         refine ⟨.refl _, _, rfl, fun p mem => ?_⟩
+         rcases List.mem_append.1 mem with mem | mem
+         · exact hb p mem
+         · rw [List.mem_singleton.1 mem]
+           grows)
   · exact (finish_grows _ _ _).bind fun _ => Grows.forM fun p mem => hr p mem
 local macro_rules | `(tactic| grows_step) => `(tactic| exact arms_grows _ _ _ _ _)
 
