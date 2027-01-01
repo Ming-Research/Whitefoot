@@ -509,6 +509,60 @@ fn over(w: &Array<Mark, 4>) -> result: unit writes(w) contract {{
     ]);
 }
 
+/// [EFF-5] A contract reads each place its requirements read through a
+/// reference parameter: one whose terms cancel too, and the whole of a value
+/// whose variant it tests, so a payload written beside it overlaps that read.
+/// A field no clause reads is free.
+#[test]
+fn cancelled_reads_and_tested_values_are_contract_reads_of_a_call() {
+    let cancelled = |written: &str| {
+        format!(
+            "fn helper(part: &Mark, other: &u64) -> result: unit writes(other) contract {{
+  requires part^.value - part^.value <= 1_u64;
+}} {{
+  set other^ = 1_u64;
+  return unit;
+}}
+
+fn over(m: &Mark) -> result: unit writes(m) {{
+  helper(part: m, other: &m^.{written});
+  return unit;
+}}
+"
+        )
+    };
+    let tested = |contract: &str| {
+        format!(
+            "fn helper(whole: &Option<Mark>, other: &u64) -> result: unit writes(other) {contract}{{
+  set other^ = 1_u64;
+  return unit;
+}}
+
+fn over(o: &Option<Mark>) -> result: unit writes(o) {{
+  match &o^ {{
+    Some(value: it) => {{
+      helper(whole: o, other: &it^.value);
+    }}
+    None() => {{
+    }}
+  }}
+  return unit;
+}}
+"
+        )
+    };
+    each(&[
+        ("the field a cancelled term reads", cancelled("value"), Some("EFF-5")),
+        ("a field beside the cancelled term's", cancelled("spare"), None),
+        (
+            "a payload of the value tested",
+            tested("contract {\n  requires whole^ is Some;\n} "),
+            Some("EFF-5"),
+        ),
+        ("a payload with no test", tested(""), None),
+    ]);
+}
+
 /// [OP-13, STATE-3] A construction holds the value it is given as it is at the
 /// call: what is known of it then stays known, and nothing learned or written
 /// of the argument later is known of the result.

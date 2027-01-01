@@ -121,6 +121,46 @@ def length (held : Bool) : Bool × List String := (held, [".", "len"])
 #guard callVerdicts (beside "spare") == some []
 #guard callVerdicts (beside "value") == some ["EFF-5 f(a: o, b: &it^.value);"]
 
+/-- A requirement whose terms cancel, beside a write of a field of the same value. EFF-5
+compares every place that the clause reads, and the value of the clause plays no part. -/
+def cancelled (written : String) : SourceProgram := Declarations.extra (types ++
+  "fn f(a: &Index, b: &u64) -> r: unit writes(b) contract {
+  requires a^.spare - a^.spare <= 1_u64;
+} {
+  set b^ = 1_u64;
+  return unit;
+}
+
+fn g(o: &Holder) -> r: unit writes(o) {
+  f(a: &o^.part, b: &o^." ++ written ++ ");
+  return unit;
+}")
+
+#guard callVerdicts (cancelled "part.spare") == some ["EFF-5 f(a: &o^.part, b: &o^.part.spare);"]
+#guard callVerdicts (cancelled "count") == some []
+
+/-- A call that gives a whole value and its payload to a callee that writes the payload.
+A test of the variant in the callee's contract compares the whole value. -/
+def payloadBeside (contract : String) : SourceProgram := Declarations.extra (
+  "fn f(a: &Option<u64>, b: &u64) -> r: unit writes(b) " ++ contract ++ "{
+  set b^ = 1_u64;
+  return unit;
+}
+
+fn g(o: &Option<u64>) -> r: unit writes(o) {
+  match &o^ {
+    Some(value: it) => {
+      f(a: o, b: it);
+    }
+    None() => {
+    }
+  }
+  return unit;
+}")
+
+#guard callVerdicts (payloadBeside "contract {\n  requires a^ is Some;\n} ") == some ["EFF-5 f(a: o, b: it);"]
+#guard callVerdicts (payloadBeside "") == some []
+
 /-- The same callee given two references of the caller's own. -/
 def separate (payload : String) : SourceProgram := Declarations.extra (types ++ "fn f(a: &Option<" ++ payload ++ ">, b: &u64) -> r: unit writes(b) {
   set b^ = 1_u64;
