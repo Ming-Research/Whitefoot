@@ -36,9 +36,16 @@ def stepAtoms (step : Tree) : List Tree :=
     else if k.prod == "range_tail" then k.kids.filter (·.prod == "atom")
     else []
 
+/-- A read or move has a direct place. A borrow names its place
+inside the borrow expression, even when used as an offset. -/
+def offsetPlace (a : Tree) : Option Tree :=
+  match ReadRecords.child? a "borrow_expr" with
+  | some b => ReadRecords.child? b "place"
+  | none => ReadRecords.child? a "place"
+
 /-- The offset atoms written in the place an atom names. -/
 def nestedAtoms (a : Tree) : List Tree :=
-  match a.kids.find? (·.prod == "place") with
+  match offsetPlace a with
   | some p => p.kids.flatMap stepAtoms
   | none => []
 
@@ -94,7 +101,13 @@ private theorem nestedAtoms_lt {a u : Tree} (h : u ∈ nestedAtoms a) : u.size <
   split at h
   · next p found =>
     obtain ⟨step, mem, inside⟩ := List.mem_flatMap.mp h
-    exact Nat.lt_trans (stepAtoms_lt inside) (Nat.lt_trans (kid_lt mem) (kid_lt (List.mem_of_find?_eq_some found)))
+    refine Nat.lt_trans (stepAtoms_lt inside) (Nat.lt_trans (kid_lt mem) ?_)
+    unfold offsetPlace at found
+    split at found
+    · rename_i b borrow
+      exact Nat.lt_trans (kid_lt (t := b) (List.mem_of_find?_eq_some found))
+        (kid_lt (t := a) (List.mem_of_find?_eq_some borrow))
+    · exact kid_lt (t := a) (List.mem_of_find?_eq_some found)
   · cases h
 
 theorem mem_atomReads : ∀ (n : Nat) (a t : Tree), a.size ≤ n → (t ∈ atomReads n a ↔ OffsetRead a t)

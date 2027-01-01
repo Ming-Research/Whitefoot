@@ -348,4 +348,63 @@ theorem borrow_atom_clean {a t : Tree} {w : Where} {fuel : Nat}
   rw [← (place_order inner.good inner.prod).2.1]
   cases ps <;> exact mem
 
+def namedPlace : AtomW → Option Modules.PlaceW
+  | .lit .. => none
+  | .read p | .move p | .borrow p => some p
+
+/-- An offset that names storage uses the same place as the record
+reader. Its own endpoints are read before that place, including when
+the atom is a borrow. -/
+theorem named_offset {a : Tree} {w : Where} {fuel : Nat} {actual : AtomW} {place : Modules.PlaceW}
+    (good : Good a) (small : a.size ≤ fuel + 3)
+    (clean : (atomAt (fuel + 3) w a).2.unread = [])
+    (read : (atomAt (fuel + 3) w a).1 = some actual)
+    (named : namedPlace actual = some place) :
+    ∃ p, offsetPlace a = some p ∧ (placeAt (fuel + 2) w p).1 = place ∧
+      (nestedAtoms a).mapM (fun t => (atomAt fuel w t).1) = some (place.steps.flatMap recordedAtoms) ∧
+      ∀ t ∈ nestedAtoms a, Good t ∧ t.prod = "atom" ∧ t.size ≤ fuel ∧ (atomAt fuel w t).2.unread = [] := by
+  have finish : ∀ p : Tree, Good p → p.prod = "place" → p.size ≤ fuel + 2 →
+      offsetPlace a = some p → (placeAt (fuel + 2) w p).2.unread = [] →
+      (placeAt (fuel + 2) w p).1 = place →
+      (nestedAtoms a).mapM (fun t => (atomAt fuel w t).1) = some (place.steps.flatMap recordedAtoms) ∧
+      ∀ t ∈ nestedAtoms a, Good t ∧ t.prod = "atom" ∧ t.size ≤ fuel ∧ (atomAt fuel w t).2.unread = [] := by
+    intro p valid kind room picked quiet same
+    rw [nestedAtoms, picked, ← same]
+    exact ⟨place_atoms_at valid kind room quiet, fun _ mem => place_atom_clean valid kind room quiet mem⟩
+  rw [atomAt] at clean read
+  cases lit : leaf? a .literal with
+  | some x =>
+    rw [lit] at read
+    cases read
+    cases named
+  | none =>
+    rw [lit] at clean read
+    cases borrow : child? a "borrow_expr" with
+    | some b =>
+      have fb := good.child borrow
+      obtain ⟨p, hp⟩ := fb.good.has fb.prod "place" (by decide +kernel)
+      have fp := fb.good.child hp
+      have picked : offsetPlace a = some p := by rw [offsetPlace, borrow]; exact hp
+      rw [borrow] at clean read
+      dsimp only at clean read
+      rw [hp] at clean read
+      cases read
+      have same : (placeAt (fuel + 2) w p).1 = place := Option.some.inj named
+      have := fb.size
+      have := fp.size
+      exact ⟨p, picked, same, finish p fp.good fp.prod (by omega) picked clean same⟩
+    | none =>
+      rw [borrow] at clean read
+      cases hp : child? a "place" with
+      | none => rw [hp] at read; cases read
+      | some p =>
+        have fp := good.child hp
+        have picked : offsetPlace a = some p := by rw [offsetPlace, borrow]; exact hp
+        rw [hp] at clean read
+        have same : (placeAt (fuel + 2) w p).1 = place := by
+          dsimp only at read
+          split at read <;> cases read <;> exact Option.some.inj named
+        have := fp.size
+        exact ⟨p, picked, same, finish p fp.good fp.prod (by omega) picked clean same⟩
+
 end Kernel.ReadRecords
