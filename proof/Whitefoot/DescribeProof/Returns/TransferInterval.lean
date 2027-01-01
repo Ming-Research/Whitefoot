@@ -728,6 +728,43 @@ def FillsVacancy (initial now : Store) (x : Access) : Prop :=
     x.place = q ∧ x.kind = .write ∧ x.claim = false ∧ now.get? q = none ∧
       ∃ v t, now.put q (some v) = some t
 
+/-- A failed index or slice in unsegmented storage either fills the
+vacant slot directly or names a physical slot also selected by a live
+offset. In the latter case the offending offset is outside capacity. -/
+theorem FailedBase.offset {T : Type} {tc : TypeCells T} {v : Valuation} {initial now : Store}
+    {q : Place} {x : Access} {step : StepR T} {t : T}
+    (failed : FailedBase tc v initial q x.place step)
+    (slots : SlotsVacant tc initial q step) (fills : FillsVacancy initial now x)
+    (plain : tc.segmented t = false)
+    (kind : (∃ i, step = .index t i) ∨ ∃ lo hi, step = .range t lo hi) :
+    ∃ n h c j, descriptor initial q = some (n, h, c) ∧ n ≤ j ∧
+      ((∃ i, step = .index t i ∧ j = v i) ∨ ∃ lo hi, step = .range t lo hi ∧ v lo ≤ j ∧ j < v hi) ∧
+      let p := q.below (Layout.slotPath ((tc.subscript t).slot h c j))
+      p.covers x.place = true ∧
+        ((x.place = p ∧ x.kind = .write ∧ x.claim = false ∧ initial.get? p = none ∧
+          now.get? p = none ∧ ∃ w s, now.put p (some w) = some s) ∨
+        (c ≤ j ∧ ∃ i, i < n ∧ (tc.subscript t).slot h c i = (tc.subscript t).slot h c j)) := by
+  have base : step.baseTy? = some t := by
+    rcases kind with ⟨_, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
+  rcases failed with ⟨_, _, rfl, _⟩ | ⟨b, n, h, c, bt, desc, _, bounds⟩
+  · cases base
+  have sameType := Option.some.inj (bt.symm.trans base)
+  subst t
+  obtain ⟨_, _, index, range⟩ := bounds plain
+  obtain ⟨j, low, selected, cover⟩ : ∃ j, n ≤ j ∧
+      ((∃ i, step = .index b i ∧ j = v i) ∨ ∃ lo hi, step = .range b lo hi ∧ v lo ≤ j ∧ j < v hi) ∧
+      (q.below (Layout.slotPath ((tc.subscript b).slot h c j))).covers x.place = true := by
+    rcases kind with ⟨i, eq⟩ | ⟨lo, hi, eq⟩
+    · obtain ⟨low, hit⟩ := index i eq
+      exact ⟨v i, low, .inl ⟨i, eq, rfl⟩, hit⟩
+    · obtain ⟨j, left, right, low, hit⟩ := range lo hi eq
+      exact ⟨j, low, .inr ⟨lo, hi, eq, left, right⟩, hit⟩
+  refine ⟨n, h, c, j, desc, low, selected, cover, ?_⟩
+  rcases slots b base plain n h c desc j low with empty | aliasing
+  · obtain ⟨same, write, claim, missing, put⟩ := fills _ cover empty
+    exact .inl ⟨same, write, claim, empty, missing, put⟩
+  · exact .inr aliasing
+
 private theorem below_of_coverage {q p : Place} (over : q.covers p = true) :
     ∃ l, p = q.below l := by
   obtain ⟨root, l, path⟩ := ov_covers_iff.mp over

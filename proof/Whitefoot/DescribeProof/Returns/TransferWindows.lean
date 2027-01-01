@@ -24,8 +24,9 @@ private theorem stored_word {q : Place} {a : Owned} {i n : Nat}
 a slot may wrap back onto a live element. -/
 def SlotsVacant (tc : TypeCells T) (s : Store) (q : Place) (step : StepR T) : Prop :=
   ∀ t, step.baseTy? = some t → tc.segmented t = false →
-    ∀ n h c, descriptor s q = some (n, h, c) → ∀ j, n ≤ j → j < c →
-      s.get? (q.below (Layout.slotPath ((tc.subscript t).slot h c j))) = none
+    ∀ n h c, descriptor s q = some (n, h, c) → ∀ j, n ≤ j →
+      s.get? (q.below (Layout.slotPath ((tc.subscript t).slot h c j))) = none ∨
+        (c ≤ j ∧ ∃ i, i < n ∧ (tc.subscript t).slot h c i = (tc.subscript t).slot h c j)
 
 variable [DecidableEq T] {x : Sel} {u : T} {pre post : List (StepR T)} {step : StepR T} {q : Place}
 
@@ -67,7 +68,7 @@ theorem vacant_at_cut {rt : Root → Option T} (laws : LawfulCells tc)
   rcases path with nil | ⟨_, bad, _⟩ | ⟨b, here, rest⟩
   · cases nil
   · exact absurd bad List.not_mem_nil
-  intro t base single n h c desc j low high
+  intro t base single n h c desc j low
   have info : b = t ∧ (tc.primitive b || tc.handle b) = false ∧
       (tc.elem b).isSome = true ∧ tc.keyed b = false := by
     cases rest with
@@ -91,11 +92,19 @@ theorem vacant_at_cut {rt : Root → Option T} (laws : LawfulCells tc)
     subst n h c
     rw [ov_get_path get]
     cases found : a.at? (Layout.slotPath ((tc.subscript b).slot head cap j)) with
-    | none => rfl
+    | none => exact .inl rfl
     | some w =>
-      have inside := Kernel.WaysKept.held_offset_plain laws single elem shape hh hc hn high
-        (by simp only [Layout.slotPath] at found; rw [found]; rfl)
-      exact (Nat.not_lt_of_ge low inside).elim
+      have held : (a.at? [Layout.slots, (tc.subscript b).slot head cap j]).isSome = true := by
+        simp only [Layout.slotPath] at found
+        rw [found]
+        rfl
+      obtain ⟨i, live, high, sameSlot⟩ := Kernel.WaysKept.held_slot_origin shape hh hc hn held
+      simp only [filledEnd, single, Bool.false_eq_true, ↓reduceIte] at live
+      refine .inr ⟨?_, i, live, sameSlot⟩
+      apply Nat.le_of_not_gt
+      intro inside
+      have eq := laws.slot_inj b elem head cap i j high inside sameSlot
+      omega
   · rw [stored] at empty
     cases empty
   · rw [plain] at leaf
