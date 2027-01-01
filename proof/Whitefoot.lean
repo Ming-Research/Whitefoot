@@ -3630,6 +3630,7 @@ public import Whitefoot.ReadProgram.Parallel.Defs
 public import Whitefoot.ReadProgram.Library
 public import Whitefoot.ReadProgram.Started
 public import Whitefoot.ReadProgram.Linkable
+public import Whitefoot.ReadProgram.LinkArguments
 public import Whitefoot.ReadProgram.Installed
 public import Whitefoot.ReadProgram.WindowInstallation
 public import Whitefoot.ReadProgram.WindowAccess
