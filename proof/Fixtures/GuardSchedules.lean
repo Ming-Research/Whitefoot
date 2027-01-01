@@ -132,6 +132,13 @@ private def attempt (c : Script) (env : Env) (taken : Bool) (m : Machine Pt) :
     let waiting := returning.setStrand { other with mode := .joining [[3]] [] head.point }
     let listed := returning.setStrand { other with frames := { head with children := [[4]] } :: tail }
     guard ((stepBy c env waiting []).isNone && (stepBy c env listed []).isNone)
+    -- A stale saved caller must not resurrect a child absent from
+    -- the physical stack. The older real child [2] remains listed.
+    let some saved := st.attempt | none
+    let top :: below := saved.frames | none
+    let staleCaller := { saved with frames := { top with children := [99] :: top.children } :: below }
+    let malformed := returning.setStrand { st with attempt := some staleCaller }
+    guard (stepBy c env malformed []).isNone
     let noKeys ← stepBy c env { returning with members := [], retiredOverlap := false } []
     guard (noKeys.retiredOverlap && noKeys.retiredTaken == result.retiredTaken)
   -- Seed both kinds of private recipient at the last return. Reusing
