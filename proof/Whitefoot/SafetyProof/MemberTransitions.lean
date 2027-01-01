@@ -371,6 +371,24 @@ theorem RunGround.before {src : Source} {prm : RowParams} {f : SourceFn} {p : Si
       (fun pt => B pt ∨ member.holds f.name pt = true) row alive none bound :=
   ⟨reads, rules, List.mem_of_find?_eq_some found, flat, starts, runs, member_points ok launch, sound, nofun⟩
 
+/-- Choose the interpretation before selecting either child. The same
+valuation covers the post-endpoint state for all indices. -/
+theorem RunGround.entering {src : Source} {prm : RowParams} {f : SourceFn}
+    {path : List SoloMember} {D : SPt → Prop} {bound : List (String × Owned)}
+    {row : List RowEntry} {alive : String → Prop} {id : ActId} {e : SPt}
+    {acts : List (Act (siteStateSetting src))} {s : SiteState src}
+    {a b : ArrivalAt (siteStateSetting src)} {prior out : SValuation → Prop}
+    {loops : List (OpenLoop src)}
+    (G : RunGround prm src f path (siteJudge prm src f path) D row alive none bound)
+    (before : SiteRun (soloCode prm src f path) (siteJudge prm src f path) row alive id e a prior loops)
+    (look : codeAt prm src f path (siteJudge prm src f path) e = some s)
+    (edge : SiteSteps.SiteEdge row id s acts a b prior out) :
+    ∃ u v, SitePoint row alive s a prior u ∧ SitePoint row alive (siteActs s acts) b out v ∧
+      KeepsInputs s u v ∧ ∀ n ∈ s.nodes, n ∈ (siteActs s acts).nodes := by
+  obtain ⟨u, point, _⟩ := run_covered G.rules G.formed.listed.once G.sound before G.begun s look
+  obtain ⟨v, next, kept, nodes⟩ := point.acts G.rules edge
+  exact ⟨u, v, point, next, kept, nodes⟩
+
 /-- The indexed birth supplies both bounds and the installed integer.
 Use the same post-endpoint arrival for the launch input and the
 private header. No member run or interpreted child is an input. -/
@@ -396,12 +414,13 @@ theorem counted_ground {R : Reader} {w : Witness R} {program : SourceProgram} {s
     (stated : codeAt (R.params program) (R.source program) f p.path (siteJudge (R.params program) (R.source program) f p.path)
       { fn := f.name, pos := site.first, tag := "header" } = some head)
     (edge : SiteSteps.SiteEdge row g.act s acts a b prior out)
+    {v : SValuation} (common : SitePoint row alive (siteActs s acts) b out v)
     (function : (R.code program).base.source.fn? site.fn = some f)
     (binder : ∀ pi, posInfo f site.first = some pi → n.root = loopBinder pi.stmt site.first)
     (range : ∀ lo hi refs inside, g.point.caller = some (.launch (some (lo,hi)) refs inside) →
       CountedRange (siteJudge (R.params program) (R.source program) f p.path) (siteActs s acts) b info n lo hi)
     (fresh : FreshPlacement (siteActs s acts) b (.binding (y,0) n.root)) :
-    ∃ v, CoversUnder _ (siteActs s acts) b v ∧ ∃ root : Entered (R.source program),
+    ∃ root : Entered (R.source program),
       LaunchInput (R.params program) (R.source program) f p site g k.index y row alive b ⟨(y,0), root.region, EnteredCut root⟩ ∧
       RunGround (R.params program) (R.source program) f p.path (siteJudge (R.params program) (R.source program) f p.path)
         (fun pt => B pt ∨ root.region pt) row alive (some root) bound ∧
@@ -414,13 +433,18 @@ theorem counted_ground {R : Reader} {w : Witness R} {program : SourceProgram} {s
   rw [Option.some.inj (fnAt.symm.trans function)] at pos
   rw [← binder pi pos] at installed
   have ends := range lo hi refs inside caller
-  obtain ⟨v, _, cover, entries⟩ :=
-    iteration_entries G.rules G.formed.listed.once G.sound stated into look before edge ends
-  obtain ⟨value, _, _, keeps, point, nodes⟩ := entries y _ fresh low high zero limit
-  let root : Entered (R.source program) := ⟨{ fn := f.name, pos := site.first, tag := "header" }, head,
+  obtain rfl := made_at G.formed.listed.once stated into
+    (raw := header _ (siteJudge (R.params program) (R.source program) f p.path) (siteActs s acts) (alone info)) (by
+      change ((codeAt (R.params program) (R.source program) f p.path
+        (siteJudge (R.params program) (R.source program) f p.path) e).map (fun st => siteActs st acts)).map _ = _
+      rw [look]
+      rfl)
+  obtain ⟨value, point, keeps, nodes⟩ := common.launched G.rules ends fresh low high zero limit
+  let root : Entered (R.source program) := ⟨{ fn := f.name, pos := site.first, tag := "header" },
+    (header _ (siteJudge (R.params program) (R.source program) f p.path) (siteActs s acts) (alone info)).readMeasures,
     launchedAt b y n.root (lo + k.index), FromLaunch (siteActs s acts) b out, value,
     fun pt => (SoloMember.iteration site.first).holds f.name pt = true⟩
-  refine ⟨v, cover, root, .counted (k := k.index) loop member caller before look into edge ends fresh,
+  refine ⟨root, .counted (k := k.index) loop member caller before look into edge ends fresh,
     ⟨G.reads, G.rules, G.listed, G.flat, G.starts, G.runs, G.formed, G.sound, ?_⟩,
     keeps, nodes, rfl, ?_⟩
   · intro other eq
@@ -431,5 +455,6 @@ theorem counted_ground {R : Reader} {w : Witness R} {program : SourceProgram} {s
 
 #print axioms launch_snapshot
 #print axioms RunGround.before
+#print axioms RunGround.entering
 #print axioms counted_ground
 end Kernel.SiteEdges
