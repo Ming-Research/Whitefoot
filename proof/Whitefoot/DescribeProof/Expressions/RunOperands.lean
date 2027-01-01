@@ -1057,29 +1057,18 @@ private theorem unheld_fresh {σ : StateSetting} {S : State σ} {act : Act σ} {
 /-- A division of the reference read at the start must still have a
 holder. An unheld operand would need a live production of its canonical
 name. The first read has a holder, and no later unheld act can reuse it. -/
-theorem OperandPremises.divided_paths (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem OperandPremises.divided_held (given : OperandPremises env start received m prior s f K fn rd q written)
     {S : State (R.setting src)} {init rest : List (Act (R.setting src))} {act : Act (R.setting src)}
     {a c : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop} {w : SValuation}
-    {ref : String} {tr ty : (R.setting src).Ty} {h : Held} {t : RefTarget}
+    {ref : String} {tr ty : (R.setting src).Ty}
     (edge : OnEdge R src m prior s f (init ++ act :: rest) S a inputs)
     (taken : ActsTaken (R.setting src) S init a c inputs out)
     (evals : Formed.ArgumentActs init) (bindingRead : FirstRead S init ref)
     (parent : ref ∈ act.divides)
-    (laws : StateLaws (R.setting src)) (wellAtDivision : (S.applyAll init).WellFormed = true)
-    (plain : PlainBindings (S.applyAll init)) (valid : PassedLive.ParentValid (S.applyAll init) c w ref)
-    (places : (S.applyAll init).placesKnown ref = true)
-    {ver : String} (current : (S.applyAll init).rootVer t.root = some ver)
     (holds : out w) (covered : CoversUnder (R.setting src) (S.applyAll init) c w)
-    (value : contentIn (evalAll (R.setting src) w (S.applyAll init)) ((S.applyAll init).canon ref) = some h)
     (typed : (S.applyAll init).tyOf ((S.applyAll init).canon ref) = some tr)
-    (refers : (R.setting src).referent tr = some ty)
-    (one : ((S.applyAll init).targetsOf (S.applyAll init).nodes.length ref).filter
-      (RefTarget.selected w (evalAll (R.setting src) w (S.applyAll init))) = [t]) :
-    RunOrigins (S.applyAll init) w c t.root h ty ∧ (S.applyAll init).holdersOf ref ≠ [] := by
-  by_cases holders : (S.applyAll init).holdersOf ref ≠ []
-  · exact ⟨RunOrigins.held laws wellAtDivision plain valid holders places value typed refers one current, holders⟩
-  exfalso
-  have empty := Classical.byContradiction holders
+    (refers : (R.setting src).referent tr = some ty) : (S.applyAll init).holdersOf ref ≠ [] := by
+  intro empty
   obtain ⟨root, rest', plainRoot, starts⟩ := bindingRead
   have made : ActsMake init ref := by rw [starts]; exact ⟨_, List.mem_cons_self, rfl⟩
   obtain ⟨_, _, prem⟩ := given.premises
@@ -1146,6 +1135,30 @@ theorem OperandPremises.divided_paths (given : OperandPremises env start receive
       (keepsNames_act prem.laws well stepOk).canon old] at fresh
     have existing := (congrArg ((S.applyAll (.read ref root [] :: tail)).has) (keeps.canon atRead)).trans has
     cases fresh.symm.trans existing
+
+/-- With a holder established at division, start the paths at its
+selected root in the state after all the operands. -/
+theorem OperandPremises.divided_paths (given : OperandPremises env start received m prior s f K fn rd q written)
+    {S : State (R.setting src)} {init rest : List (Act (R.setting src))} {act : Act (R.setting src)}
+    {a c : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop} {w : SValuation}
+    {ref : String} {tr ty : (R.setting src).Ty} {h : Held} {t : RefTarget}
+    (edge : OnEdge R src m prior s f (init ++ act :: rest) S a inputs)
+    (taken : ActsTaken (R.setting src) S init a c inputs out)
+    (evals : Formed.ArgumentActs init) (bindingRead : FirstRead S init ref)
+    (parent : ref ∈ act.divides)
+    (laws : StateLaws (R.setting src)) (wellAtDivision : (S.applyAll init).WellFormed = true)
+    (plain : PlainBindings (S.applyAll init)) (valid : PassedLive.ParentValid (S.applyAll init) c w ref)
+    (places : (S.applyAll init).placesKnown ref = true)
+    {ver : String} (current : (S.applyAll init).rootVer t.root = some ver)
+    (holds : out w) (covered : CoversUnder (R.setting src) (S.applyAll init) c w)
+    (value : contentIn (evalAll (R.setting src) w (S.applyAll init)) ((S.applyAll init).canon ref) = some h)
+    (typed : (S.applyAll init).tyOf ((S.applyAll init).canon ref) = some tr)
+    (refers : (R.setting src).referent tr = some ty)
+    (one : ((S.applyAll init).targetsOf (S.applyAll init).nodes.length ref).filter
+      (RefTarget.selected w (evalAll (R.setting src) w (S.applyAll init))) = [t]) :
+    RunOrigins (S.applyAll init) w c t.root h ty ∧ (S.applyAll init).holdersOf ref ≠ [] := by
+  have holders := given.divided_held edge taken evals bindingRead parent holds covered typed refers
+  exact ⟨RunOrigins.held laws wellAtDivision plain valid holders places value typed refers one current, holders⟩
 
 end Edge
 end Kernel.DescribeProof

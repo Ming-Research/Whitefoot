@@ -1048,6 +1048,68 @@ private theorem nested_targets {σ : StateSetting} (laws : StateLaws σ) {S : St
       rw [List.length_cons, State.targetsOf, State.targetsVia, canon, node]
       exact all
 
+/-- Identify the projection's parent before trying to resolve the
+projected target. A read at the start cannot become an unheld
+temporary during endpoint evaluation. The other source route has
+an actual nested run, with its own formation before the suffix. -/
+theorem RunActsOf.projection_cases (given : OperandPremises env start received m prior s f K fn rd q written)
+    {fuel : Nat} {run : RunBorrow} {e : Tree} {bs ls us form : List (Act (R.setting src))}
+    {at1 : PlaceAt} {made : RunSource} {parent : String} {tr : (R.setting src).Ty}
+    {b : ArrivalAt (R.setting src)} {held mid : SValuation → Prop}
+    (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form)
+    (through : at1.through = some parent)
+    (edge : Kernel.OnEdge R src m prior s f
+      ((bs ++ (ls ++ us)) ++ .refPart ref parent at1.path tr :: later) st b held)
+    (before : ActsTaken (R.setting src) st (bs ++ (ls ++ us)) b a held out)
+    (part : ActsTaken (R.setting src) (st.applyAll (bs ++ (ls ++ us))) [.refPart ref parent at1.path tr] a a out mid)
+    (input : ∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll (bs ++ (ls ++ us))) a v) :
+    let T := st.applyAll (bs ++ (ls ++ us))
+    PointProjection R src m prior s f T a out parent (.refPart ref parent at1.path tr) ∨
+      (T.holdersOf parent ≠ [] ∧ ∃ pt args info tail, SymCode.into (R.symbolic src) pt =
+        .continuation (SPt.of f.point) args info tail ∧ info.refs = []) ∨
+      ∃ inner body acts source suffix, bs = acts ++ suffix ∧
+        runActs rd parent (fuel - 1) inner body = some (acts, source) ∧
+        ∀ t ∈ T.targetsOf T.nodes.length parent, t.capture.isRun = true := by
+  intro T
+  obtain ⟨_, _, prem⟩ := given.premises
+  have found := parts.base
+  cases fuel with
+  | zero => unfold placeActs at found; cases found
+  | succ fuel =>
+    obtain ⟨_, r, _, _, scope, ways⟩ := place_cases found
+    rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, read, _, goes, _⟩ |
+      ⟨_, _, _, _, _, _, _, _, _, _, _, ran, _, eq, _, goes, _⟩
+    · cases through.symm.trans none_
+    · rw [Option.some.inj (goes.symm.trans through)] at read
+      obtain ⟨_, _, listed⟩ := given.reads
+      have own := (edge.named prem.accepts prem.reads prem.laws given.fn_ listed scope).1
+      have initial : FirstRead st (bs ++ (ls ++ us)) parent :=
+        ⟨r, tail ++ (ls ++ us), own, by rw [read]; rfl⟩
+      have evals : Formed.ArgumentActs (bs ++ (ls ++ us)) := by
+        have walks := Formed.argument_walks rd (fuel + 1)
+        intro act mem
+        rcases List.mem_append.mp mem with base | ends
+        · exact walks.place _ _ _ parts.base act base
+        rcases List.mem_append.mp ends with lower | upper
+        · exact walks.atom _ _ _ parts.lower act lower
+        · exact walks.atom _ _ _ parts.upper act upper
+      obtain ⟨v, holds, covers⟩ := input
+      obtain ⟨_, _, took⟩ := prepare_one part v holds covers
+      obtain ⟨_, _, _, _, _, _, foundPlace, _⟩ := id took
+      obtain ⟨_, _, _, typed⟩ := through_read_held foundPlace
+      obtain ⟨_, type, refers⟩ := Option.bind_eq_some_iff.mp typed
+      have holders := given.divided_held (ref := parent) edge before evals initial List.mem_cons_self
+        holds covers type refers
+      exact (projection_origin (onEdge_after edge before) holders).imp_right fun call => .inl ⟨holders, call⟩
+    · rw [Option.some.inj (goes.symm.trans through)] at ran
+      refine .inr (.inr ⟨_, _, _, _, _, eq, ran, ?_⟩)
+      obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
+      have ok := (RootTypes.formed_append formed).1
+      unfold T
+      rw [eq, List.append_assoc] at ok ⊢
+      rw [State.applyAll_append]
+      exact nested_targets prem.laws ran wf ok
+
 /-- A bare slice through a binding starts with a single read. Its type
 at the endpoint cut is still the source binding's type, so the row
 uses the subscript cell of that very storage. -/
@@ -1186,6 +1248,7 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
 
 #print axioms projected_apart
 #print axioms OperandPremises.projected_at_slice
+#print axioms RunActsOf.projection_cases
 #print axioms PointProjection.selected
 #print axioms SliceAt.projected
 
