@@ -124,4 +124,97 @@ theorem step_atoms_at {s : Tree} {w : Where} {fuel : Nat} {step : PStep}
           cases eq
           simp [hi, left, right, recordedAtoms]
 
+/-- The base of a place has no direct offset atom. Even an entry
+former has only suffix children, and the body reader reports it. -/
+private theorem base_empty {ks : List Tree} (good : Good (.node "pbase" ks)) :
+    stepAtoms (.node "pbase" ks) = [] := by
+  obtain ⟨p, hp, shape⟩ := good.derived
+  have rhs : p.rhs = .alt [.term .ident, .seq [.k "entry", .k "(", .term .ident, .star (.r "psuffix"), .k ")"]] :=
+    rhs_of (n := "pbase") (by decide +kernel) hp
+  rw [rhs] at shape
+  apply List.flatMap_eq_nil_iff.mpr
+  intro k hk
+  rcases kid_of shape k hk with ⟨_, _, rfl, _⟩ | ⟨q, _, rfl, mem, _⟩
+  · rfl
+  · have only : q ∈ ["psuffix"] := mem
+    rw [List.mem_singleton.mp only]
+    rfl
+
+theorem place_order {p : Tree} (good : Good p) (kind : p.prod = "place") :
+    p.kids.drop 1 = children p "psuffix" ∧
+    (p.kids.drop 1).flatMap borrowStep = p.kids.flatMap stepAtoms ∧
+    p.kids.flatMap stepAtoms = (children p "psuffix").flatMap stepAtoms := by
+  obtain ⟨pr, hp, shape⟩ := good.derived
+  rw [kind] at hp
+  have all := DescribeProof.RootTypes.place_steps hp shape
+  have rhs : pr.rhs = .seq [.r "pbase", .star (.r "psuffix")] :=
+    rhs_of (n := "place") (by decide +kernel) hp
+  rw [rhs] at shape
+  obtain ⟨ks, ss, kids, _⟩ := seq_ref shape
+  have empty := base_empty (ks := ks) (good.kid (by rw [kids]; exact List.mem_cons_self) (by decide))
+  rw [kids, List.drop_succ_cons, List.drop_zero] at all
+  have keep : ss.filter (·.prod == "psuffix") = ss :=
+    List.filter_eq_self.mpr fun k hk => beq_iff_eq.mpr (all k hk)
+  have same : ss.flatMap borrowStep = ss.flatMap stepAtoms := by
+    rw [List.flatMap_def, List.flatMap_def]
+    apply congrArg List.flatten
+    apply List.map_congr_left
+    intro s hs
+    have valid := good.kid (k := s) (by rw [kids]; exact List.mem_cons_of_mem _ hs)
+      (by rw [all s hs]; decide)
+    exact (step_order valid (all s hs)).1
+  unfold children
+  rw [kids, List.flatMap_cons, empty, List.nil_append]
+  change ss = ss.filter (·.prod == "psuffix") ∧ ss.flatMap borrowStep = ss.flatMap stepAtoms ∧
+    ss.flatMap stepAtoms = (ss.filter (·.prod == "psuffix")).flatMap stepAtoms
+  rw [keep]
+  exact ⟨rfl, same, rfl⟩
+
+/-- Gathering steps cannot silently drop one. Flattening after the
+reader gives the same ordered atoms as reading after flattening. -/
+theorem gather_step_atoms {w : Where} {fuel : Nat} {ss : List Tree}
+    (all : ∀ s ∈ ss, Good s ∧ s.prod = "psuffix" ∧ s.size ≤ fuel + 1) :
+    (ss.flatMap stepAtoms).mapM (fun a => (atomAt fuel w a).1) =
+      some ((gather (stepAt (fuel + 1) w) ss).1.flatMap recordedAtoms) := by
+  induction ss with
+  | nil => rfl
+  | cons s ss ih =>
+    obtain ⟨good, kind, small⟩ := all s List.mem_cons_self
+    obtain ⟨step, read, _⟩ := (atoms_ok (fuel + 1)).2.2 w s good kind small
+    have head := step_atoms_at good kind read
+    have tail := ih fun x hx => all x (List.mem_cons_of_mem _ hx)
+    rw [List.flatMap_cons, List.mapM_append, head, tail]
+    unfold gather
+    rw [List.filterMap_cons, read]
+    rfl
+
+private theorem outer_steps {p : Tree} {w : Where} {fuel : Nat}
+    (clean : (placeAt (fuel + 1) w p).2.unread = []) :
+    (placeAt (fuel + 1) w p).1.steps = (gather (stepAt fuel w) (children p "psuffix")).1 := by
+  rw [placeAt] at clean ⊢
+  dsimp only at clean ⊢
+  split <;> try rfl
+  split <;> try rfl
+  split
+  · rename_i b base x ident entry
+    rw [base] at clean
+    dsimp only at clean
+    rw [ident] at clean
+    dsimp only at clean
+    rw [ite_eq_left entry] at clean
+    cases clean
+  · rfl
+
+theorem place_atoms_at {p : Tree} {w : Where} {fuel : Nat}
+    (good : Good p) (kind : p.prod = "place") (small : p.size ≤ fuel + 2)
+    (clean : (placeAt (fuel + 2) w p).2.unread = []) :
+    (p.kids.flatMap stepAtoms).mapM (fun a => (atomAt fuel w a).1) =
+      some ((placeAt (fuel + 2) w p).1.steps.flatMap recordedAtoms) := by
+  rw [(place_order good kind).2.2, outer_steps clean]
+  apply gather_step_atoms
+  intro s hs
+  have found := good.childIn hs
+  have := found.size
+  exact ⟨found.good, found.prod, by omega⟩
+
 end Kernel.ReadRecords
