@@ -219,7 +219,7 @@ theorem resolvedReads_complete {path : OffsetTargets} {args : List Tree} {reads 
 
 private theorem flatten_position {α : Type} (groups : List (List α)) {n : Nat} {x : α}
     (atOutput : groups.flatten[n]? = some x) :
-    ∃ (k j : Nat) g, groups[k]? = some g ∧ g[j]? = some x ∧
+    ∃ (k j : Nat) (g : List α), groups[k]? = some g ∧ g[j]? = some x ∧
       n = (groups.take k).flatten.length + j := by
   induction groups generalizing n with
   | nil => simp at atOutput
@@ -240,7 +240,7 @@ when equal reads occur several times or an earlier group has no targets. -/
 theorem resolvedReads_position {path : OffsetTargets} {args : List Tree} {reads : List (Nat × CodePath)}
     (found : resolvedReads path args = some reads) {n i : Nat} {p : CodePath}
     (atOutput : reads[n]? = some (i, p)) :
-    ∃ (groups : List (List (Nat × CodePath))) (k j : Nat) t ps,
+    ∃ (groups : List (List (Nat × CodePath))) (k j : Nat) (t : Tree) (ps : List CodePath),
       reads = groups.flatten ∧ (borrowReads args)[k]? = some (i, t) ∧
       path k i t = some ps ∧ groups[k]? = some (ps.map (i, ·)) ∧
       ps[j]? = some p ∧ n = (groups.take k).flatten.length + j := by
@@ -249,9 +249,8 @@ theorem resolvedReads_position {path : OffsetTargets} {args : List Tree} {reads 
   obtain ⟨k, j, g, group, inside, pos⟩ := flatten_position groups atOutput
   obtain ⟨bound, _⟩ := List.getElem?_eq_some_iff.mp group
   have within : k < (borrowReads args).length := by omega
-  have h := List.getElem?_eq_getElem within
-  generalize (borrowReads args)[k]'within = pair at h
-  obtain ⟨a, t⟩ := pair
+  obtain ⟨⟨a, t⟩, h⟩ : ∃ pair, (borrowReads args)[k]? = some pair :=
+    ⟨_, List.getElem?_eq_getElem within⟩
   obtain ⟨ps, named, eq, targets⟩ := complete k a t h
   rw [eq] at group
   cases group
@@ -448,7 +447,7 @@ theorem RecordBody.offset_origin {r : RecordBody} {I : ChapterInput} {flow : Ref
       · obtain ⟨a, target, binding⟩ := Option.bind_eq_some_iff.mp binding
         obtain ⟨_, guardOk, binding⟩ := Option.bind_eq_some_iff.mp binding
         cases binding
-        refine .inr ⟨a, target, ?_, paths⟩
+        refine .inr ⟨base, target, ?_, paths⟩
         intro empty
         simp [empty, guard] at guardOk
 
@@ -557,7 +556,7 @@ theorem argument_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
     rw [ite_eq_right own]
     obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
     cases a with
-    | lit .. => cases made; rfl
+    | lit _ _ _ => cases made; rfl
     | borrow _ => contradiction
     | read _ | move _ =>
       obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
