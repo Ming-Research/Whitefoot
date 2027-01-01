@@ -663,4 +663,86 @@ theorem indexedPoint {R : Reader} {src : SourceProgram} {start : EntryStart} {re
 
 #print axioms indexedPoint
 
+private theorem firstRow {σ : StateSetting} {p : SPt} {i : Into σ SPt} :
+    ∀ {rows : List (SPt × Into σ SPt)}, rows.lookup p = some i →
+      rows.find? (·.1 == p) = some (p, i)
+  | [], h => by cases h
+  | (q, x) :: rows, h => by
+    rw [List.lookup_cons] at h
+    rw [List.find?_cons]
+    by_cases same : p = q
+    · subst q
+      simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at h
+      subst x
+      simp
+    · simp only [beq_eq_false_iff_ne.mpr same, Bool.false_eq_true, ↓reduceIte] at h
+      simp only [beq_eq_false_iff_ne.mpr same.symm, Bool.false_eq_true, ↓reduceIte]
+      exact firstRow h
+
+/-- The input of the selected private header supplies the valuation for
+its acts. The child's binding extends that valuation without a back edge. -/
+theorem indexedHeader {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Launch.Entries SourcePt} {cs : List Cell}
+    {q : SourcePt} {y : StrandId} {k : MemberKey} {witness : Witness R}
+    {run : RunTo (R.started src start received) env ms p}
+    {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
+    (values : BirthValues witness src start received run L)
+    {site : SourceSite} (atSite : (R.code src).siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : (R.code src).base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
+    (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {lower upper : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside))
+    {row : List RowEntry} {alive : String → Prop} {id : ActId} {prior out : SValuation → Prop} {v : SValuation}
+    {n : Counted} :
+    let source := (R.code src).base.source
+    let c := soloCode (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+    let derive := siteDerivationFor source c
+    let pt : SPt := { fn := fn.name, pos := site.first, tag := "header" }
+    SiteRules source → SymCode.Ordered c →
+    ∀ (s : SiteState source) (a b : ArrivalAt (siteStateSetting source)),
+    SiteSteps.siteAt c derive e = some s → SitePoint row alive s a prior v →
+    SiteSteps.SiteEdge row id s acts a b prior out →
+    CountedRange derive (siteActs s acts) b h n lower upper →
+    (∀ r ∈ (siteActs s acts).roots, ∀ d, b.place r.1 = some d →
+      ∃ i ≤ j, (ms i).store.rootExists d.root = true) →
+    let z := lower + k.index
+    SymCode.nextInputs c pt = [] ∧
+    (ms (j+1)).store.root? (.binding (y,0) n.root) = some (.owned (.int 64 false z)) ∧
+    ∃ start u w, SiteSteps.siteAt c derive pt = some start ∧
+      SitePoint row alive (siteActs s acts) b out u ∧ KeepsInputs s v u ∧
+      SitePoint row alive start (launchedAt b y n.root z) (FromLaunch (siteActs s acts) b out) w ∧
+      KeepsInputs (siteActs s acts) u w ∧ ∀ node ∈ s.nodes, node ∈ start.nodes := by
+  intro source c derive pt rules ordered s a b look point edge range past z
+  obtain ⟨_, _, _, _, table, empty⟩ := launchedHeader L atSite loop found lookup
+  have into : SymCode.into c pt = .header e acts (alone h) := by
+    change ((c.table.find? (·.1 == pt)).map (·.2)).getD (.step pt []) = _
+    have rowAt : c.table.lookup pt = some (.header e acts (alone h)) := table
+    rw [firstRow rowAt]
+    rfl
+  have listed : pt ∈ c.order := by
+    apply ordered.2.2
+    refine Or.inr ⟨e, ?_, (SoloTable.stated_at c derive ordered.1 look).1⟩
+    rw [into]
+    exact List.mem_cons_self
+  have entry : SiteSteps.siteAt c derive pt =
+      some (header _ derive (siteActs s acts) (alone h)).readMeasures := by
+    apply made_at ordered listed into (raw := header _ derive (siteActs s acts) (alone h))
+    change ((SiteSteps.siteAt c derive e).map (fun t => siteActs t acts)).map _ = _
+    rw [look]
+    rfl
+  obtain ⟨u, entered, kept, nodes⟩ := point.acts rules edge
+  obtain ⟨installed, w, launched, extends_, more⟩ :=
+    indexedPoint values atSite loop found lookup caller rules _ _ entered range past
+  refine ⟨?_, installed, _, u, w, entry, entered, kept, launched, extends_,
+    fun node mem => more node (nodes node mem)⟩
+  change (c.nexts.lookup pt).getD [] = []
+  have none_ : c.nexts.lookup pt = none := empty
+  rw [none_]
+  rfl
+
+#print axioms indexedHeader
+
 end Kernel.MemberEntry
