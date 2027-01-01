@@ -108,8 +108,11 @@ theorem statement_taken (taken : env.overlap f.origin (m₀.counts f.origin).sit
   have same : (statementReading c env history).value m₀ f = (siteReading c env history).value m₀ f := by
     funext k q v
     exact ite_eq_left taken
+  have stands : (statementReading c env history).Stands m₀ f = (siteReading c env history).Stands m₀ f := by
+    funext v l
+    exact propext ⟨fun h => ⟨h.held, h.target⟩, fun h => ⟨h.held, h.target⟩⟩
   unfold launchDenotes
-  rw [same]
+  rw [same, stands]
   rfl
 
 /-- Where it is left in order the reading takes the values along an execution. -/
