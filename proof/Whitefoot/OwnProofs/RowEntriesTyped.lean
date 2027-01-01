@@ -368,13 +368,6 @@ type. -/
 def RetainedPosition (tc : TypeCells Ty) (u : Store) (t : Ty) (z : Sel) : Prop :=
   ∃ s rt, FrozenFits tc rt s ∧ SupportedPosition tc s rt t z ∧ FrozenTree s u z.storage.root
 
-omit [DecidableEq Ty] in
-theorem RetainedPosition.moved {tc : TypeCells Ty} {s u : Store} {t : Ty} {z : Sel}
-    (old : RetainedPosition tc s t z) (tree : FrozenTree s u z.storage.root) :
-    RetainedPosition tc u t z := by
-  obtain ⟨_, _, fits, position, before⟩ := old
-  exact ⟨_, _, fits, position, before.trans tree⟩
-
 /-- A reference the store holds at `x` into frozen storage is typed at the cut
 that formed it. -/
 def RetainedBinding (tc : TypeCells Ty) (st : Store) (act : ActId) (x : String) (t : Ty) : Prop :=
