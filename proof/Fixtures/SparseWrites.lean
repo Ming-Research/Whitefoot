@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.SavedPlaces.ArgumentNames
+import Whitefoot.DescribeProof.SavedPlaces.CarriedSelection
 import Whitefoot.ChapterSettingProof.SelectionLayout
 import Whitefoot.DescribeProof.HeldReferences.EntryParts
 import Whitefoot.DescribeProof.SavedPlaces.Projected
@@ -39,6 +39,9 @@ open Addresses
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.first_placed
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_placed
 #print axioms SavedInput.NamesSelection.backedge_placed
+#print axioms DescribeProof.SavedPlaces.SelectionOrigin.carried
+#print axioms DescribeProof.SavedPlaces.SelectedNames.quiet
+#print axioms DescribeProof.SavedPlaces.SelectedNames.copied
 #print axioms DescribeProof.SavedPlaces.SelectedNames.argument
 #print axioms DescribeProof.SavedPlaces.NamedCase.argument
 #print axioms DescribeProof.Returns.ArgumentLocation.heldWithin
