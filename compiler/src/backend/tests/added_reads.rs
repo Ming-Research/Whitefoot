@@ -65,7 +65,7 @@ fn a_rebuilt_ancestor_holds_no_scalar() {
     for body in chunks {
         let copied = body
             .lines()
-            .filter(|line| line.contains(" = load { i64, ptr }") || line.contains("@llvm.memcpy"))
+            .filter(|line| [" = load {", " = load %", "@llvm.mem"].iter().any(|copy| line.contains(copy)))
             .collect::<Vec<_>>();
         assert!(copied.is_empty(), "{copied:?}");
     }
