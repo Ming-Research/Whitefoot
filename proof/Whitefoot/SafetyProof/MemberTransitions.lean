@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.Arrivals
+public import Whitefoot.SiteInstances
 public import Whitefoot.SafetyProof.MemberCuts
 public import Whitefoot.SafetyProof.MemberPoints
 public import Whitefoot.SafetyProof.StarterPremise
@@ -288,6 +289,30 @@ theorem ActiveAccess.paired {B C : SPt → Prop} {other : Entered src} {row' : L
   exact members_share (m₁ := root) (m₂ := other) wf wf₁ wf₂ point₁.measured.wf.wellFormed
     point₂.measured.wf.wellFormed in₁ in₂ from₁ from₂ sub₁ sub₂ kept₁ kept₂
 
+/-- Use the access valuation and history already chosen for this
+visit, without selecting a second interpretation for the quotient. -/
+theorem ActiveAccess.inherited {B : SPt → Prop} {entry here view : SiteState src}
+    {v : SValuation} {o : Obligation} {label dividend result : String} {d j : Nat}
+    (h : ActiveAccess prm f a root B row alive bound here v)
+    (checked : inheritedDivision entry here view o label dividend result d j = true) :
+    let given := literalInstance label dividend result d j
+    literalDivision label dividend result d ∈ entry.facts ∧
+    (∃ picked, rowProblem view o = some picked ∧ given ∈ picked.facts) ∧
+    ∃ x : ActiveCut src, x.cut.point = p.point ∧ CurrentFrame a.strand p.fn a.last x ∧
+      x.Reached prm f p.path (siteJudge prm src f p.path) (fun pt => B pt ∨ root.region pt)
+        row alive bound root ∧
+      SitePoint row alive here x.cut.arrival x.cut.prior v ∧ SiteSteps.Begun (some root) here v ∧
+      Holds (siteStateSetting src).toRelSetting (valueFrame here x.cut.arrival v) given.stated := by
+  obtain ⟨x, s, frame, rest, strand, stack, active, pos, run, point, kept, _⟩ := h
+  obtain ⟨first, _, _, picked, truth⟩ := inheritedDivision_sound checked point.measured.covered
+  refine ⟨first, picked, x, pos, ?_, run, point, kept, truth⟩
+  intro _ _ other g tail lookup frames
+  have eq := Option.some.inj (lookup.symm.trans strand)
+  subst other
+  have head := (List.cons.inj (stack.symm.trans frames)).1
+  exact active.trans (congrArg (fun fr : Frame SourcePt => fr.act) head)
+
+#print axioms ActiveAccess.inherited
 #print axioms Transitions.access
 #print axioms ActiveAccess.paired
 end Kernel.SiteEdges

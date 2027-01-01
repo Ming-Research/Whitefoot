@@ -239,3 +239,53 @@ theorem instance_before (once : c.order.Nodup) {H : SPt → Prop} {e : SPt} (ent
 #print axioms instance_before
 
 end Kernel.SiteSteps
+
+namespace Kernel.SiteSteps
+open StateProof QuotientProof
+
+/-- A scalar division by a literal published without a condition or
+payload route. Identify the entire clause, including the dividend. -/
+def literalDivision (label dividend result : String) (d : Nat) : Fact :=
+  ⟨label, [], .range (clause (.name dividend) (.lit 64 false d) (.name result)), .row, none⟩
+
+def literalInstance (label dividend result : String) (d j : Nat) : Fact :=
+  quotientInstance (literalDivision label dividend result d)
+    (clause (.name dividend) (.lit 64 false d) (.name result)) idx j
+
+variable {src : Source}
+
+/-- Check a fixed index in the actual selection. The same family must
+occur at launch, at the access and after binding the question's names. -/
+def inheritedDivision (entry access view : SiteState src) (o : Obligation)
+    (label dividend result : String) (d j : Nat) : Bool :=
+  let old := literalDivision label dividend result d
+  let given := literalInstance label dividend result d j
+  decide (j < 2^64) && entry.facts.any (Fact.same old) && access.facts.any (Fact.same old) &&
+    view.facts.any (Fact.same old) && !view.facts.any (Fact.same given) &&
+    (rowProblem view o).any fun picked => picked.facts.any (Fact.same given)
+
+theorem inheritedDivision_sound {entry access view : SiteState src} {o : Obligation}
+    {label dividend result : String} {d j : Nat}
+    (checked : inheritedDivision entry access view o label dividend result d j = true)
+    {a : ArrivalAt (siteStateSetting src)} {v : SValuation} (cover : CoversUnder _ access a v) :
+    let old := literalDivision label dividend result d
+    let given := literalInstance label dividend result d j
+    old ∈ entry.facts ∧ old ∈ access.facts ∧ old ∈ view.facts ∧
+    (∃ picked, rowProblem view o = some picked ∧ given ∈ picked.facts) ∧
+    Holds (siteStateSetting src).toRelSetting (valueFrame access a v) given.stated := by
+  simp only [inheritedDivision, Bool.and_eq_true, decide_eq_true_eq] at checked
+  obtain ⟨⟨⟨⟨⟨lt, first⟩, here⟩, bound⟩, _⟩, selected⟩ := checked
+  have mem := JoinStages.mem_same_fact here
+  refine ⟨JoinStages.mem_same_fact first, mem, JoinStages.mem_same_fact bound, ?_, ?_⟩
+  · cases problem : rowProblem view o with
+    | none => rw [problem] at selected; cases selected
+    | some picked =>
+      rw [problem] at selected
+      exact ⟨picked, rfl, JoinStages.mem_same_fact selected⟩
+  · have truth := (cover.2.2.2.2 _ mem rfl).1 trivial
+    exact instance_holds (f := literalDivision label dividend result d)
+      (c := clause (.name dividend) (.lit 64 false d) (.name result)) (x := idx)
+      rfl (clause_positions trivial trivial trivial) lt truth
+
+#print axioms inheritedDivision_sound
+end Kernel.SiteSteps

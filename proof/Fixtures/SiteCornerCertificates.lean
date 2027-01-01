@@ -1,3 +1,4 @@
+import Whitefoot.SiteInstances
 import Fixtures.SiteCornersTesting
 
 namespace SiteCornersTesting
@@ -44,10 +45,11 @@ def inheritedQuotient : Option (List String) := do
   let (_, _, acts) ← (siteEdges code states).find? fun (pt, _, acts) =>
     pt == p.point && acts.any fun a => a.place?.any fun path => !path.path.subscripts.isEmpty
   let wanted := quotientInstance family clause x 63
+  let root ← here.names.lookup "words"
+  let dividend ← (here.rootVer root).bind here.valueOf
   let unrelated := { family with id := family.id ++ " unrelated" }
   let ask := fun (old : Fact) (s : SiteState src) (o : Obligation) =>
-    s.facts.any (Fact.same old) && (rowProblem s o).any fun selected =>
-      selected.facts.any (Fact.same (quotientInstance old clause x 63))
+    SiteSteps.inheritedDivision entry here s o old.id dividend name 2 63
   let check := fun old => acts.zipIdx.flatMap fun (act, i) =>
     act.place?.toList.flatMap (judgeSubscriptsWith (ask old) siteActs here (acts.take i))
   guard (check family).isEmpty
