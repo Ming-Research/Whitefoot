@@ -522,9 +522,8 @@ private theorem captured_projected (laws : StateLaws σ) {s : Store} {g : Held}
 /-- An existing element capture already records strict descent. For
 a newly captured range obtain it from the parent's actual elements. -/
 def ExtendsSelection (memo : List (String × Option Held)) (parent : String) (part : RefTarget) : Prop :=
-  part.capture = .plain ∨ part.entriesLength = false ∧
-    (part.capture.source parent = parent → ∀ b es ks,
-      contentIn memo parent = some (.range b es ks) → ∀ e ∈ es, b.toPlace ≠ e)
+  part.capture.source parent = parent → ∀ b es ks,
+    contentIn memo parent = some (.range b es ks) → ∀ e ∈ es, b.toPlace ≠ e
 
 open StateProof.ValueActs in
 theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = true)
@@ -686,13 +685,14 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
     rw [cap] at fit eq eqRaw
     dsimp only at eq eqRaw
     subst eq eqRaw
-    obtain ⟨r, addr⟩ : ∃ r, rangeAddress σ st z (st.rangeSource parent.root par)
-        (below ++ path.canonical st.canon) = some (p, r) := by
-      rcases at_ with ⟨bad, _⟩ | ⟨_, _, r, addr⟩
+    obtain ⟨ordinary, r, addr⟩ : parent.entriesLength = false ∧
+        ∃ r, rangeAddress σ st z (st.rangeSource parent.root par)
+          (below ++ path.canonical st.canon) = some (p, r) := by
+      rcases at_ with ⟨bad, _⟩ | ⟨_, within_, r, addr⟩
       · rw [cap] at bad
         cases bad
       · rw [cap] at addr
-        exact ⟨r, addr⟩
+        exact ⟨heldWithin_ordinary within_, r, addr⟩
     have hasPar : st.has par = true :=
       (targetsOf_ok (wellFormed_iff.mp wf) st.nodes.length ref parent mem).operands par (by
         unfold RefTarget.operands
@@ -714,10 +714,8 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
       · exact False.elim (notCount (Option.some.inj full.symm))
       · rw [RootTypes.pathTy_append, prefixTy] at full
         exact full
-    refine ⟨?_, (RunOrigins.select laws origin sel pathType).later after⟩
-    rintro (bad | ⟨ordinary, _⟩)
-    · cases bad
-    exact move (element_projected laws cap ordinary hit sel pathType)
+    exact ⟨fun _ => move (element_projected laws cap ordinary hit sel pathType),
+      (RunOrigins.select laws origin sel pathType).later after⟩
   | _ =>
     rw [cap] at eq eqRaw
     dsimp only at eq eqRaw
@@ -743,12 +741,12 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
         projection := st.projectionOf parent.root
         entriesLength := _ }) rfl rfl current canon address given
     refine ⟨?_, (RunOrigins.select laws origin sel pathType).later after⟩
-    rintro (bad | ⟨short, proper⟩)
-    · cases bad
+    intro proper
     apply move
     refine captured_projected (t := parent) (par := st.canon ref) (path := path.canonical st.canon)
-      laws rfl rfl rfl short (by intro bad; rw [cap] at bad; cases bad)
+      laws rfl rfl rfl ?_ (by intro bad; rw [cap] at bad; cases bad)
       (fun x y => by intro bad; rw [cap] at bad; cases bad) ordinary hit src value sel pathType ?_
+    · simp [ordinary, src, selected_ordinary laws sel]
     intro b es keys eq
     exact proper rfl b es keys ((after.content (has_of_tyOf typed)).trans (value.trans (congrArg some eq)))
 
