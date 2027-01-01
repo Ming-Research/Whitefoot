@@ -11,6 +11,36 @@ namespace Kernel.MemberEntry
 
 variable {σ : StateSetting} {read passed : List (RootEntry σ.toRelSetting)}
 
+/-- The control carries the owned subsequence. The modes recover its
+positions among all operands, even beside a range of length zero. -/
+theorem ownedOperandAt {τ : RelSetting} {params : List (RootEntry τ)} {hs : List Held}
+    (modes : params.map (fun e => e.held.targets.isSome) = hs.map (fun h => h.targets.isSome))
+    (values : HostValuesAgree params (hs.filterMap fun h => match h with
+      | .owned w => some w | _ => none))
+    {i : Nat} {e : RootEntry τ} {w : Owned}
+    (slot : params[i]? = some e) (actual : hs[i]? = some (.owned w)) :
+    e.held = .owned w := by
+  unfold HostValuesAgree at values
+  induction params generalizing hs i with
+  | nil => simp at slot
+  | cons a ps ih =>
+    cases hs with
+    | nil => simp at actual
+    | cons h tail =>
+      obtain ⟨name, root, value, ty⟩ := a
+      rw [List.map_cons,List.map_cons,List.cons.injEq] at modes
+      cases value <;> cases h <;> try contradiction
+      all_goals
+        simp only [List.filterMap_cons, List.cons.injEq] at values
+        cases i with
+        | zero =>
+          cases slot
+          cases actual
+          exact congrArg Held.owned values.1
+        | succ j =>
+          apply ih modes.2 _ slot actual
+          first | exact values | exact values.2
+
 /-- A bound can be read even when an unrelated moved operand is missing.
 The root used to name the retained value may differ between the frames. -/
 inductive HostBound (σ : StateSetting) (read passed : List (RootEntry σ.toRelSetting))
@@ -53,7 +83,7 @@ theorem hostBoundPosts {sig : EntrySig σ} (ty : σ.Ty) (root : Root) (store : S
     HostPostsAgree σ sig ty read passed root store := by
   intro after history v meets
   refine ⟨meets.1, meets.2.1, ?_⟩
-  intro e mem
+  intro _ e mem
   obtain ⟨op,a,b,shape,ha,hb⟩ := bounds e mem
   let res : RootEntry σ.toRelSetting := ⟨sig.contract.result, root, v, ty⟩
   let frame := fun ps => returnFrame σ ps res store after history
@@ -83,3 +113,4 @@ theorem hostBoundPosts {sig : EntrySig σ} (ty : σ.Ty) (root : Root) (store : S
 end Kernel.MemberEntry
 
 #print axioms Kernel.MemberEntry.hostBoundPosts
+#print axioms Kernel.MemberEntry.ownedOperandAt
