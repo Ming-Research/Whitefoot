@@ -18,18 +18,21 @@ the declaration at the same lookup.
 
 namespace Kernel
 
+/-- A host call has the target linked at its token. Where none is linked there, it has the one
+the program was read with. -/
 theorem Prelude.linked_host {prm : RowParams} {tc : TypeCells Ty} {apps : List Prelude.Application}
     {fns : List (Fn Ty RelClause)} {calls : List ((String × Nat) × Prelude.CallName)}
     {caller : String} {offset : Nat} {t : CallTarget} {fn : HostFn} {names : List String}
     (target : (Prelude.linkedParams prm tc apps fns calls).target caller offset = some t)
     (host : t.kind = .host fn names false) :
+    (calls.lookup (caller, offset) = none ∧ prm.target caller offset = some t) ∨
     ∃ f, ((calls.lookup (caller, offset) = some (.host f false) ∧ t = Prelude.hostTarget tc f false) ∨
         ∃ app : Prelude.HostInstance, calls.lookup (caller, offset) = some (.hostInstance app false) ∧ app.fn = f ∧
           t = { Prelude.hostTarget tc f false with name := app.id }) ∧ f.name = fn ∧
       (f.boundary.row.filter (·.cat == .writes)).map (·.root) = names := by
   simp only [Prelude.linkedParams] at target
   split at target
-  · split at target <;> cases target
+  · obtain ⟨_, _, _, _, _, rfl⟩ := Prelude.targetAtIndex_origin target
     cases host
   · rename_i f ends found
     cases target
@@ -37,15 +40,28 @@ theorem Prelude.linked_host {prm : RowParams} {tc : TypeCells Ty} {apps : List P
       .host fn names false at host
     obtain ⟨name, writes, done⟩ := TargetKind.host.inj host
     subst ends
-    exact ⟨f, .inl ⟨found, rfl⟩, name, writes⟩
+    exact .inr ⟨f, .inl ⟨found, rfl⟩, name, writes⟩
   · rename_i app ends found
     cases target
     change TargetKind.host app.fn.name ((app.fn.boundary.row.filter (·.cat == .writes)).map (·.root)) ends =
       .host fn names false at host
     obtain ⟨name, writes, done⟩ := TargetKind.host.inj host
     subst ends
-    exact ⟨app.fn, .inr ⟨app, found, rfl, rfl⟩, name, writes⟩
-  · cases target
+    exact .inr ⟨app.fn, .inr ⟨app, found, rfl, rfl⟩, name, writes⟩
+  · rename_i none_
+    obtain ⟨old, read, inherited⟩ := Option.bind_eq_some_iff.mp target
+    refine .inl ⟨none_, ?_⟩
+    unfold Prelude.inheritedTarget at inherited
+    split at inherited
+    · cases inherited
+      exact read
+    · split at inherited
+      · obtain ⟨_, found, checked⟩ := Option.bind_eq_some_iff.mp inherited
+        obtain ⟨_, _, same⟩ := Option.bind_eq_some_iff.mp checked
+        cases Option.some.inj same
+        obtain ⟨_, _, _, _, _, rfl⟩ := Prelude.targetAtIndex_origin found
+        cases host
+      · cases inherited
 
 namespace DeclarationAgrees
 

@@ -981,8 +981,13 @@ theorem after (m : Option Header.Mode) (i : Nat) {ks : List Tree} (sh : Shapes a
   obtain ⟨a, _, rfl, ha, sb⟩ := inv_seqCons sh
   rcases inv_opt ha with rfl | ha
   rotate_left
-  · obtain ⟨t, rfl, ok⟩ := inv_term ha
-    exact leafHead (fixed (sh := .lower) (v _ (by simp)) ok (by decide +kernel) (by decide)) (.inl rfl) (by decide)
+  · obtain ⟨e, he, ha⟩ := inv_alt ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl
+    · obtain ⟨t, rfl, ok⟩ := inv_term ha
+      exact leafHead (fixed (sh := .lower) (v _ (by simp)) ok (by decide +kernel) (by decide)) (.inl rfl) (by decide)
+    · obtain ⟨t, rfl, ok⟩ := inv_term ha
+      exact leafHead (fixed (sh := .lower) (v _ (by simp)) ok (by decide +kernel) (by decide)) (.inl rfl) (by decide)
   obtain ⟨b, _, rfl, hb, sc⟩ := inv_seqCons sb
   rcases inv_opt hb with rfl | hb
   rotate_left
