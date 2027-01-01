@@ -52,7 +52,7 @@ theorem quiet_control_adds (quiet : Quiet ctl) (step : applyControl env m st f f
     refine Adds.set (Adds.emit (Adds.counts ?_ _ _) fun k hk => ?_) _
     · exact Adds.same h rfl
     rcases List.mem_cons.mp hk with rfl | hk
-    · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
+    · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
     · exact binds _ _ k hk
   · simp only [applyControl, ↓reduceIte] at step
     split at step

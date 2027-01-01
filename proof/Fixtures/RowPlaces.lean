@@ -2,6 +2,8 @@ import Fixtures.MemberProbe.Programs
 import Fixtures.SiteViews
 import Fixtures.EntryStartTesting
 import Whitefoot.ConcurrencyProof.EntryRoutes
+import Whitefoot.ConcurrencyProof.StrandSteps
+import Whitefoot.WalkChoice
 import Whitefoot.PremiseFormsProof
 import Whitefoot.RowPlaceParts
 
@@ -305,6 +307,67 @@ theorem loan_row :
     have source := reads.1 [param] value [resultWrite] rfl
     exact ((show (SelectsHandle (fun _ => False) initial.store strand frame (ReadIn [param]) ([], 0) ∨
       False) ∧ initial.liveRoot ([], 0) frozenValue.root = true from source).1.elim missing id)
+
+private theorem first_step {m : Machine SourcePt} {src : StepSource}
+    (step : stepAt program {} initial src = some m) :
+    m.taken = 2 ∧ ∀ st ∈ m.strands, st.mode = .run := by
+  have check : (nextMachines program {} initial).all (fun n =>
+      n.taken == 2 && n.strands.all fun st => match st.mode with
+        | .run => true
+        | _ => false) = true := by decide +kernel
+  obtain ⟨size, modes⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp check m (mem_nextMachines step))
+  refine ⟨eq_of_beq size, fun st mem => ?_⟩
+  have h := List.all_eq_true.mp modes st mem
+  cases hm : st.mode <;> rw [hm] at h <;> first | rfl | cases h
+
+private theorem before_first {u v z : Machine SourcePt} {src : StepSource} (size : z.taken = 2)
+    (reach : Reaches program {} initial u) (step : stepAt program {} u src = some v)
+    (rest : Reaches program {} v z) : u = initial := by
+  have lt := Nat.lt_of_lt_of_le (StrandSteps.taken_lt reach step) (StrandSteps.taken_le (reach.tail step) rest)
+  cases reach with
+  | refl => rfl
+  | step _ n _ s first way =>
+    have le := StrandSteps.taken_le (Reaches.step _ _ _ s first (.refl n)) way
+    rw [(first_step first).1] at le
+    rw [size] at lt
+    exact absurd lt (Nat.not_lt_of_ge le)
+
+/-- The very first edge used by `reads_alone` meets the locality premise,
+including tests at the destination. -/
+theorem loan_local {z : Machine SourcePt} (step : stepBy program {} initial [] = some z) :
+    RowsStayLocalIn program {} z := by
+  have size := (first_step (src := .strand []) step).1
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro u st f fs store es ctl taken mem _ _ frames ran
+    obtain ⟨reach, v, move, rest⟩ := taken
+    obtain rfl := before_first (src := .strand st.id) size reach move rest
+    obtain rfl : st = strand := List.mem_singleton.mp mem
+    obtain ⟨rfl, rfl⟩ := List.cons.inj (show [frame] = f :: fs from frames)
+    obtain ⟨_, _, _, _, row, sources, _⟩ := loan_row
+    rw [row] at ran
+    cases ran
+    exact sources
+  · intro u v st k dest writes next reach move rest found mode
+    obtain rfl := before_first size reach move rest
+    obtain rfl : st = strand := List.mem_singleton.mp (mem_of_strand? found)
+    cases mode
+  · intro u st f fs o h seen next p taken mem mode
+    obtain ⟨reach, v, move, rest⟩ := taken
+    obtain rfl := before_first (src := .strand st.id) size reach move rest
+    obtain rfl : st = strand := List.mem_singleton.mp mem
+    cases mode
+  · intro u st f fs o h seen next b reads on mem mode
+    obtain ⟨reach, way⟩ := on
+    cases way with
+    | refl =>
+      rw [(first_step (src := .strand []) step).2 st mem] at mode
+      cases mode
+    | step _ _ _ _ move rest =>
+      obtain rfl := before_first size reach move rest
+      obtain rfl : st = strand := List.mem_singleton.mp mem
+      cases mode
+
+#print axioms loan_local
 
 /-! ### No route, and a word behind a frozen value -/
 

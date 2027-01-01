@@ -1,5 +1,6 @@
 import Fixtures.EntryStartTesting
 import Fixtures.EventReads
+import Whitefoot.PremiseFormsProof
 import Whitefoot.SafetyProof.EntryRetained
 
 /-!
@@ -21,7 +22,7 @@ handles' ends or on how the object is shared.
 namespace OwnFixture.TailRetained
 
 open Kernel OwnFixture
-open OwnFixture.EntryArguments (passes lent formed_of_check startWith)
+open OwnFixture.EntryArguments (passes lent formed_of_check)
 open OwnFixture.EntryStartTesting (frozenCells)
 
 /-! ## The program and its start -/
@@ -232,9 +233,16 @@ theorem creations (env : Env) : CreationsWalkTheirType code env frozenCells lowe
     (List.mem_of_getElem? hn)
   simp [he] at here
 
+private theorem static_ok : staticPremises frozenCells lowered.pr lowered.prog = true := by
+  decide +kernel
+
+private theorem no_rebound : noReboundHolders frozenCells lowered.pr lowered.prog = true := by
+  decide +kernel
+
 theorem realizes (env : Env) :
     RealizesProgram code env frozenCells lowered.pr lowered.prog types (fun _ _ => Sym.own) := by
-  refine realizes_of_walk (by decide +kernel) rfl received creations frozenCells_lawful (by decide +kernel)
+  refine realizes_of_walk (node := nodeTest) (ins := lowered.insOf)
+    static_ok rfl received creations frozenCells_lawful no_rebound
     (fun _ _ body => states_agree body) walked (fun _ test => (nodeTest_parts test).1) ?_ env
   -- The program asks for no separation, so no answer needs a ground.
   intro m _ _ _ _ _ _ fn j _ p q yes

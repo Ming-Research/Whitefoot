@@ -25,6 +25,7 @@ open _root_.Kernel.InOrder _root_.Kernel.InOrder.Numbering
 variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] {R : Realized C P Ty} {sizes : Extra}
   {m : Machine P} {b : Body Ty}
 
+omit [PointReading P] in
 /-- A run writes the bindings of the entry's caller only under the places the
 entry's `writes` entries select. The run may make self-tail calls and owe the
 ends of the activations they replace. -/

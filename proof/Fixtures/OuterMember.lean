@@ -146,6 +146,7 @@ private theorem typing : TypingFacts source listedParams reading firstTypeAt
   single := by decide +kernel
 
 private theorem types : TypesRead source listedParams reading := by
+  letI : DecidableEq Ty := Ty.decEq
   refine TypesRead.of_facts typing (fun _ => rfl) firstRows_typed (fun _ _ h o => firstCaseStateOf_handles h o)
     (fun _ h => litTy_unit h) ?_ ?_
   · intro ty h
@@ -297,9 +298,9 @@ theorem given : LocalRows.Program program firstCaseTyping reading [] where
   inputs := ⟨accepts, formed, listed_texts _, once⟩
   reads := reads
   releases :=
-    ⟨fun _ _ _ e he => by
+    ⟨(fun _ _ _ e he => by
         have he : e ∈ ([] : List (Place × (Owned → List ObjId))) := he
-        cases he,
+        cases he),
       fun _ _ _ rest left => by
         have left : (none : Option (List (Place × (Owned → List ObjId)))) = some rest := left
         cases left⟩
@@ -415,7 +416,7 @@ private theorem alike_spec {m : Machine SourcePt} {f : Frame SourcePt} {a : ActI
     decide_eq_true_eq] at ok
   rcases ok with none_ | ⟨member, same⟩
   · exact .inl none_
-  · exact .inr ⟨fun no => by rw [no] at member; cases member, same⟩
+  · exact .inr ⟨(fun no => by rw [no] at member; cases member), same⟩
 
 /-- What `rowGood` decides, for a step of an execution. -/
 private theorem row_good {z m : Machine SourcePt} {st : Strand SourcePt} {f : Frame SourcePt} {evs : List RowEvent}
@@ -514,7 +515,7 @@ theorem takes_outside : ∃ z u st f evs ctl, RowTaken program {} z u st f evs c
   split at ok
   · rename_i b n place
     obtain ⟨other, ok⟩ := Bool.and_eq_true_iff.mp ok
-    obtain ⟨h, found, some_⟩ := any_some ok
+    obtain ⟨h, found, some_⟩ := PrefixDescription.any_some ok
     exact of_decide_eq_true some_
       (none_ b n h ⟨a, accessed, place, of_decide_eq_true kind⟩ (of_decide_eq_true other) found)
   · cases ok
