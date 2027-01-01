@@ -20,6 +20,19 @@ private def resource (ids : Identities) (v : Owned) (ty : String) : IO Identity 
   unless item.leaf.typeName == "std::" ++ ty do throw (IO.userError s!"wrong type for {ty}")
   return item
 
+private def directoryId (ids : Identities) (v : Owned) (write : Bool) : IO Nat := do
+  let item ← resource ids v (if write then "fs::DirectoryWrite" else "fs::DirectoryRead")
+  match item.source with
+  | .argument _ => return 0
+  | _ => return item.id + 1
+
+private def byteArgument (r : Request SourcePt) (name : String) : IO String := do
+  let some a := r.args.find? (·.name == name) | throw (IO.userError s!"no {name}")
+  let data ← a.contents.mapM fun (_, h) => do
+    let some (.owned (Owned.int 8 false byte)) := h | throw (IO.userError s!"missing {name} byte")
+    pure byte.toNat.toUInt8
+  return hex data
+
 private def deadline : Owned → IO String
   | .agg false 0 .nil => pure "0 0"
   | .agg false 1 (.full (.agg false 0 (.full (.int 64 false ticks) .nil)) .nil) => pure s!"1 {ticks}"
@@ -58,8 +71,8 @@ private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
     return fn
   | "process.exit_status", [Owned.int 8 false i] => return s!"{fn} {i}"
   | "fs.close_directory_write", [v] | "fs.close_directory", [v] =>
-    let _ ← resource ids v (if name == "close_directory" then "fs::DirectoryRead" else "fs::DirectoryWrite")
-    return fn
+    let root ← directoryId ids v (name == "close_directory_write")
+    return s!"{fn} {root}"
   | "time.instant_after", [Owned.agg false 0 (.full (Owned.int 64 false ticks) .nil), Owned.int 64 false ns] =>
     return s!"{fn} {ticks} {ns}"
   | "net.socket_address_v4", [Owned.int 8 false a, Owned.int 8 false b, Owned.int 8 false c, Owned.int 8 false d, Owned.int 16 false port] =>
@@ -96,21 +109,58 @@ private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
   | "fs.relative_path", [v] =>
     let item ← resource ids v "text::HostString"
     return s!"{fn} {serial} {item.id}"
+  | "fs.open_directory", [Owned.int 64 false lo, Owned.int 64 false hi]
+  | "fs.open_directory_write", [Owned.int 64 false lo, Owned.int 64 false hi]
+  | "fs.open_file", [Owned.int 64 false lo, Owned.int 64 false hi]
+  | "fs.open_append", [Owned.int 64 false lo, Owned.int 64 false hi]
+  | "fs.create_new_file", [Owned.int 64 false lo, Owned.int 64 false hi] =>
+    let write := name != "open_file" && name != "open_directory"
+    let root ← directoryId ids (← referent r "root") write
+    let data ← byteArgument r "name"
+    return s!"{fn} {serial} {root} {data} {lo} {hi}"
+  | "fs.append_once", [Owned.int 64 false lo, Owned.int 64 false hi] =>
+    let file ← refId "file" "fs::WriteFile"
+    let data ← byteArgument r "source"
+    return s!"{fn} {file} {data} {lo} {hi}"
+  | "fs.close_write", [v] =>
+    let file ← resource ids v "fs::WriteFile"
+    return s!"{fn} {file.id}"
+  | "fs.sync_file", [] =>
+    let file ← refId "file" "fs::WriteFile"
+    return s!"{fn} {file}"
+  | "fs.truncate_file", [Owned.int 64 false length] =>
+    let file ← refId "file" "fs::WriteFile"
+    return s!"{fn} {file} {length}"
+  | "fs.sync_directory", [] =>
+    let root ← directoryId ids (← referent r "root") true
+    return s!"{fn} {root}"
+  | "fs.remove_file", [Owned.int 64 false lo, Owned.int 64 false hi] =>
+    let root ← directoryId ids (← referent r "root") true
+    let data ← byteArgument r "name"
+    return s!"{fn} {root} {data} {lo} {hi}"
+  | "fs.rename_file", [Owned.int 64 false a, Owned.int 64 false b, Owned.int 64 false c, Owned.int 64 false d]
+  | "fs.move_file", [Owned.int 64 false a, Owned.int 64 false b, Owned.int 64 false c, Owned.int 64 false d] =>
+    let moving := name == "move_file"
+    let root ← directoryId ids (← referent r (if moving then "from_root" else "root")) true
+    let target ← if moving then do
+      let dest ← directoryId ids (← referent r "to_root") true
+      pure s!"{dest} "
+    else pure ""
+    let src ← byteArgument r "from"
+    let dst ← byteArgument r "to"
+    return s!"{fn} {root} {src} {a} {b} {target}{dst} {c} {d}"
   | "fs.open_read", [] =>
-    let _ ← refId "root" "fs::DirectoryRead"
+    let root ← directoryId ids (← referent r "root") false
     let path ← refId "path" "fs::RelativePath"
-    return s!"{fn} {serial} {path}"
+    return s!"{fn} {serial} {root} {path}"
   | "io.write_once", [Owned.int _ _ lo, Owned.int _ _ hi, limit] =>
     let obj ← resource ids (← referent r "output") "io::OutputStream"
     let stream : Nat ← match obj.leaf.path with
       | [3] => pure 0
       | [4] => pure 1
       | _ => throw (IO.userError "unknown output stream")
-    let some a := r.args.find? (·.name == "source") | throw (IO.userError "no source")
-    let data ← a.contents.mapM fun (_, h) => do
-      let some (.owned (Owned.int 8 false byte)) := h | throw (IO.userError "missing source byte")
-      pure byte.toNat.toUInt8
-    return s!"{fn} {stream} {hex data} {lo} {hi} {← deadline limit}"
+    let data ← byteArgument r "source"
+    return s!"{fn} {stream} {data} {lo} {hi} {← deadline limit}"
   | "fs.read_at", [Owned.int _ _ off, Owned.int _ _ lo, Owned.int _ _ hi] =>
     let file ← refId "file" "fs::ReadFile"
     return s!"{fn} {file} {off} {lo} {hi}"
@@ -196,6 +246,10 @@ private def answer (ids : Identities) (r : Request SourcePt) (serial : Nat) (wor
     return make (pack [result] okTag) (if accepted then [receive, sender, peer] else [receive, sender])
   | ["address"] => return make (pack []) [item [] "std::net::SocketAddress" (.resource serial)]
   | ["path"] => return make (pack [pack []] okTag) [item [0] "std::fs::RelativePath" (.resource serial)]
+  | ["directory-read"] | ["directory-write"] | ["writable"] =>
+    let ty := if words == ["writable"] then "std::fs::WriteFile"
+      else if words == ["directory-read"] then "std::fs::DirectoryRead" else "std::fs::DirectoryWrite"
+    return make (pack [pack []] okTag) [item [0] ty (.resource serial)]
   | ["opened"] =>
     let ty := if r.args.any (·.name == "address") then "std::net::TcpListener" else "std::fs::ReadFile"
     return make (pack [pack []] okTag) [item [0] ty (.resource serial)]

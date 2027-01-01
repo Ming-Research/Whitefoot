@@ -144,7 +144,7 @@ static void io_error(wf_io_error e) {
 
 /* Native objects are addressed by invocation-local numbers. A close
  * consumes its entry even when the operation reports an error. */
-enum kind { CLOSED, ADDRESS, LISTENER, RECEIVE, SEND, STRING, PATH, FILE_READ };
+enum kind { CLOSED, ADDRESS, LISTENER, RECEIVE, SEND, STRING, PATH, FILE_READ, FILE_WRITE, DIR_READ, DIR_WRITE };
 struct resource {
     uint64_t id;
     enum kind kind;
@@ -255,6 +255,104 @@ static void connection(uint64_t id, wf_connection pair) {
     retain(id, RECEIVE, pair.receive);
     retain(id + 1, SEND, pair.send);
     fputs("connection", answers);
+}
+
+/* Zero selects the initial directory. Other directory arguments encode
+ * an invocation-local identity plus one, independently of its kind. */
+static wf_value *directory(enum kind kind, int consume) {
+    uint64_t key = number();
+    if (!key) return kind == DIR_READ ? &inputs.cwd_read : &inputs.cwd_write;
+    for (struct resource *p = objects; p; p = p->next) {
+        if (p->id == key - 1 && p->kind == kind) {
+            if (consume) p->kind = CLOSED;
+            return &p->value;
+        }
+    }
+    fail("missing directory");
+    return NULL;
+}
+
+struct slice { wf_view view; uint64_t start, end; };
+
+static struct slice slice(void) {
+    size_t n;
+    char *buf = bytes(&n);
+    uint64_t start = number();
+    uint64_t end = number();
+    if (start > end || end > n) fail("bad byte range");
+    return (struct slice){{buf, n}, start, end};
+}
+
+static void file_call(const char *fn) {
+    wf_value *factory = &inputs.handles;
+    wf_close_result r;
+    if (!strcmp(fn, "fs.open_file") || !strcmp(fn, "fs.open_directory") ||
+        !strcmp(fn, "fs.open_append") || !strcmp(fn, "fs.create_new_file") ||
+        !strcmp(fn, "fs.open_directory_write")) {
+        uint64_t id = number();
+        enum kind kind = !strcmp(fn, "fs.open_file") ? FILE_READ :
+                         !strcmp(fn, "fs.open_directory") ? DIR_READ :
+                         !strcmp(fn, "fs.open_directory_write") ? DIR_WRITE : FILE_WRITE;
+        wf_value *root = directory(kind == FILE_READ || kind == DIR_READ ? DIR_READ : DIR_WRITE, 0);
+        struct slice a = slice();
+        wf_open_result out;
+        if (kind == FILE_READ)
+            wf__body_open_file(&out, factory, root, &a.view, a.start, a.end);
+        else if (kind == DIR_READ)
+            wf__body_open_directory(&out, factory, root, &a.view, a.start, a.end);
+        else if (kind == DIR_WRITE)
+            wf__body_open_directory_write(&out, factory, root, &a.view, a.start, a.end);
+        else if (!strcmp(fn, "fs.open_append"))
+            wf__body_open_append(&out, factory, root, &a.view, a.start, a.end);
+        else
+            wf__body_create_new_file(&out, factory, root, &a.view, a.start, a.end);
+        free(a.view.data);
+        if (out.tag) io_error(out.err.error);
+        else {
+            retain(id, kind, out.ok.value);
+            fputs(kind == DIR_READ ? "directory-read" : kind == DIR_WRITE ? "directory-write" :
+                  kind == FILE_WRITE ? "writable" : "opened", answers);
+        }
+        return;
+    } else if (!strcmp(fn, "fs.append_once")) {
+        wf_value *file = &lookup(FILE_WRITE)->value;
+        struct slice a = slice();
+        wf_write_result out;
+        wf__body_append_once(&out, factory, file, &a.view, a.start, a.end);
+        free(a.view.data);
+        if (out.tag) io_error(out.err.error);
+        else fprintf(answers, "progress %" PRIu64, out.ok.value);
+        return;
+    } else if (!strcmp(fn, "fs.sync_file")) {
+        wf__body_sync_file(&r, factory, &lookup(FILE_WRITE)->value);
+    } else if (!strcmp(fn, "fs.truncate_file")) {
+        wf_value *file = &lookup(FILE_WRITE)->value;
+        wf__body_truncate_file(&r, factory, file, number());
+    } else if (!strcmp(fn, "fs.close_write")) {
+        struct resource *file = lookup(FILE_WRITE);
+        wf__body_close_write(&r, factory, &file->value);
+        file->kind = CLOSED;
+    } else if (!strcmp(fn, "fs.sync_directory")) {
+        wf__body_sync_directory(&r, factory, directory(DIR_WRITE, 0));
+    } else if (!strcmp(fn, "fs.remove_file")) {
+        wf_value *root = directory(DIR_WRITE, 0);
+        struct slice a = slice();
+        wf__body_remove_file(&r, factory, root, &a.view, a.start, a.end);
+        free(a.view.data);
+    } else if (!strcmp(fn, "fs.rename_file") || !strcmp(fn, "fs.move_file")) {
+        wf_value *root = directory(DIR_WRITE, 0);
+        struct slice a = slice();
+        wf_value *target = !strcmp(fn, "fs.move_file") ? directory(DIR_WRITE, 0) : NULL;
+        struct slice b = slice();
+        if (target)
+            wf__body_move_file(&r, factory, root, &a.view, a.start, a.end, target, &b.view, b.start, b.end);
+        else
+            wf__body_rename_file(&r, factory, root, &a.view, a.start, a.end, &b.view, b.start, b.end);
+        free(a.view.data);
+        free(b.view.data);
+    } else fail("unsupported file operation");
+    if (r.tag) io_error(r.err.error);
+    else fputs("unit", answers);
 }
 
 static void dispatch_native(const char *fn) {
@@ -385,7 +483,8 @@ static void dispatch_native(const char *fn) {
     } else if (!strcmp(fn, "fs.open_read")) {
         uint64_t id = number();
         wf_open_result r;
-        wf__body_open_read(&r, &inputs.handles, &inputs.cwd_read, &lookup(PATH)->value);
+        wf_value *root = directory(DIR_READ, 0);
+        wf__body_open_read(&r, &inputs.handles, root, &lookup(PATH)->value);
         opened(id, FILE_READ, r);
     } else if (!strcmp(fn, "fs.close_read")) {
         struct resource *file = lookup(FILE_READ);
@@ -438,7 +537,8 @@ static void dispatch_native(const char *fn) {
         free(data);
         if (r.tag) io_error(r.err.error);
         else fprintf(answers, "progress %" PRIu64, r.ok.value);
-    } else fail("unsupported host request");
+    } else if (!strncmp(fn, "fs.", 3)) file_call(fn);
+    else fail("unsupported host request");
 }
 
 static void dispatch(const char *fn) {
@@ -477,9 +577,9 @@ static void dispatch(const char *fn) {
     } else if (!strcmp(fn, "fs.close_directory") || !strcmp(fn, "fs.close_directory_write")) {
         wf_close_result r;
         if (!strcmp(fn, "fs.close_directory"))
-            wf__body_close_directory(&r, &inputs.handles, &inputs.cwd_read);
+            wf__body_close_directory(&r, &inputs.handles, directory(DIR_READ, 1));
         else
-            wf__body_close_directory_write(&r, &inputs.handles, &inputs.cwd_write);
+            wf__body_close_directory_write(&r, &inputs.handles, directory(DIR_WRITE, 1));
         if (r.tag) io_error(r.err.error);
         else fputs("unit", answers);
     } else if (!strcmp(fn, "time.sleep_until")) {

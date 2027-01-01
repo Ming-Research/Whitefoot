@@ -30,8 +30,8 @@ jobs:
           text.host_utf8_len 10
           text.host_copy_utf8 10 1 4
           text.host_copy_utf8 10 1 5
-          fs.close_directory_write
-          fs.close_directory
+          fs.close_directory_write 0
+          fs.close_directory 0
           time.instant_after 10 30
           time.sleep_until 20 1 0
           sleep.take
@@ -64,7 +64,7 @@ jobs:
           io.write_once 1 x4242 0 2 0 0
           text.arg_get 10 1
           fs.relative_path 11 10
-          fs.open_read 12 11
+          fs.open_read 12 0 11
           fs.read_at 12 0 0 8
           fs.close_read 12
           net.socket_address_v4 1 127 0 0 1 0
