@@ -18,24 +18,35 @@ variable {σ : StateSetting}
 selection proof, including for the suffix of an unoccupied slot. -/
 structure EntryOffsets (σ : StateSetting) (d : FormalReads) (eval : Term → Option Int) : Prop where
   counted : ∀ row ∈ d.rows, ∀ n ∈ row.positions, ∃ k : Nat, eval (.name n) = some (k : Int)
-  known : ∀ region ∈ (clausesOf d).regions σ eval true, ObservationStep.missing ∉ region
+  known : ∀ region ∈ (clausesOf d).regions σ eval false, ObservationStep.missing ∉ region
 
 theorem EntryOffsets.selecting {d : FormalReads} {eval : Term → Option Int} {ty : σ.Ty}
     (offsets : EntryOffsets σ d eval) (rows : ∀ row ∈ d.rows, row.Selects σ ty) :
     ∀ o ∈ d.regions σ eval false, Selecting σ (fun x => eval (.name x)) o ty := by
   intro o mem
-  have clause : o ∈ (clausesOf d).regions σ eval true → Selecting σ (fun x => eval (.name x)) o ty :=
+  have clause : o ∈ (clausesOf d).regions σ eval false → Selecting σ (fun x => eval (.name x)) o ty :=
     fun ho => plain_selecting _ _ (EntryApart.clause_plain o ho) (offsets.known o ho)
   unfold FormalReads.regions at mem
   rcases List.mem_append.1 mem with mem | mem
   · rcases List.mem_append.1 mem with mem | mem
     · obtain ⟨row, hr, rfl⟩ := List.mem_map.1 mem
       exact row_selecting row (rows row hr) (offsets.counted row hr)
-    · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 mem
-      exact clause (List.mem_append_left _ (List.mem_append_right _
-        (List.mem_map.2 ⟨u, List.mem_filter.2 ⟨(List.mem_filter.1 hu).1, rfl⟩, rfl⟩)))
-  · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 mem
-    exact clause (List.mem_append_right _ (List.mem_map.2 ⟨u, List.mem_filter.2 ⟨(List.mem_filter.1 hu).1, rfl⟩, rfl⟩))
+    · exact clause (List.mem_append_left _ (List.mem_append_right _ mem))
+  · exact clause (List.mem_append_right _ mem)
+
+/-- The entry comparison checks both snapshots. Write-back only
+needs the regions that read the current one. -/
+private theorem current_clause {d : FormalReads} {eval : Term → Option Int} {o : ObservationPath}
+    (mem : o ∈ (clausesOf d).regions σ eval false) : o ∈ (clausesOf d).regions σ eval true := by
+  rcases List.mem_append.mp mem with left | post
+  · rcases List.mem_append.mp left with row | req
+    · exact List.mem_append_left _ (List.mem_append_left _ row)
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.mp req
+    exact List.mem_append_left _ (List.mem_append_right _
+      (List.mem_map.mpr ⟨u, List.mem_filter.mpr ⟨(List.mem_filter.mp hu).1, rfl⟩, rfl⟩))
+  obtain ⟨u, hu, rfl⟩ := List.mem_map.mp post
+  exact List.mem_append_right _
+    (List.mem_map.mpr ⟨u, List.mem_filter.mpr ⟨(List.mem_filter.mp hu).1, rfl⟩, rfl⟩)
 
 /-- A named integer in the entry memo is read independently of how
 far the corresponding path can be followed in the captured storage. -/
@@ -115,10 +126,11 @@ theorem entry_word (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
 /-- A named integer constant is read from its stored value when
 present and from the declaration otherwise. Entry parameters cannot
 shadow it in the frozen frame. -/
-theorem entry_constant {sig : EntrySig σ} {a : ArrivalAt σ}
+private theorem constant_position {sig : EntrySig σ} {a : ArrivalAt σ}
     (arrival : EntryArrival σ sig a) {r : String} {d : FormalReads}
     (known : (r, d) ∈ (entryRoots σ sig).known) {x : String} {ty : σ.Ty} {z : Int}
-    (decl : σ.constant x = some (ty, some z)) :
+    {k : Option Int} (decl : σ.constant x = some (ty, k))
+    (value : k = some z ∨ ∃ bits signed, a.entry.get? ⟨.constant x, []⟩ = some (.owned (.int bits signed z))) :
     entryIndex σ sig a.entry (entryFrame σ sig a).roots d (.name x) = some z := by
   obtain ⟨_, _, _, _, rfl⟩ := HeldReferences.entry_observed_of_mem arrival.1 known
   unfold entryIndex frozenIndex
@@ -138,12 +150,14 @@ theorem entry_constant {sig : EntrySig σ} {a : ArrivalAt σ}
       rw [eq, decl] at absent
       cases absent
     · cases made
-  · have store := arrival.2.2.2.2.1 x ty (some z) decl
-    cases get : a.entry.get? ⟨.constant x, []⟩ with
-    | none => simp [constRead, decl, get, Val.asInt]
-    | some h =>
-      obtain ⟨b, s, rfl⟩ := store.2 z h rfl (store.1.symm.trans get)
-      simp [constRead, decl, get, Cursor.value?, Val.ofOwned, Val.asInt]
+  · rcases value with rfl | ⟨b, s, get⟩
+    · have store := arrival.2.2.2.2.1 x ty (some z) decl
+      cases get : a.entry.get? ⟨.constant x, []⟩ with
+      | none => simp [constRead, decl, get, Val.asInt]
+      | some h =>
+        obtain ⟨b, s, rfl⟩ := store.2 z h rfl (store.1.symm.trans get)
+        simp [constRead, decl, get, Cursor.value?, Val.ofOwned, Val.asInt]
+    · simp [constRead, decl, get, Cursor.value?, Val.ofOwned, Val.asInt]
 
 /-- A retained postcondition name without an entry value must
 come from a parameter with no declared integer range or a constant
@@ -177,7 +191,7 @@ theorem missing_post_name (laws : StateLaws σ) {sig : EntrySig σ} {a : Arrival
   · obtain ⟨⟨ty, k⟩, decl⟩ := Option.isSome_iff_exists.mp constant
     cases k with
     | none => exact .inr ⟨ty, decl⟩
-    | some z => cases missing.symm.trans (entry_constant arrival known decl)
+    | some z => cases missing.symm.trans (constant_position arrival known decl (.inl rfl))
 
 /-- Offsets after the first selection. A missing first step is
 rejected by the entry comparison itself. Expressions used as offsets
@@ -215,15 +229,16 @@ private theorem missing_first (pos : Term → ObservationStep) :
       apply False.elim
       refine ok i ?_ eq
       rw [pathOffsets]
-      apply List.mem_append_right
-      cases t with
-      | deref x => exact (atRoot ⟨x, rfl⟩).elim
-      | _ => exact List.mem_cons_self
+      · apply List.mem_append_right
+        cases t with
+        | deref x => exact (atRoot ⟨x, rfl⟩).elim
+        | _ => exact List.mem_cons_self
+      · exact fun x eq => atRoot ⟨x, eq⟩
 
 /-- Only a retained name needs an independent value. Literals
 evaluate directly and an undefined compound offset gives index -1. -/
 def ClauseNames (σ : StateSetting) (d : FormalReads) (eval : Term → Option Int) : Prop :=
-  ∀ (req : Bool) (u : ReadUse), u ∈ (if req then d.requirements else d.postconditions) →
+  ∀ (req : Bool) (u : ReadUse), u ∈ (if req then d.requirements else d.postconditions) → u.selection = some false →
     ∀ x, Term.name x ∈ pathOffsets u.term → u.keepPosition σ d req (.name x) = true →
       ∃ z, eval (.name x) = some z
 
@@ -243,10 +258,10 @@ theorem entry_offsets {sig : EntrySig σ} {a : ArrivalAt σ}
   let eval := entryIndex σ sig a.entry (entryFrame σ sig a).roots d
   refine ⟨counted, ?_⟩
   intro region member missing
-  have valid := checked region member
-  have clause : ∀ (req : Bool) (u : ReadUse), u ∈ (if req then d.requirements else d.postconditions) →
+  have valid := checked region (current_clause member)
+  have clause : ∀ (req : Bool) (u : ReadUse), u ∈ (if req then d.requirements else d.postconditions) → u.selection = some false →
       region = u.region σ d req eval → False := by
-    intro req u mem eq
+    intro req u mem current eq
     let pos := fun t => if u.keepPosition σ d req t then keptStep eval t else ObservationStep.every
     change region = u.term.observation pos at eq
     have ok : ∀ i ∈ pathOffsets u.term, pos i ≠ .missing := by
@@ -260,7 +275,7 @@ theorem entry_offsets {sig : EntrySig σ} {a : ArrivalAt σ}
         | none =>
           cases i with
           | name n =>
-            obtain ⟨z, found⟩ := names req u mem n hi keep
+            obtain ⟨z, found⟩ := names req u mem current n hi keep
             change eval (.name n) = none at got
             cases got.symm.trans found
           | lit b s z =>
@@ -278,9 +293,11 @@ theorem entry_offsets {sig : EntrySig σ} {a : ArrivalAt σ}
   · rcases List.mem_append.mp left with row | req
     · exact List.not_mem_nil (show region ∈ ([] : List ObservationPath) from row)
     obtain ⟨u, hu, eq⟩ := List.mem_map.mp req
-    exact clause true u (List.mem_filter.mp hu).1 eq.symm
+    exact clause true u (List.mem_filter.mp hu).1
+      (by simpa using (List.mem_filter.mp hu).2) eq.symm
   obtain ⟨u, hu, eq⟩ := List.mem_map.mp post
-  exact clause false u (List.mem_filter.mp hu).1 eq.symm
+  exact clause false u (List.mem_filter.mp hu).1
+      (by simpa using (List.mem_filter.mp hu).2) eq.symm
 
 /-- Cases left for a retained contract index after reading the
 declared ranges, constant values and actual integer arguments. -/
@@ -289,6 +306,8 @@ structure UnresolvedName {σ : StateSetting} (sig : EntrySig σ) (a : ArrivalAt 
   parameter : ∀ ty, (x, ty, false) ∈ sig.params → σ.range ty = none ∧
     ∀ p, a.place x = some p → ∀ bits signed z, a.store.get? p ≠ some (.owned (.int bits signed z))
   constant : ∀ ty z, σ.constant x ≠ some (ty, some z)
+  stored : ∀ ty k, σ.constant x = some (ty, k) → ∀ bits signed z,
+    a.entry.get? ⟨.constant x, []⟩ ≠ some (.owned (.int bits signed z))
   post : req = false → (∃ ty, (x, ty, false) ∈ sig.params ∧ σ.range ty = none) ∨
     ∃ ty, σ.constant x = some (ty, none)
 
@@ -298,7 +317,7 @@ theorem unresolved_name (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
     (keep : u.keepPosition σ d req (.name x) = true)
     (missing : entryIndex σ sig a.entry (entryFrame σ sig a).roots d (.name x) = none) :
     UnresolvedName sig a req x := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro ty param
     constructor
     · cases bounds : σ.range ty with
@@ -310,7 +329,9 @@ theorem unresolved_name (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
     · intro p at_ bits signed z stored
       cases missing.symm.trans (entry_integer laws arrival known param at_ stored)
   · intro ty z decl
-    cases missing.symm.trans (entry_constant arrival known decl)
+    cases missing.symm.trans (constant_position arrival known decl (.inl rfl))
+  · intro ty k decl bits signed z stored
+    cases missing.symm.trans (constant_position arrival known decl (.inr ⟨bits, signed, stored⟩))
   · rintro rfl
     exact missing_post_name laws arrival known keep missing
 
@@ -324,6 +345,8 @@ structure UncountedPosition {σ : StateSetting} (sig : EntrySig σ) (a : Arrival
     ∀ p, a.place x = some p → ∀ bits signed z, a.store.get? p = some (.owned (.int bits signed z)) →
       z < 0 ∧ (bits = 64 → signed ≠ false)
   constant : ∀ ty z, σ.constant x = some (ty, some z) → z < 0
+  stored : ∀ ty k, σ.constant x = some (ty, k) → ∀ bits signed z,
+    a.entry.get? ⟨.constant x, []⟩ = some (.owned (.int bits signed z)) → z < 0
 
 theorem uncounted_position (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
     (arrival : EntryArrival σ sig a) {r : String} {d : FormalReads}
@@ -335,7 +358,8 @@ theorem uncounted_position (laws : StateLaws σ) {sig : EntrySig σ} {a : Arriva
     by_cases ok : 0 ≤ z
     · exact (missing ⟨z.toNat, read.trans (congrArg some (Int.toNat_of_nonneg ok).symm)⟩).elim
     omega
-  refine ⟨?_, fun _ _ decl => negative _ (entry_constant arrival known decl)⟩
+  refine ⟨?_, fun _ _ decl => negative _ (constant_position arrival known decl (.inl rfl)),
+    fun _ _ decl b s _ get => negative _ (constant_position arrival known decl (.inr ⟨b, s, get⟩))⟩
   intro ty param
   constructor
   · intro lo hi bounds
@@ -387,7 +411,7 @@ theorem result_regions (covered : RunsCovered) (formed : AcceptedCodeFormed)
         let b := R.reading src first [] s g
         EntryArrival (R.setting src) sig b → ∀ r d, (r, d) ∈ (entryRoots (R.setting src) sig).known →
           (∀ row ∈ d.rows, ∀ n ∈ row.positions, ¬ UncountedPosition sig b n) ∧
-            ∀ (req : Bool) (u : ReadUse), u ∈ (if req then d.requirements else d.postconditions) →
+            ∀ (req : Bool) (u : ReadUse), u ∈ (if req then d.requirements else d.postconditions) → u.selection = some false →
               ∀ x, Term.name x ∈ pathOffsets u.term → u.keepPosition (R.setting src) d req (.name x) = true →
                 ¬ UnresolvedName sig b req x) (r : String) :
     TargetRegions (callContinuation (R.setting src) (st.applyAll before) info) a2 r := by
@@ -438,16 +462,16 @@ theorem result_regions (covered : RunsCovered) (formed : AcceptedCodeFormed)
         intro row mem n pos
         apply Classical.byContradiction
         exact fun missing => counted row mem n pos (uncounted_position h.laws arrival known missing)) (by
-        intro req u mem x pos keep
+        intro req u mem current x pos keep
         cases read : entryIndex (R.setting src) sig (R.reading src first [] s g).entry
             (entryFrame (R.setting src) sig (R.reading src first [] s g)).roots d (.name x) with
         | some z => exact ⟨z, rfl⟩
-        | none => exact (names req u mem x pos keep (unresolved_name h.laws arrival known keep read)).elim)
+        | none => exact (names req u mem current x pos keep (unresolved_name h.laws arrival known keep read)).elim)
       rw [arrival.2.1] at offsets
       exact offsets
     · have pos := (h.entered free first prev earlier.execution earlier.inOrder empty s g began.ready began.arrives
         began.first fn hg point sig sigEntry i j body decl view n o K.node K.code K.view).1
-      exact ⟨pos.counted r d known, pos.known r d known⟩
+      exact ⟨pos.counted r d known, fun o mem => pos.known r d known o (current_clause mem)⟩
   obtain ⟨x, _, _, _, rfl⟩ := HeldReferences.entry_observed_of_mem arrival.1 known
   have same := entry.trans (at_.entry.trans (began.entry.trans began.read.symm))
   have places : ∀ p ∈ sig.params, a2.place p.1 = (R.reading src first prev s g).place p.1 := by
