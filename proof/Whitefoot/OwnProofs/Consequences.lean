@@ -552,8 +552,8 @@ theorem headerSummaryCovers_of_framesAgree (hF : FramesAgree) : SeqRun.HeaderSum
 
 /-- Where a running frame's row realizes its node, each reference it binds goes
 to a binding of the activation the node is read in (`refBindsMatch`). -/
-theorem SeqRun.refBinds_own {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
-    {st : Strand P} {f : Frame P} {fn j : Nat} (hreal : R.RealizesOn (R.UpTo m) (R.Crossed m))
+theorem SeqRun.refBinds_own {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} (hreal : R.RealizesOn (R.UpTo m) (R.Crossed m))
     (hrun : R.Running m s st f) (point : R.nodeOf f.point = some (fn, j)) {store : Store} {evs : List RowEvent}
     {ctl : Control P} (hres : R.result m st f = .ok store evs ctl) {r : Root} {ts : List Place} {base : RefSupport}
     (hmem : RowEvent.refBind r ts base ∈ evs) : ∃ x, r = .binding f.act x := by
