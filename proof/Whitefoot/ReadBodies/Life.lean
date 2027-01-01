@@ -81,20 +81,6 @@ def Life.step (b : Body Ty) (s : Life) : Ev Ty → Life
   | .scopeExit scopes => s.exit scopes.flatten
   | _ => s
 
-/-- A move removes the value from the live list but leaves the binding
-in scope. An exit after that move removes the name from the scope too. -/
-theorem Life.spent_exit (b : Body Ty) (s : Life) (x : String) (names : List String)
-    (bound : x ∈ s.scope) (ending : x ∈ names) :
-    x ∈ (s.kill x).scope ∧ x ∉ ((s.kill x).step b (.scopeExit (names.map ([·])))).scope ∧
-      x ∉ ((s.kill x).step b (.scopeExit (names.map ([·])))).live := by
-  have flat : ∀ xs : List String, (xs.map ([·])).flatten = xs := by
-    intro xs
-    induction xs with
-    | nil => rfl
-    | cons x xs ih => rw [List.map_cons, List.flatten_cons, ih]; rfl
-  refine ⟨bound, ?_, ?_⟩ <;> simp only [Life.step, Life.exit, flat] <;>
-    intro mem <;> simpa [ending] using (List.mem_filter.mp mem).2
-
 /-- Scope and liveness at a function's entry. -/
 def Life.entry (b : Body Ty) : Life :=
   b.params.foldl (fun s x => match x.2.2 with

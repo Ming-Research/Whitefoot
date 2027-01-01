@@ -854,8 +854,9 @@ theorem second_binding_returns {expr : Tree} {x : String} {dest : SPos} {dc : De
     | ordinary _ _ _ _ kind form noValue kids right rhs =>
       obtain ⟨pi0, found, _, sc, _⟩ := position_info here.stands
       have eq : savedOperandEnds posInfo fn g.point.pos (move.names g.point.pos ++ scopeAt fn g.point.pos) = ends := by
-        simp only [savedOperandEnds, found, sc, List.length_append, Nat.add_sub_cancel, List.take_left,
-          ends, kind, ↓reduceIte, PartMove.names, List.map_map, saved] <;> rfl
+        rw [← sc]
+        exact (Kernel.DescribeProof.RootTypes.savedOperandEnds_prefix found _).trans (by
+          simp only [ends, kind, ↓reduceIte, PartMove.names, List.map_map, saved] <;> rfl)
       simp only [stmtRow, opening, Formed.early0, statement, kind, form, noValue, kids, right, rhs, call,
         spawn, object, library, noStart, opened.next, scope, opened.fuels, eq, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte] <;> rfl
   rw [← statement] at edges

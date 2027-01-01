@@ -83,8 +83,8 @@ theorem Here.second_noncall (h : Here R src m prior s f strand fn s0 st0 inputs)
     obtain ⟨pi0, info, _, scope, _⟩ := position_info h.stands
     have ends : savedOperandEnds posInfo fn f.point.pos
         (move.names f.point.pos ++ scopeAt fn f.point.pos) = (heldNames move f.point.pos).reverse := by
-      simp only [savedOperandEnds, info, scope, List.length_append, Nat.add_sub_cancel, List.take_left]
-      rfl
+      rw [← scope]
+      exact Kernel.DescribeProof.RootTypes.savedOperandEnds_prefix info _
     dsimp only [secondReads] at finish
     rw [ends, List.reverse_reverse] at finish
     have landed := lands e mem call
