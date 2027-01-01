@@ -533,13 +533,13 @@ theorem refPart_inherits (laws : StateLaws σ) {st : State σ} (w : WF st) {name
     have notRun := congrArg Capture.isRun cap
     have notSaved := congrArg Capture.isSaved cap
     obtain ⟨p, ks, isG, from_⟩ := given_in (by exact notRun) (by exact notSaved) given
-    obtain ⟨q, ks', isH, to⟩ := given_in (by exact notRun) (by exact notSaved) givenPart
+    obtain ⟨q, ks', isH, to⟩ := given_in (by rfl) (by rfl) givenPart
     refine enough q ks' isH fun r selected => (single p ks isG r selected).trans ?_
     cases from_ with
     | below _ other => exact (other cap).elim
     | projected c g' _ proj there leads =>
       cases to with
-      | below _ other => exact (other cap).elim
+      | below _ other => exact (other rfl).elim
       | projected c' g'' _ proj' there' leads' =>
         obtain rfl := Option.some.inj (proj.symm.trans proj')
         obtain rfl := Option.some.inj (there.symm.trans there')
@@ -547,7 +547,7 @@ theorem refPart_inherits (laws : StateLaws σ) {st : State σ} (w : WF st) {name
       | placed _ _ proj' => cases proj.symm.trans proj'
     | placed p0 _ proj at_ root =>
       cases to with
-      | below _ other => exact (other cap).elim
+      | below _ other => exact (other rfl).elim
       | projected _ _ _ proj' => cases proj.symm.trans proj'
       | placed p1 _ _ at' root' =>
         obtain rfl := Option.some.inj (at_.symm.trans at')
