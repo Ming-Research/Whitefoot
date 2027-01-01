@@ -77,7 +77,7 @@ executions are described by is what the source's statements read of them
 (`Machine.asStatements`), at the strands that execute a row of the source next.
 The pieces above are not used of them. The arrivals there are of three kinds,
 each with a statement of its own: at a run's launch (`RunLaunchesTaken`,
-#2117), at a step of a counted loop that is a site (`LoopStepsTaken`, #2142), and every
+#2117), at a step of a counted loop that is a site (`LoopStepsTaken`, #2253), and every
 other (`MemberInnerSteps`, #2353). What the first takes of the steps before the
 launch is `LaunchNamesKept` (#2351). -/
 

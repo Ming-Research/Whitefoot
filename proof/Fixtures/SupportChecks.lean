@@ -294,7 +294,8 @@ theorem othersB_sound (constants : ∀ x, σ.constant x = none) (rules : CodeRul
     (path : StatePath c derive row id (fun _ => False) inside p a prior) (state : stateAt c derive p = some st)
     (pinned : Pinned st a prior v) (separate : Separate st a) (entry : b.entry = a.entry) (place : b.place = a.place)
     (took : b.took = a.took) (h : othersB st v a b = true) :
-    StatePath c derive row id (fun _ => False) inside p b prior ∧ Pinned st b prior v ∧ Separate st b := by
+    StatePath c derive row id (fun _ => False) inside p b prior ∧ Pinned st b prior v ∧ Separate st b ∧
+      ∀ s, stateAt c derive p = some s → ∀ u, prior u → CoversUnder σ s a u → Untouched σ s u a b := by
   obtain ⟨params, kept⟩ := Bool.and_eq_true_iff.1 h
   have wf := rules.wellFormed p st state
   have same : Untouched σ st v a b := ⟨kept, fun x _ _ known => by
@@ -302,10 +303,12 @@ theorem othersB_sound (constants : ∀ x, σ.constant x = none) (rules : CodeRul
     cases known⟩
   have every : ∀ u, prior u → CoversUnder σ st a u → Untouched σ st u a b := fun u given cover =>
     (pinned.alike wf given cover).untouched same
-  refine ⟨.others inside p a b prior path entry place took fun s at_ u given cover => ?_, ⟨?_, ?_, ?_⟩,
-    separate.along (DescribeProof.RootsMade.RootsFrom.refl st) place⟩
-  · obtain rfl := Option.some.inj (state.symm.trans at_)
+  have away : ∀ s, stateAt c derive p = some s → ∀ u, prior u → CoversUnder σ s a u → Untouched σ s u a b := by
+    intro s at_ u given cover
+    obtain rfl := Option.some.inj (state.symm.trans at_)
     exact every u given cover
+  refine ⟨.others inside p a b prior path entry place took away, ⟨?_, ?_, ?_⟩,
+    separate.along (DescribeProof.RootsMade.RootsFrom.refl st) place, away⟩
   · exact pinned.place.trans place.symm
   · exact pinned.took.trans took.symm
   · intro u given cover
