@@ -164,10 +164,9 @@ definitions and translation are now inputs from main.
 
 ### Premise inventory
 
-Each name below has the prefix `ThirdCase` and its own registration in
-`proof/Whitefoot/open/`, which replaces the proposed table. All are closed
-propositions awaiting proof. The dependencies below are concrete data or
-goals to prove together. No case theorem is assumed. For the empty start
+Each goal below has the prefix `ThirdCase`. Only outstanding goals have
+registrations in `proof/Whitefoot/open/`. The theorem inventory checks
+the registrations against the built library. No case theorem is assumed. For the empty start
 the existing results are `EntryStart.formed_empty` and `startWith_empty`
 when the code's entry start is empty. For any formed start
 `startWith_started` identifies the initial machine with that of the code
@@ -198,8 +197,9 @@ schedule, name and expression types, row parameters and two body views
 are case data. #1900 must justify their reading of the source, including
 the absence of further instance visits and agreement of the call effects.
 #1420 must establish agreement with the linked Reader's producers.
-The normal input fixes a link for symbolic checks. #1901 must show the
-same declarations and source rows apply across execution inputs.
+The normal input fixes a link for acceptance. The execution proofs use
+`HeapCase.link_program` with each execution's own inputs and check the
+source states and rows of that link.
 
 The append binds no result in either body view. Chapter 7's RowStep
 can express a measure but cannot name a window part. Following
@@ -210,28 +210,34 @@ this projection in the concrete view agreement. #1420 must carry that
 agreement into the linked reading. A general extension of chapter 7's
 row representation belongs to #2018.
 
-#### Execution (#1901)
+#### Execution (#2462, originally #1901)
 
-The universal goals require a successful link for each environment and
-each formed start with no arguments. The caller can retain its own roots.
-The host boundary represents opaque ExitStatus by the case's encoding of
-a byte. The first root reply can encode any byte. The external assumptions
-are correct allocation when resources are available and appendix B's
-correspondence of a permitted reply to its argument. Exhaustion and host
-termination remain external stops. This updates the earlier trust list.
-Execution of the supplied definitions against their operation rows,
-including the two specialized library calls, is a model obligation for
-#1901, never an allocator or host promise.
+The seven statements in `proof/Whitefoot/ThirdCaseExecution.lean` have
+proofs in [ThirdCaseProof](../../../proof/Whitefoot/ThirdCaseProof/).
+Each theorem in namespace `Kernel` has the goal's name with a lowercase
+initial. The universal results quantify over `InputsAllowed` and formed
+starts with empty arguments. The caller may retain storage and objects.
+The first root reply can encode any byte. Only the conclusion identifying
+the returned byte with the argument uses the host correspondence in
+`StatusHistory`. The model relies on correct allocation when resources
+are available. Exhaustion and host termination remain external stops.
 
-| Goal | Inputs and remaining obligations |
+`Scan.lean` computes a comparison sequence with the linked constructor
+and append bodies, ignoring turn restrictions and exhaustion.
+`Simulation.lean` relates actual executions to prefixes of that sequence,
+allowing a final host termination. The kernel checks that the scan reaches
+completion within its bound. The historical probe's length plays no part
+in the proof.
+
+| Goal | Proof and result |
 | --- | --- |
-| NeverStuck | Check every strand at every reachable linked machine, including supplied steps. |
-| RaceFree | Exclude races on the entire trace of every such machine. |
-| FactsHold | For every execution with no overlap taken, project points for arrivals only, retaining frames and returns. Require a recorded state and Covers at each source arrival. |
-| Progress | Bound execution length, identify every stepping strand and account for final machines by completion, exhaustion or incompatible input order. The host call and entry return take successive host turns. Only the return takes an ending turn. |
-| Release | On normal completion observe one allocation at the constructor, transfer of the same value into total, one free at its return and no residual program allocation. Exclude pre-existing caller roots. |
-| Status | Prove the argument 12 independently of the reply and the returned outcome on normal completion. With the host history condition this gives status 12. |
-| Normal | Exhibit a permitted environment, link, history and completed execution from the empty start with the call and release. |
+| NeverStuck | `Simulation.lean` excludes a stuck strand at every reachable machine, including supplied steps. |
+| RaceFree | `Simulation.lean` and `Trace.lean` show that the whole trace belongs to the root strand. |
+| FactsHold | `Arrivals.lean` transfers actual source arrivals to the comparison. `Coverage.lean` checks valuations against their records and proves that even absent bindings after a move or release agree with the full store. |
+| Progress | `Simulation.lean` bounds the execution tail by 101 and identifies the root as the only stepping strand. `Turns.lean` accounts for completion, exhaustion and blocked orders at the host call and entry return. |
+| Release | `Release.lean` proves one allocation, transfer of that value to `total`, one free at its return and no residual program allocation on normal completion. Counts exclude caller roots. |
+| Status | `Status.lean` proves the argument is 12 independently of the reply. Normal completion returns that reply, hence status 12 under the history condition. |
+| Normal | `Normal.lean` exhibits a permitted link and completed execution from the empty start, with the call and release, and establishes the history condition at every reachable machine in that environment. |
 
 #### Composition (#1420)
 
