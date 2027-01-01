@@ -442,6 +442,18 @@ def stateHandBack (inside : Bool) : Source :=
     let want := (inside, inside, if inside then [(p, 2, SiteForm.run)] else [])
     unless got == want do throw <| IO.userError s!"state hand-back at {p}: {reprStr got}"
 
+/-- On the second visit the name of the state is the same, but r may
+still hold the first visit's reference. -/
+#guard Id.run do
+  let src := programOf (["fn paint(h: &Shared<u64>, x: u64, flip: Bool) -> result: unit reads(h) waits {",
+    "  let r = &x;"] ++ times 2 ["    atomic a = &h^ {", "      if i == 0_u64 {", "        set r = a;",
+      "      }", "      if flip {", "        set r = &x;", "      }", "      let k = 1_u64;", "    }"] ++
+    ["  return unit;", "}"])
+  let some f := src.fn? "paint" | return false
+  let p := [1, 0, 0, 0, 1]
+  let c := MemberCtx.of params src f [] (.statement p p)
+  return !(c.alwaysValid (binderName "r" [0]))
+
 /-- A reference to `place`, formed beside an independent binding. -/
 def formedBeside (param place : String) : Source :=
   programOf [s!"fn form({param}) -> result: unit pure \{", s!"  let r = &{place};", "  let k = 1_u64;",
