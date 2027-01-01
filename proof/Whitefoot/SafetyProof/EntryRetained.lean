@@ -25,22 +25,30 @@ open _root_.Kernel.InOrder _root_.Kernel.InOrder.Numbering
 variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] {R : Realized C P Ty} {sizes : Extra}
   {m : Machine P} {b : Body Ty}
 
-/-- An execution that has taken no permission writes the bindings of the
-entry's caller only under the places the entry's `writes` entries select. -/
-theorem serial_writes (reach : (inOrder R sizes m).Reached (InOrder.project (ofExtra sizes) R.nodeOf m))
-    (body : R.prog[0]? = some b) (lent : (Code.entryStart (P := P) R.code).caller ≠ []) :
-    ∀ e ∈ stepEvents (Machine.start R.code) m,
-      CallerWritesUnder (startWrites b (Code.entryStart (P := P) R.code)) e := by
+/-- A run writes the bindings of the entry's caller only under the places the
+entry's `writes` entries select. The run may make self-tail calls and owe the
+ends of the activations they replace. -/
+theorem run_writes {S : SeqRun C P Ty} (reach : S.Reached m) (body : S.prog[0]? = some b)
+    (lent : (Code.entryStart (P := P) S.code).caller ≠ []) :
+    ∀ e ∈ stepEvents (Machine.start S.code) m,
+      CallerWritesUnder (startWrites b (Code.entryStart (P := P) S.code)) e := by
   obtain ⟨new, grows, all⟩ := CallerWrites.caller_events (b := b) reach body ⟨rfl, lent⟩
-  have same : m.trace = (Machine.start R.code : Machine P).trace ++ new.toArray := grows
-  have events : stepEvents (Machine.start R.code) m = new := by
+  have events : stepEvents (Machine.start S.code) m = new := by
     unfold stepEvents
-    rw [same, Array.toList_append, List.toList_toArray,
-      show (Machine.start R.code : Machine P).trace.size = (Machine.start R.code : Machine P).trace.toList.length by simp,
+    rw [grows, Array.toList_append, List.toList_toArray,
+      show (Machine.start S.code : Machine P).trace.size = (Machine.start S.code : Machine P).trace.toList.length by simp,
       List.drop_left]
   intro e he a kind writes x root
   rw [events] at he
   exact (all e he).writes a kind (fun read => by simp [Access.writes, read] at writes) x root
+
+/-- So does an execution that has taken no permission, whose run has its store
+and its trace. -/
+theorem serial_writes (reach : (inOrder R sizes m).Reached (InOrder.project (ofExtra sizes) R.nodeOf m))
+    (body : R.prog[0]? = some b) (lent : (Code.entryStart (P := P) R.code).caller ≠ []) :
+    ∀ e ∈ stepEvents (Machine.start R.code) m,
+      CallerWritesUnder (startWrites b (Code.entryStart (P := P) R.code)) e :=
+  run_writes (S := inOrder R sizes m) reach body lent
 
 /-- Through a parameter the entry's row names, each frozen object the argument
 reaches has a route that keeps it alive for a strand in the root's context, at
