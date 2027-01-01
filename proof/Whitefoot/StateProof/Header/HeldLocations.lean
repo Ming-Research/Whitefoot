@@ -58,6 +58,26 @@ def NamesHeld (σ : StateSetting) (locs : List HeaderLoc) (root : String) (proje
 variable {locs : List HeaderLoc} {root : String} {projection : Option String} {base : Option Place}
   {parent : Option Held} {ty refTy : Option σ.Ty} {g : Held} {cs : List (Option Owned)}
 
+/-- A range parameter is viewed through the elements of its entry capture.
+Only these elements, in order, occur in the version of the root. -/
+def storeView (projection : Option String) (base : Option Place) (parent : Option Held) (s : Store) :
+    Option Owned :=
+  match projection with
+  | none => base.bind (ownedAt s)
+  | some _ => parent.bind (captureContents s)
+
+theorem landed_content {p : Place} {q : Path} (lands : LandsFrom projection base parent p q) (s : Store) :
+    (storeView projection base parent s).bind (·.at? q) = ownedAt s p := by
+  cases projection with
+  | none =>
+    obtain ⟨a, rfl, rfl⟩ := lands
+    exact (ownedAt_suffix s a q).symm
+  | some c =>
+    obtain ⟨b, es, ks, i, e, rest, rfl, he, rfl, rfl⟩ := lands
+    change (projectRange s es).at? ([i] ++ rest) = _
+    rw [rel_at?_append, projectRange_get, he, ownedAt_suffix]
+    rfl
+
 /-- A write looks only at locations of its own root. Its source may
 have other alternatives, including ones from a join. -/
 theorem NamesHeld.within (laws : StateLaws σ) (ref : String) {c : Option Owned}

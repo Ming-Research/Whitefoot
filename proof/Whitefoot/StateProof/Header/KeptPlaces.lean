@@ -64,26 +64,6 @@ open NamedPlaces
 variable {σ : StateSetting} {projection : Option String} {base : Option Place} {parent : Option Held}
   {s t : Store} {p : Place} {q : Path}
 
-/-- A range parameter is viewed through the elements of its entry capture.
-Only these elements, in order, occur in the version of the root. -/
-def storeView (projection : Option String) (base : Option Place) (parent : Option Held) (s : Store) :
-    Option Owned :=
-  match projection with
-  | none => base.bind (ownedAt s)
-  | some _ => parent.bind (captureContents s)
-
-theorem landed_content (lands : LandsFrom projection base parent p q) (s : Store) :
-    (storeView projection base parent s).bind (·.at? q) = ownedAt s p := by
-  cases projection with
-  | none =>
-    obtain ⟨a, rfl, rfl⟩ := lands
-    exact (ownedAt_suffix s a q).symm
-  | some c =>
-    obtain ⟨b, es, ks, i, e, rest, rfl, he, rfl, rfl⟩ := lands
-    change (projectRange s es).at? ([i] ++ rest) = _
-    rw [rel_at?_append, projectRange_get, he, ownedAt_suffix]
-    rfl
-
 /-- What a call keeps of the path in the store, for a single place. -/
 def Above (s t : Store) (p : Place) : Prop :=
   ∀ d : Place, d.covers p = true → d ≠ p → tagAt t d = tagAt s d

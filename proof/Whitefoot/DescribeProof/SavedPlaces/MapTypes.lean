@@ -26,7 +26,8 @@ theorem NamedPlaces.Named.typed_at (laws : StateLaws σ) {l : HeaderLoc} {T : SP
     (base : ReadBase σ ty (some w) projected)
     (under : projected = true → q ≠ []) (found : w.at? q = some m) :
     σ.typed m el = true := by
-  have steps := wildParts_tags _ _ _ _ (q, el) n.along
+  have steps : TagSteps σ projected ty (trail l T) (tagsTo (some w) q) el :=
+    wildParts_tags _ _ _ _ (q, el) n.along
   cases projected with
   | false =>
     have typed : σ.typed w ty = true := base w rfl
@@ -68,6 +69,31 @@ theorem SavedInput.NamesHeld.map_typed (laws : StateLaws σ)
     obtain ⟨_, _, _, i, _, tail, _, _, eq, _⟩ := lands
     rw [eq]
     exact List.cons_ne_nil _ _
+
+/-- At formation the store contains the map even for an empty selection.
+Only the version needs a separate occupancy proof when it differs from
+the store. Compare the map before enumerating any keys. -/
+theorem SavedInput.selection_present {projection : Option String} {base : Option Place}
+    {parent : Option Held} {p : Place} {s : Store} {version storage : Option Owned}
+    (view : storage = storeView projection base parent s)
+    (there : (ownedAt s p).isSome = true)
+    (other : version ≠ storage → ∀ q, LandsFrom projection base parent p q →
+      (version.bind (·.at? q)).isSome = true)
+    (q : Path) (lands : LandsFrom projection base parent p q)
+    (w : Owned) (mem : some w ∈ [version, storage]) : (w.at? q).isSome = true := by
+  have actual : (storage.bind (·.at? q)).isSome = true := by
+    rw [view, landed_content lands]
+    exact there
+  rcases List.mem_cons.1 mem with eq | rest
+  · have saved : (version.bind (·.at? q)).isSome = true := by
+      by_cases same : version = storage
+      · rw [same]
+        exact actual
+      exact other same q lands
+    rw [← eq] at saved
+    exact saved
+  · rw [← List.mem_singleton.1 rest] at actual
+    exact actual
 
 /-- Obtain the parent tags and selection from the version and storage
 read bases, without assuming a typed lookup at the map itself. -/
