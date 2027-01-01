@@ -512,6 +512,90 @@ theorem stackedReads {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine Sour
 #print axioms boundaryReads
 #print axioms boundaryDistinct
 
+
+variable {D Ty : Type} {R : Realized (Started SiteCode) SourcePt Ty}
+  {S : SeqRun D (InOrder.Point SourcePt) Ty} [Code D (InOrder.Point SourcePt)]
+  {m : Machine SourcePt} {b q : Machine (InOrder.Point SourcePt)}
+  {k : InOrder.Kept} {steps : StrandId → Nat → Nat}
+
+private theorem stackCalm (R : Realized (Started SiteCode) SourcePt Ty)
+    (m : Machine SourcePt) (fs : List (Frame SourcePt))
+    {g : Frame (InOrder.Point SourcePt)} {rest : List (Frame (InOrder.Point SourcePt))}
+    (top : boundaryStack R.nodeOf m fs = g :: rest) : moving R g.point = false := by
+  cases fs with
+  | nil => cases top
+  | cons f fs =>
+    change (push R.nodeOf (boundaryFrame m f) (stack R.nodeOf (fs.map (boundaryFrame m)))).map
+      statementSpeaker = g :: rest at top
+    cases tail : stack R.nodeOf (fs.map (boundaryFrame m)) with
+    | nil => rw [tail] at top; cases top; rfl
+    | cons y ys =>
+      rw [tail, push] at top
+      split at top
+      · cases top
+        unfold represent
+        split
+        · rfl
+        · simp only [statementSpeaker]
+          split <;> rfl
+      · cases top
+        rfl
+
+/-- All strands at the boundary have left the inserted points, even if
+the execution did not choose them. -/
+theorem boundaryCalm (atQ : S.At q) (moves : S.moving = moving R)
+    (stacks : b.strands = m.strands.map (strand InOrder.Point.own (boundaryStack R.nodeOf m) steps))
+    (carry : k.Carries b q) : S.Calm q := by
+  intro st mem g rest top
+  have found : q.strand? st.id = some st := OwnStep.find?_of_nodup atQ.strandIds_nodup mem
+  have same : SameStrand (b.strand? st.id) (some st) := by
+    rw [← found]
+    exact carry.strands st.id
+  obtain ⟨x, hit, eq⟩ := Option.map_eq_some_iff.mp
+    (show (b.strand? st.id).map Strand.unrecorded = some st.unrecorded from same)
+  have frames : x.frames = g :: rest := (congrArg Strand.frames eq).trans top
+  have listed : x ∈ b.strands := List.mem_of_find?_eq_some hit
+  rw [stacks] at listed
+  obtain ⟨u, _, rfl⟩ := List.mem_map.mp listed
+  rw [moves]
+  exact stackCalm R m u.frames frames
+
+theorem boundaryRunning {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    {fs : List (Frame SourcePt)} (run : RunningFrame R.code R.env m s st f)
+    (frames : st.frames = f :: fs) (atQ : S.At q)
+    (moves : S.moving = moving R) (idles : S.idle = idle R)
+    (stacks : b.strands = m.strands.map (strand InOrder.Point.own (boundaryStack R.nodeOf m) steps))
+    (ended : b.ended = m.ended) (carry : k.Carries b q)
+    (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w))
+    (active : R.nodeOf.memberEnd (m.statementFrame f).point = none)
+    (pair : ∀ w, f.point.caller = some (.member w) →
+      f.act ≠ w.base ∧ f.dests = [] ∧ f.children = [] ∧
+      ∃ g rest, stack R.nodeOf (fs.map (boundaryFrame m)) = g :: rest ∧ g.act = w.base) :
+    ∃ z g, S.Running q s z g ∧ g.point = .own (m.statementFrame f).point ∧
+      g.act = (m.statementFrame f).act ∧ g.origin = f.origin := by
+  obtain ⟨_, live, found, pending, modeRun, _⟩ := run
+  obtain ⟨g, rest, top, point, act, origin⟩ := boundaryTop R.nodeOf m f fs role active pair
+  let read := strand InOrder.Point.own (boundaryStack R.nodeOf m) steps
+  have hit : b.strand? s = some (read st) := by
+    unfold Machine.strand?
+    rw [stacks, List.find?_map]
+    exact congrArg (Option.map read) found
+  have same : SameStrand (q.strand? s) (some (read st)) := by
+    rw [← hit]
+    exact (carry.strands s).symm
+  obtain ⟨z, lookup, eq⟩ := Option.map_eq_some_iff.mp
+    (show (q.strand? s).map Strand.unrecorded = some (read st).unrecorded from same)
+  refine ⟨z, g, ?_, point, act, origin⟩
+  refine ⟨⟨atQ, ?_, boundaryCalm atQ moves stacks carry⟩, carry.ended.symm.trans (ended.trans live),
+    lookup, ?_, ?_, rest, ?_⟩
+  · rw [point, idles] <;> rfl
+  · exact (congrArg Strand.pending eq).trans pending
+  · exact (congrArg Strand.mode eq).trans (congrArg (mode InOrder.Point.own) modeRun)
+  · exact (congrArg Strand.frames eq).trans ((congrArg (boundaryStack R.nodeOf m) frames).trans top)
+
+#print axioms boundaryCalm
+#print axioms boundaryRunning
+
 end Boundary
 
 section Projection
