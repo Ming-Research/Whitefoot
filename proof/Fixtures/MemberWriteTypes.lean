@@ -87,6 +87,25 @@ example : ¬ ConcretePath tagged "choice" (.agg false 1 (.vacant .nil)) [0] (som
   · exact (by decide : ("shared" : String) ≠ "u64") (Option.some.inj part)
   · exact (by decide : ("u64" : String) ≠ "word") word
 
+/-- A descriptor word stands at no other type than that of a word. -/
+example {T : Type} {tc : TypeCells T} {t u : T} {v : Owned} {path : Path}
+    (word : typeAtPath tc t v path = none) (other : u ≠ tc.word) : ¬ ConcretePath tc t v path (some u) := by
+  rintro ⟨w, eq, part | ⟨same, _⟩⟩
+  · cases word.symm.trans part
+  · exact other ((Option.some.inj eq).trans same)
+
+/-- A copy that holds a contribution when the member starts is a start of
+the walk like any other occupied root. -/
+example {rootTy : Machine SourcePt → Root → Option String} {typeOf : SitePlace → Option String}
+    {listed : Machine SourcePt → SitePlace → Place → Prop} {m : Machine SourcePt} {key : SitePlace}
+    {owner : ActId} {i : Nat} {v : Owned} (held : m.store.root? (copyPlace owner i).root = some (.owned v))
+    (read : rootTy m (copyPlace owner i).root = some "u64") (type : typeOf key = some "u64") :
+    m.store.holds (copyPlace owner i) = true ∧ PositionBasis rootTy typeOf listed m key (copyPlace owner i) := by
+  refine ⟨?_, fun l lt => absurd lt (Nat.not_lt_zero l), rfl, "u64", read, .inl ⟨rfl, type⟩⟩
+  show (m.store.root? (copyPlace owner i).root).isSome = true
+  rw [held]
+  rfl
+
 example (r : Root) : RowKept.Protected ⟨r, [1]⟩ ⟨r, [0, 0]⟩ :=
   RowKept.protect (by simp [Place.covers])
 

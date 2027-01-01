@@ -533,14 +533,10 @@ theorem WordInputs.words {T Q : Type} {code : Started SiteCode} {env : Env} {J :
   obtain ⟨rootTy, track, initial, node, nodes, facts⟩ := I.local_
   intro m n src past free step u path
   obtain ⟨R, regions, exports⟩ := facts m n src past free step
-  have history : History code env n tc rootTy := by
-    refine ⟨siteCode_handlesNotMade (I.handles m n src past free step),
-      places m n src past free step, siteCode_guardsNameNoWord code.code,
-      counted m n src past free step, ?_⟩
-    intro a b s on
-    have pass : PassesThrough code env n a := ⟨on.before, .step _ _ _ _ on.step on.after⟩
-    obtain ⟨H, tracked, types⟩ := R.history.before R.first pass.1 pass.2
-    exact ⟨H, types, (R.roots a pass H tracked types).1⟩
+  have history : History code env n tc rootTy :=
+    siteHistory (places m n src past free step) (counted m n src past free step) (I.handles m n src past free step)
+      R.first R.history fun a b s on H tracked types =>
+        (R.roots a ⟨on.before, .step _ _ _ _ on.step on.after⟩ H tracked types).1
   exact wordCalls history regions R nodes (rows m n src past free step) exports path
 
 #print axioms WordInputs.words

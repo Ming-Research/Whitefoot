@@ -193,41 +193,6 @@ theorem orderedEdge {code : Started SiteCode} {ty : SourceTyping} {v : SourcePt 
 #print axioms afterRaceFree
 #print axioms orderedEdge
 
-variable {den : Machine P → Frame P → PlaceReading Q} {typeOf : Q → Option T} {outside : T → Prop}
-
-/-- What write typing does establish for a handle of a container.
-A write that the reader says may hold a shared handle can be a
-definition. In that case the old binding is empty. -/
-theorem externalWrite (typed : MemberWritesTyped c env views den tc typeOf outside rootTy)
-    (fits : LaunchesFitTheirViews c env J views den)
-    (choice : PermittedLaunches c env J views (Machine.start c))
-    {u last m n : Machine P} {s src : StepSource}
-    (past : Reaches c env (Machine.start c) u) (free : ¬ Race u.trace) (step : stepAt c env u s = some last)
-    (on : StepOn c env last m n src) {y : StrandId} {k : MemberKey}
-    (mem : (y,k) ∈ m.members) (taken : k.taken = true)
-    {i : Nat} {e : Event} {a : Access} (under : y <+: e.origin)
-    (low : m.trace.size ≤ i) (hit : n.trace[i]? = some e) (kind : e.kind = .access a)
-    (writes : a.writes = true) (program : n.objectReleaseAt i = false) (far : ¬ OwnRoot y a.place.root) :
-    ∃ t, rootTy m a.place.root = some t ∧ outside t ∧
-      ∃ b ∈ ((viewsAt c views last k.origin k.site).member k.index).accesses,
-        CoversWrite (denotesAt c env den last) k b a ∧
-        ((b.defines = true ∧ m.store.root? a.place.root = none) ∨ J.holdsHandle b.place = false) := by
-  obtain ⟨t, decl, out, b, listed, own, wr, empty, loc⟩ :=
-    typed u last s past free step m n src y k i e a on.before on.step on.after mem taken under
-      low hit kind writes program far
-  refine ⟨t, decl, out, b, listed, ⟨own, wr, ?_⟩, ?_⟩
-  · exact loc.imp_right fun ⟨q, x, at_, named, cover, _⟩ => ⟨q, x, at_, named, cover⟩
-  cases h : b.defines with
-  | true => exact .inl ⟨rfl, empty h⟩
-  | false =>
-    have clear := takenWritesNoHandle choice fits past free step on.before
-      (.step _ _ _ _ on.step on.after) y k mem taken
-    refine .inr (Bool.eq_false_iff.mpr fun yes => ?_)
-    have barred : J.writesHandle ((viewsAt c views last k.origin k.site).member k.index) = true :=
-      List.any_eq_true.mpr ⟨b, listed, by simp [own, wr, h, yes]⟩
-    rw [clear] at barred
-    contradiction
-
 /-- A concrete way for the creation check to fail, even at a definition
 of a previously empty binding. No access of the word is required. -/
 theorem published {m : Machine P} {V : Views Q} {y : StrandId} {k : MemberKey}

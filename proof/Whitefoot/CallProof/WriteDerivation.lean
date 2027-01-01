@@ -270,7 +270,7 @@ theorem MemberLaunch.produced (L : MemberLaunch c env ms p j st g members cells 
       · obtain ⟨rfl, X', h', store', evs₂, vs, look', ran', late⟩ := last
         cases Option.some.inj (look.symm.trans look')
         obtain ⟨rfl, callers, _, _⟩ := ran_same ran ran'
-        exact .own (w.made.of_return reach turn before issued open_ look ran' (kept' rfl callers) late)
+        exact .own (MadeAt.of_return w.made reach turn before issued open_ look ran' (kept' rfl callers) late)
       · exact .inside ⟨⟨_, _, _, _, _, _, _, _, _, before, issued, open_, strand, last⟩⟩
   | late late =>
     cases late with
