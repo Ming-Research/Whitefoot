@@ -306,6 +306,23 @@ theorem staticValidityIsRefValid (runs : R.runs m st f fn j) (an : Analysis Ty) 
   rw [← k.act]
   exact SeqRun.staticValidityIsRefValid _ _ Ty (inOrder R sizes m) _ _ g fn j there an r analysis valid
 
+/-- `Kernel.NoHoleObserved` of a frame read so. -/
+theorem noHoleObserved {b : Body Ty} {node : Node Ty} (runs : R.runs m st f fn j)
+    (body : R.prog[fn]? = some b) (atBody : b.nodes[j]? = some node) {e : Ev Ty} (event : e ∈ node.evs.head?.toList)
+    {p : RPlace Ty} (place : p ∈ e.places) {base : RPlace Ty} {t : Ty} {i : Sym} (slot : p = base.extend [.index t i])
+    (bounded : boundedIn (R.pr fn j) p = true) (variants : variantsProved (R.pr fn j) p = true)
+    (typed : stepsTyped R.tc b p = true) (parts : namesPart p = false) {sel : Sel}
+    (select : resolvePlace R.tc b (R.val m f) m.store f.readAct p = some sel) :
+    ∀ q ∈ sel.places, m.store.holds q = true := by
+  obtain ⟨sizes, s, rest, g, gs, _, there, k⟩ := read_of_runs runs
+  have all : ∀ (val : Valuation) (act : ActId),
+      (inOrder R sizes m).val (InOrder.project (ofExtra sizes) R.nodeOf m) g = val →
+      g.act = act → resolvePlace R.tc b val m.store act p = some sel → ∀ q ∈ sel.places, m.store.holds q = true := by
+    rintro _ _ rfl rfl picked
+    exact SeqRun.noHoleObserved _ _ Ty (inOrder R sizes m) _ _ g fn j there b node body atBody e event p place base t i
+      slot bounded variants typed parts sel picked
+  exact all _ _ (k.val_eq (last := m)) k.act select
+
 /-- `Kernel.ReleaseWalkOrder` where no site was taken. -/
 theorem releaseWalkOrder (given : RunPremises R.code R.env R.tc R.pr R.prog R.nodeOf R.val m) :
     (∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk R.tc t) ∧
@@ -549,6 +566,10 @@ theorem noReferenceInValues : NoReferenceInValues :=
 theorem staticValidityIsRefValid : StaticValidityIsRefValid :=
   fun _ _ _ _ _ _ _ _ _ _ _ _ runs an r analysis valid => InOrder.staticValidityIsRefValid runs an r analysis valid
 
+theorem noHoleObserved : NoHoleObserved :=
+  fun _ _ _ _ _ _ _ _ _ _ _ _ runs _ _ body atBody _ event _ place _ _ _ slot bounded variants typed parts _ select =>
+    InOrder.noHoleObserved runs body atBody event place slot bounded variants typed parts select
+
 theorem releaseWalkOrder : ReleaseWalkOrder :=
   fun _ _ _ _ _ _ _ _ premises => InOrder.releaseWalkOrder premises
 
@@ -575,6 +596,22 @@ theorem premises_of_realizes (m : Machine P) (here : OrderedAt R.code R.env m) (
     R.premises m :=
   InOrder.premises_of_realizes real holds constants keeps bare exits starts waiting contents frozen rows plain here.1 here.2
     clean
+
+/-- The conclusion of `NoHoleObserved` at every machine of such an execution,
+from the facts about the whole program alone. -/
+theorem noHoleObserved_of_realizes (m : Machine P) (here : OrderedAt R.code R.env m) (clean : ¬ Race m.trace)
+    {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} (running : RunningFrame R.code R.env m s st f)
+    (point : R.nodeOf f.point = some (fn, j)) {b : Body Ty} {node : Node Ty} (body : R.prog[fn]? = some b)
+    (atBody : b.nodes[j]? = some node) {e : Ev Ty} (event : e ∈ node.evs.head?.toList) {p : RPlace Ty}
+    (place : p ∈ e.places) {base : RPlace Ty} {t : Ty} {i : Sym} (slot : p = base.extend [.index t i])
+    (bounded : boundedIn (R.pr fn j) p = true) (variants : variantsProved (R.pr fn j) p = true)
+    (typed : stepsTyped R.tc b p = true) (parts : namesPart p = false) {sel : Sel}
+    (select : resolvePlace R.tc b (R.val m f) m.store f.readAct p = some sel) :
+    ∀ q ∈ sel.places, m.store.holds q = true :=
+  InOrder.noHoleObserved
+    ⟨premises_of_realizes real holds constants keeps bare exits starts waiting contents frozen rows plain m here clean,
+      ⟨s, running⟩, point⟩
+    body atBody event place slot bounded variants typed parts select
 
 end
 

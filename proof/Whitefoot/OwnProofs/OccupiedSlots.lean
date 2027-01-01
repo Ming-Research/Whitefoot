@@ -982,7 +982,7 @@ private theorem binding_routes {x : String} (law : LawfulCells tc) (plain : Stat
     apply route_typed plain (List.all_eq_true.mp all q mem)
     intro frozen
     obtain ⟨_, same⟩ := (ov_range_ok (List.all_eq_true.mp ranges _ (ov_root?_mem get))).1 q mem
-    have root : q.root = base.root := congrArg Place.root same
+    have root : q.root = base.root := by rw [same]; rfl
     obtain ⟨_, _, fits, ⟨_, e, _, _, decl, routes⟩, tree⟩ :=
       support (show base.root.isFrozen = true by rw [← root]; exact frozen)
     have eq := (EntriesTyped.elem_of_rangeElem decl).symm.trans elem
