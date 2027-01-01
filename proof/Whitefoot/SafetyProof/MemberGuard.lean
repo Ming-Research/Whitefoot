@@ -98,7 +98,6 @@ private theorem quietGuard {code : Started SiteCode} {env : Env} {a b : Machine 
     change (a.afterStampedRow parent.id a.store events w).trace.toList = _
     rw [Machine.afterStampedRow_eq, PlaceFrame.trace_note,
       ChildEvents.emit_trace _ _ _ (FrameStep.inv_reaches reach (FrameStep.inv_start code)).record]
-    rfl
   intro ev mem other diff noJoin
   rw [StepCounts.stepEvents_append trace] at mem
   obtain ⟨k, listed, rfl⟩ := List.mem_map.mp mem
@@ -118,10 +117,12 @@ private theorem quietGuard {code : Started SiteCode} {env : Env} {a b : Machine 
     obtain ⟨owner, name, root⟩ := reachedWholeBinding reach look act x
     unfold Strand.reached at root
     rw [root]
-    simp only [directE, ne, join, WindowStamp.kind, Event.shared, WindowStamp.access,
-      Access.shared, Place.binding, Bool.false_and, Bool.false_or]
+    simp only [directE, ne, WindowStamp.kind, Event.shared, WindowStamp.access,
+      Access.shared, Place.binding, Bool.false_and, Bool.false_or, Bool.or_false]
+    exact join
   · obtain ⟨boundary, _, rfl⟩ := List.mem_map.mp window
-    simp only [directE, ne, join, Event.shared, Bool.false_and, Bool.false_or]
+    simp only [directE, ne, Event.shared, Bool.false_and, Bool.false_or, Bool.or_false]
+    exact join
 
 private theorem savedWords {parent : Strand SourcePt} {s : Store} {events : List RowEvent}
     {lower upper : Place} {home : String → ActId} {names : List String}
