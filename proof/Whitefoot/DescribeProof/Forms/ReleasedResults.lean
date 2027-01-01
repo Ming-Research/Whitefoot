@@ -213,7 +213,7 @@ theorem Here.results_released (h : Here R src m prior s f strand fn s0 st0 input
       obtain ⟨pi, rd, fuel, written, _, read⟩ := moved_row_exact (sp := R.stateParams src) h.caller h.fn_ h.stands
         listed moved (by rw [third]; decide) (by rw [third]; decide)
       exact ⟨pi, rd, fuel, written, read⟩
-  have row := h.atRow premises.static expressions writes read
+  have row := h.atRow (h.after_start (by omega)) premises.static expressions writes read
   have begun := h.begun premises.validity source read
   have point : f.point = ⟨fn.name, f.point.pos, 3, none⟩ := RootTypes.source_same h.named rfl third h.caller
   rw [point] at row begun

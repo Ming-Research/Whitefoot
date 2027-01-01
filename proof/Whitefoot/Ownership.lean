@@ -64,6 +64,9 @@ structure AtomicHead (Ty : Type) where
   guard : List (RPlace Ty) := []
   beside : List (String × RPlace Ty) := []
   before : Nat := 0
+  /-- Bindings of settling states opened outside the declaring module.
+  Keep their names separate from the machine's choice of a target. -/
+  externalSettling : List String := []
 
 /-- Every binding of a statement with its handle's place, in written order. -/
 def AtomicHead.named {Ty : Type} (g : AtomicHead Ty) (x : String) (h : RPlace Ty) : List (String × RPlace Ty) :=
@@ -151,6 +154,8 @@ inductive Ev (Ty : Type) where
   | update (p : RPlace Ty) (f : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty))
   | swap (p q : RPlace Ty)
   | read (p : RPlace Ty)
+  /-- Copy the named holder before launch, without using its referent. -/
+  | prepareRef (x : String)
   | formRef (r : String) (p : RPlace Ty)
   | formRange (r : String) (base : RPlace Ty) (lo hi : Sym)
   | formEntries (r : String) (map keys : RPlace Ty) (i : Sym)
@@ -333,6 +338,9 @@ structure Holder (Ty : Type) where
   dependencies : List (SelectionDep Ty) := []
   /-- Every incoming binding captured a range of elements. -/
   capturedRange : Bool := false
+  /-- Every way here has bound the variable, whether or not the reference is
+  still valid. A variable of which this fails may hold no value. -/
+  bound : Bool := true
   deriving DecidableEq, Repr
 
 /-- The binding occurrence a row reads through, with the steps it adds. -/
@@ -402,6 +410,33 @@ def Body.decl? (b : Body Ty) (x : String) : Option (Ty × BindMode) :=
 /-- Whether a name is a reference variable of the body. -/
 def Body.isRef (b : Body Ty) (x : String) : Bool :=
   (b.decl? x).map (·.2) == some .ref
+
+/-- A read of the reference binding itself, before any referent step. -/
+def Ev.preparedName : Ev Ty → Option String
+  | .prepareRef x => some x
+  | _ => none
+
+omit [DecidableEq Ty] in
+theorem Ev.prepareRef_of_name {e : Ev Ty} (named : e.preparedName.isSome = true) : ∃ x, e = .prepareRef x := by
+  cases e with
+  | prepareRef x => exact ⟨x, rfl⟩
+  | _ => simp [Ev.preparedName] at named
+
+/-- A node that prepares no reference. -/
+def Node.Ordinary (node : Node Ty) : Prop :=
+  ∀ e ∈ node.evs, e.preparedName = none
+
+/-- A node that prepares references does nothing else: every event copies a
+reference variable, or none does [PAR-1]. -/
+def preparationsAlone (events : List (Ev Ty)) : Bool :=
+  events.all (fun e => e.preparedName.isNone) || events.all fun e => e.preparedName.isSome
+
+/-- Compare the entire node before attempting the first access. A normal
+evaluation may resolve a holder but cannot contain a preparation event. -/
+def Body.matchesPreparation (b : Body Ty) (expected : Option (List String)) (events : List (Ev Ty)) : Bool :=
+  match expected with
+  | none => events.all fun e => e.preparedName.isNone
+  | some names => names.all b.isRef && events.map Ev.preparedName == names.map some
 
 /-- Whether a name is an own-mode binding of the body. -/
 def Body.isOwn (b : Body Ty) (x : String) : Bool :=
@@ -530,7 +565,7 @@ def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnReje
   | none, _ => none
 
 -- spec OWN-1 0d78b1052b89a31f
--- spec OWN-1 882747cbf72dfb93
+-- spec OWN-1 3087a19758822a39
 -- spec WIN-3 54d83f6f4b021641
 -- spec WIN-3 5f82cccf7b68498f
 -- spec WIN-3 b05bb1afbf2a2c50

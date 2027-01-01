@@ -3301,7 +3301,7 @@ mod tests {
                     refinement_witnesses: Vec::new(),
                     handle_watch: None,
                     call_value: true,
-                    read_only_state: false,
+                    read_only_state: None,
                 };
                 let mut bindings = HashMap::from([(id, local)]);
                 let capture =
@@ -3404,7 +3404,7 @@ mod tests {
             refinement_witnesses: Vec::new(),
             handle_watch: None,
             call_value: false,
-            read_only_state: false,
+            read_only_state: None,
         };
         for measure in [
             CheckedMeasure::Length,
@@ -3860,7 +3860,7 @@ mod tests {
                         refinement_witnesses: Vec::new(),
                         handle_watch: None,
                         call_value: false,
-                        read_only_state: false,
+                        read_only_state: None,
                     },
                 )])
             };

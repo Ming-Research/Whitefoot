@@ -199,9 +199,9 @@ theorem Here.spent_several (h : Here R src m prior s f strand fn s0 st0 inputs)
   have ordinary : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase := by
     rw [second]
     decide
-  have source := (h.source_or_blocked ordinary jumps).resolve_right fun blocked =>
+  obtain ⟨role, source⟩ := (h.source_or_blocked ordinary jumps).resolve_right fun blocked =>
     ((blocked (fun _ _ _ => False) False).1 _ _ _ ran).elim
-  obtain ⟨pi, fuel, stmt, _, rowEq, row, _⟩ := h.second_row premises expressions writes none_ moves second
+  obtain ⟨pi, fuel, stmt, _, rowEq, row, _⟩ := h.second_row role premises expressions writes none_ moves second
   have ret : pi.stmt.prod = "return_stmt" := by
     rw [stmt]
     exact (partMove_prod moves).trans kind
@@ -258,7 +258,7 @@ theorem Here.spent_several (h : Here R src m prior s f strand fn s0 st0 inputs)
     · exact stays_stops (stops_outside _)
   have comes := comes_exprs (prm := R.params src) (src := R.source src) (fuel := fuel)
     (ExitHistory.recording (row_runs (premises.runsAt free reach) h.ready h.at_).1) h.reach_plain
-    (reads_off premises free reach h.ready h.at_ h.reach_plain _) named (uses z there) rest
+    (reads_off premises free reach role h.ready h.at_ h.reach_plain _) named (uses z there) rest
   rw [← guarded] at comes
   rw [after_trace]
   exact comes _ _ .entry _ _ _ ran

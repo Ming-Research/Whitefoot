@@ -114,7 +114,7 @@ theorem body_gives (returned : ReturnedReferencesValid) (supplied : SuppliedRetu
     (closed covered formed typed others rows ways references reads R w permits src env start received pr free m prior so)
     ret agrees contract ctx resultTy (fun closing => ⟨_, _, _, target, name, closing⟩) run at_.into signed.entered
     formedCall argsAt kept.named kept.returned arrived (Others.read_ready lands ready)
-    (fun p hp => (signed.plain p hp).1) atEntry initial (final_constants ret ending kept.same) ending
+    (fun p hp => (signed.plain p hp).1) atEntry kept.counts initial (final_constants ret ending kept.same) ending
     (entry_agrees gives hv cover argForm argsAt signed.signature bound) (fun _ _ _ => kept.history) kept.reads
 
 end Kernel.DescribeProof.CalleeEnds

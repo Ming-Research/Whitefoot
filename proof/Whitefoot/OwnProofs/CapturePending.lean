@@ -26,6 +26,14 @@ private theorem stack_of_replace {x : Strand P} {u : Machine P} {e : List Effect
   obtain ⟨y, hy, frames⟩ := same_stacks look id stack strands found
   exact frames.trans (congrArg Strand.frames (Option.some.inj (hy.symm.trans look)))
 
+/-- A strand with something pending runs no row. -/
+theorem Idle.pending {act : ActId} (look : m.strand? s = some st) (due : st.pending ≠ []) :
+    Idle m n (.strand s) act := by
+  intro t y f rest turn found _ _ _ clear _ _ _
+  cases turn
+  obtain rfl := Option.some.inj (look.symm.trans found)
+  exact (due clear).elim
+
 /-- A cleanup without a delivery keeps the assignment. The selected
 frame can install its next row's operands separately with Landing.resume. -/
 theorem Landing.pending (account : Account R.toRealized m g.act prior rs v)
@@ -58,7 +66,7 @@ theorem Landing.pending (account : Account R.toRealized m g.act prior rs v)
         point, body, state, h, hx, valid, rfl⟩)
     have both := Paths.account (R := R) (m := m) (old := v) kept free after found mem point body state
       account.operands (.inl rfl)
-    exact ⟨both.1, both.2, fun _ _ => rfl, .kept⟩
+    exact ⟨both.1, both.2, fun _ _ => rfl, .kept (.inl rfl) (.pending look due), .same _ _⟩
   cases hp : st.pending with
   | nil => exact (due hp).elim
   | cons head tail =>
@@ -240,7 +248,7 @@ theorem Landing.delivery {o : ObjId} {d : Place} {tail : List Pending}
       exact same r (named_at reach live look was named).1
   have both := Paths.account (R := R) (m := m) (old := v) result free (before.tail (s := .strand s) step)
     found mem site code state account.operands (.inl rfl)
-  exact ⟨both.1, both.2, fun _ _ => rfl, .kept⟩
+  exact ⟨both.1, both.2, fun _ _ => rfl, .kept (.inl rfl) (.pending look (by rw [hp]; exact List.cons_ne_nil _ _)), .same _ _⟩
 
 omit [PointReading P] in
 /-- A pending step updates a strand record in place. In particular it
@@ -299,12 +307,12 @@ theorem pending_landings {past future : ActId → List (Nat × Nat)} {old : ActI
         (fun o p tail hp => delivery ⟨o, p, tail, hp⟩) mem
     by_cases empty : future h.act = []
     · rw [empty]
-      exact ⟨_, _, ⟨by simp, kept.account.paths⟩, kept.update, kept.waiting, kept.history⟩
+      exact ⟨_, _, ⟨by simp, kept.account.paths⟩, kept.update, kept.waiting, kept.history, .same _ _⟩
     obtain ⟨⟨rest, stack⟩, run, fresh⟩ := reading _ (List.mem_of_find?_eq_some found) h mem empty
     have was : h ∈ st.frames := frames ▸ mem
     obtain ⟨fn, j, b, a, _, point, body, state, _⟩ := start.agreed.share live s st look h was
     rw [← id] at found
-    obtain ⟨next, land⟩ := Landing.resume (R := R) kept free after found stack run point body state
+    obtain ⟨next, land⟩ := Landing.resume (R := R) kept (.pending look due) free after found stack run point body state
       (shape fn b body) (fresh fn j b point body) (same h.act)
     exact ⟨next, _, land⟩
   · intro t ht missing

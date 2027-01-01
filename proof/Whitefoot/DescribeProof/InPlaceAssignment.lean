@@ -345,6 +345,7 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
   obtain ⟨⟨pi, readAt⟩, read, shape⟩ :=
     assignment_row here.caller here.fn_ here.stands phase moved kind target expr decl inside f.readAct
   have sourceRow := (here.row ran ordinary).resolve_right (by simp [phase])
+  have role := here.unprepared ran ordinary
   have startRow : Code.rowAt (R.code src) f.point f.act =
       sourceRowOf (R.params src) (R.source src) posInfo f.point f.readAct := by
     rw [here.own]
@@ -354,7 +355,7 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
   obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_ read item shape called
   rw [exec] at ran
   rw [← held] at ran stood
-  have row := here.atRow h.static expressions writeActs readAt
+  have row := here.atRow role h.static expressions writeActs readAt
   obtain ⟨insideTarget, place, slots, fits⟩ :=
     assignment_typed here h.accepts h.reads h.laws at_ kind target expr decl built writes
   have went := assignment_follow (own := own) h free reach at_ typed writes row phase .plain

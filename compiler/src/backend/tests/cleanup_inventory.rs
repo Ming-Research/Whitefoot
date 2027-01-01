@@ -9,7 +9,7 @@
 use crate::backend::emitter::{emit_prepared_llvm, prepare_dispatch_layout, type_collections};
 use crate::target::TargetLayout;
 
-use super::{compile, match_dispatch::HANDLER_CELLS, system::with_ir};
+use super::{compile, match_dispatch::handler_words::HANDLER_CELLS, system::with_ir};
 
 const MANY: usize = 20;
 
