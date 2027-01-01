@@ -126,9 +126,8 @@ theorem source_ends (formed : SourceFormed prm src) (fn : src.fn? f.name = some 
       split <;> omega
     | none =>
       dsimp only
-      unfold statementMove?
-      split
-      · rename_i staged
+      by_cases staged : (stagedList? prm src f.name pi.stmt).isSome = true
+      · rw [statementMove?, ite_eq_left staged]
         have ret : pi.stmt.prod = "return_stmt" := by
           unfold stagedList? at staged
           split at staged
@@ -142,6 +141,7 @@ theorem source_ends (formed : SourceFormed prm src) (fn : src.fn? f.name = some 
           exact following_ok
         exact return_ends (pi := pi) formed ret fn (allowed ((prod_info info).trans (congrArg some ret)))
           (fun e he => (orig e he).1) arr
+      rw [statementMove?, ite_eq_right staged]
       cases move : partMove? pi.scope pi.stmt with
       | none =>
         have run := ready.run pi.scope ph phase act

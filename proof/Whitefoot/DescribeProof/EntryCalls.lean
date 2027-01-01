@@ -269,6 +269,24 @@ theorem moved_five {ph : Nat} (h : (if ph = afterPartMove then 0 else ph) = 5) :
 theorem later_eleven {k : String} : laterAt k afterPartMove ≠ true := by
   simp [laterAt, afterPartMove]
 
+/-- When a staged return has no current item, it cannot enter a
+callee. Only the return's later rows remain. -/
+theorem staged_quiet {pt : SourcePt} {pi : PosInfo} {act : ActId}
+    (staged : (stagedList? prm src pt.fn pi.stmt).isSome = true)
+    (inactive : listStage? prm src pt.fn pi.stmt pt.phase = none)
+    (phase : pt.phase = 0 ∨ laterAt pi.stmt.prod pt.phase = true ∨ pt.phase = afterPartMove) :
+    RowFinishes (BeginsNone pt.phase) (stmtRow (fun q _ => q) prm src posInfo pt act f pi) := by
+  apply stmtRow_quiet_of
+  rcases phase with zero | later | eleven
+  · obtain ⟨es, he⟩ := Option.isSome_iff_exists.mp staged
+    simp [listStage?, he, zero] at inactive
+  · exact .inl later
+  · refine .inr ⟨?_, eleven⟩
+    unfold stagedList? at staged
+    split at staged
+    · exact eq_of_beq (by assumption)
+    · cases staged
+
 /-- The row at a point with an edge begins an activation only by an expression
 it evaluates. -/
 theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? p.fn = some f) (named : p.fn = f.name)
@@ -317,22 +335,14 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
     dsimp only
     rw [st, named] at stage
     have phase := (phase stage).imp_left fun first => first.resolve_right joined
-    unfold statementMove?
-    split
-    · rename_i staged
-      have ret : pi.stmt.prod = "return_stmt" := by
-        unfold stagedList? at staged
-        split at staged
-        · exact eq_of_beq (by assumption)
-        · cases staged
-      refine (stmtRow_quiet_of ?_).mono (fired_quiet id)
-      rcases phase with zero | later | ⟨eleven, _⟩
-      · rw [← st, ← named, zero, listStage?] at stage
-        obtain ⟨es, he⟩ := Option.isSome_iff_exists.mp staged
-        rw [he] at stage
-        cases stage
-      · exact .inl (by rw [st]; exact later)
-      · exact .inr ⟨ret, eleven⟩
+    by_cases listCase : (stagedList? prm src p.fn pi.stmt).isSome = true
+    · rw [statementMove?, ite_eq_left listCase]
+      have inactive := stage
+      rw [← st, ← named] at inactive
+      refine (staged_quiet listCase inactive ?_).mono (fired_quiet id)
+      rw [st]
+      exact phase.imp_right (Or.imp_right And.left)
+    rw [statementMove?, ite_eq_right listCase]
     cases moved : partMove? pi.scope pi.stmt with
     | none =>
       dsimp only

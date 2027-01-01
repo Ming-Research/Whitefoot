@@ -350,7 +350,13 @@ theorem Here.resumed_takes (h : Here R src m prior s f strand fn s0 st0 inputs)
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
-  obtain ⟨pi, rd, fuel, written, is, read⟩ := h.resumed_read one
+  have other : s0.stmt.prod ≠ "return_stmt" := by
+    obtain ⟨pi, _, _, _, read⟩ := later_row (sp := R.stateParams src) h.caller h.fn_ h.stands
+      (by rw [one]; exact unstaged_one) (by omega) (by rw [one]; decide)
+    have taken := read.group.trans group
+    rw [one] at taken
+    exact fun k => (taking_one taken).2.1 (read.kind.trans k)
+  obtain ⟨pi, rd, fuel, written, is, read⟩ := h.resumed_read one other
   have row := h.atRow (h.after_start (by omega)) premises.static expressions writes read
   have begun := h.begun premises.validity source read
   have taken := read.group.trans group

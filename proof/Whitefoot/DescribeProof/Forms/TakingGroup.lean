@@ -86,8 +86,12 @@ theorem part_leads (named : pt.fn = fn.name) (stands : stmtAt fn.body pt.pos = s
   obtain rfl : phase = 0 := first
   obtain rfl : name = fn.name := named
   dsimp only at stands listed moves
+  have ordinary : stagedList? prm src fn.name s0.stmt = none := by
+    cases hs : stagedList? prm src fn.name s0.stmt with
+    | none => rfl
+    | some es => simp [listStage?, hs] at listed
   unfold symEdgesOf at mem
-  simp only [stands, listed, moves, beq_self_eq_true, ↓reduceIte] at mem
+  simp only [stands, listed, statementMove?, ordinary, Option.isSome_none, moves, beq_self_eq_true, ↓reduceIte] at mem
   split at mem
   · obtain rfl := List.mem_singleton.1 mem
     rfl
@@ -107,7 +111,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 of a list. -/
 theorem Here.past_read (h : Here R src m prior s f strand fn s0 st0 inputs)
     (listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
-    (past : f.point.phase ≠ 0) (other : f.point.phase ≠ afterPartMove) :
+    (notReturn : s0.stmt.prod ≠ "return_stmt") (past : f.point.phase ≠ 0) (other : f.point.phase ≠ afterPartMove) :
     ∃ pi rd fuel written, pi.stmt = RootTypes.rowStmt fn f.point.pos s0 ∧
       ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written := by
   cases moved : partMove? (scopeAt fn f.point.pos) s0.stmt with
@@ -116,7 +120,7 @@ theorem Here.past_read (h : Here R src m prior s f strand fn s0 st0 inputs)
     exact ⟨pi, _, _, _, is.trans (RootTypes.rowStmt_none moved).symm, read⟩
   | some pm =>
     obtain ⟨pi, rd, fuel, written, is, read⟩ := moved_row_exact (sp := R.stateParams src) h.caller h.fn_ h.stands
-      listed moved past other
+      listed (by simp [statementMove?, stagedList?, notReturn, moved]) past other
     exact ⟨pi, rd, fuel, written, is.trans (RootTypes.rowStmt_some moved).symm, read⟩
 
 /-! ## A step by an edge -/
@@ -325,7 +329,6 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
         rcases at_.phase with zero | eleven
         · exact absurd zero first
         · exact absurd eleven other
-      obtain ⟨pi, rd, fuel, written, is, read⟩ := h.past_read listed first other
       have later : laterAt s0.stmt.prod f.point.phase = true := by
         rcases CallEdges.symEdges_later h.stands (h.listed accepts reads).1 (by rw [← h.named]; exact listed) with
           (zero | past) | later | ⟨second, _⟩
@@ -333,6 +336,14 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
         · exact absurd past.1 joined
         · exact later
         · exact absurd second other
+      have notReturn : s0.stmt.prod ≠ "return_stmt" := by
+        obtain ⟨pi, _, _, _, read⟩ := later_row (sp := R.stateParams src) h.caller h.fn_ h.stands listed first other
+        have taken := read.group.trans group
+        rcases taking_later taken later with one | ⟨_, kind⟩ | ⟨_, kind | kind⟩
+        · rw [one] at taken
+          exact fun k => (taking_one taken).2.1 (read.kind.trans k)
+        all_goals rw [kind]; decide
+      obtain ⟨pi, rd, fuel, written, is, read⟩ := h.past_read listed notReturn first other
       have taken := read.group.trans group
       have finish : s0.stmt.prod ≠ "return_stmt" → propagated? (RootTypes.rowStmt fn f.point.pos s0) = none →
           Resuming f.point.phase →

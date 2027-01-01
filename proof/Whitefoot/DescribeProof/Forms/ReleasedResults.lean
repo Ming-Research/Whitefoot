@@ -202,17 +202,10 @@ theorem Here.results_released (h : Here R src m prior s f strand fn s0 st0 input
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   have listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none := by
-    simp [listStage?, kind]
+    simp [listStage_eq, kind]
   obtain ⟨pi, rd, fuel, written, read⟩ : ∃ pi rd fuel written,
       ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written := by
-    cases moved : partMove? (scopeAt fn f.point.pos) s0.stmt with
-    | none =>
-      obtain ⟨pi, _, read⟩ := statement_row_exact (sp := R.stateParams src) h.caller h.fn_ h.stands listed moved
-      exact ⟨pi, _, _, _, read⟩
-    | some pm =>
-      obtain ⟨pi, rd, fuel, written, _, read⟩ := moved_row_exact (sp := R.stateParams src) h.caller h.fn_ h.stands
-        listed moved (by rw [third]; decide) (by rw [third]; decide)
-      exact ⟨pi, rd, fuel, written, read⟩
+    exact later_row h.caller h.fn_ h.stands listed (by rw [third]; decide) (by rw [third]; decide)
   have row := h.atRow (h.after_start (by omega)) premises.static expressions writes read
   have begun := h.begun premises.validity source read
   have point : f.point = ⟨fn.name, f.point.pos, 3, none⟩ := RootTypes.source_same h.named rfl third h.caller

@@ -332,23 +332,14 @@ theorem sourceRow_take {s0 : Tree} (caller : pt.caller = none) (fn_ : src.fn? pt
     rw [st, named] at staged
     have phase := (phase staged).imp_left fun first => first.resolve_right joined
     have row := row staged
-    unfold statementMove?
-    split
-    · rename_i list
-      have ret : pi.stmt.prod = "return_stmt" := by
-        unfold stagedList? at list
-        split at list
-        · exact eq_of_beq (by assumption)
-        · cases list
-      apply quiet_take
-      apply stmtRow_quiet_of
-      rcases phase with zero | later | ⟨eleven, _⟩
-      · rw [← st, ← named, zero, listStage?] at staged
-        obtain ⟨es, he⟩ := Option.isSome_iff_exists.mp list
-        rw [he] at staged
-        cases staged
-      · exact .inl (by rw [st]; exact later)
-      · exact .inr ⟨ret, eleven⟩
+    by_cases listCase : (stagedList? prm src pt.fn pi.stmt).isSome = true
+    · rw [statementMove?, ite_eq_left listCase]
+      have inactive := staged
+      rw [← st, ← named] at inactive
+      refine quiet_take (staged_quiet listCase inactive ?_)
+      rw [st]
+      exact phase.imp_right (Or.imp_right And.left)
+    rw [statementMove?, ite_eq_right listCase]
     cases moved : partMove? pi.scope pi.stmt with
     | none =>
       dsimp only

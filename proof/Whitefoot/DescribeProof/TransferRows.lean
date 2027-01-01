@@ -40,7 +40,7 @@ theorem row_after_join {pi : PosInfo} {names : List (String × String)} {fuel : 
   · cases reading
   rename_i ordinary
   have chosen : statementMove? prm src p.fn pi.scope pi.stmt = partMove? pi.scope pi.stmt :=
-    by rw [statementMove?, if_neg ordinary]
+    by rw [statementMove?, ite_eq_right ordinary]
   cases move : partMove? pi.scope pi.stmt with
   | none =>
     simp only [move, Option.pure_def, Option.some.injEq, Prod.mk.injEq] at reading
