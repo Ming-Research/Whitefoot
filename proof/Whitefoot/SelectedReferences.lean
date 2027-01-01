@@ -195,7 +195,7 @@ theorem memberBoundIsListed (h : Followed ⟨siteCodeOf base, start, received⟩
     {f : SourceFn} (fn : base.source.fn? g.point.fn = some f)
     (stands : ∃ t, stmtAt f.body g.point.pos = some t) {r : String} (named : r ∈ usedRefs f [g.point.pos])
     (outer : List SoloMember) (member : SoloMember) (cells : List String)
-    (within : List (List SoloMember)) (withheld : Withheld) (outside : (declaredInside member f).contains r = false) :
+    (within : List InnerSite) (withheld : Withheld) (outside : (declaredInside member f).contains r = false) :
     let ctx := MemberCtx.of base.params base.source f outer member cells within withheld
     let targets := ctx.targetsAt (g.point.pos, 0) r
     targets = [none] ∨ ((L.leave ctx.flow g).now ctx.flow.reads g.act r).target.place ∈ targets := by
