@@ -291,6 +291,32 @@ theorem atoms_continue {Q : Type} {prm : RowParams} {source : Source} {act : Act
     intro hs len
     exact same (h :: hs) (congrArg Nat.succ len)
 
+/-- The caller may name operands by a formal. The same walk gives the
+continuation the values under the target's names, in order [FN-5]. -/
+theorem withArgs_ordinal {Q : Type} {prm : RowParams} {source : Source} {act : ActId}
+    {scope : List (String × String)} {fuel : Nat} {formal actual : List (String × Tree)}
+    {k : List (String × Held) → Row Q} (same : formal.map Prod.snd = actual.map Prod.snd) :
+    withArgs prm source act scope fuel actual k =
+      withArgs prm source act scope fuel formal fun args => k ((actual.map Prod.fst).zip (args.map Prod.snd)) := by
+  unfold withArgs
+  rw [← same]
+  apply atoms_continue
+  intro hs len
+  have size : hs.length = (formal.map Prod.fst).length := by rw [len, List.length_map, List.length_map]
+  rw [List.map_snd_zip (Nat.le_of_eq size)]
+
+theorem update_ordinal {Q : Type} {prm : RowParams} {source : Source} {act : ActId}
+    {scope : List (String × String)} {fuel : Nat} {formal actual : List (String × Tree)}
+    {place : Tree} {moves : Bool} {k : Place → Held → List (String × Held) → Row Q}
+    (same : formal.map Prod.snd = actual.map Prod.snd) :
+    (takeUpdated prm source act scope fuel place moves fun q y =>
+      withArgs prm source act scope fuel actual (k q y)) =
+    (takeUpdated prm source act scope fuel place moves fun q y =>
+      withArgs prm source act scope fuel formal fun args => k q y ((actual.map Prod.fst).zip (args.map Prod.snd))) := by
+  apply congrArg (takeUpdated prm source act scope fuel place moves)
+  funext q y
+  exact withArgs_ordinal same
+
 /-- A declared operation visits every operand. Removing the names after the
 argument walk gives the very list the operation takes [OP-17]. -/
 theorem operation_arguments {σ : StateSetting} {dc : DeclaredCall σ} {ck : List Tree}
