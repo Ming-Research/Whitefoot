@@ -1122,10 +1122,10 @@ private def incomingAccesses : Except String Unit := do
         else if accessesMatch data.cells val start before act [] (RowEvent.accesses es) want then "ok"
         else "access mismatch"
       | .ok .. => "expected tail transfer"
-    let matchesAt := got.zipIdx.map fun (a, i) =>
-      want.zipIdx.filterMap fun (s, n) =>
-        if (before i).any (fun now => accessMatches data.cells val start now act [] a s)
-        then some n else none
+    let matchesAt : List (List Nat) := (List.range got.length).map fun i =>
+      (List.range want.length).filter fun n =>
+        (before i).any fun now => got[i]?.any fun a =>
+          want[n]?.any fun s => accessMatches data.cells val start now act [] a s
     if verdict == "ok" then return verdict
     return s!"{verdict}, row {reprStr (got.map (·.place.root))}, matching node indices {reprStr matchesAt}"
   let actual := compareRow ps.code
