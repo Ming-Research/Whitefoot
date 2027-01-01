@@ -2157,6 +2157,7 @@ public import Whitefoot.SafetyProof.PinnedEdges
 public import Whitefoot.SafetyProof.ReaderPath
 public import Whitefoot.SafetyProof.RunCovered
 public import Whitefoot.SafetyProof.WalkPath
+public import Whitefoot.SafetyProof.EdgeTransfers
 public import Whitefoot.SafetyProof.EdgeFacts
 public import Whitefoot.SafetyProof.Pieces
 public import Whitefoot.SafetyProof.ArgumentWindows
