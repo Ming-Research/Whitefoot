@@ -538,4 +538,101 @@ theorem waitRanges (run : SeqRun C P T) (name : String) (n : Nat) (lo hi : Sym) 
 
 end Waiting
 
+omit [PointReading P] in
+/-- A transport chain never changes the symbol. Thus compatibility can
+be proved separately at each identity, including its loop and path. -/
+theorem compatibleBySymbol {link : Links P} {need : Demand P}
+    (each : ∀ i, ∃ edges : Links P, ∃ demands : Demand P, Compatible edges demands ∧
+      (∀ m f u g, link m f u g i → edges m f u g i) ∧
+      (∀ m f n, need m f i n → demands m f i n)) :
+    Compatible link need := by
+  intro m f i n k left right
+  obtain ⟨edges, demands, unique, step, direct⟩ := each i
+  have lift : ∀ x y j z, Closed link need x y j z → j = i → Closed edges demands x y j z := by
+    intro x y j z h
+    induction h with
+    | direct hit =>
+      intro eq
+      subst i
+      exact .direct (direct _ _ _ hit)
+    | forward edge _ ih =>
+      intro eq
+      subst i
+      exact .forward (step _ _ _ _ edge) (ih rfl)
+    | backward edge _ ih =>
+      intro eq
+      subst i
+      exact .backward (step _ _ _ _ edge) (ih rfl)
+  exact unique m f i n k (lift _ _ _ _ left rfl) (lift _ _ _ _ right rfl)
+
+def headerNeeds (run : SeqRun C P T) : Demand P := fun m f i n =>
+  match i with
+  | .header j name root [.range] _ =>
+    rangeDemand run.tc name 0 (.header j name root [.range] 0)
+      (.header j name root [.range] 1) m f i n
+  | _ => False
+
+/-- Other identities have no demands here, so all their original
+equalities remain in force and the assignment defaults them to zero. -/
+def headerEdges (run : SeqRun C P T) : Links P := fun m f u g i =>
+  match i with
+  | .header _ name _ [.range] _ => waitLinks run name m f u g i
+  | _ => links run.toRealized m f u g i
+
+theorem headerCompatible (run : SeqRun C P T) :
+    Compatible (headerEdges run) (headerNeeds run) := by
+  apply compatibleBySymbol
+  intro i
+  by_cases h : ∃ j name root e, i = .header j name root [.range] e
+  · obtain ⟨j, name, root, e, rfl⟩ := h
+    exact ⟨_, _, waitRanges run name 0 (.header j name root [.range] 0)
+      (.header j name root [.range] 1), fun _ _ _ _ edge => edge, fun _ _ _ hit => hit⟩
+  · have empty : ∀ m f n, ¬ headerNeeds run m f i n := by
+      intro m f n hit
+      unfold headerNeeds at hit
+      split at hit
+      · rename_i j name root e eq
+        exact h ⟨j, name, root, e, eq⟩
+      · exact hit
+    refine ⟨headerEdges run, fun _ _ _ _ => False, ?_, fun _ _ _ _ edge => edge, empty⟩
+    exact necessary (fun _ _ _ => 0) (fun _ _ _ _ bad => bad.elim) (fun _ _ _ _ _ _ => rfl)
+
+#print axioms headerCompatible
+
+/-- A single assignment for every directly sliced binding at every
+header. It preserves the selected location and its layout at the same
+time, for any root typing, as well as all the indicated wait equalities. -/
+theorem headerAssignment (run : SeqRun C P T) :
+    ∃ v : Machine P → Frame P → Valuation,
+      (∀ m f u g i, headerEdges run m f u g i → v u g i = v m f i) ∧
+      (∀ m f i, (∀ n, ¬ Closed (headerEdges run) (headerNeeds run) m f i n) → v m f i = 0) ∧
+      ∀ (m : Machine P) (f : Frame P) j name x (t : T) lo hi (held : Held) ts w,
+        let l := (Loc.path ⟨.binding x, [.range t lo hi]⟩).atHeader j name
+        m.store.root? (.binding f.readAct name) = some held →
+        held.targets = some ts →
+        locHolds run.tc w m.store f.readAct l ts held.base = true →
+        locHolds run.tc (v m f) m.store f.readAct l ts held.base = true ∧
+        ∀ rt, l.knownTyped run.tc (v m f) m.store rt f.readAct =
+          l.knownTyped run.tc w m.store rt f.readAct := by
+  obtain ⟨v, hit, same, empty⟩ := solve (headerCompatible run)
+  refine ⟨v, same, empty, ?_⟩
+  intro m f j name x t lo hi held ts w l got targets holds
+  let id := Sym.header j name (.binding x) [.range]
+  let p : RPlace T := ⟨.binding x, []⟩
+  have agree : ∀ i ∈ l.known.steps.flatMap StepR.syms, v m f i = w i := by
+    intro i mem
+    change i ∈ [id 0, id 1] at mem
+    have which : i = id 0 ∨ i = id 1 := by simpa using mem
+    apply hit m f i (w i)
+    apply Closed.direct
+    have demand : rangeDemand run.tc name 0 (id 0) (id 1) m f i (w i) :=
+      ⟨w, p, .one (Place.binding f.readAct x), t, held, ts, got, targets, rfl, rfl, holds, which, rfl⟩
+    rcases which with rfl | rfl <;> exact demand
+  refine ⟨(locHolds_congr l _ _ agree).trans holds, ?_⟩
+  intro rt
+  unfold Loc.knownTyped
+  rw [TargetIdentities.bases_congr _ _ agree]
+
+#print axioms headerAssignment
+
 end Kernel.ArrivalValues.Histories
