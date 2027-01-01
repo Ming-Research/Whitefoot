@@ -224,16 +224,6 @@ theorem view_derives (hl : StateLaws σ) {derives : State σ → Obligation → 
   have d := view_models hl hw hc folds h typed root
   sound V o _ _ hd d.models hr hs d.constants
 
-theorem firstRefused_nil {derives : State σ → Obligation → Bool} {asked : Obligation → State σ}
-    {os : List Obligation} (h : firstRefused derives asked os = []) : ∀ o ∈ os, derives (asked o) o = true := by
-  intro o ho
-  unfold firstRefused at h
-  cases hf : os.find? fun o => !derives (asked o) o with
-  | some x => rw [hf] at h; cases h
-  | none =>
-    have h1 := List.find?_eq_none.1 hf o ho
-    simpa using h1
-
 /-! ### Operands -/
 
 theorem madeName_operand (i : Nat) : MadeName s!"operand {i}" ∧ MadeName s!"operand version {i}" := by

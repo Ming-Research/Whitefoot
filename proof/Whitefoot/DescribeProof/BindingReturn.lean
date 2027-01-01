@@ -142,7 +142,7 @@ invariants. `formals` is that frame's parameters, each reference at the root
 at any exit. -/
 theorem gives (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesCountedSound σ derives)
     {b : BoundActual σ} (read : b.unread = none)
-    (after : ExitDerived b.formal derives (exitState b.formal b.left (b.left.canon b.call.result)) b.owedAfter)
+    (after : ∀ o ∈ b.owedAfter, derives (exitState b.formal b.left (b.left.canon b.call.result) o) o = true)
     (shape : ReturnShape b.returned) (ctx : b.given.ctx.params = b.formal.params.map fun p => (p.1, p.2.1))
     (sameResult : b.declared.resultTy = b.given.resultTy) (apart : RouteNamesApart σ b.formal.contract)
     (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none)

@@ -144,7 +144,7 @@ theorem follows_seen {b : BoundActual σ} (formed : b.formal.formed = true) {zs 
 structure Accepted (derives : State σ → Obligation → Bool) (b : BoundActual σ) : Prop where
   unread : b.unread = none
   before : callRejection derives (some (stateAtEntry σ b.formal)) b.acts b.call = none
-  after : ExitDerived b.formal derives (exitState b.formal b.left (b.left.canon b.call.result)) b.owedAfter
+  after : ∀ o ∈ b.owedAfter, derives (exitState b.formal b.left (b.left.canon b.call.result) o) o = true
 
 /-- What the reading gives of a binding: the formal's entry and its declaration
 are read from one signature, the two signatures have one result type [FN-4], and

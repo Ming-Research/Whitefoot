@@ -359,6 +359,16 @@ def firstRefused (derives : State σ → Obligation → Bool) (asked : Obligatio
     List SiteFault :=
   ((os.find? fun o => !derives (asked o) o).map SiteFault.obligation).toList
 
+theorem firstRefused_nil {derives : State σ → Obligation → Bool} {asked : Obligation → State σ}
+    {os : List Obligation} (h : firstRefused derives asked os = []) : ∀ o ∈ os, derives (asked o) o = true := by
+  intro o ho
+  unfold firstRefused at h
+  cases hf : os.find? fun o => !derives (asked o) o with
+  | some x => rw [hf] at h; cases h
+  | none =>
+    have h1 := List.find?_eq_none.1 hf o ho
+    simpa using h1
+
 -- spec REL-6 ec2356111529ce18
 /-- What the ends of the activations owe that is not derived there [REL-6]:
 each written postcondition the end selects, then each type invariant REL-3

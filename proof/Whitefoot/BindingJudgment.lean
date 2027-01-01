@@ -102,7 +102,7 @@ def faults (derives : State σ → Obligation → Bool) : List SiteFault :=
   | none =>
     match callRejection derives (some (stateAtEntry σ b.formal)) b.acts b.call with
     | some r => [.obligation r.obligation]
-    | none => firstExitRefused b.formal derives (exitState b.formal b.left (b.left.canon b.call.result)) b.owedAfter
+    | none => firstRefused derives (exitState b.formal b.left (b.left.canon b.call.result)) b.owedAfter
 
 end BoundActual
 
@@ -116,23 +116,13 @@ def bindingRejections (derives : State σ → Obligation → Bool) (bs : List (S
     | (site, some b) => (b.faults derives).map (site, ·)
     | (site, none) => [(site, .unread "a bound function")]
 
-private theorem refused_none {sig : EntrySig σ} {derives : State σ → Obligation → Bool}
-    {asked : Obligation → State σ} {os : List Obligation} (ok : firstExitRefused sig derives asked os = []) :
-    ExitDerived sig derives asked os := by
-  unfold firstExitRefused at ok
-  cases found : (ExitOccurrence.ofList os).find? (fun o => !o.derived sig derives asked) with
-  | some o => rw [found] at ok; cases ok
-  | none =>
-    intro o ho
-    simpa using List.find?_eq_none.1 found o ho
-
 /-- Each listed binding of an accepted program was read, and both its states
 derive what they owe. -/
 theorem bindingRejections_nil {derives : State σ → Obligation → Bool} {bs : List (String × Option (BoundActual σ))}
     (ok : bindingRejections derives bs = []) {site : String} {bound : Option (BoundActual σ)} (mem : (site, bound) ∈ bs) :
     ∃ b, bound = some b ∧ b.unread = none ∧
       callRejection derives (some (stateAtEntry σ b.formal)) b.acts b.call = none ∧
-      ExitDerived b.formal derives (exitState b.formal b.left (b.left.canon b.call.result)) b.owedAfter := by
+      ∀ o ∈ b.owedAfter, derives (exitState b.formal b.left (b.left.canon b.call.result) o) o = true := by
   have one := List.flatMap_eq_nil_iff.1 ok _ mem
   cases bound with
   | none => cases one
@@ -149,7 +139,7 @@ theorem bindingRejections_nil {derives : State σ → Obligation → Bool} {bs :
       | some r => rw [before] at none_; cases none_
       | none =>
         rw [before] at none_
-        exact ⟨rfl, rfl, refused_none none_⟩
+        exact ⟨rfl, rfl, firstRefused_nil none_⟩
 
 /-- The formation an accepted binding has. -/
 theorem BoundActual.read_formed {b : BoundActual σ} (read : b.unread = none) :
