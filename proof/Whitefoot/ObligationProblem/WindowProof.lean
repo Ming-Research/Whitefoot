@@ -677,6 +677,7 @@ theorem window_leaf (laws : StateLaws σ) (hoff : ∀ b : ZBound, val { b with o
           · next m h => rw [hm m fun m' => by simp only [readsWord, h]]
           · rw [K.tag]
           · rw [← topOf_range b, ← topOf_range a, htop]
+          · rw [← topOf_floatAt b, ← topOf_floatAt a, htop]
           · next m h => rw [hm m fun m' => by simp only [readsWord, h]]
           · rfl
       simp only [leaf, hst, hend]
@@ -1078,5 +1079,376 @@ theorem CallKeeps.kept (laws : StateLaws σ) (hoff : ∀ b : ZBound, val { b wit
     · exact window_leaf laws hoff hk (fun row hr => (hq' row (hrows row hr)).1) (hlen l.place t ty a hf ha)
         (hnew l.place t ty c hf hc) fun row hr => (hq' row (hrows row hr)).2
   · exact C.far q fun l hl ht => hex ⟨l, hl, ht⟩
+
+/-! ## A window below a path that leads to one place -/
+
+section Steady
+
+/-- Whether concrete steps are the ones a symbolic path takes. -/
+def Takes (L : Labels) (sub : String → Int) : SPath → List PathVal → Prop
+  | [], p => p = []
+  | s :: P, pv :: p => partStep L pv = some (obsStep sub s) ∧ Takes L sub P p
+  | _ :: _, [] => False
+
+variable {sub : String → Int}
+
+theorem exact_takes : ∀ (P : SPath) (ty : σ.Ty) (q : List PathVal), Touches σ L ty (P.map (exactStep sub)) none q →
+    ∃ p q', q = p ++ q' ∧ Takes L sub P p
+  | [], _, q, _ => ⟨[], q, rfl, rfl⟩
+  | _ :: _, _, [], h => by simp [Touches] at h
+  | s :: P, ty, pv :: q, h => by
+    simp only [List.map_cons, Touches] at h
+    obtain ⟨hm, el, _, h⟩ := h
+    obtain ⟨p, q', rfl, hp⟩ := exact_takes P el q h
+    refine ⟨pv :: p, q', rfl, ?_, hp⟩
+    cases s with
+    | field f => exact hm
+    | payload u f => exact hm
+    | index x =>
+      obtain ⟨z, rfl, hz⟩ := hm
+      have hz : z = sub x := hz
+      rw [hz]
+      rfl
+
+/-- A step of such a path finds the same part in every content, or none. -/
+theorem steady_part (laws : StateLaws σ) {s : SStep} {P : SPath} {a : Option Owned} {ty el : σ.Ty} {t : Path}
+    (ha : steady σ ty (s :: P) = true) (h : stepPart σ sub a ty s = some (t, el)) : steady σ el P = true ∧
+      ∀ (o : Owned) (e : Path × σ.Ty), (obsStep sub s).part σ o ty = some e → e = (t, el) := by
+  cases s with
+  | field f =>
+    obtain ⟨i, hf, rfl⟩ := stepPart_lies h
+    refine ⟨steady_cons ha (.inl ⟨f, i, rfl, hf⟩), fun o e he => ?_⟩
+    have h3 : (ObservationStep.field f).part σ o ty = some e := he
+    rw [field_part hf] at h3
+    exact (Option.some.inj h3).symm
+  | payload u f => cases ha
+  | index x =>
+    have hoff : slotIsOffset σ ty = true := by
+      unfold steady at ha
+      exact (Bool.and_eq_true_iff.1 ha).1
+    obtain ⟨a', rfl, h3⟩ := Option.bind_eq_some_iff.1 h
+    have h3 : (ObservationStep.index (sub x)).part σ a' ty = some (t, el) := h3
+    simp only [ObservationStep.part] at h3
+    split at h3
+    · next el' k he hk =>
+      cases h3
+      refine ⟨steady_cons ha (.inr ⟨x, rfl, he⟩), fun o e hp => ?_⟩
+      have hp : (ObservationStep.index (sub x)).part σ o ty = some e := hp
+      simp only [ObservationStep.part] at hp
+      split at hp
+      · next el2 k2 he2 hk2 =>
+        cases hp
+        have h4 := (offset_slot laws hoff hk2).trans (offset_slot laws hoff hk).symm
+        have h5 : k2 = k := Int.ofNat.inj h4
+        rw [he] at he2
+        cases he2
+        rw [h5]
+      · cases hp
+    · cases h3
+
+/-- The same after a change below the part. -/
+theorem steady_same (laws : StateLaws σ) {s : SStep} {P : SPath} {a : Option Owned} {ty el : σ.Ty} {t r : Path}
+    {o m : Owned} {y : Option Owned} (ha : steady σ ty (s :: P) = true) (h : stepPart σ sub a ty s = some (t, el))
+    (hw : o.setAt (t ++ r) y = some m) : (obsStep sub s).part σ m ty = (obsStep sub s).part σ o ty := by
+  cases s with
+  | field f => rfl
+  | payload u f => cases ha
+  | index x =>
+    have hne := stepLies_ne (stepPart_lies h)
+    obtain ⟨he, k, rfl⟩ := stepPart_lies h
+    have hk := Writes.keeps_of_setAt laws ty hne hw
+    have h5 : σ.slot ty o (sub x) = σ.slot ty m (sub x) :=
+      (hk.layout (.slot (sub x)) fun d hd => apart_extend [k] (laws.slots_beside ty el o none (sub x) he d hd)).2
+    simp only [obsStep, ObservationStep.part, h5]
+
+/-- A change below the part such a path leads to leaves what the path reaches. -/
+theorem steady_reach (laws : StateLaws σ) : ∀ (P : SPath) (p : List PathVal) (a : Option Owned) (o m : Owned)
+    (y : Option Owned) (ty el : σ.Ty) (t r : Path), Takes L sub P p → steady σ ty P = true →
+    leadPath σ sub a ty P = some (t, el) → o.setAt (t ++ r) y = some m → reach σ L p m ty = reach σ L p o ty
+  | [], p, _, _, _, _, _, _, _, _, hp, _, _, _ => by
+    have hp : p = [] := hp
+    subst hp
+    rfl
+  | _ :: _, [], _, _, _, _, _, _, _, _, hp, _, _, _ => (show False from hp).elim
+  | s :: P, pv :: p, a, o, m, y, ty, el, _, r, hp, ha, hl, hw => by
+    obtain ⟨hs, hp⟩ := hp
+    obtain ⟨t1, el1, t2, h1, h2, rfl⟩ := lead_some hl
+    have hne := stepLies_ne (stepPart_lies h1)
+    rw [List.append_assoc] at hw
+    obtain ⟨h3, h4⟩ := steady_part laws ha h1
+    have h5 := steady_same laws ha h1 hw
+    unfold reach
+    simp only [hs, h5]
+    cases hpt : (obsStep sub s).part σ o ty with
+    | none => rfl
+    | some e =>
+      cases h4 o e hpt
+      dsimp only
+      by_cases hemp : p.isEmpty = true
+      · simp only [hemp, ↓reduceIte]
+      · have hP : P ≠ [] := by
+          rintro rfl
+          have hp : p = [] := hp
+          exact hemp (by rw [hp]; rfl)
+        have ht2 := lead_ne hP h2
+        rcases Writes.put_child hne hw with ⟨h6, _⟩ | ⟨c, d, h6, h7, _, h8⟩
+        · exact absurd (List.append_eq_nil_iff.1 h6).1 ht2
+        · simp only [Bool.not_eq_true] at hemp
+          simp only [hemp, h6, h7, Bool.false_eq_true, ↓reduceIte]
+          rw [steady_reach laws P p _ c d y el1 el t2 r hp h3 h2 h8]
+
+theorem changed_reach (laws : StateLaws σ) {P : SPath} {p : List PathVal} {a : Option Owned} {ty el : σ.Ty} {t : Path}
+    (hp : Takes L sub P p) (ha : steady σ ty P = true) (hl : leadPath σ sub a ty P = some (t, el)) {o w : Owned}
+    (h : Changed (fun x => ∃ r, x = t ++ r) o w) : reach σ L p w ty = reach σ L p o ty := by
+  induction h with
+  | refl => rfl
+  | set hr _ hw _ ih =>
+    obtain ⟨r, rfl⟩ := hr
+    exact ih.trans (steady_reach laws P p a _ _ _ ty el t r hp ha hl hw)
+  | whole hr _ ih =>
+    obtain ⟨r, hr⟩ := hr
+    have ht := (List.append_eq_nil_iff.1 hr.symm).1
+    have hP : P = [] := Classical.byContradiction fun h => lead_ne h hl ht
+    subst hP
+    have hp : p = [] := hp
+    subst hp
+    rfl
+
+/-- What such a path reaches in a content is where it leads in any. -/
+theorem steady_at (laws : StateLaws σ) : ∀ (P : SPath) (p : List PathVal) (a : Option Owned) (o : Owned)
+    (ty el el' : σ.Ty) (t t' : Path), Takes L sub P p → steady σ ty P = true → leadPath σ sub a ty P = some (t, el) →
+    reach σ L p o ty = some (t', el') → t' = t ∧ el' = el
+  | [], p, _, _, ty, _, el', _, t', hp, _, hl, h => by
+    have hp : p = [] := hp
+    subst hp
+    cases hl
+    cases (show some (([] : Path), ty) = some (t', el') from h)
+    exact ⟨rfl, rfl⟩
+  | _ :: _, [], _, _, _, _, _, _, _, hp, _, _, _ => (show False from hp).elim
+  | s :: P, pv :: p, a, o, ty, el, el', _, t', hp, ha, hl, h => by
+    obtain ⟨hs, hp⟩ := hp
+    obtain ⟨t1, el1, t2, h1, h2, rfl⟩ := lead_some hl
+    obtain ⟨h3, h4⟩ := steady_part laws ha h1
+    unfold reach at h
+    simp only [hs] at h
+    cases hpt : (obsStep sub s).part σ o ty with
+    | none =>
+      rw [hpt] at h
+      cases h
+    | some e =>
+      cases h4 o e hpt
+      rw [hpt] at h
+      dsimp only at h
+      split at h
+      · next hemp =>
+        have hp0 : p = [] := List.isEmpty_iff.1 hemp
+        subst hp0
+        cases P with
+        | nil =>
+          cases h2
+          cases h
+          exact ⟨(List.append_nil _).symm, rfl⟩
+        | cons s' P => exact (show False from hp).elim
+      · cases hc : o.at? t1 with
+        | none =>
+          rw [hc] at h
+          cases h
+        | some c =>
+          rw [hc] at h
+          dsimp only at h
+          obtain ⟨⟨t3, el3⟩, h5, h6⟩ := Option.map_eq_some_iff.1 h
+          cases h6
+          obtain ⟨rfl, rfl⟩ := steady_at laws P p _ c el1 el _ t2 t3 hp h3 h2 h5
+          exact ⟨rfl, rfl⟩
+
+/-- A path that reaches nothing holds 0. -/
+theorem leaf_unreached : ∀ (P : SPath) (p q : List PathVal) (w : Owned) (ty : σ.Ty), Takes L sub P p →
+    reach σ L p w ty = none → leaf σ L (p ++ q) w ty = 0
+  | [], p, _, _, ty, hp, h => by
+    have hp : p = [] := hp
+    subst hp
+    cases (show some (([] : Path), ty) = none from h)
+  | _ :: _, [], _, _, _, hp, _ => (show False from hp).elim
+  | s :: P, pv :: p, q, w, ty, hp, h => by
+    obtain ⟨hs, hp⟩ := hp
+    unfold reach at h
+    simp only [hs] at h
+    rw [List.cons_append]
+    cases hpt : (obsStep sub s).part σ w ty with
+    | none => simp only [leaf, hs, hpt]
+    | some e =>
+      obtain ⟨t1, el1⟩ := e
+      rw [hpt] at h
+      dsimp only at h
+      split at h
+      · cases h
+      · cases hc : w.at? t1 with
+        | none => simp only [leaf, hs, hpt, hc]
+        | some c =>
+          rw [hc] at h
+          rw [leaf_step hs hpt hc]
+          exact leaf_unreached P p q c el1 hp (Option.map_eq_none_iff.1 h)
+
+theorem below_steps (P : SPath) (z : Zone) :
+    (z.below P).steps.map (·.sem val) = (prefixSteps P).map (·.sem val) ++ z.steps.map (·.sem val) := by
+  unfold Zone.below
+  exact List.map_append
+
+/-- A path that takes such steps and then touches a place touches the place
+below them. -/
+theorem takes_touches (hval : ∀ x, val { names := [x] } = sub x ∧ val (ZBound.next { names := [x] }) = sub x + 1) :
+    ∀ (P : SPath) (p : List PathVal) (a : Option Owned) (ty el : σ.Ty) (t : Path) (S : List ZStep) (w : Option ZWord)
+      (q : List PathVal), Takes L sub P p → steady σ ty P = true → leadPath σ sub a ty P = some (t, el) →
+      StateLaws σ → Touches σ L el S w q → Touches σ L ty ((prefixSteps P).map (·.sem val) ++ S) w (p ++ q)
+  | [], p, _, _, _, _, _, _, _, hp, _, hl, _, h => by
+    have hp : p = [] := hp
+    subst hp
+    cases hl
+    exact h
+  | _ :: _, [], _, _, _, _, _, _, _, hp, _, _, _, _ => (show False from hp).elim
+  | s :: P, pv :: p, a, ty, el, _, S, w, q, hp, ha, hl, laws, h => by
+    obtain ⟨hs, hp⟩ := hp
+    obtain ⟨t1, el1, t2, h1, h2, rfl⟩ := lead_some hl
+    obtain ⟨h3, _⟩ := steady_part laws ha h1
+    have ih := takes_touches hval P p _ el1 el t2 S w q hp h3 h2 laws h
+    cases s with
+    | field f =>
+      obtain ⟨i, hf, rfl⟩ := stepPart_lies h1
+      show Touches σ L ty (ZStep.field f :: ((prefixSteps P).map (·.sem val) ++ S)) w (pv :: (p ++ q))
+      simp only [Touches]
+      exact ⟨hs, el1, by simp only [stepTy, hf, Option.map_some], ih⟩
+    | payload u f => cases ha
+    | index x =>
+      obtain ⟨he, _⟩ := stepPart_lies h1
+      show Touches σ L ty (ZoneStep.sem val (.exactly { names := [x] }) :: ((prefixSteps P).map (·.sem val) ++ S)) w
+        (pv :: (p ++ q))
+      simp only [ZoneStep.exactly, ZoneStep.sem, Touches]
+      refine ⟨⟨sub x, partStep_index hs, ?_, fun b hb => ?_⟩, el1, he, ih⟩
+      · rw [(hval x).1]
+        exact Int.le_refl _
+      · cases hb
+        rw [(hval x).2]
+        omega
+
+/-- Two contents that differ below such a path alone hold the same integer
+along a path that touches none of the places below it, where the windows there
+do. -/
+theorem below_steady (laws : StateLaws σ)
+    (hval : ∀ x, val { names := [x] } = sub x ∧ val (ZBound.next { names := [x] }) = sub x + 1) {T el : σ.Ty}
+    (hs : SlotsBeside σ T) {P : SPath} {a0 : Option Owned} {t : Path} (ha : steady σ T P = true)
+    (hl : leadPath σ sub a0 T P = some (t, el)) {w0 z a c : Owned} (hch : Changed (fun x => ∃ r, x = t ++ r) w0 z)
+    (h0 : w0.at? t = some a) (h1 : z.at? t = some c) {zs : List Zone} {q : List PathVal}
+    (hq : ∀ x ∈ zs, ¬ (x.below P).touched σ L val T q)
+    (hwin : ∀ q', (∀ x ∈ zs, ¬ Touches σ L el (x.steps.map (·.sem val)) (x.wordAt val) q') →
+      leaf σ L q' c el = leaf σ L q' a el) : leaf σ L q z T = leaf σ L q w0 T := by
+  by_cases hT : Touches σ L T (P.map (exactStep sub)) none q
+  · obtain ⟨p, q', rfl, hp⟩ := exact_takes P T q hT
+    have hr := changed_reach laws hp ha hl hch
+    cases hreach : reach σ L p w0 T with
+    | none => rw [leaf_unreached P p q' z T hp (hr.trans hreach), leaf_unreached P p q' w0 T hp hreach]
+    | some e =>
+      obtain ⟨t', el'⟩ := e
+      obtain ⟨rfl, rfl⟩ := steady_at laws P p a0 w0 T el el' t t' hp ha hl hreach
+      rw [leaf_reach p q' z c T _ _ (hr.trans hreach) h1, leaf_reach p q' w0 a T _ _ hreach h0]
+      refine hwin q' fun x hx ht => hq x hx ?_
+      unfold Zone.touched
+      rw [below_steps]
+      exact takes_touches hval P p a0 T _ _ _ _ q' hp ha hl laws ht
+  · refine hit_leaf laws hs hch fun x hx => ?_
+    obtain ⟨r, rfl⟩ := hx
+    exact ⟨_, _, steady_hit laws P a0 w0 z T el t r ha hl, hT⟩
+
+/-- The length a problem reads at the container such a path leads to bounds the
+offsets the content there admits. -/
+theorem len_along (laws : StateLaws σ) {g : String → Mem} : ∀ (P : SPath) (a : Option Owned) (T el : σ.Ty) (t : Path)
+    (w c : Owned), steady σ T P = true → leadPath σ (fun x => g x []) a T P = some (t, el) → w.at? t = some c →
+    LenBound σ el c (leaf σ L (stepsOf L g P ++ [.sel ((labelAt L (.measure "len")).getD L.length)]) w T)
+  | [], _, T, _, _, w, c, _, hl, hc => by
+    cases hl
+    exact len_bound (g := g) [] T T [] w c rfl hc
+  | s :: P, a, T, el, _, w, c, ha, hl, hc => by
+    obtain ⟨t1, el1, t2, h1, h2, rfl⟩ := lead_some hl
+    obtain ⟨h3, h4⟩ := steady_part laws ha h1
+    rw [rel_at?_append] at hc
+    obtain ⟨w', hw, hc⟩ := Option.bind_eq_some_iff.1 hc
+    have ih := len_along laws (g := g) P _ el1 el t2 w' c h3 h2 hc
+    intro x h0 hx
+    have hpv : ∃ pv, stepsOf L g (s :: P) = pv :: stepsOf L g P ∧
+        (partStep L pv = none ∨ partStep L pv = some (obsStep (fun x => g x []) s)) := by
+      cases s with
+      | index y => exact ⟨.sub (g y []), rfl, .inr rfl⟩
+      | payload u f => cases ha
+      | field f =>
+        refine ⟨(labelStep L (.field f)).getD (.sel L.length), rfl, ?_⟩
+        cases hn : labelAt L (.field f) with
+        | none =>
+          left
+          simp only [labelStep, Label.ofStep, Option.bind_some, hn, Option.map_none, Option.getD_none]
+          exact partStep_past
+        | some n =>
+          right
+          simp only [labelStep, Label.ofStep, Option.bind_some, hn, Option.map_some, Option.getD_some, partStep,
+            labelAt_spec hn, obsStep]
+    obtain ⟨pv, he, hpv⟩ := hpv
+    rw [he, List.cons_append] at hx
+    rcases hpv with hpv | hpv
+    · rw [leaf_stop hpv (by cases stepsOf L g P <;> rfl)] at hx
+      omega
+    · cases hp : (obsStep (fun x => g x []) s).part σ w T with
+      | none =>
+        simp only [leaf, hpv, hp] at hx
+        omega
+      | some e =>
+        cases h4 w e hp
+        rw [leaf_step hpv hp hw] at hx
+        exact ih x h0 hx
+
+end Steady
+
+/-- Changes at and below a part leave the value it is a part of with as many
+parts. -/
+theorem room_kept {q : Path} {i : Nat} {o w : Owned} (h : Changed (fun x => ∃ r, x = (q ++ [i]) ++ r) o w) :
+    (∃ c, o.at? q = some c ∧ i < c.partCount) → ∃ c, w.at? q = some c ∧ i < c.partCount := by
+  induction h with
+  | refl => exact id
+  | set hr _ hw _ ih =>
+    rintro ⟨c, hc, hi⟩
+    obtain ⟨r, rfl⟩ := hr
+    rw [List.append_assoc] at hw
+    obtain ⟨c', d, h1, h2, h3⟩ := StateProof.setAt_above q i r _ _ _ hw
+    rw [hc] at h1
+    cases h1
+    exact ih ⟨d, h2, by rw [← (StateProof.setAt_shape h3).2]; exact hi⟩
+  | whole hr _ _ =>
+    obtain ⟨r, hr⟩ := hr
+    simp at hr
+
+/-- A part that holds a value, which no map has, can be given another after
+changes below it. -/
+theorem put_room {w0 o a b : Owned} {t : Path} (ha : w0.at? t = some a) (hm : w0.unmapped t = true)
+    (h : Changed (fun x => ∃ r, x = t ++ r) w0 o) : b.putPart t o ≠ none := by
+  unfold Owned.putPart
+  split
+  · exact fun h => by cases h
+  · split
+    · exact fun h => by cases h
+    · next hemp =>
+      have hne : t ≠ [] := fun he => hemp (by rw [he]; rfl)
+      have hset := StateProof.setAt_of_at hne ha
+      obtain ⟨q, i, rfl⟩ := StateProof.snoc_of_ne hne
+      have room : ∃ c, w0.at? q = some c ∧ i < c.partCount := by
+        obtain ⟨c, hc, hs⟩ := (StateProof.setAt_isSome q w0 i none).1 hset
+        refine ⟨c, hc, ?_⟩
+        have h1 := List.all_eq_true.1 hm q.length (List.mem_range.2 (by simp))
+        rw [List.take_left' rfl, hc] at h1
+        cases c
+        case agg hh tg ps => simpa [Owned.setAt, Owned.partCount, set?_isSome] using hs
+        case keyed s => cases h1
+        all_goals simp [Owned.setAt] at hs
+      obtain ⟨c, hc, hi⟩ := room_kept h room
+      intro hnone
+      have h1 := (StateProof.setAt_isSome q o i (some b)).2 ⟨c, hc, StateProof.setAt_lt hi _⟩
+      rw [hnone] at h1
+      cases h1
 
 end Kernel.ObligationProblem

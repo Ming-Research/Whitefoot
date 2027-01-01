@@ -22,7 +22,7 @@ theorem NamesSelection.atSummary {σ : StateSetting} {E I : State σ} {h : Heade
     (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
     (formed : h.formedIn E nexts = true) (describes : h.describesInput I = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : I.rootVer r = some ver)
-    (root : t.root = l.root) (empty : l.suffix = []) (proj : E.projectionOf t.root = t.projection) :
+    (root : t.root = l.root) (single : l.numbered = false) (empty : l.suffix = []) (proj : E.projectionOf t.root = t.projection) :
     NamesSelection (headerSummaries E h) (h.target (headerBases E h) r l)
       (h.summaryName r) base parent ty p el [a, b] := by
   have ok := headerFormed_of formed
@@ -32,7 +32,7 @@ theorem NamesSelection.atSummary {σ : StateSetting} {E I : State σ} {h : Heade
   have targets : (headerSummaries E h).targetsOf (headerSummaries E h).nodes.length
       (h.summaryName r) = ls.map (h.target (headerBases E h) r) :=
     ReadKey.targetsOf_node ws node
-  refine n.saved wi ok describes hr hl hv root empty ws (has_of_mem node) ?_ ?_ rfl ?_
+  refine n.saved wi describes hr hl hv root single empty ws (has_of_mem node) ?_ ?_ rfl ?_
   · rw [targets]
     exact List.mem_map.2 ⟨l, hl, rfl⟩
   · obtain ⟨d, mem, same, _, T, _, _, _, _, all⟩ := n
@@ -40,7 +40,7 @@ theorem NamesSelection.atSummary {σ : StateSetting} {E I : State σ} {h : Heade
     have old := has_of_isVer (wf_rootVer wi (r, ver) (mem_of_lookup _ hv))
     have listed := Locations.target_all wi old t mem
     have mode := (mapTrail_of_takes
-      (takes_location ok describes hr hl hv listed (same.trans root)) empty T).1.trans named.run
+      (takes_location describes hr hl hv listed (same.trans root) single) empty T).1.trans named.run
     simp [HeaderInfo.target, HeaderLoc.plain, mode]
   · have made := headerBases_made (wellFormed_iff.1 wf) (headerOk_of formed)
     change (headerBases E h).projectionOf l.root = t.projection
@@ -64,14 +64,14 @@ theorem SelectionOrigin.first_saved (origin : SelectionOrigin S v a ver t p el e
     (formed : h.formedIn S nexts = true) (inputs : HeaderInputs σ S h a v w)
     (describes : h.describesInput S = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : S.rootVer r = some ver)
-    (root : t.root = l.root) (empty : l.suffix = []) :
+    (root : t.root = l.root) (single : l.numbered = false) (empty : l.suffix = []) :
     let T := headerSummaries S h
     let target := h.target (headerBases S h) r l
     NamesSelection T target (h.summaryName r) (v.place t.root)
       (t.projection.bind (contentIn (evalAll σ v S))) (T.tyOf target.ver) p el
       [contentValue (evalAll σ w T) target.ver, ownedOf (rootContent S a t.root)] := by
   have n := entering_selection laws wf formed inputs origin.1 (origin.layout laws wf cover formal).1
-  have saved := NamesSelection.atSummary n laws wf wf formed describes hr hl hv root empty origin.2.1
+  have saved := NamesSelection.atSummary n laws wf wf formed describes hr hl hv root single empty origin.2.1
   have eq : (h.target (headerBases S h) r l).ver = ((headerBases S h).rootVer t.root).getD "" :=
     congrArg (fun name => ((headerBases S h).rootVer name).getD "") root.symm
   dsimp only
@@ -87,7 +87,7 @@ theorem SelectionOrigin.next_saved (origin : SelectionOrigin S v a ver t p el ev
     (next : S ∈ nexts) (uncounted : h.counted.map (·.root) ≠ some t.root)
     (describes : h.describesInput S = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : S.rootVer r = some ver)
-    (root : t.root = l.root) (empty : l.suffix = []) :
+    (root : t.root = l.root) (single : l.numbered = false) (empty : l.suffix = []) :
     let T := headerSummaries E h
     let target := h.target (headerBases E h) r l
     NamesSelection T target (h.summaryName r) (v.place t.root)
@@ -98,7 +98,7 @@ theorem SelectionOrigin.next_saved (origin : SelectionOrigin S v a ver t p el ev
     rw [← origin.2.1]
     unfold State.projectionOf
     rw [formal?_known wf, formal?_known wi, (headerParts_of laws formed).known S next]
-  have saved := NamesSelection.atSummary n laws wf wi formed describes hr hl hv root empty proj
+  have saved := NamesSelection.atSummary n laws wf wi formed describes hr hl hv root single empty proj
   have eq : (h.target (headerBases E h) r l).ver = ((headerBases E h).rootVer t.root).getD "" :=
     congrArg (fun name => ((headerBases E h).rootVer name).getD "") root.symm
   dsimp only

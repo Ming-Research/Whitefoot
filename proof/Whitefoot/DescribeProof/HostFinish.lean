@@ -133,7 +133,7 @@ theorem host_direct {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
     (given : ArgumentsGiven R src made s g st pre info (R.reading src made earlier s g) inputs store events
       (.host fn args waits dest writes next) a1 out)
     (kept : StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
-      (st.applyAll pre) info a1 out a2 params result atEnd)
+      (st.applyAll pre) info a1 out a2 params result atEnd a2.history)
     (post : ResultGiven R src info a1 a2 params result)
     (acts : Formed.ArgumentActs pre)
     (host : HostGives R src made g strand store fn args writes params result.held
@@ -200,7 +200,7 @@ theorem host_direct {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
         fn args waits dest writes next row q pre info put rest st inputs a1 out at_ given a2 params result atEnd kept post
       refine update_taken h.laws wf formed update ok typed named post.typed saved same unmarked history ?_
       exact fun v hv cov => ⟨resolves v hv cov,
-        write_back_apart apart reads ready arrives row at_ given kept post rfl hv cov⟩
+        write_back_apart apart reads ready arrives row at_ given kept (fun _ _ _ _ bad => by cases bad) post rfl hv cov⟩
   have roots : ∀ r ∈ (S.perform put).roots, (∃ prev ∈ st.roots, prev.1 = r.1) ∨
       b.place r.1 = some (Place.binding f.readAct r.1) := by
     intro r mem
@@ -264,7 +264,7 @@ theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : En
     (given : ArgumentsGiven R src made s g st e.acts c.info (R.reading src made earlier s g) inputs store events
       (.host fn args waits dest writes next) a1 out)
     (kept : StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
-      (st.applyAll e.acts) c.info a1 out a2 params result atEnd)
+      (st.applyAll e.acts) c.info a1 out a2 params result atEnd a2.history)
     (post : ResultGiven R src c.info a1 a2 params result)
     (host : HostGives R src made g strand store fn args writes params result.held
       (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls))
@@ -539,8 +539,9 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
         HostTargetReached w src made g store (st.applyAll e.acts) c.info a1 out params) :
     ∃ a2 params result atEnd,
       StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
-        (st.applyAll e.acts) c.info a1 out a2 params result atEnd ∧
-      GoesOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 out a2 params result := by
+        (st.applyAll e.acts) c.info a1 out a2 params result atEnd a2.history ∧
+      GoesOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 out a2 params result
+        a2.history := by
   have callerAt : next.caller = g.point.caller := by
     rcases landing.2 with ⟨_, _, _, l, _, _, _, resume, _⟩ | ⟨_, _, _, _, _, rfl, _⟩
     · obtain ⟨q, _, rfl⟩ := Option.map_eq_some_iff.mp resume

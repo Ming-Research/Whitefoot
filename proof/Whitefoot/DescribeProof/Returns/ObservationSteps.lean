@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.OwnProofs.DirectRuns
+public import Whitefoot.OwnProofs.WholeRuns
 public import Whitefoot.OwnProofs.CallBegins
 public import Whitefoot.DescribeProof.Returns.ObservationInterval
 
@@ -57,7 +57,7 @@ def BindersOutside (w : Ongoing R.run) : Prop :=
 
 theorem binders_at_entry {st : Strand P} {f : Frame P} (during : w.At m)
     (reach : R.run.Reached m) (run : RunningFrame R.code R.env m w.call.strand st f)
-    (here : f.act = w.call.act)
+    (here : f.act = w.call.act) (began : w.first.val = R.run.order.rank w.call.act)
     (chosen : ∀ q, w.chosen q → q ∈ writeEntryPlaces m.store w.body w.call.act) :
     BindersOutside w := by
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
@@ -72,9 +72,9 @@ theorem binders_at_entry {st : Strand P} {f : Frame P} (during : w.At m)
   obtain ⟨_, node⟩ := point
   intro k hk fk jk bk at' body x binder
   constructor
-  · show k.act.1 = w.call.act.1 ∧ k.act.2 < w.call.act.2
-    rw [← here]
-    exact (List.pairwise_cons.mp order.acts).1 k hk
+  · have older := (List.pairwise_cons.mp order.acts).1 k hk
+    rw [here] at older
+    exact ⟨older.1, by rw [began]; exact older.2⟩
   · intro q hq
     have write : WaitingWrites.Writes R.run m id f q :=
       ⟨w.call.fn, w.body, by simp [NodeMap.functionAt, node], during.body, by rw [here]; exact chosen q hq⟩
@@ -82,7 +82,7 @@ theorem binders_at_entry {st : Strand P} {f : Frame P} (during : w.At m)
 
 private theorem below_types (during : w.At m) (binders : BindersOutside w)
     (start : Reaches R.code R.env (Machine.start R.code) m)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m n) (reach : R.run.Reached n)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.run.Reached n)
     (goes : w.below = [] → n.ended = none) :
     R.run.rootTy w.below n.store = R.run.rootTy w.below m.store := by
   apply WaitingKept.rootTy_same
@@ -93,16 +93,22 @@ private theorem below_types (during : w.At m) (binders : BindersOutside w)
     obtain ⟨rfl, _⟩ := Root.binding.inj eq
     obtain ⟨st, above, g, found, frames, _⟩ := during.stack
     exact StrandOrigins.frameLive start found (by rw [frames]; simp [hk])
-  obtain ⟨_, edits, _⟩ := during.moves (Realized.run_at.mpr start) (path.onRun R) reach goes old standing
+  obtain ⟨_, edits, _⟩ := during.moves (Realized.run_at.mpr start) (Realized.run_passesAbove.mpr path) reach goes old standing
   exact CallKeeps.edits_none edits fun p _ ⟨q, chosen, over⟩ eq =>
     free q chosen ((ov_covers_iff.mp over).1.symm.trans eq)
 
-/-- Throughout a direct execution the active window keeps its address
+omit [DecidableEq T] in
+/-- The window of a call is one of each activation that takes its place. -/
+theorem SupportWindow.at_number (h : SupportWindow w c j b) (k : Nat) (le : w.call.act.2 ≤ k) :
+    SupportWindow (w.atNumber k le) c j b :=
+  ⟨h.old, h.off, h.elem, h.slot⟩
+
+/-- Throughout an execution above the caller the active window keeps its address
 and the entire subtree at the auxiliary layout word keeps its value. -/
 theorem SupportWindow.steps (h : SupportWindow w c j b) (during : w.At m)
     (fixed : ∀ y, c.root ≠ .constant y) (binders : BindersOutside w)
     (start : Reaches R.code R.env (Machine.start R.code) m)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m n) (reach : R.run.Reached n)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.run.Reached n)
     (goes : w.below = [] → n.ended = none) (there : Standing c.root m.store)
     (addr : RowEdit.addressTy R.tc m.store (R.run.rootTy w.below m.store) c = some b) :
     RowEdit.addressTy R.tc n.store (R.run.rootTy w.below n.store) c = some b ∧
@@ -110,21 +116,29 @@ theorem SupportWindow.steps (h : SupportWindow w c j b) (during : w.At m)
   have spared : WritesUnder.Spared w.chosen c := by
     intro q chosen p above _ cover
     exact Bool.false_ne_true ((h.off q chosen).symm.trans (ov_covers_trans cover above))
+  suffices ∀ k le, (w.atNumber k le).At m →
+      RowEdit.addressTy R.tc n.store (R.run.rootTy w.below n.store) c = some b ∧
+        ownedAt n.store (c.below [j]) = ownedAt m.store (c.below [j]) from this _ (Nat.le_refl _) during
+  clear during
   induction path with
-  | refl => exact ⟨addr, rfl⟩
-  | step m m' n src step deep direct rest ih =>
+  | refl => exact fun _ _ _ => ⟨addr, rfl⟩
+  | step m m' n src step deep rest ih =>
+    intro k le during
     have here : R.run.Reached m := reach.earlier (Realized.run_at.mpr start)
-      (CallScope.reaches_of_above (Realized.run_passesAbove.mpr (.step _ _ _ src step deep rest.above)))
+      (CallScope.reaches_of_above (Realized.run_passesAbove.mpr (.step _ _ _ src step deep rest)))
     have next : R.run.Reached m' := reach.earlier (Realized.run_at.mpr (start.tail step))
-      (CallScope.reaches_of_above (Realized.run_passesAbove.mpr rest.above))
-    have one : DirectPath R.code R.env w.call.strand w.call.depth m m' := .step _ _ _ src step deep direct (.refl _)
-    have going := fun empty => goes_before next.2.2.1 (Realized.run_passesAbove.mpr rest.above) (goes empty)
-    have now := (during.steps here.2.2.1 (one.onRun R) next going).1
-    obtain ⟨stands, edits, _⟩ := during.moves here.2.2.1 (one.onRun R) next going h.old there
+      (CallScope.reaches_of_above (Realized.run_passesAbove.mpr rest))
+    have one : ReachesAbove R.code R.env w.call.strand w.call.depth m m' := .step _ _ _ src step deep (.refl _)
+    have edge := next.edge here.2.2.1 step
+    have going := fun empty => goes_before next.2.2.1 (Realized.run_passesAbove.mpr rest) (goes empty)
+    obtain ⟨_, more, now⟩ := during.forward here edge step deep
+    obtain ⟨stands, edits, _⟩ := during.moves here.2.2.1 (Realized.run_passesAbove.mpr one) next going h.old there
     have moved : RowEdit.addressTy R.tc m'.store (R.run.rootTy w.below m'.store) c = some b := by
-      rw [below_types during binders start one next going]
+      have types : R.run.rootTy w.below m'.store = R.run.rootTy w.below m.store :=
+        below_types (w := w.atNumber k le) during binders start one next going
+      rw [types]
       exact (WritesUnder.address_after edits rfl spared).trans addr
-    obtain ⟨last, same⟩ := ih now (start.tail step) reach goes stands moved
+    obtain ⟨last, same⟩ := ih (start.tail step) reach goes stands moved _ (Nat.le_trans le more) now
     refine ⟨last, same.trans ?_⟩
     have rel := stepAt_rel (inv_reaches start (inv_start R.code)) step
     have run := allAgree_of_agreeing returnAgrees R.run m here
@@ -133,13 +147,13 @@ theorem SupportWindow.steps (h : SupportWindow w c j b) (during : w.At m)
       have byStep : stepBy R.code R.env m s = some m' := step
       obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
       obtain ⟨live, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
-      obtain ⟨_, new, grows, all⟩ := during.step
-        ⟨here, run.agree, found, byStep, run.share, run, next.edge (src := .strand s) here.2.2.1 step, step⟩ (direct.onRun R) deep going
-      exact h.contents during here live run addr fixed there stands rel grows all
+      obtain ⟨new, grows, all⟩ := during.events
+        ⟨here, run.agree, found, byStep, run.share, run, edge, step⟩ deep going
+      exact (h.at_number _ le).contents during here live run addr fixed there stands rel grows all
     | host s =>
       obtain ⟨_, new, grows, all⟩ := during.production here step
       obtain ⟨_, _, _, _, _, _, live, _⟩ := Strands.stepAt_host step
-      exact h.contents during here live run addr fixed there stands rel grows all
+      exact (h.at_number _ le).contents during here live run addr fixed there stands rel grows all
     | terminate =>
       obtain ⟨_, _, _, _, _, _, store, _⟩ := stepAt_terminate step
       rw [store]
@@ -150,18 +164,19 @@ about writes to the waiting stack is required. -/
 theorem SupportWindow.from_entry {st : Strand P} {f : Frame P}
     (h : SupportWindow w c j b) (during : w.At m)
     (run : RunningFrame R.code R.env m w.call.strand st f) (here : f.act = w.call.act)
+    (began : w.first.val = R.run.order.rank w.call.act)
     (chosen : ∀ q, w.chosen q → q ∈ writeEntryPlaces m.store w.body w.call.act)
     (fixed : ∀ y, c.root ≠ .constant y)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m n) (reach : R.run.Reached n)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.run.Reached n)
     (goes : w.below = [] → n.ended = none)
     (addr : RowEdit.addressTy R.tc m.store (R.run.rootTy w.below m.store) c = some b) :
     RowEdit.addressTy R.tc n.store (R.run.rootTy w.below n.store) c = some b ∧
       ownedAt n.store (c.below [j]) = ownedAt m.store (c.below [j]) := by
-  have entry := reach.earlier (Realized.run_at.mpr run.1) (CallScope.reaches_of_above (Realized.run_passesAbove.mpr path.above))
+  have entry := reach.earlier (Realized.run_at.mpr run.1) (CallScope.reaches_of_above (Realized.run_passesAbove.mpr path))
   obtain ⟨above, g, shape, _⟩ := during.parts run.2.2.1
   have low : w.below <:+ st.frames := by rw [shape]; exact ⟨above ++ [g], by simp⟩
   obtain ⟨_, root⟩ := RowHeldFit.root_typed addr
-  exact h.steps during fixed (binders_at_entry during entry run here chosen) run.1 path reach goes
+  exact h.steps during fixed (binders_at_entry during entry run here began chosen) run.1 path reach goes
     (CallKeeps.typed_standing entry run.2.2.1 low root) addr
 
 end Kernel.ReferentVersions

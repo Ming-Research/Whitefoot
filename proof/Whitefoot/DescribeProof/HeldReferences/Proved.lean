@@ -74,7 +74,7 @@ theorem selectsSources_of (covered : RunsCovered) (formed : AcceptedCodeFormed) 
     (arguments_held h covered formed free so.execution) none_ (returning_validity h covered formed free so.execution)
   intro s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
   subst split
-  have points := WithNumbers.standing_points h covered free so know waits none_ returns stands
+  have points := WithNumbers.standing_points h free so know waits none_ returns stands
   have wf := know.states p st state
   obtain ⟨made, kept, init, here⟩ := WithNumbers.prefix_points know h.accepts none_ transfer wf taken (points st state)
   obtain ⟨⟨A, al⟩, _⟩ := here v hv cover
@@ -114,7 +114,7 @@ theorem typesReferents_of (covered : RunsCovered) (formed : AcceptedCodeFormed) 
     (arguments_held h covered formed free so.execution) types (returning_validity h covered formed free so.execution)
   intro s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
   subst split
-  have points := WithNumbers.standing_points h covered free so know waits types returns stands
+  have points := WithNumbers.standing_points h free so know waits types returns stands
   obtain ⟨_, _, _, here⟩ := WithNumbers.prefix_points know h.accepts types transfer (know.states p st state) taken (points st state)
   exact (here v hv cover).2 trivial
 

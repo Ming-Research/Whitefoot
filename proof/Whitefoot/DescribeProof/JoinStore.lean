@@ -263,7 +263,7 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
     (read : startCall (R.params src) (R.stateParams src) (R.source src) caller rd fuel expr launch name site = some (acts, info))
     {t : StrandId} {under : Strand SourcePt} {n atEnd : Machine SourcePt} {later : List (Machine SourcePt)}
     {k : Frame SourcePt} {rs : List Owned} (child : t ∈ g.children)
-    (ends : FrameReturns R src prior t under n later k rs atEnd)
+    (ends : FrameReturns R src prior t under n later k rs atEnd) (followed : later.length + 1 < prior.length)
     (alone : under.frames = [k]) (to_ : under.resultTo = some dest) :
     let a := R.reading src made earlier s g
     let result : RootEntry (R.setting src).toRelSetting :=
@@ -308,8 +308,10 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
       rw [InPlaceCalls.places_none refs] at hw
       cases hw
     saved := rfl
+    tabled := fun _ _ => rfl
     child := child
     ends := ends
+    followed := followed
     alone := alone
     into := to_
     atEntry := entry

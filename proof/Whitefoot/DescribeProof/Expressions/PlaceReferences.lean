@@ -210,7 +210,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
     (ordinary : at_.path = [] → ∀ w, ¬ NumberRef (R.setting src) st v c.store ref w)
     (t : RefTarget) (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t]) :
     ∀ x ∈ h.typedPlaces ty, ∃ ver base, st.rootVer t.root = some ver ∧ st.tyOf ver = some base ∧
-      ∃ u ∈ rootSpots (R.setting src) st v c t.root, LedFrom (R.setting src) c.store u.1 u.2 x.1 x.2 := by
+      ∃ u ∈ rootSpots (R.setting src) st v c t, LedFrom (R.setting src) c.store u.1 u.2 x.1 x.2 := by
   obtain ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, full, placed, prefixTaken,
       edge, wf, formed, last, made, eq⟩ :=
     cut.producer given holds
@@ -250,10 +250,9 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
       obtain ⟨_, selected, _, _, _, origin⟩ :=
         RunOrigins.parent_taken prem.laws formed taken afterAct value (ty := ty) (fun b es ks found => by
           rw [evalAll_supply u _ batch fresh] at found
-          obtain ⟨known, typed, target, picked, rootEq, _, current⟩ :=
+          obtain ⟨known, typed, target, picked, rootEq, free, _, current⟩ :=
             RunOrigins.interval_parent prem.laws wf ready kept formed refers found
-          rw [← rootEq]
-          refine RunOrigins.later ?_ supplied
+          refine RunOrigins.later (RunOrigins.retarget (s := target) ?_ rootEq.symm fun _ => free) supplied
           obtain ⟨initial, checked⟩ := full.formed prem.accepts prem.reads prem.laws
           rw [← List.append_assoc] at checked
           have makes := interval_parent_made (parent := parent) prem.laws initial
@@ -261,7 +260,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
           rw [List.append_assoc] at full
           exact given.divided_paths (act := .formRange ref len root path tr (.interval mode lo hi (some parent)) e)
             full prefixTaken evals makes List.mem_cons_self (bound parent rfl) prem.laws wf ready.plain
-            valid known current admitted before found typed refers picked)
+            valid known current admitted before found typed refers picked free)
       exact RunOrigins.at_selected selected origin one
   · by_cases slice : BoundSlice st0 init b a held act
     · obtain ⟨x, len, parent, mode, lo, hi, result, e, rfl, available⟩ := slice
@@ -281,19 +280,19 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
       refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
       intro u admitted before _ valid target selected
       obtain ⟨_, _, ready, _⟩ := given.run_operands_at edge admitted before
-      obtain ⟨places, ⟨_, current⟩, rangeType⟩ :=
+      obtain ⟨places, ⟨_, current⟩, free, rangeType⟩ :=
         RunOrigins.slice_input prem.laws formed (runs u admitted before) selected
       constructor
       · intro base es ks value
         have typed := rangeType base es ks value
         exact given.divided_paths (act := .slice ref len parent mode lo hi tr e)
           full prefixTaken evals makes List.mem_cons_self available prem.laws wf ready.plain valid
-          places current admitted before value typed refers selected
+          places current admitted before value typed refers selected free
       · intro base ks storage value typed
         obtain ⟨_, parentType, parentRef⟩ := Option.bind_eq_some_iff.1 typed
         exact given.divided_paths (act := .slice ref len parent mode lo hi tr e)
           full prefixTaken evals makes List.mem_cons_self available prem.laws wf ready.plain valid
-          places current admitted before value parentType parentRef selected
+          places current admitted before value parentType parentRef selected free
     · by_cases projected : ProjectedSlice st0 init b a held act v
       · obtain ⟨pre, parent, source, path, partTy, len, result, mode, lo, hi, resultTy, e,
           rfl, rfl, available, partOrdinary, fits⟩ := projected
@@ -344,16 +343,16 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
             exact parentRef
           refine RunOrigins.projected_part prem.laws well partOk partOrdinary atPart
             produced before value refersPart selected ?_
-          intro z input cover valid places parentTarget _ current g rt baseTy sourceValue sourceTy refer picked
+          intro z input cover valid places parentTarget _ current g rt baseTy sourceValue sourceTy refer picked free
           obtain ⟨_, _, ready, _⟩ := given.run_operands_at earlier input cover
           rcases available with holders | ⟨makes, resolved⟩
           · exact RunOrigins.held prem.laws well ready.plain valid holders places
-              sourceValue sourceTy refer picked current
+              sourceValue sourceTy refer picked (HeldReferences.writable_ordinary free) current
           · have preEvals : Formed.ArgumentActs pre :=
               fun x mem => evals x (List.mem_append_left _ mem)
             exact given.divided_paths (act := .refPart parent source path partTy)
               full first preEvals makes List.mem_cons_self (.inr resolved) prem.laws well ready.plain
-              valid places current input cover sourceValue sourceTy refer picked
+              valid places current input cover sourceValue sourceTy refer picked free
       · exact starts cut v holds covers ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, direct, slice,
           projected, prefixTaken, edge, last, eq⟩ h tr ty content type refers ordinary t one
 

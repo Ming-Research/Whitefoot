@@ -2,6 +2,7 @@ import Fixtures.FragmentRelations
 import Fixtures.ReadBodyTypes
 import Fixtures.RowsAgainstRealization
 import Whitefoot.ReadBodies.Body
+import Whitefoot.ReadProgram.RowInputs
 
 /-!
 # The bodies read from sources
@@ -119,17 +120,27 @@ def unformed {T : Type} [DecidableEq T] (tc : TypeCells T) (prog : OwnProgram T)
 /-! ## Programs with their records -/
 
 /-- The rows' parameters for the small programs: the fragment's, with the
-prelude's object operations, whose states here hold no handle, and an exit
-status with no parts, as its declaration has it. -/
+prelude's object operations, whose states here hold no handle, an exit
+status with no parts, as its declaration has it, and the empty windows of a
+constant capacity, whose descriptor holds that capacity [TYPE-12]. -/
 def params : RowParams :=
   { Fixture.measuring with
     callee := fun src path =>
       match path, Fixture.callee src path with
+      | ["slots_new"], _ => .operation "slots_new"
+      | ["ring_new"], _ => .operation "ring_new"
       | [n], .unresolved why => ((Prelude.objectOp n fun _ => []).map Callee.object).getD (.unresolved why)
       | _, c => c
     operation := fun row targs xs =>
       match row, targs, xs with
       | "std::process::exit_status", [], [.int 8 false _] => .ok (.agg false 0 .nil)
+      | "slots_new", [_, n], [] | "ring_new", [_, n], [] =>
+        match (arrayCount n).val with
+        | some cap =>
+          let word := fun (k : Nat) => some (Owned.int 64 false k)
+          .ok (.agg false 0 (Parts.ofList
+            [word 0, word cap, word 0, some (.agg false 0 (Parts.ofList (List.replicate cap none)))]))
+        | none => .error "a window's capacity is no number"
       | _, _, _ => Fixture.operation row targs xs }
 
 /-- The parameters with the answers that a callee's result types give. -/
@@ -139,19 +150,56 @@ def withResults (tc : TypeCells Ty) (sigs : List (String × Body Ty)) (prm : Row
     copyResult := fun g i => ((results g)[i]?).map tc.copy
     discarded := fun _ g => some ((results g).map (releaseWalk tc)) }
 
+/-- The fixtures keep the original names and spans for their signatures and
+calls. Take the spelling of each move from the actual instance at that span. -/
+private def instanceSource (p : Modules.Program) (tree : Tree) (instances : List Modules.Inst) : Option Source := do
+  let b : ReadProgram.Parts := {
+    given := { modules := fixtureParams, types := l3Fixture, fuel := 64 }
+    raw := p, typed := p.typed fixtureParams l3Fixture
+    inv := Inventory.ofProgram fixtureParams l3Fixture p, trees := [(file, tree)], instances }
+  let removed ← instances.mapM fun i => do
+    let u ← ReadProgram.functionUnit b i
+    guard u.out.unread.isEmpty
+    let retained := (u.out.toks.filter (·.text == "move")).map (·.start)
+    return (tree.tokens.filter fun t => t.text == "move" && u.site.start <= t.start &&
+      t.stop <= u.site.stop && !retained.contains t.start).map (·.start)
+  let tokens := tree.tokens.filter fun t => !removed.flatten.contains t.start
+  return readSource (← (derive "program" tokens).toOption)
+
+/-- The execution row asks the same typed step reader as a whole program. -/
+private def capacityReads (tc : TypeCells Ty) (src : Source) (types : String → Option (BodyTypes Ty)) :
+    List (Nat × MeasureRead) :=
+  src.fns.flatMap fun f => (types f.name).toList.flatMap fun bt =>
+    (fnPositions f).flatMap fun pos => (stmtAt f.body pos).toList.flatMap fun s =>
+      (ownNodes true ((s.tokens.length + 1) * 128) s).flatMap fun p =>
+        if p.prod != "place" then [] else
+        (ReadProgram.placeReads tc bt pos p).filterMap fun (step, answer) => do
+          guard (step.tokens.any (·.text == "cap"))
+          return (← ReadProgram.startOf step, ← (← answer).measure)
+
 /-- What the bodies of a whole source text are read from, `main` first. A text
 that does not parse has no function. `stands` declares a function in place of
 each function of the prelude the text calls that has no source body, under
 its name with `_at` after it, at the types the text calls it with. `actuals`
-gives the types a generic function of the text is called with. -/
-def inputsWith (whole stands : String) (actuals : List (String × List Modules.TyRef)) : Option (Inputs Ty) := do
+gives the types a generic function of the text is called with; `written`
+keeps the spelling of its body. -/
+def inputsWith (whole stands : String) (actuals : List (String × List Modules.TyRef)) (written : Bool := false) :
+    Option (Inputs Ty) := do
   let all := whole ++ "\n" ++ stands
   let p := Modules.Fixtures.bundleProgram file (Modules.Fixtures.Forms.recordOf all)
   let I := cellsOf p
-  let src := readSource (.node "program" (itemsOf all))
-  guard (!src.fns.isEmpty)
   let inst := fun (n : String) => (⟨.decl rootMod n, (actuals.lookup n).getD [], []⟩ : Modules.Inst)
+  let typesIn := fun (src : Source) (n : String) =>
+    (src.fn? n).bind fun f => BodyTypes.ofRecords fixtureParams l3Fixture p I (inst n) f.body
+  let tree := Tree.node "program" (itemsOf all)
+  let src ← if written || actuals.isEmpty then some (readSource tree)
+    else instanceSource p tree (actuals.map fun (n, _) => inst n)
+  guard (!src.fns.isEmpty)
+  let caps := if tree.tokens.any (·.text == "cap") then capacityReads I.cells src (typesIn src) else []
   let standing : RowParams := { params with
+    measure := fun source step =>
+      if step.tokens.any (·.text == "cap") then (ReadProgram.startOf step).bind fun k => caps.lookup k
+      else params.measure source step
     callee := fun src path => match path with
       | [n] => if (src.fn? (n ++ "_at")).isSome then .function (n ++ "_at") else params.callee src path
       | _ => params.callee src path }
@@ -161,8 +209,7 @@ def inputsWith (whole stands : String) (actuals : List (String × List Modules.T
     let b ← signatureOf fixtureParams l3Fixture p I (inst f.name) d
     return (f.name, b)
   return { prm := withResults I.cells sigs standing, src, tc := I.cells, sigs
-           concrete := fun n => (actuals.lookup n).any (!·.isEmpty)
-           types := fun n => (src.fn? n).bind fun f => BodyTypes.ofRecords fixtureParams l3Fixture p I (inst n) f.body }
+           types := typesIn src }
 
 /-- What the bodies of a whole program that calls no such function are read
 from. -/
@@ -280,8 +327,8 @@ def heldInBranch : String :=
 /-! ## Instances of generic functions
 
 A `move` of a parameter that may lack copy denotes a copy at an instance whose
-argument has it. [OWN-16] judged the spelling in the written body, and is not
-asked again [FN-2]. -/
+argument has it, and the source of the instance writes the copy. [OWN-16]
+judged the spelling in the written body [FN-2]. -/
 
 def generics : List Program := [
   ("an update that moves", "fn f<T: drop>(x: T) -> result: T pure { set x = f::<T>(x: move x); return move x; }", []),
@@ -290,8 +337,8 @@ def generics : List Program := [
   ("a part moved", "struct Both<T: drop> { left: T; right: T; } fn f<T: drop>(p: Both<T>) -> result: T pure { let l = move p.left; return move l; }", []),
   ("a match that moves", "fn f<T: drop>(o: Option<T>) -> result: u64 pure { match move o { None() => { return 1_u64; } Some(value: v) => { return 2_u64; } } }", [])]
 
-def genericInputs (text : String) (actual : Modules.TyRef) : Option (Inputs Ty) :=
-  inputsWith (headText ++ text ++ mainText) "" [("f", [actual])]
+def genericInputs (text : String) (actual : Modules.TyRef) (written : Bool := false) : Option (Inputs Ty) :=
+  inputsWith (headText ++ text ++ mainText) "" [("f", [actual])] written
 
 #eval expectNone "instances whose verdict is not the specification's" <| generics.flatMap fun (what, text, rules) =>
   [("u64", Modules.Fixtures.prim "u64"), ("Box<u64>", Modules.Fixtures.boxOf (Modules.Fixtures.prim "u64"))].filterMap
@@ -301,7 +348,7 @@ def genericInputs (text : String) (actual : Modules.TyRef) : Option (Inputs Ty) 
 
 -- the same bodies taken for written ones
 #eval expectNone "instances judged as written bodies" <| generics.filterMap fun (what, text, _) =>
-  let v := judged ((genericInputs text (Modules.Fixtures.prim "u64")).map fun inp => { inp with concrete := fun _ => false })
+  let v := judged (genericInputs text (Modules.Fixtures.prim "u64") (written := true))
   if v.contains "OWN-16" then none else some s!"{what}: {v}\n"
 
 

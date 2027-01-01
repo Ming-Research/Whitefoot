@@ -115,7 +115,8 @@ theorem stores_sources (wf : WF S) (h : Parented S) {a : Act σ} (formed : a.for
             cases nonempty
           | cons u us => exact ⟨u, List.mem_cons_self⟩
         have one := List.all_eq_true.1 each u hu
-        obtain ⟨one, none_⟩ := Bool.and_eq_true_iff.1 one
+        obtain ⟨one, marks⟩ := Bool.and_eq_true_iff.1 one
+        have none_ := (Bool.and_eq_true_iff.1 marks).1
         obtain ⟨one, empty⟩ := Bool.and_eq_true_iff.1 one
         obtain ⟨one, _⟩ := Bool.and_eq_true_iff.1 one
         obtain ⟨same, _⟩ := Bool.and_eq_true_iff.1 one
@@ -206,7 +207,8 @@ private theorem runLoc_root (l : HeaderLoc) (steps : List RangeStep) (mode : Opt
   unfold runLoc
   split <;> rfl
 
-private theorem childLoc_root (l : HeaderLoc) (way : SPath) (number : Bool) : (childLoc l way number).root = l.root := by
+private theorem childLoc_root (l : HeaderLoc) (way : SPath) (number counted : Bool) :
+    (childLoc l way number counted).root = l.root := by
   unfold childLoc
   split <;> rfl
 
@@ -238,7 +240,7 @@ theorem target_located (wf : WF S) (h : Parented S) : ∀ {n : Nat} {x : String}
       | element p way =>
         rw [cap] at parent
         cases parent
-        exact ⟨_, locations_child wf.wellFormed hx ht cap hl lroot, (childLoc_root _ _ _).trans lroot⟩
+        exact ⟨_, locations_child wf.wellFormed hx ht cap hl lroot, (childLoc_root _ _ _ _).trans lroot⟩
       | interval mode lo hi p =>
         rw [cap] at parent
         obtain rfl : p = some y := parent

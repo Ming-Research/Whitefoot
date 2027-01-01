@@ -67,19 +67,23 @@ theorem reaches_of_stands {o : Option Owned} {q : Path} (h : Stands o q) : Reach
 
 /-! ## Steps along one path -/
 
-theorem tags_type {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged} (h : TagSteps σ projected ty P s t) :
-    pathTy σ ty P = some t := by
+/-- A wildcard index may name a map entry. If the ordinary path also
+has a type, each index along it uses the ordinary element type. -/
+theorem tags_type {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged}
+    (h : TagSteps σ projected ty P s t) {el : σ.Ty} (ordinary : pathTy σ ty P = some el) : t = el := by
   induction h with
-  | here => rfl
+  | here => exact Option.some.inj ordinary
   | field part _ ih =>
-    rw [pathTy, part]
-    exact ih
+    rw [pathTy, part] at ordinary
+    exact ih ordinary
   | payload _ part _ _ ih =>
-    rw [pathTy, part]
-    exact ih
+    rw [pathTy, part] at ordinary
+    exact ih ordinary
   | index element _ _ ih =>
-    rw [pathTy, element]
-    exact ih
+    rw [pathTy] at ordinary
+    obtain ⟨_, own, rest⟩ := Option.bind_eq_some_iff.mp ordinary
+    cases element.symm.trans (StateSetting.wild_of_element own)
+    exact ih rest
 
 theorem tags_same {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged} (h : TagSteps σ projected ty P s t) :
     ∀ {s' : Tagged} {t' : σ.Ty}, TagSteps σ projected ty P s' t' → s.length = s'.length ∧ t = t' := by
@@ -120,13 +124,14 @@ theorem tagsTo_length (o : Option Owned) (p : Path) : (tagsTo o p).length = p.le
 
 /-- Steps from one place along `C` and then `rest` reach the place `q ++ r`, and
 another content has `r` along `rest`. So `C` ends at `q`, and `rest` goes from
-there to `r` here too. -/
-theorem below_of_steps {w : Owned} {o : Option Owned} {el0 el t e : σ.Ty} {C rest : SPath} {q0 tail q r : Path}
+there to `r` here too. Only the walk below `q0` has to be one of sequences: the
+place itself may be an entry of sparse storage. -/
+theorem below_of_tail {w : Owned} {o : Option Owned} {el0 el t e : σ.Ty} {C rest : SPath} {q0 tail q r : Path}
     (steps : TagSteps σ false el0 (C ++ rest) (tagsTo (w.at? q0) tail) t) (start : pathTy σ el0 C = some el)
-    (eq : q0 ++ tail = q ++ r) (other : (r, e) ∈ wildParts σ false o el rest) (stands : Stands (some w) (q ++ r)) :
+    (eq : q0 ++ tail = q ++ r) (other : (r, e) ∈ wildParts σ false o el rest) (stands : Stands (w.at? q0) tail) :
     (r, e) ∈ wildParts σ false (w.at? q) el rest ∧ Stands (w.at? q) r := by
   obtain ⟨s1, s2, t1, cut, first, second⟩ := TagSteps.split C steps
-  have start : t1 = el := Option.some.inj ((tags_type first).symm.trans start)
+  have start : t1 = el := tags_type first start
   rw [Bool.false_and, start] at second
   obtain ⟨x, y, rfl, rfl, rfl⟩ := tags_split cut
   have there : TagSteps σ false el rest (tagsTo o r) e := wildParts_tags rest false o el (r, e) other
@@ -135,8 +140,18 @@ theorem below_of_steps {w : Owned} {o : Option Owned} {el0 el t e : σ.Ty} {C re
   rw [← List.append_assoc] at eq
   obtain ⟨front, back⟩ := List.append_inj' eq len
   rw [← rel_at?_append, front, back, type] at second
-  have below : Stands (w.at? q) r := stands.below
+  have below : Stands (w.at? q) r := by
+    have under := Stands.below (p := x) stands
+    rwa [← rel_at?_append, front, back] at under
   exact ⟨tags_wildParts second _ _ rfl (reaches_of_stands below), below⟩
+
+/-- The same where the whole path goes through sequences. -/
+theorem below_of_steps {w : Owned} {o : Option Owned} {el0 el t e : σ.Ty} {C rest : SPath} {q0 tail q r : Path}
+    (steps : TagSteps σ false el0 (C ++ rest) (tagsTo (w.at? q0) tail) t) (start : pathTy σ el0 C = some el)
+    (eq : q0 ++ tail = q ++ r) (other : (r, e) ∈ wildParts σ false o el rest) (stands : Stands (some w) (q ++ r)) :
+    (r, e) ∈ wildParts σ false (w.at? q) el rest ∧ Stands (w.at? q) r :=
+  below_of_tail steps start eq other
+    (Stands.below (w := some w) (p := q0) (q := tail) (by rw [eq]; exact stands))
 
 /-- A path with no step ends where it starts in every content. -/
 theorem walk_end {o o' : Option Owned} {f f' : Bool} {el e : σ.Ty} {r : Path} (h : (r, e) ∈ wildParts σ f o el []) :
@@ -243,6 +258,77 @@ theorem lands_path {projection : Option String} {base : Option Place} {parent : 
   Option.some.inj ((path_of_lands (src := ⟨"", "", projection, []⟩) apart one).symm.trans
     (path_of_lands (src := ⟨"", "", projection, []⟩) apart two))
 
+/-- An address into a selected entry starts at the entry's slot of the sparse
+table. The ordinary walk restarts there. -/
+private theorem entry_steps {src : RangeSource} {idx : String → Option Int} {base : Option Place}
+    {parent cap : Option Held} {refTy : Option σ.Ty} {w : Owned} {path : SPath} {p : Place} {q : Path}
+    (at_ : src.address σ idx base parent cap refTy (some w) path = some (p, q))
+    (entry : src.entryPart σ idx base parent cap refTy path w q = true) :
+    ∃ arr el x rest q0 tail t, path = .index x :: rest ∧ refTy.bind σ.referent = some arr ∧ σ.element arr = some el ∧
+      (∃ b es ks, cap = some (.range b es ks)) ∧ q = q0 ++ tail ∧
+      TagSteps σ false el rest (tagsTo (w.at? q0) tail) t ∧ Stands (w.at? q0) tail := by
+  unfold RangeSource.entryPart at entry
+  rcases cap with _ | g
+  · cases entry
+  cases g
+  case owned => cases entry
+  case ref => cases entry
+  case range b es ks =>
+  rcases path with _ | ⟨step, rest⟩
+  · cases entry
+  cases step
+  case field => cases entry
+  case payload => cases entry
+  case index x =>
+  cases hview : refTy.bind σ.referent with
+  | none =>
+    rw [hview] at entry
+    cases entry
+  | some view =>
+    rw [hview] at entry
+    dsimp only at entry
+    obtain ⟨_, _, check⟩ := (Option.any_eq_true _ _).1 entry
+    obtain ⟨_, check⟩ := Bool.and_eq_true_iff.1 check
+    obtain ⟨z, hz, check⟩ := (Option.any_eq_true _ _).1 check
+    obtain ⟨pos, check⟩ := Bool.and_eq_true_iff.1 check
+    have low : 0 ≤ z := of_decide_eq_true pos
+    obtain ⟨p0, hp, check⟩ := (Option.any_eq_true _ _).1 check
+    obtain ⟨slot, hs, check⟩ := (Option.any_eq_true _ _).1 check
+    cases hel : σ.element view with
+    | none =>
+      simp [RangeSource.address, RangeSource.elementAddress, hz, low, guard, derefStep, hp, hview, hel] at at_
+    | some el =>
+      cases rest with
+      | nil =>
+        split at check
+        · have last : (q == slot) = true := (Bool.and_eq_true_iff.1 check).2
+          exact ⟨view, el, x, [], slot, [], el, rfl, rfl, hel, ⟨b, es, ks, rfl⟩,
+            (eq_of_beq last).trans (List.append_nil _).symm, .here _ _, stands_nil _⟩
+        · cases check
+      | cons s rest =>
+        cases hc : w.at? slot with
+        | none =>
+          simp [RangeSource.address, RangeSource.elementAddress, hz, low, guard, derefStep, hp, hs, hview, hel, hc] at at_
+        | some child =>
+          cases hw : walkPath σ idx child el (s :: rest) with
+          | none =>
+            simp [RangeSource.address, RangeSource.elementAddress, hz, low, guard, derefStep, hp, hs, hview, hel, hc,
+              hw] at at_
+          | some pair =>
+            obtain ⟨tail, t⟩ := pair
+            have eq : some ((⟨p0.root, p0.path ++ tail⟩ : Place), slot ++ tail) = some (p, q) := by
+              simpa [RangeSource.address, RangeSource.elementAddress, hz, low, guard, derefStep, hp, hs, hview, hel, hc,
+                hw] using at_
+            cases eq
+            split at check
+            · have last : (w.at? slot).any (fun entry => entry.partAt ((slot ++ tail).drop slot.length)) = true :=
+                (Bool.and_eq_true_iff.1 check).2
+              rw [hc, Option.any_some, List.drop_left] at last
+              exact ⟨view, el, x, s :: rest, slot, tail, t, rfl, rfl, hel, ⟨b, es, ks, rfl⟩, rfl,
+                by rw [hc]; exact walkPath_tags _ _ _ hw,
+                by rw [hc]; exact walk_stands _ _ _ hw (partAt_unmapped last)⟩
+            · cases check
+
 /-- The place an address gives in a version, compared with the walk in the store.
 `way` is the part of the path the parent `g` was itself taken along. -/
 theorem address_walk (laws : StateLaws σ) (cover : CoversUnder σ S a v) {root x ev : String} {way rest : SPath}
@@ -258,21 +344,37 @@ theorem address_walk (laws : StateLaws σ) (cover : CoversUnder σ S a v) {root 
   have at_ : (S.rangeSource root x).address σ (contentIndex (evalAll σ v S)) (v.place root)
       ((S.projectionOf root).bind (contentIn (evalAll σ v S))) (contentIn (evalAll σ v S) (S.canon x))
       (S.tyOf (S.canon x)) ((S.rootVer root).bind (contentValue (evalAll σ v S))) (way ++ rest) = some (p, q1) := at_
-  have part : ((S.rootVer root).bind (contentValue (evalAll σ v S))).any (·.partAt q1) = true := part
+  have part : ((S.rootVer root).bind (contentValue (evalAll σ v S))).any (fun w =>
+      w.partAt q1 || (S.projectionOf root != some (S.canon x) &&
+        (S.rangeSource root x).entryPart σ (contentIndex (evalAll σ v S)) (v.place root)
+          ((S.projectionOf root).bind (contentIn (evalAll σ v S))) (contentIn (evalAll σ v S) (S.canon x))
+          (S.tyOf (S.canon x)) (way ++ rest) w q1)) = true := part
   rw [content, ver, Option.bind_some, value] at at_
-  rw [ver, Option.bind_some, value] at part
-  have clear : y.unmapped q1 = true := partAt_unmapped (show y.partAt q1 = true from part)
+  rw [ver, Option.bind_some, value, Option.any_some, content] at part
   obtain ⟨y', landed, same, put⟩ := Writes.address_parts at_
   obtain rfl := Option.some.inj same
+  have both : q1 = q ++ r := by
+    refine lands_path (capture_apart laws cover ver) landed ?_
+    rw [eq]
+    exact lands.append r
+  rcases Bool.or_eq_true_iff.1 part with plain | entry
+  case inr =>
+    obtain ⟨_, _, _, _, _, _, _, path, refers', element, ⟨_, _, _, run⟩, cut, steps, stands⟩ :=
+      entry_steps at_ (Bool.and_eq_true_iff.1 entry).2
+    rw [Option.some.inj (refers'.symm.trans refers)] at element
+    cases way with
+    | nil => exact absurd (Option.some.inj run) (starts rfl _ _ _)
+    | cons s way =>
+      obtain ⟨rfl, rfl⟩ := List.cons.inj path
+      have typed : (σ.element sourceTy).bind (fun x => pathTy σ x way) = some el := typed
+      rw [element] at typed
+      exact below_of_tail steps typed (cut.symm.trans both) other stands
+  have clear : y.unmapped q1 = true := partAt_unmapped plain
   have stands : Stands (some y) q1 := by
     rcases put with rfl | put
     · exact stands_nil _
     · obtain ⟨z, put⟩ := Option.isSome_iff_exists.1 put
       exact stands_of_set _ put clear
-  have both : q1 = q ++ r := by
-    refine lands_path (capture_apart laws cover ver) landed ?_
-    rw [eq]
-    exact lands.append r
   rw [both] at stands
   rcases address_steps at_ with ⟨_, _, el0, q0, tail, t, _, refers', _, cut, steps⟩ |
     ⟨_, _, _, _, arr, el0, _, _, _, q0, tail, t, same, _, path, refers', element, _, cut, steps⟩

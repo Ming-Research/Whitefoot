@@ -63,10 +63,10 @@ theorem version_start_point (covered : RunsCovered) (formed : AcceptedCodeFormed
   have typed := typesReferents_of covered formed ways R w permits src env start received h free m prior so
     waits
   rcases origin with ⟨state, strand, act, stands⟩ | ⟨strand, frame, rfl, edge⟩
-  · exact ⟨know.states _ _ state, WithNumbers.standing_points h covered free so know waits types returns stands S state⟩
+  · exact ⟨know.states _ _ state, WithNumbers.standing_points h free so know waits types returns stands S state⟩
   · obtain ⟨wf, _, _, _, _, _, initial⟩ := WithNumbers.edge_origin env start know h.accepts h.validity
       (fun _ _ _ stands U state u hu cv =>
-        (WithNumbers.standing_points h covered free so know waits types returns stands U state u hu cv).1)
+        (WithNumbers.standing_points h free so know waits types returns stands U state u hu cv).1)
       listed edge
     refine ⟨wf, ?_⟩
     intro u hu cv

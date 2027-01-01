@@ -86,7 +86,6 @@ theorem numberEntry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {pe
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (noTail : EntryRecords.NoTransfer R src start received prior)
     (ex : Execution (R.started src start received) env (m :: prior))
     (know : FormalsApart.RunsKnown R src)
     {s : StrandId} {act : ActId} {p : SPt} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
@@ -109,8 +108,8 @@ theorem numberEntry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {pe
   have unmarked : a.saved = none := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, rfl, _⟩ := begins
     rfl
-  refine entry_tables know.laws unmarked types.apart arrival cover (WaysKept.enters_located h free ex noTail into arrival begins) own ?_
-  obtain ⟨place, outside⟩ := begins_outside h free noTail ex begins
+  refine entry_tables know.laws unmarked types.apart arrival cover (WaysKept.enters_located h free ex into arrival begins) own ?_
+  obtain ⟨place, outside⟩ := begins_outside h free ex begins
   exact FormalsApart.entry_separate arrival place outside own
 
 end Kernel.DescribeProof.HeldReferences

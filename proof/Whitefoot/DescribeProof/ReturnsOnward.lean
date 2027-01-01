@@ -23,13 +23,12 @@ call's result. -/
 theorem returnsGoOn_of
     (body : CallsWriteBack → OfCalls fun R src _ _ m prior => BodyTakesResult R src m prior) :
     ReturnsGoOn := by
-  intro callees reach returned suppliedReads entries closes joined inPlace parts windows back writes covered formed typed
+  intro callees reach joined parts windows back writes covered formed typed
     others rows ways references reads R w permits src env start received h free m prior so
   have known := codeKnown covered formed startedCallsPrecede h.static
   have follow : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q :=
     fun p q e eacts acts info est st T => parts formed R src h.accepts h.reads h.laws q e p eacts acts info est st T
-  have gives := callees reach returned suppliedReads entries closes inPlace writes covered formed typed others rows
-    ways references reads R w permits src env start received h free m prior so
+  have gives := callees writes covered formed typed others rows ways references reads R w permits src env start received h free m prior so
   have takes := body back writes covered formed typed others rows ways references reads
     R w permits src env start received h free m prior so
   exact ⟨body_goes_on h covered formed free known follow so

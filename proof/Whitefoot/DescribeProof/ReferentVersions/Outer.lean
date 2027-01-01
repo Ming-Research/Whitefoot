@@ -104,7 +104,7 @@ theorem CallCuts.of_paths (range : d.mode.isSome = true → ∃ base es ks, h = 
     | cons i rest =>
       have pre : p ++ [i] <+: q := ⟨rest, by simpa only [List.append_assoc, List.singleton_append] using eq⟩
       obtain ⟨_, _, _, parent, _⟩ := reaches_cut clear atOld p i pre
-      rw [shapeAt_some, parent]
+      rw [writeShapeAt_some, parent]
       rfl
 
 end Kernel.ReferentVersions

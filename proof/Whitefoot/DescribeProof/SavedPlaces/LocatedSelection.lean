@@ -40,7 +40,7 @@ theorem SelectedNames.locatedAtVisit (named : SelectedNames S v a x t g)
     (input : S = E ∨ S ∈ nexts) (cover : CoversUnder σ S a v)
     (formal : ∀ p el ev, SelectionOrigin S v a x t p el ev →
       ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d)
-    (uncounted : h.counted.map (·.root) ≠ some t.root)
+    (uncounted : h.counted.map (·.root) ≠ some t.root) (ordinary : t.entriesLength = false)
     (describes : h.describesInput S = true) (empty : NoSuffix h)
     (hr : (r, ls) ∈ h.summaries) (hv : S.rootVer r = some x)
     (pos : a.place r = some holder) (valid : σ.refValid a.history holder.root = true)
@@ -78,7 +78,7 @@ theorem SelectedNames.locatedAtVisit (named : SelectedNames S v a x t g)
   obtain ⟨p, keys, selectors, el, view, ev, eq, ref, entry, elem, _, origin⟩ := named
   subst g
   obtain ⟨l, _, loc, _, selected⟩ := origin.chosenAtVisit (keys := keys) (selectors := selectors)
-    laws wf wi formed inputs from_ kept input cover (formal p el ev origin) uncounted describes empty
+    laws wf wi formed inputs from_ kept input cover (formal p el ev origin) uncounted ordinary describes empty
     hr hv pos valid read typed range one
   refine ⟨_, selected, summary, p, keys, selectors, el, view, rfl, ?_, entry, elem, loc⟩
   rw [Extend.tyOf_of_node? done.value]

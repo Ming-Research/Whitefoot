@@ -55,17 +55,17 @@ theorem summary_location {B : State σ} (wf : S.WellFormed = true) (hx : S.has x
     rw [List.append_nil, SavedPaths.indexPath_shape, storage_shape, plain_storage plain]
     simpa [trail, cover, mode, lastOf] using wild_star (σ := σ) l.storage pj o ty
 
-theorem NamesHeld.summary {B : State σ} {nexts : List (State σ)} {ls : List HeaderLoc} {ver : String}
+theorem NamesHeld.summary {B : State σ} {ls : List HeaderLoc} {ver : String}
     {projection : Option String} {base : Option Place} {parent : Option Held}
     {ty refTy : Option σ.Ty} {g : Held} {cs : List (Option Owned)}
-    (ok : HeaderFormed h E nexts) (describes : h.describesInput I = true)
+    (describes : h.describesInput I = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : I.rootVer r = some ver) (empty : l.suffix = [])
-    (wf : S.WellFormed = true) (hx : S.has x = true) (ht : h.target B r l ∈ S.targetsOf S.nodes.length x)
+    (ordinary : l.numbered = false) (wf : S.WellFormed = true) (hx : S.has x = true) (ht : h.target B r l ∈ S.targetsOf S.nodes.length x)
     (n : NamesHeld σ (I.allLocations ver) l.root projection base parent ty refTy g cs) :
     NamesHeld σ (S.locationsOf (h.target B r l) x) l.root projection base parent ty refTy g cs := by
   intro p hp
   obtain ⟨d, hd, root, mode, q, T, t, el, path, typed, ref, tags, all⟩ := n p hp
-  obtain ⟨same, U, eq⟩ := trail_of_takes (takes_location ok describes hr hl hv hd root) empty T
+  obtain ⟨same, U, eq⟩ := trail_of_takes (takes_location describes hr hl hv hd root ordinary) empty T
   obtain ⟨f, hf, fr, fm, wild⟩ := summary_location wf hx ht U
   have modes := fm.trans same
   refine ⟨f, hf, fr, by rw [modes]; exact mode, q, U, t, el, path, typed, ref, tags, ?_⟩

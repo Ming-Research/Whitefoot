@@ -281,7 +281,7 @@ private theorem field_item {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
     cases tok <;> try contradiction
     case prim kw =>
       refine .inr ⟨rfl, ?_⟩
-      simp [expandItemAt, read]
+      simp [expandItemAt, expandItemWith, read]
       all_goals rfl
     case name q k =>
       obtain ⟨found, args, get, head⟩ := elabTy_name read
@@ -297,7 +297,7 @@ private theorem field_item {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
           cases eq
           obtain ⟨u, rfl⟩ := elab_paged_run get read
           exact (value _ _ rfl).elim
-        · simp [expandItemAt, ordinary_target get, read]
+        · simp [expandItemAt, expandItemWith, ordinary_target get, read]
           all_goals rfl
 
 private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : EncodingFaithful enc)

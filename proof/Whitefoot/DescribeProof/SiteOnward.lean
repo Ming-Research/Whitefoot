@@ -152,7 +152,10 @@ theorem run_stated (accepts : R.Accepts src) (reads : R.Reads src) {p : SPt} {a 
   case headerEnter into _ _ _ _ _ _ _ _ _ _ _ _ => exact (cases_ _).elim id fun h => by rw [h] at into; cases into
   case headerNext into _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
     exact (cases_ _).elim id fun h => by rw [h] at into; cases into
-  case continuation into _ _ _ _ _ _ _ _ _ => exact (cases_ _).elim id fun h => by rw [h] at into; cases into
+  case continuation back _ =>
+    cases back with
+    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ into =>
+      exact (cases_ _).elim id fun h => by rw [h] at into; cases into
   case invariant into _ _ _ _ _ _ _ _ => exact (cases_ _).elim id fun h => by rw [h] at into; cases into
 
 /-! ## The edge the record takes -/

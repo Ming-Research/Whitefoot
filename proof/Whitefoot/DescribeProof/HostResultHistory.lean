@@ -127,7 +127,7 @@ theorem result_arrival {R : Reader} {src : SourceProgram} {env : Env} {start : E
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.host fn args waits dest writes next))
     (at_ : ArgumentsAt R src made earlier s g q pre info tail st inputs a1 out)
     (kept : StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
-      (st.applyAll pre) info a1 out a2 params result atEnd)
+      (st.applyAll pre) info a1 out a2 params result atEnd a2.history)
     (post : ResultGiven R src info a1 a2 params result)
     (acts : Formed.ArgumentActs pre)
     (host : HostGives R src made g strand store fn args writes params result.held

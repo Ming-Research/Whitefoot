@@ -30,7 +30,6 @@ does not read the passed reference in a clause. -/
 theorem body_occupied (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
@@ -56,7 +55,7 @@ theorem body_occupied (h : DescribePremises w permits src env start received)
       (newest_reached (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior))))).toLandsAt now,
       Others.read_ready (h.runsAt free reach₀).toLandsAt row.ready, eq]
   have own : g.act = act := (Others.read_ready (h.runsAt free reach₀).toLandsAt row.ready).symm.trans row.own
-  obtain ⟨n₁, step, path⟩ := callee_path ex direct row returns after frames (waits.trans own.symm) same
+  obtain ⟨n₁, step, path, segment⟩ := callee_segment ex row returns after frames (waits.trans own.symm) same
   obtain ⟨owned₀, run₀⟩ := (h.runsAt free reach₀).owned
   have owned₁ := ((h.runsAt free (reach₀.tail (s := .strand s) step)).owned).1
   have ownedₙ := ((h.runsAt free reachₙ).owned).1
@@ -69,8 +68,6 @@ theorem body_occupied (h : DescribePremises w permits src env start received)
   obtain ⟨storeₙ, evsₙ, resₙ, rfl⟩ := returns.row
   obtain ⟨fn, j, b, node, e, fa, ws, cb, _, point, caller, atNode, last, called, _, body, _⟩ :=
     ClauseReads.call_sides h.static owned₀ run₀ (Realized.run_running.mp (SharesKept.running_of from_ pending mode stack)) stack row.row
-  have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called (path.onRun (w.realized src env start received)) ownedₙ
-    returns.running frames (waits.trans own.symm)
   obtain ⟨_, begun, checked, clear, _⟩ :=
     CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack row.row point caller atNode last called body
   obtain ⟨_, _, param, _, copy⟩ := passed_reference begun checked given ht
@@ -84,8 +81,15 @@ theorem body_occupied (h : DescribePremises w permits src env start received)
     (FrameStep.inv_reaches reach₀ (FrameStep.inv_start (R.started src start received))) step
   have grew : made.trace.size ≤ n₁.trace.size := by simpa using first.trace.length_le
   rw [Machine.afterRow_store]
-  exact occupied_under begun checked path ownedₙ
-    ⟨⟨ownedₙ.2.2.1, rfl, Realized.run_calm⟩, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ began given ht target over present₀
+  have runₙ : (w.realized src env start received).run.Running n s under k :=
+    ⟨⟨ownedₙ.2.2.1, rfl, Realized.run_calm⟩, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
+  obtain ⟨number, le, current⟩ := begun.under.along owned₁.2.2.1 (Realized.run_passesAbove.mpr path) ownedₙ
+  obtain ⟨lastAct, lastStack, _⟩ := Returns.waiting_top current ownedₙ (Realized.run_running.mp runₙ)
+    ⟨below, callers, frames, { g with point := resume }, List.mem_cons_self, waits.trans own.symm⟩
+  have written := ClauseReads.written_chain (h.runsAt free reachₙ)
+    (execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior))) segment begun.ready checked
+    (Realized.run_running.mp runₙ) lastStack resₙ rfl
+  exact occupied_under begun checked path ownedₙ runₙ resₙ ⟨number, le, current, lastAct⟩ written given ht target over present₀
     valid ((quiet root).trans recorded) (Nat.lt_of_lt_of_le (OtherSteps.last_below recorded) grew) mem
 
 /-- A covered target takes its value from the callee's store. At an
@@ -124,7 +128,6 @@ theorem body_present (h : DescribePremises w permits src env start received)
     (know : FormalsApart.RunsKnown R src) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
@@ -141,7 +144,8 @@ theorem body_present (h : DescribePremises w permits src env start received)
     (taken : ActsTaken (R.setting src) st before (R.reading src made earlier s g) a1 inputs args)
     {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 { a2 with history := view } params result)
     {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
     (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
     (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
@@ -160,7 +164,7 @@ theorem body_present (h : DescribePremises w permits src env start received)
   refine returned_present (wellFormed_iff.mp well) (ClauseReads.continuation_formed know.formed into state)
     returned given (leaves.2 _ _ _ _ into state v admits covers) ?_
   intro e he _ p hp over
-  exact body_occupied h free ex direct row ends atRoot refers still actual.1.1 (passedAt e he)
+  exact body_occupied h free ex row ends atRoot refers still actual.1.1 (passedAt e he)
     (held_targets (h := e.held) (List.mem_append_left _ hp)) hp over hz
 
 end Kernel.WaysKept

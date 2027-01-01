@@ -816,7 +816,6 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
   have ex := so.execution
   have led := led covered formed ways select R w permits src env start received h free m prior so
   have runs := h.runsAt free (newest_reached ex)
-  have noTail := EntryRows.noTransfer_before runs.toLandsAt covered so
   have facts : ∀ s f, Ready m s f → ∃ i j body fn b n o rt,
       RowFacts R w permits src env start received m prior s f i j body fn b n o rt := by
     intro s f ready
@@ -826,8 +825,8 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
     exact ⟨i, j, body, fn, b, n, o, rt, runs, (h.tries free).attempts, runsKnown covered formed h.static, node, reaches⟩
   refine ⟨fun s f strand ready found act st a held acc row known p g store written makes put => ?_,
     fun s f ready act changes =>
-      writes_follow covered formed h.static (EntryRecords.reading_outside runs.toLandsAt noTail ex ready) changes, ?_⟩
-  · have outside := EntryRecords.reading_outside runs.toLandsAt noTail ex ready
+      writes_follow covered formed h.static (EntryRecords.reading_outside runs.toLandsAt ex ready) changes, ?_⟩
+  · have outside := EntryRecords.reading_outside runs.toLandsAt ex ready
     obtain ⟨i, j, body, fn, b, n, o, rt, K⟩ := facts s f ready
     have leaves : ∀ v, held v → CoversUnder (R.setting src) st a v → act.Leaves st g := fun v hv cover =>
       change_leaves K led ready outside row.1 known hv cover (written v hv cover).1 (written v hv cover).2 put
@@ -838,7 +837,7 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
     exact change_typed K led ready outside row.1 (row.2.2 v hv cover) known hv cover at_ stands (by rw [stored]; exact put)
       entry place
   · intro s f strand ready found site a held p acc row known target resolved saved t store made kept put
-    have outside := EntryRecords.reading_outside runs.toLandsAt noTail ex ready
+    have outside := EntryRecords.reading_outside runs.toLandsAt ex ready
     obtain ⟨i, j, body, fn, b, n, o, rt, K⟩ := facts s f ready
     have typed : ∀ v, held v → CoversUnder (R.setting src) site.written a v →
         ∀ a1 : ArrivalAt (R.setting src), a1.store = store → a1.entry = a.entry → a1.place = a.place →

@@ -1,4 +1,4 @@
-import Whitefoot.SourceSites
+import Whitefoot.SiteSelection
 import Whitefoot.Walk
 
 /-! # Operation results used by both permission and separation [OP-17, PAR-1..3]

@@ -26,6 +26,16 @@ open DescribeProof.ReferencesSelect (leads_congr)
 
 variable {σ : StateSetting}
 
+/-- A layout with sparse tables told apart determines the ordinary shape. -/
+theorem shapeAt_write (o : Option Owned) (r : Path) :
+    shapeAt o r = (writeShapeAt o r).map fun s => s.bind fun
+      | .agg h t n => some (h, t, n)
+      | .keyed _ => none := by
+  unfold shapeAt writeShapeAt
+  cases o.bind fun x => x.at? r with
+  | none => rfl
+  | some a => cases a <;> rfl
+
 theorem alike_shapes {w s : Owned} {q r : Path} (h : writesAlike w s q = true) (pre : r <+: q) (ne : r ≠ q) :
     shapeAt (some w) r = shapeAt (some s) r := by
   unfold writesAlike at h
@@ -35,7 +45,7 @@ theorem alike_shapes {w s : Owned} {q r : Path} (h : writesAlike w s q = true) (
     · exact absurd (pre.eq_of_length_le ge) ne
   have one := List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).1 r.length (List.mem_range.2 lt)
   rw [← List.prefix_iff_eq_take.1 pre] at one
-  exact beq_iff_eq.1 (Bool.and_eq_true_iff.1 one).1
+  rw [shapeAt_write (some w), shapeAt_write (some s), beq_iff_eq.1 (Bool.and_eq_true_iff.1 one).1]
 
 theorem tagsOf_shape (o : Option Owned) (r : Path) :
     tagsOf o r = (shapeAt o r).bind fun s => s.map fun t => t.2.1 := by

@@ -277,14 +277,6 @@ def EntriesCounted : Prop :=
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range ⟨p, none⟩ es ks) →
         ∀ u, c.store.get? (p.below [Layout.lengths, es.length]) = some u → u = .owned (.int 64 false (Int.ofNat es.length))
 
-/-- A binding of its own whose constant measure is read has not been moved from [OWN-17].
-The row reads no place for such a measure, so no access of the row says it. -/
-def MeasuredRootsHeld : Prop :=
-  ∀ {p b z at_ later st c out r}, measured? (R.params src) (R.source src) p = some (b, .constant z) →
-    (q, written (placeExpr p)) ∈ typedExprs fn → FoundCut R src m prior s f fn rd q written b at_ later st c out →
-    at_.through = none → at_.root = some r → at_.InUse st later →
-    ∀ v, out v → CoversUnder (R.setting src) st c v → ∃ w, ownedAt c.store (Place.binding f.readAct r) = some w
-
 /-- Only the unique target at this valuation needs the property. -/
 def SelectedAt {σ : StateSetting} (T : State σ) (w : SValuation) (source : String)
     (P : RefTarget → Prop) : Prop :=
@@ -447,7 +439,6 @@ structure PlacesPremises : Prop where
   runs : RunsNamed R src m prior s f fn rd q written
   valid : LengthsValid R src m prior s f
   entries : EntriesCounted R src m prior s f
-  there : MeasuredRootsHeld R src m prior s f fn rd q written
 
 end Premises
 

@@ -172,22 +172,24 @@ theorem entries_run (know : RunsKnown R src) (hf : f ∈ (R.source src).fns)
     rw [found] at origin
     cases origin
     exact vals
-  | continuation q p pre post info st a b c d prior args out params result into at_ _ taken _ _ _ _ rest ih =>
-    intro fn T state
-    obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made know.formed.1 state)
-    have ok := FormalsApart.formed_nexts know.formed state
-    rw [into] at made ok
-    simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
-    simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at ok
-    subst made
-    subst eq
-    have same : p.fn = q.fn := incoming_fn know.reads (by rw [into]; exact List.mem_cons_self)
-    have base := (ih (same.trans fn) st at_).1.acts laws taken (wf _ _ at_) ok.1.1
-    have well := acts_wellFormed laws (wf _ _ at_) ok.1.1
-    have called := (callWF _ info well ok.1.2).2
-    have after := (base.call laws well ok.1.2 c result.held).acts laws rest called ok.2
-    exact ⟨after.measures laws (acts_wellFormed laws called ok.2),
-      by intro _ _ _ _ head; rw [into] at head; cases head⟩
+  | continuation q p a b c d prior args out _ back ih =>
+    cases back with
+    | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into at_ taken _ _ _ _ rest =>
+      intro fn T state
+      obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made know.formed.1 state)
+      have ok := FormalsApart.formed_nexts know.formed state
+      rw [into] at made ok
+      simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
+      simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at ok
+      subst made
+      subst eq
+      have same : p.fn = q.fn := incoming_fn know.reads (by rw [into]; exact List.mem_cons_self)
+      have base := (ih (same.trans fn) st at_).1.acts laws taken (wf _ _ at_) ok.1.1
+      have well := acts_wellFormed laws (wf _ _ at_) ok.1.1
+      have called := (callWF _ info well ok.1.2).2
+      have after := (base.call laws well ok.1.2 c result.held).acts laws rest called ok.2
+      exact ⟨after.measures laws (acts_wellFormed laws called ok.2),
+        by intro _ _ _ _ head; rw [into] at head; cases head⟩
   | invariant q p acts inv site st a b prior out into at_ _ taken _ _ _ _ ih =>
     intro fn T state
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made know.formed.1 state)

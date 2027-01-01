@@ -134,7 +134,7 @@ theorem selection_entering (laws : StateLaws σ) (wf : E.WellFormed = true)
     (n : NamesSelection E t ver (v.place t.root) (t.projection.bind (contentIn (evalAll σ v E)))
       (E.tyOf ev) p el [contentValue (evalAll σ v E) ev, ownedOf (rootContent E a t.root)])
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : E.rootVer r = some ver)
-    (root : t.root = l.root) (empty : l.suffix = []) (projection : target.projection = t.projection)
+    (root : t.root = l.root) (single : l.numbered = false) (empty : l.suffix = []) (projection : target.projection = t.projection)
     (ordinary : target.entriesLength = false)
     (apart : HeaderPlaces.ApartIn (t.projection.bind (contentIn (evalAll σ v E))))
     (keys : Prelude.KeySet) (selectors : List Place) :
@@ -144,7 +144,7 @@ theorem selection_entering (laws : StateLaws σ) (wf : E.WellFormed = true)
       target.placed σ l (v.place t.root) (t.projection.bind (contentIn (evalAll σ v E)))
         (S.tyOf bv) (contentValue (evalAll σ w S) bv) (some el) e = true := by
   have named := entering_selection laws wf formed inputs first n
-  exact named.placed laws wf (headerFormed_of formed) describes hr hl hv root empty
+  exact named.placed laws wf describes hr hl hv root single empty
     projection ordinary apart (.inl rfl) keys selectors
 
 end Kernel.DescribeProof.SavedPlaces

@@ -174,7 +174,26 @@ theorem read_take {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (named :
     obtain rfl : s0.stmt = stmt0 := Option.some.inj staged
     obtain ⟨s, rowed, e', aty⟩ : ∃ s, Rowed f pt s0 s ∧ ∃ e', RowCall s e' := by
       rcases symEdges_sited stands h (.inl (by rw [called]; exact Option.some_ne_none _)) with
+        ⟨_, s, _, _, _, rowed, _, _, _, _, kind, _, _, _, y, _, _, _, _, _, sole, made, _⟩ |
         ⟨_, _, empty⟩ | ⟨_, s, _, _, rowed, _, _, x, sited, _, same, _⟩ | ⟨_, _, _, is⟩
+      · exfalso
+        obtain rfl : stmt = s := by
+          refine rewritten_same rfl rowed.rewritten ?_
+          cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
+          | none =>
+            rw [moved] at read
+            have read : some (s0.stmt, scopeAt f pt.pos, pi.fuel) = some (stmt, scope, fuel) := read
+            cases read
+            exact .inl ⟨moved, rfl⟩
+          | some m' =>
+            rw [moved] at read
+            have read : some (m'.stmt, m'.names pt.pos ++ scopeAt f pt.pos, pi.fuel) = some (stmt, scope, fuel) := read
+            cases read
+            exact .inr ⟨m', moved, rfl⟩
+        obtain rfl : y = e := by simpa [rowExprs, kind, sole] using first
+        obtain ⟨_, kids', marked, _⟩ := tail_transfers (declared_tail made).2.2.2
+        rw [declared_unmarked kids' declared] at marked
+        cases marked
       · rw [empty] at cons
         exact (still_nil cons).elim
       · rw [called] at same

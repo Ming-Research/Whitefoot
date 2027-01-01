@@ -217,7 +217,14 @@ theorem atom_shape (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) 
     have is := eq_of_beq is
     obtain ⟨same, run⟩ := within_run (W.derived p hp (by rw [is]; decide)) hw
     exact ⟨same.trans is, run⟩
-  unfold typedTrees at he
+  rcases typedTrees_cases he with he | extra
+  case inr =>
+    obtain ⟨base, eq, is, _, hp⟩ := extra
+    have h : [Tree.node "atom" ak] = [Tree.node "atom" [.node "borrow_expr" [wordLeaf "&", base]]] :=
+      congrArg Tree.kids eq
+    cases h
+    exact .inr (.inr (.inr ⟨_, base, rfl, is, .inr (all _ (source_typed hp))⟩))
+  unfold sourceTrees statementParts at he
   dsimp only at he
   simp only [List.mem_append] at he
   rcases he with (((he | he) | he) | he) | he

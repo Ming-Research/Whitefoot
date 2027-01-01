@@ -117,11 +117,11 @@ theorem writtenReferentsThere_of (covered : RunsCovered) (formed : AcceptedCodeF
       ∀ v, inputs v → CoversUnder (R.setting src) S a v → AtPoint True S v a := by
     cases origin with
     | standing s act state stands =>
-      exact ⟨know.states _ _ state, Ordinary.standing_points h covered free so know keeps plain types returns stands _ state⟩
+      exact ⟨know.states _ _ state, Ordinary.standing_points h free so know keeps plain types returns stands _ state⟩
     | inPlace s f edge =>
       obtain ⟨wf, _, _, _, _, _, first⟩ := Ordinary.edge_origin env start know h.accepts plain h.validity
         (fun _ _ _ stands T state v hv cv =>
-          (Ordinary.standing_points h covered free so know keeps plain types returns stands T state v hv cv).1) mem edge
+          (Ordinary.standing_points h free so know keeps plain types returns stands T state v hv cv).1) mem edge
       have typed := refs covered formed roots ways selects R w permits src env start received h free m prior so
       exact ⟨wf, fun v hv cv => ⟨(first v hv cv).2.1, fun _ => (first v hv cv).2.2 typed⟩⟩
     | returned s act state trace ended into taken ret entry _ _ _ =>
@@ -130,7 +130,7 @@ theorem writtenReferentsThere_of (covered : RunsCovered) (formed : AcceptedCodeF
       have well := ((transfersExtend _ (R.derives src) h.laws).2.2.2.2.1 _ _ grown call).2
       have resume := returning_empty_tags h covered formed free so.execution
       exact ⟨well, Ordinary.continuation_points know h.accepts plain types (.of_ways keeps) sources validity resume trace ended into
-        state taken ret entry (Ordinary.standing_points h covered free so know keeps plain types returns ⟨_, trace, .inl rfl⟩)⟩
+        state taken ret entry (Ordinary.standing_points h free so know keeps plain types returns ⟨_, trace, .inl rfl⟩)⟩
   intro b out taken x batch hx fresh cover c one
   exact prefix_filled know h.accepts plain mem initial.1 initial.2 taken hx fresh cover one
 

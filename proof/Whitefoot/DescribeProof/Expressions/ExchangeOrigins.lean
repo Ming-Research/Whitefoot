@@ -27,13 +27,13 @@ theorem exchange_choice_input {input : State σ} {h : HeaderInfo} {nexts : List 
     {r : String} {ls : List HeaderLoc} {l : HeaderLoc}
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) {w : SValuation}
     (from_ : SummaryFrom σ st input h v w a) {g : Held}
-    (choice : contentIn (evalAll σ w (headerSummaries st h)) (h.choiceName r l.root) = some g) :
+    (choice : contentIn (evalAll σ w (headerSummaries st h)) (h.choiceName r l.root l.numbered) = some g) :
     ∃ p t ver, a.place r = some p ∧ σ.refValid a.history p.root = true ∧
       incomingTargets input v r = [t] ∧ t.root = l.root ∧ input.rootVer r = some ver ∧
       contentIn (evalAll σ v input) ver = some g := by
   have ok := HeaderSummary.headerFormed_of formed
   obtain ⟨ty, ht⟩ := (ok.typed r ls hr).1
-  have key : h.choiceName r l.root ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
+  have key : h.choiceName r l.root l.numbered ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
   have node := (HeaderSummary.summariesShape ok).choices r ls hr _ key ty ht
   rw [HeaderArrived.own_content wf w node, from_.2 r ls hr _ key,
     HeaderArrived.withSummaries_choice ok.apart hr hl] at choice
@@ -48,7 +48,7 @@ theorem exchange_choice_input {input : State σ} {h : HeaderInfo} {nexts : List 
       | nil => rw [targets] at roots; cases roots
       | cons t ts =>
         rw [targets, List.map_cons, List.cons.injEq, List.map_eq_nil_iff] at roots
-        exact ⟨p, t, ver, hp, valid, by rw [roots.2], roots.1, hver, content⟩
+        exact ⟨p, t, ver, hp, valid, by rw [roots.2], (Prod.mk.inj roots.1).1, hver, content⟩
     · cases choice
   · rw [ite_eq_right live] at choice
     cases choice

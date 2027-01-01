@@ -24,44 +24,87 @@ namespace Kernel.DescribeProof
 open FormsProof HeldReferences StateProof StateProof.Growing StateProof.Extend
 
 variable {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
-  {root : String} {ty : σ.Ty} {h : Held}
+  {root : String} {tg : RefTarget} {ty : σ.Ty} {h : Held}
 
-def RunOrigins (st : State σ) (v : SValuation) (a : ArrivalAt σ) (root : String)
+/-- Each place of `h` is led to from a place that a reference with the target `t` can be
+taken from. The target says more than its root: a reference that may be a length of
+selected entries starts no write (`rootSpots`). -/
+def RunOrigins (st : State σ) (v : SValuation) (a : ArrivalAt σ) (t : RefTarget)
     (h : Held) (ty : σ.Ty) : Prop :=
-  ∃ ver base, st.rootVer root = some ver ∧ st.tyOf ver = some base ∧
-    ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootSpots σ st v a root, LedFrom σ a.store u.1 u.2 x.1 x.2
+  ∃ ver base, st.rootVer t.root = some ver ∧ st.tyOf ver = some base ∧
+    ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootSpots σ st v a t, LedFrom σ a.store u.1 u.2 x.1 x.2
+
+/-- The root itself as a target, which a write may go through. -/
+def rootStart (root : String) : RefTarget := { cond := [], root, ver := root, path := [] }
+
+/-- A place one target can be taken from serves each target of the root that asks no more. -/
+theorem rootSpots_retarget {s t : RefTarget} (root : t.root = s.root)
+    (free : t.writable = true → s.writable = true) {u : Place × σ.Ty} (mem : u ∈ rootSpots σ st v a s) :
+    u ∈ rootSpots σ st v a t := by
+  unfold rootSpots at mem ⊢
+  rw [root]
+  rcases List.mem_append.1 mem with top | spot
+  · exact List.mem_append_left _ top
+  apply List.mem_append_right
+  obtain ⟨⟨r, ver⟩, listed, inner⟩ := List.mem_flatMap.1 spot
+  refine List.mem_flatMap.2 ⟨(r, ver), listed, ?_⟩
+  dsimp only at inner ⊢
+  split at inner
+  · next _ _ q _ _ _ =>
+    split at inner
+    · next cond =>
+      simp only [Bool.and_eq_true] at cond
+      obtain ⟨front, ordinary, marks⟩ := cond
+      have marks' : (q.writable || !t.writable) = true := by
+        cases w : t.writable with
+        | false => simp
+        | true =>
+          rw [free w] at marks
+          exact marks
+      rw [ite_eq_left (by simp only [Bool.and_eq_true]; exact ⟨front, ordinary, marks'⟩)]
+      exact inner
+    · cases inner
+  · cases inner
+
+theorem RunOrigins.retarget {s t : RefTarget} (from_ : RunOrigins st v a s h ty) (root : t.root = s.root)
+    (free : t.writable = true → s.writable = true) : RunOrigins st v a t h ty := by
+  obtain ⟨ver, base, current, type, paths⟩ := from_
+  refine ⟨ver, base, by rw [root]; exact current, type, fun x mem => ?_⟩
+  obtain ⟨u, spot, led⟩ := paths x mem
+  exact ⟨u, rootSpots_retarget root free spot, led⟩
 
 /-- A binding of the selected root itself. -/
 theorem RunOrigins.ordinary {ver : String} {p : Place} {keys : List Place}
     (own : st.formal? root = none) (place : a.place root = some p)
     (current : st.rootVer root = some ver) (type : st.tyOf ver = some ty) :
-    RunOrigins st v a root (.ref p keys) ty := by
+    RunOrigins st v a (rootStart root) (.ref p keys) ty := by
   refine ⟨ver, ty, current, type, ?_⟩
   intro x mem
   obtain rfl := List.mem_singleton.mp mem
   unfold rootSpots
   refine ⟨(p, ty), List.mem_append_left _ ?_, ledFrom_self _ _ _⟩
-  simp [own, place, current, type]
+  simp [rootStart, own, place, current, type]
 
-/-- A binding that still holds the reference. Knowledge of its target
-and validity of the binding are checked independently. -/
+/-- A binding that still holds the reference, which is not to a length of selected
+entries. Knowledge of its target and validity of the binding are checked independently. -/
 theorem RunOrigins.binding {r ver version : String} {base tr : σ.Ty} {p : Place} {t : RefTarget}
     (current : st.rootVer t.root = some version) (type : st.tyOf version = some base)
     (binding : st.rootVer r = some ver) (place : a.place r = some p) (valid : σ.refValid a.history p.root = true)
     (known : st.placesKnown ver = true) (content : contentIn (evalAll σ v st) ver = some h)
     (typed : st.tyOf ver = some tr) (refers : σ.referent tr = some ty)
+    (ordinary : t.entriesLength = false)
     (one : (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v (evalAll σ v st)) = [t]) :
-    RunOrigins st v a t.root h ty := by
+    RunOrigins st v a t h ty := by
   refine ⟨version, base, current, type, ?_⟩
   intro x mem
   refine ⟨x, ?_, ledFrom_self _ _ _⟩
   unfold rootSpots
   apply List.mem_append_right
   refine List.mem_flatMap.2 ⟨(r, ver), StateProof.mem_of_lookup _ binding, ?_⟩
-  simp [content, typed, refers, one, place, valid, known, mem]
+  simp [content, typed, refers, one, place, valid, known, mem, ordinary]
 
-theorem RunOrigins.later {T : State σ} {w : SValuation} (from_ : RunOrigins st v a root h ty)
-    (after : Later st T v w) : RunOrigins T w a root h ty := by
+theorem RunOrigins.later {T : State σ} {w : SValuation} (from_ : RunOrigins st v a tg h ty)
+    (after : Later st T v w) : RunOrigins T w a tg h ty := by
   obtain ⟨ver, base, current, type, paths⟩ := from_
   refine ⟨ver, base, by rw [after.quiet.rootVer, current], (after.type (after.version current)).trans type, ?_⟩
   rw [rootSpots_later after]
@@ -69,9 +112,9 @@ theorem RunOrigins.later {T : State σ} {w : SValuation} (from_ : RunOrigins st 
 
 theorem RunOrigins.project (laws : StateLaws σ) {p q : Place} {ks keys : List Place}
     {idx : String → Option Int} {path : SPath} {base : σ.Ty}
-    (from_ : RunOrigins st v a root (.ref p ks) base)
+    (from_ : RunOrigins st v a tg (.ref p ks) base)
     (selected : selectedPlace σ a.store idx base (.ref p ks) path = some q)
-    (typed : pathTy σ base path = some ty) : RunOrigins st v a root (.ref q keys) ty := by
+    (typed : pathTy σ base path = some ty) : RunOrigins st v a tg (.ref q keys) ty := by
   obtain ⟨ver, start, current, type, paths⟩ := from_
   obtain ⟨u, mem, leads⟩ := paths (p, base) List.mem_cons_self
   refine ⟨ver, start, current, type, ?_⟩
@@ -80,10 +123,10 @@ theorem RunOrigins.project (laws : StateLaws σ) {p q : Place} {ks keys : List P
   exact ⟨u, mem, ledFrom_trans leads (ledFrom_walk selected typed laws)⟩
 
 theorem RunOrigins.slots {base tr : σ.Ty} {b : RunBase} {es keys ks : List Place}
-    (from_ : RunOrigins st v a root (.ref b.toPlace keys) base)
+    (from_ : RunOrigins st v a tg (.ref b.toPlace keys) base)
     (refers : σ.referent tr = some ty)
     (taken : TakesSlots σ (some base) (some tr) (some (.range b es ks))) :
-    RunOrigins st v a root (.range b es ks) ty := by
+    RunOrigins st v a tg (.range b es ks) ty := by
   obtain ⟨_, el, _, _, _, eq, elem, result, held, slots⟩ := taken
   cases eq
   cases held
@@ -103,9 +146,9 @@ theorem RunOrigins.slots {base tr : σ.Ty} {b : RunBase} {es keys ks : List Plac
       (σ.toRelSetting.slotPath base k) [] el el (.slot k el elem) (.nil _ _))
 
 theorem RunOrigins.part {sub : Option Subscript} {b : RunBase} {es keys : List Place} {z u : Int}
-    (from_ : RunOrigins st v a root (.range b es keys) ty)
+    (from_ : RunOrigins st v a tg (.range b es keys) ty)
     (made : RunMade sub a.store z u (.range b es keys) h) :
-    h = .range (b.advance z.toNat) ((es.drop z.toNat).take (u.toNat - z.toNat)) keys ∧ RunOrigins st v a root h ty := by
+    h = .range (b.advance z.toNat) ((es.drop z.toNat).take (u.toNat - z.toNat)) keys ∧ RunOrigins st v a tg h ty := by
   obtain ⟨_, rfl⟩ := made_part made
   obtain ⟨ver, start, current, type, paths⟩ := from_
   refine ⟨rfl, ver, start, current, type, ?_⟩
@@ -120,10 +163,10 @@ theorem RunOrigins.part {sub : Option Subscript} {b : RunBase} {es keys : List P
 /-- Both interval producers describe the retained slots by a list
 equation. Lift it with the advanced base and original selectors, even for an empty list. -/
 theorem RunOrigins.subrange {b : RunBase} {whole es ks : List Place} {l u : Int}
-    (from_ : RunOrigins st v a root (.range b whole ks) ty)
+    (from_ : RunOrigins st v a tg (.range b whole ks) ty)
     (bound : u ≤ Int.ofNat whole.length)
     (slots : es = (whole.drop l.toNat).take (u.toNat - l.toNat)) :
-    RunOrigins st v a root (.range (b.advance l.toNat) es ks) ty := by
+    RunOrigins st v a tg (.range (b.advance l.toNat) es ks) ty := by
   change u ≤ (whole.length : Int) at bound
   have made : RunMade none a.store l u (.range b whole ks) (.range (b.advance l.toNat) es ks) :=
     ⟨by omega, congrArg (fun xs => Held.range (b.advance l.toNat) xs ks) slots⟩
@@ -228,7 +271,7 @@ theorem RunOrigins.formal (laws : StateLaws σ) (entry : HasEntry st)
     (current : st.rootVer root = some ver) (type : st.tyOf ver = some ty)
     (formal : st.formal? root = some d) (rooted : st.formalsRooted = true)
     (kept : st.passedKept root = true) (src : rootSource st a root = some h) :
-    RunOrigins st v a root h ty := by
+    RunOrigins st v a (rootStart root) h ty := by
   unfold State.passedKept at kept
   rw [formal] at kept
   have bound : st.rootVer d.parameter = some (entryVerName d.parameter) := beq_iff_eq.1 kept
@@ -254,7 +297,8 @@ theorem RunOrigins.formal (laws : StateLaws σ) (entry : HasEntry st)
   have typed : st.tyOf (entryVerName x) = some tr := tyOf_of_mem nodup param
   change (st.tyOf (entryVerName x)).bind σ.referent = some ty at refers
   rw [typed] at refers
-  refine RunOrigins.binding (t := paramTarget σ sig x) current type bound place live places value typed refers ?_
+  refine (RunOrigins.binding (t := paramTarget σ sig x) current type bound place live places value typed refers
+    rfl ?_).retarget rfl fun _ => rfl
   change (st.targetsOf st.nodes.length (entryVerName x)).filter _ = _
   rw [(passes_on wf param (.inr (.inl rfl))).1, produced_targets wf (node?_of_mem nodup node)]
   rfl
@@ -263,9 +307,9 @@ theorem RunOrigins.formal (laws : StateLaws σ) (entry : HasEntry st)
 elements. Only the suffix is relative to that element. -/
 theorem RunOrigins.select (laws : StateLaws σ) {idx : String → Option Int} {path : SPath}
     {base : σ.Ty} {q : Place} {keys : List Place}
-    (origin : RunOrigins st v a root h base)
+    (origin : RunOrigins st v a tg h base)
     (selected : selectedPlace σ a.store idx base h path = some q)
-    (typed : pathTy σ base path = some ty) : RunOrigins st v a root (.ref q keys) ty := by
+    (typed : pathTy σ base path = some ty) : RunOrigins st v a tg (.ref q keys) ty := by
   cases h with
   | owned => cases selected
   | ref => exact origin.project laws selected typed
@@ -293,20 +337,20 @@ theorem RunOrigins.select (laws : StateLaws σ) {idx : String → Option Int} {p
 theorem RunOrigins.root_target {name len : String} {tr : σ.Ty} {e : Term} {path : SPath} {sel : Capture}
     (formed : (Act.formRange name len root path tr sel e).formedIn st = true)
     {w : SValuation} (after : Later st (st.perform (.formRange name len root path tr sel e)) v w)
-    (from_ : RunOrigins st v a root h ty) :
+    (from_ : RunOrigins st v a (rootStart root) h ty) :
     let T := st.perform (.formRange name len root path tr sel e)
     ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
       t.root = root ∧ t.path = path.canonical st.canon ∧ T.rootVer t.root = some t.ver ∧
-      RunOrigins T w a t.root h ty := by
+      RunOrigins T w a t h ty := by
   obtain ⟨ver, _, current, _⟩ := id from_
   let t : RefTarget := ⟨[], root, ver, path.canonical st.canon, sel.canonical st.canon,
-    st.projectionOf root, none, false, false⟩
+    st.projectionOf root, none, false, false, (st.formal? root).isNone⟩
   obtain ⟨v0, version, source⟩ := KnownReferents.FixedSource.interval formed
   have equal := Option.some.inj (version.symm.trans current)
   subst v0
   have node : (st.perform (.formRange name len root path tr sel e)).node? name =
       some ⟨name, .val (.ref [t]), tr⟩ := source.node
-  refine ⟨t, ?_, rfl, rfl, ?_, from_.later after⟩
+  refine ⟨t, ?_, rfl, rfl, ?_, (from_.retarget rfl fun _ => rfl).later after⟩
   · rw [produced_targets after.after node]
     rfl
   · exact (after.quiet.rootVer root).trans current
@@ -328,7 +372,7 @@ theorem RunOrigins.direct_taken (laws : StateLaws σ)
     let T := st.perform (.formRange name len root path tr (.interval mode lo hi none) e)
     ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
       t.root = root ∧ t.path = path.canonical st.canon ∧ T.rootVer t.root = some t.ver ∧
-      RunOrigins T w c t.root h ty := by
+      RunOrigins T w c t h ty := by
   obtain ⟨sameArrival, v, batch, _, before, fresh, taken, after, value⟩ :=
     IntervalInput.formRange laws entry.1 formed made covered content
   subst c
@@ -350,7 +394,7 @@ theorem RunOrigins.direct_taken (laws : StateLaws σ)
   have baseEq : q = b.toPlace := capture.1.1.1.2
   subst q
   have cover := coversUnder_supply batch fresh before
-  have initial : RunOrigins st (v.supply batch) a root source start ∧
+  have initial : RunOrigins st (v.supply batch) a (rootStart root) source start ∧
       (path = [] → ∃ keys, source = .ref p keys) := by
     cases kind : st.formal? root with
     | none =>
@@ -414,11 +458,11 @@ theorem RunOrigins.parent_taken (laws : StateLaws σ)
     (after : Later st (st.perform (.formRange name len root path tr (.interval mode lo hi (some ref)) e)) v w)
     (value : v.own name = some h)
     (parent : ∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
-      RunOrigins st v a root (.range b es ks) ty) :
+      RunOrigins st v a (rootStart root) (.range b es ks) ty) :
     let T := st.perform (.formRange name len root path tr (.interval mode lo hi (some ref)) e)
     ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
       t.root = root ∧ t.path = path.canonical st.canon ∧ T.rootVer t.root = some t.ver ∧
-      RunOrigins T w a t.root h ty := by
+      RunOrigins T w a t h ty := by
   refine RunOrigins.root_target formed after ?_
   obtain ⟨_, _, range, _⟩ := taken
   obtain ⟨_, _, _, _, _, _, result, cells, _, _, _, _, _, selection, val, _⟩ := rangeAt_parts range
@@ -496,10 +540,10 @@ theorem RunOrigins.slice_target {name len ref lo hi : String} {mode : RangeMode}
     {w : SValuation} (after : Later st (st.perform (.slice name len ref mode lo hi tr e)) v w)
     {parent : RefTarget}
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [parent])
-    (from_ : RunOrigins st v a parent.root h ty) :
+    (from_ : RunOrigins st v a parent h ty) :
     let T := st.perform (.slice name len ref mode lo hi tr e)
     ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
-      t.root = parent.root ∧ t.path = parent.path ∧ T.rootVer t.root = some t.ver ∧ RunOrigins T w a t.root h ty := by
+      t.root = parent.root ∧ t.path = parent.path ∧ T.rootVer t.root = some t.ver ∧ RunOrigins T w a t h ty := by
   let T := st.perform (.slice name len ref mode lo hi tr e)
   let f := st.sliceTarget (st.canon ref) mode (st.canon lo) (st.canon hi)
   let ts := st.targetsOf st.nodes.length ref
@@ -527,7 +571,7 @@ theorem RunOrigins.slice_target {name len ref lo hi : String} {mode : RangeMode}
     unfold f State.sliceTarget
     rw [current]
     rfl
-  refine ⟨t, ?_, rfl, rfl, ?_, from_.later after⟩
+  refine ⟨t, ?_, rfl, rfl, ?_, (from_.retarget rfl fun free => free).later after⟩
   · change (T.targetsOf T.nodes.length name).filter g = [t]
     rw [targets, filter_changed same, selected, List.filterMap_cons_some part]
     rfl
@@ -544,13 +588,13 @@ theorem RunOrigins.slice_taken (laws : StateLaws σ)
     (value : v.own name = some h) (refers : σ.referent tr = some ty)
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [parent])
     (range : ∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
-      RunOrigins st v a parent.root (.range b es ks) ty)
+      RunOrigins st v a parent (.range b es ks) ty)
     (storage : ∀ p ks base, contentIn (evalAll σ v st) (st.canon ref) = some (.ref p ks) →
       (st.tyOf (st.canon ref)).bind σ.referent = some base →
-      RunOrigins st v a parent.root (.ref p ks) base) :
+      RunOrigins st v a parent (.ref p ks) base) :
     let T := st.perform (.slice name len ref mode lo hi tr e)
     ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
-      t.root = parent.root ∧ t.path = parent.path ∧ T.rootVer t.root = some t.ver ∧ RunOrigins T w a t.root h ty := by
+      t.root = parent.root ∧ t.path = parent.path ∧ T.rootVer t.root = some t.ver ∧ RunOrigins T w a t h ty := by
   refine RunOrigins.slice_target formed after one ?_
   obtain ⟨_, _, sliced, slots⟩ := taken
   unfold sliceAt at sliced
@@ -582,10 +626,10 @@ theorem RunOrigins.slice_taken (laws : StateLaws σ)
 different holder root for each element. -/
 theorem RunOrigins.at_selected {ref : String} {made t : RefTarget}
     (selected : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [made])
-    (from_ : RunOrigins st v a made.root h ty)
+    (from_ : RunOrigins st v a made h ty)
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) :
     ∀ x ∈ h.typedPlaces ty, ∃ ver base, st.rootVer t.root = some ver ∧ st.tyOf ver = some base ∧
-      ∃ u ∈ rootSpots σ st v a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2 := by
+      ∃ u ∈ rootSpots σ st v a t, LedFrom σ a.store u.1 u.2 x.1 x.2 := by
   obtain rfl := (List.cons.inj (selected.symm.trans one)).1
   obtain ⟨ver, base, current, type, paths⟩ := from_
   exact fun x mem => ⟨ver, base, current, type, paths x mem⟩

@@ -176,7 +176,7 @@ theorem range_kept {w w' : Owned} {ty : σ.Ty} {i : Nat} {rest : Path} {y : Opti
 
 theorem endLeaf_kept (laws : StateLaws σ) {o : ObservationStep} {w w' : Owned} {ty el : σ.Ty} {t : Path}
     (hp : o.part σ w ty = some (t, el)) (hk : Writes.Keeps σ ty t w w') (hs : inTypeRange σ (.owned w') ty = inTypeRange σ (.owned w) ty)
-    (s : PathVal) : endLeaf σ L w' ty s = endLeaf σ L w ty s := by
+    (hf : ∀ k, floatAt k w' = floatAt k w) (s : PathVal) : endLeaf σ L w' ty s = endLeaf σ L w ty s := by
   have hm : ∀ m, σ.measure ty m w' = σ.measure ty m w := fun m =>
     ((hk.layout (.measure m) ((Writes.step_apart laws hp).2.1 _)).2.2).symm
   cases s with
@@ -187,6 +187,7 @@ theorem endLeaf_kept (laws : StateLaws σ) {o : ObservationStep} {w w' : Owned} 
     · rw [hm]
     · rw [hk.tag]
     · rw [hs]
+    · rw [hf]
     · rw [hm]
     · rfl
 
@@ -294,7 +295,16 @@ theorem leaf_off (laws : StateLaws σ) (hL : L.Nodup) {s s' : PathVal} {q : List
   cases ho : partStep L s' with
   | none =>
     dsimp only
-    rw [endLeaf_kept laws hp hk hsh]
+    have hf : ∀ k, floatAt k w' = floatAt k w := by
+      intro k
+      obtain ⟨i, rest, hi⟩ := List.exists_cons_of_ne_nil (Writes.part_ne_nil hp)
+      rw [hi] at hw
+      rcases setAt_tag hw with ⟨_, ha, hb⟩ | ⟨_, _, rfl, rfl⟩
+      · cases w <;> simp only [Owned.tag?, reduceCtorEq, Option.some.injEq] at ha
+        cases w' <;> simp only [Owned.tag?, reduceCtorEq, Option.some.injEq] at hb
+        rfl
+      · rfl
+    rw [endLeaf_kept laws hp hk hsh hf]
   | some o' =>
     dsimp only
     rw [part_kept laws hp hk]

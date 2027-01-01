@@ -184,7 +184,7 @@ theorem return_stays (h : StaticPremises w permits src env start received) {p r 
   have code := acceptedCodeFormed R src h.accepts h.reads
   have forms := acceptedTransfersFormed R src h.accepts h.reads h.laws
   cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into state taken returned _ _ _ rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into state taken returned _ _ _ rest =>
     obtain ⟨okPre, okCall, okPost⟩ := forms.call _ _ _ _ _ _ into state
     have wf := accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
     have grown := (Identities.acts_ok h.laws pre _ wf okPre).2
@@ -198,7 +198,7 @@ theorem return_stays (h : StaticPremises w permits src env start received) {p r 
         ((callContinuation (R.setting src) (st.applyAll pre) info).applyAll post) b v :=
       ⟨v, holds, covers_down h.laws whole (eq ▸ covers)⟩
     obtain ⟨⟨u, ⟨⟨y, hy, coversY, _⟩, _⟩, _⟩, entry2, _, _⟩ := acts_back rest last
-    have same := (returned y hy coversY).1.1
+    have same : a1.sameBut a2 := (returned y hy coversY).1.1
     obtain ⟨_, entry1, _, _⟩ := acts_back taken ⟨y, hy, coversY⟩
     refine ⟨entry2.trans (same.1.trans entry1),
       constantsKept_trans (acts_constants taken ⟨y, hy, coversY⟩)

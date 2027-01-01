@@ -165,13 +165,16 @@ theorem useOld {e : Event} (he : e ∈ stepEvents n m₂) {b : Bool} (use : e.ki
   | share ran _ all =>
     have eq := named rfl
     have rows := U.facts.faithful.stayLocal.1 n x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row
-    have sel := rows.2.2.2.1
+    have sel := (U.facts.faithful.layered.1 n x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2
+    rw [id, ← own] at sel
     rw [← eq]
     exact T.selects_old U sel (reads all) (HandleOrder.links_of rows.2.2.1)
   | begin ran selected all =>
     have eq := named rfl
     have rows := U.facts.faithful.stayLocal.1 n x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row
-    have sel := (rows.2.2.2.1 _ selected).1
+    have sel := ((U.facts.faithful.layered.1 n x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2 _
+      selected).1
+    rw [id, ← own] at sel
     rw [← eq]
     exact T.selects_old U sel (reads all) (HandleOrder.links_of rows.2.2.1)
   | create fresh =>

@@ -427,7 +427,8 @@ private def chosenFailures (a b : Given) : List String := Id.run do
   [[], [], []]
 
 /-- Whether a saved selection of `Entries`, of the maps at `path` or below it,
-has an entry or a number at a place, and whether a write names the same place. -/
+has an entry or a number at a place, and whether a write names the same place. A write
+names an entry through the `Entries` view it was selected by, and no number. -/
 private def entryPlaced (path : SPath) (cover : Bool) (p : Place) (view := view) : Bool × Bool :=
   let loc : HeaderLoc := { root := "s", steps := path.shape ++ (if cover then [] else [.run .entries]), mode := some .run, cover }
   let t : RefTarget := { cond := [], root := "s", ver := "state", path, capture := .saved loc, choice := some "chosen" }
@@ -437,10 +438,10 @@ private def entryPlaced (path : SPath) (cover : Bool) (p : Place) (view := view)
     src.within σ (some m) none (some (.range (m.below [0]).keyedBase [p] [])) (some view) root (some value))
 
 #guard (Sel.entries (m.below [0]) two).places.all fun p =>
-  entryPlaced [.field "users"] false p == (true, false) && entryPlaced [] true p == (true, false) &&
+  entryPlaced [.field "users"] false p == (true, true) && entryPlaced [] true p == (true, true) &&
     entryPlaced [.field "other"] false p == (false, false)
 #guard (Sel.entries (m.below [3, Layout.slots, 1]) two).places.all fun p =>
-  entryPlaced [.field "maps", .index "i"] false p == (true, false) && entryPlaced [] true p == (true, false) &&
+  entryPlaced [.field "maps", .index "i"] false p == (true, true) && entryPlaced [] true p == (true, true) &&
     entryPlaced [.field "users"] false p == (false, false)
 -- Neither a number of the map, the map itself nor an ordinary field is an entry.
 #guard [m.below [0, Layout.lengths, 2], m.below [0], m.below [2]].all fun p =>
@@ -448,7 +449,7 @@ private def entryPlaced (path : SPath) (cover : Bool) (p : Place) (view := view)
 -- An entry of a map of another type is none of the selection's [TYPE-2], and a place inside an entry is no entry.
 #guard (Sel.entries (m.below [5]) two).places.all fun p =>
   let wide := MT.ref (.one (Ty.prelude "Entries" [Ty.u64]))
-  [entryPlaced [.field "wide"] false p wide, entryPlaced [] true p wide] == [(true, false), (true, false)] &&
+  [entryPlaced [.field "wide"] false p wide, entryPlaced [] true p wide] == [(true, true), (true, true)] &&
     [entryPlaced [.field "wide"] false p, entryPlaced [] true p] == [(false, false), (false, false)]
 #guard (Sel.entries (m.below [0]) two).places.all fun p =>
   [entryPlaced [.field "users"] false (p.below [0]), entryPlaced [] true (p.below [0])] == [(false, false), (false, false)]

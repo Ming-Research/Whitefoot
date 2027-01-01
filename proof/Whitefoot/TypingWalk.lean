@@ -312,10 +312,6 @@ def keyBlock (operand : Tree) (evaluate : ActId → Row Held) : Walk T Unit := d
 def word (tc : TypeCells T) (why : String) : Walk T Unit := do
   if (← next) = .value tc.word then pure () else outside why
 
-/-- The kind of a word whose value is `n`. -/
-def wordOf (tc : TypeCells T) (n : Nat) : Walk T (Kind T) :=
-  if fitsTy tc tc.word (.int 64 false n) then pure (.value tc.word) else untyped
-
 /-- The kind of a literal's value, or of `unit`. -/
 def literal (x : SourceTypes T) (tc : TypeCells T) (v : Owned) : Walk T (Kind T) :=
   match x.literal v with
@@ -408,7 +404,6 @@ def atom : Sofar Unit → Nat → Tree → Walk T (Kind T)
             | none => do place before fuel p; pure .ref
     | [p] =>
       match measured? prm src p with
-      | some (b, .constant n) => do place before fuel b; wordOf tc n
       | some (b, .word _) => do place before fuel b; next
       | some (b, .elements) =>
         match runBorrow? b with

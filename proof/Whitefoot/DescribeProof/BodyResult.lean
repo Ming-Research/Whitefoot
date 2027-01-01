@@ -117,7 +117,8 @@ theorem statement_result (h : DescribePremises w permits src env start received)
     {rs : List Owned}
     (kept : BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume)
       (st.applyAll e.acts) c.info a1 args a2 params result atEnd k rs)
-    (post : ResultGiven R src c.info a1 a2 params result)
+    (post : ResultGiven R src c.info a1
+      { a2 with history := ClauseReads.bodyHistory R src (m :: prior) made earlier g k atEnd } params result)
     (follow : ∀ v, FromCall (st.applyAll e.acts) c.info a1 a2 result.held args v →
       CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll e.acts) c.info) a2 v →
         versionsFollow (R.setting src) (callContinuation (R.setting src) (st.applyAll e.acts) c.info) v a2 = true)
@@ -320,7 +321,7 @@ theorem statement_result (h : DescribePremises w permits src env start received)
         obtain ⟨u, hu, _⟩ := hv.1
         have separate := ReturnVersions.arguments_separate h covered accepted free so row at_ hu
         exact ⟨back_.2 v hv cov,
-          write_back_apart apart returnReads ready arrives row at_ argued kept.toStoreKept post rfl hv cov,
+          write_back_apart apart returnReads ready arrives row at_ argued kept.toStoreKept kept.contract post rfl hv cov,
           (separate.along (RootsMade.call_from h.laws before.wellFormed formed) kept.same.2.1).beside h.laws
             quiet.2.wellFormed cov (ResultDeclaration.call_rooted h.laws before.wellFormed formed)⟩)
       each follow (by
@@ -346,7 +347,8 @@ theorem listed_result (h : DescribePremises w permits src env start received) (c
     {rs : List Owned}
     (kept : BodyKept R src (m :: prior) s made earlier g store events (.call entry given [listSlot g.act i] resume)
       (st.applyAll e.acts) c.info a1 args a2 params result atEnd k rs)
-    (post : ResultGiven R src c.info a1 a2 params result)
+    (post : ResultGiven R src c.info a1
+      { a2 with history := ClauseReads.bodyHistory R src (m :: prior) made earlier g k atEnd } params result)
     (follow : ∀ v, FromCall (st.applyAll e.acts) c.info a1 a2 result.held args v →
       CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll e.acts) c.info) a2 v →
         versionsFollow (R.setting src) (callContinuation (R.setting src) (st.applyAll e.acts) c.info) v a2 = true)

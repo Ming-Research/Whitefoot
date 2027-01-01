@@ -397,56 +397,6 @@ def PartOrdinary (S : State σ) (ref : String) (path : SPath) : Prop :=
     (t.capture.isRun && ((S.tyOf (S.canon ref)).bind σ.referent).any fun ty =>
       σ.entriesLength ty (path.canonical S.canon)) = false
 
-theorem numberAtMap_none {src : RangeSource} {base : Option Place} {parent capture : Option Held} {ty rootTy : Option σ.Ty}
-    {version : Option Owned} {path : SPath} (no : (ty.any fun t => σ.entriesLength t path) = false)
-    (ne : path.isEmpty = false) : src.numberAtMap σ base parent capture ty rootTy version path = none := by
-  unfold RangeSource.numberAtMap
-  cases capture with
-  | none => rfl
-  | some g =>
-  cases ty with
-  | none => rfl
-  | some t =>
-  cases rootTy with
-  | none => rfl
-  | some _ =>
-  cases version with
-  | none => rfl
-  | some _ =>
-  have no : σ.entriesLength t path = false := no
-  have view : EntriesWord.ofView σ t g path = none := by
-    unfold EntriesWord.ofView
-    rw [no]
-    rfl
-  cases hg : (src.projection.isSome == parent.isSome) <;> simp [guard, ne, view]
-
-/-- Only a path to the length of a selection reads the number of one. -/
-theorem number_none {src : RangeSource} {base : Option Place} {parent capture : Option Held} {ty rootTy : Option σ.Ty}
-    {version : Option Owned} {path mapPath : SPath}
-    (no : ((ty.bind σ.referent).any fun t => σ.entriesLength t path) = false) (ne : path.isEmpty = false) :
-    src.number σ base parent capture ty rootTy version path mapPath = none := by
-  refine Option.eq_none_iff_forall_ne_some.2 fun w eq => ?_
-  unfold RangeSource.number RangeSource.numberUnder at eq
-  rcases orElse_cases eq with eq | eq
-  · unfold RangeSource.numberFor at eq
-    split at eq
-    · rw [numberAtMap_none no ne] at eq
-      cases eq
-    · obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
-      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
-      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
-      obtain ⟨⟨q, el⟩, _, eq⟩ := List.exists_of_findSome?_eq_some eq
-      dsimp only at eq
-      rw [numberAtMap_none no ne] at eq
-      cases eq
-  · obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
-    obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
-    obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
-    obtain ⟨⟨q, w', el⟩, _, eq⟩ := List.exists_of_findSome?_eq_some eq
-    dsimp only at eq
-    rw [numberAtMap_none no ne] at eq
-    cases eq
-
 /-- A part that is no length of selected entries, of a reference that may not name one, is
 formed where a write through the reference would be. -/
 theorem readPlace_through {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath}

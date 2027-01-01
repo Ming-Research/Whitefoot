@@ -19,7 +19,7 @@
 //! `head < cap` and `i < len <= cap`, the sum is below `2 * cap` and the
 //! modulus is one conditional subtract; no division is emitted.
 
-use crate::{IrBoundary, IrElement, IrMeasure, IrWindowShape};
+use crate::{IrBoundary, IrElement, IrMeasure, IrRunLength, IrWindowShape};
 
 use super::*;
 
@@ -335,8 +335,12 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         result: IrValueId,
         ty: IrType,
         run: IrValueId,
-        measured: bool,
+        length: IrRunLength,
     ) -> Result<(), BackendFailure> {
+        let measured = match length {
+            IrRunLength::Unstated => false,
+            IrRunLength::ReadForSplit => self.sequential_clones.is_none(),
+        };
         if let IrType::Run { element } = ty {
             return self.emit_paged_run(result, run, element, measured);
         }

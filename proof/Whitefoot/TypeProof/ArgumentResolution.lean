@@ -118,7 +118,7 @@ def Solves (O : EntryId → Argument → Prop) (d : Nat) (sc : NameScope) (pt : 
 
 theorem Solves.nil : Solves O d sc pt s stack f [] [] := by
   intro m valid
-  exact ⟨[], m, by rw [resolveFnsAt]; rfl, valid, Done.nil⟩
+  exact ⟨[], m, by rw [resolveFnsAt_nil]; rfl, valid, Done.nil⟩
 
 /-- Resolve a prefix and leave enough depth for any following items.
 The depth bound is per raw function, so the tail receives the same f. -/
@@ -139,7 +139,7 @@ private theorem skip_resolved (ready : Resolved as) {cs : List XArg}
     cases a with
     | raw => exact (head _ _ rfl).elim
     | _ =>
-      simp only [resolveFnsAt, run_bind tail]
+      simp only [resolveFnsAt_cons, run_bind tail]
       rfl
 
 theorem Done.resumes (h : Done O as xs) : Resumes O d sc pt s stack n as xs := by
@@ -233,7 +233,7 @@ theorem Reads.expand (h : Reads O d sc pt s stack ws xs) (valid : Good O sc stac
       Good O sc stack m' ∧ Projects as xs ∧ Resumes O d sc pt s stack (tokensOf ws) as xs := by
   obtain ⟨gs, n, result, good, cols, cont⟩ := h _ valid
   refine ⟨gs.flatten, n, ?_, good, cols, cont⟩
-  rw [expandArgsAt, run_bind result]
+  rw [expandArgsAt_eq, run_bind result]
   change ((Option.map List.flatten ((gs.map ok).mapM Except.toOption),
     (gs.map ok).filterMap fun | .error e => e | .ok _ => none), n) = _
   rw [(collect gs).1, (collect gs).2]

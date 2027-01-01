@@ -185,7 +185,7 @@ theorem whole_binding_destination (accepts : R.Accepts src) (reads : R.Reads src
 history of an actual return is used to obtain the binding placement. -/
 theorem binding_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed}
-    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
+    (frames : FramesAgree) (reach : ParametersReachStorage)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (past : DescribedSoFar (R := R) src env start received made earlier)
@@ -201,8 +201,7 @@ theorem binding_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
     : WriteBackApart ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) u b
       (.write r path kind ver) := by
   have runs := h.runsAt free (newest_reached past.execution)
-  have noTail := EntryRows.noTransfer_before runs.toLandsAt covered past
-  have outside := EntryRecords.reading_outside runs.toLandsAt noTail past.execution ready
+  have outside := EntryRecords.reading_outside runs.toLandsAt past.execution ready
   obtain ⟨i, j, body, fn, view, n, o, node⟩ := nodeRow_of runs (h.rowsApart free past.inOrder) ready
   obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free made earlier past s g ready
     i j node.node body fn view n o node.code node.view
@@ -221,7 +220,7 @@ theorem binding_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
 through a reference. The choice of result is still unrestricted. -/
 theorem writeback_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed}
-    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
+    (frames : FramesAgree) (reach : ParametersReachStorage)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (past : DescribedSoFar (R := R) src env start received made earlier)
@@ -240,7 +239,7 @@ theorem writeback_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
         (.through ref path (.value x) ver)) :
     WriteBackApart ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) u b act := by
   cases act with
-  | write => exact binding_at_cut frames reach covered h free past ready at_ same cut taken hu cov
+  | write => exact binding_at_cut frames reach h free past ready at_ same cut taken hu cov
   | through ref path kind ver =>
     have mem : Act.through ref path kind ver ∈ after := by rw [cut]; exact List.mem_append_right _ List.mem_cons_self
     obtain ⟨stem, x, rfl⟩ := through_value h.accepts h.reads h.laws at_ mem

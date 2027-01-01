@@ -47,7 +47,7 @@ theorem WindowRoot.identical {written : List (String × Place)} {root : String}
     rw [Option.all_eq_true]
     intro z _
     split
-    · exact Bool.and_eq_true_iff.mpr ⟨identical_part _ _, beq_self_eq_true _⟩
+    · exact Bool.and_eq_true_iff.mpr ⟨identical_part _ _, rfl⟩
     · simp
 
 private theorem place_selected {t : TableTarget} {memo : List (String × Option Held)}

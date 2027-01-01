@@ -23,28 +23,35 @@ def HeaderChange (N R : PlaceSet) (w m : Owned) (p : Path) : Prop :=
   (N (tagsTo (some w) p) ∧ w.at? p ≠ m.at? p) ∨
   (R (tagsTo (some w) p) ∧ shapeAt (some w) p ≠ shapeAt (some m) p)
 
-private theorem unchanged_shape (laid : DiffersAt N R w m)
+private theorem unchanged_parent (laid : DiffersAt N R w m)
     (closed : ∀ r s, N r → N (r ++ s)) (p : Path) (off : ¬ HeaderChange N R w m p) :
-    shapeAt (some m) p = shapeAt (some w) p := by
+    writeShapeAt (some m) p = writeShapeAt (some w) p := by
   by_cases same : w.at? p = m.at? p
-  · rw [shapeAt_some, shapeAt_some, same]
+  · rw [writeShapeAt_some, writeShapeAt_some, same]
   have no : ¬ placesBelow N (tagsTo (some w) p) [] := by
     intro here
     exact off (.inl ⟨by simpa [placesBelow] using here, same⟩)
   have localDiff := laid.at_ closed p
   unfold SlotDiffers at localDiff
   rcases localDiff.resolve_left no with ⟨a, b⟩ | ⟨u, v, a, b, sub⟩
-  · rw [shapeAt_some, shapeAt_some, a, b]
+  · rw [writeShapeAt_some, writeShapeAt_some, a, b]
   cases sub with
   | named here => exact absurd here no
-  | same => rw [shapeAt_some, shapeAt_some, a, b]
-  | keyed => simp [shapeAt_some, a, b, Owned.shape]
-  | parts growth _ _ =>
+  | same => rw [writeShapeAt_some, writeShapeAt_some, a, b]
+  | keyed layout _ _ => simp [writeShapeAt_some, a, b, Owned.writeShape, layout]
+  | @parts _ _ hp t ps qs growth _ _ =>
+    suffices len : ps.length = qs.length by simp [writeShapeAt_some, a, b, Owned.writeShape, len]
     rcases growth with len | ⟨room, _⟩
-    · simp [shapeAt_some, a, b, Owned.shape, len]
+    · exact len
     · apply Classical.byContradiction
       intro diff
-      exact off (.inr ⟨by simpa [placesBelow] using room, Ne.symm diff⟩)
+      refine off (.inr ⟨by simpa [placesBelow] using room, fun eq => diff ?_⟩)
+      simpa [shapeAt_some, a, b, Owned.shape] using eq
+
+private theorem unchanged_shape (laid : DiffersAt N R w m)
+    (closed : ∀ r s, N r → N (r ++ s)) (p : Path) (off : ¬ HeaderChange N R w m p) :
+    shapeAt (some m) p = shapeAt (some w) p :=
+  shapeAt_of_parents (unchanged_parent laid closed p off)
 
 /-- Equal defaults alone leave explicit cells unconstrained. Restrict
 the difference to this subtree and check every named descendant. -/
@@ -113,7 +120,7 @@ theorem ValueAt.assembled (laws : StateLaws σ)
       (fun e mem cat param => (agree e mem cat param).values), fun _ => rfl, fun _ => rfl,
     fun tracked => (before.filled tracked).mixed full mix, agree⟩
   · intro p off
-    exact unchanged_shape laid closed p (fun h => off p h (List.prefix_refl _))
+    exact unchanged_parent laid closed p (fun h => off p h (List.prefix_refl _))
   · intro p off
     exact unchanged_subtree laid closed p (fun r h => (off _ h).2 (List.prefix_append p r))
 

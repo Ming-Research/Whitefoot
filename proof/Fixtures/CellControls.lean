@@ -108,7 +108,7 @@ def marked : SiteCode := siteCodeOf (codeOf (beside ["    set s = 7_u64;", "    
 
 #eval show IO Unit from do
   let s := binderName "s" [1]
-  let z := binderName "z" [3]
+  let z := binderName "z" [4]
   let sites := (marked.sites.filter (·.first == [5])).map fun x =>
     (x.cells marked.base.params marked.base.source).map (·.root)
   unless sites == [[z]] do throw <| IO.userError s!"the site's cells: {sites}"

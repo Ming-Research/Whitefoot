@@ -162,8 +162,8 @@ structure KeepsWays (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart
     R.CallEnded src s act (m :: prior) p q a a1 args a2 →
     ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
       R.stateAt src p = some st → ActsTaken (R.setting src) st before a a1 inputs args →
-    ∀ params result, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result ∧
+    ∀ params result view, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      CallReturned (R.setting src) (st.applyAll before) info v a1 { a2 with history := view } params result ∧
         ReturnArgs (R.setting src) (st.applyAll before) info v params) →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ∀ root ver h, (root, ver) ∈ (st.applyAll before).roots → a1.place root = some (.binding act root) →
@@ -207,11 +207,11 @@ theorem KeepsWays.returned_heads {R : Reader} {src : SourceProgram} {env : Env} 
         (ownedAt a2.store d).map (fun w => (w.tag?, w.partCount)) = (ownedAt a1.store d).map (fun w => (w.tag?, w.partCount)) := by
   intro s act p q a a1 a2 b inputs args out traced back ended before info after st into at_
   cases back with
-  | mk _ _ _ _ _ _ _ _ _ _ _ _ _ params result into' at' taken returned _ _ _ _ =>
+  | mk _ _ _ _ _ _ _ _ _ _ _ _ _ params result view into' at' taken returned _ _ _ _ =>
     rw [into] at into'
     cases into'
     cases Option.some.inj (at_.symm.trans at')
-    exact keeps.returns s act p q a a1 a2 inputs args traced ended _ _ _ _ into at_ taken params result returned
+    exact keeps.returns s act p q a a1 a2 inputs args traced ended _ _ _ _ into at_ taken params result view returned
 
 /-- Values of one tag and one number of parts have one tag. -/
 theorem tagAt_of_heads {s t : Store} {d : Place}

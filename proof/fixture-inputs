@@ -1,6 +1,12 @@
 ?proof/Whitefoot/open/ChapterMeasureInside ParallelExact
 ?proof/Whitefoot/open/ChapterProjectionRowSlots ParallelExact
-lib/std/process/module.wfm ProgramCalls
+lib/std/fs/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs
+lib/std/io/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs
+lib/std/modules.wfg StandardInterfaces
+lib/std/net/module.wfm Whitefoot/ReadProgram/StandardInterfaces
+lib/std/process/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramCalls
+lib/std/text/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs
+lib/std/time/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs ProgramHostsDefs
 proof/Fixtures/DeclaredHeaderWrites/index.wf DeclaredHeaderWrites
 proof/Fixtures/DeclaredHeaderWrites/joined-undeclared.wf DeclaredHeaderWrites
 proof/Fixtures/DeclaredHeaderWrites/joined.wf DeclaredHeaderWrites
@@ -42,11 +48,15 @@ tests/conformance/cases/eff1-pos-index-parameter-written-after-last-access.wf Pr
 tests/conformance/cases/eff1-pos-index-parameter-written-before-break.wf DeclaredHeaderWrites
 tests/conformance/cases/eff1-pos-range-formed-before-loop-writing-endpoint-parameter.wf DeclaredHeaderWrites
 tests/conformance/cases/eff1-pos-reference-index-read-before-loop-writing-index-parameter.wf DeclaredHeaderWrites
+tests/conformance/cases/eff2-neg-uncovered-borrow-endpoint-beside-call-conflict.wf ProgramCalls
 tests/conformance/cases/eff5-neg-a-rebound-parameter-names-the-other-argument.wf ProgramCalls
+tests/conformance/cases/eff5-neg-covered-borrow-endpoint-beside-call-conflict.wf ProgramCalls
 tests/conformance/cases/eff5-neg-one-argument-index-positions.wf ProgramCalls
+tests/conformance/cases/eff5-neg-swap-borrow-offset-beside-target.wf ProgramCalls
 tests/conformance/cases/eff5-pos-one-argument-bystander-values.wf DeclaredHeaderWrites
 tests/conformance/cases/eff5-pos-window-operation-through-all.wf ProgramCalls
 tests/conformance/cases/fn10-pos-incoming-key-set-selection.wf ProgramCalls
+tests/conformance/cases/msr3-neg-an-element-whose-field-is-written-and-given-back.wf WholeValues
 tests/conformance/cases/op4-neg-a-map-key-s-bytes-written-between-two-reads.wf KeyOccurrences
 tests/conformance/cases/op4-pos-one-map-entry-read-twice-by-one-byte-key.wf KeyOccurrences
 tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf ProgramCalls

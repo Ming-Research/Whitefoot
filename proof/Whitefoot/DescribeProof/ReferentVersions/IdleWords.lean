@@ -256,6 +256,7 @@ theorem room_shape {N R : PlaceSet} {o x m : Owned} {p : Path} (closed : ∀ r s
   cases sub with
   | named here => exact absurd here no
   | same => rw [shapeAt_some, shapeAt_some, a, b]
+  | keyed _ _ _ => rw [shapeAt_some, shapeAt_some, a, b] <;> rfl
   | @parts _ _ hp g ps qs growth _ _ =>
     have len : ps.length = qs.length := by
       rcases growth with h | _

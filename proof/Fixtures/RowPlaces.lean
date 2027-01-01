@@ -1,6 +1,10 @@
 import Fixtures.MemberProbe.Programs
 import Fixtures.SiteViews
 import Fixtures.EntryStartTesting
+import Whitefoot.ConcurrencyProof.EntryRoutes
+import Whitefoot.ConcurrencyProof.StrandSteps
+import Whitefoot.WalkChoice
+import Whitefoot.PremiseFormsProof
 import Whitefoot.RowPlaceParts
 
 /-! # Two conditions on a source under which rows name their own places
@@ -119,27 +123,29 @@ def strand : Strand SourcePt := { id := [], frames := [frame] }
 def param : Access := { kind := .read, place := Place.binding loan.act "r" }
 def value : Access := { kind := .read, place := frozenValue }
 
-private theorem missing {o : ObjId} (sel : SelectsHandle initial.store strand frame (ReadIn [param]) o) : False := by
-  have no : ∀ p h, ReadIn [param] p → initial.store.get? p = some h → o ∉ h.handleList := by
-    intro p h read get
-    have eq := congrArg Access.place (List.mem_singleton.mp read)
-    change p = param.place at eq
-    subst p
-    have atParam : initial.store.get? param.place = some (.ref frozenValue) := by decide +kernel
-    rw [atParam] at get
-    cases get
-    exact List.not_mem_nil
-  cases sel with
-  | selected read _ get has _ => exact no _ _ read get has
-  | frozen _ read _ get has => exact no _ _ read get has
+/-- In a store whose parameter holds the reference, the read of the parameter
+alone selects no handle, whatever the frame keeps by a borrow. -/
+private theorem unread {kept : ObjId → Prop} {store : Store} {o : ObjId}
+    (atParam : store.get? param.place = some (.ref frozenValue))
+    (sel : SelectsHandle kept store strand frame (ReadIn [param]) o) : False := by
+  obtain ⟨p, v, read, get, has⟩ := sel.read
+  have eq : p = param.place := congrArg Access.place (List.mem_singleton.mp read)
+  subst eq
+  rw [atParam] at get
+  cases get
+  exact List.not_mem_nil has
+
+private theorem missing {o : ObjId} (sel : SelectsHandle (fun _ => False) initial.store strand frame (ReadIn [param]) o) : False :=
+  unread (by decide +kernel) sel
 
 private def startsWithReads : RowResult SourcePt → Bool
   | .ok _ es _ => (RowEvent.accesses es).take 2 == [param, value]
   | .stuck _ => false
 
-/-- The first step already contradicts the handle clause of the proposition
-itself, independently of the executable check. -/
-theorem not_local : ¬ RowsNameTheirPlaces (P := SourcePt) program {} := by
+/-- Reads of handles alone do not reach the lent value: a premise that admits
+no route fails at the first step, independently of the executable check. -/
+theorem reads_alone : ¬ AfterRaceFree program {} fun m : Machine SourcePt =>
+    RowsKeptBy (fun _ _ _ => False) program {} m := by
   intro allRows
   have enabled : (stepBy program {} initial []).isSome = true := by decide +kernel
   obtain ⟨next, step⟩ := Option.isSome_iff_exists.mp enabled
@@ -156,9 +162,51 @@ theorem not_local : ¬ RowsNameTheirPlaces (P := SourcePt) program {} := by
     have reads : (RowEvent.accesses es).take 2 = [param, value] := eq_of_beq first
     have split := List.take_append_drop 2 (RowEvent.accesses es)
     rw [reads] at split
-    have source := row.2.2.1.1 [param] value ((RowEvent.accesses es).drop 2) split.symm
-    exact missing (o := ([], 0)) (show SelectsHandle initial.store strand frame (ReadIn [param]) ([], 0) ∧
-      initial.liveRoot ([], 0) frozenValue.root = true from source).1
+    have source := row.1.1 [param] value ((RowEvent.accesses es).drop 2) split.symm
+    exact ((show (SelectsHandle (fun _ => False) initial.store strand frame (ReadIn [param]) ([], 0) ∨
+      False) ∧ initial.liveRoot ([], 0) frozenValue.root = true from source).1.elim missing id)
+
+/-- The start gives the route of the entry's borrow: the caller's binding, which
+the entry's row does not write. -/
+theorem paths : FrozenBorrow.EntryRoutes body loan :=
+  FrozenBorrow.entryRoutes_of_kept (loan_formed.kept _ rfl)
+
+private def callerRead (e : Event) : Bool :=
+  match e.kind with
+  | .access a => !(a.writes && match a.place.root with | .binding act _ => act == ([], 0) | _ => false)
+  | _ => true
+
+private theorem callerReads {ws : List Place} {es : List Event} (h : es.all callerRead = true) :
+    ∀ e ∈ es, FrozenBorrow.CallerWritesUnder ws e := by
+  intro e he a kind writes x root
+  have ok := List.all_eq_true.mp h e he
+  simp [callerRead, kind, writes, root] at ok
+
+/-- The borrow keeps the frozen object alive at every machine of the call at
+which no step has written the caller's bindings. -/
+theorem kept_at {m : Machine SourcePt} (reach : Reaches program {} initial m)
+    (quiet : (stepEvents initial m).all callerRead = true) (live : storedHandlesLiveB m = true) :
+    FrozenBorrow.Order.Keeps m [] ([], 0) := by
+  obtain ⟨ls, chain⟩ := paths "r" "u64" (.ref frozenValue) List.mem_cons_self List.mem_cons_self
+    frozenValue (.inl List.mem_cons_self) ([], 0) rfl
+  exact ⟨ls, chain.retaining (c := program) reach (callerReads quiet)
+    (storedHandlesLive_of_storedHandlesLiveB live) fun _ _ => Iff.rfl⟩
+
+/-- The caller's binding holds the handle where the call starts. -/
+theorem kept : FrozenBorrow.Order.Keeps initial [] ([], 0) :=
+  kept_at (.refl _) (by decide +kernel) (by decide +kernel)
+
+/-- It still does after the row that reads the frozen number, so the route is
+there for a later read too. -/
+theorem kept_after : ∃ next, stepBy program {} initial [] = some next ∧
+    FrozenBorrow.Order.Keeps next [] ([], 0) := by
+  have all : (stepBy program {} initial []).any (fun m =>
+      (stepEvents initial m).all callerRead && storedHandlesLiveB m) = true := by decide +kernel
+  cases step : stepBy program {} initial [] with
+  | none => rw [step] at all; cases all
+  | some next =>
+    rw [step, Option.any_some, Bool.and_eq_true] at all
+    exact ⟨next, rfl, kept_at (.step _ _ _ (.strand []) step (.refl _)) all.1 all.2⟩
 
 open Kernel.RowPlaces
 
@@ -233,18 +281,185 @@ theorem ordinary_row :
   refine ⟨store, events lentRead, .goto next, eq, ok, (row_iff ..).mpr ⟨ok, ?_⟩⟩
   apply uses <;> intros _ _ bad <;> cases bad
 
+/-- The same row has its sources through the caller's handle, and not by reads
+alone. -/
 theorem loan_row :
     initial.liveRoot ([], 0) frozenValue.root = true ∧
     ∃ store es ctl, execRow strand.reach (Code.rowAt program frame.point frame.act)
-      initial.store [] = .ok store es ctl ∧ RowFacts initial strand frame {} es ctl ∧
-      ¬ Uses (RowEvent.accesses es) ctl.guardWords (FrozenRead initial strand frame) := by
+      initial.store [] = .ok store es ctl ∧ RowSources {} initial strand frame es ctl ∧
+      ¬ HandleSources (fun _ => False) initial strand frame (RowEvent.accesses es) ctl.guardWords := by
   have live : initial.liveRoot ([], 0) frozenValue.root = true := by decide +kernel
   have h : shape value (execRow strand.reach (Code.rowAt program frame.point frame.act)
       initial.store []) = true := by decide +kernel
   obtain ⟨store, next, eq⟩ := complete h
-  refine ⟨live, store, events value, .goto next, eq, facts next (by decide +kernel) rfl
-    (fun _ => live) (by intros _ _ bad; cases bad), ?_⟩
-  intro reads
-  exact missing (reads.1 [param] value [resultWrite] rfl ([], 0) rfl)
+  have ok : RowFacts initial strand frame {} (events value) (.goto next) :=
+    facts next (by decide +kernel) rfl (fun _ => live) (by intros _ _ bad; cases bad)
+  refine ⟨live, store, events value, .goto next, eq, (row_iff ..).mpr ⟨ok, ?_⟩, ?_⟩
+  · refine uses ?_ ?_ ?_
+    · intros _ _ bad
+      cases bad
+    · intro _ o root
+      cases root
+      exact .inr kept
+    · intros _ _ bad
+      cases bad
+  · intro reads
+    have source := reads.1 [param] value [resultWrite] rfl
+    exact ((show (SelectsHandle (fun _ => False) initial.store strand frame (ReadIn [param]) ([], 0) ∨
+      False) ∧ initial.liveRoot ([], 0) frozenValue.root = true from source).1.elim missing id)
+
+private theorem first_step {m : Machine SourcePt} {src : StepSource}
+    (step : stepAt program {} initial src = some m) :
+    m.taken = 2 ∧ ∀ st ∈ m.strands, st.mode = .run := by
+  have check : (nextMachines program {} initial).all (fun n =>
+      n.taken == 2 && n.strands.all fun st => match st.mode with
+        | .run => true
+        | _ => false) = true := by decide +kernel
+  obtain ⟨size, modes⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp check m (mem_nextMachines step))
+  refine ⟨eq_of_beq size, fun st mem => ?_⟩
+  have h := List.all_eq_true.mp modes st mem
+  cases hm : st.mode <;> rw [hm] at h <;> first | rfl | cases h
+
+private theorem before_first {u v z : Machine SourcePt} {src : StepSource} (size : z.taken = 2)
+    (reach : Reaches program {} initial u) (step : stepAt program {} u src = some v)
+    (rest : Reaches program {} v z) : u = initial := by
+  have lt := Nat.lt_of_lt_of_le (StrandSteps.taken_lt reach step) (StrandSteps.taken_le (reach.tail step) rest)
+  cases reach with
+  | refl => rfl
+  | step _ n _ s first way =>
+    have le := StrandSteps.taken_le (Reaches.step _ _ _ s first (.refl n)) way
+    rw [(first_step first).1] at le
+    rw [size] at lt
+    exact absurd lt (Nat.not_lt_of_ge le)
+
+/-- The very first edge used by `reads_alone` meets the locality premise,
+including tests at the destination. -/
+theorem loan_local {z : Machine SourcePt} (step : stepBy program {} initial [] = some z) :
+    RowsStayLocalIn program {} z := by
+  have size := (first_step (src := .strand []) step).1
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro u st f fs store es ctl taken mem _ _ frames ran
+    obtain ⟨reach, v, move, rest⟩ := taken
+    obtain rfl := before_first (src := .strand st.id) size reach move rest
+    obtain rfl : st = strand := List.mem_singleton.mp mem
+    obtain ⟨rfl, rfl⟩ := List.cons.inj (show [frame] = f :: fs from frames)
+    obtain ⟨_, _, _, _, row, sources, _⟩ := loan_row
+    rw [row] at ran
+    cases ran
+    exact sources
+  · intro u v st k dest writes next reach move rest found mode
+    obtain rfl := before_first size reach move rest
+    obtain rfl : st = strand := List.mem_singleton.mp (mem_of_strand? found)
+    cases mode
+  · intro u st f fs o h seen next p taken mem mode
+    obtain ⟨reach, v, move, rest⟩ := taken
+    obtain rfl := before_first (src := .strand st.id) size reach move rest
+    obtain rfl : st = strand := List.mem_singleton.mp mem
+    cases mode
+  · intro u st f fs o h seen next b reads on mem mode
+    obtain ⟨reach, way⟩ := on
+    cases way with
+    | refl =>
+      rw [(first_step (src := .strand []) step).2 st mem] at mode
+      cases mode
+    | step _ _ _ _ move rest =>
+      obtain rfl := before_first size reach move rest
+      obtain rfl : st = strand := List.mem_singleton.mp mem
+      cases mode
+
+#print axioms loan_local
+
+/-! ### No route, and a word behind a frozen value -/
+
+private def strayedRoots : List (Root × Held) :=
+  [(param.place.root, .ref frozenValue), (.binding ([1], 0) "h", .owned (.handle ([], 0))),
+    (frozenValue.root, .owned (u 5))]
+
+/-- The entry's machine, except that the one handle of the lent object is in a
+binding of another context and none is in the caller's. -/
+def strayed : Machine SourcePt := { initial with store := { initial.store with roots := strayedRoots } }
+
+/-- No handle there keeps the object for the entry's strand, though the object
+is alive. -/
+theorem strayed_unkept : strayed.liveRoot ([], 0) frozenValue.root = true ∧
+    ¬ FrozenBorrow.Order.Keeps strayed [] ([], 0) := by
+  refine ⟨by decide +kernel, ?_⟩
+  rintro ⟨ls, held⟩
+  obtain ⟨l, mem, base⟩ := held.path.chain.outer
+  obtain ⟨w, stored, has⟩ := Store.handleAtRoot (held.path.links l mem).1
+    (show l.obj ∈ (Held.owned (.handle l.obj)).handleList from List.mem_cons_self)
+  have stored : (l.place.root, w) ∈ strayedRoots := stored
+  simp only [strayedRoots, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at stored
+  rcases stored with ⟨_, rfl⟩ | ⟨root, _⟩ | ⟨root, _⟩
+  · exact List.not_mem_nil has
+  · have near := (held.origin l mem).near ([1], 0) "h" root
+    exact absurd (List.isPrefixOf_iff_prefix.mpr near) (by decide +kernel)
+  · rw [root] at base
+    rcases base with ⟨act, name, at_⟩ | ⟨u, at_⟩
+    · have at_ : Root.frozen ([], 0) = .binding act name := at_
+      cases at_
+    · have at_ : Root.frozen ([], 0) = .state u := at_
+      cases at_
+
+/-- The row that `loan_row` accepts has no sources there. -/
+theorem strayed_refused : ∃ store es ctl, execRow strand.reach (Code.rowAt program frame.point frame.act)
+    strayed.store [] = .ok store es ctl ∧ ¬ RowSources {} strayed strand frame es ctl := by
+  have h : shape value (execRow strand.reach (Code.rowAt program frame.point frame.act)
+      strayed.store []) = true := by decide +kernel
+  obtain ⟨store, next, eq⟩ := complete h
+  refine ⟨store, events value, .goto next, eq, fun sources => ?_⟩
+  have source := sources.2.2.1.1 [param] value [resultWrite] rfl
+  exact ((show (SelectsHandle (FrozenBorrow.Order.Keeps strayed []) strayed.store strand frame (ReadIn [param])
+    ([], 0) ∨ FrozenBorrow.Order.Keeps strayed [] ([], 0)) ∧ strayed.liveRoot ([], 0) frozenValue.root = true
+    from source).1.elim (unread (by decide +kernel)) strayed_unkept.2)
+
+private def wordRoots : List (Root × Held) :=
+  [(param.place.root, .ref frozenValue), ((EntryArguments.lent "k").root, .owned (.handle ([], 0))),
+    (frozenValue.root, .owned (.handle ([], 1))), (.word ([], 1), .owned (u 5))]
+
+/-- The lent frozen value is itself a handle, of a one-word cell. -/
+def nestedWord : Machine SourcePt :=
+  { initial with
+    store := { initial.store with roots := wordRoots }
+    objects := [(([], 0), { kind := .frozen, handles := 1 }), (([], 1), { kind := .word, handles := 1 })] }
+
+def cell : Place := ⟨.word ([], 1), []⟩
+
+/-- The caller's handle keeps the frozen value. -/
+theorem nested_kept : FrozenBorrow.Order.Keeps nestedWord [] ([], 0) := by
+  refine ⟨[⟨EntryArguments.lent "k", ([], 0)⟩], ⟨.first _ (.inl ⟨_, _, rfl⟩), fun l mem => ?_⟩, fun l mem u root => ?_,
+    fun l mem => ?_⟩
+  all_goals obtain rfl := List.mem_singleton.mp mem
+  · exact ⟨show nestedWord.store.get? (EntryArguments.lent "k") = some (.owned (.handle ([], 0))) by decide +kernel,
+      by decide +kernel⟩
+  · have root : Root.binding ([], 0) "k" = .state u := root
+    cases root
+  · refine ⟨fun act name root => ?_, fun act name root => ?_⟩
+    all_goals
+      have root : Root.binding ([], 0) "k" = .binding act name := root
+      obtain ⟨rfl, _⟩ := Root.binding.inj root
+    · exact fun _ _ => Iff.rfl
+    · exact List.nil_prefix
+
+private theorem cell_live : nestedWord.liveRoot ([], 1) cell.root = true := by decide +kernel
+
+/-- The word is read after its handle, which lies in the lent value. -/
+theorem word_after_handle :
+    HandleSource (FrozenBorrow.Order.Keeps nestedWord []) nestedWord strand frame [param, value] cell :=
+  And.intro (SelectsHandle.field (t := ([], 0)) (p := frozenValue) (h := .owned (.handle ([], 1))) nested_kept
+    (show value ∈ [param, value] from List.mem_cons_of_mem _ List.mem_cons_self) rfl (by decide +kernel)
+    (show ([], 1) ∈ (Held.owned (.handle ([], 1))).handleList from List.mem_cons_self)) cell_live
+
+/-- The route of the lent value is no source for the word: the handle in the
+value has to be read. Nor can a row share that handle unread. -/
+theorem word_unread :
+    ¬ HandleSource (FrozenBorrow.Order.Keeps nestedWord []) nestedWord strand frame [param] cell ∧
+    ∀ dest next, ¬ Control.handleSelected nestedWord
+      (SelectsHandle (FrozenBorrow.Order.Keeps nestedWord []) nestedWord.store strand frame (ReadIn [param]))
+      (.share ([], 1) dest next) := by
+  have atParam : nestedWord.store.get? param.place = some (.ref frozenValue) := by decide +kernel
+  refine ⟨fun source => ?_, fun _ _ sel => unread atParam sel⟩
+  exact unread atParam (show SelectsHandle (FrozenBorrow.Order.Keeps nestedWord []) nestedWord.store strand frame
+    (ReadIn [param]) ([], 1) ∧ nestedWord.liveRoot ([], 1) cell.root = true from source).1
 
 end RowPlaces.Frozen

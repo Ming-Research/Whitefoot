@@ -24,8 +24,9 @@ open DerivedObligations (le lt ge at_)
 
 def derived {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
   st.WellFormed && ObligationProblem.derives st (.holds .localInvariant 0 g none)
-def limit {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
+def formedRefusal {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
   st.WellFormed && !ObligationProblem.derives st (.holds .localInvariant 0 g none)
+abbrev limit {σ : StateSetting} (st : State σ) (g : Stated) := formedRefusal st g
 def eq (a b : Term) : Rel := .cmp .eq a b
 def lo (t : Term) : Term := .field t "lo"
 def hi (t : Term) : Term := .field t "hi"
@@ -68,6 +69,8 @@ comparisons. -/
 
 namespace ValueEquality
 
+deriving instance BEq for Der.EqShape
+
 def pairs : St := stateAtEntry stSetting (sig [("p", .pair, false), ("q", .pair, false)]
   [.rel (eq (n "p") (n "q")), .rel (ge (lo (n "q")) (lit 5))])
 #guard derived pairs (.rel (ge (lo (n "p")) (lit 5)))
@@ -79,12 +82,106 @@ def flags : St := stateAtEntry stSetting (sig [("a", .bool, false), ("b", .bool,
 #guard !derived flags (.rel (.isV (n "b") false "False"))
 
 /-- `let q = p;`, and `q == p` as the goal. A goal needs the converse of what a
-fact does, that values whose compared integers agree are equal: the law
-`equal_values` of `StateLaws`, which the derivation does not use yet (#2305). -/
+fact does, that values whose compared parts agree are equal: the law
+`equal_values` of `StateLaws`. -/
 def copied : St := (stateAtEntry stSetting (sig [("p", .pair, false), ("r", .pair, false)])).applyAll
   [.read "v" "p" [], .declare "q" "q" "v" "q0"]
-#guard limit copied (.rel (eq (n "q") (n "p")))
+#guard derived copied (.rel (eq (n "q") (n "p")))
 #guard !derived copied (.rel (eq (n "q") (n "r")))
+
+def whole : Rel := eq (n "p") (n "r")
+def differ : Rel := .cmp .ne (n "p") (n "r")
+def two (ty : T) (reqs : List Rel) : St :=
+  stateAtEntry stSetting (sig [("p", ty, false), ("r", ty, false)] (reqs.map .rel))
+/-- `p` and `r` agree in the named fields. -/
+def agree (fields : List String) : St := two .pair (fields.map fun f => eq (.field (n "p") f) (.field (n "r") f))
+
+/-! Every field counts, `secret`, which no code outside its module reads, among them. -/
+
+#guard derived (agree ["lo", "hi", "secret"]) (.rel whole)
+#guard !derived (agree ["hi", "secret"]) (.rel whole)
+#guard !derived (agree ["lo", "secret"]) (.rel whole)
+#guard !derived (agree ["lo", "hi"]) (.rel whole)
+#guard derived (two .pair [.cmp .ne (hi (n "p")) (hi (n "r"))]) (.rel differ)
+#guard !derived (two .pair []) (.rel differ)
+#guard !derived (two .pair [.cmp .ne (hi (n "p")) (hi (n "r"))]) (.rel whole)
+
+/-- `p unchanged` between two versions whose fields all agree is not what `==` of
+them is: DER-1 does not open it. -/
+def kept : Stated := .rel (.paired (n "p") (n "r"))
+#guard !derived (agree ["lo", "hi", "secret"]) kept
+
+/-! Two enums are equal where both hold one variant and its payloads agree. -/
+
+def holds_ (x v : String) : Rel := .isV (n x) false v
+def sameLoad (v f : String) : Rel := eq (.payload (n "p") v f) (.payload (n "r") v f)
+def insns (reqs : List Rel) : St := two .insn reqs
+def branches : List Rel := [holds_ "p" "Branch", holds_ "r" "Branch"]
+#guard derived (insns (branches ++ [sameLoad "Branch" "t", sameLoad "Branch" "c"])) (.rel whole)
+#guard !derived (insns (branches ++ [sameLoad "Branch" "t"])) (.rel whole)
+#guard !derived (insns (branches ++ [sameLoad "Branch" "c"])) (.rel whole)
+#guard derived (insns [holds_ "p" "Halt", holds_ "r" "Halt"]) (.rel whole)
+#guard !derived (insns [holds_ "p" "Halt"]) (.rel whole)
+#guard !derived (insns [holds_ "p" "Jump", holds_ "r" "Jump"]) (.rel whole)
+#guard !derived (insns [holds_ "p" "Halt", holds_ "r" "Jump"]) (.rel whole)
+#guard derived (insns [holds_ "p" "Halt", holds_ "r" "Jump"]) (.rel differ)
+#guard !derived (insns []) (.rel whole)
+#guard !derived (insns []) (.rel differ)
+
+/-! Beside another relation of a truth value. -/
+
+def fewKnown : St := agree ["lo", "hi"]
+def allKnown : St := agree ["lo", "hi", "secret"]
+def secretDiffers : St := two .pair [.cmp .ne (.field (n "p") "secret") (.field (n "r") "secret")]
+#guard derived allKnown (.rel (.truth2 .band whole (eq (lo (n "p")) (lo (n "r")))))
+#guard !derived fewKnown (.rel (.truth2 .band whole (eq (lo (n "p")) (lo (n "r")))))
+#guard derived allKnown (.rel (.truth2 .bor whole (eq (lo (n "p")) (lit 3))))
+#guard !derived fewKnown (.rel (.truth2 .bor whole (eq (lo (n "p")) (lit 3))))
+#guard derived secretDiffers (.rel (.truth1 .bnot whole))
+#guard !derived fewKnown (.rel (.truth1 .bnot whole))
+
+/-- `forall (k in 0..xs.len): xs[k] == ys[k]` from the clauses of the fields. -/
+def rows (fields : List String) : St :=
+  stateAtEntry stSetting (sig [("xs", .arr .pair, false), ("ys", .arr .pair, false)]
+    (.rel (eq (len (n "xs")) (len (n "ys"))) ::
+      fields.map fun f => all "k" (len (n "xs")) (eq (.field (at_ "xs" "k") f) (.field (at_ "ys" "k") f))))
+def sameRows : Stated := all "k" (len (n "xs")) (eq (at_ "xs" "k") (at_ "ys" "k"))
+#guard derived (rows ["lo", "hi", "secret"]) sameRows
+#guard !derived (rows ["lo", "secret"]) sameRows
+
+/-- The ends of a chain of equalities, each stated as its flag says. -/
+def chain (flips : List Bool) (names : List String := ["a", "b", "c", "d", "e"]) : St :=
+  stateAtEntry stSetting (sig (names.map fun x => (x, .insn, false))
+    (((names.zip (names.drop 1)).zip flips).map fun ((x, y), f) => .rel (if f then eq (n y) (n x) else eq (n x) (n y))))
+#guard derived (chain [false, false, false, false]) (.rel (eq (n "a") (n "e")))
+#guard derived (chain [true, false, true, false]) (.rel (eq (n "e") (n "a")))
+#guard !derived (chain [false, false, false]) (.rel (eq (n "a") (n "e")))
+
+/-! What has no comparison: a value not known to be of its type, a type with a
+part that is neither a field nor a payload, and a type with more parts than are
+listed. -/
+
+/-- `v` and `w` agree in every field; `known` are those known to hold a `Pair`. -/
+def valuesOf (known : List String) : Bool :=
+  let st := (two .pair []).applyAll [.read "v" "p" [], .read "w" "r" []]
+  ObligationProblem.derivesValues st known (["lo", "hi", "secret"].map fun f => .rel (eq (.field (n "v") f) (.field (n "w") f)))
+    (.rel (eq (n "v") (n "w")))
+#guard valuesOf ["v", "w"]
+#guard !valuesOf ["v"]
+
+def shapeOf (ty : T) (left : Nat := ObligationProblem.shapeMost) : Option (Der.EqShape × Nat) :=
+  let E : ObligationProblem.Env stSetting := { st := agree [], typed := [], labels :=
+    [.field "lo", .field "hi", .field "secret", .tag, .payload "Jump" "t", .payload "Branch" "t", .payload "Branch" "c"] }
+  (E.shapeOf left left ty).toOption
+
+open Der.EqShape in
+#guard (shapeOf .pair).map (·.1) == some (field 0 int (field 1 int (field 2 int empty)))
+open Der.EqShape in
+#guard (shapeOf .insn).map (·.1) ==
+  some (field 3 int (payload 3 0 (field 4 int empty) (payload 3 1 (field 5 int empty) (payload 3 1 (field 6 int empty) empty))))
+#guard (shapeOf .pair 4).isSome
+#guard (shapeOf .pair 3).isNone
+#guard (shapeOf (.arr u64)).isNone
 
 end ValueEquality
 
@@ -268,7 +365,7 @@ private def conditionalTruth (reverse : Bool) (input : Nat) : Bool :=
         | .ok ls => !ls.isEmpty && links.any fun link => link.1 == ls
         | .error _ => false
   guarded && (st.facts.filter namesX).length == 2 && !E.valued [] "x5" && (st.node? "x5").any E.opens &&
-    limit st (.rel (.isV (n "b") false "False")) &&
+    st.WellFormed && !derived st (.rel (.isV (n "b") false "False")) &&
     (derived st (.rel (.isV (n "b") false "True")) == (input != 2))
 
 #guard conditionalTruth false 0
@@ -307,6 +404,81 @@ def constant (z : Int) : State cfg :=
 def over (z : Int) : Stated := .rel (.bare (.row "/defined" ["u64"] (.cons (lit 5) (.cons (lit z) .nil))))
 #guard derived (base []) (over 2)
 #guard !derived (base []) (over 0)
+
+/- OP-18 fixes neither operand from a trial. With a fixed divisor in
+the state instead, each alternative separately implies the bound. -/
+private def trialDivisor (choice : Rel) : State cfg :=
+  let q := Rel.bare (.row "/defined" ["u64"] (.cons (lit 5) (.cons (n "y") .nil)))
+  base [.rel choice, .rel (.truth2 .bor (.truth1 .bnot q) (le (n "x") (lit 4)))]
+
+#guard (let st := trialDivisor (.truth2 .bor (eq (n "y") (lit 2)) (eq (n "y") (lit 3)))
+        st.WellFormed && !derived st (.rel (le (n "x") (lit 4))))
+#guard [2, 3].all fun z =>
+  derived (trialDivisor (eq (n "y") (lit z))) (.rel (le (n "x") (lit 4)))
+
+/-- `5 /defined y` in a requirement, `y` a value the state's facts fix: a
+disjunction with it is what is left of it there, and the query asked by itself
+is decided, whichever fact comes first. -/
+def query : Rel := .bare (.row "/defined" ["u64"] (.cons (lit 5) (.cons (n "y") .nil)))
+def implied : Stated := .rel (.truth2 .bor (.truth1 .bnot query) (.cmp .le (n "x") (lit 4)))
+#guard derived (base [.rel (eq (n "y") (lit 2)), implied]) (.rel (le (n "x") (lit 4)))
+#guard derived (base [implied, .rel (eq (n "y") (lit 2))]) (.rel (le (n "x") (lit 4)))
+#guard !derived (base [.rel (eq (n "y") (lit 0)), implied]) (.rel (le (n "x") (lit 4)))
+#guard !derived (base [implied]) (.rel (le (n "x") (lit 4)))
+#guard derived (base [.rel (eq (n "y") (lit 2))]) (.rel query)
+#guard derived (base [.rel (eq (n "y") (lit 0))]) (.rel (.truth1 .bnot query))
+#guard !derived (base [.rel (eq (n "y") (lit 0))]) (.rel query)
+#guard !derived (base []) (.rel query)
+
+/- Inspect the two predicates emitted by the translator before and after
+DER-1 selects k = 0. The guard must use truth and require production,
+just as a negated query in a disjunction does. -/
+open ObligationProblem in
+private def selectedQuery (guarded : Bool) (z : Option Int) : Option Bool := do
+  let q := Rel.bare (.row "/defined" ["u64"] (.cons (lit 5) (.cons (at_ "v" "k") .nil)))
+  let bound := le (n "x") (lit 4)
+  let clause := if guarded then all "k" (lit 1) bound [q]
+    else all "k" (lit 1) (.truth2 .bor (.truth1 .bnot q) bound)
+  let cell := Term.index (n "v") (lit 0)
+  let given := match z with
+    | some y => eq cell (lit y)
+    | none => le cell (lit 2)
+  let st := stateAtEntry stSetting (sig [("v", .arr u64, false), ("x", u64, false)]
+    [.rel (eq (len (n "v")) (lit 1)), .rel given, clause])
+  guard st.WellFormed
+  let c ← prepareClauses st [] [] (.rel bound)
+  let E := envOf c.state c.typed c.made c.state.facts [] false c.goal
+  let p ← problemOf c.state c.typed [] false c.goal [] c.made
+  let k ← E.doms.findIdx? fun d => d.row == "/defined" && !d.made
+  let m ← E.doms.findIdx? fun d => d.row == "/defined" && d.made
+  let done := (Der.complete p .negated).1
+  let values := p.domainValues done.reads done.allLits
+  let found := p.schemas.zipIdx.any fun (s, i) =>
+    done.formed.contains (i, [Der.Affine.ofConst 0]) && s.vars.any fun b =>
+    s.reads.any fun r =>
+      let args := [Der.Affine.ofConst 5, Der.Affine.var r.atom]
+      r.path == [.sub (.var b.atom)] && s.concls.any fun (l, needs) =>
+        needs.contains (.dom m args true) &&
+        (if guarded then needs.contains (.dom k args true)
+         else (l.clos true).contains (.dom k args false)) &&
+        done.reads.any fun atZero =>
+          let xs := [Der.Affine.ofConst 5, Der.Affine.var atZero.atom]
+          atZero.ver == r.ver && atZero.path == [.sub (.ofConst 0)] &&
+          (done.insts.any fun inst =>
+            inst.prem.contains (.dom m xs true) &&
+            (if guarded then inst.prem.contains (.dom k xs true)
+             else (inst.concl.clos true).contains (.dom k xs false))) &&
+          (match z with
+           | some y => values.contains (.dom k xs (y != 0)) && values.contains (.dom m xs true)
+           | none => !(Der.domainAtoms values).any fun d => d.2 == xs)
+  return found && (derived st (.rel bound) == (z == some 2))
+
+#guard selectedQuery true (some 2) == some true
+#guard selectedQuery true (some 0) == some true
+#guard selectedQuery true none == some true
+#guard selectedQuery false (some 2) == some true
+#guard selectedQuery false (some 0) == some true
+#guard selectedQuery false none == some true
 
 /-- `let b = if m < 10 { x < 5 } else { x < 9 };` with `x <= 3`. -/
 def joined : St := ite ((stateAtEntry stSetting (sig [("x", u64, false), ("m", u64, false)] [.rel (le (n "x") (lit 3))])).applyAll

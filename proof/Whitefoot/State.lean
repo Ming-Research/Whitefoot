@@ -469,6 +469,14 @@ operation for evaluating an ordinary offset on a map. -/
 def StateSetting.wildElement (σ : StateSetting) (ty : σ.Ty) : Option σ.Ty :=
   σ.element ty <|> σ.entry ty
 
+/-- The type a path of a listed change reaches. Its subscripts stand for any
+offset, so they also pass through the entries of a map [STATE-5]. -/
+def wildPathTy (σ : StateSetting) : σ.Ty → SPath → Option σ.Ty
+  | ty, [] => some ty
+  | ty, .field f :: rest => (σ.field ty f).bind fun (_, t) => wildPathTy σ t rest
+  | ty, .payload v f :: rest => (σ.payloadField ty v f).bind fun (_, t) => wildPathTy σ t rest
+  | ty, .index _ :: rest => (σ.wildElement ty).bind fun t => wildPathTy σ t rest
+
 theorem StateSetting.wild_of_element {σ : StateSetting} {ty el : σ.Ty}
     (h : σ.element ty = some el) : σ.wildElement ty = some el := by
   rw [wildElement, h]
@@ -532,7 +540,7 @@ def underParts {τ β : Type} (o : Owned) (parts : List (Path × τ)) (f : Path 
     | none => []
 
 /-- The values at and below `o`, at any depth, with their types: what an
-unknown tail may lead to [REF-1, STATE-5]. The steps are those of the types,
+unknown tail may lead to [REF-1, STATE-3, STATE-5]. The steps are those of the types,
 the walk is over the value, so a recursive type needs no bound on the depth.
 `n` steps suffice where `n` is the size of `o`. -/
 def tailValues (σ : StateSetting) : Nat → Bool → Owned → σ.Ty → optParam (List Nat) [] → List (Path × Owned × σ.Ty)
@@ -649,7 +657,7 @@ holds. In either order of the entries the element is what `post` holds. -/
 def takeShared (post w : Owned) (q : Path) : Owned :=
   if writesAlike w post q then (post.takePart q w).getD w else w
 
--- spec STATE-5 3d121cdac1098a25
+-- spec STATE-5 220f88e98b3655f9
 /-- The content `o` with the parts of it that a changed place names taken from
 `h`, and nothing else [STATE-5]. -/
 def overlayPlace (σ : StateSetting) (projected : Bool) (o h : Owned) (ty : σ.Ty) (c : ChangedPlace) : Owned :=
@@ -1081,11 +1089,24 @@ def RangeSource.within (src : RangeSource) (σ : StateSetting) (base : Option Pl
         (src.versionPath base parent p).all fun q => w.all (·.unmapped q)
       if run then plain || src.entryWithin σ base parent referent ty w p else plain
 
+/-- Whether the place `p` lies below the one the target's path leads to in the
+content `w` of the root's version. The state forms a run where the version and
+the store lead alike (`leadsAlike`), so an element of a container whose slots
+are not its offsets, as of a ring, is the one its offset selected there. A path
+below a range formal's root starts at an element its reference captured and not
+in the version, and is not asked. -/
+def RefTarget.led (t : RefTarget) (σ : StateSetting) (idx : String → Option Int) (base : Option Place)
+    (w : Option Owned) (ty : Option σ.Ty) (p : Place) : Bool :=
+  t.path.isEmpty || t.projection.isSome || match base, w, ty with
+    | some b, some w, some ty => (walkPath σ idx w ty t.path).any fun r => Place.covers ⟨b.root, b.path ++ r.1⟩ p
+    | _, _, _ => false
+
 /-- Whether what a reference holds lies where its target says. The elements of
 an interval are the slots from its lower endpoint up to its upper one, in
 order, or that part of the run, or of the slots of the place, that the
 reference it was taken through leads to; those of a page, a segment or
-the whole storage are slots there; those a key set selects are entries of the map,
+the whole storage are slots there; the storage such a run is taken of is the one
+the path leads to in the root's version (`RefTarget.led`); those a key set selects are entries of the map,
 with the key sets both references carry and the set itself, in that order, which
 entries the set selected being asked where the run is formed (`mapEntriesAt`); and what a header saved lies at or below
 the place of the path, or is the length of the selection a range formal passed or
@@ -1113,10 +1134,32 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
     match idx lo, idx hi with
     | some l, some u =>
       decide (0 ≤ l ∧ l ≤ u ∧
-        es.map (t.slotAt σ idx base parent (tyOf t.ver)) = (offsets l.toNat u.toNat).map some)
+        es.map (t.slotAt σ idx base parent (tyOf t.ver)) = (offsets l.toNat u.toNat).map some) &&
+        es.all (t.led σ idx base (contentValue memo t.ver) (tyOf t.ver))
     | _, _ => false
-  | .page _, .range _ es _ | .segment _, .range _ es _ | .all, .range _ es _ =>
-    es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome
+  | .page i, .range _ es _ =>
+    match σ.rangeCells, (tyOf t.ver).bind (fun ty => pathTy σ ty t.path), idx i with
+    | some tc, some ty, some z =>
+      let size := tc.pageSize ty
+      let start := z.toNat * size
+      decide (0 ≤ z ∧ es.length ≤ size ∧ es.map (t.slotAt σ idx base parent (tyOf t.ver)) =
+        (offsets start (start + es.length)).map some) &&
+        es.all (t.led σ idx base (contentValue memo t.ver) (tyOf t.ver))
+    | _, _, _ => false
+  | .all, .range _ es _ =>
+    decide (es.map (t.slotAt σ idx base parent (tyOf t.ver)) = (offsets 0 es.length).map some) &&
+      es.all (t.led σ idx base (contentValue memo t.ver) (tyOf t.ver))
+  | .segment i, .range _ es _ =>
+    (if t.ownedRoot ∧ t.path = [] then
+      match σ.rangeCells, tyOf t.ver, contentValue memo t.ver, idx i with
+      | some tc, some ty, some w, some z =>
+        (tc.segmentExtent ty w z.toNat).any fun bounds =>
+          decide (es.map (t.slotAt σ idx base parent (tyOf t.ver)) =
+            (offsets bounds.1 bounds.2).map some)
+      | _, _, _, _ => false
+    else true) &&
+    es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome &&
+      t.led σ idx base (contentValue memo t.ver) (tyOf t.ver) p
   | .entries map set, .range b es ks =>
     match contentIn memo map, contentIn memo set with
     | some (.ref p ms), some (.ref q ss) =>
@@ -1520,9 +1563,9 @@ def TableCall.lacks (σ : StateSetting) (v : SValuation) (memo : List (String ×
 
 -- spec STATE-3 18d539ec46601c5f
 -- spec STATE-3 903a84450cbeb198
--- spec STATE-3 079f469e2396537b
+-- spec STATE-3 850e716528c9f866
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-5 3d121cdac1098a25
+-- spec STATE-5 220f88e98b3655f9
 /-- The contents of a version along a resolved path. -/
 def readContent (σ : StateSetting) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) (ver : String) (path : SPath) : Option Held :=
@@ -2286,7 +2329,7 @@ structure ThroughSource where
   locs : RefTarget → String → List HeaderLoc
   entry : Option (RowRegion × List (String × String)) := none
 
--- spec STATE-3 079f469e2396537b
+-- spec STATE-3 850e716528c9f866
 /-- A write through a reference whose value is several paths: each target's
 root gets the new version under the condition that selects that target, and
 keeps its old version under the others. -/
@@ -2359,7 +2402,7 @@ def locationsIn (st : State σ) (keep : RefTarget → Bool) (saved : RefTarget �
           let (ps, seen) := st.locationsIn keep saved n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map fun l =>
             if l.cover then { l with suffix := l.suffix ++ path.shape, mode := none, lengths := l.lengths || t.entriesLength }
-            else { l with steps := l.steps ++ path.shape, mode := none }, seen)
+            else { l with steps := l.steps ++ path.shape, mode := none, number := t.numbered }, seen)
         | _, some parent =>
           let (ps, seen) := st.locationsIn keep saved n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map below, seen)

@@ -69,14 +69,19 @@ theorem trace_of_valid (want : Root → Bool) (roots : List Root) :
   rw [empty, Bool.false_or]
   cases w : want r <;> simp [List.mem_filter, mem, w]
 
-/-- A setting that reads the trace has a history for a root's leaving scope. -/
-theorem history_leaves {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) (st : State σ) (root : String)
-    (a : ArrivalAt σ) : ∃ h, historyLeft st a { a with history := h } root = true := by
+/-- A setting that reads the trace has a history for a root's leaving scope, which
+keeps the validity at roots the state does not place. -/
+theorem history_leaves_keeping {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) (st : State σ)
+    (root : String) (a : ArrivalAt σ) (E : List Root)
+    (apart : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ∉ E) :
+    ∃ h, historyLeft st a { a with history := h } root = true ∧
+      ∀ r ∈ E, σ.refValid h r = σ.refValid a.history r := by
   obtain ⟨t, valid⟩ := trace_of_valid
-    (fun r => σ.refValid a.history r &&
+    (fun r => if r ∈ E then σ.refValid a.history r else σ.refValid a.history r &&
       !(a.store.get? ⟨r, []⟩).any fun held => held.endedBy (.scopeEnd (a.leaving root)))
-    (st.roots.filterMap fun x => (a.place x.1).map (·.root))
-  refine ⟨hist t, ?_⟩
+    ((st.roots.filterMap fun x => (a.place x.1).map (·.root)) ++ E)
+  refine ⟨hist t, ?_, fun r mem => by
+    rw [(reads t r).1, valid r (List.mem_append_right _ mem), ite_eq_left mem]⟩
   simp only [historyLeft, validAfter, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true, beq_iff_eq]
   intro r mem q at_
   refine .inr fun held there => ?_
@@ -101,20 +106,36 @@ theorem history_leaves {hist : Array Event → σ.History} (reads : ReadsTrace �
             simp [Held.targets] at owned
           | _ => simp [Store.get?, found] at there
     subst whole
-    have now := valid qr (List.mem_filterMap.2 ⟨r, mem, by simp [at_]⟩)
+    have now := valid qr (List.mem_append_left _ (List.mem_filterMap.2 ⟨r, mem, by simp [at_]⟩))
+    rw [ite_eq_right (apart r mem ⟨qr, []⟩ at_)] at now
     show σ.refValid (hist t) qr = (σ.refValid a.history qr && !held.endedBy (.scopeEnd (a.leaving root)))
     rw [(reads t qr).1, now]
     simp only [there, Option.any_some]
 
-theorem taken_leave {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) (st : State σ) (root : String)
-    (a : ArrivalAt σ) (prior : SValuation → Prop) :
+/-- A setting that reads the trace has a history for a root's leaving scope. -/
+theorem history_leaves {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) (st : State σ) (root : String)
+    (a : ArrivalAt σ) : ∃ h, historyLeft st a { a with history := h } root = true :=
+  have ⟨h, left, _⟩ := history_leaves_keeping reads st root a [] fun _ _ _ _ => List.not_mem_nil
+  ⟨h, left⟩
+
+theorem taken_leave_keeping {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) (st : State σ)
+    (root : String) (a : ArrivalAt σ) (prior : SValuation → Prop) (E : List Root)
+    (apart : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ∉ E) :
     ∃ h, ActsTaken σ st [.leave root] a { a with history := h } prior
-      (FromAct st (.leave root) a { a with history := h } prior) := by
-  obtain ⟨h, left⟩ := history_leaves reads st root a
-  refine ⟨h, taken_here fun v _ _ => ⟨rfl, fun n mem gone => ?_, left⟩⟩
+        (FromAct st (.leave root) a { a with history := h } prior) ∧
+      ∀ r ∈ E, σ.refValid h r = σ.refValid a.history r := by
+  obtain ⟨h, left, keeps⟩ := history_leaves_keeping reads st root a E apart
+  refine ⟨h, taken_here fun v _ _ => ⟨rfl, fun n mem gone => ?_, left⟩, keeps⟩
   have known : st.has n.name = true := has_of_mem (show n ∈ st.nodes from mem)
   rw [known] at gone
   cases gone
+
+theorem taken_leave {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) (st : State σ) (root : String)
+    (a : ArrivalAt σ) (prior : SValuation → Prop) :
+    ∃ h, ActsTaken σ st [.leave root] a { a with history := h } prior
+      (FromAct st (.leave root) a { a with history := h } prior) :=
+  have ⟨h, taken, _⟩ := taken_leave_keeping reads st root a prior [] fun _ _ _ _ => List.not_mem_nil
+  ⟨h, taken⟩
 
 theorem leave_formal? {st : State σ} {root r : String} (ne : r ≠ root) : (st.leave root).formal? r = st.formal? r := by
   rw [formal?_eq, formal?_eq]

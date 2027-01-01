@@ -5,6 +5,8 @@ public import Whitefoot.DescribeProof.Forms.ListArrival
 public import Whitefoot.DescribeProof.Forms.Returning.Group
 public import Whitefoot.DescribeProof.Forms.Returning.HeldLeave
 public import Whitefoot.DescribeProof.Forms.Returning.ListRows
+public import Whitefoot.DescribeProof.Forms.Returning.Propagating
+public import Whitefoot.DescribeProof.Forms.Returning.Several
 public import Whitefoot.DescribeProof.Forms.SecondStatement
 
 /-!
@@ -57,16 +59,27 @@ section Edges
 variable {σ : StateSetting}
 
 /-- An edge of the first row over the held values, at the point `p` of the
-second row, with the acts `leaves` after its own. -/
+second row, with the acts `leaves` after its own. An edge to the join a transfer
+waits for keeps the held bindings, which the transfer's row reads. -/
 def letLeave (p : SourcePt) (leaves : List (Act σ)) (e : SymEdge σ) : SymEdge σ :=
   match e.call with
   | some c => { e with src := p, call := some { c with after := c.after ++ leaves } }
-  | none => { e with src := p, acts := e.acts ++ leaves }
+  | none => { e with src := p, acts := e.acts ++ if e.dst.phase == 16 then [] else leaves }
 
-theorem letLeave_plain {p : SourcePt} {leaves : List (Act σ)} {e : SymEdge σ} (none_ : e.call = none) :
+theorem letLeave_plain {p : SourcePt} {leaves : List (Act σ)} {e : SymEdge σ} (none_ : e.call = none)
+    (away : e.dst.phase ≠ 16) :
     letLeave p leaves e = { e with src := p, acts := e.acts ++ leaves } := by
   unfold letLeave
   rw [none_]
+  dsimp only
+  rw [ite_eq_right fun is => away (eq_of_beq is)]
+
+/-- Without a call, the edge has the acts of the first one before its own. -/
+theorem letLeave_acts (p : SourcePt) (leaves : List (Act σ)) {e : SymEdge σ} (none_ : e.call = none) :
+    ∃ more, letLeave p leaves e = { e with src := p, acts := e.acts ++ more } := by
+  unfold letLeave
+  rw [none_]
+  exact ⟨_, rfl⟩
 
 end Edges
 
@@ -109,7 +122,17 @@ theorem Here.second_edges (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [moves]
     dsimp only
     rw [ite_eq_right (by rw [second]; decide), ite_eq_left (by rw [second]; rfl), start_]
-    rfl
+    refine List.map_congr_left fun e _ => ?_
+    unfold letLeave
+    cases e.call with
+    | some c => rfl
+    | none =>
+      dsimp only
+      by_cases joined : (e.dst.phase == 16) = true
+      · simp only [ite_eq_left joined, List.map_nil]
+      · first
+          | (simp only [ite_eq_right joined]; done)
+          | (simp only [ite_eq_right joined]; rfl)
   have named : ((move.names f.point.pos).map fun (_, r) => (Act.leave r : Act (R.setting src))) =
       (heldNames move f.point.pos).map Act.leave := by
     unfold heldNames
@@ -132,7 +155,7 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
       AtRow R src env start m prior s f st0 strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi
         (secondReads R src fn f.point move) fuel move.written ∧
       ∀ e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ pi.stmt
-          (secondReads R src fn f.point move) fuel, e.call = none →
+          (secondReads R src fn f.point move) fuel, e.call = none → e.dst.phase ≠ 16 →
         ∃ e' ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point, e'.call = none ∧
           e'.exit = e.exit ∧ e'.acts = e.acts ++ (heldNames move f.point.pos).map Act.leave ∧ e'.dst = e.dst := by
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info h.stands
@@ -173,7 +196,7 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
       opening := fun _ => .inr ⟨second, move,
         ListStage.second_held h premises.accepts premises.reads premises.laws second moves,
         (h.listed premises.accepts premises.reads).2.2, rfl, rfl⟩
-      reads := ?_ }, fun e mem call => ?_⟩
+      reads := ?_ }, fun e mem call away => ?_⟩
   · unfold sourceRowOf sourceRowWith
     simp only [h.caller, h.fn_, info, stmt, scope, none_, moves, first, ↓reduceIte]
     rw [ite_eq_left second, h.named]
@@ -184,15 +207,16 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
       exact List.mem_map_of_mem mem
     obtain ⟨acts, begins, there⟩ := listed _ mem'
     refine ⟨acts, ?_, there⟩
-    unfold letLeave at begins
     cases call : e.call with
     | some c =>
+      unfold letLeave at begins
       rw [call] at begins
       exact begins
     | none =>
-      rw [call] at begins
+      obtain ⟨more, edge⟩ := letLeave_acts f.point ((heldNames move f.point.pos).map Act.leave) call
+      rw [edge] at begins
       dsimp only at begins
-      refine ⟨fun xs ys eq plain => begins.1 xs (ys ++ (heldNames move f.point.pos).map Act.leave) ?_ plain,
+      refine ⟨fun xs ys eq plain => begins.1 xs (ys ++ more) ?_ plain,
         fun passed => ?_⟩
       · rw [eq, List.append_assoc]
       · obtain ⟨after, eq⟩ := begins.2 passed
@@ -209,7 +233,7 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
   · refine ⟨letLeave f.point ((heldNames move f.point.pos).map Act.leave) e, ?_, ?_⟩
     · rw [edges]
       exact List.mem_map_of_mem mem
-    · rw [letLeave_plain call]
+    · rw [letLeave_plain call away]
       exact ⟨call, rfl, rfl, rfl⟩
 
 /-- Of a row that keeps to this reading, no valid reference goes into a held
@@ -226,6 +250,95 @@ theorem second_scope {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt f
   (level_scope_of (p := 0) stands plain rfl (by decide) (by decide)).trans
     (level_scope_of (p := afterPartMove) stands plain rfl (by decide) (by decide)).symm
 
+section Stays
+
+variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {name : String}
+  {pos : SPos} {stmt e : Tree} {rd : ActReads σ} {fuel : Nat}
+
+/-- The edges of a value a return has go to no transfer. -/
+theorem returning_stays {phase : Nat} {caller : Option SiteCaller} {exit : Option SymExit} {acts : List (Act σ)}
+    {k : Nat} (stands : stmtAt fn.body pos = some s0) (away : phase ≠ 16) :
+    ∀ ed ∈ returningEdges prm source fn ⟨name, pos, phase, caller⟩ stmt exit acts k, ed.dst.phase ≠ 16 := by
+  have to_ : ∀ {p : Nat} {made : List (Act σ)}, p ≠ 16 →
+      ∀ ed ∈ mkEdge fn ⟨name, pos, phase, caller⟩ [] k (some ((pos, p), [])) made none [], ed.dst.phase ≠ 16 := by
+    intro p made other ed mem
+    unfold mkEdge at mem
+    dsimp only at mem
+    rw [Option.map_some, stays_here stands] at mem
+    obtain rfl := List.mem_singleton.1 mem
+    exact other
+  intro ed mem
+  unfold returningEdges at mem
+  split at mem
+  · exact to_ (by decide) ed mem
+  · split at mem
+    · exact to_ (by decide) ed mem
+    · split at mem
+      · obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+        exact away
+      · exact to_ (by decide) ed mem
+
+/-- No edge of a return that calls nothing goes to a transfer. -/
+theorem return_stays (stands : stmtAt fn.body pos = some s0) (kind : stmt.prod = "return_stmt")
+    (plain : ∀ e, stmt.kids.filter (·.prod == "expr") = [e] → tailArgs prm source fn e = none ∧
+      declaredCall? prm sp source fn.name e = none ∧ objectOf prm source e = none) :
+    ∀ ed ∈ stmtEdges prm sp source fn ⟨name, pos, 0, none⟩ stmt rd fuel, ed.dst.phase ≠ 16 := by
+  by_cases single : ∃ e, stmt.kids.filter (·.prod == "expr") = [e]
+  · obtain ⟨e, one⟩ := single
+    obtain ⟨tail, declared, object⟩ := plain e one
+    cases gives : exprActs prm sp source rd σ.truth fuel s!"{pos}.{0} {"value"}" e with
+    | none =>
+      rw [one_none kind one tail declared object gives]
+      exact fun _ mem => absurd mem List.not_mem_nil
+    | some found =>
+      obtain ⟨info, edges⟩ := one_edges (name := name) (caller := none) kind one declared object gives
+      rw [edges]
+      exact returning_stays stands (by decide)
+  · have several : ∀ e, stmt.kids.filter (·.prod == "expr") ≠ [e] := fun e is => single ⟨e, is⟩
+    cases gives : ((stmt.kids.filter (·.prod == "expr")).zipIdx.mapM fun (e, i) =>
+        exprActs prm sp source rd σ.truth fuel s!"{pos}.{0} {s!"value {i}"}" e) with
+    | none =>
+      rw [several_none kind rfl several gives]
+      exact fun _ mem => absurd mem List.not_mem_nil
+    | some parts =>
+      rw [several_edges (name := name) (caller := none) kind rfl several gives]
+      exact returning_stays stands (by decide)
+
+/-- No edge of a propagation that calls nothing goes to a transfer. -/
+theorem propagating_stays (stands : stmtAt fn.body pos = some s0) (kind : stmt.prod = "let_stmt")
+    (form : formOf stmt = none) (noValue : valueForm? stmt = none) (passed : propagated? stmt = some e) {x : String}
+    (binds : bindsAfter stmt = [x]) (declared : declaredCall? prm sp source fn.name e = none) :
+    ∀ ed ∈ stmtEdges prm sp source fn ⟨name, pos, 0, none⟩ stmt rd fuel, ed.dst.phase ≠ 16 := by
+  cases gives : exprActs prm sp source rd σ.truth fuel s!"{pos}.{0} {"value"}" e with
+  | none =>
+    have test : testKind? stmt = none := by simp [testKind?, noValue, kind]
+    have empty : stmtEdges prm sp source fn ⟨name, pos, 0, none⟩ stmt rd fuel = [] := by
+      simp only [stmtEdges, early0, test, kind, form, passed, declared, gives, Option.getD_none, Option.any_none,
+        Bool.false_eq_true, ↓reduceIte]
+    rw [empty]
+    exact fun _ mem => absurd mem List.not_mem_nil
+  | some found =>
+    rw [propagating_edges kind form noValue passed binds declared gives]
+    intro ed mem
+    rcases List.mem_append.1 mem with mem | mem
+    · unfold mkEdge at mem
+      cases next : followingWith fn.body pos with
+      | none =>
+        rw [next] at mem
+        exact absurd mem List.not_mem_nil
+      | some a =>
+        obtain ⟨⟨q, p⟩, past⟩ := a
+        rw [next] at mem
+        dsimp only at mem
+        rw [Option.map_some, stays stands (.inl next)] at mem
+        obtain rfl := List.mem_singleton.1 mem
+        have came := following_came next
+        show p ≠ 16
+        rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
+    · exact returning_stays stands (by decide) ed mem
+
+end Stays
+
 /-- A return or a propagation takes its second row's step where the statement
 over the held values does, from what `Returns` gives. -/
 theorem Here.second_step (h : Here R src m prior s f strand fn s0 st0 inputs)
@@ -236,6 +349,9 @@ theorem Here.second_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove)
     (kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt" ∧ hasNode s0.stmt.kids "propagate_let_rhs" = true)
+    (stays : ∀ (stmt : Tree) (fuel : Nat), stmt = move.stmt →
+      ∀ e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ stmt
+        (secondReads R src fn f.point move) fuel, e.dst.phase ≠ 16)
     (spent : HeldSpent R src m s f strand move) (jumps : PlainJump R src m f strand)
     (takes : ∀ (pi : PosInfo) (fuel : Nat), pi.stmt = move.stmt →
       Returns R src m prior s f st0 inputs strand fn pi (secondReads R src fn f.point move) fuel fn.name f.point.pos 0
@@ -260,6 +376,7 @@ theorem Here.second_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   rcases h.source_or_blocked ordinary jumps with ⟨role, source⟩ | blocked
   case inr => exact blocked _ _
   obtain ⟨pi, fuel, stmt, _, rowEq, row, image⟩ := h.second_row role premises expressions writes none_ moves second
+  have image := fun e mem call => image e mem call (stays pi.stmt fuel stmt e mem)
   have plain : s0.stmt.prod ≠ "for_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt" := by
     rcases kind with k | ⟨k, _⟩ <;> rw [k] <;> decide
   have statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt := (RootTypes.rowStmt_some moves).trans stmt.symm
@@ -356,6 +473,8 @@ theorem Here.second_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     (opening : openingGroup (R.params src) (R.stateParams src) (R.source src) fn.name move.stmt = .returning)
     (calls : ∀ e, move.stmt.kids.filter (·.prod == "expr") = [e] → callOf (R.params src) (R.source src) e = none ∧
       declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
+    (tails : ∀ e, move.stmt.kids.filter (·.prod == "expr") = [e] →
+      tailArgs (R.params src) (R.source src) fn e = none)
     (values : ∀ e ∈ s0.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none)
     (spent : HeldSpent R src m s f strand move) (jumps : PlainJump R src m f strand) :
     ReturningStep R src m prior s f strand fn st0 inputs := by
@@ -374,7 +493,11 @@ theorem Here.second_return (h : Here R src m prior s f strand fn s0 st0 inputs)
       (values _ ?_)
     rw [← written]
     exact List.mem_map_of_mem mem
-  refine h.second_step premises free ex others expressions writes none_ moves second (.inl kind) spent jumps
+  refine h.second_step premises free ex others expressions writes none_ moves second (.inl kind)
+    (fun tree fuel is => by
+      rw [is]
+      refine return_stays h.stands ret fun e only => ⟨tails e only, (calls e only).2, ?_⟩
+      exact ((returning_opening opening).1 e (by simp [rowExprs, ret, only])).1) spent jumps
     fun pi fuel stmt returns row begun => ?_
   have origins : ∀ e ∈ move.stmt.kids.filter (·.prod == "expr"),
       RowOrigin R src f fn (secondReads R src fn f.point move) f.point.pos move.written e := by
@@ -385,7 +508,7 @@ theorem Here.second_return (h : Here R src m prior s f strand fn s0 st0 inputs)
   · obtain ⟨e, only⟩ := List.length_eq_one_iff.1 single
     refine one_takes returns row (by rw [stmt]; exact ret) (e := e) (by rw [stmt]; exact only)
       (inside e (by rw [only]; exact List.mem_singleton.2 rfl))
-      (origins e (by rw [only]; exact List.mem_singleton.2 rfl)) (calls e only).1 (calls e only).2 ?_
+      (origins e (by rw [only]; exact List.mem_singleton.2 rfl)) (tails e only) (calls e only).1 (calls e only).2 ?_
       (plain e (by rw [only]; exact List.mem_singleton.2 rfl)) begun
     refine ((returning_opening opening).1 e ?_).1
     simp [rowExprs, ret, only]

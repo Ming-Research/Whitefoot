@@ -131,6 +131,9 @@ impl State<'_> {
         keep: usize,
         measure: CheckedMeasure,
     ) -> Result<Option<ValueId>, StateFailure> {
+        if let Some(value) = self.sliced_measure(place, keep, measure)? {
+            return Ok(Some(value));
+        }
         match self.place_naming(place, point, keep)? {
             Some(naming) => self.held(naming, point, &[Step::Measure(measure)]),
             None => Ok(None),

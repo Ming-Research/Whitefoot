@@ -19,8 +19,9 @@
 # cache and a hosted save can fail with only a warning. After either verified
 # result, main fills a missing build on one runner without repeating the checks.
 #
-# The Lake build directory, `proof/.lake`, is kept between runs under a name
-# that holds the Lean toolchain and lakefile and the Git tree of `proof/`. A run
+# An anchor holds proof/.lake whole. Other builds name that anchor and
+# hold only the difference. Both keys include the Lean toolchain, lakefile
+# and proof tree. Part zero sends the starting difference to the join. A run
 # starts from the kept build of this workflow that leaves the least to rebuild
 # (.github/proof-sources.pl), and builds the whole model when there is none. A
 # passed build of a run on main, the engine's check of a commit to merge
@@ -87,7 +88,13 @@ on:
       - spec/kernel-appendix.md
       - proof/**
       - tests/conformance/**
+      - lib/std/fs/module.wfm
+      - lib/std/io/module.wfm
+      - lib/std/modules.wfg
+      - lib/std/net/module.wfm
       - lib/std/process/module.wfm
+      - lib/std/text/module.wfm
+      - lib/std/time/module.wfm
       - tests/programs/bound_context_block_end.wf
       - tests/programs/heap_run.wf
       - .github/workflows/proof.yml
@@ -96,6 +103,7 @@ on:
       - .github/proof-join.sh
       - .github/proof-share.pl
       - .github/actions/proof-share/**
+      - .github/actions/proof-restore/**
       - .github/proof-cache.pl
       - .github/proof-cache-modules.lean
       - .github/test-proof-cache.sh
@@ -105,7 +113,13 @@ on:
       - spec/kernel-appendix.md
       - proof/**
       - tests/conformance/**
+      - lib/std/fs/module.wfm
+      - lib/std/io/module.wfm
+      - lib/std/modules.wfg
+      - lib/std/net/module.wfm
       - lib/std/process/module.wfm
+      - lib/std/text/module.wfm
+      - lib/std/time/module.wfm
       - tests/programs/bound_context_block_end.wf
       - tests/programs/heap_run.wf
       - .github/workflows/proof.yml
@@ -114,6 +128,7 @@ on:
       - .github/proof-join.sh
       - .github/proof-share.pl
       - .github/actions/proof-share/**
+      - .github/actions/proof-restore/**
       - .github/proof-cache.pl
       - .github/proof-cache-modules.lean
       - .github/test-proof-cache.sh
@@ -177,7 +192,9 @@ jobs:
       build_only: ${{ steps.scope.outputs.build_only }}
       lot: ${{ steps.scope.outputs.lot }}
       key: ${{ steps.start.outputs.key }}
-      restore_keys: ${{ steps.start.outputs.restore_keys }}
+      # A rerun of failed jobs can keep part zero from the first attempt.
+      copy: proof-start-${{ github.run_attempt }}
+      anchor: ${{ steps.start.outputs.anchor }}
       kept: ${{ steps.start.outputs.kept }}
       began: ${{ steps.split.outputs.began }}
       parts: ${{ steps.split.outputs.parts || '[]' }}
@@ -256,8 +273,8 @@ jobs:
             proof-times-${{ runner.os }}-
 
       # The build of this workflow that leaves the least to rebuild, among
-      # those of these sources' history or else of main's, with the next ones
-      # after it (.github/proof-sources.pl). The build then compiles only the
+      # those of these sources' history or else of main's
+      # (.github/proof-sources.pl). The build then compiles only the
       # modules whose source or imports changed (Lake compares content hashes),
       # as `proof-build-cached`. With none it starts from nothing.
       - name: Choose the kept build to start from
@@ -308,6 +325,7 @@ jobs:
     timeout-minutes: 100
     permissions:
       contents: read
+      actions: read
     steps:
       # The build ends 5 minutes before the deadline, by minute 90
       # (.github/proof-check.sh), which leaves 10 to upload what it made.
@@ -339,6 +357,7 @@ jobs:
           mkdir "$RUNNER_TEMP/share"
           git show "$GITHUB_SHA:.github/proof-share.pl" > "$RUNNER_TEMP/proof-share.pl"
           git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/share/proof-sources.pl"
+          ln -s share/proof-sources.pl "$RUNNER_TEMP/proof-start.pl"
           mkdir -p .github/actions/proof-share/dist
           for file in action.yml dist/index.js; do
             git show "$GITHUB_SHA:.github/actions/proof-share/$file" > ".github/actions/proof-share/$file"
@@ -361,14 +380,29 @@ jobs:
         with:
           directory: ${{ runner.temp }}/share
 
+      - name: Take the workflow's restore action
+        run: git archive "$GITHUB_SHA" .github/actions/proof-restore | tar -xf -
+
       - name: Restore the kept Lake build directory
-        id: lake-cache
+        id: base
         if: ${{ needs.scope.outputs.key != '' }}
-        uses: actions/cache/restore@v6
+        uses: ./.github/actions/proof-restore
         with:
-          path: proof/.lake
           key: ${{ needs.scope.outputs.key }}
-          restore-keys: ${{ needs.scope.outputs.restore_keys }}
+          anchor: ${{ needs.scope.outputs.anchor }}
+          use: formal
+
+      # The cache can evict the start while the parts are building.
+      - name: Send the starting difference to the join
+        if: ${{ matrix.part == 0 && steps.base.outputs.matched == needs.scope.outputs.key && steps.base.outputs.matched != steps.base.outputs.anchor }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.scope.outputs.copy }}
+          path: proof-difference
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
 
       # A machine that gets no division builds nothing: another division than
       # the others' would leave modules out.
@@ -384,15 +418,21 @@ jobs:
       # and proof-share.pl lets four of them compile at once.
       - name: Build this machine's modules
         id: build
-        env:
-          WHITEFOOT_PROOF_CACHE: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'restored' || '' }}
         run: |
           touch "$RUNNER_TEMP/mark"
           export LEAN_NUM_THREADS=$(( $(wc -l < "$RUNNER_TEMP/share/plan") + 4 ))
           WHITEFOOT_PROOF_TARGETS=$(cat "$RUNNER_TEMP/share/targets")
           WHITEFOOT_PROOF_ESTIMATE=$(cat "$RUNNER_TEMP/share/estimate")
           export WHITEFOOT_PROOF_TARGETS WHITEFOOT_PROOF_ESTIMATE
-          bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
+          bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs" && exit || status=$?
+          # Where memory ran out and Lean rejected nothing, the job `proof`
+          # builds what is missing and decides. A module stopped on another
+          # machine ends with 137 here too.
+          log=$RUNNER_TEMP/proof-logs/proof-build-part.log
+          [ "${JOINED:-true}" = true ] || exit "$status"
+          grep -qx 'error: Lean exited with code 137' "$log" || exit "$status"
+          ! grep '^error: ' "$log" | grep -vxE 'error: (Lean exited with code 137|build failed)' || exit "$status"
+          echo "::warning::Memory ran out; the job proof builds what this machine did not."
 
       # The posix format keeps the fractions of a file's time, which the module
       # timings are read from.
@@ -538,23 +578,18 @@ jobs:
           restore-keys: |
             proof-times-${{ runner.os }}-
 
-      # The build the job `scope` chose, which every part started from too.
-      - name: Restore the kept Lake build directory
-        id: lake-cache
-        if: ${{ needs.scope.outputs.key != '' }}
-        uses: actions/cache/restore@v6
-        with:
-          path: proof/.lake
-          key: ${{ needs.scope.outputs.key }}
-          restore-keys: ${{ needs.scope.outputs.restore_keys }}
+      - name: Take the workflow's restore action
+        run: git archive "$GITHUB_SHA" .github/actions/proof-restore | tar -xf -
 
-      - name: Name the kept build directory
-        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
-        env:
-          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
-        run: |
-          echo "Restored $MATCHED"
-          echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+      - name: Restore the kept Lake build directory
+        id: base
+        if: ${{ needs.scope.outputs.key != '' }}
+        uses: ./.github/actions/proof-restore
+        with:
+          key: ${{ needs.scope.outputs.key }}
+          anchor: ${{ needs.scope.outputs.anchor }}
+          use: formal
+          copy: ${{ needs.scope.outputs.parts != '[]' && needs.scope.outputs.copy || '' }}
 
       # The files of every part go over the restored build. A part whose products
       # never appear costs time and nothing else: its modules are built here.
@@ -564,8 +599,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PARTS: ${{ needs.scope.outputs.parts }}
           BEGAN: ${{ needs.scope.outputs.began }}
-          PLANNED: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'classify' || 'cold' }}
-          START: ${{ steps.lake-cache.outputs.cache-matched-key == needs.scope.outputs.key && 'chosen' || 'other' }}
+          PLANNED: ${{ steps.base.outputs.matched != '' && 'classify' || 'cold' }}
+          START: ${{ steps.base.outputs.matched == needs.scope.outputs.key && 'chosen' || 'other' }}
         run: bash "$RUNNER_TEMP/proof-join.sh"
 
       # The five stages, in .github/proof-check.sh: the sentence coverage check,
@@ -608,8 +643,8 @@ jobs:
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.models.outcome == 'success' || steps.models.outcome == 'failure') }}
         env:
           CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
-          KEPT: ${{ needs.scope.outputs.kept }}
-          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+          KEPT: ${{ steps.base.outputs.matched == needs.scope.outputs.key && needs.scope.outputs.kept || 'none' }}
+          MATCHED: ${{ steps.base.outputs.matched }}
           KIND: ${{ inputs.kind }}
         run: |
           if [[ $KIND == precheck ]]; then
@@ -618,12 +653,20 @@ jobs:
           fi
           perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" formal "$KEPT" "$MATCHED"
 
-      - name: Keep the Lake build directory
+      - name: Pack the build to keep
+        id: packed
         if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
+        continue-on-error: true
+        env:
+          KEY: ${{ steps.keep.outputs.key }}
+        run: bash .github/actions/proof-restore/lake.sh pack
+
+      - name: Keep the Lake build directory
+        if: ${{ !cancelled() && steps.packed.outputs.key != '' }}
         uses: ./.github/actions/cache-save
         with:
-          path: proof/.lake
-          key: ${{ steps.keep.outputs.key }}
+          path: ${{ steps.packed.outputs.path }}
+          key: ${{ steps.packed.outputs.key }}
 
       - name: Keep the module timings
         if: ${{ !cancelled() && steps.keep.outputs.passed == 'true' && steps.times-cache.outputs.cache-hit != 'true' && hashFiles('proof/whitefoot-times') != '' }}

@@ -395,9 +395,10 @@ same. -/
 theorem body_follows (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
     (beside : Beside st a)
     {args : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {view : σ.History}
     (given : ∀ v, args v → CoversUnder σ st a v → ReturnArgs σ st info v params)
     (windows : ∀ v, args v → CoversUnder σ st a v → WindowsHeld σ st info v a.store)
-    (returned : ∀ v, args v → CoversUnder σ st a v → CallReturned σ st info v a b params result)
+    (returned : ∀ v, args v → CoversUnder σ st a v → CallReturned σ st info v a { b with history := view } params result)
     (before : ∀ v, args v → CoversUnder σ st a v → versionsFollow σ st v a = true)
     (input : FromCall st info a b result.held args u) (after : CoversUnder σ (callContinuation σ st info) b u) :
     versionsFollow σ (callContinuation σ st info) u b = true := by
@@ -410,20 +411,22 @@ theorem body_follows (laws : StateLaws σ) (wf : st.WellFormed = true) (formed :
   have ret := returned_of he hp ht call
   have hc := coversUnder_same he ht hp cover
   have hr := CallWrites.call_rooted formed
+  have inputs : CallInputs st info { b with history := view } u := inputs
   have written := written_after laws wf hc hr ret beside (versionsFollow_val he (before v arg cover))
     (reached_written laws w (callFormed_of formed) hc hr ret inputs)
-  refine quiet_follows laws wf hc hr ?_ (callContinuation_quiet laws w formed) after
+  suffices now : FollowsAfter st a { b with history := view } u (callValued σ st info) from
+    quiet_follows (b := b) laws wf hc hr ⟨now.inv, now.rooted, now.roots⟩ (callContinuation_quiet laws w formed) after
   unfold callValued
   split
   · next op table =>
-    have agree : rowAgrees σ st info u a b params = true := by
+    have agree : rowAgrees σ st info u a { b with history := view } params = true := by
       rw [rowAgrees_same he hp ht]
       exact call.2.2.2.2.2.2.2.2.2.2
     have place : ∀ t : TableTarget, t.place u (evalAll σ u st) = t.place v (evalAll σ v st) := fun t =>
       tablePlace_congr t (fun _ _ => by rw [he]) (by unfold SValuation.holds; rw [ht]) (by rw [hp])
-    show FollowsAfter st a b u ((tableCall st info op).windows.foldl (storedStep info.site (tableCall st info op))
+    show FollowsAfter st a { b with history := view } u ((tableCall st info op).windows.foldl (storedStep info.site (tableCall st info op))
       (callWritten σ st info))
-    refine foldl_inv (FollowsAfter st a b u) _ (fun S ⟨_, _⟩ mem now => window_after laws wf formed hc call.1 table agree
+    refine foldl_inv (FollowsAfter st a { b with history := view } u) _ (fun S ⟨_, _⟩ mem now => window_after laws wf formed hc call.1 table agree
       (fun k t member old new put => ?_) now mem) _ written
     have puts : (tableCall st info op).puts σ u (evalAll σ u st) st.tyOf k t =
         (tableCall st info op).puts σ v (evalAll σ v st) st.tyOf k t :=

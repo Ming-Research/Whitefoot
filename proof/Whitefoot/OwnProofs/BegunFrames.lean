@@ -236,13 +236,13 @@ theorem row_arguments {s : StrandId} {u : Store} {es : List RowEvent} {ctl : Con
       atNode := hn, state := Realized.stateAt_of body hi
       out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res })
 
-/-- No binding of an activation a step begins holds a reference into it. -/
-theorem begun_outside {now : Prop} (reach : R.ReachedWith K m) (after : R.ReachedOver now K n)
+/-- A binding event of the fresh activation carries only outside places.
+This also applies before the activation has reached its first ready row. -/
+theorem begun_outside_trace (reach : R.ReachedWith K m)
     (step : stepAt R.code R.env m src = some n) (live : n.ended = none) {a : ActId}
-    (new : ¬ FrameStep.Allocated m a) {x : String} {v : Held} {ts : List Place}
-    (get : n.store.root? (.binding a x) = some v) (refs : v.targets = some ts) :
-    ts.all (outsideAct a) = true ∧ v.support.places.all (outsideAct a) = true := by
-  obtain ⟨_, _, last, _⟩ := recordedAt after _ _ _ get refs
+    (new : ¬ FrameStep.Allocated m a) {x : String} {i : Nat} {ts : List Place} {base : RefSupport}
+    (last : lastBind n.trace (.binding a x) = some (i, ts, base)) :
+    ts.all (outsideAct a) = true ∧ base.places.all (outsideAct a) = true := by
   have before := FrameSteps.unrecorded reach a new
   cases src with
   | host _ =>
@@ -263,7 +263,7 @@ theorem begun_outside {now : Prop} (reach : R.ReachedWith K m) (after : R.Reache
     · have none_ := (quiet x).trans (before x)
       rw [show lastBind z.trace (.binding a x) = _ from last] at none_
       cases none_
-    · obtain ⟨w, mem, targets, support⟩ := passed before x _ ts v.support last
+    · obtain ⟨w, mem, targets, support⟩ := passed before x _ ts base last
       have outside := row_arguments reach run res
       rcases passes with ⟨_, _, _, rfl, rfl⟩ | ⟨_, _, _, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩
       · rw [← support]
@@ -274,5 +274,14 @@ theorem begun_outside {now : Prop} (reach : R.ReachedWith K m) (after : R.Reache
       · rw [← support]
         exact outside _ mem ts targets
     · exact (new (eq.symm ▸ reach.2.2.1.allocated mem here)).elim
+
+/-- No binding of an activation a step begins holds a reference into it. -/
+theorem begun_outside {now : Prop} (reach : R.ReachedWith K m) (after : R.ReachedOver now K n)
+    (step : stepAt R.code R.env m src = some n) (live : n.ended = none) {a : ActId}
+    (new : ¬ FrameStep.Allocated m a) {x : String} {v : Held} {ts : List Place}
+    (get : n.store.root? (.binding a x) = some v) (refs : v.targets = some ts) :
+    ts.all (outsideAct a) = true ∧ v.support.places.all (outsideAct a) = true := by
+  obtain ⟨_, _, last, _⟩ := recordedAt after _ _ _ get refs
+  exact begun_outside_trace reach step live new last
 
 end Kernel.BegunFrames

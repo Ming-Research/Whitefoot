@@ -93,6 +93,23 @@ def savedRun : Cx := summarized (target [] (.saved { root := "xs", steps := [.ru
 -- The array itself is no element of it.
 #guard drops savedRun (.range (pl "xs").run [pl "xs"])
 
+-- A run is taken of a saved reference to the array. None is taken of one that the
+-- header says is, or may be, a length of selected entries: a length has no elements.
+def below (length lengths : Bool) : Cx := summarized
+  { target [] (.saved { root := "xs", steps := [], cover := true, lengths }) with entriesLength := length, lengths } runTy
+def divides (st : Cx) : Bool :=
+  (Act.slice "s" "s size" "h" .contiguous "one" "three" runTy (lit 2) : Act cx).formedIn st
+#guard divides (below false false)
+#guard !divides (below true false)
+#guard !divides (below false true)
+
+-- So with an interval of the root that names its parent.
+def parented (lengths : Bool) : Bool :=
+  (Act.formRange "s" "s size" "xs" [] runTy (.interval .contiguous "one" "three" (some "r")) (lit 2) : Act cx).formedIn
+    (base.addNode "r" (.val (.ref [{ target [] (.interval .contiguous "two" "five" none) with lengths }])) runTy)
+#guard parented false
+#guard !parented true
+
 -- A plain target names the place itself.
 def plain : Cx := summarized (target [.index "two"] .plain) (T.ref u64)
 #guard keeps plain (.ref (slot "xs" 2))
