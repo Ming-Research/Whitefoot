@@ -144,6 +144,14 @@ theorem owed_moves (reads : R.Reads src) (caller : p.caller = none)
     dsimp only
     rw [st, named] at stage
     have phase := (phase stage).imp_left fun first => first.resolve_right joined
+    by_cases listCase : (stagedList? (R.params src) (R.source src) p.fn pi.stmt).isSome = true
+    · rw [statementMove?, ite_eq_left listCase]
+      have inactive := stage
+      rw [← st, ← named] at inactive
+      refine quiet (staged_quiet listCase inactive ?_)
+      rw [st]
+      exact phase.imp_right (Or.imp_right And.left)
+    rw [statementMove?, ite_eq_right listCase]
     cases parts : partMove? pi.scope pi.stmt with
     | none =>
       dsimp only
