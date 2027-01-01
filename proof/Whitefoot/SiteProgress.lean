@@ -106,7 +106,7 @@ theorem memberCall (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc p
 theorem plain (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc c.base.params c.base.source)
     (law : RowTypeTables x tc c.base.params c.base.source)
     (ok : Check (plainWalk x tc c pt act) s after) : R s (c.plainRow pt act) := by
-  unfold plainWalk at ok
+  unfold plainWalk plainPlan at ok
   unfold SiteCode.plainRow
   split <;> simp only [*] at ok
   · exact source final r sound law ok
@@ -114,14 +114,14 @@ theorem plain (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc c.base
   · unfold loopHeaderRow
     split
     · exact r.out (by decide +kernel)
-    simp only [loopHeaderWalk, *,Option.isNone_some,Bool.false_eq_true,↓reduceIte,bind] at ok
+    simp only [loopEndpoints, *,Option.isNone_some,Bool.false_eq_true,↓reduceIte,bind] at ok
     apply wordRow r sound ok (by decide +kernel)
     intro t h i
     apply wordRow r sound h (by decide +kernel)
-    intro u good j
+    intro u _ j
     simp only
     split
-    · exact refs r good fun _ _ _ => r.finish _ _
+    · exact r.copies _ _ _ _ _
     · exact r.finish _ _
   split <;> simp only [*,Bool.false_eq_true,↓reduceIte] at ok
   · unfold loopEndRow
