@@ -14,76 +14,125 @@ open StateProof StateProof.PlacesSeen StateProof.ComparedCalls StateProof.Suppli
 variable {T P K : Type} {tc : TypeCells T} {v : Valuation} {s : Store} {x y : Sel}
   {ts front : List (StepR T)} {z : Place} {support : Bool}
 
-/-- Clipping a range keeps only slots of the window or elements of
-the original run, even when the clipped range is empty. -/
-private theorem clipped_under {t : T} {lo hi : Nat} (cut : x.rangeBelow tc s t lo hi = some y)
-    {p : Place} (mem : p ∈ y.places) : ∃ q ∈ x.places, q.covers p = true := by
-  cases x with
-  | one q =>
-    simp only [Sel.rangeBelow] at cut
-    obtain ⟨⟨n, h, c⟩, _, ok⟩ := Option.bind_eq_some_iff.mp cut
-    dsimp only at ok
-    split at ok
-    · cases ok
-      obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
-      exact ⟨q, List.mem_cons_self, ov_covers_below _ _⟩
-    · cases ok
-  | elems b es =>
-    simp only [Sel.rangeBelow] at cut
-    split at cut
-    · cases cut
-    · cases cut
-      exact ⟨p, List.mem_of_mem_drop (List.mem_of_mem_take mem), ov_covers_refl p⟩
-
 variable [DecidableEq T]
 
 /-- A keyed run also reaches its key lengths, which need not belong to
 any selected element. Only shorten a path at a value or an unkeyed run. -/
 def PlainCut (tc : TypeCells T) (v : Valuation) (s : Store) (x : Sel) (front : List (StepR T)) : Prop :=
-  ∀ b es, StandsFrom tc v s x front (.elems b es) → b.keyed = false
+  ∀ b es, WalkNow tc v s true x front (.elems b es) → b.keyed = false
 
-private theorem under_cut (sub : front <+: ts) (nd : .deref ∉ ts)
-    (plain : PlainCut tc v s x front) (walk : StandsFrom tc v s x ts y)
+omit [DecidableEq T] in
+/-- Where a longer path goes on, its beginning selects what it does where it ends,
+or, at a window's `last` or `next`, one of the slots the call reaches by it. -/
+theorem more_last {u : Sel} : ∀ {front : List (StepR T)} {x : Sel}, WalkNow tc v s true x front u →
+    WalkNow tc v s false x front u ∨
+      ∃ e y, u = .one e ∧ e ∈ y.places ∧ WalkNow tc v s false x (stepsDuringCall front) y
+  | [], _, walk => .inl walk
+  | [a], x, ⟨z, here, last⟩ => by
+    have eq : u = z := last
+    subst eq
+    cases a with
+    | part t w =>
+      cases one : w.oneSlot with
+      | false =>
+        refine .inl ⟨u, ?_, rfl⟩
+        have here : if (true && w.oneSlot) = true then
+            ∃ z, formationStep tc v s x (.part t w.duringCall) = some z ∧ ∃ e ∈ z.places, u = .one e
+          else formationStep tc v s x (.part t w) = some u := here
+        show if (false && w.oneSlot) = true then
+            ∃ z, formationStep tc v s x (.part t w.duringCall) = some z ∧ ∃ e ∈ z.places, u = .one e
+          else formationStep tc v s x (.part t w) = some u
+        rw [one] at here ⊢
+        exact here
+      | true =>
+        have here : if (true && w.oneSlot) = true then
+            ∃ z, formationStep tc v s x (.part t w.duringCall) = some z ∧ ∃ e ∈ z.places, u = .one e
+          else formationStep tc v s x (.part t w) = some u := here
+        rw [one, ite_eq_left (rfl : (true && true) = true)] at here
+        obtain ⟨y, reached, e, mem, eq⟩ := here
+        refine .inr ⟨e, y, eq, mem, y, ?_, rfl⟩
+        show if (false && w.duringCall.oneSlot) = true then
+            ∃ z, formationStep tc v s x (.part t w.duringCall.duringCall) = some z ∧ ∃ e ∈ z.places, y = .one e
+          else formationStep tc v s x (.part t w.duringCall) = some y
+        rw [Bool.false_and, ite_eq_right Bool.false_ne_true]
+        exact reached
+    | _ => exact .inl ⟨u, here, rfl⟩
+  | a :: b :: front, x, ⟨z, here, rest⟩ => by
+    rcases more_last rest with same | ⟨e, y, eq, mem, walk⟩
+    · exact .inl ⟨z, here, same⟩
+    · refine .inr ⟨e, y, eq, mem, z, ?_, walk⟩
+      have more : (stepsDuringCall (b :: front)).isEmpty = false := by cases front <;> rfl
+      show StepNow tc v s (false || !(stepsDuringCall (b :: front)).isEmpty) x a z
+      rw [more]
+      exact here
+
+/-- What a formal path that ends sooner covers of an observation on the actual one:
+the observation lies on it, or below what it selects as the call reaches it. -/
+def LiesCut (tc : TypeCells T) (v : Valuation) (s : Store) (x : Sel) (front : List (StepR T)) (support : Bool)
+    (z : Place) : Prop :=
+  LiesOn tc v s x front support z ∨
+    ∃ y, WalkNow tc v s false x (stepsDuringCall front) y ∧ ∃ q ∈ y.places, q.covers z = true
+
+private theorem under_cut {more : Bool} (sub : front <+: ts) (nd : .deref ∉ ts) (long : more = true ∨ front ≠ ts)
+    (plain : PlainCut tc v s x front) (walk : WalkNow tc v s more x ts y)
     {p : Place} (mem : p ∈ y.places) (cov : p.covers z = true) :
-    LiesOn tc v s x front support z := by
+    LiesCut tc v s x front support z := by
   obtain ⟨tail, rfl⟩ := sub
-  obtain ⟨u, before, after⟩ := from_append (ViewsProof.stepsFrom_of_held walk.1 walk.2)
-  have stands : StandsFrom tc v s x front u := ⟨held_steps before, fold_steps before⟩
-  have enc := RowComparison.encloses_steps (fun h => nd (List.mem_append.mpr (.inr h))) after
+  obtain ⟨u, before, after⟩ := walk_split walk
+  have goes : (more || !tail.isEmpty) = true := by
+    rcases long with rfl | ne
+    · rfl
+    · cases tail with
+      | nil => exact absurd (List.append_nil front).symm ne
+      | cons => simp
+  rw [goes] at before
+  have enc := walk_encloses (fun h => nd (List.mem_append.mpr (.inr h))) after
     (RowComparison.encloses_self u)
   obtain ⟨q, cell, above⟩ := enc.1 p mem
-  rcases cell with place | ⟨b, es, _, eq, keyed, _⟩
-  · exact .inr ⟨u, .inl stands, q, place, ov_covers_trans above cov⟩
-  · cases eq
-    exact absurd keyed (by simp [plain b es stands])
+  have inside : q ∈ u.places := by
+    rcases cell with place | ⟨b, es, _, eq, keyed, _⟩
+    · exact place
+    · cases eq
+      exact absurd keyed (by simp [plain b es before])
+  rcases more_last before with same | ⟨e, y', rfl, here, walk'⟩
+  · exact .inl (.inr ⟨u, same, q, inside, ov_covers_trans above cov⟩)
+  · obtain rfl := List.mem_singleton.mp inside
+    exact .inr ⟨y', walk', q, here, ov_covers_trans above cov⟩
 
 /-- Support before the cut remains support. A deeper observation
 falls under the terminal selection of the shorter path. -/
 theorem liesOn_cut (sub : front <+: ts) (nd : .deref ∉ ts)
     (plain : front ≠ ts → PlainCut tc v s x front) (lies : LiesOn tc v s x ts support z) :
-    LiesOn tc v s x front support z := by
+    LiesCut tc v s x front support z := by
   by_cases same : front = ts
-  · exact same.symm ▸ lies
+  · exact .inl (same.symm ▸ lies)
   have ok := plain same
   rcases lies with ⟨supp, n, walk⟩ | ⟨y, walk, p, mem, cov⟩
-  · rcases List.prefix_or_prefix_of_prefix sub (List.take_prefix n ts) with shorter | longer
-    · exact under_cut shorter (fun h => nd (List.mem_of_mem_take h)) ok walk List.mem_cons_self (ov_covers_refl z)
-    · refine .inl ⟨supp, (ts.take n).length, ?_⟩
-      rw [← List.prefix_iff_eq_take.mp longer]
+  · rcases Nat.lt_or_ge n front.length with short | long
+    · obtain ⟨tail, rfl⟩ := sub
+      refine .inl (.inl ⟨supp, n, ?_⟩)
+      rw [List.take_append_of_le_length (Nat.le_of_lt short), List.drop_append_of_le_length (Nat.le_of_lt short)] at walk
+      have ne : front.drop n ≠ [] := fun e => absurd (List.drop_eq_nil_iff.mp e) (Nat.not_le.mpr short)
+      have some_ : (front.drop n ++ tail).isEmpty = (front.drop n).isEmpty := by
+        cases d : front.drop n with
+        | nil => exact absurd d ne
+        | cons => rfl
+      rw [some_] at walk
       exact walk
-  · rcases walk with full | ⟨pre, t, lo, hi, u, rfl, walk, cut⟩
-    · exact under_cut sub nd ok full mem cov
-    · have len : front.length ≤ pre.length := by
-        have le := sub.length_le
-        have ne : front.length ≠ (pre ++ [StepR.range t lo hi]).length := by
-          intro eq
-          apply same
-          exact (List.prefix_iff_eq_take.mp sub).trans (by rw [eq, List.take_length])
-        simp only [List.length_append, List.length_cons, List.length_nil] at le ne
-        omega
-      obtain ⟨q, hq, above⟩ := clipped_under cut mem
-      exact under_cut (List.prefix_of_prefix_length_le sub (List.prefix_append _ _) len)
-        (fun h => nd (List.mem_append.mpr (.inl h))) ok walk hq (ov_covers_trans above cov)
+    · have inside : front <+: ts.take n := by
+        obtain ⟨tail, rfl⟩ := sub
+        rw [List.take_append, List.take_of_length_le long]
+        exact List.prefix_append _ _
+      refine under_cut inside (fun h => nd (List.mem_of_mem_take h)) ?_ ok walk List.mem_cons_self (ov_covers_refl z)
+      by_cases eq : front = ts.take n
+      · left
+        cases d : ts.drop n with
+        | cons => rfl
+        | nil =>
+          refine absurd ?_ same
+          rw [eq, List.take_of_length_le (List.drop_eq_nil_iff.mp d)]
+      · exact .inr eq
+  · exact under_cut sub nd (.inr same) ok walk mem cov
 
 variable [PointReading P] [TypeSys T] [ContractReads K] {actual formal : Boundary T K} {site : CallSite}
   {r : Realization T P} {m : Machine P} {fr : Frame P} {fn : String} {i : Nat}
@@ -106,15 +155,17 @@ def CoverPaths (r : Realization T P) (m : Machine P) (fn : String) (i : Nat)
       (∀ j, ∃ n, (r.states fn i).resolve (f.access.path.upTo n) = some (l.extend ((us.take k).take j))) ∧
       (ts.take k ≠ ts → PlainCut o.tc v m.store x (ts.take k))
 
-theorem bound_selection (paths : DirectPaths r m fr fn i site actual o v ch targets)
+theorem bound_selection (judged : ComparedPathsApart r m fr fn i site formal)
+    (paths : DirectPaths r m fr fn i site actual o v ch targets)
     (cuts : CoverPaths r m fn i site actual formal o v ch targets fr)
     {a : ComparedPart} (origin : EntryApart.ArgumentOrigin actual o v m.store targets a)
     (nd : a.descriptor = false) :
     ∃ e, SuppliedComparison.Origin actual site.args a e ∧ Selection r m fr fn i a e ∧
       ∀ f, FromEffect actual formal site.args a e f → Selection r m fr fn i a f := by
-  obtain ⟨e, src, l, x, y, ts, us, target, hl, held, pre, plain, shapes, vals, res, steps, write, lies⟩ :=
+  obtain ⟨e, src, l, x, y, ts, us, target, hl, held, pre, plain, shapes, vals, res, _, write, lies⟩ :=
     located_effect paths origin nd
-  refine ⟨e, src, selection_of_path paths.cells held pre plain shapes vals res steps write lies, ?_⟩
+  have formed := located_plain judged paths target hl
+  refine ⟨e, src, selection_of_path paths.cells formed held pre plain shapes vals res write (.inl lies), ?_⟩
   intro f hf
   have member : f ∈ formal.substRow site.args ++ footprint formal site.args := by
     cases c : a.contractRead with
@@ -124,10 +175,10 @@ theorem bound_selection (paths : DirectPaths r m fr fn i site actual o v ch targ
     cases c : a.contractRead with
     | true => exact src.clause c
     | false => exact .inl (src.row c).1
-  obtain ⟨k, resolve, parts, unkeyed⟩ := cuts a.argument x l ts us e f target src.arg source member
+  obtain ⟨k, resolve, _, unkeyed⟩ := cuts a.argument x l ts us e f target src.arg source member
     hf.cover hl shapes vals res
-  refine selection_of_path paths.cells held pre (fun h => plain (List.mem_of_mem_take h))
-    (from_take shapes k) (positions_take vals k) resolve parts (fun w => ⟨(write w).1, ?_⟩)
+  refine selection_of_path paths.cells formed held pre (fun h => plain (List.mem_of_mem_take h))
+    (from_take shapes k) (positions_take vals k) resolve (fun w => ⟨(write w).1, ?_⟩)
     (liesOn_cut (List.take_prefix k ts) plain unkeyed lies)
   have cover := hf.cover
   simp only [covers, Bool.and_eq_true, (write w).2, Bool.not_true, Bool.false_or] at cover
@@ -186,7 +237,7 @@ theorem read_installed {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ.
   rw [eq]
   show ComparedPart.separated (ps ++ []) = true
   rw [List.append_nil]
-  exact SuppliedComparison.transfer (parts := ps) judged agree (fun a ha => bound_selection paths cuts (origins a ha))
+  exact SuppliedComparison.transfer (parts := ps) judged agree (fun a ha => bound_selection judged.toComparedPathsApart paths cuts (origins a ha))
     (inside ps eq)
 
 /-- The general reader discharges local typing from the state laws. -/

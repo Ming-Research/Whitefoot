@@ -340,7 +340,7 @@ section LinkedComparisons
 local instance : DecidableEq Ty := Ty.decEq
 local instance : TypeSys Ty := L3.typeSys (Inventory.of []) (fun _ _ _ => [])
 
-open ComparedCalls (frame pairsApart aroundHolds belowHolds positionsHold argumentsApart_of)
+open ComparedCalls (frame pairsApart aroundHolds plainHolds positionsHold argumentsApart_of)
 open StateProof.ComparedCalls (chosen comparedApart_of_apart)
 
 /-- All fields of `CallViewsAgree` that a declaration and a boundary have, with
@@ -403,7 +403,7 @@ def callerView (p : Prog) : Realization Ty Nat where
 
 def judged (r : Realization Ty Nat) (m : Machine Nat) (site : CallSite) (b : Boundary Ty RelClause)
     (args : List (String × Held)) : Bool :=
-  pairsApart false r m site b && aroundHolds r m site b && belowHolds r m site b && positionsHold r m site b args
+  pairsApart r m site b && aroundHolds r m site b && plainHolds r site && positionsHold r m site b args
 
 private def regionCheck (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
   sig.params.all fun (x, _, ref) => !ref ||

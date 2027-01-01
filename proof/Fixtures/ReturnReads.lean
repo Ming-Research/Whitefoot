@@ -136,7 +136,7 @@ theorem above : ¬ ArgumentsApart (realization true 0 1) at_ frame "main" 0 (sit
 /-- What is written is a set the reference passed for `a` depends on. -/
 theorem keySet :
     ¬ ArgumentsApart (realization true 0 1) at_ frame "main" 0 (site element (loc "v") [loc "v"]) callee (args 0 1) :=
-  fun h => absurd (around_decided h) (by decide +kernel)
+  fun h => absurd (pairs_decided h) (by decide +kernel)
 
 end Beside
 

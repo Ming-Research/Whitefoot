@@ -631,22 +631,5 @@ theorem below_selection (cells : LawfulCells tc) (held : heldWellFormed st act =
     exact ⟨fun y hy => others y (hy.elim around_stands around_below),
       fun c z cut _ _ hz => parts c z cut hz⟩
 
-/-- Of a pair the judgment separates in one order or the other, an element a
-range of the first location has below the length is apart from what the second
-selects, a range below the length too, and covers no storage a part of the
-second ends at. -/
-theorem below_apart (cells : LawfulCells tc) (held : heldWellFormed st act = true)
-    (yes : ∀ q, q.isApart = false → pr q = true → q.holds tc val entry act = true) (R : RowSays tc pr val st act)
-    {l r : Loc T} {x : Sel} {p : Place}
-    (judged : judgeLoc tc pr l r = .disjoint ∨ judgeLoc tc pr r l = .disjoint)
-    (below : l.belowLength tc val st act targets = some x) (mem : p ∈ x.places) :
-    (∀ y, (LocStands tc val st act targets r y ∨ r.belowLength tc val st act targets = some y) → ∀ q ∈ y.places,
-      p.overlaps q = false) ∧
-    ∀ c z, c.CutOf r → r.known.hasDeref = false → r.targetHeld tc val st act targets = true →
-      LocStands tc val st act targets c z → p.covers z.storage = false := by
-  obtain ⟨apart, clear⟩ := below_selection cells held yes R judged below
-  exact ⟨fun y hy => (apart y hy).beside.1 p mem,
-    fun c z cut nd target hz => clears_places (clear c z cut nd target hz) p mem⟩
-
 end CallProof
 end Kernel

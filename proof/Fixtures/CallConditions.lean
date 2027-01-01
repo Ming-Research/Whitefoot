@@ -232,7 +232,7 @@ def whole : EffRow := [ent .reads "a" [.index "i"], ent .writes "b" []]
 #guard reading.standsAt emptied frame "main" 0 ⟨.refParam "r", []⟩
 #guard (reading.placesAt emptied frame "main" 0 ⟨.refParam "r", []⟩).isEmpty
 #guard !reading.standsAt emptied frame "main" 0 ⟨.refParam "r", [.index "i"]⟩
-#guard pairsApart false reading emptied fromEmpty (callee whole)
+#guard pairsApart reading emptied fromEmpty (callee whole)
 #guard positionsHold reading emptied fromEmpty (callee whole) (args 0 1)
 
 theorem refused : ¬ ArgumentsApart reading emptied frame "main" 0 fromEmpty (callee whole) (args 0 1) :=

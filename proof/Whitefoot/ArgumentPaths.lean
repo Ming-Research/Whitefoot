@@ -256,6 +256,16 @@ def Loc.WalksApart [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : St
       ∀ (c : Loc T) (tail : List (StepR T)) (z : Sel), tail ≠ [] → l = c.extend tail →
         c.WalksTo tc val st act targets true z → y.clears z
 
+/-- `l'` is location `l`, or `l` as a call reaches it. -/
+inductive LocReached : Loc T → Loc T → Prop
+  | path {r : SRoot} {ts ts' : List (StepR T)} : StepsReached ts ts' → LocReached (.path ⟨r, ts⟩) (.path ⟨r, ts'⟩)
+  | cover {a : RPlace T} {t : Nat × String} {s s' : List (StepR T)} {measured : Bool} : StepsReached s s' →
+      LocReached (.cover a t s measured) (.cover a t s' measured)
+
+theorem LocReached.refl : ∀ l : Loc T, LocReached l l
+  | .path _ => .path (.inl rfl)
+  | .cover .. => .cover (.inl rfl)
+
 /-- The covers a caller of `bnd` compares keep apart in a store, for
 activation `act`, as they resolve at a point (`o`): the caller compared
 exactly these across two arguments [EFF-5]. The first two speak of the

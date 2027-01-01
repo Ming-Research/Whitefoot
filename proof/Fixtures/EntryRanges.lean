@@ -10,7 +10,7 @@ window of three elements, and `k` is 0.
 
 The second call passes 1 and 5. Chapter 9's path does not stand, and the
 states observe the elements 1 and 2, the ones below the length.
-`ArgumentsApart.below` speaks of these, with the range named by a path or by a
+`ComparedPathsApart.apart` speaks of these, with the range named by a path or by a
 loop-header summary, and is false where `k` is 2. The last calls pass 2 and 1, and the range names no element.
 -/
 
@@ -18,7 +18,7 @@ namespace EntryRanges
 
 open Kernel Probe.Calls RelProbe StateProbe
 open StateProof.ComparedCalls
-open ComparedCalls (windows window held store frame machine pairsApart aroundHolds belowHolds positionsHold)
+open ComparedCalls (windows window held store frame machine pairsApart aroundHolds plainHolds positionsHold)
 
 def reads : List RowRegion := [{ path := [], selection := .interval "i" "j" }]
 def writes : List (String × RowRegion) := [("b", { path := [.index "k"] })]
@@ -79,9 +79,9 @@ def allChosen (r : Nat → Nat → Nat → Realization FTy Nat) (i j k : Nat) : 
 /-- Whether chapter 9 accepts the call, and its judgment holds in the store. -/
 def judged (r : Nat → Nat → Nat → Realization FTy Nat) (i j k : Nat) : Bool :=
   (eff5Check ((r i j k).states "main" 0) callee site).isNone &&
-    pairsApart false (r i j k) (machine filled) site callee &&
+    pairsApart (r i j k) (machine filled) site callee &&
     aroundHolds (r i j k) (machine filled) site callee &&
-    belowHolds (r i j k) (machine filled) site callee
+    plainHolds (r i j k) site
 
 /-! ## The ends in order and within the length -/
 
@@ -112,25 +112,23 @@ theorem compared : comparedApart setting sig (store filled) (params 1 5 0) = tru
   comparedApart_of_apart holds (by decide +kernel)
 
 /-! A slot of the range that the window still has is not apart from the write of
-it. The states refuse it, and `below` alone of the judgment does: no caller that
+it. The states refuse it, and so does the judgment, by what the two select: no caller that
 proved `k < i` passes these values. -/
 
 #guard !entered 1 5 2
-#guard pairsApart false (realization 1 5 2) (machine filled) site callee
 #guard aroundHolds (realization 1 5 2) (machine filled) site callee
 #guard positionsHold (realization 1 5 2) (machine filled) site callee (passed 1 5 2)
-#guard pairsApart false (summarized 1 5 2) (machine filled) site callee
 #guard aroundHolds (summarized 1 5 2) (machine filled) site callee
 
 theorem refused : ¬ ArgumentsApart (realization 1 5 2) (machine filled) frame "main" 0 site callee (passed 1 5 2) :=
-  fun h => absurd (ComparedCalls.below_decided h) (by decide +kernel)
+  fun h => absurd (ComparedCalls.pairs_decided h) (by decide +kernel)
 
 theorem summary_refused :
     ¬ ArgumentsApart (summarized 1 5 2) (machine filled) frame "main" 0 site callee (passed 1 5 2) :=
-  fun h => absurd (ComparedCalls.below_decided h) (by decide +kernel)
+  fun h => absurd (ComparedCalls.pairs_decided h) (by decide +kernel)
 
 -- A slot past the length is no element of the range.
-#guard belowHolds (realization 1 5 3) (machine filled) site callee
+#guard pairsApart (realization 1 5 3) (machine filled) site callee
 
 /-! ## The ends in the other order
 

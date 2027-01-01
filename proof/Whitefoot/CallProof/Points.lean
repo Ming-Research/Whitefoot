@@ -336,6 +336,19 @@ theorem Laid.at_site (h : Laid prog c r) {pt : P} {gn fn : String} {i : Nat} (at
     rw [h.supplied.1 pt (by rw [hs]; exact Option.some_ne_none _)] at site
     cases site
 
+/-- The entry of a body reaches the node a running frame is at. -/
+theorem Laid.reached (h : Laid prog c r) {m : Machine P} {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String}
+    {i : Nat} {f : Fn T K} {b : BodyView T} (run : RunningFrame c env m s st fr) (site : r.site fr.point = some (fn, i))
+    (hf : prog.fn? fn = some f) (hb : f.body = some b) : i ∈ reachableVertices b := by
+  obtain ⟨past, _, here, _, _, rest, frames⟩ := run
+  have chain := h.chained past st (List.mem_of_find?_eq_some here)
+  rw [frames] at chain
+  obtain ⟨_, at_, _⟩ := chain
+  obtain ⟨_, f', b', hf', hb', reached⟩ := h.at_site at_ site
+  obtain rfl := Option.some.inj (hf'.symm.trans hf)
+  obtain rfl := Option.some.inj (hb'.symm.trans hb)
+  exact reached
+
 end
 
 section

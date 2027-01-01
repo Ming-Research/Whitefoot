@@ -312,32 +312,31 @@ theorem callsOnSelected (B : CallBasis prog c r e tc pr vm nodeOf val)
 /-- Host controls have no new activation. The path comparisons already hold
 at this turn, with the row and range answers of this same prefix. -/
 theorem CallsAt.comparedPathsApart (h : CallsAt prog c r J R env e tc pr nodeOf val ms n)
-    (B : CallBasis prog c r e tc pr vm nodeOf val)
-    (targets : CoverTargetsHeldAt c env prog r (ms n)) {s : StrandId}
+    (B : CallBasis prog c r e tc pr vm nodeOf val) {s : StrandId}
     {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite}
     {callee : Boundary T K}
     (run : RunningFrame c env (ms n) s st fr) (at_ : AtNode prog r fr.point fn i f b)
     (call : (b.node i).callSite? = some site) (resolved : boundaryOf prog site.callee = some callee) :
     ComparedPathsApart r (ms n) fr fn i site callee :=
-  comparedPathsApartAt B.laid.accepted B.paths B.cells B.written h.ordinary
-    (fun _ _ _ running => h.arrival.formed _ (running_mem running).1 _ (running_mem running).2) targets
-    h.rows.apart h.rows.ranges run at_.site at_.fn at_.body call resolved
+  comparedPathsApartAt B.laid B.paths B.cells h.ordinary
+    (fun _ _ _ running => h.arrival.formed _ (running_mem running).1 _ (running_mem running).2)
+    h.rows.ranges run at_.site at_.fn at_.body call resolved
 
 /-- EFF-5's judgment of a call about to be made at the turn, in its store. The
 values the call passes are asked of the row that runs there
 (`ValueArgsRealizedAt`). -/
 theorem CallsAt.argumentsApart (h : CallsAt prog c r J R env e tc pr nodeOf val ms n runs)
     (B : CallBasis prog c r e tc pr vm nodeOf val)
-    (values : ValueArgsRealizedAt c env prog r (ms n)) (targets : CoverTargetsHeldAt c env prog r (ms n)) {s : StrandId}
+    (values : ValueArgsRealizedAt c env prog r (ms n)) {s : StrandId}
     {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite}
     {callee : Boundary T K} {store : Store} {evs : List RowEvent} {ctl : Control P} {args : List (String × Held)}
     (run : RunningFrame c env (ms n) s st fr) (at_ : AtNode prog r fr.point fn i f b)
     (call : (b.node i).callSite? = some site) (resolved : boundaryOf prog site.callee = some callee)
     (ran : execRow st.reach (Code.rowAt c fr.point fr.act) (ms n).store [] = .ok store evs ctl)
     (passed : ctl.passed = some args) : ArgumentsApart r (ms n) fr fn i site callee args :=
-  argumentsApartAt B.laid.accepted values B.paths B.cells B.written h.ordinary
-    (fun _ _ _ running => h.arrival.formed _ (running_mem running).1 _ (running_mem running).2) targets
-    h.rows.apart h.rows.ranges run at_.site at_.fn at_.body call resolved ran passed
+  argumentsApartAt B.laid values B.paths B.cells h.ordinary
+    (fun _ _ _ running => h.arrival.formed _ (running_mem running).1 _ (running_mem running).2)
+    h.rows.ranges run at_.site at_.fn at_.body call resolved ran passed
 
 section Replace
 

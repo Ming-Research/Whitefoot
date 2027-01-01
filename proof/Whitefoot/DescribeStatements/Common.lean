@@ -1447,9 +1447,8 @@ variable {R : Reader}
 (`ArgumentsApart`): at each running frame of `m` whose row ends with a call or
 a start, over the node of chapter 9's view the point stands at.
 `comparedCallsApart` (`DescribeProof/ComparedCalls.lean`) proves it at one
-machine from the answers of the states there and of the function's row
-(`RowApartHoldsAt`, which `RowApartSound` gives where no parallel group's
-permission was taken, and `RowRangesApartHoldsAt`); #1967 takes it of the
+machine from the answers of the states there and from what the function's row
+says of a whole call (`RowRangesApartHoldsAt`); #1967 takes it of the
 machines so far, in the induction that gives those answers. The start of an execution is no step: what its
 arguments meet is the trusted base's. -/
 def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)

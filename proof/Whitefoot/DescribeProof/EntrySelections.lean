@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.CallProof.Covers
+public import Whitefoot.CallProof.RowApart
 public import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 public import Whitefoot.DescribeProof.EntriesProof
 public import Whitefoot.DescribeProof.EntryGiven
@@ -216,60 +217,49 @@ variable {T P : Type} [PointReading P] [DecidableEq T] {r : Realization T P} {m 
   {fn : String} {i : Nat} {o : OverlapAt T} {v : Valuation} {l : Loc T}
   {ts us : List (StepR T)} {u u' : Sel}
 
-private theorem at_path {p : CodePath} {x : Sel} (res : (r.states fn i).resolve p = some l)
-    (stands : LocStands (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) l x) :
-    r.standsAt m fr fn i p = true ∧ r.selectedAt m fr fn i p = some x := by
-  unfold Realization.standsAt Realization.selectedAt OverlapAt.selected
-  rw [res]
-  exact ⟨Bool.and_eq_true_iff.mpr ⟨stands.held, stands.target⟩, stands.select⟩
-
-/-- A resolved effect extending the operand by the declaration's steps
-selects every part on that path. A range may reach only its initial
-elements. A traversal may end before the final step. -/
+/-- A resolved effect extending the operand by the declaration's steps selects every
+part on that path during the call. A range may reach only its initial elements. A
+traversal may end before the final step. A part may also lie below what the path
+selects as the call reaches it. -/
 theorem selection_of_path {a : ComparedPart} {e : CallEffect}
-    (cells : o.tc = (r.states fn i).tc)
+    (cells : o.tc = (r.states fn i).tc) (plain : PlainSteps l.allSteps)
     (operand : LocStands (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) l u')
     (pre : u.IsPrefix u') (nd : .deref ∉ ts) (shapes : SameFrom l.endsMany ts us)
     (vals : SamePositions v (r.val m fr) ts us)
     (resolve : (r.states fn i).resolve e.access.path = some (l.extend us))
-    (cuts : ∀ k, ∃ n, (r.states fn i).resolve (e.access.path.upTo n) = some (l.extend (us.take k)))
     (write : a.writes = true → a.support = false ∧ e.access.write = true)
-    (lies : LiesOn o.tc v m.store u ts a.support a.place) : Selection r m fr fn i a e := by
+    (lies : LiesOn o.tc v m.store u ts a.support a.place ∨
+      ∃ y, WalkNow o.tc v m.store false u (stepsDuringCall ts) y ∧ ∃ q ∈ y.places, q.covers a.place = true) :
+    Selection r m fr fn i a e := by
   have roots : u.RootsIn fun R => m.store.root? R = m.store.root? R :=
     ⟨fun _ _ => rfl, fun _ _ => rfl⟩
-  have go := argument_along (o := o) (og := r.states fn i) cells roots nd shapes vals
-    operand.held operand.target operand.select pre
-  rcases lies with ⟨support, k, atCut⟩ | ⟨y, selects, p, mem, covers⟩
-  · obtain ⟨z, held, target, sel, begins⟩ := go k _ (ViewsProof.stepsFrom_of_held atCut.1 atCut.2)
-    obtain ⟨n, res⟩ := cuts k
-    obtain ⟨stands, selected⟩ := at_path (r := r) (m := m) (fr := fr) (x := z) res ⟨held, target, sel⟩
-    exact ⟨write, fun _ => .inl ⟨n, z, stands, selected, (prefix_base begins).2.symm⟩,
+  have go : ∀ {ss ks : List (StepR T)} {more : Bool} {y : Sel}, .deref ∉ ss → SameFrom l.endsMany ss ks →
+      SamePositions v (r.val m fr) ss ks → WalkNow o.tc v m.store more u ss y →
+      ∃ z, (l.extend ks).WalksTo (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) more z ∧
+        y.IsPrefix z := by
+    intro ss ks more y nd shapes vals walk
+    rw [cells] at walk
+    exact argument_walk plain roots nd shapes vals operand.held operand.target operand.select pre walk
+  have under : UnderEffect r m fr fn i e a.place → Selection r m fr fn i a e := fun h =>
+    ⟨write, fun _ => .inr h, fun _ => h⟩
+  rcases lies with (⟨support, k, atCut⟩ | ⟨y, walk, p, mem, covers⟩) | ⟨y, walk, p, mem, covers⟩
+  · obtain ⟨z, here, begins⟩ := go (fun h => nd (List.mem_of_mem_take h)) (from_take shapes k)
+      (positions_take vals k) atCut
+    have flag : (ts.drop k).isEmpty = (us.drop k).isEmpty := by
+      rw [Bool.eq_iff_iff, List.isEmpty_iff, List.isEmpty_iff, List.drop_eq_nil_iff, List.drop_eq_nil_iff,
+        from_length shapes]
+    rw [flag] at here
+    refine ⟨write, fun _ => .inl ⟨l.extend (us.take k), us.drop k, z, ?_, here, (prefix_base begins).2.symm⟩,
       fun h => False.elim (Bool.false_ne_true (h.symm.trans support))⟩
-  · suffices under : UnderEffect r m fr fn i e a.place from
-      ⟨write, fun _ => .inr under, fun _ => under⟩
-    rcases selects with stands | ⟨front, t, lo, hi, z, rfl, hz, cut⟩
-    · have walk := ViewsProof.stepsFrom_of_held stands.1 stands.2
-      obtain ⟨x, held, target, sel, begins⟩ := go ts.length y (by rw [List.take_length]; exact walk)
-      rw [from_length shapes, List.take_length] at held target sel
-      exact ⟨x, .inl (at_path resolve ⟨held, target, sel⟩), p, begins.places_subset mem, covers⟩
-    · have walk := ViewsProof.stepsFrom_of_held hz.1 hz.2
-      obtain ⟨z', held, target, sel, begins⟩ := go front.length z (by rw [List.take_left]; exact walk)
-      have many : l.endsMany = true → ∃ b es, u = .elems b es := by
-        intro h
-        obtain ⟨b, es, rfl⟩ := location_many h operand.select
-        cases u with
-        | one => cases pre
-        | elems b' es' => exact ⟨b', es', rfl⟩
-      obtain ⟨us', t', lo', hi', rfl, len, elo, ehi, same, kept⟩ :=
-        below_alike shapes vals many (fun h => nd (List.mem_append.mpr (.inl h))) roots walk
-      obtain ⟨x, hx, sub⟩ := rangeBelow_alike same kept begins cut
-      rw [elo, ehi, cells] at hx
-      rw [← len, List.take_left] at held target sel
-      refine ⟨x, .inr ?_, p, sub.places_subset mem, covers⟩
-      rw [Realization.belowAt, resolve, Option.bind_some, ← extend_append]
-      exact below_of ⟨held, target, sel⟩ hx
+    rw [extend_append, List.take_append_drop]
+    exact resolve
+  · obtain ⟨z, here, begins⟩ := go nd shapes vals walk
+    exact under ⟨_, _, z, resolve, .refl _, here, p, begins.places_subset mem, covers⟩
+  · obtain ⟨z, here, begins⟩ := go (reached_deref (.inr rfl) nd) (from_during shapes)
+      (by unfold SamePositions at vals ⊢; rw [steps_syms, steps_syms, vals]) walk
+    exact under ⟨_, _, z, resolve, extend_reached l (.inr rfl), here, p, begins.places_subset mem, covers⟩
 
-variable {K : Type} [TypeSys T] [ContractReads K] {actual : Boundary T K} {site : CallSite}
+variable {K : Type} [TypeSys T] [ContractReads K] {actual formal : Boundary T K} {site : CallSite}
   {ch : String → CodePath} {targets : String → Option Sel}
 
 /-- The derivation retains the resolved suffix of the particular observation.
@@ -323,6 +313,14 @@ theorem located_effect (paths : DirectPaths r m fr fn i site actual o v ch targe
       (fun h => nomatch clause.symm.trans h), writes⟩, loc, x, y, ss, us, hx, hl, held, pre, nd, shapes, vals,
       resolved, cuts, (fun h => ⟨(wr h).2, writes h⟩), lies⟩
 
+/-- The location of a call's argument is formed as a reference is. -/
+theorem located_plain (judged : ComparedPathsApart r m fr fn i site formal)
+    (paths : DirectPaths r m fr fn i site actual o v ch targets) {name : String} {x : Sel}
+    (target : targets name = some x) (hl : (r.states fn i).resolve (ch name) = some l) :
+    PlainSteps l.allSteps := by
+  obtain ⟨ps, _, _, arg, _, _, _⟩ := paths.operand name x target
+  exact judged.plain ps (ch name) l (argument_mem arg) (paths.chosenArg _ _ arg) hl
+
 structure DirectEffect (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
     (site : CallSite) (actual : Boundary T K) (a : ComparedPart) (e : CallEffect) : Prop where
   arg : actual.params.findIdx? (·.name == a.argument) = some e.arg
@@ -331,13 +329,15 @@ structure DirectEffect (r : Realization T P) (m : Machine P) (fr : Frame P) (fn 
     ∃ d ss, a.declared = some d ∧ e.declared = some ss ∧ writtenAs d ss = true
   selected : Selection r m fr fn i a e
 
-private theorem direct_effect (paths : DirectPaths r m fr fn i site actual o v ch targets)
+private theorem direct_effect (judged : ComparedPathsApart r m fr fn i site actual)
+    (paths : DirectPaths r m fr fn i site actual o v ch targets)
     {a : ComparedPart} (origin : EntryApart.ArgumentOrigin actual o v m.store targets a)
     (ordinary : a.descriptor = false) : ∃ e, DirectEffect r m fr fn i site actual a e := by
-  obtain ⟨e, src, _, _, _, _, _, _, _, held, pre, nd, shapes, vals, resolved, cuts, write, lies⟩ :=
+  obtain ⟨e, src, _, _, _, _, _, target, hl, held, pre, nd, shapes, vals, resolved, _, write, lies⟩ :=
     located_effect paths origin ordinary
   refine ⟨e, src.arg, ?_, fun h => ⟨List.mem_append_left _ (src.row h).1, (src.row h).2⟩,
-    selection_of_path paths.cells held pre nd shapes vals resolved cuts write lies⟩
+    selection_of_path paths.cells (located_plain judged paths target hl) held pre nd shapes vals resolved write
+      (.inl lies)⟩
   cases c : a.contractRead with
   | false => exact .inl (List.mem_append_left _ (src.row c).1)
   | true => exact (src.clause c).imp_left (List.mem_append_left _)
@@ -374,8 +374,8 @@ theorem direct_apart (judged : ComparedPathsApart r m fr fn i site actual)
       | true => exact .inr rfl
       | false => rw [wa, wb] at writes; exact absurd rfl writes
   have plain : a.descriptor = false ∧ b.descriptor = false := by simpa using words
-  obtain ⟨e, ea⟩ := direct_effect paths (origins a ha) plain.1
-  obtain ⟨f, fb⟩ := direct_effect paths (origins b hb) plain.2
+  obtain ⟨e, ea⟩ := direct_effect judged paths (origins a ha) plain.1
+  obtain ⟨f, fb⟩ := direct_effect judged paths (origins b hb) plain.2
   refine selected_apart judged ea.selected fb.selected ?_ wr
   by_cases eqArg : a.argument = b.argument
   · simp [eqArg] at same

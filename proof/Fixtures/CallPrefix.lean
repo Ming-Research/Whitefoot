@@ -238,10 +238,7 @@ example (twice : Bool) : ComparedPathsApart real (ms twice 1) (head (ms twice 1)
   obtain ⟨st, run⟩ := running (twice := twice) (k := 1) (by cases twice <;> decide +kernel)
   have at_ : AtNode prog real (head (ms twice 1)).point "main" 1 mainFn mainBody :=
     ⟨by rw [head_call]; rfl, main_fn, rfl⟩
-  exact (turns twice 1 (by decide)).comparedPathsApart (basis twice)
-    (fun _ _ _ _ _ _ _ _ l _ _ _ _ _ res => by
-      rw [(exact_some res).2]
-      rfl) run at_ rfl f_boundary
+  exact (turns twice 1 (by decide)).comparedPathsApart (basis twice) run at_ rfl f_boundary
 
 /-- The arguments of the call are apart in the store the call is made in. -/
 theorem call_apart (twice : Bool) : ArgumentsApart real (ms twice 1) (head (ms twice 1)) "main" 1 callsDirect
@@ -253,10 +250,7 @@ theorem call_apart (twice : Bool) : ArgumentsApart real (ms twice 1) (head (ms t
       (ms twice 1).store [] = .ok (ms twice 1).store [] (.call (1, 0) (args ([], 0)) [] (0, 2)) := by
     rw [head_call, head_act]
     rfl
-  exact (turns twice 1 (by decide)).argumentsApart (basis twice) ((realizes twice).2.2 _)
-    (fun _ _ _ _ _ _ _ _ l _ _ _ _ _ res => by
-      rw [(exact_some res).2]
-      rfl) run at_ rfl f_boundary ran rfl
+  exact (turns twice 1 (by decide)).argumentsApart (basis twice) ((realizes twice).2.2 _) run at_ rfl f_boundary ran rfl
 
 /-! ### The callee after the append -/
 

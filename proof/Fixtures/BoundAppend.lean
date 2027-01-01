@@ -72,7 +72,8 @@ theorem no_prefix (n : Nat) (z : Sel)
 
 theorem nested_support : Selection call m frame "main" 0 inside wholeWrite := by
   refine ⟨(fun h => nomatch h), fun _ => .inr ?_, (fun h => nomatch h)⟩
-  exact ⟨.one (pl "w"), .inl ⟨rfl, rfl⟩, pl "w", List.mem_cons_self, rfl⟩
+  exact ⟨.path ⟨.binding "w", []⟩, _, .one (pl "w"), rfl, .refl _, ⟨List.not_mem_nil, .one (pl "w"), rfl, rfl⟩, pl "w",
+    List.mem_cons_self, rfl⟩
 
 private def base (a : ComparedPart) : Place := ⟨a.place.root, []⟩
 
@@ -99,10 +100,9 @@ variable {α β : Type} [DecidableEq α] [TypeSys α] [ContractReads β]
 
 def selects (a : ComparedPart) (f : CallEffect) : Bool :=
   (!a.writes || (!a.support && f.access.write)) &&
-    if a.support then r.standsAt input frame "main" 0 (f.access.path.upTo 0) &&
-      (r.selectedAt input frame "main" 0 (f.access.path.upTo 0)).any (·.storage == a.place)
-    else r.standsAt input frame "main" 0 f.access.path &&
-      (r.selectedAt input frame "main" 0 f.access.path).any fun z => z.places.any (·.covers a.place)
+    ((r.states "main" 0).resolve f.access.path).any fun l =>
+      if a.support then l.cuts.any fun c => (walksOf r input c.2 c.1).any (·.storage == a.place)
+      else (walksOf r input false l).any fun z => z.places.any (·.covers a.place)
 
 private theorem any_true {α : Type} {o : Option α} {f : α → Bool} (h : o.any f = true) :
     ∃ x, o = some x ∧ f x = true := by
@@ -116,14 +116,16 @@ private theorem selection {a : ComparedPart} {f : CallEffect} (h : selects r inp
   obtain ⟨write, at_⟩ := Bool.and_eq_true_iff.mp h
   refine ⟨fun w => ?_, fun supp => ?_, fun terminal => ?_⟩
   · simpa [w] using write
-  · rw [ite_eq_left supp] at at_
-    obtain ⟨stands, sel⟩ := Bool.and_eq_true_iff.mp at_
-    obtain ⟨z, hz, eq⟩ := any_true sel
-    exact .inl ⟨0, z, stands, hz, eq_of_beq eq⟩
-  · rw [ite_eq_right (by simp [terminal])] at at_
-    obtain ⟨stands, sel⟩ := Bool.and_eq_true_iff.mp at_
-    obtain ⟨z, hz, mem⟩ := any_true sel
-    exact ⟨z, .inl ⟨stands, hz⟩, List.any_eq_true.mp mem⟩
+  · obtain ⟨l, res, at_⟩ := any_true at_
+    rw [ite_eq_left supp] at at_
+    obtain ⟨⟨c, more⟩, cut, at_⟩ := List.any_eq_true.mp at_
+    obtain ⟨z, hz, eq⟩ := List.any_eq_true.mp at_
+    obtain ⟨tail, rfl, rfl⟩ := Loc.mem_cuts.mp cut
+    exact .inl ⟨c, tail, z, res, Loc.mem_walks.mp hz, eq_of_beq eq⟩
+  · obtain ⟨l, res, at_⟩ := any_true at_
+    rw [ite_eq_right (by simp [terminal])] at at_
+    obtain ⟨z, hz, mem⟩ := List.any_eq_true.mp at_
+    exact ⟨l, l, z, res, .refl l, Loc.mem_walks.mp hz, List.any_eq_true.mp mem⟩
 
 def trace (a : ComparedPart) (e : CallEffect) : Bool :=
   (actual.params.findIdx? (·.name == a.argument) == some e.arg) &&

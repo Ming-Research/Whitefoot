@@ -305,8 +305,7 @@ private theorem covered (h : inputs p sig b m.store rs = true)
     refine ⟨0, rfl, fun k => ⟨0, ?_⟩, ?_⟩
     · cases k <;> rfl
     intro _ base es stand
-    have impossible := stand.2
-    change some (Sel.one (place name)) = some (.elems base es) at impossible
+    have impossible : Sel.elems base es = .one (place name) := stand
     cases impossible
   · change (viewFor p).resolve e.access.path = some ((baseLoc name).extend us) at res
     rw [res] at full
