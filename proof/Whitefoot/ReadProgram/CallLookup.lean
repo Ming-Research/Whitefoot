@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.DeclaredCalls
 public import Whitefoot.ReadProgram.CallKeys
 public import Whitefoot.ReadProgram.CallBoundary
 
@@ -117,5 +118,77 @@ theorem row_lookup {i : Modules.Inst} {sel : Selected} {offset : Nat}
     rw [← named] at boundary
     have read := host_boundary (host_member mem host) boundary
     simp [Built.hostFn, read] at missing
+
+/-- Both kinds of linked target take the parameter modes and names
+from the boundary used by the final call judgment. -/
+theorem linked_parameters {sites : List SourceSite} {calls : CallReading}
+    {sel : Selected} {caller : String} {offset : Nat} {target : CallTarget}
+    {bd : Boundary Ty RelClause}
+    (read : readCallsChecked B O sites = .ok calls)
+    (row : (rowInputs B O sel).target caller offset = some target)
+    (boundary : boundaryOf calls.functions target.name = some bd) :
+    target.params = bd.params.map (fun p => (p.name, p.mode)) := by
+  obtain ⟨fn, name, params, supplied | host⟩ := row_target_origin row
+  · obtain ⟨i, _, _, named, _⟩ := supplied
+    obtain ⟨_, _, _, _, _, installed, modes⟩ := supplied_boundary read row named
+    rw [installed] at boundary
+    cases boundary
+    exact modes
+  obtain ⟨ends, named, _⟩ := host
+  have mem := ReadRecords.mem_of_lookup named
+  unfold Outer.names at mem
+  obtain ⟨c, hc, linked⟩ := List.mem_filterMap.mp mem
+  unfold Outer.link at linked
+  cases kind : c.called with
+  | inl a =>
+    rw [kind] at linked
+    obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp linked
+    cases eq
+  | inr h =>
+    rw [kind] at linked
+    obtain ⟨f, installed, eq⟩ := Option.map_eq_some_iff.mp linked
+    have label := (Prod.mk.inj eq).2
+    cases label
+    unfold Built.hostFn at installed
+    obtain ⟨b, made, rfl⟩ := Option.map_eq_some_iff.mp installed
+    rw [reading_boundary read, name] at boundary
+    have same := host_boundary (host_member hc kind) boundary
+    rw [made] at same
+    cases same
+    exact params
+
+/-- Recover the declaration at the token selected by the unmarked
+expression. The record lookup and the boundary are the two results of
+production_arguments. No test on the argument labels is needed. -/
+theorem instance_record {sites : List SourceSite} {calls : CallReading}
+    {i : Modules.Inst} {sel : Selected} {e : Tree} {target : CallTarget} {args : List Tree}
+    (read : readCallsChecked B O sites = .ok calls)
+    (inst : instanceOf? (rowInputs B O sel) (B).source ((B).parts.name i) none e =
+      some (target, args)) :
+    ∃ ck callee tok c, e.kids = [.node "call" ck] ∧
+      ck.find? (·.prod == "callee") = some callee ∧ callee.tokens.head? = some tok ∧
+      args = (callArgs ck).map Prod.snd ∧ c ∈ (O).calls ∧
+      c.caller = (B).parts.name i ∧ c.offset = tok.start ∧
+      ∀ (w : Modules.CallW) (name : String) (bd : Boundary Ty RelClause),
+        w.site = c.site → callTarget B O i w = some name →
+        boundaryOf calls.functions name = some bd →
+        (O).calls.find? (fun x => x.caller == (B).parts.name i && x.site == w.site) = some c ∧
+        target.name = name ∧ target.params = bd.params.map (fun p => (p.name, p.mode)) ∧
+        operandDeclaration (rowInputs B O sel) (B).source ((B).parts.name i) e =
+          some (name, bd.params.map (·.name)) := by
+  obtain ⟨ck, callee, tok, kids, child, head, row, operands⟩ := instance_tokens inst
+  obtain ⟨c, mem, caller, token, lookup⟩ := row_lookup row
+  refine ⟨ck, callee, tok, c, kids, child, head, operands, mem, caller, token, ?_⟩
+  intro w name bd site resolved boundary
+  rw [reading_boundary read] at boundary
+  obtain ⟨selected, same⟩ := lookup w name bd site resolved boundary
+  have modes := linked_parameters read row (bd := bd) (by rw [reading_boundary read, same]; exact boundary)
+  refine ⟨selected, same, modes, ?_⟩
+  unfold operandDeclaration
+  cases plain : callOf (rowInputs B O sel) (B).source e with
+  | some r =>
+    rw [DescribeProof.callOf_instance plain] at inst
+    contradiction
+  | none => simp [inst, same, modes, Function.comp_def]
 
 end Kernel.ReadProgram
