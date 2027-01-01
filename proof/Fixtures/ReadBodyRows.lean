@@ -170,6 +170,23 @@ def programs : List (String × String) := [
   ("a match that binds nothing", withMain ("enum Shape { Dot(); Dash(); } fn f(s: &Shape) -> result: u64 reads(s) " ++
       "{ match s^ { Dot() => { return 1_u64; } Dash() => { } } return 2_u64; }")
     "let d = Shape::Dot(); let e = Shape::Dash(); let x = f(s: &d); let y = f(s: &e);"),
+  ("a borrowed payload", withMain
+    ("enum Shape { Dot(); Rect(w: u64, h: u64); } fn f(s: &Shape) -> result: u64 reads(s) " ++
+      "{ match s^ { Dot() => { return 1_u64; } Rect(w: k, ..) => { return k^; } } }")
+    "let e = Shape::Rect(w: 2_u64, h: 3_u64); let y = f(s: &e); let d = Shape::Dot(); let x = f(s: &d);"),
+  ("a consuming arm with a covered handle", withMain
+    ("enum Held { None(); One(v: Shared<u64>, w: Shared<u64>); } fn f(s: Held) -> result: u64 pure " ++
+      "{ match move s { None() => { return 1_u64; } One(v: k, ..) => { return 2_u64; } } }")
+    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
+      "let e = Held::One(v: move a, w: move b); let y = f(s: move e); let d = Held::None(); let x = f(s: move d);")),
+  ("both propagation outcomes", withMain
+    "fn f(r: Result<u64, u64>) -> result: Result<u64, u64> pure { let v = propagate r; return Ok<u64, u64>(value: v); }"
+    "let d = Ok<u64, u64>(value: 1_u64); let e = Err<u64, u64>(error: 2_u64); let x = f(r: d); let y = f(r: e);"),
+  ("a destructuring with a covered handle", withMain
+    ("struct Two { left: Shared<u64>; right: Shared<u64>; } fn f(p: Two) -> result: Shared<u64> pure " ++
+      "{ let Two(left: l, ..) = move p; return move l; }")
+    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
+      "let t = Two(left: move a, right: move b); let x = f(p: move t);")),
   ("a match on an integer", withMain
       "fn f(a: u64) -> result: u64 pure { match a { 0_u64 => { return 1_u64; } else => { } } return a; }"
     "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
