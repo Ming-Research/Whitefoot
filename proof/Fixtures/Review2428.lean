@@ -289,22 +289,30 @@ def hostProgram (dir : String) : SourceProgram :=
 
 def hostTrace (dir : String) : Bool := Id.run do
   let p := hostProgram dir
-  let .ok r := readParallel (choose p) p | do
-    dbg_trace "host read failed"
-    return false
+  let .ok r := readParallel (choose p) p | return false
   let word := Owned.int 64 false
   let env : Env := { inputs := { hostOutcome := fun _ k => .owned (word (if k == 0 then 11 else 19)) } }
-  let .ended [.owned (.int 64 false 19)] m := Kernel.runFrom r.code env 500 (startWith r.code {}) | do
-    dbg_trace "host run failed {execute p}"
-    return false
+  let .ended [.owned (.int 64 false 19)] m := Kernel.runFrom r.code env 500 (startWith r.code {}) | return false
   let calls := m.trace.toList.filterMap fun e => match e.kind with
     | .hostNow fn args k v ws _ => some (fn, args, k, v, ws)
     | _ => none
   let host : Modules.Inst := ⟨.decl ⟨Modules.Reader.stdDir, ["a"]⟩ "probe", [], []⟩
   let key := String.ofList ('@' :: ReadRecords.instanceChars host [])
-  dbg_trace "expected {key}, observed {reprStr (calls.map Prod.fst)}"
   return calls == [(key, [word 3, word 7], 0, .owned (word 11), []),
                    (key, [word 7, word 3], 1, .owned (word 19), [])]
+
+#guard_msgs in
+#eval show String from Id.run do
+  let p := hostProgram "dir"
+  let .ok r := readParallel (choose p) p | return "read failed"
+  let word := Owned.int 64 false
+  let env : Env := { inputs := { hostOutcome := fun _ k => .owned (word (if k == 0 then 11 else 19)) } }
+  match Kernel.runFrom r.code env 500 (startWith r.code {}) with
+  | .ended vs m => return reprStr (vs, m.trace.toList.filterMap fun e => match e.kind with
+      | .hostNow fn args k v ws _ => some (fn, args, k, v, ws)
+      | _ => none)
+  | .stopped ss _ => return reprStr ss
+  | .outOfFuel _ => return "fuel"
 
 #guard hostTrace "dir"
 #guard hostTrace "x#~ ?^&$"

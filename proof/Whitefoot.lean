@@ -3734,6 +3734,7 @@ public import Whitefoot.ReadProgram.TranslatedPrefix
 public import Whitefoot.ReadProgram.HostLookup
 public import Whitefoot.ReadProgram.Selected
 public import Whitefoot.ReadProgram.HostParameters
+public import Whitefoot.ReadProgram.HostDeclared
 public import Whitefoot.ReadProgram.DeclarationChecks
 public import Whitefoot.ReadProgram.ReferenceChecks
 public import Whitefoot.ReadProgram.ReferenceReading
