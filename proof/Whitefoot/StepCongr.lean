@@ -431,6 +431,8 @@ structure Congr (s : StrandId) (R : Machine P → Machine P → Prop) (T : Store
   emitEnds : ∀ {a b : Machine P}, R a b → ∀ acts : List ActId,
     R (a.emit s (acts.flatMap (activationEnd a))) (b.emit s (acts.flatMap (activationEnd b)))
   drops : ∀ {a b : Machine P}, R a b → ∀ acts : List ActId, R (a.dropActivations acts) (b.dropActivations acts)
+  retryWindows : ∀ (g : GuardAttempt P) {ws vs}, wk ws vs →
+    wk (g.survivingWindows ws) (g.survivingWindows vs)
   retire : ∀ {a b : Machine P}, R a b → ∀ g : GuardAttempt P, R (g.retire a) (g.retire b)
   commits : ∀ {a b : Machine P}, R a b → ∀ es : List Effect, R (commit a es) (commit b es)
 
@@ -864,7 +866,7 @@ theorem Congr.settle (h : R a b) (order : List StrandId) (es : List Effect)
     · rfl
   · split
     · refine c.install (c.retire h g) ?_ ?_
-      · exact ⟨k, ws, rfl, hk, hw⟩
+      · exact ⟨k, g.survivingWindows ws, rfl, hk, c.retryWindows g hw⟩
       · rfl
     · exact .stop _
 

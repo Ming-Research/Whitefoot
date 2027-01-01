@@ -394,6 +394,7 @@ theorem likeCongr (w : Counting ok) (s : StrandId) :
       rw [List.flatMap_cons, List.flatMap_cons]
       exact (h.leaves act).append ih
   drops h := h.drops
+  retryWindows _ {_ _} _ := trivial
   retire {a b} h g :=
     { h with
       counts := fun o => by rw [StepWalk.counts_retire, StepWalk.counts_retire, h.counts]

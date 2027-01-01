@@ -883,7 +883,8 @@ inductive Resumes (xs : List (Strand P)) (st : Strand P) : List (Strand P) → P
         holding := []
         readOnly := false
         waitStates := states
-        waitTurn := turn })
+        waitTurn := turn
+        windows := a.survivingWindows st.windows })
 
 /-- Resuming cannot add another strand, issue a pending delivery or
 enter a host call. Only retry changes the mode. -/

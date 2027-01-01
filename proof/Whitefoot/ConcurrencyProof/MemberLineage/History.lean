@@ -73,38 +73,11 @@ theorem Tracked.interval (h : Tracked c env last m) (steps : Preserves c env las
     have next := steps a b src before step (append rest after) h.state
     exact ih (h.advance before step next) (append before (.step a b b src step (.refl b))) after
 
-theorem Tracked.decide (h : Tracked c env last m) (decision : Decides c env last m n st)
-    (outside : ∀ a, st.attempt = some a → ∀ e ∈ st.windows, a.child e.1.1 = false) :
+theorem Tracked.decide (h : Tracked c env last m) (decision : Decides c env last m n st) :
     State c env last n := by
   obtain ⟨u, f, g, gs, results, eff, b, w, a, r, ret, q⟩ := decision
   have saved := h.saved st (List.mem_of_find?_eq_some r.turn.get) a ret.active
-  refine r.guardState ret q (r.windowOwners b) saved ?_
-  have old := outside a ret.active
-  cases b with
-  | none => exact old
-  | some boundary =>
-    have pending : ∀ e ∈ st.windows.filter (·.1 != boundary.caller), a.child e.1.1 = false :=
-      fun e he => old e (List.mem_filter.mp he).1
-    cases gs with
-    | nil => exact pending
-    | cons parent tail =>
-      have kept : a.child parent.origin = false := by
-        have same := ret.origins
-        have mem : parent.origin ∈ a.frames.map Frame.origin := by
-          rw [← same]
-          simp
-        obtain ⟨p, hp, eq⟩ := List.mem_map.mp mem
-        rw [← eq]
-        exact saved.outside p hp
-      have ok : a.child parent.act.1 = false := by
-        rw [r.stack.tail.tail.head.origin, kept]
-      simp only [windowStrand, Control.returnsWindow, Lineage.running, ↓reduceIte]
-      split
-      · exact pending
-      · intro e he
-        rcases List.mem_cons.mp he with rfl | mem
-        · exact ok
-        · exact pending e (List.mem_filter.mp mem).1
+  exact r.guardState ret q (r.windowOwners b) saved
 
 end Reservations
 

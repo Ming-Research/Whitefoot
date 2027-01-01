@@ -704,7 +704,7 @@ theorem Saved.restore (saved : Saved m a) (growth : Growth m v)
 def retryCaller (st : Strand P) (a : GuardAttempt P) (ws : List (ActId × List WindowExtent))
     (states : Option (List (Option Held))) (turn : Option Nat) : Strand P :=
   { resumeWith st a.frames with
-    windows := ws
+    windows := a.survivingWindows ws
     attempt := none
     mode := .atomic a.target a.header [] a.entry
     holding := []
@@ -717,16 +717,20 @@ theorem Sound.retryCaller {ws : List (ActId × List WindowExtent)}
     (ok : Sound m st) (live : st.completed = false) (ctx : st.member = false)
     (saved : Saved m a) (growth : Growth m v) (ready : a.canRetire v st.id = true)
     (stack : Stack (a.retire v) st.id a.frames)
-    (owners : ∀ e ∈ ws, Owner m st.id e.1.1)
-    (outside : ∀ e ∈ ws, a.child e.1.1 = false) :
+    (owners : ∀ e ∈ ws, Owner m st.id e.1.1) :
     Sound (a.retire v) (Lineage.retryCaller st a ws states turn) := by
   have kept : a.child st.id = false := by
     simp only [GuardAttempt.canRetire, Bool.and_eq_true, Bool.not_eq_true'] at ready
     exact ready.1.1.1.2
   obtain ⟨g, gs, frames, _⟩ := saved.head
   refine ⟨FrameStep.reserved_retire (growth.reserved ok.used) kept,
-    fun e he => (growth.owner (owners e he)).retire (outside e he), ok.result, ok.redirects,
+    ?_, ok.result, ok.redirects,
     ok.within, ?_, stack, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro e he
+    change e ∈ ws.filter (fun e => !a.localAct e.1) at he
+    obtain ⟨mem, outside⟩ := List.mem_filter.mp he
+    simp only [Bool.not_eq_true', GuardAttempt.localAct, Bool.or_eq_false_iff] at outside
+    exact (growth.owner (owners e mem)).retire outside.1
   · exact fun _ => rfl
   · simp [Lineage.retryCaller, resumeWith, frames]
   · intro done
@@ -746,7 +750,6 @@ theorem Executing.installRetry {ws : List (ActId × List WindowExtent)}
     (ctx : st.member = false) (issuer : Owner m st.id a.origin)
     (saved : Saved m a) (matched : fs.map Frame.act = a.frames.map Frame.act)
     (owners : ∀ e ∈ ws, Owner m st.id e.1.1)
-    (outside : ∀ e ∈ ws, a.child e.1.1 = false)
     (strands : v.strands = m.strands) (keys : v.members = m.members)
     (counts : ∀ x, v.counts x = m.counts x) (roots : Roots v.store)
     (acts : v.store.acts = (m.store.dropActivation f.act).acts)
@@ -775,7 +778,7 @@ theorem Executing.installRetry {ws : List (ActId × List WindowExtent)}
   have poppedStack := r.stack.pop growth fun b ne => (keep b ne).mp
   have restored := saved.restore growth poppedStack matched ready
   have resume : Sound (a.retire v) t :=
-    r.turn.ok.retryCaller r.turn.live ctx saved growth ready restored owners outside
+    r.turn.ok.retryCaller r.turn.live ctx saved growth ready restored owners
   have here := resume.move install fun _ _ _ live => by rw [eq]; exact live
   refine r.turn.afterReturn ctx cut upd id ctx (by subst n; rfl) (fun _ => by subst n; rfl)
     (by rw [eq]; exact roots) here ?_
@@ -858,7 +861,7 @@ theorem Executing.guardState {g : Frame P} {results : List Owned} {ws : List (Ac
     (returned : GuardReturn env n u st f (g :: fs) results eff ws w a)
     (q : Quiet Any st.origin [] (popped u st.id f.act) w)
     (owners : ∀ e ∈ ws, Owner m st.id e.1.1)
-    (saved : Saved m a) (outside : ∀ e ∈ ws, a.child e.1.1 = false) :
+    (saved : Saved m a) :
     State c env last n := by
   have issuer : Owner m st.id a.origin := by
     obtain ⟨h, hs, frames, origin⟩ := saved.head
@@ -910,7 +913,7 @@ theorem Executing.guardState {g : Frame P} {results : List Owned} {ws : List (Ac
   · split at run
     · rename_i ready
       simp only [Yields] at run
-      exact r.installRetry returned.context issuer saved returned.acts owners outside
+      exact r.installRetry returned.context issuer saved returned.acts owners
         strands keys counts valid acts ready run
     · cases run
 

@@ -667,6 +667,13 @@ def GuardAttempt.canRetire (g : GuardAttempt P) (m : Machine P) (s : StrandId) :
   decide (0 < g.base.acts) && !g.child s && !g.frames.any (fun f => g.child f.origin) &&
     !m.store.acts.any g.localAct && !m.strands.any g.usesPrivate
 
+/-- Pending changes belong to the installation of their recipient.
+A retry keeps suspended callers and removes recipients whose activation
+numbers are about to become available again. -/
+def GuardAttempt.survivingWindows (a : GuardAttempt P)
+    (ws : List (ActId × List WindowExtent)) :=
+  ws.filter fun e => !a.localAct e.1
+
 /-- Publish the reservation or restore the waiting caller after the
 result binding has been removed. -/
 def settleGuard (order : List StrandId) (eff : List Effect) (m : Machine P)
@@ -677,6 +684,7 @@ def settleGuard (order : List StrandId) (eff : List Effect) (m : Machine P)
       { st with readOnly := a.header.readOnly }) (eff ++ [.shared])
   else if a.canRetire m st.id then
     let retry := { st with
+      windows := a.survivingWindows st.windows
       frames := a.frames
       mode := .atomic a.target a.header [] a.entry
       holding := []

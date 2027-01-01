@@ -155,6 +155,7 @@ private theorem forgetCongr (T U : Array Event) (s : StrandId) :
   emit h ks _ := h.emit s ks
   emitEnds h := h.emitEnds s
   drops h acts := ⟨h.view (·.dropActivations acts), h.2⟩
+  retryWindows g {_ _} h := congrArg g.survivingWindows h
   retire h g := by
     refine ⟨?_, h.2⟩
     have eq := h.view (fun m => g.retire m)

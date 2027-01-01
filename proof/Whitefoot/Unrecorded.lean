@@ -426,6 +426,7 @@ theorem leftCongr (t : List Event) (s : StrandId) :
     obtain ⟨_, rfl⟩ := activationEnd_scope mem
     rfl
   drops h acts := ⟨h.view (·.dropActivations acts), h.trace⟩
+  retryWindows _ {_ _} h := by cases h; rfl
   retire h g := by
     refine ⟨?_, h.trace⟩
     have eq := h.view (fun m => g.retire m)
