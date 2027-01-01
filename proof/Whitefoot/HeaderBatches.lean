@@ -100,7 +100,7 @@ theorem without_into (c : SrcCode σ) (final : List (SPt × Nat)) (p : SPt) :
     | _ => rfl
   · refine Eq.trans (congrArg (fun rows : List (SPt × Into σ SPt) =>
         ((rows.find? (·.1 == p)).map (·.2)).getD (.step p []))
-      (List.map_congr_left (g := fun x => (x.1, cut final x.1 x.2)) ?_))
+      (List.map_congr_left (g := fun x : SPt × Into σ SPt => (x.1, cut final x.1 x.2)) ?_))
       (find_mapped (cut final p) (fun x => (x.1, cut final x.1 x.2)) (fun _ => rfl) (fun _ => rfl) rfl c.table)
     rintro ⟨q, i⟩ _
     cases i <;> rfl
@@ -270,11 +270,18 @@ theorem transfer_agrees {derive derive' : SiteState src → Obligation → Bool}
       simp only [siteTransfer, siteTransferRule, found, Option.map_some, State.localInvariant, all]
   | _ => rfl
 
+/-- Whether a row is a local invariant with a scaled step. -/
+def scaledRow (x : SPt × Into σ SPt) : Bool :=
+  match x.2 with
+  | .invariant _ _ inv _ => (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false)
+  | _ => false
+
 /-- Whether a local invariant of the code has a scaled step. -/
-def scaledCode (c : SrcCode σ) : Bool :=
-  c.table.any fun x => match x.2 with
-    | .invariant _ _ inv _ => (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false)
-    | _ => false
+def scaledCode (c : SrcCode σ) : Bool := c.table.any scaledRow
+
+private theorem scaled_any {c : SrcCode σ} {f : SPt × Into σ SPt → Bool} (each : ∀ x, f x = scaledRow x) :
+    c.table.any f = scaledCode c :=
+  congrArg c.table.any (funext each)
 
 /-- The products the walk of a round has at a point. -/
 def walkMade (c : SrcCode (siteStateSetting src)) (states : List (SPt × SiteState src))
@@ -326,7 +333,7 @@ theorem unscaled_agree (none_ : scaledCode c = false) : ProductsAgree src fn m c
       cases edge
   have no : steps.any (fun | .scaled .. => true | _ => false) = false := by
     have one := List.any_eq_false.mp none_ _ (listed_invariant edge')
-    dsimp only at one
+    change ¬ (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = true at one
     rw [cert] at one
     exact Bool.eq_false_iff.mpr one
   unfold walkMade
@@ -353,30 +360,17 @@ private theorem walker_some {s : HeaderWalkState src} {into : Into (siteStateSet
     (headerWalker src fn m c s p).1 = (p, st) :: s.1 := by
   obtain ⟨states, available, failed⟩ := s
   dsimp only at base made
-  have whole := made
-  unfold walkMade scaledCode at whole
+  unfold walkMade at made
   simp only [headerWalker]
   rw [base]
   dsimp only
-  first
-    | (rw [whole]; done)
-    | (rw [whole]; rfl)
-    | (simp only [whole]; done)
-    | (simp only [whole]; rfl)
-    | (unfold walkMade at made
-       cases scaled : scaledCode c with
-       | true =>
-         rw [scaled, ite_eq_left rfl] at made
-         split
-         · rw [made]
-         · rename_i no
-           exact absurd scaled no
-       | false =>
-         rw [scaled, ite_eq_right Bool.false_ne_true] at made
-         split
-         · rename_i yes
-           exact absurd (yes.symm.trans scaled) (by decide)
-         · rw [made])
+  rw [scaled_any]
+  · simp only [made]
+  · rintro ⟨q, i⟩
+    cases i with
+    | invariant _ _ inv _ =>
+      exact congrArg (List.any (inv.certificate.getD [])) (funext fun u => by cases u <;> rfl)
+    | _ => rfl
 
 private theorem walker_none {s : HeaderWalkState src} {into : Into (siteStateSetting src) SPt}
     {lost : List (SPt × Nat)}
@@ -385,30 +379,17 @@ private theorem walker_none {s : HeaderWalkState src} {into : Into (siteStateSet
     (headerWalker src fn m c s p).1 = s.1 := by
   obtain ⟨states, available, failed⟩ := s
   dsimp only at base made
-  have whole := made
-  unfold walkMade scaledCode at whole
+  unfold walkMade at made
   simp only [headerWalker]
   rw [base]
   dsimp only
-  first
-    | (rw [whole]; done)
-    | (rw [whole]; rfl)
-    | (simp only [whole]; done)
-    | (simp only [whole]; rfl)
-    | (unfold walkMade at made
-       cases scaled : scaledCode c with
-       | true =>
-         rw [scaled, ite_eq_left rfl] at made
-         split
-         · rw [made]
-         · rename_i no
-           exact absurd scaled no
-       | false =>
-         rw [scaled, ite_eq_right Bool.false_ne_true] at made
-         split
-         · rename_i yes
-           exact absurd (yes.symm.trans scaled) (by decide)
-         · rw [made])
+  rw [scaled_any]
+  · simp only [made]
+  · rintro ⟨q, i⟩
+    cases i with
+    | invariant _ _ inv _ =>
+      exact congrArg (List.any (inv.certificate.getD [])) (funext fun u => by cases u <;> rfl)
+    | _ => rfl
 
 private theorem step_same (s : HeaderWalkState src) (mine : ∀ x ∈ final, m.holds fn x.1 = true)
     (failed : s.2.2 = final)
