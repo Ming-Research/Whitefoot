@@ -291,6 +291,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful) :
   entries_typed := chapterEntriesTyped I L
   slot_inside := chapterSlotInside I L
   run_slots := ChapterInput.run_slots
+  descriptor_slots := ChapterInput.descriptor_slots
   slots_aligned := ChapterInput.slots_aligned
   support_beside_len := ChapterInput.support_beside_len
   slot_within_both := ChapterInput.slot_within_both

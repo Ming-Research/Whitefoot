@@ -287,7 +287,8 @@ def paired (first second : Capture × Int) (again : Bool) (offset := "zero") (in
   ((stateAtEntry pages
     { fn := "f", params := [("xs", .arr u64, false)], ctx := {},
       contract := { params := ["xs"], result := "result", requires := [.rel (eq (len (n "xs")) (lit 9))], ensures := [] } }).applyAll
-    [.lit "zero" (u 0) u64, .lit "one" (u 1) u64, .lit "three" (u 3) u64, .lit "nine" (u 9) u64,
+    [.lit "zero" (u 0) u64, .lit "one" (u 1) u64, .lit "two" (u 2) u64,
+     .lit "three" (u 3) u64, .lit "nine" (u 9) u64,
      .formRange "rs" "rn" "xs" [] (.ref (.arr u64)) first.1 (lit first.2), .declare "s" "s" "rs" "s0",
      .formRange "rt" "tn" "xs" [] (.ref (.arr u64)) second.1 (lit second.2), .declare "t" "t" "rt" "t0",
      .through "rs" [.index initial] (.value "three") "xs1"]).applyAll
@@ -314,6 +315,8 @@ def secondSlot := paired (.interval .contiguous "one" "three" none, 2)
 #guard derived secondSlot (.rel (eq (.index (deref "s") (lit 1)) (lit 3)))
 #guard !derived secondSlot readBack
 #guard stays (.page "zero", 4) (.page "one", 4)
+-- The third page of nine elements has just one element.
+#guard stays (.page "two", 1) (.page "zero", 4)
 #guard stays (.segment "zero", 4) (.segment "one", 4)
 #guard stays (.interval .contiguous "zero" "one" none, 1) (.interval .contiguous "one" "three" none, 2)
 -- Reverse the shared endpoint and cross two writes. A second capture

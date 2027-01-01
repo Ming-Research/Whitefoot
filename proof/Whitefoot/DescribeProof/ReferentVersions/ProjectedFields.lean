@@ -219,7 +219,18 @@ theorem ParentFields.captured (laws : StateLaws σ)
               (ov_covers_iff.mpr ⟨rfl, [Layout.slots, k], rfl⟩)
           · cases fit
         | saved => exact FieldsAt.run plain cap atBase type fit member
-        | page | segment | all =>
+        | page =>
+          simp only [RefTarget.fits, cap, atBase, type] at fit
+          split at fit
+          · have slots := (of_decide_eq_true (Bool.and_eq_true_iff.mp fit).1).2.2
+            apply FieldsAt.slot (idx := contentIndex memo) (parent := t.projection.bind (contentIn memo)) plain
+            have present := List.mem_map_of_mem (f := t.slotAt σ (contentIndex memo) (some base)
+              (t.projection.bind (contentIn memo)) (some ty)) member
+            rw [slots] at present
+            obtain ⟨k, _, eq⟩ := List.mem_map.mp present
+            exact Option.isSome_iff_exists.mpr ⟨k, eq.symm⟩
+          · cases fit
+        | segment | all =>
           simp only [RefTarget.fits, cap, atBase, type] at fit
           exact FieldsAt.slot plain (Bool.and_eq_true_iff.mp (List.all_eq_true.mp fit p member)).1
       · cases value

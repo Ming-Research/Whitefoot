@@ -1025,7 +1025,16 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
         es.map (t.slotAt σ idx base parent (tyOf t.ver)) = (offsets l.toNat u.toNat).map some) &&
         es.all (t.led σ idx base (contentValue memo t.ver) (tyOf t.ver))
     | _, _ => false
-  | .page _, .range _ es _ | .segment _, .range _ es _ | .all, .range _ es _ =>
+  | .page i, .range _ es _ =>
+    match σ.rangeCells, (tyOf t.ver).bind (fun ty => pathTy σ ty t.path), idx i with
+    | some tc, some ty, some z =>
+      let size := tc.pageSize ty
+      let start := z.toNat * size
+      decide (0 ≤ z ∧ es.length ≤ size ∧ es.map (t.slotAt σ idx base parent (tyOf t.ver)) =
+        (offsets start (start + es.length)).map some) &&
+        es.all (t.led σ idx base (contentValue memo t.ver) (tyOf t.ver))
+    | _, _, _ => false
+  | .segment _, .range _ es _ | .all, .range _ es _ =>
     es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome &&
       t.led σ idx base (contentValue memo t.ver) (tyOf t.ver) p
   | .entries map set, .range b es ks =>

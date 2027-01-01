@@ -348,7 +348,11 @@ def SelectedRun (σ : StateSetting) (memo : List (String × Option Held)) (b : P
   | .interval _ lo hi none, _, es => ∃ l u, contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧
       0 ≤ l ∧ l ≤ u ∧ σ.slotsPath ty = [Layout.slots] ∧
       es = (offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j]
-  | .page _, _, es | .segment _, _, es | .all, _, es => σ.slotsPath ty = [Layout.slots] ∧
+  | .page i, _, es => ∃ tc z, σ.rangeCells = some tc ∧ contentIndex memo i = some z ∧
+      0 ≤ z ∧ σ.slotsPath ty = [Layout.slots] ∧ es.length ≤ tc.pageSize ty ∧
+      es = (offsets (z.toNat * tc.pageSize ty) (z.toNat * tc.pageSize ty + es.length)).map
+        fun j => b.below [Layout.slots, j]
+  | .segment _, _, es | .all, _, es => σ.slotsPath ty = [Layout.slots] ∧
       ∀ p ∈ es, ∃ k, p = b.below [Layout.slots, k]
   | _, _, _ => False
 
@@ -449,17 +453,25 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
           omega
   | page i =>
     simp only [selectorPlaces] at hsel
-    obtain ⟨k, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+    obtain ⟨k, hk, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     obtain ⟨⟨n, hd, cp⟩, hdes, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
-    have hres : σ.slotsPath ty = [Layout.slots] ∧ ∀ p ∈ es, ∃ k, p = b.below [Layout.slots, k] := by
-      refine ⟨laws.1 (Or.inr (Or.inl (of_guard_some hg).1)) (hval rfl), ?_⟩
-      simp only [selStep] at hsel
-      obtain ⟨⟨_, _, _⟩, _, he⟩ := Option.map_eq_some_iff.1 hsel
-      simp only [Sel.elems.injEq] at he
-      obtain ⟨_, rfl⟩ := he
-      exact slotPlaces_slots
-    exact hres
+    obtain ⟨z, hz, pos, rfl⟩ := offsetIn_index hk
+    have bound : 0 < tc.pageSize ty ∧ z.toNat * tc.pageSize ty < n := of_guard_some hg
+    simp only [selStep, hdes, Option.map_some, Option.some.injEq, Sel.elems.injEq] at hsel
+    obtain ⟨_, rfl⟩ := hsel
+    refine ⟨tc, z, hcells, hz, pos, laws.1 (.inr (.inl bound.1)) (hval rfl), ?_, ?_⟩
+    · simp only [slotPlaces, offsets, List.length_map, List.length_range, Nat.add_mul, Nat.one_mul]
+      omega
+    · have length : ∀ a u, a ≤ u →
+          a + (slotPlaces (tc.subscript ty) b hd cp (offsets a u)).length = u := by
+        intro a u le
+        simp only [slotPlaces, offsets, List.length_map, List.length_range]
+        omega
+      rw [length (z.toNat * tc.pageSize ty) (min ((z.toNat + 1) * tc.pageSize ty) n)
+        (by rw [Nat.add_mul, Nat.one_mul]; omega)]
+      exact List.map_congr_left fun j _ => congrArg (fun k => b.below (Layout.slotPath k))
+        (hl.descriptor_slots tc ty hcells (.inl bound.1) hd cp j)
   | segment i =>
     simp only [selectorPlaces] at hsel
     obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
@@ -587,6 +599,7 @@ to the place the selector applies to. A part of another run needs no path. -/
 theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Option Held)}
     {tyOf : String → Option σ.Ty} {b : Place} {b' : RunBase} {ty : σ.Ty} {es ks : List Place}
     (hrun : SelectedRun σ memo b ty t.capture b' es)
+    (hbase : (tyOf t.ver).bind (fun rt => pathTy σ rt t.path) = some ty)
     (hpast : t.capture.parent? = none → ∀ r, t.past σ (contentIndex memo) (v.place t.root)
       (t.projection.bind (contentIn memo)) (tyOf t.ver) ⟨b.root, b.path ++ r⟩ = some (ty, r))
     (hled : t.capture.parent? = none → ∀ r, t.led σ (contentIndex memo) (v.place t.root) (contentValue memo t.ver)
@@ -640,7 +653,18 @@ theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Opt
       rw [hr, hlo, hhi]
       dsimp only
       exact decide_eq_true ⟨rfl, h1, h2, h3, rfl⟩
-  | page i => rw [hcap] at hrun hall; exact hall rfl hrun
+  | page i =>
+    rw [hcap] at hrun hslot hled
+    obtain ⟨tc, z, hc, hz, pos, slots, bound, shape⟩ := hrun
+    dsimp only
+    rw [hc, hbase, hz]
+    dsimp only
+    refine Bool.and_eq_true_iff.2 ⟨decide_eq_true ⟨pos, bound, ?_⟩, List.all_eq_true.2 fun p hm => ?_⟩
+    · conv => lhs; rw [shape, List.map_map]
+      exact List.map_congr_left fun j _ => hslot rfl slots j
+    · rw [shape] at hm
+      obtain ⟨j, _, rfl⟩ := List.mem_map.1 hm
+      exact hled rfl [Layout.slots, j]
   | segment i => rw [hcap] at hrun hall; exact hall rfl hrun
   | all => rw [hcap] at hrun hall; exact hall rfl hrun
   | plain => rfl
@@ -820,7 +844,7 @@ theorem rangeAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
       RefTarget.led ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none,
         false, false⟩ σ (contentIndex (evalAll σ v st)) (v.place root) (contentValue (evalAll σ v st) ver)
         (st.tyOf ver) ⟨b.root, b.path ++ r⟩ = true from
-    fits_of_run (b := b) (ty := baseTy) hrun (fun hn r => (key hn r).1) fun hn r => (key hn r).2
+    fits_of_run (b := b) (ty := baseTy) hrun hbase (fun hn r => (key hn r).1) fun hn r => (key hn r).2
   intro hn
   have hf := hform (canonical_parent hn)
   obtain ⟨rt, hrt, hpt⟩ := Option.bind_eq_some_iff.1 hbase

@@ -758,7 +758,7 @@ theorem projected_write {src : RangeSource} {base : Option Place} {parent cap : 
   obtain ⟨a, ha, ha'⟩ := Option.map_eq_some_iff.1
     (show es[z.toNat]?.map Sum.inl = some (Sum.inl e) from he)
   cases ha'
-  obtain ⟨r', hr', hx⟩ := slots z.toNat a ha
+  obtain ⟨r', hr', hx⟩ := slots z.toNat e ha
   rw [hr] at hr'
   cases hr'
   rw [written] at hx
@@ -785,16 +785,23 @@ private theorem run_slot {src : RangeSource} {u : RunAt} {es : List Place} {i : 
   rw [Prod.mk.injEq] at eq
   exact ⟨m, (Option.some.inj atSlot).symm.trans (by rw [eq.1]; exact eq.2), span⟩
 
+private theorem ZBound.atMost_val {a b : ZBound} (L : Labels) (g : String → Mem)
+    (h : a.atMost b = true) : a.val L g ≤ b.val L g := by
+  unfold ZBound.atMost at h
+  rcases of_decide_eq_true h with rfl | ⟨ha, hb, la, lb, le⟩
+  · exact Int.le_refl _
+  · simpa only [ZBound.val, ha, hb, List.foldr_nil, la, lb, lenVal, Int.zero_add] using le
+
 private theorem beside_slots {src target : RangeSource} {a b : RunAt} {es fs : List Place}
     {i j : Nat} {p p' : Place} {q q' : Path}
     (plain : src.projection = none) (other : target.projection = none) (root : src.root = target.root)
-    (apart : adjacentRuns src.root a b = true)
+    (apart : separatedRuns src.root a b = true)
     (ha : RunHeld E v a es) (hb : RunHeld E v b fs)
     (hp : es[i]? = some p) (hp' : fs[j]? = some p')
     (hq : src.versionPath (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st))) p = some q)
     (hq' : target.versionPath (v.place target.root) (target.projection.bind (contentIn (evalAll σ v E.st))) p' = some q') :
     q' ≠ [] ∧ ¬ q' <+: q ∧ ¬ q <+: q' := by
-  unfold adjacentRuns at apart
+  unfold separatedRuns at apart
   split at apart
   · next l h x y left right =>
     obtain ⟨ra, rb, pa, pb, same, ends⟩ := of_decide_eq_true apart
@@ -806,7 +813,12 @@ private theorem beside_slots {src target : RangeSource} {a b : RunAt} {es fs : L
     have h2 := second _ right
     dsimp only at h1 h2
     have ne : m ≠ n := by
-      rcases ends with rfl | rfl <;> omega
+      have ni : 0 ≤ Int.ofNat i := Int.natCast_nonneg _
+      have nj : 0 ≤ Int.ofNat j := Int.natCast_nonneg _
+      intro eq
+      subst n
+      rcases ends with e | e <;>
+        have le := ZBound.atMost_val E.labels (E.mem v (evalAll σ v E.st)) e <;> omega
     refine ⟨by simp, fun pre => ne ?_, fun pre => ne ?_⟩
     · simpa using (pre.eq_of_length (by simp)).symm
     · simpa using pre.eq_of_length (by simp)
@@ -1007,7 +1019,7 @@ theorem Base.projection_facts (B : Base E v entry now hist) {J : Interp}
       obtain ⟨pos, ps, rfl, bound, part⟩ := projected_write ix addr written read
       obtain ⟨hel, _, _, slots⟩ := B.laws.projection_slots arr el he
       have slot := slots ps z
-      rw [if_pos ⟨pos, bound⟩] at slot
+      rw [ite_eq_left ⟨pos, bound⟩] at slot
       obtain ⟨i, hi, path⟩ := Option.map_eq_some_iff.1 slot
       simp only [leaf, partStep, ObservationStep.part, hel, hi, path, part] at present ⊢
       cases hy : contentValue (evalAll σ v E.st) y with

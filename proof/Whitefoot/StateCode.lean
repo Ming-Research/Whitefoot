@@ -2804,6 +2804,9 @@ structure StateLaws (σ : StateSetting) : Prop where
     (tc.rangeKind ty ≠ none →
       (∀ (a : Owned) (z : Int) (i : Nat), σ.slot ty a z = some i → Int.ofNat i = z) ∧
         ∀ h c j, (tc.subscript ty).slot h c j = j)
+  /-- Page and segment selectors use storage offsets directly [REF-4]. -/
+  descriptor_slots : ∀ (tc : TypeCells σ.Ty) (ty : σ.Ty), σ.rangeCells = some tc →
+    0 < tc.pageSize ty ∨ tc.segmented ty = true → ∀ h c j, (tc.subscript ty).slot h c j = j
   /-- The slot of an offset below the length is found from the offset and the
   words `layoutSupport` lists: a ring's start and capacity, and nothing for
   another type [TYPE-12, WIN-1]. So where two contents hold the same in those

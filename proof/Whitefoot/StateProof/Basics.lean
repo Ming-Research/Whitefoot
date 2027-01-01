@@ -759,6 +759,12 @@ theorem fits_congr {v v' : SValuation} {memo memo' : List (String × Option Held
         dsimp only
         rw [h1, h2, h3]
     | _ => cases parent <;> rfl
+  | page i =>
+    rw [hcap] at hop
+    have hx := hi i (hop i (by simp [Capture.operands, Capture.positions]))
+    cases h with
+    | range => dsimp only; rw [hx]
+    | _ => rfl
   | entries map set =>
     rw [hcap] at hop
     have h1 := hm map (hop map (by simp [Capture.operands, Capture.parent?]))

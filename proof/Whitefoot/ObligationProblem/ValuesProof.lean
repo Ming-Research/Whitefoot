@@ -215,10 +215,10 @@ theorem Base.application_holds (B : Base E v entry now hist) {f : RelFrame σ.to
   | read u p =>
     rw [applicationTr] at h
     by_cases ha : (!E.isApplication u) = true
-    · rw [if_pos ha] at h
+    · rw [ite_eq_left ha] at h
       cases h
       cases hl
-    rw [if_neg ha] at h
+    rw [ite_eq_right ha] at h
     dsimp only at h
     split at h
     · cases h

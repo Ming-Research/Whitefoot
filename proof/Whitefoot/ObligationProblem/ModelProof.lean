@@ -4081,8 +4081,8 @@ theorem Base.bases_held (B : Base E v entry now hist) {c : Cond} (hc : v.holds c
     · cases h
 
 /-- What a range reference holds lies at one of its runs. -/
-theorem Base.runs_held (B : Base E v entry now hist) {c : Cond} (hc : v.holds c = true) :
-    ∀ (n : Nat) (x : String) {us : List RunAt}, E.runsOf c n x = some us →
+theorem Base.runs_held (B : Base E v entry now hist) {pages : Bool} {c : Cond} (hc : v.holds c = true) :
+    ∀ (n : Nat) (x : String) {us : List RunAt}, E.runsOf pages c n x = some us →
       ∀ {cap : Held}, contentIn (evalAll σ v E.st) x = some cap →
         ∃ b es ks, cap = .range b es ks ∧ ∃ u ∈ us, RunHeld E v u es
   | 0, _, _, h, _, _ => nomatch h
@@ -4248,9 +4248,43 @@ theorem Base.runs_held (B : Base E v entry now hist) {c : Cond} (hc : v.holds c 
               · obtain rfl := Option.some.inj hs
                 exact B.interval_span hl hu h6 h7 h11 h12
             · cases hf
-        · next i hcapt hproj =>
+        · next k hcapt hproj =>
           cases h2
-          exact whole ((congrArg Capture.isRun hcapt).trans rfl) hproj hm fun _ _ _ => by simp only [RefTarget.fits, hcapt]
+          obtain ⟨b, es, ks, he, hf⟩ := key ((congrArg Capture.isRun hcapt).trans rfl)
+          refine ⟨b, es, ks, he, _, List.mem_flatten.2 ⟨_, hm, List.mem_singleton_self _⟩, ?_⟩
+          intro i p hp
+          simp only [RefTarget.fits, hcapt] at hf
+          split at hf
+          · next tc base z cells type index =>
+            obtain ⟨data, all⟩ := Bool.and_eq_true_iff.1 hf
+            obtain ⟨_, bound, slots⟩ := of_decide_eq_true data
+            have hl := List.all_eq_true.1 all p (List.mem_of_getElem? hp)
+            have atSlot := congrArg (fun xs => xs[i]?) slots
+            simp only [List.getElem?_map, hp, Option.map_some] at atSlot
+            obtain ⟨m, hm', eq⟩ := Option.map_eq_some_iff.1 atSlot.symm
+            obtain ⟨b0, tt, qp, cty, hb, ht, rfl, after⟩ := slotAt_spec hproj eq.symm
+            rw [hb, ht] at hl
+            refine ⟨b0, tt, qp, cty, m, hb, ht, rfl, after, fun s hs => ?_, led_spec B.laws hproj hl after⟩
+            change (if pages then E.pageSpan t k else none) = some s at hs
+            split at hs
+            case isFalse => cases hs
+            unfold Env.pageSpan at hs
+            rw [cells, type] at hs
+            cases lit : E.st.litIndex k with
+            | none => rw [lit] at hs; cases hs
+            | some value =>
+              rw [lit] at hs
+              have ix := Growing.LitIn.index B.wf v (Growing.litIndex_in E.st) _ _ lit
+              rw [index] at ix
+              cases ix
+              simp only [Option.bind_eq_bind, Option.bind_some, pure, Option.some.injEq] at hs
+              subst s
+              obtain ⟨eqm, lt⟩ := offsets_at hm'
+              simp only [ZBound.val, List.foldr_nil, lenVal, Int.zero_add]
+              constructor
+              · rw [eqm, Nat.add_comm i]; rfl
+              · exact Int.ofNat_lt.2 (Nat.lt_of_lt_of_le lt (Nat.add_le_add_left bound _))
+          · cases hf
         · next i hcapt hproj =>
           cases h2
           exact whole ((congrArg Capture.isRun hcapt).trans rfl) hproj hm fun _ _ _ => by simp only [RefTarget.fits, hcapt]

@@ -2190,30 +2190,41 @@ def Env.basesOf (E : Env σ) (c : Cond) : Nat → String → Option (List RefTar
       else none
     | _ => none
 
+/-- A page begins at its captured index times its size. The last page
+can be short, so the upper bound need not be attained. -/
+def Env.pageSpan (E : Env σ) (t : RefTarget) (i : String) : Option (ZBound × ZBound) := do
+  let tc ← σ.rangeCells
+  let ty ← (E.st.tyOf t.ver).bind fun rt => pathTy σ rt t.path
+  let z ← E.st.litIndex i
+  let start := z.toNat * tc.pageSize ty
+  return ({ off := Int.ofNat start }, { off := Int.ofNat (start + tc.pageSize ty) })
+
 /-- The runs a range reference may refer to where the condition `c` holds. The
 offsets of an interval are its endpoints', from the start of the run it is taken
-of where it is taken of one. A page, a segment or the whole storage has some of
-the elements of its container, at offsets the state does not say. -/
-def Env.runsOf (E : Env σ) (c : Cond) : Nat → String → Option (List RunAt)
+of where it is taken of one. Only comparisons between captures use page spans. A page and an
+ordinary element still overlap [OWN-7]. -/
+def Env.runsOf (E : Env σ) (pages : Bool) (c : Cond) : Nat → String → Option (List RunAt)
   | 0, _ => none
   | n + 1, x =>
     match E.st.node? (E.holder x) with
     | some ⟨_, .ver (.joined j ins), _⟩ =>
       match inputTaken c j ins with
-      | some y => E.runsOf c n y
-      | none => (ins.mapM fun y => E.runsOf c n y).map List.flatten
+      | some y => E.runsOf pages c n y
+      | none => (ins.mapM fun y => E.runsOf pages c n y).map List.flatten
     | some ⟨_, .val (.ref ts), _⟩ => ((ts.filter (RefTarget.mayHold c)).mapM fun (t : RefTarget) =>
         (match t.capture, t.projection with
         | .interval _ l h none, none =>
           some [{ root := t.root, ver := t.ver, path := t.path, span := some ({ names := [l] }, { names := [h] }) }]
         | .interval _ l h (some r), none =>
-          match E.runsOf c n r with
+          match E.runsOf pages c n r with
           | some us => some (us.map fun (u : RunAt) => { u with span := u.span.map fun b => (b.1.plus l, b.1.plus h) })
           | none => (E.basesOf c n r).bind fun bs => bs.mapM fun (b : RefTarget) =>
               if ((E.st.tyOf b.ver).bind fun ty => pathTy σ ty b.path).any fun ty => σ.slotsPath ty == [Layout.slots] then
                 some { root := b.root, ver := b.ver, path := b.path, span := some ({ names := [l] }, { names := [h] }) }
               else none
-        | .page _, none | .segment _, none | .all, none =>
+        | .page i, none =>
+          some [{ root := t.root, ver := t.ver, path := t.path, span := if pages then E.pageSpan t i else none }]
+        | .segment _, none | .all, none =>
           some [{ root := t.root, ver := t.ver, path := t.path, span := none }]
         | _, _ => none : Option (List RunAt))).map List.flatten
     | _ => none
@@ -2238,7 +2249,7 @@ def Env.elementsOf (E : Env σ) (c : Cond) : Nat → String → Option (List (El
       | none => (ins.mapM fun y => E.elementsOf c n y).map List.flatten
     | some ⟨_, .val (.ref ts), _⟩ => ((ts.filter (RefTarget.mayHold c)).mapM fun (t : RefTarget) =>
         (match t.capture, t.projection with
-        | .element r (.index k :: rest), none => (E.runsOf c n r).map fun (us : List RunAt) =>
+        | .element r (.index k :: rest), none => (E.runsOf false c n r).map fun (us : List RunAt) =>
             us.map fun u => { run := u, index := k, below := rest, ty := ((E.st.tyOf r).bind σ.referent).bind σ.element }
         | _, _ => none : Option (List (ElementAt σ)))).map List.flatten
     | _ => none
@@ -2308,7 +2319,7 @@ def Env.runZones (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × List
   (runWrite n).bind fun w =>
     if w.2.1.projection.isNone && (E.st.tyOf w.1).any (σ.sameTy n.ty) &&
         ((σ.element n.ty).isNone || !(σ.slotsPath n.ty).isEmpty) then
-      (E.runsOf c E.st.nodes.length w.2.1.ref).bind fun us =>
+      (E.runsOf false c E.st.nodes.length w.2.1.ref).bind fun us =>
         if us.all fun u => u.root == w.2.1.root && (E.st.tyOf u.ver).any (σ.sameTy n.ty) then
           some (w.1, us.map fun u =>
             u.zone σ (E.ledTo c n.ty u w.1) n.ty (((E.st.tyOf w.2.1.ref).bind σ.referent).bind σ.element) w.2.2.1 w.2.2.2)
@@ -2517,7 +2528,7 @@ state, so a read at the place is the old one or that value. -/
 def Env.runPut (E : Env σ) (n : SNode σ) : Option (String × Nat) :=
   match n.kind with
   | .ver (.slots _ src (.index _ :: rest) (.value y)) =>
-    (E.runsOf [] E.st.nodes.length src.ref).bind fun us => us.head?.bind fun u0 =>
+    (E.runsOf false [] E.st.nodes.length src.ref).bind fun us => us.head?.bind fun u0 =>
       if rest.all isField && E.holdsValue y && us.all (fun u => u.path.length == u0.path.length &&
           u.path.all (fun s => match s with | .payload _ _ => false | _ => true) &&
           (((E.st.tyOf src.ref).bind σ.referent).bind σ.element).any fun e =>
@@ -2721,20 +2732,22 @@ def countFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
       return [.eq (Affine.var a - Affine.var b)]
   | none => .ok []
 
-/-- The interval endpoints are values captured at formation. A shared
-endpoint separates the half-open intervals without opening definitions. -/
-def adjacentRuns (root : String) (a b : RunAt) : Bool :=
+/-- Compare shared endpoints or fixed offsets within the same storage. -/
+def ZBound.atMost (a b : ZBound) : Bool :=
+  decide (a = b ∨ (a.names = [] ∧ b.names = [] ∧ a.len = none ∧ b.len = none ∧ a.off ≤ b.off))
+
+def separatedRuns (root : String) (a b : RunAt) : Bool :=
   match a.span, b.span with
   | some (l, h), some (i, j) =>
     decide (a.root = root ∧ b.root = root ∧ a.path = [] ∧ b.path = [] ∧
-      a.ver = b.ver ∧ (h = i ∨ j = l))
+      a.ver = b.ver ∧ (h.atMost i = true ∨ j.atMost l = true))
   | _, _ => false
 
 def Env.besideRun (E : Env σ) (src target : RangeSource) : Bool :=
-  match E.runsOf [] E.st.nodes.length src.ref, E.runsOf [] E.st.nodes.length target.ref with
+  match E.runsOf true [] E.st.nodes.length src.ref, E.runsOf true [] E.st.nodes.length target.ref with
   | some us, some ws =>
     decide (src.projection = none ∧ target.projection = none ∧ src.root = target.root) &&
-      us.all fun a => ws.all (adjacentRuns src.root a)
+      us.all fun a => ws.all (separatedRuns src.root a)
   | _, _ => false
 
 /-- The version before intervening assignments through disjoint runs. -/
