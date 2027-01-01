@@ -173,17 +173,8 @@ theorem gives (laws : StateLaws σ) {derives : State σ → Obligation → Bool}
   obtain ⟨_, formed, acts, call, _⟩ := read_formed read
   have before := (called_recorded laws formed acts).1.wf
   have record := left_record laws read
-  obtain ⟨u, raw, kept, _, _, _, _, names⟩ :=
-    callWritesReached σ b.called b.call a a' v params result laws before.wellFormed call cover returned
-  obtain ⟨w, _, _, _, _, _, readCover, _, content, _, lookup, agree⟩ :=
-    CallReads.returned_reads transfersExtend tableReads σ b.called b.call a a' v u params result laws
-      before.wellFormed call cover returned args entry raw kept names
-  obtain ⟨nodes, covers⟩ := continuation_at (a := a) readMapMeans laws call entry
-    returned.2.2.2.2.2.2.1 posts invs readCover lookup agree
-  have content : contentIn (evalAll σ w b.left) b.call.result = some result.held := by
-    unfold left
-    rw [evalAll_of_nodes w nodes]
-    exact content
+  obtain ⟨w, _, ⟨_, content, _⟩, covers, _⟩ :=
+    call_batches (prior := fun _ => True) laws before.wellFormed call trivial cover returned args entry posts invs
   have value := result_isVal laws before call
   have same : b.left.canon b.call.result = b.call.result := Growing.canon_of_has record.wf (has_of_isVal value)
   have type : b.left.tyOf b.call.result = some b.given.resultTy := by

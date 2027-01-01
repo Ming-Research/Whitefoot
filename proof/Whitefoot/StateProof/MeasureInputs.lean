@@ -189,11 +189,11 @@ def ReturnDelivery (s : State σ) (m : ReadMap) (versions : String → Option St
 /-- A call's clause batch is installed only after its writes and its
 table result. Keep the intermediate valuation to connect the completed
 versions to the same witness as the result and selected clause values. -/
-theorem call_batches {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
+theorem call_batches {comparison : Prop} {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
     {prior : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)}
     {result : RootEntry σ.toRelSetting} (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (input : prior v) (covered : CoversUnder σ st a v)
-    (returned : CallReturned σ st info v a a' params result)
+    (returned : ReturnWith comparison σ st info v a a' params result)
     (args : ReturnArgs σ st info v params) (res : ResultEntry σ info result)
     (posts : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
     (invs : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history)) :
