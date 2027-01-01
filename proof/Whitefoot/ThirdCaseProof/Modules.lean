@@ -1,0 +1,107 @@
+module
+
+import all Init.ShareCommon
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Slice
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Pattern.Basic
+import all Init.Data.String.Defs
+public import Whitefoot.ThirdCaseStatements
+
+@[expose] public section
+
+namespace Kernel.Modules
+
+private theorem findNone {α : Type} {f g : α → Option Rejection}
+    (same : ∀ a, f a = none → g a = none) (xs : List α)
+    (h : xs.findSome? f = none) : xs.findSome? g = none := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    cases hx : f x with
+    | some r => simp [List.findSome?, hx] at h
+    | none =>
+      simp only [List.findSome?, hx, same x hx] at h ⊢
+      exact ih h
+
+private theorem unitNone {s t : Select} (same : ∀ xs, s xs = none → t xs = none)
+    {pr : Params} {others : List ModuleJudgment} {p : Program} {ms : List ModId}
+    {front : List (Stage × Rejection)} (h : unitVerdicts pr s others p ms front = none) :
+    unitVerdicts pr t others p ms front = none := by
+  unfold unitVerdicts at h ⊢
+  dsimp only at h ⊢
+  split at h
+  · contradiction
+  rename_i quiet
+  rw [same _ quiet]
+  exact findNone (fun _ => same _) _ h
+
+private theorem transfer {α : Type} {s t : Select} (same : ∀ xs, s xs = none → t xs = none)
+    {pr : Params} {fuel : Nat} {others : List ModuleJudgment} {ic : InstanceChecks α}
+    {supplied : DeclRef → Bool} {p : Program} (h : check pr fuel s others ic supplied p = .accept) :
+    check pr fuel t others ic supplied p = .accept := by
+  unfold check at h ⊢
+  cases hu : boundUnit p <;> rw [hu] at h <;> try contradiction
+  dsimp only at h ⊢
+  split at h <;> try contradiction
+  rename_i own
+  rw [unitNone same own]
+  cases he : namedEntries p with
+  | nil => rfl
+  | cons e es =>
+    rw [he] at h
+    simp only [composeEntries] at h ⊢
+    split at h <;> try contradiction
+    rename_i allQuiet
+    rw [unitNone same allQuiet]
+    dsimp only at h ⊢
+    split at h
+    · rename_i ended
+      split at h <;> try contradiction
+      rename_i doneQuiet
+      simp only [ended, if_true, same _ doneQuiet]
+    · contradiction
+
+/-- The choice of which rejection to report cannot affect acceptance. -/
+theorem check_accept_iff {α : Type} {s t : Select} (same : ∀ xs, s xs = none ↔ t xs = none)
+    (pr : Params) (fuel : Nat) (others : List ModuleJudgment) (ic : InstanceChecks α)
+    (supplied : DeclRef → Bool) (p : Program) :
+    check pr fuel s others ic supplied p = .accept ↔ check pr fuel t others ic supplied p = .accept :=
+  ⟨transfer (fun xs => (same xs).mp), transfer (fun xs => (same xs).mpr)⟩
+
+end Kernel.Modules
+
+namespace Kernel.HeapCase
+open Modules
+
+private def first : Select := fun xs => xs.head?.map (·.2)
+
+private def passes : Verdict → Bool
+  | .accept => true
+  | _ => false
+
+set_option maxHeartbeats 4000000 in
+private theorem concrete : verdict 64 first = .accept := by
+  have h : passes (verdict 64 first) = true := by decide +kernel
+  generalize verdict 64 first = v at h ⊢
+  cases v <;> first | rfl | contradiction
+
+theorem modules : ThirdCaseModules := by
+  refine ⟨64, fun sel valid => ?_⟩
+  have same : ∀ xs, first xs = none ↔ sel xs = none := by
+    intro xs
+    rw [valid xs]
+    cases xs <;> simp [first]
+  exact (check_accept_iff same moduleParams 64 (chapter6Judgments moduleParams types)
+    instances supplied (program.typed moduleParams types)).mp concrete
+
+/-- There is no generic declaration in either record requiring an
+additional instance visit. The polymorphic operations belong to the prelude. -/
+theorem recordDeclarations :
+    program.records.map (fun r => (r.2.decls.map fun d => (d.name, d.generic))) =
+      [[("total", false), ("main", false)], [("ExitStatus", false), ("exit_status", false)]] := by
+  decide +kernel
+
+end Kernel.HeapCase

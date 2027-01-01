@@ -422,6 +422,10 @@ public import Whitefoot.ThirdCaseExecution
 public import Whitefoot.ThirdCaseChecks
 public import Whitefoot.ThirdCaseBodies
 public import Whitefoot.ThirdCaseStatements
+public import Whitefoot.ThirdCaseProof.Source
+public import Whitefoot.ThirdCaseProof.Modules
+public import Whitefoot.ThirdCaseProof.Reading
+public import Whitefoot.ThirdCaseProof.Bodies
 public import Whitefoot.Prelude.LinkedPoints
 public import Whitefoot.Prelude.LinkedSites
 public import Whitefoot.Prelude.LinkedReports
