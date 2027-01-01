@@ -242,9 +242,8 @@ theorem Base.part_lits (B : Base E v entry now hist) {J : Interp}
   intro l hl
   unfold Env.partLits at hl
   rcases List.mem_append.1 hl with hl | hl
-  · split at hl
-    · exact comparedLits_hold B.laws (B.reading hJ (c := []) rfl true).toReading _ l hl
-    · cases hl
+  · obtain ⟨r, _, hl⟩ := List.mem_flatMap.1 hl
+    exact comparedLits_hold B.laws (B.reading hJ (c := []) rfl true).toReading r l hl
   obtain ⟨t, _, hl⟩ := List.mem_flatMap.1 hl
   split at hl
   · next r ho => exact (termTr_den B.laws (B.reading hJ (c := []) rfl true).toReading t r ho).2 l hl

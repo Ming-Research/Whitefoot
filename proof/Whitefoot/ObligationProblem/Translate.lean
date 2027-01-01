@@ -2544,15 +2544,22 @@ def Env.typeSaid (E : Env σ) (f : Fact) : List Lit :=
     | _ => []
   else []
 
-/-- What the types of the parts a clause reads state of them (`rangeFacts`),
-where the part is of a value known to have its type and the problem has the
-atoms this names, as it has those of its goal. A read that names a bound
-variable of the clause is left out. So is a range clause's own comparison of two
-values, whose parts' ranges its conclusion has (`conclTr`). -/
+/-- The comparisons of a relation that name none of the variables `bound`. -/
+def closedComparisons (bound : List Binder) : Rel → List Rel
+  | .truth1 _ a => closedComparisons bound a
+  | .truth2 _ a b => closedComparisons bound a ++ closedComparisons bound b
+  | .cmp op a b => if (a.names ++ b.names).all fun x => !bound.any (·.var == x) then [.cmp op a b] else []
+  | _ => []
+
+/-- What the types of the parts a clause reads or compares state of them
+(`rangeFacts`), where the part is of a value known to have its type and the
+problem has the atoms this names, as it has those of its goal. In a range
+clause, a read or a comparison that names a bound variable is left out. -/
 def Env.partLits (E : Env σ) (s : Stated) : List Lit :=
-  (match s with
-    | .rel r => comparedLits E { needs := true } r
-    | .range _ => []) ++
+  ((match s with
+    | .rel r => [r]
+    | .range c => (c.guards ++ c.concl).flatMap (closedComparisons c.binders)).flatMap
+      (comparedLits E { needs := true })) ++
   (match s with
     | .rel r => r.reads
     | .range c => closedReads c).flatMap fun t =>
