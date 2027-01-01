@@ -19,11 +19,11 @@ namespace Kernel.ReadBodies
 variable {Ty : Type} {c : Ctx Ty} {st : AState Ty} {kw : ReadWidths} {off off' : Sym → List (SAccess Ty)}
   {p : RPlace Ty} {e : StepR Ty}
 
-/-- The steps that go on from one place to one place. A referent step below the
-head is the row's read of the place before it, and the steps that select a run
-end a place or form the base of a subscript. -/
+/-- The steps whose reads are the same wherever the place goes on. A referent
+step below the head is the row's read of the place before it, and a segment or
+all segments read the run's extent only where the place ends. -/
 def goesOn : StepR Ty → Bool
-  | .field _ | .payload .. | .measure _ | .index .. | .key _ => true
+  | .field _ | .payload .. | .measure _ | .index .. | .key _ | .range .. => true
   | _ => false
 
 /-- What one more step adds to the reads of the place before it. -/
@@ -35,6 +35,11 @@ def stepReads (off : Sym → List (SAccess Ty)) (kw : ReadWidths) (c : Ctx Ty) (
         [wordRead (resolve st p) p Layout.head, wordRead (resolve st p) p Layout.cap]
       else []
   | .key i => keyAccesses kw c.body st i
+  | .range t lo hi =>
+    off lo ++ off hi ++
+      if !(resolve st p).any Loc.elems && (c.tc.subscript t).reads then
+        [wordRead (resolve st p) p Layout.head, wordRead (resolve st p) p Layout.cap]
+      else []
   | _ => []
 
 private theorem flatMap_same {α β : Type} {f g : α → List β} :

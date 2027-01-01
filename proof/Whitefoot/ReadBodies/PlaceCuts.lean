@@ -58,10 +58,10 @@ variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
 /-- A bounded path stays so over a step whose bound and shape hold at the
-place it has reached. -/
-theorem bounded_snoc {t : Store} (h : Loc.boundedAt tc val t act (.path p) = true)
-    (here : concretize tc val t act p = some (.one q))
-    (bound : (Sel.one q).stepBound tc val t e = true) (shape : (Sel.one q).stepShaped tc val t e = true) :
+selection it has reached. -/
+theorem bounded_snoc {t : Store} {x : Sel} (h : Loc.boundedAt tc val t act (.path p) = true)
+    (here : concretize tc val t act p = some x)
+    (bound : x.stepBound tc val t e = true) (shape : x.stepShaped tc val t e = true) :
     Loc.boundedAt tc val t act (.path (p.extend [e])) = true := by
   obtain ⟨b, sh⟩ := Bool.and_eq_true_iff.mp h
   have length : (p.extend [e]).steps.length = p.steps.length + 1 := by simp [RPlace.extend]
@@ -73,9 +73,10 @@ theorem bounded_snoc {t : Store} (h : Loc.boundedAt tc val t act (.path p) = tru
     · rw [step_before lt, take_before lt]
       exact List.all_eq_true.mp b n (List.mem_range.mpr lt)
     · obtain rfl : n = p.steps.length := by omega
-      have len : lenOf tc val t act p = (Sel.one q).len? t := by simp [lenOf, here, Sel.len?]
+      have len : lenOf tc val t act p = x.len? t := by
+        cases x <;> simp [lenOf, here, Sel.len?]
       rw [step_last, take_last]
-      cases e <;> cases k : (Sel.one q).len? t <;>
+      cases e <;> cases k : x.len? t <;>
         simp [Query.holds, Sel.stepBound, len, k, here] at bound ⊢ <;> exact bound
   · dsimp only [Loc.known] at mem ⊢
     rw [length] at mem
@@ -92,7 +93,7 @@ private theorem covers_on {a : Place} (h : a.covers q = true) (under : q.covers 
   obtain ⟨r', pre'⟩ := ov_covers_iff.mp under
   exact ov_covers_iff.mpr ⟨r'.trans r, pre.trans pre'⟩
 
-private theorem holds_on {x : Sel} (h : x.holds q = true) (under : q.covers q' = true) : x.holds q' = true := by
+theorem holds_on {x : Sel} (h : x.holds q = true) (under : q.covers q' = true) : x.holds q' = true := by
   unfold Sel.holds at h ⊢
   rcases Bool.or_eq_true_iff.mp h with h | h
   · obtain ⟨a, mem, cov⟩ := List.any_eq_true.mp h
