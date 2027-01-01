@@ -52,6 +52,10 @@ end Review2173
 namespace Review2173
 open Kernel Kernel.ReadProgram ProgramReader
 
+#eval let a := R pops
+      letI := a.bodyTypes pops
+      (a.readable pops, checksPass a pops, domain pops, accepted (a.cells pops) (a.answers pops) (a.bodies pops),
+       (callRejections (a.symbolic pops) (a.derives pops)).map (·.site))
 #guard (R pops).readable pops && !checksPass (R pops) pops &&
   (callRejections ((R pops).symbolic pops) ((R pops).derives pops)).length == 2
 #guard [EntrySelectors.Trial.same,.other,.vacant].map keyEntry ==

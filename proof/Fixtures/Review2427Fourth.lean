@@ -194,6 +194,8 @@ theorem noXorUnit {I : ChapterInput} {ws : List Owned} {t : MT}
 -- array_filled types the array.
 #guard flat.map check == [["sites"],["sites"],["sites"],["sites"],["sites"],["sites","state"],["sites","state"],
   ["sites","flow"],["sites"],["partial"],["sites"],["sites"]]
+#eval flat.map (fun p => ((readParallel given p).toOption.map fun r =>
+    r.code.sites.map fun s => (s.fn,s.first,s.count)))
 #guard flat.map (fun p => ((readParallel given p).toOption.map fun r =>
     r.code.sites.map fun s => (s.fn,s.first,s.count))) ==
   List.replicate 9 (some [("main",[1],2)]) ++ [none] ++ List.replicate 2 (some [("main",[1],3)])
