@@ -217,6 +217,19 @@ for steps, workflow, use, start in ((proof_part, 'proof', 'formal', 'scope'), (f
 for setting in ('name: ${{ inputs.copy }}', 'path: proof-difference', 'github-token: ${{ github.token }}', 'run-id: ${{ github.run_id }}'):
     if setting not in action:
         raise SystemExit(f'cannot retrieve the copy across attempts without {setting}')
+# The last fast job starts with the parts and waits for them itself, once it has
+# restored the build and before it puts their products together.
+source = Path('.github/workflows/fast.yml').read_text()
+last = source[source.index('\n  proof:\n'):]
+if not re.search(r'^    needs: proof-start$', last[:last.index('    steps:')], re.M):
+    raise SystemExit('the last fast job does not start with the parts')
+steps = part_steps(source, 'proof', 'proof-start')
+waits, join = 'Wait for the parts', "Put the parts' products together"
+if not steps[restore][0] < steps[waits][0] < steps[join][0]:
+    raise SystemExit('the last fast job does not wait between its restore and the join')
+for line in ('if: ${{ !cancelled() }}', "PARTS: ${{ needs.START.outputs.parts || '[]' }}", 'run: bash "$RUNNER_TEMP/proof-wait.sh"'):
+    if line not in [one.strip() for one in steps[waits][1]]:
+        raise SystemExit(f'the wait for the parts lacks {line}')
 for step in before:
     if step == restore:
         continue
@@ -2842,13 +2855,20 @@ sed -n "${look}p" "$FAKE_WAIT/looks" | jq -R '
     | [{jobs: ([{name: "tests", status: "in_progress", conclusion: null, steps: []}] + .[:1])}, {jobs: .[1:]}]'
 STANDIN
 chmod +x "$at/bin/gh"
+printf '#!/usr/bin/env bash\nshift\nexec "$@"\n' > "$at/bin/timeout"
+chmod +x "$at/bin/timeout"
+# wait_over DEADLINE PARTS LOOK...
+wait_over() {
+    said=$at/output
+    : > "$said"; : > "$at/env"; echo 0 > "$at/look"
+    printf '%s\n' "${@:3}" > "$at/looks"
+    FAKE_WAIT=$at PATH=$at/bin:$PATH RUNNER_TEMP=$at GITHUB_OUTPUT=$said GITHUB_ENV=$at/env GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=100 \
+        PARTS=$2 WHITEFOOT_PROOF_DEADLINE=$1 WHITEFOOT_LOOK_EVERY=0 perl -e 'alarm 20; exec @ARGV' bash "$(dirname "$script")/proof-wait.sh" > "$at/log" 2>&1
+}
 # expect_wait SAID PARTS LOOK..., the last look the one that ends the wait.
 expect_wait() {
-    want=$1; said=$at/output
-    : > "$said"; echo 0 > "$at/look"
-    printf '%s\n' "${@:3}" > "$at/looks"
-    FAKE_WAIT=$at PATH=$at/bin:$PATH RUNNER_TEMP=$at GITHUB_OUTPUT=$said GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=100 PARTS=$2 \
-        WHITEFOOT_LOOK_EVERY=0 perl -e 'alarm 20; exec @ARGV' bash "$(dirname "$script")/proof-wait.sh" > "$at/log" 2>&1 || fail "the wait for $2: $(cat "$at/log")"
+    want=$1
+    wait_over $(($(date +%s) + 230 * 60)) "${@:2}" || fail "the wait for $2: $(cat "$at/log")"
     [ "$(paste -sd' ' "$said")" = "$want" ] || fail "the wait for $2 over '${*:3}' said '$(cat "$said")', not '$want'"
     [ "$(cat "$at/look")" = $(($# - 2)) ] || fail "the wait for $2 looked $(cat "$at/look") times over '${*:3}'"
 }
@@ -2858,6 +2878,16 @@ expect_wait result=failure '[0,1,2]' '0:failure 1:runs 2:success' '0:failure 1:c
 expect_wait result=failure '[0,1]' '0:timed_out 1:success'
 expect_wait result=cancelled '[0,1]' '0:success 1:cancelled'
 expect_wait 'result=failure undivided=true' '[0,1]' '0:undivided 1:success'
+# After the wait the stages have their time again, by minute 340 of the job at most.
+local now
+now=$(date +%s)
+wait_over $((now + 220 * 60)) '[0]' 0:success || fail "the wait ten minutes in: $(cat "$at/log")"
+within $(($(sed -n 's/^WHITEFOOT_PROOF_DEADLINE=//p' "$at/env") - now)) $((230 * 60)) || fail "ten minutes in the deadline is $(cat "$at/env")"
+wait_over $((now - 60 * 60)) '[0]' 0:success || fail "the wait 290 minutes in: $(cat "$at/log")"
+[ "$(cat "$at/env")" = "WHITEFOOT_PROOF_DEADLINE=$((now + 50 * 60))" ] || fail "290 minutes in the deadline is $(cat "$at/env")"
+! wait_over $((now - 70 * 60)) '[0]' 0:runs && grep -q '^::error::.*had not ended' "$at/log" || fail "parts that never end: $(cat "$at/log")"
+! wait_over $((now + 220 * 60)) '[0]' fails fails fails fails fails fails fails fails fails fails && grep -q '^::error::.*ten times' "$at/log" \
+    || fail "a listing that always fails: $(cat "$at/log")"
 }
 
 join_cases() {
@@ -3254,7 +3284,7 @@ STANDIN
         export SAID=$(sed -n 's/^said=//p' "$GITHUB_OUTPUT")
         [[ $SAID = *"$2"* ]] || fail "expected $2 in $SAID"
         grep -Fq 'Modules not built: 0' "$RUNNER_TEMP/required" || fail 'missing Lake answer'
-        CHOSEN=skipped WAITED=success JOIN=success REPORT=success PARTS=failure STAGE=skipped TIMING=skipped BUDGET=skipped \
+        CHOSEN=skipped LEAN=success WAITED=success JOIN=success REPORT=success PARTS=failure STAGE=skipped TIMING=skipped BUDGET=skipped \
             bash -e "$work/fast-result.sh"
         python3 -B - "$RUNNER_TEMP/junit" "$3" <<'PY_RESULT'
 import os
@@ -3487,8 +3517,8 @@ wait_limit() {
 [ "$(wait_limit full)" = 215 ] && [ "$serial" -le 205 ] \
     || fail "workflow waits do not leave room for the $serial minute formal path"
 workflow=$(dirname "$script")/workflows/fast.yml
-# The job `proof` runs beside the parts and keeps three hours after the longest
-# of them, within the six that GitHub gives a job. `lean-files` comes after them.
+# The job `proof` runs beside the parts, within the six hours that GitHub gives a
+# job. `lean-files` comes after them.
 serial=$(( $(job_minutes proof-start) + $(job_minutes proof-part) + $(job_minutes lean-files) + $(job_minutes results) ))
 [ "$(wait_limit fast)" = 435 ] && [ "$serial" = 415 ] && [ "$(job_minutes proof-part)" = 160 ] && [ "$(job_minutes proof)" = 350 ] \
     || fail "fast workflow has the wrong wait or serial path ($serial minutes)"
@@ -3516,7 +3546,7 @@ for sample in '4642.921 98 11749' '4267.710 55 10830' '9999 55 cap' '1 0 1260'; 
     WHITEFOOT_PROOF_DEADLINE=$(( $(fast_deadline proof) - prep )) BUDGET_TABLE=$work/slow-fast \
         WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT=$floor WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 run_model "fast-$estimate"
     limit=$(limit_of "$work/fast-$estimate.txt" proof-build-cached)
-    if [ "$expected" = cap ]; then within "$limit" $((335 * 60 - prep)); else [ "$limit" = "$expected" ]; fi \
+    if [ "$expected" = cap ]; then within "$limit" $((225 * 60 - prep)); else [ "$limit" = "$expected" ]; fi \
         || fail "fast proof $estimate allowed $limit s"
 done
 for cache in cold restored; do

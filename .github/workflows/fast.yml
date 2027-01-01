@@ -992,8 +992,7 @@ jobs:
   # prints the report and fails the job.
   proof:
     # Not the parts: the step `Wait for the parts` waits for them, so that this
-    # job restores the build beside them. That took it 142 s after them, the
-    # median of 30 checks.
+    # job restores the build beside them.
     needs: proof-start
     if: ${{ !cancelled() && contains(fromJSON(inputs.checks || '[]'), 'proof') }}
     runs-on: ubuntu-24.04
@@ -1010,11 +1009,12 @@ jobs:
       kept: ${{ steps.kept.outputs.cache-hit == 'true' && steps.keep.outputs.key || '' }}
       commit: ${{ steps.keep.outputs.commit }}
     steps:
-      # The job's 240 minutes: the build ends by minute 225 and the later stages
-      # by minute 230, which leaves 10 to save the build directory and report
-      # (.github/proof-check.sh).
+      # The build ends by minute 225 and the later stages by minute 230, which
+      # leaves ten minutes and more to save the build directory and report
+      # (.github/proof-check.sh). After a wait for parts they have as long again,
+      # by minute 340 of the job's 350 (.github/proof-wait.sh).
       - name: Set the stages' deadline
-        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 340 * 60 ))" >> "$GITHUB_ENV"
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 230 * 60 ))" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:
@@ -1065,6 +1065,7 @@ jobs:
       # Where a part did not pass, Lake only says what is out of date, and the
       # report is written without it too.
       - name: Install the pinned Lean toolchain
+        id: lean
         continue-on-error: ${{ needs.proof-start.outputs.parts != '[]' }}
         working-directory: proof
         run: |
@@ -1321,6 +1322,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           CHOSEN: ${{ steps.chosen.outcome }}
+          LEAN: ${{ steps.lean.outcome }}
           WAITED: ${{ steps.waited.outcome }}
           JOIN: ${{ steps.join.outcome }}
           REPORT: ${{ steps.report.outcome }}
@@ -1355,7 +1357,8 @@ jobs:
           done
           python3 -B "$junit" job --job proof --out "$RUNNER_TEMP/junit/proof.xml" \
             ${logs[@]+"${logs[@]}"} \
-            --step "$CHOSEN" 'Require the choice of the kept build' --step "$WAITED" 'Wait for the parts' --step "$JOIN" "Put the parts' products together" \
+            --step "$CHOSEN" 'Require the choice of the kept build' --step "$LEAN" 'Install the pinned Lean toolchain' \
+            --step "$WAITED" 'Wait for the parts' --step "$JOIN" "Put the parts' products together" \
             "${stage[@]}" --step "$PARTS" "Require every part ($SAID)" \
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the proof stages to their budgets' \
             ${note[@]+"${note[@]}"}

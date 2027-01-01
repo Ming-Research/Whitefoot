@@ -1742,7 +1742,7 @@ class Tests(unittest.TestCase):
                                       env={**os.environ, "RUNNER_TEMP": directory, "PROOF_CHECK": tools,
                                            "GITHUB_SHA": "HEAD", "GITHUB_OUTPUT": os.path.join(directory, "outputs"),
                                            "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record,
-                                           "CHOSEN": "skipped", "WAITED": "success", "JOIN": "skipped", "REPORT": "skipped", "PARTS": "skipped",
+                                           "CHOSEN": "skipped", "LEAN": "success", "WAITED": "success", "JOIN": "skipped", "REPORT": "skipped", "PARTS": "skipped",
                                            "SAID": "",
                                            **env})
 
@@ -1780,6 +1780,8 @@ class Tests(unittest.TestCase):
             self.assertIn("overruns are listed and do not fail the job", overrun.stdout)
             self.assertIsNone(report("success", "success", "success"))
             self.assertIsNone(report("success", "success", "success", JOIN="success", PARTS="success"))
+            self.assertIn("the step Install the pinned Lean toolchain failed",
+                          report("failure", "skipped", "skipped", LEAN="failure").get("message"))
             self.assertIn("the step Wait for the parts failed",
                           report("skipped", "skipped", "skipped", WAITED="failure").get("message"))
             self.assertIn("the step Require the choice of the kept build failed",
@@ -2885,7 +2887,7 @@ class Tests(unittest.TestCase):
             subprocess.run(git + arguments, check=True)
         env = {**os.environ, "RUNNER_TEMP": temp, "GITHUB_ENV": os.path.join(temp, "env"),
                "GITHUB_OUTPUT": os.path.join(temp, "output"), "GITHUB_SHA": "new", "RESULT": "failure",
-               "CHOSEN": "skipped", "WAITED": "success", "JOIN": "success", "REPORT": "success", "PARTS": "failure", "STAGE": "skipped",
+               "CHOSEN": "skipped", "LEAN": "success", "WAITED": "success", "JOIN": "success", "REPORT": "success", "PARTS": "failure", "STAGE": "skipped",
                "TIMING": "skipped", "BUDGET": "skipped"}
 
         def step(name, **more):

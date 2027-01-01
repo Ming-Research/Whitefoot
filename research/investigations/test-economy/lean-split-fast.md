@@ -710,3 +710,15 @@ time that one does, so dividing does not make the shortage worse. One machine
 took 65 to 76 minutes for such builds, eight took 18 to 31. A wait of a minute or
 two is far less than that difference, so the wait that leaves a build to one
 machine is now 300 s.
+
+## The last job starts with the parts (2027-01-01)
+
+Once the last part of a divided check had ended, the job that joins them took
+142 s, the median of 30 checks, to get its machine, install Lean and restore the
+kept build before it joined anything (each step's `started_at` and `completed_at` from GitHub). It now starts with the parts and waits for them.
+
+One rebuild of some 3,159 modules ended 219 s after its last part (run
+53214593411), against 385 s for the same rebuild before. The price is one machine
+that waits, 754 s in that run, and the requests of the wait: one listing every 30
+seconds, some 25 in that run, and 2,400 an hour should twenty such checks wait at
+once.
