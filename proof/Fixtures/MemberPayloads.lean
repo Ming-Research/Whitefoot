@@ -21,7 +21,8 @@ def program (body : String) : SourceProgram :=
 def owed (body : String) (m : SoloMember) : Option (List String × Nat) := do
   let b := builtOf given (program body)
   let prm := rowInputs b (outerOf b) (selectedOf b)
-  let f ← b.source.fn? "of"
+  -- The reader names every function but the entry by its instance.
+  let f ← b.source.fns.find? (·.name != "main")
   let c := soloCode prm b.source f [m]
   let steps := (siteEdges c []).flatMap fun (p, _, acts) => if m.holds f.name p then
     acts.filter fun a => a.place?.any fun q => q.path.any SStep.ofPayload else []

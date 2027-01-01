@@ -66,7 +66,7 @@ jobs:
               if steps == 0 then
                 IO.println s!"{path} NONE"
                 continue
-              IO.println s!"{path} STEPS {steps}"
+              IO.println s!"{path} STEPS {steps}, forms not read {(unreadSource given (bundle text)).length}"
               for s in sitesOf prm src do
                 IO.println s!"{path} SITE {s.fn} {s.first} {s.count} {(reprStr s.form).replace "\n" " "} {(reprStr s.outer).replace "\n" " "}"
               for f in src.fns do
@@ -112,10 +112,17 @@ jobs:
       - name: Count what was judged
         if: always()
         run: |
-          cat "$RUNNER_TEMP"/out/* | sort > "$RUNNER_TEMP/${{ matrix.side }}.txt"
+          # The names begin with a dot, which a glob leaves out.
+          find "$RUNNER_TEMP/out" -type f -exec cat {} + | sort > "$RUNNER_TEMP/${{ matrix.side }}.txt"
           for word in NONE STEPS SITE MEMBER UNREAD STOPPED; do echo "$word $(grep -c " $word" "$RUNNER_TEMP/${{ matrix.side }}.txt")"; done
           echo "proved members $(grep ' MEMBER ' "$RUNNER_TEMP/${{ matrix.side }}.txt" | grep -c ' \[\]$')"
           grep ' STOPPED\| UNREAD' "$RUNNER_TEMP/${{ matrix.side }}.txt" | head -60 || true
+          # Each file has one verdict of its own, and some have a payload step.
+          judged=$(grep -c ' NONE$\| STEPS \| UNREAD \| STOPPED ' "$RUNNER_TEMP/${{ matrix.side }}.txt" || true)
+          echo "judged $judged of $(wc -l < "$RUNNER_TEMP/files")"
+          [ "$judged" -ge "$(wc -l < "$RUNNER_TEMP/files")" ]
+          grep -q ' STEPS ' "$RUNNER_TEMP/${{ matrix.side }}.txt"
+          grep -q ' MEMBER ' "$RUNNER_TEMP/${{ matrix.side }}.txt"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -123,7 +130,6 @@ jobs:
           path: ${{ runner.temp }}/${{ matrix.side }}.txt
   compare:
     needs: judge
-    if: always()
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v8
