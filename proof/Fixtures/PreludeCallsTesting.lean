@@ -731,6 +731,47 @@ private def replaceLast (wrapped : Bool) (xs : List Nat) : Option Bool := do
 
 private def cells := L3.actualCells (Inventory.of []) (fun _ => none)
 
+/-- Capture the first page and descend through its first element. Taking
+the last element leaves the nested selection occupied. Clearing and filling
+again puts a new element at the same address. Neither revives a binding. -/
+private def pageAfterRemoval (clearAll : Bool) : Option Bool := do
+  let inner := slotsTy 1
+  let paged := Ty.prelude "Paged" [inner]
+  let w := (here "box").below [0]
+  let arg := ref "box" (.ref w)
+  let item := fun n => window 1 0 [byte n]
+  let capture := fun (tag : String) (rest : Row PC) =>
+    withDescriptor ⟨.node "place" [], none, .page (cells.pageSize paged), cells.subscript paged⟩
+      { place := w } (.owned (word 0)) fun page =>
+        match page with
+        | .range _ (first :: _) _ =>
+          .write (here (tag ++ "Page")) page <|
+          .write (here (tag ++ "Nested")) (.ref (first.below (Layout.slotPath 0))) rest
+        | _ => .outside "missing first page"
+  let tys := [paged, inner]
+  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+    [{ id := "remove", name := if clearAll then "clear" else "take_back", types := tys },
+     { id := "put", name := "place_back", types := tys }] fun ds i _ =>
+    match ds, i with
+    | _, 0 => .write (here "box") (.owned (rebox (window 2 0 [item 1, item 2]))) <|
+        capture "old" (.finish (.goto (.source 1)))
+    | [remove, _], 1 => remove.invoke [arg] (here "result") (.source 2)
+    | [_, put], 2 => put.invoke [arg, value (item 7)] (here "placed") (.source 3)
+    | _, _ => capture "new" (returned (here "placed"))
+  let roots := ["oldPage", "oldNested", "newPage", "newNested"].map fun x => (here x).root
+  let answers := fun (m : Machine PC) => roots.map (refValid m.trace)
+  let .outOfFuel before := run c {} 1 | none
+  guard (answers before == [true, true, false, false])
+  let .outOfFuel mid := runFrom c {} 2 before | none
+  let kept := if clearAll then [] else [item 1]
+  guard (mid.store.get? w == own (window 2 0 kept) && answers mid == [false, false, false, false])
+  let .ended [(.owned .unit)] m := runFrom c {} 10 mid | none
+  guard (m.store.get? w == own (window 2 0 (kept ++ [item 7])))
+  return answers m == [false, false, true, true] && prefixAnswers m.trace roots
+
+#guard pageAfterRemoval true == some true
+#guard pageAfterRemoval false == some true
+
 /-- A member performs the only removal inside an ordinary wrapper. Its
 caller must survive the temporary hole. The empty end range distinguishes
 an unrecovered bound from immediate consumption of the occupied slot. -/
@@ -923,9 +964,14 @@ private def emptyTransfer (append : Bool) : Option Bool := do
   let dst := here "d"
   let empty := window 2 0 []
   let args := if append then [borrow "d", borrow "s"] else [borrow "s", value (word 0), borrow "d"]
-  let (.unit, m) ← exec (if append then "append" else "split_off") [slotsTy 2, slotsTy 2]
-    [("s", empty), ("d", empty)] args {} [] (Row.write (here "old") (.range src.run [])) | none
+  let result := exec (if append then "append" else "split_off") [slotsTy 2, slotsTy 2]
+    [("s", empty), ("d", empty)] args {} [] (Row.write (here "old") (.range src.run []))
+  let (.unit, m) ← result | none
   guard (m.store.get? src == own empty && m.store.get? dst == own empty)
+  let operands := if append then ["d", "s"] else ["s", "d"]
+  guard (recorded result (if append then .append else .splitOff) operands)
+  guard (operandTrace ["s", "d"] result ==
+    some (operands.flatMap wordsAt ++ [resizeAt "s", resizeAt "d"]))
   return refValid m.trace (here "old").root
 
 #guard emptyTransfer true == some false && emptyTransfer false == some true
