@@ -113,6 +113,14 @@ private def reported (ids : Identities) (result : List Held) : Except String UIn
   | [.owned .unit] => pure 0
   | _ => statusCode ids result
 
+private def sources (values : List Held) : List Nat :=
+  values.filterMap fun v => match v with
+    | .owned value => label? value
+    | _ => none
+
+private def argumentSources (r : Request SourcePt) : List Nat :=
+  sources (r.args.flatMap fun arg => arg.value :: arg.contents.filterMap Prod.snd)
+
 inductive Mode where
   | generate (provider : Provider)
   | replay (record : Frozen)
@@ -171,8 +179,15 @@ def executePrepared (inv : Invocation) (c : LinkedSites) (entry : List (String √
     if let some r := call then
       match mode with
       | .replay f =>
-        unless f.observed.calls[calls.size]? == some r do
-          throw (IO.userError s!"{id}: request mismatch {r.origin} call {r.call} at {reprStr r.point}")
+        let recorded := f.observed.calls[calls.size]?
+        unless recorded == some r do
+          let context := s!"{id}: request mismatch {r.origin} call {r.call} at {reprStr r.point}"
+          let some prior := recorded | throw (IO.userError s!"{context}, missing observation")
+          let actual := argumentSources r
+          let expected := argumentSources prior
+          if actual != expected then
+            throw (IO.userError s!"{context}, sources actual {actual}, recorded {expected}")
+          throw (IO.userError context)
       | .generate p => if !r.ends then p.submit r
       calls := calls.push r
       if !r.ends then pending := r :: pending
@@ -201,8 +216,11 @@ def executePrepared (inv : Invocation) (c : LinkedSites) (entry : List (String √
   if let some f := saved then
     unless order == f.order && schedule == f.schedule && answers.size == f.answers.size &&
         calls.size == f.observed.calls.length do throw (IO.userError s!"{id}: unconsumed history")
-    unless obs.returned == f.observed.returned && obs.byHost == f.observed.byHost do
-      throw (IO.userError s!"{id}: returned source mismatch")
+    unless obs.byHost == f.observed.byHost do throw (IO.userError s!"{id}: end mismatch")
+    unless obs.returned == f.observed.returned do
+      let actual := sources obs.returned
+      let recorded := sources f.observed.returned
+      throw (IO.userError s!"{id}: returned source mismatch, actual {actual}, recorded {recorded}")
   let _ ‚Üê checked id ((finish t.actual order (replies.toList.map Reply.erase)).mapError reprStr)
   let _ ‚Üê checked id ((finish t.current order replies.toList).mapError reprStr)
   let code ‚Üê checked id (reported ids result)
