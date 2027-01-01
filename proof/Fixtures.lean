@@ -905,6 +905,7 @@ import Fixtures.HostTextTesting
 import Fixtures.HostDeadlineTesting
 import Fixtures.HostDescriptionTesting
 import Fixtures.HostSleepTesting
+import Fixtures.HostStopTesting
 import Fixtures.HostExitTesting
 import Fixtures.HostFileTesting
 import Fixtures.HostListingTesting

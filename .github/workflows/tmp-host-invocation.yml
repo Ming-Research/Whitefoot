@@ -219,3 +219,21 @@ jobs:
           IN
           cat ../batches
           tail -n +3 ../batches | diff -u - <(printf '%s\n' listing 'batch 5 1 x01010061 ok' 'batch 7 0 x end' unit)
+          timeout 60 "$host" <<'IN' > ../stops
+          begin x x x 1 x61
+          io.factory_share 10
+          using 10 process.stop_listen 11
+          process.stop_listen 12
+          process.stop_next 13 11 1 1 0
+          sleep.take
+          using 10 process.stop_next 14 11 0 0 0
+          sleep.fire 14
+          sleep.take
+          process.close_stop_listener 11
+          process.stop_listen 15
+          using 10 process.close_stop_listener 15
+          end
+          IN
+          cat ../stops
+          sed -n '4p' ../stops | grep -Eq '^io 7 [0-9]+ 5$'
+          sed '1d;4d' ../stops | diff -u - <(printf '%s\n' factory listener waiting '13 io 12 0 0' waiting fired '14 io 13 0 0' unit listener unit)
