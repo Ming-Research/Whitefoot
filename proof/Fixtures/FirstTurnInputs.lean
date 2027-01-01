@@ -150,4 +150,49 @@ example (d : RangeInput ctx) {s : SiteState ctx.src} {desc : DescriptorBorrow}
       d.toAct.LocalModel z ∧ SiteUndefined _ d.here z d.act :=
   d.descriptorAtCut laws pub cut formed here act checks
 
+example (P : ∀ row, FirstCut w src start received env m b y k row → MemberCtx → SPt → SValuation → Prop)
+    (points : ∀ row (c : FirstCut w src start received env m b y k row) s fn member,
+      c.Judged s fn member → ∀ pt, ∃ z, P row c (context (R.code src) s fn member) pt z) :
+    ∃ val : CutValuation w src start received env m b y k,
+      ∀ row (c : FirstCut w src start received env m b y k row) s fn member,
+        c.Judged s fn member → ∀ pt, P row c (context (R.code src) s fn member) pt (val row c pt) :=
+  FirstCut.selectValues P points
+
+example (P : ∀ row, FirstCut w src start received env m b y k row → MemberCtx → SPt → SValuation → Prop)
+    (points : ∀ row (c : FirstCut w src start received env m b y k row) s fn member,
+      c.Judged s fn member → ∀ pt, ∃ z, P row c (context (R.code src) s fn member) pt z)
+    (eval : ∀ row (c : FirstCut w src start received env m b y k row) s fn member,
+      c.Judged s fn member →
+      let ctx := context (R.code src) s fn member
+      let atPoint := P row c ctx
+      let holds := fun (st : SiteState ctx.src) (z : SValuation) (args : List String) (ws : List Owned) =>
+        ∀ u x, (u, x) ∈ args.zip ws → OperandHolds _ st z u (.owned x)
+      let measured := fun (st : SiteState ctx.src) (z : SValuation) =>
+        Published st.facts ∧ ∃ (a : ArrivalAt (siteStateSetting ctx.src)) prior, a.store = c.t ∧ Measured st a prior z
+      StateLaws (siteStateSetting ctx.src) ∧
+      (∀ name targs ws, c.operationAt ctx name targs ws →
+        ∃ d : OperationInput ctx, d.point.fn = c.f.point.fn ∧ d.point.pos = c.f.point.pos ∧
+          rowKeyParts d.r = (name, targs) ∧ d.ws = ws ∧
+          ∀ z, atPoint d.point z → holds d.here z d.args d.ws) ∧
+      (∀ form node ws, (c.f.point.pos, node) ∈ ctx.nodes → c.formsRange ctx form node ws →
+        ∃ d : RangeInput ctx, d.point.fn = c.f.point.fn ∧ d.point.pos = c.f.point.pos ∧
+          form.Selects d.selector ∧ d.node = node ∧ d.ws = ws ∧
+          ∀ z, atPoint d.point z → holds d.here z d.selector.positions d.ws) ∧
+      (∀ (d : OperationInput ctx) z, atPoint d.point z → c.argumentsAt (fun _ _ _ => z) d →
+        ctx.owesNothing = false → measured d.here z) ∧
+      (∀ why, row = .outside why → stuckOwner why = some .operations →
+        (∃ name targs ws, c.operationAt ctx name targs ws ∧ (R.params src).operation name targs ws = .error why) ∨
+        (∃ form node ws, (c.f.point.pos, node) ∈ ctx.nodes ∧ c.formsRange ctx form node ws ∧
+          ∀ (d : RangeInput ctx) z, atPoint d.point z → c.rangeAt (fun _ _ _ => z) d form →
+            d.node = node → d.ws = ws → measured d.here z ∧ SiteUndefined _ d.here z d.act) ∨
+        ∃ d : ActInput ctx, d.point.fn = c.f.point.fn ∧ d.point.pos = c.f.point.pos ∧
+          ∀ z, atPoint d.point z → measured (siteActs d.start d.pre) z ∧
+            UndefinedBefore _ (siteActs d.start d.pre) z d.pre d.rest d.act)) :
+    ∃ val : CutValuation w src start received env m b y k,
+      OperationReading w src start received env m b y k val ∧
+      RangeReading w src start received env m b y k val ∧
+      OutsideStop w src start received env m b y k val ∧
+      OperandModels w src start received env m b y k val :=
+  valuesFromCuts P points eval
+
 end Kernel.MemberEntry
