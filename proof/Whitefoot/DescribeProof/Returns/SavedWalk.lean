@@ -4,6 +4,7 @@ public import Whitefoot.CallProof.OutsideKept
 public import Whitefoot.DescribeProof.ClauseReads.Shape
 public import Whitefoot.DescribeProof.Returns.SavedSelection
 public import Whitefoot.DescribeProof.SavedPlaces.Paths
+public import Whitefoot.StateProof.CallWrites.Places
 public import Whitefoot.DescribeProof.WaysKept.Paths
 
 /-!
@@ -20,8 +21,42 @@ open StateProof StateProof.Writes _root_.Kernel.WaysKept
 variable {σ : StateSetting} {before after : Store} {dest : Place} {idx : String → Option Int}
   {ty : σ.Ty} {h : Held} {path : SPath}
 
+/-- What a change at the places of `D` leaves at the roots of `Z`: a place apart from
+them all, and the head of one that lies under none of them. -/
+structure KeptBeside (Z : Root → Prop) (D : Place → Prop) (before after : Store) : Prop where
+  apart : ∀ {q : Place}, Z q.root → (∀ d, D d → d.overlaps q = false) → after.get? q = before.get? q
+  head : ∀ {q : Place}, Z q.root → (∀ d, D d → d.covers q = false) →
+    RowKept.SameHead (before.get? q) (after.get? q)
+
+theorem KeptBeside.of_edits {Z : Root → Prop} {D : Place → Prop} (kept : CallProof.KeptOutside Z D before after) :
+    KeptBeside Z D before after :=
+  ⟨fun root free => kept.apart root free, fun root free => kept.head root free⟩
+
+/-- A replay says it of every root. -/
+theorem KeptBeside.of_changed {D : Place → Prop} (changed : StateProof.CallWrites.Changed D before after) :
+    KeptBeside (fun _ => True) D before after := by
+  refine ⟨fun _ free => changed.frame _ free, fun {q} _ free => ?_⟩
+  by_cases hit : ∃ d, D d ∧ q.covers d = true
+  · obtain ⟨d, hd, over⟩ := hit
+    have ne : q ≠ d := by
+      intro eq
+      have no := free d hd
+      rw [eq, ov_covers_refl] at no
+      cases no
+    rcases changed.above d hd q over ne free with ⟨_, _, _, _, left, right, len⟩ | ⟨_, _, left, right, numbers⟩
+    · rw [ownedAt_get left, ownedAt_get right]
+      exact .agg len
+    · rw [ownedAt_get left, ownedAt_get right]
+      exact .keyed numbers
+  · have same := changed.frame q fun d hd => by
+      unfold Place.overlaps
+      rw [free d hd, Bool.false_or]
+      exact Bool.eq_false_iff.2 fun over => hit ⟨d, hd, over⟩
+    rw [same]
+    exact .same _
+
 theorem saved_ancestors {Z : Root → Prop} {D : Place → Prop}
-    (kept : CallProof.KeptOutside Z D before after) (root : Z dest.root)
+    (kept : KeptBeside Z D before after) (root : Z dest.root)
     (free : ∀ d, D d → ∀ q, q.covers dest = true → q ≠ dest → d.covers q = false)
     {p : Place} {a : Owned} {r : Path} (here : ownedAt before p = some a)
     (eq : dest = p.below r) (ne : r ≠ []) :
@@ -102,7 +137,7 @@ theorem at_word (word : Path) (here : ownedAt before p = some a)
   unfold Place.below
   rw [ownedAt_suffix, here, Option.bind_some, rel_at?_append, left, Option.bind_some]
 
-theorem saved_word (word : Path) (kept : CallProof.KeptOutside Z D before after)
+theorem saved_word (word : Path) (kept : KeptBeside Z D before after)
     (root : Z p.root) (here : ownedAt before p = some a) (there : ownedAt after p = some b)
     (left : a.at? u = some c) (right : b.at? u = some d)
     (free : ∀ edit, D edit → edit.overlaps (p.below (u ++ word)) = false) :
@@ -111,7 +146,7 @@ theorem saved_word (word : Path) (kept : CallProof.KeptOutside Z D before after)
   unfold ownedAt
   rw [kept.apart (q := p.below (u ++ word)) root free]
 
-private theorem saved_admission (word : Path) (kept : CallProof.KeptOutside Z D before after)
+private theorem saved_admission (word : Path) (kept : KeptBeside Z D before after)
     (root : Z p.root) (here : ownedAt before p = some a) (there : ownedAt after p = some b)
     (left : a.at? u = some c) (right : b.at? u = some d) {z : Int}
     (hit : ∀ edit, D edit → edit.overlaps (p.below (u ++ word)) = true →
@@ -129,7 +164,7 @@ private theorem saved_admission (word : Path) (kept : CallProof.KeptOutside Z D 
 end Words
 
 theorem saved_slots {Z : Root → Prop} {D : Place → Prop} {p : Place} {a b : Owned} {r : Path}
-    (laws : StateLaws σ) (kept : CallProof.KeptOutside Z D before after) (root : Z p.root)
+    (laws : StateLaws σ) (kept : KeptBeside Z D before after) (root : Z p.root)
     (here : ownedAt before p = some a) (there : ownedAt after p = some b)
     (heads : HeadsAbove a b r) (words : SavedSlotWords σ before after D p ty a b r) :
     SlotsAbove σ ty a b r := by
@@ -163,7 +198,7 @@ theorem saved_slots {Z : Root → Prop} {D : Place → Prop} {p : Place} {a b : 
 end at a vacant part. The slot premise concerns each actual offset,
 even when the length of the containing window has changed. -/
 theorem saved_walk_of_edits {Z : Root → Prop} {D : Place → Prop}
-    (kept : CallProof.KeptOutside Z D before after) (root : Z dest.root)
+    (kept : KeptBeside Z D before after) (root : Z dest.root)
     (free : ∀ d, D d → ∀ q, q.covers dest = true → q ≠ dest → d.covers q = false)
     (words : ∀ p el tp tail a b r, WalkStart σ idx ty h path p el tail →
       ownedAt before p = some a → ownedAt after p = some b →

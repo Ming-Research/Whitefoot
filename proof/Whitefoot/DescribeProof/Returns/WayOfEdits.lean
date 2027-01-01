@@ -30,7 +30,7 @@ def SavedGroupWords (σ : StateSetting) (idx : String → Option Int) (D : Place
         ∀ word ∈ layoutPaths σ el c (.group idx sel), ∀ edit, D edit → edit.overlaps (p.below (u ++ word)) = false
 
 theorem saved_groups {o : ObservationPath} {p : Place} {ty : σ.Ty} {a b : Owned} {r : Path} (laws : StateLaws σ)
-    (kept : CallProof.KeptOutside Z D before after) (root : Z p.root) (here : ownedAt before p = some a)
+    (kept : KeptBeside Z D before after) (root : Z p.root) (here : ownedAt before p = some a)
     (there : ownedAt after p = some b) (heads : HeadsAbove a b r) (words : SavedGroupWords σ idx D o p ty a r) :
     GroupsAbove σ idx o ty a b r := by
   intro u el c d sel ks k leads left right mem plain slots named pre
@@ -48,7 +48,7 @@ theorem saved_groups {o : ObservationPath} {p : Place} {ty : σ.Ty} {a b : Owned
   exact ⟨ks, (group_slots same).symm.trans slots, named⟩
 
 /-- The values above a place below what a store holds at `p` keep their heads. -/
-theorem heads_of_edits {p : Place} {a b : Owned} {r : Path} (kept : CallProof.KeptOutside Z D before after)
+theorem heads_of_edits {p : Place} {a b : Owned} {r : Path} (kept : KeptBeside Z D before after)
     (root : Z p.root) (free : ∀ d, D d → ∀ q, q.covers (p.below r) = true → q ≠ p.below r → d.covers q = false)
     (here : ownedAt before p = some a) (there : ownedAt after p = some b) : HeadsAbove a b r := by
   by_cases empty : r = []
@@ -62,7 +62,7 @@ theorem heads_of_edits {p : Place} {a b : Owned} {r : Path} (kept : CallProof.Ke
 /-- The way to a place of what a parameter holds is kept by edits that lie around no value
 on it and meet no word its slots are looked up by. A range's own element needs no word. -/
 theorem way_kept {h : Held} {dest : Place} {r : Path} {o : ObservationPath} {ty : σ.Ty} {a : Owned}
-    (laws : StateLaws σ) (kept : CallProof.KeptOutside Z D before after) (root : Z dest.root)
+    (laws : StateLaws σ) (kept : KeptBeside Z D before after) (root : Z dest.root)
     (free : ∀ d, D d → ∀ q, q.covers dest = true → q ≠ dest → d.covers q = false)
     (at_ : placeOf h r = some dest) (old : captureContents before h = some a)
     (one : ∀ p ks b, h = .ref p ks → ownedAt after p = some b →
