@@ -20,7 +20,7 @@ theorem rootCheck_sound (h : rootCheck m = true) (start : EntryStart) :
     apply List.find?_eq_none.mpr
     intro st mem
     have root := List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp strands st mem)).1
-    simp [root, Ne.symm ne]
+    simp [root, ne]
   · intro st here
     have mem : st ∈ m.strands := List.mem_of_find?_eq_some here
     have mode := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp strands st mem)).2

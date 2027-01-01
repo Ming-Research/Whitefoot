@@ -428,6 +428,7 @@ public import Whitefoot.ThirdCaseProof.Controls
 public import Whitefoot.ThirdCaseProof.Frame
 public import Whitefoot.ThirdCaseProof.Normal
 public import Whitefoot.ThirdCaseProof.Prefixes
+public import Whitefoot.ThirdCaseProof.Release
 public import Whitefoot.ThirdCaseProof.Rows
 public import Whitefoot.ThirdCaseProof.Scan
 public import Whitefoot.ThirdCaseProof.Simulation
