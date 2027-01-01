@@ -130,7 +130,7 @@ theorem orderedDelivery [PointReading P] {R : Realized C P Ty} {m : Machine P}
     unfold frameRealizes frameRealizesAt at check
     rw [atNode, Option.any_some] at check
     obtain ⟨seen, saw, ok⟩ := HostCalls.option_any check
-    change (MemberControl.read cx.body fn R.nodeOf f rest (m.counts f.origin).started
+    change (MemberControl.read store cx.body fn R.nodeOf f rest (m.counts f.origin).started
       node ctl).map (RowResult.ok store es) = some seen at saw
     by_cases same : seen = .ok store es ctl
     · subst seen
