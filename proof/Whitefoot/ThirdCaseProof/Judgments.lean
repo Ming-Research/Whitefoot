@@ -1,8 +1,6 @@
 module
 
 meta import Lean
-import all Init.Data.String.Legacy
-import all Init.Data.String.Basic
 import all Init.Data.String.Search
 import all Init.Data.Int.Repr
 import all Init.ShareCommon
@@ -38,6 +36,9 @@ run_meta do
     match w.getAppFn with
     | .proj _ _ v => e := v
     | .const n _ =>
+      if n == ``WellFounded.apply then
+        let args := w.getAppArgs
+        logWarning m!"Recursion type {args[0]!}, input head {args[3]!.getAppFn}, relation head {args[1]!.getAppFn}"
       heads := heads.push n
       let some (.recInfo r) := env.find? n | break
       let some arg := w.getAppArgs[r.getMajorIdx]? | break
