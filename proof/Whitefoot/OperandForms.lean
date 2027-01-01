@@ -20,13 +20,13 @@ namespace Kernel.PlaceWalk
 
 open DeliveryProof (Desc)
 open DescribeProof.RootTypes (Each)
-open DescribeProof.RootTypes renaming Derived → Formed
+open DescribeProof.RootTypes renaming Derived → GrammarTree
 open IndependentOperand (operand_source assigned_expr binary_below member_noncell member_named)
 
 /-! ## The form of a derived place -/
 
 /-- What a suffix writes between brackets first is an atom. -/
-theorem suffix_atom {ks more : List Tree} {o : Tok} {a : Tree} (derived : Formed (.node "psuffix" ks))
+theorem suffix_atom {ks more : List Tree} {o : Tok} {a : Tree} (derived : GrammarTree (.node "psuffix" ks))
     (kids : ks = .leaf o :: a :: more) (long : more.length = 1 ∨ hasNode more "range_tail" = true) :
     a.prod = "atom" := by
   obtain ⟨p, made, shape⟩ := derived
@@ -75,7 +75,7 @@ theorem suffix_atom {ks more : List Tree} {o : Tok} {a : Tree} (derived : Formed
     · obtain ⟨_, rfl⟩ := leaf shape
       cases kids
 
-theorem tail_atom {b hi : Tree} (derived : Formed (.node "range_tail" [b, hi])) : hi.prod = "atom" := by
+theorem tail_atom {b hi : Tree} (derived : GrammarTree (.node "range_tail" [b, hi])) : hi.prod = "atom" := by
   obtain ⟨p, made, shape⟩ := derived
   have rhs : p.rhs = .seq [.k "..", .r "atom"] := DeliveryProof.rhs_of (n := "range_tail") (by decide +kernel) made
   rw [rhs] at shape
@@ -94,12 +94,12 @@ theorem tail_atom {b hi : Tree} (derived : Formed (.node "range_tail" [b, hi])) 
           rfl
 
 /-- A place the grammar derives has the form its walk asks. -/
-theorem written_of_derived {ks : List Tree} (formed : Each Formed (.node "place" ks)) :
+theorem written_of_derived {ks : List Tree} (formed : Each GrammarTree (.node "place" ks)) :
     Written (.node "place" ks) := by
   intro s mem
   obtain ⟨p, made, shape⟩ := formed.self
   have suffix : s.prod = "psuffix" := DescribeProof.RootTypes.place_steps made shape s mem
-  have below : Each Formed s := formed.kid (List.mem_of_mem_drop mem)
+  have below : Each GrammarTree s := formed.kid (List.mem_of_mem_drop mem)
   refine ⟨suffix, fun a offset => ?_⟩
   cases s with
   | leaf t => cases suffix
@@ -119,7 +119,7 @@ theorem written_of_derived {ks : List Tree} (formed : Each Formed (.node "place"
           cases ends
           have named : pr = "range_tail" := eq_of_beq (by have is := List.find?_some found; exact is)
           subst named
-          have inner : Each Formed (.node "range_tail" [b, a]) :=
+          have inner : Each GrammarTree (.node "range_tail" [b, a]) :=
             below.kid (by
               rw [kids]
               exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_of_find?_eq_some found)))
@@ -147,7 +147,7 @@ theorem assigned_desc {x : MemberCtx} {p : SPos} {t e : Tree} {r : SRoot} (dest 
   · cases dest
 
 theorem operand_desc {x : MemberCtx} {p : SPos} {t : Tree} {ks : List Tree} (mem : Tree.node "atom" ks ∈ x.operandsAt p t)
-    (formed : Each Formed t) : Desc (.node "atom" ks) t := by
+    (formed : Each GrammarTree t) : Desc (.node "atom" ks) t := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, dest, _, binary, side, _⟩ := operand_source mem
   obtain ⟨_, below⟩ := binary_below (assigned_expr formed dest).1 binary side rfl
     ⟨1, DescribeProof.Listed.own_self rfl⟩
@@ -179,7 +179,7 @@ variable {base : SourceCodeK} {q : SourcePt} {act : ActId} {pi : PosInfo} {st : 
 /-- **The reads of a place operand of a member's statement.** -/
 theorem member_operand_reads (site : σ ∈ (siteCodeOf base).sites) (fn : base.source.fn? σ.fn = some f)
     (member : m ∈ σ.solo) (pos : q.pos ∈ m.positions f) (ctx : x = σ.ctx base.params base.source f m)
-    (stmt : x.stmt? q.pos = some t) (formed : Each Formed t) (info : posInfo x.f q.pos = some pi)
+    (stmt : x.stmt? q.pos = some t) (formed : Each GrammarTree t) (info : posInfo x.f q.pos = some pi)
     (mem : Tree.node "atom" [.node "place" ks] ∈ x.operandsAt q.pos t)
     (plain : measured? x.prm x.src (.node "place" ks) = none)
     (agree : PlaceAgrees x.toFnReads q.pos (.node "place" ks))
@@ -191,7 +191,7 @@ theorem member_operand_reads (site : σ ∈ (siteCodeOf base).sites) (fn : base.
     ∃ ds : List Place, RowEvent.accesses events = ds.map (IndependentOperand.readAt st q act) ∧
       ∀ d ∈ ds, ∃ r, x.access q.pos .read r ∈ x.plainAccesses q.pos t ∧ x.cellOf r = none ∧
         Reads (seenBy st s q act) x q.pos act now (.node "place" ks) d r := by
-  have whole : Each Formed (.node "place" ks) :=
+  have whole : Each GrammarTree (.node "place" ks) :=
     (formed.below (operand_desc mem formed)).kid List.mem_cons_self
   have node : Tree.node "place" ks ∈
       ownNodes true (((Tree.node "atom" [.node "place" ks]).tokens.length + 1) * 128)
