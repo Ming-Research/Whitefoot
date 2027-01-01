@@ -108,19 +108,23 @@ theorem host_entered {reach : StrandReach} {pt : SourcePt} {act : ActId} {t : Ca
         | true =>
           have row : (∃ why, enterTarget (fun q _ => q) t hs dest (some r) = .outside why) ∨
               ∃ vs v, enterTarget (fun q _ => q) t hs dest (some r) = .finish (.endExecution g vs v (some dest)) := by
-            obtain ⟨given, same⟩ : ∃ given : List Owned,
-                given = hs.filterMap fun h => match h with | .owned v => some v | _ => none := ⟨_, rfl⟩
-            have eq : enterTarget (fun q _ => q) t hs dest (some r) = (match given with
-                | [status] => .finish (.endExecution g given (.owned status) (some dest))
-                | _ => .outside "the end of the execution by a call without one status") := by
+            let last : List Owned → Row SourcePt := fun given => match given with
+              | [status] => .finish (.endExecution g given (.owned status) (some dest))
+              | _ => .outside "the end of the execution by a call without one status"
+            have eq : enterTarget (fun q _ => q) t hs dest (some r) =
+                last (hs.filterMap fun h => match h with | .owned v => some v | _ => none) := by
               unfold enterTarget withPassed
-              rw [pass, kind, same]
+              rw [pass, kind]
               rfl
+            have form : ∀ given, (∃ why, last given = .outside why) ∨
+                ∃ vs v, last given = .finish (.endExecution g vs v (some dest)) := by
+              intro given
+              rcases given with _ | ⟨status, _ | ⟨other, rest⟩⟩
+              · exact .inl ⟨_, rfl⟩
+              · exact .inr ⟨_, _, rfl⟩
+              · exact .inl ⟨_, rfl⟩
             rw [eq]
-            rcases given with _ | ⟨status, _ | ⟨other, rest⟩⟩
-            · exact .inl ⟨_, rfl⟩
-            · exact .inr ⟨_, _, rfl⟩
-            · exact .inl ⟨_, rfl⟩
+            exact form _
           rcases row with ⟨why, row⟩ | ⟨vs, v, row⟩ <;> rw [row] at ran <;> unfold asRun at ran <;>
             split at ran <;> cases ran
         | false =>

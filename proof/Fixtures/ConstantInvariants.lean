@@ -75,8 +75,8 @@ const it: Fits = Fits(size: " ++ v ++ "_u64);
 
 def unused := over below
 
-/-- Another constant's element is no value of the state, so the reading has no
-answer where the invariant reads one. -/
+/-- An invariant's row lists its binder alone, so no read of it begins at a
+constant [REL-3, REL-5]. -/
 def reads := over ("const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];
 
 struct Fits {
@@ -84,7 +84,18 @@ struct Fits {
   invariant fits(f): f.size <= table[1_u64];
 }
 
-const it: Fits = Fits(size: 6_u64);
+const it: Fits = Fits(size: 4_u64);
+")
+
+/-- The elements of an array have no value in the state, so the reading has no
+answer where the invariant reads one and is not derived. -/
+def slots := over ("struct Fits {
+  items: Array<u64, 2>;
+  size: u64;
+  invariant fits(f): f.items[0_u64] <= f.size;
+}
+
+const it: Fits = Fits(items: [9_u64, 1_u64], size: 6_u64);
 ")
 
 def failures (p : SourceProgram) : Option (List String) :=
@@ -109,6 +120,7 @@ def meets (p : SourceProgram) : Bool := failures p == some [] && checksPass (R p
 #guard meets (element "9")
 #guard meets (named "6")
 #guard meets unused
-#guard failures reads == none && !(R reads).readable reads
+#guard failures reads == some ["REL-5"] && !checksPass (R reads) reads
+#guard failures slots == none && !(R slots).readable slots
 
 end Kernel.ReadProgram.Fixtures.ConstantInvariants
