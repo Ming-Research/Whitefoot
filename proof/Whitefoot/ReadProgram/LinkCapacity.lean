@@ -28,7 +28,13 @@ private theorem operands {o : String} {x y : CArg} {ρ : List CArg} {n : Nat}
   rw [CArg.subst, ha, hb] at h
   by_cases small : a < 2^64 ∧ b < 2^64
   · exact ⟨⟨a, ha, small.1⟩, b, hb, small.2⟩
-  · rw [CArg.foldOp, ite_eq_right small] at h
+  · have failed : CArg.foldOp o a b = none := by
+      unfold CArg.foldOp
+      exact ite_eq_right small
+    change (match CArg.foldOp o a b with
+      | some v => CArg.lit v
+      | none => CArg.op o (.lit a) (.lit b)) = .lit n at h
+    rw [failed] at h
     cases h
 
 variable {pr : Params} {l3 : L3Params} {p : Modules.Program}
