@@ -93,12 +93,27 @@ pack|convert)
             mv "$index" "$saved"
         fi
     fi
+    date -u +%Y-%m-%dT%H:%M:%SZ > "$RUNNER_TEMP/packed-at"
     echo "Keeping $KEY from $path"
     printf 'key=%s\npath=%s\n' "$KEY" "$path" >> "$GITHUB_OUTPUT"
     ;;
 record-name)
-    # A key can be as long as GitHub takes, so its record is named by a hash.
-    echo "record=lean-record-$(printf %s "$KEY" | openssl dgst -sha256 -r | cut -c1-64)" >> "$GITHUB_OUTPUT"
+    # Two builds can have one key, one after the other or from two checks at
+    # once. The number GitHub gives an entry is one build's alone, and asking
+    # for it says that the entry is still there. Without a name, the reader
+    # restores the build and the writer keeps no record.
+    number() {
+        gh api --method GET "repos/$GITHUB_REPOSITORY/actions/caches" -f key="$1" -f per_page=100 \
+            --jq ".actions_caches[] | select(.key == \"$1\" and .created_at >= \"$2\") | .id"
+    }
+    since=
+    if [ "${2:-}" = saved ]; then since=$(cat "$RUNNER_TEMP/packed-at"); fi
+    id=$(number "$KEY" "$since") || id=
+    if [[ $id =~ ^[0-9]+$ ]] && { [ "$KEY" = "${ANCHOR:-$KEY}" ] || [ -n "$(number "$ANCHOR" '')" ]; }; then
+        echo "record=lean-record-$id" >> "$GITHUB_OUTPUT"
+    else
+        echo "No single entry of $KEY: '$id'."
+    fi
     ;;
 *) exit 2 ;;
 esac

@@ -716,7 +716,9 @@ jobs:
         id: named
         if: ${{ steps.size.outputs.large == 'true' && contains(steps.start.outputs.key, '-partial-') }}
         env:
+          GH_TOKEN: ${{ github.token }}
           KEY: ${{ steps.start.outputs.key }}
+          ANCHOR: ${{ steps.start.outputs.anchor }}
         run: bash .github/actions/proof-restore/lake.sh record-name
 
       - name: Restore the record of the failed build
@@ -1215,9 +1217,11 @@ jobs:
         name: Name the record of a failed build
         id: named
         if: ${{ !cancelled() && steps.kept.outputs.cache-hit == 'true' && contains(steps.packed.outputs.key, '-partial-') }}
+        continue-on-error: true
         env:
+          GH_TOKEN: ${{ github.token }}
           KEY: ${{ steps.packed.outputs.key }}
-        run: bash .github/actions/proof-restore/lake.sh record-name
+        run: bash .github/actions/proof-restore/lake.sh record-name saved
 
       # The job `proof-start` of a later check reads it instead of the build.
       - &save-record
