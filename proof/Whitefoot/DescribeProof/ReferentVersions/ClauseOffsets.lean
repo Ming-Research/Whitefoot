@@ -1,5 +1,6 @@
 module
 
+import all Whitefoot.DescribeProof.ClauseReads.Uses
 public import Whitefoot.DescribeProof.ClauseReads.Uses
 public import Whitefoot.DescribeProof.ReferentVersions.ResultRegions
 
