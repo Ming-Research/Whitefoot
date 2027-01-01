@@ -258,8 +258,7 @@ private theorem control {env : Env} {st : Strand P} {ctl : Control P} {accs : Li
   have none_new : (¬∃ members cells next, ctl = .overlap members cells next) →
       ∀ act, firstAmong (n.members.drop m.members.length) act = false := by
     intro site act
-    have same : n.members = m.members := congrArg (·.2.1) (applyControl_sites h site)
-    rw [same, List.drop_length]
+    rw [List.drop_eq_nil_of_le (applyControl_no_new_members h site).length_le]
     simp [firstAmong]
   have new_ : ∀ {D : List (StrandId × MemberKey)} {act : ActId}, n.members = m.members ++ D → act.2 = 0 →
       (∃ k, (act.1, k) ∈ D) → firstAmong (n.members.drop m.members.length) act = true := by

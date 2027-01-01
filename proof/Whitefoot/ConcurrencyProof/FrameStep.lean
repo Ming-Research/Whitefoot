@@ -2009,6 +2009,32 @@ theorem StepRecords.retiredKey {P : Type} {a m : Machine P} {s t : StrandId} {k 
   refine ⟨ne, ?_⟩
   simp only [strand?_setStrand_other _ other, StepWalk.strand_retire, child, ite_true]
 
+/-- No origin with an object record is private to a retiring attempt. -/
+theorem GuardAttempt.outsideObject {P : Type} {u : Machine P} {s : StrandId} {o : ObjId}
+    {g : GuardAttempt P} (ready : g.canRetire u s = true) (present : u.obj? o ≠ none) :
+    g.child o.1 = false := by
+  apply Bool.eq_false_iff.mpr
+  intro hit
+  unfold Machine.obj? at present
+  cases found : u.objects.find? (·.1 == o) with
+  | none => simp [found] at present
+  | some pair =>
+    have eq : pair.1 = o := by simpa using List.find?_some found
+    have bad : u.objects.any (fun e => g.privateObject e.1) = true := by
+      refine List.any_eq_true.mpr ⟨pair, List.mem_of_find?_eq_some found, ?_⟩
+      simp [eq, GuardAttempt.privateObject, hit]
+    simp [GuardAttempt.canRetire, bad] at ready
+
+theorem FrameStep.After.objectReserved {P : Type} {a m : Machine P} {s : StrandId}
+    {o : ObjId} (h : FrameStep.After s a m) (old : Lineage.Reserved a o.1)
+    (present : m.obj? o ≠ none) : Lineage.Reserved m o.1 := by
+  cases h with
+  | ordinary rel => exact FrameStep.reservedGrow old fun y => (rel.grow y).2
+  | @retry u x st g rel _ _ _ _ _ _ _ ready _ =>
+    have outside := GuardAttempt.outsideObject (o := o) ready present
+    exact FrameStep.reserved_retire (m := u) (g := g)
+      (FrameStep.reservedGrow old fun y => (rel.grow y).2) outside
+
 /-- An object record, even for an ended object, prevents retirement of
 any member above its origin. This also covers ordered members. -/
 theorem StepRecords.objectKey {P : Type} {a m : Machine P} {s t : StrandId} {k : MemberKey}
@@ -2022,16 +2048,8 @@ theorem StepRecords.objectKey {P : Type} {a m : Machine P} {s t : StrandId} {k :
   cases hit : g.child t with
   | false => rfl
   | true =>
-    change u.obj? o ≠ none at present
-    unfold Machine.obj? at present
-    cases found : u.objects.find? (·.1 == o) with
-    | none => simp [found] at present
-    | some pair =>
-      have eq : pair.1 = o := by simpa using List.find?_some found
-      have bad : u.objects.any (fun e => g.privateObject e.1) = true := by
-        refine List.any_eq_true.mpr ⟨pair, List.mem_of_find?_eq_some found, ?_⟩
-        simp [eq, GuardAttempt.privateObject, StepWalk.child_below hit below]
-      simp [GuardAttempt.canRetire, bad] at ready
+    have outside := GuardAttempt.outsideObject (o := o) ready present
+    exact absurd (StepWalk.child_below hit below) (by simp [outside])
 
 /-- An ordered member can be represented by a frame on its starter
 rather than by a separate strand. A surviving frame excludes retirement

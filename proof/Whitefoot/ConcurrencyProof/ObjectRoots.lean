@@ -239,16 +239,16 @@ theorem resStep (law : StepLaw c) {env : Env} {m n : Machine P} {src : StepSourc
     (inv : FrameStep.Inv m) (ok : Valid o (.frozen o) m) (res : Res m o)
     (step : stepAt c env m src = some n) : Res n o := by
   have rel := FrameStep.stepAt_rel inv step
-  have grow : ∀ y, (m.counts y).started ≤ (n.counts y).started := fun y => (rel.grow y).2
   intro present
+  refine rel.objectReserved (o := o) ?_ ((life_ne n o).mp present)
   by_cases old : life m o = none
   · rcases stepSplit step with strand | quiet
     · have born := (law ok strand).born old present
       obtain ⟨x, hx⟩ := strandOf strand
       rw [born]
-      exact FrameStep.reservedGrow (inv.origin hx) grow
+      exact inv.origin hx
     · exact ((present ((quiet ok).live.trans old)).elim)
-  · exact FrameStep.reservedGrow (res old) grow
+  · exact res old
 
 theorem resAlong (law : StepLaw c) {env : Env} {u v : Machine P} {o : ObjId}
     (inv : FrameStep.Inv u) (ok : Valid o (.frozen o) u) (res : Res u o)

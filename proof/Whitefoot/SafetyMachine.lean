@@ -7,14 +7,13 @@ public import Whitefoot.ConcurrencyProof.StepWalk
 /-!
 # What the machine gives the safety statement (part L14)
 
-Facts of the machine alone. An execution under any environment is one
-under the same environment with every order open, so code safe with every
-order open is safe under the environment itself, exhaustion and all
-(`SafeRunsUnderEnv`); `SafeRuns` is of the first kind. And an execution ends
+Opening orders preserves safety up to a delayed guard decision. Retain
+the prefix and the precise decision at which the two executions differ.
+An execution ends
 by its own source only at the return of its entry's activation or at a
 context's end event [EFF-4] (`EndsOnlyByItsSource`). Each operation of a step keeps the
 execution's end, the record of launches, the sites' members and each origin's
-count of sites (`Machine.kept`), which only an overlap site changes otherwise.
+count of sites (`Machine.kept`), except at a launch or retirement of a private subtree.
 -/
 
 @[expose] public section
@@ -35,12 +34,23 @@ def SafeRunsUnderEnv : Prop :=
     ∀ m : Machine P, Reaches c env (Machine.start c) m →
       (∀ s why, stepStrand c env m s ≠ .stop (.stuck why)) ∧ ¬ Race m.trace
 
-/-- A strand stuck under an environment is stuck with every order open. -/
+/-- An ordered failure with a different open result can only be the
+cleanup refusal at a delayed true decision. -/
 theorem stuck_unordered {m : Machine P} {s : StrandId} {why : String}
     (h : stepStrand c env m s = .stop (.stuck why)) :
-    stepStrand c env.unordered m s = .stop (.stuck why) := by
+    stepStrand c env.unordered m s = .stop (.stuck why) ∨
+      (DelayedAt c env m (.strand s) ∧ why = "a guard retry before private cleanup") := by
   cases hx : m.exhausted env with
-  | false => rw [← stepStrand_unordered_of_not_exhausted hx, h]
+  | false =>
+    rcases stepStrand_open_cases (c := c) (s := s) hx with same | ⟨t, found, delay⟩
+    · exact .inl (same.symm.trans h)
+    refine .inr ⟨⟨s, t, rfl, found, delay⟩, ?_⟩
+    obtain ⟨g, u, st, eff, _, _, _, closed, _⟩ := delay
+    rw [closed] at h
+    simp only [settleGuard] at h
+    repeat' split at h
+    all_goals cases h
+    rfl
   | true =>
     exfalso
     cases he : m.ended with
@@ -53,10 +63,38 @@ theorem stuck_unordered {m : Machine P} {s : StrandId} {why : String}
         | true => simp [stepStrand, he, hst, hc] at h
         | false => simp [stepStrand, he, hst, hc, hx] at h
 
-theorem safeRunsUnderEnv : SafeRunsUnderEnv := by
-  intro C P _ c env safe m reach
-  obtain ⟨stuck, race⟩ := safe m (reaches_unordered reach)
-  exact ⟨fun s why h => stuck s why (stuck_unordered h), race⟩
+/-- A failure not covered by open-order safety has a first delayed
+decision, either on the path to this machine or at the stuck strand. -/
+theorem safety_or_delay (safe : SafeRuns c env) {m : Machine P}
+    (reach : Reaches c env (Machine.start c) m) :
+    ((∀ s why, stepStrand c env m s ≠ .stop (.stuck why)) ∧ ¬ Race m.trace) ∨
+    ∃ a src, Reaches c env.unordered (Machine.start c) a ∧ DelayedAt c env a src ∧
+      (Reaches c env a m ∧ (a = m ∨ ∃ b, stepAt c env a src = some b ∧ Reaches c env b m)) := by
+  rcases reaches_unordered reach with path | ⟨a, b, src, early, delay, step, rest⟩
+  · obtain ⟨stuck, race⟩ := safe m path
+    by_cases good : ∀ s why, stepStrand c env m s ≠ .stop (.stuck why)
+    · exact .inl ⟨good, race⟩
+    right
+    apply Classical.byContradiction
+    intro absent
+    apply good
+    intro s why h
+    rcases stuck_unordered h with same | ⟨d, _⟩
+    · exact stuck s why same
+    · exact absent ⟨m, .strand s, path, d, .refl _, .inl rfl⟩
+  · exact .inr ⟨a, src, early, delay, .step _ _ _ src step rest, .inr ⟨b, step, rest⟩⟩
+
+/-- With no call guard on the open prefixes, all the ordered cuts
+are safe, including where the trusted base reports exhaustion. -/
+theorem safeRunsUnderEnv_noAttempts (C P : Type) [Code C P] (c : C) (env : Env) (safe : SafeRuns c env)
+    (m : Machine P) (reach : Reaches c env (Machine.start c) m)
+    (plain : ∀ a, Reaches c env.unordered (Machine.start c) a →
+      ∀ s t, a.strand? s = some t → t.attempt = none) :
+    (∀ s why, stepStrand c env m s ≠ .stop (.stuck why)) ∧ ¬ Race m.trace := by
+  apply (safety_or_delay safe reach).resolve_right
+  rintro ⟨a, _, path, ⟨s, t, _, found, _, _, _, _, _, active, _⟩, _⟩
+  rw [plain a path s t found] at active
+  contradiction
 
 /-! ## How an execution ends -/
 
@@ -81,8 +119,7 @@ def EndsOnlyByItsSource : Prop :=
       ((s = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results) ∨
         ∃ fn args status dest, ctl = .endExecution fn args status dest)
 
-/-- What only the end of an execution and the launch of an overlap site
-change: the end's status, the record of launches, the sites' members and how
+/-- What an end, a launch or a retry can change: the end's status, the record of launches, the sites' members and how
 many sites each origin reached. -/
 def Machine.kept (m : Machine P) :
     Option (List Held) × List ((StrandId × Nat) × P) × List (StrandId × MemberKey) × (StrandId → Nat) :=
@@ -370,15 +407,50 @@ theorem joinResults_kept {s : StrandId} {r : StrandReach} :
       · exact joinResults_kept h
     · exact joinResults_kept h
 
-/-- Every control but the three that end the execution or launch a site keeps
-`Machine.kept`: the return of the root context's last activation, a context's end
-event and an overlap site. -/
+/-- The return leaves the tables alone through cleanup. Only the
+reservation of the returning strand can then be retired. -/
+def RetiredSites (st : Strand P) (m n : Machine P) : Prop :=
+  ∃ (g : GuardAttempt P) (u : Machine P), st.attempt = some g ∧ u.kept = m.kept ∧ g.canRetire u st.id = true ∧
+    n.kept = (g.retire u).kept
+
+private theorem resume_kept {m n u : Machine P} {st : Strand P} {fs : List (Frame P)}
+    {order : List StrandId} {eff e : List Effect} {ds : List Place}
+    (same : u.kept = m.kept)
+    (h : resumeCaller order eff u {st with frames := fs} ds = .next n e) :
+    n.kept = m.kept ∨ RetiredSites st m n := by
+  unfold resumeCaller at h
+  split at h
+  · rename_i g active
+    split at h
+    · unfold finishGuard at h
+      split at h
+      · cases h
+      · rename_i answer reads test
+        let v := ({u with store := u.store.setRoot g.result none} : Machine P).emit st.id
+          (g.resultEvents reads)
+        have cut : v.kept = m.kept := (emit_kept _ _ _).trans ((store_kept _ _).trans same)
+        simp only [settleGuard] at h
+        split at h
+        · cases h
+          exact .inl ((emit_kept v st.id (g.header.effects g.target)).trans cut)
+        · split at h
+          · rename_i ready
+            cases h
+            exact .inr ⟨g, v, active, cut, ready, rfl⟩
+          · cases h
+    · cases h
+      exact .inl same
+  · cases h
+    exact .inl same
+
+/-- Excluding launches and execution ends, only a retry changes the tables. -/
 theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (h : applyControl env m st f callers ctl accs eff = .next n e)
     (root : ¬(st.id = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results))
     (stop : ¬∃ fn args status dest, ctl = .endExecution fn args status dest)
-    (site : ¬∃ members cells next, ctl = .overlap members cells next) : n.kept = m.kept := by
+    (site : ¬∃ members cells next, ctl = .overlap members cells next) :
+    n.kept = m.kept ∨ RetiredSites st m n := by
   cases ctl with
   | ret results =>
     have other : (st.id.isEmpty && callers.isEmpty) = false := by
@@ -391,20 +463,26 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
     all_goals first
       | (cases h; done)
       | (rename_i hw
+         refine resume_kept (st := st) ?_ h
+         rw [writePairs_kept hw, dropActivation_kept, emit_kept])
+      | (rename_i hw
          cases h
-         first
-           | (rw [setStrand_kept, lifecycleWrite_kept hw]) <;> kept_close
-           | (rw [setStrand_kept, writePairs_kept hw, dropActivation_kept, emit_kept]) <;> kept_close)
+         left
+         (rw [setStrand_kept, lifecycleWrite_kept hw]) <;> kept_close)
       | (cases h
+         left
          (rw [setStrand_kept, lastReturn_kept]) <;> kept_close)
   | endExecution fn args status dest => exact (stop ⟨fn, args, status, dest, rfl⟩).elim
   | goto next =>
+    left
     cases h
     (rw [setStrand_kept]) <;> kept_close
   | call entry args dests resume =>
+    left
     cases h
     (rw [setStrand_kept, setCounts_kept, emit_kept]) <;> kept_close
   | tail entry args rel =>
+    left
     simp only [applyControl] at h
     split at h
     · cases h
@@ -413,12 +491,15 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
       · cases h
         (rw [setStrand_kept, setCounts_kept, emit_kept]) <;> kept_close
   | start entry args dest next walk =>
+    left
     cases h
     (rw [setStrand_kept, emit_kept, setCounts_kept]) <;> kept_close
   | join next =>
+    left
     cases h
     (rw [setStrand_kept]) <;> kept_close
   | joinOne dest next =>
+    left
     simp only [applyControl] at h
     split at h
     · cases h
@@ -426,6 +507,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
     · cases h
   | overlap members cells next => exact (site ⟨members, cells, next, rfl⟩).elim
   | create kind walk value dest next =>
+    left
     simp only [applyControl] at h
     split at h
     · rename_i n' hc
@@ -433,6 +515,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
       (rw [setStrand_kept, setCounts_kept, create_kept hc]) <;> first | rfl | (rw [StepWalk.create_counts hc] <;> rfl)
     · cases h
   | share obj dest next =>
+    left
     simp only [applyControl] at h
     split at h
     · rename_i n' hc
@@ -440,6 +523,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
       (rw [setStrand_kept, share_kept hc]) <;> kept_close
     · cases h
   | close handle dest next =>
+    left
     simp only [applyControl] at h
     split at h
     · rename_i n' p hc
@@ -447,6 +531,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
       (rw [setStrand_kept, close_kept hc]) <;> kept_close
     · cases h
   | scopeExit ends rel next =>
+    left
     simp only [applyControl] at h
     split at h
     · cases h
@@ -456,6 +541,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
       · (rw [emit_kept]) <;> kept_close
     · cases h
   | atomicBegin target header next =>
+    left
     simp only [applyControl] at h
     split at h
     · cases h
@@ -465,6 +551,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
         (rw [setStrand_kept, beginStatements_kept hc]) <;> kept_close
       · cases h
   | atomicEnd next =>
+    left
     simp only [applyControl] at h
     split at h
     · rename_i n' p hc
@@ -472,6 +559,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
       (rw [setStrand_kept, completeStatement_kept hc]) <;> kept_close
     · cases h
   | host fn args waits dest writes next =>
+    left
     simp only [applyControl] at h
     split at h
     · split at h
@@ -487,6 +575,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
           (rw [setStrand_kept, lifecycleWrite_kept hd, writePairs_kept hw, emit_kept, setCounts_kept]) <;> kept_close
         · cases h
   | input dest next =>
+    left
     simp only [applyControl] at h
     split at h
     · rename_i n' hc
@@ -550,16 +639,19 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
   by_cases site : ∃ members cells next, ctl = .overlap members cells next
   · obtain ⟨_, _, _, rfl⟩ := site
     exact (overlap_kept h).1.trans hm
-  · exact (Machine.ended_of_kept (applyControl_kept h root stop site)).trans hm
+  · rcases applyControl_kept h root stop site with kept | ⟨g, u, _, cut, _, endEq⟩
+    · exact (Machine.ended_of_kept kept).trans hm
+    · exact (Machine.ended_of_kept endEq).trans ((Machine.ended_of_kept cut).trans hm)
 
-/-- Only an overlap site changes the record of launches, the sites' members or
-a count of sites. -/
+/-- Outside a launch the site tables are unchanged or filtered by the returning attempt. -/
 theorem applyControl_sites {m n : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (h : applyControl env m st f callers ctl accs eff = .next n e)
-    (site : ¬∃ members cells next, ctl = .overlap members cells next) : n.kept.2 = m.kept.2 := by
+    (site : ¬∃ members cells next, ctl = .overlap members cells next) :
+    n.kept.2 = m.kept.2 ∨ RetiredSites st m n := by
   by_cases root : st.id = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results
   · obtain ⟨id, rfl, results, rfl⟩ := root
+    left
     simp only [applyControl, id, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at h
     split at h
     · cases h
@@ -567,13 +659,26 @@ theorem applyControl_sites {m n : Machine P} {st : Strand P} {f : Frame P} {call
       exact (congrArg Prod.snd (emit_kept _ _ _)).trans rfl
   by_cases stop : ∃ fn args status dest, ctl = .endExecution fn args status dest
   · obtain ⟨fn, args, status, dest, rfl⟩ := stop
+    left
     simp only [applyControl] at h
     split at h
     · cases h
     · cases h
       refine (congrArg Prod.snd ((setCounts_kept _ _ _ ?_).trans (emit_kept _ _ _))).trans rfl
       rw [StepWalk.counts_emit] <;> rfl
-  exact congrArg Prod.snd (applyControl_kept h root stop site)
+  exact (applyControl_kept h root stop site).imp_left (congrArg Prod.snd)
+
+/-- A retry filters existing members, so it never adds a first frame. -/
+theorem applyControl_no_new_members {m n : Machine P} {st : Strand P} {f : Frame P}
+    {callers : List (Frame P)} {ctl : Control P} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env m st f callers ctl accs eff = .next n e)
+    (site : ¬∃ members cells next, ctl = .overlap members cells next) :
+    n.members.Sublist m.members := by
+  rcases applyControl_sites h site with same | ⟨g, u, _, cut, _, retired⟩
+  · have eq : n.members = m.members := congrArg (·.2.1) same
+    simpa only [eq] using List.Sublist.refl m.members
+  · rw [Machine.members_of_kept retired, ← Machine.members_of_kept cut]
+    exact List.filter_sublist
 
 theorem pendingStep_kept {m n : Machine P} {st : Strand P} {p : Pending} {e : List Effect}
     (h : pendingStep m st p = .next n e) : n.kept = m.kept := by
