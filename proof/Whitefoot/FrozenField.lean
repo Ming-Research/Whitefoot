@@ -32,7 +32,7 @@ theorem executed (run : execRow r (withField true field p k) s prior = .ok out e
   cases h with
   | owned v =>
     cases v <;> try cases run
-    exact ⟨_, hd, hv, run⟩
+    exact ⟨_, rfl, rfl, run⟩
   | ref => cases run
   | range => cases run
 
