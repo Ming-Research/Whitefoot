@@ -23,6 +23,7 @@ the one state is one it admits of the other.
 namespace Kernel.SiteEdges
 
 open StateProof StateProof.SourceEdges DescribeProof.Formed SiteSteps
+open QuotientProof (silent undecided)
 open SoloArgumentNames (Free)
 
 variable {src : Source}

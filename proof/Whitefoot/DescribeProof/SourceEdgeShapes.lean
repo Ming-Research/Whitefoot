@@ -74,7 +74,7 @@ theorem site_word (pos : SPos) (phase : Nat) (w : String) {c : Char} (last : w.t
 theorem site_arm (pos : SPos) (phase k : Nat) : ¬ Tabled s!"{pos}.{phase} {s!"arm {k}"}" := by
   show ¬ Tabled (toString pos ++ "." ++ toString phase ++ " " ++ ("arm " ++ toString k))
   rw [← String.append_assoc]
-  exact untabled ((stem_number _ k).trans (stem_word _ "arm " (by decide) (by decide))) (by decide) (by decide)
+  exact untabled ((stem_number _ k).trans (stem_word _ "arm " (c := ' ') (by decide) (by decide))) (by decide) (by decide)
 
 theorem _root_.Kernel.SoloArgumentNames.Marked.unlike {name : String} (h : Marked name) : Unlike name :=
   ⟨'.', h, by decide⟩

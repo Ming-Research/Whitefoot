@@ -328,7 +328,7 @@ structure Differ (N : String → Prop) (s t : State σ) : Prop where
   facts : FactsDiffer s t
   same : ∀ f : Fact, ¬ N f.id → (f ∈ t.facts ↔ f ∈ s.facts)
 
-theorem addFact_mem (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
+theorem mem_addFact (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
     (route : Option (String × String)) (f : Fact) :
     f ∈ (st.addFact id c s src route).facts ↔
       f ∈ st.facts ∨
@@ -372,7 +372,7 @@ theorem addFact (h : Differ N s t) (id : String) (c : Cond) (f : Stated) (src : 
     obtain ⟨⟨H, rfl⟩, _⟩ := h.facts
     exact ⟨F, by rw [eq, eq']⟩
   · rw [addFact_ids, addFact_ids, h.facts.2 y word]
-  · rw [addFact_mem, addFact_mem, h.same g off]
+  · rw [mem_addFact, mem_addFact, h.same g off]
     constructor <;> rintro (old | ⟨rfl, new⟩)
     · exact .inl old
     · exact .inr ⟨rfl, fun mem => new ((h.ids off).2 mem)⟩
