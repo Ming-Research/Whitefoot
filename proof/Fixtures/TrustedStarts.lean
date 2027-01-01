@@ -1084,7 +1084,8 @@ private def preparedClear (safety : Bool) : Bool := Id.run do
   let some defs := sourceDefinitions inv {} apps | return false
   let prm := linkedParams (CallForms.params []) (executionCells inv {}) apps (defs.map (·.fn))
     [(("main", 7), .supplied 1)]
-  let R := SafetyControls.reader ⟨{ aliases := [], fns := [] }, prm⟩
+  let R := { SafetyControls.reader ⟨{ aliases := [], fns := [] }, prm⟩ with
+    library := fun _ => ⟨inv, apps, fun _ => false⟩ }
   let build := fun ks => R.executionOf SafetyControls.program inv entry ks {}
   let some c := build keys | return false
   let some wrong := build [key, other] | return false
@@ -1098,7 +1099,8 @@ private def preparedClear (safety : Bool) : Bool := Id.run do
   let args := TargetInstallation.bindings target [.ref p]
   unless args == [("window", .ref p), (entryName "window", .ref p)] do return false
   let st := bindArgs before a args
-  let row := if safety then Code.rowAt (R.code SafetyControls.program) else Code.rowAt c
+  let some machine := R.codeFor SafetyControls.program {} | return false
+  let row := if safety then Code.rowAt machine else Code.rowAt c
   let changed := st.setRoot (.binding a "window") (some (.ref second))
   let .ok bad _ (.scopeExit [] [] _) := execRow {} (row q a) changed [] | return false
   unless bad.get? p == some full && bad.get? second != some full &&
@@ -1120,17 +1122,19 @@ private def preparedClose (direct spawned safety : Bool) : Bool := Id.run do
   let p := if spawned then base else { base with text := base.text.replace "spawn shared_close" "shared_close" }
   let some l := p.linked | return false
   let src := SafetyControls.program
-  let R := { SafetyControls.reader ⟨l.src, l.prm⟩ with
-    sites := fun _ => sitesOf l.prm l.src }
   let apps : List Prelude.Application := p.picks.zipIdx.map fun ((name, types, consts), i) =>
     { id := s!"{name}#{i}", name, types, consts }
   let inv := Inventory.of p.own
+  let R := { SafetyControls.reader ⟨l.src, l.prm⟩ with
+    sites := fun _ => sitesOf l.prm l.src
+    library := fun _ => ⟨inv, apps, fun _ => false⟩ }
   let some c := R.executionCode src inv apps p.env.inputs | return false
+  let some machine := R.codeFor src p.env.inputs | return false
   let layout := c.layout (R.layout src)
   let i := if direct then 0 else 1
   let name := s!"shared_close#{i}"
   let input := if direct then handleInput else {}
-  let ms := if safety then traceFrom (R.code src) p.env input else traceFrom c p.env input
+  let ms := if safety then traceFrom machine p.env input else traceFrom c p.env input
   let hit := fun q => ms.any fun m => (readyOf m).any fun (s, f) =>
     (!s.isEmpty) == spawned && f.point == q && layout.supplied f.point == some name
   return layout.entry name == some (suppliedPt i) && hit (suppliedPt i) && hit (resumePt i) &&
@@ -1168,7 +1172,8 @@ private def preparedSegments (safety : Bool) (ns : List Nat) : Bool := Id.run do
   let some defs := sourceDefinitions inv {} apps | return false
   let prm := linkedParams (CallForms.params []) (executionCells inv {}) apps (defs.map (·.fn))
     [(("main", 7), .supplied 0)]
-  let R := SafetyControls.reader ⟨{ aliases := [], fns := [] }, prm⟩
+  let R := { SafetyControls.reader ⟨{ aliases := [], fns := [] }, prm⟩ with
+    library := fun _ => ⟨inv, apps, fun _ => false⟩ }
   let some c := R.executionCode SafetyControls.program inv apps {} | return false
   let some t := c.sites.base.params.target "main" 7 | return false
   let .supplied q := t.kind | return false
@@ -1178,7 +1183,8 @@ private def preparedSegments (safety : Bool) (ns : List Nat) : Bool := Id.run do
   let from_ := Held.range p.run ((List.range ns.length).map fun i => p.below (Layout.slotPath i))
   let before : Store := { roots := [(p.root, arr)], acts := [([], 0)] }
   let st := bindArgs before a (TargetInstallation.bindings t [from_, .owned (codeV 7)])
-  let row := if safety then Code.rowAt (R.code SafetyControls.program) else Code.rowAt c
+  let some machine := R.codeFor SafetyControls.program {} | return false
+  let row := if safety then Code.rowAt machine else Code.rowAt c
   let .ok out _ (.ret [v]) := execRow {} (row q a) st [] | return false
   return out.get? p == some arr && segmentsMatch ns v
 

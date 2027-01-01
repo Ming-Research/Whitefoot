@@ -16,13 +16,6 @@ release order. A missing resolution stays missing.
 namespace Kernel.Reader
 open Prelude
 
-def executionCode (R : Reader) (src : SourceProgram) (inv : Inventory)
-    (apps : List Application) (inputs : Inputs) : Option LinkedSites := do
-  let definitions ← sourceDefinitions inv inputs apps
-  let sites := R.code src
-  let params := linkedParams sites.base.params (executionCells inv inputs) apps (definitions.map (·.fn)) []
-  return { sites := { sites with base := { sites.base with params } }, definitions }
-
 variable {R : Reader} {src : SourceProgram} {inv : Inventory} {apps : List Application}
   {inputs : Inputs} {c : LinkedSites}
 
@@ -127,5 +120,37 @@ theorem execution_projection (R : Reader) (src : SourceProgram) (inv : Inventory
     obtain ⟨dl, ds, dp, _⟩ := execution_parts r
     have layout := LinkedSites.same_layout (c := b) (other := d) bl dl (R.layout src)
     simp only [r, Option.map_some, bs, bp, ds, dp, layout]
+
+theorem codeFor_origin (prepared : R.codeFor src inputs = some c) :
+    c.indirect = (R.library src).indirect := by
+  unfold codeFor executionCode at prepared
+  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp prepared
+  cases Option.some.inj eq
+  rfl
+
+/-- The operation and operand order come from the indexed definition.
+Only the saved caller determines whether it was named directly. -/
+theorem codeFor_window (prepared : R.codeFor src inputs = some c)
+    {i : Nat} {d : Definition SourcePt} (found : c.definitions[i]? = some d)
+    (caller : SourcePt) :
+    Code.windowEntry c (suppliedPt i) caller =
+      d.windowEntry (!(R.library src).indirect caller) := by
+  change (c.definitions[i]?.bind fun defn => defn.windowEntry (!c.indirect caller)) = _
+  rw [found, Option.bind_some, codeFor_origin prepared]
+
+/-- An input change can neither invalidate the link nor move an entry
+or continuation. The static choice of call form is shared as well. -/
+theorem codeFor_inputs (prepared : R.codeFor src inputs = some c) (other : Inputs) :
+    ∃ d, R.codeFor src other = some d ∧
+      d.layout (R.layout src) = c.layout (R.layout src) ∧
+      d.indirect = c.indirect ∧ d.sites.base.source = c.sites.base.source ∧
+      d.sites.sites = c.sites.sites := by
+  obtain ⟨d, right⟩ := execution_available prepared other
+  obtain ⟨cl, cs, cp, _⟩ := execution_parts prepared
+  obtain ⟨dl, ds, dp, _⟩ := execution_parts right
+  have linked : R.codeFor src other = some d := right
+  exact ⟨d, linked, LinkedSites.same_layout (c := d) (other := c) dl cl _,
+    (codeFor_origin linked).trans (codeFor_origin prepared).symm,
+    ds.trans cs.symm, dp.trans cp.symm⟩
 
 end Kernel.Reader

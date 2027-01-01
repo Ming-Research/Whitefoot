@@ -5,6 +5,7 @@ public import Whitefoot.StateJudgments
 public import Whitefoot.StateStatements
 public import Whitefoot.StatementsL3
 public import Whitefoot.SourceSites
+public import Whitefoot.Prelude.LinkedSites
 public import Whitefoot.MemberView
 public import Whitefoot.LaunchViews
 public import Whitefoot.SourceViews
@@ -87,9 +88,18 @@ structure PointLayout (P : Type) where
   entry : String → Option P
   supplied : P → Option String := fun _ => none
 
+/-- The concrete PRE-1 instances in the order used by the call targets.
+The call form belongs to the caller, even when two calls select the same
+instance. None of these choices depends on the execution's inputs. -/
+structure SourceLibrary where
+  inventory : Inventory
+  applications : List Prelude.Application
+  indirect : SourcePt → Bool
+
 /-- What acceptance and execution read of a program, each a function of its
 records. Each group names the chapters whose views it gives. -/
 structure Reader where
+  library : SourceProgram → SourceLibrary
   /-- The source the rows run, every name of the program resolved to one
   function of it, whose entry is named `main` [PROG-3]. -/
   source : SourceProgram → Source
@@ -172,6 +182,22 @@ variable (R : Reader)
 the rows of its overlap sites. -/
 def code (src : SourceProgram) : SiteCode :=
   { base := { source := R.source src, params := R.params src }, sites := R.sites src }
+
+open Prelude in
+/-- Keep the source sites and refresh supplied targets with the same
+release walks as the executable definitions. -/
+def executionCode (src : SourceProgram) (inv : Inventory)
+    (apps : List Application) (inputs : Inputs) : Option LinkedSites := do
+  let definitions ← sourceDefinitions inv inputs apps
+  let sites := R.code src
+  let params := linkedParams sites.base.params (executionCells inv inputs) apps (definitions.map (·.fn)) []
+  return { sites := { sites with base := { sites.base with params } }, definitions, indirect := (R.library src).indirect }
+
+/-- A failed specialization leaves no executable code. An empty library
+still gives a machine for the source and its host calls. -/
+def codeFor (src : SourceProgram) (inputs : Inputs) : Option Prelude.LinkedSites :=
+  let lib := R.library src
+  R.executionCode src lib.inventory lib.applications inputs
 
 /-- Whether a point stands in a function of the program's source. A frame at
 any other point runs a definition the build supplies, in which the checker

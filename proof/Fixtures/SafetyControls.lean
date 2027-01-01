@@ -117,6 +117,7 @@ code does. What the states refuse of the code's operations is judged under
 `sp`. -/
 def readerOver (σ : StateSetting) (sp : SourceStateParams σ)
     (derives : State σ → Obligation → Bool) (history : Array Event → σ.History) (c : SourceCodeK) : Reader where
+  library _ := ⟨Inventory.of [], [], fun _ => false⟩
   source _ := c.source
   params _ := c.params
   sites _ := []
