@@ -47,6 +47,7 @@ def bodyInputs (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) :
         host := if f.host then some ⟨f.name, f.boundary.waits⟩ else none }
     return (f.name, sig)
   return { prm, src := b.source, tc := I.cells, types := b.types, sigs
+           atomicModules := b.atomicModules
            windowRow := fun n => (o.app? n).any fun (a, s) => (windowRow? a s).isSome }
 
 structure Points where
