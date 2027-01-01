@@ -62,13 +62,6 @@ def add (k : Kept) (m : Machine P) : Machine P :=
 /-- Machine `q` holds what `m` holds and what is kept, its lists in any order. -/
 def Carries (k : Kept) (m q : Machine P) : Prop := Machine.Alike (k.add m) q
 
-/-- A name stays among the kept: it is not bound again and its activation goes
-on. -/
-def stays (now : Store) (r : Root) : Bool := (now.root? r).isNone && now.rootExists r
-
-/-- What is kept after a step. -/
-def after (k : Kept) (now : Store) : Kept := ⟨k.roots.filter fun x => stays now x.1, k.ended.filter (stays now)⟩
-
 /-- Whether a name is one of the activation `base`. -/
 def ofAct (base : ActId) : Root → Bool
   | .binding a _ => a == base
@@ -79,23 +72,24 @@ def left (base : ActId) (was now : Store) : List (Root × Held) :=
   was.roots.filter fun x => ofAct base x.1 && x.2.targets.isSome && (now.root? x.1).isNone
 
 /-- What is kept after the last step of an iteration reached from `base`, where
-the scopes of `ended` had ended before it. -/
+`k` is left of what was kept before and the scopes of `ended` had ended before
+the step. -/
 def finish (k : Kept) (base : ActId) (ended : List Root) (was now : Store) : Kept :=
-  ⟨left base was now ++ (k.after now).roots,
-    ended.filter (fun r => ofAct base r && (now.root? r).isNone) ++ (k.after now).ended⟩
+  ⟨left base was now ++ k.roots, ended.filter (fun r => ofAct base r && (now.root? r).isNone) ++ k.ended⟩
 
 /-- When references may be kept beside a store in the statements' names, where
 `scope` holds of the names in scope there: the iteration that made each has
 finished, so that its name holds nothing; its activation goes on; its scope has
 ended; it is a reference, for which a release has nothing to do; its name is not
-in scope; and no reference in scope points to it. -/
+that of a member's copy, nor in scope; and no reference in scope points to it. -/
 structure Stands (k : Kept) (s : Store) (scope : Root → Prop) : Prop where
   distinct : k.names.Nodup
   over : ∀ x ∈ k.roots, x.1 ∈ k.ended
   unheld : ∀ r ∈ k.ended, s.root? r = none
   finished : ∀ x ∈ k.roots, s.root? x.1 = none
-  exist : ∀ x ∈ k.roots, s.rootExists x.1 = true
+  exist : ∀ r ∈ k.ended, s.rootExists r = true
   reference : ∀ x ∈ k.roots, x.2.targets.isSome = true
+  uncopied : ∀ x ∈ k.roots, ∀ act i, x.1 ≠ (copyPlace act i).root
   unscoped : ∀ x ∈ k.roots, ¬ scope x.1
   unpointed : ∀ x ∈ k.roots, ∀ r h, scope r → s.root? r = some h → ∀ q ∈ h.targets.getD [], q.root ≠ x.1
 
@@ -106,6 +100,7 @@ theorem empty_stands (s : Store) (scope : Root → Prop) : Stands {} s scope whe
   finished _ h := nomatch h
   exist _ h := nomatch h
   reference _ h := nomatch h
+  uncopied _ h := nomatch h
   unscoped _ h := nomatch h
   unpointed _ h := nomatch h
 
@@ -262,66 +257,58 @@ structure Turn (s t : Store) (scope next : Root → Prop) : Prop where
     t.root? q.root ≠ none ∨
       ∃ r' h', scope r' ∧ s.root? r' = some h' ∧ ∃ q' ∈ h'.targets.getD [], q'.root = q.root
 
-theorem mem_after {k : Kept} {t : Store} {x : Root × Held} :
-    x ∈ (k.after t).roots ↔ x ∈ k.roots ∧ t.root? x.1 = none ∧ t.rootExists x.1 = true := by
-  simp [after, stays, List.mem_filter]
-
-theorem ended_after {k : Kept} {t : Store} {r : Root} :
-    r ∈ (k.after t).ended ↔ r ∈ k.ended ∧ t.root? r = none ∧ t.rootExists r = true := by
-  simp [after, stays, List.mem_filter]
-
-/-- The conditions go from step to step. -/
-theorem Stands.after {k : Kept} {s t : Store} {scope next : Root → Prop} (h : k.Stands s scope)
-    (turn : Turn s t scope next) : (k.after t).Stands t next where
-  distinct := List.Pairwise.sublist (List.filter_sublist.map _) h.distinct
-  over x mem := by
-    obtain ⟨old, none_, there⟩ := mem_after.mp mem
-    exact ended_after.mpr ⟨h.over x old, none_, there⟩
-  unheld r mem := (ended_after.mp mem).2.1
-  finished x mem := (mem_after.mp mem).2.1
-  exist x mem := (mem_after.mp mem).2.2
-  reference x mem := h.reference x (mem_after.mp mem).1
+/-- The conditions go from step to step, for what the step leaves of the kept:
+a part, of names that hold nothing after it and exist. -/
+theorem Stands.next {k l : Kept} {s t : Store} {scope next : Root → Prop} (h : k.Stands s scope)
+    (turn : Turn s t scope next) (part : l.roots.Sublist k.roots) (over : ∀ x ∈ l.roots, x.1 ∈ l.ended)
+    (unheld : ∀ r ∈ l.ended, t.root? r = none) (exist : ∀ r ∈ l.ended, t.rootExists r = true) : l.Stands t next where
+  distinct := List.Pairwise.sublist (part.map _) h.distinct
+  over := over
+  unheld := unheld
+  finished x mem := unheld x.1 (over x mem)
+  exist := exist
+  reference x mem := h.reference x (part.subset mem)
+  uncopied x mem := h.uncopied x (part.subset mem)
   unscoped x mem in_ := by
-    obtain ⟨old, none_, _⟩ := mem_after.mp mem
     rcases turn.entered _ in_ with was | value
-    · exact h.unscoped x old was
-    · exact value none_
+    · exact h.unscoped x (part.subset mem) was
+    · exact value (unheld x.1 (over x mem))
   unpointed x mem r v in_ value q at_ same := by
-    obtain ⟨old, none_, _⟩ := mem_after.mp mem
     rcases turn.pointed r v in_ value q at_ with holds | ⟨r', v', was, value', q', at', same'⟩
-    · exact holds (same ▸ none_)
-    · exact h.unpointed x old r' v' was value' q' at' (same'.trans same)
+    · exact holds (same ▸ unheld x.1 (over x mem))
+    · exact h.unpointed x (part.subset mem) r' v' was value' q' at' (same'.trans same)
 
 /-- The last step of an iteration adds its references: the scope of each has
-ended, none may be in scope after it, and none may be pointed to from there. -/
-theorem Stands.finish {k : Kept} {s t : Store} {scope next : Root → Prop} {base : ActId}
-    {ended : List Root} (h : k.Stands s scope) (once : (s.roots.map (·.1)).Nodup) (turn : Turn s t scope next)
-    (on : t.acts.contains base = true) (over : ∀ x ∈ left base s t, x.1 ∈ ended)
+ended, none has the name of a copy, none may be in scope after it, and none may
+be pointed to from there. The names kept before held nothing before the step. -/
+theorem Stands.finish {k : Kept} {s t : Store} {next : Root → Prop} {base : ActId}
+    {ended : List Root} (old : k.Stands t next) (once : (s.roots.map (·.1)).Nodup)
+    (before : ∀ x ∈ k.roots, s.root? x.1 = none) (on : t.acts.contains base = true)
+    (over : ∀ x ∈ left base s t, x.1 ∈ ended) (uncopied : ∀ x ∈ left base s t, ∀ act i, x.1 ≠ (copyPlace act i).root)
     (out : ∀ x ∈ left base s t, ¬ next x.1)
     (free : ∀ x ∈ left base s t, ∀ r v, next r → t.root? r = some v → ∀ q ∈ v.targets.getD [], q.root ≠ x.1) :
     (k.finish base ended s t).Stands t next := by
-  have old := h.after turn
-  have parts : ∀ x ∈ left base s t,
-      ofAct base x.1 = true ∧ t.root? x.1 = none ∧ t.rootExists x.1 = true ∧ x.2.targets.isSome = true := by
-    rintro ⟨r, v⟩ mem
-    obtain ⟨_, conds⟩ := List.mem_filter.mp mem
-    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at conds
-    obtain ⟨⟨of_, held⟩, none_⟩ := conds
-    refine ⟨of_, none_, ?_, held⟩
+  have there : ∀ r, ofAct base r = true → t.rootExists r = true := by
+    intro r of_
     cases r with
     | binding a n =>
       have same : a = base := by simpa [ofAct] using of_
       subst same
       exact on
     | _ => rfl
+  have parts : ∀ x ∈ left base s t, ofAct base x.1 = true ∧ t.root? x.1 = none ∧ x.2.targets.isSome = true := by
+    rintro ⟨r, v⟩ mem
+    obtain ⟨_, conds⟩ := List.mem_filter.mp mem
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at conds
+    exact ⟨conds.1.1, conds.2, conds.1.2⟩
   constructor
-  · change ((left base s t ++ (k.after t).roots).map (·.1)).Nodup
+  · change ((left base s t ++ k.roots).map (·.1)).Nodup
     rw [List.map_append]
     refine List.nodup_append.mpr ⟨List.Pairwise.sublist (List.filter_sublist.map _) once, old.distinct, ?_⟩
     rintro a new b was rfl
     obtain ⟨⟨r, v⟩, at_, rfl⟩ := List.mem_map.mp new
     obtain ⟨y, mem, same⟩ := List.mem_map.mp was
-    have none_ := h.finished y (mem_after.mp mem).1
+    have none_ := before y mem
     rw [same] at none_
     exact root?_ne_none (List.mem_filter.mp at_).1 none_
   · intro x mem
@@ -340,14 +327,20 @@ theorem Stands.finish {k : Kept} {s t : Store} {scope next : Root → Prop} {bas
     rcases List.mem_append.mp mem with new | was
     · exact (parts x new).2.1
     · exact old.finished x was
+  · intro r mem
+    rcases List.mem_append.mp mem with new | was
+    · have conds := (List.mem_filter.mp new).2
+      rw [Bool.and_eq_true] at conds
+      exact there r conds.1
+    · exact old.exist r was
   · intro x mem
     rcases List.mem_append.mp mem with new | was
-    · exact (parts x new).2.2.1
-    · exact old.exist x was
-  · intro x mem
-    rcases List.mem_append.mp mem with new | was
-    · exact (parts x new).2.2.2
+    · exact (parts x new).2.2
     · exact old.reference x was
+  · intro x mem
+    rcases List.mem_append.mp mem with new | was
+    · exact uncopied x new
+    · exact old.uncopied x was
   · intro x mem
     rcases List.mem_append.mp mem with new | was
     · exact out x new

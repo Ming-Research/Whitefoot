@@ -1852,6 +1852,7 @@ public import Whitefoot.OwnProofs.MemberControls
 public import Whitefoot.OwnProofs.MemberStack
 public import Whitefoot.OwnProofs.MemberMachines
 public import Whitefoot.OwnProofs.KeptReferences
+public import Whitefoot.OwnProofs.KeptSteps
 public import Whitefoot.OwnProofs.MemberClock
 public import Whitefoot.OwnProofs.MemberOrder
 public import Whitefoot.OwnProofs.MemberLaunch

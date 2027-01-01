@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.KeptReferences
+import Whitefoot.OwnProofs.KeptSteps
 
 /-! # Which references may be kept after an iteration
 
@@ -20,6 +20,12 @@ theorem stands : kept.Stands now scope where
   finished := by decide
   exist := by decide
   reference := by decide
+  uncopied := by
+    intro x mem act i same
+    cases List.mem_singleton.mp mem
+    have names : ("r" : String) = "%copy" ++ toString i := (Root.binding.inj same).2
+    have first := congrArg (fun s : String => s.toList.head?) names
+    simp at first
   unscoped := by
     intro x mem
     cases List.mem_singleton.mp mem
@@ -32,11 +38,26 @@ theorem stands : kept.Stands now scope where
     intro q at_
     cases at_
 
+/-- The write that binds the name again. -/
+def rebind : List EvKind := EvKind.ofWrite { kind := .write, place := ⟨root "r", []⟩ } ⟨root "r", []⟩ element
+
 /-- The step that binds the name again keeps the new reference alone. -/
-example : (kept.after (now.setRoot (root "r") (some element))).roots = [] := by decide
+example : (KeptSteps.less kept rebind).roots = [] := by decide
 
 /-- The name of the owner stays among the ended ones. -/
-example : (kept.after (now.setRoot (root "r") (some element))).ended = [root "b"] := by decide
+example : (KeptSteps.less kept rebind).ended = [root "b"] := by decide
+
+/-- A row that binds the name again leaves the same store with the reference
+beside as without it. A row that reads the name is no step without the reference
+and is one with it, so the two are compared only where the first goes on. -/
+example :
+    let binds : Row Nat := .write ⟨root "r", []⟩ element (.finish (.goto 1))
+    let reads : Row Nat := .read ⟨root "r", []⟩ fun _ => .finish (.goto 1)
+    let roots := fun (row : Row Nat) (s : Store) => match execRow { redirect := [] } row s [] with
+      | .ok t _ _ => some t.roots
+      | .stuck _ => none
+    roots binds (kept.store now) = roots binds now ∧ (roots binds now).isSome = true ∧
+      roots reads now = none ∧ (roots reads (kept.store now)).isSome = true := by decide
 
 /-- A binding of the iteration whose scope ended and which holds nothing after
 it is among the ended names, whether a reference or not. -/
@@ -49,7 +70,7 @@ example : ¬ (⟨[(root "r", element)], []⟩ : Kept).Stands now scope :=
   fun h => nomatch h.over _ List.mem_cons_self
 
 /-- The reference goes with its activation. -/
-example : (kept.after (now.dropActivation ([], 0))).roots = [] := by decide
+example : (KeptSteps.off kept ([], 0)).roots = [] ∧ (KeptSteps.off kept ([], 1)).roots = kept.roots := by decide
 
 /-- A name still in scope is not kept. -/
 example : ¬ kept.Stands now fun _ => True := fun h => h.unscoped _ List.mem_cons_self trivial
@@ -62,6 +83,11 @@ example : ¬ kept.Stands (now.setRoot (root "q") (some (.ref ⟨root "r", []⟩)
 /-- Nor is an owner, whose release has work to do. -/
 example : ¬ (⟨[(root "r", .owned (.int 64 false 1))], [root "r"]⟩ : Kept).Stands now scope :=
   fun h => nomatch h.reference _ List.mem_cons_self
+
+/-- Nor is one under the name of a member's copy, which a join asks whether it
+holds a value. -/
+example : ¬ (⟨[((copyPlace ([], 0) 1).root, element)], [(copyPlace ([], 0) 1).root]⟩ : Kept).Stands now scope :=
+  fun h => h.uncopied _ List.mem_cons_self ([], 0) 1 rfl
 
 /-- An owner an iteration takes away with it is not among the kept. -/
 example : Kept.left ([], 0) (now.setRoot (root "r") (some (.owned (.int 64 false 1)))) now = [] := by decide
