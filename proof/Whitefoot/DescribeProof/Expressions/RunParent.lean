@@ -179,71 +179,41 @@ theorem align_producer {S : State σ} {init after : List (Act σ)} {act : Act σ
   obtain ⟨first, final⟩ := List.append_inj' (left.symm.trans right) rfl
   exact ⟨first, (List.cons.inj final).1⟩
 
-/-- A range in a place starts at the first range step. Its base
-therefore reaches a reference only by reading a binding. -/
-theorem first_range_read {rd : ActReads σ} {fuel : Nat} {run : RunBorrow} {pr : String}
-    {x : Tok} {above : List Tree} {step : Tree} {acts : List (Act σ)} {at1 : PlaceAt}
-    (plain : ∀ k ∈ above, hasNode k.kids "range_tail" = false)
+/-- The base whose whole run a source divides ends with no step after its reference. -/
+theorem source_bare {rd : ActReads σ} {run : RunBorrow} {at1 : PlaceAt} {ty : σ.Ty} {made : RunSource}
+    (source : runSource rd run at1 ty = some made) (parent : made.parent = some ref)
+    (whole : made.below = [] ∨ made.place ≠ none) : at1.path = [] := by
+  obtain ⟨_, _, _, _, _, _, _, ways⟩ := source_cases source
+  rcases ways with ⟨_, nil, _⟩ | ⟨_, ⟨_, _, _, none_⟩ | ⟨_, none_, _⟩ | ⟨_, absent, below, _⟩⟩
+  · exact nil
+  · cases none_.symm.trans parent
+  · cases none_.symm.trans parent
+  · exact whole.elim (fun nil => below.symm.trans nil) fun place => (place absent).elim
+
+/-- A base that ends with its reference reads a binding. The run of an earlier range of the
+place is followed by the subscript of one of its elements. -/
+theorem range_base_read {rd : ActReads σ} {fuel : Nat} {run : RunBorrow} {pr : String}
+    {x : Tok} {above rest : List Tree} {step : Tree} {acts : List (Act σ)} {at1 : PlaceAt}
+    (start : RootTypes.RunStart pr x above step rest) (range : hasNode step.kids "range_tail" = true)
     (borrowed : runBorrow? (.node pr ((.node "pbase" [.leaf x] :: above) ++ [step])) = some run)
-    (base : placeActs rd name fuel run.base = some (acts, at1)) (through : at1.through = some ref) :
+    (base : placeActs rd name fuel run.base = some (acts, at1)) (through : at1.through = some ref)
+    (bare : at1.path = []) :
     ∃ y r rest, List.lookup y rd.names = some r ∧ acts = .read ref r [] :: rest := by
   cases fuel with
   | zero => unfold placeActs at base; cases base
   | succ fuel =>
     obtain ⟨y, r, steps, kids, scope, ways⟩ := place_cases base
     rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, eq, _, goes, _⟩ |
-      ⟨front, s, rest, _, _, _, _, split_, _, range, _⟩
+      ⟨front, s, after, _, _, _, _, split_, _, earlier, _, _, gives, _⟩
     · cases through.symm.trans none_
     · rw [Option.some.inj (goes.symm.trans through)] at eq
       exact ⟨_, _, _, scope, eq⟩
+    rw [bare] at gives
+    obtain ⟨rfl, _⟩ := steps_none gives
     rw [(run_borrow_parts borrowed).2.2.1, Tree.kids, Tree.kids, List.dropLast_concat] at kids
     have same := (List.cons.inj kids).2
-    rw [same, split_] at plain
-    cases (plain s (by simp)).symm.trans range
-
-/-- Align the forming act with the run of the place. The parent's
-name comes from the base, strictly before both endpoints. -/
-theorem interval_parent_made {S : State σ} {rd : ActReads σ} {p : Tree} {at_ : PlaceAt}
-    {fuel : Nat} {init after : List (Act σ)} {act : Act σ} {parent : String}
-    (laws : StateLaws σ) (wf : S.WellFormed = true)
-    (formed : S.actsFormed ((init ++ [act]) ++ after) = true)
-    (found : placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_))
-    (through : at_.through = some ref) (main : mainName act = some ref)
-    {len root : String} {path : SPath} {tr : σ.Ty} {mode : RangeMode} {e : Term}
-    (interval : act = .formRange ref len root path tr (.interval mode lo hi (some parent)) e) :
-    ∃ y r rest, List.lookup y rd.names = some r ∧ init = .read parent r [] :: rest := by
-  subst act
-  have align := align_producer laws wf formed main
-  cases fuel with
-  | zero => unfold placeActs at found; cases found
-  | succ fuel =>
-    obtain ⟨_, r, _, _, _, ways⟩ := place_cases found
-    rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, eq, _, goes, _⟩ |
-      ⟨_, _, _, _, _, made, tail, _, plain, _, borrowed, ran, _, eq, _, goes, _⟩
-    · cases through.symm.trans none_
-    · cases (align [] (.read (name ++ " reference") r []) tail eq (goes.symm.trans through)).2
-    have named : name ++ " run" = ref := Option.some.inj (goes.symm.trans through)
-    rw [named] at ran
-    cases fuel with
-    | zero => unfold runActs at ran; cases ran
-    | succ fuel =>
-      obtain ⟨bs, at1, ls, lower, us, upper, ty, form, parts, rfl⟩ := run_cases ran
-      have forms := parts.forms
-      cases forms with
-      | known =>
-        obtain ⟨first, final⟩ := align (bs ++ ls ++ us) _ tail eq rfl
-        have same : some parent = made.parent :=
-          congrArg (fun a : Act σ => a.interval?.bind (fun t => t.2.2)) final
-        obtain ⟨y, root', rest, scope, read⟩ :=
-          first_range_read plain borrowed parts.base (parent_through parts.source same.symm)
-        rw [first, read]
-        exact ⟨y, root', rest ++ ls ++ us, scope, rfl⟩
-      | part => cases (align (bs ++ ls ++ us) _ tail eq rfl).2
-      | below =>
-        have regroup : ∀ (ys : List (Act σ)) u v,
-            ys ++ [u, v] = (ys ++ [u]) ++ [v] := fun ys u v => (List.append_assoc ys [u] [v]).symm
-        rw [regroup (bs ++ ls ++ us)] at eq
-        cases (align _ _ tail eq rfl).2
+    rw [same, split_] at start
+    cases start.index earlier range
 
 /-- A freshly projected value cannot already be held. The projection
 does not bind a root, and every value mentioned by an old version was
@@ -314,93 +284,6 @@ theorem projected_temporary {S : State σ} {path : SPath} {ty : σ.Ty}
       apply bne_iff_ne.2
       intro eq
       exact missing (by simp [SNode.reads, kind, eq])
-
-/-- Align the cut with the range step of the place, even if later
-subscripts of the place evaluate other slices. Split the taken prefix
-at the base and both endpoints, before asking for the run target. -/
-theorem GivenCut.slice_operands (given : OperandPremises env start received m prior s f K fn rd q written)
-    (targets : RunTargets R src m prior s f fn rd q written)
-    {p : Tree} {at_ : PlaceAt} {fuel : Nat} {init left more after later : List (Act (R.setting src))}
-    {act : Act (R.setting src)} {S T : State (R.setting src)} {b a c : ArrivalAt (R.setting src)}
-    {held inputs out : SValuation → Prop}
-    (cut : GivenCut R src m prior s f fn rd q written p at_ ref after later T c out)
-    (found : placeActs rd name fuel p = some ((init ++ [act]) ++ left, at_))
-    (main : mainName act = some ref)
-    (edge : Kernel.OnEdge R src m prior s f ((init ++ [act]) ++ (left ++ more)) S b held)
-    (placed : NamesPlaced rd.names f.readAct S b held)
-    (taken : ActsTaken (R.setting src) S init b a held inputs) :
-    ∀ result len parent mode lower upper ty extent,
-      act = .slice result len parent mode lower upper ty extent →
-      (FirstRead S init parent ∨ ∃ pre source path partTy,
-        init = pre ++ [.refPart parent source path partTy] ∧ path ≠ [] ∧ FirstRead S pre source) ∧
-      SliceRuns (S.applyAll init) a inputs parent := by
-  intro result len parent mode lower upper ty extent isSlice
-  subst act
-  have same : result = ref := Option.some.inj main
-  subst result
-  obtain ⟨_, _, prem⟩ := given.premises
-  obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
-  rw [← List.append_assoc, FormsProof.actsFormed_append, Bool.and_eq_true] at formed
-  have align := align_producer prem.laws wf formed.1 main
-  cases fuel with
-  | zero => unfold placeActs at found; cases found
-  | succ fuel =>
-    obtain ⟨x, r, steps, kids, _, ways⟩ := place_cases found
-    have through := cut.cut.through
-    rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, eq, _, goes, _⟩ |
-      ⟨above, step, rest, run, acts, made, tail, split_, plain, range, borrowed, ran, _, eq, _, goes, _⟩
-    · cases through.symm.trans none_
-    · have bad := (align [] (.read (name ++ " reference") r []) tail eq (goes.symm.trans through)).2
-      cases bad
-    have named : name ++ " run" = ref := Option.some.inj (goes.symm.trans through)
-    rw [named] at ran
-    have mem := (walkedOn_steps given cut.cut.is cut.cut.walked kids).2 above step rest split_ plain range
-    have origin := origin_range cut.cut.walked.2 cut.cut.is (by rw [kids, split_])
-      (x := x) (above := above) (step := step) (rest := rest)
-    cases fuel with
-    | zero => unfold runActs at ran; cases ran
-    | succ fuel =>
-      obtain ⟨bs, at1, ls, lo', us, hi', tr, form, parts, rfl⟩ := run_cases ran
-      have forms := parts.forms
-      cases forms with
-      | known root path place =>
-        have bad := (align (bs ++ ls ++ us) _ tail eq rfl).2
-        cases bad
-      | below par baseTy _ parentEq nonempty _ =>
-        have regroup : ∀ (ys : List (Act (R.setting src))) u v,
-            ys ++ [u, v] = (ys ++ [u]) ++ [v] := fun ys u v => (List.append_assoc ys [u] [v]).symm
-        rw [regroup (bs ++ ls ++ us)] at eq
-        obtain ⟨first, final⟩ := align _ _ tail eq rfl
-        cases final
-        subst init
-        obtain ⟨_, _, tail', binding, read⟩ :=
-          first_range_read plain borrowed parts.base (parent_through parts.source parentEq)
-        obtain ⟨_, _, listed⟩ := given.reads
-        have own := (edge.named prem.accepts prem.reads prem.laws given.fn_ listed binding).1
-        refine ⟨.inr ⟨_, _, _, _, rfl, nonempty, _, tail' ++ ls ++ us, own, ?_⟩, ?_⟩
-        · rw [read] <;> rfl
-        rw [State.applyAll_append]
-        obtain ⟨pre, _⟩ := RootTypes.formed_append (RootTypes.formed_append formed.1).1
-        obtain ⟨before, part⟩ := RootTypes.formed_append pre
-        intro v _ _ rb es ks value
-        exact False.elim (RunOrigins.part_not_range prem.laws (acts_wellFormed prem.laws wf before)
-          (RootTypes.formed_cons part).1 value)
-      | part par _ source _ =>
-        obtain ⟨first, final⟩ := align (bs ++ ls ++ us) _ tail eq rfl
-        cases final
-        subst init
-        rw [List.append_assoc bs ls us] at taken ⊢
-        obtain ⟨c0, out0, base, ends⟩ := taken_split bs taken
-        rw [State.applyAll_append]
-        obtain ⟨_, _, tail', binding, read⟩ :=
-          first_range_read plain borrowed parts.base (parent_through parts.source source)
-        obtain ⟨_, _, listed⟩ := given.reads
-        have own := (edge.named prem.accepts prem.reads prem.laws given.fn_ listed binding).1
-        suffices h : ActsMake bs parent ∧ SliceRuns ((S.applyAll bs).applyAll (ls ++ us)) a inputs parent from
-          ⟨.inl ⟨_, tail' ++ (ls ++ us), own, by rw [read] <;> rfl⟩, h.2⟩
-        refine SliceRuns.of_parts given targets parts rfl borrowed mem origin
-          (later := left ++ more) ?_ placed base ends source rfl
-        simpa only [List.append_assoc] using edge
 
 /-- Recover the same parent, including its base and keys, for every
 covered valuation at the endpoint cut. Only the run-target clause of

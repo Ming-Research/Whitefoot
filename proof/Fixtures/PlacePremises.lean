@@ -626,8 +626,8 @@ theorem measures_apart (src : Source) : MeasuredSteps measuresApart src := by
   rfl
 
 theorem measures_mixed (src : Source) :
-    ¬ MeasuredSteps { DeclaredPlaces.params with measure := fun _ _ => some (.constant 4), step := fun _ _ => some 0 } src :=
-  fun apart => absurd (apart (.node "step" []) (.constant 4) rfl) (fun none_ => by cases none_)
+    ¬ MeasuredSteps { DeclaredPlaces.params with measure := fun _ _ => some (.word [Layout.len]), step := fun _ _ => some 0 } src :=
+  fun apart => absurd (apart (.node "step" []) (.word [Layout.len]) rfl) (fun none_ => by cases none_)
 
 /-- A setting that types every value as each type. -/
 def loose : StateSetting := { cx with typed := fun _ _ => true }

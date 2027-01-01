@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.RunParent
 public import Whitefoot.DescribeProof.Expressions.OwnNames
 public import Whitefoot.DescribeProof.Expressions.RunOperands
+public import Whitefoot.DescribeProof.Expressions.RunSources
 public import Whitefoot.DescribeProof.Expressions.PlacePremises
 public import Whitefoot.DescribeProof.HeldReferences.Spots
 
@@ -235,145 +236,41 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
     ∀ x ∈ h.typedPlaces ty, ∃ ver base, st.rootVer t.root = some ver ∧ st.tyOf ver = some base ∧
       ∃ u ∈ rootSpots (R.setting src) st v c t.root, LedFrom (R.setting src) c.store u.1 u.2 x.1 x.2 := by
   obtain ⟨name, fuel, init, act, rest, ops, st0, b, held, a, inputs, found, main, empties, left, full, placed, prefixTaken,
-      edge, wf, formed, last, made, eq⟩ :=
+      edge, _, _, last, _, eq⟩ :=
     cut.producer given holds
+  by_cases run : IntervalSourceAct act ref ∨ SliceSourceAct act ref
+  case neg =>
+    exact starts cut v holds covers ⟨name, fuel, init, act, rest, ops, st0, b, held, a, inputs, found, main,
+      empties, left, fun is => run (.inl is), fun is => run (.inr is), prefixTaken, edge, last, eq⟩
+      h tr ty content type refers ordinary t one
+  refine RunOrigins.at_selected one ?_ one
+  obtain ⟨_, _, prem⟩ := given.premises
   have since : OnEdge R src m prior s f ((init ++ [act]) ++ (rest ++ (ops ++ later))) st0 b held := by
     rw [← List.append_assoc rest, left]
     exact full
-  have evals : Formed.ArgumentActs init := fun x mem =>
-    (Formed.argument_walks rd fuel).place name p _ found x
-      (List.mem_append_left _ (List.mem_append_left _ mem))
-  by_cases direct : IntervalSourceAct act ref
-  · obtain ⟨len, root, path, result, mode, lo, hi, parent, e, rfl⟩ := direct
-    subst st
-    obtain ⟨_, _, prem⟩ := given.premises
-    have entry : HeldReferences.HasEntry (st0.applyAll init) := by
-      obtain ⟨initial, _, before, tail, _, listed, state, _⟩ := edge
-      rw [List.append_assoc] at listed
-      rw [state]
-      exact HeldReferences.transfer_entry (FormalsApart.runsKnown given.covered given.formed prem) prem.accepts listed
-    obtain ⟨_, _, source⟩ := KnownReferents.FixedSource.interval formed
-    unfold State.tyOf at type
-    rw [source.canon, source.node] at type
-    have resultEq : result = tr := Option.some.inj type
-    subst result
-    cases parent with
-    | none =>
-      obtain ⟨_, selected, _, _, _, origin⟩ :=
-        RunOrigins.direct_taken prem.laws entry formed made covers content refers
-      exact RunOrigins.at_selected selected origin one
-    | some parent =>
-      obtain ⟨same, u, batch, admitted, before, fresh, taken, afterAct, value⟩ :=
-        IntervalInput.formRange prem.laws wf formed made covers content
-      subst c
-      obtain ⟨names, tail, ready, kept⟩ := given.run_operands_at edge admitted before
-      have valid : PassedLive.ParentValid (st0.applyAll init) a u parent :=
-        PassedLive.parent_valid List.mem_cons_self fresh taken
-      have foundPlace := found
-      have supplied : Later (st0.applyAll init) (st0.applyAll init) u (u.supply batch) := .supply wf fresh
-      obtain ⟨_, selected, _, _, _, origin⟩ :=
-        RunOrigins.parent_taken prem.laws formed taken afterAct value (ty := ty) (fun b es ks found => by
-          rw [evalAll_supply u _ batch fresh] at found
-          obtain ⟨known, typed, target, picked, rootEq, _, current⟩ :=
-            RunOrigins.interval_parent prem.laws wf ready kept formed refers found
-          rw [← rootEq]
-          refine RunOrigins.later ?_ supplied
-          obtain ⟨initial, checked⟩ := since.formed prem.accepts prem.reads prem.laws
-          rw [← List.append_assoc] at checked
-          obtain ⟨_, _, _, scope, read⟩ := interval_parent_made (parent := parent) prem.laws initial
-            (RootTypes.formed_append checked).1 foundPlace cut.cut.through main rfl
-          obtain ⟨_, _, listed⟩ := given.reads
-          have plain := (full.named prem.accepts prem.reads prem.laws given.fn_ listed scope).1
-          have initialRead : FirstRead st0 init parent := ⟨_, _, plain, read⟩
-          rw [List.append_assoc] at full
-          exact (given.divided_paths (act := .formRange ref len root path tr (.interval mode lo hi (some parent)) e)
-            full prefixTaken evals initialRead List.mem_cons_self prem.laws wf ready.plain
-            valid known current admitted before found typed refers picked).1)
-      exact RunOrigins.at_selected selected origin one
-  · by_cases slice : SliceSourceAct act ref
-    case neg =>
-      exact starts cut v holds covers ⟨name, fuel, init, act, rest, ops, st0, b, held, a, inputs, found, main,
-        empties, left, direct, slice, prefixTaken, edge, last, eq⟩ h tr ty content type refers ordinary t one
-    obtain ⟨len, parent, mode, lo, hi, result, e, rfl⟩ := slice
-    subst st
-    obtain ⟨_, _, prem⟩ := given.premises
-    have output := KnownReferents.FixedSource.slice formed
-    unfold State.tyOf at type
-    rw [output.canon, output.node] at type
-    have resultEq : result = tr := Option.some.inj type
-    subst result
-    obtain ⟨route, runs⟩ :=
-      cut.slice_operands given runTargets found main since placed prefixTaken ref len parent mode lo hi tr e rfl
-    rcases route with available | ⟨pre, source, path, partTy, rfl, nonempty, available⟩
-    · rw [List.append_assoc] at full
-      refine RunOrigins.at_selected one ?_ one
-      refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
-      intro u admitted before valid target selected
-      obtain ⟨_, _, ready, _⟩ := given.run_operands_at edge admitted before
-      obtain ⟨places, ⟨_, current⟩, rangeType⟩ :=
-        RunOrigins.slice_input prem.laws formed (runs u admitted before) selected
-      constructor
-      · intro base es ks value
-        have typed := rangeType base es ks value
-        exact (given.divided_paths (act := .slice ref len parent mode lo hi tr e)
-          full prefixTaken evals available List.mem_cons_self prem.laws wf ready.plain valid
-          places current admitted before value typed refers selected).1
-      · intro base ks storage value typed
-        obtain ⟨_, parentType, parentRef⟩ := Option.bind_eq_some_iff.1 typed
-        exact (given.divided_paths (act := .slice ref len parent mode lo hi tr e)
-          full prefixTaken evals available List.mem_cons_self prem.laws wf ready.plain valid
-          places current admitted before value parentType parentRef selected).1
-    · obtain ⟨d, mid, first, step⟩ := taken_split pre prefixTaken
-      rw [List.append_assoc, List.append_assoc] at full
-      have earlier := onEdge_after full first
-      have selects : BindingSelects (st0.applyAll pre) d mid source := by
-        intro z input cover g rt base value typed refer places valid holders
-        exact live.held _ _ _ _ earlier z input cover source g rt base value typed refer places valid holders
-      refine RunOrigins.at_selected one ?_ one
-      refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
-      intro u admitted before _ target selected
-      have produced := from_one step u admitted
-      obtain ⟨well, ok⟩ := earlier.formed prem.accepts prem.reads prem.laws
-      have partOk := (RootTypes.formed_cons ok).1
-      obtain ⟨_, _, _, _, _, took, _⟩ := id produced
-      have sameArrival := HeldReferences.quiet_same rfl took
-      subst d
-      rw [RootTypes.applyAll_append] at before selected formed wf ⊢
-      constructor
-      · intro base es ks value
-        exact False.elim (RunOrigins.part_not_range prem.laws well partOk value)
-      · intro base ks storage value typed
-        obtain ⟨_, parentType, parentRef⟩ := Option.bind_eq_some_iff.1 typed
-        have node := (KnownReferents.FixedSource.part partOk).1
-        change ((st0.applyAll pre).perform (.refPart parent source path partTy)).tyOf
-          (((st0.applyAll pre).perform (.refPart parent source path partTy)).canon parent) = _ at parentType
-        unfold State.tyOf at parentType
-        rw [node.canon, node.node] at parentType
-        have refersPart : (R.setting src).referent partTy = some storage := by
-          have same : partTy = _ := Option.some.inj parentType
-          rw [same]
-          exact parentRef
-        let T := (st0.applyAll pre).perform (.refPart parent source path partTy)
-        change (T.targetsOf T.nodes.length parent).filter (RefTarget.selected u (evalAll (R.setting src) u T)) =
-          [target] at selected
-        have member := (List.mem_filter.mp (show target ∈ (T.targetsOf T.nodes.length parent).filter
-          (RefTarget.selected u (evalAll (R.setting src) u T)) by rw [selected]; exact List.mem_cons_self)).1
-        have single := member
-        rw [produced_targets (T := T) wf node.node] at single
-        have notCount := RunOrigins.slice_not_count prem.laws formed member
-          ((KnownReferents.FixedSource.part partOk).2 target single) typed
-        obtain ⟨actual, onePart, _, _, _, _, origin⟩ := RunOrigins.projected_part prem.laws well partOk nonempty notCount
-          (given.projects_at earlier source) selects produced before value refersPart (by
-            intro z input cover valid places parentTarget _ current g rt baseTy sourceValue sourceTy refer picked _
-            obtain ⟨_, _, ready, _⟩ := given.run_operands_at earlier input cover
-            have preEvals : Formed.ArgumentActs pre := fun x mem => evals x (List.mem_append_left _ mem)
-            obtain ⟨paths, holders⟩ := given.divided_paths (act := .refPart parent source path partTy)
-              full first preEvals available List.mem_cons_self prem.laws well ready.plain
-              valid places current input cover sourceValue sourceTy refer picked
-            exact ⟨paths, .inl holders⟩)
-        have same : actual = target := (List.cons.inj (onePart.symm.trans selected)).1
-        subst actual
-        exact origin
+  obtain ⟨wf, checked⟩ := since.formed prem.accepts prem.reads prem.laws
+  rw [← List.append_assoc] at checked
+  have align := align_producer prem.laws wf (RootTypes.formed_append checked).1 main
+  have through := cut.cut.through
+  cases fuel with
+  | zero => unfold placeActs at found; cases found
+  | succ fuel =>
+  obtain ⟨x, r, steps, kids, _, ways⟩ := place_cases found
+  rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, read, _, goes, _⟩ |
+    ⟨above, step, more, run1, acts, made, tail, rfl, each, range, borrowed, ran, _, whole, _, goes, _⟩
+  · cases through.symm.trans none_
+  · obtain ⟨_, rfl⟩ := align [] (.read (name ++ " reference") r []) tail read (goes.symm.trans through)
+    rcases run with ⟨_, _, _, _, _, _, _, _, _, bad⟩ | ⟨_, _, _, _, _, _, _, bad⟩ <;> cases bad
+  have named : name ++ " run" = ref := Option.some.inj (goes.symm.trans through)
+  rw [named] at ran
+  obtain ⟨pre, final, rfl, gives⟩ := run_last ran
+  obtain ⟨rfl, rfl⟩ := align pre final tail whole gives
+  have mem := (walkedOn_steps given cut.cut.is cut.cut.walked kids).2 above step more rfl range
+  have origin := origin_range cut.cut.walked.2 cut.cut.is kids
+  have same : st = st0.applyAll (init ++ [act]) := by rw [State.applyAll_append]; exact eq
+  subst st
+  exact run_origins given runTargets live fuel (RootTypes.RunStart.of_place found kids each) range borrowed mem origin ran
+    full placed (prefixTaken.append last) holds covers content type refers one
 
 /-- Carry a selection across operand evaluation. A nonempty suffix rules out a count,
 as does a storage type when the endpoints follow the reference directly. -/

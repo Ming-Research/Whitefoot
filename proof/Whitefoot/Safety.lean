@@ -90,6 +90,10 @@ structure PointLayout (P : Type) where
 /-- What acceptance and execution read of a program, each a function of its
 records. Each group names the chapters whose views it gives. -/
 structure Reader where
+  /-- A partial reading gives no verdict outside its domain. -/
+  readable : SourceProgram → Bool := fun _ => true
+  /-- REL-5 also judges declarations whose values are never constructed. -/
+  invariantFailures : SourceProgram → List Failure := fun _ => []
   /-- The source the rows run, every name of the program resolved to one
   function of it, whose entry is named `main` [PROG-3]. -/
   source : SourceProgram → Source
@@ -216,6 +220,8 @@ The rules' stages and the choice of the rejection reported among several
 [DIAG-4] do not enter: a program is accepted exactly when no judgment
 rejects it. -/
 structure Accepts (src : SourceProgram) : Prop where
+  read : R.readable src = true
+  invariants : R.invariantFailures src = []
   binds : src.binds = true
   records : ∀ r ∈ src.records, ∃ tree toks, judgeRecord r.2.1 r.2.2 = .derived tree toks ∧
     canonical tree r.2.2 = true ∧ giveFailures tree = []

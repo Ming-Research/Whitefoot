@@ -326,7 +326,7 @@ theorem run_named_at (given : OperandPremises env start received m prior s f K f
       have rootless : Formed.Rootless done := fun a ha => Formed.place_rootless found a (List.mem_append_left _ ha)
       obtain ⟨x, r, steps, kids, scope, ways⟩ := place_cases found
       rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, eq, _, goes, atBinding⟩ |
-        ⟨above, step, rest, run, acts, made, tail, split_, plain, range, borrowed, ran, _, eq, _, goes, atRun⟩
+        ⟨above, step, rest, run, acts, made, tail, split_, _, range, borrowed, ran, _, eq, _, goes, atRun⟩
       · cases through.symm.trans none_
       · have named : name ++ " reference" = ref := Option.some.inj (goes.symm.trans through)
         rw [named] at eq
@@ -351,7 +351,7 @@ theorem run_named_at (given : OperandPremises env start received m prior s f K f
           | below _ _ none_ _ _ _ => cases none_.symm.trans place
           | known root' path' place' =>
             obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (place'.symm.trans place))
-            have mem := (walkedOn_steps given is walked kids).2 above step rest split_ plain range
+            have mem := (walkedOn_steps given is walked kids).2 above step rest split_ range
             have origin := origin_range walked.2 is (by rw [kids, split_]) (x := x) (above := above) (step := step)
               (rest := rest)
             obtain ⟨_, _, H⟩ := given.premises

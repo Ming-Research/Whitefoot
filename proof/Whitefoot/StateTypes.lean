@@ -128,16 +128,51 @@ def runsWithin (p : Tree) : List Tree :=
   ((List.range p.kids.length).filter fun k => (p.kids[k]?).any fun s => hasNode s.kids "range_tail").map fun k =>
     Tree.node p.prod (p.kids.take (k + 1))
 
-/-- The expressions the acts of a statement may ask the type of: those it
+/-- The expressions a statement names: those it
 executes, each atom, call and place of them as one, each run a place goes on
 from as a borrow of its own, and the place a run is taken of. -/
-def typedTrees (s : Tree) : List Tree :=
+def statementParts (s : Tree) : List Tree × List Tree :=
   let ns := ownNodes true ((s.tokens.length + 1) * 128) s
   let atoms := (ns.filter fun n => n.prod == "atom" || n.prod == "call").map atomExpr
   let places := ns.filter (·.prod == "place")
   let formed := (places.flatMap runsWithin).map borrowOf
-  ns.filter (·.prod == "expr") ++ atoms ++ places.map placeExpr ++ formed ++
-    (atoms ++ formed).filterMap fun a => (borrowedRun a).map fun run => placeExpr run.base
+  (ns.filter (·.prod == "expr") ++ atoms ++ places.map placeExpr ++ formed,
+    (atoms ++ formed).filterMap fun a => (borrowedRun a).map fun run => placeExpr run.base)
+
+/-- A run taken below an element of an earlier run needs a reference to
+its base for the intermediate `refPart`. A re-slice uses its parent directly. -/
+def runBaseBorrow (e : Tree) : Option Tree :=
+  match e with
+  | .node "expr" [.node "atom" [p]] =>
+    if p.prod == "place" && (runWithin? p).isSome && (runBorrow? p).isNone then some (borrowOf p) else none
+  | _ => none
+
+def sourceTrees (s : Tree) : List Tree :=
+  (statementParts s).1 ++ (statementParts s).2
+
+def typedTrees (s : Tree) : List Tree :=
+  let parts := statementParts s
+  parts.1 ++ parts.2 ++ parts.2.filterMap runBaseBorrow
+
+theorem source_typed {s e : Tree} (h : e ∈ sourceTrees s) : e ∈ typedTrees s :=
+  List.mem_append_left ((statementParts s).2.filterMap runBaseBorrow) h
+
+theorem typedTrees_cases {s e : Tree} (h : e ∈ typedTrees s) :
+    e ∈ sourceTrees s ∨ ∃ p, e = borrowOf p ∧ p.prod = "place" ∧
+      runBorrow? p = none ∧ placeExpr p ∈ sourceTrees s := by
+  change e ∈ sourceTrees s ++ (statementParts s).2.filterMap runBaseBorrow at h
+  rcases List.mem_append.1 h with h | h
+  · exact .inl h
+  obtain ⟨a, ha, found⟩ := List.mem_filterMap.1 h
+  unfold runBaseBorrow at found
+  split at found
+  · next p =>
+    split at found
+    · next ok =>
+      simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at ok
+      exact .inr ⟨p, (Option.some.inj found).symm, ok.1.1, ok.2, List.mem_append_right _ ha⟩
+    · cases found
+  · cases found
 
 /-- A statement up to its guard, if it has one. -/
 def beforeGuard (s0 : Tree) : Tree := .node s0.stmt.prod (s0.stmt.kids.takeWhile fun k => !k.isLeafOf "when")
@@ -262,24 +297,20 @@ def startTy (base : Option σ.Ty) (held : Bool) : Option σ.Ty := if held then b
 def reachedTy (pageTy : σ.Ty → Option σ.Ty) (base : Option σ.Ty) (held : Bool) (path : SPath) : Option σ.Ty :=
   (startTy base held).bind fun t => reachedPath pageTy t path
 
-/-- The type of a place with a range step: what the steps after its first one
-reach from the run that step forms, the referent of the run's borrow [OP-4,
-REF-4], and the run itself where the place ends there, as the base of a second
-run does. `typedTrees` lists the borrow, and `TypesRead.runs` ties its
-elements to those of the place the run is taken of. It is none by the place's
-form where the run's base is no place `placeParts` reads, or a later step is a
-second range or of no known form: `placeActs` gives such a place no acts, and
-a borrow that ends in a second range is a run, typed as one. -/
+/-- Each intermediate base is listed as a place in `typedTrees`, so it
+has its own equation. The final suffix starts from the last run's referent.
+`TypesRead.runs` ties each run to the elements of its own base [OP-4, REF-4]. -/
 def afterRunTy (sp : SourceStateParams σ) (pageTy : σ.Ty → Option σ.Ty) (f : SourceFn) (pos : SPos) (p : Tree) :
     Option (Option σ.Ty) := do
   let formed ← runWithin? p
   let run ← runBorrow? formed
   let _ ← placeParts f pos run.base
-  let rest := p.kids.drop formed.kids.length
-  if rest.any selectsMany then none
+  let (last, tail) ← runSuffix? formed (p.kids.drop formed.kids.length)
+  let _ ← runBorrow? last
+  if tail.any selectsMany then none
   else
-    let path ← wildPath rest
-    return reachedTy pageTy (sp.exprTy f pos (borrowOf formed)) true path
+    let path ← wildPath tail
+    return reachedTy pageTy (sp.exprTy f pos (borrowOf last)) true path
 
 /-- The type of a place at a position, `rootTy` giving each binding's, where
 its form fixes one: what its path reaches from its base, or from the run it

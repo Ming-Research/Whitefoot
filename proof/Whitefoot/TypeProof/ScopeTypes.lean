@@ -1785,7 +1785,7 @@ theorem PlacedIn.flatMap {P : Ty → Prop} {xs : List α} {f : α → List Locat
   exact h a ha x hx
 
 theorem PlacedIn.sorted {P : Ty → Prop} {xs : List LocatedQuestion} (h : PlacedIn P xs) :
-    PlacedIn P (inSourceOrder xs) := fun x hx => h x (List.mem_mergeSort.mp hx)
+    PlacedIn P (inSourceOrder xs) := fun x hx => h x (mem_byRank.mp hx)
 
 theorem ofIndexed {xs : List α} {k : Nat} {a : α} (h : (k, a) ∈ indexed xs) : a ∈ xs :=
   (List.of_mem_zip h).2
@@ -1799,13 +1799,13 @@ theorem PlacedIn.header {P : Ty → Prop} {qs : List LocatedQuestion}
   simp only [headerQuestions, List.mem_append] at hx
   rcases hx with hx | hx
   · obtain ⟨⟨k, y⟩, hy, rfl⟩ := List.mem_map.mp hx
-    rcases List.mem_append.mp (List.mem_mergeSort.mp hy) with m | f
+    rcases List.mem_append.mp (mem_byRank.mp hy) with m | f
     · exact hm _ (List.mem_map.mpr ⟨_, m, rfl⟩) u eq
     · obtain ⟨⟨owner, z⟩, hz, e⟩ := List.mem_filterMap.mp f
       cases owner <;> simp at e
       obtain ⟨rfl, rfl⟩ := e
       exact hr _ (List.mem_map.mpr ⟨_, hz, rfl⟩) u eq
-  · rcases List.mem_append.mp (List.mem_mergeSort.mp hx) with q | o
+  · rcases List.mem_append.mp (mem_byRank.mp hx) with q | o
     · exact hq x q u eq
     · obtain ⟨⟨owner, z⟩, hz, e⟩ := List.mem_filterMap.mp o
       cases owner <;> simp at e
@@ -2481,7 +2481,7 @@ private theorem ordinary {w : TyW} (unique : LookupUnique) (checked : CheckedSco
         exact typeIndex (sc := sc) (name.symm ▸ h)
       | target dst cls =>
         apply item.one
-        simp [expandItemAt, PartTypes.ordinary_target get, read]
+        simp [expandItemAt, expandItemWith, PartTypes.ordinary_target get, read]
         all_goals rfl
     | const c =>
       obtain ⟨_, head, _⟩ := elab_shape read
@@ -2495,7 +2495,7 @@ private theorem ordinary {w : TyW} (unique : LookupUnique) (checked : CheckedSco
       split at h <;> cases h
     | prim | run =>
       apply item.one
-      simp [expandItemAt, read]
+      simp [expandItemAt, expandItemWith, read]
       all_goals rfl
 
 theorem binderType {g : Generic} {n : String}
@@ -2659,10 +2659,10 @@ private theorem argumentStream {ws : List TyW} (encoding : ArgumentEncoding) (un
           pure ((elabTy sc pt s w).map fun t => [XArg.ty t]) := by
         unfold referentItems at same
         split at same
-        · simp only [expandItemAt]
+        · simp only [expandItemAt, expandItemWith]
         · split at same <;> try contradiction
           rename_i lookupOk
-          simp only [expandItemAt, PartTypes.ordinary_target lookupOk]
+          simp only [expandItemAt, expandItemWith, PartTypes.ordinary_target lookupOk]
         · contradiction
       refine ⟨vs, as, exp, uses, ?_⟩
       intro m xs h

@@ -49,8 +49,8 @@ theorem waits_before {m n : Machine P} {src : StepSource} {X : Strand P} {o : Ob
       obtain rfl : s = s' := same
       obtain ⟨_, _, raw⟩ := stepBy_next (step : stepBy c env m s = some n)
       obtain ⟨live, ⟨x, found, active⟩, _⟩ := stepStrand_next_shape raw
-      obtain ⟨frames, began | ⟨old, was, _⟩⟩ := StepHistory.modeAfter step found look mode
-      · obtain ⟨_, f, callers, store, evs, ran⟩ := began
+      obtain ⟨frames, _, began | ⟨old, was, _⟩⟩ := StepHistory.modeAfter step found look mode
+      · obtain ⟨_, _, f, callers, store, evs, ran⟩ := began
         exact .inl ⟨x, f, callers, store, evs, ⟨live, x, found, active, ran.owes, ran.mode, callers, ran.frames⟩,
           found, ran, frames.trans ran.frames, step⟩
       · exact .inr ⟨x, old, found, was, frames⟩

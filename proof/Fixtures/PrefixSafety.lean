@@ -8,7 +8,7 @@ namespace Kernel
 open PrefixInduction
 
 -- Neither the count at the destination nor its outgoing launch is
--- needed to assemble the nine inputs of the race step.
+-- needed to assemble the inputs of the race step.
 example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
     {J : Judges Q} {r : LaunchReading SourcePt Q T} {u m : Machine SourcePt} {src : StepSource}
     (choice : PermittedLaunches c env J r.views (Machine.start c))
@@ -114,16 +114,10 @@ theorem retainedScalar (b : Body Ty) (params : b.params = [])
       | zero => cases get; cases shared
       | succ => cases get
 
-/-- The older premise of the entry, that each initial object is a shared
-one, excludes this start. `TrustedStarts.scalar_realized` gives the present
-`EntryRealized` of it, which takes each object's own kind. -/
-theorem noScalarEntry : ¬ ∀ (i : Nat) (x : StartObject), (retained false).objects[i]? = some x → x.kind = .shared := by
-  intro every
-  let obj : StartObject := ⟨.frozen, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩
-  have kind : ObjKind.frozen = .shared := every 0 obj rfl
-  cases kind
-
+-- The same scalar fails the former all-shared condition and meets the
+-- kind-aware entry judgment.
 #print axioms retainedScalar
-#print axioms noScalarEntry
+#print axioms TrustedStarts.retained_not_shared
+#print axioms TrustedStarts.InitialObjects.scalar_realized
 
 end PrefixSafety

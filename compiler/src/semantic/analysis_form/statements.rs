@@ -253,10 +253,9 @@ impl Builder<'_> {
                         CheckedPlaceRoot::Binding(place.binding),
                         place.fields.iter().copied().map(PlaceStep::Field),
                     ),
-                    CheckedSetTarget::RangeIndex(element) => self.reached(
-                        CheckedPlaceRoot::Binding(element.root.binding),
-                        element.place_path(),
-                    ),
+                    CheckedSetTarget::RangeIndex(element) => {
+                        self.reached(element.root.root, element.place_path())
+                    }
                     CheckedSetTarget::Storage(root) => self.reached(root.root, root.place_path()),
                 };
                 match target {

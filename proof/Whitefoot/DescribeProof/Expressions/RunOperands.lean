@@ -858,6 +858,125 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
     exact proper u admitted before valid g rt base inputValue typed refer ⟨parent, inputOne, resolved⟩
       i pathEq b es keys (inputValue.trans (congrArg some eq)) p ks rfl
 
+open StateProof.ValueActs in
+/-- A projection of an element of a run another step of the place formed. The run's own
+targets name the storage of the element, so no selection of the run is asked for. -/
+theorem RunOrigins.run_element (laws : StateLaws σ) (wf : st.WellFormed = true)
+    {name : String} {path : SPath}
+    (formed : (Act.refPart name ref path tr).formedIn st = true)
+    (nonempty : path ≠ []) (notCount : ty ≠ σ.int 64 false)
+    {c : ArrivalAt σ} {inputs : SValuation → Prop} {w : SValuation}
+    (made : FromAct st (.refPart name ref path tr) a c inputs w)
+    (covered : CoversUnder σ (st.perform (.refPart name ref path tr)) c w)
+    (content : let T := st.perform (.refPart name ref path tr)
+               contentIn (evalAll σ w T) (T.canon name) = some h)
+    (refers : σ.referent tr = some ty)
+    (runs : ∀ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true)
+    (earlier : ∀ u, inputs u → CoversUnder σ st a u → PassedLive.ParentValid st a u ref →
+      st.placesKnown ref = true → ∀ parent : RefTarget, ∀ ver, st.rootVer parent.root = some ver →
+      ∀ g rt base, contentIn (evalAll σ u st) (st.canon ref) = some g →
+      st.tyOf (st.canon ref) = some rt → σ.referent rt = some base →
+      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected u (evalAll σ u st)) = [parent] →
+      RunOrigins st u a parent.root g base) :
+    let T := st.perform (.refPart name ref path tr)
+    ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
+      RunOrigins T w c t.root h ty := by
+  let T := st.perform (.refPart name ref path tr)
+  obtain ⟨u, batch, admitted, before, fresh, taken, output⟩ := made
+  have sameArrival := HeldReferences.quiet_same rfl taken
+  subst c
+  let z := u.supply batch
+  have supplied := coversUnder_supply batch fresh before
+  obtain ⟨q, well⟩ := perform_quiet laws (wellFormed_iff.1 wf) _ formed rfl
+  have after : Later st T z w := by
+    refine ⟨wf, wellFormed_iff.2 well, q, ?_, output.1,
+      covered.1.trans supplied.1.symm, covered.2.1.trans supplied.2.1.symm⟩
+    intro y known
+    unfold State.canon
+    rw [FormsProof.act_names laws wf formed rfl known]
+  have source := (KnownReferents.FixedSource.part formed).1
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  obtain ⟨⟨⟨⟨⟨_, read⟩, sub⟩, _⟩, known⟩, each⟩ := formed
+  have valid : PassedLive.ParentValid st a u ref :=
+    PassedLive.parent_valid List.mem_cons_self fresh taken
+  obtain ⟨_, _, _, parent, p, selected, found, _⟩ := id taken
+  have mem : parent ∈ st.targetsOf st.nodes.length ref :=
+    (List.mem_filter.1 (show parent ∈ (st.targetsOf st.nodes.length ref).filter
+      (RefTarget.selected z (evalAll σ z st)) by rw [selected]; exact List.mem_cons_self)).1
+  have run := runs parent mem
+  have canon := canon_of_has wf (has_of_isVal read)
+  obtain ⟨raw, isRaw, placed⟩ := (Option.any_eq_true _ _).1
+    (Bool.and_eq_true_iff.1 (List.all_eq_true.1 each parent mem)).2
+  have through := slice_through (a := a) laws wf nonempty notCount refers (has_of_isVal read)
+    known selected isRaw placed found
+  obtain ⟨g, rt, base, value, typed, refer, sel⟩ := HeldReferences.through_parts through
+  have src : (st.tyOf (st.canon ref)).bind σ.referent = some base := by rw [typed, Option.bind_some, refer]
+  unfold State.partTarget at isRaw
+  obtain ⟨ver, current, eqRaw⟩ := Option.map_eq_some_iff.1 isRaw
+  have prior : Later st st u z := .supply wf fresh
+  have k : Known st ref := RootTypes.known_of_ty (st := st) (x := ref) typed
+  have origin := (earlier u admitted before valid known parent ver current g rt base
+    ((prior.content (has_of_isVal read)).symm.trans value) typed refer
+    ((filter_later prior k (has_of_isVal read)).symm.trans selected)).later prior
+  let f := st.partTarget (st.canon ref) (path.canonical st.canon)
+  let ts := st.targetsOf st.nodes.length ref
+  obtain ⟨part, isPart⟩ : ∃ part, f parent = some part := by
+    unfold f State.partTarget
+    rw [current]
+    exact ⟨_, rfl⟩
+  have filtered : ∀ v memo, ts.filter (RefTarget.selected v memo) = [parent] →
+      (ts.filterMap f).filter (RefTarget.selected v memo) = [part] := by
+    intro v memo eq
+    have same : ∀ x ∈ ts, ∀ y, f x = some y →
+        RefTarget.selected v memo y = RefTarget.selected v memo x := by
+      intro x _ y hy
+      unfold f State.partTarget at hy
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hy
+      split <;> rfl
+    rw [filter_changed same, eq, List.filterMap_cons_some isPart]
+    rfl
+  have kept := filter_later after k (has_of_isVal read)
+  rw [targets_later after k (has_of_isVal read), selected] at kept
+  refine ⟨part, ?_, ?_⟩
+  · rw [produced_targets after.after source.node, filtered w _ kept]
+  change contentIn (evalAll σ w T) (T.canon name) = some h at content
+  rw [source.canon] at content
+  have val : T.isVal name = true := isVal_iff.2 ⟨_, _, source.node, rfl⟩
+  have given := given_of_node wf after.after q.adds.nodes (node?_mem source.node).1
+    (output.2 name val).symm (partTarget_ok (wellFormed_iff.mp wf) read sub) (filtered z _ selected) content
+  have at_ := Writes.throughPlace_at through
+  unfold f State.partTarget at isPart
+  obtain ⟨ver', hr, eq⟩ := Option.map_eq_some_iff.1 isPart
+  have sameVer : ver' = ver := Option.some.inj (hr.symm.trans current)
+  subst ver'
+  cases cap : parent.capture with
+  | plain => rw [cap] at run; cases run
+  | element => rw [cap] at run; cases run
+  | _ =>
+    rw [cap] at eq eqRaw
+    dsimp only at eq eqRaw
+    subst eq eqRaw
+    obtain ⟨r, address⟩ : ∃ r, rangeAddress σ st z (st.rangeSource parent.root (st.canon ref))
+        (path.canonical st.canon) = some (p, r) := by
+      rcases at_ with ⟨bad, _⟩ | ⟨_, _, r, addr⟩
+      · rw [cap] at bad
+        simp at bad
+      · rw [cap] at addr
+        exact ⟨r, addr⟩
+    have pathType : pathTy σ base (path.canonical st.canon) = some ty := by
+      rw [pathTy_canonical]
+      unfold State.placeFormed at placed
+      dsimp only at placed
+      rw [Bool.and_eq_true] at placed
+      exact any_typed laws (element_typed placed.2 rfl src (selected_written laws sel)) refers
+    obtain ⟨ks, rfl⟩ := given_part
+      (t := { parent with
+        ver
+        capture := .element (st.canon ref) (path.canonical st.canon)
+        projection := st.projectionOf parent.root
+        entriesLength := _ }) rfl rfl current canon address given
+    exact (RunOrigins.select laws origin sel pathType).later after
+
 /-- The selected target supplies the version. Only the type equality
 for a range may use another target from the same list. -/
 theorem RunOrigins.slice_input (laws : StateLaws σ)

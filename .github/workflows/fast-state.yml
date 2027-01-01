@@ -49,7 +49,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: .github
+          sparse-checkout: |
+            /.github/
+            /proof/lean-toolchain
+            /proof/lakefile.lean
+          sparse-checkout-cone-mode: false
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
@@ -57,4 +61,5 @@ jobs:
       - name: Delete the superseded builds
         env:
           GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
         run: perl .github/proof-sources.pl sweep

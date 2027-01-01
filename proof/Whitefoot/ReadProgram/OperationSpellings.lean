@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadProgram.StateInputs
 public import Whitefoot.ReadRecords.InstanceNamesProof
 
@@ -36,7 +37,7 @@ private theorem notRow (b : Parts) (i : Modules.Inst) (op : Op) :
 private theorem callableName (g : Given) (src : SourceProgram) {c : Callable}
     (mem : c ∈ (builtOf g src).callables) :
     ∃ i, c.name = (builtOf g src).parts.name i := by
-  unfold builtOf at mem
+  unfold builtOf assembledOf at mem
   dsimp only at mem
   obtain ⟨i, _, h⟩ := List.mem_filterMap.mp mem
   obtain ⟨⟨m,f,d⟩, _, h⟩ := Option.bind_eq_some_iff.mp h

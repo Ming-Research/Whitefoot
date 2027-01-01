@@ -509,10 +509,17 @@ theorem strandsOrdered : StrandsOrdered := by
 
 open StrandTrace StrandOrder Lineage in
 /-- What a strand used before or in the step that begins an activation happens
-before each access to a binding of it. -/
-theorem activationsOrdered : ActivationsOrdered := by
-  intro C P Q _ c env J V den m m' n src act _ permitted values reach step rest faithful old new
-    i j e e' a name lt early hi hj strand use kind root
+before each later use whose strand has the activation's contexts and whose
+origin can start the activation. The later use need not access a binding of
+it: a borrowed handle can depend on a binding that the use does not read. -/
+theorem activationBefore {C P : Type} [Code C P] {c : C} {env : Env} {m m' n : Machine P}
+    {src : StepSource} {act : ActId} (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some m') (rest : Reaches c env m' n)
+    (old : act ∉ m.store.acts) (new : act ∈ m'.store.acts) {i j : Nat} {e e' : Event}
+    (lt : i < j) (early : i < m'.trace.size) (hi : n.trace[i]? = some e) (hj : n.trace[j]? = some e')
+    (strand : e.strand = src.concerns) (use : e.kind.isUse = true) (use' : e'.kind.isUse = true)
+    (isolated : ∀ z : StrandId, z ≠ [] → IsContext n z → (z <+: e'.strand ↔ z <+: act.1))
+    (reachable : ∃ q : Nat, act.1 <+: e'.origin ++ [q]) : HappensBefore n.trace i j := by
   have reach' : Reaches c env (Machine.start c) m' := reach.tail step
   have reachN : Reaches c env (Machine.start c) n := Lineage.append reach' rest
   have live : src ≠ .terminate := by
@@ -531,10 +538,6 @@ theorem activationsOrdered : ActivationsOrdered := by
   have log := logged reachN
   have grown := growth reach (.step _ _ _ _ step rest)
   have ownN := grown.owner mv.owner
-  have use' : e'.kind.isUse = true := by rw [kind]; rfl
-  have mem' : e' ∈ n.trace.toList := by
-    rw [← Array.getElem?_toList] at hj
-    exact List.mem_of_getElem? hj
   -- A strand at or above the one that steps is above the activation.
   have above {z : StrandId} (pre : z <+: src.concerns) : z <+: act.1 := by
     have pre := chain pre ownN.under
@@ -542,9 +545,6 @@ theorem activationsOrdered : ActivationsOrdered := by
     · exact eq ▸ pre
     · rw [eq]
       exact chain pre ⟨[q], rfl⟩
-  have isolated (z : StrandId) (ne : z ≠ []) (context : IsContext n z) : z <+: e'.strand ↔ z <+: act.1 :=
-    startedStrandIsolated C P c env n values reachN faithful.stayLocal z e' a act.1 act.2 name ne context
-      mem' kind root
   rcases ordered log lt hi hj use use' with before | ⟨z, ne, context, sep⟩ | ⟨k, k', ⟨z, pre, mem⟩,
     ⟨z', pre', mem''⟩, taken, taken', origin, site, diff⟩
   · exact before
@@ -592,8 +592,7 @@ theorem activationsOrdered : ActivationsOrdered := by
     have home := log.homes i e hi (live_of use)
     have home' := log.homes j e' hj (live_of use')
     have inside : z <+: src.concerns := strand ▸ home.longest z ⟨y, hy⟩ pre
-    obtain ⟨q, reachable⟩ := near permitted reachN faithful e' mem' a kind
-    have sub : act.1 <+: e'.origin ++ [q] := reachable act name root
+    obtain ⟨q, sub⟩ := reachable
     obtain ⟨o, l, l', ez, ez', far⟩ := taken_edges reachN mem mem'' taken taken' origin site diff
     rcases lastChild (chain (above inside) sub) with below | edge
     · exact absurd (one_edge (ez ▸ below) (ez' ▸ pre')) far
@@ -623,6 +622,22 @@ theorem activationsOrdered : ActivationsOrdered := by
       have starter : y.starter = e'.strand :=
         own₁.unique home' (b.starter is ▸ log.known k₁ d b.here) (log.known j e' hj)
       exact (nested log hy is .self hj hi use' starter.symm (strand.trans self.symm)).2 lt
+
+open StrandTrace StrandOrder Lineage in
+/-- What a strand used before or in the step that begins an activation happens
+before each access to a binding of it. -/
+theorem activationsOrdered : ActivationsOrdered := by
+  intro C P Q _ c env J V den m m' n src act _ permitted values reach step rest faithful old new
+    i j e e' a name lt early hi hj strand use kind root
+  have reachN : Reaches c env (Machine.start c) n := Lineage.append (reach.tail step) rest
+  have mem' : e' ∈ n.trace.toList := by
+    rw [← Array.getElem?_toList] at hj
+    exact List.mem_of_getElem? hj
+  obtain ⟨q, reachable⟩ := near permitted reachN faithful e' mem' a kind
+  exact activationBefore reach step rest old new lt early hi hj strand use (by rw [kind]; rfl)
+    (fun z ne context => startedStrandIsolated C P c env n values reachN faithful.stayLocal z e' a
+      act.1 act.2 name ne context mem' kind root)
+    ⟨q, reachable act name root⟩
 
 open StrandTrace StrandOrder in
 /-- A step leaves no race on a binding or a named constant. -/

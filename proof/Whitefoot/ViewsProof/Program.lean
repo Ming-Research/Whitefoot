@@ -148,14 +148,16 @@ theorem accepted_function (accepts : Accepted prog states) {f : Fn T K} (hf : f 
     · rename_i nodes
       split at h
       · cases h
-      · rename_i form
-        refine ⟨?_, form, ?_⟩
-        · intro i hi
-          have empty := List.head?_eq_none_iff.mp nodes
-          exact List.filterMap_eq_nil_iff.mp empty i (List.mem_range.mpr hi)
-        · cases e : eff2Check prog f.boundary b with
-          | none => rfl
-          | some x => rw [e] at h; cases h
+      · split at h
+        · cases h
+        · rename_i form
+          refine ⟨?_, form, ?_⟩
+          · intro i hi
+            have empty := List.head?_eq_none_iff.mp nodes
+            exact List.filterMap_eq_nil_iff.mp empty i (List.mem_range.mpr hi)
+          · cases e : eff2Check prog f.boundary b with
+            | none => rfl
+            | some x => rw [e] at h; cases h
 
 /-- What chapter 9 judged of the call a node makes: EFF-5 at the node's
 answers, and FN-10 where the call is a marked transfer. -/

@@ -95,7 +95,13 @@ theorem borrowed_own {a : Tree}
 
 /-- A place typed for the statement has steps of the statement's own. -/
 theorem steps_own {p : Tree} (is : p.prod = "place") (mem : placeExpr p ∈ typedTrees t) : StepsOwn t p := by
-  unfold typedTrees at mem
+  rcases typedTrees_cases mem with mem | extra
+  case inr =>
+    obtain ⟨base, eq, _, _, _⟩ := extra
+    have h : p = .node "borrow_expr" [wordLeaf "&", base] := by simpa [placeExpr, borrowOf] using eq
+    rw [h] at is
+    exact absurd (show "borrow_expr" = "place" from is) (by decide)
+  unfold sourceTrees statementParts at mem
   dsimp only at mem
   simp only [List.mem_append] at mem
   rcases mem with (((mem | mem) | mem) | mem) | mem
@@ -129,7 +135,13 @@ base is typed. -/
 theorem run_own {o p : Tree} {run : RunBorrow} (found : runBorrow? p = some run)
     (mem : atomExpr (.node "atom" [.node "borrow_expr" [o, p]]) ∈ typedTrees t) :
     p.prod = "place" ∧ StepsOwn t p ∧ placeExpr run.base ∈ typedTrees t := by
-  unfold typedTrees at mem
+  rcases typedTrees_cases mem with mem | extra
+  case inr =>
+    obtain ⟨base, eq, _, noRun, _⟩ := extra
+    have h : p = base := (show o = wordLeaf "&" ∧ p = base by simpa [atomExpr, borrowOf] using eq).2
+    rw [h, noRun] at found
+    cases found
+  unfold sourceTrees statementParts at mem
   dsimp only at mem
   simp only [List.mem_append] at mem
   have done : ∀ {a : Tree}, a.kids = [.node "atom" [.node "borrow_expr" [o, p]]] →
@@ -140,7 +152,8 @@ theorem run_own {o p : Tree} {run : RunBorrow} (found : runBorrow? p = some run)
     intro a kids ha
     obtain ⟨is, own⟩ := borrowed_own W ha kids
     refine ⟨is, own, ?_⟩
-    unfold typedTrees
+    apply source_typed
+    unfold sourceTrees statementParts
     dsimp only
     refine List.mem_append_right _ (List.mem_filterMap.2 ⟨a, List.mem_append.2 ha, ?_⟩)
     have borrowed : borrowedRun a = some run := by

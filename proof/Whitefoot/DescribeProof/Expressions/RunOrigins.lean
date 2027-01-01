@@ -382,7 +382,7 @@ theorem RunOrigins.root_target {name len : String} {tr : σ.Ty} {e : Term} {path
       RunOrigins T w a t.root h ty := by
   obtain ⟨ver, _, current, _⟩ := id from_
   let t : RefTarget := ⟨[], root, ver, path.canonical st.canon, sel.canonical st.canon,
-    st.projectionOf root, none, false, false⟩
+    st.projectionOf root, none, false, false, (st.formal? root).isNone⟩
   obtain ⟨v0, version, source⟩ := KnownReferents.FixedSource.interval formed
   have equal := Option.some.inj (version.symm.trans current)
   subst v0

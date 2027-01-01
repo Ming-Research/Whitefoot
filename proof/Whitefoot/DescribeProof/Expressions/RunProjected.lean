@@ -190,12 +190,8 @@ theorem RunActsOf.projected_cell (given : OperandPremises env start received m p
       suffix k (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self))
     have isRest : ∀ k' ∈ rest2, k'.prod = "psuffix" := fun k' inside =>
       suffix k' (List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ inside)))
+    have priorSteps := RootTypes.run_path runs forms (RootTypes.RunStart.of_place found kids each) ranged
     rw [prod] at forms runs type1
-    have base1 : run1.base = .node "place" (.node "pbase" [.leaf y] :: above) := by
-      rw [RootTypes.run_base forms]
-      show Tree.node "place" ((Tree.node "pbase" [.leaf y] :: above) ++ [s1]).dropLast = _
-      rw [List.dropLast_concat]
-    obtain ⟨held', path', reach⟩ := RootTypes.run_below runs base1 each
     obtain ⟨run', forms'⟩ := RootTypes.run_written (q' := "place") atoms isRun forms
     have made_ : mv.written (.node "place" (.node "pbase" [.leaf y] :: (above ++ [s1]))) =
         .node "place" (.node "pbase" [.leaf y] :: (above.map mv.written ++ [mv.written s1])) := by
@@ -214,11 +210,8 @@ theorem RunActsOf.projected_cell (given : OperandPremises env start received m p
       simp only [List.map_append, List.map_cons, List.append_assoc, List.cons_append]
     obtain ⟨t', el', refers', element', _, selects⟩ := RootTypes.run_steps prem.reads prem.laws hf map whole (x := y)
       (above := above.map mv.written) (s := mv.written s1) (next := mv.written k)
-      (more := rest2.map mv.written ++ mv.written run.step :: more) (path := path') (run := run') (i := i) wholeKids here
-      (fun k' inside => by
-        obtain ⟨k0, mem0, rfl⟩ := List.mem_map.1 inside
-        exact (RootTypes.range_written atoms (isAbove k0 mem0)).trans (each k0 mem0))
-      ((RootTypes.range_written atoms isRun).trans ranged) (reach.written atoms isAbove) forms'
+      (more := rest2.map mv.written ++ mv.written run.step :: more) (run := run') (i := i) wholeKids here
+      (priorSteps.written atoms isAbove) ((RootTypes.range_written atoms isRun).trans ranged) forms'
       (step.written atoms isNext) borrow
     obtain rfl := Option.some.inj (refers.symm.trans refers')
     have leads : pathTy (R.setting src) el' rest1 = some base := by

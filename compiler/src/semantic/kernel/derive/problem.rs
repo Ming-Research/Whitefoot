@@ -26,6 +26,7 @@ use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, Node, Step, ValueId};
 use super::super::state::{Evaluated, Point, State, StateFailure};
 use super::super::truth::{self, Stated};
+use super::FactChain;
 use super::instances::INSTANCES;
 use super::literal::{AtomId, Lin, Literal, Rel};
 use super::search::{Choice, Given, JoinChoice, Problem, Rule};
@@ -199,6 +200,15 @@ enum Opening {
 /// A problem being formed at one point of one state.
 pub(crate) type Former<'s, 'f> = Forming<&'s mut State<'f>>;
 
+/// The complete input at one access, kept apart from the literals being
+/// formed. A goal or a trial can never supply a bound to its own query.
+#[derive(Clone)]
+struct DomainState {
+    point: Point,
+    facts: FactChain,
+    values: HashMap<DomainAtom<ValueId>, Option<bool>>,
+}
+
 /// What is formed of a problem so far, kept apart from its state where `S`
 /// is `()`: a problem that others start as.
 #[derive(Clone)]
@@ -242,6 +252,8 @@ pub(crate) struct Forming<S> {
     applied_reads: Vec<Arc<clauses::AppliedRead>>,
     /// The number of each row a domain atom names.
     domain_rows: HashMap<SelectedRow, u32>,
+    /// Separate inputs for the entry and the two iteration copies [PAR-2].
+    domains: HashMap<u8, DomainState>,
     /// The atoms each join's guarded facts name, and the atom of each value
     /// it defines, by iteration.
     join_names: HashMap<(u8, IrBlockId), Vec<AtomId>>,
@@ -315,6 +327,7 @@ impl<S> Forming<S> {
             clause_applications: self.clause_applications,
             applied_reads: self.applied_reads,
             domain_rows: self.domain_rows,
+            domains: self.domains,
             join_names: self.join_names,
             joins: self.joins,
             conditions: self.conditions,
@@ -362,6 +375,7 @@ impl<'s, 'f> Former<'s, 'f> {
             clause_applications: Evaluated::default(),
             applied_reads: Vec::new(),
             domain_rows: HashMap::new(),
+            domains: HashMap::new(),
             join_names: HashMap::new(),
             joins: BTreeMap::new(),
             conditions: HashMap::new(),
@@ -768,8 +782,22 @@ impl<'s, 'f> Former<'s, 'f> {
         self.sum(&linear.terms, &linear.constant)
     }
 
-    /// The value of `atom` where each of its operands is one literal's value
-    /// [REL-2, OP-17].
+    /// Only a full problem supplies this input. The no-case calculation in
+    /// constant_with forms facts without it, so a symbolic query stays symbolic
+    /// there and never starts another interval calculation. DER-3 keeps its
+    /// own support tags and exclusions.
+    pub(super) fn domain_state(&mut self, point: Point, facts: &FactChain) {
+        self.domains.insert(
+            self.copy,
+            DomainState {
+                point,
+                facts: facts.clone(),
+                values: HashMap::new(),
+            },
+        );
+    }
+
+    /// OP-17 gives the same value in a fact, an instance or the goal.
     fn domain_value(&mut self, atom: &DomainAtom<ValueId>) -> Result<Option<bool>, StateFailure> {
         let mut values = Vec::with_capacity(atom.operands.len());
         for (position, operand) in atom.operands.iter().enumerate() {
@@ -781,7 +809,25 @@ impl<'s, 'f> Former<'s, 'f> {
                 }
                 _ => None,
             };
-            let Some(value) = value else { return Ok(None) };
+            let Some(value) = value else {
+                let Some(input) = self.domains.get_mut(&self.copy) else {
+                    return Ok(None);
+                };
+                if let Some(answer) = input.values.get(atom) {
+                    return Ok(*answer);
+                }
+                let facts = input.facts.iter().collect::<Vec<_>>();
+                let answer = super::constant_atom(
+                    self.state,
+                    input.point,
+                    &facts,
+                    &super::Tags::default(),
+                    atom,
+                )?
+                .map(|(holds, _)| holds == atom.positive);
+                input.values.insert(atom.clone(), answer);
+                return Ok(answer);
+            };
             values.push(value);
         }
         Ok(constant_domain_value(&atom.row, &values).map(|holds| holds == atom.positive))

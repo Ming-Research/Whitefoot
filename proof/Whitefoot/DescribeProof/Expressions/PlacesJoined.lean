@@ -142,13 +142,6 @@ structure CutFacts : Prop where
 
 end Cuts
 
-/-- A later act uses some places `target`, which are among those the acts reach the place as
-where that place starts in a run. -/
-def UsesAt (at_ : PlaceAt) (target : List ActPath) : Prop :=
-  ∀ ref i tail, at_.through = some ref → at_.path = .index i :: tail →
-    target ≠ [] ∧ ((at_.root = none → ∀ rp, at_.referent = some rp → rp.path.contains (.index "*") = false → rp.run = true) →
-      ∀ t ∈ target, t ∈ at_.paths)
-
 theorem uses_self (at_ : PlaceAt) : UsesAt at_ at_.paths := by
   intro ref i tail through _
   refine ⟨fun none_ => ?_, fun _ t mem => mem⟩
@@ -291,17 +284,6 @@ theorem elements_past (given : OperandPremises env start received m prior s f K 
         exact ActsMake.known prem.laws wf formed.1 makes)
     (fun t mem => starts t (among t mem)) ak name' fuel' xs ys i tail z c' out' gives typed split_ path
 
-/-- The base of a run whose borrow the reading types is a place it walks. -/
-theorem base_walked (given : OperandPremises env start received m prior s f K fn rd q written) {e : Tree}
-    {run : RunBorrow} (is : e.prod = "expr") (borrowed : borrowedRun e = some run) (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e) :
-    run.base.prod = "place" ∧ WalkedOn R src f fn rd q written run.base := by
-  obtain ⟨w, permits, prem⟩ := given.premises
-  obtain ⟨tree, top, listed⟩ := given.reads
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
-  obtain ⟨mv, held_, back, _, _⟩ := reading_written prem.reads hf listed
-  have seen := run_seen prem.reads hf held_ is borrowed (by rw [← back]; exact mem)
-  exact ⟨seen.1, .of_walked seen.1 (.inl (by rw [back]; exact seen.2.1)) ((origin_run origin borrowed).1 seen.1)⟩
-
 /-- What the walk of a run needs at the cut after its endpoints. -/
 theorem runCut_of (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written) {name : String} {fuel : Nat} {run : RunBorrow} {e : Tree}
@@ -349,17 +331,10 @@ theorem placeNeeds_of (given : OperandPremises env start received m prior s f K 
   obtain ⟨w, permits, prem⟩ := given.premises
   obtain ⟨tree, top, listed⟩ := given.reads
   refine ⟨basePast_of given facts is walked found uses edge placed, ?_⟩
-  intro x above step rest r run fl bs at1 ls lo us hi ty made form tail kids plain scope borrows parts mem split_ root through
+  intro x above step rest r run fl bs at1 ls lo us hi ty made form tail kids scope borrows parts mem split_ root through
   subst split_
   have mem : (q, written (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step])))) ∈
       typedExprs fn := mem
-  obtain ⟨_, _, base_, _⟩ := run_borrow_parts borrows
-  have aboveIs : above = run.base.kids.drop 1 := by
-    rw [base_]
-    show above = ((((.node "pbase" [.leaf x] :: above) ++ [step]).dropLast).drop 1 : List Tree)
-    rw [List.dropLast_concat] <;> rfl
-  obtain ⟨basePlace, baseWalked⟩ := base_walked given
-    (e := borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step]))) rfl borrows mem (origin_range walked.2 is kids)
   have edge1 : K.Edge (bs ++ ((ls ++ us) ++ ((form ++ tail) ++ later))) st b held := by
     have same : (bs ++ ((ls ++ us) ++ (form ++ tail))) ++ later = bs ++ ((ls ++ us) ++ ((form ++ tail) ++ later)) := by
       simp only [List.append_assoc]
@@ -369,10 +344,10 @@ theorem placeNeeds_of (given : OperandPremises env start received m prior s f K 
     rw [← List.append_assoc form]
     exact edge1
   obtain ⟨wf, formed⟩ := (given.edge edge1).formed prem.accepts prem.reads prem.laws
-  refine ⟨basePast_of given facts basePlace baseWalked parts.base (base_uses parts) edge1 placed r,
+  refine ⟨base_uses parts,
     form_apart prem.laws (listed_wild listed) wf parts formed,
-    runCut_of given facts parts rfl borrows mem (origin_range walked.2 is kids) edge2 placed (.inl aboveIs)
-      (by rw [← aboveIs, reached_plain plain]), ?_⟩
+    fun _ of_ below =>
+      runCut_of given facts parts rfl borrows mem (origin_range walked.2 is kids) edge2 placed of_ below, ?_⟩
   intro rb es ks c0 out0 c out taken0 taken1 _ content
   have whole : st.applyAll (bs ++ ((ls ++ us) ++ form)) = (st.applyAll bs).applyAll ((ls ++ us) ++ form) :=
     State.applyAll_append _ _ _
@@ -395,22 +370,17 @@ theorem runNeeds_of (given : OperandPremises env start received m prior s f K fn
     (borrowed : borrowedRun e = some run) (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e) {st : State (R.setting src)}
     {b : ArrivalAt (R.setting src)} {held : SValuation → Prop} (edge : K.Edge ((bs ++ ls ++ us ++ form) ++ later) st b held)
     (placed : NamesPlaced rd.names f.readAct st b held) :
-    RunNeeds K rd (TypedAt fn q written) name run bs at1 ls lo us hi form later st b held := by
+    RunNeeds K rd name run bs at1 ls lo us hi form later st b held := by
   obtain ⟨w, permits, prem⟩ := given.premises
   obtain ⟨tree, top, listed⟩ := given.reads
-  obtain ⟨basePlace, baseWalked⟩ := base_walked given is borrowed mem origin
   have edge1 : K.Edge (bs ++ ((ls ++ us) ++ (form ++ later))) st b held := by
     have same : (bs ++ ls ++ us ++ form) ++ later = bs ++ ((ls ++ us) ++ (form ++ later)) := by
       simp only [List.append_assoc]
     rw [← same]
     exact edge
   obtain ⟨wf, formed⟩ := (given.edge edge1).formed prem.accepts prem.reads prem.laws
-  refine ⟨?_, form_apart prem.laws (listed_wild listed) wf parts formed, fun above of_ below =>
+  exact ⟨base_uses parts, form_apart prem.laws (listed_wild listed) wf parts formed, fun above of_ below =>
     runCut_of (later := [] ++ later) given facts parts is borrowed mem origin edge1 placed of_ below⟩
-  have edge2 : K.Edge (bs ++ ((ls ++ us) ++ ((form ++ []) ++ later))) st b held := by
-    rw [List.append_nil]
-    exact edge1
-  exact placeNeeds_of given facts basePlace baseWalked parts.base (base_uses parts) edge2 placed
 
 /-! ## The parts of the step -/
 
@@ -427,6 +397,12 @@ theorem foundCut_of (given : OperandPremises env start received m prior s f K fn
   walked := walked
   acts := ⟨name, fuel, acts, st, b, held, found, given.edge edge, placed, taken, rfl⟩
   row := given.inRow (K.edge_after ((Formed.walks_rootless rd fuel).place _ _ _ found) edge taken) beside
+
+/-- `placeNeeds_of` of every place the function reads. -/
+theorem placeCuts_of (given : OperandPremises env start received m prior s f K fn rd q written)
+    (facts : CutFacts R src m prior s f fn rd q written) : PlaceCuts K fn rd q written :=
+  fun is walked => fun found => fun uses => fun edge placed =>
+    placeNeeds_of given facts is walked found uses edge placed
 
 /-- A root that a place's acts reach with no reference is a binding of the activation, and
 no parameter's referent. -/
@@ -464,7 +440,7 @@ theorem places_found (given : OperandPremises env start received m prior s f K f
   obtain ⟨w, permits, prem⟩ := given.premises
   have rootless : Formed.Rootless acts := (Formed.walks_rootless rd fuel').place _ _ _ found
   refine (place_taken given atoms le is walked found edge placed
-    (placeNeeds_of given facts is walked found (uses_self at_) edge placed) stands).says_stood ?_
+    (placeCuts_of given facts) (uses_self at_) stands).says_stood ?_
   intro c out row evs taken beside v kp holds covers says
   refine ⟨says, fun there use => ?_, says.keys⟩
   have edge1 := K.edge_after rootless edge taken
@@ -519,7 +495,7 @@ theorem runs_found (given : OperandPremises env start received m prior s f K fn 
   | succ fuel' =>
   obtain ⟨bs, at1, ls, lo, us, hi, ty, form, parts, rfl⟩ := run_cases gives
   have ran := run_taken (target := []) given atoms le borrowed is mem origin parts edge placed
-    (runNeeds_of given facts parts is borrowed mem origin edge placed) stands
+    (placeCuts_of given facts) (runNeeds_of given facts parts is borrowed mem origin edge placed) stands
   refine Evaluated.map (g := fun h => h) (g' := fun h => h) ran ?_ fun x y same => ?_
   · rintro st1 _ v h ⟨⟨rb, es, ks, rfl⟩, content⟩
     refine ⟨content, fun t type => ?_⟩

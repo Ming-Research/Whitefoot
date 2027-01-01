@@ -120,7 +120,8 @@ def exprTys : List (String × MT) :=
   [("k", word), ("j", word), ("a", word), ("p^", shelf), ("&p^[k..j]", leafRef), ("p^[k..j]", leaf), ("p^[k..j][k].mark", word),
     ("p^.pages[k]", leaf), ("&p^.pages[k][k..j]", leafRef), ("p^.pages[k][k..j]", leaf), ("p^.pages[k][k..j][k].mark", word),
     ("p^[k..j][k].deep.pages[k]", page), ("&p^[k..j][k].deep.pages[k]", pageRef),
-    ("p^[k..j][k].deep", paged), ("&p^[k..j][k].deep[k..j]", pageRef), ("p^[k..j][k].deep[k..j][k]", word)]
+    ("p^[k..j][k].deep", paged), ("p^[k..j][k].deep[k..j]", page),
+    ("&p^[k..j][k].deep[k..j]", pageRef), ("p^[k..j][k].deep[k..j][k]", word)]
 
 /-- Whether the reading, with the types `alter` gives in place of its own and
 `roots` those of bindings, meets the function's equations. -/
@@ -150,19 +151,171 @@ def typedWith (alter : List (String × Option MT)) (roots : List (String × Opti
 #guard !typedWith [("p^[k..j][k].deep", some word)]
 #guard !typedWith [("&p^[k..j]", none)]
 
-/-- Whether the code goes on through the steps of the place `e` reads after
-its first range step. -/
-def goesOn (e : String) : Option Bool := do
+/-- The whole place, including each capture and its relative offset. -/
+def actions (e : String) : Option (List (Act runs) × PlaceAt) := do
   let f ← src.fn? "parts"
   let x ← (typedExprs f).find? fun x => read x.2 == e
   let .node "expr" [.node "atom" [p]] := x.2 | none
-  let rest := (p.kids.dropWhile fun s => !hasNode s.kids "range_tail").drop 1
-  let rd : ActReads sourceStateSetting := { names := scopeAt f x.1, litTy, exprTy := fun _ => some .unit }
-  return (stepsActs rd "x" 60 0 rest).isSome
+  let rd : ActReads runs := {
+    names := scopeAt f x.1
+    litTy := fun _ => none
+    exprTy := fun a => if read a == "&p^[k..j][k].deep" then some pagedRef else exprTys.lookup (read a) }
+  placeActs rd "x" 60 p
 
-#guard goesOn "p^[k..j][k].mark" == some true
-#guard goesOn "p^[k..j][k].deep" == some true
--- A place that goes on after a second range step has no acts, so acceptance refuses the point.
-#guard goesOn "p^[k..j][k].deep[k..j][k]" == some false
+def oneRun (field : String) : Bool :=
+  match actions ("p^[k..j][k]." ++ field) with
+  | some ([.read ref "p" [], .read lo "k" [], .read hi "j" [],
+      .slice runName _ parent _ l h ty _, .read i "k" []], q) =>
+    ref == parent && lo == l && hi == h && runs.sameTy ty leafRef &&
+      q.through == some runName && q.path == [.index i, .field field]
+  | _ => false
+
+#guard oneRun "mark"
+#guard oneRun "deep"
+
+def twoRuns : Bool :=
+  match actions "p^[k..j][k].deep[k..j][k]" with
+  | some ([.read ref "p" [], .read lo "k" [], .read hi "j" [],
+      .slice first len parent _ l h ty _, .read i "k" [], .read lo' "k" [], .read hi' "j" [],
+      .refPart base source path baseTy, .slice second len' parent' _ l' h' ty' _, .read j "k" []], q) =>
+    ref == parent && lo == l && hi == h && runs.sameTy ty leafRef &&
+      source == first && path == [.index i, .field "deep"] && runs.sameTy baseTy pagedRef &&
+      parent' == base && lo' == l' && hi' == h' && runs.sameTy ty' pageRef &&
+      first != second && len != len' && lo != lo' && hi != hi' && i != j &&
+      q.through == some second && q.path == [.index j]
+  | _ => false
+
+#guard twoRuns
+
+/-! ## Types read from source before the place is evaluated -/
+
+private def innerBase := "rows^[1_u64..2_u64][0_u64].cells"
+private def picked := innerBase ++ "[1_u64..3_u64][0_u64]"
+private def adjacent := "v^[0_u64..3_u64][1_u64..3_u64][0_u64]"
+
+private def sourceWith (selection : String) := DeclaredPlaces.program
+  ("struct Row {\n  cells: Array<u64, 3>;\n}\n\n" ++
+   "fn pick(rows: &Array<Row, 2>) -> result: u64 reads(rows) {\n  let x = " ++ selection ++
+   ";\n  return x;\n}\n\nfn adjacent(v: &Array<u64, 3>) -> result: u64 reads(v) {\n  return " ++
+   adjacent ++ ";\n}\n\n") []
+
+/-- Check the expression equations separately from the availability of actions.
+The receiving binding takes the initializer's (possibly altered) type. -/
+private def nestedReading (fn place : String) (alter : List (String × Option Whitefoot.Ty) := []) :
+    Option (Bool × Bool × Bool) := do
+  let tree ← DeclaredPlaces.treeOf (sourceWith picked)
+  let source := readSource tree
+  let f ← source.fn? fn
+  let sp := DeclaredPlaces.declaredParams tree none
+  let sp := { sp with exprTy := fun f pos e => (alter.lookup (read e)).getD (sp.exprTy f pos e) }
+  let xs := typedExprs f
+  let (pos, e) ← xs.find? fun x => read x.2 == place
+  let .node "expr" [.node "atom" [p]] := e | none
+  let prm := DeclaredPlaces.params
+  let rd : ActReads (sourceStateSettingOf (typeDeclsOf tree)) := {
+    names := scopeAt f pos, referent := referentAt f pos, place := referentPlaceAt f pos,
+    litTy := sp.litTy, exprTy := sp.exprTy f pos, measure := measured? prm source,
+    key := prm.key source, fixed := knownReference f }
+  let eqs := typeEquations prm sp source f (given prm sp source f) fun _ => none
+  let typed := eqs.all fun (x, y) => x.isSome && same x y
+  let bases := (runsWithin p).all fun w =>
+    (runBorrow? w).any fun r =>
+      let elems := (sp.exprTy f pos (borrowOf w)).bind referentTy |>.bind elementTy
+      elems.isSome && elems == (sp.exprTy f pos (placeExpr r.base)).bind elementTy
+  let intermediate := xs.any fun x => x.1 == pos && read x.2 == ("&" ++ innerBase) &&
+    (borrowedOutright x.2).any fun base =>
+      let selected := sp.exprTy f pos (placeExpr base)
+      selected == some (.array .u64 3) && (sp.exprTy f pos x.2).bind referentTy == selected
+  return (typed && bases, intermediate, (placeActs rd "picked" (p.tokens.length * 4 + 8) p).isSome)
+
+#guard nestedReading "pick" picked == some (true, true, true)
+#guard nestedReading "pick" picked [("&" ++ innerBase, none)] == some (true, false, false)
+
+-- Require the actual intermediate action, with its prefix formed.
+private def fieldFormed (wrong : Bool) : Option Bool := do
+  let tree ← DeclaredPlaces.treeOf (sourceWith picked)
+  let sp := DeclaredPlaces.declaredParams tree none
+  let alter := if wrong then [("&" ++ innerBase, refTy (.int .u64))] else []
+  let sp := { sp with exprTy := fun f pos e => (alter.lookup (read e)).getD (sp.exprTy f pos e) }
+  let c := Kernel.srcCode DeclaredPlaces.params sp (readSource tree)
+  let (_, state, acts) ← (c.transfers srcDerives).find? fun (site, _, _) =>
+    site.fn == "pick" && site.pos == [0]
+  let st ← state
+  for (before, a) in st.walkActs acts do
+    match a with
+    | .refPart _ _ [.index _, .field "cells"] _ => return a.formedIn before
+    | _ => guard (a.formedIn before)
+  none
+
+#guard fieldFormed false == some true
+#guard fieldFormed true == some false
+#guard (nestedReading "pick" picked [(picked, some .bool), ("x", some .bool)]).any fun r => !r.1
+#guard nestedReading "adjacent" adjacent == some (true, false, false)
+
+/-- Check the two judgments on the actual transfer. A missing edge or a
+missing state must not pass as either a proved or a refused bound. -/
+private def judgedSelection (selection : String) : Option (Bool × Bool) := do
+  let tree ← DeclaredPlaces.treeOf (sourceWith selection)
+  let c := DeclaredPlaces.symOf tree
+  guard ((c.transfers srcDerives).any fun (site, state, acts) =>
+    site.fn == "pick" && site.pos == [0] && state.any fun st =>
+      let events := (st.walkActs acts).filterMap fun (before, a) => do
+        guard (a.formedIn before)
+        match a with
+        | .formRange .. | .slice .. => some "range"
+        | .refPart _ _ [.index _, .field "cells"] _ => some "base"
+        | .readThrough _ _ [.index _] => some "element"
+        | _ => none
+      events == ["range", "base", "range", "element"])
+  let upper ← match rangeRejections c srcDerives with
+    | [] => some true
+    | [⟨site, .obligation (.entails [] (.rel (.cmp .le (.lit 64 false 4) (.lit 64 false 3))))⟩] =>
+      if site.fn == "pick" && site.pos == [0] then some false else none
+    | _ => none
+  let offset ← match subscriptRejections c srcDerives with
+    | [] => some true
+    | [⟨site, .obligation (.entails [] (.rel (.cmp .lt (.lit 64 false 2) (.name "the length"))))⟩] =>
+      if site.fn == "pick" && site.pos == [0] then some false else none
+    | _ => none
+  return (upper, offset)
+
+#guard judgedSelection picked == some (true, true)
+#guard judgedSelection (innerBase ++ "[1_u64..4_u64][0_u64]") == some (false, true)
+#guard judgedSelection (innerBase ++ "[1_u64..3_u64][2_u64]") == some (true, false)
+
+/-- Observe the row at the read of the parameter, then at the selected
+place, before any read of its contents. A relative index past the second
+run fails even when that index would exist in the original field. -/
+private def walked (fn selection : String) : Option (Except String Place) := do
+  let tree ← DeclaredPlaces.treeOf (sourceWith selection)
+  let source := readSource tree
+  let f ← source.fn? fn
+  let (pos, e) ← (typedExprs f).find? fun x => read x.2 == (if fn == "pick" then selection else adjacent)
+  let .node "expr" [.node "atom" [p]] := e | none
+  let act : ActId := ([], 1)
+  let root := Place.binding ([], 0) "storage"
+  let row : Row Place := withPlace DeclaredPlaces.params source act (scopeAt f pos)
+    (p.tokens.length * 4 + 8) p fun q => .finish (.goto q.place)
+  let .read arg next := row | none
+  guard (arg == Place.binding act (if fn == "pick" then "rows" else "v"))
+  match next (.ref root []) with
+  | .finish (.goto q) => return .ok q
+  | .outside reason => return .error reason
+  | _ => none
+
+#guard match walked "pick" picked with
+  | some (.ok p) => p == (Place.binding ([], 0) "storage").below (Layout.slotPath 1 ++ [0] ++ Layout.slotPath 1)
+  | _ => false
+-- Index one exists in rows but not in its one-element run. Stop before
+-- the field or its second range can be used.
+#guard match walked "pick" "rows^[1_u64..2_u64][1_u64].cells[1_u64..3_u64][0_u64]" with
+  | some (.error reason) => reason == "a subscript past the elements of a range reference"
+  | _ => false
+#guard match walked "pick" (innerBase ++ "[1_u64..3_u64][2_u64]") with
+  | some (.error reason) => reason == "a subscript past the elements of a range reference"
+  | _ => false
+#guard match walked "adjacent" picked with
+  | some (.error reason) => reason == "a run of elements outside a borrow"
+  | _ => false
 
 end RangeElements

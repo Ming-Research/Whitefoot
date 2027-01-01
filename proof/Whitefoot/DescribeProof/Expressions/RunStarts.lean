@@ -10,8 +10,8 @@ public import Whitefoot.DescribeProof.Expressions.RunsNamed
 The act that divides a run a reference holds is made after the run's endpoints, which can
 move other bindings. Where the code knows the root and the path of the storage, that act
 asks that the path leads to the run's base there, even where no element is selected
-(`RunActsOf.starts`). The reference was read of a binding, since a run taken of a run that
-the same place forms has no row, so its run starts at a fixed place (`MadeCut.run_named`).
+(`RunActsOf.starts`). The row goes to the run through the reference alone, so the reference was
+read of a binding and its run starts at a fixed place (`MadeCut.run_named`).
 -/
 
 @[expose] public section
@@ -37,7 +37,7 @@ theorem base_bound {σ : StateSetting} {rd : ActReads σ} {name ref : String} {f
     rw [kids] at says
     have says : above = all ∨ above = reachedSteps all := says
     rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, as, _, _, gives, is, _, goes, known⟩ |
-      ⟨front, s, rest, _, as, _, bs, split_, plain, range, _, _, gives, _⟩
+      ⟨front, s, rest, _, as, _, bs, split_, _, range, _, _, gives, _⟩
     · cases none_.symm.trans through
     · rw [bare] at gives
       obtain ⟨_, rfl⟩ := steps_none gives
@@ -66,7 +66,7 @@ theorem base_bound {σ : StateSetting} {rd : ActReads σ} {name ref : String} {f
           split at last
           · simp at last
           · cases last
-      · rw [split_, reached_ranged plain range] at steps
+      · rw [split_, reached_ranged range (fun _ inside => by cases inside)] at steps
         exact steps.1 rfl
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}

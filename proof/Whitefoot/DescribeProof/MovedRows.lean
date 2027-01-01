@@ -713,8 +713,6 @@ theorem atom_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (�
       subst same
       have there := h.reaches
       split
-      · rename_i b n measure
-        exact place_taken (measured_reaches measure there) act fuel _
       · rename_i b path measure
         exact place_taken (measured_reaches measure there) act fuel _
       · rename_i b measure
@@ -1029,22 +1027,20 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
         dsimp only
         split
         · rename_i s rest dropped
-          have inside : ∀ t ∈ s :: rest, t ∈ steps := fun t mem => List.mem_of_mem_drop (dropped ▸ mem)
+          refine gives_bind (Q := fun z => runSuffix? _ _ = some z) (fun _ e => e) fun ⟨last, tail⟩ cut => ?_
+          obtain ⟨above, step, whole, rfl, _⟩ := placeSuffix_parts kids dropped cut
           refine gives_bind (Q := fun run => runBorrow? _ = some run) (fun _ h => h) fun run is => ?_
           refine gives_bind (ih.run _ _ _ _ is) fun ⟨_, _⟩ h => ?_
           refine gives_bind (ih.steps _ _ _) fun ⟨_, _⟩ h' => gives_some ⟨⟨x, steps, kids⟩, fun m => ?_, fun no => ?_⟩
           · rcases moved_append m with m | m
             · obtain ⟨y, ss, kids', t, mem, moves⟩ := h m
               refine ⟨x, steps, kids, t, ?_, moves⟩
-              rw [kids] at kids'
-              simp only [Tree.kids, List.take_succ_cons, List.cons_append, List.cons.injEq] at kids'
+              simp only [Tree.kids, List.cons_append, List.cons.injEq] at kids'
               rw [← kids'.2] at mem
-              rcases List.mem_append.1 mem with mem | mem
-              · exact List.mem_of_mem_take mem
-              · rw [List.mem_singleton.1 mem]
-                exact inside s List.mem_cons_self
+              rw [whole, List.append_cons]
+              exact List.mem_append_left _ mem
             · obtain ⟨t, mem, moves⟩ := h'.1 m
-              exact ⟨x, steps, kids, t, inside t (List.mem_cons_of_mem _ mem), moves⟩
+              exact ⟨x, steps, kids, t, by rw [whole]; exact List.mem_append_right _ (List.mem_cons_of_mem _ mem), moves⟩
           · cases no
         · split
           · rename_i s rest _

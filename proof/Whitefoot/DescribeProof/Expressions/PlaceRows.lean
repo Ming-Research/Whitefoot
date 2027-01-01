@@ -376,6 +376,24 @@ theorem withRangeStep_ends {s lo hi : Tree} (range : RunStep s lo hi) (fuel : Na
       withEnds prm source act names fuel s lo hi (fun run => withElement prm source act names fuel run rest k) base := by
   rw [withRangeStep, range.ends] <;> rfl
 
+/-- A range followed by an element and ordinary steps can supply the
+base of another range. The continuation receives that exact place and
+its selector keys. If selection fails, the second endpoints are never read. -/
+theorem withRangeStep_next {s lo hi t l u : Tree} (first : RunStep s lo hi) (second : RunStep t l u)
+    (i : Tree) (mid rest : List Tree) (each : ∀ x ∈ i :: mid, TakenStep x)
+    (fuel : Nat) (base : Held) (k : KeyedPlace → Row Q) :
+    withRangeStep prm source act names fuel base s ((i :: mid) ++ t :: rest) k =
+      withRangeStep prm source act names fuel base s (i :: mid) fun q =>
+        withRangeStep prm source act names (fuel - 1 - mid.length - 1 - 1) q.borrowed t rest k := by
+  cases fuel with
+  | zero => rw [withRangeStep_zero, withRangeStep_zero]
+  | succ fuel =>
+    rw [withRangeStep_ends first, withRangeStep_ends first]
+    refine congrArg (fun next => withEnds prm source act names fuel s lo hi next base) (funext fun run => ?_)
+    refine (withElement_append i mid (t :: rest) fuel run k each).trans ?_
+    refine congrArg _ (funext fun q => ?_)
+    exact withSteps_range second rest k _ q
+
 /-- The row of a borrowed run walks its base and then its endpoints. -/
 theorem withRunOf_base {pr : String} {x : Tok} {above : List Tree} {s : Tree} {run : RunBorrow} {r : String}
     (borrows : runBorrow? (.node pr ((.node "pbase" [.leaf x] :: above) ++ [s])) = some run) (base : BaseSteps above)

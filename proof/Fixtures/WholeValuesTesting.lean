@@ -143,15 +143,16 @@ def lowByte : List String := ["invariant first: band(r.b >= 0_u8, a[0_u64].b <= 
 #eval check "a guard over full bytes" (elements ("requires a[0_u64].a >= 255_u8" :: fullFirst) [] lowByte bytes "Bytes")
 #eval check "a guard over bytes, one not full" (elements fullFirst [] lowByte bytes "Bytes") { invariant := 1 }
 
-/-! A limit (`LEAN-L9/1205.md`): the clauses equate `a` and `c` through `b`, which
-the first goal does not read. The second reads it. -/
+/-! The length comparisons supply the array roots. Both clauses are
+needed to connect the elements even when the goal omits `b`. -/
 
 def chained (goal : String) (second : Bool := true) : String :=
   fnProgram "same(a: Array<Pair, 2>, b: Array<Pair, 2>, c: Array<Pair, 2>) -> made: u64 pure"
     (["requires a.len == b.len", "requires b.len == c.len", "requires forall ab(k in 0_u64..a.len): a[k] == b[k]"] ++
       (if second then ["requires forall bc(k in 0_u64..a.len): c[k] == b[k]"] else []) ++
       [s!"ensures forall ac(k in 0_u64..a.len): {goal}"]) ["return 0_u64;"] pairOnly
-#eval check "through rows not read" (chained "a[k] == c[k]") { exit := 1 }
+#eval check "through rows not read" (chained "a[k] == c[k]")
+#eval check "through rows not connected" (chained "a[k] == c[k]" false) { exit := 1 }
 #eval check "through rows read" (chained "band(b[k].left >= 0_u64, a[k] == c[k])")
 #eval check "rows not connected" (chained "band(b[k].left >= 0_u64, a[k] == c[k])" false) { exit := 1 }
 

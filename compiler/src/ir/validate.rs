@@ -17,8 +17,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{
-    IrAnalysisInstruction, IrBlockId, IrEnumType, IrFunction, IrInstruction, IrParameterOf,
-    IrPhase, IrRegionKind, IrTerminator, IrType, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrEnumType, IrFunction, IrInstruction, IrOperation,
+    IrParameterOf, IrPhase, IrRegionKind, IrTerminator, IrType, IrValueId,
 };
 
 /// The invariant of the analysis phase a function broke.
@@ -307,6 +307,35 @@ fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
     }
 }
 
+/// A misplaced mark would let the intended call enter a splitting callee.
+/// Check just this invariant after final numbering in every build.
+pub(crate) fn validate_sequential_calls(function: &IrFunction) -> Result<(), IrViolation> {
+    for &marked in &function.sequential_calls {
+        if !calls(function, marked) {
+            return Err(violation(IrInvariant::Phase, None, Some(marked)));
+        }
+    }
+    Ok(())
+}
+
+/// Whether `value` is the result of a call in `function`.
+fn calls(function: &IrFunction, value: IrValueId) -> bool {
+    function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.instructions)
+        .any(|instruction| {
+            matches!(
+                instruction,
+                IrInstruction::Define {
+                    result,
+                    operation: IrOperation::Call { .. },
+                    ..
+                } if *result == value
+            )
+        })
+}
+
 /// [`IrInvariant::Phase`]: kinds, types and tables against the marker.
 fn phase(function: &IrFunction) -> Result<(), IrViolation> {
     let analysis = function.phase.is_symbolic();
@@ -342,6 +371,7 @@ fn phase(function: &IrFunction) -> Result<(), IrViolation> {
             && function.lock_ledger.is_empty()
             && function.counted_ranges.is_empty()
             && function.overlaps.is_empty()
+            && function.sequential_calls.is_empty()
             && (chunk || function.synthesis.is_none());
         let roots_typed = tables.roots.iter().all(|root| {
             root.ty.index() < types
@@ -365,8 +395,11 @@ fn phase(function: &IrFunction) -> Result<(), IrViolation> {
         if !run_tables_empty || !roots_typed || !places_rooted || !regions_nested {
             return fail(None, None);
         }
-    } else if !function.analysis.only_nodes() {
-        return fail(None, None);
+    } else {
+        if !function.analysis.only_nodes() {
+            return fail(None, None);
+        }
+        validate_sequential_calls(function)?;
     }
     for (index, block) in function.blocks.iter().enumerate() {
         if !block.parameters.iter().all(|(_, ty)| admitted(*ty))

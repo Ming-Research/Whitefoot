@@ -34,9 +34,6 @@ theorem openBefore {u v : Machine P} (path : Reaches c env u v) (running : v.end
     rw [reaches_from_ended path (by simp [h]), h] at running
     cases running
 
-def Same (m : Machine P) (y z : StrandId) : Prop :=
-  ∀ x, IsContext m x → (x <+: y ↔ x <+: z)
-
 theorem Same.refl {m : Machine P} {y : StrandId} : Same m y y := fun _ _ => Iff.rfl
 
 theorem Same.symm {m : Machine P} {y z : StrandId} (p : Same m y z) :
@@ -44,9 +41,6 @@ theorem Same.symm {m : Machine P} {y z : StrandId} (p : Same m y z) :
 
 theorem Same.trans {m : Machine P} {y z w : StrandId} (p : Same m y z) (q : Same m z w) :
     Same m y w := fun x h => (p x h).trans (q x h)
-
-def Local (m : Machine P) (y : StrandId) (p : Place) : Prop :=
-  ∀ act name, p.root = .binding act name → Same m y act.1
 
 def CopyNames (r : StrandReach) : Prop :=
   ∀ e ∈ r.redirect, e.2.outsideCopies = false

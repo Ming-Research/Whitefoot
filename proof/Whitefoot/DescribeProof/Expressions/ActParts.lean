@@ -91,7 +91,11 @@ theorem place_cases {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel
           acts = .read (name ++ " reference") r [] :: as ∧ at_.root = rd.referent r ∧
           at_.through = some (name ++ " reference") ∧ at_.referent = rd.place r) ∨
         ∃ above s rest run as made bs, steps = above ++ s :: rest ∧
-          (∀ k ∈ above, hasNode k.kids "range_tail" = false) ∧ hasNode s.kids "range_tail" = true ∧
+          (∃ front first more, steps = front ++ first :: more ∧
+            (∀ k ∈ front, hasNode k.kids "range_tail" = false) ∧ hasNode first.kids "range_tail" = true ∧
+            runSuffix? (.node p.prod ((.node "pbase" [.leaf x] :: front) ++ [first])) more =
+              some (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [s]), rest)) ∧
+          hasNode s.kids "range_tail" = true ∧
           runBorrow? (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [s])) = some run ∧
           runActs rd (name ++ " run") fuel run (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [s]))) =
             some (as, made) ∧
@@ -109,23 +113,19 @@ theorem place_cases {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel
   split at found
   · next s rest after =>
     refine .inr (.inr ?_)
-    have front : p.kids.take ((steps.takeWhile fun s => !hasNode s.kids "range_tail").length + 1) =
-        .node "pbase" [.leaf x] :: steps.takeWhile fun s => !hasNode s.kids "range_tail" := by
-      rw [kids, List.take_succ_cons]
-      refine congrArg (Tree.node "pbase" [.leaf x] :: ·) ?_
-      refine (congrArg (List.take _) whole).trans ?_
-      simp
-    rw [front] at found
+    obtain ⟨⟨last, tail⟩, cut, found⟩ := Option.bind_eq_some_iff.1 found
+    obtain ⟨above, step, eq, rfl, ranged⟩ := placeSuffix_parts kids after cut
     obtain ⟨run, borrows, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨⟨as, made⟩, formed, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨⟨bs, path⟩, more, found⟩ := Option.bind_eq_some_iff.1 found
     cases found
-    refine ⟨steps.takeWhile fun s => !hasNode s.kids "range_tail", s, rest, run, as, made, bs,
-      by rw [← after]; exact whole, fun k mem => ?_, ?_, borrows, formed, more, rfl, rfl, rfl, rfl⟩
-    · have := each k mem
-      simpa using this
-    · have := next_ s rest after
-      simpa using this
+    have firstRange : hasNode s.kids "range_tail" = true := by simpa using next_ s rest after
+    refine ⟨above, step, tail, run, as, made, bs, eq, ?_, ranged firstRange,
+      borrows, formed, more, rfl, rfl, rfl, rfl⟩
+    refine ⟨steps.takeWhile fun k => !hasNode k.kids "range_tail", s, rest,
+      by rw [← after]; exact whole, fun k mem => by simpa using each k mem, firstRange, ?_⟩
+    rw [kids, List.take_succ_cons, (List.prefix_iff_eq_take.1 (List.takeWhile_prefix _)).symm] at cut
+    exact cut
   · cases steps with
     | nil =>
       change some _ = some _ at found

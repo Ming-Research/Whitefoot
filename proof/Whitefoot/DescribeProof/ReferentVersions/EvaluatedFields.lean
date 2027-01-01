@@ -151,7 +151,7 @@ theorem FieldsAt.interval {lo hi : String} {mode : RangeMode} (plain : t.project
   simp only [RefTarget.fits, cap, atBase, type] at fit
   replace fit := (Bool.and_eq_true_iff.mp fit).2
   split at fit
-  · have slots := (of_decide_eq_true fit).2.2
+  · have slots := (of_decide_eq_true (Bool.and_eq_true_iff.mp fit).1).2.2
     apply FieldsAt.slot (idx := contentIndex memo) (parent := t.projection.bind (contentIn memo)) plain
     have present := List.mem_map_of_mem (f := t.slotAt σ (contentIndex memo) (some base)
       (t.projection.bind (contentIn memo)) (some ty)) member

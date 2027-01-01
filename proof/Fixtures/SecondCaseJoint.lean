@@ -1,4 +1,5 @@
 import Fixtures.EntryReturnChecks
+import Fixtures.SecondCaseNodes
 import Fixtures.SecondCasePath
 import Fixtures.SecondCaseQuiet
 import Whitefoot.CertStatements
@@ -85,9 +86,14 @@ def lastMoment (k : Moment) (m : M) : Bool :=
 nothing of its environment. -/
 def Enumerated : Prop := walk secondCaseLowered inputs nodeB nextMoment lastMoment 128 firstMoment start = true
 
-theorem enumerated : Enumerated := by
-  unfold Enumerated
+/-- The part of the evidence that reads the history. `nodesWalked` has the
+other part. -/
+theorem historyWalked :
+    walk secondCaseLowered inputs (fun _ => true) nextMoment lastMoment 128 firstMoment start = true := by
   decide +kernel
+
+theorem enumerated : Enumerated :=
+  walk_join (fun _ node _ => node) 128 () firstMoment start nodesWalked historyWalked
 
 /-! ## The evidence at a machine of any execution -/
 

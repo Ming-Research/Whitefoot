@@ -1002,65 +1002,117 @@ theorem RunForm.storage_slice (given : OperandPremises env start received m prio
 
 open RootTypes
 
-/-- Every target given by a nested run is still a run after both
-endpoints. This also covers the optional projection before a slice. -/
-private theorem nested_targets {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
-    {rd : ActReads σ} {fuel : Nat} {run : RunBorrow} {e : Tree}
-    {acts rest : List (Act σ)} {made : RunSource}
-    (ran : runActs rd ref fuel run e = some (acts, made)) (wf : S.WellFormed = true)
-    (formed : S.actsFormed (acts ++ rest) = true) :
-    let T := (S.applyAll acts).applyAll rest
-    ∀ t ∈ T.targetsOf T.nodes.length ref, t.capture.isRun = true := by
+/-- A run that a place formed earlier is live where a later act divides it, and descends
+strictly to its elements where the references that bindings hold do. Each of these follows
+the runs of the place back to the one that divides what a binding holds or storage. -/
+private theorem nested_run (given : OperandPremises env start received m prior s f K fn rd q written) :
+    ∀ (fuel : Nat) {ref pr : String} {run : RunBorrow} {body : Tree} {source : RunSource} {x : Tok}
+      {above rest : List Tree} {step : Tree} {acts suffix later : List (Act (R.setting src))}
+      {act : Act (R.setting src)} {st : State (R.setting src)} {a b c : ArrivalAt (R.setting src)}
+      {held out mid : SValuation → Prop},
+      RunStart pr x above step rest → hasNode step.kids "range_tail" = true →
+      runBorrow? (.node pr ((.node "pbase" [.leaf x] :: above) ++ [step])) = some run →
+      runActs rd ref fuel run body = some (acts, source) →
+      Kernel.OnEdge R src m prior s f ((acts ++ suffix) ++ act :: later) st b held →
+      ActsTaken (R.setting src) st (acts ++ suffix) b a held out →
+      ActsTaken (R.setting src) (st.applyAll (acts ++ suffix)) [act] a c out mid → ref ∈ act.divides →
+      (∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll (acts ++ suffix)) a v) →
+      (∀ y ∈ suffix, y.mayEnd = false) → Formed.ArgumentActs suffix →
+      HeldDescent R src m prior s f (st.applyAll (acts ++ suffix)) a out ref ∧
+        ∀ S0 entry pre0 inputs, st = S0.applyAll pre0 → ActsTaken (R.setting src) S0 pre0 entry b inputs held →
+          LiveInput S0 entry inputs (pre0 ++ (acts ++ suffix)) a out ref := by
+  intro fuel
+  induction fuel using Nat.strongRecOn with
+  | ind fuel ih =>
+  intro ref pr run body source x above rest step acts suffix later act st a b c held out mid start range borrowed
+    ran edge before used divides input safe ops
   cases fuel with
   | zero => unfold runActs at ran; cases ran
   | succ fuel =>
-    obtain ⟨bs, _, ls, _, us, _, _, form, parts, rfl⟩ := run_cases ran
-    obtain ⟨first, tail⟩ := formed_append formed
-    obtain ⟨_, ok⟩ := formed_append first
-    have source : ∃ tr ts, KnownReferents.FixedSource ((S.applyAll (bs ++ ls ++ us)).applyAll form) ref tr ts ∧
-        ∀ t ∈ ts, t.capture.isRun = true := by
-      cases parts.forms with
-      | known =>
-        obtain ⟨_, _, src⟩ := KnownReferents.FixedSource.interval (formed_one ok)
-        refine ⟨_, _, src, fun t mem => ?_⟩
-        rw [List.mem_singleton.1 mem]
-        rfl
-      | part | below =>
-        first
-        | refine ⟨_, _, KnownReferents.FixedSource.slice (formed_one ok), ?_⟩
-        | refine ⟨_, _, KnownReferents.FixedSource.slice (formed_one (formed_cons ok).2), ?_⟩
-        all_goals
-          intro t mem
-          obtain ⟨parent, _, part⟩ := List.mem_filterMap.1 mem
-          unfold State.sliceTarget at part
-          obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 part
-          rfl
-    rw [← State.applyAll_append] at source
-    obtain ⟨tr, ts, src, all⟩ := source
-    have keeps := keeps_acts laws (applyAll_wf laws (wellFormed_iff.1 wf) first) tail
-    have typed : valueTy (S.applyAll (bs ++ ls ++ us ++ form)) ref = some tr := by
-      unfold valueTy State.tyOf
-      rw [src.canon, src.node]
+  obtain ⟨bs, at1, ls, _, us, _, _, form, parts, rfl⟩ := run_cases ran
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨_, _, listed⟩ := given.reads
+  rw [List.append_assoc (bs ++ ls ++ us) form suffix] at edge before used input ⊢
+  rw [List.append_assoc (bs ++ ls ++ us), List.append_assoc form] at edge
+  rw [State.applyAll_append st (bs ++ ls ++ us)] at input used ⊢
+  obtain ⟨d, vals, first, remaining⟩ := taken_split (bs ++ ls ++ us) before
+  obtain ⟨_, _, made, suffixTaken⟩ := taken_split form remaining
+  have atForm := (acts_back remaining input).1
+  have here := onEdge_after edge first
+  rw [← List.append_assoc form] at here
+  obtain ⟨wf, formed⟩ := here.formed prem.accepts prem.reads prem.laws
+  have ok := (RootTypes.formed_append formed).1
+  have formOk := (RootTypes.formed_append ok).1
+  have origin : ∀ parent, source.parent = some parent →
+      (st.applyAll (bs ++ ls ++ us)).holdersOf parent ≠ [] ∨
+        HeldDescent R src m prior s f (st.applyAll (bs ++ ls ++ us)) d vals parent ∧
+          ∀ S0 entry pre0 inputs, st = S0.applyAll pre0 → ActsTaken (R.setting src) S0 pre0 entry b inputs held →
+            LiveInput S0 entry inputs (pre0 ++ (bs ++ ls ++ us)) d vals parent := by
+    intro parent from_
+    by_cases empty : (st.applyAll (bs ++ ls ++ us)).holdersOf parent = []
+    case neg => exact .inl empty
+    have through := parent_through parts.source from_
+    have found := parts.base
+    cases fuel with
+    | zero => unfold placeActs at found; cases found
+    | succ fuel =>
+    obtain ⟨y, r, steps, kids, scope, ways⟩ := place_cases found
+    rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, read, _, goes, _⟩ |
+      ⟨above1, step1, rest1, run1, acts1, made1, tail, rfl, each, range1, borrowed1, ran1, _, eq, _, goes, _⟩
+    · cases through.symm.trans none_
+    · rw [Option.some.inj (goes.symm.trans through)] at read
+      have own := (edge.named prem.accepts prem.reads prem.laws given.fn_ listed scope).1
+      exact (parts.inner_held given from_ ⟨r, tail ++ ls ++ us, own, by rw [read]; rfl⟩ edge first made atForm
+        empty).elim
+    refine .inr ?_
+    have named : ref ++ " run" = parent := Option.some.inj (goes.symm.trans through)
+    rw [named] at ran1
+    obtain ⟨tr, target, type, refers⟩ := parts.forms.parent_referent prem.laws from_ formOk made atForm empty
+    obtain ⟨one, others, formEq, divided⟩ := parts.forms.divides_first from_
+    have evals := parts.operand_acts
+    have split_ : bs ++ ls ++ us = acts1 ++ (tail ++ ls ++ us) := by
+      rw [eq]
+      simp only [List.append_assoc]
+    have cut : form ++ (suffix ++ act :: later) = one :: (others ++ (suffix ++ act :: later)) := by
+      rw [formEq]
       rfl
-    have canon := (keeps.names.canon (known_of_ty typed)).trans src.canon
-    have node := keeps.nodes _ _ src.node
-    intro T
-    change T.node? ref = _ at node
-    change T.canon ref = ref at canon
-    have mem := (node?_mem node).1
-    cases eq : T.nodes with
-    | nil => rw [eq] at mem; cases mem
-    | cons =>
-      rw [List.length_cons, State.targetsOf, State.targetsVia, canon, node]
-      exact all
+    rw [cut, split_] at edge
+    rw [formEq] at made
+    obtain ⟨_, _, divides1, _⟩ := taken_split [one] (ys := others) made
+    rw [split_] at first divides1 atForm type empty evals ⊢
+    obtain ⟨v, holds, covers⟩ := atForm
+    have quiet := run_unended given ran1 edge first evals divided holds covers type refers empty
+    exact ih fuel (by omega) (RunStart.of_place parts.base kids each) range1 borrowed1 ran1 edge first divides1 divided
+      ⟨v, holds, covers⟩ quiet fun y inside => evals y (List.mem_append_right _ inside)
+  constructor
+  · intro strict _
+    obtain ⟨v, hv, _⟩ := input
+    have still := (unended_arrival suffixTaken ops safe ⟨v, hv⟩).2
+    refine parts.forms.strict_after prem.laws wf ok remaining still ?_
+    intro parent from_
+    have known := parts.forms.parent_known from_ formOk
+    rcases origin parent from_ with holders | ⟨descent, _⟩
+    · refine strict _ _ _ _ parent here ?_ holders known
+      obtain ⟨_, _, split, _⟩ := parts.forms.divides_first from_
+      rw [split]
+      exact List.cons_ne_nil _ _
+    · exact descent strict known
+  · intro S0 entry pre0 inputs same begun
+    subst same
+    rw [← State.applyAll_append] at wf ok remaining used
+    rw [← List.append_assoc pre0]
+    refine parts.forms.live_input prem.laws (begun.append first) wf ok remaining safe ?_ used divides
+    intro parent from_
+    rw [State.applyAll_append]
+    exact (origin parent from_).imp_right fun found => found.2 S0 entry pre0 inputs rfl begun
 
 /-- For a nested range on an ordinary edge, retain the actual prefix
 through the inner formation and the remaining outer operands. -/
 private theorem nested_point (given : OperandPremises env start received m prior s f K fn rd q written)
     {fuel : Nat} {run : RunBorrow} {body : Tree} {acts suffix : List (Act (R.setting src))}
     {source : RunSource} {act : Act (R.setting src)} {b c : ArrivalAt (R.setting src)}
-    {held mid : SValuation → Prop} {pr : String} {x : Tok} {above : List Tree} {step : Tree}
-    (plain : ∀ k ∈ above, hasNode k.kids "range_tail" = false)
+    {held mid : SValuation → Prop} {pr : String} {x : Tok} {above rest : List Tree} {step : Tree}
+    (start : RunStart pr x above step rest) (range : hasNode step.kids "range_tail" = true)
     (borrowed : runBorrow? (.node pr ((.node "pbase" [.leaf x] :: above) ++ [step])) = some run)
     (ran : runActs rd ref fuel run body = some (acts, source))
     (edge : Kernel.OnEdge R src m prior s f ((acts ++ suffix) ++ act :: later) st b held)
@@ -1073,43 +1125,18 @@ private theorem nested_point (given : OperandPremises env start received m prior
       ∃ pt args info tail, SymCode.into (R.symbolic src) pt =
         .continuation (SPt.of f.point) args info tail ∧ info.refs = [] ∧
         HeldDescent R src m prior s f (st.applyAll (acts ++ suffix)) a out ref := by
-  cases fuel with
-  | zero => unfold runActs at ran; cases ran
-  | succ fuel =>
-    obtain ⟨bs, _, ls, _, us, _, _, form, parts, rfl⟩ := run_cases ran
-    obtain ⟨_, _, prem⟩ := given.premises
-    let init := bs ++ ls ++ us
-    rw [List.append_assoc init form suffix] at edge before used input ⊢
-    rw [List.append_assoc init, List.append_assoc form] at edge
-    rw [State.applyAll_append st init] at input used ⊢
-    obtain ⟨d, vals, first, remaining⟩ := taken_split init before
-    obtain ⟨_, _, made, suffixTaken⟩ := taken_split form remaining
-    have holders := parts.inner_held given plain borrowed edge first made (acts_back remaining input).1
-    have here := onEdge_after edge first
-    rw [← List.append_assoc form] at here
-    obtain ⟨wf, formed⟩ := here.formed prem.accepts prem.reads prem.laws
-    have ok := (RootTypes.formed_append formed).1
-    have descent : HeldDescent R src m prior s f ((st.applyAll init).applyAll (form ++ suffix)) a out ref := by
-      intro strict _
-      obtain ⟨v, hv, _⟩ := input
-      have still := (unended_arrival suffixTaken ops safe ⟨v, hv⟩).2
-      refine parts.forms.strict_after prem.laws wf ok remaining still ?_
-      intro x from_
-      refine strict _ _ _ _ x here ?_ (holders x from_)
-        (parts.forms.parent_known from_ (RootTypes.formed_append ok).1)
-      obtain ⟨_, _, split, _⟩ := parts.forms.divides_first from_
-      rw [split]
-      exact List.cons_ne_nil _ _
-    obtain ⟨S, entry, pre, post, ins, listed, eq, origin, startTaken⟩ := here
-    cases origin with
-    | called pt args tail info _ _ _ _ _ _ _ into _ _ _ _ _ empty =>
-      exact .inr ⟨pt, args, info, tail, into, empty, descent⟩
-    | point _ _ state stands =>
-      rw [eq] at wf ok remaining holders used ⊢
-      refine .inl ⟨_, _, pre ++ (form ++ suffix), later ++ post, state, stands, ?_,
-        (State.applyAll_append _ _ _).symm, startTaken.append remaining, .inr ?_⟩
-      · simpa only [List.append_assoc, List.cons_append, List.nil_append] using listed
-      exact parts.forms.live_input prem.laws startTaken wf ok remaining safe holders used divides
+  obtain ⟨descent, live⟩ :=
+    nested_run given fuel start range borrowed ran edge before used divides input safe ops
+  obtain ⟨S0, entry, pre, post, ins, listed, eq, origin, startTaken⟩ := edge
+  have alive := live S0 entry pre ins eq startTaken
+  cases origin with
+  | called pt args tail info _ _ _ _ _ _ _ into _ _ _ _ _ empty =>
+    exact .inr ⟨pt, args, info, tail, into, empty, descent⟩
+  | point _ _ state stands =>
+    subst eq
+    refine .inl ⟨_, _, pre ++ (acts ++ suffix), later ++ post, state, stands, ?_,
+      (State.applyAll_append _ _ _).symm, startTaken.append before, .inr alive⟩
+    simpa only [List.append_assoc, List.cons_append, List.nil_append] using listed
 
 /-- Identify the projection's parent before trying to resolve the
 projected target. A read at the start cannot become an unheld
@@ -1134,13 +1161,8 @@ theorem RunActsOf.projection_cases (given : OperandPremises env start received m
   intro T
   obtain ⟨_, _, prem⟩ := given.premises
   have evals : Formed.ArgumentActs (bs ++ (ls ++ us)) := by
-    have walks := Formed.argument_walks rd fuel
-    intro act mem
-    rcases List.mem_append.mp mem with base | ends
-    · exact walks.place _ _ _ parts.base act base
-    rcases List.mem_append.mp ends with lower | upper
-    · exact walks.atom _ _ _ parts.lower act lower
-    · exact walks.atom _ _ _ parts.upper act upper
+    rw [← List.append_assoc]
+    exact parts.operand_acts
   obtain ⟨v, holds, covers⟩ := input
   obtain ⟨_, _, took⟩ := prepare_one part v holds covers
   obtain ⟨_, _, _, _, _, _, foundPlace, _⟩ := id took
@@ -1150,9 +1172,9 @@ theorem RunActsOf.projection_cases (given : OperandPremises env start received m
   cases fuel with
   | zero => unfold placeActs at found; cases found
   | succ fuel =>
-    obtain ⟨_, r, _, _, scope, ways⟩ := place_cases found
+    obtain ⟨_, r, _, kids, scope, ways⟩ := place_cases found
     rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, read, _, goes, _⟩ |
-      ⟨_, _, _, _, acts, _, suffix, _, plain, _, borrowed, ran, _, eq, _, goes, _⟩
+      ⟨_, _, _, _, acts, _, suffix, rfl, each, range, borrowed, ran, _, eq, _, goes, _⟩
     · cases through.symm.trans none_
     · rw [Option.some.inj (goes.symm.trans through)] at read
       obtain ⟨_, _, listed⟩ := given.reads
@@ -1165,24 +1187,11 @@ theorem RunActsOf.projection_cases (given : OperandPremises env start received m
     · rw [Option.some.inj (goes.symm.trans through)] at ran
       by_cases empty : T.holdersOf parent = []
       case neg => exact projection_origin (onEdge_after edge before) empty
-      have safe : ∀ y ∈ suffix ++ (ls ++ us), y.mayEnd = false := by
-        obtain ⟨pre, last, split, main⟩ := run_last ran
-        have whole : bs ++ (ls ++ us) = pre ++ (last :: (suffix ++ (ls ++ us))) := by
-          rw [eq, split]
-          simp only [List.append_assoc, List.cons_append, List.nil_append]
-        unfold T at empty
-        rw [whole, List.append_assoc] at edge
-        rw [whole] at before evals
-        rw [whole, State.applyAll_append] at covers type empty
-        obtain ⟨_, _, first, remaining⟩ := taken_split pre before
-        exact (given.divided_unheld (init := last :: (suffix ++ (ls ++ us)))
-          (act := .refPart ref parent at1.path tr) (rest := later) (ref := parent)
-          (onEdge_after edge first) remaining
-          (fun x mem => evals x (List.mem_append_right _ mem)) rfl main List.mem_cons_self
-          holds covers type refers empty).1
-      unfold T
-      rw [eq, List.append_assoc acts suffix (ls ++ us)] at edge before part covers evals ⊢
-      exact nested_point given plain borrowed ran edge before part List.mem_cons_self ⟨v, holds, covers⟩ safe
+      unfold T at empty ⊢
+      rw [eq, List.append_assoc acts suffix (ls ++ us)] at edge before part covers evals type empty ⊢
+      exact nested_point given (RunStart.of_place parts.base kids each) range borrowed ran edge before part
+        List.mem_cons_self ⟨v, holds, covers⟩
+        (run_unended given ran edge before evals List.mem_cons_self holds covers type refers empty)
         (fun y mem => evals y (List.mem_append_right _ mem))
 
 /-- A physical slot has two more path steps than its storage. A
@@ -1323,7 +1332,8 @@ theorem RunActsOf.bare_cell (given : OperandPremises env start received m prior 
         obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
         rw [← List.append_assoc] at formed
         obtain ⟨t, mem, off⟩ := single
-        cases (nested_targets prem.laws ran wf (formed_append formed).1 t mem).symm.trans off
+        rw [← State.applyAll_append] at mem
+        cases (run_targets prem.laws ran wf (formed_append formed).1 t mem).symm.trans off
   obtain ⟨baseTy, tc', mode', expr, cells', kind, _⟩ := source_cases parts.source
   have same := Option.some.inj (cells'.symm.trans cells)
   subst tc'
