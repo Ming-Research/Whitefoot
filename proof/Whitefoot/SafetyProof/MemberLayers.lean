@@ -739,6 +739,80 @@ theorem liveHeader {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams
 
 #print axioms liveDestination
 
+private theorem destinationKey {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
+    (src : Source) (fn : SourceFn)
+    {sig : EntrySig σ} (entry : sp.entry fn = some sig) (settled : List (SPt × HeaderInfo))
+    (core : List (SPt × Into σ SPt))
+    (table : (buildFn prm sp src fn settled).table =
+      core ++ ((exitEdges prm sp src fn).filterMap SymEdge.exitPoints).flatMap (·.1))
+    {e : SymEdge σ} (live : e ∈ liveEdges prm sp src fn)
+    (opened : ∀ q, entryLoop fn.body e.dst.pos e.dst.phase = some q →
+      ∃ part, fnHeaderPart prm sp src fn settled q = some part) :
+    SPt.of e.dst ∈ core.map (·.1) := by
+  have shape := List.append_cancel_right
+    (table.symm.trans (buildFn_table prm sp src fn settled entry))
+  rw [shape]
+  rcases liveDestination prm sp src fn settled live opened with first | inside
+  · rw [first]
+    simp only [List.map_append]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _ List.mem_cons_self)))
+  · rw [List.map_append] at inside
+    rw [List.map_append, List.map_append]
+    rcases List.mem_append.mp inside with head | joined
+    · exact List.mem_append_left _ (List.mem_append_right _ head)
+    · exact List.mem_append_right _ joined
+
+/-- Reachable machine points occur before the exit rows, even for a back edge. -/
+theorem reachableKey {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
+    {sig : EntrySig σ} (entry : sp.entry fn = some sig) (settled : List (SPt × HeaderInfo))
+    (core : List (SPt × Into σ SPt))
+    (table : (buildFn prm sp src fn settled).table =
+      core ++ ((exitEdges prm sp src fn).filterMap SymEdge.exitPoints).flatMap (·.1))
+    {pt : SourcePt} (seen : pt ∈ reachable (entryOf fn) (fnEdges prm sp src fn).2) :
+    SPt.of pt ∈ core.map (·.1) := by
+  rcases reachable_from _ _ _ pt seen with initial | ⟨y, prior, pair⟩
+  · rw [List.mem_singleton.mp initial]
+    have shape := List.append_cancel_right
+      (table.symm.trans (buildFn_table prm sp src fn settled entry))
+    rw [shape]
+    simp only [List.map_append]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _ List.mem_cons_self)))
+  · obtain ⟨e, used, eq⟩ := List.mem_map.mp pair
+    have origin : e.src = y := congrArg Prod.fst eq
+    have dest : e.dst = pt := congrArg Prod.snd eq
+    have live : e ∈ liveEdges prm sp src fn :=
+      List.mem_filter.mpr ⟨used, List.contains_iff_mem.mpr (origin.symm ▸ prior)⟩
+    rw [← dest]
+    exact destinationKey prm sp src fn entry settled core table live
+      (fun _ loop => liveHeader prm sp src fn live loop settled)
+
+/-- Call continuation dependencies are local even before comparing the two readings. -/
+theorem continuationKeys {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
+    {sig : EntrySig σ} (entry : sp.entry fn = some sig) (settled : List (SPt × HeaderInfo))
+    (core : List (SPt × Into σ SPt))
+    (table : (buildFn prm sp src fn settled).table =
+      core ++ ((exitEdges prm sp src fn).filterMap SymEdge.exitPoints).flatMap (·.1))
+    {x : SPt × Into σ SPt} (mem : x ∈ fnPointsOnEdges prm sp src fn)
+    {p before info after} (call : x.2 = .continuation p before info after) :
+    ∀ d ∈ x.2.deps, d ∈ core.map (·.1) := by
+  rcases edge_row entry mem with ⟨e, live, _, pre, callee, post, shape⟩ |
+      ⟨_, _, _, _, shape⟩ | ⟨_, _, _, shape⟩
+  · rw [shape]
+    intro d dep
+    have key : d = SPt.of e.src := List.mem_singleton.mp dep
+    rw [key]
+    exact reachableKey prm sp src fn entry settled core table (pt := e.src)
+      (List.contains_iff_mem.mp (List.mem_filter.mp live).2)
+  · rw [shape] at call
+    cases call
+  · rw [shape] at call
+    cases call
+
+#print axioms reachableKey
+#print axioms continuationKeys
+
 /-- Only loop records and internal dependencies are supplied. -/
 theorem liveOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
     {bound : List (String × Owned)} {fn : SourceFn}
@@ -766,19 +840,7 @@ theorem liveOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (
   intro e live
   obtain ⟨sig, entry, _⟩ := sites.entry fn listed
   have found : sp.entry fn = some sig := entry
-  have shape := List.append_cancel_right
-    (table.symm.trans (built.trans (buildFn_table prm sp source fn settled found)))
-  rw [shape]
-  rcases liveDestination prm sp source fn settled live (opened e live) with first | inside
-  · rw [first]
-    simp only [List.map_append]
-    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_append_right _ List.mem_cons_self)))
-  · rw [List.map_append] at inside
-    rw [List.map_append, List.map_append]
-    rcases List.mem_append.mp inside with head | joined
-    · exact List.mem_append_left _ (List.mem_append_right _ head)
-    · exact List.mem_append_right _ joined
+  exact destinationKey prm sp source fn found settled core (built.symm.trans table) live (opened e live)
 
 /-- Only internal dependencies are supplied. -/
 theorem internalOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
