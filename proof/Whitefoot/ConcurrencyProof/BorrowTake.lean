@@ -21,6 +21,28 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
   {V : Views Q} {den : Denotes Q} {ms : Nat → Machine P} {a n i : Nat}
   {o : ObjId} {p : Place}
 
+/-- Each actual edge needs order and race freedom only at its source. -/
+def Turns (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (ms : Nat → Machine P) (n : Nat) : Prop :=
+  ∀ j < n, ∀ s, stepAt c env (ms j) s = some (ms (j+1)) → Turn c env J V den (ms j) (ms (j+1)) s
+
+theorem Good.turns (good : Good c env J V den (ms n)) (run : RunTo c env ms n) :
+    Turns c env J V den ms n :=
+  fun _ lt _ step => (good.back (run.started lt) (run.reaches lt (Nat.le_refl _))).turn
+    (run.started (Nat.le_of_lt lt)) step
+
+/-- Discharge the edge premises from the final turn, even if its result
+is the first machine with a race. -/
+theorem Turns.of_last {s : StepSource} (run : RunTo c env ms (n+1))
+    (last : Turn c env J V den (ms n) (ms (n+1)) s) : Turns c env J V den ms (n+1) := by
+  have g : Good c env J V den (ms n) :=
+    ⟨last.sound, last.permitted, last.values, last.reach, last.before, last.free, last.order⟩
+  intro j lt src step
+  rcases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ lt) with eq | earlier
+  · subst j
+    exact ⟨last.sound, last.permitted, last.values, last.reach, step, last.faithful, last.free, last.order⟩
+  · exact g.turns (run.before (Nat.le_succ n)) j earlier src step
+
 /-- For a place, takes depends only on the two machines. Quantify over
 sources so a later application can use the actual source of the step. -/
 def Untaken (ms : Nat → Machine P) (a n : Nat) (o : ObjId) (p : Place) : Prop :=
@@ -41,7 +63,7 @@ particular unordered write or a join outside the user's home. Neither
 alternative needs a read of the holder by the borrower. -/
 theorem LaterTake.classify {j : Nat} {s : StepSource}
     (take : LaterTake c env ms a j o p s)
-    (run : RunTo c env ms n) (good : Good c env J V den (ms n)) (lt : j < n)
+    (run : RunTo c env ms n) (turns : Turns c env J V den ms n) (lt : j < n)
     (lead : LeadingUse (ms a) (ms (a + 1)) i)
     (bad : ¬ Comes (ms j) (ms (j + 1)) i) :
     ∃ e, (ms j).trace[i]? = some e ∧ e.kind.isUse = true ∧
@@ -51,8 +73,7 @@ theorem LaterTake.classify {j : Nat} {s : StepSource}
        ∃ z name l, p.root = .binding (z, 0) name ∧ Joins (ms j) (ms (j + 1)) s.concerns z l ∧
          ¬ Home (ms (j + 1)) s.concerns z e.strand) := by
   have jn := Nat.le_of_lt lt
-  have t := (good.back (run.started lt) (run.reaches lt (Nat.le_refl _))).turn
-    (run.started jn) take.step
+  have t := turns j lt s take.step
   obtain ⟨_, e, hi, use, _⟩ := lead
   have pre := prefix_of_reaches (run.started (Nat.le_trans take.later jn)) (run.reaches take.later jn)
   have old := at_longer pre hi
@@ -92,7 +113,7 @@ itself need not have been read in the use turn. Keep the real writer
 and its release classification for the permission comparison. -/
 theorem LaterTake.state_sibling {j : Nat} {s src : StepSource} {u : ObjId} {x : Strand P}
     (take : LaterTake c env ms a j o p s)
-    (run : RunTo c env ms n) (good : Good c env J V den (ms n)) (lt : j < n)
+    (run : RunTo c env ms n) (turns : Turns c env J V den ms n) (lt : j < n)
     (lead : LeadingUse (ms a) (ms (a+1)) i)
     (move : stepAt c env (ms a) src = some (ms (a+1)))
     (look : (ms a).strand? src.concerns = some x) (active : x.completed = false)
@@ -105,15 +126,14 @@ theorem LaterTake.state_sibling {j : Nat} {s src : StepSource} {u : ObjId} {x : 
       w.place.covers p = true ∧ (ms (j+1)).objectReleaseAt l = false ∧
       Apart (ms (j+1)) e.origin d.origin := by
   obtain ⟨e, old, use, ⟨l, d, w, low, hd, kind, write, covers, unordered⟩ |
-    ⟨_, _, _, binding, _⟩⟩ := take.classify run good lt lead bad
+    ⟨_, _, _, binding, _⟩⟩ := take.classify run turns lt lead bad
   · have aj := take.later
     have on : StepOn c env (ms (j+1)) (ms a) (ms (a+1)) src :=
       ⟨run.started (by omega), move, run.reaches (by omega) lt⟩
     obtain ⟨t, z, early, all⟩ := StateOrder.held_uses on look active holds
     obtain ⟨start, b, hb, used, _, first⟩ := lead
     have one := all i b start hb used fun q y lo less hq r => (first q y lo less hq r).2
-    have turn := (good.back (run.started lt) (run.reaches lt (Nat.le_refl _))).turn
-      (run.started (Nat.le_of_lt lt)) take.step
+    have turn := turns j lt s take.step
     have eq := Option.some.inj (one.here.symm.trans (at_longer turn.pre old))
     subst b
     have state := (covers_root covers).symm.trans root

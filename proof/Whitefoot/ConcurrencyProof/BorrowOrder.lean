@@ -125,7 +125,7 @@ theorem firstWrite {src : StepSource} (reach : Reaches c env (Machine.start c) m
 Only the writer supplies a trace access. A join supplies ancestry instead. -/
 theorem layeredBinding {ms : Nat → Machine P} {a n : Nat} {s : StepSource}
     {o : ObjId} {act : ActId} {name : String}
-    (run : RunTo c env ms n) (g : HolderOrder.Good c env J V den (ms n))
+    (run : RunTo c env ms n) (turns : HolderOrder.Turns c env J V den ms n)
     (lead : LeadingUse (ms a) (ms (a+1)) i)
     (lt : j < n) (take : HolderOrder.LaterTake c env ms a j o p s)
     (root : p.root = .binding act name)
@@ -141,11 +141,11 @@ theorem layeredBinding {ms : Nat → Machine P} {a n : Nat} {s : StepSource}
   apply Classical.byContradiction
   intro bad
   obtain ⟨e, hi, use, ⟨l, d, w, low, hd, kind, write, covers, unordered⟩ |
-    ⟨z, x, l, bind, joins, away⟩⟩ := take.classify run g lt lead bad
+    ⟨z, x, l, bind, joins, away⟩⟩ := take.classify run turns lt lead bad
   · have reached := run.started (Nat.le_of_lt lt)
-    have after := g.back (run.started lt) (run.reaches lt (Nat.le_refl _))
+    have after := turns j lt s take.step
     have f : Facts c env J V den (ms (j+1)) :=
-      ⟨after.reach, g.sound, after.faithful.positions, after.faithful.sites, g.permitted, after.faithful.names⟩
+      ⟨after.next, after.sound, after.faithful.positions, after.faithful.sites, after.permitted, after.faithful.names⟩
     have binding := (covers_root covers).symm.trans root
     have program := binding_program l d w hd kind binding
     have actual : EnclosingCover V den (ms (j+1)) d.origin w :=
@@ -186,7 +186,7 @@ theorem Covers.back {ls : List Link} (covers : Covers c env V den n i ls)
 /-- The layers of the ordinary holders exclude every first take that would not
 follow the use. The same chain supports both kinds of outside holder. -/
 theorem layeredClear {ms : Nat → Machine P} {a n : Nat} {ls : List Link} {src : StepSource}
-    (run : RunTo c env ms n) (g : HolderOrder.Good c env J V den (ms n))
+    (run : RunTo c env ms n) (turns : HolderOrder.Turns c env J V den ms n)
     (lead : LeadingUse (ms a) (ms (a+1)) i)
     (move : stepAt c env (ms a) src = some (ms (a+1)))
     (listed : Covers c env V den (ms n) i ls)
@@ -209,7 +209,7 @@ theorem layeredClear {ms : Nat → Machine P} {a n : Nat} {ls : List Link} {src 
   have cover := listed l mem base
   rcases base with ⟨act, name, root⟩ | ⟨u, root⟩
   · apply bad
-    refine layeredBinding run g lead lt take root ?_ (context l mem act name root j lt take.later) ?_
+    refine layeredBinding run turns lead lt take root ?_ (context l mem act name root j lt take.later) ?_
     · intro e he
       have pre := prefix_of_reaches (run.started (Nat.le_of_lt lt))
         (run.reaches (Nat.le_of_lt lt) (Nat.le_refl _))
@@ -218,10 +218,10 @@ theorem layeredClear {ms : Nat → Machine P} {a n : Nat} {ls : List Link} {src 
       exact home l mem z name (root.trans (by rw [eq])) j lt take.later e he s r take.step join
   · obtain ⟨x, look, active, holds⟩ := holding l mem u root
     obtain ⟨_, _, e, r, y, w, _, one, two, _, kind, write, over, program, apart⟩ :=
-      take.state_sibling run g lt lead move look active holds root bad
-    have after := g.back reach path
+      take.state_sibling run turns lt lead move look active holds root bad
+    have after := turns j lt s take.step
     have facts : Facts c env J V den (ms (j+1)) :=
-      ⟨reach, g.sound, after.faithful.positions, after.faithful.sites, g.permitted, after.faithful.names⟩
+      ⟨reach, after.sound, after.faithful.positions, after.faithful.sites, after.permitted, after.faithful.names⟩
     have access : EnclosingCover V den (ms (j+1)) y.origin w :=
       fun z k h tk pre => after.faithful.covered r y w z k two.here kind program h tk pre
     have view := MemberRestriction.layersBack (cover e (at_longer (prefix_of_reaches reach path) one.here)) ⟨reach, path⟩
@@ -229,9 +229,9 @@ theorem layeredClear {ms : Nat → Machine P} {a n : Nat} {ls : List Link} {src 
 
 /-- At a binding the source gives context and ancestry once.
 No comparison with a future writer or join is an input. -/
-theorem Retaining.clear {ms : Nat → Machine P} {a n : Nat} {ls : List Link} {o : ObjId} {src : StepSource}
+theorem Retaining.clearTurns {ms : Nat → Machine P} {a n : Nat} {ls : List Link} {o : ObjId} {src : StepSource}
     (held : Retaining (ms a) src.concerns ls o) (run : RunTo c env ms n)
-    (g : HolderOrder.Good c env J V den (ms n)) (lead : LeadingUse (ms a) (ms (a+1)) i)
+    (turns : HolderOrder.Turns c env J V den ms n) (lead : LeadingUse (ms a) (ms (a+1)) i)
     (move : stepAt c env (ms a) src = some (ms (a+1)))
     (covers : Covers c env V den (ms n) i ls) : ¬ BaseTake c env ms a n i ls := by
   have atCut : ∀ l ∈ ls, ∀ act name, l.place.root = .binding act name →
@@ -248,15 +248,22 @@ theorem Retaining.clear {ms : Nat → Machine P} {a n : Nat} {ls : List Link} {o
       (held.origin l mem).atEvent (run.started (Nat.le_of_lt before)) move
         (run.reaches (Nat.le_trans later (Nat.le_succ j)) lt)
         (held.path.links l mem).1 root lo hi use⟩
-  refine layeredClear run g lead move covers held.holding ?_ ?_
+  refine layeredClear run turns lead move covers held.holding ?_ ?_
   · intro l mem act name root j lt later e he r d w _ hd kind _ bind
     have same := (atCut l mem act name root j lt later e he).2.2.1
-    exact writerContext (e := e) (g.back (run.started lt) (run.reaches lt (Nat.le_refl _)))
+    obtain ⟨s, step⟩ := run.2 j lt
+    exact writerContext (e := e) (turns j lt s step)
       same hd kind bind
   · intro l mem z name root j lt later e he s r step joins
     obtain ⟨hi, use, same, near⟩ := atCut l mem (z, 0) name root j lt later e he
-    have after := g.back (run.started lt) (run.reaches lt (Nat.le_refl _))
-    exact bindingHome (after.turn (run.started (Nat.le_of_lt lt)) step) joins hi use same near
+    exact bindingHome (turns j lt s step) joins hi use same near
+
+theorem Retaining.clear {ms : Nat → Machine P} {a n : Nat} {ls : List Link} {o : ObjId} {src : StepSource}
+    (held : Retaining (ms a) src.concerns ls o) (run : RunTo c env ms n)
+    (g : HolderOrder.Good c env J V den (ms n)) (lead : LeadingUse (ms a) (ms (a+1)) i)
+    (move : stepAt c env (ms a) src = some (ms (a+1)))
+    (covers : Covers c env V den (ms n) i ls) : ¬ BaseTake c env ms a n i ls :=
+  held.clearTurns run (g.turns run) lead move covers
 
 /-- A leading use through a retained route happens before the end of the
 object it reaches. -/

@@ -64,13 +64,13 @@ theorem BindingOrigin.atEvent (basis : BindingOrigin m src.concerns l.place)
   exact ⟨basis.later reach (.step _ _ _ _ move path) current held root, ⟨0, (basis.near act name root).trans (List.prefix_append _ _)⟩⟩
 
 /-- Only the writer needs isolation, on the already completed cut. -/
-theorem writerContext (g : HolderOrder.Good c env J V den v)
+theorem writerContext (g : Turn c env J V den u v s)
     (same : Ordinary.Same v e.strand act.1) {w : Access}
     (hd : v.trace[j]? = some d) (kind : d.kind = .access w)
     (root : w.place.root = .binding act name) :
     ∀ x, x ≠ [] → IsContext v x → (x <+: e.strand ↔ x <+: d.strand) := by
   intro x ne ctx
-  exact (same x ctx).trans (startedStrandIsolated C P c env v g.values g.reach
+  exact (same x ctx).trans (startedStrandIsolated C P c env v g.values g.next
     g.faithful.stayLocal x d w act.1 act.2 name ne ctx (mem_trace hd) kind root).symm
 
 theorem bindingHome {z : StrandId} (t : Turn c env J V den u v s)

@@ -44,8 +44,8 @@ def BaseTake (c : C) (env : Env) (ms : Nat → Machine P) (a n i : Nat) (ls : Li
   ∃ l ∈ ls, ((∃ act x, l.place.root = .binding act x) ∨ ∃ u, l.place.root = .state u) ∧
     ∃ j < n, ∃ s, LaterTake c env ms a j l.obj l.place s ∧ ¬ Comes (ms j) (ms (j+1)) i
 
-private theorem containerEnd {j : Nat} {s : StepSource} {l : Link}
-    (run : RunTo c env ms n) (g : HolderOrder.Good c env J V den (ms n))
+theorem containerEnd {j : Nat} {s : StepSource} {l : Link}
+    (run : RunTo c env ms n) (turns : Turns c env J V den ms n)
     (lead : LeadingUse (ms a) (ms (a+1)) i)
     (root : l.place.root = .frozen o) (live : (ms a).liveAt o = true)
     (lt : j < n) (take : LaterTake c env ms a j l.obj l.place s)
@@ -56,10 +56,9 @@ private theorem containerEnd {j : Nat} {s : StepSource} {l : Link}
   have jn := Nat.le_of_lt lt
   have aj := take.later
   have an : a < n := Nat.le_trans aj jn
-  have t := (g.back (run.started lt) (run.reaches lt (Nat.le_refl _))).turn
-    (run.started jn) take.step
+  have t := turns j lt s take.step
   obtain ⟨_, _, _, ⟨r, e, w, low, hr, kind, writes, covers, unordered⟩ |
-    ⟨z, x, _, binding, _⟩⟩ := take.classify run g lt lead bad
+    ⟨z, x, _, binding, _⟩⟩ := take.classify run turns lt lead bad
   · obtain ⟨q, d, less, hq, strand, ⟨fresh, made⟩ | ⟨⟨b, ends⟩, _⟩⟩ :=
       frozen_access t low hr kind writes ((covers_root covers).symm.trans root)
     · obtain ⟨ob, get, _⟩ := there_of_live live
@@ -124,7 +123,7 @@ theorem Chain.life (chain : Chain ls o) (run : RunTo c env ms n)
     obtain ⟨x, hx, obj⟩ := outer.last
     have alive : (ms a).liveAt u = true := obj ▸ (kept x hx).2
     obtain ⟨k, after, kn, r, e, flag, fresh, he, ended, unordered⟩ :=
-      containerEnd run g lead root alive lt take bad
+      containerEnd run (g.turns run) lead root alive lt take bad
     obtain ⟨source, step⟩ := run.2 k kn
     have turn := (g.back (run.started kn) (run.reaches kn (Nat.le_refl _))).turn
       (run.started (Nat.le_of_lt kn)) step
@@ -183,7 +182,7 @@ theorem Chain.cut (chain : Chain ls o) (run : RunTo c env ms n)
       · obtain ⟨y, hy, obj⟩ := outer.last
         have alive : (ms a).liveAt u = true := obj ▸ (kept y hy).2
         obtain ⟨k, after, kn, r, e, flag, fresh, he, ended, unordered⟩ :=
-          containerEnd run g lead root alive lt take bad
+          containerEnd run (g.turns run) lead root alive lt take bad
         obtain ⟨source, step⟩ := run.2 k kn
         have turn := (g.back (run.started kn) (run.reaches kn (Nat.le_refl _))).turn
           (run.started (Nat.le_of_lt kn)) step
