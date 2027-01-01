@@ -115,17 +115,20 @@ theorem extend_windows (args : start.args = [])
         rw [id, member, caller]; rfl
       cases ha : windowApplication l.code m.store st f g with
       | none =>
-        cases ctl <;> simp only [windowBoundary, same, ha, empty, holders apart]
+        cases ctl <;> simp only [windowBoundary, same, ha, empty, holders apart,
+          Option.toList_none, List.flatMap_nil]
       | some a =>
         obtain ⟨op, ps, direct⟩ := a
         rw [ha] at operands
         have changes := changes_eq args st t (ps := ps) operands
-        cases ctl <;> simp only [windowBoundary, same, ha, empty, holders apart, changes]
+        cases ctl <;> simp only [windowBoundary, same, ha, empty, holders apart, changes,
+          Option.toList_none, List.flatMap_nil]
     refine ⟨raw, ?_⟩
     unfold rowStamp
     rw [show (extend start m).store = retain start m.store from rfl, raw,
-      show (extend start m).memberWindows = m.memberWindows from rfl, origin,
-      published_eq start m st t g ctl _ pending apart]
+      show (extend start m).memberWindows = m.memberWindows from rfl, origin]
+    dsimp only
+    rw [published_eq start m st t g ctl _ pending apart]
   | _ :: _ :: _ => cases ok
 
 end Kernel.HeapCase
