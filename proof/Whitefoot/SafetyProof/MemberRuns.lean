@@ -156,7 +156,7 @@ theorem named_run (G : RunGround prm src f ms derive D row alive base bound)
     have ne : x ≠ j := fun eq => Bool.false_ne_true (fresh.symm.trans (eq ▸ kept))
     refine ⟨?_, ?_, rest⟩
     · change (if x == j then some i else b.took x) = _
-      rw [if_neg (by simpa using ne), same, old]
+      rw [if_neg (show ¬ (x == j) = true from fun eq => ne (beq_iff_eq.1 eq)), same, old]
     intro s here
     obtain ⟨_, next, _⟩ := point.acts G.rules taken
     obtain ⟨t, eq, place⟩ := FormsProof.mapM_get inputs sts states i _ selected
