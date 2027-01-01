@@ -5,7 +5,7 @@ import Whitefoot.EventReads
 import Whitefoot.State
 import Whitefoot.TypingStatements
 import Fixtures.ReadBodyRows
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 import Whitefoot.ReadBodies.Launches
 
 /-!

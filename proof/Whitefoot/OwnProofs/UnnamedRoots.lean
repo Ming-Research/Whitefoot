@@ -203,7 +203,6 @@ theorem step_fewer (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand
                 callers ctl accs eff = .next m₂ e :=
             ⟨_, _, _, fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
-          obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
           refine (row_same reach run running hfr res above).trans ?_
           rw [← hM1t]
           have self : ∀ z, Root.binding f.act z ≠ .binding a x := above.ne mem top
@@ -236,7 +235,7 @@ theorem step_fewer (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand
             exact above.off mem top near
           | share o dest n => exact share_ctl_same hss red (own rfl dest List.mem_cons_self)
           | close handle dest n =>
-            obtain ⟨z, place, _⟩ := rf.closes _ _ _ rfl
+            obtain ⟨z, place⟩ := Hold.closed_own reach running res
             refine close_ctl_same hss red (.other fun root => self z ?_)
             rw [← root, place]
             rfl
@@ -251,7 +250,7 @@ theorem step_fewer (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand
             exact above.off mem top near
           | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
           | tail entry args rel => exact ControlSame.tail_same hss later
-          | overlap => exact False.elim rf.edge
+          | overlap => exact (Bool.false_ne_true (admitted_control reach.1 running res)).elim
     · have waitedHome := hjoin.home reach.2.2.1
       have top : g ∈ st.frames := by
         rw [hfr]

@@ -253,10 +253,7 @@ theorem nodeAt_running {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f : 
     (hr : R.runs m st f fn j) : ∃ c st0 node, nodeAt? R.tc R.prog R.pr fn j = some (c, st0, node) := by
   have hreal := realizes_of_runs hr
   obtain ⟨_, ⟨s, hrun⟩, hnode⟩ := hr
-  obtain ⟨fn', j', hn', hrz⟩ := realizes_at hreal hrun
-  rw [hnode] at hn'
-  simp only [Option.some.injEq, Prod.mk.injEq] at hn'
-  obtain ⟨rfl, rfl⟩ := hn'
+  have hrz := realizes_at_node hreal hrun hnode
   unfold stepRealizes stepRealizesAt at hrz
   cases h : nodeAt? R.tc R.prog R.pr fn j with
   | none => simp [h] at hrz
@@ -444,10 +441,7 @@ theorem releaseAt_running {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f
   intro k q w hk
   have hreal := realizes_of_runs hr
   obtain ⟨_, ⟨s, hrun⟩, hnode⟩ := hr
-  obtain ⟨fn', j', hfj, hrz⟩ := realizes_at hreal hrun
-  rw [hnode] at hfj
-  simp only [Option.some.injEq, Prod.mk.injEq] at hfj
-  obtain ⟨rfl, rfl⟩ := hfj
+  have hrz := realizes_at_node hreal hrun hnode
   unfold Realized.result at hres
   rw [hres] at hrz
   obtain ⟨c, st0, node', hat, hacts, _⟩ := stepRealizes_ok hrz
@@ -560,10 +554,10 @@ theorem headerSummaryCovers_of_framesAgree (hF : FramesAgree) : SeqRun.HeaderSum
 the step's own activation (`refBindsMatch`). -/
 theorem SeqRun.noReferenceInValues : SeqRun.NoReferenceInValues := by
   intro C P Ty _ _ R m st f fn j hr store evs ctl hres r ts base hmem
-  obtain ⟨hp, ⟨s, hrun⟩, _⟩ := hr
+  obtain ⟨hp, ⟨s, hrun⟩, point⟩ := hr
   unfold SeqRun.premises at hp
   obtain ⟨hreal, _⟩ := hp
-  obtain ⟨_, _, _, hrz⟩ := realizes_at hreal hrun
+  have hrz := realizes_at_node hreal hrun point
   unfold Realized.result at hres
   rw [hres] at hrz
   obtain ⟨c, st0, node, _, _, hleaves⟩ := stepRealizes_ok hrz

@@ -64,6 +64,9 @@ structure AtomicHead (Ty : Type) where
   guard : List (RPlace Ty) := []
   beside : List (String × RPlace Ty) := []
   before : Nat := 0
+  /-- Bindings of settling states opened outside the declaring module.
+  Keep their names separate from the machine's choice of a target. -/
+  externalSettling : List String := []
 
 /-- Every binding of a statement with its handle's place, in written order. -/
 def AtomicHead.named {Ty : Type} (g : AtomicHead Ty) (x : String) (h : RPlace Ty) : List (String × RPlace Ty) :=
@@ -257,6 +260,9 @@ structure Body (Ty : Type) where
   locals : List (String × Ty × BindMode) := []
   consts : List (String × Ty) := []
   syms : List (Sym × String) := []
+  /-- Each composite offset names its operand at the capture's index. Simple
+  captures leave an empty slot and may name a binding in `syms`. -/
+  offsets : Array (Option (RPlace Ty × Spell)) := #[]
   nodes : List (Node Ty) := []
   results : List Ty := []
   row : List RowEntry := []
@@ -270,6 +276,38 @@ structure Body (Ty : Type) where
   /-- The host function whose signature this is, if it is one's: a host module
   has no implementation record, so the body has no node (`hostsFormed`). -/
   host : Option HostSig := none
+
+/-- A loop identity denotes a retained value, never a new evaluation. -/
+def Body.offset? {Ty : Type} (b : Body Ty) : Sym → Option (RPlace Ty × Spell)
+  | .at n => b.offsets[n]?.join
+  | .header .. => none
+
+/-- Simple captures have unique identifiers, including sparse ones.
+Children precede the containing selector, excluding cycles even in
+unreachable nodes. -/
+def Body.offsetsFormed {Ty : Type} (b : Body Ty) : Bool :=
+  decide (b.syms.map Prod.fst).Nodup && (List.range b.offsets.size).all fun n =>
+    (b.offset? (.at n)).all fun (p, _) =>
+      !(b.syms.any (·.1 == .at n)) &&
+      (p.steps.flatMap StepR.syms).all fun
+        | .at m => m < n
+        | .header .. => false
+
+/-- Interpret a written occurrence with the same interpretation available
+for each earlier child. The value for a malformed edge is immaterial to
+accepted bodies (`Body.offsetsFormed`). -/
+def Body.foldOffset {Ty α : Type} (b : Body Ty) (simple : Sym → α)
+    (operand : RPlace Ty → Spell → (Sym → α) → α) (i : Sym) : α :=
+  match i with
+  | .header .. => simple i
+  | .at n =>
+    match b.offset? (.at n) with
+    | none => simple (.at n)
+    | some (p, sp) => operand p sp fun
+      | .at m => if _h : m < n then b.foldOffset simple operand (.at m) else simple (.at m)
+      | j => simple j
+termination_by match i with | .at n => n | _ => 0
+decreasing_by simp_all
 
 /-- A program: its functions, function 0 the entry. -/
 abbrev OwnProgram (Ty : Type) := List (Body Ty)
@@ -527,7 +565,7 @@ def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnReje
   | none, _ => none
 
 -- spec OWN-1 0d78b1052b89a31f
--- spec OWN-1 882747cbf72dfb93
+-- spec OWN-1 3087a19758822a39
 -- spec WIN-3 54d83f6f4b021641
 -- spec WIN-3 5f82cccf7b68498f
 -- spec WIN-3 b05bb1afbf2a2c50

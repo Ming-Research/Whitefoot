@@ -313,8 +313,8 @@ theorem headers (h : Tests R v ins known steps) : HeadersMatchTheirStatements R 
   cases none_
 
 theorem handles (h : Tests R v ins known steps) : RowsKeepHandles R := by
-  intro m s st f fn j store evs ctl run at_ ran
-  refine ⟨(h.quietly run ran).2.2, fun b node a body atNode state x t mem undeclared w holds => ?_⟩
+  intro m s st f store evs ctl run ran
+  refine ⟨(h.quietly run ran).2.2, fun fn j at_ b node a body atNode state x t mem undeclared w holds => ?_⟩
   have fit := ((h.attempted run at_ (found_of body atNode state)).2 store evs ctl ran).2.2.1
   have one := List.all_eq_true.mp fit _ mem
   simp only [bindingLoc, ctxAt, undeclared, Option.isSome_none, Bool.false_or, holds] at one

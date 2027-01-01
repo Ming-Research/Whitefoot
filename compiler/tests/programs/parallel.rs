@@ -1833,6 +1833,26 @@ fn indexed_histogram_and_extrema_preserve_sequential_results() {
     }
 }
 
+/// [PAR-1, WAIT-2] an outer loop whose iterations own their elements overlaps
+/// together with its inner accumulations, under each of the eleven admitted
+/// operations, in the storage and call shapes the program names, with dense
+/// private cells and with private copies of the owner. The program compares
+/// with values from arithmetic, so no sequential build is needed beside it, and
+/// its exit code names the first wrong shape. A join that writes an element its
+/// leaf left alone gives a wrong value only in some runs; the ThreadSanitizer
+/// run of the corpus is to report the race.
+#[test]
+fn nested_accumulations_of_every_operation_keep_their_values() {
+    let program = build_program(&compile_program_with_overlap(
+        "parallel/nested_indexed_rows.wf",
+    ));
+    for workers in ["1", "4"] {
+        let output = program.run_with_workers(Some(workers));
+        assert_eq!(output.status.code(), Some(0), "{workers}: {output:?}");
+        assert!(output.stderr.is_empty(), "{workers}: {output:?}");
+    }
+}
+
 /// [SHARE-3, WAIT-2] a statement that writes a map wakes the guards on it,
 /// however it writes. In forms 0 to 3 two contexts take turns by a value they
 /// add to below an entry's payload, holding the map whole: the match stands in

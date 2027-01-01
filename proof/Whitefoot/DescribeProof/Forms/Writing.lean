@@ -440,8 +440,8 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       refine does_expr row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside valueOrigin gives begun.along
         edge_.before stood present ?_
       intro h b out acc along _ stood value
-      refine does_target row (row.childOrigin rfl (by rw [kind]; decide) (List.mem_of_find?_eq_some target) (.inr (.inr place))) within place writes along edge_
-        row.wellFormed formed_
+      refine does_target row (row.childOrigin rfl (by rw [kind]; decide)
+        (List.mem_of_find?_eq_some target) (.inr (.inr place))) within place writes along edge_ row.wellFormed formed_
         (fun v holds covers => ⟨(value v holds covers).1, (value v holds covers).2 (given _ _ _ writes)⟩) stood
         fun q act before c last acc along' stood eq written => ?_
       have edge' : OnEdge R src f st0 (before ++ [act]) := by

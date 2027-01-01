@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.CutRow
 public import Whitefoot.OwnProofs.EventCut
+public import Whitefoot.OwnProofs.OffsetReads
 public import Whitefoot.OwnProofs.RowEditFacts
 
 /-!
@@ -64,7 +65,7 @@ theorem all_map {α : Type} {f : α → SAccess Ty} {l : List α} (each : ∀ x,
     obtain ⟨x, _, is⟩ := List.mem_map.1 mem
     exact is ▸ each x
 
-theorem all_resolve {p : RPlace Ty} : AllKnown (resolveAccesses kw c st p) := by
+theorem all_direct {p : RPlace Ty} : AllKnown (directAccesses kw c st p) := by
   intro sa mem
   rcases EventCut.resolve_kinds mem with ⟨x, locs, _⟩ | ⟨_, _, _, is, _⟩ | ⟨byte, _⟩
   · exact .inr (.inr (.inl ⟨x, locs⟩))
@@ -76,6 +77,14 @@ theorem all_value {p : RPlace Ty} : AllKnown (valueRead kw c st p) := by
   intro sa mem
   rw [valueRead_mem mem]
   exact known_placed
+
+/-- The reads of a selector's operand are those of the places it is computed
+from. -/
+theorem all_resolve {p : RPlace Ty} : AllKnown (resolveAccesses kw c st p) := by
+  intro sa mem
+  rcases (OffsetReads.resolution kw c st p).mem mem with direct | ⟨q, _, read⟩
+  · exact all_direct _ direct
+  · exact all_append all_direct all_value _ read
 
 theorem all_leaf {l : Leaf Ty} : AllKnown (leafAccesses kw c st l) := by
   cases l with

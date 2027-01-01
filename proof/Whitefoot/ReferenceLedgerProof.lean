@@ -5,7 +5,7 @@ public import Whitefoot.SourceLaunches
 public import Whitefoot.ConcurrencyProof.Invariants
 public import Whitefoot.ConcurrencyProof.ObjectEvents
 public import Whitefoot.RaceByEvents
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.SourceSitesFormed
 public import Whitefoot.ConcurrencyProof.FlowRows
 public import Whitefoot.ConcurrencyProof.StandingFrames
