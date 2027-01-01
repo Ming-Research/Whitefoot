@@ -5,7 +5,7 @@ public import Whitefoot.DescribeProof.Expressions.FormedTargets
 public import Whitefoot.DescribeProof.Expressions.PlaceThrough
 public import Whitefoot.DescribeProof.Expressions.ProjectedCuts
 public import Whitefoot.DescribeProof.Expressions.RunBounds
-public import Whitefoot.DescribeProof.Expressions.RunLive
+public import Whitefoot.DescribeProof.Expressions.RunStrict
 public import Whitefoot.DescribeProof.Expressions.RunTypes
 public import Whitefoot.DescribeProof.Expressions.RunVersions
 public import Whitefoot.DescribeProof.Expressions.RunsNamed
@@ -1253,11 +1253,7 @@ theorem RunActsOf.projected_facts (given : OperandPremises env start received m 
         (S.targetsOf S.nodes.length parent).filter (RefTarget.selected v (evalAll (R.setting src) v S)) = [t] →
         ∀ d, S.formal? t.root = some d →
           tagsAlike (R.setting src) S v a t.root (some (.ref kp.place [])) = true)
-    (strict : ∀ i, at1.path = [.index i] →
-      (∃ pt args info tail, SymCode.into (R.symbolic src) pt =
-        .continuation (SPt.of f.point) args info tail ∧ info.refs = []) →
-      ∀ acts S c inputs, Kernel.OnEdge R src m prior s f acts S c inputs →
-        ∀ v, inputs v → CoversUnder (R.setting src) S c v → StrictBindings S v) :
+    (strict : StrictPoint R src m prior s f) :
     let S := st.applyAll (bs ++ (ls ++ us))
     let T := S.perform (.refPart ref parent at1.path tr)
     ∃ mid baseTy, ActsTaken (R.setting src) S [.refPart ref parent at1.path tr] a a out mid ∧
@@ -1278,16 +1274,15 @@ theorem RunActsOf.projected_facts (given : OperandPremises env start received m 
     holds covers (value w holds) ?_
   refine (parts.projection_cases given cut.through edge before took
     (acts_back took ⟨w, holds, covers⟩).1).imp_right ?_
-  rintro ⟨pt, args, info, tail, into, empty, descend⟩
+  rintro ⟨_, _, _, _, _, _, descend⟩
   by_cases one : ∃ i, at1.path = [.index i]
-  · obtain ⟨i, eq⟩ := one
-    have input := descend (by
+  · have input := descend (by
       intro acts U c ins x atEdge ne heldHere known v hv cv _ g got type
       cases acts with
       | nil => exact (ne rfl).elim
       | cons act rest =>
         obtain ⟨_, _, ready, _⟩ := given.run_operands_at atEdge hv cv
-        have bindings := strict i eq ⟨pt, args, info, tail, into, empty⟩ _ U c ins atEdge v hv cv
+        have bindings := given.strict_at strict atEdge v hv cv
         exact bindings.held prem.laws (atEdge.formed prem.accepts prem.reads prem.laws).1
           ready.plain heldHere known got type)
     simp only [Act.formedIn, Bool.and_eq_true] at part
@@ -1440,6 +1435,8 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
 #print axioms StrictBindings.after
 #print axioms StrictBindings.makes
 #print axioms StrictReady.advance
+#print axioms StrictReady.along
+#print axioms OperandPremises.strict_at
 #print axioms StrictBindings.atHeader
 #print axioms StrictBindings.atJoin
 #print axioms StrictRun.argument

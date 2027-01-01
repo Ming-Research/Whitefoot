@@ -84,7 +84,7 @@ theorem ReadyOperands.advance (laws : StateLaws σ) (wf : WF S)
       exact makes name eq
     · exact move x (was.temps x old)
 
-private theorem kept_head (kept : S.temporariesKept made (act :: acts) = true) :
+theorem kept_head (kept : S.temporariesKept made (act :: acts) = true) :
     ActKept S made act ∧ S.edgeAct act = true ∧
     (S.perform act).temporariesKept (madeNext S made act) acts = true := by
   simp only [State.temporariesKept, Bool.and_eq_true] at kept
