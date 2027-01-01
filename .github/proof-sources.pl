@@ -1573,7 +1573,6 @@ sub sweep {
         my $anchors = $formal{$entry->{config}} // [];
         grep { $_ == $entry } @{ live_entries([$entry, @$anchors], $own, $in_main) }
     } @kept;
-    my ($main_config) = map { $_->{config} } sort { $b->{created_at} cmp $a->{created_at} } map { @$_ } values %formal;
     # Newest first, and an entry that is deleted supersedes nothing after that,
     # so that two entries never delete each other.
     my %gone;
@@ -1583,10 +1582,10 @@ sub sweep {
         for my $entry (@entries) {
             next if $gone{ $entry->{key} };
             next if $entry->{key} eq $kept->{key} || !$trees->{ $entry->{tree} };
-            # A work that has come to main's configuration does not go back to an
+            # A work that has come to main's configuration (CONFIG) does not go back to an
             # earlier one. One that tries a configuration of its own may.
             next if $entry->{config} ne $kept->{config}
-                && ($entry->{tree} eq $kept->{tree} || $kept->{config} ne ($main_config // ''));
+                && ($entry->{tree} eq $kept->{tree} || $kept->{config} ne ($ENV{CONFIG} // ''));
             # Two checks of the same sources may finish in either order: of them,
             # a build supersedes only one that finished no more than it did, and a
             # whole one no difference: the conversion deletes the whole one.

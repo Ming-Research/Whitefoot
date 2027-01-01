@@ -1515,7 +1515,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: .github
+          sparse-checkout: |
+            /.github/
+            /proof/lean-toolchain
+            /proof/lakefile.lean
+          sparse-checkout-cone-mode: false
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
@@ -1525,6 +1529,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           KEPT: ${{ needs.proof.outputs.kept }}
           COMMIT: ${{ needs.proof.outputs.commit }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
         run: |
           git cat-file -e "$COMMIT^{commit}" 2>/dev/null || git fetch --quiet --no-tags --filter=blob:none origin "$COMMIT"
           perl .github/proof-sources.pl sweep "$KEPT" "$COMMIT"
