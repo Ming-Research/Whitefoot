@@ -138,7 +138,7 @@ theorem supplied_write {R : Reader} {src : SourceProgram} {env : Env} {start : E
         Nonempty (ComparedWrite (R.setting src) signature out args p) := by
   intro out args same
   have access := (definitions first m s₀ strand y st f g fn signature ty written run.began run.entry run.first
-    run.since run.runs run.act run.point run.declared run.meets).2 store events ctl row
+    run.since run.runs run.invocation run.point run.declared run.meets).2 store events ctl row
   obtain ⟨parts, made, p, hp, writtenAt, covers⟩ := access.1 a mem (kept_passed kept mutable)
   exact ⟨p, covers, comparison_write (same.symm.trans made) hp (writtenAt write)⟩
 

@@ -67,7 +67,10 @@ theorem declaration_fit (ok : (reader g std).Accepts p)
     unfold rowInputs Prelude.linkedParams at h
     dsimp only at h
     cases key : ((project g p).outer.names (project g p).built).lookup (caller,off) with
-    | none => rw [key] at h; cases h
+    | none =>
+      rw [key] at h
+      change (none : Option CallTarget) = some t at h
+      cases h
     | some k => exact ⟨k,ReadRecords.mem_of_lookup key⟩
   obtain ⟨k,mem⟩ := listed
   have fit := List.all_eq_true.mp (declarations_fit ok) _ mem

@@ -28,6 +28,7 @@ mod recursive_postconditions;
 mod redundancy_corpus;
 mod redundant_deletion;
 mod rejection_texts;
+mod repeatable;
 mod restated_requirement;
 #[cfg(unix)]
 mod spellings;

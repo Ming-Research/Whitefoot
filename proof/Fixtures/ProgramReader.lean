@@ -67,6 +67,12 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
   [reprStr [ReadBodies.Unread.form "unread call body"],
    reprStr [ReadBodies.Unread.form "unread call body"],"[]"]
 
+-- No body of a repeatable function is judged, so the word alone takes the
+-- verdict away [REP-1].
+#guard [""," repeatable"].map (fun w => domain (repeatableSource w)) == ["[]","[]"]
+#guard [""," repeatable"].map (fun w => (R (repeatableSource w)).readable (repeatableSource w)) == [true,false]
+#guard checksPass (R (repeatableSource "")) (repeatableSource "")
+
 end ProgramReader
 
 namespace ProgramReader

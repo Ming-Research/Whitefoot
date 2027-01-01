@@ -1,0 +1,43 @@
+const key: Array<u8, 1> =[107_u8];
+
+struct Stamp {
+  wall: std::time::WallClock;
+}
+
+fn stamped<V: drop>(table: &ConcurrentHashMap<V>) -> result: Bool reads(table) repeatable {
+  let count = map_count::<V>(map: table);
+  return count > 0_u64;
+}
+
+fn wait_for<V: drop>(store: Shared<ConcurrentHashMap<V>>) -> result: u64 pure waits {
+  let count = 0_u64;
+  atomic table = &store when stamped::<V>(table: table) {
+    set count = map_count::<V>(map: table);
+  }
+  return count;
+}
+
+fn insert_one(store: Shared<ConcurrentHashMap<Stamp>>, stamp: Stamp) -> result: unit pure waits {
+  let name = &key[0_u64..1_u64];
+  atomic table = &store {
+    set table^[name] = Some<Stamp>(value: move stamp);
+  }
+  return unit;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  let std::process::Inputs(cwd: directory, handles: factory, wall_clock: wall, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let made = map_new::<Stamp>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<Stamp>>(value: move made);
+  let watched = shared_share::<ConcurrentHashMap<Stamp>>(shared: &store);
+  let waiting = spawn wait_for::<Stamp>(store: move watched);
+  let stamp = Stamp(wall: move wall);
+  spawn insert_one(store: move store, stamp: move stamp);
+  if waiting == 1_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}

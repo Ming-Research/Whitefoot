@@ -1,0 +1,11 @@
+struct Token {
+  inner_cell: Box<u64>;
+}
+
+fn unwrap(cell: Box<Token>) -> result: Token pure repeatable {
+  return move cell.inner;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
