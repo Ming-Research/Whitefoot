@@ -16,7 +16,7 @@ reaches too. -/
 
 namespace Kernel.ReadProgram.Parallel
 open L3 DescribeProof
-open DescribeProof.EntryCalls (Placed stage_facts listed_original value_side)
+open DescribeProof.EntryCalls (stage_facts listed_original value_side)
 open DescribeProof.CallEdges (Rowed)
 open DescribeProof.RootTypes (found_prod)
 open SourceStarts (SameCall)
@@ -80,7 +80,7 @@ calls of the instance the function is. -/
 theorem calleeNamed {g : Given} {src : SourceProgram} {prm : RowParams}
     (clean : (builtOf g src).strayCallees prm = []) {f : SourceFn} (hf : f ∈ (builtOf g src).source.fns)
     {p : SourcePt} {s0 e : Tree} (stands : stmtAt f.body p.pos = some s0)
-    (placed : Placed prm (builtOf g src).source f p s0 e) {ck : List Tree} {n : String}
+    (placed : DescribeProof.EntryCalls.Placed prm (builtOf g src).source f p s0 e) {ck : List Tree} {n : String}
     (kids : e.kids = [.node "call" ck])
     (called : resolveCall prm (builtOf g src).source (.node "call" ck) = .function n) :
     ∃ i ∈ (builtOf g src).parts.instances, f.name = (builtOf g src).parts.name i ∧
@@ -115,16 +115,11 @@ theorem calleeNamed {g : Given} {src : SourceProgram} {prm : RowParams}
   have res : resolveCall prm (builtOf g src).source (.node "call" ck0) = .function n := by
     rw [← called]
     simp only [resolveCall, Tree.kids, same.2]
-  have gone := List.filterMap_eq_nil_iff.mp (List.flatMap_eq_nil_iff.mp here s hs) x hx
-  unfold strayCallee at gone
-  rw [inner] at gone
-  dsimp only at gone
-  rw [res] at gone
-  dsimp only at gone
-  split at gone
-  · rename_i known
-    exact List.contains_iff_mem.mp known
-  · cases gone
+  have gone : strayCallee prm (builtOf g src).source ((builtOf g src).calledNames i) u.site x = none :=
+    List.filterMap_eq_nil_iff.mp (List.flatMap_eq_nil_iff.mp here s hs) x hx
+  by_cases known : n ∈ (builtOf g src).calledNames i
+  · exact known
+  · simp [strayCallee, inner, res, known] at gone
 
 /-- A name that is an instance the entry reaches. -/
 def EntryReaches (e : SuccessfulEntry) (b : Built) (fn : String) : Prop :=
@@ -150,7 +145,7 @@ theorem calleeReached {g : Given} {src : SourceProgram} {r : Parallel} {e : Succ
     (modules : g.modules = e.pr) (typed : typedProgram g src = e.p.typed e.pr e.l3)
     {f : SourceFn} (hf : f ∈ r.built.source.fns) (caller : EntryReaches e r.built f.name)
     {p : SourcePt} {s0 x : Tree} (stands : stmtAt f.body p.pos = some s0)
-    (placed : Placed r.code.base.params r.built.source f p s0 x) {ck : List Tree} {n : String}
+    (placed : DescribeProof.EntryCalls.Placed r.code.base.params r.built.source f p s0 x) {ck : List Tree} {n : String}
     (kids : x.kids = [.node "call" ck])
     (called : resolveCall r.code.base.params r.built.source (.node "call" ck) = .function n) :
     EntryReaches e r.built n := by
