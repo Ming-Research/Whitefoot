@@ -4,6 +4,8 @@ public import Whitefoot.SafetyProof.HeaderCopies
 public import Whitefoot.SafetyProof.EdgeFacts
 public import Whitefoot.DescribeProof.SiteReturn
 public import Whitefoot.EntryHandleTypes
+public import Whitefoot.CallProof.RowPlaces
+public import Whitefoot.WalkSafe
 public import Whitefoot.OwnProofs.KeptSteps
 public import Whitefoot.OwnProofs.NamedBindings
 public import Whitefoot.OwnProofs.Overlap
@@ -227,20 +229,34 @@ theorem entryRangeBounds {T : Type} [DecidableEq T] {code : Started SiteCode}
 
 #print axioms entryRangeBounds
 
+/-- Sources still to check on the selected strand. The preparation
+precedes installation. A handback is handled by its reads and writes. -/
+structure RangeSources (code : Started SiteCode) (env : Env)
+    (ms : Nat → Machine SourcePt) (n : Nat) : Prop where
+  preparation : ∀ i < n, ∀ st f fs es cells dest,
+    Launch.Running code env (ms i) st f fs (ms i).store [] (.overlap es cells dest) →
+    stepBy code env (ms i) st.id = some (ms (i+1)) →
+    es ≠ [] → f.point.refs ≠ [] → Preparation code env ms i st f
+  ordinary : ∀ i < n, (∀ j ≤ i, DescribeProof.StoreCounts (ms j).store) →
+    ∀ st f fs t evs ctl, Launch.Running code env (ms i) st f fs t evs ctl →
+    stepBy code env (ms i) st.id = some (ms (i+1)) →
+    (¬ ∃ w, f.point.caller = some (.member w) ∧ code.code.hasMember w = true ∧
+      f.point.phase = memberReturnPhase) →
+    (¬ ∃ es cells dest, ctl = .overlap es cells dest) →
+    ∀ act name base es keys,
+      (ms i).store.root? (.binding act name) ≠ some (.range base es keys) →
+      (ms (i+1)).store.root? (.binding act name) = some (.range base es keys) →
+      (t.root? (.binding act name) = some (.range base es keys) ∨
+        (name, Held.range base es keys) ∈ FrameReach.binds ctl) →
+      es.length < 2 ^ 64
+
 /-- A newly stored range can only have come from the selected strand's
 row or its argument list. The base witnesses this even at length zero. -/
 theorem physicalRangeBounds {code : Started SiteCode} {env : Env}
     {ms : Nat → Machine SourcePt} {n : Nat}
     (run : RunTo code env ms n) (localRows : RowsStayLocalIn code env (ms n))
     (initial : DescribeProof.StoreCounts (Machine.start code).store)
-    (fresh : ∀ i < n, (∀ j ≤ i, DescribeProof.StoreCounts (ms j).store) →
-      ∀ src, stepAt code env (ms i) src = some (ms (i+1)) →
-      ∀ st, (ms i).strand? src.concerns = some st → st.pending = [] →
-      ∀ act name base es keys,
-        (ms i).store.root? (.binding act name) ≠ some (.range base es keys) →
-        (ms (i+1)).store.root? (.binding act name) = some (.range base es keys) →
-        FrameReach.SlotFrom code (ms i) st act name (.range base es keys) →
-        es.length < 2 ^ 64) :
+    (sources : RangeSources code env ms n) :
     ∀ i ≤ n, DescribeProof.StoreCounts (ms i).store := by
   suffices all : ∀ i ≤ n, FrameReach.Refs code env (ms i) ∧
       ∀ j ≤ i, DescribeProof.StoreCounts (ms j).store from (all n (Nat.le_refl n)).2
@@ -299,7 +315,49 @@ theorem physicalRangeBounds {code : Started SiteCode} {env : Env}
       · exact old ⟨r, []⟩ _ kept
       obtain ⟨_, _, _, act, name, _, clear, rfl, _, _, slot⟩ :=
         ((feeds (given st found)).1 r _ hit nonempty).resolve_left kept
-      exact fresh i lt counts src step st found clear act name base es keys kept hit slot
+      obtain ⟨f, fs, t, evs, ctl, frames, mode, ran, source⟩ := slot
+      have live : src ≠ .terminate := by
+        rintro rfl
+        rw [(terminate_shape step).2.2.2.1] at hit
+        exact kept hit
+      have selected := CallProof.ran_step step live found mode
+      have idEq := Lineage.foundId found
+      rw [← idEq] at selected found
+      obtain ⟨_, _, raw⟩ := stepBy_next selected
+      obtain ⟨active, ⟨other, lookup, ready⟩, room⟩ := stepStrand_next_shape raw
+      have eq := Option.some.inj (lookup.symm.trans found)
+      subst other
+      have running : Launch.Running code env (ms i) st f fs t evs ctl :=
+        ⟨active, found, ready, room, clear, mode, frames, ran⟩
+      by_cases back : ∃ w, f.point.caller = some (.member w) ∧ code.code.hasMember w = true ∧
+          f.point.phase = memberReturnPhase
+      · obtain ⟨w, role, placed, phase⟩ := back
+        change execRow st.reach (Code.rowAt code.code f.point f.act) _ _ = _ at ran
+        rw [DescribeProof.Loop.returnRow role placed phase] at ran
+        obtain ⟨rfl, written⟩ := handBackCounts old ran
+        rcases source with get | ⟨_, mem⟩
+        · exact written ⟨_, []⟩ _ get
+        · cases mem
+      by_cases launch : ∃ entries cells dest, ctl = .overlap entries cells dest
+      · obtain ⟨entries, cells, dest, rfl⟩ := launch
+        obtain ⟨_, _, made, _, finish⟩ := SiteCode.launch_row (c := code.code) ran
+        change execRow st.reach (Code.rowAt code.code f.point f.act) _ _ = _ at ran
+        rw [finish, execRow] at ran
+        cases ran
+        rcases source with get | ⟨_, mem⟩
+        · exact (kept get).elim
+        change (name, Held.range base es keys) ∈ entries.flatMap (·.2) at mem
+        obtain ⟨e, listed, arg⟩ := List.mem_flatMap.mp mem
+        have prep : Preparation code env ms i st f := by
+          by_cases empty : f.point.refs = []
+          · intro x v hx
+            simp [empty] at hx
+          exact sources.preparation i lt st f fs entries cells dest running selected
+            (List.ne_nil_of_mem listed) empty
+        exact launchArgumentCounts made prep (fun j hj => counts j (Nat.le_of_lt hj))
+          e listed _ arg
+      exact sources.ordinary i lt counts st f fs t evs ctl running selected back launch
+        act name base es keys kept hit (source.imp_right And.right)
 
 #print axioms physicalRangeBounds
 

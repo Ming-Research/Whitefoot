@@ -201,7 +201,7 @@ theorem headerInstalled {code : Started SiteCode} {env : Env} {ms : Nat → Mach
 #print axioms headerCut
 #print axioms headerToMember
 
-private theorem launchArgumentCounts {code : Started SiteCode} {env : Env}
+theorem launchArgumentCounts {code : Started SiteCode} {env : Env}
     {ms : Nat → Machine SourcePt} {j : Nat} {st : Strand SourcePt} {g : Frame SourcePt}
     {es : Entries} {site : SourceSite}
     (made : site.Launches code.code.base.params code.code.base.source g.point g.act es)
