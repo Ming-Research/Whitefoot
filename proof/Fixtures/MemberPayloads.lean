@@ -50,6 +50,19 @@ def earlierArm : String := "  match c {
   let x = c.Taken.spare;
 "
 
+/-- At the selected point a single failure must identify the read's missing variant. -/
+def missingTaken (_bound : Option Term) (faults : List SiteFault) : Bool :=
+  faults.length == 1
+
+private def variantFault (v : String) : SiteFault :=
+  .obligation (.entails [] (.rel (.isV (.name "c") false v)))
+
+#guard missingTaken (some (.name "c")) [variantFault "Taken"]
+#guard !missingTaken (some (.name "c")) [variantFault "Missing"]
+#guard !missingTaken (some (.name "other")) [variantFault "Taken"]
+#guard !missingTaken none [.unread "the enum"]
+#guard !missingTaken none [.noState]
+
 #eval show IO Unit from do
   let expect (what : String) (got : Option (List String × Nat)) (fault : Bool) : IO Unit := do
     let some (owed, steps) := got | throw <| IO.userError s!"{what}: no function"
