@@ -124,7 +124,7 @@ theorem exchange_start_kept {l : PlaceAt} {right fresh root old into : String} {
     | range b es ks => exact .inr ⟨b, es, ks, rfl, inside⟩
   have each : ∀ b es ks, h = .range b es ks → ExchangeSlots b.toPlace es := by
     rintro b es ks rfl
-    exact slots pos.root b es ks (OwnWriteHistory.holds_whole stored rfl).2
+    exact slots pos'.root b es ks (OwnWriteHistory.holds_whole stored rfl).2
   obtain ⟨now, _, valid⟩ := exchange_history_at made taken given cv dest saved first mem loc live stored
     below each safe
   have stays : (S.perform op).rootVer r = S.rootVer r := exchange_other_version made
@@ -134,7 +134,7 @@ theorem exchange_start_kept {l : PlaceAt} {right fresh root old into : String} {
     ⟨wf, write.wf.wellFormed, write.rooted.adds, write.rooted.known, fun _ _ => by rw [write.rooted.canon],
       fun _ _ => by rw [memo], took, places⟩
   have canon : S.has (S.canon ver) = true := by rw [canon_of_has wf has_]; exact has_
-  exact HeldStart.spot (r := r) (h := h) ⟨ver, pos, el, t, mem_of_lookup _ (stays.trans (once.listed_ver mem)), now,
+  exact HeldStart.spot (r := r) (h := h) ⟨ver, pos', el, t, mem_of_lookup _ (stays.trans (once.listed_ver mem)), now,
     valid.2 keys, (carry.content has_).trans content, by rw [carry.type has_]; exact typed,
     (known_in wf write.wf.wellFormed write.rooted.adds.nodes has_).trans known,
     (filter_carried carry (.inl has_) canon).trans one, same, here⟩

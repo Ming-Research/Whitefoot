@@ -177,12 +177,6 @@ structure ExchangeSources (w : Witness R) (c : ExchangePrefix u) (A : Place → 
     LedFrom (R.setting src) u.endWalk.store x.1 x.2 slot.1 slot.2 ∧
     ∀ key ∈ held.selectors, u.p.covers key = true →
     ∀ fn j body, w.nodeOf u.f.point = some (fn,j) → (R.bodies src)[fn]? = some body → EntryKey m.store body u.f.act key
-  whole : let U := c.T.perform u.c
-    c.path = [] → ∀ t,
-      (U.targetsOf U.nodes.length c.ref).filter (RefTarget.selected c.z (evalAll (R.setting src) c.z U)) = [t] →
-      t.root = c.root → t.capture ≠ .plain → ∀ k,
-      rangeAddress (R.setting src) c.T c.z (c.T.rangeSource c.root (t.capture.source (c.T.canon c.ref)))
-        (t.capture.below ++ u.r.path.canonical c.T.canon) = some (u.q,k) → u.y.partAt [] = true
   within : let U := c.T.perform u.c
     ∀ t, (U.targetsOf U.nodes.length c.ref).filter (RefTarget.selected c.z (evalAll (R.setting src) c.z U)) = [t] →
       t.root = c.root → t.capture ≠ .plain →
@@ -236,6 +230,39 @@ theorem ExchangePrefix.settled (c : ExchangePrefix u)
     exact unmarked)) content typed refer known
   cases (List.cons.inj (one.symm.trans only)).1
   exact ⟨unmarked,known,g,tr,ty,content,typed,refer,sel,settled⟩
+
+/-- Where the first write is of a whole root and the second place is below it, the second is
+that root too. Both operands are then the same value, which the version held already. -/
+theorem ExchangePrefix.whole_points (c : ExchangePrefix u) (nil : c.path = []) {name : String} {steps : SPath}
+    {k : Path} (found : rangeAddress (R.setting src) c.T c.z (c.T.rangeSource c.root name) steps = some (u.q,k)) :
+    u.y.partAt [] = true := by
+  have lands := c.write.lands
+  have loc : c.z.place c.root = some c.base := by rw [c.places,c.cv.2.1,c.write.place]
+  have second := Writes.rangeAddress_lands loc found
+  have empty : k = [] :=
+    (exchange_lands lands second u.safe (by rw [nil]; exact List.nil_prefix)).symm.trans nil
+  subst empty
+  have formal : c.T.formal? c.root = none := by
+    cases is : c.T.formal? c.root with
+    | none => rfl
+    | some d =>
+      unfold Writes.Lands at lands
+      rw [projection_of_formal is,nil] at lands
+      obtain ⟨_,_,_,_,_,_,_,_,bad,_⟩ := lands
+      cases bad
+  have direct : c.T.projectionOf c.root = none := by
+    unfold State.projectionOf
+    rw [formal]
+    rfl
+  unfold Writes.Lands at second
+  rw [direct] at second
+  have at_ : u.q = c.base := second.trans (by rw [List.append_nil])
+  have stored := (ordinary_held c.cv (mem_of_lookup _ c.write.rootVer) formal c.write.place).1
+  rw [← at_,u.qy] at stored
+  have part := (rangeAddress_spec found).2
+  change ((c.T.rootVer c.root).bind (contentValue (evalAll (R.setting src) c.z c.T))).any (·.partAt []) = true at part
+  rw [c.write.rootVer,c.memo,Option.bind_some,Writes.contentValue_eq,← stored] at part
+  exact part
 
 theorem ExchangePrefix.address (c : ExchangePrefix u)
     (h : DescribePremises w permits src env start received) (srcs : ExchangeSources w c A)
@@ -317,7 +344,7 @@ theorem ExchangePrefix.address (c : ExchangePrefix u)
       · rw [same,c.write.rooted.canon,exchange_range_same h.laws wf c.write loc u.safe has_ indices addr
           (fun _ _ => exchange_capture_types h.laws srcs.live.aligned led c.memo settled ne content'
             (by rw [typed']; exact refer') sel' got loc c.write.lands addr off)
-          (fun nil => srcs.whole nil t one same ne k addr)]
+          (fun nil => c.whole_points nil addr)]
         rfl
       let U := c.T.perform u.c
       by_cases empty : (U.writeSource (U.locationsOf t) t.root (t.capture.source (U.canon c.ref))).locs = []

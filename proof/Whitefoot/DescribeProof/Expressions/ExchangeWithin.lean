@@ -14,7 +14,7 @@ of these places and leaves a value there, so their names stand at the second wri
 (`ExchangePrefix.within_points`).
 
 What an exchange still needs of its prefix is then where the key sets of the references it
-uses come from, and the value of a run's own base (`ExchangePrefix.sources`).
+uses come from (`ExchangePrefix.sources`).
 -/
 
 @[expose] public section
@@ -184,9 +184,9 @@ theorem ExchangePrefix.within_points (c : ExchangePrefix u) (covered : StepStays
   · rw [same]
     exact (carry.content has_).trans content
 
-/-- The facts the second write needs of its prefix, from three that are about other things:
-where the key sets of the operand's reference come from, where those of a binding come from
-that a path to the operand may start at, and the value a run's own base has. -/
+/-- The facts the second write needs of its prefix, from two about key sets: those the
+operand's reference depends on are the call's, and so are those of a binding that a path to
+the operand may start at, where the first write is at one. -/
 theorem ExchangePrefix.sources (c : ExchangePrefix u) (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -196,19 +196,13 @@ theorem ExchangePrefix.sources (c : ExchangePrefix u) (covered : StepStaysCovere
     (keys : ∀ g key, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g →
       key ∈ g.selectors → u.KeyOfEntry w key)
     (starts : ∀ root r held x, HeldStart c.T c.v u.endWalk root r held x →
-      ∀ key ∈ held.selectors, u.p.covers key = true → u.KeyOfEntry w key)
-    (whole : c.path = [] → ∀ t,
-      ((c.T.perform u.c).targetsOf (c.T.perform u.c).nodes.length c.ref).filter
-        (RefTarget.selected c.z (evalAll (R.setting src) c.z (c.T.perform u.c))) = [t] →
-      t.root = c.root → t.capture ≠ .plain → ∀ k,
-      rangeAddress (R.setting src) c.T c.z (c.T.rangeSource c.root (t.capture.source (c.T.canon c.ref)))
-        (t.capture.below ++ u.r.path.canonical c.T.canon) = some (u.q, k) → u.y.partAt [] = true) :
+      ∀ key ∈ held.selectors, u.p.covers key = true → u.KeyOfEntry w key) :
     ∃ A, ExchangeSources w c A := by
   have spare : ∀ g, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g →
       PassedLive.Spared g u.endWalk u.bs := fun g value =>
     c.spare h free so value fun key mem => u.entry_outside h free so (keys g key value mem)
   obtain ⟨A, live, tracked⟩ := c.tracked_points covered formed ways h free so waits plain spare
-  refine ⟨A, live, fun _ g key value mem _ => keys g key value mem, fun _ => tracked, ?_, whole,
+  refine ⟨A, live, fun _ g key value mem _ => keys g key value mem, fun _ => tracked, ?_,
     fun t one _ _ _ _ => c.within_points covered formed h free so tables waits plain live tracked
       (fun _ => spare) one⟩
   intro empty t one formal g tr ty content typed refer slot mem

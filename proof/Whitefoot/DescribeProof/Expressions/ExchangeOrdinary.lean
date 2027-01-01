@@ -36,16 +36,13 @@ theorem ExchangePrefix.ordinary (c : ExchangePrefix u)
       c.write.rooted.known,fun _ _ => by rw [c.write.rooted.canon],fun _ _ => by rw [c.memo],c.took,c.places⟩
   have same := (filter_carried carry (known_of_content content) (has_of_tyOf typed)).trans one
   apply c.target covered formed h free so (A := A)
-  refine ⟨alive,?_,temporary,?_,?_,?_⟩
+  refine ⟨alive,?_,temporary,?_,?_⟩
   · intro _ g key got mem
     rw [keys g got] at mem
     cases mem
   · intro _ target unique formal
     cases (List.cons.inj (one.symm.trans unique)).1
     exact (formal own).elim
-  · intro U _ target unique _ captured
-    cases (List.cons.inj (same.symm.trans unique)).1
-    exact (captured plain).elim
   · intro U target unique _ captured
     cases (List.cons.inj (same.symm.trans unique)).1
     exact (captured plain).elim
