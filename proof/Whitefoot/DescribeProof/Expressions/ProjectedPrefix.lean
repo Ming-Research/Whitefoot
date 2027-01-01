@@ -31,7 +31,7 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {past : List 
   {S : State (R.setting src)} {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
   {acts : List (Act (R.setting src))} {name : String}
 
-private theorem advanced {act : Act (R.setting src)}
+theorem projected_next {act : Act (R.setting src)}
     (edge : Kernel.OnEdge R src m past s f (act :: acts) S a inputs)
     (taken : ActsTaken (R.setting src) S [act] a b inputs out) :
     Kernel.OnEdge R src m past s f acts (S.perform act) b out := by
@@ -40,7 +40,7 @@ private theorem advanced {act : Act (R.setting src)}
   · simpa only [List.append_assoc, List.cons_append, List.nil_append] using listed
   · rw [State.applyAll_append]; rfl
 
-private theorem local_step {act : Act (R.setting src)}
+theorem projected_local_step {act : Act (R.setting src)}
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (mem : fn ∈ (R.source src).fns) (here : f.point.fn = fn.name)
     (apart : ProjectedApart R src m past s f)
@@ -76,7 +76,7 @@ private theorem local_step {act : Act (R.setting src)}
     | leave => rw [one.1]; exact empty
     | bind own =>
       exact declaration_keeps_projected reads mem placed own first one
-        (projected_root_names accepts reads laws mem here (advanced edge taken)) empty
+        (projected_root_names accepts reads laws mem here (projected_next edge taken)) empty
     | write writes =>
       obtain ⟨r, p, h, into, at_, put, _⟩ := OwnWriteApart.taken_write fresh writes one
       exact apart.write reads mem laws wf covers placed first at_ into put
@@ -97,14 +97,14 @@ theorem local_prefix_empty (accepts : R.Accepts src) (reads : R.Reads src)
   | nil => cases taken; exact ⟨placed, empty⟩
   | cons act acts ih =>
     obtain ⟨mid, vals, head, tail⟩ := taken_split [act] taken
-    obtain ⟨next, vacant⟩ := local_step accepts reads laws mem here apart
+    obtain ⟨next, vacant⟩ := projected_local_step accepts reads laws mem here apart
       (acts := acts ++ later) edge head (acts_back taken admitted).1 (steps act List.mem_cons_self) placed empty
-    exact ih (advanced (acts := acts ++ later) edge head) tail
+    exact ih (projected_next (acts := acts ++ later) edge head) tail
       (fun x hx => steps x (List.mem_cons_of_mem _ hx)) admitted next vacant
 
 /-- The in-place call changes history after evaluating the arguments.
 Neither operation changes the assignment of names to places. -/
-private theorem entry_placements (reads : R.Reads src)
+theorem projected_entry_placements (reads : R.Reads src)
     (origin : EdgeFrom R src m past s f S a inputs) (admitted : ∃ v, inputs v) :
     RootsPlaced R src m past s f a := by
   cases origin with
@@ -136,7 +136,7 @@ theorem OperandPremises.projected_after_local {env : Env} {start : EntryStart}
   have matchesName := List.find?_some found
   have here : fn.name = f.point.fn := eq_of_beq matchesName
   exact local_prefix_empty prem.accepts prem.reads prem.laws (List.mem_of_find?_eq_some found)
-    here.symm given.projectedApart begin_ taken steps admitted (entry_placements prem.reads origin ⟨v, hv⟩)
+    here.symm given.projectedApart begin_ taken steps admitted (projected_entry_placements prem.reads origin ⟨v, hv⟩)
     (edge_keep_empty prem.reads origin ⟨v, hv⟩ (given.projectedEmpty name))
 
 end Kernel.DescribeProof

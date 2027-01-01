@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.FormalVersions
 public import Whitefoot.DescribeProof.Expressions.FormedTargets
 public import Whitefoot.DescribeProof.Expressions.PlaceThrough
+public import Whitefoot.DescribeProof.Expressions.ProjectedCuts
 public import Whitefoot.DescribeProof.Expressions.RunBounds
 public import Whitefoot.DescribeProof.Expressions.RunTypes
 public import Whitefoot.DescribeProof.Expressions.RunVersions
@@ -457,8 +458,7 @@ theorem SliceAt.projected (given : OperandPremises env start received m prior s 
       st a out)
     (steps : at_.path ≠ []) (refers : (R.setting src).referent tr = some base)
     {mid : SValuation → Prop} (taken : ActsTaken (R.setting src) st [.refPart ref parent at_.path tr] a a out mid)
-    (roots : RootsPlaced R src m prior s f a) (own : referentBinding ref = none)
-    (absent : a.store.root? (.binding f.readAct ref) = none)
+    (reserved : ref = "%" ++ name ++ " base")
     (there : ReferentThere (R.setting src) a.store base (.ref p ks)) {w : SValuation} (holds : mid w) :
     let T := st.perform (.refPart ref parent at_.path tr)
     CoversUnder (R.setting src) T a w →
@@ -471,7 +471,14 @@ theorem SliceAt.projected (given : OperandPremises env start received m prior s 
   rw [List.nil_append] at edge
   obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
   have part := (RootTypes.formed_cons formed).1
-  have valid := projected_valid wf part roots own absent value
+  have roots : RootsPlaced R src m prior s f a := by
+    obtain ⟨_, _, _, noneTaken, row⟩ := cut.stands.row
+    cases noneTaken
+    obtain ⟨v, hv, pre⟩ := (acts_back taken ⟨w, holds, covers⟩).1
+    exact row.2.2 v hv pre
+  have absent := given.projected_at_slice name (projected_next edge taken) roots rfl ⟨w, holds, covers⟩
+  have own : referentBinding ref = none := by rw [reserved]; exact (projected_binding name).2
+  have valid := projected_valid wf part roots own (by rw [reserved]; exact absent) value
   obtain ⟨selects, place, kept, paths, inside⟩ :=
     projected_slice_paths given targets P cut steps refers taken holds covers value
   have picked := selects proper
