@@ -2235,6 +2235,9 @@ public import Whitefoot.SafetyProof.EdgeInstallations
 public import Whitefoot.SafetyProof.EdgeTransfers
 public import Whitefoot.SafetyProof.EdgeReleases
 public import Whitefoot.SafetyProof.MemberResults
+public import Whitefoot.SafetyProof.MemberTiming
+public import Whitefoot.SafetyProof.MemberReturnRows
+public import Whitefoot.SafetyProof.MemberTurns
 public import Whitefoot.SafetyProof.ReturnPrefix
 public import Whitefoot.SafetyProof.HostPrefix
 public import Whitefoot.SafetyProof.EdgeSettling
