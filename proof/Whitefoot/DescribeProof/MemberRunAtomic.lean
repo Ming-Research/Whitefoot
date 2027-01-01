@@ -183,10 +183,16 @@ private theorem atomicEntry {prm : RowParams} {src : Source} {act : ActId} (foun
   · rename_i entry _ enters
     refine RowFinishes.of_withHandles fun os => ?_
     split
-    · refine RowFinishes.of_writeAll (.finish _ ?_)
-      intro o hd n eq
-      cases eq
-      exact ⟨rfl, (RootTypes.resume_between _ _ _ _ _ _ enters).1.1⟩
+    · refine RowFinishes.of_writeAll ?_
+      split
+      · refine .finish _ ?_
+        intro o hd n eq
+        cases eq
+        exact ⟨plain, show guardCallPhase < 8 by decide⟩
+      · refine .finish _ ?_
+        intro o hd n eq
+        cases eq
+        exact ⟨rfl, (RootTypes.resume_between _ _ _ _ _ _ enters).1.1⟩
     · exact .outside _
 
 private theorem notBetween {n : SourcePt} (plain : n.caller = none) (small : n.phase < 8) :
