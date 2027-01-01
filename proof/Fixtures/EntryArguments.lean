@@ -1,4 +1,6 @@
 import Fixtures.OwnershipCases
+import Fixtures.ComparedCalls
+import Whitefoot.StateRows
 import Fixtures.FragmentRelations
 import Whitefoot.Safety
 import Whitefoot.TypeProof.Segments
@@ -612,12 +614,35 @@ example : FrozenKept (intervalWriter.prog.getD 0 {}) lentWindow := by
     simpa using here
   · cases mem
 
+/-- Compare the two readings of the same write on the borrowed window.
+Only the upper endpoint changes in the positive control. -/
+private def intervalWrite : Entry :=
+  { cat := .writes, root := "r", steps := [.range "lo" "hi"] }
+
+private def intervalRegion : RowRegion := { path := [], selection := .interval "lo" "hi" }
+
+private def lentParts (hi : Int) : List ObservedPart :=
+  let σ := ComparedCalls.windows [] [(intervalWrite.root, intervalRegion)]
+  let store := (startWith intervalWriter lentWindow).store
+  let contents := (lentWindow.args.lookup intervalWrite.root).bind (captureContents store)
+  let index := fun (x : String) => if x == "lo" then some 0 else if x == "hi" then some hi else none
+  observePath σ index (intervalRegion.region fun _ => none) [] ComparedCalls.window contents false
+
+theorem lentWindowComparison :
+    writtenAs intervalRegion intervalWrite.steps = true ∧
+    (intervalWriter.prog.getD 0 {}).row.any ((ComparedCalls.answers false).sameEntry intervalWrite) = true ∧
+    (startWrites (intervalWriter.prog.getD 0 {}) lentWindow).contains frozenWindow = true ∧
+    (lentParts 0).length = 1 ∧
+    (lentParts 0).all (fun part => part.support && part.typed) = true ∧
+    (lentParts 1).any (!·.support) = true := by
+  decide +kernel
+
 /-- The strict entry condition fails at this start for every typing of its
 roots: the kept steps select the frozen window even where the interval is
-empty and the states observe its support alone (`EntryRanges.rangeParts`). A
+empty and the states observe its support alone (`lentWindowComparison`). A
 frame for this entry needs evidence that does not pass through
 `EntryArguments`. -/
-example (rt : Root → Option T) : ¬ EntryArguments cells (startWith intervalWriter lentWindow).store rt
+theorem lentWindowStrict (rt : Root → Option T) : ¬ EntryArguments cells (startWith intervalWriter lentWindow).store rt
     (intervalWriter.prog.getD 0 {}) lentWindow.act lentWindow.args := by
   intro h
   have written : (writeEntryPlaces (startWith intervalWriter lentWindow).store
