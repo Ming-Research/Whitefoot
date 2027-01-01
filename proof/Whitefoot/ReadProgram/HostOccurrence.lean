@@ -96,8 +96,11 @@ theorem acceptedHostAt {g : Given} {std : Modules.DirId} {p : SourceProgram}
     let entries := R.hostArguments p pt act after
     HostPostsAgree (R.setting p) sig ty entries params (.binding act sig.contract.result) after ∧
       hostTargets? (R.setting p) entries (((R.setting p).rowWrites sig.fn).map Prod.fst) = some targets := by
-  have roots := Parallel.hostRootsAt (r := project g p) (pt := pt) source stmt position
-    prior form target kind decl act after
+  have roots : (reader g std).hostArguments p pt act after =
+      readHostEntries sig t ((reader g std).params p) ((reader g std).source p) pt act
+        (scopeAt f pt.pos) (s.tokens.length * 4 + 8) after (callArgs call.kids) :=
+    Parallel.hostRootsAt (r := project g p) (pt := pt) source stmt position
+      prior form target kind decl act after
   obtain ⟨token, _, found⟩ := Option.bind_eq_some_iff.mp target
   obtain ⟨other, result, ws, d, lookup, _, agrees⟩ := declarations_agree ok pt.fn token.start t found
   obtain ⟨key, _, order, _⟩ := agrees.host fn names false kind
