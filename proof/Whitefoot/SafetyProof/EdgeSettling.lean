@@ -58,6 +58,37 @@ theorem scope_exit_owner {start : EntryStart} {received : start.Formed} {env : E
 
 #print axioms scope_exit_owner
 
+/-- The symbolic source identifies the statement even if the frame
+uses a member phase. A body call there ends the row. -/
+def ExcludesInPlace (R : Reader) (src : SourceProgram) (q : SPt) : Prop :=
+  ∀ (g : Frame SourcePt), SPt.of g.point = q → ∀ made s callee targs called own r,
+    ¬ CalledInPlace R src made s g callee targs called own r
+
+private theorem body_excludes_in_place {h k : SourceFn} {pos : SPos} {t c : Tree} {rest args}
+    (lookup : (R.source src).fn? h.name = some h) (at_ : stmtAt h.body pos = some t)
+    (kind : t.stmt.prod = "expr_stmt") (moved : partMove? (scopeAt h pos) t.stmt = none)
+    (kids : t.stmt.kids = c :: rest)
+    (call : callOf (R.params src) (R.source src) (.node "expr" [c]) = some (k, args)) :
+    ExcludesInPlace R src (SPt.of { fn := h.name, pos := pos }) := by
+  rintro g point made s callee targs called own r
+    ⟨_, fn_, stmt, scope, fuel, e, _, _, found, read, first, ⟨dc, decl, inside, _⟩, _⟩
+  have name : g.point.fn = h.name := congrArg SPt.fn point
+  have same : g.point.pos = pos := congrArg SPt.pos point
+  rw [name, lookup] at found
+  cases found
+  have listed : listStage? (R.params src) (R.source src) g.point.fn t.stmt g.point.phase = none :=
+    by simp [listStage?, kind]
+  have actual : statementRead (R.params src) (R.source src) h g.point =
+      some (t.stmt, scopeAt h pos, t.stmt.tokens.length * 4 + 8) := by
+    simp [statementRead, posInfo, same, at_, listed, moved]
+  rw [actual] at read
+  cases read
+  have head : (rowExprs t.stmt).head? = some (.node "expr" [c]) := by simp [rowExprs, kind, kids]
+  rw [head] at first
+  cases first
+  rw [(declared_body call decl).2.2] at inside
+  cases inside
+
 open MemberStacks in
 theorem member_empty (accepts : R.Accepts src) (reads : R.Reads src)
     (formed : SitesFormed (R.code src)) (good : (R.code src).Good f.point)
@@ -66,7 +97,7 @@ theorem member_empty (accepts : R.Accepts src) (reads : R.Reads src)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of f.point) = some st)
     {q pre info post}
     (into : SymCode.into (R.symbolic src) (SPt.of f.point) = .continuation q pre info post) :
-    post = [] := by
+    post = [] ∧ ExcludesInPlace R src q := by
   obtain ⟨called, phase⟩ := Bool.and_eq_true_iff.mp member
   obtain ⟨a, role⟩ := Option.isSome_iff_exists.mp called
   obtain ⟨k, ⟨h, t, c, rest, args, fn_, at_, kids, call⟩, keep⟩ :=
@@ -113,7 +144,8 @@ theorem member_empty (accepts : R.Accepts src) (reads : R.Reads src)
   rw [made.src, made.k, SiteResume.call_zero] at route
   have eq := route.symm.trans into
   cases eq
-  rfl
+  rw [named] at fn_
+  exact ⟨rfl, body_excludes_in_place fn_ at_ kind.1 kind.2 kids call⟩
 
 #print axioms member_empty
 
@@ -128,10 +160,8 @@ structure MemberReturns (R : Reader) (src : SourceProgram) (m : Event) (xs : Pat
     ∀ pre info, SymCode.into (R.symbolic src) (SPt.of f.point) =
       .continuation (SPt.of g.point) pre info [] →
     (∀ ys, ¬ (ctl.goesOnFrom made atEnd :: ys) <:+ m :: xs) →
-    ((∃ entry passed dests resume, ctl = .call entry passed dests resume ∧
-      u :: prior <:+ xs ∧ ∃ n later, prior = n :: later ∧ u.strand? s = n.strand? s) ∨
-      ∃ callee targs called own r, CalledInPlace R src made s g callee targs called own r ∧
-        own <+: events ∧ atEnd = made.afterRow s called own) →
+    (∃ entry passed dests resume, ctl = .call entry passed dests resume ∧
+      u :: prior <:+ xs ∧ ∃ n later, prior = n :: later ∧ u.strand? s = n.strand? s) →
       (ctl.goesOnFrom made atEnd).trace.toList <+: m.trace.toList
 
 private theorem trace_before {env : Env} {start : EntryStart} {received : start.Formed}
@@ -367,14 +397,14 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
       accepts.contexts formed (sitesFollow_of_formed formed) texts once
     have good : (R.code src).Good f.point := (SourceStops.settled settle reach st mem).1 f
       (by rw [frames]; exact List.mem_cons_self)
-    have same : c = a2 ∧ ∃ pre info, SymCode.into (R.symbolic src) (SPt.of f.point) =
+    have same : c = a2 ∧ ExcludesInPlace R src q ∧ ∃ pre info, SymCode.into (R.symbolic src) (SPt.of f.point) =
         .continuation q pre info [] := by
       cases ret with
       | mk _ _ _ post _ _ _ _ _ _ _ _ _ _ _ into _ _ _ _ _ _ taken =>
-        have empty := member_empty accepts know.reads formed good policy member state into
+        obtain ⟨empty, excludes⟩ := member_empty accepts know.reads formed good policy member state into
         subst post
         cases taken
-        exact ⟨rfl, _, _, into⟩
+        exact ⟨rfl, excludes, _, _, into⟩
     obtain ⟨u, prior, made, earlier, g, strand, store, events, ctl, atEnd, params,
       sub, row, point, _, ends, _, leaves, _⟩ := ended
     have path := sub.trans within
@@ -383,7 +413,7 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
     obtain ⟨_, grows, quiet⟩ :=
       fixed_extension know accepts formed texts once steps ex none_ origin trace
     have lo := call_history_start (execution_suffix _ u prior ex path) row ends
-    obtain ⟨same, pre, info, into⟩ := same
+    obtain ⟨same, excludes, pre, info, into⟩ := same
     rw [← point] at into
     have hi : (ctl.goesOnFrom made atEnd).trace.toList <+: m.trace.toList := by
       by_cases seen : ∃ ys, (ctl.goesOnFrom made atEnd :: ys) <:+ m :: xs
@@ -400,13 +430,13 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
         subst st
         have prefix_ := host_return_prefix (execution_suffix _ u prior ex path) row wrote
         exact (logged (prefix_.trans (trace_before ex path))).elim
-      | inPlace _ callee targs called own r _ _ call part eq _ =>
-        exact .inr ⟨callee, targs, called, own, r, call, part, eq⟩
+      | inPlace _ _ _ _ _ _ _ _ call _ _ _ =>
+        exact (excludes g point _ _ _ _ _ _ _ call).elim
       | body entry passed dests resume _ _ body _ =>
         obtain ⟨under, n, later, _, _, ret, _, stack, _⟩ := body.returns
         rcases return_prefix_or_pending ex path readyNow member ret stack with done | ⟨earlier_, last, same⟩
         · exact (logged done).elim
-        exact .inl ⟨entry, passed, dests, resume, rfl, earlier_, n, later, last, same.trans ret.running.symm⟩
+        exact ⟨entry, passed, dests, resume, rfl, earlier_, n, later, last, same.trans ret.running.symm⟩
     rw [same, leaves.1, (validity _ _).1]
     exact valid_between grows quiet lo hi now
   · rintro u ys sub g ready arrives same ⟨p, a, inputs, trace⟩ t ends moment st state now
