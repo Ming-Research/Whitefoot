@@ -3672,7 +3672,7 @@ public import Whitefoot.ReadProgram.Unread
 public import Whitefoot.ReadProgram.BindingNames
 public import Whitefoot.ReadProgram.CallableLaws
 public import Whitefoot.ReadProgram.ReachedCallees
-public import Whitefoot.ReadProgram.ReachedConstants
+public import Whitefoot.ReadProgram.ReachedArguments
 public import Whitefoot.ReadProgram.Carried
 public import Whitefoot.ReadProgram.CarrierLaws
 public import Whitefoot.ReadProgram.ClauseLaws

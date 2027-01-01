@@ -1,13 +1,15 @@
 module
 
+public import Whitefoot.ReadProgram.LinkArguments
 public import Whitefoot.ReadProgram.ReachedCallees
 public import Whitefoot.ReadProgram.WrittenArguments
 
-/-! # The constants of a supplied call the entry reaches
+/-! # The arguments of a supplied call the entry reaches
 
-An application of a function no entry reaches may keep a slot count that does
+An application in a function no entry reaches may keep a slot count that does
 not evaluate. Where the entry reaches the caller, its checks evaluated every
-constant the call writes, so each is a literal in range. -/
+constant the call writes, so each is a literal in range, and they requested
+every nominal of its type arguments, so each has a layout. -/
 
 @[expose] public section
 
@@ -20,11 +22,11 @@ structure EntryOfProgram (e : SuccessfulEntry) (g : Given) (src : SourceProgram)
   types : e.l3 = g.types
   program : e.p = ReadRecords.readProgram src
 
-theorem reachedConstants {g : Given} {src : SourceProgram} {e : SuccessfulEntry}
+theorem reachedArguments {g : Given} {src : SourceProgram} {e : SuccessfulEntry}
     (same : EntryOfProgram e g src) {call : OuterCall} {a : Prelude.Application} {s : Prelude.Specialization}
     (mem : call ∈ (outerOf (builtOf g src)).calls) (named : call.called = .inl (a, s))
     (caller : EntryReaches e (builtOf g src) call.caller) (ordinary : Prelude.implicitHeader a.name = false) :
-    ∀ v ∈ a.consts, ∃ n, v = .lit n ∧ n < 2^64 := by
+    (∀ t ∈ a.types, RootValues.Closed e t) ∧ ∀ v ∈ a.consts, ∃ n, v = .lit n ∧ n < 2^64 := by
   obtain ⟨k, reach, name⟩ := caller
   obtain ⟨i, m, f, d, pt, c, ps, xs, φ, σ, ρ, ψ, w, x, unit, inst, unitName⟩ := call_written mem named
   obtain ⟨inside, called⟩ := unit_named unit inst
@@ -57,16 +59,28 @@ theorem reachedConstants {g : Given} {src : SourceProgram} {e : SuccessfulEntry}
     rw [SuccessfulEntry.inv, same.modules, same.types, same.program] <;> rfl
   rw [inv] at actual
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (actual.symm.trans back.1))
+  have functions := w.fns
+  rw [inv] at functions
+  obtain rfl := Option.some.inj (functions.symm.trans back.2.1)
   have bounded := reached e k reach
+  constructor
+  · intro t ht
+    rw [w.types] at ht
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp ht
+    have home : RootValues.Reading e.pr e.l3 e.p
+        (NameScope.of g.modules g.types (ReadRecords.readProgram src) m f d) := by
+      rw [same.modules, same.types, same.program]
+      exact reading
+    exact ((home.actuals (entrySupply e) reach defined w.written _ read).1 z hz).closed
   intro v hv
   rw [w.consts, consts] at hv
   obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hv
   have used := uses _ (GeneratedProof.constant_mem hz)
-  have full : fullArgument _ (header _) (.constant z) = true :=
+  have full : fullArgument _ (L3.header _) (.constant z) = true :=
     reading.items.full c.site _ used _ (.self _)
   rw [fullArgument] at full
   have length := (const_length kinds).trans
-    (show _ = (header (NameScope.of g.modules g.types (ReadRecords.readProgram src) m f d)).count .const by
+    (show _ = (L3.header (NameScope.of g.modules g.types (ReadRecords.readProgram src) m f d)).count .const by
       rw [PartTypes.header_consts] <;> rfl)
   have closed : (z.subst (constants k.args)).closed = true :=
     inScope_closed (subst_scoped (Nat.le_of_eq length.symm) (fun y hy => by
@@ -74,6 +88,6 @@ theorem reachedConstants {g : Given} {src : SourceProgram} {e : SuccessfulEntry}
       rfl) z full)
   exact substituted e reach bounded defined (.inl ⟨c.site, .inr used⟩) rfl (.self _) closed
 
-#print axioms reachedConstants
+#print axioms reachedArguments
 
 end Kernel.ReadProgram.Parallel

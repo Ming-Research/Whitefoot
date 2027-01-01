@@ -884,16 +884,19 @@ theorem reach_inv {next : Ty → List Ty} {P : Ty → Prop} (step : ∀ v w, P v
   | refl => exact ht
   | step x y z edge _ ih => exact ih (step x y ht edge)
 
-/-- Carry each root's requests through layout descent. A field step uses
+/-- Carry a type's requests through layout descent. A field step uses
 the request for its parent, which can come from another reachable call. -/
-theorem layoutDescendants_of (e : SuccessfulEntry) (formed : Formed e.pr e.l3 e.p)
+theorem needed_descendants (e : SuccessfulEntry) (formed : Formed e.pr e.l3 e.p)
     (projection : FieldProjection e.pr e.l3 e.p) (once : InventoryConditionsGiveOnce)
     (traced : ConstsTraced) (checks : RootChecks e) (evals : WrittenEvaluation e.pr e.l3 e.p)
-    (literals : EntryLiterals e) : LayoutDescendants e := by
-  intro i reach t root concrete u path
+    (literals : EntryLiterals e) {t u : Ty} (path : Reach (layoutStepTys e.inv) t u)
+    (concrete : Concrete e.inv t)
+    (needed : ∀ x ∈ rootNominals t, ∃ a, Needed e.pr e.l3 e.p e.r a ∧ typePart a = some x) :
+    Concrete e.inv u ∧
+      ∀ x ∈ rootNominals u, ∃ a, Needed e.pr e.l3 e.p e.r a ∧ typePart a = some x := by
   refine reach_inv (P := fun v => Concrete e.inv v ∧
       ∀ x ∈ rootNominals v, ∃ a, Needed e.pr e.l3 e.p e.r a ∧ typePart a = some x)
-    ?_ path ⟨concrete, (e.view e.r e.entry i reach).2.2.2.2.1 t root⟩
+    ?_ path ⟨concrete, needed⟩
   rintro v w ⟨cv, wv⟩ edge
   have decls := formed.declarations
   have ok := RootCycles.layoutStep_applied decls ⟨cv.1, cv.2.1⟩ edge
@@ -927,6 +930,14 @@ theorem layoutDescendants_of (e : SuccessfulEntry) (formed : Formed e.pr e.l3 e.
         (fun _ hc => RootArguments.field_consts_from traced passed scope hx item hc) hs
       exact ⟨part_concrete part ok lits, part_witness e reach0 req0 use hs part ok.1⟩
   | _ => simp [ownedStepTys] at owned
+
+theorem layoutDescendants_of (e : SuccessfulEntry) (formed : Formed e.pr e.l3 e.p)
+    (projection : FieldProjection e.pr e.l3 e.p) (once : InventoryConditionsGiveOnce)
+    (traced : ConstsTraced) (checks : RootChecks e) (evals : WrittenEvaluation e.pr e.l3 e.p)
+    (literals : EntryLiterals e) : LayoutDescendants e :=
+  fun i reach t root concrete _ path =>
+    needed_descendants e formed projection once traced checks evals literals path concrete
+      ((e.view e.r e.entry i reach).2.2.2.2.1 t root)
 
 end Kernel.L3.RootFields
 

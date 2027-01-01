@@ -1,13 +1,13 @@
 module
 
-public import Whitefoot.ReadProgram.Linkable
+public import Whitefoot.Prelude.Supplied
 public import Whitefoot.ReadProgram.LinkCapacity
-public import Whitefoot.TypeProof.ArgumentColumns
-public import Whitefoot.TypeProof.NamelessTypes
+public import Whitefoot.TypeProof.ActualCells
+public import Whitefoot.TypeProof.ViewSources
 
 /-! # Arguments of the supplied applications an entry reaches
 
-Their constants are literals and their page elements have a layout, so the
+Their constants are literals and their type arguments have a layout, so the
 steps that read them return a result. Linking needs neither: see
 `OperandArguments`, which covers the functions no entry reaches as well. -/
 
@@ -16,7 +16,7 @@ steps that read them return a result. Linking needs neither: see
 namespace Kernel.ReadProgram.Parallel
 open Prelude L3
 
-private theorem selectedConsts {inv : Inventory} {app : Application} {sel : Specialization}
+theorem selectedConsts {inv : Inventory} {app : Application} {sel : Specialization}
     (chosen : specializationOf app.name app.types app.consts inv = some sel) :
     sel.consts = app.consts.map (CArg.subst []) := by
   unfold specializationOf at chosen
@@ -35,23 +35,10 @@ private theorem selectedConsts {inv : Inventory} {app : Application} {sel : Spec
     rfl
   · contradiction
 
-theorem reachedArguments {e : SuccessfulEntry} {xs : List Argument}
-    {app : Application} {sel : Specialization}
-    (reach : e.reaches ⟨.prel app.name, xs⟩)
-    (types : app.types = typeParts xs) (consts : app.consts = constants xs)
-    (chosen : specializationOf app.name app.types app.consts e.inv = some sel) :
-    Ty.holdsNameList app.types = false ∧ sel.consts = app.consts ∧
-      ∀ c ∈ app.consts, ∃ n, c = .lit n := by
-  obtain ⟨selector, u, pass⟩ := e.modules
-  have literals := rootArgumentsLiteral e (rootInstanceChecks e).1
-    (writtenConstsEvaluate _ _ selector _ u pass)
-  have lit : LiteralArguments xs := (literals _ reach).1
-  have values : ∀ c ∈ app.consts, ∃ n, c = .lit n := by
-    rw [consts]
-    exact RootArguments.consts_literal lit
-  refine ⟨by rw [types]; exact (Nameless.parts xs fun x hx c part => by
-    obtain ⟨_, rfl⟩ := lit x hx c part
-    rfl).1, ?_, values⟩
+/-- Substituting the empty list leaves literals as they are. -/
+theorem literalConsts {inv : Inventory} {app : Application} {sel : Specialization}
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (values : ∀ c ∈ app.consts, ∃ n, c = .lit n) : sel.consts = app.consts := by
   rw [selectedConsts chosen]
   conv =>
     rhs
@@ -61,49 +48,58 @@ theorem reachedArguments {e : SuccessfulEntry} {xs : List Argument}
   obtain ⟨n, rfl⟩ := values c hc
   rfl
 
-/-- Follow only dependencies of the ceiling calculation. A nested type
-argument behind a fixed-size wrapper need not be a layout dependency. -/
-theorem pageLayout {e : SuccessfulEntry} {i : L3.Instance} {t root : Ty}
-    (reach : e.reaches i) (value : e.rootAt i root)
-    (path : Reach (layoutStepTys e.inv) root t) : ∃ pair, layoutOf e.inv t = some pair := by
-  obtain ⟨sel, u, pass⟩ := e.modules
-  have regular : Regular e.inv := (moduleVerdictSources _ _ sel _ u pass).2.2.1
-  obtain ⟨stored, _, acyclic⟩ := successfulRootsHold e.enc e.faithful _ _ sel _ u pass
-    e.view e.r e.entry e.success i reach root value
-  refine layoutOfDescendants partTypesFinite regular
-    (fun x hx => stored.2 x (RootCycles.reach_trans path hx)) ?_
-  rintro ⟨x, hx, cycle⟩
-  exact acyclic ⟨x, RootCycles.reach_trans path hx, cycle⟩
+/-- What the entry's checks give every type and constant its calls supply. -/
+theorem entrySupply (e : SuccessfulEntry) :
+    RootValues.Supply e.pr e.l3 e.p e.reaches (RootValues.Closed e) RootValues.Constant := by
+  obtain ⟨sel, u, passed⟩ := e.modules
+  have formed := (moduleVerdictSources _ _ sel _ u passed).1
+  have checks := (rootInstanceChecks e).1
+  have evals := writtenConstsEvaluate _ _ sel _ u passed
+  obtain ⟨_, unit⟩ := ViewProof.unit_facts passed
+  have facts : RootValues.Facts e := ⟨checks, evals, rootArgumentsLiteral e checks evals, constsTraced,
+    boundaryConstsQuiet, inventoryConditionsGiveOnce, formed.arguments, formed.declarations,
+    rootFieldsConcrete.1 _ _ sel _ u passed⟩
+  exact facts.supply unit.applications
 
-/-- A scalar used only as a type argument of paged_page_len has no
-corresponding value in the caller. Its key and property row suffice. -/
-theorem scalarPageLayout {e : SuccessfulEntry} {i : L3.Instance} {t : Ty}
-    (reach : e.reaches i) (mem : t ∈ typeParts i.args)
-    (scalar : match t with
-      | .int .. | .float _ | .unit => True
-      | _ => False) : ∃ pair, layoutOf e.inv t = some pair := by
-  obtain ⟨sel, u, pass⟩ := e.modules
-  have regular : Regular e.inv := (moduleVerdictSources _ _ sel _ u pass).2.2.1
-  have applied := (e.view e.r e.entry i reach).2.2.2.2.2.1 t (key_mem mem)
-  have one : ∃ pair, layoutPair e.inv 1 t = some pair := by
-    cases t with
-    | int b s =>
-      rw [layoutPair]
-      · unfold rowOf
-        split <;> first | exact ⟨_, rfl⟩ | contradiction
-      · exact fun _ _ _ _ h => nomatch h
-    | float b =>
-      rw [layoutPair]
-      · unfold rowOf
-        split <;> first | exact ⟨_, rfl⟩ | contradiction
-      · exact fun _ _ _ _ h => nomatch h
-    | unit => exact ⟨_, rfl⟩
-    | _ => exact False.elim scalar
-  obtain ⟨pair, h⟩ := one
-  exact ⟨pair, (layoutDecides.1 e.inv regular t pair applied).mpr ⟨1, h⟩⟩
+/-- A type an entry supplies has a layout, whether or not a value of it is
+made. Its descent stays concrete, and the modules admit no layout cycle. -/
+theorem closedLayout {e : SuccessfulEntry} {t : Ty} (closed : RootValues.Closed e t) :
+    ∃ pair, layoutOf e.inv t = some pair := by
+  obtain ⟨sel, u, passed⟩ := e.modules
+  obtain ⟨formed, fn6, regular, _⟩ := moduleVerdictSources _ _ sel _ u passed
+  have checks := (rootInstanceChecks e).1
+  have evals := writtenConstsEvaluate _ _ sel _ u passed
+  have needed : ∀ x ∈ rootNominals t, ∃ a, Needed e.pr e.l3 e.p e.r a ∧ typePart a = some x := by
+    intro x hx
+    obtain ⟨mem, own⟩ := List.mem_filter.mp hx
+    cases x with
+    | named id ts cs fs =>
+      cases id with
+      | program m n => exact closed.requests m n ts cs fs mem
+      | _ => simp at own
+    | _ => simp at own
+  refine layoutOfDescendants partTypesFinite regular (fun x path =>
+    (RootFields.needed_descendants e formed (rootFieldsConcrete.1 _ _ sel _ u passed)
+      inventoryConditionsGiveOnce constsTraced checks evals (rootArgumentsLiteral e checks evals) path
+      closed.concrete needed).1) fun cyclic => ?_
+  have fields := (generatedFinite _ _ _ formed fn6).1
+  exact rootCycleTransfer.2 _ _ sel _ u passed (RootCycles.open_of_recurs formed.declarations
+    (fun x hx => (partTypesFromFields _ _ _ formed fields x hx).cover)
+    t closed.concrete.1 (RootCycles.recurs_of_cyclicBelow cyclic))
 
-#print axioms scalarPageLayout
-#print axioms pageLayout
-#print axioms reachedArguments
+/-- A page of an element with a layout holds at least one element. -/
+theorem closedPage {e : SuccessfulEntry} {t : Ty} (closed : RootValues.Closed e t) (inputs : Inputs) :
+    0 < (executionCells e.inv inputs).pageSize (Ty.prelude "Paged" [t]) := by
+  obtain ⟨pair, layout⟩ := closedLayout closed
+  have size : (executionCells e.inv inputs).pageSize (Ty.prelude "Paged" [t]) =
+      pageLength (strideCeiling pair) := by
+    show (match layoutOf e.inv t with | some pair => pageLength (strideCeiling pair) | none => 0) = _
+    rw [layout]
+  rw [size]
+  exact ActualCells.page_positive pair
+
+#print axioms entrySupply
+#print axioms closedLayout
+#print axioms closedPage
 
 end Kernel.ReadProgram.Parallel
