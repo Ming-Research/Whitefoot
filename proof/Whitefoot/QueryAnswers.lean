@@ -53,17 +53,27 @@ structure PrefixReads (sites : ReaderSites R src node atNode heads) (env : Env) 
   sound : DerivesSound (R.setting src) (R.derives src)
   select : SelectsReferences R src env start m prior
   frames : NoneTaken m → ∀ s y f i j, RunningFrame (R.started src start received) env m s y f →
-    ∀ point : node f.point = some (i, j), Observed sites m prior val s f i j point
+    ∀ point : node f.point = some (i, j), (R.stateAt src (SPt.of f.point)).isSome = true → Observed sites m prior val s f i j point
 
 variable {sites : ReaderSites R src node atNode heads}
+
+theorem ReaderSites.missing (h : ReaderSites R src node atNode heads)
+    {p : SourcePt} {i j : Nat} (point : node p = some (i,j))
+    (missing : R.stateAt src (SPt.of p) = none) {q : Query R.BodyTy} (ordinary : q.isApart = false) :
+    R.answers src i j q = false := by
+  cases eq : R.answers src i j q with
+  | false => rfl
+  | true =>
+    have pos := h.origin i j q ordinary eq
+    simp [prOfStates, h.same _ _ _ point, missing] at pos
 
 theorem PrefixReads.answers (reads : PrefixReads sites env start received m prior val)
     (ex : Execution (R.started src start received) env (m :: prior)) (ordered : NoneTaken m) :
     StateAnswersAt (R.started src start received) env (R.cells src) (R.answers src) node val m := by
   apply startedAnswers ex ordered sites.same sites.origin
-  intro before s y f i j run point
+  intro before s y f i j run point present
   obtain ⟨st, state, inputs, acts, u, standing, transfer, admitted, cover, wf, stand, folds, rows, header⟩ :=
-    reads.frames before s y f i j run point
+    reads.frames before s y f i j run point present
   have selecting := selectingAt reads.select standing transfer state admitted cover
   have pt : AtPoint st (R.reading src m prior s f) u :=
     ⟨reads.laws, reads.counts, wf, cover, stand, folds, selecting⟩

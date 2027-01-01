@@ -367,7 +367,7 @@ After a verified hosted or machine proof, a main push selected by `proof.yml` on
 - replaced: Running every proof stage and the cleanup test again on a push was on main; the overseer changed it for the owner, because the machine already judged the tip but its build is unavailable to hosted checks.
 
 ### decision lake-traces-files-read-during-elaboration
-Lake includes each fixture's file inputs in that module's build trace. The direct check uses the same list to select the readers of a changed file.
+Lake includes each module's file inputs in that module's build trace. The direct check uses the same list to select the readers of a changed file.
 - replaced: Tracking only Lean sources and imports was on main; the overseer changed it for the owner, because changing a program read by `include_str` left a passing fixture in a kept build even when a fresh build failed.
 - rejected: an agent proposed adding the files to the library's dependencies; the overseer rejected it for the owner, because it would rebuild the whole model for a change to one fixture.
 
@@ -450,7 +450,7 @@ Every Lean build compiles each module with one thread, so that two machines make
 - rejected: an agent proposed rewriting only the one module known to differ; the architect rejected it for the owner, because the rewrite was untried and another module could differ later (data: `research/investigations/test-economy/lean-split-build.md`).
 
 ### decision fast-lean-build-has-its-own-time-limit
-Lean stops at max(21 fast or 30 formal min, budget + 5), 90 fast or 40 cold formal unestimated, within job caps (formal 90/100 part, 75/90 single or join), with no stages after a stop.
+Lean stops at max(21 fast or 30 formal min, 60 a part from nothing, budget + 5), 90 fast or 40 cold formal unestimated, within job caps (formal 90/100 part, 75/90 single or join); no stage follows.
 - replaced: A 21-minute restored or 40-minute cold fast limit without estimates was on main; the architect changed it for the owner, because a restore needed 2,476 modules and stopped without a located error (data: `research/investigations/test-economy/lean-fast-deadlines.md`).
 - rejected: an agent proposed 40 minutes for every unestimated fast build; the architect rejected it for the owner, because a whole model estimate reached 85 minutes (data: `research/investigations/test-economy/lean-fast-deadlines.md`).
 - replaced: A cutoff at minute 50 of 60 for formal parts was on main; the architect changed it for the owner, because preparation cut a 4,707 s allowance to 2,947 s and stopped the build (data: `research/investigations/test-economy/lean-formal-load.md`).

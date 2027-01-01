@@ -517,6 +517,8 @@ theorem zeroDivision_accepted : misreader.Accepts program := by
   have record := zeroDivision_record
   simp only [Bool.and_eq_true, List.isEmpty_iff] at record
   exact {
+    read := rfl
+    invariants := rfl
     binds := rfl
     records := by
       intro r mem

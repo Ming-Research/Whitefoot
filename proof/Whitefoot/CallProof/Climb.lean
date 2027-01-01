@@ -228,7 +228,7 @@ theorem BeganWith.how {target : P → CallSite → String} {n : Nat} {act : ActI
       BeginsAt c env (ms j) s st g (ms (j + 1)) act ∧ AtNode prog r g.point fn k gf gb ∧
       k ∈ reachableVertices gb ∧ (gb.node k).callSite? = none ∧ j < n := by
   cases h with
-  | start _ => exact .inl rfl
+  | start _ _ => exact .inl rfl
   | call _ begins at₀ reached node lt => exact .inr (.inl ⟨_, _, _, _, _, _, _, _, _, begins, at₀, reached, node, lt, rfl⟩)
   | member _ begins at₀ reached node lt => exact .inr (.inr ⟨_, _, _, _, _, _, _, begins, at₀, reached, node, lt⟩)
 
@@ -243,9 +243,9 @@ omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- The entry's activation is of the entry. -/
 theorem Began.entry (run : RunTo c env ms p) {n : Nat} {act : ActId} {fn : String}
     (began : Began prog r c env ms n act fn) (first : act = (startFrame (P := P) c).act) (le : n ≤ p) :
-    ∃ f b, AtNode prog r (Code.entry c : P) fn b.entry f b := by
+    ∃ f b j, AtNode prog r (Code.entry c : P) fn j f b := by
   cases began with
-  | start at₀ => exact ⟨_, _, at₀⟩
+  | start at₀ _ => exact ⟨_, _, _, at₀⟩
   | call _ begins _ _ _ lt => exact absurd first (begun_not_first run begins (Nat.lt_of_lt_of_le lt le))
   | member _ begins _ _ _ lt => exact absurd first (begun_not_first run begins (Nat.lt_of_lt_of_le lt le))
 
@@ -254,7 +254,7 @@ omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem Began.from_entry {n : Nat} {act : ActId} {fn : String} (began : Began prog r c env ms n act fn) :
     BegunFrom c env ms n (startFrame (P := P) c).act act := by
   induction began with
-  | start _ => exact .self
+  | start _ _ => exact .self
   | call _ begins _ _ _ lt ih => exact .step (ih.mono (Nat.le_of_lt lt)) begins lt
   | member _ begins _ _ _ lt ih => exact .step (ih.mono (Nat.le_of_lt lt)) begins lt
 

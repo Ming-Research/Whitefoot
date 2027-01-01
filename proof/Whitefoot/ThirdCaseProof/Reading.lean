@@ -34,13 +34,13 @@ private theorem grown_eq {hs : List HeaderInvariant} (h : grown hs = true) :
   split at h <;> simp_all
 
 private def filled : Option LocalInvariant → Bool
-  | some ⟨n, .cmp .ge (.measure (.field (.name b) i) m) (.lit w false z), none⟩ =>
+  | some ⟨n, .cmp .ge (.measure (.field (.name b) i) m) (.lit w false z), none, 0⟩ =>
     decide ((n, b, i, m, w, z) = ("complete", "built", "inner", "len", 64, 4))
   | _ => false
 
 private theorem filled_eq {i : Option LocalInvariant} (h : filled i = true) :
     i = some ⟨"complete", .cmp .ge (.measure (.field (.name "built") "inner") "len") (.lit 64 false 4),
-      none⟩ := by
+      none, 0⟩ := by
   unfold filled at h
   split at h <;> simp_all
 

@@ -56,7 +56,8 @@ it began it, at a call node of a call of `fn`, or at another node of `fn`. -/
 inductive BeganWith (target : P → CallSite → String) (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) :
     Nat → ActId → String → Prop
   | start {n : Nat} {fn : String} {f : Fn T K} {b : BodyView T} :
-      AtNode prog r (Code.entry c : P) fn b.entry f b → BeganWith target prog r c env ms n (startFrame (P := P) c).act fn
+      ∀ {j}, AtNode prog r (Code.entry c : P) fn j f b → j ∈ reachableVertices b →
+        BeganWith target prog r c env ms n (startFrame (P := P) c).act fn
   | call {j n : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId} {gn : String} {k : Nat}
       {gf : Fn T K} {gb : BodyView T} {site : CallSite} :
       BeganWith target prog r c env ms j g.act gn → BeginsAt c env (ms j) s st g (ms (j + 1)) act →
@@ -77,7 +78,7 @@ variable {prog : Prog T K} {r : Realization T P} {c : C} {env : Env} {ms : Nat �
 theorem BeganWith.later {target : P → CallSite → String} {n n' : Nat} {act : ActId} {fn : String} (h : BeganWith target prog r c env ms n act fn)
     (le : n ≤ n') : BeganWith target prog r c env ms n' act fn := by
   cases h with
-  | start at_ => exact .start at_
+  | start at_ reached => exact .start at_ reached
   | call before begins at_ reached site lt => exact .call before begins at_ reached site (Nat.lt_of_lt_of_le lt le)
   | member before begins at_ reached site lt => exact .member before begins at_ reached site (Nat.lt_of_lt_of_le lt le)
 
@@ -380,8 +381,9 @@ theorem Laid.frames_known (h : Laid prog c r)
     ∀ n, n ≤ p → ∀ st ∈ (ms n).strands, FramesKnown prog r c env ms n st.frames st.mode := by
   refine Carried.frames (H := fun n => Known prog r c env ms n) ⟨fun le known => known.later le, ?_,
     fun _ known ends mem => h.goes_known known ends mem, ?_⟩ run
-  · obtain ⟨fn, f, b, hf, hb, _, site⟩ := h.structural.1
-    exact ⟨fn, .node hf hb site (entry_reachable b), .start ⟨site, hf, hb⟩⟩
+  · obtain ⟨fn, f, b, hf, hb, _, j, site, path⟩ := h.structural.1
+    have reached := path_reachable (h.structural.2.2.2 _ _ _ hf hb) path (entry_reachable b)
+    exact ⟨fn, .node hf hb site reached, .start ⟨site, hf, hb⟩ reached⟩
   · intro n f ctl e act s x _ known ends enters begins
     cases enters with
     | call => exact h.entered_known known ends rfl begins
