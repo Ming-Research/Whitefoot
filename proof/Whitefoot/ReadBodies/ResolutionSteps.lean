@@ -174,7 +174,7 @@ theorem offset_composite {n : Nat} {sp : Spell} (formed : c.body.offsetsFormed =
     | none => rfl
     | some y =>
       have some_ : c.body.syms.any (·.1 == .at n) = true :=
-        List.any_eq_true.mpr ⟨y, List.mem_of_find?_eq_some hit, List.find?_some hit⟩
+        List.any_eq_true.mpr ⟨y, List.mem_of_find?_eq_some hit, List.find?_some (p := fun z => z.1 == .at n) hit⟩
       rw [some_] at none_
       cases none_
   unfold offsetReads
