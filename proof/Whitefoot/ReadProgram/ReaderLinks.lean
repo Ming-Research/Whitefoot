@@ -433,4 +433,64 @@ theorem process_boundary {c : Callable} {σ : RelSetting} {toTy : MT → Option 
       have eq : [⟨x, .owned, u⟩] = ps := Option.some.inj params
       exact Or.inr ⟨x, u, eq.symm⟩
 
+/-- Recover the single owned result from the same list read at the
+boundary, before the contract reader can pack multiple results. -/
+private theorem process_result {c : Callable} {σ : RelSetting} {toTy : MT → Option σ.Ty}
+    {constants : List String} {bd : Boundary Ty RelClause}
+    (single : ∃ y u, c.results = [(y, u)])
+    (boundary : c.boundary σ toTy constants = some bd) :
+    ∃ y u, c.results = [(y, .owned u)] ∧ bd.results = [u] := by
+  unfold Callable.boundary at boundary
+  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  obtain ⟨rs, results, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  cases boundary
+  obtain ⟨y, t, one⟩ := single
+  rw [one] at results
+  cases t with
+  | ref | unread => cases results
+  | owned u =>
+    have eq : [u] = rs := Option.some.inj results
+    exact ⟨y, u, one, eq.symm⟩
+
+/-- The internal name selects exactly the instance with empty actual
+lists. Recover its definition from the callable table, then use the
+module verdict for that same selection and both record scopes. -/
+theorem selected_boundary {α : Type} {g : Given} {src : SourceProgram} {r : DeclRef}
+    {sel : Modules.Select} {u : Modules.BoundUnit}
+    {checks : Modules.InstanceChecks α} {supplied : DeclRef → Bool}
+    {c : Callable} {bd : Boundary Ty RelClause}
+    (pass : L3.ModulesPass g.modules g.types sel (ReadRecords.readProgram src) u)
+    (checked : Modules.check g.modules g.fuel sel (chapter6Judgments g.modules g.types)
+      checks supplied (typedProgram g src) g.entry = .accept)
+    (selected : entryOf g (typedProgram g src) = some r)
+    (found : (builtOf g src).callable? "main" = some c)
+    (boundary : (builtOf g src).boundary? c = some bd) :
+    c.inst = ⟨r, [], []⟩ ∧
+    (bd.params = [] ∨ ∃ x t, bd.params = [⟨x, .owned, t⟩]) ∧
+    ∃ y t, c.results = [(y, .owned t)] ∧ bd.results = [t] := by
+  have name : c.name = "main" := by simpa using List.find?_some found
+  have mem := List.mem_of_find?_eq_some found
+  obtain ⟨i, _, got⟩ := List.mem_filterMap.mp mem
+  obtain ⟨⟨m, f, d⟩, decl, made⟩ := Option.bind_eq_some_iff.mp got
+  have key := keyOf made
+  have named : (partsOf g src).name i = "main" := key.1.symm.trans name
+  change (match entryOf g (typedProgram g src) with
+    | some q => ReadRecords.unitName ⟨q, [], []⟩ i
+    | none => ReadRecords.instanceName i) = "main" at named
+  rw [selected] at named
+  have same : i = ⟨r, [], []⟩ := ReadRecords.unitName_main.mp named
+  subst i
+  obtain ⟨n, file, defn, k, h, call, _, fit, headers⟩ := selected_headers pass checked selected
+  change declarationOf (ReadRecords.readProgram src) r = some (m, f, d) at decl
+  have pair := Option.some.inj (call.symm.trans decl)
+  simp only [Prod.mk.injEq] at pair
+  obtain ⟨rfl, rfl, rfl⟩ := pair
+  obtain ⟨args, single⟩ := callable_process (b := partsOf g src) fit headers made
+  unfold Built.boundary? at boundary
+  exact ⟨key.2.2.2.1, process_boundary args boundary, process_result single boundary⟩
+
+#print axioms selected_boundary
+
 end Kernel.ReadProgram.Declarations
