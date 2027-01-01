@@ -253,20 +253,10 @@ def StatementReader.accesses (s : StatementReader) (cur : CallCursor s.reader) (
     effects := (j, a) :: effects
   return effects
 
-/-- Only an event-bearing subnode consumes a written boundary call. -/
-def StatementReader.visit (s : StatementReader) (cur : CallCursor s.reader) (atNode : Nat × Nat) :
-    Option (CallCursor s.reader) := do
-  let (phase, j) := atNode
-  let prior ← s.prior j
+/-- Exchange operands contribute accesses without consuming a boundary call. -/
+def StatementReader.exchangesAt (s : StatementReader) (cur : CallCursor s.reader)
+    (j : Nat) (exchange : Option Nat) (use : CallUse) : Option (List (Nat × ExchangeOperands)) := do
   let d := s.reader
-  let node ← d.part.body.nodes[j]?
-  let exchange := node.evs.findIdx? fun
-    | .swap .. => true
-    | _ => false
-  let facts := d.points.facts j
-  let some checked := nodeUse d.r d.input d.points.flow s.pos s.i j ((prior <|> exchange).getD 0)
-    facts.positions facts.captures (d.points.raw j) | none
-  let use := checked.val
   let mut exchanges := cur.out.exchanges
   if exchange.isSome then
     let [c] ← s.stmt.calls.filterM (fun c => (· == .exchange) <$> d.r.callKind s.i c) | none
@@ -281,6 +271,23 @@ def StatementReader.visit (s : StatementReader) (cur : CallCursor s.reader) (atN
       | _ => none
     let offsets := args.zipIdx.flatMap fun ((_, reads), arg) => reads.map (arg, ·)
     exchanges := (j, ⟨args.map (·.1), offsets⟩) :: exchanges
+  return exchanges
+
+/-- Only an event-bearing subnode consumes a written boundary call. -/
+def StatementReader.visit (s : StatementReader) (cur : CallCursor s.reader) (atNode : Nat × Nat) :
+    Option (CallCursor s.reader) := do
+  let (phase, j) := atNode
+  let prior ← s.prior j
+  let d := s.reader
+  let node ← d.part.body.nodes[j]?
+  let exchange := node.evs.findIdx? fun
+    | .swap .. => true
+    | _ => false
+  let facts := d.points.facts j
+  let some checked := nodeUse d.r d.input d.points.flow s.pos s.i j ((prior <|> exchange).getD 0)
+    facts.positions facts.captures (d.points.raw j) | none
+  let use := checked.val
+  let exchanges ← s.exchangesAt cur j exchange use
   let effects ← s.accesses cur phase j use
   let aliases := if use.env.aliases.isEmpty then cur.out.aliases else (j, use.env.aliases) :: cur.out.aliases
   let out := { cur.out with effects, aliases, exchanges, answers := ⟨(j, use.node), checked.property⟩ :: cur.out.answers }

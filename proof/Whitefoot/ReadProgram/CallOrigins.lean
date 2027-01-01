@@ -39,15 +39,25 @@ theorem StatementReader.visit_origin {s : StatementReader} {cur next : CallCurso
   obtain ⟨ph, k⟩ := p
   unfold visit at run
   obtain ⟨prior, hp, run⟩ := Option.bind_eq_some_iff.mp run
+  obtain ⟨node, _, run⟩ := Option.bind_eq_some_iff.mp run
+  try dsimp only at run
   split at run <;> try contradiction
-  rename_i use hu
+  rename_i checked hu
+  obtain ⟨_, _, run⟩ := Option.bind_eq_some_iff.mp run
   obtain ⟨effects, _, run⟩ := Option.bind_eq_some_iff.mp run
   cases prior with
   | none =>
     cases run
     exact ⟨by simp [consumes, hp], fun _ _ h => .inl h⟩
   | some prior =>
-    dsimp only at run
+    have used : s.useAt k prior = some checked.val := by
+      unfold nodeUse at hu
+      split at hu
+      · contradiction
+      · next u eq =>
+        cases hu
+        exact eq
+    try dsimp only at run
     split at run
     · rename_i c rest rem
       obtain ⟨kind, made, run⟩ := Option.bind_eq_some_iff.mp run
@@ -56,7 +66,7 @@ theorem StatementReader.visit_origin {s : StatementReader} {cur next : CallCurso
       intro j node hit
       rcases set_origin (xs := cur.out.nodes) (k := k) (x := kind) hit with old | ⟨eq, rfl⟩
       · exact .inl old
-      · exact .inr ⟨eq, c, by rw [rem]; rfl, prior, use, hp, hu, made⟩
+      · exact .inr ⟨eq, c, by rw [rem]; rfl, prior, checked.val, hp, used, made⟩
     · cases run
 
 /-- The call comes from the ordinal counted on this very prefix. In
@@ -86,11 +96,15 @@ invariants. Its executable nodes are exactly those supplied by the reader. -/
 theorem Points.control_nodes {ps : Points} {r : RecordBody} {nodes : List (NodeView Ty)}
     {effects : Nat → List PathAccess} {view : BodyView Ty} {written : List (Nat × Modules.Site)}
     (made : ps.control r nodes effects = some (view, written)) : view.nodes = nodes := by
-  unfold control at made
+  obtain ⟨result, made, value⟩ := Option.map_eq_some_iff.mp made
+  unfold checkedControl at made
   -- Body and length, the five graph-building loops, starter edges,
   -- three distinguished vertices and the numbering check.
-  iterate 12 obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
+  iterate 11 obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
+  try dsimp only at made
+  split at made <;> try contradiction
   cases made
+  cases value
   rfl
 
 private theorem finish_no_call {r : RecordBody} {pos : SPos} {tree : Tree} {i : Nat}
@@ -182,31 +196,34 @@ theorem readFunction_origin {ps : Points} {b : Built} {o : Outer} {I : ChapterIn
     {inputs : RecordBody → ReadBodies.ReadBody Ty → Boundary Ty RelClause → Nat → PointInputs}
     {prog : Prog Ty RelClause} {f : SourceFn} {body : FunctionReading}
     {j : Nat} {node : NodeView Ty} {site : CallSite}
-    (read : readFunction ps b o I inputs prog f = some body)
+    (read : (readFunction ps b o I inputs prog f).map Subtype.val = some body)
     (hit : body.view.nodes[j]? = some node) (call : node.callSite? = some site) :
     ∃ r self part fn pos, recordBody b f = some r ∧ b.boundary? r.caller = some self ∧
       (ps.bodies.parts.lookup f.name).join = some part ∧
       ps.bodies.parts.findIdx? (·.1 == f.name) = some fn ∧
       (inputs r part self fn).flow.analysis = body.analysis ∧ body.analysis.converged = true ∧
       FunctionReader.Origin ⟨ps, b, o, I, prog, f, r, part, inputs r part self fn⟩ pos j node := by
+  obtain ⟨result, read, rfl⟩ := Option.map_eq_some_iff.mp read
   unfold readFunction at read
-  obtain ⟨r, record, read⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨self, boundary, read⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨part, found, read⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨fn, index, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨r, _, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨self, _, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨part, _, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨fn, _, read⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨_, checked, read⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨out, statements, read⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨⟨view, written⟩, control, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨ctrl, control, read⟩ := Option.bind_eq_some_iff.mp read
   cases read
-  change view.nodes[j]? = some node at hit
-  rw [Points.control_nodes control] at hit
+  change ctrl.val.1.nodes[j]? = some node at hit
+  have projected : ps.control r.val out.nodes (fun j => (out.effects.lookup j).getD []) =
+      some (ctrl.val.1, ctrl.val.2) := Option.map_eq_some_iff.mpr ⟨ctrl, control, rfl⟩
+  rw [Points.control_nodes projected] at hit
   rcases FunctionReader.statements_origin statements hit call with initial | ⟨pos, _, origin⟩
   · change (List.replicate part.body.nodes.length (NodeView.other : NodeView Ty))[j]? = some node at initial
     rw [List.getElem?_replicate] at initial
     split at initial <;> cases initial
     cases call
-  · refine ⟨r, self, part, fn, pos, record, boundary, found, index, rfl, ?_, origin⟩
+  · refine ⟨r.val, self.val, part.val, fn.val, pos, r.property, self.property, part.property, fn.property, rfl, ?_, origin⟩
     unfold guard at checked
     split at checked
     · assumption

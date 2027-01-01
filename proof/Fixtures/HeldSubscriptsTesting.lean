@@ -120,12 +120,13 @@ private def compared (offset : String) (change : List (Nat × CodePath) → List
     { callee := "look", args := [.ref [loc "v" [.range "lo" "hi", .index "k"]],
         .byValue true (some consumed) [] "token"], borrowOffsets := change reads }
   let boundary := bnd [refP "at", valP "token" .record] [ent .reads "at" []]
-  return (reads, site.readsSource path DeclaredPlaces.params src f [3] afterPartMove e, eff5Check (overlapAt []) boundary site)
+  return (reads, site.readsSource path DeclaredPlaces.params src f [3] afterPartMove e, callOperandCheck (overlapAt []) boundary site)
 
 #guard
   let ends := [(0, loc "s" [.field "lo"]), (0, loc "s" [.field "hi"])]
   let inner := loc "s" [.field "token", .field "number"]
-  compared "s.k" == some (ends ++ [(0, loc "s" [.field "k"])], true, none) &&
+  compared "s.k" == some (ends ++ [(0, loc "s" [.field "k"])], true,
+      some ⟨{ write := true, path := loc "s" [] }, { write := false, path := loc "s" [.field "lo"] }⟩) &&
     compared "s.token.number" == some (ends ++ [(0, inner)],
       true, some ⟨{ write := false, path := inner }, { write := true, path := loc "s" [.field "token"] }⟩)
 
@@ -133,9 +134,10 @@ private def compared (offset : String) (change : List (Nat × CodePath) → List
 private def listed (offset : String) (change : List (Nat × CodePath) → List (Nat × CodePath)) : Option (Bool × Bool) :=
   (compared offset change).map fun (_, same, fail) => (same, fail.isSome)
 
--- EFF-5 alone accepts a list that omits the read or gives it to the moved argument. Neither is the source's list.
+-- Dropping the inner read leaves endpoint reads of the consumed owner.
+-- Assigning all reads to the mover removes the cross-argument conflict.
 #guard listed "s.token.number" id == some (true, true)
-#guard listed "s.token.number" (·.dropLast) == some (false, false)
+#guard listed "s.token.number" (·.dropLast) == some (false, true)
 #guard listed "s.token.number" (·.map fun x => (1, x.2)) == some (false, false)
 #guard listed "s.token.number" (·.reverse) == some (false, true)
 
