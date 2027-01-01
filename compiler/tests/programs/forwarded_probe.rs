@@ -1,31 +1,36 @@
-//! Temporary: prints the compiler's verdict on each function of two programs of the Lean fixture.
+//! Temporary: prints the compiler's verdict on two programs of the Lean fixture.
 #[test]
 fn prints_the_verdicts() {
     let lean = include_str!("../../../proof/Fixtures/ForwardedPrograms.lean");
     let directory = crate::programs::support::fixture_directory();
     let mut report = String::new();
-    for name in ["rereads", "others"] {
+    let text = |name: &str| {
         let head = format!("private def {name} := \"");
         let rest = &lean[lean.find(&head).expect("a program") + head.len()..];
-        let text = &rest[..rest.find('"').expect("its end")];
-        let parts: Vec<&str> = text.trim_end().split("\n\n").collect();
-        let last = parts.len() - 1;
-        let mut texts = vec![("all".to_owned(), text.to_owned())];
-        for part in &parts[1..last] {
-            let title = part.lines().next().expect("a line").chars().take(30).collect();
-            texts.push((title, format!("{}\n\n{part}\n\n{}\n", parts[0], parts[last])));
-        }
-        for (title, text) in texts {
-            directory.write_nested("p.wf", text.as_bytes());
-            let output = crate::support::run_command(
-                std::process::Command::new(crate::compiler_under_test())
-                    .current_dir(directory.path())
-                    .args(["--check", "p.wf"]),
-            );
-            let said = String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr);
-            let said = said.replace('\n', " | ").chars().take(230).collect::<String>();
-            report += &format!("== {name} {title}: {:?} {said}\n", output.status.code());
-        }
+        rest[..rest.find('"').expect("its end")].to_owned()
+    };
+    let wide = |text: String| {
+        text.replace("reads(s.slots.len)", "reads(s)").replace("reads(s.count)", "reads(s)")
+            .replace("reads(w[j].len)", "reads(w)").replace("reads(v[j].len)", "reads(v)")
+    };
+    let parts = text("parts");
+    for (title, text) in [
+        ("rereads", text("rereads")),
+        ("rereads wide", wide(text("rereads"))),
+        ("parts", parts.clone()),
+        ("parts wide", wide(parts.clone())),
+        ("member weakened", parts.replace("requires imin(s^.slots.len, 3_u64) < 2_u64;", "requires s^.slots.len >= 0_u64;")),
+        ("element weakened", parts.replace("requires imin(v^[j].len, 3_u64) < 2_u64;", "requires v^[j].len >= 0_u64;")),
+    ] {
+        directory.write_nested("p.wf", text.as_bytes());
+        let output = crate::support::run_command(
+            std::process::Command::new(crate::compiler_under_test())
+                .current_dir(directory.path())
+                .args(["--check", "p.wf"]),
+        );
+        let said = String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr);
+        let said = said.replace('\n', " | ").chars().take(300).collect::<String>();
+        report += &format!("== {title}: {:?} {said}\n", output.status.code());
     }
     panic!("{report}");
 }

@@ -378,6 +378,39 @@ fn main() -> result: unit pure {
 }
 "
 
+/-- The window forwarded is a part of what the caller has, and the requirement
+is a row over its length. -/
+private def parts := "struct Stack {
+  slots: Slots<u64, 4>;
+  count: u64;
+}
+
+fn least(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires imin(w^.len, 3_u64) < 2_u64;
+} {
+  return w^.len;
+}
+
+fn of_member(s: &Stack) -> n: u64 reads(s.slots.len) contract {
+  requires imin(s^.slots.len, 3_u64) < 2_u64;
+} {
+  let n = least(w: &s^.slots);
+  return n;
+}
+
+fn of_element(v: &Slots<Slots<u64, 4>, 2>, j: u64) -> n: u64 reads(v[j].len) contract {
+  requires j < v^.len;
+  requires imin(v^[j].len, 3_u64) < 2_u64;
+} {
+  let n = least(w: &v^[j]);
+  return n;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
+"
+
 /-- Each function states of another window, part, element, measure or version what
 its requirement says of the first. -/
 private def others := "struct Stack {
@@ -484,6 +517,14 @@ private def nothing := "requires p^.len >= 0_u64;"
   [("requirement", "let n = least(w: p);"), ("state", "invariant kept: imin(p^.len, 3_u64) < 2_u64;")])
 
 #eval demand (verdict rereads "" "" [])
+#eval demand (verdict (((rereads.replace "reads(s.slots.len)" "reads(s)").replace "reads(s.count)" "reads(s)").replace
+  "reads(w[j].len)" "reads(w)") "" "" [])
+#eval demand (verdict parts "" "" [])
+#eval demand (verdict ((parts.replace "reads(s.slots.len)" "reads(s)").replace "reads(v[j].len)" "reads(v)") "" "" [])
+#eval demand (verdict parts "requires imin(s^.slots.len, 3_u64) < 2_u64;" "requires s^.slots.len >= 0_u64;"
+  [("requirement", "let n = least(w: &s^.slots);")])
+#eval demand (verdict parts "requires imin(v^[j].len, 3_u64) < 2_u64;" "requires v^[j].len >= 0_u64;"
+  [("requirement", "let n = least(w: &v^[j]);")])
 #eval demand <|
   let expected := [("window", "imin(q^.len, 3_u64) < 2_u64;"), ("field", "imin(s^.right.len, 3_u64) < 2_u64;"),
     ("element", "imin(w^[j].len, 3_u64) < 2_u64;"), ("measure", "imin(r^.len, 3_u64) < 2_u64;"),
