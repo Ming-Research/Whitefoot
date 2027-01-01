@@ -1,0 +1,41 @@
+# TEMPORARY: the new oracle families on the change, on its base, and on wrong variants.
+name: tmp-adversarial
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [none, base, low-word, far-add, f64-half-least, hex-tail, truncated, first-place]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare the variant
+        run: |
+          case ${{ matrix.variant }} in
+            none) ;;
+            base)
+              git fetch -q --depth 1 origin 37d0904849005385d661a1a9b54ca058483527c1
+              git checkout -q FETCH_HEAD -- compiler/src lib proof
+              git rm -rqf --cached lib/std/extended && rm -rf lib/std/extended lib/std/float_text/extended.wf ;;
+            *) python3 -I .github/tmp-variant.py ${{ matrix.variant }} ;;
+          esac
+          git status --short | head -20
+      - name: Run the oracles
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          perl .github/run-check.pl oracles cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --no-fail-fast --test corpus -- float > out.log 2>&1; code=$?
+          grep -aE '^test |panicked|difference|line [0-9]+, request|expected|test result|^error' out.log | cut -c1-400 | head -80
+          [ $code = 0 ] || tail -c 3000 out.log
+          exit $code
+      - name: Time each test alone
+        if: matrix.variant == 'none'
+        run: |
+          for t in programs::extended_float::extended_numbers_agree_with_the_exact_rational_oracle programs::extended_float::the_extended_oracle_agrees_with_long_double programs::float_text::reads_and_writes_agree_with_the_exact_rational_oracle; do
+            perl .github/run-check.pl alone cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --test corpus -- --exact $t 2>&1 | grep -a 'test result'
+          done

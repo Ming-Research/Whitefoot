@@ -7,12 +7,15 @@ use super::support::{
 };
 
 /// The oracle's families. Each must be generated and answered whole.
-const FAMILIES: [&str; 8] = [
+const FAMILIES: [&str; 11] = [
     "arithmetic",
+    "corners",
     "integers",
     "reads",
     "redis",
+    "rounding",
     "special",
+    "text_corners",
     "timeouts",
     "windows",
     "writes",

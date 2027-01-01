@@ -309,6 +309,9 @@ def redis():
             ('0', '1.23'), ('1.23', '0.77'), ('2', '-0.1'), ('1', '1.0'),
             ('nan', '1'), ('-inf', '1'), ('inf', '1')]:
         yield increment(left, right)
+    # "No negative zero" adds the second number to what the first add stored.
+    stored = increment(forty_first, '0')[1]
+    yield increment(stored, '-' + forty_first)
     for text in ['    11', '11    ', ' 11 ', ' 11', '11 ', '1\0', '1\x002', '1\0 2']:
         yield reading(text)
     for text in ['-1', '0', '0.001', '0.01', '0.1', '1', '2', '3', '5', '10',
@@ -537,12 +540,154 @@ def windows():
                 yield window(a, places, 60)
 
 
+def rounding():
+    """extended_round itself, whose low word and sticky note the other
+    families reach only through an operation, and the signed zero and infinity."""
+    for sign in '+-':
+        yield 'Z' + sign, zero(sign == '-').words()
+        yield 'Y' + sign, infinity(sign == '-').words()
+    count = 0
+    for exponent in (-6 * 10 ** 9, -20000, -65, -64, -63, -62, -31, -1, 0, 1, 2, 16383,
+                     32765, 32766, 32767, 6 * 10 ** 9):
+        for high in (LEADING, LEADING + 1, 3 << 62, LEADING | 1 << 31, LEADING | 3 << 31,
+                     ALL_ONES - 1, ALL_ONES):
+            for low in (0, 1, LEADING - 1, LEADING, LEADING + 1, ALL_ONES):
+                for sticky in (0, 1):
+                    count += 1
+                    yield wide(count % 2, exponent, high, low, sticky)
+
+
+def wide(sign, exponent, high, low, sticky):
+    # The note stands for any nonzero amount under the last bit of low.
+    magnitude = F((high << 64 | low) * 16 + sticky, 1 << 68)
+    if exponent > 40000:
+        value = infinity(sign)
+    elif exponent < -1000:
+        value = zero(sign)
+    else:
+        value = rounded(sign, magnitude * power2(exponent - 16446))
+    request = 'B%s%016x%016x%d %d' % ('+-'[sign], high, low, sticky, exponent)
+    return request, value.words()
+
+
+def corners():
+    """Places where an operation changes its path, each met on purpose."""
+    # Every distance between two operands, past the 128 bits they align in.
+    count = 0
+    for distance in range(132):
+        for larger in (LEADING, LEADING + 1, ALL_ONES - 1, ALL_ONES):
+            for smaller in (LEADING, LEADING + 1, ALL_ONES):
+                count += 1
+                field = (32766, 16400, distance + 1)[count % 3]
+                a = Value(count // 3 % 2, field, larger)
+                b = Value(count // 6 % 2, field - distance, smaller)
+                if count % 2:
+                    a, b = b, a
+                yield operation('+', a, b)
+                yield operation('-', a, b)
+    # Subnormal results a hair from a tie, whose 64-bit rounding is the tie:
+    # (1 + 2^-p)(1 + 2^-q), (1 + 2^-p)(1 - 2^-q) and n / (1 +- 2^-q), and
+    # exact ties, all counted in the least spacing.
+    for p in range(33, 63, 3):
+        for q in (p - 2, p - 1, 66 - p):
+            for factor in (1 + F(1, 1 << q), 1 - F(1, 1 << q)):
+                for unit in (p - 2, p - 1, p):
+                    a = settle((1 + F(1, 1 << p)) * power2(unit - 8000), 0)
+                    b = settle(factor * power2(-8445), 0)
+                    yield operation('*', a, b)
+        for n in (1, 3, 5, 7):
+            for divisor in (1 + F(1, 1 << p), 1 - F(1, 1 << p)):
+                for unit in (p - 2, p - 1, p, p + 1):
+                    yield operation('/', settle(n * power2(unit - 8000), 0),
+                                    settle(-divisor * power2(8445), 0))
+    for n in (1, 2, 3, 5, 7, ALL_ONES, ALL_ONES - 2, LEADING + 1):
+        for down in (1, 2, 63, 64, 65, 66):
+            yield operation('*', settle(F(n) * power2(-8000), 0),
+                            settle(-power2(-8445 - down), 0))
+            yield operation('/', settle(F(n) * power2(-8000), 1),
+                            settle(power2(8445 + down), 0))
+    # Quotients of neighbours, and products next to the greatest number.
+    for a in (LEADING, LEADING + 1, ALL_ONES - 1, ALL_ONES):
+        for b in (LEADING, LEADING + 1, ALL_ONES - 1, ALL_ONES):
+            for field in (16382, 16383, 16384):
+                top = Value(0, 32766, a)
+                yield operation('/', top, Value(1, field, b))
+                yield operation('*', top, Value(1, field, b))
+    # Each place the binary point can have inside a significand.
+    for field in range(16381, 16449):
+        unit = 1 << min(max(16446 - field, 0), 63)
+        for significand in (LEADING, LEADING | unit, LEADING | unit - 1, LEADING | unit >> 1,
+                            ALL_ONES ^ unit - 1, ALL_ONES):
+            for sign in (0, 1):
+                yield ceiled(Value(sign, field, significand))
+                yield converted(Value(sign, field, significand))
+
+
+def text_corners():
+    """Places where reading or writing changes its path, each met on purpose."""
+    # A single nonzero digit on each side of the 11,520 the library holds
+    # decides against the even neighbour of a midpoint.
+    for field, significand in [(0, 0), (0, LEADING - 2), (1, LEADING), (16383, LEADING),
+                               (32766, ALL_ONES - 1)]:
+        digits, ten = boundary_text(field, significand, 0)
+        held = len(str(digits))
+        for total in (11519, 11520, 11521, 11522, 11539, 11540):
+            zeros = total - held - 1
+            yield reading('%d%s1e%d' % (digits, '0' * zeros, ten - zeros - 1))
+            yield reading('-%d%se%d' % (digits - 1, '9' * (zeros + 1), ten - zeros - 1))
+    # Each step the decimal point can be away, and the ends of the range.
+    for point in range(1, 62):
+        yield reading('12345678901234567891e%d' % (point - 20))
+        yield reading('.12345678901234567891e-%d' % point)
+    for digit in range(1, 10):
+        for exponent in [*range(-4955, -4946), *range(4929, 4936)]:
+            yield reading('%de%d' % (digit, exponent))
+            yield reading('.%d9e%d' % (digit, exponent))
+    # A last hexadecimal digit on each side of the 32 that are held, after a
+    # tie, with the point and leading zeros where they move the exponent.
+    for kept in (LEADING, LEADING | 1, ALL_ONES):
+        tie = '%x' % (kept << 1 | 1)
+        for zeros in (0, 1, 13, 14, 15, 16, 17):
+            for last in '01f':
+                digits = tie + '0' * zeros + last
+                for exponent in (0, -16500, 16310, -16384 - 4 * len(digits)):
+                    yield reading('0x%sP%d' % (digits, exponent))
+                    yield reading('-0x000.000%sp+%d' % (digits, abs(exponent)))
+    for text in ['0x1p9999999999', '0x1p-10000000000', '0x1p18446744073709551616',
+                 '0x.' + '0' * 4000 + '8p16001', '0x8' + '0' * 4000 + 'p-16003',
+                 '0x1p' + '0' * 60 + '5', '0x1p-0', '0xe', '0xE+1', '0x1p1.', '0x.p1', '0x0.',
+                 '0x1P', 'infinityinf', 'nan0', '-+inf', '0inf', '1inf', 'i', 'n', 'na']:
+        yield reading(text)
+    # Every ASCII byte where a digit, a sign, a mark or a letter may stand.
+    for code in range(128):
+        if code != 10:
+            for form in ('%c', '%c1', '1%c', '0%c1', '0x%c', '0x1%c1', '1e%c1', '%cnf', 'na%c'):
+                yield reading(form % code)
+    # Exact ties at the last place but one, and where the first digit lies.
+    for bit in range(1, 66):
+        for n in (1, 3, 5, 7, 2 ** 64 - 1):
+            value = settle(F(n, 1 << bit), n % 3 == 0)
+            for places in (bit - 1, bit, bit + 1, bit * 3 // 10, bit * 3 // 10 + 1):
+                yield writing(value, places)
+    for significand in (1, 2, 3, 5, 27, 28, LEADING - 1):
+        for places in range(4929, 4953):
+            yield writing(Value(significand % 2, 0, significand), places)
+    for power in range(1, 28):
+        below = rounded(0, F(10) ** power)
+        for a in (below, Value(1, below.field, below.significand - 1)):
+            for places in (0, 1, 17):
+                yield writing(a, places)
+
+
 FAMILIES = {
     'arithmetic': arithmetic,
+    'corners': corners,
     'integers': integers,
     'reads': reads,
     'redis': redis,
+    'rounding': rounding,
     'special': special,
+    'text_corners': text_corners,
     'timeouts': timeouts,
     'windows': windows,
     'writes': writes,

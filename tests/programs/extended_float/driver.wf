@@ -11,13 +11,16 @@ alias extended_add = std::extended::extended_add;
 alias extended_ceiling = std::extended::extended_ceiling;
 alias extended_divide = std::extended::extended_divide;
 alias extended_from_i64 = std::extended::extended_from_i64;
+alias extended_infinity = std::extended::extended_infinity;
 alias extended_multiply = std::extended::extended_multiply;
 alias extended_nan = std::extended::extended_nan;
 alias extended_read = std::float_text::extended_read;
+alias extended_round = std::extended::extended_round;
 alias extended_subtract = std::extended::extended_subtract;
 alias extended_text_max = std::float_text::extended_text_max;
 alias extended_to_i64 = std::extended::extended_to_i64;
 alias extended_write_fixed = std::float_text::extended_write_fixed;
+alias extended_zero = std::extended::extended_zero;
 alias read_next = std::io::read_next;
 alias write_once = std::io::write_once;
 
@@ -531,13 +534,77 @@ fn single_line(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), wr
   }
 }
 
+fn round_line(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), writes(out) contract {
+  requires 1_u64 <= end;
+  requires end <= line^.len;
+  requires 64_u64 <= out^.len;
+  ensures length <= 37_u64;
+} {
+  doc "Rounds a magnitude given as a sign, sixteen hexadecimal digits each of its high and its low word, its sticky note as 0 or 1, a space and the exponent in decimal. A request outside extended_round's contract is unknown.";
+  if 38_u64 <= end {
+    let high = parse_hex(line: line, start: 2_u64, end: 18_u64);
+    let low = parse_hex(line: line, start: 18_u64, end: 34_u64);
+    let sticky = line^[34_u64] == 49_u8;
+    let negative = line^[1_u64] == 45_u8;
+    let below_zero = line^[36_u64] == 45_u8;
+    let first = if below_zero {
+      give 37_u64;
+    } else {
+      give 36_u64;
+    }
+    let size = 0_i64;
+    for (
+      index in first..end,
+      invariant size_floor: 0_i64 <= size,
+      invariant size_ceiling: size <= 6000000000_i64
+    ) {
+      let byte = line^[index];
+      let digit = byte -wrap 48_u8;
+      let wide = cvt::<u8, i64>(digit);
+      let scaled = size * 10_i64;
+      let total = scaled + wide;
+      set size = imin(total, 6000000000_i64);
+    }
+    let exponent = if below_zero {
+      give 0_i64 - size;
+    } else {
+      give size;
+    }
+    if 9223372036854775808_u64 <= high {
+      let value = extended_round(negative: negative, exponent: exponent, high: high, low: low, sticky: sticky);
+      return put_value(out: out, at: 0_u64, value: value);
+    }
+  }
+  return put_word(out: out, at: 0_u64, word: &word_unknown[0_u64..7_u64]);
+}
+
+fn signed_line(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), writes(out) contract {
+  requires 1_u64 <= end;
+  requires end <= line^.len;
+  requires 64_u64 <= out^.len;
+  ensures length <= 37_u64;
+} {
+  doc "The zero, for Z, or the infinity of the sign that follows.";
+  let negative = if 2_u64 <= end {
+    give line^[1_u64] == 45_u8;
+  } else {
+    give False();
+  }
+  if line^[0_u64] == 90_u8 {
+    let zero = extended_zero(negative: negative);
+    return put_value(out: out, at: 0_u64, value: zero);
+  }
+  let infinite = extended_infinity(negative: negative);
+  return put_value(out: out, at: 0_u64, value: infinite);
+}
+
 fn answer(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), writes(out) contract {
   requires 1_u64 <= end;
   requires end <= line^.len;
   requires 22000_u64 <= out^.len;
   ensures length <= 21380_u64;
 } {
-  doc "Answers one request, whose first byte names it: R reads the rest as text; T reads seconds and gives milliseconds; J adds two texts; N converts an i64 given as sixteen hexadecimal digits; C and I take one operand, F and W a number of places before it, and W a window length between them; the arithmetic signs take two operands.";
+  doc "Answers one request, whose first byte names it: R reads the rest as text; T reads seconds and gives milliseconds; J adds two texts; N converts an i64 given as sixteen hexadecimal digits; C and I take one operand, F and W a number of places before it, and W a window length between them; B rounds a wider magnitude; Z and Y give the zero and the infinity of a sign; the arithmetic signs take two operands.";
   let opcode = line^[0_u64];
   if opcode == 82_u8 {
     return read_line(line: line, end: end, out: out);
@@ -553,6 +620,15 @@ fn answer(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), writes(
     let integer = reinterpret::<u64, i64>(bits);
     let value = extended_from_i64(value: integer);
     return put_value(out: out, at: 0_u64, value: value);
+  }
+  if opcode == 66_u8 {
+    return round_line(line: line, end: end, out: out);
+  }
+  let is_zero = opcode == 90_u8;
+  let is_infinite = opcode == 89_u8;
+  let is_signed = bor(is_zero, is_infinite);
+  if is_signed {
+    return signed_line(line: line, end: end, out: out);
   }
   let is_ceiling = opcode == 67_u8;
   let is_integer = opcode == 73_u8;

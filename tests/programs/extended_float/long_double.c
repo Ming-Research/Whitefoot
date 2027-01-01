@@ -118,6 +118,20 @@ static void answer(char *line, size_t length) {
         print_fixed(left + right, 17);
         return;
     }
+    case 'B': {
+        /* The same magnitude as hexadecimal text, which strtold rounds once. */
+        char number[80];
+        snprintf(number, sizeof number, "%c0x%.33sp%lld", rest[0], rest + 1,
+                 atoll(space) - 16446 - 68);
+        print_value(strtold(number, NULL));
+        return;
+    }
+    case 'Z':
+        print_value(rest[0] == '-' ? -0.0L : 0.0L);
+        return;
+    case 'Y':
+        print_value(rest[0] == '-' ? -HUGE_VALL : HUGE_VALL);
+        return;
     default:
         left = strtold(rest, NULL);
         right = strtold(space, NULL);
