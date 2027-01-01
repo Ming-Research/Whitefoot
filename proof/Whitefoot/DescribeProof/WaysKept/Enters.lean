@@ -818,14 +818,15 @@ theorem row_gave (h : SitePremises w permits src env start received)
         rw [same]
         exact (List.mem_append.mp among).elim (plain.1 _) (plain.2 _)
       have checked : argSelection (R.cells src) store
-          (stackRootTy (R.bodies src) w.nodeOf st.frames store) b x t z = true := by
+          (stackRootTy (R.bodies src) w.nodeOf st.frames store) b' x t z = true := by
         simpa only [argPlaced, side, Bool.false_or] using placed
       have outside : ∀ y, (RowOperands.anchor z).root ≠ .binding f.act y := fun y eq => by
         have typed := placed_anchored checked
         rw [eq, none_ y] at typed
         cases typed
       have kept : m.store.root? (RowOperands.anchor z).root = store.root? (RowOperands.anchor z).root := by
-        rw [(preserved ready.1).roots _ (selected (h.frozenUnread free m (newest_reached ex)).1 x held ts mem targets _ among), bound.stored]
+        rw [(preserved ready.1).roots _
+          (selected (h.frozenUnread free m (newest_reached ex)).1 x held ts mem targets _ among), bound.stored]
         exact bindArgs_other _ _ _ _ outside
       have now := (argSelection_congr kept).trans checked
       exact ⟨z, sel, Bool.or_eq_true_iff.mpr (.inr now), fun _ => (argSelection_ordinary side).trans now⟩

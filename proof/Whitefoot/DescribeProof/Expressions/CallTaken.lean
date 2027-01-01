@@ -546,8 +546,8 @@ private theorem fits_borrowed {Ty : Type} {tc : TypeCells Ty} {s : Store} {t : T
 
 /-- A direct borrow passed by a call or a transfer selects existing storage. -/
 theorem bound_targets {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {store : Store} {rt : Root → Option Ty}
-    {cb : Body Ty} {a : ActId} {args : List (String × Held)}
-    (bind : EntryBindings cb store a args) (values : ArgumentValues tc store rt cb args) :
+    {cb : Body Ty} {a : ActId} {args : List (String × Held)} {support : String → Held → Prop}
+    (bind : EntryBindings cb store a args) (values : ArgumentValues tc store rt cb args support) :
     ∀ x p keys, (x, Held.ref p keys) ∈ args → store.borrowedThere p = true := by
   intro x p keys mem
   have named : x ∈ cb.boundNames := by rw [← bind.names]; exact List.mem_map.2 ⟨_, mem, rfl⟩

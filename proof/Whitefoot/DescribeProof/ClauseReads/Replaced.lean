@@ -121,7 +121,11 @@ theorem tail_apart {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P 
     obtain ⟨z, hz, _⟩ := arg.walk.concrete
     have final := arg.formed.trans hz
     have away := d.tailAway ctl hm hz
-    have formed := ((call.origin actual typed arg).outer final away).formedAt (d.tailAgree events exits cut) final away
+    have cross : CrossesOutside d a := fun q hq => d.tailSelectors ctl hm hz q (by
+      rw [arg.keys]
+      exact List.mem_append_right _ hq)
+    have formed := ((call.origin actual typed arg).outer final away cross).formedAt (d.tailAgree events exits cut)
+      final away cross
     obtain ⟨r, hr, right⟩ := RowComparison.operand (c := d.context) good shared nd valid formed
     exact ⟨r, hr⟩
   have read := compare pre post ws dest eargs events located
@@ -134,7 +138,11 @@ theorem tail_apart {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P 
   obtain ⟨z, hz, _⟩ := arg.walk.concrete
   have final := arg.formed.trans hz
   have away := d.tailAway ctl hm hz
-  have formed := ((call.origin actual typed arg).outer final away).formedAt (d.tailAgree events exits cut) final away
+  have cross : CrossesOutside d a := fun q hq => d.tailSelectors ctl hm hz q (by
+    rw [arg.keys]
+    exact List.mem_append_right _ hq)
+  have formed := ((call.origin actual typed arg).outer final away cross).formedAt (d.tailAgree events exits cut)
+    final away cross
   obtain ⟨r, hr, right⟩ := RowComparison.operand (c := d.context) good shared nd valid formed
   have dr := RowComparison.argumentSuffix (c := d.context) good nd hr
   have sel : ts = z.places ∧ v.base = z.base? := by
@@ -262,8 +270,18 @@ theorem replacement_checked {C Ty : Type} [Code C SourcePt] [DecidableEq Ty] {A 
   have values := (d.tailValues rowBoundarySelected ctl).1
   have outside : StackOrder.ArgumentsOutside g.act args := by
     intro z mem ts targets
+    have named : z.1 ∈ d.b.boundNames := by rw [← bind.names]; exact List.mem_map.2 ⟨_, mem, rfl⟩
+    obtain ⟨name, copy⟩ : ∃ name, (entryName name, z.2) ∈ args := by
+      rcases bound_name_cases named with ⟨t, param⟩ | ⟨name, t, param, eq⟩
+      · obtain ⟨v, owned, _⟩ := values.owned _ t param
+        rw [Option.some.inj ((bind.lookup (show (z.1, z.2) ∈ args from mem)).symm.trans (bind.lookup owned))] at targets
+        cases targets
+      · obtain ⟨v, one, two, _⟩ := entry_pair bind.names bind.copies param
+        have held : (z.1, v) ∈ args := eq.elim (fun eq => eq.symm ▸ one) (fun eq => eq.symm ▸ two)
+        have same := Option.some.inj ((bind.lookup (show (z.1, z.2) ∈ args from mem)).symm.trans (bind.lookup held))
+        exact ⟨name, by rw [same]; exact two⟩
     obtain ⟨_, _, run', act'⟩ := ready.running
-    have old := ready.under.passed_old ready.first ready.reached run' act' (ready.root (v := z.2) mem) targets
+    have old := ready.under.passed_old ready.first ready.reached run' act' (ready.root copy) targets
     have away : ∀ q : Place, q.root.isFrozen = true ∨ (replacing A m s y g below fn b).Old q.root →
         outsideAct g.act q = true := by
       intro q older
@@ -292,8 +310,8 @@ theorem replacement_checked {C Ty : Type} [Code C SourcePt] [DecidableEq Ty] {A 
 depends on is older than the activation it was handed to. -/
 theorem ready_old {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C P Ty} {w : Ongoing A.run}
     {m : Machine P} {before : Store} {args : List (String × Held)} (h : ReadyArgs w m before args)
-    (plain : ReferencesOrdinary m.store) {x : String} {v : Held} {ts : List Place} (given : (x, v) ∈ args)
-    (targets : v.targets = some ts) :
+    (plain : ReferencesOrdinary m.store) {x : String} {v : Held} {ts : List Place}
+    (given : (entryName x, v) ∈ args) (targets : v.targets = some ts) :
     (∀ q ∈ ts, w.Old q.root) ∧ ∀ q ∈ v.support.places, w.Old q.root := by
   obtain ⟨_, _, run, act⟩ := h.running
   have old := h.under.passed_old h.first h.reached run act (h.root given) targets
