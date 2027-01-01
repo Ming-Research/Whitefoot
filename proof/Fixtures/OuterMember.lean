@@ -244,7 +244,7 @@ theorem reads : StateReading source listedParams reading [] := by
     (noInstances (fun _ _ => rfl)) (noInstanceResults (fun _ _ => rfl)) ?_ firstCase_table (fun _ _ => rfl)
     (fun path row hc _ => total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ types places rowsRead ?_ ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64) (fun _ => mtTyped_inRange) rfl
-    (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl)
+    (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl) StateProof.firstCaseCells rfl
   · obtain ⟨toks, h⟩ := parses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, firstCaseQueries, fun _ _ _ _ _ occ h => ⟨occ, occurrence_of_map h, .inl rfl⟩⟩
