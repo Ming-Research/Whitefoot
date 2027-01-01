@@ -468,6 +468,168 @@ def nested (bound : Affine) : Problem :=
 #guard outcome (nested 4) == some .proved
 #guard outcome (nested 5) == some (.undecided [])
 
+/-! ## Reads behind a row's result
+
+The instances of a round name what a row's result is computed from [DER-1]. The versions 0, 1
+and 2 are storage, `a`, `b` and `c`, and the version 3 the row
+`fge(_, 0.0)`, whose result is read along its operands' values and, label 9,
+its tag. `A(k)` is `a[k] <= 4` and `B(k)` and `C(k)` are
+`fge(b[k], 0.0) is True` and `fge(c[k], 0.0) is True`, for `k` in `[0, 1)`.
+Atoms: 0 `a[0]`; placeholders 10 `k`, 11 the element of `a` and 12 to 15 the
+elements of `b` and `c`, each followed by its row's result. -/
+
+def notNegative (elem result : Atom) : Read := ⟨result, 3, [.sub (v elem), .sub 0, .sel 9]⟩
+
+/-- The element of `b` or `c` at `k`, and the row's result of it. -/
+def ofElement (ver : Nat) : List Read :=
+  [⟨10 + 2 * ver, ver, [.sub (v 10)]⟩, notNegative (10 + 2 * ver) (11 + 2 * ver)]
+
+def unit : BVar := ⟨10, 0, some 1⟩
+
+/-- `B(k) -> A(k)`. -/
+def bThenA : Schema :=
+  { vars := [unit], reads := ⟨11, 0, [.sub (v 10)]⟩ :: ofElement 1, guards := [isTrue 13],
+    concls := [(ofCmp .le (v 11) 4, [])] }
+
+/-- `B(k)`, or `C(k)`. -/
+def rowHolds (ver : Nat) : Schema :=
+  { vars := [unit], reads := ofElement ver, concls := [(isTrue (11 + 2 * ver), [])] }
+
+/-- `C(k) -> B(k)`. -/
+def cThenB : Schema :=
+  { vars := [unit], reads := ofElement 2 ++ ofElement 1, guards := [isTrue 15], concls := [(isTrue 13, [])] }
+
+def behindRow (schemas : List Schema) : Problem :=
+  { facts := [], schemas := schemas, reads := [⟨0, 0, [.sub 0]⟩], rows := [3],
+    goal := .rel (ofCmp .le (v 0) 4), next := 20 }
+
+/-- The instances formed by the end of the first round and by the end of the
+second, each by the number of its fact and its tuple. -/
+def formedBy (p : Problem) : List (Nat × List Affine) × List (Nat × List Affine) :=
+  let (st0, schemas) := St.init p .negated
+  let st1 := openAll p st0
+  ((instRound schemas st1 (p.storage st1.reads) st1.allLits).1.formed, (complete p .negated).1.formed)
+
+/-- The reads the first round's instances name by an atom of their own, by
+version, and those the second round selects at. -/
+def readAfterFirst (p : Problem) : List Nat × List Nat :=
+  let (st0, schemas) := St.init p .negated
+  let st1 := openAll p st0
+  let (st2, made) := instRound schemas st1 (p.storage st1.reads) st1.allLits
+  let st3 := openAll p st2
+  let named := implAtoms (made.map (·.2))
+  ((st3.reads.filter fun r => named.contains r.atom).map (·.ver), (secondReads p st3 named).map (·.ver))
+
+def twoRounds : Problem := behindRow [bThenA, rowHolds 1]
+
+def threeRounds : Problem := behindRow [bThenA, cThenB, rowHolds 2]
+
+-- Only `a[0]` is there at first, so the first round forms the first fact
+-- alone. Its instance names `a[0]` and the row's result, and `b[0]` only
+-- behind that result; there the second round forms the second fact.
+#guard twoRounds.reads.map (·.ver) == [0]
+#guard formedBy twoRounds == ([(0, [0])], [(0, [0]), (1, [0])])
+#guard readAfterFirst twoRounds == ([0, 3], [0, 1])
+#guard outcome twoRounds == some .proved
+
+-- The second round's instance reaches `c[0]` the same way, and no third
+-- round forms the last fact there.
+#guard formedBy threeRounds == ([(0, [0])], [(0, [0]), (1, [0])])
+#guard readAfterFirst threeRounds == ([0, 3], [0, 1])
+#guard outcome threeRounds == some (.undecided [])
+-- Where the problem reads `b[0]` itself the second fact is the first round's
+-- and the last one the second's.
+def seeded : Problem := { threeRounds with reads := threeRounds.reads ++ [⟨1, 1, [.sub 0]⟩] }
+#guard formedBy seeded == ([(0, [0]), (1, [0])], [(0, [0]), (1, [0]), (2, [0])])
+#guard outcome seeded == some .proved
+
+-- Where the row's result is taken as a value of its own, which names no
+-- operand, nothing leads to `b[0]`.
+#guard formedBy { twoRounds with rows := [] } == ([(0, [0])], [(0, [0])])
+#guard outcome { twoRounds with rows := [] } == some (.undecided [])
+
+-- Without the fact, and where the fact is about `c` in place of `b`.
+#guard outcome (behindRow [bThenA]) == some (.undecided [])
+#guard outcome (behindRow [bThenA, rowHolds 2]) == some (.undecided [])
+-- Where the fact holds from 1 on alone.
+#guard outcome (behindRow [bThenA, { rowHolds 1 with vars := [⟨10, 1, some 2⟩] }]) == some (.undecided [])
+
+/-- A row of the row 4 of an element: `fge(g(b[k]), 0.0)`. Placeholder 16 is
+the inner result. -/
+def ofRow : List Read := [⟨12, 1, [.sub (v 10)]⟩, ⟨16, 4, [.sub (v 12)]⟩, notNegative 16 13]
+
+def nestedRow : Problem :=
+  { behindRow [{ bThenA with reads := ⟨11, 0, [.sub (v 10)]⟩ :: ofRow }, { rowHolds 1 with reads := ofRow }] with
+    rows := [3, 4] }
+
+-- The operand of a row that is itself a row's result is reached through both.
+#guard readAfterFirst nestedRow == ([0, 3], [0, 1])
+#guard outcome nestedRow == some .proved
+
+/-! ## A domain atom whose operands the state fixes [OP-17]
+
+The predicate 5 says that its one operand is not zero and the predicate 6 that
+the question has a truth value, which it has at every integer. Atoms: 0 the
+divisor `c`, 1 `x`, 2 the element read at 0; placeholders 10 `k` and 11 the
+element at `k`. -/
+
+def nonzero : Nat → List Int → Option Bool
+  | 5, [z] => some (z != 0)
+  | 6, [_] => some true
+  | _, _ => none
+
+/-- `c %defined` implies `x <= 4`. -/
+def implied : Lit := .bor (.dom 5 [v 0] false) (ofCmp .le (v 1) 4)
+
+def queried (facts : List Lit) (goal : Lit := ofCmp .le (v 1) 4) : Problem :=
+  { facts := facts.map ([], ·), ranges := [(0, 0, u64), (1, 0, u64)], goal := .rel goal, next := 3, domains := (List.range 7).map nonzero }
+
+-- The divisor is 2 by an equality, by two bounds, or by its type's range and
+-- an excluded end, and the order of the facts is no matter.
+#guard outcome (queried [.eq (v 0 - 2), implied]) == some .proved
+#guard outcome (queried [implied, .eq (v 0 - 2)]) == some .proved
+#guard outcome (queried [.band (.eq (v 0 - 2)) implied]) == some .proved
+#guard outcome (queried [implied, ofCmp .le (v 0) 2, ofCmp .ge (v 0) 2]) == some .proved
+#guard outcome (queried [implied, ofCmp .le (v 0) 1, .ne (v 0)]) == some .proved
+#guard outcome (queried [implied, ofCmp .le (v 0) 3, .excl (v 0) [0, 1, 3]]) == some .proved
+-- At 0 the query is false, and with nothing known of the divisor, or 0 among
+-- what is left, it is open.
+#guard outcome (queried [.eq (v 0), implied]) == some (.undecided [])
+#guard outcome (queried [implied]) == some (.undecided [])
+#guard outcome (queried [implied, ofCmp .le (v 0) 2]) == some (.undecided [])
+-- The query itself, in both polarities, which the basis decides too.
+#guard outcome (queried [.eq (v 0 - 2)] (.dom 5 [v 0] true)) == some .proved
+#guard redundant TheoryChoice.first (queried [.eq (v 0 - 2)] (.dom 5 [v 0] true))
+#guard outcome (queried [.eq (v 0)] (.dom 5 [v 0] true)) == some .refuted
+#guard outcome (queried [.eq (v 0)] (.dom 5 [v 0] false)) == some .proved
+#guard redundant TheoryChoice.first (queried [.eq (v 0)] (.dom 5 [v 0] false))
+#guard outcome (queried [] (.dom 5 [v 0] true)) == some (.undecided [])
+#guard !redundant TheoryChoice.first (queried [] (.dom 5 [v 0] true))
+-- That a query at 0 has a truth value is another atom, which holds there.
+#guard outcome (queried [.eq (v 0)] (.dom 6 [v 0] true)) == some .proved
+-- A divisor that only the obligation's negation, or only a case tried, gives a
+-- value is not fixed by the state.
+#guard outcome (queried [implied, ofCmp .ge (v 1) 5] (.ne (v 0 - 2))) == some (.undecided [])
+#guard outcome (queried [implied, .bor (.eq (v 0 - 2)) (.eq (v 0 - 3))]) == some (.undecided [])
+-- Nor is one a fact gives under a condition the state leaves open.
+#guard outcome { queried [implied] with
+  facts := [([], implied), ([.eq (v 2)], .eq (v 0 - 2))], ranges := [(2, 0, 1)] } == some (.undecided [])
+
+/-- `forall (k in 0..1): 5 %defined a[k]` implies `x <= 4`, the query among the
+fact's conclusions or its guards: its operand is the element at 0 only once the
+instance is formed. -/
+def queriedAt (guarded : Bool) (facts : List Lit) : Problem :=
+  { facts := facts.map ([], ·), ranges := [(1, 0, u64), (2, 0, u64)],
+    schemas := [{ vars := [⟨10, 0, some 1⟩], reads := [⟨11, 0, [.sub (v 10)]⟩],
+                  guards := if guarded then [.dom 5 [v 11] true] else [],
+                  concls := [(if guarded then ofCmp .le (v 1) 4
+                    else .bor (.dom 5 [v 11] false) (ofCmp .le (v 1) 4), [])] }],
+    reads := [⟨2, 0, [.sub 0]⟩], goal := .rel (ofCmp .le (v 1) 4), next := 12, domains := (List.range 7).map nonzero }
+
+#guard [true, false].all fun g => outcome (queriedAt g [.eq (v 2 - 2)]) == some .proved
+#guard [true, false].all fun g => outcome (queriedAt g [.eq (v 2)]) == some (.undecided [])
+#guard [true, false].all fun g => outcome (queriedAt g [ofCmp .le (v 2) 2]) == some (.undecided [])
+
 /-! ## Conformance cases decided by an obligation -/
 
 -- `op5-neg-redundant-literal` (reject OP-5): `if True()`. The

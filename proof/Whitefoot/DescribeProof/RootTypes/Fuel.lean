@@ -85,7 +85,8 @@ theorem walks_more (rd : ActReads σ) : ∀ fuel, WalksMore rd fuel
       · refine same_bind (same_refl _) fun _ => ?_
         dsimp only
         split
-        · refine same_bind (same_refl _) fun _ => same_bind (ih.run _ _ _) fun _ => ?_
+        · refine same_bind (same_refl _) fun ⟨_, _⟩ => ?_
+          refine same_bind (same_refl _) fun _ => same_bind (ih.run _ _ _) fun _ => ?_
           exact same_bind (ih.steps _ _ _) fun _ => same_refl _
         · split
           · split

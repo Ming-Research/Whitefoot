@@ -324,7 +324,8 @@ theorem through_step {rd : ActReads σ} {fuel : Nat} {name : String} {pl : Tree}
       obtain ⟨r, _, h⟩ := Option.bind_eq_some_iff.1 h
       dsimp only at h
       split at h
-      · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      · obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
         cases h
