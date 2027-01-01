@@ -1,4 +1,4 @@
-import Whitefoot.SafetyProof.MemberValues
+import Whitefoot.SafetyProof.MemberCuts
 import Fixtures.PinnedActs
 import Fixtures.LaunchRun
 
@@ -249,19 +249,19 @@ theorem stepB_inv (c : SrcCode (siteStateSetting program)) (b : Binding) (q : SP
   · cases ok
 
 theorem step_sound (laws : StateLaws (siteStateSetting program)) (f : SourceFn) (site : SourceSite)
-    (b : Binding) (q : SPt) (D : SPt → Prop) (alive : String → Prop) (base : Option (Entered program))
+    (b : Binding) (q : SPt) (D : SPt → Prop) (alive : String → Prop)
     (ok : stepB program (soloCode secondCaseParams program f [.iteration site.first]) b q = true) :
     let ms := [SoloMember.iteration site.first]
     let derive := siteJudge secondCaseParams program f ms
     ∃ (st : SiteState program) (result : ArrivalAt (siteStateSetting program)) (out : SValuation → Prop),
       codeAt secondCaseParams program f ms derive (SPt.of b.frame.point) = some st ∧
       CoversUnder _ st (arrival program b) (inputs program b st) ∧ result.store = b.after.store ∧
-      Segment secondCaseParams program f ms derive D [] alive b.frame.act base
+      ∀ base, Segment secondCaseParams program f ms derive D [] alive b.frame.act base
         ⟨SPt.of b.frame.point, arrival program b, fun v => v = inputs program b st, []⟩ ⟨q, result, out, []⟩ := by
   obtain ⟨acts, st, listed, into, look, checkedEdge⟩ := stepB_inv program _ _ _ ok
   obtain ⟨covered, result, out, store, run⟩ := matchesEdge_sound program laws checkedEdge
   exact ⟨st, result, out, look, covered, store,
-    .snoc .nil (.step listed into look run (fun _ mem => (List.not_mem_nil mem).elim))⟩
+    fun _ => .snoc .nil (.step listed into look run (fun _ mem => (List.not_mem_nil mem).elim))⟩
 
 end
 
@@ -394,11 +394,11 @@ theorem binding_at (laws : StateLaws (siteStateSetting source)) {i : Nat} {b : B
         secondCaseParams f ms derive D [] alive b.frame.act e (fun w z => z.arrival.store = w.store)
         b.before ⟨SPt.of b.frame.point, arrival source b, fun v => v = inputs source b st, []⟩ := by
   obtain ⟨st, result, out, look, cover, store, segment⟩ :=
-    step_sound source laws f site b _ D alive (some e) ok
+    step_sound source laws f site b _ D alive ok
   refine ⟨st, look, cover, ?_⟩
   intro w step
   obtain rfl := Option.some.inj (step.symm.trans (binding_step found))
-  exact ⟨_, segment, store, next_aligned ready result out⟩
+  exact ⟨_, segment (some e), store, next_aligned ready result out⟩
 
 theorem checked_at (laws : StateLaws (siteStateSetting source)) {i : Nat} {b : Binding}
     (found : binding i = some b) (ok : nextCheck source b = true)
@@ -415,6 +415,27 @@ theorem checked_at (laws : StateLaws (siteStateSetting source)) {i : Nat} {b : B
 
 #print axioms checked_at
 #print axioms binding_at
+
+/-- The same machine step above an arbitrary suspended caller stack. -/
+theorem checked_stack (laws : StateLaws (siteStateSetting source)) {i : Nat} {b : Binding}
+    (found : binding i = some b) (ok : nextCheck source b = true)
+    (D region : SPt → Prop) (alive : String → Prop) (rest : List (ActiveCut source)) :
+    ∃ (f : SourceFn) (site : SourceSite) (st : SiteState source), source.fn? "main" = some f ∧
+      LaunchRun.siteIn source = some site ∧ CoversUnder _ st (arrival source b) (inputs source b st) ∧
+      CutStepAt (running b) SharedOffsets.env b.strand "main" [.value b.q b.frame.point.pos]
+        secondCaseParams f [.iteration site.first] (siteJudge secondCaseParams source f [.iteration site.first])
+        D [] alive (fun w xs => ∃ x, xs = x :: rest ∧ x.cut.arrival.store = w.store)
+        b.before (⟨b.frame.act, region,
+          ⟨SPt.of b.frame.point, arrival source b, fun v => v = inputs source b st, []⟩⟩ :: rest) := by
+  obtain ⟨f, site, g, fn, launch, _, ready, checkedEdge⟩ := nextCheck_inv ok
+  obtain ⟨st, result, out, _, cover, store, segments⟩ :=
+    step_sound source laws f site b _ D alive checkedEdge
+  refine ⟨f, site, st, fn, launch, cover, ?_⟩
+  intro w step
+  obtain rfl := Option.some.inj (step.symm.trans (binding_step found))
+  exact ⟨_, rest, .ordinary (fun e _ => segments (some e)), ⟨_, rfl, store⟩, next_aligned ready result out⟩
+
+#print axioms checked_stack
 end MemberBinding
 
 namespace MemberBinding

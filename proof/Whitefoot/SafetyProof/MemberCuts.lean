@@ -29,7 +29,7 @@ through any intervening nested entries. -/
 def ActiveCut.Reached (prm : RowParams) (f : SourceFn) (ms : List SoloMember)
     (derive : SiteState src → Obligation → Bool) (D : SPt → Prop) (row : List RowEntry)
     (alive : String → Prop) (bound : List (String × Owned)) (root : Entered src) (x : ActiveCut src) : Prop :=
-  ∃ e : Entered src, e.region = x.region ∧ Begun (some root) e.state e.value ∧
+  ∃ e : Entered src, e.region = x.region ∧ SiteSteps.Begun (some root) e.state e.value ∧
     RunGround prm src f ms derive D row alive (some e) bound ∧
     x.cut.Reached prm f ms derive D row alive x.id (some e)
 
@@ -41,15 +41,15 @@ theorem ActiveCut.initial (G : RunGround prm src f ms derive D row alive (some r
   exact ⟨(G.begun root rfl).2.measured.wf.wellFormed, fun _ h => h, fun _ _ => rfl⟩
 
 private theorem through_entry {e : Entered src} {s : SiteState src} {v : SValuation}
-    (first : Begun (some root) e.state e.value) (next : Begun (some e) s v) :
-    Begun (some root) s v := by
+    (first : SiteSteps.Begun (some root) e.state e.value) (next : SiteSteps.Begun (some e) s v) :
+    SiteSteps.Begun (some root) s v := by
   obtain ⟨wf, sub, kept⟩ := next e rfl
   exact first.onward wf sub kept
 
 theorem ActiveCut.Reached.point {x : ActiveCut src}
     (h : x.Reached prm f ms derive D row alive bound root) {s : SiteState src}
     (look : codeAt prm src f ms derive x.cut.point = some s) :
-    ∃ v, SitePoint row alive s x.cut.arrival x.cut.prior v ∧ Begun (some root) s v := by
+    ∃ v, SitePoint row alive s x.cut.arrival x.cut.prior v ∧ SiteSteps.Begun (some root) s v := by
   obtain ⟨e, _, first, G, run⟩ := h
   obtain ⟨v, point, visits⟩ := MemberRun.point G run look
   exact ⟨v, point, through_entry first visits.begun⟩
@@ -63,6 +63,10 @@ inductive CutSteps (prm : RowParams) (src : Source) (f : SourceFn) (ms : List So
       (edges : ∀ e : Entered src, e.region = region →
         Segment prm src f ms derive D row alive id (some e) a b) :
       CutSteps prm src f ms derive D row alive (⟨id, region, a⟩ :: rest) (⟨id, region, b⟩ :: rest)
+  | statement {x : ActiveCut src} {rest} {st : SiteState src} (y : StrandId) (region : SPt → Prop)
+      (look : codeAt prm src f ms derive x.cut.point = some st) :
+      CutSteps prm src f ms derive D row alive (x :: rest)
+        (⟨(y,0), region, ⟨x.cut.point, x.cut.arrival, x.cut.prior, []⟩⟩ :: x :: rest)
   | iteration {x : ActiveCut src} {rest} {p : SPt} {st start : SiteState src}
       {acts : List (Act (siteStateSetting src))} {info : HeaderInfo} {b out} {n : Counted}
       {lower upper z : Int} {y : StrandId} (region : SPt → Prop)
@@ -91,6 +95,18 @@ theorem CutSteps.advance {xs ys : List (ActiveCut src)}
     · obtain ⟨e, region, first, G, run⟩ := before _ List.mem_cons_self
       exact ⟨e, region, first, G, (edges e region).advance G run⟩
     · exact before _ (List.mem_cons_of_mem _ tail)
+  | @statement parent rest st y region look =>
+    intro x mem
+    rcases List.mem_cons.mp mem with rfl | tail
+    · obtain ⟨e, _, first, G, run⟩ := before _ List.mem_cons_self
+      obtain ⟨v, point, visits⟩ := MemberRun.point G run look
+      let child : Entered src := ⟨parent.cut.point, st, parent.cut.arrival, parent.cut.prior, v, region⟩
+      refine ⟨child, rfl, through_entry first visits.begun, ?_, MemberRun.begin_ (m := child) rfl⟩
+      refine ⟨G.reads, G.rules, G.listed, G.flat, G.starts, G.runs, G.formed, G.sound, ?_⟩
+      intro m eq
+      cases Option.some.inj eq
+      exact ⟨look, point⟩
+    · exact before _ tail
   | iteration region look into stated taken range fresh low high zero limit =>
     intro x mem
     rcases List.mem_cons.mp mem with rfl | tail
