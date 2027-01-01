@@ -248,10 +248,34 @@ fn run() -> result: u64 pure {
 }
 " "public fn probe(p: &u64, q: &u64) -> result: u64 writes(p) doc \"Asks.\";\n" "" "" ""
 
+private def memberProgram := modules
+  "interface Stage {
+  fn ask(at: &u64, other: &u64) -> r: u64 writes(at), writes(other);
+}
+
+binding Acting : Stage {
+  ask = pkg::a::probe;
+}
+
+fn apply<interface Stage>(n: &u64, m: &u64) -> result: u64 writes(n), writes(m) {
+  let a = Stage::ask(at: n, other: m);
+  return a;
+}
+
+fn run() -> result: u64 pure {
+  let x = 1_u64;
+  let y = 2_u64;
+  let a = pkg::a::probe(p: &x, q: &y);
+  let b = apply::<Acting>(n: &x, m: &y);
+  let w = a +wrap b;
+  return w;
+}
+" "public fn probe(p: &u64, q: &u64) -> result: u64 writes(p) doc \"Asks.\";\n" "" "" ""
+
 local instance : DecidableEq Ty := Ty.decEq
 
-private def checkHostWrites : IO Unit := do
-  let .ok r := readParallel given hostWrites | throw (IO.userError "missing parallel reading")
+private def checkHostWrites (src : SourceProgram) : IO Unit := do
+  let .ok r := readParallel given src | throw (IO.userError "missing parallel reading")
   let _ := r.built.typeSys
   let [link] := r.outer.formals | throw (IO.userError "expected one formal call")
   let views := ParallelLaws.testViews r
@@ -267,13 +291,18 @@ private def checkHostWrites : IO Unit := do
     let some site := (body.view.node j).callSite? | throw (IO.userError "missing call")
     let some actual := boundaryOf r.calls.functions t.name | throw (IO.userError "missing actual boundary")
     let some formal := boundaryOf r.calls.functions site.callee | throw (IO.userError "missing formal boundary")
-    unless StateProof.SuppliedComparison.matchesAt r.calls.functions t.name site do
+    let spelling := r.outer.formal? c.caller c.offset
+    unless StateProof.SuppliedComparison.matchesAt r.calls.functions t.name site &&
+        r.outer.formalSite? c.caller c.site == spelling do
       throw (IO.userError "the actual row must fit the boundary at this call")
     if bound then
+      let readOnly := { formal with row := formal.row.map fun e => { e with cat := .reads } }
       let missing := { formal with row := [] }
       let wrong := { formal with row := formal.row.drop 1 }
       let aliased := site.args.take 1 ++ site.args.take 1
-      unless site.callee == link.formal && site.targetName == link.target &&
+      unless c.site == link.site && c.offset == link.offset && spelling == some link.formal &&
+          site.callee == link.formal && site.targetName == link.target &&
+          !StateProof.SuppliedComparison.agrees actual readOnly site.args &&
           (actual.substRow site.args).map (·.arg) == [0] &&
           (formal.substRow site.args).map (·.arg) == [0, 1] &&
           !StateProof.SuppliedComparison.matchesAt r.calls.functions link.formal site &&
@@ -282,12 +311,15 @@ private def checkHostWrites : IO Unit := do
           !StateProof.SuppliedComparison.coveredAt actual wrong aliased do
         throw (IO.userError "wrong target, missing write or wrong parameter ordinal")
     else
-      unless site.callee == t.name && site.implementation.isNone do
+      unless spelling.isNone && site.callee == t.name && site.implementation.isNone &&
+          c.site != link.site && (r.outer.formalSite? c.caller link.site).isNone &&
+          (r.outer.formalSite? link.caller c.site).isNone do
         throw (IO.userError "unexpected formal at a direct call")
     hits := bound :: hits
   unless hits.length == 2 && hits.contains true && hits.contains false && r.unread.isEmpty do
     throw (IO.userError "expected both calls to the same host")
 
-#eval checkHostWrites
+#eval checkHostWrites hostWrites
+#eval checkHostWrites memberProgram
 
 end Kernel.ReadProgram.Fixtures
