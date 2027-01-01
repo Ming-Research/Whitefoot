@@ -1,4 +1,5 @@
 import Whitefoot.ArgumentOffsets
+import Whitefoot.ReadProgram.OffsetSyntax
 import Whitefoot.ViewsAgree
 import Fixtures.ChapterSetting
 import Whitefoot.TypeProof.Storage
@@ -1243,6 +1244,27 @@ private def offsetCases : List (String × String × Nat × List (Nat × CodePath
 #eval Kernel.Modules.Fixtures.Forms.demand <| offsetCases.flatMap fun (borrow, part, phase, reads) =>
   let got := listedOffsets borrow part phase
   if got == some (reads, true, false, false) then [] else [s!"{borrow} beside {part}: {reprStr got}"]
+
+-- Grammar and record reading only. A borrowed offset has its own
+-- suffixes even before checking whether the container accepts its type.
+private def nestedReadOrder (text : String) : Option (List (String × Nat) × List (String × Nat)) := do
+  let a ← Kernel.Modules.Fixtures.Forms.treeFrom "atom" text
+  let w : ReadRecords.Where := { file := Kernel.Modules.Fixtures.Forms.file }
+  let (some arg, met) := ReadRecords.readAtom w a | none
+  guard met.unread.isEmpty
+  let written ← (borrowReads [a]).mapM fun (_, t) => do
+    let head ← t.tokens.head?
+    return (String.join (t.tokens.map (·.text)), head.start)
+  let recorded := (ReadRecords.borrowAtoms arg).flatMap atomPlaces
+  return (written, recorded.map (fun p => (p.base, p.site.start)))
+
+#eval Kernel.Modules.Fixtures.Forms.demand <|
+  [("&v[k[i..i]]", "k[i..i]", 3, 5, 8), ("&v[&k[i..i]]", "&k[i..i]", 4, 6, 9)].flatMap
+    fun (text, name, base, lo, hi) =>
+      let got := nestedReadOrder text
+      let ends := [("i", lo), ("i", hi)]
+      if got == some (ends ++ [(name, 3)], ends ++ [("k", base)]) then []
+      else [s!"{text}, syntax and record order: {reprStr got}"]
 
 -- The offset of an offset's own place is read before it.
 #eval Kernel.Modules.Fixtures.Forms.demand <|
