@@ -93,7 +93,6 @@ theorem runLen_up (h : Wider F s t) (plain : Plain c p) {a : AState Ty} {n : Nat
   dsimp only at e up ⊢
   obtain ⟨all, run, e⟩ := Option.bind_eq_some_iff.mp e
   refine Option.bind_eq_some_iff.mpr ⟨all, range_up (fun i acc x => ?_) _ run, e⟩
-  dsimp only
   cases step : written[i]? with
   | none => exact id
   | some b =>
@@ -156,7 +155,7 @@ theorem argReads_eq {accs : List Access} {a : AState Ty} : ∀ (as : List (Arg T
     argRunReadsMatch c val s act accs a n as = argReads c val s act accs a n as
   | [], _ => rfl
   | arg :: as, n => by
-    have rest := argReads_eq (s := s) (act := act) (val := val) (c := c) (accs := accs) (a := a) as
+    have rest := argReads_eq as
     unfold argRunReadsMatch at rest ⊢
     rw [List.forIn_cons]
     unfold argReads
@@ -343,7 +342,7 @@ theorem capture_up {u v : CaptureState Ty} (same : StateAlike F u v) {now now' :
     intro q at_
     cases e with
     | formEntries r m ks i =>
-      unfold Ev.formedPlace at at_
+      simp only [Ev.formedPlace] at at_
       split at at_
       · cases at_
         exact plain.1
@@ -867,7 +866,7 @@ theorem pred_up {o o' : Option Held} (up : Up o o') : Up (heldPred o) (heldPred 
 
 theorem writes_up (stores : Befores F before before') (k n : Nat) (e : Ev Ty) :
     Pairs WrittenUp (evWrites kw c a before accs k n e) (evWrites kw c a before' accs k n e) := by
-  have parts : ∀ (l : Leaf Ty) (bs : List (String × Nat)) (cov : List Nat), Pairs WrittenUp
+  have parts : ∀ (l : Leaf Ty) (bs : List (String × Nat)) (cov : List Nat), Pairs (WrittenUp (Ty := Ty))
       (bs.map (fun (_, i) => Written.value (heldPart (leafValue kw c a before accs n l) i)) ++
         (if l.consumes then cov.map (fun i => Written.value (heldPart (leafValue kw c a before accs n l) i)) else []))
       (bs.map (fun (_, i) => Written.value (heldPart (leafValue kw c a before' accs n l) i)) ++

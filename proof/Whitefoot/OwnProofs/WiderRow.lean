@@ -230,7 +230,7 @@ theorem formation_up (h : Wider F s t) {u v : Store} (w : Wider F u v) {sel : Se
     (plain : .deref ∉ (writtenSteps c p).2)
     (e : resolvePlaceWith (formationStep c.tc val s) c.body u act refs p = some sel) :
     resolvePlaceWith (formationStep c.tc val t) c.body v act refs p = some sel :=
-  resolve_up w (fun a mem z => h.formationStep z fun through => plain (through ▸ mem)) e
+  resolve_up w (fun _ mem z => h.formationStep z fun through => plain (through ▸ mem)) e
 
 end
 
@@ -524,7 +524,7 @@ theorem direct_event {a : AState Ty} {k : Nat} {e : Ev Ty} {sa : SAccess Ty} (me
 theorem direct_from : ∀ (es : List (Ev Ty)) (k : Nat) (a : AState Ty) {sa : SAccess Ty},
     sa ∈ nodeAccessesFrom kw c k a es → Direct sa
   | [], _, _, _, mem => nomatch mem
-  | e :: es, k, a, _, mem => (List.mem_append.mp mem).elim direct_event (direct_from es (k + 1) _)
+  | _ :: es, k, _, _, mem => (List.mem_append.mp mem).elim direct_event (direct_from es (k + 1) _)
 
 end
 

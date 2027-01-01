@@ -64,6 +64,7 @@ theorem start_of {step : Sel → StepR Ty → Option Sel} {u : Store} {sel : Sel
     cases e
   | some i => exact ⟨i, rfl⟩
 
+omit [DecidableEq Ty] in
 /-- A written place whose start selects in the smaller store has the same walk
 in both. -/
 theorem Wider.along_written (h : Wider F s t) (plain : Plain c p) {i : Sel}
@@ -107,7 +108,7 @@ theorem Wider.along_written (h : Wider F s t) (plain : Plain c p) {i : Sel}
 omit [DecidableEq Ty] in
 theorem resolvePlace_up (h : Wider F s t) (plain : Plain c p) {sel : Sel}
     (e : resolvePlace tc c.body val s act p = some sel) : resolvePlace tc c.body val t act p = some sel :=
-  resolve_up h (fun a mem z => h.selStep z fun through => plain (through ▸ mem)) e
+  resolve_up h (fun _ mem z => h.selStep z fun through => plain (through ▸ mem)) e
 
 omit [DecidableEq Ty] in
 theorem resolveFormation_up (h : Wider F s t) (plain : Plain c p) {sel : Sel}
@@ -144,7 +145,7 @@ theorem paths_eq (h : Wider F s t) (plain : Plain c p) {prior : String → Optio
       | none =>
         rw [held] at start
         cases start
-      | some v => rw [h.held _ v held, held]
+      | some v => rw [h.held _ v held]
   | none =>
     rw [written_none through] at plain
     unfold startSel at start
@@ -280,6 +281,7 @@ theorem args_up (h : Wider F s t) {sa : AState Ty} : ∀ (ts : List Ty) (as : Li
     · rw [paths_eq (refs := []) h here (fun _ _ found => nomatch found) start]
       exact keys
 
+omit [DecidableEq Ty] in
 theorem hostArgs_up (h : Wider F s t) : ∀ (as : List (Arg Ty)) (vs : List Owned) {hs : List Held},
     PlainRefs c as → hostArgs c val s act as vs = some hs → hostArgs c val t act as vs = some hs
   | [], [], _, _, e => e
@@ -323,8 +325,9 @@ theorem hostWrites_up (h : Wider F s t) {prog : OwnProgram Ty} {f : Nat} {passed
     dsimp only at ok ⊢
     simp only [Bool.and_eq_true] at ok ⊢
     obtain ⟨⟨⟨listed, fit⟩, apart⟩, typed⟩ := ok
-    refine ⟨⟨⟨listed, all_up (fun ⟨q, o⟩ _ one => ?_) fit⟩, apart⟩, ?_⟩
-    · change (o.any fun ty => (t.get? q).any (ownedFits tc ty)) = true
+    refine ⟨⟨⟨listed, all_up (fun pair _ one => ?_) fit⟩, apart⟩, ?_⟩
+    · obtain ⟨q, o⟩ := pair
+      change (o.any fun ty => (t.get? q).any (ownedFits tc ty)) = true
       have one : (o.any fun ty => (s.get? q).any (ownedFits tc ty)) = true := one
       obtain ⟨ty, known, one⟩ := any_witness one
       obtain ⟨v, held, one⟩ := any_witness one
@@ -354,13 +357,13 @@ theorem update_up (h : Wider F s t) (plain : Plain c p) {st0 sa : AState Ty} {ev
       have rest := ok.2
       cases taken : targetConsumed c p with
       | true =>
-        rw [taken] at rest ⊢
+        rw [taken] at rest
         exact rest
       | false =>
         simp only [taken, Bool.false_eq_true, ↓reduceIte] at rest ⊢
         split at rest
         · rename_i a old at_ held
-          rw [at_, h.get held]
+          rw [h.get held]
           exact rest
         · cases rest
 
@@ -373,7 +376,6 @@ def PlainEv (c : Ctx Ty) (e : Ev Ty) : Prop :=
   | .formEntries _ m keys i => Plain c (m.extend [.keys i]) ∧ Plain c keys
   | e => ∀ x p, e.formedPlace c x = some p → Plain c p
 
-omit [DecidableEq Ty] in
 theorem tail_mem : ∀ (evs : List (Ev Ty)) (a : AState Ty) {b : AState Ty} {as : List (Arg Ty)},
     tailCallArgs c a evs = some (b, as) → ∃ f ws ds, .call f as ws ds true ∈ evs
   | [], _, _, _, e => by simp [tailCallArgs] at e
@@ -432,7 +434,6 @@ theorem callArgs_up {P : Type} {prog : OwnProgram Ty} {st0 : AState Ty} {evs : L
         refine ⟨⟨?_, ?_⟩, entries⟩
         · split at first
           · rename_i ty ts x v rest types given
-            rw [given, types]
             simp only [Bool.and_eq_true] at first ⊢
             exact ⟨⟨first.1.1, update_up h target first.1.2⟩, args_up h ts xs _ each first.2⟩
           · cases first
@@ -501,7 +502,6 @@ theorem callArgs_up {P : Type} {prog : OwnProgram Ty} {st0 : AState Ty} {evs : L
         refine ⟨?_, ?_, own⟩
         · split at first
           · rename_i ty ts v args types
-            simp only [types]
             simp only [Bool.and_eq_true] at first ⊢
             exact ⟨⟨first.1.1, update_up h target first.1.2⟩, host each (fun hs => hostWrites_up h) first.2⟩
           · cases first
@@ -523,6 +523,7 @@ theorem callArgs_up {P : Type} {prog : OwnProgram Ty} {st0 : AState Ty} {evs : L
 
 /-! ## Releases, destinations and the next point -/
 
+omit [DecidableEq Ty] in
 theorem releases_up (h : Wider F s t) : ∀ (ls : List (Loc Ty × Ty)) (rs : List (Place × (Owned → List ObjId))),
     (∀ l ty, (l, ty) ∈ ls → ∃ x, ReleaseOwners.Under x l) → releasesMatch tc val s act ls rs = true →
       releasesMatch tc val t act ls rs = true
@@ -618,6 +619,7 @@ theorem control_up {P : Type} {fn : Nat} {prog : OwnProgram Ty} {nodes : NodeMap
             simp only [Bool.and_eq_true] at ok ⊢
             obtain ⟨none_, entered, target⟩ := ok
             exact ⟨none_, entered, target_up h (apart q (List.mem_singleton_self q)) target⟩
+      | call _ _ _ _ tail => cases tail <;> exact ok
       | _ => exact ok
   | share obj dest n =>
     cases o with
@@ -653,6 +655,7 @@ theorem control_up {P : Type} {fn : Nat} {prog : OwnProgram Ty} {nodes : NodeMap
         simp only [Bool.and_eq_true] at ok ⊢
         obtain ⟨none_, entered, target⟩ := ok
         exact ⟨none_, entered, target_up h (apart dest (List.mem_singleton_self dest)) target⟩
+      | call _ _ _ _ tail => cases tail <;> exact ok
       | _ => exact ok
   | tail entry args rel =>
     simp only [Bool.and_eq_true] at ok ⊢
@@ -664,6 +667,7 @@ theorem control_up {P : Type} {fn : Nat} {prog : OwnProgram Ty} {nodes : NodeMap
 section
 variable {P : Type} [PointReading P] {b : Body Ty} {fn : Nat} {nodes : NodeMap P Ty}
 
+omit [DecidableEq Ty] in
 theorem arguments_up (h : Wider F s t) {starter : ActId} {args : List (String × Held)}
     (ok : MemberControl.arguments s b starter args = true) : MemberControl.arguments t b starter args = true := by
   unfold MemberControl.arguments at ok ⊢
@@ -694,7 +698,6 @@ theorem chain_up (h : Wider F s t) {starter : Frame P} {next : P} :
     refine ⟨⟨first.1, arguments_up h first.2⟩, ?_⟩
     split at after
     · rename_i node at_
-      rw [at_]
       rw [Bool.and_eq_true] at after
       exact Bool.and_eq_true_iff.mpr ⟨after.1, chain_up h rest node (k + 1) after.2⟩
     · cases after
@@ -729,6 +732,7 @@ end
 
 /-! ## Shapes of the values -/
 
+omit [DecidableEq Ty] in
 theorem holdsFit_up (h : Wider F s t) {ty : Ty} {q : Place} {holes : List Place}
     (ok : holdsFitExcept tc s ty q holes = true) : holdsFitExcept tc t ty q holes = true := by
   unfold holdsFitExcept at ok ⊢
@@ -753,7 +757,6 @@ theorem fitsIn_up (h : Wider F s t) {b : Body Ty} {holes : List Place} {a : ASta
   · have live := ok.1
     unfold liveFit at live ⊢
     refine all_up (fun x _ one => ?_) live
-    dsimp only at one ⊢
     cases decl : b.decl? x with
     | none => rfl
     | some d =>
@@ -782,7 +785,6 @@ theorem fitsIn_up (h : Wider F s t) {b : Body Ty} {holes : List Place} {a : ASta
           simp only [selFitsExcept] at fits ⊢
           split at fits
           · rename_i e elem
-            rw [elem]
             exact all_up (fun q _ => holdsFit_up h) fits
           · cases fits
 
@@ -809,7 +811,6 @@ theorem pendingFit_up (h : Wider F s t) {a : AState Ty} {es : List (Ev Ty)} {des
     rcases Bool.or_eq_true_iff.mp one with no | each
     · exact Bool.or_eq_true_iff.mpr (.inl no)
     · refine Bool.or_eq_true_iff.mpr (.inr (List.all_eq_true.mpr fun q mem => ?_))
-      dsimp only
       rw [same q (sub q mem)]
       exact List.all_eq_true.mp each q mem
   have bound : ∀ {ds : List Place} {x : String} {live : List String}, (∀ q ∈ ds, q ∈ dests) →
@@ -853,7 +854,6 @@ theorem pendingFit_up (h : Wider F s t) {a : AState Ty} {es : List (Ev Ty)} {des
         refine Bool.or_eq_true_iff.mpr (.inr ?_)
         rw [known]
         refine List.all_eq_true.mpr fun q mem => ?_
-        dsimp only
         rw [same q mem]
         exact List.all_eq_true.mp each q mem
     | _ => exact ok
