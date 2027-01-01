@@ -62,7 +62,7 @@ theorem row_facts (h : DescribePremises w permits src env start received)
         (permittedLaunches_started (received := received) h.base.choice)
       have endpoint := D.endpoint _ _ srcStep reach prior step
       have cut := CallProof.traceCut reach prior step
-      exact (h.contexts.members ms (q + 1) run endpoint _ _ cut).row
+      exact (h.contexts.locals ms (q + 1) run endpoint _ _ cut).row
   exact {
     run
     laid := ⟨h.accepts.calls, (h.calls.realizes free).1, h.calls.structural, h.calls.members, h.base.supplied⟩

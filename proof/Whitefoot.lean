@@ -1351,6 +1351,8 @@ public import Whitefoot.CallProof.Reasons
 public import Whitefoot.CallProof.Arms
 public import Whitefoot.CallProof.ResultCounts
 public import Whitefoot.CallProof.ReturnBindings
+public import Whitefoot.CallProof.PrefixComparison
+public import Whitefoot.CallProof.PrefixRoom
 public import Whitefoot.CallProof.Progress
 public import Whitefoot.CallProof.Forwarding
 public import Whitefoot.CallProof.SavedFailure

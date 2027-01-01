@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.CallProof.PrefixComparison
 public import Whitefoot.SafetyProof.History
 public import Whitefoot.StatementCover
 public import Whitefoot.CalleeCover
@@ -35,33 +36,24 @@ structure Supplement (c : Started SiteCode) (env : Env) (J : Judges Q) (r : Laun
 /-- `MemberFacts` with the views and the reading of the machine itself. -/
 abbrev FactsAt (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchReading SourcePt Q T)
     (D : CellDomain) (m : Machine SourcePt) : Prop :=
-  MemberFacts c env J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) D m
+  MemberFacts c env.noExhaustion J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) D m
 
-theorem memberFacts (h : SiteInputs c env J r) (g : Grounds c env J r) (room : NoExhaustion env)
+theorem memberFacts (h : SiteInputs c env J r) (g : Grounds c env J r)
     {v w : Machine SourcePt} {src : StepSource} (reach : Reaches c env (Machine.start c) v)
     (edge : stepAt c env v src = some w) (past : Before c env (Finished c env J r) w)
     (now : Finished c env J r w)
     (cover : CoveredIn (viewsAt c r.views w) (denotesAt c env (launchDenotes r) w) w)
-    (rest : Supplement c env J r D w) : FactsAt c env J r D w := by
+    (rest : Supplement c env J r D w) (cut : PrefixRoom.Cut env w) : FactsAt c env J r D w := by
   have free := (past v w src reach edge (.refl _)).order.1
   have inputs := raceInputsFromLaunches h.choice h.formed h.views h.names h.plain
     (h.cells v w src reach free edge) (h.waits v w src reach free edge)
     (h.places v w src reach free edge) reach edge free
     (fun _ _ _ a b d => g.atSite (past _ _ _ a b d).facts) cover
   have counts : Before c env HandlesCountedIn w := fun _ _ _ a b d => (past _ _ _ a b d).count
-  exact {
-    separation := inputs.sound
-    obligations := rest.obligations
-    permitted := inputs.choice
-    values := inputs.values
-    inexhaustible := room
-    reached := reach.tail edge
-    faithful := ⟨inputs.covered, inputs.positions, inputs.sites, inputs.localRows,
+  exact cut.facts (reach.tail edge) inputs.sound inputs.choice inputs.values
+    ⟨inputs.covered, inputs.positions, inputs.sites, inputs.localRows,
       counts.inclusive now.count, inputs.tails, inputs.names⟩
-    lawful := rest.lawful
-    sites := rest.sites
-    resources := rest.resources
-    soloHandles := rest.soloHandles }
+    rest.obligations rest.lawful rest.sites rest.resources rest.soloHandles
 
 /-! ## The two coverage statements at one step -/
 
@@ -139,7 +131,7 @@ def StepOwed (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchReadin
     (den : Machine SourcePt → Frame SourcePt → PlaceReading SitePlace) : Prop :=
   MemberPrefixesMatch → ∀ u m src, Reaches c env (Machine.start c) u → stepAt c env u src = some m →
     Before c env (Finished c env J r) m →
-    Before c env (fun w => w ≠ Machine.start c → FactsAt c env J r D w) m →
+    Before c env (fun w => w ≠ Machine.start c → PrefixRoom.Cut env w → FactsAt c env J r D w) m →
     StatementsCoveredAt c env den u m src ∧ CalleeStatementsCoveredAt c env u m src
 
 /-- The two statements about every execution follow once the joint induction
@@ -147,7 +139,7 @@ has the facts at every machine. -/
 theorem compose {den : Machine SourcePt → Frame SourcePt → PlaceReading SitePlace}
     (step : StepOwed c env J r D den) (compare : MemberPrefixesMatch)
     (finished : ∀ m, Reaches c env (Machine.start c) m → Finished c env J r m)
-    (facts : ∀ m, Reaches c env (Machine.start c) m → m ≠ Machine.start c → FactsAt c env J r D m) :
+    (facts : ∀ m, Reaches c env (Machine.start c) m → m ≠ Machine.start c → PrefixRoom.Cut env m → FactsAt c env J r D m) :
     StatementsCovered c env den ∧ CalleeStatementsCovered c env := by
   have each (u m : Machine SourcePt) (src : StepSource) (reach : Reaches c env (Machine.start c) u)
       (edge : stepAt c env u src = some m) :=
@@ -158,12 +150,12 @@ theorem compose {den : Machine SourcePt → Frame SourcePt → PlaceReading Site
 
 abbrev Earlier (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchReading SourcePt Q T)
     (D : CellDomain) (w : Machine SourcePt) : Prop :=
-  w ≠ Machine.start c → FactsAt c env J r D w
+  w ≠ Machine.start c → PrefixRoom.Cut env w → FactsAt c env J r D w
 
-/-- The member comparison requires an inexhaustible environment. This result
-is separate from the safety projection, which also admits exhaustion. -/
+/-- Only strict predecessors have to admit a further step. The coverage
+itself includes the step into exhaustion. -/
 theorem statements {X : TraceProperty} {J : Judges SitePlace} {r : LaunchReading SourcePt SitePlace T}
-    (h : SiteInputs c env J r) (g : Grounds c env J r) (room : NoExhaustion env)
+    (h : SiteInputs c env J r) (g : Grounds c env J r)
     (rules : OrderedRules c env J r X)
     (taken : TakenRules c env J r X (Earlier c env J r D))
     (step : StepOwed c env J r D (launchDenotes r)) (compare : MemberPrefixesMatch)
@@ -176,10 +168,10 @@ theorem statements {X : TraceProperty} {J : Judges SitePlace} {r : LaunchReading
       Finished c env J r m ∧ Earlier c env J r D m := by
     obtain ⟨xs, run⟩ := execution_of_reaches reach
     refine fullHistoryWith h g rules taken (fun ne => False.elim (ne rfl)) ?_ run
-    intro u z s prev edge before earlier done cover _
+    intro u z s prev edge before earlier done cover _ cut
     obtain ⟨rows, calls⟩ := step compare u z s prev edge before earlier
-    exact memberFacts h g room prev edge before done cover
-      (supply u z s prev edge before earlier done rows calls)
+    exact memberFacts h g prev edge before done cover
+      (supply u z s prev edge before earlier done rows calls) cut
   exact compose step compare (fun m reach => (all m reach).1) (fun m reach => (all m reach).2)
 
 end Kernel.PrefixInduction.StatementHistory

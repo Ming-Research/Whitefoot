@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.CallProof.PrefixComparison
+public import Whitefoot.SafetyProof.PrefixInduction
 public import Whitefoot.ConcurrencyProof.WaitCalls
 public import Whitefoot.SafetyPremises.Common
 public import Whitefoot.CallProof.MemberFrozen
@@ -12,6 +14,29 @@ namespace Kernel
 
 variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
   (received : start.Formed)
+
+/-- Every path into the endpoint supplies only its strict predecessors.
+The comparison uses their original views and denotations. -/
+def MemberPast {Q T : Type} (c : Started SiteCode) (env : Env) (J : Judges Q)
+    (r : LaunchReading SourcePt Q T) (m : Machine SourcePt) : Prop :=
+  ∃ D : CellDomain, PrefixInduction.Before c env (fun u =>
+    (¬ Race u.trace ∧ HandlesInOrder u) ∧
+    (u ≠ Machine.start c → PrefixRoom.Cut env u ∧
+      MemberFacts c env.noExhaustion J (viewsAt c r.views u)
+        (denotesAt c env (launchDenotes r) u) D u)) m
+
+theorem MemberPast.compare {Q T : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
+    {r : LaunchReading SourcePt Q T} {m u v : Machine SourcePt} {src : StepSource}
+    (past : MemberPast c env J r m) (match_ : MemberPrefixesMatch)
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
+    (rest : Reaches c env v m) (ne : u ≠ Machine.start c)
+    {y : StrandId} {k : MemberKey} {st : Strand SourcePt}
+    (member : (y, k) ∈ u.members) (taken : k.taken = true)
+    (look : u.strand? y = some st) (active : st.completed = false) :
+    MemberComparison c env u y k st := by
+  obtain ⟨_, earlier⟩ := past
+  obtain ⟨cut, facts⟩ := (earlier u v src reach step rest).2 ne
+  exact cut.compare match_ facts member taken look active
 
 /-! ## Chapter 12 -/
 
@@ -89,10 +114,17 @@ structure ContextFacts : Prop where
   apart : WidenedApartHolds (R.started src start received) env (R.judges src) (w.launchReading src)
   spared : WritesSpareWords (R.started src start received) env (w.launchReading src)
   launchCells : CallProof.CellsAtLaunch (R.started src start received) env (w.launchReading src)
+  compare : MemberPrefixesMatch
+  prior :
+    ∀ ms p, RunTo (R.started src start received) env ms p →
+      CallProof.MemberEndpoint (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
+      ∀ before last, CallProof.TraceCut (ms p) before last →
+        MemberPast (R.started src start received) env (R.judges src) (w.launchReading src) (ms p)
   members : letI := R.bodyTypes src;
     ∀ ms p, RunTo (R.started src start received) env ms p →
       CallProof.MemberEndpoint (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
       ∀ before last, CallProof.TraceCut (ms p) before last →
+        MemberPrefixesMatch → MemberPast (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
         CallProof.MemberLocals (R.functions src) (R.started src start received) env
           (w.realization src) (w.launchReading src) ms p
   places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env
@@ -105,6 +137,20 @@ structure ContextFacts : Prop where
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
   cells : CellsStandForThemselves (R.started src start received) env (R.views src) (launchDenotes (w.launchReading src))
   names : ReaderNames (R.code src).base.params (R.code src).base.source
+
+/-- Supply the earlier facts for this cut, including for callers that
+only project the ordinary row. -/
+theorem ContextFacts.locals {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed}
+    (h : ContextFacts w src env start received) :
+    letI := R.bodyTypes src
+    ∀ ms p, RunTo (R.started src start received) env ms p →
+      CallProof.MemberEndpoint (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
+      ∀ before last, CallProof.TraceCut (ms p) before last →
+        CallProof.MemberLocals (R.functions src) (R.started src start received) env
+          (w.realization src) (w.launchReading src) ms p :=
+  fun ms p run endpoint before last cut =>
+    h.members ms p run endpoint before last cut h.compare (h.prior ms p run endpoint before last cut)
 
 /-- `ContextFacts`, with the one premise of a reason of chapter 12's.
 

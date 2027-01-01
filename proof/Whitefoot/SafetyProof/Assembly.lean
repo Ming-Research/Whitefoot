@@ -1,5 +1,9 @@
 module
 
+public import Whitefoot.ReadProgram.ParallelLaws
+public import Whitefoot.ReadRecords.ProgramProof
+public import Whitefoot.ChapterSettingProof.OwnTypes
+public import Whitefoot.SafetyProof.StatementHistory
 public import Whitefoot.CallProof.WrapperReads
 public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.HandBackPrivate
@@ -21,6 +25,42 @@ see a proof of race freedom over all executions. -/
 
 namespace Kernel.SafetyAssembly
 open PrefixInduction ReadyArrivalsProof
+open Kernel.PrefixInduction.StatementHistory
+
+/-- No struct of a read program declares a variant [GRAM-4]: its own are read
+from their records, and a list of results is a struct of fields alone. -/
+theorem concretePlain (g : ReadProgram.Given) (src : SourceProgram) (prm : RowParams) :
+    let b := ReadProgram.builtOf g src
+    (ReadProgram.chapterInput b (ReadProgram.outerOf b) prm).StructsPlain := by
+  intro b id d found kind
+  change (((Inventory.ofProgram g.modules g.types (ReadRecords.readProgram src)).decls ++
+    ReadProgram.listDecls b.parts b.callables).find? (·.1 == id)).map (·.2) = some d at found
+  rw [List.find?_append] at found
+  cases own : (Inventory.ofProgram g.modules g.types (ReadRecords.readProgram src)).decls.find?
+      (·.1 == id) with
+  | some e =>
+    rw [own] at found
+    refine ChapterInput.structsPlain_ofProgram (pr := g.modules) (l3 := g.types)
+      (ReadRecords.readProgram_format src) id d ?_ kind
+    unfold Inventory.find?
+    rw [own]
+    exact found
+  | none =>
+    rw [own, Option.none_or] at found
+    obtain ⟨e, listed, rfl⟩ := Option.map_eq_some_iff.mp found
+    obtain ⟨c, _, made⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some listed)
+    split at made <;> cases made
+    rfl
+
+theorem concreteLawful (g : ReadProgram.Given) (src : SourceProgram) (prm : RowParams) :
+    let b := ReadProgram.builtOf g src
+    let I := ReadProgram.chapterInput b (ReadProgram.outerOf b) prm
+    (∀ id d, I.inv.find? id = some d → (d.variants.map (·.name)).Nodup) →
+    (∀ id d, I.inv.find? id = some d →
+      (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup) →
+    (∀ x, (I.consts x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']) →
+    I.Lawful := by
+  exact ReadProgram.programLawful g src prm (concretePlain g src prm)
 
 namespace Input
 variable {R : Reader} (i : Input R) (d : Reading R)
@@ -172,6 +212,10 @@ def AtCut (P : (Nat → Event) → Nat → Prop) : Prop :=
     CallProof.MemberEndpoint i.code i.env (R.judges i.src) (i.view d) (ms p) →
     ∀ before last, CallProof.TraceCut (ms p) before last → P ms p
 
+def AtMemberCut (P : (Nat → Event) → Nat → Prop) : Prop :=
+  i.AtCut d fun ms p => MemberPrefixesMatch →
+    MemberPast i.code i.env (R.judges i.src) (i.view d) (ms p) → P ms p
+
 /-- Negative control for unrenamed member reads. -/
 abbrev rawStore (m : Event) := m.store
 
@@ -183,17 +227,25 @@ structure Members : Prop where
     i.AtCut d (CallProof.WrapperReads (R.functions i.src) i.code i.env (i.calls d))
   states : i.AtCut d fun ms p => ∀ q, q ≤ p → PassedStatesHeldAt i.code i.env (i.calls d) ms q
   other : letI := R.bodyTypes i.src;
-          i.AtCut d (CallProof.LayerStep false (R.functions i.src) i.code i.env (i.calls d) (i.view d))
+          i.AtMemberCut d (CallProof.LayerStep false (R.functions i.src) i.code i.env (i.calls d) (i.view d))
   calls : letI := R.bodyTypes i.src;
-          i.AtCut d (CallProof.CallLocal (R.functions i.src) i.code i.env (i.calls d) (i.view d))
+          i.AtMemberCut d (CallProof.CallLocal (R.functions i.src) i.code i.env (i.calls d) (i.view d))
   copies : letI := R.bodyTypes i.src;
-    ∀ call, i.AtCut d (CallProof.CopyLocal call (R.functions i.src) i.code i.env (i.calls d) (i.view d))
+    ∀ call, i.AtMemberCut d (CallProof.CopyLocal call (R.functions i.src) i.code i.env (i.calls d) (i.view d))
   reserved : i.AtCut d (CallProof.ReservedCells i.code i.env)
   joint : i.AtCut d fun ms p => ∀ j st g xs cs next y k,
     CallProof.MemberLaunch i.code i.env ms p j st g xs cs next y k →
     ¬ Race (ms j).trace → Physical.PlainJoint (launchDenotes (i.view d) (ms j) g) k.index
   reduces : ReductionsAreDefined (P := SourcePt) i.code i.env
-  taken : TakenRules i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore)
+  compare : MemberPrefixesMatch
+  taken : ∃ D : CellDomain,
+    TakenRules i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore)
+      (Earlier i.code i.env (R.judges i.src) (i.view d) D) ∧
+    ∀ u m src, Reaches i.code i.env (Machine.start i.code) u → stepAt i.code i.env u src = some m →
+      Before i.code i.env (Finished i.code i.env (R.judges i.src) (i.view d)) m →
+      Before i.code i.env (Earlier i.code i.env (R.judges i.src) (i.view d) D) m →
+      Finished i.code i.env (R.judges i.src) (i.view d) m → PrefixRoom.Cut i.env m →
+      Supplement i.code i.env (R.judges i.src) (i.view d) D m
 
 /-- The checked source row belongs to the very pair used for progress.
 At an empty return the two views must agree on the end marker. -/
@@ -277,10 +329,17 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
   have rules := h.rules s.basis covered s.sites
   have ordered := fun m xs (run : Execution i.code i.env (m :: xs)) (none : NoneTaken m) =>
     (orderedHistory (sites.orderedSites s.grounds) rules run none).1
-  have all (m : Event) (reach : Reaches i.code i.env (Machine.start i.code) m) :
-      Finished i.code i.env (R.judges i.src) (i.view d) m := by
+  obtain ⟨D, taken, supply⟩ := b.taken
+  have history (m : Event) (reach : Reaches i.code i.env (Machine.start i.code) m) :
+      Finished i.code i.env (R.judges i.src) (i.view d) m ∧
+      Earlier i.code i.env (R.judges i.src) (i.view d) D m := by
     obtain ⟨xs, ex⟩ := execution_of_reaches reach
-    exact fullHistory sites s.grounds rules b.taken ex
+    refine fullHistoryWith sites s.grounds rules taken (fun ne => (ne rfl).elim) ?_ ex
+    intro u z src prev edge before earlier done cover _ cut
+    exact memberFacts sites s.grounds prev edge before done cover
+      (supply u z src prev edge before earlier done cut) cut
+  have all (m : Event) (reach : Reaches i.code i.env (Machine.start i.code) m) :=
+    (history m reach).1
   have callee : CalleeRows.Inputs i.code (R.typing i.src) :=
     ⟨i.accepts.contexts, s.sites, h.texts, h.once⟩
   have tokens : ∀ f ∈ i.code.code.base.source.fns, FnNamesOf CallProof.InputOperands.Unplaced f :=
@@ -387,7 +446,14 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       apart := s.grounds.apart
       spared := s.grounds.words
       launchCells := b.cells
-      members := fun ms p run endpoint before last cut =>
+      compare := b.compare
+      prior := by
+        intro ms p _ _ _ _ _
+        refine ⟨D, ?_⟩
+        intro u v src reach edge _
+        have cut : PrefixRoom.Cut i.env u := ⟨PrefixRoom.live edge, PrefixRoom.room reach edge⟩
+        exact ⟨(all u reach).order, fun ne => ⟨cut, (history u reach).2 ne cut⟩⟩
+      members := fun ms p run endpoint before last cut compare past =>
         let inputs := b.row ms p run endpoint before last cut
         have owners (t : Nat) (lt : t < p) : CallProof.ReturnOwners i.code (i.calls d) i.env ms t :=
           CallProof.HandBackPrivate.owners callee run lt (s.endsAt ms t)
@@ -409,8 +475,8 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
             fun t lt => CallProof.HandBackSource.of_separation
               (CallProof.HandBackSources.of_members (owners t lt)) inputs.refs lt (separate t lt)⟩,
           b.states ms p run endpoint before last cut,
-          b.other ms p run endpoint before last cut, b.calls ms p run endpoint before last cut,
-          b.copies true ms p run endpoint before last cut, b.copies false ms p run endpoint before last cut,
+          b.other ms p run endpoint before last cut compare past, b.calls ms p run endpoint before last cut compare past,
+          b.copies true ms p run endpoint before last cut compare past, b.copies false ms p run endpoint before last cut compare past,
           b.reserved ms p run endpoint before last cut, b.joint ms p run endpoint before last cut,
           CallProof.callReturnsInside callee run laid s.paths fun t _ => s.endsAt ms t⟩
       places := s.places
