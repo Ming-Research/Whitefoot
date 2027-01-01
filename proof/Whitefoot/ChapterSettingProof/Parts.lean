@@ -357,6 +357,24 @@ theorem int_no_range (tc : TypeCells MT) (b : Nat) (s : Bool) (cells : I.chapter
   unfold L3.rowRange
   rw [plain _ rfl]
 
+theorem range_element (tc : TypeCells MT) (base cell target : MT) (cells : I.chapterSetting.rangeCells = some tc)
+    (plain : tc.keyed base = false) (stored : tc.elem base = some cell)
+    (of_ : I.chapterSetting.element target = some cell) : I.chapterSetting.element base = some cell := by
+  cases (show some I.cells.overModes = some tc from cells)
+  cases base with
+  | ref _ | unread _ => cases stored
+  | owned t =>
+    have plain : I.cells.keyed t = false := plain
+    obtain ⟨e, elem, rfl⟩ := Option.map_eq_some_iff.1 (show (I.cells.elem t).map MT.owned = some cell from stored)
+    cases target with
+    | ref _ | unread _ => cases of_
+    | owned u =>
+      obtain ⟨_, e', _, mode⟩ := element_spec (show I.element (.owned u) = some (.owned e) from of_)
+      cases (partMode_some mode).1
+      show (if I.cells.keyed t then none else (I.cells.elem t).bind partMode) = _
+      rw [plain, elem]
+      exact mode
+
 theorem int_no_field (b : Nat) (s : Bool) (f : String) :
     I.chapterSetting.field (I.chapterSetting.int b s) f = none := by
   show (if (rowOf I.inv (.int b s)).parts == .payloadFieldsOwned then none else none) = none

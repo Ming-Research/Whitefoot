@@ -213,6 +213,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   part_plain := ChapterInput.part_plain
   int_no_element := ChapterInput.int_no_element
   int_no_range := ChapterInput.int_no_range
+  range_element := ChapterInput.range_element
   int_no_field := ChapterInput.int_no_field
   int_no_payload := ChapterInput.int_no_payload
   referent_plain := ChapterInput.referent_plain

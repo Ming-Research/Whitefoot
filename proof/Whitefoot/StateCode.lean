@@ -2513,6 +2513,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   may name, is divided no further [MSR-1, REF-4] (L3). -/
   int_no_range : ∀ (tc : TypeCells σ.Ty) (b : Nat) (s : Bool), σ.rangeCells = some tc →
     tc.rangeKind (σ.int b s) = none
+  /-- A type that is no map's has the elements its storage has, where a run can have elements
+  of that type [REF-4] (L3). -/
+  range_element : ∀ (tc : TypeCells σ.Ty) (base cell target : σ.Ty), σ.rangeCells = some tc →
+    tc.keyed base = false → tc.elem base = some cell → σ.element target = some cell → σ.element base = some cell
   /-- Nor fields, so a measure is nothing a statement takes apart (L3). -/
   int_no_field : ∀ (b : Nat) (s : Bool) (f : String), σ.field (σ.int b s) f = none
   /-- Nor variants, so no arm binds a payload of it (L3). -/

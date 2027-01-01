@@ -94,11 +94,26 @@ its place in the map's own table [PRE-1, MSR-1]. -/
 def HoldsNumber (s : Store) (h : Held) (w : EntriesWord) : Prop :=
   h = w.held ∧ (ownedAt s w.map).any w.inMap = true
 
+/-- What is known of a run that a place is the whole of, where the place's reference `ref`
+holds it. A binding holds the reference, or it is a temporary of the same statement. The
+run is one that a parameter of a type of runs can capture, so its elements lie apart and
+its base says whether they are entries a key set selects. An empty run has no element to
+show that its storage is there, so that is said of the root its base is in, but for the
+run a parameter was passed. -/
+structure RunStands {σ : StateSetting} (st : State σ) (v : SValuation) (s : Store) (ref : String) (rb : RunBase)
+    (es ks : List Place) : Prop where
+  named : st.holdersOf ref ≠ [] ∨ st.temporaryReference (st.canon ref) = true
+  captured : ∀ ty, (st.tyOf (st.canon ref)).bind σ.referent = some ty →
+    ∃ mode, captureTyped σ ty (some mode) s rb.toPlace (.range rb es ks) = true
+  there : ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] → t.path ≠ [] →
+    (s.root? rb.toPlace.root).isSome = true
+
 /-- A reference a place in use goes through may be used and refers to values of its type,
 and where it is given it selects one target, whose input at a join is kept. So does what a
 parameter captured where a later act goes to its referent (#2161). A place that is all its
 reference refers to, as the target of an assignment is, can be one the source types
-nowhere, so that such a reference's type is one of references is asked here (`refers`). -/
+nowhere, so that such a reference's type is one of references is asked here (`refers`).
+A subrange is taken of the whole of what its base's reference holds (`runs`, #2272). -/
 structure ReferencesLive : Prop where
   refers : ∀ {p at_ ref after later st c out}, ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out →
     at_.path = [] → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy,
@@ -115,6 +130,10 @@ structure ReferencesLive : Prop where
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h → st.tyOf (st.canon ref) = some refTy →
         (R.setting src).referent refTy = some ty →
           SelectedSource (R.setting src) st v c.store ref h ty ∧ TargetKept (R.setting src) st v ref
+  runs : ∀ {p at_ ref after later st c out}, ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    at_.path = [] → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
+        RunStands st v c.store ref rb es ks
   passed : ∀ {after later st c out act r path d}, StandCut R src m prior s f rd after later st c out → act ∈ later →
     act.place? = some ⟨.root r, path⟩ → st.formal? r = some d → ∀ v, out v → CoversUnder (R.setting src) st c v →
       ∀ h ty, c.capture d = some h → (st.rootVer r).bind st.tyOf = some ty → ReferentThere (R.setting src) c.store ty h

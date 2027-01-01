@@ -103,12 +103,12 @@ theorem formal_exact {t : RefTarget} {ty : σ.Ty} {mode : RangeMode} (node : st.
   · rw [List.mem_singleton.1 mem, capture] at eq
     cases eq
 
-/-- A run divided at a place below a root starts at that place: the act that divides it is
-formed only where each target of the run is of the same root and the same path. -/
-theorem ExactRun.divided (wf : WF st) {name len lo hi y root' : String} {path' : SPath} {ty : σ.Ty} {mode : RangeMode}
+/-- The act that divides a run at a place below a root is formed only where each target of
+the run is of the same root and the same path. -/
+theorem ExactRun.place (wf : WF st) {name len lo hi y root' : String} {path' : SPath} {ty : σ.Ty} {mode : RangeMode}
     {e : Term} (formed : (Act.formRange name len root path ty (.interval mode lo hi (some y)) e : Act σ).formedIn st = true)
     (exact_ : ExactRun types proj st root' path' (st.canon y)) :
-    ExactRun types proj st root (path.canonical st.canon) (st.canon y) := by
+    root' = root ∧ path' = path.canonical st.canon := by
   obtain ⟨canon, t, inside, at_⟩ := exact_.targets wf
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   have all := formed.2.2.2
@@ -120,9 +120,15 @@ theorem ExactRun.divided (wf : WF st) {name len lo hi y root' : String} {path' :
       rw [canon]
   have one := List.all_eq_true.1 all t (by rw [targets]; exact inside)
   simp only [Bool.and_eq_true, beq_iff_eq] at one
-  have eqRoot : root' = root := at_.atRoot.symm.trans one.1.1.1.1
-  have eqPath : path' = path.canonical st.canon := at_.steps.symm.trans one.1.1.1.2
-  rw [eqRoot, eqPath] at exact_
+  exact ⟨at_.atRoot.symm.trans one.1.1.1.1, at_.steps.symm.trans one.1.1.1.2⟩
+
+/-- A run divided at a place below a root starts at that place. -/
+theorem ExactRun.divided (wf : WF st) {name len lo hi y root' : String} {path' : SPath} {ty : σ.Ty} {mode : RangeMode}
+    {e : Term} (formed : (Act.formRange name len root path ty (.interval mode lo hi (some y)) e : Act σ).formedIn st = true)
+    (exact_ : ExactRun types proj st root' path' (st.canon y)) :
+    ExactRun types proj st root (path.canonical st.canon) (st.canon y) := by
+  obtain ⟨sameRoot, samePath⟩ := exact_.place wf formed
+  rw [sameRoot, samePath] at exact_
   exact exact_
 
 /-- A run formed of a place below a root starts there, where a reference it divides does so

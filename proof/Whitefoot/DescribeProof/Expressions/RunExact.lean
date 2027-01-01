@@ -293,7 +293,7 @@ theorem division_named (given : OperandPremises env start received m prior s f K
   obtain ⟨_, _, _, _, _, before, ok, cov, _, after⟩ :=
     operands_after given (onEdge_after edge1 base) ends empties atEnd admitU coversU
   have called := makes.known H.laws wfS formedBase
-  obtain ⟨_, typedY⟩ := made_typed H.laws wfS formedBase quiet makes
+  obtain ⟨_, typedY⟩ := FormsProof.made_typed H.laws wfS formedBase quiet makes
   have has_ := has_of_tyOf typedY
   have alias_ := after.carried.names y called
   have hasEnd := has_of_sub after.carried.adds.nodes has_
