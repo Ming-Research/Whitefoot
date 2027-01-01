@@ -3,6 +3,7 @@ module
 public import Whitefoot.CallProof.InputLinks
 public import Whitefoot.RowReachCode
 public import Whitefoot.PremiseFormsProof
+public import Whitefoot.DescribeProof.MemberHomes
 
 /-!
 # No row names a member's private reference or a word
@@ -32,7 +33,7 @@ structure Tame (p : Place) : Prop where
   noWord : ∀ o, p.root ≠ .word o
 
 /-- Each reference a machine holds is to tame places. -/
-def HoldsTame {P : Type} (m : Machine P) : Prop := ∀ r h, m.store.root? r = some h → Within Tame h
+def HoldsTame {P : Type} (m : Machine P) : Prop := ∀ r h, m.store.root? r = some h → RowReaches.Within Tame h
 
 /-! ## Names -/
 
@@ -100,7 +101,8 @@ theorem held_step (w : FrameReach.Struct m) (step : stepAt c env m src = some n)
     (straight : ∀ x, m.strand? src.concerns = some x → x.reach.redirect = [])
     (rows : ∀ x f fs, m.strand? src.concerns = some x → x.pending = [] → x.mode = .run → x.frames = f :: fs →
       RowReach T (fun _ => True) true (Code.rowAt c f.point f.act))
-    (old : ∀ r h, m.store.root? r = some h → Within T h) : ∀ r h, n.store.root? r = some h → Within T h := by
+    (old : ∀ r h, m.store.root? r = some h → RowReaches.Within T h) :
+    ∀ r h, n.store.root? r = some h → RowReaches.Within T h := by
   intro r h found q hq
   have ne : h.places ≠ [] := fun none_ => by rw [none_] at hq; cases hq
   rcases FrameReach.takenWithRows w.inv w.nd w.org step with ⟨_, eq⟩ | ⟨x, _, _, _, _, look, _, more⟩
@@ -129,7 +131,7 @@ theorem supplied (inputs : CalleeRows.Inputs c ty) (fns : SourceNames.Fns c.code
     (names : ∀ f ∈ c.code.base.source.fns, FnNamesOf Unplaced f) (run : RunTo c env ms t) (none_ : NoneTaken (ms t))
     (old : ∀ n, n ≤ t → HoldsTame (ms n)) (active : RunningFrame c env (ms t) s st g) :
     Supplied c.code Tame Unplaced g.point g.act where
-  under _ h := tame_below rfl h
+  under := fun {p} _ h => tame_below (p := p) rfl h
   state _ := ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
   homed _ h := tame_binding h
   hidden := unplaced_hidden

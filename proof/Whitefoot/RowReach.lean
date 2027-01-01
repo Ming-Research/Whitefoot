@@ -521,7 +521,8 @@ theorem Starts.ends (h : Starts N scope p) {a b : Tree} (e : rangeEnds? p = some
     split at e
     · next found =>
       cases e
-      have mem := List.mem_cons_of_mem (.leaf t) (List.mem_cons_of_mem _ (List.mem_of_find?_eq_some found))
+      have mem : _ ∈ Tree.leaf t :: a :: rest :=
+        List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_of_find?_eq_some found))
       rw [← kids] at mem
       have inner := h.kid mem
       exact ⟨h.kid (by rw [kids]; exact List.mem_cons_of_mem _ List.mem_cons_self),

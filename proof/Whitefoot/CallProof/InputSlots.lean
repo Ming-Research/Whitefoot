@@ -248,7 +248,7 @@ theorem slotKept (run : RunTo c env ms p) (rows : RowsClear c env ms p) (lt : t 
     (ms (t + 1)).store.root? (.binding a ("%arg." ++ n)) = (ms t).store.root? (.binding a ("%arg." ++ n)) := by
   have reach := run.started (Nat.le_of_lt lt)
   obtain ⟨src, step⟩ := run.2 t lt
-  rw [← get?_root, ← get?_root]
+  show (ms (t + 1)).store.get? ⟨.binding a ("%arg." ++ n), []⟩ = (ms t).store.get? ⟨.binding a ("%arg." ++ n), []⟩
   apply Classical.byContradiction
   intro diff
   rcases frameWrites _ _ c env _ _ src _ reach step diff with ⟨e, he, x, kind, writes, over⟩ | ⟨b, name, root, changed⟩
