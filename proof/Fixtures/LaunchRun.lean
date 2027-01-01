@@ -901,3 +901,24 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
   MemberEntry.readHeader values atSite loop found lookup caller counter
 
 end LaunchRun
+
+namespace LaunchRun
+open Kernel Kernel.SiteSteps
+
+/-- The machine reads the binder, while the private header reads the
+saved lower endpoint. The two locations need not coincide. -/
+example {src : Source} {prm : RowParams} {bound : List (String × Owned)} {fn : SourceFn}
+    (reads : SiteReads src prm bound) (member : fn ∈ src.fns)
+    {y e : SPt} {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {n : Counted}
+    (lookup : (siteSym prm src fn).table.lookup y = some (.header e acts h))
+    (counter : h.counted = some n) {s : SiteState src}
+    (edge : EdgeFormed s acts) (named : StateProof.SourceEdges.Batch acts)
+    {a : ArrivalAt (siteStateSetting src)} {v : SValuation} {prior : SValuation → Prop}
+    {row : List RowEntry} {alive : String → Prop}
+    (point : SitePoint row alive (siteActs s acts) a prior v) :
+    ((siteActs s acts).names.lookup n.lower).bind (fun r => (a.place r).bind a.store.get?) =
+      (a.place n.root).bind a.store.get? ∧
+    (siteActs s acts).names.lookup "#upper" = some (hiddenName "upper" y.pos) :=
+  MemberEntry.binderRead reads member lookup counter edge named point
+
+end LaunchRun

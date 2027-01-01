@@ -1023,9 +1023,7 @@ private theorem withoutNexts {σ : StateSetting} {s : State σ} {nexts : List (S
   · refine ⟨range.1, ?_⟩
     have ok := range.2
     split at ok
-    · rename_i lo hi hlo hhi
-      rw [hlo, hhi]
-      exact Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp ok).1, rfl⟩
+    · exact Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp ok).1, rfl⟩
     · cases ok
   · refine List.all_eq_true.mpr fun pair mem => ?_
     have all := List.all_eq_true.mp params pair mem
