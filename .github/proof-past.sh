@@ -8,6 +8,7 @@
 # Run it from the root of the checkout, after proof-check.sh LOGDIR ended red, or
 # after proof-join.sh put together the parts of a divided build of which one failed.
 # The errors already shown are those of the build's log in LOGDIR, or of each LOG.
+# Where WHITEFOOT_PROOF_FILES names files, only they and what they import are compiled.
 # Lake compiles nothing that imports a module with errors, since Lean writes no
 # file for one. Here a stand-in for `lean` has .github/proof-past.lean write
 # what such a module still holds: a proof with an error counts as given, and a
@@ -58,7 +59,12 @@ chmod +x "$past/lean/bin/lean"
 # The mount leaves a directory of root's in the work directory.
 trap 'sudo -n rm -rf "${past:?}"' EXIT
 # The model and each example, without the two files that only gather them.
-mapfile -t examples < <(cd proof && find Fixtures -name '*.lean' | sed 's#\.lean$##; s#/#.#g; s#^#+#; s#$#:olean#' | sort)
+if [ -n "${WHITEFOOT_PROOF_FILES:-}" ]; then
+    read -r -a files <<< "$WHITEFOOT_PROOF_FILES"
+else
+    mapfile -t files < <(echo Whitefoot.lean; cd proof && find Fixtures -name '*.lean' | sort)
+fi
+mapfile -t targets < <(printf '%s\n' "${files[@]}" | sed 's#\.lean$##; s#/#.#g; s#^#+#; s#$#:olean#')
 echo
 echo "proof-past: compiling on past the modules that failed"
 # sudo drops the environment.
@@ -68,7 +74,7 @@ sudo -n unshare --mount --pid --fork --kill-child --mount-proc bash -c '
     cd "$1" && user=$3 group=$4 && shift 4 && exec setpriv --reuid="$user" --regid="$group" --init-groups "$@"
 ' past "$PWD/proof" "$past" "$(id -u)" "$(id -g)" \
     env -i "${environment[@]}" PAST_REAL="$real" PAST_WRITER="$here/proof-past.lean" PAST_ERRORS="$past/errors" \
-    timeout "${WHITEFOOT_PROOF_PAST_SECONDS:-300}" "$past/lean/bin/lake" build +Whitefoot:olean ${examples[@]+"${examples[@]}"} > "$past/log" 2>&1
+    timeout "${WHITEFOOT_PROOF_PAST_SECONDS:-300}" "$past/lean/bin/lake" build "${targets[@]}" > "$past/log" 2>&1
 status=$?
 if [ "$status" -eq 125 ]; then
     echo "proof-past: this host cannot lay a build over the kept one: $(tail -1 "$past/log")"

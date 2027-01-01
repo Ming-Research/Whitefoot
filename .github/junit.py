@@ -388,7 +388,10 @@ def lean_file_cases(files, directory):
     paths += glob.glob(os.path.join(directory, "parts", "*", "logs", "proof-build*.log"))
     for log in sorted(paths):
         lines = list(lines_of([log], False))
+        # proof-past.sh found these where a failed proof counted as given.
+        past = " past a failed module" if os.path.basename(log) == "proof-build-past.log" else ""
         for kind, path, row, column, message in lean_diagnostics(lines):
+            kind += past
             path = os.path.normpath(path).split("/proof/")[-1].removeprefix("proof/")
             said = "\n".join(message).rstrip()
             diagnostics.setdefault(path, {})[f"{kind}: {path}:{row}:{column}: {said}"] = None
@@ -2713,7 +2716,10 @@ class Tests(unittest.TestCase):
             self.assertEqual(tuple(self.condition(job, 4, **values) for job in (start, named, proof)), expected)
         self.assertIn("      - *file-results", named)
         self.assertIn("      - *join-parts", named)
-        self.assertEqual(named.count("        if: ${{ needs.proof-start.outputs.parts == '[]' }}"), 2)
+        self.assertEqual(named.count("        if: ${{ needs.proof-start.outputs.parts == '[]' }}"), 1)
+        steps = [line for line in named if line.startswith("      - ")]
+        self.assertLess(steps.index("      - *warn-lake"), steps.index("      - name: Compile on past the failed modules"))
+        self.assertLess(steps.index("      - name: Compile on past the failed modules"), steps.index("      - *file-results"))
 
     def test_named_lean_files_report_each_import_error_only_where_it_matters(self):
         files = {"A.lean": {"needs": ["A.lean", "Base.lean", "More.lean"], "built": 0},
@@ -2747,6 +2753,12 @@ class Tests(unittest.TestCase):
                 self.assertIn("Base.lean:3:2: second", cases[name])
             self.assertIn("third", cases["proof/A.lean"])
             self.assertNotIn("third", cases["proof/B.lean"])
+            put("proof-logs/proof-build-past.log", "error: A.lean:5:0: fourth\n")
+            cases = report(1)
+            self.assertIn("error past a failed module: A.lean:5:0: fourth", cases["proof/A.lean"])
+            self.assertIn("error: Base.lean:2:1: first", cases["proof/A.lean"])
+            self.assertNotIn("fourth", cases["proof/B.lean"])
+            os.remove(os.path.join(directory, "proof-logs/proof-build-past.log"))
             shutil.rmtree(os.path.join(directory, "parts"))
             put("proof-logs/stages", "proof-build-part 1\n")
             put("proof-logs/proof-build-part.log", "✖ [1/2] Building Base\nerror: cannot read input\n")

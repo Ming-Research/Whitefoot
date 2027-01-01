@@ -3522,7 +3522,7 @@ exit 1
 LEAN
     cat > "$past/real/bin/lake" <<'LAKE'
 #!/usr/bin/env bash
-[ "$*" = 'build +Whitefoot:olean +Fixtures.Case:olean' ] || { echo "asked: $*"; exit 2; }
+[ "$*" = "build ${FAKE_PAST_ASKED:-+Whitefoot:olean +Fixtures.Case:olean}" ] || { echo "asked: $*"; exit 2; }
 for file in Whitefoot/Low Whitefoot/High Whitefoot/Axioms Fixtures/Case; do
     "$(dirname "$0")/lean" $file.lean --setup x > /dev/null || exit 1
 done
@@ -3544,6 +3544,8 @@ error: Whitefoot/High.lean:4:2: type mismatch' ] || fail "the errors past a fail
     [ ! -e "$past/checkout/proof/.lake/build/written" ] || fail 'a file written past a failed module is left in the build directory'
     past_failed FAKE_PAST_LEFT=Whitefoot.Top | grep -qx 'proof-past: not compiled, nor what imports them: Whitefoot.Top' \
         || fail 'a module that could not be compiled past a failed one is not named'
+    past_failed WHITEFOOT_PROOF_FILES='Whitefoot/High.lean Fixtures/Case.lean' FAKE_PAST_ASKED='+Whitefoot.High:olean +Fixtures.Case:olean' \
+        | grep -qx 'error: Whitefoot/High.lean:4:2: type mismatch' || fail 'going on past a failed module compiles more than the named files'
     # A build stopped at its limit leaves no process that writes later.
     past_failed FAKE_PAST_LATE=1 WHITEFOOT_PROOF_PAST_SECONDS=1 | grep -qx 'proof-past: stopped at its time limit; modules it did not reach may have more' \
         || fail 'going on past a failed module does not say that it was stopped'
