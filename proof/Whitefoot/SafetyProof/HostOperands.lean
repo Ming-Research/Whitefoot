@@ -182,7 +182,8 @@ private theorem passedAt {ps : List (String × PassMode)} {hs : List Held}
             intro same
             subst y
             exact apart (List.mem_map.mpr ⟨_, List.mem_of_getElem? param, rfl⟩)
-          simpa [ne] using ih tail later param value
+          rw [beq_eq_false_iff_ne.mpr ne]
+          exact ih tail later param value
 
 /-- A read at each written ordinal suffices. Neither a second complete
 HostPassed nor a separate equality of flattened writes is required. -/
