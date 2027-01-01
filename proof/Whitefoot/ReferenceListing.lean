@@ -301,13 +301,6 @@ theorem RefersAsListed.launchInput (listed : RefersAsListed c env m L)
         obtain ⟨name, used, rfl⟩ := List.mem_map.mp mem
         exact (absent (List.mem_filter.mp used).1).elim
 
-theorem Followed.listedWithoutOutputs (past : Followed c env m L) (live : m.ended = none)
-    (quiet : c.code.NoOutputs)
-    (sites : ∀ site ∈ c.code.sites, site.KeepsReferences c.code.base.params c.code.base.source)
-    (texts : OwedRows.TargetEntries c.code.base.params c.code.base.source) :
-    RefersAsListed c env m L :=
-  .of_all ((referencesListed quiet sites texts past).2 live)
-
 namespace RefersAsListed
 
 variable {f : Frame SourcePt} {t : Strand SourcePt} {fs : List (Frame SourcePt)}
@@ -527,7 +520,6 @@ end RefersAsListed
 
 #print axioms RefersAsListed.inputs
 #print axioms RefersAsListed.goes
-#print axioms Followed.listedWithoutOutputs
 #print axioms InheritedReference.record
 #print axioms InheritedReference.captured
 #print axioms UnusedAt.excludes
