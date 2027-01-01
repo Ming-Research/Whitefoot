@@ -32,26 +32,17 @@ variable {T : Type} [DecidableEq T] {tc : TypeCells T}
 omit [DecidableEq T] in
 private theorem bounds_length {total : Int} : ∀ (n : Nat) (low : Int) (ps : Parts),
     boundsUp tc total low n ps = true → ps.length = n + 1
-  | 0, _, ps, h => by
-    unfold boundsUp at h
-    split at h
-    · rfl
-    · rename_i eq _
-      cases eq
-    · cases h
-  | n + 1, _, ps, h => by
-    unfold boundsUp at h
-    split at h
-    · rename_i eq _
-      cases eq
-    · rename_i m _ _ _ rest eq _
-      obtain rfl := Nat.succ.inj eq
-      exact congrArg Nat.succ (bounds_length n _ rest (Bool.and_eq_true_iff.1 h).2)
-    · cases h
+  | 0, _, .full (.int ..) .nil, _ => rfl
+  | n + 1, _, .full (.int _ _ z) rest, h =>
+    congrArg Nat.succ (bounds_length n z rest (Bool.and_eq_true_iff.1 h).2)
+  | 0, _, .nil, h | 0, _, .vacant _, h | _ + 1, _, .nil, h | _ + 1, _, .vacant _, h => by simp [boundsUp] at h
+  | 0, _, .full (.int ..) (.full ..), h | 0, _, .full (.int ..) (.vacant _), h => by simp [boundsUp] at h
+  | n, _, .full (.float ..) _, h | n, _, .full .unit _, h | n, _, .full (.handle _) _, h
+  | n, _, .full (.keyed _) _, h | n, _, .full (.agg ..) _, h => by cases n <;> simp [boundsUp] at h
 
 omit [DecidableEq T] in
 private theorem scalar_word (law : LawfulCells tc) {v : Owned} (h : tc.scalar tc.word v = true) :
-    ∃ n : Nat, v = .int 64 false n ∧ n < 2 ^ 64 := by
+    ∃ n : Nat, v = .int 64 false n ∧ ∀ (a : Owned) (i : Nat), a.at? [i] = some v → a.wordAt i = some n := by
   rw [law.word_scalar] at h
   cases v with
   | int b s z =>
@@ -60,7 +51,10 @@ private theorem scalar_word (law : LawfulCells tc) {v : Owned} (h : tc.scalar tc
     obtain ⟨⟨rfl, rfl⟩, r⟩ := h
     have r : decide (0 ≤ z ∧ z < (2 : Int) ^ 64) = true := r
     obtain ⟨low, high⟩ := of_decide_eq_true r
-    exact ⟨z.toNat, by rw [Int.toNat_of_nonneg low], by omega⟩
+    refine ⟨z.toNat, by rw [Int.toNat_of_nonneg low], fun a i read => ?_⟩
+    unfold Owned.wordAt
+    rw [read]
+    exact ite_eq_left (show 0 ≤ z ∧ z < 2 ^ 64 from ⟨low, high⟩)
   | _ => exact (Bool.false_ne_true h).elim
 
 /-- What the fit of a storage that is no map says of its words and slots. -/
@@ -68,7 +62,7 @@ structure WindowFacts (tc : TypeCells T) (t : T) (v : Owned) (l c d : Nat) : Pro
   len : v.at? [Layout.len] = some (.int 64 false l)
   cap : v.at? [Layout.cap] = some (.int 64 false c)
   head : v.at? [Layout.head] = some (.int 64 false d)
-  small : l < 2 ^ 64 ∧ c < 2 ^ 64 ∧ d < 2 ^ 64
+  words : v.wordAt Layout.len = some l ∧ v.wordAt Layout.cap = some c ∧ v.wordAt Layout.head = some d
   shaped : RegionReads.Shaped tc t v
   bound : filledEnd tc t l c ≤ c
   slots : ∀ k, (v.at? [Layout.slots, k]).isSome = true →
@@ -100,7 +94,7 @@ theorem window_facts (law : LawfulCells tc) {t e : T} {v : Owned} {n : Nat} (fit
     cases ec
     cases ed
     obtain ⟨⟨size, bound, after⟩, each⟩ := window_iff.1 window
-    refine ⟨l, c, d, rfl, rfl, rfl, ⟨sl, sc, sd⟩, ?_, bound, fun k some_ => ?_, fun seg win => ?_, fun seg => ?_⟩
+    refine ⟨l, c, d, rfl, rfl, rfl, ⟨sl _ _ rfl, sc _ _ rfl, sd _ _ rfl⟩, ?_, bound, fun k some_ => ?_, fun seg win => ?_, fun seg => ?_⟩
     · exact window_iff.2 ⟨⟨size, bound, after⟩, fun _ _ => rfl⟩
     · have read : (Owned.agg heap tag (.full (.int 64 false l) (.full (.int 64 false c) (.full (.int 64 false d)
           (.full (.agg sh st xs) rest))))).at? [Layout.slots, k] = (xs.get? k).bind id := by
@@ -130,7 +124,7 @@ theorem window_facts (law : LawfulCells tc) {t e : T} {v : Owned} {n : Nat} (fit
     · unfold afterSlots at after
       split at after
       · simp [seg] at after
-      · rename_i bh bt bounds
+      · rename_i bh bt bounds _
         have header : headerFits tc t (.full (.int 64 false l) (.full (.int 64 false c) (.full (.int 64 false d)
             (.full (.agg sh st xs) (.full (.agg bh bt bounds) .nil))))) = true := by
           simpa [nodeFits, elem, plain] using node
@@ -138,7 +132,7 @@ theorem window_facts (law : LawfulCells tc) {t e : T} {v : Owned} {n : Nat} (fit
         have fits := header.2.2
         unfold boundsFit at fits
         split at fits
-        · exact ⟨_, _, _, rfl, bounds_length _ _ _ (Bool.and_eq_true_iff.1 fits).2⟩
+        · exact ⟨_, _, _, rfl, by simpa using bounds_length _ _ _ (Bool.and_eq_true_iff.1 fits).2⟩
         · cases fits
       · cases after
 
@@ -181,11 +175,13 @@ theorem LengthEdit.facts (E : LengthEdit tc t a b k) :
   subst eq
   omega
 
+omit [DecidableEq T] in
 theorem WindowFacts.admits {l c d : Nat} (F : WindowFacts tc t a l c d) (z : Int) :
     lengthAdmits (a.at? [Layout.len]) z = decide (0 ≤ z ∧ z < (l : Int)) := by
   rw [F.len]
   rfl
 
+omit [DecidableEq T] in
 /-- The slot that the value holds is at an offset below its length. -/
 theorem WindowFacts.offset (law : LawfulCells tc) {l c d j : Nat} (F : WindowFacts tc t a l c d)
     (elem : (tc.elem t).isSome = true) (seg : tc.segmented t = false) (inside : j < c)
@@ -211,21 +207,16 @@ theorem LengthEdit.admits_kept (E : LengthEdit tc t a b k) (layout : WindowSteps
   obtain ⟨l, l', c, d, A, B, _⟩ := E.facts
   have seg := layout.single ty t a z k known slot
   obtain ⟨_, pos, at_, inside⟩ := layout.physical ty t a z k known slot
-  have word : ∀ {i n : Nat}, a.at? [i] = some (.int 64 false n) → n < 2 ^ 64 → a.wordAt i = some n := by
-    intro i n read small
-    unfold Owned.wordAt
-    rw [read]
-    exact ite_eq_left ⟨Int.natCast_nonneg n, by omega⟩
   cases win : tc.window t with
   | false =>
     obtain rfl : l = l' := (A.whole seg win).trans (B.whole seg win).symm
     rw [A.len, B.len]
   | true =>
-    have lt := inside win l (word A.len A.small.1)
+    have lt := inside win l A.words.1
     have bound := A.bound
     simp only [filledEnd, seg, Bool.false_eq_true, ↓reduceIte] at bound
     have lt' := B.offset E.law E.elem seg (Nat.lt_of_lt_of_le lt bound) (by
-      rw [at_ d c (word A.head A.small.2.2) (word A.cap A.small.2.1)]
+      rw [at_ d c A.words.2.2 A.words.2.1]
       exact E.held)
     rw [A.admits, B.admits]
     exact decide_eq_decide.2 (by omega)

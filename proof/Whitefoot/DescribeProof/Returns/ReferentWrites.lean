@@ -57,19 +57,24 @@ variable {S : State (R.setting src)} {a : ArrivalAt (R.setting src)} {held : SVa
   {root ver : String} {d : FormalReads} {p : Place}
 
 /-- The row counted for the entry such a path begins with, and its places. -/
-theorem WritePath.row (K : RowFacts R w permits src env start received made earlier s g i j body fn view n o rt)
+theorem WritePath.row {placeTy : (R.setting src).Ty → Option R.BodyTy}
+    (within : StepsWithin (R.setting src) (R.cells src) placeTy)
+    (K : RowFacts R w permits src env start received made earlier s g i j body fn view n o rt)
     (on : OnEdge R src made earlier s g [] S a held) (cover : CoversUnder (R.setting src) S a v)
     (rooted : S.formalsRooted = true) (mem : (root, ver) ∈ S.roots) (formal : S.formal? root = some d)
     (path : WritePath R w src made g view n o a.store d.parameter p) (around : AroundHeld a.store p) :
     ∃ ty c, S.tyOf ver = some ty ∧ a.capture d = some c ∧ heldRange c = d.mode.isSome ∧
       ∃ row ∈ d.writes, row.measured = false ∧
         (d.mode.isSome = true → FromElements (row.region (frozenIndex S a.entry (a.inputs d) d))) ∧
-        Stepped (R.setting src) d.mode.isSome ty (row.region (frozenIndex S a.entry (a.inputs d) d)) ∧
+        (∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧ Stepped (R.setting src)
+          (Grouped (Rooted (R.cells src) placeTy d.mode.isSome ty t) (R.cells src) placeTy
+            fun x => frozenIndex S a.entry (a.inputs d) d (.name x))
+          d.mode.isSome ty (row.region (frozenIndex S a.entry (a.inputs d) d))) ∧
         ∃ ps, row.places (R.setting src) (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) ty c
           (captureContents a.store c) = some ps ∧ ∃ q ∈ ps, q.covers p = true := by
   letI := R.bodyTypes src
   obtain ⟨y, hy, writes, param, steps, l, x, X, res, sel, plain, stands, variants, fits, z, hz, under⟩ := path
-  obtain ⟨ty, _, _, c, x', hty, F, _, _⟩ := formal_at K on cover rooted mem formal (t := a.store) fun _ _ => rfl
+  obtain ⟨ty, t, _, c, x', hty, F, _, _, inParams⟩ := formal_at K on cover rooted mem formal (t := a.store) fun _ _ => rfl
   have same : x' = x := Option.some.inj (F.root.symm.trans sel)
   subst same
   obtain ⟨e, k, us, entry, res', sh, vals⟩ := OwnEntry.written_entry K.node.eff2 K.node.bound hy writes param
@@ -79,10 +84,12 @@ theorem WritePath.row (K : RowFacts R w permits src env start received made earl
     OwnEntry.written_row (k := k) F.listed F.read entry res' sh vals F.mode F.typed F.sel stands variants fits
       (CallProof.deref_of.1 direct) plain hz under around.above
   exact ⟨ty, c, hty, F.held, F.mode, row, listed, unmeasured, from_elements goes whole,
-    stepped_of_goes goes whole, ps, places, covered⟩
+    ⟨t, inParams, stepped_of_goes within goes whole⟩, ps, places, covered⟩
 
 /-- The comparisons at the arguments take such a place as they take one the call writes. -/
-theorem WritePath.row_write (K : RowFacts R w permits src env start received made earlier s g i j body fn view n o rt)
+theorem WritePath.row_write {placeTy : (R.setting src).Ty → Option R.BodyTy}
+    (within : StepsWithin (R.setting src) (R.cells src) placeTy)
+    (K : RowFacts R w permits src env start received made earlier s g i j body fn view n o rt)
     (outside : EntryRecords.OutsideRefs (R.reading src made earlier s g).entry g.readAct)
     (on : OnEdge R src made earlier s g [] S a held) (hv : held v) (cover : CoversUnder (R.setting src) S a v)
     (rooted : S.formalsRooted = true) (version : S.rootVer root = some ver) (formal : S.formal? root = some d)
@@ -96,7 +103,7 @@ theorem WritePath.row_write (K : RowFacts R w permits src env start received mad
   refine ⟨⟨ver, base, mem, version, here, below⟩, fun d' formal' => ?_⟩
   obtain rfl : d = d' := Option.some.inj (formal.symm.trans formal')
   obtain ⟨ty, c, hty, cap, _, row, listed, unmeasured, _, _, ps, places, covered⟩ :=
-    path.row K on cover rooted mem formal around
+    path.row within K on cover rooted mem formal around
   have attributed : attributedWrite S a root p true = true :=
     RowPlaces.attributed_of formal cap (by rw [version]; exact hty) listed unmeasured places covered
   obtain ⟨_, _, _, _, _, hty', F, content, _⟩ := formal_at K on cover rooted mem formal (T.at_ mem formal)
@@ -128,10 +135,14 @@ theorem formal_at_return (c : ArgumentsMade R src) (h : DescribePremises w permi
     {base : Place} (here : b.place root = some base) (below : p.root = base.root)
     (typed : (RowEdit.addressTy (R.cells src) c.a1.store rt p).isSome = true)
     (path : WritePath R w src c.made c.g view n o c.a1.store d.parameter p) (around : AroundHeld c.a1.store p)
-    (kept : ∀ old ty h', c.state.rootVer root = some old → c.state.tyOf old = some ty → c.a1.capture d = some h' →
+    {placeTy : (R.setting src).Ty → Option R.BodyTy} (within : StepsWithin (R.setting src) (R.cells src) placeTy)
+    (kept : ∀ old ty h' t, (d.parameter, t, BindMode.ref) ∈ body.params →
+      c.state.rootVer root = some old → c.state.tyOf old = some ty → c.a1.capture d = some h' →
       ∀ row ∈ d.writes, row.measured = false → ∀ r, placeOf h' r = some p →
         r = [] ∨ ∃ x y, captureContents c.a1.store h' = some x ∧ captureContents a2.store h' = some y ∧
-          WayKept (R.setting src) (fun x => frozenIndex c.state c.a1.entry (c.a1.inputs d) d (.name x))
+          WayKept (R.setting src) (Grouped (Rooted (R.cells src) placeTy d.mode.isSome ty t) (R.cells src) placeTy
+              fun x => frozenIndex c.state c.a1.entry (c.a1.inputs d) d (.name x))
+            (fun x => frozenIndex c.state c.a1.entry (c.a1.inputs d) d (.name x))
             (row.region (frozenIndex c.state c.a1.entry (c.a1.inputs d) d)) ty h' x y r) :
     attributedWrite ((callContinuation (R.setting src) c.state c.info).applyAll first) b root p true = true ∧
       PlaceApart ((callContinuation (R.setting src) c.state c.info).applyAll first) b root p := by
@@ -151,7 +162,7 @@ theorem formal_at_return (c : ArgumentsMade R src) (h : DescribePremises w permi
   have shut : Opening.Closed first := fun act mem => acts.1 act (by rw [cut]; exact List.mem_append_left _ mem)
   have places := closed_places taken shut (same.2.1.trans c.at_.place) ⟨u, hu, cov⟩
   have here0 : c.a1.place root = some base := by rw [c.at_.place, ← places]; exact here
-  have good := path.row_write K outside on hw0 cov0 rooted0 version0 kf.formal here0 below typed around
+  have good := path.row_write within K outside on hw0 cov0 rooted0 version0 kf.formal here0 below typed around
   have apart := c.written_back h free so K outside on hw0 cov0 good kf.formal around R0
   have names : ∃ x, referentBinding root = some x := by
     cases kind : referentBinding root with
@@ -163,13 +174,13 @@ theorem formal_at_return (c : ArgumentsMade R src) (h : DescribePremises w permi
   obtain ⟨name, ref⟩ := names
   refine ⟨?_, reads_apart_at_cut h.accepts h.reads laws K.reach outside c.at_ same cut taken hu cov rooted store ref
     here below apart⟩
-  obtain ⟨ty', c', hty, cap, mode, row, listed, unmeasured, front, steps, ps, written, covered⟩ :=
-    path.row K on cov0 rooted0 kf.mem kf.formal around
+  obtain ⟨ty', c', hty, cap, mode, row, listed, unmeasured, front, ⟨t, inParams, steps⟩, ps, written, covered⟩ :=
+    path.row within K on cov0 rooted0 kf.mem kf.formal around
   obtain rfl : c' = h' := Option.some.inj (cap.symm.trans kf.before)
   obtain rfl : ty' = ty := Option.some.inj (hty.symm.trans kf.typeBefore)
   exact attributed_kept (S := c.state) (a := c.a1) formal kf.after version kf.typeAfter kf.frozen mode kf.typed
     listed unmeasured front steps (by
       rw [store]
-      exact kept old ty' c' version0 hty cap row listed unmeasured) written covered
+      exact kept old ty' c' t inParams version0 hty cap row listed unmeasured) written covered
 
 end Kernel.DescribeProof.Returns

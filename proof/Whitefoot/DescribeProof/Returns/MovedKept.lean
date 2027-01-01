@@ -8,7 +8,7 @@ public import Whitefoot.DescribeProof.Returns.TargetTypes
 
 The calling row leaves the destination of an in-place update empty where it took the
 value. What the call writes is then beside the destination (`body_beside`, `host_beside`),
-and the types down to it are those of the calling row (`formal_typed`). So each parameter
+and the types down to it are those of the calling row (`destination_typed`). So each parameter
 that selects the destination still leads to it when the call has returned (`moved_kept`).
 -/
 
@@ -42,21 +42,22 @@ theorem moved_kept (c : ArgumentsMade R src) (h : DescribePremises w permits src
       ((w.realized src env start received).run.rootTy strand.frames store) D dest)
     (around : AroundHeld c.a1.store dest) {root : String} {d : FormalReads}
     (formal : c.state.formal? root = some d) (path : WritePath R w src c.made c.g view n o c.a1.store d.parameter dest) :
-    ∀ old ty h', c.state.rootVer root = some old → c.state.tyOf old = some ty → c.a1.capture d = some h' →
+    ∃ placeTy, PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf ∧
+    ∀ old ty h' t, (d.parameter, t, BindMode.ref) ∈ body.params →
+      c.state.rootVer root = some old → c.state.tyOf old = some ty → c.a1.capture d = some h' →
       ∀ row ∈ d.writes, row.measured = false → ∀ r, placeOf h' r = some dest →
         r = [] ∨ ∃ x y, captureContents c.a1.store h' = some x ∧ captureContents after h' = some y ∧
-          WayKept (R.setting src) (fun x => frozenIndex c.state c.a1.entry (c.a1.inputs d) d (.name x))
+          WayKept (R.setting src) (Grouped (Rooted (R.cells src) placeTy d.mode.isSome ty t) (R.cells src) placeTy
+              fun x => frozenIndex c.state c.a1.entry (c.a1.inputs d) d (.name x))
+            (fun x => frozenIndex c.state c.a1.entry (c.a1.inputs d) d (.name x))
             (row.region (frozenIndex c.state c.a1.entry (c.a1.inputs d) d)) ty h' x y r := by
   letI := R.bodyTypes src
-  intro old ty h' version type cap region _ _ r at_
+  obtain ⟨placeTy, places⟩ := h.places
+  refine ⟨placeTy, places, fun old ty h' t param version type cap region _ _ r at_ => ?_⟩
   have called := call_formed h.accepts h.reads c.at_.into c.at_.state
-  have mem := mem_of_lookup _ version
-  obtain ⟨_, t, _, _, _, _, _, _, _, param⟩ :=
-    formal_at K on cover (formed_roots called.1) mem formal (t := c.a1.store) fun _ _ => rfl
   have entry := K.reach.entered _ _ _ _ on root d h' formal cap
   obtain ⟨y, contributes, write, is, _⟩ := path
-  obtain ⟨placeTy, places⟩ := h.places
-  have typed := formal_typed h free K.node outside reach row pending agree places (pre := c.before) (post := [])
+  have typed := destination_typed h free K.node outside reach row pending agree places (pre := c.before) (post := [])
     c.at_.state (by rw [List.append_nil]; exact called.2) formal version
     type param contributes write is entry
   have content : r = [] ∨ ∃ x, captureContents c.a1.store h' = some x := by
@@ -70,7 +71,7 @@ theorem moved_kept (c : ArgumentsMade R src) (h : DescribePremises w permits src
         exact .inr (Option.isSome_iff_exists.1 (around.above q r nil (by rw [eq]; exact ov_covers_refl dest)))
   rcases content with nil | ⟨x, before⟩
   · exact .inl nil
-  · rcases way_beside h.laws places.within places.windows kept beside at_ before typed with nil | ⟨y, later, way⟩
+  · rcases way_beside h.laws (fun _ _ grouped => grouped.1) places.within places.windows kept beside at_ before typed with nil | ⟨y, later, way⟩
     · exact .inl nil
     · exact .inr ⟨x, y, before, later, way⟩
 

@@ -20,21 +20,22 @@ namespace Kernel.DescribeProof.Returns
 open StateProof StateProof.Writes StateProof.CallWrites _root_.Kernel.WaysKept
 
 variable {σ : StateSetting} {before after : Store} {idx : String → Option Int} {Z : Root → Prop} {D : Place → Prop}
+  {G : σ.Ty → SRowSelection → Prop}
 
 /-- No edit meets a layout word by which a page or a segment above `r` selects its slots. -/
-def SavedGroupWords (σ : StateSetting) (idx : String → Option Int) (D : Place → Prop) (o : ObservationPath)
-    (p : Place) (ty : σ.Ty) (a : Owned) (r : Path) : Prop :=
+def SavedGroupWords (σ : StateSetting) (G : σ.Ty → SRowSelection → Prop) (idx : String → Option Int)
+    (D : Place → Prop) (o : ObservationPath) (p : Place) (ty : σ.Ty) (a : Owned) (r : Path) : Prop :=
   ∀ (u : Path) (el : σ.Ty) (c : Owned) (sel : SRowSelection) (ks : List Nat) (k : Nat),
-    TypeLeads σ (tagsIn a) ty u el → a.at? u = some c → .group sel ∈ o → Windowed σ el →
+    TypeLeads σ (tagsIn a) ty u el → a.at? u = some c → .group sel ∈ o → G el sel →
       (∀ lo hi, sel ≠ .interval lo hi) →
       σ.rowSlots el c sel idx = some ks → k ∈ ks → (u ++ σ.toRelSetting.slotPath el k) <+: r →
         ∀ word ∈ layoutPaths σ el c (.group idx sel), ∀ edit, D edit → edit.overlaps (p.below (u ++ word)) = false
 
 theorem saved_groups {o : ObservationPath} {p : Place} {ty : σ.Ty} {a b : Owned} {r : Path} (laws : StateLaws σ)
     (kept : KeptBeside Z D before after) (root : Z p.root) (here : ownedAt before p = some a)
-    (there : ownedAt after p = some b) (heads : HeadsAbove a b r) (words : SavedGroupWords σ idx D o p ty a r) :
-    GroupsAbove σ idx o ty a b r := by
-  intro u el c d sel ks k leads left right mem window plain slots named pre
+    (there : ownedAt after p = some b) (heads : HeadsAbove a b r) (words : SavedGroupWords σ G idx D o p ty a r) :
+    GroupsAbove σ G idx o ty a b r := by
+  intro u el c d sel ks k leads left right mem window plain slots named pre ks' later
   have strict : u ≠ r := by
     intro eq
     have le := pre.length_le
@@ -46,7 +47,8 @@ theorem saved_groups {o : ObservationPath} {p : Place} {ty : σ.Ty} {a b : Owned
   have same : SameLayout σ el c d' (.group idx sel) := laws.layout_stable el c d' _ tag.symm count.symm fun word listed =>
     saved_word word kept root here there left right
       (words u el c sel ks k leads left mem window plain slots named pre word listed)
-  exact ⟨ks, (group_slots same).symm.trans slots, named⟩
+  obtain rfl := Option.some.inj (slots.symm.trans ((group_slots same).trans later))
+  exact named
 
 /-- The values above a place below what a store holds at `p` keep their heads. -/
 theorem heads_of_edits {p : Place} {a b : Owned} {r : Path} (kept : KeptBeside Z D before after)
@@ -67,11 +69,11 @@ theorem way_kept {h : Held} {dest : Place} {r : Path} {o : ObservationPath} {ty 
     (free : ∀ d, D d → ∀ q, q.covers dest = true → q ≠ dest → d.covers q = false)
     (at_ : placeOf h r = some dest) (old : captureContents before h = some a)
     (one : ∀ p ks b, h = .ref p ks → ownedAt after p = some b →
-      SavedSlotWords σ before after D p ty a b r ∧ SavedGroupWords σ idx D o p ty a r)
+      SavedSlotWords σ before after D p ty a b r ∧ SavedGroupWords σ G idx D o p ty a r)
     (elements : ∀ base es ks i t e el c d, h = .range base es ks → r = i :: t → es[i]? = some e →
       σ.element ty = some el → ownedAt before e = some c → ownedAt after e = some d →
-        SavedSlotWords σ before after D e el c d t ∧ ∀ s rest, o = s :: rest → SavedGroupWords σ idx D rest e el c t) :
-    r = [] ∨ ∃ b, captureContents after h = some b ∧ WayKept σ idx o ty h a b r := by
+        SavedSlotWords σ before after D e el c d t ∧ ∀ s rest, o = s :: rest → SavedGroupWords σ G idx D rest e el c t) :
+    r = [] ∨ ∃ b, captureContents after h = some b ∧ WayKept σ G idx o ty h a b r := by
   by_cases empty : r = []
   · exact .inl empty
   refine .inr ?_

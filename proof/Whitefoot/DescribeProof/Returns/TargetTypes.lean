@@ -16,7 +16,7 @@ control writes later. So each value from that place down to an update's destinat
 the kind its type asks for, though the row took the value at the destination
 (`target_typed`). The roots are typed as chapter 7 types them in the row's own store, as
 the places the row passes are. The store the arguments were evaluated in has the same
-shapes above the destination, which is what a way down to it reads (`formal_typed`).
+shapes above the destination, which is what a way down to it reads (`destination_typed`).
 -/
 
 @[expose] public section
@@ -225,7 +225,7 @@ theorem path_written (h : StaticPremises w permits src env start received)
 
 /-- **What a written parameter holds is typed down to the destination of a call** in the
 store its arguments were evaluated in, by the roots as the calling row leaves them. -/
-theorem formal_typed (h : DescribePremises w permits src env start received)
+theorem destination_typed (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (node : OwnWriteApart.NodeRow R w src made g i j body fn view n o)
     {prior : List (Machine SourcePt)} {act : ActId} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}

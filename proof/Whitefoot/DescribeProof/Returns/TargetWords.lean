@@ -25,7 +25,7 @@ open StateProof StateProof.Writes StateProof.CallWrites _root_.Kernel.WaysKept
 open _root_.Kernel.DescribeProof.WaysKept (tagsAt_below tagsAt_here)
 
 variable {σ : StateSetting} {T : Type} {tc : TypeCells T} {rt : Root → Option T} {before after : Store}
-  {idx : String → Option Int} {D : Place → Prop} {dest : Place}
+  {idx : String → Option Int} {D : Place → Prop} {dest : Place} {G : σ.Ty → SRowSelection → Prop}
 
 /-- Each place written lies under one that has a type and is apart from `dest`. -/
 def WrittenBeside (tc : TypeCells T) (s : Store) (rt : Root → Option T) (D : Place → Prop) (dest : Place) : Prop :=
@@ -189,12 +189,12 @@ theorem WrittenBeside.slots (within : StepsWithin σ tc placeTy)
   rw [beside.word eq storage pre one ne hd] at over
   cases over
 
-theorem WrittenBeside.groups (laws : StateLaws σ) (within : StepsWithin σ tc placeTy)
+theorem WrittenBeside.groups (laws : StateLaws σ) (windows : ∀ t sel, G t sel → Windowed σ t) (within : StepsWithin σ tc placeTy)
     (beside : WrittenBeside tc before rt D dest) (eq : p.below r = dest)
     (typed : TypedAt tc rt placeTy before dest p ty) (here : ownedAt before p = some a) {o : ObservationPath} :
-    SavedGroupWords σ idx D o p ty a r := by
+    SavedGroupWords σ G idx D o p ty a r := by
   intro u el c sel ks k leads left _ window _ _ _ pre word listed edit hd
-  obtain ⟨element, path, words⟩ := window
+  obtain ⟨element, path, words⟩ := windows _ _ window
   have storage := typed.storage within here leads left element (k := k) (by
     unfold RelSetting.slotPath
     show σ.slotsPath el ++ [k] = _
@@ -212,18 +212,18 @@ end Words
 
 /-- The way to such a target is kept, whatever the call wrote. -/
 theorem way_beside [DecidableEq T] {placeTy : σ.Ty → Option T} {h : Held} {r : Path} {o : ObservationPath} {ty : σ.Ty}
-    {a : Owned} (laws : StateLaws σ) (within : StepsWithin σ tc placeTy)
+    {a : Owned} (laws : StateLaws σ) (windows : ∀ t sel, G t sel → Windowed σ t) (within : StepsWithin σ tc placeTy)
     (steps : WindowSteps σ tc placeTy) (kept : KeptBeside (fun _ => True) D before after)
     (beside : WrittenBeside tc before rt D dest)
     (at_ : placeOf h r = some dest) (old : captureContents before h = some a)
     (typed : ∀ x ∈ h.typedPlaces ty, x.1.covers dest = true → TypedAt tc rt placeTy before dest x.1 x.2) :
-    r = [] ∨ ∃ b, captureContents after h = some b ∧ WayKept σ idx o ty h a b r := by
+    r = [] ∨ ∃ b, captureContents after h = some b ∧ WayKept σ G idx o ty h a b r := by
   refine way_kept laws kept trivial beside.free at_ old ?_ ?_
   · intro p ks b eq _
     subst eq
     have here : p.below r = dest := Option.some.inj at_
     have typed := typed (p, ty) List.mem_cons_self (by rw [← here]; exact ov_covers_below p r)
-    exact ⟨beside.slots within steps here typed old, beside.groups laws within here typed old⟩
+    exact ⟨beside.slots within steps here typed old, beside.groups laws windows within here typed old⟩
   · intro base es ks i t e el c d eq split slot element left _
     subst eq
     subst split
@@ -234,6 +234,6 @@ theorem way_beside [DecidableEq T] {placeTy : σ.Ty → Option T} {h : Held} {r 
     have typed := typed (e, el) (List.mem_flatMap.2 ⟨el, Option.mem_toList.2 element,
       List.mem_map.2 ⟨e, List.mem_of_getElem? slot, rfl⟩⟩) (by rw [← here]; exact ov_covers_below e t)
     exact ⟨beside.slots within steps here typed left,
-      fun s rest _ => beside.groups laws within here typed left⟩
+      fun s rest _ => beside.groups laws windows within here typed left⟩
 
 end Kernel.DescribeProof.Returns
