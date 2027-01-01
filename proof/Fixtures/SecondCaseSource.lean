@@ -441,7 +441,7 @@ def actsInfo (m : M) (later : SValuation) (body : Body String) (act : ActId) (st
   s!" apart={rowsApartHeld z.arrival.entry body act} split={(splitWrite acts).map fun x => (x.1.map actName, x.2.2.map actName)}" ++
   pinSteps (LoweredWalk.historyAt m) later st acts z.arrival z.value
 
-open PathInstances in
+open PathInstances StatementInstances in
 def edgeInfo (m : M) (later : SValuation) (body : Body String) (act : ActId) (z : Stand LoweredWalk.T) (q : SPt) : String :=
   let at_ := fun p => stateAt secondCaseSym secondCaseDerives p
   let h := LoweredWalk.historyAt m
@@ -501,7 +501,7 @@ def trace : Nat → Moment → String
     | m :: _ => "\n" ++ info k m ++ trace n (nextMoment k m)
     | [] => "\nend"
 
-#eval IO.println (trace 88 firstMoment)
+#eval! IO.println (trace 88 firstMoment)
 
 #guard after sums same same == some true
 #guard after sums (holding (binderName "v" [0, 0, 0]) 3) same == some true

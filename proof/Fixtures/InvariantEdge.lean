@@ -46,7 +46,7 @@ theorem relationB_sound (constants : ∀ x, σ.constant x = none) {T : State σ}
     have mem : x ∈ (Stated.rel r).readUses := by simpa using mem
     obtain ⟨plain, held, owned⟩ := uses x mem
     refine ⟨fun y _ _ known => ?_, ?_, fun _ is => ?_⟩
-    · exact absurd known (by rw [show σ.toRelSetting.constant y = none from constants y]; exact Option.noConfusion)
+    · exact absurd known (by rw [show σ.toRelSetting.constant y = none from constants y]; simp)
     · unfold ReadUse.available
       rw [plain]
       dsimp only
