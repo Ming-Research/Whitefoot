@@ -2857,7 +2857,10 @@ theorem rootTy_cases {ctx : PlaceCtx σ} {B : List String} {x : String}
       · exact Or.inr (Or.inl (List.mem_map.2 ⟨q, hqk, hx⟩))
       · exact Or.inr (Or.inr (const_of_ofKind hqk hx))
       · simp [PlaceCtx.ofKind] at hqk
-    | none => simp [PlaceCtx.rootTy, hb, h1] at h
+    | none =>
+      unfold PlaceCtx.rootTy at h
+      rw [hb, h1] at h
+      simp at h
 
 /-- A name a type invariant's term may contain: a bound variable in scope,
 its binder, or a constant. -/
@@ -2877,7 +2880,10 @@ theorem rootTy_binder {ctx : PlaceCtx σ} {q0 : String × σ.Ty} (hb0 : ctx.bind
       · have eq : q = q0 := by simpa [PlaceCtx.ofKind, hb0] using hqk
         exact Or.inr (Or.inl (by rw [← hx, eq]))
       · exact Or.inr (Or.inr (const_of_ofKind hqk hx))
-    | none => simp [PlaceCtx.rootTy, hb, h1] at h
+    | none =>
+      unfold PlaceCtx.rootTy at h
+      rw [hb, h1] at h
+      simp at h
 
 /-! ## Reads a value depends on
 
