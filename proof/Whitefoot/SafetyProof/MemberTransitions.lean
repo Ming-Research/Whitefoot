@@ -413,6 +413,49 @@ theorem launch_snapshot {c : Started SiteCode} {env : Env} {m : Machine SourcePt
   change m.store = siteStore _ _ m g
   simp only [siteStore, plain, Bool.false_eq_true, ↓reduceIte, launchStore, names, Store.renamed_id]
 
+/-- Read a physical place in the launch namespace. This also covers
+absent values, subobjects and the selectors of stored references. -/
+theorem launch_place {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} (history : Machine SourcePt → Ledger) (p : Place)
+    (plain : openingKey g.act (ReferenceSelection.names g p.root) = false) :
+    (siteLaunchStore c env m g history).get? (p.renamed (ReferenceSelection.names g)) =
+      (m.store.get? p).map (Held.renamed (ReferenceSelection.names g)) := by
+  rw [← Store.get?_renamed (ReferenceSelection.names_inj g)]
+  unfold siteLaunchStore Store.get?
+  rw [siteStore_ordinary _ _ _ _ (p.renamed (ReferenceSelection.names g)).root plain]
+  rfl
+
+/-- Transport the store part of STATE-1 for a nonformal root. The
+physical read must agree with the earlier read, including any
+redirection. Only a retained entry version needs an entry comparison. -/
+theorem launch_agreement {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} (history : Machine SourcePt → Ledger)
+    {src : Source} {s : SiteState src} {memo : List (String × Option Held)}
+    {entry before : Store} {r ver : String} {old p : Place}
+    (ordinary : s.formal? r = none)
+    (agree : RootAgreement s memo entry before r ver old)
+    (plain : openingKey g.act (ReferenceSelection.names g p.root) = false)
+    (same : m.store.get? p = before.get? old)
+    (stable : ∀ h, before.get? old = some h → h.renamed (ReferenceSelection.names g) = h)
+    (saved : s.has (entryVerName r) = true →
+      entry.get? (p.renamed (ReferenceSelection.names g)) = entry.get? old) :
+    RootAgreement s memo entry (siteLaunchStore c env m g history) r ver
+      (p.renamed (ReferenceSelection.names g)) := by
+  have now : (siteLaunchStore c env m g history).get? (p.renamed (ReferenceSelection.names g)) =
+      before.get? old := by
+    rw [launch_place history p plain, same]
+    cases eq : before.get? old with
+    | none => rfl
+    | some h => exact congrArg some (stable h eq)
+  simp only [RootAgreement, ordinary] at agree ⊢
+  rw [now]
+  refine ⟨agree.1, agree.2.1, fun kept => ?_⟩
+  rw [saved kept]
+  exact agree.2.2 kept
+
+#print axioms launch_place
+#print axioms launch_agreement
+
 /-- A source binder ends in its position, even for a hidden endpoint.
 It cannot be replaced by an opened state in the launch ledger. -/
 private theorem binder_ordinary (act : ActId) (x : String) (pos : SPos) :
