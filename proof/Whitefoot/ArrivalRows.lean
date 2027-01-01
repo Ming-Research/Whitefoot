@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.ExitControlSame
 public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.ConcurrencyProof.FrameReach
 
 /-! # Preserving a captured binding through row and cleanup turns -/
 
@@ -19,39 +20,45 @@ def controlAway (m : Machine P) (st : Strand P) (k : Frame P) (a : ActId) (x : S
     Control P → Prop
   | .goto .. | .scopeExit .. | .join .. | .joinOne .. | .atomicBegin .. | .atomicEnd ..
   | .endExecution .. => True
-  | .call .. | .tail .. => a ≠ (k.origin, (m.counts k.origin).acts)
-  | .start .. => a ≠ (k.origin ++ [(m.counts k.origin).started], 0)
+  | .call .. | .tail .. | .start .. | .overlap .. => FrameStep.Allocated m a
   | .ret .. => st.redirect = [] ∧ a ≠ k.act ∧ ∀ q ∈ k.dests, q.root ≠ .binding a x
   | .create _ _ _ d _ | .share _ d _ | .close d _ _ | .input d _ =>
     st.redirect = [] ∧ d.root ≠ .binding a x
   | .host _ _ true .. => True
   | .host _ _ false d writes _ => st.redirect = [] ∧ ∀ q ∈ d :: writes, q.root ≠ .binding a x
-  | .overlap .. => ∀ i, a ≠ (k.origin ++ [i], 0)
+
+private theorem newChild {m : Machine P} {a : ActId} {o : StrandId}
+    (old : Lineage.Reserved m a.1) : a ≠ (o ++ [(m.counts o).started], 0) := by
+  intro eq
+  subst a
+  exact FrameReach.notReserved m o old
 
 private theorem orderedBinding {a : ActId} {o : StrandId} {x : String}
-    (apart : ∀ i, a ≠ (o ++ [i], 0)) (site : Nat) :
-    ∀ (es : List (P × List (String × Held))) (m : Machine P) (i : Nat),
+    (site : Nat) :
+    ∀ (es : List (P × List (String × Held))) (m : Machine P) (i : Nat), Lineage.Reserved m a.1 →
       Same (.binding a x) m.store (inOrderMembers m o site i es).1.store
-  | [], _, _ => rfl
-  | (_, args) :: rest, m, i => by
+  | [], _, _, _ => rfl
+  | (_, args) :: rest, m, i, old => by
     rw [inOrderMembers_cons]
-    refine Same.trans ?_ (orderedBinding apart site rest (inOrderNext m o site i args) (i + 1))
+    refine Same.trans ?_ (orderedBinding (a := a) (o := o) site rest (inOrderNext m o site i args) (i + 1)
+      (FrameReach.grown (FrameReach.inOrderNext_counts m o site i args) old))
     exact bindArgs_same m.store (o ++ [(m.counts o).started], 0) args
-      (fun _ eq => apart _ (Root.binding.inj eq).1)
+      (fun _ eq => newChild (a := a) (o := o) old (Root.binding.inj eq).1)
 
 private theorem parallelBinding {a : ActId} {o : StrandId} {x : String}
-    (apart : ∀ i, a ≠ (o ++ [i], 0)) (s : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
-    ∀ (es : List (P × List (String × Held))) (m : Machine P) (i : Nat),
+    (s : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
+    ∀ (es : List (P × List (String × Held))) (m : Machine P) (i : Nat), Lineage.Reserved m a.1 →
       Same (.binding a x) m.store (startMembers m s o site cells r i es).1.store
-  | [], _, _ => rfl
-  | (entry, args) :: rest, m, i => by
+  | [], _, _, _ => rfl
+  | (entry, args) :: rest, m, i, old => by
     rw [startMembers_cons]
-    refine Same.trans ?_ (parallelBinding apart s site cells r rest
-      (startNext m s o site cells r i entry args) (i + 1))
+    refine Same.trans ?_ (parallelBinding (a := a) (o := o) s site cells r rest
+      (startNext m s o site cells r i entry args) (i + 1)
+      (FrameReach.grown (FrameReach.startNext_counts m s o site cells r i entry args) old))
     unfold startNext
     rw [Machine.emit_store]
     apply bindArgs_same
-    exact fun _ eq => apart _ (Root.binding.inj eq).1
+    exact fun _ eq => newChild (a := a) (o := o) old (Root.binding.inj eq).1
 
 private theorem controlBinding {m u : Machine P} {env : Env} {st : Strand P} {k : Frame P}
     {fs : List (Frame P)} {ctl : Control P} {store : Store} {evs : List RowEvent}
@@ -69,15 +76,24 @@ private theorem controlBinding {m u : Machine P} {env : Env} {st : Strand P} {k 
   | call =>
     apply call_same step
     rw [ReplaySteps.stamped_counts]
-    exact fun _ eq => away (Root.binding.inj eq).1
+    intro _ eq
+    have old : FrameStep.Allocated m a := away
+    rw [(Root.binding.inj eq).1] at old
+    exact Nat.lt_irrefl _ old.1
   | tail =>
     apply tail_same step
     rw [ReplaySteps.stamped_counts]
-    exact fun _ eq => away (Root.binding.inj eq).1
+    intro _ eq
+    have old : FrameStep.Allocated m a := away
+    rw [(Root.binding.inj eq).1] at old
+    exact Nat.lt_irrefl _ old.1
   | start =>
     apply start_same step
     rw [ReplaySteps.stamped_counts]
-    exact fun _ eq => away (Root.binding.inj eq).1
+    intro _ eq
+    have old : FrameStep.Allocated m a := away
+    rw [(Root.binding.inj eq).1] at old
+    exact FrameReach.notReserved m k.origin old.2
   | ret =>
     exact ret_same step away.1 (fun _ eq => away.2.1 (Root.binding.inj eq).1)
       (fun q h => .other (away.2.2 q h))
@@ -106,14 +122,24 @@ private theorem controlBinding {m u : Machine P} {env : Env} {st : Strand P} {k 
     let base := m.afterStampedRow st.id store evs stamp
     let counts := base.counts k.origin
     let launched := base.setCounts k.origin { counts with sites := counts.sites + 1 }
+    have old : Lineage.Reserved launched a.1 := by
+      apply FrameStep.reservedGrow (m := m) away.2
+      intro y
+      unfold launched
+      rw [FrameStep.counts_ite]
+      split
+      · subst y
+        exact Nat.le_of_eq (congrArg Counts.started (ReplaySteps.stamped_counts m st.id store evs stamp k.origin)).symm
+      · unfold base
+        simp only [ReplaySteps.stamped_counts, Nat.le_refl]
     simp only [applyControl] at step
     split at step
     · cases step
       rw [ControlSame.setStrand_store, Machine.noteLaunch_store]
-      exact parallelBinding (o := k.origin) away st.id counts.sites cells st.reach members launched 0
+      exact parallelBinding (o := k.origin) st.id counts.sites cells st.reach members launched 0 old
     · cases step
       rw [ControlSame.setStrand_store, Machine.noteLaunch_store, Machine.emit_store]
-      exact orderedBinding (o := k.origin) away counts.sites members launched 0
+      exact orderedBinding (o := k.origin) counts.sites members launched 0 old
 
 def pendingAway (a : ActId) (x : String) : Pending → Prop
   | .release q _ => q.root ≠ .binding a x
@@ -157,6 +183,30 @@ def RowTurn (c : C) (env : Env) (m u : Machine P) (a : ActId) (x : String) : Pro
         execRow st.reach (Code.rowAt c k.point k.act) m.store [] = .ok store evs ctl ∧
         (∀ access ∈ RowEvent.accesses evs, access.kind ≠ .read → access.place.root ≠ .binding a x) ∧
         controlAway m st k a x ctl))
+
+/-- The current stack supplies freshness for every activation begun by
+the control, including the entire batch at an overlap site. -/
+theorem RowTurn.ofLaunch {c : C} {env : Env} {m u : Machine P} {s : StrandId}
+    {st : Strand P} {k owner : Frame P} {fs : List (Frame P)} {store : Store}
+    {evs : List RowEvent} {ctl : Control P} {x : String}
+    (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some u)
+    (look : m.strand? s = some st) (empty : st.pending = []) (mode : st.mode = .run)
+    (stack : st.frames = k :: fs) (present : owner ∈ st.frames)
+    (row : execRow st.reach (Code.rowAt c k.point k.act) m.store [] = .ok store evs ctl)
+    (reads : ∀ access ∈ RowEvent.accesses evs, access.kind ≠ .read →
+      access.place.root ≠ .binding owner.act x)
+    (launch : match ctl with
+      | .call .. | .tail .. | .start .. | .overlap .. => True
+      | _ => False) : RowTurn c env m u owner.act x := by
+  refine ⟨s, st, step, look, .inr ⟨empty, mode, k, fs, store, evs, ctl, stack, row, reads, ?_⟩⟩
+  have member : st ∈ m.strands := List.mem_of_find?_eq_some look
+  have old : FrameStep.Allocated m owner.act := by
+    apply (FrameReach.struct_reaches reach).allocated member
+    exact List.mem_append_left _ (List.mem_map.mpr
+      ⟨FrameReach.key owner, List.mem_map.mpr ⟨owner, present, rfl⟩, rfl⟩)
+  cases ctl <;> first | exact old | exact False.elim launch
+
+#print axioms RowTurn.ofLaunch
 
 theorem RowTurn.binding {c : C} {env : Env} {m u : Machine P} {a : ActId} {x : String}
     (turn : RowTurn c env m u a x) : u.store.root? (.binding a x) = m.store.root? (.binding a x) := by
