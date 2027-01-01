@@ -239,6 +239,7 @@ theorem FnRow.call_written (row : FnRow R w src g body) (h : DescribePremises w 
     {e : String × RowRegion} (mem : e ∈ callWrites (R.setting src) info (st.applyAll pre).canon) {t : RefTarget}
     (target : t ∈ (st.applyAll pre).targetsOf (st.applyAll pre).nodes.length e.1) {d : FormalReads}
     (formal : (st.applyAll pre).formal? t.root = some d) : ¬ Unwritten body.row d := by
+  letI := R.bodyTypes src
   obtain ⟨now, before, made, earlier, f, _, _, _, _, _, _, sub, called, point, _⟩ := ended
   have so' := so_at so (called.before.trans ((List.suffix_cons _ _).trans (sub.trans within)))
   have runs := h.runsAt free (newest_reached so'.execution)

@@ -27,7 +27,9 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed} {m : Machine SourcePt} {xs : List (Machine SourcePt)}
   {s : StrandId} {act : ActId}
 
-private theorem reading_owner (ex : Execution (R.started src start received) env (m :: xs))
+/-- An activation read on this history has one strand, its owner, and an
+allocated number at every later machine. A call member reads for its starter. -/
+theorem reading_owner (ex : Execution (R.started src start received) env (m :: xs))
     (none_ : NoneTaken m) (accepts : R.Accepts src) (formed : SitesFormed (R.code src))
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
