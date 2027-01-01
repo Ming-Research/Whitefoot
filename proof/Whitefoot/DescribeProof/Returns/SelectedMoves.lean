@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.Returns.SelectedOperands
+public import Whitefoot.DescribeProof.Returns.SelectionBase
 public import Whitefoot.StateProof.Follows
 public import Whitefoot.DescribeProof.PassedLive
 
@@ -56,16 +56,20 @@ private theorem selection_off {p : Place} (loc : LocatedSelection S v a x t g)
 
 /-- The earlier operand still resolves to its chosen target after a
 later argument consumes a binding. PlaceApart protects the other roots. -/
-theorem selected_move (laws : StateLaws σ) (wf : S.WellFormed = true)
+private theorem move_target (laws : StateLaws σ) (wf : S.WellFormed = true)
     (formed : (Act.write r [] .consumed ver).formedIn S = true)
     (cover : CoversUnder σ S a v)
     (taken : ActTaken σ S v a b (.write r [] .consumed ver))
     (output : ActOutput S (.write r [] .consumed ver) v w)
     (after : CoversUnder σ (S.perform (.write r [] .consumed ver)) b w)
     (chosen : (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S)) = [t])
-    (loc : LocatedSelection S v a x t g) (plain : S.formal? t.root = none)
+    (loc : LocatedSelection S v a x t g) (source : S.formal? t.root = none ∨
+      (Captured S v a ∧ ∀ p, a.place r = some p → p.path = []))
     (safe : ∀ p, placeUnder σ S v r [] = some p → g.endedBy (.consume p) = false) :
-    OrdinarySelection (S.perform (.write r [] .consumed ver)) w b x g := by
+    let T := S.perform (.write r [] .consumed ver)
+    (T.targetsOf T.nodes.length x).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
+      LocatedSelection T w b x t g ∧ T.formal? t.root = S.formal? t.root ∧
+      (Captured S v a → Captured T w b) := by
   obtain ⟨p, y, _, under, gives, put, same, _, apart, _⟩ := taken
   obtain rfl : y = none := gives
   have place : w.place = v.place := after.2.1.trans (same.2.1.trans cover.2.1.symm)
@@ -77,21 +81,31 @@ theorem selected_move (laws : StateLaws σ) (wf : S.WellFormed = true)
   have wt := W.wf.wellFormed
   have sub := W.rooted.adds.nodes
   have formal := formal?_of_eq W.rooted.known W.rooted.names t.root
-  have ne : t.root ≠ r := by
-    intro eq
-    subst r
-    refine selection_off loc plain ?_ (safe p under)
-    have proj : S.projectionOf t.root = none := by rw [State.projectionOf, plain]; rfl
-    change placeAtPath σ S v t.root [] = some p at under
-    cases h : v.place t.root <;> simp [placeAtPath, h, W.rootVer, proj] at under ⊢
-    exact under
-  refine ⟨t, ?_, loc.carried wf wt sub output.1 (congrFun place _) formal ?_ ?_, formal.trans plain⟩
-  · rw [ClauseReads.targets_in wf wt sub (Iterations.has_of_content loc.1)]
-    exact (List.filter_congr fun y hy => ClauseReads.selected_alike wf wf wt (fun _ h => h)
-      sub output.1 took (targetsOf_ok (wellFormed_iff.1 wf) _ _ y hy)).trans chosen
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, ev, ver', _⟩ := loc
+  let T := S.perform (.write r [] .consumed ver)
+  have kept : t.root ≠ r ∧ rootContent T b t.root = rootContent S a t.root := by
+    rcases Or.comm.mp source with ⟨caps, whole⟩ | plain
+    · have ends : (Act.write r [] .consumed ver : Act σ).ends S v a =
+          some (.consume p) := congrArg (Option.map (WriteKind.consumed.event ·)) under
+      obtain ⟨q, found, eq⟩ := PassedLive.move_ends formed ends
+      have equal : q = p := by cases eq; rfl
+      subst q
+      have pos : a.place r = some p := by rw [← cover.2.1]; exact found
+      obtain ⟨off, store⟩ := selection_move_store cover caps loc (whole p pos) (safe p under)
+        put same formal
+      exact ⟨fun e => off (by rw [e]; exact pos), store⟩
+    have ne : t.root ≠ r := by
+      intro eq
+      subst r
+      refine selection_off loc plain ?_ (safe p under)
+      have proj : S.projectionOf t.root = none := by rw [State.projectionOf, plain]; rfl
+      change placeAtPath σ S v t.root [] = some p at under
+      cases h : v.place t.root <;> simp [placeAtPath, h, W.rootVer, proj] at under ⊢
+      exact under
+    refine ⟨ne, ?_⟩
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, ev, ver', _⟩ := loc
     have mem := mem_of_lookup S.roots ver'
     have off := List.all_eq_true.1 (show S.roots.all _ = true from apart) (t.root, ev) mem
+    dsimp only [T]
     unfold rootContent
     rw [formal, plain, same.2.1]
     cases h : a.place t.root with
@@ -99,11 +113,42 @@ theorem selected_move (laws : StateLaws σ) (wf : S.WellFormed = true)
     | some z =>
       have sep : z.overlaps p = false := by simpa [ne, plain, h] using off
       exact get?_put_apart put ((overlaps_comm p z).trans sep)
+  obtain ⟨ne, store⟩ := kept
+  refine ⟨?_, loc.carried wf wt sub output.1 (congrFun place _) formal store ?_, formal, ?_⟩
+  · rw [ClauseReads.targets_in wf wt sub (Iterations.has_of_content loc.1)]
+    exact (List.filter_congr fun y hy => ClauseReads.selected_alike wf wf wt (fun _ h => h)
+      sub output.1 took (targetsOf_ok (wellFormed_iff.1 wf) _ _ y hy)).trans chosen
   · intro old ver'
     obtain ⟨z, now⟩ := Option.isSome_iff_exists.1 (W.keeps t.root (by rw [ver']; rfl))
     obtain ⟨o, was, content, type⟩ := W.current t.root z ne now
     obtain rfl : old = o := Option.some.inj (ver'.symm.trans was)
     exact ⟨z, now, type, content⟩
+  · intro caps root version d mem hf
+    have before : S.formal? root = some d :=
+      (formal?_of_eq W.rooted.known W.rooted.names root).symm.trans hf
+    have prior : ∃ old, (root, old) ∈ S.roots := by
+      by_cases eq : root = r
+      · subst root
+        exact ⟨_, mem_of_lookup _ W.rootVer⟩
+      · obtain ⟨old, was, _⟩ := W.others (root, version) mem eq
+        exact ⟨old, was⟩
+    obtain ⟨old, was⟩ := prior
+    have has := has_of_isVal (wf_known wf (root, d) (known_of_formal before)).2
+    have cap : b.capture d = a.capture d := by unfold ArrivalAt.capture; rw [same.1, same.2.1]
+    exact (content_kept wf wt sub output.1 has).trans ((caps root old d was before).trans cap.symm)
+
+theorem selected_move (laws : StateLaws σ) (wf : S.WellFormed = true)
+    (formed : (Act.write r [] .consumed ver).formedIn S = true)
+    (cover : CoversUnder σ S a v)
+    (taken : ActTaken σ S v a b (.write r [] .consumed ver))
+    (output : ActOutput S (.write r [] .consumed ver) v w)
+    (after : CoversUnder σ (S.perform (.write r [] .consumed ver)) b w)
+    (chosen : (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S)) = [t])
+    (loc : LocatedSelection S v a x t g) (plain : S.formal? t.root = none)
+    (safe : ∀ p, placeUnder σ S v r [] = some p → g.endedBy (.consume p) = false) :
+    OrdinarySelection (S.perform (.write r [] .consumed ver)) w b x g := by
+  obtain ⟨one, carried, formal, _⟩ := move_target laws wf formed cover taken output after chosen loc (.inl plain) safe
+  exact ⟨t, one, carried, formal.trans plain⟩
 
 /-- Follow an earlier argument through all later evaluations, including
 new selections and whole binding moves. The same range must survive
@@ -146,5 +191,31 @@ theorem OrdinarySelection.after_arguments (laws : StateLaws σ) {acts : List (Ac
       subst c
       exact old.quiet wf wt (perform_quiet laws (wellFormed_iff.1 wf) z first still).1 output.1
         (after.1.trans supplied.1.symm) (after.2.1.trans supplied.2.1.symm)
+
+
+/-- A captured argument can pass through a whole move even when the map
+was reached through a formal range. -/
+theorem SelectedOperand.move (n : SelectedOperand S v a x g)
+    (laws : StateLaws σ) (wf : S.WellFormed = true)
+    (formed : (Act.write r [] .consumed ver).formedIn S = true)
+    (cover : CoversUnder σ S a v)
+    (taken : ActTaken σ S v a b (.write r [] .consumed ver))
+    (output : ActOutput S (.write r [] .consumed ver) v w)
+    (after : CoversUnder σ (S.perform (.write r [] .consumed ver)) b w)
+    (caps : Captured S v a) (whole : ∀ p, a.place r = some p → p.path = [])
+    (safe : ∀ p, a.place r = some p → g.endedBy (.consume p) = false) :
+    let T := S.perform (.write r [] .consumed ver)
+    SelectedOperand T w b x g ∧ Captured T w b := by
+  obtain ⟨target, chosen, loc⟩ := n
+  have spared : ∀ p, placeUnder σ S v r [] = some p → g.endedBy (.consume p) = false := by
+    intro p under
+    have ends : (Act.write r [] .consumed ver : Act σ).ends S v a =
+        some (.consume p) := congrArg (Option.map (WriteKind.consumed.event ·)) under
+    obtain ⟨q, found, eq⟩ := PassedLive.move_ends formed ends
+    rw [eq]
+    exact safe q (by rw [← cover.2.1]; exact found)
+  obtain ⟨one, carried, _, captures⟩ :=
+    move_target laws wf formed cover taken output after chosen loc (.inr ⟨caps, whole⟩) spared
+  exact ⟨⟨target, one, carried⟩, captures caps⟩
 
 end Kernel.DescribeProof.Returns

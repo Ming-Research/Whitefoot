@@ -28,7 +28,7 @@ private theorem map_root {map base : Place} {q : Path} {ev : String}
     rw [h, cover.2.1, atBase] at lands
     obtain ⟨z, hz, eq⟩ := lands
     cases hz
-    exact congrArg Place.root eq
+    rw [eq]
   | some c =>
     obtain ⟨d, formal, _, rfl⟩ := projection_formal (proj.trans h)
     obtain ⟨z, held, ty, pos, read, _, typed⟩ := formal_captured cover (mem_of_lookup _ ver) formal
