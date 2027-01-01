@@ -35,7 +35,7 @@ of the value just read. In both cases all private roots still agree
 with the initial store, including after a write back to oneself. -/
 private theorem handBackCut {r : StrandReach} {row : Row SourcePt} {pre : List RowEvent}
     (plain : r.redirect = [])
-    (cut : RowPrefix r (Row.handBackEach own (w.owner own) ns) t row u pre) :
+    (cut : RowPrefix r (Row.handBackEach (P := SourcePt) own (w.owner own) ns) t row u pre) :
     (∀ x, u.root? (.binding own x) = t.root? (.binding own x)) ∧
     ((∃ names, names <:+ ns ∧ row = Row.handBackEach own (w.owner own) names) ∨
       ∃ n names v, (n :: names) <:+ ns ∧ u.get? (Place.binding own n) = some v ∧
@@ -112,7 +112,7 @@ private theorem kindNamed (g : Root → Root) (k : Option (Kind T)) (v : Held) :
 skips the write. No successful execution of the row is needed. -/
 theorem handBackAnswers {r : StrandReach} (plain : r.redirect = [])
     (typed : ∀ x ∈ ns, ∀ v, t.root? (.binding own x) = some v → Kind.admitsAt tc (bindingKind b runs x) v) :
-    RowAnswers tc r (Row.handBackEach own (w.owner own) ns) (ns.map (bindingKind b runs)) t := by
+    RowAnswers tc r (Row.handBackEach (P := SourcePt) own (w.owner own) ns) (ns.map (bindingKind b runs)) t := by
   induction ns generalizing t with
   | nil => exact True.intro
   | cons n names ih =>
@@ -136,7 +136,7 @@ node through the actual name of each private binding. -/
 theorem handBackNamed {r : StrandReach} (plain : r.redirect = []) {m : Machine SourcePt}
     (typed : ∀ x ∈ ns, ∀ v, (m.store.renamed (viewNames m.running)).root?
       (viewNames m.running (.binding own x)) = some v → Kind.admitsAt tc (bindingKind b runs x) v) :
-    RowAnswers tc r (Row.handBackEach own (w.owner own) ns) (ns.map (bindingKind b runs)) m.store := by
+    RowAnswers tc r (Row.handBackEach (P := SourcePt) own (w.owner own) ns) (ns.map (bindingKind b runs)) m.store := by
   apply handBackAnswers plain
   intro x hx v get
   apply (kindNamed (tc := tc) (viewNames m.running) (bindingKind b runs x) v).mp
@@ -154,7 +154,8 @@ never runs. The private value has its original selection before the
 departure test, so the result also covers a skipped write. -/
 theorem handBackSelection {r : StrandReach} {pre : List RowEvent}
     {x : String} {rest : List String} {v : Held} (plain : r.redirect = [])
-    (cut : RowPrefix r (Row.handBackEach own (w.owner own) ns) t (Row.handBackEach own (w.owner own) (x :: rest)) u pre)
+    (cut : RowPrefix r (Row.handBackEach (P := SourcePt) own (w.owner own) ns) t
+      (Row.handBackEach own (w.owner own) (x :: rest)) u pre)
     (get : u.get? (Place.binding own x) = some v)
     (typed : x ∈ ns → t.root? (.binding own x) = some v → ReturnValue b runs x v) :
     ∃ z, v.sel? = some z ∧ z.run? = runs x := by
@@ -204,7 +205,7 @@ theorem Handed.typedReads {r : StrandReach} (h : Handed w own ns t u)
     (word : ∀ v, fitsTy tc tc.word v = true ↔ v.isInt 64 false = true)
     (values : ∀ x ∈ ns, ∀ v, t.root? (.binding own x) = some v → ReturnValue b runs x v)
     (counts : ∀ p v, t.get? p = some v → v.counted) :
-    RowAnswers tc r (Row.handBackEach own (w.owner own) ns) (ns.map (bindingKind b runs)) t ∧
+    RowAnswers tc r (Row.handBackEach (P := SourcePt) own (w.owner own) ns) (ns.map (bindingKind b runs)) t ∧
       ∀ x ∈ ns, ∃ v, t.root? (.binding own x) = some v ∧ Kind.admitsAt tc (bindingKind b runs x) v ∧
         u.root? (.binding (w.owner own x) x) =
           if departing own v then t.root? (.binding (w.owner own x) x) else some v := by
@@ -228,7 +229,7 @@ theorem Handed.readsAt {R : Reader} {wit : Witness R} {src : SourceProgram} {env
     (values : ∀ x ∈ ns, ∀ v, m.store.root? (.binding own x) = some v →
       ReturnValue body (wit.types.runs fn) x v) :
     (∀ x ∈ ns, ∃ ty, body.decl? x = some (ty, .ref)) ∧
-      RowAnswers (R.cells src) r (Row.handBackEach own (w.owner own) ns)
+      RowAnswers (R.cells src) r (Row.handBackEach (P := SourcePt) own (w.owner own) ns)
         (ns.map (bindingKind body (wit.types.runs fn))) m.store := by
   refine ⟨?_, (h.typedReads plain chapters.rows.typed.sound.word values
     (chapters.ownership.counted free m reach)).1⟩

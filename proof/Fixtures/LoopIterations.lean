@@ -449,7 +449,8 @@ def keptLoops : List (String × String × List SourceSite) :=
       inF "for (i in 0_u64 .. 3_u64) { if i < 1_u64 { let r = &a[i]; set r^ = 1_u64; } let b = i; }", [site [1]]),
    -- The spelling of an ended scope names a handle, which its call takes away.
    ("a name used again for an owner", inF ("for (i in 0_u64 .. 3_u64) { " ++
-      "if i < 1_u64 { let r = &a[i]; set r^ = 1_u64; } else { let r = shared_new::<u64>(value: 1_u64); take(h: move r); } let b = i; } " ++
+      "if i < 1_u64 { let r = &a[i]; set r^ = 1_u64; } " ++
+      "else { let r = shared_new::<u64>(value: 1_u64); take(h: move r); } let b = i; } " ++
       "let r = shared_new::<u64>(value: 2_u64); take(h: move r);"), [site [1]]),
    ("a reference in each of two loops", inF ("for (i in 0_u64 .. 2_u64) { let r = &a[i]; for (j in 0_u64 .. 2_u64) " ++
       "{ let q = &a[j]; let b = q^; } let d = r^; }"), [site [1], site [1, 0, 1]])]
