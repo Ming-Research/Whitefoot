@@ -268,7 +268,7 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         obtain ⟨c0, atC0, typedC⟩ := each q0 (List.mem_of_getElem? slot)
         obtain rfl := Option.some.inj (atC.symm.trans atC0)
         exact .inl (typedHeld_owned typedC)
-      rw [SliceWalk, if_pos isSome_] at observed
+      rw [SliceWalk, ite_eq_left isSome_] at observed
       rcases observed y rest isPath with tail | allRead | oneRead
       · exact .inr ⟨tail, typed⟩
       · have same := whole_slots (t := st) holds typeVer formal isSome_ rfl (.inr allRead)
