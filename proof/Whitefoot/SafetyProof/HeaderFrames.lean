@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.SafetyProof.HeaderAttempts
+public import Whitefoot.DescribeProof.MemberHomes
 public import Whitefoot.OwnProofs.NodeAcceptance
 
 /-! # A counted header on the physical and statement frames -/
@@ -9,58 +10,39 @@ public import Whitefoot.OwnProofs.NodeAcceptance
 
 namespace Kernel.MemberEntry
 
-/-- Locate the actual top frame in the exchanges. Filtering waiting
-frames of the same base never filters the top frame itself. -/
-theorem headerPlacesAtTop {C : Type} [Code C SourcePt] {code : C} {env : Env}
+/-- Use the stack of the actual ordered prefix. Outside a member every
+name stays fixed. Inside one, the running exchange includes inherited
+names even when the top frame has no copy of its own. -/
+theorem headerPlacesAtTop {code : Started SiteCode} {env : Env}
     {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
-    (run : RunningFrame code env m s st f)
-    (straight : st.reach.redirect = [])
-    (outside : f.point.inside = none → ∀ y ∈ m.running, ∀ x,
-      f.act ≠ y.2.base ∧ f.act ≠ y.2.home y.1 x)
-    (apart : m.running.Pairwise fun a b => a.2.ApartFrom a.1 b)
-    (x : String) :
-    (holderRead st.reach (homeIn f.point.inside f.act) x).place.renamed
-      (viewNames m.running) = Place.binding (m.statementFrame f).act x := by
+    {ty : SourceTyping}
+    (accepts : sourceRejections code.code.base.params code.code.base.source ty = [])
+    (sitesFormed : SitesFormed code.code)
+    (texts : ReaderTexts code.code.base.params code.code.base.source)
+    (once : ty.SettlesAsRows code.code.base.params code.code.base.source)
+    (run : OrderedFrame code env m s st f) :
+    st.reach.redirect = [] ∧ ∀ x,
+      (holderRead st.reach (homeIn f.point.inside f.act) x).place.renamed
+        (viewNames m.running) = Place.binding (m.statementFrame f).act x := by
+  obtain ⟨⟨reach, _, found, _, _, _, stack⟩, ordered⟩ := run
+  have here := DescribeProof.MemberStacks.located accepts sitesFormed texts once reach ordered
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
+  have straight := here.straight st mem
+  refine ⟨straight, ?_⟩
+  intro x
   cases inside : f.point.inside with
   | none =>
-    have fixed (xs : List (ActId × MemberAt))
-        (away : ∀ y ∈ xs, ∀ n, f.act ≠ y.2.base ∧ f.act ≠ y.2.home y.1 n) :
-        viewNames xs (.binding f.act x) = .binding f.act x := by
-      induction xs with
-      | nil => rfl
-      | cons y ys ih =>
-        obtain ⟨a, w⟩ := y
-        obtain ⟨base, home⟩ := away (a, w) List.mem_cons_self x
-        change f.act ≠ w.base at base
-        change f.act ≠ w.home a x at home
-        show viewNames ys (w.exchange a (.binding f.act x)) = _
-        simp only [MemberAt.exchange, swapOwner, base, home, ↓reduceIte]
-        exact ih (fun z hz => away z (List.mem_cons_of_mem _ hz))
     rw [holderRead, straight]
     have act : (m.statementFrame f).act = f.act := by
       simp [Machine.statementFrame, Frame.asStatement, inside]
     rw [act]
-    exact congrArg (fun root => Place.mk root []) (fixed m.running (outside inside))
+    exact congrArg (fun root => Place.mk root []) (here.fixed mem stack inside x)
   | some w =>
-    obtain ⟨_, _, found, _, _, rest, stack⟩ := run
-    have mem : (f.act, w) ∈ m.running := by
-      unfold Machine.running
-      refine List.mem_flatMap.mpr ⟨st, List.mem_of_find?_eq_some found, ?_⟩
-      rw [stack, runningMembers, inside]
-      exact List.mem_cons_self
-    obtain ⟨xs, ys, eq⟩ := List.append_of_mem mem
-    rw [eq] at apart
-    obtain ⟨_, tail, across⟩ := List.pairwise_append.mp apart
+    obtain ⟨_, _, running, apart⟩ := here.running mem stack inside
     have act : (m.statementFrame f).act = w.base := by
       simp [Machine.statementFrame, Frame.asStatement, inside]
     rw [act]
-    refine memberHeaderPlaces eq ?_ straight x
-    intro y hy
-    rcases List.mem_append.mp hy with before | after
-    · intro n
-      obtain ⟨bb, bh, hb, hh⟩ := across y before (f.act, w) List.mem_cons_self n
-      exact ⟨Ne.symm bb, Ne.symm hb, Ne.symm bh, Ne.symm hh⟩
-    · exact (List.pairwise_cons.mp tail).1 y after
+    exact memberHeaderPlaces running apart straight x
 
 #print axioms headerPlacesAtTop
 
@@ -126,11 +108,12 @@ theorem headerAtFrame {T K : Type} [DecidableEq T] {R : Realized (Started SiteCo
       ∃ w, f.point.caller = some (.member w) ∧ R.code.code.hasMember w = true)
     (body : R.code.code.base.source.fn? f.point.fn = some fn) (phase : f.point.phase = 2)
     (loop : R.code.code.isLoop f.point.fn f.point.pos = true) (info : posInfo fn f.point.pos = some pi)
-    (plain : st.reach.redirect = [])
-    (run : RunningFrame R.code R.env m s st f)
-    (outside : f.point.inside = none → ∀ y ∈ m.running, ∀ x,
-      f.act ≠ y.2.base ∧ f.act ≠ y.2.home y.1 x)
-    (apart : m.running.Pairwise fun a b => a.2.ApartFrom a.1 b)
+    {ty : SourceTyping}
+    (accepts : sourceRejections R.code.code.base.params R.code.code.base.source ty = [])
+    (sitesFormed : SitesFormed R.code.code)
+    (texts : ReaderTexts R.code.code.base.params R.code.code.base.source)
+    (once : ty.SettlesAsRows R.code.code.base.params R.code.code.base.source)
+    (run : OrderedFrame R.code R.env m s st f)
     (view : b.store = m.asSource.store) (carry : k.Carries b q)
     (counts : ∀ loc h, q.store.get? loc = some h → h.counted)
     (held : ReferenceKinds.HeldSo c.body (x.runs n) q.store (m.statementFrame f).readAct)
@@ -146,7 +129,7 @@ theorem headerAtFrame {T K : Type} [DecidableEq T] {R : Realized (Started SiteCo
     RowAnswers R.tc st.reach (Code.rowAt R.code f.point f.act) (nodeTape kw c (x.runs n) a node) m.store ∧
     RowAnswers R.tc st.reach (Code.rowAt R.code f.point f.act)
       (nodeTape kw c (x.runs n) a (node.preparing (usedRefs fn [f.point.pos]))) m.store := by
-  have mapped := headerPlacesAtTop run plain outside apart
+  obtain ⟨plain, mapped⟩ := headerPlacesAtTop accepts sitesFormed texts once run
   have sites : R.code.code.sites.isEmpty = false := by
     unfold SiteCode.isLoop at loop
     cases h : R.code.code.sites with

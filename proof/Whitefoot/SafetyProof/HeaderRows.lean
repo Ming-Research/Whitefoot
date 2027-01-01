@@ -89,17 +89,18 @@ theorem endpointTape {c : Ctx T} {node : Node T} {i top : String}
 /-- The original two-word tape for the earlier turn of a counted
 launch. There is no hypothesis about preparation names, a successful
 launch, or the bounds that the consumer will infer from the answers. -/
-theorem headerTurn (d : RowPart C P T) {K : Type} {x : SourceTypes T} {code : SiteCode}
+theorem headerTurn (d : RowPart C P T) {K : Type} {x : SourceTypes T} {started : Started SiteCode}
+    {env : Env} {s : StrandId}
     {nodes : SourcePt → Option (Nat × Nat)} {fns : Prog T K}
     {site : SourcePt → Option (String × Nat)} {fn : SourceFn} {pi : PosInfo}
     {f : Frame SourcePt} {st : Strand SourcePt} {m : Machine SourcePt} {b : Machine P}
     {k : InOrder.Kept} {rest : Held → Held → Row P} (physical : Valuation)
-    (typed : SourceTyped x code d.R.tc d.R.pr d.R.prog nodes fns site)
+    (typed : SourceTyped x started.code d.R.tc d.R.pr d.R.prog nodes fns site)
     (point : nodes f.point = some (d.fn,d.j))
-    (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧ code.hasMember w = true)
-    (absent : code.siteAt f.point = none)
-    (body : code.base.source.fn? f.point.fn = some fn) (phase : f.point.phase = 2)
-    (loop : code.isLoop f.point.fn f.point.pos = true) (info : posInfo fn f.point.pos = some pi)
+    (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧ started.code.hasMember w = true)
+    (absent : started.code.siteAt f.point = none)
+    (body : started.code.base.source.fn? f.point.fn = some fn) (phase : f.point.phase = 2)
+    (loop : started.code.isLoop f.point.fn f.point.pos = true) (info : posInfo fn f.point.pos = some pi)
     (shape : Code.rowAt d.R.code d.f.point d.f.act =
       .read (Place.binding d.f.act (loopBinder pi.stmt f.point.pos)) fun v =>
         .read (Place.binding d.f.act (hiddenName "upper" f.point.pos)) (rest v))
@@ -111,10 +112,17 @@ theorem headerTurn (d : RowPart C P T) {K : Type} {x : SourceTypes T} {code : Si
     (physicalCounts : ∀ loc h, m.store.get? loc = some h → h.counted)
     (kept : ∀ entry ∈ k.roots, entry.2.counted)
     (view : b.store = m.asSource.store) (carry : k.Carries b d.m)
-    (mapped : ∀ y, (holderRead st.reach (homeIn f.point.inside f.act) y).place.renamed
-      (viewNames m.running) = Place.binding d.f.act y) :
-    RowAnswers d.R.tc st.reach (code.rowAt f.point f.act)
+    {ty : SourceTyping}
+    (accepts : sourceRejections started.code.base.params started.code.base.source ty = [])
+    (sitesFormed : SitesFormed started.code)
+    (texts : ReaderTexts started.code.base.params started.code.base.source)
+    (once : ty.SettlesAsRows started.code.base.params started.code.base.source)
+    (run : OrderedFrame started env m s st f)
+    (act : (m.statementFrame f).act = d.f.act) :
+    RowAnswers d.R.tc st.reach (started.code.rowAt f.point f.act)
       (nodeTape (keyWidths physical).key d.context (x.runs d.fn) d.input d.node) m.store := by
+  have mapped := (headerPlacesAtTop accepts sitesFormed texts once run).2
+  rw [act] at mapped
   have checked := typed.rows _ f.act _ _ _ _ _ point d.nodeAtRow
   have header := headerPlan x d.R.tc f.act absent role body phase loop info
   have words := (headerKinds checked header).1
