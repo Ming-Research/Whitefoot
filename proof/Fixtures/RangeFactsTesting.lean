@@ -316,6 +316,13 @@ def secondSlot := paired (.interval .contiguous "one" "three" none, 2)
 #guard stays (.page "zero", 4) (.page "one", 4)
 #guard stays (.segment "zero", 4) (.segment "one", 4)
 #guard stays (.interval .contiguous "zero" "one" none, 1) (.interval .contiguous "one" "three" none, 2)
+-- Reverse the shared endpoint and cross two writes. A second capture
+-- of the same interval, on the other hand, can overwrite the element.
+def earlier := paired (.interval .contiguous "one" "three" none, 2)
+  (.interval .contiguous "zero" "one" none, 1) true
+#guard derived earlier readBack
+#guard derived (earlier.applyAll [.through "rt" [.index "zero"] (.value "one") "xs3"]) readBack
+#guard turns (.interval .contiguous "one" "three" none, 2) (.interval .contiguous "one" "three" none, 2)
 #guard turns (.page "zero", 4) (.page "zero", 4)
 #guard turns (.all, 9) (.all, 9)
 #guard derived (paired (.all, 9) (.all, 9) true "one") readBack

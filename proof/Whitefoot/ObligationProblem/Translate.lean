@@ -2721,6 +2721,34 @@ def countFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
       return [.eq (Affine.var a - Affine.var b)]
   | none => .ok []
 
+/-- The interval endpoints are values captured at formation. A shared
+endpoint separates the half-open intervals without opening definitions. -/
+def adjacentRuns (root : String) (a b : RunAt) : Bool :=
+  match a.span, b.span with
+  | some (l, h), some (i, j) =>
+    decide (a.root = root ∧ b.root = root ∧ a.path = [] ∧ b.path = [] ∧
+      a.ver = b.ver ∧ (h = i ∨ j = l))
+  | _, _ => false
+
+def Env.besideRun (E : Env σ) (src target : RangeSource) : Bool :=
+  match E.runsOf [] E.st.nodes.length src.ref, E.runsOf [] E.st.nodes.length target.ref with
+  | some us, some ws =>
+    decide (src.projection = none ∧ target.projection = none ∧ src.root = target.root) &&
+      us.all fun a => ws.all (adjacentRuns src.root a)
+  | _, _ => false
+
+/-- The version before intervening assignments through disjoint runs. -/
+def Env.projectionBase (E : Env σ) (src : RangeSource) : Nat → String → String
+  | 0, ver => ver
+  | fuel + 1, ver =>
+    match E.st.node? ver with
+    | some ⟨_, .ver (.cond [] none chosen _), _⟩ =>
+      match E.st.node? chosen with
+      | some ⟨_, .ver (.slots old target [.index _] (.value _)), _⟩ =>
+        if E.besideRun src target then E.projectionBase src fuel old else ver
+      | _ => ver
+    | _ => ver
+
 /-- A whole-element assignment observed through the capture used to
 write it. Its locations constrain the write, not the order of the run. -/
 def projectionFacts (E : Env σ) (name ver : String) (src : RangeSource) (ty : σ.Ty) : Tr σ (List Lit) :=
@@ -2767,7 +2795,7 @@ def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
       let a ← E.endAt {} v [] .tag
       return [.eq (Affine.var a - Affine.ofConst (tag : Int))]
     else .ok []
-  | .val (.projection ver src) => projectionFacts E n.name ver src n.ty
+  | .val (.projection ver src) => projectionFacts E n.name (E.projectionBase src E.st.nodes.length ver) src n.ty
   | .val (.extent _) | .val (.guarded _ (some _)) => countFacts E n
   | _ => .ok []
 
