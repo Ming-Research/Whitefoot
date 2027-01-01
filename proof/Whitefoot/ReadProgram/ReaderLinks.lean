@@ -4,6 +4,8 @@ public import Whitefoot.Modules.CompositionProof
 public import Whitefoot.ReadRecords.ProgramProof
 public import Whitefoot.TypeProof.ModuleReports
 public import Whitefoot.TypeProof.BoundaryConsts
+public import Whitefoot.TypeProof.BoundaryNames
+public import Whitefoot.TypeProof.FullTypes
 public import Whitefoot.TypeProof.InputInventory
 public import Whitefoot.ReadProgram.Parallel
 public import Whitefoot.ReadProgram.SignatureLaws
@@ -492,5 +494,58 @@ theorem selected_boundary {α : Type} {g : Given} {src : SourceProgram} {r : Dec
   exact ⟨key.2.2.2.1, process_boundary args boundary, process_result single boundary⟩
 
 #print axioms selected_boundary
+
+/-- Decode a normalized nominal in the implementation's own scope.
+Successful elaboration supplies the lookup. The normalized identity
+determines its target, including when the source used an alias. -/
+theorem declared_process_name {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    {m n : ModId} {f : FileId} {d : DeclView} {q : Modules.Path} {name : String} {t : Ty}
+    (side : L3.Side pr l3 p m f d) (plain : d.header.generics = [])
+    (path : L3.SourceRecord.typePath q = true)
+    (image : L3.typeStream (Modules.identity pr p m f) d.header [.name q 0] =
+      [.ident (Modules.declarationKey n name)])
+    (read : declaredTy (NameScope.of pr l3 p m f d) [.name q 0] = some t) :
+    t = .named (DeclId.ofRef p.stdRoot (.decl n name)) [] [] [] := by
+  unfold declaredTy at read
+  split at read <;> try contradiction
+  rename_i ty full
+  cases read
+  obtain ⟨found, args, get, shape⟩ := L3.elabTy_name full
+  have token := side.typeImage (pt := none) (q := q) ⟨path, .inr ⟨_, _, get⟩⟩ 0
+  change [Modules.ntok (Modules.identity pr p m f) (L3.typeStreamNames d.header)
+    (Modules.nameTok (L3.typeGens d.header) q 0)] = _ at image
+  rw [(List.cons.inj image).1] at token
+  obtain ⟨e, free, res, _⟩ := L3.TypeImage.of_decl side token
+  cases found with
+  | «local» l =>
+    obtain ⟨_, _, mem, _, dom, _⟩ := L3.lookup_local (u := typeNameUse q none default) rfl get
+    have listed : l ∈ localsOf d := mem
+    have kind : l.cls = .genericType := by
+      obtain ⟨y, _, rfl⟩ := List.mem_map.mp listed
+      have cls := L3.decl_cls y
+      rw [cls] at dom ⊢
+      change (localClass y.sort).domain = .nominal at dom
+      revert dom
+      cases y.sort <;> decide
+    obtain ⟨v, tag, _⟩ := L3.binder_of_local listed (.inl kind)
+    simp [plain, L3.headerTags] at tag
+  | target dst cls =>
+    obtain ⟨target, classes, admits⟩ := side.nominal_target (u := typeNameUse q none default) rfl get
+    have same := Option.some.inj (target.symm.trans res)
+    subst dst
+    have classes' : cls ∈ kindClasses e.kind := classes
+    have admits' : cls = .genericType ∨ cls = .nominalType := by
+      simpa [typeNameUse] using admits
+    have group := side.groupTarget_decl free res none default
+    have ordinary : L3.declGroup (.decl n name) e = none := by
+      unfold L3.declGroup
+      cases k : e.kind <;> rw [k] at classes' <;>
+        rcases admits' with rfl | rfl <;> first | rfl | exact absurd classes' (by decide)
+    rw [ordinary] at group
+    simp only [namedTy] at shape
+    have actual := L3.elab_nominal (items := []) group (by rfl) shape (.nil _ _ _)
+    exact Except.ok.inj (full.symm.trans actual)
+
+#print axioms declared_process_name
 
 end Kernel.ReadProgram.Declarations
