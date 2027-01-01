@@ -277,6 +277,7 @@ theorem argumentsAt {tc : TypeCells Ty} {concrete : Bool} {target : String} {b :
     have paths : referencePaths (inputs.map (·.1)) i = ps := by
       unfold referencePaths
       rw [here]
+    change (inputs.map (·.1))[i]? = some (.ref (referencePaths (inputs.map (·.1)) i))
     rw [paths]
     exact here
 
