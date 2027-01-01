@@ -341,16 +341,25 @@ theorem binding_step {i : Nat} {b : Binding} (found : binding i = some b) :
 def atNext (b : Binding) (next : SPos) : Bool :=
   standsAt b.strand "main" next b.after && !(next == b.frame.point.pos)
 
-def nextCheck (b : Binding) : Bool := Id.run do
-  let some f := source.fn? "main" | return false
-  let some site := LaunchRun.siteIn source | return false
-  let some g := rowFrame? b.after (.strand b.strand) | return false
-  return atNext b g.point.pos &&
-    stepB source (soloCode secondCaseParams source f [.iteration site.first]) b
-      { fn := "main", pos := g.point.pos }
+def nextCheck (src : Source) (b : Binding) : Bool :=
+  (src.fn? "main").any fun f =>
+    (LaunchRun.siteIn src).any fun site =>
+      (rowFrame? b.after (.strand b.strand)).any fun g =>
+        atNext b g.point.pos &&
+          stepB src (soloCode secondCaseParams src f [.iteration site.first]) b
+            { fn := "main", pos := g.point.pos }
 
-#guard (binding 1).any nextCheck
-#guard (binding 0).any nextCheck
+#guard (binding 1).any (nextCheck source)
+#guard (binding 0).any (nextCheck source)
+
+theorem nextCheck_inv {program : Source} {b : Binding} (ok : nextCheck program b = true) :
+    ∃ f site g, program.fn? "main" = some f ∧ LaunchRun.siteIn program = some site ∧
+      rowFrame? b.after (.strand b.strand) = some g ∧ atNext b g.point.pos = true ∧
+      stepB program (soloCode secondCaseParams program f [.iteration site.first]) b
+        { fn := "main", pos := g.point.pos } = true := by
+  simp only [nextCheck, Option.any_eq_true, Bool.and_eq_true] at ok
+  obtain ⟨f, fn, site, launch, g, frame, ready, checkedEdge⟩ := ok
+  exact ⟨f, site, g, fn, launch, frame, ready, checkedEdge⟩
 
 /-- The next visible statement is past the use of q. No equality
 between the logical and physical stores of other members is needed. -/
@@ -392,7 +401,7 @@ theorem binding_at (laws : StateLaws (siteStateSetting source)) {i : Nat} {b : B
   exact ⟨_, segment, store, next_aligned ready result out⟩
 
 theorem checked_at (laws : StateLaws (siteStateSetting source)) {i : Nat} {b : Binding}
-    (found : binding i = some b) (ok : nextCheck b = true)
+    (found : binding i = some b) (ok : nextCheck source b = true)
     (D : SPt → Prop) (alive : String → Prop) (e : Entered source) :
     ∃ (f : SourceFn) (site : SourceSite) (st : SiteState source), source.fn? "main" = some f ∧ LaunchRun.siteIn source = some site ∧
       CoversUnder _ st (arrival source b) (inputs source b st) ∧
@@ -400,19 +409,9 @@ theorem checked_at (laws : StateLaws (siteStateSetting source)) {i : Nat} {b : B
         secondCaseParams f [.iteration site.first] (siteJudge secondCaseParams source f [.iteration site.first])
         D [] alive b.frame.act e (fun w z => z.arrival.store = w.store)
         b.before ⟨SPt.of b.frame.point, arrival source b, fun v => v = inputs source b st, []⟩ := by
-  unfold nextCheck at ok
-  cases fn : source.fn? "main" with
-  | none => simp [fn] at ok
-  | some f =>
-    cases launch : LaunchRun.siteIn source with
-    | none => simp [fn, launch] at ok
-    | some site =>
-      cases frame : rowFrame? b.after (.strand b.strand) with
-      | none => simp [fn, launch, frame] at ok
-      | some g =>
-        simp [fn, launch, frame] at ok
-        obtain ⟨st, _, cover, step⟩ := binding_at laws found f site g.point.pos D alive e ok.1 ok.2
-        exact ⟨f, site, st, rfl, rfl, cover, step⟩
+  obtain ⟨f, site, g, fn, launch, _, ready, checkedEdge⟩ := nextCheck_inv ok
+  obtain ⟨st, _, cover, step⟩ := binding_at laws found f site g.point.pos D alive e ready checkedEdge
+  exact ⟨f, site, st, fn, launch, cover, step⟩
 
 #print axioms checked_at
 #print axioms binding_at
