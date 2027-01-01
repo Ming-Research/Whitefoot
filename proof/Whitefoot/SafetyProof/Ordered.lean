@@ -391,6 +391,22 @@ theorem Received.frozen_selection {i : Input R} {d : Reading R} (e : i.Received 
       Machine.start_root?_of_holds (c := i.code) held) kept⟩
   simp only [root, index, startRootTy]
 
+/-- Each reference at the original entry is checked against the same
+frozen declarations that supply the initial creation list. -/
+theorem Received.selections {i : Input R} {d : Reading R} (e : i.Received d)
+    {b : Body R.BodyTy} (found : (R.bodies i.src)[0]? = some b)
+    {x : String} {t : R.BodyTy} {v : Held}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, v) ∈ i.start.args) :
+    ∃ z, v.sel? = some z ∧ argSelection (R.cells i.src) (Machine.start i.code).store
+      (HandleTypes.withFrozen (stackRootTy (R.bodies i.src) d.nodes [] (Machine.start i.code).store)
+        (i.start.creations d.nodes.object)) b x t z = true := by
+  obtain ⟨ct, ot, typed, _, _, objects⟩ := e.declarations
+  rw [found] at typed
+  obtain ⟨z, sel, placed⟩ := (e.args b found).selections x t param v arg
+  exact ⟨z, sel, HandleOrigin.entry_selection i.base.entry.2.formed typed
+    (EntryCreationTypes.canonical (nodes := d.nodes) objects)
+    (fun _ _ held => Machine.start_root?_of_holds (c := i.code) held) param arg sel placed⟩
+
 /-- Both consumers take the same root evidence for the actual arguments. -/
 theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
     (formed : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true) :

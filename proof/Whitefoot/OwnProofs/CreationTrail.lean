@@ -313,10 +313,9 @@ def withFrozen (base : Root → Option Ty) (history : List (ObjId × ObjKind × 
     | _ => none
   | r => base r
 
-/-- An argument can use any occurrence in this history. The first match
-gives exactly the same kind and content type. -/
-theorem Trail.frozen_type (h : Trail R m H) (base : Root → Option Ty) (o : ObjId) (t : Ty)
-    (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
+omit real [Code C P] [DecidableEq Ty] in
+theorem withFrozen_iff (base : Root → Option Ty) (o : ObjId) (t : Ty)
+    (once : ∀ o u v, (o, u) ∈ H → (o, v) ∈ H → u = v) :
     withFrozen base H (.frozen o) = some t ↔ (o, .frozen, t) ∈ H := by
   rw [withFrozen]
   cases found : H.find? (·.1 == o) with
@@ -338,8 +337,15 @@ theorem Trail.frozen_type (h : Trail R m H) (base : Root → Option Ty) (o : Obj
       subst a
       exact mem
     · intro other
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (h.once real o (k, a) (.frozen, t) mem other past)
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (once o (k, a) (.frozen, t) mem other)
       rfl
+
+/-- An argument can use any occurrence in this history. The first match
+gives exactly the same kind and content type. -/
+theorem Trail.frozen_type (h : Trail R m H) (base : Root → Option Ty) (o : ObjId) (t : Ty)
+    (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
+    withFrozen base H (.frozen o) = some t ↔ (o, .frozen, t) ∈ H :=
+  withFrozen_iff base o t fun x u v left right => h.once real x u v left right past
 
 /-- What the list `H'` of the machine after a step of strand `s` from `m` is
 to the list `H` of `m`: it has the creation the step makes and no other new

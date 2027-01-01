@@ -10,6 +10,7 @@ public import Whitefoot.ConcurrencyProof.StarterPlaces
 public import Whitefoot.ConcurrencyProof.HandlePlaces
 public import Whitefoot.ConcurrencyProof.MemberHandles
 public import Whitefoot.OwnProofs.CallEntry
+public import Whitefoot.OwnProofs.CreationTrail
 public import Whitefoot.OwnProofs.StartAgrees
 public import Whitefoot.OwnProofs.TypedHandles
 public import Whitefoot.OwnProofs.StoreEdits
@@ -271,6 +272,68 @@ theorem kept_occurrence (typed : StartTyped tc entry constants start callerTy ob
     exact .nested (replay t rt' same current) (same _ _ root live.leads) atPath ty
       (by simp [TypeCells.frozenType, obj, handle])
 
+omit [DecidableEq T] in
+private theorem start_object_root (formed : start.Formed) {i : Nat} {obj : StartObject}
+    (get : start.objects[i]? = some obj) :
+    (startStore constants start).root? (obj.kind.root ([], i)) = some (.owned obj.value) := by
+  have first : ({ roots := start.roots } : Store).root? (obj.kind.root ([], i)) = some (.owned obj.value) :=
+    Store.root?_of_mem formed.nodup_roots (EntryStart.mem_of_holds (.object get))
+  unfold Store.root? at first
+  obtain ⟨v, found, eq⟩ := Option.map_eq_some_iff.mp first
+  simp only [startStore, Store.root?, List.find?_append, found, Option.some_or, Option.map_some, eq]
+
+/-- The entry uses one declaration list for all its references. Keep the
+stack's check on ordinary roots, but check a frozen selection at the
+declared object type and the value installed by the machine. -/
+theorem entry_selection {b : Body T} {s : Store} {rt : Root → Option T}
+    (formed : start.Formed) (typed : StartTyped tc (some b) constants start callerTy objectTy)
+    (types : EntryCreationTypes start nodes objectTy initial)
+    (roots : ∀ r h, start.Holds r h → s.root? r = some h)
+    {x : String} {t : T} {h : Held} {z : Sel}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, h) ∈ start.args)
+    (sel : h.sel? = some z) (placed : argPlaced tc s rt b x t z = true) :
+    argSelection tc s (HandleTypes.withFrozen rt initial) b x t z = true := by
+  cases side : z.storage.root.isFrozen with
+  | false =>
+    have agree : HandleTypes.withFrozen rt initial z.storage.root = rt z.storage.root := by
+      cases hr : z.storage.root <;> first | rfl | simp [hr, Root.isFrozen] at side
+    unfold argSelection
+    rw [RowEdit.selectionTyped_root agree, RowEdit.selectionPlaced_root agree]
+    simpa only [argPlaced, side, Bool.false_or] using placed
+  | true =>
+    have part : z.storage ∈ h.targets.getD [] ∨ z.storage ∈ h.support.places := by
+      cases h with
+      | owned => cases sel
+      | ref => cases sel; exact .inl List.mem_cons_self
+      | range => cases sel; exact .inr List.mem_cons_self
+    have admitted := formed.refs _ arg _ part
+    obtain ⟨o, root⟩ : ∃ o, z.storage.root = .frozen o := by
+      cases hr : z.storage.root <;> simp [hr, Root.isFrozen] at side
+      exact ⟨_, rfl⟩
+    rw [root] at admitted
+    obtain ⟨i, obj, rfl, get, kind⟩ := admitted
+    have once : ∀ o u v, (o, u) ∈ initial → (o, v) ∈ initial → u = v := by
+      rintro o ⟨k,t⟩ ⟨l,u⟩ a b'
+      obtain ⟨j, y, hy, rfl, rfl, rfl⟩ := (types.listed _ _ _).mp a
+      obtain ⟨n, w, hw, eq, rfl, rfl⟩ := (types.listed _ _ _).mp b'
+      obtain rfl := (Prod.mk.inj eq).2
+      cases Option.some.inj (hy.symm.trans hw)
+      rfl
+    have agree : HandleTypes.withFrozen rt initial z.storage.root =
+        startRootTy constants callerTy objectTy z.storage.root := by
+      rw [root]
+      exact (HandleTypes.withFrozen_iff rt ([], i) (objectTy i) once).mpr
+        ((types.listed _ _ _).mpr ⟨i, obj, get, rfl, kind.symm, rfl⟩)
+    have same := (roots _ _ (.object get)).trans (start_object_root (constants := constants) formed get).symm
+    rw [kind] at same
+    have anchor : (RowOperands.anchor z).root = .frozen ([], i) := by cases z <;> exact root
+    have atRoot : s.root? (RowOperands.anchor z).root = (startStore constants start).root? (RowOperands.anchor z).root :=
+      by rw [anchor]; exact same
+    unfold argSelection
+    rw [RowOperands.typed_congr atRoot, RowOperands.placed_congr atRoot,
+      RowEdit.selectionTyped_root agree, RowEdit.selectionPlaced_root agree]
+    exact typed.selection rfl param arg sel
+
 /-- The root of an inherited selection and the head that keeps it are
 different addresses. Replaying the initial derivation needs the original
 head and the same frozen values, even for a range without elements. -/
@@ -309,11 +372,7 @@ theorem frozen_position {b : Body T} {s : Store} {rt : Root → Option T}
     · exact (Bool.and_eq_true_iff.mp word).2
   have held := roots _ _ (.object get)
   have old : initial.root? (obj.kind.root ([], i)) = some (.owned obj.value) := by
-    have first : ({ roots := start.roots } : Store).root? (obj.kind.root ([], i)) = some (.owned obj.value) :=
-      Store.root?_of_mem formed.nodup_roots (EntryStart.mem_of_holds (.object get))
-    unfold Store.root? at first
-    obtain ⟨v, found, eq⟩ := Option.map_eq_some_iff.mp first
-    simp only [initial, startStore, Store.root?, List.find?_append, found, Option.some_or, Option.map_some, eq]
+    start_object_root formed get
   rw [kind] at held old
   have unchanged := (same _ _ held live.leads).trans old.symm
   refine EntriesTyped.SupportedPosition.of_addresses ?_ placed

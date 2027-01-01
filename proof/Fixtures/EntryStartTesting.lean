@@ -923,6 +923,22 @@ private theorem loanArguments :
   · intro q mem
     cases mem
 
+/-- At the installed machine the loan needs only the declared object
+type beside the stack. The caller's handle is absent from the selectors. -/
+example : argSelection frozenCells loanStore
+    (HandleTypes.withFrozen loanRT (lentFrozen.creations loanTypes.object)) loanBody "r" "u64" (.one frozenValue) = true := by
+  obtain ⟨formed, _, typed⟩ := checked_start (constants := []) (tc := frozenCells) (b := loanBody) (s := lentFrozen)
+    (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
+  have decl : ∀ i obj, lentFrozen.objects[i]? = some obj → loanTypes.object i = some "u64" := by
+    intro i obj get
+    have bound : i < 1 := (List.getElem?_eq_some_iff.mp get).1
+    obtain rfl : i = 0 := by omega
+    rfl
+  exact HandleOrigin.entry_selection (h := .ref frozenValue) formed typed
+    (EntryCreationTypes.canonical (nodes := loanTypes) (ot := fun _ => "u64") decl)
+    (fun _ _ held => Machine.start_root?_of_holds (c := loanCode) held)
+    List.mem_cons_self List.mem_cons_self rfl (by decide +kernel)
+
 /-- So the entry's arguments have the support each later frame asks of them. -/
 example :
     EntryArguments frozenCells loanStore loanRT loanBody lentFrozen.act lentFrozen.args
