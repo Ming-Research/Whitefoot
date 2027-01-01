@@ -210,19 +210,19 @@ theorem arrival_of (laws : StateLaws σ) (read : EntryFrame.Read σ) {sig : Entr
     (formed : sig.formed = true) (same : a.entry = a.store) (folds : StoresFold a)
     (stand : ∀ x, (σ.constant x).isSome = true → (a.store.get? ⟨.constant x, []⟩).isSome = true)
     (counted : ∀ p h, a.store.get? p = some h → h.counted) (given : ParametersGiven σ sig a)
-    (compared : comparedApart σ sig a.entry (entryFrame σ sig a).roots = true)
+    (observed : (comparisonParts σ sig a.entry (entryFrame σ sig a).roots).any (fun _ => true) = true)
     (clauses : (∀ s ∈ sig.contract.requires, Holds σ.toRelSetting (entryFrame σ sig a) s) ∧
-      InvariantsAtEntry σ sig a) : EntryArrival σ sig a := by
+      InvariantsAtEntry σ sig a) : BindingArrival σ sig a := by
   have constants : ConstantsInStore σ.toRelSetting (entryFrame σ sig a) := by
     unfold StoresFold at folds
     exact constantsInStore_stores folds rfl rfl
-  exact ⟨formed, same, compared, given, constants, clauses.1, clauses.2,
+  exact ⟨formed, same, observed, given, constants, clauses.1, clauses.2,
     entry_available laws read.constants read.counts stand counted formed same given⟩
 
 /-- The arrival that the next signature reads follows the one the formal reads. -/
 theorem follows_next (laws : StateLaws σ) {b : BoundActual σ} (unread : b.unread = none) (signed : Signed b)
     {next : EntrySig σ} (meets : Meets b next) {zs : List String} (len : b.formal.params.length = zs.length)
-    {a : ArrivalAt σ} (same : a.entry = a.store) (arrival : EntryArrival σ b.formal (seen (names b.formal) zs a)) :
+    {a : ArrivalAt σ} (same : a.entry = a.store) (arrival : BindingArrival σ b.formal (seen (names b.formal) zs a)) :
     Follows b (seen (names b.formal) zs a) (seen (names next) zs a) := by
   have params := meets.named signed
   have formed := meets.entered.formed
@@ -263,13 +263,13 @@ invariants held. -/
 theorem Leads.enters (laws : StateLaws σ) (read : EntryFrame.Read σ) {derives : State σ → Obligation → Bool}
     (sound : DerivesSound σ derives) (accepted : ∀ b, ok b → Accepted derives b ∧ Signed b)
     (h : Leads ok bs sig given target runs) {a : ArrivalAt σ} (store : EntryStore a) :
-    EntryArrival σ sig (seen (names sig) (names target) a) →
-    (∀ b ∈ bs, comparedApart σ b.formal a.entry
-      (entryFrame σ b.formal (seen (names b.formal) (names target) a)).roots = true) →
+    BindingArrival σ sig (seen (names sig) (names target) a) →
+    (∀ b ∈ bs, (comparisonParts σ b.formal a.entry
+      (entryFrame σ b.formal (seen (names b.formal) (names target) a)).roots).any (fun _ => true) = true) →
     (ParametersGiven σ target a ∧
       (∀ s ∈ target.contract.requires, Holds σ.toRelSetting (entryFrame σ target a) s) ∧
       InvariantsAtEntry σ target a) ∧
-      ∀ b ∈ bs, EntryArrival σ b.formal (seen (names b.formal) (names target) a) := by
+      ∀ b ∈ bs, BindingArrival σ b.formal (seen (names b.formal) (names target) a) := by
   induction h with
   | @last b target yes meets =>
     intro first _
@@ -286,7 +286,7 @@ theorem Leads.enters (laws : StateLaws σ) (read : EntryFrame.Read σ) {derives 
     rw [List.mem_singleton.1 hc]
     exact first
   | @next b bs sig target runs yes meets rest ih =>
-    intro first compared
+    intro first observed
     obtain ⟨one, signed⟩ := accepted _ yes
     have len : b.formal.params.length = (names target).length := by
       rw [(read_formed one.unread).1, meets.named signed, ← rest.count accepted]
@@ -296,10 +296,10 @@ theorem Leads.enters (laws : StateLaws σ) (read : EntryFrame.Read σ) {derives 
       meets.ranges first (follows_next laws one.unread signed meets len store.same first) store.folds store.stand
       store.counted
     obtain ⟨c, hc, formal⟩ := rest.head
-    have apart := compared c (List.mem_cons_of_mem _ hc)
-    rw [formal] at apart
+    have parts := observed c (List.mem_cons_of_mem _ hc)
+    rw [formal] at parts
     obtain ⟨enters, arrivals⟩ := ih (arrival_of laws read meets.entered.formed store.same store.folds store.stand
-      store.counted parameters apart clauses) fun c hc => compared c (List.mem_cons_of_mem _ hc)
+      store.counted parameters parts clauses) fun c hc => observed c (List.mem_cons_of_mem _ hc)
     refine ⟨enters, fun c hc => ?_⟩
     rcases List.mem_cons.1 hc with rfl | hc
     · exact first
@@ -371,7 +371,7 @@ through is there at the return. A direct call takes the same of its callee. -/
 structure Returned (act : ActId) (zs : List String) (a a' : ArrivalAt σ) (root : Root) (held : Held)
     (b : BoundActual σ) : Prop where
   row : ∀ v, CoversUnder σ b.called (seen (names b.formal) zs a) v →
-    CallReturned σ b.called b.call v (seen (names b.formal) zs a) (seen (names b.formal) zs a')
+    BindingReturned σ b.called b.call v (seen (names b.formal) zs a) (seen (names b.formal) zs a')
       (heldParams act zs a b.declared.ctx.params) (resultOf b.declared root held)
   there : ∀ e ∈ heldParams act zs a b.given.ctx.params, b.returned.readsThrough e.name →
     (σ.referent e.ty).isSome = true → ∀ early, PassedThere σ a.store a'.store a'.history early e
@@ -383,7 +383,7 @@ theorem delivers (laws : StateLaws σ) {derives : State σ → Obligation → Bo
     (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) {b : BoundActual σ}
     (accepted : Accepted derives b) (signed : Signed b) {zs : List String} (len : b.formal.params.length = zs.length)
     {a a' : ArrivalAt σ} (store : EntryStore a) (after : ReturnStore a a')
-    (arrival : EntryArrival σ b.formal (seen (names b.formal) zs a)) {act : ActId} {root : Root} {held : Held}
+    (arrival : BindingArrival σ b.formal (seen (names b.formal) zs a)) {act : ActId} {root : Root} {held : Held}
     (run : Returned act zs a a' root held b)
     (value : ∃ w, held = .owned w ∧ σ.typed w b.declared.resultTy = true)
     (gave : Guarantees b.declared (returnOf b.declared act zs a a' root held)) :
@@ -524,7 +524,7 @@ theorem Leads.delivers (laws : StateLaws σ) {derives : State σ → Obligation 
     {a a' : ArrivalAt σ} (store : EntryStore a) (after : ReturnStore a a') {act : ActId} {root : Root} {held : Held} :
     (∃ w, held = .owned w ∧ σ.typed w runs.resultTy = true) →
     Guarantees runs (returnOf runs act (names target) a a' root held) →
-    (∀ b ∈ bs, EntryArrival σ b.formal (seen (names b.formal) (names target) a)) →
+    (∀ b ∈ bs, BindingArrival σ b.formal (seen (names b.formal) (names target) a)) →
     (∀ b ∈ bs, Returned act (names target) a a' root held b) →
     (∃ w, held = .owned w ∧ σ.typed w given.resultTy = true) ∧
       Guarantees given (returnOf given act (names target) a a' root held) := by
@@ -627,23 +627,23 @@ theorem through_entered (accepts : R.Accepts src) (laws : StateLaws (R.setting s
     (signature : EntryFrame.Entered sig info) {v : SValuation} {a1 a : ArrivalAt (R.setting src)}
     {params : List (RootEntry (R.setting src).toRelSetting)} (store : EntryStore a)
     (passes : CallerPasses (st.applyAll before) info v a1 params sig (seen (names sig) (names target) a))
-    (compared : ∀ b ∈ bs, comparedApart (R.setting src) b.formal a.entry
-      (entryFrame (R.setting src) b.formal (seen (names b.formal) (names target) a)).roots = true) :
+    (observed : ∀ b ∈ bs, (comparisonParts (R.setting src) b.formal a.entry
+      (entryFrame (R.setting src) b.formal (seen (names b.formal) (names target) a)).roots).any (fun _ => true) = true) :
     (ParametersGiven (R.setting src) target a ∧
       (∀ s ∈ target.contract.requires, Holds (R.setting src).toRelSetting (entryFrame (R.setting src) target a) s) ∧
       InvariantsAtEntry (R.setting src) target a) ∧
-      ∀ b ∈ bs, EntryArrival (R.setting src) b.formal (seen (names b.formal) (names target) a) := by
+      ∀ b ∈ bs, BindingArrival (R.setting src) b.formal (seen (names b.formal) (names target) a) := by
   have formed := EntryRows.owed_formed accepts owed state
   have clauses := EntryFrame.clauses_split signature.formed
     (EntryFrame.arrival_clauses laws read sound passes.formed passes.covers passes.folds passes.stand
       (EntryRows.owed_apart accepts owed state) formed signature (EntryRows.owed_derived accepts owed state)
       passes.args passes.arrived passes.kept passes.constants passes.source passes.counted)
   obtain ⟨b, hb, formal⟩ := chain.head
-  have apart := compared b hb
-  rw [formal] at apart
+  have parts := observed b hb
+  rw [formal] at parts
   exact chain.enters laws read sound (listed_accepted accepts) store
     (arrival_of laws read signature.formed store.same store.folds store.stand store.counted
-      (EntryFrame.parameters_given formed passes.args signature passes.arrived) apart clauses) compared
+      (EntryFrame.parameters_given formed passes.args signature passes.arrived) parts clauses) observed
 
 /-- **The return at a call through a function parameter of an accepted program.**
 The function that runs returned with what its declaration gives, and the caller
@@ -658,7 +658,7 @@ theorem through_delivered (accepts : R.Accepts src) (laws : StateLaws (R.setting
     (store : EntryStore a) (after : ReturnStore a a') {act : ActId} {root : Root} {held : Held}
     (value : ∃ w, held = .owned w ∧ (R.setting src).typed w runs.resultTy = true)
     (gave : Guarantees runs (returnOf runs act (names target) a a' root held))
-    (arrivals : ∀ b ∈ bs, EntryArrival (R.setting src) b.formal (seen (names b.formal) (names target) a))
+    (arrivals : ∀ b ∈ bs, BindingArrival (R.setting src) b.formal (seen (names b.formal) (names target) a))
     (run : ∀ b ∈ bs, Returned act (names target) a a' root held b) :
     PostconditionsAtReturn (R.setting src) info (returnOf given act (names target) a a' root held) ∧
       InvariantsAtReturn (R.setting src) info (returnOf given act (names target) a a' root held) := by

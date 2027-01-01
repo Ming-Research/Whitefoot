@@ -38,7 +38,7 @@ proofs", says what it proves and what it may take.
 namespace Kernel
 namespace StateProof
 
-variable {σ : StateSetting}
+variable {σ : StateSetting} {check : List ComparedPart → Bool}
 
 /-! ## The entry state's parts -/
 
@@ -186,7 +186,7 @@ theorem holds_point_of_entry {sig : EntrySig σ} {a : ArrivalAt σ} {st : State 
 
 /-- Each clause the entry state adds is formed, a requirement as one and a type
 invariant where its type declares it, and holds in the entry frame. -/
-theorem entryClauses_hold {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArrival σ sig a) :
+theorem entryClauses_hold {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryWith σ sig a check) :
     ∀ s ∈ entryClauses σ sig, (∃ ctx, MapSource σ.toRelSetting ctx .requirement s) ∧
       Holds σ.toRelSetting (entryFrame σ sig a) s := by
   obtain ⟨hf, -, -, -, -, hreq, hinv, -⟩ := ha
@@ -249,7 +249,7 @@ theorem entryClauses_hold {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArri
 /-- The entry state covers an entry arrival, given what its roots give the
 reads of its clauses. -/
 theorem entryCovered_at_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : ValuesForCovered)
-    {sig : EntrySig σ} {a : ArrivalAt σ} (hl : StateLaws σ) (ha : EntryArrival σ sig a)
+    {sig : EntrySig σ} {a : ArrivalAt σ} (hl : StateLaws σ) (ha : EntryWith σ sig a check)
     (hwf : (entryRoots σ sig).WellFormed = true)
     (hev : ∀ r ver, (entryRoots σ sig).rootVer r = some ver →
       ver = entryVerName r ∧ (entryRoots σ sig).isVer ver = true)
@@ -301,7 +301,7 @@ theorem entryCovered_at_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : V
     (fun s hs => hstep s (List.mem_append_right _ hs)) _ hreq).2
 
 theorem entryCovered_of_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : ValuesForCovered)
-    {sig : EntrySig σ} {a : ArrivalAt σ} (hl : StateLaws σ) (ha : EntryArrival σ sig a)
+    {sig : EntrySig σ} {a : ArrivalAt σ} (hl : StateLaws σ) (ha : EntryWith σ sig a check)
     (hwf : (entryRoots σ sig).WellFormed = true)
     (hev : ∀ r ver, (entryRoots σ sig).rootVer r = some ver →
       ver = entryVerName r ∧ (entryRoots σ sig).isVer ver = true)
@@ -1378,7 +1378,7 @@ theorem entry_amp_content (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
 
 /-- A parameter's entry version holds what its place holds. -/
 theorem entry_param_content (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
-    (ha : EntryArrival σ sig a) {x : String} {ty : σ.Ty} {b : Bool} {p : Place} {h : Held}
+    (ha : EntryWith σ sig a check) {x : String} {ty : σ.Ty} {b : Bool} {p : Place} {h : Held}
     (hp : (x, ty, b) ∈ sig.params) (hpl : a.place x = some p) (hh : a.store.get? p = some h) :
     contentIn (evalAll σ (entryValuation σ sig a) (entryRoots σ sig)) (entryVerName x) = some h ∧
       (entryRoots σ sig).tyOf (entryVerName x) = some ty := by
@@ -1453,7 +1453,7 @@ def heldRange : Held → Bool
 signature's rows and clauses make of a reference parameter's referent, at
 the positions the arguments fix. -/
 theorem compared_typed {sig : EntrySig σ} {a : ArrivalAt σ} {x : String} {ty rty : σ.Ty} {rt : Root} {h : Held}
-    (hc : comparedApart σ sig a.entry (entryFrame σ sig a).roots = true)
+    (hc : (comparisonParts σ sig a.entry (entryFrame σ sig a).roots).any check = true)
     (hk : (referentName x, formalReads σ sig x) ∈ (entryRoots σ sig).known)
     (hlk : (entryFrame σ sig a).lookup x = some { name := x, root := rt, held := h, ty })
     (hrty : σ.referent ty = some rty) :
@@ -1465,7 +1465,6 @@ theorem compared_typed {sig : EntrySig σ} {a : ArrivalAt σ} {x : String} {ty r
       ∀ path ∈ ({ d with reads := [], writes := [] } : FormalReads).regions σ eval true,
         (see path).all (·.typed) = true := by
   intro d eval see
-  unfold comparedApart at hc
   cases hcp : comparisonParts σ sig a.entry (entryFrame σ sig a).roots with
   | none =>
     rw [hcp] at hc
@@ -1492,7 +1491,7 @@ theorem compared_typed {sig : EntrySig σ} {a : ArrivalAt σ} {x : String} {ty r
 
 /-- The positions of a formal's observations are the same at the arguments
 of the entry frame and at the contents of the entry's roots. -/
-theorem entry_frozenIndex (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArrival σ sig a)
+theorem entry_frozenIndex (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryWith σ sig a check)
     (x : String) :
     frozenIndex (entryRoots σ sig) a.entry (evalAll σ (entryValuation σ sig a) (entryRoots σ sig))
         (formalReads σ sig x) =
@@ -1532,7 +1531,7 @@ theorem held_same_refl (h : Held) : h.same h = true := by
 the capture holds at entry, which is what it holds now, and the argument
 comparison types each observation of it. -/
 theorem entry_formal_agreement (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
-    (ha : EntryArrival σ sig a) {x : String} {ty : σ.Ty} (hp : (x, ty, true) ∈ sig.params) :
+    (ha : EntryWith σ sig a check) {x : String} {ty : σ.Ty} (hp : (x, ty, true) ∈ sig.params) :
     ∃ q, a.place (referentName x) = some q ∧
       RootAgreement (entryRoots σ sig) (evalAll σ (entryValuation σ sig a) (entryRoots σ sig)) a.entry a.store
         (referentName x) (entryVerName (referentName x)) q := by
@@ -1633,7 +1632,7 @@ theorem entry_formal_agreement (hl : StateLaws σ) {sig : EntrySig σ} {a : Arri
   · first | trivial | rfl
 
 theorem entryRoots_covered_at (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
-    (ha : EntryArrival σ sig a) : CoversUnder σ (entryRoots σ sig) a (entryValuation σ sig a) := by
+    (ha : EntryWith σ sig a check) : CoversUnder σ (entryRoots σ sig) a (entryValuation σ sig a) := by
   have hf := ha.1
   have sh := entryRoots_shape hf
   have hw := entryRoots_wellFormed hl hf
@@ -1694,12 +1693,12 @@ theorem entryRoots_covered_at (hl : StateLaws σ) {sig : EntrySig σ} {a : Arriv
     rfl
 
 theorem entryRoots_covered (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
-    (ha : EntryArrival σ sig a) : ∃ v, CoversUnder σ (entryRoots σ sig) a v :=
+    (ha : EntryWith σ sig a check) : ∃ v, CoversUnder σ (entryRoots σ sig) a v :=
   ⟨_, entryRoots_covered_at hl ha⟩
 
 /-- Under every valuation that covers the entry's roots a parameter's entry
 version holds what its place holds. -/
-theorem entryRoots_root_content {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArrival σ sig a)
+theorem entryRoots_root_content {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryWith σ sig a check)
     (w : SValuation) (hw : CoversUnder σ (entryRoots σ sig) a w) {x : String} {ty : σ.Ty} {r : Bool}
     {pl : Place} {h : Held} (hp : (x, ty, r) ∈ sig.params) (hpl : a.place x = some pl)
     (hh : a.store.get? pl = some h) :
@@ -1723,7 +1722,7 @@ theorem entryRoots_names_mem {sig : EntrySig σ} (hf : sig.formed = true) {x r :
   exact ⟨h2.symm, ty, b, List.mem_reverse.1 hp⟩
 
 theorem entryRoots_heldAt {sig : EntrySig σ} {a : ArrivalAt σ}
-    (ha : EntryArrival σ sig a) (xs : List String) :
+    (ha : EntryWith σ sig a check) (xs : List String) :
     HeldAt σ (entryRoots σ sig) a xs := by
   have hf := ha.1
   obtain ⟨-, -, -, hplaced, -, -, -⟩ := ha
@@ -1743,7 +1742,7 @@ theorem entryRoots_heldAt {sig : EntrySig σ} {a : ArrivalAt σ}
 frame, and the point frame of any valuation covering the entry's roots gives
 it the same root; no other name has one in either. -/
 theorem entryRoots_frame {sig : EntrySig σ} {a : ArrivalAt σ}
-    (ha : EntryArrival σ sig a) (w : SValuation) (hw : CoversUnder σ (entryRoots σ sig) a w) (y : String) :
+    (ha : EntryWith σ sig a check) (w : SValuation) (hw : CoversUnder σ (entryRoots σ sig) a w) (y : String) :
     (entryFrame σ sig a).lookup y = (pointFrame σ (entryRoots σ sig) w a).lookup y := by
   have hf := ha.1
   have sh := entryRoots_shape hf
@@ -1982,7 +1981,7 @@ theorem paramTarget_at {sig : EntrySig σ} {T : State σ} {w : SValuation} {x ve
 
 /-- The path of a reference parameter's reference reaches what its place
 holds. -/
-theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArrival σ sig a)
+theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryWith σ sig a check)
     {w : SValuation} (hw : CoversUnder σ (entryRoots σ sig) a w) {x : String} {ty rty : σ.Ty} {pl q : Place}
     {h : Held} (hp : (x, ty, true) ∈ sig.params) (hrty : σ.referent ty = some rty)
     (hpl : a.place x = some pl) (hh : a.store.get? pl = some h) (hq : a.place (referentName x) = some q)
@@ -2006,7 +2005,7 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
 /-- The reads of the entry's clauses have their sources in the entry's roots
 under every valuation that covers them. -/
 theorem entryRoots_sources (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
-    (ha : EntryArrival σ sig a) (w : SValuation) (hw : CoversUnder σ (entryRoots σ sig) a w) :
+    (ha : EntryWith σ sig a check) (w : SValuation) (hw : CoversUnder σ (entryRoots σ sig) a w) :
     ReadSources σ (entryRoots σ sig) w a (entryUses σ sig) := by
   have hf := ha.1
   have hplaced := ha.2.2.2.1
@@ -2037,13 +2036,20 @@ theorem entryRoots_sources (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalA
     rw [entry_ref_targets hf hp hrty]
     rfl
 
+/-- Entry coverage only needs the typed observations. The caller determines
+which pairs must be separate. -/
+theorem entryWith_covered (hT : TransfersExtend) (hR : ReadMapMeans) (hV : ValuesForCovered)
+    {sig : EntrySig σ} {a : ArrivalAt σ} (hl : StateLaws σ) (ha : EntryWith σ sig a check) :
+    Covers σ (stateAtEntry σ sig) a := by
+  exact entryCovered_of_roots hT hR hV hl ha (entryRoots_wellFormed hl ha.1) (entryRoots_rootVer ha.1)
+    (entryRoots_apart ha.1 _) (entryRoots_heldAt ha _) (entryRoots_covered hl ha)
+    (entryRoots_sources hl ha) (entryRoots_frame ha)
+
 /-- Piece 5: the entry state covers every entry arrival. -/
 theorem entryCovered_of (hT : TransfersExtend) (hR : ReadMapMeans) (hV : ValuesForCovered) :
     EntryCovered := by
   intro σ sig a hl ha
-  exact entryCovered_of_roots hT hR hV hl ha (entryRoots_wellFormed hl ha.1) (entryRoots_rootVer ha.1)
-    (entryRoots_apart ha.1 _) (entryRoots_heldAt ha _) (entryRoots_covered hl ha)
-    (entryRoots_sources hl ha) (entryRoots_frame ha)
+  exact entryWith_covered hT hR hV hl ha
 
 end StateProof
 end Kernel

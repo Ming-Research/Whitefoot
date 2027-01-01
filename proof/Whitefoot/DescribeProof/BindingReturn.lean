@@ -135,7 +135,7 @@ theorem result_isVal (laws : StateLaws σ) {st : State σ} (w : WF st) {info : C
 /-- **An accepted binding gives the formal's guarantees at a return of its
 actual.** The arrival before the call is one of the formal's entry, which the
 state at the call covers; the actual returned to the arrival after it
-(`CallReturned`) with what its own declaration gives. Then the postconditions
+(`BindingReturned`) with what its own declaration gives. Then the postconditions
 of the formal hold in the frame of the formal's return, and so do its type
 invariants. `formals` is that frame's parameters, each reference at the root
 `own` names, and `there` and `counts` say of them what `CalleeEnds.derived` asks
@@ -148,7 +148,7 @@ theorem gives (laws : StateLaws σ) {derives : State σ → Obligation → Bool}
     (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none)
     {a a' : ArrivalAt σ} {v : SValuation} (cover : CoversUnder σ b.called a v)
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
-    (returned : CallReturned σ b.called b.call v a a' params result)
+    (returned : BindingReturned σ b.called b.call v a a' params result)
     (args : ReturnArgs σ b.called b.call v params) (entry : ResultEntry σ b.call result)
     (posts : PostconditionsAtReturn σ b.call (returnFrame σ params result a.store a'.store a'.history))
     (invs : InvariantsAtReturn σ b.call (returnFrame σ params result a.store a'.store a'.history))
@@ -173,8 +173,17 @@ theorem gives (laws : StateLaws σ) {derives : State σ → Obligation → Bool}
   obtain ⟨_, formed, acts, call, _⟩ := read_formed read
   have before := (called_recorded laws formed acts).1.wf
   have record := left_record laws read
-  obtain ⟨w, covers, _, content, _⟩ := provedCallContinuationCovered σ b.called b.call a a' v params result laws
-    before.wellFormed call cover returned args entry posts invs
+  obtain ⟨u, raw, kept, _, _, _, _, names⟩ :=
+    callWritesReached σ b.called b.call a a' v params result laws before.wellFormed call cover returned
+  obtain ⟨w, _, _, _, _, _, readCover, _, content, _, lookup, agree⟩ :=
+    CallReads.returned_reads transfersExtend tableReads σ b.called b.call a a' v u params result laws
+      before.wellFormed call cover returned args entry raw kept names
+  obtain ⟨nodes, covers⟩ := continuation_at (a := a) readMapMeans laws call entry
+    returned.2.2.2.2.2.2.1 posts invs readCover lookup agree
+  have content : contentIn (evalAll σ w b.left) b.call.result = some result.held := by
+    unfold left
+    rw [evalAll_of_nodes w nodes]
+    exact content
   have value := result_isVal laws before call
   have same : b.left.canon b.call.result = b.call.result := Growing.canon_of_has record.wf (has_of_isVal value)
   have type : b.left.tyOf b.call.result = some b.given.resultTy := by

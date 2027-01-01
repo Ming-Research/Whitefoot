@@ -12,7 +12,7 @@ public import Whitefoot.StateProof.Components
 
 REL-6 judges a binding in the state of the formal's entry, with each parameter
 read once as an argument of the actual. Where an activation would enter the
-formal at an arrival (`EntryArrival`), that state covers the arrival, and each
+formal at an arrival (`BindingArrival`), that state covers the arrival, and each
 argument stands for what the store holds of its parameter (`called_covers`). The
 state has written nothing yet, so its version of each referent is what the store
 holds there, and not only alike at the places the formal reads (`called_exact`).
@@ -123,13 +123,13 @@ theorem pair_formal {b : BoundActual σ} {p : String × σ.Ty × Bool} {y : Stri
 argument stands for what the store holds of its parameter. -/
 theorem called_covers (laws : StateLaws σ) {b : BoundActual σ}
     (acts : (stateAtEntry σ b.formal).actsFormed b.acts = true) {a : ArrivalAt σ}
-    (arrival : EntryArrival σ b.formal a) :
+    (arrival : BindingArrival σ b.formal a) :
     ∃ v, CoversUnder σ b.called a v ∧ QuietWF (entryRoots σ b.formal) b.called ∧
       ∀ p y i, ((p, y), i) ∈ b.pairs → ∀ q h, a.place p.1 = some q → a.store.get? q = some h →
         Stands b.called v (b.argument i) h := by
   have formed := arrival.1
   have quiet := raw_entry_state laws formed
-  obtain ⟨v, covers⟩ := provedEntryCovered σ b.formal a laws arrival
+  obtain ⟨v, covers⟩ := entryWith_covered transfersExtend readMapMeans valuesForCovered laws arrival
   have reads : b.acts = (b.pairs.map fun x => (b.argument x.2, x.1.1.1)).map fun x => Act.read x.1 x.2 [] := by
     unfold BoundActual.acts
     rw [List.map_map]

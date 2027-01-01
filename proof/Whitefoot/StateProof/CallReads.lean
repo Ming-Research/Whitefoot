@@ -1786,11 +1786,11 @@ theorem count_agrees {s : State σ} {w : SValuation} {m : ReadMap} {u : ReadUse}
 /-- Keep the result and the physical return inputs with the selections
 of the very valuation that witnesses agreement. Both legs refer to
 the call boundary, before or after the actual writes. -/
-theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
+theorem returned_reads {comparison : Prop} (htr : TransfersExtend) (hrow : TableReads) :
   ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v w : SValuation)
     (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
     StateLaws σ → st.WellFormed = true → info.formedIn st = true →
-    CoversUnder σ st a v → CallReturned σ st info v a a' params result → ReturnArgs σ st info v params →
+    CoversUnder σ st a v → ReturnWith comparison σ st info v a a' params result → ReturnArgs σ st info v params →
     ResultEntry σ info result →
     CoversUnder σ (callValued σ st info) a' w → KeepsInputs st v w →
     (∀ n ∈ (callValued σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true) →

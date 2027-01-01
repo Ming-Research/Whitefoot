@@ -231,10 +231,10 @@ structure Returned (st : State σ) (info : CallInfo σ) (u : SValuation) (a a' :
   kept : lookupsKept st a a' (callPlaces σ st info u a.store) = true
   typed : StoreTyped σ st a'
 
-theorem returned_of {st : State σ} {info : CallInfo σ} {v u : SValuation} {a a' : ArrivalAt σ}
+theorem returned_of {comparison : Prop} {st : State σ} {info : CallInfo σ} {v u : SValuation} {a a' : ArrivalAt σ}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
     (he : evalAll σ u st = evalAll σ v st) (hp : u.place = v.place) (ht : u.took = v.took)
-    (h : CallReturned σ st info v a a' params result) : Returned st info u a a' := by
+    (h : ReturnWith comparison σ st info v a a' params result) : Returned st info u a a' := by
   obtain ⟨hsame, _, hframe, hwrites, hshown, hkept, _, htyped, _⟩ := h
   have hsel : ∀ memo, RefTarget.selected u memo = RefTarget.selected v memo := by
     intro memo
@@ -858,10 +858,10 @@ theorem call_rooted {st : State σ} {info : CallInfo σ} (hf : info.formedIn st 
 
 /-- The region fold and table updates hold for every continuation valuation
 that carries the caller's inputs and supplies the returned regions. -/
-theorem call_storing {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ} {u v : SValuation}
+theorem call_storing {comparison : Prop} {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ} {u v : SValuation}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
     (laws : StateLaws σ) (hw : st.WellFormed = true) (hf : info.formedIn st = true)
-    (hcu : CoversUnder σ st a u) (hret : CallReturned σ st info v a a' params result)
+    (hcu : CoversUnder σ st a u) (hret : ReturnWith comparison σ st info v a a' params result)
     (he : evalAll σ u st = evalAll σ v st) (hp : u.place = v.place) (ht : u.took = v.took)
     (hinputs : CallInputs st info a' u) :
     Reached st u (rootContent st a') (PathAt st info u a.store) (PathAt st info u a.store)
@@ -911,11 +911,11 @@ end StateProof
 open StateProof StateProof.CallWrites StateProof.Growing StateProof.Extend StateProof.Writes StateProof.CallReads in
 /-- Retain the complete region fold before the table updates, as well
 as the version after all table updates, at one valuation. -/
-theorem callWritesReached :
+theorem callWritesReached {comparison : Prop} :
   ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v : SValuation)
     (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
     StateLaws σ → st.WellFormed = true → info.formedIn st = true →
-    CoversUnder σ st a v → CallReturned σ st info v a a' params result →
+    CoversUnder σ st a v → ReturnWith comparison σ st info v a a' params result →
     ∃ w, CoversUnder σ (callValued σ st info) a' w ∧ KeepsInputs st v w ∧ CallInputs st info a' w ∧
       w = v.supply (newInputs st (callWritten σ st info) (rootContent st a')) ∧
       Reached st w (rootContent st a') (PathAt st info w a.store) (PathAt st info w a.store)

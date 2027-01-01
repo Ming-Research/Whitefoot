@@ -134,7 +134,7 @@ theorem argument_reads (laws : StateLaws σ) {b : BoundActual σ} (formed : b.fo
 /-- An argument that holds a reference selects what the store names by it. -/
 theorem argument_selected (laws : StateLaws σ) {b : BoundActual σ}
     (acts : (stateAtEntry σ b.formal).actsFormed b.acts = true) {a : ArrivalAt σ}
-    (arrival : EntryArrival σ b.formal a) {v : SValuation} (covers : CoversUnder σ b.called a v)
+    (arrival : BindingArrival σ b.formal a) {v : SValuation} (covers : CoversUnder σ b.called a v)
     (quiet : QuietWF (entryRoots σ b.formal) b.called) {x : String} {ty rty : σ.Ty} {y : String} {i : Nat}
     (mem : (((x, ty, true), y), i) ∈ b.pairs) (referent : σ.referent ty = some rty) {p : Place} {h : Held}
     (place : a.place x = some p) (held : a.store.get? p = some h) :
@@ -254,7 +254,7 @@ theorem declared_once {b : BoundActual σ} (unread : b.unread = none)
 call passes is what the store holds of the formal's parameters, each of its
 type. -/
 theorem arguments (laws : StateLaws σ) {b : BoundActual σ} (unread : b.unread = none)
-    (names : b.declared.params = b.declared.contract.params) {a : ArrivalAt σ} (arrival : EntryArrival σ b.formal a) :
+    (names : b.declared.params = b.declared.contract.params) {a : ArrivalAt σ} (arrival : BindingArrival σ b.formal a) :
     ∃ v params, CoversUnder σ b.called a v ∧ QuietWF (entryRoots σ b.formal) b.called ∧
       ReturnArgs σ b.called b.call v params ∧
       ∀ e ∈ params, ∃ p i q, ((p, e.name), i) ∈ b.pairs ∧ a.place p.1 = some q ∧
@@ -368,7 +368,7 @@ theorem entered (laws : StateLaws σ) (read : EntryFrame.Read σ) {derives : Sta
     (names : b.declared.params = b.declared.contract.params) {next : EntrySig σ}
     (entered : EntryFrame.Entered next b.call)
     (ranges : ∀ p y i, ((p, y), i) ∈ b.pairs → next.ranges.lookup y = b.formal.ranges.lookup p.1)
-    {a a' : ArrivalAt σ} (arrival : EntryArrival σ b.formal a) (follows : Follows b a a') (folds : StoresFold a)
+    {a a' : ArrivalAt σ} (arrival : BindingArrival σ b.formal a) (follows : Follows b a a') (folds : StoresFold a)
     (stand : ∀ x, (σ.constant x).isSome = true → (a.store.get? ⟨.constant x, []⟩).isSome = true)
     (counted : ∀ p h, a.store.get? p = some h → h.counted) :
     ParametersGiven σ next a' ∧
