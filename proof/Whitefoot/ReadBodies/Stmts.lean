@@ -25,8 +25,8 @@ variable {Ty : Type}
 /-- The node in progress is complete, and goes on at `next`. -/
 def finish (next : List Next) (counted : Option String := none) (direct : Option (List (Ev Ty)) := none) :
     Rd Ty Unit := modify fun m =>
-  { m with done := m.done ++ [{ evs := m.evs, next, counted, rowCall := m.rowCall, direct }],
-           evs := [], rowCall := false }
+  { m with done := m.done ++ [{ evs := m.evs, next, counted, direct }],
+           evs := [] }
 
 /-- Why a point has no edge. -/
 def noEdge : Unread := .form whyNormalExit
@@ -171,7 +171,6 @@ def call (at_ : At Ty) (name : String) (as : List Tree) (dests : List String) (t
   let (i, cb) ← calleeOf at_ name
   let args ← callArguments at_ as
   emit (.call i args (writesOf cb args 0) dests tail)
-  if at_.inp.windowRow name then modify fun m => { m with rowCall := true }
 
 /-- What a call position holds: a call of a function of the source or of an
 instance with no source body, or an object operation. -/
@@ -489,7 +488,6 @@ def update (at_ : At Ty) (name : String) (place : Tree) (moves : Bool) (rest : L
   checkUse at_ p t sp
   let args ← callArguments at_ rest
   emit (.update p i args (writesOf cb args 1))
-  if at_.inp.windowRow name then modify fun m => { m with rowCall := true }
   resume at_ at_.next
 
 /-! ## Starts and atomic statements -/

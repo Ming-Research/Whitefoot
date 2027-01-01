@@ -929,8 +929,8 @@ def bindingOwed (formal actual : Contract) : List Obligation × List (Option Str
 /-- The local invariant's obligation at its point, with its certificate. -/
 def owedAtInvariant (inv : LocalInvariant) : List Obligation :=
   let s := Stated.rel inv.rel
-  s.owedSelections.map (ScopedRead.obligation .localInvariant 0) ++
-    [.holds .localInvariant 0 s inv.certificate]
+  s.owedSelections.map (ScopedRead.obligation .localInvariant inv.proofOffset) ++
+    [.holds .localInvariant inv.proofOffset s inv.certificate]
 
 /-- The derivation of chapter 11, which parts L8 and L9 define: whether an
 obligation is derived in a state, and STATE-1's meaning of a state, the
