@@ -37,8 +37,8 @@ theorem MemberInputs.writes_apart (I : MemberInputs c env r J view ms p)
   obtain ⟨_, _, _, _, _, _, row'⟩ := R.site
   rw [row] at row'
   cases row'
-  have free := cut.before_other run lt ut made prior different (Nat.le_of_lt L.begins.lt)
-  have clear := cut.before_other run lt ut made prior different (Nat.le_refl u)
+  have free := cut.before_other run lt ut (acts_of_made made) prior different (Nat.le_of_lt L.begins.lt)
+  have clear := cut.before_other run lt ut (acts_of_made made) prior different (Nat.le_refl u)
   have left := L.within (Nat.lt_trans L.begins.lt bound)
   have right := R.within (Nat.lt_trans R.begins.lt bound)
   have launch : LaunchingAt c env (ms j) g :=

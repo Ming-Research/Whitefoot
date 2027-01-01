@@ -166,8 +166,8 @@ theorem reads_alone : ¬ AfterRaceFree program {} fun m : Machine SourcePt =>
 
 /-- The start gives the route of the entry's borrow: the caller's binding, which
 the entry's row does not write. -/
-theorem paths : FrozenBorrow.EntryPaths body loan :=
-  FrozenBorrow.entryPaths_of_kept (loan_formed.kept _ rfl)
+theorem paths : FrozenBorrow.EntryRoutes body loan :=
+  FrozenBorrow.entryRoutes_of_kept (loan_formed.kept _ rfl)
 
 private def callerRead (e : Event) : Bool :=
   match e.kind with

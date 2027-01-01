@@ -10,8 +10,8 @@ public import Whitefoot.ConcurrencyProof.MemberObjectPlaces
 
 A reference the entry receives into a frozen object rests on a handle its
 caller keeps (`FrozenKept`), directly or through the values of other frozen
-objects. That gives a route from a binding of the caller (`EntryPaths`,
-`entryPaths_of_kept`), whose handles are in place at the start.
+objects. That gives a route from a binding of the caller (`EntryRoutes`,
+`entryRoutes_of_kept`), whose handles are in place at the start.
 
 They are in place at every later machine too, as long as the run writes the
 caller's bindings only under places that do not cover the first handle
@@ -31,7 +31,7 @@ variable {C P Ty : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
 /-- Each frozen object a reference argument reaches has a route from a binding
 of the entry's caller, whose handle the writes the entry declares do not
 cover. For a parameter the entry's row does not name, nothing is compared. -/
-def EntryPaths (b : Body Ty) (start : EntryStart) : Prop :=
+def EntryRoutes (b : Body Ty) (start : EntryStart) : Prop :=
   ∀ (x : String) (t : Ty) (h : Held), (x, t, BindMode.ref) ∈ b.params → (x, h) ∈ start.args →
     ∀ p : Place, p ∈ h.targets.getD [] ∨ p ∈ h.support.places → ∀ o, p.root = .frozen o →
       ∃ ls, EntryChain start (if b.row.any (·.path.param == x) then startWrites b start else []) ls o
@@ -44,7 +44,7 @@ private theorem route_of_kept (kept : HandleKept s ws o) : ∃ ls, EntryChain s 
     obtain ⟨l, there⟩ := HandlePlaces.owned_path _ has
     exact ⟨_, .inner path get kind there has⟩
 
-theorem entryPaths_of_kept (kept : FrozenKept b s) : EntryPaths b s :=
+theorem entryRoutes_of_kept (kept : FrozenKept b s) : EntryRoutes b s :=
   fun x t h param arg p at_ o root => route_of_kept (kept x t h param arg p at_ o root)
 
 /-- An entry's route starts in a binding of the caller, so the caller lends

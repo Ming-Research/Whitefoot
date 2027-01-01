@@ -349,7 +349,7 @@ variable {Ty : Type} [DecidableEq Ty] {R : Realized (Started SiteCode) SourcePt 
 
 /-- **The premise on the parameters an entry reads through.** Where a step reads
 in a frozen object through a reference the entry received, the entry's row names
-that reference parameter. `EntryPaths` keeps the object's handle from the writes
+that reference parameter. `EntryRoutes` keeps the object's handle from the writes
 of the entry only for a parameter the row names. -/
 def EntryNamed (c : Started SiteCode) (env : Env) (z : Machine SourcePt) (b : Body Ty) : Prop :=
   ∀ (u : Machine SourcePt) (st : Strand SourcePt) (f : Frame SourcePt) (x : String) (h : Held),
@@ -375,7 +375,7 @@ theorem supplies (agree : HandleTypeAgreement R.tc table number valid decision)
     (past : Before R.code R.env (fun u => NoneTaken u ∧
       RealizesOn (UpTo R.code R.env u) (Crossed R.code R.env u) R.code R.env R.tc R.pr R.prog R.nodeOf R.val) z)
     (kept : Before R.code R.env (Kept R) z) (body : R.prog[0]? = some b)
-    (paths : EntryPaths b (Code.entryStart (P := SourcePt) R.code)) (named : EntryNamed R.code R.env z b)
+    (paths : EntryRoutes b (Code.entryStart (P := SourcePt) R.code)) (named : EntryNamed R.code R.env z b)
     (loans : BodyLoans R.code R.env z) (members : MembersBind R.code R.env z)
     (outer : LocalRows.OuterReads R.code R.env z) : LocalRows.Supplies R.code R.env z := by
   have entry : ∀ {u v : Machine SourcePt} {st : Strand SourcePt} {f : Frame SourcePt} {r : Root},
@@ -472,7 +472,7 @@ theorem rows_before (program : LocalRows.Program R.code ty sp bound)
     (past : Before R.code R.env (fun u => NoneTaken u ∧
       RealizesOn (UpTo R.code R.env u) (Crossed R.code R.env u) R.code R.env R.tc R.pr R.prog R.nodeOf R.val) z)
     (kept : Before R.code R.env (Kept R) z) (body : R.prog[0]? = some b)
-    (paths : EntryPaths b (Code.entryStart (P := SourcePt) R.code)) (named : EntryNamed R.code R.env z b)
+    (paths : EntryRoutes b (Code.entryStart (P := SourcePt) R.code)) (named : EntryNamed R.code R.env z b)
     (loans : BodyLoans R.code R.env z) (members : MembersBind R.code R.env z)
     (outer : LocalRows.OuterReads R.code R.env z) (reach : Reaches R.code R.env (Machine.start R.code) z) :
     RowsStayLocalIn R.code R.env z :=
@@ -494,7 +494,7 @@ theorem raceInputs {Q T : Type} [DecidableEq T] {J : Judges Q} {r : LaunchReadin
     (real : Before R.code R.env (fun u =>
       RealizesOn (UpTo R.code R.env u) (Crossed R.code R.env u) R.code R.env R.tc R.pr R.prog R.nodeOf R.val) z)
     (kept : Before R.code R.env (Kept R) z) (body : R.prog[0]? = some b)
-    (paths : EntryPaths b (Code.entryStart (P := SourcePt) R.code)) (named : EntryNamed R.code R.env z b)
+    (paths : EntryRoutes b (Code.entryStart (P := SourcePt) R.code)) (named : EntryNamed R.code R.env z b)
     (loans : BodyLoans R.code R.env z) (members : MembersBind R.code R.env z)
     (outer : LocalRows.OuterReads R.code R.env z) :
     JointInduction.RaceInputs R.code R.env J (viewsAt R.code r.views z)

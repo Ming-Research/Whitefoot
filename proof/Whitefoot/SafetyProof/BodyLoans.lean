@@ -6,7 +6,7 @@ public import Whitefoot.RowReachRun
 
 /-! # References into frozen objects that a body forms [REF-1, SHARE-1, EXEC-4]
 
-An entry's reference rests on a handle its caller keeps (`EntryPaths`). A
+An entry's reference rests on a handle its caller keeps (`EntryRoutes`). A
 reference bound later, by a borrow, a call or a launch, rests on a handle the
 strand that binds it can name, and that handle keeps the object for as long as
 the reference is used. `BodyLoans` states this for one execution: where the
@@ -137,10 +137,10 @@ theorem BodyLoans.guard {reads prior : List Access} {a : Access} {held : List Ob
 
 open _root_.Kernel.InOrder _root_.Kernel.InOrder.Numbering in
 /-- What the entry receives keeps its objects at each machine an execution
-without a taken permission reaches: `EntryPaths` and the write bound supply the
+without a taken permission reaches: `EntryRoutes` and the write bound supply the
 first half of the lemmas above. The parameter is one the entry's row names. -/
-theorem EntryPaths.entryKeeps [PointReading P] [DecidableEq Ty] {R : Realized C P Ty} {sizes : Extra} {m : Machine P}
-    {body : Body Ty} {y : StrandId} (paths : EntryPaths body (Code.entryStart (P := P) R.code))
+theorem EntryRoutes.entryKeeps [PointReading P] [DecidableEq Ty] {R : Realized C P Ty} {sizes : Extra} {m : Machine P}
+    {body : Body Ty} {y : StrandId} (paths : EntryRoutes body (Code.entryStart (P := P) R.code))
     (path : Reaches R.code env (Machine.start R.code) m)
     (reach : (inOrder R sizes m).Reached (InOrder.project (ofExtra sizes) R.nodeOf m))
     (at_ : R.prog[0]? = some body) (stored : StoredHandlesLive m) (same : Ordinary.Same m y [])

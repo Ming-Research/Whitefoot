@@ -53,8 +53,8 @@ theorem serial_writes (reach : (inOrder R sizes m).Reached (InOrder.project (ofE
 /-- Through a parameter the entry's row names, each frozen object the argument
 reaches has a route that keeps it alive for a strand in the root's context, at
 every machine such an execution reaches. -/
-theorem EntryPaths.retaining {env : Env} {actor : StrandId}
-    (paths : EntryPaths b (Code.entryStart (P := P) R.code))
+theorem EntryRoutes.retaining {env : Env} {actor : StrandId}
+    (paths : EntryRoutes b (Code.entryStart (P := P) R.code))
     (path : Reaches R.code env (Machine.start R.code) m)
     (reach : (inOrder R sizes m).Reached (InOrder.project (ofExtra sizes) R.nodeOf m))
     (body : R.prog[0]? = some b) (stored : StoredHandlesLive m) (same : Ordinary.Same m actor [])

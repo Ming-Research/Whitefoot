@@ -138,7 +138,7 @@ theorem MemberInputs.frozen_listed (I : MemberInputs c env r J view ms p)
   by_cases mine : OwnRoot y a.place.root
   · exact .inl mine
   have busy := (end_.rows.actor_active R.run L jt lt ys made).2
-  obtain ⟨D, reading, borrowed⟩ := routes
+  have ⟨D, reading, borrowed⟩ := routes
   obtain ⟨z, f, source, look, sel, prior, links, live⟩ := end_.frozen_source R.run borrowed L jt lt ys made root read
   refine .inr ⟨?_, by rw [root]; exact read⟩
   intro v l mem origin site own
