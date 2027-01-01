@@ -1,11 +1,12 @@
 module
 
+public import Whitefoot.DescribeProof.ReferentVersions.UnwrittenRuns
 public import Whitefoot.SafetyProof.EdgeSettling
 
 /-! # From the rows on one history to support at its suffixes
 
-The remaining selection question is local to a mapped use of a single
-unwritten formal. Keep the settling and continuation obligations at
+The versions the clauses select have their types from the entry contents
+carried along this history. Keep the settling and continuation obligations at
 the actual walk, with the requested result in the continuation. -/
 
 @[expose] public section
@@ -17,26 +18,6 @@ open DescribeProof StateProof ReferentVersions
 variable {R : Reader} {src : SourceProgram} {w : Witness R}
   {track : ActId → FormalTracking} {m n : Event} {xs ys : Path}
 
-def UnwrittenSelections {σ : StateSetting} (t : FormalTracking) (a : ArrivalAt σ)
-    (st : State σ) (names : List String) (uses : List ReadUse) : Prop :=
-  ClauseSelections st names uses fun x =>
-    ∀ r d, PointValues.SelectsRoot st x r → st.formal? r = some d →
-      d.mode.isSome = false → ¬ WrittenByRow t.row d → t.live a r
-
-private theorem selections {σ : StateSetting} {t : FormalTracking} {a : ArrivalAt σ}
-    {st : State σ} {names : List String} {uses : List ReadUse}
-    (unwritten : UnwrittenSelections t a st names uses) :
-    ClauseSelections st names uses (TracksSelection t.row (t.live a) st) := by
-  intro use mem base y selected mapped single r d root found mode
-  by_cases write : WrittenByRow t.row d
-  · exact .inr write
-  exact .inl (unwritten use mem base y selected mapped single r d root found mode write)
-
-def HeaderUnwritten {σ : StateSetting} (t : FormalTracking) (a : ArrivalAt σ)
-    (derive : State σ → Obligation → Bool) (enter : State σ) (h : HeaderInfo) : Prop :=
-  UnwrittenSelections t a (headerValues σ derive enter h)
-    (HeaderInvariants.clauseNames h) (h.stated.flatMap Stated.readUses)
-
 /-- The trace and all four cuts come from the same installation.
 For an alternative return the post-call writes may have a different
 input predicate. No uniqueness of returned values is required. -/
@@ -46,23 +27,8 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
     (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
     (entries : EntryRowsListed w src) (sub : n :: ys <:+ m :: xs)
     (filled : ThroughWritesFilled R src env start n ys)
-    (invUse : ∀ s f, Ready n s f → Reader.Arrives (n :: ys) s f →
-      ∀ p a before st, R.stateAt src p = some st →
-      ∀ acts mid out, ActsTaken (R.setting src) st acts a mid before out →
-      ∀ q inv site, SymCode.into (R.symbolic src) q = .invariant p acts inv site →
-      R.OnTheWay src n ys s f p a before q mid (FromInput (st.applyAll acts) mid out) →
-      UnwrittenSelections (track f.readAct) mid (st.applyAll acts)
-        (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses)
-    (headerUse : ∀ s f, Ready n s f → Reader.Arrives (n :: ys) s f →
-      ∀ p a before st, R.stateAt src p = some st →
-      ∀ acts mid out, ActsTaken (R.setting src) st acts a mid before out →
-      ∀ q e eacts h est, SymCode.into (R.symbolic src) q = .header e eacts h →
-      R.stateAt src e = some est →
-      ((e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q) →
-      R.OnTheWay src n ys s f p a before q mid
-        (FromHeader (est.applyAll eacts) (st.applyAll acts) h mid out) →
-      ∀ u, out u → CoversUnder (R.setting src) (st.applyAll acts) mid u →
-      HeaderUnwritten (track f.readAct) mid (R.derives src) (est.applyAll eacts) h)
+    (listed : ∀ s act, ∀ fn ∈ (R.source src).fns, ∀ body, FnRow R w src fn body →
+      CallRowsListed R src s act fn.name body.row (m :: xs))
     (writes : ∀ s act p a before st, R.Walked src s act (n :: ys) p a before →
       R.stateAt src p = some st →
       ∀ a1 args a2 q b out, SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 q b out →
@@ -94,6 +60,27 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
     obtain ⟨fn, body, _, name, _, eq, _, steps, _⟩ := rows _ _ _ _ _ _ sub trace st state
     rw [eq, name]
     exact steps
+  have beginsAt : ∀ s act fn body, fn ∈ (R.source src).fns → FnRow R w src fn body →
+      ∀ ms p a inputs, ms <:+ m :: xs → R.Traced src s act ms p a inputs → p.fn = fn.name →
+      ∀ st, R.stateAt src p = some st → RowStart (knownOf R src fn) body act st a := by
+    intro s act fn body member row ms p a inputs within trace name st state
+    obtain ⟨other, body', mem, named, row', _, begins, _⟩ := rows _ _ _ _ _ _ within trace st state
+    obtain rfl := Formed.function_same know.reads member mem (name.symm.trans named)
+    obtain rfl := row.unique row'
+    exact begins
+  have headersAt : ∀ s act p a before, R.Traced src s act (n :: ys) p a before →
+      ∀ {st acts mid out q e eacts h est u}, R.stateAt src p = some st →
+      ActsTaken (R.setting src) st acts a mid before out →
+      SymCode.into (R.symbolic src) q = .header e eacts h → R.stateAt src e = some est →
+      ((e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q) →
+      out u → CoversUnder (R.setting src) (st.applyAll acts) mid u →
+      HeaderSelections (track act).row ((track act).live mid) (R.derives src) (est.applyAll eacts) h u := by
+    intro s act p a before trace st acts mid out q e eacts h est u state taken into enter edge given cover
+    intro use _ _ _ _ _ _
+    obtain ⟨fn, body, member, name, row, eq, _, steps, cuts⟩ := rows _ _ _ _ _ _ sub trace st state
+    rw [eq]
+    exact header_selections know accepts ends entries row member steps (beginsAt _ _ _ _ member row) cuts
+      (listed _ _ fn member body row) trace sub name state taken into enter edge _ _ given cover use.root
   constructor
   · intro s f _ _ act same p a before st state acts mid out taken q b after goes way
     subst act
@@ -101,19 +88,21 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
       (casesAt _ _ _ _ _ way.1 st state) state taken goes way
   · intro s f ready arrived act same p a before st state acts mid out taken q inv site into way
     subst act
-    exact selections (invUse s f ready arrived p a before st state acts mid out taken q inv site into way)
+    intro u given cover use _ _ _ _ _ _
+    obtain ⟨fn, body, member, name, row, eq, _, steps, cuts⟩ := rows _ _ _ _ _ _ sub way.1 st state
+    rw [eq]
+    exact invariant_selections know accepts ends entries row member steps (beginsAt _ _ _ _ member row) cuts
+      (listed _ _ fn member body row) way.1 sub name state taken into _ given cover use.root
   · intro s f ready arrived act same p a before st state acts mid out taken q h into way u given cover
     subst act
     exact ⟨onWay_header (f := f) (t := track f.readAct) know sub rfl (casesAt _ _ _ _ _ way.1 st state)
       state taken into state (.inl rfl) way given cover,
-      selections (headerUse s f ready arrived p a before st state acts mid out taken q p acts h st
-        into state (.inl rfl) way u given cover)⟩
+      headersAt _ _ _ _ _ way.1 state taken into state (.inl rfl) given cover⟩
   · intro s f ready arrived act same p a before st state acts mid out taken q e eacts h est into next enter way u given cover
     subst act
     exact ⟨onWay_header (f := f) (t := track f.readAct) know sub rfl (casesAt _ _ _ _ _ way.1 st state)
       state taken into enter (.inr next) way given cover,
-      selections (headerUse s f ready arrived p a before st state acts mid out taken q e eacts h est
-        into enter (.inr next) way u given cover)⟩
+      headersAt _ _ _ _ _ way.1 state taken into enter (.inr next) given cover⟩
   · intro s act p a before st walk state a1 args a2 q b out ret ended
     obtain ⟨fn, body, member, name, row, eq, startRow, steps, cuts⟩ :=
       rows _ _ _ _ _ _ sub walk.traced st state

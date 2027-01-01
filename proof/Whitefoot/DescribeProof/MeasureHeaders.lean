@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.MeasurePrefixes
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
+public import Whitefoot.DescribeProof.SelectedVersions
 public import Whitefoot.StateProof.Header.Windows
 
 /-! # Raw header versions and the selected invariant inputs -/
@@ -106,20 +107,15 @@ theorem header_selection_at {prior : SValuation → Prop} (sound : DerivesSound 
       AtFormals raw w (ValueAt σ row alive a.store) ∧ MeasureBases row alive raw w ∧
       ∀ use ∈ h.stated.flatMap Stated.readUses, ∀ b y,
         use.selection = some b → use.mapped m = some y → m.length use.root = none →
-        (∀ r d, SelectsRoot t use.root r → t.formal? r = some d → d.mode.isSome = false → Tracked row alive r d) →
+        HeaderSelection row alive st t h v use.root →
         ∃ x ty, Holds1 raw w y x ty ∧ typedHeld σ (.owned x) ty = true := by
   obtain ⟨u, w, from_, raw, _, same, inputs, _, mid, binder, _, saved, _, _, selected⟩ :=
     header_inputs sound arrived apart accepted input available
   have atBinder := (header_bases_at derives arrived before incoming cuts inputs saved).1
   have atRaw := (header_bases_at derives arrived before incoming cuts inputs same).2
   refine ⟨w, from_, raw, atRaw, raw_bases arrived.1 raw atRaw,
-    fun use hu b y sel mapped len tracked => selected use hu b y sel mapped len ?_⟩
-  intro r d ver ty chosen formal single root type
-  obtain ⟨name, t, _, found, entry, _, value⟩ := atBinder.current arrived.1 binder formal
-  obtain rfl := Option.some.inj (found.symm.trans root)
-  obtain rfl := Option.some.inj (entry.symm.trans type)
-  have base := value.base (tracked r d chosen formal single)
-  rw [single] at base
-  exact base
+    fun use hu b y sel mapped len typed => selected use hu b y sel mapped len ?_⟩
+  exact typed.bases arrived.1 arrived.2.1 arrived.2.2.2.1
+    (fun n hn => by rw [saved.1]; exact inputs.1 n hn) binder atBinder
 
 end Kernel.StateProof

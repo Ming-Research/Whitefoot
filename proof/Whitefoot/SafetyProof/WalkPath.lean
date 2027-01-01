@@ -143,20 +143,21 @@ structure EdgeSupport (R : Reader) (src : SourceProgram) (track : ActId → Form
     ∀ acts mid out, ActsTaken (R.setting src) st acts a mid before out →
     ∀ q b after, FormsProof.Arriving (R.symbolic src) (R.derives src) p acts st mid out q b after →
       R.OnTheWay src m prior s f p a before q b after → ActsSupport (track act).row act st acts a before ∧ (track act).before a mid
-  invariantTracks : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ act, f.readAct = act →
+  invariantSelections : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ act, f.readAct = act →
     ∀ p a before st, R.stateAt src p = some st →
     ∀ acts mid out, ActsTaken (R.setting src) st acts a mid before out →
     ∀ q inv site, SymCode.into (R.symbolic src) q = .invariant p acts inv site →
       R.OnTheWay src m prior s f p a before q mid (FromInput (st.applyAll acts) mid out) →
-      ClauseSelections (st.applyAll acts) (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
-        (TracksSelection (track act).row ((track act).live mid) (st.applyAll acts))
+      ∀ u, out u → CoversUnder (R.setting src) (st.applyAll acts) mid u →
+        ClauseSelections (st.applyAll acts) (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
+          (SelectionTyped (track act).row ((track act).live mid) (st.applyAll acts) u)
   enterCuts : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ act, f.readAct = act → ∀ p a before st, R.stateAt src p = some st →
     ∀ acts mid out, ActsTaken (R.setting src) st acts a mid before out →
     ∀ q h, SymCode.into (R.symbolic src) q = .header p acts h →
       R.OnTheWay src m prior s f p a before q mid (FromHeader (st.applyAll acts) (st.applyAll acts) h mid out) →
       ∀ u, out u → CoversUnder (R.setting src) (st.applyAll acts) mid u →
         HeaderCuts (track act).row ((track act).live mid) (st.applyAll acts) (st.applyAll acts) h (headerInputs (R.symbolic src) (R.derives src) q) mid u ∧
-        HeaderTracks (track act).row ((track act).live mid) (R.derives src) (st.applyAll acts) h
+        HeaderSelections (track act).row ((track act).live mid) (R.derives src) (st.applyAll acts) h u
   nextCuts : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ act, f.readAct = act → ∀ p a before st, R.stateAt src p = some st →
     ∀ acts mid out, ActsTaken (R.setting src) st acts a mid before out →
     ∀ q e eacts h est, SymCode.into (R.symbolic src) q = .header e eacts h →
@@ -164,7 +165,7 @@ structure EdgeSupport (R : Reader) (src : SourceProgram) (track : ActId → Form
       R.OnTheWay src m prior s f p a before q mid (FromHeader (est.applyAll eacts) (st.applyAll acts) h mid out) →
       ∀ u, out u → CoversUnder (R.setting src) (st.applyAll acts) mid u →
         HeaderCuts (track act).row ((track act).live mid) (est.applyAll eacts) (st.applyAll acts) h (headerInputs (R.symbolic src) (R.derives src) q) mid u ∧
-        HeaderTracks (track act).row ((track act).live mid) (R.derives src) (est.applyAll eacts) h
+        HeaderSelections (track act).row ((track act).live mid) (R.derives src) (est.applyAll eacts) h u
   returned : ∀ s act p a before st, R.Walked src s act (m :: prior) p a before →
     stateAt (R.symbolic src) (R.derives src) p = some st →
     ∀ a1 args a2 q b out, SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 q b out →
@@ -226,7 +227,7 @@ private theorem edge_path (rules : MeasureRules R src) {track : ActId → Formal
     obtain ⟨available, held⟩ := facts.reads.invariants _ f ready arrives _ _ _ inv site _ _ _ _ _ into found
       taken way
     exact ⟨_, .invariant inside _ p q a _ before out acts st t inv site path found atQ taken support into apart
-        available held (facts.invariantTracks _ f ready arrives _ same _ _ _ _ found _ _ _ taken
+        available held (facts.invariantSelections _ f ready arrives _ same _ _ _ _ found _ _ _ taken
           _ inv site into way) stay,
       fun around => loops.plain around fun _ _ _ is => by rw [into] at is; cases is⟩
   | headerEnter info into =>

@@ -139,11 +139,13 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 
 /-- What a call of the run gives of the places it wrote, for the parameters that
 last until it returns. -/
-theorem call_cuts (h : DescribePremises w permits src env start received) (covered : RunsCovered)
-    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+theorem call_cuts_on (know : RunsKnown R src) (accepts : R.Accepts src)
+    (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+    (entries : EntryRowsListed w src)
     {body : Body R.BodyTy} (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns)
-    (cuts : RunCuts R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior))
-    {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs) (within : ms <:+ m :: prior)
+    (startRow : RowStart (knownOf R src g) body act st a) {history : List (Machine SourcePt)}
+    (cuts : RunCuts R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) history)
+    {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs) (within : ms <:+ history)
     (name : p.fn = g.name) {q : SPt} {a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
     (ended : R.CallEnded src s act ms p q a a1 args a2) {pre post : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p pre info post)
@@ -160,15 +162,16 @@ theorem call_cuts (h : DescribePremises w permits src env start received) (cover
       ReturnArgs (R.setting src) (st.applyAll pre) info v params ∧
       ReturnCuts body.row alive (st.applyAll pre) info v a1 { a2 with history := view } := by
   intro v given cover
-  obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
+  obtain ⟨edge, formed, call⟩ := call_transfer accepts know.reads into state
   have whole : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
     rw [List.append_nil]
     exact edge
-  obtain ⟨_, row', begins⟩ := traced_start h covered free so trace within hg name
-  obtain rfl := row.unique row'
-  have S := (begins st state).acts h.laws formed (known_along h hg whole name).2 taken ⟨v, given⟩
+  have S := startRow.acts know.laws formed
+    (known_along_source accepts know.reads know.laws hg whole name).2 taken ⟨v, given⟩
   obtain ⟨back, args_⟩ := ret v given cover
-  exact ⟨back, args_, S.returned h.laws (row.selected h hg whole name) call cover back (before v given cover)
+  exact ⟨back, args_, S.returned know.laws
+    (row.selected_of_regions accepts know.reads know.laws ends entries hg whole name) call cover back
+    (before v given cover)
     (cuts.returned _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
       alive lasts before params result view ret v given cover)⟩
 

@@ -129,7 +129,10 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 
 /-- The row of a function has a write entry for each parameter whose referent a
 header of the function lists. -/
-theorem FnRow.header_written (row : FnRow R w src g body) (h : StaticPremises w permits src env start received)
+theorem FnRow.header_written_of_regions (row : FnRow R w src g body)
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+    (entries : EntryRowsListed w src)
     (hg : g ∈ (R.source src).fns) {q e : SPt} {eacts : List (Act (R.setting src))} {hd : HeaderInfo}
     {est : State (R.setting src)} (into : SymCode.into (R.symbolic src) q = .header e eacts hd)
     (name : q.fn = g.name) (nameE : e.fn = g.name)
@@ -141,19 +144,19 @@ theorem FnRow.header_written (row : FnRow R w src g body) (h : StaticPremises w 
   have whole : (e, some est, eacts ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
     rw [List.append_nil]
     exact listed
-  obtain ⟨wf, known⟩ := known_along_static h hg whole nameE
+  obtain ⟨wf, known⟩ := known_along_source accepts reads laws hg whole nameE
   have found := formal
   rw [KnownReferents.formal_known wf, known] at found
-  obtain ⟨sig, atSig, fnName, _⟩ := h.reads.entry g hg
-  have formedSig := EntryRows.entry_formed h.accepts h.reads hg atSig
-  have names := KnownReferents.known_param h.reads hg atSig formedSig _ (StateProof.mem_of_lookup _ found)
+  obtain ⟨sig, atSig, fnName, _⟩ := reads.entry g hg
+  have formedSig := EntryRows.entry_formed accepts reads hg atSig
+  have names := KnownReferents.known_param reads hg atSig formedSig _ (StateProof.mem_of_lookup _ found)
   have here : knownOf R src g = (entryRoots (R.setting src) sig).known :=
-    (KnownReferents.source_entry h.reads hg atSig).known
+    (KnownReferents.source_entry reads hg atSig).known
   rw [here] at found
   obtain ⟨x, _, _, _, _, rfl⟩ := EntryArguments.known_param formedSig (StateProof.mem_of_lookup _ found)
   have isRoot : r = referentName x := names.2
   subst isRoot
-  obtain ⟨region, rowMem⟩ := HeaderRows.overlay_row h.reads into hg name names.1 mem
+  obtain ⟨region, rowMem⟩ := HeaderRows.overlay_row reads into hg name names.1 mem
   have written : region ∈ (formalReads (R.setting src) sig x).writes := by
     rw [← fnName] at rowMem
     have own : (x, region) ∈ (R.setting src).rowWrites sig.fn := rowMem
@@ -163,11 +166,22 @@ theorem FnRow.header_written (row : FnRow R w src g body) (h : StaticPremises w 
   dsimp only at agree
   unfold RootAgreement at agree
   rw [formal] at agree
-  obtain ⟨c, ty, parts⟩ := Iterations.formalParts_of h.laws agree
+  obtain ⟨c, ty, parts⟩ := Iterations.formalParts_of laws agree
   obtain ⟨entry, there, cat, param, _⟩ :=
-    row.selected_static h hg whole nameE _ _ _ _ formal version parts.verTy region written _ _ c parts.held
-      (fun _ => none)
+    row.selected_of_regions accepts reads laws ends entries hg whole nameE _ _ _ _ formal version parts.verTy region
+      written _ _ c parts.held (fun _ => none)
   exact fun clear => clear entry there cat param
+
+/-- Each parameter an entry of a call the activation made can write under has a
+write entry of the function's row. -/
+def CallRowsListed (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId) (fn : String)
+    (row : List RowEntry) (history : List (Machine SourcePt)) : Prop :=
+  ∀ ms p a prior, ms <:+ history → R.Traced src s id ms p a prior → p.fn = fn → ∀ q a1 args a2,
+    R.CallEnded src s id ms p q a a1 args a2 →
+    ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation p pre info post →
+    R.stateAt src p = some st → ∀ e ∈ callWrites (R.setting src) info (st.applyAll pre).canon,
+    ∀ t ∈ (st.applyAll pre).targetsOf (st.applyAll pre).nodes.length e.1, ∀ d,
+      (st.applyAll pre).formal? t.root = some d → ¬ Unwritten row d
 
 /-- The row of a function has a write entry for each parameter an entry of a call
 its activation made can write under, also where the entry selects no place. -/

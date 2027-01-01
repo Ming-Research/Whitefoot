@@ -232,6 +232,7 @@ public import Whitefoot.StateProof.MeasureInputs
 public import Whitefoot.DescribeProof.MeasureCalls
 public import Whitefoot.DescribeProof.MeasureCuts
 public import Whitefoot.DescribeProof.MeasureHeaders
+public import Whitefoot.DescribeProof.SelectedVersions
 public import Whitefoot.DescribeProof.MeasureActs
 public import Whitefoot.DescribeProof.MeasureSources
 public import Whitefoot.DescribeProof.MeasurePrefixes
