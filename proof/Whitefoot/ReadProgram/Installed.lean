@@ -4,6 +4,7 @@ public import Whitefoot.ReadProgram.Started
 public import Whitefoot.DescribeProof.OrdinaryFrames
 public import Whitefoot.SafetyProof.PrefixInduction
 public import Whitefoot.EntryReturnStatements
+public import Whitefoot.DescribeStatements.Began
 
 /-! # The installation and current row on one prepared execution -/
 
@@ -59,6 +60,41 @@ theorem preparedInterval (formed : start.Formed)
       exact ⟨newest_reached actualRun, live', look, empty, mode', stack⟩
     · exact (FrameSlot.ordinary actualRun cut found idle top look empty stack).mpr same.symm
 
+/-- Keep the actual call or start, including binding and reference
+validity, at the step immediately before the running entry. -/
+theorem preparedInstallation (formed : start.Formed)
+    (prepared : R.codeFor src env.inputs = some c)
+    (ex : ExecutionFrom c env (R.startOf src start) (current :: priorMachines))
+    (cut : (installed :: issued :: past) <:+ current :: priorMachines)
+    {issuer : StrandId} (step : stepBy c env issued issuer = some installed)
+    (began : DescribeProof.Began c issued installed s f)
+    (entry : Ready installed s f) (now : Ready current t g) (same : f.act = g.act) :
+    let code := R.startedFor src env start formed prepared
+    ∃ history j x y,
+      RunTo code env history priorMachines.length ∧ j < priorMachines.length ∧
+      history j = issued ∧ prior history j = past ∧
+      history (j + 1) = installed ∧ history priorMachines.length = current ∧
+      prior history priorMachines.length = priorMachines ∧
+      stepBy code env (history j) issuer = some (history (j + 1)) ∧
+      DescribeProof.Began code (history j) (history (j + 1)) s f ∧
+      RunningFrame code env (history (j + 1)) s x f ∧
+      RunningFrame code env (history priorMachines.length) t y g ∧
+      FrameSlot.Same (installed :: issued :: past) (current :: priorMachines) s t x y f g := by
+  obtain ⟨history, j, x, y, run, lt, atIssue, before, atEntry, last, tail, first, currentFrame, interval⟩ :=
+    preparedInterval formed prepared ex cut entry now same
+  refine ⟨history, j, x, y, run, lt, atIssue, before, atEntry, last, tail, ?_, ?_,
+    first, currentFrame, interval⟩
+  · rw [atIssue, atEntry, stepBy_started]
+    exact step
+  · rw [atIssue, atEntry]
+    cases began with
+    | call row stored valid =>
+      exact .call ⟨row.ready, row.found, row.frames, row.ran⟩ stored valid
+    | start row stored valid =>
+      exact .start ⟨row.ready, row.found, row.frames, row.ran⟩ stored valid
+
+#print axioms preparedInstallation
+
 /-- A call or start executes the refreshed site row, including in members.
 Keep the store and events of this row, without replay on bare sites. -/
 theorem preparedIssue (prepared : R.codeFor src env.inputs = some c)
@@ -76,6 +112,34 @@ theorem preparedIssue (prepared : R.codeFor src env.inputs = some c)
     · rcases enters with ⟨_, _, eq⟩ | ⟨_, _, _, eq⟩ <;> cases eq
     · rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact False.elim own
 
+/-- Inverting the refreshed target recovers the written lookup. The
+release walk belongs to this execution, so only name and entry are
+transported to the static target. -/
+theorem originalTarget (prepared : R.codeFor src env.inputs = some c)
+    {caller : String} {offset : Nat} {target : CallTarget} {entry : SourcePt}
+    (actual : c.sites.base.params.target caller offset = some target)
+    (kind : target.kind = .supplied entry) :
+    ∃ old, (R.params src).target caller offset = some old ∧
+      old.kind = .supplied entry ∧ target.name = old.name ∧
+      (c.layout (R.layout src)).entry old.name = some entry ∧
+      (c.layout (R.layout src)).supplied entry = some old.name := by
+  have refreshed := actual
+  rw [(execution_parts prepared).2.2.2.2] at refreshed
+  obtain ⟨old, lookup, _⟩ := Option.bind_eq_some_iff.mp refreshed
+  cases k : old.kind with
+  | host fn writes ends =>
+    have eq := Option.some.inj ((execution_host prepared lookup k).symm.trans actual)
+    subst target
+    rw [k] at kind
+    cases kind
+  | supplied pt =>
+    obtain ⟨_, _, _, _, _, _, _, named, same, _, _, _, atEntry, marked, _⟩ :=
+      execution_entry prepared lookup k actual
+    have eq : pt = entry := TargetKind.supplied.inj (k.symm.trans (same.symm.trans kind))
+    subst pt
+    exact ⟨old, lookup, k, named, atEntry, marked⟩
+
+#print axioms originalTarget
 #print axioms preparedInterval
 #print axioms preparedIssue
 
@@ -104,8 +168,40 @@ theorem tokenAtReturn {c : SiteCode} {saved q : SourcePt} {fn : SourceFn}
   refine List.mem_flatMap.mpr ⟨pos, mem_bodyPositions placed, ?_⟩
   refine List.mem_flatMap.mpr ⟨raw, by simp [placed], ?_⟩
   refine List.mem_filterMap.mpr ⟨(e, i), expr, ?_⟩
-  simp [kids, called, head, selected, library, resume, point, guard]
+  simp [kids, called, head, selected, library, resume, guard]
+  split
+  · rfl
+  · rename_i mismatch
+    exact (mismatch point).elim
 
 #print axioms tokenAtReturn
 
 end Kernel.SiteCode
+
+namespace Kernel.Reader
+open Prelude
+
+/-- The concrete call target and the saved point identify a token in the
+unrefreshed source. The issue may be a member of a parallel site. -/
+theorem preparedToken {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSites}
+    (prepared : R.codeFor src env.inputs = some c)
+    {saved q : SourcePt} {fn : SourceFn} {pos : SPos} {raw e callee : Tree}
+    {ks : List Tree} {tok : Tok} {target : CallTarget} {entry : SourcePt} {i : Nat}
+    (lookup : c.sites.base.source.fn? saved.fn = some fn)
+    (placed : stmtAt fn.body pos = some raw)
+    (expr : (e, i) ∈ (rowExprs raw.stmt).zipIdx)
+    (kids : e.kids = [.node "call" ks])
+    (called : ks.find? (·.prod == "callee") = some callee)
+    (head : callee.tokens.head? = some tok)
+    (actual : c.sites.base.params.target fn.name tok.start = some target)
+    (kind : target.kind = .supplied entry)
+    (resume : (R.code src).suppliedResume fn pos raw.stmt (rowExprs raw.stmt).length i = some q)
+    (point : (match saved.inside with | none => q | some w => w.next q) = saved) :
+    tok.start ∈ (R.code src).returnTokens saved := by
+  obtain ⟨old, selected, library, _⟩ := originalTarget prepared actual kind
+  rw [(execution_parts prepared).2.1] at lookup
+  exact SiteCode.tokenAtReturn (c := R.code src) lookup placed expr kids called head selected library resume point
+
+#print axioms preparedToken
+
+end Kernel.Reader
