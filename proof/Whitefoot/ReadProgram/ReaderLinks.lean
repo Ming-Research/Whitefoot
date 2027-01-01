@@ -615,7 +615,7 @@ theorem selected_boundary {α : Type} {g : Given} {src : SourceProgram} {r : Dec
 
 #print axioms selected_boundary
 
-local instance : DecidableEq Ty := Ty.decEq
+local instance selectedTyEq : DecidableEq Ty := Ty.decEq
 
 /-- A bodied first callable contributes the first function. The
 two view checks then locate ownership body zero and transfer the full
@@ -692,7 +692,7 @@ theorem acceptedSelection (ok : (reader g std).Accepts p) :
   obtain ⟨m, f, d, found, fit⟩ := Declarations.selected_process selects checked selected
   exact ⟨r, m, f, d, selected, found, fit⟩
 
-local instance : DecidableEq Ty := Ty.decEq
+local instance acceptedTyEq : DecidableEq Ty := Ty.decEq
 
 /-- The selected definition, call boundary and ownership body are from
 one reading. The entry signature supplies the source lookup only. -/
