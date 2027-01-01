@@ -466,7 +466,7 @@ private theorem variants_last_range {T : Type} {tc : TypeCells T} {v : Valuation
     rw [VariantsHeld] at tags
     exact ⟨tags.1, fun y next => ih (tags.2 y next)⟩
 
-private theorem fits_at_step {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Valuation}
+private theorem fits_at_step {T : Type} {tc : TypeCells T} {v : Valuation}
     {st : Store} {x : Sel} {q : Place} {pre post : List (StepR T)} {step : StepR T}
     (fits : FitsAlong tc v st (RegionReads.Shaped tc) x (pre ++ step :: post))
     (tags : VariantsHeld tc v st x pre) (walk : walkFrom tc v st (some x) pre = some (.one q)) :
@@ -500,6 +500,15 @@ private theorem filled_bound {T : Type} {tc : TypeCells T} {t : T} {a : Owned}
     exact shape.1.1.2
   · cases shape
 
+private theorem over_slots {sub : Subscript} {q d : Place} {h c start lo hi : Nat}
+    (over : Over d (.elems (q.run.advance start) (slotPlaces sub q h c (offsets lo hi)))) :
+    ∃ j, lo ≤ j ∧ j < hi ∧ (q.below (Layout.slotPath (sub.slot h c j))).covers d = true := by
+  obtain ⟨p, mem, cover⟩ := over
+  change p ∈ slotPlaces sub q h c (offsets lo hi) at mem
+  obtain ⟨j, hj, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨low, high⟩ := StateProof.PlacesSeen.mem_offsets.mp hj
+  exact ⟨j, low, high, cover⟩
+
 /-- On a single place, failure is a wrong payload tag at the selected
 child, or a storage step whose descriptor could actually be read. -/
 def FailedBase {T : Type} (tc : TypeCells T) (v : Valuation) (st : Store) (q d : Place) (step : StepR T) : Prop :=
@@ -507,11 +516,17 @@ def FailedBase {T : Type} (tc : TypeCells T) (v : Valuation) (st : Store) (q d :
     (q.below [i]).covers d = true) ∨
   (∃ t n h c, step.baseTy? = some t ∧ descriptor st q = some (n, h, c) ∧
     filledEnd tc t n c ≤ c ∧ (tc.segmented t = false →
-      (∀ i, step ≠ .part t i) ∧ ∀ i, step = .index t i → n ≤ v i))
+      (∀ i, step ≠ .part t i) ∧ (∀ i, step ≠ .page t i) ∧
+      (∀ i, step = .index t i → n ≤ v i) ∧
+      ∀ lo hi, step = .range t lo hi →
+        ∃ j, v lo ≤ j ∧ j < v hi ∧ n ≤ j ∧
+          (q.below (Layout.slotPath ((tc.subscript t).slot h c j))).covers d = true))
 
 private theorem failed_base {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Valuation}
     {st : Store} {q d : Place} {step : StepR T} {u : Sel}
     (fits : ∀ t a, step.baseTy? = some t → ownedAt st q = some a → RegionReads.Shaped tc t a)
+    (clipped : ∀ t lo hi, step = .range t lo hi → ∀ y,
+      (Sel.one q).rangeBelow tc st t (v lo) (v hi) = some y → ¬ ∃ p ∈ y.places, p.covers d = true)
     (atStep : selStep tc v st (.one q) step = some u) (above : Over d u)
     (bad : ¬ tagHeld st (.one q) step ∨ Sel.stepBound tc v st (.one q) step = false ∨
       Sel.stepShaped tc v st (.one q) step = false) : FailedBase tc v st q d step := by
@@ -523,13 +538,37 @@ private theorem failed_base {T : Type} [DecidableEq T] {tc : TypeCells T} {v : V
     intro plain
     simp only [filledEnd, plain, Bool.false_eq_true, ↓reduceIte] at bound
     have good : Sel.lenShaped tc st t (.one q) = true := by simp [Sel.lenShaped, plain, desc, bound]
-    constructor
+    have len := (ov_desc_words desc).1
+    refine ⟨?_, ?_, ?_, ?_⟩
     · rintro i rfl
       simp [tagHeld, Sel.stepBound, Sel.stepShaped, good] at bad
     · rintro i rfl
-      have len := (ov_desc_words desc).1
+      simp only [selStep, desc, Option.map_some, Option.some.injEq] at atStep
+      subst u
+      obtain ⟨j, low, high, _⟩ := over_slots above
+      have size : 0 < tc.pageSize t := by
+        apply Nat.pos_of_ne_zero
+        intro zero
+        rw [zero, Nat.mul_zero, Nat.min_eq_left (Nat.zero_le _)] at high
+        omega
+      have counted := StateProof.PlacesSeen.page_counted (z := v i) (n := n) size (by omega)
+      simp [tagHeld, Sel.stepBound, Sel.pageBound, Sel.stepShaped, good, size, len, counted] at bad
+    · rintro i rfl
       simp [tagHeld, Sel.stepBound, Sel.stepShaped, good, Sel.len?, len] at bad
       exact bad
+    · rintro lo hi rfl
+      simp only [selStep, desc, Option.map_some, Option.some.injEq] at atStep
+      subst u
+      obtain ⟨j, low, high, cover⟩ := over_slots above
+      refine ⟨j, low, high, ?_, cover⟩
+      apply Nat.le_of_not_lt
+      intro inside
+      let ps := slotPlaces (tc.subscript t) q h c (offsets (v lo) (min (v hi) n))
+      have selected : (Sel.one q).rangeBelow tc st t (v lo) (v hi) =
+          some (.elems (q.run.advance (v lo)) ps) := by
+        simp [Sel.rangeBelow, desc, plain, bound, ps]
+      refine clipped t lo hi rfl _ selected ⟨_, ?_, cover⟩
+      exact List.mem_map.mpr ⟨j, StateProof.PlacesSeen.mem_offsets.mpr ⟨low, by omega⟩, rfl⟩
   cases step with
   | payload variant i =>
     change some (Sel.one (q.below [i])) = some u at atStep
@@ -605,12 +644,19 @@ def FailedCut {T : Type} [DecidableEq T] (tc : TypeCells T) (v : Valuation) (st 
     (¬ tagHeld st (.one q) step ∨ Sel.stepBound tc v st (.one q) step = false ∨
       Sel.stepShaped tc v st (.one q) step = false) ∧ FailedBase tc v st q d step
 
+/-- Compare every standing selection, including a slice clipped to the
+entry length, with the same physical write. -/
+def NoStandingCover {T : Type} [DecidableEq T] (tc : TypeCells T) (v : Valuation) (st : Store)
+    (x : Sel) (ss : List (StepR T)) (d : Place) : Prop :=
+  VariantsHeld tc v st x ss → ∀ y, StateProof.PlacesSeen.SelectsNow tc v st x ss y →
+    ¬ ∃ p ∈ y.places, p.covers d = true
+
 theorem FailedStep.locate {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Valuation} {st : Store}
     {x y : Sel} {ss : List (StepR T)} {d : Place}
     (ends : RangeEnds ss) (fits : FitsAlong tc v st (RegionReads.Shaped tc) x ss)
     (bad : FailedStep tc v st x ss) (plain : .deref ∉ ss)
     (walk : walkFrom tc v st (some x) ss = some y) (hit : ∃ p ∈ y.places, p.covers d = true)
-    (cut : VariantsHeld tc v st x ss → StateProof.PlacesSeen.SelectsNow tc v st x ss y → False) :
+    (cut : NoStandingCover tc v st x ss d) :
     FailedCut tc v st x ss d := by
   obtain ⟨pre, step, post, z, rfl, tags, stood, failed⟩ := bad
   have tail : walkFrom tc v st (some z) (step :: post) = some y := by
@@ -634,13 +680,17 @@ theorem FailedStep.locate {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Val
   cases z with
   | one q =>
     simp only [Over, Sel.reach, List.mem_singleton, exists_eq_left] at above
-    exact ⟨pre, step, post, q, rfl, tags, stood, above, failed,
-      failed_base (fits_at_step fits tags stood.2) atStep after failed⟩
+    refine ⟨pre, step, post, q, rfl, tags, stood, above, failed,
+      failed_base (fits_at_step fits tags stood.2) ?_ atStep after failed⟩
+    rintro t lo hi rfl other clipped
+    obtain rfl := ends pre t lo hi post rfl
+    exact cut (variants_last_range tags t lo hi) other (.inr ⟨pre, t, lo, hi, _, rfl, stood, clipped⟩)
   | elems b es =>
     cases step with
     | range t lo hi =>
       obtain rfl := ends pre t lo hi post rfl
-      exact (cut (variants_last_range tags t lo hi) (.inr ⟨pre, t, lo, hi, _, rfl, stood, tail⟩)).elim
+      exact (cut (variants_last_range tags t lo hi) y (.inr ⟨pre, t, lo, hi, _, rfl, stood, tail⟩)
+        ⟨p, mem, cov⟩).elim
     | index t i =>
       change es[v i]?.map Sel.one = some u at atStep
       obtain ⟨a, found, _⟩ := Option.map_eq_some_iff.mp atStep
@@ -662,8 +712,7 @@ def FailedSelection {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
       let ss := stepsDuringCall ts
       (∃ y, walkFrom tc v m.store (some x) ss = some y ∧ ∃ z ∈ y.places, z.covers d = true) ∧
         FailedCut tc v m.store x ss d ∧
-        (VariantsHeld tc v m.store x ss → ∀ y, StateProof.PlacesSeen.SelectsNow tc v m.store x ss y →
-          ¬ ∃ z ∈ y.places, z.covers d = true)
+        NoStandingCover tc v m.store x ss d
 
 /-- The actual returning node and the access in its own prefix store.
 Follow the node path while the returning activation is present and
@@ -806,21 +855,19 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
               · rw [P.act]
                 exact row
             obtain ⟨en, mem, wr, ts, k₀, E, base, startAt, y, walk, hit⟩ := entry
-            refine ⟨en, mem, wr, ts, k₀, E, base, startAt, ⟨y, walk, hit⟩, ?_, ?_⟩
+            have noCut : NoStandingCover ((w.realization src).states (w.views.name W.call.fn)
+                (w.views.node W.call.fn 0)).tc ((w.realization src).val (turn last history prior.length) g)
+                (turn last history prior.length).store base (stepsDuringCall ts) x.place :=
+              fun tags other cut covered => stands ⟨_, _, g, _, _, _, _, firstRun, rfl, initial,
+                en, mem, wr, ts, E.whole, base, startAt, tags, other, cut, covered⟩
+            refine ⟨en, mem, wr, ts, k₀, E, base, startAt, ⟨y, walk, hit⟩, ?_, noCut⟩
             · obtain ⟨terminal, fits⟩ := ends entryFn initial.fn en mem wr ts E.whole
               rw [← atA] at fits
               refine FailedStep.locate terminal (fits base startAt) ?_
-                (deref_during E.plain) walk hit ?_
-              · apply Or.resolve_left (checked_or_failed _ _ _ _ _)
-                rintro ⟨tags, held⟩
-                exact stands ⟨_, _, g, _, _, _, _, firstRun, rfl, initial, en, mem, wr, ts, E.whole,
-                  base, startAt, tags, y, .inl ⟨held, walk⟩, hit⟩
-              intro tags clipped
-              exact stands ⟨_, _, g, _, _, _, _, firstRun, rfl, initial, en, mem, wr, ts, E.whole,
-                base, startAt, tags, y, clipped, hit⟩
-            · intro tags other cut covered
-              exact stands ⟨_, _, g, _, _, _, _, firstRun, rfl, initial, en, mem, wr, ts, E.whole,
-                base, startAt, tags, other, cut, covered⟩
+                (deref_during E.plain) walk hit noCut
+              apply Or.resolve_left (checked_or_failed _ _ _ _ _)
+              rintro ⟨tags, held⟩
+              exact noCut tags y (.inl ⟨held, walk⟩) hit
           intro u lo hi has
           exact F.premises.node_path_before hi F.last has runN node path (fun hit => untouched.1 (hit.sooner lo))
         rcases evidence with same | layouts

@@ -45,6 +45,7 @@ theorem written_steps : ∀ {p q : List RStep} {ds : List DeclaredStep}, p.map d
     have head : a = b := declaredStep_injective (by rw [h.1]; rfl) (h.1.trans h'.1.symm)
     rw [head, written_steps h.2 h'.2]
 
+omit [DecidableEq T] in
 /-- A cut without any intervening write accounts for all the windows
 reached before a failed check. Beyond a missing selection or a wrong
 variant, FitsAlong asks for no further values. -/
