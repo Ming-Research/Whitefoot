@@ -23,11 +23,11 @@ private def formed : Formed BoundUnit → Option BoundUnit
   | .ok u => some u
   | _ => none
 
-def unit : BoundUnit := (formed (boundUnit typed)).get (by decide +kernel)
+def heapUnit : BoundUnit := (formed (boundUnit typedProgram)).get (by decide +kernel)
 
-theorem bound : boundUnit typed = .ok unit := by
-  have h : formed (boundUnit typed) = some unit := (Option.some_get _).symm
-  cases he : boundUnit typed <;> rw [he] at h
+theorem boundUnit_eq : boundUnit typedProgram = .ok heapUnit := by
+  have h : formed (boundUnit typedProgram) = some heapUnit := (Option.some_get _).symm
+  cases he : boundUnit typedProgram <;> rw [he] at h
   · exact congrArg Formed.ok (Option.some.inj h)
   · contradiction
   · contradiction

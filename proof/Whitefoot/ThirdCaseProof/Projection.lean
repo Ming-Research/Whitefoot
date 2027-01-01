@@ -32,19 +32,19 @@ theorem sourceTrees : ReadRecords.treesOf bundle .source = [(file, thirdCaseTree
   obtain ⟨tokens, derived⟩ := parses
   exact singletonTree thirdCaseBytes thirdCaseTree tokens derived
 
-private def project (trees : List (FileId × Tree)) : Program :=
+private def projectHeapRecords (trees : List (FileId × Tree)) : Program :=
   let frame := ReadRecords.frameOf bundle
   let own := L3.SourceRecord.projectRecords ReadRecords.readItem
     (trees.filter fun a => ReadRecords.belongs bundle frame a.1)
   { frame with graphs := [(std, { rows := [{ path := ⟨.pkg, ["process"]⟩, deps := [], site := default }] })],
                records := own ++ [(process, processRecord)] }
 
-def projected := project [(file, thirdCaseTree)]
+def projected := projectHeapRecords [(file, thirdCaseTree)]
 
 theorem projected_eq : program = projected :=
-  congrArg project sourceTrees
+  congrArg projectHeapRecords sourceTrees
 
-def typed := projected.typed moduleParams types
+def typedProgram := projected.typed moduleParams types
 
 /-- There is no generic declaration in either record requiring an
 additional instance visit. The polymorphic operations belong to the prelude. -/

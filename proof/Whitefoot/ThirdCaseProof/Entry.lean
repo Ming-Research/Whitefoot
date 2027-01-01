@@ -20,17 +20,17 @@ open Modules
 set_option maxHeartbeats 4000000
 
 def entry : EntryDecl := { name := "main", path := ⟨.pkg, ["main"]⟩, site := default }
-def entryWalk := walkEntry moduleParams 64 instances typed entry
+def entryWalk := walkEntry moduleParams 64 instances typedProgram entry
 
 /-- Operations are checked at their sites. The closure visits only the
 entry, the helper and the supplied process declaration. -/
-theorem reachable :
+theorem reachableFunctions :
     entryWalk.functions.map (fun x => x.1.fn) =
       [.decl ⟨[], []⟩ "main", .decl ⟨[], []⟩ "total", .decl ⟨std, ["process"]⟩ "exit_status"] ∧
     entryWalk.ended = true := by
   decide +kernel
 
-theorem inspected : finishEntry moduleParams instances supplied typed unit entryWalk = [] := by
+theorem inspected : finishEntry moduleParams instances supplied typedProgram heapUnit entryWalk = [] := by
   apply List.isEmpty_iff.mp
   decide +kernel
 

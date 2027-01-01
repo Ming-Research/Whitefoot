@@ -19,15 +19,15 @@ open Modules
 
 set_option maxHeartbeats 4000000
 
-def first : Select := fun xs => xs.head?.map (·.2)
+def firstReport : Select := fun xs => xs.head?.map (·.2)
 
-def reports := unitVerdicts moduleParams first (chapter6Judgments moduleParams types) typed
+def moduleReports := unitVerdicts moduleParams firstReport (chapter6Judgments moduleParams types) typedProgram
 
-theorem ownModules : reports unit.own [] = none := by
+theorem ownModules : moduleReports heapUnit.own [] = none := by
   apply Option.isNone_iff_eq_none.mp
   decide +kernel
 
-theorem allModules : reports unit.modules [] = none := by
+theorem allModules : moduleReports heapUnit.modules [] = none := by
   apply Option.isNone_iff_eq_none.mp
   decide +kernel
 
