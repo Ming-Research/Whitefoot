@@ -28,6 +28,8 @@ jobs:
           sparse-checkout: |
             .github
             proof
+            spec
+            tests
       - name: Restore the kept module timings
         uses: actions/cache/restore@v6
         with:

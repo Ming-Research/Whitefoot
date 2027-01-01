@@ -106,6 +106,46 @@ theorem rows_plain {c : Started SiteCode} {env : Env} (accepts : sourceRejection
       show RowReasons.Bare c.code _
       exact Or.inr ⟨_, refs, rfl, there⟩
 
+/-- Only the row that reads the outer references of a run goes to a point that
+saves them. -/
+theorem goto_unsaved {c : Started SiteCode} {env : Env} (accepts : sourceRejections c.code.base.params c.code.base.source ty = [])
+    (formed : SitesFormed c.code) (follow : SitesFollow c.code) (texts : ReaderTexts c.code.base.params c.code.base.source)
+    (once : ty.SettlesAsRows c.code.base.params c.code.base.source) {m : Machine SourcePt} {s : StrandId}
+    {st : Strand SourcePt} {f : Frame SourcePt} {store : Store} {events : List RowEvent} {q : SourcePt}
+    (run : RunningFrame c env m s st f) (plain : f.point.caller = none)
+    (ordinary : c.code.preparationNames f.point = none)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events (.goto q)) :
+    PointReading.saved q = none := by
+  change execRow st.reach (c.code.rowAt f.point f.act) m.store [] = _ at row
+  cases site : c.code.siteAt f.point with
+  | none =>
+    have good : c.code.Good f.point := by
+      obtain ⟨reach, _, found, _, _, _, frames⟩ := run
+      exact (SourceStops.settled (siteCode_rowsSettle accepts formed follow texts once) reach st
+        (List.mem_of_find?_eq_some found)).1 f (by rw [frames]; exact List.mem_cons_self)
+    simp only [SiteCode.rowAt, site, plain] at row
+    exact (RowReasons.plainRow_settles (G := fun q => PointReading.saved q = none) texts
+      (fun _ none => SourcePt.saved_plain none) (fun _ _ _ _ => rfl) plain (fun _ _ _ fn info rows =>
+        SourceJoins.rows_stand accepts texts once (SourceJoins.good_steady good plain) fn info rows) f.act).exec row
+  | some z =>
+    simp only [SiteCode.rowAt, site] at row
+    have form : z.form = .run := by
+      have listed := List.find?_some site
+      cases kind : z.form <;> simp [plain, kind] at listed ⊢
+    cases fn : c.code.base.source.fn? z.fn with
+    | none => simp [siteRow, fn, execRow] at row
+    | some g =>
+      have ready : z.ready g f.point = true := by
+        cases at_ : z.ready g f.point with
+        | true => rfl
+        | false => simp [SiteCode.preparationNames, site, fn, form, at_] at ordinary
+      simp only [siteRow, fn, form, ready, ↓reduceIte] at row
+      split at row
+      · simp [execRow] at row
+      · split at row
+        · simp [execRow] at row
+        · simp [execRow] at row
+
 end PlainPoints
 
 /-- Where no step so far began a site, every frame of a machine stands at a

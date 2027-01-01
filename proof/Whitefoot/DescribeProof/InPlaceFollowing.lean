@@ -96,7 +96,8 @@ theorem here_at_arguments {w : Witness R} {permits : HostPermits} {env : Env}
   subst st
   exact
     ⟨here.ready, here.at_, here.plain, here.mem, here.fn_, here.named, here.caller, here.own, here.stands,
-      at_.state, here.wellFormed, here.formed, ⟨v, holds, covers⟩, at_.walked, follows, slots, at_.started, here.shape⟩
+      at_.state, here.wellFormed, here.formed, ⟨v, holds, covers⟩, at_.walked, follows, slots, at_.started,
+      here.preparing, here.shape⟩
 
 /-- Select the list edge before the caller supplies the argument walk.
 Its input slots and version agreement must be those of that walk. -/

@@ -39,6 +39,7 @@ locations do not say: a read of a map's key, or the one access of the word of
 the one-word cell that the handle at `handle` names, a claim where `claim`
 says so [SHARE-3]. -/
 inductive Subject (Ty : Type) where
+  | preparation (name : String)
   | key (read : KeyRead)
   | word (handle : RPlace Ty) (claim : Bool)
   deriving DecidableEq
@@ -496,6 +497,7 @@ def evAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty
       [⟨.read, resolve st p, false, some p, none⟩, ⟨.read, resolve st q, false, some q, none⟩,
        ⟨.write, resolve st p, false, some p, none⟩, ⟨.write, resolve st q, false, some q, none⟩]
   | .read p => resolveAccesses kw c st p ++ valueRead kw c st p
+  | .prepareRef x => [⟨.read, [bindingLoc x], false, none, some (.preparation x)⟩]
   | .formRef r p => resolveAccesses kw c st p ++ [⟨.write, [bindingLoc r], false, none, none⟩]
   | .formEntries r m keys _ =>
     resolveAccesses kw c st m ++ resolveAccesses kw c st keys ++
@@ -809,7 +811,8 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
     st.live.all c.body.isOwn
 
 /-- Whether every reached node of every function of a program is formed
-(`nodeFormed`), judged in the state the analysis gives on entry to it. -/
+(`nodeFormed`), judged in the state the analysis gives on entry to it, and
+prepares references only where it does nothing else (`preparationsAlone`). -/
 def programNodesFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
@@ -819,7 +822,8 @@ def programNodesFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
       (List.range b.nodes.length).all fun j =>
         match (an.pass.ins[j]?).bind id, b.nodes[j]? with
         | some st, some node =>
-          nodeFormed { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } st node.evs
+          nodeFormed { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } st node.evs &&
+            preparationsAlone node.evs
         | _, _ => true
 
 /-- The places a call's or an update's arguments supply, each with whether
@@ -966,6 +970,7 @@ def Ev.names : Ev Ty → List String
     p.root.name?.toList ++ args.flatMap Arg.names ++ ws.flatMap fun q => q.root.name?.toList
   | .swap p q => p.root.name?.toList ++ q.root.name?.toList
   | .read p => p.root.name?.toList
+  | .prepareRef x => [x]
   | .formRef r p => r :: p.root.name?.toList
   | .formRange r b _ _ => r :: b.root.name?.toList
   | .formEntries r m ks _ => r :: (m.root.name?.toList ++ ks.root.name?.toList)
@@ -1389,6 +1394,7 @@ of own mode is its node's form (`nodeFormed`); a place rooted at an object's
 state has no type here, and a statement's state is written only within the
 statement, through its binding. -/
 def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) : Ev Ty → Bool
+  | .prepareRef x => b.isRef x
   | .init x s =>
     match b.decl? x with
     | some (t, _) => srcTyped tc b t s
@@ -2491,6 +2497,26 @@ def Control.continuations {P : Type} : Control P → List P
   | .input _ next => [next]
   | .endExecution _ _ _ _ => []
 
+/-- Whether places are pairwise distinct. -/
+def distinctPlaces : List Place → Bool
+  | [] => true
+  | e :: es => !es.contains e && distinctPlaces es
+
+/-- Whether a root's entry holds no range reference, or one whose elements
+are distinct slots of its base. -/
+def rangeHeldOk : Root × Held → Bool
+  | (_, .range b es _) => es.all (fun e => e == b.below [Layout.slots, e.path.getLastD 0]) && distinctPlaces es
+  | _ => true
+
+/-- Whether two held values are the same reference: the same targets and
+range base and key sets. -/
+def Held.sameRef (a b : Held) : Bool :=
+  a.selectors == b.selectors && a.targets.isSome && a.targets == b.targets && a.base == b.base
+
+theorem Held.sameRef_eq {v w : Held} (h : v.sameRef w = true) :
+    v = w ∧ v.targets.isSome = true := by
+  cases v <;> cases w <;> simp [Held.sameRef, Held.targets, Held.base, Held.selectors] at h ⊢ <;> grind
+
 namespace MemberControl
 
 variable {P : Type} [PointReading P]
@@ -2501,19 +2527,17 @@ def follows (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (prev : Node Ty) (pt
   (nodes.memberEnd pt).isNone && (nodes pt).any fun (g, j) =>
     g == fn && decide (j < b.nodes.length) && (prev.succ.contains j || prev.back == some j)
 
-/-- The references installed by the launch are private to the member.
-They refer to whole bindings, with no selector evaluated at the launch.
-
-A group whose statements use a reference variable declared outside it, a
-reference parameter included, is not accepted yet. Its code reads the variable
-in a row before the launch and hands the member its value under the variable's
-own name (`siteRow`, `siteMember`). #2253 owes it where members run in order,
-and #2118 where they overlap. -/
-def arguments (b : Body Ty) (starter : ActId) (args : List (String × Held)) : Bool :=
+/-- Private names point to whole bindings. A declared reference must
+match its own holder in the store, including its base and selecting keys. -/
+def arguments (store : Store) (b : Body Ty) (starter : ActId) (args : List (String × Held)) : Bool :=
   decide (args.map Prod.fst).Nodup && args.all fun (x, h) =>
-    (b.decl? x).isNone && match h with
-    | .ref ⟨.binding a y, []⟩ [] => a == starter && (b.decl? y).isSome
-    | _ => false
+    if b.isRef x then
+      rangeHeldOk (.binding starter x, h) &&
+        (store.root? (.binding starter x)).any (fun old => h.sameRef old)
+    else
+      (b.decl? x).isNone && match h with
+      | .ref ⟨.binding a y, []⟩ [] => a == starter && (b.decl? y).isSome
+      | _ => false
 
 /-- The member's statement calls a function and binds no result. -/
 def callNode (node : Node Ty) : Bool :=
@@ -2524,27 +2548,27 @@ def callNode (node : Node Ty) : Bool :=
 /-- Follow the source edges from the launch through the call nodes to
 `next`. Both scheduling choices give member number `k` the same activation
 (`inOrderMembers`, `startMembers`). Each call reads the starter's bindings. -/
-def chain (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (starter : Frame P) (next : P) :
+def chain (store : Store) (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (starter : Frame P) (next : P) :
     Node Ty → Nat → List (P × List (String × Held)) → Bool
   | prev, _, [] =>
     follows b fn nodes prev next && ({ starter with point := next } : Frame P).readAct == starter.act
   | prev, k, (pt, args) :: rest =>
     let child := starter.origin ++ [k]
     let member : Frame P := { point := pt, origin := child, act := (child, 0) }
-    follows b fn nodes prev pt && member.readAct == starter.act && arguments b starter.act args &&
+    follows b fn nodes prev pt && member.readAct == starter.act && arguments store b starter.act args &&
       match (nodes pt).bind (fun p => b.nodes[p.2]?) with
-      | some node => callNode node && chain b fn nodes starter next node (k + 1) rest
+      | some node => callNode node && chain store b fn nodes starter next node (k + 1) rest
       | none => false
 
 /-- A launch only changes control. Its successor is the first member. No
 member's node is a loop head, which a run reaches only by an edge of its
 loop: the symbols the launch leaves are those the first member finds. -/
-def launch (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (starter : Frame P) (started : Nat)
+def launch (store : Store) (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (starter : Frame P) (started : Nat)
     (node : Node Ty) (members : List (P × List (String × Held))) (next : P) : Bool :=
   starter.readAct == starter.act &&
     (node.evs.isEmpty && members.all fun (pt, _) => !(nodes pt).any fun p => (heads b).contains p.2) &&
     !members.isEmpty &&
-    chain b fn nodes starter next node started members
+    chain store b fn nodes starter next node started members
 
 /-- The point where a member returns and the frame it exposes describe
 the same state of the same activation. The return itself has no node. -/
@@ -2561,13 +2585,13 @@ def ends (nodes : NodeMap P Ty) (member below : Frame P) (row : Row P) : Bool :=
 /-- The control as seen by the single frame of the launching activation.
 The machine executes the original row. The ownership check uses the edge to
 the first member and, for each call, the successor exposed by its return. -/
-def read (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (f : Frame P) (rest : List (Frame P))
+def read (store : Store) (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (f : Frame P) (rest : List (Frame P))
     (started : Nat) (node : Node Ty) (ctl : Control P) : Option (Control P) :=
   match ctl with
   | .overlap ms _ next =>
     match ms with
     | [] => none
-    | (pt, _) :: _ => if launch b fn nodes f started node ms next then some (.goto pt) else none
+    | (pt, _) :: _ => if launch store b fn nodes f started node ms next then some (.goto pt) else none
   | _ =>
     if f.readAct == f.act then some ctl else
     match ctl, rest with
@@ -2615,7 +2639,7 @@ def EntryReadsOwn : Control P → Prop
 in sees it (`MemberControl.read`). A row without a result has none. -/
 def seenResult (b : Body Ty) (fn : Nat) (nodeOf : NodeMap P Ty) (f : Frame P)
     (rest : List (Frame P)) (started : Nat) (node : Node Ty) : RowResult P → Option (RowResult P)
-  | .ok store evs ctl => (MemberControl.read b fn nodeOf f rest started node ctl).map (.ok store evs)
+  | .ok store evs ctl => (MemberControl.read store b fn nodeOf f rest started node ctl).map (.ok store evs)
   | .stuck why => some (.stuck why)
 
 /-- The points a row of frame `f` goes on at read the activation the frame
@@ -2975,17 +2999,6 @@ def stackRootTy {P : Type} (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (frame
   | .constant x => prog.findSome? fun b => (b.consts.find? (·.1 == x)).map Prod.snd
   | .word _ | .frozen _ => none
 
-/-- Whether places are pairwise distinct. -/
-def distinctPlaces : List Place → Bool
-  | [] => true
-  | e :: es => !es.contains e && distinctPlaces es
-
-/-- Whether a root's entry holds no range reference, or one whose elements
-are distinct slots of its base. -/
-def rangeHeldOk : Root × Held → Bool
-  | (_, .range b es _) => es.all (fun e => e == b.below [Layout.slots, e.path.getLastD 0]) && distinctPlaces es
-  | _ => true
-
 /-- A captured selection has the same distinct slots as a stored range. -/
 def Sel.wellFormed : Sel → Bool
   | .one _ => true
@@ -3225,6 +3238,8 @@ def accessHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root →
           s.locs.any fun l => l.stored c.tc val (formationStore entry now act l.known.root) act a.place)
     | none => false
   | none => s.subject.all fun
+    | .preparation x => c.body.isRef x && a.place == Place.binding act x &&
+        (now.root? (.binding act x)).all fun v => v.sel?.isSome
     | .key r => keyHeld c val entry now rt act prior a r
     | .word h _ => wordHeld c val entry now rt act prior a h
 
@@ -3610,11 +3625,6 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (sa :
 /-- The declared types of a function's parameters. -/
 def paramTys (prog : OwnProgram Ty) (f : Nat) : List Ty :=
   ((prog[f]?).map fun b => b.params.map (·.2.1)).getD []
-
-/-- Whether two held values are the same reference: the same targets and
-range base and key sets. -/
-def Held.sameRef (a b : Held) : Bool :=
-  a.selectors == b.selectors && a.targets.isSome && a.targets == b.targets && a.base == b.base
 
 /-- Whether the values bound past the parameters of `cb` are, in order, the
 references its reference parameters take: each one's entry target
@@ -4251,7 +4261,7 @@ def evWrites (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → O
   | .atomicBegin x h g => (g.named x h).map fun _ => .reference
   | .decide h claim => if claim then [.word (c.body.wordTy c.tc h)] else []
   | .close _ _ => [.value (some (.owned (.agg false 0 .nil)))]
-  | .call _ _ _ _ _ | .update _ _ _ _ | .read _ | .test _ _ | .branch _ | .ret _ _ | .storeRef _ _ | .share _ _ _
+  | .call _ _ _ _ _ | .update _ _ _ _ | .read _ | .prepareRef _ | .test _ _ | .branch _ | .ret _ _ | .storeRef _ _ | .share _ _ _
   | .scopeExit _ | .start _ _ _ | .join | .joinOne _ | .input _ _ | .handle _ _ | .atomicEnd _ => []
 
 /-- Whether each writing access among `sas`, the first at index `n` of the

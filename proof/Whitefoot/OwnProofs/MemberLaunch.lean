@@ -88,7 +88,7 @@ variable [PointReading P] {nodes : NodeMap P Ty} {b : Body Ty} {fn : Nat} {prev 
 that reached it. No assumption on the environment's choice is needed. -/
 theorem installed (reach : Reaches c env (Machine.start c) m)
     (row : Launch.Running c env m t f fs store evs (.overlap es cells next))
-    (check : MemberControl.launch b fn nodes f (m.counts f.origin).started prev es next = true)
+    (check : MemberControl.launch m.store b fn nodes f (m.counts f.origin).started prev es next = true)
     (step : stepBy c env m t.id = some n) (ordered : NoneTaken n) :
     Launch.Installed m n f.origin false es [] store ∧
       ∃ queue, MemberControl.Queued b fn nodes f next prev queue ∧
@@ -112,7 +112,7 @@ theorem installed (reach : Reaches c env (Machine.start c) m)
 whole suspended chain, including the continuation, can be recovered. -/
 theorem launched_stack (clock : Numbering) (reach : Reaches c env (Machine.start c) m)
     (row : Launch.Running c env m t f fs store evs (.overlap es cells next))
-    (check : MemberControl.launch b fn nodes f (m.counts f.origin).started prev es next = true)
+    (check : MemberControl.launch m.store b fn nodes f (m.counts f.origin).started prev es next = true)
     (step : stepBy c env m t.id = some n) (ordered : NoneTaken n) :
     ∃ (st : Strand (Point P)) (g : Frame (Point P)),
       (project clock nodes n).strand? t.id = some st ∧ st.frames = g :: stack nodes fs ∧

@@ -82,8 +82,8 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
       unfold leavePhase at phases
       unfold runLeavePhase
       omega
-    rcases h.source_or_blocked ph jumps with source | stops
-    · exact plain_takes h premises.static (binding_rows runs tries ready at_ h.reach_plain) expressions writes source
+    rcases h.source_or_blocked ph jumps with ⟨ordinary, source⟩ | stops
+    · exact plain_takes h ordinary premises.static (binding_rows runs tries ready at_ h.reach_plain) expressions writes source
         group (fun _ => spare_of premises.static plain) (slots_apart h premises.accepts premises.reads premises.laws)
     · exact stops _ _
   exact {

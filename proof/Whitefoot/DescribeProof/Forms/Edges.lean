@@ -637,6 +637,7 @@ structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (entryStart : Ent
     (strand : Strand SourcePt) (fn : SourceFn) (pt : SourcePt) (pi : PosInfo) (rd : ActReads (R.setting src))
     (fuel : Nat) (written : Tree → Tree) : Prop
     extends AtPoint R src m s f st0 strand fn pt pi rd fuel where
+  ordinary : (R.code src).preparationNames f.point = none
   opening : pt.phase = 0 → written = id ∨ f.point.phase = afterPartMove ∧
     ∃ move, (none, move) ∈ heldRows (R.params src) (R.source src) fn f.point.pos ∧
       f.point.pos ∈ fnPositions fn ∧ pi.stmt = move.stmt ∧ written = move.written

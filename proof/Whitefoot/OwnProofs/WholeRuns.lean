@@ -198,7 +198,7 @@ theorem seen_own {b : Body Ty} {fn k : Nat} {n : NodeMap P Ty} {f : Frame P} {re
   cases res with
   | stuck => exact (Option.some.inj saw).symm
   | ok store evs ctl =>
-    have read : MemberControl.read b fn n f rest k node ctl = some ctl := by
+    have read : MemberControl.read store b fn n f rest k node ctl = some ctl := by
       cases ctl with
       | overlap ms cells next => exact (quiet _ _ _ _ _ rfl).elim
       | _ => simp [MemberControl.read, own]
@@ -425,7 +425,7 @@ theorem run_starts (free : R.MemberFree) (walks : StartsWalkTheirType R) : R.run
 
 theorem run_attempts (free : R.MemberFree) (attempts : RowsAttemptTheirNode R) : R.run.RowsAttemptTheirNode := by
   intro m s st f fn j c a node running at_ inBody
-  have ok := attempts m s st f fn j c a node (free.ordered running) at_ inBody
+  have ok := (attempts m s st f fn j c a node (free.ordered running) at_ inBody).1
   rw [free.own running, free.frames running] at ok
   exact ok
 

@@ -139,7 +139,7 @@ theorem object_argument (premises : DescribePremises w permits src env start rec
       exact ⟨fun _ _ _ eq => (nomatch eq), fun why eq owner => by
         rw [← RowResult.stuck.inj eq] at owner
         exact absurd owner (by decide +kernel)⟩
-  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside origin gives' here.along edge stood present
+  refine does_expr row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside origin gives' here.along edge stood present
     fun h b out acc along' _ stood' _ => ?_
   rw [List.nil_append] at along' stood'
   cases op with

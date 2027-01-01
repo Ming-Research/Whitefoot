@@ -1085,7 +1085,7 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
     simp only [evAccesses, targets_append, targets_flatMap]
     refine ⟨fun y _ => by simp, targets_bindings (name := Prod.fst) fun y hy => .source (hs _ ?_)⟩
     exact Ev.begun_names (List.mem_map.mpr ⟨y, hy, rfl⟩)
-  | read | decide | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
+  | read | prepareRef | decide | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
   | atomicEnd =>
     simp [evAccesses]
   | close x y =>
