@@ -155,8 +155,8 @@ theorem traced_return_inputs {R : Reader} {src : SourceProgram} {env : Env}
         σ.typed x node.ty = true := by
   obtain ⟨n, earlier, f, _, _, sub, ran, clean, ready, _, last, act, _⟩ := traced_entry_inputs laws ex none_ trace
   refine ⟨.returned _ _ _ _ _ _ _ _ _ _ trace
-    (.mk q p pre post info st a a1 a2 b inputs args out params result into state taken
-      (fun u hu hc => ⟨(actual u hu hc).1, (actual u hu hc).2.1⟩) res posts invs rest) ended,
+    (.mk q p pre post info st a a1 a2 b inputs args out params result a2.history into state taken
+      (fun u hu hc => ⟨(actual u hu hc).1, (actual u hu hc).2.1⟩) res posts invs rest (fun _ _ => rfl)) ended,
     ⟨n, earlier, f, sub, ran, clean, ready, act, last⟩, ?_⟩
   obtain ⟨arg, given, _, ⟨well, argCover⟩, _⟩ := acts_inputs laws taken wf preOk input cover
   have initial := preSupport.apply laws wf preOk taken before

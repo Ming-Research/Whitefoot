@@ -137,11 +137,13 @@ theorem transfer_congr {derives : State σ → Obligation → Bool} {l l' : SPt 
   | continuation p before info after => simp only [transferRule, same p List.mem_cons_self]
   | invariant p acts inv site => simp only [transferRule, same p List.mem_cons_self]
 
-/-- The state at a point is what its rule gives of the states before it. -/
-theorem state_made {c : SrcCode σ} {derives : State σ → Obligation → Bool} (ordered : SymCode.Ordered c) {p : SPt}
+/-- For a single computed state, only its own dependencies need to
+precede the point. This also applies to a partial topological order. -/
+theorem state_made_at {c : SrcCode σ} {derives : State σ → Obligation → Bool} {p : SPt}
+    (nodup : (SymCode.order c).Nodup)
+    (before : ∀ pre post, SymCode.order c = pre ++ p :: post → ∀ d ∈ (SymCode.into c p).deps, d ∈ pre)
     {st : State σ} (state : stateAt c derives p = some st) :
     transfer σ derives (stateAt c derives) (SymCode.into c p) = some st := by
-  obtain ⟨nodup, before, _⟩ := ordered
   have mem : p ∈ SymCode.order c := (DescribeProof.Formed.states_fed c derives p st state).1
   let next := fun (acc : List (SPt × State σ)) (p : SPt) =>
     match transfer σ derives (fun q => acc.lookup q) (SymCode.into c p) with
@@ -179,7 +181,7 @@ theorem state_made {c : SrcCode σ} {derives : State σ → Obligation → Bool}
     rw [whole p, List.foldl_cons, keeps _ _ p (List.nodup_cons.1 apart.2.1).1] at state
     exact state
   rw [transfer_congr (l' := fun q => (pre.foldl next []).lookup q)
-    fun d hd => (early d (before pre p post split_ d hd)).symm]
+    fun d hd => (early d (before pre post split_ d hd)).symm]
   generalize pre.foldl next [] = states at off last ⊢
   simp only [next] at last
   cases got : transfer σ derives (fun q => states.lookup q) (SymCode.into c p) with
@@ -191,6 +193,12 @@ theorem state_made {c : SrcCode σ} {derives : State σ → Obligation → Bool}
     rw [got] at last
     simp only [List.lookup, beq_self_eq_true] at last
     exact last
+
+/-- The state at a point is what its rule gives of the states before it. -/
+theorem state_made {c : SrcCode σ} {derives : State σ → Obligation → Bool} (ordered : SymCode.Ordered c) {p : SPt}
+    {st : State σ} (state : stateAt c derives p = some st) :
+    transfer σ derives (stateAt c derives) (SymCode.into c p) = some st := by
+  exact state_made_at ordered.1 (fun pre post => ordered.2.1 pre p post) state
 
 /-- The transfer into a point that has a state is formed in the states of the
 whole table, and so are the acts of each edge back to it. -/
@@ -450,7 +458,7 @@ theorem holds_return (laws : StateLaws σ) (formed : CodeFormed σ c derives)
   obtain ⟨_, nexts, formedIn⟩ := formed_into formed state
   subst eq
   cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken _ _ _ _ rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into at_ taken _ _ _ _ rest =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
@@ -523,7 +531,7 @@ structure CodeKnown (R : Reader) (src : SourceProgram) : Prop where
   covered : ∀ p a inputs, R.Run src p a inputs → ∃ st v, R.stateAt src p = some st ∧
     CoversUnder (R.setting src) st a v
 
-theorem codeKnown_of_static (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (started : StartedCallsPrecede)
+theorem codeKnown_of_static (covered : RunsCovered) (formed : AcceptedCodeFormed) (started : StartedCallsPrecede)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (sound : DerivesSound (R.setting src) (R.derives src)) : CodeKnown R src where
   laws := laws
@@ -531,11 +539,10 @@ theorem codeKnown_of_static (covered : StepStaysCovered) (formed : AcceptedCodeF
   states := Formed.accepted_wellFormed R src accepts reads laws
   precede := started formed R src accepts reads laws
   covered := fun p a inputs run => by
-    obtain ⟨st, v, state, _, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs
-      laws sound accepts.headers (formed R src accepts reads) run
+    obtain ⟨st, v, state, _, covers, _⟩ := covered R src accepts reads laws sound p a inputs run
     exact ⟨st, v, state, covers⟩
 
-theorem codeKnown (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (started : StartedCallsPrecede)
+theorem codeKnown (covered : RunsCovered) (formed : AcceptedCodeFormed) (started : StartedCallsPrecede)
     {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
     (h : StaticPremises w permits src env start received) : CodeKnown R src :=
   codeKnown_of_static covered formed started h.accepts h.reads h.laws h.sound

@@ -189,8 +189,11 @@ private theorem arrived (reach : Reaches c env (Machine.start c) m)
       have control : applyControl env (m.afterRow x.id store events) (Launch.tick x) f fs ctl
           (RowEvent.accesses events)
           (((RowEvent.accesses events).filter Access.shared).map fun _ => Effect.shared) = .next v eff := by
+        have plain : ctl.endsWindow = false := by cases ctl <;> first | rfl | cases waits
         simp only [rowStep, Launch.tick, frames, Strand.reach] at row raw ⊢
         rw [row] at raw
+        dsimp only at raw
+        rw [rowStamp_plain _ _ _ _ _ _ plain, WindowStamp.kinds_none, windowStrand_plain _ _ _ plain] at raw
         exact raw
       have none := waitJoining (m := m.afterRow x.id store events) (n := v) (t := t)
         waits run

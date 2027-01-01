@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ContractMeasures
 public import Whitefoot.ObligationProblem.Translate
 public import Whitefoot.StateProof.ReadMap.Source
 
@@ -62,25 +63,61 @@ def mappedTyped (st t : State σ) (m : ReadMap) (us : List ReadUse) : List Strin
     | none => (m.name u.root).filter fun y => (t.tyOf y).any fun ty => (σ.referent ty).isNone
     | some _ => if (m.length u.root).isNone && !st.selectsFormal u.root then u.mapped m else none).eraseDups
 
-/-- The names a map gives to referents, each of which holds an owned value
-where its read is available: a reference that is no range leads to one. -/
+/-- Each available selection names an owned value, including a range's
+captured length or the projection used to read an element. -/
 def mappedMade (m : ReadMap) (us : List ReadUse) : List String :=
   (us.filterMap fun u =>
-    if u.selection.isSome && (m.length u.root).isNone then u.mapped m else none).eraseDups
+    if u.selection.isSome then u.mapped m else none).eraseDups
 
-/-- Whether a clause, under clauses that hold with their reads defined and
-premises, is derived in a state: the state is formed, no read is of a name in
-scope that a constant has too, each read of the clauses has a value there, and
-the one derivation derives the clause over those values. -/
-def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
+/-- Resolve numerical occurrences after the original values and inputs
+have been fixed. Entry reads still use the source state's entry versions. -/
+def pointMeasures (st t : State σ) (m : ReadMap) (us : List ReadUse) :=
+  ContractMeasures.prepare t m (entryVersion st) us
+
+/-- Clauses over the values of a state, as each judgment of them reads them. -/
+structure PreparedClauses (σ : StateSetting) where
+  state : State σ
+  typed : List String
+  made : List String
+  held : List Stated
+  prems : List Stated
+  goal : Stated
+
+/-- The clauses of a question over the values of a state: each read of them has
+a value there, and each measure of a mapped observation is read at the node
+checked against its version (`pointMeasures`). The names the map gave keep
+their evidence; an added node is known only to hold a value. -/
+def prepareClauses (st : State σ) (hs ps : List Stated) (g : Stated) : Option (PreparedClauses σ) :=
   let us := (hs ++ ps ++ [g]).flatMap Stated.readUses
   let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
-  st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
-    (hs ++ ps ++ [g]).all statedShapedB &&
-    match hs.mapM (Stated.checkedValues σ m · []), ps.mapM (Stated.checkedValues σ m · []),
-        g.checkedValues σ m [] with
-    | some hs', some ps', some g' => derivesValues t (mappedTyped st t m us) ps' g' hs' (mappedMade m us)
-    | _, _, _ => false
+  match hs.mapM (Stated.checkedValues σ m · []), ps.mapM (Stated.checkedValues σ m · []),
+      g.checkedValues σ m [] with
+  | some hs', some ps', some g' =>
+    let (out, bs) := pointMeasures st t m us
+    if out.WellFormed then
+      some {
+        state := out
+        typed := mappedTyped st t m us
+        made := mappedMade m us ++ ContractMeasures.suppliedNames out bs
+        held := hs'.map (ContractMeasures.stated bs)
+        prems := ps'.map (ContractMeasures.stated bs)
+        goal := ContractMeasures.stated bs g' }
+    else none
+  | _, _, _ => none
+
+/-- Whether clauses may be read in a state: it is formed, no read is of a name
+in scope that a constant has too, and each clause is of the form. -/
+def readable (st : State σ) (cs : List Stated) : Bool :=
+  st.WellFormed && (cs.flatMap Stated.readUses).all
+    (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
+    cs.all statedShapedB
+
+/-- Whether a clause, under clauses that hold with their reads defined and
+premises, is derived in a state: they may be read there, each read has a value,
+and the one derivation derives the clause over those values. -/
+def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
+  readable st (hs ++ ps ++ [g]) &&
+    (prepareClauses st hs ps g).any fun c => derivesValues c.state c.typed c.prems c.goal c.held c.made
 
 /-! ## Reads through a reference parameter
 
@@ -291,17 +328,27 @@ def derivesHeld (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
         (heldReferent true st us u.root a).isSome) &&
       derivesFrom st us ps ((ps ++ [g]).foldl (heldIn st us fun hs ks => asks st us ps (hs ++ ks)) []) g
 
-/-- The one derivation of an obligation in a state. A read is defined where it
-has a value, which the comparison of it with itself asks, or which the
-reference parameter it goes through gives (`heldValue`), and a range where
-its reference is one (`rangeReferent`). -/
+/-- What asks that a read is defined under binders. A read is defined where it
+has a value, which the comparison of it with itself asks. A range's referent
+selection has none: it is defined where its reference is valid [REL-4], so where
+the state resolves the reference (`rangeReferent`), and no binder hides its
+name, only the binders are left to ask, each that its ends have values. -/
+def definedQuestion (st : State σ) (bs : List Binder) (t : Term) : Stated :=
+  if (t.throughParameter?.any fun p => bs.all (·.var != p.1)) && rangeReferent st t then
+    .range { name := "", binders := bs, guards := [], concl := [] }
+  else .range { name := "", binders := bs, guards := [], concl := [.paired t t] }
+
+/-- The one derivation of an obligation in a state. A read outside every range
+is defined where it has a value, which the comparison of it with itself asks, or
+which the reference parameter it goes through gives (`heldValue`), and a range
+where its reference is one (`rangeReferent`). One under binders is asked as
+`definedQuestion` says. -/
 def derives (st : State σ) : Obligation → Bool
   | .holds _ _ s _ | .routed _ _ s => derivesHeld st [] s
   | .entails ps g => derivesHeld st ps g
   | .defined _ _ t =>
     !t.hasStep || rangeReferent st t || derivesStated st [] [] (.rel (.paired t t)) ||
       heldValue st (t.readUses []) (asks st (t.readUses []) []) [] [] t
-  | .scopedDefined _ _ bs t =>
-    derivesHeld st [] (.range { name := "", binders := bs, guards := [], concl := [.paired t t] })
+  | .scopedDefined _ _ bs t => derivesHeld st [] (definedQuestion st bs t)
 
 end Kernel.ObligationProblem

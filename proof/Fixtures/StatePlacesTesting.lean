@@ -329,6 +329,7 @@ def problemsWith (measure : Whitefoot.Ty → String → Owned → Option Int)
   | some (src, fis, d) =>
     let sp := sourceParams src fis d
     let σ : StateSetting := { sourceStateSettingOf d with
+      listedLayout := fun _ => none
       measure := measure, slot := slot, field := fields (sourceStateSettingOf d).field, range := range }
     readingProblems DeclaredPlaces.params src σ (samples d 5) sp.exprTy
       (fun f => (sp.declared f).map (·.resultTy))

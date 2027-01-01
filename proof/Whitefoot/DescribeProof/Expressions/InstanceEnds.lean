@@ -37,7 +37,7 @@ inductive TargetEnd (t : CallTarget) (args : List (String × Held)) : Control So
 def TargetPassed (t : CallTarget) (args : List (String × Held)) (c : Control SourcePt) : Prop :=
   passArgs t.params (args.map (·.2)) = .ok args ∧ TargetEnd t args c
 
-private theorem zip_parts (args : List (String × Held)) :
+theorem zip_parts (args : List (String × Held)) :
     (args.map (·.1)).zip (args.map (·.2)) = args := by
   induction args with
   | nil => rfl

@@ -127,6 +127,7 @@ private theorem strandQueue {s : StrandId}
         split at h
         · cases h
         · rename_i t evs control row
+          obtain ⟨_, _, h⟩ := Machine.stamped h
           refine controlQueue h rfl (here.straight st mem)
             (releaseSlots (b := b) accepts texts once rd good row) ?_ live found
           rintro p q r rfl

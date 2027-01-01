@@ -177,11 +177,12 @@ def Held.rootsNamed : Held → List Root
 
 /-- The roots a record names. -/
 def EvKind.rootsNamed : EvKind → List Root
-  | .access a => [a.place.root]
+  | .access a => a.place.root :: a.deferred
+  | .window b => b.holders ++ (b.operands.map (·.root) ++ b.changes.map (·.base.root))
   | .refBind r ts b => r :: (ts.map (·.root) ++ (b.base.toList.map (·.toPlace.root) ++ b.selectors.map (·.root)))
   | .scopeEnd rs => rs
   | .hostNow _ _ _ outcome writes accesses =>
-    outcome.rootsNamed ++ (writes.flatMap Held.rootsNamed ++ accesses.map (·.place.root))
+    outcome.rootsNamed ++ (writes.flatMap Held.rootsNamed ++ accesses.flatMap (fun a => a.place.root :: a.deferred))
   | .hostProduce _ outcome writes => outcome.rootsNamed ++ writes.flatMap Held.rootsNamed
   | _ => []
 
@@ -215,8 +216,16 @@ record. -/
 theorem EvKind.renamed_agree {k : EvKind} (same : ∀ r ∈ k.rootsNamed, f r = g r) : k.renamed f = k.renamed g := by
   cases k with
   | access a =>
-    simp only [EvKind.rootsNamed, List.mem_singleton, forall_eq] at same
-    simp only [EvKind.renamed, EvKind.renameRoots, Access.renamed, place_agree same]
+    simp only [EvKind.rootsNamed, List.forall_mem_cons] at same
+    simp only [EvKind.renamed, EvKind.renameRoots, Access.renamed, place_agree same.1, List.map_congr_left same.2]
+  | window b =>
+    simp only [EvKind.rootsNamed, List.forall_mem_append] at same
+    have changes : b.changes.map (WindowExtent.renamed f) = b.changes.map (WindowExtent.renamed g) :=
+      List.map_congr_left fun w hw => by
+        have eq : f w.base.root = g w.base.root := same.2.2 _ (List.mem_map_of_mem hw)
+        simp only [WindowExtent.renamed, place_agree eq]
+    simp only [EvKind.renamed, EvKind.renameRoots, WindowBoundary.renamed, List.map_congr_left same.1,
+      places_agree same.2.1, changes]
   | refBind r ts b =>
     obtain ⟨base, ks⟩ := b
     simp only [EvKind.rootsNamed, List.forall_mem_cons, List.forall_mem_append] at same
@@ -232,7 +241,10 @@ theorem EvKind.renamed_agree {k : EvKind} (same : ∀ r ∈ k.rootsNamed, f r = 
     simp only [EvKind.rootsNamed, List.forall_mem_append] at same
     have third : accesses.map (Access.renamed f) = accesses.map (Access.renamed g) :=
       List.map_congr_left fun a ha => by
-        simp only [Access.renamed, place_agree (same.2.2 _ (List.mem_map_of_mem ha))]
+        have hs : ∀ r ∈ a.place.root :: a.deferred, f r = g r :=
+          fun r hr => same.2.2 r (List.mem_flatMap.mpr ⟨a, ha, hr⟩)
+        simp only [List.forall_mem_cons] at hs
+        simp only [Access.renamed, place_agree hs.1, List.map_congr_left hs.2]
     simp only [EvKind.renamed, EvKind.renameRoots, Held.renamed_agree same.1, helds_agree same.2.1, third]
   | hostProduce call outcome writes =>
     simp only [EvKind.rootsNamed, List.forall_mem_append] at same
@@ -289,10 +301,13 @@ theorem Event.renameRoots_comp (h f k b : Root → Root) (e : Event) :
       as.map (Access.renamed (h ∘ f)) := by
     intro as
     rw [List.map_map]
-    rfl
+    exact List.map_congr_left fun a _ => by simp only [Function.comp_apply, Access.renamed, place_comp, List.map_map]
   obtain ⟨s, k, o, by_⟩ := e
   cases k with
-  | access a => rfl
+  | access a => simp only [Event.renameRoots, EvKind.renameRoots, Access.renamed, place_comp, List.map_map]
+  | window w =>
+    simp only [Event.renameRoots, EvKind.renameRoots, WindowBoundary.renamed, List.map_map]
+    rfl
   | refBind r ts b =>
     obtain ⟨base, ks⟩ := b
     simp only [Event.renameRoots, EvKind.renameRoots, places_comp]
@@ -314,14 +329,21 @@ private theorem event_id (e : Event) : e.renameRoots id id = e := by
     (List.map_congr_left fun v _ => Held.renamed_id v).trans (List.map_id' hs)
   obtain ⟨s, k, o, by_⟩ := e
   cases k with
-  | access a => rfl
+  | access a => simp only [Event.renameRoots, EvKind.renameRoots, Access.renamed, Place.renamed_id, List.map_id]
+  | window w =>
+    have changes : w.changes.map (WindowExtent.renamed id) = w.changes := List.map_id' _
+    simp only [Event.renameRoots, EvKind.renameRoots, WindowBoundary.renamed, List.map_id, places, changes]
   | refBind r ts b =>
     obtain ⟨base, ks⟩ := b
     simp only [Event.renameRoots, EvKind.renameRoots, places]
     cases base <;> rfl
   | scopeEnd rs => simp only [Event.renameRoots, EvKind.renameRoots, List.map_id]
   | hostNow fn args call outcome writes accesses =>
-    have accs : accesses.map (Access.renamed id) = accesses := List.map_id' accesses
+    have accs : accesses.map (Access.renamed id) = accesses := by
+      have eq : Access.renamed id = id := by
+        funext a
+        simp only [Access.renamed, Place.renamed_id, List.map_id, id_eq]
+      rw [eq, List.map_id]
     simp only [Event.renameRoots, EvKind.renameRoots, Held.renamed_id, helds, accs]
   | hostProduce call outcome writes => simp only [Event.renameRoots, EvKind.renameRoots, Held.renamed_id, helds]
   | _ => rfl
@@ -387,17 +409,18 @@ variable {P : Type} {F : Event → Event}
 theorem Machine.named_emit (m : Machine P) (s : StrandId) (ks ks' : List EvKind)
     (events : ∀ o, (ks.map fun k => F { strand := s, kind := k, origin := o }) =
       ks'.map fun k => { strand := s, kind := k, origin := o })
-    (ended : ks'.foldl Machine.noteBindingEvent m.endedBindings = ks.foldl Machine.noteBindingEvent m.endedBindings) :
+    (ended : ks'.foldl Machine.noteBindingEvent m.endedBindings = ks.foldl Machine.noteBindingEvent m.endedBindings)
+    (windows : ks'.foldl Machine.noteMemberWindow m.memberWindows = ks.foldl Machine.noteMemberWindow m.memberWindows) :
     (m.named g F).emit s ks' = (m.emit s ks).named g F := by
   have origin : (m.named g F).originOf s = m.originOf s := rfl
   unfold Machine.emit
   rw [origin]
   cases h : m.record with
   | true =>
-    simp only [h, ite_true, Machine.named, Machine.noteBindings, ended, Array.map_append, List.map_toArray,
+    simp only [h, ite_true, Machine.named, Machine.noteBindings, windows, ended, Array.map_append, List.map_toArray,
       List.map_map, Function.comp_def, events]
   | false =>
-    simp only [h, Bool.false_eq_true, ite_false, Machine.named, Machine.noteBindings, ended]
+    simp only [h, Bool.false_eq_true, ite_false, Machine.named, Machine.noteBindings, windows, ended]
 
 /-- How a trace's events are read where a strand releases what a place holds:
 the consumption of the place is that of the place under its other name, and
@@ -422,7 +445,7 @@ private theorem endHandle_named {s : StrandId} {p : Place} (seen : ReleaseSeen g
     · rfl
     · have set_ : (m.named g F).setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 } =
           (m.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).named g F := rfl
-      rw [set_, Machine.named_emit _ s [.handleEnd o] [.handleEnd o] (fun x => congrArg (· :: []) (seen.handle o x)) rfl]
+      rw [set_, Machine.named_emit _ s [.handleEnd o] [.handleEnd o] (fun x => congrArg (· :: []) (seen.handle o x)) rfl rfl]
       split <;> rfl
 
 private theorem endHandles_named {s : StrandId} {p : Place} (seen : ReleaseSeen g F s p) :
@@ -460,7 +483,7 @@ theorem release_named (inj : ∀ a b, g a = g b → a = b) {s : StrandId} {p : P
       have one : Machine.emit { m.named g F with store := store.renamed g } s
             [.access { kind := .consume, place := p.renamed g }] =
           (Machine.emit { m with store } s [.access { kind := .consume, place := p }]).named g F :=
-        Machine.named_emit { m with store } s _ _ (fun o => congrArg (· :: []) (seen.consumed o)) rfl
+        Machine.named_emit { m with store } s _ _ (fun o => congrArg (· :: []) (seen.consumed o)) rfl rfl
       cases h with
       | ref _ _ => exact congrArg (fun x => Except.ok (x, [])) one
       | range _ _ _ => exact congrArg (fun x => Except.ok (x, [])) one
@@ -470,7 +493,7 @@ theorem release_named (inj : ∀ a b, g a = g b → a = b) {s : StrandId} {p : P
         split
         · exact endHandles_named seen _ _
         · rw [Machine.named_emit _ s [.free v.allocations] [.free v.allocations]
-            (fun o => congrArg (· :: []) (seen.freed _ o)) rfl]
+            (fun o => congrArg (· :: []) (seen.freed _ o)) rfl rfl]
           exact endHandles_named seen _ _
 
 end Releases
@@ -501,38 +524,10 @@ theorem release_asSource (walk : Owned → List ObjId) (m : Machine SourcePt) (s
 
 namespace MemberValid
 
-/-- An event leaves a reference valid: the one root `r` holds, which selects
-`ts` with support `base` [REF-2]. -/
-def survives (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Bool :=
-  !(completesState r ts base e) &&
-    match invEvOf (fun _ => none) e with
-    | some ev =>
-      !(ts.any (invalidates machineRel ev)) && !(base.endedBy ev) &&
-        !(match ev with
-          | .scopeEnd rs => rs.contains r
-          | _ => false)
-    | none => true
-
-theorem valid_push {t : History} {e : Event} {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
-    (last : lastBind t r = some (i, ts, base)) (same : lastBind (t.push e) r = lastBind t r) :
-    refValid (t.push e) r = (refValid t r && survives r ts base e) := by
-  have lt : i < t.size := OtherSteps.last_below last
-  have there : (t.push e)[t.size]? = some e := by simp
-  simp only [refValid, refValidWith, same, last, Array.size_push, List.range_succ, List.filter_append,
-    List.all_append]
-  congr 1
-  · rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
-    refine forall_congr' fun k => ?_
-    refine imp_congr_right fun hk => ?_
-    rw [Creation.get_old t e (List.mem_range.mp (List.mem_filter.mp hk).1)]
-  · simp only [List.filter_cons, lt, decide_true, ite_true, List.filter_nil, List.all_cons, List.all_nil,
-      Bool.and_true, there, survives]
-    cases invEvOf (fun _ => none) e with
-    | none => rfl
-    | some ev => cases ev <;> rfl
+abbrev survives := survivesWith (fun _ => none)
 
 def support (g : Root → Root) (b : RefSupport) : RefSupport :=
-  ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.keyed⟩, b.selectors.map (Place.renamed g)⟩
+  ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.start⟩, b.selectors.map (Place.renamed g)⟩
 
 theorem support_places (b : RefSupport) : (support g b).places = b.places.map (Place.renamed g) := by
   obtain ⟨base, ks⟩ := b
@@ -548,6 +543,69 @@ private theorem contains_renamed (inj : ∀ a b, g a = g b → a = b) (rs : List
   induction rs with
   | nil => rfl
   | cons x xs ih => simp only [List.map_cons, List.contains_cons, beq_names inj, ih]
+
+private theorem window_renamed (inj : ∀ a b, g a = g b → a = b)
+    (w : WindowBoundary) (r : Root) (ts : List Place) (b : RefSupport) :
+    (w.renamed g).ends (g r) (ts.map (Place.renamed g)) (support g b) = w.ends r ts b := by
+  have equal : ∀ p q : Place, (p.renamed g == q.renamed g) = (p == q) := by
+    intro p q
+    rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff_eq]
+    constructor
+    · intro h
+      have roots := inj p.root q.root (congrArg Place.root h)
+      have paths : p.path = q.path := by
+        have same := congrArg Place.path h
+        exact same
+      cases p; cases q
+      rw [Place.mk.injEq]
+      exact ⟨roots, paths⟩
+    · exact congrArg (Place.renamed g)
+  have matchBase : ∀ (o : Option Place) (p : Place),
+      (o.map (Place.renamed g) == some (p.renamed g)) = (o == some p) := by
+    intro o p
+    cases o with
+    | none => rfl
+    | some q => rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff_eq, Option.map_some, Option.some.injEq,
+        Option.some.injEq, ← beq_iff_eq, equal, beq_iff_eq]
+  have inside : ∀ (o : Option Place) (p : Place),
+      (o.map (Place.renamed g)).any (fun q => intoWindowAt q (p.renamed g)) =
+        o.any (fun q => intoWindowAt q p) := by
+    intro o p
+    cases o <;> simp [Option.any, intoWindowAt, Place.renamed, beq_names inj]
+  have lost : ∀ (x : WindowExtent) (p : Place), (x.renamed g).lost (p.renamed g) = x.lost p := by
+    intro x p
+    simp only [WindowExtent.lost, WindowExtent.renamed, intoWindowAt, Place.renamed, beq_names inj] <;> rfl
+  have atPlace : ∀ p : Place, (w.renamed g).endsAt (p.renamed g) = w.endsAt p := by
+    intro p
+    have ops : ∀ o : WinOp, o.invalidation (w.renamed g).operands (p.renamed g) = o.invalidation w.operands p := by
+      intro o
+      simp only [WinOp.invalidation, WindowBoundary.renamed, List.length_map, List.getElem?_map, inside]
+    have marks : (w.renamed g).changes.any (fun x => x.lost (p.renamed g)) = w.changes.any fun x => x.lost p := by
+      simp only [WindowBoundary.renamed, List.any_map, Function.comp_def, lost]
+    unfold WindowBoundary.endsAt
+    rw [marks]
+    simp only [ops] <;> rfl
+  have lostRun : ∀ (y : WindowExtent) (x : RunBase),
+      (y.renamed g).lostRun ⟨x.toPlace.renamed g, x.start⟩ ts.length = y.lostRun x ts.length := by
+    intro y x
+    unfold WindowExtent.lostRun
+    rw [lost]
+    change (_ || (y.base.renamed g == x.toPlace.renamed g && _)) = _
+    rw [equal] <;> rfl
+  have atRun : ∀ x : RunBase,
+      (w.renamed g).endsRun ⟨x.toPlace.renamed g, x.start⟩ ts.length = w.endsRun x ts.length := by
+    intro x
+    unfold WindowBoundary.endsRun
+    rw [atPlace]
+    cases op : w.operation <;>
+      simp [WindowBoundary.renamed, op, Option.any, List.any_map, Function.comp_def, matchBase, lostRun]
+  unfold WindowBoundary.ends
+  have holders : (w.renamed g).holders.contains (g r) = w.holders.contains r :=
+    contains_renamed inj _ _
+  rw [holders, any_renamed ts atPlace]
+  obtain ⟨base, selectors⟩ := b
+  cases base <;> simp only [support, any_renamed selectors atPlace, List.length_map,
+    Option.map_none, Option.map_some, Option.any, atRun]
 
 private theorem atomic_of_renamed {k : EvKind} {o : ObjId} (h : k.renamed g = .atomicEnd o) :
     k = .atomicEnd o := by
@@ -567,7 +625,7 @@ theorem survives_renamed (inj : ∀ a b, g a = g b → a = b) (r : Root) (ts : L
     Creation.completes_other fun o h => (calm o h).1
   have there : completesState (g r) (ts.map (Place.renamed g)) (support g b) (e.renamed g) = false :=
     Creation.completes_other fun o h => (calm o (atomic_of_renamed (g := g) (k := e.kind) h)).2
-  unfold survives
+  unfold survives survivesWith
   rw [here, there]
   have write : ∀ w : Place,
       ((ts.map (Place.renamed g)).any (invalidates machineRel (.write (w.renamed g))) =
@@ -607,7 +665,7 @@ theorem survives_renamed (inj : ∀ a b, g a = g b → a = b) (r : Root) (ts : L
   obtain ⟨s, k, o, by_⟩ := e
   cases k with
   | access a =>
-    obtain ⟨kind, place, claim, mark⟩ := a
+    obtain ⟨kind, place, claim, mark, deferred⟩ := a
     have written := both (write place) (rfl : false = false)
     have consumed := both (consume place) (rfl : false = false)
     cases kind with
@@ -616,7 +674,19 @@ theorem survives_renamed (inj : ∀ a b, g a = g b → a = b) (r : Root) (ts : L
     | consume =>
       cases mark with
       | true => exact written
-      | false => exact consumed
+      | false =>
+        simp only [Event.renamed, EvKind.renamed, EvKind.renameRoots, Access.renamed,
+          invEvOf, contains_renamed inj, Bool.false_or]
+        cases h : deferred.contains r
+        · exact consumed
+        · exact written
+  | window w =>
+    have holders : (w.renamed g).holders.contains (g r) = w.holders.contains r :=
+      contains_renamed inj _ _
+    simp only [Event.renamed, EvKind.renamed, EvKind.renameRoots, invEvOf, holders,
+      window_renamed inj]
+    cases w.holders.contains r <;>
+      simp [RefSupport.endedBy, support_places, List.any_map, Function.comp_def, invalidates] <;> rfl
   | scopeEnd rs =>
     have ended := both (scope rs) (contains_renamed inj rs r)
     exact ended
@@ -674,7 +744,8 @@ theorem valid_append (inj : ∀ a b, g a = g b → a = b) {r : Root} : ∀ (new 
       have same := last_other (t := t) other
       have same' := last_other (t := t') (other_renamed inj other)
       refine valid_append inj new _ _ k ts b size' (same.trans last) (same'.trans last') ?_ rest
-      rw [valid_push last same, valid_push last' same', valid, survives_renamed inj r ts b (calm e List.mem_cons_self)]
+      rw [OtherSteps.valid_push_same last same, OtherSteps.valid_push_same last' same', valid]
+      exact congrArg (fun v => refValid t r && v) (survives_renamed inj r ts b (calm e List.mem_cons_self))
 
 end MemberValid
 

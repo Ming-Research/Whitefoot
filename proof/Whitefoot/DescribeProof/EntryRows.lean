@@ -12,7 +12,7 @@ public import Whitefoot.OwnProofs.Overlap
 # The row that starts an activation, and what its edge gives (part L8, #1992)
 
 An activation that arrives for the first time after the program's start was
-started by the row its caller ran in the machine before (`first_began`). The
+started by an earlier row, possibly followed by cleanup (`first_origin`). The
 row is the source's (`source_begins`), and it enters a function of the source or
 a definition the build supplies. The symbolic code gives what the one entered is
 given at the row's point (`EntryCalls.row_begins`). `PassedTo` says all of this
@@ -237,6 +237,23 @@ structure Bound (m : Machine SourcePt) (store : Store) (act : ActId) (args : Lis
   fresh : ∀ x, store.root? (.binding act x) = none
   valid : ∀ x v ts, (x, v) ∈ args → v.targets = some ts → refValid m.trace (.binding act x) = true
 
+/-- The incoming activation still has exactly its initial bindings.
+Cleanup may have removed roots of the outgoing activation. -/
+structure EntryBindings (m : Machine SourcePt) (store : Store) (act : ActId) (args : List (String × Held)) : Prop where
+  roots : ∀ x, m.store.root? (.binding act x) = (bindArgs store act args).root? (.binding act x)
+  distinct : (args.map (·.1)).Nodup
+  fresh : ∀ x, store.root? (.binding act x) = none
+
+theorem Bound.bindings {m : Machine SourcePt} {store : Store} {act : ActId} {args : List (String × Held)}
+    (h : Bound m store act args) : EntryBindings m store act args :=
+  ⟨fun _ => by rw [h.stored], h.distinct, h.fresh⟩
+
+theorem EntryBindings.placed {m : Machine SourcePt} {store : Store} {act : ActId} {args : List (String × Held)}
+    (h : EntryBindings m store act args) (x : String) (v : Held) (mem : (x, v) ∈ args) :
+    m.store.root? (.binding act x) = some v := by
+  rw [h.roots]
+  exact bindArgs_lookup store act args h.distinct mem
+
 /-- The entering row names exactly the bindings of the callee at its entry point. -/
 theorem entering_names {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
     {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
@@ -248,15 +265,16 @@ theorem entering_names {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : V
   unfold stepRealizes stepRealizesAt at h
   split at h
   · cases h
-  · rename_i c0 st0 node _
+  · rename_i c0 st0 node ctx
     simp only [Bool.and_eq_true] at h
     have acts := h.1.1
     simp only [stepActs, Bool.and_eq_true] at acts
     have control := acts.2
+    have matched := control
     unfold controlMatches at control
     generalize nodeReleases c0 st0 node.evs = pair at control
     obtain ⟨_, _⟩ := pair
-    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩
     · dsimp only at control
       rw [Bool.and_eq_true] at control
       have control := control.2
@@ -273,6 +291,9 @@ theorem entering_names {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : V
       · simp only [Bool.and_eq_true, beq_iff_eq] at control
         exact ⟨_, control.1.1.1, control.1.1.2.1⟩
       · cases control
+    · obtain ⟨_, here, names, _⟩ := controlMatches_tail matched
+      obtain ⟨b, hb, _, _, rfl⟩ := nodeAt?_some ctx
+      exact ⟨fn, here, by rw [hb]; exact names⟩
 
 /-- A row that enters a function binds each of its body's names once. -/
 theorem entering_distinct {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
@@ -313,13 +334,21 @@ theorem owed_row (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} 
   | call entry xs dests resume =>
     cases passed
     obtain ⟨e, enters, placed⟩ := fired
-    obtain ⟨at_, given, side⟩ := EntryCalls.owed_enters reads caller hf named stands enters placed listed
+    obtain ⟨at_, given, side⟩ := EntryCalls.owed_enters reads caller hf named stands enters placed (fun _ _ _ => enters.plain) listed
     exact ⟨entry, .inl ⟨dests, resume, rfl⟩, at_, given, side.imp And.right And.right⟩
   | start entry xs dest next walk =>
     cases passed
-    obtain ⟨e, enters, placed⟩ := fired
-    obtain ⟨at_, given, side⟩ := EntryCalls.owed_enters reads caller hf named stands enters (.inl placed) listed
-    exact ⟨entry, .inr ⟨dest, next, walk, rfl⟩, at_, given, side.imp And.right And.right⟩
+    obtain ⟨e, enters, s, rowed, start⟩ := fired
+    obtain ⟨at_, given, side⟩ := EntryCalls.owed_enters reads caller hf named stands enters (.inl ⟨s, rowed, start.call⟩)
+      (EntryCalls.start_ordinary rowed start) listed
+    exact ⟨entry, .inr (.inl ⟨dest, next, walk, rfl⟩), at_, given, side.imp And.right And.right⟩
+  | tail entry xs rel =>
+    cases passed
+    obtain ⟨point, s, e, rowed, _, kind, at_, transfers⟩ := fired
+    obtain ⟨same, into, dc, _, given⟩ :=
+      EntryCalls.transfer_listed reads caller hf named stands rowed kind at_ transfers listed
+    exact ⟨entry, .inr (.inr ⟨rel, rfl⟩), .inl ⟨f, hf, point, same.symm⟩,
+      ⟨_, _, _, _, dc, given⟩, .inl into⟩
   | _ => cases passed
 
 /-- What the row of a call or a start binds where it begins an activation that
@@ -338,52 +367,136 @@ theorem row_bound {w : Witness R} {permits : HostPermits} {made : Machine Source
       h.source row.ran new x,
     valid (PlaceFrame.reached h.reaches).1⟩
 
+theorem replacement_bound {w : Witness R} {permits : HostPermits} {made installed : Machine SourcePt}
+    {s : StrandId} {g : Frame SourcePt} {ps : List Pending} {held : List ObjId}
+    (runs : RunsAt w permits src env entryStart received made)
+    (replacement : Replaced (R.started src entryStart received) made installed s g ps held)
+    {old : ActId} (initial : ∀ j ∈ ps, EntryRecords.Cleanup old j) :
+    ∃ st f callers store events args rel,
+      RanRow (R.started src entryStart received) made s st f callers store events (.tail g.point args rel) ∧
+      g.dests = f.dests ∧ ¬ FrameStep.Allocated made g.act ∧ Bound installed store g.act args ∧
+      f.act = old ∧ st.holding = held ∧ Pending.drop f.act ∈ ps := by
+  have fresh := EntryRecords.transfer_fresh replacement
+  cases replacement with
+  | @tail _ f _ _ _ entry args rel row stored valid =>
+    obtain ⟨_, _, _, real⟩ := row.realized runs
+    have enters : Entering (.tail entry args rel) entry args := .inr (.inr ⟨rel, rfl⟩)
+    have distinct := entering_distinct runs.source.1.2.2.2.2.2.2.2.2.1 enters real
+    have bounds := (PlaceFrame.reached runs.reaches).2.2
+    have bound := row_bound runs row distinct (fun mem => Nat.lt_irrefl _ (bounds.number _ mem)) stored valid
+    exact ⟨_, _, _, _, _, _, _, row, rfl, fresh, bound,
+      initial (.drop f.act) (List.mem_append.mpr (.inr List.mem_cons_self)), rfl,
+      List.mem_append.mpr (.inr List.mem_cons_self)⟩
+
+/-- Recover the actual argument row and its immediate binding store from
+the path to first readiness. The suffix includes the installation step so
+that intervening turns cannot change which argument evaluation is used.
+Only the installation store is claimed to be exactly the bound store. -/
+theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {y : Strand SourcePt} {g : Frame SourcePt}
+    (path : Clearing (R.started src entryStart received) env g m prior y)
+    (h : LandsAt w permits src env entryStart received m)
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) :
+    ∃ made earlier installed st f callers store events args rel,
+      (installed :: made :: earlier) <:+ (m :: prior) ∧ (made :: earlier) <:+ prior ∧
+      RanRow (R.started src entryStart received) made y.id st f callers store events (.tail g.point args rel) ∧
+      g.dests = f.dests ∧ ¬ FrameStep.Allocated made g.act ∧ Bound installed store g.act args ∧
+      ConstantsKept.ConstsSame made.store m.store ∧ installed.trace.toList <+: m.trace.toList ∧
+      (∀ x, lastBind m.trace (.binding g.act x) = lastBind installed.trace (.binding g.act x)) ∧
+      EntryBindings m store g.act args ∧
+      (∀ x, EntryRecords.Survives y.id y.holding f.act (.binding g.act x)) ∧
+      (∀ x v ts, (x, v) ∈ args → v.targets = some ts → ∀ p ∈ ts ++ v.support.places,
+        EntryRecords.Survives y.id y.holding f.act p.root) ∧
+      (m.ended = none → EntryRecords.Preserved (EntryRecords.Survives y.id y.holding f.act) installed m) ∧
+      (∀ a : ActId, a.1 = y.id → a ≠ f.act → a ≠ g.act → ∀ x,
+        m.store.root? (.binding a x) = store.root? (.binding a x)) ∧
+      (∃ z ∈ installed.strands, g ∈ z.frames) ∧
+      ∀ x v ts, (x, v) ∈ args → v.targets = some ts → ∃ i event,
+        installed.trace[i]? = some event ∧ event.kind = .refBind (.binding g.act x) ts v.support ∧
+        lastBind m.trace (.binding g.act x) = some (i, ts, v.support) := by
+  obtain ⟨made, _, installed, _, _, _, sub, before, _, row, _, grows, bindings, id_, _, ne,
+    initial, witness, heldSame, _, copies, preserved⟩ := EntryRecords.clearing_installation path h ex
+  have runs := h.earlier ex before
+  obtain ⟨st, f, callers, store, events, args, rel, ran, dests, fresh, bound, outgoing, held, drop⟩ :=
+    replacement_bound runs row initial
+  refine ⟨_, _, _, _, _, _, _, _, _, _, sub, before, ran, dests, fresh, bound, ?_, grows, bindings,
+    ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro x
+    exact ((reaches_keeps_constants (newest_reached ex)).1 x).trans
+      ((reaches_keeps_constants (h.earlier ex before).reaches).1 x).symm
+  · exact ⟨fun x => (copies g.act id_ ne x).trans (bound.bindings.roots x), bound.distinct, bound.fresh⟩
+  · exact fun _ => ⟨id_, fun _ eq => ne ((Root.binding.inj eq).1.trans outgoing)⟩
+  · intro x v ts mem targets p hp
+    obtain ⟨z, hz, pending, rest, top⟩ := witness
+    have below := StackOrder.replacedRefs (h.suffix ex sub).landed.arrived hz (a := f.act)
+      (by rw [pending]; exact drop) top (bound.bindings.placed x v mem) targets
+    obtain ⟨live, t, found, _, empty, mode, _, _⟩ := ran.ready
+    have same := Option.some.inj (found.symm.trans ran.found)
+    subst t
+    have run : RunningFrame (R.started src entryStart received) env made y.id st f :=
+      ⟨runs.reaches, live, ran.found, empty, mode, callers, ran.frames⟩
+    have here : f ∈ st.frames := by rw [ran.frames]; exact List.mem_cons_self
+    have fid := (ExitHistory.frame_ids runs.source live (List.mem_of_find?_eq_some ran.found) f here).trans
+      (ReplaySteps.foundId ran.found)
+    have leaves := StateHeld.row_leaves atomicStackHolds runs.source (Realized.run_running.mpr run) ran.frames
+      (show (w.realized src env entryStart received).result made st f =
+        .ok store events (.tail g.point args rel) from ran.ran)
+    have states : ExitFacts.rootsOf ts v.support (ExitFacts.stateHeld y.holding) := by
+      apply uses_held
+      intro o uses
+      rw [← heldSame, ← held]
+      exact StateHeld.named_held atomicStackHolds runs.source live ran.found f here o
+        (leaves.tails _ _ _ rfl o ⟨x, v, ts, mem, targets, uses⟩)
+    have safe : ExitFacts.rootsOf ts v.support (EntryRecords.Survives y.id y.holding f.act) :=
+      StrandLocal.rootsOf_and below states fun r near state =>
+        ⟨StrandLocal.readable_of_accessible fid r near.1 state, near.2⟩
+    exact (List.mem_append.mp hp).elim (safe.1 p) (safe.2 p)
+  · rw [outgoing]
+    exact preserved
+  · intro a strand outside different x
+    rw [copies a strand (fun eq => outside (eq.trans outgoing.symm)), bound.stored]
+    exact bindArgs_other _ _ _ _ (fun _ eq => different (Root.binding.inj eq).1)
+  constructor
+  · obtain ⟨z, hz, _, _, top⟩ := witness
+    exact ⟨z, hz, by rw [top]; simp⟩
+  intro x v ts mem targets
+  have root : installed.store.root? (.binding g.act x) = some v := by
+    rw [bound.stored]
+    exact bindArgs_lookup _ _ _ bound.distinct mem
+  obtain ⟨i, _, last, event, atIndex, kind⟩ :=
+    ExitHistory.recordedAt (h.suffix ex sub).landed.arrived _ _ _ root targets
+  exact ⟨i, event, atIndex, kind, (bindings x).trans last⟩
+
 /-- At a described machine, a strand that executes a row next has a traced
 arrival and a state of the symbolic code at its point. -/
 theorem ready_state {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env entryStart received)
-    (covered : StepStaysCovered) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    (covered : RunsCovered) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     (described : R.Described src env entryStart (made :: earlier)) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready made s f) (source : R.InSource src f.point) : ∃ inputs st,
       R.Walked src s f.readAct (made :: earlier) (SPt.of f.point) (R.reading src made earlier s f) inputs ∧
         R.stateAt src (SPt.of f.point) = some st := by
   obtain ⟨inputs, walked, _⟩ := described.1 s f ready source
   have traced := walked.traced
-  obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
-    inputs h.laws h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) (traced_run traced)
+  obtain ⟨st, _, state, _⟩ := covered R src h.accepts h.reads h.laws h.sound _ _ inputs (traced_run traced)
   exact ⟨inputs, st, walked, state⟩
 
-/-- No row of the source at a described machine ends in a self-tail transfer:
-the arrival has a state, and acceptance leaves no such call at a point with one
-(`EntryCalls.no_transfer`). -/
-theorem source_never_tails {w : Witness R} {permits : HostPermits} {made : Machine SourcePt} (h : RunsAt w permits src env entryStart received made)
-    (covered : StepStaysCovered) {earlier : List (Machine SourcePt)}
-    (described : R.Described src env entryStart (made :: earlier)) {s : StrandId} {st0 : Strand SourcePt}
+/-- The transfer installs the entry of the very function whose statement
+ran, including when the statement uses a moved part. -/
+theorem transfer_entry {w : Witness R} {permits : HostPermits} {made : Machine SourcePt}
+    (h : RunsAt w permits src env entryStart received made)
+    (covered : RunsCovered) {earlier : List (Machine SourcePt)}
+    (described : R.Described src env entryStart (made :: earlier)) {s : StrandId} {st : Strand SourcePt}
     {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store} {events : List RowEvent}
     {entry : SourcePt} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
-    (row : RanRow (R.started src entryStart received) made s st0 f callers store events (.tail entry args rel))
-    (source : R.InSource src f.point) : False := by
+    (row : RanRow (R.started src entryStart received) made s st f callers store events (.tail entry args rel)) :
+    ∃ g ∈ (R.source src).fns, entry = entryOf g ∧ f.point.fn = g.name := by
   have caller := Others.ready_plain h row.ready
-  obtain ⟨_, _, _, state⟩ := ready_state h.static covered described row.ready source
-  exact EntryCalls.row_begins h.accepts h.reads caller state
+  obtain ⟨_, _, _, state⟩ := ready_state h.static covered described row.ready
+    (SiteCode.has_of_ran h.contexts.sites caller row.ran)
+  obtain ⟨g, mem, named, _, _, fired⟩ := EntryCalls.row_fired h.accepts h.reads caller state
     (source_begins (ph := 0) caller (by exact fun no => no) row.ran)
-
-/-- So no row does, as only points of the source have one (`SiteCode.has_of_ran`). -/
-theorem never_tails {w : Witness R} {permits : HostPermits} {made : Machine SourcePt} (h : RunsAt w permits src env entryStart received made)
-    (covered : StepStaysCovered) {earlier : List (Machine SourcePt)}
-    (described : R.Described src env entryStart (made :: earlier)) {s : StrandId} {st0 : Strand SourcePt}
-    {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store} {events : List RowEvent}
-    {entry : SourcePt} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))} :
-    ¬ RanRow (R.started src entryStart received) made s st0 f callers store events (.tail entry args rel) :=
-  fun row => source_never_tails h covered described row
-    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h row.ready) row.ran)
-
-theorem noTransfer_before {w : Witness R} {permits : HostPermits}
-    {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered)
-    {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env entryStart received m prior) :
-    EntryRecords.NoTransfer R src entryStart received prior :=
-  fun _ _ sub => never_tails (h.earlier so.execution sub) covered
-    (so.before _ sub)
+  obtain ⟨point, _⟩ := fired
+  exact ⟨g, mem, point, named⟩
 
 theorem passArgs_names : ∀ (ps : List (String × PassMode)) (hs : List Held) (args : List (String × Held)),
     passArgs ps hs = .ok args → args.map (·.1) = ps.map (·.1)
@@ -412,15 +525,21 @@ theorem supplied_distinct (accepts : R.Accepts src) (reads : R.Reads src) (decla
     {entry : SourcePt} {args : List (String × Held)} (enters : Entering ctl entry args)
     (outside : ¬ R.InSource src entry) : (args.map (·.1)).Nodup := by
   have begins : ¬ BeginsNone 0 ctl := by
-    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact fun no => no
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ <;> exact fun no => no
   obtain ⟨f, hf, named, s0, stands, fired⟩ :=
     EntryCalls.row_fired accepts reads caller state (source_begins caller begins ran)
   obtain ⟨marked, e, bound⟩ : ∃ marked e, Enters (R.params src) (R.source src) f.name marked e entry args := by
-    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩
     · obtain ⟨e, enters, _⟩ := fired
       exact ⟨_, e, enters⟩
     · obtain ⟨e, enters, _⟩ := fired
       exact ⟨_, e, enters⟩
+    · obtain ⟨point, _⟩ := fired
+      apply False.elim
+      apply outside
+      show ((R.source src).fn? entry.fn).isSome = true
+      rw [point, (entry_point f).1]
+      exact Option.isSome_iff_exists.2 ⟨f, found_fn reads hf⟩
   rcases bound.bound with ⟨g, hg, rfl⟩ | ⟨offset, t, there, kind, hs, xs, passes, rfl⟩
   · refine absurd ?_ outside
     show ((R.source src).fn? (entryOf g).fn).isSome = true
@@ -452,7 +571,7 @@ theorem supplied_distinct (accepts : R.Accepts src) (reads : R.Reads src) (decla
 passes it. -/
 theorem row_passes {w : Witness R} {permits : HostPermits} {made : Machine SourcePt}
     (h : RunsAt w permits src env entryStart received made)
-    (covered : StepStaysCovered) {earlier : List (Machine SourcePt)}
+    (covered : RunsCovered) {earlier : List (Machine SourcePt)}
     (described : R.Described src env entryStart (made :: earlier))
     (calls : CallsTake R src env entryStart made earlier) {s : StrandId}
     {st0 : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store}
@@ -479,7 +598,7 @@ theorem row_passes {w : Witness R} {permits : HostPermits} {made : Machine Sourc
       (traced_run walked.traced) taken.1
     exact ⟨st, before, info, inputs, a1, values, row.ready, row.found, row.ran, enters, by rw [callee]; exact at_,
       state, walked.traced, owed, given, taken, wellFormed, folds, covers⟩
-  rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩
+  rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩ | ⟨_, rfl⟩
   · refine ⟨false, EntryCalls.row_begins h.accepts h.reads caller state
       (source_begins (ph := 0) caller (by exact fun no => no) row.ran), ?_⟩
     rintro before info (⟨_, q, after, into⟩ | ⟨no, _⟩)
@@ -492,6 +611,12 @@ theorem row_passes {w : Witness R} {permits : HostPermits} {made : Machine Sourc
     · cases no
     · exact (calls.starts described s f st0 row.ready row.found before info st inputs starts state walked store events
         entry args dest next walk row.ran).2
+  · refine ⟨false, EntryCalls.row_begins h.accepts h.reads caller state
+      (source_begins (ph := 0) caller (by exact fun no => no) row.ran), ?_⟩
+    rintro before info (⟨_, q, after, into⟩ | ⟨no, _⟩)
+    · exact (calls.calls described s f st0 row.ready row.found q before info after st inputs into state walked store
+        events _ row.ran rfl).2
+    · cases no
 
 /-- Where the point entered is in the source, the row passes this to a function
 of the source. -/
@@ -515,7 +640,7 @@ theorem PassedTo.source {made : Machine SourcePt} {earlier : List (Machine Sourc
 and a library definition's by its declaration. -/
 theorem row_distinct {w : Witness R} {permits : HostPermits} {made : Machine SourcePt}
     (h : RunsAt w permits src env entryStart received made)
-    (covered : StepStaysCovered) {earlier : List (Machine SourcePt)}
+    (covered : RunsCovered) {earlier : List (Machine SourcePt)}
     (described : R.Described src env entryStart (made :: earlier)) {s : StrandId}
     {st0 : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store}
     {events : List RowEvent} {c : Control SourcePt}
@@ -533,7 +658,7 @@ theorem row_distinct {w : Witness R} {permits : HostPermits} {made : Machine Sou
 `PassedTo` says, and binds its arguments over the row's store (`Bound`).
 `stands` says that a row which calls or starts is one of the source. -/
 theorem began_with {w : Witness R} {permits : HostPermits} {m made : Machine SourcePt}
-    (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered) {earlier : List (Machine SourcePt)}
+    (h : LandsAt w permits src env entryStart received m) (covered : RunsCovered) {earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env entryStart received m (made :: earlier))
     (calls : CallsTake R src env entryStart made earlier)
     (stands : ∀ {s st g callers store events c entry args},
@@ -555,30 +680,11 @@ theorem began_with {w : Witness R} {permits : HostPermits} {m made : Machine Sou
     exact ⟨_, _, _, _, _, _, _, st, before, info, inputs, a1, values, bound, passed⟩
   | start row stored valid =>
     have bound := row_bound runs row
-      (row_distinct runs covered described row (.inr ⟨_, _, _, rfl⟩) (stands row (.inr ⟨_, _, _, rfl⟩)))
+      (row_distinct runs covered described row (.inr (.inl ⟨_, _, _, rfl⟩)) (stands row (.inr (.inl ⟨_, _, _, rfl⟩))))
       (fun mem => Nat.lt_irrefl _ (bounds.child _ _ mem)) stored valid
     obtain ⟨st, before, info, inputs, a1, values, passed⟩ :=
-      row_passes runs covered described calls row (.inr ⟨_, _, _, rfl⟩) (stands row (.inr ⟨_, _, _, rfl⟩))
+      row_passes runs covered described calls row (.inr (.inl ⟨_, _, _, rfl⟩)) (stands row (.inr (.inl ⟨_, _, _, rfl⟩)))
     exact ⟨_, _, _, _, _, _, _, st, before, info, inputs, a1, values, bound, passed⟩
-
-/-- What an activation of a source function that arrives for the first time
-after the program's start was started with. -/
-theorem entered {w : Witness R} {permits : HostPermits} {m made : Machine SourcePt}
-    (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered)
-    {earlier : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m (made :: earlier))
-    (calls : CallsTake R src env entryStart made earlier) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
-    (source : R.InSource src f.point) (first : R.lastPoint src (made :: earlier) s f = none) :
-    ∃ caller g st0 store events c fn args st before info inputs a1 values,
-      f.point = entryOf fn ∧ Bound m store f.act args ∧
-        Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values := by
-  have runs := h.earlier so.execution (List.suffix_refl _)
-  have began := first_began h so.execution ready
-    (fun n later sub => never_tails (h.earlier so.execution sub) covered (so.before _ sub)) first
-  obtain ⟨caller, g, st0, store, events, c, args, st, before, info, inputs, a1, values, bound, passed⟩ :=
-    began_with h covered so calls (fun row _ => SiteCode.has_of_ran h.contexts.sites
-      (Others.ready_plain runs row.ready) row.ran) began
-  obtain ⟨fn, at_, passed⟩ := passed.source h.declarations source
-  exact ⟨caller, g, st0, store, events, c, fn, args, st, before, info, inputs, a1, values, at_, bound, passed⟩
 
 end Source
 

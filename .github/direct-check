@@ -685,6 +685,16 @@ def landings(base):
     the merge of a work."""
     works, previous = [], base
     listed = git("rev-list", "--first-parent", "--reverse", "--parents", base + "..HEAD").splitlines()
+    # A focused check can name the main merged into the batch, a second
+    # parent. Recover the original first parent only for that recorded merge.
+    if listed and listed[0].split()[1] != base:
+        original = listed[0].split()[1]
+        for line in listed:
+            commit, _, *merged = line.split()
+            if merged == [base] and git("show", "-s", "--format=%s", commit) == f"Merge main at {base}":
+                if git("merge-base", original, base) == original:
+                    base = previous = original
+                break
     for number, line in enumerate(listed, 1):
         commit, parent, *merged = line.split()
         if parent != previous or not (works or merged):
@@ -1190,8 +1200,10 @@ def compiling(state, proc=Path("/proc")):
 
 def lean_over_limit(limit, state, proc=Path("/proc")):
     """The Lean process with the largest peak, where that is over the limit, and what is said of it."""
-    # VmHWM includes a peak between polls. Virtual size also includes Lean's
-    # large address reservations and is not a measure of memory in use.
+    # VmHWM includes a peak between polls. The build files Lean maps, 3.3 GiB for
+    # an import of the whole model, count in it, but all processes share them and
+    # the kernel can drop them, so they are taken off. Virtual size also includes
+    # Lean's large address reservations and is not a measure of memory in use.
     largest = 0
     for path in proc.glob("[0-9]*/status"):
         try:
@@ -1199,12 +1211,14 @@ def lean_over_limit(limit, state, proc=Path("/proc")):
             if not status.startswith("Name:\tlean\n"):
                 continue
             peak = re.search(r"^VmHWM:\s+(\d+)", status, re.M)
-            if peak and int(peak[1]) > largest:
+            mapped = re.search(r"^RssFile:\s+(\d+)", status, re.M)
+            own = int(peak[1]) - int(mapped[1] if mapped else 0) if peak else 0
+            if own > largest:
                 args = path.with_name("cmdline").read_bytes().decode(errors="replace").split("\0")
                 # The header and axiom checks send Lean input on stdin.
                 sources = state.get("building")
                 file = next((s for s in args if s.endswith(".lean")), sources or " ".join(args).strip())
-                largest = int(peak[1])
+                largest = own
                 if largest > limit * 1024**2:
                     return int(path.parent.name), f"Lean exceeded {limit} GiB while building {file} ({largest / 1024:.0f} MiB)"
                 if file:

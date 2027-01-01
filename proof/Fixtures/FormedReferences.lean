@@ -136,10 +136,10 @@ def loop (p : SPos) : SourceSite := { fn := "main", first := p, form := .loop }
 def run (p : SPos) (n : Nat) : SourceSite := { fn := "main", first := p, count := n }
 
 /-- `q` copies `r`, which leads to the element of `a` at `k`; then `k` is
-assigned and `r` rebound. -/
+assigned and `r` rebound. The read of `q^` keeps both out of the last run. -/
 def copied : Source :=
   six ["  let k = 1_u64;", "  let r = &a[k];", "  let q = r;", "  set k = 2_u64;", "  set r = &a[0_u64];",
-    "  set q^ = 1_u64;", "  set a[0_u64] = 2_u64;"]
+    "  let n = q^;", "  set q^ = 1_u64;", "  set a[0_u64] = 2_u64;"]
 
 /-- The part `q` of the run that `r` led to. -/
 def cut : Source :=
@@ -168,7 +168,7 @@ def deeperLoop : SourceSite :=
   let guardPos := [4, 0, 0, 0, 0]
   { loop (guardPos ++ [0, 0]) with outer := [.statement guardPos guardPos] }
 
-#guard (sitesOf params deeper).contains ((run [4, 0, 0, 0, 0] 2).holding deeperLoop)
+#guard (sitesOf params deeper).contains ((run [4, 0, 0, 0, 0] 2).holding params deeper deeperLoop)
 #guard sitePermitted params deeper (loop [4, 0, 0, 0, 0, 0, 0])
 
 /-- `q`, declared before both loops, keeps what `r` led to in the round before,
@@ -188,8 +188,8 @@ def copiedRange : Source :=
   six (["  let k = 1_u64;", "  let r = &a[k..3_u64];"] ++ times 2 ["    let q = r;", "    set q^[i] = i;"])
 
 def cases : List Case := [
-  { what := "a copy of a reference rebound since", source := copied, site := run [6] 2, name := "q", array := ("a", [0]),
-    slots := [1], numbers := [[some 1]] },
+  { what := "a copy of a reference rebound since", source := copied, site := run [7] 2, name := "q",
+    array := ("a", [0]), slots := [1], numbers := [[some 1]] },
   { what := "a part of a run whose reference is rebound since", source := cut, site := run [6] 2, name := "q",
     array := ("a", [0]), slots := [2, 3], numbers := [[some 1, some 5, some 1, some 3]] },
   { what := "a reference that a branch has rebound", source := branched, site := loop [5], name := "r",
@@ -234,7 +234,7 @@ def program : Source :=
 /-- The loop also records the two independent declarations of `x` and `y`
 as a run inside its iteration. The write that follows reads `x`. -/
 def programLoop : SourceSite :=
-  (loop [7]).holding { run [7, 0, 0] 2 with outer := [.iteration [7]] }
+  (loop [7]).holding params program { run [7, 0, 0] 2 with outer := [.iteration [7]] }
 
 def partCase : Case :=
   { what := "the part through r", source := program, site := programLoop, name := "q", array := ("a", [0]),
@@ -259,7 +259,7 @@ def holdsInstead (l : Launch) (r : String) (qs : List (Option ResolvedPlace)) (h
   holds { l with store := l.store.setRoot (.binding l.act r) (some h) } r qs
 
 #guard (asked partCase.found fun l r qs =>
-  let base : RunBase := ⟨Place.binding l.act (binderName "a" [0]), false⟩
+  let base : RunBase := (Place.binding l.act (binderName "a" [0])).run
   holdsInstead l r qs (.range base (partCase.places [3, 4])) &&
     !holdsInstead l r qs (.range base (partCase.places [2, 3]))) == some true
 
@@ -300,14 +300,15 @@ def alternatives : Option (List Bool) := asked partCase.found fun l r _ =>
 #guard alternatives == some [false, true, false, false, true, true]
 
 /-- The same statement opens two objects on successive iterations. The copy
-must retain the state even after the statement's binder has been reassigned. -/
+must retain the state even after the statement's binder has been reassigned.
+The read of `q^` keeps that assignment out of the run of the two writes. -/
 def reopened : Source := programOf
   ["fn main() -> status: std::process::ExitStatus pure waits {",
    "  let a = shared_new::<u64>(value: 0_u64);",
    "  let b = shared_new::<u64>(value: 0_u64);",
    "  let h = &a;", "  let x = 0_u64;",
    "  for (i in 0_u64..2_u64) {",
-   "    atomic s = &h^ {", "      let q = s;", "      set s = &x;",
+   "    atomic s = &h^ {", "      let q = s;", "      set s = &x;", "      let n = q^;",
    "      set q^ = 1_u64;", "      set s^ = 2_u64;", "    }",
    "    set h = &b;", "  }",
    "  return std::process::exit_status(code: 0_u8);", "}"]
@@ -315,7 +316,7 @@ def reopened : Source := programOf
 def openingParams : RowParams :=
   { params with callee := firstCaseParams.callee, readOnlyTarget := firstCaseParams.readOnlyTarget }
 
-def openingSite : SourceSite := run [4, 0, 0, 0, 2] 2
+def openingSite : SourceSite := run [4, 0, 0, 0, 3] 2
 
 /-- The executable selection and place mapping in LaunchReading.Selects.
 Require a unique write and a unique machine place in each member. -/
@@ -327,7 +328,7 @@ def writeOf (m : Machine SourcePt) (f : Frame SourcePt) (L : Ledger) (member : M
 
 def openedAt (code : SiteCode) (w : Option RefFlow) (opens : SourcePt → List (String × String)) :
     Nat → Nat → Machine SourcePt → Ledger → ArrivalState SourcePt → Except String Place
-  | 0, _, _, _, _ => .error "no launch in 100 steps"
+  | 0, _, _, _, _ => .error "no launch in 200 steps"
   | fuel + 1, turn, m, L, records => do
     let some st := m.strand? [] | throw "missing root strand"
     let some f := st.frames.head? | throw "missing frame"
@@ -374,7 +375,7 @@ def openedTwice : Except String Unit := do
   let code : SiteCode := ⟨{ source := reopened, params := openingParams }, [openingSite]⟩
   let sym := siteSym openingParams reopened f
   let start := Machine.start code
-  let atTurn := fun k => openedAt code (flowOf openingParams reopened reopened.entryPt) sym.opens 100 k start {} []
+  let atTurn := fun k => openedAt code (flowOf openingParams reopened reopened.entryPt) sym.opens 200 k start {} []
   let first ← atTurn 0
   let second ← atTurn 1
   unless first != second do throw "the second launch still uses the first object"

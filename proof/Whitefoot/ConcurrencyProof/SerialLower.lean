@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ConcurrencyProof.ReplaySteps
 public import Whitefoot.ConcurrencyProof.SerialOutsideRow
 public import Whitefoot.ConcurrencyProof.SerialStep
 public import Whitefoot.ConcurrencyProof.SerialChildren
@@ -22,23 +23,34 @@ holds (`Mover.state`), and the strands it joins (`Mover.joins`). The parts of
 namespace Kernel.SerialLower
 
 open SerialSites SerialLike SerialStep
-open FrameSample (afterRow afterRow_strand afterRow_counts)
+open FrameSample (afterRow)
 
 /-! ## Steps from their parts -/
 
 section shapes
 variable {C P : Type} [Code C P] {c : C} {env : Env} {m m₁ m₂ : Machine P} {s : StrandId} {st : Strand P}
 
+/-- Launching members leaves the pending windows on the starter unchanged. -/
+theorem rowStep_launch {f : Frame P} {fs : List (Frame P)} {t : Store} {evs : List RowEvent}
+    {es : List (P × List (String × Held))} {cells : List Cell} {next : P}
+    (frames : st.frames = f :: fs)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.overlap es cells next)) :
+    rowStep c env m st = applyControl env (afterRow m st.id t evs) st f fs (.overlap es cells next)
+      (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
+  simp only [rowStep, frames, row, rowStamp_overlap, windowBoundary, WindowStamp.kinds_none]
+  rfl
+
 theorem rowStep_of {f : Frame P} {fs : List (Frame P)} {t : Store} {evs : List RowEvent} {ctl : Control P}
     (frames : st.frames = f :: fs)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl) :
-    rowStep c env m st = applyControl env (afterRow m st.id t evs) st f fs ctl (RowEvent.accesses evs)
+    rowStep c env m st = applyControl env
+      (m.afterStampedRow st.id t evs (rowStamp c m t st f fs ctl))
+      (windowStrand st fs ctl (windowBoundary c m.store t st f fs ctl)) f fs ctl (RowEvent.accesses evs)
       (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
   unfold rowStep
   rw [frames]
   dsimp only
-  rw [row]
-  rfl
+  rw [row, Machine.afterStampedRow_eq] <;> rfl
 
 theorem stepJoin {ids : List StrandId} {cells : List Cell} {next : P} (hend : m.ended = none)
     (hs : m.strand? s = some st) (hc : st.completed = false) (hx : m.exhausted env = false)
@@ -413,6 +425,136 @@ theorem live_roots : ∀ r, (m.store.root? r).isSome = true → m.store.rootExis
   | binding a name => exact List.contains_iff_mem.mpr (h.invM.bound a name hr)
   | _ => rfl
 
+/-- The receiver can observe only its own side of a context and the
+object state it holds, even when the code requests additional operands. -/
+theorem windowOff {p : Place} (loc : Ordinary.Local n x.id p)
+    (read : Access.admitted { kind := .read, place := p } x.reach.holding = true) :
+    Off os p.root := by
+  intro o ho
+  obtain ⟨_, covers, apart⟩ := h.apart ho
+  refine SerialSites.Covers.untouched h.between.ordinary covers h.look h.active apart loc ?_
+  intro i eq
+  simpa [Access.admitted, eq] using read
+
+theorem windowOperands {act : ActId} (own : Ordinary.Same n x.id act.1) (op : WinOp) :
+    windowOperand m.store x act op = windowOperand n.store x act op ∧
+    ∀ name p, windowOperand n.store x act op name = some p → Ordinary.Local n x.id p := by
+  have param (name : String) : Ordinary.Local n x.id (x.reached (Place.binding act name)) := by
+    apply h.ok.copies.redirect (p := Place.binding act name)
+    intro a k root
+    change Root.binding act name = Root.binding a k at root
+    obtain ⟨rfl, rfl⟩ := Root.binding.inj root
+    exact own
+  constructor
+  · funext name
+    unfold windowOperand
+    dsimp only
+    split
+    · rfl
+    split
+    · rename_i read
+      rw [h.like.get (p := x.reached (Place.binding act name)) (h.windowOff (param name) read)]
+    · rfl
+  · intro name p found
+    unfold windowOperand at found
+    dsimp only at found
+    split at found
+    · cases found
+      exact param name
+    split at found
+    · split at found
+      · rename_i q keys got
+        cases found
+        have root : n.store.root? (x.reached (Place.binding act name)).root = some (.ref q keys) := by
+          unfold Store.get? at got
+          split at got
+          · exact got
+          · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp got
+            cases eq
+          · cases got
+        obtain ⟨a, k, eq, side⟩ := h.between.ordinary.refs.get root q
+          (by simp [Held.places, Held.targets])
+        exact h.ok.copies.redirect (side.change (param name a k eq))
+      · cases found
+    · cases found
+
+theorem windowBatch (own : Ordinary.Same n x.id f.act.1) (g : Frame P) :
+    windowApplication c m.store x f g = windowApplication c n.store x f g ∧
+    ∀ op ps direct, windowApplication c n.store x f g = some (op, ps, direct) →
+      ∀ p ∈ ps, Ordinary.Local n x.id p := by
+  constructor
+  · have eq : windowOperand m.store x f.act = windowOperand n.store x f.act :=
+      funext fun op => (h.windowOperands own op).1
+    simp only [windowApplication, eq]
+  · have all (kind : WinOp) (names : List String) (values : List Place)
+        (got : names.mapM (windowOperand n.store x f.act kind) = some values) :
+        ∀ p ∈ values, Ordinary.Local n x.id p := by
+      induction names generalizing values with
+      | nil =>
+        simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at got
+        subst values
+        simp
+      | cons name names ih =>
+        simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+          Option.some.injEq] at got
+        obtain ⟨q, first, rest, more, rfl⟩ := got
+        intro p hp
+        rcases List.mem_cons.mp hp with rfl | tail
+        · exact (h.windowOperands own kind).2 name _ first
+        · exact ih rest more p tail
+    intro op ps direct found
+    cases pick : Code.windowEntry c f.point g.point with
+    | none => simp [windowApplication, pick] at found
+    | some entry =>
+      obtain ⟨kind, names, flag⟩ := entry
+      cases got : names.mapM (windowOperand n.store x f.act kind) with
+      | none => simp [windowApplication, pick, got] at found
+      | some values =>
+        have eq : some (kind, values, flag) = some (op, ps, direct) := by
+          simpa [windowApplication, pick, got] using found
+        have same := (Prod.mk.inj (Prod.mk.inj (Option.some.inj eq)).2).1
+        rw [← same]
+        exact all kind names values got
+
+theorem windowChanges {above below : Store} (roots : ∀ r, Off os r → below.root? r = above.root? r)
+    (ps : List Place) (side : ∀ p ∈ ps, Ordinary.Local n x.id p) :
+    ps.filterMap (windowChange below x) = ps.filterMap (windowChange above x) := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    have same : windowChange below x p = windowChange above x p := by
+      unfold windowChange
+      split
+      · rename_i read
+        have root := roots p.root (h.windowOff (side p List.mem_cons_self) read)
+        simp only [Store.windowExtent, Store.get?, root]
+      · rfl
+    rw [List.filterMap_cons, List.filterMap_cons, same, ih (fun q mem => side q (List.mem_cons_of_mem _ mem))]
+
+/-- Holder lists describe events in the separate histories. Only the receiving
+activation and the final physical extents are carried on the strand. -/
+theorem windowCarry {fs : List (Frame P)} {above below : Store} {ctl : Control P}
+    (own : Ordinary.Same n x.id f.act.1) (bare : y.bare = x.bare)
+    (roots : ∀ r, Off os r → below.root? r = above.root? r) :
+    (windowStrand y fs ctl (windowBoundary c m.store below y f fs ctl)).windows =
+      (windowStrand x fs ctl (windowBoundary c n.store above x f fs ctl)).windows := by
+  rw [fromSame bare.symm]
+  change (windowStrand x fs ctl (windowBoundary c m.store below x f fs ctl)).windows = _
+  cases fs with
+  | nil => cases ctl <;> rfl
+  | cons g gs =>
+    obtain ⟨app, side⟩ := h.windowBatch (f := f) own g
+    by_cases same : f.origin = g.origin
+    · cases got : windowApplication c n.store x f g with
+      | none =>
+        cases prior : x.windows.lookup g.act <;> cases ctl <;>
+          simp [windowBoundary, same, guard, app, got, Control.returnsWindow, prior] <;> rfl
+      | some entry =>
+        obtain ⟨op, ps, direct⟩ := entry
+        have changes := h.windowChanges roots ps (side op ps direct got)
+        cases ctl <;> simp [windowBoundary, same, guard, app, got, changes] <;> rfl
+    · cases ctl <;> simp [windowBoundary, same, guard] <;> rfl
+
 /-- The row the strand is at, and its control under the choice `g`, are carried
 out below too, where the row is alike at both levels. `g` may make another
 choice at a site the row reaches than the execution does. -/
@@ -421,7 +563,10 @@ theorem rowBelow {g : Env} {fs : List (Frame P)} {above below : Store} {evs : Li
     (pair : RowPair c m n os x y f above below evs ctl) (room : m.exhausted (g.below L) = false)
     (level : ctl.serialKind = .launch → f.origin.length ≠ L ∨
       g.overlap f.origin (n.counts f.origin).sites = false)
-    (ok : applyControl (g.below (L + 1)) (afterRow n x.id above evs) { x with steps := x.steps + 1 } f fs ctl
+    (ok : applyControl (g.below (L + 1))
+      (n.afterStampedRow x.id above evs (rowStamp c n above x f fs ctl))
+      (windowStrand { x with steps := x.steps + 1 } fs ctl (windowBoundary c n.store above x f fs ctl))
+      f fs ctl
       (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
         .next n₁ e) :
     ∃ m₁, stepStrand c (g.below L) m x.id = .next m₁ e ∧
@@ -431,9 +576,20 @@ theorem rowBelow {g : Env} {fs : List (Frame P)} {above below : Store} {evs : Li
   have frame := h.ok.frames f (by rw [frames]; exact List.mem_cons_self)
   have own : Ordinary.Same n x.id f.act.1 := by rw [frame.act]; exact frame.same
   have hf : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
-  have start : Like (Off os) (Kept L n os) (n.levelMember L) L x.id (afterRow m x.id below evs)
-      (afterRow n x.id above evs) := by
-    refine ((h.like.store pair.roots fun r z => ?_).emit h.kept _).noteClaims _
+  let left := rowStamp c m below y f fs ctl
+  let right := rowStamp c n above x f fs ctl
+  let lo := windowStrand { y with steps := y.steps + 1 } fs ctl left.localBoundary
+  let hi := windowStrand { x with steps := x.steps + 1 } fs ctl right.localBoundary
+  have same : lo.bare = hi.bare := by
+    change ({ y.bare with windows := lo.windows } : Strand P) = { x.bare with windows := hi.windows }
+    have eq : lo.windows = hi.windows :=
+      h.windowCarry (f := f) (fs := fs) (ctl := ctl) (above := above) (below := below) own bare pair.roots
+    rw [bare, eq]
+  have start : Like (Off os) (Kept L n os) (n.levelMember L) L x.id
+      (m.afterStampedRow y.id below evs left) (n.afterStampedRow x.id above evs right) := by
+    rw [Machine.afterStampedRow_eq, Machine.afterStampedRow_eq]
+    refine ((h.like.store pair.roots fun r z => ?_).quietBoth y.id x.id
+      (quiet_stamped left evs) (quiet_stamped right evs)).noteClaims _
     have old := h.like.live r z
     cases r with
     | binding a name =>
@@ -441,28 +597,24 @@ theorem rowBelow {g : Env} {fs : List (Frame P)} {above below : Store} {evs : Li
       rw [pair.acts.1, pair.acts.2]
       exact old
     | _ => rfl
-  have use : Uses g (Off os) (n.levelMember L) L (afterRow m x.id below evs) (afterRow n x.id above evs)
-      { x with steps := x.steps + 1 } f ctl := by
+  have use : Uses g (Off os) (n.levelMember L) L
+      (m.afterStampedRow y.id below evs left) (n.afterStampedRow x.id above evs right) hi f ctl := by
     refine ⟨fun p hp => h.admits (pair.named.control p hp), fun p hp => h.admits (frame.dests p hp),
       fun name => h.binding own name, fun i hi => ?_, fun j le => ?_, fun kind => ?_, ?_⟩
-    · rw [afterRow_strand, afterRow_strand]
+    · unfold Machine.strand?
+      rw [ReplaySteps.stamped_strands, ReplaySteps.stamped_strands]
       exact h.children hf i hi
-    · rw [afterRow_counts] at le
+    · rw [ReplaySteps.stamped_counts] at le
       exact h.fresh _ j le
-    · rw [afterRow_counts]
+    · rw [ReplaySteps.stamped_counts]
       exact level kind
-    · unfold afterRow
-      rw [Machine.noteClaims_store, Machine.emit_store]
+    · rw [Machine.afterStampedRow_eq, Machine.noteClaims_store, Machine.emit_store]
       exact (Reachability.Clean.row _ (Reachability.reached h.pair.inside.reaches).1 pair.low).1
-  obtain ⟨m₁, run, like⟩ := SerialStep.control (a := { y with steps := y.steps + 1 })
-    (b := { x with steps := x.steps + 1 }) start (alike bare) h.kept use ok
+  obtain ⟨m₁, run, like⟩ := SerialStep.control (a := lo) (b := hi) start same h.kept use ok
   refine ⟨m₁, ?_, like⟩
   rw [stepStrand_row h.endM hy ((completedSame bare).trans h.active) room ((pendingSame bare).trans owed)
     ((modeSame bare).trans mode)]
   refine (rowStep_of (st := { y with steps := y.steps + 1 }) ((framesSame bare).trans frames) pair.low).trans ?_
-  have same : afterRow m ({ y with steps := y.steps + 1 } : Strand P).id below evs = afterRow m x.id below evs :=
-    congrArg (fun i => afterRow m i below evs) (idSame bare)
-  rw [same]
   exact run
 
 /-- The strand's step is one below too, where neither is exhausted and its row,
@@ -512,7 +664,7 @@ theorem stepOf (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
         rw [← origin]
         refine level (Eq.trans ?_ kind)
         simp only [serialKind, h.look, owed, mode, frames, row, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true,
-          ↓reduceIte]) ok
+          ↓reduceIte]) (by rw [Machine.afterStampedRow_eq]; exact ok)
     | joining ids cells next =>
       rw [mode] at modeM
       have clear := h.idle ids cells next mode owed

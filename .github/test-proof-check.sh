@@ -24,7 +24,7 @@ mkdir -p "$work/checkout/proof" "$work/bin"
 ln -s "$(dirname "$script")" "$work/checkout/.github"
 export WHITEFOOT_CHECK_LOCK_DIR=$work/lock
 unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE WHITEFOOT_CHECK_TIMEOUT WHITEFOOT_PROOF_BUILD_TIMEOUT WHITEFOOT_PROOF_DEADLINE WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT
-unset WHITEFOOT_PROOF_BUILD_ONLY
+unset WHITEFOOT_PROOF_BUILD_ONLY WHITEFOOT_PROOF_FILES
 cat > "$work/bin/lake" <<'STANDIN'
 #!/usr/bin/env bash
 stage="$*"
@@ -2066,6 +2066,36 @@ divided_times() {
 split_cases() {
 cd "$work/divided"
 divided_times
+# An existing source no target imports, a missing file, a path alias and
+# the lakefile name no tests. A fixture in the glob needs no root import.
+(
+    mkdir proof/Fixtures
+    touch proof/Fixtures/Only.lean proof/lakefile.lean
+    TESTS=$'rust::test\n proof/Sub/Left.lean \r\nproof/Checks.lean\nproof/Sub/Left.lean\nproof/Absent.lean\nproof/../proof/Mid.lean\nproof/lakefile.lean\nproof/Fixtures/Only.lean' \
+        GITHUB_OUTPUT="$work/names" perl "$sources" files > "$work/rejected"
+    grep -qx 'Sub/Left.lean Fixtures/Only.lean' "$work/names" && grep -qx false "$work/names" || fail "wrong Lean names: $(cat "$work/names")"
+    [ "$(grep -c '^No test is named ' "$work/rejected")" = 4 ] || fail "wrong unknown files: $(cat "$work/rejected")"
+    rm -r proof/Fixtures proof/lakefile.lean
+
+    # A cold build of Left only. Its sibling imports Mid too. Even a stale
+    # trace of that sibling must stay out of the saved record.
+    ln -s "$(dirname "$script")" .github
+    mkdir -p proof/.lake/build/{ir,lib/lean}/Sub
+    touch -t 200001010000 proof/.lake/build/lib/lean/Sub/Right.trace
+    : > "$FAKE_LAKE_LOG"
+    WHITEFOOT_PROOF_FILES=Sub/Left.lean FAKE_LAKE_FINISHED='Base Mid Sub/Left' FAKE_LAKE_FAILS= \
+        bash "$script" "$work/named-logs" > "$work/named.log" 2>&1 || fail "named build: $(cat "$work/named.log")"
+    [ "$(cat "$FAKE_LAKE_LOG")" = 'build --wfail +Sub.Left' ] || fail "named stages: $(cat "$FAKE_LAKE_LOG")"
+    [ "$(cut -d' ' -f2 proof/.lake/whitefoot-sources | paste -sd' ' -)" = 'Base.lean Mid.lean Sub/Left.lean' ] || fail 'wrong named record'
+    GITHUB_OUTPUT="$work/named-key" perl "$sources" keep "$work/named-logs" Linux-cfg fast none '' > /dev/null
+    key=$(sed -n '/^key<</{n;p;}' "$work/named-key")
+    [[ "$key" == fast-proof-v3-Linux-cfg-*-partial-* ]] && grep -qx false "$work/named-key" || fail "passed as whole: $key"
+    divided_times
+    [ "$(perl "$sources" classify "$work/next" Sub/Left.lean Sub/Right.lean)" = '30.000 +Sub.Left +Sub.Right' ] || fail 'the next check counted a kept module'
+    GITHUB_OUTPUT="$work/named-out" perl "$sources" share "$key" 8 31 "$work/named-base" Sub/Right.lean > "$work/named-share"
+    grep -q 'estimated at 30 s, under 31 s' "$work/named-share" || fail "the named estimate: $(cat "$work/named-share")"
+    rm -rf proof/.lake .github
+)
 # expect_split CASE KEY MACHINES SECONDS PARTS TARGETS ESTIMATES
 expect_split() {
     local seed got
@@ -2499,6 +2529,12 @@ for extra in {10..50}; do
     echo "import Extra$extra" >> proof/Whitefoot.lean
     echo "4000000 Extra$extra.lean" >> proof/whitefoot-times
 done
+FILES='Sub/Left.lean' fast_room 'a small target of a large build' 0 8 '' '' '[]' ''
+FILES='Extra10.lean Extra11.lean Extra12.lean Extra13.lean Extra14.lean' \
+    fast_room 'only the five named leaves' 0 8 '' room=true '[0,1]' 300
+[ "$(awk '/^[0-9]/ {print $2}' "$work/fast-room/base" | paste -sd' ' -)" = "$(echo Extra{10..14}.lean)" ] || fail "wrong modules divided: $(cat "$work/fast-room/base")"
+FILES=Whitefoot.lean fast_room 'a named root has no later job to build it' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' 300
+grep -q ' Whitefoot.lean$' "$work/fast-room/base" || fail 'left the named root to another job'
 fast_room 'a large build with room for eight' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' 300
 fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 300
 fast_room 'a large build without room' 1 8 '' '' '[0,1,2,3,4,5,6,7]' 300
@@ -2762,6 +2798,14 @@ STANDIN
         for number in "$@"; do echo "$number"; done | jq -n '[{artifacts: [inputs | {id: (. + 70), name: "proof-part-\(.)", expired: false,
             created_at: "2027-01-15T08:05:00Z"}]}]' > "$FAKE_JOIN/artifacts"
     }
+
+    new_join named
+    restored_far
+    part_made 0 success Mid
+    part_made 1 success Sub/Left
+    listed 0 1
+    WHITEFOOT_PROOF_FILES=Sub/Left.lean MATRIX_FAILED=false expect_join 'named parts' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2
+    grep -qx files "$FAKE_JOIN/last/proof-logs/build-class" || fail 'named join lost its partial status'
 
     new_join all
     restored_far

@@ -406,7 +406,7 @@ theorem delivery_agrees {d : Place} {tail : List Pending} (h : R.StepFrom m s st
       · rw [List.mem_singleton.mp he]
         have own : R.order.home f.act.1 = s := (ExitHistory.frame_ids reach L.live (List.mem_of_find?_eq_some found) f
           (by rw [L.frames]; exact List.mem_cons_self)).trans (ExitOthers.strand_id found)
-        refine ⟨fun _ _ _ e => (by cases e), fun w e _ => ?_, fun _ e => (by cases e), fun _ e => (by cases e)⟩
+        refine ⟨fun _ _ _ e => (by cases e), fun w e _ => ?_, fun _ e => (by cases e), fun _ e => (by cases e), fun _ e => (by cases e)⟩
         have e : EvKind.access { kind := .write, place := Place.binding f.act x } = .access w := e
         cases e
         exact OwedRetire.own_unread own ne

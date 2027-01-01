@@ -174,7 +174,7 @@ theorem called_heads (h : DescribePremises w permits src env start received)
     simp only [List.length_cons]
     omega
   have path := path.row invMade invEnd ran s
-  have invAfter : Inv (n.afterRow s last events') := ((FrameStep.Rel.refl (s := s) invEnd).row (y := s) ran).now
+  have invAfter : Inv (n.afterRow s last events') := ((FrameStep.Rel.refl (s := s) invEnd).plainRow (y := s) ran).now
   have acts : (n.afterRow s last events').store.acts = n.store.acts := by
     rw [Machine.afterRow_store]
     exact RowFormedStep.row_acts ran

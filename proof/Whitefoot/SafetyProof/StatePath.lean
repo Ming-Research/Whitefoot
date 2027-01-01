@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.MeasuredTrace
+public import Whitefoot.DescribeProof.Returns.History
 
 /-! # Coverage and measure typing along a path of symbolic edges
 
@@ -17,7 +18,7 @@ serves a source program and a program whose machine code is a lowering. -/
 
 
 namespace Kernel.StateProof
-open Extend DescribeProof ReferentVersions
+open Extend DescribeProof ReferentVersions JoinStages
 
 variable {σ : StateSetting}
 
@@ -150,8 +151,8 @@ inductive StatePath (c : SrcCode σ) (derive : State σ → Obligation → Bool)
       SymReturn c derive p a prior a1 args a2 q b out →
       (∀ before info after, SymCode.into c q = .continuation p before info after →
         ActsSupport row id s before a prior ∧
-        ∀ u params result, args u → CoversUnder σ (s.applyAll before) a1 u →
-          CallReturned σ (s.applyAll before) info u a1 a2 params result →
+        ∀ u params result view, args u → CoversUnder σ (s.applyAll before) a1 u →
+          CallReturned σ (s.applyAll before) info u a1 { a2 with history := view } params result →
           ReturnCuts row alive (s.applyAll before) info u a1 a2 ∧
           ActsSupport row id (callContinuation σ (s.applyAll before) info) after a2
             (FromCall (s.applyAll before) info a1 a2 result.held args)) →
@@ -196,6 +197,26 @@ theorem visits_move {c : SrcCode σ} {derive : State σ → Obligation → Bool}
   exact ⟨sub, enter, x, first, initial, raw, start,
     Identities.keeps_trans same (Identities.keeps_down enter wf nodes keep)⟩
 
+/-- Each input of a join has the facts and the carried forms of the fork. -/
+theorem fork_kept {j : String} {fork st : State σ} {inputs : List (State σ)}
+    (formed : joinFormed j fork inputs = true) (mem : st ∈ inputs) :
+    fork.facts ⊆ st.facts ∧ fork.carried ⊆ st.carried := by
+  simp only [joinFormed, Bool.and_eq_true] at formed
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨_,all⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩ := formed
+  have kept := List.all_eq_true.1 all st mem
+  simp only [Bool.and_eq_true] at kept
+  constructor
+  · intro f hf
+    obtain ⟨g,hg,eq⟩ := List.any_eq_true.1 (List.all_eq_true.1 kept.1.1 f hf)
+    rw [fact_same_eq f g eq]
+    exact hg
+  · rintro ⟨id,r⟩ hc
+    obtain ⟨⟨name,t⟩,ht,eq⟩ := List.any_eq_true.1 (List.all_eq_true.1 kept.1.2 _ hc)
+    have same : id = name ∧ r = t :=
+      ⟨beq_iff_eq.mp (Bool.and_eq_true_iff.mp eq).1, rel_same_eq _ _ (Bool.and_eq_true_iff.mp eq).2⟩
+    rw [same.1,same.2]
+    exact ht
+
 /-- A join's state and what was checked of its inputs. -/
 theorem join_parts {derive : State σ → Obligation → Bool} {lookup : SPt → Option (State σ)} {nexts : List (State σ)}
     {j : String} {fork : SPt} {inputs : List (SPt × List (Act σ))} {raw : State σ}
@@ -238,16 +259,18 @@ theorem actsWell (rules : CodeRules c derive) (here : stateAt c derive p = some 
     (ok : s.actsFormed acts = true) : (s.applyAll acts).WellFormed = true :=
   (Identities.acts_ok rules.laws acts s (rules.wellFormed p s here) ok).2
 
-/-- A join takes the input of the edge the activation took. -/
+/-- A join takes the input of the edge the activation took, and keeps what the
+edge's support says of the parameters' versions. -/
 theorem join (rules : CodeRules c derive) (m : Measured s a prior v) {j : String} {fork : SPt}
     {inputs : List (SPt × List (Act σ))} {i : Nat}
     (edge : SymCode.into c q = .join j fork inputs) (selected : inputs[i]? = some (p, acts))
     (atP : stateAt c derive p = some s) (atQ : stateAt c derive q = some t)
-    (taken : ActsTaken σ s acts a b prior out) (values : AtFormals s v (ValueAt σ row alive a.store))
-    (support : ActsSupport row id s acts a prior) :
+    (taken : ActsTaken σ s acts a b prior out) :
     let st := s.applyAll acts
     let done := fun z => ∃ y, out y ∧ CoversUnder σ st b y ∧ z = y.atJoin st b j i
-    ∃ w, Measured t (joinArrival b j i) done w ∧ AtFormals t w (ValueAt σ row alive b.store) ∧ KeepsInputs s v w := by
+    ∃ w, Measured t (joinArrival b j i) done w ∧ KeepsInputs s v w ∧
+      ∀ {row : List RowEntry} {alive : String → Prop} {id : ActId}, AtFormals s v (ValueAt σ row alive a.store) →
+        ActsSupport row id s acts a prior → AtFormals t w (ValueAt σ row alive b.store) := by
   have formed := rules.intoFormed atQ
   obtain ⟨raw, made, closed⟩ : ∃ raw, transferRule σ derive (stateAt c derive) (SymCode.into c q) = some raw ∧
       raw.readMeasures = t := Option.map_eq_some_iff.1 (FormsProof.state_made rules.formed.1 atQ)
@@ -281,9 +304,10 @@ theorem join (rules : CodeRules c derive) (m : Measured s a prior v) {j : String
   obtain ⟨result, keep, _, contents⟩ := post.joined rules.laws rules.cells rules.theory check wfs place fresh facts
     carried (List.all_eq_true.1 rooted)
   obtain ⟨sub, wf⟩ := Identities.acts_ok rules.laws acts s m.wf.wellFormed ok
-  exact ⟨_, result.close rules.laws rules.sources, (carry values support).joined contents,
+  exact ⟨_, result.close rules.laws rules.sources,
     Identities.keeps_trans (trace.keeps rules.laws m.wf.wellFormed ok)
-      (Identities.keeps_down m.wf.wellFormed wf sub keep)⟩
+      (Identities.keeps_down m.wf.wellFormed wf sub keep),
+    fun values support => (carry values support).joined contents⟩
 
 /-- An arrival at a loop's header, the first or a later one, from what its
 edge gives and the coverage kept from entering the loop. -/
@@ -370,8 +394,8 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
       have same := Option.some.inj (atQ.symm.trans lookup)
       exact ⟨_, w, lookup, point, (carry h.values support).measures rules.laws m.wf.wellFormed,
         visits_move wf h.visits (same ▸ stay) (trace.keeps rules.laws wf ok)⟩
-    · obtain ⟨w, point, values, keep⟩ := rules.join h.measured into input atP atQ taken h.values support
-      exact ⟨_, w, atQ, point, values, visits_move wf h.visits stay keep⟩
+    · obtain ⟨w, point, keep, carry⟩ := rules.join h.measured into input atP atQ taken
+      exact ⟨_, w, atQ, point, carry h.values support, visits_move wf h.visits stay keep⟩
   | invariant inside kept p q a mid prior out acts s t inv site _ atP atQ taken support into apart available held
       tracked stay ih =>
     obtain ⟨s', v, h⟩ := ih
@@ -428,7 +452,7 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
     obtain rfl := Option.some.inj (h.lookup.symm.trans atP)
     have wf := h.measured.wf.wellFormed
     cases back with
-    | mk _ _ before after info st _ _ _ _ _ _ _ params result edge atS first call res posts invs last =>
+    | mk _ _ before after info st _ _ _ _ _ _ _ params result view edge atS first call res posts invs last =>
       obtain rfl := Option.some.inj (atS.symm.trans atP)
       have ok := rules.intoFormed atQ
       have shape := rules.shape q
@@ -437,12 +461,17 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
       obtain ⟨u, arg, traceBefore, argsBefore⟩ := h.measured.afterActs rules.laws rules.cells first ok.1.1
         (fun act mem => shape act (List.mem_append_left _ mem))
       obtain ⟨done, passed⟩ := call u arg.input arg.covered
-      obtain ⟨z, supply, ret, over⟩ := arg.returned rules.laws ok.1.2 done passed res posts invs
+      obtain ⟨z, supply, ret, over⟩ := arg.returned_to rules.laws ok.1.2 a2 view done passed res posts invs
       obtain ⟨w, raw, traceAfter, argsAfter⟩ := ret.afterActs rules.laws rules.cells last ok.2
         (fun act mem => shape act (List.mem_append_right _ mem))
       obtain ⟨support, rest⟩ := cuts _ _ _ edge
-      obtain ⟨cut, later⟩ := rest u params result arg.input arg.covered done
-      have values := supply.values arg rules.laws ok.1.2 done passed (argsBefore h.values support) cut
+      obtain ⟨cut, later⟩ := rest u params result view arg.input arg.covered done
+      have values := supply.values arg rules.laws ok.1.2 done passed (argsBefore h.values support)
+        ⟨cut.apart, fun r d h old new ty formal tracked cap root typed ver diff => by
+          obtain ⟨there, paths⟩ := cut.changed r d h old new ty formal tracked cap root typed ver diff
+          refine ⟨there, fun w value p path => ?_⟩
+          have kept := paths w value p path
+          exact ⟨kept.physical, kept.replacement⟩, cut.window⟩
       obtain ⟨lookup, point⟩ := rules.finish atQ (by simp only [edge, transferRule, atP, Option.map_some]) raw
       have same := Option.some.inj (atQ.symm.trans lookup)
       have called := callContinuation_wf rules.laws arg.wf ok.1.2

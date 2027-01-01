@@ -106,7 +106,7 @@ def xs := Place.binding a "xs"
 def elem (i : Nat) := xs.below [Layout.slots, i]
 def store (lo : Nat) : Store :=
   { roots := [(xs.root, .owned (.fullArray [OwnFixture.u 1, OwnFixture.u 2])),
-      (.binding a "r", .range xs.run [elem lo]), (.binding a "c", .ref (elem 1)),
+      (.binding a "r", .range (xs.run.advance lo) [elem lo]), (.binding a "c", .ref (elem 1)),
       (.binding a "d", .ref (elem 0))] }
 
 def holders : List (Holder String) :=
@@ -137,15 +137,18 @@ def located (lo : Nat) (v : Valuation) :=
 #guard located 0 (values 0) == [true, true, true]
 #guard located 1 (values 0) == [false, true, true]
 
-/-- Empty ranges at distinct offsets have the same held value. -/
+/-- Empty ranges retain their offset even when their lists of slots agree. -/
 def emptyAt (n : Nat) : Valuation := fun _ => n
 
-def emptyStore : Store :=
+def emptyStore (lo : Nat) : Store :=
   { roots := [(xs.root, .owned (.fullArray [OwnFixture.u 1, OwnFixture.u 2])),
-    (.binding a "r", .range xs.run [])] }
+    (.binding a "r", .range (xs.run.advance lo) [])] }
 
-#guard [0, 1, 3].map (fun n => holderSelected OwnFixture.cells (emptyAt n) emptyStore a
+#guard [0, 1, 3].map (fun n => holderSelected OwnFixture.cells (emptyAt n) (emptyStore n) a
   { name := "r", targets := [.path HeaderIdentity.range] }) == [true, true, false]
+
+#guard !holderSelected OwnFixture.cells (emptyAt 1) (emptyStore 0) a
+  { name := "r", targets := [.path HeaderIdentity.range] }
 
 section Controls
 
@@ -293,11 +296,12 @@ example (v : Valuation) :
 def empty (n : Nat) : Bool :=
   let v := combine 2 picked (prior n n)
   v (HeaderIdentity.identity 0) == n && v (HeaderIdentity.identity 1) == n &&
-    holderSelected OwnFixture.cells v emptyStore a { name := "r", targets := [.path HeaderIdentity.range] }
+    holderSelected OwnFixture.cells v (emptyStore n) a { name := "r", targets := [.path HeaderIdentity.range] }
 
 #guard [0, 1, 3].map empty == [true, true, false]
 
-/-- Two source occurrences reach the same shape and the same empty value. -/
+/-- Two source occurrences reach the same shape with empty values that start at
+different offsets. -/
 def arm (right : Bool) : String → Option (Loc String)
   | "r" => some (.path ⟨.binding "xs", [if right then .range "Array<u64>" 2 3 else .range "Array<u64>" 0 1]⟩)
   | _ => none
@@ -307,12 +311,16 @@ def offsets : Valuation
   | .header .. => 7
   | _ => 0
 
+/-- Where the range of an arm starts. -/
+def armStart (right : Bool) : Nat := if right then 1 else 0
+
 def matchesArm (right : Bool) (v : Valuation) : Bool :=
   [0, 1].all fun e => v (HeaderIdentity.identity e) == offsets (.at ((if right then 2 else 0) + e))
 
 #guard [false, true].all fun right =>
   let v := combine 2 (arm right) offsets
-  holderSelected OwnFixture.cells v emptyStore a { name := "r", targets := [.path HeaderIdentity.range] } &&
+  holderSelected OwnFixture.cells v (emptyStore (armStart right)) a
+      { name := "r", targets := [.path HeaderIdentity.range] } &&
     matchesArm right v && !matchesArm (!right) v
 
 def incoming (n : Nat) : Loc String :=
@@ -323,16 +331,16 @@ example (right : Bool) :
     let n := if right then 2 else 0
     v (HeaderIdentity.identity 0) = offsets (.at n) ∧
       v (HeaderIdentity.identity 1) = offsets (.at (n + 1)) ∧
-      holderLocated OwnFixture.cells v emptyStore
+      holderLocated OwnFixture.cells v (emptyStore (armStart right))
         (fun r => if r == xs.root then some "Array<u64>" else none) a
         { name := "r", targets := [.path HeaderIdentity.range] } = true := by
   let n := if right then 2 else 0
   let x : Holder String := { name := "r", targets := [.path HeaderIdentity.range] }
   have hit : arm right x.name = some (incoming n) := by cases right <;> rfl
   have keep : Joins.Retains 2 x x := ⟨fun _ h => h, fun _ h => h⟩
-  have result := together (old := offsets) (tc := OwnFixture.cells) (s := emptyStore) (act := a)
+  have result := together (old := offsets) (tc := OwnFixture.cells) (s := emptyStore (armStart right)) (act := a)
     (rt := fun r => if r == xs.root then some "Array<u64>" else none)
-    (held := .range xs.run []) (ts := []) (v := combine 2 (arm right) offsets)
+    (held := .range (xs.run.advance (armStart right)) []) (ts := []) (v := combine 2 (arm right) offsets)
     (fun _ _ _ _ => rfl) hit rfl rfl
     (by simp [Joins.Resolved, incoming, Loc.known]) (by cases right <;> rfl)
     (by cases right <;> rfl) (by cases right <;> exact List.mem_cons_self) keep
@@ -393,13 +401,15 @@ def runSteps (right : Bool) (n : Nat) : Option (Machine Probe.Pt) :=
   (List.range n).foldl (fun m _ => m.bind fun now => stepBy code env now [])
     (some (Machine.start code))
 
-def captured (m : Machine Probe.Pt) : Bool :=
-  ["r", "alias"].all fun name =>
+/-- Both references hold an empty range, `r` from offset `own` and `alias` from
+offset `other`. -/
+def captured (own other : Nat) (m : Machine Probe.Pt) : Bool :=
+  [("r", own), ("alias", other)].all fun (name, start) =>
     match m.store.root? (.binding a name) with
-    | some held => held.targets == some [] && held.base == some xs.run
+    | some held => held.targets == some [] && held.base == some (xs.run.advance start)
     | none => false
 
-#guard [false, true].all fun right => (runSteps right 4).any captured
+#guard [false, true].all fun right => (runSteps right 4).any (captured (armStart right) (armStart right))
 
 def readOperand (m : Machine Probe.Pt) (st : Strand Probe.Pt) (f : Frame Probe.Pt)
     (accesses : List Access) (i occurrence : Nat) : Option Nat := do
@@ -442,7 +452,7 @@ def arrived (right : Bool) : Option Bool := do
     if s == Sym.at occurrence then lo else if s == Sym.at (occurrence + 1) then hi else 0
   let val := combine header (fun name => if name == "r" then some path else none) actual
   let exchanged := combine header (arm (!right)) Combining.offsets
-  return frame.point == (0, 5) && captured after &&
+  return frame.point == (0, 5) && captured lo lo after &&
     occurrence == (if right then 2 else 0) &&
     lo == (if right then 1 else 0) && hi == lo &&
     (resolve joined (via "r")).contains path && alias.targets.contains path &&
@@ -451,7 +461,7 @@ def arrived (right : Bool) : Option Bool := do
     val (id 0) == lo && val (id 1) == hi &&
     holderSelected OwnFixture.cells val after.store a holder &&
     holderSelected OwnFixture.cells val after.store a alias &&
-    holderSelected OwnFixture.cells exchanged after.store a holder &&
+    !holderSelected OwnFixture.cells exchanged after.store a holder &&
     val (id 1) - val (id 0) == exchanged (id 1) - exchanged (id 0) &&
     exchanged (id 0) != lo && exchanged (id 1) != hi
 
@@ -460,7 +470,7 @@ def arrived (right : Bool) : Option Bool := do
 
 /-- The backedge renews r with the new endpoints. The alias continues to
 use the one chosen before the first visit, even when both references are
-equal as held values. -/
+equal as held values, as they are where the first choice starts at 1 too. -/
 def reentered (right : Bool) : Option Bool := do
   let entry ← runSteps right 2
   let (first, originalLo, originalHi) ← formation entry
@@ -480,7 +490,7 @@ def reentered (right : Bool) : Option Bool := do
   let pick := fun name => if name == "r" then some (incoming last) else none
   let val := combine f.point.2 pick given
   let id (endpoint : Nat) := Sym.header f.point.2 "r" (.binding "xs") [.range] endpoint
-  return f.point == (0, 5) && captured next && last == 4 &&
+  return f.point == (0, 5) && captured 1 originalLo next && last == 4 &&
     alias.targets.contains (incoming first) &&
     holderSelected OwnFixture.cells val next.store a holder &&
     holderSelected OwnFixture.cells val next.store a alias &&

@@ -118,8 +118,8 @@ theorem Turn.firstFrameKept (d : Turn c env last m n st) (facts : MemberFacts c 
 /-- Each case of applyControl sees the same pre-row strand and the
 accesses emitted by the successful row. -/
 def Controls (c : C) (env : Env) (last : Machine P) : Prop :=
-  ∀ m n u st f fs ctl accs eff, Executing c env last m n u st f fs ctl →
-    Yields n (applyControl env u (running st) f fs ctl accs eff) →
+  ∀ m n u st f fs ctl accs eff (b : Option WindowBoundary), Executing c env last m n u st f fs ctl →
+    Yields n (applyControl env u (windowStrand (running st) fs ctl b) f fs ctl accs eff) →
       Advance c env last m n st.id
 
 theorem Turn.rowWithWait (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
@@ -145,9 +145,10 @@ theorem Turn.rowWithWait (d : Turn c env last m n st) (localRows : RowsStayLocal
     have origin : st.origin = f.origin := by rw [Strand.origin, frames]
     have safe := d.ok.safe
     rw [origin] at safe
-    obtain ⟨ops, q⟩ := rowQuiet (N := Any) d.state.roots act safe row src
+    let b := windowBoundary c m.store store (running st) f fs control
+    obtain ⟨ops, q⟩ := rowQuiet (N := Any) (rowStamp c m store (running st) f fs control) d.state.roots act safe row src
     rw [← origin] at q
-    refine controls m n _ st f fs control _ _
+    refine controls m n _ st f fs control _ _ b
       ⟨d, frames, pending, q, ops, waits f fs frames store evs control row, ?_⟩ run
     intro entries cells next eq take
     subst control

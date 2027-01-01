@@ -68,7 +68,8 @@ theorem Transfers.partsAt (t : Transfers R src env start track m xs)
     (plain : ∀ s f, Ready m s f → ¬ Reader.AtLaunch f)
     (onReturn : ReturnGoesOn R src env start m xs)
     (priorRows : ∀ u ys, (u :: ys) <:+ xs → RowResults R src env start u ys)
-    (localRows : ∀ u ∈ m :: xs, RowsStayLocalIn (R.started src start received) env u) :
+    (localRows : ∀ u ∈ m :: xs, RowsStayLocalIn (R.started src start received) env u)
+    (seen : EdgesSeen R src m xs) :
     PartsAt R src env start received m xs where
   launch := fun s f ready atSite => (plain s f ready atSite).elim
   steps := fun u ys sub => (priorRows u ys sub).steps
@@ -84,6 +85,7 @@ theorem Transfers.partsAt (t : Transfers R src env start track m xs)
   host := t.host
   entry := t.entry
   further := t.further
+  seen := seen
   local_ := localRows
 
 /-- The remaining ownership effects of the selected steps. Each concerns
@@ -160,12 +162,12 @@ theorem selectedObjects {ms : Nat → Machine SourcePt} {ss : Nat → StepSource
 arrival facts, before its running row has been proved. -/
 theorem selectedArrivals {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
     (land : LandsOn w permits src env start received ms ss n)
-    (covered : StepStaysCovered) (facts : ProgramFacts R src)
+    (facts : ProgramFacts R src)
     (others : Others.OthersLocal R src (ms n) (prior ms n))
     (edges : Arrivals.ArrivalEdges R src (ms n) (prior ms n)) :
     ArrivalsReached R src env start (ms n) (prior ms n) := by
   have ex := actual land.inputs.path.run
-  refine Arrivals.arrivals_of_edges land.toStaticPremises covered facts.known facts.parts ex (selectedWithin land) ?_ ?_
+  refine Arrivals.arrivals_of_edges land.toStaticPremises runsCovered facts.known facts.parts ex (selectedWithin land) ?_ ?_
     (Others.others_at facts.known.states facts.validity ex others) edges
   · intro s f ready
     refine ⟨fun _ => callerAt land ready, land.readsAt (List.suffix_refl _) ready, ?_⟩
@@ -178,7 +180,7 @@ theorem selectedArrivals {ms : Nat → Machine SourcePt} {ss : Nat → StepSourc
 
 theorem selectedLocal {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
     (land : LandsOn w permits src env start received ms ss n)
-    (covered : StepStaysCovered) (facts : ProgramFacts R src)
+    (facts : ProgramFacts R src)
     (parts : PartsAt R src env start received (ms n) (prior ms n))
     (past : ∀ u ys, (u :: ys) <:+ prior ms n → OthersKeep R src env u ys)
     (effects : SelectedEffects R src env (ms n) (prior ms n)) :
@@ -195,18 +197,19 @@ theorem selectedLocal {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} 
   host := parts.host
   entry := parts.entry
   further := parts.further
+  seen := parts.seen
   back := fun _ _ ready arrives _ _ moment => land.momentBack ready arrives moment
   others := selectedOthers land past effects.others
-  incoming := selectedArrivals land covered facts (selectedOthers land past effects.others) effects.incoming
+  incoming := selectedArrivals land facts (selectedOthers land past effects.others) effects.incoming
   prepares := fun s f ready comes => (noLaunchAt land s f ready comes.2).elim
   objects := selectedObjects land effects.objects
   rows := .of_launchFree (b := R.started src start received) (sourceJudged land.accepts)
     land.contexts.sites land.rows.texts land.rows.once land.launchFree
   local_ := parts.local_
 
-theorem programFacts (h : StaticPremises w permits src env start received) (covered : StepStaysCovered) :
+theorem programFacts (h : StaticPremises w permits src env start received) :
     ProgramFacts R src :=
-  ⟨codeKnown_of_static covered acceptedCodeFormed startedCallsPrecede h.accepts h.reads h.laws h.sound,
+  ⟨codeKnown_of_static runsCovered acceptedCodeFormed startedCallsPrecede h.accepts h.reads h.laws h.sound,
     h.accepts, h.reads, h.validity, h.types, h.contexts.sites⟩
 
 #print axioms Transfers.edges

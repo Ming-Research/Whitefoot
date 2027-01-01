@@ -79,8 +79,8 @@ theorem alike_mark {l l' : List Event} (h : EventsAlike l l') :
     intro l
     rw [List.map_map]
     exact List.map_congr_left fun e _ => rfl
-  refine ⟨by rw [keys, keys, h.1], fun i r => ?_⟩
-  rw [roots, roots]
+  refine ⟨by rw [unrecorded_mark, unrecorded_mark, keys, keys, h.1], fun i r => ?_⟩
+  rw [unrecorded_mark, unrecorded_mark, roots, roots]
   exact h.2 i r
 
 /-- The events of a step of the host, marked as its own. -/
@@ -555,7 +555,7 @@ theorem stepRun (going : m.ended = none) (hs : m.strand? st.id = some st) (activ
   simp only [going, hs, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
 
 /-- A row of the class of rows, with its control. -/
-theorem rowRepeats {t : Store} {evs : List RowEvent} {ctl : Control P}
+theorem rowRepeats [RecordFree C P] {t : Store} {evs : List RowEvent} {ctl : Control P}
     (rm : Framed m) (rn : Framed n)
     (hs : m.strand? st.id = some st) (active : st.completed = false) (going : m.ended = none)
     (owes : st.pending = []) (mode : st.mode = .run) (top : st.frames = f :: callers)
@@ -581,7 +581,7 @@ theorem rowRepeats {t : Store} {evs : List RowEvent} {ctl : Control P}
     have ev : stepEvents m (commit m₁ e) = stepEvents m (afterRow m st.id t evs) ++ more :=
       stepEvents_extend (n := commit m₁ e) left.preL tr
     rw [ev, List.map_append, left.kinds]
-  have p := Pair.start im inn ag
+  have p := Pair.start im inn rm.bare rn.bare ag
   rw [ho] at p
   obtain ⟨u, run', p⟩ := p.row (y := st.id) rfl row fun x hx =>
     named_of kinds (List.mem_append_left _ (access_kind hx))
@@ -611,7 +611,7 @@ theorem rowRepeats {t : Store} {evs : List RowEvent} {ctl : Control P}
         exact List.mem_singleton.mpr rfl
       exact out _ gone)
   refine Pair.repeats (s := st.id) (added := []) q rfl ho
-    (stepAt_of ((stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans cn) turn)
+    (stepAt_of ((stepRow rn.bare (ag.ended.trans going) ((ag.same rm.bare rn.bare).trans hs) active owes mode top run').trans cn) turn)
     ((ml.trans (afterRow_members _ _ _ _)).trans (List.append_nil _).symm)
     ((mr.trans (afterRow_members _ _ _ _)).trans (List.append_nil _).symm)
     (fun x hx => ?_) fun x hx => ?_
@@ -659,7 +659,7 @@ theorem resumeRepeats {k : Nat} {dest : Place} {ws : List Place} {next : P} {v :
   | ok m₂ =>
     rw [w] at hn
     obtain ⟨rfl, rfl⟩ := StrandStep.next.inj hn
-    have p := (Pair.start im inn ag).emit (y := st.id) rfl [.hostResume k]
+    have p := (Pair.start im inn rm.bare rn.bare ag).emit (y := st.id) rfl [.hostResume k]
     have named := write_named p.preL p.agree.recordL w
     obtain ⟨n₂, okn, q, str, ml, mr⟩ := p.write (p := st.reached dest) rfl
       (named_of (x := { kind := .write, place := st.reached dest }) rfl named) w
@@ -676,11 +676,11 @@ theorem resumeRepeats {k : Nat} {dest : Place} {ws : List Place} {next : P} {v :
       ((ml.trans (emit_members _ _ _)).trans (List.append_nil _).symm)
       ((mr.trans (emit_members _ _ _)).trans (List.append_nil _).symm)
       (fun x hx => (plain _ hx).1 x rfl) fun x hx => absurd rfl ((plain _ hx).2 x)
-    rw [stepResume (ag.ended.trans going) (ag.strand.trans hs) active owes mode, okn]
+    rw [stepResume (ag.ended.trans going) ((ag.same rm.bare rn.bare).trans hs) active owes mode, okn]
     rfl
 
 /-- A strand's step of the class of rows. -/
-theorem strandRepeats (rm : Framed m)
+theorem strandRepeats [RecordFree C P] (rm : Framed m)
     (rn : Framed n) (rows : stepClass c m s = .rows)
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
@@ -714,7 +714,7 @@ theorem strandRepeats (rm : Framed m)
         · rename_i t evs ctl hrow
           have row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl := hrow
           simp only [owes, mode, top, row] at rows
-          rw [stepRow going hs active owes mode top row] at hn
+          rw [stepRow rm.bare going hs active owes mode top row] at hn
           exact rowRepeats rm rn hs active going owes mode top row rows hn turn' ag
     | joining ids cells next => simp [owes, mode] at rows
     | host k dest ws next produced =>
@@ -778,7 +778,7 @@ theorem produceRepeats (rm : Framed m)
   | ok u =>
     rw [w] at made
     obtain rfl : u.markHost m.trace.size = m₂ := Except.ok.inj made
-    have p := (Pair.start im inn ag).emit (y := s) rfl
+    have p := (Pair.start im inn rm.bare rn.bare ag).emit (y := s) rfl
       [.hostProduce k (env.unordered.inputs.hostOutcome st.origin k)
         (((ws.map st.reached).zip (env.unordered.inputs.hostWrites st.origin k)).map Prod.snd)]
     have pre := writes_grow p.preL p.agree.recordL w
@@ -814,7 +814,7 @@ theorem produceRepeats (rm : Framed m)
       rfl
     have cond' : (!st.completed && stepInTurn env.unordered n s [.host]) = true :=
       Bool.and_eq_true_iff.mpr ⟨active, turn'⟩
-    have found : n.strand? s = some st := ag.strand.trans hs
+    have found : n.strand? s = some st := (ag.same rm.bare rn.bare).trans hs
     show (if n.hostMay env.unordered = true then produceStep env.unordered n s else none) = _
     rw [ite_eq_left (hostMay_of ag.ended may)]
     unfold produceStep
@@ -870,7 +870,7 @@ theorem terminateRepeats (rm : Framed m)
     rw [evl]
     exact Nat.zero_lt_one)
   simp only [terminatesBy, due, Nat.add_zero, decide_eq_decide] at come
-  have p := (Pair.start im inn ag).agree
+  have p := (Pair.start im inn rm.bare rn.bare ag).agree
   refine Pair.repeats (s := []) (T := (· = [])) (added := []) (o := m.originOf []) (ks := [.hostTermination status])
     (m₁ := { m with
       ended := some [status]
@@ -898,7 +898,7 @@ end Step
 
 /-- The frame of reads at the class of rows: a step of the class is taken
 alike from every machine that agrees on what it reads. -/
-theorem repeats [Code C P] {c : C} {env : Env} {src : StepSource} (rm : Framed m) (rn : Framed n)
+theorem repeats [Code C P] [RecordFree C P] {c : C} {env : Env} {src : StepSource} (rm : Framed m) (rn : Framed n)
     (rows : sourceClass c m src = .rows) (step : stepAt c env.unordered m src = some m')
     (ag : ReadsAgree env.unordered m n m' src.concerns) : Repeats c env m m' n src := by
   cases src with

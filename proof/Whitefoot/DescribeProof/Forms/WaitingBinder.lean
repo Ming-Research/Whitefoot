@@ -39,7 +39,7 @@ private theorem state_spared (r : Root) (i : ObjId) :
     machineRel]
 
 theorem waiting_binder (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (others : OthersKeep R src env m prior) {seen : List (Held × Nat)} (look : m.strand? s = some st)
     (owes : st.pending = []) (mode : st.mode = .atomic o hd seen next) (frames : st.frames = f :: callers)
@@ -111,7 +111,7 @@ theorem waiting_binder (h : DescribePremises w permits src env start received)
     exact pointed_owned from_.1 (Realized.run_running.mpr (ready_running reach H.ready H.at_).1) ran.frames pointed got
   · obtain ⟨_, y, begins, at_⟩ := records _
       (List.mem_filterMap.2 ⟨_, wrote z hz, rfl⟩ : (⟨.write,
-        Place.binding f.act (binderName z.1 (f.point.pos ++ [0])), false, false⟩ : Access) ∈ RowEvent.accesses evs)
+        Place.binding f.act (binderName z.1 (f.point.pos ++ [0])), false, false, []⟩ : Access) ∈ RowEvent.accesses evs)
       fun no => by cases no
     have same : binderName z.1 (f.point.pos ++ [0]) = y := (Root.binding.inj (congrArg Place.root at_)).2
     rw [same]
@@ -150,7 +150,7 @@ theorem waiting_binder (h : DescribePremises w permits src env start received)
 /-- A root of the state where a strand waits is at the binding of its own name, or
 outside the activation where the store holds no reference. -/
 theorem waiting_named (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (others : OthersKeep R src env m prior) (live : m.ended = none) {seen : List (Held × Nat)}
     (look : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .atomic o hd seen next)
@@ -173,7 +173,7 @@ theorem waiting_named (h : DescribePremises w permits src env start received)
   · exact .inl own
   · rw [empty] at holds
     cases holds
-  · have pointed := (at_.given z q points).1
+  · have pointed := at_.given z q points
     refine .inr ⟨pointed.away, ?_⟩
     rw [empty, at_.own] at pointed
     exact (waiting_binder h covered free so others look owes mode frames fn_ stands bound).2 q pointed

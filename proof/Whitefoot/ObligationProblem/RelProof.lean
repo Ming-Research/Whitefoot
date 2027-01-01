@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ObligationProblem.TermProof
+public import Whitefoot.ObligationProblem.CompareProof
 
 /-!
 # A relation's translation has its truth value
@@ -21,281 +21,11 @@ open StateProof
 
 variable {σ : StateSetting}
 
-mutual
-theorem same_refl : ∀ a : Owned, a.same a = true
-  | .int _ _ _ | .float _ _ | .unit | .handle _ => by simp [Owned.same]
-  | .agg h t ps => by simp [Owned.same, sameParts_refl ps]
-  | .keyed s => by simp [Owned.same, sameSparse_refl s]
-
-theorem sameParts_refl : ∀ a : Parts, Parts.same a a = true
-  | .nil => rfl
-  | .full v r => by simp [Parts.same, same_refl v, sameParts_refl r]
-  | .vacant r => by simp [Parts.same, sameParts_refl r]
-
-theorem sameSparse_refl : ∀ a : Sparse, Sparse.same a a = true
-  | .nil _ => by simp [Sparse.same]
-  | .cell g p r => by
-    have entry : r.numbers.sameEntry p p = true := by cases r.numbers <;> simp [EntryDefault.sameEntry]
-    simp [Sparse.same, sameParts_refl p, sameSparse_refl r, entry]
-end
-
-/-! ## Types of the terms that have a value -/
-
-section Types
-
-variable {τ : RelSetting} {f : RelFrame τ} {T : String → Option τ.Ty}
-
-/-- A read's type in a frame is the one another assignment gives it, where the
-two agree on each name both know. -/
-theorem read_ty (hT : ∀ x a b, f.tyOf x = some a → T x = some b → a = b) :
-    ∀ (t : Term) (e : Bool) (a : τ.Ty) (r : ReadSoFar τ), typeOf τ T t = some a →
-      readAt τ f e t = some r → typeOf τ f.tyOf t = some a
-  | .name x, e, a, r, h, hr => by
-    simp only [typeOf] at h ⊢
-    have hs : ∃ b, f.tyOf x = some b := by
-      simp only [readAt] at hr
-      unfold RelFrame.tyOf
-      cases hb : List.lookup x f.bound with
-      | some z => exact ⟨_, rfl⟩
-      | none =>
-        cases hl : f.lookup x with
-        | some e' => exact ⟨_, rfl⟩
-        | none =>
-          rw [hb, hl] at hr
-          cases hc : τ.constant x with
-          | some p => exact ⟨_, rfl⟩
-          | none => simp [constRead, hc] at hr
-    obtain ⟨b, hb⟩ := hs
-    rw [hb, hT x b a hb h]
-  | .entry t, e, a, r, h, hr => by
-    rw [rel_readAt_entry] at hr
-    obtain ⟨r', h1, _⟩ := rel_map_some hr
-    simp only [typeOf] at h ⊢
-    exact read_ty hT t true a r' h h1
-  | .field t fl, e, a, r, h, hr => by
-    rw [rel_readAt_field] at hr
-    obtain ⟨r', h1, _⟩ := rel_bind_some hr
-    simp only [typeOf] at h ⊢
-    obtain ⟨b, h2, h3⟩ := rel_bind_some h
-    rw [read_ty hT t e b r' h2 h1]
-    exact h3
-  | .payload t v fl, e, a, r, h, hr => by
-    rw [rel_readAt_payload] at hr
-    obtain ⟨r', h1, _⟩ := rel_bind_some hr
-    simp only [typeOf] at h ⊢
-    obtain ⟨b, h2, h3⟩ := rel_bind_some h
-    rw [read_ty hT t e b r' h2 h1]
-    exact h3
-  | .deref t, e, a, r, h, hr => by
-    rw [rel_readAt_deref] at hr
-    obtain ⟨r', h1, _⟩ := rel_bind_some hr
-    simp only [typeOf] at h ⊢
-    obtain ⟨b, h2, h3⟩ := rel_bind_some h
-    rw [read_ty hT t e b r' h2 h1]
-    exact h3
-  | .index t i, e, a, r, h, hr => by
-    cases hz : (evalVal τ f i).bind Val.asInt with
-    | none => rw [rel_readAt_index_none τ f hz] at hr; cases hr
-    | some z =>
-      rw [rel_readAt_index_some τ f hz] at hr
-      obtain ⟨r', h1, _⟩ := rel_bind_some hr
-      simp only [typeOf] at h ⊢
-      obtain ⟨b, h2, h3⟩ := rel_bind_some h
-      rw [read_ty hT t e b r' h2 h1]
-      exact h3
-  | .lit .., _, _, _, _, hr => by simp [readAt] at hr
-  | .flt .., _, _, _, _, hr => by simp [readAt] at hr
-  | .measure .., _, _, _, _, hr => by simp [readAt] at hr
-  | .row .., _, _, _, _, hr => by simp [readAt] at hr
-  | .add .., _, _, _, _, hr => by simp [readAt] at hr
-  | .sub .., _, _, _, _, hr => by simp [readAt] at hr
-  | .mul .., _, _, _, _, hr => by simp [readAt] at hr
-
-theorem read_of_value {x : Option (ReadSoFar τ)} {v : Val} (h : relValueOf x = some v) : ∃ r, x = some r := by
-  cases x with
-  | none => cases h
-  | some r => exact ⟨r, rfl⟩
-
-theorem read_of_measure {x : Option (ReadSoFar τ)} {m : String} {v : Val} (h : relMeasureOf τ m x = some v) :
-    ∃ r, x = some r := by
-  cases x with
-  | none => cases h
-  | some r => exact ⟨r, rfl⟩
-
-theorem int_of_some {x : Option Val} {z : Int} (h : x.bind Val.asInt = some z) : ∃ v, x = some v := by
-  obtain ⟨v, h1, _⟩ := rel_bind_some h
-  exact ⟨v, h1⟩
-
-theorem measure_ty (hT : ∀ x a b, f.tyOf x = some a → T x = some b → a = b) {t : Term} {m : String}
-    {e : Bool} {a : τ.Ty} {r : ReadSoFar τ} (h : typeOf τ T (.measure t m) = some a)
-    (hr : readAt τ f e t = some r) : typeOf τ f.tyOf (.measure t m) = some a := by
-  simp only [typeOf] at h ⊢
-  obtain ⟨b, h2, h3⟩ := rel_bind_some h
-  rw [read_ty hT t e b r h2 hr]
-  exact h3
-
-theorem entry_ty (hT : ∀ x a b, f.tyOf x = some a → T x = some b → a = b) :
-    ∀ (t : Term) (a : τ.Ty) (v : Val), typeOf τ T t = some a →
-      evalVal τ f (.entry t) = some v → typeOf τ f.tyOf t = some a
-  | .entry t, a, v, h, hv => by
-    rw [rel_evalVal_entry_entry] at hv
-    simp only [typeOf] at h ⊢
-    exact entry_ty hT t a v h hv
-  | .measure t m, a, v, h, hv => by
-    rw [rel_evalVal_entry_measure] at hv
-    obtain ⟨r, hr⟩ := read_of_measure hv
-    exact measure_ty hT h hr
-  | .name x, a, v, h, hv => by
-    have hv' : ((readAt τ f true (.name x)).bind fun (c, _, _) => c.value?).map Val.ofOwned = some v := by
-      simpa only [evalVal] using hv
-    obtain ⟨w, h1, _⟩ := rel_map_some hv'
-    obtain ⟨r, h2, _⟩ := rel_bind_some h1
-    exact read_ty hT _ true a r h h2
-  | .field t fl, a, v, h, hv => by
-    rw [rel_evalVal_entry_field] at hv
-    obtain ⟨r, hr⟩ := read_of_value hv
-    exact read_ty hT _ true a r h hr
-  | .payload t vn fl, a, v, h, hv => by
-    rw [rel_evalVal_entry_payload] at hv
-    obtain ⟨r, hr⟩ := read_of_value hv
-    exact read_ty hT _ true a r h hr
-  | .deref t, a, v, h, hv => by
-    rw [rel_evalVal_entry_deref] at hv
-    obtain ⟨r, hr⟩ := read_of_value hv
-    exact read_ty hT _ true a r h hr
-  | .index t i, a, v, h, hv => by
-    rw [rel_evalVal_entry_index] at hv
-    obtain ⟨r, hr⟩ := read_of_value hv
-    exact read_ty hT _ true a r h hr
-  | .lit .., _, _, _, hv => by rw [rel_evalVal_entry_lit] at hv; cases hv
-  | .flt .., _, _, _, hv => by rw [rel_evalVal_entry_flt] at hv; cases hv
-  | .row .., _, _, _, hv => by rw [rel_evalVal_entry_row] at hv; cases hv
-  | .add .., _, _, _, hv => by rw [rel_evalVal_entry_add] at hv; cases hv
-  | .sub .., _, _, _, hv => by rw [rel_evalVal_entry_sub] at hv; cases hv
-  | .mul .., _, _, _, hv => by rw [rel_evalVal_entry_mul] at hv; cases hv
-
-mutual
-/-- `read_ty` of any term that has a value. -/
-theorem val_ty (hT : ∀ x a b, f.tyOf x = some a → T x = some b → a = b) :
-    ∀ (t : Term) (a : τ.Ty) (v : Val), typeOf τ T t = some a →
-      evalVal τ f t = some v → typeOf τ f.tyOf t = some a
-  | .lit .., _, _, h, _ => by simpa only [typeOf] using h
-  | .flt .., _, _, h, _ => by simpa only [typeOf] using h
-  | .name x, a, v, h, hv => by
-    simp only [typeOf] at h ⊢
-    have hs : ∃ b, f.tyOf x = some b := by
-      simp only [evalVal] at hv
-      unfold RelFrame.tyOf
-      cases hb : List.lookup x f.bound with
-      | some z => exact ⟨_, rfl⟩
-      | none =>
-        cases hl : f.lookup x with
-        | some e' => exact ⟨_, rfl⟩
-        | none =>
-          cases hc : τ.constant x with
-          | some p => exact ⟨_, rfl⟩
-          | none =>
-            rw [hb, hl] at hv
-            simp [constRead, hc] at hv
-    obtain ⟨b, hb⟩ := hs
-    rw [hb, hT x b a hb h]
-  | .entry t, a, v, h, hv => by
-    simp only [typeOf] at h ⊢
-    exact entry_ty hT t a v h hv
-  | .field t fl, a, v, h, hv => by
-    rw [rel_evalVal_field] at hv
-    obtain ⟨r, hr⟩ := read_of_value hv
-    exact read_ty hT _ false a r h hr
-  | .payload t vn fl, a, v, h, hv => by
-    rw [rel_evalVal_payload] at hv
-    obtain ⟨r, hr⟩ := read_of_value hv
-    exact read_ty hT _ false a r h hr
-  | .deref t, a, v, h, hv => by
-    rw [rel_evalVal_deref] at hv
-    obtain ⟨r, hr⟩ := read_of_value hv
-    exact read_ty hT _ false a r h hr
-  | .index t i, a, v, h, hv => by
-    rw [rel_evalVal_index] at hv
-    obtain ⟨r, hr⟩ := read_of_value hv
-    exact read_ty hT _ false a r h hr
-  | .measure t m, a, v, h, hv => by
-    rw [rel_evalVal_measure] at hv
-    obtain ⟨r, hr⟩ := read_of_measure hv
-    exact measure_ty hT h hr
-  | .row r tys args, a, v, h, hv => by
-    simp only [typeOf] at h ⊢
-    simp only [evalVal] at hv
-    cases h1 : tys.mapM τ.named with
-    | none => simp [h1] at h
-    | some ts =>
-      cases h2 : typesOf τ T args with
-      | none => simp [h1, h2] at h
-      | some ats =>
-        cases h3 : evalVals τ f args with
-        | none =>
-          rw [h1, h3] at hv
-          cases h4 : typesOf τ f.tyOf args <;> simp [h4] at hv
-        | some vs =>
-          rw [h1, h2] at h
-          rw [vals_ty hT args ats vs h2 h3]
-          exact h
-  | .add x y, a, v, h, hv => by
-    simp only [typeOf] at h ⊢
-    simp only [evalVal] at hv
-    cases h1 : (evalVal τ f x).bind Val.asInt with
-    | none => rw [h1] at hv; simp at hv
-    | some z =>
-      obtain ⟨w, hw⟩ := int_of_some h1
-      exact val_ty hT x a w h hw
-  | .sub x y, a, v, h, hv => by
-    simp only [typeOf] at h ⊢
-    simp only [evalVal] at hv
-    cases h1 : (evalVal τ f x).bind Val.asInt with
-    | none => rw [h1] at hv; simp at hv
-    | some z =>
-      obtain ⟨w, hw⟩ := int_of_some h1
-      exact val_ty hT x a w h hw
-  | .mul x y, a, v, h, hv => by
-    simp only [typeOf] at h ⊢
-    simp only [evalVal] at hv
-    cases h1 : (evalVal τ f x).bind Val.asInt with
-    | none => rw [h1] at hv; simp at hv
-    | some z =>
-      obtain ⟨w, hw⟩ := int_of_some h1
-      exact val_ty hT x a w h hw
-
-theorem vals_ty (hT : ∀ x a b, f.tyOf x = some a → T x = some b → a = b) :
-    ∀ (ts : Terms) (as : List τ.Ty) (vs : List Val), typesOf τ T ts = some as →
-      evalVals τ f ts = some vs → typesOf τ f.tyOf ts = some as
-  | .nil, _, _, h, _ => by simpa only [typesOf] using h
-  | .cons t r, as, vs, h, hv => by
-    simp only [typesOf] at h ⊢
-    simp only [evalVals] at hv
-    cases h1 : typeOf τ T t with
-    | none => simp [h1] at h
-    | some a =>
-      cases h2 : typesOf τ T r with
-      | none => simp [h1, h2] at h
-      | some as' =>
-        cases h3 : evalVal τ f t with
-        | none => simp [h3] at hv
-        | some v =>
-          cases h4 : evalVals τ f r with
-          | none => simp [h3, h4] at hv
-          | some vs' =>
-            rw [h1, h2] at h
-            rw [val_ty hT t a v h1 h3, vals_ty hT r as' vs' h2 h4]
-            exact h
-end
-
-end Types
-
 /-! ## Relations -/
 
 /-- A reading that also gives each domain predicate its row's value. -/
 structure RelReading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) : Prop
     extends Reading E C f I where
-  agree : ∀ x a b, f.tyOf x = some a → E.typeName C x = some b → a = b
   doms : ∀ {d k}, E.dom d = .ok k → ∀ zs,
     I.dom k zs = d.holds zs
 
@@ -434,65 +164,141 @@ theorem needs_some {x y : Res σ} {ds : List Lit} (h : x.needs y = some ds) :
     exact ⟨hs.1, hs.2, both_some h⟩
   · cases h
 
-/-- The rows of a term that is an integer are integers. -/
-theorem madeOf_hold (R : Reading E C f I) (hb : C.bound = []) : ∀ (t : Term) (z : Int),
-    evalVal σ.toRelSetting f t = some (.int z) → ∀ l ∈ madeOf E t, l.holds I := by
-  have two : ∀ {a b : Term} {g : Int → Int → Int} {z : Int},
-      (match (evalVal σ.toRelSetting f a).bind Val.asInt, (evalVal σ.toRelSetting f b).bind Val.asInt with
-        | some m, some n => some (Val.int (g m n))
-        | _, _ => none) = some (.int z) →
-      (∃ m, evalVal σ.toRelSetting f a = some (.int m)) ∧ ∃ n, evalVal σ.toRelSetting f b = some (.int n) := by
-    intro a b g z h
-    split at h
-    · next m n hm hn =>
-      obtain ⟨u, hu, hu'⟩ := rel_bind_some hm
-      obtain ⟨u2, hu2, hu2'⟩ := rel_bind_some hn
-      constructor
-      · cases u with
-        | int k => exact ⟨k, hu⟩
-        | other _ => cases hu'
-      · cases u2 with
-        | int k => exact ⟨k, hu2⟩
-        | other _ => cases hu2'
-    · cases h
-  intro t
-  induction t using Term.rec (motive_2 := fun _ => True) with
-  | row q tys args _ =>
-    intro z hz l hl
-    unfold madeOf at hl
-    cases ha : findAt Key.same E.keys (.made (.row q tys args)) with
-    | none => rw [ha] at hl; cases hl
-    | some a =>
-      rw [ha] at hl
-      rw [List.mem_singleton.1 hl, holds_isOne]
-      refine (R.made (a := a) (by unfold Env.key; rw [ha]) (by rw [hb, List.any_eq_false]; intro x _ h; cases h)).2 ?_
-      unfold evalInt
-      rw [hz]
-      rfl
-  | add a b iha ihb =>
-    intro z hz l hl
-    unfold madeOf at hl
-    simp only [evalVal] at hz
-    obtain ⟨⟨m, hm⟩, n, hn⟩ := two hz
-    exact (List.mem_append.1 hl).elim (iha m hm l) (ihb n hn l)
-  | sub a b iha ihb =>
-    intro z hz l hl
-    unfold madeOf at hl
-    simp only [evalVal] at hz
-    obtain ⟨⟨m, hm⟩, n, hn⟩ := two hz
-    exact (List.mem_append.1 hl).elim (iha m hm l) (ihb n hn l)
-  | mul a b iha ihb =>
-    intro z hz l hl
-    unfold madeOf at hl
-    simp only [evalVal] at hz
-    obtain ⟨⟨m, hm⟩, n, hn⟩ := two hz
-    exact (List.mem_append.1 hl).elim (iha m hm l) (ihb n hn l)
-  | nil => trivial
-  | cons _ _ _ _ => trivial
-  | _ =>
-    intro z _ l hl
-    unfold madeOf at hl
+/-- What the operands of a row that has a value say. -/
+theorem leafMade_hold (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {v : Val}
+    (hv : evalVal σ.toRelSetting f t = some v) : ∀ l ∈ leafMade E C t, l.holds I := by
+  intro l hl
+  unfold leafMade at hl
+  split at hl
+  · next b s e need read =>
+    obtain ⟨z, rfl⟩ := sharedRead_int laws R (fun r hr => termTr_den laws R t r hr) read hv
+    unfold orNone at hl
+    split at hl
+    · next ls hls => exact madeTr_holds laws R.needed t .int ls hls _ hv (MadeAs.of_int _ _) l hl
+    · cases hl
+  · cases hl
+
+theorem ints_valued {a b : Term} {g : Int → Int → Int} {v : Val}
+    (h : (match (evalVal σ.toRelSetting f a).bind Val.asInt, (evalVal σ.toRelSetting f b).bind Val.asInt with
+      | some m, some n => some (Val.int (g m n))
+      | _, _ => none) = some v) :
+    (∃ m, evalVal σ.toRelSetting f a = some (.int m)) ∧ ∃ n, evalVal σ.toRelSetting f b = some (.int n) := by
+  split at h
+  · next m n hm hn =>
+    obtain ⟨u, hu, hu'⟩ := rel_bind_some hm
+    obtain ⟨u2, hu2, hu2'⟩ := rel_bind_some hn
+    constructor
+    · cases u with
+      | int k => exact ⟨k, hu⟩
+      | other _ => cases hu'
+    · cases u2 with
+      | int k => exact ⟨k, hu2⟩
+      | other _ => cases hu2'
+  · cases h
+
+mutual
+theorem madeParts_hold (laws : StateLaws σ) (R : Reading E C f I) : ∀ (t : Term) (v : Val),
+    evalVal σ.toRelSetting f t = some v → ∀ l ∈ madeParts E C t, l.holds I
+  | .row q tys args, v, hv, l, hl => by
+    simp only [madeParts] at hl
+    obtain ⟨vs, hvs⟩ := row_valued hv
+    exact madeEach_hold laws R args vs hvs l hl
+  | .add a b, v, hv, l, hl => by
+    simp only [madeParts] at hl
+    simp only [evalVal] at hv
+    obtain ⟨⟨m, hm⟩, n, hn⟩ := ints_valued hv
+    exact (List.mem_append.1 hl).elim (madeParts_hold laws R a _ hm l) (madeParts_hold laws R b _ hn l)
+  | .sub a b, v, hv, l, hl => by
+    simp only [madeParts] at hl
+    simp only [evalVal] at hv
+    obtain ⟨⟨m, hm⟩, n, hn⟩ := ints_valued hv
+    exact (List.mem_append.1 hl).elim (madeParts_hold laws R a _ hm l) (madeParts_hold laws R b _ hn l)
+  | .mul a b, v, hv, l, hl => by
+    simp only [madeParts] at hl
+    simp only [evalVal] at hv
+    obtain ⟨⟨m, hm⟩, n, hn⟩ := ints_valued hv
+    exact (List.mem_append.1 hl).elim (madeParts_hold laws R a _ hm l) (madeParts_hold laws R b _ hn l)
+  | .lit .., _, hv, l, hl | .flt .., _, hv, l, hl | .name _, _, hv, l, hl | .entry _, _, hv, l, hl
+  | .field .., _, hv, l, hl | .payload .., _, hv, l, hl | .deref _, _, hv, l, hl | .index .., _, hv, l, hl
+  | .measure .., _, hv, l, hl => by
+    simp only [madeParts] at hl
+    exact leafMade_hold laws R hv l hl
+
+theorem madeEach_hold (laws : StateLaws σ) (R : Reading E C f I) : ∀ (ts : Terms) (vs : List Val),
+    evalVals σ.toRelSetting f ts = some vs → ∀ l ∈ madeEach E C ts, l.holds I
+  | .nil, _, _, l, hl => by
+    simp only [madeEach] at hl
     cases hl
+  | .cons t r, vs, hv, l, hl => by
+    simp only [madeEach] at hl
+    obtain ⟨⟨v, h1⟩, vs', h2⟩ := cons_valued hv
+    exact (List.mem_append.1 hl).elim (madeParts_hold laws R t v h1 l) (madeEach_hold laws R r vs' h2 l)
+end
+
+/-- The rows of a term that is an integer are integers, and what their operands
+say holds. -/
+theorem madeOf_hold (laws : StateLaws σ) (R : Reading E C f I) (hb : C.bound = []) : ∀ (t : Term) (z : Int),
+    evalVal σ.toRelSetting f t = some (.int z) → ∀ l ∈ madeOf E C t, l.holds I
+  | .row q tys args, z, hz, l, hl => by
+    simp only [madeOf] at hl
+    obtain ⟨vs, hvs⟩ := row_valued hz
+    rcases List.mem_append.1 hl with hl | hl
+    · unfold rowMade at hl
+      split at hl
+      · next x hx =>
+        cases ha : findAt Key.same E.keys (.made (.row q tys x.1)) with
+        | none => rw [ha] at hl; cases hl
+        | some a =>
+          rw [ha] at hl
+          rw [List.mem_singleton.1 hl, holds_isOne]
+          refine (R.made (a := a) (by unfold Env.key; rw [ha])
+            (by rw [List.any_eq_false]; intro y _ h; rw [hb] at h; cases h)).2 ?_
+          have same := (row_agrees q tys ((spellArgs_den laws R args x hx).val ⟨vs, hvs⟩)).1
+          unfold evalInt
+          rw [show (Spelled.row q tys x.1).fill I.val = .row q tys (x.1.fill I.val) by simp only [Spelled.fill],
+            same, hz]
+          rfl
+      · cases hl
+    · exact madeEach_hold laws R args vs hvs l hl
+  | .add a b, z, hz, l, hl => by
+    simp only [madeOf] at hl
+    simp only [evalVal] at hz
+    obtain ⟨⟨m, hm⟩, n, hn⟩ := ints_valued hz
+    exact (List.mem_append.1 hl).elim (madeOf_hold laws R hb a m hm l) (madeOf_hold laws R hb b n hn l)
+  | .sub a b, z, hz, l, hl => by
+    simp only [madeOf] at hl
+    simp only [evalVal] at hz
+    obtain ⟨⟨m, hm⟩, n, hn⟩ := ints_valued hz
+    exact (List.mem_append.1 hl).elim (madeOf_hold laws R hb a m hm l) (madeOf_hold laws R hb b n hn l)
+  | .mul a b, z, hz, l, hl => by
+    simp only [madeOf] at hl
+    simp only [evalVal] at hz
+    obtain ⟨⟨m, hm⟩, n, hn⟩ := ints_valued hz
+    exact (List.mem_append.1 hl).elim (madeOf_hold laws R hb a m hm l) (madeOf_hold laws R hb b n hn l)
+  | .lit .., _, _, _, hl | .flt .., _, _, _, hl | .name _, _, _, _, hl | .entry _, _, _, _, hl
+  | .field .., _, _, _, hl | .payload .., _, _, _, hl | .deref _, _, _, _, hl | .index .., _, _, _, hl
+  | .measure .., _, _, _, hl => by
+    simp only [madeOf] at hl
+    cases hl
+
+/-- A term whose translation's needs hold has a value. -/
+theorem Den.valued {t : Term} {r : Res σ} (D : Den E C f I r t) (hn : C.needs = true)
+    {ds : List Lit} (hd : r.need = some ds) (hh : ∀ d ∈ ds, d.holds I) :
+    ∃ v, evalVal σ.toRelSetting f t = some v := by
+  cases hs : r.shape with
+  | num e =>
+    have h1 := D.1
+    rw [hs] at h1
+    have hi : r.ints = true := by
+      unfold Res.ints
+      rw [hs]
+      exact Bool.or_true _
+    obtain ⟨z, hz⟩ := h1.need hn hi ds hd hh
+    exact ⟨_, hz⟩
+  | «at» v p ty =>
+    have A := D.part hs
+    obtain ⟨c, e, w, h1, h2, _⟩ := A.need hn ds hd hh
+    exact ⟨Val.ofOwned w, by rw [A.val, h1, valueOf_of h2]⟩
 
 theorem cmp_den (laws : StateLaws σ) (R : Reading E C f I) {op : Cmp} {a b : Term} {x : RelRes}
     (h : relTr E C (.cmp op a b) = .ok x) : RelDen C f I x (.cmp op a b) := by
@@ -500,7 +306,47 @@ theorem cmp_den (laws : StateLaws σ) (R : Reading E C f I) {op : Cmp} {a b : Te
   obtain ⟨y, hy, h⟩ := bind_ok h
   obtain ⟨z, hz, h⟩ := bind_ok h
   split at h
-  · cases h
+  · next hs =>
+    obtain ⟨c, hc, h⟩ := bind_ok h
+    cases pure_ok h
+    have Dy := termTr_den laws R a y hy
+    have Dz := termTr_den laws R b z hz
+    obtain ⟨equal, ranges⟩ := compareTr_den laws R Dy Dz hc
+    have unordered : ordered op = false := by
+      cases ho : ordered op with
+      | false => rfl
+      | true => simp [ho] at hs
+    have relates : ∀ u w, evalVal σ.toRelSetting f a = some u → evalVal σ.toRelSetting f b = some w →
+        ∃ t, evalRel σ.toRelSetting f (.cmp op a b) = some t ∧
+          ((if op = .ne then (Der.valueEq c.1).neg else Der.valueEq c.1).holds I ↔ t = true) := by
+      intro u w hu hw
+      obtain ⟨t, he, hn, hold⟩ := equal u w hu hw
+      cases op with
+      | eq => exact ⟨t, he, hold⟩
+      | ne =>
+        refine ⟨!t, hn, ?_⟩
+        simp only [↓reduceIte, Der.Lit.holds_neg, hold]
+        cases t <;> simp
+      | _ => cases unordered
+    refine ⟨fun _ t ht => ⟨?_, fun l hl => by cases hl⟩, fun hn ds hds hh => ?_, fun l hl => ?_⟩
+    · cases h1 : evalVal σ.toRelSetting f a with
+      | none => simp [evalRel, h1] at ht
+      | some u =>
+        cases h2 : evalVal σ.toRelSetting f b with
+        | none => cases u <;> simp [evalRel, h1, h2] at ht
+        | some w =>
+          obtain ⟨t', h3, hold⟩ := relates u w h1 h2
+          rw [ht] at h3
+          cases h3
+          exact hold
+    · obtain ⟨d1, d2, h1, h2, rfl⟩ := both_some hds
+      obtain ⟨u, hu⟩ := Dy.valued hn h1 fun d hd => hh d (List.mem_append_left _ hd)
+      obtain ⟨w, hw⟩ := Dz.valued hn h2 fun d hd => hh d (List.mem_append_right _ hd)
+      obtain ⟨t, h3, _⟩ := relates u w hu hw
+      exact ⟨t, h3⟩
+    · rcases List.mem_append.1 hl with hl | hl
+      · exact (List.mem_append.1 hl).elim (Dy.2 l) (Dz.2 l)
+      · exact ranges l hl
   · next hs =>
     obtain ⟨e, he, h⟩ := bind_ok h
     obtain ⟨e', he', h⟩ := bind_ok h
@@ -532,8 +378,8 @@ theorem cmp_den (laws : StateLaws σ) (R : Reading E C f I) {op : Cmp} {a b : Te
               · split at hl
                 · next hb =>
                   rcases List.mem_append.1 hl with hl | hl
-                  · exact madeOf_hold R (List.isEmpty_iff.1 hb) a m h1 l hl
-                  · exact madeOf_hold R (List.isEmpty_iff.1 hb) b n h2 l hl
+                  · exact madeOf_hold laws R (List.isEmpty_iff.1 hb) a m h1 l hl
+                  · exact madeOf_hold laws R (List.isEmpty_iff.1 hb) b n h2 l hl
                 · cases hl
               · rcases List.mem_append.1 hl with hl | hl
                 · exact madeHere_holds laws R h1 (MadeAs.of_int _ _) l hl
@@ -569,25 +415,6 @@ theorem cmp_den (laws : StateLaws σ) (R : Reading E C f I) {op : Cmp} {a b : Te
       obtain ⟨m, hm⟩ := Ny.need hn s1 d1 h1 fun d hd => hh d (List.mem_append_left _ hd)
       obtain ⟨n, hn'⟩ := Nz.need hn s2 d2 h2 fun d hd => hh d (List.mem_append_right _ hd)
       exact ⟨op.eval m n, by simp only [evalRel, hm, hn']⟩
-
-/-- A term whose translation's needs hold has a value. -/
-theorem Den.valued {t : Term} {r : Res σ} (D : Den E C f I r t) (hn : C.needs = true)
-    {ds : List Lit} (hd : r.need = some ds) (hh : ∀ d ∈ ds, d.holds I) :
-    ∃ v, evalVal σ.toRelSetting f t = some v := by
-  cases hs : r.shape with
-  | num e =>
-    have h1 := D.1
-    rw [hs] at h1
-    have hi : r.ints = true := by
-      unfold Res.ints
-      rw [hs]
-      exact Bool.or_true _
-    obtain ⟨z, hz⟩ := h1.need hn hi ds hd hh
-    exact ⟨_, hz⟩
-  | «at» v p ty =>
-    have A := D.part hs
-    obtain ⟨c, e, w, h1, h2, _⟩ := A.need hn ds hd hh
-    exact ⟨Val.ofOwned w, by rw [A.val, h1, valueOf_of h2]⟩
 
 theorem paired_den (laws : StateLaws σ) (R : Reading E C f I) {a b : Term} {x : RelRes}
     (h : relTr E C (.paired a b) = .ok x) : RelDen C f I x (.paired a b) := by
@@ -661,6 +488,7 @@ theorem isV_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {neg : Bo
       cases t with
       | row q tys args =>
         unfold termTr at hy
+        obtain ⟨_, _, hy⟩ := bind_ok hy
         obtain ⟨_, _, hy⟩ := bind_ok hy
         obtain ⟨_, _, hy⟩ := bind_ok hy
         cases pure_ok hy

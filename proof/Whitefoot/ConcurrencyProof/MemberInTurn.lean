@@ -144,7 +144,7 @@ theorem useOld {e : Event} (he : e ∈ stepEvents n m₂) {b : Bool} (use : e.ki
     rw [source] at second
     rw [id]
     exact ⟨T.reachN, m₂, second, .refl _⟩
-  have reads {prior : List Access} (all : ∀ b ∈ prior, .access b ∈ before) : Reads n m₂ (ReadIn prior) := by
+  have reads {prior : List Access} (all : StepUses.ReadsIn before prior) : Reads n m₂ (ReadIn prior) := by
     intro p h
     obtain ⟨l, d, low', _, hd, dk⟩ := seen _ (all _ h)
     exact ⟨d, mem_events low' hd, dk⟩

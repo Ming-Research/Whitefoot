@@ -24,11 +24,35 @@ structure EntryReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     ConstantsInStore (R.setting src).toRelSetting (entryFrame (R.setting src) sig a) →
     ∀ u ∈ entryUses (R.setting src) sig, u.available (R.setting src) (entryFrame (R.setting src) sig a)
 
-/-- At a call's return what the clauses its continuation adds read is
-available, in the store of the machine in which the call ended (`CallEnds`) and
-the history of the one it goes on from (`Control.goesOnFrom`): the same but at
-a join, where no clause reads through a reference. At another machine the
-reference a clause reads through may be no longer valid, or not yet made. The
+namespace ClauseReads
+
+/-- The physical history is authoritative until a transfer. For a replaced
+activation use its first ready history together with the selection proof
+over the entire actual suffix. -/
+def contractHistory (initial final : ActId) (first finish : History) : History :=
+  if final = initial then finish else first
+
+/-- A body call enters immediately after the argument row. The suffix
+proof in `returnReads_of_passed` identifies the machine at this index. -/
+def bodyHistory (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt))
+    (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g k : Frame SourcePt)
+    (atEnd : Machine SourcePt) : (R.setting src).History :=
+  let first := ((fromStart ms)[earlier.length + 1]?).getD atEnd
+  R.history src (contractHistory (g.origin, (made.counts g.origin).acts) k.act first.trace atEnd.trace)
+
+/-- Only a call that entered a body can read through a reference.
+Tie its contract history to that execution and its returning frame. -/
+def ContractAt (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId)
+    (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
+    (atEnd : Machine SourcePt) (c : Control SourcePt) (view : (R.setting src).History) : Prop :=
+  ∀ entry passed dests resume, c = .call entry passed dests resume →
+    ∃ k rs, CalleeEnds R src ms.tail s g.act earlier k rs atEnd ∧
+      view = bodyHistory R src ms made earlier g k atEnd
+
+end ClauseReads
+
+/-- Return clauses have their inputs before any postcondition is assumed.
+Read the end store with the history of the contract (`ContractAt`). The
 two stores are compared only where a clause reads through a parameter's
 reference (`CallInfo.readsThrough`): another reference can lead to the target
 of an in-place update, which is empty until the return writes the result there
@@ -53,10 +77,8 @@ structure ReturnReadsOf (R : Reader) (src : SourceProgram) (of : String → Prop
     ReturnArgs (R.setting src) (st.applyAll before) info v params → ResultEntry (R.setting src) info result →
     ConstantsKept (R.setting src).toRelSetting a1.store a2.store →
     (∃ atEnd, CallEnds R src (m :: prior) s made earlier g store events params atEnd c ∧
-      a2.history = R.history src (c.goesOnFrom made atEnd).trace ∧
+      ClauseReads.ContractAt R src (m :: prior) s made earlier g atEnd c a2.history ∧
       ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
-    PostconditionsAtReturn (R.setting src) info
-      (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
     ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
       info.capturedCount u = false →
       u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store a2.history)
@@ -117,6 +139,6 @@ structure ReadsThere (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 /-- Each clause is read where its state covers the arrival, and what bounds a
 subscript in it is a fact of that state (#2001). -/
 def ClauseReadsAvailable : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed fun R src _ _ m prior => ReadsThere R src m prior
+  RunsCovered → AcceptedCodeFormed → EveryDescribed fun R src _ _ m prior => ReadsThere R src m prior
 
 end Kernel

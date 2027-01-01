@@ -21,7 +21,7 @@ open StateProof HeldReferences
 
 /-- Along every run of an activation the references are tracked and typed, and
 the places its bindings hold are named in the state's versions. -/
-theorem runs_saved (covered : StepStaysCovered) (formed : AcceptedCodeFormed) :
+theorem runs_saved (covered : RunsCovered) (formed : AcceptedCodeFormed) :
     EveryDescribed fun R src _ _ m prior => Kernel.WaysKept.CallTables R src (m :: prior) →
       ActiveCallTables R src (m :: prior) → R.NoEntrySelections src →
       (∀ s act, RunKeeps R src s act (m :: prior) (fun _ => WithNumbers.AtActivation act True)) ∧
@@ -36,14 +36,14 @@ theorem runs_saved (covered : StepStaysCovered) (formed : AcceptedCodeFormed) :
   have way := Kernel.WaysKept.keeps_ways h covered formed free tables waits plain so sources
   have returns := WithNumbers.return_points (P := True) h covered formed free so.execution (.of_ways way) sources plain (fun _ => types) validity
   have live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => WithNumbers.AtActivation act True) := fun s act =>
-    WithNumbers.run_points h free (EntryRows.noTransfer_before (h.lands free so.execution) covered so) so.execution
+    WithNumbers.run_points h free so.execution
       know waits plain (fun _ => types) returns s act
   exact ⟨live, runs_named know accepts way sources plain types (names_step know accepts) validity resume live⟩
 
 /-- What `SavedPlacesNamed` says for references including selected counts.
 The run that gives the names gives what each reference selects, so it takes
 neither `ReferencesSelect` nor `SourceRootsTyped`. -/
-theorem savedPlaces_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed) :
+theorem savedPlaces_of (covered : RunsCovered) (formed : AcceptedCodeFormed) :
     EveryDescribed fun R src _ _ m prior => Kernel.WaysKept.CallTables R src (m :: prior) →
       ActiveCallTables R src (m :: prior) → R.NoEntrySelections src →
       HeaderVisits R src (HeaderPlaced (R.setting src)) (FurtherPlaced R src) m prior := by

@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.ContextParts
-public import Whitefoot.SourceSites
+public import Whitefoot.SiteSelection
 public import Whitefoot.SourceStarts
 
 /-!
@@ -21,6 +21,70 @@ waits, so no statement of a member starts a context.
 
 namespace Kernel
 
+/-! ## The recipient of a run member's output -/
+
+private theorem lookup_outer {inside : Option MemberAt} {act : ActId} {r : String} {xs : List String}
+    (mem : r ∈ xs) : (outerNames inside act xs).lookup r = some (homeIn inside act r) := by
+  induction xs with
+  | nil => cases mem
+  | cons x xs ih =>
+    by_cases eq : r = x
+    · subst x
+      simp [outerNames, homeIn]
+    · have miss : (r == x) = false := by simp [eq]
+      simpa only [outerNames, List.map_cons, List.lookup, miss] using ih ((List.mem_cons.mp mem).resolve_left eq)
+
+/-- An output has its own slot while the member runs and the starter's
+slot on return. For a nested assignment that starter may itself keep r. -/
+theorem runMember_output {fn : String} {f : SourceFn} {inside : Option MemberAt} {act : ActId}
+    {p : SPos} {pi : PosInfo} {refs : List String} {r : String} (own : ActId)
+    (out : r ∈ (runMember fn f inside act p pi refs).bound) :
+    (runMember fn f inside act p pi refs).home own r = own ∧
+    (runMember fn f inside act p pi refs).owner own r = homeIn inside act r := by
+  have member : r ∈ boundRefs f p pi.here := out
+  have scope : r ∈ pi.here :=
+    List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (List.mem_filter.mp member).2).1
+  constructor
+  · have kept : (runMember fn f inside act p pi refs).keeps r = true := by
+      simp [MemberAt.keeps, out]
+    simp [MemberAt.home, kept]
+  · change ((outerNames inside act pi.here).lookup r).getD own = _
+    rw [lookup_outer scope]
+    rfl
+
+/-- No other member can produce or name this result, including in an
+operand or nested statement. All names have already been resolved. -/
+theorem SourceSite.other_member {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn}
+    (checked : s.keepsHandBacks prm src f = true) {m n : SoloMember} (hm : m ∈ s.solo) (hn : n ∈ s.solo)
+    (ne : n ≠ m) {r : String} (out : r ∈ (MemberCtx.of prm src f s.outer m [] s.inner).outputs) :
+    r ∉ (MemberCtx.of prm src f s.outer n [] s.inner).outputs ∧ r ∉ namedBases f (n.statementNodes f) := by
+  let ctx := fun a => MemberCtx.of prm src f s.outer a [] s.inner
+  have ok := List.all_eq_true.mp checked (ctx m) (List.mem_map_of_mem (f := ctx) hm)
+  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).2 r out
+  have others := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp one).1).2
+  have other := List.all_eq_true.mp others (ctx n) (List.mem_map_of_mem (f := ctx) hn)
+  change (n == m || (!(ctx n).outputs.contains r && !(namedBases f (n.statementNodes f)).contains r)) = true at other
+  simpa [ne, ctx] using other
+
+/-- A launch in a member reads only names occurring in that member.
+Together with `other_member`, this excludes a stale copy even when its
+first use would have been to supply an inner member's input. -/
+theorem usedRefs_under {f : SourceFn} {m : SoloMember} {ps : List SPos} {r : String}
+    (inside : ∀ q ∈ ps, m.region <+: q) (used : r ∈ usedRefs f ps) :
+    r ∈ namedBases f (m.statementNodes f) := by
+  cases ps with
+  | nil => cases used
+  | cons p ps =>
+    have names := List.mem_eraseDups.mp (List.mem_filter.mp used).1
+    obtain ⟨node, hn, found⟩ := List.mem_filterMap.mp names
+    obtain ⟨q, hq, part⟩ := List.mem_flatMap.mp hn
+    obtain ⟨a, ha, at_⟩ := List.mem_flatMap.mp part
+    obtain ⟨pos, below⟩ := List.mem_filter.mp ha
+    have pre : q <+: a := List.isPrefixOf_iff_prefix.mp below
+    have mem : a ∈ m.positions f :=
+      List.mem_filter.mpr ⟨pos, List.isPrefixOf_iff_prefix.mpr ((inside q hq).trans pre)⟩
+    exact List.mem_filterMap.mpr ⟨node, List.mem_flatMap.mpr ⟨a, mem, at_⟩, found⟩
+
 private theorem foldl_keeps {A B : Type} {K : B → Prop} {f : B → A → B} (step : ∀ b a, K b → K (f b a)) :
     ∀ (l : List A) (b : B), K b → K (l.foldl f b)
   | [], _, h => h
@@ -37,10 +101,11 @@ def SourceSite.Derived (prm : RowParams) (src : Source) (s : SourceSite) : Prop 
         pi.stmt.prod = "for_stmt" ∧ (enterWith f.body s.first 0).isSome = true)
 
 /-- A site that another is granted inside stays a derived one where it stays
-permitted: the judgment reads the other's members, and nothing else of the site
+permitted: the judgment reads the other's record, and nothing else of the site
 changes. -/
 private theorem holding_derived {prm : RowParams} {src : Source} {g s : SourceSite} (d : g.Derived prm src)
-    (kept : (!g.around s || sitePermitted prm src (g.holding s)) = true) : (g.holding s).Derived prm src := by
+    (kept : (!g.around s || sitePermitted prm src (g.holding prm src s)) = true) :
+    (g.holding prm src s).Derived prm src := by
   unfold SourceSite.holding at kept ⊢
   split
   · rename_i around
@@ -48,23 +113,39 @@ private theorem holding_derived {prm : RowParams} {src : Source} {g s : SourceSi
     exact ⟨kept, d.2⟩
   · exact d
 
+/-- What the scan keeps of the sites of `f` it has granted. -/
+structure Granted (prm : RowParams) (src : Source) (f : SourceFn) (granted : List SourceSite) : Prop where
+  derived : ∀ s ∈ granted, s.Derived prm src
+  named : ∀ s ∈ granted, s.fn = f.name
+  back : handsBack prm src f granted = true
+
 /-- Granting a derived site that fits leaves all of them derived. -/
-private theorem grant_derived {prm : RowParams} {src : Source} {granted : List SourceSite} {s : SourceSite}
-    (all : ∀ g ∈ granted, g.Derived prm src) (fit : fits prm src granted s = true) (d : s.Derived prm src) :
-    ∀ g ∈ grant granted s, g.Derived prm src := by
-  intro g hg
-  unfold grant at hg
-  rcases List.mem_append.mp hg with hg | hg
-  · obtain ⟨g₀, before, rfl⟩ := List.mem_map.mp hg
-    exact holding_derived (all g₀ before) (List.all_eq_true.mp ((Bool.and_eq_true _ _).mp fit).2 g₀ before)
-  · obtain rfl := List.mem_singleton.mp hg
-    exact d
+private theorem grant_derived {prm : RowParams} {src : Source} {f : SourceFn} {granted : List SourceSite}
+    {s : SourceSite} (all : Granted prm src f granted) (fit : fits prm src f granted s = true)
+    (d : s.Derived prm src) (name : s.fn = f.name) : Granted prm src f (grant prm src granted s) := by
+  have rest := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp fit).2
+  refine ⟨fun g hg => ?_, fun g hg => ?_, rest.2⟩
+  · unfold grant at hg
+    rcases List.mem_append.mp hg with hg | hg
+    · obtain ⟨g₀, before, rfl⟩ := List.mem_map.mp hg
+      exact holding_derived (all.derived g₀ before) (List.all_eq_true.mp rest.1 g₀ before)
+    · obtain rfl := List.mem_singleton.mp hg
+      exact d
+  · unfold grant at hg
+    rcases List.mem_append.mp hg with hg | hg
+    · obtain ⟨g₀, before, rfl⟩ := List.mem_map.mp hg
+      have same : (g₀.holding prm src s).fn = g₀.fn := by
+        unfold SourceSite.holding
+        split <;> rfl
+      exact same.trans (all.named g₀ before)
+    · obtain rfl := List.mem_singleton.mp hg
+      exact name
 
 /-- What the scan asks of a run it extends to. -/
 def Taken (prm : RowParams) (src : Source) (f : SourceFn) (granted : List SourceSite)
     (outer : List SoloMember) (b : SPos) (i k : Nat) : Prop :=
   let s : SourceSite := { fn := f.name, first := b ++ [i], count := k, outer }
-  s.direct src = true ∧ (following f.body (b ++ [i + (k - 1)])).isSome = true ∧ fits prm src granted s = true
+  s.direct src = true ∧ (following f.body (b ++ [i + (k - 1)])).isSome = true ∧ fits prm src f granted s = true
 
 private theorem runLength_taken (prm : RowParams) (src : Source) (f : SourceFn) (granted : List SourceSite)
     (outer : List SoloMember) (b : SPos) (i len : Nat) :
@@ -91,8 +172,8 @@ private theorem positions_last (fn : String) (b : SPos) (i n : Nat) (outer : Lis
 
 private theorem blockSites_derived (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember)
     (b : SPos) (len : Nat) (found : src.fn? f.name = some f) :
-    ∀ (fuel : Nat) (granted : List SourceSite) (i : Nat), (∀ s ∈ granted, s.Derived prm src) →
-      ∀ s ∈ blockSites prm src f outer b len fuel granted i, s.Derived prm src
+    ∀ (fuel : Nat) (granted : List SourceSite) (i : Nat), Granted prm src f granted →
+      Granted prm src f (blockSites prm src f outer b len fuel granted i)
   | 0, _, _, all => all
   | fuel + 1, granted, i, all => by
     simp only [blockSites]
@@ -101,7 +182,7 @@ private theorem blockSites_derived (prm : RowParams) (src : Source) (f : SourceF
     · split
       · rename_i two
         obtain ⟨direct, goes, fit⟩ := (runLength_taken prm src f granted outer b i len).resolve_left (by omega)
-        refine blockSites_derived prm src f outer b len found fuel _ _ (grant_derived all fit ?_)
+        refine blockSites_derived prm src f outer b len found fuel _ _ (grant_derived all fit ?_ rfl)
         refine ⟨((Bool.and_eq_true _ _).mp fit).1, .inl ⟨rfl, two, by simp, direct, fun g same => ?_⟩⟩
         have same : src.fn? f.name = some g := same
         rw [found] at same
@@ -115,7 +196,8 @@ private theorem blockSites_derived (prm : RowParams) (src : Source) (f : SourceF
 
 private theorem loopSite_derived {prm : RowParams} {src : Source} {f : SourceFn} (found : src.fn? f.name = some f)
     {granted : List SourceSite} {outer : List SoloMember} {q : SPos} {s : SourceSite}
-    (h : loopSite prm src f granted outer q = some s) : fits prm src granted s = true ∧ s.Derived prm src := by
+    (h : loopSite prm src f granted outer q = some s) :
+    fits prm src f granted s = true ∧ s.Derived prm src ∧ s.fn = f.name := by
   unfold loopSite at h
   split at h
   · rename_i pi info
@@ -124,8 +206,8 @@ private theorem loopSite_derived {prm : RowParams} {src : Source} {f : SourceFn}
     · rename_i holds
       simp only [Bool.and_eq_true, beq_iff_eq] at holds
       cases h
-      refine ⟨holds.2, ((Bool.and_eq_true _ _).mp holds.2).1,
-        .inr ⟨?_, f, found, rfl, pi, info, holds.1.1.1, holds.1.1.2⟩⟩
+      refine ⟨holds.2, ⟨((Bool.and_eq_true _ _).mp holds.2).1,
+        .inr ⟨?_, f, found, rfl, pi, info, holds.1.1.1, holds.1.1.2⟩⟩, rfl⟩
       show loopForm pi.stmt ≠ .run
       unfold loopForm
       split <;> intro e <;> cases e
@@ -134,35 +216,59 @@ private theorem loopSite_derived {prm : RowParams} {src : Source} {f : SourceFn}
 
 private theorem sitesIn_derived {prm : RowParams} {src : Source} {f : SourceFn} (found : src.fn? f.name = some f) :
     ∀ (fuel : Nat) (granted : List SourceSite) (outer : List SoloMember) (b : SPos),
-      (∀ s ∈ granted, s.Derived prm src) → ∀ s ∈ sitesIn prm src f fuel granted outer b, s.Derived prm src
+      Granted prm src f granted → Granted prm src f (sitesIn prm src f fuel granted outer b)
   | 0, _, _, _, all => all
   | fuel + 1, granted, outer, b, all => by
     unfold sitesIn
     split
     · exact all
-    · refine foldl_keeps (K := fun granted : List SourceSite => ∀ s ∈ granted, s.Derived prm src) ?_ _ _
+    · refine foldl_keeps (K := Granted prm src f) ?_ _ _
         (blockSites_derived _ _ _ _ _ _ found _ _ _ all)
       intro granted i all
-      refine foldl_keeps (K := fun granted : List SourceSite => ∀ s ∈ granted, s.Derived prm src) ?_ _ _ ?_
+      refine foldl_keeps (K := Granted prm src f) ?_ _ _ ?_
       · intro granted k all
         exact sitesIn_derived found fuel _ _ _ all
       · generalize found_ : loopSite prm src f granted _ _ = loop
         cases loop with
         | none => exact all
         | some s =>
-          obtain ⟨fit, d⟩ := loopSite_derived found found_
-          exact grant_derived all fit d
+          obtain ⟨fit, d, name⟩ := loopSite_derived found found_
+          exact grant_derived all fit d name
 
-/-- What a derived site is (`SourceSite.Derived`). -/
-theorem sitesOf_derived {prm : RowParams} {src : Source} {s : SourceSite} (h : s ∈ sitesOf prm src) :
-    s.Derived prm src := by
+private theorem sitesOf_granted {prm : RowParams} {src : Source} {s : SourceSite} (h : s ∈ sitesOf prm src) :
+    ∃ f, src.fn? f.name = some f ∧
+      let sites := sitesIn prm src f ((f.body.map (·.tokens.length)).sum + 1) [] [] []
+      s ∈ sites ∧ Granted prm src f sites := by
   unfold sitesOf at h
   obtain ⟨f, mem, h⟩ := List.mem_flatMap.mp h
   obtain ⟨g, _, found⟩ := List.mem_filterMap.mp mem
   have name : f.name = g.name := by
     have same := List.find?_some (p := fun x : SourceFn => x.name == g.name) found
     simpa using same
-  exact sitesIn_derived (by rw [name]; exact found) _ [] _ _ (fun _ h => absurd h List.not_mem_nil) s h
+  have found : src.fn? f.name = some f := by rw [name]; exact found
+  exact ⟨f, found, h, sitesIn_derived found _ [] _ _
+    ⟨fun _ h => absurd h List.not_mem_nil, fun _ h => absurd h List.not_mem_nil, rfl⟩⟩
+
+/-- What a derived site is (`SourceSite.Derived`). -/
+theorem sitesOf_derived {prm : RowParams} {src : Source} {s : SourceSite} (h : s ∈ sitesOf prm src) :
+    s.Derived prm src :=
+  let ⟨_, _, mem, all⟩ := sitesOf_granted h
+  all.derived s mem
+
+/-- The references that a derived site's members hand back were checked beside
+all the sites of its function (`handsBack`). -/
+theorem sitesOf_handsBack {prm : RowParams} {src : Source} {s : SourceSite} (h : s ∈ sitesOf prm src) :
+    ∃ f sites, src.fn? s.fn = some f ∧ f.name = s.fn ∧ s ∈ sites ∧ handsBack prm src f sites = true ∧
+      ∀ o ∈ sitesOf prm src, o.fn = s.fn → o ∈ sites := by
+  obtain ⟨f, found, mem, all⟩ := sitesOf_granted h
+  have name := all.named s mem
+  refine ⟨f, _, by rw [name]; exact found, name.symm, mem, all.back, fun o ho same => ?_⟩
+  obtain ⟨g, there, in_, rest⟩ := sitesOf_granted ho
+  have eq : g = f := by
+    rw [← rest.named o in_, same, name, found] at there
+    exact (Option.some.inj there).symm
+  rw [eq] at in_
+  exact in_
 
 /-- A list's successful map has a result for each entry, and no more. -/
 theorem mapM_some_each {A B : Type} {f : A → Option B} :
@@ -304,7 +410,7 @@ private theorem waits_startless {c : MemberCtx} (quiet : c.waits = false) {p : S
 
 /-- A member's view preserves its waiting and control checks. -/
 theorem memberOf_control {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {cells : List String} {within : List (List SoloMember)} {v : Member SitePlace × Bool}
+    {m : SoloMember} {cells : List String} {within : List InnerSite} {v : Member SitePlace × Bool}
     (h : memberOf prm src f outer m cells within = some v) :
     (MemberCtx.of prm src f outer m cells within).waits = v.1.mayWait ∧ m.leaves f = v.1.leaves := by
   unfold memberOf at h
@@ -356,7 +462,7 @@ private theorem permitted_still {prm : RowParams} {src : Source} {s : SourceSite
 /-- A statement that has a view, and that leads to the next one of its site, is
 one the launch makes an entry of. -/
 private theorem member_entry {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {first p : SPos}
-    {outer : List SoloMember} {m : Member SitePlace × Bool} {cells : List String} {within : List (List SoloMember)}
+    {outer : List SoloMember} {m : Member SitePlace × Bool} {cells : List String} {within : List InnerSite}
     (h : memberOf prm src f outer (.statement first p) cells within = some m) (leads : s.leadsOn f p = true)
     (inside : Option MemberAt)
     (caller : ActId) (refs : List (String × Held)) : ∃ e, siteMember prm src s f inside caller refs p = .ok e := by

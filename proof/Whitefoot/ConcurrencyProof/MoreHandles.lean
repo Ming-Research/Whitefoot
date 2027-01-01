@@ -3,6 +3,7 @@ module
 public import Whitefoot.ConcurrencyProof.CleanupMachines
 public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.StepCongr
+public import Whitefoot.Unrecorded
 
 /-!
 # A step where some objects are cleaned up already
@@ -14,7 +15,9 @@ operation of a step the two do the same, but where the operation needs one of
 the further roots or handles: then the first is stuck. So a step of the first
 machine is one of the second, and a step of the second that needs nothing
 further (`Clear`) is one of the first; the machines after it differ as those
-before it do. The traces they began with are each followed by the same events.
+before it do. The traces they began with are each followed by the same events, window
+records left out: the two hold different records, as a gone root can hold the
+descriptor a record reads.
 
 `StepBesideCleanup` compares a machine with one whose owed cleanups are done
 (`CleanupBeside.lean`). The proof splits the step function as
@@ -293,13 +296,14 @@ theorem ObjLess.out {g : Gone} {o : ObjId} {x y : Option Obj} (h : ObjLess g o x
   · exact h.elim
   · exact .inr ⟨_, _, rfl, rfl, h⟩
 
-/-- A strand's record without its count of steps and the owed steps that are
-not compared. -/
+/-- A strand's record without its count of steps, the window changes it
+carries and the owed steps that are not compared. -/
 def strip (g : Gone) (st : Strand P) : Strand P :=
-  { st with steps := 0, pending := st.pending.filter fun q => !g.entry q }
+  { st with steps := 0, windows := [], pending := st.pending.filter fun q => !g.entry q }
 
 /-- The machine without what is compared apart. -/
-def core (m : Machine P) : Machine P := { m with store := {}, objects := [], strands := [], trace := #[] }
+def core (m : Machine P) : Machine P :=
+  { m with store := {}, objects := [], strands := [], trace := #[], memberWindows := [] }
 
 /-- `g` says nothing of object `o`, as of each that no origin has counted
 yet. -/
@@ -307,7 +311,7 @@ def Unborn (g : Gone) (o : ObjId) : Prop :=
   g.less o = 0 ∧ g.dead o = false ∧ ∀ k : ObjKind, g.root (k.root o) = false
 
 /-- Machine `a` is `b` without what `g` says it lacks, and their traces are
-`T` and `V`, with the same events after them. -/
+`T` and `V`, with the same events after them but for window records. -/
 structure Fewer (g : Gone) (T V : Array Event) (a b : Machine P) : Prop where
   fits : g.Fits
   store : a.store = b.store.without g.root
@@ -315,7 +319,8 @@ structure Fewer (g : Gone) (T V : Array Event) (a b : Machine P) : Prop where
   obj : ∀ o, ObjLess g o (a.obj? o) (b.obj? o)
   strands : a.strands.map (strip g) = b.strands.map (strip g)
   core : core a = core b
-  trace : ∃ es : Array Event, a.trace = T ++ es ∧ b.trace = V ++ es
+  trace : ∃ es es' : Array Event, a.trace = T ++ es ∧ b.trace = V ++ es' ∧
+    Kernel.unrecorded es.toList = Kernel.unrecorded es'.toList
   /-- The end of life of an object `g` speaks of is not compared. -/
   kinds : ∀ o, ¬ Unborn g o → ∀ r, g.entry (.endOfLife o r) = true
 
@@ -343,13 +348,14 @@ theorem look (h : Fewer g T V a b) (s : StrandId) :
   rw [k, k, h.strands]
 
 theorem unstrip {x y : Strand P} (h : strip g x = strip g y) :
-    x = { y with steps := x.steps, pending := x.pending } :=
-  congrArg (fun z : Strand P => { z with steps := x.steps, pending := x.pending }) h
+    x = { y with steps := x.steps, windows := x.windows, pending := x.pending } :=
+  congrArg (fun z : Strand P => { z with steps := x.steps, windows := x.windows, pending := x.pending }) h
 
 theorem lookup (h : Fewer g T V a b) (s : StrandId) :
     (a.strand? s = none ∧ b.strand? s = none) ∨
-      ∃ (y : Strand P) (k : Nat) (ps : List Pending), a.strand? s = some { y with steps := k, pending := ps } ∧
-        b.strand? s = some y ∧ strip g { y with steps := k, pending := ps } = strip g y := by
+      ∃ (y : Strand P) (k : Nat) (wn : StepCongr.Carried) (ps : List Pending), a.strand? s = some
+        { y with steps := k, windows := wn, pending := ps } ∧
+        b.strand? s = some y ∧ strip g { y with steps := k, windows := wn, pending := ps } = strip g y := by
   have e := h.look s
   cases ha : a.strand? s with
   | none =>
@@ -361,14 +367,14 @@ theorem lookup (h : Fewer g T V a b) (s : StrandId) :
     | none => simp [ha, hb] at e
     | some y =>
       simp only [ha, hb, Option.map_some, Option.some.injEq] at e
-      refine .inr ⟨y, x.steps, x.pending, ?_, rfl, ?_⟩
+      refine .inr ⟨y, x.steps, x.windows, x.pending, ?_, rfl, ?_⟩
       · rw [← unstrip e]
       · rw [← unstrip e]
         exact e
 
 theorem origin (h : Fewer g T V a b) (s : StrandId) : a.originOf s = b.originOf s := by
   unfold Machine.originOf
-  rcases h.lookup s with ⟨ha, hb⟩ | ⟨_, _, _, ha, hb, _⟩ <;> rw [ha, hb] <;> rfl
+  rcases h.lookup s with ⟨ha, hb⟩ | ⟨_, _, _, _, ha, hb, _⟩ <;> rw [ha, hb] <;> rfl
 
 theorem withStore (h : Fewer g T V a b) {t : Store} (kept : goneRoots g.root t = goneRoots g.root b.store) :
     Fewer g T V { a with store := t.without g.root } { b with store := t } :=
@@ -415,23 +421,37 @@ theorem set (h : Fewer g T V a b) {x y : Strand P} (hs : strip g x = strip g y) 
   have id : x.id = y.id := same
   rw [strip_set, strip_set, h.strands, hs, id]
 
-theorem append (h : Fewer g T V a b) (es : Array Event) :
-    Fewer g T V { a with trace := a.trace ++ es } { b with trace := b.trace ++ es } := by
-  obtain ⟨xs, hx, hy⟩ := h.trace
+theorem append (h : Fewer g T V a b) {es es' : Array Event}
+    (same : Kernel.unrecorded es.toList = Kernel.unrecorded es'.toList) :
+    Fewer g T V { a with trace := a.trace ++ es } { b with trace := b.trace ++ es' } := by
+  obtain ⟨xs, xs', hx, hy, hxs⟩ := h.trace
   exact ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.core,
-    ⟨xs ++ es, by simp only [hx, Array.append_assoc], by simp only [hy, Array.append_assoc]⟩, h.kinds⟩
+    ⟨xs ++ es, xs' ++ es', by simp only [hx, Array.append_assoc], by simp only [hy, Array.append_assoc], by
+      rw [Array.toList_append, Array.toList_append, unrecorded_append, unrecorded_append, hxs, same]⟩, h.kinds⟩
 
-theorem emit (h : Fewer g T V a b) (s : StrandId) (ks : List EvKind) :
-    Fewer g T V (a.emit s ks) (b.emit s ks) := by
-  have hn : Fewer g T V (a.noteBindings ks) (b.noteBindings ks) :=
-    ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.view fun m => m.noteBindings ks, h.trace, h.kinds⟩
+/-- Events that differ in window records alone. -/
+theorem emitLike (h : Fewer g T V a b) (s : StrandId) {ks ks' : List EvKind}
+    (same : clearKinds ks = clearKinds ks') : Fewer g T V (a.emit s ks) (b.emit s ks') := by
+  have ended : ks.foldl Machine.noteBindingEvent a.endedBindings =
+      ks'.foldl Machine.noteBindingEvent b.endedBindings := by
+    rw [← noteBindings_clear ks, ← noteBindings_clear ks', same,
+      show a.endedBindings = b.endedBindings from h.view Machine.endedBindings]
+  have hn : Fewer g T V (a.noteBindings ks) (b.noteBindings ks') := by
+    refine ⟨h.fits, h.store, h.kept, h.obj, h.strands, ?_, h.trace, h.kinds⟩
+    show ({ MoreHandles.core a with endedBindings := ks.foldl Machine.noteBindingEvent a.endedBindings } : Machine P) =
+      { MoreHandles.core b with endedBindings := ks'.foldl Machine.noteBindingEvent b.endedBindings }
+    rw [h.core, ended]
   have hr : a.record = b.record := h.view Machine.record
   simp only [Machine.emit, h.origin]
   by_cases ha : a.record = true
   · rw [ite_eq_left ha, ite_eq_left (hr.symm.trans ha)]
-    exact hn.append _
+    refine hn.append ?_
+    simp only [unrecorded_events, same]
   · rw [ite_eq_right ha, ite_eq_right (fun hb : b.record = true => ha (hr.trans hb))]
     exact hn
+
+theorem emit (h : Fewer g T V a b) (s : StrandId) (ks : List EvKind) :
+    Fewer g T V (a.emit s ks) (b.emit s ks) := h.emitLike s rfl
 
 theorem ends (h : Fewer g T V a b) (act : ActId) : activationEnd a act = activationEnd b act := by
   have hs : a.endedBindings = b.endedBindings := h.view Machine.endedBindings
@@ -1009,7 +1029,7 @@ theorem results (h : Fewer g T V a b) (s : StrandId) (r : StrandReach) (ids : Li
   | nil => exact .ok h
   | cons i ids ih =>
     simp only [joinResults]
-    rcases h.lookup i with ⟨ha, hb⟩ | ⟨x, k, ps, ha, hb, _⟩ <;> simp only [ha, hb]
+    rcases h.lookup i with ⟨ha, hb⟩ | ⟨x, k, wn, ps, ha, hb, _⟩ <;> simp only [ha, hb]
     · exact ih h
     · cases x.resultTo with
       | none => exact ih h
@@ -1027,7 +1047,7 @@ theorem waiting (h : Fewer g T V a b) (ids : List StrandId) :
   unfold waitingAtJoin
   congr 1
   funext i
-  rcases h.lookup i with ⟨ha, hb⟩ | ⟨_, _, _, ha, hb, _⟩ <;> rw [ha, hb] <;> rfl
+  rcases h.lookup i with ⟨ha, hb⟩ | ⟨_, _, _, _, ha, hb, _⟩ <;> rw [ha, hb] <;> rfl
 
 theorem child (h : Fewer g T V a b) (ids : List StrandId) (d : Place) :
     (ids.find? fun i => match a.strand? i with
@@ -1038,7 +1058,7 @@ theorem child (h : Fewer g T V a b) (ids : List StrandId) (d : Place) :
       | none => false) := by
   congr 1
   funext i
-  rcases h.lookup i with ⟨ha, hb⟩ | ⟨_, _, _, ha, hb, _⟩ <;> rw [ha, hb] <;> rfl
+  rcases h.lookup i with ⟨ha, hb⟩ | ⟨_, _, _, _, ha, hb, _⟩ <;> rw [ha, hb] <;> rfl
 
 /-! ## The accesses of a row and of a guard's test -/
 
@@ -1322,13 +1342,14 @@ private theorem goto_strip {x y : Strand P} {p : P} (h : strip g x = strip g y) 
     exact congrArg (fun t : Strand P => { t with frames := { f with point := p } :: fs }) h
 
 section
-variable (h : Fewer g T V a b) (env : Env) (st : Strand P) (k : Nat) (f : Frame P) (fs : List (Frame P))
+variable (h : Fewer g T V a b) (env : Env) (st : Strand P) (k : Nat) (wn : StepCongr.Carried) (f : Frame P)
+  (fs : List (Frame P))
   (xs : List Access) (es : List Effect)
 include h
 
 set_option maxHeartbeats 2000000 in
 theorem ctlReturn (results : List Owned) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.ret results) xs es)
+    Ans g T V clear (applyControl env a { st with steps := k, windows := wn } f fs (.ret results) xs es)
       (applyControl env b st f fs (.ret results) xs es) := by
   cases fs with
   | nil =>
@@ -1352,13 +1373,14 @@ theorem ctlReturn (results : List Owned) :
       | (rename_i hx _ _ hy; exact (error_ok (hd.writePairs _ _ _) hx hy).elim)
 
 theorem ctlCall (entry : P) (args : List (String × Held)) (dests : List Place) (resume : P) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.call entry args dests resume) xs es)
+    Ans g T V clear (applyControl env a { st with steps := k, windows := wn } f fs
+      (.call entry args dests resume) xs es)
       (applyControl env b st f fs (.call entry args dests resume) xs es) := by
   simp only [applyControl, h.counts]
   exact (((h.bind _ _).emit _ _).setCounts _ _).install rfl
 
 theorem ctlTail (entry : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.tail entry args rel) xs es)
+    Ans g T V clear (applyControl env a { st with steps := k, windows := wn } f fs (.tail entry args rel) xs es)
       (applyControl env b st f fs (.tail entry args rel) xs es) := by
   simp only [applyControl, h.counts, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached]
   repeat' split
@@ -1368,13 +1390,14 @@ theorem ctlTail (entry : P) (args : List (String × Held)) (rel : List (Place ×
 
 theorem ctlStart (entry : P) (args : List (String × Held)) (dest : Option Place) (next : P)
     (w : Option (Owned → List ObjId)) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.start entry args dest next w) xs es)
+    Ans g T V clear (applyControl env a { st with steps := k, windows := wn } f fs
+      (.start entry args dest next w) xs es)
       (applyControl env b st f fs (.start entry args dest next w) xs es) := by
   simp only [applyControl, h.counts]
   exact ((((h.bind _ _).push _).setCounts _ _).emit _ _).install rfl
 
 theorem ctlJoinOne (d : Place) (next : P) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.joinOne d next) xs es)
+    Ans g T V clear (applyControl env a { st with steps := k, windows := wn } f fs (.joinOne d next) xs es)
       (applyControl env b st f fs (.joinOne d next) xs es) := by
   have same := h.child f.children d
   simp only [applyControl]
@@ -1391,7 +1414,7 @@ theorem ctlJoinOne (d : Place) (next : P) :
     exact .stops
 
 theorem ctlOverlap (ms : List (P × List (String × Held))) (cs : List Cell) (next : P) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.overlap ms cs next) xs es)
+    Ans g T V clear (applyControl env a { st with steps := k, windows := wn } f fs (.overlap ms cs next) xs es)
       (applyControl env b st f fs (.overlap ms cs next) xs es) := by
   let c := b.counts f.origin
   have hc := h.setCounts f.origin { c with sites := c.sites + 1 }
@@ -1407,7 +1430,7 @@ theorem ctlOverlap (ms : List (P × List (String × Held))) (cs : List Cell) (ne
 
 theorem ctlCreate (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unborn g o)
     (kind : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (next : P) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.create kind w v d next) xs es)
+    Ans g T V clear (applyControl env a { st with steps := k, windows := wn } f fs (.create kind w v d next) xs es)
       (applyControl env b st f fs (.create kind w v d next) xs es) := by
   simp only [applyControl, h.counts, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached]
   rcases (h.create st.id st.writes (new (f.origin, (b.counts f.origin).creations) (Nat.lt_irrefl _)) kind w v
@@ -1416,7 +1439,8 @@ theorem ctlCreate (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Un
   · exact (he.setCounts _ _).install rfl
 
 theorem ctlShare (o : ObjId) (d : Place) (next : P) :
-    Ans g T V (0 < a.outstanding o) (applyControl env a { st with steps := k } f fs (.share o d next) xs es)
+    Ans g T V (0 < a.outstanding o) (applyControl env a { st with steps := k, windows := wn } f fs
+      (.share o d next) xs es)
       (applyControl env b st f fs (.share o d next) xs es) := by
   simp only [applyControl, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached]
   rcases (h.share st.id st.writes o (st.reached d)).out with
@@ -1430,7 +1454,7 @@ theorem ctlShare (o : ObjId) (d : Place) (next : P) :
 
 theorem ctlClose (p d : Place) (next : P) :
     Ans g T V (∀ o, b.store.get? (st.reached p) = some (.owned (.handle o)) → 0 < a.outstanding o)
-      (applyControl env a { st with steps := k } f fs (.close p d next) xs es)
+      (applyControl env a { st with steps := k, windows := wn } f fs (.close p d next) xs es)
       (applyControl env b st f fs (.close p d next) xs es) := by
   simp only [applyControl, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached]
   cases gone : g.root (st.reached p).root with
@@ -1451,7 +1475,7 @@ theorem ctlClose (p d : Place) (next : P) :
       exact he.install (by simp only [strip, List.filter_append]; rw [hp])
 
 theorem ctlScopeExit (ends : List String) (rel : List (Place × (Owned → List ObjId))) (next : P) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.scopeExit ends rel next) xs es)
+    Ans g T V clear (applyControl env a { st with steps := k, windows := wn } f fs (.scopeExit ends rel next) xs es)
       (applyControl env b st f fs (.scopeExit ends rel next) xs es) := by
   simp only [applyControl, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached]
   split
@@ -1461,7 +1485,8 @@ theorem ctlScopeExit (ends : List String) (rel : List (Place × (Owned → List 
   · exact .stops
 
 theorem ctlAtomicBegin (o : ObjId) (hd : Atomic) (next : P) :
-    Ans g T V (Enough a (hd.held o)) (applyControl env a { st with steps := k } f fs (.atomicBegin o hd next) xs es)
+    Ans g T V (Enough a (hd.held o)) (applyControl env a { st with steps := k, windows := wn } f fs
+      (.atomicBegin o hd next) xs es)
       (applyControl env b st f fs (.atomicBegin o hd next) xs es) := by
   simp only [applyControl, StepCongr.changeSteps_reach]
   by_cases ht : (!st.reach.holding.isEmpty) = true
@@ -1477,7 +1502,8 @@ theorem ctlAtomicBegin (o : ObjId) (hd : Atomic) (next : P) :
       exact he.install rfl
 
 theorem ctlAtomicEnd (next : P) :
-    Ans g T V (Enough a st.holding) (applyControl env a { st with steps := k } f fs (.atomicEnd next) xs es)
+    Ans g T V (Enough a st.holding) (applyControl env a { st with steps := k, windows := wn } f fs
+      (.atomicEnd next) xs es)
       (applyControl env b st f fs (.atomicEnd next) xs es) := by
   simp only [applyControl]
   rcases (h.complete st.id st.holding).out with
@@ -1491,7 +1517,8 @@ theorem ctlAtomicEnd (next : P) :
 
 set_option maxHeartbeats 2000000 in
 theorem ctlHost (fn : HostFn) (args : List Owned) (waits : Bool) (d : Place) (ws : List Place) (next : P) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.host fn args waits d ws next) xs es)
+    Ans g T V clear (applyControl env a { st with steps := k, windows := wn } f fs
+      (.host fn args waits d ws next) xs es)
       (applyControl env b st f fs (.host fn args waits d ws next) xs es) := by
   have hc := h.setCounts f.origin
     { b.counts f.origin with hostCalls := (b.counts f.origin).hostCalls + 1 }
@@ -1518,7 +1545,7 @@ theorem ctlHost (fn : HostFn) (args : List Owned) (waits : Bool) (d : Place) (ws
       · exact he.install rfl
 
 theorem ctlInput (d : Place) (next : P) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.input d next) xs es)
+    Ans g T V clear (applyControl env a { st with steps := k, windows := wn } f fs (.input d next) xs es)
       (applyControl env b st f fs (.input d next) xs es) := by
   simp only [applyControl, h.counts, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached]
   rcases (h.write st.id st.writes (st.reached d) (env.inputs.inputValue f.origin (b.counts f.origin).inputs)).sure
@@ -1527,7 +1554,8 @@ theorem ctlInput (d : Place) (next : P) :
   · exact (he.setCounts _ _).install rfl
 
 theorem ctlEnd (fn : HostFn) (args : List Owned) (status : Held) (dest : Option Place) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.endExecution fn args status dest) xs es)
+    Ans g T V clear (applyControl env a { st with steps := k, windows := wn } f fs
+      (.endExecution fn args status dest) xs es)
       (applyControl env b st f fs (.endExecution fn args status dest) xs es) := by
   simp only [applyControl, h.counts]
   split
@@ -1536,26 +1564,26 @@ theorem ctlEnd (fn : HostFn) (args : List Owned) (status : Held) (dest : Option 
 
 /-- A control, whatever it is. -/
 theorem control (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unborn g o) (ctl : Control P) :
-    Ans g T V (CtlClear a b.store st ctl) (applyControl env a { st with steps := k } f fs ctl xs es)
+    Ans g T V (CtlClear a b.store st ctl) (applyControl env a { st with steps := k, windows := wn } f fs ctl xs es)
       (applyControl env b st f fs ctl xs es) := by
   cases ctl with
   | goto => exact h.install rfl
-  | call => exact h.ctlCall env st k f fs xs es _ _ _ _
-  | ret => exact h.ctlReturn env st k f fs xs es _
-  | tail => exact h.ctlTail env st k f fs xs es _ _ _
-  | start => exact h.ctlStart env st k f fs xs es _ _ _ _ _
+  | call => exact h.ctlCall env st k wn f fs xs es _ _ _ _
+  | ret => exact h.ctlReturn env st k wn f fs xs es _
+  | tail => exact h.ctlTail env st k wn f fs xs es _ _ _
+  | start => exact h.ctlStart env st k wn f fs xs es _ _ _ _ _
   | join => exact h.install rfl
-  | joinOne => exact h.ctlJoinOne env st k f fs xs es _ _
-  | overlap => exact h.ctlOverlap env st k f fs xs es _ _ _
-  | create => exact h.ctlCreate env st k f fs xs es new _ _ _ _ _
-  | share => exact h.ctlShare env st k f fs xs es _ _ _
-  | close => exact h.ctlClose env st k f fs xs es _ _ _
-  | scopeExit => exact h.ctlScopeExit env st k f fs xs es _ _ _
-  | atomicBegin => exact h.ctlAtomicBegin env st k f fs xs es _ _ _
-  | atomicEnd => exact h.ctlAtomicEnd env st k f fs xs es _
-  | host => exact h.ctlHost env st k f fs xs es _ _ _ _ _ _
-  | input => exact h.ctlInput env st k f fs xs es _ _
-  | endExecution => exact h.ctlEnd env st k f fs xs es _ _ _ _
+  | joinOne => exact h.ctlJoinOne env st k wn f fs xs es _ _
+  | overlap => exact h.ctlOverlap env st k wn f fs xs es _ _ _
+  | create => exact h.ctlCreate env st k wn f fs xs es new _ _ _ _ _
+  | share => exact h.ctlShare env st k wn f fs xs es _ _ _
+  | close => exact h.ctlClose env st k wn f fs xs es _ _ _
+  | scopeExit => exact h.ctlScopeExit env st k wn f fs xs es _ _ _
+  | atomicBegin => exact h.ctlAtomicBegin env st k wn f fs xs es _ _ _
+  | atomicEnd => exact h.ctlAtomicEnd env st k wn f fs xs es _
+  | host => exact h.ctlHost env st k wn f fs xs es _ _ _ _ _ _
+  | input => exact h.ctlInput env st k wn f fs xs es _ _
+  | endExecution => exact h.ctlEnd env st k wn f fs xs es _ _ _ _
 
 end
 
@@ -1570,7 +1598,8 @@ def _root_.Kernel.MoreHandles.RowClear [Code C P] (c : C) (g : Gone) (a b : Mach
 
 theorem stepRow [Code C P] (h : Fewer g T V a b)
     (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unborn g o) (c : C) (env : Env) (st : Strand P)
-    (k : Nat) : Ans g T V (RowClear c g a b st) (rowStep c env a { st with steps := k }) (rowStep c env b st) := by
+    (k : Nat) (wn : StepCongr.Carried) : Ans g T V (RowClear c g a b st)
+      (rowStep c env a { st with steps := k, windows := wn }) (rowStep c env b st) := by
   simp only [rowStep, StepCongr.changeSteps_reach]
   split
   · exact .stops
@@ -1593,14 +1622,22 @@ theorem stepRow [Code C P] (h : Fewer g T V a b)
     | ok t evs ctl kept =>
       have start : Fewer g T V { a with store := t.without g.root } { b with store := t } :=
         h.withStore (kept.trans h.kept.symm)
-      have at1 := (start.emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)
-      have counted : ∀ o, ((({ b with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
-          (RowEvent.accesses evs)).counts o = b.counts o := fun o => counts_after _ _ _ _ _ _
-      refine (at1.control env st k f fs _ _
+      have plain := execRow_plain _ right fun _ mem => absurd mem List.not_mem_nil
+      have at1 := (start.emitLike st.id
+        ((clearKinds_stamp (rowStamp c a (t.without g.root) { st with steps := k, windows := wn } f fs ctl)
+          plain).trans (clearKinds_stamp (rowStamp c b t st f fs ctl) plain).symm)).claims
+            (RowEvent.accesses evs)
+      have counted : ∀ o, ((({ b with store := t } : Machine P).emit st.id
+          ((rowStamp c b t st f fs ctl).kinds evs)).noteClaims (RowEvent.accesses evs)).counts o = b.counts o :=
+        fun o => counts_after _ _ _ _ _ _
+      refine (at1.control env (windowStrand st fs ctl (windowBoundary c b.store t st f fs ctl)) k
+        (windowStrand { st with steps := k, windows := wn } fs ctl
+          (windowBoundary c a.store (t.without g.root) { st with steps := k, windows := wn } f fs ctl)).windows f fs _ _
         (fun o no => new o (by rw [← counted]; exact no)) ctl).mono fun clear => ?_
       have ready := (clear f fs frames t evs ctl right).2
       have same : ∀ o, ((({ a with store := t.without g.root } : Machine P).emit st.id
-          (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).outstanding o = a.outstanding o :=
+          ((rowStamp c a (t.without g.root) { st with steps := k, windows := wn } f fs ctl).kinds evs)).noteClaims
+            (RowEvent.accesses evs)).outstanding o = a.outstanding o :=
         fun o => (outstanding_claims _ _ _).trans (HandleCount.outstanding_emit _ _ _ _)
       rw [store_after]
       cases ctl <;> simp only [CtlClear, Enough, same] at ready ⊢ <;> exact ready
@@ -1617,13 +1654,14 @@ def _root_.Kernel.MoreHandles.OwedClear (a b : Machine P) : Pending → Prop
   | _ => True
 
 section
-variable (h : Fewer g T V a b) (st : Strand P) (k : Nat) {ps : List Pending}
+variable (h : Fewer g T V a b) (st : Strand P) (k : Nat) (wn : StepCongr.Carried) {ps : List Pending}
   (rest : (ps.filter fun q => !g.entry q) = st.pending.filter fun q => !g.entry q)
 include h rest
 
 theorem owedRelease {p : Place} (w : Owned → List ObjId) (shown : g.root p.root = false) :
     Ans g T V (∀ v, b.store.get? p = some (.owned v) → Enough a (w v))
-      (pendingStep a { st with steps := k, pending := ps } (.release p w)) (pendingStep b st (.release p w)) := by
+      (pendingStep a { st with steps := k, windows := wn, pending := ps } (.release p w))
+        (pendingStep b st (.release p w)) := by
   simp only [pendingStep, h.get shown]
   rcases (h.release w st.id shown).out with
     ⟨_, _, hl, hr⟩ | ⟨_, hl, no⟩ | ⟨⟨_, _⟩, ⟨_, _⟩, ⟨he, hp⟩, hl, hr⟩
@@ -1636,7 +1674,7 @@ theorem owedRelease {p : Place} (w : Owned → List ObjId) (shown : g.root p.roo
 
 theorem owedLife {o : ObjId} {r : Option Place} (kept : g.entry (.endOfLife o r) = false)
     (shown : ∀ d, r = some d → g.root d.root = false) :
-    Ans g T V clear (pendingStep a { st with steps := k, pending := ps } (.endOfLife o r))
+    Ans g T V clear (pendingStep a { st with steps := k, windows := wn, pending := ps } (.endOfLife o r))
       (pendingStep b st (.endOfLife o r)) := by
   have plain : Unborn g o := Classical.byContradiction fun no => by
     rw [h.kinds o no r] at kept
@@ -1649,7 +1687,7 @@ theorem owedLife {o : ObjId} {r : Option Place} (kept : g.entry (.endOfLife o r)
     exact he.install (by simp only [strip, List.filter_append]; rw [hp, rest])
 
 theorem owedDrop (act : ActId) (empty : ps.isEmpty = st.pending.isEmpty) :
-    Ans g T V clear (pendingStep a { st with steps := k, pending := ps } (.drop act))
+    Ans g T V clear (pendingStep a { st with steps := k, windows := wn, pending := ps } (.drop act))
       (pendingStep b st (.drop act)) := by
   simp only [pendingStep, h.activation]
   split
@@ -1660,11 +1698,12 @@ theorem owedDrop (act : ActId) (empty : ps.isEmpty = st.pending.isEmpty) :
 /-- An owed step, whichever it is. -/
 theorem owed (x : Pending) (kept : g.entry x = false) (shown : Shown g x)
     (last : ∀ act, x = .drop act → ps.isEmpty = st.pending.isEmpty) :
-    Ans g T V (OwedClear a b x) (pendingStep a { st with steps := k, pending := ps } x) (pendingStep b st x) := by
+    Ans g T V (OwedClear a b x) (pendingStep a { st with steps := k, windows := wn, pending := ps } x)
+      (pendingStep b st x) := by
   cases x with
-  | release => exact h.owedRelease st k rest _ shown
-  | endOfLife => exact h.owedLife st k rest kept shown
-  | drop act => exact h.owedDrop st k rest act (last act rfl)
+  | release => exact h.owedRelease st k wn rest _ shown
+  | endOfLife => exact h.owedLife st k wn rest kept shown
+  | drop act => exact h.owedDrop st k wn rest act (last act rfl)
 
 end
 
@@ -1692,9 +1731,9 @@ theorem busy (h : Fewer g T V a b) (s : StrandId) (o : ObjId) :
   simp only [List.any_map] at e
   exact e
 
-theorem atomic (h : Fewer g T V a b) (st : Strand P) (k : Nat) (o : ObjId) (hd : Atomic)
+theorem atomic (h : Fewer g T V a b) (st : Strand P) (k : Nat) (wn : StepCongr.Carried) (o : ObjId) (hd : Atomic)
     (seen : List (Held × Nat)) (next : P) :
-    Ans g T V (AtomicClear g b o hd seen) (atomicStep a { st with steps := k } o hd seen next)
+    Ans g T V (AtomicClear g b o hd seen) (atomicStep a { st with steps := k, windows := wn } o hd seen next)
       (atomicStep b st o hd seen next) := by
   cases word : hd.words[seen.length]? with
   | some p =>
@@ -1765,7 +1804,8 @@ def _root_.Kernel.MoreHandles.StrandClear [Code C P] (c : C) (g : Gone) (a b : M
     | .atomic o hd seen _ => AtomicClear g b o hd seen
     | _ => True
 
-theorem joining (h : Fewer g T V a b) (s : StrandId) (y : Strand P) (k : Nat) (ids : List StrandId)
+theorem joining (h : Fewer g T V a b) (s : StrandId) (y : Strand P) (k : Nat) (wn : StepCongr.Carried)
+    (ids : List StrandId)
     (cells : List Cell) (next : P) :
     Ans g T V clear
       (match waitingAtJoin a ids with
@@ -1777,7 +1817,7 @@ theorem joining (h : Fewer g T V a b) (s : StrandId) (y : Strand P) (k : Nat) (i
           | .ok m =>
             .next (((m.emit s ((ids.map fun i => (i, 0)).flatMap (activationEnd m))).dropActivations
               (ids.map fun i => (i, 0))).setStrand
-                (Strand.goto { y with steps := k, mode := .run } next)) []
+                (Strand.goto { y with steps := k, windows := wn, mode := .run } next)) []
           | .error e => .stop (.stuck e)
         | .error e => .stop (.stuck e))
       (match waitingAtJoin b ids with
@@ -1801,11 +1841,11 @@ theorem joining (h : Fewer g T V a b) (s : StrandId) (y : Strand P) (k : Nat) (i
       · exact .stops
       · exact ((hj.emitActivationEnds s _).dropActivations _).install (goto_strip rfl)
 
-theorem resuming (h : Fewer g T V a b) (s : StrandId) (y : Strand P) (k call : Nat) (dest : Place) (v : Held)
-    (next : P) :
+theorem resuming (h : Fewer g T V a b) (s : StrandId) (y : Strand P) (k : Nat)
+    (wn : StepCongr.Carried) (call : Nat) (dest : Place) (v : Held) (next : P) :
     Ans g T V clear
       (match lifecycleWrite (a.emit s [.hostResume call]) s y.writes (y.reached dest) v with
-      | .ok m => .next (m.setStrand (Strand.goto { y with steps := k, mode := .run } next)) [.host]
+      | .ok m => .next (m.setStrand (Strand.goto { y with steps := k, windows := wn, mode := .run } next)) [.host]
       | .error e => .stop (.stuck e))
       (match lifecycleWrite (b.emit s [.hostResume call]) s y.writes (y.reached dest) v with
       | .ok m => .next (m.setStrand (Strand.goto { y with mode := .run } next)) [.host]
@@ -1827,14 +1867,14 @@ theorem strandStep [Code C P] (h : Fewer g T V a b)
     simp only [stepStrand, same, ended]
     exact .stops
   | none =>
-  rcases h.lookup s with ⟨ha, hb⟩ | ⟨y, k, ps, ha, hb, e⟩
+  rcases h.lookup s with ⟨ha, hb⟩ | ⟨y, k, wn, ps, ha, hb, e⟩
   · simp only [stepStrand, same, ended, ha, hb]
     exact .halt (fun _ _ h => by cases h) (fun _ _ h => by cases h)
   · have l := lined _ _ ha hb
     have rest : (ps.filter fun q => !g.entry q) = y.pending.filter fun q => !g.entry q := congrArg Strand.pending e
     refine Ans.mono (clear := StrandClear c g a b y) ?_ fun all => all y hb
     obtain ⟨id, frames, mode, pending, holding, readOnly, completed, member, starter, redirect, within,
-      withinReadOnly, resultTo, result, resultRelease, steps⟩ := y
+      withinReadOnly, resultTo, result, resultRelease, steps, windows⟩ := y
     dsimp only [Lined] at ha hb l rest
     cases completed with
     | true =>
@@ -1847,31 +1887,34 @@ theorem strandStep [Code C P] (h : Fewer g T V a b)
         | run =>
           simp only [stepStrand, same, ended, ha, hb, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
           exact (h.stepRow new c env.unordered ⟨id, frames, .run, [], holding, readOnly, false, member, starter,
-            redirect, within, withinReadOnly, resultTo, result, resultRelease, steps + 1⟩ (k + 1)).mono
+            redirect, within, withinReadOnly, resultTo, result, resultRelease, steps + 1, windows⟩ (k + 1) wn).mono
               fun clear => clear
         | joining ids cells next =>
           simp only [stepStrand, same, ended, ha, hb, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
           exact h.joining s ⟨id, frames, .joining ids cells next, [], holding, readOnly, false, member, starter,
-            redirect, within, withinReadOnly, resultTo, result, resultRelease, steps + 1⟩ (k + 1) ids cells next
+            redirect, within, withinReadOnly, resultTo, result, resultRelease, steps + 1, windows⟩
+              (k + 1) wn ids cells next
         | host call dest ws next produced =>
           simp only [stepStrand, same, ended, ha, hb, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
           cases produced with
           | none => exact .stops
           | some v =>
             exact h.resuming s ⟨id, frames, .host call dest ws next (some v), [], holding, readOnly, false, member,
-              starter, redirect, within, withinReadOnly, resultTo, result, resultRelease, steps + 1⟩ (k + 1) call
+              starter, redirect, within, withinReadOnly, resultTo, result, resultRelease, steps + 1, windows⟩
+                (k + 1) wn call
               dest v next
         | atomic o hd seen next =>
           simp only [stepStrand, same, ended, ha, hb, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
           exact (h.atomic ⟨id, frames, .atomic o hd seen next, [], holding, readOnly, false, member, starter,
-            redirect, within, withinReadOnly, resultTo, result, resultRelease, steps + 1⟩ (k + 1) o hd seen
+            redirect, within, withinReadOnly, resultTo, result, resultRelease, steps + 1, windows⟩ (k + 1) wn o hd seen
               next).mono fun clear => clear
       · subst hp hq
         have shownHead : (!g.entry p) = true := by rw [entry]; rfl
         rw [List.filter_cons_of_pos (by exact shownHead), List.filter_cons_of_pos (by exact shownHead)] at rest
         simp only [stepStrand, same, ended, ha, hb, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
         exact (h.owed ⟨id, frames, mode, qs, holding, readOnly, false, member, starter, redirect, within,
-          withinReadOnly, resultTo, result, resultRelease, steps + 1⟩ (k + 1) (List.cons.inj rest).2 p entry shown
+          withinReadOnly, resultTo, result, resultRelease, steps + 1, windows⟩ (k + 1) wn
+            (List.cons.inj rest).2 p entry shown
             last).mono fun clear => clear
 
 /-! ## A step of a source -/
@@ -1892,13 +1935,14 @@ theorem turn (h : Fewer g T V a b) (env : Env) (s : StrandId) (es : List Effect)
 
 /-- The comparison begun anew at these machines. -/
 theorem rebase (h : Fewer g T V a b) : Fewer g a.trace b.trace a b :=
-  ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.core, ⟨#[], by simp, by simp⟩, h.kinds⟩
+  ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.core, ⟨#[], #[], by simp, by simp, rfl⟩, h.kinds⟩
 
 theorem after (h : Fewer g T V a b) {m n : Machine P} (k : Fewer g a.trace b.trace m n) : Fewer g T V m n := by
-  obtain ⟨xs, hx, hy⟩ := h.trace
-  obtain ⟨es, ex, ey⟩ := k.trace
+  obtain ⟨xs, xs', hx, hy, same⟩ := h.trace
+  obtain ⟨es, es', ex, ey, same'⟩ := k.trace
   exact ⟨k.fits, k.store, k.kept, k.obj, k.strands, k.core,
-    ⟨xs ++ es, by rw [ex, hx, Array.append_assoc], by rw [ey, hy, Array.append_assoc]⟩, k.kinds⟩
+    ⟨xs ++ es, xs' ++ es', by rw [ex, hx, Array.append_assoc], by rw [ey, hy, Array.append_assoc], by
+      rw [Array.toList_append, Array.toList_append, unrecorded_append, unrecorded_append, same, same']⟩, k.kinds⟩
 
 private theorem marks {m : Machine P} {es : Array Event} (e : m.trace = T ++ es) :
     (m.markHost T.size).trace = T ++ es.map fun e => { e with byHost := true } := by
@@ -1909,8 +1953,9 @@ private theorem marks {m : Machine P} {es : Array Event} (e : m.trace = T ++ es)
   exact this
 
 theorem marked (h : Fewer g T V a b) : Fewer g T V (a.markHost T.size) (b.markHost V.size) := by
-  obtain ⟨es, hx, hy⟩ := h.trace
-  exact ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.core, ⟨_, marks hx, marks hy⟩, h.kinds⟩
+  obtain ⟨es, es', hx, hy, same⟩ := h.trace
+  exact ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.core, ⟨_, _, marks hx, marks hy, by
+    rw [Array.toList_map, Array.toList_map, unrecorded_mark, unrecorded_mark, same]⟩, h.kinds⟩
 
 theorem produce (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) (call : Nat) (v : Held)
     (ws : List (Place × Held)) :
@@ -1940,11 +1985,11 @@ theorem hostStep (h : Fewer g T V a b) (env : Env) (s : StrandId) :
     (produceStep env.unordered a s = none ∧ produceStep env.unordered b s = none) ∨
       ∃ m n, produceStep env.unordered a s = some m ∧ produceStep env.unordered b s = some n ∧
         Fewer g T V m n := by
-  rcases h.lookup s with ⟨ha, hb⟩ | ⟨y, k, ps, ha, hb, e⟩
+  rcases h.lookup s with ⟨ha, hb⟩ | ⟨y, k, wn, ps, ha, hb, e⟩
   · exact .inl ⟨by simp only [produceStep, ha], by simp only [produceStep, hb]⟩
-  · have writes : ({ y with steps := k, pending := ps } : Strand P).writes = y.writes := rfl
-    have origin : ({ y with steps := k, pending := ps } : Strand P).origin = y.origin := rfl
-    have reached : ({ y with steps := k, pending := ps } : Strand P).reached = y.reached := rfl
+  · have writes : ({ y with steps := k, windows := wn, pending := ps } : Strand P).writes = y.writes := rfl
+    have origin : ({ y with steps := k, windows := wn, pending := ps } : Strand P).origin = y.origin := rfl
+    have reached : ({ y with steps := k, windows := wn, pending := ps } : Strand P).reached = y.reached := rfl
     cases mode : y.mode with
     | host call dest ws next produced =>
       cases produced with

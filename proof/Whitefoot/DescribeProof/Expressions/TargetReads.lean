@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.StateProof.CheckedReads
 public import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 public import Whitefoot.DescribeProof.Forms.MovedRead
 public import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
@@ -27,89 +28,6 @@ namespace FormsProof
 open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend StateProof.Bounds
 
 variable {σ : StateSetting}
-
-/-! ## A path after a path -/
-
-/-- A walk along one path and then another from the value found there is a walk
-along both. -/
-theorem walk_join {idx : String → Option Int} : ∀ {a : SPath} {w c : Owned} {ty t1 t2 : σ.Ty} {q1 q2 : Path} {b : SPath},
-    walkPath σ idx w ty a = some (q1, t1) → w.at? q1 = some c → walkPath σ idx c t1 b = some (q2, t2) →
-      walkPath σ idx w ty (a ++ b) = some (q1 ++ q2, t2)
-  | [], w, c, ty, t1, t2, q1, q2, b, first, found, second => by
-    simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at first
-    obtain ⟨rfl, rfl⟩ := first
-    simp only [Owned.at?, Option.some.injEq] at found
-    subst found
-    exact second
-  | s :: a, w, c, ty, t1, t2, q1, q2, b, first, found, second => by
-    rw [DescribeProof.ReferencesSelect.walk_cons] at first
-    rw [List.cons_append, DescribeProof.ReferencesSelect.walk_cons]
-    obtain ⟨⟨p, el⟩, step, first⟩ := Option.bind_eq_some_iff.1 first
-    rw [step, Option.bind_some]
-    dsimp only at first ⊢
-    cases part : w.at? p with
-    | none =>
-      rw [part] at first
-      dsimp only at first
-      split at first
-      · cases first
-        rw [part] at found
-        cases found
-      · cases first
-    | some w1 =>
-      rw [part] at first
-      obtain ⟨⟨r, t⟩, walk, same⟩ := Option.map_eq_some_iff.1 first
-      cases same
-      rw [rel_at?_append, part] at found
-      dsimp only
-      rw [walk_join walk found second, Option.map_some, List.append_assoc]
-
-/-- A walk in what the store holds at a place selects the place it ends at. -/
-theorem selected_of_walk {S : Store} {idx : String → Option Int} {ty t : σ.Ty} {p : Place} {ks : List Place}
-    {path : SPath} {W : Owned} {r : Path} (held : ownedAt S p = some W) (walk : walkPath σ idx W ty path = some (r, t)) :
-    selectedPlace σ S idx ty (.ref p ks) path = some ⟨p.root, p.path ++ r⟩ := by
-  unfold selectedPlace
-  cases path with
-  | nil =>
-    simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at walk
-    obtain ⟨rfl, _⟩ := walk
-    simp
-  | cons s rest => simp [held, walk]
-
-/-- What a path selects from the place another path selected, both together
-select. -/
-theorem selected_join {S : Store} {idx : String → Option Int} {base ty : σ.Ty} {h : Held} {a b : SPath} {p q : Place}
-    {ks : List Place} {u : Owned} (first : selectedPlace σ S idx base h a = some p) (leads : pathTy σ base a = some ty)
-    (second : selectedPlace σ S idx ty (.ref p ks) b = some q) (held : ownedAt S q = some u) :
-    selectedPlace σ S idx base h (a ++ b) = some q := by
-  obtain ⟨W, r, t, whole, rfl, walk, part⟩ := selected_ref second held
-  cases h with
-  | owned _ => simp [selectedPlace] at first
-  | ref p0 ks0 =>
-    obtain ⟨W0, r0, t0, whole0, rfl, walk0, part0⟩ := selected_ref first whole
-    have same := Writes.walk_type walk0
-    rw [leads] at same
-    cases same
-    have both := selected_of_walk (ks := ks0) whole0 (walk_join walk0 part0 walk)
-    rw [both]
-    simp only [List.append_assoc]
-  | range b0 es ks0 =>
-    obtain ⟨x, rest, z, el, q0, c, r0, t0, rfl, index, low, element, at_, whole0, walk0, part0, rfl⟩ :=
-      selected_range first whole
-    have same := Writes.walk_type walk0
-    have inner : pathTy σ el rest = some ty := by
-      have := leads
-      simp only [pathTy, element, Option.bind_some] at this
-      exact this
-    rw [inner] at same
-    cases same
-    have both := selected_of_walk (ks := []) whole0 (walk_join walk0 part0 walk)
-    have under : ∀ (tail : SPath) (e : Place), selectedPlace σ S idx el (.ref q0 []) tail = some e →
-        selectedPlace σ S idx base (.range b0 es ks0) (.index x :: tail) = some e := by
-      intro tail e eq
-      simpa [selectedPlace, index, low, guard, element, derefStep, at_] using eq
-    rw [List.cons_append, under _ _ both]
-    simp only [List.append_assoc]
 
 /-! ## What an address names -/
 
@@ -425,7 +343,7 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
   have holds := versionOf_of_agreement laws agrees
   have fixed : ∀ y ∈ t.path.subscripts, st.canon y = y ∧ st.node? y = st.node? y := fun y inside =>
     ⟨canon_of_has well (operands y (List.mem_append_left _ inside)), rfl⟩
-  dsimp only [State.refReadAt] at read
+  dsimp only [State.refReadAt, State.refReadVersion] at read
   obtain ⟨ver', is_, read⟩ := Option.bind_eq_some_iff.1 read
   rw [at_] at is_
   cases is_

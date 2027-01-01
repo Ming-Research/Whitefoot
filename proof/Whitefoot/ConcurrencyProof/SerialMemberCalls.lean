@@ -45,6 +45,11 @@ theorem row_look {i : StrandId} (s : StrandId) (store : Store) (evs : List RowEv
     (ReplaySteps.rowMachine m s store evs).strand? i = some t :=
   (StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands _ s store evs) _).trans look
 
+theorem stamped_look {i : StrandId} (stamp : WindowStamp) (s : StrandId) (store : Store)
+    (evs : List RowEvent) (look : m.strand? i = some t) :
+    (m.afterStampedRow s store evs stamp).strand? i = some t :=
+  (StrandOrigins.strand?_same (ReplaySteps.stamped_strands _ s store evs stamp) _).trans look
+
 theorem frees_none (n : Machine P) (empty : t.pending = []) : n.Frees t = fun _ => False := by
   funext r
   refine propext ⟨?_, False.elim⟩
@@ -130,6 +135,100 @@ theorem begun_same {a : Nat} (calls : ctl.serialKind = .calls) (calls' : ctl'.se
 
 theorem stack_append (a : Nat) (gs : List (Frame P)) : stack f (fs ++ gs) a ctl = stack f fs a ctl ++ gs := by
   cases ctl <;> rfl
+
+/-- Keep the starter's entries in order across a row, including a
+scope exit which records a change before its continuation runs. -/
+theorem serial_windows {C : Type} [Code C P] (c : C) (before result : Store)
+    {z : StrandId} {starter current child : Strand P} (rest : List (Frame P))
+    (prior : ReplayPlaces.WindowStack z current starter child)
+    (frames : child.frames = f :: fs)
+    (inside : ∀ g ∈ child.frames, z <+: g.origin ∧ g.act.1 = g.origin)
+    (apart : ∀ g ∈ rest, ¬ z <+: g.origin)
+    (next : Strand P)
+    (shape : (∃ r g gs, ctl = .ret r ∧ fs = g :: gs ∧ next.frames = fs) ∨
+      ∃ counts E, ReplayEffects.controlEffect f counts ctl = some E ∧ next.frames = E.top ++ fs) :
+    ReplayPlaces.WindowStack z current
+      (windowStrand { starter with steps := starter.steps + 1 } (fs ++ rest) ctl
+        (windowBoundary c before result starter f (fs ++ rest) ctl)) next := by
+  obtain ⟨outside, waiting⟩ := prior
+  rw [frames] at waiting inside
+  constructor
+  · refine (ReplayPlaces.outsideWindows_row c before result starter f (fs ++ rest) ctl ?_).trans outside
+    intro g mem same
+    rcases List.mem_append.mp mem with localFrame | suffix
+    · obtain ⟨under, eq⟩ := inside g (List.mem_cons_of_mem _ localFrame)
+      rw [eq]
+      exact under
+    · exfalso
+      apply apart g suffix
+      rw [← same]
+      exact (inside f List.mem_cons_self).1
+  rcases shape with ⟨r, g, gs, rfl, rfl, tail⟩ | ⟨counts, E, effect, top⟩
+  · rw [tail]
+    exact ReplayPlaces.waitingWindowReturn c before result starter f g gs rest r
+      (inside g (List.mem_cons_of_mem _ List.mem_cons_self)).1 apart waiting
+  · rw [top]
+    exact ReplayPlaces.waitingWindowEffect c before result starter f fs rest ctl effect
+      (inside f List.mem_cons_self).1 apart waiting
+
+/-- A continuation keeps the current activation on the stack. Its
+scope exit can nevertheless add a window change for the caller. -/
+theorem continued_windows {C : Type} [Code C P] (c : C) (before result : Store)
+    {z : StrandId} {starter current child : Strand P} (rest : List (Frame P))
+    (prior : ReplayPlaces.WindowStack z current starter child)
+    (frames : child.frames = f :: fs)
+    (inside : ∀ g ∈ child.frames, z <+: g.origin ∧ g.act.1 = g.origin)
+    (apart : ∀ g ∈ rest, ¬ z <+: g.origin)
+    {point : P} {rel : List (Place × (Owned → List ObjId))}
+    (goes : SerialRowShared.goesOn ctl = some (point, rel)) :
+    ReplayPlaces.WindowStack z current
+      (windowStrand { starter with steps := starter.steps + 1 } (fs ++ rest) ctl
+        (windowBoundary c before result starter f (fs ++ rest) ctl))
+      { child with frames := { f with point } :: fs } := by
+  refine serial_windows (ctl := ctl) c before result rest prior frames inside apart
+    { child with frames := { f with point } :: fs } (.inr ?_)
+  cases ctl
+  case host fn args waits dest writes next =>
+    cases waits
+    · cases goes
+      exact ⟨{}, _, rfl, rfl⟩
+    · cases goes
+  all_goals cases goes <;> exact ⟨{}, _, rfl, rfl⟩
+
+/-- A serial call can change the starter's pending list while the member
+runs. Only its waiting frames can own the temporary entries. -/
+theorem called_windows {C : Type} [Code C P] (c : C) (before result : Store)
+    {z : StrandId} {starter current child : Strand P} (rest : List (Frame P)) (a : Nat)
+    (prior : ReplayPlaces.WindowStack z current starter child)
+    (frames : child.frames = f :: fs)
+    (inside : ∀ g ∈ child.frames, z <+: g.origin ∧ g.act.1 = g.origin)
+    (apart : ∀ g ∈ rest, ¬ z <+: g.origin)
+    (calls : ctl.serialKind = .calls) (last : fs = [] → ∀ r, ctl ≠ .ret r) :
+    ReplayPlaces.WindowStack z current
+      (after (windowStrand { starter with steps := starter.steps + 1 } (fs ++ rest) ctl
+        (windowBoundary c before result starter f (fs ++ rest) ctl)) f (fs ++ rest) a ctl)
+      (after child f fs a ctl) := by
+  refine serial_windows (ctl := ctl) c before result rest prior frames inside apart
+    (after child f fs a ctl) ?_
+  cases ctl
+  case call => exact .inr ⟨{ acts := a }, _, rfl, rfl⟩
+  case tail => exact .inr ⟨{ acts := a }, _, rfl, rfl⟩
+  case ret r =>
+    cases fs with
+    | nil => exact (last rfl r rfl).elim
+    | cons g gs => exact .inl ⟨r, g, gs, rfl, rfl, rfl⟩
+  all_goals cases calls
+
+/-- There is no member-local entry at the transition to a sibling or
+back to the starter, even when the starter itself was inside a call. -/
+theorem finished_windows {z : StrandId} {starter current child : Strand P}
+    (prior : ReplayPlaces.WindowStack z current starter child)
+    (frames : child.frames = [f]) : starter.windows = current.windows := by
+  apply ReplayPlaces.outsideWindows_back prior.1
+  intro x mem localKey
+  have waiting := prior.2 x mem localKey
+  rw [frames] at waiting
+  exact waiting.single
 
 theorem owing_same (pending : t.pending = t'.pending) (reach : t.reach = t'.reach) :
     owing t f ctl = owing t' f ctl := by
@@ -320,6 +419,30 @@ theorem logs_row (record : m.record = true) (y : StrandId) (store : Store) (evs 
   rw [FrameSample.claims_trace]
   exact eq
 
+theorem logs_stamped (stamp : WindowStamp) (record : m.record = true) (y : StrandId)
+    (store : Store) (evs : List RowEvent) :
+    Logs m (m.afterStampedRow y store evs stamp) ((RowEvent.accesses evs).map stamp.access) := by
+  have same : ∀ a, a ∈ (RowEvent.accesses evs).map stamp.access ↔ EvKind.access a ∈ stamp.kinds evs :=
+    fun _ => List.mem_map.trans stamp.mem.symm
+  obtain ⟨es, eq, kinds⟩ := logs_emit (m := { m with store }) record y same
+  refine ⟨es, ?_, kinds⟩
+  rw [Machine.afterStampedRow_eq, FrameSample.claims_trace]
+  exact eq
+
+/-- The trace retains deferred holders. The store comparison uses only
+the place and write flag of each access. -/
+theorem stamped_beside {b : MemberSite P} {parts : List CellPart} {z : StrandId}
+    {base below alone : Store} {acts : ActId → Prop} {freed : Root → Prop}
+    (stamp : WindowStamp) (h : b.Beside parts z base acts log freed below alone) :
+    b.Beside parts z base acts (log.map stamp.access) freed below alone := by
+  refine ⟨h.cells, h.own, h.copies, ?_, ?_, h.others⟩
+  · intro a mem
+    obtain ⟨raw, here, rfl⟩ := List.mem_map.mp mem
+    exact h.accessed raw here
+  · intro p outside live untouched
+    exact h.kept p outside live fun a mem =>
+      untouched (stamp.access a) (List.mem_map.mpr ⟨a, mem, rfl⟩)
+
 /-- The access of a write a control makes. -/
 def writeAt (p : Place) : Access := { kind := .write, place := p }
 
@@ -479,6 +602,44 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellD
   {m n n₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st : Strand P} {later : List (Strand P)}
   {k : MemberKey} {e : List Effect}
 
+/-- Only the running member's own frames can receive its window changes.
+A sibling owns a different identifier at the same depth. A waiting starter
+owns a prefix of its current origin, strictly shorter than the member. -/
+theorem window_frames (h : Runner c env J T L n os o x st k)
+    (first : (o.split n).2 = x :: later) :
+    (∀ g ∈ x.frames, x.id <+: g.origin ∧ g.act.1 = g.origin) ∧
+    ∀ g ∈ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames,
+      ¬ x.id <+: g.origin := by
+  constructor
+  · intro g mem
+    have frame := ((state h).get h.look).stack.frame g mem
+    exact ⟨frame.owner.under, frame.origin⟩
+  intro g mem under
+  obtain ⟨i, xi⟩ := h.waiter.members x.id h.listed
+  rcases List.mem_append.mp mem with siblings | parent
+  · obtain ⟨w, hw, frame⟩ := List.mem_flatMap.mp siblings
+    obtain ⟨ne, listed, look⟩ := SerialMemberRuns.later_member h first hw
+    apply Ne.symm ne
+    have owner := (((state h).get look).stack.frame g frame).owner
+    obtain ⟨j, wj⟩ := h.waiter.members w.id listed
+    exact Lineage.equal (owner.longest x.id ⟨x, h.look⟩ under) (by simp [xi, wj])
+  · obtain ⟨u, look, _, _, frames⟩ := h.site.waiting
+    have same : u = st := Option.some.inj (look.symm.trans h.known.look)
+    rw [same] at frames
+    have stack := ((state h).get h.waiter.look).stack
+    rw [frames] at stack
+    have below : Lineage.Stack n st.id (Strand.goto o.site.starter o.site.next).frames := by
+      unfold Strand.goto
+      split
+      · rename_i eq
+        rw [eq] at stack
+        exact stack.point _
+      · exact stack
+    have le := Lineage.lengthLe ((below.frame g parent).owner.longest x.id ⟨x, h.look⟩ under)
+    have bound := Lineage.lengthLe ((state h).get h.waiter.look).owner.under
+    rw [xi, List.length_append, List.length_singleton] at le
+    omega
+
 /-- A frame of the running member over another is not of its first activation. -/
 theorem over_first (h : Runner c env J T L n os o x st k) {f : Frame P} {fs : List (Frame P)}
     (frames : x.frames = f :: fs) (more : fs ≠ []) : f.act ≠ (x.id, 0) := by
@@ -545,23 +706,32 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     unfold Strand.origin at own
     rw [frames] at own
     exact own
-  have countsM : ∀ s store evs, (ReplaySteps.rowMachine m s store evs).counts f.origin = n.counts f.origin :=
-    fun _ _ _ => (ReplaySteps.rowMachine_counts _ _ _ _ _).trans (run.pair.related.shared.counts _)
-  have countsN : ∀ s store evs, (ReplaySteps.rowMachine n s store evs).counts f.origin = n.counts f.origin :=
-    fun _ _ _ => ReplaySteps.rowMachine_counts _ _ _ _ _
-  have countsA : ∀ s store evs,
-      (ReplaySteps.rowMachine o.actual s store evs).counts f.origin = n.counts f.origin :=
-    fun _ _ _ => (ReplaySteps.rowMachine_counts _ _ _ _ _).trans (h.position.counts _ origin).symm
-  have countsV : ∀ s store evs,
-      (ReplaySteps.rowMachine o.varied s store evs).counts f.origin = n.counts f.origin := by
-    intro s store evs
-    refine (ReplaySteps.rowMachine_counts _ _ _ _ _).trans (Eq.trans ?_ (h.position.counts _ origin).symm)
+  let rest := fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames
+  let stampM := rowStamp c m below y f rest ctl'
+  let stampN := rowStamp c n above x f fs ctl
+  let stampV := rowStamp c o.varied alone v f fs ctl'
+  let stampA := rowStamp c o.actual storeA v f fs ctl
+  let nextM := windowStrand { y with steps := y.steps + 1 } rest ctl' stampM.localBoundary
+  let nextN := windowStrand { x with steps := x.steps + 1 } fs ctl stampN.localBoundary
+  let nextA := windowStrand { v with steps := v.steps + 1 } fs ctl stampA.localBoundary
+  let nextV := windowStrand { v with steps := v.steps + 1 } fs ctl' stampV.localBoundary
+  have countsM : ∀ s store evs stamp, (m.afterStampedRow s store evs stamp).counts f.origin = n.counts f.origin :=
+    fun _ _ _ _ => (ReplaySteps.stamped_counts _ _ _ _ _ _).trans (run.pair.related.shared.counts _)
+  have countsN : ∀ s store evs stamp, (n.afterStampedRow s store evs stamp).counts f.origin = n.counts f.origin :=
+    fun _ _ _ _ => ReplaySteps.stamped_counts _ _ _ _ _ _
+  have countsA : ∀ s store evs stamp,
+      (o.actual.afterStampedRow s store evs stamp).counts f.origin = n.counts f.origin :=
+    fun _ _ _ _ => (ReplaySteps.stamped_counts _ _ _ _ _ _).trans (h.position.counts _ origin).symm
+  have countsV : ∀ s store evs stamp,
+      (o.varied.afterStampedRow s store evs stamp).counts f.origin = n.counts f.origin := by
+    intro s store evs stamp
+    refine (ReplaySteps.stamped_counts _ _ _ _ _ _).trans (Eq.trans ?_ (h.position.counts _ origin).symm)
     unfold Machine.counts
     rw [h.twin.origins]
   have lookV' : o.varied.strand? v.id = some v := by rw [idV]; exact lookV
   have lookA' : o.actual.strand? v.id = some v := by rw [idV, ← tv]; exact lookA
   have turnA := turned calls last ctlA
-  have strandA : uc.strand? v.id = _ := turnA.strand (row_look v.id storeA evs lookA')
+  have strandA : uc.strand? v.id = _ := turnA.strand (stamped_look stampA v.id storeA evs lookA')
   have twins : wc.strand? v.id = uc.strand? v.id := by
     rw [idV]
     exact tw.strand
@@ -581,26 +751,29 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     have no := (List.append_eq_nil_iff.mp none_).2
     simp only [Strand.goto, eq] at no
     cases no) down
-  have same := (turnV.strand (row_look v.id alone evs' lookV')).symm.trans (twins.trans strandA)
+  have same := (turnV.strand (stamped_look stampV v.id alone evs' lookV')).symm.trans (twins.trans strandA)
   rw [countsV, countsA] at same
   have same := Option.some.inj same
   have stacks : stack f fs (n.counts f.origin).acts ctl' = stack f fs (n.counts f.origin).acts ctl :=
     congrArg Strand.frames same
-  have owe : owing ({ x with steps := x.steps + 1 } : Strand P) f ctl' =
-      owing { x with steps := x.steps + 1 } f ctl :=
-    (owing_same (t' := { v with steps := v.steps + 1 }) (empty.trans emptyV.symm) reachV.symm).trans
-      ((congrArg Strand.pending same).trans (owing_same (emptyV.trans empty.symm) reachV))
-  have record : after ({ x with steps := x.steps + 1 } : Strand P) f fs (n.counts f.origin).acts ctl =
-      after { x with steps := x.steps + 1 } f fs (n.counts f.origin).acts ctl' := by
+  have owe : owing nextN f ctl' =
+      owing nextN f ctl :=
+    (owing_same (t := nextN) (t' := nextV) (empty.trans emptyV.symm) reachV.symm).trans
+      ((congrArg Strand.pending same).trans
+        (owing_same (t := nextA) (t' := nextN) (emptyV.trans empty.symm) reachV))
+  have record : after nextN f fs (n.counts f.origin).acts ctl =
+      after nextN f fs (n.counts f.origin).acts ctl' := by
     unfold after
     rw [stacks, owe]
   -- What the levels share.
-  have like := SerialMemberShared.row_shared h run.listed (like_running faithful run) sites
+  have like := SerialMemberShared.stamped_shared stampM stampN h run.listed (like_running faithful run) sites
     (claims (by rintro i rfl; cases calls')) y.id x.id below above
   obtain ⟨u, w, both, eqU, eqV, strandsU⟩ := turned_like like turnM turnN
     (begun_same calls' calls (a := (n.counts f.origin).acts) stacks)
   rw [countsM] at eqU
-  rw [countsN, record] at eqV
+  rw [countsN] at eqV
+  change n₁ = w.setStrand (after nextN f fs (n.counts f.origin).acts ctl) at eqV
+  rw [record] at eqV
   -- The places named.
   have reached : ∀ p : Place, p.outsideCopies = true → y.reached p = o.site.onStack x.id (x.reached p) :=
     fun p plain => names_below h layer redirectY plain
@@ -616,23 +789,26 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     exact inv
   have invM := FrameStep.inv_reaches run.pair.inside.reaches (FrameStep.inv_start c)
   have invN := FrameStep.inv_reaches h.stage.reach (FrameStep.inv_start c)
-  have rowInvM : FrameStep.Inv (ReplaySteps.rowMachine m y.id below (evs'.map (RowEvent.onStack o.site x.id))) :=
-    (FrameStep.Rel.row (FrameStep.Rel.refl (s := y.id) invM) rowM).now
-  have rowInvV : FrameStep.Inv (ReplaySteps.rowMachine o.varied v.id alone evs') :=
-    (FrameStep.Rel.row (FrameStep.Rel.refl (s := v.id) invV) rowV).now
+  have rowInvM : FrameStep.Inv (m.afterStampedRow y.id below (evs'.map (RowEvent.onStack o.site x.id)) stampM) := by
+    rw [Machine.afterStampedRow_eq]
+    exact (FrameStep.Rel.row (stamp := stampM) (FrameStep.Rel.refl (s := y.id) invM) rowM).now
+  have rowInvV : FrameStep.Inv (o.varied.afterStampedRow v.id alone evs' stampV) := by
+    rw [Machine.afterStampedRow_eq]
+    exact (FrameStep.Rel.row (stamp := stampV) (FrameStep.Rel.refl (s := v.id) invV) rowV).now
   have fresh : (f.origin, (n.counts f.origin).acts) ≠ (x.id, 0) := fun eq =>
     (FrameStep.Rel.refl (s := x.id) invN).freshCall f.origin (by rw [eq]; exact first_live h)
   have acts : (fun a => a ∈ x.activations ∨
       ((begun ctl').isSome = true ∧ a = (f.origin, (n.counts f.origin).acts))) =
       fun a => a ∈ x.activations ∨
-        a ∈ (after { x with steps := x.steps + 1 } f fs (n.counts f.origin).acts ctl').activations := by
+        a ∈ (after nextN f fs (n.counts f.origin).acts ctl').activations := by
     refine funext fun a => propext ⟨fun held => held.imp id ?_, fun held => held.elim .inl fun held => ?_⟩
     · rintro ⟨begins, rfl⟩
       exact begun_held begins
-    · exact after_acts (t := { x with steps := x.steps + 1 }) empty frames held
-  have rowLogs : Logs o.varied (ReplaySteps.rowMachine o.varied v.id alone evs') (RowEvent.accesses evs') :=
-    logs_row invV.record _ _ _
-  have written : ∀ log', Logs (ReplaySteps.rowMachine o.varied v.id alone evs') wc log' →
+    · exact after_acts (t := nextN) empty frames held
+  have rowLogs : Logs o.varied (o.varied.afterStampedRow v.id alone evs' stampV)
+      ((RowEvent.accesses evs').map stampV.access) :=
+    logs_stamped stampV invV.record _ _ _
+  have written : ∀ log', Logs (o.varied.afterStampedRow v.id alone evs' stampV) wc log' →
       ∀ a ∈ log', OnSite o.site (· ∈ o.parts) x.id a.place := by
     intro log' logs a ha
     obtain ⟨ev, inStep, kind⟩ := ((rowLogs.trans logs).events a).mp (List.mem_append_right _ ha)
@@ -646,35 +822,40 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     rw [List.getElem?_drop, Array.getElem?_toList] at hj
     exact held_at h listed (event_places h stepA access (Nat.le_add_right _ _) hj kind).1 reached
   have beside' : o.site.Beside o.parts x.id m.store (· ∈ x.activations) (RowEvent.accesses evs') (fun _ => False)
-      (ReplaySteps.rowMachine m y.id below (evs'.map (RowEvent.onStack o.site x.id))).store
-      (ReplaySteps.rowMachine o.varied v.id alone evs').store := by
-    rw [ReplaySteps.rowMachine_store, ReplaySteps.rowMachine_store]
+      (m.afterStampedRow y.id below (evs'.map (RowEvent.onStack o.site x.id)) stampM).store
+      (o.varied.afterStampedRow v.id alone evs' stampV).store := by
+    rw [ReplaySteps.stamped_store, ReplaySteps.stamped_store]
     exact beside
-  obtain ⟨log', logs, stores⟩ := turned_beside (t := { y with steps := y.steps + 1 })
-    (t' := { v with steps := v.steps + 1 }) (near h) rowInvM rowInvV beside' sites
-    ((countsM _ _ _).trans (countsV _ _ _).symm) origin (by rw [countsV]; exact fresh)
+  obtain ⟨log', logs, stores⟩ := turned_beside (t := nextM) (t' := nextV) (near h) rowInvM rowInvV (stamped_beside stampV beside') (fun a ha => by
+      obtain ⟨raw, mem, rfl⟩ := List.mem_map.mp ha
+      exact sites raw mem)
+    ((countsM y.id below (evs'.map (RowEvent.onStack o.site x.id)) stampM).trans
+      (countsV v.id alone evs' stampV).symm) origin (by rw [countsV]; exact fresh)
     (by rw [activations_held, frames]; exact List.mem_append_left _ List.mem_cons_self) (over_first h frames)
     (fun d hd => ((reached d (dests d hd)).trans (congrArg (o.site.onStack x.id) (reachedV d).symm)).symm)
     (fun d hd copy => by
-      have eq : ({ v with steps := v.steps + 1 } : Strand P).reached d = x.reached d := reachedV d
+      have eq : nextV.reached d = x.reached d := reachedV d
       rw [eq] at copy ⊢
       exact copy_under h layer (dests d hd) copy) written turnM turnV
   rw [countsV] at stores
   have stores' : o.site.Beside o.parts x.id m.store (fun a => a ∈ x.activations ∨
-      a ∈ (after { x with steps := x.steps + 1 } f fs (n.counts f.origin).acts ctl').activations)
-      (RowEvent.accesses evs' ++ log') (fun _ => False) m₁.store wc.store := by
+      a ∈ (after nextN f fs (n.counts f.origin).acts ctl').activations)
+      ((RowEvent.accesses evs').map stampV.access ++ log') (fun _ => False) m₁.store wc.store := by
     rw [← acts]
     exact stores
   have none := frees_none n empty
   have idY : y.id = o.site.starter.id := Lineage.foundId run.starter
-  refine member_lowers (x' := after { x with steps := x.steps + 1 } f fs (n.counts f.origin).acts ctl')
-    (y' := after { y with steps := y.steps + 1 } f
+  refine member_lowers (x' := after nextN f fs (n.counts f.origin).acts ctl')
+    (y' := after nextM f
       (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames)
       (n.counts f.origin).acts ctl')
     faithful run early step raw held sub low (by rw [eqU, eqV]; exact like_shared both _ _ e)
     (by rw [eqU, eqV]; exact both.members) ?_ h.live (fun v₁ goes => ?_) (fun r freed => ?_) ?_ ?_ fun s other => ?_
-  · have found := turnN.strand (row_look x.id above evs h.look)
-    rw [countsN, record] at found
+  · have found : n₁.strand? x.id = some (after nextN f fs (n.counts f.origin).acts ctl) := by
+      have seen := turnN.strand (stamped_look stampN x.id above evs h.look)
+      rw [countsN] at seen
+      exact seen
+    rw [record] at found
     exact found
   · rcases goes with ⟨⟨r, _, _, look, pend, _⟩, _⟩ | ⟨_, move⟩
     · obtain rfl := Option.some.inj (h.look.symm.trans look)
@@ -686,24 +867,32 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
       exact ⟨_, (rowLogs.trans logs).events, stores'⟩
   · rw [none] at freed
     exact freed.elim
-  · have found := turnM.strand (row_look y.id below _ (by rw [idY]; exact run.starter))
+  · have found := turnM.strand (stamped_look stampM y.id below _ (by rw [idY]; exact run.starter))
     rw [countsM] at found
     rw [← idY]
     exact found
-  · have pend : owing ({ y with steps := y.steps + 1 } : Strand P) f ctl' =
-        (owing ({ x with steps := x.steps + 1 } : Strand P) f ctl').map (Pending.onStack o.site x.id) :=
-      owing_stack (t := { x with steps := x.steps + 1 }) (t' := { y with steps := y.steps + 1 }) empty emptyY
+  · refine ⟨?_, fun current prior => by
+      obtain ⟨inside, apart⟩ := window_frames h run.first
+      have kept := called_windows c m.store below
+        (later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames)
+        (n.counts f.origin).acts prior frames inside apart calls' last'
+      rw [← List.append_assoc] at kept
+      exact ⟨kept.1, kept.2⟩⟩
+    -- The frames and pending releases follow the varied control.
+    have pend : owing nextM f ctl' =
+        (owing nextN f ctl').map (Pending.onStack o.site x.id) :=
+      owing_stack (t := nextN) (t' := nextM) empty emptyY
         fun p hp => reached p (plainCtl p hp)
-    show ({ y with
+    show ({ nextM with
         steps := 0
         frames := stack f (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames)
           (n.counts f.origin).acts ctl'
-        pending := owing ({ y with steps := y.steps + 1 } : Strand P) f ctl' } : Strand P) = _
+        pending := owing nextM f ctl' } : Strand P) = _
     rw [stack_append, stack_append, pend]
     rfl
   · rw [eqU]
     refine (FrameStep.strand?_setStrand_other u ?_).trans (StrandOrigins.strand?_same
-      (strandsU.trans (ReplaySteps.rowMachine_strands _ _ _ _)) s)
+      (strandsU.trans (ReplaySteps.stamped_strands _ _ _ _ _)) s)
     exact fun eq => other (eq.trans idY)
 
 end running

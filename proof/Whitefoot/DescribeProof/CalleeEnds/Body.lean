@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.CalleeEnds.BodyEntry
+public import Whitefoot.DescribeProof.CalleeEnds.BodyEnds
 public import Whitefoot.DescribeProof.CalleeEnds.Library
 public import Whitefoot.DescribeProof.EntryArguments
 public import Whitefoot.DescribeProof.PassedRows
@@ -26,7 +26,7 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
   {s : StrandId} {h f : Frame SourcePt} {under top : Strand SourcePt} {rs : List Owned}
 
 theorem library_end (pr : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ret : FrameReturns R src prior s under n later h rs atEnd)
     (sub : (first :: launch :: earlier) <:+ (n :: later)) (ready : Ready first s f)
@@ -51,36 +51,41 @@ theorem library_end (pr : DescribePremises w permits src env start received)
     (f := h) (by rw [frames]; exact List.mem_cons_self) away
   obtain ⟨_, points⟩ := kept first (launch :: earlier) sub
   obtain ⟨_, _, found, _, _, _, stack⟩ := began.began
-  have point := points top (List.mem_of_find?_eq_some found) f (by rw [stack]; exact List.mem_cons_self)
-    same ⟨fn, began.entry⟩
+  have point := (points top (List.mem_of_find?_eq_some found) f (by rw [stack]; exact List.mem_cons_self)
+    same).2 ⟨fn, began.entry⟩
   cases Option.some.inj (point.symm.trans began.first)
   have installation := FrameSlot.ordinary_installation last.execution sub found began.began.2.2.2.1
     began.began.2.2.2.2.2 ret.running run.2.2.2.1 run.2.2.2.2.2 same.symm fresh
   exact began.later last.execution installation.installed.stays.ordered run installation.same marked
 
-theorem body_gives (returned : ReturnedReferencesValid) (supplied : SuppliedReturnsReadThere)
+theorem body_gives (supplied : SuppliedReturnsReadThere)
     (entered : BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m)
-    (closed : OfEntries ClosedStateHolds) (inPlace : OfCalls BodilessCallDescribed) :
+    (closed : OfEntries ClosedStateHolds) (inPlace : OfCalls BodilessCallDescribed)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (led : CallPlacesLed)
+    (resolve : Returns.WrittenPartsResolve) (lengths : Returns.LengthsFollowed)
+    (apartAfter : Returns.TransferWritesApartAfter) :
     OfCalls fun R src _ _ m prior => BodyGives R src m prior := by
   intro writes covered formed typed others rows ways references reads R w permits src env start received pr free m prior so
     s caller readyCaller arrives made earlier g strand store events entry passed dests resume row
     q before info after st inputs a1 args at_ given a2 params result atEnd h rs kept
-  obtain ⟨under, n, later, below, callers, ret, lt, frames, waits⟩ := kept.ends.returns
-  obtain ⟨first, f, sub, ready, point, same, fresh, bound, _⟩ :=
-    returned_entry pr free covered so row ret lt frames waits
   have atMade := soFar_before so row.before
-  have atFirst := soFar_before so (sub.trans ret.before)
-  have atLast := soFar_before so ret.before
   obtain ⟨handed, gives⟩ := body_passed pr free covered so
     (rowsPassArguments covered formed typed others rows R w permits src env start received pr free made earlier atMade)
     row at_ given
   by_cases inside : R.InSource src entry
-  · exact body_source pr free covered so
-      (returned covered formed typed others rows ways references R w permits src env start received pr free m prior so)
-      row at_ handed gives kept ret sub ready point same fresh bound
-      (rows covered formed typed others R w permits src env start received pr free n later atLast).toFormsTake
-      (inPlace writes covered formed typed others rows ways references reads R w permits src env start received
-        pr free n later atLast).1 inside
+  · obtain ⟨fn, point, source⟩ := handed.source pr.declarations inside
+    obtain ⟨first, n, later, k, sub, bound, own, initial, end_⟩ := body_ends pr rowsPassArguments covered formed typed
+      others rows ways references frames reach led entryArgumentsApart entered writes resolve lengths apartAfter free so
+      (fun n later sub => (inPlace writes covered formed typed others rows ways references reads R w permits src
+        env start received pr free n later (soFar_before so sub)).1)
+      readyCaller arrives row kept.ends source.mem point
+    exact body_source pr free covered so row at_ handed gives kept sub bound source.mem point source.callee own initial
+      end_
+  obtain ⟨under, n, later, below, callers, ret, lt, stacked, waits⟩ := kept.ends.returns
+  obtain ⟨first, f, sub, ready, point, same, born, fresh, bound, _⟩ :=
+    returned_entry pr free inside so row ret lt stacked waits
+  have atFirst := soFar_before so (sub.trans ret.before)
+  have atLast := soFar_before so ret.before
   subst entry
   obtain ⟨offset, t, top, sig, ty, written, target, _, name, signed, _, began⟩ :=
     supplied_entry pr free atFirst.execution
@@ -103,20 +108,24 @@ theorem body_gives (returned : ReturnedReferencesValid) (supplied : SuppliedRetu
   have mem := arguments_mem argForm argsAt other listed
   obtain ⟨arrives, firstRow⟩ := fresh_arrival pr free atFirst.execution ready fresh
   have lands := pr.lands free atFirst.execution
-  have arrived := (passed_arrived lands atFirst.execution bound handed gives ready arrives firstRow signed hv cover
+  have arrived := (passed_arrived lands atFirst.execution bound.received handed gives ready arrives firstRow signed hv cover
     argsAt mem).1
   rw [entry_reading atFirst.execution arrives firstRow] at arrived
-  have atEntry := body_parameters pr free covered so row kept.ended (sub.trans ret.before) ready
+  have atEntry := body_parameters kept.ended born
   rw [same] at atEntry
   have initial := argument_constants pr.reads (newest_reached atFirst.execution) (newest_reached atMade.execution)
     at_.taken hv
   have ending := argument_constants pr.reads (newest_reached atLast.execution) (newest_reached atMade.execution)
     at_.taken hv
+  -- A library function's body runs no transfer, so its contract is read at its end.
+  have viewed : bodyHistory R src (m :: prior) made earlier g h atEnd = R.history src atEnd.trace := by
+    show R.history src (contractHistory _ h.act _ atEnd.trace) = _
+    rw [contractHistory, ite_eq_left (same.symm.trans born)]
   exact library_result pr.base pr.laws pr.reads valid
     (closed covered formed typed others rows ways references reads R w permits src env start received pr free m prior so)
     ret agrees contract ctx resultTy (fun closing => ⟨_, _, _, target, name, closing⟩) run at_.into signed.entered
     formedCall argsAt kept.named kept.returned arrived (Others.read_ready lands ready)
-    (fun p hp => (signed.plain p hp).1) atEntry kept.counts initial (final_constants ret ending kept.same) ending
-    (entry_agrees gives hv cover argForm argsAt signed.signature bound) (fun _ _ _ => kept.history) kept.reads
+    (fun p hp => (signed.plain p hp).1) atEntry (ReturnCounts.viewed kept.counts) initial (final_constants ret ending kept.same) ending
+    (entry_agrees gives hv cover argForm argsAt signed.signature bound) (fun _ _ _ => viewed) kept.reads
 
 end Kernel.DescribeProof.CalleeEnds

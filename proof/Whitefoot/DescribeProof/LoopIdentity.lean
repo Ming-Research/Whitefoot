@@ -220,7 +220,8 @@ private theorem strandMove (settle : RowsSettle b b.code.Good)
         · rename_i row
           dsimp only at h
           rw [fr]
-          exact rowMove (x := { Launch.tick x' with mode := .run, completed := false, pending := [] }) rfl fr (keepsInside (f := g) (b := b) (m := m) (x := x') good.placed row)
+          obtain ⟨stamp, windows, h⟩ := Machine.stamped h
+          exact rowMove (x := { Launch.tick x' with mode := .run, completed := false, pending := [], windows }) rfl fr (keepsInside (f := g) (b := b) (m := m) (x := x') good.placed row)
             (plainInside (b := b) (f := g) (m := m) (x := x') good row) h
     | joining ids cells next =>
       simp only [hm] at h

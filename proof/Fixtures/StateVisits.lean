@@ -72,12 +72,25 @@ theorem scheduled (ss : List StrandId) (m : M) (rest : List M)
     | some n =>
       simpa [FirstCaseStates.stepsThrough, h] using ih n (m :: rest) (Execution.cons_strand h ex)
 
-theorem executed : Execution guardedDivisionCode firstCaseEnv.unordered machines.reverse := by
-  have h := scheduled schedule (Machine.start guardedDivisionCode) [] (by
+theorem executedFrom {ms : List M} (ss : List StrandId) (m : M)
+    (start : m = Machine.start guardedDivisionCode)
+    (eq : ms = FirstCaseStates.stepsThrough guardedDivisionCode firstCaseEnv.unordered ss m) :
+    Execution guardedDivisionCode firstCaseEnv.unordered ms.reverse := by
+  subst eq
+  have h := scheduled ss m [] (by
     unfold Execution
-    rfl)
-  exact (congrArg (Execution guardedDivisionCode firstCaseEnv.unordered)
-    (List.append_nil machines.reverse)).mp h
+    exact start)
+  rwa [List.append_nil] at h
+
+theorem machines_eq : machines = FirstCaseStates.stepsThrough guardedDivisionCode firstCaseEnv.unordered schedule
+    (Machine.start guardedDivisionCode) := by
+  rw [machines]
+
+-- A proof about these machines runs none of their steps.
+attribute [irreducible] machines
+
+theorem executed : Execution guardedDivisionCode firstCaseEnv.unordered machines.reverse :=
+  executedFrom schedule _ rfl machines_eq
 
 example (i : Nat) (m : M) (atTurn : machines[i]? = some m) (live : m.ended = none)
     (ready : readyAtDivision m.dropTrace = true) : closed (omitDivision guardedDivisionKeys) ≠ true :=

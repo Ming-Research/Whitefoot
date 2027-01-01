@@ -667,8 +667,8 @@ private def need {α : Type} (what : String) : Option α → Except String α
   | some a => .ok a
   | none => .error s!"no {what}"
 
-def launched (program : Program) (site : SPos) (index : Nat) : Except String Launched := do
-  let c : Started SiteCode := ⟨program.code, {}, EntryStart.formed_empty⟩
+def launchedOf (code : SiteCode) (site : SPos) (index : Nat) : Except String Launched := do
+  let c : Started SiteCode := ⟨code, {}, EntryStart.formed_empty⟩
   let steps ← need "end within the fuel" (traceOf c (fun _ k => k - 1) fuel (Machine.start c))
   let ms := machines (Machine.start c) steps
   let last ← need "turn" steps.getLast?
@@ -683,6 +683,8 @@ def launched (program : Program) (site : SPos) (index : Nat) : Except String Lau
   let main ← need "function" (c.code.base.source.fn? s.fn)
   let member ← need "source member" ((s.solo[index]?).or s.solo.head?)
   return { c, ctx := s.ctx c.code.base.params c.code.base.source main member, ms, turns := steps.length, j, g, y, w }
+
+def launched (program : Program) : SPos → Nat → Except String Launched := launchedOf program.code
 
 /-- The member's writes at or below a root. -/
 def Launched.writesTo (L : Launched) (root : Root) : List (Nat × Nat × StrandId × Access) :=

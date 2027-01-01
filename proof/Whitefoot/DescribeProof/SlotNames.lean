@@ -856,12 +856,13 @@ private theorem own {s : StrandId} {e : List Effect} (straight : ∀ st ∈ m.st
         · cases h
         · rename_i store evs ctl row
           obtain ⟨clean, good⟩ := rows st f callers store evs ctl mem run eq row
+          obtain ⟨_, _, h⟩ := Machine.stamped h
           refine control h ?_ ⟨frames, result, owes, mode⟩ eq plain good ?_ run ids births
           refine remade hm ?_ ?_
-          · rw [Machine.noteClaims_strands, Machine.emit_strands]
-          · rw [Machine.noteClaims_store, Machine.emit_store]
+          · rw [ReplaySteps.stamped_strands]
+          · rw [ReplaySteps.stamped_store]
             exact clean
-          · rw [Machine.noteClaims_strands, Machine.emit_strands]
+          · rw [ReplaySteps.stamped_strands]
             exact ⟨st, mem, rfl⟩
     · rename_i kids cells next joins
       have joins : st.mode = .joining kids cells next := joins

@@ -936,6 +936,7 @@ impl FunctionEmitter<'_, '_> {
                     storage: &self.storage,
                     result_slot: self.result_slot,
                     spills: &spills,
+                    sequential: self.sequential_clones.is_some(),
                 },
             )?;
             parameters.retain(|(value, _, _)| !spilled.contains(value));

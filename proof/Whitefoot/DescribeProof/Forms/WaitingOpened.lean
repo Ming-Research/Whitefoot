@@ -121,7 +121,7 @@ structure Opened (fn : SourceFn) (tree : Tree) (entry : Arrival) (state : State 
 set_option maxHeartbeats 1000000 in
 /-- A waiting strand whose objects no other strand holds is at such an arrival. -/
 theorem waiting_opened (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (covered : RunsCovered) (codeFormed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env start m prior)
@@ -252,8 +252,7 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
   have frame : f ∈ st.frames := by
     rw [frames]
     exact List.mem_cons_self
-  have outside := waiting_outside h free
-    (EntryRows.noTransfer_before (h.runsAt free (newest_reached so.execution)).toLandsAt covered so) so.execution live look frame H.own
+  have outside := waiting_outside h free so.execution live look frame owes H.own
   have change : ∀ act : Act (R.setting src), act.changesStore = true → FollowsAfter R src m prior s f act :=
     fun _ changes => writes_follow covered codeFormed h.static outside changes
   have followsA : ∀ v, mid v → CoversUnder (R.setting src) (state.applyAll done) a v →
