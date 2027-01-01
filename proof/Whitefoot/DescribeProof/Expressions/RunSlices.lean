@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.Expressions.FormedTargets
 public import Whitefoot.DescribeProof.Expressions.PlaceThrough
 public import Whitefoot.DescribeProof.Expressions.ProjectedCuts
 public import Whitefoot.DescribeProof.Expressions.RunBounds
+public import Whitefoot.DescribeProof.Expressions.RunLive
 public import Whitefoot.DescribeProof.Expressions.RunTypes
 public import Whitefoot.DescribeProof.Expressions.RunVersions
 public import Whitefoot.DescribeProof.Expressions.RunsNamed
@@ -459,8 +460,7 @@ def PointProjection (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
     (SPt.of f.point, some S, (pre ++ [act]) ++ post) ∈ (R.symbolic src).transfers (R.derives src) ∧
     st = S.applyAll pre ∧ ActsTaken (R.setting src) S pre (R.reading src m prior s f) a inputs out ∧
-    (st.holdersOf parent ≠ [] ∨ ∀ v, out v → CoversUnder (R.setting src) (S.applyAll pre) a v →
-      LiveReference S (R.reading src m prior s f) inputs pre a out v parent)
+    (st.holdersOf parent ≠ [] ∨ LiveInput S (R.reading src m prior s f) inputs pre a out parent)
 
 /-- A binding supplies the parent on a point edge. Retain the
 continuation case separately because its initial valuation comes
@@ -1264,6 +1264,7 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
 
 #print axioms projected_apart
 #print axioms OperandPremises.projected_at_slice
+#print axioms RunForm.live_input
 #print axioms RunActsOf.projection_cases
 #print axioms PointProjection.selected
 #print axioms SliceAt.projected
