@@ -821,7 +821,7 @@ private def bothSites : List RangeVisit :=
 
 /-- Hold the valuation and placement fixed. A missing placement would
 also give an empty lookup, so compare the binding itself first. -/
-private def projectionLookup (c : Cut d) (ref : String) : Bool := Id.run do
+private def projectionLookup {d : TypeDecls} (c : Cut d) (ref : String) : Bool := Id.run do
   let some act := c.readingAct | return false
   let p := Place.binding act ref
   if c.a.place ref != some p then return false
