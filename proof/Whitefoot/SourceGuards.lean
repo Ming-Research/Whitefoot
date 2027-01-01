@@ -270,7 +270,7 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
           rcases cell : measured? prm src p with _ | ⟨b, how⟩
           · exact whole
           cases how with
-          | constant | elements | word => exact whole
+          | elements | word => exact whole
           | entries =>
             dsimp only
             cases holds : referentHolder? b with

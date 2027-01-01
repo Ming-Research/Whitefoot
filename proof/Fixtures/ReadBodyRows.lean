@@ -65,6 +65,14 @@ def runDifferences {T : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (r : 
     if seen.contains { fn := name, pos, phase } then none else some s!"not run: {name} {pos} {phase}"
   bad.eraseDups ++ unseen ++ if (ms.getLast?.bind (·.ended)).isSome then [] else ["the run does not end"]
 
+/-- The premises `staticPremises` joins, each by its name. -/
+def staticParts {T : Type} [DecidableEq T] (tc : TypeCells T) (prog : OwnProgram T) : List (String × Bool) := [
+  ("programNodesFormed", programNodesFormed tc inRange prog), ("scopesClosed", scopesClosed tc inRange prog),
+  ("resultsLandDead", resultsLandDead tc inRange prog), ("programArgsApart", programArgsApart tc inRange prog),
+  ("callsTyped", callsTyped tc prog), ("tailArgsFromParams", tailArgsFromParams tc inRange prog),
+  ("rowsCover", rowsCover tc inRange prog), ("writesFromRows", writesFromRows prog),
+  ("refArgsApart", refArgsApart tc inRange prog), ("namesFormed", namesFormed prog)]
+
 /-- Reads the bodies of some inputs, judges them and runs them. -/
 def comparedAt {T : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (change : RowParams → RowParams := id) :
     List String :=
@@ -72,7 +80,8 @@ def comparedAt {T : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (change :
     | .error us => [showUnread us]
     | .ok r =>
       (if staticPremises inp.tc inRange r.prog then [] else
-        ["the static premises: " ++ toString (unformed inp.tc r.prog ++
+        ["the static premises: " ++ toString ((staticParts inp.tc r.prog).filterMap (fun (what, ok) =>
+            if ok then none else some what) ++ unformed inp.tc r.prog ++
           (checkOwnership inp.tc inRange r.prog).map (·.rule))]) ++
       -- a statement that drops a call's results receives and releases them [STOR-3]
       (if resultsReceived inp.tc r.prog then [] else ["a dropped result has no place"]) ++
