@@ -117,6 +117,15 @@ private def attempt (c : Script) (env : Env) (taken : Bool) (m : Machine Pt) :
   -- Seed both kinds of private recipient at the last return. Reusing
   -- the caller's next ordinal or a member id must not reuse its changes.
   if result.shared == returning.shared then
+    -- A script outside REP-1 may leave an object at a number that
+    -- retirement would free, either here or under a member origin.
+    let (_, obj) ← returning.objects.head?
+    let blockedObject := fun origin =>
+      let k := returning.counts origin
+      let advanced := returning.setCounts origin { k with creations := k.creations + 1 }
+      let leaked := { advanced with objects := ((origin, k.creations), obj) :: returning.objects }
+      (stepBy c env leaked []).isNone
+    guard (blockedObject [] && blockedObject [3])
     let stale : List (ActId × List WindowExtent) :=
       [(([], 6), [⟨v ([], 6) "inner", 3, 1, 5⟩]),
        (([3], 0), [⟨v ([3], 0) "member", 1, 0, 2⟩])]
