@@ -115,7 +115,7 @@ private theorem below_node {n t : Tree} (good : Good n) (sub : Desc t n)
     rcases good.below mem with ⟨x, rfl⟩ | valid
     · have eq := Desc.leaf_inv inside
       rw [eq] at kind
-      contradiction
+      exact absurd kind (by change "" ≠ "return_stmt"; decide)
     exact ih valid
 
 /-- The returned expression comes from the declaration selected by the
@@ -137,6 +137,29 @@ theorem record_return_item {p : SourceProgram} {f : Modules.FileId} {d : Modules
     ⟨(valid.childIn hk).good, (valid.childIn hk).prod⟩) item
   exact ⟨n, t, e, picked, good, sub, prod, site, index, ge,
     child_desc sub (valid.childIn (List.mem_of_getElem? index)).mem, read, quiet⟩
+
+/-- A return call in the record belongs to the original declaration's
+subtree traversal. Keep the separate encoding of truth applications. -/
+theorem record_return_call {p : SourceProgram} {f : Modules.FileId} {d : Modules.DeclView}
+    (hd : d ∈ ((readProgram p).view f).decls) (fn : d.kind = .func)
+    {s : Modules.StmtW} {es : List Modules.ExprW} (hs : s ∈ d.stmts) (ret : s.kind = .ret es)
+    {i : Nat} {c : Modules.CallW} (item : es[i]? = some (.call c)) :
+    let w : Where := {file := f}
+    ∃ n t e, ReadProgram.declarationNode (treesOf p .source) f d = some n ∧
+      t ∈ n.subtrees ∧ s.site = nodeSpan f t ∧ (children t "expr")[i]? = some e ∧
+      ((∃ ck, child? e "call" = some (.node "call" ck) ∧ Tree.node "call" ck ∈ n.subtrees ∧
+        Good (.node "call" ck) ∧ (readCall w (.node "call" ck)).1 = some c ∧
+        c.site = nodeSpan f (.node "call" ck) ∧
+        (ReadProgram.Declarations.FileClean p f → (readCall w (.node "call" ck)).2.unread = [])) ∨
+       (child? e "call" = none ∧ ∃ a, child? e "truth_apply" = some a ∧ (readTruth w a).1 = some c)) := by
+  obtain ⟨n, t, e, picked, good, sub, prod, site, index, valid, inside, read, quiet⟩ :=
+    record_return_item hd fn hs ret item
+  refine ⟨n, t, e, picked, good.subtree sub, site, index, ?_⟩
+  rcases expr_call_origin valid read with ⟨ck, child, formed, called⟩ | truth
+  · exact .inl ⟨ck, child, good.subtree (child_desc inside (valid.child child).mem),
+      formed, called, (call_arguments_at formed called).2.1,
+      fun clean => return_call_clean prod index child (quiet clean)⟩
+  · exact .inr truth
 
 end Kernel.ReadRecords
 
