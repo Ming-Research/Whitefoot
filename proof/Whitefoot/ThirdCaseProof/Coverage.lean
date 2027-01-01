@@ -133,21 +133,79 @@ theorem execution_covered {env : Env} {start : EntryStart} {l : Linked} {run : L
   simp only [digestAt, ha, Option.map_some, Option.getD_some]
   exact (extend_digest args a).symm
 
+private def inspectPoints : List String := Id.run do
+  let l := program (normal 12).inputs
+  let some run := comparison l (normal 12) {} | return ["no comparison"]
+  let xs := run.reverse.map machineOf
+  let ws := witnesses l xs
+  let c := sym l
+  let records := arrivalRecords c.joinOf c.preds c.opens xs
+  return (List.range xs.length).flatMap fun j => Id.run do
+    let some m := xs[j]? | return []
+    let some r := records[j]? | return []
+    return (arrivalsAt xs j).filterMap fun a => do
+      guard (l.src.fn? a.frame.point.fn).isSome
+      let pt := a.frame.point
+      let st ← stateAt c derives (SPt.of pt)
+      let probs := readyCheck (facts l) r (ValidityDigest.ofTrace m.trace) (ws[j]?.getD [])
+          m a.strand a.frame
+      let at_ := arrivalRead setting ValidityDigest.ofTrace referentBinding (some r) a.strand a.frame m
+      let absent := st.roots.filterMap fun (x, _) => do
+        let p ← at_.place x
+        guard (m.store.get? p).isNone
+        return x
+      guard (j ≥ 28 || !absent.isEmpty || !probs.isEmpty)
+      return s!"{j} {pt.fn} {pt.pos} {pt.phase} missing {absent} errors {probs}"
+
+#eval inspectPoints
+
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 32768 in
-private theorem loop_coverage (env : Env) (z : Int)
-    (caller : List (String × Owned)) (objects : List StartObject) :
+private theorem beforeTotal (env : Env) (z : Int)
+    (obj : StartObject) (rest : List StartObject) :
     let e := responding env z
-    let s : EntryStart := { caller, objects }
+    let s : EntryStart := { objects := obj :: rest }
     let l := program e.inputs
-    (comparison l e s).any (fun run => coverage l s (run.reverse.take 14).reverse) = true := by
-  cases caller
-  · cases objects <;> run_tac do
-      let goal ← Lean.Elab.Tactic.getMainGoal
-      goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
-  · run_tac do
-      let goal ← Lean.Elab.Tactic.getMainGoal
-      goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
+    (comparison l e s).any (fun run => coverage l s (run.reverse.take 30).reverse) = true := by
+  run_tac do
+    let goal ← Lean.Elab.Tactic.getMainGoal
+    goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
+
+set_option maxHeartbeats 0 in
+set_option maxRecDepth 32768 in
+private theorem beforeReply (env : Env) (z : Int)
+    (obj : StartObject) (rest : List StartObject) :
+    let e := responding env z
+    let s : EntryStart := { objects := obj :: rest }
+    let l := program e.inputs
+    (comparison l e s).any (fun run => coverage l s (run.reverse.take 43).reverse) = true := by
+  run_tac do
+    let goal ← Lean.Elab.Tactic.getMainGoal
+    goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
+
+set_option maxHeartbeats 0 in
+set_option maxRecDepth 32768 in
+private theorem emptyStart (env : Env) (z : Int)
+     :
+    let e := responding env z
+    let s : EntryStart := {}
+    let l := program e.inputs
+    (comparison l e s).any (coverage l s) = true := by
+  run_tac do
+    let goal ← Lean.Elab.Tactic.getMainGoal
+    goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
+
+set_option maxHeartbeats 0 in
+set_option maxRecDepth 32768 in
+private theorem fixedReply (env : Env)
+    (obj : StartObject) (rest : List StartObject) :
+    let e := responding env 12
+    let s : EntryStart := { objects := obj :: rest }
+    let l := program e.inputs
+    (comparison l e s).any (coverage l s) = true := by
+  run_tac do
+    let goal ← Lean.Elab.Tactic.getMainGoal
+    goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 32768 in
