@@ -672,7 +672,9 @@ def Strand.childIds (st : Strand P) : List StrandId :=
 strand still uses it. This also applies to arbitrary script rows. -/
 def GuardAttempt.usesPrivate (g : GuardAttempt P) (st : Strand P) : Bool :=
   if g.child st.id then !(st.member && st.completed && st.pending.isEmpty)
-  else st.frames.any (fun f => g.child f.origin) || st.childIds.any g.child
+  else st.frames.any (fun f => g.child f.origin) ||
+    (st.childIds.any g.child || st.attempt.any fun saved =>
+      (saved.frames.flatMap Frame.children).any fun i => !(st.frames.flatMap Frame.children).contains i)
 
 /-- Even a dead object keeps its creation identity in the object table.
 REP-1 forbids creation, but arbitrary script rows may have created one. -/

@@ -202,7 +202,10 @@ structure Moved (a n : Machine P) (s : StrandId) (x y : Strand P) : Prop where
     (∃ act' ∈ heldOf x.frames x.pending, act'.1 = act.1) ∨ act.1 = a.originOf s ∨
     ((∀ t, Present n t → Present a t) ∧
       ∃ j, (a.counts (a.originOf s)).started ≤ j ∧ act.1 = a.originOf s ++ [j])
-  present : ∀ t, Present a t → Present n t
+  retained : ∀ t, Present a t → Present n t ∨
+    (n.strand? t = none ∧ (t, 0) ∉ n.store.acts ∧
+      (∀ z, a.strand? t = some z → z.completed = true) ∧
+      ∀ i z, i ≠ s → n.strand? i = some z → t ∉ kidsOf z.frames z.mode)
   others : ∀ t y, t ≠ s → n.strand? t = some y → a.strand? t = some y ∨
     (Begun n t y ∧ ∃ j, (a.counts (a.originOf s)).started ≤ j ∧ t = a.originOf s ++ [j])
   dropped : ∀ act ∈ a.store.acts, act ∈ n.store.acts ∨ act ∈ heldOf x.frames x.pending ∨
@@ -608,7 +611,7 @@ theorem settle (hs : a.strand? s = some x) (ho : a.originOf s = o) (c : Carries 
     kids := fun i hi => (present_set b st).mpr (kids i hi)
     sources := fun act ha => (sources act ha).imp id (.imp id fun ⟨same, new⟩ =>
       ⟨fun t ht => same t ((present_set b st).mp ht), new⟩)
-    present := fun t ht => (present_set b st).mpr (c.present t ht)
+    retained := fun t ht => .inl ((present_set b st).mpr (c.present t ht))
     others := by
       intro t y ne hy
       rw [strand?_setStrand_other b (by rw [hid]; exact ne)] at hy
@@ -628,7 +631,7 @@ theorem still (w : StrandAt a s x) (hs : a.strand? s = some x) (k : Calm a n) : 
   done := w.done
   kids := fun i hi => (k.carries (o := s)).present i (w.kids i hi)
   sources := fun act ha => .inl ⟨act, ha, rfl⟩
-  present := (k.carries (o := s)).present
+  retained := fun t ht => .inl ((k.carries (o := s)).present t ht)
   others := fun t _ _ hy => .inl ((strand?_same k.1 t).symm.trans hy)
   dropped := fun _ ha => .inl (k.keep ha)
   rests := fun act ha => .old (by rw [← k.2]; exact ha) id
@@ -1079,11 +1082,159 @@ theorem Front.inOrder (g : Front a s x f callers) (k : Calm a m)
     · exact .old (by rw [← k.2]; exact h) fun hx => List.mem_append_right _ (by rw [← g.held]; exact hx)
     · exact .inl (List.mem_append_left _ h)
 
+theorem Front.retry {g : GuardAttempt P} (front : Front a s x f callers)
+    (saved : x.attempt = some g)
+    (acts : callers.map Frame.act = g.frames.map Frame.act)
+    (origins : callers.map Frame.origin = g.frames.map Frame.origin)
+    (k : Calm a m) (w : Calm (m.dropActivation f.act) b)
+    (ready : g.canRetire b s = true) (hid : y.id = s) (frames : y.frames = g.frames)
+    (dr : dropsOf y.pending = []) (md : joined y.mode = []) (active : y.completed = false) :
+    Moved a ((g.retire b).setStrand y) s x y := by
+  have strands : b.strands = a.strands := w.1.trans k.1
+  have found := (strand?_same strands s).trans front.found
+  have outside : g.child s = false := by
+    simp only [GuardAttempt.canRetire, Bool.and_eq_true, Bool.not_eq_true'] at ready
+    exact ready.1.1.1.2
+  have keep : (g.retire b).strand? s = some x := by
+    rw [StepWalk.strand_retire, outside]
+    exact found
+  have held : heldOf y.frames y.pending = callers.map Frame.act := by
+    rw [heldOf_nil dr, frames, acts]
+  have old (i : StrandId) (ne : i ≠ s) :
+      ((g.retire b).setStrand y).strand? i = if g.child i then none else a.strand? i := by
+    rw [strand?_setStrand_other _ (by rwa [hid]), StepWalk.strand_retire, strand?_same strands]
+  have safe : g.child x.id = false := by rw [foundId found, outside]
+  refine ⟨strand?_setStrand_self _ hid keep, ?_, by rw [held]; exact (List.nodup_cons.mp front.nodup).2,
+    ?_, notDone active, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro act ha
+    rw [held] at ha
+    have ne : act ≠ f.act := fun eq => (List.nodup_cons.mp front.nodup).1 (eq ▸ ha)
+    exact w.keep (mem_drop.mpr ⟨k.keep (front.live act (List.mem_cons_of_mem _ ha)), ne⟩)
+  · rw [frames]
+    constructor
+    · intro home
+      have eq : callers.map (fun z => z.act.1) = callers.map Frame.origin := by
+        exact List.map_congr_left fun z hz => home z (by rw [front.frames]; exact List.mem_cons_of_mem _ hz)
+      have eq' := congrArg (List.map (fun a : ActId => a.1)) acts
+      simp only [List.map_map, Function.comp_def] at eq'
+      rw [eq, origins] at eq'
+      exact fun z hz => (List.map_inj_left.mp eq'.symm) z hz
+    · intro z hz
+      have mem := List.mem_map_of_mem (f := Frame.origin) hz
+      rw [← origins] at mem
+      obtain ⟨p, hp, eq⟩ := List.mem_map.mp mem
+      exact .inl ⟨p, by rw [front.frames]; exact List.mem_cons_of_mem _ hp, eq⟩
+  · intro i hi
+    rw [kidsOf, md, List.append_nil, frames] at hi
+    have named := retire_saved_child ready (List.mem_of_find?_eq_some found) safe saved hi
+    have prior := front.kids i
+    rw [front.frames, List.flatMap_cons] at named
+    obtain ⟨z, hz⟩ := (List.mem_append.mp named).elim (front.children i) prior
+    apply (present_set _ _).mpr
+    refine ⟨z, ?_⟩
+    rw [retire_child_lookup ready (List.mem_of_find?_eq_some found) safe
+      (childIds_include x (List.mem_append_left _ (by rw [front.frames, List.flatMap_cons]; exact named))),
+      strand?_same strands, hz]
+  · intro act ha
+    rw [held] at ha
+    exact .inl ⟨act, by rw [front.held]; exact List.mem_cons_of_mem _ ha, rfl⟩
+  · rintro t ⟨z, hz⟩
+    cases hit : g.child t with
+    | false =>
+      left
+      apply (present_set _ _).mpr
+      exact ⟨z, by rw [StepWalk.strand_retire, hit, strand?_same strands]; exact hz⟩
+    | true =>
+      have ne : t ≠ s := by intro eq; rw [eq, outside] at hit; cases hit
+      right
+      refine ⟨by rw [old t ne, hit]; rfl, ?_, ?_, ?_⟩
+      · intro mem
+        have bad : b.store.acts.any g.localAct = true :=
+          List.any_eq_true.mpr ⟨(t, 0), mem, by simp [GuardAttempt.localAct, hit]⟩
+        simp [GuardAttempt.canRetire, bad] at ready
+      · intro u hu
+        cases done : u.completed with
+        | true => rfl
+        | false =>
+          have bad : b.strands.any g.usesPrivate = true :=
+            List.any_eq_true.mpr ⟨u, strands.symm ▸ List.mem_of_find?_eq_some hu,
+              by simp [GuardAttempt.usesPrivate, foundId hu, hit, done]⟩
+          simp [GuardAttempt.canRetire, bad] at ready
+      · intro i u diff hu named
+        rw [old i diff] at hu
+        split at hu
+        · cases hu
+        rename_i out
+        have same := retire_child_lookup ready (st := u)
+          (strands.symm ▸ List.mem_of_find?_eq_some hu)
+          (by rw [foundId hu]; exact Bool.eq_false_iff.mpr out) (childIds_include u named)
+        rw [StepWalk.strand_retire, hit, strand?_same strands, hz] at same
+        cases same
+  · intro i z ne hz
+    rw [old i ne] at hz
+    split at hz
+    · cases hz
+    · exact .inl hz
+  · intro act ha
+    rcases front.leaves k act ha with h | h
+    · exact .inl (w.keep h)
+    · exact .inr (.inl h)
+  · intro act ha
+    change act ∈ b.store.acts at ha
+    rw [w.2] at ha
+    obtain ⟨there, ne⟩ := mem_drop.mp ha
+    refine .old (by rw [← k.2]; exact there) fun hx => ?_
+    rw [front.held] at hx
+    rw [held]
+    exact (List.mem_cons.mp hx).resolve_left ne
+
+theorem Front.resume {h : Frame P} {rest : List (Frame P)}
+    {order : List StrandId} {eff es : List Effect} {ds : List Place}
+    (front : Front a s x f (h :: rest)) (k : Calm a m) (w : Calm (m.dropActivation f.act) b)
+    (ok : resumeCaller order eff b st ds = .next n es)
+    (same : st.attempt = x.attempt) (hid : st.id = s) (frames : st.frames = h :: rest)
+    (dr : dropsOf st.pending = []) (md : joined st.mode = []) (active : st.completed = false) :
+    ∃ y, Moved a n s x y := by
+  unfold resumeCaller at ok
+  split at ok
+  · rename_i g saved
+    split at ok
+    · rename_i test
+      have pair := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp test).1).2
+      obtain ⟨acts, origins⟩ := Bool.and_eq_true_iff.mp pair
+      rw [frames] at acts origins
+      split at ok <;> try contradiction
+      unfold finishGuard at ok
+      split at ok
+      · cases ok
+      · rename_i answer reads evaluated
+        have cleared := w.trans (calm_store (setRoot_acts b.store g.result none) st.id (g.resultEvents reads))
+        simp only [settleGuard] at ok
+        split at ok
+        · cases ok
+          exact ⟨_, front.pop k (cleared.trans (calm_emit _ _ _)) hid frames dr md active⟩
+        · by_cases ready : g.canRetire
+              (({ b with store := b.store.setRoot g.result none } : Machine P).emit st.id (g.resultEvents reads))
+              st.id = true
+          · rw [ite_eq_left ready] at ok
+            cases ok
+            have valid := (congrArg (g.canRetire
+              (({ b with store := b.store.setRoot g.result none } : Machine P).emit st.id
+                (g.resultEvents reads))) hid).symm.trans ready
+            exact ⟨_, front.retry (same.symm.trans saved) (beq_iff_eq.mp acts)
+              (beq_iff_eq.mp origins) k cleared valid hid rfl dr rfl active⟩
+          · rw [ite_eq_right ready] at ok
+            cases ok
+    · cases ok
+      exact ⟨_, front.pop k w hid frames dr md active⟩
+  · cases ok
+    exact ⟨_, front.pop k w hid frames dr md active⟩
+
 theorem controls {env : Env} (w : StrandAt a s x) (g : Front a s x f callers) (rel : FrameStep.Rel s a m) (k : Calm a m)
     {ctl : Control P} {accs : List Access} {eff es : List Effect}
     (ok : applyControl env m st f callers ctl accs eff = .next n es) (hid : st.id = s)
     (hfr : st.frames = f :: callers) (hp : st.pending = []) (hm : st.mode = .run)
-    (active : st.completed = false) : ∃ y, Moved a n s x y := by
+    (active : st.completed = false) (attempt : st.attempt = x.attempt) : ∃ y, Moved a n s x y := by
   have nd : dropsOf st.pending = [] := by rw [hp]; rfl
   have md : joined st.mode = [] := by rw [hm]; rfl
   have own : ∀ i ∈ f.children ++ joined st.mode, i ∈ f.children := fun i hi => idle md hi
@@ -1110,8 +1261,8 @@ theorem controls {env : Env} (w : StrandAt a s x) (g : Front a s x f callers) (r
       | (cases ok
          exact ⟨_, g.last k (y := st.id) hid hid rfl nd md rfl⟩)
       | (rename_i hw
-         cases ok
-         exact ⟨_, g.pop exit (calm_writes hw) hid rfl nd md active⟩)
+         have back := Front.resume (x := x) (a := a) (s := s) g exit (calm_writes hw) ok
+         exact back attempt hid rfl nd md active)
   case tail entry args rel' =>
     split at ok
     · cases ok
@@ -1456,7 +1607,7 @@ theorem own {C : Type} [Code C P] {c : C} {env : Env} (inv : Inv a) (w : StrandA
         · rename_i store evs ctl hrow
           have hf : x.frames = f :: callers := hf
           refine controls w (front inv w hs hf hp) ((FrameStep.Rel.refl (s := s) inv).row hrow)
-            ?_ ok hid hf rfl rfl rfl
+            ?_ ok hid hf rfl rfl rfl rfl
           refine ⟨?_, ?_⟩
           · rw [Machine.noteClaims_strands, Machine.emit_strands]
           · rw [Machine.noteClaims_store, Machine.emit_store]
@@ -1528,14 +1679,14 @@ theorem produced {env : Env} (w : StrandAt a s x) (hs : a.strand? s = some x)
     have r := same (b := u.markHost a.trace.size)
       (st := { x with mode := .host k dest writes next (some (env.inputs.hostOutcome x.origin k)) })
       w hs active c hid rfl (.refl _) rfl (less_kids rfl)
-    exact ⟨_, r.here, r.live, r.nodup, r.homed, r.done, r.kids, r.sources, r.present,
+    exact ⟨_, r.here, r.live, r.nodup, r.homed, r.done, r.kids, r.sources, r.retained,
       fun t y ne hy => (r.others t y ne hy).imp id fun ⟨bg, new⟩ =>
         ⟨⟨bg.frames, bg.pending, bg.mode, bg.completed, bg.live, bg.result, bg.unbound⟩, new⟩, r.dropped, r.rests⟩
 
 /-! ## Every strand of a reached machine -/
 
 theorem Moved.commits (h : Moved a n s x y) (es : List Effect) : Moved a (commit n es) s x y :=
-  ⟨h.here, h.live, h.nodup, h.homed, h.done, h.kids, h.sources, h.present,
+  ⟨h.here, h.live, h.nodup, h.homed, h.done, h.kids, h.sources, h.retained,
     fun t y ne hy => (h.others t y ne hy).imp id fun ⟨bg, new⟩ =>
       ⟨⟨bg.frames, bg.pending, bg.mode, bg.completed, bg.live, bg.result, bg.unbound⟩, new⟩, h.dropped, h.rests⟩
 
@@ -1552,10 +1703,9 @@ theorem StrandAt.origin (inv : Inv a) (w : StrandAt a s x) (hs : a.strand? s = s
     rw [e]
     exact w.ran f (by rw [hf]; exact List.mem_cons_self)
 
-/-- A step keeps each strand and each number an origin has used. -/
-theorem Moved.growth (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (hs : m.strand? s = some x) :
-    Growth m n := by
-  refine ⟨fun y => (rel.grow y).1, fun y => (rel.grow y).2, mv.present, ?_⟩
+/-- No fresh strand can occupy an already reserved origin. -/
+theorem Moved.old (mv : Moved m n s x y) (hs : m.strand? s = some x) :
+    ∀ t, Reserved m t → Present n t → Present m t := by
   intro t res ht
   by_cases e : t = s
   · exact ⟨x, by rw [e]; exact hs⟩
@@ -1565,10 +1715,30 @@ theorem Moved.growth (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (hs : m.
     · have := res _ j (List.prefix_refl _)
       omega
 
-theorem Moved.everyone (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (all : Everyone m)
+/-- During a monotone interval the ordinary frame relation excludes removal. -/
+theorem Moved.growth (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (hs : m.strand? s = some x) :
+    Growth m n := by
+  refine ⟨fun y => (rel.grow y).1, fun y => (rel.grow y).2, ?_, mv.old hs⟩
+  rintro t ⟨z, hz⟩
+  by_cases same : t = s
+  · exact ⟨y, same.symm ▸ mv.here⟩
+  by_cases eq : n.strand? t = m.strand? t
+  · exact ⟨z, eq.trans hz⟩
+  have impossible := (rel.strands t same eq).1
+  rw [hz] at impossible
+  cases impossible
+
+theorem Moved.everyone (mv : Moved m n s x y) (inv : Inv m) (now : Inv n) (all : Everyone m)
     (hs : m.strand? s = some x) : Everyone n := by
   have w := all s x hs
-  have growth := mv.growth rel hs
+  have transport : ∀ {i o}, Owner m i o → Reserved n o → Owner n i o := by
+    intro i o own used
+    refine ⟨used, own.under, fun j present pre => own.longest j (mv.old hs j ?_ present) pre⟩
+    exact fun p k path => own.used p k (chain path pre)
+  have present : ∀ i z, i ≠ s → n.strand? i = some z → ∀ j ∈ kidsOf z.frames z.mode,
+      Present m j → Present n j := by
+    intro i z ne hz j named prior
+    exact (mv.retained j prior).resolve_right fun gone => gone.2.2.2 i z ne hz named
   intro t z hz
   by_cases e : t = s
   · subst e
@@ -1577,31 +1747,34 @@ theorem Moved.everyone (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (all :
       refine ⟨owner, mv.live, mv.nodup, fun f hf => ?_, mv.done, mv.kids⟩
       rcases mv.homed.ran f hf with ⟨g, hg, same⟩ | own
       · rw [← same]
-        exact growth.owner (w.ran g hg)
+        exact transport (w.ran g hg) (same.symm ▸ now.frames y (List.mem_of_find?_eq_some mv.here) f hf)
       · rw [← own]
         exact owner f.act (List.mem_append_left _ (List.mem_map_of_mem hf))
     intro act ha
+    have res := (now.acts act (mv.live act ha)).2
     rcases mv.sources act ha with ⟨act', h', e⟩ | e | ⟨old, j, le, e⟩
-    · rw [← e]
-      exact growth.owner (w.owner act' h')
-    · rw [e]
-      exact growth.owner (w.origin rel.old hs)
-    · have res := (rel.now.acts act (mv.live act ha)).2
-      have base := growth.owner (w.origin rel.old hs)
-      rw [e] at res ⊢
+    · rw [← e] at res ⊢
+      exact transport (w.owner act' h') res
+    · rw [e] at res ⊢
+      exact transport (w.origin inv hs) res
+    · rw [e] at res ⊢
+      have base := transport (w.origin inv hs)
+        (fun p k path => res p k (chain path ⟨[j], rfl⟩))
       refine ⟨res, chain base.under ⟨[j], rfl⟩, ?_⟩
       intro y hy pre
       rcases lastChild pre with sub | rfl
       · exact base.longest y hy sub
       · obtain ⟨u, hu⟩ := old _ hy
-        have r := rel.old.ids u (List.mem_of_find?_eq_some hu)
+        have r := inv.ids u (List.mem_of_find?_eq_some hu)
         rw [foundId hu] at r
         have := r _ j (List.prefix_refl _)
         omega
   · rcases mv.others t z e hz with old | ⟨bg, _⟩
     · have v := all t z old
-      refine ⟨fun act ha => growth.owner (v.owner act ha), ?_, v.nodup, fun f hf => growth.owner (v.ran f hf), v.done,
-        fun i hi => mv.present i (v.kids i hi)⟩
+      suffices live : ∀ act ∈ heldOf z.frames z.pending, act ∈ n.store.acts from
+        ⟨fun act ha => transport (v.owner act ha) (now.acts act (live act ha)).2, live, v.nodup,
+          fun f hf => transport (v.ran f hf) (now.frames z (List.mem_of_find?_eq_some hz) f hf),
+          v.done, fun i hi => present t z e hz i hi (v.kids i hi)⟩
       intro act ha
       rcases mv.dropped act (v.live act ha) with h | h | ⟨i, u, rfl, hu, done⟩
       · exact h
@@ -1620,7 +1793,7 @@ theorem Moved.everyone (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (all :
       · intro act ha
         rw [held] at ha
         rw [List.mem_singleton.mp ha]
-        exact ⟨(rel.now.acts _ bg.live).2, self t, fun _ _ h => h⟩
+        exact ⟨(now.acts _ bg.live).2, self t, fun _ _ h => h⟩
       · intro act ha
         rw [held] at ha
         rw [List.mem_singleton.mp ha]
@@ -1628,7 +1801,7 @@ theorem Moved.everyone (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (all :
       · intro f hf
         rw [frames] at hf
         rw [List.mem_singleton.mp hf]
-        exact ⟨(rel.now.acts _ bg.live).2, self t, fun _ _ h => h⟩
+        exact ⟨(now.acts _ bg.live).2, self t, fun _ _ h => h⟩
       · intro h
         rw [bg.completed] at h
         cases h
@@ -1679,7 +1852,7 @@ theorem everyone_step {C : Type} [Code C P] {c : C} {env : Env} {src : StepSourc
         · cases step
       · cases step
     · cases step
-  · exact mv.everyone (stepAt_rel inv step) all hs
+  · exact mv.everyone inv (stepAt_rel inv step).now all hs
 
 theorem everyone_start {C : Type} [Code C P] (c : C) : Everyone (Machine.start c : Machine P) := by
   intro t y hy
@@ -1757,10 +1930,9 @@ def AllHeld (K : ActId → Prop) (m : Machine P) : Prop :=
     (act ∈ heldOf y.frames y.pending ∨ (act = (t, 0) ∧ y.completed = true))
 
 theorem Moved.allHeld {K : ActId → Prop} (mv : Moved m n s x y) (inv : Inv m) (hs : m.strand? s = some x)
-    (active : x.completed = false) (all : AllHeld K m) : AllHeld K n := by
-  have old : ∀ t z, t ≠ s → m.strand? t = some z → n.strand? t = some z := by
-    intro t z ne hz
-    obtain ⟨z', hz'⟩ := mv.present t ⟨z, hz⟩
+    (active : x.completed = false) (every : Everyone m) (all : AllHeld K m) : AllHeld K n := by
+  have old : ∀ t z, t ≠ s → m.strand? t = some z → Present n t → n.strand? t = some z := by
+    rintro t z ne hz ⟨z', hz'⟩
     rcases mv.others t z' ne hz' with same | ⟨_, j, le, e⟩
     · rw [hz', ← same, hz]
     · have res := inv.ids z (List.mem_of_find?_eq_some hz)
@@ -1778,7 +1950,12 @@ theorem Moved.allHeld {K : ActId → Prop} (mv : Moved m n s x y) (inv : Inv m) 
       · exact absurd h off
       · rw [active] at done
         cases done
-    · exact ⟨t, z, old t z e hz, holds⟩
+    · rcases mv.retained t ⟨z, hz⟩ with present | gone
+      · exact ⟨t, z, old t z e hz present, holds⟩
+      rcases holds with held | ⟨rfl, _⟩
+      · rw [(every t z hz).done (gone.2.2.1 z hz)] at held
+        cases held
+      · exact (gone.2.1 ha).elim
   · exact ⟨s, y, mv.here, .inr ⟨eq, done⟩⟩
   · have absent : ∀ u, m.strand? (m.originOf s ++ [j]) = some u → False := by
       intro u hu
@@ -1849,7 +2026,7 @@ theorem allHeld {C : Type} [Code C P] {c : C} {env : Env} (reach : Reaches c env
         · cases step
       · cases step
     · obtain ⟨x, y, hs, mv⟩ := (moved h.1 h.2.1 step).resolve_left live
-      exact mv.allHeld h.1 hs (steps_active live step hs) h.2.2
+      exact mv.allHeld h.1 hs (steps_active live step hs) h.2.1 h.2.2
 
 /-- At a reached machine the strand whose id is the longest that prefixes an
 activation's origin holds the activation, unless it is the first of that

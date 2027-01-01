@@ -608,9 +608,23 @@ theorem retire_child_lookup {g : GuardAttempt P} (ready : g.canRetire m s = true
     have bad : m.strands.any g.usesPrivate = true := by
       refine List.any_eq_true.mpr ⟨st, mem, ?_⟩
       simp only [GuardAttempt.usesPrivate, outside, Bool.false_eq_true, ↓reduceIte]
-      exact Bool.or_eq_true_iff.mpr (.inr (List.any_eq_true.mpr ⟨i, named, hit⟩))
+      exact Bool.or_eq_true_iff.mpr (.inr (Bool.or_eq_true_iff.mpr
+        (.inl (List.any_eq_true.mpr ⟨i, named, hit⟩))))
     simp [GuardAttempt.canRetire, bad] at ready
   · rfl
+
+theorem retire_saved_child {g : GuardAttempt P} (ready : g.canRetire m s = true)
+    (mem : st ∈ m.strands) (outside : g.child st.id = false) (saved : st.attempt = some g)
+    {i : StrandId} (named : i ∈ g.frames.flatMap Frame.children) :
+    i ∈ st.frames.flatMap Frame.children := by
+  apply Classical.byContradiction
+  intro missing
+  have bad : m.strands.any g.usesPrivate = true := by
+    refine List.any_eq_true.mpr ⟨st, mem, ?_⟩
+    simp only [GuardAttempt.usesPrivate, outside, Bool.false_eq_true, ↓reduceIte, saved, Option.any_some]
+    exact Bool.or_eq_true_iff.mpr (.inr (Bool.or_eq_true_iff.mpr
+      (.inr (List.any_eq_true.mpr ⟨i, named, by simp [missing]⟩))))
+  simp [GuardAttempt.canRetire, bad] at ready
 
 /-- The precise cleanup obligations at retirement. In particular a
 surviving strand must not retain a frame running in a private origin. -/
