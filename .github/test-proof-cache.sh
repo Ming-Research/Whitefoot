@@ -194,6 +194,10 @@ section
 local instance sortUniverse : CoeSort Bool Type := ⟨fun _ => Unit⟩
 theorem sortUniverse_changed : ((_ : (false : Bool)) → False) → False := fun h => h ()
 end
+section
+local instance (priority := high) sortAny {α : Type} : CoeSort α Type := ⟨fun _ => Unit⟩
+theorem sortAny_changed : ((_ : (false : Bool)) → False) → False := fun h => h ()
+end
 -- The library has no lift between these two monads, and lifts Option, or finds a
 -- state, past the first. One new lift into the second leads the search around it.
 section
@@ -209,6 +213,18 @@ section
 local instance detourFunctor : MonadFunctor (StateT Bool Option) (StateT Nat Option) := ⟨fun _ _ _ => none⟩
 theorem detourFunctor_changed :
     (monadMap (m := Option) (fun x => x) (pure 1 : StateT Nat Option Nat)).run 0 = none := rfl
+end
+-- Here only `get` shows the change: no other class finds the new way.
+section
+local instance detourGet : MonadLift (EStateM String Bool) (ExceptT String (StateM Nat)) :=
+  ⟨fun x s => match x true with | .ok a _ => (.ok a, s) | .error e _ => (.error e, s)⟩
+theorem detourGet_changed : ((do let b ← get; pure (if b = true then 1 else 2) :
+    ExceptT String (StateM Nat) Nat).run.run 0).1 = .ok 1 := rfl
+end
+-- The library coerces `Fin 3` to Nat, and wraps it in an Option before this.
+section
+local instance (priority := high) detourCoe : Coe (Option (Fin 3)) Nat := ⟨fun _ => 7⟩
+theorem detourCoe_changed (n : Fin 3) : (n : Nat) = 7 := rfl
 end
 end Hidden
 -- The library makes these from one instance for each component, and has none for
@@ -227,7 +243,7 @@ instance liftNew : MonadLift Option (ReaderT Q (StateT Nat (Except String))) :=
 end Lacking
 LEAN
 replaced=(otherMember otherElement otherState otherReader liftTwo liftAny functorTwo anyProp rowHash
-    elementUniverse sortUniverse detour detourState detourFunctor)
+    elementUniverse sortUniverse sortAny detour detourState detourFunctor detourGet detourCoe)
 {
     echo 'import Whitefoot'
     echo 'def ordinary := (1 : Nat)'
