@@ -63,62 +63,6 @@ theorem valuation_restrict {ms : Nat → Machine P} {n k i : Nat} (run : RunTo c
   exact (valuation_at run (Nat.le_trans hi hk) values outside).trans
     (valuation_at initial hi values outside).symm
 
-section ProjectedProbe
-
-variable {Ty : Type} {S : SeqRun C P Ty} {ms : Nat → Machine P} {n : Nat}
-
-/-- A projection may shift between machine steps. Use the run's own edges. -/
-theorem projectedProbe (start : S.At (ms 0))
-    (goes : ∀ i < n, ∃ src, S.Goes (ms i) src (ms (i + 1)))
-    (values : Nat → Frame P → Valuation) :
-    ∀ k ≤ n, ∀ i ≤ k,
-      ({ S with val := valuation ms k values S.val } : SeqRun C P Ty).val (ms i) = values i := by
-  classical
-  have reach (i) (hi : i ≤ n) : S.At (ms i) := by
-    induction i with
-    | zero => exact start
-    | succ i ih =>
-      obtain ⟨_, step⟩ := goes i hi
-      exact (ih (Nat.le_of_succ_le hi)).tail step
-  have grows (j) (hj : j ≤ n) : ∀ i < j, (ms i).taken < (ms j).taken := by
-    induction j with
-    | zero => intro i hi; omega
-    | succ j ih =>
-      intro i hi
-      obtain ⟨_, step⟩ := goes j hj
-      have more := (reach j (Nat.le_of_succ_le hj)).taken_lt step
-      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with lt | rfl
-      · exact Nat.lt_trans (ih (Nat.le_of_succ_le hj) i lt) more
-      · exact more
-  intro k hk i hi
-  change valuation ms k values S.val (ms i) = values i
-  have ex : ∃ j, j ≤ k ∧ ms j = ms i := ⟨i, hi, rfl⟩
-  have unique (j) (hj : j ≤ k) (same : ms j = ms i) : j = i := by
-    rcases Nat.lt_trichotomy j i with h | h | h
-    · exact False.elim ((Nat.ne_of_lt (grows i (Nat.le_trans hi hk) j h)) (congrArg Machine.taken same))
-    · exact h
-    · exact False.elim ((Nat.ne_of_lt (grows j (Nat.le_trans hj hk) i h)) (congrArg Machine.taken same.symm))
-  have found := Classical.epsilon_spec ex
-  simp only [valuation, ite_eq_left ex, unique _ found.1 found.2]
-
-/-- Include every occurrence of a frame, even on an unselected strand. -/
-theorem projectedDemandsProbe (start : S.At (ms 0))
-    (goes : ∀ i < n, ∃ src, S.Goes (ms i) src (ms (i + 1)))
-    (need : Nat → Frame P → Valuation → Prop)
-    (agree : ∀ i ≤ n, ∀ g a b, need i g a → need i g b → a = b) :
-    ∃ values : Nat → Frame P → Valuation, ∀ k ≤ n, ∀ i ≤ k, ∀ g a, need i g a →
-      ({ S with val := valuation ms k values S.val } : SeqRun C P Ty).val (ms i) g = a := by
-  classical
-  let values := fun i g => if h : ∃ a, need i g a then Classical.choose h else S.val (ms i) g
-  refine ⟨values, ?_⟩
-  intro k hk i hi g a ha
-  rw [projectedProbe start goes values k hk i hi]
-  have ex : ∃ b, need i g b := ⟨a, ha⟩
-  simp only [values, dite_eq_left ex]
-  exact agree i (Nat.le_trans hi hk) g _ a (Classical.choose_spec ex) ha
-
-end ProjectedProbe
-
 section Waiting
 
 variable [PointReading P]
