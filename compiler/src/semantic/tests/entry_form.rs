@@ -141,3 +141,33 @@ fn library_inputs_are_a_normal_linear_struct() {
         |_| true,
     );
 }
+
+#[test]
+fn bundle_main_requires_the_process_signature() {
+    // Vary one part at a time. In particular a generic main with a unit
+    // result would not detect a missing check of the generic list.
+    let status = "std::process::ExitStatus";
+    let zero = "std::process::exit_status(code: 0_u8)";
+    let nullary = format!("fn main() -> status: {status} pure {{\n  return {zero};\n}}\n");
+    assert_complete(nullary.as_bytes());
+    let mut admitted = Vec::new();
+    for source in [
+        nullary.replace("main()", "main<T: drop>()"),
+        nullary.replace("main()", "main(value: u64)"),
+        nullary.replace("main()", "main(input: &std::process::Inputs)"),
+        nullary.replace("main()", "main(a: std::process::Inputs, b: std::process::Inputs)"),
+        format!("struct Inputs {{\n  drivers: u64;\n}}\n\n{}", nullary.replace("main()", "main(input: Inputs)")),
+        "fn main() -> result: unit pure {\n  return unit;\n}\n".to_owned(),
+        "fn main() -> result: u64 pure {\n  return 0_u64;\n}\n".to_owned(),
+        format!("fn main() -> (a: {status}, b: {status}) pure {{\n  return {zero}, {zero};\n}}\n"),
+    ] {
+        with_semantics(source.as_bytes(), |outcome| match outcome {
+            SemanticOutcome::Complete(_) => admitted.push(source.clone()),
+            SemanticOutcome::SourceIssue { issue, .. } => {
+                assert_eq!(issue.rule().id(), "PROG-3", "{source}: {issue:?}");
+            }
+            other => panic!("{source}: {other:?}"),
+        });
+    }
+    assert!(admitted.is_empty(), "accepted incompatible entries: {admitted:#?}");
+}
