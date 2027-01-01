@@ -2282,6 +2282,8 @@ public import Whitefoot.SafetyProof.NamedStacks
 public import Whitefoot.SafetyProof.MemberControls
 public import Whitefoot.SafetyProof.SourceTurns
 public import Whitefoot.SafetyProof.WaitingTurns
+public import Whitefoot.SafetyProof.WaitingPoints
+public import Whitefoot.SafetyProof.RunningKept
 public import Whitefoot.SafetyProof.HeaderProjection
 public import Whitefoot.SafetyProof.LaunchInputs
 public import Whitefoot.SafetyProof.LaunchValues
