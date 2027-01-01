@@ -164,7 +164,14 @@ private def staticCall (p : SuppliedCallStates.Prog) (prm : RowParams) (pt : Sou
   let select := fun program params d => selectAt site program params d operands
   let boundary := fun program => suppliedSelection (σ := p.setting) program site path
     (prm.target pt.fn offset) (fun x => if x == target.name then some sig else none) entry
+  -- A declaration under the written spelling is not the formal of this
+  -- instance, even if it has the same boundary and the same implementation.
+  let spelling := String.intercalate "::" path
+  let other := { site with callee := spelling }
+  let extra : Kernel.Prog Ty RelClause := { name := spelling, boundary := formal, body := none } :: fs
   select fs prm (some sig) && boundary fs &&
+    (direct || !suppliedSelection (σ := p.setting) extra other path
+      (prm.target pt.fn offset) (fun x => if x == target.name then some sig else none) entry) &&
     !suppliedSelection (σ := p.setting) fs (site.withTarget "main") path
       (prm.target pt.fn offset) (fun x => if x == target.name then some sig else none) entry &&
     (wrongHandle.all fun bad => !selectAt site fs prm (some sig) [.owned (.handle bad)]) &&
@@ -185,11 +192,11 @@ private def appendBody (b : Boundary Ty RelClause) : Body Ty :=
 
 /-- The token lookup, arguments, caller store and entered roots all come
 from the transition that pushes append. The fixture supplies the binding. -/
-private def inspect (direct : Bool) : Option Bool := do
-  let p := CallEntry.program direct false
+private def inspect (direct member : Bool) : Option Bool := do
+  let p := CallEntry.program direct member
   let l ← p.linked
   let main ← l.src.fn? "main"
-  let name := if direct then "append" else "join"
+  let name := if direct then "append" else if member then "ops" else "join"
   let tok ← (Tree.tokensList main.body).find? (·.text == name)
   let target ← l.prm.target main.name tok.start
   let .supplied entry := target.kind | none
@@ -222,12 +229,13 @@ private def inspect (direct : Bool) : Option Bool := do
   let body := if direct then appendBody actual else
     { params := formal.bodyParams, results := formal.results,
       row := [⟨.writes, ⟨"to", []⟩⟩, ⟨.writes, ⟨"from", []⟩⟩] }
-  let site : CallSite := { callee := if direct then target.name else name, args := [
+  let site : CallSite := { callee := if direct then target.name else "@+m+a+i+n... formal 0", args := [
     .ref [⟨.binding x, []⟩], .ref [⟨.binding y, []⟩]] }
   let site := site.withTarget target.name
   let whole : List (RPlace Ty) := [wholeOf x, wholeOf y]
   let expanded := whole ++ [⟨.binding x, [.measure Layout.len]⟩, ⟨.binding y, [.measure Layout.len]⟩]
-  let check := fun ws => staticCall p l.prm (pointOf g.point) tok.start [name] false
+  let path := if member then [name, "join"] else [name]
+  let check := fun ws => staticCall p l.prm (pointOf g.point) tok.start path false
     [.ref a, .ref b] args next.store f.act site formal body
     (.call (if direct then 1 else 2) [.ref (wholeOf x), .ref (wholeOf y)] ws [d] false)
     [(x, slots2, .own), (y, slots1, .own), (d, .unit, .own)] target entry sig actual (appendBody actual)
@@ -246,8 +254,9 @@ private def inspect (direct : Bool) : Option Bool := do
   guard (certified p input site actual formal args sig arrival.entry roots).isSome
   return (checkedEntry p input site actual formal direct args sig evaluated arrival).isSome
 
-#guard inspect false == some true
-#guard inspect true == some true
+#guard inspect false false == some true
+#guard inspect false true == some true
+#guard inspect true false == some true
 
 /-- An empty comparison cannot distinguish two handles. Check the value
 against the starter's binding and the child created by that step. -/
