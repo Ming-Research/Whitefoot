@@ -580,6 +580,50 @@ theorem entered_without (src : Source) (fn : String) (m : SoloMember) (c : SrcCo
     rfl
   | succ n => rfl
 
+private theorem dropped_inside (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src)) :
+    ∀ x ∈ undrawn src fn m (m.code fn c) (innerInvariants fn m (m.code fn c) + 1) [],
+      m.holds fn x.1 = true := by
+    intro x mem
+    obtain ⟨extra, eq, valid⟩ := undrawn_adds (src := src) (fn := fn) (m := m) (c := m.code fn c)
+      (innerInvariants fn m (m.code fn c) + 1) []
+    rw [eq, List.nil_append] at mem
+    exact candidates_hold (valid x mem).1
+
+/-- The statement redirects only its own entry. Its rounds can drop
+invariants only at headers inside that statement. -/
+theorem statement_before (src : Source) (fn : String) (c : SrcCode (siteStateSetting src))
+    (first here : SPos) (q : SPt) (before : first ≠ here → q ≠ { fn, pos := here })
+    (outside : ∀ e acts h, SymCode.into c q = .header e acts h →
+      (SoloMember.statement first here).holds fn q = false) :
+    let d := enterAlone src fn c (.statement first here)
+    d.order = c.order ∧ SymCode.into d q = SymCode.into c q := by
+  let m := SoloMember.statement first here
+  have base : (m.code fn c).order = c.order ∧ SymCode.into (m.code fn c) q = SymCode.into c q := by
+    by_cases different : first = here
+    · simp [m, SoloMember.code, different]
+    · have ne := before different
+      simp only [m, SoloMember.code, beq_eq_false_iff_ne.mpr different, Bool.false_eq_true, ↓reduceIte]
+      refine ⟨rfl, ?_⟩
+      let edit := fun x : SPt × Into (siteStateSetting src) SPt =>
+        (x.1, if x.1 == ({ fn, pos := here } : SPt) then Into.step { fn, pos := first } [] else x.2)
+      exact find_mapped (p := q) id edit (fun _ => rfl)
+        (fun i => by simp [edit, ne]) rfl c.table
+  change (enterAlone src fn c m).order = c.order ∧ SymCode.into (enterAlone src fn c m) q = _
+  rw [entered_without, without_order, without_into, base.1, base.2]
+  refine ⟨rfl, ?_⟩
+  cases eq : SymCode.into c q with
+  | header e acts h =>
+    apply Eq.symm
+    apply cut_all
+    intro x _
+    apply Bool.eq_false_iff.mpr
+    intro hit
+    have inside := dropped_inside src fn m c (q, x.2) (List.contains_iff_mem.mp hit)
+    exact Bool.false_ne_true ((outside e acts h eq).symm.trans inside)
+  | _ => rfl
+
+#print axioms statement_before
+
 /-- **A header inside a member rejects nothing it keeps.** The states are those
 of the member's own table. -/
 theorem kept_accepted {c : SrcCode (siteStateSetting src)} {e : SPt} {acts : List (Act (siteStateSetting src))}
@@ -595,13 +639,7 @@ theorem kept_accepted {c : SrcCode (siteStateSetting src)} {e : SPt} {acts : Lis
     headerRejection (siteDerivationFor src (enterAlone src fn c m)) info (siteActs st acts) nexts = none := by
   rw [entered_without] at ordered inside edge at_ from_ ⊢
   have stable := headers_stable src fn m (m.code fn c) []
-  have mine : ∀ x ∈ undrawn src fn m (m.code fn c) (innerInvariants fn m (m.code fn c) + 1) [],
-      m.holds fn x.1 = true := by
-    intro x mem
-    obtain ⟨extra, eq, valid⟩ := undrawn_adds (src := src) (fn := fn) (m := m) (c := m.code fn c)
-      (innerInvariants fn m (m.code fn c) + 1) []
-    rw [eq, List.nil_append] at mem
-    exact candidates_hold (valid x mem).1
+  have mine := dropped_inside src fn m c
   obtain ⟨h, raw⟩ : ∃ h, SymCode.into (m.code fn c) p = .header e acts h := by
     have whole := edge
     rw [without_into] at whole

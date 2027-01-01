@@ -526,10 +526,10 @@ private theorem member_order {c : SrcCode σ} (fn : String) (m : SoloMember)
       exact early.2 pre post cut
     · exact h
 
-theorem ordered_path (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
-    (w : Withheld) (old : SymCode.Ordered (siteSym prm src f))
+theorem solo_ordered (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (old : SymCode.Ordered (siteSym prm src f))
     (start : ∀ m ∈ path, Entrance f.name (siteSym prm src f).order m) :
-    SymCode.Ordered (withheldCode prm src f path w) := by
+    SymCode.Ordered (soloCode prm src f path) := by
   have walkOrder (ms : List SoloMember) (c : SrcCode (siteStateSetting src))
       (ok : SymCode.Ordered c) (each : ∀ m ∈ ms, Entrance f.name c.order m) :
       SymCode.Ordered (ms.foldl (enterAlone src f.name) c) := by
@@ -546,8 +546,15 @@ theorem ordered_path (prm : RowParams) (src : Source) (f : SourceFn) (path : Lis
       · refine enterAlone_cases (fun k => ∀ n ∈ rest, Entrance f.name k.order n) tail fun d => ?_
         rw [without_points]
         exact tail
-  exact withholding_order (walkOrder path _ old start) w
+  exact walkOrder path _ old start
 
+theorem ordered_path (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (w : Withheld) (old : SymCode.Ordered (siteSym prm src f))
+    (start : ∀ m ∈ path, Entrance f.name (siteSym prm src f).order m) :
+    SymCode.Ordered (withheldCode prm src f path w) := by
+  exact withholding_order (solo_ordered prm src f path old start) w
+
+#print axioms solo_ordered
 #print axioms ordered_path
 
 end Kernel.SoloTable
