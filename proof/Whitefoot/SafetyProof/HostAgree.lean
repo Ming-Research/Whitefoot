@@ -108,11 +108,14 @@ theorem host_entered {reach : StrandReach} {pt : SourcePt} {act : ActId} {t : Ca
         | true =>
           have row : (∃ why, enterTarget (fun q _ => q) t hs dest (some r) = .outside why) ∨
               ∃ vs v, enterTarget (fun q _ => q) t hs dest (some r) = .finish (.endExecution g vs v (some dest)) := by
-            unfold enterTarget withPassed
-            rw [pass, kind]
-            show (∃ why, (match hs.filterMap (fun h => match h with | .owned v => some v | _ => none) with
-                | [status] => .finish (.endExecution g _ (.owned status) (some dest))
-                | _ => .outside "the end of the execution by a call without one status") = Row.outside why) ∨ _
+            let given := hs.filterMap fun h => match h with | .owned v => some v | _ => none
+            have eq : enterTarget (fun q _ => q) t hs dest (some r) = (match given with
+                | [status] => .finish (.endExecution g given (.owned status) (some dest))
+                | _ => .outside "the end of the execution by a call without one status") := by
+              unfold enterTarget withPassed
+              rw [pass, kind]
+              rfl
+            rw [eq]
             split
             · exact .inr ⟨_, _, rfl⟩
             · exact .inl ⟨_, rfl⟩
@@ -358,7 +361,7 @@ theorem hostArguments_agree (ok : (reader g std).Accepts p) {reach : StrandReach
     refine ⟨eq_of_beq (List.find?_some (p := fun n : SourceFn => n.name == pt.fn) source), fun pi here => ?_⟩
     exact List.all_eq_true.mp (List.all_eq_true.mp fits f (List.mem_of_find?_eq_some source)) _
       (mem_bodyPositions_of_info here)
-  rcases code_operands (act := act) straight one trivial ran with
+  rcases code_operands (act := act) straight one (show CallsOut (.host fn args waits dest writes next) from trivial) ran with
     ⟨e, scope, fuel, t, as, hs, bound, to, resume, ⟨f, source, at_⟩, call, len, pass, done, each⟩ |
     ⟨s', e, scope, fuel, u, a, resume, ⟨f, source, at_⟩, ⟨f', source', pi, here, which⟩, updated, call, ran⟩
   · -- The call evaluates its operands in order.

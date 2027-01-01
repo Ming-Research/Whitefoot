@@ -65,13 +65,13 @@ def constantFaults (I : ChapterInput) (own : MT → List (String × Stated)) (de
   | n + 1, ty, v => do
     let declared := own ty
     let st : State I.chapterSetting := State.applyAll {} (constantActs I (n + 1) "the constant" ty v)
-    let (_, t) := st.bindOperand "the value" "the value's version" "the constant"
+    let (view, t) := st.bindOperand "the value" "the value's version" "the constant"
     let judge := fun (x : (String × Stated) × Nat) =>
       let ((binder, clause), i) := x
       (if (statedFailure I.chapterSetting.toRelSetting
           { consts := clause.names, binder := some (binder, ty) } .typeInvariant clause).isSome then
         some [declarationFailure .typeInvariant "REL-5" name]
-      else if derives st (.holds .typeInvariant i (clause.substMany [(binder, t)]) none) then some []
+      else if derives view (.holds .typeInvariant i (clause.substMany [(binder, t)]) none) then some []
       else if constantRead I (n + 1) ty v &&
           clause.names.all fun x => x == binder || (I.consts x).all (·.2.isSome) then
         some [declarationFailure .typeInvariant "REL-6" name]
