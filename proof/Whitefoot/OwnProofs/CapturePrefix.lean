@@ -95,9 +95,9 @@ theorem projectedProbe (start : S.At (ms 0))
   have ex : ∃ j, j ≤ k ∧ ms j = ms i := ⟨i, hi, rfl⟩
   have unique (j) (hj : j ≤ k) (same : ms j = ms i) : j = i := by
     rcases Nat.lt_trichotomy j i with h | h | h
-    · exact False.elim ((Nat.ne_of_lt (grows i (hi.trans hk) j h)) (congrArg Machine.taken same))
+    · exact False.elim ((Nat.ne_of_lt (grows i (Nat.le_trans hi hk) j h)) (congrArg Machine.taken same))
     · exact h
-    · exact False.elim ((Nat.ne_of_lt (grows j (hj.trans hk) i h)) (congrArg Machine.taken same.symm))
+    · exact False.elim ((Nat.ne_of_lt (grows j (Nat.le_trans hj hk) i h)) (congrArg Machine.taken same.symm))
   have found := Classical.epsilon_spec ex
   simp only [valuation, ite_eq_left ex, unique _ found.1 found.2]
 
@@ -114,8 +114,8 @@ theorem projectedDemandsProbe (start : S.At (ms 0))
   intro k hk i hi g a ha
   rw [projectedProbe start goes values k hk i hi]
   have ex : ∃ b, need i g b := ⟨a, ha⟩
-  simp only [values, dif_pos ex]
-  exact agree i (hi.trans hk) g _ a (Classical.choose_spec ex) ha
+  simp only [values, dite_eq_left ex]
+  exact agree i (Nat.le_trans hi hk) g _ a (Classical.choose_spec ex) ha
 
 end ProjectedProbe
 
