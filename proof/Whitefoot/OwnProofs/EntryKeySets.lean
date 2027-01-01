@@ -1258,6 +1258,81 @@ theorem inherited_at_boundary (d : RowContext C P Ty) {b : Body Ty} {name : Stri
     EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name u (d.R.rootTy d.st.frames u) ty z :=
   row_selection d.toInput (stack_scope d entry) read old cut
 
+/-- The rest of argument evaluation can take a whole root, but cannot
+replace it. A head whose root remains has the very same route at the call. -/
+private theorem position_after_actual {d : RowDone C P Ty} {i j n : Nat} {before now : Store}
+    {rt : Root → Option Ty} {q : Place} {k : ObjId} {a t : Ty} {z : Sel}
+    (quiet : d.node.beginsAtomic = false)
+    (eval : CallReplay.Evaluation d rt i j n before now d.store)
+    (position : EntriesTyped.PositionAt d.R.tc now (d.R.rootTy d.st.frames now) q k a t z)
+    (present : d.store.root? q.root ≠ none) :
+    EntriesTyped.PositionAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) q k a t z := by
+  have kept : d.store.root? q.root = now.root? q.root ∨ d.store.root? q.root = none := by
+    refine eval.last.forward (fun s => s.root? q.root = now.root? q.root ∨ s.root? q.root = none)
+      (.inl rfl) ?_
+    intro x lo hi prev
+    rcases eval.following x lo hi with same | ⟨whole, put⟩
+    · rw [← same]
+      exact prev
+    have set : x.after = x.before.setRoot x.access.place.root none := by
+      have eq : x.access.place = ⟨x.access.place.root, []⟩ := by
+        exact congrArg (fun path => Place.mk x.access.place.root path) whole
+      rw [eq] at put
+      exact (Option.some.inj put).symm
+    rw [set]
+    by_cases eq : q.root = x.access.place.root
+    · exact .inr (by rw [eq, Store.root?_setRoot_self])
+    · rw [Store.root?_setRoot_other _ _ eq]
+      exact prev
+  have frozen := eval.last.forward (fun s => s.frozenRoots = now.frozenRoots) rfl
+    fun x _ _ prev => (RowEdit.advance_frozen x.advance).trans prev
+  have types := eval.last.forward (fun s => d.R.rootTy d.st.frames s = d.R.rootTy d.st.frames now) rfl
+    fun x _ _ prev => (RowShares.access_types d.toRowContext.toInput quiet x).trans prev
+  exact position.kept_root (.of_roots frozen) (kept.resolve_right present) (congrFun types q.root)
+
+open CallAccess in
+/-- Obtain the route at each actual's own cut. The remaining lifetime
+obligation concerns only a head that the cut used to type a frozen selection.
+It is independent of the shapes and declarations of the new bindings. -/
+theorem call_positions {d : RowDone C P Ty} {entry resume : P} {args : List (String × Held)}
+    {dests : List Place} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} {cb : Body Ty}
+    (ctl : d.ctl = .call entry args dests resume) (last : d.node.evs.getLast? = some e)
+    (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb)
+    (live : let c := d.captures d.node.evs.dropLast
+      ∀ i p, (callActuals e)[i]? = some (.ref p) → ∀ now,
+        d.snapshot (argumentStart d.widths d.context c e +
+          (earlierAccesses d.widths d.context c.input (callActuals e) i).length) = some now →
+        ∀ x t, cb.params[i + callOffset e]? = some (x, t, BindMode.ref) →
+        ∀ v, (x, v) ∈ args → ∀ z, v.sel? = some z → z.inFrozen = true →
+        ∀ q ∈ RowEdit.writtenHeads d.context (d.R.val d.m d.f) d.m.store now d.f.act c.refs c.selectors p,
+          ∀ k a, EntriesTyped.PositionAt d.R.tc now (d.R.rootTy d.st.frames now) q k a t z →
+            d.store.root? q.root ≠ none) :
+    ArgumentPositions d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args := by
+  obtain ⟨⟨_, bind⟩, call⟩ := d.checkedCall ctl last callee body
+  obtain ⟨_, _, _, _, cut, _⟩ := d.sharedBeforeLast last
+  intro x t param v mem z sel frozen
+  obtain ⟨n, atParam⟩ := List.mem_iff_getElem?.mp param
+  obtain ⟨v', mem', i, p, rfl, actual, declared, arg, _⟩ := call.atParam bind atParam
+  have same := Option.some.inj ((bind.lookup mem').symm.trans (bind.lookup mem))
+  subst v'
+  obtain ⟨now, y, snapshot, source, placed⟩ := d.toRowWhole.referenceSource last callee body actual atParam
+  have eval := call.evaluation (d := d) last callee cut i snapshot
+    (rt := d.typesIn now (d.captures d.node.evs.dropLast) p) fun _ => d.toRowRun.typesIn_of
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+  have eq := ((call.origin actual declared arg).replay (d := d) cut eval law source arg).1
+  have sameSel : y = z := Option.some.inj (eq.symm.trans sel)
+  subst z
+  change y.storage.root.isFrozen = true at frozen
+  obtain ⟨o, root⟩ : ∃ o, y.storage.root = .frozen o := by
+    cases hr : y.storage.root <;> simp [hr, Root.isFrozen] at frozen
+    exact ⟨_, rfl⟩
+  let c := d.captures d.node.evs.dropLast
+  obtain ⟨q, member, k, a, head, replay⟩ := RowFormedStep.replay_position
+    (hs := RowEdit.writtenHeads d.context (d.R.val d.m d.f) d.m.store now d.f.act c.refs c.selectors p)
+    (RowDone.contentsAt (d := d) snapshot eval.first.within) placed root
+  exact ⟨q, k, a, position_after_actual (callBeginsNothing (d := d) last callee) eval
+    ⟨head, replay⟩ (live i p actual now snapshot x t atParam v mem y sel frozen q member k a ⟨head, replay⟩)⟩
+
 /-- Both call controls install their arguments in a new activation.
 The successor stack excludes the caller's reserved activation even when
 the transfer has discarded the frame that supplied the arguments. -/

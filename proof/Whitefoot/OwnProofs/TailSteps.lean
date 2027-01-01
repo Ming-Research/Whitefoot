@@ -473,7 +473,7 @@ private theorem replacement_values (stack : d.st.frames = d.f :: callers)
     (ctl : d.ctl = .tail entry bindings rel) :
     ArgumentValues d.R.tc d.store (d.R.rootTy callers d.store) d.b bindings
       (LiveSupport d.R.lent d.store) :=
-    argument_types (d.tailValues rowBoundarySelected ctl).1 fun n v mem ts targets q hq =>
+    argument_types (d.tailValues rowBoundarySelected ctl).1 fun _ _ mem _ targets q hq =>
       passed_type stack ctl mem targets (.inl ⟨q, hq, rfl⟩)
 
 /-- A tail transfer removes the old top before typing the new frame.
