@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ReadProgram.Started
 public import Whitefoot.Prelude.LinkedLayout
+public import Whitefoot.TypeProof.ActualCells
 
 /-! # Building supplied rows before choosing the execution inputs -/
 
@@ -207,12 +208,81 @@ theorem boxedResult {inv : Inventory} {app : Application} {sel : Specialization}
     · contradiction
   · contradiction
 
+private def declaredKinds (name : String) :=
+  (function? name).map fun f => (expandParams f.scope f.header.generics).map L3.kindOf
+
+private theorem readKinds {inv : Inventory} {app : Application} {sel : Specialization}
+    (chosen : specializationOf app.name app.types app.consts inv = some sel) :
+    declaredKinds app.name = some
+      ((app.types.map XArg.ty ++ sel.consts.map XArg.c).map XArg.kindOf) := by
+  unfold specializationOf at chosen
+  obtain ⟨f, found, built⟩ := Option.bind_eq_some_iff.mp chosen
+  unfold Function.instantiate Function.instantiateIn at built
+  obtain ⟨_, guardOk, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  split at built
+  · obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+    cases Option.some.inj built
+    rw [declaredKinds, found, Option.map_some]
+    unfold guard at guardOk
+    split at guardOk
+    · rename_i ok
+      unfold kindsAgree at ok
+      exact congrArg some (beq_iff_eq.mp ok)
+    · contradiction
+  · contradiction
+
+theorem fixedArity {inv : Inventory} {app : Application} {sel : Specialization}
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (fixed : app.name ∈ fixedStorage) :
+    ∃ t a, app.types = [t] ∧ sel.consts = [a] := by
+  have header : declaredKinds app.name = some [.ty, .const] := by
+    simp only [fixedStorage, List.mem_cons, List.not_mem_nil, or_false] at fixed
+    rcases fixed with h|h|h|h|h <;> rw [h] <;> decide
+  have eq := Option.some.inj ((readKinds chosen).symm.trans header)
+  cases ts : app.types with
+  | nil => cases cs : sel.consts <;> simp [ts, cs, XArg.kindOf] at eq
+  | cons t ts' =>
+    cases ts' with
+    | cons => simp [ts, XArg.kindOf] at eq
+    | nil =>
+      cases cs : sel.consts with
+      | nil => simp [ts, cs] at eq
+      | cons a more =>
+        cases more with
+        | nil => exact ⟨t, a, rfl, rfl⟩
+        | cons => simp [ts, cs] at eq
+
+theorem pageArity {inv : Inventory} {app : Application} {sel : Specialization}
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (page : app.name = "paged_page_len") : ∃ t, app.types = [t] := by
+  have header : declaredKinds app.name = some [.ty] := by rw [page]; decide
+  have eq := Option.some.inj ((readKinds chosen).symm.trans header)
+  cases ts : app.types with
+  | nil => cases cs : sel.consts <;> simp [ts, cs, XArg.kindOf] at eq
+  | cons t more =>
+    cases more with
+    | nil => exact ⟨t, rfl⟩
+    | cons => simp [ts] at eq
+
+theorem positivePage {inv : Inventory} {t : Ty} {pair : Nat × Nat}
+    (layout : layoutOf inv t = some pair) :
+    0 < (executionCells inv {}).pageSize (Ty.prelude "Paged" [t]) := by
+  change 0 < L3.pageFor inv (Ty.prelude "Paged" [t])
+  have elem : elementType inv (Ty.prelude "Paged" [t]) = some t := rfl
+  rw [L3.pageFor, elem, Option.bind_some, layout]
+  exact L3.ActualCells.page_positive pair
+
 /-- The remaining checks concern only the concrete substitution and the
 declared boundary. They do not depend on a schedule or map input. -/
 structure StaticArguments (inv : Inventory) (app : Application) (sel : Specialization) : Prop where
-  fixed : app.name ∈ fixedStorage → ∃ n, sel.consts = [.lit n] ∧ n < 2^64
-  page : app.name = "paged_page_len" → ∃ t, app.types = [t] ∧
-    0 < (executionCells inv {}).pageSize (Ty.prelude "Paged" [t])
+  fixed : app.name ∈ fixedStorage → ∀ a ∈ sel.consts, ∃ n, a = .lit n ∧ n < 2^64
+  page : app.name = "paged_page_len" → ∀ t ∈ app.types, ∃ pair, layoutOf inv t = some pair
   window : ∀ row, windowRows.find? (·.op.spelling == app.name) = some row →
     let ts := sel.fn.boundary.params.map (·.type)
     (row.admits ts == sel.fn.boundary.results.head?) = true ∧
@@ -232,6 +302,8 @@ private theorem storage {inv : Inventory} {app : Application} {sel : Specializat
     (args : StaticArguments inv app sel) {t : Ty} (result : sel.fn.boundary.results = [t]) :
     ∃ build, construction (P := SourcePt) (executionCells inv {}) app.name app.types sel.consts t =
       some build := by
+  have fixedArgs := fixedArity chosen
+  have pageArgs := pageArity chosen
   have box := boxedResult chosen (t := t)
   unfold specializationOf at chosen
   obtain ⟨f, found, _⟩ := Option.bind_eq_some_iff.mp chosen
@@ -241,14 +313,17 @@ private theorem storage {inv : Inventory} {app : Application} {sel : Specializat
   have kinds := List.all_eq_true.mp inventory f (List.mem_of_find?_eq_some found)
   simp [name, other, noneFound] at kinds
   rcases kinds with (fixed | boxed) | page
-  · obtain ⟨n, cs, small⟩ := args.fixed fixed
+  · obtain ⟨_, a, _, cs⟩ := fixedArgs fixed
+    obtain ⟨n, rfl, small⟩ := args.fixed fixed a (by rw [cs]; simp)
     simp only [fixedStorage, List.mem_cons, List.not_mem_nil, or_false] at fixed
     rcases fixed with h|h|h|h|h <;> rw [h, cs] <;>
       simp [construction, guard, small]
   · obtain ⟨inner, content⟩ := box boxed result
     simp only [boxedStorage, List.mem_cons, List.not_mem_nil, or_false] at boxed
     rcases boxed with h|h|h <;> rw [h] <;> simp [construction, content]
-  · obtain ⟨elem, ts, positive⟩ := args.page page
+  · obtain ⟨elem, ts⟩ := pageArgs page
+    obtain ⟨_, layout⟩ := args.page page elem (by rw [ts]; simp)
+    have positive := positivePage layout
     rw [page, ts]
     simp [construction, guard, positive]
 
