@@ -1,0 +1,16 @@
+fn overwrite(at: &u64) -> result: unit writes(at) {
+  set at^ = 1_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let v = array_filled::<u64, 2>(value: 0_u64);
+  overwrite(at: &v[v[0_u64]]);
+  if v[0_u64] != 1_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if v[1_u64] != 0_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
