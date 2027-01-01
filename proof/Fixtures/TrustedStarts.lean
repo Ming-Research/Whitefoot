@@ -1174,7 +1174,7 @@ private def preparedSegments (safety : Bool) (ns : List Nat) : Bool := Id.run do
   let .supplied q := t.kind | return false
   let p := Place.binding ([], 0) "ns"
   let a : ActId := ([], 1)
-  let arr := Held.owned (.fullArray (ns.map fun n => .int 64 false n))
+  let arr := Held.owned (.fullArray (ns.map fun n => .int 64 false (Int.ofNat n)))
   let from_ := Held.range p.run ((List.range ns.length).map fun i => p.below (Layout.slotPath i))
   let before : Store := { roots := [(p.root, arr)], acts := [([], 0)] }
   let st := bindArgs before a (TargetInstallation.bindings t [from_, .owned (codeV 7)])
