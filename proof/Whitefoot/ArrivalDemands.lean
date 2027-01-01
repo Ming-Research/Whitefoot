@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ArrivalRows
+public import Whitefoot.OwnProofs.ExitHistory
 public import Whitefoot.OwnProofs.TargetIdentities
 public import Whitefoot.OwnProofs.CaptureOther
 public import Whitefoot.OwnProofs.StepSharesWaits
@@ -524,6 +525,75 @@ def WaitTurn (run : SeqRun C P T) (name : String) (m : Machine P) (f : Frame P) 
 def BindingTurn (run : SeqRun C P T) (name : String) (m : Machine P) (f : Frame P) (u : Machine P) : Prop :=
   RowTurn run.code run.env m u f.readAct name ∨ HostTurn run.code run.env m u f.readAct name ∨
     WaitTurn run name m f u
+
+/-- The queue can release a binding of its top frame only outside
+its valid holders. A close delivers to an owned slot. Neither condition
+requires inspecting a suspended caller's declarations. -/
+theorem cleanupTurn {f owner : Frame P} {name : String} {head : Pending} {tail : List Pending}
+    (reach : run.Reached m) (live : m.ended = none) (look : m.strand? s = some y)
+    (step : stepBy run.code run.env m s = some u) (due : y.pending = head :: tail)
+    (present : owner ∈ y.frames) (act : owner.act = f.readAct)
+    (top : ∀ k rest, y.frames = k :: rest → k.act = owner.act →
+      ∃ fn j (b : Body T) (a : AState T) t (h : Holder T), run.nodeOf k.point = some (fn, j) ∧ run.prog[fn]? = some b ∧
+        run.stateAt fn j = some a ∧ b.decl? name = some (t, .ref) ∧
+        h ∈ a.holders ∧ h.invalid = none ∧ h.name = name) :
+    BindingTurn run name m f u := by
+  refine .inl ⟨s, y, step, look, .inl ⟨head, tail, due, ?_⟩⟩
+  rw [← act]
+  have origin := pendingHeadOrigin C P T run m s y head tail reach live look due
+  cases head with
+  | drop a =>
+    rcases origin.1 with gone | rep
+    · rw [gone] at present
+      cases present
+    exact rep.ne owner present
+  | release p walk =>
+    change p.root ≠ .binding owner.act name
+    intro same
+    rcases origin with ⟨kind, o, rfl⟩ | ⟨k, rest, stack, x, root, _, _, kept⟩ |
+        ⟨_, gone, _⟩ | ⟨a, x, rep, _, root, _⟩
+    · cases kind <;> cases same
+    · obtain ⟨equal, slot⟩ := Root.binding.inj (root.symm.trans same)
+      obtain ⟨fn, j, b, a, _, h, node, body, state, _, mem, valid, named⟩ :=
+        top k rest stack equal
+      exact ((kept fn j b a node body state).2 h mem valid).1 (named.trans slot.symm)
+    · rw [gone] at present
+      cases present
+    · exact rep.ne owner present (Root.binding.inj (same.symm.trans root)).1
+  | endOfLife o receiver =>
+    intro q hit same
+    rcases origin with absent | ⟨k, rest, d, dest, stack, _, x, tx, _, fn, j, b, place, node, body, own, _⟩
+    · rw [absent] at hit
+      cases hit
+    · have eq := Option.some.inj (hit.symm.trans dest)
+      rw [eq, place] at same
+      obtain ⟨equal, slot⟩ := Root.binding.inj same
+      subst x
+      obtain ⟨_, _, _, _, _, _, pos, prog, _, decl, _⟩ := top k rest stack equal
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (node.symm.trans pos))
+      obtain rfl := Option.some.inj (body.symm.trans prog)
+      rw [decl] at own
+      cases (Prod.mk.inj (Option.some.inj own)).2
+
+theorem callerCleanupTurn {f owner k : Frame P} {rest : List (Frame P)}
+    {head : Pending} {tail : List Pending} (reach : run.Reached m) (live : m.ended = none)
+    (before : Reaches run.code run.env (Machine.start run.code) m)
+    (look : m.strand? s = some y) (step : stepBy run.code run.env m s = some u)
+    (due : y.pending = head :: tail) (stack : y.frames = k :: rest)
+    (caller : owner ∈ rest) (act : owner.act = f.readAct) :
+    ∀ name, BindingTurn run name m f u := by
+  have nd : (y.frames.map Frame.act).Nodup :=
+    (List.nodup_append.mp (StrandOrigins.everyone before _ _ look).nodup).1
+  rw [stack, List.map_cons, List.nodup_cons] at nd
+  intro name
+  have present : owner ∈ y.frames := by rw [stack]; exact List.mem_cons_of_mem _ caller
+  apply cleanupTurn reach live look step due present act
+  intro g fs frames equal
+  cases stack.symm.trans frames
+  exact (nd.1 (List.mem_map.mpr ⟨owner, caller, equal.symm⟩)).elim
+
+#print axioms cleanupTurn
+#print axioms callerCleanupTurn
 
 def waitLinks (run : SeqRun C P T) (name : String) : Links P := fun m f u g i =>
   links run.toRealized m f u g i ∧ BindingTurn run name m f u
