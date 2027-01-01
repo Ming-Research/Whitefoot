@@ -546,6 +546,33 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
       · exact copied_run_paths laws cover rooted formal run there
     · exact holder_paths laws entry cover al was target spots ordinary rooted formal writes holder
 
+/-- The selected reference starts at an ordinary root or below a
+written parameter. A temporary uses the path of its live source. -/
+theorem through_paths {σ : StateSetting} (laws : StateLaws σ)
+    {T : State σ} (wf : T.WellFormed = true) {u : SValuation} {b : ArrivalAt σ}
+    (cover : CoversUnder σ T b u) {A : Place → σ.Ty → Prop} (al : AliveNumbers T u b A)
+    {ref ver : String} {path : SPath} {what : WriteKind}
+    (write : (Act.through ref path what ver).formedIn T = true)
+    (valid : referenceValid T b u ref = true) (resolves : TemporaryResolves σ T u b ref)
+    {t : RefTarget} (one : (T.targetsOf T.nodes.length ref).filter (RefTarget.selected u (evalAll σ u T)) = [t])
+    {g : Held} {ty : σ.Ty} (content : contentIn (evalAll σ u T) (T.canon ref) = some g)
+    (typed : (T.tyOf (T.canon ref)).bind σ.referent = some ty)
+    (authority : ∀ d, T.formal? t.root = some d → d.writes ≠ []) :
+    ∀ x ∈ g.typedPlaces ty, ∃ z ∈ rootPlaces T b t.root, LedFrom σ b.store z.1 z.2 x.1 x.2 := by
+  have ordinary := through_ordinary write one
+  simp only [Act.formedIn, Bool.and_eq_true] at write
+  cases formal : T.formal? t.root with
+  | none => exact WithNumbers.ordinary_write_paths laws wf cover al valid resolves write.2 one content typed formal ordinary
+  | some d =>
+    have writes := authority d formal
+    obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.mp typed
+    intro x hx
+    rcases number_reference_paths laws wf cover al (StateProof.has_of_tyOf type)
+        valid resolves write.2 one content type refers ordinary x hx with ⟨_, leads⟩ | ⟨_, other, found, empty⟩
+    · exact leads d formal write.1.2 writes
+    obtain rfl := Option.some.inj (formal.symm.trans found)
+    exact (writes empty).elim
+
 /-- The referent is typed independently of the current parameter binding.
 A whole copy uses that referent directly. A projection can use a
 surviving binding of its parent before the write executes. -/
@@ -576,6 +603,7 @@ theorem edge_write_paths (covered : RunsCovered) (formed : AcceptedCodeFormed)
       ∀ d c base, S.formal? t.root = some d → a.capture d = some c →
         (S.rootVer t.root).bind S.tyOf = some base → ReferentThere (R.setting src) a.store base c) := by
   obtain ⟨entry, write, ⟨A, al⟩, was⟩ := edge_write_cut covered formed ways h free so waits plain edge given cover
+  have formedWrite := write
   have ordinary := through_ordinary write one
   simp only [Act.formedIn, Bool.and_eq_true] at write
   obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.mp typed
@@ -598,16 +626,7 @@ theorem edge_write_paths (covered : RunsCovered) (formed : AcceptedCodeFormed)
     obtain rfl := (List.cons.inj (only.symm.trans one)).1
     exact projected_at_cut h.laws cover al settled write.1.2 entry was authority
   refine ⟨there, ?_, authority, projected, ?_⟩
-  · cases formal : S.formal? t.root with
-    | none => exact ordinary_from_target h.laws cover al target spots formal ordinary
-    | some d =>
-      have writes := authority d formal
-      intro x hx
-      rcases number_reference_paths h.laws entry.1 cover al (StateProof.has_of_tyOf type)
-          valid resolves write.2 one content type refers ordinary x hx with ⟨_, leads⟩ | ⟨_, other, found, empty⟩
-      · exact leads d formal write.1.2 writes
-      obtain rfl := Option.some.inj (formal.symm.trans found)
-      exact (writes empty).elim
+  · exact through_paths h.laws entry.1 cover al formedWrite valid resolves one content typed authority
   intro casesAt
   apply paths_from_target h.laws entry cover al was target spots ordinary write.1.2
   intro d formal nonempty

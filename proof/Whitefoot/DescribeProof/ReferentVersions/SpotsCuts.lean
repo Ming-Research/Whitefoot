@@ -16,6 +16,33 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {s : StrandId} {id : ActId} {p : SPt} {st : State (R.setting src)} {a b : ArrivalAt (R.setting src)}
   {inputs out : SValuation → Prop} {g : SourceFn} {body : Body R.BodyTy}
 
+theorem SpotsTyped.written (spots : SpotsTyped R src g body id b)
+    (h : DescribePremises w permits src env start received)
+    (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
+    {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
+    (S : RowStart (knownOf R src g) body id (st.applyAll pre) b)
+    {v : SValuation} (cover : CoversUnder (R.setting src) (st.applyAll pre) b v)
+    (rooted : (st.applyAll pre).formalsRooted = true)
+    {r : String} {d : FormalReads} (formal : (st.applyAll pre).formal? r = some d)
+    (writes : d.writes ≠ []) {c : Held} (cap : b.capture d = some c)
+    {ty : (R.setting src).Ty} (type : ((st.applyAll pre).rootVer r).bind (st.applyAll pre).tyOf = some ty) :
+    ReferentThere (R.setting src) b.store ty c := by
+  obtain ⟨ver, root, typed⟩ := Option.bind_eq_some_iff.mp type
+  have mem := mem_of_lookup _ root
+  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, ver) mem
+  dsimp only at agree
+  unfold RootAgreement at agree
+  rw [formal] at agree
+  obtain ⟨_, _, parts⟩ := Iterations.formalParts_of h.laws agree
+  cases Option.some.inj (parts.verTy.symm.trans typed)
+  obtain ⟨region, member⟩ := List.exists_mem_of_ne_nil _ writes
+  obtain ⟨e, he, cat, param, _⟩ := row.written_route h.static hg listed name formal root parts.verTy member parts.held
+  have content := (HeldReferences.capture_held cover rooted mem formal).trans cap
+  exact spots.there rfl h.laws S cover (transfer_params h.accepts h.reads h.laws listed)
+    (fun _ _ f => transfer_versions h.accepts h.reads h.laws listed f)
+    (referent_of h hg listed name S) formal parts.entryTy content ⟨e, he, cat, param⟩
+
 section
 variable (h : DescribePremises w permits src env start received) (covered : RunsCovered)
   (free : RaceFreeRuns (R.started src start received) env)
@@ -87,20 +114,7 @@ theorem written_at_prefix (origin : Origin R src m prior s id p st a inputs)
   have formed := transfers_formed R src h.accepts h.reads _ _ _ listed
   rw [actsFormed_append, Bool.and_eq_true] at formed
   have S := initial.acts h.laws formed.1 (known_along h hg listed name).2 taken ⟨v, given⟩
-  obtain ⟨ver, root, typed⟩ := Option.bind_eq_some_iff.mp type
-  have mem := mem_of_lookup _ root
-  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, ver) mem
-  dsimp only at agree
-  unfold RootAgreement at agree
-  rw [formal] at agree
-  obtain ⟨_, _, parts⟩ := Iterations.formalParts_of h.laws agree
-  cases Option.some.inj (parts.verTy.symm.trans typed)
-  obtain ⟨region, member⟩ := List.exists_mem_of_ne_nil _ writes
-  obtain ⟨e, he, cat, param, _⟩ := row.written_route h.static hg listed name formal root parts.verTy member parts.held
-  have content := (HeldReferences.capture_held cover rooted mem formal).trans cap
-  exact spots.there rfl h.laws S cover (transfer_params h.accepts h.reads h.laws listed)
-    (fun _ _ f => transfer_versions h.accepts h.reads h.laws listed f)
-    (referent_of h hg listed name S) formal parts.entryTy content ⟨e, he, cat, param⟩
+  exact spots.written h row hg name listed S cover rooted formal writes cap type
 
 theorem written_on_edge {f : Frame SourcePt} {ref ver : String} {path : SPath} {kind : WriteKind}
     (edge : OnEdge R src m prior s f [.through ref path kind ver] st b out)

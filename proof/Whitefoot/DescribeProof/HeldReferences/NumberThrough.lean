@@ -55,7 +55,6 @@ theorem number_reference_paths (laws : StateLaws σ) {st : State σ} (wf : st.We
             rw [eq]
             refine .inl ⟨(al.root t.root ver p b (mem_of_lookup _ hv) formal at_ typedV).2, ?_⟩
             intro d found
-            rw [formal] at found
             cases found
     · obtain ⟨⟨r, ver⟩, root, spot⟩ := List.mem_flatMap.1 spot
       dsimp only at spot
