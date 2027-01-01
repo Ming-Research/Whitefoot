@@ -86,8 +86,8 @@ private def beginInvocation (inv : Invocation) (cwd executable : String)
 def run (executable : String) (inv : Invocation) (limit : Nat) : IO Frozen :=
   IO.FS.withTempDir fun dir => do
     let cwd ← IO.FS.realPath dir
-    let child ← IO.Process.spawn { cmd := executable, cwd := some cwd, setsid := true,
-      stdin := .piped, stdout := .piped }
+    let child ← IO.Process.spawn {
+      cmd := executable, cwd := some cwd, setsid := true, stdin := .piped, stdout := .piped }
     try
       let send : String → IO Unit := fun line => do
         child.stdin.putStrLn line

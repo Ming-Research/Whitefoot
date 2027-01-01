@@ -2,6 +2,7 @@
  * from all three invocation streams. Native values stay in this process. */
 #define _POSIX_C_SOURCE 200809L
 #include "ordinary_values.h"
+#include "completion/bridge.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -139,6 +140,97 @@ static void io_error(wf_io_error e) {
     fprintf(answers, "io %u %u %u", e.tag, e.code, e.origin);
 }
 
+/* Native objects are addressed by invocation-local numbers. A close
+ * consumes its entry even when the operation reports an error. */
+enum kind { CLOSED, ADDRESS, LISTENER, STRING, PATH, FILE_READ };
+struct resource {
+    uint64_t id;
+    enum kind kind;
+    wf_value value;
+    struct resource *next;
+};
+static struct resource *objects;
+
+static void retain(uint64_t id, enum kind kind, wf_value value) {
+    struct resource *p = malloc(sizeof(*p));
+    if (!p) fail("resource allocation");
+    *p = (struct resource){id, kind, value, objects};
+    objects = p;
+}
+
+static struct resource *lookup(enum kind kind) {
+    uint64_t id = number();
+    for (struct resource *p = objects; p; p = p->next)
+        if (p->id == id && p->kind == kind) return p;
+    fail("missing resource");
+    return NULL;
+}
+
+static wf_deadline bound(void) {
+    uint64_t present = number();
+    if (present > 1) fail("deadline tag");
+    return (wf_deadline){(uint8_t)present, {number()}};
+}
+
+static void opened(uint64_t id, enum kind kind, wf_open_result r) {
+    if (r.tag) io_error(r.err.error);
+    else {
+        retain(id, kind, r.ok.value);
+        fputs("opened", answers);
+    }
+}
+
+static void dispatch_native(const char *fn) {
+    if (!strcmp(fn, "net.socket_address_v4")) {
+        uint64_t id = number();
+        uint8_t octets[4];
+        for (int i = 0; i < 4; ++i) octets[i] = (uint8_t)number();
+        wf_value address;
+        wf__body_socket_address_v4(&address, octets[0], octets[1], octets[2], octets[3], (uint16_t)number());
+        retain(id, ADDRESS, address);
+        fputs("address", answers);
+    } else if (!strcmp(fn, "net.tcp_listen")) {
+        uint64_t id = number();
+        wf_open_result r;
+        wf__body_tcp_listen(&r, &inputs.handles, &lookup(ADDRESS)->value);
+        opened(id, LISTENER, r);
+    } else if (!strcmp(fn, "net.tcp_accept")) {
+        wf_value *listener = &lookup(LISTENER)->value;
+        wf_deadline deadline = bound();
+        wf_cancel_handle watch = {wf__cancel_never()};
+        wf_accept_result r;
+        wf__body_tcp_accept(&r, &inputs.handles, listener, &deadline, &watch);
+        if (wf__shared_release(watch.state)) wf__shared_free(watch.state);
+        if (!r.tag) fail("unhandled accepted connection");
+        io_error(r.err.error);
+    } else if (!strcmp(fn, "net.close_listener")) {
+        struct resource *listener = lookup(LISTENER);
+        wf_close_result r;
+        wf__body_close_listener(&r, &inputs.handles, &listener->value);
+        listener->kind = CLOSED;
+        if (r.tag) io_error(r.err.error);
+        else fputs("unit", answers);
+    } else if (!strcmp(fn, "io.write_once")) {
+        uint64_t stream = number();
+        if (stream > 1) fail("output stream");
+        size_t n;
+        char *data = bytes(&n);
+        wf_view source = {data, n};
+        uint64_t start = number();
+        uint64_t end = number();
+        if (start > end || end > n) fail("write window");
+        wf_deadline deadline = bound();
+        wf_cancel_handle watch = {wf__cancel_never()};
+        wf_write_result r;
+        wf__body_write_once(&r, &inputs.handles, stream ? &inputs.err : &inputs.out,
+                            &source, start, end, &deadline, &watch);
+        if (wf__shared_release(watch.state)) wf__shared_free(watch.state);
+        free(data);
+        if (r.tag) io_error(r.err.error);
+        else fprintf(answers, "progress %" PRIu64, r.ok.value);
+    } else fail("unsupported host request");
+}
+
 static void dispatch(const char *fn) {
     if (!strcmp(fn, "text.args_count")) {
         fprintf(answers, "number %" PRIu64, wf__body_args_count(&inputs.args));
@@ -181,7 +273,7 @@ static void dispatch(const char *fn) {
         wf_instant value, start = {number()};
         wf__body_instant_after(&value, &start, number());
         fprintf(answers, "instant %" PRIu64, value.ticks);
-    } else fail("unsupported host request");
+    } else dispatch_native(fn);
 }
 
 int wf__main_body(int argc, char **argv) {

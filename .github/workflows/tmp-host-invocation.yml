@@ -42,3 +42,28 @@ jobs:
           echo "unknown request exit $rc"
           test "$rc" = 1
           grep -Fx 'error unsupported host request' rejected
+          timeout 60 "$host" <<'IN' > streams
+          file x612f62 xff00
+          link x63 x612f62
+          begin x636f6d62696e6564 x636f6d62696e6564 x 1 x61
+          io.write_once 0 x4141 0 2 0 0
+          io.write_once 1 x4242 0 2 0 0
+          net.socket_address_v4 1 127 0 0 1 0
+          net.tcp_listen 2 1
+          net.tcp_accept 2 1 1
+          net.close_listener 2
+          end
+          IN
+          cat streams
+          test "$(cat combined)" = AABB
+          test -L c
+          cmp c <(printf '\xff\x00')
+          tail -n 6 streams | diff -u - <(printf '%s\n' 'progress 2' 'progress 2' address opened 'io 12 0 0' unit)
+          timeout 60 "$host" <<'IN' > split
+          begin x6f7574 x657272 x 1 x61
+          io.write_once 1 x4242 0 2 0 0
+          io.write_once 0 x4141 0 2 0 0
+          end
+          IN
+          test "$(cat out)" = AA
+          test "$(cat err)" = BB
