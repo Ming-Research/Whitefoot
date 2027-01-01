@@ -223,6 +223,13 @@ def PlaceScope.steps (sc : PlaceScope) : Ty → List Modules.PStep → Option (L
       else if (callStep sc.inv t (.measure x)).isSome then next (.measure x)
       else next (.field x)
 
+/-- The length each page selection of `steps` reads to find its page's
+extent, wherever the selection is written [OP-4, REF-4]. -/
+def pageLengths (base : CodePath) (steps : List RStep) : List CodePath :=
+  (List.range steps.length).filterMap fun n => match steps[n]? with
+    | some (.page _) => some { base with steps := base.steps ++ steps.take n ++ [.measure "len"] }
+    | _ => none
+
 mutual
 /-- Resolve a place of a record. Reading a reference argument by its name
 and reborrowing its referent give the same paths. -/
@@ -243,7 +250,7 @@ def PlaceScope.read (sc : PlaceScope) : PlaceW → Option ActualPlaces
       | _, _ => some base.selectors
     return {
       paths := base.paths.map fun p => { p with steps := p.steps ++ below }
-      offsets := base.offsets ++ offsets
+      offsets := base.offsets ++ offsets ++ base.paths.flatMap (pageLengths · below)
       selectors }
 
 def PlaceScope.offsets (sc : PlaceScope) : List Modules.PStep → Option (List CodePath)
@@ -611,7 +618,7 @@ def formation (inv : Inventory) (base : CodePath) (t : Ty) (steps : List RStep) 
     Option (List CodePath) := do
   let mut ty := t
   let mut path := base
-  let mut reads : List CodePath := []
+  let mut reads := pageLengths base steps
   let mut ring := false
   let mut segment := false
   for step in steps do
@@ -622,7 +629,6 @@ def formation (inv : Inventory) (base : CodePath) (t : Ty) (steps : List RStep) 
       | .named (.prelude "Ring") .. => ring := true
       | .named (.prelude "Segments") .. => segment := true
       | _ => pure ()
-    | .page _ => reads := reads ++ [{ path with steps := path.steps ++ [.measure "len"] }]
     | _ => pure ()
     ty := (← callStep inv ty step)
     path := { path with steps := path.steps ++ [step] }

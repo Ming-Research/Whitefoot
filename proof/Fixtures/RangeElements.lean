@@ -118,7 +118,7 @@ def bound (b : String) : Option MT :=
 
 def exprTys : List (String × MT) :=
   [("k", word), ("j", word), ("a", word), ("p^", shelf), ("&p^[k..j]", leafRef), ("p^[k..j]", leaf), ("p^[k..j][k].mark", word),
-    ("p^.pages[k]", leaf), ("&p^.pages[k][k..j]", leafRef), ("p^.pages[k][k..j]", leaf), ("p^.pages[k][k..j][k].mark", word),
+    ("p^[k..j][k]", item), ("p^.pages[k][k..j][k]", item), ("p^.pages[k]", leaf), ("&p^.pages[k][k..j]", leafRef), ("p^.pages[k][k..j]", leaf), ("p^.pages[k][k..j][k].mark", word),
     ("p^[k..j][k].deep.pages[k]", page), ("&p^[k..j][k].deep.pages[k]", pageRef),
     ("p^[k..j][k].deep", paged), ("&p^[k..j][k].deep[k..j]", pageRef), ("p^[k..j][k].deep[k..j][k]", word)]
 
@@ -148,6 +148,9 @@ def typedWith (alter : List (String × Option MT)) (roots : List (String × Opti
 #guard !typedWith [("p^[k..j][k].deep.pages[k]", some leaf)]
 -- The place the second run is taken of is an element's part too.
 #guard !typedWith [("p^[k..j][k].deep", some word)]
+-- A subscript a name follows is read as the run it could select, here the item.
+#guard !typedWith [("p^[k..j][k]", some leaf)]
+#guard !typedWith [("p^.pages[k][k..j][k]", none)]
 #guard !typedWith [("&p^[k..j]", none)]
 
 /-- Whether the code goes on through the steps of the place `e` reads after

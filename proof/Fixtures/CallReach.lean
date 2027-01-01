@@ -311,7 +311,7 @@ theorem at_length (part : WinPart) (growth : part = .next ∨ part = .free) :
   intro h
   have bad := h false "x" "y" [] [] index [] "Slots<u64>" part w 2 0 4
     ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
-    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), part_read part, rfl⟩
+    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, part_read part⟩
     (by decide) growth ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ rfl
   cases bad
 
@@ -371,7 +371,7 @@ example (part : WinPart) (growth : part = .next ∨ part = .free)
     (n := 2) (m := 3) (head := 0) (cap := 4) (i := .at 100) (a := shared) (b := grown)
     (self := boundary part) (o := point) (val := atIndex 2) (s := shared) (act := act)
     ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
-    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), part_read part, rfl⟩
+    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, part_read part⟩
     (by decide) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ (by simp [PlainSteps]) rfl rfl rfl (by decide)
     rfl rfl (fun _ => ⟨windows, growth⟩) (by omega)
   cases kept
@@ -412,7 +412,7 @@ example (part : WinPart) (growth : part = .next ∨ part = .free)
     (n := 2) (m := 3) (head := 0) (cap := 4) (a := shared) (b := grown)
     (self := boundary part) (o := point) (val := atIndex 1) (s := shared) (act := act)
     ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
-    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), part_read part, rfl⟩
+    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, part_read part⟩
     (by decide) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ path pos rfl rfl rfl rfl (by decide)
     rfl rfl (fun _ => ⟨windows, growth⟩) (by omega)
 
@@ -429,7 +429,7 @@ example (part : WinPart) (last : part.holdsLast = true) :
     (lo := .at 103) (hi := .at 100) (i := 0) (v := false) (t := "Slots<u64>")
     (part := part) (w := w) (n := 2) (head := 0) (cap := 4) apart
     ⟨par "x" [.range "zero" "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
-    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), part_read part, rfl⟩
+    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, part_read part⟩
     (by decide) trivial trivial last ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ rfl rfl (by decide)
     (by decide +kernel) (by decide +kernel)
   exact Nat.not_succ_le_zero 1 out

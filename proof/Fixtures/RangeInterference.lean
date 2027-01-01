@@ -40,7 +40,6 @@ def checkPair (s : String) (other : List String) : Bool :=
 
 -- A write through the interval is formed as a read through it is.
 #guard checkPair writeText []
-#eval [readText, writeText, bothText].flatMap fun s => [s, throughRun s, localArray s].map fun s => faults (bundle s)
 #guard checkPair bothText ["ownership"]
 
 #guard [throughRun, localArray].all fun make =>

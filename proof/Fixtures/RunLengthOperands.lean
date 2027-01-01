@@ -45,8 +45,8 @@ def pages : Owned := rebox (.arrayParts 2 (Parts.ofList [some (u64V 8), some (u6
 
 /-- What a run of `main` gives: where a step differs from its node by the
 checks of `rowDifferences`, whether every step realizes its node after
-`change` altered what the step did and `stores` the stores that the statement
-after the first left behind each access, and the number returned. -/
+`change` altered what the step did and `stores` the store that the statement
+after the first leaves, and the number returned. -/
 def compare (src : SourceProgram) (held : Owned) (n : Nat)
     (change : RowResult SourcePt → RowResult SourcePt := id) (stores : Store → Store := id) : List String × Bool × Option Int := Id.run do
   let some inp := inputsOf src | return (["no inputs"], false, none)
@@ -73,8 +73,10 @@ def compare (src : SourceProgram) (held : Owned) (n : Nat)
         values := fun _ => value, plain := .int 64 false }
       bad := bad ++ (OwnFixture.rowDifferences nodes code m st).map fun (p, why) => s!"{p}: {why}"
       let some (fn, j) := r.bodyNode f.point | return (["no node"], false, none)
-      let res := change (execRow st.reach (Code.rowAt code f.point f.act) m.store [])
-      let before := fun k => (rowStoreBefore code m st f k).map (if f.point.pos == [1] then stores else id)
+      let res := match change (execRow st.reach (Code.rowAt code f.point f.act) m.store []) with
+        | .ok s evs c => .ok (if f.point.pos == [1] then stores s else s) evs c
+        | r => r
+      let before := rowStoreBefore code m st f
       same := same && stepRealizes inp.tc (value f) r.prog nodes.nodeOf nodes.answers fn j m.store f.act
         before (f :: rest) res
   let result := match ms.getLast?.bind (·.ended) with
@@ -131,9 +133,6 @@ def readUnder (steps : List Nat) : RowEvent → Bool
   | .access a _ => a.kind == .read && a.place.path.drop (a.place.path.length - steps.length) == steps
   | _ => false
 
-#eval lengths.map fun (kind, len, held, i, _) =>
-  let bound := over kind "" ("let n = " ++ len ++ ";\n  return n;")
-  (len, compare bound held i, compare bound held i id oneMore)
 -- One more than the count is refused of the binding that keeps each length.
 #guard lengths.all fun (kind, len, held, i, _) =>
   let bound := over kind "" ("let n = " ++ len ++ ";\n  return n;")
@@ -234,12 +233,6 @@ def declared : List (String × String × String × String) := [
   [("pure", some ["EFF-2"]), (exact, some []), ("reads(s)", some [])].filterMap fun (row, want) =>
     let got := callVerdicts (declaring kind row known len)
     if got == want then none else some s!"{row} over {len}: {got}\n"
-#eval (do
-  let b := builtOf given (declaring "Paged" "reads(s.len), reads(s.pages[i].len)" "i < s^.pages.len" "s^.pages[i].len")
-  let data ← readCalls b (outerOf b) []
-  letI := b.typeSys
-  return data.functions.filterMap fun f => f.body.bind fun body =>
-    (eff2Check data.functions f.boundary body).map reprStr : Option (List String))
 #eval expectEq "the count of segments in place of a segment's length, the length of the window in place of a page's, and a page's without it"
   [callVerdicts (declaring "Segments" "reads(s.len)" "i < s^.len" "s^[i].len"),
     callVerdicts (declaring "Paged" "reads(s.len)" "i < s^.pages.len" "s^.pages[i].len"),

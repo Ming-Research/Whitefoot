@@ -536,7 +536,7 @@ private def callCopies (param : Bool) : Except String Unit := do
         unless a.kind == .read && a.place == Place.binding f.act arg.1 &&
             sameHeld (m.store.get? a.place) (some arg.2) do throw "wrong holder read"
         let some (ctx, state, old) := nodeAt? inp.tc r.prog inRange fn j | throw "no input"
-        let tape := nodeTape (fun _ => 0) ctx (fun _ => none) state old
+        let tape := nodeTape (keyWidths fun _ => 0) ctx (fun _ => none) state old
         let walk : Walk Ty Unit := siteWalk inp.src site pt
         unless ok && !control && decide (tape = [some .ref]) && walk.sound tape do
           failures := failures ++ ["preparation"]

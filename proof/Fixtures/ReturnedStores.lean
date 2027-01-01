@@ -460,7 +460,10 @@ private def interval : String × RowRegion := ("to", { path := [], selection := 
 
 example {σ : StateSetting} (info : CallInfo σ) :
     ({ info with refs := [("to", "w")], values := [("l", "i"), ("h", "j")] } : CallInfo σ).actualWrite
-      id interval = some ("w", { path := [], selection := .interval "i" "j" }) := by rfl
+      id interval = some ("w", { path := [], selection := .interval "i" "j" }) := by
+  show some ("w", if (σ.rowOp info.callee).isSome then ({ path := [], selection := .interval "i" "j" } : RowRegion)
+    else RowRegion.reached { path := [], selection := .interval "i" "j" }) = _
+  split <;> rfl
 
 example {σ : StateSetting} (info : CallInfo σ) :
     ({ info with refs := [("to", "w")], values := [("l", "i")] } : CallInfo σ).actualWrite

@@ -124,7 +124,7 @@ theorem key_byte_unfollowed {T P : Type} [DecidableEq T] (tc : TypeCells T) (tap
 private def savedKeyTape (n : Nat) : Tape OwnFixture.T :=
   let b : Body OwnFixture.T := { params := [("key", "bytes", .ref)], syms := [(0, "key")] }
   let c := ctxAt OwnFixture.cells (fun _ _ => false) b 0
-  tapeOf c (fun _ => some false) (keyAccesses ⟨fun _ => n, false⟩ b {} 0)
+  tapeOf c (fun _ => some false) (keyAccesses ⟨fun _ => n, none⟩ b {} 0)
 
 #eval OwnFixture.expectEq "every byte of a saved key has a kind"
   ([0, 1, 2].map fun n => ((savedKeyTape n).drop 1).map Option.isSome)

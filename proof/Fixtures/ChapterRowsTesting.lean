@@ -228,8 +228,8 @@ def matchesRecord (e : Example) (refs : List (String × Nat)) (writes : List (St
 -- narrower declaration cannot account for that contribution, even at
 -- the same operand number and with the length entry still present.
 private def narrowerDestination (op : WinOp) (suffix : SPath) :=
-  (windowWrites op).map fun (x, r) =>
-    (x, if x == "destination" && r.selection == .window "free" then { r with suffix } else r)
+  (windowWrites op).map fun ((x, r) : String × RowRegion) =>
+    (x, if x == "destination" && r.selection == SRowSelection.window "free" then { r with suffix } else r)
 
 #guard [WinOp.append, .splitOff].all fun op => examples.any fun e =>
   e.op == op &&
