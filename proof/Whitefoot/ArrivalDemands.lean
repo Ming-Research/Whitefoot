@@ -365,6 +365,43 @@ theorem rangeAgreement {w v : Valuation} {left right : Sel} {n : Nat} {p' : RPla
 
 #print axioms rangeAgreement
 
+/-- Endpoint readings for one binding. The parent path may vary between
+histories, but its absolute origin must be the same. -/
+def rangeDemand (tc : TypeCells T) (name : String) (n : Nat) (lo hi : Sym) : Demand P :=
+  fun m f i k => ∃ (v : Valuation) (p : RPlace T) (parent : Sel) (t : T) (held : Held) (ts : List Place),
+    m.store.root? (.binding f.readAct name) = some held ∧
+    held.targets = some ts ∧
+    concretize tc v m.store f.readAct p = some parent ∧ origin parent = some n ∧
+    locHolds tc v m.store f.readAct (.path (p.extend [.range t lo hi])) ts held.base = true ∧
+    (i = lo ∨ i = hi) ∧ k = v i
+
+/-- A preserved binding gives a common reading through every forward
+and backward step. This includes two incoming edges with a shared end.
+The two symbols may coincide, in which case the range has length zero. -/
+theorem rangeCompatible {link : Links P} (tc : TypeCells T) (name : String) (n : Nat)
+    (lo hi : Sym) (kept : ∀ m f u g i, link m f u g i →
+      m.store.root? (.binding f.readAct name) = u.store.root? (.binding g.readAct name)) :
+    Compatible link (rangeDemand tc name n lo hi) := by
+  classical
+  let read (h : Held) (i : Sym) :=
+    let lower := (h.base.bind RunBase.start).getD 0 - n
+    if i = lo then lower else lower + (h.targets.getD []).length
+  let val : Machine P → Frame P → Valuation := fun m f i =>
+    ((m.store.root? (.binding f.readAct name)).map (fun h => read h i)).getD 0
+  apply necessary val
+  · rintro m f i k ⟨v, p, parent, t, held, ts, got, targets, before, start, holds, which, rfl⟩
+    obtain ⟨pos, len⟩ := rangeInputs before start holds
+    simp only [val, got, Option.map_some, Option.getD_some, read, pos, targets]
+    by_cases eq : i = lo
+    · rw [if_pos eq, eq]
+      omega
+    · rw [if_neg eq, which.resolve_left eq]
+      omega
+  · intro m f u g i edge
+    simp only [val, kept m f u g i edge]
+
+#print axioms rangeCompatible
+
 end Range
 
 end Kernel.ArrivalValues.Histories
