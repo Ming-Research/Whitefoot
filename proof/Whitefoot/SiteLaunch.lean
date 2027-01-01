@@ -506,7 +506,8 @@ private theorem orderedRow {src : Source} {c : SrcCode (siteStateSetting src)}
     ∃ i, c.table.find? (·.1 == p) = some (p, i) := by
   cases found : c.table.find? (·.1 == p) with
   | some pair =>
-    have same : pair.1 = p := eq_of_beq (List.find?_some found)
+    have hit := List.find?_some found
+    have same : pair.1 = p := eq_of_beq hit
     exact ⟨pair.2, by rw [← same]⟩
   | none =>
     have self : SymCode.into c p = .step p [] := by
