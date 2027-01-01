@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.OwnProofs.FirstAccess
-public import Whitefoot.OwnProofs.OriginReads
 public import Whitefoot.OwnProofs.PartBoundaries
 public import Whitefoot.OwnProofs.StateLanding
 public import Whitefoot.OwnProofs.WriteSource
@@ -98,32 +97,14 @@ theorem Operands.next (h : Operands c a b gone) {x : Arg Ty} (rooted : Rooted x)
           cases e
           exact ⟨y, hy⟩
 
-/-- The operands before one of a list that rejects none, and that one. The
-state they leave is also the one its computed offsets are judged in. -/
+/-- The operands before one of a list that rejects none, and that one. -/
 theorem operands_at : ∀ (xs : List (Arg Ty)) {b : AState Ty} {gone : List String} {rs : List OwnRejection}
     {y : Arg Ty} {ys : List (Arg Ty)}, Operands c a b gone → (∀ x ∈ xs, Rooted x) →
     (RowEditEvents.argsFrom c (xs ++ y :: ys) b rs).2 = [] →
     ∃ b', Operands c a b' (gone ++ xs.flatMap (takes c)) ∧ (FirstEvent.argStep c (b', []) y).2 = [] ∧
-      (∀ x ∈ xs, ∀ p, x = .own (.use p .move) → ∃ z, ownRoot c p = some z) ∧ FirstEvent.Restricts b b' ∧
-      (laterOffsetRejections c b (xs ++ y :: ys) = [] → ∀ p, FirstEvent.argPlace y = some p →
-        ∀ r ∈ computedInputs c.body c.body.inlineOffsets p, accessRejection c b' r = none) ∧
-      b' = (RowEditEvents.argsFrom c xs b rs).1
+      ∀ x ∈ xs, ∀ p, x = .own (.use p .move) → ∃ z, ownRoot c p = some z
   | [], b, gone, rs, y, ys, h, _, clean => by
-    refine ⟨b, by simpa using h, ?_, fun _ hx => (by cases hx), .refl b, fun ok p hp r hr => ?_, rfl⟩
-    rotate_left
-    · rw [List.nil_append] at ok
-      cases y with
-      | ref q =>
-        obtain rfl := Option.some.inj hp
-        simp only [laterOffsetRejections] at ok
-        exact List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ok).1 r hr
-      | own l =>
-        cases l with
-        | lit v => cases hp
-        | use q m =>
-          obtain rfl := Option.some.inj hp
-          simp only [laterOffsetRejections] at ok
-          exact List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ok).1 r hr
+    refine ⟨b, by simpa using h, ?_, fun _ hx => by cases hx⟩
     cases y with
     | own l =>
       rw [List.nil_append, RowEditEvents.argsFrom_own] at clean
@@ -133,30 +114,21 @@ theorem operands_at : ∀ (xs : List (Arg Ty)) {b : AState Ty} {gone : List Stri
       exact (List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c ys _ _ clean)).2
   | x :: xs, b, gone, rs, y, ys, h, rooted, clean => by
     have step : (FirstEvent.argStep c (b, []) x).2 = [] ∧ ∃ rs',
-        (RowEditEvents.argsFrom c (xs ++ y :: ys) (FirstEvent.argStep c (b, []) x).1 rs').2 = [] ∧
-          RowEditEvents.argsFrom c (x :: xs) b rs =
-            RowEditEvents.argsFrom c xs (FirstEvent.argStep c (b, []) x).1 rs' := by
+        (RowEditEvents.argsFrom c (xs ++ y :: ys) (FirstEvent.argStep c (b, []) x).1 rs').2 = [] := by
       cases x with
       | own l =>
         rw [List.cons_append, RowEditEvents.argsFrom_own] at clean
-        rw [RowEditEvents.argsFrom_own]
-        exact ⟨(List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c _ _ _ clean)).2, _, clean, rfl⟩
+        exact ⟨(List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c _ _ _ clean)).2, _, clean⟩
       | ref p =>
         rw [List.cons_append, RowEditEvents.argsFrom_ref] at clean
-        rw [RowEditEvents.argsFrom_ref]
-        exact ⟨(List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c _ _ _ clean)).2, _, clean, rfl⟩
-    obtain ⟨one, rs', rest, here⟩ := step
+        exact ⟨(List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c _ _ _ clean)).2, _, clean⟩
+    obtain ⟨one, rs', rest⟩ := step
     obtain ⟨next, own⟩ := h.next (rooted x List.mem_cons_self) one
-    obtain ⟨b', all, last, owns, narrow, offsets, at_⟩ :=
-      operands_at xs next (fun z hz => rooted z (List.mem_cons_of_mem _ hz)) rest
-    refine ⟨b', by simpa [List.append_assoc] using all, last, fun z hz => ?_,
-      (FirstEvent.argument c (b, []) x).1.trans narrow, fun ok => offsets ?_, by rw [here]; exact at_⟩
-    · rcases List.mem_cons.mp hz with rfl | hz
-      · exact own
-      · exact owns z hz
-    · rw [List.cons_append] at ok
-      rcases x with (v | ⟨q, m⟩) | q <;> simp only [laterOffsetRejections] at ok <;>
-        exact (List.append_eq_nil_iff.mp ok).2
+    obtain ⟨b', all, last, owns⟩ := operands_at xs next (fun z hz => rooted z (List.mem_cons_of_mem _ hz)) rest
+    refine ⟨b', by simpa [List.append_assoc] using all, last, fun z hz => ?_⟩
+    rcases List.mem_cons.mp hz with rfl | hz
+    · exact own
+    · exact owns z hz
 
 /-- All of a list of operands that rejects none. -/
 theorem operands_all : ∀ (xs : List (Arg Ty)) {b : AState Ty} {gone : List String} {rs : List OwnRejection},
@@ -293,23 +265,75 @@ theorem readsKept_split {xs : List String} {A B : List (SAccess Ty)} (kept : rea
       simp [mem] at here
     · exact ih kept.2 first
 
-/-- The resolution of a written place with its keys' operands reads each binding
-a captured value of the place is of. -/
-theorem symbol_read (formed : originsFormed c.tc c.body = true) {p : RPlace Ty} {s : StepR Ty} (hs : s ∈ p.steps)
-    (written : ∀ k, s ≠ .keys k) {i : Sym} (hi : i ∈ s.syms) {x : Sym × String}
-    (found : c.body.syms.find? (·.1 == i) = some x) :
-    ∃ sa ∈ resolveWithKeys (originAccesses kw c a) c a p, sa.kind = .read ∧ bindingLoc x.2 ∈ sa.locs := by
-  by_cases key : ∃ j, s = .key j
-  · obtain ⟨j, rfl⟩ := key
-    obtain rfl : i = j := by simpa [StepR.syms] using hi
-    refine ⟨⟨.read, [bindingLoc x.2], false, none, some (.key ⟨some x.2, i, none⟩)⟩, key_reads hs ?_, rfl,
-      List.mem_singleton_self _⟩
-    unfold originAccesses
-    rw [foldKeyOrigins_absent _ _ _ _ (originsFormed_saved formed found).1]
+omit [DecidableEq Ty] in
+/-- The resolution of a written place reads each binding a captured value of it
+is of. -/
+theorem symbol_read {p : RPlace Ty} {s : StepR Ty} (hs : s ∈ p.steps) (written : ∀ k, s ≠ .keys k) {i : Sym}
+    (hi : i ∈ s.syms) {x : Sym × String} (found : c.body.syms.find? (·.1 == i) = some x) :
+    ∃ sa ∈ directAccesses kw c a p, sa.kind = .read ∧ bindingLoc x.2 ∈ sa.locs := by
+  have mem : s ∈ (writtenSteps c p).2 := by
+    cases through : holderOf c p with
+    | none =>
+      rw [written_none through]
+      exact hs
+    | some r =>
+      obtain ⟨_, _, rest, steps⟩ := RowOperands.holder_some through
+      simp only [writtenSteps, through, steps]
+      rw [steps] at hs
+      rcases List.mem_cons.mp hs with rfl | hs
+      · simp [StepR.syms] at hi
+      · exact hs
+  have read : ∀ j, j = i →
+      (⟨.read, [bindingLoc x.2], false, none, none⟩ : SAccess Ty) ∈ symRead c.body j := by
+    rintro j rfl
+    unfold symRead
+    rw [found]
+    exact List.mem_singleton_self _
+  unfold directAccesses resolveWith
+  generalize writtenSteps c p = w at mem ⊢
+  obtain ⟨d, below⟩ := w
+  obtain ⟨n, lt, at_⟩ := List.mem_iff_getElem.mp mem
+  have here : below[n]? = some s := by rw [List.getElem?_eq_getElem lt, at_]
+  have key : ∀ j, j = i → s = .key j → ∃ sa ∈ keyAccesses kw c.body a j, sa.kind = .read ∧
+      bindingLoc x.2 ∈ sa.locs := by
+    rintro j rfl _
+    refine ⟨⟨.read, [bindingLoc x.2], false, none, some (.key ⟨some x.2, j, none⟩)⟩, ?_, rfl, List.mem_singleton_self _⟩
     simp [keyAccesses, Body.keyVar?, found]
-  · refine ⟨⟨.read, [bindingLoc x.2], false, none, none⟩, offset_reads hs (fun j eq => key ⟨j, eq⟩) written hi ?_, rfl,
-      List.mem_singleton_self _⟩
-    simp [symRead, found]
+  cases s <;> simp only [StepR.syms, List.mem_cons, List.not_mem_nil, or_false] at hi
+  case keys k => exact absurd rfl (written k)
+  case key j =>
+    obtain ⟨sa, h, facts⟩ := key j hi.symm rfl
+    refine ⟨sa, List.mem_append_right _ (List.mem_flatMap.mpr ⟨n, List.mem_range.mpr lt, ?_⟩), facts⟩
+    dsimp only at here ⊢
+    rw [here]
+    exact h
+  case index t j =>
+    refine ⟨⟨.read, [bindingLoc x.2], false, none, none⟩, List.mem_append_right _ (List.mem_flatMap.mpr
+      ⟨n, List.mem_range.mpr lt, ?_⟩), rfl, List.mem_singleton_self (bindingLoc x.2)⟩
+    dsimp only at here ⊢
+    rw [here]
+    exact List.mem_append_left _ (read j hi.symm)
+  case segment t j =>
+    refine ⟨⟨.read, [bindingLoc x.2], false, none, none⟩, List.mem_append_right _ (List.mem_flatMap.mpr
+      ⟨n, List.mem_range.mpr lt, ?_⟩), rfl, List.mem_singleton_self (bindingLoc x.2)⟩
+    dsimp only at here ⊢
+    rw [here]
+    exact List.mem_append_left _ (read j hi.symm)
+  case page t j =>
+    refine ⟨⟨.read, [bindingLoc x.2], false, none, none⟩, List.mem_append_right _ (List.mem_flatMap.mpr
+      ⟨n, List.mem_range.mpr lt, ?_⟩), rfl, List.mem_singleton_self (bindingLoc x.2)⟩
+    dsimp only at here ⊢
+    rw [here]
+    exact List.mem_append_left _ (List.mem_append_left _ (read j hi.symm))
+  case range t lo high =>
+    refine ⟨⟨.read, [bindingLoc x.2], false, none, none⟩, List.mem_append_right _ (List.mem_flatMap.mpr
+      ⟨n, List.mem_range.mpr lt, ?_⟩), rfl, List.mem_singleton_self (bindingLoc x.2)⟩
+    dsimp only at here ⊢
+    rw [here]
+    refine List.mem_append_left _ (List.mem_append.mpr ?_)
+    rcases hi with h | h
+    · exact .inl (read lo h.symm)
+    · exact .inr (read high h.symm)
 
 end Static
 
@@ -324,13 +348,15 @@ def Captured (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
 
 omit [DecidableEq Ty] in
 /-- A read of a resolution is of a whole binding, or of a word of the storage
-the place before one of its slot steps is, or of a key's byte. -/
-theorem resolve_kinds (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c st p) :
+the place before one of its slot steps is, or of a key's byte. A whole
+binding read for a key names that key and no byte. -/
+theorem resolve_subjects (mem : sa ∈ directAccesses kw c st p) :
     (∃ x, sa.locs = [bindingLoc x] ∧ sa.place = none ∧
+        (sa.subject = none ∨ ∃ i, sa.subject = some (.key ⟨some x, i, none⟩)) ∧
         (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
       (∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
         holderOf c ((p.take m).extend [.measure w]) = holderOf c p) ∨ KeyByte sa ∧ sa.place = none := by
-  unfold resolveWithKeys at mem
+  unfold directAccesses resolveWith at mem
   rcases written : writtenSteps c p with ⟨d, below⟩
   have cut : d = (writtenSteps c p).1 := by rw [written]
   simp only [written] at mem
@@ -338,9 +364,11 @@ theorem resolve_kinds (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c
   · left
     split at head
     · rename_i r through
-      exact ⟨r, by rw [List.mem_singleton.mp head], by rw [List.mem_singleton.mp head], .inl through⟩
+      exact ⟨r, by rw [List.mem_singleton.mp head], by rw [List.mem_singleton.mp head],
+        .inl (by rw [List.mem_singleton.mp head]), .inl through⟩
     · rename_i x _ root
-      exact ⟨x, by rw [List.mem_singleton.mp head], by rw [List.mem_singleton.mp head], .inr (.inr root)⟩
+      exact ⟨x, by rw [List.mem_singleton.mp head], by rw [List.mem_singleton.mp head],
+        .inl (by rw [List.mem_singleton.mp head]), .inr (.inr root)⟩
     · cases head
   · obtain ⟨n, _, inside⟩ := List.mem_flatMap.mp later
     cases hs : below[n]? with
@@ -349,13 +377,14 @@ theorem resolve_kinds (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c
       have ms : e ∈ p.steps := written_sub (c := c) (by rw [written]; exact List.mem_of_getElem? hs)
       have sym : ∀ i ∈ e.syms, sa ∈ symRead (Ty := Ty) c.body i →
           ∃ x, sa.locs = [bindingLoc x] ∧ sa.place = none ∧
+            (sa.subject = none ∨ ∃ i, sa.subject = some (.key ⟨some x, i, none⟩)) ∧
             (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x) := by
         intro i hi h
         unfold symRead at h
         split at h
         · rename_i y x found
           exact ⟨x, by rw [List.mem_singleton.mp h], by rw [List.mem_singleton.mp h],
-            .inr (.inl ⟨e, ms, i, hi, _, found, rfl⟩)⟩
+            .inl (by rw [List.mem_singleton.mp h]), .inr (.inl ⟨e, ms, i, hi, _, found, rfl⟩)⟩
         · cases h
       have word : e.isSlot = true → ∀ w, sa = wordRead (resolve st (p.take (d + n))) (p.take (d + n)) w →
           ∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
@@ -402,13 +431,13 @@ theorem resolve_kinds (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c
         · exact .inr (.inl (word rfl _ (List.mem_singleton.mp inside)))
         · cases inside
       | key i =>
-        simp only [hs, keyAccesses, Body.keyVar?] at inside
+        simp only [hs, keyAccesses, Body.keyVar?, List.nil_append] at inside
         cases found : c.body.syms.find? (·.1 == i) with
         | none => simp [found] at inside
         | some y =>
           simp only [found, Option.map_some, List.mem_cons] at inside
           rcases inside with h | h
-          · exact .inl ⟨y.2, by rw [h], by rw [h], .inr (.inl ⟨_, ms, i, by simp [StepR.syms], y, found, rfl⟩)⟩
+          · exact .inl ⟨y.2, by rw [h], by rw [h], .inr ⟨i, by rw [h]⟩, .inr (.inl ⟨_, ms, i, by simp [StepR.syms], y, found, rfl⟩)⟩
           · obtain ⟨m, _, eq⟩ := List.mem_map.mp h
             exact .inr (.inr ⟨⟨_, _, m, by rw [← eq]⟩, by rw [← eq]⟩)
       | part t w =>
@@ -417,8 +446,18 @@ theorem resolve_kinds (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c
       | _ => simp [hs] at inside
 
 omit [DecidableEq Ty] in
+theorem resolve_kinds (mem : sa ∈ directAccesses kw c st p) :
+    (∃ x, sa.locs = [bindingLoc x] ∧ sa.place = none ∧
+        (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
+      (∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
+        holderOf c ((p.take m).extend [.measure w]) = holderOf c p) ∨ KeyByte sa ∧ sa.place = none := by
+  rcases resolve_subjects mem with ⟨x, locs, place, _, why⟩ | rest
+  · exact .inl ⟨x, locs, place, why⟩
+  · exact .inr rest
+
+omit [DecidableEq Ty] in
 /-- A read but of a key's byte is one of the first two. -/
-theorem resolve_reads (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c st p) (byte : ¬ KeyByte sa) :
+theorem resolve_reads (mem : sa ∈ directAccesses kw c st p) (byte : ¬ KeyByte sa) :
     (∃ x, sa.locs = [bindingLoc x] ∧ sa.place = none ∧
         (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
       ∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
@@ -428,7 +467,7 @@ theorem resolve_reads (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c
 omit [DecidableEq Ty] in
 /-- Such a read is of a whole binding, or at the locations of a place with the
 root and the reference variable of the one resolved. -/
-theorem resolve_locs (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c st p) (byte : ¬ KeyByte sa) :
+theorem resolve_locs (mem : sa ∈ directAccesses kw c st p) (byte : ¬ KeyByte sa) :
     (∃ x, sa.locs = [bindingLoc x] ∧ (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
       (∃ e ∈ p.steps, e.isSlot = true) ∧
         ∃ q : RPlace Ty, q.root = p.root ∧ holderOf c q = holderOf c p ∧ sa.locs = resolve st q := by
@@ -437,12 +476,6 @@ theorem resolve_locs (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c 
   · refine .inr ⟨⟨e, List.mem_of_getElem? at_, slot⟩, (p.take m).extend [.measure w], rfl, through, ?_⟩
     rw [eq]
     exact StateLanding.resolve_extend_step st _ (by simp)
-
-omit [DecidableEq Ty] in
-theorem _root_.Kernel.InputRead.plain (h : InputRead kw c st p sa) : sa.isWord = false := by
-  cases h with
-  | step mem => exact OffWord.basic sa mem
-  | byte _ _ _ eq => rw [eq]; rfl
 
 /-- What is asked of a location an access is matched with: a binding it is
 rooted at is not one of `gone`, and a statement's state is named by an atomic
@@ -484,7 +517,7 @@ theorem Operands.placed {a b : AState Ty} {gone left : List String} (O : Operand
 theorem Operands.reads_placed {a b : AState Ty} {gone left : List String} (O : Operands c a b gone)
     (good : Joins.Good (RowBinding.StateRoot c.body) a) (dead : ∀ y ∈ left, y ∉ b.live)
     (ready : FirstEvent.Ready c b p) (noState : ∀ z, p.root ≠ .state z) (direct : DirectSlots c p)
-    (captured : ∀ x, Captured c p x → x ∉ left) (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body a) c a p) (byte : ¬ KeyByte sa)
+    (captured : ∀ x, Captured c p x → x ∉ left) (mem : sa ∈ directAccesses kw c a p) (byte : ¬ KeyByte sa)
     {l : Loc Ty} (hl : l ∈ sa.locs) : Placed c left l := by
   rcases resolve_locs mem byte with ⟨x, locs, why⟩ | ⟨slot, q, root, through, locs⟩
   · rw [locs] at hl

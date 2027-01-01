@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.ClauseReads.ReturnUses
 public import Whitefoot.DescribeProof.ClauseReads.Joined
 public import Whitefoot.StateProof.RunConstants
+public import Whitefoot.DescribeStatements.ClauseReads
 
 /-!
 # What a call's return reads is there (part L8)

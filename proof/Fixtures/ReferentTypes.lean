@@ -1,6 +1,6 @@
 import Fixtures.StateCounterexamples
 import Fixtures.StatementInstances
-import Whitefoot.DescribeStatements
+import Whitefoot.DescribeStatements.References
 
 /-!
 # What types the referent of a parameter the row does not name

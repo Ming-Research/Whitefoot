@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.DescribeStatements
 public import Whitefoot.OwnProofs.OtherSteps
 public import Whitefoot.OwnProofs.RowLastBinding
 
@@ -36,17 +35,6 @@ def BoundLast (st : State σ) (a : ArrivalAt σ) (t : History) : Prop :=
 section Trace
 
 variable {t : History} {r : Root} {e : Event}
-
-theorem valid_before (same : lastBind (t.push e) r = lastBind t r) (valid : refValid (t.push e) r = true) :
-    refValid t r = true := by
-  obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
-  rw [same] at last
-  simp only [refValid, refValidWith, same, last, List.all_eq_true, List.mem_filter, List.mem_range,
-    Array.size_push] at valid ⊢
-  intro k hk
-  have old := valid k ⟨Nat.lt_succ_of_lt hk.1, hk.2⟩
-  rw [Creation.get_old t e hk.1] at old
-  exact old
 
 /-- A change of the store leaves a reference valid that was and that it does
 not end. -/
@@ -85,24 +73,6 @@ theorem valid_after_quiet (quiet : Unbinding e) (none_ : invEvOf (fun _ => none)
   · intro valid
     obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
     refine Creation.valid_push last valid e same (fun ev h => ?_) (Creation.completes_none calm)
-    rw [none_] at h
-    cases h
-
-/-- A reference put into one root leaves those of the others as they were. -/
-theorem valid_after_bind {q : Root} {ts : List Place} {b : RefSupport} (kind : e.kind = .refBind q ts b)
-    (other : q ≠ r) : refValid (t.push e) r = refValid t r := by
-  have same : lastBind (t.push e) r = lastBind t r := by
-    rw [Creation.last_push, kind]
-    simp [other]
-  have none_ : invEvOf (fun _ => none) e = none := by
-    simp [invEvOf, kind]
-  rw [Bool.eq_iff_iff]
-  constructor
-  · exact valid_before same
-  · intro valid
-    obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
-    refine Creation.valid_push last valid e same (fun ev h => ?_)
-      (Creation.completes_none fun o ends => by simp [kind] at ends)
     rw [none_] at h
     cases h
 

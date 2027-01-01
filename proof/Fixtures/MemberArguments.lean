@@ -3,7 +3,7 @@ import Whitefoot.SafetyProof.MemberOldValue
 import Whitefoot.SafetyProof.MemberOperands
 import Whitefoot.SafetyProof.MemberArguments
 import Whitefoot.SafetyProof.MemberIteration
-import Whitefoot.SourceRowsProof
+import Whitefoot.SourceRowsProof.Operands
 
 namespace Probe.MemberArguments
 open Kernel Kernel.MemberEntry

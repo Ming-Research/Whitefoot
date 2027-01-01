@@ -56,10 +56,26 @@ theorem keyAccesses_listed {kw : ReadWidths} (b : Body Ty) (st : AState Ty) (i :
     · obtain ⟨n, _, rfl⟩ := List.mem_map.mp ha
       exact ⟨_, List.mem_cons_of_mem _ (List.mem_map.mpr ⟨0, by simp [oneRead], rfl⟩), rfl, rfl, rfl⟩
 
-theorem resolveWithKeys_listed {f g : Sym → List (SAccess Ty)} (keys : ∀ i, Listed (f i) (g i))
-    (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    Listed (resolveWithKeys f c st p) (resolveWithKeys g c st p) := by
-  unfold resolveWithKeys
+theorem valueRead_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
+    Listed (valueRead kw c st p) (valueRead oneRead c st p) := by
+  intro a ha
+  rw [valueRead_static, valueRead_mem ha]
+  exact ⟨_, List.mem_singleton_self _, rfl, rfl, rfl⟩
+
+/-- The one static read of a key's bytes has the locations of each of them. -/
+theorem operandRead_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (i : Sym) (p : RPlace Ty) :
+    Listed (operandRead kw c st i p) (operandRead oneRead c st i p) := by
+  unfold operandRead
+  split
+  · intro a ha
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
+    exact ⟨keyByte st i p 0, List.mem_map.mpr ⟨0, by simp [oneRead], rfl⟩, rfl, rfl, rfl⟩
+  · exact valueRead_listed c st p
+
+private theorem resolveWith_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty)
+    {f g k l : Sym → List (SAccess Ty)} (listed : ∀ i, Listed (f i) (g i)) (keys : ∀ i, Listed (k i) (l i)) :
+    Listed (resolveWith f k kw c st p) (resolveWith g l oneRead c st p) := by
+  unfold resolveWith
   generalize writtenSteps c p = w
   obtain ⟨d, written⟩ := w
   dsimp only
@@ -68,74 +84,19 @@ theorem resolveWithKeys_listed {f g : Sym → List (SAccess Ty)} (keys : ∀ i, 
   | none => exact .refl _
   | some s =>
     cases s with
-    | key i => exact keys i
+    | key i => exact .append (keys i) (keyAccesses_listed c.body st i)
+    | index _ i | segment _ i => exact .append (listed i) (.refl _)
+    | range _ i j => exact .append (.append (listed i) (listed j)) (.refl _)
+    | page _ i => exact .append (.append (listed i) (.refl _)) (.refl _)
     | _ => exact .refl _
-
-/-- Every byte in a dynamic expansion has the locations of the
-single static read, including bytes of earlier nested operands. -/
-theorem originAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) :
-    ∀ i, Listed (originAccesses kw c st i) (originAccesses oneRead c st i) := by
-  suffices ∀ defs (f g : Sym → List (SAccess Ty)), (∀ i, Listed (f i) (g i)) →
-      ∀ i, Listed (foldKeyOrigins (directAccesses kw c st) defs f i)
-        (foldKeyOrigins (directAccesses oneRead c st) defs g i) from
-    this _ _ _ (keyAccesses_listed c.body st)
-  intro defs
-  induction defs with
-  | nil => exact fun _ _ h => h
-  | cons pair rest ih =>
-    obtain ⟨j, p⟩ := pair
-    intro f g h
-    rw [foldKeyOrigins, foldKeyOrigins]
-    apply ih
-    intro i
-    by_cases eq : i = j
-    · simp only [eq, ↓reduceIte, directAccesses]
-      refine Listed.append (resolveWithKeys_listed h c st p) ?_
-      intro a ha
-      obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
-      exact ⟨_, List.mem_map.mpr ⟨0, by simp [oneRead], rfl⟩, rfl, rfl, rfl⟩
-    · simpa only [eq, ↓reduceIte] using h i
-
-theorem valueRead_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    Listed (valueRead kw c st p) (valueRead oneRead c st p) := by
-  intro a ha
-  rw [valueRead_static, valueRead_mem ha]
-  exact ⟨_, List.mem_singleton_self _, rfl, rfl, rfl⟩
-
-section
-variable {T : Type}
-private theorem inputs_listed {k l f g : Sym → List (SAccess T)}
-    (keys : ∀ i, Listed (k i) (l i)) (offsets : ∀ i, Listed (f i) (g i))
-    (c : Ctx T) (a : AState T) (p : RPlace T) :
-    Listed (resolveWithKeys k c a p f) (resolveWithKeys l c a p g) := by
-  unfold resolveWithKeys
-  generalize writtenSteps c p = w
-  obtain ⟨d, ss⟩ := w
-  dsimp only
-  refine .append (.refl _) (.flatMap fun n => ?_)
-  cases ss[n]? with
-  | none => exact .refl _
-  | some step =>
-    cases step <;> repeat' first
-      | exact keys _
-      | exact offsets _
-      | exact Listed.refl _
-      | apply Listed.append
-
-theorem resolveInputs_listed (kw : ReadWidths) (c : Ctx T) (a : AState T) (q : RPlace T) :
-    Listed (resolveInputs kw c a q) (resolveInputs oneRead c a q) := by
-  refine resolveInputs_related Listed kw oneRead c a q Listed.append (fun _ => .refl _)
-    (keyAccesses_listed c.body a) (valueRead_listed c a) ?_
-    (fun _ _ _ _ k f => inputs_listed k f c a)
-  intro i p s hs
-  obtain ⟨_,_,rfl⟩ := List.mem_map.mp hs
-  exact ⟨_, List.mem_map.mpr ⟨0, by simp [oneRead], rfl⟩, rfl, rfl, rfl⟩
-
-end
 
 theorem resolveAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     Listed (resolveAccesses kw c st p) (resolveAccesses oneRead c st p) := by
-  exact resolveInputs_listed kw c st p
+  have inner : ∀ i, Listed (nestedReads c st i kw) (nestedReads c st i oneRead) := by
+    refine fun i => nestedReads_induct (c := c) (st := st) (fun f => Listed (f kw) (f oneRead)) (.refl _) ?_ i
+    intro j q child ih
+    exact .append (resolveWith_listed c st q (fun j => .append (.refl _) (ih j)) ih) (operandRead_listed c st j q)
+  exact resolveWith_listed c st p (fun i => .append (.refl _) (inner i)) inner
 
 theorem leafAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
     Listed (leafAccesses kw c st l) (leafAccesses oneRead c st l) := by
@@ -172,45 +133,5 @@ but for the byte of a key it reads. -/
 theorem nodeAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) :
     Listed (nodeAccesses kw c st evs) (nodeAccesses oneRead c st evs) :=
   nodeAccessesFrom_listed c 0 st evs
-
-
-/-- The lookup used at a byte read agrees with every definition in a
-checked table. Neither a saved variable nor another definition can
-shadow that operand. -/
-theorem directKeysOrdered_lookup {tc : TypeCells Ty} {b : Body Ty}
-    {prior : List Sym} {defs : List (Sym × RPlace Ty)}
-    (ordered : directKeysOrdered tc b prior defs = true) :
-    (defs.map Prod.fst).Nodup ∧
-    ∀ i p, (i, p) ∈ defs →
-      i ∉ prior ∧ b.keyVar? i = none ∧ defs.lookup i = some p := by
-  induction defs generalizing prior with
-  | nil => simp
-  | cons pair rest ih =>
-    obtain ⟨j, q⟩ := pair
-    simp only [directKeysOrdered, Bool.and_eq_true] at ordered
-    obtain ⟨unique, lookup⟩ := ih ordered.2
-    refine ⟨List.nodup_cons.mpr ⟨?_, unique⟩, ?_⟩
-    · intro mem
-      obtain ⟨⟨i, p⟩, here, eq⟩ := List.mem_map.mp mem
-      change i = j at eq
-      subst i
-      exact (lookup j p here).1 List.mem_cons_self
-    intro i p here
-    rcases List.mem_cons.mp here with eq | later
-    · cases eq
-      exact ⟨by simpa using ordered.1.1.1.1,
-        Option.isNone_iff_eq_none.mp ordered.1.1.1.2, by simp⟩
-    · obtain ⟨fresh, saved, found⟩ := lookup i p later
-      have ne : i ≠ j := fun eq => fresh (List.mem_cons.mpr (.inl eq))
-      exact ⟨fun h => fresh (List.mem_cons_of_mem _ h), saved, by
-        simp [List.lookup, beq_eq_false_iff_ne.mpr ne, found]⟩
-
-theorem callsTyped_keyOperand {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
-    {b : Body Ty} (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
-    {i : Sym} {p : RPlace Ty} (here : (i, p) ∈ b.directKeys) :
-    b.keyOperand? i = some p := by
-  obtain ⟨_, saved, found⟩ :=
-    (directKeysOrdered_lookup (callsTyped_origins ht hb)).2 i p here
-  simp only [Body.keyOperand?, saved, found]
 
 end Kernel

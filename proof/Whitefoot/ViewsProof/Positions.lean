@@ -1,8 +1,6 @@
 module
 
 public import Whitefoot.Interfaces
-public import Whitefoot.OwnProofs.PlaceReads
-public import Whitefoot.OwnProofs.KeyOrigins
 public import Whitefoot.OwnProofs.RowOperands
 
 /-!
@@ -124,9 +122,9 @@ theorem resolve_position {st : AState Ty} {p : RPlace Ty} {m : Nat} {x : StepR T
 /-- Of the reads that resolve a place, each of a descriptor word but `len` is
 at a word a position of a location the place resolves to reads. -/
 theorem resolveAccesses_position {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
-    (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c st p) {q : RPlace Ty} {w : Nat} (word : sa.place = some (q.extend [.measure w]))
+    (mem : sa ∈ directAccesses kw c st p) {q : RPlace Ty} {w : Nat} (word : sa.place = some (q.extend [.measure w]))
     (other : w ≠ Layout.len) : ∀ l ∈ sa.locs, ∃ l' ∈ resolve st p, l ∈ l'.positionReads c.tc := by
-  unfold resolveWithKeys at mem
+  unfold directAccesses resolveWith at mem
   rcases written : writtenSteps c p with ⟨d, below⟩
   have cut : d = (writtenSteps c p).1 := by rw [written]
   simp only [written] at mem
@@ -211,7 +209,7 @@ theorem resolveAccesses_position {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty}
         · exact read (by simp) _ (List.mem_singleton.mp inside) (by simp [StepR.positionWords])
         · cases inside
       | key i =>
-        simp only [hs, keyAccesses, Body.keyVar?] at inside
+        simp only [hs, keyAccesses, Body.keyVar?, List.nil_append] at inside
         cases found : c.body.syms.find? (·.1 == i) with
         | none => simp [found] at inside
         | some y =>
@@ -281,49 +279,3 @@ theorem reads_cut {l w : Loc Ty} (h : l ∈ w.positionReads tc) (n : Nat) :
 
 end ViewsProof
 end Kernel
-
-namespace Kernel.ViewsProof
-
-/-- A descriptor in the expanded resolution comes from a position of
-the outer place or of one of its captured operands. -/
-theorem origin_position {Ty : Type} {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty}
-    {p q : RPlace Ty} {sa : SAccess Ty} {w : Nat}
-    (mem : sa ∈ resolveWithKeys (originAccesses kw c st) c st p)
-    (word : sa.place = some (q.extend [.measure w])) (other : w ≠ Layout.len) :
-    ∃ base, (base = p ∨ ∃ i, (i, base) ∈ c.body.directKeys) ∧
-      ∀ l ∈ sa.locs, ∃ parent ∈ resolve st base, l ∈ parent.positionReads c.tc := by
-  rcases origin_resolution_cases mem with outer | ⟨i, base, captured, inner | ⟨_, _, rfl⟩⟩
-  · exact ⟨p, .inl rfl, resolveAccesses_position outer word other⟩
-  · exact ⟨base, .inr ⟨i, captured⟩, resolveAccesses_position inner word other⟩
-  · cases word
-
--- Count positions in the concatenated list, even if a preceding operand
--- contributes no accesses or the same descriptor is read twice.
-theorem origin_position_at {T : Type} {kw : ReadWidths} {c : Ctx T} {st : AState T} {ps : List (RPlace T)}
-    {a : SAccess T} {k w : Nat} {q : RPlace T}
-    (atIndex : (ps.flatMap (resolveWithKeys (originAccesses kw c st) c st))[k]? = some a)
-    (word : a.place = some (q.extend [.measure w])) (other : w ≠ Layout.len) :
-    ∃ p ∈ ps, ∃ base, (base = p ∨ ∃ i, (i, base) ∈ c.body.directKeys) ∧
-      ∀ l ∈ a.locs, ∃ parent ∈ resolve st base, l ∈ parent.positionReads c.tc := by
-  obtain ⟨p, hp, mem⟩ := List.mem_flatMap.mp (List.mem_of_getElem? atIndex)
-  exact ⟨p, hp, ViewsProof.origin_position mem word other⟩
-
-end Kernel.ViewsProof
-
-namespace Kernel.ViewsProof
-/-- A descriptor in a resolution is either an explicit
-offset value or a position read of the operand supplying it. -/
-theorem resolveInputs_position {T : Type} {kw : ReadWidths} {c : Ctx T}
-    {st : AState T} {p : RPlace T} {a : SAccess T} {w : Nat} {q : RPlace T}
-    (mem : a ∈ resolveInputs kw c st p)
-    (word : a.place = some (q.extend [.measure w])) (other : w ≠ Layout.len) :
-    ∃ r, (r = p ∨ r ∈ computedInputs c.body c.body.inlineOffsets p) ∧
-      (a ∈ valueRead kw c st r ∨
-        ∃ base, (base = r ∨ ∃ i, (i,base) ∈ c.body.directKeys) ∧
-          ∀ l ∈ a.locs, ∃ parent ∈ resolve st base, l ∈ parent.positionReads c.tc) := by
-  rcases resolveInputs_cases mem with h | ⟨r,hr,h | h⟩
-  · exact ⟨p,.inl rfl,.inr (origin_position h word other)⟩
-  · exact ⟨r,.inr hr,.inr (origin_position h word other)⟩
-  · exact ⟨r,.inr hr,.inl h⟩
-
-end Kernel.ViewsProof

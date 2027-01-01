@@ -1,6 +1,6 @@
 import Fixtures.ReadingProbe
 import Fixtures.ProgramSource
-import Whitefoot.ReadProgram.Parallel
+import Whitefoot.ReadProgram.Parallel.Defs
 
 namespace Kernel.ReadProgram.Probes
 open Fixtures

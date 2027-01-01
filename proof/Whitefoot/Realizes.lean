@@ -25,78 +25,109 @@ namespace Kernel
 
 variable {Ty : Type} [DecidableEq Ty]
 
+/-- What an access reads of the key a map's subscript names [OP-4]: the
+binding of the reference variable `var`, from which the key step's symbol
+`sym` is captured, or byte `byte` of the bytes it names. A range written in
+the subscript has no variable, even where its base is a reference. -/
+structure KeyRead where
+  var : Option String
+  sym : Sym
+  byte : Option Nat
+  deriving DecidableEq
+
+/-- What a static access with no written place of its own is of, where its
+locations do not say: a read of a map's key, or the one access of the word of
+the one-word cell that the handle at `handle` names, a claim where `claim`
+says so [SHARE-3]. -/
+inductive Subject (Ty : Type) where
+  | preparation (name : String)
+  | key (read : KeyRead)
+  | word (handle : RPlace Ty) (claim : Bool)
+  deriving DecidableEq
+
+/-- One access a node's step makes: its kind and the locations its place may
+be, with the first consumption of an in-place update identified [OP-12], and
+the written place it is at, which the step resolves when it makes the access
+(`accessHeld`); `none` for an access of a whole binding, whose place the
+locations give, for a read of a key's byte and for the access of a cell's
+word, whose places `subject` gives. The word is at no location, since a
+location is a path of the storage a handle is in and no path reaches a word
+[EXEC-2]: what judges an event's locations, an effect row's cover first,
+judges the read of its handle and not the word [SHARE-3]. -/
+structure SAccess (Ty : Type) where
+  kind : AccessKind
+  locs : List (Loc Ty)
+  updateTarget : Bool
+  place : Option (RPlace Ty)
+  subject : Option (Subject Ty)
+
+/-- Whether an access is of a cell's word. -/
+def SAccess.isWord (s : SAccess Ty) : Bool :=
+  match s.subject with
+  | some (.word ..) => true
+  | _ => false
+
+/-- The location of a binding's whole value. -/
+def bindingLoc (x : String) : Loc Ty := .path ⟨.binding x, []⟩
+
+/-- A read of the binding a captured symbol is taken from. -/
+def symRead (b : Body Ty) (i : Sym) : List (SAccess Ty) :=
+  match b.syms.find? (·.1 == i) with
+  | some (_, x) => [⟨.read, [bindingLoc x], false, none, none⟩]
+  | none => []
+
+/-- What a list of accesses holds of the two reads that the source and a step
+count differently: the number of reads each key's bytes take, and whether the
+length a range reference captured (`isCapturedLength`) is read at all. -/
+structure ReadWidths where
+  key : Sym → Nat
+  length : Bool
+
+/-- One read for each key and for each captured length: the list the source
+alone gives, by which an effect row is judged (`rowsCover`). A key that turns
+out empty is listed too. -/
+def oneRead : ReadWidths := ⟨fun _ => 1, true⟩
+
 /-- The reads a step makes under a valuation: as many of a key as it is long,
 an entry's identity being the encoding of its key (`Sparse.index`), and none
 of a captured length, which the read of the reference already gives [OP-15]. -/
 def keyWidths (val : Valuation) : ReadWidths := ⟨fun i => (Sparse.bytes (val i)).length, false⟩
 
-def resolveAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
-  resolveInputs kw c st p
+/-- The reads of the saved key a map's subscript names [OP-4]: the binding its
+symbol is captured from, then the bytes the reference there names, in order,
+`kw.key i` of them. A range written in the subscript is an operand of the step
+(`operandRead`). -/
+def keyAccesses (kw : ReadWidths) (b : Body Ty) (st : AState Ty) (i : Sym) : List (SAccess Ty) :=
+  match b.keyVar? i with
+  | some k =>
+    ⟨.read, [bindingLoc k], false, none, some (.key ⟨some k, i, none⟩)⟩ ::
+      (List.range (kw.key i)).map fun n => ⟨.read, resolve st (keyPlace k), false, none, some (.key ⟨some k, i, some n⟩)⟩
+  | none => []
 
-omit [DecidableEq Ty] in
-theorem resolveWithKeys_read {keys : Sym → List (SAccess Ty)} {c : Ctx Ty} {st : AState Ty}
-    {p : RPlace Ty} {sa : SAccess Ty}
-    (key : ∀ i, (keys i).all (fun x => x.kind == .read) = true)
-    (h : sa ∈ resolveWithKeys keys c st p) : sa.kind = .read := by
-  have sym (i : Sym) : (symRead (Ty := Ty) c.body i).all (fun sa => sa.kind == .read) = true := by
-    unfold symRead
-    split <;> rfl
-  have reads {xs : List (SAccess Ty)} (mem : sa ∈ xs)
-      (all : xs.all (fun sa => sa.kind == .read) = true) : sa.kind = .read := by
-    simpa using List.all_eq_true.mp all sa mem
-  unfold resolveWithKeys at h
-  generalize writtenSteps c p = w at h
-  obtain ⟨d, written⟩ := w
-  dsimp only at h
-  rcases List.mem_append.mp h with h | h
-  · split at h <;> simp at h <;> subst h <;> rfl
-  · obtain ⟨n, _, h⟩ := List.mem_flatMap.mp h
-    refine reads h ?_
-    clear h
-    split
-    all_goals first
-      | exact key _
-      | exact sym _
-      | rfl
-      | (split <;> rfl)
-      | (simp only [List.all_append, sym, Bool.true_and] <;> first | rfl | split <;> rfl)
+/-- Whether a location selects a range's elements rather than one place. -/
+def Loc.elems (l : Loc Ty) : Bool :=
+  let last :=
+    match l with
+    | .path p => p.steps.getLast?
+    | .cover a _ suf _ => (a.steps ++ suf).getLast?
+  match last with
+  | some (.keys _) | some (.range ..) | some (.page ..) | some (.segAll _) | some (.segment ..) => true
+  | _ => false
 
-omit [DecidableEq Ty] in
-theorem savedAccesses_read (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (i : Sym) :
-    (keyAccesses kw c.body st i).all (fun sa => sa.kind == .read) = true := by
-  unfold keyAccesses
-  split
-  · refine List.all_eq_true.mpr fun x hx => ?_
-    rcases List.mem_cons.mp hx with rfl | hx
-    · rfl
-    · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
-      rfl
-  · rfl
+/-- A read of descriptor word `w` of the storage the locations select, the
+storage written place `p` names. -/
+def wordRead (ls : List (Loc Ty)) (p : RPlace Ty) (w : Nat) : SAccess Ty :=
+  ⟨.read, ls.map (·.extend [.measure w]), false, some (p.extend [.measure w]), none⟩
 
-omit [DecidableEq Ty] in
-theorem originAccesses_read (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) :
-    ∀ i, (originAccesses kw c st i).all (fun sa => sa.kind == .read) = true := by
-  suffices ∀ defs (env : Sym → List (SAccess Ty)), (∀ i, (env i).all (fun sa => sa.kind == .read) = true) →
-      ∀ i, (foldKeyOrigins (directAccesses kw c st) defs env i).all (fun sa => sa.kind == .read) = true from
-    this _ _ (savedAccesses_read kw c st)
-  intro defs
-  induction defs with
-  | nil => exact fun _ h => h
-  | cons pair rest ih =>
-    obtain ⟨j, p⟩ := pair
-    intro env h
-    rw [foldKeyOrigins]
-    apply ih
-    intro i
-    split
-    · apply List.all_eq_true.mpr
-      intro sa mem
-      rcases List.mem_append.mp mem with before | byte
-      · rw [resolveWithKeys_read h before]
-        rfl
-      · obtain ⟨_, _, rfl⟩ := List.mem_map.mp byte
-        rfl
-    · exact h i
+/-- Whether a list with the widths `kw` holds no read at `p` itself. -/
+def lengthOmitted (kw : ReadWidths) (c : Ctx Ty) (p : RPlace Ty) : Bool :=
+  !kw.length && isCapturedLength c.tc c.body p
+
+/-- The read of a written place by value, after those that resolve it: none
+where it is a captured length the list leaves out, for reading a measure reads
+only the storage that holds it [OP-15], here the reference. -/
+def valueRead (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
+  if lengthOmitted kw c p then [] else [⟨.read, resolve st p, false, some p, none⟩]
 
 omit [DecidableEq Ty] in
 theorem valueRead_cases (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
@@ -120,298 +151,188 @@ theorem valueRead_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPla
     (h : sa ∈ valueRead kw c st p) : sa.kind = .read := by
   rw [valueRead_mem h]
 
-section
-variable {T : Type} {s : SAccess T}
-theorem foldKeyOrigins_related (R : List (SAccess T) → List (SAccess T) → Prop)
-    {m n : (Sym → List (SAccess T)) → Sym → RPlace T → List (SAccess T)}
-    {f g : Sym → List (SAccess T)} {defs : List (Sym × RPlace T)}
-    (base : ∀ i, R (f i) (g i))
-    (step : ∀ u v, (∀ i, R (u i) (v i)) → ∀ j p, R (m u j p) (n v j p)) :
-    ∀ i, R (foldKeyOrigins m defs f i) (foldKeyOrigins n defs g i) := by
-  induction defs generalizing f g with
-  | nil => exact base
-  | cons pair rest ih =>
-    obtain ⟨j,p⟩ := pair
-    rw [foldKeyOrigins, foldKeyOrigins]
-    apply ih
-    intro i
-    split
-    · exact step _ _ base j p
-    · exact base i
-
-theorem resolveInputs_related (R : List (SAccess T) → List (SAccess T) → Prop)
-    (kw sw : ReadWidths) (c : Ctx T) (a : AState T) (q : RPlace T)
-    (append : ∀ {x y u v}, R x y → R u v → R (x ++ u) (y ++ v))
-    (symbols : ∀ i, R (symRead c.body i) (symRead c.body i))
-    (keys : ∀ i, R (keyAccesses kw c.body a i) (keyAccesses sw c.body a i))
-    (reads : ∀ p, R (valueRead kw c a p) (valueRead sw c a p))
-    (bytes : ∀ i (p : RPlace T),
-      R ((List.range (kw.key i)).map (fun n => (⟨.read, resolve a p, false, none, some (.key ⟨none, i, some n⟩)⟩ : SAccess T)))
-        ((List.range (sw.key i)).map (fun n => (⟨.read, resolve a p, false, none, some (.key ⟨none, i, some n⟩)⟩ : SAccess T))))
-    (lift : ∀ k l f g, (∀ i, R (k i) (l i)) → (∀ i, R (f i) (g i)) → ∀ p,
-      R (resolveWithKeys k c a p f) (resolveWithKeys l c a p g)) :
-    R (resolveInputs kw c a q) (resolveInputs sw c a q) := by
-  let expanded := fun (w : ReadWidths) (f : Sym → List (SAccess T)) =>
-    foldKeyOrigins (fun prior i p =>
-      resolveWithKeys prior c a p f ++ (List.range (w.key i)).map fun n =>
-        ⟨.read, resolve a p, false, none, some (.key ⟨none, i, some n⟩)⟩)
-      c.body.directKeys (keyAccesses w c.body a)
-  have compare : ∀ f g, (∀ i, R (f i) (g i)) → ∀ p,
-      R (resolveWithKeys (expanded kw f) c a p f)
-        (resolveWithKeys (expanded sw g) c a p g) := by
-    intro f g h p
-    refine lift _ _ _ _ ?_ h p
-    unfold expanded
-    refine foldKeyOrigins_related R keys ?_
-    intro u v ok j r
-    exact append (lift _ _ _ _ ok h r) (bytes j r)
-  unfold resolveInputs
-  dsimp only
-  apply compare
-  refine foldKeyOrigins_related R symbols ?_
-  intro u v ok j r
-  exact append (compare _ _ ok r) (reads r)
-
--- Relate the dependency list and the two access lists at each capture.
-theorem foldKeyOrigins_three {A B D : Type} (R : A → B → D → Prop)
-    {m : (Sym → A) → Sym → RPlace T → A}
-    {n : (Sym → B) → Sym → RPlace T → B}
-    {o : (Sym → D) → Sym → RPlace T → D}
-    {f : Sym → A} {g : Sym → B} {h : Sym → D} {defs : List (Sym × RPlace T)}
-    (base : ∀ i, R (f i) (g i) (h i))
-    (step : ∀ u v w, (∀ i, R (u i) (v i) (w i)) → ∀ j p, R (m u j p) (n v j p) (o w j p)) :
-    ∀ i, R (foldKeyOrigins m defs f i) (foldKeyOrigins n defs g i) (foldKeyOrigins o defs h i) := by
-  induction defs generalizing f g h with
-  | nil => exact base
-  | cons pair rest ih =>
-    obtain ⟨j,p⟩ := pair
-    rw [foldKeyOrigins, foldKeyOrigins, foldKeyOrigins]
-    apply ih
-    intro i
-    split
-    · exact step _ _ _ base j p
-    · exact base i
-
-private def supplying (s : SAccess T) (extra : RPlace T → Prop)
-    (deps : List (RPlace T)) (full basic : List (SAccess T)) : Prop :=
-  s ∈ full → s ∈ basic ∨ ∃ q ∈ deps, extra q
-
-private theorem liftInputs {c : Ctx T} {a : AState T} {k l f g : Sym → List (SAccess T)}
-    {ks fs : Sym → List (RPlace T)} {extra : RPlace T → Prop}
-    (keys : ∀ i, supplying s extra (ks i) (k i) (l i))
-    (offsets : ∀ i, supplying s extra (fs i) (f i) (g i)) (p : RPlace T) :
-    supplying s extra (offsetSources ks fs p) (resolveWithKeys k c a p f) (resolveWithKeys l c a p g) := by
-  intro mem
-  by_cases hit : ∃ q ∈ offsetSources ks fs p, extra q
-  · exact .inr hit
-  left
-  unfold resolveWithKeys at mem ⊢
-  generalize ws : writtenSteps c p = w at mem ⊢
-  obtain ⟨d, ss⟩ := w
-  dsimp only at mem ⊢
-  rcases List.mem_append.mp mem with h | h
-  · exact List.mem_append_left _ h
-  obtain ⟨n, hn, h⟩ := List.mem_flatMap.mp h
-  refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨n, hn, ?_⟩)
-  cases e : ss[n]? with
-  | none => simp [e] at h
-  | some step =>
-    have inside : step ∈ p.steps := by
-      have sub : step ∈ (writtenSteps c p).2 := by rw [ws]; exact List.mem_of_getElem? e
-      unfold writtenSteps at sub
-      split at sub
-      · rename_i _ _ _ _ eq
-        rw [eq]
-        exact List.mem_cons_of_mem _ sub
-      · exact sub
-    have absent : ¬ ∃ q ∈ (match step with | .key i => ks i | .keys _ => [] | x => x.syms.flatMap fs), extra q := by
-      rintro ⟨q,hq,hx⟩
-      exact hit ⟨q, List.mem_flatMap.mpr ⟨step,inside,hq⟩,hx⟩
-    rw [e] at h
-    cases step with
-    | key i => exact (keys i h).resolve_right absent
-    | range _ lo hi =>
-      change ¬ ∃ q ∈ fs lo ++ (fs hi ++ []), extra q at absent
-      rcases List.mem_append.mp h with h | h
-      · refine List.mem_append_left _ ?_
-        rcases List.mem_append.mp h with h | h
-        · exact List.mem_append_left _ ((offsets lo h).resolve_right (by
-            rintro ⟨q,hq,hx⟩; exact absent ⟨q,List.mem_append_left _ hq,hx⟩))
-        · exact List.mem_append_right _ ((offsets hi h).resolve_right (by
-            rintro ⟨q,hq,hx⟩; exact absent ⟨q,List.mem_append_right _ (List.mem_append_left _ hq),hx⟩))
-      · exact List.mem_append_right _ h
-    | index _ i | segment _ i | page _ i =>
-      have keep : s ∈ f i → s ∈ g i := fun h => (offsets i h).resolve_right (by
-        rintro ⟨q,hq,hx⟩; exact absent ⟨q,List.mem_append_left [] hq,hx⟩)
-      simp only [List.mem_append] at h ⊢
-      first | exact h.imp_left keep | exact h.imp_left (fun z => z.imp_left keep)
-    | _ => exact h
-
-/-- Only a computed offset reached from this place can contribute an
-additional read. Each capture sees just its predecessors. -/
-theorem resolveInputs_cases {c : Ctx T} {a : AState T} {kw : ReadWidths} {p : RPlace T}
-    (mem : s ∈ resolveInputs kw c a p) :
-    s ∈ resolveWithKeys (originAccesses kw c a) c a p ∨
-      ∃ q ∈ computedInputs c.body c.body.inlineOffsets p,
-        (s ∈ resolveWithKeys (originAccesses kw c a) c a q ∨ s ∈ valueRead kw c a q) := by
-  let basic := fun q => resolveWithKeys (originAccesses kw c a) c a q
-  let extra := fun q => s ∈ basic q ∨ s ∈ valueRead kw c a q
-  let expand := fun f => foldKeyOrigins (fun prior i q =>
-    resolveWithKeys prior c a q f ++ (List.range (kw.key i)).map fun n =>
-      ⟨.read, resolve a q, false, none, some (.key ⟨none,i,some n⟩)⟩)
-    c.body.directKeys (keyAccesses kw c.body a)
-  have lift : ∀ (fs : Sym → List (RPlace T)) (f : Sym → List (SAccess T)), (∀ i, supplying s extra (fs i) (f i) (symRead c.body i)) → ∀ q,
-      supplying s extra (offsetInputs c.body fs q) (resolveWithKeys (expand f) c a q f) (basic q) := by
-    intro fs f ok q
-    unfold offsetInputs basic expand originAccesses
-    dsimp only
-    refine liftInputs ?_ ok q
-    refine foldKeyOrigins_three (supplying s extra) (fun _ h => .inl h) ?_
-    intro u v w ih i r h
-    rcases List.mem_append.mp h with h | h
-    · exact (liftInputs (c := c) (a := a) ih ok r h).imp_left (List.mem_append_left _)
-    · exact .inl (List.mem_append_right _ h)
-  unfold resolveInputs at mem
-  dsimp only at mem
-  unfold computedInputs
-  refine lift _ _ ?_ p mem
-  let reads := fun f (_ : Sym) q => resolveWithKeys (expand f) c a q f ++ valueRead kw c a q
-  let deps := fun fs (_ : Sym) q => offsetInputs c.body fs q ++ [q]
-  suffices ∀ defs : List (Sym × RPlace T), ∀ (fs : Sym → List (RPlace T)) (f : Sym → List (SAccess T)),
-      (∀ i, supplying s extra (fs i) (f i) (symRead c.body i)) →
-      ∀ i, supplying s extra (foldKeyOrigins deps defs fs i)
-        (foldKeyOrigins reads defs f i) (symRead c.body i) from
-    this c.body.inlineOffsets (fun _ => []) (symRead c.body) (fun _ h => .inl h)
-  intro defs
-  induction defs with
-  | nil => exact fun _ _ h => h
-  | cons pair rest ih =>
-    obtain ⟨j,q⟩ := pair
-    intro fs f ok
-    rw [foldKeyOrigins,foldKeyOrigins]
-    apply ih
-    intro i
-    split
-    · intro h
-      right
-      rcases List.mem_append.mp h with h | h
-      · rcases lift fs f ok q h with here | ⟨r,hr,there⟩
-        · exact ⟨q,List.mem_append_right _ (List.mem_singleton_self _),.inl here⟩
-        · exact ⟨r,List.mem_append_left _ hr,there⟩
-      · exact ⟨q,List.mem_append_right _ (List.mem_singleton_self _),.inr h⟩
-    · exact ok i
-
-private def same (deps : List (RPlace T)) (full basic : List (SAccess T)) : Prop :=
-  deps = [] → full = basic
-
-private theorem sameInputs {c : Ctx T} {a : AState T} {k l f g : Sym → List (SAccess T)}
-    {ks fs : Sym → List (RPlace T)} (keys : ∀ i, same (ks i) (k i) (l i))
-    (offsets : ∀ i, same (fs i) (f i) (g i)) (p : RPlace T) :
-    same (offsetSources ks fs p) (resolveWithKeys k c a p f) (resolveWithKeys l c a p g) := by
-  intro none_
-  unfold offsetSources at none_
-  have quiet := List.flatMap_eq_nil_iff.mp none_
-  have sub : ∀ x ∈ (writtenSteps c p).2, x ∈ p.steps := by
-    intro x hx
-    unfold writtenSteps at hx
-    split at hx
-    · rename_i _ _ _ _ eq
-      rw [eq]
-      exact List.mem_cons_of_mem _ hx
-    · exact hx
-  unfold resolveWithKeys
-  generalize writtenSteps c p = w at sub ⊢
-  obtain ⟨d, ss⟩ := w
-  dsimp only at sub ⊢
-  congr 1
-  congr 1
-  funext n
-  cases h : ss[n]? with
-  | none => rfl
-  | some step =>
-    have here := quiet step (sub step (List.mem_of_getElem? h))
-    cases step with
-    | key i => exact keys i here
-    | range _ lo hi =>
-      have here : fs lo ++ (fs hi ++ []) = [] := here
-      obtain ⟨one, two⟩ := List.append_eq_nil_iff.mp here
-      have left : f lo = g lo := offsets lo one
-      have right : f hi = g hi := offsets hi (List.append_eq_nil_iff.mp two).1
-      dsimp only
-      rw [left, right]
-    | index _ i | segment _ i | page _ i =>
-      have here : fs i ++ [] = [] := here
-      have eq : f i = g i := offsets i (List.append_eq_nil_iff.mp here).1
-      dsimp only
-      rw [eq]
-    | _ => rfl
-
-/-- A place that reaches no computed offset is resolved by the bindings its
-offsets were captured from, in the same order. -/
-theorem resolveInputs_plain {c : Ctx T} {a : AState T} {kw : ReadWidths} {p : RPlace T}
-    (none_ : computedInputs c.body c.body.inlineOffsets p = []) :
-    resolveInputs kw c a p = resolveWithKeys (originAccesses kw c a) c a p := by
-  let expand := fun f => foldKeyOrigins (fun prior i q =>
-    resolveWithKeys prior c a q f ++ (List.range (kw.key i)).map fun n =>
-      ⟨.read, resolve a q, false, none, some (.key ⟨none,i,some n⟩)⟩)
-    c.body.directKeys (keyAccesses kw c.body a)
-  have lift : ∀ (fs : Sym → List (RPlace T)) (f : Sym → List (SAccess T)),
-      (∀ i, same (fs i) (f i) (symRead c.body i)) → ∀ q,
-      same (offsetInputs c.body fs q) (resolveWithKeys (expand f) c a q f)
-        (resolveWithKeys (originAccesses kw c a) c a q) := by
-    intro fs f ok q
-    unfold offsetInputs expand originAccesses
-    dsimp only
-    refine sameInputs ?_ ok q
-    refine foldKeyOrigins_three same (fun _ _ => rfl) ?_
-    intro u v w ih i r h
-    have eq : resolveWithKeys v c a r f = resolveWithKeys w c a r := sameInputs ih ok r h
-    show resolveWithKeys v c a r f ++ _ = resolveWithKeys w c a r ++ _
-    rw [eq]
-  unfold resolveInputs
-  dsimp only
-  unfold computedInputs at none_
-  refine lift _ _ ?_ p none_
-  let reads := fun f (_ : Sym) q => resolveWithKeys (expand f) c a q f ++ valueRead kw c a q
-  let deps := fun fs (_ : Sym) q => offsetInputs c.body fs q ++ [q]
-  suffices ∀ defs : List (Sym × RPlace T), ∀ (fs : Sym → List (RPlace T)) (f : Sym → List (SAccess T)),
-      (∀ i, same (fs i) (f i) (symRead c.body i)) →
-      ∀ i, same (foldKeyOrigins deps defs fs i) (foldKeyOrigins reads defs f i) (symRead c.body i) from
-    this c.body.inlineOffsets (fun _ => []) (symRead c.body) (fun _ _ => rfl)
-  intro defs
-  induction defs with
-  | nil => exact fun _ _ h => h
-  | cons pair rest ih =>
-    obtain ⟨j,q⟩ := pair
-    intro fs f ok
-    rw [foldKeyOrigins,foldKeyOrigins]
-    apply ih
-    intro i
-    split
-    · intro h
-      cases (List.append_eq_nil_iff.mp h).2
-    · exact ok i
-
-theorem resolveInputs_read {T : Type} {c : Ctx T} {a : AState T} {kw : ReadWidths}
-    {p : RPlace T} {s : SAccess T} (mem : s ∈ resolveInputs kw c a p) : s.kind = .read := by
-  rcases resolveInputs_cases mem with h | ⟨q,_,h | h⟩
-  · exact resolveWithKeys_read (originAccesses_read kw c a) h
-  · exact resolveWithKeys_read (originAccesses_read kw c a) h
-  · exact valueRead_read h
-
-end
-
-omit [DecidableEq Ty] in
-/-- Resolving a place only reads. -/
-theorem resolveAccesses_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
-    {sa : SAccess Ty} (h : sa ∈ resolveAccesses kw c st p) : sa.kind = .read := by
-  exact resolveInputs_read h
-
 omit [DecidableEq Ty] in
 /-- The static list holds the read of every place read by value. -/
 theorem valueRead_static (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     valueRead oneRead c st p = [⟨.read, resolve st p, false, some p, none⟩] := by
   simp [valueRead, lengthOmitted, oneRead]
+
+/-- The reads resolving a written place makes, in order: the reference
+variable it reads through, or the atomic statement's binding whose reference
+names the state it is rooted at [SHARE-2], then, step by step, the operand of
+each captured symbol, and the descriptor words a subscript, range,
+page or part step reads from the storage before it. A key step reads what
+`key` gives to form its operand, then the bytes (`keyAccesses`), as many as
+`kw` gives; a segment step reads its index.
+
+A segment index or `all` as the last written step is the formation of the
+reference, for OP-4 admits a run selector only there, below its length and
+below a further subscript, and it then reads what determines the length the
+reference captures [REF-4]. `all` reads the element total, and a segment index
+the run's boundaries (`Layout.bounds`), which are one part of the storage: the
+model has no separate word for `s[i].len`, so this part stands for it. Only a
+write of the whole run changes either, as in the specification. No row names these
+words, a ring's `head` or a segment's boundaries: each is one of
+`Loc.positionReads` of a location the place resolves to
+(`resolveAccesses_position`), so a row that covers a read of the location
+covers them. The `len` a page or a window part reads is not, and a path names
+it. -/
+def resolveWith (offset key : Sym → List (SAccess Ty)) (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
+  let head : List (SAccess Ty) :=
+    match holderOf c p, p.root with
+    | some r, _ => [⟨.read, [bindingLoc r], false, none, none⟩]
+    | none, .state x => [⟨.read, [bindingLoc x], false, none, none⟩]
+    | none, _ => []
+  let (d, written) := writtenSteps c p
+  head ++ (List.range written.length).flatMap fun n =>
+    let base := p.take (d + n)
+    let pre := resolve st base
+    let one := !pre.any Loc.elems
+    let last := n + 1 == written.length
+    let reads := fun (t : Ty) =>
+      if one && (c.tc.subscript t).reads then [wordRead pre base Layout.head, wordRead pre base Layout.cap] else []
+    match written[n]? with
+    | some (.index t i) => offset i ++ reads t
+    | some (.key i) => key i ++ keyAccesses kw c.body st i
+    | some (.segment _ i) => offset i ++ (if last then [wordRead pre base Layout.bounds] else [])
+    | some (.segAll _) => if last then [wordRead pre base Layout.cap] else []
+    | some (.range t lo hi) => offset lo ++ offset hi ++ reads t
+    | some (.page t k) => offset k ++ [wordRead pre base Layout.len] ++ reads t
+    | some (.part _ _) =>
+      [wordRead pre base Layout.len, wordRead pre base Layout.head, wordRead pre base Layout.cap]
+    | _ => []
+
+/-- The read of byte `n` of the range `p` written as the key `i`. -/
+def keyByte (st : AState Ty) (i : Sym) (p : RPlace Ty) (n : Nat) : SAccess Ty :=
+  ⟨.read, resolve st p, false, none, some (.key ⟨none, i, some n⟩)⟩
+
+/-- The reads that use the operand captured at `i`, after those that resolve
+it: the value of an integer offset, or in order the bytes of a range written
+as a key, of which an empty one has none [OP-4]. -/
+def operandRead (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (i : Sym) (p : RPlace Ty) : List (SAccess Ty) :=
+  if p.formsRange then (List.range (kw.key i)).map (keyByte st i p) else valueRead kw c st p
+
+/-- Fold over an operand, using that same walk at every depth. Keep both
+widths available so that the static and realized lists share one induction. -/
+def nestedReads (c : Ctx Ty) (st : AState Ty) : Sym → ReadWidths → List (SAccess Ty) :=
+  c.body.foldOffset (fun _ _ => []) fun i p _ child kw =>
+    resolveWith (fun j => symRead c.body j ++ child j kw) (child · kw) kw c st p ++ operandRead kw c st i p
+
+def offsetReads (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (i : Sym) : List (SAccess Ty) :=
+  symRead c.body i ++ nestedReads c st i kw
+
+def resolveAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
+  resolveWith (offsetReads kw c st) (nestedReads c st · kw) kw c st p
+
+/-- Resolution without the reads contributed by composite operands. -/
+def directAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
+  resolveWith (symRead c.body) (fun _ => []) kw c st p
+
+omit [DecidableEq Ty] in
+theorem nestedReads_induct {c : Ctx Ty} {st : AState Ty}
+    (P : (ReadWidths → List (SAccess Ty)) → Prop)
+    (empty : P (fun _ => []))
+    (step : ∀ (j : Sym) (p : RPlace Ty) (child : Sym → ReadWidths → List (SAccess Ty)), (∀ i, P (child i)) →
+      P (fun kw => resolveWith (fun i => symRead c.body i ++ child i kw) (child · kw) kw c st p ++ operandRead kw c st j p))
+    (i : Sym) : P (nestedReads c st i) := by
+  unfold nestedReads
+  cases i with
+  | header => rw [Body.foldOffset]; exact empty
+  | «at» n =>
+    induction n using Nat.strongRecOn with
+    | ind n ih =>
+      rw [Body.foldOffset]
+      split
+      · exact empty
+      · apply step
+        intro j
+        cases j with
+        | header => exact empty
+        | «at» m =>
+          dsimp only
+          split
+          · exact ih m (by assumption)
+          · exact empty
+
+/-- An integer operand and the descriptors needed to select it can only
+read ordinary storage. -/
+def SAccess.ordinaryRead (sa : SAccess Ty) : Bool :=
+  sa.kind == .read && !sa.updateTarget && !sa.isWord
+
+omit [DecidableEq Ty] in
+private theorem resolveWith_reads {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    {offset nested : Sym → List (SAccess Ty)} (sym : ∀ i, (offset i).all SAccess.ordinaryRead = true)
+    (inner : ∀ i, (nested i).all SAccess.ordinaryRead = true) :
+    (resolveWith offset nested kw c st p).all SAccess.ordinaryRead = true := by
+  have key (i : Sym) : (keyAccesses kw c.body st i).all SAccess.ordinaryRead = true := by
+    unfold keyAccesses
+    split
+    · refine List.all_eq_true.mpr fun x hx => ?_
+      rcases List.mem_cons.mp hx with rfl | hx
+      · rfl
+      · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
+        rfl
+    · rfl
+  unfold resolveWith
+  generalize writtenSteps c p = w
+  obtain ⟨d, written⟩ := w
+  dsimp only
+  rw [List.all_append, Bool.and_eq_true]
+  constructor
+  · split <;> rfl
+  · refine List.all_eq_true.mpr fun sa mem => ?_
+    obtain ⟨n, _, h⟩ := List.mem_flatMap.mp mem
+    have reads {xs : List (SAccess Ty)} (mem : sa ∈ xs)
+        (all : xs.all SAccess.ordinaryRead = true) : sa.ordinaryRead = true :=
+      List.all_eq_true.mp all sa mem
+    refine reads h ?_
+    clear h
+    split
+    all_goals first
+      | (rw [List.all_append, inner, key]; rfl)
+      | rfl
+      | (split <;> rfl)
+      | (simp only [List.all_append, sym, Bool.true_and] <;> first | rfl | split <;> rfl)
+
+omit [DecidableEq Ty] in
+theorem nestedReads_ordinary (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (i : Sym) :
+    (nestedReads c st i kw).all SAccess.ordinaryRead = true := by
+  have sym (j : Sym) : (symRead c.body j).all SAccess.ordinaryRead = true := by
+    unfold symRead
+    split <;> rfl
+  refine nestedReads_induct (c := c) (st := st)
+    (fun f => (f kw).all SAccess.ordinaryRead = true) rfl ?_ i
+  intro j p child ih
+  rw [List.all_append, Bool.and_eq_true]
+  constructor
+  · refine resolveWith_reads (fun j => ?_) ih
+    rw [List.all_append, sym, ih, Bool.true_and]
+  · unfold operandRead valueRead
+    split
+    · refine List.all_eq_true.mpr fun x hx => ?_
+      obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
+      rfl
+    · split <;> rfl
+
+omit [DecidableEq Ty] in
+theorem offsetReads_ordinary (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (i : Sym) :
+    (offsetReads kw c st i).all SAccess.ordinaryRead = true := by
+  unfold offsetReads symRead
+  rw [List.all_append, nestedReads_ordinary, Bool.and_true]
+  split <;> rfl
+
+omit [DecidableEq Ty] in
+theorem resolveAccesses_ordinary {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    {sa : SAccess Ty} (h : sa ∈ resolveAccesses kw c st p) :
+    sa.kind = .read ∧ sa.updateTarget = false ∧ sa.isWord = false := by
+  have ok := List.all_eq_true.mp (resolveWith_reads (kw := kw) (c := c) (st := st) (p := p)
+    (offsetReads_ordinary kw c st) (nestedReads_ordinary kw c st)) sa h
+  simpa [SAccess.ordinaryRead, and_assoc] using ok
+
+omit [DecidableEq Ty] in
+theorem resolveAccesses_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    {sa : SAccess Ty} (h : sa ∈ resolveAccesses kw c st p) : sa.kind = .read :=
+  (resolveAccesses_ordinary h).1
 
 omit [DecidableEq Ty] in
 /-- A captured length is resolved by one read, of the reference. -/
@@ -432,9 +353,7 @@ theorem captured_resolve {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RP
     have holder : holderOf c p = some r := by simp [holderOf, root, steps, ref]
     have parts : writtenSteps c p = (1, [.measure Layout.len]) := by simp only [writtenSteps, holder, steps]
     refine ⟨by simp [steps], r, ?_⟩
-    unfold resolveAccesses resolveInputs
-    dsimp only
-    unfold resolveWithKeys
+    unfold resolveAccesses resolveWith
     rw [parts, holder]
     rfl
   · cases h
@@ -599,6 +518,7 @@ def evAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty
       [⟨.read, resolve st p, false, some p, none⟩, ⟨.read, resolve st q, false, some q, none⟩,
        ⟨.write, resolve st p, false, some p, none⟩, ⟨.write, resolve st q, false, some q, none⟩]
   | .read p => resolveAccesses kw c st p ++ valueRead kw c st p
+  | .prepareRef x => [⟨.read, [bindingLoc x], false, none, some (.preparation x)⟩]
   | .formRef r p => resolveAccesses kw c st p ++ [⟨.write, [bindingLoc r], false, none, none⟩]
   | .formEntries r m keys _ =>
     resolveAccesses kw c st m ++ resolveAccesses kw c st keys ++
@@ -912,7 +832,8 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
     st.live.all c.body.isOwn
 
 /-- Whether every reached node of every function of a program is formed
-(`nodeFormed`), judged in the state the analysis gives on entry to it. -/
+(`nodeFormed`), judged in the state the analysis gives on entry to it, and
+prepares references only where it does nothing else (`preparationsAlone`). -/
 def programNodesFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
@@ -922,7 +843,8 @@ def programNodesFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
       (List.range b.nodes.length).all fun j =>
         match (an.pass.ins[j]?).bind id, b.nodes[j]? with
         | some st, some node =>
-          nodeFormed { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } st node.evs
+          nodeFormed { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } st node.evs &&
+            preparationsAlone node.evs
         | _, _ => true
 
 /-- The places a call's or an update's arguments supply, each with whether
@@ -957,6 +879,18 @@ def exchangeKept (c : Ctx Ty) (st : AState Ty) : Ev Ty → Bool
   | .swap p q => exchangeTargetsApart c st p q
   | _ => true
 
+/-- EFF-5.2 compares each later by-value selector read with the
+consumption at argument zero, retaining its original argument index. -/
+def updateValuesApart (c : Ctx Ty) (st : AState Ty) : Ev Ty → Bool
+  | .update p _ args _ =>
+    if targetConsumed c p then
+      args.all fun
+        | .own (.use q _) => (updateSources c q).all fun u =>
+          (resolve st p).all fun l => (resolve st u).all fun m => !overlapsLoc c.tc c.proves l m
+        | _ => true
+    else true
+  | _ => true
+
 /-- Whether every argument of an event that consumes its place is apart, by
 the one overlap judgment [OWN-7], from every other argument's place or
 target, each resolved in the state before the event, and whether an exchange's
@@ -968,7 +902,7 @@ def argumentsApart (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
     | some (true, ls), some (_, ms) => ls.all fun l => ms.all fun m => !overlapsLoc c.tc c.proves l m
     | _, _ => true
   ((List.range sel.length).all fun i => (List.range sel.length).all fun j => i == j || pairApart i j) &&
-    exchangeKept c st e
+    (exchangeKept c st e && updateValuesApart c st e)
 
 /-- Whether the arguments of every call and update of a node's events are
 apart and the targets of every exchange are equal or disjoint
@@ -1057,6 +991,7 @@ def Ev.names : Ev Ty → List String
     p.root.name?.toList ++ args.flatMap Arg.names ++ ws.flatMap fun q => q.root.name?.toList
   | .swap p q => p.root.name?.toList ++ q.root.name?.toList
   | .read p => p.root.name?.toList
+  | .prepareRef x => [x]
   | .formRef r p => r :: p.root.name?.toList
   | .formRange r b _ _ => r :: b.root.name?.toList
   | .formEntries r m ks _ => r :: (m.root.name?.toList ++ ks.root.name?.toList)
@@ -1112,26 +1047,12 @@ def namesFormed (prog : OwnProgram Ty) : Bool :=
         b.nodes.flatMap (·.evs.flatMap Ev.names)).all
         fun x => !machineName x
 
-/-- Whether a place's last step forms a range reference [REF-4]: a range, a
-page, a segment or the selector `all`. -/
-def RPlace.formsRange (p : RPlace Ty) : Bool :=
-  match p.steps.getLast? with
-  | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _) => true
-  | _ => false
-
 /-- The run type of a byte key [OP-4]. A page gives a contiguous
 run even though a slice of its paged storage gives a paged run.
 The scalar cell distinguishes unsigned bytes from other primitives. -/
 def TypeCells.byteKeyRun (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.run t && tc.rangeKind t == some .contiguous &&
     (tc.elem t).any fun e => tc.scalar e (.int 8 false 0)
-
-/-- The element type for a reference holding selected elements [TYPE-7,
-TYPE-12]. Entries admits offsets within the captured selection. A map
-reference names the entire map, even when it has no present keys. -/
-def TypeCells.rangeElem? (tc : TypeCells Ty) (t : Ty) : Option Ty :=
-  if (tc.window t = true ∨ 0 < tc.pageSize t ∨ tc.segmented t = true) ∨ tc.keyed t = true
-  then none else tc.elem t
 
 /-- A reference formation or argument agrees with its declaration [TYPE-8].
 A page, segment or slice retains the base type in `stepTy`, so even equal
@@ -1494,6 +1415,7 @@ of own mode is its node's form (`nodeFormed`); a place rooted at an object's
 state has no type here, and a statement's state is written only within the
 statement, through its binding. -/
 def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) : Ev Ty → Bool
+  | .prepareRef x => b.isRef x
   | .init x s =>
     match b.decl? x with
     | some (t, _) => srcTyped tc b t s
@@ -1599,16 +1521,33 @@ def Ev.guardPlaces : Ev Ty → List (RPlace Ty)
   | .atomicBegin _ _ g => g.guard
   | _ => []
 
-/-- A nested key can use an earlier direct formation or one saved
-reference. Two captures of the same variable have different symbols. -/
-def keyAvailable (tc : TypeCells Ty) (b : Body Ty) (prior : List Sym) (i : Sym) : Bool :=
-  match b.syms.filter (·.1 == i) with
-  | [] => prior.contains i
-  | [(_, x)] =>
-    match b.decl? x with
-    | some (t, .ref) => tc.byteKeyRun t && (tc.rangeElem? t).any tc.primitive
-    | _ => false
-  | _ => false
+def Ev.endsOfRange : Ev Ty → List Sym
+  | .formRange _ _ lo hi => [lo, hi]
+  | _ => []
+
+def Ev.operandPlaces (e : Ev Ty) (b : Body Ty) : List (RPlace Ty) :=
+  e.places.flatMap (·.innerPlaces b) ++ e.endsOfRange.flatMap b.offsetPlaces
+
+/-- Substituted effects use the values captured at the call. Only the
+written arguments evaluate their operands. -/
+def Ev.writtenEvent : Ev Ty → Ev Ty
+  | .call f args _ dst tail => .call f args [] dst tail
+  | .update p f args _ => .update p f args []
+  | e => e
+
+/-- A written byte-key step reads the range through its holder [OP-4].
+The steps of the holder's captured target are never walked again, and a range
+written in the subscript is an operand of its own (`RPlace.innerPlaces`). -/
+def RPlace.keyOperands (p : RPlace Ty) (b : Body Ty) : List (RPlace Ty) :=
+  p.steps.filterMap fun
+    | .key i => (b.keyVar? i).map keyPlace
+    | _ => none
+
+def Ev.memberPlaces (e : Ev Ty) (b : Body Ty) : List (RPlace Ty) :=
+  let written := e.writtenEvent
+  let operands := written.operandPlaces b ++
+    e.guardPlaces.flatMap fun p => p :: p.innerPlaces b
+  e.places ++ operands ++ (written.places ++ operands).flatMap (·.keyOperands b)
 
 /-- Segment and page selectors give contiguous runs in their own
 right. A slice inherits its base's range kind [REF-4]. -/
@@ -1620,120 +1559,20 @@ def directByteRange (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
         | some (.range ..) => tc.rangeKind t == some .contiguous
         | _ => true
 
-/-- Check the entire list, even definitions that no event uses.
-The current symbol becomes available only after its operand. -/
-def directKeysOrdered (tc : TypeCells Ty) (b : Body Ty) :
-    List Sym → List (Sym × RPlace Ty) → Bool
-  | _, [] => true
-  | prior, (i, p) :: rest =>
-    !prior.contains i && (b.keyVar? i).isNone && directByteRange tc b p &&
-      (p.steps.all fun
-        | .key j => keyAvailable tc b prior j
-        | _ => true) &&
-      directKeysOrdered tc b (i :: prior) rest
-
-/-- An offset read inside its event belongs to a later update argument. No
-other place of an event reaches one: an update's target, the range a formation
-adds, and every place of another event, its guard's included, are resolved
-with offsets read before the event. -/
-def Ev.offsetsEager (tc : TypeCells Ty) (b : Body Ty) (e : Ev Ty) : Bool :=
-  let eager := fun q => (computedInputs b b.inlineOffsets q).isEmpty
-  match e with
-  | .update p _ _ _ => eager p
-  | .formRange _ q lo hi => eager q && (b.placeTy tc q).all fun t => eager (q.extend [.range t lo hi])
-  | e => (e.places ++ e.guardPlaces).all eager
-
-/-- A direct key uses a definition checked by directKeysOrdered.
-A saved key is captured exactly once from a declared contiguous
-byte reference. Retain the primitive-element judgment used for
-grounding, independently of the scalar cell [OP-4]. -/
+/-- Whether the symbol of each key step a place writes is captured from a
+declared contiguous byte reference, or is that of a byte range written in the
+subscript [OP-4]. Every other step takes no key. The elements are primitive in
+the sense the grounding asks, which the scalar cell does not say. -/
 def keysTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
   p.steps.all fun
     | .key i =>
       match b.keyVar? i with
-      | none => (b.directKeys.map Prod.fst).contains i
       | some x =>
         match b.decl? x with
-        | some (t, .ref) => (tc.rangeElem? t).any tc.primitive && keyAvailable tc b [] i
+        | some (t, .ref) => (tc.rangeElem? t).any tc.primitive && tc.byteKeyRun t
         | _ => false
+      | none => (b.offset? i).any fun (q, _) => directByteRange tc b q
     | _ => true
-
-/-- A capture has one source. Computed offsets cannot shadow a
-binding, a direct byte operand or a previous computed offset. The place
-a computed offset is read at has the form of an event's places. -/
-def originsFormed (tc : TypeCells Ty) (b : Body Ty) : Bool :=
-  directKeysOrdered tc b [] b.directKeys &&
-    (decide (b.inlineOffsets.map Prod.fst).Nodup &&
-      b.nodes.all fun node => node.evs.all (Ev.offsetsEager tc b)) &&
-    (b.inlineOffsets.all fun x => (b.keyVar? x.1).isNone &&
-      !(b.directKeys.map Prod.fst).contains x.1 &&
-      (stepsTyped tc b x.2 && layoutTyped tc b x.2 && keysTyped tc b x.2))
-
-/-- An extension of a checked table cannot replace a previous result.
-This applies to judgments at a use as well as to lists of reads. -/
-theorem directKeysOrdered_keeps {α : Type} {tc : TypeCells Ty} {b : Body Ty}
-    (make : (Sym → α) → Sym → RPlace Ty → α) (env : Sym → α)
-    {prior : List Sym} {rest : List (Sym × RPlace Ty)} {i : Sym}
-    (ordered : directKeysOrdered tc b prior rest = true) (earlier : i ∈ prior) :
-    foldKeyOrigins make rest env i = env i := by
-  induction rest generalizing prior env with
-  | nil => rfl
-  | cons pair rest ih =>
-    obtain ⟨j, q⟩ := pair
-    simp only [directKeysOrdered, Bool.and_eq_true] at ordered
-    have different : i ≠ j := by
-      intro same
-      subst j
-      have fresh := ordered.1.1.1.1
-      rw [List.contains_iff_mem.mpr earlier] at fresh
-      cases fresh
-    rw [foldKeyOrigins, ih _ ordered.2 (List.mem_cons_of_mem _ earlier)]
-    exact ite_eq_right different
-
-/-- At a definition, the complete interpretation uses exactly the
-preceding prefix for its dependencies, regardless of the suffix. -/
-theorem directKeysOrdered_at {α : Type} {tc : TypeCells Ty} {b : Body Ty}
-    (make : (Sym → α) → Sym → RPlace Ty → α) (env : Sym → α)
-    {prior : List Sym} (before after : List (Sym × RPlace Ty)) (i : Sym) (p : RPlace Ty)
-    (ordered : directKeysOrdered tc b prior (before ++ (i, p) :: after) = true) :
-    foldKeyOrigins make (before ++ (i, p) :: after) env i =
-      make (foldKeyOrigins make before env) i p := by
-  induction before generalizing prior env with
-  | nil =>
-    simp only [List.nil_append, directKeysOrdered, Bool.and_eq_true] at ordered
-    simp only [List.nil_append, foldKeyOrigins]
-    let extended := fun j : Sym => if j = i then make env i p else env j
-    have kept := directKeysOrdered_keeps make extended ordered.2 (List.mem_cons_self ..)
-    exact kept.trans (show extended i = make env i p from ite_eq_left rfl)
-  | cons pair before ih =>
-    obtain ⟨j, q⟩ := pair
-    simp only [List.cons_append, directKeysOrdered, Bool.and_eq_true] at ordered
-    simp only [List.cons_append, foldKeyOrigins]
-    exact ih _ ordered.2
-
-/-- At every direct capture, the available symbols are precisely those
-from before it. In particular, a dependency with no saved binding must
-occur in that prefix. -/
-theorem directKeysOrdered_dependencies {tc : TypeCells Ty} {b : Body Ty}
-    {prior : List Sym} (before after : List (Sym × RPlace Ty)) (i : Sym) (p : RPlace Ty)
-    (ordered : directKeysOrdered tc b prior (before ++ (i, p) :: after) = true)
-    {j : Sym} (dep : .key j ∈ p.steps) (unsaved : b.syms.filter (·.1 == j) = []) :
-    j ∈ prior ∨ j ∈ before.map Prod.fst := by
-  induction before generalizing prior with
-  | nil =>
-    simp only [List.nil_append, directKeysOrdered, Bool.and_eq_true] at ordered
-    have found : keyAvailable tc b prior j = true :=
-      List.all_eq_true.mp ordered.1.2 (.key j) dep
-    simp only [keyAvailable, unsaved, List.contains_iff_mem] at found
-    exact .inl found
-  | cons pair before ih =>
-    obtain ⟨k, q⟩ := pair
-    simp only [List.cons_append, directKeysOrdered, Bool.and_eq_true] at ordered
-    rcases ih ordered.2 with old | later
-    · rcases List.mem_cons.mp old with same | earlier
-      · exact .inr (List.mem_cons.mpr (.inl same))
-      · exact .inl earlier
-    · exact .inr (List.mem_cons_of_mem _ later)
 
 omit [DecidableEq Ty] in
 theorem keysTyped_saved {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : Sym} {x : String}
@@ -1746,6 +1585,16 @@ theorem keysTyped_saved {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : S
   · rename_i t decl
     exact ⟨t, decl, (Bool.and_eq_true_iff.mp key).1⟩
   · cases key
+
+omit [DecidableEq Ty] in
+theorem keysTyped_direct {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : Sym}
+    (keys : keysTyped tc b p = true) (step : .key i ∈ p.steps) (var : b.keyVar? i = none) :
+    ∃ q sp, b.offset? i = some (q, sp) ∧ directByteRange tc b q = true := by
+  unfold keysTyped at keys
+  have key := List.all_eq_true.mp keys _ step
+  simp only [var, Option.any_eq_true] at key
+  obtain ⟨⟨q, sp⟩, slot, ok⟩ := key
+  exact ⟨q, sp, slot, ok⟩
 
 /-- Each event agrees with the callee's signature and the declarations of
 its bindings (`evTyped`) [FN-1, FN-6, FN-10, OP-12, OWN-13, TYPE-8, EXEC-2].
@@ -1774,32 +1623,10 @@ path there, names a parameter its row reaches [EFF-1]. -/
 def callsTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
-    | some b => originsFormed tc b && b.nodes.all fun node => node.evs.all fun e =>
+    | some b => b.nodes.all fun node => node.evs.all fun e =>
         evTyped tc prog fn b e && e.places.all (stepsTyped tc b) && e.places.all (layoutTyped tc b) &&
           (e.places ++ e.guardPlaces).all (keysTyped tc b)
     | none => true
-
-/-- Formation checks the direct operands even in a body with no nodes. -/
-theorem callsTyped_formedOrigins {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
-    {b : Body Ty} (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) :
-    originsFormed tc b = true := by
-  unfold callsTyped at ht
-  have h := List.all_eq_true.mp ht fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
-  simp only [hb] at h
-  exact (Bool.and_eq_true_iff.mp h).1
-
-theorem callsTyped_origins {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
-    {b : Body Ty} (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) :
-    directKeysOrdered tc b [] b.directKeys = true :=
-  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (callsTyped_formedOrigins ht hb)).1).1
-
-/-- No place of a checked event but a later update argument's reaches a
-computed offset (`Ev.offsetsEager`). -/
-theorem callsTyped_eager {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
-    {b : Body Ty} {node : Node Ty} {e : Ev Ty} (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
-    (hn : node ∈ b.nodes) (he : e ∈ node.evs) : e.offsetsEager tc b = true := by
-  have all := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (callsTyped_formedOrigins ht hb)).1).2
-  exact List.all_eq_true.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp all).2 node hn) e he
 
 /-- The event and each of its operands are typed at the same program point. -/
 theorem callsTyped_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
@@ -1812,7 +1639,7 @@ theorem callsTyped_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
   unfold callsTyped at ht
   have h := List.all_eq_true.mp ht fn (List.mem_range.mpr hfn)
   simp only [hb, List.all_eq_true, Bool.and_eq_true] at h
-  have hx := h.2 node hn e he
+  have hx := h node hn e he
   exact ⟨hx.1.1.1, hx.1.1.2, hx.1.2⟩
 
 /-- Each key step an event names takes a reference to bytes. -/
@@ -1825,8 +1652,7 @@ theorem keysTyped_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
   unfold callsTyped at ht
   have h := List.all_eq_true.mp ht fn (List.mem_range.mpr hfn)
   simp only [hb] at h
-  have events := (Bool.and_eq_true_iff.mp h).2
-  have hx := List.all_eq_true.mp (List.all_eq_true.mp events node hn) e he
+  have hx := List.all_eq_true.mp (List.all_eq_true.mp h node hn) e he
   exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp hx).2 p hp
 
 /-- Whether a location names a place under a reference parameter's target. -/
@@ -2729,6 +2555,26 @@ def Control.continuations {P : Type} : Control P → List P
   | .input _ next => [next]
   | .endExecution _ _ _ _ => []
 
+/-- Whether places are pairwise distinct. -/
+def distinctPlaces : List Place → Bool
+  | [] => true
+  | e :: es => !es.contains e && distinctPlaces es
+
+/-- Whether a root's entry holds no range reference, or one whose elements
+are distinct slots of its base. -/
+def rangeHeldOk : Root × Held → Bool
+  | (_, .range b es _) => es.all (fun e => e == b.below [Layout.slots, e.path.getLastD 0]) && distinctPlaces es
+  | _ => true
+
+/-- Whether two held values are the same reference: the same targets and
+range base and key sets. -/
+def Held.sameRef (a b : Held) : Bool :=
+  a.selectors == b.selectors && a.targets.isSome && a.targets == b.targets && a.base == b.base
+
+theorem Held.sameRef_eq {v w : Held} (h : v.sameRef w = true) :
+    v = w ∧ v.targets.isSome = true := by
+  cases v <;> cases w <;> simp [Held.sameRef, Held.targets, Held.base, Held.selectors] at h ⊢ <;> grind
+
 namespace MemberControl
 
 variable {P : Type} [PointReading P]
@@ -2739,19 +2585,17 @@ def follows (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (prev : Node Ty) (pt
   (nodes.memberEnd pt).isNone && (nodes pt).any fun (g, j) =>
     g == fn && decide (j < b.nodes.length) && (prev.succ.contains j || prev.back == some j)
 
-/-- The references installed by the launch are private to the member.
-They refer to whole bindings, with no selector evaluated at the launch.
-
-A group whose statements use a reference variable declared outside it, a
-reference parameter included, is not accepted yet. Its code reads the variable
-in a row before the launch and hands the member its value under the variable's
-own name (`siteRow`, `siteMember`). #2253 owes it where members run in order,
-and #2118 where they overlap. -/
-def arguments (b : Body Ty) (starter : ActId) (args : List (String × Held)) : Bool :=
+/-- Private names point to whole bindings. A declared reference must
+match its own holder in the store, including its base and selecting keys. -/
+def arguments (store : Store) (b : Body Ty) (starter : ActId) (args : List (String × Held)) : Bool :=
   decide (args.map Prod.fst).Nodup && args.all fun (x, h) =>
-    (b.decl? x).isNone && match h with
-    | .ref ⟨.binding a y, []⟩ [] => a == starter && (b.decl? y).isSome
-    | _ => false
+    if b.isRef x then
+      rangeHeldOk (.binding starter x, h) &&
+        (store.root? (.binding starter x)).any (fun old => h.sameRef old)
+    else
+      (b.decl? x).isNone && match h with
+      | .ref ⟨.binding a y, []⟩ [] => a == starter && (b.decl? y).isSome
+      | _ => false
 
 /-- The member's statement calls a function and binds no result. -/
 def callNode (node : Node Ty) : Bool :=
@@ -2762,27 +2606,27 @@ def callNode (node : Node Ty) : Bool :=
 /-- Follow the source edges from the launch through the call nodes to
 `next`. Both scheduling choices give member number `k` the same activation
 (`inOrderMembers`, `startMembers`). Each call reads the starter's bindings. -/
-def chain (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (starter : Frame P) (next : P) :
+def chain (store : Store) (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (starter : Frame P) (next : P) :
     Node Ty → Nat → List (P × List (String × Held)) → Bool
   | prev, _, [] =>
     follows b fn nodes prev next && ({ starter with point := next } : Frame P).readAct == starter.act
   | prev, k, (pt, args) :: rest =>
     let child := starter.origin ++ [k]
     let member : Frame P := { point := pt, origin := child, act := (child, 0) }
-    follows b fn nodes prev pt && member.readAct == starter.act && arguments b starter.act args &&
+    follows b fn nodes prev pt && member.readAct == starter.act && arguments store b starter.act args &&
       match (nodes pt).bind (fun p => b.nodes[p.2]?) with
-      | some node => callNode node && chain b fn nodes starter next node (k + 1) rest
+      | some node => callNode node && chain store b fn nodes starter next node (k + 1) rest
       | none => false
 
 /-- A launch only changes control. Its successor is the first member. No
 member's node is a loop head, which a run reaches only by an edge of its
 loop: the symbols the launch leaves are those the first member finds. -/
-def launch (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (starter : Frame P) (started : Nat)
+def launch (store : Store) (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (starter : Frame P) (started : Nat)
     (node : Node Ty) (members : List (P × List (String × Held))) (next : P) : Bool :=
   starter.readAct == starter.act &&
     (node.evs.isEmpty && members.all fun (pt, _) => !(nodes pt).any fun p => (heads b).contains p.2) &&
     !members.isEmpty &&
-    chain b fn nodes starter next node started members
+    chain store b fn nodes starter next node started members
 
 /-- The point where a member returns and the frame it exposes describe
 the same state of the same activation. The return itself has no node. -/
@@ -2799,13 +2643,13 @@ def ends (nodes : NodeMap P Ty) (member below : Frame P) (row : Row P) : Bool :=
 /-- The control as seen by the single frame of the launching activation.
 The machine executes the original row. The ownership check uses the edge to
 the first member and, for each call, the successor exposed by its return. -/
-def read (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (f : Frame P) (rest : List (Frame P))
+def read (store : Store) (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (f : Frame P) (rest : List (Frame P))
     (started : Nat) (node : Node Ty) (ctl : Control P) : Option (Control P) :=
   match ctl with
   | .overlap ms _ next =>
     match ms with
     | [] => none
-    | (pt, _) :: _ => if launch b fn nodes f started node ms next then some (.goto pt) else none
+    | (pt, _) :: _ => if launch store b fn nodes f started node ms next then some (.goto pt) else none
   | _ =>
     if f.readAct == f.act then some ctl else
     match ctl, rest with
@@ -2853,7 +2697,7 @@ def EntryReadsOwn : Control P → Prop
 in sees it (`MemberControl.read`). A row without a result has none. -/
 def seenResult (b : Body Ty) (fn : Nat) (nodeOf : NodeMap P Ty) (f : Frame P)
     (rest : List (Frame P)) (started : Nat) (node : Node Ty) : RowResult P → Option (RowResult P)
-  | .ok store evs ctl => (MemberControl.read b fn nodeOf f rest started node ctl).map (.ok store evs)
+  | .ok store evs ctl => (MemberControl.read store b fn nodeOf f rest started node ctl).map (.ok store evs)
   | .stuck why => some (.stuck why)
 
 /-- The points a row of frame `f` goes on at read the activation the frame
@@ -3213,17 +3057,6 @@ def stackRootTy {P : Type} (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (frame
   | .constant x => prog.findSome? fun b => (b.consts.find? (·.1 == x)).map Prod.snd
   | .word _ | .frozen _ => none
 
-/-- Whether places are pairwise distinct. -/
-def distinctPlaces : List Place → Bool
-  | [] => true
-  | e :: es => !es.contains e && distinctPlaces es
-
-/-- Whether a root's entry holds no range reference, or one whose elements
-are distinct slots of its base. -/
-def rangeHeldOk : Root × Held → Bool
-  | (_, .range b es _) => es.all (fun e => e == b.below [Layout.slots, e.path.getLastD 0]) && distinctPlaces es
-  | _ => true
-
 /-- A captured selection has the same distinct slots as a stored range. -/
 def Sel.wellFormed : Sel → Bool
   | .one _ => true
@@ -3394,22 +3227,29 @@ def Held.qualified (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
       (h.targets.any (Loc.mayWord b) && RowEdit.selectionPlaced tc s rt t sel)
   | _, _ => false
 
-/-- Only a saved operand can have a binding read. Resolve a direct byte
-from the range recorded at this symbol, never through a fabricated holder. -/
+/-- The place whose bytes a key read is of: the referent of the saved
+reference, or the range written at the symbol. Only a saved one has a read of
+a binding. -/
 def KeyRead.operand? (r : KeyRead) (b : Body Ty) : Option (RPlace Ty) :=
   match r.var, r.byte with
   | some x, _ => some (keyPlace x)
-  | none, some _ => if (b.keyVar? r.sym).isSome then none else b.directKeys.lookup r.sym
+  | none, some _ => if (b.keyVar? r.sym).isSome then none else (b.offset? r.sym).map (·.1)
   | none, none => none
 
-/-- Resolve the operand in the store at this access. -/
+/-- What the operand of a key read selects in the store at this access. -/
 def KeyRead.selection (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId)
     (prior : List RowEvent) (r : KeyRead) : Option Sel :=
   (r.operand? c.body).bind (RowEdit.fresh c val entry now rt act (boundSoFar act prior))
 
-/-- The binding read checks the length even when the saved key is empty.
-At byte n check the selected place and any value it holds. A direct
-range's width, including zero, is checked at formation by KeysAligned. -/
+/-- Whether access `a`, a read of the key `r` names [OP-4], is of the key
+whose entry the step selects. The operand then names a range of exactly as
+many places as the key of the symbol's value has bytes; the read of a saved
+key's binding checks this once for each key step, of a key without bytes too,
+whose row makes no other read, and the width of a range written in the
+subscript is checked where the step resolves it (`KeysAligned`). The read of
+byte `n` is at place `n` of the range, and a value that place holds is byte
+`n` of that key. Whether it holds one is not asked here, as it is of no other
+access. -/
 def keyHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId)
     (prior : List RowEvent) (a : Access) (r : KeyRead) : Bool :=
   let key := Sparse.bytes (val r.sym)
@@ -3472,6 +3312,8 @@ def accessHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root →
           s.locs.any fun l => l.stored c.tc val (formationStore entry now act l.known.root) act a.place)
     | none => false
   | none => s.subject.all fun
+    | .preparation x => c.body.isRef x && a.place == Place.binding act x &&
+        (now.root? (.binding act x)).all fun v => v.sel?.isSome
     | .key r => keyHeld c val entry now rt act prior a r
     | .word h _ => wordHeld c val entry now rt act prior a h
 
@@ -3550,8 +3392,8 @@ def runLenReads (c : Ctx Ty) (val : Valuation) (s : Store) (act : ActId)
     let last := i + 1 == written.length
     let word : Option (Nat × Nat) :=
       match written[i]? with
-      | some (.page _ k) => some ((symRead c.body k).length, Layout.len)
-      | some (.segment _ k) => if last then some ((symRead c.body k).length, Layout.bounds) else none
+      | some (.page _ k) => some ((offsetReads (keyWidths val) c a k).length, Layout.len)
+      | some (.segment _ k) => if last then some ((offsetReads (keyWidths val) c a k).length, Layout.bounds) else none
       | some (.segAll _) => if last then some (0, Layout.cap) else none
       | _ => none
     if let some (index, w) := word then
@@ -3857,11 +3699,6 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (sa :
 /-- The declared types of a function's parameters. -/
 def paramTys (prog : OwnProgram Ty) (f : Nat) : List Ty :=
   ((prog[f]?).map fun b => b.params.map (·.2.1)).getD []
-
-/-- Whether two held values are the same reference: the same targets and
-range base and key sets. -/
-def Held.sameRef (a b : Held) : Bool :=
-  a.selectors == b.selectors && a.targets.isSome && a.targets == b.targets && a.base == b.base
 
 /-- Whether the values bound past the parameters of `cb` are, in order, the
 references its reference parameters take: each one's entry target
@@ -4498,7 +4335,7 @@ def evWrites (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → O
   | .atomicBegin x h g => (g.named x h).map fun _ => .reference
   | .decide h claim => if claim then [.word (c.body.wordTy c.tc h)] else []
   | .close _ _ => [.value (some (.owned (.agg false 0 .nil)))]
-  | .call _ _ _ _ _ | .update _ _ _ _ | .read _ | .test _ _ | .branch _ | .ret _ _ | .storeRef _ _ | .share _ _ _
+  | .call _ _ _ _ _ | .update _ _ _ _ | .read _ | .prepareRef _ | .test _ _ | .branch _ | .ret _ _ | .storeRef _ _ | .share _ _ _
   | .scopeExit _ | .start _ _ _ | .join | .joinOne _ | .input _ _ | .handle _ _ | .atomicEnd _ => []
 
 /-- Whether each writing access among `sas`, the first at index `n` of the

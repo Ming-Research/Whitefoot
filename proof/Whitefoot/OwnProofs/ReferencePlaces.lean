@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.CutRow
 public import Whitefoot.OwnProofs.EventCut
+public import Whitefoot.OwnProofs.OffsetReads
 public import Whitefoot.OwnProofs.RowEditFacts
 
 /-!
@@ -43,6 +44,9 @@ theorem known_placed {kind : AccessKind} {ls : List (Loc Ty)} {u : Bool} {p : RP
 theorem known_nowhere {kind : AccessKind} {u : Bool} {p : Option (RPlace Ty)} {k : Option (Subject Ty)} :
     Known (⟨kind, [], u, p, k⟩ : SAccess Ty) := .inr (.inr (.inr (.inr rfl)))
 
+theorem known_binding {kind : AccessKind} {x : String} {u : Bool} {p : Option (RPlace Ty)} {k : Option (Subject Ty)} :
+    Known (⟨kind, [bindingLoc x], u, p, k⟩ : SAccess Ty) := .inr (.inr (.inl ⟨x, rfl⟩))
+
 theorem all_nil : AllKnown ([] : List (SAccess Ty)) := fun _ mem => absurd mem List.not_mem_nil
 
 theorem all_cons {l : List (SAccess Ty)} (first : Known sa) (rest : AllKnown l) : AllKnown (sa :: l) :=
@@ -61,25 +65,29 @@ theorem all_map {α : Type} {f : α → SAccess Ty} {l : List α} (each : ∀ x,
     obtain ⟨x, _, is⟩ := List.mem_map.1 mem
     exact is ▸ each x
 
-/-- Whichever place supplies a read of a resolution, the read is one of these. -/
-theorem all_resolve {p : RPlace Ty} : AllKnown (resolveAccesses kw c st p) := by
+theorem all_direct {p : RPlace Ty} : AllKnown (directAccesses kw c st p) := by
   intro sa mem
-  obtain ⟨r, _, at_ | ⟨_, value⟩⟩ := supplied mem
-  · cases at_ with
-    | step basic =>
-      rcases EventCut.resolve_kinds basic with ⟨x, locs, _⟩ | ⟨_, _, _, is, _⟩ | ⟨byte, _⟩
-      · exact .inr (.inr (.inl ⟨x, locs⟩))
-      · rw [is]
-        exact known_placed
-      · exact .inr (.inr (.inr (.inl byte)))
-    | byte i n _ is => exact .inr (.inr (.inr (.inl ⟨none, i, n, by rw [is]⟩)))
-  · rw [valueRead_mem value]
+  rcases EventCut.resolve_kinds mem with ⟨x, locs, _⟩ | ⟨_, _, _, is, _⟩ | ⟨byte, _⟩
+  · exact .inr (.inr (.inl ⟨x, locs⟩))
+  · rw [is]
     exact known_placed
+  · exact .inr (.inr (.inr (.inl byte)))
 
 theorem all_value {p : RPlace Ty} : AllKnown (valueRead kw c st p) := by
   intro sa mem
   rw [valueRead_mem mem]
   exact known_placed
+
+/-- The reads of a selector's operand are those of the places it is computed
+from. -/
+theorem all_resolve {p : RPlace Ty} : AllKnown (resolveAccesses kw c st p) := by
+  intro sa mem
+  rcases (OffsetReads.resolution kw c st p).mem mem with direct | ⟨q, _, _, use, read⟩
+  · exact all_direct _ direct
+  · refine all_append all_direct ?_ _ read
+    cases use with
+    | value => exact all_value
+    | bytes => exact all_map fun n => .inr (.inr (.inr (.inl ⟨_, _, n, rfl⟩)))
 
 theorem all_leaf {l : Leaf Ty} : AllKnown (leafAccesses kw c st l) := by
   cases l with
@@ -98,6 +106,7 @@ local macro "each_access" : tactic => `(tactic|
     | exact known_write
     | exact known_placed
     | exact known_nowhere
+    | exact known_binding
     | apply all_append
     | apply all_cons
     | (apply all_map; intro z; first | exact known_write | (obtain ⟨_, _⟩ := z; exact known_write))

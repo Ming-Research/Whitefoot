@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.TypingStatements
+public import Whitefoot.OwnProofs.OffsetReads
 
 /-! # The widths of an ordered access list
 
@@ -49,15 +50,19 @@ theorem saved (b : Body T) (st : AState T) (i : Sym) :
     exact .cons (by intro r eq; cases eq; rfl) (.bytes (some x) i (resolve st (keyPlace x)))
   · exact .nil
 
-theorem resolveWith {f g : Sym → List (SAccess T)} (keys : ∀ i, AccessBlocks kw (f i) (g i))
+private theorem sym (b : Body T) (i : Sym) : AccessBlocks kw (symRead b i) (symRead b i) := by
+  unfold symRead
+  split
+  · exact .plain _ (fun _ => nofun)
+  · exact .nil
+
+/-- The walk of a written place keeps the relation of its operands. -/
+theorem walk {offset offset' nested nested' : Sym → List (SAccess T)}
+    (offsets : ∀ i, AccessBlocks kw (offset i) (offset' i)) (inner : ∀ i, AccessBlocks kw (nested i) (nested' i))
     (c : Ctx T) (st : AState T) (p : RPlace T) :
-    AccessBlocks kw (resolveWithKeys f c st p) (resolveWithKeys g c st p) := by
-  have sym (i : Sym) : AccessBlocks kw (symRead c.body i) (symRead c.body i) := by
-    unfold symRead
-    split
-    · exact .plain _ (fun _ => nofun)
-    · exact .nil
-  unfold resolveWithKeys
+    AccessBlocks kw (resolveWith offset nested ⟨sourceWidths, false⟩ c st p)
+      (resolveWith offset' nested' ⟨kw, false⟩ c st p) := by
+  unfold resolveWith
   generalize writtenSteps c p = w
   obtain ⟨d, ss⟩ := w
   dsimp only
@@ -66,31 +71,13 @@ theorem resolveWith {f g : Sym → List (SAccess T)} (keys : ∀ i, AccessBlocks
   · split
     all_goals
       repeat' first
-        | exact keys _
-        | exact sym _
+        | exact offsets _
+        | exact inner _
+        | exact saved _ _ _
         | exact .nil
         | apply AccessBlocks.append
         | refine AccessBlocks.cons (fun _ => nofun) ?_
         | split
-
-theorem origins (c : Ctx T) (st : AState T) (i : Sym) :
-    AccessBlocks kw (originAccesses ⟨sourceWidths, false⟩ c st i) (originAccesses ⟨kw, false⟩ c st i) := by
-  suffices ∀ defs (f g : Sym → List (SAccess T)), (∀ j, AccessBlocks kw (f j) (g j)) →
-      AccessBlocks kw (foldKeyOrigins (directAccesses ⟨sourceWidths, false⟩ c st) defs f i)
-        (foldKeyOrigins (directAccesses ⟨kw, false⟩ c st) defs g i) from
-    this _ _ _ (saved c.body st)
-  intro defs
-  induction defs with
-  | nil => exact fun _ _ h => h i
-  | cons pair rest ih =>
-    obtain ⟨j, p⟩ := pair
-    intro f g h
-    rw [foldKeyOrigins, foldKeyOrigins]
-    apply ih
-    intro k
-    split
-    · exact .append (resolveWith h c st p) (.bytes none j (resolve st p))
-    · exact h k
 
 theorem value (c : Ctx T) (st : AState T) (p : RPlace T) :
     AccessBlocks kw (valueRead ⟨sourceWidths, false⟩ c st p) (valueRead ⟨kw, false⟩ c st p) := by
@@ -100,32 +87,30 @@ theorem value (c : Ctx T) (st : AState T) (p : RPlace T) :
   · exact .nil
   · exact .plain _ (fun _ => nofun)
 
+theorem operand (c : Ctx T) (st : AState T) (i : Sym) (p : RPlace T) :
+    AccessBlocks kw (operandRead ⟨sourceWidths, false⟩ c st i p) (operandRead ⟨kw, false⟩ c st i p) := by
+  have same : keyByte st i p = KeyFormation.byteAccess none i (resolve st p) := by
+    funext n
+    rfl
+  cases range : p.formsRange with
+  | true =>
+    simp only [operandRead, range, ↓reduceIte, same]
+    exact .bytes none i (resolve st p)
+  | false =>
+    simp only [operandRead, range, Bool.false_eq_true, ↓reduceIte]
+    exact value c st p
 
-theorem inputs {kw : KeyWidths} (c : Ctx T) (a : AState T) (q : RPlace T) :
-    AccessBlocks kw (resolveInputs ⟨sourceWidths, false⟩ c a q) (resolveInputs ⟨kw, false⟩ c a q) := by
-  refine resolveInputs_related (AccessBlocks kw) _ _ c a q AccessBlocks.append ?_
-    (saved c.body a) (value c a) (fun i p => .bytes none i (resolve a p)) ?_
-  · intro i
-    unfold symRead
-    split
-    · exact .plain _ (fun _ => nofun)
-    · exact .nil
-  intro k l f g keys sym p
-  unfold resolveWithKeys
-  generalize writtenSteps c p = w
-  obtain ⟨d, ss⟩ := w
-  dsimp only
-  refine .append ?_ (.flatMap fun n => ?_)
-  · split <;> first | exact .nil | exact .plain _ (fun _ => nofun)
-  · split
-    all_goals
-      repeat' first
-        | exact keys _
-        | exact sym _
-        | exact .nil
-        | apply AccessBlocks.append
-        | refine AccessBlocks.cons (fun _ => nofun) ?_
-        | split
+/-- The accesses of an operand, those of its own operands included. -/
+theorem nested (c : Ctx T) (st : AState T) (i : Sym) :
+    AccessBlocks kw (nestedReads c st i ⟨sourceWidths, false⟩) (nestedReads c st i ⟨kw, false⟩) := by
+  refine nestedReads_induct (c := c) (st := st)
+    (fun f => AccessBlocks kw (f ⟨sourceWidths, false⟩) (f ⟨kw, false⟩)) .nil ?_ i
+  intro j p child ih
+  exact .append (walk (fun i => .append (sym c.body i) (ih i)) ih c st p) (operand c st j p)
+
+theorem resolution (c : Ctx T) (st : AState T) (p : RPlace T) :
+    AccessBlocks kw (resolveAccesses ⟨sourceWidths, false⟩ c st p) (resolveAccesses ⟨kw, false⟩ c st p) :=
+  walk (fun i => .append (sym c.body i) (nested c st i)) (nested c st) c st p
 
 theorem leaf (c : Ctx T) (st : AState T) (l : Leaf T) :
     AccessBlocks kw (leafAccesses ⟨sourceWidths, false⟩ c st l) (leafAccesses ⟨kw, false⟩ c st l) := by
@@ -133,12 +118,8 @@ theorem leaf (c : Ctx T) (st : AState T) (l : Leaf T) :
   | lit => exact .nil
   | use p m =>
     cases m
-    · exact .append (inputs c st p) (value c st p)
-    · exact .append (inputs c st p) (.plain _ (fun _ => nofun))
-
-theorem resolution (c : Ctx T) (st : AState T) (p : RPlace T) :
-    AccessBlocks kw (resolveAccesses ⟨sourceWidths, false⟩ c st p) (resolveAccesses ⟨kw, false⟩ c st p) :=
-  inputs c st p
+    · exact .append (resolution c st p) (value c st p)
+    · exact .append (resolution c st p) (.plain _ (fun _ => nofun))
 
 variable [DecidableEq T]
 
@@ -293,6 +274,66 @@ theorem aligned {origins : KeyOrigins} {m : Machine SourcePt} {f : Frame SourceP
     exact ⟨⟨i, at_, places, width⟩, reads, i, x, ls, tail, sym, at_, bytes⟩
 
 end AccessBlocks
+
+namespace KeyFormation
+
+omit kw in
+/-- The walk of a place consults its operands only at the captures of its steps. -/
+theorem walk_congr {offset offset' nested nested' : Sym → List (SAccess T)} {widths : ReadWidths}
+    {c : Ctx T} {st : AState T} {p : RPlace T}
+    (same : ∀ i ∈ p.steps.flatMap StepR.syms, offset i = offset' i ∧ nested i = nested' i) :
+    resolveWith offset nested widths c st p = resolveWith offset' nested' widths c st p := by
+  unfold resolveWith
+  generalize hw : writtenSteps c p = w
+  obtain ⟨d, written⟩ := w
+  dsimp only
+  congr 1
+  congr 1
+  funext n
+  cases hs : written[n]? with
+  | none => rfl
+  | some s =>
+    have ms : s ∈ p.steps := PlaceReads.written_sub (c := c) (by rw [hw]; exact List.mem_of_getElem? hs)
+    have here (i : Sym) (hi : i ∈ s.syms) := same i (List.mem_flatMap.mpr ⟨s, ms, hi⟩)
+    cases s with
+    | index _ i | segment _ i | page _ i => simp only [(here i (by simp [StepR.syms])).1]
+    | range _ i j =>
+      simp only [(here i (by simp [StepR.syms])).1, (here j (by simp [StepR.syms])).1]
+    | key i => simp only [(here i (by simp [StepR.syms])).2]
+    | _ => rfl
+
+/-- A range written as a key resolves its own place from the operands
+before it, then reads the selected bytes [OP-4]. It reads no reference
+variable of its own, and an empty range reads no byte. -/
+theorem direct_expansion (block : KeyFormation) (c : Ctx T) (st : AState T) (n : Nat) (p : RPlace T)
+    (sp : Spell) (kw : KeyWidths) (formed : c.body.offsetsFormed = true)
+    (slot : c.body.offset? (.at n) = some (p, sp)) (range : p.formsRange = true)
+    (width : kw (.at n) = block.places.length) :
+    nestedReads c st (.at n) ⟨kw, false⟩ =
+      resolveAccesses ⟨kw, false⟩ c st p ++ block.expansion none (.at n) (resolve st p) := by
+  have bytes : operandRead ⟨kw, false⟩ c st (.at n) p = block.expansion none (.at n) (resolve st p) := by
+    simp only [operandRead, range, ↓reduceIte, expansion, width]
+    exact List.map_congr_left fun _ _ => rfl
+  rw [← bytes]
+  unfold nestedReads
+  rw [Body.foldOffset]
+  simp only [slot]
+  congr 1
+  unfold resolveAccesses
+  apply walk_congr
+  intro i hi
+  cases i with
+  | header l h r q e =>
+    have none_ : nestedReads c st (.header l h r q e) ⟨kw, false⟩ = [] := by
+      unfold nestedReads
+      rw [Body.foldOffset]
+    exact ⟨by rw [offsetReads, none_], none_.symm⟩
+  | «at» m =>
+    have lt := OffsetReads.dependency_lt formed slot hi
+    simp only [dite_eq_left lt]
+    exact ⟨rfl, rfl⟩
+
+end KeyFormation
 end Kernel
 
 namespace Kernel.AccessBlocks

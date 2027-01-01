@@ -1,5 +1,5 @@
 import Fixtures.ConstructionTables
-import Fixtures.DescriptorPrograms
+import Fixtures.DescriptorPrograms.Programs
 import Fixtures.KeySelections
 import Fixtures.TypingLimits
 import Whitefoot.CodeProgress

@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.OwnProofs.KeyOrigins
 public import Whitefoot.OwnProofs.AttemptsRealized
 
 /-!
@@ -51,43 +50,18 @@ private theorem unmarked_map {α : Type} {ls : List α} {f : α → SAccess Ty} 
   obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
   exact h i
 
-private theorem unmarked_sym (b : Body Ty) (i : Sym) : Unmarked (symRead b i) := by
-  unfold symRead
-  split <;> simp [Unmarked]
-
-private theorem unmarked_key (b : Body Ty) (st : AState Ty) (i : Sym) : Unmarked (keyAccesses kw b st i) := by
-  unfold keyAccesses
-  split
-  · exact unmarked_cons.mpr ⟨rfl, unmarked_map fun _ => rfl⟩
-  · exact unmarked_nil
-
-attribute [local simp] unmarked_nil unmarked_cons unmarked_append unmarked_flatMap unmarked_sym unmarked_key
+attribute [local simp] unmarked_nil unmarked_cons unmarked_append unmarked_flatMap
 
 variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
-private theorem unmarked_basic (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    Unmarked (resolveWithKeys (keyAccesses kw c.body st) c st p) := by
-  obtain ⟨d, ss, he⟩ : ∃ d ss, writtenSteps c p = (d, ss) := ⟨(writtenSteps c p).1, (writtenSteps c p).2, rfl⟩
-  simp only [resolveWithKeys, he, unmarked_append, unmarked_flatMap]
-  constructor
-  · split <;> simp
-  · intro n _
-    split <;> simp [wordRead] <;> split <;> simp
+private theorem unmarked_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
+    Unmarked (resolveAccesses kw c st p) :=
+  fun _ h => (resolveAccesses_ordinary h).2.1
 
 omit [DecidableEq Ty] in
 private theorem unmarked_valueRead (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Unmarked (valueRead kw c st p) :=
   fun _ h => by rw [valueRead_mem h]
-
-omit [DecidableEq Ty] in
-theorem unmarked_inputs (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    Unmarked (resolveInputs kw c st p) :=
-  resolveInputs_all (fun s => s.updateTarget = false) (unmarked_basic c st)
-    (unmarked_valueRead c st) (fun _ _ _ => rfl)
-
-omit [DecidableEq Ty] in
-private theorem unmarked_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    Unmarked (resolveAccesses kw c st p) := unmarked_inputs c st p
 
 attribute [local simp] unmarked_resolve unmarked_valueRead
 

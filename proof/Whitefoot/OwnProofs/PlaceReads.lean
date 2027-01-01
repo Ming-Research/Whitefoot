@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.OwnProofs.KeyOrigins
 public import Whitefoot.OwnProofs.FormedFit
 public import Whitefoot.OwnProofs.RowReads
 
@@ -755,10 +754,11 @@ variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace T
 through valid. -/
 theorem keys_valid (ok : keyRejection c a p = none) : ∀ x, KeyRef c p x → FirstEvent.Valid a.holders x := by
   rintro x ⟨i, step, var, through⟩
-  have key : placeRejection c a (keyPlace x) = none :=
-    key_operand_valid ok step (by simp [Body.keyOperand?, var])
+  have key : (c.body.keyVar? i).bind (fun k => placeRejection c a (keyPlace k)) = none :=
+    (key_operand_clean (List.findSome?_eq_none_iff.mp ok (.key i) step)).1
+  rw [var] at key
   have none_ : keyRejection c a (keyPlace x) = none := by
-    unfold keyRejection checkKeySteps
+    unfold keyRejection
     rw [key_below through]
     rfl
   exact (FirstEvent.access (Option.or_eq_none_iff.mpr ⟨key, none_⟩)).1 x through
@@ -928,7 +928,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuati
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (beside : ∀ ls m w, sa = wordRead ls (p.take m) w → (∃ e, p.steps[m]? = some e ∧ e.isSlot = true) →
       ∀ g ∈ gone, g.covers acc.place = false)
-    (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body a) c a p) (matched : accessMatches c.tc val entry s act dests acc sa = true)
+    (mem : sa ∈ directAccesses kw c a p) (matched : accessMatches c.tc val entry s act dests acc sa = true)
     (held : accessHeld c val entry s rt act prior acc sa = true) :
     There c s act (boundSoFar act prior) p acc.place := by
   have bound : ∀ {x : String}, sa.locs = [bindingLoc x] →
@@ -941,7 +941,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuati
     rintro none_ ⟨_, _, _, eq⟩
     rw [none_] at eq
     cases eq
-  unfold resolveWithKeys at mem
+  unfold directAccesses resolveWith at mem
   rcases written : writtenSteps c p with ⟨d, below⟩
   have cut : d = (writtenSteps c p).1 := by rw [written]
   simp only [written] at mem
@@ -1021,7 +1021,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuati
         · exact word rfl _ _ (List.mem_singleton.mp inside)
         · cases inside
       | key i =>
-        simp only [hs, keyAccesses, Body.keyVar?] at inside
+        simp only [hs, keyAccesses, Body.keyVar?, List.nil_append] at inside
         cases found : c.body.syms.find? (·.1 == i) with
         | none => simp [found] at inside
         | some y =>
@@ -1203,36 +1203,19 @@ variable {T : Type} [DecidableEq T] {c : Ctx T} {p : RPlace T}
   {s entry : Store} {rt : Root → Option T} {act : ActId} {gone : List Place}
   {val : Valuation} {prior : List RowEvent} {acc : Access}
 
-theorem direct_forms_range {tc : TypeCells T} {body : Body T} {i : Sym}
-    (ordered : directKeysOrdered tc body [] body.directKeys = true)
-    (defn : (i,p) ∈ body.directKeys) : p.formsRange = true := by
-    suffices ∀ defs pre, directKeysOrdered tc body pre defs = true →
-        (i,p) ∈ defs → p.formsRange = true from this _ _ ordered defn
-    intro defs
-    induction defs with
-    | nil => simp
-    | cons x xs ih =>
-      obtain ⟨j,q⟩ := x
-      intro pre h m
-      simp only [directKeysOrdered, Bool.and_eq_true] at h
-      rcases List.mem_cons.mp m with e | m
-      · cases e
-        have check := h.1.1.2
-        simp only [directByteRange, Bool.and_eq_true] at check
-        exact check.1.1.1
-      · exact ih _ h.2 m
-
 /-- The read of a byte of a direct key is of an element of the range its
-operand forms, and what the element holds, if anything, is a byte. -/
-theorem direct_fresh (ordered : directKeysOrdered c.tc c.body [] c.body.directKeys = true)
-    {i : Sym} (defn : (i,p) ∈ c.body.directKeys) {n : Nat} {ls : List (Loc T)}
+operand forms, and what the element holds, if anything, is a value that is a
+byte. -/
+theorem direct_fresh {i : Sym} {sp : Spell} (slot : c.body.offset? i = some (p,sp)) {n : Nat} {ls : List (Loc T)}
     (held : accessHeld c val entry s rt act prior acc
       ⟨.read, ls, false, none, some (.key ⟨none,i,some n⟩)⟩ = true) :
     ∃ b es, RowEdit.fresh c val entry s rt act (boundSoFar act prior) p = some (.elems b es) ∧ acc.place ∈ es ∧
-      ∀ v, s.get? acc.place = some (.owned v) → (Prelude.KeySet.byte (some v)).isSome = true := by
-  obtain ⟨_,var,found⟩ := (directKeysOrdered_lookup ordered).2 i p defn
+      ∀ h, s.get? acc.place = some h → ∃ v, h = .owned v ∧ (Prelude.KeySet.byte (some v)).isSome = true := by
+  cases var : c.body.keyVar? i with
+  | some x => simp [accessHeld, keyHeld, KeyRead.selection, KeyRead.operand?, var] at held
+  | none =>
   simp only [accessHeld, Option.all_some, keyHeld, KeyRead.selection, KeyRead.operand?,
-    var, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, found, Option.bind_some] at held
+    var, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, slot, Option.map_some, Option.bind_some] at held
   cases fresh : RowEdit.fresh c val entry s rt act (boundSoFar act prior) p with
   | none => simp [fresh] at held
   | some z =>
@@ -1242,15 +1225,37 @@ theorem direct_fresh (ordered : directKeysOrdered c.tc c.body [] c.body.directKe
       simp only [fresh] at held
       obtain ⟨_,_,ok⟩ := any_witness held
       have mem : acc.place ∈ es := List.mem_of_getElem? (beq_iff_eq.mp (Bool.and_eq_true_iff.mp ok).1)
-      refine ⟨b, es, rfl, mem, fun v get => ?_⟩
+      refine ⟨b, es, rfl, mem, fun h get => ?_⟩
       have value := (Bool.and_eq_true_iff.mp ok).2
       simp only [get] at value
-      rw [beq_iff_eq.mp value]
-      rfl
+      cases h with
+      | owned v =>
+        have value : (Prelude.KeySet.byte (some v) == some _) = true := value
+        exact ⟨v, rfl, by rw [beq_iff_eq.mp value]; rfl⟩
+      | ref => cases value
+      | range => cases value
+
+/-- An operand whose range was formed goes through a referent step only from a
+reference variable. -/
+theorem direct_plain {i : Sym} {sp : Spell} (slot : c.body.offset? i = some (p,sp)) {n : Nat} {ls : List (Loc T)}
+    (held : accessHeld c val entry s rt act prior acc
+      ⟨.read, ls, false, none, some (.key ⟨none,i,some n⟩)⟩ = true) (none_ : holderOf c p = none) :
+    .deref ∉ p.steps := by
+  obtain ⟨_, _, fresh, _⟩ := direct_fresh slot held
+  have no := RowOperands.fresh_noDeref fresh
+  rwa [written_none none_] at no
+
+/-- What is read there is no reference. -/
+theorem direct_owned {i : Sym} {sp : Spell} (slot : c.body.offset? i = some (p,sp)) {n : Nat} {ls : List (Loc T)}
+    (held : accessHeld c val entry s rt act prior acc
+      ⟨.read, ls, false, none, some (.key ⟨none,i,some n⟩)⟩ = true) {h : Held} (get : s.get? acc.place = some h) :
+    h.targets = none := by
+  obtain ⟨_, _, _, _, value⟩ := direct_fresh slot held
+  obtain ⟨_, rfl, _⟩ := value h get
+  rfl
 
 theorem direct_key_there (law : LawfulCells c.tc)
-    (ordered : directKeysOrdered c.tc c.body [] c.body.directKeys = true)
-    {i : Sym} (defn : (i,p) ∈ c.body.directKeys)
+    {i : Sym} {sp : Spell} (slot : c.body.offset? i = some (p,sp)) (range : p.formsRange = true)
     (sibs : SibsO (RowOperands.startSel c (formationStore entry s act p.root) act (boundSoFar act prior) p))
     (ground : Ground c s rt act (boundSoFar act prior) gone acc.place p)
     (beside : ∀ g ∈ gone, g.covers acc.place = false)
@@ -1260,60 +1265,8 @@ theorem direct_key_there (law : LawfulCells c.tc)
       ⟨.read, ls, false, none, some (.key ⟨none,i,some n⟩)⟩ = true) :
     OwnOrigin c s act (boundSoFar act prior) p acc.place.root ∧
       s.placeExists acc.place = true ∧ s.holds acc.place = true := by
-  obtain ⟨_, _, fresh, mem, _⟩ := direct_fresh ordered defn held
-  obtain ⟨_,typed⟩ := direct_address (direct_forms_range ordered defn) sibs fresh
+  obtain ⟨_, _, fresh, mem, _⟩ := direct_fresh slot held
+  obtain ⟨_,typed⟩ := direct_address range sibs fresh
   exact direct_there law ground beside parts root fresh mem (typed _ mem)
 
 end Kernel.PlaceReads
-
-namespace Kernel.FirstAccess
-open PlaceReads
-variable {T : Type} [DecidableEq T] {c : Ctx T} {i j : Sym} {p : RPlace T} {x : String}
-
-theorem directSteps {tc : TypeCells T} {b : Body T} {prior : List Sym}
-    {defs : List (Sym × RPlace T)} {i : Sym} {q : RPlace T}
-    (order : directKeysOrdered tc b prior defs = true) (defn : (i, q) ∈ defs) :
-    stepsTyped tc b q = true := by
-  induction defs generalizing prior with
-  | nil => cases defn
-  | cons pair rest ih =>
-    obtain ⟨j, r⟩ := pair
-    simp only [directKeysOrdered, directByteRange, Bool.and_eq_true] at order
-    rcases List.mem_cons.mp defn with eq | later
-    · cases eq
-      exact order.1.1.2.1.1.2
-    · exact ih order.2 later
-
-/-- The primitive element check follows the saved dependency even
-when the current key is a direct range. -/
-theorem input_key_typed {defs : List (Sym × RPlace T)} {prior : List Sym}
-    (order : directKeysOrdered c.tc c.body prior defs = true)
-    (mem : (i, p) ∈ defs) (step : .key j ∈ p.steps) (saved : c.body.keyVar? j = some x) :
-    KeyTyped c x := by
-  induction defs generalizing prior with
-  | nil => cases mem
-  | cons pair rest ih =>
-    obtain ⟨k, q⟩ := pair
-    simp only [directKeysOrdered, Bool.and_eq_true] at order
-    rcases List.mem_cons.mp mem with eq | later
-    · cases eq
-      have available : keyAvailable c.tc c.body prior j = true :=
-        List.all_eq_true.mp order.1.2 _ step
-      unfold Body.keyVar? at saved
-      rw [← List.head?_filter] at saved
-      unfold keyAvailable at available
-      split at available
-      · rename_i empty
-        rw [empty] at saved
-        cases saved
-      · rename_i _ y only
-        rw [only] at saved
-        obtain rfl : y = x := Option.some.inj saved
-        split at available
-        · rename_i t decl
-          exact ⟨t, decl, (Bool.and_eq_true_iff.mp available).2⟩
-        · cases available
-      · cases available
-    · exact ih order.2 later
-
-end Kernel.FirstAccess

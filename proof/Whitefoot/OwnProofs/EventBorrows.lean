@@ -281,12 +281,9 @@ theorem EventJudged.argument_place (J : EventJudged c a e) (mem : (k, q) ∈ e.a
           | lit v => cases hp
           | use q m => exact hp⟩)
     obtain ⟨l, r, hx⟩ := List.append_of_mem hy
-    have offsets := no_offsets args a fun y hy q hq => J.plain (fun _ _ _ _ h => by cases h) q (places y hy q hq)
-    obtain ⟨_, _, judged, _⟩ := J.operand (lead := fun _ => []) (rest := fun _ _ => [])
-      (fun _ _ => by rw [List.nil_append, List.append_nil]; rfl) (.start J.inv J.good.liveNodup) clean offsets places hx hq
-      oneRead
-    obtain ⟨U, F⟩ := judged q .self
-    exact ⟨places y hy q hq, F.parts, fun x hx => U.valid x (.inl hx),
+    obtain ⟨⟨b, U, _⟩, parts, _⟩ := J.operand (lead := fun _ => []) (rest := fun _ _ => [])
+      (fun _ _ => by rw [List.nil_append, List.append_nil]; rfl) clean places hx hq oneRead
+    exact ⟨places y hy q hq, parts, fun x hx => U.valid x (.inl hx),
       fun x hx => U.operands.restricts.live x (U.ready.2 x hx)⟩
   | update p f args ws =>
     have ok := RowShares.update_checked J.clean
@@ -298,8 +295,7 @@ theorem EventJudged.argument_place (J : EventJudged c a e) (mem : (k, q) ∈ e.a
       exact ⟨List.mem_cons_self, no_part ok, ready.1, ready.2⟩
     · obtain ⟨y, hy, hq⟩ := listed_argument mem
       obtain ⟨l, r, hx⟩ := List.append_of_mem hy
-      obtain ⟨_, judged, _⟩ := argument_state J hx hq oneRead
-      obtain ⟨U, parts, _⟩ := judged q .self
+      obtain ⟨⟨b, U, _⟩, parts, _⟩ := argument_state J hx hq oneRead
       exact ⟨(update_judged J).1 y hy q hq, parts, fun x hx => U.valid x (.inl hx),
         fun x hx => U.operands.restricts.live x (U.ready.2 x hx)⟩
   | _ => simp [Ev.argPlaces] at mem

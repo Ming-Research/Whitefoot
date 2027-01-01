@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeStatements
+public import Whitefoot.DescribeStatements.Premises
 public import Whitefoot.OwnProofs.Interface
 
 /-!

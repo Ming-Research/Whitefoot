@@ -67,7 +67,7 @@ private theorem does_handle (row : Evaluates R src env start m prior s f st stra
   have before := along.inRow stood.valid.validWith edge
   cases fin with
   | stops why =>
-    have took := row.expressions.places s f strand row.ready row.at_ fn row.fn_ tree rd fuel f.point.pos id
+    have took := row.expressions.places s f strand row.ordinary row.ready row.at_ fn row.fn_ tree rd fuel f.point.pos id
       row.reads fuel (Nat.le_refl _) p place (.inl typed) .plain name acts q gives [act] _ a held acc before
       ⟨fun z => .read z.place next, a.store, stood.path, keepsComplete_refl _⟩ _ walk
     rw [← List.append_assoc] at edge
@@ -96,7 +96,7 @@ private theorem does_handle (row : Evaluates R src env start m prior s f st stra
       have full := lookup_walk (i := i) walk defined got
       obtain ⟨b, out, taken, same, left⟩ := row.expressions.handleValue s f strand row.at_ fn row.fn_ tree rd fuel
         row.reads measure p place typed name acts q gives act reading _ _ _ acc before
-        (.inl ⟨row.ready, next, stood.path⟩) _ _ _ full
+        (.inl ⟨row.ordinary, row.ready, next, stood.path⟩) _ _ _ full
       have rootless := Formed.rootless_append (Formed.place_rootless gives)
         (Formed.rootless_cons (Formed.reading_rootless _ _ _ reading) Formed.rootless_nil)
       have after := along.step taken (places_stay taken rootless)

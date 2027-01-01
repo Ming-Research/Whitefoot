@@ -212,8 +212,21 @@ end
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+/-- Whether what is left of a row can be of `node`, as far as the references the
+node prepares go: the row of a node that prepares any ends by going to a point
+that saves exactly them, each under its name with the value its variable holds
+[PAR-1]. -/
+def savesPrepared [PointReading P] (act : ActId) (node : Node Ty) (row : Row P) (now : Store) : Bool :=
+  (node.evs.all fun e => e.preparedName.isNone) || match row with
+    | .finish (.goto q) => (PointReading.saved q).any fun refs =>
+      node.evs.map Ev.preparedName == refs.map (fun x => some x.1) &&
+        refs.all fun x => (now.root? (.binding act x.1)).any x.2.sameRef
+    | .finish _ | .outside _ => false
+    | _ => true
+
 /-- At every running frame, each access its row attempts, completed or stuck,
-is its node's next (`attemptRealizes`). Part L2's construct table owes it, as
+is its node's next (`attemptRealizes`), and the row saves the references its
+node prepares (`savesPrepared`). Part L2's construct table owes it, as
 it owes `RealizesProgram` for the rows that complete. -/
 def RowsAttemptTheirNode [PointReading P] (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
@@ -222,7 +235,9 @@ def RowsAttemptTheirNode [PointReading P] (R : Realized C P Ty) : Prop :=
     nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
     (Code.rowAt R.code f.point f.act).attemptsAll st.reach
       (attemptRealizes c R.prog R.nodeOf st.reach (readFrames R.nodeOf st.frames) (R.val m f) m.store f.readAct
-        (rowStoreBefore R.code m st f) a node) m.store [] = true
+        (rowStoreBefore R.code m st f) a node) m.store [] = true ∧
+      (Code.rowAt R.code f.point f.act).attemptsAll st.reach
+        (fun row now _ => savesPrepared f.readAct node row now) m.store [] = true
 
 end
 
@@ -317,12 +332,6 @@ def Ev.captures (e : Ev Ty) : List Sym :=
     | .formRange _ _ lo hi => [lo, hi]
     | _ => []
 
-/-- The captured values a step takes as offsets or endpoints: all but the
-reference a map's key is read through [OP-4]. -/
-def StepR.offsets : StepR Ty → List Sym
-  | .key _ => []
-  | s => s.syms
-
 /-- The captured values an event's places take as offsets or endpoints, those
 its guard reads included. -/
 def Ev.offsets (e : Ev Ty) : List Sym :=
@@ -330,25 +339,6 @@ def Ev.offsets (e : Ev Ty) : List Sym :=
     match e with
     | .formRange _ _ lo hi => [lo, hi]
     | _ => []
-
-def RPlace.keyInputs (prior : Sym → List (RPlace Ty)) (p : RPlace Ty) : List (RPlace Ty) :=
-  p.steps.flatMap fun
-    | .key i => prior i
-    | _ => []
-
-/-- Only uses of a direct definition evaluate its operand [OP-4]. The place
-of a computed offset is evaluated where it is used too, with its own keys. -/
-def Ev.keyInputs (e : Ev Ty) (b : Body Ty) : List (RPlace Ty) :=
-  let inputs := foldKeyOrigins (fun prior _ p => p.keyInputs prior ++ [p]) b.directKeys (fun _ => [])
-  let places := e.places ++ e.guardPlaces
-  let offsets := places.flatMap (computedInputs b b.inlineOffsets)
-  (places ++ offsets).flatMap (RPlace.keyInputs inputs) ++ offsets
-
-def Ev.capturesIn (e : Ev Ty) (b : Body Ty) : List Sym :=
-  e.captures ++ (e.keyInputs b).flatMap (·.steps.flatMap StepR.syms)
-
-def Ev.offsetsIn (e : Ev Ty) (b : Body Ty) : List Sym :=
-  e.offsets ++ (e.keyInputs b).flatMap (·.steps.flatMap StepR.offsets)
 
 variable [DecidableEq Ty]
 
@@ -366,27 +356,42 @@ REF-2, OP-4]. -/
 def AState.readable (st : AState Ty) (x : String) : Bool :=
   st.live.contains x || (st.holders.find? (·.name == x)).any (·.invalid.isNone)
 
+/-- The same root, type and binding checks for an integer operand as
+for an explicit read. Guard holders include the newly bound states. -/
+def operandNamed (c : Ctx Ty) (before st : AState Ty) (q : RPlace Ty) : Bool :=
+  (match q.root with | .binding _ | .constant _ => true | _ => false) &&
+  (accessRejection c st q).isNone && stepsTyped c.tc c.body q &&
+  layoutTyped c.tc c.body q && keysTyped c.tc c.body q &&
+  ((q.steps.flatMap StepR.syms).all fun i =>
+    (c.body.syms.find? (·.1 == i)).all fun s => before.readable s.2) &&
+  ((q.steps.flatMap StepR.offsets).all fun i =>
+    (c.body.syms.find? (·.1 == i)).all fun s => !c.body.isRef s.2)
+
+def operandsNamed (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
+  let ps := e.operandPlaces c.body
+  let gs := e.guardPlaces.flatMap (·.innerPlaces c.body)
+  ps.all (operandNamed c st st) && gs.all (operandNamed c st (evStep c st e).1) &&
+    readsKept ((ps.flatMap fun p => p.steps.flatMap StepR.syms).filterMap fun i =>
+      (c.body.syms.find? (·.1 == i)).map (·.2)) (evAccesses oneRead c st 0 e)
+
 /-- Whether each place an event of a reached node names, or its guard reads,
 is rooted at a binding or a named constant, and each captured value it is
 resolved with is read from a binding that holds one then: a live binding or a
 valid reference variable before the event (`AState.readable`), consumed by no
 earlier access of it [OWN-17, REF-2]. An offset or endpoint is the value of an
-integer binding, never a reference variable's, so a subscript read through a
-reference, `xs[r^]`, is a read of `r^` before the event and its symbol has no
-binding: a consumption that ends `r` leaves `r` itself, which the other two
-conditions do not see. Chapter 7's analysis judges a place's own root and the
-reference a map's key is read through, not the binding a subscript's value is
-read from. That no write is of a constant [CONST-2] is
+integer binding, never a reference variable's, while a composite subscript such as `xs[r^]` names its
+own place, checked at the selector after earlier operands. That no write is of a constant [CONST-2] is
 `rowsCover`'s. Part L2's construct table gives a program this form once #762
 reads both views of it from one source. -/
 def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   programEvsAll tc pr prog fun _ b c st e =>
-    ((e.places ++ e.guardPlaces ++ e.keyInputs b).all fun p => match p.root with
+    operandsNamed c st e &&
+    ((e.places ++ e.guardPlaces).all fun p => match p.root with
       | .binding _ | .constant _ => true
       | _ => false) &&
-    ((e.capturesIn b).all fun i => (b.syms.find? (·.1 == i)).all fun s => st.readable s.2) &&
-    ((e.offsetsIn b).all fun i => (b.syms.find? (·.1 == i)).all fun s => !b.isRef s.2) &&
-    readsKept ((e.capturesIn b).filterMap fun i => (b.syms.find? (·.1 == i)).map (·.2)) (evAccesses oneRead c st 0 e)
+    (e.captures.all fun i => (b.syms.find? (·.1 == i)).all fun s => st.readable s.2) &&
+    (e.offsets.all fun i => (b.syms.find? (·.1 == i)).all fun s => !b.isRef s.2) &&
+    readsKept (e.captures.filterMap fun i => (b.syms.find? (·.1 == i)).map (·.2)) (evAccesses oneRead c st 0 e)
 
 /-- Whether no reached event writes or consumes a part of the state of a
 statement on a read-only handle: by an access of its own, by a callee's

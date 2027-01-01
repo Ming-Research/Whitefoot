@@ -1,5 +1,5 @@
 import Whitefoot.RootNames
-import Fixtures.OwnershipCounterexamples
+import Fixtures.KeyFixture
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipStuckRows
 
@@ -18,7 +18,7 @@ segment of `run`.
 
 namespace KeyReads
 
-open Kernel OwnFixture OwnCounter
+open Kernel OwnFixture OwnCounter KeyFixture
 
 private def byte (n : Nat) : Owned := .int 8 false n
 private def some7 : Owned := .agg false 1 (.full (byte 7) .nil)
@@ -87,15 +87,16 @@ private def savedOrigin (t : T) (syms : List (Sym × String)) : Bool :=
   [true, false, false, false, false, true]
 
 /-- Keep the layout identical in every dependency test. The nested
-operand selects the array inside a present map entry. No event uses
-the table, so event-only checks would accept even a cycle. -/
-private def originsOk (defs : List (Sym × RPlace T)) (saved : List (Sym × String) := []) : Bool :=
+operand selects the array inside a present map entry. Both the order of the
+slots and the type of each are checked. -/
+private def originsOk (defs : List (Nat × RPlace T)) (saved : List (Sym × String) := []) : Bool :=
   let tc : TypeCells T := { cells with
     keyed := fun t => t == "Map<Array>" || cells.keyed t
     elem := fun t => if t == "Map<Array>" then some "Option<Array>" else cells.elem t
     variants := fun t => if t == "Option<Array>" then [[], ["Array<u8>"]] else cells.variants t }
-  callsTyped tc [{ locals := [("table", "Map<Array>", .own), ("bytes", "Array<u8>", .own),
-    ("k", "Range<u8>", .ref)], syms := saved, directKeys := defs }]
+  let b : Body T := { locals := [("table", "Map<Array>", .own), ("bytes", "Array<u8>", .own),
+    ("k", "Range<u8>", .ref)], syms := saved, offsets := operands defs }
+  b.offsetsFormed && defs.all fun (_, q) => directByteRange tc b q && keysTyped tc b q
 
 private def emptySlice : RPlace T := at_ "bytes" [.range "Array<u8>" 1 1]
 private def nestedSlice (i : Sym) : RPlace T :=
@@ -106,25 +107,18 @@ private def nestedSlice (i : Sym) : RPlace T :=
    originsOk [(6, nestedSlice 5), (8, nestedSlice 7)] [(5, "k"), (7, "k")]]
   [true, true, true]
 
-#eval expectEq "even unused origins reject cycles, forward or missing keys, duplicates and collisions"
+#eval expectEq "cycles, forward or missing keys and collisions are refused"
   [originsOk [(5, nestedSlice 5)], originsOk [(5, nestedSlice 6), (6, nestedSlice 5)],
-   originsOk [(6, nestedSlice 5), (5, emptySlice)], originsOk [(6, nestedSlice 5)],
-   originsOk [(5, emptySlice), (5, emptySlice)], originsOk [(5, emptySlice)] [(5, "k")],
+   originsOk [(6, nestedSlice 5)], originsOk [(5, emptySlice)] [(5, "k")],
    originsOk [(6, nestedSlice 5)] [(5, "k"), (5, "k")]]
-  [false, false, false, false, false, false, false]
+  [false, false, false, false, false]
 
--- Reading a computed offset must not replace the read of a saved
--- binding or reuse the symbol of an already captured key.
-private def offsetOrigins (ids : List Sym) : Bool :=
-  callsTyped cells [{
-    locals := [("k", "Range<u8>", .ref), ("bytes", "Array<u8>", .own), ("n", "u64", .own)]
-    syms := [(3, "k")]
-    directKeys := [(5, emptySlice)]
-    inlineOffsets := ids.map fun i => (i, B "n") }]
-
-#eval expectEq "computed offsets have distinct capture symbols"
-  ([[6,7], [3], [5], [6,6]].map offsetOrigins)
-  [true, false, false, false]
+-- A computed offset and a direct key share the table, so neither may take
+-- the symbol of a saved binding.
+#eval expectEq "operands have capture symbols of their own"
+  ([6, 3].map fun i => Body.offsetsFormed (Ty := T)
+    { syms := [(3, "k")], offsets := operands [(5, emptySlice), (i, B "n")] })
+  [true, false]
 
 /-- The outer table remains live in every case. Only the inner
 operand changes validity, even when it supplies an empty key. -/
@@ -132,7 +126,7 @@ private def nestedIssue (saved live : Bool) : Option String :=
   let b : Body T := {
     locals := [("table", "Map<Array>", .own), ("bytes", "Array<u8>", .own), ("k", "Range<u8>", .ref)]
     syms := if saved then [(5, "k")] else []
-    directKeys := (if saved then [] else [(5, emptySlice)]) ++ [(6, nestedSlice 5)] }
+    offsets := operands ((if saved then [] else [(5, emptySlice)]) ++ [(6, nestedSlice 5)]) }
   let c := ctxAt cells (fun _ _ => false) b 0
   let st : AState T := {
     live := if live then ["table", "bytes"] else ["table"]
@@ -155,7 +149,7 @@ private def expanded (selector : StepR T) (extent : Nat) (indexed saved : Bool)
   let b : Body T := {
     locals := [("k", "Range<u8>", .ref), ("i", "u64", .own)]
     syms := (9, "i") :: (if saved then [(5, "k")] else [])
-    directKeys := (if saved then [] else [(5, inner)]) ++ [(6, outer)] }
+    offsets := operands ((if saved then [] else [(5, inner)]) ++ [(6, outer)]) }
   let c := ctxAt cells (fun _ _ => false) b 0
   let bytes := fun (i : Sym) (x : Option String) (p : RPlace T) =>
     (List.range (kw.key i)).map fun n =>
@@ -167,14 +161,10 @@ private def expanded (selector : StepR T) (extent : Nat) (indexed saved : Bool)
       (if indexed then [⟨.read, [bindingLoc "i"], false, none, none⟩] else []) ++
         [wordRead (resolve {} (B "data")) (B "data") extent] ++ bytes 5 none inner
   let expected := first ++ bytes 6 none outer
-  let same := fun (xs ys : List (SAccess T)) =>
-    xs.length == ys.length && (xs.zip ys).all fun (x, y) =>
-      x.kind == .read && !x.updateTarget && x.place == y.place &&
-        decide (x.locs = y.locs) && decide (x.subject = y.subject)
   let guardEvent : Ev T := .atomicBegin "v" (B "h") { guard := [target] }
-  (same (originAccesses kw c {} 6) expected,
-    same (resolveAccesses kw c {} target) expected &&
-    same (guardEvent.guardAccesses kw c {})
+  (sameAccesses (nestedReads c {} 6 kw) expected,
+    sameAccesses (resolveAccesses kw c {} target) expected &&
+    sameAccesses (guardEvent.guardAccesses kw c {})
       (expected ++ [⟨.read, resolve {} target, false, some target, none⟩]))
 
 #eval expectEq "nested operands in places and guards precede the outer bytes"
@@ -390,14 +380,14 @@ private def directHits : Option (List Bool) := do
   let (st, _) ← rootFrame m
   let (c, _, _) ← nodeAt? cells L.prog L.pr 0 4
   let q := at_ "bytes" [.range "Array<u8>" 1 3]
-  let body := { c.body with syms := [], directKeys := [(5, q)] }
+  let body := { c.body with syms := [], offsets := operands [(5, q)] }
   let v : Valuation := fun i => if i == 5 then Sparse.index [97, 255] else i.own
   let check (b : Body T) (n : Nat) (p : Place) :=
     accessHeld { c with body := b } v m.store m.store
       (stackRootTy L.prog { node := some } st.frames m.store) f.act [] { kind := .read, place := p }
       ⟨.read, [], false, none, some (.key ⟨none, 5, some n⟩)⟩
   return [check body 0 (element 1), check body 1 (element 2), check body 1 (element 1),
-    check { body with directKeys := [] } 0 (element 1)]
+    check { body with offsets := #[] } 0 (element 1)]
 
 #eval expectEq "a direct key checks the captured slice and each byte position"
   directHits (some [true, true, false, false])

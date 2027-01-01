@@ -14,11 +14,10 @@ value taken. The judgment keeps each other argument's place apart from the
 target (`target_apart`), and what is not under the target is still there
 (`TakenPlaces`), so the argument's accesses go on (`taken_goes`). None of them
 overlaps the place taken (`taken_left`). The bytes of a
-map's key read through a reference are not compared with the target as its place
-is. The judgment refuses a key read through a reference the take ends
+map's key in an argument are not compared with the target as its place is. The
+judgment refuses a key read through a reference the take ends
 (`laterArgumentRejections`), so the target is not at or above them
-(`update_start`). The operand of another key, and each computed offset, is
-compared as a place of its own (`target_inputs_apart`).
+(`key_outlives`).
 -/
 
 @[expose] public section
@@ -47,7 +46,7 @@ variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {a : AState
 /-- The read of a byte of a key the place `p` names is at the locations of the
 reference that key is read through, and of an element it selects. What the
 element holds, if anything, is a byte. -/
-theorem byte_place (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body a) c a p) (byte : KeyByte sa) {val : Valuation} {entry s : Store}
+theorem byte_place (mem : sa ∈ directAccesses kw c a p) (byte : KeyByte sa) {val : Valuation} {entry s : Store}
     {rt : Root → Option Ty} {act : ActId} {prior : List RowEvent} {acc : Access}
     (held : accessHeld c val entry s rt act prior acc sa = true) :
     ∃ k b es, KeyRef c p k ∧ sa.locs = resolve a (keyPlace k) ∧
@@ -72,7 +71,7 @@ theorem byte_place (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body a) c a p
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with h | h <;> exact word _ _ _ h
     · cases h
-  unfold resolveWithKeys at mem
+  unfold directAccesses resolveWith at mem
   rcases written : writtenSteps c p with ⟨m, below⟩
   simp only [written] at mem
   rcases List.mem_append.mp mem with head | later
@@ -110,7 +109,7 @@ theorem byte_place (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body a) c a p
         · exact (word _ _ _ (List.mem_singleton.mp inside)).elim
         · cases inside
       | key i =>
-        simp only [hs, keyAccesses, Body.keyVar?] at inside
+        simp only [hs, keyAccesses, Body.keyVar?, List.nil_append] at inside
         cases found : c.body.syms.find? (·.1 == i) with
         | none => simp [found] at inside
         | some y =>
@@ -155,14 +154,14 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
     (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d.context (d.after pre) p]) ++
       (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left'))
     (reads : ∀ s ∈ left', s.kind = .read) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q)
-    {w : RPlace Ty} (reached : Supplier d.context.body q w) (at_ : Names d.widths d.context (d.after pre) w sa)
+    (at_ : sa ∈ resolveAccesses d.widths d.context (d.after pre) q ∨
+      ∃ kind, kind ≠ .write ∧ sa = ⟨kind, resolve (d.after pre) q, false, some q, none⟩)
     (T : Tries d acc value sa) :
-    ∃ b a, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [a.place] w ∧
+    ∃ b a, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [a.place] q ∧
+      (∀ u ∈ q.innerPlaces d.b, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [a.place] u) ∧
       (RowEvent.accesses d.events)[(nodeAccesses d.widths d.context d.input pre).length +
         (resolveAccesses d.widths d.context (d.after pre) p).length]? = some a ∧ a.place.overlaps acc.place = false := by
-  obtain ⟨b, judged, struck, outlives⟩ := argument_state I.judged hx hq d.widths
-  obtain ⟨J, parts, keep⟩ := judged w reached
-  obtain ⟨free, apart⟩ := keep take
+  obtain ⟨⟨b, J, inner⟩, parts, struck, free⟩ := argument_state I.judged hx hq d.widths
   have O := J.operands
   have plain : ∀ y ∈ l.flatMap (takes d.context), d.b.isRef y = false := fun y hy => O.plain hy
   have ok := RowShares.update_checked (d.clean I.split)
@@ -208,57 +207,76 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
   rename_i y fresh₂
   have hT : a.place ∈ y.places := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held₂).1).1
   have reach : Reaches I p y := reaches_of_fresh (I.recut path₂) same namedp.root validp fresh₂
-  have cap : ∀ z, Captured d.context w z → a.place.root ≠ .binding d.f.act z := fun z hz root =>
-    free z hz l₂ hl₂ ((RowKept.root_known l₂).trans
+  have cap : ∀ u ∈ q :: q.innerPlaces d.b, ∀ z, Captured d.context u z → a.place.root ≠ .binding d.f.act z :=
+    fun u hu z hz root => free take u hu z hz l₂ hl₂ ((RowKept.root_known l₂).trans
       (matched_root (d := d.cut I.path₁) (u := s₂) (I.under memp l₂ hl₂) conc₂ root))
-  have U : Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [a.place] w :=
-    ⟨O, fun z hz => (O.dead z hz).2, E.carries, J.ready, J.keys, J.named, parts, fun z hz => ⟨(J.captured z hz).1, (J.captured z hz).2,
-      fun g hg => by
+  have usable : ∀ u ∈ q :: q.innerPlaces d.b,
+      Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [a.place] u := by
+    intro u hu
+    obtain ⟨V, clean⟩ : Judges d.context (d.after pre) b (l.flatMap (takes d.context)) u ∧ namesPart u = false := by
+      rcases List.mem_cons.mp hu with rfl | h
+      · exact ⟨J, parts⟩
+      · exact inner u h
+    exact ⟨O, fun z hz => (O.dead z hz).2, E.carries, V.ready, V.keys, V.named, clean, fun z hz =>
+      ⟨(V.captured z hz).1, (V.captured z hz).2, fun g hg => by
         rw [List.mem_singleton.mp hg]
-        exact Bool.eq_false_iff.mpr fun c => cap z hz (ov_covers_iff.mp c).1.symm⟩⟩
-  have valid : ∀ y, holderOf d.context w = some y → FirstEvent.Valid (d.after pre).holders y :=
+        exact Bool.eq_false_iff.mpr fun c => cap u hu z hz (ov_covers_iff.mp c).1.symm⟩⟩
+  refine ⟨b, a, usable q List.mem_cons_self, fun u hu => usable u (.tail _ hu), made, ?_⟩
+  have names : Names d.widths d.context (d.after pre) q sa :=
+    at_.elim .resolves fun ⟨kind, nw, eq⟩ => .itself kind false nw eq
+  obtain ⟨u, hu, direct, selected⟩ := names.source
+  have U := usable u hu
+  have valid : ∀ y, holderOf d.context u = some y → FirstEvent.Valid (d.after pre).holders y :=
     fun y hy => U.valid y (.inl hy)
-  refine ⟨b, a, U, made, ?_⟩
+  have apart : sa.place ≠ none ∨ DirectByte sa → ∀ t ∈ resolve (d.after pre) p, ∀ r ∈ resolve (d.after pre) u,
+      overlapsLoc d.context.tc d.context.proves t r = false := by
+    intro place
+    rcases selected rfl place with eq | src
+    · subst u
+      exact target_apart I.judged take (by rw [hx]; simp) hq
+    · exact inner_apart I.judged take (by rw [hx]; simp) hq src
   obtain ⟨_, m, hm, conc⟩ := RowOwners.match_loc T.matched (by
-    rcases at_ with res | ⟨_, _, _, rfl⟩
-    · exact res.plain
+    rcases direct with ⟨res⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
+    · exact OffWord.resolve sa (OffsetReads.direct res)
+    · rfl
     · rfl)
-  rcases at_ with (res | ⟨i, n, defn, rfl⟩) | ⟨kind, mark, nw, rfl⟩
+  rcases direct with ⟨res⟩ | ⟨slot, range, rfl⟩ | ⟨kind, mark, nw, rfl⟩
   · by_cases byte : KeyByte sa
     · obtain ⟨k, _, _, ref, locs, fresh, within, holds⟩ := byte_place res byte T.held
       have validk : ∀ y, holderOf d.context (keyPlace k) = some y → FirstEvent.Valid (d.after pre).holders y := by
         intro y hy
         obtain rfl := Option.some.inj (ref.holder.symm.trans hy)
         exact U.valid k (.inr ref)
+      have typed : KeyTyped d.context k := by
+        obtain ⟨i, step, var, _⟩ := ref
+        exact U.named.keyed i (written_sub step) k var
       have off := E.off (U.key_placed ref (locs ▸ hm)) (I.under mem m hm) conc
       exact E.byte_beside holds off (E.prefix_beside reach hT validp (.inl ⟨k, rfl⟩) validk
-        (outlives take k (J.keys k ref)) fresh within fun cover => off (ov_covers_iff.mp cover).1)
+        (key_outlives I.judged take (by rw [hx]; simp) hq hu ref typed) fresh within fun cover => off (ov_covers_iff.mp cover).1)
     have off := E.off (U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.direct
-      (fun z hz => (J.captured z hz).2) res byte hm) (I.under mem m hm) conc
-    rcases resolve_reads res byte with ⟨z, locs, _, why⟩ | ⟨n, j, s, rfl, index, slot, through⟩
+      (fun z hz => (U.captured z hz).2.1) res byte hm) (I.under mem m hm) conc
+    rcases resolve_reads res byte with ⟨z, locs, _, why⟩ | ⟨n, w, s, rfl, index, slot, through⟩
     · have whole := at_binding T.matched locs
       rw [whole]
       refine ov_overlaps_of_root ?_
       rcases why with holder | hz | state
       · exact E.not_ref (RowOperands.holder_some holder).1
-      · exact cap z hz
+      · exact cap u hu z hz
       · exact (U.no_state z state).elim
-    · refine E.word_beside reach hT validp (b := w.take n) J.named.root (fun z hz => valid z ?_) slot
-        (extra := w.steps.drop (n + 1)) ?_ T.held off
+    · refine E.word_beside reach hT validp (b := u.take n) U.named.root (fun z hz => valid z ?_) slot
+        (extra := u.steps.drop (n + 1)) ?_ T.held off
       · rw [← through, FirstEvent.holder_extend _ _ _ (by simp)]
         exact hz
       · rw [cut_whole index]
-        exact apart
-  · obtain ⟨_, _, fresh, within, _⟩ := direct_fresh (c := d.context) I.judged.inputs.order defn T.held
-    refine E.place_beside reach hT validp J.named.root valid apart fresh within
-      (E.off (U.located hm fun through => ?_) (I.under mem m hm) conc)
-    have no := RowOperands.fresh_noDeref fresh
-    rwa [written_none through] at no
+        exact apart (.inl (by simp [wordRead]))
+  · obtain ⟨_, _, fresh, within, _⟩ := direct_fresh (c := d.context) slot T.held
+    exact E.place_beside reach hT validp U.named.root valid (apart (.inr ⟨_, _, rfl⟩)) fresh within
+      (E.off (U.located hm (direct_plain slot T.held)) (I.under mem m hm) conc)
   · have held := T.held
     simp only [accessHeld] at held
     split at held
     · rename_i sel fresh
-      exact E.place_beside reach hT validp J.named.root valid apart fresh
+      exact E.place_beside reach hT validp U.named.root valid (apart (.inl (by simp))) fresh
         (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1)
         (E.off (U.located hm (Usable.plain T.held)) (I.under mem m hm) conc)
     · cases held
@@ -271,16 +289,17 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
     (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d.context (d.after pre) p]) ++
       (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left'))
     (reads : ∀ s ∈ left', s.kind = .read) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q)
-    {w : RPlace Ty} (reached : Supplier d.context.body q w) (at_ : Names d.widths d.context (d.after pre) w sa)
+    (at_ : sa ∈ resolveAccesses d.widths d.context (d.after pre) q ∨
+      ∃ kind, kind ≠ .write ∧ sa = ⟨kind, resolve (d.after pre) q, false, some q, none⟩)
     (T : Tries d acc value sa) : GoesOn d acc := by
-  obtain ⟨b, a, U, _, apart⟩ := taken_left I take eq count hx before reads hq reached at_ T
+  obtain ⟨b, a, U, inner, _, apart⟩ := taken_left I take eq count hx before reads hq at_ T
   have mem : sa ∈ accs d pre (.update p f args ws) := by rw [eq]; simp
   have only : ∀ g ∈ [a.place], g.covers acc.place = false := by
     intro g hg
     rw [List.mem_singleton.mp hg]
     exact (Bool.or_eq_false_iff.mp apart).1
-  rcases at_ with res | ⟨kind, mark, nw, rfl⟩
-  · exact U.resolves res mem T (fun _ => only) (fun _ _ _ _ _ _ => only) fun _ _ _ _ => only
+  rcases at_ with res | ⟨kind, nw, rfl⟩
+  · exact U.resolves res mem T only inner
   · exact U.takes nw mem T only
 
 /-- After a target that was read, the boundary's store is as it was but for the
@@ -292,10 +311,10 @@ theorem read_left (I : Inside d pre post (.update p f args ws)) (take : ¬ targe
     (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d.context (d.after pre) p]) ++
       (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left'))
     (reads : ∀ s ∈ left', s.kind = .read) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q) :
-    ∃ b, ∀ w, Supplier d.context.body q w →
-      Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [] w := by
-  obtain ⟨b, judged, struck, _⟩ := argument_state I.judged hx hq d.widths
-  have O := (judged q .self).1.operands
+    ∃ b, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [] q ∧
+      InnerJudges d.context (d.after pre) b (l.flatMap (takes d.context)) q := by
+  obtain ⟨⟨b, J, inner⟩, parts, struck, _⟩ := argument_state I.judged hx hq d.widths
+  have O := J.operands
   have plain : ∀ y ∈ l.flatMap (takes d.context), d.b.isRef y = false := fun y hy => O.plain hy
   have le : (RowEvent.accesses I.acc₁).length ≤ (RowEvent.accesses d.events).length := by
     have : (RowEvent.accesses d.events).length = _ := count
@@ -313,10 +332,8 @@ theorem read_left (I : Inside d pre post (.update p f args ws)) (take : ¬ targe
       · rcases List.mem_append.mp hs with hs | hs
         · exact (struck s hs nonread).2
         · exact absurd (reads s hs) nonread) d.path le (Nat.le_refl _)
-  refine ⟨b, fun w reached => ?_⟩
-  obtain ⟨J, parts, _⟩ := judged w reached
-  exact ⟨O, fun z hz => (O.dead z hz).2, .of_roots plain (d.acts.trans (d.cut I.path₁).acts.symm) roots, J.ready, J.keys, J.named,
-    parts, fun z hz => ⟨(J.captured z hz).1, (J.captured z hz).2, by simp⟩⟩
+  exact ⟨b, ⟨O, fun z hz => (O.dead z hz).2, .of_roots plain (d.acts.trans (d.cut I.path₁).acts.symm) roots, J.ready, J.keys, J.named,
+    parts, fun z hz => ⟨(J.captured z hz).1, (J.captured z hz).2, by simp⟩⟩, inner⟩
 
 /-- An access of an update before an argument's, but for reads, is its target's
 or one of the arguments' before. -/
@@ -358,14 +375,17 @@ theorem update_goes (I : Inside d pre post (.update p f args ws))
       args.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right := by
     rw [← eq]
     exact (List.append_assoc _ [targetAccess d.context (d.after pre) p] _).symm
-  have bares := I.judged.access_bares List.mem_cons_self (List.isEmpty_iff.mp I.judged.inputs.eager) ok
-  rcases take_split bares (l₀ := []) (by split <;> simp) rfl (by simp) whole (T.handles I eq count) with go | ⟨l₁, before₁, rest⟩
+  rcases take_split (FirstEvent.access ok) (no_part ok) (I.typed.2 p List.mem_cons_self) (l₀ := [])
+    (by split <;> simp) rfl (by simp) whole (T.handles I eq count) with go | ⟨l₁, before₁, rest⟩
   · exact go
-  obtain ⟨l, x, r, left', q, hx, before, reads, hq, w, reached, at_⟩ := argument_split before₁ rest
+  obtain ⟨l, x, r, left', q, hx, before, reads, hq, at_⟩ := argument_split before₁ rest
   by_cases take : targetConsumed d.context p = true
-  · exact taken_goes I take eq count hx before reads hq reached at_ T
-  obtain ⟨b, U⟩ := read_left I take eq count hx before reads hq
-  exact (U w reached).names at_ (by rw [eq]; simp) T
+  · exact taken_goes I take eq count hx before reads hq at_ T
+  obtain ⟨b, U, inner⟩ := read_left I take eq count hx before reads hq
+  have mem : sa ∈ accs d pre (.update p f args ws) := by rw [eq]; simp
+  rcases at_ with res | ⟨kind, nw, rfl⟩
+  · exact U.resolves res mem T (by simp) (U.nested inner)
+  · exact U.takes nw mem T (by simp)
 
 end EventCut
 end Kernel

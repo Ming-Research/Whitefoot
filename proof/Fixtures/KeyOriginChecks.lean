@@ -1,51 +1,25 @@
 import Whitefoot.KeyTapes
 import Whitefoot.OwnProofs.EntryOverlap
-import Whitefoot.OwnProofs.KeyOrigins
-import Whitefoot.OwnProofs.EventCut
-import Fixtures.OwnershipCounterexamples
+import Whitefoot.OwnProofs.FirstAccess
+import Fixtures.KeyFixture
 
-/-! # A direct operand's base is not a binding of the outer place -/
+/-! # The reads of a range written as a map's key -/
 
 namespace KeyOriginChecks
-open Kernel OwnFixture OwnCounter
+open Kernel OwnFixture OwnCounter KeyFixture
 
 private def target : RPlace T := at_ "table" [.key 5]
 private def bytes : RPlace T := at_ "a" [.deref, .range "Array<u8>" 1 2]
 private def context : Ctx T :=
   ctxAt cells (fun _ _ => false) {
-    locals := [("a", "Array<u8>", .ref), ("table", "Map", .own)]
+    locals := [("a", "Array<u8>", .ref), ("table", "Map", .own), ("lo", cells.word, .own), ("hi", cells.word, .own)]
     syms := [(1, "lo"), (2, "hi")]
-    directKeys := [(5, bytes)] } 0
+    offsets := operands [(5, bytes)] } 0
 
-private def base : SAccess T := ⟨.read, [bindingLoc "a"], false, none, none⟩
+#guard context.body.offsetsFormed
 
 -- Even the empty key reads the binding and both endpoints.
-example : resolveWithKeys (originAccesses ⟨fun _ => 0, false⟩ context {}) context {} target =
-    [base, ⟨.read, [bindingLoc "lo"], false, none, none⟩,
-     ⟨.read, [bindingLoc "hi"], false, none, none⟩] := rfl
-
--- The three alternatives of resolve_kinds do not account for this read
--- if its input is changed to the expanded resolution.
-example : ¬ ((∃ x, base.locs = [bindingLoc x] ∧ base.place = none ∧
-        (holderOf context target = some x ∨ EventCut.Captured context target x ∨ target.root = .state x)) ∨
-      (∃ m w e, base = wordRead (resolve {} (target.take m)) (target.take m) w ∧
-        target.steps[m]? = some e ∧ e.isSlot = true ∧
-        holderOf context ((target.take m).extend [.measure w]) = holderOf context target) ∨
-      PlaceReads.KeyByte base ∧ base.place = none) := by
-  rintro (⟨x, _, _, h | cap | root⟩ | ⟨m, w, e, eq, _⟩ | ⟨⟨k, i, n, eq⟩, _⟩)
-  · cases h
-  · obtain ⟨s, mem, i, used, y, found, _⟩ := cap
-    obtain rfl := List.mem_singleton.mp mem
-    obtain rfl := List.mem_singleton.mp used
-    cases found
-  · cases root
-  · cases congrArg SAccess.place eq
-  · cases eq
-
-end KeyOriginChecks
-
-namespace KeyOriginChecks
-open Kernel OwnFixture OwnCounter
+#guard sameAccesses (resolveAccesses ⟨fun _ => 0, false⟩ context {} target) (["a", "lo", "hi"].map bindingRead)
 
 private def selected (formation index : Sym) : RPlace T :=
   at_ "table" [.keys formation, .index "Entries<u8>" index]
@@ -73,18 +47,9 @@ private def second : Prelude.KeySet := { keys := [[97], []] }
     !(table.entry []).overlaps (table.entry [97]) &&
     (table.entry [97]).overlaps (table.entry [97])
 
-end KeyOriginChecks
-
-namespace KeyOriginChecks
-open Kernel OwnFixture
-
 -- All three widths retain the base and endpoint kinds in order.
-private def types : Ctx T :=
-  { context with body := { context.body with
-      locals := context.body.locals ++ [("lo", cells.word, .own), ("hi", cells.word, .own)] } }
-
 private def tape (width : Nat) :=
-  tapeOf types (fun _ => none) (originAccesses ⟨fun _ => width, false⟩ types {} 5)
+  tapeOf context (fun _ => none) (nestedReads context {} 5 ⟨fun _ => width, false⟩)
 
 private def prefixKinds : Tape T := [some .ref, some (.value cells.word), some (.value cells.word)]
 
@@ -92,20 +57,13 @@ private def prefixKinds : Tape T := [some .ref, some (.value cells.word), some (
   [prefixKinds, prefixKinds ++ [some .keyByte], prefixKinds ++ [some .keyByte, some .keyByte]]
 
 example (width : Nat) :
-    AccessBlocks (fun _ => width) (originAccesses ⟨sourceWidths, false⟩ types {} 5)
-      (originAccesses ⟨fun _ => width, false⟩ types {} 5) :=
-  AccessBlocks.origins types {} 5
+    AccessBlocks (fun _ => width) (nestedReads context {} 5 ⟨sourceWidths, false⟩)
+      (nestedReads context {} 5 ⟨fun _ => width, false⟩) :=
+  AccessBlocks.nested context {} 5
 
-example : ¬ AccessBlocks (fun _ => 0) (originAccesses ⟨sourceWidths, false⟩ types {} 5)
-    (originAccesses ⟨fun _ => 1, false⟩ types {} 5) := by
-  intro h
-  have wrong : some prefixKinds = some (tape 1) := h.expands types (fun _ => none)
-  cases wrong
-
-end KeyOriginChecks
-
-namespace KeyOriginChecks
-open Kernel OwnFixture
+-- A width other than the key's gives another list.
+#guard (List.range 3).all fun n => (List.range 3).all fun w =>
+  (expandBlocks (tape 1) [w] == some (tape n)) == (w == n)
 
 -- Empty occurrences have a source ordinal even when the materialized
 -- list contains only the bytes of the other occurrence.
@@ -120,38 +78,14 @@ example : keySymbols [zero,one] ≠ keySymbols [one,zero] := by
   have bad : (5 : Sym) = 6 := (List.cons.inj h).1
   cases bad
 
-end KeyOriginChecks
-
-namespace KeyOriginChecks
-open Kernel OwnFixture OwnCounter
-
 private def segmentCtx : Ctx T :=
   ctxAt cells (fun _ _ => false) {
     locals := [("data", "Segments<u8>", .own), ("table", "Map", .own)]
-    directKeys := [(5, at_ "data" [.segAll "Segments<u8>"])] } 0
+    offsets := operands [(5, at_ "data" [.segAll "Segments<u8>"])] } 0
 
-private def dataPlace : RPlace T := at_ "data" []
-private def extentRead := wordRead (resolve {} dataPlace) dataPlace Layout.cap
-
--- The descriptor belongs to the operand. A theorem about positions
--- of the outer map alone cannot account for this read.
-example :
-    extentRead ∈ resolveWithKeys (originAccesses ⟨fun _ => 0, false⟩ segmentCtx {})
-      segmentCtx {} target ∧
-    extentRead.place = some (dataPlace.extend [.measure Layout.cap]) ∧
-    Layout.cap ≠ Layout.len ∧
-    ¬ (∀ l ∈ extentRead.locs, ∃ parent ∈ resolve {} target, l ∈ parent.positionReads cells) := by
-  refine ⟨List.mem_cons_self, rfl, by decide, ?_⟩
-  intro all
-  obtain ⟨p, hp, wrong⟩ := all (.path (dataPlace.extend [.measure Layout.cap])) List.mem_cons_self
-  have eq : p = .path target := List.mem_singleton.mp hp
-  rw [eq] at wrong
-  exact List.not_mem_nil wrong
-
-end KeyOriginChecks
-
-namespace KeyOriginChecks
-open Kernel OwnFixture OwnCounter
+-- The descriptor read belongs to the operand and not to the map.
+#guard sameAccesses (resolveAccesses ⟨fun _ => 0, false⟩ segmentCtx {} target)
+  [wordRead (resolve {} (B "data")) (B "data") Layout.cap]
 
 -- With two owned locals and literal endpoints, the first access of
 -- table[&data[0_u64..1_u64]] reads a byte inside data. It is a first access
@@ -160,27 +94,16 @@ private def literalSlice := at_ "data" [.range "Array<u8>" 1 2]
 private def localCtx : Ctx T :=
   ctxAt cells (fun _ _ => false) {
     locals := [("data", "Array<u8>", .own), ("table", "Map", .own)]
-    directKeys := [(5, literalSlice)] } 0
+    offsets := operands [(5, literalSlice)] } 0
 private def live : AState T := { live := ["data", "table"] }
 private def byteRead := KeyFormation.byteAccess none 5 (resolve live literalSlice) 0
 
+#guard sameAccesses (resolveAccesses oneRead localCtx live target) [byteRead]
+
 example :
-    FirstAccess.Fit localCtx live target ∧
-    (resolveWithKeys (originAccesses oneRead localCtx live) localCtx live target).head? = some byteRead ∧
     FirstAccess.First localCtx live byteRead ∧
     ¬ FirstAccess.First localCtx live (KeyFormation.byteAccess none 6 (resolve live literalSlice) 0) := by
-  refine ⟨⟨⟨?_, ?_⟩, rfl, ?_, .inl ⟨"table", rfl⟩, ?_⟩, rfl,
-    .byte rfl List.mem_cons_self ⟨⟨?_, ?_⟩, rfl, ?_, .inl ⟨"data", rfl⟩, ?_⟩ rfl, ?_⟩
-  · intro x h
-    cases h
-  · intro x h _
-    have eq : some "table" = some x := h
-    cases eq
-    exact List.mem_cons_of_mem _ List.mem_cons_self
-  · intro _ _ h
-    cases List.mem_singleton.mp h
-  · intro _ _ _ _ _ h
-    cases h
+  refine ⟨.byte (p := literalSlice) (sp := .bare) rfl rfl ⟨⟨?_, ?_⟩, rfl, ?_, .inl ⟨"data", rfl⟩, ?_⟩ rfl, ?_⟩
   · intro x h
     cases h
   · intro x h _
@@ -193,6 +116,8 @@ example :
     cases h
   · intro first
     cases first with
-    | byte _ defn => cases List.mem_singleton.mp defn
+    | byte slot =>
+      have none_ : localCtx.body.offset? 6 = none := rfl
+      exact nomatch none_.symm.trans slot
 
 end KeyOriginChecks

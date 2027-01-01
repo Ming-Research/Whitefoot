@@ -217,7 +217,7 @@ theorem length_goes (eq : accs d pre (.pop b x) =
     simp [Place.overlaps, c] at apart
   have U : Usable I (d.after pre) [] [] [a.place] (b.extend [.measure Layout.len]) :=
     ⟨.start I.inv I.good.liveNodup, by simp, E.carries, ready_word ready, named_keys I.inv (named_word named typed),
-      named_word named typed,
+      direct_named (named_word named typed),
       parts_word parts, by
       rintro y ⟨s, hs, i, hi, z, found, rfl⟩
       refine ⟨(named_word named typed (w := Layout.len)).syms s hs i hi z found, by simp, ?_⟩
@@ -284,10 +284,9 @@ end Pop
 theorem pop_goes (I : Inside d pre post (.pop b x)) (eq : accs d pre (.pop b x) = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa) :
     GoesOn d acc := by
-  obtain ⟨bares, t, ty, typed⟩ := pop_ready I.judged
-  obtain ⟨⟨_, ready, _, named, _⟩, parts⟩ := bares b .self
+  obtain ⟨ready, parts, named, t, ty, typed⟩ := pop_ready I.judged
   have whole := (pop_shape (c := d.context) (a := d.after pre) (x := x) ty d.widths _).symm.trans eq
-  rcases resolve_split bares (l₀ := []) rfl (by simp) whole (T.handles I eq count) with
+  rcases resolve_split ready parts named (l₀ := []) rfl (by simp) whole (T.handles I eq count) with
     go | ⟨l, rfl, rest⟩
   · exact go
   have quiet : ∀ {xs : List (SAccess Ty)}, (∀ s ∈ xs, s.kind = .read) →

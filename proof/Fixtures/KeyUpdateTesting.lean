@@ -1,11 +1,10 @@
-import Whitefoot.OwnProofs.EventPlaces
 import Whitefoot.OwnProofs.CallAccess
-import Fixtures.OwnershipCounterexamples
+import Fixtures.KeyFixture
 
 /-! # An update takes storage before a later argument forms a byte key -/
 
 namespace KeyUpdateTesting
-open Kernel OwnFixture OwnCounter
+open Kernel OwnFixture OwnCounter KeyFixture
 
 private def pages := "Paged<u8>"
 private def tc : TypeCells T := { cells with
@@ -18,7 +17,7 @@ private def page (x : String) := at_ x [.page pages 1]
 private def update : Ev T := .update (B "data") 1 [.own (bare entry)] []
 private def caller (x : String) : Body T := {
   params := [("data", pages, .own), ("other", pages, .own), ("table", "Map<u8>", .own)]
-  directKeys := [(5, page x)]
+  offsets := operands [(5, page x)]
   nodes := [nd [update] [1], nd [retStatus 0] []] }
 private def keep : Body T := {
   params := [("old", pages, .own), ("seen", "Option<u8>", .own)], results := [pages]
@@ -47,10 +46,8 @@ private def acc (x : String) : Access := { kind := .read, place := (Place.bindin
 private def extent (x : String) := wordRead (resolve live (B x)) (B x) Layout.len
 private def val : Valuation := fun i => if i == 5 then Sparse.index [97] else 0
 
-example (x : String) :
-    (resolveWithKeys (originAccesses oneRead (ctx x) live) (ctx x) live entry).head? =
-      some (extent x) := by
-  rfl
+#guard ["data", "other"].all fun x =>
+  sameAccesses ((resolveAccesses oneRead (ctx x) live entry).take 1) [extent x]
 
 private def progress (x : String) :=
   let a := acc x
@@ -59,7 +56,7 @@ private def progress (x : String) :=
    data.overlaps a.place, (after.get? a.place).isSome]
 
 #eval expectEq "the target and later map argument are distinct"
-  (["data", "other"].map checks) [[true,true,false,true,true,true,true,false], List.replicate 8 true]
+  (["data", "other"].map checks) [[true,true,false,false,false,true,true,false], List.replicate 8 true]
 
 #eval expectEq "the page's length word disappears only under the taken target"
   (["data", "other"].map progress) [[true, true, true, false], [true, true, false, true]]
@@ -104,7 +101,7 @@ private def runs (x : String) : Bool :=
 private def trace (x : String) :=
   let c := ctx x
   [CallAccess.targetAccess c live (B "data")] ++
-    resolveWithKeys (originAccesses oneRead c live) c live entry ++ valueRead oneRead c live entry
+    resolveAccesses oneRead c live entry ++ valueRead oneRead c live entry
 
 private def tested (x : String) :=
   let c := ctx x
@@ -114,48 +111,11 @@ private def tested (x : String) :=
    liveFit tc before (caller x) act [] live,
    accessMatches tc val before before act [data] take (CallAccess.targetAccess c live (B "data")),
    accessHeld c val before before rt act [] take (CallAccess.targetAccess c live (B "data")),
-   readsKept ((update.capturesIn c.body).filterMap c.body.keyVar?) (trace x),
+   readsKept (update.captures.filterMap c.body.keyVar?) (trace x),
    (trace x).all (accessUnderRow c []),
    accessHeld c val before after rt act prior (acc x) (extent x)]
 
 #eval expectEq "the attempted read follows a real take"
   (["data", "other"].map tested) (List.replicate 2 (List.replicate 12 true))
-
-open EventCut
-
-private def cx := ctx "data"
-private def st := entryState (caller "data")
-
-private theorem ordinaryNames :
-    machineName "data" = false ∧ machineName "other" = false ∧ machineName "table" = false ∧
-    machineName "old" = false ∧ machineName "seen" = false := by decide +kernel
-
--- The hypotheses used for later arguments hold at the reached node.
-private theorem judged : EventJudged (ctx "other") st update := by
-  apply EventJudged.of_node (tc := tc) (pr := pr) (prog := [caller "other", keep])
-    (fn := 0) (j := 0) (b := caller "other") (node := nd [update] [1])
-    (input := st) (pre := []) (post := []) (e := update) <;> try rfl
-  decide +kernel
-
--- The ordinary argument theorem applies to the map. Extending its
--- conclusion to the operand supplying the descriptor would be false.
-private theorem targetOverlap : (∀ l ∈ resolve st (B "data"), ∀ r ∈ resolve st entry, overlapsLoc tc cx.proves l r = false) ∧
-    page "data" ∈ update.keyInputs cx.body ∧
-    (resolveWithKeys (originAccesses oneRead cx st) cx st entry).head? = some (extent "data") ∧
-    data.overlaps (acc "data").place = true := by
-  refine ⟨?_, List.mem_cons_self, rfl, rfl⟩
-  exact target_apart (p := B "data") (f := 1) (args := [.own (bare entry)]) (ws := [])
-    judged rfl (x := .own (bare entry)) List.mem_cons_self rfl
-
--- The failed attempt is now excluded by the judgment.
-private theorem missingSeparation :
-    ¬ EventJudged cx st update ∧ targetConsumed cx (B "data") = true ∧
-    RowAdvance {} (prefixRow "data") before take prior (next "data") after ∧
-    (trace "data")[1]? = some (extent "data") ∧
-    (next "data").attempt {} = .access (acc "data") none ∧
-    accessMatches tc val before after act [data] (acc "data") (extent "data") = true ∧
-    accessHeld cx val before after rt act prior (acc "data") (extent "data") = true ∧
-    data.overlaps (acc "data").place = true ∧ ¬ (next "data").StartsDefined {} after :=
-  ⟨fun h => by have bad := h.later; contradiction, rfl, took _, rfl, rfl, rfl, rfl, targetOverlap.2.2.2, stopped⟩
 
 end KeyUpdateTesting

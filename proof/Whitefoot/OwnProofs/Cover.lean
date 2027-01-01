@@ -1,7 +1,5 @@
 module
 
-public import Whitefoot.OwnProofs.KeyOrigins
-
 public import Whitefoot.OwnProofs.Consequences
 public import Whitefoot.OwnProofs.Overlap
 
@@ -58,47 +56,13 @@ theorem OffWord.map {α : Type} {f : α → SAccess Ty} {xs : List α} (h : ∀ 
   exact h x
 
 /-- Resolving a place accesses no cell's word. -/
-theorem OffWord.basic {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord (resolveWithKeys (keyAccesses kw c.body st) c st p) := by
-  have sym (i : Sym) : OffWord (symRead (Ty := Ty) c.body i) := by
-    unfold symRead
-    split
-    · exact .cons rfl .nil
-    · exact .nil
-  have key (i : Sym) : OffWord (keyAccesses kw c.body st i) := by
-    unfold keyAccesses
-    split
-    · exact .cons rfl (.map fun _ => rfl)
-    · exact .nil
-  unfold resolveWithKeys
-  generalize writtenSteps c p = w
-  obtain ⟨d, written⟩ := w
-  dsimp only
-  refine .append ?_ (.flatMap fun n => ?_)
-  · split
-    · exact .cons rfl .nil
-    · exact .cons rfl .nil
-    · exact .nil
-  · split
-    all_goals
-      repeat' first
-        | exact key _
-        | exact sym _
-        | exact .nil
-        | apply OffWord.append
-        | apply OffWord.cons rfl
-        | split
+theorem OffWord.resolve {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord (resolveAccesses kw c st p) :=
+  fun _ h => (resolveAccesses_ordinary h).2.2
 
 /-- Reading a place by value accesses no cell's word. -/
 theorem OffWord.value {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord (valueRead kw c st p) := fun sa h => by
   rw [valueRead_mem h]
   rfl
-
-theorem OffWord.inputs {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord (resolveInputs kw c st p) :=
-  resolveInputs_all (fun s => s.isWord = false) (fun _ => OffWord.basic)
-    (fun _ => OffWord.value) (fun _ _ _ => rfl)
-
-theorem OffWord.resolve {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} :
-    OffWord (resolveAccesses kw c st p) := OffWord.inputs
 
 theorem OffWord.leaf {c : Ctx Ty} {st : AState Ty} (l : Leaf Ty) : OffWord (leafAccesses kw c st l) := by
   cases l with
