@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.SiteRows
+public import Whitefoot.DescribeProof.SiteTargets
+public import Whitefoot.DescribeProof.Forms.Routes
 public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 public import Whitefoot.ConcurrencyProof.ObjectEvents
 public import Whitefoot.SafetyProof.ReaderWindows
@@ -56,12 +58,61 @@ theorem scope_exit_owner {start : EntryStart} {received : start.Formed} {env : E
 
 #print axioms scope_exit_owner
 
+open MemberStacks in
+theorem member_empty (accepts : R.Accepts src) (reads : R.Reads src)
+    {g : Frame SourcePt} (below : Below (R.code src) act f.point g)
+    (frame : MemberFrame (R.code src) act f)
+    (member : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true)
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of f.point) = some st)
+    {q pre info post}
+    (into : SymCode.into (R.symbolic src) (SPt.of f.point) = .continuation q pre info post) :
+    post = [] := by
+  obtain ⟨site, h, s0, fn_, statement, kept⟩ :=
+    SiteTargets.member_source (R := R) (src := src) below frame
+  have hf : h ∈ (R.source src).fns := List.mem_of_find?_eq_some fn_
+  have named : f.point.fn = h.name :=
+    (beq_iff_eq.mp (List.find?_some (p := fun k : SourceFn => k.name == f.point.fn) fn_)).symm
+  have follows : ∃ target, followingWith h.body f.point.pos = some target := by
+    cases below with
+    | starter _ h' target _ eq _ found next _ _ =>
+      have same : (R.source src).fn? f.point.fn = some h' := by rw [← eq]; exact found
+      obtain rfl := Option.some.inj (fn_.symm.trans same)
+      exact ⟨target, next⟩
+    | member s before after pos made eq split _ =>
+      obtain ⟨k, _, _, _, found, held⟩ := made f.point.pos (by
+        rw [split]; exact List.mem_append_right _ List.mem_cons_self)
+      have same : (R.source src).fn? f.point.fn = some k := by rw [← eq]; exact found
+      obtain rfl := Option.some.inj (fn_.symm.trans same)
+      obtain ⟨_, stmt⟩ := SiteEdges.member_statement held rfl
+      obtain ⟨_, _, _, _, next⟩ := SiteTargets.leads_next split stmt.leads
+      exact ⟨_, next⟩
+  obtain ⟨target, next⟩ := follows
+  obtain ⟨c, rest, kids, calls⟩ := statement.call
+  obtain ⟨⟨k, args⟩, call⟩ := Option.isSome_iff_exists.mp calls
+  have keep := kept (beq_iff_eq.mp (Bool.and_eq_true.mp member).2) c rest k args kids call
+  have point : SPt.of f.point = { fn := h.name, pos := f.point.pos, tag := "call 0" } := by
+    unfold SPt.of
+    simp only [member, ite_true, named]
+  rw [point] at state into
+  rw [named] at keep
+  obtain ⟨e, he, made, i, given⟩ := SiteResume.call_point reads hf statement.at_ statement.kind
+    statement.whole kids call keep next state
+  have route := (call_route accepts reads hf he given).1
+  have zero : s!"call {(0 : Nat)}" = "call 0" := by first | rfl | decide | exact String.toList_injective (by decide)
+  unfold SymEdge.callPoint at route
+  rw [made.src, made.k, zero] at route
+  have eq := route.symm.trans into
+  cases eq
+  rfl
+
+#print axioms member_empty
+
 /-- The continuation and the execution can be checked once per member
 return, independently of the parameters whose validity is needed. -/
 structure MemberReturns (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
     (s : StrandId) (f : Frame SourcePt) : Prop where
-  empty : ∀ q pre info post,
-    SymCode.into (R.symbolic src) (SPt.of f.point) = .continuation q pre info post → post = []
+  stack : ∃ act g, MemberStacks.Below (R.code src) act f.point g ∧
+    MemberStacks.MemberFrame (R.code src) act f
   finish : ∀ u prior, u :: prior <:+ m :: xs →
     ∀ made earlier g strand store events ctl params atEnd,
     CallRow R src prior s f.readAct made earlier g strand store events ctl →
@@ -290,11 +341,15 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
     (steps : FixedSteps R src m xs s f.readAct x) : BindingHistory R src m xs s f x := by
   refine ⟨⟨?_⟩, ?_, ?_⟩
   · intro member ms within q b before walk a1 args a2 c out ret ended now
+    have returned : R.Traced src s f.readAct ms (SPt.of f.point) c out :=
+      .returned ms q _ b c before out a1 args a2 walk.traced ret ended
+    obtain ⟨_, _, state, _⟩ := know.covered _ _ _ (traced_run returned)
+    obtain ⟨_, _, below, frame⟩ := (returns member).stack
     have same : c = a2 ∧ ∃ pre info, SymCode.into (R.symbolic src) (SPt.of f.point) =
         .continuation q pre info [] := by
       cases ret with
       | mk _ _ _ post _ _ _ _ _ _ _ _ _ _ _ into _ _ _ _ _ _ taken =>
-        have empty := (returns member).empty _ _ _ _ into
+        have empty := member_empty accepts know.reads below frame member state into
         subst post
         cases taken
         exact ⟨rfl, _, _, into⟩
