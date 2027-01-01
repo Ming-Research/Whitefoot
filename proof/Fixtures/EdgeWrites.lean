@@ -13,7 +13,8 @@ variable {prm : RowParams} {src : Source} {f : SourceFn} {ms : List SoloMember} 
 start of the activation. Only a write through a reference is asked about. -/
 example {α : Type} {body : Body α} {id : ActId} {a : ArrivalAt (siteStateSetting src)}
     {prior : SValuation → Prop} {v : SValuation}
-    (reads : SiteReads src prm bound) (laws : StateLaws (siteStateSetting src)) (cells : SourceCells (siteStateSetting src))
+    (reads : SiteReads src prm bound) (laws : StateLaws (siteStateSetting src))
+    (cells : SourceCells (siteStateSetting src))
     (hf : f ∈ src.fns) (starts : ∀ sig, (siteStateParams src prm).entry f = some sig → sig.formed = true)
     (F : PointsFormed (soloCode prm src f ms) (siteJudge prm src f ms) D)
     (edge : SiteEdge prm src f ms D p st (pre ++ post)) (measured : Measured st a prior v) (typed : RowsTyped st v)
@@ -27,7 +28,8 @@ example {α : Type} {body : Body α} {id : ActId} {a : ArrivalAt (siteStateSetti
 /-- A binding the source writes to on a judged edge is no parameter's referent. -/
 example (reads : SiteReads src prm bound) (laws : StateLaws (siteStateSetting src)) (hf : f ∈ src.fns)
     (starts : ∀ sig, (siteStateParams src prm).entry f = some sig → sig.formed = true)
-    (F : PointsFormed (soloCode prm src f ms) (siteJudge prm src f ms) D) {y ver : String} {path : SPath} {wk : WriteKind} :
+    (F : PointsFormed (soloCode prm src f ms) (siteJudge prm src f ms) D)
+    {y ver : String} {path : SPath} {wk : WriteKind} :
     ¬ SiteEdge prm src f ms D p st (pre ++ .write (referentName y) path wk ver :: post) := fun edge =>
   (edge.names reads laws hf starts F (.write (referentName y) path wk ver) (by simp)).1 y rfl
 
