@@ -48,11 +48,73 @@ def LaunchedAt (code : SiteCode) (inside : Option MemberAt) (act : ActId) (w : M
       (s.form ≠ .run ∧ posInfo g s.first = some pi ∧ w = loopMember s.fn g inside act s.first pi refs))) ∧
   ∀ v, inside = some v → code.base.source.fn? v.fn = code.base.source.fn? w.fn ∧ v.region <+: w.region
 
+/-- A point of a member of another is of a member. -/
+theorem member_inside {w : MemberAt} (here : p.inside = some w) : p.memberOf ≠ none := by
+  intro free
+  cases here.symm.trans (outside_of_free free)
+
+theorem called_same {q : SourcePt} (same : SameRole q p) {a : ActId} (called : q.callAct? = some a) :
+    p.callAct? = some a := by
+  have none_ : p.inside = none := by
+    rw [← same.2]
+    simp only [SourcePt.inside, called_role called]
+  have role := same.1
+  cases other : p.callAct? with
+  | none =>
+    rw [memberOf_uncalled other, none_] at role
+    simp [SourcePt.memberOf, called] at role
+  | some b =>
+    simp only [SourcePt.memberOf, called, other, Option.some.injEq, Prod.mk.injEq] at role
+    rw [role.2.2]
+
+/-- A call launched outside any member is read in the launching activation. -/
+theorem called_act {q : SourcePt} (role : Wraps f.readAct q) {a : ActId} (called : q.callAct? = some a)
+    (plain : f.point.memberOf = none) : a = f.act := by
+  obtain ⟨_, _, entry⟩ := role
+  simp only [SourcePt.memberOf, called, Option.some.injEq, Prod.mk.injEq] at entry
+  exact entry.2.2.trans (readAct_of_none plain)
+
+/-- Only a launch outside any member makes a member that is a call. -/
+theorem called_outside {prm : RowParams} {src : Source} {s : SourceSite} {g : SourceFn} {inside : Option MemberAt}
+    {act : ActId} {refs : List (String × Held)} {at_ : SPos} {e : SourcePt × List (String × Held)}
+    (made : siteMember prm src s g inside act refs at_ = .ok e) {a : ActId} (called : e.1.callAct? = some a) :
+    inside = none := by
+  unfold siteMember at made
+  split at made
+  · cases made
+  split at made
+  · cases made
+  split at made
+  · cases made
+  split at made
+  · rename_i shape
+    exact Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp shape).1
+  · cases made
+    cases called.symm.trans (MemberAt.next_called _ _)
+
 def Roles (code : SiteCode) (f : Frame SourcePt) (ctl : Control SourcePt) : Prop :=
   ctl.Leads (fun q => q.memberOf = none) (fun q => SameRole q f.point) ∨
     ∃ entries cells next, ctl = .overlap entries cells next ∧ SameRole next f.point ∧
       ∀ e ∈ entries, Wraps f.readAct e.1 ∧ SavedAt f e.1 ∧
-        ∀ w, e.1.inside = some w → LaunchedAt code f.point.inside f.act w
+        (∀ w, e.1.inside = some w → LaunchedAt code f.point.inside f.act w) ∧
+        ∀ a, e.1.callAct? = some a → f.point.memberOf = none
+
+/-- A row goes on in the member it stands in. -/
+theorem Roles.onward {code : SiteCode} {ctl : Control SourcePt} (roles : Roles code f ctl) :
+    ∀ n ∈ ctl.continuations, n.inside = f.point.inside := by
+  intro n mem
+  rcases roles with regular | ⟨_, _, _, rfl, back, _⟩
+  · cases ctl with
+    | goto | join | joinOne | create | share | scopeExit | atomicEnd | host =>
+      obtain rfl := List.mem_singleton.mp mem
+      exact regular.2
+    | call | start | atomicBegin =>
+      obtain rfl := List.mem_singleton.mp mem
+      exact regular.2.2
+    | ret | tail | endExecution => cases mem
+    | overlap | close | input => exact regular.elim
+  · obtain rfl := List.mem_singleton.mp mem
+    exact back.2
 
 theorem site_roles {code : SiteCode} {s : SourceSite} (site : code.siteAt f.point = some s)
     (good : code.Good f.point) : RowFinishes (Roles code f) (siteRow code.base.params code.base.source s f.point f.act) := by
@@ -106,7 +168,8 @@ theorem site_roles {code : SiteCode} {s : SourceSite} (site : code.siteAt f.poin
     obtain ⟨p, position, made⟩ := SourceCopies.mapM_ok_mem ok e he
     rw [read]
     obtain ⟨pi, info, entry⟩ := siteMember_entry made
-    refine ⟨⟨_, p, (member_begins made).1⟩, ?_, ?_⟩
+    refine ⟨⟨_, p, (member_begins made).1⟩, ?_, ?_,
+      fun _ called => by simp [memberOf_uncalled uncalled, called_outside made called]⟩
     all_goals
       intro w inside
       rcases entry with ⟨_, _, eq⟩ | eq
@@ -124,7 +187,8 @@ theorem site_roles {code : SiteCode} {s : SourceSite} (site : code.siteAt f.poin
       intro e he
       obtain ⟨k, _, rfl⟩ := List.mem_map.mp he
       rw [read]
-      refine ⟨⟨_, _, memberOf_next _ _⟩, ?_, ?_⟩
+      refine ⟨⟨_, _, memberOf_next _ _⟩, ?_, ?_,
+        fun _ called => by cases called.symm.trans (MemberAt.next_called _ _)⟩
       all_goals
         intro w inside
         rw [next_inside] at inside

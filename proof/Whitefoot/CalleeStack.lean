@@ -178,28 +178,32 @@ theorem Homes.ordered (homes : Homes p (f :: fs)) (es : Launch.Entries SourcePt)
     · exact .inl ⟨g, List.mem_append_right _ here, eq⟩
     · exact .inr parent
 
-/-- Frame `h` of a member was made by a launch of frame `g`. -/
+/-- Frame `h` of a member was made by a launch of frame `g`; that of a call by one
+outside any member. -/
 def Born (code : SiteCode) (g h : Frame SourcePt) : Prop :=
   (∃ d, h.origin = g.origin ++ [d]) ∧ h.act = (h.origin, 0) ∧
-    ∀ w, h.point.inside = some w → LaunchedAt code g.point.inside g.act w
+    (∀ w, h.point.inside = some w → LaunchedAt code g.point.inside g.act w) ∧
+    ∀ a, h.point.callAct? = some a → a = g.act ∧ g.point.memberOf = none
 
-/-- The frame that launched each member that is not a call lies below the
+/-- The frame that launched each member lies below the
 member's, or waits at the head of the starter. -/
 def Parents (code : SiteCode) (p : Option (Frame SourcePt)) : Frames → Prop
   | [] => True
-  | h :: fs => (h.point.inside ≠ none → ∃ g, (g ∈ fs ∨ p = some g) ∧ Born code g h) ∧ Parents code p fs
+  | h :: fs => (h.point.memberOf ≠ none → ∃ g, (g ∈ fs ∨ p = some g) ∧ Born code g h) ∧ Parents code p fs
 
 theorem Parents.onward {code : SiteCode} (par : Parents code p (f :: fs)) (act : g.act = f.act)
-    (origin : g.origin = f.origin) (inside : g.point.inside = f.point.inside) : Parents code p (g :: fs) := by
+    (origin : g.origin = f.origin) (same : SameRole g.point f.point) : Parents code p (g :: fs) := by
   refine ⟨fun some_ => ?_, par.2⟩
-  obtain ⟨v, here, ⟨d, at_⟩, own, made⟩ := par.1 (inside ▸ some_)
-  exact ⟨v, here, ⟨d, origin.trans at_⟩, by rw [act, own, origin], fun w eq => made w (inside ▸ eq)⟩
+  obtain ⟨v, here, ⟨d, at_⟩, own, made, called⟩ := par.1 (same.1 ▸ some_)
+  exact ⟨v, here, ⟨d, origin.trans at_⟩, by rw [act, own, origin], fun w eq => made w (same.2 ▸ eq),
+    fun a eq => called a (called_same same eq)⟩
 
 theorem Parents.free {code : SiteCode} (par : Parents code p fs) (plain : f.point.memberOf = none) :
-    Parents code p (f :: fs) := ⟨fun some_ => (some_ (outside_of_free plain)).elim, par⟩
+    Parents code p (f :: fs) := ⟨fun some_ => (some_ plain).elim, par⟩
 
 theorem Parents.children {code : SiteCode} (par : Parents code p (f :: fs)) (es : Launch.Entries SourcePt)
-    (made : ∀ e ∈ es, ∀ w, e.1.inside = some w → LaunchedAt code f.point.inside f.act w) (d : Nat) :
+    (made : ∀ e ∈ es, (∀ w, e.1.inside = some w → LaunchedAt code f.point.inside f.act w) ∧
+      ∀ a, e.1.callAct? = some a → a = f.act ∧ f.point.memberOf = none) (d : Nat) :
     Parents code p (ReplayEffects.orderedFrames f.origin d es ++ f :: fs) := by
   induction es generalizing d with
   | nil => exact par

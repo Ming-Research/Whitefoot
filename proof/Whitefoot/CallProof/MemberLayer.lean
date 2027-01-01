@@ -182,7 +182,8 @@ def ReservedCells (c : Started SiteCode) (env : Env) (ms : Nat → Machine Sourc
     ¬ Race (ms j).trace → ∀ entry ∈ st.redirect, ∃ act name,
       entry.1.root = .binding act name ∧ Lineage.Reserved (ms j) act.1
 
-private theorem trackStatements (run : RunTo c env ms t) (y : StrandId) :
+/-- Each execution says what each strand executes of member `y`. -/
+theorem trackStatements (run : RunTo c env ms t) (y : StrandId) :
     ∃ current, ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none)
       (ms t) current := by
   induction t with

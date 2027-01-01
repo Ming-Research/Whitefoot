@@ -100,7 +100,7 @@ private theorem own_row {f : Frame SourcePt} {fs : List (Frame SourcePt)} (look 
   rw [row]
   rfl
 
-private theorem no_row {ids : List StrandId} {cells : List Cell} {next : SourcePt} (look : m.strand? s = some x)
+theorem no_row {ids : List StrandId} {cells : List Cell} {next : SourcePt} (look : m.strand? s = some x)
     (mode : x.mode = .joining ids cells next) : m.ownRow? y s = none := by
   unfold Machine.ownRow?
   have head : rowFrame? m (.strand s) = none := by
@@ -208,6 +208,24 @@ theorem stands_plain (reach : Reaches c env (Machine.start c) m) {p : Place} (pl
     cases no
   · rfl
 
+/-- What a strand reaches for a place that is no copy's stands for that place. -/
+theorem stands_reached (reach : Reaches c env (Machine.start c) m) (look : m.strand? s = some x) {p : Place}
+    (plain : p.outsideCopies = true) : m.standsFor (x.reached p) = p := by
+  have through : x.reached p = p.redirectBy x.redirect := by
+    unfold Strand.reached Strand.reach
+    split <;> rfl
+  rw [through]
+  cases hit : x.redirect.find? (fun e => e.1.covers p) with
+  | some e =>
+    obtain ⟨from_, dest⟩ := e
+    exact stands_for_hit reach (List.mem_of_find?_eq_some look) hit
+  | none =>
+    have same : p.redirectBy x.redirect = p := by
+      unfold Place.redirectBy
+      rw [hit]
+    rw [same]
+    exact stands_plain reach plain
+
 /-- Each access of a join is of a cell the launch lists, as the launching frame
 names it. -/
 theorem CellJoin.stands (reach : Reaches c env (Machine.start c) m) (look : m.strand? s = some x)
@@ -246,22 +264,10 @@ theorem CellJoin.stands (reach : Reaches c env (Machine.start c) m) (look : m.st
     obtain ⟨d, hd, rfl⟩ := origin cell hc
     have whole : cl.cell = Place.binding (homeIn pt.inside act d.root) d.root := part.1
     refine ⟨d, hd, ?_, fun _ => ⟨cl, mem, family, here⟩⟩
-    have through : x.reached cl.cell = cl.cell.redirectBy x.redirect := by
-      unfold Strand.reached Strand.reach
-      split <;> rfl
-    rw [here, ← whole, through]
-    cases hit : x.redirect.find? (fun e => e.1.covers cl.cell) with
-    | some e =>
-      obtain ⟨from_, dest⟩ := e
-      exact stands_for_hit reach (List.mem_of_find?_eq_some look) hit
-    | none =>
-      have same : cl.cell.redirectBy x.redirect = cl.cell := by
-        unfold Place.redirectBy
-        rw [hit]
-      rw [same]
-      refine stands_plain reach ?_
-      rw [whole]
-      exact plain _ hc
+    rw [here, ← whole]
+    refine stands_reached reach look ?_
+    rw [whole]
+    exact plain _ hc
 
 /-! ## The enclosing member's reading at the launch -/
 
@@ -395,6 +401,99 @@ theorem named_fn {src : Source} {name : String} {g : SourceFn} (h : src.fn? name
   unfold Source.fn? at h
   exact eq_of_beq (List.find?_some (p := fun f : SourceFn => f.name == name) h)
 
+/-- What the launch of site `σ` from frame `f` of strand `s` is for the member `y`
+it lies in, `tm` of site `τ` in function `g₀`: the site stands in the member's
+region, and a name that stands for no storage of `y`'s is none the member declares
+and is of no other member of `y`'s launch. -/
+structure EnclosingAt (c : Started SiteCode) (m : Machine SourcePt) (s y : StrandId) (k : MemberKey)
+    (f : Frame SourcePt) (σ τ : SourceSite) (g₀ : SourceFn) (tm : SoloMember) : Prop where
+  site : τ ∈ c.code.sites
+  fn : τ.fn = σ.fn
+  member : tm ∈ τ.solo
+  region : tm.region <+: σ.first
+  proper : σ.form = .run → tm.region ≠ σ.first
+  stands : ∃ t, stmtAt g₀.body σ.first = some t
+  ctx : c.code.ctxOf? m y = some (τ.ctx c.code.base.params c.code.base.source g₀ tm)
+  ready : σ.ready g₀ f.point = true
+  inside : f.point.inside ≠ none
+  runs : ∃ v w, v ∈ CalleeRows.lineOf m s ∧ v.act = (y, 0) ∧ v.point.inside = some w
+  apart : ∀ r, ¬ y <+: (homeIn f.point.inside f.act r).1 → r ∉ declaredInside tm g₀ ∧
+    ∀ y' k', (y', k') ∈ m.members → k'.origin = k.origin → ¬ y' <+: (homeIn f.point.inside f.act r).1
+
+theorem enclosing_at (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
+    (un : ∀ f ∈ c.code.base.source.fns, MemberNames.Unkeyed f) (reach : Reaches c env (Machine.start c) m)
+    (member : (y, k) ∈ m.members) (look : m.strand? s = some x) (live : x.completed = false) {f : Frame SourcePt}
+    {fs : List (Frame SourcePt)} (frames : x.frames = f :: fs) (under : y <+: f.origin)
+    (away : ¬ y <+: (reaching f.point.inside f.act).1) {r : StrandReach} {store after : Store} {evs : List RowEvent}
+    {entries : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
+    (row : execRow r (Code.rowAt c f.point f.act) store [] = .ok after evs (.overlap entries cells next))
+    {σ : SourceSite} (site : c.code.siteAt f.point = some σ) :
+    ∃ τ g₀ tm, EnclosingAt c m s y k f σ τ g₀ tm := by
+  have ok := aligned_reached i reach
+  obtain ⟨σ', site', launches, listed, finish⟩ := SiteCode.launch_row (c := c.code) row
+  obtain rfl := Option.some.inj (site.symm.trans site')
+  have head := head_line look frames
+  have good := (ok.line (m.strands.length + 1) look live)
+  have good : c.code.Good f.point := by
+    simp only [Machine.frameLine, look, frames, List.cons_append] at good
+    exact good.1
+  obtain ⟨v, on, enc⟩ := ok.climb reach look live _ f (Nat.lt_succ_self _) head under away
+  obtain ⟨w₀, w, one, two, near, region⟩ := enc.regions
+  obtain ⟨g, ⟨e, at_⟩, made, given⟩ := ok.enclosing_launch reach look live on enc.act enc.origin one
+  -- The members' region and the site stand in one function.
+  obtain ⟨near, pre, proper⟩ := inner_region site good two near region
+  obtain ⟨σ₀, sm, listed₀, name₀, mem₀, at₀⟩ : ∃ (σ₀ : SourceSite) (sm : SoloMember), σ₀ ∈ c.code.sites ∧
+      σ₀.fn = w₀.fn ∧ sm ∈ σ₀.solo ∧ sm.region = w₀.region := by
+    obtain ⟨⟨σ₀, listed₀, _, _, _, _, ⟨form, p, mem, _, rfl⟩ | ⟨form, _, rfl⟩⟩, _⟩ := id made
+    · refine ⟨σ₀, .statement σ₀.first p, listed₀, rfl, ?_, rfl⟩
+      unfold SourceSite.solo
+      rw [form]
+      exact List.mem_map.mpr ⟨p, mem, rfl⟩
+    · refine ⟨σ₀, .iteration σ₀.first, listed₀, rfl, ?_, rfl⟩
+      unfold SourceSite.solo
+      cases is : σ₀.form with
+      | run => exact absurd is form
+      | loop | certified => exact List.mem_cons_self
+  obtain ⟨g₀, found, _⟩ := i.formed σ₀ listed₀
+  rw [name₀] at found
+  have found' : c.code.base.source.fn? σ.fn = some g₀ := by
+    rw [near]
+    exact found
+  obtain ⟨τ, there, nameτ, tm, memτ, atτ, ctx⟩ := memberCtx_some listed₀ name₀ found mem₀ at₀
+  have ctxOf : c.code.ctxOf? m y = some (τ.ctx c.code.base.params c.code.base.source g₀ tm) := by
+    unfold SiteCode.ctxOf?
+    rw [CalleeRows.base_frame reach on enc.act]
+    simp only [Option.bind_some, one]
+    exact ctx
+  rw [← atτ] at pre proper
+  have sites : c.code.sites = sitesOf c.code.base.params c.code.base.source := by
+    rw [derived]
+    rfl
+  have hσ : σ ∈ c.code.sites := List.mem_of_find?_eq_some site
+  obtain ⟨t, standing⟩ := first_stands i.formed hσ (sitesOf_first (sites ▸ hσ)) found'
+  have same : τ.fn = σ.fn := by
+    rw [nameτ, ← named_fn found, ← named_fn found']
+  have siteRowAt : (Code.rowAt c.code f.point f.act : Row SourcePt) =
+      siteRow c.code.base.params c.code.base.source σ f.point f.act := by
+    show c.code.rowAt f.point f.act = _
+    simp only [SiteCode.rowAt, site]
+  refine ⟨τ, g₀, tm, there, same, memτ, pre, proper, ⟨t, standing⟩, ctxOf,
+    launched_ready site (siteRowAt.symm.trans finish) found', fun none_ => ?_, ⟨v, w₀, on, enc.act, one⟩, fun r own => ?_⟩
+  · cases none_.symm.trans two
+  have home := (enc.homes r).resolve_left own
+  obtain ⟨other, above⟩ := given r (by rw [← home]; exact own)
+  refine ⟨undeclared i.formed un made other found atτ, fun y' k' there' originSame low => ?_⟩
+  -- Another member's activations are not above the launch.
+  rw [home] at low
+  obtain ⟨j', eq'⟩ := member_origin reach y' k' there'
+  obtain ⟨j, eq⟩ := member_origin reach y k member
+  have short := (low.trans above).length_le
+  have one := congrArg List.length at_
+  have two := congrArg List.length eq
+  rw [eq', originSame] at short
+  simp only [List.length_append, List.length_cons, List.length_nil] at short one two
+  omega
+
 /-! ## The cover -/
 
 /-- The reading `den` finds, in member `y`, each cell the join of strand `x`
@@ -442,82 +541,29 @@ theorem join_covered (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf
     rw [place]
     exact ownBinding.mpr own
   refine .inr ?_
-  have head := head_line look frames
-  have good := (ok.line (m.strands.length + 1) look live)
-  have good : c.code.Good f.point := by
-    simp only [Machine.frameLine, look, frames, List.cons_append] at good
-    exact good.1
   have away : ¬ y <+: (reaching f.point.inside f.act).1 := fun above =>
-    own (above.trans ((ok.reaching_above reach look live _ f (Nat.lt_succ_self _) head).2 d.root))
-  obtain ⟨v, on, enc⟩ := ok.climb reach look live _ f (Nat.lt_succ_self _) head under away
-  obtain ⟨w₀, w, one, two, near, region⟩ := enc.regions
-  obtain ⟨g, ⟨e, at_⟩, made, given⟩ := ok.enclosing_launch reach look live on enc.act enc.origin one
-  have home := (enc.homes d.root).resolve_left own
-  obtain ⟨other, above⟩ := given d.root (by rw [← home]; exact own)
-  -- The members' region and the site stand in one function.
-  obtain ⟨near, pre, proper⟩ := inner_region site good two near region
-  obtain ⟨σ₀, sm, listed₀, name₀, mem₀, at₀⟩ : ∃ (σ₀ : SourceSite) (sm : SoloMember), σ₀ ∈ c.code.sites ∧
-      σ₀.fn = w₀.fn ∧ sm ∈ σ₀.solo ∧ sm.region = w₀.region := by
-    obtain ⟨⟨σ₀, listed₀, _, _, _, _, ⟨form, p, mem, _, rfl⟩ | ⟨form, _, rfl⟩⟩, _⟩ := id made
-    · refine ⟨σ₀, .statement σ₀.first p, listed₀, rfl, ?_, rfl⟩
-      unfold SourceSite.solo
-      rw [form]
-      exact List.mem_map.mpr ⟨p, mem, rfl⟩
-    · refine ⟨σ₀, .iteration σ₀.first, listed₀, rfl, ?_, rfl⟩
-      unfold SourceSite.solo
-      cases is : σ₀.form with
-      | run => exact absurd is form
-      | loop | certified => exact List.mem_cons_self
-  obtain ⟨g₀, found, _⟩ := i.formed σ₀ listed₀
-  rw [name₀] at found
-  have found' : c.code.base.source.fn? σ.fn = some g₀ := by
-    rw [near]
-    exact found
-  obtain ⟨τ, there, nameτ, tm, memτ, atτ, ctx⟩ := memberCtx_some listed₀ name₀ found mem₀ at₀
-  have ctxOf : c.code.ctxOf? m y = some (τ.ctx c.code.base.params c.code.base.source g₀ tm) := by
-    unfold SiteCode.ctxOf?
-    rw [CalleeRows.base_frame reach on enc.act]
-    simp only [Option.bind_some, one]
-    exact ctx
-  rw [← atτ] at pre proper
+    own (above.trans ((ok.reaching_above reach look live _ f (Nat.lt_succ_self _) (head_line look frames)).2 d.root))
+  obtain ⟨τ, g₀, tm, E⟩ := enclosing_at i derived un reach member look live frames under away row site
   have sites : c.code.sites = sitesOf c.code.base.params c.code.base.source := by
     rw [derived]
     rfl
-  have hσ : σ ∈ c.code.sites := List.mem_of_find?_eq_some site
-  obtain ⟨t, standing⟩ := first_stands i.formed hσ (sitesOf_first (sites ▸ hσ)) found'
-  have same : τ.fn = σ.fn := by
-    rw [nameτ, ← named_fn found, ← named_fn found']
-  obtain ⟨u, told, writes, spot, mine⟩ := joined_listed (base := c.code.base) (sites ▸ there) same memτ pre proper
+  obtain ⟨t, standing⟩ := E.stands
+  obtain ⟨u, told, writes, spot, mine⟩ := joined_listed (base := c.code.base) (sites ▸ E.site) E.fn E.member E.region E.proper
     (by rw [← derived]; exact site) standing cell
   rw [← derived] at told
-  have siteRowAt : (Code.rowAt c.code f.point f.act : Row SourcePt) =
-      siteRow c.code.base.params c.code.base.source σ f.point f.act := by
-    show c.code.rowAt f.point f.act = _
-    simp only [SiteCode.rowAt, site]
-  have ready := launched_ready site (siteRowAt.symm.trans finish) found'
   have foreign : u.own = false := by
     rw [mine]
     simp only [List.contains_eq_mem, decide_eq_false_iff_not]
-    exact undeclared i.formed un made other found atτ
-  refine ⟨fun y' k' there' originSame _ ours => ?_, ?_⟩
-  · -- Another member's activations are not above the launch.
-    rw [place] at ours
-    have low := ownBinding.mp ours
-    rw [home] at low
-    obtain ⟨j', eq'⟩ := member_origin reach y' k' there'
-    obtain ⟨j, eq⟩ := member_origin reach y k member
-    have short := (low.trans above).length_le
-    have one := congrArg List.length at_
-    have two := congrArg List.length eq
-    rw [eq', originSame] at short
-    simp only [List.length_append, List.length_cons, List.length_nil] at short one two
-    omega
+    exact (E.apart d.root own).1
+  refine ⟨fun y' k' there originSame _ ours => ?_, ?_⟩
+  · rw [place] at ours
+    exact (E.apart d.root own).2 y' k' there originSame (ownBinding.mp ours)
   rw [place]
   show ExternalAccess (.binding _ d.root) a _
   refine (ite_eq_right (show ¬ (Root.binding (homeIn f.point.inside f.act d.root) d.root).immutableB = true from
     Bool.false_ne_true)).mpr ?_
-  refine ⟨_, f.point, ctxOf, ?_, u, told, .inr (.inr ⟨?_, SiteCode.touches_launch site ready⟩), foreign, fun write => ?_,
-    .inr (.inl ⟨_, _, spot, reads f fs σ _ frames site ctxOf d cell own, ?_⟩)⟩
+  refine ⟨_, f.point, E.ctx, ?_, u, told, .inr (.inr ⟨?_, SiteCode.touches_launch site E.ready⟩), foreign, fun write => ?_,
+    .inr (.inl ⟨_, _, spot, reads f fs σ _ frames site E.ctx d cell own, ?_⟩)⟩
   · unfold ExecutingStatements.next
     rw [no_row look mode, stands under (by rw [site_read site]; exact away)]
     rfl

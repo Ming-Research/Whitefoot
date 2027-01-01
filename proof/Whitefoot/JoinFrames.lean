@@ -88,7 +88,7 @@ theorem seen_given {names : List String}
 
 /-! ## Each member frame's launching frame is on the line -/
 
-theorem Parents.find {code : SiteCode} : ∀ {fs : Frames}, Parents code p fs → h ∈ fs → h.point.inside ≠ none →
+theorem Parents.find {code : SiteCode} : ∀ {fs : Frames}, Parents code p fs → h ∈ fs → h.point.memberOf ≠ none →
     ∃ g, (g ∈ fs ∨ p = some g) ∧ Born code g h
   | [], _, mem, _ => by cases mem
   | v :: fs, par, mem, some_ => by
@@ -157,7 +157,7 @@ theorem Aligned.starter (reach : Reaches c env (Machine.start c) m) (look : m.st
 /-- The frame that launched a member frame of the line is on it too. -/
 theorem Aligned.launcher (ok : Aligned ms c m) (reach : Reaches c env (Machine.start c) m) :
     ∀ (fuel : Nat) {s : StrandId} {st : Strand SourcePt}, m.strand? s = some st → st.completed = false →
-      shorter m s < fuel → ∀ h ∈ m.frameLine fuel s, h.point.inside ≠ none →
+      shorter m s < fuel → ∀ h ∈ m.frameLine fuel s, h.point.memberOf ≠ none →
         ∃ g ∈ m.frameLine fuel s, Born c.code g h := by
   intro fuel
   induction fuel with
@@ -216,8 +216,8 @@ theorem Aligned.climb (ok : Aligned ms c m) (reach : Reaches c env (Machine.star
       rw [here] at out
       exact absurd (show y <+: h.act.1 from org ▸ under) out
     | some w =>
-      obtain ⟨g, there, ⟨d, at_⟩, own, made⟩ := ok.launcher reach _ look live (shorter_room m s) h mem
-        (by rw [here]; exact Option.some_ne_none _)
+      obtain ⟨g, there, ⟨d, at_⟩, own, made, _⟩ := ok.launcher reach _ look live (shorter_room m s) h mem
+        (member_inside here)
       have launched := made w here
       by_cases first : y = h.origin
       · subst first
@@ -263,8 +263,8 @@ theorem Aligned.home_under (ok : Aligned ms c m) (reach : Reaches c env (Machine
       rw [org]
       exact List.prefix_refl _
     | some w =>
-      obtain ⟨g, there, ⟨d, at_⟩, own, made⟩ := ok.launcher reach _ look live (shorter_room m s) h mem
-        (by rw [here]; exact Option.some_ne_none _)
+      obtain ⟨g, there, ⟨d, at_⟩, own, made, _⟩ := ok.launcher reach _ look live (shorter_room m s) h mem
+        (member_inside here)
       show (w.home h.act r).1 <+: _
       rcases (made w here).home h.act r with eq | eq
       · rw [eq, org]
@@ -296,8 +296,8 @@ theorem Aligned.reaching_above (ok : Aligned ms c m) (reach : Reaches c env (Mac
       rw [org]
       exact List.prefix_refl _
     | some w =>
-      obtain ⟨g, there, ⟨d, at_⟩, _, made⟩ := ok.launcher reach _ look live (shorter_room m s) h mem
-        (by rw [here]; exact Option.some_ne_none _)
+      obtain ⟨g, there, ⟨d, at_⟩, _, made, _⟩ := ok.launcher reach _ look live (shorter_room m s) h mem
+        (member_inside here)
       have small : g.origin.length < n := by
         rw [at_, List.length_append] at bound
         simp only [List.length_cons, List.length_nil] at bound
@@ -324,8 +324,8 @@ theorem Aligned.enclosing_launch (ok : Aligned ms c m) (reach : Reaches c env (M
     ∃ g : Frame SourcePt, (∃ d, y = g.origin ++ [d]) ∧ LaunchedAt c.code g.point.inside g.act w ∧
       ∀ r, ¬ y <+: (homeIn f.point.inside f.act r).1 →
         w.home f.act r ≠ f.act ∧ (homeIn f.point.inside f.act r).1 <+: g.origin := by
-  obtain ⟨g, there, ⟨d, at_⟩, _, made⟩ := ok.launcher reach _ look live (shorter_room m s) f mem
-    (by rw [here]; exact Option.some_ne_none _)
+  obtain ⟨g, there, ⟨d, at_⟩, _, made, _⟩ := ok.launcher reach _ look live (shorter_room m s) f mem
+    (member_inside here)
   refine ⟨g, ⟨d, origin.symm.trans at_⟩, made w here, fun r away => ?_⟩
   rw [here] at away ⊢
   have away : ¬ y <+: (w.home f.act r).1 := away

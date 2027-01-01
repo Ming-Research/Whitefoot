@@ -2028,6 +2028,10 @@ public import Whitefoot.JoinListing
 public import Whitefoot.JoinCover
 public import Whitefoot.JoinArrival
 public import Whitefoot.MarkWrites
+public import Whitefoot.InnerRows
+public import Whitefoot.JoinMarked
+public import Whitefoot.MarkStatements
+public import Whitefoot.MarkCover
 public import Whitefoot.CalleeStatements
 public import Whitefoot.SourceSiblings
 public import Whitefoot.ViewsProof.DuringCall

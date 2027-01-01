@@ -27,7 +27,7 @@ theorem Moving.resume (mv : Moving ms c m x p) {q : SourcePt}
     have head := frames.symm.trans eq
     rw [head] at stack par
     exact mv.set same id member starter ⟨stack.onward rfl rfl back.1 (back.2 _ _ head), mode _,
-      par.onward rfl rfl (back.2 _ _ head).2⟩
+      par.onward rfl rfl (back.2 _ _ head)⟩
   · exact mv.set same id member starter ⟨frames.symm ▸ stack, mode _, frames.symm ▸ par⟩
 
 theorem Moving.pending (mv : Moving ms c m x p) {a : Pending} {rest : List Pending}

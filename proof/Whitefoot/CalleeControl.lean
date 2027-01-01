@@ -16,7 +16,8 @@ variable {ms : Ledger} {c : Started SiteCode} {m n u : Machine SourcePt} {x : St
 
 private theorem children (s : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
     (es : Launch.Entries SourcePt) (roles : ∀ e ∈ es, c.code.Good e.1 ∧ Wraps f.readAct e.1 ∧ SavedAt f e.1 ∧
-      ∀ w, e.1.inside = some w → LaunchedAt c.code f.point.inside f.act w)
+      (∀ w, e.1.inside = some w → LaunchedAt c.code f.point.inside f.act w) ∧
+      ∀ a, e.1.callAct? = some a → f.point.memberOf = none)
     (m : Machine SourcePt) (i : Nat) (ls : Listed ms f.origin (m.counts f.origin).started es.length) :
     let out := startMembers m s f.origin site cells r i es
     ∃ more, out.1.strands = m.strands ++ more ∧ ∀ z ∈ more,
@@ -40,7 +41,8 @@ private theorem children (s : StrandId) (site : Nat) (cells : List Cell) (r : St
       · have entry := roles (q,args) List.mem_cons_self
         exact ⟨rfl, rfl, List.mem_cons_self, Stack.child entry.1 entry.2.1 entry.2.2.1 (List.prefix_append _ _)
           ⟨rfl, ls _ (Nat.le_refl _) (by omega)⟩, True.intro,
-          fun _ => ⟨f, .inr rfl, ⟨_, rfl⟩, rfl, entry.2.2.2⟩, True.intro⟩
+          fun _ => ⟨f, .inr rfl, ⟨_, rfl⟩, rfl, entry.2.2.2.1, fun a called =>
+            ⟨called_act entry.2.1 called (entry.2.2.2.2 a called), entry.2.2.2.2 a called⟩⟩, True.intro⟩
       · obtain ⟨member, eq, inside, fits⟩ := born v mem
         exact ⟨member, eq, List.mem_cons_of_mem _ inside, fits⟩
 
@@ -123,21 +125,24 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
           ((FrameSample.emit_members _ _ _).trans eq) recorded
       · dsimp only
         rw [ReplayEffects.inOrder_frames]
-        refine (par.onward (g := {f with point := next}) rfl rfl back.2).children es ?_ _
-        intro e he w inside
-        show LaunchedAt c.code next.inside f.act w
-        rw [show next.inside = f.point.inside from back.2]
-        exact (members e he).2.2 w inside
+        refine (par.onward (g := {f with point := next}) rfl rfl back).children es ?_ _
+        intro e he
+        refine ⟨fun w inside => ?_, fun a called => ?_⟩
+        · show LaunchedAt c.code next.inside f.act w
+          rw [show next.inside = f.point.inside from back.2]
+          exact (members e he).2.2.1 w inside
+        · have free := (members e he).2.2.2 a called
+          exact ⟨called_act (members e he).1 called free, back.1.trans free⟩
   cases ctl with
   | goto next =>
     simp only [applyControl] at h
     cases h
-    exact mv.set same rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _, par.onward rfl rfl regular.2⟩
+    exact mv.set same rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _, par.onward rfl rfl regular⟩
   | call entry args dests resume =>
     simp only [applyControl] at h
     cases h
     refine mv.set ?_ rfl rfl rfl ⟨?_, mode _,
-      (par.onward (g := { f with point := resume }) rfl rfl regular.2.2).free regular.1⟩
+      (par.onward (g := { f with point := resume }) rfl rfl regular.2).free regular.1⟩
     · exact (OwnStep.setCounts_strands _ _ _).trans ((Machine.emit_strands _ _ _).trans same)
     · exact (stack.onward (g := { f with point := resume }) rfl rfl hk.2 regular.2).top hk.1 regular.1 rfl
         (fun first => (Nat.ne_of_gt positive) first.1)
@@ -172,7 +177,7 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
       { id := child, frames := [{ point := entry, act := (child,0), origin := child }],
         resultTo := dest, resultRelease := walk }
     refine mv.ok.install (more := [z]) mv.look mv.free (fun _ => mv.live) mv.wait ?_ rfl rfl rfl
-      ⟨stack.onward rfl rfl hk.2 regular.2, mode _, par.onward rfl rfl regular.2.2⟩ ?_
+      ⟨stack.onward rfl rfl hk.2 regular.2, mode _, par.onward rfl rfl regular.2⟩ ?_
     · exact (Machine.emit_strands _ _ _).trans (congrArg (· ++ [z]) same)
     · intro v hv _
       rw [List.mem_singleton.mp hv]
@@ -198,7 +203,7 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
     all_goals first
       | (cases h; done)
       | (cases h
-         refine mv.set same rfl rfl rfl ⟨stack.onward rfl rfl good ⟨rfl, rfl⟩, ⟨hk, ?_⟩, par.onward rfl rfl rfl⟩
+         refine mv.set same rfl rfl rfl ⟨stack.onward rfl rfl good ⟨rfl, rfl⟩, ⟨hk, ?_⟩, par.onward rfl rfl ⟨rfl, rfl⟩⟩
          intro g rest eq
          cases eq
          exact regular)
@@ -208,21 +213,21 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
     split at h
     · cases h
       exact mv.set ((OwnStep.setCounts_strands _ _ _).trans ((create_strands (by assumption)).trans same))
-        rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _, par.onward rfl rfl regular.2⟩
+        rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _, par.onward rfl rfl regular⟩
     · cases h
   | share o dest next =>
     simp only [applyControl] at h
     split at h
     · cases h
       exact mv.set ((OwnStep.share_strands (by assumption)).trans same)
-        rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _, par.onward rfl rfl regular.2⟩
+        rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _, par.onward rfl rfl regular⟩
     · cases h
   | close | input => exact hk.elim
   | scopeExit ends rel next =>
     simp only [applyControl] at h
     split at h
     · cases h
-      refine mv.set ?_ rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _, par.onward rfl rfl regular.2⟩
+      refine mv.set ?_ rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _, par.onward rfl rfl regular⟩
       split
       · exact same
       · exact (Machine.emit_strands _ _ _).trans same
@@ -239,7 +244,7 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
     split at h
     · cases h
       exact mv.set ((OwnStep.complete_strands _ (by assumption)).trans same) rfl rfl rfl
-        ⟨stack.onward rfl rfl hk regular, mode _, par.onward rfl rfl regular.2⟩
+        ⟨stack.onward rfl rfl hk regular, mode _, par.onward rfl rfl regular⟩
     · cases h
   | host fn args waits dest writes next =>
     simp only [applyControl] at h
@@ -248,7 +253,7 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
       · cases h
       · cases h
         refine mv.set ((Machine.emit_strands _ _ _).trans same) rfl rfl rfl
-          ⟨stack.onward rfl rfl hk regular, ⟨hk, ?_⟩, par.onward rfl rfl regular.2⟩
+          ⟨stack.onward rfl rfl hk regular, ⟨hk, ?_⟩, par.onward rfl rfl regular⟩
         intro g rest eq
         cases eq
         exact ⟨rfl, rfl⟩
@@ -259,7 +264,7 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
         · rename_i stored
           cases h
           exact mv.set ((lifecycleWrite_strands stored).trans ((writePairs_strands wrote).trans
-            ((Machine.emit_strands _ _ _).trans same))) rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _, par.onward rfl rfl regular.2⟩
+            ((Machine.emit_strands _ _ _).trans same))) rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _, par.onward rfl rfl regular⟩
         · cases h
   | endExecution fn args status dest =>
     simp only [applyControl] at h

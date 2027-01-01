@@ -205,22 +205,6 @@ theorem launch_member {code : SiteCode} {σ : SourceSite} {pt : SourcePt} {act :
 
 /-! ## The member's region stays with its activation -/
 
-private theorem onward {code : SiteCode} {f : Frame SourcePt} {ctl : Control SourcePt}
-    (roles : CalleeRows.Roles code f ctl) : ∀ n ∈ ctl.continuations, n.inside = f.point.inside := by
-  intro n mem
-  rcases roles with regular | ⟨_, _, _, rfl, back, _⟩
-  · cases ctl with
-    | goto | join | joinOne | create | share | scopeExit | atomicEnd | host =>
-      obtain rfl := List.mem_singleton.mp mem
-      exact regular.2
-    | call | start | atomicBegin =>
-      obtain rfl := List.mem_singleton.mp mem
-      exact regular.2.2
-    | ret | tail | endExecution => cases mem
-    | overlap | close | input => exact regular.elim
-  · obtain rfl := List.mem_singleton.mp mem
-    exact back.2
-
 /-- What the frame of an activation stands in does not change along an execution. -/
 theorem inside_kept (i : CalleeRows.Inputs c ty) (reach : Reaches c env (Machine.start c) m₁)
     (path : Reaches c env m₁ m) {act : ActId} {j : Option MemberAt} (alloc : FrameStep.Allocated m₁ act)
@@ -242,7 +226,7 @@ theorem inside_kept (i : CalleeRows.Inputs c ty) (reach : Reaches c env (Machine
         exact start x there
       have after := move_facing move (fun f hf ctl ends n at_ held => by
         obtain ⟨r, store, store', events, row⟩ := ends
-        exact (onward (i.rows ((points x there).1 f hf) row).2 n at_).trans held) (fresh x) before
+        exact ((i.rows ((points x there).1 f hf) row).2.onward n at_).trans held) (fresh x) before
       rw [next_onward] at after
       exact after
     · obtain ⟨run, _, _, g, _, single, _, begun, _⟩ := born
