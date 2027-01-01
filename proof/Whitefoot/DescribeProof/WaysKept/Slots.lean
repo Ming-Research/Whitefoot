@@ -42,13 +42,13 @@ theorem not_consumed (valid : refValid history root = true)
 
 /-- The only history condition used by the layout proof. The index
 belongs to the actual binding, even after the holder has left scope. -/
-def Unconsumed (history : History) (i : Nat) (h : Held) : Prop :=
-  ∀ q d, LiesAlong h q → d.covers q = true → ¬ ConsumedSince history i d
+def Unconsumed (history : History) (i : Nat) (root : Root) (h : Held) : Prop :=
+  ∀ q d, LiesAlong h q → d.covers q = true → ¬ ConsumedSince history i root h d
 
 theorem unconsumed_of_selection {entry : History}
     (selection : CallWrites.ContractSelection entry history root (heldPlaces h) h.support)
     (bound : lastBind entry root = some (i, heldPlaces h, h.support)) :
-    Unconsumed history i h := by
+    Unconsumed history i root h := by
   rintro q d along above ⟨j, e, later, at_, consumed⟩
   obtain ⟨events, trace, survives⟩ := selection.kept
   rw [trace, ← Array.getElem?_toList, Array.toList_append, List.toList_toArray] at at_
@@ -57,7 +57,25 @@ theorem unconsumed_of_selection {entry : History}
     exact not_consumed selection.valid bound along above ⟨j, e, later, at_, consumed⟩
   rw [List.getElem?_append_right (Nat.le_of_not_lt early)] at at_
   have safe := survives e (List.mem_of_getElem? at_)
-  simp only [CallWrites.selectionSurvives, consumed, Bool.and_eq_true, Bool.not_eq_true'] at safe
+  have plain : invEvOf (fun _ => none) e = some (.consume d) := by
+    unfold invEvOf at consumed ⊢
+    split at consumed
+    · rename_i a kind
+      split at consumed
+      · cases consumed
+      · rename_i takes
+        by_cases mark : a.updateTarget = true
+        · simp [mark] at consumed
+        · simp [kind, takes, mark]
+          split at consumed
+          · cases consumed
+          · cases consumed
+            rfl
+      · cases consumed
+    · cases consumed
+    · split at consumed <;> cases consumed
+    · simp at consumed
+  simp only [CallWrites.selectionSurvives, plain, Bool.and_eq_true, Bool.not_eq_true'] at safe
   rcases along with ⟨z, mem, over⟩ | ⟨b, es, ks, rfl, over⟩
   · exact Bool.false_ne_true (safe.2.1.symm.trans
       (List.any_eq_true.mpr ⟨z, mem, ov_covers_trans above over⟩))
@@ -76,7 +94,7 @@ def LengthChange (σ : StateSetting) (history : History) (i : Nat) (root : Root)
 
 /-- A slot at or above the selection survives every change to the
 length. For a ring, the support comparison includes head and capacity. -/
-theorem slot_of_unconsumed (laws : StateLaws σ) (kept : Unconsumed history i h)
+theorem slot_of_unconsumed (laws : StateLaws σ) (kept : Unconsumed history i root h)
     {q slot : Place} (along : LiesAlong h q) (above : slot.covers q = true)
     {ty : σ.Ty} {a b : Owned} {z : Int} {k : Nat} (tag : a.tag? = b.tag?) (count : a.partCount = b.partCount)
     (support : ∀ d ∈ σ.layoutSupport ty a (.slot z), a.at? d = b.at? d)
@@ -97,13 +115,13 @@ theorem slot_of_history (laws : StateLaws σ) (valid : refValid history root = t
     {q slot : Place} (along : LiesAlong h q) (above : slot.covers q = true)
     {ty : σ.Ty} {a b : Owned} {z : Int} {k : Nat} (tag : a.tag? = b.tag?) (count : a.partCount = b.partCount)
     (support : ∀ d ∈ σ.layoutSupport ty a (.slot z), a.at? d = b.at? d)
-    (length : LengthChange σ history i slot ty a b z) (selected : σ.slot ty a z = some k) :
+    (length : LengthChange σ history i root h slot ty a b z) (selected : σ.slot ty a z = some k) :
     σ.slot ty b z = some k :=
   slot_of_unconsumed laws (fun _ _ => not_consumed valid bound) along above tag count support length selected
 
 /-- Apply the layout comparison only along typed paths in the selected
 value. Both stores may be projections of the execution stores. -/
-theorem slots_of_unconsumed (laws : StateLaws σ) (kept : Unconsumed history i h)
+theorem slots_of_unconsumed (laws : StateLaws σ) (kept : Unconsumed history i root h)
     {s t : Store} (heads : HeadsKept s t h) {p : Place} {a b : Owned} {ty : σ.Ty} {r : Path}
     (here : ownedAt s p = some a) (there : ownedAt t p = some b) (along : LiesAlong h (p.below r))
     (words : ∀ (u : Path) (el : σ.Ty) (c d : Owned) (z : Int) (k : Nat),
@@ -136,7 +154,7 @@ theorem slots_of_history (laws : StateLaws σ) (valid : refValid history root = 
       TypeLeads σ (tagsIn a) ty u el → a.at? u = some c → b.at? u = some d →
       (σ.element el).isSome = true → σ.slot el c z = some k → (u ++ σ.toRelSetting.slotPath el k) <+: r →
       (∀ path ∈ σ.layoutSupport el c (.slot z), c.at? path = d.at? path) ∧
-      LengthChange σ history i (p.below (u ++ σ.toRelSetting.slotPath el k)) el c d z) :
+      LengthChange σ history i root h (p.below (u ++ σ.toRelSetting.slotPath el k)) el c d z) :
     SlotsAbove σ ty a b r :=
   slots_of_unconsumed laws (fun _ _ => not_consumed valid bound) heads here there along words
 

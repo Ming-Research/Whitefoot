@@ -310,7 +310,7 @@ def Lengths (b : ArgumentsMade R src) (act : ActId) (passed : List (String × He
             ((R.setting src).element storage).isSome = true → (R.setting src).slot storage x z = some n →
             (u ++ (R.setting src).toRelSetting.slotPath storage n) <+: r →
             (∀ path ∈ (R.setting src).layoutSupport storage x (.slot z), x.at? path = y.at? path) ∧
-            WaysKept.LengthChange (R.setting src) finish i
+            WaysKept.LengthChange (R.setting src) finish i (.binding act (entryName e.name)) e.held
               (p.below (u ++ (R.setting src).toRelSetting.slotPath storage n)) storage x y z
 
 end ArgumentsMade

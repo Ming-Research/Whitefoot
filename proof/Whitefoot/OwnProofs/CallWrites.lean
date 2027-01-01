@@ -2057,12 +2057,40 @@ theorem Ongoing.Spares.selection {e : Event} (spares : w.Spares e) (x : String)
       rw [apart, Bool.and_false]
     · rfl
   unfold selectionSurvives
-  rw [no]
+  simp only [no, Bool.not_false, Bool.true_and]
   cases inv : invEvOf (fun _ => none) e with
   | none => rfl
   | some ev =>
-    obtain ⟨one, two, _⟩ := safe.nothing ev inv
-    simp [one, two]
+    unfold invEvOf at inv
+    split at inv
+    · rename_i a kind
+      split at inv
+      · rename_i writes
+        cases inv
+        obtain ⟨targets, support⟩ := safe.written a kind (by rw [writes]; decide)
+        exact Bool.and_eq_true.mpr ⟨Bool.not_eq_true'.mpr (StrandLocal.any_eq_false_of targets),
+          Bool.not_eq_true'.mpr (StrandLocal.any_eq_false_of support)⟩
+      · rename_i takes
+        obtain ⟨targets, support⟩ := safe.written a kind (by rw [takes]; decide)
+        cases mark : a.updateTarget with
+        | true =>
+          simp [mark] at inv
+          subst ev
+          exact Bool.and_eq_true.mpr ⟨Bool.not_eq_true'.mpr (StrandLocal.any_eq_false_of targets),
+            Bool.not_eq_true'.mpr (StrandLocal.any_eq_false_of support)⟩
+        | false =>
+          simp [mark] at inv
+          subst ev
+          exact Bool.and_eq_true.mpr ⟨Bool.not_eq_true'.mpr (StrandLocal.any_eq_false_of (safe.taken a kind takes mark)),
+            Bool.not_eq_true'.mpr (StrandLocal.any_eq_false_of support)⟩
+      · cases inv
+    · rename_i rs kind
+      cases inv
+      obtain ⟨one, two, _⟩ := safe.nothing (.scopeEnd rs) (by simp [invEvOf, kind])
+      simp [one, two]
+    · cases inv
+      simp [invalidates, RefSupport.endedBy]
+    · simp at inv
 
 end CallWrites
 end Kernel

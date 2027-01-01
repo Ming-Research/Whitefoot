@@ -319,7 +319,7 @@ theorem transfer_kept (pr : DescribePremises w permits src env start received)
   intro p x y el tp path suffix origin _ _ here there along walked
   obtain ⟨i, original⟩ := place.original
   rw [← endAt] at original
-  have unconsumed : WaysKept.Unconsumed atEnd.trace i e.held := by
+  have unconsumed : WaysKept.Unconsumed atEnd.trace i (.binding g.act (entryName e.name)) e.held := by
     obtain ⟨_, bound, selection⟩ := original
     exact WaysKept.unconsumed_of_selection selection bound
   exact WaysKept.slots_of_unconsumed pr.laws unconsumed heads here there along

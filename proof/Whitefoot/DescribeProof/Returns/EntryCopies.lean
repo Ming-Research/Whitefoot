@@ -169,7 +169,7 @@ theorem ready_heads (begun : ReadyArgs w first before args)
   · rcases part with ⟨target, ne⟩ | support
     · have lt : d.path.length < z.path.length := Nat.lt_of_not_ge fun le => ne (FitEdit.same_of_cover above le)
       rw [← Machine.afterRow_store n w.call.strand store evs]
-      refine steps.above live ?_ above lt
+      refine steps.above (binding := none) live ?_ above lt
       intro e he ev is
       rw [added] at he
       have survives := safe e he

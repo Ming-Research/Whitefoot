@@ -143,10 +143,10 @@ theorem Path.heads (p : Path m n) (q : Place) (live : Alive m n q) :
 
 /-- An event that writes or consumes a strict ancestor of `z` ends a reference
 to `z` [REF-2]. -/
-theorem covered_ends (r : Root) (ts : List Place) (base : RefSupport) {e : Event} {x : Access} {q z : Place} (kind : e.kind = .access x)
+theorem covered_ends_for (binding : Option (Root × List Place × RefSupport)) {e : Event} {x : Access} {q z : Place} (kind : e.kind = .access x)
     (writes : x.writes = true) (covers : x.place.covers q = true) (above : q.covers z = true)
     (lt : q.path.length < z.path.length) :
-    ∃ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev ∧ invalidates machineRel ev z = true := by
+    ∃ ev, invEvOf (fun _ => none) e binding = some ev ∧ invalidates machineRel ev z = true := by
   have over := ov_covers_trans covers above
   have shorter : x.place.path.length < z.path.length :=
     Nat.lt_of_le_of_lt (ov_covers_iff.mp covers).2.length_le lt
@@ -166,9 +166,15 @@ theorem covered_ends (r : Root) (ts : List Place) (base : RefSupport) {e : Event
     · exact proper
     · exact eaten
 
+theorem covered_ends (r : Root) (ts : List Place) (base : RefSupport) {e : Event} {x : Access} {q z : Place} (kind : e.kind = .access x)
+    (writes : x.writes = true) (covers : x.place.covers q = true) (above : q.covers z = true)
+    (lt : q.path.length < z.path.length) :
+    ∃ ev, invEvOf (fun _ => none) e binding = some ev ∧ invalidates machineRel ev z = true :=
+  covered_ends_for _ kind writes covers above lt
+
 /-- On the way from one machine to another, the head of every place above `z` is
 kept where no event between them ends a reference to `z`. -/
-theorem Path.above {r : Root} {ts : List Place} {base : RefSupport} (path : Path m n) {z : Place} (live : Alive m n z)
+theorem Path.above {binding : Option (Root × List Place × RefSupport)} (path : Path m n) {z : Place} (live : Alive m n z)
     (spared : ∀ e ∈ stepEvents m n, ∀ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev →
       invalidates machineRel ev z = false)
     {q : Place} (above : q.covers z = true) (lt : q.path.length < z.path.length) :
@@ -177,7 +183,7 @@ theorem Path.above {r : Root} {ts : List Place} {base : RefSupport} (path : Path
   rcases path.heads q (fun act name r => live act name (root.trans r)) with
     same | ⟨e, he, x, kind, writes, covers⟩
   · exact same
-  · obtain ⟨ev, is, ends⟩ := covered_ends r ts base kind writes covers above lt
+  · obtain ⟨ev, is, ends⟩ := covered_ends_for binding kind writes covers above lt
     rw [spared e he ev is] at ends
     cases ends
 
