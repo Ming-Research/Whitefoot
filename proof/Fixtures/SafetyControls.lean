@@ -1419,6 +1419,33 @@ example (n : Nat) :
     exact List.append_nil _
   · exact List.pairwise_singleton _ _
 
+/-- Exercise the control itself, including the range with no elements.
+Only the second argument can still be read from the caller. -/
+example (n : Nat) (store : Store) (reach : StrandReach) {params targets}
+    (passed : HostPassed rangeSetting withValue [.unit] (filled n) params targets) :
+    hostTargets? rangeSetting (fillParams n) ["dest"] = some targets := by
+  let t : CallTarget := { name := "fill", params := [("source", .owned), ("dest", .rangeRef)],
+    copy := true, kind := .host "fill" ["dest"] false }
+  let hs : List Held := [.owned .unit, .range (Place.binding ([], 0) "bytes").run (filled n) []]
+  refine MemberEntry.targetsAtHost (read := fillParams n) (mk := fun _ _ => 0)
+    (t := t) (hs := hs) (dst := Place.binding ([], 0) "out") (resume := 1)
+    (reach := reach) (store := store) (after := store) (before := []) (events := [])
+    (fn := "fill") (waits := false) (dest := Place.binding ([], 0) "out") (next := 1)
+    rfl ?_ passed ?_ ?_ (List.pairwise_singleton _ _)
+  · rw [← List.append_nil (filled n)]
+    rfl
+  · intro x hx e found
+    change x ∈ ["dest"] at hx
+    obtain rfl := List.mem_singleton.mp hx
+    have mem : e ∈ fillParams n := List.mem_of_find?_eq_some found
+    obtain rfl := List.mem_singleton.mp mem
+    exact ⟨rfl, rfl⟩
+  · intro actual pass x hx
+    change x ∈ ["dest"] at hx
+    obtain rfl := List.mem_singleton.mp hx
+    cases pass
+    exact ⟨(fillParams n).head (by simp [fillParams]), rfl, rfl, rfl⟩
+
 -- Even an empty write needs the destination binding and the right range flag.
 example : hostTargets? rangeSetting [] ["dest"] = none := rfl
 

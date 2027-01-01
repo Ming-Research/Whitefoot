@@ -122,6 +122,84 @@ theorem recoveredTargets {args writes params targets read}
     (eq.trans (places.trans passed.2.2.2.2.symm))
   exact found.trans (congrArg some same)
 
+private theorem writeTypeExists {params xs ts}
+    (lookup : WriteLookups sig params xs)
+    (made : hostTargets? σ params xs = some ts) :
+    ∀ x ∈ xs, ∃ ty, writeType σ sig x = some ty := by
+  induction xs generalizing ts with
+  | nil => simp
+  | cons x xs ih =>
+    obtain ⟨ty, _, rest, ok, _, tail, _⟩ := firstGroup lookup made
+    intro y hy
+    rcases List.mem_cons.mp hy with rfl | mem
+    · exact ⟨ty, ok⟩
+    · exact ih (fun z hz => lookup z (List.mem_cons_of_mem _ hz)) tail y mem
+
+/-- A successful trusted selection supplies the referent and, for a
+range, the element type even when no element was selected. -/
+theorem readWritable {args writes params targets read}
+    (passed : HostPassed σ sig args writes params targets)
+    (lookup : WriteLookups sig read ((σ.rowWrites sig.fn).map Prod.fst))
+    {x : String} (hx : x ∈ (σ.rowWrites sig.fn).map Prod.fst)
+    {e : RootEntry σ.toRelSetting} (found : read.find? (·.name == x) = some e)
+    (ref : e.held.targets.isSome = true) :
+    DescribeProof.HostCalls.Writable (σ := σ) read x := by
+  obtain ⟨ty, ok⟩ := writeTypeExists (passedLookups passed _) passed.2.2.2.1 x hx
+  obtain ⟨pos, mode⟩ := lookup x hx e found
+  unfold writeType at ok
+  rw [pos] at ok
+  obtain ⟨rt, he, rest⟩ := Option.bind_eq_some_iff.mp
+    (show (σ.referent e.ty).bind (fun rt =>
+      if (sig.ranges.lookup x).isSome then σ.element rt else some rt) = some ty from ok)
+  refine ⟨e, rt, found, he, ?_⟩
+  cases h : e.held with
+  | owned => rw [h] at ref; contradiction
+  | ref p ks => exact .inl ⟨p, ks, rfl⟩
+  | range b es ks =>
+    rw [h] at mode
+    change true = _ at mode
+    refine .inr ⟨⟨b, es, ks, rfl⟩, Option.isSome_iff_exists.mpr ⟨ty, ?_⟩⟩
+    simpa only [← mode, if_true] using rest
+
+/-- The only value comparison needed for each write is with the argument
+actually selected by the control. An unrelated moved operand may be absent. -/
+theorem targetsAtHost {Q : Type} {mk : SourcePt → List Passed → Q}
+    {t : CallTarget} {hs : List Held} {dst : Place} {resume : Q}
+    {reach : StrandReach} {store after : Store} {before events : List RowEvent}
+    {fn args waits dest writes next params targets read}
+    (kind : t.kind = .host fn ((σ.rowWrites sig.fn).map Prod.fst) false)
+    (run : execRow reach (enterTarget mk t hs dst (some resume)) store before =
+      .ok after events (.host fn args waits dest writes next))
+    (passed : HostPassed σ sig args writes params targets)
+    (lookup : WriteLookups sig read ((σ.rowWrites sig.fn).map Prod.fst))
+    (recover : ∀ actual, passArgs t.params hs = .ok actual →
+      ∀ x ∈ (σ.rowWrites sig.fn).map Prod.fst, ∃ e,
+        read.find? (·.name == x) = some e ∧ e.held.targets.isSome = true ∧
+        (boundArgs (referencesOf t.params) actual).lookup x = some e.held)
+    (shape : ((σ.rowWrites sig.fn).map Prod.fst).Pairwise fun x _ =>
+      (sig.ranges.lookup x).isSome = false) :
+    hostTargets? σ read ((σ.rowWrites sig.fn).map Prod.fst) = some targets := by
+  unfold enterTarget withPassed at run
+  rw [kind] at run
+  cases pass : passArgs t.params hs with
+  | error => rw [pass] at run; cases run
+  | ok actual =>
+    rw [pass] at run
+    specialize recover actual pass
+    refine recoveredTargets passed lookup ?_ ?_ shape
+    · intro w hw
+      have hx := List.mem_map_of_mem (f := Prod.fst) hw
+      obtain ⟨e, found, ref, _⟩ := recover w.1 hx
+      exact readWritable passed lookup hx found ref
+    · cases run
+      rw [List.flatMap_map, List.flatMap_def, List.flatMap_def]
+      apply congrArg List.flatten
+      apply List.map_congr_left
+      intro w hw
+      obtain ⟨e, found, _, same⟩ := recover w.1 (List.mem_map_of_mem hw)
+      simp only [Function.comp_apply, selectedBy, found, same]
+
 #print axioms recoveredTargets
+#print axioms targetsAtHost
 
 end Kernel.MemberEntry
