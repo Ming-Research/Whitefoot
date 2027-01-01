@@ -245,3 +245,53 @@ fn a_sequential_clone_reads_only_what_its_source_reads() {
         assert!(!body.contains(".measures."), "{body}");
     }
 }
+
+/// One extra emission puts both entries of the same forwarding function in
+/// one chunk. Only the second table has a concurrent write to a gate length.
+/// [EXEC-4] applies even when the arithmetic result is unchanged.
+#[test]
+fn only_the_conflicting_call_through_a_wrapper_enters_its_clone() {
+    let source = std::str::from_utf8(PROGRAM).expect("program source").replace(
+        "fn callee_records() -> wrong: Bool pure {",
+        r#"fn forward(i: u64, rows: &Slots<Rec, 16>) -> result: unit reads(rows[i].gate.len), writes(rows[i].flags) contract {
+  requires i < rows^.len;
+} {
+  gated_row(t: rows, i: i);
+  return unit;
+}
+
+fn callee_records() -> wrong: Bool pure {
+  let stable = records_made();"#,
+    );
+    let source = source.replacen(
+        "    append_gate(t: &t, i: i);\n    gated_row(t: &t, i: i);",
+        "    forward(i: i, rows: &stable);\n    append_gate(t: &t, i: i);\n    forward(i: i, rows: &t);",
+        1,
+    );
+    let module = emit_with_overlap(source.as_bytes());
+    assert!(!definitions(&module, "_par_chunk_gated_row.").is_empty());
+    let chunks = definitions(&module, "_par_chunk_callee_records.");
+    let body = chunks
+        .iter()
+        .find(|body| {
+            !body
+                .lines()
+                .next()
+                .expect("chunk header")
+                .contains("_par_seq_")
+        })
+        .expect("the outer loop still splits");
+    let entries = body
+        .lines()
+        .filter(|line| line.contains("forward("))
+        .map(|line| line.contains("@wf__par_seq_forward("))
+        .collect::<Vec<_>>();
+    assert_eq!(entries, [false, true], "{body}");
+    let clones = definitions(&module, "@wf__par_seq_forward");
+    assert!(
+        clones
+            .iter()
+            .any(|body| body.contains("@wf__par_seq_gated_row(")),
+        "{clones:?}"
+    );
+}
