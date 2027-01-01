@@ -1578,6 +1578,20 @@ private theorem allocated_control {env : Env} {a : ActId} {name : String}
         exact emit_silent (by rfl) _ _ (by simp) _
   all_goals exact ordinary rfl trivial
 
+/-- Events that do not bind a root leave its last binding. -/
+private theorem last_absent {r : Root} {id origin : StrandId} {ks : List EvKind}
+    (absent : ∀ ts b, EvKind.refBind r ts b ∉ ks) {t : History} :
+    lastBind (appendEvents t id origin ks) r = lastBind t r := by
+  induction ks generalizing t with
+  | nil => simp
+  | cons k ks ih =>
+    rw [append_cons, ih fun ts b mem => absent ts b (List.mem_cons_of_mem _ mem), last_push]
+    cases k with
+    | refBind q ts base =>
+      have ne : q ≠ r := fun eq => absent ts base (by rw [eq]; exact List.mem_cons_self)
+      simp [ne]
+    | _ => rfl
+
 /-- A control can pass references to a fresh activation. For an
 already allocated activation it suffices to inspect the row events. -/
 theorem running_last {c : C} {env : Env} {a : ActId} {name : String}
@@ -1606,11 +1620,21 @@ theorem running_last {c : C} {env : Env} {a : ActId} {name : String}
     | ok store events ctl =>
       simp only [stack, res] at step
       obtain ⟨received, launch, absent⟩ := row g rest stack store events ctl res
-      let mid := m.afterRow st.id store events
-      have count : mid.counts = m.counts := funext (Machine.afterRow_counts _ _ _ _)
-      have old : FrameStep.Allocated mid a :=
+      have same (w : WindowStamp) :
+          (({ m with store } : Machine P).emit st.id (w.kinds events)).noteClaims (RowEvent.accesses events) =
+            m.afterStampedRow st.id store events w :=
+        (Machine.afterStampedRow_eq m st.id store events w).symm
+      have count (w : WindowStamp) :
+          ((({ m with store } : Machine P).emit st.id (w.kinds events)).noteClaims
+            (RowEvent.accesses events)).counts = m.counts := by
+        rw [same]
+        exact funext (Machine.afterStampedRow_counts _ _ _ _ _)
+      have old (w : WindowStamp) : FrameStep.Allocated
+          ((({ m with store } : Machine P).emit st.id (w.kinds events)).noteClaims (RowEvent.accesses events)) a :=
         ⟨by rw [count]; exact allocated.1, fun o i pre => by rw [count]; exact allocated.2 o i pre⟩
-      have values : ctl.receivesValue env mid g.origin = true := by
+      have values (w : WindowStamp) : ctl.receivesValue env
+          ((({ m with store } : Machine P).emit st.id (w.kinds events)).noteClaims (RowEvent.accesses events))
+          g.origin = true := by
         cases ctl
         case input => simpa only [Control.receivesValue, count] using received
         case host fn args waits dest writes next =>
@@ -1619,11 +1643,26 @@ theorem running_last {c : C} {env : Env} {a : ActId} {name : String}
           · exact rfl
         case create kind walk value dest next => cases kind <;> exact received
         all_goals exact rfl
-      have kept := allocated_control (m := mid) (f := g) (name := name) old values step launch
-      exact kept.trans (by
-        unfold mid
+      have still (w : WindowStamp) :
+          lastBind ((({ m with store } : Machine P).emit st.id (w.kinds events)).noteClaims
+            (RowEvent.accesses events)).trace (.binding a name) = lastBind m.trace (.binding a name) := by
+        rw [PlaceFrame.trace_note]
+        rw [Machine.emit, ite_eq_left (show ({ m with store } : Machine P).record = true from record)]
+        show lastBind (appendEvents m.trace st.id (m.originOf st.id) (w.kinds events)) (.binding a name) = _
+        refine last_absent fun ts b mem => ?_
+        rcases List.mem_append.mp mem with row | window
+        · obtain ⟨e, listed, eq⟩ := List.mem_map.mp row
+          cases e with
+          | access => cases eq
+          | refBind => cases eq; exact absent ts b listed
+        · obtain ⟨_, _, eq⟩ := List.mem_map.mp window
+          cases eq
+      have plain : lastBind (m.afterRow st.id store events).trace (.binding a name) =
+          lastBind m.trace (.binding a name) := by
         rw [RowKept.trace_after _ record]
-        exact RowEdits.last_unbound fun ⟨ts, b, mem⟩ => absent ts b mem)
+        exact RowEdits.last_unbound fun ⟨ts, b, mem⟩ => absent ts b mem
+      exact (allocated_control (f := g) (name := name) (old _) (values _) step
+        fun ms cells next eq => (launch ms cells next eq).trans (plain.trans (still _).symm)).trans (still _)
 
 /-- A last binding after a step of a strand is the one before it, or comes from
 the row the step runs: the trace after the row has it, or the row's control passes
