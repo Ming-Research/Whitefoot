@@ -39,10 +39,15 @@ def less (w : Nat) (posts : List String) : String :=
   ((ownedRows w posts []).replace s!"  requires forall same{w - 1}(k in 0_u64..2_u64): a[k].g{w - 1} == b[k].g{w - 1};\n" "")
 def equalLengths (t : String) : String := t.replace "contract {" "contract {\n  requires a.len == b.len;"
 def post : List String := ["ensures forall whole(k in 0_u64..a.len): a[k] == b[k]"]
+def forced (f : Unit → Nat) : IO Nat := do
+  let r := f ()
+  if r == 12345678 then
+    IO.println ""
+  return r
 /-- A pure value's time, or that it took more than `most` ms. -/
 def within (most : Nat) (what : String) (f : Unit → Nat) : IO Bool := do
   let t0 ← IO.monoMsNow
-  let t ← IO.asTask (prio := .dedicated) (do let r := f (); if r == 12345678 then IO.println "" else pure (); return r)
+  let t ← IO.asTask (prio := .dedicated) (forced f)
   let mut waited := 0
   while !(← IO.hasFinished t) && waited < most do
     IO.sleep 50
