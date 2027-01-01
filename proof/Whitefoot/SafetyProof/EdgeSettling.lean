@@ -256,16 +256,8 @@ theorem pending_accesses {env : Env} {start : EntryStart} {received : start.Form
     have empty := unchanged_return_empty (R := R) (src := src) (n := n) here ready member stack ran
     subst evs
     exact fun _ mem => by cases mem
-  obtain ⟨out, logs⟩ := replay_return_logs ex seen waits step changed ret stack ran free places
+  exact replay_return_logs ex seen waits step changed ret stack ran free places
     (agree v w ys seen waits changed)
-  have earlier := execution_suffix _ v ys ex ((List.suffix_cons w _).trans seen)
-  have record := (FrameReach.struct_reaches (newest_reached earlier)).inv.record
-  have pre := trace_before earlier waits.1
-  intro ev he
-  obtain ⟨e, mem, kind⟩ := HeldReferences.row_logged record logs he
-  obtain ⟨more, eq⟩ := (HeldReferences.afterRow_grows (s := s) (t := out) (evs := evs) record).trans logs
-  rw [StepCounts.stepEvents_append eq.symm] at mem
-  exact ⟨e, by rw [FrameStep.stepEvents_extend pre eq.symm]; exact List.mem_append_right _ mem, kind⟩
 
 #print axioms pending_accesses
 
