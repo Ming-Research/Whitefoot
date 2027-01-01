@@ -476,7 +476,8 @@ theorem joinReference (reach : run.Reached m) (look : m.strand? s = some y)
   have home := (ExitHistory.frame_ids reach live member k
     (by rw [stack]; exact List.mem_cons_self)).trans (ExitOthers.strand_id look)
   obtain ⟨_, _, _, _, _, _, _, _, results, children⟩ := joins
-  refine Hold.joining_same live look running more empty mode strand.redirect ?_ ?_ taken
+  change w.store.root? (.binding k.act name) = _
+  refine Hold.joining_same (m₂ := w) live look running more empty mode strand.redirect ?_ ?_ taken
   · intro i hi x hx id d dest
     refine .other fun same => ?_
     have found : Strands.strandAt m.strands i = some x := by
