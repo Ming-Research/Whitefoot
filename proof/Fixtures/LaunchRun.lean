@@ -1,3 +1,6 @@
+import Whitefoot.ReadProgram.Aggregates
+import Whitefoot.ReadProgram.Parallel
+import Whitefoot.SafetyProof.MemberLayers
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.MemberGuard
 import Fixtures.EntryReturnInstances
@@ -493,14 +496,15 @@ theorem launched {x : Found} {lower upper : Int} (h : ok x lower upper = true) (
 
 /-- So each index of the range enters its iteration from the machine's store
 at the launch, under a valuation that covers it there. -/
-theorem entries {x : Found} {lower upper : Int} (h : ok x lower upper = true) (rules : SiteRules source)
+theorem entries {x : Found} {lower upper : Int} (h : ok x lower upper = true)
+    (laws : StateLaws (siteStateSetting source))
     (ordered : SymCode.Ordered x.code) (sound : DerivesSound _ x.derive) :
     ∃ start enter b n, siteAt x.code x.derive x.loop = some start ∧ b.store = x.last.store ∧
       ∀ (y : StrandId) (z : Int), FreshPlacement enter b (.binding (y, 0) n) →
         lower ≤ z → z < upper → 0 ≤ z → z < 2 ^ 64 →
         ∃ w, CoversUnder (siteStateSetting source) start (launchedAt b y n z) w := by
   obtain ⟨e, acts, info, st, a, b, prior, out, loops, n, l⟩ := launched h (fun _ => True) ([], 0)
-  obtain ⟨_, start, look, _, _, each⟩ := iteration_entries rules ordered sound l.listed l.into l.look l.run l.edge l.range
+  obtain ⟨_, start, look, _, _, each⟩ := iteration_entries (SiteRules.ofLaws laws) ordered sound l.listed l.into l.look l.run l.edge l.range
   refine ⟨start, siteActs st acts, b, n.root, look, l.store, fun y z fresh low high zero bound => ?_⟩
   obtain ⟨w, cover, _⟩ := each y z fresh low high zero bound
   exact ⟨w, cover⟩
@@ -508,7 +512,8 @@ theorem entries {x : Found} {lower upper : Int} (h : ok x lower upper = true) (r
 /-- Two iterations of that launch go on along their own paths. At any two
 arrivals, one on each path, both states are covered and give one content to
 each value computed before the loop. -/
-theorem shares {x : Found} {lower upper : Int} (h : ok x lower upper = true) (rules : SiteRules source)
+theorem shares {x : Found} {lower upper : Int} (h : ok x lower upper = true)
+    (laws : StateLaws (siteStateSetting source))
     (ordered : SymCode.Ordered x.code) (sound : DerivesSound _ x.derive) :
     ∃ (enter : SiteState source) (b : ArrivalAt (siteStateSetting source)) (n : String), b.store = x.last.store ∧
       ∀ (y₁ y₂ : StrandId) (z₁ z₂ : Int), FreshPlacement enter b (.binding (y₁, 0) n) →
@@ -524,7 +529,7 @@ theorem shares {x : Found} {lower upper : Int} (h : ok x lower upper = true) (ru
               ∀ n ∈ enter.nodes, contentIn (evalAll _ v₁ s₁) n.name = contentIn (evalAll _ v₂ s₂) n.name := by
   obtain ⟨e, acts, info, st, a, b, prior, out, loops, n, l⟩ := launched h (fun _ => True) ([], 0)
   exact ⟨siteActs st acts, b, n.root, l.store,
-    iterations_share rules ordered sound l.listed l.into l.look l.run l.edge l.range⟩
+    iterations_share (SiteRules.ofLaws laws) ordered sound l.listed l.into l.look l.run l.edge l.range⟩
 
 def declares {σ : StateSetting} : Act σ → Bool
   | .declare .. => true
@@ -1537,6 +1542,15 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
         SitePoint row alive initial (launchedAt b child n.root z) (FromLaunch (siteActs s acts) b out) w ∧
         KeepsInputs (siteActs s acts) u w ∧ ∀ node ∈ s.nodes, node ∈ initial.nodes :=
   MemberEntry.siteBatch (witness := witness) (run := run) L inputs atSite loop found lookup caller counter
+
+/-- The parallel reading supplies the source of the inventory and window rows.
+Only declaration shape and name uniqueness remain to be checked here. -/
+example {R : Reader} {src : SourceProgram} {given : ReadProgram.Given} {r : ReadProgram.Parallel}
+    (read : ReadProgram.readParallel given src = .ok r) (same : R.code src = r.code)
+    (plain : (siteInput (R.code src).base.source).StructsPlain)
+    (names : ReadProgram.Laws.DistinctNames (siteInput (R.code src).base.source)) :
+    SiteRules (R.code src).base.source :=
+  SiteRules.ofParallel read same plain names
 
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
