@@ -16,6 +16,75 @@ namespace Kernel.ReadBodies
 
 variable {Ty : Type} [DecidableEq Ty]
 
+private theorem fold_scope {α : Type} (step : Life → α → Life) (x : String)
+    (keeps : ∀ s a, x ∈ s.scope → x ∈ (step s a).scope) (xs : List α) (s : Life)
+    (bound : x ∈ s.scope) : x ∈ (xs.foldl step s).scope := by
+  induction xs generalizing s with
+  | nil => exact bound
+  | cons a xs ih => exact ih _ (keeps s a bound)
+
+private theorem bind_scope (x : String) (s : Life) (y : String) (h : x ∈ s.scope) :
+    x ∈ (s.bind y).scope := by
+  unfold Life.bind
+  dsimp only
+  split
+  · exact h
+  · exact List.mem_append_left _ h
+
+private theorem use_scope (b : Body Ty) (x : String) (s : Life) (l : Leaf Ty) (h : x ∈ s.scope) :
+    x ∈ (s.use b l).scope := by
+  unfold Life.use
+  split
+  · split <;> exact h
+  · exact h
+
+private theorem arg_scope (b : Body Ty) (x : String) (s : Life) (a : Arg Ty) (h : x ∈ s.scope) :
+    x ∈ (s.arg b a).scope := by
+  cases a with
+  | own l => exact use_scope b x s l h
+  | ref => exact h
+
+/-- Only an explicit exit of this name can remove a saved binding.
+In particular moving it into a call and receiving another result preserve
+its scope, independently of the liveness of either value. -/
+theorem Life.step_keeps (b : Body Ty) (s : Life) (x : String) (ev : Ev Ty)
+    (bound : x ∈ s.scope) (keep : ∀ ss, ev = .scopeExit ss → x ∉ ss.flatten) :
+    x ∈ (s.step b ev).scope := by
+  have uses := fun ls => fold_scope (Life.use b) x (use_scope b x) ls s bound
+  have args := fun as_ => fold_scope (Life.arg b) x (arg_scope b x) as_ s bound
+  cases ev <;> simp only [Life.step]
+  case scopeExit ss =>
+    exact List.mem_filter.mpr ⟨bound, by simp [keep ss rfl]⟩
+  case assign p v =>
+    have h := uses v.leaves
+    unfold Life.assign
+    split
+    · split
+      · exact h
+      · split
+        · exact bind_scope x _ _ h
+        · exact h
+    · exact h
+  case call => exact fold_scope Life.bind x (bind_scope x) _ _ (args _)
+  case select | destructure =>
+    exact fold_scope (fun s (a : String × Nat) => s.bind a.1) x
+      (fun s a => bind_scope x s a.1) _ _ (use_scope b x s _ bound)
+  case close => exact bind_scope x _ _ (use_scope b x s _ bound)
+  case init | share => exact bind_scope x _ _ (uses _)
+  case ret | start => exact uses _
+  case update => exact args _
+  case pop | joinOne | input | handle => exact bind_scope x _ _ bound
+  all_goals exact bound
+
+theorem Life.events_keep (b : Body Ty) (s : Life) (x : String) (evs : List (Ev Ty))
+    (bound : x ∈ s.scope) (keep : ∀ ss, Ev.scopeExit ss ∈ evs → x ∉ ss.flatten) :
+    x ∈ (evs.foldl (Life.step b) s).scope := by
+  induction evs generalizing s with
+  | nil => exact bound
+  | cons e es ih =>
+    exact ih _ (s.step_keeps b x e bound fun ss eq => keep ss (List.mem_cons.mpr (.inl eq.symm)))
+      fun ss mem => keep ss (.tail _ mem)
+
 def eventScopes (tc : TypeCells Ty) (b : Body Ty) : Bool :=
   let life := lifeOf b
   (List.range b.nodes.length).all fun j =>
@@ -64,7 +133,7 @@ theorem scopes_of_events {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → 
     let outAt := fun i : Nat => (pass.outs[i]?).bind id
     apply List.all_eq_true.mpr
     intro j hj
-    obtain ⟨edges, tail⟩ := Bool.and_eq_true.mp (List.all_eq_true.mp good j hj)
+    obtain ⟨edges, tail⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp good j hj)
     have incoming : ∀ i ∈ preds b j ++ backPreds b j, ∀ s, outAt i = some s →
         some s.scope = ((pass.ins[j]?).bind id).map AState.scope := by
       intro i hi s hs
@@ -72,9 +141,9 @@ theorem scopes_of_events {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → 
       rw [projected outs, projected ins] at eq
       change ((outAt i).map lifeIn).map Life.scope = _ at eq
       rw [hs] at eq
-      rw [Option.map_map] at eq
+      simp only [Option.map_map] at eq
       exact eq
-    refine Bool.and_eq_true.mpr ⟨Bool.and_eq_true.mpr ⟨?_, ?_⟩, ?_⟩
+    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩, ?_⟩
     · cases hs : (preds b j).filterMap outAt with
       | nil => rfl
       | cons s rest =>
