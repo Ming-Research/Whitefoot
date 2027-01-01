@@ -44,6 +44,19 @@ example : selectedAddress ordered 2 = none := by rfl
 example : selectedAddress ordered (-1) = none := by rfl
 example : selectedAddress {} 0 = none := by rfl
 
+private def selectedWithin (h : Held) (t : Ty := Ty.u8) : Bool :=
+  let loc : HeaderLoc := { root := "table", steps := [.run .entries], mode := some .run }
+  let src : RangeSource := ⟨"table", "picked", none, [loc]⟩
+  let view : MT := .ref (.one (Ty.prelude "Entries" [t]))
+  src.within ChapterSettingCases.input.chapterSetting (some table) none (some h) (some view)
+    (some (.owned (Ty.prelude "ConcurrentHashMap" [Ty.u8]))) (some (.emptyMap 0))
+
+example : selectedWithin ((Sel.entries table ordered).capture []) = true := by rfl
+example : selectedWithin ((Sel.entries table {}).capture []) = true := by rfl
+example : selectedWithin ((Sel.entries table ordered).capture []) Ty.u64 = false := by rfl
+example : selectedWithin (.range table.keyedBase [table.entry [], table] []) = false := by rfl
+example : selectedWithin ((Sel.entries (.binding ([], 0) "other") ordered).capture []) = false := by rfl
+
 private def at97 (v : Int) : Sparse :=
   .cell (Sparse.index [97]) (.full (.int 8 false v) .nil) (.nil false)
 

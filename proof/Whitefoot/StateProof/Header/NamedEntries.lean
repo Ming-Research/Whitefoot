@@ -103,6 +103,36 @@ theorem NamedMap.placed (laws : StateLaws σ) {t : RefTarget} {base : Option Pla
     some (q ++ [Layout.slots, Sparse.index key]) from versionPath_append apart path _]
   exact n.namesEntry laws _
 
+/-- Every captured entry is within the saved map location, including
+entries with default content. The empty capture needs no slot. -/
+theorem NamedMap.within (laws : StateLaws σ) {src : RangeSource}
+    {base : Option Place} {parent : Option Held} {p : Place} {refTy : Option σ.Ty} {view : σ.Ty}
+    (n : NamedMap σ l src.projection.isSome w ty T el q)
+    (apart : ApartIn parent) (path : src.versionPath base parent p = some q)
+    (href : refTy.bind σ.referent = some view)
+    (viewed : σ.entryElement view = some el) (elem : σ.element view = some el)
+    (proj : src.projection.isSome = true → (σ.element ty).isSome = true)
+    (loc : l ∈ src.locs) (keys : Prelude.KeySet) (selectors : List Place) :
+    src.within σ base parent (some ((Sel.entries p keys).capture selectors)) refTy (some ty) (some w) = true := by
+  rw [RangeSource.within, Bool.or_eq_true]
+  right
+  rw [Option.any_some]
+  refine List.all_eq_true.mpr fun e mem => ?_
+  obtain ⟨key, _, rfl⟩ := List.mem_map.mp (show e ∈ keys.keys.map p.entry from mem)
+  apply Bool.or_eq_true.mpr
+  right
+  have atKey : src.versionPath base parent (p.entry key) = some (q ++ [Layout.slots, Sparse.index key]) :=
+    versionPath_append apart path _
+  unfold RangeSource.entryWithin
+  rw [atKey, href, Option.bind_some, elem]
+  refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩,
+    List.any_eq_true.mpr ⟨l, loc, n.namesEntry laws _⟩⟩
+  · rw [viewed]
+    exact laws.same_ty_refl _
+  · cases h : src.projection.isSome with
+    | false => rfl
+    | true => exact proj h
+
 /-- Computing the address of a whole entry follows the captured ordinal.
 The last guard only checks that the physical slot can be written. It does
 not ask whether the key occurred in the old sparse representation. -/

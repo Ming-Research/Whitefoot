@@ -91,7 +91,15 @@ private def swapRows : RowParams :=
 /-- Calculate the actual holder lists at the two writes. Only the
 payload binding and declarations are supplied here. The borrow and
 exchange acts are derived from the two expressions in the parsed arm. -/
-private def swapHolders : Option (State σ × String × List Bool) := do
+private structure Cuts where
+  beforeWrite : State σ
+  afterWrite : State σ
+  ref : String
+  path : SPath
+  target : RefTarget
+  checks : List Bool
+
+private def swapHolders : Option Cuts := do
   let src ← swapSource
   let f ← src.fn? "main"
   let spelled := fun (e : Tree) => String.join (e.tokens.map (·.text))
@@ -138,16 +146,16 @@ private def swapHolders : Option (State σ × String × List Bool) := do
   let .entries _ _ := target.capture | none
   let secondWrite : Act σ := .through ref path (.value "swap operand 0") ver
   let prefixActs := priorActs.take (priorActs.length - 1)
-  return (afterWrite, ref, [beforeWrite.holdersOf ref == expected, afterWrite.holdersOf ref == expected,
+  return ⟨beforeWrite, afterWrite, ref, path, target, [beforeWrite.holdersOf ref == expected, afterWrite.holdersOf ref == expected,
     afterWrite.rootVer "spare" != beforeWrite.rootVer "spare",
     !afterWrite.temporaryReference (afterWrite.canon ref),
     target.capture.isRun, afterWrite.fromMap target, State.startsAtOffset path,
      selected.actsFormed prefixActs, second.formedIn (selected.applyAll prefixActs),
-     first.formedIn beforeWrite, secondWrite.formedIn afterWrite, selected.actsFormed swapActs])
+     first.formedIn beforeWrite, secondWrite.formedIn afterWrite, selected.actsFormed swapActs]⟩
 
 -- Both reads and writes must form. The sole holder still names the
 -- reference at the second write, so it cannot be used as a temporary.
-#guard swapHolders.map (fun x => x.2.2) == some (List.replicate 12 true)
+#guard swapHolders.map (·.checks) == some (List.replicate 12 true)
 
 /-- At the intermediate cut no choice of valuation or final store
 can make an ordinary indirect write through this ended holder. -/
@@ -214,8 +222,8 @@ private def swapTrace (input : Option Prelude.KeySet) : Option (Bool × Bool × 
     let some mid := m.store.put left (some (.owned y)) | return false
     let some final := mid.put destination (some (.owned x)) | return false
     let some updated := tableValue.setAt destination.path (some x) | return false
-    let some (afterWrite, ref, checks) := swapHolders | return false
-    unless checks.all id && afterWrite.holdersOf ref == [(entries, "entries version")] do return false
+    let some cuts := swapHolders | return false
+    unless cuts.checks.all id && cuts.afterWrite.holdersOf cuts.ref == [(entries, "entries version")] do return false
     unless !σ.refValid middle bindingRoot do return false
     -- Check an ordinary reread separately from the saved destination.
     -- Use the machine's binding, store and history at each cut.
@@ -249,5 +257,57 @@ private def swapTrace (input : Option Prelude.KeySet) : Option (Bool × Bool × 
 #guard swapTrace none == some (true, false, false)
 #guard swapTrace (some {}) == some (true, true, false)
 #guard swapTrace (some MapMeasures.oneKey) == some (true, true, true)
+
+/-- Check the two cuts with the same captured selection and entry versions.
+The machine provides both histories. The symbolic prefix uses the supplied
+payload binding of swapHolders, so this does not check a complete Reader. -/
+private def cutProblems : Option (List String) := do
+  let cuts ← swapHolders
+  let src ← swapSource
+  let f ← src.fn? "main"
+  let (pos, _) ← (typedExprs f).find? fun pair =>
+    (String.join (pair.2.tokens.map (·.text))).startsWith "swap("
+  let entries ← (scopeAt f pos).lookup "entries"
+  let code : SourceCode := { source := src, params := swapRows }
+  let table := Owned.emptyMap 0
+  let spare := Owned.agg false 1 (.full MapMeasures.oneKey.owned .nil)
+  let start : EntryStart := { args := [("m", .owned table), ("spare", .owned spare)] }
+  let initial := Machine.startAt (Code.entry code) [] start
+  let ms := FirstCaseProbe.picked code {} 80 initial
+  let (m, next) ← (ms.zip ms.tail).find? fun (m, _) =>
+    ((m.strand? []).bind (·.frames.head?)).any fun frame =>
+      frame.point.pos == pos && frame.point.phase == 0
+  let held ← m.store.get? (at_ entries)
+  let left := at_ "spare"
+  let .inl right ← derefStep held (.index 0) | none
+  let old ← m.store.get? right
+  let mid ← m.store.put left (some old)
+  let events := next.trace.toList.drop m.trace.size
+  let i ← events.findIdx? fun e => match e.kind with
+    | .access a => a.kind == .write && a.place == left
+    | _ => false
+  let history := fun n => (events.take n).foldl ValidityDigest.step (ValidityDigest.ofTrace m.trace)
+  let v : SValuation := {
+    base := fun x => [(entryVerName "m", table), (entryVerName "spare", spare)].lookup x
+    own := fun x => if x == "selection" then some held else none
+    place := fun x => some (at_ x), took := fun _ => none }
+  let arrival := fun store n => ({
+    store, entry := initial.store, history := history n
+    place := v.place, took := v.took } : ArrivalAt σ)
+  let a := arrival m.store i
+  let b := arrival mid (i + 1)
+  let check := fun (st : State σ) (atCut : ArrivalAt σ) (live : Bool) =>
+    let memo := evalAll σ v st
+    let tests := [
+      ("left value", contentIn memo (st.canon "swap operand 0") == some (.owned spare)),
+      ("right value", contentIn memo (st.canon "swap operand 1") == some old),
+      ("selection", contentIn memo (st.canon cuts.ref) == some held),
+      ("address", throughPlace σ st v atCut.store cuts.ref cuts.target cuts.path == some right),
+      ("validity", referenceValid st atCut v cuts.ref == live)]
+    (checkCovers σ st atCut v (fun _ => "")).problems ++ (tests.filter (!·.2)).map (·.1)
+  return ((check cuts.beforeWrite a true).map ("before " ++ ·)) ++
+    ((check cuts.afterWrite b false).map ("after " ++ ·))
+
+#eval OwnFixture.expectEq "spare exchange cuts" cutProblems (some [])
 
 end Review2416Spare
