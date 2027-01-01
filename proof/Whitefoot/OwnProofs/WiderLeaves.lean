@@ -161,7 +161,11 @@ theorem argReads_eq {accs : List Access} {a : AState Ty} : ∀ (as : List (Arg T
     cases arg with
     | own l =>
       cases l with
-      | lit v => exact rest n
+      | lit v =>
+        rw [argReads, ← rest]
+        unfold argRunReadsMatch
+        simp only [List.forIn_cons]
+        rfl
       | use p m =>
         rw [argReads, ← rest]
         unfold argRunReadsMatch

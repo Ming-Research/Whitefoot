@@ -715,6 +715,7 @@ theorem launch_up (h : Wider F s t) {starter : Frame P} {started : Nat} {node : 
   rw [Bool.and_eq_true] at ok ⊢
   exact ⟨ok.1, chain_up h ms node started ok.2⟩
 
+omit [DecidableEq Ty] in
 theorem read_up (h : Wider F s t) {f : Frame P} {rest : List (Frame P)} {started : Nat} {node : Node Ty}
     {ctl seen : Control P} (e : MemberControl.read s b fn nodes f rest started node ctl = some seen) :
     MemberControl.read t b fn nodes f rest started node ctl = some seen := by
