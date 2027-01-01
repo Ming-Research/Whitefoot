@@ -15,6 +15,7 @@ mod decided_conditions;
 mod doc_edit_differential;
 mod doc_edits;
 mod joined_references;
+mod formal_probe;
 mod kernel_corpus;
 mod later_arms;
 mod lowering_corners;
