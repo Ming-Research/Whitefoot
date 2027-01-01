@@ -158,7 +158,8 @@ private theorem compareLinks (chain : Chain ls o) (run : RunTo c env ms N)
   induction chain with
   | first l base =>
     intro x mem k lt s take
-    obtain rfl := List.mem_singleton.mp mem
+    have eq : x = l := List.mem_singleton.mp mem
+    subst x
     exact Classical.byContradiction fun bad => clear ⟨l, List.mem_cons_self, base, k, lt, s, take, bad⟩
   | @inner tail u l outer root ih =>
     have kept : ∀ x ∈ tail, x.atStore (ms a).store ∧ (ms a).liveAt x.obj = true :=
