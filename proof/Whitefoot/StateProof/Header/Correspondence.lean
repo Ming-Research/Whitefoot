@@ -72,7 +72,7 @@ def Corresponds (tc : TypeCells T) (own : σ.Ty → Option T) (rt : Root → Opt
       incomingTargets I v g.name = [t] ∧ d.describes t = true ∧ d.root = t.root ∧
       loc ∈ g.targets ∧ Matches tc own S j g.name d loc ∧
       a.store.get? (Place.binding act g.name) = some x ∧
-      contentIn (evalAll σ w S) (h.choiceName g.name d.root) = some x ∧
+      contentIn (evalAll σ w S) (h.choiceName g.name d.root d.numbered) = some x ∧
       (let u := h.target (headerBases E h) g.name d
        (S.targetsOf S.nodes.length (h.summaryName g.name)).filter (RefTarget.selected w (evalAll σ w S)) = [u] ∧
        targetAt σ S w a.store u x ty = true ∧ Recorded I S v w₀ t u ∧
@@ -107,7 +107,9 @@ theorem correspondence (read : Reading tc own b pr j heads E I h input) (slots :
   obtain ⟨placed, fit⟩ := facts ls hr d hl plain loc member m pick
   obtain ⟨base, ps, ht, _, sp, full, _, names⟩ := paired
   rw [full plain] at sp names
-  have exactPath := m.form
+  have exactPath := m.form.resolve_right fun x => by
+    rw [numbered_nonplain x.1] at plain
+    cases plain
   have noCover : d.cover = false := by
     simp only [HeaderLoc.plain, Bool.and_eq_true, Bool.not_eq_true'] at plain
     exact plain.1.1

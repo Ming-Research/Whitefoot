@@ -52,7 +52,7 @@ theorem projected_exact (formed : h.formedIn E nexts = true) (describes : h.desc
     {r ver : String} {ls : List HeaderLoc} {l : HeaderLoc} {tg : RefTarget}
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (nonplain : l.plain = false)
     (hv : I.rootVer r = some ver) (one : incomingTargets I v r = [tg]) (root : tg.root = l.root)
-    (mark : tg.entriesLength = true) (nil : tg.path = []) (proj : (I.projectionOf tg.root).isSome = true) :
+    (number : tg.numbered = l.numbered) (mark : tg.entriesLength = true) (nil : tg.path = []) (proj : (I.projectionOf tg.root).isSome = true) :
     l.entriesLength = true ∧ l.path = [] := by
   unfold incomingTargets at one
   rw [hv, show (some ver).toList.flatMap (I.targetsVia v.holds I.nodes.length) =
@@ -66,9 +66,10 @@ theorem projected_exact (formed : h.formedIn E nexts = true) (describes : h.desc
   simp only [Bool.and_eq_true] at check
   obtain ⟨d, hd, tests⟩ := List.any_eq_true.mp (List.all_eq_true.mp check.1.2 tg mem)
   obtain ⟨fits, allowed⟩ := Bool.and_eq_true_iff.mp tests
+  obtain ⟨allowed, kind⟩ := Bool.and_eq_true_iff.mp allowed
   unfold HeaderLoc.describes at fits
   have same := (eq_of_beq (Bool.and_eq_true_iff.mp fits).1).trans root
-  obtain rfl := SavedPaths.one_location (headerFormed_of formed) hr hd hl same
+  obtain rfl := SavedPaths.one_location (headerFormed_of formed) hr hd hl same ((eq_of_beq kind).trans number)
   obtain ⟨c, hc⟩ := Option.isSome_iff_exists.mp proj
   have narrow : d.cover = false := by simpa [mark, nil, hc] using allowed
   simp [nonplain, narrow, mark, nil] at fits
@@ -85,7 +86,7 @@ theorem headerPlaced_with_numbers (laws : StateLaws σ) (wf : E.WellFormed = tru
     let memo := evalAll σ w S
     ∀ r ls, (r, ls) ∈ h.summaries → ∀ p, a.place r = some p → σ.refValid a.history p.root = true →
       ∀ t, incomingTargets I v r = [t] → (∃ old, E.rootVer t.root = some old) → ∀ ver, I.rootVer r = some ver →
-      ∀ g, a.store.get? p = some g → ∀ l ∈ ls, l.root = t.root →
+      ∀ g, a.store.get? p = some g → ∀ l ∈ ls, l.root = t.root → l.numbered = t.numbered →
       let x := (B.rootVer t.root).getD ""
       let proj := B.projectionOf t.root
       (l.entriesLength = false ∧ NamesHeld σ (I.allLocations ver) t.root proj (w.place t.root)
@@ -105,16 +106,16 @@ theorem headerPlaced_with_numbers (laws : StateLaws σ) (wf : E.WellFormed = tru
   show t.selected w memo = true → _
   intro sel g hg p hp
   have ok := headerFormed_of formed
-  obtain ⟨b, u, hb, live, one, root⟩ := selected_input (I := I) (a := a) (v := v) laws wf formed hr hl sel
+  obtain ⟨b, u, hb, live, one, root, number⟩ := selected_input (I := I) (a := a) (v := v) laws wf formed hr hl sel
   rw [hb, Option.bind_some] at hg
   have check := List.all_eq_true.1 describes (r, ls) hr
   dsimp only at check
   obtain ⟨ver, hv, _⟩ := (Option.any_eq_true _ _).1 check
-  have alt := n r ls hr b hb live u one (by rw [root]; exact ok.located r ls hr l hl) ver hv g hg l hl root.symm
+  have alt := n r ls hr b hb live u one (by rw [root]; exact ok.located r ls hr l hl) ver hv g hg l hl root.symm number.symm
   dsimp only at alt
   rw [root] at alt
   obtain ⟨rt, hrt⟩ := (ok.typed r ls hr).1
-  have key : h.choiceName r l.root ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
+  have key : h.choiceName r l.root l.numbered ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
   have choice : t.choice.bind S.tyOf = E.versionType r [] := by
     rw [hrt]
     exact Extend.tyOf_of_node? ((summariesShape ok).choices r ls hr _ key rt hrt)
@@ -127,9 +128,10 @@ theorem headerPlaced_with_numbers (laws : StateLaws σ) (wf : E.WellFormed = tru
     have hbt' : S.tyOf t.ver = some bt := hbt
     have hc' : contentValue memo t.ver = some z := hz
     rw [type, hbt', hc']
-    exact placed_of_named (t := t) laws ok describes hr hl hv hd dr path (empty r ls hr l hl) short named
+    exact placed_of_named (t := t) laws describes hr hl hv hd dr path (empty r ls hr l hl) short
+      (SavedPaths.numbered_none short) named
   · rw [← root] at projected
-    obtain ⟨exact_, nil⟩ := projected_exact formed describes hr hl nonplain hv one root mark path projected
+    obtain ⟨exact_, nil⟩ := projected_exact formed describes hr hl nonplain hv one root number mark path projected
     have loc : p = word.place := List.mem_singleton.mp (by rw [same] at hp; exact hp)
     have projection : t.projection = some c := proj
     have address : w.place t.root = some word.map := place

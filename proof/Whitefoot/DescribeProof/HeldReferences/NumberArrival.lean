@@ -55,6 +55,7 @@ theorem projected_arrival (A : Arrived E I h nexts a0 a v0 v w)
     (hv : I.rootVer r = some ver) (hp : a.place r = some p) (valid : σ.refValid a.history p.root = true)
     (content : contentIn (evalAll σ v I) ver = some word.held) (range : inTypeRange σ word.held rt = true)
     (one : incomingTargets I v r = [tg]) (root : tg.root = l.root)
+    (number : tg.numbered = l.numbered)
     (mark : tg.entriesLength = true) (other : tg.capture ≠ .plain) (nil : tg.path = [])
     (proj : I.projectionOf tg.root = some c)
     (hit : targetAt σ I v a.store tg word.held (σ.int 64 false) = true) :
@@ -65,10 +66,10 @@ theorem projected_arrival (A : Arrived E I h nexts a0 a v0 v w)
       ReferentThere σ a.store (σ.int 64 false) word.held ∧
       t.placed σ l (w.place t.root) (t.projection.bind (contentIn memo)) (S.tyOf t.ver)
         (contentValue memo t.ver) ((t.choice.bind S.tyOf).bind σ.referent) word.place = true := by
-  obtain ⟨exact_, empty⟩ := projected_exact A.formed A.describes hr hl nonplain hv one root mark nil
+  obtain ⟨exact_, empty⟩ := projected_exact A.formed A.describes hr hl nonplain hv one root number mark nil
     (by rw [proj]; rfl)
   obtain ⟨k, u, g, place, hv', _, ht, cap, view, table⟩ := projected_view proj nil mark other hit
-  obtain ⟨_, selected⟩ := A.one_chosen hr hl hty hv hp valid content range one root.symm
+  obtain ⟨_, selected⟩ := A.one_chosen hr hl hty hv hp valid content range one root.symm number.symm
   rw [root] at place hv' proj
   obtain ⟨ev, first⟩ := A.ok.located r ls hr l hl
   obtain ⟨ty, typed⟩ := HeaderInvariants.root_typed (Extend.wellFormed_iff.mp A.wf) first
@@ -99,7 +100,7 @@ theorem projected_arrival (A : Arrived E I h nexts a0 a v0 v w)
   have made := Extend.headerBases_made (Extend.wellFormed_iff.mp A.wf) (Extend.headerOk_of A.formed)
   have projection : t.projection = some c :=
     (projection_known A.wf made.wf.wellFormed made.rooted.known _).trans pe
-  have key : h.choiceName r l.root ∈ h.choiceNames r ls := List.mem_map.mpr ⟨l, hl, rfl⟩
+  have key : h.choiceName r l.root l.numbered ∈ h.choiceNames r ls := List.mem_map.mpr ⟨l, hl, rfl⟩
   have choice : t.choice.bind (headerSummaries E h).tyOf = some rt :=
     Extend.tyOf_of_node? ((summariesShape A.ok).choices r ls hr _ key rt hty)
   have name : t.ver = bv := by change ((headerBases E h).rootVer l.root).getD "" = _; rw [base]; rfl
@@ -116,6 +117,7 @@ theorem projected_input (A : Arrived E I h nexts a0 a v0 v w) (input : InputSele
     (hp : a.place r = some p) (valid : σ.refValid a.history p.root = true)
     (stored : a.store.get? p = some (.ref q keys))
     (one : incomingTargets I v r = [tg]) (root : tg.root = l.root)
+    (number : tg.numbered = l.numbered)
     (mark : tg.entriesLength = true) (other : tg.capture ≠ .plain) (nil : tg.path = [])
     (proj : I.projectionOf tg.root = some c) :
     let S := headerSummaries E h
@@ -143,11 +145,11 @@ theorem projected_input (A : Arrived E I h nexts a0 a v0 v w) (input : InputSele
   obtain ⟨addr, selectors⟩ := Held.ref.inj same
   subst q keys
   obtain ⟨sel, there, placed⟩ := projected_arrival A hr hl nonplain hty ref hv hp valid
-    (word := word) content range one root mark other nil proj hit
-  obtain ⟨_, empty⟩ := projected_exact A.formed A.describes hr hl nonplain hv one root mark nil (by rw [proj]; rfl)
+    (word := word) content range one root number mark other nil proj hit
+  obtain ⟨_, empty⟩ := projected_exact A.formed A.describes hr hl nonplain hv one root number mark nil (by rw [proj]; rfl)
   refine ⟨⟨(sel.facts A.laws).1, (by intro _ _ _ h; cases h), ?_, there⟩, placed⟩
   intro z mem _ x hx
-  have chosen := (A.one_chosen hr hl hty hv hp valid content range one root.symm).2
+  have chosen := (A.one_chosen hr hl hty hv hp valid content range one root.symm number.symm).2
   rw [chosen] at mem
   rw [List.mem_singleton.mp mem] at hx
   change x ∈ (h.indexPath r l.root l.path).subscripts at hx

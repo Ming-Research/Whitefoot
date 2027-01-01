@@ -332,7 +332,7 @@ theorem targets_has {h : HeaderInfo} {st T : State σ} (w : WF st) (ok : HeaderO
       · exact hb.has (has_of_isVal (h3 y (Option.mem_toList.1 hy')))
     · refine hc y (List.mem_map.2 ⟨l, hl, ?_⟩)
       rw [← he] at hy'
-      have hy'' : y ∈ [h.choiceName r l.root] := hy'
+      have hy'' : y ∈ [h.choiceName r l.root l.numbered] := hy'
       exact (List.mem_singleton.1 hy'').symm
 
 /-! ## The summaries -/

@@ -212,8 +212,8 @@ theorem location_of_unique (wf : S.WellFormed = true) (hx : S.has x = true)
   subst u
   exact found
 
-theorem child_append (d : HeaderLoc) (a b : SPath) (m : Bool) :
-    childLoc (childLoc d a m) b m = childLoc d (a ++ b) m := by
+theorem child_append (d : HeaderLoc) (a b : SPath) (m c : Bool) :
+    childLoc (childLoc d a m c) b m c = childLoc d (a ++ b) m c := by
   cases cover : d.cover <;> simp [childLoc, cover, SPath.shape, List.map_append, List.append_assoc]
 
 /-- A further projection through an element retains the *original*
@@ -225,7 +225,7 @@ theorem part_location (wf : S.WellFormed = true) (hx : S.has x = true) (hy : S.h
     (ht : t ∈ S.targetsOf S.nodes.length x) {old : State σ} {way : SPath}
     (part : old.partTarget y way u = some t)
     {l : HeaderLoc} (mem : l ∈ S.locationsOf u y) (root : l.root = u.root) :
-    childLoc l way t.entriesLength ∈ S.locationsOf t x := by
+    ∃ counted, childLoc l way t.entriesLength counted ∈ S.locationsOf t x := by
   unfold State.partTarget at part
   obtain ⟨ver, _, eq⟩ := Option.map_eq_some_iff.1 part
   have found := location_of_unique wf hy only mem
@@ -235,7 +235,7 @@ theorem part_location (wf : S.WellFormed = true) (hx : S.has x = true) (hy : S.h
     subst t
     simp only [one, cap, Capture.parent?, Capture.mode?, Capture.steps, List.mem_singleton] at found
     subst l
-    refine target_mem wf hx ht ?_
+    refine ⟨false, target_mem wf hx ht ?_⟩
     simp [one, cap, rootLoc, Capture.isRun, Capture.parent?, Capture.mode?, Capture.steps, childLoc, runLoc, SPath.shape]
   | element z below =>
     rw [cap] at eq
@@ -243,16 +243,17 @@ theorem part_location (wf : S.WellFormed = true) (hx : S.has x = true) (hy : S.h
     simp only [one, cap] at found
     obtain ⟨d, hd, rfl⟩ := List.mem_map.1 found
     obtain ⟨memD, rootD⟩ := List.mem_filter.1 hd
-    show childLoc (childLoc d below u.entriesLength) way u.entriesLength ∈ _
+    refine ⟨u.numbered, ?_⟩
+    show childLoc (childLoc d below u.entriesLength u.numbered) way u.entriesLength u.numbered ∈ _
     rw [child_append]
     exact locations_child wf hx ht (y := z) (way := below ++ way) rfl memD (beq_iff_eq.1 rootD)
   | _ =>
     rw [cap] at eq
     subst t
-    exact locations_child wf hx ht (y := y) (way := way) rfl mem root
+    exact ⟨_, locations_child wf hx ht (y := y) (way := way) rfl mem root⟩
 
 theorem NamesHeld.child {locs more : List HeaderLoc} {rootName : String} {way rest : SPath} {number : Bool}
-    (extend : ∀ d ∈ locs, d.root = rootName → childLoc d way number ∈ more)
+    (extend : ∀ d ∈ locs, d.root = rootName → ∃ counted, childLoc d way number counted ∈ more)
     {g : Held} (n : NamesHeld σ locs rootName projection base parent ty refTy g cs)
     {p : Place} (mem : p ∈ heldPlaces g)
     (step : match (generalizing := false) g with
@@ -270,7 +271,8 @@ theorem NamesHeld.child {locs more : List HeaderLoc} {rootName : String} {way re
     cases g with
     | range _ _ _ => exact .inl ⟨kind, step⟩
     | _ => exact .inr ⟨Option.isNone_iff_eq_none.1 (Option.isSome_eq_false_iff.1 kind), step⟩
-  refine ⟨_, extend d hd root, ?_, ?_, q ++ r, T, u, e,
+  obtain ⟨counted, listed⟩ := extend d hd root
+  refine ⟨_, listed, ?_, ?_, q ++ r, T, u, e,
     path_below apart path r, hty, type, tags q (versionPath_lands path), ?_⟩
   · unfold childLoc
     split <;> exact root
@@ -279,7 +281,7 @@ theorem NamesHeld.child {locs more : List HeaderLoc} {rootName : String} {way re
   · intro v hv
     obtain ⟨w, rfl, named⟩ := all v hv
     obtain ⟨along, stands⟩ := walk q el (versionPath_lands path) old w hv
-    exact ⟨w, rfl, named.child h along stands number⟩
+    exact ⟨w, rfl, named.child h along stands number counted⟩
 
 /-- The last part of a path of aggregates is one of the listed part
 numbers. This only uses the size of the sequence, never the slot's value. -/

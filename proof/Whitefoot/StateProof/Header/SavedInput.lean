@@ -31,10 +31,10 @@ theorem selected_input (laws : StateLaws σ) (wf : E.WellFormed = true)
     (sel : let w := h.atArrival E I a v (h.indexValues I v)
            (h.target (headerBases E h) r l).selected w (evalAll σ w (headerSummaries E h)) = true) :
     ∃ p t, a.place r = some p ∧ σ.refValid a.history p.root = true ∧
-      incomingTargets I v r = [t] ∧ t.root = l.root := by
+      incomingTargets I v r = [t] ∧ t.root = l.root ∧ t.numbered = l.numbered := by
   have ok := headerFormed_of formed
   obtain ⟨ty, hty⟩ := (ok.typed r ls hr).1
-  have key : h.choiceName r l.root ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
+  have key : h.choiceName r l.root l.numbered ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
   have node := (summariesShape ok).choices r ls hr _ key ty hty
   have hw := (headerExtends σ (fun _ _ => false) laws E h nexts wf formed).2.1
   dsimp only at sel
@@ -43,44 +43,40 @@ theorem selected_input (laws : StateLaws σ) (wf : E.WellFormed = true)
   by_cases live : ((a.place r).any fun p => σ.refValid a.history p.root) = true
   · rw [ite_eq_left live] at sel
     obtain ⟨p, hp, valid⟩ := (Option.any_eq_true _ _).1 live
-    by_cases one : ((incomingTargets I v r).map (·.root) == [l.root]) = true
+    by_cases one : ((incomingTargets I v r).map (fun t => (t.root, t.numbered)) == [(l.root, l.numbered)]) = true
     · have roots := beq_iff_eq.1 one
       cases ht : incomingTargets I v r with
       | nil => rw [ht] at roots; cases roots
       | cons t ts =>
         rw [ht, List.map_cons, List.cons.injEq, List.map_eq_nil_iff] at roots
-        exact ⟨p, t, hp, valid, by rw [roots.2], roots.1⟩
+        obtain ⟨root, number⟩ := Prod.mk.inj roots.1
+        exact ⟨p, t, hp, valid, by rw [roots.2], root, number⟩
     · rw [ite_eq_right one] at sel
       cases sel
   · rw [ite_eq_right live] at sel
     cases sel
 
-/-- The cover judgment of the input and uniqueness by root together pick
-the very location selected at the header. -/
-theorem takes_location (ok : HeaderFormed h E nexts) (describes : h.describesInput I = true)
+/-- The cover judgment of the input covers the very location selected at the
+header, unless that is the number of a parameter's entries. -/
+theorem takes_location (describes : h.describesInput I = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) {ver : String} (hv : I.rootVer r = some ver)
-    {d : HeaderLoc} (hd : d ∈ I.allLocations ver) (root : d.root = l.root) :
+    {d : HeaderLoc} (hd : d ∈ I.allLocations ver) (root : d.root = l.root) (ordinary : l.numbered = false) :
     l.takesIn d = true := by
   have check := List.all_eq_true.1 describes (r, ls) hr
   dsimp only at check
   rw [hv, Option.any_some, Bool.and_eq_true] at check
-  obtain ⟨other, mem, takes⟩ := List.any_eq_true.1 (List.all_eq_true.1 check.2 d hd)
-  have same : other.root = d.root := by
-    unfold HeaderLoc.takesIn at takes
-    rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq] at takes
-    exact takes.1.1
-  rw [← SavedPaths.one_location ok hr mem hl (same.trans root)]
-  exact takes
+  have each := List.all_eq_true.1 (Bool.and_eq_true_iff.1 (List.all_eq_true.1 check.2 d hd)).2 l hl
+  simpa [root, ordinary] using each
 
 /-- Once a path is named in the header version, the incoming location
 can be widened to the header's location without enumerating its parents. -/
-theorem placed_of_named (laws : StateLaws σ) (ok : HeaderFormed h E nexts)
+theorem placed_of_named (laws : StateLaws σ)
     (describes : h.describesInput I = true) (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls)
     {ver : String} (hv : I.rootVer r = some ver) {d : HeaderLoc} (hd : d ∈ I.allLocations ver)
     (root : d.root = l.root) {t : RefTarget} {base : Option Place} {parent : Option Held}
     {p : Place} {q : Path} {w : Owned} {ty el : σ.Ty} {tail_ : SPath}
     (path : RangeSource.versionPath ⟨t.root, "", t.projection, []⟩ base parent p = some q)
-    (empty : l.suffix = []) (noLength : t.entriesLength = false) (named : Named σ d t.projection.isSome w ty tail_ el q) :
+    (empty : l.suffix = []) (noLength : t.entriesLength = false) (ordinary : l.numbered = false) (named : Named σ d t.projection.isSome w ty tail_ el q) :
     t.placed σ l base parent (some ty) (some w) (some el) p = true := by
   unfold RefTarget.placed RangeSource.placed
   rw [noLength, ite_eq_right Bool.false_ne_true]
@@ -88,7 +84,7 @@ theorem placed_of_named (laws : StateLaws σ) (ok : HeaderFormed h E nexts)
   rw [Bool.or_eq_true, Bool.or_eq_true]
   refine .inl (.inl ?_)
   rw [path]
-  exact named.names laws (takes_location ok describes hr hl hv hd root) empty
+  exact named.names laws (takes_location describes hr hl hv hd root ordinary) empty
 
 /-- The type at a held place is the element type for a run and the
 referent type for a single place. -/
@@ -189,7 +185,7 @@ def NamesAtHeader (E I : State σ) (h : HeaderInfo) (v : SValuation) (a : Arriva
     ∀ g, a.store.get? p = some g →
     let x := (B.rootVer t.root).getD ""
     let proj := B.projectionOf t.root
-    (∀ l ∈ ls, l.root = t.root → l.entriesLength = false) ∧ NamesHeld σ (I.allLocations ver) t.root proj (w.place t.root) (proj.bind (contentIn memo))
+    (∀ l ∈ ls, l.root = t.root → l.numbered = t.numbered → l.entriesLength = false) ∧ NamesHeld σ (I.allLocations ver) t.root proj (w.place t.root) (proj.bind (contentIn memo))
       (S.tyOf x) (E.versionType r []) g [contentValue memo x]
 
 /-- Both kinds of arrival use the same reduction to the live incoming
@@ -206,7 +202,7 @@ theorem headerPlaced (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : 
   show t.selected w memo = true → _
   intro sel g hg p hp
   have ok := headerFormed_of formed
-  obtain ⟨b, u, hb, live, one, root⟩ := selected_input (I := I) (a := a) (v := v) laws wf formed hr hl sel
+  obtain ⟨b, u, hb, live, one, root, number⟩ := selected_input (I := I) (a := a) (v := v) laws wf formed hr hl sel
   rw [hb, Option.bind_some] at hg
   have check := List.all_eq_true.1 describes (r, ls) hr
   dsimp only at check
@@ -216,7 +212,7 @@ theorem headerPlaced (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : 
   obtain ⟨d, hd, dr, _, q, T, bt, el, path, hbt, type, _, ns⟩ := at_ p hp
   obtain ⟨c, hc, named⟩ := ns _ (List.mem_singleton_self _)
   obtain ⟨rt, hrt⟩ := (ok.typed r ls hr).1
-  have key : h.choiceName r l.root ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
+  have key : h.choiceName r l.root l.numbered ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
   have choice : t.choice.bind S.tyOf = E.versionType r [] := by
     rw [hrt]
     exact Extend.tyOf_of_node? ((summariesShape ok).choices r ls hr _ key rt hrt)
@@ -225,7 +221,8 @@ theorem headerPlaced (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : 
   have hbt' : S.tyOf t.ver = some bt := hbt
   have hc' : contentValue memo t.ver = some c := hc
   rw [choice, type, hbt', hc']
-  exact placed_of_named (t := t) laws ok describes hr hl hv hd dr path (empty r ls hr l hl)
-    (short l hl root.symm) named
+  have none_ := short l hl root.symm number.symm
+  exact placed_of_named (t := t) laws describes hr hl hv hd dr path (empty r ls hr l hl) none_
+    (SavedPaths.numbered_none none_) named
 
 end Kernel.StateProof.SavedInput

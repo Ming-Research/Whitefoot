@@ -160,6 +160,8 @@ theorem same_symbol (read : Reading tc own b pr j heads E I h input) (A : Arrive
   obtain rfl := one.names g mem g' mem' names
   obtain rfl := one_summary A.ok.apart hr hr'
   obtain rfl := one_location A.ok hr hd hd' roots
+    ((unnumbered (List.mem_filterMap.2 ⟨_, List.mem_of_getElem? at_, rfl⟩)).trans
+      (unnumbered (List.mem_filterMap.2 ⟨_, List.mem_of_getElem? at', rfl⟩)).symm)
   obtain rfl := one.apart g mem req l hl l' hl' d.root rooted rooted'
   have once : (h.indexPath g.name d.root d.path).subscripts.Nodup := by
     rw [indexPath_named]

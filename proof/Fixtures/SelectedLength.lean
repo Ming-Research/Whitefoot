@@ -536,7 +536,9 @@ private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String :=
       -- A cover can describe the exact input but forgets the scalar flag.
       -- Test only the location calculation, without assuming that a source
       -- program actually reaches this mixture of shapes.
-      let [wide] := joinLoc [loc] { root := loc.root, steps := [] } | return "merge"
+      -- The join keeps the number beside the cover.
+      let [number, wide] := joinLoc [loc] { root := loc.root, steps := [] } | return "merge"
+      if number != loc || !loc.numbered || wide.numbered then return "number kept"
       let combined := h.target (headerBases enter h) "r" wide
       if !wide.describes t || !combined.lengths || combined.entriesLength then return "cover flags"
       if combined.placed (ctx observes) wide (v.place combined.root)
@@ -586,9 +588,9 @@ private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String :=
   return "ok"
 
 /-- One location receives the length on entry and a payload of the
-same type on a back edge. Formation alone permits this mixture.
-The input check rejects the first arrival, where the cover would lose
-the length. The back edge is never executed. -/
+same type on a back edge. The header keeps the number beside the cover of the
+other locations, and the first arrival reads it there. Without it the cover
+alone does not describe that arrival. -/
 private def mixedHeader : Option String := do
   let σ := ctx true
   let sig : EntrySig σ := { signature true with
@@ -611,10 +613,12 @@ private def mixedHeader : Option String := do
   if !sig.formed || !(stateAtEntry σ sig).actsFormed enter then return "entry"
   if !st.actsFormed back then return "back"
   if !h.formedIn input [later] then return "formation"
-  let [l] ← h.summaries.lookup "r" | none
-  if !l.cover || !l.lengths then return "shape"
-  if h.describesInput input then return "accepted first description"
+  let [l, wide] ← h.summaries.lookup "r" | none
+  if !l.numbered || !wide.cover || !wide.lengths || wide.numbered then return "shape"
+  if !h.describesInput input then return "first description"
   if !h.describesInput later then return "next description"
+  if { h with summaries := [("r", [wide])] }.describesInput input then return "cover alone"
+  if { h with summaries := [("r", [l])] }.describesInput later then return "number alone"
   let v := valuation {}
   let q := m.below [Layout.lengths, 0]
   let word := Held.ref q [first]
@@ -635,15 +639,19 @@ private def mixedHeader : Option String := do
   let x ← S.rootVer "r"
   let t := h.target (headerBases input h) "r" l
   let memo := evalAll σ w S
-  if !t.selected w memo || l.plain || (a.place "r").bind a.store.get? != some word then return "inactive"
-  if t.placed σ l (w.place t.root) (t.projection.bind (contentIn memo)) (S.tyOf t.ver)
+  let other := h.target (headerBases input h) "r" wide
+  if !t.selected w memo || other.selected w memo || t.choice == other.choice || l.plain ||
+      (a.place "r").bind a.store.get? != some word then return "choice"
+  if t.writable || other.writable then return "writable"
+  if !t.placed σ l (w.place t.root) (t.projection.bind (contentIn memo)) (S.tyOf t.ver)
       (contentValue memo t.ver) ((t.choice.bind S.tyOf).bind σ.referent) q then return "placed"
-  if (contentIn memo x).isSome then return "content"
-  if targetAt σ S w a.store t word (.owned Ty.u64) then return "target"
-  if summaryAgreement σ input h w a then return "agreement"
-  return "lost"
+  if contentIn memo x != some word then return "content"
+  if !targetAt σ S w a.store t word (.owned Ty.u64) then return "target"
+  if targetAt σ S w a.store t (.ref (m.below [Layout.lengths, 1]) [first]) (.owned Ty.u64) then return "other length"
+  if !summaryAgreement σ input h w a then return "agreement"
+  return "ok"
 
-#eval OwnFixture.expectEq "mixed projected header" mixedHeader (some "lost")
+#eval OwnFixture.expectEq "mixed projected header" mixedHeader (some "ok")
 
 #guard (signature true).formed
 #guard (stateAtEntry (ctx true) (signature true)).actsFormed (project true "initial")

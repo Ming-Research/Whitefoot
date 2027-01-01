@@ -232,10 +232,10 @@ theorem choice_root (formed : h.formedIn E nexts = true)
     {p : Place} (at_ : a.place r = some p) (valid : σ.refValid a.history p.root = true)
     {tg : RefTarget} (one : incomingTargets I v r = [tg])
     (selected : (h.target (headerBases E h) r l).selected w (evalAll σ w (headerSummaries E h)) = true) :
-    l.root = tg.root := by
+    l.root = tg.root ∧ l.numbered = tg.numbered := by
   have ok := HeaderSummary.headerFormed_of formed
   obtain ⟨t, ht⟩ := (ok.typed r ls hr).1
-  have key : h.choiceName r l.root ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
+  have key : h.choiceName r l.root l.numbered ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
   have node := (HeaderSummary.summariesShape ok).choices r ls hr _ key t ht
   have live : ((a.place r).any fun q => σ.refValid a.history q.root) = true := by
     rw [at_]
@@ -243,8 +243,8 @@ theorem choice_root (formed : h.formedIn E nexts = true)
   rw [HeaderArrived.Arrived.target_selected, HeaderArrived.own_content wf w node,
     from_.2 r ls hr _ key, HeaderArrived.withSummaries_choice ok.apart hr hl,
     HeaderArrived.Arrived.choice_taken one live] at selected
-  by_cases eq : tg.root = l.root
-  · exact eq.symm
+  by_cases eq : tg.root = l.root ∧ tg.numbered = l.numbered
+  · exact ⟨eq.1.symm, eq.2.symm⟩
   rw [ite_eq_right eq] at selected
   cases selected
 
@@ -332,6 +332,7 @@ theorem summary_pair (laws : StateLaws σ) (A : Arrived E I h) (formed : h.forme
       by rw [one]; exact List.mem_cons_self)).1
   obtain ⟨l, hl, both⟩ := List.any_eq_true.1 (List.all_eq_true.1 input.1.2 tg member)
   have fits : l.describes tg = true := (Bool.and_eq_true_iff.1 both).1
+  have number : l.numbered = tg.numbered := beq_iff_eq.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 both).2).2
   have root : l.root = tg.root := by
     unfold HeaderLoc.describes at fits
     exact beq_iff_eq.1 ((Bool.and_eq_true _ _).mp fits).1
@@ -352,7 +353,7 @@ theorem summary_pair (laws : StateLaws σ) (A : Arrived E I h) (formed : h.forme
   obtain ⟨listed, chosen⟩ := List.mem_filter.1 hit
   obtain ⟨l', hl', rfl⟩ := List.mem_map.1 listed
   have root' := choice_root formed wf hr hl' from_ at_ valid (HeaderArrived.incoming_one hy one) chosen
-  have equal := SavedPaths.one_location ok hr hl' hl (root'.trans root.symm)
+  have equal := SavedPaths.one_location ok hr hl' hl (root'.1.trans root.symm) (root'.2.trans number.symm)
   subst l'
   exact ⟨l, hl, tg, fits, settled, selected, good, counts⟩
 
