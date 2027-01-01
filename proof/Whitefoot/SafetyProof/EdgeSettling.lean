@@ -88,6 +88,12 @@ def FixedSteps (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
     FrameStep.Allocated u act →
     ∀ e ∈ stepEvents u v, ∀ ts b, e.kind ≠ .refBind (.binding act x) ts b
 
+private theorem trace_append_of_list {t u : History} {events : List Kernel.Event}
+    (append : t.toList ++ events = u.toList) : u = t ++ events.toArray := by
+  rw [← FrameStep.trace_toList_append] at append
+  have roundtrip (a : History) : a.toList.toArray = a := by simp
+  simpa only [roundtrip] using congrArg List.toArray append.symm
+
 private theorem fixed_extension {env : Env} {start : EntryStart} {received : start.Formed}
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (formed : SitesFormed (R.code src))
@@ -119,10 +125,7 @@ private theorem fixed_extension {env : Env} {start : EntryStart} {received : sta
     have quiet := steps m n zs (List.suffix_refl _) ⟨_, _, _, atSource⟩ allocated
     obtain ⟨events, append⟩ := StateOrder.step_pre (newest_reached earlier) step
     rw [StepCounts.stepEvents_append append.symm] at quiet
-    have grows : m.trace = n.trace ++ events.toArray := by
-      rw [← FrameStep.trace_toList_append] at append
-      have roundtrip (t : History) : t.toList.toArray = t := by simp
-      simpa only [roundtrip] using congrArg List.toArray append.symm
+    have grows := trace_append_of_list append
     obtain ⟨prevEvents, prior, safe⟩ := ih
       (fun v w rest sub' => steps v w rest (sub'.trans (List.suffix_cons _ _))) earlier prev shorter
     refine ⟨prevEvents ++ events, ?_, ?_⟩
@@ -143,12 +146,7 @@ private theorem valid_between {first mid last : History} {r : Root}
   have split : left ++ right = new := by
     rw [← l, List.append_assoc, grows, FrameStep.trace_toList_append] at h
     exact List.append_cancel_left h
-  have ext : last = mid ++ right.toArray := by
-    have eq : last.toList = (mid ++ right.toArray).toList := by
-      rw [FrameStep.trace_toList_append]
-      exact h.symm
-    simpa using congrArg List.toArray eq
-  rw [ext] at now
+  rw [trace_append_of_list h] at now
   exact (valid_since right mid (fun e mem => quiet e (by
     rw [← split]
     exact List.mem_append.mpr (.inr mem))) now).1
