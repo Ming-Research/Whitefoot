@@ -33,7 +33,8 @@ structure WrittenAt (b : Built) (a : Prelude.Application) (i : Inst) (m : ModId)
 private theorem written_unit {b : Built} {u : Piece} {tree : Option Tree} {call : OuterCall}
     {a : Prelude.Application} {s : Prelude.Specialization} (unit : (u, tree) ∈ b.units)
     (h : .inl call ∈ unitCalls b u tree) (named : call.called = .inl (a, s)) :
-    ∃ i m f d pt c ps xs φ σ ρ ψ, WrittenAt b a i m f d pt c ps xs φ σ ρ ψ := by
+    ∃ i m f d pt c ps xs φ σ ρ ψ, WrittenAt b a i m f d pt c ps xs φ σ ρ ψ ∧
+      u.inst = some i ∧ call.caller = u.name := by
   unfold unitCalls at h
   split at h
   · contradiction
@@ -60,7 +61,7 @@ private theorem written_unit {b : Built} {u : Piece} {tree : Option Tree} {call 
           b.parts.inv).2.sc.d = d := congrArg NameScope.d typeDecl_scope
       rw [scope] at actuals
       exact ⟨i, m, f, d, pt, c, _, xs, φ, σ, ρ, ψ, ⟨⟨_, unit, inst⟩, found, written, args, actuals, fns,
-        rfl, rfl⟩⟩
+        rfl, rfl⟩, inst, rfl⟩
     · cases got
   · split at got
     · contradiction
@@ -68,19 +69,30 @@ private theorem written_unit {b : Built} {u : Piece} {tree : Option Tree} {call 
     contradiction
   all_goals cases got
 
-theorem application_written {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
-    (mem : (a, s) ∈ (outerOf b).apps) :
-    ∃ i m f d pt c ps xs φ σ ρ ψ, WrittenAt b a i m f d pt c ps xs φ σ ρ ψ := by
-  obtain ⟨call, called, named⟩ := application_call mem
+/-- The call an application is read from, with the unit that writes it. -/
+theorem call_written {b : Built} {call : OuterCall} {a : Prelude.Application} {s : Prelude.Specialization}
+    (called : call ∈ (outerOf b).calls) (named : call.called = .inl (a, s)) :
+    ∃ i m f d pt c ps xs φ σ ρ ψ, WrittenAt b a i m f d pt c ps xs φ σ ρ ψ ∧
+      ∃ x ∈ b.units, x.1.inst = some i ∧ call.caller = x.1.name := by
   simp only [outerOf] at called
   obtain ⟨z, hz, eq⟩ := List.mem_filterMap.mp called
   obtain ⟨⟨u, tree⟩, unit, hu⟩ := List.mem_flatMap.mp hz
   cases z <;> cases eq
-  exact written_unit unit hu named
+  obtain ⟨i, m, f, d, pt, c, ps, xs, φ, σ, ρ, ψ, w, inst, name⟩ := written_unit unit hu named
+  exact ⟨i, m, f, d, pt, c, ps, xs, φ, σ, ρ, ψ, w, _, unit, inst, name⟩
 
-theorem unit_instance {g : Given} {src : SourceProgram} {i : Inst}
-    (unit : ∃ x ∈ (builtOf g src).units, x.1.inst = some i) : i ∈ (builtOf g src).parts.instances := by
-  obtain ⟨⟨u, t⟩, mem, inst⟩ := unit
+theorem application_written {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
+    (mem : (a, s) ∈ (outerOf b).apps) :
+    ∃ i m f d pt c ps xs φ σ ρ ψ, WrittenAt b a i m f d pt c ps xs φ σ ρ ψ := by
+  obtain ⟨call, called, named⟩ := application_call mem
+  obtain ⟨i, m, f, d, pt, c, ps, xs, φ, σ, ρ, ψ, w, _⟩ := call_written called named
+  exact ⟨i, m, f, d, pt, c, ps, xs, φ, σ, ρ, ψ, w⟩
+
+/-- The unit of an instance has the instance's name. -/
+theorem unit_named {g : Given} {src : SourceProgram} {i : Inst} {x : Piece × Option Tree}
+    (mem : x ∈ (builtOf g src).units) (inst : x.1.inst = some i) :
+    i ∈ (builtOf g src).parts.instances ∧ x.1.name = (builtOf g src).parts.name i := by
+  obtain ⟨u, t⟩ := x
   change (u, t) ∈ builtUnits _ (unitsOf (partsOf g src)) at mem
   obtain ⟨⟨k, v⟩, hv, eq⟩ := List.mem_map.mp mem
   obtain ⟨rfl, _⟩ := Prod.mk.inj eq
@@ -91,9 +103,14 @@ theorem unit_instance {g : Given} {src : SourceProgram} {i : Inst}
     cases inst
   obtain ⟨j, hj, made⟩ := List.mem_filterMap.mp funs
   obtain rfl := Option.some.inj ((function_inst made).1.symm.trans inst)
-  exact hj
+  exact ⟨hj, (function_inst made).2⟩
 
-private theorem written_read {cx : TCtx} {pt : Point} {c : CallW} {n : String} {ps : List XParam}
+theorem unit_instance {g : Given} {src : SourceProgram} {i : Inst}
+    (unit : ∃ x ∈ (builtOf g src).units, x.1.inst = some i) : i ∈ (builtOf g src).parts.instances := by
+  obtain ⟨_, mem, inst⟩ := unit
+  exact (unit_named mem inst).1
+
+theorem written_read {cx : TCtx} {pt : Point} {c : CallW} {n : String} {ps : List XParam}
     (ordinary : Prelude.implicitHeader n = false) :
     Returns (Prelude.callArgs cx pt c n ps)
       (fun r => ∀ x, r = some x → (expandArgs cx.sc pt c.site c.targs).1 = some x.1) := by
