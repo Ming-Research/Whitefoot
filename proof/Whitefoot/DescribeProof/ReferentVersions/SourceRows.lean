@@ -23,29 +23,60 @@ variable {σ : StateSetting} {T K : Type} {tc : TypeCells T} {ty : σ.Ty}
   {idx : String → Option Int} {val : Valuation} {obs : ObservationPath}
   {steps : List RowStep} {path : RowPath} {h : Held}
 
+/-- A step of a static path is taken of no type. -/
+theorem static_steps (steps : List RowStep) : ∀ r ∈ steps.map (RowStep.toStepR (Ty := T)), r.baseTy? = none := by
+  intro r hr
+  obtain ⟨s, _, rfl⟩ := List.mem_map.1 hr
+  cases s <;> rfl
+
 theorem seen_static (seen : Seen σ tc (Shaped tc) idx val ty obs
     (steps.map (RowStep.toStepR (Ty := T)))) : CutAt σ ty obs steps := by
-  induction steps generalizing ty obs with
-  | nil => exact .stop
-  | cons step tail ih =>
-    cases step with
-    | field i =>
-      change Seen _ _ _ _ _ _ _ (.field i :: _) at seen
-      cases seen with
-      | field part rest => exact .field part (ih rest)
-    | payload tag i =>
-      change Seen _ _ _ _ _ _ _ (.payload tag i :: _) at seen
-      cases seen with
-      | payload _ _ part rest => exact .payload part (ih rest)
-    | measure m =>
+  have none_ : ∀ {steps : List RowStep} {r : StepR T} {ts : List (StepR T)},
+      steps.map (RowStep.toStepR (Ty := T)) = r :: ts → r.baseTy? = none := fun {steps r ts} eq =>
+    static_steps steps r (by rw [eq]; exact List.mem_cons_self)
+  generalize eq : steps.map (RowStep.toStepR (Ty := T)) = ts at seen
+  induction seen generalizing steps with
+  | cut =>
+    cases steps with
+    | nil => exact .stop
+    | cons => cases eq
+  | field part _ ih =>
+    cases steps with
+    | nil => cases eq
+    | cons step tail =>
+      obtain ⟨head, rest⟩ := List.cons.inj eq
+      cases step with
+      | field i =>
+        cases head
+        exact .field part (ih rest)
+      | _ => cases head
+  | payload _ _ part _ ih =>
+    cases steps with
+    | nil => cases eq
+    | cons step tail =>
+      obtain ⟨head, rest⟩ := List.cons.inj eq
+      cases step with
+      | payload tag i =>
+        cases head
+        exact .payload part (ih rest)
+      | _ => cases head
+  | measure word words =>
+    cases steps with
+    | nil => cases eq
+    | cons step tail =>
+      obtain ⟨head, rest⟩ := List.cons.inj eq
       cases tail with
+      | cons => cases rest
       | nil =>
-        change Seen _ _ _ _ _ _ _ [.measure m] at seen
-        cases seen with
-        | measure word words => exact .measure word words
-      | cons s ss =>
-        change Seen _ _ _ _ _ _ _ (.measure m :: _ :: _) at seen
-        cases seen
+        cases step with
+        | measure m =>
+          cases head
+          exact .measure word words
+        | _ => cases head
+  | index | each => cases none_ eq
+  | group seen | picked seen | counted _ seen =>
+    have bad := none_ eq
+    cases seen <;> cases bad
 
 private theorem run_static (seen : RunSeen σ tc (Shaped tc) idx val ty obs
     (steps.map (RowStep.toStepR (Ty := T)))) :
@@ -74,7 +105,7 @@ theorem cut_of_prefix {d : FormalReads} {t : T} {ts : List (StepR T)} {store : S
       rw [mode] at goes
       apply seen_static (tc := tc) (idx := idx) (val := val)
       rw [stepsEq]
-      exact TypedPath.seen_take goes.1 _
+      exact TypedPath.seen_take goes.1 _ (by rw [← stepsEq]; exact static_steps path.steps)
   | range =>
     cases mode : d.mode with
     | none => simp [captureTyped, mode] at held
@@ -82,7 +113,7 @@ theorem cut_of_prefix {d : FormalReads} {t : T} {ts : List (StepR T)} {store : S
       rw [mode] at goes
       apply run_static (tc := tc) (idx := idx) (val := val) (ty := ty)
       rw [stepsEq]
-      exact TypedPath.run_take goes.1 _
+      exact TypedPath.run_take goes.1 _ (by rw [← stepsEq]; exact static_steps path.steps)
 
 /-! ## The offsets do not matter
 
@@ -357,7 +388,7 @@ theorem signature_route {row : RowRegion} {store : Store} {p : Place}
   have eq : e.path.steps.map (RowStep.toStepR (Ty := T)) =
       ts.take (e.path.place (Ty := T)).steps.length := List.prefix_iff_eq_take.mp pre
   rw [eq]
-  exact TypedPath.seen_take goes.1 _
+  exact TypedPath.seen_take goes.1 _ (by rw [← eq]; exact static_steps e.path.steps)
 
 theorem signature_entry {row : RowRegion} {store : Store} {p : Place}
     (same : o.sameRow own.row body.row = true) (listed : EntryListed σ tc own o d ty t)

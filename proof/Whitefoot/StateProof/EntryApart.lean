@@ -13,8 +13,8 @@ EFF-5 has each caller compare the places the row and the contract of the functio
 it calls select from the arguments, where one is written. The states' form of the
 comparison is `comparedApart`. This file proves it in one store, that of the
 machine an activation begins in, from what chapter 9 says of the function's own
-declaration there: the entries of two parameters are apart (`RowApartOn`,
-`RowRangesApartOn`), and those of one parameter that EFF-5 compares are
+declaration there: the entries of two parameters are apart
+(`RowRangesApartOn`), and those of one parameter that EFF-5 compares are
 (`OwnEntriesApart`).
 
 - `region_typed`, `region_placed`: each region of a parameter (`EntryAt`) shows typed
@@ -215,7 +215,7 @@ theorem Compared.symm {a b : ComparedPart} (h : Compared a b) : Compared b a := 
 
 /-- A written part does not cover another it is compared with, and is apart from one that
 is no support. -/
-theorem written_away (whole : RowApartOn (fun _ => True) own o val s act) (below : RowRangesApartOn own o val s act)
+theorem written_away (below : RowRangesApartOn own o val s act)
     (entries : OwnEntriesApart own o val s act) {a b : ComparedPart} (A : Origin own o val s act a)
     (B : Origin own o val s act b) (hw : a.writes = true) (da : a.descriptor = false) (db : b.descriptor = false)
     (compared : Compared a b) :
@@ -228,7 +228,7 @@ theorem written_away (whole : RowApartOn (fun _ => True) own o val s act) (below
   rcases lies with ⟨hs, _⟩ | ⟨Y, hY, e, he, cov⟩
   · rw [sup] at hs
     cases hs
-  have stands := selects_of root nd hY
+  have walks := walks_of root nd hY
   have away : Away o.tc val s e x' ts' := by
     by_cases same : a.argument = b.argument
     · rcases compared with ne | ⟨ca, cb, apart⟩
@@ -236,24 +236,26 @@ theorem written_away (whole : RowApartOn (fun _ => True) own o val s act) (below
       obtain ⟨r, en, hd, hen, hroot, wa, hcat, hc⟩ := row ca
       obtain ⟨r', en', hd', hen', hroot', wa', _, hc'⟩ := row' cb
       obtain ⟨one, two⟩ := ComparedCalls.written_agree wa wa' (apart r r' hd hd')
-      have both : o.OwnEntries own a.argument true (en'.cat == .writes) ts ts' :=
-        ⟨en, hen, en', hen', hroot, hroot'.trans same.symm, hcat hw, rfl, one, two, by rw [← hc]; exact res,
-          by rw [same, ← hc']; exact res'⟩
+      have here := res
+      have there := res'
+      rw [hc] at here
+      rw [hc', ← same] at there
       have root' : rootSel s act (.refParam a.argument) = some x' := by
         rw [same]
         exact root'
-      obtain ⟨h1, h2⟩ := entries _ _ _ _ _ both (Bool.true_or _) Y stands e he
-      exact ⟨fun y hy q hq => h1 y (selects_of root' nd' hy) q hq,
-        fun k w hk => h2 k (.one w) (stands_of root' (fun hm => nd' (List.mem_of_mem_take hm)) hk)⟩
-    · exact away_of_rowApart whole below (rowApart_of same mem mem' res res' nd nd')
-        (.inl rfl) (.inl rfl) stands he root' nd'
-  obtain ⟨h1, h2⟩ := lies'.away away.1 away.2
+      exact away_of_walks
+        (entries _ _ _ _ _ _ _ ⟨en, hen, en', hen', hroot, hroot'.trans same.symm, hcat hw, rfl, one, two, here, there⟩
+          (Bool.true_or _) (.inl rfl) (.inl rfl))
+        (entries _ _ _ _ _ _ _ ⟨en', hen', en, hen, hroot'.trans same.symm, hroot, rfl, hcat hw, two, one, there, here⟩
+          (Bool.or_true _) (.inl rfl) (.inl rfl)) walks he root' nd'
+    · exact away_of_rowApart below (rowApart_of same mem mem' res res' nd nd')
+        (.inl rfl) (.inl rfl) walks he root' nd'
+  obtain ⟨h1, h2⟩ := lies'.away (away.1 false) away.2
   exact ⟨Bool.eq_false_iff.2 fun hc => Bool.eq_false_iff.1 h1 (ov_covers_trans cov hc),
     fun hp => ov_apart_of_covers (h2 hp) cov (ov_covers_refl _)⟩
 
 /-- Two parts of the entry pass EFF-5's comparison. -/
-theorem compatible_origins (whole : RowApartOn (fun _ => True) own o val s act)
-    (below : RowRangesApartOn own o val s act) (entries : OwnEntriesApart own o val s act) {a b : ComparedPart}
+theorem compatible_origins (below : RowRangesApartOn own o val s act) (entries : OwnEntriesApart own o val s act) {a b : ComparedPart}
     (A : Origin own o val s act a) (B : Origin own o val s act b) : a.compatible b = true := by
   unfold ComparedPart.compatible
   split
@@ -282,7 +284,7 @@ theorem compatible_origins (whole : RowApartOn (fun _ => True) own o val s act)
     fun ⟨_, _, _, _, _, _, _, _, wr, _⟩ hw => (wr hw).2
   cases wa : a.writes with
   | true =>
-    obtain ⟨h1, h2⟩ := written_away whole below entries A B wa da db compared
+    obtain ⟨h1, h2⟩ := written_away below entries A B wa da db compared
     rw [plain A wa, ite_eq_right Bool.false_ne_true]
     cases sb : b.support with
     | true => rw [ite_eq_left rfl, h1]; rfl
@@ -292,7 +294,7 @@ theorem compatible_origins (whole : RowApartOn (fun _ => True) own o val s act)
       cases wb : b.writes with
       | true => rfl
       | false => exact absurd (by rw [wa, wb]; rfl) writes
-    obtain ⟨h1, h2⟩ := written_away whole below entries B A wb db da compared.symm
+    obtain ⟨h1, h2⟩ := written_away below entries B A wb db da compared.symm
     cases sa : a.support with
     | true => rw [ite_eq_left rfl, h1]; rfl
     | false => rw [ite_eq_right Bool.false_ne_true, plain B wb, ite_eq_right Bool.false_ne_true, overlaps_comm, h2 sa]; rfl
@@ -428,7 +430,7 @@ theorem argument_parts {sig : EntrySig σ} {params : List (RootEntry σ.toRelSet
 /-- The states' comparison at a function's entry accepts, where chapter 9 holds the entries
 of the function's row and contract apart in the store the activation begins in. -/
 theorem comparedApart_entry (laws : StateLaws σ) (lawful : LawfulCells o.tc)
-    (whole : RowApartOn (fun _ => True) own o val s act) (below : RowRangesApartOn own o val s act)
+    (below : RowRangesApartOn own o val s act)
     (entries : OwnEntriesApart own o val s act) {sig : EntrySig σ} {params : List (RootEntry σ.toRelSetting)}
     (each : ∀ r d, (r, d) ∈ (entryRoots σ sig).known →
       ∃ e ty t u x, params.find? (fun y => y.name == d.parameter) = some e ∧ σ.referent e.ty = some ty ∧
@@ -439,7 +441,7 @@ theorem comparedApart_entry (laws : StateLaws σ) (lawful : LawfulCells o.tc)
   show ComparedPart.separated (parts ++ []) = true
   rw [List.append_nil]
   exact ComparedCalls.separated_of fun a ha b hb =>
-    compatible_origins whole below entries (origins a ha) (origins b hb)
+    compatible_origins below entries (origins a ha) (origins b hb)
 
 end EntryApart
 end StateProof

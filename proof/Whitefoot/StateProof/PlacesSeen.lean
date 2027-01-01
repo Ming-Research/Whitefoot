@@ -826,7 +826,7 @@ theorem seen_found {Keeps : Place → StepR T → Prop}
         exact ⟨q ++ r', by rw [hr, List.append_assoc],
           ((FoundTo.cons (x := .elems p.run es') (s := .index b s) trivial (step_element at_) held).walk (walk _)).cons
             (variant p) (step _)⟩
-  | @counted t u sel r picks rest rs o ts seen narrows =>
+  | @counted t u sel r picks rest rs o ts seen _ narrows =>
     intro p base fits x hx ht
     rcases fits with stopped | fits
     · exact halt stopped hx

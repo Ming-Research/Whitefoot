@@ -17,3 +17,12 @@
 +Whitefoot.CallProof.Touches
 +Whitefoot.CallProof.KeyAnswers
 +Whitefoot.CallProof.RowHits
++Whitefoot.StateProof.RowPlaces
++Whitefoot.StateProof.OwnEntry
++Whitefoot.StateProof.Reached
++Whitefoot.StateProof.CallSpared
++Whitefoot.StateProof.CallAttributed
++Whitefoot.StateProof.EntryApart
++Whitefoot.DescribeProof.Returns.Positions
++Whitefoot.DescribeProof.ReferentVersions.SourceRows
++Whitefoot.DescribeProof.CallWriteApart

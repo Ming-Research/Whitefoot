@@ -47,7 +47,7 @@ theorem covering_root (K : RowFacts R w permits src env entryStart received m pr
     intro z hz d hd
     obtain ⟨ver, _, mem, hver, _, _⟩ := place_root K.premises.laws cover hz
     obtain ⟨_, _, _, _, _, hty, F, content, _⟩ := formal_at K on cover rooted mem hd (trail.at_ mem hd)
-    refine placed_of_attributed (step := false) K.node.lawful K.node.cells trail.wrote F K.node.whole K.node.below
+    refine placed_of_attributed (step := false) K.node.lawful K.node.cells trail.wrote F K.node.below
       trail.since hd hver hty ?_
     rw [attributed_at (a := a) (b := { a with store := t }) hd F.held F.held rfl rfl content]
     exact auth z hz
@@ -81,7 +81,7 @@ theorem covering_root (K : RowFacts R w permits src env entryStart received m pr
           sep.named x.1 d (by rw [← Iterations.formal?_known wf]; exact dx), same]
       obtain ⟨p, entry, cp⟩ := source y hy e dy
       obtain ⟨q, ⟨_, _, _, _, X, hc, res, nd, reached, root, now, mem⟩, cq⟩ := source x hx d dx
-      have apart := (entry.away K.node.whole K.node.below different hc res nd reached root).1 X now q mem
+      have apart := (entry.away K.node.below different hc res nd reached root).1 X now q mem
       rw [overlaps_of_common (ov_covers_trans cp over) cq] at apart
       cases apart
 

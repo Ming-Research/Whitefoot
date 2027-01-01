@@ -718,7 +718,7 @@ theorem seen_reaches [DecidableEq T] {call : Bool} {t : σ.Ty} {o : ObservationP
     obtain ⟨x, hx, clear, r', hr, eq⟩ := ih nd' tail_nat ends' (fun c => wide_tail (wide c)) last two he hc above
       fun x hx => ok x (sub x hx)
     exact ⟨x, sub x hx, clear, q ++ r', by rw [hr, List.append_assoc], by rw [← below_twice]; exact eq⟩
-  | @counted t u sel r picks rest rs o ts seen narrows =>
+  | @counted t u sel r picks rest rs o ts seen _ narrows =>
     intro _ _ _ _ p base X e z fits ⟨_, y, hy, _⟩ _ _ _ ok
     exfalso
     obtain ⟨y', step⟩ := group_formed seen hy

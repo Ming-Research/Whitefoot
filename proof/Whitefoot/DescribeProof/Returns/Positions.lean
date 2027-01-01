@@ -27,6 +27,17 @@ def agrees (f : String → String) (i j : String → Option Int) : ObservationSt
   | .group (.page a) _ | .group (.segment a) _ => j (f a) = i a
   | _ => True
 
+private theorem group_renamed {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} {picks : List (RunPick (Option Int))}
+    (h : GroupSeen σ tc Fit i val t u sel r) (same : agrees f i j (.group sel picks)) :
+    GroupSeen σ tc Fit j val t u (sel.rename f) r := by
+  cases h with
+  | interval plain hl hh alike =>
+    obtain ⟨lo, hi⟩ := same
+    exact .interval plain (lo.trans hl) (hi.trans hh) alike
+  | page plain hi alike => exact .page plain (Eq.trans same hi) alike
+  | segment plain hi alike => exact .segment plain (Eq.trans same hi) alike
+  | window plain alike => exact .window plain alike
+
 private theorem seen (h : Seen σ tc Fit i val ty o ts)
     (same : ∀ s ∈ o, agrees f i j s) : Seen σ tc Fit j val ty (o.map (ObservationStep.rename f)) ts := by
   induction h with
@@ -35,12 +46,14 @@ private theorem seen (h : Seen σ tc Fit i val ty o ts)
   | payload hv hi hf _ ih => exact .payload hv hi hf (ih fun _ hs => same _ (List.mem_cons_of_mem _ hs))
   | index plain named alike _ ih => exact .index plain named alike (ih fun _ hs => same _ (List.mem_cons_of_mem _ hs))
   | measure hm words => exact .measure hm words
-  | interval plain hl hh alike =>
-    obtain ⟨lo, hi⟩ := same _ List.mem_cons_self
-    exact .interval plain (lo.trans hl) (hi.trans hh) alike
-  | page plain hi alike => exact .page plain (Eq.trans (same _ List.mem_cons_self) hi) alike
-  | segment plain hi alike => exact .segment plain (Eq.trans (same _ List.mem_cons_self) hi) alike
-  | window plain alike => exact .window plain alike
+  | group seen front narrows => exact .group (group_renamed seen (same _ List.mem_cons_self)) front narrows
+  | picked seen ordered narrows reads _ ih =>
+    exact .picked (group_renamed seen (same _ List.mem_cons_self)) ordered narrows reads
+      (ih fun _ hs => same _ (List.mem_cons_of_mem _ hs))
+  | counted ts seen ordered narrows =>
+    exact .counted ts (group_renamed seen (same _ List.mem_cons_self)) ordered narrows
+  | each plain alike one read more _ ih =>
+    exact .each plain alike one read more (ih fun _ hs => same _ (List.mem_cons_of_mem _ hs))
 
 private theorem run (h : RunSeen σ tc Fit i val ty o ts)
     (same : ∀ s ∈ o, agrees f i j s) : RunSeen σ tc Fit j val ty (o.map (ObservationStep.rename f)) ts := by
@@ -48,9 +61,16 @@ private theorem run (h : RunSeen σ tc Fit i val ty o ts)
   | cut => exact .cut _
   | measure m _ _ => exact .measure m _ _
   | index he named h => exact .index he named (seen h fun _ hs => same _ (List.mem_cons_of_mem _ hs))
-  | interval he hl hh =>
+  | group he hl hh narrows =>
     obtain ⟨lo, hi⟩ := same _ List.mem_cons_self
-    exact .interval he (lo.trans hl) (hi.trans hh)
+    exact .group he (lo.trans hl) (hi.trans hh) narrows
+  | picked he hl hh narrows reads h =>
+    obtain ⟨lo, hi⟩ := same _ List.mem_cons_self
+    exact .picked he (lo.trans hl) (hi.trans hh) narrows reads
+      (seen h fun _ hs => same _ (List.mem_cons_of_mem _ hs))
+  | counted ts he hl hh narrows =>
+    obtain ⟨lo, hi⟩ := same _ List.mem_cons_self
+    exact .counted ts he (lo.trans hl) (hi.trans hh) narrows
 
 theorem goes {d : FormalReads} {t : T} (h : RegionReads.Goes σ tc d i val ty t o ts)
     (same : ∀ s ∈ o, agrees f i j s) : RegionReads.Goes σ tc d j val ty t (o.map (ObservationStep.rename f)) ts := by
@@ -68,22 +88,17 @@ private theorem measure {s : ObservationStep} {m : String} (eq : ObservationStep
   | group sel picks => cases eq
   | _ => exact eq
 
-private theorem index {s : ObservationStep} {z : Int} (eq : ObservationStep.rename f s = .index z) : s = .index z := by
-  cases s with
-  | group sel picks => cases eq
-  | _ => exact eq
+private theorem offsets (s : ObservationStep) : offsetsOf (ObservationStep.rename f s) = offsetsOf s := by
+  cases s <;> rfl
 
-theorem whole (f : String → String) (h : RegionReads.Whole val o ts) :
-    RegionReads.Whole val (o.map (ObservationStep.rename f)) ts := by
-  obtain ⟨len, none_, clear, reads, runs⟩ := h
-  refine ⟨by rw [List.length_map, len], none_, fun m hm => ?_, fun k z b s hz hs => ?_, fun sel picks hg => ?_⟩
+theorem whole (f : String → String) (h : RegionReads.Whole o ts) :
+    RegionReads.Whole (o.map (ObservationStep.rename f)) ts := by
+  obtain ⟨len, none_, clear, nat, runs⟩ := h
+  have same := offsets_map (g := ObservationStep.rename f) offsets o
+  refine ⟨by rw [same, len], none_, fun m hm => ?_, fun z hz => nat z (by rw [same] at hz; exact hz), fun sel picks hg => ?_⟩
   · obtain ⟨r, hr, eq⟩ := List.mem_map.mp hm
     rw [measure eq] at hr
     exact clear m hr
-  · rw [List.getElem?_map] at hz
-    obtain ⟨r, hr, eq⟩ := Option.map_eq_some_iff.mp hz
-    rw [index eq] at hr
-    exact reads k z b s hr hs
   · obtain ⟨r, hr, eq⟩ := List.mem_map.mp hg
     cases r with
     | group sel' picks' =>

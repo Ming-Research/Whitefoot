@@ -601,7 +601,7 @@ theorem written_placed (K : RowFacts R w permits src env start received m prior 
       RowOperands.addressTy_congr (by rw [root]; exact same p0 place) rfl
     rw [alike]
     exact K.reach.placed act st a held on v hv cover p c at_
-  refine ⟨typed, placed_of_attributed (step := true) K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hd hver
+  refine ⟨typed, placed_of_attributed (step := true) K.node.lawful K.node.cells T.wrote F K.node.below T.since hd hver
     hty ?_⟩
   rw [attributed_at (a := a) (b := { a with store := t }) hd F.held F.held rfl rfl content]
   exact attributed
@@ -904,7 +904,7 @@ theorem write_apart (K : RowFacts R w permits src env start received m prior s f
         rw [sep.named r d (by rw [← Iterations.formal?_known wf]; exact hd),
           sep.named r0 d0 (by rw [← Iterations.formal?_known wf]; exact hd0), eq]
       rw [← protected_at (a := a) (b := { a with store := t }) F.held F.held rfl rfl content]
-      exact formal_spared K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hty typed ne source
+      exact formal_spared K.node.lawful K.node.cells T.wrote F K.node.below T.since hty typed ne source
 
 /-- A write through a reference is attributed to the function's row. -/
 theorem attributed_through (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt) {ref ver : String}

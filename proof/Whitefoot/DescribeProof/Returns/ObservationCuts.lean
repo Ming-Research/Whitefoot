@@ -159,6 +159,7 @@ theorem ordinary_entry_cut (rows : rowsAgree bodies prog states vm = true) (alon
   change RegionReads.Seen _ _ _ _ _ _ _ (e.path.place (Ty := T)).steps
   rw [List.prefix_iff_eq_take.mp cut]
   exact StateProof.TypedPath.seen_take goes.1 _
+    (by rw [← List.prefix_iff_eq_take.mp cut]; exact static_steps e.path.steps)
 
 /-- Any write in the other parameter's declaration suffices. In particular
 the current call need not write that parameter or reveal where its write went. -/

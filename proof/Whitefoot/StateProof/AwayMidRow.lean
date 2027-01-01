@@ -6,7 +6,7 @@ public import Whitefoot.StateProof.UnderRow
 /-!
 # What another parameter observes part of the way along a row
 
-`RowApartOn` speaks of the store of the machine that runs a row. An act of the
+`RowRangesApartOn` speaks of the store of the machine that runs a row. An act of the
 row may come after writes of the same row, so a state observes the other
 parameter in a later store. `observed_away` still holds a place apart from
 what is observed there. A part observed on chapter 9's path of the
@@ -44,15 +44,20 @@ theorem Spared.under {p q z : Place} {y : ObservedPart} (h : Spared q y z) (unde
   refine ⟨Bool.eq_false_iff.2 fun hc => Bool.eq_false_iff.1 h.1 (ov_covers_trans under hc), fun hp => ?_⟩
   exact ov_apart_of_covers (h.2 hp) under (ov_covers_refl z)
 
+omit [DecidableEq T] in
+theorem more_at {ts : List (StepR T)} {k : Nat} {r : StepR T} (h : ts[k]? = some r) : (!(ts.drop k).isEmpty) = true := by
+  rw [rest_cons h]
+  rfl
+
 /-- A typed place under one that covers no beginning of the path overlaps no word
 of a window the path leads to. -/
 theorem word_away {rt : Root → Option T} {s t : Store} {x : Sel} {ts : List (StepR T)} {p q z : Place}
     (away : Away tc val s q x ts) (under : q.covers p = true) (typed : (RowEdit.addressTy tc t rt p).isSome = true)
     {y : ObservedPart} (word : WordIn tc rt val s t x ts y z) : p.overlaps z = false := by
-  obtain ⟨k, c, b, e, _, i, rest, hc, addr, elem, _, hi, _, rfl⟩ := word
+  obtain ⟨k, c, b, e, _, i, rest, hc, addr, elem, hr, hi, _, rfl⟩ := word
   obtain ⟨U, tp⟩ := Option.isSome_iff_exists.1 typed
   have free : p.covers c = false :=
-    Bool.eq_false_iff.2 fun h => Bool.eq_false_iff.1 (away.2 k c hc) (ov_covers_trans under h)
+    Bool.eq_false_iff.2 fun h => Bool.eq_false_iff.1 (away.2 k c (by rw [more_at hr]; exact hc)) (ov_covers_trans under h)
   rcases under_window addr tp elem free with apart | ⟨j, more, rfl⟩
   · exact ov_apart_of_covers apart (ov_covers_refl p) (ov_covers_below c _)
   · cases ov : (c.below (Layout.slots :: j :: more)).overlaps (c.below (i :: rest)) with
@@ -71,12 +76,12 @@ met by no other parameter's path, and one written through this parameter is apar
 the entry. -/
 theorem spared_or_word {rt : Root → Option T} {s t : Store} {D : List Place} {x : Sel} {ts : List (StepR T)}
     {p q z : Place} {y : ObservedPart} (away : Away tc val s q x ts)
-    (since : ∀ e ∈ D, (∀ k w, StandsFrom tc val s x (ts.take k) (.one w) → e.covers w = false) ∨
+    (since : ∀ e ∈ D, OffPath tc val s e x ts ∨
       ∀ z, e.covers z = true → q.overlaps z = false)
     (under : q.covers p = true) (found : FoundBefore tc rt val s t D x ts y z) :
     Spared p y z ∨ WordIn tc rt val s t x ts y z := by
   rcases found with (lies | ⟨e, ⟨he, k, c, hc, at_⟩, cov⟩) | ⟨_, word⟩
-  · exact Or.inl (Spared.under (lies.away away.1 away.2) under)
+  · exact Or.inl (Spared.under (lies.away (away.1 false) away.2) under)
   · rcases since e he with none_ | apart
     · rw [none_ k c hc] at at_
       cases at_
@@ -132,7 +137,7 @@ theorem observed_away (lawful : LawfulCells tc) {rt : Root → Option T} {s : St
     (paths : ∀ o ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false, ∃ ts,
       SeenFrom σ tc (Shaped tc) (fun n => frozenIndex st a.entry (a.inputs d) d (.name n)) val ty o ts h ∧
         FromTyped tc u x ts ∧ Away tc val s q x ts ∧
-        ∀ e ∈ D, (∀ k w, StandsFrom tc val s x (ts.take k) (.one w) → e.covers w = false) ∨
+        ∀ e ∈ D, OffPath tc val s e x ts ∨
           ∀ z, e.covers z = true → q.overlaps z = false)
     (under : q.covers p = true) (typed : (RowEdit.addressTy tc a.store rt p).isSome = true) :
     ∀ y ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store h), y.typed = true →
@@ -140,7 +145,7 @@ theorem observed_away (lawful : LawfulCells tc) {rt : Root → Option T} {s : St
   intro y hy ht z hz
   obtain ⟨ts, _, ⟨away, since⟩, found⟩ := observed_found lawful wrote sel hmode fit comes
     (P := fun ts => Away tc val s q x ts ∧ ∀ e ∈ D,
-      (∀ k w, StandsFrom tc val s x (ts.take k) (.one w) → e.covers w = false) ∨
+      OffPath tc val s e x ts ∨
         ∀ z, e.covers z = true → q.overlaps z = false) paths y hy ht z hz
   rcases spared_or_word away since under found with spared | word
   · exact spared

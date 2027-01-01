@@ -22,7 +22,7 @@ variable {σ : StateSetting} {T K : Type} [DecidableEq T] [TypeSys T] [ContractR
 prefix needs to stand, even when the observed offset is outside the window. -/
 theorem formal_lookup_cover (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
-    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
+    (below : RowRangesApartOn self o val s act)
     (since : ∀ e ∈ D, ∃ z, StateProof.UnderRow.Placed self o val s act z e) {p : Place}
     (writable : CallWritable tc rt a.store p) {y : String} (ne : y ≠ d.parameter)
     (source : StateProof.UnderRow.Placed self o val s act y p)
@@ -35,7 +35,7 @@ theorem formal_lookup_cover (lawful : LawfulCells tc) (cells : o.tc = tc) {D : L
       (⟨.refParam d.parameter, xs⟩ : RPlace T).Stands tc val s act (.one w) ∧
       RegionReads.FromTyped tc u x (xs ++ r :: rest) ∧ PlacesSeen.LookupPosition tc val r i := by
   have phys := (physical_placeOf h part).trans physical
-  rcases formal_call_observation lawful cells wrote F whole below since writable ne source member phys with
+  rcases formal_call_observation lawful cells wrote F below since writable ne source member phys with
     spared | ⟨w, ts, k, r, _, j, flag, v, code, word, mem, res, path, left, step, _, seen, pos⟩
   · exact absurd over (by rw [spared.1]; decide)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (seen.symm.trans lookup))
@@ -53,7 +53,7 @@ of length requires the part that accounts for the crossing. The stores
 being compared may differ from the store where the path stands. -/
 theorem formal_lookup_agreement (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
-    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
+    (below : RowRangesApartOn self o val s act)
     (since : ∀ e ∈ D, ∃ z, StateProof.UnderRow.Placed self o val s act z e) {p : Place}
     (writable : CallWritable tc rt a.store p) {y : String} (ne : y ≠ d.parameter)
     (source : StateProof.UnderRow.Placed self o val s act y p)
@@ -79,7 +79,7 @@ theorem formal_lookup_agreement (lawful : LawfulCells tc) (cells : o.tc = tc) {D
     LookupAgreement a.store b p i := by
   subst cells
   obtain ⟨w, v, xs, r, rest, word, cx, left, path, pos⟩ :=
-    formal_lookup_cover (o := o) lawful rfl wrote F whole below since writable ne source member physical lookup over rooted
+    formal_lookup_cover (o := o) lawful rfl wrote F below since writable ne source member physical lookup over rooted
   obtain ⟨n, m, old, now⟩ := words w word
   rw [word]
   apply length_agreement old now

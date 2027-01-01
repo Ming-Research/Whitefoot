@@ -9,8 +9,8 @@ public import Whitefoot.ViewsProof.Written
 
 Chapter 9 has each path a node writes at a reference parameter begin with an entry
 of the function's row [EFF-2]. The entry's path is then a beginning of the written
-one (`written_entry`), so where the written path stands over a place, its entry
-stands over it too (`stands_take`, `stands_over`). The state counts that entry as a
+one (`written_entry`), so where the written path selects what is over a place, its
+entry does too (`held_split`, `walk_over`, `held_last`). The state counts that entry as a
 row of the parameter (`ParameterListed.counted`), and its places cover the write
 (`RowPlaces.row_covers`). So the write is attributed to the row
 (`written_attributed`), in the store at the write and of no comparison made when the
@@ -135,13 +135,13 @@ theorem held_last : ∀ {ts : List (StepR T)} {x : Sel}, HeldAt tc val st call m
       cases ts <;> exact hq
 
 /-- What a walk selects lies within what it starts from. -/
-theorem held_over [DecidableEq T] : ∀ {ts : List (StepR T)} {x : Sel}, HeldWalk tc val st more x ts y → .deref ∉ ts →
+theorem walk_over [DecidableEq T] : ∀ {ts : List (StepR T)} {x : Sel}, WalkNow tc val st more x ts y → .deref ∉ ts →
     MeasuresOne tc val st x ts → ∀ e ∈ y.places, ∃ c ∈ x.places, c.covers e = true
   | [], x, h, _, _, e, he => by
     have eq : y = x := h
     rw [eq] at he
     exact ⟨e, he, ov_covers_refl e⟩
-  | r :: ts, x, ⟨_, q, hq, rest⟩, nd, one, e, he => by
+  | r :: ts, x, ⟨q, hq, rest⟩, nd, one, e, he => by
     have next : MeasuresOne tc val st q ts := by
       intro i m hi z hz
       refine one (i + 1) m hi z ⟨q, ?_, hz⟩
@@ -151,7 +151,7 @@ theorem held_over [DecidableEq T] : ∀ {ts : List (StepR T)} {x : Sel}, HeldWal
         | cons => exact Bool.or_true _
       rw [flag] at hq
       exact hq
-    obtain ⟨c, hc, cov⟩ := held_over rest (fun hm => nd (List.mem_cons_of_mem _ hm)) next e he
+    obtain ⟨c, hc, cov⟩ := walk_over rest (fun hm => nd (List.mem_cons_of_mem _ hm)) next e he
     have first : ∃ c' ∈ x.places, c'.covers c = true := by
       cases x with
       | one p =>
@@ -360,7 +360,7 @@ theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ
       exact absurd (List.mem_of_mem_take hs) (nm m)
   obtain ⟨Y, one, two⟩ := held_split (as := ts.take k) (bs := ts.drop k)
     (by rw [List.take_append_drop]; exact walk)
-  obtain ⟨c', hc', cov⟩ := held_over (held_during two) (fun hm => nd (List.mem_of_mem_drop hm))
+  obtain ⟨c', hc', cov⟩ := walk_over (held_during two).now (fun hm => nd (List.mem_of_mem_drop hm))
     (fun i m hi => absurd (List.mem_of_mem_drop (List.mem_of_getElem? hi)) (nm m)) e he
   obtain ⟨Z, whole_walk, sub⟩ := held_last one
   have parts : ∀ y ∈ observePath σ (fun x => frozenIndex S a.entry (a.inputs d) d (.name x))

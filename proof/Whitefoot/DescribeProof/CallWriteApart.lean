@@ -167,7 +167,7 @@ theorem call_written (K : RowFacts R w permits src env entryStart received m pri
   have direct := (ViewsProof.stepwise_at steps res).2.1
   obtain ⟨X, stands, q, hq, under⟩ := reaches.stands
   refine ⟨reaches.writable, CallAttributed.call_attributed (k := k) F.listed F.read
-    (K.reach.evaluated [] _ a held on z.1 d hd).1 entry res' sh vals hd F.held hver hty F.mode F.sel stands reaches.variants
+    (K.reach.evaluated [] _ a held on z.1 d hd).1 entry res' sh vals hd F.held hver hty F.mode F.sel stands
     reaches.fits (CallProof.deref_of.1 direct) reaches.measures hq under reaches.around
     (fun row mem => found ver ty t' h k hver hty member F.held row mem us sh vals)⟩
 
@@ -243,7 +243,7 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
         · exact .inr ⟨c, u, e, by rw [there c (by rw [eq]; rfl)]; exact addr, elem, eq⟩
       obtain ⟨ty0, _, _, _, _, hty0, F0, content0, _⟩ := formal_at K on cover rooted mem0 hd0 (T.at_ mem0 hd0)
       have source : UnderRow.Placed fn.boundary o (w.callVal m f) m.store f.act d0.parameter z.2 := by
-        refine placed_of_attributed (step := false) K.node.lawful K.node.cells T.wrote F0 K.node.whole K.node.below T.since
+        refine placed_of_attributed (step := false) K.node.lawful K.node.cells T.wrote F0 K.node.below T.since
           hd0 hver0 hty0 ?_
         rw [attributed_at (a := a) (b := { a with store := t }) hd0 F0.held F0.held rfl rfl content0]
         exact attributed
@@ -254,7 +254,7 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
         rw [sep.named r d (by rw [← Iterations.formal?_known wf]; exact hd),
           sep.named z.1 d0 (by rw [← Iterations.formal?_known wf]; exact hd0), eq]
       rw [← protected_at (a := a) (b := { a with store := t }) F.held F.held rfl rfl content ver z.2 true]
-      exact formal_spared_call K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hty writable ne
+      exact formal_spared_call K.node.lawful K.node.cells T.wrote F K.node.below T.since hty writable ne
         source
 
 /-- The call is made in a machine preceding this arrival. Its arguments

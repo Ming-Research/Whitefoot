@@ -138,7 +138,7 @@ inductive Seen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Pro
       Seen σ tc Fit idx val t (.group sel picks :: o) (r :: (rs ++ .index b s :: ts))
   | counted {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} {picks rest : List (RunPick (Option Int))}
       {rs : List (StepR T)} {o : ObservationPath} (ts : List (StepR T)) : GroupSeen σ tc Fit idx val t u sel r →
-      Narrows val picks rs (.count :: rest) → Seen σ tc Fit idx val t (.group sel picks :: o) (r :: (rs ++ ts))
+      r.ordered = true → Narrows val picks rs (.count :: rest) → Seen σ tc Fit idx val t (.group sel picks :: o) (r :: (rs ++ ts))
   | each {t u : σ.Ty} {b : T} {w w' : WinPart} {o : ObservationPath} {ts : List (StepR T)} :
       tc.segmented b = false → WindowAlike σ tc Fit b t u → w.oneSlot = true → (w' = w ∨ w' = w.duringCall) →
       ts ≠ [] → Seen σ tc Fit idx val u o ts →
@@ -376,6 +376,11 @@ def offsetsOf : ObservationStep → List (Option Int)
     | .at z => z
     | _ => none
   | _ => [none]
+
+theorem offsets_map {g : ObservationStep → ObservationStep} (same : ∀ s, offsetsOf (g s) = offsetsOf s) :
+    ∀ o : ObservationPath, (o.map g).flatMap offsetsOf = o.flatMap offsetsOf
+  | [] => rfl
+  | s :: o => by rw [List.map_cons, List.flatMap_cons, List.flatMap_cons, offsets_map same o, same]
 
 /-- An observation and the steps it goes the way of end together, at a place and at no
 measure or length of a run, and no offset it subscripts with is below zero, where it

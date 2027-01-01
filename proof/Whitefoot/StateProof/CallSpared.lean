@@ -72,65 +72,71 @@ theorem words_meet {rt : Root → Option T} {t : Store} {c c' : Place} {b b' e e
 
 /-! ## The end of a path -/
 
-omit [DecidableEq T] in
-theorem path_measure {b : T} {ts : List (StepR T)} (h : PathTyped tc b ts) :
-    ∀ k m, ts[k]? = some (.measure m) → k + 1 = ts.length := by
-  induction h with
-  | nil => intro k m hk; cases hk
-  | field _ _ _ _ _ ih | payload _ _ _ _ _ ih | index _ _ _ _ ih =>
-    intro k m hk
-    cases k with
-    | zero => cases hk
-    | succ k =>
-      rw [List.getElem?_cons_succ] at hk
-      rw [List.length_cons, ih k m hk]
-  | many _ _ _ hb =>
-    intro k m hk
-    cases k with
-    | zero =>
-      cases hk
-      cases hb
-    | succ k => cases hk
-  | measure =>
-    intro k m hk
-    cases k with
-    | zero => rfl
-    | succ k => cases hk
+/-- A measure of the path is its last step. -/
+def MeasureLast (ts : List (StepR T)) : Prop := ∀ k m, ts[k]? = some (.measure m) → k + 1 = ts.length
 
-omit [DecidableEq T] in
+section Ends
+
+omit [DecidableEq T]
+
+theorem last_cons {r : StepR T} {ts : List (StepR T)} (no : ∀ m, r ≠ .measure m) (h : MeasureLast ts) :
+    MeasureLast (r :: ts) := by
+  intro k m hk
+  cases k with
+  | zero => exact absurd (Option.some.inj hk) (no m)
+  | succ k =>
+    rw [List.getElem?_cons_succ] at hk
+    rw [List.length_cons, h k m hk]
+
+theorem last_nil : MeasureLast ([] : List (StepR T)) := by
+  intro k m hk
+  cases hk
+
+theorem last_one (m : Nat) : MeasureLast ([.measure m] : List (StepR T)) := by
+  intro k m' hk
+  cases k with
+  | zero => rfl
+  | succ k => cases hk
+
+theorem last_ranges {ts : List (StepR T)} (h : MeasureLast ts) : ∀ {rs : List (StepR T)}, RangesOnly rs →
+    MeasureLast (rs ++ ts)
+  | [], _ => h
+  | r :: rs, ranges => by
+    obtain ⟨b, l, u, rfl⟩ := ranges r List.mem_cons_self
+    exact last_cons (fun m e => by cases e) (last_ranges h fun s hs => ranges s (List.mem_cons_of_mem _ hs))
+
+theorem last_only {rs : List (StepR T)} (ranges : RangesOnly rs) : MeasureLast rs := by
+  have h := last_ranges last_nil ranges
+  rw [List.append_nil] at h
+  exact h
+
+theorem path_measure {b : T} {ts : List (StepR T)} (h : PathTyped tc b ts) : MeasureLast ts := by
+  have based : ∀ {r : StepR T} {b : T}, r.baseTy? = some b → ∀ m, r ≠ .measure m := by
+    intro r b hb m e
+    rw [e] at hb
+    cases hb
+  induction h with
+  | nil => exact last_nil
+  | field _ _ _ _ _ ih | payload _ _ _ _ _ ih | index _ _ _ _ ih | slot _ _ _ _ _ _ ih =>
+    exact last_cons (fun m e => by cases e) ih
+  | many _ _ _ hb _ ranges => exact last_cons (based hb) (last_only ranges)
+  | picked _ _ _ hb _ ranges _ ih =>
+    exact last_cons (based hb) (last_ranges (last_cons (fun m e => by cases e) ih) ranges)
+  | counted m _ _ _ hb _ ranges => exact last_cons (based hb) (last_ranges (last_one m) ranges)
+  | measure m => exact last_one m
+
 /-- A measure ends a typed path. -/
-theorem from_measure {u : T} {x : Sel} {ts : List (StepR T)} (h : FromTyped tc u x ts) :
-    ∀ k m, ts[k]? = some (.measure m) → k + 1 = ts.length := by
+theorem from_measure {u : T} {x : Sel} {ts : List (StepR T)} (h : FromTyped tc u x ts) : MeasureLast ts := by
   cases x with
   | one c => exact path_measure h
   | elems b es =>
     have h : RunTyped tc u ts := h
-    intro k m hk
     cases h with
-    | nil => cases hk
-    | index rest =>
-      cases k with
-      | zero => cases hk
-      | succ k =>
-        rw [List.getElem?_cons_succ] at hk
-        rw [List.length_cons, path_measure rest k m hk]
-    | range =>
-      cases k with
-      | zero => cases hk
-      | succ k => cases hk
-    | measure =>
-      cases k with
-      | zero => rfl
-      | succ k => cases hk
+    | many ranges => exact last_only ranges
+    | picked ranges rest => exact last_ranges (last_cons (fun m e => by cases e) (path_measure rest)) ranges
+    | counted m ranges => exact last_ranges (last_one m) ranges
 
-theorem stands_append {st : Store} : ∀ {ts us : List (StepR T)} {x y z : Sel}, StandsFrom tc val st x ts y →
-    StandsFrom tc val st y us z → StandsFrom tc val st x (ts ++ us) z
-  | [], _, _, _, _, h, h' => by
-    rw [RowPlaces.stands_end h]
-    exact h'
-  | _ :: _, _, _, _, _, h, h' => by
-    obtain ⟨y, hy, next⟩ := stands_step h
-    exact stands_cons (RowPlaces.stands_first h) hy (stands_append next h')
+end Ends
 
 /-! ## A write of a length -/
 
@@ -141,7 +147,7 @@ theorem length_spared {rt : Root → Option T} {s t : Store} {D : List Place} {x
     (sidesteps : Sidesteps tc val s D q x ts) (under : q.covers (c'.below [Layout.len]) = true)
     (addr' : RowEdit.addressTy tc t rt c' = some b') (elem' : tc.elem b' = some e')
     (word : WordIn tc rt val s t x ts y z) :
-    (∃ k r rest i bit, StandsFrom tc val s x (ts.take k) (.one c') ∧ ts[k]? = some r ∧
+    (∃ k r rest i bit, WalkNow tc val s true x (ts.take k) (.one c') ∧ ts[k]? = some r ∧
       z = c'.below (Layout.len :: rest) ∧ y.lookup = some (i, bit) ∧ LookupPosition tc val r i) ∨
       (c'.below [Layout.len]).overlaps z = false := by
   obtain ⟨k, c, b, e, r, i, rest, hc, addr, elem, hr, hi, read, rfl⟩ := word
@@ -153,24 +159,25 @@ theorem length_spared {rt : Root → Option T} {s t : Store} {D : List Place} {x
     have meets : ∀ us, Away tc val s q x us →
         (us = ts.take k ++ [.measure Layout.len] ∨ us <+: ts.take k) → False := by
       intro us away named
-      obtain ⟨Y, stands, a, ha, cov⟩ : ∃ Y, StandsFrom tc val s x us Y ∧ ∃ a ∈ Y.places,
+      obtain ⟨more, Y, walk, a, ha, cov⟩ : ∃ more Y, WalkNow tc val s more x us Y ∧ ∃ a ∈ Y.places,
           a.covers (c'.below [Layout.len]) = true := by
-        rcases named with rfl | ⟨more, eq⟩
-        · exact ⟨.one (c'.below [Layout.len]), stands_append hc (StandsFrom.cons rfl rfl rfl ⟨rfl, rfl⟩), _,
+        rcases named with rfl | ⟨after, eq⟩
+        · have step : StepNow tc val s false (.one c') (.measure Layout.len : StepR T) (.one (c'.below [Layout.len])) :=
+            (show formationStep tc val s (.one c') (.measure Layout.len : StepR T) = some _ from rfl)
+          exact ⟨false, .one (c'.below [Layout.len]),
+            CallProof.walk_join (bs := [.measure Layout.len]) hc ⟨_, step, rfl⟩, _,
             List.mem_singleton.2 rfl, ov_covers_refl _⟩
         · rw [← eq] at hc
-          obtain ⟨Y, one, two⟩ := stands_take us.length hc
-          rw [List.take_left] at one
-          rw [List.drop_left] at two
-          have front : ∀ r ∈ more, r ∈ ts.take k := fun r hr => by
+          obtain ⟨Y, one, two⟩ := CallProof.walk_split hc
+          have front : ∀ r ∈ after, r ∈ ts.take k := fun r hr => by
             rw [← eq]
             exact List.mem_append_right _ hr
-          obtain ⟨a, ha, cov⟩ := stands_over two
+          obtain ⟨a, ha, cov⟩ := walk_over two
             (fun hm => by
               have bad := typed.plain _ (List.mem_of_mem_take (front _ hm))
               cases bad)
-            (fun m hm => by
-              obtain ⟨j, hj⟩ := List.getElem?_of_mem (front _ hm)
+            (fun i m hi => by
+              obtain ⟨j, hj⟩ := List.getElem?_of_mem (front _ (List.mem_of_getElem? hi))
               rw [List.getElem?_take] at hj
               split at hj
               · rename_i less
@@ -178,8 +185,8 @@ theorem length_spared {rt : Root → Option T} {s t : Store} {D : List Place} {x
                 omega
               · cases hj)
             c' (List.mem_singleton.2 rfl)
-          exact ⟨Y, one, a, ha, ov_covers_trans cov (ov_covers_below _ _)⟩
-      have no := ov_apart_of_covers (away.1 Y (Or.inl stands) a ha) under cov
+          exact ⟨_, Y, one, a, ha, ov_covers_trans cov (ov_covers_below _ _)⟩
+      have no := ov_apart_of_covers (away.1 more Y walk a ha) under cov
       unfold Place.overlaps at no
       rw [ov_covers_refl] at no
       cases no
@@ -227,11 +234,11 @@ variable [TypeSys T] [ContractReads K] {self : Boundary T K} {o : OverlapAt T} {
   {rt : Root → Option T} {S : State σ} {a : ArrivalAt σ} {d : FormalReads} {ty : σ.Ty} {t u : T} {h : Held} {x : Sel}
 
 /-- A write through a different parameter either spares the observation or
-writes the length used by a lookup. Keep the compared path and its standing
-prefix so that the lookup can be checked against the change of length. -/
+writes the length used by a lookup. Keep the compared path and the walk of its
+beginning so that the lookup can be checked against the change of length. -/
 theorem formal_call_observation (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
-    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
+    (below : RowRangesApartOn self o val s act)
     (since : ∀ e ∈ D, ∃ z, Placed self o val s act z e) {p : Place}
     (writable : CallWritable tc rt a.store p) {y : String} (ne : y ≠ d.parameter)
     (source : Placed self o val s act y p)
@@ -241,7 +248,7 @@ theorem formal_call_observation (lawful : LawfulCells tc) (cells : o.tc = tc) {D
     Spared p part z ∨ ∃ (c : Place) (ts : List (StepR T)) (k : Nat), ∃ r rest i bit v code,
       p = c.below [Layout.len] ∧
       (v, code) ∈ comparedCovers self ∧ o.resolve code = some (.path ⟨.refParam d.parameter, ts⟩) ∧
-      FromTyped tc u x ts ∧ (⟨.refParam d.parameter, ts.take k⟩ : RPlace T).Stands tc val s act (.one c) ∧
+      FromTyped tc u x ts ∧ (⟨.refParam d.parameter, ts.take k⟩ : RPlace T).WalksTo tc val s act true (.one c) ∧
       ts[k]? = some r ∧ z = c.below (Layout.len :: rest) ∧ part.lookup = some (i, bit) ∧
       LookupPosition tc val r i := by
   subst cells
@@ -250,31 +257,31 @@ theorem formal_call_observation (lawful : LawfulCells tc) (cells : o.tc = tc) {D
     (P := fun ts => Sidesteps o.tc val s D q x ts ∧
       (ts = [.measure (Layout.len + 1)] ∨ ∃ v c, (v, c) ∈ comparedCovers self ∧
         o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩)))
-    (formal_paths F whole below since ne entered) part member (F.typed part member) z physical
+    (formal_paths F below since ne entered) part member (F.typed part member) z physical
   rcases spared_or_word sidesteps.1 sidesteps.2.1 under found with spared | word
   · exact Or.inl spared
   rcases writable with address | ⟨c, b, e, addr, elem, rfl⟩
   · exact Or.inl (Spared.of_apart (word_away sidesteps.1 under address word))
   rcases length_spared typed sidesteps under addr elem word with
-    ⟨k, r, rest, i, bit, stands, step, place, lookup, pos⟩ | off
+    ⟨k, r, rest, i, bit, walk, step, place, lookup, pos⟩ | off
   · rcases origin with rfl | ⟨v, code, mem, res⟩
     · cases k with
       | zero => cases step; cases pos
       | succ k => cases step
     have nd : .deref ∉ ts.take k := fun hm => Bool.false_ne_true (typed.plain _ (List.mem_of_mem_take hm))
-    exact Or.inr ⟨c, ts, k, r, rest, i, bit, v, code, rfl, mem, res, typed, stands_of F.root nd stands,
+    exact Or.inr ⟨c, ts, k, r, rest, i, bit, v, code, rfl, mem, res, typed, walks_of F.root nd walk,
       step, place, lookup, pos⟩
   · exact Or.inl (Spared.of_apart off)
 
 /-- `formal_spared` of a call's write, which may be of a length. -/
 theorem formal_spared_call (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
-    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
+    (below : RowRangesApartOn self o val s act)
     (since : ∀ e ∈ D, ∃ z, Placed self o val s act z e) {ver : String} (hty : S.tyOf ver = some ty) {p : Place}
     (writable : CallWritable tc rt a.store p) {y : String} (ne : y ≠ d.parameter)
     (source : Placed self o val s act y p) : protectedApart S a d ver p (atCall := true) = true := by
   refine protectedApart_call F.held hty F.typed fun part member _ z physical => ?_
-  rcases formal_call_observation lawful cells wrote F whole below since writable ne source member physical with
+  rcases formal_call_observation lawful cells wrote F below since writable ne source member physical with
     spared | ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, lookup, _⟩
   · exact .inr spared
   · exact .inl (by rw [lookup]; rfl)

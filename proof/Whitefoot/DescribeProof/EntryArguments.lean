@@ -721,7 +721,7 @@ theorem entryArgumentsApartWith
     · obtain ⟨_, _, _, _, _, _, _, K, _, each⟩ := entry_node passes covered formed typed others rows ways references
         h free so ready arrives first hg point entry
       rw [(first_places so.execution arrives first).1]
-      exact EntryApart.comparedApart_entry h.laws (by rw [K.cells]; exact K.lawful) K.whole K.below K.own each
+      exact EntryApart.comparedApart_entry h.laws (by rw [K.cells]; exact K.lawful) K.below K.own each
     · obtain ⟨sid, caller, strand, store, events, c, args, st, before, info, inputs, a1, vs, v, params,
         fn, i, site, actual, formal, path, tyOf, resolve, row, call, gives, hv, cov, ordered, mem, loc, named,
         valid, order, token, selected, compared, binding, regions, lawful, read, judged, captures, moves, installed⟩ :=

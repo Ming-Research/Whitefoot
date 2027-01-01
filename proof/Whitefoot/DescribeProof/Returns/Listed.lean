@@ -45,48 +45,23 @@ theorem written_steps : ∀ {p q : List RStep} {ds : List DeclaredStep}, p.map d
     have head : a = b := declaredStep_injective (by rw [h.1]; rfl) (h.1.trans h'.1.symm)
     rw [head, written_steps h.2 h'.2]
 
-/-- Where nothing was written since, a path that selects places passes no value
-that does not fit its type. -/
-theorem fits_of_cut {tc : TypeCells T} {X : Sel} (cut : TypedPath.CutAt tc val s s [] x ts)
-    (sel : PlacesSeen.SelectsNow tc val s x ts X) (vs : VariantsHeld tc val s x ts) :
-    FitsAlong tc val s (Shaped tc) x ts := by
-  obtain ⟨k, fits, _, ends⟩ := cut
-  rcases ends with whole | none_
-  · rw [whole] at fits
-    exact fits
-  by_cases long : ts.length ≤ k
-  · rw [List.take_of_length_le long] at fits
-    exact fits
-  have stands : ∃ y, StandsFrom tc val s x (ts.take k) y := by
-    rcases sel with full | ⟨front, t, lo, hi, z, eq, pre, _⟩
-    · obtain ⟨y, h, _⟩ := OwnEntry.stands_take k full
-      exact ⟨y, h⟩
-    · rw [eq, List.length_append, List.length_singleton] at long
-      obtain ⟨y, h, _⟩ := OwnEntry.stands_take k pre
-      rw [eq, List.take_append_of_le_length (by omega)]
-      exact ⟨y, h⟩
-  obtain ⟨y, stands⟩ := stands
-  obtain ⟨_, _, _, mem, _⟩ := none_ y (OwnEntry.variants_take k vs) stands.2
-  exact absurd mem List.not_mem_nil
-
 /-- The row that the caller resolved covers the edit. Only the captured
 contents need agree with the entry store, since binding the parameters
 changes the store. -/
 theorem listed_place {row : RowRegion} {eval : Term → Option Int} {ty : σ.Ty} {u : T}
     {h : Held} {ps : List Place} {d : FormalReads} {before : Store} {X : Sel} {p : Place}
-    (stands : PlacesSeen.SelectsNow o.tc val s x (stepsDuringCall ts) X) (hp : p ∈ X.places)
+    (walk : HeldWalk o.tc val s false x (stepsDuringCall ts) X) (hp : p ∈ X.places)
     (over : p.covers z = true)
     (sel : h.sel? = some x) (mode : heldRange h = d.mode.isSome)
     (contents : captureContents before h = captureContents s h)
     (resolved : row.reached.places σ (fun n => eval (.name n)) ty h (captureContents before h) = some ps)
     (counted : CountedRow σ o.tc d eval val ty u row ts)
     (nat : ∀ n ∈ row.positions, ∃ k : Nat, eval (.name n) = some (k : Int))
-    (fits : FitsAlong o.tc val s (Shaped o.tc) x (stepsDuringCall ts))
-    (vs : VariantsHeld o.tc val s x (stepsDuringCall ts))
+    (fits : FitsAlong o.tc val s (Shaped o.tc) x (stepsDuringCall ts)) (nd : .deref ∉ stepsDuringCall ts)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt s c).isSome = true) :
     ∃ p ∈ ps, p.covers z = true := by
   rw [contents] at resolved
-  exact CallAttributed.counted_places counted nat mode sel stands vs fits hp over above resolved
+  exact CallAttributed.counted_places counted nat mode sel nd (heldAt_call walk) fits hp over above resolved
 
 /-- A write counted at the callee's entry has a covering place in the
 caller's list. Use the very row counted for this path, since a different
@@ -99,7 +74,7 @@ theorem listed_entry {st : State σ} {info : CallInfo σ} {v : SValuation} {befo
     (one : ∀ w ∈ callWrites σ info st.canon, ∃ t qs, StateProof.CallWrites.chosenTargets st v w = [t] ∧
       rowPlaces σ st v before w.1 t w.2 = some qs)
     (mem : (e.root, row) ∈ σ.rowWrites info.callee)
-    {X : Sel} {p : Place} (stands : PlacesSeen.SelectsNow o.tc val s x (stepsDuringCall ts) X) (hp : p ∈ X.places)
+    {X : Sel} {p : Place} (walk : HeldWalk o.tc val s false x (stepsDuringCall ts) X) (hp : p ∈ X.places)
     (over : p.covers z = true)
     (param : ∀ a ∈ params, a.name = e.root → ∀ ty, σ.referent a.ty = some ty →
       a.held.sel? = some x ∧ heldRange a.held = d.mode.isSome ∧
@@ -107,8 +82,7 @@ theorem listed_entry {st : State σ} {info : CallInfo σ} {v : SValuation} {befo
     (nat : ∀ n ∈ row.positions, ∃ k : Nat, eval (.name n) = some (k : Int))
     (same : ∀ n ∈ row.positions,
       contentIndex (evalAll σ v st) (((info.values.lookup n).map st.canon).getD n) = eval (.name n))
-    (fits : FitsAlong o.tc val s (Shaped o.tc) x (stepsDuringCall ts))
-    (vs : VariantsHeld o.tc val s x (stepsDuringCall ts))
+    (fits : FitsAlong o.tc val s (Shaped o.tc) x (stepsDuringCall ts)) (nd : .deref ∉ stepsDuringCall ts)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt s c).isSome = true) :
     ∃ w ∈ callPlaces σ st info v before, w.2.covers z = true := by
   obtain ⟨r, region, _, actual, a, ha, name, ty, t, ps, refers, _, places, listed⟩ :=
@@ -117,7 +91,7 @@ theorem listed_entry {st : State σ} {info : CallInfo σ} {v : SValuation} {befo
   obtain ⟨called, eq, goes, offsets⟩ :=
     Positions.actual_counted (contentIndex (evalAll σ v st)) body actual counted nat same
   subst region
-  obtain ⟨p, hp, covers⟩ := listed_place stands hp over sel mode contents places goes offsets fits vs above
+  obtain ⟨p, hp, covers⟩ := listed_place walk hp over sel mode contents places goes offsets fits nd above
   exact ⟨(t.root, p), listed p hp, covers⟩
 
 private theorem path_keys {values : List (String × String)} {canon : String → String} {p q : SPath}
@@ -241,9 +215,8 @@ theorem listed_parameter {K : Type} [TypeSys T] [ContractReads K]
       (entryIndex σ sig s params (formalReads σ sig e.root)) (formalReads σ sig e.root) ty t u a.held x)
     (contents : captureContents before a.held = captureContents s a.held)
     (res : o.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam e.root, ts⟩))
-    {X : Sel} {p : Place} (stands : PlacesSeen.SelectsNow o.tc val s x (stepsDuringCall ts) X) (hp : p ∈ X.places)
+    {X : Sel} {p : Place} (walk : HeldWalk o.tc val s false x (stepsDuringCall ts) X) (hp : p ∈ X.places)
     (over : p.covers z = true)
-    (vs : VariantsHeld o.tc val s x (stepsDuringCall ts))
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt s c).isSome = true) :
     ∃ w ∈ callPlaces σ st info v before, w.2.covers z = true := by
   obtain ⟨row, written, spelled, _⟩ := entry_write agree formed mem kind
@@ -260,10 +233,13 @@ theorem listed_parameter {K : Type} [TypeSys T] [ContractReads K]
     injection eq
   subst path
   have typed := (UnderRow.goes_from (goes_during goes) E.sel E.mode E.elem E.keyed).2
-  have fits := fits_of_cut (TypedPath.cut_from (val := val) lawful .none E.fit typed E.comes) stands vs
+  have fits : FitsAlong o.tc val s (Shaped o.tc) x (stepsDuringCall ts') :=
+    TypedPath.fits_along (fun _ ⟨_, mem, _⟩ => List.not_mem_nil mem) (fun _ _ _ _ h hb ha => h.shaped hb ha)
+      (TypedPath.along_from (val := val) lawful .none E.fit typed E.comes)
+  have nd : StepR.deref ∉ stepsDuringCall ts' := fun hm => Bool.false_ne_true (typed.plain _ hm)
   have nat := E.counted row inRows
-  refine listed_entry (d := formalReads σ sig e.root) (u := t) body well formed args one written stands hp over
-    ?_ nat ?_ fits vs above
+  refine listed_entry (d := formalReads σ sig e.root) (u := t) body well formed args one written walk hp over
+    ?_ nat ?_ fits nd above
   · intro other ho key' ty' refers'
     have distinct := (List.nodup_cons.mp args.2.1).2
     have ha' := CallReads.lookup_named distinct ha
