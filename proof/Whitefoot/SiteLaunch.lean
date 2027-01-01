@@ -912,3 +912,93 @@ theorem declaredRange {src : Source} (rules : SiteRules src) {row : List RowEntr
 #print axioms declaredRange
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open SiteSteps DescribeProof.Formed DescribeProof.RootTypes
+
+private theorem tableBinds {σ : StateSetting} {src : Source} {prm : RowParams}
+    {sp : SourceStateParams σ} {bound : List (String × Owned)} {fn : SourceFn}
+    (reads : StateReading src prm sp bound) (member : fn ∈ src.fns)
+    {hs : List (SPt × HeaderInfo)} {y e : SPt} {acts : List (Act σ)} {h : HeaderInfo} {n : Counted}
+    (mem : (y, .header e acts h) ∈ (buildFn prm sp src fn hs).table)
+    (counts : Counts fn y.pos h) (counter : h.counted = some n) :
+    ∃ edge : SymEdge σ, e = SPt.of edge.src ∧ acts = edge.acts ∧ Binds n.name n.root y.pos edge := by
+  cases entry : sp.entry fn with
+  | none =>
+    unfold buildFn at mem
+    rw [entry] at mem
+    cases mem
+  | some sig =>
+    obtain ⟨q, part, _, found, rfl, rfl, rfl, _⟩ := header_part entry mem
+    obtain ⟨_, _, _, _, _, shape0, _, _, own⟩ := headerPart_whole found
+    obtain ⟨edge, he, enters, headed, _, _, _, shape, _⟩ := headerPart_shape _ _ _ _ _ found
+    have same := (List.cons.inj (shape0.symm.trans shape : (_ :: _ : List _) = _ :: _)).1
+    simp only [Prod.mk.injEq, Into.header.injEq] at same
+    obtain ⟨_, at_, made, _⟩ := same
+    obtain ⟨s0, x, hs0, kind, one, root, _, name⟩ := counts n counter
+    rw [own]
+    dsimp only
+    rw [at_, made, root, name]
+    unfold entersOwn at enters
+    rw [Bool.and_eq_true] at enters
+    have here : edge.src.pos = q := eq_of_beq enters.1
+    have zero : edge.src.phase = 0 := eq_of_beq enters.2
+    subst here
+    change stmtAt fn.body edge.src.pos = some s0 at hs0
+    have binds := binder_bound reads member hs0 kind one zero (edge_at prm sp src fn (live_edge he).1).1
+      (fun none_ => by rw [none_] at headed; cases headed)
+    have last : (chainOf fn (sp.localInvariant fn) edge).2.2.1 = (SPt.of edge.src, edge.acts) := by
+      rw [chainOf_none fn _ edge binds.1, binds.2.1]
+      rfl
+    exact ⟨edge, by rw [last], by rw [last], binds⟩
+
+theorem siteBinds {src : Source} {prm : RowParams} {bound : List (String × Owned)} {fn : SourceFn}
+    (reads : StateReading src prm (siteStateParams src prm) bound) (member : fn ∈ src.fns)
+    {y e : SPt} {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {n : Counted}
+    (lookup : (siteSym prm src fn).table.lookup y = some (.header e acts h))
+    (counter : h.counted = some n) :
+    ∃ edge : SymEdge (siteStateSetting src), e = SPt.of edge.src ∧ acts = edge.acts ∧
+      DescribeProof.RootTypes.Binds n.name n.root y.pos edge :=
+  by
+    have counts := siteCounts lookup
+    have mem := DescribeProof.RootTypes.lookup_mem lookup
+    change (y, Into.header e acts h) ∈
+      (settledFn prm (siteStateParams src prm) src (stepBound fn) fn).table at mem
+    unfold settledFn at mem
+    dsimp only at mem
+    split at mem
+    · exact tableBinds reads member mem counts counter
+    · split at mem <;> exact tableBinds reads member mem counts counter
+
+theorem siteRange {src : Source} {prm : RowParams} {bound : List (String × Owned)} {fn : SourceFn}
+    (reads : StateReading src prm (siteStateParams src prm) bound) (member : fn ∈ src.fns)
+    {y e : SPt} {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {n : Counted}
+    (lookup : (siteSym prm src fn).table.lookup y = some (.header e acts h))
+    (counter : h.counted = some n) (rules : SiteRules src)
+    {row : List RowEntry} {alive : String → Prop} {id : ActId} {prior out : SValuation → Prop}
+    {s : SiteState src} {a b : ArrivalAt (siteStateSetting src)} {v : SValuation} {lo hi : Int}
+    (derive : SiteState src → Obligation → Bool)
+    (point : SitePoint row alive s a prior v) (edge : SiteSteps.SiteEdge row id s acts a b prior out) :
+    let enter := siteActs s acts
+    (alone h).formedIn enter [] = true →
+    ((enter.names.lookup n.lower).bind b.place).bind b.store.get? = some (.owned (.int 64 false lo)) →
+    ((enter.names.lookup n.upper).bind b.place).bind b.store.get? = some (.owned (.int 64 false hi)) →
+    CountedRange derive enter b h n lo hi :=
+  by
+    obtain ⟨actual, _, rfl, _, _, pre, l, u, v1, v2, ver, gone, shape, kept, _, _⟩ :=
+      siteBinds reads member lookup counter
+    have suffix : actual.acts =
+        (pre ++ [.declare "#lower" (hiddenName "lower" y.pos) l v1,
+          .declare "#upper" (hiddenName "upper" y.pos) u v2]) ++
+          .declare n.name n.root l ver :: gone.map Act.leave := by
+      rw [shape]
+      simp only [List.append_assoc, List.cons_append, List.nil_append, leaving]
+    obtain ⟨_, entered, _, _⟩ := point.acts rules edge
+    have run := edge.run
+    rw [suffix] at run entered ⊢
+    exact declaredRange rules derive counter kept run entered
+
+#print axioms siteBinds
+#print axioms siteRange
+
+end Kernel.MemberEntry
