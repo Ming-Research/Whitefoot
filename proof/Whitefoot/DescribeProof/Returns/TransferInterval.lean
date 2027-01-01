@@ -352,9 +352,9 @@ structure PrefixStorage {T : Type} (tc : TypeCells T) (rt : Root → Option T)
     (s now : Store) (q : Place) (step : StepR T) : Prop where
   typed : ∀ t, step.baseTy? = some t →
     ∀ n ∈ [Layout.len, Layout.head, Layout.cap], wordAt s q n ≠ wordAt now q n →
-      RowEdit.storageAt tc s rt q = some t
-  segments : ∀ t j, step = .segment t j →
-    RowEdit.storageAt tc s rt q = some t ∧ tc.segmented t = true
+      RowEdit.storageAt tc now rt q = some t
+  segments : ∀ t j, step = .segment t j → ¬ SegmentExtents (tc.segmentExtent t) q s now →
+    RowEdit.storageAt tc now rt q = some t ∧ tc.segmented t = true
 
 /-- At a selected storage the type determines the physical subscript.
 The first-write condition rules out replacement of that storage in the
@@ -365,19 +365,21 @@ theorem PrefixLayout.of_row {C P Ty : Type} [Code C P] [DecidableEq Ty]
     (first : FirstRowWrite ms start finish d.events idx target) (above : q.covers target = true)
     (noBegin : d.node.beginsAtomic = false)
     (bound : idx ≤ (RowEvent.accesses d.events).length) (atEnd : d.snapshot idx = some now)
-    (storage : PrefixStorage d.R.tc (d.R.rootTy d.st.frames d.m.store) d.m.store now q step) :
+    (storage : PrefixStorage d.R.tc (d.R.rootTy d.st.frames now) d.m.store now q step) :
     PrefixLayout d.R.tc d.m.store now d.events idx q step := by
   have quiet : ∀ p, EarlierWrite d.events idx p → p.covers q ≠ true := by
     rintro p ⟨k, lt, a, at_, wr, rfl⟩ over
     exact first.2 ⟨k, lt, a, at_, wr, ov_covers_trans over above⟩
+  have same := prefix_storage_at d noBegin quiet bound (Nat.le_refl idx) atEnd
   constructor
   · intro t base n mem changed _
-    have typed := storage.typed t base n mem changed
+    have typed := same.symm.trans (storage.typed t base n mem changed)
     exact (CrossedSlots.prefix d noBegin typed quiet bound atEnd).1
   · intro t j v eq get
-    obtain ⟨typed, seg⟩ := storage.segments t j eq
-    have extents := (CrossedSlots.prefix d noBegin typed quiet bound atEnd).2 seg
-    exact extents v get
+    by_cases kept : SegmentExtents (d.R.tc.segmentExtent t) q d.m.store now
+    · exact kept v get
+    obtain ⟨typed, seg⟩ := storage.segments t j eq kept
+    exact (CrossedSlots.prefix d noBegin (same.symm.trans typed) quiet bound atEnd).2 seg v get
 
 private theorem cuts_of_heads {T K P : Type} [DecidableEq T]
     {prog : Prog T K} {r : Realization T P} {M : Machine P} {fr : Frame P} {now : Store}
@@ -602,7 +604,7 @@ def FinalSelection (w : Witness R) (src : SourceProgram) (env : Env) (start : En
         EarlierWrite evs i (q.below [n])) ∧
       (now.root? x.place.root = (ms e).store.root? x.place.root ∨
         AtCutStorage (R.functions src) r (ms e) fr now name j b x.place
-          (PrefixStorage model.tc (model.rootTy st.frames (ms e).store) (ms e).store now) →
+          (PrefixStorage model.tc (model.rootTy st.frames now) (ms e).store now) →
         RowCovers c env (R.functions src) r ms e A (ms first).store true x.place ∧
           (∃ strand y g f b, RunningFrame c env (ms first) strand y g ∧ g.act = A ∧
             AtNode (R.functions src) r g.point name (w.views.node fn 0) f b ∧

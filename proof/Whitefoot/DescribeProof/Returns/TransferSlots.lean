@@ -234,6 +234,32 @@ def SegmentExtents (extent : Owned → Nat → Option (Nat × Nat)) (q : Place) 
   ∀ v, now.get? q = some (.owned v) →
     ∃ u, s.get? q = some (.owned u) ∧ ∀ n, extent u n = extent v n
 
+/-- Even a slot consumption can change a sibling of the selected path.
+Only replacement on the path can change the type of the storage itself. -/
+theorem prefix_storage_at (d : RowInput C P Ty) (noBegin : d.node.beginsAtomic = false)
+    (quiet : ∀ p, EarlierWrite d.events i p → p.covers q ≠ true)
+    (bound : i ≤ (RowEvent.accesses d.events).length) {j : Nat} (le : j ≤ i)
+    (here : d.snapshot j = some now) :
+    RowEdit.storageAt d.R.tc now (d.R.rootTy d.st.frames now) q =
+      RowEdit.storageAt d.R.tc d.m.store (d.R.rootTy d.st.frames d.m.store) q := by
+  induction j generalizing now with
+  | zero =>
+    have entry : d.snapshot 0 = some d.m.store := rfl
+    rw [Option.some.inj (here.symm.trans entry)]
+  | succ j ih =>
+    obtain ⟨x, idx⟩ := d.toRowRun.access_at j (Nat.le_trans le bound)
+    have before : d.snapshot (RowEvent.accesses x.prior).length = some x.before := x.path.storeBefore
+    have after := x.snapshot_after
+    rw [idx] at before after
+    rw [Option.some.inj (here.symm.trans after), RowShares.access_types d noBegin x]
+    refine Eq.trans ?_ (ih (by omega) before)
+    rcases x.advance.storeEffect with ⟨same, _⟩ | ⟨_, put, nr, _⟩
+    · rw [same]
+    apply RowEdit.storageAt_put put
+    intro cover
+    exact (quiet _ ⟨(RowEvent.accesses x.prior).length, by omega,
+      x.access, x.traceAccess, by simp [Access.writes, nr], rfl⟩ cover).elim
+
 /-- Follow every descriptor edit through the prefix. A changed length
 goes back to the take's first read, so the old descriptor and subscript
 are those of the same operation as the indexed slot consumption. -/
@@ -245,7 +271,6 @@ theorem CrossedSlots.prefix (d : RowInput C P Ty) {t : Ty}
     CrossedSlots (d.R.tc.subscript t) d.events i q d.m.store now ∧
       (d.R.tc.segmented t = true → SegmentExtents (d.R.tc.segmentExtent t) q d.m.store now) := by
   have upto : ∀ j ≤ i, ∀ u, d.snapshot j = some u →
-      RowEdit.storageAt d.R.tc u (d.R.rootTy d.st.frames u) q = some t ∧
       CrossedSlots (d.R.tc.subscript t) d.events i q d.m.store u ∧
       (d.R.tc.segmented t = true → SegmentExtents (d.R.tc.segmentExtent t) q d.m.store u) := by
     intro j
@@ -256,7 +281,7 @@ theorem CrossedSlots.prefix (d : RowInput C P Ty) {t : Ty}
       | zero =>
         have entry : d.snapshot 0 = some d.m.store := rfl
         obtain rfl := Option.some.inj (here.symm.trans entry)
-        exact ⟨typed, .same rfl, fun _ v get => ⟨v, get, fun _ => rfl⟩⟩
+        exact ⟨.same rfl, fun _ v get => ⟨v, get, fun _ => rfl⟩⟩
       | succ j =>
         obtain ⟨x, idx⟩ := d.toRowRun.access_at j (Nat.le_trans le bound)
         have before : d.snapshot (RowEvent.accesses x.prior).length = some x.before := x.path.storeBefore
@@ -265,13 +290,8 @@ theorem CrossedSlots.prefix (d : RowInput C P Ty) {t : Ty}
         obtain rfl := Option.some.inj (here.symm.trans after)
         have off : x.access.writes = true → x.access.place.covers q ≠ true := fun wr =>
           quiet _ ⟨(RowEvent.accesses x.prior).length, by omega, x.access, x.traceAccess, wr, rfl⟩
-        obtain ⟨storage, prev, segments⟩ := ih j (Nat.lt_succ_self _) (by omega) x.before before
-        constructor
-        · rw [RowShares.access_types d noBegin x]
-          rcases x.advance.storeEffect with ⟨same, _⟩ | ⟨_, put, nr, _⟩
-          · rwa [same]
-          rw [RowEdit.storageAt_put (q := q) put (fun h => (off (by simp [Access.writes, nr]) h).elim)]
-          exact storage
+        obtain ⟨prev, segments⟩ := ih j (Nat.lt_succ_self _) (by omega) x.before before
+        have storage := (prefix_storage_at d noBegin quiet bound (j := j) (by omega) before).trans typed
         constructor
         case right =>
           intro segmented v get
@@ -293,7 +313,7 @@ theorem CrossedSlots.prefix (d : RowInput C P Ty) {t : Ty}
             have startStore : d.snapshot (RowEvent.accesses k.len.prior).length = some k.len.before :=
               k.len.path.storeBefore
             rw [k.lenIndex, k.lenStore] at startStore
-            have old := (ih k.start (by omega) (by omega) s startStore).1
+            have old := (prefix_storage_at d noBegin quiet bound (j := k.start) (by omega) startStore).trans typed
             rw [← eq] at old
             have sameTy := Option.some.inj (old.symm.trans (RowPop.take_storage (d := d) k))
             rw [sameTy, take_plain k] at segmented
@@ -309,7 +329,8 @@ theorem CrossedSlots.prefix (d : RowInput C P Ty) {t : Ty}
           WaysKept.word_take d x nr storage word place
         have atStart : d.snapshot (RowEvent.accesses k.len.prior).length = some k.len.before := k.len.path.storeBefore
         rw [k.lenIndex, k.lenStore] at atStart
-        obtain ⟨base, earlier, _⟩ := ih k.start (by omega) (by omega) s atStart
+        have base := (prefix_storage_at d noBegin quiet bound (j := k.start) (by omega) atStart).trans typed
+        obtain ⟨earlier, _⟩ := ih k.start (by omega) (by omega) s atStart
         have actual := RowPop.take_storage (d := d) k
         rw [← eq] at actual
         have ty := Option.some.inj (base.symm.trans actual)
@@ -320,6 +341,6 @@ theorem CrossedSlots.prefix (d : RowInput C P Ty) {t : Ty}
         apply earlier.trans
         rw [eq, ty, ends]
         exact CrossedSlots.take k (by omega) input output
-  exact (upto i (Nat.le_refl _) now atEnd).2
+  exact upto i (Nat.le_refl _) now atEnd
 
 end Kernel.DescribeProof.Returns
