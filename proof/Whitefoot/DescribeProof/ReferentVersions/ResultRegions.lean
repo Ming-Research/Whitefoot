@@ -37,6 +37,52 @@ theorem EntryOffsets.selecting {d : FormalReads} {eval : Term → Option Int} {t
   · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 mem
     exact clause (List.mem_append_right _ (List.mem_map.2 ⟨u, List.mem_filter.2 ⟨(List.mem_filter.1 hu).1, rfl⟩, rfl⟩))
 
+/-- A named integer in the entry memo is read independently of how
+far the corresponding path can be followed in the captured storage. -/
+theorem frozen_integer {st : State σ} {entry : Store} {memo : List (String × Option Held)}
+    {d : FormalReads} {x : String} {ty : σ.Ty} {bits : Nat} {signed : Bool} {z : Int}
+    (param : x ∈ d.params) (typed : st.tyOf (entryVerName x) = some ty)
+    (value : contentIn memo (entryVerName x) = some (.owned (.int bits signed z))) :
+    frozenIndex st entry memo d (.name x) = some z := by
+  unfold frozenIndex
+  dsimp only
+  unfold evalInt
+  simp only [evalVal, List.lookup_nil]
+  split
+  · next e found =>
+    have name : e.name = x := by simpa using List.find?_some found
+    obtain ⟨y, _, made⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some found)
+    split at made
+    · next t h _ read =>
+      cases made
+      change y = x at name
+      subst y
+      cases Option.some.inj (read.symm.trans value)
+      rfl
+    · cases made
+  · next absent =>
+    let τ : RelSetting := { σ.toRelSetting with History := Unit, refValid := fun _ _ => true }
+    let e : RootEntry τ := { name := x, root := .binding ([], 0) x, held := .owned (.int bits signed z), ty }
+    apply False.elim
+    apply List.find?_eq_none.mp absent e
+    · exact List.mem_filterMap.mpr ⟨x, param, by rw [typed, value]; rfl⟩
+    · exact beq_iff_eq.mpr rfl
+
+/-- Read a position of the initial activation straight from the
+argument supplied at entry, including positions in postconditions. -/
+theorem entry_integer (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
+    (arrival : EntryArrival σ sig a) {r : String} {d : FormalReads}
+    (known : (r, d) ∈ (entryRoots σ sig).known) {x : String} {ty : σ.Ty}
+    {p : Place} {bits : Nat} {signed : Bool} {z : Int}
+    (param : (x, ty, false) ∈ sig.params) (placed : a.place x = some p)
+    (held : a.store.get? p = some (.owned (.int bits signed z))) :
+    entryIndex σ sig a.entry (entryFrame σ sig a).roots d (.name x) = some z := by
+  obtain ⟨y, _, _, _, rfl⟩ := HeldReferences.entry_observed_of_mem arrival.1 known
+  unfold entryIndex
+  rw [← entry_frozenIndex laws arrival y]
+  obtain ⟨value, typed⟩ := entry_param_content laws arrival param placed held
+  exact frozen_integer (List.mem_map.mpr ⟨_, param, rfl⟩) typed value
+
 /-- Read the entry versions at their original bindings, even when the
 current version of a parameter holds a different value. -/
 theorem frozen_at_start (laws : StateLaws σ) {sig : EntrySig σ} {a b : ArrivalAt σ} {T : State σ}

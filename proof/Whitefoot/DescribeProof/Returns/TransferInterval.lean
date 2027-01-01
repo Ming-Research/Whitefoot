@@ -553,7 +553,7 @@ theorem FailedStep.locate {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Val
       have len := List.length_pos_of_mem member
       rw [List.length_take, List.length_drop] at len
       simp [tagHeld, Sel.stepBound, Sel.len?, Sel.stepShaped, Sel.lenShaped] at failed
-      exact ⟨t, lo, hi, rfl, more, key, by omega, by omega, a, member, over⟩
+      exact ⟨t, lo, hi, rfl, more, rfl, by omega, by omega, a, member, over⟩
   | index t i =>
     change es[v i]?.map Sel.one = some u at atStep
     obtain ⟨a, found, _⟩ := Option.map_eq_some_iff.mp atStep
