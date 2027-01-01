@@ -549,7 +549,7 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     subst empty
     rw [run] at starts
     cases ty_ : (S.tyOf (S.canon ref)).bind σ.referent <;>
-      simp [ty_, State.offsetHeld, State.startsAtOffset, StateSetting.entriesLength] at starts) place
+      simp [ty_, State.startsAtOffset, StateSetting.entriesLength] at starts) place
   exact ⟨tg, p, one, through⟩
 
 /-! ## A run of what a reference refers to -/

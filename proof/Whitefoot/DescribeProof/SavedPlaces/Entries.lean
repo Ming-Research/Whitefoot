@@ -100,7 +100,7 @@ theorem NamedWith.entries (laws : StateLaws σ) (wf : S.WellFormed = true)
     intro z hz
     obtain ⟨k, _, rfl⟩ := List.mem_map.1 (show z ∈ keys.keys.map p.entry from hz)
     exact ⟨Sparse.index k, rfl⟩
-  · intro slots
+  · intro cs slots
     refine NamesHeld.selected wt.wellFormed (has_of_mem (node?_mem node).1) member rfl names ?_ keyType slots
     rw [tyOf_cases wf wt.wellFormed quiet.adds.nodes (.inl has)]
     exact base

@@ -271,6 +271,7 @@ public import Whitefoot.StateProof.Header.SavedPaths
 public import Whitefoot.StateProof.Header.Differs
 public import Whitefoot.StateProof.Header.SparseOverlay
 public import Whitefoot.StateProof.Header.Names
+public import Whitefoot.StateProof.Header.KeyReach
 public import Whitefoot.StateProof.Header.Refill
 public import Whitefoot.StateProof.Header.Overlaid
 public import Whitefoot.StateProof.Header.Followed

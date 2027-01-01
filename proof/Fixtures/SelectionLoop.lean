@@ -8,6 +8,7 @@ import Whitefoot.RowActsStatements.Common
 import Whitefoot.Safety
 import Whitefoot.StateProof.Header.Differs
 import Whitefoot.StateProof.Header.NamedEntries
+import Whitefoot.StateProof.Header.KeyReach
 import Whitefoot.StateProof.Header.SparseOverlay
 import Whitefoot.StateTypesProof
 
@@ -45,6 +46,18 @@ private def at97 (v : Int) : Sparse :=
   .cell (Sparse.index [97]) (.full (.int 8 false v) .nil) (.nil false)
 
 private def cellsAt97 (v : Int) : Owned := .keyed (at97 v)
+
+/-- The first insertion succeeds where a finite walk of old cells
+cannot list the key, even for the empty byte string. -/
+example (i : Nat) :
+    ReachesWithKeys (.emptyMap 0) [Layout.slots, i] ∧
+      ¬ HeaderPlaces.ListedIn (some (.emptyMap 0)) [Layout.slots, i] := by
+  obtain ⟨_, set⟩ := Option.isSome_iff_exists.mp (show ((Owned.emptyMap 0).setAt [Layout.slots, i]
+    (some (.agg false 1 (.full (.int 8 false 7) .nil)))).isSome = true by rfl)
+  have reach := setAt_reaches set
+  refine ⟨reach, fun listed => ?_⟩
+  have mem := reach.listed.mp listed [Layout.slots] i (List.prefix_refl _) (.nil false) rfl
+  exact List.not_mem_nil mem
 
 /- A wildcard payload update preserves the variant even when the other
 table contains a new entry, a removal or a consumed slot. -/

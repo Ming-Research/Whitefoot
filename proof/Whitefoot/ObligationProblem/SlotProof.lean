@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ObligationProblem.LeftProof
 public import Whitefoot.StateProof.Header.Written
+public import Whitefoot.StateProof.Header.KeyReach
 
 /-!
 # Reads outside a conditional slot write
@@ -21,28 +22,10 @@ open Der (Interp PathVal)
 
 variable {σ : StateSetting} {E : Env σ} {v : SValuation}
 
-/-- A write through an unmapped path stays inside aggregate parts. -/
 private theorem reaches_write {o w : Owned} {p : Path} {y : Option Owned}
     (h : o.writeAt p y = some w) : StateProof.Reaches o p := by
   obtain ⟨plain, put⟩ := writeAt_some h
-  rintro q i ⟨r, eq⟩
-  rw [List.append_assoc, List.singleton_append] at eq
-  rw [← eq] at put
-  obtain ⟨a, b, ha, _, hab⟩ := setAt_above q i r o w y put
-  cases a
-  case keyed m => exact absurd ha (unmapped_iff.1 plain q _ eq.symm (List.cons_ne_nil _ _) m)
-  case agg hp t ps =>
-    refine ⟨hp, t, ps, ha, ?_⟩
-    cases r with
-    | nil =>
-      obtain ⟨_, hset, _⟩ := WinFacts.map_some (show (ps.set? i y).map (Owned.agg hp t) = some b from hab)
-      exact (set?_isSome ps i y).1 (by rw [hset]; rfl)
-    | cons j r =>
-      simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at hab
-      split at hab
-      · next _ got => exact get?_lt _ _ _ got
-      · cases hab
-  all_goals cases hab
+  exact (setAt_reaches put).unmapped plain
 
 private theorem beside_prefix {o w : Owned} {p t : Path} (h : Changed (· = p ++ t) o w) :
     Beside o w (· = p) (fun _ => False) := by

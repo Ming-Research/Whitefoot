@@ -147,7 +147,7 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
     subst empty
     rw [isRun] at starts
     cases ty_ : (st.tyOf (st.canon ref)).bind σ.referent <;>
-      simp [ty_, State.offsetHeld, State.startsAtOffset, StateSetting.entriesLength] at starts) found
+      simp [ty_, State.startsAtOffset, StateSetting.entriesLength] at starts) found
   obtain ⟨g, rt, base, value, typed, refer, sel⟩ := HeldReferences.through_parts through
   have src : (st.tyOf (st.canon ref)).bind σ.referent = some base := by rw [typed, Option.bind_some, refer]
   obtain ⟨raw, isRaw, placed⟩ := (Option.any_eq_true _ _).1
