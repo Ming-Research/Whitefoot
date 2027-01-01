@@ -328,7 +328,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
       have earlier := onEdge_after full first
       have selects : BindingSelects (st0.applyAll pre) d mid source := by
         intro z input cover g rt base value typed refer places valid holders
-        exact (live.held _ _ _ _ earlier z input cover source g rt base value typed refer places valid holders).1
+        exact live.held _ _ _ _ earlier z input cover source g rt base value typed refer places valid holders
       refine RunOrigins.at_selected one ?_ one
       refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
       intro u admitted before _ target selected
@@ -362,15 +362,18 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
         rw [produced_targets (T := T) wf node.node] at single
         have notCount := RunOrigins.slice_not_count prem.laws formed member
           ((KnownReferents.FixedSource.part partOk).2 target single) typed
-        refine RunOrigins.projected_part prem.laws well partOk nonempty notCount (given.projects_at earlier source)
-          selects produced before value refersPart selected ?_
-        intro z input cover valid places parentTarget _ current g rt baseTy sourceValue sourceTy refer picked _
-        obtain ⟨_, _, ready, _⟩ := given.run_operands_at earlier input cover
-        have preEvals : Formed.ArgumentActs pre := fun x mem => evals x (List.mem_append_left _ mem)
-        obtain ⟨paths, holders⟩ := given.divided_paths (act := .refPart parent source path partTy)
-          full first preEvals available List.mem_cons_self prem.laws well ready.plain
-          valid places current input cover sourceValue sourceTy refer picked
-        exact ⟨paths, .inl holders⟩
+        obtain ⟨actual, onePart, _, origin⟩ := RunOrigins.projected_part prem.laws well partOk nonempty notCount
+          (given.projects_at earlier source) selects produced before value refersPart (by
+            intro z input cover valid places parentTarget _ current g rt baseTy sourceValue sourceTy refer picked _
+            obtain ⟨_, _, ready, _⟩ := given.run_operands_at earlier input cover
+            have preEvals : Formed.ArgumentActs pre := fun x mem => evals x (List.mem_append_left _ mem)
+            obtain ⟨paths, holders⟩ := given.divided_paths (act := .refPart parent source path partTy)
+              full first preEvals available List.mem_cons_self prem.laws well ready.plain
+              valid places current input cover sourceValue sourceTy refer picked
+            exact ⟨paths, .inl holders⟩)
+        have same : actual = target := (List.cons.inj (onePart.symm.trans selected)).1
+        subst actual
+        exact origin
 
 /-- Carry a selection across operand evaluation. A nonempty suffix rules out a count,
 as does a storage type when the endpoints follow the reference directly. -/

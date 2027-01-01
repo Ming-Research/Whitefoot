@@ -282,6 +282,38 @@ theorem projected_unheld {S : State σ} {path : SPath} {ty : σ.Ty}
     rw [fresh] at old
     cases old
 
+/-- No old version can name the new projection, including a version
+that no longer occurs in the root table. Such a node would have read
+the fresh name before its definition. -/
+theorem projected_temporary {S : State σ} {path : SPath} {ty : σ.Ty}
+    (wf : S.WellFormed = true) (formed : (Act.refPart name ref path ty).formedIn S = true) :
+    let T := S.perform (.refPart name ref path ty)
+    T.temporaryReference (T.canon name) = true := by
+  intro T
+  have source := (KnownReferents.FixedSource.part formed).1
+  have fresh : S.has name = false := by
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    exact (fresh_name formed.1.1.1.1.1).new
+  unfold State.temporaryReference
+  rw [source.canon, source.node, Bool.and_eq_true]
+  refine ⟨rfl, List.all_eq_true.2 ?_⟩
+  intro n mem
+  simp only [T, State.perform, State.refPart, addValue_nodes, State.addNode, fresh,
+    Bool.false_eq_true, ↓reduceIte, List.mem_cons] at mem
+  rcases mem with rfl | old
+  · rfl
+  have missing : name ∉ n.reads := by
+    intro read
+    have present := (wellFormed_iff.mp wf).reads old name read
+    rw [fresh] at present
+    cases present
+  split <;> first
+    | rfl
+    | rename_i kind
+      apply bne_iff_ne.2
+      intro eq
+      exact missing (by simp [SNode.reads, kind, eq])
+
 /-- Align the cut with the range step of the place, even if later
 subscripts of the place evaluate other slices. Split the taken prefix
 at the base and both endpoints, before asking for the run target. -/

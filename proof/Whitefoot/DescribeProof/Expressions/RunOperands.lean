@@ -436,8 +436,6 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
     (content : let T := st.perform (.refPart name ref path tr)
                contentIn (evalAll σ w T) (T.canon name) = some h)
     (refers : σ.referent tr = some ty)
-    (one : let T := st.perform (.refPart name ref path tr)
-           (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t])
     (earlier : ∀ u, inputs u → CoversUnder σ st a u → PassedLive.ParentValid st a u ref →
       st.placesKnown ref = true → ∀ parent : RefTarget, ∀ ver, st.rootVer parent.root = some ver →
       ∀ g rt base, contentIn (evalAll σ u st) (st.canon ref) = some g →
@@ -445,8 +443,10 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected u (evalAll σ u st)) = [parent] →
       (∃ e, e ∈ heldPlaces g) →
       RunOrigins st u a parent.root g base ∧
-        (st.holdersOf ref ≠ [] ∨ SelectedSource σ st u a.store ref g base)) :
-    RunOrigins (st.perform (.refPart name ref path tr)) w c t.root h ty := by
+        (st.holdersOf ref ≠ [] ∨ SelectedSource σ st u a.store ref g base ∧ TargetKept σ st u ref)) :
+    let T := st.perform (.refPart name ref path tr)
+    ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
+      InputsKept T t.cond ∧ RunOrigins T w c t.root h ty := by
   let T := st.perform (.refPart name ref path tr)
   obtain ⟨u, batch, admitted, before, fresh, taken, output⟩ := made
   have sameArrival := HeldReferences.quiet_same rfl taken
@@ -490,12 +490,12 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
   obtain ⟨paths, selection⟩ :=
     earlier u admitted before valid known parent ver current g rt base inputValue typed refer inputOne occupied
   have origin := paths.later prior
-  have selectedInput : SelectedSource σ st u a.store ref g base := by
+  have selectedInput : SelectedSource σ st u a.store ref g base ∧ TargetKept σ st u ref := by
     rcases selection with holders | picked
     · exact selects u admitted before g rt base inputValue typed refer known
         (PassedLive.holder_valid_of valid canon holders) holders
     · exact picked
-  obtain ⟨actual, picked, resolved⟩ := selectedInput
+  obtain ⟨⟨actual, picked, resolved⟩, inputsKept⟩ := selectedInput
   have sameParent : actual = parent := (List.cons.inj (picked.symm.trans inputOne)).1
   subst actual
   have fit := PartSourceTyped.of_target (path := path.canonical st.canon) laws src resolved
@@ -520,10 +520,14 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
     rfl
   have kept := filter_later after k (has_of_isVal read)
   rw [targets_later after k (has_of_isVal read), selected] at kept
-  change (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] at one
-  rw [produced_targets after.after source.node, filtered w _ kept] at one
-  have same : t = part := (List.cons.inj one).1.symm
-  subst t
+  refine ⟨part, ?_, ?_, ?_⟩
+  · rw [produced_targets after.after source.node, filtered w _ kept]
+  · have condition : part.cond = parent.cond := by
+      unfold f State.partTarget at isPart
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 isPart
+      split <;> rfl
+    rw [condition]
+    exact inputs_later after (inputsKept parent inputOne)
   change contentIn (evalAll σ w T) (T.canon name) = some h at content
   rw [source.canon] at content
   have val : T.isVal name = true := isVal_iff.2 ⟨_, _, source.node, rfl⟩

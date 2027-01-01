@@ -338,8 +338,9 @@ theorem projected_slice_paths (given : OperandPremises env start received m prio
     let T := st.perform (.refPart ref parent at_.path tr)
     CoversUnder (R.setting src) T a w →
     contentIn (evalAll (R.setting src) w T) (T.canon ref) = some (.ref p ks) →
-    SpotPaths (R.setting src) T w a ref (.ref p ks) base := by
-  intro T covers value t one
+    (∃ t, (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll (R.setting src) w T)) = [t]) ∧
+    TargetKept (R.setting src) T w ref ∧ SpotPaths (R.setting src) T w a ref (.ref p ks) base := by
+  intro T covers value
   obtain ⟨_, _, prem⟩ := given.premises
   have edge := cut.stands.edge
   rw [List.nil_append] at edge
@@ -352,19 +353,27 @@ theorem projected_slice_paths (given : OperandPremises env start received m prio
     unfold State.tyOf
     rw [node.canon, node.node]
     exact refers
-  have member := (List.mem_filter.mp (show t ∈ (T.targetsOf T.nodes.length ref).filter
-    (RefTarget.selected w (evalAll (R.setting src) w T)) by rw [one]; exact List.mem_cons_self)).1
-  have single := member
-  rw [produced_targets (T := T) after node.node] at single
+  obtain ⟨t, single⟩ := List.exists_mem_of_ne_nil _ node.nonempty
+  have member : t ∈ T.targetsOf T.nodes.length ref := by
+    rw [produced_targets (T := T) after node.node]
+    exact single
   have notCount := RunOrigins.slice_not_count prem.laws slice member (singles t single) typed
   have selects : BindingSelects st a out parent := by
     intro v admitted before g rt b content type refer known valid holders
-    exact (P.live.held _ _ _ _ edge v admitted before parent g rt b content type refer known valid holders).1
-  suffices origin : RunOrigins T w a t.root (.ref p ks) base by
-    obtain ⟨_, _, _, _, paths⟩ := origin
-    exact paths
+    exact P.live.held _ _ _ _ edge v admitted before parent g rt b content type refer known valid holders
+  suffices origin : ∃ part, (T.targetsOf T.nodes.length ref).filter
+      (RefTarget.selected w (evalAll (R.setting src) w T)) = [part] ∧
+      InputsKept T part.cond ∧ RunOrigins T w a part.root (.ref p ks) base by
+    obtain ⟨actual, one, kept, _, _, _, _, paths⟩ := origin
+    refine ⟨⟨actual, one⟩, ?_, ?_⟩
+    · intro y picked
+      obtain rfl := (List.cons.inj (one.symm.trans picked)).1
+      exact kept
+    · intro y picked
+      obtain rfl := (List.cons.inj (one.symm.trans picked)).1
+      exact paths
   refine RunOrigins.projected_part prem.laws wf part steps notCount (given.projects_at edge parent)
-    selects (from_one taken w holds) covers value refers one ?_
+    selects (from_one taken w holds) covers value refers ?_
   intro v admitted before valid places source ver current g rt b content type refer picked occupied
   by_cases empty : st.holdersOf parent = []
   · have still : ∃ e ∈ heldPlaces g, (a.store.root? e.root).isSome = true := by
@@ -384,7 +393,7 @@ theorem projected_slice_paths (given : OperandPremises env start received m prio
     have known := through_known given targets P cut admitted before content type refer still
       (fun nil => (steps nil).elim)
     obtain ⟨rootTy, rootType⟩ := tyOf_of_has (has_of_isVer (wf_rootVer wf _ (mem_of_lookup _ current)))
-    exact ⟨⟨ver, rootTy, current, rootType, known.paths empty source picked⟩, .inr known.selected⟩
+    exact ⟨⟨ver, rootTy, current, rootType, known.paths empty source picked⟩, .inr ⟨known.selected, known.kept⟩⟩
   obtain ⟨_, _, ready, _⟩ := given.run_operands_at edge admitted before
   exact ⟨RunOrigins.held prem.laws wf ready.plain valid empty places content type refer picked current, .inl empty⟩
 

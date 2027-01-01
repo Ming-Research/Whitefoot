@@ -355,7 +355,7 @@ def BindingSelects {σ : StateSetting} (S : State σ) (a : ArrivalAt σ) (inputs
   ∀ v, inputs v → CoversUnder σ S a v → ∀ h tr ty,
     contentIn (evalAll σ v S) (S.canon ref) = some h → S.tyOf (S.canon ref) = some tr →
     σ.referent tr = some ty → S.placesKnown ref = true → heldReferenceValid S a v ref = true →
-    S.holdersOf ref ≠ [] → SelectedSource σ S v a.store ref h ty
+    S.holdersOf ref ≠ [] → SelectedSource σ S v a.store ref h ty ∧ TargetKept σ S v ref
 
 /-- The prefix before a projection has the type of the binding's referent.
 A projection from a run starts its own path in the formation check. -/
