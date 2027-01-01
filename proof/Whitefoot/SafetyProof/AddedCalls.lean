@@ -132,6 +132,142 @@ theorem callResult (h : FactsDiffer s t) (info : CallInfo σ) :
     dsimp only
     rw [h.tableCall]
 
+private theorem privateMaps (h : Differ N s t) {hint : String} (word : Worded hint)
+    (kind : NodeKind) (ty : σ.Ty) :
+    Maps N (s.privateNode hint kind ty) (t.privateNode hint kind ty) := by
+  unfold State.privateNode
+  rw [h.facts.nodes, h.facts.unused word []]
+  split
+  · exact ⟨h, rfl⟩
+  · exact ⟨h.addNode _ _ _, rfl⟩
+
+private def OptionalMaps (N : String → Prop) {α : Type} (a b : Option (State σ × α)) : Prop :=
+  match a, b with
+  | none, none => True
+  | some x, some y => Maps N x y
+  | _, _ => False
+
+private theorem sameBind {α β : Type} {x : Option α} {f g : α → Option (State σ × β)}
+    (step : ∀ a, OptionalMaps N (f a) (g a)) :
+    OptionalMaps N (x >>= f) (x >>= g) := by
+  cases x with
+  | none => exact True.intro
+  | some a => exact step a
+
+private theorem measureMaps (h : Differ N s t) (entry : String → Option String)
+    (ref actual : String) (suffix : SPath) (label : String) :
+    OptionalMaps N (s.checkedBase entry ref actual suffix label)
+      (t.checkedBase entry ref actual suffix label) := by
+  have source : t.measureSource = s.measureSource := by
+    obtain ⟨⟨_, rfl⟩, _⟩ := h.facts
+    rfl
+  unfold State.checkedBase
+  simp only [source, h.facts.canon, h.facts.tyOf]
+  apply sameBind
+  rintro ⟨ty, sv⟩
+  apply sameBind
+  intro base
+  apply sameBind
+  intro part
+  apply sameBind
+  intro _
+  let path := suffix.canonical s.canon
+  let sel (st : State σ) := st.privateOperand ("selected for " ++ actual) sv ty
+  have selected : Maps N (sel s) (sel t) :=
+    h.privateMaps (Worded.append (x := "selected for ") ⟨'s', "elected for ".toList, by decide, by decide⟩ actual) _ _
+  let obs (st : State σ) := if path.isEmpty then ((sel st).1, actual) else
+    let snap := (sel st).1.privateNode ("snapshot of " ++ actual) (.ver (.value actual)) base
+    snap.1.privateOperand ("part of " ++ actual) (.read snap.2 path) ty
+  have observed : Maps N (obs s) (obs t) := by
+    unfold obs
+    split
+    · exact ⟨selected.1, rfl⟩
+    · have snap := selected.1.privateMaps (hint := "snapshot of " ++ actual)
+        (Worded.append (x := "snapshot of ") ⟨'s', "napshot of ".toList, by decide, by decide⟩ actual) (.ver (.value actual)) base
+      dsimp only
+      rw [snap.2]
+      exact snap.1.privateMaps (Worded.append (x := "part of ") ⟨'p', "art of ".toList, by decide, by decide⟩ actual) _ _
+  let hint := "checked " ++ label ++ " of " ++ actual
+  have word : Worded hint :=
+    (((Worded.append (x := "checked ") ⟨'c', "hecked ".toList, by decide, by decide⟩ label).append " of ").append actual)
+  change Maps N ((obs s).1.privateOperand hint (.checkedMeasure (obs s).2 (sel s).2 label) ty)
+    ((obs t).1.privateOperand hint (.checkedMeasure (obs t).2 (sel t).2 label) ty)
+  rw [observed.2, selected.2]
+  exact observed.1.privateMaps word _ _
+
+open ContractMeasures in
+private theorem prepareMaps (h : Differ N s t) (m : ReadMap) (entry : String → Option String)
+    (u : ReadUse) : OptionalMaps N (prepareOne s m entry u) (prepareOne t m entry u) := by
+  have keys : inputKey t = inputKey s := by
+    obtain ⟨⟨_, rfl⟩, _⟩ := h.facts
+    rfl
+  unfold prepareOne
+  simp only [keys, h.facts.rootVer, h.facts.isVal, h.facts.tyOf, h.facts.canon]
+  apply sameBind
+  intro moment
+  apply sameBind
+  intro _
+  apply sameBind
+  intro ref
+  apply sameBind
+  intro actual
+  apply sameBind
+  intro input
+  apply sameBind
+  intro _
+  split
+  · rename_i base label _
+    apply sameBind
+    intro _
+    apply sameBind
+    intro path
+    apply sameBind
+    intro _
+    apply sameBind
+    intro _
+    apply sameBind
+    intro ty
+    apply sameBind
+    intro _
+    have same := h.measureMaps (if moment then entry else s.rootVer) ref actual path label
+    generalize s.checkedBase (if moment then entry else s.rootVer) ref actual path label = a at same ⊢
+    generalize t.checkedBase (if moment then entry else s.rootVer) ref actual path label = b at same ⊢
+    cases a <;> cases b <;> simp only [OptionalMaps] at same
+    · exact True.intro
+    · contradiction
+    · contradiction
+    · exact ⟨same.1, congrArg (fun x => (⟨base, label, x⟩ : Binding)) same.2⟩
+  · exact True.intro
+
+open ContractMeasures in
+private theorem prepare (h : Differ N s t) (m : ReadMap) (entry : String → Option String)
+    (uses : List ReadUse) :
+    Maps N (ContractMeasures.prepare s m entry uses) (ContractMeasures.prepare t m entry uses) := by
+  unfold ContractMeasures.prepare
+  refine Maps.foldl ?_ uses ⟨h, rfl⟩
+  rintro ⟨a, l⟩ ⟨b, r⟩ u ⟨next, same⟩
+  dsimp only at next same
+  subst r
+  have checked := next.prepareMaps m entry u
+  unfold step
+  dsimp only
+  generalize prepareOne a m entry u = x at checked ⊢
+  generalize prepareOne b m entry u = y at checked ⊢
+  cases x <;> cases y <;> simp only [OptionalMaps] at checked
+  · exact ⟨next, rfl⟩
+  · contradiction
+  · contradiction
+  · exact ⟨checked.1, congrArg (· :: l) checked.2⟩
+
+private theorem post (h : Differ N s t) (bs : List ContractMeasures.Binding) (id : String)
+    (body : Stated) (m : ReadMap) (route : Option (String × String) := none) :
+    Differ N (ContractMeasures.addPost s bs id body m route)
+      (ContractMeasures.addPost t bs id body m route) := by
+  unfold ContractMeasures.addPost
+  split
+  · exact h.addRead _ _ _ _ _
+  · exact h
+
 /-- **A call is formed in the one exactly where it is in the other.** -/
 theorem callFormed (h : FactsDiffer s t) (info : CallInfo σ) : info.formedIn t = info.formedIn s := by
   have targets := h.targetsOf
@@ -410,16 +546,20 @@ theorem callContinuation (h : Differ RowFactId s t) (info : CallInfo σ) :
   obtain ⟨next, same⟩ := maps
   dsimp only at next same ⊢
   subst same
-  refine Differ.foldl ?_ _ (Differ.foldl ?_ _ next)
+  rw [h.facts.rootVer]
+  have prepared := next.prepare n s.rootVer (info.returnClauses.flatMap fun p => p.1.readUses)
+  rw [prepared.2]
+  unfold ContractMeasures.posts
+  refine Differ.foldl ?_ _ (Differ.foldl ?_ _ prepared.1)
   · intro a b x h
     obtain ⟨c, k⟩ := x
-    exact h.addMapped _ _ _ _ _
+    exact h.post _ _ _ _ _
   · intro a b x h
     obtain ⟨e, k⟩ := x
     dsimp only
     generalize e.atResult info.contract.result = q
     obtain ⟨body, tag⟩ := q
-    exact h.addMapped _ _ _ _ _
+    exact h.post _ _ _ _ _
 
 end Differ
 
