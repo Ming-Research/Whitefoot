@@ -335,10 +335,10 @@ theorem propagating_source {s0 : Tree} (caller : pt.caller = none) (named : src.
       withExpr prm src act (scopeAt fn pt.pos) n e
         (settling prm src fn pt act s0.stmt x.text (followingWith fn.body pt.pos)) := by
   dsimp only
-  have listed : listStage? prm src pt.fn s0.stmt pt.phase = none := by simp [listStage?, kind]
+  have listed : listStage? prm src pt.fn s0.stmt pt.phase = none := by simp [listStage_eq, kind]
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   refine ⟨statement_row caller named stands listed moved, ?_, ?_⟩
-  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+  · simp [statementRead, info, stmt, scope, listed, moved, fuels, stagedList?, kind]
   have same : fn.name = pt.fn := by simpa using List.find?_some named
   rw [same] at decl
   obtain ⟨call, object, library⟩ := operation_path decl inside
@@ -346,7 +346,7 @@ theorem propagating_source {s0 : Tree} (caller : pt.caller = none) (named : src.
   rw [kids] at passed
   obtain ⟨rhs, right, expr⟩ := Option.bind_eq_some_iff.1 passed
   unfold sourceRowOf sourceRowWith
-  simp only [caller, named, info, stmt, scope, listed, moved]
+  simp only [caller, named, info, stmt, scope, listed, statementMove_none moved]
   obtain ⟨name, pos, ph, site⟩ := pt
   obtain rfl : ph = 0 := phase
   rw [propagating_row (pi := pi) (by rw [stmt, kind]) (by rw [stmt, form]) (by rw [stmt, noValue])

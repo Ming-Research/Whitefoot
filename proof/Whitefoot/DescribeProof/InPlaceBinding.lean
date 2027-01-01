@@ -118,16 +118,16 @@ theorem binding_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
         .write (Place.binding act (binderName x dest)) value (bindingEdge prm fn pt act dest) := by
   dsimp only
   have listed : listStage? prm source pt.fn s0.stmt pt.phase = none := by
-    rcases binds.kind with kind | kind <;> simp [listStage?, kind]
+    rcases binds.kind with kind | kind <;> simp [listStage_eq, kind]
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   refine ⟨statement_row caller named stands listed moved, ?_, ?_⟩
-  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+  · rcases binds.kind with kind | kind <;> simp [statementRead, info, stmt, scope, listed, moved, fuels, stagedList?, kind]
   have same : fn.name = pt.fn := by simpa using List.find?_some named
   rw [same] at decl
   obtain ⟨call, object, library⟩ := operation_path decl inside
   obtain ⟨spawn, noStart, _⟩ := operation_unmarked decl inside
   unfold sourceRowOf sourceRowWith
-  simp only [caller, named, info, stmt, scope, listed, moved]
+  simp only [caller, named, info, stmt, scope, listed, statementMove_none moved]
   obtain ⟨name, pos, ph, site⟩ := pt
   obtain rfl : ph = 0 := phase
   cases binds with
