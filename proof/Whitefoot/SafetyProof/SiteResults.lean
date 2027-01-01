@@ -233,21 +233,21 @@ private theorem truth_result {inv : Inventory} {o : Op} (mem : o ∈ truthOps) {
   · obtain rfl := List.mem_singleton.1 (show row ∈ [rowEq] from here)
     exact ⟨rfl, Values.admitsEq_rt (o := .ne) admitted⟩
   · obtain rfl := List.mem_singleton.1 (show row ∈ [rowOrder] from here)
-    exact ⟨rfl, int2_bool admitted⟩
+    exact ⟨rfl, int2_bool (inv := inv) (ctx := []) (o := .lt) admitted⟩
   · obtain rfl := List.mem_singleton.1 (show row ∈ [rowOrder] from here)
-    exact ⟨rfl, int2_bool admitted⟩
+    exact ⟨rfl, int2_bool (inv := inv) (ctx := []) (o := .le) admitted⟩
   · obtain rfl := List.mem_singleton.1 (show row ∈ [rowOrder] from here)
-    exact ⟨rfl, int2_bool admitted⟩
+    exact ⟨rfl, int2_bool (inv := inv) (ctx := []) (o := .gt) admitted⟩
   · obtain rfl := List.mem_singleton.1 (show row ∈ [rowOrder] from here)
-    exact ⟨rfl, int2_bool admitted⟩
+    exact ⟨rfl, int2_bool (inv := inv) (ctx := []) (o := .ge) admitted⟩
   · obtain rfl := List.mem_singleton.1 (show row ∈ [rowBool2] from here)
-    exact ⟨rfl, bool_bool (k := 2) admitted⟩
+    exact ⟨rfl, bool_bool (inv := inv) (ctx := []) (o := .band) (k := 2) admitted⟩
   · obtain rfl := List.mem_singleton.1 (show row ∈ [rowBool2] from here)
-    exact ⟨rfl, bool_bool (k := 2) admitted⟩
+    exact ⟨rfl, bool_bool (inv := inv) (ctx := []) (o := .bor) (k := 2) admitted⟩
   · obtain rfl := List.mem_singleton.1 (show row ∈ [rowBool2] from here)
-    exact ⟨rfl, bool_bool (k := 2) admitted⟩
+    exact ⟨rfl, bool_bool (inv := inv) (ctx := []) (o := .bxor) (k := 2) admitted⟩
   · obtain rfl := List.mem_singleton.1 (show row ∈ [rowBnot] from here)
-    exact ⟨rfl, bool_bool (k := 1) admitted⟩
+    exact ⟨rfl, bool_bool (inv := inv) (ctx := []) (o := .bnot) (k := 1) admitted⟩
 
 private theorem truth_spelled : ∀ ws ∈ [["==", "!=", "<", "<=", ">", ">="], ["band", "bor", "bxor", "bnot"]],
     ∀ w ∈ ws, ∃ o ∈ truthOps, OpFamily.ofSpelling? w = some (.op o) := by decide +kernel
@@ -365,7 +365,10 @@ variable {d : SiteTypes} {prm : RowParams} {src : Source} {caller : String} {env
 private theorem atom_expr {a : Tree} (is : a.prod = "atom") :
     d.expr prm src caller env (atomExpr a) = atomTyWith d.base.field env a := by
   obtain ⟨ak, rfl⟩ := node_of is (by decide)
-  simp only [SiteTypes.expr, instanceOf?, atomExpr, Tree.kids, exprTyWith]
+  have whole : instanceOf? prm src caller none (atomExpr (.node "atom" ak)) = none := rfl
+  unfold SiteTypes.expr
+  rw [whole]
+  rfl
 
 private theorem owned_of {t : MT} {u : Ty} (h : t.ownedTy? = some u) : t = .owned u := by
   cases t with
@@ -404,7 +407,7 @@ theorem applied_result
     subst hk
     cases applied
     rcases key with ⟨ck, bad⟩ | key
-    · cases bad
+    · simp at bad
     rw [key] at spelled named
     have spelled : OpFamily.ofSpelling? (String.join (op.tokens.map (·.text))) = some (.op o) := spelled
     have named : some ([] : List Ty) = some targs := named
@@ -415,7 +418,7 @@ theorem applied_result
     cases checked : o.isChecked with
     | true =>
       simp only [SiteTypes.expr, instanceOf?, Tree.kids, spelled, checked, Bool.not_true, Bool.false_eq_true,
-        if_false] at typed
+        ite_false] at typed
       obtain ⟨us, same, typed⟩ := Option.bind_eq_some_iff.1 typed
       obtain ⟨z, gives, typed⟩ := Option.bind_eq_some_iff.1 typed
       cases typed
@@ -456,7 +459,7 @@ theorem applied_result
     subst hk
     cases applied
     rcases key with ⟨ck, bad⟩ | key
-    · cases bad
+    · simp at bad
     rw [key] at spelled
     have spelled : OpFamily.ofSpelling? (String.join (word.tokens.map (·.text))) = some (.op o) := spelled
     have node := derived (.node "truth_apply" (word :: rest)) List.mem_cons_self
@@ -474,7 +477,7 @@ theorem applied_result
       have back := keys ck name rfl target
       rw [back] at spelled named
       dsimp only at spelled named
-      have filled : name ≠ "array_filled" := by
+      have _filled : name ≠ "array_filled" := by
         intro is
         rw [is, spelled_arrayFilled] at spelled
         cases spelled
@@ -485,7 +488,7 @@ theorem applied_result
         · exact undeclared _ _ at_ _ spelled
         · cases at_
       rw [mapM_over] at read
-      simp only [SiteTypes.expr, instanceOf?, Tree.kids, target, ite_self, exprTyWith, filled, own] at typed
+      simp only [SiteTypes.expr, instanceOf?, Tree.kids, target, ite_self, exprTyWith, own] at typed
       split at typed
       · next us ts written arguments =>
         have written : (callArgs ck).mapM (fun x => (atomTyWith d.base.field env x.2).bind MT.ownedTy?) = some us := written
