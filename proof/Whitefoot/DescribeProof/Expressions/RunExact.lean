@@ -297,15 +297,15 @@ theorem division_named (given : OperandPremises env start received m prior s f K
   have has_ := has_of_tyOf typedY
   have alias_ := after.carried.names y called
   have hasEnd := has_of_sub after.carried.adds.nodes has_
-  have content := (after.carried.content has_).symm.trans
-    ((back _ hasEnd).symm.trans (by rw [← alias_]; exact inside))
+  rw [alias_] at inside
+  have content := (after.carried.content has_).symm.trans ((back _ hasEnd).symm.trans inside)
   have target : ∃ t ∈ (S.applyAll bs).targetsOf (S.applyAll bs).nodes.length y, t.capture.isRun = true := by
     have divides := one
     rw [parent] at divides
     simp only [Act.formedIn, Bool.and_eq_true] at divides
     have some_ := divides.2.2.1.1.1
     have all := divides.2.2.2
-    rw [targets_carried after.carried called has_] at some_ all
+    rw [FormsProof.targets_carried after.carried called has_] at some_ all
     obtain ⟨t, mem⟩ := List.exists_mem_of_ne_nil ((S.applyAll bs).targetsOf (S.applyAll bs).nodes.length y)
       (fun none_ => by rw [none_] at some_; cases some_)
     have each := List.all_eq_true.1 all t mem

@@ -6,6 +6,7 @@ public import Whitefoot.DescribeProof.Expressions.PartReads
 public import Whitefoot.DescribeProof.Expressions.RunVersions
 public import Whitefoot.DescribeProof.KnownReferents.ExactCode
 public import Whitefoot.DescribeProof.PassedParents
+public import Whitefoot.DescribeProof.RootKeys.Readings
 
 /-!
 # What a run of a fixed place has at a cut (#2272)
@@ -326,7 +327,7 @@ theorem within_root (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
             cases e
             obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
             cases found
-            exact ih _ _ _ inner
+            exact (ih _ _ above inner : KnownRoot f above.root)
           · obtain ⟨_, start, found⟩ := Option.bind_eq_some_iff.1 found
             cases start
             obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
