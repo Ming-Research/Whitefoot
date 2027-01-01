@@ -1282,16 +1282,17 @@ theorem RunActsOf.projected_facts (given : OperandPremises env start received m 
   by_cases one : ∃ i, at1.path = [.index i]
   · obtain ⟨i, eq⟩ := one
     have input := descend (by
-      intro acts U c ins x atEdge ne heldHere known v hv cv _ g got
+      intro acts U c ins x atEdge ne heldHere known v hv cv _ g got type
       cases acts with
       | nil => exact (ne rfl).elim
       | cons act rest =>
         obtain ⟨_, _, ready, _⟩ := given.run_operands_at atEdge hv cv
         have bindings := strict i eq ⟨pt, args, info, tail, into, empty⟩ _ U c ins atEdge v hv cv
         exact bindings.held prem.laws (atEdge.formed prem.accepts prem.reads prem.laws).1
-          ready.plain heldHere known got)
+          ready.plain heldHere known got type)
     simp only [Act.formedIn, Bool.and_eq_true] at part
-    exact ParentDescent.of_strict fun v hv cv valid g _ _ got _ _ _ => input part.1.2 v hv cv valid g got
+    exact ParentDescent.of_strict fun v hv cv valid g _ _ got type refers _ =>
+      input part.1.2 v hv cv valid g got (by rw [type, Option.bind_some, refers]; rfl)
   · exact ParentDescent.of_path fun i eq => one ⟨i, eq⟩
 
 /-- A bare slice through a binding starts with a single read. Its type
@@ -1436,6 +1437,8 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
 #print axioms RunForm.live_input
 #print axioms StrictBindings.at_entry
 #print axioms StrictBindings.held
+#print axioms StrictBindings.atHeader
+#print axioms StrictBindings.atJoin
 #print axioms StrictRun.argument
 #print axioms StrictRun.edge_entry
 #print axioms RunForm.strict_after

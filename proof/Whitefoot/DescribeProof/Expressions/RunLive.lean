@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.RunParent
 public import Whitefoot.DescribeProof.Forms.ReferencesHome
 public import Whitefoot.DescribeProof.HeldReferences.Entry
+public import Whitefoot.DescribeProof.HeldReferences.Header
 public import Whitefoot.DescribeProof.WaysKept.CallActs
 public import Whitefoot.StateProof.Header.Iterations
 
@@ -27,7 +28,8 @@ variable {σ : StateSetting} {S : State σ} {entry a b c : ArrivalAt σ}
 actually divides it. A projection before a slice produces one place. -/
 def StrictInput (S : State σ) (a : ArrivalAt σ) (inputs : SValuation → Prop) (x : String) : Prop :=
   ∀ v, inputs v → CoversUnder σ S a v → PassedLive.ParentValid S a v x →
-    ∀ g, contentIn (evalAll σ v S) (S.canon x) = some g → StrictRun g
+    ∀ g, contentIn (evalAll σ v S) (S.canon x) = some g →
+      ((S.tyOf (S.canon x)).bind σ.referent).isSome = true → StrictRun g
 
 /-- At function entry the residual path must contain a slot index.
 An empty residual path can never supply one. -/
@@ -50,18 +52,20 @@ open HeldReferences
 /-- Track the version itself. No current holder or later use is
 required when a binding passes through a control-flow boundary. -/
 def StrictBindings (S : State σ) (v : SValuation) : Prop :=
-  ∀ r ver, (r, ver) ∈ S.roots → S.placesKnown ver = true →
+  ∀ r ver t ty, (r, ver) ∈ S.roots → S.tyOf ver = some t → σ.referent t = some ty →
+    S.placesKnown ver = true →
     ∀ g, contentIn (evalAll σ v S) ver = some g → StrictRun g
 
 theorem StrictBindings.quiet {T : State σ} {v w : SValuation}
     (was : StrictBindings S v) (wf : WF S) (wt : WF T)
     (q : Quiet S T) (keeps : KeepsInputs S v w) : StrictBindings T w := by
-  intro r ver mem known g content
+  intro r ver t ty mem typed ref known g content
   rw [q.roots] at mem
   have has := has_of_isVer (wf_rootVer wf.wellFormed _ mem)
+  rw [tyOf_cases wf.wellFormed wt.wellFormed q.adds.nodes (.inl has)] at typed
   rw [known_in wf.wellFormed wt.wellFormed q.adds.nodes has] at known
   rw [content_kept wf.wellFormed wt.wellFormed q.adds.nodes keeps has] at content
-  exact was r ver mem known g content
+  exact was r ver t ty mem typed ref known g content
 
 theorem StrictBindings.at_entry (laws : StateLaws σ) {sig : EntrySig σ} {v : SValuation}
     (arrival : EntryArrival σ sig a) (led : ArgumentsLed σ sig a)
@@ -71,7 +75,7 @@ theorem StrictBindings.at_entry (laws : StateLaws σ) {sig : EntrySig σ} {v : S
   have before := entry_cover laws arrival.1 more cover
   refine StrictBindings.quiet (v := v) ?_ (wellFormed_iff.mp (entryRoots_wellFormed laws arrival.1))
     more.2 more.1 (fun _ _ => rfl)
-  intro r ver mem known g content
+  intro r ver _ _ mem _ _ known g content
   obtain ⟨t, param⟩ := entry_known arrival.1 mem known
   obtain ⟨p, h, place, got, _, _, reference⟩ := arrival.2.2.2.1 r t true param
   obtain ⟨_, _, ty, _, refers, _⟩ := reference rfl
@@ -82,14 +86,109 @@ theorem StrictBindings.at_entry (laws : StateLaws σ) {sig : EntrySig σ} {v : S
 theorem StrictBindings.held (laws : StateLaws σ) {v : SValuation} (strict : StrictBindings S v)
     (wf : S.WellFormed = true) (plain : ReferentVersions.PlainBindings S)
     (held : S.holdersOf name ≠ []) (known : S.placesKnown name = true)
-    {g : Held} (content : contentIn (evalAll σ v S) (S.canon name) = some g) : StrictRun g := by
+    {g : Held} (content : contentIn (evalAll σ v S) (S.canon name) = some g)
+    (type : ((S.tyOf (S.canon name)).bind σ.referent).isSome = true) : StrictRun g := by
   obtain ⟨⟨r, ver⟩, mem⟩ := List.exists_mem_of_ne_nil _ held
-  obtain ⟨root, _, same, _⟩ := holder_link_of_plain laws wf plain mem
-  refine strict r ver root ?_ g (holder_value wf plain mem content)
+  obtain ⟨_, found⟩ := Option.isSome_iff_exists.mp type
+  obtain ⟨t, typed, ref⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨root, _, same, types⟩ := holder_link_of_plain laws wf plain mem
+  refine strict r ver t _ root (types.symm.trans typed) ref ?_ g (holder_value wf plain mem content)
   rw [← same]
   unfold State.placesKnown
   rw [known_canon S _ (canon_of_has wf (Iterations.has_of_content content))]
   exact known
+
+section
+open ClauseReads
+variable {v w : SValuation}
+
+/-- At the loop boundary a summary and its input read the same binding,
+even if that binding is no longer valid. -/
+theorem StrictBindings.atHeader {E I : State σ} (was : StrictBindings I v) (laws : StateLaws σ)
+    (derives : State σ → Obligation → Bool) {h : HeaderInfo} {nexts : List (State σ)}
+    (A : Arrived E I h) (formed : h.formedIn E nexts = true)
+    (own : h.binderOwn E (HeaderInvariants.clauseNames h) = true)
+    (described : h.describesInput I = true) (retained : I = E ∨ h.keptBy E I = true)
+    (cover : CoversUnder σ I a v) (keeps : KeepsInputs E v w) (summary : SummaryHolds σ E h w a) :
+    StrictBindings (header σ derives E h).readMeasures w := by
+  intro r x t ty mem typed ref known g content
+  have old := header_reference_mem laws derives A formed own mem typed ref
+  have H := headerReads laws derives A.wE formed
+  have final := FormsProof.header_made laws derives A.wE formed
+  have has := has_of_isVer (wf_rootVer H.wfs (r, x) old)
+  rw [tyOf_cases H.wfs final.wf final.sub (.inl has)] at typed
+  rw [known_in H.wfs final.wf final.sub has] at known
+  rw [content_kept H.wfs final.wf final.sub (show KeepsInputs (headerSummaries E h) w w from
+    fun _ _ => rfl) has] at content
+  cases summed : h.summaries.any (·.1 == r) with
+  | true =>
+    obtain ⟨⟨r', ls⟩, listed, eq⟩ := List.any_eq_true.mp summed
+    have same : r' = r := beq_iff_eq.mp eq
+    subst r'
+    obtain ⟨y, input, yt, ky⟩ := summary_prior laws A formed described retained old typed ref known
+    have ok := HeaderSummary.headerFormed_of formed
+    have ordinary := (JoinCovered.formal_same A.wE A.wI A.known r).trans (ok.typed r ls listed).2
+    obtain ⟨_, _, place, got, saved⟩ := HeaderSummary.summary_stored summary listed
+    obtain ⟨_, _, D⟩ := (HeaderSummary.summariesShape ok).done r ls listed
+    have name : x = HeaderSummary.versionName h r := D.root (r, x) old rfl
+    have reads : contentIn (evalAll σ w (headerSummaries E h)) x =
+        contentIn (evalAll σ w (headerSummaries E h)) (h.summaryName r) := by
+      rw [name]
+      exact node_content H.wfs w (node?_mem D.version).1
+    rw [reads] at content
+    exact was r y t ty input yt ref ky g
+      ((ordinary_held cover input ordinary place).1.symm.trans (got.trans (saved.symm.trans content)))
+  | false =>
+    obtain ⟨here, input, _⟩ := unchanged_version laws A formed retained old summed typed ref known
+    have sub := (headerSummaries_made laws (wellFormed_iff.mp A.wE) (headerOk_of formed)).rooted.adds.nodes
+    rw [tyOf_cases A.wE H.wfs sub (.inl here), ← tyOf_cases A.wE A.wI A.sub (.inl here)] at typed
+    rw [known_in A.wE H.wfs sub here, ← known_in A.wE A.wI A.sub here] at known
+    have fixed : KeepsInputs E v v := fun _ _ => rfl
+    rw [content_kept A.wE H.wfs sub keeps here, ← content_kept A.wE A.wI A.sub fixed here] at content
+    exact was r x t ty input typed ref known g content
+
+open JoinCovered JoinStages
+
+theorem StrictBindings.joinWhole (was : StrictBindings S v) {j : String} {fork : State σ}
+    {inputs : List (State σ)} {i k : Nat} {first J : State σ}
+    (take : Take j fork inputs i k S first J (v.atJoin S a j i)) (fresh : S.namesJoin j = false) :
+    StrictBindings J (v.atJoin S a j i) := by
+  intro r x t ty mem typed ref known g content
+  have wf := take.wf S take.mem
+  obtain ⟨y, here, types, from_⟩ := join_input take (rv := (r, x)) mem
+  have old : (r, y) ∈ S.roots := mem_of_lookup _ here
+  have has := has_of_isVer (wf_rootVer wf (r, y) old)
+  have moved : J.placesKnown y = true →
+      contentIn (evalAll σ (v.atJoin S a j i) J) y = some g → StrictRun g := by
+    intro hy got
+    rw [known_in wf take.jwf take.sub has] at hy
+    have type := types.symm.trans typed
+    rw [tyOf_cases wf take.jwf take.sub (.inl has)] at type
+    rw [content_kept wf take.jwf take.sub (Identities.keeps_atJoin fresh v a i) has] at got
+    exact was r y t ty old type ref hy g got
+  rcases from_ with same | ⟨_, ins, tx, input, node⟩
+  · change x = y at same
+    subst x
+    exact moved known content
+  let u := v.atJoin S a j i
+  have same : contentIn (evalAll σ u J) x = contentIn (evalAll σ u J) y :=
+    (node_content take.jwf u node).trans (joined_content J u (evalAll σ u J) x tx take.took input)
+  have hy := (joined_selected take.jwf node input take.took (evalAll σ u J) known).1
+  exact moved hy (same.symm.trans content)
+
+theorem StrictBindings.atJoin (was : StrictBindings S v) (laws : StateLaws σ)
+    {j : String} {fork : State σ} {inputs : List (State σ)} {i : Nat}
+    (formed : joinFormed j fork inputs = true) (wfs : ∀ s ∈ inputs, s.WellFormed = true)
+    (input : inputs[i]? = some S) (choice : (v.atJoin S a j i).choosesIn (join σ j fork inputs).readMeasures) :
+    StrictBindings (join σ j fork inputs).readMeasures (v.atJoin S a j i) := by
+  obtain ⟨_, _, take, _⟩ := FormsProof.join_taken laws formed wfs input
+    (w := v.atJoin S a j i) (by simp [SValuation.atJoin]) choice
+  have quiet := join_parts_wf laws (j := j) (fork := fork) (inputs := inputs) (wellFormed_iff.mp take.jwf)
+  have more := readMeasures_more laws quiet.2
+  exact (was.joinWhole take (join_fresh_input formed input)).quiet (wellFormed_iff.mp take.jwf)
+    more.wf (quiet.1.trans more.quiet) (fun _ _ => rfl)
+
+end
 
 /-- The valid holder supplies both the placement and the stored
 reference at this cut. No search by equality of referents is needed. -/
@@ -97,7 +196,7 @@ theorem StrictInput.of_holder (wf : S.WellFormed = true) (held : S.holdersOf nam
     (stored : ∀ v, inputs v → CoversUnder σ S a v → ∀ r ∈ S.holdersOf name, ∀ p,
       a.place r.1 = some p → σ.refValid a.history p.root = true →
       ∀ g, a.store.get? p = some g → StrictRun g) : StrictInput S a inputs name := by
-  intro v hv cv valid g content
+  intro v hv cv valid g content _
   have same := canon_of_has wf (Iterations.has_of_content content)
   obtain ⟨r, mem, p, place, live, value⟩ :=
     heldReferenceValid_source (PassedLive.holder_valid_of valid same held) held
@@ -122,6 +221,45 @@ theorem StrictRun.edge_entry {R : Reader} {src : SourceProgram} {m : Machine Sou
     subst g
     exact initial (kept p _ got rfl) rb es ks rfl
 
+private theorem interval_parent_type (laws : StateLaws σ) {v : SValuation}
+    {len root lo hi parent : String} {path : SPath} {ty : σ.Ty} {mode : RangeMode} {e : Term}
+    (formed : (Act.formRange name len root path ty (.interval mode lo hi (some parent)) e).formedIn S = true)
+    (taken : ActTaken σ S v a b (.formRange name len root path ty (.interval mode lo hi (some parent)) e)) :
+    ((S.tyOf (S.canon parent)).bind σ.referent).isSome = true := by
+  obtain ⟨_, _, atRange, _⟩ := id taken
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  obtain ⟨⟨_, same⟩, _⟩ := formed.2.2
+  rw [HeldReferences.sameTy_some laws same, Option.bind_some]
+  unfold rangeAt at atRange
+  dsimp only [Id.run, pure, bind] at atRange
+  split at atRange
+  · cases h : σ.referent ty with
+    | some => rfl
+    | none => rw [h] at atRange; cases atRange
+  · cases atRange
+
+private theorem slice_parent_type (laws : StateLaws σ) {v : SValuation}
+    {len r lo hi : String} {ty : σ.Ty} {mode : RangeMode} {e : Term}
+    (formed : (Act.slice name len r mode lo hi ty e).formedIn S = true)
+    (took : ActTaken σ S v a b (.slice name len r mode lo hi ty e)) :
+    ((S.tyOf (S.canon r)).bind σ.referent).isSome = true := by
+  simp only [Act.formedIn, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at formed
+  obtain ⟨t, mem⟩ := List.exists_mem_of_ne_nil _ formed.1.1.2
+  have ok := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 formed.2 t mem)).1
+  unfold State.sliceFormed at ok
+  split at ok
+  · obtain ⟨u, found, eq⟩ := (Option.any_eq_true ..).1 (Bool.and_eq_true_iff.1 ok).2
+    have same := laws.same_ty _ _ eq
+    obtain ⟨_, _, at_, _⟩ := took
+    rw [found, ← same]
+    unfold sliceAt at at_
+    dsimp only at at_
+    split at at_
+    · next target _ _ _ h _ => rw [Option.bind_some, h]; rfl
+    · cases at_
+  · obtain ⟨u, found, _⟩ := (Option.any_eq_true ..).1 ok
+    exact Option.isSome_iff_exists.2 ⟨u, found⟩
+
 theorem RunForm.strict_output (laws : StateLaws σ) {rd : ActReads σ} {run : RunBorrow}
     {source : RunSource} {lo hi : String} {ty : σ.Ty} {form : List (Act σ)}
     (forms : RunForm rd name run source lo hi ty form)
@@ -138,8 +276,10 @@ theorem RunForm.strict_output (laws : StateLaws σ) {rd : ActReads σ} {run : Ru
     refine StrictRun.interval laws took value ?_
     intro x parent g got
     rw [evalAll_supply v S batch fresh] at got
-    refine prior x parent v hv cv (PassedLive.parent_valid ?_ fresh took) g got
-    exact Option.mem_toList.mpr parent
+    refine prior x parent v hv cv (PassedLive.parent_valid (Option.mem_toList.mpr parent) fresh took) g got ?_
+    have ok := (RootTypes.formed_cons formed).1
+    rw [parent] at ok took
+    exact interval_parent_type laws ok took
   | part parent _ same _ =>
     obtain ⟨_, v, batch, hv, cv, fresh, took, _, value⟩ :=
       IntervalInput.slice laws wf (RootTypes.formed_cons formed).1 (from_one taken w holds) covers content
@@ -147,6 +287,7 @@ theorem RunForm.strict_output (laws : StateLaws σ) {rd : ActReads σ} {run : Ru
     intro g got
     rw [evalAll_supply v S batch fresh] at got
     exact prior parent same v hv cv (PassedLive.parent_valid List.mem_cons_self fresh took) g got
+      (slice_parent_type laws (RootTypes.formed_cons formed).1 took)
   | below parent tr =>
     let part : Act σ := .refPart ("%" ++ name ++ " base") parent source.below tr
     let slice : Act σ := .slice name (name ++ " length") ("%" ++ name ++ " base")
@@ -171,7 +312,7 @@ theorem RunForm.strict_after (laws : StateLaws σ) {rd : ActReads σ} {run : Run
     (still : ∀ x ∈ since, steady x = true)
     (prior : ∀ x, source.parent = some x → StrictInput S a inputs x) :
     StrictInput (S.applyAll (form ++ since)) b out name := by
-  intro w holds covers _ h content
+  intro w holds covers _ h content _
   rw [State.applyAll_append] at covers content
   obtain ⟨first, rest⟩ := RootTypes.formed_append formed
   obtain ⟨_, _, made, tail⟩ := taken_split form taken
@@ -306,18 +447,7 @@ private theorem single_range_parent {act : Act σ} {v : SValuation} (laws : Stat
   | nil =>
     have is := (List.cons.inj eq).1
     subst act
-    obtain ⟨_, _, atRange, _⟩ := id taken
-    simp only [Act.formedIn, Bool.and_eq_true] at formed
-    obtain ⟨⟨_, same⟩, _⟩ := formed.2.2
-    change ((S.tyOf (S.canon parent)).bind σ.referent).isSome = true
-    rw [HeldReferences.sameTy_some laws same, Option.bind_some]
-    unfold rangeAt at atRange
-    dsimp only [Id.run, pure, bind] at atRange
-    split at atRange
-    · cases h : σ.referent ty with
-      | some => rfl
-      | none => rw [h] at atRange; cases atRange
-    · cases atRange
+    exact interval_parent_type laws formed taken
 
 theorem RunForm.divides_first {rd : ActReads σ} {run : RunBorrow}
     {source : RunSource} {lo hi x : String} {ty : σ.Ty} {form : List (Act σ)}
