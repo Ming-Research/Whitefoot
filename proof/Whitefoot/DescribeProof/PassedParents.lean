@@ -381,7 +381,7 @@ def PartSpared (st : State σ) (a0 : ArrivalAt σ) (first : List (Act σ)) (act 
 /-- A reference the acts of `first` formed is ended by none of the bindings they move,
 where what the act after them takes of it is not. -/
 theorem formed_spared (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 b b' c c' : ArrivalAt σ}
-    {inputs mid mid' there after : SValuation → Prop} {before since : List (Act σ)} {act act' : Act σ}
+    {mid mid' there after : SValuation → Prop} {before since : List (Act σ)} {act act' : Act σ}
     {name ref : String} (formed : st.actsFormed (before ++ act' :: since) = true)
     (one : act.formedIn (st.applyAll (before ++ act' :: since)) = true) (evals : ArgumentActs (before ++ act' :: since))
     (is : argumentAct act = true)

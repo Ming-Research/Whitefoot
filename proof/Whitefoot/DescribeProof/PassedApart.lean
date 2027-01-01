@@ -358,7 +358,7 @@ theorem formed_value (laws : StateLaws σ) {st : State σ} (w : WF st) {act : Ac
     refine ⟨⟨ts, t, mem⟩, fun h content => ?_⟩
     have isVal : (st.perform act).isVal name = true := isVal_of_node (wf_parts wT.wellFormed).1 mem rfl
     rw [← output.2 name isVal] at content
-    obtain rfl := Option.some.inj (own.symm.trans (ranged_content wT.wellFormed mem runs content))
+    obtain rfl := Option.some.inj (own.symm.trans (ValueActs.ranged_content wT.wellFormed mem runs content))
     exact uniform
   -- any other names one place
   have place : ∀ {ts : List RefTarget} {t : σ.Ty}, (⟨name, .val (.ref ts), t⟩ : SNode σ) ∈ (st.perform act).nodes →
@@ -378,7 +378,7 @@ theorem formed_value (laws : StateLaws σ) {st : State σ} (w : WF st) {act : Ac
       have parts := formed
       simp only [Act.formedIn, Bool.and_eq_true] at parts
       obtain ⟨⟨fresh, pathOk⟩, _⟩ := parts
-      obtain ⟨_, ver, _, _, _, _, _, hr, _⟩ := referencePath_spec pathOk
+      obtain ⟨_, ver, _, _, _, _, _, hr, _⟩ := ValueActs.referencePath_spec pathOk
       have added := formRef_added laws w (fresh_name fresh) pathOk (extent := none) (fun _ eq => nomatch eq) hr
       refine place (added.2.1.adds.nodes _ (by
         rw [addValue_new_nodes _ _ _ _ (fresh_name fresh).new]
@@ -530,14 +530,16 @@ theorem refPart_inherits (laws : StateLaws σ) {st : State σ} (w : WF st) {name
     rw [cap] at eq
     dsimp only at eq
     subst eq
-    obtain ⟨p, ks, isG, from_⟩ := given_in (by first | (rw [cap]; rfl) | rw [cap]) (by first | (rw [cap]; rfl) | rw [cap]) given
-    obtain ⟨q, ks', isH, to⟩ := given_in (by first | (rw [cap]; rfl) | rw [cap]) (by first | (rw [cap]; rfl) | rw [cap]) givenPart
+    have notRun := congrArg Capture.isRun cap
+    have notSaved := congrArg Capture.isSaved cap
+    obtain ⟨p, ks, isG, from_⟩ := given_in (by exact notRun) (by exact notSaved) given
+    obtain ⟨q, ks', isH, to⟩ := given_in (by exact notRun) (by exact notSaved) givenPart
     refine enough q ks' isH fun r selected => (single p ks isG r selected).trans ?_
     cases from_ with
-    | below _ other => exact absurd cap other
+    | below _ other => exact (other cap).elim
     | projected c g' _ proj there leads =>
       cases to with
-      | below _ other => exact absurd cap other
+      | below _ other => exact (other cap).elim
       | projected c' g'' _ proj' there' leads' =>
         obtain rfl := Option.some.inj (proj.symm.trans proj')
         obtain rfl := Option.some.inj (there.symm.trans there')
@@ -545,7 +547,7 @@ theorem refPart_inherits (laws : StateLaws σ) {st : State σ} (w : WF st) {name
       | placed _ _ proj' => cases proj.symm.trans proj'
     | placed p0 _ proj at_ root =>
       cases to with
-      | below _ other => exact absurd cap other
+      | below _ other => exact (other cap).elim
       | projected _ _ _ proj' => cases proj.symm.trans proj'
       | placed p1 _ _ at' root' =>
         obtain rfl := Option.some.inj (at_.symm.trans at')
@@ -554,7 +556,9 @@ theorem refPart_inherits (laws : StateLaws σ) {st : State σ} (w : WF st) {name
     rw [cap] at eq
     dsimp only at eq
     subst eq
-    obtain ⟨p, ks, isG, from_⟩ := given_in (by first | (rw [cap]; rfl) | rw [cap]) (by first | (rw [cap]; rfl) | rw [cap]) given
+    have notRun := congrArg Capture.isRun cap
+    have notSaved := congrArg Capture.isSaved cap
+    obtain ⟨p, ks, isG, from_⟩ := given_in (by exact notRun) (by exact notSaved) given
     obtain ⟨q, ks', isH, to⟩ := given_in (by rfl) (by rfl) givenPart
     refine enough q ks' isH fun r selected => (single p ks isG r selected).trans ?_
     cases from_ with
@@ -581,6 +585,20 @@ theorem refPart_inherits (laws : StateLaws σ) {st : State σ} (w : WF st) {name
     | projected _ _ plain => cases plain
     | placed _ plain => cases plain
 
+/-- A run of a reference has the key sets that reference has. -/
+theorem selection_sets {tc : TypeCells σ.Ty} {s : Store} {b : Place} {ty : σ.Ty} {get : String → Option Held}
+    {mode : RangeMode} {lo hi ref : String} {keys es ks : List Place} {base : RunBase}
+    (is : selectionAt tc s b ty get (.interval mode lo hi (some ref)) keys = some (.range base es ks)) :
+    ((get ref).map Held.selectors).getD [] = ks := by
+  unfold selectionAt at is
+  cases chosen : selectorPlaces tc s b ty get (.interval mode lo hi (some ref)) with
+  | none => rw [chosen] at is; cases is
+  | some places =>
+    rw [chosen] at is
+    cases places with
+    | elems _ _ => exact (Held.range.inj (Option.some.inj is)).2.2
+    | _ => cases is
+
 /-- **What ends a reference ends each one an act takes of it.** -/
 theorem part_inherits (laws : StateLaws σ) {st : State σ} (w : WF st) {act : Act σ} {name ref : String}
     (forms : act.forms? = some name) (parent : ref ∈ act.divides) (formed : act.formedIn st = true)
@@ -595,7 +613,7 @@ theorem part_inherits (laws : StateLaws σ) {st : State σ} (w : WF st) {act : A
     have mem := (node?_mem node).1
     have isVal : (st.perform act).isVal name = true := isVal_of_node (wf_parts wT.wellFormed).1 mem rfl
     rw [← output.2 name isVal] at content
-    exact ranged_content wT.wellFormed mem runs content
+    exact ValueActs.ranged_content wT.wellFormed mem runs content
   -- a run with the older one's base and key sets, or of the one place the older has
   have based : ∀ b es ks, h = .range b es ks → ((∃ es', g = .range b es' ks) ∨ g = .ref b.toPlace ks) → Inherits g h := by
     rintro b es ks rfl from_ r touches
@@ -692,20 +710,19 @@ theorem part_inherits (laws : StateLaws σ) {st : State σ} (w : WF st) {act : A
       obtain rfl := Option.some.inj ((own node (fun x mem => by rw [List.mem_singleton.1 mem]; rfl)).symm.trans given)
       have selection : selectionAt tc a.store _ _ (contentIn (evalAll σ u st))
         (.interval mode (st.canon lo) (st.canon hi) (some (st.canon ref))) _ = some h := selection
-      obtain ⟨b', es, ks, eq, run⟩ := selectionAt_run laws hcells (fun none_ => nomatch none_) selection
+      obtain ⟨b', es, ks, eq, run⟩ := selectionAt_run laws hcells
+        (fun none_ => by exact absurd none_ (Option.some_ne_none _)) selection
       obtain ⟨es0, ks0, _, _, old, _⟩ := run
       obtain rfl := Option.some.inj (held.symm.trans old)
       have same : ks = ks0 := by
-        unfold selectionAt at selection
-        split at selection
-        · have is := Option.some.inj (selection.trans eq)
-          have sets := (Held.range.inj is).2.2
-          rw [old] at sets
-          exact sets.symm
-        · cases selection
+        rw [eq] at selection
+        have sets := selection_sets selection
+        rw [held] at sets
+        exact sets.symm
       subst same
       exact based b' es ks eq (.inl ⟨es0, rfl⟩)
     | _ => exact absurd parent (by first | exact List.not_mem_nil | simp [Act.divides])
+  | form => exact absurd parent List.not_mem_nil
   | _ => cases forms
 
 /-! ## What a value holds along the acts -/
@@ -740,7 +757,7 @@ theorem forms_has {st : State σ} {act : Act σ} {name : String} (formed : act.f
 
 /-- After the act that forms it, a reference holds something. -/
 theorem formed_content (laws : StateLaws σ) {st : State σ} (w : WF st) {act : Act σ} {name : String}
-    (new : st.has name = false) (formed : act.formedIn st = true) {a b : ArrivalAt σ} {u z : SValuation}
+    (new : st.has name = false) (formed : act.formedIn st = true) {u z : SValuation}
     (given : NewNodesTaken σ st u act) (output : ActOutput st act u z) {ts : List RefTarget}
     (made : MadeOf (st.perform act) name ts) : ∃ h, contentIn (evalAll σ z (st.perform act)) name = some h := by
   obtain ⟨_, node⟩ := made
