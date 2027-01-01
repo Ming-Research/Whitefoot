@@ -83,15 +83,48 @@ theorem listed (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc prm s
 theorem source (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
     (ok : Check (sourceWalk x tc prm src pt act) s after) :
     R s (sourceRowOf prm src posInfo pt act) := by
-  simp only [sourceWalk,rowStmt] at ok
-  simp only [sourceRowOf,sourceRowWith]
-  repeat' first
-    | exact r.stop ok
-    | exact listed final r sound law ok
-    | exact statement final r sound law ok
-    | exact hold final r sound law ok
-    | (split <;> simp only [*,↓reduceIte] at ok)
-  all_goals simp only [*]; exact statement final r sound law ok
+  unfold sourceWalk at ok
+  unfold sourceRowOf sourceRowWith
+  cases caller : pt.caller with
+  | some _ =>
+    simp only [caller] at ok ⊢
+    exact r.stop ok
+  | none =>
+    cases fn : src.fn? pt.fn with
+    | none =>
+      simp only [caller,fn] at ok ⊢
+      exact r.stop ok
+    | some f =>
+      cases info : posInfo f pt.pos with
+      | none =>
+        simp only [caller,fn,info] at ok ⊢
+        exact r.stop ok
+      | some pi =>
+        simp only [caller,fn,info] at ok ⊢
+        cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
+        | some x =>
+          obtain ⟨es,i,second⟩ := x
+          simp only [stage] at ok ⊢
+          exact listed final r sound law ok
+        | none =>
+          simp only [stage] at ok ⊢
+          cases staged : stagedList? prm src pt.fn pi.stmt with
+          | some es =>
+            simp only [staged,statementMove?,Option.isSome_some,↓reduceIte] at ok ⊢
+            exact statement final r sound law ok
+          | none =>
+            simp only [staged,statementMove?,rowStmt,Option.isSome_none,Bool.false_eq_true,↓reduceIte] at ok ⊢
+            cases moves : partMove? pi.scope pi.stmt with
+            | none =>
+              simp only [moves] at ok ⊢
+              exact statement final r sound law ok
+            | some m =>
+              simp only [moves] at ok ⊢
+              by_cases zero : pt.phase = 0
+              · simp only [zero,↓reduceIte] at ok ⊢
+                exact hold final r sound law ok
+              · simp only [zero,↓reduceIte] at ok ⊢
+                exact statement final r sound law ok
 
 theorem memberCall (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
     (ok : Check (memberWalk x tc prm src pt) s after) :

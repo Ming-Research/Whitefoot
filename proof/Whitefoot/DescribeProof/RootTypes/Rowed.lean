@@ -457,7 +457,7 @@ theorem return_goes {s : Tree} {rd : ActReads σ} {fuel : Nat} (hs : stmtAt f.bo
       | exact hCompleted _ _
       | exact other (by first | assumption | (subst_vars; assumption)) (by decide)
       | exact absurd (by first | assumption | (subst_vars; assumption)) zero
-      | exact (Option.some_ne_none _ (Eq.trans (Eq.symm (by assumption)) noSite)).elim
+      | exact absurd noSite (Option.some_ne_none _)
       | split
       | dsimp only
 
@@ -544,7 +544,7 @@ theorem stage_carried {i : Nat} {e : SymEdge σ} {r : String} {ty : σ.Ty}
       · rw [idx', ← same]
         exact eq
     · refine .inr ⟨i, pt.phase, idx, fun k now => ?_, m, slots_held hm, x, hx, eq, rest⟩
-      have same := Option.some.inj (idx'.symm.trans now)
+      have same : (e.dst.phase - 20) / 2 = k := Option.some.inj (idx'.symm.trans now)
       omega
   · refine .inr ⟨j, saved, origin, ?_, rest⟩
     intro k now
@@ -552,7 +552,7 @@ theorem stage_carried {i : Nat} {e : SymEdge σ} {r : String} {ty : σ.Ty}
     · rw [pack, save_index hs collected] at now
       cases now
     have lt := before i idx
-    have same := Option.some.inj ((save_index hs (next _ large)).symm.trans now)
+    have same : (e.dst.phase - 20) / 2 = k := Option.some.inj ((save_index hs (next _ large)).symm.trans now)
     omega
 
 /-- No edge goes on past the join of a transfer: its row ends the activation. -/
