@@ -126,7 +126,16 @@ structure ReferencesLive : Prop where
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy ty,
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h → st.tyOf (st.canon ref) = some refTy →
         (R.setting src).referent refTy = some ty → ReferentThere (R.setting src) c.store ty h
-  selected : ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
+  /-- The binding clause of SelectsReferencesOnEdge at this frame. -/
+  held : ∀ acts st a inputs, OnEdge R src m prior s f acts st a inputs →
+    ∀ v, inputs v → CoversUnder (R.setting src) st a v →
+    ∀ ref h t ty, contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
+      st.tyOf (st.canon ref) = some t → (R.setting src).referent t = some ty →
+      st.placesKnown ref = true → heldReferenceValid st a v ref = true → st.holdersOf ref ≠ [] →
+      SelectedSource (R.setting src) st v a.store ref h ty ∧ TargetKept (R.setting src) st v ref
+  /-- Where a holder with known places cannot supply selection, use the producer. -/
+  produced : ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    (st.holdersOf ref = [] ∨ st.placesKnown ref = false) →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy ty,
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h → st.tyOf (st.canon ref) = some refTy →
         (R.setting src).referent refTy = some ty →
@@ -320,10 +329,13 @@ def DividedRootsHeld : Prop :=
       st.formal? root = none → ∀ v, out v → CoversUnder (R.setting src) st c v →
         ∃ p w, v.place root = some p ∧ ownedAt c.store p = some w
 
-/-- Only the unique target at this valuation needs the property. -/
-def SelectedAt {σ : StateSetting} (T : State σ) (w : SValuation) (source : String)
-    (P : RefTarget → Prop) : Prop :=
-  ∀ t, (T.targetsOf T.nodes.length source).filter (RefTarget.selected w (evalAll σ w T)) = [t] → P t
+/-- The selection of a valid binding at the cut before projection. -/
+def BindingSelects {σ : StateSetting} (S : State σ) (a : ArrivalAt σ) (inputs : SValuation → Prop)
+    (ref : String) : Prop :=
+  ∀ v, inputs v → CoversUnder σ S a v → ∀ h tr ty,
+    contentIn (evalAll σ v S) (S.canon ref) = some h → S.tyOf (S.canon ref) = some tr →
+    σ.referent tr = some ty → S.placesKnown ref = true → heldReferenceValid S a v ref = true →
+    S.holdersOf ref ≠ [] → SelectedSource σ S v a.store ref h ty
 
 /-- The prefix before a projection has the type of the binding's referent.
 A projection from a run starts its own path in the formation check. -/
@@ -355,26 +367,16 @@ def SliceRuns {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
 def FirstRead {σ : StateSetting} (S : State σ) (init : List (Act σ)) (ref : String) : Prop :=
   ∃ root rest, S.formal? root = none ∧ init = .read ref root [] :: rest
 
-/-- Only the typing of a projection immediately before a slice can
-remain to be supplied for a range producer. -/
-def SliceProjectionGap {σ : StateSetting} (S : State σ) (init : List (Act σ))
-    (act : Act σ) (w : SValuation) : Prop :=
-  ∀ result len parent mode lo hi resultTy e, act = .slice result len parent mode lo hi resultTy e →
-    ∃ pre source path partTy, init = pre ++ [Act.refPart parent source path partTy] ∧
-      FirstRead S pre source ∧
-      ¬ SelectedAt ((S.applyAll init).perform act) w source (PartSourceTyped (S.applyAll pre) source)
-
 /-- At production only, the version of the selected root and a typed path
 from one of its spots to each element. GivenCut carries the actual row.
-Bound intervals and slices are proved in the caller. #2272 supplies the remaining
-run sources and #2259 the other sources. -/
+The caller proves interval and slice origins. #2259 supplies other sources. -/
 def SpotStarts : Prop :=
   ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
     ∀ v, out v → CoversUnder (R.setting src) st c v →
     (∃ name fuel init act rest ops st0 b held a inputs,
       placeActs rd name fuel p = some ((init ++ [act]) ++ rest, at_) ∧
       mainName act = some ref ∧ EmptiesAll rd.names ops ∧ rest ++ ops = after ∧ ¬ IntervalSourceAct act ref ∧
-      SliceProjectionGap st0 init act v ∧
+      ¬ SliceSourceAct act ref ∧
       ActsTaken (R.setting src) st0 init b a held inputs ∧
       OnEdge R src m prior s f (act :: (after ++ later)) (st0.applyAll init) a inputs ∧
       ActsTaken (R.setting src) (st0.applyAll init) [act] a c inputs out ∧
