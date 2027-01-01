@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.MemberRowReading
 public import Whitefoot.RowsAlong
 public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.OwnProofs.NamedMembers
@@ -48,7 +49,8 @@ variable {prm : RowParams} {act : ActId}
 /-- The reader names an activation only as the owner of its bindings. -/
 theorem release_own (rd : RowsAlong.ReaderFollows prm) (pt : SourcePt) (gone : List String) :
     ReleasesOf act (prm.release pt act gone) :=
-  allOf_releases (rd.release (f := allOf act) (fun _ => rfl) pt gone)
+  allOf_releases (more := prm.release pt act gone)
+    (rd.release (f := allOf act) (a := act) (a' := act) (fun _ => rfl) pt gone)
 
 theorem remaining_own (rd : RowsAlong.ReaderFollows prm) {pt : SourcePt} {ended : List String}
     {rest : List (Place × (Owned → List ObjId))} (left : prm.remaining pt act ended = some rest) :

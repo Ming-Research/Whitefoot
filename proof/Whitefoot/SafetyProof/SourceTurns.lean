@@ -148,7 +148,7 @@ def Turned (b : Started SiteCode) (env' : Env) (ms : Nat → Machine SourcePt) (
     (s : StrandId) (st : Strand SourcePt) : Prop :=
   ∃ n' tests', stepBy (InOrder.Program.mk b) env' n s = some n' ∧
     Reading (viewNames (ms i).running)
-      (readStrand nodes (viewNames (ms i).running) tests' (tick steps s st.steps)) (ms (i + 1)) n'
+      (readStrand nodes (viewNames (ms i).running) tests' (NamedSteps.tick steps s st.steps)) (ms (i + 1)) n'
 
 namespace Before
 
