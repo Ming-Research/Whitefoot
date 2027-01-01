@@ -98,7 +98,7 @@ theorem Replayable.one (arg : argumentAct act = true) (single : ∀ x ty, act �
 theorem Replayable.of_single_steps (args : ArgumentActs xs)
     (single : ∀ x ty, Act.own x ty ∉ xs) : Replayable xs := by
   induction xs with
-  | nil => exact .nil
+  | nil => exact Replayable.nil
   | cons act acts ih =>
     have first := Replayable.one (args act List.mem_cons_self) (by
       intro x ty eq
@@ -109,10 +109,11 @@ theorem Replayable.of_single_steps (args : ArgumentActs xs)
 theorem Replayable.flat {α : Type} {l : List α} {f : α → List (Act σ)}
     (blocks : ∀ i ∈ l, Replayable (f i)) : Replayable (l.flatMap f) := by
   induction l with
-  | nil => exact .nil
+  | nil => exact Replayable.nil
   | cons i l ih =>
     rw [List.flatMap_cons]
-    exact (blocks i List.mem_cons_self).append (ih fun j hj => blocks j (List.mem_cons_of_mem _ hj))
+    exact Replayable.append (blocks i List.mem_cons_self)
+      (ih fun j hj => blocks j (List.mem_cons_of_mem _ hj))
 
 theorem Replayable.operands (blocks : Replayable xs) (laws : StateLaws σ)
     (wf : st.WellFormed = true) (formed : st.actsFormed xs = true)
