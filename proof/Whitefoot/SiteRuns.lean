@@ -243,10 +243,54 @@ theorem next_state {q p : SPt} {acts : List (Act (siteStateSetting src))} {st : 
 
 /-! ## Coverage along the run -/
 
+/-- A header needs a sound derivation only for its endpoint test
+and its own batches. The back edges remain those of the original table. -/
+def HeaderCheck (derive : SiteState src → Obligation → Bool) (enter : SiteState src)
+    (info : HeaderInfo) (nexts : List (SiteState src)) : Prop :=
+  ∃ check, DerivesSound (siteStateSetting src) check ∧
+    headerValues _ derive enter info = headerValues _ check enter info ∧
+    header _ derive enter info = header _ check enter info ∧ HeaderFormed check enter info nexts
+
+/-- Only the two transfers that ask questions need a comparison.
+Each may use a different derivation on its own input. -/
+structure RunChecks (c : SrcCode (siteStateSetting src)) (derive : SiteState src → Obligation → Bool) : Prop where
+  localStep : ∀ p q acts inv site st, q ∈ c.order → SymCode.into c q = .invariant p acts inv site →
+    siteAt c derive p = some st →
+    ∃ check, DerivesSound (siteStateSetting src) check ∧
+      State.localInvariant derive (siteActs st acts) inv site = State.localInvariant check (siteActs st acts) inv site
+  entering : ∀ p q acts info st, q ∈ c.order → SymCode.into c q = .header p acts info →
+    siteAt c derive p = some st → HeaderFormed derive (siteActs st acts) info (nextStates c derive q) →
+    HeaderCheck derive (siteActs st acts) info (nextStates c derive q)
+
+theorem RunChecks.of_sound (sound : DerivesSound (siteStateSetting src) derive) : RunChecks c derive :=
+  ⟨fun _ _ _ _ _ _ _ _ _ => ⟨derive, sound, rfl⟩,
+   fun _ _ _ _ _ _ _ _ formed => ⟨derive, sound, rfl, rfl, formed⟩⟩
+
+/-- A repeated visit uses the comparison at this loop's entrance.
+Updating its last arrival leaves that comparison unchanged. -/
+theorem RunFrom.header_check (checks : RunChecks c derive)
+    {p a prior loops} (run : RunFrom c derive row alive id base p a prior loops) :
+    ∀ l ∈ loops, HeaderCheck derive l.enter l.info (nextStates c derive l.point) := by
+  induction run with
+  | entry | member => simp
+  | enter p q acts info st _ _ _ _ _ listed edge look _ _ formed _ _ _ ih =>
+    intro l mem
+    rcases List.mem_cons.mp mem with rfl | rest
+    · exact checks.entering p q acts info st listed edge look formed
+    · exact ih l rest
+  | next _ _ _ _ _ _ _ loop _ _ _ _ _ _ _ _ _ _ ih =>
+    intro l mem
+    rcases List.mem_cons.mp mem with rfl | rest
+    · exact ih loop List.mem_cons_self
+    · exact ih l (List.mem_cons_of_mem _ rest)
+  | leave _ _ _ _ _ _ ih => exact fun l mem => ih l (List.mem_cons_of_mem _ mem)
+  | _ => assumption
+
 /-- One visit of a header, from the evidence of its input. -/
-private theorem visit (rules : SiteRules src) (sound : DerivesSound (siteStateSetting src) derive)
+private theorem visit (rules : SiteRules src)
     {enter input batch : SiteState src} {info : HeaderInfo} {q : SPt} {b first : ArrivalAt (siteStateSetting src)}
     {out : SValuation → Prop} {v initial : SValuation} {reads : List Term}
+    (comparison : HeaderCheck derive enter info (nextStates c derive q))
     (wf : WF enter) (formed : HeaderFormed derive enter info (nextStates c derive q))
     (here : SitePoint row alive input b out v) (typed : RowsTyped enter v)
     (asked : VisitReads row alive derive enter input batch info (nextStates c derive q) b out reads)
@@ -257,26 +301,31 @@ private theorem visit (rules : SiteRules src) (sound : DerivesSound (siteStateSe
     ∃ z, SitePoint row alive (header _ derive enter info).readMeasures b (FromHeader enter input info b out) z ∧
       Visited c derive row alive base (⟨q, enter, info, b, FromHeader enter input info b out⟩ :: loops)
         (header _ derive enter info).readMeasures z := by
-  obtain ⟨z, seen, saved, keeps, values⟩ := hist.withValues rules.laws sound wf formed.every formed.formed
-    formed.apart formed.accepted here.measured.input asked.available formed.kept start here.values
-    (asked.cuts v here.measured.input here.measured.covered) asked.tracked
+  obtain ⟨check, sound, valuesEq, headerEq, checked⟩ := comparison
+  have available := asked.available
+  have tracked := asked.tracked
+  rw [valuesEq] at available tracked
+  obtain ⟨z, seen, saved, keeps, values⟩ := hist.withValues rules.laws sound wf checked.every checked.formed
+    checked.apart checked.accepted here.measured.input available checked.kept start here.values
+    (asked.cuts v here.measured.input here.measured.covered) tracked
+  rw [← headerEq] at values
+  have raw := seen.raw
+  rw [← headerEq] at raw
+  have original : MeasuredHeader derive enter info (nextStates c derive q) b (FromHeader enter input info b out) z :=
+    ⟨raw, seen.earlier⟩
   have nodes := (headerExtends _ derive rules.laws enter info _ wf.wellFormed formed.formed).2.2.2.2.1.1.1
-  have same : z.took = v.took := seen.raw.covered.1.trans here.measured.covered.1.symm
+  have same : z.took = v.took := original.raw.covered.1.trans here.measured.covered.1.symm
   have before := typed.took same
   have point : SitePoint row alive (header _ derive enter info) b (FromHeader enter input info b out) z :=
-    ⟨seen.raw, before.of_rows (RowsFrom.header derive enter info) seen.raw.wf.wellFormed nodes, values⟩
-  have more := readMeasures_more rules.laws seen.raw.wf
-  exact ⟨z, point.close rules, z, first, initial, seen, saved, before, wf, formed, look,
+    ⟨original.raw, before.of_rows (RowsFrom.header derive enter info) original.raw.wf.wellFormed nodes, values⟩
+  have more := readMeasures_more rules.laws original.raw.wf
+  exact ⟨z, point.close rules, z, first, initial, original, saved, before, wf, formed, look,
     fun n hn => more.quiet.adds.nodes n (nodes n hn), fun _ _ => rfl,
     rest.onward wf.wellFormed (fun _ hn => hn) keeps⟩
 
-/-- Every arrival of a run is covered by the state the table has at its
-point, under a valuation carried from where the run began. Its premises are
-those of the run's own edges, the laws of the setting, that the code lists no
-point twice, that the derivation the code uses is sound and, of a run that
-begins at a member, that the state there covers the member's first arrival. -/
-theorem run_covered (rules : SiteRules src) (once : c.order.Nodup)
-    (sound : DerivesSound (siteStateSetting src) derive) {p : SPt} {a : ArrivalAt (siteStateSetting src)}
+/-- Coverage from comparisons at the questions of the actual code. -/
+theorem run_covered_at (rules : SiteRules src) (once : c.order.Nodup)
+    (checks : RunChecks c derive) {p : SPt} {a : ArrivalAt (siteStateSetting src)}
     {prior : SValuation → Prop} {loops : List (OpenLoop src)}
     (run : RunFrom c derive row alive id base p a prior loops)
     (begun : ∀ m, base = some m → siteAt c derive m.point = some m.state ∧
@@ -324,7 +373,9 @@ theorem run_covered (rules : SiteRules src) (once : c.order.Nodup)
     intro s here
     obtain ⟨v, point, open_⟩ := ih st look
     obtain ⟨w, next, keeps, sub⟩ := point.acts rules taken
+    obtain ⟨check, sound, same⟩ := checks.localStep p q acts inv site st listed edge look
     obtain ⟨z, done, kept, into⟩ := next.invariant rules sound site apart available held tracked
+    rw [← same] at done into
     have more := readMeasures_more rules.laws done.measured.wf
     obtain rfl := made_at once here edge (raw := State.localInvariant derive (siteActs st acts) inv site) (by
       change ((siteAt c derive p).map (fun st => siteActs st acts)).map _ = _
@@ -360,10 +411,11 @@ theorem run_covered (rules : SiteRules src) (once : c.order.Nodup)
       change ((siteAt c derive p).map (fun st => siteActs st acts)).map _ = _
       rw [look]
       rfl)
-    obtain ⟨z, done, visited⟩ := visit rules sound next.measured.wf formed next next.typed asked hist start found
+    obtain ⟨z, done, visited⟩ := visit rules
+      (checks.entering p q acts info st listed edge look formed) next.measured.wf formed next next.typed asked hist start found
       (open_.onward point.measured.wf.wellFormed sub keeps)
     exact ⟨z, done, visited⟩
-  | next p acts st a b prior out loop loops mem look _ taken unchanged binder counts took asked ih =>
+  | next p acts st a b prior out loop loops mem look before taken unchanged binder counts took asked ih =>
     intro s here
     obtain ⟨v, point, open_⟩ := ih st look
     obtain ⟨w, next, keeps, sub⟩ := point.acts rules taken
@@ -373,7 +425,7 @@ theorem run_covered (rules : SiteRules src) (once : c.order.Nodup)
       (Identities.keeps_down wf.wellFormed point.measured.wf.wellFormed inside keeps)
     obtain ⟨hist, begun⟩ := seen.next start wf next.measured (next_state mem look) unchanged binder counts took
       asked.summary since asked.held asked.sources
-    obtain ⟨z, done, visited⟩ := visit rules sound wf formed next
+    obtain ⟨z, done, visited⟩ := visit rules (before.header_check checks loop List.mem_cons_self) wf formed next
       (typed.kept took seen.raw.covered.1 next.measured.covered.1) asked hist begun found
       (rest.onward wf.wellFormed (fun _ hn => hn) since)
     exact ⟨z, done, visited⟩
@@ -389,5 +441,20 @@ theorem run_covered (rules : SiteRules src) (once : c.order.Nodup)
       obtain rfl := Option.some.inj (here.symm.trans look)
       exact point.measured.covered⟩, same.measured.stores, same.measured.covered, same.measured.typed,
       same.measured.holds, same.measured.carried⟩, same.typed, same.values⟩, open_⟩
+
+/-- Every arrival of a run is covered by the state the table has at its
+point, under a valuation carried from where the run began. Its premises are
+those of the run's own edges, the laws of the setting, that the code lists no
+point twice, that the derivation the code uses is sound and, of a run that
+begins at a member, that the state there covers the member's first arrival. -/
+theorem run_covered (rules : SiteRules src) (once : c.order.Nodup)
+    (sound : DerivesSound (siteStateSetting src) derive) {p : SPt} {a : ArrivalAt (siteStateSetting src)}
+    {prior : SValuation → Prop} {loops : List (OpenLoop src)}
+    (run : RunFrom c derive row alive id base p a prior loops)
+    (begun : ∀ m, base = some m → siteAt c derive m.point = some m.state ∧
+      SitePoint row alive m.state m.at_ m.prior m.value) :
+    ∀ s, siteAt c derive p = some s → ∃ v, SitePoint row alive s a prior v ∧
+      Visited c derive row alive base loops s v := by
+  exact run_covered_at rules once (.of_sound sound) run begun
 
 end Kernel.SiteSteps

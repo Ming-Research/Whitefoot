@@ -457,6 +457,32 @@ private theorem plain_questions {inv : LocalInvariant} (plain : inv.certificate 
   · obtain rfl := List.mem_singleton.mp last
     rfl
 
+theorem plain_transfer (rules : SiteRules src) (named : NamedCode c) {D : SPt → Prop}
+    (F : PointsFormed c (siteDerivationFor src c) D)
+    {p q : SPt} {acts : List (Act (siteStateSetting src))} {st : SiteState src}
+    {site : String} {inv : LocalInvariant} (plain : inv.certificate = none)
+    (listed : q ∈ c.order) (judged : D q) (edge : SymCode.into c q = .invariant p acts inv site)
+    (look : SiteSteps.siteAt c (siteDerivationFor src c) p = some st)
+    : State.localInvariant (siteDerivationFor src c) (siteActs st acts) inv site =
+      State.localInvariant publishedRows (siteActs st acts) inv site := by
+  classical
+  have formed := F.each q listed judged
+  have shaped := (named.into q).1
+  rw [edge] at formed shaped
+  have prior : siteTable c (siteDerivationFor src c) D p = some st :=
+    siteTable_some.mpr ⟨formed.1, look⟩
+  have published := edge_published rules.laws (formed.2 st look) shaped
+    (siteTable_wf rules.laws named F prior) (states_free named look) (states_published rules.laws named F prior)
+  have same : (owedAtInvariant inv).all (siteDerivationFor src c (siteActs st acts)) =
+      (owedAtInvariant inv).all (publishedRows (siteActs st acts)) := by
+    apply Bool.eq_iff_iff.mpr
+    rw [List.all_eq_true, List.all_eq_true]
+    refine forall_congr' fun o => forall_congr' fun mem => ?_
+    rw [plain_questions (c := c) plain _ o mem]
+    simp only [publishedRows, ite_eq_left published]
+  unfold State.localInvariant
+  rw [same]
+
 /-- On the actual input of an invariant without written steps, every
 question uses the row judgment. Restrict it to published families in
 the proof alone. The original transfer asks exactly the same questions. -/
@@ -478,25 +504,7 @@ theorem plain_invariant (rules : SiteRules src) (named : NamedCode c) {D : SPt �
     let t := State.localInvariant (siteDerivationFor src c) s inv site
     ∃ w, SitePoint row alive t b (FromInput s b out) w ∧ KeepsInputs s v w ∧
       ∀ n ∈ s.nodes, n ∈ t.nodes := by
-  classical
-  have formed := F.each q listed judged
-  have shaped := (named.into q).1
-  rw [edge] at formed shaped
-  have prior : siteTable c (siteDerivationFor src c) D p = some st :=
-    siteTable_some.mpr ⟨formed.1, look⟩
-  have published := edge_published rules.laws (formed.2 st look) shaped
-    (siteTable_wf rules.laws named F prior) (states_free named look) (states_published rules.laws named F prior)
-  have same : (owedAtInvariant inv).all (siteDerivationFor src c (siteActs st acts)) =
-      (owedAtInvariant inv).all (publishedRows (siteActs st acts)) := by
-    apply Bool.eq_iff_iff.mpr
-    rw [List.all_eq_true, List.all_eq_true]
-    refine forall_congr' fun o => forall_congr' fun mem => ?_
-    rw [plain_questions (c := c) plain _ o mem]
-    simp only [publishedRows, ite_eq_left published]
-  have eq : State.localInvariant (siteDerivationFor src c) (siteActs st acts) inv site =
-      State.localInvariant publishedRows (siteActs st acts) inv site := by
-    unfold State.localInvariant
-    rw [same]
+  have eq := plain_transfer rules named F plain listed judged edge look
   dsimp only
   rw [eq]
   exact point.invariant rules (publishedRows_sound rules) site apart available held tracked
@@ -582,5 +590,42 @@ theorem judged_publication {prm : RowParams} {f : SourceFn} {ms : List SoloMembe
 
 #print axioms header_checks
 #print axioms judged_publication
+
+/-- In code without written local steps, formation supplies the
+forward edges. Check the back edges separately since the table
+visits each point just once. -/
+theorem plain_run_checks (rules : SiteRules src) (named : NamedCode c) {D : SPt → Prop}
+    (F : PointsFormed c (siteDerivationFor src c) D)
+    (local_ : ∀ p q acts inv site, q ∈ c.order → SymCode.into c q = .invariant p acts inv site →
+      D q ∧ inv.certificate = none)
+    (headers : ∀ p q acts info, q ∈ c.order → SymCode.into c q = .header p acts info →
+      D q ∧ ∀ x ∈ SymCode.nextInputs c q, ∀ s, SiteSteps.siteAt c (siteDerivationFor src c) x.1 = some s →
+        D x.1 ∧ Judged s x.2) :
+    RunChecks c (siteDerivationFor src c) := by
+  constructor
+  · intro p q acts inv site st listed edge look
+    obtain ⟨judged, plain⟩ := local_ p q acts inv site listed edge
+    exact ⟨publishedRows, publishedRows_sound rules, plain_transfer rules named F plain listed judged edge look⟩
+  · intro p q acts info st listed edge look formed
+    obtain ⟨judged, backs⟩ := headers p q acts info listed edge
+    have forward := F.each q listed judged
+    have shaped := (named.into q).1
+    rw [edge] at forward shaped
+    have prior : siteTable c (siteDerivationFor src c) D p = some st :=
+      siteTable_some.mpr ⟨forward.1, look⟩
+    have first := edge_published rules.laws (forward.2 st look).1 shaped
+      (siteTable_wf rules.laws named F prior) (states_free named look) (states_published rules.laws named F prior)
+    refine ⟨publishedRows, publishedRows_sound rules, header_checks first ?_ formed⟩
+    intro t mem
+    obtain ⟨⟨r, back⟩, hit, found⟩ := List.mem_filterMap.1 mem
+    change (SiteSteps.siteAt c (siteDerivationFor src c) r).map (fun s => siteActs s back) = some t at found
+    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 found
+    obtain ⟨from_, one⟩ := backs (r, back) hit s at_
+    have prev : siteTable c (siteDerivationFor src c) D r = some s := siteTable_some.mpr ⟨from_, at_⟩
+    exact edge_published rules.laws one.edge one.shaped (siteTable_wf rules.laws named F prev)
+      (states_free named at_) (states_published rules.laws named F prev)
+
+#print axioms plain_run_checks
+#print axioms SiteSteps.run_covered_at
 
 end Kernel.SiteEdges
