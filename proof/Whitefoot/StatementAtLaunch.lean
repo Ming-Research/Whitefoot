@@ -187,7 +187,7 @@ theorem tells_retold {c : SiteCode} {x : MemberCtx} {q : SourcePt} {s : Tree}
     Retold (x.plainAccesses q.pos s ++ x.delivers q.pos) (c.tells x q) := by
   unfold SiteCode.tells
   rw [ordinary]
-  simp only [inside, if_true]
+  simp only [inside, ite_true]
   intro u mem
   rcases List.mem_append.mp mem with plain | delivery
   · obtain ⟨v, found, same⟩ := statement_retold stmt u plain
@@ -304,7 +304,7 @@ theorem told_at_launch {g' : Root → Root} (H : EntriesHeld c env history m₀ 
     | some j =>
       change (MemberCtx.otherUse j use).writes = true
       unfold MemberCtx.otherUse
-      rw [if_pos writes]
+      rw [ite_eq_left writes]
       rfl
   cases told with
   | own is => exact (foreign is).elim
@@ -313,7 +313,7 @@ theorem told_at_launch {g' : Root → Root} (H : EntriesHeld c env history m₀ 
     exact ⟨u', mem', own'.trans out, writes ∘ kind, .inl (place.trans no)⟩
   | binding b _ _ use kind mem is => exact listed b use q.pos mem is fun w => kept _ _ _ (kind w)
   | declared b p mem is =>
-    refine binding b _ p (x.tys.lookup b) mem is (fun _ => kept _ _ _ rfl) rfl ?_
+    refine binding b _ p (x.tys.lookup b) mem is (fun _ => kept p .write (whole x.toFnReads b) rfl) rfl ?_
     unfold MemberCtx.access whole
     dsimp only
     split <;> rfl
@@ -372,7 +372,7 @@ theorem statement_at_launch {Q : Type} {mk : SourcePt → List Passed → Q} {in
     (more : StatementGiven Q (Later n.store) (fun d => st.reached (IndependentOperand.home q g.act d)) O V
       x q.pos g.act now (x.plainAccesses q.pos pi.stmt ++ x.delivers q.pos) pi.fuel q.fn pi.stmt)
     (run : Runs (fun d => st.reached (IndependentOperand.home q g.act d)) V
-      (stmtRow mk x.prm x.src info q g.act x.f pi) n.store acts (.finish ctl) out)
+      (stmtRow mk x.prm x.src info { q with caller := none } g.act x.f pi) n.store acts (.finish ctl) out)
     (a : Act) (mem : a ∈ acts) (e : Access) (mode : e.writes = a.writes)
     (original : n.standsFor e.place = a.place.renamed g') :
     O a.place ∨ own (n.standsFor e.place).root ∨
@@ -382,7 +382,7 @@ theorem statement_at_launch {Q : Type} {mk : SourcePt → List Passed → Q} {in
     .inr ⟨(pi.stmt.tokens.length + 1) * 128, fun _ h => List.mem_append_left _ h⟩
   have tells := stmt_tells formed more all
   rw [← scope] at tells
-  have follows := StmtTells.row (mk := mk) (info := info) (pt := q) (pi := pi) (f := x.f)
+  have follows := StmtTells.row (mk := mk) (info := info) (pt := { q with caller := none }) (pi := pi) (f := x.f)
     (s := n.store) tells formed.kind
   rcases told_at_launch H retold (follows.all (Later.refl _) run a mem) with local_ | mine |
     ⟨u, entry, external, writes, place⟩
@@ -395,11 +395,65 @@ theorem statement_at_launch {Q : Type} {mk : SourcePt → List Passed → Q} {in
       change z.covers (n.standsFor e.place) = true
       rwa [original]
 
+/-- Recover an occurrence at the same index in the unrenamed row. Even
+equal accesses can have different stores. The physical place includes
+the redirect of the strand that actually ran the row. -/
+theorem member_occurrence {w : MemberAt} {row : Row SourcePt} {s out : Store}
+    {events : List RowEvent} {ctl : Control SourcePt} {j : Nat} {e : Access}
+    (ran : execRow st.reach (w.row act row) s [] = .ok out events ctl)
+    (at_ : (RowEvent.accesses events)[j]? = some e) :
+    ∃ acts d a, Runs (fun p => st.reached (w.place act p)) (w.held act) row s acts (.finish d) out ∧
+      acts[j]? = some a ∧ e.writes = a.writes ∧ e.place = st.reached (w.place act a.place) := by
+  obtain ⟨l, run, recorded_eq⟩ := exec_runs ran
+  obtain ⟨acts, d, source, _, same⟩ := run.member
+  have eq : recorded events = acts.map (Act.seen fun p => st.reached (w.place act p)) :=
+    recorded_eq.trans same
+  have hit := congrArg (fun xs => xs[j]?) eq
+  dsimp only [recorded] at hit
+  rw [List.getElem?_map, at_, List.getElem?_map] at hit
+  cases found : acts[j]? with
+  | none => rw [found] at hit; cases hit
+  | some a =>
+    rw [found] at hit
+    exact ⟨acts, d, a, source, found, Prod.mk.inj (Option.some.inj hit)⟩
+
+/-- Apply statement coverage to an indexed event of the member's execution.
+The cell equality is needed only for that event. -/
+theorem member_statement_at_launch {w : MemberAt} {pi : PosInfo} {g' : Root → Root}
+    {events : List RowEvent} {ctl : Control SourcePt} {out : Store} {j : Nat} {e : Access}
+    (H : EntriesHeld c env history m₀ n f g x q st i own values saved (c.code.tells x q) g')
+    (caller : q.caller = some (.member w))
+    (stmt : x.stmt? q.pos = some pi.stmt) (ordinary : c.code.launching? q = none)
+    (inside : (x.member.positions x.f).contains q.pos = true)
+    (scope : pi.scope = scopeAt x.f q.pos)
+    (formed : StatementFormed x q.pos pi.fuel pi.stmt)
+    (more : StatementGiven SourcePt (Later n.store) (fun d => st.reached (IndependentOperand.home q g.act d))
+      O (w.held g.act) x q.pos g.act now (x.plainAccesses q.pos pi.stmt ++ x.delivers q.pos) pi.fuel q.fn pi.stmt)
+    (ran : execRow st.reach (w.row g.act (stmtRow (fun p _ => p) x.prm x.src posInfo
+      { q with caller := none } g.act x.f pi)) n.store [] = .ok out events ctl)
+    (at_ : (RowEvent.accesses events)[j]? = some e) :
+    ∃ acts d a, Runs (fun p => st.reached (w.place g.act p)) (w.held g.act)
+      (stmtRow (fun p _ => p) x.prm x.src posInfo { q with caller := none } g.act x.f pi)
+      n.store acts (.finish d) out ∧ acts[j]? = some a ∧
+      e.writes = a.writes ∧ e.place = st.reached (w.place g.act a.place) ∧
+      (n.standsFor e.place = a.place.renamed g' →
+        O a.place ∨ own (n.standsFor e.place).root ∨
+        ∃ u ∈ c.code.tells x q, u.Covers (launchDenotes (readingWith c env history values) m₀ f) i (n.asCell e)) := by
+  obtain ⟨acts, d, a, run, hit, mode, physical⟩ := member_occurrence ran at_
+  refine ⟨acts, d, a, run, hit, mode, physical, fun original =>
+    statement_at_launch (mk := fun p _ => p) (info := posInfo)
+    (acts := acts) (ctl := d) (out := out) H stmt ordinary inside scope formed more ?_
+    a (List.mem_of_getElem? hit) e mode original⟩
+  simp only [IndependentOperand.home, caller]
+  exact run
+
 end Launch
 
 #print axioms Later.consume
 #print axioms statement_retold
 #print axioms told_at_launch
 #print axioms statement_at_launch
+#print axioms member_occurrence
+#print axioms member_statement_at_launch
 
 end Kernel.RowRuns
