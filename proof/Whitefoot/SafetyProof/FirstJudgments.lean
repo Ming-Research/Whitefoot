@@ -23,7 +23,7 @@ theorem cleanEdge {src : Source} {prm : RowParams} {f : SourceFn} {m : SoloMembe
   intro fault mem
   have bad : {point := p, fault} ∈ refusedAt p faults := List.mem_map.mpr ⟨fault, mem, rfl⟩
   have empty := List.isEmpty_iff.mp ok
-  unfold SoloMember.unproved at empty
+  unfold SoloMember.unproved SoloMember.unprovedIn at empty
   simp only [List.append_eq_nil_iff] at empty
   have parts := List.map_eq_nil_iff.mp empty.1.2
   apply (List.not_mem_nil (a := p))
@@ -136,7 +136,7 @@ theorem independentDomain {src : Source} {prm : RowParams} {f : SourceFn} {m : S
     cases spelling
   have reading : siteRowReading src here r args =
       some (.occurrence (Inventory.of []) [] (withIntervals here args raw)) := by
-    simp [siteRowReading, other, read]
+    simp [siteRowReading, siteRowReadingIn, other, read]
   apply intervalOccurrence_domain laws _ (ReadProgram.Laws.queries (siteInput src))
     wf cover fold read reading len held sound (cleanRow ok mine edge input)
   intro ty bits signed w ht hw

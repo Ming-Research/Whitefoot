@@ -1,0 +1,142 @@
+# Temporary (work W2435): judges the conformance cases with the reader. Never merged.
+name: tmp-w2435
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: lake
+          run-id: 53080769212
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/lake
+      - run: if [ -f "$RUNNER_TEMP/lake/lake.tzst" ]; then tar -C proof -I zstd -xf "$RUNNER_TEMP/lake/lake.tzst"; fi
+      - name: Build the runner
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 19000
+        run: |
+          set -o pipefail
+          perl ../.github/run-check.pl w2435-build lake build reader 2>&1 | grep -v '^✔\|^== RUNNING\|^ℹ\|^info' | tail -n 200
+      - uses: actions/upload-artifact@v7
+        with:
+          name: reader
+          path: proof/.lake/build/bin/reader
+          retention-days: 5
+      - name: Keep the build for the next trial
+        if: always()
+        run: tar -C proof -I zstd -cf "$RUNNER_TEMP/lake.tzst" .lake
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: lake
+          path: ${{ runner.temp }}/lake.tzst
+          retention-days: 5
+  fixtures:
+    needs: build
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@v8
+        with:
+          name: lake
+          path: ${{ runner.temp }}/lake
+      - run: tar -C proof -I zstd -xf "$RUNNER_TEMP/lake/lake.tzst"
+      - name: Build the fixtures that read the list
+        if: always()
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 5400
+        run: |
+          set -o pipefail
+          cp ../tests/w2435/lakefile.txt lakefile.lean
+          perl ../.github/run-check.pl w2435-fixtures lake build syntax Whitefoot.ReadProgram.Table Whitefoot.SafetyProof.MemberLayers Whitefoot.SafetyProof.MemberJudgments Whitefoot.SourceSitesFormed Whitefoot.SiteViewsFormed Whitefoot.Prelude.LinkedLayout Fixtures.LocalRanges Fixtures.MemberResultCases Fixtures.SiteComparisons Fixtures.ProgramReports Fixtures.SafetyControls Fixtures.ProgramReader Fixtures.ProgramCorrespondenceDefs Fixtures.ProgramFilesDefs Fixtures.Review2173Details Fixtures.Review2173RulesDefs 2>&1 | grep -v '^✔\|^== RUNNING\|^ℹ\|^info' | tail -n 200
+          git checkout -q -- lakefile.lean
+  run:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [programs, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: reader
+          path: ${{ runner.temp }}/bin
+      - name: Run
+        working-directory: proof
+        env:
+          PART: ${{ matrix.part }}
+          WHITEFOOT_CHECK_TIMEOUT: 5200
+        run: perl ../.github/run-check.pl w2435-run bash ../.github/tmp-w2435.sh "$PART"
+  look:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: reader
+          path: ${{ runner.temp }}/bin
+      - run: sudo apt-get install -y -q gdb > /dev/null 2>&1 || (sudo apt-get update -q > /dev/null && sudo apt-get install -y -q gdb > /dev/null)
+      - name: Stacks
+        working-directory: proof
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          ulimit -s 1000000 || true
+          bin=$RUNNER_TEMP/bin/reader; chmod +x "$bin"
+          one() {
+            log=$RUNNER_TEMP/$1.log; : > "$log"
+            "$bin" "$1" > "$log.out" 2>&1 & pid=$!
+            for t in 10 20 30 40 60 80 110 140 200; do
+              while [ $SECONDS -lt $t ] && kill -0 $pid 2>/dev/null; do sleep 1; done
+              kill -0 $pid 2>/dev/null || break
+              echo "-- $1 at $t s, $(ps -o rss= -p $pid) KB" >> "$log"
+              # The compiled functions of the stack, innermost first, without arguments.
+              sudo gdb -p $pid -batch -ex 'set print frame-arguments none' -ex 'thread apply all bt 400' 2>/dev/null |
+                grep '^#' | sed -E 's/^#[0-9]+ +(0x[0-9a-f]+ in )?//; s/ \(.*//' | uniq -c |
+                grep -v 'futex\|clone3\|start_thread\|pthread_cond\|epoll\|task_manager' | head -n 45 >> "$log"
+            done
+            if kill -0 $pid 2>/dev/null; then kill -9 $pid; echo "$1: still running at 200 s" >> "$log"; else echo "$1: ended by $SECONDS s" >> "$log"; grep '^RESULT' "$log.out" | cut -c1-400 >> "$log"; fi
+            cat "$log"
+          }
+          export -f one; export bin
+          awk -v n="$PART" '(NR - 1) % 5 == n' ../tests/w2435/slow.txt | xargs -P 3 -I{} bash -c 'SECONDS=0; one "$@"' _ {}

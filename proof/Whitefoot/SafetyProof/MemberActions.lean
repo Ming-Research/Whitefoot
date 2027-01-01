@@ -119,7 +119,7 @@ theorem operation {st : SiteState src} {r : String} {args : List String}
       (rowKeyParts r).2.mapM numTyNamed? = some o.targs ∧
       args.mapM (fun x => (st.tyOf (st.canon x)).bind MT.ownedTy?) = some o.tys ∧
       o.consts = args.map (constAt st) ∧ raw.ctx.itvs = raw.consts.map constItv := by
-  unfold siteRowReading at read
+  unfold siteRowReading siteRowReadingIn at read
   split at read
   · repeat' split at read
     all_goals cases read

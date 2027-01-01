@@ -309,6 +309,98 @@ def payloadRejections (c : SrcCode σ) (derives : State σ → Obligation → Bo
     | none => refusedAt p
         ((acts.filter fun a => a.place?.any fun q => q.path.any SStep.ofPayload).map fun _ => .noState)
 
+/-- The acts of each edge that `transfers` lists, without the states. -/
+def SrcCode.transferActs (c : SrcCode σ) : List (List (Act σ)) :=
+  (c.table.flatMap fun (_, into) =>
+    match into with
+    | .entry _ => []
+    | .step _ acts | .header _ acts _ | .invariant _ acts _ _ => [acts]
+    | .join _ _ inputs => inputs.map (·.2)
+    | .continuation _ before _ after => [before, after]) ++
+    c.nexts.flatMap (fun x => x.2.map (·.2)) ++ c.starts.map fun (_, before, _) => before
+
+theorem SrcCode.transfers_acts (c : SrcCode σ) (derives : State σ → Obligation → Bool) :
+    ∀ x ∈ c.transfers derives, x.2.2 ∈ c.transferActs := by
+  intro x hx
+  unfold SrcCode.transfers at hx
+  unfold SrcCode.transferActs
+  rcases List.mem_append.mp hx with hx | hx
+  · refine List.mem_append_left _ ?_
+    rcases List.mem_append.mp hx with hx | hx
+    · refine List.mem_append_left _ ?_
+      obtain ⟨⟨p, into⟩, mem, hx⟩ := List.mem_flatMap.mp hx
+      refine List.mem_flatMap.mpr ⟨(p, into), mem, ?_⟩
+      cases into with
+      | entry _ => cases hx
+      | step q acts => cases List.mem_singleton.mp hx; exact List.mem_singleton.mpr rfl
+      | header q acts h => cases List.mem_singleton.mp hx; exact List.mem_singleton.mpr rfl
+      | invariant q acts inv site => cases List.mem_singleton.mp hx; exact List.mem_singleton.mpr rfl
+      | join j fork inputs =>
+        obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+        exact List.mem_map.mpr ⟨y, hy, rfl⟩
+      | continuation q before info after =>
+        rcases List.mem_cons.mp hx with same | hx
+        · cases same
+          exact List.mem_cons_self
+        · cases List.mem_singleton.mp hx
+          exact List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl)
+    · refine List.mem_append_right _ ?_
+      obtain ⟨y, mem, hx⟩ := List.mem_flatMap.mp hx
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hx
+      exact List.mem_flatMap.mpr ⟨y, mem, List.mem_map.mpr ⟨z, hz, rfl⟩⟩
+  · refine List.mem_append_right _ ?_
+    obtain ⟨y, mem, rfl⟩ := List.mem_map.mp hx
+    exact List.mem_map.mpr ⟨y, mem, rfl⟩
+
+/-- `payloadRejections` for compiled code: the states are formed only where some
+place has a payload step. -/
+def payloadRejectionsAsked (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List SiteRejection :=
+  if c.transferActs.any fun acts => acts.any fun a => a.place?.any fun q => q.path.any SStep.ofPayload then
+    payloadRejections c derives
+  else []
+
+@[csimp] theorem payloadRejections_eq_asked : @payloadRejections = @payloadRejectionsAsked := by
+  funext σ c derives
+  unfold payloadRejectionsAsked
+  split
+  · rfl
+  rename_i no
+  unfold payloadRejections
+  refine List.flatMap_eq_nil_iff.mpr fun ⟨p, st, acts⟩ hx => ?_
+  have free : ∀ a ∈ acts, (a.place?.any fun q => q.path.any SStep.ofPayload) = false := by
+    intro a ha
+    cases h : a.place?.any fun q => q.path.any SStep.ofPayload with
+    | false => rfl
+    | true =>
+      exact absurd (List.any_eq_true.mpr ⟨acts, c.transfers_acts derives _ hx, List.any_eq_true.mpr ⟨a, ha, h⟩⟩) no
+  cases st with
+  | none =>
+    have empty : (acts.filter fun a => a.place?.any fun q => q.path.any SStep.ofPayload) = [] :=
+      List.filter_eq_nil_iff.mpr fun a ha => by rw [free a ha]; exact Bool.false_ne_true
+    dsimp only
+    rw [empty]
+    rfl
+  | some st =>
+    refine List.flatMap_eq_nil_iff.mpr fun ⟨a, n⟩ ha => ?_
+    have here := free a (List.fst_mem_of_mem_zipIdx ha)
+    dsimp only
+    cases place : a.place? with
+    | none => rfl
+    | some q =>
+      rw [place] at here
+      have here : q.path.any SStep.ofPayload = false := here
+      have none : judgePayloads derives st (acts.take n) q = [] := by
+        unfold judgePayloads
+        refine List.flatMap_eq_nil_iff.mpr fun ⟨s, k⟩ hs => ?_
+        have hs := List.fst_mem_of_mem_zipIdx hs
+        cases s with
+        | payload v f =>
+          rw [List.any_eq_true.mpr ⟨_, hs, rfl⟩] at here
+          cases here
+        | _ => rfl
+      rw [Option.toList_some, List.flatMap_cons, List.flatMap_nil, none]
+      rfl
+
 /-- REF-4 at the formation of a run of elements: the lower endpoint is at
 most the upper one, asked before the base is read, as a row tests it, and the
 upper at most the length of the base, a run taken through a reference having

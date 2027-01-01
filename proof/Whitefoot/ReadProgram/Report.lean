@@ -63,7 +63,8 @@ def readerOf (g : Given) (std : Modules.DirId) (r : Parallel) (done : Bool) : Re
 /-- Whether a reading is complete, as `complete` says of a program. -/
 def readDone (read : Except (List ReadBodies.UnreadForm) Parallel) : Bool :=
   read.toOption.any fun r => r.unread.isEmpty && r.memberFailures.isSome &&
-    certificatesRead r.built r.outer r.code.base.params && (r.declarationsFit && r.referencesFit)
+    certificatesRead r.built r.outer r.code.base.params &&
+    (r.declarationsFit && (r.referencesFit && r.repeatableAbsent))
 
 /-- The reading a report is made from: the program's, or, where a body was
 not read, what `project` gives in its place. -/
@@ -80,6 +81,18 @@ theorem readingOf_read (g : Given) (p : SourceProgram) : readingOf g p (readPara
 /-- A program's checks over one reading of it. -/
 def readOnce (g : Given) (p : SourceProgram) (read : Except (List ReadBodies.UnreadForm) Parallel) : List Check :=
   readerChecks (readerOf g p.stdRoot (readingOf g p read) (readDone read)) p
+
+theorem readDone_complete (g : Given) (p : SourceProgram) : readDone (readParallel g p) = complete g p := by
+  unfold readDone complete
+  rfl
+
+/-- The checks over one reading of a program are the checks its acceptance is
+defined by (`checksPass`). -/
+theorem readOnce_checks (g : Given) (p : SourceProgram) :
+    readOnce g p (readParallel g p) = readerChecks (reader g p.stdRoot) p := by
+  unfold readOnce
+  rw [readingOf_read, readDone_complete]
+  dsimp only [readerChecks, Reader.symbolic, readerOf, reader]
 
 /-! ## What was not read -/
 
@@ -102,6 +115,7 @@ def readingParts (p : SourceProgram) (read : Except (List ReadBodies.UnreadForm)
     [("the members' contracts", r.memberFailures.isSome),
      ("the certificates", certificatesRead r.built r.outer r.code.base.params),
      ("the declarations", r.declarationsFit), ("the references", r.referencesFit),
+     ("the absence of repeatable functions", r.repeatableAbsent),
      ("the host's records", hostRecords p)]
 
 /-! ## Places -/
