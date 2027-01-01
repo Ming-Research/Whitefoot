@@ -179,9 +179,20 @@ where the outcome of its call goes to its destination [WAIT-2, HOST-2]. -/
 def HostWaits (x : Strand P) : Prop :=
   ∃ g rest k dest writes produced, x.frames = g :: rest ∧ x.mode = .host k dest writes g.point produced
 
+/-- A saved wait still names the same outer function. Its children
+remain typed even when another strand has delivered a result since. -/
+structure Saved (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
+    (xs : List (Strand P)) (fs : List (Frame P)) (a : GuardAttempt P) : Prop where
+  wait : ∃ g rest, a.frames = g :: rest ∧ AtomicWait prog nodeOf g a.entry
+  last : lastFn nodeOf a.frames = lastFn nodeOf fs
+  frames : AtFunctions nodeOf a.frames
+  children : ∀ g ∈ a.frames, ∀ i ∈ g.children, ChildOf tc prog nodeOf xs g i
+
 /-- The shape of one strand `x` among the strands `xs`. -/
 structure StrandShape (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (xs : List (Strand P)) (x : Strand P) : Prop where
+  context : x.member = false
+  saved : ∀ a, x.attempt = some a → (lastFn nodeOf x.frames).isSome = true → Saved tc prog nodeOf xs x.frames a
   redirect : x.redirect = []
   within : x.within = []
   holding : x.holding.Nodup
@@ -258,6 +269,10 @@ omit [DecidableEq Ty] in
 theorem StrandShape.set {xs : List (Strand P)} {st st' x : Strand P}
     (r : Replaces tc prog nodeOf xs st st') (h : StrandShape tc prog nodeOf xs x) :
     StrandShape tc prog nodeOf (setL xs st') x where
+  context := h.context
+  saved := fun a ha live => by
+    have old := h.saved a ha live
+    exact ⟨old.wait, old.last, old.frames, fun g hg i hi => (old.children g hg i hi).set r⟩
   redirect := h.redirect
   within := h.within
   holding := h.holding
@@ -310,6 +325,10 @@ theorem Joining.append {xs : List (Strand P)} {c : Strand P} {g : Frame P} {ids 
 omit [DecidableEq Ty] in
 theorem StrandShape.append {xs : List (Strand P)} {c x : Strand P}
     (h : StrandShape tc prog nodeOf xs x) : StrandShape tc prog nodeOf (xs ++ [c]) x where
+  context := h.context
+  saved := fun a ha live => by
+    have old := h.saved a ha live
+    exact ⟨old.wait, old.last, old.frames, fun g hg i hi => (old.children g hg i hi).append⟩
   redirect := h.redirect
   within := h.within
   holding := h.holding
@@ -393,12 +412,18 @@ theorem ShapeL.stepHold {xs : List (Strand P)} {st st' : Strand P}
       Joining tc prog nodeOf xs g ids next) ∨
       (∃ g rest o h seen next, st'.frames = g :: rest ∧ st'.mode = .atomic o h seen next ∧ st'.holding = [] ∧
         AtomicWait prog nodeOf g next) ∨ HostWaits st')
-    (children : ∀ g ∈ st'.frames, ∀ i ∈ g.children, ChildOf tc prog nodeOf xs g i) :
+    (children : ∀ g ∈ st'.frames, ∀ i ∈ g.children, ChildOf tc prog nodeOf xs g i)
+    (memberEq : st'.member = st.member := by rfl)
+    (carry : ∀ a, st'.attempt = some a → st.attempt = some a ∨
+      Saved tc prog nodeOf xs st.frames a := by exact fun _ h => .inl h) :
     ShapeL tc prog nodeOf (setL xs st') := by
   have r : Replaces tc prog nodeOf xs st st' := ⟨hst, hid, hres, fun _ _ _ h =>
     ⟨fun _ => by rw [hlast]; exact h.1 hcomp, fun v hv => h.2 v (by rw [← hr']; exact hv)⟩⟩
   have old := hsh.2.2 st hmem
-  refine hsh.set r ⟨?_, ?_, hhold, frames, fun hc => ?_, ?_, ?_⟩
+  refine hsh.set r ⟨memberEq.trans old.context, ?_, ?_, ?_, hhold, frames, fun hc => ?_, ?_, ?_⟩
+  · intro a ha live
+    have saved := (carry a ha).elim (fun prior => old.saved a prior (hlast ▸ live)) id
+    exact ⟨saved.wait, saved.last.trans hlast.symm, saved.frames, fun g hg i hi => (saved.children g hg i hi).set r⟩
   · rw [hred]; exact old.redirect
   · rw [hwit]; exact old.within
   · rw [hcomp'] at hc; cases hc
@@ -425,10 +450,13 @@ theorem ShapeL.step {xs : List (Strand P)} {st st' : Strand P}
       Joining tc prog nodeOf xs g ids next) ∨
       (∃ g rest o h seen next, st'.frames = g :: rest ∧ st'.mode = .atomic o h seen next ∧ st'.holding = [] ∧
         AtomicWait prog nodeOf g next) ∨ HostWaits st')
-    (children : ∀ g ∈ st'.frames, ∀ i ∈ g.children, ChildOf tc prog nodeOf xs g i) :
+    (children : ∀ g ∈ st'.frames, ∀ i ∈ g.children, ChildOf tc prog nodeOf xs g i)
+    (memberEq : st'.member = st.member := by rfl)
+    (carry : ∀ a, st'.attempt = some a → st.attempt = some a ∨
+      Saved tc prog nodeOf xs st.frames a := by exact fun _ h => .inl h) :
     ShapeL tc prog nodeOf (setL xs st') :=
   hsh.stepHold hst hmem hid hres hred hwit (by rw [hhold]; exact (hsh.2.2 st hmem).holding) hcomp' hcomp hr'
-    hlast frames mode children
+    hlast frames mode children memberEq carry
 
 omit [DecidableEq Ty] in
 /-- A strand replaced by its last return or the last step of its cleanup. -/
@@ -437,10 +465,15 @@ theorem ShapeL.finish {xs : List (Strand P)} {st st' : Strand P}
     (hid : st'.id = st.id) (hres : st'.resultTo = st.resultTo) (hred : st'.redirect = st.redirect)
     (hwit : st'.within = st.within) (hhold : st'.holding = st.holding)
     (hframes : st'.frames = []) (hmode : st'.mode = .run)
-    (hfit : ∀ d t, st.resultTo = some d → ResultFits tc prog nodeOf st t → ResultFits tc prog nodeOf st' t) :
+    (hfit : ∀ d t, st.resultTo = some d → ResultFits tc prog nodeOf st t → ResultFits tc prog nodeOf st' t)
+    (memberEq : st'.member = st.member := by rfl) :
     ShapeL tc prog nodeOf (setL xs st') := by
   have old := hsh.2.2 st hmem
-  refine hsh.set ⟨hst, hid, hres, hfit⟩ ⟨?_, ?_, ?_, ?_, fun _ => hframes, .inl hmode, ?_⟩
+  refine hsh.set ⟨hst, hid, hres, hfit⟩
+    ⟨memberEq.trans old.context, ?_, ?_, ?_, ?_, ?_, fun _ => hframes, .inl hmode, ?_⟩
+  · intro _ _ live
+    rw [hframes] at live
+    cases live
   · rw [hred]; exact old.redirect
   · rw [hwit]; exact old.within
   · rw [hhold]; exact old.holding
@@ -832,6 +865,65 @@ theorem tail_joined {entry : P} {args : List (String × Held)} {rel : List (Plac
   · rename_i none
     simpa using none
 
+/-- Return after writing the caller's destinations. A retry filters
+only completed private members, never a context. -/
+inductive Resumes (xs : List (Strand P)) (st : Strand P) : List (Strand P) → Prop where
+  | ordinary : Resumes xs st (setL xs st)
+  | success (a : GuardAttempt P) (active : st.attempt = some a) :
+      Resumes xs st (setL xs { st with attempt := none, readOnly := a.header.readOnly })
+  | retry (a : GuardAttempt P) (active : st.attempt = some a)
+      (privateOnly : ∀ t ∈ xs, a.child t.id = true → t.member = true)
+      (states : Option (List (Option Held))) (turn : Option Nat) :
+      Resumes xs st (setL (xs.filter fun t => !a.child t.id) { st with
+        attempt := none
+        frames := a.frames
+        mode := .atomic a.target a.header [] a.entry
+        holding := []
+        readOnly := false
+        waitStates := states
+        waitTurn := turn })
+
+theorem resume_strandList {order : List StrandId} {ds : List Place}
+    (h : resumeCaller order eff m1 st ds = .next m₂ e) :
+    Resumes m1.strands st m₂.strands := by
+  unfold resumeCaller at h
+  split at h
+  · rename_i a active
+    split at h
+    · unfold finishGuard at h
+      split at h
+      · cases h
+      · rename_i answer reads evaluated
+        let u := ({ m1 with store := m1.store.setRoot a.result none } : Machine P).emit st.id
+          (a.resultEvents reads)
+        have same : u.strands = m1.strands := Machine.emit_strands _ _ _
+        simp only [settleGuard] at h
+        split at h
+        · cases h
+          rw [setStrand_strands, Machine.emit_strands, Machine.emit_strands]
+          exact .success a active
+        · by_cases ready : a.canRetire u st.id = true
+          · rw [ite_eq_left ready] at h
+            cases h
+            rw [setStrand_strands]
+            have filtered : (a.retire u).strands = m1.strands.filter (fun t => !a.child t.id) :=
+              congrArg (List.filter (fun t : Strand P => !a.child t.id)) same
+            rw [filtered]
+            refine .retry a active ?_ _ _
+            intro t ht child
+            cases mem : t.member with
+            | true => rfl
+            | false =>
+              have bad : u.strands.any a.usesPrivate = true :=
+                List.any_eq_true.mpr ⟨t, same.symm ▸ ht, by simp [GuardAttempt.usesPrivate, child, mem]⟩
+              simp [GuardAttempt.canRetire, bad] at ready
+          · rw [ite_eq_right ready] at h
+            cases h
+    · cases h
+      exact .ordinary
+  · cases h
+    exact .ordinary
+
 /-- A return keeps the strands, finishes the strand, queues the release of
 its unreceived result, or resumes the caller below. A result the finished
 strand holds is the first value returned. -/
@@ -844,7 +936,7 @@ theorem ret_strands {r : List Owned}
         frames := []
         resultRelease := none
         pending := [.release (discardedResultPlace f.act) walk, .drop f.act] }) ∨
-      ∃ g rest, callers = g :: rest ∧ m₂.strands = setL m1.strands { st with frames := g :: rest } := by
+      ∃ g rest, callers = g :: rest ∧ Resumes m1.strands { st with frames := g :: rest } m₂.strands := by
   cases callers with
   | nil =>
     simp only [applyControl] at h
@@ -864,16 +956,11 @@ theorem ret_strands {r : List Owned}
                | none => rw [hh] at hx; cases hx
                | some v => rw [hh] at hx; cases hx; exact ⟨v, rfl, rfl⟩))
   | cons g rest =>
-    simp only [applyControl] at h
-    repeat' split at h
-    all_goals first
-      | (cases h; done)
-      | (cases h; left; simp only [Machine.emit_strands]; done)
-      | (cases h
-         refine .inr (.inr (.inr ⟨g, rest, rfl, ?_⟩))
-         have hs := writePairs_strands ‹writePairs _ _ _ _ = .ok _›
-         simp only [setStrand_strands, hs, Machine.dropActivation, Machine.dropActivations,
-           Machine.emit_strands])
+    obtain ⟨y, wrote, resume, _⟩ := applyControl_ret_cons h
+    have ret := resume_strandList resume
+    rw [writePairs_strands wrote] at ret
+    simp only [Machine.dropActivation, Machine.dropActivations, Machine.emit_strands] at ret
+    exact .inr (.inr (.inr ⟨g, rest, rfl, ret⟩))
 
 theorem ctlCreate_strands {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place} {n : P}
     (h : applyControl env m1 st f callers (.create kind walk value dest n) accs eff = .next m₂ e) :
@@ -884,10 +971,11 @@ theorem ctlCreate_strands {kind : ObjKind} {walk : Owned → List ObjId} {value 
     (rw [setStrand_strands, setCounts_strands, create_strands (by assumption)]) <;> rfl
   · cases h
 
-theorem start_strands {entry n : P} {args : List (String × Held)} {dest : Option Place}
+theorem start_strands_saved {entry n : P} {args : List (String × Held)} {dest : Option Place}
     {walk : Option (Owned → List ObjId)}
     (h : applyControl env m1 st f callers (.start entry args dest n walk) accs eff = .next m₂ e) :
-    ∃ S : Strand P, m₂.strands = setL (m1.strands ++ [S])
+    ∃ S : Strand P, S.member = false ∧ S.attempt = none ∧
+      m₂.strands = setL (m1.strands ++ [S])
         { st with frames := { f with point := n, children := f.children ++ [S.id] } :: callers } ∧
       S.id = f.origin ++ [(m1.counts f.origin).started] ∧
       S.frames = [{ point := entry, act := (S.id, 0), origin := S.id }] ∧ S.resultTo = dest ∧
@@ -898,8 +986,20 @@ theorem start_strands {entry n : P} {args : List (String × Held)} {dest : Optio
   refine ⟨{ id := f.origin ++ [(m1.counts f.origin).started],
             frames := [{ point := entry, act := (f.origin ++ [(m1.counts f.origin).started], 0),
                          origin := f.origin ++ [(m1.counts f.origin).started] }],
-            resultTo := dest, resultRelease := walk }, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+            resultTo := dest, resultRelease := walk }, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   (rw [setStrand_strands, Machine.emit_strands, setCounts_strands]) <;> rfl
+
+theorem start_strands {entry n : P} {args : List (String × Held)} {dest : Option Place}
+    {walk : Option (Owned → List ObjId)}
+    (h : applyControl env m1 st f callers (.start entry args dest n walk) accs eff = .next m₂ e) :
+    ∃ S : Strand P, m₂.strands = setL (m1.strands ++ [S])
+        { st with frames := { f with point := n, children := f.children ++ [S.id] } :: callers } ∧
+      S.id = f.origin ++ [(m1.counts f.origin).started] ∧
+      S.frames = [{ point := entry, act := (S.id, 0), origin := S.id }] ∧ S.resultTo = dest ∧
+      S.mode = .run ∧ S.completed = false ∧ S.result = none ∧ S.redirect = [] ∧ S.within = [] ∧
+      S.holding = [] := by
+  obtain ⟨z, _, _, restEq⟩ := start_strands_saved h
+  exact ⟨z, restEq⟩
 
 theorem ctlShare_strands {o : ObjId} {dest : Place} {n : P}
     (h : applyControl env m1 st f callers (.share o dest n) accs eff = .next m₂ e) :
@@ -1061,13 +1161,14 @@ theorem joinResults_strands {s : StrandId} {r : StrandReach} :
 
 /-- The joining step of a strand waiting at a join replaces it by one that
 runs rows at the join's next point. -/
-theorem joining_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
+theorem joining_strands_saved {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
     {st : Strand P} {e : List Effect} {ids : List StrandId} {next : P} {g : Frame P}
     {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
     (hm : st.mode = .joining ids [] next) (hfr : st.frames = g :: rest)
     (h : stepStrand c env m s = .next m₂ e) :
-    ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ (st'.id = st.id ∧ st'.resultTo = st.resultTo ∧
+    ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ st'.member = st.member ∧ st'.attempt = st.attempt ∧
+      (st'.id = st.id ∧ st'.resultTo = st.resultTo ∧
       st'.redirect = st.redirect ∧ st'.within = st.within ∧ st'.holding = st.holding ∧
       st'.completed = false ∧ st'.result = st.result ∧ st'.mode = .run ∧
       st'.frames = { g with point := next } :: rest) := by
@@ -1084,9 +1185,63 @@ theorem joining_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Mach
     · cases h
   · cases h
 
+theorem joining_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
+    {st : Strand P} {e : List Effect} {ids : List StrandId} {next : P} {g : Frame P}
+    {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
+    (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
+    (hm : st.mode = .joining ids [] next) (hfr : st.frames = g :: rest)
+    (h : stepStrand c env m s = .next m₂ e) :
+    ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ (st'.id = st.id ∧ st'.resultTo = st.resultTo ∧
+      st'.redirect = st.redirect ∧ st'.within = st.within ∧ st'.holding = st.holding ∧
+      st'.completed = false ∧ st'.result = st.result ∧ st'.mode = .run ∧
+      st'.frames = { g with point := next } :: rest) := by
+  obtain ⟨z, set, _, _, restEq⟩ := joining_strands_saved hend hs hc hx hp hm hfr h
+  exact ⟨z, set, restEq⟩
+
 /-- A step of a strand waiting at an atomic statement reads a word of its
 guard, waits to try again, reserves the states for a guard call or takes
 effect. In both running cases it holds the states at the next point. -/
+theorem atomic_record_saved {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
+    {st : Strand P} {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
+    {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
+    (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
+    (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest)
+    (h : stepStrand c env m s = .next m₂ e) :
+    ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ st'.member = st.member ∧
+      (st'.attempt = st.attempt ∨ ∀ a, st'.attempt = some a → a.frames = st.frames ∧ a.entry = next) ∧
+      (st'.id = st.id ∧ st'.resultTo = st.resultTo ∧
+      st'.redirect = st.redirect ∧ st'.within = st.within ∧ st'.completed = false ∧
+      st'.result = st.result ∧ st'.pending = [] ∧
+      ((st'.holding = st.holding ∧ st'.frames = st.frames ∧ ∃ seen', st'.mode = .atomic o hd seen' next) ∨
+        (st'.holding = hd.held o ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: rest))) := by
+  simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
+  simp only [atomicStep] at h
+  split at h
+  · split at h
+    · cases h
+      exact pick (Machine.emit_strands _ _ _) ⟨rfl, .inl rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
+    · cases h
+  · split at h
+    · cases h
+    · split at h
+      · split at h
+        · cases h
+        · simp only [hfr] at h
+          cases h
+          refine pick rfl ⟨rfl, .inr ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inr ⟨rfl, rfl, rfl⟩⟩
+          intro a eq
+          obtain rfl := Option.some.inj eq
+          exact ⟨hfr.symm, rfl⟩
+      · split at h
+        · cases h
+        · cases h
+          refine pick (Machine.emit_strands _ _ _) ⟨?_, .inl ?_, ?_⟩
+          all_goals simp [Strand.goto, hfr]
+        · split at h
+          · cases h
+            exact pick rfl ⟨rfl, .inl rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
+          · cases h
+
 theorem atomic_record {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
     {st : Strand P} {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
@@ -1098,30 +1253,8 @@ theorem atomic_record {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machin
       st'.result = st.result ∧ st'.pending = [] ∧
       ((st'.holding = st.holding ∧ st'.frames = st.frames ∧ ∃ seen', st'.mode = .atomic o hd seen' next) ∨
         (st'.holding = hd.held o ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: rest))) := by
-  simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
-  simp only [atomicStep] at h
-  split at h
-  · split at h
-    · cases h
-      exact pick (Machine.emit_strands _ _ _) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
-    · cases h
-  · split at h
-    · cases h
-    · split at h
-      · split at h
-        · cases h
-        · simp only [hfr] at h
-          cases h
-          exact pick rfl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inr ⟨rfl, rfl, rfl⟩⟩
-      · split at h
-        · cases h
-        · cases h
-          refine pick (Machine.emit_strands _ _ _) ?_
-          simp [Strand.goto, hfr]
-        · split at h
-          · cases h
-            exact pick rfl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
-          · cases h
+  obtain ⟨z, set, _, _, restEq⟩ := atomic_record_saved hend hs hc hx hp hm hfr h
+  exact ⟨z, set, restEq⟩
 
 theorem atomic_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
     {st : Strand P} {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
@@ -1268,7 +1401,7 @@ theorem start_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqR
   intro x hx
   simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
   subst hx
-  refine ⟨rfl, rfl, List.nodup_nil, ?_, (fun h => by cases h), .inl rfl, ?_⟩
+  refine ⟨rfl, (fun _ h => by cases h), rfl, rfl, List.nodup_nil, ?_, (fun h => by cases h), .inl rfl, ?_⟩
   · intro g hg
     simp only [List.mem_singleton] at hg
     subst hg
@@ -1324,6 +1457,47 @@ theorem row_stays {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRun
   · obtain ⟨k, next⟩ := row_onward hreal hrun res here n mem fn j point
     exact fst_eq next point
   · exact (library.stays _ _ _ res n mem).2
+
+omit [DecidableEq Ty] in
+theorem lastFn_present {f : Frame P} {fs : List (Frame P)} (atf : AtFunctions nodeOf (f :: fs)) :
+    (lastFn nodeOf (f :: fs)).isSome = true := by
+  induction fs generalizing f with
+  | nil => exact atf f List.mem_cons_self
+  | cons g gs ih =>
+    rw [lastFn_cons_cons]
+    exact ih fun x hx => atf x (List.mem_cons_of_mem _ hx)
+
+omit [DecidableEq Ty] in
+theorem ShapeL.returned {xs ys : List (Strand P)} {st : Strand P} {f g : Frame P}
+    {rest : List (Frame P)} {steps : Nat} {ws : List (ActId × List WindowExtent)}
+    (shape : ShapeL tc prog nodeOf xs) (found : strandAt xs st.id = some st) (mem : st ∈ xs)
+    (running : st.mode = .run) (live : st.completed = false) (frames : st.frames = f :: g :: rest)
+    (resume : Resumes xs { st with frames := g :: rest, steps, windows := ws } ys) :
+    ShapeL tc prog nodeOf ys := by
+  have old := shape.2.2 st mem
+  have tail : AtFunctions nodeOf (g :: rest) :=
+    fun p hp => old.frames p (by rw [frames]; exact List.mem_cons_of_mem _ hp)
+  have kids : ∀ p ∈ g :: rest, ∀ i ∈ p.children, ChildOf tc prog nodeOf xs p i :=
+    fun p hp => old.children p (by rw [frames]; exact List.mem_cons_of_mem _ hp)
+  have last : lastFn nodeOf (g :: rest) = lastFn nodeOf st.frames := by rw [frames, lastFn_cons_cons]
+  cases resume with
+  | ordinary => exact shape.step found mem rfl rfl rfl rfl rfl live live rfl last tail (.inl running) kids
+  | success a active =>
+    exact shape.step found mem rfl rfl rfl rfl rfl live live rfl last tail (.inl running) kids
+      rfl (fun _ eq => by cases eq)
+  | retry a active privateOnly states turn =>
+    have keep : xs.filter (fun t => !a.child t.id) = xs := by
+      apply List.filter_eq_self.mpr
+      intro t ht
+      cases hit : a.child t.id with
+      | false => rfl
+      | true => exact False.elim (Bool.false_ne_true ((shape.2.2 t ht).context.symm.trans (privateOnly t ht hit)))
+    rw [keep]
+    have saved := old.saved a active (by rw [← last]; exact lastFn_present tail)
+    obtain ⟨p, ps, stack, wait⟩ := saved.wait
+    exact shape.stepHold found mem rfl rfl rfl rfl List.nodup_nil live live rfl saved.last saved.frames
+      (.inr (.inr (.inl ⟨p, ps, a.target, a.header, [], a.entry, stack, rfl, rfl, wait⟩)))
+      saved.children rfl (fun _ eq => by cases eq)
 
 /-- A step of any strand from a machine a realized run reaches keeps the
 shape. -/
@@ -1511,14 +1685,8 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
                 rw [unbound] at bound
                 cases bound
               · subst hcn
-                unfold StrandsShape; rw [h2, hM1s]
-                refine hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl ?_ ?_ (.inl hmode) ?_
-                · show lastFn R.nodeOf (g :: rest) = _
-                  rw [hfr, lastFn_cons_cons]
-                · intro g' hg'
-                  exact atf g' (List.mem_cons_of_mem _ hg')
-                · intro g' hg' i hi
-                  exact kc g' hg' i hi
+                rw [hM1s] at h2
+                exact hsh'.returned hst hmem hmode hcomp hfr h2
             | _ => exact (Bool.false_ne_true (library.control res)).elim
           rw [hex] at hrz
           obtain ⟨cx, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hrz
@@ -1608,14 +1776,8 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
               rw [unbound] at bound
               cases bound
             · subst hcn
-              unfold StrandsShape; rw [h2, hM1s]
-              refine hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl ?_ ?_ (.inl hmode) ?_
-              · show lastFn R.nodeOf (g :: rest) = _
-                rw [hfr, lastFn_cons_cons]
-              · intro g' hg'
-                exact atf g' (List.mem_cons_of_mem _ hg')
-              · intro g' hg' i hi
-                exact kc g' hg' i hi
+              rw [hM1s] at h2
+              exact hsh'.returned hst hmem hmode hcomp hfr h2
           | create kind w v dest n =>
             obtain ⟨k, hn⟩ := stays
             obtain ⟨a1, a2, a3⟩ := here n k hn
@@ -1625,8 +1787,8 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
           | start entry args dest n walk =>
             obtain ⟨k, hn⟩ := stays
             obtain ⟨f', eargs, d, hl, hentry, hdest⟩ := controlMatches_start hcm
-            obtain ⟨S, h2, hSid, hSfr, hSres, hSmode, hScomp, hSresult, hSred, hSwit, hShold⟩ :=
-              start_strands hss
+            obtain ⟨S, ctx, noAttempt, h2, hSid, hSfr, hSres, hSmode, hScomp, hSresult, hSred, hSwit, hShold⟩ :=
+              start_strands_saved hss
             rw [hM1s] at h2
             rw [hM1c] at hSid
             unfold StrandsShape; rw [h2]
@@ -1643,7 +1805,7 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
                 have := OwnProgram.sequential_node hq hb hnd _ (Ev.mem_of_getLast? hl)
                 simp [Ev.concurrent] at this
             have hSshape : StrandShape R.tc R.prog R.nodeOf (m.strands ++ [S]) S := by
-              refine ⟨hSred, hSwit, by rw [hShold]; exact List.nodup_nil, ?_,
+              refine ⟨ctx, (fun _ h => by rw [noAttempt] at h; cases h), hSred, hSwit, by rw [hShold]; exact List.nodup_nil, ?_,
                 fun h => Bool.noConfusion (hScomp.symm.trans h), .inl hSmode, ?_⟩
               · rw [hSfr]
                 intro g hg
@@ -1798,12 +1960,13 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
               · simp at hi
               · exact kc g hg i hi
           | overlap => exact False.elim stays
-    · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
-        joining_strands hend hs hcomp hexh hp hmode hfr hss
+    · obtain ⟨st', h2, memberEq, sameAttempt, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
+        joining_strands_saved hend hs hcomp hexh hp hmode hfr hss
       obtain ⟨fn, j, b, node, hg, hb, hnd, ⟨k, hn, _⟩, _, _⟩ := hjoin
       unfold StrandsShape; rw [h2]
       have atg : AtFunctions R.nodeOf (g :: rest) := by rw [← hfr]; exact hshape.frames
       refine hsh'.step hst hmem hid hres hred hwit hhold hcp hcomp hrs ?_ ?_ (.inl hmd) ?_
+        memberEq (fun _ eq => .inl (sameAttempt.symm.trans eq))
       · rw [hfr', hfr]
         exact lastFn_head (fst_eq hn hg)
       · rw [hfr']
@@ -1818,17 +1981,28 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
         · exact (hshape.children g (by rw [hfr]; exact List.mem_cons_self) i hi).repoint
             { g with point := next } rfl (same_fn hg hn)
         · exact hshape.children g' (by rw [hfr]; exact List.mem_cons_of_mem _ hg') i hi
-    · obtain ⟨st', h2, hid, hres, hred, hwit, hcp, hrs, hcase⟩ :=
-        atomic_strands hend hs hcomp hexh hp hmode hfr hss
+    · obtain ⟨st', h2, memberEq, saved, hid, hres, hred, hwit, hcp, hrs, _, hcase⟩ :=
+        atomic_record_saved hend hs hcomp hexh hp hmode hfr hss
+      have carry : ∀ a, st'.attempt = some a → st.attempt = some a ∨
+          Saved R.tc R.prog R.nodeOf m.strands st.frames a := by
+        intro a active
+        rcases saved with same | new
+        · exact .inl (same.symm.trans active)
+        obtain ⟨stack, point⟩ := new a active
+        right
+        rw [← stack] at hfr
+        refine ⟨⟨g, rest, hfr, point.symm ▸ hwait⟩, by rw [stack], ?_, ?_⟩
+        · rw [stack]; exact hshape.frames
+        · rw [stack]; exact hshape.children
       unfold StrandsShape; rw [h2]
       have atg : AtFunctions R.nodeOf (g :: rest) := by rw [← hfr]; exact hshape.frames
       rcases hcase with ⟨hh, hf', seen', hmd⟩ | ⟨hh, hmd, hf'⟩
       · refine hsh'.step hst hmem hid hres hred hwit hh hcp hcomp hrs (by rw [hf']) (by rw [hf']; exact hshape.frames)
-          (.inr (.inr (.inl ⟨g, rest, o, hd, seen', next, by rw [hf', hfr], hmd, hh.trans hh0, hwait⟩))) ?_
+          (.inr (.inr (.inl ⟨g, rest, o, hd, seen', next, by rw [hf', hfr], hmd, hh.trans hh0, hwait⟩))) ?_ memberEq carry
         rw [hf']
         exact hshape.children
       · obtain ⟨fn, j, b, node, hg, hb, hnd, ⟨k, hn, _⟩, _⟩ := hwait
-        refine hsh'.stepHold hst hmem hid hres hred hwit (by rw [hh]; exact hd.held_nodup o) hcp hcomp hrs ?_ ?_ (.inl hmd) ?_
+        refine hsh'.stepHold hst hmem hid hres hred hwit (by rw [hh]; exact hd.held_nodup o) hcp hcomp hrs ?_ ?_ (.inl hmd) ?_ memberEq carry
         · rw [hf', hfr]
           exact lastFn_head (fst_eq hn hg)
         · rw [hf']
