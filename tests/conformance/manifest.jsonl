@@ -1182,6 +1182,7 @@
 {"id":"prog3-neg-two-inputs","rules":["PROG-3"],"expect":{"kind":"reject","rule":"PROG-3","span":{"end":7,"start":3}},"status":"runnable","doc":"Invocation supplies at most one input."}
 {"id":"prog3-neg-scalar","rules":["PROG-3"],"expect":{"kind":"reject","rule":"PROG-3","span":{"end":7,"start":3}},"status":"runnable","doc":"A scalar cannot replace the process input."}
 {"id":"prog3-neg-homonym","rules":["PROG-3"],"expect":{"kind":"reject","rule":"PROG-3","span":{"end":42,"start":38}},"status":"runnable","doc":"A local Inputs declaration is distinct from the standard process type."}
+{"id":"prog3-neg-alias-of-another-type","rules":["PROG-3","MOD-4"],"expect":{"kind":"reject","rule":"PROG-3","span":{"end":40,"start":36}},"status":"runnable","doc":"An alias spelled Inputs of another standard type is that type, not the process input."}
 {"id":"prog3-neg-results","rules":["PROG-3"],"expect":{"kind":"reject","rule":"PROG-3","span":{"end":7,"start":3}},"status":"runnable","doc":"The entry reports exactly one result."}
 {"id":"fn1-pos-generic-main","rules":["PROG-3","FN-1","FN-2"],"expect":{"kind":"reject","rule":"PROG-3","span":{"end":7,"start":3}},"status":"runnable","doc":"A generic bundle main fails even with no arguments and the required exit status."}
 {"id":"const2-pos-struct-field-labels","rules":["CONST-2","REL-3"],"expect":{"kind":"accept"},"status":"runnable","doc":"Struct constant labels remain field labels when the ordinary prelude and postcondition formation are present. This variant is accepted without native construction."}

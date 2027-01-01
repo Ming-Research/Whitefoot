@@ -226,3 +226,65 @@ fn an_entry_signature_is_judged_between_resolution_and_the_bodies() {
         assert_eq!(rule(helper, wrong), expected, "{helper}");
     }
 }
+
+/// [DIAG-4] PROG-3 is judged in the signature closure stage, and each rule
+/// below says that its fault is judged in the semantic stage, which begins
+/// only once signature closure has succeeded over the whole unit. So a wrong
+/// entry is the rejection whichever of them the unit also has, before or
+/// after it. Beside a fitting entry each fault is rejected by its own rule.
+#[test]
+fn a_wrong_entry_precedes_every_semantic_fault_of_a_declaration() {
+    let fitting = "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
+    let wrong = "fn main() -> status: unit pure {\n  return unit;\n}\n";
+    let reported = |source: &str| {
+        let failure = crate::check(
+            &[crate::SourceInput::new("entry.wf", source.as_bytes())],
+            crate::CompilerLimits::default(),
+        )
+        .expect_err("the source has a fault");
+        failure.rule_id().unwrap_or("no rule").to_owned()
+    };
+    let mut misplaced = Vec::new();
+    for (rule, fault) in [
+        // An effect entry whose root is a by-value parameter.
+        (
+            "EFF-1",
+            "fn helper(args: std::text::Args) -> result: unit reads(args) {\n  return unit;\n}\n",
+        ),
+        // A nominal type among its own owned parts.
+        ("TYPE-2", "struct Loop {\n  next: Loop;\n}\n"),
+        // A constant whose value has another type.
+        ("CONST-2", "const wide: u8 = 1_u16;\n"),
+        // A binding with no entry for a member of its interface.
+        (
+            "FN-3",
+            "interface Single {\n  fn value() -> result: i32 pure;\n}\n\nbinding First : Single {\n}\n",
+        ),
+        // A tail call that is not the sole expression of its return.
+        (
+            "FN-10",
+            "fn walk(n: u64) -> result: u64 pure {\n  let next = musttail walk(n: n);\n  return next;\n}\n",
+        ),
+    ] {
+        assert_eq!(reported(&format!("{fault}\n{fitting}")), rule, "{fault}");
+        for (place, found) in [
+            ("before", reported(&format!("{fault}\n{wrong}"))),
+            ("after", reported(&format!("{wrong}\n{fault}"))),
+        ] {
+            if found != "PROG-3" {
+                misplaced.push(format!("{rule} written {place} the entry: {found}"));
+            }
+        }
+    }
+    // One header with both faults: its row is judged after its signature.
+    let found = reported(
+        "fn main(args: std::text::Args) -> status: std::process::ExitStatus reads(args) {\n  return std::process::exit_status(code: 0_u8);\n}\n",
+    );
+    if found != "PROG-3" {
+        misplaced.push(format!("the entry's own row: {found}"));
+    }
+    assert!(
+        misplaced.is_empty(),
+        "a semantic fault was reported in place of PROG-3: {misplaced:#?}"
+    );
+}
