@@ -77,12 +77,14 @@ theorem matched_direct {rd : ActReads σ} {e p : Tree} (direct : Direct prm sp s
     unfold operandsOf at operand
     rw [hk] at operand
     cases List.mem_singleton.1 operand
-    cases moved
+    obtain ⟨_, _, _, _, kids⟩ := RootTypes.moved_shape moved
+    cases kids
   · next p' hk =>
     unfold operandsOf at operand
     rw [hk] at operand
     cases List.mem_singleton.1 operand
-    cases moved
+    obtain ⟨_, _, _, _, kids⟩ := RootTypes.moved_shape moved
+    cases kids
   · cases through
 
 /-- The binders of a match's arms, its edges being those of phase 0 where one refers

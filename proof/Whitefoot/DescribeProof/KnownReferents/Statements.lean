@@ -519,10 +519,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
           have place := (RootTypes.back_dispatch reads hf hs back dispatched expr through).1
           refine ⟨named, matched_parts through place, fun b steps scope from_ inside =>
             matched_run through place from_ inside (by rw [scope]; rfl) made ?_⟩
-          have short := Nat.le_trans (List.length_filter_le (fun a : Act σ => match a with
-            | .write .. => true
-            | _ => false) (acts.drop (acts.length - 1))) (Nat.le_of_eq List.length_drop)
-          omega
+          exact Nat.sub_le_sub_left (Nat.le_trans (List.length_filter_le _ _) (by rw [List.length_drop]; omega)) _
         · exact edges_nil
     · exact edges_nil
   · have back := row.other (by rw [dispatched]; decide)

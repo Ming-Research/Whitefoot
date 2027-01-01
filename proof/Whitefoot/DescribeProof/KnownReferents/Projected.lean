@@ -475,7 +475,7 @@ theorem selected_source (reads : StateReading src prm sp bound) (hf : f ∈ src.
       cases start
       obtain ⟨path, sel, hit⟩ := Option.bind_eq_some_iff.1 hit
       cases hit
-      exact ⟨{ root := b }, [], path, rfl, wild_selected sel, rfl, rfl, fun bad => by cases bad, fun _ => rfl⟩
+      exact ⟨{ root := b }, [], path, rfl, wild_selected sel, rfl, rfl, fun bad => (by cases bad), fun _ => rfl⟩
     | cons a rest =>
       dsimp only at hit
       split at hit
@@ -649,8 +649,7 @@ theorem SourceOf.plain (S : SourceOf cells f r rp q s p payload y b steps) (run 
       · obtain ⟨_, _, _, kids, _⟩ := step
         rw [eq] at kids
         cases kids
-      · rw [range _ mem] at step
-        cases step.ranged.symm.trans (range _ mem)
+      · cases step.ranged.symm.trans (range _ mem)
   · cases h : entriesBorrow? key p with
     | none => rfl
     | some _ =>

@@ -191,7 +191,7 @@ theorem matched_run {refOf : σ.Ty → Option σ.Ty} {name b : String} {steps : 
     obtain ⟨⟨_, at_⟩, got, found⟩ := Option.bind_eq_some_iff.1 found
     have under := (places_made fuel).1 _ _ _ _ _ _ from_ got
     obtain ⟨root, reached, _⟩ := under.within inside
-    simp only [root, reached, Option.or_some] at found
+    simp only [root, reached] at found
     cases found
     unfold Matched.payload at pay
     simp only [on, Bool.not_true, Bool.false_eq_true, ite_false] at pay

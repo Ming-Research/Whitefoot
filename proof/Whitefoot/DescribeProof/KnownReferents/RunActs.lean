@@ -68,7 +68,7 @@ theorem steps_plain {name : String} {fuel j : Nat} {steps : List Tree} {as : Lis
   induction steps generalizing path with
   | nil =>
     cases path with
-    | nil => exact ⟨fun _ mem => by cases mem, fun _ _ mem => by cases mem⟩
+    | nil => exact ⟨fun _ mem => (by cases mem), fun _ _ mem => (by cases mem)⟩
     | cons _ _ => exact False.elim each
   | cons s rest ih =>
     cases path with
@@ -156,7 +156,9 @@ theorem source_known {run : RunBorrow} {q : PlaceAt} {ty : σ.Ty} {made : RunSou
     · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
       obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
       cases found
-      simp [keeps] at open_
+      have open_ : ((q.referent.filter fun r => !r.path.contains (.index "*")).map fun r => (r.root, r.path)) = none := open_
+      rw [keeps] at open_
+      cases open_
     · split at found
       · cases found
         cases open_
@@ -343,11 +345,11 @@ theorem run_no_descriptor {p : Tree} {run : RunBorrow} (borrows : runBorrow? p =
     dsimp only at desc
     split at desc
     · next hk =>
-      cases kids.symm.trans hk
+      rw [(List.cons.inj (List.cons.inj (kids.symm.trans hk)).2).2] at ends
       cases ends
     · next hk =>
-      cases kids.symm.trans hk
-      cases ends
+      rw [(List.cons.inj (List.cons.inj (kids.symm.trans hk)).2).2] at ends
+      cases List.mem_singleton.1 (List.mem_of_find?_eq_some ends)
     · cases desc
 
 /-- The run a place ends in, where the source names the place. -/
@@ -359,7 +361,8 @@ theorem PlaceFrom.run {p : Tree} {b : String} {steps : List Tree} {run : RunBorr
   rw [kids] at last
   rcases last_step steps with rfl | ⟨front, l, rfl⟩
   · obtain ⟨_, _, _, shape, _⟩ := step
-    cases Option.some.inj last
+    have eq : Tree.node "pbase" [.leaf y] = run.step := Option.some.inj last
+    rw [← eq] at shape
     cases shape
   · have same : l = run.step := by
       rw [← List.cons_append, List.getLast?_concat] at last
@@ -403,7 +406,8 @@ theorem measure_made {name b : String} {fuel : Nat} {p base : Tree} {how : Measu
       refine ⟨as, _, rfl, ?_⟩
       have name_ : holder name (above ++ [run.step]) = name ++ " run" := by
         unfold holder
-        exact ite_eq_left (List.any_eq_true.2 ⟨_, List.mem_append_right _ List.mem_cons_self, ranged⟩)
+        exact ite_eq_left (show ((above ++ [run.step]).any fun s => hasNode s.kids "range_tail") = true from
+          List.any_eq_true.2 ⟨run.step, List.mem_append_right _ List.mem_cons_self, ranged⟩)
       rw [name_]
       exact (places_made fuel).2 _ _ _ _ _ _ _ under h
     · obtain ⟨⟨as, q⟩, h, got⟩ := Option.bind_eq_some_iff.1 got
@@ -524,15 +528,15 @@ theorem atom_run {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {f
                 · next key =>
                   cases desc : descriptorBorrow? (prm.storage src) p with
                   | some d =>
-                    cases (selector d rfl borrows desc l last).1.symm.trans key
+                    cases (selector d rfl borrows desc t last).1.symm.trans key
                   | none =>
                     have from_ := from_ desc
                     obtain ⟨y, kids, _⟩ := from_.kids
-                    have mem : l ∈ p.kids := List.mem_of_getLast? last
+                    have mem : t ∈ p.kids := List.mem_of_getLast? last
                     rw [kids] at mem
                     rcases List.mem_cons.1 mem with rfl | mem
                     · cases hk
-                    · obtain ⟨step, wild, no⟩ := from_.known l mem (by rw [hk]; rfl) (by unfold isReferentStep; rw [hk])
+                    · obtain ⟨step, wild, no⟩ := from_.known t mem (by rw [hk]; rfl) (by unfold isReferentStep; rw [hk])
                       simp only [wildStep, hk] at wild
                       split at wild
                       · cases wild
@@ -557,7 +561,7 @@ theorem atom_run {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {f
               · next l last =>
                 split at named
                 · cases named
-                  cases (selector d rfl borrows desc l last).2.symm.trans measure
+                  cases (selector d rfl borrows desc s last).2.symm.trans measure
                 · cases named
               · cases named
           have descriptor : (scopeReads prm sp src f q).descriptorFor p = some d := by
