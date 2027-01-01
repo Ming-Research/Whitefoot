@@ -587,6 +587,29 @@ private theorem atomic_silent [Code C P] {c : C} {env : Env} {sid : StrandId} {s
        · obtain ⟨_, _, rfl⟩ := List.mem_map.mp read
          simp)
 
+/-- A strand that owes nothing and runs no row only reads or writes
+plain results. It suffices to check those results at the source. -/
+theorem waiting_silent [Code C P] {c : C} {env : Env} {sid : StrandId} {st : Strand P}
+    {e : List Effect} (hs : m.strand? sid = some st) (hp : st.pending = [])
+    (wait : st.mode ≠ .run)
+    (joins : ∀ ids cells next, st.mode = .joining ids cells next → cells = [])
+    (results : ∀ x ∈ m.strands, ∀ v, x.result = some v → v.targets = none)
+    (host : ∀ k d w nx v, st.mode = .host k d w nx (some v) → v.targets = none)
+    (step : stepStrand c env m sid = .next n e) : Silent m.trace n.trace := by
+  obtain ⟨hend, ⟨x, look, hc⟩, hx⟩ := stepStrand_next_shape step
+  obtain rfl := Option.some.inj (hs.symm.trans look)
+  cases mode : st.mode with
+  | run => exact (wait mode).elim
+  | joining ids cells next =>
+    obtain rfl := joins ids cells next mode
+    exact join_silent hend hs hc hx hp mode results step
+  | atomic .. => exact atomic_silent hend hs hc hx hp mode step
+  | host k dest writes next produced =>
+    obtain ⟨v, m₁, out, hw, rfl⟩ := HostCalls.resume_step hend hs hc hx hp mode step
+    rw [installed_trace]
+    exact Silent.trans (emit_silent (by rfl) _ _ (by simp))
+      (life_write hw (host k dest writes next v (mode.trans (by rw [out]))))
+
 /-! ## What a step keeps of an activation -/
 
 /-- Every root a reference of activation `a` selects in the later store it

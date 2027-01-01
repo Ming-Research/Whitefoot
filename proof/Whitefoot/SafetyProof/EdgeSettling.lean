@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.FrameSteps
 public import Whitefoot.ViewsProof.Realized
 public import Whitefoot.DescribeProof.Others
 public import Whitefoot.DescribeProof.SiteRows
@@ -315,6 +316,28 @@ theorem Initial.source_checks {i : Input R} {d : Reading R} (entry : i.Initial d
 
 #print axioms Initial.source_checks
 
+private theorem Past.rows_before {i : Input R} {d : Reading R} {read : Event → Store}
+    (past : i.Past d read m) (ex : Execution i.code i.env (m :: xs)) (plain : i.Plain m xs)
+    (members : ∀ u ys, u :: ys <:+ xs →
+      (∃ y st g act, RunningFrame i.code i.env u y st g ∧ g.point.caller = some (.call act)) →
+      RowEvidence i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal u) :
+    letI := R.bodyTypes i.src
+    let A := i.real d
+    ∀ u ys, u :: ys <:+ xs → RowsRealize A.code A.env A.tc A.pr A.prog A.nodeOf A.val u := by
+  letI := R.bodyTypes i.src
+  intro u ys sub
+  apply rowEvidence_iff.mp
+  by_cases active : ∃ y st g act, RunningFrame i.code i.env u y st g ∧ g.point.caller = some (.call act)
+  · exact members u ys sub active
+  exact Past.ordinary_rows past ex plain sub active
+
+private theorem entry_reads_act (i : Input R) (d : Reading R) :
+    ∀ a, PointReading.act (Code.entry (P := SourcePt) (i.real d).code) a = a := by
+  intro a
+  let pt : SourcePt := Code.entry (R.code i.src)
+  change pt.callAct?.getD ((pt.inside.map (·.base)).getD a) = a
+  simp [pt, SourcePt.callAct?, SourcePt.inside, (R.code i.src).entry_caller]
+
 /-- Read a pending return through the ownership projection, including
 when a call member on another strand prevents a plain stack reading. -/
 theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event → Store}
@@ -349,18 +372,8 @@ theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event �
     MemberReturns R i.src m xs s f := by
   letI := R.bodyTypes i.src
   let A := i.real d
-  have atRow : ∀ u ys, u :: ys <:+ xs →
-      RowsRealize A.code A.env A.tc A.pr A.prog A.nodeOf A.val u := by
-    intro u ys sub
-    apply rowEvidence_iff.mp
-    by_cases active : ∃ y st g act, RunningFrame i.code i.env u y st g ∧ g.point.caller = some (.call act)
-    · exact members u ys sub active
-    exact Past.ordinary_rows past ex plain sub active
-  have entry : ∀ a, PointReading.act (Code.entry (P := SourcePt) A.code) a = a := by
-    intro a
-    let pt : SourcePt := Code.entry (R.code i.src)
-    change pt.callAct?.getD ((pt.inside.map (·.base)).getD a) = a
-    simp [pt, SourcePt.callAct?, SourcePt.inside, (R.code i.src).entry_caller]
+  have atRow := past.rows_before ex plain members
+  have entry := entry_reads_act i d
   obtain ⟨sizes, timed, boundaries⟩ := member_boundaries (A := A) entry ex none_ atRow
   constructor
   intro u prior _ _ _ _ _ _ _ _ _ atEnd _ _ _ _ _ _ _ _ _ _ _ prev n later eq same
@@ -546,6 +559,87 @@ private theorem trace_append_of_list {t u : History} {events : List Kernel.Event
   rw [← FrameStep.trace_toList_append] at append
   have roundtrip (a : History) : a.toList.toArray = a := by simp
   simpa only [roundtrip] using congrArg List.toArray append.symm
+
+/-- A later bind cannot restore the old last binding, even with
+identical targets and support, since its event index is new. -/
+private theorem no_new_bind {t : History} {r : Root} (events : List Kernel.Event)
+    (same : lastBind (t ++ events.toArray) r = lastBind t r) :
+    ∀ e ∈ events, ∀ ts b, e.kind ≠ .refBind r ts b := by
+  suffices aux : ∀ l : List Kernel.Event, lastBind (t ++ l.reverse.toArray) r = lastBind t r →
+      ∀ e ∈ l, ∀ ts b, e.kind ≠ .refBind r ts b by
+    intro e mem
+    exact aux events.reverse (by simpa using same) e (by simpa using mem)
+  intro l
+  induction l with
+  | nil => simp
+  | cons e l ih =>
+    intro kept
+    have push : t ++ (e :: l).reverse.toArray = (t ++ l.reverse.toArray).push e := by
+      apply Array.ext'
+      simp
+    rw [push, Creation.last_push] at kept
+    have quiet : ∀ ts b, e.kind ≠ .refBind r ts b := by
+      intro ts b kind
+      rw [kind] at kept
+      simp only [BEq.rfl, ↓reduceIte] at kept
+      have lt := OtherSteps.last_below kept.symm
+      simp only [Array.size_append] at lt
+      omega
+    intro z mem
+    rcases List.mem_cons.mp mem with eq | tail
+    · exact eq.symm ▸ quiet
+    refine ih ?_ z tail
+    split at kept
+    · rename_i q ts b kind
+      have ne : q ≠ r := fun eq => quiet ts b (eq ▸ kind)
+      simpa [ne] using kept
+    · exact kept
+
+/-- For a strand with no pending work, only running a row can
+introduce a binding. Join cells are excluded by earlier rows and
+the results at join and host resume are plain by frame reachability. -/
+theorem FixedSteps.of_rows {i : Input R} {d : Reading R} {read : Event → Store}
+    {x : String} (past : i.Past d read m) (ex : Execution i.code i.env (m :: xs))
+    (plain : i.Plain m xs) (none_ : NoneTaken m)
+    (places : RowsNameTheirPlaces (P := SourcePt) i.code i.env)
+    (members : ∀ u ys, u :: ys <:+ xs →
+      (∃ y st g act, RunningFrame i.code i.env u y st g ∧ g.point.caller = some (.call act)) →
+      RowEvidence i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal u)
+    (row : ∀ v u ys, v :: u :: ys <:+ m :: xs →
+      (∃ p a inputs, R.Traced i.src s act (u :: ys) p a inputs) →
+      FrameStep.Allocated u act →
+      ∀ t st, stepBy i.code i.env u t = some v → u.strand? t = some st → st.pending = [] →
+      st.mode = .run → ∀ e ∈ stepEvents u v, ∀ ts b, e.kind ≠ .refBind (.binding act x) ts b) :
+    FixedSteps R i.src m xs s act x := by
+  letI := R.bodyTypes i.src
+  apply FixedSteps.of_strands past ex places
+  intro v u ys sub trace allocated t st taken found due
+  by_cases runs : st.mode = .run
+  · exact row v u ys sub trace allocated t st taken found due runs
+  have prior : u :: ys <:+ xs := by
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · rw [(List.cons.inj eq).2]
+      exact List.suffix_refl _
+    exact (List.suffix_cons _ _).trans shorter
+  have earlier := (execution_tail (execution_suffix _ v (u :: ys) ex sub)).2
+  have reach := newest_reached earlier
+  have step : stepAt i.code i.env u (.strand t) = some v := taken
+  have localRows := places u v _ reach (past.earlier_race_free ex u ys prior) step
+  have refs := FrameReach.refs_reaches
+    (MemberRestriction.localRows (.step _ _ _ _ step (.refl _)) localRows) reach
+  have limit := none_.before reach (ObjectsMade.reaches_between xs m ex (prior.trans (List.suffix_cons _ _)))
+  have joins := (stood_on_history (A := i.real d) (entry_reads_act i d) earlier limit
+    (fun w zs part => past.rows_before ex plain members w zs
+      (part.trans ((List.suffix_cons u ys).trans prior)))).2
+  have mem : st ∈ u.strands := List.mem_of_find?_eq_some found
+  obtain ⟨events, append⟩ := StateOrder.step_pre reach step
+  rw [StepCounts.stepEvents_append append.symm]
+  apply no_new_bind
+  rw [← trace_append_of_list append]
+  obtain ⟨n, effects, raw, rfl⟩ := ConsumeKeeps.stepBy_commit taken
+  exact FrameSteps.waiting_silent found due runs (joins st mem) refs.result (refs.host st mem) raw _
+
+#print axioms FixedSteps.of_rows
 
 private theorem fixed_extension {env : Env} {start : EntryStart} {received : start.Formed}
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
