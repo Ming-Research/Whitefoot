@@ -114,12 +114,12 @@ def traceRun {C P : Type} [DecidableEq P] [Code C P] (b : ReadProgram.Built)
     (markedStart : Option (Machine P)) (inputs : Inputs) (schedule : List StepSource)
     (replies : List Reply) (expected : Option (Observed P)) : Except String (Recorded P) := do
   let plainReplies := replies.map Reply.erase
-  let plain := environment { inputs with termination := inputs.termination.map
-    (fun (n, h) => (n, eraseHeld h)) } plainReplies
+  let termination := inputs.termination.map fun (n, h) => (n, eraseHeld h)
+  let plain := environment { inputs with termination } plainReplies
   let marked := environment inputs replies
   let mut t ← Tracking.beginRun start markedStart
   let mut remaining := replies
-  let mut calls := #[]
+  let mut calls : Array (Request P) := #[]
   for source in schedule do
     let r ← request b c probe targetName t.current source
     if t.auxiliary.isSome then
