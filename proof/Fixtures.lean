@@ -866,6 +866,7 @@ import Fixtures.ProgramAliasesDefs
 import Fixtures.ProgramAliases
 import Fixtures.ProgramFileTypes
 import Fixtures.ProgramEntryPoints
+import Fixtures.ProcessStorage
 import Fixtures.ProgramRanges
 import Fixtures.ProgramWindows
 import Fixtures.ProgramBorrows

@@ -33,12 +33,14 @@ local instance : DecidableEq Ty := Ty.decEq
 private def byte : Ty := .int 8 false
 private def handle : Ty := .prelude "Shared" [.u64]
 
-def retained (hidden : Bool) : EntryStart :=
-  let inner : StartObject := ⟨.shared, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩
-  let outer : StartObject := if hidden then ⟨.frozen, 1, .handle ([], 0), releaseWalk actual handle⟩
-    else ⟨.frozen, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩
+def retainedWith (tc : TypeCells Ty) (hidden : Bool) : EntryStart :=
+  let inner : StartObject := ⟨.shared, 1, .int 64 false 7, releaseWalk tc Ty.u64⟩
+  let outer : StartObject := if hidden then ⟨.frozen, 1, .handle ([], 0), releaseWalk tc handle⟩
+    else ⟨.frozen, 1, .int 64 false 7, releaseWalk tc Ty.u64⟩
   { caller := [("k", .handle ([], if hidden then 1 else 0))]
     objects := if hidden then [inner, outer] else [outer] }
+
+def retained (hidden : Bool) := retainedWith actual hidden
 
 /-- This observation depends only on what the machine holds. No change of
 the types assigned to the caller or the objects changes it. -/
@@ -84,7 +86,7 @@ theorem hiddenStart (b : Body Ty) (params : b.params = [])
       | 1 => cases get; exact ⟨by decide +kernel, rfl⟩
       | _ + 2 => cases get
     · intro x v mem
-      simp only [retained, List.mem_singleton, Prod.mk.injEq] at mem
+      simp only [retained, retainedWith, List.mem_singleton, Prod.mk.injEq] at mem
       obtain ⟨rfl, rfl⟩ := mem
       exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
     · intro b' eq x t mem
@@ -160,7 +162,7 @@ example {C P : Type} [Code C P] (R : SeqRun C P Ty)
     (start : Code.entryStart (P := P) R.code = retained false)
     (declared : R.nodeOf.object 0 = some Ty.u64) :
     HandleTypes.startCreations R = [(([], 0), .frozen, Ty.u64)] := by
-  simp [HandleTypes.startCreations, EntryStart.creations, start, retained, declared]
+  simp [HandleTypes.startCreations, EntryStart.creations, start, retained, retainedWith, declared]
 
 /-- The same declaration admits the caller's frozen handle and refuses
 a shared handle or a different content type at this index. -/
