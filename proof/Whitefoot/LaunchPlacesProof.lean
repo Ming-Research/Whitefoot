@@ -127,6 +127,11 @@ theorem Loc.CutOf.rename {c l : Loc T} (cut : c.CutOf l) (g : Sym → Sym) :
     | path => exact cut.elim
     | cover => exact ⟨congrArg (RPlace.mapSyms g) cut.1, cut.2.1, mapped cut.2.2⟩
 
+def Loc.ProtectedCuts (tc : TypeCells T) (v : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) (l : Loc T) (y : Sel) : Prop :=
+  (∀ (c : Loc T) (z : Sel), c.CutOf l → c.select tc v st act targets = some z → y.clears z) ∧
+    ∀ u, concretize tc v st act l.known = some u → ∀ z ∈ y.reach, ∀ b ∈ u.base?, z.strikes b = false
+
 /-- A successful prefix of either member is read with that member's
 symbols even when the comparison uses the joined valuation. -/
 theorem Loc.clear_cuts {l r : Loc T} {y : Sel} {pr : Query T → Bool} {g : Sym → Sym}
@@ -137,13 +142,22 @@ theorem Loc.clear_cuts {l r : Loc T} {y : Sel} {pr : Query T → Bool} {g : Sym 
     (tl : (l.mapSyms g).targetHeld tc w st act targets = true)
     (hr : r.heldAt tc w st act targets = true) (tr : r.targetHeld tc w st act targets = true)
     (hy : r.select tc w st act targets = some y) :
-    ∀ (c : Loc T) (z : Sel), c.CutOf l → c.select tc v st act targets = some z → y.clears z := by
-  intro c z cut sel
-  have mapped := cut.rename g
-  obtain ⟨hc, tc'⟩ := ViewsProof.cut_held mapped hl tl
-  refine ViewsProof.cutClears facts rows judged mapped (ViewsProof.held_known hl) tl hc tc' hr tr ?_ hy
-  rw [Loc.select_mapSyms, Loc.select_congr (v := w ∘ g) (w := v) c (fun i h => same i (ViewsProof.cut_syms cut i h))]
-  exact sel
+    Loc.ProtectedCuts tc v st act targets l y := by
+  have transfer {c : Loc T} {z : Sel} (cut : c.CutOf l) (sel : c.select tc v st act targets = some z) :
+      (c.mapSyms g).select tc w st act targets = some z := by
+    rw [Loc.select_mapSyms, Loc.select_congr (v := w ∘ g) (w := v) c (fun i h => same i (ViewsProof.cut_syms cut i h))]
+    exact sel
+  constructor
+  · intro c z cut sel
+    have mapped := cut.rename g
+    obtain ⟨hc, tc'⟩ := ViewsProof.cut_held mapped hl tl
+    exact ViewsProof.cutClears facts rows judged mapped (ViewsProof.held_known hl) tl hc tc' hr tr
+      (transfer cut sel) hy
+  · intro u hu
+    have cut : (Loc.path l.known).CutOf l := by cases l <;> exact ⟨rfl, List.prefix_refl _⟩
+    refine ViewsProof.anchor_spares facts judged hl tl hr tr ?_ hy
+    have hit := transfer cut (z := u) hu
+    cases l <;> exact hit
 
 end Symbols
 
@@ -196,10 +210,8 @@ theorem LaunchGroundsAt.selected_cuts {r : LaunchReading P Q T} {m₀ : Machine 
     (ex : l.duringCall.select (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) = some x)
     (ey : l'.duringCall.select (r.cells f.point) v' (r.store m₀ f) f.act (r.targets m₀ f) = some y) :
     x.Apart y ∧
-      (∀ (c : Loc T) (z : Sel), c.CutOf l.duringCall →
-        c.select (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) = some z → y.clears z) ∧
-      (∀ (c : Loc T) (z : Sel), c.CutOf l'.duringCall →
-        c.select (r.cells f.point) v' (r.store m₀ f) f.act (r.targets m₀ f) = some z → x.clears z) := by
+      Loc.ProtectedCuts (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) l.duringCall y ∧
+      Loc.ProtectedCuts (r.cells f.point) v' (r.store m₀ f) f.act (r.targets m₀ f) l'.duringCall x := by
   have compared : r.Compared J m₀ f p q ask l l' v v' := ⟨k, k', pair, hv, hv'⟩
   obtain ⟨left, right, ⟨ans, yes, judged⟩, apart⟩ := F.pair _ _ _ _ _ _ _ compared sl sl'
   rw [← Loc.duringCall_syms l] at left
@@ -278,34 +290,35 @@ theorem LaunchGroundsAt.positions {r : LaunchReading P Q T} {m₀ : Machine P} {
     (F : LaunchGroundsAt J r m₀ f) (spared : WritesSpareWordsAt r m₀ f) :
     PositionReadsApart J (fun _ _ => r.views f.point) (fun _ _ => launchDenotes r m₀ f) := by
   refine ⟨fun _ _ k k' p q w y ne words stands writes says => ?_, fun _ _ _ _ _ _ hf => ?_⟩
-  · have notUnder := spared.1 k k' p q w y words stands writes
+  · have notUnder := spared k k' p q w y words stands writes
     obtain ⟨lp, l, v, el, hv, sl, ⟨selx, ex⟩, wl, reads, sel, esel, w, mem, rfl⟩ := words
     obtain ⟨lq, l', v', el', hv', sl', sely, ey, y, qy, rfl⟩ := stands
-    have apart : selx.Apart sely := by
+    have protection : selx.Apart sely ∧
+        Loc.ProtectedCuts (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) l.duringCall sely := by
       rcases says with h | ⟨cl, b, rels, view, steps, forth, back⟩
-      · exact F.selected_apart (ask := none) ⟨ne, lp, lq, h, el, el'⟩ hv hv' sl sl' ex ey
+      · have h := F.selected_cuts (ask := none) ⟨ne, lp, lq, h, el, el'⟩ hv hv' sl sl' ex ey
+        exact ⟨h.1, h.2.1⟩
       · rcases Nat.lt_or_gt_of_ne ne with lower | upper
-        · exact F.selected_apart (ask := some rels) ⟨ne, lp, lq, ⟨lower, cl, b, view, steps, forth⟩, el, el'⟩
+        · have h := F.selected_cuts (ask := some rels) ⟨ne, lp, lq, ⟨lower, cl, b, view, steps, forth⟩, el, el'⟩
             hv hv' sl sl' ex ey
-        · exact (F.selected_apart (ask := some rels)
-            ⟨ne.symm, lq, lp, ⟨upper, cl, b, view, steps, back⟩, el', el⟩ hv' hv sl' sl ey ex).swap
+          exact ⟨h.1, h.2.1⟩
+        · have h := F.selected_cuts (ask := some rels)
+            ⟨ne.symm, lq, lp, ⟨upper, cl, b, view, steps, back⟩, el', el⟩ hv' hv sl' sl ey ex
+          exact ⟨h.1.swap, h.2.2⟩
     have clear : w.covers y = false := by
       refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp notUnder ?_
       exact r.covers _ _ _ _ over
-    have nf := spared.2 _ _ _ _ _ lp el hv sl ex
-    have spares : ∀ o, ViewsProof.OwnerCut (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) l.duringCall o →
-        y.covers o = false := by
+    have word := ViewsProof.wordOf_followed sl.held sl.target ex reads esel mem
+    have safe : w.clashes y = false := by
+      refine ov_clear_of fun _ nf => ov_outside_of fun _ => ViewsProof.word_apart word ?_ clear
       intro o owner
-      refine Bool.eq_false_iff.mpr fun over => ?_
-      have above := ov_covers_trans over (ViewsProof.owner_covers sl.held sl.target ex nf owner)
-      have nfy : y.root.isFrozen = false := (ov_frozen_covers above).symm.trans nf
-      cases selx with
-      | one a =>
-        exact Bool.eq_false_iff.mp (ov_unfrozen_right nfy (apart.1 a (List.mem_singleton.mpr rfl) y qy))
-          (Bool.or_eq_true_iff.mpr (.inr above))
-      | elems b es => exact Bool.eq_false_iff.mp (ov_unfrozen nfy (apart.2.2 y qy b rfl)) above
-    refine ov_outside_of fun _ => Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
-    exact ViewsProof.word_apart (ViewsProof.wordOf sl.held sl.target ex reads esel mem) spares clear
+      refine ViewsProof.position_spares qy nf protection.1 ?_ ?_ owner
+      · rintro p ⟨c, cut, hit⟩
+        exact protection.2.1 c _ cut hit
+      · exact fun u hit => protection.2.2 u hit y qy
+    refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp safe ?_
+    simp only [Place.clashes, r.frozen, Bool.and_eq_true] at over ⊢
+    exact ⟨r.keeps _ _ _ _ over.1, over.2⟩
   · exact launch_found_clear hf
 
 /-- For any code, at any of its launches: a run of statements, a counted loop

@@ -235,16 +235,6 @@ theorem launchDenotes_ofLaunch {views : P → SiteView Q} {states : P → Overla
   · rintro ⟨lists, l, el, stands, selects⟩
     exact ⟨lists, l, _, el, rfl, stands, selects⟩
 
-/-- No place the view of the site `f` launches lists selects in the value of a
-frozen object. A write apart from what such a place selects need not spare the
-handle it was reached through. #2121 proves of these places that the other
-members' writes clear every prefix they resolve through, and removes this
-condition. -/
-def ListsOrdinaryAt (r : LaunchReading P Q T) (m₀ : Machine P) (f : Frame P) : Prop :=
-  ∀ k q l v x, (r.views f.point).Lists k q → r.loc f.point q = some l → r.value m₀ f k q v →
-    r.Stands m₀ f v l.duringCall →
-    l.duringCall.select (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) = some x → x.inFrozen = false
-
 /-- No place the view of the site `f` launches writes is a word that a place
 of the view is found through, or lies under one: a program writes no `head`,
 `cap` or boundary, for a path through a measure is read only, whether its
@@ -252,12 +242,11 @@ steps show the measure or a reference parameter names it [TYPE-2, EFF-1]. It
 asks this of the places and not of the steps, since a parameter's root does
 not show what its caller passed. A write over the whole storage is another
 matter: the judgment refuses it beside a read below the storage
-(`launchWordsApart`). The last part is `ListsOrdinaryAt`. -/
+(`launchWordsApart`). -/
 def WritesSpareWordsAt (r : LaunchReading P Q T) (m₀ : Machine P) (f : Frame P) : Prop :=
-  (∀ k k' p q w y, (launchDenotes r m₀ f).words k p w → launchDenotes r m₀ f k' q y →
+  ∀ k k' p q w y, (launchDenotes r m₀ f).words k p w → launchDenotes r m₀ f k' q y →
     (∃ v ∈ ((r.views f.point).member k').accesses, v.own = false ∧ v.place = some q ∧ v.use.writes = true) →
-    w.covers y = false) ∧
-  ListsOrdinaryAt r m₀ f
+    w.covers y = false
 
 /-- What the judges are asked of place `p` of member `k` and place `q` of
 member `k'` and prove: that the two are disjoint, or, with the relations of a

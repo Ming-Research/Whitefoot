@@ -163,7 +163,7 @@ theorem step_beside {q : Place} {s : StepR T} {d : Nat} {last : Bool} (hd : d �
 /-- After reading a descriptor, a walk either selects a proper child at
 some cut or ends with a range based at the descriptor. Slicing the
 range again, even down to zero elements, retains that base. -/
-theorem after_position {ss : List (StepR T)} {o : Option Sel} {k d : Nat}
+theorem after_position [DecidableEq T] {ss : List (StepR T)} {o : Option Sel} {k d : Nat}
     {s : StepR T} {last : Bool} {q : Place} {u : Sel} {seen : Place → Prop}
     (at_ : ss[k]? = some s) (hd : d ∈ s.positionWords tc last)
     (start : (ss.take k).foldl (ovStep tc val st) o = some (.one q))
@@ -388,6 +388,76 @@ theorem cut_spares {y : Sel} {z q : Place} (hz : z ∈ y.reach) (nf : z.root.isF
     rcases ov_reach_elems.mp (show z ∈ ovReach (some (.elems b es)) from hz) with mem | ⟨map, rfl⟩
     · exact Bool.or_eq_true_iff.mpr (.inl (List.any_eq_true.mpr ⟨z, mem, cov⟩))
     · simp [Sel.holds, map, cov, layout b es rfl map]
+
+/-- A range at the end of the known path keeps its base protected even
+when the cover's target is in frozen storage. For a shared target the
+opposing walk starts inside the same anchor. -/
+theorem anchor_spares {entry : Store} {pr : Query T → Bool} (facts : RowFacts tc pr val entry st act)
+    {l r : Loc T} {u y : Sel}
+    (hj : judgeLoc tc pr l r = .disjoint ∨ judgeLoc tc pr r l = .disjoint)
+    (hl : l.heldAt tc val st act targets = true) (tl : l.targetHeld tc val st act targets = true)
+    (hr : r.heldAt tc val st act targets = true) (tr : r.targetHeld tc val st act targets = true)
+    (hu : concretize tc val st act l.known = some u) (hy : r.select tc val st act targets = some y) :
+    ∀ z ∈ y.reach, ∀ b ∈ u.base?, z.strikes b = false := by
+  have path : (Loc.path l.known).heldAt tc val st act targets = true := by
+    cases l with
+    | path => exact hl
+    | cover => exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hl).1).1
+  have before (sep : separatedBefore tc pr l.known r.known = true ∨
+      separatedBefore tc pr r.known l.known = true) : u.Apart y := by
+    have left := cut_of_held path rfl (x := u) hu
+    have right := cut_of_held hr tr hy
+    rcases sep with h | h
+    · obtain ⟨n, j⟩ := separated_judge h
+      exact facts.disjoint (left n) (right n) j
+    · obtain ⟨n, j⟩ := separated_judge h
+      exact (facts.disjoint (right n) (left n) j).swap
+  cases l with
+  | path p =>
+    rcases hj with h | h
+    · exact (locationsApart facts h hl hr tl tr hu hy).2.2
+    · exact (locationsApart facts h hr hl tr tl hy hu).2.1
+  | cover a t s mark =>
+    cases r with
+    | path =>
+      exact (before (.inl (hj.elim (separated_of (by simp)) (separated_of (by simp))))).2.2
+    | cover a' t' s' mark' =>
+      by_cases eq : t = t'
+      · subst t'
+        have held : (Loc.cover a t s' mark).heldAt tc val st act targets = true := by
+          simp only [Loc.heldAt, Bool.and_eq_true] at hr ⊢
+          exact ⟨⟨path, hr.1.2⟩, hr.2⟩
+        have cut := cut_of_held held tl (x := y) hy a.steps.length
+        rw [show (Loc.cover a t s' mark).known.take a.steps.length = a from take_whole a] at cut
+        have enc := cut.facts.2.1.outside
+        change concretize tc val st act a = some u at hu
+        rw [hu] at enc
+        have sibs : SibsO (some u) := by
+          rw [ov_conc_fold] at hu
+          have start := (ov_root_sibs (act := act) facts.ranges a.root).1
+          cases hit : rootSel st act a.root with
+          | none => rw [hit, ov_none] at hu; cases hu
+          | some sel =>
+            rw [hit] at start hu
+            have ok := ov_sibs_fold (tc := tc) (val := val) facts.ranges a.steps start
+            rwa [hu] at ok
+        intro z hz b hb
+        refine ov_outside_of fun nf => Bool.eq_false_iff.mpr fun over => ?_
+        have le := (ov_covers_iff.mp over).2.length_le
+        cases u with
+        | one => cases hb
+        | elems base es =>
+          obtain rfl : base = b := hb
+          rcases reach_under enc z hz nf with ⟨p, hp, cov⟩ | ⟨c, _, same, _, rfl⟩
+          · have len := (ov_covers_iff.mp cov).2.length_le
+            rw [ov_cell_depth sibs hp] at len
+            change b.path.length + 2 ≤ z.path.length at len
+            omega
+          · cases same
+            simp [Place.below] at le
+      · have ne := Ne.symm eq
+        simp only [judgeLoc, beq_iff_eq, eq, ne, ite_false] at hj
+        exact (before (hj.imp (separated_of (by simp)) (separated_of (by simp)))).2.2
 
 /-- The exceptional reach of a keyed selection cannot be the descriptor
 owner. Its table holds every proper child. If the walk ends in a range,

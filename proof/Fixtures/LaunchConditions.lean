@@ -401,10 +401,9 @@ theorem strict_fails : ¬(∀ k p x w, (launchDenotes reading loopStore paramFra
 
 theorem positions : PositionReadsApart paramJudges (fun _ _ => twoMembers [] path)
     (fun _ _ => launchDenotes reading loopStore paramFrame) := by
-  constructor
-  · rintro _ _ _ _ _ _ _ _ _ _ stands ⟨u, mem, _, _, writes⟩ _
-    exact absurd writes (Bool.eq_false_iff.mp (noWriter stands.1 u mem))
-  · exact fun _ _ _ _ _ _ joint => launch_found_clear joint
+  apply grounds.positions
+  rintro _ _ _ _ _ _ _ stands ⟨u, mem, _, _, writes⟩
+  exact False.elim (Bool.eq_false_iff.mp (noWriter stands.1 u mem) writes)
 
 example : object.clashes word = false := positions.2 [] 0 1 path object word found
 

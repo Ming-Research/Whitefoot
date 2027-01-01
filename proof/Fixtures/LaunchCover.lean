@@ -75,10 +75,8 @@ def covered (words : Bool) (a : Access) : Bool :=
         (words && (!a.writes && ((wordsOf tc val m f q).any (·.covers a.place) &&
           (u.use.cell?.isNone || !(placesOf tc val m f q).isEmpty))))
 
-/-- Whether no listed place selects in a frozen value, and no listed write is at
-or under a word a listed place is found through. -/
+/-- Whether no listed write is at or under a positioning word. -/
 def spares : Bool :=
-  (us.all fun u => u.place.all fun q => (selected tc val m f (Loc.path q).duringCall).all fun x => !x.inFrozen) &&
   us.all fun u => us.all fun v => v.own || !v.use.writes ||
     match u.place, v.place with
     | some p, some q => (wordsOf tc val m f p).all fun w => (placesOf tc val m f q).all fun y => !w.covers y
@@ -212,18 +210,6 @@ theorem covered_iff {a : Access} :
 
 /-- `spares` gives `WritesSpareWordsAt` at the launch. -/
 theorem spares_sound (h : spares tc val m f us = true) : WritesSpareWordsAt (reader tc val us) m f := by
-  obtain ⟨outside, h⟩ := Bool.and_eq_true_iff.mp h
-  refine ⟨?_, ?_⟩
-  rotate_left
-  · intro k q l v x lists el hv _ ex
-    obtain ⟨_, u, hu, up⟩ := listed_zero lists
-    cases el
-    obtain rfl : val = v := (show v = val from hv).symm
-    have all := List.all_eq_true.mp outside u hu
-    rw [up] at all
-    have ex : selected tc val m f (Loc.path q).duringCall = some x := ex
-    rw [Option.all_some, ex, Option.all_some] at all
-    simpa using all
   rintro k k' p q w y hw hy ⟨v, hv, own, vq, wr⟩
   obtain ⟨rfl, u, hu, up⟩ := listed_zero hw.1
   obtain ⟨rfl, _⟩ := listed_zero hy.1
