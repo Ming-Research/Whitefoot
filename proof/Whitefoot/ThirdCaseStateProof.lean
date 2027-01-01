@@ -8,7 +8,7 @@ import all Init.Data.String.Pattern.String
 import all Init.Data.String.Pattern.Basic
 import all Whitefoot.ArrayRows
 import all Init.Data.String.Defs
-public import Whitefoot.ThirdCaseChecks
+public import Whitefoot.ThirdCaseStateProof.Sites
 public import Whitefoot.DescribeProof.ClauseReads.Invariants
 
 /-! State acceptance of the heap program. The header keeps the capacity
@@ -18,20 +18,9 @@ reads use its own entry requirement. -/
 @[expose] public section
 
 namespace Kernel
-namespace HeapCase
+namespace HeapCase.StateProof
 
 set_option Elab.async false
-
-private def linked := link thirdCaseSource (normal 12).inputs
-
-private theorem present : linked.isSome := by decide +kernel
-
-private def heap := linked.get present
-
-private theorem linked_heap : linked = some heap :=
-  (Option.some_get present).symm
-
-private def code := sym heap
 
 private theorem listed {α : Type} {xs : List α} {f : α → Option Bool}
     (checks : xs.filterMap f = [true]) {x : α} (mem : x ∈ xs) :
@@ -55,13 +44,11 @@ private theorem headers_of_checks (c : SrcCode setting) (hs : headerChecks c 1 =
     Option.isNone_iff_eq_none] at good
   exact good.2
 
-private theorem sites :
-    code.owedCalls.map (fun x => x.2.2.callee) =
-      ["box_slots_new#0", "place_back#1", "total", exitFn.name] := by decide +kernel
-
-private theorem declarations :
-    ["box_slots_new#0", "place_back#1", "total", exitFn.name].all
-      (fun n => (declared heap.src n).isSome) := by decide +kernel
+private theorem read_checks (l : Linked) (c : SrcCode setting)
+    (ok : stateRejections (stateParams l) l.src c derives = []) :
+    invariantRejections c derives = [] ∧ subscriptRejections c derives = [] := by
+  simp only [stateRejections, List.append_eq_nil_iff] at ok
+  exact ⟨ok.1.1.1.2, ok.1.1.1.1.1.1.1.2⟩
 
 private theorem settled : complete heap code := by decide +kernel
 
@@ -83,14 +70,8 @@ private theorem states_ok :
     stateRejections (stateParams heap) heap.src code derives = [] :=
   List.isEmpty_iff.mp (by decide +kernel)
 
-private theorem read_checks (l : Linked) (c : SrcCode setting)
-    (ok : stateRejections (stateParams l) l.src c derives = []) :
-    invariantRejections c derives = [] ∧ subscriptRejections c derives = [] := by
-  simp only [stateRejections, List.append_eq_nil_iff] at ok
-  exact ⟨ok.1.1.1.2, ok.1.1.1.1.1.1.1.2⟩
-
-end HeapCase
-open HeapCase
+end HeapCase.StateProof
+open HeapCase HeapCase.StateProof
 
 theorem thirdCaseComplete : ThirdCaseComplete := by
   refine ⟨heap, linked_heap, settled, ?_, ?_⟩
