@@ -241,6 +241,35 @@ theorem projected_walk {S : State (R.setting src)} {c : ArrivalAt (R.setting src
   cases same
   exact reached
 
+/-- Recover the walk from the actual base and endpoint executions at
+the cut where the projected reference is about to be formed. -/
+theorem RunActsOf.projected_at_ends (given : OperandPremises env start received m prior s f K fn rd q written)
+    {fuel : Nat} {run : RunBorrow} {e : Tree} {bs ls us form : List (Act (R.setting src))}
+    {at1 : PlaceAt} {made : RunSource} {above : List Tree} {kp : KeyedPlace}
+    (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form)
+    (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
+    (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e)
+    {b c0 : ArrivalAt (R.setting src)} {held out0 : SValuation → Prop}
+    (edge : OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ (form ++ later))) st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (first : ActsTaken (R.setting src) st bs b c0 held out0)
+    (says : ∀ v, out0 v → CoversUnder (R.setting src) (st.applyAll bs) c0 v →
+      BaseSays (R.params src) (R.source src) f.readAct at1 above (st.applyAll bs) c0 v kp.borrowed)
+    (ends : ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 a out0 out)
+    (parent : made.parent = some ref) (steps : at1.path ≠ []) :
+    let T := (st.applyAll bs).applyAll (ls ++ us)
+    ∀ v, out v → CoversUnder (R.setting src) T a v →
+      Reached (R.params src) (R.source src) f.readAct at1 (belowSteps above) T a v kp := by
+  intro T v holds covers
+  have goes := parent_through parts.source parent
+  obtain ⟨_, empties⟩ := parts.parent_cut given is borrowed mem origin edge placed first goes
+  have quiet := (Formed.walks_rootless rd fuel).place _ _ _ parts.base
+  have last := (placed.after first quiet).after ends fun act inside => (empties act inside).1
+  obtain ⟨_, _, _, _, _, u, before, cover, _, after⟩ :=
+    operands_after given (onEdge_after edge first) ends empties last holds covers
+  exact projected_walk (R := R) (src := src) (f := f) (c := c0) (a := a) (kp := kp) (above := above)
+    after steps (says u before cover)
+
 /-- Execute the projection before the slice. The selected parent gives
 the projection and the keys, even for a target reached through an element.
 Only a formal root needs a comparison of the tags above the storage. -/
@@ -268,8 +297,8 @@ theorem projected_slice_taken (given : OperandPremises env start received m prio
   have keys := reached.keys
   unfold PlaceAt.Keys at keys
   rw [through] at keys
-  refine .inl ⟨⟨fun _ bad => by cases bad, ?_⟩,
-    counted_offsets prem.laws prem.reads.lengths reached.offsets, fun _ bad => by cases bad, ?_⟩
+  refine .inl ⟨⟨fun _ bad => (by cases bad), ?_⟩,
+    counted_offsets prem.laws prem.reads.lengths reached.offsets, fun _ bad => (by cases bad), ?_⟩
   · intro x eq
     have same : parent = x := Option.some.inj (show some parent = some x from eq)
     subst x
