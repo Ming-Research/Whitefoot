@@ -164,6 +164,14 @@ private def element (sel : SRowSelection) : RowRegion :=
   [{ path := [.field "inner", .index "*"] }]
 #guard len.declaredPlaces == [length]
 
+/- A subscript below the last or the next slot goes into what the slot holds: the
+entry covers that element and not the slot. The filled and the free slots are runs. -/
+#guard ["last", "next"].all fun part =>
+  let places := ({ path := [], selection := .window part, suffix := [.index "j"] } : RowRegion).declaredPlaces
+  !placesListed places [slot] && placesListed places [{ path := [.index "*", .index "*"] }]
+#guard ["filled", "free"].all fun part =>
+  placesListed (({ path := [], selection := .window part, suffix := [.index "j"] } : RowRegion).declaredPlaces) [slot]
+
 /-! ## Programs of the conformance suite -/
 
 #eval check "an index read before the loop" (processBundle (include_str

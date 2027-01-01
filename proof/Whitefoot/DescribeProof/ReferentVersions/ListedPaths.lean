@@ -86,6 +86,12 @@ private theorem plain_place {r : RowRegion} {t : ChangedPlace}
     subst eq
     exact Option.mem_toList.mp mem
 
+private theorem mem_either {c : Bool} {l r : List ChangedPlace} {t : ChangedPlace}
+    (mem : t ∈ if c then l else r) : t ∈ l ∨ t ∈ r := by
+  cases c with
+  | true => exact .inl mem
+  | false => exact .inr mem
+
 private theorem run_place {r : RowRegion} {t : ChangedPlace} (measure : ∀ m, r.selection ≠ .measure m)
     (whole : r.selection ≠ .whole) (mem : t ∈ r.declaredPlaces) : r.path <+: t.path ∧ t.above = none := by
   obtain ⟨path, selection, suffix⟩ := r
@@ -97,7 +103,12 @@ private theorem run_place {r : RowRegion} {t : ChangedPlace} (measure : ∀ m, r
     · exact run_places mem
     · have below := run_places mem
       exact ⟨(List.prefix_append _ _).trans below.1, below.2⟩
-  | interval | segment | window | all => exact run_places mem
+  | window part =>
+    rcases mem_either (c := part == "last" || part == "next") mem with mem | mem
+    · cases List.mem_singleton.mp mem
+      exact ⟨List.prefix_append _ _, rfl⟩
+    · exact run_places mem
+  | interval | segment | all => exact run_places mem
 
 /-- The fields and payloads a declared region starts with begin the path of
 each place it declares. -/
