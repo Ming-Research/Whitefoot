@@ -3540,6 +3540,7 @@ LAKE
 proof-past: compiling on past the modules that failed
 proof-past: 1 more errors in 1 modules that import a failed one; some may only follow from the errors above
 error: Whitefoot/High.lean:4:2: type mismatch' ] || fail "the errors past a failed module: $said"
+    [ "$(cat "$past/logs/past-errors")" = "$(printf '%s\n' "$said" | sed 1,2d)" ] || fail 'the errors past a failed module are not left for the results'
     [ -z "$(ls "$past/tmp")" ] || fail 'going on past a failed module leaves its files'
     [ ! -e "$past/checkout/proof/.lake/build/written" ] || fail 'a file written past a failed module is left in the build directory'
     past_failed FAKE_PAST_LEFT=Whitefoot.Top | grep -qx 'proof-past: not compiled, nor what imports them: Whitefoot.Top' \

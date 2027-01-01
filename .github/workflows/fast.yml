@@ -1429,7 +1429,7 @@ jobs:
           echo "PROOF_CHECK=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       - name: Install the pinned Lean toolchain
-        if: ${{ needs.proof-start.outputs.parts == '[]' || needs.proof-part.result == 'failure' }}
+        if: ${{ needs.proof-start.outputs.parts == '[]' || needs.proof-part.result != 'success' }}
         continue-on-error: ${{ needs.proof-start.outputs.parts != '[]' }}
         working-directory: proof
         run: |
@@ -1469,7 +1469,7 @@ jobs:
             --out-dir "$RUNNER_TEMP/junit" --record "$record" --require-records
           perl .github/run-check.pl --budget-verdict "$record"
 
-      # After the build is kept, which reads the logs there are until then.
+      # After the build is kept, so that this does not delay it.
       - name: Compile on past the failed modules
         if: ${{ !cancelled() && (steps.stage.outcome == 'failure' || steps.join.outputs.failed == 'true') }}
         continue-on-error: true
@@ -1478,9 +1478,7 @@ jobs:
           for log in "$RUNNER_TEMP"/proof-logs/proof-build*.log "$RUNNER_TEMP"/parts/*/logs/proof-build*.log; do
             if [ -f "$log" ]; then logs+=("$log"); fi
           done
-          bash "$PROOF_CHECK/proof-past.sh" "$RUNNER_TEMP/proof-logs" ${logs[@]+"${logs[@]}"} > "$RUNNER_TEMP/past.log"
-          cat "$RUNNER_TEMP/past.log"
-          grep -v '^proof-past: ' "$RUNNER_TEMP/past.log" > "$RUNNER_TEMP/proof-logs/proof-build-past.log" || true
+          bash "$PROOF_CHECK/proof-past.sh" "$RUNNER_TEMP/proof-logs" ${logs[@]+"${logs[@]}"}
 
       - *file-results
 

@@ -18,6 +18,9 @@
 # of the build's outlives it, so that a file written past an error never gets into
 # the directory that is kept.
 #
+# What it prints of them is also left in LOGDIR/past-errors, for the results of
+# named files (junit.py lean-files).
+#
 # The check has failed already. This changes no verdict: it prints and exits 0,
 # also where the host cannot mount or Lean cannot write a module. It takes at
 # most 300 seconds, WHITEFOOT_PROOF_PAST_SECONDS where set. On red checks of
@@ -31,6 +34,7 @@ build=$(awk '$1 ~ /^proof-build/ && $2 == 1 { print $1; exit }' "$logs/stages" 2
 [ -n "$build" ] || exit 0
 [ "$(uname -s)" = Linux ] && sudo -n true 2>/dev/null || exit 0
 [ "$#" -gt 0 ] || set -- "$logs/$build.log"
+command -v elan > /dev/null || exit 0
 past=$(mktemp -d "${RUNNER_TEMP:-/tmp}/proof-past.XXXXXX")
 mkdir -p "$past/over" "$past/work" "$past/errors" "$past/lean/bin"
 real=$(cd proof && dirname "$(dirname "$(elan which lean)")") || exit 0
@@ -80,7 +84,7 @@ if [ "$status" -eq 125 ]; then
     echo "proof-past: this host cannot lay a build over the kept one: $(tail -1 "$past/log")"
     exit 0
 fi
-python3 -B - "$past/errors" "$PWD/proof" "$status" "$past/log" "$@" <<'PRINT'
+python3 -B - "$past/errors" "$PWD/proof" "$status" "$past/log" "$@" <<'PRINT' | tee "$logs/past-errors"
 import json
 import pathlib
 import re

@@ -388,16 +388,21 @@ def lean_file_cases(files, directory):
     paths += glob.glob(os.path.join(directory, "parts", "*", "logs", "proof-build*.log"))
     for log in sorted(paths):
         lines = list(lines_of([log], False))
-        # proof-past.sh found these where a failed proof counted as given.
-        past = " past a failed module" if os.path.basename(log) == "proof-build-past.log" else ""
         for kind, path, row, column, message in lean_diagnostics(lines):
-            kind += past
             path = os.path.normpath(path).split("/proof/")[-1].removeprefix("proof/")
             said = "\n".join(message).rstrip()
             diagnostics.setdefault(path, {})[f"{kind}: {path}:{row}:{column}: {said}"] = None
         for module, said in lean_unplaced(lines).items():
             path = module.split(":")[0].replace("«", "").replace("»", "").replace(".", "/") + ".lean" if module else ""
             diagnostics.setdefault(path, {})["\n".join(said) or f"Lake failed to build {module}"] = None
+
+    # What proof-past.sh compiled after the build failed, a failed proof taken as given.
+    past = {}
+    lines = list(lines_of([os.path.join(directory, "proof-logs", "past-errors")], False))
+    for kind, path, row, column, message in lean_diagnostics([line for line in lines if not line.startswith("proof-past: ")]):
+        said = "\n".join(message).rstrip()
+        past.setdefault(path, {})[f"{kind}: {path}:{row}:{column}: {said}"] = None
+    stopped = [line for line in lines if line.startswith("proof-past: stopped")]
 
     # A passing Lake invocation also verifies unchanged files. For a failed
     # build only trust progress recorded by this run, never a restored record
@@ -408,9 +413,13 @@ def lean_file_cases(files, directory):
     cases = []
     for path, info in files.items():
         errors = [text for dep in info["needs"] for text in diagnostics.get(dep, {})]
-        errors.sort(key=lambda text: " past a failed module: " in text.split("\n", 1)[0])
         if status != "0" and (errors or not recorded or not info["built"]):
             errors.extend(diagnostics.get("", {}))
+            later = [] if info["built"] else [text for dep in info["needs"] for text in past.get(dep, {})]
+            if later:
+                errors += ["Found past the failed build; some may only follow from the errors above:"] + later
+            if not info["built"]:
+                errors += stopped
             cases.append(("proof/" + path, "failed", "\n".join(errors) or f"Lake did not finish {path}."))
         else:
             cases.append(("proof/" + path, "passed", ""))
@@ -2754,14 +2763,15 @@ class Tests(unittest.TestCase):
                 self.assertIn("Base.lean:3:2: second", cases[name])
             self.assertIn("third", cases["proof/A.lean"])
             self.assertNotIn("third", cases["proof/B.lean"])
-            put("proof-logs/proof-build-past.log", "error: A.lean:5:0: fourth\n")
+            put("proof-logs/past-errors", "proof-past: 1 more errors in 1 modules\nerror: A.lean:5:0: fourth\n"
+                "error: C.lean:1:0: fifth\nproof-past: stopped at its time limit\n")
             cases = report(1)
-            self.assertIn("error past a failed module: A.lean:5:0: fourth", cases["proof/A.lean"])
-            self.assertIn("error: Base.lean:2:1: first", cases["proof/A.lean"])
-            # What the build itself found comes first, whatever its module.
-            self.assertLess(cases["proof/A.lean"].index("third"), cases["proof/A.lean"].index("fourth"))
+            self.assertTrue(cases["proof/A.lean"].endswith("third\nFound past the failed build; some may only follow "
+                            "from the errors above:\nerror: A.lean:5:0: fourth\nproof-past: stopped at its time limit"))
             self.assertNotIn("fourth", cases["proof/B.lean"])
-            os.remove(os.path.join(directory, "proof-logs/proof-build-past.log"))
+            # It changes no verdict: this run built C.
+            self.assertIsNone(cases["proof/C.lean"])
+            os.remove(os.path.join(directory, "proof-logs/past-errors"))
             shutil.rmtree(os.path.join(directory, "parts"))
             put("proof-logs/stages", "proof-build-part 1\n")
             put("proof-logs/proof-build-part.log", "✖ [1/2] Building Base\nerror: cannot read input\n")
