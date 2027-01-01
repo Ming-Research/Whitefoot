@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ActsRead
+public import Whitefoot.DescribeProof.Expressions.ExchangeOther
 public import Whitefoot.DescribeProof.Expressions.ExchangeRecords
 public import Whitefoot.DescribeProof.Expressions.ExchangeReads
 public import Whitefoot.DescribeProof.Expressions.RowReads
@@ -97,38 +98,6 @@ def ExchangeBacking {σ : StateSetting} (e : ExchangeOrigin.Site σ) (v : SValua
         e.read.rootVer tg.root = some k ∧ e.read.tyOf k = some t ∧ ReferentThere σ e.atReads.store t c ∧
         (∀ x ∈ c.typedPlaces t, HeldReferences.Placed σ e.atReads.store A x) ∧ Spares e.p (some (.owned e.y)) (some c)
 
-/-- The version must reach the original place in the intermediate
-store. For a sparse entry the physical slot and default representation
-are checked there, even if the address in the version did not change. -/
-def ExchangeVersion {σ : StateSetting} (st : State σ) (v : SValuation) (store : Store)
-    (ref : String) (t : RefTarget) (path : SPath) (p : Place) : Prop :=
-  (t.capture == .plain) = true ∧ placeAtPath σ st v t.root (t.path ++ path.canonical st.canon) = some p ∨
-    (t.capture == .plain) = false ∧ heldWithin σ st v t (t.capture.source (st.canon ref)) = true ∧
-      ∃ q, rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
-        (t.capture.below ++ path.canonical st.canon) = some (p, q) ∧
-        slotBacked ((st.rootVer t.root).bind (contentValue (evalAll σ v st))) store p q = true
-
-/-- Given the physical selection, the version test is both necessary
-and sufficient. It grants no permission to use the reference later. -/
-theorem exchange_selected {σ : StateSetting} {st : State σ} {v : SValuation} {store : Store}
-    {ref : String} {t : RefTarget} {path : SPath} {p : Place} {g : Held} {ty : σ.Ty}
-    (chosen : t.selected v (evalAll σ v st) = true)
-    (value : contentIn (evalAll σ v st) (st.canon ref) = some g)
-    (type : (st.tyOf (st.canon ref)).bind σ.referent = some ty)
-    (physical : selectedPlace σ store (contentIndex (evalAll σ v st)) ty g (path.canonical st.canon) = some p) :
-    throughPlace σ st v store ref t path = some p ↔ ExchangeVersion st v store ref t path p := by
-  refine ⟨Writes.throughPlace_backed, ?_⟩
-  intro version
-  unfold throughPlace
-  dsimp only
-  refine Option.bind_eq_some_iff.2 ⟨(), by rw [chosen]; rfl, Option.bind_eq_some_iff.2 ⟨g, value,
-    Option.bind_eq_some_iff.2 ⟨ty, type, Option.bind_eq_some_iff.2 ⟨p, physical, ?_⟩⟩⟩⟩
-  rcases version with ⟨plain, addr⟩ | ⟨other, within, q, addr, backed⟩
-  · simp only [plain, ↓reduceIte, addr]
-    simp [guard]
-  · simp only [other, Bool.false_eq_true, ↓reduceIte, addr, Option.bind_some, backed, within]
-    simp [guard]
-
 /-- At a pending cut, either constructor must resolve the original
 address under every covered input. Fresh names cannot change the
 selection or repair a mismatch between version and physical slot. -/
@@ -160,14 +129,15 @@ theorem exchange_resolved {σ : StateSetting} (laws : StateLaws σ) (e : Exchang
     (write : Writes.Wrote e.read (e.read.perform e.put) e.atReads z root old bt base e.p steps (some (.owned e.y)))
     (same : e.atReads.sameBut b) (put : e.atReads.store.put e.p (some (.owned e.y)) = some b.store)
     (memo : evalAll σ z e.read = evalAll σ v e.read) (places : z.place = v.place) (took : z.took = v.took)
-    (captured : ExchangeOrigin.Captured e v)
+    (before : CoversUnder σ e.read e.atReads v) (captured : ExchangeOrigin.Captured e v)
     (saved : ValueTyped e.read v (e.name ++ " operand 1"))
     (backing : ExchangeBacking e v)
     (safe : e.p.covers e.q = true → e.p = e.q)
     (temporary : TemporaryResolves σ (e.read.perform e.put) z b e.ref)
     (version : ∀ t, (e.read.targetsOf e.read.nodes.length e.ref).filter
         (RefTarget.selected v (evalAll σ v e.read)) = [t] →
-      throughPlace σ e.read v e.atReads.store e.ref t e.right.path = some e.q →
+      throughPlace σ e.read v e.atReads.store e.ref t e.right.path = some e.q → t.root = root →
+      ((t.capture == .plain) = true → t.path ++ e.right.path.canonical e.read.canon ≠ []) →
       ExchangeVersion (e.read.perform e.put) z b.store e.ref t e.right.path e.q) :
     ExchangeOrigin.Resolved e (e.read.perform e.put) b z := by
   obtain ⟨tg, one, oldAddress⟩ := (captured.rightPlace.2 e.ref e.indirect).1
@@ -193,7 +163,21 @@ theorem exchange_resolved {σ : StateSetting} (laws : StateLaws σ) (e : Exchang
     obtain ⟨_, indices⟩ := known_subscripts (selectedPlace_indexed sel)
     rw [write.rooted.canon, selectedPlace_congr fun x hx => carry.index (indices x hx)]
     exact source_kept laws aligned led put sel (fun _ x mem _ => placed x mem) safe (fun h => nomatch h)
-  have address := (exchange_selected (path := e.right.path) chosen content refer physical).2 (version tg one oldAddress)
+  have address : throughPlace σ (e.read.perform e.put) z b.store e.ref tg e.right.path = some e.q := by
+    apply (exchange_selected (path := e.right.path) chosen content refer physical).2
+    by_cases sameRoot : tg.root = root
+    · by_cases whole : (tg.capture == .plain) = true ∧ tg.path ++ e.right.path.canonical e.read.canon = []
+      · rcases Writes.throughPlace_at oldAddress with ⟨plain, found⟩ | ⟨other, _⟩
+        · refine .inl ⟨plain, ?_⟩
+          rw [write.rooted.canon, whole.2]
+          rw [whole.2] at found
+          exact exchange_path_whole laws wf before places write found
+        · exact absurd whole.1 (by rw [other]; decide)
+      exact version tg one oldAddress sameRoot (fun plain empty => whole ⟨plain, empty⟩)
+    have mem : tg ∈ e.read.targetsOf e.read.nodes.length e.ref :=
+      (List.mem_filter.1 (show tg ∈ (e.read.targetsOf e.read.nodes.length e.ref).filter
+        (RefTarget.selected v (evalAll σ v e.read)) by rw [one]; exact List.mem_singleton_self _)).1
+    exact exchange_other_version_at (b := b) wf write memo places took put safe sameRoot mem oldAddress
   refine ⟨⟨⟨tg, now, address⟩, temporary⟩, ?_⟩
   intro target selected
   cases (List.cons.inj (now.symm.trans selected)).1
@@ -281,7 +265,8 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
           TemporaryResolves (R.setting src) (e.read.perform e.put) z mid e.ref ∧
           ∀ t, (e.read.targetsOf e.read.nodes.length e.ref).filter
               (RefTarget.selected v (evalAll (R.setting src) v e.read)) = [t] →
-            throughPlace (R.setting src) e.read v e.atReads.store e.ref t e.right.path = some e.q →
+            throughPlace (R.setting src) e.read v e.atReads.store e.ref t e.right.path = some e.q → t.root = root →
+            ((t.capture == .plain) = true → t.path ++ e.right.path.canonical e.read.canon ≠ []) →
             ExchangeVersion (e.read.perform e.put) z mid.store e.ref t e.right.path e.q)
     (put : middle.put e.q (some (.owned e.x)) = some store) :
     let acts := [e.i, e.j, e.put, e.last, Act.lit e.name .unit e.unitTy]
@@ -333,7 +318,7 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
       second mid out first same placed next z hz cv v hv before memo place took root old ty base path change
     obtain ⟨_, _, step⟩ := FormsProof.prepare_one first v hv before
     exact exchange_resolved laws e wf change (exchange_same e.writeLeft step) edit memo place took
-      (both v hv before) (sy v hv before).2 backing safe temporary version
+      before (both v hv before) (sy v hv before).2 backing safe temporary version
   have single : e.read.actsFormed [e.put] = true := Bool.and_eq_true_iff.mpr ⟨formed.1, rfl⟩
   have saved := FormsProof.valued_kept laws first wf single
     (rootless_one (writing_rootless _ _ _ _ e.writeLeft))

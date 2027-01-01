@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangeMiddle
-public import Whitefoot.DescribeProof.Expressions.ExchangeFinish
 public import Whitefoot.DescribeProof.HeldReferences.Access
 public import Whitefoot.StateProof.Header.Locations
 
@@ -16,6 +15,38 @@ open StateProof StateProof.Writes StateProof.FollowsProof StateProof.Growing Sta
 variable {σ : StateSetting} {S T : State σ} {v w : SValuation} {a b : ArrivalAt σ}
   {p q base : Place} {y : Owned} {g : Held} {ref root old : String}
   {ty bt : σ.Ty} {t : RefTarget} {steps : Path} {path : SPath}
+
+/-- The version must reach the original place in the intermediate
+store. For a sparse entry the physical slot and default representation
+are checked there, even if the address in the version did not change. -/
+def ExchangeVersion {σ : StateSetting} (st : State σ) (v : SValuation) (store : Store)
+    (ref : String) (t : RefTarget) (path : SPath) (p : Place) : Prop :=
+  (t.capture == .plain) = true ∧ placeAtPath σ st v t.root (t.path ++ path.canonical st.canon) = some p ∨
+    (t.capture == .plain) = false ∧ heldWithin σ st v t (t.capture.source (st.canon ref)) = true ∧
+      ∃ q, rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
+        (t.capture.below ++ path.canonical st.canon) = some (p, q) ∧
+        slotBacked ((st.rootVer t.root).bind (contentValue (evalAll σ v st))) store p q = true
+
+/-- Given the physical selection, the version test is both necessary
+and sufficient. It grants no permission to use the reference later. -/
+theorem exchange_selected {σ : StateSetting} {st : State σ} {v : SValuation} {store : Store}
+    {ref : String} {t : RefTarget} {path : SPath} {p : Place} {g : Held} {ty : σ.Ty}
+    (chosen : t.selected v (evalAll σ v st) = true)
+    (value : contentIn (evalAll σ v st) (st.canon ref) = some g)
+    (type : (st.tyOf (st.canon ref)).bind σ.referent = some ty)
+    (physical : selectedPlace σ store (contentIndex (evalAll σ v st)) ty g (path.canonical st.canon) = some p) :
+    throughPlace σ st v store ref t path = some p ↔ ExchangeVersion st v store ref t path p := by
+  refine ⟨Writes.throughPlace_backed, ?_⟩
+  intro version
+  unfold throughPlace
+  dsimp only
+  refine Option.bind_eq_some_iff.2 ⟨(), by rw [chosen]; rfl, Option.bind_eq_some_iff.2 ⟨g, value,
+    Option.bind_eq_some_iff.2 ⟨ty, type, Option.bind_eq_some_iff.2 ⟨p, physical, ?_⟩⟩⟩⟩
+  rcases version with ⟨plain, addr⟩ | ⟨other, within, q, addr, backed⟩
+  · simp only [plain, ↓reduceIte, addr]
+    simp [guard]
+  · simp only [other, Bool.false_eq_true, ↓reduceIte, addr, Option.bind_some, backed, within]
+    simp [guard]
 
 private theorem keyed_parent {s : Store} {r : Root} {d : Path} {m : Sparse} :
     ownedAt s ⟨r, d⟩ = some (.keyed m) ↔
@@ -39,6 +70,7 @@ theorem exchange_table {s u : Store} {h : Option Held} {r : Root} {d : Path} {i 
     rw [eq] at above
     have len := (covers_iff.1 above).2.length_le
     simp [parent] at len
+    exact Nat.not_succ_le_self _ len
   by_cases below : parent.covers p = true
   · obtain ⟨rootEq, tail, pathEq⟩ := covers_iff.1 below
     have eq : p = parent.below tail := by
@@ -67,7 +99,8 @@ private theorem entry_nonempty {src : RangeSource} {idx : String → Option Int}
     obtain ⟨_, _, check⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 check).2
     obtain ⟨slot, _, check⟩ := (Option.any_eq_true _ _).1 check
     split at check
-    · have eq : ([] : Path) = slot := eq_of_beq (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 check).1).2
+    · have eq := eq_of_beq (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 check).1).2
+      rw [List.take_nil] at eq
       subst slot
       simp at check
     · cases check
@@ -101,12 +134,11 @@ theorem exchange_backed {s u : Store} {h : Option Held} {src : RangeSource} {k :
       · next table here =>
         obtain ⟨n, now, numbers⟩ := exchange_table put (keyed_parent.2 ⟨w, rootAt, here⟩) safe
         obtain ⟨w', newRoot, newAt⟩ := keyed_parent.1 now
-        simp only [List.dropLast_concat] at key
-        simp only [List.dropLast_concat, key, newRoot, newAt, numbers]
+        simp only [List.dropLast_concat, newRoot, newAt, numbers]
         exact Bool.and_eq_true_iff.2 ⟨index, actual⟩
       · cases actual
     · cases actual
-  · next other => split <;> first | rfl | contradiction
+  · rfl
 
 theorem exchange_other_version_at (wf : S.WellFormed = true)
     (write : Writes.Wrote S T a w root old bt base p steps (some (.owned y)))
