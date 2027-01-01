@@ -152,7 +152,28 @@ theorem independent_of_operand (mem : atom ∈ x.operandsAt p t) :
   exact ⟨i, σ, entry, bound, state, acc, clean⟩
 
 /-- An expression that calls no function is tested as a whole, at each
-place it evaluates. -/
+name and at each place it evaluates. -/
+private theorem whole_test {i : Nat} {σ : HeldState} {e : Tree}
+    (whole : ∀ ck name, e = .node "expr" [.node "call" ck] →
+      resolveCall x.prm x.src (.node "call" ck) ≠ .function name)
+    (clean : x.independent i σ p e = true) :
+    (((x.namedIn p e).all fun y => σ.held y == .clean && (x.through || x.cells[i]? != some y)) &&
+      (ownNodes true ((e.tokens.length + 1) * 128) e).all fun n =>
+        n.prod != "place" || (!(x.placesAt p n true).isEmpty &&
+          (x.placesAt p n true).all fun target =>
+            target.any fun q => x.heldBy i σ q.place.root == .clean)) = true := by
+  have single : ∀ test : Tree → Bool, [e].all test = true → test e = true := by
+    intro test h
+    simpa only [List.all_cons, List.all_nil, Bool.and_true] using h
+  unfold MemberCtx.independent at clean
+  dsimp only at clean
+  split at clean
+  · split at clean
+    · rename_i call
+      exact absurd call (whole _ _ rfl)
+    · exact single _ clean
+  · exact single _ clean
+
 private theorem whole_excludes {i : Nat} {σ : HeldState} {e node : Tree} {d : ResolvedPlace}
     (whole : ∀ ck name, e = .node "expr" [.node "call" ck] →
       resolveCall x.prm x.src (.node "call" ck) ≠ .function name)
@@ -160,28 +181,26 @@ private theorem whole_excludes {i : Nat} {σ : HeldState} {e node : Tree} {d : R
     (atNode : node ∈ ownNodes true ((e.tokens.length + 1) * 128) e)
     (place : node.prod = "place") (target : some d ∈ x.placesAt p node true) :
     x.cellOf d ≠ some i := by
-  have single : ∀ test : Tree → Bool, [e].all test = true → test e = true := by
-    intro test h
-    simpa only [List.all_cons, List.all_nil, Bool.and_true] using h
-  have test : (((x.namedIn p e).all fun y => σ.held y == .clean && (x.through || x.cells[i]? != some y)) &&
-      (ownNodes true ((e.tokens.length + 1) * 128) e).all fun n =>
-        n.prod != "place" || (!(x.placesAt p n true).isEmpty &&
-          (x.placesAt p n true).all fun target =>
-            target.any fun q => x.heldBy i σ q.place.root == .clean)) = true := by
-    unfold MemberCtx.independent at clean
-    dsimp only at clean
-    split at clean
-    · split at clean
-      · rename_i call
-        exact absurd call (whole _ _ rfl)
-      · exact single _ clean
-    · exact single _ clean
-  have hit := List.all_eq_true.mp (Bool.and_eq_true_iff.mp test).2 node atNode
+  have hit := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (whole_test whole clean)).2 node atNode
   simp only [place, bne_self_eq_false, Bool.false_or] at hit
   have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hit).2 (some d) target
   intro cell
   have same : x.isCell d.place.root = some i := cell
   simp [MemberCtx.heldBy, same] at checked
+
+/-- Independence checks every name of the expression too. -/
+private theorem whole_named {i : Nat} {σ : HeldState} {e : Tree} {y : Tok} {r : String}
+    (whole : ∀ ck name, e = .node "expr" [.node "call" ck] →
+      resolveCall x.prm x.src (.node "call" ck) ≠ .function name)
+    (clean : x.independent i σ p e = true) (bindings : x.through = false)
+    (atNode : Tree.node "pbase" [.leaf y] ∈ ownNodes true ((e.tokens.length + 1) * 128) e)
+    (found : List.lookup y.text (scopeAt x.f p) = some r) : x.cells[i]? ≠ some r := by
+  have named : r ∈ x.namedIn p e := by
+    unfold MemberCtx.namedIn ownBases
+    exact List.mem_filterMap.mpr ⟨y.text, List.mem_filterMap.mpr ⟨_, atNode, by simp [Tree.prod, Tree.kids]⟩, found⟩
+  have hit := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (whole_test whole clean)).1 r named
+  intro same
+  simp [bindings, same] at hit
 
 /-- Independence checks every evaluated place of the atom, including
 the places used to compute its subscripts. Preserve the cell index. -/
@@ -191,6 +210,18 @@ theorem excludes_cell {i : Nat} {σ : HeldState} {kids : List Tree} {node : Tree
     (place : node.prod = "place") (target : some d ∈ x.placesAt p node true) :
     x.cellOf d ≠ some i :=
   whole_excludes (fun _ _ shape => by simp at shape) clean atNode place target
+
+/-- The reading resolves every place of the operand. -/
+theorem operand_resolved {kids : List Tree} {node : Tree} (mem : Tree.node "atom" kids ∈ x.operandsAt p t)
+    (atNode : node ∈ ownNodes true (((Tree.node "atom" kids).tokens.length + 1) * 128) (.node "atom" kids))
+    (place : node.prod = "place") : none ∉ x.placesAt p node true := by
+  obtain ⟨_, _, _, _, _, _, clean⟩ := independent_of_operand mem
+  have hit := List.all_eq_true.mp
+    (Bool.and_eq_true_iff.mp (whole_test (fun _ _ shape => by simp at shape) clean)).2 node atNode
+  simp only [place, bne_self_eq_false, Bool.false_or] at hit
+  intro no
+  have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hit).2 none no
+  cases checked
 
 /-- A misuse contributes a read which no retelling can mark as an
 old value. This uses the derived site's judgment even in source order. -/
@@ -482,6 +513,47 @@ theorem member_noncell {prm : RowParams} {src : Source} {s : SourceSite}
     exact (binary_excludes binary clean (own_bounded seen fit) place target cell).elim
 
 #print axioms member_noncell
+
+/-- No name in the operand is one of a cell: the reference variable of a
+place and the bindings of its offsets are none. -/
+theorem member_named {prm : RowParams} {src : Source} {s : SourceSite}
+    (site : s ∈ sitesOf prm src) {f : SourceFn} (fn : src.fn? s.fn = some f)
+    {m : SoloMember} (member : m ∈ s.solo) (pos : p ∈ m.positions f)
+    (ctx : x = s.ctx prm src f m) (stmt : x.stmt? p = some t)
+    {kids : List Tree} {y : Tok} {r : String} {d : ResolvedPlace}
+    (mem : Tree.node "atom" kids ∈ x.operandsAt p t)
+    (atNode : Tree.node "pbase" [.leaf y] ∈
+      ownNodes true (((Tree.node "atom" kids).tokens.length + 1) * 128) (.node "atom" kids))
+    (formed : DescribeProof.RootTypes.Each DescribeProof.RootTypes.Derived t)
+    (found : List.lookup y.text (scopeAt x.f p) = some r) (root : d.place.root = .binding r) :
+    x.cellOf d = none := by
+  obtain ⟨i, σ, entry, r', e, over, z, bound, state, acc, dest, row, binary, side, independent⟩ :=
+    operand_source mem
+  have bindings : x.through = false := by rw [ctx]; rfl
+  cases cell : x.cellOf d with
+  | none => rfl
+  | some j =>
+    have least : x.cells.findIdx? (· == r) = some j := by
+      unfold MemberCtx.cellOf at cell
+      rw [root, bindings] at cell
+      exact cell
+    obtain ⟨lt, is, _⟩ := List.findIdx?_eq_some_iff_getElem.mp least
+    have at_ : x.cells[j]? = some r := by
+      rw [List.getElem?_eq_getElem lt]
+      exact congrArg some (eq_of_beq is)
+    by_cases same : j = i
+    · subst j
+      exact (whole_named (fun _ _ shape => by simp at shape) independent bindings atNode found at_).elim
+    have proper := no_misuse site fn member pos ctx stmt bound
+    have result := row_result state dest acc binary row
+    obtain ⟨τ, _, clean⟩ := other_independent binary proper state dest result lt same
+    obtain ⟨expr, fit⟩ := assigned_expr formed dest
+    obtain ⟨_, seen⟩ := binary_below expr binary side rfl ⟨_, atNode⟩
+    refine (whole_named (fun ck name shape call => ?_) clean bindings (own_bounded seen fit) found at_).elim
+    rw [shape] at binary
+    simp [binaryRow?, Tree.kids, call] at binary
+
+#print axioms member_named
 
 /-- A body is read once per reference parameter. In that reading
 there is only one cell to exclude. -/

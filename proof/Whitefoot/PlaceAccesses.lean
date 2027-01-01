@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.PlaceWalk
 public import Whitefoot.CallProof.WriteCalls
+public import Whitefoot.DescribeProof.Expressions.Listed
 
 /-!
 # The reads of an operand and the accesses told of it (GRAM-13, PAR-1)
@@ -10,7 +11,7 @@ public import Whitefoot.CallProof.WriteCalls
 lists the accesses of the same atom. `operand_told` relates the two for an atom
 that reads a place: each read is of the variable the place goes through, of a
 binding an offset names, or of the place a listed access selects, unless the
-list has an access with no place, which covers every read.
+reading does not resolve the place.
 -/
 
 @[expose] public section
@@ -246,6 +247,77 @@ theorem kid_listed {s a : Tree} {u : FootAccess SitePlace} (suffix : s.prod = "p
           (inner n)
     · cases ends
 
+/-! ## The names of an atom -/
+
+/-- The tree names `y` at a base within `n` levels, among the nodes that run. -/
+def Based (n : Nat) (root : Tree) (y : Tok) : Prop := Tree.node "pbase" [.leaf y] ∈ ownNodes true n root
+
+theorem Based.up {n : Nat} {root k : Tree} {y : Tok} (inner : Based n k y) (mem : k ∈ root.kids)
+    (live : DescribeProof.Listed.erased true root.prod = false)
+    (same : DescribeProof.Listed.nestedIn root.prod k = false) : Based (n + 1) root y :=
+  DescribeProof.Listed.own_kid mem live same inner
+
+theorem Based.more {n m : Nat} {root : Tree} {y : Tok} (h : Based n root y) (le : n ≤ m) : Based m root y :=
+  DescribeProof.Listed.own_le h le
+
+/-- A place names the variable it begins at. -/
+theorem place_based {ks : List Tree} {y : Tok} {rest : List Tree} (kids : ks = .node "pbase" [.leaf y] :: rest) :
+    Based 3 (.node "atom" [.node "place" ks]) y := by
+  have base : Based 1 (.node "pbase" [.leaf y]) y := DescribeProof.Listed.own_self rfl
+  have place : Based 2 (.node "place" ks) y :=
+    base.up (by rw [kids]; exact List.mem_cons_self) rfl rfl
+  exact place.up List.mem_cons_self rfl rfl
+
+theorem offset_based {a : Tree} {r : String} {here : SPos} (is : c.offsetOf p entry a = some (.value r here))
+    (atom : a.prod = "atom") : ∃ y : Tok, List.lookup y.text (scopeAt c.f p) = some r ∧ Based 3 a y := by
+  unfold FnReads.offsetOf at is
+  split at is
+  · split at is <;> cases is
+  · rename_i y kids
+    obtain ⟨b, found, is⟩ := Option.bind_eq_some_iff.mp is
+    split at is
+    · cases is
+      cases a with
+      | leaf => cases kids
+      | node prod ks =>
+        cases (atom : prod = "atom")
+        cases (kids : ks = _)
+        exact ⟨y, found, place_based rfl⟩
+    · cases is
+  · cases is
+
+theorem kid_based {s a : Tree} {y : Tok} (suffix : s.prod = "psuffix") (offset : Offset s a)
+    (atom : a.prod = "atom") (inner : Based 3 a y) : Based 5 s y := by
+  have same : ∀ prod, DescribeProof.Listed.nestedIn prod a = false := by
+    intro prod
+    unfold DescribeProof.Listed.nestedIn
+    rw [atom]
+    simp
+  have live : DescribeProof.Listed.erased true s.prod = false := by rw [suffix]; rfl
+  have direct : a ∈ s.kids → Based 5 s y := fun mem => (inner.up mem live (same _)).more (by omega)
+  cases offset with
+  | index kids => exact direct (by rw [kids]; simp)
+  | low ends =>
+    obtain ⟨_, _, kids, _⟩ := range_kids ends
+    exact direct (by rw [kids]; simp)
+  | @high lo _ ends =>
+    obtain ⟨o, more, kids, _⟩ := range_kids ends
+    unfold rangeEnds? at ends
+    rw [kids] at ends
+    dsimp only at ends
+    split at ends
+    · rename_i pr b top found
+      have eq : top = a := congrArg Prod.snd (Option.some.inj ends)
+      rw [eq] at found
+      have named : pr = "range_tail" := eq_of_beq (by have is := List.find?_some found; exact is)
+      subst named
+      have mem := List.mem_of_find?_eq_some found
+      have tail : Based 4 (.node "range_tail" [b, a]) y :=
+        inner.up (show a ∈ [b, a] by simp) rfl (same _)
+      exact tail.up (by rw [kids]; exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ mem)) live
+        (by rw [suffix]; rfl)
+    · cases ends
+
 /-! ## Each read is told -/
 
 /-- The place `d` is the one that the resolved place `r` selects, with the
@@ -265,16 +337,15 @@ structure Selected (get : Place → Option Held) (c : FnReads) (p : SPos) (act :
   values : ∀ (i : Nat) (o : SiteOffset) (n : Nat), os[i]? = some o → ks[i]? = some n → Valued get act o n
   walk : ∀ v, Numbers v start.offsets.length ks → ReferenceSelection.Walk v from_ added (.one d) ds
 
-/-- How a list of accesses tells a place that the row reads. -/
+/-- How a list of accesses tells a place that the row of atom `root`, which
+reads the place `t`, reads. -/
 inductive Told (get : Place → Option Held) (x : MemberCtx) (p : SPos) (act : ActId) (entry : Bool)
-    (now : String → Option TargetPlace) (l : List (FootAccess SitePlace)) (d : Place) : Prop
-  | binding (r : String) (listed : x.access p .read (whole x.toFnReads r) ∈ l) (is : d = Place.binding act r)
-  | selected (t : Tree) (target : Option TargetPlace) (r : ResolvedPlace)
+    (now : String → Option TargetPlace) (t root : Tree) (l : List (FootAccess SitePlace)) (d : Place) : Prop
+  | binding (r : String) (y : Tok) (found : List.lookup y.text (scopeAt x.f p) = some r) (named : Based 7 root y)
+      (listed : x.access p .read (whole x.toFnReads r) ∈ l) (is : d = Place.binding act r)
+  | selected (target : Option TargetPlace) (r : ResolvedPlace) (candidate : some r ∈ x.placesAt p t entry)
       (at_ : ∀ b, through? x.f p t = some b → target = now b) (read : x.readFrom p t target entry = some r)
       (selected : Nonempty (Selected get x.toFnReads p act t target r d)) (listed : x.access p .read r ∈ l)
-
-/-- An access that covers every read. -/
-def Unplaced (u : FootAccess SitePlace) : Prop := u.place = none ∧ u.own = false ∧ u.use.cell? = none
 
 section Atom
 
@@ -289,10 +360,11 @@ theorem operand_told {ks : List Tree} (plain : measured? x.prm x.src (.node "pla
       get (Place.binding act y) = some (.range b es keys) → b.keyed = false)
     {fuel n : Nat} {k : Held → Row Q}
     (go : Goes get (withAtom x.prm x.src act (scopeAt x.f p) fuel (.node "atom" [.node "place" ks]) k)) :
-    (∃ u ∈ x.treeAccesses p (n + 4) entry (.node "atom" [.node "place" ks]), Unplaced u) ∨
+    none ∈ x.placesAt p (.node "place" ks) entry ∨
     ∃ h ps, Seen get (withAtom x.prm x.src act (scopeAt x.f p) fuel (.node "atom" [.node "place" ks]) k) ps (k h) ∧
       Goes get (k h) ∧
-      ∀ d ∈ ps, Told get x p act entry now (x.treeAccesses p (n + 4) entry (.node "atom" [.node "place" ks])) d := by
+      ∀ d ∈ ps, Told get x p act entry now (.node "place" ks) (.node "atom" [.node "place" ks])
+        (x.treeAccesses p (n + 4) entry (.node "atom" [.node "place" ks])) d := by
   rw [atom_place]
   have open_ : x.capturedLength p (.node "place" ks) = false := by
     unfold MemberCtx.capturedLength
@@ -313,9 +385,7 @@ theorem operand_told {ks : List Tree} (plain : measured? x.prm x.src (.node "pla
   cases read : x.readFrom p (.node "place" ks) target entry with
   | none =>
     rw [read] at candidate
-    refine .inl ⟨{ use := .read, place := none }, List.mem_append_left _ ?_, rfl, rfl, rfl⟩
-    rw [list]
-    exact List.mem_flatMap.mpr ⟨none, candidate, List.mem_cons_self⟩
+    exact .inl candidate
   | some r =>
     right
     rw [read] at candidate
@@ -340,7 +410,17 @@ theorem operand_told {ks : List Tree} (plain : measured? x.prm x.src (.node "pla
       · cases begins with
         | direct => cases holder
         | referent b q ty h' x' by_ is got' held =>
-          refine .binding b (List.mem_append_right _ (List.mem_append_left _ ?_)) (List.mem_singleton.mp holder)
+          obtain ⟨y, s, more, shape, found⟩ : ∃ (y : Tok) (s : Tree) (more : List Tree),
+              ks = .node "pbase" [.leaf y] :: s :: more ∧ List.lookup y.text (scopeAt x.f p) = some b := by
+            unfold through? at by_
+            split at by_
+            · rename_i y s more kids
+              split at by_
+              · exact ⟨y, s, more, kids, by_⟩
+              · cases by_
+            · cases by_
+          refine .binding b y found ((place_based shape).more (by omega))
+            (List.mem_append_right _ (List.mem_append_left _ ?_)) (List.mem_singleton.mp holder)
           unfold through? at by_
           unfold MemberCtx.throughRead
           split at by_
@@ -354,13 +434,20 @@ theorem operand_told {ks : List Tree} (plain : measured? x.prm x.src (.node "pla
           · cases by_
       rcases List.mem_append.mp mem with offset | last
       · obtain ⟨b, _, value, is⟩ := F.reads d offset
-        refine .binding b (List.mem_append_right _ (List.mem_append_right _ ?_)) is
         obtain ⟨os', eq, each⟩ := read_offsets begins read
         have same : os = os' := List.append_cancel_left (F.adds.offsets.symm.trans eq)
         subst same
         obtain ⟨s, step, a, offset, of⟩ := each _ value
         obtain ⟨suffix, atoms⟩ := written s step
         have kid : s ∈ ks := List.mem_of_mem_drop step
+        obtain ⟨y, found, near⟩ := offset_based of (atoms a offset)
+        have place : Based 6 (.node "place" ks) y :=
+          (kid_based suffix offset (atoms a offset) near).up kid rfl (by
+            unfold DescribeProof.Listed.nestedIn
+            rw [suffix]
+            rfl)
+        refine .binding b y found (place.up List.mem_cons_self rfl rfl)
+          (List.mem_append_right _ (List.mem_append_right _ ?_)) is
         refine List.mem_flatMap.mpr ⟨s, kid, ?_⟩
         have same : isNested "atom" s = false := by
           unfold isNested
@@ -369,7 +456,7 @@ theorem operand_told {ks : List Tree} (plain : measured? x.prm x.src (.node "pla
         rw [same]
         exact kid_listed suffix offset (atoms a offset) fun m => offset_listed of (atoms a offset) m
       · rw [List.mem_singleton.mp last]
-        exact .selected _ target r at_ read
+        exact .selected target r candidate at_ read
           ⟨{ start, from_, first, added, os, ks := nums, ds, begins, adds := F.adds, count := F.count,
              values := F.values, walk := F.walk }⟩ (List.mem_append_left _ here)
 
