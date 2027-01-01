@@ -978,7 +978,7 @@ theorem rowIsV_den (laws : StateLaws σ) (R : RelReading E C f I) {q : String} {
       | other w =>
         have ht : w.tag?.isSome = true := by simpa [valFits, hrg, hfl] using hf
         obtain ⟨tag, ht⟩ := Option.isSome_iff_exists.1 ht
-        exact ⟨_, by simp only [holdsVariant, hvs, hn, ht]⟩
+        exact ⟨if neg then tag != n else tag == n, by simp only [holdsVariant, hvs, hn, ht]⟩
   · cases h
 
 theorem relTr_isV {t : Term} {neg : Bool} {vn : String} (hk : t.isRow = false) :

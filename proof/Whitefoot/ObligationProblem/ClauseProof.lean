@@ -650,6 +650,19 @@ theorem rowConcl_hold (laws : StateLaws σ) {C : Ctx} {g : RelFrame σ.toRelSett
   · rw [List.mem_singleton.1 hl]
     exact h2
 
+/-- A fact's conclusion is over a row's result or over what its terms read. -/
+theorem conclTr_cases {C : Ctx} {guards : List Lit} (r : Rel) :
+    (∃ q tys args neg vn, r = .isV (.row q tys args) neg vn ∧ conclTr E C false guards r =
+      (rowIsV E { C with needs := true } q tys args neg vn).map fun x =>
+        (Der.bandAll [x.lit, x.present], guards ++ x.seen)) ∨
+    conclTr E C false guards r = readConcl E C false guards r := by
+  cases r with
+  | isV t neg vn =>
+    cases t with
+    | row q tys args => exact .inl ⟨q, tys, args, neg, vn, rfl, rfl⟩
+    | _ => exact .inr rfl
+  | _ => exact .inr rfl
+
 /-- A range fact's schema holds where the fact does. -/
 theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) I) {fact : Fact}
     (hf : v.holds fact.cond = true → fact.Selected (frameOf σ E.st (evalAll σ v E.st) entry now hist) → Holds σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) fact.stated) {s : Schema}
@@ -712,13 +725,13 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
           from hconcl) cl hcl
         have hlits : ∀ y ∈ gs, y.lit.holds _ := fun y hy => hguards y.lit
           (List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem hy)))
-        unfold conclTr at hc1
-        split at hc1
-        · next q tys args neg vn =>
+        rcases conclTr_cases (E := E) (C := C') (guards := ds.flatten) r with ⟨q, tys, args, neg, vn, rfl, hc⟩ | hc
+        · rw [hc] at hc1
           obtain ⟨x, hx, rfl⟩ := map_ok hc1
           have hgv := guards_true B.laws R hgs' hds' hlits fun l hl => hcs l (List.mem_append_left _ hl)
           exact rowConcl_hold B.laws R hx (fun l hl => hcs l (List.mem_append_right _ hl)) fun hrd =>
             hconc _ hr (fun t ht => (List.mem_append.1 ht).elim (guards_valued hgv t) (hrd t)) hgv
+        rw [hc] at hc1
         unfold readConcl at hc1
         obtain ⟨x, hx, hc1⟩ := bind_ok hc1
         split at hc1

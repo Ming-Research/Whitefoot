@@ -2417,9 +2417,9 @@ def rowTr (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
         let v ← E.nameVer (.node n.name)
         let p ← E.endAt C a.ver a.path .present
         let same ← if (σ.range a.ty).isSome || (σ.floatOf a.ty).isSome then do
-            return (← E.readAt C v.1 v.2, ← E.readAt C a.ver a.path)
+            pure (← E.readAt C v.1 v.2, ← E.readAt C a.ver a.path)
           else do
-            return (← E.endAt C v.1 v.2 .tag, ← E.endAt C a.ver a.path .tag)
+            pure (← E.endAt C v.1 v.2 .tag, ← E.endAt C a.ver a.path .tag)
         if σ.sameTy a.ty n.ty && ((σ.range a.ty).isSome || (σ.floatOf a.ty).isSome || (σ.variants a.ty).isSome) then
           return (.eq (Affine.var same.1 - Affine.var same.2) :: if typed then [isOne p] else []).map
             (under (given ++ x.2.2))
@@ -2651,6 +2651,7 @@ def Env.reached (E : Env σ) : List (SNode σ) :=
         | some ⟨_, .val (.extent _), _⟩ => some x
         | _ => none
       | _ => none
+    | .app _ => none
   (E.st.nodes.foldl (fun (acc : List String × List (SNode σ)) n =>
     if acc.1.contains n.name then (acc.1 ++ n.reads, acc.2 ++ [n]) else acc) (seeds, [])).2
 
