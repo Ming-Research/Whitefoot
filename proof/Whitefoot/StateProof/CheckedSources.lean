@@ -953,7 +953,7 @@ theorem Prepared.realized (laws : StateLaws σ) (prepared : Prepared st m ev us 
 
 /-- Use the same frame, input batch and valuation as the ordinary point
 map. No choice or content on a second arm is needed. -/
-theorem point_bindings (laws : StateLaws σ) {origin : State σ} {xs : List String}
+theorem point_bindings (laws : StateLaws σ) {parts : Bool} {origin : State σ} {xs : List String}
     {a : ArrivalAt σ} {rs : List (RootEntry σ.toRelSetting)}
     (well : origin.WellFormed = true) (saved : EntryVers origin ev)
     (frame : FrameOf origin a v rs)
@@ -961,16 +961,16 @@ theorem point_bindings (laws : StateLaws σ) {origin : State σ} {xs : List Stri
       ∃ e, (overRoots a rs).lookup x = some e)
     (sources : CountedSources σ origin v (overRoots a rs) us)
     (constants : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store)
-    (values : origin.valuesFor xs ev (some us) = (st, m))
+    (values : origin.valuesFor xs ev (some us) parts = (st, m))
     (supply : ∀ x h, (m.batch σ (overRoots a rs)).lookup x = some h → v.own x = h)
     (choices : v.choosesIn origin) (prepared : Prepared st m ev us (t, bs))
     (later : t.WellFormed = true) :
     ∀ b ∈ bs, Realized t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) b := by
   obtain ⟨⟨initial, start, _⟩, names, mapped, _⟩ :=
     PointValues.values_of laws well saved frame present sources constants values supply
-  let empty : ReadMap := { requests := some us, shadowed := fun y => (origin.names.lookup y).isSome }
+  let empty : ReadMap := { requests := some us, shadowed := fun y => (origin.names.lookup y).isSome, parts }
   have fold : xs.eraseDups.foldl (Extend.nameStep ev) (origin, empty) = (st, m) :=
-    (Extend.valuesFor_eq origin xs ev (some us)).symm.trans values
+    (Extend.valuesFor_eq origin xs ev (some us) parts).symm.trans values
   have inv : Extend.MapInv origin (origin, empty) ∧ Extend.NamesInv (origin, empty) :=
     ⟨Extend.MapInv.start (Extend.wellFormed_iff.1 well) rfl, fun _ _ h => nomatch h⟩
   have built := names_grow laws ev xs.eraseDups origin empty inv

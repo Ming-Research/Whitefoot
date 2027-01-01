@@ -206,7 +206,8 @@ theorem length_walks (rd : ActReads σ) : ∀ fuel, LengthWalks rd fuel
       · refine gives_bind (gives_any _) fun _ _ => ?_
         dsimp only
         split
-        · refine gives_bind (gives_any _) fun _ _ => ?_
+        · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+          refine gives_bind (gives_any _) fun _ _ => ?_
           refine gives_bind (ih.run _ _ _) fun ⟨_, _⟩ h => ?_
           exact gives_bind (ih.steps _ _ _) fun ⟨_, _⟩ h' => gives_some (length_append h h')
         · split

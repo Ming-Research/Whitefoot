@@ -396,6 +396,14 @@ def lean_file_cases(files, directory):
             path = module.split(":")[0].replace("«", "").replace("»", "").replace(".", "/") + ".lean" if module else ""
             diagnostics.setdefault(path, {})["\n".join(said) or f"Lake failed to build {module}"] = None
 
+    # What proof-past.sh compiled after the build failed, a failed proof taken as given.
+    past = {}
+    lines = list(lines_of([os.path.join(directory, "proof-logs", "past-errors")], False))
+    for kind, path, row, column, message in lean_diagnostics([line for line in lines if not line.startswith("proof-past: ")]):
+        said = "\n".join(message).rstrip()
+        past.setdefault(path, {})[f"{kind}: {path}:{row}:{column}: {said}"] = None
+    stopped = [line for line in lines if line.startswith("proof-past: stopped")]
+
     # A passing Lake invocation also verifies unchanged files. For a failed
     # build only trust progress recorded by this run, never a restored record
     # alone (the driver might have failed before reaching Lake).
@@ -407,6 +415,11 @@ def lean_file_cases(files, directory):
         errors = [text for dep in info["needs"] for text in diagnostics.get(dep, {})]
         if status != "0" and (errors or not recorded or not info["built"]):
             errors.extend(diagnostics.get("", {}))
+            later = [] if info["built"] else [text for dep in info["needs"] for text in past.get(dep, {})]
+            if later:
+                errors += ["Found past the failed build; some may only follow from the errors above:"] + later
+            if not info["built"]:
+                errors += stopped
             cases.append(("proof/" + path, "failed", "\n".join(errors) or f"Lake did not finish {path}."))
         else:
             cases.append(("proof/" + path, "passed", ""))
@@ -2713,7 +2726,10 @@ class Tests(unittest.TestCase):
             self.assertEqual(tuple(self.condition(job, 4, **values) for job in (start, named, proof)), expected)
         self.assertIn("      - *file-results", named)
         self.assertIn("      - *join-parts", named)
-        self.assertEqual(named.count("        if: ${{ needs.proof-start.outputs.parts == '[]' }}"), 2)
+        self.assertEqual(named.count("        if: ${{ needs.proof-start.outputs.parts == '[]' }}"), 1)
+        steps = [line for line in named if line.startswith("      - ")]
+        self.assertLess(steps.index("      - *warn-lake"), steps.index("      - name: Compile on past the failed modules"))
+        self.assertLess(steps.index("      - name: Compile on past the failed modules"), steps.index("      - *file-results"))
 
     def test_named_lean_files_report_each_import_error_only_where_it_matters(self):
         files = {"A.lean": {"needs": ["A.lean", "Base.lean", "More.lean"], "built": 0},
@@ -2747,6 +2763,15 @@ class Tests(unittest.TestCase):
                 self.assertIn("Base.lean:3:2: second", cases[name])
             self.assertIn("third", cases["proof/A.lean"])
             self.assertNotIn("third", cases["proof/B.lean"])
+            put("proof-logs/past-errors", "proof-past: 1 more errors in 1 modules\nerror: A.lean:5:0: fourth\n"
+                "error: C.lean:1:0: fifth\nproof-past: stopped at its time limit\n")
+            cases = report(1)
+            self.assertTrue(cases["proof/A.lean"].endswith("third\nFound past the failed build; some may only follow "
+                            "from the errors above:\nerror: A.lean:5:0: fourth\nproof-past: stopped at its time limit"))
+            self.assertNotIn("fourth", cases["proof/B.lean"])
+            # It changes no verdict: this run built C.
+            self.assertIsNone(cases["proof/C.lean"])
+            os.remove(os.path.join(directory, "proof-logs/past-errors"))
             shutil.rmtree(os.path.join(directory, "parts"))
             put("proof-logs/stages", "proof-build-part 1\n")
             put("proof-logs/proof-build-part.log", "✖ [1/2] Building Base\nerror: cannot read input\n")

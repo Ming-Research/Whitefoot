@@ -113,7 +113,8 @@ theorem direct_root {σ : StateSetting} {rd : ActReads σ} {tag root : String} {
       obtain ⟨r, look, h⟩ := Option.bind_eq_some_iff.1 place
       dsimp only at h
       split at h
-      · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      · obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         cases h
