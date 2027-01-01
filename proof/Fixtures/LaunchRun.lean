@@ -1163,4 +1163,40 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   MemberEntry.guardPlacements inputs run L atSite loop found lookup counter caller here changed stable
     point store earlier entry ordinary empty
 
+/-- Empty ranges must come from the actual parameter at entry. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting code.code.base.source))} {h : HeaderInfo}
+    (lookup : (siteSym code.code.base.params code.code.base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {n : Counted} (counter : h.counted = some n) {lo hi : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lo,hi)) refs inside))
+    {i : Fin j} {parent : Strand SourcePt} (here : (ms i.val).strand? st.id = some parent)
+    (changed : parent ≠ st) (stable : ∀ l, i.val < l → l < j → (ms l).strand? st.id = some st)
+    {src : Source} {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
+    {b : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
+    {a : ArrivalAt (siteStateSetting src)} {id : ActId} {out : SValuation → Prop}
+    {steps : List (Act (siteStateSetting src))}
+    (rules : SiteRules src) (point : SitePoint row alive s a prior v)
+    (edge : SiteSteps.SiteEdge row id s steps a b prior out)
+    (formed : h.formedIn (siteActs s steps) [] = true)
+    (store : b.store = (ms i.val).store)
+    {t : Nat} (earlier : t ≤ i.val) (entry : b.entry = (ms t).store)
+    (ordinary : ∀ r ∈ (siteActs s steps).roots, (siteActs s steps).formal? r.1 = none → ∀ p, b.place r.1 = some p →
+      ∀ act name, p.root = .binding act name → b.store.root? p.root = none →
+      ∃ x, p.root = (parent.reached (Place.binding (homeIn inside g.act x) x)).root)
+    (empty : ∀ r ∈ (siteActs s steps).roots, ∀ d, (siteActs s steps).formal? r.1 = some d → ∀ base keys,
+      b.capture d = some (.range base [] keys) →
+      ∀ act name, base.root = .binding act name →
+      ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) :
+    ∀ r ∈ (siteActs s steps).roots, ∀ p, b.place r.1 = some p →
+      ∃ l ≤ j, (ms l).store.rootExists p.root = true :=
+  MemberEntry.enteredPlacements inputs run L atSite loop found lookup counter caller here changed stable
+    rules point edge formed store earlier entry ordinary empty
+
 end LaunchRun
