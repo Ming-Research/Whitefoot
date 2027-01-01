@@ -1399,23 +1399,6 @@ theorem guardPlacements {code : Started SiteCode} {env : Env} {ms : Nat → Mach
       ∀ act name, base.root = .binding act name →
       ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) :
     ∀ r ∈ s.roots, ∀ p, b.place r.1 = some p →
-      ∃ l ≤ j, (ms l).store.rootExists p.root = true :=
-  MemberEntry.guardPlacements inputs run L atSite loop found lookup counter caller here changed stable
-    point store earlier entry ordinary empty
-
-end LaunchRu
-    {src : Source} {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
-    {b : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
-    (point : SitePoint row alive s b prior v) (store : b.store = (ms i.val).store)
-    {t : Nat} (earlier : t ≤ i.val) (entry : b.entry = (ms t).store)
-    (ordinary : ∀ r ∈ s.roots, s.formal? r.1 = none → ∀ p, b.place r.1 = some p →
-      ∀ act name, p.root = .binding act name → b.store.root? p.root = none →
-      ∃ x, p.root = (parent.reached (Place.binding (homeIn inside g.act x) x)).root)
-    (empty : ∀ r ∈ s.roots, ∀ d, s.formal? r.1 = some d → ∀ base keys,
-      contentIn (evalAll _ v s) d.capture = some (.range base [] keys) →
-      ∀ act name, base.root = .binding act name →
-      ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) :
-    ∀ r ∈ s.roots, ∀ p, b.place r.1 = some p →
       ∃ l ≤ j, (ms l).store.rootExists p.root = true := by
   intro r mem p placed
   apply guardPast inputs run L atSite loop found lookup counter caller here changed stable p
