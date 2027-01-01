@@ -281,3 +281,67 @@ theorem entryControl {c : LinkedSites} (prepared : R.codeFor src env.inputs = so
 #print axioms entryControl
 
 end Kernel.SuppliedRunsFor
+
+namespace Kernel.FrameSlot
+open Prelude Strands
+
+private theorem continuingStack {P : Type} {env : Env} {m n : Machine P}
+    {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P}
+    {next : P} {accs : List Access} {eff e : List Effect}
+    (control : PrivateControl f.act next ctl)
+    (ran : applyControl env m st f fs ctl accs eff = .next n e) :
+    ∃ ps, n.strands = setL m.strands
+      { st with frames := { f with point := next } :: fs, pending := ps } := by
+  cases control with
+  | create => exact ⟨st.pending, ctlCreate_strands ran⟩
+  | share => exact ⟨st.pending, ctlShare_strands ran⟩
+  | input => exact ⟨st.pending, ctlInput_strands ran⟩
+  | close =>
+    obtain ⟨_, ps, _, _, eq⟩ := ctlClose_strands ran
+    exact ⟨ps ++ st.pending, eq⟩
+  | exit => exact ⟨_, ReplaySteps.scopeExit_exact ran⟩
+
+/-- The entry step of a surviving inner frame installed the continuation
+of this definition. Keep the window state computed at the operation,
+including a scope exit that queues releases before the return. -/
+theorem RowTurn.continues {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSites}
+    {a b : Machine SourcePt} {s : StrandId} {st : Strand SourcePt}
+    {f : Frame SourcePt} {fs : List (Frame SourcePt)} {name : String}
+    (turn : RowTurn c env a b s st f fs)
+    (prepared : R.codeFor src env.inputs = some c)
+    (marked : (c.layout (R.layout src)).supplied f.point = some name)
+    (inner : s ≠ [] ∨ fs ≠ []) (live : (FrameSlot.mk s fs.length f.act).live b = true) :
+    ∃ i after store events ctl ps, f.point = suppliedPt i ∧
+      suppliedRow? c.definitions (resumePt i) = some (name, after) ∧
+      execRow st.reach (Code.rowAt c f.point f.act) a.store [] = .ok store events ctl ∧
+      PrivateControl f.act (resumePt i) ctl ∧
+      b.strand? s = some
+        { windowStrand { st with steps := st.steps + 1 } fs ctl
+            (windowBoundary c a.store store st f fs ctl) with
+          frames := { f with point := resumePt i } :: fs, pending := ps } := by
+  obtain ⟨look, empty, mode, stack, step, store, events, ctl, n, e, row, ran, done⟩ := turn
+  have notRet (v : Owned) (eq : ctl = .ret [v]) : False := by
+    rw [eq] at row
+    obtain ⟨next, found, frames⟩ := pop step look empty mode stack row inner
+    simp [FrameSlot.live, frame?, found, frames] at live
+  obtain ⟨i, _, _, _, _, _, _, _, built, phase, rows, resume⟩ :=
+    LinkedSites.rowsFromSupply (Reader.execution_parts prepared).1 marked
+  have actual := row
+  rw [rows] at actual
+  rcases phase with ⟨point, first⟩ | ⟨_, after⟩
+  · rcases supply_control built (.inl first) actual with ⟨control, more⟩ | ⟨v, ret⟩
+    · rw [ite_eq_left more] at resume
+      obtain ⟨after, selected⟩ := LinkedSites.marked_iff.mp resume
+      obtain ⟨ps, strands⟩ := continuingStack control ran
+      refine ⟨i, after, store, events, ctl, ps, point, selected, row, control, ?_⟩
+      rw [done, ExitOthers.commit_strand?]
+      change strandAt n.strands s = _
+      rw [strands, ReplaySteps.stamped_strands]
+      exact strandAt_setL_self (y := st) look rfl
+    · exact (notRet v ret).elim
+  · obtain ⟨v, ret⟩ := supply_after_returns built after actual
+    exact (notRet v ret).elim
+
+#print axioms RowTurn.continues
+
+end Kernel.FrameSlot
