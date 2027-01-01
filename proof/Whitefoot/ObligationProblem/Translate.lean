@@ -1345,20 +1345,6 @@ def needOf (r : RelRes) : Tr σ (List Lit) :=
   | some ds => .ok ds
   | none => .error .none
 
-mutual
-/-- The names that have a value wherever a term has one. -/
-def evaluated : Term → List String
-  | .name x => [x]
-  | .field t _ | .payload t _ _ | .measure t _ => evaluated t
-  | .index t i | .add t i | .sub t i | .mul t i => evaluated t ++ evaluated i
-  | .row _ _ args => evaluatedEach args
-  | .lit .. | .flt .. | .entry _ | .deref _ => []
-
-def evaluatedEach : Terms → List String
-  | .nil => []
-  | .cons t r => evaluated t ++ evaluatedEach r
-end
-
 /-- What a fact's guards `rs`, translated as `gs`, need to have truth values. A
 goal's guards are true where they are used, and there this is what the types of
 the parts they read or compare state. -/
