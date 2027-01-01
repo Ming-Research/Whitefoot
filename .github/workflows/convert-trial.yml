@@ -1,0 +1,248 @@
+# Dispatch on main after checks started before the merge have ended.
+# Dispatch again if needed. Whole builds stay usable throughout.
+name: Trial of the conversion
+on: {push: {branches: [lean-differences]}}
+concurrency: convert-lean-builds
+permissions:
+  actions: read
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    outputs:
+      anchors: ${{ steps.list.outputs.anchors }}
+      builds: ${{ steps.list.outputs.builds }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          sparse-checkout: .github
+          persist-credentials: false
+      - id: list
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git rev-list HEAD | sed 's/$/:proof/' | git cat-file --batch-check='%(objectname)' > trees
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100&ref=refs/heads/main" > caches
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re, sys
+
+          trees = set(open('trees').read().splitlines())
+          entries = sorted((e for page in json.load(open('caches')) for e in page['actions_caches']
+                            if e['ref'] == 'refs/heads/main'), key=lambda e: (e['created_at'], e['id']))
+          generation = 'a' + os.environ['GITHUB_RUN_ID'] + '.' + os.environ['GITHUB_RUN_ATTEMPT'] + '-'
+          cfg = r'(Linux-[0-9a-f]{64})-'
+          tree = r'([0-9a-f]{40})'
+          old, current = {}, {}
+          for e in entries:
+              m = re.fullmatch('proof-lake-v2-' + cfg + r'(a\d+\.\d+-)?' + tree, e['key'])
+              if m and m[3] in trees:
+                  (current if m[2] else old)[m[1]] = e['key']
+
+          anchors, builds = {}, []
+          occupied = {e['key'] for e in entries}
+          for e in sorted(entries, key=lambda e: e['last_accessed_at']):
+              m = re.fullmatch('fast-proof-v3-' + cfg + tree + r'(-partial-\d+)?(-[0-9a-f]{8}(?:\.[0-9a-f]{8})*)?', e['key'])
+              if not m:
+                  continue
+              config, target, partial, roots = m.groups('')
+              source = current.get(config) or old.get(config)
+              if not source:
+                  print('Leaving whole', e['key'], file=sys.stderr)
+                  continue
+              prefix = 'proof-lake-v2-' + config + '-'
+              anchor = current.get(config) or prefix + generation + source[len(prefix):]
+              key = 'fast-proof-v3-' + config + '-on-' + anchor[len(prefix):] + '-' + target + partial
+              if len(key + roots) <= 512:
+                  key += roots
+              # Dropping long root lists can give two partial builds the same key.
+              if key in occupied:
+                  print('Target taken, leaving whole', e['key'], file=sys.stderr)
+                  continue
+              occupied.add(key)
+              anchors[config] = dict(source=source, key=anchor, attempt=os.environ['GITHUB_RUN_ATTEMPT'])
+              builds.append(dict(old=e['key'], id=e['id'], anchor=anchor, key=key))
+          builds = [b for b in builds if any(t in b['old'] for t in ('422f747b4a379162c646655cc35a3ad205ae6a10', '8385728df13e699a7095e1d624db7e806ac6f1d0', '6c3f21f0dcd2502c6d4b5445a20bfd509d02987b'))]
+          anchors = {c: a for c, a in anchors.items() if a['key'] in {b['anchor'] for b in builds}}
+          print('anchors=' + json.dumps(list(anchors.values())))
+          print('builds=' + json.dumps(builds))
+          PY
+
+  publish:
+    needs: list
+    if: needs.list.outputs.anchors != '[]'
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        anchor: ${{ fromJSON(needs.list.outputs.anchors) }}
+    steps:
+      - id: source
+        if: matrix.anchor.source != matrix.anchor.key
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ matrix.anchor.source }}
+          fail-on-cache-miss: true
+      # A retry of just this job must never refill a lost generation.
+      - if: matrix.anchor.source != matrix.anchor.key
+        run: test "${{ steps.source.outputs.cache-hit }}" = true && test "${{ matrix.anchor.attempt }}" = "$GITHUB_RUN_ATTEMPT"
+      - if: matrix.anchor.source != matrix.anchor.key
+        uses: actions/cache/save@v6
+        with:
+          path: proof/.lake
+          key: ${{ matrix.anchor.key }}
+
+  convert:
+    needs: [list, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    strategy:
+      max-parallel: 6
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.list.outputs.builds) }}
+    env:
+      KEY: ${{ matrix.build.key }}
+    steps:
+      - id: anchor
+        uses: actions/cache/restore@v6
+        with: &anchor
+          path: proof/.lake
+          key: ${{ matrix.build.anchor }}
+          fail-on-cache-miss: true
+      - name: Record the anchor
+        run: |
+          test "${{ steps.anchor.outputs.cache-hit }}" = true
+          cat > compare.py <<'PY'
+          import hashlib, json, os, pathlib, stat, sys
+
+          def files(directory):
+              for entry in os.scandir(directory):
+                  if entry.is_dir(follow_symlinks=False):
+                      yield from files(entry.path)
+                      continue
+                  info = entry.stat(follow_symlinks=False)
+                  if stat.S_ISLNK(info.st_mode):
+                      content = os.readlink(entry.path)
+                  else:
+                      with open(entry.path, 'rb') as stream:
+                          content = hashlib.file_digest(stream, 'sha256').hexdigest()
+                  times[entry.path] = info.st_mtime_ns
+                  sizes[entry.path] = info.st_size
+                  yield entry.path, [info.st_mode, content]
+
+          def report(label, paths):
+              print(f'{label}: files={len(paths)}, bytes={sum(sizes[p] for p in paths)}')
+
+          def write_paths(file, paths):
+              with file.open('wb') as out:
+                  for path in sorted(paths):
+                      out.write(os.fsencode(path) + b'\0')
+
+          root = pathlib.Path.cwd()
+          os.chdir('proof/.lake')
+          times, sizes = {}, {}
+          now = dict(files('.'))
+          expected = root / 'work.json'
+          if sys.argv[1] == 'record':
+              (root / 'anchor.json').write_text(json.dumps([now, times]))
+          elif sys.argv[1] == 'compare':
+              expected.write_text(json.dumps(now))
+              anchor, old_times = json.loads((root / 'anchor.json').read_text())
+              changed = {p for p in now if now[p] != anchor.get(p)}
+              gone = anchor.keys() - now.keys()
+              content = {p for p in changed if p not in anchor or now[p][1] != anchor[p][1]}
+              report('New or different content', content)
+              report('Different kind or mode with equal content', changed - content)
+              report('Only time differs', {p for p in now.keys() - changed if times[p] != old_times[p]})
+
+              # stamp_intervals needs both ends of a module's interval from one build.
+              different = changed | gone
+              for setup in now.keys() | anchor.keys():
+                  if setup.startswith('./build/ir/') and setup.endswith('.setup.json'):
+                      stem = setup.removeprefix('./build/ir/').removesuffix('.setup.json')
+                      trace = f'./build/lib/lean/{stem}.trace'
+                      if setup in different or trace in different:
+                          changed.update(p for p in (setup, trace) if p in now)
+              write_paths(root / 'changed', changed)
+              write_paths(root / 'proof-difference/gone', gone)
+          elif now != json.loads(expected.read_text()):
+              sys.exit('Restored files differ. Keeping the original.')
+          PY
+          python3 compare.py record
+          rm -rf proof/.lake
+      - id: old
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ matrix.build.old }}
+      - name: Pack the difference
+        shell: bash
+        run: |
+          if [ "${{ steps.old.outputs.cache-hit }}" != true ]; then
+            echo "The original ${{ matrix.build.old }} is gone. Skipping conversion."
+            exit 0
+          fi
+          mkdir proof-difference
+          echo "$KEY" > proof-difference/key
+          python3 compare.py compare
+          tar -C proof/.lake --format=posix --null -T changed -cf - |
+            zstd -q -T0 -3 -o proof-difference/files.tar.zst
+          rm -rf proof/.lake
+      - id: base
+        if: steps.old.outputs.cache-hit == 'true'
+        uses: actions/cache/restore@v6
+        with: *anchor
+      - name: Check the local difference before saving
+        if: steps.old.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          test "${{ steps.base.outputs.cache-hit }}" = true
+          (cd proof/.lake && perl -0ne 'chomp; m{^\./} && !m{(?:^|/)\.\.(?:/|$)} && unlink or die' < ../../proof-difference/gone)
+          zstd -dcq proof-difference/files.tar.zst | { tar -C proof/.lake -xf - && cat >/dev/null; }
+          python3 compare.py verify
+          rm -rf proof/.lake
+      - id: existing
+        if: steps.old.outputs.cache-hit == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: proof-difference
+          key: ${{ matrix.build.key }}
+          lookup-only: true
+      - id: save
+        if: steps.existing.outcome == 'success' && steps.existing.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: proof-difference
+          key: ${{ matrix.build.key }}
+      # A concurrent save can win the key while the save action only warns.
+      - if: steps.save.outcome == 'success'
+        run: mv proof-difference verified
+      - id: difference
+        if: steps.save.outcome == 'success'
+        uses: actions/cache/restore@v6
+        with:
+          path: proof-difference
+          key: ${{ matrix.build.key }}
+          fail-on-cache-miss: true
+      - id: kept
+        if: steps.save.outcome == 'success'
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ matrix.build.anchor }}
+          lookup-only: true
+          fail-on-cache-miss: true
+      - name: Delete only the listed whole work entry
+        if: steps.save.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD_ID: ${{ matrix.build.id }}
+        run: |
+          test "${{ steps.difference.outputs.cache-hit }}" = true
+          test "${{ steps.kept.outputs.cache-hit }}" = true
+          diff -r verified proof-difference
+          echo would delete "repos/$GITHUB_REPOSITORY/actions/caches/$OLD_ID"
