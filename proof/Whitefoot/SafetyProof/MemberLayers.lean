@@ -929,9 +929,7 @@ theorem counterRows {σ τ : StateSetting} (prm : RowParams) (left : SourceState
   · have early : (leavePhase 0 ≤ 2) = False := eq_false (by decide)
     simp only [stmtEdges, early, test, kind, Option.getD_none, ↓reduceIte] at mem ⊢
     split at mem
-    · rename_i x binds
-      rw [binds]
-      exact plainBranch _ _ mem
+    · exact plainBranch _ _ mem
     · cases mem
   · have early : (leavePhase 0 ≤ 3) = False := eq_false (by decide)
     simp only [stmtEdges, early, test, kind, Option.getD_none, ↓reduceIte] at mem ⊢

@@ -1855,6 +1855,18 @@ example {σ τ : StateSetting} (prm : RowParams) (left : SourceStateParams σ) (
       b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed :=
   SiteSteps.counterRows prm left right src fn reads pt atRow kind phase mem
 
+/-- Loop entry, empty-body return, jumps and invariant rows use only source control. -/
+example {σ τ : StateSetting} (prm : RowParams) (left : SourceStateParams σ) (right : SourceStateParams τ)
+    (src : Source) (fn : SourceFn) (pt : SourcePt) {s : Tree}
+    (atRow : stmtAt fn.body pt.pos = some s)
+    (control : (s.stmt.prod = "loop_stmt" ∧ (pt.phase = 0 ∨ pt.phase = 1)) ∨
+      ((s.stmt.prod = "break_stmt" ∨ s.stmt.prod = "continue_stmt") ∧ (pt.phase = 0 ∨ pt.phase = 13)) ∨
+      (s.stmt.prod = "invariant_stmt" ∧ pt.phase = 0))
+    {a : SymEdge σ} (mem : a ∈ symEdgesOf prm left src fn pt) :
+    ∃ b ∈ symEdgesOf prm right src fn pt, b.exit.isSome = false ∧
+      b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed :=
+  SiteSteps.controlRows prm left right src fn pt atRow control mem
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
