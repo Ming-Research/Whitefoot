@@ -823,7 +823,7 @@ theorem stoppedSuffix :
 
 open Kernel.FrozenBorrow
 
-def nestedContext : Context Nat :=
+def nestedContext : Kernel.FrozenBorrow.Context Nat :=
   ⟨{ store := boxed, objects := [(([], 1), { kind := .frozen, handles := 1 })] },
     actor, actorFrame, nested⟩
 
@@ -850,6 +850,75 @@ theorem nestedLive : Kernel.RowPlaces.Live nestedContext.machine [first] payload
   nestedChecked.live ⟨storedHandlesLive_of_storedHandlesLiveB (by decide +kernel),
     handlesCounted_of_handlesCountedAt (by decide +kernel)⟩
 
+/-- Both fields in this occurrence of h.inner.inner cross a handle. -/
+def twiceParams : RowParams :=
+  { nestedParams with
+    step := fun _ _ => none
+    frozenInner := fun _ s =>
+      let t := Ty.prelude "Frozen" [.u64]
+      frozenProjection actual (if startOf s == some 1 then .prelude "Frozen" [t] else t) "inner" }
+
+def outerPlace : KeyedPlace := ⟨⟨.frozen ([], 1), []⟩, []⟩
+def lastPlace : Place := ⟨.frozen ([], 2), []⟩
+def twiceStore : Store :=
+  { roots := [(handlePlace.place.root, .owned (.handle ([], 1))),
+              (outerPlace.place.root, .owned (.handle ([], 2))),
+              (lastPlace.root, .owned (.int 64 false 8))]
+    acts := [([], 0)] }
+
+def twiceContext : Kernel.FrozenBorrow.Context Nat :=
+  ⟨{ store := twiceStore, objects := [(([], 1), { kind := .frozen, handles := 1 }),
+                                      (([], 2), { kind := .frozen, handles := 1 })] },
+    actor, actorFrame, withSteps twiceParams code.base.source actorFrame.act [] 3 handlePlace
+      [inner, second] finishValue⟩
+
+def middle := FrozenField.access actor.reach outerPlace
+def lastRead : Read :=
+  ⟨[.access first none, .access middle none], twiceStore, lastPlace,
+    { kind := .read, place := lastPlace }, .owned (.int 64 false 8)⟩
+
+theorem twiceResult :
+    execRow actor.reach twiceContext.row twiceStore [] =
+      .ok twiceStore [.access first none, .access middle none, .access lastRead.access none]
+        (.ret [.int 64 false 8]) := by
+  kernel_rfl
+
+theorem twiceChecked : Checked twiceContext
+    ⟨lastRead, .nested (.direct (FrozenField.handleRead actor.reach handlePlace twiceStore [] ([], 1)))
+      ([], 1) (FrozenField.handleRead actor.reach outerPlace twiceStore [.access first none] ([], 2))⟩
+    ([], 2) := by
+  have outer : FrozenField.Cut twiceContext twiceParams code.base.source actorFrame.act [] 2
+      handlePlace inner [second] finishValue twiceStore [] ([], 1) :=
+    ⟨⟨⟨.oper, ".", 1, 2⟩, ⟨.lower, "inner", 2, 7⟩, rfl⟩, by kernel_rfl, .entry,
+      by simp [RowEvent.accesses], by kernel_rfl, by kernel_rfl⟩
+  have child : FrozenField.Cut twiceContext twiceParams code.base.source actorFrame.act [] 1
+      outerPlace second [] finishValue twiceStore [.access first none] ([], 2) :=
+    ⟨⟨⟨.oper, ".", 7, 8⟩, ⟨.lower, "inner", 8, 13⟩, rfl⟩, by kernel_rfl, outer.advance,
+      by simp [RowEvent.accesses, first, FrozenField.access, Access.writes], by kernel_rfl, by kernel_rfl⟩
+  have parent := outer.direct (localTo_of_localB (by decide +kernel))
+    (.inl ⟨actorFrame.act, "h", rfl⟩)
+    (by intro ob get; change some ({kind := .frozen, handles := 1} : Obj) = some ob at get; cases get; rfl)
+    (q := outerPlace.place) (v := .owned (.handle ([], 2)))
+    (next := fun h => match h with
+      | .owned (.handle o) => finishValue ⟨⟨.frozen o, []⟩, []⟩
+      | _ => .outside "a frozen projection requires a handle")
+    (by kernel_rfl) rfl (by kernel_rfl) (by kernel_rfl)
+  refine child.nested parent.source trivial ?_ (q := lastPlace) (v := .owned (.int 64 false 8))
+    (next := fun h => match h with
+      | .owned v => .finish (.ret [v])
+      | _ => .finish (.ret [])) (by kernel_rfl) rfl (by kernel_rfl) (by kernel_rfl)
+  intro ob get
+  change some ({kind := .frozen, handles := 1} : Obj) = some ob at get
+  cases get
+  rfl
+
+theorem twiceLive : Kernel.RowPlaces.Live twiceContext.machine [first, middle] lastPlace :=
+  twiceChecked.live ⟨storedHandlesLive_of_storedHandlesLiveB (by decide +kernel),
+    handlesCounted_of_handlesCountedAt (by decide +kernel)⟩
+
+#print axioms twiceResult
+#print axioms twiceChecked
+#print axioms twiceLive
 #print axioms nestedChecked
 #print axioms nestedLive
 #print axioms nestedResult
