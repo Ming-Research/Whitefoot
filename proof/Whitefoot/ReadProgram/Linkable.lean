@@ -278,6 +278,122 @@ theorem positivePage {inv : Inventory} {t : Ty} {pair : Nat × Nat}
   rw [L3.pageFor, elem, Option.bind_some, layout]
   exact L3.ActualCells.page_positive pair
 
+set_option maxHeartbeats 4000000 in
+private theorem windowHeader (op : WinOp) :
+    (declaredKinds op.spelling).map (·.contains .const) = some false ∧
+    (function? op.spelling).map (fun f => f.header.params.isEmpty) = some false := by
+  cases op <;> decide
+
+private theorem mappedTypes {xs : List Modules.Param} {ps : List (BoundaryParam Ty)}
+    {read : Modules.Param → Option (BoundaryParam Ty)} {ty : Modules.Param → Ty}
+    (readAll : xs.mapM read = some ps)
+    (each : ∀ x p, read x = some p → p.type = ty x) :
+    ps.map (·.type) = xs.map ty := by
+  induction xs generalizing ps with
+  | nil => cases readAll; rfl
+  | cons x xs ih =>
+    rw [List.mapM_cons] at readAll
+    obtain ⟨p, hp, rest⟩ := Option.bind_eq_some_iff.mp readAll
+    obtain ⟨qs, hq, done⟩ := Option.bind_eq_some_iff.mp rest
+    cases done
+    rw [List.map_cons, List.map_cons, each x p hp, ih hq]
+
+private theorem checkedWindow {f : Prelude.Function} {row : WindowRow} {types : List Ty}
+    (lookup : windowRows.find? (·.op.spelling == f.name) = some row)
+    (nonempty : f.header.params.isEmpty = false)
+    (closed : Ty.holdsNameList types = false)
+    (ok : (f.windowFault types default).isNone = true) :
+    let ts := f.header.params.map fun p => actualType ((paramMT f.scope p).subst types [] [])
+    (row.admits ts).isSome = true ∧ (Prelude.operandTypes f.name ts == some types) = true := by
+  intro ts
+  have head : ∃ w, ts.head? = some w := by
+    unfold ts
+    cases h : f.header.params with
+    | nil => simp [h] at nonempty
+    | cons => exact ⟨_, rfl⟩
+  obtain ⟨w, first⟩ := head
+  unfold ts at first
+  unfold Function.windowFault at ok
+  simp only [lookup, Option.bind_eq_bind, Option.bind_some, first] at ok
+  split at ok
+  · contradiction
+  · split at ok
+    · contradiction
+    · rename_i passed
+      simp [closed, bne] at passed
+      exact passed
+
+/-- The specialization check and the linked row read the same parameter
+types in PRE-1 order. Named constants need a separate resolution argument. -/
+theorem windowOperands {inv : Inventory} {app : Application} {sel : Specialization}
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    {row : WindowRow} (lookup : windowRows.find? (·.op.spelling == app.name) = some row)
+    (closed : Ty.holdsNameList app.types = false) :
+    let ts := sel.fn.boundary.params.map (·.type)
+    (row.admits ts).isSome = true ∧ (Prelude.operandTypes app.name ts == some app.types) = true := by
+  have hit := List.find?_some lookup
+  have spelling : row.op.spelling = app.name := eq_of_beq hit
+  obtain ⟨kinds, nonempty⟩ := windowHeader row.op
+  rw [spelling, readKinds chosen, Option.map_some] at kinds
+  unfold specializationOf at chosen
+  obtain ⟨f, found, built⟩ := Option.bind_eq_some_iff.mp chosen
+  rw [spelling, found, Option.map_some] at nonempty
+  have name : f.name = app.name := by
+    unfold function? at found
+    have same := List.find?_some found
+    exact eq_of_beq same
+  unfold Function.instantiate Function.instantiateIn at built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, check, built⟩ := Option.bind_eq_some_iff.mp built
+  have ok : (f.windowFault app.types default).isNone = true := by
+    unfold guard at check
+    split at check
+    · assumption
+    · contradiction
+  have checked := checkedWindow (f := f) (row := row) (by rw [name]; exact lookup)
+    (Option.some.inj nonempty) closed ok
+  rw [name] at checked
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨ps, read, built⟩ := Option.bind_eq_some_iff.mp built
+  split at built
+  · obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+    cases Option.some.inj built
+    have noConsts : app.consts = [] := by
+      cases cs : app.consts with
+      | nil => rfl
+      | cons =>
+        have absent := Option.some.inj kinds
+        change ((app.types.map XArg.ty ++ (app.consts.map (CArg.subst [])).map XArg.c).map
+          XArg.kindOf).contains .const = false at absent
+        have present : ((app.types.map XArg.ty ++ (app.consts.map (CArg.subst [])).map XArg.c).map
+            XArg.kindOf).contains .const = true := by
+          rw [cs, List.map_append, List.contains_iff_mem]
+          exact List.mem_append.mpr (.inr (List.mem_cons_self ..))
+        rw [present] at absent
+        contradiction
+    have same : ps.map (·.type) = f.header.params.map
+        (fun p => actualType ((paramMT f.scope p).subst app.types [] [])) := by
+      refine mappedTypes read ?_
+      intro x p hx
+      obtain ⟨t, parsed, made⟩ := Option.bind_eq_some_iff.mp hx
+      have declared : declaredTy f.scope x.ty = some t := by
+        unfold declaredTy
+        cases e : elabTy f.scope none default x.ty <;> rw [e] at parsed
+        · contradiction
+        · exact parsed
+      rw [← Option.some.inj made, noConsts]
+      simp only [paramMT, declared]
+      split <;> cases t <;> rfl
+    dsimp only
+    rw [same]
+    exact checked
+  · contradiction
+
+#print axioms windowOperands
+
 /-- The remaining checks concern only the concrete substitution and the
 declared boundary. They do not depend on a schedule or map input. -/
 structure StaticArguments (inv : Inventory) (app : Application) (sel : Specialization) : Prop where
@@ -285,8 +401,7 @@ structure StaticArguments (inv : Inventory) (app : Application) (sel : Specializ
   page : app.name = "paged_page_len" → ∀ t ∈ app.types, ∃ pair, layoutOf inv t = some pair
   window : ∀ row, windowRows.find? (·.op.spelling == app.name) = some row →
     let ts := sel.fn.boundary.params.map (·.type)
-    (row.admits ts == sel.fn.boundary.results.head?) = true ∧
-    (Prelude.operandTypes app.name ts == some app.types) = true
+    (row.admits ts == sel.fn.boundary.results.head?) = true ∧ Ty.holdsNameList app.types = false
 
 set_option maxHeartbeats 4000000 in
 private theorem inventory :
@@ -328,13 +443,15 @@ private theorem storage {inv : Inventory} {app : Application} {sel : Specializat
     simp [construction, guard, positive]
 
 private theorem windowBuild {inv : Inventory} {app : Application} {sel : Specialization}
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
     (args : StaticArguments inv app sel) (name : sel.fn.name = app.name)
     (single : (function? app.name).map (fun f => f.header.params.length) = some 1 →
       ∃ p, sel.fn.boundary.params = [p])
     {row : WindowRow} (lookup : windowRows.find? (·.op.spelling == app.name) = some row)
     (i : Nat) : ∃ d, supplyWindow (executionCells inv {}) sel.fn app.types row
       (suppliedPt i) (resumePt i) = some d := by
-  obtain ⟨admits, types⟩ := args.window row lookup
+  obtain ⟨admits, closed⟩ := args.window row lookup
+  have types := (windowOperands chosen lookup closed).2
   unfold supplyWindow
   dsimp only
   rw [name, admits, types, ite_eq_left (by rfl)]
@@ -370,7 +487,7 @@ theorem linkStatic {r : Parallel} {g : Given} {R : Reader} {src : SourceProgram}
   · exact ⟨_, rfl⟩
   · rw [name]
     cases lookup : windowRows.find? (·.op.spelling == app.name) with
-    | some row => exact windowBuild staticArgs name single lookup i
+    | some row => exact windowBuild chosen staticArgs name single lookup i
     | none =>
       obtain ⟨build, made⟩ := storage chosen other lookup staticArgs results
       simp only [results, List.head?_cons, Option.bind_some, made]
