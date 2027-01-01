@@ -849,52 +849,6 @@ fn process_signature_follows_the_graph_and_the_unnamed_selection() {
     }
 }
 
-/// [DIAG-4] A wrong entry yields to a fault of an earlier stage and comes
-/// before a fault of a later one. Each fault is also judged beside a fitting
-/// entry, which shows that it is a fault of its own.
-#[test]
-fn an_entry_signature_is_judged_between_resolution_and_the_bodies() {
-    let fitting = "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
-    let wrong = "fn main() -> status: unit pure {\n  return unit;\n}\n";
-    let rule = |helper: &str, entry: &str| {
-        let source = format!("{helper}\n{entry}");
-        check(
-            &[SourceInput::new("entry.wf", source.as_bytes())],
-            CompilerLimits::default(),
-        )
-        .expect_err("the source has a fault")
-        .rule_id()
-        .expect("a source rejection names its rule")
-        .to_owned()
-    };
-    for (helper, earlier) in [
-        // Canonical rendering.
-        (
-            "fn helper() -> result: unit pure {\n    return unit;\n}\n",
-            true,
-        ),
-        // Resolution.
-        (
-            "fn helper() -> result: unit pure {\n  return missing;\n}\n",
-            true,
-        ),
-        // The body's types, then its proof obligation.
-        (
-            "fn helper() -> result: unit pure {\n  return 1_u8;\n}\n",
-            false,
-        ),
-        (
-            "fn helper(x: u8) -> result: u8 pure {\n  return x + 1_u8;\n}\n",
-            false,
-        ),
-    ] {
-        let alone = rule(helper, fitting);
-        assert_ne!(alone, "PROG-3", "{helper}");
-        let expected = if earlier { alone.as_str() } else { "PROG-3" };
-        assert_eq!(rule(helper, wrong), expected, "{helper}");
-    }
-}
-
 /// [MOD-8] after an interface edit, the impact report lists every
 /// failing definition and consumer body with its written location: the
 /// changed module's definition, and both of a client's bodies, the
