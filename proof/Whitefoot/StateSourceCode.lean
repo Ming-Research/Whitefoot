@@ -1034,7 +1034,7 @@ def settledFnTable {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams
     | some hs => buildFn prm sp src f hs
     | none => { c with settled := false }
 
-@[csimp] theorem settledFn_eq_table : @settledFn = @settledFnTable := by
+theorem settledFn_eq_table : @settledFn = @settledFnTable := by
   funext σ prm sp src steps f
   unfold settledFnTable
   simp only [SourceStateParams.declaredBy_table]

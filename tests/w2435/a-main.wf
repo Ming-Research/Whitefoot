@@ -1,0 +1,6 @@
+fn main(v: &u64, w: &Slots<u64, 2>) -> result: u64 reads(v), writes(w.last), writes(w.len) contract {
+  requires 1_u64 <= w^.len;
+} {
+  let x = take_back(window: w);
+  return v^;
+}

@@ -1,0 +1,18 @@
+fn work(cell: &Option<u64>) -> result: unit writes(cell) {
+  for (round in 0_u64..2_u64) {
+    match &cell^ {
+      None() => {
+        return unit;
+      }
+      Some(value: inner) => {
+        invariant held: cell^ is Some;
+        set inner^ = 41_u64;
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}

@@ -567,7 +567,7 @@ def Judges.certifiedPermitsOnly (J : Judges Q) (l : CertifiedLoop Q) : Bool :=
   | .ok rels =>
     (firstOverlapping (J.separateWith rels) acc l.iteration).isNone && !l.iteration.barred J
 
-@[csimp] theorem Judges.certifiedPermits_eq_only : @Judges.certifiedPermits = @Judges.certifiedPermitsOnly := by
+theorem Judges.certifiedPermits_eq_only : @Judges.certifiedPermits = @Judges.certifiedPermitsOnly := by
   funext Q J l
   let acc := J.accOf .certificate [l.iteration]
   let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .unproved

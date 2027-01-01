@@ -1,0 +1,16 @@
+fn work(cell: &Option<u64>) -> result: unit writes(cell) {
+  match &cell^ {
+    None() => {
+      return unit;
+    }
+    Some(value: inner) => {
+      set inner^ = 41_u64;
+      let direct = cell^.Some.value;
+    }
+  }
+  return unit;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
