@@ -360,7 +360,7 @@ theorem place_lookup (prm : RowParams) (src : Source) (f : SourceFn) (p : SitePl
     (SoloKey.of prm src p.key f).states.get.lookup point =
       codeAt prm src f p.path (siteJudge prm src f p.path) point := by
   rw [place_states, full]
-  simp only [withheldCode, SrcCode.withholding, if_true, codeAt, siteAt, siteJudge]
+  simp only [withheldCode, SrcCode.withholding, ite_true, codeAt, siteJudge]
 
 /-- Inputs for a visit in the code before any row or call withdrawal.
 The two sides can have different point sets and loop entries. -/

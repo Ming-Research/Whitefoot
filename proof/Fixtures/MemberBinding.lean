@@ -416,3 +416,40 @@ theorem checked_at (laws : StateLaws (siteStateSetting source)) {i : Nat} {b : B
 #print axioms checked_at
 #print axioms binding_at
 end MemberBinding
+
+namespace MemberBinding
+open Kernel
+
+/-- The outer strand runs the inner members in order. Record the
+activation and binder each time the inner body becomes visible. -/
+def innerVisits (c : SiteCode) (y : StrandId) : Nat → Machine SourcePt → List (ActId × Option Nat)
+  | 0, _ => []
+  | fuel + 1, u =>
+    let here := [1, 0, 0, 0, 0]
+    let now := if standsAt y "main" here u then
+        (rowFrame? u (.strand y)).toList.map fun g =>
+          (g.act, countIn u.store g (binderName "j" [1, 0, 0, 0]))
+      else []
+    match stepBy c SharedOffsets.env.solo u y with
+    | none => now
+    | some w => now ++ innerVisits c y fuel w
+
+def nestedCuts : Option (List (ActId × Option Nat) × Bool × Bool × Bool) := do
+  let src := DerivedSites.nested
+  let prm := DerivedSites.params
+  let c : SiteCode := ⟨{ source := src, params := prm }, sitesOf prm src⟩
+  let (m, frame) ← SharedOffsets.launched c
+  let first ← stepBy c SharedOffsets.env m []
+  let (y, _) ← first.members.find? fun x => x.2.taken && x.2.index == 0
+  let f ← src.fn? "main"
+  let outer := [SoloMember.iteration [1]]
+  let both := outer ++ [.iteration [1, 0, 0]]
+  let h : SPt := { fn := "main", pos := [1, 0, 0], tag := "header" }
+  let hasPath := ((c.launchView frame.point).member 0).accesses.any fun a =>
+    a.place.any fun p => p.path == both
+  return (innerVisits c y 60 first, hasPath,
+    (SymCode.nextInputs (soloCode prm src f outer) h).isEmpty,
+    (SymCode.nextInputs (soloCode prm src f both) h).isEmpty)
+
+#eval nestedCuts
+end MemberBinding
