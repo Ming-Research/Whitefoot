@@ -55,7 +55,7 @@ structure FrameWalk (w : Witness R) (src : SourceProgram) (env : Env) (start : E
 
 /-- The premises of one turn that are not about a header: the calls' separation,
 the laws of the reading, and row inputs that may depend on the answers. The
-frames bring the walks of their activations. -/
+frames at points with a state bring the walks of their activations. -/
 structure WalkReads (w : Witness R) (B : ReaderCalls w src start received)
     (sites : ArrivalValues.ReaderSites R src w.nodeOf.node atNode heads) (env : Env)
     (ms : Nat → Machine SourcePt) (ss : Nat → StepSource) (n : Nat) (vs : Nat → ActId → Valuation) : Prop where
@@ -66,7 +66,7 @@ structure WalkReads (w : Witness R) (B : ReaderCalls w src start received)
   sound : DerivesSound (R.setting src) (R.derives src)
   select : SelectsReferences R src env start (ms n) (prior ms n)
   frames : NoneTaken (ms n) → ∀ s y f i j, RunningFrame (R.started src start received) env (ms n) s y f →
-    ∀ point : w.nodeOf.node f.point = some (i, j),
+    ∀ point : w.nodeOf.node f.point = some (i, j), (R.stateAt src (SPt.of f.point)).isSome = true →
       Nonempty (FrameWalk w src env start received sites ms ss n vs s f i j point)
   rows : ProvesHoldsAt (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf.node
     w.ownVal (ms n) → RowInputs (w.realized src env start received) (ms n)
@@ -123,8 +123,8 @@ theorem WalkReads.turnReads {B : ReaderCalls w src start received} (h : WalkRead
     (free : (w.realized src env start received).MemberFree)
     (small : ∀ i ≤ n, ∀ a, ∀ p ∈ reads i a, p.2 < 2 ^ 64) : TurnReads B sites env ms n where
   separated := h.separated
-  reads := ⟨h.laws, h.counts, h.sound, h.select, fun ordered s y f i j run point => by
-    obtain ⟨walk⟩ := h.frames ordered s y f i j run point
+  reads := ⟨h.laws, h.counts, h.sound, h.select, fun ordered s y f i j run point present => by
+    obtain ⟨walk⟩ := h.frames ordered s y f i j run point present
     obtain ⟨reach, _, found, _, _, rest, stack⟩ := run
     exact walk.observed cut held (free.acts _ reach y (List.mem_of_find?_eq_some found) f
       (by rw [stack]; exact List.mem_cons_self)) h.laws h.counts h.select small⟩
