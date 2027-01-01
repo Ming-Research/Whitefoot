@@ -683,6 +683,23 @@ private theorem parent_in_prefix {σ : StateSetting} {S : State σ} {init tail :
       | some _ => cases arg
     | _ => first | exact makes | cases makes
 
+/-- An ordinary whole read has its binding as a holder, including
+when the read reuses the value named by the binding's version. -/
+private theorem unheld_not_read {σ : StateSetting} {S : State σ} {act : Act σ} {name : String}
+    (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : act.formedIn S = true)
+    (empty : (S.perform act).holdersOf name = []) :
+    ∀ root, S.formal? root = none → act ≠ .read name root [] := by
+  intro root plain eq
+  subst act
+  have w := wellFormed_iff.mp wf
+  obtain ⟨ver, _, atRoot, _⟩ := PassedLive.read_version formed
+  have held := PassedLive.read_heldBy laws w formed plain atRoot
+  have after := (RootTypes.perform_wf laws w formed).wellFormed
+  have same := (perform_quiet laws w _ formed rfl).1.rootVer root
+  have member := PassedLive.heldBy_holder after held (StateProof.mem_of_lookup _ (same.trans atRoot))
+  rw [empty] at member
+  cases member
+
 /-- Recover the selected target, content, type and producing valuation
 for a temporary parent. The path proof at production suffices for the
 division, with the same selected root, even for an empty result. -/
@@ -750,8 +767,14 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
     ← later.names name known, targets_canon _ (canon_of_has later.after present),
     filter_later later known has_] at one
   have produced := from_one step v hv
+  have unheld : ((S.applyAll pre).perform producer).holdersOf name = [] := by
+    rw [← holders_later later known has_]
+    rw [split] at empty
+    unfold State.holdersOf at empty ⊢
+    rw [later.names name known, same]
+    exact empty
   have atCut : ParentProducer S (pre ++ producer :: since) a c inputs ref pre producer name b v :=
-    ⟨since, mid, rfl, main, canonical, first, produced, cv⟩
+    ⟨since, mid, rfl, main, canonical, first, produced, cv, unheld, unheld_not_read prem.laws well stepOk unheld⟩
   rw [List.append_assoc] at edge
   have earlier := onEdge_after edge first
   have sourcePaths : ∀ {source : String}, source ∈ producer.divides →

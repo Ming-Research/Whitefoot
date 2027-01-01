@@ -365,7 +365,9 @@ def ParentProducer {σ : StateSetting} (S : State σ) (init : List (Act σ))
   ∃ since mid, init = pre ++ producer :: since ∧ mainName producer = some name ∧
     ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref ∧
     ActsTaken σ S pre a b inputs mid ∧ FromAct (S.applyAll pre) producer b c mid v ∧
-    CoversUnder σ ((S.applyAll pre).perform producer) c v
+    CoversUnder σ ((S.applyAll pre).perform producer) c v ∧
+    ((S.applyAll pre).perform producer).holdersOf name = [] ∧
+    ∀ root, (S.applyAll pre).formal? root = none → producer ≠ .read name root []
 
 /-- Only an unsupported producer, a missing source name, or a pending
 source of an earlier division needs an external path argument. -/

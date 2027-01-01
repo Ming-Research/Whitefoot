@@ -377,7 +377,7 @@ theorem GivenCut.slice_operands (given : OperandPremises env start received m pr
             have known := ActsMake.known prem.laws wf before (n := parent) ⟨producer, h, named⟩
             have impossible := not_given prem.laws (acts_wellFormed prem.laws wf before) last known
               _ List.mem_cons_self
-            cases impossible
+            simp [Act.gives] at impossible
           · exact False.elim (other _ _ _ _ (List.mem_singleton.mp h))
         suffices h : ActsMake bs parent ∧ SliceRuns ((S.applyAll bs).applyAll (ls ++ us)) a inputs parent from
           ⟨h.1.left, projection, h.2⟩
