@@ -1769,4 +1769,85 @@ theorem placedHeader {R : Reader} {src : SourceProgram} {start : EntryStart} {re
 
 #print axioms placedHeader
 
+/-- Transfer a guard word when the physical home still holds its read.
+No other binding or strand has to be unchanged. -/
+theorem launchWord {code : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} {parent : Strand SourcePt} {before : Store} {x : String} {z : Int}
+    (history : Machine SourcePt → Ledger) (plain : openingKey g.act (.binding g.act x) = false)
+    (read : before.get? (parent.reached (Place.binding (homeIn g.point.inside g.act x) x)) =
+      some (.owned (.int 64 false z)))
+    (kept : m.store.root? (.binding (homeIn g.point.inside g.act x) x) =
+      before.get? (parent.reached (Place.binding (homeIn g.point.inside g.act x) x))) :
+    (siteLaunchStore code env m g history).get? (Place.binding g.act x) = some (.owned (.int 64 false z)) := by
+  change (siteLaunchStore code env m g history).root? (.binding g.act x) = _
+  rw [siteBinding history x plain, kept, read]
+  rfl
+
+/-- Freshness at the launch store, whose binding names may differ from
+the physical guard store. Only missing foreign bindings need a source. -/
+theorem launchFresh {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k) (history : Machine SourcePt → Ledger)
+    {src : Source} {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
+    {b : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
+    {h : HeaderInfo} (rules : SiteRules src) (point : SitePoint row alive s b prior v)
+    (formed : h.formedIn s [] = true)
+    (store : b.store = siteLaunchStore code env (ms j) g history)
+    {t : Nat} (earlier : t ≤ j) (entry : b.entry = (ms t).store)
+    (ordinary : ∀ r ∈ s.roots, s.formal? r.1 = none → ∀ d, b.place r.1 = some d →
+      ∀ act name, d.root = .binding act name → b.store.root? d.root = none →
+      act = g.act ∨ act = homeIn g.point.inside g.act name)
+    (empty : ∀ r ∈ s.roots, ∀ d, s.formal? r.1 = some d → ∀ base keys,
+      b.capture d = some (.range base [] keys) → ∀ act name, base.root = .binding act name →
+      act ≠ g.act → act ≠ homeIn g.point.inside g.act name → b.store.root? base.root = none →
+      ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) :
+    ∀ name, FreshPlacement s b (.binding (y,0) name) := by
+  intro binder
+  apply freshFromHistory run L
+  intro r mem d placed
+  by_cases live : (ms j).store.rootExists d.root = true
+  · exact ⟨j, Nat.le_refl _, live⟩
+  cases root : d.root with
+  | binding act name =>
+    have absent : ¬ (act = g.act ∨ act = homeIn g.point.inside g.act name ∨
+        (b.store.root? d.root).isSome = true) := by
+      intro present
+      apply live
+      apply siteRootLive inputs run L history
+      intro a x same
+      obtain ⟨rfl, rfl⟩ := Root.binding.inj (root.symm.trans same)
+      rw [store] at present
+      exact present
+    have gone : b.store.root? d.root = none := by
+      cases word : b.store.root? d.root with
+      | none => rfl
+      | some => exact (absent (.inr (.inr (by rw [word]; rfl)))).elim
+    have foreign : act ≠ g.act := fun eq => absent (.inl eq)
+    have outside : act ≠ homeIn g.point.inside g.act name := fun eq => absent (.inr (.inl eq))
+    cases formal : s.formal? r.1 with
+    | none =>
+      exact ((ordinary r mem formal d placed act name root gone).elim foreign outside).elim
+    | some param =>
+      obtain ⟨q, loc, agree⟩ := point.measured.covered.2.2.2.1 r mem
+      have same := Option.some.inj (loc.symm.trans placed)
+      subst q
+      simp only [RootAgreement, formal] at agree
+      have past : ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true := by
+        rcases formalEntryRoot agree with held | ⟨base, keys, cap, eq⟩
+        · exact ⟨t, Nat.le_refl _, name, by rw [← entry, ← root]; exact held⟩
+        · have captured := (headerCapture rules point formed mem formal).trans cap
+          rw [eq] at root gone
+          exact empty r mem param formal base keys captured act name root foreign outside gone
+      obtain ⟨l, le, x, word⟩ := past
+      have bound := Nat.le_trans le earlier
+      have reach := run.started (Nat.le_trans bound (Nat.le_of_lt L.begins.lt))
+      have active := (FrameStep.inv_reaches reach (FrameStep.inv_start code)).bound act x word
+      exact ⟨l, bound, List.contains_iff_mem.mpr active⟩
+  | _ => exact ⟨j, Nat.le_refl _, rfl⟩
+
+#print axioms launchWord
+#print axioms launchFresh
+
 end Kernel.MemberEntry
