@@ -134,8 +134,8 @@ private theorem itemData {f : FileId} {item : Tree} {d : DeclView} (syn : L3.Sou
 private theorem itemFunction {f : FileId} {item n : Tree} {d : DeclView}
     (syn : L3.SourceRecord.ItemSyntax item) (hd : (readItem f item).1 = .decl d)
     (inside : n ∈ item.kids) (prod : n.prod = "fn_decl") :
-    ∃ x, (readFn {file := f, role := .signature} n x).1 = d ∧
-      (unreadIn f item = [] → (readFn {file := f, role := .signature} n x).2.unread = []) := by
+    ∃ x, (ReadRecords.readFn {file := f, role := .signature} n x).1 = d ∧
+      (unreadIn f item = [] → (ReadRecords.readFn {file := f, role := .signature} n x).2.unread = []) := by
   have named : n.prod ≠ "" := by rw [prod]; decide
   obtain ⟨valid, kind⟩ := good_item syn
   obtain ⟨m, one, _⟩ := item_node valid kind
@@ -246,8 +246,8 @@ private theorem recordData {p : SourceProgram} {f : FileId} {d : DeclView}
     (hd : d ∈ ((readProgram p).view f).decls) :
     DeclShape d ∧
       ∃ n, declarationNode (treesOf p .source) f d = some n ∧ ReadRecords.Good n ∧
-      (d.kind = .func → ∃ x, (readFn {file := f, role := .signature} n x).1 = d ∧
-        (FileClean p f → (readFn {file := f, role := .signature} n x).2.unread = [])) ∧
+      (d.kind = .func → ∃ x, (ReadRecords.readFn {file := f, role := .signature} n x).1 = d ∧
+        (FileClean p f → (ReadRecords.readFn {file := f, role := .signature} n x).2.unread = [])) ∧
       (d.kind = .struct → n.prod = "struct_decl") ∧
       (d.kind = .enum → n.prod = "enum_decl") ∧
       (d.kind = .func → n.prod = "fn_decl" ∧
