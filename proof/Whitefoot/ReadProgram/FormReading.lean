@@ -216,11 +216,11 @@ theorem PathCells.answer {t v : MT} {path : SPath} (h : PathCells r t path v) :
     exact ih
 
 def RunOrigin (bt : BodyTypes Ty) (f : SourceFn) (pos : SPos) (ak : List Tree) (q : Tree) : Prop :=
-  ∀ formed run base path, runWithin? q = some formed → runBorrow? formed = some run →
+  ∀ formed run base last tail lastRun path, runWithin? q = some formed → runBorrow? formed = some run →
     placeParts f pos run.base = some base →
-    (q.kids.drop formed.kids.length).any selectsMany = false →
-    wildPath (q.kids.drop formed.kids.length) = some path →
-    ∃ ref t u, (sp).exprTy f pos (borrowOf formed) = some ref ∧ (σ).referent ref = some t ∧
+    runSuffix? formed (q.kids.drop formed.kids.length) = some (last, tail) → runBorrow? last = some lastRun →
+    tail.any selectsMany = false → wildPath tail = some path →
+    ∃ ref t u, (sp).exprTy f pos (borrowOf last) = some ref ∧ (σ).referent ref = some t ∧
       PathCells r t path u ∧ StorageAnswer r bt f pos ak u
 
 def PlaceOrigin (bt : BodyTypes Ty) (f : SourceFn) (pos : SPos) (ak : List Tree) (q : Tree) : Prop :=
@@ -367,12 +367,13 @@ theorem originAnswer {g : Given} {program : SourceProgram} (read : readParallel 
     obtain ⟨formed,hf,eq⟩ := Option.bind_eq_some_iff.mp eq
     obtain ⟨run,hr,eq⟩ := Option.bind_eq_some_iff.mp eq
     obtain ⟨base,hb,eq⟩ := Option.bind_eq_some_iff.mp eq
-    dsimp only at eq
+    obtain ⟨⟨last,tail⟩,cut,eq⟩ := Option.bind_eq_some_iff.mp eq
+    obtain ⟨lastRun,hl,eq⟩ := Option.bind_eq_some_iff.mp eq
     split at eq <;> try contradiction
     rename_i single
     obtain ⟨path,hp,eq⟩ := Option.bind_eq_some_iff.mp eq
     obtain ⟨ref,t,u,ty,target,cells,atom⟩ :=
-      origin formed run base path hf hr hb (by simpa using single) hp
+      origin formed run base last tail lastRun path hf hr hb cut hl (by simpa using single) hp
     cases eq
     unfold reachedTy startTy
     simp only [ty,ite_true,Option.bind_some,target]

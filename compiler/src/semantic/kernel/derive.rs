@@ -45,7 +45,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use super::number::Num;
-use super::relation::{RangeClause, Read, ReadCheck, Relation, Sum, Written, compare};
+use super::relation::{DomainAtom, RangeClause, Read, ReadCheck, Relation, Sum, Written, compare};
+use super::sources::operations::{constant_domain_value, constant_operand};
 use super::state::fact_chain::FactChain;
 use super::state::facts::{ClauseRoots, Fact, Instance};
 use super::state::loops::CountedLoop;
@@ -89,6 +90,7 @@ fn take_facts(state: &mut State<'_>, point: Point) -> Result<(), StateFailure> {
     }
     let facts = state.facts_at(point)?;
     let mut former = Former::new(state, point);
+    former.domain_state(point, &facts);
     for fact in &facts {
         former.fact(fact)?;
     }
@@ -419,6 +421,7 @@ fn form(
         Some(iterations) => {
             let facts = state.facts_at(point)?;
             let mut former = Former::over_iterations(state, iterations.clone());
+            former.domain_state(point, &facts);
             for fact in &facts {
                 former.fact(fact)?;
             }
@@ -915,6 +918,7 @@ fn meeting_former<'s, 'f>(
         None => (point, Former::new(state, point)),
     };
     let facts = former.state.facts_at(point)?;
+    former.domain_state(point, &facts);
     for fact in facts
         .iter()
         .chain(extra.iter().filter(|fact| !facts.contains(fact)))
@@ -926,6 +930,7 @@ fn meeting_former<'s, 'f>(
         former.set_copy(*copy);
         former.reach(at.block);
         let own = former.state.facts_at(*at)?;
+        former.domain_state(*at, &own);
         for fact in own.since(&own.common(&facts)) {
             if !facts.contains(fact) {
                 former.fact(fact)?;
@@ -1063,6 +1068,44 @@ pub(crate) fn interval(
         atoms: &former.problem.atoms,
     };
     Ok(theory.bounds(&units, &form, &mut TheoryWork::default()))
+}
+
+/// The value of `atom` over operands that `facts`, but those numbered `out`,
+/// give one value each [OP-17], with the numbers of the facts that do.
+pub(crate) fn constant_atom(
+    state: &mut State<'_>,
+    point: Point,
+    facts: &[&Fact],
+    out: &Tags,
+    atom: &DomainAtom<ValueId>,
+) -> Result<Option<(bool, Tags)>, StateFailure> {
+    let mut rests = Tags::default();
+    let mut values = Vec::with_capacity(atom.operands.len());
+    for operand in &atom.operands {
+        if let [(value, Num::Small(1))] = operand.terms.as_slice()
+            && operand.constant.is_zero()
+            && let Some(constant) = state.constant_value(*value)
+        {
+            values.push(constant);
+            continue;
+        }
+        let mut total = operand.constant.clone();
+        for (value, coefficient) in &operand.terms {
+            let Some(range) = state.range_of(*value) else {
+                return Ok(None);
+            };
+            let Some((part, by)) = constant_with(state, point, facts, out, *value, range)? else {
+                return Ok(None);
+            };
+            total = total.plus(&coefficient.times(&part));
+            rests.union(&by);
+        }
+        let Some(constant) = constant_operand(&atom.row, values.len(), &total) else {
+            return Ok(None);
+        };
+        values.push(constant);
+    }
+    Ok(constant_domain_value(&atom.row, &values).map(|holds| (holds, rests)))
 }
 
 /// The one integer in `range` that `value` can be by its [`interval`], where

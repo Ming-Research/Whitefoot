@@ -103,7 +103,8 @@ theorem support_passage (h : DescribePremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post)
     (state : R.stateAt src p = some st) (given : args v)
     (cover : CoversUnder (R.setting src) (st.applyAll pre) a1 v)
-    (returned : CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result)
     {base c : Place} {j : Nat}
     (site : SupportSite (R.cells src) a.entry act body base c j)
     (initial : RowStart (knownOf R src g) body act st a)
@@ -139,7 +140,7 @@ theorem support_passage (h : DescribePremises w permits src env start received)
   have lands := h.lands free so.execution
   obtain ⟨ks, root⟩ := site.saved
   obtain ⟨W, first, before, begins, saved, rfl, rfl, origin, _, _⟩ :=
-    origin_at_call lands covered so history call root
+    origin_at_call lands so history call root
   have atCall := call.before.trans tail
   have same := origin.body_eq h covered free so atCall begins call.ready call.own hg name row
   subst body
@@ -161,7 +162,6 @@ theorem support_passage (h : DescribePremises w permits src env start received)
     · simp [writes] at places
   have change := (StateProof.CallWrites.returned_of (u := v) rfl rfl rfl returned).changed
   exact support_end (lands.suffix so.execution history) (execution_suffix _ now prev so.execution history)
-    (fun k l seg => direct_before lands covered so k l (seg.trans tail))
     (so.calls made ((atCall.trans (List.suffix_cons _ _)).subset List.mem_cons_self))
     origin window (fun y => by rw [(ov_covers_iff.mp site.below).1]; exact site.fixed y) addr call ends leaves into state given cover
     (Bool.and_eq_true_iff.mp formed).1 (passed pre info post st into state v given cover) change outside kept

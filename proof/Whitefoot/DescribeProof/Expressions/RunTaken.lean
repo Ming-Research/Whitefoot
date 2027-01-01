@@ -113,7 +113,7 @@ theorem counted_formRange (laws : StateLaws σ) {st : State σ} {a b : ArrivalAt
     cases cells : σ.rangeCells <;> simp [State.referenceRange, State.versionType, hv, cells] at valid
   | some ver =>
     refine counted_of_extent (ts := [⟨[], root, ver, path.canonical st.canon, sel.canonical st.canon,
-      st.projectionOf root, none, false, false⟩]) (ty := ty) (e := st.canonTerm e) (name := name)
+      st.projectionOf root, none, false, false, (st.formal? root).isNone⟩]) (ty := ty) (e := st.canonTerm e) (name := name)
       laws well formed.1.1.1.1.1.1 formed.1.1.1.1.1.2 (bne_iff_ne.1 formed.1.1.1.1.2) ?_ taken.2.1
     show st.formRange name len root path ty sel (st.canonTerm e) = _
     unfold State.formRange

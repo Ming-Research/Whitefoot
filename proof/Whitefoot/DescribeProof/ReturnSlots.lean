@@ -320,7 +320,8 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     {rs : List Owned}
     (kept : BodyKept R src (m :: prior) s made earlier g store events (.call entry given [listSlot g.act i] resume)
       (st.applyAll before) c.info a1 args a2 params result atEnd k rs)
-    (post : ResultGiven R src c.info a1 a2 params result)
+    (post : ResultGiven R src c.info a1
+      { a2 with history := ClauseReads.bodyHistory R src (m :: prior) made earlier g k atEnd } params result)
     (argued : ArgumentsGiven R src made s g st before c.info (R.reading src made earlier s g) inputs store events
       (.call entry given [listSlot g.act i] resume) a1 args)
     (others : OthersKeep R src env made earlier)
@@ -341,7 +342,7 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     rw [frame] at own
     exact own
   obtain ⟨_, u, hu, cov⟩ := acts_covered h.laws at_.taken here.wellFormed pre here.admits
-  have returned := ((return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post).2.2 u hu cov).1
+  have returned := ((return_arguments reads row at_ (fun _ => argued) kept.toStoreKept kept.contract post).2.2 u hu cov).1
   have interval : ∀ j < i, atEnd.store.get? (listSlot g.act j) = a1.store.get? (listSlot g.act j) := by
     intro j lt
     have apart : ∀ d ∈ [listSlot g.act i], d.overlaps (listSlot g.act j) = false := by
@@ -443,7 +444,7 @@ theorem caller_reference {R : Reader} {w : Witness R} {permits : HostPermits} {s
   · exact own
   · rw [StackOrder.object_owned owned (k := .shared) (o := o) get] at ref
     cases ref
-  · rw [Parameters.pointed_owned owned (Realized.run_running.mpr run) resumed (origin.given z p points).1 get] at ref
+  · rw [Parameters.pointed_owned owned (Realized.run_running.mpr run) resumed (origin.given z p points) get] at ref
     cases ref
 
 /-- A single result write cannot alter a different root of the caller. -/
@@ -559,7 +560,8 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     {rs : List Owned}
     (kept : BodyKept R src (m :: prior) s made earlier g store events (.call entry given [listSlot g.act i] resume)
       (st.applyAll ed.acts) c.info a1 args a2 params result atEnd k rs)
-    (post : ResultGiven R src c.info a1 a2 params result)
+    (post : ResultGiven R src c.info a1
+      { a2 with history := ClauseReads.bodyHistory R src (m :: prior) made earlier g k atEnd } params result)
     (argued : ArgumentsGiven R src made s g st ed.acts c.info (R.reading src made earlier s g) inputs store events
       (.call entry given [listSlot g.act i] resume) a1 args)
     (others : OthersKeep R src env made earlier)

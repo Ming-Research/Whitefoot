@@ -486,6 +486,20 @@ paths = [
 # about them and fails a work's check while the work holds one.
 temporary = [".github/workflows/tmp-*"]
 
+# What a work says of a change of each of these texts, besides why it is needed.
+[protected.say]
+"AGENTS.md" = "which of its words an agent is sent and in which cells, that none of them could go or be shorter, the real round that showed the fault, and what trying the new words on it and asking a fork of them showed"
+"design/constitution.md" = "what shows that the rule must change"
+"docs/review-checklist.md" = "that none of its words could go or be shorter, and the real round that showed the fault"
+
+# The most characters of each text that agents may be sent. A change of its
+# words that keeps to the ceiling merges once the review passes it. One that
+# goes over, or changes a ceiling, waits for the owner's own yes.
+[protected.ceilings]
+"AGENTS.md" = 12845
+"design/constitution.md" = 6776
+"docs/review-checklist.md" = 7360
+
 # The commands that build, test, check or measure, which take the host's
 # processor: no agent runs them, and the tests are had through `run_tests`
 # (AGENTS.md: every build, check, test and measurement runs in CI). Each is a

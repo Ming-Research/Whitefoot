@@ -852,11 +852,12 @@ theorem entries_shape {base holder : Tree} {as : List (Act σ)} {at_ : PlaceAt}
   dsimp only at found
   split at found
   · next s' tail cut =>
+    obtain ⟨⟨formed, suffix⟩, selected, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨⟨bs, path⟩, made, _⟩ := Option.bind_eq_some_iff.1 found
-    obtain ⟨cutAt, many⟩ := cut_first _ (first :: rest) cut
-    have many : hasNode s'.kids "range_tail" = true := by simpa using many
+    obtain ⟨above, step, cutAt, _, ranged⟩ := placeSuffix_parts kids cut selected
+    have many := ranged (by simpa using (cut_first _ (first :: rest) cut).2)
     rcases before_last (tails.trans cutAt) with is | is | mem
     · rw [is, pair, show hasNode [Tree.leaf u, Tree.leaf f] "range_tail" = false from rfl] at many
       cases many

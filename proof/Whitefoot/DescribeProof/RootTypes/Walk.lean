@@ -265,12 +265,14 @@ structure At (want : SPos → Nat → String → σ.Ty → Prop) (Res : SPos →
   and let the roots `gone` leave.
 - `before` and `after`: with a call, its arguments' acts give what may come on
   the way, and so do those that take its result, which let the roots `gone`
-  leave. -/
+  leave. The roots of the state they start from have the types the arguments'
+  acts left them. -/
 structure EdgeKeeps (way : SPos → Nat → String → σ.Ty → Prop) (Res : SPos → Nat → State σ → Prop)
     (gone : List String) (e : SymEdge σ) (st : State σ) : Prop where
   acts : e.call = none → Does (e.passed ≠ []) (way e.src.pos e.src.phase) gone (Res e.dst.pos e.dst.phase) st e.acts
   before : ∀ c, e.call = some c → st.actsFormed e.acts = true → AllWanted (way e.src.pos e.src.phase) st e.acts
-  after : ∀ c, e.call = some c → ∀ t, WF t → valueTy t c.info.result = some c.info.resultTy →
+  after : ∀ c, e.call = some c → st.actsFormed e.acts = true → ∀ t, WF t →
+    valueTy t c.info.result = some c.info.resultTy → Typed (fun r ty => (st.applyAll e.acts).rootTyOf r = some ty) t →
     Does (e.passed ≠ []) (way e.src.pos e.src.phase) gone (Res e.dst.pos e.dst.phase) t c.after
 
 variable (sig : EntrySig σ) (c : SrcCode σ) (derives : State σ → Obligation → Bool)
@@ -521,6 +523,13 @@ theorem call_typed (hl : StateLaws σ) {W : String → σ.Ty → Prop} {s u : St
   exact ⟨(callContinuation_quiet hl w1 hi).2, fun r ty hr =>
     apart.typed (Typed.applyAll hl w hf all typed) r ty ((rootTyOf_call hl w1 hi r).symm.trans hr)⟩
 
+/-- After a call the roots have the types its arguments' acts left them. -/
+theorem call_kept (hl : StateLaws σ) {s u : State σ} {acts : List (Act σ)} {info : CallInfo σ} (w : WF s)
+    (hf : s.actsFormed acts = true) (apart : FactsApart (s.applyAll acts) u) (hi : info.formedIn u = true) :
+    Typed (fun r ty => (s.applyAll acts).rootTyOf r = some ty) (callContinuation σ u info) :=
+  fun r ty hr => apart.typed (want := fun r ty => (s.applyAll acts).rootTyOf r = some ty) (fun _ _ h => h) r ty
+    ((rootTyOf_call hl (apart.wf (applyAll_wf hl w hf)) hi r).symm.trans hr)
+
 theorem edge_read_transfer (hl : StateLaws σ) (P : StateTable prm sp src f settled derives S jump)
     (entry : sp.entry f = some sig) (O : WalkOk prm sp src f settled sig S jump want way clean Res gone)
     {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) :
@@ -628,8 +637,8 @@ theorem edge_ready (hl : StateLaws σ) (P : StateTable prm sp src f settled deri
       have K := O.edge e he s0 h0 A
       obtain ⟨w2, t2⟩ := call_typed hl A.wf (fun r ty h => O.wantWay _ _ r ty (A.typed r ty h)) hf
         (K.before call called hf) apart hi
-      obtain ⟨core, left, e', plain', cond⟩ := K.after call called _ w2
-        (callContinuation_value hl (apart.wf (applyAll_wf hl A.wf hf)) hi)
+      obtain ⟨core, left, e', plain', cond⟩ := K.after call called hf _ w2
+        (callContinuation_value hl (apart.wf (applyAll_wf hl A.wf hf)) hi) (call_kept hl A.wf hf apart hi)
       have off : ∀ a ∈ core, keep a = false := fun a ha => plain a (by
         by_cases none_ : e.passed = []
         · exact .inr none_
@@ -1366,8 +1375,8 @@ theorem lists_typed (hl : StateLaws σ) (P : StateTable prm sp src f settled der
             have K := O.edge e he s0 h0 A
             rw [SPt.of_plain caller]
             obtain ⟨w, typed⟩ := call_typed hl A.wf (wayed A) hf (K.before call called hf) apart hi
-            obtain ⟨core, left, e', plain', cond⟩ := K.after call called _ w
-              (callContinuation_value hl (apart.wf (applyAll_wf hl A.wf hf)) hi)
+            obtain ⟨core, left, e', plain', cond⟩ := K.after call called hf _ w
+              (callContinuation_value hl (apart.wf (applyAll_wf hl A.wf hf)) hi) (call_kept hl A.wf hf apart hi)
             have e2 := (partition_leaving e' fun a ha => plain a (by
               by_cases none_ : e.passed = []
               · exact .inr none_

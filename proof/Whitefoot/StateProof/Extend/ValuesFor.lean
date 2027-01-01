@@ -460,10 +460,11 @@ theorem mapAlternatives_eq (st : State σ) (m : ReadMap) (x ref : String) (entry
           ([false, true].foldl (alternativeStep st ts x ref ty entryVers) (st, m)) := rfl
 
 /-- A choice of targets is read from their versions, or observed. -/
-theorem alternativeVal_ok (hl : StateLaws σ) {st s : State σ} (hq : Quiet st s) {ts : List RefTarget}
+theorem alternativeVal_ok (hl : StateLaws σ) {st s : State σ} (hq : Quiet st s) {known : RefTarget → Bool}
+    {ts : List RefTarget}
     {version : String → Option String} {ty : σ.Ty} (hts : ∀ t ∈ ts, TargetOk st t)
     (hver : (ts.all fun u => (version u.root).any st.isVer) = true) (base : String) (hb : Plain base.toList) :
-    NodeOk s ⟨s.unused base, .val (st.alternativeVal ts version ty), ty⟩ := by
+    NodeOk s ⟨s.unused base, .val (st.alternativeVal known ts version ty), ty⟩ := by
   unfold State.alternativeVal State.alternativeReads
   split
   · next reads hk =>
@@ -531,20 +532,20 @@ theorem alternativeStep_inv (hl : StateLaws σ) {st0 st s : State σ} {m : ReadM
       MapInv st0 (alternativeStep st ts x ref ty entryVers (s, m) atEntry) := by
   have w : WF s := h.wf
   have hk := unused_apart s ("observation " ++ ref) []
-  have hs := fun (version : String → Option String) (hc : (ts.all fun u => (version u.root).any st.isVer) = true) =>
-    addVal_wf w (name := s.unused ("observation " ++ ref)) (v := st.alternativeVal ts version ty) (ty := ty)
+  have hs := fun (kn : RefTarget → Bool) (version : String → Option String) (hc : (ts.all fun u => (version u.root).any st.isVer) = true) =>
+    addVal_wf w (name := s.unused ("observation " ++ ref)) (v := st.alternativeVal kn ts version ty) (ty := ty)
       fun _ => alternativeVal_ok hl hq hts hc _ (plain_pre (pre := "observation ") ⟨by decide, by decide⟩ ref)
-  have one : ∀ (version : String → Option String) (m' : ReadMap),
+  have one : ∀ (kn : RefTarget → Bool) (version : String → Option String) (m' : ReadMap),
       (ts.all fun u => (version u.root).any st.isVer) = true →
-      m'.inputs = (if (st.alternativeReads ts version ty).isSome then m.inputs
+      m'.inputs = (if (st.alternativeReads kn ts version ty).isSome then m.inputs
         else ⟨s.unused ("observation " ++ ref), x, atEntry⟩ :: m.inputs) →
-      Quiet st (s.addNode (s.unused ("observation " ++ ref)) (.val (st.alternativeVal ts version ty)) ty) ∧
-        MapInv st0 (s.addNode (s.unused ("observation " ++ ref)) (.val (st.alternativeVal ts version ty)) ty, m') := by
-    intro version m' hc hi
-    refine ⟨hq.trans (hs version hc).1, ?_⟩
+      Quiet st (s.addNode (s.unused ("observation " ++ ref)) (.val (st.alternativeVal kn ts version ty)) ty) ∧
+        MapInv st0 (s.addNode (s.unused ("observation " ++ ref)) (.val (st.alternativeVal kn ts version ty)) ty, m') := by
+    intro kn version m' hc hi
+    refine ⟨hq.trans (hs kn version hc).1, ?_⟩
     split at hi
-    · exact h.step (hs version hc) hi
-    · exact h.input (hs version hc) (i := ⟨_, x, atEntry⟩) hk.2.1 (addNode_has s _ _ _) hi
+    · exact h.step (hs kn version hc) hi
+    · exact h.input (hs kn version hc) (i := ⟨_, x, atEntry⟩) hk.2.1 (addNode_has s _ _ _) hi
   have known : ∀ {b c : Bool}, ¬ (b || !c) = true → c = true := by
     intro b c hc
     cases c
@@ -556,13 +557,13 @@ theorem alternativeStep_inv (hl : StateLaws σ) {st0 st s : State σ} {m : ReadM
     simp only [Bool.false_eq_true, ↓reduceIte]
     split
     · exact ⟨hq, h⟩
-    · next hc => exact one st.rootVer _ (known hc) rfl
+    · next hc => exact one _ st.rootVer _ (known hc) rfl
   | true =>
     unfold alternativeStep
     simp only [↓reduceIte]
     split
     · exact ⟨hq, h⟩
-    · next hc => exact one entryVers _ (known hc) rfl
+    · next hc => exact one _ entryVers _ (known hc) rfl
 
 theorem mapAlternatives_step (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : MapInv st0 (st, m))
     (x : String) {ref : String} (href : st.has ref = true) (entryVers : String → Option String) :
@@ -657,9 +658,9 @@ def nameStep (entryVers : String → Option String) (acc : State σ × ReadMap) 
   | none => acc
 
 theorem valuesFor_eq (st : State σ) (xs : List String) (entryVers : String → Option String)
-    (requests : Option (List ReadUse)) :
-    st.valuesFor xs entryVers requests = xs.eraseDups.foldl (nameStep entryVers)
-      (st, { requests, shadowed := fun y => (st.names.lookup y).isSome }) := rfl
+    (requests : Option (List ReadUse)) (parts : Bool := false) :
+    st.valuesFor xs entryVers requests parts = xs.eraseDups.foldl (nameStep entryVers)
+      (st, { requests, shadowed := fun y => (st.names.lookup y).isSome, parts }) := rfl
 
 /-- The whole of a version is a value of its type, so a read of it is named. -/
 theorem whole_isSome {st : State σ} {root ver : String} (hr : st.rootVer root = some ver) (hv : st.isVer ver = true) :
@@ -764,15 +765,15 @@ theorem sameFormals_of_known {a b : State σ} (h : a.known = b.known) : a.sameFo
 
 /-- The state and the map `State.valuesFor` gives of a well-formed state. -/
 theorem valuesFor_step (hl : StateLaws σ) {st : State σ} (w : WF st) (xs : List String)
-    (entryVers : String → Option String) (requests : Option (List ReadUse)) :
-    MapInv st (st.valuesFor xs entryVers requests) ∧ NamesInv (st.valuesFor xs entryVers requests) := by
-  rw [valuesFor_eq]
+    (entryVers : String → Option String) (requests : Option (List ReadUse)) (parts : Bool := false) :
+    MapInv st (st.valuesFor xs entryVers requests parts) ∧ NamesInv (st.valuesFor xs entryVers requests parts) := by
+  rw [valuesFor_eq st xs entryVers requests parts]
   exact foldl_inv (fun r => MapInv st r ∧ NamesInv r) _ (fun r x _ hr => nameStep_inv hl entryVers hr x) _
     ⟨MapInv.start w rfl, fun _ _ h => by cases h⟩
 
 theorem valuesFor_inv (hl : StateLaws σ) {st : State σ} (w : WF st) (xs : List String)
-    (entryVers : String → Option String) (requests : Option (List ReadUse)) :
-    MapInv st (st.valuesFor xs entryVers requests) := (valuesFor_step hl w xs entryVers requests).1
+    (entryVers : String → Option String) (requests : Option (List ReadUse)) (parts : Bool := false) :
+    MapInv st (st.valuesFor xs entryVers requests parts) := (valuesFor_step hl w xs entryVers requests parts).1
 
 /-- Each name `State.valuesFor` maps stands for a value of the state it
 gives. -/

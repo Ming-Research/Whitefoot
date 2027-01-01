@@ -69,6 +69,9 @@ theorem fill_same (facts : List Fact) (held : List Stated) (shown : Bool) (goal 
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
+  refine Same.trans ?_ (settleEach_same _ _ _)
+  refine Same.trans ?_ (settleEach_same _ _ _)
+  refine Same.trans ?_ (settleEach_same _ _ _)
   exact (settle_same _ _ E).trans (settle_same _ _ _)
 
 theorem envOf_same (st : State σ) (typed made : List String) (facts : List Fact) (held : List Stated) (shown : Bool)
@@ -184,14 +187,70 @@ theorem Base.originDefs_pass (B : Base E v entry now hist) {f : RelFrame σ.toRe
     unfold Env.defs
     exact List.mem_flatMap.2 ⟨n, hn, ordinary⟩
 
+theorem Base.operandOrigin_val (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) (a : Der.Atom) :
+    (E.operandOrigin E.originDefs a).eval J.val = J.val a := by
+  unfold Env.operandOrigin
+  split
+  · next u p ha =>
+    dsimp only
+    split
+    · next b hb =>
+      rw [Affine.eval_var]
+      have h₁ : J.val a = partOf J (u, p) := by
+        unfold partOf
+        rw [hJ.mem]
+        exact B.key_at hJ ha
+      rw [h₁, leftOrigin_mem (B.originDefs_pass hJ) E.originDefs.length]
+      unfold partOf
+      rw [hJ.mem]
+      exact B.key_val hJ hb
+    · exact Affine.eval_var _ _
+  · exact Affine.eval_var _ _
+
+theorem Base.application_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) {k : Key} {ls : List Lit}
+    (h : applicationTr E E.originDefs k = .ok ls) : ∀ l ∈ ls, l.holds J := by
+  intro l hl
+  cases k with
+  | read u p =>
+    rw [applicationTr] at h
+    by_cases ha : (!E.isApplication u) = true
+    · rw [ite_eq_left ha] at h
+      cases h
+      cases hl
+    rw [ite_eq_right ha] at h
+    dsimp only at h
+    split at h
+    · cases h
+      cases hl
+    obtain ⟨a, ha, h⟩ := bind_ok h
+    obtain ⟨b, hb, h⟩ := bind_ok h
+    cases pure_ok h
+    rw [List.mem_singleton.1 hl]
+    refine eq_holds ?_
+    rw [Affine.eval_var, Affine.eval_var, B.key_val hJ ha, B.key_val hJ hb]
+    have same : Der.Step.val J.val ∘ Der.Step.mapSub (Affine.bind (E.operandOrigin E.originDefs)) =
+        Der.Step.val J.val := by
+      funext s
+      cases s with
+      | sel => rfl
+      | sub e =>
+        simp only [Function.comp_apply, Der.Step.mapSub, Der.Step.val, Affine.eval_bind, B.operandOrigin_val hJ]
+    simp only [keyVal, List.map_map, same]
+  | _ => unfold applicationTr at h; cases h; cases hl
+
 /-- What a problem states of the parts versions left as they were holds. -/
 theorem Base.left_facts (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
     (hJ : Below E f v (evalAll σ v E.st) J) : ∀ l ∈ E.leftFacts, l.holds J := by
   intro l hl
-  obtain ⟨k, _, hl⟩ := List.mem_flatMap.1
-    (show l ∈ E.keys.flatMap (fun k => orNone (leftTr E E.originDefs (plainDefs E.defs) k)) from hl)
-  obtain ⟨ls, ho, hl⟩ := orNone_mem hl
-  exact B.left_holds hJ (B.originDefs_pass hJ) ho l hl
+  unfold Env.leftFacts at hl
+  obtain ⟨k, _, hl⟩ := List.mem_flatMap.1 hl
+  rcases List.mem_append.1 hl with hl | hl
+  · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+    exact B.left_holds hJ (B.originDefs_pass hJ) ho l hl
+  · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+    exact B.application_holds hJ ho l hl
 
 /-- The facts of a problem hold. -/
 theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
@@ -232,8 +291,11 @@ theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
           exact B.typed_facts hJ ho l hl
       · exact B.left_facts hJ l hl
     · obtain ⟨n, hn, hl⟩ := List.mem_flatMap.1 hl
-      obtain ⟨ls, ho, hl⟩ := orNone_mem hl
-      exact B.node_facts hJ (reached_mem hn) ho l hl
+      rcases List.mem_append.1 hl with hl | hl
+      · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+        exact B.node_facts hJ (reached_mem hn) ho l hl
+      · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+        exact B.row_facts hJ (reached_mem hn) ho l hl
 
 /-- What the types of the parts a clause reads state holds. -/
 theorem Base.part_lits (B : Base E v entry now hist) {J : Interp}
@@ -241,6 +303,9 @@ theorem Base.part_lits (B : Base E v entry now hist) {J : Interp}
     ∀ l ∈ E.partLits s, l.holds J := by
   intro l hl
   unfold Env.partLits at hl
+  rcases List.mem_append.1 hl with hl | hl
+  · obtain ⟨r, _, hl⟩ := List.mem_flatMap.1 hl
+    exact comparedLits_hold B.laws (B.reading hJ (c := []) rfl true).toReading r l hl
   obtain ⟨t, _, hl⟩ := List.mem_flatMap.1 hl
   split at hl
   · next r ho => exact (termTr_den B.laws (B.reading hJ (c := []) rfl true).toReading t r ho).2 l hl
@@ -256,13 +321,16 @@ theorem Base.type_lits (B : Base E v entry now hist) {J : Interp}
   rcases List.mem_append.1 hl with hl | hl
   · rcases List.mem_append.1 hl with hl | hl
     · rcases List.mem_append.1 hl with hl | hl
-      · obtain ⟨fact, hf, hl⟩ := List.mem_flatMap.1 hl
-        obtain ⟨ls, ho, hl⟩ := typeSaid_mem hl
-        exact B.fact_holds hJ (hfacts fact hf) ho (fun _ hc => by cases hc) l hl
-      · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
-        exact B.typed_facts hJ ho l hl
-    · obtain ⟨s, _, hl⟩ := List.mem_flatMap.1 hl
-      exact B.part_lits hJ l hl
+      · rcases List.mem_append.1 hl with hl | hl
+        · obtain ⟨fact, hf, hl⟩ := List.mem_flatMap.1 hl
+          obtain ⟨ls, ho, hl⟩ := typeSaid_mem hl
+          exact B.fact_holds hJ (hfacts fact hf) ho (fun _ hc => by cases hc) l hl
+        · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+          exact B.typed_facts hJ ho l hl
+      · obtain ⟨s, _, hl⟩ := List.mem_flatMap.1 hl
+        exact B.part_lits hJ l hl
+    · obtain ⟨n, _, hl⟩ := List.mem_flatMap.1 hl
+      exact comparedLits_hold B.laws (B.reading hJ (c := []) rfl true).toReading _ l hl
   · split at hl
     · exact hmore l (List.mem_filter.1 hl).1
     · cases hl
@@ -359,8 +427,12 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
   schemas := by
     intro s hs
     have hnd := hw.2.1 s (List.mem_append_left _ hs)
+    rcases List.mem_append.1 (show s ∈ (((facts.filterMap fun f => (schemaTr E f E.defs).toOption) ++
+        held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs)) ++ leftSchemas E.defs _ from hs)
+      with hs | hs
+    case inr => exact leftSchemas_hold hJ (fun _ hJ => B.defs_pass hJ) hs hnd
     obtain ⟨s, hm, rfl⟩ := List.mem_map.1
-      (show s ∈ ((facts.filterMap fun f => (schemaTr E f).toOption) ++
+      (show s ∈ ((facts.filterMap fun f => (schemaTr E f E.defs).toOption) ++
         held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs) from hs)
     rw [originSchema_atoms] at hnd
     refine (originSchema_holds hJ (fun _ hJ => B.defs_pass hJ) s).2 ?_
@@ -393,7 +465,7 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
     obtain ⟨⟨k, i⟩, _, h1⟩ := List.mem_filterMap.1
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
         ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts asked more)) facts more)
-          (((facts.filterMap fun f => (schemaTr E f).toOption) ++
+          (((facts.filterMap fun f => (schemaTr E f E.defs).toOption) ++
             held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs)))
           (E.facts (E.ranges (E.typeLits facts asked more)) facts more) i k).toOption).join) from hj)
     exact joinTr_id (ok_of_join h1)
@@ -411,10 +483,20 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
     obtain ⟨⟨k, i⟩, hm, h1⟩ := List.mem_filterMap.1
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
         ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts asked more)) facts more)
-          (((facts.filterMap fun f => (schemaTr E f).toOption) ++
+          (((facts.filterMap fun f => (schemaTr E f E.defs).toOption) ++
             held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs)))
           (E.facts (E.ranges (E.typeLits facts asked more)) facts more) i k).toOption).join) from hj)
     exact B.join_holds hJ (B.problem_facts hJ hfacts hmore) (List.mk_mem_zipIdx_iff_getElem?.1 hm) (ok_of_join h1)
+  domains := by
+    intro k g zs b h hb
+    have h : (E.doms.map fun d zs => some (d.holds zs))[k]? = some g := h
+    rw [List.getElem?_map] at h
+    obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.1 h
+    cases hb
+    rw [hJ.dom]
+    show E.domHolds k zs = d.holds zs
+    unfold Env.domHolds
+    rw [hd]
 
 /-! ## The goal -/
 

@@ -26,7 +26,7 @@ open StateProof StateProof.Growing StateProof.ValueActs
 open StateProof.Extend hiding Plain
 open _root_.Kernel.DescribeProof.Formed (liveEdges Good symEdges_fine same_of_nodup_map tagClass_empty entryLoop
   prodAt stmtAt_length)
-open RootTypes (Gives AllWanted Does At EdgeKeeps WalkOk Want WantArrived Clean Reached goneAt leaving
+open RootTypes (Gives AllWanted Does At EdgeKeeps WalkOk Want WantArrived Clean Reached goneOn leaving
   rootTyOf_leaving base_all part_placed walk_ok entry_formed)
 open Opening (opening Closed)
 
@@ -213,7 +213,7 @@ root is in the state. -/
 theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns) (flat : Flat f.body)
     (entry : sp.entry f = some sig) (formed : sig.formed = true)
     (O : WalkOk prm sp src f settled sig S jump (WantArrived prm sp src f) (Want prm sp src f)
-      (fun _ => Clean prm sp src f) (Reached prm sp src f) (fun e => goneAt prm src f e.src.pos e.src.phase))
+      (fun _ => Clean prm sp src f) (Reached prm sp src f) (fun e => goneOn prm src f e e.src.pos e.src.phase))
     (known : ∀ e ∈ liveEdges prm sp src f, ∀ st, S (SPt.of e.src) = some st →
       At (WantArrived prm sp src f) (Reached prm sp src f) e.src.pos e.src.phase st) :
     WalkOk prm sp src f settled sig S (fun _ _ => False) (fun pos phase r _ => OnlyWhere f (Open f.body · pos phase) r)
@@ -270,7 +270,7 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
   · have old := O.edge e he st hst (known e he st hst)
     have closed := (symEdges_inside prm sp src flat e (Formed.live_at _ _ _ _ he).1).2
     refine ⟨fun called => does_other (old.acts called) (opens e he) fun r hr => (gone_acts hr).2,
-      fun _ _ _ => wanted_of (opens e he) _, fun call called t w val => does_other (old.after call called t w val)
+      fun _ _ _ => wanted_of (opens e he) _, fun call called hf t w val same => does_other (old.after call called hf t w val same)
         (fun act mem _ r ty g => own_nowhere (gives_own (closed call called act mem) g)) fun r hr => ?_⟩
     have none_ := (gone_acts hr).1
     rw [called] at none_

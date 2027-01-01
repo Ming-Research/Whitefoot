@@ -156,7 +156,7 @@ to their owner. -/
 inductive RowResult (L : Ledger) (w : RefFlow) (f : Frame SourcePt) (st : Store) : Ledger → Prop where
   | same : RowResult L w f st L
   | crossed : RowResult L w f st (L.leave w f)
-  | delivered (v : MemberAt) : RowResult L w f st (L.deliver v f.act st)
+  | delivered (v : MemberAt) : RowResult L w f st (L.deliver v f.act)
   | bound : RowResult L w f st (L.ordinary w f st)
 
 theorem rowResult (L : Ledger) (code : SiteCode) (w : RefFlow) (f : Frame SourcePt) (st : Store) :

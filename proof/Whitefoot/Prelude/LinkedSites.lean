@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.Prelude.LinkedPoints
+public import Whitefoot.SiteSelection
 public import Whitefoot.Prelude.Linked
 public import Whitefoot.SourceSitesFollow
 public import Whitefoot.StateProof.Basics

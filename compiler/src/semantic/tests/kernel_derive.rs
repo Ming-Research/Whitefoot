@@ -1814,3 +1814,123 @@ fn an_obligation_has_one_outcome_with_the_shortcut_on_and_off() {
         });
     }
 }
+
+/// A singleton obtained from two bounds must simplify the known disjunction
+/// before search, even when both bounds follow the disjunction in the state.
+/// The negated goal alone cannot supply those bounds [OP-17].
+#[test]
+fn domain_values_come_from_the_complete_state_before_the_goal() {
+    use crate::semantic::kernel::derive::negated_problem;
+    use crate::semantic::kernel::sources::operations::domain_atom;
+    use crate::semantic::model::IntegerType;
+
+    for fixed in [false, true] {
+        for reverse in [false, true] {
+            let divisor = std::cell::Cell::new(None);
+            let facts = |x, y, z| {
+                divisor.set(Some(y));
+                let query = domain_atom(
+                    "%defined",
+                    vec![CheckedType::Integer(IntegerType::U64)],
+                    &[z, y],
+                    false,
+                );
+                let mut facts = vec![
+                    Fact::Relation(Relation::Or(vec![
+                        query,
+                        at_most(&Sum::term(x), &constant(4)),
+                    ])),
+                    Fact::Relation(compare(&Sum::term(z), Written::Equal, &constant(5))),
+                ];
+                if fixed {
+                    facts.push(Fact::Relation(at_most(&Sum::term(y), &constant(2))));
+                    facts.push(Fact::Relation(at_most(&constant(2), &Sum::term(y))));
+                }
+                if reverse {
+                    facts.reverse();
+                }
+                facts
+            };
+            at_close(facts, |state, point, goal| {
+                let problem = negated_problem(state, point, goal).expect("formed");
+                assert_eq!(problem.named.is_empty(), fixed);
+                let y = divisor.get().expect("the second parameter");
+                let unequal = compare(&Sum::term(y), Written::NotEqual, &constant(2));
+                let with_equality = negated_problem(state, point, &unequal).expect("formed");
+                assert_eq!(with_equality.named.is_empty(), fixed);
+                for shortcuts in [Shortcuts::Off, Shortcuts::On] {
+                    let result = judge_with(state, point, &[], goal, shortcuts).expect("judged");
+                    if fixed {
+                        assert_eq!(result.outcome, Outcome::Proved);
+                    } else {
+                        assert!(matches!(result.outcome, Outcome::Open { .. }));
+                    }
+                }
+            });
+        }
+    }
+}
+
+/// [OP-17, DER-3] The ordinary goal sees both equalities. A subsequent
+/// support calculation at that same point must respect each exclusion,
+/// even when the complete problem has already been cached.
+#[test]
+fn domain_support_uses_only_the_included_operand_equalities() {
+    use crate::semantic::kernel::derive::constant_atom;
+    use crate::semantic::kernel::derive::theory::Tags;
+    use crate::semantic::kernel::sources::operations::domain_atom;
+    use crate::semantic::model::IntegerType;
+
+    for (divisor, defined) in [(2, true), (0, false)] {
+        let operands = std::cell::Cell::new(None);
+        let equalities = |y, z| {
+            [
+                Fact::Relation(compare(&Sum::term(y), Written::Equal, &constant(divisor))),
+                Fact::Relation(compare(&Sum::term(z), Written::Equal, &constant(5))),
+            ]
+        };
+        at_close(
+            |_, y, z| {
+                operands.set(Some((y, z)));
+                equalities(y, z).to_vec()
+            },
+            |state, point, _| {
+                let (y, z) = operands.get().expect("parameters at close");
+                let known = equalities(y, z);
+                let facts = [&known[0], &known[1]];
+                for positive in [true, false] {
+                    let query = domain_atom(
+                        "%defined",
+                        vec![CheckedType::Integer(IntegerType::U64)],
+                        &[z, y],
+                        positive,
+                    );
+                    let expected = if defined == positive {
+                        Outcome::Proved
+                    } else {
+                        Outcome::Refuted
+                    };
+                    let result =
+                        judge_with(state, point, &[], &query, Shortcuts::Off).expect("domain goal");
+                    assert_eq!(result.outcome, expected);
+                    let Relation::Atom(Atom::Domain(atom)) = query else {
+                        panic!("expected a domain atom");
+                    };
+                    let (holds, support) =
+                        constant_atom(state, point, &facts, &Tags::default(), &atom)
+                            .expect("intervals")
+                            .expect("two fixed operands");
+                    assert_eq!(holds, defined);
+                    for omitted in 0..2 {
+                        assert!(support.contains(omitted));
+                        assert!(
+                            constant_atom(state, point, &facts, &Tags::single(omitted), &atom)
+                                .expect("restricted intervals")
+                                .is_none()
+                        );
+                    }
+                }
+            },
+        );
+    }
+}

@@ -748,9 +748,8 @@ theorem word_next (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
     | row _ ran split _ =>
       obtain ⟨_, valid, sources, _⟩ := rows.1 m x _ _ _ _ _ ⟨reach, n, step', .refl _⟩
         (List.mem_of_find?_eq_some look) ran.mode ran.owes ran.frames ran.row
-      have source := sources.1 _ _ _ split
-      simp only [HandleSource, root'] at source
-      exact (claimed_word reach step look ran valid (live_of_root source.2) root h)
+      have source := (sources.1 _ _ _ split).live (.inr root')
+      exact (claimed_word reach step look ran valid (live_of_root source) root h)
     | made kind' after _ ran =>
       obtain ⟨given, _⟩ := rows.1 m x _ _ _ _ _ ⟨reach, n, step', .refl _⟩
         (List.mem_of_find?_eq_some look) ran.mode ran.owes ran.frames ran.row

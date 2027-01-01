@@ -153,6 +153,227 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_accepts(source);
 }
 
+fn row_selection(body: &str) -> String {
+    format!(
+        "struct Row {{
+  cells: Array<u64, 3>;
+}}
+
+fn pick(rows: &Array<Row, 2>) -> result: u64 reads(rows) {{
+  {body}
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+    )
+}
+
+/// [OP-4] The first relative subscript already fails, before the second
+/// borrow. Both indices fit the original storage.
+#[test]
+fn relative_index_past_the_first_range() {
+    let source = row_selection("return rows^[1_u64..2_u64][1_u64].cells[1_u64..3_u64][0_u64];");
+    assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+    });
+}
+
+/// [REF-4, OP-4] The named re-slice starts at element one and has two
+/// elements. Its upper bound is relative to the first run.
+#[test]
+fn named_reslice_element_bounds() {
+    let source = |index: &str| {
+        format!(
+            "fn pick(v: &Array<u64, 3>) -> result: u64 reads(v) {{
+  let first = &v^[0_u64..3_u64];
+  let second = &first^[1_u64..3_u64];
+  return second^[{index}];
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+        )
+    };
+    assert_accepts(source("0_u64").as_bytes());
+    assert_rule_kind(source("2_u64").as_bytes(), SemanticRule::Op4, |kind| {
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+    });
+}
+
+/// Compare both spellings at a nonzero inner offset. The postcondition
+/// distinguishes the chosen cell from every other cell of the array.
+fn reslice_selection(body: &str) -> String {
+    format!(
+        "fn pick(v: &Array<u64, 3>) -> result: u64 reads(v) contract {{
+  requires v^[1_u64] == 7_u64;
+  ensures result == 7_u64;
+}} {{
+  {body}
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+    )
+}
+
+#[test]
+fn named_reslice_selection() {
+    let source = reslice_selection(
+        "let first = &v^[0_u64..3_u64];
+  let second = &first^[1_u64..3_u64];
+  return second^[0_u64];",
+    );
+    assert_accepts(source.as_bytes());
+}
+
+/// [OP-4, REF-4] Each range starts at the preceding run's origin.
+/// Check the same cell directly and through a borrow of the inner run.
+#[test]
+fn adjacent_reslice_selection() {
+    for body in [
+        "return v^[0_u64..3_u64][1_u64..3_u64][0_u64];",
+        "let part = &v^[0_u64..3_u64][1_u64..3_u64];
+  return part^[0_u64];",
+    ] {
+        assert_accepts(reslice_selection(body).as_bytes());
+    }
+    // The outer bound is the array length, the inner bound is two,
+    // and the final element must lie in a one-element run.
+    for (body, rule) in [
+        (
+            "return v^[1_u64..4_u64][0_u64..1_u64][0_u64];",
+            SemanticRule::Ref4,
+        ),
+        (
+            "return v^[1_u64..3_u64][0_u64..3_u64][0_u64];",
+            SemanticRule::Ref4,
+        ),
+        (
+            "return v^[1_u64..3_u64][0_u64..1_u64][1_u64];",
+            SemanticRule::Op4,
+        ),
+    ] {
+        assert_rule_kind(reslice_selection(body).as_bytes(), rule, |kind| {
+            matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+        });
+    }
+}
+
+/// [OP-4] a run is no element: a range step read, written or projected as
+/// one is refused at the step, whether the run is a place's or a reference's.
+#[test]
+fn a_run_selector_is_no_element() {
+    assert_run_selector_refused(&reslice_selection("return v^[1_u64..3_u64];"));
+    for body in [
+        "let run = &rows^[0_u64..2_u64];
+  let first = &run^[0_u64..1_u64].cells;
+  return first^[0_u64];",
+        "return rows^[1_u64..2_u64].cells[0_u64];",
+        "return rows^[1_u64..2_u64][0_u64].cells[0_u64..1_u64];",
+    ] {
+        assert_run_selector_refused(&row_selection(body));
+    }
+    let written = row_selection(
+        "set rows^[1_u64].cells[1_u64..3_u64] = 7_u64;
+  return 0_u64;",
+    )
+    .replace("reads(rows)", "writes(rows)");
+    assert_run_selector_refused(&written);
+}
+
+fn assert_run_selector_refused(source: &str) {
+    assert_rule_kind(
+        source.as_bytes(),
+        SemanticRule::Op4,
+        |kind| matches!(kind, SemanticIssueKind::TypeMismatch { found, .. } if found == "another use of the run selector"),
+    );
+}
+
+/// The bodies that select `rows^[1_u64].cells[1_u64]`, by one place and
+/// through references.
+const FIELD_SELECTIONS: [&str; 3] = [
+    "return rows^[1_u64..2_u64][0_u64].cells[1_u64..3_u64][0_u64];",
+    "let second = &rows^[1_u64..2_u64][0_u64].cells[1_u64..3_u64];
+  return second^[0_u64];",
+    "let first = &rows^[1_u64..2_u64];
+  let second = &first^[0_u64].cells[1_u64..3_u64];
+  return second^[0_u64];",
+];
+
+/// [REF-4, STATE-3] The direct place reads the cell the named one reads: the
+/// contract knows that cell alone.
+#[test]
+fn a_direct_range_selects_the_named_cell() {
+    for body in FIELD_SELECTIONS {
+        let wrong = row_selection(body).replace("result: u64 reads", "result: u8 reads");
+        assert_rule_kind(wrong.as_bytes(), SemanticRule::Fn1, |kind| {
+            matches!(kind, SemanticIssueKind::ReturnMismatch)
+        });
+        let known = |cell: &str| {
+            row_selection(body).replace(
+                "reads(rows) {",
+                &format!(
+                    "reads(rows) contract {{
+  requires rows^[1_u64].cells[{cell}] == 7_u64;
+  ensures result == 7_u64;
+}} {{"
+                ),
+            )
+        };
+        assert_accepts(known("1_u64").as_bytes());
+        assert_rule_kind(known("2_u64").as_bytes(), SemanticRule::Rel6, |kind| {
+            matches!(
+                kind,
+                SemanticIssueKind::UndischargedRelation {
+                    place: RelationPlace::Postcondition,
+                    ..
+                }
+            )
+        });
+    }
+}
+
+/// [REF-4, MSR-1] A direct run's `len` is its own, and no borrow names it.
+#[test]
+fn a_direct_range_has_its_own_length() {
+    let source = reslice_selection(
+        "let count = v^[1_u64..3_u64].len;
+  return v^[0_u64..count][1_u64];",
+    );
+    assert_accepts(source.as_bytes());
+    let past = reslice_selection(
+        "let count = v^[1_u64..3_u64].len;
+  return v^[1_u64..count][1_u64];",
+    );
+    assert_rule_kind(past.as_bytes(), SemanticRule::Op4, |kind| {
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+    });
+}
+
+/// [REF-4] The field holds three integers. The second range cannot end at four.
+#[test]
+fn second_range_past_the_selected_field() {
+    let source = row_selection("return rows^[1_u64..2_u64][0_u64].cells[1_u64..4_u64][0_u64];");
+    assert_rule_kind(source.as_bytes(), SemanticRule::Ref4, |kind| {
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+    });
+}
+
+/// [OP-4] Offset two exists in the field but lies outside its two-element run.
+#[test]
+fn relative_index_past_the_second_range() {
+    let source = row_selection("return rows^[1_u64..2_u64][0_u64].cells[1_u64..3_u64][2_u64];");
+    assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+    });
+}
+
 /// Both positions of a nested range element path owe their own [OP-4]
 /// judgment. The outer failure is reported before the inner position is
 /// considered, following the source's base-outward evaluation order.
@@ -1205,7 +1426,7 @@ fn direct_page_element_bound_dies_after_take_back() {
 #[test]
 fn direct_segment_elements_retain_borrowed_place_identity() {
     use crate::semantic::model::{CheckedExpression, CheckedSetTarget, CheckedStatement};
-    use crate::semantic::places::{PlaceMap, PlaceRoot, UnprovedSeparations, places_overlap};
+    use crate::semantic::places::{PlaceMap, UnprovedSeparations, places_overlap};
     let source =
         br#"fn inspect_runs(runs: &Segments<u64>, slot: u64) -> result: u64 writes(runs) contract {
   requires 1_u64 < runs^.len;
@@ -1251,10 +1472,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(elements.len(), 3);
         let resolved = elements
             .iter()
-            .map(|place| {
-                places.resolve(PlaceRoot::Binding(place.root.binding), &place.place_path())[0]
-                    .clone()
-            })
+            .map(|place| places.resolve(place.root.root, &place.place_path())[0].clone())
             .collect::<Vec<_>>();
         assert_eq!(
             resolved[0].clone().term_identity(),
@@ -1266,7 +1484,7 @@ fn main() -> status: std::process::ExitStatus pure {
             &resolved[2]
         ));
         let run = &elements[0].root;
-        let whole = places.resolve(PlaceRoot::Binding(run.binding), &run.place_path());
+        let whole = places.resolve(run.root, &run.place_path());
         assert!(places_overlap(
             &UnprovedSeparations,
             &resolved[0],
@@ -1282,10 +1500,7 @@ fn main() -> status: std::process::ExitStatus pure {
                 _ => None,
             })
             .expect("direct set target");
-        let written = places.resolve(
-            PlaceRoot::Binding(target.root.binding),
-            &target.place_path(),
-        );
+        let written = places.resolve(target.root.root, &target.place_path());
         assert_eq!(
             written[0].clone().term_identity(),
             resolved[1].clone().term_identity()
@@ -1630,6 +1845,49 @@ fn unresolved_formal_writes_keep_an_unrelated_range_failure() {
     }
 }
 
+/// [STATE-3] The actual index in an effect row selects one element.
+/// The length survives even when the queried element may be that one.
+#[test]
+fn an_indexed_effect_keeps_length_and_separated_elements() {
+    let source = |separation: &str, bound: &str| {
+        format!(
+            "fn put(p: &Slots<u64, 16>, index: u64) -> result: unit writes(p[index]) contract {{
+  requires index < p^.len;
+}} {{
+  set p^[index] = 0_u64;
+  return unit;
+}}
+
+fn need(xs: &Slots<u64, 16>, j: u64) -> result: unit pure contract {{
+  requires xs^.len == 9_u64;
+  requires j < xs^.len;{bound}
+}} {{
+  return unit;
+}}
+
+fn probe(xs: &Slots<u64, 16>, i: u64, j: u64) -> result: unit writes(xs[i]) contract {{
+  requires xs^.len == 9_u64;
+  requires i < xs^.len;
+  requires j < xs^.len;
+  requires xs^[j] == 5_u64;{separation}
+}} {{
+  put(p: xs, index: i);
+  need(xs: xs, j: j);
+  return unit;
+}}
+"
+        )
+    };
+    let bound = "\n  requires xs^[j] == 5_u64;";
+    assert_accepts(source("\n  requires i != j;", bound).as_bytes());
+    assert_accepts(source("", "").as_bytes());
+    assert_call_goal(
+        source("", bound).as_bytes(),
+        DerivedDisposition::Unproved,
+        "xs^[j] == 5_u64",
+    );
+}
+
 /// The formal write row names its selector by the formal's own parameter, so
 /// the call's argument for it says which elements the call may have written: a
 /// later fact over them is lost, and one over the others is kept.
@@ -1734,4 +1992,81 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#
     .replace("BODY", body)
+}
+
+/// [OP-17, DER-1] Both tuples are selected. Only the second tuple's
+/// divisor is nonzero, so the clause gives x <= 1 but cannot give x <= 0.
+#[test]
+fn substituted_domains_distinguish_two_offsets() {
+    let source = r#"fn need(x: u64) -> result: unit pure contract {
+  requires x <= 1_u64;
+} {
+  return unit;
+}
+
+fn probe(v: &[u64], x: u64) -> result: unit pure contract {
+  requires v^.len == 2_u64;
+  requires v^[0_u64] == 0_u64;
+  requires v^[1_u64] == 2_u64;
+  requires forall fits(k in 0_u64..v^.len) when 5_u64 %defined v^[k]: x <= k;
+} {
+  need(x: x);
+  return unit;
+}
+"#;
+    let tighter = source.replace("x <= 1_u64", "x <= 0_u64");
+    assert_call_goal(
+        tighter.as_bytes(),
+        DerivedDisposition::Unproved,
+        "x <= 0_u64",
+    );
+    assert_accepts(source.as_bytes());
+}
+
+/// [CONST-2, OP-4] A direct selector cannot give a constant a writable root.
+#[test]
+fn constant_range_element_remains_immutable() {
+    let source = br#"const table: Array<u64, 3> =[1_u64, 2_u64, 3_u64];
+
+fn main() -> status: std::process::ExitStatus pure {
+  set table[1_u64..3_u64][1_u64] = 8_u64;
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    assert_rule_kind(source, SemanticRule::Const2, |kind| {
+        matches!(kind, SemanticIssueKind::ImmutableSetTarget)
+    });
+}
+
+/// [STATE-3, REF-4] The nested element reference captures both starts.
+/// Rebinding their source leaves the row before the run untouched.
+#[test]
+fn nested_run_element_keeps_both_captured_starts() {
+    let source = r#"struct Row {
+  cells: Array<u64, 3>;
+}
+
+fn update(rows: &Array<Row, 3>) -> result: unit writes(rows) contract {
+  requires rows^[0_u64].cells[2_u64] == 5_u64;
+  requires rows^[2_u64].cells[2_u64] == 5_u64;
+  ensures rows^[0_u64].cells[2_u64] == 5_u64;
+} {
+  let start = 1_u64;
+  let cell = &rows^[start..3_u64][1_u64].cells[start..3_u64][1_u64];
+  set start = 0_u64;
+  set cell^ = 7_u64;
+  return unit;
+}
+"#;
+    assert_accepts(source.as_bytes());
+    let stale = source.replace("ensures rows^[0_u64]", "ensures rows^[2_u64]");
+    assert_rule_kind(stale.as_bytes(), SemanticRule::Rel6, |kind| {
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: RelationPlace::Postcondition,
+                ..
+            }
+        )
+    });
 }

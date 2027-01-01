@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.SourceSites
+public import Whitefoot.SiteSelection
 
 /-!
 # The sites a derived site records inside its members [PAR-1, PAR-2]

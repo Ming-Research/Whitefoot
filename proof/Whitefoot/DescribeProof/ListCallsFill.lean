@@ -409,7 +409,8 @@ theorem operation_item {R : Reader} {src : SourceProgram} {env : Env} {start : E
     {ty : Option (R.setting src).Ty} (types : ∀ t, ty = some t → t = info.resultTy) :
     Filled (R.setting src) f.readAct i made.store m.store ty := by
   obtain ⟨_, v, _, called, _, _, _, _, _, _, value, good⟩ :=
-    InPlaceCalls.returned (h.lands free so.execution) covered so row (by intro _ _ _ _; nofun) (by intro _ _; nofun)
+    InPlaceCalls.returned (h.lands free so.execution) covered so ready arrives row (by intro _ _ _ _; nofun)
+      (by intro _ _; nofun)
       (by intro _ _ _ _ _ _; nofun) (by intro _ _ _ _; nofun) at_ given
   obtain ⟨_, _, _, held, typed⟩ := good.typed
   cases value.symm.trans held

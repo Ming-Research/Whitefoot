@@ -1176,6 +1176,19 @@ private def sequenceOK : Bool := Id.run do
     final.root? first == some (.ref dest) && final.root? last == some empty &&
     final.root? (.binding parent "s") == some old
 
+/-- A member that holds an owned value under a bound name leaves the
+receiver's reference and records no write. -/
+private def ownedKept : Bool := Id.run do
+  let parent : ActId := ([0], 0)
+  let child : ActId := ([0, 0], 0)
+  let old := Held.ref (Place.binding ([], 0) "old")
+  let entry := bindArgs (bindArgs {} parent [("r", old)]) child [("r", .owned (.int 64 false 1))]
+  let row : Row Unit := Row.handBackEach child (fun _ => parent) ["r"]
+  let .ok final [.access r none] (.ret []) := execRow {} row entry [] | return false
+  return r == HandBack.read child "r" && final.root? (.binding parent "r") == some old
+
+#guard ownedKept
+
 #eval show IO Unit from do
   unless sequenceOK do throw (IO.userError "wrong handback access, binding record or prefix store")
 

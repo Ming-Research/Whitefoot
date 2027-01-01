@@ -128,10 +128,10 @@ theorem SetRead.place_typed (S : SetRead sp fn pos s0 s rd written pm p e) (fit 
     refine typed.below x steps held path t u hk below ?_ hu
     rw [nameTy_scope (m := noMove) rfl, ← nameTy_scope (m := pm) (base hk).2]
     exact ht
-  · intro x above s rest held path run path' ty t u hk no range reach named forms as offset borrow refers hu
+  · intro x above s rest run path' ty t u hk start walk range named forms as offset borrow refers hu
     obtain ⟨whole, free⟩ := base hk
     have prod : p.prod = "place" := by rw [whole]; rfl
-    refine typed.run x above s rest held path run path' ty t u hk no range reach ?_ forms as offset ?_ refers hu
+    refine typed.run x above s rest run path' ty t u hk start walk range ?_ forms as offset ?_ refers hu
     · rw [S.names, lookup_append] at named
       unfold PartMove.names at named
       rw [lookup_names, free] at named
@@ -268,10 +268,10 @@ private theorem assigned_sends (rd : ActReads σ) (fuel : Nat) {s : Tree}
   · exact none_assigns
 
 private theorem assigned_leaves {e : SymEdge σ} {s : Tree} {x : String} (h : FromAssigned prm sp src fn read s x e)
-    (leaves : List (Act σ)) (p : SourcePt) :
+    (leaves alone : List (Act σ)) (p : SourcePt) :
     FromAssigned prm sp src fn read s x (match e.call with
       | some c => { e with src := p, call := some { c with after := c.after ++ leaves } }
-      | none => { e with src := p, acts := e.acts ++ leaves }) := by
+      | none => { e with src := p, acts := e.acts ++ alone }) := by
   obtain ⟨passed, c, found, ⟨dc, k, declared, called, name, ty⟩ | ⟨declared, object, none_, ty, type, mem⟩⟩ := h
   · rw [called]
     exact ⟨passed, c, found, .inl ⟨dc, _, declared, rfl, name, ty⟩⟩
@@ -319,7 +319,8 @@ theorem assigned_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) 
       cases called : e0.call <;> rw [called] at live same one <;> exact ⟨live, same, one⟩
     refine ⟨m, .inr rfl, ?_⟩
     exact assigned_leaves (assigned_sends (pt := { pt with phase := 0 }) _ _ hs rfl stmt kind update
-      e0 mem before.1 before.2.1 before.2.2) ((m.names pt.pos).map fun x => .leave x.2) pt
+      e0 mem before.1 before.2.1 before.2.2) ((m.names pt.pos).map fun x => .leave x.2)
+      ((if e0.dst.phase == 16 then [] else m.names pt.pos).map fun x => .leave x.2) pt
 
 end SlotOrigin
 

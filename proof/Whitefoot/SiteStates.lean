@@ -331,7 +331,7 @@ def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g :
   let (base, schemas) := Der.St.init p .negated
   let opened := Der.openAll p base
   let first := opened.allLits
-  let (next, inst) := Der.instRound schemas opened opened.reads first
+  let (next, inst) := Der.instRound schemas opened (p.storage opened.reads) first
   let (afterBelow, _) := Der.belowRound (Der.statedImpls p schemas.length ++ inst) next opened.reads
   -- Freeze the first round before inspecting its literals. In particular
   -- the order of two quotient rows cannot buy a third round [DER-1].

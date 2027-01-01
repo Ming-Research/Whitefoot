@@ -3,10 +3,15 @@
 use super::indexed::PrivateRoot;
 use super::parallel::LoopSplitSite;
 use super::*;
-use crate::ir::{IrIndexedFamilyKind, IrIndexedReduction, IrIndexedRootReference, IrPlaceStep};
+use crate::ir::{
+    IrIndexedFamilyKind, IrIndexedReduction, IrIndexedRootReference, IrKept, IrPlaceStep,
+};
+use crate::semantic::{CheckedMeasure, KeptEnd, KeptStep};
 
-/// Every proper ancestor is fixed-size storage. The block itself is borrowed,
-/// never copied into an ancestor slot. Slots belong to the ordinary frame plan.
+/// Each proper ancestor of a block that is storage of its own: the referent
+/// itself and the content of each `Box` on the way, with what it holds. Every
+/// one is fixed-size. The block itself is borrowed, never copied into an
+/// ancestor slot. Slots belong to the ordinary frame plan.
 pub(super) fn reference_slots(
     program: &IrProgram,
     original: IrType,
@@ -16,15 +21,61 @@ pub(super) fn reference_slots(
     for root in roots {
         let mut ty = original;
         for (depth, step) in root.path.iter().enumerate() {
-            let prefix = root.path[..depth].to_vec();
-            if !slots.iter().any(|(path, _)| *path == prefix) {
-                slots.push((prefix, ty));
+            let prefix = &root.path[..depth];
+            if matches!(prefix.last(), None | Some(IrPlaceStep::BoxReferent { .. }))
+                && !slots.iter().any(|(path, _)| path == prefix)
+            {
+                slots.push((prefix.to_vec(), ty));
             }
             ty = reference_step(program, ty, step)?;
         }
     }
     slots.sort_by_key(|(path, _)| path.len());
     Ok(slots)
+}
+
+/// The words of a value that a copy of it takes: each path with what it
+/// keeps at its end.
+type Words<'k> = Vec<(&'k [KeptStep], KeptEnd)>;
+
+/// The words `kept` names of the storage the steps `path` reach.
+fn words_at<'k>(kept: &'k IrKept, path: &[IrPlaceStep]) -> Words<'k> {
+    kept.0
+        .iter()
+        .filter_map(|entry| {
+            let mut steps = entry.steps.as_slice();
+            for step in path {
+                let (first, rest) = match steps.split_first() {
+                    Some(split) => split,
+                    None => {
+                        return (entry.end == KeptEnd::Below).then_some((&[][..], KeptEnd::Below));
+                    }
+                };
+                let same = match step {
+                    IrPlaceStep::Field { field, .. } => *first == KeptStep::Field(*field),
+                    IrPlaceStep::BoxReferent { .. } => *first == KeptStep::Deref,
+                    _ => false,
+                };
+                if !same {
+                    return None;
+                }
+                steps = rest;
+            }
+            Some((steps, entry.end))
+        })
+        .collect()
+}
+
+/// The words of `words` below the step `step`. A word kept whole keeps
+/// everything below a field or an element of it.
+fn words_below<'k>(words: &Words<'k>, step: KeptStep) -> Words<'k> {
+    words
+        .iter()
+        .filter_map(|(steps, end)| match steps.split_first() {
+            Some((first, rest)) => (*first == step).then_some((rest, *end)),
+            None => (*end == KeptEnd::Below).then_some((&[][..], KeptEnd::Below)),
+        })
+        .collect()
 }
 
 fn reference_step(
@@ -61,13 +112,18 @@ fn reference_step(
     }
 }
 
-fn has_measures(program: &IrProgram, ty: IrType) -> Result<bool, BackendFailure> {
+/// Whether a value of type `ty` has a word that `words` names.
+fn keeps(program: &IrProgram, ty: IrType, words: &Words<'_>) -> Result<bool, BackendFailure> {
+    if words.is_empty() {
+        return Ok(false);
+    }
     match ty {
         IrType::Buffer { .. } | IrType::Window { .. } | IrType::KeySet => Ok(true),
         IrType::Array { element, length } => Ok(length != 0
-            && has_measures(
+            && keeps(
                 program,
                 program.element(element).ok_or(BackendFailure::InvalidIr)?,
+                &words_below(words, KeptStep::Element),
             )?),
         IrType::Nominal(nominal) => match program
             .nominal(nominal)
@@ -78,8 +134,14 @@ fn has_measures(program: &IrProgram, ty: IrType) -> Result<bool, BackendFailure>
             // This also terminates the type walk at recursive owner edges.
             IrNominalKind::Box { .. } => Ok(true),
             IrNominalKind::Struct { fields } => {
-                for field in fields {
-                    if has_measures(program, field.ty)? {
+                for (index, field) in fields.iter().enumerate() {
+                    let ordinal =
+                        u32::try_from(index).map_err(|_| BackendFailure::CounterOverflow)?;
+                    if keeps(
+                        program,
+                        field.ty,
+                        &words_below(words, KeptStep::Field(ordinal)),
+                    )? {
                         return Ok(true);
                     }
                 }
@@ -92,18 +154,20 @@ fn has_measures(program: &IrProgram, ty: IrType) -> Result<bool, BackendFailure>
 }
 
 impl FunctionEmitter<'_, '_> {
-    /// PAR-2 summaries may inspect measures anywhere below their referent.
-    /// Preserve inline headers and the borrowed pointers that reach read-only
-    /// Box subtrees; all scalar cell bytes remain zero until family fill.
-    /// Walk initialized elements only, including a Ring's physical window.
+    /// Copies the words `words` names of a value of type `ty` from `source`
+    /// to `destination`: the lengths and pointers a leaf's helper may read.
+    /// Every other byte of the copy is left as it is, and nothing else of the
+    /// source is read, since each read is one the permission has compared.
+    /// Walks initialized elements only, including a Ring's physical window.
     fn emit_indexed_measures(
         &mut self,
         ty: IrType,
         destination: &str,
         source: &str,
+        words: &Words<'_>,
         prefix: &str,
     ) -> Result<(), BackendFailure> {
-        if !has_measures(self.program, ty)? {
+        if !keeps(self.program, ty, words)? {
             return Ok(());
         }
         if ty == IrType::KeySet {
@@ -123,6 +187,8 @@ impl FunctionEmitter<'_, '_> {
                 .kind()
             {
                 IrNominalKind::Box { .. } => {
+                    // What the pointer reaches is borrowed, and read in the
+                    // source's own place.
                     writeln!(
                         self.output,
                         "  %{prefix}.borrowed = load ptr, ptr {source}\n  store ptr %{prefix}.borrowed, ptr {destination}"
@@ -132,13 +198,17 @@ impl FunctionEmitter<'_, '_> {
                 IrNominalKind::Struct { fields } => {
                     let fields = fields.iter().map(|field| field.ty).collect::<Vec<_>>();
                     for (index, field) in fields.into_iter().enumerate() {
-                        if has_measures(self.program, field)? {
+                        let ordinal =
+                            u32::try_from(index).map_err(|_| BackendFailure::CounterOverflow)?;
+                        let below = words_below(words, KeptStep::Field(ordinal));
+                        if keeps(self.program, field, &below)? {
                             let from = self.aggregate_field_pointer(ty, source, index)?;
                             let to = self.aggregate_field_pointer(ty, destination, index)?;
                             self.emit_indexed_measures(
                                 field,
                                 &to,
                                 &from,
+                                &below,
                                 &format!("{prefix}.field.{index}"),
                             )?;
                         }
@@ -148,7 +218,8 @@ impl FunctionEmitter<'_, '_> {
                 _ => return Err(BackendFailure::InvalidIr),
             }
         }
-        let (element, words, data, fixed_length, ring_capacity) = match ty {
+        let runtime_capacity = matches!(ty, IrType::Window { capacity: None, .. });
+        let (element, header, data, fixed_length, ring_capacity) = match ty {
             IrType::Array { element, length } => (element, 0, None, Some(length), None),
             IrType::Buffer { element } => (element, 1, Some(1), None, None),
             IrType::Window {
@@ -168,8 +239,25 @@ impl FunctionEmitter<'_, '_> {
             }
             _ => return Err(BackendFailure::InvalidIr),
         };
+        // A run that is entered, or kept whole, keeps every word of its
+        // header; one whose measure alone is named keeps that word.
+        let below = words_below(words, KeptStep::Element);
+        let named = |word: usize| {
+            words.iter().any(|(steps, end)| {
+                steps.is_empty()
+                    && match end {
+                        KeptEnd::Measure(CheckedMeasure::Length) => word == 0,
+                        KeptEnd::Measure(CheckedMeasure::Capacity) => word == 1 && runtime_capacity,
+                        KeptEnd::Measure(CheckedMeasure::Head) => {
+                            ring_capacity.is_some() && word + 1 == header
+                        }
+                        KeptEnd::Header => true,
+                        KeptEnd::Measure(_) | KeptEnd::Below => false,
+                    }
+            })
+        };
         let mut measures = Vec::new();
-        for word in 0..words {
+        for word in (0..header).filter(|word| !below.is_empty() || named(*word)) {
             let from = self.aggregate_field_pointer(ty, source, word)?;
             let to = self.aggregate_field_pointer(ty, destination, word)?;
             let value = format!("%{prefix}.word.{word}");
@@ -183,7 +271,7 @@ impl FunctionEmitter<'_, '_> {
             .program
             .element(element)
             .ok_or(BackendFailure::InvalidIr)?;
-        if !has_measures(self.program, element)? {
+        if !keeps(self.program, element, &below)? {
             return Ok(());
         }
         let count = fixed_length.map_or_else(|| measures[0].clone(), |length| length.to_string());
@@ -218,6 +306,7 @@ impl FunctionEmitter<'_, '_> {
             element,
             &format!("%{prefix}.to"),
             &format!("%{prefix}.from"),
+            &below,
             &format!("{prefix}.element"),
         )?;
         writeln!(self.output, "  br label %{prefix}.advance")?;
@@ -267,30 +356,42 @@ impl FunctionEmitter<'_, '_> {
         Ok(())
     }
 
+    /// A reference to private ancestors around the leaf's blocks. Each
+    /// ancestor keeps the words the helper's row names and no other, so no
+    /// scalar of it is read here.
     pub(super) fn emit_indexed_reference(
         &mut self,
         result: IrValueId,
         original: IrValueId,
         roots: &[IrIndexedRootReference],
+        kept: &IrKept,
     ) -> Result<(), BackendFailure> {
         let Some(IrType::Address(referent)) = self.value_type(original) else {
             return Err(BackendFailure::InvalidIr);
         };
-        if let Some(root) = roots.iter().find(|root| root.path.is_empty()) {
-            if roots.len() != 1 {
-                return Err(BackendFailure::InvalidIr);
+        let whole = if self.sequential_clones.is_some() {
+            // Each block of this world is the original storage.
+            Some(original)
+        } else {
+            match roots.iter().find(|root| root.path.is_empty()) {
+                Some(_) if roots.len() != 1 => return Err(BackendFailure::InvalidIr),
+                root => root.map(|root| root.block),
             }
+        };
+        if let Some(whole) = whole {
             writeln!(
                 self.output,
                 "  {} = getelementptr i8, ptr {}, i64 0",
                 self.value_name(result),
-                self.value_name(root.block)
+                self.value_name(whole)
             )?;
             return Ok(());
         }
         let slots = reference_slots(self.program, referent.ty(), roots)?;
-        // Copy only the fixed ancestors. Each Box edge below is replaced by
-        // another borrowed ancestor or by the leaf's private allocation.
+        let mut inner: Vec<(Vec<IrPlaceStep>, String)> = roots
+            .iter()
+            .map(|root| (root.path.clone(), self.value_name(root.block)))
+            .collect();
         for (index, (path, ty)) in slots.iter().enumerate() {
             let mut address = self.value_name(original);
             let mut source_type = referent.ty();
@@ -301,66 +402,41 @@ impl FunctionEmitter<'_, '_> {
             let slot = self
                 .frame
                 .slot(FunctionSlot::IndexedReference(result, index))?;
-            self.copy_ancestor(*ty, &address, &slot)?;
+            let prefix = format!("ancestor.{}", self.next_temporary()?);
+            self.emit_indexed_measures(*ty, &slot, &address, &words_at(kept, path), &prefix)?;
+            if !path.is_empty() {
+                inner.push((path.clone(), slot));
+            }
         }
-        for (index, (path, ty)) in slots.iter().enumerate().rev() {
-            let slot = self
+        // Each `Box` edge between two of them is replaced by one to the
+        // borrowed ancestor or to the leaf's private allocation.
+        for (path, address) in inner {
+            let Some((IrPlaceStep::BoxReferent { .. }, above)) = path.split_last() else {
+                return Err(BackendFailure::InvalidIr);
+            };
+            let (index, (base, ty)) = slots
+                .iter()
+                .enumerate()
+                .rfind(|(_, (slot, _))| above.starts_with(slot))
+                .ok_or(BackendFailure::InvalidIr)?;
+            let mut pointer = self
                 .frame
                 .slot(FunctionSlot::IndexedReference(result, index))?;
-            let mut children: Vec<(Vec<IrPlaceStep>, String)> = roots
-                .iter()
-                .map(|root| (root.path.clone(), self.value_name(root.block)))
-                .collect();
-            for (child, (child_path, _)) in slots.iter().enumerate() {
-                children.push((
-                    child_path.clone(),
-                    self.frame
-                        .slot(FunctionSlot::IndexedReference(result, child))?,
-                ));
-            }
-            for (child_path, address) in children {
-                if child_path.len() != path.len() + 1 || !child_path.starts_with(path) {
-                    continue;
+            let mut ty = *ty;
+            for step in &above[base.len()..] {
+                if !matches!(step, IrPlaceStep::Field { .. }) {
+                    return Err(BackendFailure::InvalidIr);
                 }
-                let step = &child_path[path.len()];
-                match step {
-                    IrPlaceStep::BoxReferent { .. } => {
-                        writeln!(self.output, "  store ptr {address}, ptr {slot}")?;
-                    }
-                    IrPlaceStep::Field { field, .. } => {
-                        let destination =
-                            self.aggregate_field_pointer(*ty, &slot, *field as usize)?;
-                        let child_type = reference_step(self.program, *ty, step)?;
-                        self.copy_ancestor(child_type, &address, &destination)?;
-                    }
-                    _ => return Err(BackendFailure::InvalidIr),
-                }
+                pointer = self.indexed_reference_step(ty, &pointer, step)?;
+                ty = reference_step(self.program, ty, step)?;
             }
+            writeln!(self.output, "  store ptr {address}, ptr {pointer}")?;
         }
         let slot = self.frame.slot(FunctionSlot::IndexedReference(result, 0))?;
         writeln!(
             self.output,
             "  {} = getelementptr i8, ptr {slot}, i64 0",
             self.value_name(result)
-        )?;
-        Ok(())
-    }
-
-    /// One ancestor's value into its private slot.
-    fn copy_ancestor(
-        &mut self,
-        ty: IrType,
-        source: &str,
-        destination: &str,
-    ) -> Result<(), BackendFailure> {
-        if self.is_memory_only(ty)? {
-            return self.copy_storage(ty, source, destination);
-        }
-        let name = self.first_class_type_name(ty)?;
-        let loaded = self.next_temporary()?;
-        writeln!(
-            self.output,
-            "  %{loaded} = load {name}, ptr {source}\n  store {name} %{loaded}, ptr {destination}"
         )?;
         Ok(())
     }
@@ -595,6 +671,7 @@ impl FunctionEmitter<'_, '_> {
             root.block_type,
             &block,
             &source,
+            &words_at(&root.kept, &[]),
             &format!("{prefix}.measures"),
         )?;
         for (family, spec) in split

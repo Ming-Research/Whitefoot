@@ -9,7 +9,7 @@
 #   PLANNED   `classify` over a restored directory, `cold` over none
 #   START     `chosen` where the restored build, or none, is the one the parts
 #             were divided for, otherwise `other`
-#   FAST_FALLBACK  1 for a fast join over a replacement main directory
+#   FAST_FALLBACK  1 for a fast join over a directory chosen again
 #   GH_TOKEN  reads the run's jobs and artifacts
 #   FAILED    fast matrix failure (true/false), unset for formal checks.
 #             Fast jobs report the combined verdict in the failed output.

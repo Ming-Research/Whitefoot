@@ -639,6 +639,10 @@ def chapterSetting : StateSetting where
   partSteps := I.partSteps
   partDepth := I.partDepth
   partCeiling := 512
+  rowKey r := some (rowKeyParts r)
+  floatOf
+    | .owned (.float n) => some n
+    | _ => none
 
 end ChapterInput
 

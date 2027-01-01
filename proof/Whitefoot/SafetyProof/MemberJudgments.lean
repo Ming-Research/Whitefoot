@@ -550,8 +550,8 @@ theorem actionAt (h : BirthJudgment r pt k s f m)
     (row : (q,i) ∈ (r.independent s m).table) (edge : (p,acts) ∈ i.edges)
     {n : Nat} {a : Act r.input.chapterSetting} (atIndex : acts[n]? = some a) :
     ∃ (xs : List (Act (siteStateSetting r.code.base.source))) (b : Act (siteStateSetting r.code.base.source)),
-      xs[n]? = some b ∧ action id b = action id a ∧
-      xs.map (action id) = acts.map (action id) ∧
+      xs[n]? = some b ∧ action id b = action encodedMT a ∧
+      xs.map (action id) = acts.map (action encodedMT) ∧
       (p, (states r s f m).lookup p, xs) ∈ siteEdges (code r s f m) (states r s f m) := by
   obtain ⟨j,xs,b,mem,got,pos,eq,all⟩ := indexedAction read complete h.indexed inside row edge atIndex
   refine ⟨xs,b,pos,eq,all,List.mem_append_left _ (List.mem_append_left _
@@ -582,14 +582,14 @@ theorem rowAt (h : BirthJudgment r pt k s f m)
     (node : CheckedSyntax (context r.code s f m) op) {o : Op}
     (spelling : OpFamily.ofSpelling? (rowKeyParts op).1 = some (.op o)) :
     ∃ (pre post : List (Act (siteStateSetting r.code.base.source))), pre.length = n ∧
-      (pre ++ Act.row name op args ty :: post).map (action (σ := siteStateSetting r.code.base.source) id) =
-        acts.map (action id) ∧
+      (pre ++ Act.row name op args (encodedMT ty) :: post).map (action (σ := siteStateSetting r.code.base.source) id) =
+        acts.map (action encodedMT) ∧
       (o.isPartial = false ∨
         judgeRowAct (siteStateParams r.code.base.source r.code.base.params) rowDerives
           (siteActs st pre) op args = []) := by
   obtain ⟨xs,b,atB,eq,all,mem⟩ := h.actionAt read complete inside row edge pos
-  have exactRow : b = .row name op args ty := by
-    cases b <;> simp only [action] at eq <;> cases eq
+  have exactRow : b = .row name op args (encodedMT ty) := by
+    cases b <;> simp only [action, id_eq] at eq <;> cases eq
     rfl
   subst b
   obtain ⟨pre,post,rfl,len⟩ := splitAtIndex atB
@@ -615,7 +615,7 @@ theorem callAt (h : BirthJudgment r pt k s f m)
     (keys : ((code r s f m).table.map (·.1)).Nodup) (ordered : q ∈ (code r s f m).order)
     {st : SiteState r.code.base.source} (lookup : (states r s f m).lookup p = some st) :
     ∃ xs c, (p,xs,c) ∈ (code r s f m).owedCalls ∧
-      xs.map (action id) = before.map (action id) ∧ ReadProgram.arguments id c = ReadProgram.arguments id info ∧
+      xs.map (action id) = before.map (action encodedMT) ∧ ReadProgram.arguments id c = ReadProgram.arguments encodedMT info ∧
       ((context r.code s f m).owesNothing = true ∨
         callRejection rowDerives (some (siteActs st xs)) [] c = none) := by
   obtain ⟨xs,c,ys,mem,eq,args,_⟩ := indexedCall read complete h.indexed inside row

@@ -405,10 +405,10 @@ def PositionIs (val : Valuation) (v : String) (z : Int) : RStep → StepR T → 
   | .range a b, .range _ lo hi => (a = v → (val lo : Int) = z) ∧ (b = v → (val hi : Int) = z)
   | _, _ => True
 
-/-- The bindings a control passes to the activation it begins: a call's and a
-start's. -/
+/-- The bindings a control passes to the activation it begins, including the
+replacement activation of a self-tail transfer [FN-10]. -/
 def Control.passed : Control P → Option (List (String × Held))
-  | .call _ args _ _ | .start _ args _ _ _ => some args
+  | .call _ args _ _ | .start _ args _ _ _ | .tail _ args _ => some args
   | _ => none
 
 /-- The places a call node's control leaves to be written after its row: the
@@ -431,7 +431,7 @@ def Control.callWrites : Control P → List Place
   | .share _ _ _ | .close _ _ _ | .scopeExit _ _ _ | .atomicBegin _ _ _ | .atomicEnd _ | .input _ _
   | .endExecution _ _ _ _ => []
 
-/-- The integer a call or a start passes for a by-value argument is the value
+/-- The integer a call, start or transfer passes for a by-value argument is the value
 of the name the argument has in the caller's paths [EFF-2, FN-1]: at a running
 frame of a reachable machine whose row ends with one, a path of the node whose
 last position is that name resolves to a step whose symbol stands for the
@@ -610,12 +610,47 @@ def Control.memberEntries : Control P → List P
   | .overlap members _ _ => members.map (·.1)
   | _ => []
 
+/-- Follow the block entry and any leading invariants up to the first
+executable node. No choice of branch or execution step is allowed. -/
+inductive EntryPath (b : BodyView T) : Nat → Nat → Prop where
+  | here {j} : j < b.nodes.length → EntryPath b j j
+  | step {v w j} : b.nodes.length ≤ v → v < b.vertices → b.succ v = [w] →
+      EntryPath b w j → EntryPath b v j
+
+def firstExecution (b : BodyView T) : Nat → Nat → Option Nat
+  | 0, _ => none
+  | n+1, v =>
+    if v < b.nodes.length then some v
+    else if v < b.vertices then
+      match b.succ v with
+      | [w] => firstExecution b n w
+      | _ => none
+    else none
+
+theorem entryPath {b : BodyView T} {j : Nat}
+    (found : firstExecution b b.vertices b.entry = some j) : EntryPath b b.entry j := by
+  suffices ∀ n v, firstExecution b n v = some j → EntryPath b v j from this _ _ found
+  intro n
+  induction n with
+  | zero => intro v h; cases h
+  | succ n ih =>
+    intro v h
+    rw [firstExecution] at h
+    split at h
+    · cases h
+      exact .here (by assumption)
+    · split at h
+      · split at h
+        · exact .step (by omega) (by assumption) (by assumption) (ih _ h)
+        · cases h
+      · cases h
+
 /-- Owed by part L2 [GRAM-13, FN-11]: the code's control follows the body's
 structural graph. The code's entry is the entry point of a function of the
-program with a body; each such function's entry point is at its body's
-entry; every point a row at a node's point goes on at is at one of that
-node's successors in the same function, or where a member of the function
-ends; and every member entry of an overlapped run is at a node of the same
+program with a body. Each function starts at the first executable node
+from its structural entry. Each continuation starts at the first executable
+node from one of the current node's successors in that function or at a
+member end. Each member entry of an overlapped run is at a node of the same
 function that the body's entry reaches, since a member is a statement of a run
 or an iteration of a counted loop of the body [WAIT-2, PAR-1, PAR-2], which
 the body executes in order too, or where such a member ends, since a
@@ -632,14 +667,14 @@ vertices its entry reaches closes within `vertices` rounds (`reachableVertices`)
 count is the structural graph's, which the reading of a body (#762) gives. -/
 def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
   (∃ (fn : String) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f ∧ f.body = some b ∧
-    r.entry fn = some (Code.entry c) ∧ r.site (Code.entry c) = some (fn, b.entry)) ∧
+    r.entry fn = some (Code.entry c) ∧ ∃ j, r.site (Code.entry c) = some (fn, j) ∧ EntryPath b b.entry j) ∧
   (∀ (fn : String) (f : Fn T K) (b : BodyView T) (e : P),
-    prog.fn? fn = some f → f.body = some b → r.entry fn = some e → r.site e = some (fn, b.entry)) ∧
+    prog.fn? fn = some f → f.body = some b → r.entry fn = some e → ∃ j, r.site e = some (fn, j) ∧ EntryPath b b.entry j) ∧
   (∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
     r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     RowEnds (fun ctl =>
         (∀ n ∈ ctl.continuations,
-          (∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∨ r.memberEnd n = some fn) ∧
+          (∃ j, r.site n = some (fn, j) ∧ ∃ k ∈ b.succ i, EntryPath b k j) ∨ r.memberEnd n = some fn) ∧
         ∀ n ∈ ctl.memberEntries,
           (∃ j, r.site n = some (fn, j) ∧ j ∈ reachableVertices b) ∨ r.memberEnd n = some fn)
       (fun _ => True) (Code.rowAt c pt act)) ∧

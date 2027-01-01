@@ -293,13 +293,13 @@ theorem GivenCut.slice_operands (given : OperandPremises env start received m pr
     obtain ⟨x, r, steps, kids, _, ways⟩ := place_cases found
     have through := cut.cut.through
     rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, eq, _, goes, _⟩ |
-      ⟨above, step, rest, run, acts, made, tail, split_, plain, range, borrowed, ran, _, eq, _, goes, _⟩
+      ⟨above, step, rest, run, acts, made, tail, split_, _, range, borrowed, ran, _, eq, _, goes, _⟩
     · cases through.symm.trans none_
     · have bad := (align [] (.read (name ++ " reference") r []) tail eq (goes.symm.trans through)).2
       cases bad
     have named : name ++ " run" = ref := Option.some.inj (goes.symm.trans through)
     rw [named] at ran
-    have mem := (walkedOn_steps given.cut cut.cut.is cut.cut.walked kids).2 above step rest split_ plain range
+    have mem := (walkedOn_steps given.cut cut.cut.is cut.cut.walked kids).2 above step rest split_ range
     have origin := origin_range cut.cut.walked.2 cut.cut.is (by rw [kids, split_])
       (x := x) (above := above) (step := step) (rest := rest)
     cases fuel with

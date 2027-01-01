@@ -92,7 +92,7 @@ there. -/
 theorem row_at (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
     (map : MapRead prm sp src f rootTy pageTy) {e : SymEdge σ} (mem : e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f))
     {st : State σ} (h : At (Want prm sp src f) (Reached prm sp src f) e.src.pos e.src.phase st) :
-    RowGood (Want prm sp src f e.src.pos e.src.phase) (goneAt prm src f e.src.pos e.src.phase) st e :=
+    RowGood (Want prm sp src f e.src.pos e.src.phase) (goneOn prm src f e e.src.pos e.src.phase) st e :=
   row_good reads laws hf map (at_position mem) h.wf h.typed h.res e (edge_at prm sp src f mem).1
 
 /-- What a point wants of the type of a root its state has. At a statement's
@@ -114,7 +114,7 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
     (map : MapRead prm sp src f rootTy pageTy) (entry : sp.entry f = some sig) (formed : sig.formed = true)
     (counts : AllCount f settled) {S : SPt → Option (State σ)} {jump : SPos → SPos → Prop} :
     WalkOk prm sp src f settled sig S jump (WantArrived prm sp src f) (Want prm sp src f)
-      (fun _ => Clean prm sp src f) (Reached prm sp src f) (fun e => goneAt prm src f e.src.pos e.src.phase) := by
+      (fun _ => Clean prm sp src f) (Reached prm sp src f) (fun e => goneOn prm src f e e.src.pos e.src.phase) := by
   have second : ∀ e ∈ liveEdges prm sp src f, leavingSlots prm src f e.dst.pos e.dst.phase = true →
       ∀ m ∈ heldMoves prm src f e.dst.pos e.dst.phase, MovesParts σ prm src f e.dst.pos m := fun e he leaves => by
     obtain ⟨mem, none_⟩ := live_edge he
@@ -141,7 +141,7 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
   · obtain ⟨mem, none_⟩ := live_edge he
     have at_ := (edge_at prm sp src f mem).1
     have R := row_at reads laws hf map mem (arrived_at h)
-    refine ⟨fun called => ?_, fun c called _ => R.before c called, fun c called t w val => ?_⟩
+    refine ⟨fun called => ?_, fun c called _ => R.before c called, fun c called _ t w val _ => ?_⟩
     · obtain ⟨core, rest, acts, plain, all, off⟩ := R.acts called
       refine ⟨core, rest, acts, plain, fun f1 => ⟨all f1, fun r hr => .inl (off r hr), second e he,
         fun one s0 hs taking => ?_⟩⟩
@@ -154,9 +154,28 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
       cases called.symm.trans call
       rw [name] at val
       exact gives _ ((keeps_acts laws w f3).value val)
-  · rcases want_left want off with clean | ⟨stays, some_⟩
+  · obtain ⟨mem, none_⟩ := live_edge he
+    have at_ := (edge_at prm sp src f mem).1
+    by_cases wait : (e.dst.phase == 16) = true
+    · have wait := eq_of_beq wait
+      obtain ⟨here, slots⟩ := slots_joined at_ none_ wait
+      refine ⟨?_, fun q headed => ?_⟩
+      · rw [here]
+        refine ⟨⟨want.binding, want.referent, want.kind, fun s => ?_⟩,
+          fun first => absurd (wait.symm.trans first) (by decide)⟩
+        obtain ⟨m, hm, rest⟩ := want.slot s
+        exact ⟨m, by rw [slots]; exact slots_held hm, rest⟩
+      · have loop := (Formed.live_arrives prm sp src f e he).1.1.symm.trans headed
+        dsimp only at loop
+        rw [wait, joined_unlooped] at loop
+        cases loop
+    have off : r ∉ goneAt prm src f e.src.pos e.src.phase := fun h => off (by
+      unfold goneOn
+      rw [ite_eq_right wait]
+      exact h)
+    rcases want_left want off with clean | ⟨stays, some_⟩
     · exact ⟨clean.arrived _ _, fun _ _ => clean⟩
-    · obtain ⟨passed, here, slots, later⟩ := slots_carried (edge_at prm sp src f (live_edge he).1).1 stays some_
+    · obtain ⟨passed, here, slots, later⟩ := slots_carried at_ (not_joined at_ none_) stays some_
       refine ⟨?_, fun q headed => by rw [passed] at headed; cases headed⟩
       rw [here]
       exact ⟨⟨want.binding, want.referent, want.kind, fun s => by rw [slots]; exact want.slot s⟩,

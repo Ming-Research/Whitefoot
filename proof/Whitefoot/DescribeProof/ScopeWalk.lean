@@ -23,7 +23,7 @@ statement may have left.
 namespace Kernel.DescribeProof.ScopeRoots
 
 open FormsProof (leavingScope)
-open RootTypes (Finishing leaving AllWanted Typed WalkOk At EdgeKeeps Want Clean Reached goneAt applyAll_wf
+open RootTypes (Finishing leaving AllWanted Typed WalkOk At EdgeKeeps Want WantArrived Clean Reached goneOn applyAll_wf
   base_all part_placed walk_ok entry_formed)
 open AtomicPoints (leaving_inj)
 open StateProof
@@ -417,7 +417,7 @@ theorem symEdges_brings (accepts : sourceRejections prm src ty = []) (pt : Sourc
     | none =>
       rw [called] at acts
       dsimp only at acts ⊢
-      refine ⟨core, left ++ (m.names pt.pos).map (·.2), ?_, fun r root has => ?_⟩
+      refine ⟨core, left ++ (if e0.dst.phase == 16 then [] else m.names pt.pos).map (·.2), ?_, fun r root has => ?_⟩
       · show e0.acts ++ _ = _
         rw [acts]
         exact ends _
@@ -530,18 +530,19 @@ theorem header_one {body : List Tree} {p p' q : SPos} {ph ph' : Nat} (h : entryL
     cases first.symm.trans first'
     exact ⟨e.symm, e'.symm⟩
 
-variable {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} {c : SrcCode σ}
-  {derives : State σ → Obligation → Bool}
+variable {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} {S : SPt → Option (State σ)}
+  {jump : SPos → SPos → Prop}
 
 /-- The walk over a function's code keeps each binding's root to the points where the
 binding is in scope. -/
 theorem scope_walk (laws : StateLaws σ) (accepts : sourceRejections prm src ty = [])
     (entry : sp.entry f = some sig) (formed : sig.formed = true)
-    (O : WalkOk prm sp src f settled sig c derives (Want prm sp src f) (Want prm sp src f) (fun _ => Clean prm sp src f)
-      (Reached prm sp src f) (fun e => goneAt prm src f e.src.pos e.src.phase))
-    (known : ∀ e ∈ liveEdges prm sp src f, ∀ st, stateAt c derives (SPt.of e.src) = some st →
-      At (Want prm sp src f) (Reached prm sp src f) e.src.pos e.src.phase st) :
-    WalkOk prm sp src f settled sig c derives (fun pos phase r _ => r ∈ bindingRoots f → Kept f pos phase r)
+    (O : WalkOk prm sp src f settled sig S jump (WantArrived prm sp src f) (Want prm sp src f)
+      (fun _ => Clean prm sp src f) (Reached prm sp src f) (fun e => goneOn prm src f e e.src.pos e.src.phase))
+    (known : ∀ e ∈ liveEdges prm sp src f, ∀ st, S (SPt.of e.src) = some st →
+      At (WantArrived prm sp src f) (Reached prm sp src f) e.src.pos e.src.phase st) :
+    WalkOk prm sp src f settled sig S (fun _ _ => False)
+      (fun pos phase r _ => r ∈ bindingRoots f → Kept f pos phase r)
       (fun _ _ _ _ => True)
       (fun q r _ => r ∈ bindingRoots f → (q = [] → Kept f (entryOf f).pos (entryOf f).phase r) ∧
         ∀ e ∈ liveEdges prm sp src f, Formed.headerOf e.passed = some q → Kept f e.dst.pos e.dst.phase r)
@@ -556,7 +557,8 @@ theorem scope_walk (laws : StateLaws σ) (accepts : sourceRejections prm src ty 
            wantWay := fun _ _ _ _ _ => trivial
            stable := fun _ _ => RootTypes.stable_true
            entry := fun r ty h root => ⟨fun _ => ?_, fun e he headed => absurd headed (inner e he)⟩
-           resFirst := fun _ => trivial
+           moved := fun _ _ no => no.elim
+           resPlain := fun _ _ => trivial
            resHeader := fun _ _ _ _ => trivial
            resJoin := fun _ _ _ _ _ _ _ => trivial
            edge := fun e he st hst at_ => ?_
@@ -577,18 +579,16 @@ theorem scope_walk (laws : StateLaws σ) (accepts : sourceRejections prm src ty 
   · have old := O.edge e he st hst (known e he st hst)
     obtain ⟨core, left, acts, brings⟩ := symEdges_brings reads hf accepts e.src e (live_at _ _ _ _ he).1 (live_edge he).2
     refine ⟨fun called => ?_, fun _ _ _ => AtomicPoints.wanted_of (fun _ _ _ _ _ _ => trivial) _,
-      fun call called hf' hi => ?_⟩
+      fun call called hf' t w val same => ?_⟩
     · rw [called] at acts
       refine does_bring laws (P := Kept f e.src.pos e.src.phase) (old.acts called) at_.wf at_.typed
         ⟨core, left, acts, fun r root has => brings r root ?_⟩ fun r mem => gone_iff.mp mem
       exact has.imp_right .inl
     · rw [called] at acts
-      have w := applyAll_wf laws at_.wf hf'
       refine does_bring laws (P := fun r => Kept f e.src.pos e.src.phase r ∨ Makes e.acts r)
-        (old.after call called hf' hi) (RootTypes.call_typed laws at_.wf (known e he st hst).typed hf'
-          (old.before call called hf') hi).1 (fun r ty has root => ?_)
+        (old.after call called hf' t w val same) w (fun r ty has root => ?_)
         ⟨core, left, acts, fun r root has => brings r root ?_⟩ fun r mem => gone_iff.mp mem
-      · rw [RootTypes.rootTyOf_call laws w hi] at has
+      · have has := same r ty has
         exact Typed.applyAll laws (want := fun r _ => r ∈ bindingRoots f →
           Kept f e.src.pos e.src.phase r ∨ Makes e.acts r) at_.wf hf'
           (AtomicPoints.wanted_of (fun act inside _ r _ g _ => .inr ⟨act, inside, gives_roots g⟩) st)
@@ -621,19 +621,19 @@ theorem root_kept (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (
     (has : st.rootVer r = some ver) (root : r ∈ bindingRoots f) : Kept f pt.pos pt.phase r := by
   obtain ⟨settled, sig, entry, counts, P, _⟩ := part_placed R src accepts reads laws hf
   obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
-  have O := walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws hf map entry (entry_formed P entry)
-    counts
+  have O := walk_ok (S := stateAt (R.symbolic src) (R.derives src)) (jump := fun _ _ => False) reads laws hf map
+    entry (entry_formed P entry) counts
   have known : ∀ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f, ∀ st,
       stateAt (R.symbolic src) (R.derives src) (SPt.of e.src) = some st →
-      At (Want (R.params src) (R.stateParams src) (R.source src) f)
+      At (WantArrived (R.params src) (R.stateParams src) (R.source src) f)
         (Reached (R.params src) (R.stateParams src) (R.source src) f) e.src.pos e.src.phase st := by
     intro e he st hst
     obtain ⟨_, efn, ecaller⟩ := live_at _ _ _ _ he
     rw [SPt.of_plain ecaller] at hst
-    exact (base_all laws P entry O _ st hst efn).1 (.inl tagClass_empty) st hst
+    exact (base_all laws (P.states laws entry) entry O _ st hst efn).1 (.inl tagClass_empty) st hst
   have W := scope_walk reads hf laws accepts.contexts entry (entry_formed P entry) O known
   rw [SPt.of_plain caller] at state
-  have at_ := (base_all laws P entry W _ st state fn).1 (.inl tagClass_empty) st state
+  have at_ := (base_all laws (P.states laws entry) entry W _ st state fn).1 (.inl tagClass_empty) st state
   obtain ⟨ty, ht⟩ := Writes.version_typed at_.wf has
   exact at_.typed r ty (RootTypes.rootTyOf_some has ht) root
 

@@ -417,11 +417,8 @@ theorem usedRefs_unhashed {f : SourceFn} (own : FnNamesOf Unhashed f) {ps : List
   cases ps with
   | nil => cases mem
   | cons p ps =>
-    have mem := List.mem_eraseDups.1 (List.mem_filter.1 mem).1
-    obtain ⟨t, _, found⟩ := List.mem_filterMap.1 mem
-    split at found
-    · exact (SourceNames.scopeAt own p).lookup found
-    · cases found
+    obtain ⟨e, he, rfl⟩ := usedRefs_in_scope mem
+    exact SourceNames.scopeAt own p e he
 
 /-- The row that launches a site begins at a reference variable its members are
 given, or makes no access. -/
@@ -581,6 +578,10 @@ private theorem begins_targetUpdate (hs : ScopeAt N act scope) {u : TargetUpdate
 private theorem begins_tail (hs : ScopeAt N act scope) {info : PosLookup} {pt : SourcePt} {f : SourceFn}
     {as : List Tree} : Begins N (tailRow mk prm src info pt act scope fuel f as) :=
   begins_atoms hs fun _ => begins_passed fun _ => begins_finish _
+
+/-- The row of a self-tail transfer begins at a binding its names give. -/
+theorem transfer_begins (hs : ScopeAt N act scope) {info : PosLookup} {pt : SourcePt} {f : SourceFn}
+    {as : List Tree} : Begins N (tailRow mk prm src info pt act scope fuel f as) := begins_tail hs
 
 private theorem begins_apply {op : ObjectOp} {h : Held} (at_ : At N h) {dest : Place} {next : P} :
     Begins N (op.apply h dest next) := by

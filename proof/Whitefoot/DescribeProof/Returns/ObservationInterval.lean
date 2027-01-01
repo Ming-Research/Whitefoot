@@ -71,7 +71,7 @@ theorem SupportWindow.row (d : RowDone C P T) {w : Ongoing d.R} (h : SupportWind
     constructor
     · intro y root
       rw [root] at old
-      exact Nat.not_lt_of_le (by rw [← act]; exact age) old.2
+      exact Nat.not_lt_of_le (Nat.le_trans w.first.property (by rw [← act]; exact age)) old.2
     · intro o root
       rw [root] at old
       exact old

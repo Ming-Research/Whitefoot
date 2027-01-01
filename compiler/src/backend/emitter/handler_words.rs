@@ -150,6 +150,7 @@ fn census(
     } else {
         HashSet::new()
     };
+    let entered_clones = entered_clone_set(program);
     let frontiers = RecursiveFrontiers::new(program, &frontier_clones);
     let owner_scopes = storage_alias::OwnerScopePlan::new(program);
     let cleanup = cleanup::CleanupPlan::new(program, target)?;
@@ -171,6 +172,7 @@ fn census(
                 parallel: &mut thunks,
                 sequential_clones: None,
                 refusal_clones: &refusal_clones,
+                entered_clones: &entered_clones,
                 frontiers: &frontiers,
                 grain: None,
                 window_address_facts: WindowAddressFacts::Emit,

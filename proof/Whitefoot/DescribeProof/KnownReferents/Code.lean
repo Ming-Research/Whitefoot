@@ -459,14 +459,10 @@ theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) {
 theorem joinLoc_clear {A : String → Prop} {ls : List HeaderLoc} {l : HeaderLoc} (h : ∀ d ∈ ls, A d.root)
     (hl : A l.root) : ∀ d ∈ joinLoc ls l, A d.root := by
   intro d hd
-  unfold joinLoc at hd
-  split at hd
-  · obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hd
-    split <;> exact h m hm
-  · rcases List.mem_append.1 hd with hd | hd
-    · exact h d hd
-    · rw [List.mem_singleton.1 hd]
-      exact hl
+  rcases joinLoc_from hd with old | rfl | ⟨m, hm, rfl⟩
+  · exact h d old
+  · exact hl
+  · exact h m hm
 
 /-- What the rounds that settle a function's headers take their locations from
 walks as `table_walks` says. -/

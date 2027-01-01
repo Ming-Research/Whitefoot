@@ -95,8 +95,10 @@ end Probe.Review2358Ordinary
 namespace Probe.Review2358Ordinary
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 #guard inspectCalls statements == some ("main", 0, 2, [some (792, true, true, true), some (1233, true, true, true)])
-#guard [twoCalls,twoLiteralCalls,statements].all fun p =>
-  (trial p).any fun (_,sites,_,_,_,_) => sites.isEmpty
+-- Two calls of a function the program only declares overlap by its declared row.
+#guard [twoCalls,twoLiteralCalls,statements].map trial ==
+  [["host 1202","host 1992"],["host 1448","host 2683"],["host 792","host 1233"]].map fun calls =>
+    some (0,[("main",[0],2)],true,[true,true],calls,[true,true])
 #guard (nested ParallelLaws.times).any fun xs =>
   xs.length == 6 && xs.all (fun (_,_,ok) => ok) && xs.contains ([0,1],[0,0,1],true)
 #guard (nested ParallelRuntime.inner).any fun xs =>

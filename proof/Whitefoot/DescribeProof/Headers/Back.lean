@@ -130,7 +130,7 @@ theorem return_back {p r : SPt} {a a1 a2 b : ArrivalAt (R.setting src)} {before 
   have forms := acceptedTransfersFormed R src accepts reads laws
   have wf := accepted_wellFormed R src accepts reads laws
   cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into state taken _ _ _ _ rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into state taken _ _ _ _ rest =>
     obtain ⟨okPre, okCall, okPost⟩ := forms.call _ _ _ _ _ _ into state
     have grown := (Identities.acts_ok laws pre _ (wf _ _ state) okPre).2
     obtain ⟨adds, called⟩ := Extend.callContinuation_wf laws (Extend.wellFormed_iff.1 grown) okCall
