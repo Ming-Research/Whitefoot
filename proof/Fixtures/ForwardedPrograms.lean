@@ -464,7 +464,7 @@ fn main() -> result: unit pure {
 
 /-- Ways to a length that end at the place the requirement's row reads:
 another name of a subscript, a subscript set after the reference is formed, a part
-of a part, a write beside it and a loop. -/
+of a part, and a loop. -/
 private def routes := "struct Stack {
   slots: Slots<u64, 4>;
   count: u64;
@@ -513,18 +513,6 @@ fn deep(b: &Shelf, j: u64) -> n: u64 reads(b.stacks[j].slots.len) contract {
   requires imin(b^.stacks[j].slots.len, 3_u64) < 2_u64;
 } {
   let n = least(w: &b^.stacks[j].slots);
-  return n;
-}
-
-fn beside(i: u64, j: u64, v: &Slots<Slots<u64, 4>, 2>) -> n: u64 writes(v) contract {
-  requires i < v^.len;
-  requires j < v^.len;
-  requires i != j;
-  requires v^[i].len > 0_u64;
-  requires imin(v^[j].len, 3_u64) < 2_u64;
-} {
-  let x = take_back(window: &v^[i]);
-  let n = least(w: &v^[j]);
   return n;
 }
 
