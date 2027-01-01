@@ -599,7 +599,7 @@ source's run flag separate from the filtered target's capture mode. -/
 
 local instance : DecidableEq σ.Ty := inferInstanceAs (DecidableEq MT)
 
-private def selectionRead (copy : Bool) : Except String (List String × List String × List Bool) := do
+private def selectionRead (copy : Bool) : Except String (List String × List String × List (String × Bool)) := do
   let body := ["  let before = &m^[first^];"] ++
     (if copy then ["  let es = before;", "  let length = &es^.len;"] else ["  let length = &before^.len;"]) ++
     ["  return length^;"]
@@ -645,12 +645,26 @@ private def selectionRead (copy : Bool) : Except String (List String × List Str
   let [t] := (T.targetsOf T.nodes.length ref).filter (RefTarget.selected v memo) | throw "no unique target"
   let expected := some ((Sel.entries table MapMeasures.twoKeys).capture [lent "two"])
   return (codeProblems rows src F.sym F.derives, coverProblems code F ms,
-    [act.formedIn st, StatementInstances.coversB T b v, rp.path.contains (.index "*"), rp.run,
-     t.root == rp.root, t.capture.isRun, sameHeld ((a.place r).bind a.store.get?) expected,
-     sameHeld (contentIn memo (T.canon ref)) expected])
+    [("the read is formed", act.formedIn st), ("its valuation is covered", StatementInstances.coversB T b v),
+     ("the fixed path has a wild step", rp.path.contains (.index "*")), ("the fixed referent is a run", rp.run),
+     ("the target has the fixed root", t.root == rp.root), ("the target is a run", t.capture.isRun),
+     ("the store holds the selection", sameHeld ((a.place r).bind a.store.get?) expected),
+     ("the read gives the selection", sameHeld (contentIn memo (T.canon ref)) expected)])
 
-#eval [false, true].map fun copy => match selectionRead copy with
-  | .ok result => reprStr (copy, result)
-  | .error reason => reprStr (copy, reason)
+private def expectRead (what : String) (copy : Bool)
+    (expected : List String × List String × List (String × Bool)) : IO Unit :=
+  match selectionRead copy with
+  | .ok result => OwnFixture.expectEq what result expected
+  | .error reason => throw (IO.userError s!"{what}: {reason}")
+
+/- The source names the entries by a step that stands for any of them, without saying
+that they are a run. The target selected along the run is one. -/
+private def selectionFacts : List (String × Bool) :=
+  [("the read is formed", true), ("its valuation is covered", true), ("the fixed path has a wild step", true),
+   ("the fixed referent is a run", false), ("the target has the fixed root", true), ("the target is a run", true),
+   ("the store holds the selection", true), ("the read gives the selection", true)]
+
+#eval expectRead "the length of the selection" false ([], [], selectionFacts)
+#eval expectRead "the length through a copy" true ([], [], selectionFacts)
 
 end SelectionLoop
