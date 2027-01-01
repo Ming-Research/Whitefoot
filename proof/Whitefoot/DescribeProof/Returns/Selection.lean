@@ -182,7 +182,9 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     obtain ⟨tree, hd, prod, eq⟩ := h.reads.functions fn mem
     subst fn
     have written := (reading.boundary tree hd prod _ entered boundary actual).modes p hp
-    rw [EntryRows.lookup_range, h.reads.rows.ranges tree hd prod _ entered, ← pname, ← written.2, mode]
+    rw [EntryRows.lookup_range, h.reads.rows.ranges tree hd prod _ entered, ← pname, ← written.2]
+    unfold BoundaryParam.overRun
+    rw [mode]
     rfl
   have comparison : ((∃ fn ∈ (R.source src).fns, entry = entryOf fn ∧ info.callee = fn.name) ∨
       SuppliedAt R src g.point entry passed) ∧

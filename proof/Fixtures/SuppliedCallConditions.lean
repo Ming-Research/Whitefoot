@@ -356,6 +356,7 @@ def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty Rel
     decide ((p.setting.rowWrites sig.fn).map (fun w => (w.1, w.2.rowTokens)) =
       (b.rowEntries .writes).map fun e => (e.1, some e.2)) &&
     b.regionsRead p.setting sig.fn &&
+    decide (∀ a ∈ b.params, sig.captures a.name = true → a.mode = .rangeRef) &&
     decide (∀ a ∈ b.params, a.mode ≠ .owned → ∀ path ∈ sig.contractPaths a.name,
       ∃ compared ∈ b.contractPaths a.name, comparedAlong compared path = true)
 
@@ -389,8 +390,8 @@ theorem windowDeclaration_sound {p : Prog} {sig : EntrySig p.setting} {b : Bound
     CallViewsAgree sig.fn sig MT.owned b ∧
       ∀ a ∈ b.params, a.overRun p.setting MT.owned = (sig.ranges.lookup a.name).isSome := by
   simp only [windowDeclaration, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨ranges, names⟩, modes⟩, types⟩, reads⟩, writes⟩, regions⟩, clauses⟩ := h
-  refine ⟨⟨names, modes, types, fun x => ?_, writes, regions, clauses⟩, ranges⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨ranges, names⟩, modes⟩, types⟩, reads⟩, writes⟩, regions⟩, captured⟩, clauses⟩ := h
+  refine ⟨⟨names, modes, types, fun x => ?_, writes, regions, captured, clauses⟩, ranges⟩
   exact entries_at reads x
 
 def callerView (p : Prog) : Realization Ty Nat where

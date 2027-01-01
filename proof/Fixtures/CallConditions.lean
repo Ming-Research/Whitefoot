@@ -320,7 +320,7 @@ own captured length, even if the page grew between borrows. -/
 def bothRanges : Boundary FTy RelClause :=
   let b := reading (lastOf "a")
   { b with params := b.params.map fun p =>
-      if p.name == "a" || p.name == "b" then { p with mode := .rangeRef } else p }
+      if p.name == "a" || p.name == "b" then { p with mode := .rangeRef, type := .run } else p }
 
 def atPage (t : Term) : Term :=
   positionAtCall false bothRanges [.ref [page], .ref [page], .byValue false none [] "k"]
