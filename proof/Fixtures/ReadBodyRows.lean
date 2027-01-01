@@ -118,7 +118,23 @@ private def nestedCaptures : Option (List Sym × List (List Sym) × Bool) := do
 #eval expectEq "nested operands keep their occurrence numbers across statements"
   nestedCaptures (some ([0, 1, 2], [[], [], [1]], true))
 
+#eval expectEq "a part moved in one arm leaves the same scope at the join"
+  (verdictOf heldInBranch) []
+
+private def moveParts (body : String) := withMain
+  ("struct Two { left: Shared<u64>; right: Shared<u8>; } " ++ body)
+  ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u8>(value: 2_u8); " ++
+   "let c = shared_new::<u64>(value: 3_u64); let d = shared_new::<u8>(value: 4_u8); " ++
+   "let p = Two(left: move a, right: move b); let q = Two(left: move c, right: move d); " ++
+   "let (x, y) = f(p: move p, q: move q);")
+
 def programs : List (String × String) := [
+  ("two parts returned directly", moveParts
+    "fn f(p: Two, q: Two) -> (x: Shared<u64>, y: Shared<u8>) pure { return move p.left, move q.right; }"),
+  ("two parts passed to successive calls", moveParts
+    ("fn g(a: Shared<u64>) -> result: Shared<u64> pure { return move a; } " ++
+     "fn h(a: Shared<u8>) -> result: Shared<u8> pure { return move a; } " ++
+     "fn f(p: Two, q: Two) -> (x: Shared<u64>, y: Shared<u8>) pure { return g(a: move p.left), h(a: move q.right); }")),
   ("nested selectors after rebinding", nestedText),
   ("reference base before offset", withMain
     "fn f(p: &Array<u64, 2>, r: &u64) -> result: u64 reads(p), reads(r) { return p^[r^]; }"
