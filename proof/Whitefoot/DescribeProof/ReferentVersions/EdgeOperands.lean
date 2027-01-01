@@ -81,6 +81,42 @@ theorem ReadyOperands.advance (laws : StateLaws σ) (wf : WF S)
   · exact makes name eq
   · exact move x (was.temps x old)
 
+/-- At a cut, both lists are covered by the available operands. Only
+the second list can keep a temporary across a disjoint part move. -/
+def KeptFrom (S : State σ) (made : List String) (acts : List (Act σ)) : Prop :=
+  ∃ listed parts, S.temporariesKept listed acts parts = true ∧
+    (∀ x ∈ listed, x ∈ made) ∧ (∀ x ∈ parts, x ∈ made)
+
+private theorem kept_prefix_with {listed parts : List String} {tail : List (Act σ)}
+    (kept : S.temporariesKept listed (acts ++ tail) parts = true)
+    (bound : ∀ x ∈ listed, x ∈ made) (parted : ∀ x ∈ parts, x ∈ made) :
+    S.temporariesKept listed acts parts = true ∧
+      KeptFrom (S.applyAll acts) (madeAfter S made acts) tail := by
+  induction acts generalizing S made listed parts with
+  | nil => exact ⟨rfl, listed, parts, kept, bound, parted⟩
+  | cons act acts ih =>
+    obtain ⟨_, _, rest⟩ := kept_first (act := act) (acts := acts ++ tail) kept bound parted
+    obtain ⟨next, formed⟩ := listed_next (S := S) (act := act) bound parted
+    obtain ⟨first, last⟩ := ih rest next formed
+    refine ⟨?_, last⟩
+    rw [List.cons_append, State.temporariesKept, Bool.and_eq_true] at kept
+    rw [State.temporariesKept, Bool.and_eq_true]
+    exact ⟨kept.1, first⟩
+
+theorem kept_prefix {tail : List (Act σ)} (kept : S.temporariesKept made (acts ++ tail) = true) :
+    S.temporariesKept made acts = true ∧
+      KeptFrom (S.applyAll acts) (madeAfter S made acts) tail :=
+  kept_prefix_with kept (fun _ h => h) (fun _ h => nomatch h)
+
+theorem ReadyOperands.divided (ready : ReadyOperands S u made) (laws : StateLaws σ) (wf : WF S)
+    (kept : KeptFrom S made (act :: acts)) {ref : String}
+    (divides : ref ∈ act.divides) (reads : S.readsVal ref = true) (known : S.placesKnown ref = true)
+    (isRef : ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true) :
+    OperandAt S u (S.canon ref) := by
+  obtain ⟨_, _, check, bound, parted⟩ := kept
+  exact ready.bindings.divided laws wf ready.plain ready.temps (kept_first check bound parted).1
+    divides reads known isRef
+
 private theorem edge_operands_with (laws : StateLaws σ) (taken : ActsTaken σ S acts a b prior out)
     (wf : WF S) (formed : S.actsFormed acts = true) {listed parts : List String}
     (kept : S.temporariesKept listed acts parts = true) (bound : ∀ x ∈ listed, x ∈ made) (parted : ∀ x ∈ parts, x ∈ made)

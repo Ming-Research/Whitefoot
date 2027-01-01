@@ -270,7 +270,7 @@ theorem RunOrigins.interval_parent (laws : StateLaws σ) (wf : st.WellFormed = t
     {name len root lo hi : String} {path : SPath} {mode : RangeMode} {e : Term}
     {names : List String} {tail : List (Act σ)}
     (ready : ReadyOperands st v names)
-    (kept : st.temporariesKept names (.formRange name len root path tr (.interval mode lo hi (some ref)) e :: tail) = true)
+    (kept : KeptFrom st names (.formRange name len root path tr (.interval mode lo hi (some ref)) e :: tail))
     (formed : (Act.formRange name len root path tr (.interval mode lo hi (some ref)) e).formedIn st = true)
     (refers : σ.referent tr = some ty)
     (content : contentIn (evalAll σ v st) (st.canon ref) = some h) :
@@ -544,7 +544,7 @@ theorem OperandPremises.run_operands_at (given : OperandPremises env start recei
     {act : Act (R.setting src)} {rest : List (Act (R.setting src))} {v : SValuation}
     (edge : OnEdge R src m prior s f (act :: rest) st a inputs) (holds : inputs v)
     (cover : CoversUnder (R.setting src) st a v) :
-    ∃ names tail, ReadyOperands st v names ∧ st.temporariesKept names (act :: (rest ++ tail)) = true := by
+    ∃ names tail, ReadyOperands st v names ∧ KeptFrom st names (act :: (rest ++ tail)) := by
   obtain ⟨_, _, h⟩ := given.premises
   have hg : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
   have name : (SPt.of f.point).fn = fn.name := (RootTypes.named_fn given.fn_).symm
@@ -653,13 +653,14 @@ private theorem parent_in_prefix {σ : StateSetting} {S : State σ} {init tail :
     {act : Act σ} {names : List String} {ref : String}
     (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : S.actsFormed init = true)
     (evals : Formed.ArgumentActs init) (made : ActsMake init ref)
-    (kept : S.temporariesKept names (init ++ act :: tail) = true)
+    (kept : KeptFrom S names (init ++ act :: tail))
     (parent : ref ∈ act.divides) (empty : (S.applyAll init).holdersOf ref = [])
     (typed : (((S.applyAll init).tyOf ((S.applyAll init).canon ref)).bind σ.referent).isSome = true) :
     ∃ pre producer since name, init = pre ++ producer :: since ∧ mainName producer = some name ∧
       ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref ∧
       ∀ step ∈ since, step.mayEnd = false := by
-  obtain ⟨_, atCut, each⟩ := PassedLive.kept_split init kept
+  obtain ⟨_, _, check, _, _⟩ := kept
+  obtain ⟨_, atCut, each⟩ := PassedLive.kept_split init check
   simp only [State.temporariesKept, Bool.and_eq_true] at atCut
   have asked := List.all_eq_true.1 atCut.1.1.2 ref parent
   simp only [Bool.or_eq_true, Bool.not_eq_true', List.contains_iff_mem] at asked
@@ -709,7 +710,7 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
   obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
   obtain ⟨ok, next⟩ := RootTypes.formed_append formed
   obtain ⟨u, admitted, before⟩ := (acts_back taken ⟨w, holds, covered⟩).1
-  have kept : ∃ names tail, S.temporariesKept names (init ++ act :: tail) = true := by
+  have kept : ∃ names tail, KeptFrom S names (init ++ act :: tail) := by
     have nonempty : init ++ act :: rest ≠ [] := by simp
     obtain ⟨head, more, eq⟩ := List.exists_cons_of_ne_nil nonempty
     rw [eq] at edge
