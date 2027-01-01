@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.ReadBodies.PlainPlaces
 public import Whitefoot.Attempts
-public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.OwnProofs.RowPart
 
 /-!
 # The accesses of an operand, one by one
@@ -92,9 +92,7 @@ theorem Follows.read {p : Place} {k : Held → Row Q} {sa : SAccess Ty} (here : 
     Follows ok r K (.read p k) s (sa :: L) := by
   refine .step rfl here fun added next t move => ?_
   cases move with
-  | read ha hd hg =>
-    subst ha
-    exact go _ hg
+  | read _ _ hg => exact go _ hg
 
 theorem Follows.consume {p : Place} {k : Held → Row Q} {sa : SAccess Ty} {mark : Bool}
     (here : ok s { kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark } none sa)
@@ -103,9 +101,7 @@ theorem Follows.consume {p : Place} {k : Held → Row Q} {sa : SAccess Ty} {mark
     Follows ok r K (.consume p k mark) s (sa :: L) := by
   refine .step rfl here fun added next t move => ?_
   cases move with
-  | consume ha hd hg hp =>
-    subst ha
-    exact go _ _ hg hp
+  | consume _ _ hg hp => exact go _ _ hg hp
 
 /-- The descriptor words of a slot [WIN-1]: both are read where the storage's
 subscript depends on them, and the slot is computed from what they held. -/
@@ -160,9 +156,11 @@ theorem Fields.copies {atom : String} (kw : ReadWidths) (c : Ctx Ty) (val : Valu
       (fun row t => t = s ∧ ∃ v, s.get? ((Place.binding act b).below path) = some v ∧ row = k v)
       (withAtom prm src act scope fuel (.node atom [.node "place" (.node "pbase" [.leaf x] :: steps)]) k) s
       (leafAccesses kw c st (.use ⟨.binding b, es⟩ .bare)) := by
+  have silent : resolveAccesses kw c st ⟨.binding b, es⟩ = [] :=
+    h.silent (off := offsetReads kw c st) (r := .binding b) fun _ e => by cases e
   have list : leafAccesses kw c st (.use ⟨.binding b, es⟩ .bare) =
       [⟨.read, resolve st ⟨.binding b, es⟩, false, some ⟨.binding b, es⟩, none⟩] := by
-    simp only [leafAccesses, resolveAccesses, h.silent (fun _ e => by cases e), List.nil_append,
+    simp only [leafAccesses, silent, List.nil_append,
       Kernel.valueRead, lengthOmitted, notLength h, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
   have same : ∀ p : Place, p.redirectBy r.redirect = p := fun p => by rw [straight]; rfl
   cases fuel with
@@ -193,9 +191,11 @@ theorem Fields.moves {atom : String} {mv : Tok} (kw : ReadWidths) (c : Ctx Ty) (
         s.put ((Place.binding act b).below path) none = some t ∧ row = k v)
       (withAtom prm src act scope fuel (.node atom [.leaf mv, .node "place" (.node "pbase" [.leaf x] :: steps)]) k) s
       (leafAccesses kw c st (.use ⟨.binding b, es⟩ .move)) := by
+  have silent : resolveAccesses kw c st ⟨.binding b, es⟩ = [] :=
+    h.silent (off := offsetReads kw c st) (r := .binding b) fun _ e => by cases e
   have list : leafAccesses kw c st (.use ⟨.binding b, es⟩ .move) =
       [⟨.consume, resolve st ⟨.binding b, es⟩, false, some ⟨.binding b, es⟩, none⟩] := by
-    simp only [leafAccesses, resolveAccesses, h.silent (fun _ e => by cases e), List.nil_append]
+    simp only [leafAccesses, silent, List.nil_append]
   have same : ∀ p : Place, p.redirectBy r.redirect = p := fun p => by rw [straight]; rfl
   cases fuel with
   | zero => cases enough
