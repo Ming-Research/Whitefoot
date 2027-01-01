@@ -54,6 +54,7 @@ theorem ReadBodies.release_declared {r : ReadBodies Ty} {tc : TypeCells Ty} {prm
     refine ⟨b, js, asked, x, t, ?_, rfl⟩
     split at decl <;> exact decl
 
+omit [DecidableEq Ty] in
 /-- The nodes asked at a point are of the one body its function has. -/
 theorem ReadBodies.asked_body {r : ReadBodies Ty} {pt : SourcePt} {b : ReadBody Ty} {js : List Nat}
     (asked : r.askedNodes pt = some (b, js)) :
@@ -105,6 +106,7 @@ theorem walks_agree {tc : TypeCells Ty} {val : Valuation} {store : Store} {act :
   obtain ⟨l, t, here, selects, _⟩ := releasesMatch_at agree at_
   exact ⟨l, t, here, same l t q w (List.mem_of_getElem? here) (List.mem_of_getElem? at_) selects⟩
 
+omit [DecidableEq Ty] in
 /-- Where the releases are of declared bindings on both sides, the matching of
 realization makes the walks equal. -/
 theorem declared_walks {tc : TypeCells Ty} {val : Valuation} {store : Store} {act : ActId} {b : Body Ty}
@@ -124,6 +126,7 @@ theorem declared_walks {tc : TypeCells Ty} {val : Valuation} {store : Store} {ac
   cases decl'
   rfl
 
+omit [DecidableEq Ty] in
 /-- The walk of a release ends the handles of a value that fits the type of
 the node's release. -/
 theorem walk_ends {tc : TypeCells Ty} (law : LawfulCells tc) {t : Ty} {w : Owned → List ObjId} {v : Owned}
