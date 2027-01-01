@@ -1,5 +1,5 @@
 name: Receive the batch build
-run-name: Receive ${{ inputs.call }}
+run-name: Receive ${{ inputs.call }} ${{ inputs.release }}
 on:
   workflow_dispatch:
     inputs:
@@ -9,12 +9,15 @@ on:
       sha256: {required: true, type: string}
 
 permissions:
-  contents: write
+  contents: read
   checks: read
   actions: read
 
 jobs:
-  receive:
+  download:
+    permissions:
+      contents: write
+      checks: read
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -23,18 +26,21 @@ jobs:
       RELEASE: ${{ inputs.release }}
     steps:
       - name: Download the App's draft for this commit
+        id: download
         env:
           GH_TOKEN: ${{ github.token }}
           APP: ${{ vars.WF_AGENTS_APP_ID }}
           COMMIT: ${{ inputs.commit }}
           DIGEST: ${{ inputs.sha256 }}
         run: |
-          [[ $COMMIT == "$GITHUB_SHA" && $DIGEST =~ ^[a-f0-9]{64}$ && $APP =~ ^[0-9]+$ ]]
-          [[ $RELEASE =~ ^[0-9]+$ && $CALL =~ ^[a-f0-9]{32}-[a-f0-9]{32}$ ]]
+          [[ $COMMIT =~ ^[a-f0-9]{40,64}$ && $APP =~ ^[0-9]+$ ]]
+          [[ $RELEASE =~ ^[0-9]+$ && $CALL =~ ^[a-f0-9]{32}$ ]]
           repo=repos/$GITHUB_REPOSITORY
           gh api "$repo/commits/$COMMIT/check-runs?app_id=$APP" |
             jq -e 'any(.check_runs[]; .app.id == (env.APP | tonumber) and
               (.app.slug + "[bot]") == env.GITHUB_ACTOR and .conclusion == "success" and .name == "wf-agents check")'
+          echo "trusted=true" >> "$GITHUB_OUTPUT"
+          [[ $COMMIT == "$GITHUB_SHA" && $DIGEST =~ ^[a-f0-9]{64}$ ]]
           gh api "$repo/releases/$RELEASE" |
             jq -er 'select(.draft and .tag_name == ("wf-build-" + env.CALL) and .author.login == env.GITHUB_ACTOR)
               | .assets | sort_by(.name)[] | .id' > "$RUNNER_TEMP/parts"
@@ -43,19 +49,45 @@ jobs:
           done < "$RUNNER_TEMP/parts" > "$RUNNER_TEMP/build.zst"
           echo "$DIGEST  $RUNNER_TEMP/build.zst" | sha256sum -c -
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pack-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/build.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Remove only this draft, even on a failed download or a newer main
-        if: always()
+        if: always() && steps.download.outputs.trusted == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ $RELEASE =~ ^[0-9]+$ && $CALL =~ ^[a-f0-9]{32}-[a-f0-9]{32}$ ]]
           path=repos/$GITHUB_REPOSITORY/releases/$RELEASE
           gh api "$path" | jq -e '.draft and .tag_name == ("wf-build-" + env.CALL) and .author.login == env.GITHUB_ACTOR'
           gh api --method DELETE "$path"
 
+  receive:
+    needs: download
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Like proof.yml on main, landed scripts can save caches with read-only repository permissions.
+    steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Verify the machine proof for this call
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WHITEFOOT_AGENTS_APP_ID: ${{ vars.WF_AGENTS_APP_ID }}
+          WHITEFOOT_PROOF_MACHINE: ${{ vars.WF_AGENTS_PROOF_MACHINE }}
+          MACHINE_CALL: ${{ inputs.call }}
+        run: python3 -B .github/lot-check.py --receive
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: pack-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
 
       - name: Read the build of this proof tree
         id: build
@@ -96,12 +128,19 @@ jobs:
           path: ${{ steps.checked.outputs.path }}
           key: ${{ steps.checked.outputs.key }}
 
-      - name: Retry delivery if GitHub did not keep the entry
-        if: steps.checked.outputs.key != '' && steps.saved.outputs.kept != 'true'
-        run: exit 1
+      - name: Build refused
+        if: steps.checked.outputs.refused == 'true'
+        run: echo 'The build was out of date.'
+
+      - name: Build kept
+        if: steps.checked.outputs.refused != 'true'
+        env:
+          KEPT: ${{ steps.saved.outputs.kept }}
+        run: test "$KEPT" = true
 
       - uses: actions/upload-artifact@v7
         if: steps.checked.outputs.path == 'proof/.lake'
+        continue-on-error: true
         with:
           name: ${{ steps.checked.outputs.key }}
           path: proof/.lake/whitefoot-anchor.json

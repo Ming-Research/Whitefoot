@@ -43,11 +43,16 @@ check)
         [ "$ANCHOR_HIT" = true ] || { echo "Missing $ANCHOR. Saving nothing."; exit 1; }
         (cd proof/.lake && take_index && unpack) || { echo "Cannot unpack $KEY. Saving nothing."; exit 1; }
     fi
-    # The Whitefoot library includes both Whitefoot and every Fixtures module.
-    if ! (cd proof && lake --no-build build Whitefoot); then
-        echo "::warning::Lake could not confirm that $KEY is up to date. Saving nothing."
-        exit 0
-    fi
+    # Both this and proof-check.sh use the default targets in lakefile.lean.
+    status=0
+    (cd proof && lake --no-build build) || status=$?
+    case $status in
+        0) rm -rf proof/.lake/build/bin ;;
+        3) echo "::warning::Lake found $KEY out of date. Saving nothing."
+           echo "refused=true" >> "$GITHUB_OUTPUT"
+           exit 0 ;;
+        *) echo "Lake failed with status $status. Saving nothing." >&2; exit "$status" ;;
+    esac
     if [ -n "$ANCHOR" ]; then
         printf 'key=%s\npath=proof-difference\n' "$KEY" >> "$GITHUB_OUTPUT"
     else
@@ -128,9 +133,11 @@ pack|convert|send)
     fi
     if [ "$1" = send ]; then
         if [ "$path" = proof/.lake ]; then
-            tar --exclude=proof/.lake/build/bin -C ../.. -cf - proof/.lake | zstd -q -T0 -3
+            tar -C ../.. -cf - proof/.lake | zstd -q -T0 -3
         else
-            tar -C "$RUNNER_TEMP" -cf - proof-difference | zstd -q -1
+            # Lake checks executables too. Carry them alongside the difference
+            # so they never enter the saved cache.
+            tar -cf - -C "$RUNNER_TEMP" proof-difference -C "$PWD/../.." proof/.lake/build/bin | zstd -q -1
         fi
         exit
     fi

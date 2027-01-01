@@ -1997,16 +1997,23 @@ if ($mode eq 'record') {
     my ($revision, $config) = @ARGV;
     my ($trees, $commit) = history($revision);
     my @keys = @{ JSON::PP::decode_json(do { local $/; <STDIN> }) };
-    my @entries = grep { $_ && $commit->{$_->{tree}} } map { parse_key($_, $config, 'formal') } @keys;
-    my ($anchor) = grep { $_->{anchor} } @entries;
+    # The engine has sorted by creation time and ID. Preserve that order
+    # when applying the reader's limits on anchors and differences.
+    my $rank = scalar @keys;
+    my @entries = map { $_->{id} = $rank--; $_ } map { parse_key($_, $config, 'formal') } @keys;
+    my $live = live_entries(\@entries, $commit, {});
+    my ($anchor) = grep { $_->{anchor} } @$live;
     my %answer;
     if ($anchor) {
         my ($run) = $anchor->{anchor} =~ /^a([0-9]+)/;
         %answer = (run => 0 + $run, artifact => $anchor->{key});
-        if (grep { $_->{tree} eq $trees->[0] && ($_->{anchor} // $_->{base} // '') eq $anchor->{anchor} } @entries) {
-            %answer = (skip => JSON::PP::true());
+        # GitHub cannot refresh an immutable key that fell outside the
+        # live differences. Only a new anchor can keep that tree again.
+        if (grep { $_->{tree} eq $trees->[0] && ($_->{base} // '') eq $anchor->{anchor} } @entries) {
+            %answer = ();
         }
     }
+    %answer = (skip => JSON::PP::true()) if grep { $_->{tree} eq $trees->[0] } @$live;
     print JSON::PP::encode_json(\%answer), "\n";
 } elsif ($mode eq 'select') {
     choose(@ARGV);

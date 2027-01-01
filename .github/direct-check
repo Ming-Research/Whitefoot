@@ -255,7 +255,7 @@ def landed(q):
     call = require(q["call"], r"[0-9a-f]{32}", "call")
     _, work, _ = location(q)
     receipt = work / ("landed-" + call)
-    if receipt.exists() and receipt.read_text() == commit:
+    if receipt.exists() and receipt.read_text().splitlines()[:1] == [commit]:
         return
     # Older ready records predate the comparison with main's submodule.
     record = work / "ready-v2"
@@ -268,7 +268,7 @@ def landed(q):
         if tree.stat().st_ino != ready[2]:
             raise ValueError("whole build has been replaced")
         promote(commit, tree)
-    atomic(receipt, commit)
+    atomic(receipt, commit + ("\nbuilt" if ready[3:] == [True] else ""))
 
 
 def send(q, repo, work, action):
@@ -281,8 +281,14 @@ def send(q, repo, work, action):
         reader = os.open(".", os.O_DIRECTORY)
         fcntl.flock(reader, fcntl.LOCK_SH)
     try:
-        if (work / ("landed-" + call)).read_text() != commit or Path(".wf-revision").read_text() != commit:
+        receipt = (work / ("landed-" + call)).read_text().splitlines()
+        if receipt[:1] != [commit] or Path(".wf-revision").read_text() != commit:
             raise ValueError("not the promoted build")
+        if receipt != [commit, "built"]:
+            if action == "index":
+                print('{"skip":true}')
+                return
+            raise ValueError("this batch did not build the proof")
         for path in ("proof", "proof/.lake", "proof/lean-toolchain", "proof/lakefile.lean"):
             if Path(path).is_symlink():
                 raise ValueError(f"unexpected link at {path}")
@@ -589,7 +595,8 @@ def run(q, repo, work, whole=False):
     if whole and not result[0]:
         if pending or not q["checks"]:
             raise ValueError("incomplete whole result")
-        atomic(ready, json.dumps([q["commit"], q["call"], (work / "tree").stat().st_ino]))
+        built = proof_passed and root.find("formal") is not None
+        atomic(ready, json.dumps([q["commit"], q["call"], (work / "tree").stat().st_ino, built]))
     atomic(saved, json.dumps(result))
     if proof_passed:
         try:
@@ -1307,6 +1314,8 @@ def inside(q):
         signal.setitimer(signal.ITIMER_REAL, 0)
         root = document(len(state["pending"]), q)
         ET.SubElement(root, "pending").text = json.dumps(state["pending"])
+        if state.get("formal"):
+            ET.SubElement(root, "formal")
         proof_log = "".join(logs.get(name, "") for name in proofs)
         try:
             record_built(state, proof_log)
@@ -1372,6 +1381,7 @@ def inside(q):
                 log += "\n" + full_proof(q)
                 state["pending"] = []
                 stage(["bash", ".github/test-proof-cache.sh"])
+                state["formal"] = True
                 log += "\nCache cleanup self-test passed."
             results[name] = time.monotonic() - began, True, log
         except Exception as exc:

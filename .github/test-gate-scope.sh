@@ -704,7 +704,7 @@ decides 'only the earlier attempt has an artifact' push refs/heads/main "$main_p
 expect 'only the earlier attempt has an artifact' true 'without a verified batch check record'
 
 # A batch publishes even with publication off for lots. A lot's record is
-# version 1, all hosted. Both kinds of proof need a hosted cache lookup.
+# version 1, all hosted. Only a hosted pass needs a cache fill.
 cp "$work/both-attempts" "$artifacts"
 cat > "$work/project/wf-agents.toml" <<'EOF'
 [pull_request]
@@ -729,7 +729,13 @@ action_is() {
         PATH="$work/bin:$PATH" FAKE_GH_FAIL= python3 -B "$work/project/.github/lot-check.py" "$1" 2>"$work/err")
     [ "$result" = "$2" ] || fail "$1: expected '$2', got '$result'"
 }
+receive() {
+    GITHUB_SHA=$main_head GITHUB_REPOSITORY=org/repo MACHINE_CALL=$1 \
+        PATH="$work/bin:$PATH" FAKE_GH_FAIL= python3 -B "$work/project/.github/lot-check.py" --receive 2>"$work/err"
+}
+machine_call=40c082383c485ac1948bc6dc56ed8356
 cp "$work/hosted" "$FAKE_LOT/check-runs"
+if receive "$machine_call"; then fail "hosted check accepted as a machine pass"; fi
 decides 'hosted lot' push refs/heads/main "$main_push" '[]'
 expect 'hosted lot' false 'verified batch check'
 action_is proof.yml build
@@ -740,6 +746,9 @@ only_adopted_gate_run
 grep -qxF 'repos/org/repo/actions/artifacts/1021/zip' "$FAKE_GH_ARGV" ||
     fail 'a machine proof bypassed a later hosted receipt'
 action_is proof.yml skip
+receive "$machine_call" || fail "machine proof refused"
+if receive bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; then fail "wrong machine call accepted"; fi
+if (WHITEFOOT_PROOF_MACHINE=other; receive "$machine_call"); then fail "wrong machine accepted"; fi
 action_is design-readiness.yml skip
 action_is undeclared.yml ''
 workflow=sanitizers.yml decides 'a push check absent from the declaration' push refs/heads/main "$main_push" '[]'
