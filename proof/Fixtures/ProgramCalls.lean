@@ -1105,23 +1105,35 @@ private def incomingAccesses : Except String Unit := do
   let owners : List (Root × Held) :=
     [(table.root, .owned (.emptyMap 0)), (set.root, .owned keys.owned)]
   let start : Store := { acts := [act, caller], roots := owners ++ bindings }
-  let row := Code.rowAt ps.code pt act
-  let .ok _ events (.tail _ passed _) := execRow {} row start [] |
-    throw "expected tail transfer"
-  unless passed == args do throw "different arguments"
   let val : Valuation := fun _ => keys.capture
   let want := nodeAccesses (keyWidths val) c input node.evs
-  let got := RowEvent.accesses events
-  let before := fun i => match execRow {} (Row.beforeAccess pt i row) start [] with
-    | .ok s _ _ => some s
-    | _ => none
-  unless accessesMatch data.cells val start before act [] got want do
-    let matchesAt := (List.range got.length).map fun i =>
+  let compareRow (code : SiteCode) : String := Id.run do
+    let row := Code.rowAt code pt act
+    let cuts := (List.range (want.length + 1)).filterMap fun i =>
+      match execRow {} (Row.beforeAccess pt i row) start [] with
+      | .ok s es _ => some (s, RowEvent.accesses es)
+      | _ => none
+    let before := fun i => (cuts[i]?).map Prod.fst
+    let got := (cuts.getLast?.map Prod.snd).getD []
+    let verdict := match execRow {} row start [] with
+      | .stuck why => why
+      | .ok _ es (.tail _ passed _) =>
+        if passed != args then "different arguments"
+        else if accessesMatch data.cells val start before act [] (RowEvent.accesses es) want then "ok"
+        else "access mismatch"
+      | .ok .. => "expected tail transfer"
+    let matchesAt := got.zipIdx.map fun (a, i) =>
       want.zipIdx.filterMap fun (s, n) =>
-        if (before i).any (fun now =>
-            (got[i]?).any fun a => accessMatches data.cells val start now act [] a s)
+        if (before i).any (fun now => accessMatches data.cells val start now act [] a s)
         then some n else none
-    throw s!"row {reprStr got}, node {reprStr (want.map (·.kind))}, matching node indices {reprStr matchesAt}"
+    if verdict == "ok" then return verdict
+    return s!"{verdict}, row {reprStr (got.map (·.place.root))}, matching node indices {reprStr matchesAt}"
+  let actual := compareRow ps.code
+  unless actual == "ok" do
+    -- The only subscript in walk selects by its incoming key set.
+    let params := { ps.code.base.params with key := fun _ _ => some .set }
+    let classified := compareRow { ps.code with base := { ps.code.base with params } }
+    throw s!"node {reprStr (want.map (·.kind))}, installed {actual}, classified {classified}"
 
 #eval Kernel.Modules.Fixtures.Forms.demand <| match incomingAccesses with
   | .ok _ => []
