@@ -335,9 +335,9 @@ def ExitDerivedGivesReturn : Prop :=
     info.contract = sig.contract → info.clausesFormed = true →
     sig.contract.params = sig.params.map (·.1) →
     (sig.contract.result :: sig.contract.params).Nodup →
-    ExitDerived sig derives (exitState sig st r)
-      (owedAtExit sig.contract ex false variantOf ++ invariantsOwedAtExit info) →
-    (∀ o ∈ owedAtExit sig.contract ex false variantOf, ExitOccurrence.domain o = none →
+    (∀ o ∈ owedAtExit sig.contract ex false variantOf ++ invariantsOwedAtExit info,
+      derives (exitState sig st r o) o = true) →
+    (∀ o ∈ owedAtExit sig.contract ex false variantOf, o.definedRead? = none →
       exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true ∧
       ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o) →
     (∀ e ∈ sig.contract.ensures, ∀ u ∈ (e.atResult sig.contract.result).1.readUses,

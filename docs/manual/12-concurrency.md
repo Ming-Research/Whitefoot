@@ -73,6 +73,65 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 ```
 
+## 守卫只能调用 `repeatable` 函数
+
+守卫会反复算，它调用的函数在参数和所读数据不变时，结果必须不变。`repeatable` 写在效果行后面，和 `waits` 只能写一个。这种函数只能调用同类函数，可以递归，可以读写已有的数据；不能分配或释放堆存储、动共享句柄、写并发表的整个条目，也不能碰 `DecisionCell`。
+
+能过：
+
+```whitefoot
+fn some(count: &u64) -> result: Bool reads(count) repeatable {
+  return count^ > 0_u64;
+}
+
+fn take(state: Shared<u64>) -> result: unit pure waits {
+  atomic count = &state when some(count: count) {
+    set count^ = 0_u64;
+  }
+  return unit;
+}
+```
+
+被拒：`some` 没有声明。
+
+```whitefoot reject SHARE-2
+fn some(count: &u64) -> result: Bool reads(count) {
+  return count^ > 0_u64;
+}
+
+fn take(state: Shared<u64>) -> result: unit pure waits {
+  atomic count = &state when some(count: count) {
+    set count^ = 0_u64;
+  }
+  return unit;
+}
+```
+
+被拒：`some` 自己分配。
+
+```whitefoot reject REP-1
+fn some() -> result: Bool pure repeatable {
+  let buffer = box_slots_new::<u8>(capacity: 8_u64);
+  return buffer.inner.len > 0_u64;
+}
+```
+
+被拒：接口成员要求 `repeatable`，`some` 没有声明。函数形参也一样；没要求时也可以声明。
+
+```whitefoot reject FN-4
+interface Check {
+  fn test() -> result: Bool pure repeatable;
+}
+
+fn some() -> result: Bool pure {
+  return True();
+}
+
+binding Some : Check {
+  test = some;
+}
+```
+
 ## 冻结对象的内容不能藏着可修改的共享状态
 
 `Frozen` 的内容可以在多个上下文中直接只读访问。内容里的共享句柄会让其他上下文还能改它指向的状态，因此这种内容类型被拒。
@@ -103,7 +162,7 @@ fn pass(part: Frozen<MutablePart>) -> result: Frozen<MutablePart> pure {
 
 ## 等待调用要写在声明为 `waits` 的函数里
 
-`waits` 写在效果行后面。调用一个等待函数的函数可以等待，也要在自己的签名上写出。
+`waits` 写在效果行后面。调用等待函数的函数也要写。
 
 能过：
 
@@ -117,7 +176,7 @@ fn caller() -> out: u8 pure waits {
 }
 ```
 
-被拒：调用者的签名少写了 `waits`。
+被拒：`caller` 少写了 `waits`。
 
 ```whitefoot reject WAIT-1
 fn worker() -> out: u8 pure waits {

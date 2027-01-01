@@ -110,7 +110,7 @@ private theorem retained {src : StepSource} (trail : Trail R m H) (source : Sour
     (free : ∀ z ∈ u.strands, o ∉ z.holding) :
     holdsFitExcept R.tc u.store t ⟨.state o, []⟩ [] = true := by
   have here := trail.reaches
-  obtain ⟨ob, look, _⟩ := listed_kind source.reached.1 trail o _ listed
+  obtain ⟨ob, look, _⟩ := listed_kind trail o _ listed
   have keep : HeldLive.Alive m o → (∀ z ∈ m.strands, o ∉ z.holding) →
       RootKept.Same (.state o) m.store u.store →
       holdsFitExcept R.tc u.store t ⟨.state o, []⟩ [] = true :=

@@ -1,4 +1,4 @@
-fn both(left: &u8, right: &u8) -> result: Bool reads(left), reads(right) {
+fn both(left: &u8, right: &u8) -> result: Bool reads(left), reads(right) repeatable {
   if left^ == 0_u8 {
     return False();
   }
