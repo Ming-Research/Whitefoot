@@ -1595,6 +1595,17 @@ example {bound : List (String × Owned)}
         ev.kind = .access {kind := .read, place := Place.binding (homeIn inside g.act x) x} :=
   MemberEntry.guardLogged inputs run L atSite loop found lookup counter caller here changed stable reads
 
+example {bound : List (String × Owned)}
+    (reads : SiteReads code.code.base.source code.code.base.params bound)
+    (free : ¬ Race (ms j).trace)
+    (apart : ∀ a ∈ stepEvents (ms i.val) (ms (i.val+1)),
+      ∀ b ∈ stepEvents (ms (i.val+1)) (ms j), directE a b = false) :
+    ∀ x ∈ [n.root, hiddenName "upper" site.first],
+      let d := Place.binding (homeIn inside g.act x) x
+      (ms i.val).store.get? (parent.reached d) = (ms j).store.get? d :=
+  MemberEntry.guardTraceEndpoints inputs run L atSite loop found lookup counter caller here changed stable
+    reads free apart
+
 end
 
 example
