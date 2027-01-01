@@ -66,14 +66,16 @@ theorem unconsumed_of_selection {entry : History}
       · rename_i takes
         by_cases mark : a.updateTarget = true
         · simp [mark] at consumed
-        · simp [kind, takes, mark]
+        · simp [mark]
+          dsimp only at consumed
           split at consumed
           · cases consumed
           · cases consumed
             rfl
       · cases consumed
     · cases consumed
-    · split at consumed <;> cases consumed
+    · dsimp only at consumed
+      split at consumed <;> cases consumed
     · simp at consumed
   simp only [CallWrites.selectionSurvives, plain, Bool.and_eq_true, Bool.not_eq_true'] at safe
   rcases along with ⟨z, mem, over⟩ | ⟨b, es, ks, rfl, over⟩
