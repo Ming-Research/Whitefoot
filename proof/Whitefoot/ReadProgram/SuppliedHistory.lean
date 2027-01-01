@@ -427,18 +427,10 @@ end Kernel.FrameSlot
 namespace Kernel.SuppliedRunsFor
 open FrameSlot Prelude
 
-/-- Decompose the caller's chosen execution at the actual operation.
-The last cut is still running, so its row need not have stepped. -/
-theorem phases {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
-    {c : LinkedSites} {m₀ m : Machine SourcePt} {s₀ s : StrandId} {st₀ st : Strand SourcePt}
-    {f₀ f : Frame SourcePt} {fn : String} {sig : EntrySig (R.setting src)}
-    {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
-    {before later : List (Machine SourcePt)}
-    (h : SuppliedRunsFor (R := R) src env start c (c.layout (R.layout src))
-      m₀ s₀ st₀ f₀ m s st f fn sig ty written)
-    (formed : start.Formed) (prepared : R.codeFor src env.inputs = some c)
-    (history : ExecutionFrom c env (startWith c start) (m :: later))
-    (same : FrameSlot.Same (m₀ :: before) (m :: later) s₀ s st₀ st f₀ f) :
+/-- The two possible running cuts of one linked invocation. -/
+def Phases (c : LinkedSites) (env : Env) (fn : String) (s₀ : StrandId)
+    (m₀ m : Machine SourcePt) (st₀ st : Strand SourcePt) (f₀ f : Frame SourcePt)
+    (before later : List (Machine SourcePt)) : Prop :=
     (BeforeDispatch c env s₀ st₀ m₀ before m later ∧ st = st₀ ∧ f = f₀) ∨
     ∃ a b earlier fs i after out events ctl z,
       (m₀ :: before) <:+ (a :: earlier) ∧ (b :: a :: earlier) <:+ (m :: later) ∧
@@ -448,7 +440,24 @@ theorem phases {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStar
       PrivateControl f₀.act (resumePt i) ctl ∧
       b.strand? s₀ = some z ∧ f = { f₀ with point := resumePt i } ∧
       ToRow c env s₀ f fs m later b (a :: earlier) z ∧
-      z.steps ≤ st.steps ∧ st = { z with steps := st.steps, pending := [] } := by
+      z.steps ≤ st.steps ∧ st = { z with steps := st.steps, pending := [] }
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {c : LinkedSites} {m₀ m : Machine SourcePt} {s₀ s : StrandId} {st₀ st : Strand SourcePt}
+    {f₀ f : Frame SourcePt} {fn : String} {sig : EntrySig (R.setting src)}
+    {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    {before later : List (Machine SourcePt)}
+
+/-- Decompose the caller's chosen execution at the actual operation.
+The last cut is still running, so its row need not have stepped. -/
+theorem phasesOfRun
+    (h : SuppliedRunsFor (R := R) src env start c (c.layout (R.layout src))
+      m₀ s₀ st₀ f₀ m s st f fn sig ty written)
+    (formed : start.Formed) (prepared : R.codeFor src env.inputs = some c)
+    (history : ExecutionFrom c env (startWith c start) (m :: later))
+    (same : FrameSlot.Same (m₀ :: before) (m :: later) s₀ s st₀ st f₀ f) :
+    Phases c env fn s₀ m₀ m st₀ st f₀ f before later := by
+  unfold Phases
   obtain ⟨_, _, now, empty, _, rest, top⟩ := h.runs
   rw [same.strand] at now
   rcases h.entryTurn formed history same.through.ordered with
@@ -488,6 +497,18 @@ theorem phases {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStar
     exact le
   · rw [eq, empty]
 
+/-- The inner-frame interface used by the overlap proof. -/
+theorem phases
+    (h : SuppliedRunsFor (R := R) src env start c (c.layout (R.layout src))
+      m₀ s₀ st₀ f₀ m s st f fn sig ty written)
+    (formed : start.Formed) (prepared : R.codeFor src env.inputs = some c)
+    (history : ExecutionFrom c env (startWith c start) (m :: later))
+    (same : FrameSlot.Same (m₀ :: before) (m :: later) s₀ s st₀ st f₀ f)
+    (_inner : s₀ ≠ [] ∨ st₀.frames.tail ≠ []) :
+    Phases c env fn s₀ m₀ m st₀ st f₀ f before later :=
+  h.phasesOfRun formed prepared history same
+
+#print axioms phasesOfRun
 #print axioms phases
 
 end Kernel.SuppliedRunsFor

@@ -339,3 +339,45 @@ theorem windowAt (library : R.library src = r.library formal)
 end Parallel
 end ReadProgram
 end Kernel
+
+namespace Kernel.ReadProgram.Parallel
+open Prelude
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {c : LinkedSites}
+
+/-- Use the witness's valuation, answers and cells at the reader's body
+type. Only the node map is extended with the actual instance table. -/
+def preparedRun (r : Parallel) (w : Witness R) (types : R.BodyTy = Ty)
+    (formed : start.Formed) (prepared : R.codeFor src env.inputs = some c) :
+    Realized (Started LinkedSites) SourcePt Ty where
+  code := R.startedFor src env start formed prepared
+  env := env
+  tc := cast (congrArg TypeCells types) (R.cells src)
+  pr := cast (congrArg (fun T => Nat → Nat → Query T → Bool) types) (R.answers src)
+  prog := cast (congrArg OwnProgram types) (R.bodies src)
+  nodeOf := r.linkedNodes c (cast (congrArg (NodeMap SourcePt) types) w.nodeOf)
+  val := w.ownVal
+
+/-- The body agreement comes from the reader. The successful link
+fixes the executable code and the node map for this very execution.
+The equivalence leaves the entire list of machines unchanged. -/
+theorem preparedAttempt (r : Parallel) (w : Witness R) (types : R.BodyTy = Ty)
+    (bodies : cast (congrArg OwnProgram types) (R.bodies src) = r.calls.points.bodies.prog)
+    (formed : start.Formed) (prepared : R.codeFor src env.inputs = some c) :
+    let S := r.preparedRun (env := env) w types formed prepared
+    R.codeFor src S.env.inputs = some S.code.code ∧
+    S.prog = r.calls.points.bodies.prog ∧
+    S.nodeOf = r.linkedNodes S.code.code (cast (congrArg (NodeMap SourcePt) types) w.nodeOf) ∧
+    ∀ ms, Execution S.code S.env ms ↔
+      ExecutionFrom S.code.code S.env (R.startOf src S.code.start) ms := by
+  refine ⟨prepared, bodies, rfl, ?_⟩
+  intro ms
+  let code := R.startedFor src env start formed prepared
+  change Execution code env ms ↔ ExecutionFrom c env (R.startOf src start) ms
+  rw [← (Reader.execution_parts prepared).2.2.2.1 start]
+  exact (executionFrom_started (c := code) (env := env) ms).symm
+
+#print axioms preparedAttempt
+
+end Kernel.ReadProgram.Parallel
