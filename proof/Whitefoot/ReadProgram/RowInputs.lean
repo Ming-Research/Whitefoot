@@ -187,17 +187,23 @@ def calleeAt (hosts : List String) (src : Source) : List String → Callee
 def Built.resultTypes (b : Built) (fn : String) : Option (List Ty) :=
   (b.callable? fn).bind fun c => c.results.mapM fun x => MT.ownedTy? x.2
 
-/-- A handle is evaluated in the outside scope, before introducing the
-state binding. Keep the written ordinal, including for a side target. -/
-def Built.atomicHandle (b : Built) (fn : String) (pos : SPos) (i : Nat) : Option (Ty × Bool) := do
+/-- The handle at the written ordinal. For an unprojected binding the
+declaration suffices even when the record has no expression for its use. -/
+def Built.handleAt (b : Built) (fn : String) (pos : SPos) (k : Nat) : Option Ty := do
   let f ← b.source.fn? fn
-  let s ← stmtAt f.body pos
-  guard (s.stmt.prod == "atomic_stmt")
-  let (_, p) ← (atomicTargets s.stmt)[i]?
-  let types ← b.types fn
-  let (.named (.prelude name) [state] [] [], _) ← types.place pos p (p.kids.drop 1).length | none
-  guard (name == "Shared" || name == "SharedRead")
-  return (state, name == "SharedRead")
+  let stmt ← stmtAt f.body pos
+  let (_, tree) ← (atomicTargets stmt.stmt)[k]?
+  let bt ← b.types fn
+  if let some (t, _) := bt.place pos tree (tree.kids.length - 1) then return t
+  let [tok] := tree.tokens | none
+  let key := ((scopeAt f pos).lookup tok.text).getD tok.text
+  let at_ ← bindingPosition f tok.text key
+  return (← bt.binding at_ tok.text).1
+
+def Built.onceAt (b : Built) (fn : String) (pos : SPos) (k : Nat) : Option Bool := do
+  let handle ← b.handleAt fn pos k
+  let state ← b.relationInput.cells.state handle
+  settlesOnce b.inv state
 
 /-- Module identity for the authority check of a settling state. Host
 identities use the program's own standard library root. -/
@@ -205,7 +211,8 @@ def Built.atomicModules (b : Built) (fn : String) (pos : SPos) (i : Nat) :
     Option (Modules.ModId × Modules.ModId) := do
   let caller ← b.callable? fn
   let .decl writer _ := caller.inst.fn | none
-  let (.named id .., _) ← b.atomicHandle fn pos i | none
+  let handle ← b.handleAt fn pos i
+  let .named id .. ← b.relationInput.cells.state handle | none
   let .decl owner _ := id.toRef b.parts.raw.stdRoot | none
   return (writer, owner)
 
@@ -217,11 +224,11 @@ def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
   Prelude.linkedParams
     { boundaries := BoundaryGraph.read b o
       concrete := fun fn => (b.callable? fn).any (fun c => concreteInstance c.inst)
-      readOnlyTarget := fun _ pt i => (b.atomicHandle pt.fn pt.pos i).map Prod.snd
-      settles := fun _ pt i => (b.atomicHandle pt.fn pt.pos i).bind fun h => settlesOnce b.inv h.1
       operation := tableOperation
       callee := calleeAt hosts
       release := fun _ _ _ => []
+      readOnlyTarget := fun _ pt k => (b.handleAt pt.fn pt.pos k).map tc.readOnly
+      settles := fun _ pt k => b.onceAt pt.fn pt.pos k
       resultRelease := fun _ f => (b.resultTypes f.name).map (resultListWalk tc)
       copyResult := fun f k => ((b.resultTypes f.name).bind (·[k]?)).map tc.copy
       discarded := fun _ f => (b.resultTypes f.name).map (·.map (releaseWalk tc))
