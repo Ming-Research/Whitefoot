@@ -544,7 +544,7 @@ local macro "flow_edges" : tactic => `(tactic| first
   | exact either_edge (by flow_binary)
   | exact arm_edge (by assumption))
 
-set_option maxHeartbeats 8000000 in
+set_option maxHeartbeats 800000 in
 /-- The row of a statement at a phase that is no join and no completion. -/
 theorem stmtRow_flows (texts : OwedRows.TargetEntries prm src) (C : Stands c src pt pi t)
     (joins : ¬ (pt.phase = 5 ∨ pt.phase = 6)) (ends : ¬ (pt.phase = 7 ∨ pt.phase = 8))
@@ -675,8 +675,8 @@ theorem stmtRow_flows (texts : OwedRows.TargetEntries prm src) (C : Stands c src
     | (with_reducible apply RowFinishes.of_propagateCont <;> intro)
     | (with_reducible show RowFinishes _ (edge _ _ _ _ _ _ _ _ _ _ _)
        first
-         | exact jumpOwn (by decide)
-         | exact jumpOwn ends_
+         | (with_reducible refine jumpOwn ?_
+            first | decide | exact ends_)
          | exact jump (by flow_onward) (plain_ (by assumption) (by decide))
          | exact jumpResume (by flow_onward) (plain_ (by assumption) (by decide)))
     | (with_reducible show RowFinishes _ (callRow _ _ _ _ _ _ _ _ _ _)

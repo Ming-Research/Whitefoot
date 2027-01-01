@@ -7,7 +7,7 @@ fn fire_at(source: std::time::CancelSource, deadline: std::time::Instant) -> res
   return unit;
 }
 
-fn all(one: &Bool, two: &Bool, three: &Bool) -> result: Bool reads(one), reads(two), reads(three) {
+fn all(one: &Bool, two: &Bool, three: &Bool) -> result: Bool reads(one), reads(two), reads(three) repeatable {
   let both = band(one^, two^);
   return band(both, three^);
 }

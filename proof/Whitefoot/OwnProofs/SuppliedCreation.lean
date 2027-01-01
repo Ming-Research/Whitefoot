@@ -337,7 +337,7 @@ theorem ObjectEntry.createdAs {later : Machine (CallPoint P)} {store : Store}
   exact ⟨t, .inr ⟨m, n, s, st, f, store, events, kind, walk, value, dest, next,
     run, ran, lookup, rfl, step, path⟩, facts⟩
 
-/-- The remaining classification obligation on the linker (#2301) includes
+/-- The remaining classification obligation on the linker (#2452) includes
 resumptions. No step or resource availability is needed to classify a row. -/
 def Classified (c : LinkedCode P) (tc : TypeCells Ty) (points : NodeMap (CallPoint P) Ty) : Prop :=
   ∀ (p : CallPoint P) act reach store out events kind walk value dest next,
