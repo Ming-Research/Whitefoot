@@ -159,7 +159,7 @@ theorem transfer_end (pr : DescribePremises w permits src env start received)
         cases hop
   have run : R.Run src q a2 (FromCall (σ.applyAll before) info a1 a2 (bodyResult info h.act rs).held values) :=
     return_run (traced_run at_.traced) back
-  obtain ⟨T, _, state, _, _, _⟩ := covered _ _ _ _ _ _ pr.laws pr.sound pr.accepts.headers code run
+  obtain ⟨T, _, state, _, _, _⟩ := covered R src pr.accepts pr.reads pr.laws pr.sound _ _ _ run
   have wellCalled : Extend.WF (callContinuation (R.setting src) (σ.applyAll before) info) :=
     (Extend.callContinuation_wf pr.laws (Extend.wellFormed_iff.1 handed.wellFormed) formed).2
   have madeT : T = (callContinuation (R.setting src) (σ.applyAll before) info).readMeasures := by
@@ -220,7 +220,7 @@ theorem transfer_end (pr : DescribePremises w permits src env start received)
       rw [kept.history] at same
       exact same
   · intro T' state' ty declared
-    obtain ⟨T'', v, state'', _, cov, _⟩ := covered _ _ _ _ _ _ pr.laws pr.sound pr.accepts.headers code ends
+    obtain ⟨T'', v, state'', _, cov, _⟩ := covered R src pr.accepts pr.reads pr.laws pr.sound _ _ _ ends
     obtain rfl := Option.some.inj (state''.symm.trans state')
     have value := returned_value pr.laws placedCode.formed placedCode.wf back state at_.into (.inl (forwards ty declared))
     have receives : Receives (fun p acts => p = q ∧ acts = roots.map Act.leave)

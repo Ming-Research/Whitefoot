@@ -102,8 +102,8 @@ private theorem logical_chain_aux (pr : DescribePremises w permits src env start
         (ready_of_running S.first) (S.act.trans P.outgoing.symm) unready mem point
       obtain ⟨inputs, walked, _, _, started⟩ := (so.before _ subM).1 W.call.strand old P.row.ready inFn
       have traced := walked.traced
-      obtain ⟨σ, _, state, _⟩ := covered _ _ _ _ _ _ pr.laws pr.sound pr.accepts.headers
-        (acceptedCodeFormed R src pr.accepts pr.reads) (traced_run traced)
+      obtain ⟨σ, _, state, _⟩ := covered R src pr.accepts pr.reads pr.laws pr.sound _ _ _
+        (traced_run traced)
       obtain ⟨f, hf, named, q, before', info, post', x, hx, here, into, leads, leaves, rootless, forwards⟩ :=
         transfer_row pr.accepts pr.reads pr.laws plain state P.row.ran
       obtain rfl : f = fn := Formed.same_of_nodup_map pr.reads.functionKeys f hf fn mem (named.symm.trans name.symm)
