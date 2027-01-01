@@ -137,6 +137,17 @@ theorem exchange_bound_reference {u s : Store} (kept : KeepsComplete u s)
     u.root? binding.root = some held :=
   kept.references _ _ (DescribeProof.OwnWriteHistory.holds_whole stored refers).2 refers
 
+/-- A range that a root of the arrival's store holds is of slots of one place, since the
+machine's store at the event boundary holds it too. -/
+theorem exchange_root_slots (I : Inside d pre post (.swap p q))
+    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + (lead d pre p q).length)
+    {s : Store} (kept : KeepsComplete d.store s) {r : Root} {base : RunBase} {es ks : List Place}
+    (stored : s.root? r = some (.range base es ks)) : DescribeProof.ExchangeSlots base.toPlace es := by
+  have root := kept.references _ _ stored rfl
+  rw [reads_roots I exchange_shape count lead_reads] at root
+  have wf : rangesWellFormed I.s₁ = true := (Bool.and_eq_true_iff.mp (standing_ranges I).2).2
+  exact DescribeProof.ExchangeSlots.stored wf root
+
 /-- Recover the physical slots at the event boundary from the range
 actually held at the reads. The path selects in the arrival store,
 which may already have consumed other bindings. -/
@@ -148,10 +159,7 @@ theorem exchange_held_slots (I : Inside d pre post (.swap p q))
     (sel : selectedPlace σ s idx ty (.range base es ks) path = some b)
     (safe : a.covers b = true → a = b) :
     DescribeProof.ExchangeSlots base.toPlace es ∧ ∀ x ∈ es, a.covers x = true → a = x := by
-  have root := exchange_bound_reference kept stored rfl
-  rw [reads_roots I exchange_shape count lead_reads] at root
-  have wf : rangesWellFormed I.s₁ = true := (Bool.and_eq_true_iff.mp (standing_ranges I).2).2
-  have slots := DescribeProof.ExchangeSlots.stored wf root
+  have slots := exchange_root_slots I count kept (DescribeProof.OwnWriteHistory.holds_whole stored rfl).2
   exact ⟨slots, slots.selected sel safe⟩
 
 /-- The holder can be inspected at the operand reads. Neither the

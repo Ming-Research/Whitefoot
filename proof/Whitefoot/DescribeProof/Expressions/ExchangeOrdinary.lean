@@ -27,9 +27,7 @@ theorem ExchangePrefix.ordinary (c : ExchangePrefix u)
     (own : c.T.formal? t.root = none) (plain : t.capture = .plain)
     (keys : ∀ g, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g → g.selectors = [])
     (temporary : c.T.holdersOf c.ref = [] →
-      TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref) ∧
-      ∀ run es ks, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some (.range run es ks) →
-        ExchangeSlots run.toPlace es) :
+      TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref)) :
     ({u.r with root := none} : PlaceAt).Is (c.T.perform u.c) c.b c.z u.q := by
   obtain ⟨⟨_,_,place⟩,_⟩ := (c.named c.v c.before c.cv).2.2 c.ref c.via
   obtain ⟨_,_,_,content,typed,_⟩ := HeldReferences.through_parts place
@@ -38,7 +36,7 @@ theorem ExchangePrefix.ordinary (c : ExchangePrefix u)
       c.write.rooted.known,fun _ _ => by rw [c.write.rooted.canon],fun _ _ => by rw [c.memo],c.took,c.places⟩
   have same := (filter_carried carry (known_of_content content) (has_of_tyOf typed)).trans one
   apply c.target covered formed h free so (A := A)
-  refine ⟨alive,?_,fun e => (temporary e).1,fun e => (temporary e).2,?_,?_,?_⟩
+  refine ⟨alive,?_,temporary,?_,?_,?_⟩
   · intro _ g key got mem
     rw [keys g got] at mem
     cases mem

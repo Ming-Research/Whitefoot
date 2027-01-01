@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeThrough
 public import Whitefoot.DescribeProof.Expressions.ExchangeChild
 public import Whitefoot.DescribeProof.Expressions.ExchangeSiteHeld
 public import Whitefoot.DescribeProof.Expressions.ExchangeTemporaryRoot
+public import Whitefoot.DescribeProof.Expressions.ExchangeTemporarySlots
 public import Whitefoot.DescribeProof.Expressions.ExchangeUnaliased
 public import Whitefoot.DescribeProof.Expressions.ExchangeUnheld
 public import Whitefoot.DescribeProof.OwnWriteApart
@@ -151,9 +152,6 @@ structure ExchangeSources (w : Witness R) (c : ExchangePrefix u) (A : Place → 
     key ∈ g.selectors → u.p.covers key = true →
     ∀ fn j body, w.nodeOf u.f.point = some (fn,j) → (R.bodies src)[fn]? = some body → EntryKey m.store body u.f.act key
   tracked : c.T.holdersOf c.ref = [] → TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref)
-  slots : c.T.holdersOf c.ref = [] → ∀ run es ks,
-    contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some (.range run es ks) →
-    ExchangeSlots run.toPlace es
   formal : c.T.holdersOf c.ref = [] → ∀ t,
     (c.T.targetsOf c.T.nodes.length c.ref).filter (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) = [t] →
     c.T.formal? t.root ≠ none → ∀ g tr ty,
@@ -307,10 +305,26 @@ theorem ExchangePrefix.address (c : ExchangePrefix u)
       exact srcs.within t one same ne inside empty
   exact exchange_other_address (b := c.b) wf c.write c.memo c.places c.took same priorMem place chosen value tyEq sel
 
+/-- The elements of the run the second operand goes through are slots of
+one place, whether or not a binding holds the run. -/
+theorem ExchangePrefix.slots (c : ExchangePrefix u)
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior) {run : RunBase} {es ks : List Place}
+    (content : contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some (.range run es ks)) :
+    ExchangeSlots run.toPlace es := by
+  have reads := c.reads
+  have cover := c.cv
+  rw [c.state] at reads
+  rw [c.read,c.state] at cover content
+  exact u.second_slots h free so reads c.via c.before cover content
+
 /-- Rebuild each path of the temporary. No selector condition on a
 stored alias is needed when the temporary has never been bound. -/
 theorem ExchangePrefix.temporary (c : ExchangePrefix u)
-    (h : DescribePremises w permits src env start received) (srcs : ExchangeSources w c A)
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior) (srcs : ExchangeSources w c A)
     (empty : c.T.holdersOf c.ref = []) :
     ({u.r with root := none} : PlaceAt).Is (c.T.perform u.c) c.b c.z u.q := by
   obtain ⟨wf,acts⟩ := c.edge.formed h.accepts h.reads h.laws
@@ -331,7 +345,7 @@ theorem ExchangePrefix.temporary (c : ExchangePrefix u)
     c.write c.memo
   have slots : ∀ run es ks, g = .range run es ks → ExchangeSlots run.toPlace es := by
     rintro run es ks rfl
-    exact srcs.slots empty run es ks content
+    exact c.slots h free so content
   obtain ⟨tp,led⟩ := exchange_first_reached h.laws wf srcs.live u.wc form c.taken c.before c.cv dest
   have spare := exchange_spares settled sel u.safe (fun run es ks eq _ _ => by
     subst g
@@ -376,7 +390,7 @@ theorem ExchangePrefix.target (c : ExchangePrefix u)
     (so : DescribedSoFar (R := R) src env start received m prior) (srcs : ExchangeSources w c A) :
     ({u.r with root := none} : PlaceAt).Is (c.T.perform u.c) c.b c.z u.q := by
   by_cases empty : c.T.holdersOf c.ref = []
-  · exact c.temporary h srcs empty
+  · exact c.temporary h free so srcs empty
   rcases exchange_site_held covered formed h free so u c.S c.state c.T c.read c.reads c.sy c.named c.taken
       c.before c.cv c.memo c.places c.took c.cz c.write c.via empty srcs.live with
     done_ | ⟨g,key,value,mem,hit,fn,j,body,node,lookup,local_⟩ |
