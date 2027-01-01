@@ -1,6 +1,9 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.RunParent
+public import Whitefoot.DescribeProof.Forms.ReferencesHome
+public import Whitefoot.DescribeProof.WaysKept.CallActs
+public import Whitefoot.StateProof.Header.Iterations
 
 /-! # A nested run used as a projection parent (#2272)
 
@@ -25,6 +28,53 @@ def StrictInput (S : State σ) (a : ArrivalAt σ) (inputs : SValuation → Prop)
   ∀ v, inputs v → CoversUnder σ S a v → PassedLive.ParentValid S a v x →
     ∀ g, contentIn (evalAll σ v S) (S.canon x) = some g → StrictRun g
 
+/-- At function entry the residual path must contain a slot index.
+An empty residual path can never supply one. -/
+theorem StrictRun.argument {sig : EntrySig σ} {x : String} {tx ty : σ.Ty} {p : Place}
+    {g : Held} (led : ArgumentsLed σ sig a) (param : (x, tx, true) ∈ sig.params)
+    (place : a.place x = some p) (got : a.store.get? p = some g)
+    (refers : σ.referent tx = some ty) : StrictRun g := by
+  intro rb es ks eq e mem same
+  subst g
+  subst e
+  have index := (led.2 x tx p rb es ks ty param place got refers _ mem).2
+  have empty : slotUnder σ ty [] = none := by
+    unfold slotUnder
+    split <;> simp
+  change (slotUnder σ ty (rb.path.drop rb.path.length)).isSome = true at index
+  simp [empty] at index
+
+/-- The valid holder supplies both the placement and the stored
+reference at this cut. No search by equality of referents is needed. -/
+theorem StrictInput.of_holder (wf : S.WellFormed = true) (held : S.holdersOf name ≠ [])
+    (stored : ∀ v, inputs v → CoversUnder σ S a v → ∀ r ∈ S.holdersOf name, ∀ p,
+      a.place r.1 = some p → σ.refValid a.history p.root = true →
+      ∀ g, a.store.get? p = some g → StrictRun g) : StrictInput S a inputs name := by
+  intro v hv cv valid g content
+  have same := canon_of_has wf (Iterations.has_of_content content)
+  obtain ⟨r, mem, p, place, live, value⟩ :=
+    heldReferenceValid_source (PassedLive.holder_valid_of valid same held) held
+  exact stored v hv cv r mem p place live g ((sameHeld_eq value).trans content)
+
+/-- The arguments of a call may consume owners. Any range still
+present when its continuation starts was stored at the same place
+when the frame started the row. -/
+theorem StrictRun.edge_entry {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {st : State (R.setting src)} {c : ArrivalAt (R.setting src)} {ins : SValuation → Prop}
+    (reads : R.Reads src) (origin : EdgeFrom R src m prior s f st c ins)
+    (admitted : ∃ u, ins u) {p : Place} {g : Held} (got : c.store.get? p = some g)
+    (initial : m.store.get? p = some g → StrictRun g) : StrictRun g := by
+  cases origin with
+  | point => exact initial got
+  | called _ _ _ _ _ _ _ _ _ _ _ into _ _ taken _ _ _ =>
+    obtain ⟨_, fromCall⟩ := admitted
+    obtain ⟨v, held, covers, _⟩ := fromCall.1
+    have kept := eaten_references taken (WaysKept.call_operands reads into).operands ⟨v, held, covers⟩
+    intro rb es ks eq
+    subst g
+    exact initial (kept p _ got rfl) rb es ks rfl
+
 theorem RunForm.strict_output (laws : StateLaws σ) {rd : ActReads σ} {run : RunBorrow}
     {source : RunSource} {lo hi : String} {ty : σ.Ty} {form : List (Act σ)}
     (forms : RunForm rd name run source lo hi ty form)
@@ -41,7 +91,8 @@ theorem RunForm.strict_output (laws : StateLaws σ) {rd : ActReads σ} {run : Ru
     refine StrictRun.interval laws took value ?_
     intro x parent g got
     rw [evalAll_supply v S batch fresh] at got
-    exact prior x parent v hv cv (PassedLive.parent_valid (Option.mem_toList.mpr parent) fresh took) g got
+    refine prior x parent v hv cv (PassedLive.parent_valid ?_ fresh took) g got
+    exact Option.mem_toList.mpr parent
   | part parent _ same _ =>
     obtain ⟨_, v, batch, hv, cv, fresh, took, _, value⟩ :=
       IntervalInput.slice laws wf (RootTypes.formed_cons formed).1 (from_one taken w holds) covers content

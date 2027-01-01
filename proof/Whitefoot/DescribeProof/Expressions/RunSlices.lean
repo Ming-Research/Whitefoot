@@ -1250,7 +1250,9 @@ theorem RunActsOf.projected_facts (given : OperandPremises env start received m 
       (∃ pt args info tail, SymCode.into (R.symbolic src) pt =
         .continuation (SPt.of f.point) args info tail ∧ info.refs = []) →
       ∀ acts S c inputs x, Kernel.OnEdge R src m prior s f acts S c inputs →
-        S.holdersOf x ≠ [] → StrictInput S c inputs x) :
+        ∀ v, inputs v → CoversUnder (R.setting src) S c v → ∀ r ∈ S.holdersOf x, ∀ loc,
+          c.place r.1 = some loc → (R.setting src).refValid c.history loc.root = true →
+          ∀ g, c.store.get? loc = some g → StrictRun g) :
     let S := st.applyAll (bs ++ (ls ++ us))
     let T := S.perform (.refPart ref parent at1.path tr)
     ∃ mid baseTy, ActsTaken (R.setting src) S [.refPart ref parent at1.path tr] a a out mid ∧
@@ -1274,7 +1276,10 @@ theorem RunActsOf.projected_facts (given : OperandPremises env start received m 
   rintro ⟨pt, args, info, tail, into, empty, descend⟩
   by_cases one : ∃ i, at1.path = [.index i]
   · obtain ⟨i, eq⟩ := one
-    have input := descend (strict i eq ⟨pt, args, info, tail, into, empty⟩)
+    have input := descend (by
+      intro acts U c ins x atEdge heldHere
+      exact StrictInput.of_holder (atEdge.formed prem.accepts prem.reads prem.laws).1 heldHere
+        (strict i eq ⟨pt, args, info, tail, into, empty⟩ acts U c ins x atEdge))
     exact ParentDescent.of_strict fun v hv cv valid g _ _ got _ _ _ => input v hv cv valid g got
   · exact ParentDescent.of_path fun i eq => one ⟨i, eq⟩
 
@@ -1418,6 +1423,8 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
 #print axioms OperandPremises.projected_at_slice
 #print axioms RunActsOf.inner_held
 #print axioms RunForm.live_input
+#print axioms StrictRun.argument
+#print axioms StrictRun.edge_entry
 #print axioms RunForm.strict_after
 #print axioms RunActsOf.projection_cases
 #print axioms StrictRun.interval
