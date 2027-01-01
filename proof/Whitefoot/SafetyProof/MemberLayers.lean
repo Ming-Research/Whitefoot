@@ -618,7 +618,7 @@ private theorem liveKeeps (edges : List (SourcePt × SourcePt)) (P : SourcePt �
     split
     · exact start
     · rename_i moving
-      simp only [moving, ite_false] at step
+      simp only [moving] at step
       refine liveKeeps edges P n _ ?_ step
       intro x mem
       rcases List.mem_append.mp mem with old | new

@@ -1748,6 +1748,32 @@ example {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src :
       DescribeProof.Formed.headerOf first.passed = some q :=
   SiteSteps.liveOwn prm sp src fn live loop
 
+/-- Each reachable loop has a header record for every settlement. -/
+example {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
+    {e : SymEdge σ} (live : e ∈ liveEdges prm sp src fn) {q : SPos}
+    (loop : entryLoop fn.body e.dst.pos e.dst.phase = some q) (settled : List (SPt × HeaderInfo)) :
+    ∃ part, fnHeaderPart prm sp src fn settled q = some part :=
+  SiteSteps.liveHeader prm sp src fn live loop settled
+
+/-- Only internal dependencies are supplied. -/
+example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let prm := R.params src
+    let source := R.source src
+    let sp := siteStateParams source prm
+    let c := siteSym prm source fn
+    (∀ settled (core : List (SPt × Into (siteStateSetting source) SPt)),
+      c.table = (buildFn prm sp source fn settled).table →
+      c.table = core ++ ((exitEdges prm sp source fn).filterMap SymEdge.exitPoints).flatMap (·.1) →
+      ∀ x ∈ fnPointsOnEdges prm sp source fn ++
+        ((fnLoops prm sp source fn).filterMap (fnHeaderPart prm sp source fn settled)).flatMap (·.1) ++
+        (fnJoined prm sp source fn).map (·.1),
+        ∀ d ∈ x.2.deps, d ∈ core.map (·.1) ∧
+          ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps) →
+    SymCode.Ordered c :=
+  SiteSteps.internalOrder accepts read sites listed
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
