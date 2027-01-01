@@ -36,7 +36,8 @@ theorem whole_results
       MovesParts (siteStateSetting src) prm src f p.pos m)
     (formed : st.actsFormed acts = true)
     (typed : ∀ pre post, acts = pre ++ post → WF (st.applyAll pre) ∧
-      DescribeProof.RootTypes.Typed (Want prm (siteSourceParams src prm) src f p.pos p.phase) (st.applyAll pre)) : ResultsTyped st acts := by
+      DescribeProof.RootTypes.Typed (Want prm (siteSourceParams src prm) src f p.pos p.phase) (st.applyAll pre)) :
+    ResultsTyped st acts := by
   rcases whole.plain with free | plain
   · exact .ofRowFree free
   obtain ⟨rootTy, pageTy, map⟩ := DescribeProof.RootTypes.map_read reads hf
