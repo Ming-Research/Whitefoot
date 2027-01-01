@@ -14,8 +14,9 @@ def invocationOf (id : String) (program : SourceProgram) (arrange : Conformance.
   let o := outerOf b
   -- Use the same sites and ownership reading as readParallel. The
   -- bare row parameters lack assignment, scope exit and release data.
-  unless (unreadSource given program ++ o.unread ++ (selectedOf b).unread).isEmpty do
-    throw (IO.userError s!"{id}: unread source")
+  let unread := unreadSource given program ++ o.unread ++ (selectedOf b).unread
+  unless unread.isEmpty do
+    throw (IO.userError s!"{id}: unread source ({unread.length}): {reprStr (unread.take 6)}")
   let read ← IO.monoMsNow
   let selected := programSites b o
   let chosen ← IO.monoMsNow
