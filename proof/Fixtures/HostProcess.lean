@@ -37,10 +37,12 @@ private def command (inv : Invocation) (ids : Identities) (serial : Nat) (r : Re
   if r.args.any (·.name == "factory") then
     let _ ← refId "factory" "io::HandleFactory"
   match fn, owned with
-  | "text.args_count", [] | "text.arg_get", [.int 64 false _] =>
+  | "text.args_count", [] =>
     let _ ← refId "args" "text::Args"
-    if let [.int _ _ i] := owned then return s!"{fn} {serial} {i}"
     return fn
+  | "text.arg_get", [.int 64 false i] =>
+    let _ ← refId "args" "text::Args"
+    return s!"{fn} {serial} {i}"
   | "time.now", [] =>
     let _ ← refId "clock" "time::Clock"
     return fn

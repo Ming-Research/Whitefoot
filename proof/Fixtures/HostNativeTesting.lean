@@ -12,6 +12,11 @@ private def check (exe : String) (c : Conformance.Case) : IO Unit := do
   let some expected := c.exit | throw (IO.userError "missing comparison")
   IO.ofExcept (compareExit c.id expected again)
   IO.println s!"{c.id}: {again.steps} steps, {again.repeated} repeated, {again.answers.size} replies"
+  if c.id == "run-sysarg-count-and-get" then
+    let some args := inv.arrange.argv | throw (IO.userError "missing argv")
+    let short := { inv with arrange := { inv.arrange with argv := some args.dropLast } }
+    let other ← HostReplay.verify short (← Native.run exe short 10000)
+    unless other.exit == 10 do throw (IO.userError s!"short argv exit {other.exit}")
   if c.id == "run-sysout-redirect-same-sink-order" then
     let bytes := again.answers.toList.flatMap fun a => a.writes.filterMap fun w =>
       match w.value with

@@ -155,7 +155,10 @@ def execute (inv : Invocation) (entry : List (String × InputValue)) (mode : Mod
             response := some a
             ready := some (.host r.strand)
             break
-    let some source := ready | throw (IO.userError s!"{id}: stopped at {i}")
+    let some source := ready | do
+      let points := t.actual.strands.map fun st => (st.id, st.frames.head?.map (·.point))
+      let reasons := stopsOf c { inputs } t.actual
+      throw (IO.userError s!"{id}: stopped at step {i}, {reprStr points}, {reprStr reasons}")
     let read := request b c probe (fun p => some p.fn)
     let call ← checked id (read t.current source)
     if t.auxiliary.isSome then
