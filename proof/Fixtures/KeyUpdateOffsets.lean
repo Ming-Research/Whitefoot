@@ -31,7 +31,7 @@ private def judgeOffsets (inp : Inputs Ty) (distinct : Bool) : List String := Id
     match query with
     | .ne x y => distinct && syms.lookup x == some "i" && syms.lookup y == some "j"
     | .lt _ _ => false
-    | .le x y => syms.lookup x == syms.lookup y
+    | .le x y => (syms.lookup x).isNone || syms.lookup x == syms.lookup y
     | _ => true
   return (checkOwnership inp.tc pr r.prog).map (·.rule)
 
@@ -100,7 +100,7 @@ private def check (j : String) (distinct : Bool) : List String := Id.run do
     match query with
     | .ne x y => distinct && syms.lookup x == some "i" && syms.lookup y == some "j"
     | .lt _ _ => false
-    | .le x y => syms.lookup x == syms.lookup y
+    | .le x y => (syms.lookup x).isNone || syms.lookup x == syms.lookup y
     | _ => true
   return (checkOwnership inp.tc pr r.prog).map (·.rule)
 

@@ -100,6 +100,7 @@ private theorem layout (t : Kind) (a c : Owned) (q : LayoutQuery) (tags : a.tag?
   | measure => exact ⟨rfl, by simp [setting, tags]⟩
 
 theorem laws (b : Bool) : StateLaws (setting b) where
+  entries_viewed := fun _ _ _ _ _ h => nomatch h
   theory_sound := by intro _ _ _ h; cases h
   theory_sup := by intro _ _ _ h; cases h
   sup_holds := by intro _ _ _ _ _ h; cases h
