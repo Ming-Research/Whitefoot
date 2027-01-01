@@ -3,6 +3,7 @@ import Whitefoot.TypeProof.Storage
 import Whitefoot.Interpreter
 import Whitefoot.Prelude.MapRows
 import Whitefoot.OwnProofs.RowPrefixReferences
+import Whitefoot.Realize
 
 /-! # PRE-1 entry places and the lifetime of a captured selection -/
 
