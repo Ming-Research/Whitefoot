@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Returns.SelectedOperands
 public import Whitefoot.StateProof.Follows
+public import Whitefoot.DescribeProof.PassedLive
 
 /-! # A selected argument across consumption of an ordinary binding [REF-2, STATE-3] -/
 
@@ -13,6 +14,26 @@ open StateProof StateProof.Growing StateProof.Extend SavedPlaces HeldReferences
 
 variable {σ : StateSetting} {S : State σ} {v w : SValuation} {a b : ArrivalAt σ}
   {r ver x : String} {t : RefTarget} {g : Held}
+
+/-- A choice whose map belongs to an ordinary root of this activation. -/
+def OrdinarySelection (S : State σ) (v : SValuation) (a : ArrivalAt σ) (x : String) (g : Held) : Prop :=
+  ∃ t, (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S)) = [t] ∧
+    LocatedSelection S v a x t g ∧ S.formal? t.root = none
+
+theorem OrdinarySelection.selected (n : OrdinarySelection S v a x g) : SelectedOperand S v a x g := by
+  obtain ⟨target, chosen, loc, _⟩ := n
+  exact ⟨target, chosen, loc⟩
+
+theorem OrdinarySelection.quiet {T : State σ} (n : OrdinarySelection S v a x g)
+    (wf : S.WellFormed = true) (wt : T.WellFormed = true)
+    (q : Extend.Quiet S T) (keeps : KeepsInputs S v w)
+    (took : w.took = v.took) (place : w.place = v.place) :
+    OrdinarySelection T w a x g := by
+  obtain ⟨target, chosen, loc, plain⟩ := n
+  refine ⟨target, ?_, loc.quiet wf wt q keeps place, (q.formal? target.root).trans plain⟩
+  rw [ClauseReads.targets_in wf wt q.adds.nodes (Iterations.has_of_content loc.1)]
+  exact (List.filter_congr fun y hy => ClauseReads.selected_alike wf wf wt (fun _ h => h)
+    q.adds.nodes keeps took (targetsOf_ok (wellFormed_iff.1 wf) _ _ y hy)).trans chosen
 
 /-- Even an empty selection has a base in the support of the reference. -/
 private theorem selection_off {p : Place} (loc : LocatedSelection S v a x t g)
@@ -44,7 +65,7 @@ theorem selected_move (laws : StateLaws σ) (wf : S.WellFormed = true)
     (chosen : (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S)) = [t])
     (loc : LocatedSelection S v a x t g) (plain : S.formal? t.root = none)
     (safe : ∀ p, placeUnder σ S v r [] = some p → g.endedBy (.consume p) = false) :
-    SelectedOperand (S.perform (.write r [] .consumed ver)) w b x g := by
+    OrdinarySelection (S.perform (.write r [] .consumed ver)) w b x g := by
   obtain ⟨p, y, _, under, gives, put, same, _, apart, _⟩ := taken
   obtain rfl : y = none := gives
   have place : w.place = v.place := after.2.1.trans (same.2.1.trans cover.2.1.symm)
@@ -64,7 +85,7 @@ theorem selected_move (laws : StateLaws σ) (wf : S.WellFormed = true)
     change placeAtPath σ S v t.root [] = some p at under
     cases h : v.place t.root <;> simp [placeAtPath, h, W.rootVer, proj] at under ⊢
     exact under
-  refine ⟨t, ?_, loc.carried wf wt sub output.1 (congrFun place _) formal ?_ ?_⟩
+  refine ⟨t, ?_, loc.carried wf wt sub output.1 (congrFun place _) formal ?_ ?_, formal.trans plain⟩
   · rw [ClauseReads.targets_in wf wt sub (Iterations.has_of_content loc.1)]
     exact (List.filter_congr fun y hy => ClauseReads.selected_alike wf wf wt (fun _ h => h)
       sub output.1 took (targetsOf_ok (wellFormed_iff.1 wf) _ _ y hy)).trans chosen
@@ -82,8 +103,48 @@ theorem selected_move (laws : StateLaws σ) (wf : S.WellFormed = true)
     obtain ⟨z, now⟩ := Option.isSome_iff_exists.1 (W.keeps t.root (by rw [ver']; rfl))
     obtain ⟨o, was, content, type⟩ := W.current t.root z ne now
     obtain rfl : old = o := Option.some.inj (ver'.symm.trans was)
-    have has := has_of_isVer (wf_rootVer wf (t.root, old) (mem_of_lookup _ ver'))
-    exact ⟨z, now, type.trans (tyOf_cases wf wt sub (.inl has)),
-      content.trans (content_kept (u := w) (w := w) wf wt sub (fun _ _ => rfl) has).symm⟩
+    exact ⟨z, now, type, content⟩
+
+/-- Follow an earlier argument through all later evaluations, including
+new selections and whole binding moves. The same range must survive
+the events on the execution that supplied the final valuation. -/
+theorem OrdinarySelection.after_arguments (laws : StateLaws σ) {acts : List (Act σ)}
+    {prior out : SValuation → Prop} (taken : ActsTaken σ S acts a b prior out)
+    (wf : S.WellFormed = true) (formed : S.actsFormed acts = true)
+    (args : Formed.ArgumentActs acts)
+    (here : ∀ u, prior u → CoversUnder σ S a u →
+      OrdinarySelection S u a x g ∧ PassedLive.Spared g a acts) :
+    ∀ u, out u → CoversUnder σ (S.applyAll acts) b u → SelectedOperand (S.applyAll acts) u b x g := by
+  induction acts generalizing S a prior with
+  | nil =>
+    cases taken
+    exact fun u hu cov => (here u hu cov).1.selected
+  | cons z zs ih =>
+    obtain ⟨c, _, origin, rest⟩ := FormsProof.taken_cons taken
+    obtain ⟨first, later⟩ := Bool.and_eq_true_iff.mp (show (z.formedIn S &&
+      (S.perform z).actsFormed zs) = true from formed)
+    have arg := args z List.mem_cons_self
+    have wt := (perform_addsWF laws (wellFormed_iff.1 wf) z first).2.wellFormed
+    refine ih rest wt later (fun y h => args y (List.mem_cons_of_mem _ h)) ?_
+    intro u hu after
+    obtain ⟨v, batch, hv, cover, fresh, act, output⟩ := origin u hu
+    obtain ⟨n, safe⟩ := here v hv cover
+    have supplied := coversUnder_supply batch fresh cover
+    have keeps : KeepsInputs S v (v.supply batch) := fun _ _ => by rw [evalAll_supply v S batch fresh]
+    have old := n.quiet wf wf (.refl S) keeps rfl rfl
+    refine ⟨?_, safe.later (PassedLive.operand_act_place arg first act supplied.2.1)⟩
+    rcases PassedLive.argument_act_cases arg with ⟨root, name, rfl⟩ | ⟨still, _⟩
+    · obtain ⟨target, chosen, loc, plain⟩ := old
+      refine selected_move laws wf first supplied act output after chosen loc plain ?_
+      intro p under
+      have ends : (Act.write root [] .consumed name : Act σ).ends S (v.supply batch) a =
+          some (.consume p) := congrArg (Option.map (WriteKind.consumed.event ·)) under
+      obtain ⟨q, found, eq⟩ := PassedLive.move_ends first ends
+      rw [eq]
+      exact safe root name q List.mem_cons_self (by rw [← supplied.2.1]; exact found)
+    · have same := quiet_same still act
+      subst c
+      exact old.quiet wf wt (perform_quiet laws (wellFormed_iff.1 wf) z first still).1 output.1
+        (after.1.trans supplied.1.symm) (after.2.1.trans supplied.2.1.symm)
 
 end Kernel.DescribeProof.Returns

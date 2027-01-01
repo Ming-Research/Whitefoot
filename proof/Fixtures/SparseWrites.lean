@@ -28,6 +28,7 @@ open StateProof
 open Addresses
 
 #print axioms DescribeProof.Returns.selected_move
+#print axioms DescribeProof.Returns.OrdinarySelection.after_arguments
 #print axioms DescribeProof.Returns.SelectedOperand.after_quiet
 #print axioms DescribeProof.Returns.SelectedOperand.within
 #print axioms SavedInput.NamesHeld.selected_of_bases
