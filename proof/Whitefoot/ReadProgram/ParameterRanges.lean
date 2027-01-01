@@ -655,7 +655,7 @@ theorem raw_list (fuel : Nat) : ∀ (ks : List Tree), (∀ n ∈ ks, Valid n) �
       have out : Header.emit none (fuel + 1) (.node "type" T) = token t :: tl.map token := by
         change (Tree.node "type" T).tokens.map token = _
         rw [head, List.map_cons]
-      have first := form.scans none fuel valid hx ty out plain
+      have first := form.scans (both := both) none fuel valid hx ty out plain
       obtain ⟨a, got, mark⟩ := Option.map_eq_some_iff.mp (form.raw valid hx head)
       have same : bindings "param" (.node "param" l :: ks) = .node "param" l :: bindings "param" ks := by
         simp [bindings, Tree.prod]

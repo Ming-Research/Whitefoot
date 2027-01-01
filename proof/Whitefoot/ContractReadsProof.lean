@@ -320,7 +320,8 @@ private theorem steps_of (keeps : Keeps σ d req results closed u) (scope : w.sc
           inRequirement := req, closedArithmetic := i.closedArith closed })
       (t.footSteps (u.position σ d req)) := by
   rw [scope]
-  exact steps_wider (q := u.position σ d req) (fun i => ⟨rfl, fun h => keeps i h⟩) t
+  refine steps_wider (fun i => ?_) t
+  exact ⟨rfl, keeps i⟩
 
 theorem use_compared (keeps : Keeps σ d req results closed u) (cover : Covers w u) {held captured : Bool}
     (holds : held = true → captured = true) (among : held = true → runs.contains w.root = true) :

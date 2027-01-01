@@ -192,6 +192,116 @@ theorem formed_parts {σ : StateSetting} {s : EntrySig σ} (h : s.formed = true)
   obtain ⟨name, element⟩ := Bool.and_eq_true_iff.mp e
   exact ⟨y, (List.mem_filter.mp hy).1, eq_of_beq name, element⟩
 
+/-- The signature has the callable's names, at every setting. -/
+theorem signatureNames {b : Built} {o : Outer} {J : ChapterInput} {c : Callable} {s : EntrySig J.chapterSetting}
+    (h : signatureOf b o J.chapterSetting some c = some s) : s.params.map (·.1) = c.params.map Prod.fst := by
+  have plain : ∀ xs : List (String × MT), (xs.map fun x => (x.1, x.2, x.2.isRef)).map
+      (fun y : String × MT × Bool => y.1) = xs.map Prod.fst := fun xs => by
+    rw [List.map_map]
+    rfl
+  exact (congrArg (List.map fun y => y.1) (signatureParams h).2).trans (plain c.params)
+
+/-! ## The invariants at a reference parameter -/
+
+private theorem through_referent {σ : RelSetting} {ty rty : σ.Ty} (h : σ.referent ty = some rty) :
+    ((σ.referent ty).map σ.carries).getD [] = σ.carries rty := by
+  rw [h]
+  rfl
+
+/-- An invariant of the written context at a reference parameter is one that the
+referent's type carries. -/
+theorem carried_parameter {b : Built} {o : Outer} {J : ChapterInput} {c : Callable} {s : EntrySig J.chapterSetting}
+    {bd : Boundary Ty RelClause} (sig : signatureOf b o J.chapterSetting some c = some s)
+    (boundary : b.boundary? c = some bd) (none_ : ∀ k, J.chapterSetting.carries (MT.ref k) = [])
+    {written : List String} {x : String} {carried : J.chapterSetting.Carried} {kind : PlaceKind}
+    (refs : ∀ y ∈ s.params, y.1 = x → y.2.2 = true)
+    (hp : (x, carried, kind) ∈ invariantPositions J.chapterSetting.toRelSetting
+      { params := s.params.map fun q => (q.1, q.2.1), written }) :
+    ∃ q ∈ bd.params, q.name = x ∧ (q.mode != .owned) = true ∧
+      carried ∈ J.chapterSetting.carries (MT.owned q.type) ∧
+      (kind = .requirement ∨ kind = .postcondition ∧ written.contains x = true) := by
+  obtain ⟨ty, hty, place⟩ := written_positions hp
+  obtain ⟨z, hz, e⟩ := List.mem_map.mp hty
+  have byName : z.1 = x := congrArg Prod.fst e
+  have byType : z.2.1 = ty := congrArg Prod.snd e
+  have marked := refs z hz byName
+  rw [(signatureParams sig).2] at hz
+  obtain ⟨⟨y, u⟩, hy, e⟩ := List.mem_map.mp hz
+  have isRef : u.isRef = true := (congrArg (·.2.2) e).trans marked
+  have sameName : y = x := (congrArg (·.1) e).trans byName
+  have sameType : u = ty := (congrArg (·.2.1) e).trans byType
+  clear e byName byType marked hz hty
+  subst sameName sameType
+  obtain ⟨j, atC⟩ := List.mem_iff_getElem?.mp hy
+  obtain ⟨q, atQ, name, passed⟩ := ((boundaryParams boundary).2 j).2 _ _ atC
+  have mode : (q.mode != .owned) = true := passed.isRef.trans isRef
+  have refers := passed.type J
+  rw [isRef] at refers
+  have refers : J.chapterSetting.referent u = some (MT.owned q.type) := refers
+  have empty : J.chapterSetting.carries u = [] := by
+    cases u with
+    | ref k => exact none_ k
+    | owned => cases isRef
+    | unread => cases passed
+  rw [through_referent refers, empty, List.nil_append] at place
+  refine ⟨q, List.mem_of_getElem? atQ, name, mode, ?_, ?_⟩
+  · rcases place with ⟨_, h⟩ | ⟨_, _, h⟩ <;> exact h
+  · exact place.imp And.left fun h => ⟨h.1, h.2.1⟩
+
+/-- Chapter 9 compares each read of an invariant that a reference parameter's type
+carries, where the invariant is asked. -/
+theorem asked_read {b : Built} {bd : Boundary Ty RelClause} {q : BoundaryParam Ty} (hq : q ∈ bd.params)
+    (mode : (q.mode != .owned) = true) {c : Lifted MT} (carried : c ∈ b.carrying.carries (.owned q.type)) {req : Bool}
+    (asks : req = true ∨ bd.supplied = false ∧
+      (bd.row.any fun e => e.cat == .writes && e.root == q.name) = true) {r : FootRead}
+    (hr : r ∈ c.reads b.constantNames (q.type matches .run ..) q.name req) :
+    letI := b.typeSys
+    r ∈ bd.invariantReads req := by
+  letI := b.typeSys
+  have asks : (q.mode != .owned && (req || (!bd.supplied && bd.row.any fun e =>
+      e.cat == .writes && e.root == q.name))) = true := by
+    rw [mode, Bool.true_and]
+    rcases asks with rfl | ⟨supplied, row⟩
+    · rfl
+    · rw [supplied, row]
+      exact Bool.or_true _
+  refine List.mem_flatMap.mpr ⟨q, hq, ?_⟩
+  change r ∈ (if (q.mode != .owned && (req || (!bd.supplied && bd.row.any fun e =>
+      e.cat == .writes && e.root == q.name))) = true then TypeSys.invariantReads q.type q.name req else [])
+  rw [ite_eq_left asks]
+  exact List.mem_flatMap.mpr ⟨c, carried, hr⟩
+
+private theorem row_written {bd : Boundary Ty RelClause} {t : Tree} {x : String}
+    (row : bd.rowEntries .writes = writtenEffects t "writes")
+    (h : ((writtenEffects t "writes").map (·.1)).contains x = true) :
+    (bd.row.any fun e => e.cat == .writes && e.root == x) = true := by
+  have writes := List.contains_iff_mem.mp h
+  rw [← row] at writes
+  obtain ⟨_, listed, root⟩ := List.mem_map.mp writes
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp listed
+  obtain ⟨he, cat⟩ := List.mem_filter.mp he
+  exact List.any_eq_true.mpr ⟨e, he, Bool.and_eq_true_iff.mpr ⟨cat, beq_iff_eq.mpr root⟩⟩
+
+private theorem run_named {ps : List (BoundaryParam Ty)} (nd : (ps.map BoundaryParam.name).Nodup) (run : Ty → Bool)
+    {q : BoundaryParam Ty} (hq : q ∈ ps) : (ps.any fun r => r.name == q.name && run r.type) = run q.type := by
+  cases any_ : ps.any fun r => r.name == q.name && run r.type with
+  | true =>
+    obtain ⟨r, hr, h⟩ := List.any_eq_true.mp any_
+    obtain ⟨name, h⟩ := Bool.and_eq_true_iff.mp h
+    have once := named_once nd hr hq (eq_of_beq name)
+    rw [once] at h
+    exact h.symm
+  | false =>
+    have no : ¬ (q.name == q.name && run q.type) = true := List.any_eq_false.mp any_ q hq
+    rw [beq_self_eq_true, Bool.true_and, Bool.not_eq_true] at no
+    exact no.symm
+
+/-- No type of a reference carries an invariant of its own. -/
+private theorem reference_carries (b : Built) (o : Outer) (prm : RowParams) (k : RefKind) :
+    (chapterInput b o prm).chapterSetting.carries (MT.ref k) = [] := by
+  rw [carries b o prm (.ref k)]
+  rfl
+
 /-! ## The premise -/
 
 section Boundary
@@ -209,9 +319,7 @@ theorem run_captures (source : unreadSource g p = []) (mem : t ∈ (builtOf g p)
   obtain ⟨names_, runs⟩ := formed_parts formed
   have params := (signatureParams sig).2
   have written := (names (g := g) (p := p) t mem fn c found).1
-  have same : s.params.map (·.1) = c.params.map Prod.fst := by
-    rw [params, List.map_map]
-    rfl
+  have same := signatureNames sig
   obtain ⟨k, atQ⟩ := List.mem_iff_getElem?.mp hq
   obtain ⟨u, atC, passed⟩ := ((boundaryParams boundary).2 k).1 q atQ
   have inC := List.mem_of_getElem? atC
@@ -240,7 +348,7 @@ theorem run_captures (source : unreadSource g p = []) (mem : t ∈ (builtOf g p)
     refine ⟨List.any_eq_true.mpr ⟨_, inS, ?_⟩, List.contains_iff_mem.mpr (List.mem_map.mpr
       ⟨_, List.mem_filter.mpr ⟨inC, rfl⟩, rfl⟩)⟩
     refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨beq_self_eq_true x, rfl⟩, ?_⟩
-    change StateSetting.capturesLength _ (MT.owned (.run paged e)) = true
+    change StateSetting.capturesLength (chapterInput (builtOf g p) o prm).chapterSetting (MT.owned (.run paged e)) = true
     unfold StateSetting.capturesLength
     rw [entries, element]
     rfl
@@ -304,9 +412,8 @@ theorem boundaryContract (ok : unreadData g p = []) (mem : t ∈ (builtOf g p).s
     exact Option.some.inj (hk.symm.trans (one.trans read))
   have params := (signatureParams sig).2
   have distinct : (c.params.map Prod.fst).Nodup := by
-    have names_ := (formed_parts formed).1
-    rw [params, List.map_map] at names_
-    exact names_
+    rw [← signatureNames sig]
+    exact (formed_parts formed).1
   refine List.all_eq_true.mpr fun x hx => ?_
   have held : ∀ h : (bd.params.any fun q => q.name == x && q.capturesLength) = true,
       s.captures x = true ∧ (runNames c).contains x = true ∧
@@ -344,75 +451,18 @@ theorem boundaryContract (ok : unreadData g p = []) (mem : t ∈ (builtOf g p).s
     rw [contract_result read]
     exact result_apart mem fn found
   · intro carried kind hp
-    obtain ⟨ty, hty, place⟩ := written_positions (params := s.params.map fun q => (q.1, q.2.1))
-      (written := (writtenEffects t "writes").map (·.1)) hp
-    obtain ⟨z, hz, e⟩ := List.mem_map.mp hty
-    have byName : z.1 = x := congrArg Prod.fst e
-    have byType : z.2.1 = ty := congrArg Prod.snd e
-    have marked : z.2.2 = true := (refs z hz).trans (by rw [byName]; exact List.contains_iff_mem.mpr hx)
-    rw [params] at hz
-    obtain ⟨⟨y, u⟩, hy, e⟩ := List.mem_map.mp hz
-    have isRef : u.isRef = true := (congrArg (·.2.2) e).trans marked
-    have sameName : y = x := (congrArg (·.1) e).trans byName
-    have sameType : u = ty := (congrArg (·.2.1) e).trans byType
-    clear e byName byType marked hz
-    subst sameName sameType
-    obtain ⟨j, atC⟩ := List.mem_iff_getElem?.mp hy
-    obtain ⟨q, atQ, name, passed⟩ := ((boundaryParams boundary).2 j).2 _ _ atC
-    have hq := List.mem_of_getElem? atQ
-    have mode : (q.mode != .owned) = true := passed.isRef.trans isRef
+    obtain ⟨q, hq, name, mode, inside, place⟩ := carried_parameter sig boundary
+      (reference_carries (builtOf g p) o prm) (written := (writtenEffects t "writes").map (·.1))
+      (fun y hy called => (refs y hy).trans (by rw [called]; exact List.contains_iff_mem.mpr hx)) hp
     subst name
-    have through : ((Option.map (chapterInput (builtOf g p) o prm).chapterSetting.carries
-        ((chapterInput (builtOf g p) o prm).chapterSetting.referent u)).getD []) =
-          (chapterInput (builtOf g p) o prm).chapterSetting.carries (MT.owned q.type) ∧
-        (chapterInput (builtOf g p) o prm).chapterSetting.carries u = [] := by
-      cases passed with
-      | owned => cases isRef
-      | one | run => exact ⟨rfl, (carries (builtOf g p) o prm _).trans rfl⟩
-    have inside : (carried : Lifted MT) ∈ (builtOf g p).carrying.carries (.owned q.type) := by
-      rw [← carries (builtOf g p) o prm (.owned q.type)]
-      rcases place with ⟨_, h⟩ | ⟨_, _, h⟩
-      · rcases List.mem_append.mp h with h | h
-        · exact absurd ((congrArg (fun l => carried ∈ l) through.2).mp h) List.not_mem_nil
-        · exact (congrArg (fun l => carried ∈ l) through.1).mp h
-      · exact (congrArg (fun l => carried ∈ l) through.1).mp h
-    have runs : (bd.params.any fun r => r.name == q.name && TypeSys.rangeReferent r.type) =
-        TypeSys.rangeReferent q.type := by
-      cases any_ : bd.params.any fun r => r.name == q.name && TypeSys.rangeReferent r.type with
-      | true =>
-        obtain ⟨r, hr, h⟩ := List.any_eq_true.mp any_
-        obtain ⟨name, h⟩ := Bool.and_eq_true_iff.mp h
-        have once := named_once (key := BoundaryParam.name) (by rw [boundaryNames boundary]; exact distinct) hr hq
-          (eq_of_beq name)
-        rw [once] at h
-        exact h.symm
-      | false =>
-        have no : ¬ (q.name == q.name && TypeSys.rangeReferent q.type) = true := List.any_eq_false.mp any_ q hq
-        rw [beq_self_eq_true, Bool.true_and, Bool.not_eq_true] at no
-        exact no.symm
+    rw [carries (builtOf g p) o prm (.owned q.type)] at inside
     refine ⟨MT, carried, rfl, fun r hr => ?_⟩
-    have asks : (q.mode != .owned && (kind == .requirement || (!bd.supplied && bd.row.any fun e =>
-        e.cat == .writes && e.root == q.name))) = true := by
-      refine Bool.and_eq_true_iff.mpr ⟨mode, Bool.or_eq_true_iff.mpr ?_⟩
-      rcases place with ⟨rfl, _⟩ | ⟨rfl, writes, _⟩
-      · exact .inl (by decide)
-      · refine .inr (Bool.and_eq_true_iff.mpr ⟨by rw [supplied, body]; rfl, ?_⟩)
-        have row : bd.rowEntries .writes = writtenEffects t "writes" := Rows.boundaryRow mem fn found clean boundary .writes
-        have writes := List.contains_iff_mem.mp writes
-        rw [← row] at writes
-        obtain ⟨_, listed, root⟩ := List.mem_map.mp writes
-        obtain ⟨e, he, rfl⟩ := List.mem_map.mp listed
-        obtain ⟨he, cat⟩ := List.mem_filter.mp he
-        exact List.any_eq_true.mpr ⟨e, he, Bool.and_eq_true_iff.mpr ⟨cat, beq_iff_eq.mpr root⟩⟩
-    refine List.mem_flatMap.mpr ⟨q, hq, ?_⟩
-    change r ∈ (if (q.mode != .owned && (kind == .requirement || (!bd.supplied && bd.row.any fun e =>
-        e.cat == .writes && e.root == q.name))) = true then
-      TypeSys.invariantReads q.type q.name (kind == .requirement) else [])
-    rw [ite_eq_left asks]
-    change r ∈ ((builtOf g p).carrying.carries (.owned q.type)).flatMap
-      (Lifted.reads (builtOf g p).constantNames (TypeSys.rangeReferent q.type) q.name (kind == .requirement))
-    rw [runs] at hr
-    exact List.mem_flatMap.mpr ⟨carried, inside, hr⟩
+    rw [run_named (by rw [boundaryNames boundary]; exact distinct) TypeSys.rangeReferent hq] at hr
+    refine asked_read hq mode inside ?_ hr
+    rcases place with rfl | ⟨rfl, writes⟩
+    · exact .inl rfl
+    · exact .inr ⟨by rw [supplied, body]; rfl,
+        row_written (Rows.boundaryRow mem fn found clean boundary .writes) writes⟩
 
 /-- The same of a program named `b`. -/
 private theorem contractOf {b : Built} (same : b = builtOf g p) (ok : unreadData g p = [])
@@ -425,6 +475,19 @@ private theorem contractOf {b : Built} (same : b = builtOf g p) (ok : unreadData
       contractsCompared ((writtenSig t s).contractPaths x) (bd.contractPaths x)) = true := by
   subst same
   exact boundaryContract ok mem fn found boundary sig formed refs
+
+/-- The two clauses of `BoundaryRead` on captured lengths, of a program named `b`. -/
+private theorem lengthsOf {b : Built} (same : b = builtOf g p) (source : unreadSource g p = [])
+    {s : EntrySig (chapterInput b o prm).chapterSetting} (mem : t ∈ b.source.decls) (fn : t.prod = "fn_decl")
+    (found : b.callable? (readFn t).name = some c) (boundary : b.boundary? c = some bd)
+    (sig : signatureOf b o (chapterInput b o prm).chapterSetting some c = some s) (distinct : (readFn t).params.Nodup)
+    (plain : ∀ q ∈ bd.params, q.mode = .ref → Ranges.Referent q.type) :
+    letI := b.typeSys
+    (∀ q ∈ bd.params, q.capturesLength = writtenCapturedLength t q.name) ∧
+      ∀ q ∈ bd.params, s.captures q.name = true → q.mode = .rangeRef := by
+  subst same
+  exact ⟨Ranges.boundaryCaptures source mem fn distinct found boundary plain, fun q hq =>
+    captured_run boundary sig (by rw [(names (g := g) (p := p) t mem fn c found).1]; exact distinct) hq (plain q hq)⟩
 
 end Boundary
 
@@ -449,5 +512,53 @@ theorem parallelBoundaryContract {g : Given} {p : SourceProgram} {r : Parallel} 
     rw [stateEntry, hc] at entry
     exact entry
   exact contractOf (o := r.outer) (prm := r.code.base.params) same (ok clear) mem fn hc hb signed formed refs
+
+/-- `CallReading.boundary` of `StateCallsAgree.lean`, at a function of the source. `formed`
+is acceptance's of the signature and `refs` the state reading's of the marks `&`. `plain`
+is TYPE-8's and FN-2's of the parameters' types at the instance, and `counts` is EFF-1's:
+a page count is read and never written. -/
+theorem parallelBoundaryRead {g : Given} {p : SourceProgram} {r : Parallel} (read : readParallel g p = .ok r)
+    (clear : r.unread = []) {t : Tree} (mem : t ∈ r.built.source.decls) (fn : t.prod = "fn_decl")
+    {sig : EntrySig r.input.chapterSetting} (entry : r.params.entry (readFn t) = some sig) (formed : sig.formed = true)
+    (refs : ∀ q ∈ sig.params, q.2.2 = (readFn t).refParams.contains q.1) {bd : Boundary Ty RelClause}
+    (selected : boundaryOf r.calls.functions (readFn t).name = some bd)
+    (plain : ∀ q ∈ bd.params, q.mode = .ref → Ranges.Referent q.type)
+    (counts : ∀ e ∈ bd.row, e.pageCount = true → e.cat = .reads) :
+    letI := r.built.typeSys
+    BoundaryRead t sig (MT.owned : Ty → r.input.chapterSetting.Ty) bd := by
+  letI := r.built.typeSys
+  obtain ⟨same, _, _, _, ok⟩ := parallelOrigin read
+  have hf : readFn t ∈ r.built.source.fns := by
+    have mem := mem
+    rw [same] at mem ⊢
+    change readFn t ∈ (assemble ((builtOf g p).units.filterMap (·.2))).fns
+    rw [assemble_fns]
+    exact List.mem_map.mpr ⟨t, List.mem_filter.mpr ⟨mem, beq_iff_eq.mpr fn⟩, rfl⟩
+  obtain ⟨c, bd', hc, hb, at_, _⟩ := parallelBoundary read hf
+  cases Option.some.inj (at_.symm.trans selected)
+  have signed : signatureOf r.built r.outer r.input.chapterSetting some c = some sig := by
+    have entry := entry
+    rw [stateEntry, hc] at entry
+    exact entry
+  have written : c.params.map Prod.fst = (readFn t).params := by
+    have mem := mem
+    rw [same] at mem hc
+    exact (names (g := g) (p := p) t mem fn c hc).1
+  have distinct : (readFn t).params.Nodup := by
+    rw [← written, ← signatureNames signed]
+    exact (formed_parts formed).1
+  have source : unreadSource g p = [] := by
+    have none_ := ok clear
+    simp only [unreadData, List.append_eq_nil_iff] at none_
+    exact none_.1
+  obtain ⟨params, refs_, types⟩ := parallelParams read mem fn distinct entry refs selected
+  have ranges := Ranges.parallelRanges read clear mem fn distinct selected plain
+  obtain ⟨captures, captured⟩ := lengthsOf (o := r.outer) (prm := r.code.base.params) same source mem fn hc hb signed
+    distinct plain
+  obtain ⟨reads, writes⟩ := Rows.parallelRow read clear mem fn selected
+  exact
+    { params, modes := fun q hq => ⟨refs_ q hq, ranges q hq⟩, captures, captured, types, reads, writes
+      regions := parallelRegions read clear hf selected counts
+      contract := parallelBoundaryContract read clear mem fn entry formed refs selected }
 
 end Kernel.ReadProgram.Declarations.Contracts
