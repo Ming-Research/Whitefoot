@@ -269,13 +269,50 @@ theorem continuation {base : NodeMap SourcePt Ty} (nodes : S.nodeOf = r.linkedNo
   rw [pt] at phase
   change some (i, true) = some (mark.instanceIndex, mark.entry) at phase
   have index := (Prod.mk.inj (Option.some.inj phase)).1
-  obtain ⟨created, entry, resume⟩ := resumeMarks (base := base) found decl
+  rw [next] at found
+  obtain ⟨created, entry, resume⟩ := resumeMarks (c := S.code.code) (base := base) found decl
   have absent : S.nodeOf.node (suppliedPt i) = none := by rw [nodes]; rfl
   have last : S.nodeOf.node (resumePt i) = none := by rw [nodes]; rfl
   rw [← nodes] at entry resume
   rw [pt, next, ← index]
   exact ⟨last, by simp [NodeMap.functionAt, absent, last, entry, resume],
     by simp [NodeMap.creationResume, absent, last, entry, resume]⟩
+
+/-- The ownership creation mark reads the original specialization, even
+when the definition is installed under an instance name. -/
+theorem creationAt {base : NodeMap SourcePt Ty} (nodes : S.nodeOf = r.linkedNodes S.code.code base)
+    {f : Frame SourcePt} {mark : SuppliedPoint Ty}
+    (statement : LinkedStatement r.built.parts.inv S.env.inputs (r.outer.apps.map Prod.fst)
+      r.declarationIndex S S.code.code f mark) (first : mark.entry = true)
+    {app : Application} {sel : Specialization} {kind : ObjKind} {ty : Ty}
+    (index : (r.outer.apps.map Prod.fst)[mark.instanceIndex]? = some app)
+    (chosen : specializationOf app.name app.types app.consts r.built.parts.inv = some sel)
+    (creator : sel.fn.name = kind.creatorName)
+    (payload : match kind with
+      | .word => ty = Ty.prelude "DecisionState" []
+      | _ => ∃ p, sel.fn.boundary.params = [p] ∧ ty = p.type) :
+    S.nodeOf.creationType S.prog f.point kind = some ty := by
+  obtain ⟨orig, _, hit⟩ := linkDefinitions_selected statement.linked index chosen
+  obtain ⟨name, row, found, decl⟩ := statement.lookup
+  have marked := statement.marked
+  rw [nodes] at marked
+  change r.markAt S.code.code f.point = some mark at marked
+  have phase := statement.phase
+  rw [first] at phase
+  have data := congrArg (Option.map (fun m : SuppliedPoint Ty => m.creation)) marked
+  simp [markAt, phase, found, decl, hit] at data
+  have info : mark.creation = some (kind.creatorName, ty) := by
+    rw [← data]
+    cases kind with
+    | word =>
+      change ty = Ty.prelude "DecisionState" [] at payload
+      simp [creation, creator, ObjKind.creatorName, payload]
+    | shared | frozen =>
+      obtain ⟨p, params, rfl⟩ := payload
+      simp [creation, creator, ObjKind.creatorName, params]
+  unfold NodeMap.creationType
+  rw [statement.absent, statement.marked]
+  simp [first, info]
 
 theorem windowAt (library : R.library src = r.library formal)
     (prepared : R.codeFor src S.env.inputs = some S.code.code)
