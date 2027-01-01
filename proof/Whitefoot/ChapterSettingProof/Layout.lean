@@ -930,6 +930,27 @@ theorem slots_beside (ty el : MT) (a : Owned) (k : Option String) (z : Int)
     obtain ⟨i, rfl, ne⟩ := lookupPaths_words hd'
     exact pathsApart_ne (Ne.symm ne) _ _
 
+theorem entry_layout (ty el : MT) (h : I.chapterSetting.entry ty = some el) :
+    I.chapterSetting.slotsPath ty = [Layout.slots] ∧ I.chapterSetting.slotsPath el ≠ [] ∧
+    ∀ (a : Owned) (k : Option String) (z : Int), ∀ d ∈ layoutPaths I.chapterSetting ty a (.lookup z k),
+      pathsApart (I.chapterSetting.slotsPath ty) d = true := by
+  change I.entry ty = some el at h
+  cases ty with
+  | owned t =>
+    rw [entry] at h
+    split at h
+    · obtain ⟨_, _, mode⟩ := Option.bind_eq_some_iff.mp h
+      refine ⟨rfl, ?_, ?_⟩
+      · show (if el.isRun then [] else [Layout.slots]) ≠ []
+        rw [(partMode_some mode).2]
+        exact List.cons_ne_nil _ _
+      · intro a k z d hd
+        have member : d ∈ I.lookupPaths (.owned t) (.lookup z k) := hd
+        obtain ⟨i, rfl, ne⟩ := lookupPaths_words member
+        exact pathsApart_ne (Ne.symm ne) _ _
+    · cases h
+  | _ => cases h
+
 theorem layout_flat (ty : MT) (a : Owned) (q : LayoutQuery) :
     (∀ d ∈ layoutPaths I.chapterSetting ty a q, d.length ≤ 1) ∧ (I.chapterSetting.slotsPath ty).length ≤ 1 := by
   refine ⟨fun d hd => ?_, ?_⟩

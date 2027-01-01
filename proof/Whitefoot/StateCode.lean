@@ -2617,6 +2617,12 @@ structure StateLaws (σ : StateSetting) : Prop where
   names no entries meets it. -/
   entry_alone : ∀ (ty el : σ.Ty), σ.entry ty = some el → σ.element ty = none ∧ (∀ f, σ.field ty f = none) ∧
       ∀ vn f, σ.payloadField ty vn f = none := by exact fun _ _ h => nomatch h
+  /-- A map stores its entries beside the words used by a lookup. Its
+  entry values are stored parts, never private run projections. -/
+  entry_layout : ∀ (ty el : σ.Ty), σ.entry ty = some el →
+    σ.slotsPath ty = [Layout.slots] ∧ σ.slotsPath el ≠ [] ∧
+    ∀ (a : Owned) (k : Option String) (z : Int), ∀ d ∈ layoutPaths σ ty a (.lookup z k),
+      pathsApart (σ.slotsPath ty) d = true := by exact fun _ _ h => nomatch h
   literal_measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
     evalVal σ.toRelSetting f x = some (Val.ofOwned w) → σ.measure ty m w = some z →
     evalVal σ.toRelSetting f y = some (.int z) →

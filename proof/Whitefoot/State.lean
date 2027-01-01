@@ -424,9 +424,9 @@ def Parts.withRoom (n : Nat) : Parts → Parts
   | .full a r => .full a (r.withRoom n)
 
 /-- The value `w` with the part at `q` that a version's write leaves.
-This operation returns none for paths through keyed storage. -/
+At a keyed slot, setAt checks that the new value fits the sparse layout. -/
 def Owned.writeAt (w : Owned) (q : Path) (x : Option Owned) : Option Owned :=
-  if w.unmapped q then w.setAt q x else none
+  w.setAt q x
 
 /-- The value `w` with its part at `q` taken from `post`, all of it where `q`
 is the root's own path. -/
@@ -443,6 +443,16 @@ def Owned.partNumbers : Owned → List Nat
 own sequence. -/
 def slotsBelow (σ : StateSetting) (projected : Bool) (ty : σ.Ty) : Path :=
   if projected then [] else σ.slotsPath ty
+
+/-- A wildcard change can descend into ordinary elements or map entries.
+An integer subscript still needs an ordinary element. -/
+def StateSetting.wildElement (σ : StateSetting) (ty : σ.Ty) : Option σ.Ty :=
+  σ.element ty <|> σ.entry ty
+
+theorem StateSetting.wildElement_of_element {σ : StateSetting} {ty el : σ.Ty}
+    (h : σ.element ty = some el) : σ.wildElement ty = some el := by
+  rw [StateSetting.wildElement, h]
+  rfl
 
 /-- The parts of a content that a path names, with their types. A subscript, a
 constant one included, stands for any offset, so it names every slot, and no

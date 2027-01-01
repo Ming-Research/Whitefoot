@@ -89,17 +89,12 @@ theorem put_window (closed : ∀ r s, N r → N (r ++ s)) (more : ∀ r s, M r �
       cases hv
       exact d
   | cons i rest =>
-    have maps : ∀ x r m, i :: rest = x ++ r → r ≠ [] → a.at? x = some (.keyed m) → N (tagsTo (some o) x) := by
-      intro x r m eq ne hm
-      apply Classical.byContradiction
-      intro out
-      exact out (plain x r m eq ne ((current.map_at more x (outside_window wide eq ne out) m).2 hm))
     unfold Owned.putPart
     split
-    · next same => exact current.refill _ wide (Owned.setAt_of_at? rest a i b same) maps inner
+    · next same => exact current.refill _ wide (Owned.setAt_of_at? rest a i b same) inner
     · change DiffersAt N R o ((a.setAt (i :: rest) (some b)).getD a)
       cases hs : a.setAt (i :: rest) (some b) with
-      | some y => exact current.refill _ wide hs maps inner
+      | some y => exact current.refill _ wide hs inner
       | none =>
         by_cases n : N (tagsTo (some o) (i :: rest))
         · refine current.mono (fun s h => ?_) (fun _ r => .inl r)
@@ -113,25 +108,30 @@ theorem put_window (closed : ∀ r s, N r → N (r ++ s)) (more : ∀ r s, M r �
             rw [hs] at has
             cases has
 
-/-- A row with no changes gives the window back verbatim. Even when
-the address leads through a map, an unlisted map agrees in both versions
-and writing back the same part leaves it alone. -/
+/-- A row with no changes restores the window from the earlier version.
+Both versions already differ only at named paths. -/
 theorem put_unchanged {w : Owned} (closed : ∀ r s, N r → N (r ++ s))
     (before : DiffersAt N R o w) (current : DiffersAt N R o a) (read : w.at? q = some b) :
     DiffersAt N R o ((b.putPart q a).getD a) := by
-  by_cases same : a.at? q = some b
-  · rw [Owned.putPart, ite_eq_left same]
-    exact current
-  refine put_window closed closed current (fun _ => .inl) ?_ ?_
-  · intro x r m eq ne hm
-    apply Classical.byContradiction
-    intro out
-    have ha := (current.map_at closed x out m).1 hm
-    have hw := (before.map_at closed x out m).1 hm
-    rw [eq, rel_at?_append, hw] at read
-    exact same (by rw [eq, rel_at?_append, ha]; exact read)
-  · rw [← read]
-    exact before.at_ closed q
+  cases q with
+  | nil =>
+    have eq : w = b := by simpa [Owned.at?] using read
+    subst b
+    unfold Owned.putPart
+    split
+    · exact current
+    · exact before
+  | cons i rest =>
+    unfold Owned.putPart
+    split
+    · exact current
+    · change DiffersAt N R o ((a.setAt (i :: rest) (some b)).getD a)
+      cases hs : a.setAt (i :: rest) (some b) with
+      | none => exact current
+      | some y =>
+        refine current.refill _ (fun _ => .inl) hs ?_
+        rw [← read]
+        exact before.at_ closed _
 
 end HeaderPlaces
 end StateProof

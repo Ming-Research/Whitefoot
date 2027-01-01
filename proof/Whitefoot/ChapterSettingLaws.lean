@@ -240,6 +240,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful) :
   variants := ChapterInput.variants_law
   parts := chapterParts I L
   part_replaced := chapterPartReplaced I L
+  entry_layout := ChapterInput.entry_layout
   entry_alone := ChapterInput.entry_alone
   literal_measures := ChapterInput.measures_law
   measures ty m x y f w z hx read hy typed agree r hr :=

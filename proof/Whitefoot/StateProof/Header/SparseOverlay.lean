@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.Sparse
-public import Whitefoot.StateProof.Header.Overlaid
+public import Whitefoot.StateProof.Header.Differs
 
 /-! # Wildcard writes below map entries [STATE-3, STATE-5]
 
@@ -149,5 +149,16 @@ theorem overlay_payload_differs {a b s : Sparse} {N R : PlaceSet} (rest : Path)
         exact .inr (.inr ⟨x, _, rfl, rfl, HeaderPlaces.take_differs (.same x)
           (listed x h (eq_of_beq (Bool.and_eq_true_iff.mp tags).1))⟩)
       · exact .inr (.inr ⟨x, x, rfl, rfl, .same x⟩)
+
+/-- A wildcard payload update only changes the listed suffixes. The
+default and the tags above those suffixes remain fixed. -/
+theorem payload_differs {a b s : Sparse} {N R : PlaceSet} (rest : Path)
+    (old : a.numbers = .map false) (new : b.numbers = .map false)
+    (made : overlay a b (payloadFrom rest) = some s)
+    (listed : ∀ i x, a.get i = some x → x.tag? = some 1 → N ((none, i) :: tagsTo (some x) (0 :: rest))) :
+    DiffersAt N R (.keyed a) (.keyed s) := by
+  have layout := (gather_spec a.numbers (fun i => payloadFrom rest (a.get i) (b.get i))
+    (a.keys ++ b.keys) s made).1
+  exact .of_slots layout.symm fun i => overlay_payload_differs rest old new made i (listed i)
 
 end Kernel.Sparse

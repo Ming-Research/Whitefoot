@@ -800,7 +800,7 @@ theorem aligned_hit (laws : StateLaws σ) : ∀ (path : SPath) (a : Option Owned
       split at h3
       · next el' k he hk =>
         cases h3
-        refine Hit.step (st := .elems fun z => z = val x) ⟨he, k, rfl, fun z hz => ?_⟩ (fun o' w' ho _ => ?_) hnil
+        refine Hit.step (st := .elems fun z => z = val x) ⟨StateSetting.wildElement_of_element he, k, rfl, fun z hz => ?_⟩ (fun o' w' ho _ => ?_) hnil
         · exact ((laws.slots_aligned ty a' o (val x) z k k hwin.tag hwin.count (hwin.support (val x)) hk hz).1 rfl).symm
         · have h4 := hrest _ el1 h1
           rw [ho] at h4

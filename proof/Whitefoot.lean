@@ -273,6 +273,7 @@ public import Whitefoot.StateProof.Header.SparseOverlay
 public import Whitefoot.StateProof.Header.Names
 public import Whitefoot.StateProof.Header.KeyReach
 public import Whitefoot.StateProof.Header.Refill
+public import Whitefoot.StateProof.Header.OverlayDiffers
 public import Whitefoot.StateProof.Header.Overlaid
 public import Whitefoot.StateProof.Header.Followed
 public import Whitefoot.StateProof.Header.Written

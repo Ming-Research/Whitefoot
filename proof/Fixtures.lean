@@ -639,6 +639,7 @@ import Fixtures.KeyUpdateOffsets
 import Fixtures.KeyUpdateTesting
 import Fixtures.KeySelectors
 import Fixtures.EntryProjection
+import Fixtures.SparseWrites
 import Fixtures.SelectionLoop
 import Fixtures.SelectionPlacesTesting
 import Fixtures.SelectionTaken

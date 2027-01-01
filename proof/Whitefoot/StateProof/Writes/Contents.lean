@@ -328,10 +328,9 @@ theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {
       (contentIn (evalAll σ u S) (st.rangeSource root ref).ref) (S.tyOf (st.rangeSource root ref).ref) (some w)
         path).bind _ = _
     rw [ha']
-    have clear := writeAt_clear (partAt_unmapped (show w.partAt q = true from hpart))
     cases wk <;>
       (show (if q.isEmpty = true then _ else (w.writeAt q _).map Held.owned) = _
-       rw [clear])
+       rw [writeAt_eq])
   rw [taken]
   by_cases hq : q = []
   · subst hq
@@ -464,10 +463,9 @@ theorem version_written {st S : State σ} {v u : SValuation} (hw : st.WellFormed
             clear hy hh hput
             generalize ownedOf h = z at hown hs
             subst hown
-            have clear := writeAt_clear (partAt_unmapped hpart)
             cases z with
-            | none => exact congrArg (Option.map Held.owned) ((clear _).trans hs)
-            | some z => exact congrArg (Option.map Held.owned) ((clear _).trans hs)
+            | none => exact congrArg (Option.map Held.owned) hs
+            | some z => exact congrArg (Option.map Held.owned) hs
           cases wk with
           | value x =>
             simp only [nodeContent, hold', hty', hwalk', hemp, Bool.false_eq_true, ite_false]

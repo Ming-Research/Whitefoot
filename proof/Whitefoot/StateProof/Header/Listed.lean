@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.StateProof.Bounds.Places
 public import Whitefoot.StateProof.Header.Iterations
-public import Whitefoot.StateProof.Header.Overlaid
+public import Whitefoot.StateProof.Header.OverlayDiffers
 public import Whitefoot.StateProof.Header.Written
 
 /-!
@@ -172,8 +172,7 @@ theorem written_at {N R : PlaceSet} {w : Owned} {q : Path} {put : Option Owned}
   intro y got
   obtain ⟨z, set, eq⟩ := Option.map_eq_some_iff.1 got
   cases eq
-  have ok := writeAt_some set
-  exact prev.write named ok.2 ok.1
+  exact prev.write named (writeAt_some set)
 
 theorem path_named {P : SPath} {s : Tagged} {t : σ.Ty}
     (steps : TagSteps σ projected ty P s t) : namedAt σ [{ path := P }] projected ty s := by
