@@ -448,7 +448,6 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
     have hsm : s ∈ _ ++ ps ++ [g] := List.mem_append_left _ (List.mem_append_left _ hs)
     exact (means_stated laws (hform s hsm) hss (hagree s s' [] (hsub s hsm) hss)).1 (hhs s hs)
 
-/-- A selection a frame has available is defined there. -/
 /-- An available read through a reference has that reference, valid, in the frame. -/
 theorem available_selected {f : RelFrame σ.toRelSetting} {bs : List Binder} {x : String} {a : Bool} {w : Term}
     (h : (⟨bs, x, w, some a⟩ : ReadUse).available σ f) :

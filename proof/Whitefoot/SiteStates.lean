@@ -322,8 +322,14 @@ def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g :
   let ps' ← ps.mapM (Stated.checkedValues σ m · [])
   let g' ← g.checkedValues σ m []
   let fs := t.facts ++ ps'.map premise
-  let E := envOf t (mappedTyped st t m us) (mappedMade m us) fs [] false g'
-  let (goal, more) ← (goalTr E false g').toOption
+  let env := fun shown => envOf t (mappedTyped st t m us) (mappedMade m us) fs [] shown g'
+  -- As `derivesValues` asks it: a clause one of whose ranges need not have a
+  -- value is read with that known. That each has one is its own question there.
+  let shown := match g' with
+    | .rel _ => false
+    | .range _ => (goalTr (env false) false g').toOption.isNone
+  let E := env shown
+  let (goal, more) ← (goalTr E shown g').toOption
   let p := E.problem fs [] g' goal more
   let (base, schemas) := Der.St.init p .negated
   let opened := Der.openAll p base

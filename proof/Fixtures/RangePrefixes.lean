@@ -200,10 +200,14 @@ def answers : Except String (List (String × Bool × Bool)) := do
 
 /-! ## A loop after a division, judged as a parallel member is -/
 
-/-- What the loops' headers of `of` are refused for in the states of the sites. -/
-def siteHeaders (divides : Bool) (hi : String) : Option (List String) := do
+/-- What the loops' headers of `of` are refused for in the states of the sites.
+`r` is the parameter, which they read as a reference to one value, or a range the
+body forms, which has none. -/
+def siteHeaders (local_ divides : Bool) (hi : String) : Option (List String) := do
   let src := SiteStates.programOf <|
-    ["fn of(r: &[u64], n: u64, d: u64) -> made: u64 pure contract {", "  requires 1_u64 <= d;", s!"  {two};", "} {"] ++
+    [s!"fn of({if local_ then "s" else "r"}: &[u64], n: u64, d: u64) -> made: u64 pure contract \{", "  requires 1_u64 <= d;"] ++
+      (if local_ then [] else [s!"  {two};"]) ++ ["} {"] ++
+      (if local_ then ["  let a = array_filled::<u64, 3>(value: 1_u64);", "  let r = &a[0_u64..2_u64];"] else []) ++
       (if divides then ["  let q = n / d;"] else []) ++ (looping (ordered hi)).map ("  " ++ ·) ++ ["}"]
   let f ← src.fn? "of"
   let c := siteSym secondCaseParams src f
@@ -221,8 +225,8 @@ def siteHeaders (divides : Bool) (hi : String) : Option (List String) := do
   return found.filterMap id
 
 #eval FirstCaseCorners.expectNone "a header after a division" <|
-  [false, true].flatMap fun divides => ["r^.len", "r^[i]"].filterMap fun hi =>
-    let got := siteHeaders divides hi
-    if got == some [] then none else some s!"{hi}, after a division {divides}: {got}"
+  [false, true].flatMap fun divides => [(false, "r^.len"), (false, "r^[i]"), (true, "r^.len")].filterMap fun (local_, hi) =>
+    let got := siteHeaders local_ divides hi
+    if got == some [] then none else some s!"{hi}, formed in the body {local_}, after a division {divides}: {got}"
 
 end RangePrefixes
