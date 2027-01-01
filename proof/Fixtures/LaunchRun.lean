@@ -775,3 +775,19 @@ example {src : Source} (rules : SiteRules src) {row : List RowEntry} {alive : St
   MemberEntry.rangeFromReads rules point derive formed counter localLower lower upper unused free
 
 end LaunchRun
+
+namespace LaunchRun
+open Kernel Kernel.SiteSteps
+
+/-- The declaration has installed a version by the time the range is read.
+The fresh object needed here is the entry version, not the current one. -/
+example {src : Source} {s : SiteState src} {a b : ArrivalAt (siteStateSetting src)}
+    {prior out : SValuation → Prop} {pre : List (Act (siteStateSetting src))}
+    {x root value ver : String} {gone : List String} (kept : root ∉ gone)
+    (run : Performs s (pre ++ .declare x root value ver :: gone.map Act.leave) a b prior out) :
+    let enter := siteActs s (pre ++ .declare x root value ver :: gone.map Act.leave)
+    enter.rootVer root = some ver ∧ enter.has (entryVerName root) = false ∧
+      ∀ node ∈ enter.nodes, root ∉ node.placeRoots :=
+  MemberEntry.declaredCounter kept run
+
+end LaunchRun
