@@ -469,14 +469,14 @@ example {a : ActId} {vs : List Owned} {walk : Owned → List ObjId} {next : Sour
 example {σ : StateSetting} {params : List (RootEntry σ.toRelSetting)}
     {result : RootEntry σ.toRelSetting} {callee : String} {before s t : Store}
     {tc : TypeCells Ty} {tys : List Ty} {a : ActId} {vs : List Owned}
-    {q : Place} {v given : Owned} {next : SourcePt}
+    {q : Place} {v : Owned} {made : Owned} {next : SourcePt}
     {r : StrandReach} {acc events : List RowEvent} {ctl : Control SourcePt}
     (op : σ.rowOp callee = some "take_front")
-    (gives : storeGives σ "take_front" before params = some ([v], given))
+    (gives : storeGives σ "take_front" before params = some ([v], made))
     (places : windowPlaces (σ := σ) params = [q])
     (target : q.redirectBy r.redirect = q)
-    (held : ownedOf (some result.held) = some given)
-    (ran : execRow r (windowWrites tc winTakeFront tys a vs [(q, v)] given next) s acc = .ok t events ctl) :
+    (held : ownedOf (some result.held) = some made)
+    (ran : execRow r (windowWrites tc winTakeFront tys a vs [(q, v)] made next) s acc = .ok t events ctl) :
     rowExecuted σ callee params result before t = true :=
   whole_window_executed (row := winTakeFront) op gives places target held
     (by intro impossible; cases impossible) ran

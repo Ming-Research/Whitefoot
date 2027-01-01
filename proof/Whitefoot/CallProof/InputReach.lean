@@ -584,7 +584,8 @@ theorem accessAt (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} 
     have running : RunningFrame c env (ms t) s y f :=
       ⟨reach, LateSteps.goingBefore step, look, ran.owes, ran.mode, fs, ran.frames⟩
     have under : BegunFrom c env ms p A f.act := same ▸ below
-    exact .inl (N.used lt mine running ran.row under a (List.mem_of_getElem? here))
+    obtain ⟨physical, hit, rfl⟩ := Option.map_eq_some_iff.mp here
+    exact .inl (N.used lt mine running ran.row under physical (List.mem_of_getElem? hit))
   | @control f fs store evs ctl ran by_ _ =>
     have same := Option.some.inj (act.symm.trans (actor_head ran.owes ran.frames))
     have mine := by_strand step con live look (by rw [ran.mode]; exact fun h => h)

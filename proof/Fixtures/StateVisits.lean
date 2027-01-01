@@ -77,6 +77,7 @@ theorem executed : Execution guardedDivisionCode firstCaseEnv.unordered machines
     unfold Execution
     rfl)
   rw [List.append_nil] at h
+  unfold machines
   exact h
 
 example (i : Nat) (m : M) (atTurn : machines[i]? = some m) (live : m.ended = none)

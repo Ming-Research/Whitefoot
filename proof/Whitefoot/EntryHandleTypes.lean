@@ -431,6 +431,10 @@ def EntryWriteObserved (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ
           (match e.held with | .range .. => true | _ => false),
         y.support = false ∧ ∃ p, physicalObservation e.held y = some p ∧ p.covers q = true
 
+private theorem filtered {α β γ : Type} {f : α → γ → β} {g : α → Option γ} {l : List α} {y : α} {p : γ}
+    (mem : y ∈ l) (some_ : g y = some p) : f y p ∈ l.filterMap fun x => (g x).map (f x) :=
+  List.mem_filterMap.mpr ⟨y, mem, by rw [some_]; rfl⟩
+
 /-- Follow the row into the comparison result, retaining its write flag
 and its place through both list traversals and the physical projection. -/
 theorem EntryWriteObserved.compared {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
@@ -452,14 +456,14 @@ theorem EntryWriteObserved.compared {σ : StateSetting} {sig : EntrySig σ} {a :
   obtain ⟨_, _, located⟩ := Option.bind_eq_some_iff.mp locate
   have out : groups.flatten = parts := Option.some.inj done
   have inner : (rows ++ contracts).flatten = group := Option.some.inj finish
+  have seen : ∃ z ∈ items, z.writes = true ∧ z.place.covers q = true := by
+    rw [← Option.some.inj located]
+    exact ⟨_, filtered observed physical, by simp [direct, written], cover⟩
+  obtain ⟨z, among, writes, covers⟩ := seen
   rw [← out]
-  refine ⟨⟨d.parameter, p, true, y.prefixOnly, y.descriptor, false, some row⟩,
-    List.mem_flatten.mpr ⟨group, member, ?_⟩, rfl, cover⟩
+  refine ⟨z, List.mem_flatten.mpr ⟨group, member, ?_⟩, writes, covers⟩
   rw [← inner]
-  refine List.mem_flatten.mpr ⟨items, List.mem_append_left _ inside, ?_⟩
-  rw [← Option.some.inj located]
-  refine List.mem_filterMap.mpr ⟨y, observed, ?_⟩
-  simp [physical, direct, written]
+  exact List.mem_flatten.mpr ⟨items, List.mem_append_left _ inside, among⟩
 
 /-- Transfer the entry comparison to actual machine writes. The reader
 must match each written row place to a declared observation. An empty
