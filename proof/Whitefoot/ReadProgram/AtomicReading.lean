@@ -9,7 +9,7 @@ public import Whitefoot.ReadBodies.AtomicAuthority
 
 namespace Kernel.ReadProgram
 
-local instance : DecidableEq Ty := Ty.decEq
+local instance atomicReadingTyEq : DecidableEq Ty := Ty.decEq
 
 /-- The callback is indexed by the same function and node as the ownership
 judgment. Missing signatures or write information leave no typing. -/

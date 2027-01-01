@@ -210,7 +210,7 @@ private theorem firstSignature {b : Built} {o : Outer} {prm I} {inp : ReadBodies
     cases first
     exact ⟨_, tail, rfl⟩
 
-local instance : DecidableEq Ty := Ty.decEq
+local instance processSelectionTyEq : DecidableEq Ty := Ty.decEq
 
 private theorem firstPart {inp : ReadBodies.Inputs Ty} {place bodies sig tail}
     (read : ReadBodies.readBodies inp place = .ok bodies)
