@@ -339,6 +339,133 @@ def loops : List Case :=
       if (s.passed, s.pendingRows, s.stale) == (c.passed, c.releases, c.stale) then []
       else [s!"{c.what}: passed {s.passed}, releases {s.pendingRows}, references left {s.stale}"]
 
+/-! ## The references a finished iteration leaves
+
+The machine drops a reference with the iteration's activation, and a run of the
+source's statements keeps it. Such a run is followed here step by step: each
+step of the machine at a row of the source is taken by the interpreter from the
+machine in the statements' names with the references left added to its store. It
+has to reach the next machine in those names with the same references left, but
+for those bound again, and to end the scopes of the same bindings. -/
+
+/-- The bindings finished iterations left: the references, and those of them
+whose scope has ended. -/
+structure Left where
+  roots : List (Root × Held) := []
+  ended : List Root := []
+
+/-- A machine in the statements' names, with what finished iterations left. -/
+def Left.add (l : Left) (c : SiteCode) (m : Machine SourcePt) : Machine SourcePt :=
+  let v := viewed c m
+  { v with store := { v.store with roots := v.store.roots ++ l.roots }
+           endedBindings := m.endedBindings.map (viewNames m.running) ++ l.ended }
+
+/-- What is left after a step: a binding the machine has again is no longer left,
+and none outlives its activation. -/
+def Left.after (l : Left) (now : Store) : Left :=
+  let stays := fun (r : Root) => (now.root? r).isNone && now.rootExists r
+  ⟨l.roots.filter fun x => stays x.1, l.ended.filter stays⟩
+
+def scopesEnded (g : Root → Root) (es : List EvKind) : List (List Root) :=
+  es.filterMap fun | .scopeEnd rs => some (rs.map g) | _ => none
+
+/-- What a check of the references left does otherwise, for its controls. -/
+structure Keeping where
+  /-- Whether the references stay. -/
+  keep : Bool := true
+  /-- Whether the end of their scopes is known. -/
+  ends : Bool := true
+
+/-- How many steps were compared, how many of them ended an activation with a
+reference left in it, how many bound one again, and what was wrong. -/
+structure Kept where
+  steps : Nat := 0
+  activations : Nat := 0
+  again : Nat := 0
+  faults : List String := []
+
+def keeps (txt : String) (sites : List SourceSite) (how : Keeping := {}) : Except String Kept := do
+  let some inp := inputsFrom (headText ++ txt) | throw "no inputs"
+  let .ok plain := readBodies inp | throw "no plain body"
+  let c : SiteCode := ⟨{ source := inp.src, params := plain.params inp.tc inp.prm }, sites⟩
+  let ms := schedule c {} (fun _ _ => 0) 900 (Machine.start c)
+  unless (ms.getLast?.bind (·.ended)).isSome do throw "the run does not end"
+  let mut out : Kept := {}
+  let mut left : Left := {}
+  for (u, v) in ms.zip (ms.drop 1) do
+    let some f := (u.strand? []).bind (·.frames.head?) | continue
+    let vu := viewed c u
+    let vv := viewed c v
+    let at_ := s!"{f.point.fn} {f.point.pos}/{f.point.phase}"
+    let ends := (c.memberEnd f.point).isSome
+    let launches := f.point.caller matches some (.launch ..)
+    if ends then
+      let some w := f.point.inside | throw "an end outside a member"
+      let gone := vu.store.roots.filter fun x => x.2.targets.isSome && !launchPrivate x.1 &&
+        (vv.store.root? x.1).isNone && (match x.1 with | .binding a _ => a == w.base | _ => false)
+      let over := (u.endedBindings.map (viewNames u.running)).filter fun r => gone.any (·.1 == r)
+      left := left.after vv.store
+      left := ⟨(if how.keep then gone else []) ++ left.roots, (if how.ends then over else []) ++ left.ended⟩
+      if gone.length != over.length then
+        out := { out with faults := out.faults ++ [s!"{at_}: a reference leaves before its scope ends"] }
+    else if !launches then
+      let some w := stepBy c {} (left.add c u) [] |
+        out := { out with faults := out.faults ++ [s!"{at_}: no step"] }
+      let next := left.after vv.store
+      let apart := differ w.store { vv.store with roots := vv.store.roots ++ next.roots }
+      let said := scopesEnded (viewNames u.running) ((v.trace.toList.drop u.trace.size).map (·.kind))
+      let says := scopesEnded id ((w.trace.toList.drop u.trace.size).map (·.kind))
+      let wrong := apart ++ if said == says then [] else [s!"scopes ended {reprStr says} / {reprStr said}"]
+      let over := left.roots.any fun x => !vv.store.rootExists x.1
+      let again := left.roots.any fun x => (vv.store.root? x.1).isSome
+      -- No step leaves without a value a name it bound again.
+      let bound := (v.trace.toList.drop u.trace.size).filterMap fun e => match e.kind with
+        | .refBind r _ _ => some (viewNames u.running r)
+        | .access a =>
+          if a.kind == .write && a.place.path.isEmpty then some (viewNames u.running a.place.root) else none
+        | _ => none
+      let back := next.roots.filter fun x => bound.contains x.1
+      out := { steps := out.steps + 1, activations := out.activations + over.toNat, again := out.again + again.toNat
+               faults := out.faults ++ wrong.map (s!"{at_}: {·}") ++
+                 back.map fun x => s!"{at_}: {reprStr x.1} is bound and left" }
+      left := next
+    -- Nothing left is the target of a reference the machine holds.
+    for x in vv.store.roots do
+      for t in (x.2.targets).getD [] do
+        if left.roots.any (·.1 == t.root) then
+          out := { out with faults := out.faults ++ [s!"{at_}: {reprStr x.1} refers to a reference left"] }
+  return out
+
+def inF (body : String) : String :=
+  withMain (Fixtures.store ++ " fn take(h: Shared<u64>) -> result: unit pure { return unit; } " ++
+    "fn f() -> result: u64 pure { let a = array_filled::<u64, 3>(value: 0_u64); " ++ body ++ " return 1_u64; }")
+    "let x = f();"
+
+def keptLoops : List (String × String × List SourceSite) :=
+  let site := fun (p : SPos) => ({ fn := "f", first := p, count := 1, form := .loop } : SourceSite)
+  [("a reference to the iteration's element",
+      inF "for (i in 0_u64 .. 3_u64) { let r = &a[i]; set r^ = 1_u64; let b = r^; }", [site [1]]),
+   ("a reference one iteration alone forms",
+      inF "for (i in 0_u64 .. 3_u64) { if i < 1_u64 { let r = &a[i]; set r^ = 1_u64; } let b = i; }", [site [1]]),
+   -- The spelling of an ended scope names a handle, which its call takes away.
+   ("a name used again for an owner", inF ("for (i in 0_u64 .. 3_u64) { " ++
+      "if i < 1_u64 { let r = &a[i]; set r^ = 1_u64; } else { let r = shared_new::<u64>(value: 1_u64); take(h: move r); } let b = i; } " ++
+      "let r = shared_new::<u64>(value: 2_u64); take(h: move r);"), [site [1]]),
+   ("a reference in each of two loops", inF ("for (i in 0_u64 .. 2_u64) { let r = &a[i]; for (j in 0_u64 .. 2_u64) " ++
+      "{ let q = &a[j]; let b = q^; } let d = r^; }"), [site [1], site [1, 0, 1]])]
+
+def keptFaults (how : Keeping := {}) : List String :=
+  keptLoops.flatMap fun (what, txt, sites) => match keeps txt sites how with
+    | .error why => [s!"{what}: {why}"]
+    | .ok k => (k.faults ++ (if k.activations == 1 then [] else [s!"{k.activations} activations end with one left"]) ++
+        if k.steps == 0 || (k.again == 0 && what != "a reference one iteration alone forms" &&
+          what != "a name used again for an owner") then [s!"{k.steps} steps, {k.again} bound again"] else []).map
+        (s!"{what}: {·}")
+
+#eval expectNone "the references finished iterations leave" keptFaults
+-- The control: an activation that ends would end a scope a second time.
+#eval expectEq "the ends of the scopes forgotten" (keptFaults { ends := false }).isEmpty false
+
 /-! ## Controls -/
 
 /-- What stops each of the two ways between three iterations under a change. -/
