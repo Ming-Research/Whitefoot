@@ -204,7 +204,7 @@ theorem matchesEdge_sound (laws : StateLaws (siteStateSetting source)) {b : Bind
       SiteEdge [] b.frame.act st acts (arrival b) result (fun v => v = inputs b st) out := by
   simp only [matchesEdge, Bool.and_eq_true] at ok
   obtain ⟨⟨⟨support, shapes⟩, covered⟩, done⟩ := ok
-  obtain ⟨result, ran, after⟩ := Option.any_eq_true_iff.mp done
+  obtain ⟨result, ran, after⟩ := (Option.any_eq_true _ _).mp done
   have pinned : Pinned st (arrival b) (fun v => v = inputs b st) (inputs b st) :=
     ⟨rfl, rfl, by rintro _ rfl _ _ _; rfl⟩
   obtain ⟨out, run⟩ := replay_sound laws pinned ran
