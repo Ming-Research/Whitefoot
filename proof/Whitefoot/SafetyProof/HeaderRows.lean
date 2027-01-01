@@ -333,6 +333,63 @@ theorem headerStoresOnEdge (d : RowPart C P T) {out : Store} {es : List RowEvent
 
 #print axioms headerStoresOnEdge
 
+/-- A comparison machine can have its own trace and step numbers.
+Only its stack's children affect which results remain to be joined. -/
+theorem boundaryReads {Q : Type} {m : Machine SourcePt} {b : Machine Q}
+    (point : SourcePt → Q) (frames : List (Frame SourcePt) → List (Frame Q))
+    (steps : StrandId → Nat → Nat)
+    (children : ∀ i fs, ((frames fs).any fun g => g.children.contains i) =
+      fs.any fun f => f.children.contains i)
+    (view : b.store = m.asSource.store) (objects : b.objects = m.objects)
+    (ended : b.ended = m.ended) (host : b.endedByHost = m.endedByHost)
+    (stacks : b.strands = m.strands.map (InOrder.strand point frames steps)) :
+    SequentialArrivals.Reads (InOrder.strand point frames steps) m b := by
+  refine ⟨?_, objects, ended, host, stacks, fun _ => rfl, fun _ => rfl, fun _ => rfl, ?_, ?_⟩
+  · intro o
+    rw [view]
+    have same : storeHandles (m.store.renamed (viewNames m.running)) = storeHandles m.store := by
+      unfold storeHandles Store.renamed
+      rw [List.flatMap_map]
+      refine congrArg (List.flatMap · m.store.roots) ?_
+      funext x
+      obtain ⟨r, v⟩ := x
+      cases v <;> rfl
+    exact congrArg (List.count o) same
+  · intro x o
+    change (InOrder.mode point x.mode).begun o = x.mode.begun o
+    cases x.mode <;> rfl
+  · intro i
+    unfold Machine.joinsLater
+    rw [stacks, List.any_map]
+    refine congrArg (List.any m.strands) (funext fun x => ?_)
+    have waits : (InOrder.mode point x.mode).joins i = x.mode.joins i := by cases x.mode <;> rfl
+    change ((InOrder.mode point x.mode).joins i || (frames x.frames).any fun g => g.children.contains i) = _
+    rw [waits, children] <;> rfl
+
+theorem boundaryDistinct {Q : Type} {m : Machine SourcePt} {b : Machine Q}
+    {strand : Strand SourcePt → Strand Q} (same : SequentialArrivals.Reads strand m b)
+    (view : b.store = m.asSource.store) (original : m.Distinct) : b.Distinct := by
+  constructor
+  · rw [view]
+    have keys : m.asSource.store.roots.map Prod.fst =
+        (m.store.roots.map Prod.fst).map (viewNames m.running) := by
+      change (m.store.roots.map fun x => (viewNames m.running x.1, x.2.renamed (viewNames m.running))).map
+        Prod.fst = _
+      rw [List.map_map, List.map_map] <;> rfl
+    rw [keys]
+    exact List.Pairwise.map _ (fun a b ne eq => ne (viewNames_injective _ a b eq)) original.roots
+  · rw [view]
+    exact original.acts
+  · rw [same.objects]
+    exact original.objects
+  · rw [same.strands, List.map_map]
+    have ids : (fun st : Strand Q => st.id) ∘ strand = fun st => st.id := funext same.id
+    rw [ids]
+    exact original.strands
+
+#print axioms boundaryReads
+#print axioms boundaryDistinct
+
 section Projection
 
 open Strands
@@ -413,8 +470,10 @@ theorem physicalCountAtCut {m : Machine SourcePt} {b : Machine P} {k : InOrder.K
     (turns : ∀ i < cut, ProjectedTurn S (qs i))
     (captures : ∀ i < cut, S.Carries (qs i) (sources i) (qs (i + 1)))
     (same : SequentialArrivals.Reads strand m b) (kept : k.Stands b.store)
-    (carry : k.Carries b (qs cut)) (once : b.Distinct) (unique : (qs cut).Distinct)
+    (carry : k.Carries b (qs cut)) (view : b.store = m.asSource.store)
+    (original : m.Distinct) (unique : (qs cut).Distinct)
     (live : m.ended = none) : HandlesCountedIn m := by
+  have once := boundaryDistinct same view original
   have active := same.ended.trans live
   have running : (qs cut).ended = none := carry.ended.symm.trans active
   exact same.counted (kept.counted carry once unique active
