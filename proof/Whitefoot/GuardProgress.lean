@@ -26,10 +26,7 @@ theorem checked {A : Type} {w : Walk T A} (ok : Walk.sound w tape = true)
     | ok => exact l
     | error why => cases why <;> first | exact ⟨rfl,l⟩ | cases ok
 
-def guardResult : Held → Row Bool
-  | .owned (.agg false 1 .nil) => .finish (.goto true)
-  | .owned (.agg false 0 .nil) => .finish (.goto false)
-  | _ => .outside "a guard that is no Bool"
+abbrev guardResult := guardAnswer
 
 variable [DecidableEq T] {R : WalkState T → Test → Prop}
 abbrev Tests (R : WalkState T → Test → Prop) (t : WalkState T) (k : Unit → Row Bool) := R t (rowTest (k ()))

@@ -901,7 +901,8 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
       | (rename_i _ hw; have out := w.writes (w.drop exit leave (by
            rw [Machine.emit_store]
            exact checked (fun none => by first | (cases none; done) | simp_all) (by assumption))) hw own
-         exact w.resume out hs ok hid e hp hsteps running same hh attempt rfl)
+         exact w.resume out hs ok hid e hp hsteps running same hh attempt
+           (by first | rfl | simp_all only [List.isEmpty_cons, Bool.false_eq_true]))
   case tail entry args rel =>
     split at ok
     · cases ok

@@ -520,6 +520,7 @@ inductive TestAlong (f : Root → Root) : Test → Test → Prop
 
 /-- An atomic statement's header, its places under their other names. -/
 structure HeaderAlong (f : Root → Root) (h h' : Atomic) : Prop where
+  resultBinding : h'.resultBinding = h.resultBinding
   beside : h'.beside = h.beside
   readOnly : h'.readOnly = h.readOnly
   words : h'.words = h.words.map (Place.renamed f)
@@ -750,22 +751,33 @@ theorem header_along {act act' : ActId} (names : ∀ n, f (.binding act n) = .bi
     (src : Source) (pt : SourcePt) (pi : PosInfo) (readOnly : Bool) (beside : List ObjId) :
     HeaderAlong f { atomicHeader prm src pt act pi readOnly with beside }
       { atomicHeader prm src pt act' pi readOnly with beside } where
+  resultBinding := rfl
   beside := rfl
   readOnly := rfl
   words := rfl
   test _ := by
     simp only [atomicHeader]
     split
-    · refine rowTest_along (expr_along names _ fun h => ?_)
-      cases h with
-      | ref _ _ => exact .outside _
-      | range _ _ _ => exact .outside _
-      | owned v =>
-        simp only [Held.renamed]
-        split
-        · exact .finish (.goto _)
-        · exact .finish (.goto _)
-        · exact .outside _
+    · have answer : ∀ h : Held, Follows f (guardAnswer h) (guardAnswer (h.renamed f)) := by
+        intro h
+        cases h with
+        | ref _ _ => exact .outside _
+        | range _ _ _ => exact .outside _
+        | owned v =>
+          simp only [Held.renamed]
+          unfold guardAnswer
+          split
+          · exact .finish (.goto _)
+          · exact .finish (.goto _)
+          · exact .outside _
+      apply rowTest_along
+      split
+      · rename_i name _
+        have eq : Place.binding act' name = (Place.binding act name).renamed f := by
+          simp only [Place.binding, Place.renamed, names]
+        rw [eq]
+        exact .read _ fun v _ => answer v
+      · exact expr_along names _ answer
     · exact .result true
 
 section Statements

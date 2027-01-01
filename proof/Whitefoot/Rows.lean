@@ -2351,6 +2351,13 @@ def guardCallPhase : Nat := 17
 def guardScope (pi : PosInfo) (pt : SourcePt) : List (String × String) :=
   boundIn pi.stmt 0 (pt.pos ++ [0]) ++ pi.scope
 
+/-- Inline guards and returned guard calls accept exactly the same
+two nullary variants. -/
+def guardAnswer : Held → Row Bool
+  | .owned (.agg false 1 .nil) => .finish (.goto true)
+  | .owned (.agg false 0 .nil) => .finish (.goto false)
+  | _ => .outside "a guard that is no Bool"
+
 /-- The header depends on the statement and activation. Reading the handles
 determines the target and the objects beside it independently of this test.
 The guard is read in the scope of the statement's block, so it may name each
@@ -2361,16 +2368,38 @@ def atomicHeader (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     if callsFunction prm src pt.fn g then some (hiddenName "guard" pt.pos) else none
   let test : Test := match atomicGuard? pi.stmt with
     | some g =>
-      let answer : Held → Row Bool := fun h =>
-        match h with
-        | .owned (.agg false 1 .nil) => .finish (.goto true)
-        | .owned (.agg false 0 .nil) => .finish (.goto false)
-        | _ => .outside "a guard that is no Bool"
       rowTest (match resultBinding with
-        | some name => .read (Place.binding act name) answer
-        | none => withExpr prm src act (guardScope pi pt) pi.fuel g answer)
+        | some name => .read (Place.binding act name) guardAnswer
+        | none => withExpr prm src act (guardScope pi pt) pi.fuel g guardAnswer)
     | none => .result true
   { readOnly, resultBinding, test := fun _ => test }
+
+/-- The decision reads the delivered Boolean exactly once. No argument
+or guard operand is re-evaluated at the point of effect. -/
+theorem atomicHeader_delivered {prm : RowParams} {src : Source} {pt : SourcePt}
+    {act : ActId} {pi : PosInfo} {ro : Bool} {name : String} {store : Store} {b : Bool}
+    (selected : (atomicHeader prm src pt act pi ro).resultBinding = some name)
+    (live : act ∈ store.acts)
+    (value : store.get? (Place.binding act name) = some (.owned (.bool b)))
+    (holding : List ObjId) (seen : List Held) :
+    evalTest holding ((atomicHeader prm src pt act pi ro).test seen) store [] =
+      .ok (b, [{ kind := .read, place := Place.binding act name }]) := by
+  have defined : Access.defined { kind := .read, place := Place.binding act name } store holding = true := by
+    have held : store.holds (Place.binding act name) = true := by simp [Store.holds, value]
+    have exists_ : store.placeExists (Place.binding act name) = true := by
+      change (store.acts.contains act && true && true) = true
+      simp [live]
+    simp only [Access.defined, exists_, held, Bool.or_true, Bool.true_and]
+    rfl
+  simp only [atomicHeader] at selected
+  cases hg : atomicGuard? pi.stmt with
+  | none => simp [hg] at selected
+  | some g =>
+    rw [hg] at selected
+    simp only [atomicHeader, hg, selected, rowTest]
+    rw [evalTest]
+    simp only [defined, value]
+    cases b <;> rfl
 
 /-- Recover the header at a point, but for the objects beside its target,
 which the row reads from the handles. A point without a header cannot begin
