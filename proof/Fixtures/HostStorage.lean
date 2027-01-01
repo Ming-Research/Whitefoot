@@ -1,5 +1,6 @@
 import Fixtures.HostRequests
 import Whitefoot.Prelude.ReaderCode
+import Whitefoot.TargetLayout
 
 /-! # Storage of the executed program
 
