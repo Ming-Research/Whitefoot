@@ -8,6 +8,7 @@ public import Whitefoot.DescribeProof.Expressions.Walking
 public import Whitefoot.DescribeProof.Forms.Evaluating
 public import Whitefoot.DescribeProof.Forms.Names
 public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.HeldReferences.Access
 public import Whitefoot.ExchangeDestination
 public import Whitefoot.StateProof.Values
 
@@ -57,6 +58,45 @@ def _root_.Kernel.ExchangeOrigin.Site.readEvents {σ : StateSetting} (e : Exchan
     List RowEvent :=
   [.access { kind := .read, place := e.p } none, .access { kind := .read, place := e.q } none]
 
+/-- The first put preserves the entry and placement used to recover
+formal captures. Extract this from the actual step at a covered input. -/
+theorem exchange_same {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ}
+    {l : PlaceAt} {right fst : String} {act : Act σ} {v : SValuation}
+    (written : l.writing right fst = some act) (step : ActTaken σ st v a b act) :
+    a.sameBut b := by
+  cases via : l.through with
+  | some ref =>
+    simp only [PlaceAt.writing, via, Option.some.injEq] at written
+    subst act
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, same, _⟩ := step
+    exact same
+  | none =>
+    simp only [PlaceAt.writing, via] at written
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 written
+    obtain ⟨_, _, _, _, _, _, same, _⟩ := step
+    exact same
+
+open HeldReferences in
+/-- Prior storage for the reference that the right read selected.
+These facts concern only the store before the first edit. -/
+def ExchangeBacking {σ : StateSetting} (e : ExchangeOrigin.Site σ) (v : SValuation) : Prop :=
+  ∀ tg g tr ty,
+    (e.read.targetsOf e.read.nodes.length e.ref).filter (RefTarget.selected v (evalAll σ v e.read)) = [tg] →
+    throughPlace σ e.read v e.atReads.store e.ref tg e.right.path = some e.q →
+    contentIn (evalAll σ v e.read) (e.read.canon e.ref) = some g →
+    e.read.tyOf (e.read.canon e.ref) = some tr → σ.referent tr = some ty →
+    selectedPlace σ e.atReads.store (contentIndex (evalAll σ v e.read)) ty g (e.right.path.canonical e.read.canon) =
+      some e.q →
+    ∃ A, Aligned σ e.atReads.store A ∧ HeldReferences.Reached σ e.atReads.store A e.p e.ty ∧
+      ReferentThere σ e.atReads.store ty g ∧
+      (∀ x ∈ g.typedPlaces ty, HeldReferences.Placed σ e.atReads.store A x) ∧
+      Spares e.p (some (.owned e.y)) (some g) ∧
+      (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces e.read e.atReads tg.root, ∃ q, x.1 = u.1.below q ∧
+        TypeLeads σ (tagsAt e.atReads.store u.1) u.2 q x.2) ∧
+      ∀ d, e.read.formal? tg.root = some d → ∃ c k t, e.atReads.capture d = some c ∧
+        e.read.rootVer tg.root = some k ∧ e.read.tyOf k = some t ∧ ReferentThere σ e.atReads.store t c ∧
+        (∀ x ∈ c.typedPlaces t, HeldReferences.Placed σ e.atReads.store A x) ∧ Spares e.p (some (.owned e.y)) (some c)
+
 open StateProof.Growing StateProof.Extend FormsProof HeldReferences in
 /-- The first write changes the store but retains the reference node
 and its selection. Use the old typed paths for that exact selection
@@ -67,30 +107,22 @@ theorem exchange_resolved {σ : StateSetting} (laws : StateLaws σ) (e : Exchang
     (write : Writes.Wrote e.read (e.read.perform e.put) e.atReads z root old bt base e.p steps (some (.owned e.y)))
     (same : e.atReads.sameBut b) (put : e.atReads.store.put e.p (some (.owned e.y)) = some b.store)
     (memo : evalAll σ z e.read = evalAll σ v e.read) (places : z.place = v.place) (took : z.took = v.took)
-    {A : Place → σ.Ty → Prop} (aligned : Aligned σ e.atReads.store A)
-    (led : HeldReferences.Reached σ e.atReads.store A e.p e.ty)
-    (replacement : typedHeld σ (.owned e.y) e.ty = true)
-    {tg : RefTarget} {g : Held} {tr ty : σ.Ty}
-    (one : (e.read.targetsOf e.read.nodes.length e.ref).filter (RefTarget.selected v (evalAll σ v e.read)) = [tg])
-    (value : contentIn (evalAll σ v e.read) (e.read.canon e.ref) = some g)
-    (type : e.read.tyOf (e.read.canon e.ref) = some tr) (refers : σ.referent tr = some ty)
-    (was : ReferentThere σ e.atReads.store ty g)
-    (placed : ∀ x ∈ g.typedPlaces ty, HeldReferences.Placed σ e.atReads.store A x)
-    (spared : Spares e.p (some (.owned e.y)) (some g))
-    (paths : ∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces e.read e.atReads tg.root, ∃ q, x.1 = u.1.below q ∧
-      TypeLeads σ (tagsAt e.atReads.store u.1) u.2 q x.2)
-    (formal : ∀ d, e.read.formal? tg.root = some d → ∃ c k t, e.atReads.capture d = some c ∧
-      e.read.rootVer tg.root = some k ∧ e.read.tyOf k = some t ∧ ReferentThere σ e.atReads.store t c ∧
-      (∀ x ∈ c.typedPlaces t, HeldReferences.Placed σ e.atReads.store A x) ∧ Spares e.p (some (.owned e.y)) (some c))
-    (address : throughPlace σ (e.read.perform e.put) z b.store e.ref tg e.right.path = some e.q)
-    (temporary : TemporaryResolves σ (e.read.perform e.put) z b e.ref) :
+    (captured : ExchangeOrigin.Captured e v)
+    (saved : ValueTyped e.read v (e.name ++ " operand 1"))
+    (backing : ExchangeBacking e v)
+    (dest : ExchangeOrigin.Destination (e.read.perform e.put) b z e.ref e.right.path e.q) :
     ExchangeOrigin.Resolved e (e.read.perform e.put) b z := by
+  obtain ⟨tg, one, oldAddress⟩ := (captured.rightPlace.2 e.ref e.indirect).1
+  obtain ⟨g, tr, ty, value, type, refers, sel⟩ := HeldReferences.through_parts oldAddress
+  obtain ⟨_, aligned, led, was, placed, spared, paths, formal⟩ :=
+    backing tg g tr ty one oldAddress value type refers sel
+  have replacement := saved _ _ captured.right captured.rightType
   have carry : Carried e.read (e.read.perform e.put) v z :=
     ⟨wf, write.wf.wellFormed, write.rooted.adds, write.rooted.known, fun _ _ => by rw [write.rooted.canon],
       fun _ _ => by rw [memo], took, places⟩
   have node := has_of_tyOf type
   have now := (filter_carried carry (known_of_content value) node).trans one
-  refine ⟨⟨⟨tg, now, address⟩, temporary⟩, ?_⟩
+  refine ⟨dest, ?_⟩
   intro target selected
   cases (List.cons.inj (now.symm.trans selected)).1
   exact exchange_storage (ref := e.ref) (r := tg.root) (g := g) (ty := ty) laws wf write same put aligned led
@@ -126,8 +158,8 @@ theorem exchange_target_type {σ : StateSetting} {e : ExchangeOrigin.Site σ}
 
 /-- Retain both singleton reads and the first write, including their known
 outputs. The second write uses the saved left name across the first edit.
-Only the resolution and storage paths are required at the intermediate
-arrival. The unit act leaves the resulting history unchanged. -/
+The old storage paths are transported across that edit. The destination
+must still resolve in the intermediate store. The unit act leaves the resulting history unchanged. -/
 theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     {strand : Strand SourcePt} {w : Witness R} {permits : HostPermits} {received : start.Formed}
@@ -173,7 +205,8 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
       evalAll (R.setting src) z e.read = evalAll (R.setting src) v e.read →
       z.place = v.place → z.took = v.took →
       ∀ root old ty base path, Writes.Wrote e.read (e.read.perform e.put) e.atReads z root old ty base e.p path
-        (some (.owned e.y)) → ExchangeOrigin.Resolved e (e.read.perform e.put) mid z)
+        (some (.owned e.y)) → ExchangeBacking e v ∧
+          ExchangeOrigin.Destination (e.read.perform e.put) mid z e.ref e.right.path e.q)
     (put : middle.put e.q (some (.owned e.x)) = some store) :
     let acts := [e.i, e.j, e.put, e.last, Act.lit e.name .unit e.unitTy]
     let events := e.readEvents ++ (changeRecords e.p (some (.owned e.y)) ++ changeRecords e.q (some (.owned e.x)))
@@ -220,7 +253,11 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
     intro z hz cv
     obtain ⟨v, hv, before, memo, place, took, root, _, old, ty, base, path, change⟩ :=
       exchange_wrote laws wf e.writeLeft formed.1 first placed edit (fun w hw cw => (writtenLeft w hw cw).1) hz cv
-    exact second mid out first same placed next z hz cv v hv before memo place took root old ty base path change
+    obtain ⟨backing, dest⟩ :=
+      second mid out first same placed next z hz cv v hv before memo place took root old ty base path change
+    obtain ⟨_, _, step⟩ := FormsProof.prepare_one first v hv before
+    exact exchange_resolved laws e wf change (exchange_same e.writeLeft step) edit memo place took
+      (both v hv before) (sy v hv before).2 backing dest
   have single : e.read.actsFormed [e.put] = true := Bool.and_eq_true_iff.mpr ⟨formed.1, rfl⟩
   have saved := FormsProof.valued_kept laws first wf single
     (rootless_one (writing_rootless _ _ _ _ e.writeLeft))
