@@ -28,7 +28,13 @@ theorem processType :
     DeclId.ofRef std (.decl ⟨std, ["process"]⟩ "ExitStatus") = .host "std::process::ExitStatus" := by
   decide +kernel
 
-private def probeValue := (finishEntry moduleParams instances supplied typedProgram heapUnit entryWalk).isEmpty
+private def probeValue := decide (
+    entryWalk.functions =
+      [(⟨.decl ⟨[], []⟩ "main", [], []⟩, none),
+       (⟨.decl ⟨[], []⟩ "total", [], []⟩, some 0),
+       (⟨.decl ⟨std, ["process"]⟩ "exit_status", [], []⟩, some 0)] ∧
+    entryWalk.ended = true) &&
+    (finishEntry moduleParams instances supplied typedProgram heapUnit entryWalk).isEmpty
 
 open Lean in
 run_meta do

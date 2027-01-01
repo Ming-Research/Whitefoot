@@ -508,6 +508,56 @@ def cond1 (l3 : L3Params) (sort : DeclSort) (name : String) (role : String) (sit
 def conflictText (c : DeclClass) (origin : String) : List String :=
   [c.domain.text, c.text, origin]
 
+/-- Stable ordering by a source position or domain rank. The kernel
+reduces the existing structural insertion sort. Executable judgments use
+the same merge sort as the library. -/
+def byRank {α : Type} (xs : List α) (rank : α → Nat) : List α :=
+  Modules.sortBy (fun a b => decide (rank a < rank b)) xs
+
+def byRankFast {α : Type} (xs : List α) (rank : α → Nat) : List α :=
+  xs.mergeSort fun a b => decide (rank a ≤ rank b)
+
+private theorem insertAtRank {α : Type} (rank : α → Nat) (a : α) (left right : List α)
+    (before : ∀ b ∈ left, rank b < rank a) (after : ∀ b ∈ right, rank a ≤ rank b) :
+    Modules.insertBy (fun x y => decide (rank x < rank y)) a (left ++ right) =
+      left ++ a :: right := by
+  induction left with
+  | nil =>
+    cases right with
+    | nil => rfl
+    | cons b bs => simp [Modules.insertBy, Nat.not_lt.mpr (after b List.mem_cons_self)]
+  | cons b bs ih =>
+    simp only [List.cons_append, Modules.insertBy, decide_eq_true (before b List.mem_cons_self),
+      if_true, ih (fun x h => before x (List.mem_cons_of_mem b h))]
+
+@[csimp] theorem byRank_eq_fast : @byRank = @byRankFast := by
+  funext α xs rank
+  let le := fun x y : α => decide (rank x ≤ rank y)
+  have trans : ∀ a b c, le a b → le b c → le a c := by
+    simp only [le, decide_eq_true_eq]
+    exact fun _ _ _ => Nat.le_trans
+  have total : ∀ a b, (le a b || le b a) = true := by
+    simp only [le, Bool.or_eq_true, decide_eq_true_eq]
+    exact fun _ _ => Nat.le_total _ _
+  change List.foldr (Modules.insertBy (fun x y => decide (rank x < rank y))) [] xs = xs.mergeSort le
+  induction xs with
+  | nil => simp
+  | cons a xs ih =>
+    obtain ⟨l, r, whole, tail, earlier⟩ := List.mergeSort_cons trans total a xs
+    have sorted := List.pairwise_mergeSort trans total (a :: xs)
+    rw [whole] at sorted
+    rw [List.foldr_cons, ih, tail, whole]
+    apply insertAtRank
+    · intro b hb
+      exact Nat.lt_of_not_ge (by simpa [le] using earlier b hb)
+    · intro b hb
+      exact of_decide_eq_true ((List.pairwise_cons.mp (List.pairwise_append.mp sorted).2.1).1 b hb)
+
+theorem mem_byRank {α : Type} {xs : List α} {rank : α → Nat} {x : α} :
+    x ∈ byRank xs rank ↔ x ∈ xs := by
+  rw [byRank_eq_fast]
+  exact List.mem_mergeSort
+
 -- spec TYPE-6 93682f791f88f2e2
 /-- Condition 3: the prelude declarations a declaration of these classes
 competes with, in the domain order; a declaration never shares a module's
@@ -515,8 +565,8 @@ inventory with the prelude, so they compete only within a use class. -/
 def preludeConflicts (pr : Modules.Params) (l3 : L3Params) (name : String) (cs : List DeclClass) :
     List (DeclClass × String) :=
   let ps := prelClasses pr l3 name
-  (cs.flatMap fun c => (ps.filter fun q => competes c q false).map fun q => (q, s!"prelude::{name}")).mergeSort
-    fun a b => decide (a.1.domain.rank ≤ b.1.domain.rank)
+  byRank (cs.flatMap fun c => (ps.filter fun q => competes c q false).map fun q => (q, s!"prelude::{name}"))
+    (·.1.domain.rank)
 
 -- spec TYPE-6 5b096756c6e2fb38
 /-- Condition 2: an arm's field binder that is not fresh: its spelling is its

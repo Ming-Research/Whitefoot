@@ -455,7 +455,7 @@ def introducedExchanges (sc : NameScope) (sub : Ty → Ty) : List (Nat × Locate
       (rawExchanges isc (sub ∘ rename)).map fun (_, _, q) => (i, q)
 
 def inSourceOrder (qs : List LocatedQuestion) : List LocatedQuestion :=
-  qs.mergeSort (fun a b => decide (a.2.start ≤ b.2.start))
+  byRank qs (·.2.start)
 
 /-- The generic list precedes ordinary parameters, results and fields.
 Use each introduction's or function parameter's ordinal there. A path
@@ -464,7 +464,7 @@ def headerQuestions (qs : List LocatedQuestion) (raw : List (Option Nat × Locat
     (members : List (Nat × LocatedQuestion)) : List LocatedQuestion :=
   let formals := raw.filterMap fun (owner, q) => owner.map (·, q)
   let other := raw.filterMap fun (owner, q) => if owner.isNone then some q else none
-  let ordered := (members ++ formals).mergeSort fun a b => decide (a.1 ≤ b.1)
+  let ordered := byRank (members ++ formals) Prod.fst
   ordered.map Prod.snd ++ inSourceOrder (qs ++ other)
 
 /-- Read the exchanges a field type's function arguments write from the
