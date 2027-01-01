@@ -100,7 +100,7 @@ theorem steps_own {p : Tree} (is : p.prod = "place") (mem : placeExpr p ∈ type
     obtain ⟨base, eq, _, _, _⟩ := extra
     have h : p = .node "borrow_expr" [wordLeaf "&", base] := by simpa [placeExpr, borrowOf] using eq
     rw [h] at is
-    cases is
+    exact absurd (show "borrow_expr" = "place" from is) (by decide)
   unfold sourceTrees statementParts at mem
   dsimp only at mem
   simp only [List.mem_append] at mem

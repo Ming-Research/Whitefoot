@@ -883,7 +883,8 @@ theorem ranged {t s : Tree} {x : Tok} {steps above rest : List Tree} {run : RunB
   rw [List.getLast?_concat] at last
   cases last
   have base : run.base.kids = .node "pbase" [.leaf x] :: above := by
-    rw [base, Tree.kids, List.dropLast_concat]
+    rw [base]
+    exact List.dropLast_concat
   refine ⟨x, steps, kids, ?_, ?_⟩
   · rw [whole]
     rcases takes with (⟨x', steps', kids', takes, _⟩ | ends) | takes

@@ -80,7 +80,6 @@ def selections : Bool :=
         boundedIn (secondCasePr fn j) p && variantsProved (secondCasePr fn j) p &&
           stepsTyped secondCaseCells b p && !namesPart p
 
-set_option maxRecDepth 100000 in
 private theorem selections_ok : selections = true := by decide +kernel
 
 private theorem selection_at {fn j : Nat} {b : Body String} {nd : Node String}

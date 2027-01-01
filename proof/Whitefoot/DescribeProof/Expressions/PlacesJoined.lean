@@ -386,6 +386,12 @@ theorem foundCut_of (given : OperandPremises env start received m prior s f K fn
   acts := ⟨name, fuel, acts, st, b, held, found, given.edge edge, placed, taken, rfl⟩
   row := given.inRow (K.edge_after ((Formed.walks_rootless rd fuel).place _ _ _ found) edge taken) beside
 
+/-- `placeNeeds_of` of every place the function reads. -/
+theorem placeCuts_of (given : OperandPremises env start received m prior s f K fn rd q written)
+    (facts : CutFacts R src m prior s f fn rd q written) : PlaceCuts K fn rd q written :=
+  fun is walked => fun found => fun uses => fun edge placed =>
+    placeNeeds_of given facts is walked found uses edge placed
+
 /-- A root that a place's acts reach with no reference is a binding of the activation, and
 no parameter's referent. -/
 theorem root_ordinary (given : OperandPremises env start received m prior s f K fn rd q written) {p : Tree}
@@ -422,7 +428,7 @@ theorem places_found (given : OperandPremises env start received m prior s f K f
   obtain ⟨w, permits, prem⟩ := given.premises
   have rootless : Formed.Rootless acts := (Formed.walks_rootless rd fuel').place _ _ _ found
   refine (place_taken given atoms le is walked found edge placed
-    (placeNeeds_of given facts) (uses_self at_) stands).says_stood ?_
+    (placeCuts_of given facts) (uses_self at_) stands).says_stood ?_
   intro c out row evs taken beside v kp holds covers says
   refine ⟨says, fun there use => ?_, says.keys⟩
   have edge1 := K.edge_after rootless edge taken
@@ -477,7 +483,7 @@ theorem runs_found (given : OperandPremises env start received m prior s f K fn 
   | succ fuel' =>
   obtain ⟨bs, at1, ls, lo, us, hi, ty, form, parts, rfl⟩ := run_cases gives
   have ran := run_taken (target := []) given atoms le borrowed is mem origin parts edge placed
-    (placeNeeds_of given facts) (runNeeds_of given facts parts is borrowed mem origin edge placed) stands
+    (placeCuts_of given facts) (runNeeds_of given facts parts is borrowed mem origin edge placed) stands
   refine Evaluated.map (g := fun h => h) (g' := fun h => h) ran ?_ fun x y same => ?_
   · rintro st1 _ v h ⟨⟨rb, es, ks, rfl⟩, content⟩
     refine ⟨content, fun t type => ?_⟩
