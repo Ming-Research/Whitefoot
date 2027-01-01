@@ -703,6 +703,9 @@ permission compares that read, or rests on an invariant of the loop, and the
 permission refuses a proof that rests on an earlier iteration. Loops with such
 an invariant were refused with and without a certificate (run 53064107412). A
 type invariant does not help: after the append it is no longer known at the
-loop's head (run 53065998446). A `Box` replaced beside a row behind its
-pointer meets that row whatever the range, an empty one included (run
-53072050542). Should one exist, the outer loop runs in order.
+loop's head (run 53065998446). An empty range of `w`, which needs no length, is
+rejected with a certificate and refused overlap without one; a `Box` replaced
+beside a row behind its pointer meets that row whatever the range (run
+53072050542). A guard that reads the length inside the iteration was not run;
+that the permission refuses it is inferred from PAR-2. Should such a loop
+exist, it runs in order and the loop in its callee still splits.
