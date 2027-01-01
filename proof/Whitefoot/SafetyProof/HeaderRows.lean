@@ -414,13 +414,36 @@ open InOrder
 /-- After pairing, a body statement executes at the combined activation.
 A call still uses the saved member activation, and a returning point keeps
 its saved frames. -/
-def statementSpeaker (g : Frame (Point SourcePt)) : Frame (Point SourcePt) :=
+def statementSpeaker (g : Frame (InOrder.Point SourcePt)) : Frame (InOrder.Point SourcePt) :=
   { g with point := match g.point with
     | .member p a fs => if p.inside.isSome then .own p else .member p a fs
     | pt => pt }
 
+theorem statementSpeaker_call {g : Frame (InOrder.Point SourcePt)} {p : SourcePt}
+    {act : ActId} {fs : List (Frame SourcePt)} {starter : ActId}
+    (point : g.point = .member p act fs) (call : p.caller = some (.call starter)) :
+    statementSpeaker g = g := by
+  have outside : p.inside = none := by simp [SourcePt.inside, call]
+  unfold statementSpeaker
+  rw [point]
+  change { g with point := if p.inside.isSome then .own p else .member p act fs } = g
+  rw [outside]
+  change { g with point := InOrder.Point.member p act fs } = g
+  rw [← point]
+
+theorem statementSpeaker_return {g : Frame (InOrder.Point SourcePt)} {p : SourcePt}
+    {act : ActId} {fs : List (Frame SourcePt)} (point : g.point = .returning p act fs) :
+    statementSpeaker g = g := by
+  unfold statementSpeaker
+  rw [point]
+  change { g with point := InOrder.Point.returning p act fs } = g
+  rw [← point]
+
+#print axioms statementSpeaker_call
+#print axioms statementSpeaker_return
+
 def boundaryStack {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine SourcePt)
-    (fs : List (Frame SourcePt)) : List (Frame (Point SourcePt)) :=
+    (fs : List (Frame SourcePt)) : List (Frame (InOrder.Point SourcePt)) :=
   (stack nodes (fs.map (boundaryFrame m))).map statementSpeaker
 
 theorem boundaryTop {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine SourcePt)
@@ -479,9 +502,9 @@ theorem boundaryChildren {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine 
 theorem stackedReads {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine SourcePt)
     (steps : StrandId → Nat → Nat) :
     let frames := boundaryStack nodes m
-    SequentialArrivals.Reads (strand Point.own frames steps) m
-      (machine Point.own frames steps m.asSource) :=
-  boundaryReads Point.own (boundaryStack nodes m) steps
+    SequentialArrivals.Reads (strand InOrder.Point.own frames steps) m
+      (machine InOrder.Point.own frames steps m.asSource) :=
+  boundaryReads InOrder.Point.own (boundaryStack nodes m) steps
     (boundaryChildren nodes m) rfl rfl rfl rfl rfl
 
 #print axioms stackedReads
