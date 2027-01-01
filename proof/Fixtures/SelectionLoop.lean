@@ -7,6 +7,7 @@ import Fixtures.StatePlacesTesting
 import Whitefoot.RowActsStatements.Common
 import Whitefoot.Safety
 import Whitefoot.StateProof.Header.Differs
+import Whitefoot.StateProof.Header.SparseOverlay
 import Whitefoot.StateTypesProof
 
 /-!
@@ -39,8 +40,41 @@ the slot sequence itself or the tag of the entry. -/
 section
 open StateProof
 
-private def cellsAt97 (v : Int) : Owned :=
-  .keyed (.cell (Sparse.index [97]) (.full (.int 8 false v) .nil) (.nil false))
+private def at97 (v : Int) : Sparse :=
+  .cell (Sparse.index [97]) (.full (.int 8 false v) .nil) (.nil false)
+
+private def cellsAt97 (v : Int) : Owned := .keyed (at97 v)
+
+/- A wildcard payload update preserves the variant even when the other
+table contains a new entry, a removal or a consumed slot. -/
+example : (at97 7).overlay (at97 41) (Sparse.payloadFrom []) = some (at97 41) := by rfl
+
+private def emptySlots : Sparse := .nil false
+private def consumed : Sparse := .cell (Sparse.index [97]) .nil emptySlots
+
+example : emptySlots.overlay (at97 41) (Sparse.payloadFrom []) = some emptySlots := by rfl
+example : (at97 7).overlay emptySlots (Sparse.payloadFrom []) = some (at97 7) := by rfl
+example : consumed.overlay (at97 41) (Sparse.payloadFrom []) = some consumed := by rfl
+example : (at97 7).overlay consumed (Sparse.payloadFrom []) = some (at97 7) := by rfl
+
+private def beside97 (v : Int) : Sparse :=
+  .cell (Sparse.index [97]) (.full (.int 8 false v) .nil)
+    (.cell 0 (.full (.int 8 false 9) .nil) emptySlots)
+
+example : (beside97 7).overlay (at97 41) (Sparse.payloadFrom []) = some (beside97 41) := by rfl
+
+/- Whole entries can be added and removed. A raw integer cannot occupy
+an Option slot. -/
+example : emptySlots.overlay (at97 41) (fun _ b => b) = some (at97 41) := by rfl
+example : (at97 7).overlay emptySlots (fun _ b => b) = some emptySlots := by rfl
+example : (at97 7).overlay emptySlots (fun _ _ => some (.int 8 false 41)) = none := by rfl
+
+/- A suffix below the payload replaces only the selected field. -/
+private def pairAtZero (x y : Int) : Sparse :=
+  .cell 0 (.full (.agg false 0 (.full (.int 8 false x) (.full (.int 8 false y) .nil))) .nil) emptySlots
+
+example : (pairAtZero 7 9).overlay (pairAtZero 41 42) (Sparse.payloadFrom [0]) =
+    some (pairAtZero 41 9) := by rfl
 
 example : (cellsAt97 7).setAt [Sparse.index [97], 0] (some (.int 8 false 41)) =
     some (cellsAt97 41) := by rfl
