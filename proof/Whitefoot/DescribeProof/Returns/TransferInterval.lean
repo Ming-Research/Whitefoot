@@ -284,6 +284,7 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
       (letI := R.bodyTypes src
        ∀ (i : Nat) (x : Access), (RowEvent.accesses evs)[i]? = some x → x.writes = true → W.Old x.place.root →
          (∀ name, x.place.root ≠ .constant name) → Standing x.place.root v.store →
+         FirstRowWrite (turn last history) prior.length later.length evs i x.place →
          ∀ d ∈ writeEntryPlaces v.store W.body g.act, d.covers x.place = true →
            StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src) a g.act x.place))
     (ran : (w.realized src env start received).result n under f = .ok out evs ctl) :
@@ -306,10 +307,10 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
         (by rw [atN]; exact ran)
     · refine F.keeps_outside_of (f := f) (st := under) (ctl := ctl) (evs := evs)
         (by rw [atN]; exact run) (by rw [atN]; exact ran) ?_
-      intro i x at_ writes old d hd over
+      intro i x at_ writes old untouched d hd over
       have alive := old.2.2
       rw [atV] at alive
-      have seen := placed i x at_ writes old.1 old.2.1 alive d (by rw [P.act]; exact hd) over
+      have seen := placed i x at_ writes old.1 old.2.1 alive untouched d (by rw [P.act]; exact hd) over
       rw [← atA, P.act] at seen
       exact seen
   have edits := transfer_roots F (by rw [atV]; exact P.stored)

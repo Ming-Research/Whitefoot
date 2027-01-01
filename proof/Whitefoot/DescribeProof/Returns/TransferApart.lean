@@ -32,6 +32,7 @@ def TransferReturn.FinalCoverage (t : TransferReturn R src env start prior)
       .ok out evs (.ret t.rs) →
     ∀ (i : Nat) (x : Access), (RowEvent.accesses evs)[i]? = some x → x.writes = true → W.Old x.place.root →
       (∀ name, x.place.root ≠ .constant name) → Standing x.place.root t.next.store →
+      FirstRowWrite (turn m prior) t.since.length t.later.length evs i x.place →
       ∀ d ∈ writeEntryPlaces t.next.store body t.fresh.act, d.covers x.place = true →
         StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
           t.first t.fresh.act x.place
@@ -54,7 +55,7 @@ theorem TransferReturn.apart_of_observations (pr : DescribePremises w permits sr
     t.WritesApart := by
   letI := R.bodyTypes src
   let c := t.calling
-  obtain ⟨fn, body, b, since, out, evs, _, current, P, L, ended⟩ := t.handoff pr free so
+  obtain ⟨fn, body, b, since, out, evs, history, current, P, L, ended⟩ := t.handoff pr free so
   let W := replacing (w.realized src env start received) c.made c.s t.strand c.g t.callers fn body
   have inner := t.returns.before
   have subA := P.within.trans inner
@@ -111,7 +112,9 @@ theorem TransferReturn.apart_of_observations (pr : DescribePremises w permits sr
         exact (recorded ⟨x, sub.trans (List.suffix_cons _ _), step⟩).elim
       exact (inner.eq_of_length_le (Nat.le_of_not_lt lt)).symm
     have suffix : (m :: t.n :: t.later) <:+ m :: prior := ⟨[], congrArg (List.cons m) eq.symm⟩
-    exact absent (.inr (final eq (fun step => recorded ⟨m, suffix, step⟩) fn body current out evs L.ran))
+    have placed := final eq (fun step => recorded ⟨m, suffix, step⟩) fn body current out evs L.ran
+    rw [history] at placed
+    exact absent (.inr placed)
   rw [← stores, ended] at edits
   rw [ended] at taken
   have kept : ∀ p : Place, W.Old p.root → a2.store.get? p = out.get? p := fun p old =>
