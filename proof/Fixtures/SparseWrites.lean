@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.SelectionBase
 import Whitefoot.DescribeProof.Returns.SelectedMoves
 import Whitefoot.DescribeProof.SavedPlaces.EntriesRead
 import Whitefoot.ChapterSettingProof.SelectionLayout
@@ -27,6 +28,7 @@ open StateProof
 
 open Addresses
 
+#print axioms DescribeProof.Returns.selection_move_store
 #print axioms DescribeProof.Returns.selected_move
 #print axioms DescribeProof.Returns.OrdinarySelection.after_arguments
 #print axioms DescribeProof.Returns.SelectedOperand.after_quiet
