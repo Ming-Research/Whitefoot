@@ -977,3 +977,33 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
   MemberEntry.machineHeader values atSite loop found lookup caller counter
 
 end LaunchRun
+
+namespace LaunchRun
+open Kernel Kernel.CallProof
+
+/-- The same predecessor and inherited redirect supply the bound words
+and all the saved references. No hypothesis about the header reads. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting code.code.base.source))} {h : HeaderInfo}
+    (lookup : (siteSym code.code.base.params code.code.base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {n : Counted} (counter : h.counted = some n) {lo hi : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lo,hi)) refs inside)) :
+    ∃ i : Fin j, ∃ parent : Strand SourcePt,
+      (ms i.val).strand? st.id = some parent ∧
+      stepBy code env (ms i.val) st.id = some (ms (i.val+1)) ∧
+      (∀ l, i.val < l → l < j → (ms l).strand? st.id = some st) ∧
+      let read := fun x => (ms i.val).store.get? (parent.reached (Place.binding (homeIn inside g.act x) x))
+      read n.root = some (.owned (.int 64 false lo)) ∧
+      read (hiddenName "upper" site.first) = some (.owned (.int 64 false hi)) ∧
+      lo < hi ∧ refs.map Prod.fst = usedRefs fn [site.first] ∧
+      ∀ x v, (x,v) ∈ refs → read x = some v :=
+  MemberEntry.guardReads inputs run L atSite loop found lookup counter caller
+
+end LaunchRun
