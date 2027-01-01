@@ -230,9 +230,9 @@ theorem operands_after (given : OperandPremises env start received m prior s f K
   have rootless : Formed.Rootless rest := fun act mem => (empties act mem).1
   have stay := places_stay taken rootless ⟨v, holds, covers⟩
   have placed1 : NamesPlaced rd.names f.readAct S c1 mid := by
-    intro _ _ _ x' r' scope'
+    intro _ _ _
     rw [← stay]
-    exact placed v holds covers x' r' scope'
+    exact placed v holds covers
   obtain ⟨v1, holds1, covers1, after⟩ := after_taken h.laws taken empties wf formed.1 (fun pre post split_ x' r' scope' => by
     subst split_
     have formed0 := formed.1
@@ -717,7 +717,7 @@ theorem own_base (given : OperandPremises env start received m prior s f K fn rd
     (root : at_.root = some r) (use : at_.InUse st later) (v : SValuation) (holds : out v)
     (covers : CoversUnder (R.setting src) st c v) (kp : KeyedPlace)
     (reached : Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v kp) (w : Owned)
-    (here : ownedAt c.store (Place.binding f.readAct r) = some w) :
+    (here : ownedAt c.store (rootPlace f.readAct r) = some w) :
     ∃ ver base, OwnBase (R.setting src) (R.params src) (R.source src) f.readAct r (reachedSteps (p.kids.drop 1))
       at_.path st c v ver base w := by
   obtain ⟨wit, permits, h⟩ := given.premises
@@ -730,10 +730,10 @@ theorem own_base (given : OperandPremises env start received m prior s f K fn rd
     rw [is]
     exact placed.after taken ((Formed.walks_rootless rd fuel).place _ _ _ found)
   obtain ⟨x, scope⟩ := direct_root found direct root
-  have own := edge1.named h.accepts h.reads h.laws given.fn_ listed scope
+  have own := edge1.based h.accepts h.reads h.laws given.based scope
   obtain ⟨ver, at_ver⟩ := Option.isSome_iff_exists.1 (use.1 direct r root)
   obtain ⟨base, type⟩ := Writes.version_typed (wellFormed_iff.1 (edge1.formed h.accepts h.reads h.laws).1) at_ver
-  have place := placed1 v holds covers x r scope
+  have place := placed1.base given.based holds covers scope
   have typed := (own_version_typed covers own.1 at_ver place (ownedAt_get here)).2 base type
   have used := use.direct direct root
   obtain ⟨more, row, offsets⟩ : ∃ more, RowLeads (R.params src) (R.source src) (offsetAt (R.setting src) st v) w

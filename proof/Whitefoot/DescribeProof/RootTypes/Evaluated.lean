@@ -168,10 +168,10 @@ theorem rootTyOf_back (hl : StateLaws σ) : ∀ {acts : List (Act σ)} {st : Sta
 
 /-! ## What the reading says -/
 
-/-- The roots of a state have the types of the names in scope, `B` giving each
+/-- The roots that names stand for have the names' types in a state, `B` giving each
 name's, and the root of a reference's referent the type it refers to. -/
 def Rooted (rd : ActReads σ) (B : String → Option σ.Ty) (st : State σ) : Prop :=
-  ∀ x r, rd.names.lookup x = some r → (∀ ty, st.rootTyOf r = some ty → B x = some ty) ∧
+  ∀ x r, rd.base x = some r → (∀ ty, st.rootTyOf r = some ty → B x = some ty) ∧
     ∀ u, rd.referent r = some u → ∀ ty, st.rootTyOf u = some ty → (B x).bind σ.referent = some ty
 
 theorem Rooted.along (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option σ.Ty} {st : State σ} (w : WF st)
@@ -189,7 +189,7 @@ structure PlaceTyped (rd : ActReads σ) (B : String → Option σ.Ty) (p : Tree)
   run : ∀ x above s rest held path run path' ty t u,
     p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest) →
     (∀ a ∈ above, hasNode a.kids "range_tail" = false) → hasNode s.kids "range_tail" = true →
-    Below above held path → (rd.names.lookup x.text).isSome = true →
+    Below above held path →
     runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))) = some run →
     StepsAs rest path' → State.startsAtOffset path' = true →
     rd.exprTy (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))) = some ty →
@@ -598,8 +598,7 @@ theorem place_reaches (hl : StateLaws σ) {rd : ActReads σ} {B : String → Opt
           rw [List.dropLast_concat]
         obtain ⟨held, above, reach⟩ := run_below hrun base no
         exact typed.run x _ s rest held above rb path ty t u
-          (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)) no (by simpa using ranged) reach
-          (by rw [hr]; rfl) hb (steps_as _ _ _ _ _ hsteps) (offset ty has) hty ht hu
+          (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)) no (by simpa using ranged) reach hb (steps_as _ _ _ _ _ hsteps) (offset ty has) hty ht hu
       · cases steps with
         | cons s rest =>
           dsimp only at h

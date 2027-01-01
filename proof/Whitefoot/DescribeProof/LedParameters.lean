@@ -116,8 +116,7 @@ theorem type_back (laws : StateLaws σ) {root : String} {ty : σ.Ty}
       rw [h.1] at entry
       simp [Act.formedIn, State.placementFresh, entry] at first
     | constant _ k =>
-      change root = State.constRootName k at h
-      rw [h] at entry
+      rw [h.1] at entry
       simp only [Act.formedIn, Bool.and_eq_true] at first
       obtain ⟨_, _, _, _, no, _⟩ := constantFormed_spec first.2
       exact absurd entry (Bool.eq_false_iff.1 no)

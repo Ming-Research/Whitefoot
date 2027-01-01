@@ -279,11 +279,12 @@ theorem after_taken (laws : StateLaws σ) {names : List (String × String)} {act
     have unplaced_ : ∀ r, placed one ≠ some r := fun r =>
       FormsProof.unplaced (rootless_one still) r one List.mem_cons_self
     have placed' : NamesPlaced names act (st.perform one) a' mid := by
-      intro u from_ _ x r scope
+      intro u from_ _
       obtain ⟨v, holds, before, _⟩ := fromAct_keeps (from_one head u from_)
       obtain ⟨_, _, step⟩ := prepare_one head v holds before
-      rw [(act_keeps step).2.2 r (unplaced_ r)]
-      exact placed_ v holds before x r scope
+      have same : ∀ r, a'.place r = a.place r := fun r => (act_keeps step).2.2 r (unplaced_ r)
+      obtain ⟨bindings, constants⟩ := placed_ v holds before
+      exact ⟨fun x r scope => (same r).trans (bindings x r scope), fun c => (same _).trans (constants c)⟩
     obtain ⟨u, from_, covers', after⟩ := ih rest each' wf' formed.2 own' placed' w holds covers
     obtain ⟨v, holds', before, inputs⟩ := fromAct_keeps (from_one head u from_)
     obtain ⟨batch, fresh, step⟩ := prepare_one head v holds' before
@@ -321,7 +322,7 @@ theorem after_taken (laws : StateLaws σ) {names : List (String × String)} {act
         · rw [tyOf_cases wf wf' next.1.nodes (.inl (has_of_isVer (wf_rootVer wf _ (mem_of_lookup _ at_))))]
           exact type
       · have whole : st.formal? root = none := own [] _ rfl x root scope
-        have placeRoot : a.place root = some (Place.binding act root) := placed_ v holds' before x root scope
+        have placeRoot : a.place root = some (Place.binding act root) := (placed_ v holds' before).1 x root scope
         obtain ⟨p, h, _, at_, gives, put, _⟩ := step
         have known : (st.rootVer root).isSome = true := by
           rw [placeUnder_eq] at at_

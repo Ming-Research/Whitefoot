@@ -155,6 +155,21 @@ theorem rootTyOf_constant (hl : StateLaws σ) {st : State σ} (w : WF st) {name 
   · rw [setRoot_rootVer_ne _ _ h, addNode_rootVer]
   · rfl
 
+/-- The root of a constant has its declaration's type once the constant is read. -/
+theorem rootTyOf_constant_self (hl : StateLaws σ) {st : State σ} (w : WF st) {name k : String}
+    (hfr : st.fresh name = true) (hf : st.constantFormed k = true) {ty : σ.Ty}
+    (h : (st.constRead name k).rootTyOf (State.constRootName k) = some ty) : (σ.constant k).map (·.1) = some ty := by
+  obtain ⟨t, folded, hk, _, _, hroot, hnode⟩ := constantFormed_spec hf
+  have spec := constRoot_spec hl w.wellFormed hk hroot hnode
+  have grown := constant_grows st name k
+  have has : (st.constRead name k).rootTyOf (State.constRootName k) = some t :=
+    rootTyOf_some ((HeaderSummary.rootVer_of_roots grown.roots).trans spec.root)
+      (tyOf_of_mem (constRead_wf hl w hfr hf).2.nodup (grown.nodes.subset spec.node))
+  have own : (σ.constant k).map (·.1) = some t := by
+    rw [hk]
+    rfl
+  exact own.trans (has.symm.trans h)
+
 /-- A write of a place gives its root a version of its old one's type. -/
 theorem rootTyOf_write {st : State σ} (w : WF st) {root ver : String} {place : SPath} {wk : WriteKind}
     (hn : st.has ver = false) (r : String) : (st.write root place wk ver).rootTyOf r = st.rootTyOf r := by
@@ -219,11 +234,12 @@ theorem rootTyOf_leave (st : State σ) (root r : String) :
 
 /-- The type an act gives a root it may not have had: a binding's coming to
 exist its value's, and an atomic statement's entry the one it states. A
-constant's read gives the constant's root, which no binding has, its type. -/
+constant's read gives the constant's root, which no binding has, its
+declaration's. -/
 def Gives (st : State σ) : Act σ → String → σ.Ty → Prop
   | .declare _ root v _, r, ty => r = root ∧ st.tyOf (st.canon v) = some ty
   | .atomic root _ t _, r, ty => r = root ∧ ty = t
-  | .constant _ k, r, _ => r = State.constRootName k
+  | .constant _ k, r, ty => r = State.constRootName k ∧ (σ.constant k).map (·.1) = some ty
   | _, _, _ => False
 
 /-- A type a root has after an act is one it had, or one the act gives. -/
@@ -236,7 +252,8 @@ theorem rootTyOf_perform (hl : StateLaws σ) {st : State σ} (w : WF st) {act : 
     | constant name k =>
       simp only [Act.formedIn, Bool.and_eq_true] at hf
       by_cases he : r = State.constRootName k
-      · exact Or.inr he
+      · subst he
+        exact Or.inr ⟨rfl, rootTyOf_constant_self hl w hf.1 hf.2 h⟩
       · exact Or.inl ((rootTyOf_constant hl w hf.1 hf.2 he).symm.trans h)
     | declare x root v ver =>
       simp only [Act.formedIn, Bool.and_eq_true] at hf

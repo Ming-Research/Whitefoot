@@ -74,7 +74,7 @@ structure CutFacts : Prop where
     at_.through = none → ∀ r, at_.root = some r → at_.InUse st later →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ kp : KeyedPlace,
       Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v kp →
-      ∀ w, ownedAt c.store (Place.binding f.readAct r) = some w →
+      ∀ w, ownedAt c.store (rootPlace f.readAct r) = some w →
       ∃ ver base, OwnBase (R.setting src) (R.params src) (R.source src) f.readAct r (reachedSteps (p.kids.drop 1))
         at_.path st c v ver base w
   /-- A reference the acts go through, where a later act uses the place, unless the place
@@ -419,24 +419,24 @@ theorem foundCut_of (given : OperandPremises env start received m prior s f K fn
   acts := ⟨name, fuel, acts, st, b, held, found, given.edge edge, placed, taken, rfl⟩
   row := given.inRow (K.edge_after ((Formed.walks_rootless rd fuel).place _ _ _ found) edge taken) beside
 
-/-- A root that a place's acts reach with no reference is a binding of the activation, and
-no parameter's referent. -/
+/-- A root that a place's acts reach with no reference is a binding of the activation or a
+constant, and no parameter's referent. -/
 theorem root_ordinary (given : OperandPremises env start received m prior s f K fn rd q written) {p : Tree}
     {fuel : Nat} {name : String} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
     (found : placeActs rd name fuel p = some (acts, at_)) {later : List (Act (R.setting src))}
     {st : State (R.setting src)} {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
     (edge : K.Edge (acts ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
     (taken : ActsTaken (R.setting src) st acts b c held out) (none_ : at_.through = none) {r : String}
-    (root : at_.root = some r) : (st.applyAll acts).formal? r = none ∧ referentBinding r = none ∧
+    (root : at_.root = some r) : (st.applyAll acts).formal? r = none ∧ RootsMade.PlainRoot r ∧
       ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) c v →
-        c.place r = some (Place.binding f.readAct r) := by
+        c.place r = some (rootPlace f.readAct r) := by
   obtain ⟨w, permits, prem⟩ := given.premises
   obtain ⟨tree, top, listed⟩ := given.reads
   have rootless : Formed.Rootless acts := (Formed.walks_rootless rd fuel).place _ _ _ found
   obtain ⟨x, scope⟩ := direct_root found none_ root
-  obtain ⟨own, plain⟩ := (given.edge (K.edge_after rootless edge taken)).named prem.accepts prem.reads prem.laws given.fn_
-    listed scope
-  exact ⟨own, plain, fun v holds covers => placed.after taken rootless v holds covers x r scope⟩
+  obtain ⟨own, plain⟩ := (given.edge (K.edge_after rootless edge taken)).based prem.accepts prem.reads prem.laws
+    given.based scope
+  exact ⟨own, plain, fun v holds covers => (placed.after taken rootless).base given.based holds covers scope⟩
 
 /-- The part `places` of the step: a walked place is the one its acts name, or the number
 of selected entries they read. -/

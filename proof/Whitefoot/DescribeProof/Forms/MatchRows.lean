@@ -328,7 +328,7 @@ theorem moved_type {w x : Tok} {b : String}
     sp.exprTy fn pos (placeExpr (.node "place" [.node "pbase" [.leaf x]])) = sp.exprTy fn pos c := by
   obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads mem
   have parts : placeParts fn pos (.node "place" [.node "pbase" [.leaf x]]) = some (b, false, RootTypes.anyOffset []) :=
-    RootTypes.parts_below (x := x) (steps := []) rfl look ⟨rfl, trivial⟩
+    RootTypes.parts_below (x := x) (steps := []) rfl (sourceRoot_scope look) ⟨rfl, trivial⟩
   have reached : selectedTy sp rootTy pageTy fn pos (.node "place" [.node "pbase" [.leaf x]]) =
       some (reachedTy pageTy (rootTy b) false (RootTypes.anyOffset [])) := by
     unfold selectedTy

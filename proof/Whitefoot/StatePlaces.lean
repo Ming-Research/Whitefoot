@@ -143,13 +143,13 @@ theorem stepsSelect_cons {prm : RowParams} {src : Source} {t : σ.Ty} {s : Tree}
         ∃ u, reachTy σ t step = some u ∧ StepsSelect prm src σ u rest)) := by
   rw [StepsSelect, ite_eq_right (by rw [plain]; decide)]
 
-/-- The binding in scope a place starts from, whether its first step selects
+/-- The root a place starts from (`sourceRoot`), whether its first step selects
 that binding's referent, and its steps below. -/
 def placeBase? (f : SourceFn) (pos : SPos) (p : Tree) : Option (String × Bool × List Tree) :=
   match p.kids with
-  | .node "pbase" [.leaf x] :: steps => (List.lookup x.text (scopeAt f pos)).map fun b =>
+  | .node "pbase" [.leaf x] :: steps =>
       let held := (steps.take 1).any isReferentStep
-      (b, held, if held then steps.drop 1 else steps)
+      some (sourceRoot f pos x.text, held, if held then steps.drop 1 else steps)
   | _ => none
 
 /-- The type a place's steps are taken from: its base binding's, or its

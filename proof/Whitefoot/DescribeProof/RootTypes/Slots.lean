@@ -120,7 +120,8 @@ theorem parts_wanted (hm : m ∈ slotsAt prm src f pos phase) {fuel : Nat} {nm :
   obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
   have slot : Slot (binderName x.1 pos) := ⟨i, pos, by rw [held_numbered reads hf held i x hi]⟩
   refine ⟨fun b => absurd b (slot_no_binding reads hf slot), fun b _ e => absurd e (slot_no_referent slot),
-    fun no => absurd slot no, fun _ => ⟨m, hm, x, hx, rfl, fun mem => ?_, parts⟩⟩
+    fun no => absurd slot no, fun _ => ⟨m, hm, x, hx, rfl, fun mem => ?_, parts⟩,
+    fun k e => absurd slot (by rw [e]; exact constant_no_slot k)⟩
   obtain ⟨ks, atom⟩ : ∃ ks, heldAtom x.2 = .node "atom" ks := by
     obtain ⟨ks, e⟩ := (all x hx).2.1
     unfold heldAtom

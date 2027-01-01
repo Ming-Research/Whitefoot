@@ -326,7 +326,7 @@ theorem move_taken (given : OperandPremises env start received m prior s f K fn 
     exact .inr (.outside (by decide +kernel))
   | succ fuel =>
     exact .inr (move_evaluated h.laws formed.1 kids scope gives edge formed.2 type own named
-      (fun v before covers => placed v before covers _ _ scope) stands)
+      (fun v before covers => (placed v before covers).1 _ _ scope) stands)
 
 end DescribeProof
 end Kernel

@@ -150,7 +150,7 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
       obtain ⟨here, slots⟩ := slots_joined at_ none_ wait
       refine ⟨?_, fun q headed => ?_⟩
       · rw [here]
-        refine ⟨want.binding, want.referent, want.kind, fun s => ?_⟩
+        refine ⟨want.binding, want.referent, want.kind, fun s => ?_, want.constant⟩
         obtain ⟨m, hm, rest⟩ := want.slot s
         exact ⟨m, by rw [slots]; exact slots_held hm, rest⟩
       · have loop := (Formed.live_arrives prm sp src f e he).1.1.symm.trans headed
@@ -166,7 +166,7 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
     · obtain ⟨passed, here, slots, _⟩ := slots_carried at_ (not_joined at_ none_) stays some_
       refine ⟨?_, fun q headed => by rw [passed] at headed; cases headed⟩
       rw [here]
-      exact ⟨want.binding, want.referent, want.kind, fun s => by rw [slots]; exact want.slot s⟩
+      exact ⟨want.binding, want.referent, want.kind, fun s => by rw [slots]; exact want.slot s, want.constant⟩
   · obtain ⟨s0, x, hs, is, one, root, _⟩ := headerInfo_counts counts opened b counted
     unfold entersOwn at own
     rw [Bool.and_eq_true] at own

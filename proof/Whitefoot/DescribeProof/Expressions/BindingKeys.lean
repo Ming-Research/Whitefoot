@@ -160,7 +160,7 @@ initial binding read. A reference formed at a range has no known root. -/
 theorem shape {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree} {acts : List (Act σ)}
     {at_ : PlaceAt} (found : placeActs rd name fuel p = some (acts, at_))
     {root : String} (known : at_.root = some root) :
-    ∃ x r, List.lookup x rd.names = some r ∧
+    ∃ x r, rd.base x = some r ∧
       ((at_.through = none ∧ r = root) ∨
        ∃ ref rest, at_.through = some ref ∧ rd.referent r = some root ∧ acts = .read ref r [] :: rest) := by
   cases fuel with
@@ -213,7 +213,7 @@ theorem of_binding (given : OperandPremises env start received m prior s f K fn 
   obtain ⟨tree, n, listed⟩ := given.reads
   obtain ⟨wf, formed⟩ := edge.formed h.accepts h.reads h.laws
   obtain ⟨x, r, scope, how⟩ := shape found known
-  have own := (edge.named h.accepts h.reads h.laws given.fn_ listed scope).1
+  have own := (edge.based h.accepts h.reads h.laws given.based scope).1
   have roots := Formed.place_rootless found
   rw [keys_after h.laws wf formed roots taken ⟨v, holds, covers⟩ before after_]
   unfold PlaceAt.Keys at has
@@ -225,7 +225,7 @@ theorem of_binding (given : OperandPremises env start received m prior s f K fn 
     rw [own]
     cases a.place r <;> rfl
   · obtain ⟨u, admit, first⟩ := (acts_back taken ⟨v, holds, covers⟩).1
-    have here := placed u admit first x r scope
+    have here := placed.base given.based admit first scope
     have capture : st.capturePath r [] = true := by
       simp only [State.actsFormed, Act.formedIn, Bool.and_eq_true] at formed
       exact formed.1.1.2
@@ -233,6 +233,18 @@ theorem of_binding (given : OperandPremises env start received m prior s f K fn 
     obtain ⟨value, stored_, valid, read⟩ := read_before h.laws wf formed own version
       (fun act mem => roots act (List.mem_cons_of_mem _ mem)) here taken holds covers
     have target := isRef ref through value read
+    have here : a.place r = some (Place.binding f.readAct r) := by
+      rcases ActReads.base_cases scope with scope | ⟨_, constant_, rfl⟩
+      · exact (placed u admit first).1 x r scope
+      · obtain ⟨w, owned⟩ := edge.constant_stored h.reads
+          (ClauseReads.reaches_of_mem given.so.execution List.mem_cons_self) admit (given.based.known x constant_).1
+        rw [rootPlace_constant] at here stored_
+        rw [owned] at stored_
+        cases stored_
+        cases target
+    have stored_ : a.store.get? (Place.binding f.readAct r) = some value := by
+      rw [Option.some.inj (here.symm.trans (placed.base given.based admit first scope))]
+      exact stored_
     have live : (R.setting src).refValid a.history (Place.binding f.readAct r).root = true := by
       simpa [holderValid, here, stored_, target] using valid
     rw [through] at has

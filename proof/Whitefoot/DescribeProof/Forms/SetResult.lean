@@ -128,14 +128,10 @@ theorem SetRead.place_typed (S : SetRead sp fn pos s0 s rd written pm p e) (fit 
     refine typed.below x steps held path t u hk below ?_ hu
     rw [nameTy_scope (m := noMove) rfl, ← nameTy_scope (m := pm) (base hk).2]
     exact ht
-  · intro x above s rest held path run path' ty t u hk no range reach named forms as offset borrow refers hu
+  · intro x above s rest held path run path' ty t u hk no range reach forms as offset borrow refers hu
     obtain ⟨whole, free⟩ := base hk
     have prod : p.prod = "place" := by rw [whole]; rfl
-    refine typed.run x above s rest held path run path' ty t u hk no range reach ?_ forms as offset ?_ refers hu
-    · rw [S.names, lookup_append] at named
-      unfold PartMove.names at named
-      rw [lookup_names, free] at named
-      exact named
+    refine typed.run x above s rest held path run path' ty t u hk no range reach forms as offset ?_ refers hu
     · have all : p.kids.map pm.written = p.kids := by
         have still := S.still
         rw [whole, written_node (p := "place") (by decide) (by decide)] at still

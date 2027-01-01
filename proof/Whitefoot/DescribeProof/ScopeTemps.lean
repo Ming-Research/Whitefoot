@@ -930,7 +930,7 @@ theorem temps_walk (laws : StateLaws σ) {rootTy : String → Option σ.Ty} {pag
       (fun pos phase r ty => Want prm sp src f pos phase r ty ∧ (RootTypes.Machine r → r ∈ temps pos))
       (fun _ r ty => Clean prm sp src f r ty ∧ ¬RootTypes.Machine r) (fun _ _ _ => True)
       (fun e => goneOn prm src f e e.src.pos e.src.phase ++ temps e.src.pos) := by
-  refine { constants := fun k free ty => ⟨O.constants k free ty, RootTypes.constant_no_machine k⟩
+  refine { constants := fun k free ty type => ⟨O.constants k free ty type, RootTypes.constant_no_machine k⟩
            cleanEntry := fun r ty h => ⟨h.1.want _ _, h.2, fun s => absurd s h.1.slot⟩
            cleanHead := fun _ _ _ _ r ty h => ⟨h.1.want _ _, h.2, fun s => absurd s h.1.slot⟩
            wantWay := fun _ _ _ _ h => ⟨h.1, fun m => absurd m h.2.1⟩

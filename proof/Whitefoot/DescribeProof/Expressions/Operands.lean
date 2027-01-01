@@ -36,10 +36,11 @@ theorem NamesPlaced.after {σ : StateSetting} {names : List (String × String)} 
     {a b : ArrivalAt σ} {held out : SValuation → Prop} {acts : List (Act σ)}
     (placed : NamesPlaced names act st a held) (taken : ActsTaken σ st acts a b held out)
     (rootless : Formed.Rootless acts) : NamesPlaced names act (st.applyAll acts) b out := by
-  intro v holds covers x r scope
+  intro v holds covers
   obtain ⟨⟨u, before, covered⟩, _, _, place⟩ := FormsProof.acts_back taken ⟨v, holds, covers⟩
-  rw [place r (FormsProof.unplaced rootless r)]
-  exact placed u before covered x r scope
+  obtain ⟨bindings, constants⟩ := placed u before covered
+  exact ⟨fun x r scope => (place r (FormsProof.unplaced rootless r)).trans (bindings x r scope),
+    fun c => (place _ (FormsProof.unplaced rootless _)).trans (constants c)⟩
 
 /-! ## What the induction takes -/
 

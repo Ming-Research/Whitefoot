@@ -210,6 +210,7 @@ structure Clean (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f 
   referent : ∀ b ∈ bindingRoots f, r = referentName b → ∃ t, Fixed prm sp src f b t ∧ σ.referent t = some ty
   kind : Kinds f r
   slot : ¬Slot r
+  constant : ∀ k, r = State.constRootName k → (σ.constant k).map (·.1) = some ty
 
 /-- What a point wants of the type of a root. A slot is of a move whose first
 row has acts, so its parts are places that have types (`MovesParts`). -/
@@ -221,9 +222,10 @@ structure Want (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
   slot : Slot r → ∃ m ∈ slotsAt prm src f pos phase, ∃ x ∈ m.held, r = binderName x.1 pos ∧
     ((pos, atomExpr (heldAtom x.2)) ∈ typedExprs f → operandTy sp f pos (heldAtom x.2) = some ty) ∧
     MovesParts σ prm src f pos m
+  constant : ∀ k, r = State.constRootName k → (σ.constant k).map (·.1) = some ty
 
 theorem Clean.want {r : String} {ty : σ.Ty} (h : Clean prm sp src f r ty) (pos : SPos) (phase : Nat) :
-    Want prm sp src f pos phase r ty := ⟨h.binding, h.referent, fun _ => h.kind, fun s => absurd s h.slot⟩
+    Want prm sp src f pos phase r ty := ⟨h.binding, h.referent, fun _ => h.kind, fun s => absurd s h.slot, h.constant⟩
 
 theorem want_left {phase : Nat} {r : String} {ty : σ.Ty} (h : Want prm sp src f pos phase r ty)
     (stays : r ∉ goneAt prm src f pos phase) : Clean prm sp src f r ty ∨
@@ -239,7 +241,7 @@ theorem want_left {phase : Nat} {r : String} {ty : σ.Ty} (h : Want prm sp src f
       rw [ite_eq_left leaves]
       refine List.mem_flatMap.2 ⟨m, slots_held hm, List.mem_map.2 ⟨(x.1, binderName x.1 pos), ?_, e.symm⟩⟩
       exact List.mem_map.2 ⟨x, hx, rfl⟩
-  · exact .inl ⟨h.binding, h.referent, h.kind s, s⟩
+  · exact .inl ⟨h.binding, h.referent, h.kind s, s, h.constant⟩
 
 /-- Where every root has a type the point wants, the roots have the source's
 types. -/
@@ -254,7 +256,8 @@ theorem roots_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     intro b hb ver hv
     obtain ⟨ty, ht, want⟩ := at_ hv
     rw [ht, want.binding hb _ _ map]
-  refine ⟨bindings, roots_referent reads hf map bindings fun b hb ver hv => ?_, fun m hm x hx mem ver hv => ?_⟩
+  refine ⟨bindings, roots_referent reads hf map bindings fun b hb ver hv => ?_, fun m hm x hx mem ver hv => ?_,
+    fun c used ver hv => ?_⟩
   · obtain ⟨ty, ht, want⟩ := at_ hv
     obtain ⟨t, fixed, refers⟩ := want.referent b hb rfl
     rw [ht, fixed _ _ map, Option.bind_some, refers]
@@ -265,6 +268,8 @@ theorem roots_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     cases held_one (slots_held hm') hm
     cases number.one hx' hx (binder_name e).symm
     rw [ht, is mem]
+  · obtain ⟨ty, ht, want⟩ := at_ hv
+    rw [ht, map.constant used, want.constant c rfl]
 
 /-! ## The roots an act may give a type -/
 
@@ -273,17 +278,24 @@ variable {phase : Nat} {r : String} {ty : σ.Ty}
 /-- A binding's root is to have the type the source gives the binding. -/
 theorem want_binding (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (hb : r ∈ bindingRoots f)
     (h : Fixed prm sp src f r ty) : Clean prm sp src f r ty :=
-  ⟨fun _ => h, fun b _ e => absurd e (binding_no_referent reads hf hb b), .inl hb, fun s => slot_no_binding reads hf s hb⟩
+  ⟨fun _ => h, fun b _ e => absurd e (binding_no_referent reads hf hb b), .inl hb, fun s => slot_no_binding reads hf s hb,
+    fun k e => by
+      have own := binding_own reads hf hb
+      rw [e, referentBinding_constant] at own
+      cases own⟩
 
 /-- A binding's referent is to have the type the binding refers to. -/
 theorem want_referent (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {b : String} {t : σ.Ty}
     (bound_ : b ∈ bindingRoots f) (fixed : Fixed prm sp src f b t) (h : σ.referent t = some ty) :
     Clean prm sp src f (referentName b) ty := by
   refine ⟨fun hb => absurd rfl (binding_no_referent reads hf hb b), fun b' _ e => ?_, .inr (.inl ⟨b, bound_, rfl⟩),
-    fun s => absurd rfl (slot_no_referent s)⟩
-  have same : some b = some b' := by rw [← referentBinding_referentName b, e, referentBinding_referentName]
-  cases same
-  exact ⟨t, fixed, h⟩
+    fun s => absurd rfl (slot_no_referent s), fun k e => ?_⟩
+  · have same : some b = some b' := by rw [← referentBinding_referentName b, e, referentBinding_referentName]
+    cases same
+    exact ⟨t, fixed, h⟩
+  · have own := constantOfRoot_referentName b
+    rw [e, constantOfRoot_name] at own
+    cases own
 
 theorem constant_head (k : String) : (State.constRootName k).toList.head? = some 'c' := by
   rw [constRootName_chars]
@@ -301,23 +313,30 @@ theorem constant_no_machine (k : String) : ¬Machine (State.constRootName k) := 
   rw [eq, binder_chars, List.head?_append, machine_first _ hw] at head
   cases head
 
-theorem want_constant (k : String) (free : constantRootFree f k = true) (ty : σ.Ty) :
-    Clean prm sp src f (State.constRootName k) ty := by
+theorem constant_no_slot (k : String) : ¬Slot (State.constRootName k) := by
+  rintro ⟨n, q, eq⟩
+  have head := constant_head k
+  rw [eq, binder_chars, held_chars] at head
+  cases head
+
+/-- A constant's root is to have its declaration's type. -/
+theorem want_constant (k : String) (free : constantRootFree f k = true) (ty : σ.Ty)
+    (type : (σ.constant k).map (·.1) = some ty) : Clean prm sp src f (State.constRootName k) ty := by
   simp only [constantRootFree, decide_eq_true_eq] at free
-  refine ⟨fun hb => absurd hb free, fun b _ e => ?_, .inr (.inr (.inr ⟨k, rfl⟩)), ?_⟩
+  refine ⟨fun hb => absurd hb free, fun b _ e => ?_, .inr (.inr (.inr ⟨k, rfl⟩)), constant_no_slot k, fun k' e => ?_⟩
   · have same := constantOfRoot_name k
     rw [e, constantOfRoot_referentName] at same
     cases same
-  · rintro ⟨n, q, eq⟩
-    have head := constant_head k
-    rw [eq, binder_chars, held_chars] at head
-    cases head
+  · have same := constantOfRoot_name k
+    rw [e, constantOfRoot_name] at same
+    cases same
+    exact type
 
 /-- The machine's own roots may have any type. -/
 theorem want_machine (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (m : Machine r) (ty : σ.Ty) :
     Clean prm sp src f r ty :=
   ⟨fun hb => absurd hb (machine_no_binding reads hf m), fun _ _ e => absurd e (machine_no_referent m), .inr (.inr (.inl m)),
-    machine_no_slot m⟩
+    machine_no_slot m, fun k e => absurd m (by rw [e]; exact constant_no_machine k)⟩
 
 /-- The roots a function's state begins with have the types its entry states. -/
 theorem want_entry (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)

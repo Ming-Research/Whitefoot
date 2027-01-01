@@ -334,7 +334,7 @@ theorem emptied_by_acts {names : List (String × String)} {act : ActId} {st : St
               cases two
             · cases place
         have where_ := whole_place (coversUnder_supply batch fresh covers) (own [] _ rfl x root scope) known
-          (placed v holds covers x root scope)
+          ((placed v holds covers).1 x root scope)
         rw [where_] at place
         cases place
         have none_ : h = none := gives
@@ -344,10 +344,12 @@ theorem emptied_by_acts {names : List (String × String)} {act : ActId} {st : St
         exact .take _ _
     refine first.trans (ih rest (fun x mem => each x (List.mem_cons_of_mem _ mem))
       (fun pre post eq => own (one :: pre) post (by rw [eq]; rfl)) ?_ some_)
-    intro w from_ _ x r scope
+    intro w from_ _
     obtain ⟨v, holds, covers, _⟩ := fromAct_keeps (from_one head w from_)
-    rw [places r (FormsProof.unplaced (rootless_one still) r one List.mem_cons_self)]
-    exact placed v holds covers x r scope
+    have same : ∀ r, a'.place r = a.place r := fun r =>
+      places r (FormsProof.unplaced (rootless_one still) r one List.mem_cons_self)
+    obtain ⟨bindings, constants⟩ := placed v holds covers
+    exact ⟨fun x r scope => (same r).trans (bindings x r scope), fun c => (same _).trans (constants c)⟩
 
 end Acts
 

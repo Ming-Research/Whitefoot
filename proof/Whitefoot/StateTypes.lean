@@ -160,17 +160,34 @@ def selectsMany (s : Tree) : Bool :=
   | .leaf o :: a :: more => o.text == "[" && (a.prod != "atom" || hasNode more "range_tail")
   | _ => false
 
-/-- The binding a place starts from, whether its first step selects that
-binding's referent, and its path below. It is none by the place's form alone,
+/-- The root the base of a place names at a position: the binding in scope, else
+the constant of that name, as `ActReads.base` resolves it. A constant's type is
+its declaration's (`typeEquations`), so a name of neither has none. -/
+def sourceRoot (f : SourceFn) (pos : SPos) (x : String) : String :=
+  (List.lookup x (scopeAt f pos)).getD (State.constRootName x)
+
+theorem sourceRoot_scope {f : SourceFn} {pos : SPos} {x r : String} (h : List.lookup x (scopeAt f pos) = some r) :
+    sourceRoot f pos x = r := by
+  unfold sourceRoot
+  rw [h]
+  rfl
+
+theorem sourceRoot_constant {f : SourceFn} {pos : SPos} {x : String} (h : List.lookup x (scopeAt f pos) = none) :
+    sourceRoot f pos x = State.constRootName x := by
+  unfold sourceRoot
+  rw [h]
+  rfl
+
+/-- The root a place starts from (`sourceRoot`), whether its first step selects
+that binding's referent, and its path below. It is none by the place's form alone,
 where `placeActs` gives the place no acts, so that a point that evaluates it
-has no edge, which acceptance refuses (`incompleteFlow`): its base is no
-binding in scope, or a step below selects no one part, is a referent step
+has no edge, which acceptance refuses (`incompleteFlow`): a step below selects no one part, is a referent step
 below another step, or is of no known form. A place with a range step is none
 here too, and `afterRunTy` reads it. -/
 def placeParts (f : SourceFn) (pos : SPos) (p : Tree) : Option (String × Bool × SPath) :=
   match p.kids with
   | .node "pbase" [.leaf x] :: steps => do
-    let b ← List.lookup x.text (scopeAt f pos)
+    let b := sourceRoot f pos x.text
     let held := (steps.take 1).any isReferentStep
     let below := if held then steps.drop 1 else steps
     if below.any selectsMany then none else return (b, held, ← wildPath below)
@@ -475,14 +492,17 @@ def introduced (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
   lets ++ gives ++ counted ++ states ++ payloads
 
 /-- What the source fixes of the types of a function's bindings and
-expressions: a parameter's its entry's, any other binding's its form's, and
+expressions: a parameter's its entry's, any other binding's its form's, a
+constant's its declaration's where the body names it, and
 each expression's whose form fixes one (`fixedType`). `pageTy` gives a page's
 type (`PageTypes`). -/
 def typeEquations (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty) : List (Option σ.Ty × Option σ.Ty) :=
   (((sp.entry f).map (·.params)).getD []).map (fun (x, ty, _) => (some ty, rootTy x)) ++
     ((statementsOf f).flatMap fun (pos, s) => (introduced prm sp src f pos s).map fun (b, ty) => (ty, rootTy b)) ++
-    (typedExprs f).filterMap fun (pos, e) => (fixedType prm sp src rootTy pageTy f pos e).map fun ty => (ty, sp.exprTy f pos e)
+    ((usedConstantNames σ prm src f).map (fun x => ((σ.constant x).map (·.1), rootTy (State.constRootName x))) ++
+      (typedExprs f).filterMap fun (pos, e) => (fixedType prm sp src rootTy pageTy f pos e).map fun ty =>
+        (ty, sp.exprTy f pos e))
 
 /-- The condition a statement tests, with the position its names are in scope
 at: a conditional's or a conditional initializer's, and the guard of an atomic

@@ -38,7 +38,8 @@ gives them, `rootTy` giving each binding's.
 - `referents`: the referent of a reference binding, which is a root of its own
   (`referentName`) or one the code knows (`referentAt`).
 - `held`: the slot of a value a part move holds, whose type is that of the
-  atom it was made from, where the reading types that atom. -/
+  atom it was made from, where the reading types that atom.
+- `constants`: the storage of a constant that the body names. -/
 structure RootsTyped (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (rootTy : String → Option σ.Ty) (pos : SPos) (phase : Nat) (st : State σ) : Prop where
   bindings : ∀ b ∈ bindingRoots f, ∀ ver, st.rootVer b = some ver → st.tyOf ver = rootTy b
@@ -46,6 +47,8 @@ structure RootsTyped (prm : RowParams) (sp : SourceStateParams σ) (src : Source
     ∀ ver, st.rootVer root = some ver → st.tyOf ver = (rootTy b).bind σ.referent
   held : ∀ m ∈ heldMoves prm src f pos phase, ∀ x ∈ m.held, (pos, atomExpr (heldAtom x.2)) ∈ typedExprs f →
     ∀ ver, st.rootVer (binderName x.1 pos) = some ver → st.tyOf ver = operandTy sp f pos (heldAtom x.2)
+  constants : ∀ c, usesConstant σ prm src f c = true → ∀ ver, st.rootVer (State.constRootName c) = some ver →
+    st.tyOf ver = rootTy (State.constRootName c)
 
 end Roots
 

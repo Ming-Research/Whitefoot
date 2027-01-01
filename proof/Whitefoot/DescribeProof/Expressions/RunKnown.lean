@@ -128,7 +128,7 @@ theorem known_run (given : OperandPremises env start received m prior s f K fn r
   | cons act rest =>
     have firstAct := (List.cons.inj eq).1
     subst act
-    have own := (edge.named H.accepts H.reads H.laws given.fn_ listed scope).1
+    have own := (edge.based H.accepts H.reads H.laws given.based scope).1
     have formed := (RootTypes.formed_append (edge.formed H.accepts H.reads H.laws).2).1
     have roots : Formed.Rootless (.read y r [] :: rest) :=
       fun a ha => Formed.place_rootless found a (List.mem_append_left _ ha)
@@ -150,7 +150,7 @@ theorem known_run (given : OperandPremises env start received m prior s f K fn r
     · exact fixed_run H.laws wf good points own version formed roots value
     obtain ⟨u, holds, first⟩ := (FormsProof.acts_back taken ⟨v, admit, covers⟩).1
     obtain ⟨h, get, _, read⟩ := BindingKeys.read_before H.laws wf.wellFormed formed own version
-      (fun a ha => roots a (List.mem_cons_of_mem _ ha)) (placed u holds first x r scope) taken admit covers
+      (fun a ha => roots a (List.mem_cons_of_mem _ ha)) (placed.base given.based holds first scope) taken admit covers
     have same := Option.some.inj (read.symm.trans value)
     subst h
     have binds := RootKeys.guard_transfer H.accepts H.reads given.fn_ guard transfer
@@ -169,7 +169,7 @@ theorem known_run (given : OperandPremises env start received m prior s f K fn r
       | some d => exact absurd rfl (KnownReferents.state_apart H.reads hf formal z _ _ (mem_of_lookup _ lookup))
     have startWF := (atPrefix [] (pre ++ remaining) transfer ident rfl).1
     have stored := RootKeys.stored_at first own version
-    rw [placed u holds first x r scope, Option.bind_some, get] at stored
+    rw [placed.base given.based holds first scope, Option.bind_some, get] at stored
     exact False.elim ((binds.noKeys H.laws startWF plain (post := remaining) rfl all ran ver version u holds _ stored).2 rb es ks rfl)
 
 end Kernel.DescribeProof

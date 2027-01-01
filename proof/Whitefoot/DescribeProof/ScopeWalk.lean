@@ -551,7 +551,7 @@ theorem scope_walk (laws : StateLaws σ) (accepts : sourceRejections prm src ty 
     (live_arrives prm sp src f e he).1.1.symm.trans headed
   have inner : ∀ e ∈ liveEdges prm sp src f, Formed.headerOf e.passed ≠ some [] := fun e he headed => by
     rcases header_kind (loops e he [] headed) with no | no <;> cases no
-  refine { constants := fun k free _ root => absurd root (of_decide_eq_true (Bool.and_eq_true_iff.mp free).1)
+  refine { constants := fun k free _ _ root => absurd root (of_decide_eq_true free)
            cleanEntry := fun r ty h root => (h root).1 rfl
            cleanHead := fun e he q headed r ty h root => (h root).2 e he headed
            wantWay := fun _ _ _ _ _ => trivial

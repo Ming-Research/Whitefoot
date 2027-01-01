@@ -189,8 +189,9 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
   have along := H.begin_walk state stands
   have transfer := EntryRows.listed_transfer H.base.reads listed state
   have placed : ∀ {acts}, EdgeOf R src m prior s f acts st (R.reading src m prior s f) inputs →
-      NamesPlaced rd.names f.readAct st (R.reading src m prior s f) inputs := fun edge _ _ _ x r scope =>
-    FormsProof.reading_place (edge.on.named H.base.accepts H.base.reads H.base.laws at_.found at_.listed scope).2
+      NamesPlaced rd.names f.readAct st (R.reading src m prior s f) inputs := fun edge _ _ _ => ⟨fun x r scope =>
+    FormsProof.reading_place (edge.on.named H.base.accepts H.base.reads H.base.laws at_.found at_.listed scope).2,
+    FormsProof.reading_constant⟩
   have atRow : RowAt R src m s f strand True (takeUpdated (R.params src) (R.source src) f.readAct rd.names
       fuel' place moves fun q y => withArgs (R.params src) (R.source src) f.readAct rd.names fuel' others (fin q y))
       [] st (R.reading src m prior s f) := by

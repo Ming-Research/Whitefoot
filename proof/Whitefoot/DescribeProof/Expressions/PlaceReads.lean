@@ -238,7 +238,7 @@ theorem CutFacts.reads (facts : CutFacts R src m prior s f fn rd q written) (law
     exact ⟨base.there, fun _ _ => ⟨base.selected, base.kept⟩⟩
 
 /-- Where the store has at the place found no value of its own, that is a binding of the
-activation as a whole. -/
+activation or a constant as a whole. -/
 theorem CutFacts.whole (facts : CutFacts R src m prior s f fn rd q written) (laws : StateLaws (R.setting src)) {p : Tree}
     {at_ : PlaceAt} {later : List (Act (R.setting src))} {st : State (R.setting src)} {c : ArrivalAt (R.setting src)}
     {out : SValuation → Prop} (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out)
@@ -246,7 +246,7 @@ theorem CutFacts.whole (facts : CutFacts R src m prior s f fn rd q written) (law
     {kp : KeyedPlace}
     (says : Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v kp)
     (there : c.store.placeExists kp.place = true) (empty : ownedAt c.store kp.place = none) :
-    at_.through = none ∧ ∃ r, at_.root = some r ∧ at_.path = [] ∧ kp.place = Place.binding f.readAct r := by
+    at_.through = none ∧ ∃ r, at_.root = some r ∧ at_.path = [] ∧ kp.place = rootPlace f.readAct r := by
   have by_ref : ∀ ref h, at_.through = some ref → contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
       ((∃ p' ks, h = .ref p' ks ∧ StepsSay (R.params src) (R.source src) { place := p', keys := ks }
           (reachedSteps (p.kids.drop 1)) at_.path st c v kp) ∨
@@ -261,7 +261,7 @@ theorem CutFacts.whole (facts : CutFacts R src m prior s f fn rd q written) (law
     cases empty
   have all_ := says
   rcases all_ with ⟨r, none_, root, steps⟩ | ⟨ref, goes, ⟨p', ks, content, steps⟩ | ⟨b, es, ks, content, steps⟩⟩
-  · cases whole : ownedAt c.store (Place.binding f.readAct r) with
+  · cases whole : ownedAt c.store (rootPlace f.readAct r) with
     | none =>
       obtain ⟨path, place⟩ := steps.whole (.inl there) whole
       exact ⟨none_, r, root, path, place⟩

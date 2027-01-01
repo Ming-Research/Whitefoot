@@ -791,7 +791,7 @@ theorem acts_selected_base {rd : ActReads σ} {name : String} {fuel : Nat} {p : 
       rd.names.lookup x.text = (scopeAt f pos).lookup x.text) (fit : Each Fit p)
     (h : placeActs rd name fuel p = some r) : ∃ ty, selectedTy sp rootTy pageTy f pos p = some ty := by
   have below : ∀ {x : Tok} {steps : List Tree} {b : String} {held : Bool} {path : SPath},
-      p.kids = .node "pbase" [.leaf x] :: steps → (scopeAt f pos).lookup x.text = some b → Below steps held path →
+      p.kids = .node "pbase" [.leaf x] :: steps → sourceRoot f pos x.text = b → Below steps held path →
       ∃ ty, selectedTy sp rootTy pageTy f pos p = some ty := fun hk hb reach => by
     unfold selectedTy
     rw [parts_below hk hb reach]
@@ -805,7 +805,7 @@ theorem acts_selected_base {rd : ActReads σ} {name : String} {fuel : Nat} {p : 
     split at h
     · next x steps hk =>
       obtain ⟨b, hb, h⟩ := Option.bind_eq_some_iff.1 h
-      rw [names x steps hk] at hb
+      have hb := base_source (names x steps hk) hb
       dsimp only at h
       split at h
       · next s rest hd =>

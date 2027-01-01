@@ -288,7 +288,8 @@ entry, at no position, keeps of the types of the roots.
   nothing at the first point, past a header, and where two edges meet. -/
 structure WalkOk (want way : SPos → Nat → String → σ.Ty → Prop) (clean : SPos → String → σ.Ty → Prop)
     (Res : SPos → Nat → State σ → Prop) (gone : SymEdge σ → List String) : Prop where
-  constants : ∀ k, constantRootFree f k = true → ∀ ty, clean [] (State.constRootName k) ty
+  constants : ∀ k, constantRootFree f k = true → ∀ ty, (σ.constant k).map (·.1) = some ty →
+    clean [] (State.constRootName k) ty
   cleanEntry : ∀ r ty, clean [] r ty → want (entryOf f).pos (entryOf f).phase r ty
   cleanHead : ∀ e ∈ liveEdges prm sp src f, ∀ q, Formed.headerOf e.passed = some q → ∀ r ty, clean q r ty →
     want e.dst.pos e.dst.phase r ty
@@ -334,7 +335,8 @@ structure Placed : Prop where
 variable {prm sp src f settled sig c derives}
 
 theorem bodyConstants_wanted {W : String → σ.Ty → Prop}
-    (accept : ∀ k, constantRootFree f k = true → ∀ ty, W (State.constRootName k) ty)
+    (accept : ∀ k, constantRootFree f k = true → ∀ ty, (σ.constant k).map (·.1) = some ty →
+      W (State.constRootName k) ty)
     (s : State σ) : AllWanted W s (bodyConstants σ prm src f) := by
   suffices aux : ∀ (ks : List String), (∀ k ∈ ks, constantRootFree f k = true) → ∀ t : State σ,
       AllWanted W t (ks.map fun x => .constant ("body constant " ++ x) x) by
@@ -355,9 +357,9 @@ theorem bodyConstants_wanted {W : String → σ.Ty → Prop}
   | cons k ks ih =>
     intro all t
     refine ⟨fun r ty given => ?_, ih (fun x hx => all x (List.mem_cons_of_mem _ hx)) _⟩
-    change r = State.constRootName k at given
-    rw [given]
-    exact accept k (all k List.mem_cons_self) ty
+    obtain ⟨root, type⟩ := given
+    rw [root]
+    exact accept k (all k List.mem_cons_self) ty type
 
 theorem Placed.came (P : Placed prm sp src f settled c derives) {x : SPt × Into σ SPt}
     (hx : x ∈ (buildFn prm sp src f settled).table) {st : State σ} (h : stateAt c derives x.1 = some st) :
