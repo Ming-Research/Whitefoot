@@ -11,15 +11,6 @@ public import Whitefoot.SiteStates
 
 namespace Kernel.Prelude.LinkedSites
 
-/-- Project the same row lookup as dispatch. A definition with no
-continuation contributes only its entry. -/
-def layout (c : LinkedSites) (src : PointLayout SourcePt) : PointLayout SourcePt where
-  site pt := if pt.fn = suppliedFn then none else src.site pt
-  entry name := match indexIn name (c.definitions.map (·.fn.name)) with
-    | some i => some (suppliedPt i)
-    | none => src.entry name
-  supplied pt := (suppliedRow? c.definitions pt).map Prod.fst
-
 variable {c : LinkedSites} {inv : Inventory} {inputs : Inputs} {apps : List Application}
   {src : PointLayout SourcePt} {pt : SourcePt} {name : String}
 

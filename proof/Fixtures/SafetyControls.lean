@@ -545,18 +545,86 @@ def zeroDivisionStuckAfter (n : Nat) : Bool :=
 theorem zeroDivision_stuck : (List.range 8).any zeroDivisionStuckAfter = true := by
   decide +kernel
 
+private def divisionSites : Prelude.LinkedSites :=
+  { sites := ⟨zeroDivisionCode, []⟩, definitions := [] }
+
+private theorem divisionRows (pt : SourcePt) (a : ActId) :
+    Code.rowAt divisionSites pt a = Code.rowAt zeroDivisionCode pt a := by
+  change Prelude.linkedRow [] divisionSites.sites.rowAt pt a = _
+  have none_ : Prelude.suppliedRow? [] pt = none := by
+    unfold Prelude.suppliedRow?
+    cases Prelude.suppliedPoint? pt with
+    | none => rfl
+    | some pair => cases pair; simp
+  rw [Prelude.linkedRow, none_]
+  exact SiteCode.rowAt_base (c := ⟨zeroDivisionCode, []⟩) rfl _ a
+
+private theorem divisionWindows :
+    Code.windowEntry divisionSites = Code.windowEntry zeroDivisionCode := by
+  funext pt caller
+  change (do
+    let (i, true) ← Prelude.suppliedPoint? pt | none
+    let d ← divisionSites.definitions[i]?
+    d.windowEntry (!divisionSites.indirect caller)) = none
+  cases Prelude.suppliedPoint? pt with
+  | none => rfl
+  | some pair =>
+    obtain ⟨i, bit⟩ := pair
+    cases bit
+    · rfl
+    · simp [divisionSites]
+
+private theorem divisionTrusted :
+    misreader.TrustedBaseFor divisionSites (divisionSites.layout (misreader.layout program))
+      (fun _ => True) program firstCaseEnv {} where
+  entry := (trusted zeroDivision_checked empty_startFormed).entry
+  host := {
+    histories := fun _ _ => True.intro
+    outcomes := by
+      intro m s st f store evs fn args waits dest writes next sig ty written _ _ declared
+      cases declared
+    inputs := by
+      intro m s st f store evs dest next ty _ _ typed
+      cases typed
+    status := by
+      intro n h ends
+      cases ends }
+  supplied := by
+    refine ⟨fun pt _ => ?_, fun fn f found => ?_⟩
+    · simp [Prelude.LinkedSites.layout, misreader, reader, readerOver]
+    · have noFn : (none : Option (Fn String Unit)) = some f := found
+      cases noFn
+  definitions := by
+    intro m₀ m s₀ s st₀ st f₀ f fn sig ty written _ entry
+    cases entry
+  choice := by
+    intro _ _ _ _ _ _ _ _ taken
+    cases taken
+
 /-- `NeverStuck` is false of a reader that accepts the zero division: an
 execution of it stops at the division. -/
 theorem misreading_not_neverStuck : ¬ misreader.NeverStuck := by
   intro safe
+  obtain ⟨c, linked, ok⟩ := safe program zeroDivision_accepted firstCaseEnv
+  have same : some divisionSites = some c := linked
+  cases Option.some.inj same
   obtain ⟨n, _, stuck⟩ := List.any_eq_true.mp zeroDivision_stuck
   unfold zeroDivisionStuckAfter at stuck
   split at stuck
   · rename_i m reached
-    exact safe program zeroDivision_accepted (fun _ => True) firstCaseEnv {}
-      (trusted zeroDivision_checked empty_startFormed) m
-      (reaches_of_base (divisionAfter_reaches reached)) [] divisionDomainFails
-      ((stepStrand_nil m []).trans (stuckFor_stop stuck))
+    have transfer : ∀ u v, Reaches zeroDivisionCode firstCaseEnv u v →
+        Reaches divisionSites firstCaseEnv u v := by
+      intro u v path
+      induction path with
+      | refl u => exact .refl u
+      | step u w v src step _ ih =>
+        refine .step u w v src ?_ ih
+        cases src with
+        | strand s => exact (stepBy_of_rows divisionRows divisionWindows firstCaseEnv u s).trans step
+        | host | terminate => exact step
+    exact ok (fun _ => True) {} divisionTrusted m (transfer _ _ (divisionAfter_reaches reached))
+      [] divisionDomainFails ((stepStrand_of_rows divisionRows divisionWindows firstCaseEnv m []).trans
+        (stuckFor_stop stuck))
   · cases stuck
 
 /-! ## An entry that writes through a reference parameter -/

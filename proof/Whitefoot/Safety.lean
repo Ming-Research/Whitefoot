@@ -88,6 +88,19 @@ structure PointLayout (P : Type) where
   entry : String → Option P
   supplied : P → Option String := fun _ => none
 
+namespace Prelude.LinkedSites
+
+/-- Project the same row lookup as dispatch. A definition with no
+continuation contributes only its entry. -/
+def layout (c : LinkedSites) (src : PointLayout SourcePt) : PointLayout SourcePt where
+  site pt := if pt.fn = suppliedFn then none else src.site pt
+  entry name := match indexIn name (c.definitions.map (·.fn.name)) with
+    | some i => some (suppliedPt i)
+    | none => src.entry name
+  supplied pt := (suppliedRow? c.definitions pt).map Prod.fst
+
+end Prelude.LinkedSites
+
 /-- The concrete PRE-1 instances in the order used by the call targets.
 The call form belongs to the caller, even when two calls select the same
 instance. None of these choices depends on the execution's inputs. -/
@@ -575,10 +588,13 @@ namespace Reader
 
 variable (R : Reader)
 
+def firstFrame {C : Type} [Code C SourcePt] (machine : C) (start : EntryStart) : Frame SourcePt :=
+  { point := Code.entry machine, act := start.act, origin := [] }
+
 /-- The frame an execution of a program whose entry receives `start` starts
 in. -/
 def entryFrame (src : SourceProgram) (start : EntryStart) : Frame SourcePt :=
-  { point := Code.entry (R.code src), act := start.act, origin := [] }
+  firstFrame (R.code src) start
 
 /-- The start of an execution of a program whose entry receives `start`. -/
 def startOf (src : SourceProgram) (start : EntryStart) : Machine SourcePt := startWith (R.code src) start
@@ -604,9 +620,8 @@ one.
   call the host where the reader names a host function's instance
   (`RowParams.target`).
 - `supplied` and `definitions`: each definition the build supplies implements
-  its declaration [HOST-3, SCOPE-3]. The code links none of the definitions
-  of `Prelude/Supplied.lean` yet: a call of one stops at the definition's
-  entry (`whyUnlinked`), a reason of `StopOwner.unmodeled`.
+  its declaration [HOST-3, SCOPE-3]. The layout names the entries and
+  continuations of the definitions the machine executes.
 - `choice`: at each launch an execution reaches, the compiler overlaps only
   what the judgment permits of the place it is made from [PAR-1].
 
@@ -616,31 +631,38 @@ an execution is one of the machine's (`Reaches`): the machine is what they
 implement, so there is nothing of them to state about it. The availability of
 resources is not a condition: the statements hold for every trusted base's
 exhaustion (`Env.exhaust`), which stops an execution [EXEC-8]. -/
-structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) (start : EntryStart) : Prop where
+structure TrustedBaseFor {C : Type} [Code C SourcePt] (machine : C) (points : PointLayout SourcePt)
+    (permits : HostPermits) (src : SourceProgram) (env : Env) (start : EntryStart) : Prop where
   entry : (∃ sig, R.entrySig src = some sig ∧ Receives sig.params start.args ∧
       EntryMeets (R.setting src) sig
-        (arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start)
-          (R.startOf src start)) ∧
+        (arrivalRead (R.setting src) (R.history src) referentBinding none [] (firstFrame machine start)
+          (startWith machine start)) ∧
       WritesNoFrozen (R.setting src) sig
-        (arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start)
-          (R.startOf src start))) ∧
+        (arrivalRead (R.setting src) (R.history src) referentBinding none [] (firstFrame machine start)
+          (startWith machine start))) ∧
     StartFormed (R.cells src) (R.bodies src)[0]? start
-      (StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
-        (R.startOf src start).store start) ((R.bodies src).constants (Code.consts (R.code src)))
+      (StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (startWith machine start).trace)
+        (startWith machine start).store start) ((R.bodies src).constants (Code.consts machine))
   host : HostMeets permits (R.setting src) (R.history src) (R.declaration src) (R.hostArguments src)
-    (R.inputTy src) (R.code src) env (R.startOf src start)
-  supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src)
-  definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src) (R.code src) env
-    (R.startOf src start)
-  choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (R.startOf src start)
+    (R.inputTy src) machine env (startWith machine start)
+  supplied : SuppliedConfined machine (R.functions src) points
+  definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) points machine env
+    (startWith machine start)
+  choice : PermittedLaunches machine env (R.judges src) (R.views src) (startWith machine start)
+
+abbrev TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) (start : EntryStart) :=
+  R.TrustedBaseFor (R.code src) (R.layout src) permits src env start
 
 /-! ## The three statements -/
 
 /-- No machine the program's execution reaches from `start` under `env` has a
 stuck strand. -/
-def NeverStuckAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
-  ∀ m, Reaches (R.code src) env (R.startOf src start) m →
-    ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why)
+def NeverStuckOn {C : Type} [Code C SourcePt] (machine : C) (env : Env) (start : EntryStart) : Prop :=
+  ∀ m, Reaches machine env (startWith machine start) m →
+    ∀ s why, stepStrand machine env m s ≠ .stop (.stuck why)
+
+abbrev NeverStuckAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
+  NeverStuckOn (R.code src) env start
 
 /-- Every arrival in a function of the source, in every execution of the program
 from `start` under `env` that overlaps no members (`NoneTaken`), is at a point
@@ -654,16 +676,29 @@ says what every place holds at the end of the members. The states are of the
 source's statements, so the arrivals are read as those have them
 (`Machine.asStatements`): a member run in order is a statement of the activation
 that reached its site [PAR-1, PAR-2]. -/
-def FactsHoldAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
-  ∀ ms, ExecutionFrom (R.code src) env (R.startOf src start) ms → (∀ m ∈ ms, NoneTaken m) →
+def FactsHoldOn {C : Type} [Code C SourcePt] (machine : C) (sites : SiteCode) (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
+  ∀ ms, ExecutionFrom machine env (startWith machine start) ms → (∀ m ∈ ms, NoneTaken m) →
     ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
-        referentBinding (fromStart (ms.map (Machine.asStatements (R.code src)))), R.InSource src x.1 →
+        referentBinding (fromStart (ms.map (Machine.asStatements sites))), R.InSource src x.1 →
       ∃ st, R.stateAt src (SPt.of x.1) = some st ∧ Covers (R.setting src) st x.2
+
+abbrev FactsHoldAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
+  R.FactsHoldOn (R.code src) (R.code src) src env start
 
 /-- No machine the program's execution reaches from `start` under `env` has a
 trace with a race. -/
-def RaceFreeAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
-  ∀ m, Reaches (R.code src) env (R.startOf src start) m → ¬ Race m.trace
+def RaceFreeOn {C : Type} [Code C SourcePt] (machine : C) (env : Env) (start : EntryStart) : Prop :=
+  ∀ m, Reaches machine env (startWith machine start) m → ¬ Race m.trace
+
+abbrev RaceFreeAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
+  RaceFreeOn (R.code src) env start
+
+/-- Linking is a conclusion for every accepted source and input. The
+trusted base applies only after the link has produced its rows. -/
+def OnExecutions (claim : SourceProgram → Prelude.LinkedSites → Env → EntryStart → Prop) : Prop :=
+  ∀ src, R.Accepts src → ∀ env : Env, ∃ c, R.codeFor src env.inputs = some c ∧
+    ∀ permits start, R.TrustedBaseFor c (c.layout (R.layout src)) permits src env start →
+      claim src c env start
 
 -- spec SAFE-1 8fad4386bed601d2
 -- spec SAFE-1 f2993489237d8bce
@@ -674,7 +709,7 @@ every start of the entry the trusted base may make. A strand that has not
 completed and takes no further step is then in one of the three other stops
 (`stops_legally`). -/
 def NeverStuck : Prop :=
-  ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.NeverStuckAt src env start
+  R.OnExecutions (fun _ c => NeverStuckOn c)
 
 -- spec SAFE-2 1aefcc7900f2c705
 -- spec SAFE-2 f2993489237d8bce
@@ -682,7 +717,7 @@ def NeverStuck : Prop :=
 checker records at a point of an accepted program holds at every arrival there
 of an execution that overlaps no members. -/
 def FactsHold : Prop :=
-  ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.FactsHoldAt src env start
+  R.OnExecutions (fun src c => R.FactsHoldOn c c.sites src)
 
 -- spec SAFE-3 b931d9b92afe92b0
 -- spec SAFE-3 83b5500d3a3125ac
@@ -692,14 +727,14 @@ accepted program has a race. The order in which atomic statements take effect
 is an input of the execution (`Inputs.sharedOrder`), over which the statement
 quantifies, so it excludes no order of theirs. -/
 def RaceFree : Prop :=
-  ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.RaceFreeAt src env start
+  R.OnExecutions (fun _ c => RaceFreeOn c)
 
 /-- Where no strand is stuck, a strand that has not completed and takes no
 further step waits legally, has met resource exhaustion, or belongs to an
 execution that has ended [SAFE-1, EXEC-8]. -/
-theorem stops_legally {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
-    (h : R.NeverStuckAt src env start) {m : Machine SourcePt} (hr : Reaches (R.code src) env (R.startOf src start) m)
-    {s : StrandId} {x : Stop} (hx : stepStrand (R.code src) env m s = .stop x) :
+theorem stops_legally {C : Type} [Code C SourcePt] {c : C} {env : Env} {start : EntryStart}
+    (h : NeverStuckOn c env start) {m : Machine SourcePt} (hr : Reaches c env (startWith c start) m)
+    {s : StrandId} {x : Stop} (hx : stepStrand c env m s = .stop x) :
     (∃ w, x = .waits w) ∨ x = .exhausted ∨ x = .ended := by
   cases x with
   | waits w => exact .inl ⟨w, rfl⟩

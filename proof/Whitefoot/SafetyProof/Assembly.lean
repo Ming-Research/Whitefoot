@@ -674,13 +674,17 @@ theorem safetyAt (p : Pieces R read) (i : Input R) :
     p.typed (inOrder (p.ordered.parts p.typed)) (afterOverlap p.taken) R i.src i.permits i.env i.start i.base
     i.accepts ⟨(read i).witness, chapters⟩ (Input.arrivalPaths (p.static i) (p.history i))
 
-theorem neverStuck (p : Pieces R read) : R.NeverStuck :=
+/-- Specializations of the chapter assembly to the source site machine. -/
+theorem neverStuck (p : Pieces R read) :
+    ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.NeverStuckAt src env start :=
   fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩).1
 
-theorem factsHold (p : Pieces R read) : R.FactsHold :=
+theorem factsHold (p : Pieces R read) :
+    ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.FactsHoldAt src env start :=
   fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩).2.1
 
-theorem raceFree (p : Pieces R read) : R.RaceFree :=
+theorem raceFree (p : Pieces R read) :
+    ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.RaceFreeAt src env start :=
   fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩).2.2
 
 end Kernel.SafetyAssembly

@@ -57,7 +57,7 @@ theorem Parallel.link {r : Parallel} (outer : r.outer = outerOf r.built)
     obtain ⟨z, chosen, same⟩ := (application_member (b := r.built)
       (by rw [← outer]; exact List.mem_of_getElem? index) (a := a) (s := s)).2
     obtain ⟨d, made⟩ := build j a s index z chosen same
-    simp only [chosen, Option.bind_eq_bind, Option.bind_some, made]
+    simp only [chosen, Option.bind_some, made]
     exact ⟨_, rfl⟩
   obtain ⟨ds, linked⟩ := defs
   have initial : ∃ c, R.codeFor src {} = some c := by
