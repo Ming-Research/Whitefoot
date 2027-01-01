@@ -163,4 +163,9 @@ jobs:
           PACK: ${{ needs.download.outputs.pack }}
         run: |
           [[ $PACK =~ ^[0-9]+$ ]]
-          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$PACK"
+          # The verdict on the build stands without this: what is left expires in a day.
+          for wait in 5 30 0; do
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$PACK" && exit
+              sleep "$wait"
+          done
+          echo "::warning::The handoff artifact $PACK could not be deleted; it expires in a day."
