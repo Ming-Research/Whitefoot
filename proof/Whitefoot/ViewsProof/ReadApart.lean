@@ -249,7 +249,7 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
     unfold comparedPairs
     dsimp only
     refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.mpr
-      ⟨_, List.mem_append_left _ read, List.mem_map.mpr ⟨x, List.mem_filter.mpr ⟨inRow, ?_⟩, rfl⟩⟩))
+      ⟨_, read, List.mem_map.mpr ⟨x, List.mem_filter.mpr ⟨inRow, ?_⟩, rfl⟩⟩))
     refine bne_iff_ne.mpr ?_
     rw [argx]
     dsimp only

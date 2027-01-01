@@ -177,7 +177,7 @@ theorem number_capture {src : RangeSource} {base : Option Place} {parent capture
     {ty rootTy : Option σ.Ty} {version : Option Owned} {mapPath : SPath}
     (found : src.number σ base parent capture ty rootTy version path mapPath = some w) :
     (path = [] ∧ capture = some w.held) ∨
-      (path = [.field "len"] ∧ ∃ es, capture = some (.range ⟨w.map, true⟩ es w.keys)) := by
+      (path = [.field "len"] ∧ ∃ es, capture = some (.range ⟨w.map, none⟩ es w.keys)) := by
   obtain ⟨src, base, parent, rootTy, version, _, at_⟩ := number_at_map found
   cases capture with
   | none => simp [RangeSource.numberAtMap] at at_

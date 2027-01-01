@@ -274,7 +274,7 @@ theorem number_leads {src : RangeSource} {idx : String → Option Int} {base : O
     ∃ c, capture = some c ∧ LeadsIn idx c path w.place.root := by
   rcases number_capture found with ⟨_, is⟩ | ⟨ends, es, is⟩
   · exact ⟨_, is, .place w.place w.keys rfl rfl⟩
-  · exact ⟨_, is, .number ⟨w.map, true⟩ es w.keys rfl ends rfl⟩
+  · exact ⟨_, is, .number ⟨w.map, none⟩ es w.keys rfl ends rfl⟩
 
 /-! ## What a target gives -/
 

@@ -620,7 +620,16 @@ theorem wf_written {st b s : State σ} {site : String} (hw : st.WellFormed = tru
           exact hq'
         | _ => rfl
   · rw [hW.facts] at hf
-    exact ⟨hroute _ (p7 f hf).1, (p7 f hf).2⟩
+    obtain ⟨route, stable, src⟩ := p7 f hf
+    refine ⟨hroute _ route, stable, ?_⟩
+    unfold State.factSourceOk at src ⊢
+    cases e : f.backExit with
+    | none => rw [e] at src; exact src
+    | some d =>
+      rw [e] at src
+      simp only [Bool.and_eq_true, List.all_eq_true] at src ⊢
+      obtain ⟨⟨⟨origin, before⟩, after⟩, names⟩ := src
+      exact ⟨⟨⟨origin, hver _ before⟩, hver _ after⟩, fun x hx => hval x (names x hx)⟩
   · rw [hW.carried] at hc
     exact ⟨(p8 c hc).1, hreads _ (p8 c hc).2⟩
   · rw [hW.known]
