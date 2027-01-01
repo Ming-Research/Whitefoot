@@ -139,6 +139,7 @@ def Matches (c : Ctx Ty) (val : Valuation) (entry : Store) (act : ActId) (now : 
     (_ : Option Held) (sa : SAccess Ty) : Prop :=
   accessMatches c.tc val entry now act [a.place] a sa = true
 
+omit [DecidableEq Ty] in
 private theorem notLength {prm : RowParams} {src : Source} {at_ : At Ty} {whole : Tree} {n : Nat}
     (h : Fields prm src at_ whole n steps es path) (tc : TypeCells Ty) (body : Body Ty) :
     isCapturedLength tc body ⟨.binding b, es⟩ = false := by
