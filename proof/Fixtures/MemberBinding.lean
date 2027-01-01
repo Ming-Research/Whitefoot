@@ -131,9 +131,9 @@ theorem replay_sound (laws : StateLaws (siteStateSetting src)) {hist : (siteStat
       | read | declare => exact ⟨rfl, rfl⟩
       | _ => cases plain
     obtain ⟨runs, next⟩ := pinAct_sound LaunchRun.noConstants laws wf formed pinned one
-    rw [← same.2, ← same.1] at next
+    rw [← same.2] at next
     obtain ⟨out, tail⟩ := replay_sound laws next more
-    refine ⟨out, .cons st act rest a d b prior out ?_ free ?_ ?_ tail⟩
+    refine ⟨out, .cons st act rest a d b prior out ?_ free ?_ ?_ ?_⟩
     · rw [same.1]
       exact formed
     · rw [same.1]
@@ -141,6 +141,8 @@ theorem replay_sound (laws : StateLaws (siteStateSetting src)) {hist : (siteStat
     · intro _ _ _ _ _ _ name r args ty occ row rt eq
       subst eq
       cases plain
+    · rw [same.1]
+      exact tail
 
 def arrival (b : Binding) : ArrivalAt (siteStateSetting source) :=
   { store := b.before.store, entry := {}, history := ValidityDigest.ofTrace b.before.trace,
@@ -158,6 +160,23 @@ def agrees (b : Binding) : Bool :=
   (edge b).any fun (st, acts) =>
     (replay (ValidityDigest.ofTrace b.after.trace) st acts (arrival b) (inputs b st)).any fun result =>
       result.store.roots == b.after.store.roots && result.store.acts == b.after.store.acts
+
+#eval show IO Unit from do
+  let some b := binding 1 | return
+  let some (st, acts) := edge b | return
+  let mut t := st
+  let mut v := inputs b st
+  let mut a := arrival b
+  let hist : HistoryOf (siteStateSetting source) := fun _ _ _ _ => ValidityDigest.ofTrace b.after.trace
+  for act in acts do
+    let w := v.supply (supplied t act LaunchRun.blank)
+    IO.println s!"binding checks {simple act} {t.WellFormed} {act.formedIn t} {t.has "%quotient bound"} {pinsB t act (supplied t act LaunchRun.blank)} {State.makesPinned t act} {(takeAct hist LaunchRun.blank t w a act).isSome}"
+    IO.println s!"binding nodes {repr (evalAll _ w (t.perform act))}"
+    let some (next, val) := pinAct hist LaunchRun.blank t act a v | return
+    t := siteAct t act
+    a := next
+    v := val
+  IO.println s!"binding stores {repr a.store.roots} {repr b.after.store.roots}"
 
 #guard (binding 1).any agrees
 #guard (binding 0).any agrees
