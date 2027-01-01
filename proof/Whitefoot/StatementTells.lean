@@ -533,7 +533,7 @@ theorem bare_listed {ts : List Tree} (place : PlaceShape (.node "place" ts)) (al
 theorem let_declares {size : Nat} (kind : s.prod = "let_stmt") (ready : FormedRows.BindingReady size s)
     (all : ListsAll x p entry L s) : Declares x p L := by
   cases s with
-  | leaf => cases kind
+  | leaf => simp [Tree.prod] at kind
   | node prod kids =>
     cases (kind : prod = "let_stmt")
     have inner : ∀ {q : String} {k : Tree}, kids.find? (·.prod == q) = some k → k.prod = q ∧
@@ -546,14 +546,14 @@ theorem let_declares {size : Nat} (kind : s.prod = "let_stmt") (ready : FormedRo
     | @ordinary rhs _ _ is =>
       obtain ⟨name, list⟩ := inner is
       cases rhs with
-      | leaf => cases name
+      | leaf => simp [Tree.prod] at name
       | node q ks =>
         cases (name : q = "ordinary_let_rhs")
         exact ordinary_declares (list (.inl rfl))
     | @propagate rhs _ _ _ is =>
       obtain ⟨name, list⟩ := inner is
       cases rhs with
-      | leaf => cases name
+      | leaf => simp [Tree.prod] at name
       | node q ks =>
         cases (name : q = "propagate_let_rhs")
         have yes : constructTable.any (·.form == "propagate_let_rhs") = true := by decide +kernel
@@ -686,7 +686,7 @@ theorem touched_told (formed : StatementFormed x p fuel s) (more : StatementGive
       have same : s.stmt = s := by
         unfold Tree.stmt
         split
-        · cases let_
+        · simp [Tree.prod] at let_
         · rfl
       obtain ⟨o, t, rest, kids⟩ := formed.named let_ form
       rw [kids]
@@ -723,7 +723,7 @@ theorem stmt_tells (formed : StatementFormed x p fuel s) (more : StatementGiven 
     obtain ⟨o, t, rest, kids, found, place, plain, _⟩ := formed.target set
     cases found.symm.trans is
     cases s with
-    | leaf => cases set
+    | leaf => simp [Tree.prod] at set
     | node prod ks =>
       cases (set : prod = "set_stmt")
       cases (kids : ks = _)
@@ -778,7 +778,7 @@ theorem stmt_tells (formed : StatementFormed x p fuel s) (more : StatementGiven 
   · obtain ⟨place, n, path⟩ := formed.handles atomic t mem
     have list := all.part path
     cases s with
-    | leaf => cases atomic
+    | leaf => simp [Tree.prod] at atomic
     | node prod kids =>
       cases (atomic : prod = "atomic_stmt")
       have open_ := atomic_any all

@@ -55,7 +55,8 @@ end Parts
 /-- An expression that the row of a statement evaluates, by where the statement
 has it. -/
 inductive RowExpr (s : Tree) : Tree → Prop
-  | own {e : Tree} (is : s.kids.find? (·.prod == "expr") = some e) : RowExpr s e
+  | own {e : Tree} {k : String} (kind : s.prod = k) (live : k ≠ "invariant_stmt")
+      (is : s.kids.find? (·.prod == "expr") = some e) : RowExpr s e
   | value {v e : Tree} (form : valueForm? s = some v) (is : v.kids.find? (·.prod == "expr") = some e) : RowExpr s e
   | right {r e : Tree} (kind : s.prod = "let_stmt") (rhs : s.kids.find? (·.prod == "ordinary_let_rhs") = some r)
       (is : r.kids.find? (·.prod == "expr") = some e) : RowExpr s e
@@ -352,7 +353,8 @@ end Calls
 variable {info : PosLookup} {pt : SourcePt} {f : SourceFn} {pi : PosInfo}
 
 theorem StmtTells.update_args {u : UpdateCall} {body : List Tree} {caller : String} {pos : SPos} {stmt : Tree}
-    (h : StmtTells Q I N V P prm src act body caller pos scope fuel stmt) (is : updateOf prm src stmt = some u) :
+    (h : StmtTells Q I N V P prm src act body caller pos scope fuel stmt) (set : stmt.prod = "set_stmt")
+    (is : updateOf prm src stmt = some u) :
     ∀ a ∈ u.rest, AtomTells Q I N V P prm src act scope fuel a.2 := by
   unfold updateOf at is
   split at is
@@ -361,12 +363,12 @@ theorem StmtTells.update_args {u : UpdateCall} {body : List Tree} {caller : Stri
     split at is
     · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp is
       cases eq
-      exact fun a mem => (h.exprs e (.own found)).args _ (call_operands called a (List.mem_cons_of_mem _ mem))
+      exact fun a mem => (h.exprs e (.own set (by simp) found)).args _ (call_operands called a (List.mem_cons_of_mem _ mem))
     · cases is
   · cases is
 
 theorem StmtTells.external_args {u : TargetUpdate} {body : List Tree} {caller : String} {pos : SPos} {stmt : Tree}
-    (h : StmtTells Q I N V P prm src act body caller pos scope fuel stmt)
+    (h : StmtTells Q I N V P prm src act body caller pos scope fuel stmt) (set : stmt.prod = "set_stmt")
     (is : targetUpdateOf? prm src caller stmt = some u) :
     ∀ a ∈ u.rest, AtomTells Q I N V P prm src act scope fuel a := by
   unfold targetUpdateOf? at is
@@ -376,7 +378,7 @@ theorem StmtTells.external_args {u : TargetUpdate} {body : List Tree} {caller : 
     split at is
     · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp is
       cases eq
-      exact fun a mem => (h.exprs e (.own found)).args _ (instance_operands called a (List.mem_cons_of_mem _ mem))
+      exact fun a mem => (h.exprs e (.own set (by simp) found)).args _ (instance_operands called a (List.mem_cons_of_mem _ mem))
     · cases is
   · cases is
 
@@ -475,7 +477,7 @@ end Rows
 
 /-- Show which expression of the statement the row evaluates. -/
 local macro "rowExpr" : tactic => `(tactic| first
-  | exact RowExpr.own (by assumption)
+  | exact RowExpr.own (by assumption) (by simp) (by assumption)
   | exact RowExpr.value (by assumption) (by assumption)
   | exact RowExpr.right (by assumption) (by assumption) (by assumption)
   | exact RowExpr.tried (by assumption) (by assumption) (by assumption)
@@ -606,10 +608,10 @@ theorem StmtTells.set_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.p
          | split)
     | (unfold updateRow
        refine updated_then (h.update kind _ (by assumption)) h.keep fun _ _ _ =>
-         args_then (h.update_args (by assumption)) fun _ _ => ?_)
+         args_then (h.update_args kind (by assumption)) fun _ _ => ?_)
     | (unfold targetUpdateRow
        exact updated_then (h.external kind _ (by assumption)) h.keep fun _ _ _ =>
-         atoms_then (h.external_args (by assumption)) fun _ _ => enter_done)
+         atoms_then (h.external_args kind (by assumption)) fun _ _ => enter_done)
     | rowStep h
 
 set_option maxHeartbeats 8000000 in

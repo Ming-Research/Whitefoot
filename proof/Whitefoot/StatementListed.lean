@@ -99,9 +99,10 @@ theorem row_expr_listed {s e : Tree} (kind : s.prod ∈ rowKinds) (all : ListsAl
     | leaf => cases mem
     | node r ks =>
       cases (same : r = q)
-      exact child_listed all (by rw [whole]; exact mem) (not_statement (by simp [name]))
+      exact child_listed all (by rw [show evaluatedChildren x p r ks = ks from whole ks]; exact mem)
+        (not_statement (by simp [name]))
   cases at_ with
-  | own is =>
+  | @own _ k named live is =>
     obtain ⟨mem, name⟩ := found_kind is
     have same : isNested prod e = false := not_statement (by simp [name])
     by_cases ret : prod = "return_stmt"
@@ -113,11 +114,11 @@ theorem row_expr_listed {s e : Tree} (kind : s.prod ∈ rowKinds) (all : ListsAl
       subst set
       exact inside
     have whole : evaluatedChildren x p prod kids = kids := by
-      have each : ∀ q ∈ rowKinds, q ≠ "return_stmt" → q ≠ "set_stmt" →
+      have each : ∀ q ∈ rowKinds, q ≠ "return_stmt" → q ≠ "set_stmt" → q ≠ "invariant_stmt" →
           passesThrough q = true ∨ passesThrough q = false ∧ (q == "ordinary_let_rhs") = false ∧
             (q == "set_stmt") = false ∧ (q == "call") = false ∧ visitsHead q = true := by decide +kernel
       unfold evaluatedChildren
-      rcases each prod kind ret set with yes | ⟨a, b, c, d, f⟩
+      rcases each prod kind ret set (fun is => live (named.symm.trans is)) with yes | ⟨a, b, c, d, f⟩
       · rw [yes]
         rfl
       · simp only [a, b, c, d, f, Bool.false_eq_true, ite_false, ite_true]
@@ -239,7 +240,7 @@ theorem value_declares {v : Tree} (kind : v.prod = "value_if" ∨ v.prod = "valu
   | succ m =>
     refine .inr fun u mem => sub u ?_
     cases v with
-    | leaf => rcases kind with no | no <;> cases no
+    | leaf => simp [Tree.prod] at kind
     | node prod kids =>
       rcases kind with is | is
       · cases (is : prod = "value_if")
@@ -249,7 +250,7 @@ theorem value_declares {v : Tree} (kind : v.prod = "value_if" ∨ v.prod = "valu
         exact List.mem_append_left _ mem
       · cases (is : prod = "value_match")
         unfold MemberCtx.treeAccesses
-        simp only [show isProofNode "value_match" = false from rfl, String.reduceBEq, Bool.or_false, Bool.or_true,
+        simp only [show isProofNode "value_match" = false from rfl, String.reduceBEq, Bool.or_false,
           Bool.false_eq_true, ite_false, ite_true]
         exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ mem))
 
