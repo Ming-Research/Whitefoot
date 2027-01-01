@@ -237,7 +237,7 @@ theorem part_named {rd : ActReads σ} {fuel : Nat} {pos : SPos} {m : PartMove} {
   obtain ⟨x, there, mem⟩ := List.mem_flatten.mp mem
   refine gives_mapM (P := Named f pt est) _ (fun ⟨z, a⟩ hz => ?_) holds held x there a mem
   obtain ⟨i, at_⟩ := List.getElem?_of_mem hz
-  have slot : RootTypes.Slot (binderName z pos) := ⟨i, pos, congrArg (binderName · pos) (n i (z, a) at_)⟩
+  have slot : RootTypes.Slot (binderName z pos) := ⟨(i, none), pos, congrArg (binderName · pos) (n i (z, a) at_)⟩
   unfold FormsProof.heldActs
   dsimp only
   refine gives_bind (gives_any _) fun _ _ => ?_
@@ -390,7 +390,7 @@ theorem symEdges_brings (accepts : sourceRejections prm src ty = []) (pt : Sourc
               · exact absurd ⟨a, mem, is⟩ (makes_rootless ha)
               · obtain rfl := List.mem_singleton.mp mem
                 have is : r = binderName z pt.pos := is
-                exact ⟨i, pt.pos, is.trans (congrArg (binderName · pt.pos) (n i (z, _) at_))⟩)
+                exact ⟨(i, none), pt.pos, is.trans (congrArg (binderName · pt.pos) (n i (z, _) at_))⟩)
             holds held x there act mem is
           exact RootTypes.slot_no_binding reads hf slots root
         · obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem

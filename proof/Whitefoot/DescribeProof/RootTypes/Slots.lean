@@ -118,7 +118,7 @@ theorem parts_wanted (hm : m ∈ slotsAt prm src f pos phase) {fuel : Nat} {nm :
   refine AllWanted.append.2 ⟨silent_wanted (rootless_silent (atom_rootless made)), fun r ty g => ?_, trivial⟩
   obtain ⟨rfl, val⟩ := g
   obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
-  have slot : Slot (binderName x.1 pos) := ⟨i, pos, by rw [held_numbered reads hf held i x hi]⟩
+  have slot : Slot (binderName x.1 pos) := ⟨(i, none), pos, by rw [held_numbered reads hf held i x hi]⟩
   refine ⟨fun b => absurd b (slot_no_binding reads hf slot), fun b _ e => absurd e (slot_no_referent slot),
     fun no => absurd slot no, fun _ => ⟨m, hm, x, hx, rfl, fun mem => ?_, parts⟩⟩
   obtain ⟨ks, atom⟩ : ∃ ks, heldAtom x.2 = .node "atom" ks := by
@@ -365,7 +365,6 @@ theorem listEdges_row (reads : StateReading src prm sp bound) (laws : StateLaws 
       have moves : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) = some m := moves
       rw [moves] at held
       have held : heldMoves prm src f pt.pos pt.phase = [m] := held
-      dsimp only
       split
       · next two =>
         rw [gone_of held (leaves.trans two)]

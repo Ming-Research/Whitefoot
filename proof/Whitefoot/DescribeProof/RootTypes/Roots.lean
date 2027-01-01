@@ -454,12 +454,30 @@ theorem binding_no_referent (reads : StateReading src prm sp bound) (hf : f ∈ 
 /-- A root an edge makes for itself. -/
 def Machine (r : String) : Prop := ∃ w ∈ machineWords, ∃ q, r = binderName w q
 
+/-- An operand number is local to its result when the list runs in stages. -/
+abbrev slotWord (key : Nat × Option Nat) : String :=
+  match key.2 with
+  | none => s!"#held{key.1}"
+  | some i => listedKey i s!"#held{key.1}"
+
 /-- The slot of a value a part move holds. -/
-def Slot (r : String) : Prop := ∃ (n : Nat) (q : SPos), r = binderName s!"#held{n}" q
+def Slot (r : String) : Prop := ∃ (key : Nat × Option Nat) (q : SPos), r = binderName (slotWord key) q
+
+theorem listed_slot (n i : Nat) (pos : SPos) : Slot (binderName (listedKey i s!"#held{n}") pos) :=
+  ⟨(n, some i), pos, rfl⟩
 
 theorem held_chars (n : Nat) : (s!"#held{n}").toList = '#' :: 'h' :: (['e', 'l', 'd'] ++ (toString n).toList) := by
   show ("#held" ++ toString n).toList = _
   rw [String.toList_append, show "#held".toList = ['#', 'h', 'e', 'l', 'd'] by decide] <;> rfl
+
+theorem slotWord_chars (key : Nat × Option Nat) :
+    (slotWord key).toList = '#' :: 'h' :: ((['e', 'l', 'd'] ++ (toString key.1).toList) ++
+      match key.2 with
+      | none => []
+      | some i => '@' :: (toString [i]).toList) := by
+  rcases key with ⟨n, _ | i⟩
+  · simp only [slotWord, held_chars, List.append_nil]
+  · simp only [slotWord, listedKey, binder_chars, held_chars, List.cons_append]
 
 theorem machine_no_binding (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String} (m : Machine r) :
     r ∉ bindingRoots f := fun h => by
@@ -480,7 +498,7 @@ theorem machine_no_slot {r : String} (m : Machine r) : ¬Slot r := fun ⟨n, q, 
   obtain ⟨w, hw, q', rfl⟩ := m
   have e := congrArg String.toList (binder_name e)
   have first := machine_first w hw
-  rw [e, held_chars] at first
+  rw [e, slotWord_chars] at first
   cases first
 
 theorem slot_no_binding (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String} (s : Slot r) :
@@ -490,12 +508,12 @@ theorem slot_no_binding (reads : StateReading src prm sp bound) (hf : f ∈ src.
   · exact param_binder reads hf h _ _ rfl
   · cases binder_name e
     rcases word with word | word
-    · exact word.1 (by rw [held_chars] <;> rfl)
+    · exact word.1 (by rw [slotWord_chars] <;> rfl)
     · unfold captureWords at word
       simp only [List.mem_cons, List.not_mem_nil, or_false] at word
       rcases word with e | e <;>
       · have e := congrArg String.toList e
-        rw [held_chars] at e
+        rw [slotWord_chars] at e
         exact absurd (congrArg (fun l => l[1]?) e) (by simp)
 
 theorem slot_no_referent {r y : String} (s : Slot r) : r ≠ referentName y := fun e => by

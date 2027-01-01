@@ -260,7 +260,7 @@ theorem roots_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
   · obtain ⟨ty, ht, want⟩ := at_ hv
     have number := held_numbered reads hf hm
     obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
-    obtain ⟨m', hm', x', hx', e, is, _⟩ := want.slot ⟨i, pos, by rw [number i x hi]⟩
+    obtain ⟨m', hm', x', hx', e, is, _⟩ := want.slot ⟨(i, none), pos, by rw [number i x hi]⟩
     cases held_one (slots_held hm') hm
     cases number.one hx' hx (binder_name e).symm
     rw [ht, is mem]
