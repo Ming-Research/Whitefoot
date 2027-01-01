@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.CallProof.PresentLocations
 public import Whitefoot.StateProof.RowPlaces
 public import Whitefoot.ViewsProof.Written
 
@@ -29,132 +30,257 @@ variable {σ : StateSetting} {T K : Type} {tc : TypeCells T} {val : Valuation} {
 
 /-! ## A beginning of a path -/
 
-theorem variants_take : ∀ {ts : List (StepR T)} {x : Sel} (k : Nat), VariantsHeld tc val st x ts →
-    VariantsHeld tc val st x (ts.take k)
-  | [], _, k, _ => by
-    rw [List.take_nil]
-    trivial
-  | _ :: _, _, 0, _ => trivial
-  | _ :: _, _, k + 1, h => ⟨h.1, fun y hy => variants_take k (h.2 y hy)⟩
-
 theorem fits_take {Fit : T → Owned → Prop} : ∀ {ts : List (StepR T)} {x : Sel} (k : Nat),
     FitsAlong tc val st Fit x ts → FitsAlong tc val st Fit x (ts.take k)
   | [], _, k, _ => by
     rw [List.take_nil]
     trivial
   | _ :: _, _, 0, _ => trivial
-  | _ :: _, _, k + 1, h => ⟨h.1, fun v y hy => fits_take k (h.2 v y hy)⟩
+  | _ :: ts, _, k + 1, h => by
+    refine ⟨h.1, fun tag y hy => ?_⟩
+    cases cut : ts.take k with
+    | nil => trivial
+    | cons r rs =>
+      rw [← cut]
+      refine fits_take k (h.2 tag y ?_)
+      rw [cut] at hy
+      cases ts with
+      | nil =>
+        rw [List.take_nil] at cut
+        cases cut
+      | cons => exact hy
 
-variable [DecidableEq T]
+section Listed
 
-theorem stands_cons {x y z : Sel} {r : StepR T} {ts : List (StepR T)}
-    (first : x.stepBound tc val st r = true ∧ x.stepShaped tc val st r = true)
-    (hy : selStep tc val st x r = some y) (next : StandsFrom tc val st y ts z) : StandsFrom tc val st x (r :: ts) z := by
-  refine ⟨?_, ?_⟩
-  · unfold stepsHeld
-    rw [first.1, first.2, hy]
-    exact next.1
-  · rw [walk_cons, hy]
-    exact next.2
+variable {call more : Bool} {x y : Sel}
 
-/-- A path that stands does so at each step before its end, and goes on from there. -/
-theorem stands_take : ∀ {ts : List (StepR T)} {x z : Sel} (k : Nat), StandsFrom tc val st x ts z →
-    ∃ y, StandsFrom tc val st x (ts.take k) y ∧ StandsFrom tc val st y (ts.drop k) z
-  | [], x, z, k, h => by
-    rw [List.take_nil, List.drop_nil]
-    exact ⟨x, ⟨rfl, rfl⟩, h⟩
-  | _ :: _, x, _, 0, h => ⟨x, ⟨rfl, rfl⟩, h⟩
-  | _ :: _, _, _, k + 1, h => by
-    obtain ⟨y, hy, next⟩ := stands_step h
-    obtain ⟨w, one, two⟩ := stands_take k next
-    exact ⟨w, stands_cons (stands_first h) hy one, two⟩
+/-- The last step of a path selects as `StepNow` has it. -/
+theorem at_last {r : StepR T} (h : StepNow tc val st false x r y) : y ∈ stepsAt tc val st call false x r := by
+  cases r with
+  | part t w =>
+    show y ∈ (if (false && w.oneSlot) = true then
+        (formationStep tc val st x (.part t (if call then w.duringCall else w))).toList.flatMap fun z =>
+          z.places.map Sel.one
+      else (formationStep tc val st x (.part t w)).toList)
+    rw [Bool.false_and, ite_eq_right Bool.false_ne_true]
+    exact Option.mem_toList.2 (alone_part.1 h)
+  | _ => exact Option.mem_toList.2 h
 
-/-- One step to storage selects within what it is taken from. -/
-theorem step_over {x y : Sel} {r : StepR T} (hy : selStep tc val st x r = some y) (nd : r ≠ .deref)
-    (nm : ∀ m, r ≠ .measure m) : ∀ e ∈ y.places, ∃ c ∈ x.places, c.covers e = true := by
-  intro e he
-  cases x with
-  | one q =>
-    have at_ : ovStep tc val st (some (.one q)) r = some y := hy
-    have under : Joins.Under (some (.one q)) e := by
-      apply Joins.under_step (tc := tc) (v := val) (st := st) nd
-      rw [at_]
-      exact .of_mem he (ov_covers_refl _)
-    obtain ⟨a, ha, cov⟩ := under
-    rw [ov_cell_one.1 ha] at cov
-    exact ⟨q, List.mem_singleton.2 rfl, cov⟩
-  | elems b es =>
-    cases r with
-    | deref => exact absurd rfl nd
-    | measure m => exact absurd rfl (nm m)
-    | index t i =>
-      obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.1 (show es[val i]?.map Sel.one = some y from hy)
-      exact ⟨c, List.mem_of_getElem? hc, by rw [List.mem_singleton.1 he]; exact ov_covers_refl c⟩
-    | range t lo hi =>
-      have hy' : (if b.keyed then none else some (Sel.elems b ((es.drop (val lo)).take (val hi - val lo)))) =
-          some y := hy
-      split at hy'
-      · cases hy'
-      · cases hy'
-        exact ⟨e, List.mem_of_mem_drop (List.mem_of_mem_take he), ov_covers_refl e⟩
-    | _ => cases (show (none : Option Sel) = some y from hy)
+/-- A step that a path goes on below is over what it selects as the last, read as a call
+reaches it where the walk is during one. -/
+theorem last_step {r : StepR T} (h : y ∈ stepsAt tc val st call more x r) :
+    ∃ z ∈ stepsAt tc val st call false x (bif call then r.duringCall else r), ∀ e ∈ y.places, e ∈ z.places := by
+  cases r with
+  | part b w =>
+    have key : ∃ z, formationStep tc val st x (.part b (if call then w.duringCall else w)) = some z ∧
+        ∀ e ∈ y.places, e ∈ z.places := by
+      by_cases front : (StepR.part b w).ordered = true ∨ more = false
+      · have formed := alone_part.1 (at_run front h)
+        cases call with
+        | false => exact ⟨y, formed, fun _ he => he⟩
+        | true =>
+          cases x with
+          | one p =>
+            obtain ⟨z, hz⟩ := part_formed formed w.duringCall
+            refine ⟨z, hz, fun e he => ?_⟩
+            obtain ⟨z', hz', he'⟩ := part_reached formed he
+            rw [hz] at hz'
+            cases hz'
+            exact he'
+          | elems q es =>
+            have bad : (none : Option Sel) = some y := formed_sel formed
+            cases bad
+      · have one : w.oneSlot = true := by
+          cases one : w.oneSlot with
+          | true => rfl
+          | false => exact absurd (Or.inl (show (!w.oneSlot) = true by simp [one])) front
+        have on : more = true := by
+          cases more with
+          | true => rfl
+          | false => exact absurd (Or.inr rfl) front
+        subst on
+        obtain ⟨z, hz, e, he, rfl⟩ := at_slot one h
+        exact ⟨z, hz, fun e' he' => by rw [List.mem_singleton.1 he']; exact he⟩
+    obtain ⟨z, hz, sub⟩ := key
+    cases call with
+    | false => exact ⟨z, at_last (alone_part.2 hz), sub⟩
+    | true => exact ⟨z, at_last (r := .part b w.duringCall) (alone_part.2 hz), sub⟩
+  | _ => cases call <;> exact ⟨y, h, fun _ he => he⟩
 
-/-- What a path of storage selects lies within what it starts from. -/
-theorem stands_over : ∀ {ts : List (StepR T)} {x z : Sel}, StandsFrom tc val st x ts z → .deref ∉ ts →
-    (∀ m, StepR.measure m ∉ ts) → ∀ e ∈ z.places, ∃ c ∈ x.places, c.covers e = true
-  | [], _, _, h, _, _, e, he => by
-    cases stands_end h
+/-- What a beginning of a path selects lies among what the same steps select as a whole
+path, read as a call reaches it where the walk is during one. -/
+theorem held_last : ∀ {ts : List (StepR T)} {x : Sel}, HeldAt tc val st call more x ts y →
+    ∃ z, HeldAt tc val st call false x (bif call then stepsDuringCall ts else ts) z ∧ ∀ e ∈ y.places, e ∈ z.places
+  | [], x, h => by
+    cases call <;> exact ⟨y, h, fun _ he => he⟩
+  | [r], x, ⟨tag, q, hq, h⟩ => by
+    have eq : y = q := h
+    subst eq
+    obtain ⟨z, hz, sub⟩ := last_step hq
+    cases call with
+    | false => exact ⟨z, ⟨tag, z, hz, rfl⟩, sub⟩
+    | true =>
+      refine ⟨z, ⟨?_, z, hz, rfl⟩, sub⟩
+      cases r with
+      | part => cases x <;> trivial
+      | _ => exact tag
+  | r :: t :: ts, x, ⟨tag, q, hq, h⟩ => by
+    obtain ⟨z, rest, sub⟩ := held_last h
+    have flag : (more || !(t :: ts).isEmpty) = true := Bool.or_true _
+    rw [flag] at hq
+    cases call with
+    | false => exact ⟨z, ⟨tag, q, hq, rest⟩, sub⟩
+    | true =>
+      refine ⟨z, ⟨tag, q, ?_, rest⟩, sub⟩
+      cases ts <;> exact hq
+
+/-- What a walk selects lies within what it starts from. -/
+theorem held_over [DecidableEq T] : ∀ {ts : List (StepR T)} {x : Sel}, HeldWalk tc val st more x ts y → .deref ∉ ts →
+    MeasuresOne tc val st x ts → ∀ e ∈ y.places, ∃ c ∈ x.places, c.covers e = true
+  | [], x, h, _, _, e, he => by
+    have eq : y = x := h
+    rw [eq] at he
     exact ⟨e, he, ov_covers_refl e⟩
-  | r :: ts, _, _, h, nd, nm, e, he => by
-    obtain ⟨y, hy, next⟩ := stands_step h
-    obtain ⟨c, hc, cov⟩ := stands_over next (fun hm => nd (List.mem_cons_of_mem _ hm))
-      (fun m hm => nm m (List.mem_cons_of_mem _ hm)) e he
-    obtain ⟨c', hc', cov'⟩ := step_over hy (fun eq => nd (by rw [eq]; exact List.mem_cons_self))
-      (fun m eq => nm m (by rw [eq]; exact List.mem_cons_self)) c hc
+  | r :: ts, x, ⟨_, q, hq, rest⟩, nd, one, e, he => by
+    have next : MeasuresOne tc val st q ts := by
+      intro i m hi z hz
+      refine one (i + 1) m hi z ⟨q, ?_, hz⟩
+      have flag : (more || !ts.isEmpty) = true := by
+        cases ts with
+        | nil => cases hi
+        | cons => exact Bool.or_true _
+      rw [flag] at hq
+      exact hq
+    obtain ⟨c, hc, cov⟩ := held_over rest (fun hm => nd (List.mem_cons_of_mem _ hm)) next e he
+    have first : ∃ c' ∈ x.places, c'.covers c = true := by
+      cases x with
+      | one p =>
+        refine ⟨p, List.mem_singleton.2 rfl, walk_under (st := st) (val := val) (tc := tc) (ts := [r])
+          (more := more || !ts.isEmpty) (fun hm => nd (by rw [List.mem_singleton.1 hm]; exact List.mem_cons_self))
+          ⟨q, ?_, rfl⟩ c hc⟩
+        rw [show ((more || !ts.isEmpty) || !([] : List (StepR T)).isEmpty) = (more || !ts.isEmpty) from Bool.or_false _]
+        exact hq
+      | elems b es =>
+        have formed : ∀ {s : StepR T}, selStep tc val st (.elems b es) s = none →
+            formationStep tc val st (.elems b es) s ≠ some q := by
+          intro s none_ h
+          rw [formed_sel h] at none_
+          cases none_
+        cases r with
+        | deref => exact absurd List.mem_cons_self nd
+        | measure m =>
+          obtain ⟨_, bad⟩ := one 0 m rfl (.elems b es) rfl
+          cases bad
+        | index t i =>
+          obtain ⟨c', hc', eq⟩ := Option.map_eq_some_iff.1 (show es[val i]?.map Sel.one = some q from
+            formed_sel (show formationStep tc val st (.elems b es) (.index t i) = some q from hq))
+          rw [← eq] at hc
+          exact ⟨c', List.mem_of_getElem? hc', by rw [List.mem_singleton.1 hc]; exact ov_covers_refl c'⟩
+        | range t lo hi =>
+          have hq : (if b.keyed = true then none else some (Sel.elems b ((es.drop (val lo)).take (val hi - val lo)))) =
+              some q := hq
+          split at hq
+          · cases hq
+          · cases hq
+            exact ⟨c, List.mem_of_mem_drop (List.mem_of_mem_take hc), ov_covers_refl c⟩
+        | part t w =>
+          have hq : if ((more || !ts.isEmpty) && w.oneSlot) = true then
+              ∃ z, formationStep tc val st (.elems b es) (.part t w.duringCall) = some z ∧ ∃ e ∈ z.places, q = .one e
+            else formationStep tc val st (.elems b es) (.part t w) = some q := hq
+          split at hq
+          · obtain ⟨z, hz, _⟩ := hq
+            have bad : (none : Option Sel) = some z := formed_sel hz
+            cases bad
+          · exact absurd hq (formed rfl)
+        | _ => exact absurd (show formationStep tc val st (.elems b es) _ = some q from hq) (formed rfl)
+    obtain ⟨c', hc', cov'⟩ := first
     exact ⟨c', hc', ov_covers_trans cov' cov⟩
 
-/-- Renaming the captured positions preserves the formation and selection
-of the prefix in the store of the write. -/
-theorem projected_stands {ts us : List (StepR T)} {x y : Sel}
-    (sh : SameShapes ts us) (vs : SamePositions val val ts us) (nd : .deref ∉ ts)
-    (h : StandsFrom tc val st x ts y) : StandsFrom tc val st x us y := by
-  have raw := ViewsProof.stepsFrom_of_held h.1 h.2
-  have named := CallProof.steps_alike (u := st) (CallProof.from_shapes sh false) vs
-    (fun no => by cases no) nd ⟨fun _ _ => rfl, fun _ _ => rfl⟩ raw
-  exact ⟨CallProof.held_steps named, CallProof.fold_steps named⟩
+end Listed
 
-omit [DecidableEq T] in
-theorem projected_fits {ts us : List (StepR T)} {x : Sel} {Fit : T → Owned → Prop}
-    (sh : SameShapes ts us) (vs : SamePositions val val ts us)
-    (tags : VariantsHeld tc val st x ts) (fits : FitsAlong tc val st Fit x ts) :
-    VariantsHeld tc val st x us ∧ FitsAlong tc val st Fit x us := by
-  induction ts generalizing us x with
-  | nil =>
-    cases us with
-    | nil => exact ⟨tags, fits⟩
-    | cons => cases sh
-  | cons a ts ih =>
-    cases us with
-    | nil => cases sh
-    | cons b us =>
-      obtain ⟨ab, rest⟩ := List.cons.inj (show a.shape :: ts.map StepR.shape = b.shape :: us.map StepR.shape from sh)
-      unfold SamePositions at vs
-      rw [List.map_cons, List.map_cons] at vs
-      obtain ⟨vals, later⟩ := List.cons.inj vs
-      have tag : tagHeld st x b := by
-        have eq : ∀ s : StepR T, tagHeld st x s.shape = tagHeld st x s := by
-          intro s; cases x <;> cases s <;> rfl
-        rw [← eq b, ← ab, eq]
-        exact tags.1
-      have base : b.baseTy? = a.baseTy? := by
-        have eq : ∀ s : StepR T, s.shape.baseTy? = s.baseTy? := by intro s; cases s <;> rfl
-        rw [← eq b, ← ab, eq]
-      have next (y : Sel) (hy : selStep tc val st x b = some y) :
-          VariantsHeld tc val st y us ∧ FitsAlong tc val st Fit y us := by
-        have raw := (CallProof.sel_alike (tc := tc) (st := st) (z := x) ab vals).trans hy
-        exact ih (us := us) rest later (tags.2 y raw) (fits.2 tags.1 y raw)
-      exact ⟨⟨tag, fun y hy => (next y hy).1⟩,
-        fun q t u h ht => fits.1 q t u h (base.symm.trans ht), fun _ y hy => (next y hy).2⟩
+/-! ## Renamed positions -/
+
+theorem at_alike {call more : Bool} {x : Sel} {a b : StepR T} (shape : a.shape = b.shape)
+    (vals : a.syms.map val = b.syms.map val) :
+    stepsAt tc val st call more x a = stepsAt tc val st call more x b := by
+  have form := CallProof.formation_alike (tc := tc) (st := st) (z := x) shape vals
+  cases a with
+  | range t lo hi =>
+    cases b with
+    | range t' lo' hi' =>
+      simp only [StepR.shape, StepR.range.injEq, and_true] at shape
+      simp only [StepR.syms, List.map_cons, List.map_nil, List.cons.injEq, and_true] at vals
+      show (x.rangeBelow tc st t (val lo) (val hi)).toList = (x.rangeBelow tc st t' (val lo') (val hi')).toList
+      rw [shape, vals.1, vals.2]
+    | _ => simp only [StepR.shape, reduceCtorEq] at shape
+  | part t p =>
+    cases b with
+    | part t' p' =>
+      simp only [StepR.shape, StepR.part.injEq] at shape
+      obtain ⟨rfl, rfl⟩ := shape
+      rfl
+    | _ => simp only [StepR.shape, reduceCtorEq] at shape
+  | _ =>
+    cases b <;> first
+      | exact congrArg Option.toList form
+      | simp only [StepR.shape, reduceCtorEq] at shape
+
+theorem shapes_cons {a b : StepR T} {ts us : List (StepR T)} (sh : SameShapes (a :: ts) (b :: us))
+    (vs : SamePositions val val (a :: ts) (b :: us)) :
+    (a.shape = b.shape ∧ a.syms.map val = b.syms.map val) ∧ SameShapes ts us ∧ SamePositions val val ts us ∧
+      ts.isEmpty = us.isEmpty := by
+  obtain ⟨ab, rest⟩ := List.cons.inj (show a.shape :: ts.map StepR.shape = b.shape :: us.map StepR.shape from sh)
+  unfold SamePositions at vs
+  rw [List.map_cons, List.map_cons] at vs
+  obtain ⟨vals, later⟩ := List.cons.inj vs
+  refine ⟨⟨ab, vals⟩, rest, later, ?_⟩
+  cases ts with
+  | nil => cases us with
+    | nil => rfl
+    | cons => cases rest
+  | cons => cases us with
+    | nil => cases rest
+    | cons => rfl
+
+theorem tag_alike {x : Sel} {a b : StepR T} (shape : a.shape = b.shape) (h : tagHeld st x a) : tagHeld st x b := by
+  have eq : ∀ s : StepR T, tagHeld st x s.shape = tagHeld st x s := by
+    intro s
+    cases x <;> cases s <;> rfl
+  rw [← eq b, ← shape, eq]
+  exact h
+
+/-- Renaming the captured positions keeps what a path selects in the store of the write. -/
+theorem held_alike {call more : Bool} {y : Sel} : ∀ {ts us : List (StepR T)} {x : Sel}, SameShapes ts us →
+    SamePositions val val ts us → HeldAt tc val st call more x ts y → HeldAt tc val st call more x us y
+  | [], [], _, _, _, h => h
+  | [], _ :: _, _, sh, _, _ => by cases sh
+  | _ :: _, [], _, sh, _, _ => by cases sh
+  | a :: ts, b :: us, x, sh, vs, ⟨tag, q, hq, h⟩ => by
+    obtain ⟨⟨shape, vals⟩, rest, later, same⟩ := shapes_cons sh vs
+    refine ⟨tag_alike shape tag, q, ?_, held_alike rest later h⟩
+    rw [← same, ← at_alike shape vals]
+    exact hq
+
+theorem fits_alike {Fit : T → Owned → Prop} : ∀ {ts us : List (StepR T)} {x : Sel}, SameShapes ts us →
+    SamePositions val val ts us → FitsAlong tc val st Fit x ts → FitsAlong tc val st Fit x us
+  | [], [], _, _, _, h => h
+  | [], _ :: _, _, sh, _, _ => by cases sh
+  | _ :: _, [], _, sh, _, _ => by cases sh
+  | a :: ts, b :: us, x, sh, vs, h => by
+    obtain ⟨⟨shape, vals⟩, rest, later, same⟩ := shapes_cons sh vs
+    have base : b.baseTy? = a.baseTy? := by
+      have eq : ∀ s : StepR T, s.shape.baseTy? = s.baseTy? := by
+        intro s
+        cases s <;> rfl
+      rw [← eq b, ← shape, eq]
+    refine ⟨fun q t u hq ht => h.1 q t u hq (base.symm.trans ht), fun tag y hy => ?_⟩
+    refine fits_alike rest later (h.2 (tag_alike shape.symm tag) y ?_)
+    rw [same]
+    refine mem_stepsAt.1 ?_
+    rw [at_alike shape vals]
+    exact mem_stepsAt.2 hy
+
+variable [DecidableEq T]
 
 variable [TypeSys T] [ContractReads K]
 
@@ -203,7 +329,7 @@ theorem region_mem {d : FormalReads} {row : RowRegion} (mem : row ∈ d.writes) 
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨row, ?_, rfl⟩))
   exact List.mem_append_right _ mem
 
-/-- A write under a path that stands from what the parameter holds is attributed to
+/-- A write under what a path selects, from what the parameter holds, is attributed to
 the function's row, where the path begins with a compared written entry. -/
 theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ} {a : ArrivalAt σ} {root ver : String}
     {d : FormalReads} {ty : σ.Ty} {t : T} {h : Held} (listed : ParameterListed σ tc self o d ty t)
@@ -214,8 +340,8 @@ theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ
     (capture : a.capture d = some h) (rootVer : S.rootVer root = some ver) (hty : S.tyOf ver = some ty)
     (hmode : heldRange h = d.mode.isSome)
     (typed : ∀ y ∈ observed S d (a.inputs d) a.entry ty (captureContents a.store h), y.typed = true)
-    {x X : Sel} (sel : h.sel? = some x) (stands : StandsFrom tc val a.store x ts X)
-    (vs : VariantsHeld tc val a.store x ts) (fits : FitsAlong tc val a.store (Shaped tc) x ts) (nd : .deref ∉ ts)
+    {x X : Sel} (sel : h.sel? = some x) (walk : HeldAt tc val a.store false false x ts X)
+    (fits : FitsAlong tc val a.store (Shaped tc) x ts) (nd : .deref ∉ ts)
     (nm : ∀ m, StepR.measure m ∉ ts) {e z : Place} (he : e ∈ X.places) (hc : e.covers z = true)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt a.store c).isSome = true) :
     attributedWrite S a root z true = true := by
@@ -232,19 +358,22 @@ theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ
       have same : s = .measure m := by cases s <;> first | exact eq | cases eq
       rw [same] at hs
       exact absurd (List.mem_of_mem_take hs) (nm m)
-  obtain ⟨Y, one, two⟩ := stands_take k stands
-  obtain ⟨c', hc', cov⟩ := stands_over two (fun hm => nd (List.mem_of_mem_drop hm))
-    (fun m hm => nm m (List.mem_of_mem_drop hm)) e he
+  obtain ⟨Y, one, two⟩ := held_split (as := ts.take k) (bs := ts.drop k)
+    (by rw [List.take_append_drop]; exact walk)
+  obtain ⟨c', hc', cov⟩ := held_over (held_during two) (fun hm => nd (List.mem_of_mem_drop hm))
+    (fun i m hi => absurd (List.mem_of_mem_drop (List.mem_of_getElem? hi)) (nm m)) e he
+  obtain ⟨Z, whole_walk, sub⟩ := held_last one
   have parts : ∀ y ∈ observePath σ (fun x => frozenIndex S a.entry (a.inputs d) d (.name x))
       (row.region (frozenIndex S a.entry (a.inputs d) d)) [] ty (captureContents a.store h) (heldRange h),
       y.typed = true := by
     intro y hy
     rw [hmode] at hy
     exact typed y (List.mem_flatten.2 ⟨_, List.mem_map.2 ⟨_, region_mem mem _, rfl⟩, hy⟩)
-  have named := projected_stands sh vals (fun h => nd (List.mem_of_mem_take h)) one
-  obtain ⟨tags, shaped⟩ := projected_fits sh vals (variants_take k vs) (fits_take k fits)
-  obtain ⟨ps, places, under⟩ := row_covers goes (whole plain) hmode sel shaped (.inl named)
-    tags hc' (ov_covers_trans cov hc) above parts
+  have direct : .deref ∉ us := CallProof.from_deref (CallProof.from_shapes sh false)
+    (fun hm => nd (List.mem_of_mem_take hm))
+  obtain ⟨ps, places, under⟩ := row_covers (call := false) goes direct (whole plain) (fun no => by cases no) hmode sel
+    (fits_alike sh vals (fits_take k fits)) (held_alike sh vals whole_walk) (sub c' hc') (ov_covers_trans cov hc) above
+    parts
   exact attributed_of hd capture (by rw [rootVer]; exact hty) mem plain places under
 
 end OwnEntry

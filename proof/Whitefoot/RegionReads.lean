@@ -368,21 +368,29 @@ def Goes (σ : StateSetting) (tc : TypeCells T) (d : FormalReads) (idx : String 
   | some _ => RunSeen σ tc (Shaped tc) idx val ty o ts ∧ (∃ u, tc.elem t = some u ∧ RunTyped tc u ts) ∧
       ∀ b lo hi rest, ts = .range b lo hi :: rest → tc.entryView t = none
 
+/-- The offsets a step of an observation subscripts with, one entry for each step chapter
+9's path takes for it: a selection of a run has its picks after it. -/
+def offsetsOf : ObservationStep → List (Option Int)
+  | .index z => [some z]
+  | .group _ picks => none :: picks.map fun p => match p with
+    | .at z => z
+    | _ => none
+  | _ => [none]
+
 /-- An observation and the steps it goes the way of end together, at a place and at no
-measure, each selection with all it selects, and each subscript has the value its symbol
-has. -/
-def Whole (val : Valuation) (o : ObservationPath) (ts : List (StepR T)) : Prop :=
-  o.length = ts.length ∧ (∀ m, StepR.measure m ∉ ts) ∧ (∀ m, ObservationStep.measure m ∉ o) ∧
-    (∀ (i : Nat) (z : Int) (b : T) (s : Sym), o[i]? = some (.index z) → ts[i]? = some (.index b s) →
-      z = ((val s : Nat) : Int)) ∧
-    ∀ sel picks, ObservationStep.group sel picks ∈ o → picks = []
+measure or length of a run, and no offset it subscripts with is below zero, where it
+would select nothing. -/
+def Whole (o : ObservationPath) (ts : List (StepR T)) : Prop :=
+  (o.flatMap offsetsOf).length = ts.length ∧ (∀ m, StepR.measure m ∉ ts) ∧ (∀ m, ObservationStep.measure m ∉ o) ∧
+    (∀ z, some z ∈ o.flatMap offsetsOf → ∃ k : Nat, z = (k : Int)) ∧
+    ∀ sel picks, ObservationStep.group sel picks ∈ o → RunPick.count ∉ picks
 
 /-- A written region and the path counted for it end together at a place
 or name a measure. -/
 def CountedRow (σ : StateSetting) (tc : TypeCells T) (d : FormalReads) (eval : Term → Option Int)
     (val : Valuation) (ty : σ.Ty) (t : T) (row : RowRegion) (ts : List (StepR T)) : Prop :=
   Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts ∧
-    (row.measured = false → Whole val (row.region eval) ts) ∧
+    (row.measured = false → Whole (row.region eval) ts) ∧
     (row.measured = true → ∃ m, StepR.measure m ∈ ts)
 
 /-- When a written entry of the caller has to supply its places for the
