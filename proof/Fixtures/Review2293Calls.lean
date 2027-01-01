@@ -97,7 +97,7 @@ private def cases : List (String × SourceProgram × List String) := [
   ("a saved field through a reference", program ""
     "  let r = &s.token.number;\n  let k = r^;\n  return look(at: &v[k], token: move s.token);\n", []),
   ("a previous capture", program "" "  let r = &v[s.k];\n  return look(at: r, token: move s.token);\n", []),
-  -- The two calls of a result list hold their offsets under one name, one after the other.
+  -- Each call numbers its own held operands from zero.
   ("a list, neither", pair firstSafe secondSafe, []),
   ("a list, both siblings", pair firstRead secondRead, [s!"EFF-5 {firstRead}, {secondRead};"]),
   ("a list, the first", pair firstTaken secondRead, [s!"EFF-5 {firstTaken}, {secondRead};"]),
@@ -144,6 +144,44 @@ private def positionVerdict (source : String) (saved : Bool) : List String :=
 
 #eval checkSiblingRange
 #eval checkSiblingIndex
+
+/-- The first result reads i without making a call. Only the second i belongs to
+the supplied call, even when its parameter name is misspelled. -/
+def popPair (label : String) : String :=
+  "fn pop_at(part: &[Slots<u64, 4>], i: u64) -> (index: u64, value: u64) " ++
+  "writes(part[i].last), writes(part[i].len) contract {\n" ++
+  "  requires i < part^.len;\n  requires 0_u64 < part^[i].len;\n} {\n" ++
+  "  return i, take_back(" ++ label ++ ": &part^[i]);\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n"
+
+private def popReads (label : String) : Option (Bool × Bool × Bool) := do
+  let b := builtOf given (processBundle (popPair label))
+  let data ← readCalls b (outerOf b) []
+  let prm := data.points.code.base.params
+  let f ← b.source.fns.find? (·.params == ["part", "i"])
+  let s ← stmtAt f.body [0]
+  let ([first, e], 1, false) ← listStage? prm b.source f.name s.stmt 22 | none
+  let [a] := operandsOf first | none
+  let [(0, index)] := borrowReads (operandsOf e) | none
+  let [t] := index.tokens | none
+  let [u] := a.tokens | none
+  guard (u.text == "i" && t.text == "i" && u.start < t.start)
+  let (target, _) ← instanceOf? prm b.source f.name none e
+  let reading ← data.readings.lookup f.name
+  let (_, j, _) ← data.points.callOccurrence { fn := f.name, pos := [0], phase := 22 }
+  let .call site _ ← reading.view.nodes[j]? | none
+  let p : CodePath := ⟨.binding "i", []⟩
+  let paths : OffsetTargets := fun k arg x =>
+    if k == 0 && arg == 0 && x.tokens.head?.map (·.start) == some t.start then some [p] else none
+  let recover := fun phase name => sourceReads paths prm b.source f [0] phase e name
+  return (reading.sites.length == 1 && site.callee == target.name && site.borrowOffsets == [(0, p)],
+    recover 22 site.callee == some [(0, p)],
+    (recover 22 f.name).isNone && [0, 17, 21, 23].all fun ph => (recover ph site.callee).isNone)
+
+#eval Kernel.Modules.Fixtures.Forms.demand <| ["window", "buffer"].flatMap fun label =>
+  let got := popReads label
+  if got == some (true, true, true) then []
+  else [s!"take_back {label}, site / source reads / wrong target and stages: {reprStr got}"]
 
 end Kernel.ReadProgram.Fixtures.Review2293
 
