@@ -1074,7 +1074,7 @@ private def chosenArray : Bool := Id.run do
 
 /-- The reader resolves clear at a nonzero index. An entry of the
 right spelling at the wrong index cannot use its operands. -/
-private def preparedClear : Bool := Id.run do
+private def preparedClear (safety : Bool) : Bool := Id.run do
   let inv := Inventory.of []
   let entry : Modules.Inst := { fn := .decl bundleModule "main" }
   let other : Modules.Inst := { fn := .prel "key_set_new" }
@@ -1098,23 +1098,26 @@ private def preparedClear : Bool := Id.run do
   let args := TargetInstallation.bindings target [.ref p]
   unless args == [("window", .ref p), (entryName "window", .ref p)] do return false
   let st := bindArgs before a args
+  let row := if safety then Code.rowAt (R.code SafetyControls.program) else Code.rowAt c
   let changed := st.setRoot (.binding a "window") (some (.ref second))
-  let .ok bad _ (.scopeExit [] [] _) := execRow {} (Code.rowAt c q a) changed [] | return false
+  let .ok bad _ (.scopeExit [] [] _) := execRow {} (row q a) changed [] | return false
   unless bad.get? p == some full && bad.get? second != some full &&
     bad.get? (Place.binding a (entryName "window")) == some (.ref p) do return false
-  let .ok out _ (.scopeExit [] [] next) := execRow {} (Code.rowAt c q a) st [] | return false
+  let .ok out _ (.scopeExit [] [] next) := execRow {} (row q a) st [] | return false
   let some (.owned w) := out.get? p | return false
   let some v := (WindowLayout.machine false).view w | return false
-  let .ok _ [] (.ret [.unit]) := execRow {} (Code.rowAt c next a) out [] | return false
+  let .ok _ [] (.ret [.unit]) := execRow {} (row next a) out [] | return false
   return out.get? second == some full && q == suppliedPt 1 && next == resumePt 1 && v.len == 0 && v.cap == 1 &&
     target.name == ReadRecords.unitName entry key && (wrong.sites.base.params.target "main" 7).isNone
 
-#guard preparedClear
+#guard preparedClear false
+#guard preparedClear true
 
 /-- Execute the reader's own sites and resolved targets. Compare the
 bare reader above and the independently linked CallPoint run. -/
-private def preparedClose (direct : Bool) : Bool := Id.run do
-  let p := test direct
+private def preparedClose (direct spawned safety : Bool) : Bool := Id.run do
+  let base := test direct
+  let p := if spawned then base else { base with text := base.text.replace "spawn shared_close" "shared_close" }
   let some l := p.linked | return false
   let src := SafetyControls.program
   let R := { SafetyControls.reader ⟨l.src, l.prm⟩ with
@@ -1126,16 +1129,61 @@ private def preparedClose (direct : Bool) : Bool := Id.run do
   let layout := c.layout (R.layout src)
   let i := if direct then 0 else 1
   let name := s!"shared_close#{i}"
-  let ms := traceFrom c p.env (if direct then handleInput else {})
+  let input := if direct then handleInput else {}
+  let ms := if safety then traceFrom (R.code src) p.env input else traceFrom c p.env input
   let hit := fun q => ms.any fun m => (readyOf m).any fun (s, f) =>
-    !s.isEmpty && f.point == q && layout.supplied f.point == some name
+    (!s.isEmpty) == spawned && f.point == q && layout.supplied f.point == some name
   return layout.entry name == some (suppliedPt i) && hit (suppliedPt i) && hit (resumePt i) &&
-    (ms.any fun m => m.strands.any fun st => !st.id.isEmpty && !st.pending.isEmpty) &&
+    (ms.any fun m => m.strands.any fun st => (!st.id.isEmpty) == spawned && !st.pending.isEmpty) &&
     ms.getLast?.any fun last => last.ended.isSome &&
       hostCalls last.trace.toList == [("std::process::exit_status", [codeV 5])]
 
-#guard preparedClose false
-#guard preparedClose true
+#guard preparedClose false true false
+#guard preparedClose true true false
+#guard preparedClose true false false
+#guard preparedClose true true true
+#guard preparedClose true false true
+
+/-- Read the descriptor, boundaries and slots separately. Equal total
+lengths do not imply equal segments [OP-13]. -/
+private def segmentsMatch (ns : List Nat) (v : Owned) : Bool := Id.run do
+  let .agg true 0 (.full inner .nil) := v | return false
+  let some (.agg _ _ slots) := inner.at? [Layout.slots] | return false
+  return inner.at? [Layout.len] == some (Owned.int 64 false ns.length) &&
+    inner.at? [Layout.cap] == some (Owned.int 64 false ns.sum) &&
+    L3.segmentsLengths inner == some ns && slots.toList == List.replicate ns.sum (some (codeV 7))
+
+private def segmentChecks : Bool := Id.run do
+  let good := L3.segmentsMake [1, 0] (codeV 7)
+  let some wrongCount := good.setAt [Layout.len] (some (.int 64 false 1)) | return false
+  let check := fun x => segmentsMatch [1, 0] (rebox x)
+  return check good && !check wrongCount && !check (L3.segmentsMake [0, 1] (codeV 7)) &&
+    !check (L3.segmentsMake [1, 0] (codeV 8))
+
+#guard segmentChecks
+
+private def preparedSegments (safety : Bool) (ns : List Nat) : Bool := Id.run do
+  let inv := Inventory.of []
+  let apps : List Prelude.Application := [{ id := "segments", name := "box_segments_filled", types := [byte] }]
+  let some defs := sourceDefinitions inv {} apps | return false
+  let prm := linkedParams (CallForms.params []) (executionCells inv {}) apps (defs.map (·.fn))
+    [(("main", 7), .supplied 0)]
+  let R := SafetyControls.reader ⟨{ aliases := [], fns := [] }, prm⟩
+  let some c := R.executionCode SafetyControls.program inv apps {} | return false
+  let some t := c.sites.base.params.target "main" 7 | return false
+  let .supplied q := t.kind | return false
+  let p := Place.binding ([], 0) "ns"
+  let a : ActId := ([], 1)
+  let arr := Held.owned (.fullArray (ns.map fun n => .int 64 false n))
+  let from_ := Held.range p.run ((List.range ns.length).map fun i => p.below (Layout.slotPath i))
+  let before : Store := { roots := [(p.root, arr)], acts := [([], 0)] }
+  let st := bindArgs before a (TargetInstallation.bindings t [from_, .owned (codeV 7)])
+  let row := if safety then Code.rowAt (R.code SafetyControls.program) else Code.rowAt c
+  let .ok out _ (.ret [v]) := execRow {} (row q a) st [] | return false
+  return out.get? p == some arr && segmentsMatch ns v
+
+#guard [[1, 0], [], [0], [2, 0, 1]].all (preparedSegments false)
+#guard [[1, 0], [], [0], [2, 0, 1]].all (preparedSegments true)
 
 /-! A reference to the last occupied slot, the first spare slot and the
 first slot past capacity. All three have the same admitted root. -/
