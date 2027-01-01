@@ -126,7 +126,7 @@ theorem source_before (g : Premises) (t : Turn c env J V den m m' src) {st : Str
     (root : a.place.root = .frozen o ∨ a.place.root = .word o)
     (hi : m.trace[i]? = some e) (made : e.kind = .create o) (low : m.trace.size ≤ j)
     (hj : m'.trace[j]? = some e') (kind : e'.kind = .access a) : HappensBefore m'.trace i j := by
-  have here : HandleSource _ _ _ _ prior a.place := sources.1 _ _ _ split
+  have here : HandleSource _ _ _ _ prior a.place := sources.1 prior { a with deferred } rest split
   have links := links_of sources
   have live := live_of_root (here.live root)
   have pick (sel : SelectsHandle (Supported c env V den m' m src.concerns) m.store st f (ReadIn prior) o) :=
@@ -196,7 +196,7 @@ theorem row_in {s : StrandId} {x : Strand P} {f : Frame P} {callers : List (Fram
     (ran : Ran c m x f callers store evs ctl)
     (made : ∀ kind walk value dest next, ctl ≠ .create kind walk value dest next) :
     ∀ a ∈ RowEvent.accesses evs, ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ m'.trace[l]? = some d ∧
-      d.kind = .access ((rowStamp c m store x f callers ctl).access a) := by
+      d.kind = .access ((rowStamp c m store { x with steps := x.steps + 1 } f callers ctl).access a) := by
   have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   obtain ⟨b, es, raw⟩ := stepBy_next (step : stepBy c env m s = some m')
   rw [ReplaySteps.commitOf step raw]
@@ -213,7 +213,7 @@ theorem row_in {s : StrandId} {x : Strand P} {f : Frame P} {callers : List (Fram
   rename_i store' evs' ctl' row
   cases ran.row.symm.trans row
   dsimp only at raw
-  let stamp := rowStamp c m store x f callers ctl
+  let stamp := rowStamp c m store { x with steps := x.steps + 1 } f callers ctl
   rw [← Machine.afterStampedRow_eq] at raw
   obtain ⟨es₀, tr₀, kinds⟩ := stamped_lists recs x.id store evs stamp
   obtain ⟨es₁, tr₁, _⟩ := controls made raw
