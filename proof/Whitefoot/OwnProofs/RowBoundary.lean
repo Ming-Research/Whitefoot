@@ -81,7 +81,7 @@ A rebind starts a new segment even if it selects the same object. -/
 def FrozenOrigin (d : RowInput C P Ty) (h : Holder Ty) (held : Held) (es : List RowEvent) : Prop :=
   (h ∈ d.input.holders ∧ RowFrozen d.toRowRun h d.m.store [] held ∧
     ¬ BindsRoot (.binding d.f.act h.name) es) ∨
-  ∃ (x : RowAccess d.toRowRun) tail, BindsRoot (.binding d.f.act h.name) x.added ∧
+  ∃ (x : RowAccess d.toRowRun) (tail : List RowEvent), BindsRoot (.binding d.f.act h.name) x.added ∧
     RowFrozen d.toRowRun h x.after (x.prior ++ x.added) held ∧
     es = (x.prior ++ x.added) ++ tail ∧ ¬ BindsRoot (.binding d.f.act h.name) tail
 
