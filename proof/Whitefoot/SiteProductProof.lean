@@ -235,7 +235,7 @@ private theorem multiply (key : rowKeyParts r = ("*", ts)) (a b : Owned) :
   change (tableOperation (rowKeyParts r).1 (rowKeyParts r).2 [a, b]).toOption = _
   rw [key]
 
-private theorem pair_eval (key : rowKeyParts r = ("*", ts)) (operand : String → Option Owned) :
+theorem pair_eval (key : rowKeyParts r = ("*", ts)) (operand : String → Option Owned) :
     ([x, y].mapM operand).bind ((siteStateSetting src).apply r) =
       (operand x).bind fun a => (operand y).bind fun b => (tableOperation "*" ts [a, b]).toOption := by
   simp only [List.mapM_cons, List.mapM_nil]
@@ -269,7 +269,7 @@ end Kernel.SiteProductProof
 
 namespace Kernel.SiteProductProof
 
-private theorem evaluated_mul {args : List String} {a b w : Owned}
+theorem evaluated_mul {args : List String} {a b w : Owned}
     (run : (tableOperation "*" args [a,b]).toOption = some w) :
     ∃ t : IntTy, ∃ i j, a = t.val i ∧ b = t.val j ∧ w = t.val (i*j) := by
   unfold tableOperation at run
