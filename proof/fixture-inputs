@@ -93,3 +93,6 @@ tests/conformance/cases/own7-neg-single-slice-beside-base-element.wf OuterRangeW
 tests/conformance/cases/own7-pos-direct-slice-beside-base-element.wf OuterRangeWrites
 tests/conformance/cases/der1-neg-bound-after-two-conditional-calls.wf KeptPlacePrograms
 tests/conformance/cases/der1-pos-promised-after-two-conditional-calls.wf KeptPlacePrograms
+tests/conformance/cases/systime-run-reads-and-sleep.wf HostSiteStages
+tests/conformance/cases/cancel-run-fired-before-wait.wf HostSiteStages
+tests/conformance/cases/cancel-run-never-is-independent.wf HostSiteStages

@@ -206,12 +206,12 @@ def Built.onceAt (b : Built) (fn : String) (pos : SPos) (k : Nat) : Option Bool 
   settlesOnce b.inv state
 
 /-- The rows' parameters that no body decides. -/
-def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
+def rowInputsWith (b : Built) (o : Outer) (sel : Selected) (graph : Option BoundaryGraph) : RowParams :=
   let tc := b.relationInput.cells
   let hosts := (b.callables.filter (!·.bodied)).map (·.name)
   let at_ (s : Tree) : Option StepRead := (startOf s).bind (sel.steps.lookup ·)
   Prelude.linkedParams
-    { boundaries := BoundaryGraph.read b o
+    { boundaries := graph
       concrete := fun fn => (b.callable? fn).any (fun c => concreteInstance c.inst)
       operation := tableOperation
       callee := calleeAt hosts
@@ -229,5 +229,8 @@ def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
       outcome := fun _ => forwardOutcome Prelude.okTag Prelude.errTag
       constant := fun _ x => (constantNamed b.constants x).map (·.value) }
     tc (o.apps.map (·.1)) (o.apps.map (·.2.fn)) (o.names b)
+
+def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
+  rowInputsWith b o sel (BoundaryGraph.read b o)
 
 end Kernel.ReadProgram
