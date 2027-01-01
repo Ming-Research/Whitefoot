@@ -908,6 +908,101 @@ theorem Base.present_holds (B : Base E v entry now hist) {J : Interp} (hJ : Belo
     intro l hl
     cases hl
 
+private theorem part_type_of_step {L : Labels} {s : Der.Step} {val : Nat → Int}
+    {w : Owned} {ty t : σ.Ty} {step : ObservationStep} {path : Path}
+    (h : partStep L (s.val val) = some step) (part : step.part σ w ty = some (path, t)) :
+    readPartTy σ L ty s = some t := by
+  cases s with
+  | sub e =>
+    simp only [Der.Step.val, partStep, Option.some.injEq] at h
+    subst step
+    cases he : σ.element ty <;> cases hk : σ.slot ty w (e.eval val) <;>
+      simp [ObservationStep.part, he, hk] at part
+    simp [readPartTy, he, part.2]
+  | sel i =>
+    cases hi : L[i]? with
+    | none => simp [Der.Step.val, partStep, hi] at h
+    | some label =>
+      cases label <;> simp [Der.Step.val, partStep, hi] at h
+      · subst step
+        simp only [ObservationStep.part] at part
+        obtain ⟨⟨_, _⟩, ht, he⟩ := rel_map_some part
+        cases he
+        simp [readPartTy, hi, ht]
+      · subst step
+        unfold ObservationStep.part at part
+        split at part
+        · next vs i el _ hp =>
+          split at part <;> cases part
+          simp [readPartTy, hi, hp]
+        · cases part
+
+/-- A nonzero answer below a path entails that the path reaches a value. -/
+private theorem leaf_enclosing {L : Labels} {val : Nat → Int} {n : Nat}
+    (hn : L[n]? = some .present) (p : List Der.Step) (q : List PathVal) (w : Owned) (ty : σ.Ty)
+    (plain : plainPart σ L ty p = true)
+    (hit : leaf σ L (p.map (Der.Step.val val) ++ q ++ [.sel n]) w ty = 1) :
+    leaf σ L (p.map (Der.Step.val val) ++ [.sel n]) w ty = 1 := by
+  induction p generalizing w ty with
+  | nil =>
+    simp only [plainPart, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
+    simp [leaf, partStep, endLeaf, hn, inTypeRange, plain.1, plain.2]
+  | cons s p ih =>
+    simp only [List.map_cons, List.cons_append, leaf] at hit ⊢
+    cases hs : partStep L (s.val val) with
+    | none => simp [hs] at hit
+    | some step =>
+      cases hpart : step.part σ w ty with
+      | none => simp [hs, hpart] at hit
+      | some pair =>
+        obtain ⟨path, t⟩ := pair
+        cases hw : w.at? path with
+        | none => simp [hs, hpart, hw] at hit
+        | some next =>
+          simp only [hs, hpart, hw] at hit ⊢
+          simp only [plainPart, part_type_of_step hs hpart, Option.any_some] at plain
+          exact ih next t plain hit
+
+theorem Base.enclosing_holds (B : Base E v entry now hist) {J : Interp} {f : RelFrame σ.toRelSetting}
+    (hJ : Below E f v (evalAll σ v E.st) J) (R : Reading E {} f J)
+    {x : String} {o : Nat × List Der.Step} {a : Nat}
+    (hx : (contentValue (evalAll σ v E.st) x).isSome = true)
+    (ha : E.endAt {} o.1 o.2 .present = .ok a) (hit : J.val a = 1)
+    {l : Lit} (hl : l ∈ E.enclosing x o) : l.holds J := by
+  unfold Env.enclosing at hl
+  split at hl
+  · next y hy =>
+    split at hl
+    · next copied =>
+      split at hl
+      · next ty ht =>
+        obtain ⟨k, _, hk⟩ := List.mem_filterMap.1 hl
+        dsimp only at hk
+        split at hk
+        · next plain =>
+          obtain ⟨b, hb, rfl⟩ := rel_map_some hk
+          have hb' : E.endAt {} o.1 (o.2.take k) .present = .ok b := by
+            cases h : E.endAt {} o.1 (o.2.take k) .present <;> simp [h] at hb <;> subst_vars <;> rfl
+          obtain ⟨n, hn, hr⟩ := endAt_ok ha
+          obtain ⟨m, hm, hr'⟩ := endAt_ok hb'
+          rw [hn] at hm
+          cases hm
+          obtain ⟨w, hw⟩ := Option.isSome_iff_exists.1 (B.copied_isSome _ _ _ (by simpa using copied) hx)
+          have mem : ∀ q, J.mem o.1 q = leaf σ E.labels q w ty := by
+            intro q
+            rw [hJ.mem, Env.versMem, hy]
+            exact B.mem_named hw ht q
+          rw [R.read hr, mem, List.map_append] at hit
+          rw [holds_isOne, R.read hr', mem, List.map_append]
+          refine leaf_enclosing (val := J.val) (labelAt_spec hn) (o.2.take k)
+            ((o.2.drop k).map (Der.Step.val J.val)) w ty plain ?_
+          rw [← List.map_append, List.take_append_drop]
+          exact hit
+        · cases hk
+      · cases hl
+    · cases hl
+  · cases hl
+
 theorem Base.copied_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {fact : Fact}
     (hf : fact ∈ E.st.facts) {c ls : List Lit} (h : copiedTr E fact = .ok (c, ls)) (hc : ∀ d ∈ c, d.holds J) :
     ∀ l ∈ ls, l.holds J := by
@@ -930,7 +1025,6 @@ theorem Base.copied_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below
         cases hl
       · obtain ⟨a, ha, h1⟩ := bind_ok h1
         cases pure_ok h1
-        rw [List.mem_singleton.1 hl, holds_isOne]
         obtain ⟨n, hn, rfl, sv, hk⟩ := isVal_mem hval.1
         have h5 := (B.facts fact hf ((B.cond_iff hJ hcnd).1 hc)).2 (beq_iff_eq.1 hs.1) n.name hx hval.1
         obtain ⟨hh, h6⟩ := Option.isSome_iff_exists.1 h5
@@ -950,7 +1044,10 @@ theorem Base.copied_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below
             bound := fun _ => rfl
             locals := fun _ h => by cases h
             read := fun _ h => by cases h }).toReading
-        rw [R.present ha hsub, ite_eq_left hrange]
+        have hit : J.val a = 1 := by rw [R.present ha hsub, ite_eq_left hrange]
+        rcases List.mem_cons.1 hl with rfl | enclosed
+        · exact holds_isOne.2 hit
+        · exact B.enclosing_holds hJ R (isSome_of (Growing.contentValue_of h6)) ha hit enclosed
     · cases pure_ok h1
       cases hl
   · cases pure_ok h
