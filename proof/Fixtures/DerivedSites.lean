@@ -1210,4 +1210,19 @@ def dispatchChecks : Bool := Id.run do
 
 #guard dispatchChecks
 
+-- [PAR-1] Even an unused argument reads its reference variable. The
+-- middle statement is independent of both ends of the proposed run.
+def unusedArgument (arg : String) : Source :=
+  programOf (["fn ignore(slot: &u64) -> result: unit pure {", "  return unit;", "}",
+    "fn main() -> result: u64 pure {"] ++ words ++
+    ["  let r = &x;", "  set r = &y;", "  let k = 1_u64;", s!"  ignore(slot: {arg});",
+     "  return k;", "}"])
+
+#eval show IO Unit from do
+  let failures := [("r", 2), ("&y", 3)].filterMap fun (arg, count) =>
+    let got := derived (unusedArgument arg)
+    if got == [lets, ([3], count, .run)] then none
+    else some s!"unused argument {arg}: expected run of {count} at [3] after lets, got {reprStr got}"
+  unless failures.isEmpty do throw <| IO.userError ("\n".intercalate failures)
+
 end DerivedSites
