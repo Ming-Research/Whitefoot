@@ -175,8 +175,10 @@ theorem same_tag {a b : Owned} (h : a.same b = true) : a.tag? = b.tag? := by
 
 theorem same_int {a b : Owned} (h : a.same b = true) : intLeaf a = intLeaf b := by
   cases a <;> cases b <;> first | rfl | (simp [Owned.same] at h; done) | skip
-  simp only [Owned.same, beq_iff_eq] at h
-  exact h
+  · simp only [Owned.same, beq_iff_eq] at h
+    exact h
+  · simp only [Owned.same, Bool.and_eq_true, beq_iff_eq] at h
+    exact congrArg (fun b : Nat => (b : Int)) h.2
 
 theorem same_range {a b : Owned} (h : a.same b = true) (ty : σ.Ty) :
     inTypeRange σ (.owned a) ty = inTypeRange σ (.owned b) ty := by
@@ -256,6 +258,7 @@ theorem leaf_same (val : Der.Atom → Int) : ∀ (q : List Der.Step) (w w' : Own
       | present => simp only [List.map_cons, Der.Step.val, leaf, partStep, hl, endLeaf, same_range h ty]
       | measure m => cases hn
       | measured m => cases hn
+      | floatAt _ => cases hn
 
 theorem ofOwned_other {w o : Owned} (h : Val.ofOwned w = .other o) : w = o := by
   cases w <;> first | (cases h; rfl) | cases h

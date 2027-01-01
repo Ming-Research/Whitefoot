@@ -124,7 +124,8 @@ theorem local_target {name : String} (s : EvaluationSources f rd) {p : Tree} {q 
       obtain ⟨r, named, got⟩ := Option.bind_eq_some_iff.1 got
       dsimp only at got
       split at got
-      · obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.1 got
+      · obtain ⟨⟨_, _⟩, _, got⟩ := Option.bind_eq_some_iff.1 got
+        obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.1 got
         obtain ⟨⟨_, _⟩, _, got⟩ := Option.bind_eq_some_iff.1 got
         obtain ⟨⟨_, _⟩, _, got⟩ := Option.bind_eq_some_iff.1 got
         cases got
@@ -168,7 +169,8 @@ theorem place_sources (src : EvaluationSources f rd) (ih : Evaluated f rd fuel) 
     obtain ⟨r, named, h⟩ := Option.bind_eq_some_iff.1 h
     dsimp only at h
     split at h
-    · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    · obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨as, run⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨bs, path⟩, tail, h⟩ := Option.bind_eq_some_iff.1 h
       cases h
