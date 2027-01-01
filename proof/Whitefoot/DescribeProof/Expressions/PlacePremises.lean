@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.ThroughFound
 public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
 public import Whitefoot.DescribeProof.Expressions.PlaceCuts
 public import Whitefoot.DescribeProof.HeldReferences.Access
@@ -150,8 +151,8 @@ structure AddressesAlike : Prop where
             t.capture ≠ .plain → (at_.path = [] → ∀ w, ¬ HoldsNumber c.store h w) →
               selectedPlace (R.setting src) c.store (contentIndex (evalAll (R.setting src) v st)) ty h
                   (front.canonical st.canon) = some p → ownedAt c.store p = some u →
-                (rangeAddress (R.setting src) st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
-                  (t.capture.below ++ front.canonical st.canon)).map Prod.fst = some p
+                backedAddress c.store (R.setting src) st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
+                  (t.capture.below ++ front.canonical st.canon) = some p
 
 /-- Two references hold one place, or one list of elements. -/
 def SamePlaces : Held → Held → Prop
@@ -215,8 +216,8 @@ def TargetsNumbers : Prop :=
         (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
           t.capture ≠ .plain →
             (heldWithin (R.setting src) st v t (t.capture.source (st.canon ref)) = true ∧
-              (rangeAddress (R.setting src) st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
-                t.capture.below).map Prod.fst = some w.place) ∨
+              backedAddress c.store (R.setting src) st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
+                t.capture.below = some w.place) ∨
             (at_.root = none ∧ t.writable = false ∧
               (t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root) ∧
                 ∃ ver, NumberAt st v c.store ref t [] ver w)

@@ -44,20 +44,20 @@ theorem listed_takes (laws : StateLaws σ) (one : OneEach st) (rooted : st.forma
     rw [root, Option.bind_some] at version
     exact ⟨q, x, y, captured.path _ _ _ path, version, captured.stored _ _ _ stored, takes_of_alike alike⟩
 
-/-- An observation above a listed write sees an aggregate where the
+/-- An observation above a listed write sees a parent where the
 old length lookup cannot admit an index. -/
 theorem alike_above_write {x y : Owned} {q : Path} {part : ObservedPart}
     (taken : StateProof.CallWrites.Takes x y q) (above : part.path <+: q) (strict : part.path ≠ q)
     (support : part.prefixOnly = true ∨ part.lookup.isSome = true) :
     StateProof.CallWrites.Alike (some x) (some y) part := by
-  refine ⟨fun u pre _ => (taken.above u (pre.trans above)
+  refine ⟨fun u pre _ => shapeAt_of_parents (taken.above u (pre.trans above)
     (fun eq => strict (prefix_antisymm above (eq ▸ pre)))).1, ?_, ?_⟩
   · intro look plain
     simp [look, plain] at support
   · intro i _ _
     obtain ⟨same, agg⟩ := taken.above _ above strict
-    have other : (shapeAt (some y) part.path).join.isSome = true := same ▸ agg
-    exact (admits_shape agg i).trans (admits_shape other i).symm
+    have other : (writeShapeAt (some y) part.path).join.isSome = true := same ▸ agg
+    exact (admits_parent agg i).trans (admits_parent other i).symm
 
 /-- A written projection has a row entry selecting every original
 element. Compare the returned part at its original ordinal. -/
@@ -87,7 +87,7 @@ theorem projected_alike {row : List RowEntry} {s saved : Store} {act : ActId}
     have cut : CutPath e (.range base es ks) [i] slot := ⟨empty, i, rfl, found⟩
     have value := (agree ⟨e, member, cat, param⟩ e (fun _ _ _ _ => member) param).1
     have nonempty : [] ≠ q := by rintro rfl; cases path
-    obtain ⟨shape, agg⟩ := taken.above [] List.nil_prefix nonempty
+    have shape := shapeAt_of_parents (taken.above [] List.nil_prefix nonempty).1
     have below : [i] <+: part.path := by rw [atPath]; exact ⟨tail, rfl⟩
     refine ⟨value.alike cut ?_ below, ?_⟩
     · intro u pre ne
@@ -99,8 +99,10 @@ theorem projected_alike {row : List RowEntry} {s saved : Store} {act : ActId}
     · have same := value.below cut (List.prefix_refl _)
       rw [version, stored] at same ⊢
       rw [shapeAt_nil, shapeAt_nil, Option.map_some, Option.map_some] at shape
-      rw [shapeAt_nil] at agg
-      exact unmapped_projected (Option.some.inj shape) agg same below
+      have agg : w.shape.isSome = true := by
+        rw [Option.some.inj shape, ← show projectRange s es = y from Option.some.inj stored]
+        rfl
+      exact unmapped_projected (Option.some.inj shape) agg same ⟨tail, rfl⟩
 
 end Kernel.DescribeProof.Returns
 

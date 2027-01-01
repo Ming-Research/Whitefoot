@@ -8,7 +8,7 @@ public import Whitefoot.DescribeProof.ReferentVersions.Calls
 # Read cuts across an earlier call's region writes
 
 A write above the observed prefix supplies its entire new subtree.
-Otherwise the version and the actual capture each keep their shape
+Otherwise the version and the actual capture each keep their node
 there. A foreign write below a sibling need not preserve its value.
 -/
 
@@ -17,20 +17,20 @@ there. A foreign write below a sibling need not preserve its value.
 
 namespace Kernel.ReferentVersions
 
-open StateProof StateProof.CallWrites
+open StateProof StateProof.CallWrites StateProof.FollowsProof
 
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
   {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
   {root : String} {d : FormalReads} {h : Held} {old new : Option Held}
 
-theorem returned_shape_of
+theorem returned_node_of
     (capture : Captured st v a b root h)
     (writes : Became (PathAt st info v a.store root) (PathAt st info v a.store root)
       (rootContent st b root) new old)
-    {y : Path} (same : shapeAt (ownedOf old) y = shapeAt (captureContents a.store h) y)
+    {y : Path} (same : nodeAt (ownedOf old) y = nodeAt (captureContents a.store h) y)
     (kept : (∀ q, PathAt st info v a.store root q → ¬ q <+: y) →
-      shapeAt (captureContents a.store h) y = shapeAt (captureContents b.store h) y) :
-    shapeAt (ownedOf new) y = shapeAt (captureContents b.store h) y := by
+      nodeAt (captureContents a.store h) y = nodeAt (captureContents b.store h) y) :
+    nodeAt (ownedOf new) y = nodeAt (captureContents b.store h) y := by
   rcases writes with ⟨none_, rfl⟩ | ⟨_, rfl⟩ | ⟨w, x, m, rfl, input, rfl, mixed, layout⟩
   · exact same.trans (kept fun q hq => absurd hq (none_ q))
   · rw [capture.after]
@@ -38,10 +38,10 @@ theorem returned_shape_of
     · obtain ⟨q, hq, pre⟩ := over
       obtain ⟨r, hr, up, takes⟩ := taken_at layout hq
       rw [← capture.after, input]
-      change (m.at? y).map Owned.shape = (x.at? y).map Owned.shape
+      change (m.at? y).map Owned.node = (x.at? y).map Owned.node
       rw [mixed.under r y hr takes (up.trans pre)]
     · have noneAbove := fun q hq pre => over ⟨q, hq, pre⟩
-      exact (mixed.above y noneAbove).trans (same.trans (kept noneAbove))
+      exact (DescribeProof.ReturnVersions.mixed_node mixed layout y noneAbove).trans (same.trans (kept noneAbove))
 
 /-- The region fold precedes the separate storage of a table result. -/
 theorem CutsAgree.returned {α : Type} {body : Body α} {id : ActId}
@@ -64,7 +64,7 @@ theorem CutsAgree.returned {α : Type} {body : Body α} {id : ActId}
       intro q z path tail _
       rw [show z.below tail = ⟨z.root, z.path ++ tail⟩ from rfl, ownedAt_suffix, ownedAt_suffix, same q z path]
     · rintro base ks rfl y pre ne
-      exact returned_shape_of capture writes (y := y) (shapes base ks rfl y pre ne)
+      exact returned_node_of capture writes (y := y) (shapes base ks rfl y pre ne)
         (fun _ => layout base ks rfl y pre ne)
   have apart : ∀ q z, CutPath e h q z → ∀ p, OtherAt st info v a.store root p → p.overlaps z = false := by
     intro q z path p other
@@ -73,14 +73,11 @@ theorem CutsAgree.returned {α : Type} {body : Body α} {id : ActId}
       formal cap name path other (fun f hf cat diff => clear q z path f hf cat diff p)
   refine ⟨value.returned returned capture apart writes, ?_⟩
   rintro base ks rfl y pre ne
-  refine returned_shape_of capture writes (y := y) (shapes base ks rfl y pre ne) ?_
-  intro noneAbove
-  refine ((ownPaths_of capture).shape (returned_of (u := v) rfl rfl rfl returned).changed noneAbove ?_).symm
-  intro z place p other
-  have path : CutPath e (.ref base ks) e.path.below (base.below e.path.below) := ⟨rfl, rfl⟩
-  have miss := apart _ _ path p other
-  exact Bool.eq_false_iff.mpr fun hit => Bool.eq_false_iff.mp (Bool.or_eq_false_iff.mp miss).1
-    (ov_covers_trans hit (placeOf_mono place path.place pre))
+  have prior : ComparedAt a.store e (.ref base ks) (ownedOf old) := by
+    refine ⟨value, ?_⟩
+    rintro q z ⟨rfl, rfl⟩
+    exact shapes base ks rfl
+  exact (prior.returned returned capture apart writes).nodes e.path.below (base.below e.path.below) ⟨rfl, rfl⟩ y pre ne
 
 open StateProof.Growing StateProof.Extend StateProof.Writes
 

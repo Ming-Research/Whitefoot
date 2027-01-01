@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.ReferentVersions.Separation
+public import Whitefoot.DescribeProof.ReferentVersions.Compared
 public import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 
 /-!
@@ -19,51 +20,16 @@ namespace Kernel.ReferentVersions
 
 open StateProof StateProof.Writes StateProof.Growing DescribeProof.FormalsApart
 
-variable {x x' y w w' : Option Owned} {q u : Path} {s t : Store} {p z : Place} {c : Option Held}
+open StateProof.FollowsProof
 
-private theorem shape_off (edit : Put q y x x') (off : ¬ q <+: u) :
-    shapeAt x' u = shapeAt x u := by
-  rcases edit with ⟨rfl, _⟩ | ⟨_, _, rfl, rfl, _, set⟩
-  · exact absurd List.nil_prefix off
-  exact DescribeProof.ReferencesSelect.shape_put set off
-
-private theorem paired_shape (left : Put q y x x') (right : Put q y w w')
-    (same : shapeAt x u = shapeAt w u) : shapeAt x' u = shapeAt w' u := by
-  by_cases pre : q <+: u
-  · obtain ⟨tail, rfl⟩ := pre
-    unfold shapeAt
-    rw [CallWrites.at_append, CallWrites.at_append w', (FollowsProof.put_at left).1, (FollowsProof.put_at right).1]
-  rw [shape_off left pre, shape_off right pre, same]
-
-theorem store_shape_off (put : s.put p c = some t) (off : p.covers z = false) :
-    (ownedAt t z).map Owned.shape = (ownedAt s z).map Owned.shape := by
-  cases ov : p.overlaps z with
-  | false => rw [ownedAt_eq, ownedAt_eq, get?_put_apart put ov]
-  | true =>
-    have over : z.covers p = true := by
-      rw [Place.overlaps, off, Bool.false_or] at ov
-      exact ov
-    obtain ⟨hr, tail, ht⟩ := ov_covers_iff.mp over
-    obtain ⟨pr, pp⟩ := p
-    obtain ⟨zr, zp⟩ := z
-    change pr = zr at hr
-    change zp ++ tail = pp at ht
-    subst pr pp
-    have edit := written_put (store_written (r := zr) (path := zp) (q := tail) put)
-    rw [← ownedAt_eq, ← ownedAt_eq] at edit
-    have ne : ¬ tail <+: [] := by
-      intro pre
-      obtain rfl := List.prefix_nil.mp pre
-      rw [List.append_nil, ov_covers_refl] at off
-      cases off
-    simpa only [CallWrites.shapeAt_nil] using shape_off edit ne
+variable {x : Option Owned} {s : Store} {p : Place} {c : Option Held}
 
 abbrev CutFamily := Held → RowEntry → Prop
 
 def standardCuts (row : List RowEntry) : CutFamily := fun _ => ProtectedCut row
 
 /-- Either every foreign write misses the selected path, or the two
-stores agree there and at the shapes leading to it. -/
+stores agree there and at the nodes leading to it. -/
 def CutStep {σ : StateSetting} {α : Type} (cuts : CutFamily) (body : Body α) (act : ActId)
     (st : State σ) (a b : ArrivalAt σ) : Prop :=
   ∀ r d, st.formal? r = some d → ∀ h, a.capture d = some h → ∀ e, cuts h e → e.path.param = d.parameter →
@@ -71,7 +37,7 @@ def CutStep {σ : StateSetting} {α : Type} (cuts : CutFamily) (body : Body α) 
       ∀ p, UnderEntry a.entry act f p → UnderEntry a.entry act e z → p.overlaps z = false) ∨
     ((∀ q z, CutPath e h q z → ownedAt a.store z = ownedAt b.store z) ∧
       ∀ base ks, h = .ref base ks → ∀ y : Path, y <+: e.path.below → y ≠ e.path.below →
-        shapeAt (ownedAt a.store base) y = shapeAt (ownedAt b.store base) y)
+        nodeAt (ownedAt a.store base) y = nodeAt (ownedAt b.store base) y)
 
 theorem standard_step {σ : StateSetting} {α : Type} {body : Body α} {act : ActId}
     {st : State σ} {a b : ArrivalAt σ} (apart : ParameterWritesApart a.entry body act) :
@@ -80,12 +46,12 @@ theorem standard_step {σ : StateSetting} {α : Type} {body : Body α} {act : Ac
   exact .inl fun _ z _ f hf cat ne p => apart f hf cat e (safe f hf cat ne) ne p z
 
 /-- Keep agreement on read entries too, for the parameters tracked
-by a write. Store the shapes above ordinary cuts separately. -/
+by a write. Store the nodes above ordinary cuts separately. -/
 def CutsAgree (cuts : CutFamily) (row : List RowEntry) (s : Store) (_ : String) (d : FormalReads)
     (h : Held) (x : Option Owned) : Prop :=
   WrittenByRow row d → ∀ e, cuts h e → e.path.param = d.parameter →
     AgreesAt s e h x ∧ ∀ base ks, h = .ref base ks →
-      ∀ y : Path, y <+: e.path.below → y ≠ e.path.below → shapeAt x y = shapeAt (ownedAt s base) y
+      ∀ y : Path, y <+: e.path.below → y ≠ e.path.below → nodeAt x y = nodeAt (ownedAt s base) y
 
 abbrev ObservationAgreement (row : List RowEntry) := CutsAgree (standardCuts row) row
 
@@ -146,7 +112,7 @@ theorem Edit.observations {cuts : CutFamily} {wk : WriteKind} (edit : Edit st T 
       rw [← atPlace] at put
       have store := written_put (store_written (r := z.root) (path := z.path) (q := path) put)
       rw [← ownedAt_eq, ← ownedAt_eq] at store
-      exact paired_shape (written_put write) store (shapes z ks rfl y pre ne)
+      exact paired_nodes (written_put write) store (shapes z ks rfl y pre ne)
   · intro r d ty h x ne formal cap prop tracked e mem name
     obtain ⟨ver, _, _, found, _⟩ := before r d formal
     obtain ⟨value, shapes⟩ := prop tracked e mem name
@@ -167,8 +133,8 @@ theorem Edit.observations {cuts : CutFamily} {wk : WriteKind} (edit : Edit st T 
         (ov_covers_trans hit (ov_covers_iff.mpr ⟨rfl, ?_⟩))
       exact (List.prefix_append_right_inj _).mpr pre
     rw [shapes z ks rfl y pre diff]
-    unfold shapeAt
+    unfold nodeAt
     rw [← ownedAt_suffix, ← ownedAt_suffix]
-    exact (store_shape_off edit.put clear).symm
+    exact (node_put edit.put clear).symm
 
 end Kernel.ReferentVersions

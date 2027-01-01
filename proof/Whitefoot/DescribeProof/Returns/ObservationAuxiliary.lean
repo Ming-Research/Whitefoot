@@ -65,7 +65,7 @@ theorem auxiliary_step (S : RowStart (knownOf R src g) body id st a)
       ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj _).mpr under⟩
     have same := (parents r d known base ks saved _ (ov_covers_below base u) over).trans
       (parents' r d known base ks saved _ (ov_covers_below base u) over).symm
-    unfold shapeAt
+    unfold StateProof.FollowsProof.nodeAt
     rw [← ownedAt_suffix, ← ownedAt_suffix]
     exact same
 

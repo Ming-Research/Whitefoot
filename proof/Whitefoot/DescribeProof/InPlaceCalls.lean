@@ -209,6 +209,10 @@ theorem covered_typed (laws : StateLaws σ) (hw : st.WellFormed = true) (rooted 
     obtain ⟨captured, index⟩ := StateProof.CallWrites.formal_frame hc rooted hx formal parts
     dsimp only
     rw [captured, parts.verTy]
+    refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
+    · unfold observedEach
+      rw [index]
+      exact parts.actualParents
     refine List.all_eq_true.2 fun part mem => ?_
     unfold observed observedEach at mem
     rw [index] at mem
@@ -321,6 +325,7 @@ theorem returned_unchanged (typed : StoreTyped σ st a) (folds : StoresFold a)
           | some z =>
             simp only [Option.all_some, List.any_nil, Bool.false_or, Bool.or_eq_true]
             right
+            refine Bool.and_eq_true_iff.mpr ⟨?_, StateProof.CallWrites.lookupParents_iff.mpr (fun _ _ _ => rfl)⟩
             unfold partAlike
             refine Bool.and_eq_true_iff.2 ⟨List.all_eq_true.2 fun _ _ => beq_self_eq_true _, ?_⟩
             split
