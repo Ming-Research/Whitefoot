@@ -41,6 +41,13 @@ theorem CopiedStore.of_same (C : CopiedStore tc rt before after dest) {s t : Sto
     exact C.words p u c d ((RowOperands.storageAt_congr (q := p) whole rfl).trans storage) over ne
       ((left p root).symm.trans here) ((right p root).symm.trans there)
 
+/-- Nothing around the place changed. -/
+theorem CopiedStore.refl (tc : TypeCells T) (rt : Root → Option T) (s : Store) (dest : Place) :
+    CopiedStore tc rt s s dest := by
+  refine ⟨fun _ _ => rfl, fun _ _ _ => .same _, fun p u c d _ _ _ here there => ?_⟩
+  obtain rfl : c = d := Held.owned.inj (Option.some.inj (here.symm.trans there))
+  exact ⟨fun _ _ _ => rfl, .inl rfl⟩
+
 /-- Such stores differ only at places that do not meet `dest`. -/
 theorem CopiedStore.kept (C : CopiedStore tc rt before after dest) :
     KeptBeside (fun _ => True) (fun d => dest.overlaps d = false) before after := by

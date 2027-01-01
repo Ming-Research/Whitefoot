@@ -13,7 +13,8 @@ value, and no reference it passes selects a place that meets it [OP-12, EFF-5]. 
 types what it passes in its own store. That store has the shapes of the store the
 arguments were evaluated in, but at the destination and below it, so the places have
 their types there too (`address_shapes`). This holds of a call that enters a body
-(`body_beside`) and of one to the host (`host_beside`).
+(`body_beside`) and of one to the host (`host_beside`), which writes beside the destination as well where the
+row copied its value and left it there.
 -/
 
 @[expose] public section
@@ -176,7 +177,38 @@ theorem body_beside (h : DescribePremises w permits src env start received)
   rw [address_agrees actual.1 apart]
   exact typed y hy
 
-/-- **A call to the host** writes beside a destination its row left empty. -/
+/-- The places the host writes do not meet the destination of an in-place update, whether
+the row took its value or left it there [OP-12]. Only a whole binding of the caller, which
+takes the result of an ordinary assignment, can be written at too. -/
+theorem host_off_target (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {prior earlier : List (Machine SourcePt)}
+    {s : StrandId} {act : ActId} {made : Machine SourcePt} {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
+    {events : List RowEvent} {fn : HostFn} {inputs : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
+    {next : SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) made)
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn inputs waits dest writes next))
+    (other : ∀ y, dest ≠ Place.binding g.act y) {p : Place} (listed : p ∈ writes) : dest.overlaps p = false := by
+  obtain ⟨owned, run⟩ := (h.runsAt free reach).owned
+  obtain ⟨going, x, found, _, idle, mode, rest, stack⟩ := id row.ready
+  obtain rfl : x = strand := Option.some.inj (found.symm.trans row.running)
+  refine HostPlaces.with_call (dest := dest) (writes := writes) (name := fn) (args := inputs)
+    (waits := waits) (n := next) (evs := events) (store := store)
+    (Q := fun _ _ g' _ _ => (∀ y, dest ≠ Place.binding g'.act y) → dest.overlaps p = false)
+    ?_ owned run ⟨⟨owned.2.2.1, rfl, Realized.run_calm⟩, going, found, idle, mode, rest, stack⟩ stack row.row other
+  intro d _ call other
+  rw [call.written] at listed
+  obtain ⟨y, mem, eq⟩ := List.mem_map.mp listed
+  rw [← eq]
+  rcases call.kind with ⟨_, x, _, whole⟩ | ⟨p, eargs, v', ev, sel, matched, _⟩
+  · exact absurd whole (other x)
+  · have last := call.last
+    have check := call.check
+    rw [ev] at last check
+    obtain ⟨r, i, q, v, T, inRow, cat, actual, place, _⟩ := call.entry mem
+    rw [ev] at actual
+    exact d.updateApart last call.body check inRow cat actual place (HostSites.pending call) sel matched
+
+/-- **A call to the host** writes beside the destination of an in-place update. -/
 theorem host_beside (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {prior earlier : List (Machine SourcePt)}
     {s : StrandId} {act : ActId} {made : Machine SourcePt} {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
@@ -190,7 +222,7 @@ theorem host_beside (h : DescribePremises w permits src env start received)
     {sent : List (RootEntry (R.setting src).toRelSetting)} {value : Held} {values : List Held}
     (given : HostGives R src made g strand store fn inputs writes sent value values)
     (arguments : ReturnArgs (R.setting src) (st.applyAll before) info v sent) (name : fn = info.callee)
-    (agree : BodyStoresAgree a1.store store [dest]) (gone : store.get? dest = none) :
+    (agree : BodyStoresAgree a1.store store [dest]) (other : ∀ y, dest ≠ Place.binding g.act y) :
     WrittenBeside (R.cells src) a1.store ((w.realized src env start received).run.rootTy strand.frames store)
       (Listed (callPlaces (R.setting src) (st.applyAll before) info v a1.store)) dest := by
   have code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src) := acceptedCodeFormed R src h.accepts h.reads
@@ -204,7 +236,7 @@ theorem host_beside (h : DescribePremises w permits src env start received)
   have listed : y ∈ writes := host_listed passed distinct he (by
     rw [sigName, name]
     exact List.mem_map.mpr ⟨_, wrote, rfl⟩) hy
-  have apart := host_off_hole h free reach row listed gone
+  have apart := host_off_target h free reach row other listed
   refine ⟨?_, apart⟩
   rw [address_agrees agree fun d hd _ => by rw [List.mem_singleton.1 hd]; exact apart]
   obtain ⟨owned, run⟩ := (h.runsAt free reach).owned
