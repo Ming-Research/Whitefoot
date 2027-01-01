@@ -4311,23 +4311,21 @@ theorem Base.runs_held (B : Base E v entry now hist) {pages : Bool} {c : Cond} (
           next own =>
           obtain ⟨z, lit, rfl⟩ := Option.map_eq_some_iff.1 hj
           have ix := Growing.LitIn.index B.wf v (Growing.litIndex_in E.st) _ _ lit
-          rw [ite_eq_left own, ht, ix] at data
-          cases hc : σ.rangeCells with
-          | none => rw [hc] at data; cases data
-          | some tc =>
-            rw [hc] at data
-            cases hw : contentValue (evalAll σ v E.st) t.ver with
-            | none => rw [hw] at data; cases data
-            | some w =>
-              rw [hw] at data
-              obtain ⟨⟨l,u⟩, ext, shape⟩ := (Option.any_eq_true _ _).1 data
-              have pos := congrArg (fun xs => xs[i]?) (of_decide_eq_true shape)
-              rw [ht] at hm'
-              simp only [List.getElem?_map, hp, Option.map_some, hm'] at pos
-              obtain ⟨a, ha, eq⟩ := Option.map_eq_some_iff.1 pos.symm
-              cases eq
-              obtain ⟨e, lt⟩ := offsets_at ha
-              exact ⟨tc, w, l, u, hc, hw, ext, by omega, lt⟩
+          rw [ite_eq_left own] at data
+          split at data
+          · next tc ty w value hc hty hw hz =>
+            rw [ht] at hty
+            rw [ix] at hz
+            cases hty
+            cases hz
+            obtain ⟨⟨l, u⟩, ext, shape⟩ := (Option.any_eq_true _ _).1 data
+            have pos := congrArg (fun xs => xs[i]?) (of_decide_eq_true shape)
+            simp only [List.getElem?_map, hp, Option.map_some, hm'] at pos
+            obtain ⟨a, ha, eq⟩ := Option.map_eq_some_iff.1 pos.symm
+            cases eq
+            obtain ⟨e, lt⟩ := offsets_at ha
+            exact ⟨tc, w, l, u, hc, hw, ext, by omega, lt⟩
+          · cases data
         · cases h2
       · cases h5
     · cases h

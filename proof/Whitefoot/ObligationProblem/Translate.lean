@@ -2229,8 +2229,8 @@ def Env.runsOf (E : Env σ) (pages : Bool) (c : Cond) : Nat → String → Optio
         | .all, none =>
           some [{ root := t.root, ver := t.ver, path := t.path, span := none, whole := true }]
         | .segment i, none =>
-          some [{ root := t.root, ver := t.ver, path := t.path, span := none,
-            segment := if t.ownedRoot ∧ t.path = [] then (E.st.litIndex i).map Int.toNat else none }]
+          let segment := if t.ownedRoot ∧ t.path = [] then (E.st.litIndex i).map Int.toNat else none
+          some [{ root := t.root, ver := t.ver, path := t.path, span := none, segment }]
         | _, _ => none : Option (List RunAt))).map List.flatten
     | _ => none
 
@@ -2760,7 +2760,7 @@ def Env.besideRun (E : Env σ) (src target : RangeSource) (x : String) (at_ : Op
   match E.runsOf true [] E.st.nodes.length src.ref, E.runsOf true [] E.st.nodes.length target.ref with
   | some us, some ws =>
     decide (src.projection = none ∧ target.projection = none ∧ src.root = target.root) &&
-      us.all fun a => ws.all fun b => separatedRuns src.root a b || separatedSegments src.root a b ||
+      us.all fun a => ws.all fun b => (separatedRuns src.root a b || separatedSegments src.root a b) ||
         (decide (a.root = src.root ∧ b.root = src.root ∧ a.path = [] ∧ b.path = [] ∧
           a.ver = b.ver ∧ a.whole = true ∧ b.whole = true ∧ src.ref ≠ target.ref) &&
           (E.st.litIndex x).any fun z => at_ != some z.toNat)

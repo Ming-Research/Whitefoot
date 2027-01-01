@@ -715,6 +715,7 @@ theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Opt
       have et : rt = ty := Option.some.inj e
       subst rt
       rw [hc, ht, hw, hz]
+      rw [ht] at hslot
       exact (Option.any_eq_true _ _).2 ⟨(l, u), ext, decide_eq_true (by
         rw [shape, List.map_map]
         exact List.map_congr_left fun j _ => hslot rfl hrun.1 j)⟩
@@ -911,7 +912,7 @@ theorem rangeAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
     unfold RootAgreement at agree
     rw [Option.isNone_iff_eq_none.1 own] at agree
     rw [plain] at hb
-    have eq : p = b := Option.some.inj hb
+    have eq : p = b := Option.some.inj (show some p = some b from hb)
     subst b
     rw [hi] at hg
     exact ⟨tc, by
