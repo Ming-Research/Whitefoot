@@ -415,8 +415,8 @@ private theorem cuts_of_heads {T K P : Type} [DecidableEq T]
     cases same <;> exact ⟨_, _, _, rfl⟩
 
 /-- The actual returning node and the access in its own prefix store.
-Transport the node path back only while the returning activation is
-present. An earlier replacement can have a different activation. -/
+Follow the node path while the returning activation is present and
+the declared row across handoffs to the first replacement. -/
 def FinalSelection (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) (last : Machine SourcePt) (history : List (Machine SourcePt))
     (first e : Nat) (A : ActId) (fn : Nat) (st : Strand SourcePt) (fr : Frame SourcePt)
@@ -439,8 +439,9 @@ def FinalSelection (w : Witness R) (src : SourceProgram) (env : Env) (start : En
       (now.root? x.place.root = (ms e).store.root? x.place.root ∨
         AtCutStorage (R.functions src) r (ms e) fr now name j b x.place
           (PrefixStorage model.tc (model.rootTy st.frames (ms e).store) (ms e).store now) →
-        ∀ u, first ≤ u → u ≤ e → (ms u).hasFrame fr.act →
-          NodePath (R.functions src) r (ms e) fr (ms u).store name j b true x.place)
+        RowCovers c env (R.functions src) r ms e A (ms first).store true x.place ∧
+          ∀ u, first ≤ u → u ≤ e → (ms u).hasFrame fr.act →
+            NodePath (R.functions src) r (ms e) fr (ms u).store name j b true x.place)
 
 /-- From the store the arguments were read in to the end of the last row, a
 root older than the replaced activation changes only at places the new
@@ -519,11 +520,15 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
         obtain ⟨root, heads, changed⟩ := before_first_write (point := f.point) rowN
           (List.getElem?_eq_some_iff.mp at_).1 before untouched
         refine ⟨chain, passed, _, fn, body, now, node, before, reaches, root, heads, changed, ?_⟩
-        intro evidence u lo hi has
-        have clean : ¬ Touched (turn last history) u later.length 0 x.place := by
-          rintro ⟨t, n', strand, act, access, le, lt, made, wr, cov⟩
-          exact untouched.1 ⟨t, n', strand, act, access, Nat.le_trans lo le, lt, made, wr, cov⟩
-        refine F.premises.node_path_before hi F.last has runN node ?_ clean
+        intro evidence
+        suffices path : NodePath (R.functions src) (w.realization src) (turn last history later.length) f
+            (turn last history later.length).store (w.views.name W.call.fn) (w.views.node W.call.fn j)
+            body true x.place by
+          obtain ⟨_, _, _, begins⟩ := F.begins
+          refine ⟨F.premises.first_write_row begins (Nat.lt_trans F.after F.last) F.first F.last chain passed
+            runN node path untouched.1, ?_⟩
+          intro u lo hi has
+          exact F.premises.node_path_before hi F.last has runN node path (fun hit => untouched.1 (hit.sooner lo))
         rcases evidence with same | layouts
         · exact F.premises.node_reached_root node reaches same
         · by_cases same : now.root? x.place.root = (turn last history later.length).store.root? x.place.root

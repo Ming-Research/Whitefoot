@@ -236,6 +236,76 @@ theorem RowPremises.node_path_before (R : RowPremises prog c r env ms p)
   rw [up_to_cut _ small] at cut
   exact cut
 
+/-- An activation cannot have begun another before its own first row. -/
+private theorem running_since (R : RowPremises prog c r env ms p)
+    {j first : Nat} {A B : ActId} {s : StrandId} {st : Strand P} {g : Frame P}
+    (start : BeginsAt c env (ms j) s st g (ms (j + 1)) A) (jp : j < p)
+    (ready : FirstRuns c env ms j A first) (chain : BegunFrom c env ms p A B) :
+    ∀ q ≤ p, ∀ s' st' fr, RunningFrame c env (ms q) s' st' fr → fr.act = B → first ≤ q := by
+  induction chain with
+  | self =>
+    intro q qp s' st' fr run eq
+    have after := begun_later R.run start jp .self qp (eq ▸ running_allocated run)
+    exact Nat.le_of_not_lt fun lt => ready.first q s' st' fr after lt run eq
+  | @step k z y h next _ begins lt ih =>
+    intro q qp s' st' fr run eq
+    have after := begun_later R.run begins lt .self qp (eq ▸ running_allocated run)
+    exact Nat.le_trans (ih k (Nat.le_of_lt lt) z y h begins.running rfl) (Nat.le_of_lt after)
+
+/-- Follow the actual chain of installations backwards. Each link reads
+the child's entry from the machine immediately after installation, and
+the parent's arguments from the node that performed that installation.
+Only the preceding steps need to have been recorded. -/
+theorem RowPremises.first_write_row (R : RowPremises prog c r env ms p)
+    {j first t : Nat} {A : ActId} {s s' : StrandId} {st st' : Strand P} {g fr : Frame P}
+    {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {d : Place}
+    (start : BeginsAt c env (ms j) s st g (ms (j + 1)) A) (jp : j < p)
+    (ready : FirstRuns c env ms j A first) (lt : t < p)
+    (chain : BegunFrom c env ms p A fr.act) (passed : PassedTo c env r ms p A t d)
+    (run : RunningFrame c env (ms t) s' st' fr) (node : AtNode prog r fr.point fn i f b)
+    (path : NodePath prog r (ms t) fr (ms t).store fn i b true d) (clean : ¬ Touched ms first t 0 d) :
+    RowCovers c env prog r ms t A (ms first).store true d := by
+  have before (u v : Nat) (lo : first ≤ u) (hi : v ≤ t) : ¬ Touched ms u v 0 d := by
+    rintro ⟨k, n, z, x, a, uk, earlier, made, writes, covers⟩
+    refine clean ⟨k, n, z, x, a, Nat.le_trans lo uk, ?_, made, writes, covers⟩
+    unfold Precedes at earlier ⊢
+    omega
+  have climb : ∀ B, BegunFrom c env ms p A B →
+      ∀ q v, q ≤ v → v ≤ t → ∀ z y h, RunningFrame c env (ms q) z y h → h.act = B →
+      ∀ name k gf gb, AtNode prog r h.point name k gf gb →
+        EntryCover r (ms q) h name k gf (ms v).store true d →
+          RowCovers c env prog r ms t A (ms first).store true d := by
+    intro B above
+    induction above with
+    | self =>
+      intro q v le hi z y h running eq name k gf gb site cover
+      have lo := running_since R start jp ready .self q (by omega) z y h running eq
+      have has : (ms first).hasFrame h.act := by rw [eq]; exact ready.has
+      have result := R.entry_before lo le (by omega) hi running site has cover (before _ _ (Nat.le_refl _) hi)
+      rw [eq] at result
+      exact result
+    | @step u s₀ st₀ g₀ next above begins up ih =>
+      intro q v le hi z y h running eq name k gf gb site cover
+      have uq : u < q := begun_later R.run begins up .self (by omega : q ≤ p) (eq ▸ running_allocated running)
+      have lo := running_since R start jp ready above u (Nat.le_of_lt up) s₀ st₀ g₀ begins.running rfl
+      have has : (ms (u + 1)).hasFrame h.act := by rw [eq]; exact begins.begun
+      have row := R.entry_before (Nat.succ_le_of_lt uq) le (by omega) hi running site has cover
+        (before _ _ (by omega) hi)
+      rw [eq] at row
+      obtain ⟨gn, l, parent, body, at_, _⟩ := beginner R.run R.laid R.paths begins up
+      refine ih u (u + 1) (Nat.le_succ _) (by omega) s₀ st₀ g₀ begins.running rfl gn l parent body at_ ?_
+      cases call : (body.node l).callSite? with
+      | none => exact R.member_entry lt begins (by omega) at_ call row
+      | some actual =>
+        obtain ⟨X, mem, write, ⟨root, rooted⟩, cov⟩ :=
+          R.call_over up (by omega : u < t) (Nat.le_of_lt lt) begins at_ call (passed.under above) row
+        exact R.contributed_entry (g := g₀) (q := u) (e := u + 1) at_ (call_bound call) mem write rooted
+          (covers_cut cov (anchorSteps X.path.steps).length)
+  obtain ⟨bound, X, mem, ⟨y, root⟩, write, cov⟩ := path
+  refine climb fr.act chain t t (Nat.le_refl _) (Nat.le_refl _) s' st' fr run rfl fn i f b node ?_
+  exact R.contributed_entry (g := fr) (q := t) (e := t) node bound mem write root
+    (covers_same (fun z => (root_store_same (a := X.path) root rfl z).symm) cov)
+
 /-- Compare a storage only where a prefix selects it, including a
 prefix of the known part of a saved target. The storage must also
 cover the access being transported. -/
