@@ -84,47 +84,6 @@ theorem exchange_spares (settled : HeldReferences.Settled σ S v s A tg g ty)
       · rw [off] at high
         cases high
 
-/-- The first write preserves the selected target and the physical walk
-even when the selected place itself is overwritten. -/
-theorem exchange_selected (laws : StateLaws σ) (al : Aligned σ s A) {tp : σ.Ty} (led : HeldReferences.Reached σ s A p tp)
-    {y : Held} (put : s.put p (some y) = some u) (safe : p.covers q = true → p = q)
-    {a : ArrivalAt σ} {root old : String} {base : σ.Ty} {start : Place} {steps : Path}
-    (wf : S.WellFormed = true) (write : Writes.Wrote S T a w root old base start p steps (some y))
-    (memo : evalAll σ w S = evalAll σ v S) (same : w.place = v.place) (took : w.took = v.took)
-    {ref : String} {path : SPath}
-    (only : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [tg])
-    (content : contentIn (evalAll σ v S) (S.canon ref) = some g)
-    (type : (S.tyOf (S.canon ref)).bind σ.referent = some ty)
-    (settled : HeldReferences.Settled σ S v s A tg g ty)
-    (sel : selectedPlace σ s (contentIndex (evalAll σ v S)) ty g (path.canonical S.canon) = some q)
-    (version : (if tg.capture == .plain then placeAtPath σ T w tg.root (tg.path ++ path.canonical T.canon)
-      else (rangeAddress σ T w (T.rangeSource tg.root (tg.capture.source (T.canon ref)))
-        (tg.capture.below ++ path.canonical T.canon)).map Prod.fst) = some q)
-    (within : (tg.capture == .plain || heldWithin σ T w tg (tg.capture.source (T.canon ref))) = true) :
-    (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll σ w T)) = [tg] ∧
-      throughPlace σ T w u ref tg path = some q := by
-  have carry : Carried S T v w :=
-    ⟨wf, write.wf.wellFormed, write.rooted.adds, write.rooted.known, fun _ _ => by rw [write.rooted.canon],
-      fun _ _ => by rw [memo], took, same⟩
-  have known := known_of_content content
-  obtain ⟨_, typed, _⟩ := Option.bind_eq_some_iff.1 type
-  have has_ := has_of_tyOf typed
-  obtain ⟨names, indices⟩ := known_subscripts (selectedPlace_indexed sel)
-  have canon : path.canonical T.canon = path.canonical S.canon :=
-    canonical_alike path fun x hx => carry.names x (names x hx)
-  have one := (filter_carried carry known has_).trans only
-  have chosen := (List.mem_filter.1 (show tg ∈
-      (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll σ w T)) by
-    rw [one]
-    exact List.mem_singleton_self _)).2
-  refine ⟨one, through_ways chosen (h := g) (rty := ty) ?_ ?_ ?_ version within⟩
-  · rw [carry.names ref known, carry.content has_]
-    exact content
-  · rw [carry.names ref known, carry.type has_]
-    exact type
-  · rw [canon, selectedPlace_congr fun x hx => carry.index (indices x hx)]
-    exact source_kept laws al led put sel (fun _ x hx _ => settled.places x hx) safe (fun h => nomatch h)
-
 /-- A projection from a named parent in a range formation retains
 its physical base and uses only slots of that parent. -/
 theorem exchange_interval (laws : StateLaws σ) {a c : ArrivalAt σ}
