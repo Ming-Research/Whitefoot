@@ -458,8 +458,8 @@ theorem point_fits {pt : SourcePt} {pi : PosInfo} (name : pt.fn = f.name) (info 
     have kind : s.stmt.prod = "atomic_stmt" := kind
     have guard : atomicGuard? s.stmt = some g := (Option.filter_eq_some_iff.mp found).1
     obtain ⟨seen, expr⟩ := KnownReferents.guard_seen reads hf hs kind guard
-    have operands := args_ok store hf .nil (KnownReferents.seen_args (q := pt.pos ++ [0, 0]) .nil
-      (by rw [written_none rfl]; exact seen) expr)
+    have operands := args_ok store hf .nil (KnownReferents.seen_args (q := pt.pos ++ [0, 0]) (m := noMove) .nil
+      (by rw [written_none (m := noMove) rfl]; exact seen) expr)
     show ScopeFree (boundIn s.stmt 0 (pt.pos ++ [0]) ++ scopeAt f pt.pos) ∧
       Args (AtomOk prm src (boundIn s.stmt 0 (pt.pos ++ [0]) ++ scopeAt f pt.pos) (Owner f pt.pos)) g
     constructor

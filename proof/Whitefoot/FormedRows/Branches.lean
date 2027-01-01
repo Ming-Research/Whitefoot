@@ -57,7 +57,7 @@ theorem counted_ends (kind : pi.stmt.prod = "for_stmt")
   splitStatement
   all_goals repeat' first
     | commonPhase arrival
-    | (with_reducible refine .finish _ ?_; exact ⟨rfl, rfl, Phase.counting here (.inl rfl)⟩)
+    | ((with_reducible refine .finish _ ?_); exact ⟨rfl, rfl, Phase.counting here (.inl rfl)⟩)
     | (rename_i found; exact choose_ends arrival other found)
     | (with_reducible refine Operand.ends lower ?_; intro)
     | (with_reducible refine Operand.ends upper ?_; intro)

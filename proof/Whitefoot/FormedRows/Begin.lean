@@ -59,7 +59,7 @@ theorem begin_ends (formed : SourceFormed prm src) (kind : pi.stmt.prod = "atomi
       refine .read _ _ fun h => ?_
       repeat' first
         | (with_reducible refine .outside _ ?_; decide +kernel)
-        | (with_reducible refine .finish _ ?_; exact ⟨rfl, rfl, step⟩)
+        | ((with_reducible refine .finish _ ?_); exact ⟨rfl, rfl, step⟩)
         | split
   have nonempty : 0 < (atomicTargets pi.stmt).length := by
     simp [statementPlaced, kind] at placed
@@ -67,9 +67,10 @@ theorem begin_ends (formed : SourceFormed prm src) (kind : pi.stmt.prod = "atomi
   have places : ∀ p ∈ (atomicTargets pi.stmt).map (·.2), Path pi.fuel p := by
     rw [eq] at checked ⊢
     exact fun _ mem => targets_formed checked mem
-  simp only [StatementFlows, stmtRow, kind, found]
-  refine flow_if (edge_ends arrival.test) ?_
-  splitStatement
+  cases call : guardCall? prm src f.name pi.stmt <;>
+    simp only [StatementFlows, stmtRow, kind, found, call] <;>
+    refine flow_if (edge_ends arrival.test) ?_
+  all_goals splitStatement
   all_goals repeat' first
     | exact (held (by omega)).elim
     | commonPhase arrival
@@ -77,25 +78,20 @@ theorem begin_ends (formed : SourceFormed prm src) (kind : pi.stmt.prod = "atomi
     | contradiction
     | dsimp only
     | split
-  rename_i k ro actual choice same
-  cases same
-  have lt := chosen choice
-  refine handles_ends places ?_
-  intro os len
-  rw [List.length_map] at len
-  split
-  · refine writes_ends ?_
+  all_goals
+    rename_i k ro actual choice same
+    cases same
+    have lt := chosen choice
+    refine handles_ends places ?_
+    intro os len
+    rw [List.length_map] at len
     split
-    · refine .finish _ ⟨?_, rfl, rfl, guarded (by assumption) (.inl rfl)⟩
+    · refine writes_ends (.finish _ ⟨?_, rfl, rfl, by first | exact step | exact guarded call (.inl rfl)⟩)
       intro seen
       exact header_ends (pt := {fn := f.name, pos := pos, phase := _}) (act := act)
         (ro := ro) (seen := seen) formed eq checked
-    · refine .finish _ ⟨?_, rfl, rfl, step⟩
-      intro seen
-      exact header_ends (pt := {fn := f.name, pos := pos, phase := _}) (act := act)
-        (ro := ro) (seen := seen) formed eq checked
-  · rename_i missing
-    have le := List.getElem?_eq_none_iff.mp missing
-    omega
+    · rename_i missing
+      have le := List.getElem?_eq_none_iff.mp missing
+      omega
 
 end Kernel.FormedRows

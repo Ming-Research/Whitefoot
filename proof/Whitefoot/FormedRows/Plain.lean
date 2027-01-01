@@ -67,12 +67,14 @@ theorem plain_ends (formed : SourceFormed c.base.params c.base.source)
           decide
       · exact .outside _ (by decide +kernel)
   · split
-    · unfold loopEndRow
+    · rename_i cond
+      have kind := loop (Bool.and_eq_true_iff.mp cond).2
+      unfold loopEndRow
       split
       · exact .outside _ (by decide +kernel)
       · refine .read _ _ fun _ => ?_
         split
-        · exact .write _ _ _ (.finish _ (Or.inl ⟨rfl, rfl, Phase.low⟩))
+        · exact .write _ _ _ (.finish _ (Or.inl ⟨rfl, rfl, Phase.counting kind (.inl rfl)⟩))
         · exact .outside _ (by decide +kernel)
     · split
       · exact RowEnds.weaken (fun _ h => Or.inl h) (edge_ends following_ok)

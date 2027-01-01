@@ -712,7 +712,8 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
       unfold DescribeProof.AtomicPoints.AtomicAt DescribeProof.Formed.prodAt
       rw [H.stands, Option.map_some, kind]
     obtain ⟨bs, nonempty, names, refers, held, place⟩ := held_named h covered free so H.ready H.at_ H.fn_ H.mem H.named
-      ⟨by rw [phase]; rfl, .inr ⟨rfl, phase, atomic⟩⟩ H.stands kind (.inr ⟨rfl, .inl phase⟩)
+      ⟨by rw [phase]; rfl, .inr ⟨rfl, .inr (.inr phase), atomic⟩⟩ H.stands kind
+      (.inr ⟨rfl, .inr (.inr (.inl phase))⟩)
     have pos_ : f.point.pos = pos := by rw [eq]
     rw [pos_] at names
     have mem : completing name pos 7 8 none ((atomicBindings s0.stmt pos).map fun b => .leave (referentName b.2)) ∈

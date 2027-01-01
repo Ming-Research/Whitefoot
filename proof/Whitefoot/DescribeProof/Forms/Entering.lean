@@ -216,7 +216,7 @@ theorem header_takes {start : EntryStart} {env : Env} (expressions : Expressions
       rfl
   have original : atomicGuard? s0 = atomicGuard? s0.stmt := by unfold atomicGuard?; rw [idempotent]
   rw [source]
-  simp only [atomicHeader, stmt, scope]
+  simp only [atomicHeader, guardScope, stmt, scope]
   unfold guardActs at made
   cases guard_ : atomicGuard? s0.stmt with
   | none =>
