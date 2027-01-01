@@ -15,7 +15,7 @@ that it was given (`rowsStayLocalAt`, `soloRowsAt`), and no two accesses race.
 
 The controls make members that write one place overlap by a site written by
 hand, which the judgment refuses, and end otherwise on some schedule. Others
-hand back a reference that such a site may not (`losesValidity`): the values
+hand back a reference that no selected site may (`losesValidity`): the values
 agree there, and only whether the reference is valid tells the site from the
 source, in order as well where the member's last step alone makes the
 difference.
@@ -34,7 +34,7 @@ open Kernel DerivedSites
     (if stops (moved 0) then [] else ["a use of a reference to a moved value does not stop"]) ++
     ((controls.filter fun (p, s) => !differs p s).map fun (p, _) => s!"{p.name}: no schedule ends otherwise") ++
     (invalid.filter fun ((p, s), overlapped) => !losesValidity p s overlapped).map
-      fun ((p, _), _) => s!"{p.name}: the site is permitted, or its references are as valid as the source's"
+      fun ((p, _), _) => s!"{p.name}: the site is selected, or its references are as valid as the source's"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 /-- [PAR-1, PAR-2, WAIT-2] The upper bound is captured before either

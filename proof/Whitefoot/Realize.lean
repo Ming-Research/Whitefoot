@@ -405,10 +405,10 @@ def PositionIs (val : Valuation) (v : String) (z : Int) : RStep → StepR T → 
   | .range a b, .range _ lo hi => (a = v → (val lo : Int) = z) ∧ (b = v → (val hi : Int) = z)
   | _, _ => True
 
-/-- The bindings a control passes to the activation it begins: a call's and a
-start's. -/
+/-- The bindings a control passes to the activation it begins, including the
+replacement activation of a self-tail transfer [FN-10]. -/
 def Control.passed : Control P → Option (List (String × Held))
-  | .call _ args _ _ | .start _ args _ _ _ => some args
+  | .call _ args _ _ | .start _ args _ _ _ | .tail _ args _ => some args
   | _ => none
 
 /-- The places a call node's control leaves to be written after its row: the
@@ -431,7 +431,7 @@ def Control.callWrites : Control P → List Place
   | .share _ _ _ | .close _ _ _ | .scopeExit _ _ _ | .atomicBegin _ _ _ | .atomicEnd _ | .input _ _
   | .endExecution _ _ _ _ => []
 
-/-- The integer a call or a start passes for a by-value argument is the value
+/-- The integer a call, start or transfer passes for a by-value argument is the value
 of the name the argument has in the caller's paths [EFF-2, FN-1]: at a running
 frame of a reachable machine whose row ends with one, a path of the node whose
 last position is that name resolves to a step whose symbol stands for the

@@ -230,8 +230,8 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {cells : CellMap} {temps : 
 
 /-- An assignment to a binding that is no cell, which displaces nothing: it holds
 then what the value is said to be. -/
-theorem Kept.toTemp (h : Kept cells temps start m n) {base : ι}
-    (raw : stepStrand c env m s = .next m' es) {st : Strand P} {f : Frame P} {fs : List (Frame P)}
+theorem Kept.toTemp [RecordFree C P] (h : Kept cells temps start m n) {base : ι}
+    (raw : stepStrand c env m s = .next m' es) (bare : m.unrecorded = m) {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     (found : m.strand? s = some st) (run : st.mode = .run) (idle : st.pending = []) (frames : st.frames = f :: fs)
     {T : Place} {ctl C' : Control P} {act : ActId} {x : String} {s₁ : Store} {evs : List RowEvent} {v : ι → Owned}
     (goes : Transfers C') (at_ : T.redirectBy st.reach.redirect = .binding act x) (free : cells (.binding act x) = none)
@@ -255,14 +255,14 @@ theorem Kept.toTemp (h : Kept cells temps start m n) {base : ι}
     | some k => exact .inl (by simp [differs, Temps.put])
     | none => exact .inr ⟨by simp [differs, Temps.put, free], fun i => value i base⟩
   obtain ⟨rfl, stores, each⟩ := gives.write base at_ wider apart
-  exact h.assign base raw found run idle frames goes row (fun i => (each i).1) (fun i => (each i).2.1)
+  exact h.assign base raw bare found run idle frames goes row (fun i => (each i).1) (fun i => (each i).2.1)
     (fun i => (each i).2.2.1)
     (h.holds.toTemp free value (fun i => (each i).2.2.2.1) fun i q hq ne => (each i).2.2.2.2 q hq ne)
 
 /-- An assignment to a cell of the result over its present value, which the row
 keeps at `O` until its release. -/
-theorem Kept.toCell (h : Kept cells temps start m n) (laws : cells.Lawful) {base : ι} (here : n base = m)
-    (raw : stepStrand c env m s = .next m' es) {st : Strand P} {f : Frame P} {fs : List (Frame P)}
+theorem Kept.toCell [RecordFree C P] (h : Kept cells temps start m n) (laws : cells.Lawful) {base : ι} (here : n base = m)
+    (raw : stepStrand c env m s = .next m' es) (bare : m.unrecorded = m) {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     (found : m.strand? s = some st) (run : st.mode = .run) (idle : st.pending = []) (frames : st.frames = f :: fs)
     {T O : Place} {hold : Held → Held} {ctl C' : Control P} {act own : ActId} {x y : String} {s₁ : Store}
     {evs : List RowEvent} {v : ι → Owned} {identity : Owned} {combine : Owned → Owned → Owned} {Ty : Owned → Prop}
@@ -297,7 +297,7 @@ theorem Kept.toCell (h : Kept cells temps start m n) (laws : cells.Lawful) {base
     (fun q hq => .inl (wider q hq)) (by simp [differs, Temps.put]) (.inl (wider _ varied))
   have written := h.holds.toCell laws cell value (h' := fun i r => (stores i).root? r) (fun i => (each i).2.2.2.1)
     fun i q hq ne => (each i).2.2.2.2.2 q hq ne
-  refine h.assign base raw found run idle frames goes row (fun i => (each i).1) (fun i => (each i).2.1)
+  refine h.assign base raw bare found run idle frames goes row (fun i => (each i).1) (fun i => (each i).2.1)
     (fun i => (each i).2.2.1) ?_
   exact written.toTemp apart (v := fun i => (present i).choose)
     ⟨identity, combine, Ty, cell, fun i => ⟨_, (present i).choose_spec.1, rfl⟩⟩ (fun i => (each i).2.2.2.2.1)
@@ -305,8 +305,8 @@ theorem Kept.toCell (h : Kept cells temps start m n) (laws : cells.Lawful) {base
 
 /-- An assignment to a temporary, whose present value the row keeps at `O` until
 its release: that place then holds what the temporary did. -/
-theorem Kept.toTempOver (h : Kept cells temps start m n) (laws : cells.Lawful) {base : ι} (here : n base = m)
-    (raw : stepStrand c env m s = .next m' es) {st : Strand P} {f : Frame P} {fs : List (Frame P)}
+theorem Kept.toTempOver [RecordFree C P] (h : Kept cells temps start m n) (laws : cells.Lawful) {base : ι} (here : n base = m)
+    (raw : stepStrand c env m s = .next m' es) (bare : m.unrecorded = m) {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     (found : m.strand? s = some st) (run : st.mode = .run) (idle : st.pending = []) (frames : st.frames = f :: fs)
     {T O : Place} {hold : Held → Held} {ctl C' : Control P} {act own : ActId} {x y : String} {s₁ : Store}
     {evs : List RowEvent} {v : ι → Owned} {before : Temp} (goes : Transfers C') (owned : ∀ w, hold (.owned w) = .owned w)
@@ -353,7 +353,7 @@ theorem Kept.toTempOver (h : Kept cells temps start m n) (laws : cells.Lawful) {
     | none => exact .inr ⟨by simp [differs, Temps.put, noCell], fun i => value i base⟩
   obtain ⟨rfl, stores, each⟩ := gives.displace owned base at_ old varied free first now wider
     (by simp only [differs, Temps.put, ite_eq_right ne, ↓reduceIte, Option.isSome_some, Bool.or_true]) different
-  refine h.assign base raw found run idle frames goes row (fun i => (each i).1) (fun i => (each i).2.1)
+  refine h.assign base raw bare found run idle frames goes row (fun i => (each i).1) (fun i => (each i).2.1)
     (fun i => (each i).2.2.1) ?_
   -- The place that keeps the displaced value first, and then the temporary.
   have moved := h.holds.toTemp apart (h.holds.readTemp temp now)
@@ -378,7 +378,7 @@ theorem Kept.toTempOver (h : Kept cells temps start m n) (laws : cells.Lawful) {
   · exact ((each i).2.2.2.2.2 q (by simpa [differs, Temps.put, e] using hq) other).trans (ite_eq_right e).symm
 
 /-- The write of a mark's constant. -/
-theorem Kept.toMark (h : Kept cells temps start m n) (base : ι) (raw : stepStrand c env m s = .next m' es)
+theorem Kept.toMark [RecordFree C P] (h : Kept cells temps start m n) (base : ι) (raw : stepStrand c env m s = .next m' es) (bare : m.unrecorded = m)
     {st : Strand P} {f : Frame P} {fs : List (Frame P)} (found : m.strand? s = some st) (run : st.mode = .run)
     (idle : st.pending = []) (frames : st.frames = f :: fs) {T : Place} {ctl : Control P} {act : ActId} {x : String}
     {v : Owned} {Ty : Owned → Prop} (row : Code.rowAt c f.point f.act = .write T (.owned v) (.finish ctl))
@@ -401,7 +401,7 @@ theorem Kept.toMark (h : Kept cells temps start m n) (base : ι) (raw : stepStra
     rw [row] at ran ⊢
     obtain ⟨_, _, _, t₁, ran₁, same, ordered, marked, others⟩ := markRow_alike al.store at_ varied ran
     exact ⟨t₁, ran₁, same, ordered, marked, others⟩
-  obtain ⟨n', steps, kept, _⟩ := h.assign base raw found run idle frames goes ran
+  obtain ⟨n', steps, kept, _⟩ := h.assign base raw bare found run idle frames goes ran
     (stores := fun i => (each i).choose) (fun i => (each i).choose_spec.1) (fun i => (each i).choose_spec.2.1)
     (fun i => (each i).choose_spec.2.2.1)
     (h.holds.toMark cell (fun i => (each i).choose_spec.2.2.2.1) fun i q hq ne => (each i).choose_spec.2.2.2.2 q hq ne)

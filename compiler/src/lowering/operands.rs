@@ -262,7 +262,9 @@ macro_rules! operation_operands {
             } => vec![$value(slice), $value(offset), $value(private)],
             IrOperation::IndexedBlocks { address } => vec![$value(address)],
             IrOperation::IndexedBlock { blocks } => vec![$value(blocks)],
-            IrOperation::IndexedReference { original, roots } => std::iter::once($value(original))
+            IrOperation::IndexedReference {
+                original, roots, ..
+            } => std::iter::once($value(original))
                 .chain(
                     roots
                         .$iter()

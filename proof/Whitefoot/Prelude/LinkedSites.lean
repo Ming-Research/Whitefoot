@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.Prelude.LinkedPoints
+public import Whitefoot.SiteSelection
 public import Whitefoot.Prelude.Linked
 public import Whitefoot.SourceSitesFollow
 public import Whitefoot.StateProof.Basics
@@ -24,9 +25,15 @@ The source entry and all member continuations remain source points. -/
 structure LinkedSites where
   sites : SiteCode
   definitions : List (Definition SourcePt)
+  /-- As in `LinkedCode`, by the point at which the caller goes on. -/
+  indirect : SourcePt → Bool := fun _ => false
 
 instance : Code LinkedSites SourcePt where
   entry c := c.sites.base.source.entryPt
+  windowEntry c pt resume := do
+    let (i, true) ← suppliedPoint? pt | none
+    let d ← c.definitions[i]?
+    d.windowEntry !c.indirect resume
   rowAt c := linkedRow c.definitions c.sites.rowAt
 
 /-- Resolve calls, declarations and executable rows from one table.

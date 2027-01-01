@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RecordlessRows
 public import Whitefoot.DescribeProof.ClauseReads.RootsLeft
 public import Whitefoot.DescribeProof.Others.Parameters
 public import Whitefoot.OwnProofs.CallBegins
@@ -181,6 +182,7 @@ results put at the destinations. The trace has the row's events, then the end of
 the callee's bindings, then a write for each result. -/
 theorem return_leaves (running : n.strand? s = some under) (due : under.pending = []) (mode : under.mode = .run)
     (frames : under.frames = h :: below :: callers) (straight : under.redirect = []) (record : n.record = true)
+    (bare : n.unrecorded = n) (named : appliesNoWindow c h (below :: callers) = true)
     (row : execRow under.reach (Code.rowAt c h.point h.act) n.store [] = .ok store events (.ret rs))
     (step : stepBy c env n s = some n1) :
     n1.strand? s = some { under with steps := under.steps + 1, frames := below :: callers } ∧
@@ -191,7 +193,7 @@ theorem return_leaves (running : n.strand? s = some under) (due : under.pending 
           (Creation.appendEvents (n.afterRow s store events).trace s o (activationEnd M h.act)) s o'
           ((h.dests.zip (rs.map Held.owned)).map fun x => .access { kind := .write, place := x.1 }) := by
   have sid : under.id = s := ExitOthers.strand_id running
-  obtain ⟨u, es, control, rfl⟩ := ReplaySteps.rowNextOf step running due mode frames row
+  obtain ⟨u, es, control, rfl⟩ := ReplaySteps.rowNextOfBare bare named step running due mode frames row
   rw [show ReplaySteps.rowMachine n under.id store events = n.afterRow s store events by rw [sid]; rfl] at control
   have puts := (StepShares.return_store control straight).2
   obtain ⟨y, wrote, rfl, _, sizes⟩ := applyControl_ret_cons control
@@ -303,20 +305,23 @@ theorem called_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
           exact absurd eq'.symm (List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _))
         | cons h rest =>
           by_cases due : st1.pending = []
-          · obtain ⟨store, evs, ctl, u', e', row, control, eq'⟩ := ReplaySteps.rowNext step found due mode frames
+          · obtain ⟨store, evs, ctl, stamp, windows, u', e', row, control, eq'⟩ :=
+              ReplaySteps.rowNextWith step found due mode frames
             have there : X ∈ u'.strands := by
               have mem := List.mem_of_find?_eq_some here
               rw [eq'] at mem
               exact mem
-            rcases control_ran (c := R.code) (new := fun _ => True) (st := { st1 with steps := st1.steps + 1 }) frames
+            rcases control_ran (c := R.code) (new := fun _ => True) (st := { st1 with steps := st1.steps + 1, windows }) frames
                 mode ⟨_, _, _, _, row⟩ (fun _ _ => trivial) control X there with old | ⟨moved, _⟩ | ⟨born, _⟩
-            · rw [ReplaySteps.rowMachine_strands] at old
+            · rw [ReplaySteps.stamped_strands] at old
               exact absurd rfl (moved_ X old own)
             · rcases row_above moved (frames ▸ on) with on | ⟨_, rfl, rs, rfl⟩
               · exact ⟨X, here, on⟩
               · have straight : st1.redirect = [] :=
                   ((reached_strands reach.1 reach.2.2.1).2.2 st1 (List.mem_of_find?_eq_some found)).redirect
-                have gone := (return_leaves found due mode frames straight (ExitHistory.recording reach) row step).1
+                have gone := (return_leaves found due mode frames straight (ExitHistory.recording reach)
+                  (SeqRun.ReachedOver.unrecorded reach) (SeqRun.ReachedWith.unapplied reach raw found due mode frames row)
+                  row step).1
                 refine absurd ⟨live, _, gone, active, due, mode, callers, rfl⟩ (none_ y _ (List.suffix_refl _) ?_)
                 have := shorter.length_le
                 simp only [List.length_cons] at this ⊢
@@ -436,8 +441,8 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
       (h.runsAt free (newest_reached (execution_suffix _ n0 (made :: earlier) ex sub0))).landed reachMade row.running mine
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, enter, _⟩ :=
       fromCall.callResume rowEventsAgreeShared due mode frames0 row.row
-    obtain ⟨u, es, control, rfl⟩ := ReplaySteps.rowNextOf (c := R.started src start received) mine row.running due
-      mode frames0 row.row
+    obtain ⟨u, es, control, rfl⟩ := ReplaySteps.rowNextOfPlain (c := R.started src start received) mine row.running due
+      mode frames0 row.row rfl
     have strands := Strands.call_strands control
     have sid : strand.id = s := ExitOthers.strand_id row.running
     let callee : Frame SourcePt :=
@@ -540,7 +545,7 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
   have straight : under.redirect = [] :=
     ((reached_strands ownedN.1 ownedN.2.2.1).2.2 under (List.mem_of_find?_eq_some running)).redirect
   have gone := (return_leaves (c := R.started src start received) running dueN modeN frames straight
-    (ExitHistory.recording ownedN) ran step).1
+    (ExitHistory.recording ownedN) (reached_bare reachN) (appliesNoWindow_free _ _ _) ran step).1
   have back : Ready n1 s ({ g with point := resume } : Frame SourcePt) :=
     ⟨live1, _, gone, activeN, dueN, modeN, _, rfl⟩
   obtain ⟨newest, previous⟩ : n1 = m ∧ n :: later = prior := by
@@ -598,9 +603,11 @@ theorem returned_writes {w : Witness R} {permits : HostPermits} (h : DescribePre
         ((dests.zip (rs.map Held.owned)).map fun x => .access { kind := .write, place := x.1 }) := by
   obtain ⟨under, n, later, callers, u, es, rfl, running, frames, due, mode, straight, saved, same, higher, _, _, _,
     ran, rfl, step, moment⟩ := returned_at h free ex ready arrives row ends
-  have record := ExitHistory.recording (h.runsAt free (newest_reached (execution_tail ex).2)).source
+  have reachN := newest_reached (execution_tail ex).2
+  have record := ExitHistory.recording (h.runsAt free reachN).source
   obtain ⟨now, puts, sizes, M, o, o', stored, trace⟩ :=
-    return_leaves (c := R.started src start received) running due mode frames straight record ran step
+    return_leaves (c := R.started src start received) running due mode frames straight record (reached_bare reachN)
+      (appliesNoWindow_free _ _ _) ran step
   rw [saved] at puts sizes trace
   refine ⟨same, higher, moment, ?_, sizes, under, _, ?_, now, rfl, M, o, o', ?_, trace⟩
   · rw [Machine.afterRow_store]

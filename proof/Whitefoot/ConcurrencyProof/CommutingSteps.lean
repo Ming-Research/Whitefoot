@@ -149,16 +149,15 @@ structure Allowed (c : C) (env : Env) (f g : StepSource) (m p w : Machine P) : P
 
 theorem count_alike {l l' : List Event} (h : EventsAlike l l') (z : Effect) :
     l.countP (ordered z) = l'.countP (ordered z) := by
-  rw [List.countP_eq_length_filter, List.countP_eq_length_filter, h.ordered z]
+  rw [← ReorderEvents.orderedIn_length, ← ReorderEvents.orderedIn_length, h.ordered z]
 
 /-- Events alike use the same objects. -/
 theorem used_alike {l l' l'' : List Event} (h : UsedApart l l') (al : EventsAlike l' l'') : UsedApart l l'' := by
   intro e he e' he' o v v' k k'
-  obtain ⟨d, hd, same⟩ := al.mem he'
-  rcases same with rfl | ⟨_, _, _, k'', _⟩
-  · exact h e he _ hd o v v' k k'
-  · rw [k''] at k'
-    cases k'
+  obtain ⟨d, hd, same⟩ := al.mem he' (EvKind.records_of_use k')
+  have apart := h e he d hd o v v' k (same.objectUse.trans k')
+  rw [EvKind.useApart, ← same.countsHandles, ← same.boundsLife]
+  exact apart
 
 namespace Allowed
 
@@ -234,10 +233,18 @@ theorem quietAfterPoint (waits : GuardPoints.Waits m f.concerns)
     (alike : EventsAlike (stepEvents p q) (stepEvents m w)) {e' : Event} (he' : e' ∈ stepEvents p q) :
     e'.shared = false := by
   obtain ⟨e, he, shared⟩ := A.pointShares waits
-  obtain ⟨d, hd, same⟩ := alike.symm.mem he'
-  rcases same with rfl | ⟨_, _, _, k, _⟩
-  · exact A.oneShares he shared hd
-  · simp [Event.shared, k]
+  cases some_ : e'.kind.records with
+  | true =>
+    cases k : e'.kind with
+    | window _ => simp [Event.shared, k]
+    | _ => rw [k] at some_; cases some_
+  | false =>
+    obtain ⟨d, hd, same⟩ := alike.symm.mem he' some_
+    have quiet := A.oneShares he shared hd
+    rcases same with same | ⟨_, _, _, k, _⟩
+    · rw [← Event.shared_clear, same, Event.shared_clear]
+      exact quiet
+    · simp [Event.shared, k]
 
 /-- Where the second step does not depend on the first, it is the one taken at
 the first machine. -/
@@ -369,7 +376,9 @@ theorem external (step : stepAt c env.unterminated.unordered p g = some y)
     (events : EventsAlike (stepEvents p y) (stepEvents m w)) :
     history y.trace =
       history m.trace ++ ((stepEvents m p).filter Event.host ++ (stepEvents m w).filter Event.host) := by
-  have same : (stepEvents p y).filter Event.host = (stepEvents m w).filter Event.host := events.ordered .host
+  have same : (stepEvents p y).filter Event.host = (stepEvents m w).filter Event.host := by
+    have same := events.ordered .host
+    rwa [ReorderEvents.orderedIn_host, ReorderEvents.orderedIn_host] at same
   unfold history
   rw [StepSquare.traced A.reachP step, StepSquare.traced A.reach A.one, List.filter_append, List.filter_append,
     same, List.append_assoc]
@@ -385,7 +394,7 @@ theorem no_hosts {l : List Event} (h : l.countP (ordered .host) = 0) : l.filter 
 /-- A strand owes no end of life of an object that has a handle. -/
 theorem strip_self {O : ObjId → Bool} (reach : Reaches c env (Machine.start c) n)
     (pos : ∀ o, O o = true → 0 < n.outstanding o) (s : StrandId) :
-    (n.strand? s).map (strip O) = n.strand? s := by
+    (n.strand? s).map (strip O) = (n.strand? s).map Strand.unrecorded := by
   cases look : n.strand? s with
   | none => rfl
   | some st =>
@@ -400,7 +409,7 @@ theorem strip_self {O : ObjId → Bool} (reach : Reaches c env (Machine.start c)
           have := pos o h
           rw [outstanding_some look'] at this
           omega
-    exact congrArg (fun l => some { st with pending := l }) all
+    exact congrArg (fun l => some { st with pending := l, windows := [] }) all
 
 theorem _root_.Kernel.stepsCommute : StepsCommute := by
   intro C P _ c env m ma mb a b calm keep good ne ha hb
@@ -439,16 +448,17 @@ theorem _root_.Kernel.stepsCommute : StepsCommute := by
         fun e => by
           rw [ends_alike SB.events] at e
           exact absurd e ends
-  have strands : ∀ s, y.strand? s = y'.strand? s := by
+  have strands : ∀ s, SameStrand (y.strand? s) (y'.strand? s) := by
     intro s
     have same : (y.strand? s).map (strip (shares (stepEvents m ma) (stepEvents m mb))) =
         (y'.strand? s).map (strip (shares (stepEvents m ma) (stepEvents m mb))) := al.strands s
-    rw [strip_self (SB.reachN.tail SB.stepN) (fun o h => pos o (shares_iff.mp h)),
-      strip_self (SA.reachN.tail SA.stepN) (fun o h => by
+    show (y.strand? s).map Strand.unrecorded = (y'.strand? s).map Strand.unrecorded
+    rw [← strip_self (SB.reachN.tail SB.stepN) (fun o h => pos o (shares_iff.mp h)),
+      ← strip_self (SA.reachN.tail SA.stepN) (fun o h => by
         have := pos o (shares_iff.mp h)
         unfold Machine.outstanding at this ⊢
         rw [← al.objects]
-        exact this)] at same
+        exact this)]
     exact same
   have external : history y.trace = history y'.trace := by
     rw [A.external SB.stepN SB.events, B.external SA.stepN SA.events]

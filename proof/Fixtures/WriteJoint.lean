@@ -221,7 +221,7 @@ theorem applies_sound {rootTy : Machine SourcePt → Root → Option String}
       (ms j) (ms t) g k a ty := by
   simp only [applies, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true',
     Option.isNone_iff_eq_none] at ok
-  obtain ⟨⟨⟨⟨⟨⟨history, current⟩, covers⟩, kind⟩, ⟨⟨⟨place, plainName⟩, has⟩, stays⟩⟩,
+  obtain ⟨⟨⟨⟨⟨⟨history, current⟩, covers⟩, kind⟩, ⟨⟨⟨place, plainName⟩, _⟩, stays⟩⟩,
     ⟨⟨⟨⟨view, positions⟩, root⟩, external⟩, cell⟩⟩, ⟨⟨noOffsets, selects⟩, visit⟩⟩ := ok
   have writers := checkWriters_sound history
   obtain ⟨made, write⟩ := indexedWrite_sound current
@@ -252,9 +252,10 @@ theorem applies_sound {rootTy : Machine SourcePt → Root → Option String}
       exact absurd less (Nat.not_lt_zero _)
     · simp [lastPart, path]
   refine L.write_at_launch (view := siteReading c env) run after lt made write ordinary
-    (List.prefix_refl _) writers has names clear live types
+    (List.prefix_refl _) writers (memberEndPoint w) names clear live types
     (read t (Nat.le_of_lt after) (Nat.le_refl _)) active ?_
-  intro d u m z v b start hit
+  intro d u m z v b last hit _
+  have start := last.start
   obtain ⟨here, ran⟩ := Bool.and_eq_true_iff.mp (eachCover_sound covers start hit)
   have eq : b.place = a.place := of_decide_eq_true here
   have lo := hit.after

@@ -198,8 +198,9 @@ def linkedParams (prm : RowParams) (tc : TypeCells Ty) (apps : List Application)
 
 /-- A source's rows linked with the supplied definitions its calls name. -/
 def LinkedCode.ofSource (inv : Inventory) (inputs : Inputs) (prm : RowParams) (src : Source) (info : PosLookup)
-    (apps : List Application) (calls : List ((String × Nat) × CallName)) : Option (LinkedCode SourcePt) :=
-  LinkedCode.ofInstances inv inputs src.entryPt apps fun defs =>
+    (apps : List Application) (calls : List ((String × Nat) × CallName))
+    (indirect : SourcePt → Bool := fun _ => false) : Option (LinkedCode SourcePt) :=
+  LinkedCode.ofInstances (indirect := indirect) inv inputs src.entryPt apps fun defs =>
     sourceRowWith linkPoint
       (linkedParams prm (executionCells inv inputs) apps (defs.map (·.fn)) calls) src info
 

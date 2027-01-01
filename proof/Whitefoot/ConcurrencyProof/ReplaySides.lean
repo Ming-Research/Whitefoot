@@ -45,10 +45,10 @@ variable {C P Q : Type}
 
 /-! ## The events a step appends -/
 
-/-- An event no row's access need account for: neither a close nor a read
-or a claim. -/
+/-- An event no row's access need account for: no close, statement end,
+read or claim. -/
 def quiet : EvKind → Bool
-  | .close _ => false
+  | .close _ | .atomicEnd _ => false
   | .access a => a.kind != .read && !a.claim
   | _ => true
 
@@ -74,16 +74,18 @@ theorem quiet_access {a : Access} (q : quiet (.access a) = true) :
   · simp [hk, hc]
   · rfl
 
-/-- An event that is neither an access nor a close. -/
+/-- An event other than an access, close or statement end. -/
 structure Still (k : EvKind) : Prop where
   access : ∀ a, k ≠ .access a
   close : ∀ o, k ≠ .close o
+  noEnd : ∀ o, k ≠ .atomicEnd o
 
 theorem Still.calm {k : EvKind} (h : Still k) : Calm k := by
   cases k <;> first
     | rfl
     | exact absurd rfl (h.access _)
     | exact absurd rfl (h.close _)
+    | exact absurd rfl (h.noEnd _)
 
 theorem still_one {k k' : EvKind} (hk : k' ∈ [k]) (h : Still k) : Still k' := by
   obtain rfl := List.mem_singleton.mp hk
@@ -114,13 +116,13 @@ theorem bindEvents_still (act : ActId) (args : List (String × Held)) :
   | some ts =>
     simp [ht] at h
     subst h
-    exact ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
+    exact ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
 
 theorem activationEnd_still (x : Machine P) (act : ActId) :
     ∀ k ∈ activationEnd x act, Still k := by
   intro k hk
   obtain ⟨roots, rfl⟩ := activationEnd_scope hk
-  exact ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
+  exact ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
 
 namespace Adds
 
@@ -217,7 +219,7 @@ theorem write (h : Adds R m n) (ok : lifecycleWrite n s hs p v = .ok u)
   refine (h.store _).emit fun k hk => ?_
   rcases ofWrite_kinds k hk with rfl | ⟨r, ts, b, rfl⟩
   · exact acc hd.2
-  · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
+  · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
 
 theorem writes {pairs : List (Place × Held)} (h : Adds R m n)
     (ok : writePairs n s hs pairs = .ok u) (still : ∀ k, Still k → R k)
@@ -249,7 +251,7 @@ theorem creation {k : ObjKind} {walk : Owned → List ObjId} {val : Owned} (h : 
   · intro e he
     simp only [List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl
-    · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
+    · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
     · exact made
 
 theorem shared (h : Adds R m n) (ok : share n s hs x p = .ok u) (still : ∀ k, Still k → R k)
@@ -260,7 +262,7 @@ theorem shared (h : Adds R m n) (ok : share n s hs x p = .ok u) (still : ∀ k, 
   split at ok <;> try contradiction
   refine Adds.write (Adds.emit (h.obj _ _) ?_) ok still acc
   intro e he
-  exact still e (still_one he ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
+  exact still e (still_one he ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
 
 theorem endOne {dest : Option Place} (h : Adds Calm m n)
     (ok : endHandle n s x dest = .ok (u, ps)) : Adds Calm m u := by
@@ -346,7 +348,7 @@ theorem launch {y o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReac
     · rfl
     · intro k hk
       rcases List.mem_cons.mp hk with rfl | hk
-      · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
+      · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
       · exact still _ (bindEvents_still _ _ k hk)
 
 end Adds
@@ -419,7 +421,7 @@ theorem returnEvents {results : List Owned}
   split at step
   · cases step
     refine Adds.emit (h.finish _) fun k hk => ?_
-    exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
+    exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
   cases fs with
   | nil =>
     simp only [List.isEmpty_nil, ↓reduceIte] at step
@@ -513,7 +515,7 @@ theorem controlEvents {ctl : Control P} (calm : ctl.waits = false)
     split
     · exact h
     · refine h.emit fun k hk => ?_
-      exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
+      exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
   | atomicBegin => simp [Control.waits] at calm
   | atomicEnd next => exact (notEnd next rfl).elim
   | host fn args waits dest writes next =>
@@ -523,12 +525,12 @@ theorem controlEvents {ctl : Control P} (calm : ctl.waits = false)
       | contradiction
       | (cases step
          refine Adds.set (Adds.emit (Adds.counts h _ _) fun k hk => ?_) _
-         exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩))
+         exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩))
       | (cases step
          refine Adds.set (Adds.write (Adds.writes
            (Adds.emit (Adds.counts h _ _) fun k hk => ?_)
            ‹_› still (by exact reachedPairs)) ‹_› still (by exact reachedKind dest)) _
-         exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩))
+         exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩))
   | input dest next =>
     simp only [applyControl] at step
     split at step <;> try contradiction
@@ -566,7 +568,7 @@ of the row `t` runs at `x`. -/
 abbrev Made (c : C) (x : Machine P) (t : Strand P) (k : EvKind) : Prop :=
   quiet k = true ∨ ∃ a f fs store evs ctl, t.pending = [] ∧ t.frames = f :: fs ∧
     execRow t.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
-    k = .access a ∧ a ∈ RowEvent.accesses evs
+    k = .access ((rowStamp c x store t f fs ctl).access a) ∧ a ∈ RowEvent.accesses evs
 
 /-- A step of a strand that runs rows, at a machine where its rows have
 `SoloRow`, appends a row's accesses and quiet events: its control does not
@@ -607,24 +609,28 @@ theorem stepKinds {env env' : Env} {x x' : Machine P} {s : StrandId}
         rw [stuck] at raw
         cases raw
       | ok store evs ctl =>
+        let stamp := rowStamp c x store t f fs ctl
+        let middle := (({ x with store } : Machine P).emit t.id (stamp.kinds evs)).noteClaims (RowEvent.accesses evs)
         have eqn : rowStep c env' x { t with steps := t.steps + 1 } =
-            applyControl env' (x.afterRow t.id store evs) { t with steps := t.steps + 1 } f fs ctl
-              (RowEvent.accesses evs)
+            applyControl env' middle (windowStrand { t with steps := t.steps + 1 } fs ctl stamp.localBoundary)
+              f fs ctl (RowEvent.accesses evs)
               (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
           simp only [rowStep, frames, Strand.reach] at row ⊢
           rw [row] <;> rfl
         rw [eqn] at raw
         obtain ⟨calm, _, _, notEnd⟩ := rows t f fs store evs ctl found run hp frames row
-        have first : Adds (Made c x t) x (x.afterRow t.id store evs) := by
-          unfold Machine.afterRow
+        have first : Adds (Made c x t) x middle := by
           refine Adds.claims (Adds.emit (Adds.store (Adds.refl x) store) ?_) _
           intro k hk
-          obtain ⟨re, hre, rfl⟩ := List.mem_map.mp hk
-          cases re with
-          | access a w =>
-            exact .inr ⟨a, f, fs, store, evs, ctl, hp, frames, row, rfl,
-              List.mem_filterMap.mpr ⟨_, hre, rfl⟩⟩
-          | refBind r ts base => exact .inl rfl
+          rcases List.mem_append.mp hk with hk | hk
+          · obtain ⟨re, hre, rfl⟩ := List.mem_map.mp hk
+            cases re with
+            | access a w =>
+              exact .inr ⟨a, f, fs, store, evs, ctl, hp, frames, row, rfl,
+                List.mem_filterMap.mpr ⟨_, hre, rfl⟩⟩
+            | refBind r ts base => exact .inl rfl
+          · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+            exact .inl rfl
         exact first.trans (calmMade (controlAdds calm notEnd raw))
 
 /-! ## A member's run alone -/
@@ -719,7 +725,7 @@ theorem soloFacts {y : StrandId} {key : MemberKey} {start x : Machine P}
     (live : m.ended = none) (solo : StepsAlone c env.solo y (fun _ => True) start x) :
     SoloFacts c env J V den key x y := by
   obtain ⟨nonroot, proved, valid, unended⟩ := Launch.fromBirth facts birth live solo
-  obtain ⟨defined, rows, names, cover⟩ := facts.obligations y key start birth proved x solo
+  obtain ⟨defined, rows, names, cover, _⟩ := facts.obligations y key start birth proved x solo
   obtain ⟨handlesLive, counted⟩ := facts.soloHandles y key start birth x solo
   obtain ⟨_, s, reached, step, _, _, _, _⟩ := birth
   have toStart : Reaches c env (Machine.start c) start :=
@@ -833,17 +839,16 @@ theorem liveRoot_live {x : Machine P} {o : ObjId} {r : Root} (h : x.liveRoot o r
 
 /-- An access of a row with handle sources at a frozen root names a live
 object. -/
-theorem handleLive {x : Machine P} {t : Strand P} {f : Frame P} {accs : List Access}
-    {words : List Place} (h : HandleSources x t f accs words) {a : Access} (mem : a ∈ accs)
+theorem handleLive {kept : ObjId → Prop} {x : Machine P} {t : Strand P} {f : Frame P} {accs : List Access}
+    {words : List Place} (h : HandleSources kept x t f accs words) {a : Access} (mem : a ∈ accs)
     {o : ObjId} (root : a.place.root = .frozen o) : ∃ ob, x.obj? o = some ob ∧ ob.live = true := by
   obtain ⟨prior, after, eq⟩ := List.append_of_mem mem
-  have src := h.1 prior a after eq
-  simp only [HandleSource, root] at src
-  exact liveRoot_live src.2
+  exact liveRoot_live ((h.1 prior a after eq).live (.inl root))
 
 /-- What an event of the child's run after its launch keeps. -/
 structure ChildEvent (z : StrandId) (e : Event) : Prop where
   noClose : ∀ o, e.kind ≠ .close o
+  noEnd : ∀ o, e.kind ≠ .atomicEnd o
   words : ∀ a, e.kind = .access a → a.shared = true → ∃ o, a.place.root = .word o ∧ z <+: o.1
 
 /-- A read of a frozen value at index `i` of the trace of `x`, a machine of
@@ -894,9 +899,14 @@ theorem actualEvents (facts : MemberFacts c env J V den T m) (occ : b.Occurs c e
       exact ⟨xi, xi', p1, s1, p2.trans (.step _ _ _ trivial move (.refl _)), l1, l2, lv⟩
     · have made := each ev mem
       have size : i < d.trace.size := (Array.getElem?_eq_some_iff.mp seen).1
-      refine ⟨⟨?_, ?_⟩, ?_⟩
+      refine ⟨⟨?_, ?_, ?_⟩, ?_⟩
       · intro o close
         rw [close] at made
+        rcases made with q | ⟨_, _, _, _, _, _, _, _, _, kind, _⟩
+        · simp [quiet] at q
+        · cases kind
+      · intro o ends
+        rw [ends] at made
         rcases made with q | ⟨_, _, _, _, _, _, _, _, _, kind, _⟩
         · simp [quiet] at q
         · cases kind
@@ -908,7 +918,7 @@ theorem actualEvents (facts : MemberFacts c env J V den T m) (occ : b.Occurs c e
         · cases kind'
           obtain ⟨_, _, words, _⟩ :=
             here.rows t f fs store evs ctl found (running t found) empty frames row
-          exact privateWord_prefix (words _ mem' sh)
+          exact privateWord_prefix (words acc' mem' sh)
       · intro acc kind o rd root
         rw [kind] at made
         rcases made with q | ⟨acc', f, fs, store, evs, ctl, empty, frames, row, kind', mem'⟩

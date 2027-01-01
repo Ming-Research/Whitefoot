@@ -115,7 +115,8 @@ theorem SiteInputs.orderedSites (h : SiteInputs c env J r) (g : Grounds c env J 
   obtain ⟨ms, run, eq, _⟩ := indexed prev
   have reach : Reaches c env (Machine.start c) u := eq ▸ run.started (Nat.le_refl _)
   have free := (past u m src reach step (.refl _) xs prev).2.ordered.1
-  exact ⟨h.cells u m src reach free step, h.waits u m src reach free step, h.places u m src reach free step⟩
+  exact ⟨h.cells u m src reach free step,
+    h.waits u m src reach free step (past.project fun _ _ _ a => a.2.counted), h.places u m src reach free step⟩
 
 /-- The nine arguments of JointSteps.race at this edge. Only the final
 ordering step consumes the count. Launches precede m strictly. -/
@@ -178,7 +179,9 @@ theorem orderedHistory (h : OrderedSites c env J r X)
   exact ⟨now, finished⟩
 
 /-- The count covers the first taken edge too. Only an already overlapping
-source needs additional access coverage. No callback receives RaceFreeRuns. -/
+source needs additional access coverage, and only a machine after another that
+took permission needs the layers of its steps' routes: `layeredOfNone` gives
+them before. No callback receives RaceFreeRuns. -/
 structure TakenRules (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchReading SourcePt Q T)
     (X : TraceProperty) : Prop where
   count : ∀ u xs s m, Execution c env (u :: xs) → stepAt c env u s = some m → ¬ NoneTaken m →
@@ -186,6 +189,10 @@ structure TakenRules (c : Started SiteCode) (env : Env) (J : Judges Q) (r : Laun
   cover : ∀ u xs s m, Execution c env (u :: xs) → stepAt c env u s = some m → ¬ NoneTaken u →
     Before c env (Finished c env J r) m → HandlesCountedIn m →
     CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m
+  layered : ∀ m xs, Execution c env (m :: xs) → ¬ Before c env NoneTaken m →
+    Before c env (Finished c env J r) m → HandlesCountedIn m →
+    RowsKeptBy (FrozenBorrow.Order.Supported c env (viewsAt c r.views m)
+      (denotesAt c env (launchDenotes r) m) m) c env m
   launch : ∀ m xs, Execution c env (m :: xs) → ¬ NoneTaken m →
     Before c env (Finished c env J r) m → HandlesCountedIn m → Ordered m → LaunchAt c env J r m
 
@@ -210,7 +217,12 @@ theorem fullHistory (h : SiteInputs c env J r) (g : Grounds c env J r)
     by_cases none : NoneTaken u
     · exact LaunchAccesses.coveredAfterNone reach edge none
     exact taken.cover u ys s z prev edge none before count
-  have order := h.step reach edge old.order
+  have layers : RowsKeptBy (FrozenBorrow.Order.Supported c env (viewsAt c r.views z)
+      (denotesAt c env (launchDenotes r) z) z) c env z := by
+    by_cases none : Before c env NoneTaken z
+    · exact layeredOfNone none (h.places u z s reach old.order.1 edge) _ _
+    exact taken.layered z _ run none before count
+  have order := h.step layers reach edge old.order
     (fun _ _ _ a b d => g.atSite (before _ _ _ a b d).facts) cover
     (fun _ _ _ a b d => (before _ _ _ a b d).count) count
   exact ⟨count, order, taken.launch z _ run clean before count order⟩

@@ -146,24 +146,27 @@ own and those of controls the relation does not admit.
 | `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `int_no_element`, `int_no_field`, `int_no_payload`, `same_ty`, `same_ty_refl`, `steps_fields`, `steps_payloads` | L3's types and constants | #1880 |
 | `laws`: `layout_stable`, `layout_apart`, `slots_apart`, `slots_beside`, `part_slots`, `lookup_reads`, `slot_outside`, `projection_slots` | L3's layouts | #1880 |
 | `counted`, which gives `sound` | `DerivesCountedSound`, and from it `DerivesSound`: L9's composition ([2412.md](S5-PREMISES/2412.md), [2451.md](S5-PREMISES/2451.md)) | proved (#1205, #2412) |
-| `ordered` | `SymCode.Ordered`: `piecesDescribe` gives it from the statements below. That each transfer is formed is a condition of acceptance (`unformedSteps`), and `codeFormed_of` gives `CodeFormed` from the two | #1881, from them |
-| `noMember`, `describes` and `stops` | for an execution that reaches no parallel group: every arrival is a symbolic run's, and no strand is stuck for a reason of an operation's, one waiting at the guard of an atomic statement among them. `piecesDescribe` gives both from the statements below | #1881, from them |
-| `inOrder` | the same for an execution that reaches a parallel group and runs its members in order on the strand that reached it. A member runs in an activation of its own at points the symbolic code does not name (`proof/Fixtures/OverlapStates.lean`) | #1915 |
+| `ArrivalPaths` and `inOrder` (`OperationsInOrder`) | for an execution that reaches no parallel group: every arrival has the path of edges that led to it (`StatePath`), and no strand is stuck for a reason of an operation's, one waiting at the guard of an atomic statement among them. `piecesDescribe` gives both from the statements below | #1881, from them |
+| `ArrivalPaths` and `inOrder` | the same for an execution that reaches a parallel group and runs its members in order on the strand that reached it. A member runs in an activation of its own at points the symbolic code does not name (`proof/Fixtures/OverlapStates.lean`) | #1915; the edges of such an execution: #2253 |
 | `overlapped` | for an execution that takes a group's permission, only that no strand is stuck for a reason of an operation's. SAFE-2 does not speak of such an execution, and nothing says that its arrivals are symbolic runs' | #893 |
 
-`DescribedRunsCovered` (L8, proved) then covers every ready strand of an
-execution that `inOrder` describes, given `StepStaysCovered` (L8, false as stated: [2415](LEAN-L8/2415.md)).
+`ArrivalPaths.covered` (proved) then covers every ready strand of an execution
+that overlaps no members. It reads the state's valuation off the path of edges
+([2415](LEAN-L8/2415.md#what-replaced-the-statement)).
 
-### The pieces of `ordered` and `noMember`
+### The pieces of `ArrivalPaths` and `inOrder`
 
-`PiecesDescribe` (`proof/Whitefoot/DescribeStatements.lean`, proved as
-`piecesDescribe`) concludes `SymCode.Ordered` and `DescribedInOrder`. It
-takes the nine statements and the fields of `DescribePremises` that follow,
-and nothing else.
+`PiecesDescribe` (`proof/Whitefoot/SafetyProof/Pieces.lean`, proved as
+`piecesDescribe`) concludes `OperationsInOrder` and `ArrivalPaths`. It takes
+the statements and the fields of `DescribePremises` that follow, and for
+parallel groups those of [1915](S5-PREMISES/1915.md). That each arrival a
+recorded run reaches is covered in the state at its point (`RunsCovered`) is
+no premise: the proof uses `runsCovered`.
 
 | Premise | What it says or what gives it | Owner |
 | --- | --- | --- |
-| `StepStaysCovered` | the state of the next point covers an arrival a step reaches (L8, false as stated: [2415](LEAN-L8/2415.md)) | a separate work under #551 |
+| `EdgesSupported` | the writes, cuts and tracked selections of each edge, and that a reference valid later was valid before (`EdgeSupport`), at every machine of an execution that launches no group (open). It says nothing of a state at the edge's end | #2263 |
+| `MemberEdgesGiven` | the same, with the reads of the clauses, the joins' record, the entered headers and what a further iteration keeps (`ViewedEdges`), for an execution that launches a group (open) | #2253 |
 | `AcceptedCodeFormed` | the symbolic code of an accepted program is formed (proved, `acceptedCodeFormed` in `DescribeProof/Formed.lean`): `srcCode` orders its points, and acceptance asks that each transfer is formed | #1910 |
 | `RowTakesActs` | a row executed is a symbolic run over the acts of its edge, each write apart from what another root reads (`PlaceApart`); a row that returns is at an end that names its value; a strand stuck for a reason of an operation's reached a site that is undefined; and the arguments of a call are evaluated by the acts before it (`CallsTake`) (open). `rowTakesActs_of_parts` proves it from `ExpressionsTakeActs`, `WritesTakeActs`, `FormsTakeActs` and `ReferencesSelect` | #1998, #1999, #2000: the parts |
 | `ClauseReadsAvailable` | what the clauses of an entry, a return, a header and an invariant statement read is there (`ReadUse.available`, `ReadsHeld`), and each reference the clauses of a header, in both batches, and of an invariant statement read through points where the state records (`ReadSources`) (open). `clauseReadsAvailable_of_parts` proves it from `ReferencesSelect` and `SelectedReadsAvailable` | #1999, #2001: the parts |
@@ -179,16 +182,16 @@ and nothing else.
 | `DescribePremises.laws`, `.sound` | the first rows of the table above | #1880, #1205 |
 | `DescribePremises.ownership`, `.calls`, `.contexts`, `.rows` | the tables of chapters 7, 9 and 12 and of the other reasons | as in those tables |
 
-`DescribedInOrder` also takes `RaceFreeRuns`, which the composition of SAFE-3
+`OperationsInOrder` and `ArrivalPaths` also take `RaceFreeRuns`, which the composition of SAFE-3
 derives (`ChapterTwelveRaceFree`).
 
 **Two premises cannot be given one after the other.** No field of the four
-chapters names `ordered` or `noMember`, but what gives a field may.
+chapters names `ArrivalPaths` or `inOrder`, but what gives a field may.
 
 - `OwnershipPremises.holds` comes from `ProvesHoldsOfCover`, which takes
   `RunningCovered`. Of an execution that takes no parallel group's permission
-  that comes from the cover of its arrivals, which `coveredInOrder` proves
-  from `StatePremises.inOrder`, and `piecesDescribe` gives that from
+  that comes from the cover of its arrivals, which `ArrivalPaths.covered` proves,
+  and `piecesDescribe` gives `ArrivalPaths` from
   `DescribePremises`, whose field `ownership` contains `holds`.
 - `holds` is stated where no execution has a race. `racesExcluded` proves that
   from `ContextFacts.faithful`, whose part `counted` `reached_of_realizes`
@@ -215,7 +218,7 @@ needs. Each goes to the item whose statement or proof has what gives it.
 | `FrameSources`, at the frames of a run (`LocalDerivationSound`) | the reads of chapter 7's questions, and the lemma that proves `ReadSources` | #1880 |
 | `WriteGives`, a part of `ActTaken` | `RowTakesActs` for a row's writes, those that evaluate a call's arguments among them, `EntriesAndReturns` for what a call gives | #1998, #1999, #1912 |
 | `TransfersFormed` | `Accepts.complete`, whose part `unformedSteps` asks it at every point of the order, with the order. `acceptedCodeFormed` gives `CodeFormed`, and `accepted_states` that under `StateLaws` every point of the order has a well-formed state | #1910 gives both; #1967 states `TransfersFormed` from them, unless the statement is on main when #1910 merges |
-| `MeasuresTyped` | the types of the values a covered state names, along the induction over a source execution (`MeasureSteps.measured`), whose every point ends with the measures its relations read | #1967 |
+| `MeasuresTyped` | the types of the values a covered state names, along a path of the edges of a source execution (`StatePath.record`), whose every point ends with the measures its relations read | #1967 |
 
 Three boundaries go with these statements.
 
@@ -305,7 +308,7 @@ owners read their conclusions, and they take these.
 | `ArgsUnchangedBetween`, `ResultsKeptBetween` | the state between the two calls of a deduplication (parts L4 and L8) | none: hypotheses on the two calls, met where the statement is used |
 | `CallTakesNothing` | that the deduplicated call's step only reads, reads no one-word cell's word and ends no argument whose release does work (parts L3 and L4) | none: a hypothesis on the second call, met where the statement is used |
 | `ResultUntouched` | L2's graph and temporaries, L4's ownership and L12's joins, between an exit's write and the return sink | [#2111](S5-PREMISES/2111.md) derives the save and isolation through cleanup and whole joins from source operand delivery under the listed premises. `ForwardedFailureReturned` still takes it as a premise. |
-| `RunningCovered` | the cover of the execution's arrivals (`ArrivalsCoveredIn`), at each running frame's. `coveredInOrder` gives it of an execution that takes no parallel group's permission, and nothing gives it of another: the states need not cover an overlapped member's arrival | #1880: the executions that take no permission. For the others `holds` needs another ground, #2118 |
+| `RunningCovered` | the cover of the execution's arrivals (`ArrivalsCoveredIn`), at each running frame's. `ArrivalPaths.covered` gives it of an execution that takes no parallel group's permission, and nothing gives it of another: the states need not cover an overlapped member's arrival | #1880: the executions that take no permission. For the others `holds` needs another ground, #2118 |
 | `LocalDerivationSound` | `DerivesSound` (#1205), at the frames of the run, given that each read of a question of chapter 7 is available there and each reference it reads through points where the state records. The second follows along a run as it does for the clauses (`ClauseReadsAvailable`, #2001) | #1880, with `RunningCovered` and `QueryAgrees` |
 | `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1880 |
 | `CellsAccumulate`, `CellsLawfulIn` | `siteCode_cellsAccumulate` and `siteCode_cellsLawfulIn` for every `SiteCode`, whose sites list no cells | none |
@@ -321,7 +324,7 @@ owners read their conclusions, and they take these.
 | #1895 | `ReleaseStopsExcluded`, proved | #1225: that the rows meet `attempts` and `headers` |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | `holds`, from `RunningCovered`, `LocalDerivationSound` and `QueryAgrees`, in the executions that take no parallel group's permission; a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites` and `component`, which `RowsRead` asks to be the source's; the slots a segment, a page or a window part of a row selects, `rowSlots`, which `RowsRead` asks to be those of `rangeCells`; the fields, slots and measures, which `PlacesRead` asks to be the ones the rows select; `Scope.requires`, `Member.accesses`, `Judges.next`), and one valuation that meets both chapter 7's and chapter 9's statements (`RunsAgree`) | #1205: the theory's laws; #893: what takes the setting as a parameter; #2118: `holds` in the other executions |
-| #1881 | the statements of the five pieces and the proof that they give the order of the symbolic code's points, the description and the exclusion of `.operations` stops for executions that reach no parallel group (`piecesDescribe`); the judgments of the states acceptance reads; the conditions a true reading meets (`StateReading`) | #1910 to #1913, #2021, #2011: the pieces; #1915: groups run in order; #893: overlapped groups and `StepStaysCovered`; #762: the conditions of every source, and the reads of a type invariant |
+| #1881 | the statements of the five pieces and the proof that they give the edges that led to each arrival and the exclusion of `.operations` stops for executions that reach no parallel group (`piecesDescribe`); the judgments of the states acceptance reads; the conditions a true reading meets (`StateReading`) | #1910 to #1913, #2021, #2011: the pieces; #1915: groups run in order; #893: overlapped groups; #762: the conditions of every source, and the reads of a type invariant |
 | #1910 | `AcceptedCodeFormed`, proved with the order of `srcCode`'s points (`SymCode.Ordered`), and `accepted_states` | none |
 | #1911 | `RowTakesActs` and `ClauseReadsAvailable` from their parts ([its record](LEAN-L8/1911.md)); the statement of `AcceptedOperationsDefined` | #1998 to #2001: the parts; #2002: `AcceptedOperationsDefined`; #2021: what they take of other sources |
 | #1998 | `ExpressionsTakeActs`, which gives `RowsTake.calls` | #1999, #2021 |

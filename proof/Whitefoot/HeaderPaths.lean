@@ -73,12 +73,17 @@ theorem Steps.variantNumber {tc : TypeCells T} {own : σ.Ty → Option T} {ty v 
   | payload vs tag _ _ => rw [vs]; exact tag
 
 /-- The actual ownership alternative, including the holder's own cover
-identity for a path of unknown depth. -/
+identity for a path of unknown depth. Ownership has one location of a root, so
+the number of entries the header keeps beside a cover lies under that cover
+(`HeaderLoc.numbered`). It has no subscript to pair. -/
 structure Matches (tc : TypeCells T) (own : σ.Ty → Option T) (st : State σ)
     (j : Nat) (r : String) (d : HeaderLoc) (loc : Loc T) : Prop where
   root : loc.known.root.isRootOf st d.root = true
-  form : if d.cover then ∃ m, loc = .cover loc.known (j, r) [] m else loc = .path loc.known
-  typed : ∃ ty, st.versionType d.root [] = some ty ∧ Steps σ tc own ty d.steps loc.known.steps
+  form : (if d.cover then ∃ m, loc = .cover loc.known (j, r) [] m else loc = .path loc.known) ∨
+    (d.numbered = true ∧ ∃ m, loc = .cover loc.known (j, r) [] m)
+  typed : ∃ ty, st.versionType d.root [] = some ty ∧
+    (Steps σ tc own ty d.steps loc.known.steps ∨
+      (d.numbered = true ∧ ∃ m, loc = .cover loc.known (j, r) [] m))
   named : headerSteps j r loc.known.root [] loc.known.steps = loc.known.steps
 
 def required (rb : List String) (g : Holder T) : Bool :=
@@ -99,6 +104,8 @@ structure Reading [DecidableEq T] (tc : TypeCells T) (own : σ.Ty → Option T)
   distinct : ∀ ls, ∀ r, (r, ls) ∈ h.summaries → ∀ d ∈ ls, ∀ e ∈ ls, ∀ root : SRoot,
     root.isRootOf (headerSummaries E h) d.root = true →
     root.isRootOf (headerSummaries E h) e.root = true → d.root = e.root
+  numbers : ∀ ls, ∀ r, (r, ls) ∈ h.summaries → ∀ d ∈ ls, d.numbered = true → ∀ e ∈ ls,
+    e.root = d.root → e.path = []
   present : listed (reboundAt b j) a.holders h = true
   paths : ∀ g ∈ a.holders, required (reboundAt b j) g = true →
     ∀ ls, (g.name, ls) ∈ h.summaries → ∀ ver, I.rootVer g.name = some ver →

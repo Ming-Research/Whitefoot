@@ -7,9 +7,10 @@ public import Whitefoot.ConcurrencyProof.OwnStep
 
 /-! # What supplies the places of a row (#1921)
 
-The frozen read witness is separate because a caller can retain the handle
-and lend the value. Object lifetime still has to be established at the read.
-The equivalences here keep the original chapter 12 premise in both directions.
+What reaches a frozen value is separate, because a caller can retain the handle
+and lend the value: there a route of live handles takes the place of a read.
+Object lifetime still has to be established at the read. The equivalences here
+keep the chapter 12 premise in both directions.
 -/
 
 @[expose] public section
@@ -31,30 +32,35 @@ def Live (_ : List Access) (p : Place) : Prop :=
   | _ => True
 
 def WordRead (prior : List Access) (p : Place) : Prop :=
-  ∀ o, p.root = .word o → SelectsHandle m.store st f (ReadIn prior) o
+  ∀ o, p.root = .word o → SelectsHandle (FrozenBorrow.Order.Keeps m st.id) m.store st f (ReadIn prior) o
 
+/-- The frozen value is reached by reads of its handle, or the strand uses it
+by a borrow and a route of live handles keeps it. -/
 def FrozenRead (prior : List Access) (p : Place) : Prop :=
-  ∀ o, p.root = .frozen o → SelectsHandle m.store st f (ReadIn prior) o
+  ∀ o, p.root = .frozen o →
+    SelectsHandle (FrozenBorrow.Order.Keeps m st.id) m.store st f (ReadIn prior) o ∨
+      FrozenBorrow.Order.Keeps m st.id o
 
 theorem source_iff (prior : List Access) (p : Place) :
-    HandleSource m st f prior p ↔ Live m prior p ∧ WordRead m st f prior p ∧ FrozenRead m st f prior p := by
+    HandleSource (FrozenBorrow.Order.Keeps m st.id) m st f prior p ↔ Live m prior p ∧ WordRead m st f prior p ∧ FrozenRead m st f prior p := by
   cases h : p.root <;> simp [HandleSource, Live, WordRead, FrozenRead, h, and_comm]
 
 theorem uses_iff (as : List Access) (ws : List Place) :
-    HandleSources m st f as ws ↔ Uses as ws (Live m) ∧ Uses as ws (WordRead m st f) ∧
+    HandleSources (FrozenBorrow.Order.Keeps m st.id) m st f as ws ↔ Uses as ws (Live m) ∧ Uses as ws (WordRead m st f) ∧
       Uses as ws (FrozenRead m st f) := by
   simp only [HandleSources, Uses, source_iff, forall_and]
   exact ⟨fun ⟨⟨a, b, c⟩, d, e, g⟩ => ⟨⟨a, d⟩, ⟨b, e⟩, c, g⟩,
     fun ⟨⟨a, d⟩, ⟨b, e⟩, c, g⟩ => ⟨⟨a, b, c⟩, d, e, g⟩⟩
 
-/-- All row obligations apart from selection by earlier reads for frozen
+/-- All row obligations apart from what reaches the frozen values of its
 accesses. The control itself still has to select any object it shares or opens. -/
 structure RowFacts (env : Env) (es : List RowEvent) (ctl : Control P) : Prop where
   supplied : ctl.receivesValue env m f.origin = true
   origins : ∀ e ∈ es, e.validOrigin m.store f.act = true
   live : Uses (RowEvent.accesses es) ctl.guardWords (Live m)
   words : Uses (RowEvent.accesses es) ctl.guardWords (WordRead m st f)
-  selected : ctl.handleSelected m (SelectsHandle m.store st f (ReadIn (RowEvent.accesses es)))
+  selected : ctl.handleSelected m
+    (SelectsHandle (FrozenBorrow.Order.Keeps m st.id) m.store st f (ReadIn (RowEvent.accesses es)))
   events : ∀ p ∈ RowEvent.places es, LocalTo [m.store] f.act st.reach.redirect p
   control : ∀ p ∈ ctl.places, LocalTo [m.store] f.act st.reach.redirect p
   arguments : ∀ v ∈ ctl.passes, ∀ p ∈ v.sources m.store (ctl.argumentReads m f es),
@@ -100,7 +106,7 @@ def OnTests (endpt : Machine SourcePt)
     evalTest (h.held o) (h.test (seen.map (·.1))) u.store [] = .ok (b, reads) →
     check u s g (h.held o) reads (StepTaken c env endpt u s.id)
 
-/-- Independent facts, with no frozen read witness. -/
+/-- Independent facts, apart from what reaches the frozen values read. -/
 structure AtEndpoint (endpt : Machine SourcePt) : Prop where
   rows : OnRows c env endpt fun u s g es ctl => RowFacts u s g env es ctl
   production : ∀ (u v : Machine SourcePt) (s : Strand SourcePt) k dest writes next,
@@ -111,7 +117,7 @@ structure AtEndpoint (endpt : Machine SourcePt) : Prop where
     (taken → Uses reads [] (Live u) ∧ Uses reads [] (WordRead u { s with holding := held } g)) ∧
     ∀ r ∈ reads, LocalTo [u.store] g.act s.reach.redirect r.place
 
-/-- The part refuted by the frozen loan in Fixtures.RowPlaces. -/
+/-- What reaches each frozen value read: reads of its handle, or a route. -/
 structure Remaining (endpt : Machine SourcePt) : Prop where
   rows : OnRows c env endpt fun u s g es ctl =>
     Uses (RowEvent.accesses es) ctl.guardWords (FrozenRead u s g)
@@ -125,7 +131,7 @@ theorem endpoint_facts (endpt : Machine SourcePt) (h : RowsStayLocalIn c env end
   · intro u s g callers o hd seen next b reads path mem mode frames len eq
     have test := h.2.2.2 u s g callers o hd seen next b reads path mem mode frames len eq
     refine ⟨fun t => ?_, test.2⟩
-    have parts := (uses_iff ..).mp (test.1 t)
+    have parts := (uses_iff u { s with holding := hd.held o } g reads []).mp (test.1 t)
     exact ⟨parts.1, parts.2.1⟩
 
 theorem endpoint_iff (endpt : Machine SourcePt) (parts : AtEndpoint c env endpt) :
@@ -137,7 +143,7 @@ theorem endpoint_iff (endpt : Machine SourcePt) (parts : AtEndpoint c env endpt)
       exact ((row_iff ..).mp (h.1 u s g callers store es ctl t mem run pending frames eq)).2
     · intro u s g callers o hd seen next b reads path mem mode frames len eq t
       have test := h.2.2.2 u s g callers o hd seen next b reads path mem mode frames len eq
-      exact ((uses_iff ..).mp (test.1 t)).2.2
+      exact ((uses_iff u { s with holding := hd.held o } g reads []).mp (test.1 t)).2.2
   · intro rest
     refine ⟨?_, parts.production, ?_, ?_⟩
     · intro u s g callers store es ctl t mem run pending frames eq
@@ -149,7 +155,7 @@ theorem endpoint_iff (endpt : Machine SourcePt) (parts : AtEndpoint c env endpt)
       simp [empty] at word
     · intro u s g callers o hd seen next b reads path mem mode frames len eq
       have test := parts.tests u s g callers o hd seen next b reads path mem mode frames len eq
-      exact ⟨fun t => (uses_iff ..).mpr ⟨(test.1 t).1, (test.1 t).2,
+      exact ⟨fun t => (uses_iff u { s with holding := hd.held o } g reads []).mpr ⟨(test.1 t).1, (test.1 t).2,
         rest.tests u s g callers o hd seen next b reads path mem mode frames len eq t⟩, test.2⟩
 
 theorem places_facts (h : RowsNameTheirPlaces (P := SourcePt) c env) :

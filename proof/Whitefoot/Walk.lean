@@ -303,6 +303,29 @@ theorem reaches_iff_path {m m' : Machine P} :
     | nil m => exact Reaches.refl m
     | cons m m₁ m₂ s w hs _ ih => exact Reaches.step m m₁ m₂ s hs ih
 
+/-- Two true walks of the same steps give the walk that tests at each machine
+what their tests give together and carries the second's value. So a long walk
+can be decided in parts, each with the memory of its own tests. -/
+theorem walk_join {β : Type} {node₁ node₂ : Machine P → Bool} {carry₁ : β → Machine P → β}
+    {leaf₁ : β → Machine P → Bool} (tests : ∀ m, node₁ m = true → node₂ m = true → node m = true) :
+    ∀ (n : Nat) (b : β) (a : α) (m : Machine P), walk c env node₁ carry₁ leaf₁ n b m = true →
+      walk c env node₂ carry leaf n a m = true → walk c env node carry leaf n a m = true
+  | 0, _, _, _, _, h => by simp [walk_zero] at h
+  | n + 1, b, a, m, h₁, h₂ => by
+    rw [walk_succ] at h₁ h₂ ⊢
+    simp only [Bool.and_eq_true] at h₁ h₂ ⊢
+    refine ⟨tests m h₁.1 h₂.1, ?_⟩
+    have rest₁ := h₁.2
+    have rest₂ := h₂.2
+    split at rest₂
+    · rename_i last
+      rw [ite_eq_left last]
+      exact rest₂
+    · rename_i more
+      rw [ite_eq_right more] at rest₁ ⊢
+      exact List.all_eq_true.mpr fun m' mem => walk_join tests n _ _ m'
+        (List.all_eq_true.mp rest₁ m' mem) (List.all_eq_true.mp rest₂ m' mem)
+
 /-! ## What a true walk proves -/
 
 /-- Every machine a true walk's machine reaches passes `node`. -/

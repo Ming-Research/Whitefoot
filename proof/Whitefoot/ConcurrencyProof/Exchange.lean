@@ -97,7 +97,7 @@ theorem stepsExchange_of (frame : FrameRepeats) (stay : EventsStayWithTheirStran
       exact IndependentReads.terminates_mono (by omega) (later i hi))
   have same : ((stepEvents m m₁').filter Event.host).length = ((stepEvents m₁ m₂).filter Event.host).length := by
     rw [← List.countP_eq_length_filter, ← List.countP_eq_length_filter]
-    exact StepSquare.alike_count (StepSquare.key_same Event.host fun e rs k => by simp [Event.host, k]) B.events
+    exact StepSquare.alike_count StepSquare.hostCounted B.events
   obtain ⟨mab, mba, hab, hba, _, la, al⟩ := stepsExchangeDiamond_of frame stay C P c env m m₁ m₁' a b reach ha B.stepN
     (fun i hi => by
       by_cases first : i < ((stepEvents m m₁).filter Event.host).length

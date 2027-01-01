@@ -317,6 +317,10 @@ theorem own [Code C P] {c : C} {env : Env} {es : List Effect} {st : Strand P} (h
         · cases raw
         · rename_i store evs ctl row
           refine Adds.trans (Adds.claims (Adds.emit (h.store store) fun k hk => ?_) _) (controls (yes hm) raw)
+          rcases List.mem_append.mp hk with hk | hk
+          case inr =>
+            obtain ⟨b, _, rfl⟩ := List.mem_map.mp hk
+            exact fun _ e => nomatch e
           obtain ⟨ev, hev, rfl⟩ := List.mem_map.mp hk
           cases ev with
           | access a v =>

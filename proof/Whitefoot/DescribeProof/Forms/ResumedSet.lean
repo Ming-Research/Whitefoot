@@ -115,7 +115,7 @@ theorem Here.target_fits (h : Here R src m prior s f strand fn s0 st0 inputs) (a
 
 /-- What the slot holds at phase 1 of an assignment refers to nothing. -/
 theorem Here.set_owned (h : Here R src m prior s f strand fn s0 st0 inputs)
-    (premises : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+    (premises : DescribePremises w permits src env entryStart received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior) (one : f.point.phase = 1)
     (kind : s0.stmt.prod = "set_stmt")
@@ -156,7 +156,7 @@ theorem Here.set_owned (h : Here R src m prior s f strand fn s0 st0 inputs)
 
 /-- An assignment whose right side gave a value goes on by its edge. -/
 theorem Here.resumed_set (h : Here R src m prior s f strand fn s0 st0 inputs)
-    (premises : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+    (premises : DescribePremises w permits src env entryStart received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior) (plain : m.Plain)
     {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}

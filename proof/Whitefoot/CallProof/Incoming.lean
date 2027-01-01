@@ -61,28 +61,15 @@ variable [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StrandId} {st : S
 
 private theorem applied {ctl : Control P} (running : RunningFrame c env m s st g)
     (ran : execRow st.reach (Code.rowAt c g.point g.act) m.store [] = .ok store events ctl)
-    (step : stepBy c env m s = some n) :
+    (step : stepBy c env m s = some n) (plain : ctl.endsWindow = false) :
     ∃ callers m' e, st.frames = g :: callers ∧ n = commit m' e ∧
       applyControl env (m.afterRow s store events) { st with steps := st.steps + 1, frames := g :: callers }
         g callers ctl (RowEvent.accesses events)
         (((RowEvent.accesses events).filter Access.shared).map fun _ => Effect.shared) = .next m' e := by
-  obtain ⟨_, live, found, pending, mode, callers, frames⟩ := running
-  obtain ⟨m', e, raw⟩ := stepBy_next step
-  have eq := ReplaySteps.commitOf step raw
-  obtain ⟨_, ⟨y, look, active⟩, room⟩ := stepStrand_next_shape raw
-  have same : y = st := Option.some.inj (look.symm.trans found)
-  subst y
-  rw [stepStrand_row live found active room pending mode] at raw
-  unfold rowStep at raw
-  have reach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
-  rw [reach] at raw
-  simp only [frames, ran] at raw
+  obtain ⟨_, _, found, pending, mode, callers, frames⟩ := running
+  obtain ⟨m', e, raw, eq⟩ := ReplaySteps.rowNextOfPlain step found pending mode frames ran plain
   refine ⟨callers, m', e, frames, eq, ?_⟩
-  have id : st.id = s := by
-    have look : m.strands.find? (·.id == s) = some st := found
-    have hit := List.find?_some look
-    simpa using hit
-  rw [← id]
+  rw [← ReplaySteps.foundId found, ← frames]
   exact raw
 
 /-- Ordinary calls and updates use the same push. In particular there is
@@ -95,7 +82,7 @@ theorem push {dests : List Place} (running : RunningFrame c env m s st g)
     n.store = bindArgs store act passed ∧ ∃ callers, st.frames = g :: callers ∧
       n.strand? s = some { st with steps := st.steps + 1, frames :=
         { point := entry, act, dests, origin := g.origin } :: { g with point := resume } :: callers } := by
-  obtain ⟨callers, m', e, frames, rfl, took⟩ := applied running ran step
+  obtain ⟨callers, m', e, frames, rfl, took⟩ := applied running ran step rfl
   have stored := call_store took
   have stack := Strands.call_strands took
   rw [Machine.afterRow_store, Machine.afterRow_counts] at stored
@@ -119,7 +106,7 @@ theorem spawn {dest : Option Place} {walk : Option (Owned → List ObjId)}
            resultTo := dest, resultRelease := walk }])
         { st with steps := st.steps + 1, frames :=
           { g with point := resume, children := g.children ++ [child] } :: callers } := by
-  obtain ⟨callers, m', e, frames, rfl, took⟩ := applied running ran step
+  obtain ⟨callers, m', e, frames, rfl, took⟩ := applied running ran step rfl
   obtain ⟨stored, stack⟩ := DescribeProof.start_grown took
   rw [Machine.afterRow_store, Machine.afterRow_counts] at stored
   rw [Machine.afterRow_strands, Machine.afterRow_counts] at stack

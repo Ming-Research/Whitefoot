@@ -85,35 +85,43 @@ theorem named_there (h : StaticPremises w permits src env start received) {s s' 
         · simp only [typedHeld, StateProof.inTypeRange_of_typed h.laws typed, typed, Bool.and_self]
     · cases fit
 
-/-- Both stores used by an exit may differ from the machines' stores.
-It suffices that they agree where this parameter leads and that its
-validity agrees at the two roots. The clause need only read through the
-parameter at one of the two moments. -/
+/-- The stores used for a contract need only agree at the selected
+places. The validity comparison uses the original binding even if the
+returning frame has a different parameter of the same name. -/
 theorem passed_in_stores {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k) :
-  ∀ s act made earlier g strand store events entry passed dests resume,
-    CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) →
-    ∀ q before after (info : CallInfo (R.setting src)) st (a1 : ArrivalAt (R.setting src))
-    inputs args params v,
-    SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
-    (R.InSource src entry ∨ R.declaration src info.callee = none) →
-    R.stateAt src (SPt.of g.point) = some st →
-    ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
-      (.call entry passed dests resume) a1 args → args v →
-    CoversUnder (R.setting src) (st.applyAll before) a1 v →
-    ReturnArgs (R.setting src) (st.applyAll before) info v params →
-    ∀ h rs atEnd, CalleeEnds R src prior s g.act earlier h rs atEnd →
-    ∀ e ∈ params, info.readsThrough e.name → ((R.setting src).referent e.ty).isSome = true →
-    ∀ (initial final : Store) (hist : (R.setting src).History),
+    {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g k : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {a1 : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {v : SValuation}
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (undeclared : R.InSource src entry ∨ R.declaration src info.callee = none)
+    (state : R.stateAt src (SPt.of g.point) = some st)
+    (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+      (.call entry passed dests resume) a1 args)
+    (hv : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    (ret : ReturnArgs (R.setting src) (st.applyAll before) info v params)
+    {rs : List Owned} {atEnd : Machine SourcePt} (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
+    (atEntry : ParametersAtEntry (g.origin, (made.counts g.origin).acts) params)
+    (e : RootEntry (R.setting src).toRelSetting) (he : e ∈ params)
+    (through : info.readsThrough e.name) (refers : ((R.setting src).referent e.ty).isSome = true)
+    (initial final : Store) (hist : (R.setting src).History)
+    (history : ∀ first, (first :: made :: earlier) <:+ prior →
       (R.setting src).refValid hist e.root =
-        (R.setting src).refValid (R.history src atEnd.trace) (.binding h.act (entryName e.name)) →
-      (∀ p ∈ heldPlaces e.held, initial.get? p = a1.store.get? p) →
-      (∀ p ∈ heldPlaces e.held, final.get? p = atEnd.store.get? p) →
-      ∀ early, PassedThere (R.setting src) initial final hist early e := by
-  intro s act made earlier g strand store events entry passed dests resume row q before after info st a1 inputs args
-    params v into undeclared state given hv covers ret k rs atEnd ends e he through refers initial final hist history old same early
+        (R.setting src).refValid
+          (R.history src (contractHistory (g.origin, (made.counts g.origin).acts) k.act first.trace atEnd.trace))
+          (.binding (g.origin, (made.counts g.origin).acts) (entryName e.name)))
+    (old : ∀ p ∈ heldPlaces e.held, initial.get? p = a1.store.get? p)
+    (same : ∀ p ∈ heldPlaces e.held, final.get? p = atEnd.store.get? p)
+    (early : Bool) :
+        PassedThere (R.setting src) initial final hist early e ∧
+        ∃ first f, (first :: made :: earlier) <:+ prior ∧ Ready first s f ∧
+          f.act = (g.origin, (made.counts g.origin).acts) ∧ first.store.root? e.root = some e.held ∧
+          CallWrites.ContractSelection first.trace atEnd.trace e.root (heldPlaces e.held) e.held.support := by
   obtain ⟨c, tag, hs, u, hu, root, sel, physical⟩ := through
   have name := root.symm
   obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.1 refers
@@ -141,8 +149,8 @@ theorem passed_in_stores {m : Machine SourcePt} (h : LandsAt w permits src env s
       rw [(agrees.entered _ kind).2.2] at inside
       cases inside
     · exact DescribeProof.CalleeNames.source_of_undeclared h.declarations none_ enters
-  obtain ⟨valid, counted, t, ts, own, targets, fits, _⟩ :=
-    read_passed h code ex direct row into
+  obtain ⟨first, f, sub, ready, act₁, bound, valid, counted, t, ts, own, targets, fits, selection, _⟩ :=
+    read_passed h code ex row into
       source state ends hs hu sel
       param referent mem physical
   have places : heldPlaces e.held = ts := by
@@ -150,31 +158,72 @@ theorem passed_in_stores {m : Machine SourcePt} (h : LandsAt w permits src env s
     | owned u => exact absurd eq (reference u)
     | ref => rw [eq] at targets; cases targets; rfl
     | range => rw [eq] at targets; cases targets; rfl
-  refine ⟨?_, rty, referent, ?_⟩
-  · rw [history, name]
-    exact (h.validity _ _).1.trans valid
-  · cases early with
-    | true =>
-      refine named_there h.static own (fun p hp => (old p hp).trans
-        (given.2.2.2.2.1.1 p fun dest mem gone => ?_)) fits.atCall fits.whole counted
-      exact fits.taken dest mem gone p (places ▸ hp)
-    | false =>
-      exact named_there h.static own same fits.atEnd fits.whole counted
+  constructor
+  · refine ⟨?_, rty, referent, ?_⟩
+    · rw [history first sub, name]
+      exact (h.validity _ _).1.trans valid
+    · cases early with
+      | true =>
+        refine named_there h.static own (fun p hp => (old p hp).trans
+          (given.2.2.2.2.1.1 p fun dest mem gone => ?_)) fits.atCall fits.whole counted
+        exact fits.taken dest mem gone p (places ▸ hp)
+      | false =>
+        exact named_there h.static own same fits.atEnd fits.whole counted
+  · refine ⟨first, f, sub, ready, act₁, ?_⟩
+    rw [atEntry e he reference, name, places]
+    exact ⟨bound, selection⟩
+
+/-- Availability for the actual entry parameters. The view uses a single
+history for all reads. Each use independently establishes survival from
+that same entry before choosing the store for the clause. -/
+theorem passed_at_view {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g k : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {a1 a2 : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {v : SValuation}
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (undeclared : R.InSource src entry ∨ R.declaration src info.callee = none)
+    (state : R.stateAt src (SPt.of g.point) = some st)
+    (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+      (.call entry passed dests resume) a1 args)
+    (hv : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    (ret : ReturnArgs (R.setting src) (st.applyAll before) info v params)
+    {rs : List Owned} {atEnd : Machine SourcePt} (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
+    (atEntry : ParametersAtEntry (g.origin, (made.counts g.origin).acts) params)
+    (history : ∀ first, (first :: made :: earlier) <:+ prior →
+      a2.history = R.history src (contractHistory (g.origin, (made.counts g.origin).acts) k.act first.trace atEnd.trace))
+    (same : ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) :
+    ∀ c tag, (c, tag) ∈ info.returnClauses → ∀ u ∈ c.readUses, ∀ early, u.selection = some early →
+      info.capturedCount u = false → ∀ e ∈ params, e.name = u.root → ((R.setting src).referent e.ty).isSome = true →
+        PassedThere (R.setting src) a1.store a2.store a2.history early e ∧
+        ∃ first f, (first :: made :: earlier) <:+ prior ∧ Ready first s f ∧
+          f.act = (g.origin, (made.counts g.origin).acts) ∧ first.store.root? e.root = some e.held ∧
+          CallWrites.ContractSelection first.trace atEnd.trace e.root (heldPlaces e.held) e.held.support := by
+  intro c tag hs u hu early sel physical e he name refers
+  have through : info.readsThrough e.name := ⟨c, tag, hs, u, hu, name.symm, (by rw [sel]; rfl), physical⟩
+  refine passed_in_stores h code ex row into undeclared state given hv covers ret ends atEntry
+    e he through refers a1.store a2.store a2.history ?_ (fun _ _ => rfl) (same e he through) early
+  intro first sub
+  have reference := (parameter_held (continuation_formed code into state) ret he).2 refers
+  rw [history first sub, atEntry e he reference]
 
 /-- Each reference parameter a return's clause reads through is there where the
 callee's body ended. -/
 theorem passed_at_return {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k) :
+    (ex : Execution (R.started src start received) env (m :: prior)) :
     PassedAtReturn R src (fun pt fn => R.InSource src pt ∨ R.declaration src fn = none) prior := by
   intro s act made earlier g strand store events entry passed dests resume row q before after info st a1 a2 inputs args
-    params v into undeclared state _ given hv covers ret k rs atEnd ends atEntry history same c tag hs u hu early sel physical e he name refers
-  have through : info.readsThrough e.name := ⟨c, tag, hs, u, hu, name.symm, (by rw [sel]; rfl), physical⟩
-  refine passed_in_stores h code ex direct s act made earlier g strand store events entry passed dests resume row
-    q before after info st a1 inputs args params v into undeclared state given hv covers ret k rs atEnd ends
-    e he through refers a1.store a2.store a2.history ?_ (fun _ _ => rfl) (same e he through) early
-  rw [history, atEntry e he ((parameter_held (continuation_formed code into state) ret he).2 refers)]
+    params v into undeclared state _ given hv covers ret k rs atEnd ends atEntry history same
+  have view := passed_at_view h code ex row into undeclared state given hv covers ret ends atEntry
+    (a2 := a2) history same
+  intro c tag hs u hu early sel physical e he name refers
+  exact (view c tag hs u hu early sel physical e he name refers).1
 
 end ClauseReads
 
@@ -184,8 +233,7 @@ theorem returnsReadThere : ReturnsReadThere := by
   intro covered formed _ _ _ R w permits src env start received h free m prior so
   have code := formed R src h.accepts h.reads
   refine ClauseReads.returnReads_of_passed h.reads h.laws code so.execution so.calls ?_
-    (ClauseReads.passed_at_return (h.lands free so.execution) code so.execution
-      (ClauseReads.direct_before (h.lands free so.execution) covered so)) (fun _ _ none_ => .inr none_)
+    (ClauseReads.passed_at_return (h.lands free so.execution) code so.execution) (fun _ _ none_ => .inr none_)
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ undeclared same declared
   rw [same, undeclared] at declared
   cases declared

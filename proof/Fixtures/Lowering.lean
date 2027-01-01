@@ -414,17 +414,17 @@ def stepRow (b : Body T) (act : ActId) (sel : Sel) (s : StepR T) (k : Sel → Ro
       | none => .outside "a subscript past the elements of a range"
   | .one q, .range t lo hi =>
     withSym b act lo fun l => withSym b act hi fun h' =>
-      withShape t q fun h c => k (.elems q.run (slotsAt t q h c (offsets l h')))
+      withShape t q fun h c => k (.elems (q.run.advance l) (slotsAt t q h c (offsets l h')))
   | .elems base es, .range _ lo hi =>
     if base.keyed then .outside "a range of selected entries" else
-    withSym b act lo fun l => withSym b act hi fun h' => k (.elems base ((es.drop l).take (h' - l)))
+    withSym b act lo fun l => withSym b act hi fun h' => k (.elems (base.advance l) ((es.drop l).take (h' - l)))
   | .elems base es, .measure m =>
     if m == Layout.len && base.keyed then k (.one (base.below [Layout.lengths, es.length]))
     else .outside "a measure of a range that no place holds"
   | .one q, .page t p =>
     withSym b act p fun n => withWords q [Layout.len] fun lens =>
       let bsz := cells.pageSize t
-      withShape t q fun h c => k (.elems q.run (slotsAt t q h c (offsets (n * bsz) (min ((n + 1) * bsz) (lens.getD 0 0)))))
+      withShape t q fun h c => k (.elems (q.run.advance (n * bsz)) (slotsAt t q h c (offsets (n * bsz) (min ((n + 1) * bsz) (lens.getD 0 0)))))
   | .one q, .key i =>
     match b.syms.find? (·.1 == i) with
     | some (_, x) =>

@@ -3,7 +3,9 @@
 //! access, so that a split gives each its own [PAR-4], and which references it
 //! forms to entries of a map two iterations may both use; and which storage one
 //! statement of a run releases that another borrows, so that a group ends
-//! between them (`overlap::storage`).
+//! between them (`overlap::storage`). And which reads an overlapped execution
+//! inside a layer adds to it (`early`) another member may write, so that one
+//! of the two is given up.
 //!
 //! An answer is a disjointness the overlapped execution rests on, as the
 //! permission is, so it is derived for the layers that stay permitted, all of
@@ -25,6 +27,7 @@ use super::super::accumulate::Summaries;
 use super::super::alone::{Cut, Judged, Layer, Loop, Pause, Start, Walked, copied};
 use super::super::members::Tree;
 use super::super::{Permissions, apart, judge};
+use super::early::Listed;
 use super::{Kind, Layers};
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRegionId, IrStep};
@@ -32,7 +35,7 @@ use crate::semantic::overlap::storage::{
     CallStorageConflict, CallStorageEffects, CallStoragePair, CalleeBoundary, End, EndKind,
     EndsApart, PairSide, StoragePlace, statement_storage, storage_pairs,
 };
-use crate::semantic::overlap::{SharedWrite, Site};
+use crate::semantic::overlap::{AddedConflict, AddedPair, AddedRead, SharedWrite, Site};
 use crate::semantic::places::PlaceMap;
 
 /// What is asked of one permitted layer.
@@ -51,6 +54,8 @@ enum Asked {
         number: usize,
         shared: Vec<SharedWrite>,
         entered: Vec<NodePath>,
+        early: Vec<Listed>,
+        added: Vec<AddedConflict>,
     },
     /// Which ends of the storage of a run's statements meet: the first
     /// conflict found so far of each pair of them.
@@ -58,7 +63,46 @@ enum Asked {
         members: Vec<IrRegionId>,
         described: Described,
         pairs: Vec<CallStoragePair>,
+        early: Vec<Beside>,
+        added: Vec<AddedPair>,
     },
+}
+
+/// The reads the calls of one of two statements of a run add to it.
+struct Beside {
+    /// The two, the first before the second, and the one that reads.
+    statements: [IrRegionId; 2],
+    reader: IrRegionId,
+    nodes: [NodePath; 2],
+    early: Vec<Listed>,
+}
+
+impl Beside {
+    fn pair(&self, conflict: AddedConflict) -> AddedPair {
+        let [first, second] = self.nodes.clone();
+        AddedPair {
+            first,
+            second,
+            conflict,
+        }
+    }
+}
+
+/// Every one of `early`, where nothing says it is apart from a write.
+fn unanswered(early: &[Listed]) -> Vec<AddedConflict> {
+    let mut reads: Vec<&AddedRead> = Vec::new();
+    for listed in early {
+        if !reads.contains(&&listed.read) {
+            reads.push(&listed.read);
+        }
+    }
+    reads
+        .into_iter()
+        .map(|read| AddedConflict {
+            read: read.clone(),
+            write: None,
+        })
+        .collect()
 }
 
 /// The statements of a run, each with what it borrows and releases.
@@ -238,12 +282,27 @@ impl<'f> Layers<'_, 'f> {
                     number,
                     shared,
                     entered,
+                    added,
+                    ..
                 } if question.answered => {
                     permissions.loops[number].shared = shared;
                     permissions.loops[number].entered = entered;
+                    permissions.loops[number].added = added;
                 }
-                Asked::Ends { pairs, .. } if question.answered => permissions.storage.extend(pairs),
-                Asked::Ends { described, .. } => {
+                Asked::Ends { pairs, added, .. } if question.answered => {
+                    permissions.storage.extend(pairs);
+                    permissions.added.extend(added);
+                }
+                Asked::Ends {
+                    described, early, ..
+                } => {
+                    for beside in &early {
+                        permissions.added.extend(
+                            unanswered(&beside.early)
+                                .into_iter()
+                                .map(|conflict| beside.pair(conflict)),
+                        );
+                    }
                     let asked = Counter::new(false);
                     permissions.storage.extend(described.pairs(|_, _| Always {
                         apart: false,
@@ -252,7 +311,9 @@ impl<'f> Layers<'_, 'f> {
                 }
                 // Every accumulating write is shared where nothing says
                 // otherwise.
-                Asked::Cells { .. } => {}
+                Asked::Cells { number, early, .. } => {
+                    permissions.loops[number].added = unanswered(&early);
+                }
             }
         }
         let nodes = |pair: &CallStoragePair| {
@@ -262,11 +323,17 @@ impl<'f> Layers<'_, 'f> {
             )
         };
         permissions.storage.sort_by_key(nodes);
+        permissions.added.sort_by_key(|pair| {
+            (
+                pair.first.components.clone(),
+                pair.second.components.clone(),
+            )
+        });
     }
 
     /// What is to be asked of the layer `cut`; none where nothing is, a run
-    /// with no two ends to compare having its boundaries given to
-    /// `permissions` here.
+    /// with no two ends and no added read to compare having its boundaries
+    /// given to `permissions` here.
     fn question<'l>(
         &self,
         cut: &'l Cut,
@@ -279,8 +346,10 @@ impl<'f> Layers<'_, 'f> {
                     Kind::Loop(region, _) if region == counted.region => Some(item.number),
                     _ => None,
                 })?;
+                let early = self.listed_in_loop(counted.region, permissions);
                 if permissions.loops[number].cells.is_empty()
                     && permissions.loops[number].entered.is_empty()
+                    && early.is_empty()
                 {
                     return None;
                 }
@@ -288,6 +357,8 @@ impl<'f> Layers<'_, 'f> {
                     number,
                     shared: Vec::new(),
                     entered: Vec::new(),
+                    early,
+                    added: Vec::new(),
                 }
             }
             Layer::Run(members) => {
@@ -312,7 +383,8 @@ impl<'f> Layers<'_, 'f> {
                     apart: true,
                     asked: &asked,
                 });
-                if !asked.get() {
+                let early = self.listed_beside(members, &described.sites);
+                if !asked.get() && early.is_empty() {
                     permissions.storage.extend(pairs);
                     return None;
                 }
@@ -320,6 +392,8 @@ impl<'f> Layers<'_, 'f> {
                     members: members.clone(),
                     described,
                     pairs: Vec::new(),
+                    early,
+                    added: Vec::new(),
                 }
             }
         };
@@ -328,6 +402,32 @@ impl<'f> Layers<'_, 'f> {
             of,
             answered: false,
         })
+    }
+
+    /// The reads the calls in each two of the statements `members`, the first
+    /// of them a call, add to them.
+    fn listed_beside(&self, members: &[IrRegionId], sites: &[Site]) -> Vec<Beside> {
+        let tree = self.alone.tree;
+        let mut beside = Vec::new();
+        for (index, first) in sites.iter().enumerate() {
+            if first.call.is_none() {
+                continue;
+            }
+            for (later, second) in sites.iter().enumerate().skip(index + 1) {
+                for reader in [members[index], members[later]] {
+                    let early = self.listed_calls(tree.statement(reader));
+                    if !early.is_empty() {
+                        beside.push(Beside {
+                            statements: [members[index], members[later]],
+                            reader,
+                            nodes: [first.statement.clone(), second.statement.clone()],
+                            early,
+                        });
+                    }
+                }
+            }
+        }
+        beside
     }
 
     /// Answers `questions` over one walk of each outermost of `layers` that
@@ -421,13 +521,30 @@ impl<'f> Layers<'_, 'f> {
         match (&mut question.of, &question.cut.layer) {
             (
                 Asked::Cells {
-                    shared, entered, ..
+                    shared,
+                    entered,
+                    early,
+                    added,
+                    ..
                 },
                 Layer::Loop(counted),
             ) => {
-                for write in self.cells(judged, *counted, summaries)? {
+                let early = early
+                    .iter()
+                    .map(|listed| listed.early(judged.state))
+                    .collect::<Result<Vec<_>, _>>()?
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>();
+                let answered = self.cells(judged, *counted, &early, summaries)?;
+                for write in answered.shared {
                     if !shared.contains(&write) {
                         shared.push(write);
+                    }
+                }
+                for conflict in answered.added {
+                    if !added.iter().any(|known| known.read == conflict.read) {
+                        added.push(conflict);
                     }
                 }
                 let tree = self.alone.tree;
@@ -447,9 +564,38 @@ impl<'f> Layers<'_, 'f> {
                     members,
                     described,
                     pairs,
+                    early,
+                    added,
                 },
                 _,
             ) => {
+                for beside in early.iter() {
+                    let [first, second] = beside.statements;
+                    let reads = beside
+                        .early
+                        .iter()
+                        .map(|listed| listed.early(judged.state))
+                        .collect::<Result<Vec<_>, _>>()?
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>();
+                    for conflict in judge::early_beside(
+                        self.alone.tree,
+                        judged.state,
+                        (first, second),
+                        beside.reader,
+                        &reads,
+                    )? {
+                        let pair = beside.pair(conflict);
+                        if !added.iter().any(|known| {
+                            known.first == pair.first
+                                && known.second == pair.second
+                                && known.conflict.read == pair.conflict.read
+                        }) {
+                            added.push(pair);
+                        }
+                    }
+                }
                 let (missing, failure) = (Counter::new(0), RefCell::new(None));
                 let state = RefCell::new(&mut *judged.state);
                 let found = described.pairs(|first, second| InState {
@@ -480,7 +626,8 @@ impl<'f> Layers<'_, 'f> {
         Ok(())
     }
 
-    /// The writes of the loop `counted` that accumulate a shared cell.
+    /// The writes of the loop `counted` that accumulate a shared cell, and the
+    /// reads of `early` that another iteration may write.
     fn cells(
         &self,
         judged: &mut Judged<'_, '_, 'f>,
@@ -489,13 +636,21 @@ impl<'f> Layers<'_, 'f> {
             region,
             certified,
         }: Loop,
+        early: &[judge::Early],
         summaries: &mut Summaries<'_, '_>,
-    ) -> Result<Vec<SharedWrite>, StateFailure> {
+    ) -> Result<apart::Answered, StateFailure> {
         let alone = self.alone;
         if !certified {
-            return judge::shared(alone.tree, judged.state, region, summaries);
+            return Ok(apart::Answered {
+                shared: judge::shared(alone.tree, judged.state, region, summaries)?,
+                added: if early.is_empty() {
+                    Vec::new()
+                } else {
+                    judge::early(alone.tree, judged.state, region, early, summaries)?
+                },
+            });
         }
-        apart::shared(alone.read, alone.tree, (region, id), judged)?.ok_or_else(|| {
+        apart::shared(alone.read, alone.tree, (region, id), judged, early)?.ok_or_else(|| {
             StateFailure(
                 "the certificate a permission rests on does not hold with every layer cut"
                     .to_owned(),

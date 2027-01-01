@@ -29,6 +29,9 @@ def Taken (m : Machine P) (x : StrandId) (k : MemberKey) : Prop :=
 /-- The obligations of a strand that do not mention any earlier state. -/
 structure Sound (m : Machine P) (st : Strand P) : Prop where
   used : Reserved m st.id
+  /-- A pending change is addressed to an activation owned by this
+  strand. A different live strand cannot own a prefix of that origin. -/
+  windowOwners : ∀ e ∈ st.windows, Owner m st.id e.1.1
   result : Result st.id st
   redirects : Redirects st.id st.redirect
   /-- A context reaches what it holds itself, through no copies. -/

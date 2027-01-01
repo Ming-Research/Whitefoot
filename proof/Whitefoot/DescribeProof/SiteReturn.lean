@@ -111,6 +111,7 @@ theorem return_step {b : Started SiteCode} {last : Machine SourcePt} (known : So
     obtain ⟨_, _, room⟩ := stepStrand_next_shape next
     have row : rowStep b env a { x with steps := x.steps + 1 } = .next n' es := by
       simpa only [stepStrand, going, hs, active, room, Bool.false_eq_true, ↓reduceIte, owes, mode] using next
+    have whole := row
     simp only [rowStep] at row
     split at row
     · cases row
@@ -122,6 +123,9 @@ theorem return_step {b : Started SiteCode} {last : Machine SourcePt} (known : So
       split at row
       · cases row
       · rename_i store evs ctl ran
+        have held := reached_bare reach
+        have plain := (rowStep_bare b env (Machine.bare_members held) (st := { x with steps := x.steps + 1 })
+          (Machine.bare_strand (st := x) held hs) fr' ran).symm.trans whole
         obtain ⟨kept, silent, rfl⟩ := return_row (c := b.code) called returns ran
         subst kept
         subst silent
@@ -129,8 +133,8 @@ theorem return_step {b : Started SiteCode} {last : Machine SourcePt} (known : So
             applyControl env M { x with steps := x.steps + 1 } g' (f :: rest) (.ret [])
               (RowEvent.accesses []) (((RowEvent.accesses []).filter Access.shared).map fun _ => Effect.shared) =
                 .next n' es :=
-          ⟨_, by rw [Machine.noteClaims_strands, Machine.emit_strands],
-            by rw [Machine.noteClaims_store, Machine.emit_store], by
+          ⟨_, Machine.afterRow_strands _ _ _ _, Machine.afterRow_store _ _ _ _, by
+              unfold Machine.afterRow
               rw [ExitSeparate.noteClaims_trace]
               obtain ⟨new, eq, among⟩ := OtherSteps.emit_appends ({ a with store := a.store } : Machine SourcePt) x.id
                 (([] : List RowEvent).map RowEvent.toEvKind)
@@ -139,7 +143,7 @@ theorem return_step {b : Started SiteCode} {last : Machine SourcePt} (known : So
                 cases this
               refine eq.trans ?_
               rw [none_]
-              simp, row⟩
+              simp, plain⟩
         obtain ⟨M, strands, stored, traced, row⟩ := row
         have made := ret_next row
         obtain ⟨k, origin⟩ := member.under

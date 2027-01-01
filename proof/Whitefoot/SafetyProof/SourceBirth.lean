@@ -90,6 +90,28 @@ theorem sourceEdge {J : Judges Q} {views : SourcePt → SiteView Q}
   obtain ⟨t, f, es, cs, q, L, id⟩ := atCut run lt step fresh e.listed e.chosen
   exact ⟨layersAt choice run lt past, t, f, es, cs, q, id, L, sourceBatch L names before.2⟩
 
+/-- Use the launch on the supplied history. The frame facts X come
+from that history at the starter, before the child has taken a step. -/
+theorem launchFromCompleted {J : Judges Q} {views : SourcePt → SiteView Q}
+    {X : (Nat → Machine SourcePt) → Nat → Prop} {K : Machine SourcePt → Prop}
+    (choice : PermittedLaunches code env J views (Machine.start code))
+    (names : ReaderNames code.code.base.params code.code.base.source)
+    (past : PrefixInduction.Before code env (Completed code env K X) m)
+    (prior : ∀ v, K v → ¬ Race v.trace ∧ Prior v)
+    {ms : Nat → Machine SourcePt} {p j : Nat} (run : RunTo code env ms p)
+    (last : ms p = m) (lt : j < p) (step : stepBy code env (ms j) s = some (ms (j+1)))
+    (fresh : (y,k) ∉ (ms j).members) (e : Entry (ms (j+1)) y k) :
+    X ms j ∧ Layers code env J views ms p j y ∧
+      ∃ t f es cs q, t.id = s ∧ MemberLaunch code env ms p j t f es cs q y k ∧
+        SourceBatch code (ms j) (ms (j+1)) t f es cs q := by
+  subst m
+  have reach := run.started (Nat.le_of_lt lt)
+  have rest := run.reaches lt (Nat.le_refl _)
+  have done := past _ _ (.strand s) reach step rest
+  have edge := sourceEdge choice names
+    (fun a b r h move tail => prior a (past a b r h move tail).1) reach step rest fresh e
+  exact ⟨done.2 ms j (run.before (Nat.le_of_lt lt)) rfl, edge.indexed ms p j run rfl lt rfl rfl⟩
+
 structure BirthFacts (code : Started SiteCode) (env : Env) (J : Judges Q) (V : SourcePt → SiteView Q)
     (den : Denotes Q) (m : Machine SourcePt) (y : StrandId) (k : MemberKey) (b : Machine SourcePt) : Prop where
   launch : ∃ u s, Edge code env J V m u b s y k

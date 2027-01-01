@@ -43,7 +43,7 @@ def Place.renamed (g : Root → Root) (p : Place) : Place := { p with root := g 
 def Held.renamed (g : Root → Root) : Held → Held
   | .owned v => .owned v
   | .ref p ks => .ref (p.renamed g) (ks.map (·.renamed g))
-  | .range b es ks => .range ⟨b.toPlace.renamed g, b.keyed⟩ (es.map (·.renamed g)) (ks.map (·.renamed g))
+  | .range b es ks => .range ⟨b.toPlace.renamed g, b.start⟩ (es.map (·.renamed g)) (ks.map (·.renamed g))
 
 /-- A store with its roots under other names. -/
 def Store.renamed (g : Root → Root) (s : Store) : Store :=
@@ -122,14 +122,15 @@ theorem swapOwner_injective (act : ActId) (owner : String → ActId) {a b : Root
   rw [← swapOwner_twice act owner a, h, swapOwner_twice]
 
 /-- An access, its place under its root's other name. -/
-def Access.renamed (g : Root → Root) (a : Access) : Access := { a with place := a.place.renamed g }
+def Access.renamed (g : Root → Root) (a : Access) : Access :=
+  { a with place := a.place.renamed g, deferred := a.deferred.map g }
 
 /-- A record of a row, the roots it names under their other names. -/
 def RowEvent.renamed (g : Root → Root) : RowEvent → RowEvent
   | .access a v => .access (a.renamed g) (v.map (Held.renamed g))
   | .refBind r ts b =>
     .refBind (g r) (ts.map (Place.renamed g))
-      ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.keyed⟩, b.selectors.map (Place.renamed g)⟩
+      ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.start⟩, b.selectors.map (Place.renamed g)⟩
 
 theorem RowEvent.ofWrite_renamed (g : Root → Root) (a : Access) (p : Place) (v : Held) :
     RowEvent.ofWrite (a.renamed g) (p.renamed g) (v.renamed g) = (RowEvent.ofWrite a p v).map (RowEvent.renamed g) := by
@@ -138,7 +139,7 @@ theorem RowEvent.ofWrite_renamed (g : Root → Root) (a : Access) (p : Place) (v
 
 theorem RootMap.admitted (m : RootMap g) (a : Access) (hs : List ObjId) :
     (a.renamed g).admitted hs = a.admitted hs := by
-  obtain ⟨kind, ⟨r, path⟩, claim, mark⟩ := a
+  obtain ⟨kind, ⟨r, path⟩, claim, mark, deferred⟩ := a
   cases r with
   | binding b n =>
     obtain ⟨c, e⟩ := m.binding b n

@@ -58,8 +58,9 @@ def held : MT → Option (Ty × BindMode)
   | .unread _ => none
 
 /-- How a measure is read: the entries a selection reaches are counted by
-their map, a run's elements are its length, and an array's fixed length
-has a readonly word even when the type determines its value [TYPE-12]. The
+their map, a run's elements are its length, and an array's fixed length or a
+window's fixed capacity is a readonly word though the type determines its value
+[TYPE-12]. The
 page count is no word of the value, and no row reads it. A name that is a
 field of the type is no measure here: its place is the field's [MSR-1]. Nor is
 a storage's measure where its element type is missing. -/
@@ -70,7 +71,7 @@ def measureOf (I : ChapterInput) (t : Ty) (m : String) : Option MeasureRead :=
     match c with
     | .runLen => some .elements
     | .lenConstant => (constCapacityOf t).map fun _ => .word [Layout.len]
-    | .capConstant => (constCapacityOf t).map .constant
+    | .capConstant => (constCapacityOf t).map fun _ => .word [Layout.cap]
     | .pageCount | .noMeasure => none
     | _ => c.part.map fun i => .word [i]
   else none
@@ -146,14 +147,16 @@ def BodyTypes.ofRecords (pr : Modules.Params) (l3 : L3Params) (p : Modules.Progr
 /-- The same answers for the nodes of a source whose trees were moved and
 renamed: `origin` gives the span a node's text was written at, and the
 question goes to the node of `body`, the body as its record was read. A node
-with no origin there has no type. Statements keep their positions and bindings
-their names. -/
+with no origin there has no type. A node that began with a `move` which denotes
+a copy has the span of the rest of it [FN-2]. Statements keep their positions
+and bindings their names. -/
 def BodyTypes.through {Ty : Type} (bt : BodyTypes Ty) (f : FileId) (body : List Tree)
     (origin : Nat → Nat → Option Modules.Site) : BodyTypes Ty :=
   let nodes := body.flatMap Tree.subtrees
   let written := fun (n : Tree) =>
     let s := ReadRecords.nodeSpan f n
-    (origin s.start s.stop).bind fun at_ => nodes.find? fun m => m.prod == n.prod && ReadRecords.nodeSpan f m == at_
+    (origin s.start s.stop).bind fun at_ => nodes.find? fun m => m.prod == n.prod &&
+      (ReadRecords.nodeSpan f m == at_ || ReadRecords.spanOf f (m.tokens.dropWhile (·.text == "move")) == at_)
   { bt with
     place := fun pos p n => (written p).bind fun p => bt.place pos p n
     atom := fun pos a => (written a).bind (bt.atom pos)

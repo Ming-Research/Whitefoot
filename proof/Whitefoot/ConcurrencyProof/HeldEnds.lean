@@ -148,8 +148,8 @@ inductive Ending [Code C P] (c : C) (m : Machine P) (s : StrandId) (act : ActId)
 
 /-- The step that ends an activation, from machines that differ at `V`, whose
 values there have nothing to release. -/
-theorem endsAlike [Code C P] {c : C} {env : Env} (h : Vary mask V ks ls m n) (raw : stepStrand c env m s = .next m' es)
-    (away : Away mask act) (inv : Inv m) (ends : Ending c m s act) (quiet : Quiet V m.trace.size m') (flat : Flat (ks ++ ls) act) :
+theorem endsAlike [Code C P] [RecordFree C P] {c : C} {env : Env} (h : Vary mask V ks ls m n) (raw : stepStrand c env m s = .next m' es)
+    (bare : m.unrecorded = m) (away : Away mask act) (inv : Inv m) (ends : Ending c m s act) (quiet : Quiet V m.trace.size m') (flat : Flat (ks ++ ls) act) :
     ∃ n', stepStrand c env n s = .next n' es ∧ (∃ ks' ls', Vary mask (leaving V act) ks' ls' m' n') ∧
       ∀ r, leaving V act r = true → n'.store.root? r = n.store.root? r := by
   have opened : Open m.trace.size m := ⟨inv.record, Nat.le_refl _⟩
@@ -189,10 +189,15 @@ theorem endsAlike [Code C P] {c : C} {env : Env} (h : Vary mask V ks ls m n) (ra
       simp only [stepStrand, running, found, active', room, idle, run, Bool.false_eq_true, ↓reduceIte]
     have next : stepStrand c env n s = rowStep c env n { st with steps := st.steps + 1 } := by
       simp only [stepStrand, running', foundN, active', room', idle, run, Bool.false_eq_true, ↓reduceIte]
-    rw [here, rowStep_ok (st := { st with steps := st.steps + 1 }) frames row] at raw
+    have noneM := Machine.bare_members bare
+    have noneN : n.memberWindows = [] := by
+      obtain ⟨_, rfl, _⟩ := h.out
+      exact noneM
+    have windows := Machine.bare_strand bare found
+    rw [here, rowStep_ok noneM (st := { st with steps := st.steps + 1 }) windows frames row] at raw
     obtain ⟨opened', free⟩ := rowFree found active' run idle frames row rfl raw opened quiet
     obtain ⟨u, row', al⟩ := h.store.row _ row free
-    rw [next, rowStep_ok (st := { st with steps := st.steps + 1 }) frames row']
+    rw [next, rowStep_ok noneN (st := { st with steps := st.steps + 1 }) windows frames row']
     have base := ((h.withStore al).emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)
     obtain ⟨n', taken, vary, others⟩ := returnAlike base away raw opened' quiet flat
     refine ⟨n', taken, vary, fun r hr => (others r hr).trans ?_⟩

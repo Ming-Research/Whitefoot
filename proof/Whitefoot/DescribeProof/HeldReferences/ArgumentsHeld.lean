@@ -169,7 +169,13 @@ theorem argument_scope (reads : R.Reads src) {pt : SourcePt} (plain : pt.caller 
   have own := FormsProof.params_own reads hf
   refine ⟨f, hf, named, ?_⟩
   rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
+    ⟨_, _, _, _, _, _, place, measure, names, _, _, _, _, _, _, dc, _, _, _, _, _, made, called', read⟩ |
     ⟨joins, _⟩ | ⟨_, _, _, _, _, ⟨place, measure⟩, ⟨_, names, _⟩, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+  · obtain rfl := Option.some.inj (called.symm.trans called')
+    have one := CallEdges.given_of measure (CallEdges.declared_tail made).1 read.1
+    rw [place, names.names] at one
+    rw [acts, given]
+    exact ⟨_, dc, EntryCalls.rowNames_own own _ _, one⟩
   · exact absurd joins five
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
@@ -210,7 +216,7 @@ theorem moved_empty (h : DescribePremises w permits src env start received)
 /-- A reference passed by a row that enters a body or calls the host is live
 and supplies the argument source where no binding the row left empty ends it. -/
 theorem row_argument (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (made :: earlier))
@@ -257,7 +263,7 @@ theorem row_argument (h : DescribePremises w permits src env start received)
 /-- **The references a call writes through are among those that the evaluation of its
 arguments leaves**, for each way the call ends. -/
 theorem arguments_held (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) :
     ArgumentsHeld R src ms := by

@@ -567,7 +567,7 @@ theorem second_discard_receives {expr : Tree} {fuel : Nat} {scope : List (String
 of the resumed edge to determine its slots before appending held leaves. -/
 theorem second_following {dest : SPos} {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -597,7 +597,8 @@ theorem second_following {dest : SPos} {pi : PosInfo} {rd : ActReads (R.setting 
   have lifted := opened.edges _ edges (by
     intro d member
     obtain ⟨⟨⟨pos, ph⟩, pass⟩, _, eq⟩ := List.mem_map.mp member
-    rw [← eq])
+    rw [← eq]
+    exact ⟨rfl, fun none_ => absurd none_ (Option.some_ne_none _)⟩)
   rw [edges] at nonempty
   obtain ⟨d, mem⟩ := List.exists_mem_of_ne_nil _ nonempty
   let saved := move.held.map fun z => binderName z.1 g.point.pos
@@ -630,7 +631,7 @@ successor of the statement. Only the lifted call appears in the program. -/
 theorem second_discard_returns {child : Tree} {rest : List Tree} {dc : DeclaredCall (R.setting src)}
     {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -684,7 +685,7 @@ by the statement before following its destination. -/
 theorem second_binding_returns {expr : Tree} {x : String} {dest : SPos} {dc : DeclaredCall (R.setting src)}
     {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -912,6 +913,7 @@ theorem opened_call_row {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : N
     AtRow R src env start made earlier s g initial strand fn (opening g.point) pi rd fuel move.written := by
   obtain ⟨some_, listed, inside⟩ := here.listed h.accepts h.reads
   have edges := opened.edges _ rfl (fun a mem => by
+    refine ⟨?_, fun none_ => absurd none_ (calls a mem)⟩
     rw [stmt] at mem
     exact ((Formed.stmtEdges_fine (f := fn) (pt := opening g.point) (R.params src) (R.stateParams src)
       (R.source src) move.stmt rd fuel (by simp [Formed.prodAt, opening, here.stands, Formed.partMove_prod moved])
@@ -955,7 +957,7 @@ expression and the target. The lifted edge supplies the argument history. -/
 theorem second_assignment_returns {expr p original : Tree} {dc : DeclaredCall (R.setting src)}
     {pi : PosInfo} {fuel : Nat}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -1012,7 +1014,7 @@ theorem second_assignment_returns {expr p original : Tree} {dc : DeclaredCall (R
 recovered from the statement. -/
 theorem second_set_returns {expr p original : Tree} {dc : DeclaredCall (R.setting src)}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)

@@ -10,6 +10,7 @@
 // [OP-13] over the one heap [STOR-8]: a `Box` cell's own layout qualification
 // and emission belong with the other storage shapes, and a frame-resident
 // constant-capacity `Slots` [TYPE-9] needs no reservation of its own.
+mod added_reads;
 mod arithmetic_obligations;
 mod arrays;
 mod base64;

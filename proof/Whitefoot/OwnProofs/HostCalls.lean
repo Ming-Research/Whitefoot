@@ -140,8 +140,10 @@ theorem step_waits {R : SeqRun C P Ty}
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
               (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
-              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
-                ctl accs eff = .next m₂ e :=
+              applyControl R.env M1
+                (windowStrand { st with frames := f :: callers, steps := st.steps + 1 } callers ctl
+                  (windowBoundary R.code m.store store st f callers ctl))
+                f callers ctl accs eff = .next m₂ e :=
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl, hss⟩
           have keep : ∀ z ∈ M1.strands, z.atHost → z ∈ m.strands := by
@@ -690,6 +692,44 @@ theorem supplied_counts {env : Env} {m m' : Machine P} (h : m'.counts = m.counts
     exact k
   all_goals exact trivial
 
+omit [Code C P] in
+/-- Extract the delivery at the frame used to check the control.
+The frame can be the reading of a member of a serial group. -/
+theorem supplied_of_fit {env : Env} {m : Machine P} {f : Frame P} {ctl : Control P}
+    {cx : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodes : NodeMap P Ty}
+    {val : Valuation} {a : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent}
+    (matched : controlMatches cx fn prog nodes val a node.evs store f.act ctl = true)
+    (passed : callArgsMatch cx prog val store f.act a node.evs evs ctl = true)
+    (fit : controlValuesFit env cx val prog node store m f ctl = true) :
+    supplied env m f.origin ctl := by
+  cases ctl with
+  | input dest n =>
+    obtain ⟨x, t, hl, _⟩ := controlMatches_input matched
+    simp only [controlValuesFit, hl] at fit
+    obtain ⟨w, eq, _⟩ := ownedFits_owned fit
+    show (env.inputs.inputValue f.origin (m.counts f.origin).inputs).targets = none
+    rw [eq]
+    rfl
+  | host name args waits dest writes n =>
+    obtain ⟨e, x, cb, hs, hl, called, body, _, given, places, _⟩ := host_event matched passed
+    simp only [controlValuesFit, hl, called, Option.bind_some, body, given, Bool.and_eq_true] at fit
+    obtain ⟨outcome, values⟩ := fit
+    obtain ⟨t, _, fits⟩ := option_any outcome
+    obtain ⟨w, eq, _⟩ := ownedFits_owned fits
+    show env.inputs.hostValues f.origin (m.counts f.origin).hostCalls writes = true
+    unfold Inputs.hostValues
+    simp only [Bool.and_eq_true]
+    refine ⟨by rw [eq]; rfl, ?_⟩
+    rw [places, List.zip_map_left, List.all_eq_true]
+    intro z hz
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hz
+    obtain ⟨t, _, fits⟩ := option_any (List.all_eq_true.mp values y hy)
+    obtain ⟨w, eq, _⟩ := ownedFits_owned fits
+    show y.2.targets.isNone = true
+    rw [eq]
+    rfl
+  | _ => exact trivial
+
 /-- Every value the environment gives a step of a realized run is of its
 declared type (`HostValuesFit`). -/
 theorem values_fit {R : SeqRun C P Ty}
@@ -730,33 +770,7 @@ theorem supplied_at {R : SeqRun C P Ty}
   have matched := hacts.2
   have passed := (stepLeaves_parts hleaves).callArgsMatch
   have fit := values_fit hreal run live row point hb hnd
-  cases ctl with
-  | input dest n =>
-    obtain ⟨x, t, hl, _⟩ := controlMatches_input matched
-    simp only [controlValuesFit, hl] at fit
-    obtain ⟨w, eq, _⟩ := ownedFits_owned fit
-    show (R.env.inputs.inputValue f.origin (m.counts f.origin).inputs).targets = none
-    rw [eq]
-    rfl
-  | host name args waits dest writes n =>
-    obtain ⟨e, x, cb, hs, hl, called, body, _, given, places, _⟩ := host_event matched passed
-    simp only [controlValuesFit, hl, called, Option.bind_some, body, given, Bool.and_eq_true] at fit
-    obtain ⟨outcome, values⟩ := fit
-    obtain ⟨t, _, fits⟩ := option_any outcome
-    obtain ⟨w, eq, _⟩ := ownedFits_owned fits
-    show R.env.inputs.hostValues f.origin (m.counts f.origin).hostCalls writes = true
-    unfold Inputs.hostValues
-    simp only [Bool.and_eq_true]
-    refine ⟨by rw [eq]; rfl, ?_⟩
-    rw [places, List.zip_map_left, List.all_eq_true]
-    intro z hz
-    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hz
-    obtain ⟨t, _, fits⟩ := option_any (List.all_eq_true.mp values y hy)
-    obtain ⟨w, eq, _⟩ := ownedFits_owned fits
-    show y.2.targets.isNone = true
-    rw [eq]
-    rfl
-  | _ => exact trivial
+  exact supplied_of_fit matched passed fit
 
 /-- Each place a row's call to the host lets the host write holds a value in
 the store the row leaves [HOST-2]. -/

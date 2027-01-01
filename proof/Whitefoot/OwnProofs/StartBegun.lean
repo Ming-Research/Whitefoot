@@ -26,9 +26,9 @@ open StartState
 variable {C P Ty : Type} [Code C P]
 
 /-- The entry's activation, whose body is `b`. -/
-def starting (R : SeqRun C P Ty) (b : Body Ty) : Ongoing R where
+def starting {R : SeqRun C P Ty} (here : R.At (Machine.start R.code : Machine P)) (b : Body Ty) : Ongoing R where
   call := ⟨[], 0, (Code.entryStart (P := P) R.code).act, 0⟩
-  positive := .inr rfl
+  rising := .of_lawful here.lawful (.inr here.root)
   body := b
   chosen := fun c =>
     c ∈ writeEntryPlaces (Machine.start R.code : Machine P).store b (Code.entryStart (P := P) R.code).act
@@ -39,11 +39,12 @@ variable [DecidableEq Ty] {R : SeqRun C P Ty} {b : Body Ty}
 
 /-- The start begins the entry's activation. -/
 theorem start_begun (reach : R.Reached (Machine.start R.code : Machine P)) (body : R.prog[0]? = some b) :
-    Begun (starting R b) (Machine.start R.code : Machine P) (before (P := P) R.code)
+    Begun (starting reach.2.2.1 b) (Machine.start R.code : Machine P) (before (P := P) R.code)
       (Code.entryStart (P := P) R.code).args := by
   have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
   refine ⟨⟨body, ⟨within_writes, ?_, ?_⟩, rfl,
-    ?_⟩, reach, ⟨_, _, ⟨reach.2.2.1, (running (R := R) reach.2.2.1).2⟩, rfl⟩,
+    Ongoing.drops_empty (running (R := R) reach.2.2.1).2.2.1 (running (R := R) reach.2.2.1).2.2.2.1,
+    ?_⟩, rfl, reach, ⟨_, _, ⟨reach.2.2.1, (running (R := R) reach.2.2.1).2⟩, rfl⟩,
     store_eq R.code, (Code.entryStart_formed (P := P) R.code).args, ?_⟩
   · exact ⟨{ id := [], frames := [frame R.code] }, rfl, [], frame R.code, [], rfl, rfl,
       fun _ h => (by cases h), fun _ h => (by cases h), rfl, 0, point⟩
@@ -59,7 +60,7 @@ theorem start_begun (reach : R.Reached (Machine.start R.code : Machine P)) (body
 
 /-- What the implementation establishes of the entry's arguments. -/
 theorem start_checked (reach : R.Reached (Machine.start R.code : Machine P)) (body : R.prog[0]? = some b) :
-    Checked (starting R b) (before (P := P) R.code) (Code.entryStart (P := P) R.code).args
+    Checked (starting reach.2.2.1 b) (before (P := P) R.code) (Code.entryStart (P := P) R.code).args
       (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) := by
   have real := reach.1
   have args := (realized real).args b body

@@ -20,7 +20,7 @@ theorem Paused.enter_store (wait : Paused d p y)
   obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
   have result := d.result
   rw [d.starts] at result
-  obtain ⟨u, e, control, rfl⟩ := ReplaySteps.rowNextOf step d.running.2.2.1
+  obtain ⟨u, e, control, rfl⟩ := d.reached.rowNextOf step d.running.2.2.1
     d.running.2.2.2.1 d.running.2.2.2.2.1 stack result
   change u.store = d.store
   refine Eq.trans ?_ (ReplaySteps.rowMachine_store d.m d.st.id d.store d.events)

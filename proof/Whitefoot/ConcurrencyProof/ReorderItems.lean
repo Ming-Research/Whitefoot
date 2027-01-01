@@ -33,15 +33,16 @@ machinery over part L1's machine.
 namespace Kernel
 namespace ReorderItems
 
-open CleanupOrder StepCounts
+open CleanupOrder StepCounts ReorderEvents
 
 /-! ## What the cleanups leave -/
 
 section
 variable {P : Type} {m n k : Machine P} {s : StrandId} {x : Strand P}
 
-/-- A strand's record without its count of steps and its queue. -/
-def bare (st : Strand P) : Strand P := { st with steps := 0, pending := [] }
+/-- A strand's record without its count of steps, its queue and the window
+changes it carries to a return. -/
+def bare (st : Strand P) : Strand P := { st with steps := 0, pending := [], windows := [] }
 
 /-- Two machines agree but for the cleanup of frozen and one-word objects, how
 many steps each strand took and what each owes. -/
@@ -411,7 +412,7 @@ theorem Relevant.back {E : Env} (reach : Reaches c E (Machine.start c) m) (path 
 /-- Cleanups add no effect the comparison counts. -/
 theorem cleanupQuiet (hp : CleanupPremises c env) {who : StrandId → Prop} (path : CleanupReaches c env who m n)
     (reach : Reaches c env.unordered (Machine.start c) m) (live : m.ended = none) (r : Relevant n f) :
-    n.trace.toList.filter (ordered f) = m.trace.toList.filter (ordered f) := by
+    orderedIn f n.trace.toList = orderedIn f m.trace.toList := by
   obtain ⟨live', _, same⟩ := cleaned hp path reach live
   have old := counted reach
   have new := counted (reaches_append reach path.reaches)
@@ -424,15 +425,15 @@ theorem cleanupQuiet (hp : CleanupPremises c env) {who : StrandId → Prop} (pat
     | ending => rw [← new.ends live', ← old.ends live, same.ends]
     | handleEnd o => rw [← new.handles, ← old.handles, endedOf_bare same r]
   rw [← ht, List.countP_append] at count
-  have none : t.filter (ordered f) = [] := by
-    rw [List.filter_eq_nil_iff]
+  have none : orderedIn f t = [] := by
+    rw [orderedIn, List.map_eq_nil_iff, List.filter_eq_nil_iff]
     exact List.countP_eq_zero.mp (by omega)
-  rw [← ht, List.filter_append, none, List.append_nil]
+  rw [← ht, orderedIn_append, none, List.append_nil]
 
 theorem Runs.follows (hp : CleanupPremises c env) (h : Runs c env m w n) :
     Reaches c env.unordered (Machine.start c) m → Relevant n f →
-      n.trace.toList.filter (ordered f) =
-        m.trace.toList.filter (ordered f) ++ w.flatMap fun x => x.label.events.filter (ordered f) := by
+      orderedIn f n.trace.toList =
+        orderedIn f m.trace.toList ++ w.flatMap fun x => orderedIn f x.label.events := by
   induction h with
   | nil m => exact fun _ _ => (List.append_nil _).symm
   | item m m₁ m₂ n x l w path taken label _ rest ih =>
@@ -442,7 +443,7 @@ theorem Runs.follows (hp : CleanupPremises c env) (h : Runs c env m w n) :
     have r₂ := r.back reach₂ rest.reaches
     have r₁ := r₂.back reach₁ (.step _ _ _ _ taken.step (.refl _))
     have events : l.events = stepEvents m₁ m₂ := congrArg (fun y : DrainedLabel => y.events) taken.label
-    rw [ih reach₂ r, trace_step reach₁ taken.step, List.filter_append,
+    rw [ih reach₂ r, trace_step reach₁ taken.step, orderedIn_append,
       cleanupQuiet hp path reach (liveBefore path (live_of_step taken.step)) r₁, List.flatMap_cons,
       ← label.1.2.1.ordered f, events, List.append_assoc]
 
@@ -459,9 +460,9 @@ theorem fit_of {src : StepSource} (reach : Reaches c env.unordered (Machine.star
 
 /-- No event of the start is an ordered effect. -/
 theorem start_filter (c : C) (f : Effect) :
-    (Machine.start c : Machine P).trace.toList.filter (ordered f) = [] :=
+    orderedIn f (Machine.start c : Machine P).trace.toList = [] :=
   List.eq_nil_of_length_eq_zero (by
-    rw [← List.countP_eq_length_filter]
+    rw [orderedIn_length]
     exact StepOrders.start_unordered c f)
 
 theorem startDrained : Drained c env (Machine.start c : Machine P).drain :=
@@ -486,12 +487,12 @@ theorem projected (hT : CleanupTransfers) (hp : CleanupPremises c env)
     ∃ w d, Confluence.Path (itemStep c env) (Machine.start c : Machine P).drain w d ∧
       Machine.AlikeButCleanup m.drain d ∧ (∀ x ∈ w, Fit x) ∧
       ∀ f, Relevant m f →
-        m.trace.toList.filter (ordered f) = w.flatMap fun x => x.label.events.filter (ordered f) := by
+        orderedIn f m.trace.toList = w.flatMap fun x => orderedIn f x.label.events := by
   refine reaches_invariant (fun m : Machine P => ¬ HostTerminated m →
     ∃ w d, Confluence.Path (itemStep c env) (Machine.start c : Machine P).drain w d ∧
       Machine.AlikeButCleanup m.drain d ∧ (∀ x ∈ w, Fit x) ∧
       ∀ f, Relevant m f →
-        m.trace.toList.filter (ordered f) = w.flatMap fun x => x.label.events.filter (ordered f)) ?_ ?_ reach
+        orderedIn f m.trace.toList = w.flatMap fun x => orderedIn f x.label.events) ?_ ?_ reach
   · exact fun _ => ⟨[], _, .nil _, .refl _, fun _ h => (by cases h), fun f _ => start_filter c f⟩
   · intro m n src reach ih step going
     have trace := trace_step reach step
@@ -525,7 +526,7 @@ theorem projected (hT : CleanupTransfers) (hp : CleanupPremises c env)
         · obtain rfl := List.mem_singleton.mp hx
           exact fit_of reach step no
       · intro f r
-        rw [trace, List.filter_append, List.flatMap_append, follows f (r.back reach one)]
+        rw [trace, orderedIn_append, List.flatMap_append, follows f (r.back reach one)]
         simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
         rfl
 

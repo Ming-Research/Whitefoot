@@ -224,7 +224,8 @@ theorem completing (step : stepAt c env m (.strand s) = some n)
     {store : Store} {evs : List RowEvent} {next : P} (ran : Ran c m x f callers store evs (.atomicEnd next)) :
     ∃ X, n.strand? s = some X ∧ X.holding = [] := by
   obtain ⟨b, es, control, eq⟩ :=
-    ReplaySteps.rowNextOf (step : stepBy c env m s = some n) look ran.owes ran.mode ran.frames ran.row
+    ReplaySteps.rowNextOfPlain (step : stepBy c env m s = some n) look ran.owes ran.mode ran.frames
+      ran.row rfl
   subst eq
   have strands₀ : (ReplaySteps.rowMachine m x.id store evs).strands = m.strands := by
     unfold ReplaySteps.rowMachine
@@ -538,7 +539,8 @@ theorem begin_in (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
   have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   have pre := step_pre reach step
   obtain ⟨b, es, control, eq⟩ :=
-    ReplaySteps.rowNextOf (step : stepBy c env m s = some n) look ran.owes ran.mode ran.frames ran.row
+    ReplaySteps.rowNextOfPlain (step : stepBy c env m s = some n) look ran.owes ran.mode ran.frames
+      ran.row rfl
   subst eq
   obtain ⟨rows, tr₀, _⟩ := row_lists recs x.id store evs (RowEvent.accesses evs)
   change (ReplaySteps.rowMachine m x.id store evs).trace.toList = _ at tr₀
@@ -689,10 +691,14 @@ theorem context_back (reach : Reaches c env (Machine.start c) m₀) (path : Reac
   cases Option.some.inj (hw.symm.trans hw')
   exact ⟨v, hv, same.symm.trans no⟩
 
-/-- The uses of a step of a strand that reaches an object's state are in the
-statement of the strand that holds the object. -/
-theorem reached_in (on : StepOn c env n m₀ m₁ src) (look : m₀.strand? src.concerns = some x)
-    (active : x.completed = false) (holds : o ∈ x.reach.holding) : AllIn n m₀ m₁ o := by
+/-- A state already held at entry to the turn covers even a leading
+use before the first access, including a turn with no state access. -/
+theorem held_uses (on : StepOn c env n m₀ m₁ src) (look : m₀.strand? src.concerns = some x)
+    (active : x.completed = false) (holds : o ∈ x.reach.holding) :
+    ∃ t z, t < m₀.trace.size ∧
+      ∀ k d, m₀.trace.size ≤ k → m₁.trace[k]? = some d → d.kind.isUse = true →
+        (∀ l w, m₀.trace.size ≤ l → l < k → m₁.trace[l]? = some w → ∀ o', w.kind ≠ .atomicEnd o') →
+        InStatement n o t k z d := by
   have reach := on.before
   have log := StrandTrace.logged reach
   have path := Reaches.step _ _ _ _ on.step on.after
@@ -701,7 +707,7 @@ theorem reached_in (on : StepOn c env n m₀ m₁ src) (look : m₀.strand? src.
     (List.mem_of_find?_eq_some look) active o holds
   rw [show x.id = src.concerns from StepWalk.found_id look] at under
   obtain ⟨t, z, ht, kind, strand, open'⟩ := (statements reach o).held h hh own
-  refine ⟨t, z, fun i e a low _ _ => Nat.le_of_lt (Nat.lt_of_lt_of_le (inside ht) low), fun k d low hk use _ no => ?_⟩
+  refine ⟨t, z, inside ht, fun k d low hk use no => ?_⟩
   have same : d.strand = src.concerns := (own_use on.step low hk use).1
   refine ⟨at_longer pre ht, kind, Nat.le_of_lt (Nat.lt_of_lt_of_le (inside ht) low), at_longer (StepOn.pre on) hk,
     fun l w le less hl ends => ?_, ?_, fun y context above => ?_⟩
@@ -713,6 +719,14 @@ theorem reached_in (on : StepOn c env n m₀ m₁ src) (look : m₀.strand? src.
   · rw [same] at above
     rw [strand]
     exact under.above log (context_back reach path look context above) above
+
+/-- The uses of a step of a strand that reaches an object's state are in the
+statement of the strand that holds the object. -/
+theorem reached_in (on : StepOn c env n m₀ m₁ src) (look : m₀.strand? src.concerns = some x)
+    (active : x.completed = false) (holds : o ∈ x.reach.holding) : AllIn n m₀ m₁ o := by
+  obtain ⟨t, z, early, all⟩ := held_uses on look active holds
+  exact ⟨t, z, fun _ _ _ low _ _ => Nat.le_of_lt (Nat.lt_of_lt_of_le early low),
+    fun k d low hk use _ => all k d low hk use⟩
 
 /-- The uses of the step at which a statement takes effect are in it from its
 effect on the object on. -/
@@ -774,8 +788,8 @@ theorem accesses (on : StepOn c env n m₀ m₁ src) (low : m₀.trace.size ≤ 
       · exact .inl (within (ChildWrites.writeHolding_sub holds))
       · exact .inl (within (OwedReceivers.receives_reached reach x mem q a.place
           (by rw [owes]; exact List.mem_cons_self) o root))
-    | row ran split _ =>
-      have adm := ReplayMatch.rowAdmittedFrom x.reach _ ran.row (by simp [RowEvent.accesses]) a
+    | row deferred ran split _ =>
+      have adm := ReplayMatch.rowAdmittedFrom x.reach _ ran.row (by simp [RowEvent.accesses]) { a with deferred }
         (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
       exact .inl (within (admitted_state adm root))
     | made kind' _ ends =>

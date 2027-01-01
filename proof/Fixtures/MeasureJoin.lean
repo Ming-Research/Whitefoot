@@ -1,5 +1,5 @@
 import Fixtures.MeasureArrival
-import Whitefoot.DescribeProof.MeasuredTrace
+import Whitefoot.SafetyProof.WalkPath
 import Whitefoot.SiteStates
 import Whitefoot.StateProof.MeasuredHeader
 import Whitefoot.StateProof.JoinMeasures
@@ -128,15 +128,16 @@ private def path (written atJoin : Nat) : List Seen :=
 #guard composed 3 false == some (path 3 9)
 
 open StateProof StateProof.Extend in
--- The owners' conclusions at each turn are supplied for the walk up to the cut.
-example {R : Reader} {src : SourceProgram} {x : MeasureHistory R src} {row : List RowEntry} {alive : String → Prop} {p : SPt}
-    {a : ArrivalAt (R.setting src)} {prior : SValuation → Prop} (steps : MeasureSteps x row alive)
+-- What each turn gives of its edges is supplied for the walk up to the cut.
+example {R : Reader} {src : SourceProgram} {x : MeasureHistory R src} {track : ActId → FormalTracking} {p : SPt}
+    {a : ArrivalAt (R.setting src)} {prior : SValuation → Prop}
+    (steps : ∀ k ≤ x.n, EdgeFacts R src track (x.ms k) ((x.past k).map id))
     (rules : MeasureRules R src) (sound : DerivesSound (R.setting src) (R.derives src))
-    (trace : R.Walked src x.strand x.act x.turns p a prior) :
+    (walk : R.Walked src x.strand x.act (x.ms x.n :: (x.past x.n).map id) p a prior) :
     NoneTaken (x.ms x.n) ∧ ∃ st v, stateAt (R.symbolic src) (R.derives src) p = some st ∧ prior v ∧
       CoversUnder (R.setting src) st a v ∧ MeasuresTyped (R.setting src) st v := by
-  obtain ⟨_, _, run⟩ := steps.measured rules sound trace
-  exact ⟨x.noneTaken, run.point.covered⟩
+  obtain ⟨_, path⟩ := walkPath id steps rules walk
+  exact ⟨x.noneTaken, path.covered (rules.code sound)⟩
 
 open StateProof.Parts in
 example {σ : StateSetting} {fork st : State σ} {remaining : List (Nat × State σ)}
@@ -146,11 +147,13 @@ example {σ : StateSetting} {fork st : State σ} {remaining : List (Nat × State
     ∃ d, partSup σ st (partEnds placed.1 st ver.2.1 ver.2.2 i placed.2) b.1 = some d ∧ d ≤ b.2 :=
   selectedPartSup hb hi (by simp [partInput, plain])
 
-#print axioms StateProof.MeasureSteps.measured
-#print axioms StateProof.MeasureSteps.arrival
-#print axioms StateProof.MeasuredPoint.entry
-#print axioms StateProof.MeasuredPoint.joinEdge
-#print axioms StateProof.MeasuredPoint.returned
+#print axioms StateProof.walkPath
+#print axioms StateProof.StatePath.record
+#print axioms StateProof.CodeRules.join
+#print axioms StateProof.Measured.entry
+#print axioms StateProof.Measured.returned
+#print axioms DescribeProof.Returns.resume_covered
+#print axioms StateProof.Measured.returned_to
 #print axioms StateProof.LoopInput.withValues
 #print axioms StateProof.MeasuredHeader.next
 

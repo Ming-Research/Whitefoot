@@ -81,7 +81,7 @@ theorem present {o : Option Sel} (h : Encloses o x.places x.base?) : ∃ z, o = 
     cases x with
     | one w => obtain ⟨_, hw, _⟩ := h.1 w (by simp [Sel.places]); exact absurd hw ov_cell_none
     | elems b es =>
-      rcases h.2 b rfl with ⟨_, hw, _⟩ | ⟨_, he⟩
+      rcases h.2 b rfl with ⟨_, hw, _⟩ | ⟨_, _, he, _, _⟩
       · exact absurd hw ov_cell_none
       · contradiction
 
@@ -94,11 +94,12 @@ theorem reach_under (h : Encloses (some u) x.places x.base?) :
   | elems b es =>
     rcases ov_reach_elems.mp (show w ∈ ovReach (some (.elems b es)) from hw) with hw | ⟨map, rfl⟩
     · exact (h.1 w hw).reach
-    · rcases h.2 b rfl with hu | ⟨es', he⟩
+    · rcases h.2 b rfl with hu | ⟨_, es', he, hp, hk⟩
       · obtain ⟨a, ha, cov⟩ := hu.reach
         exact ⟨a, ha, ov_covers_trans cov (ov_covers_below b _)⟩
       · cases he
-        exact ⟨_, ov_reach_elems.mpr (.inr ⟨map, rfl⟩), ov_covers_refl _⟩
+        rw [← hp]
+        exact ⟨_, ov_reach_elems.mpr (.inr ⟨hk.trans map, rfl⟩), ov_covers_refl _⟩
 
 theorem apart_under (h : u.Apart v) (hx : Encloses (some u) x.places x.base?)
     (hy : Encloses (some v) y.places y.base?) : x.Apart y := by
@@ -107,13 +108,14 @@ theorem apart_under (h : u.Apart v) (hx : Encloses (some u) x.places x.base?)
       ∀ w ∈ x.reach, ∀ b ∈ y.base?, w.covers b = false := by
     intro w hw b hb
     obtain ⟨a, ha, haw⟩ := reach_under hx w hw
-    rcases hy.2 b hb with hu | ⟨es, he⟩
+    rcases hy.2 b hb with hu | ⟨base, es, he, hp, _⟩
     · obtain ⟨d, hd, hdb⟩ := hu.reach
       exact (ov_no_prefix_of_apart (ov_apart_of_covers (h.1 a ha d hd) haw hdb)).2
     · cases he
-      cases e : w.covers b with
+      rw [← hp]
+      cases e : w.covers base with
       | false => rfl
-      | true => exact (ov_covers_trans haw e).symm.trans (h.2.1 a ha b rfl)
+      | true => exact (ov_covers_trans haw e).symm.trans (h.2.1 a ha base rfl)
   refine ⟨?_, misses h hx hy, misses h.swap hy hx⟩
   intro w hw z hz
   obtain ⟨a, ha, haw⟩ := reach_under hx w hw
@@ -160,10 +162,10 @@ theorem covering_encloses {a : Bool} (h : CoveringSelection c val entry now act 
     Encloses (some u) x.places x.base? := by
   refine ⟨fun q hq => ov_holds_iff.mp (h.2.2.2.1 q hq), ?_⟩
   intro b hb
-  rcases h.2.2.2.2 b hb with he | hu
+  rcases h.2.2.2.2 b hb with ⟨_, he, hp, hk⟩ | hu
   · cases u with
     | one => cases he
-    | elems z es => cases he; exact .inr ⟨es, rfl⟩
+    | elems z es => cases he; exact .inr ⟨_, es, rfl, hp, hk⟩
   · exact .inl (ov_holds_iff.mp hu)
 
 /-- What the root of a compared path selects encloses the comparison's
@@ -433,9 +435,10 @@ theorem Cut.roots (h : Cut tc val now act p x) (he : passedRefsOutside now act =
     exact ov_root_ok he p.root z hz
   refine ⟨fun w hw => place w (top.1 w hw), ?_⟩
   intro b hb
-  rcases top.2 b hb with hu | ⟨_, e⟩
+  rcases top.2 b hb with hu | ⟨_, _, e, hp, _⟩
   · exact place b hu
-  · exact root_base he _ e
+  · rw [← hp]
+    exact root_base he _ e
 
 theorem Facts.separate (f : Facts tc pr val entry now act)
     (hx : Cut tc val now act p x) (hy : Cut tc val now act q y)
@@ -558,9 +561,10 @@ theorem encloses_step {a : StepR Ty} (hd : a ≠ .deref)
       rcases hz with hz | ⟨b, es, n, eq, map, rfl⟩
       · exact hx.1 z hz
       · cases eq
-        rcases hx.2 b rfl with ⟨u, hu, cov⟩ | ⟨es', eq'⟩
+        rcases hx.2 b rfl with ⟨u, hu, cov⟩ | ⟨base, es', eq', place, key⟩
         · exact ⟨u, hu, ov_covers_trans cov (ov_covers_below b _)⟩
-        · exact ⟨_, .inr ⟨b, es', n, eq', map, rfl⟩, ov_covers_refl _⟩
+        · rw [← place]
+          exact ⟨_, .inr ⟨base, es', n, eq', key.trans map, rfl⟩, ov_covers_refl _⟩
     obtain ⟨u, hu, huz⟩ := top
     exact ⟨u, hu, ov_covers_trans huz hzw⟩
   refine ⟨fun w hw => descend w (under w hw), ?_⟩
@@ -570,10 +574,13 @@ theorem encloses_step {a : StepR Ty} (hd : a ≠ .deref)
     rw [eq]
     cases y with
     | one => cases hb
-    | elems z es => cases hb; exact .inr ⟨es, rfl⟩
-  rcases start with hu | ⟨_, h⟩
+    | elems z es => cases hb; exact .inr ⟨_, es, rfl, rfl, rfl⟩
+  rcases start with hu | ⟨base, _, h, place, key⟩
   · exact .inl (descend b hu)
-  · cases h; exact hx.2 b rfl
+  · cases h
+    rcases hx.2 base rfl with hu | ⟨z, es, hz, hp, hk⟩
+    · exact .inl (by rw [← place]; exact hu)
+    · exact .inr ⟨z, es, hz, hp.trans place, hk.trans key⟩
 
 omit [DecidableEq Ty] in
 theorem snoc_bound {a : StepR Ty} (hc : concretize tc val now act p = some x)
@@ -688,7 +695,7 @@ theorem encloses_self (x : Sel) : Encloses (some x) x.places x.base? := by
   refine ⟨fun w hw => .of_mem hw (ov_covers_refl w), fun b hb => ?_⟩
   cases x with
   | one => cases hb
-  | elems z es => cases hb; exact .inr ⟨es, rfl⟩
+  | elems z es => cases hb; exact .inr ⟨_, es, rfl, rfl, rfl⟩
 
 omit [DecidableEq Ty] in
 theorem suffix_extend {l : Loc Ty} {steps : List (StepR Ty)} (hl : l.suffixResolved)

@@ -48,17 +48,17 @@ theorem Unselected.append : ∀ (new : List Event) {t : History}, Unselected t x
 
 /-- Once a whole root is consumed, no valid reference selects a place of it. -/
 theorem unselected_consumed {a : Access} (kind : e.kind = .access a) (taken : a.kind = .consume)
-    (plain : a.updateTarget = false) (whole : a.place = ⟨x, []⟩) : Unselected (t.push e) x := by
+    (plain : a.updateTarget = false) (immediate : a.deferred = []) (whole : a.place = ⟨x, []⟩) : Unselected (t.push e) x := by
   have quiet : Unbinding e := fun _ _ _ h => by
     rw [kind] at h
     cases h
   intro b i ts base last valid q mem root
   have last' : lastBind t b = some (i, ts, base) := (last_unbinding quiet).symm.trans last
-  have is : invEvOf (fun _ => none) e = some (.consume a.place) := by
+  have is : invEvOf (fun _ => none) e (some (b, ts, base)) = some (.consume a.place) := by
     unfold invEvOf
     rw [kind]
     dsimp only
-    rw [taken, plain]
+    rw [taken, plain, immediate]
     rfl
   obtain ⟨_, spares, _⟩ := valid_of_push last' quiet valid
   obtain ⟨targets, support, _⟩ := spares _ is
@@ -89,7 +89,7 @@ variable {P : Type} {m : Machine P} {s : StrandId} {x : Root}
 /-- The trace with a row's records, where a whole root is consumed among them and
 no later one puts a reference anywhere. -/
 theorem unselected_emit (recording : m.record = true) {pre more : List RowEvent} {a : Access} {v : Option Held}
-    (taken : a.kind = .consume) (plain : a.updateTarget = false) (whole : a.place = ⟨x, []⟩)
+    (taken : a.kind = .consume) (plain : a.updateTarget = false) (immediate : a.deferred = []) (whole : a.place = ⟨x, []⟩)
     (quiet : ∀ ev ∈ more, ¬ Binds ev) :
     Unselected (m.emit s ((pre ++ .access a v :: more).map RowEvent.toEvKind)).trace x := by
   let event : EvKind → Event := fun k => { strand := s, kind := k, origin := m.originOf s }
@@ -99,7 +99,7 @@ theorem unselected_emit (recording : m.record = true) {pre more : List RowEvent}
     apply Array.ext'
     simp [Machine.emit, recording, event, RowEvent.toEvKind]
   rw [eq]
-  refine Unselected.append _ (unselected_consumed (a := a) rfl taken plain whole) fun e mem => ?_
+  refine Unselected.append _ (unselected_consumed (a := a) rfl taken plain immediate whole) fun e mem => ?_
   obtain ⟨k, inside, rfl⟩ := List.mem_map.1 mem
   obtain ⟨ev, there, rfl⟩ := List.mem_map.1 inside
   intro r ts b h

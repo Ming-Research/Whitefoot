@@ -86,23 +86,21 @@ theorem binds_at_cursor {ctx : MemberCtx} {outside : List String} {own : ActId}
   rw [forms, Option.any_some]
   exact Bool.or_eq_true_iff.mpr (.inr (congrArg Bool.not external))
 
-/-- A derived site cannot use an external reference handback with
-this type reading. Explicit sites still need the transfer proof. -/
+/-- No derived loop hands a reference back: two iterations could each bind
+the name. -/
 theorem rejected_handback
     {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {cells : List String} {within : List (List SoloMember)}
+    {loop : SPos} {cells : List String} {within : List InnerSite}
     {outside : List String} {own : ActId} {name : String} {i : Nat}
-    (atCursor : ((boundRefs f m.region outside).filter
+    (atCursor : ((boundRefs f (SoloMember.iteration loop).region outside).filter
       fun n => (Place.binding own n).outsideCopies)[i]? = some name)
-    (external : (MemberCtx.of prm src f outer m cells within).inner.contains name = false)
-    (reference : ∀ t, (MemberCtx.of prm src f outer m cells within).tys.lookup name ≠ some (.owned t)) :
-    memberOf prm src f outer m cells within = none := by
-  have binds := binds_at_cursor (ctx := MemberCtx.of prm src f outer m cells within)
+    (external : (MemberCtx.of prm src f outer (.iteration loop) cells within).inner.contains name = false)
+    (reference : ∀ t, (MemberCtx.of prm src f outer (.iteration loop) cells within).tys.lookup name ≠
+      some (.owned t)) :
+    memberOf prm src f outer (.iteration loop) cells within = none := by
+  have binds := binds_at_cursor (ctx := MemberCtx.of prm src f outer (.iteration loop) cells within)
     atCursor external reference
-  cases m with
-  | statement first pos =>
-    cases info : posInfo f pos <;> simp [memberOf, info, binds]
-  | iteration loop => simp [memberOf, binds]
+  simp [memberOf, binds]
 
 #print axioms rejected_handback
 #print axioms binds_at_cursor
