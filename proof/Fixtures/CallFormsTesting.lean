@@ -219,9 +219,9 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "
 
 #eval expectNone "nested calls in if alone"
-  (ends (nestedGuard "value^ != 0_u8") (news 1) 5 [("main", "cell")] (allEnded 1))
+  (ends (nestedGuard "value^ != 0_u8") (news 1) 5 [("main", binderName "cell" [0])] (allEnded 1))
 #eval expectNone "nested calls in when and if"
-  (ends (nestedGuard "ready(p: value)") (news 1) 5 [("main", "cell")] (allEnded 1))
+  (ends (nestedGuard "ready(p: value)") (news 1) 5 [("main", binderName "cell" [0])] (allEnded 1))
 
 /-- Library calls in an atomic block, the last of its statements a discarded
 one, so that the statement completes after the release of its result
