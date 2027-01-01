@@ -198,6 +198,83 @@ theorem StatementReader.written_groups {s : StatementReader} {use : CallUse} {j 
   rw [writtenOffsets, ite_eq_left mode]
   exact order
 
+private theorem flat_position {α β : Type} {xs : List α} {f : α → List β}
+    {i j : Nat} {x : α} {y : β} (atX : xs[i]? = some x) (atY : (f x)[j]? = some y) :
+    (xs.flatMap f)[((xs.take i).flatMap f).length + j]? = some y := by
+  induction xs generalizing i with
+  | nil => cases atX
+  | cons a xs ih =>
+    cases i with
+    | zero =>
+      change some a = some x at atX
+      cases atX
+      obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atY
+      rw [List.take_zero, List.flatMap_nil, List.length_nil, Nat.zero_add,
+        List.flatMap_cons, List.getElem?_append_left lt]
+      exact atY
+    | succ i =>
+      simp only [List.take_succ_cons, List.flatMap_cons, List.length_append, Nat.add_assoc]
+      rw [List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+      exact ih atX
+
+private theorem indexed_position {α : Type} {xs : List α} {i : Nat} {x : α}
+    (hit : xs[i]? = some x) : (Modules.indexed xs)[i]? = some (i, x) := by
+  obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp hit
+  unfold Modules.indexed
+  rw [List.getElem?_eq_getElem (by simpa using lt), List.getElem_zip, List.getElem_range]
+
+/-- The target at position l of read k in argument i lands after all
+earlier arguments and the earlier reads in that argument. Empty groups
+still have an occurrence number. Equal paths do not merge. -/
+theorem StatementReader.WrittenGroups.positions {s : StatementReader} {use : CallUse} {j prior : Nat}
+    {callee : Boundary Ty RelClause} {c : Modules.CallW} {site : CallSite}
+    {w : ReadRecords.Where} {ck : List Tree}
+    (groups : s.WrittenGroups use j prior callee c site w ck)
+    (clean : (ReadRecords.readCall w (.node "call" ck)).2.unread = []) :
+    ∃ inputs : List ActualArg, inputs.length = (callArgs ck).length ∧
+      site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i,a) => a.borrowOffsets.map (i, ·)) ∧
+      ∀ (i : Nat) label atom, (callArgs ck)[i]? = some (label, atom) →
+        ∃ a actual, (ReadRecords.readAtom w atom).1 = some a ∧
+          c.args[i]? = some (label.getD "", a) ∧ inputs[i]? = some actual ∧
+          ∀ p, a = .borrow p →
+          ∃ gs : List ActualPlaces,
+            gs.length = ((offsetsOf atom).flatMap fun t => atomReads t.size t).length ∧
+            actual.borrowOffsets = gs.flatMap (·.paths) ∧
+            ∀ (k : Nat) t, ((offsetsOf atom).flatMap fun u => atomReads u.size u)[k]? = some t →
+              ∃ place tree fuel g, offsetPlace t = some tree ∧ tree.size ≤ fuel ∧
+                (ReadRecords.placeAt fuel w tree).1 = place ∧
+                (ReadRecords.placeAt fuel w tree).2.unread = [] ∧
+                gs[k]? = some g ∧ use.places.read place = some g ∧
+                s.reader.points.flow.atOccurrence j prior = some use.state ∧ s.Expansion use place g.paths ∧
+                ∀ (l : Nat) path, g.paths[l]? = some path →
+                  site.borrowOffsets[(((Modules.indexed inputs).take i).flatMap
+                    (fun (n,v) => v.borrowOffsets.map (n, ·))).length +
+                    (((gs.take k).flatMap (·.paths)).length + l)]? = some (i,path) := by
+  obtain ⟨inputs, count, flat, each⟩ := groups
+  refine ⟨inputs, count, flat, ?_⟩
+  intro i label atom arg
+  obtain ⟨formal, a, actual, gs, _, read, encoded, pos, size, paths, expand, order, _⟩ :=
+    each i label atom arg
+  refine ⟨a, actual, read, encoded, pos, ?_⟩
+  intro p borrow
+  have paired := order clean p borrow
+  refine ⟨gs, ?_, paths, ?_⟩
+  · obtain ⟨pairs, left, right, _⟩ := paired
+    rw [size, ← right, ← left, List.length_map, List.length_map]
+  intro k t hit
+  obtain ⟨place, tree, fuel, atPlace, syntaxTree, depth, found, quiet⟩ :=
+    ReadRecords.OffsetOrder.at_index paired hit
+  obtain ⟨g, atGroup, resolved, state, targets⟩ := expand k place atPlace
+  refine ⟨place, tree, fuel, g, syntaxTree, depth, found, quiet, atGroup, resolved, state, targets, ?_⟩
+  intro l path target
+  have inside := flat_position (f := ActualPlaces.paths) atGroup target
+  rw [flat]
+  refine flat_position (xs := Modules.indexed inputs) (f := fun (n,v) => v.borrowOffsets.map (n, ·))
+    (indexed_position pos) ?_
+  change (actual.borrowOffsets.map (i, ·))[_]? = _
+  rw [paths, List.getElem?_map, inside]
+  rfl
+
 /-- The declaration used by the final call supplies the names, while
 the expression at the original result ordinal supplies the labels.
 Keep the grammar's truth-row alternative explicit. -/
