@@ -112,4 +112,50 @@ theorem window_arguments {tc : TypeCells Ty} {app : Application} {sel : Speciali
   rw [names]
   exact List.mem_append_left _ mem
 
+/-- The reference arguments in declaration order, after redirection by
+the strand that actually runs the supplied row. -/
+def physicalOperands (st : Strand SourcePt) (hs : List Held) : List Place :=
+  hs.filterMap fun
+    | .ref q _ => some (st.reached q)
+    | _ => none
+
+def operandMode (p : BoundaryParam Ty) (h : Held) : Prop :=
+  (p.mode == .ref) = match h with
+    | .ref .. => true
+    | _ => false
+
+theorem operand_order {ps : List (BoundaryParam Ty)} {hs : List Held}
+    {s : Store} {st : Strand SourcePt} {act : ActId} {op : WinOp}
+    (kept : (op == .freeEmpty) = false)
+    (reads : (ps.map fun p => s.get? (st.reached (Place.binding act p.name))) = hs.map some)
+    (mode : ∀ p h, (p, h) ∈ ps.zip hs → operandMode p h)
+    (allowed : ∀ p ∈ ps, Access.admitted { kind := .read, place := st.reached (Place.binding act p.name) }
+      st.reach.holding = true) :
+    (ps.filterMap fun p => if p.mode == .ref || op == .freeEmpty then some p.name else none).mapM
+      (windowOperand s st act op) = some (physicalOperands st hs) := by
+  induction ps generalizing hs with
+  | nil => cases hs <;> first | rfl | cases reads
+  | cons p ps ih =>
+    cases hs with
+    | nil => cases reads
+    | cons h hs =>
+      simp only [List.map_cons, List.cons.injEq] at reads
+      have rest := ih reads.2 (fun x y mem => mode x y (List.mem_cons_of_mem _ mem))
+        (fun x mem => allowed x (List.mem_cons_of_mem _ mem))
+      have head := mode p h (List.mem_cons_self ..)
+      have admitted := allowed p (List.mem_cons_self ..)
+      unfold operandMode at head
+      rw [kept] at rest
+      rw [List.filterMap_cons, kept, Bool.or_false, head]
+      cases h with
+      | owned | range => exact rest
+      | ref q ks =>
+        have one : windowOperand s st act op p.name = some (st.reached q) := by
+          simp [windowOperand, kept, admitted, reads.1]
+        change (p.name :: ps.filterMap (fun x =>
+          if x.mode == .ref || false then some x.name else none)).mapM
+            (windowOperand s st act op) = some (st.reached q :: physicalOperands st hs)
+        rw [List.mapM_cons, one, rest]
+        rfl
+
 end Kernel.Reader

@@ -868,6 +868,42 @@ theorem row_boundary_at (reach : Reaches c env (Machine.start c) m) (step : step
   rw [StepWalk.found_id look] at found
   exact found
 
+/-- Publication can merge earlier extents and change receivers, but
+keeps the operation and its ordered physical arguments. -/
+private theorem published_operation {f g : Frame P} {fs : List (Frame P)} {store : Store}
+    {ctl : Control P} {raw : WindowBoundary} (same : f.origin = g.origin)
+    (localEvent : windowBoundary c m.store store x f (g :: fs) ctl = some raw) :
+    ∃ b, (rowStamp c m store x f (g :: fs) ctl).boundary = some b ∧
+      b.operation = raw.operation ∧ b.operands = raw.operands ∧ b.direct = raw.direct ∧ b.caller = g.act := by
+  simp [rowStamp, localEvent, publishedWindow, same]
+
+/-- Identify an access of the operation itself. A return forwarding
+earlier changes has no matching application. The row index excludes
+bindings, while the boundary follows all events of this row. -/
+theorem row_operation_at (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some n)
+    (look : m.strand? s = some x) {f g : Frame P} {fs : List (Frame P)} {store : Store}
+    {evs : List RowEvent} {ctl : Control P} (ran : StepUses.Ran c m x f (g :: fs) store evs ctl)
+    (same : f.origin = g.origin)
+    (exit : (∃ vs, ctl = .ret vs) ∨ ∃ names releases next, ctl = .scopeExit names releases next)
+    {op : WinOp} {names : List String} {direct : Bool} {operands : List Place}
+    (entry : Code.windowEntry c f.point g.point = some (op, names, direct))
+    (args : names.mapM (windowOperand m.store x f.act op) = some operands)
+    (here : (RowEvent.accesses evs)[k]? = some a) :
+    (stepAccesses m n)[k]? = some (s, (rowStamp c m store x f (g :: fs) ctl).access a) ∧
+    ∃ b, (stepEvents m n)[evs.length]? = some { strand := s, origin := m.originOf s, kind := .window b } ∧
+      b.operation = some op ∧ b.operands = operands ∧ b.direct = direct ∧ b.caller = g.act := by
+  have app : windowApplication c m.store x f g = some (op, operands, direct) := by
+    simp [windowApplication, entry, args]
+  have localOp : ∃ raw, windowBoundary c m.store store x f (g :: fs) ctl = some raw ∧
+      raw.operation = some op ∧ raw.operands = operands ∧ raw.direct = direct := by
+    rcases exit with ⟨_, rfl⟩ | ⟨_, _, _, rfl⟩ <;> simp [windowBoundary, same, guard, app]
+  obtain ⟨raw, event, operation, places, mode⟩ := localOp
+  obtain ⟨b, record, opEq, argsEq, directEq, caller⟩ := published_operation (m := m) same event
+  obtain ⟨access, boundary⟩ := row_boundary_at reach step look ran record here
+  exact ⟨access, b, boundary, opEq.trans operation, argsEq.trans places, directEq.trans mode, caller⟩
+
+#print axioms row_operation_at
+
 /-- A physical access retains its row index after attribution. -/
 theorem row_listed (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some n)
     (look : m.strand? s = some x) {f : Frame P} {fs : List (Frame P)} {store : Store} {evs : List RowEvent}

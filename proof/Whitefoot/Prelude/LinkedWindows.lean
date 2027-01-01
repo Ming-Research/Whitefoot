@@ -93,6 +93,34 @@ private theorem retained_first {tc : TypeCells Ty} {fn : Fn Ty RelClause} {types
       split at built <;> cases built <;> intro a <;> rfl
   · cases built
 
+/-- The same selected definition determines the event's operation
+and the operand order. A resume point cannot stamp a second operation. -/
+theorem LinkedSites.window_operation {c : LinkedSites} {inv : Inventory} {inputs : Inputs}
+    {apps : List Application} {i : Nat} {app : Application} {sel : Specialization} {row : WindowRow}
+    (linked : sourceDefinitions inv inputs apps = some c.definitions)
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (lookup : windowRows.find? (·.op.spelling == sel.fn.name) = some row)
+    (caller : SourcePt) :
+    Code.windowEntry c (suppliedPt i) caller = some (row.op,
+      sel.fn.boundary.params.filterMap (fun p =>
+        if p.mode == .ref || row.op == .freeEmpty then some p.name else none), !c.indirect caller) ∧
+    Code.windowEntry c (resumePt i) caller = none := by
+  obtain ⟨orig, built, hd⟩ := linkDefinitions_selected linked index chosen
+  have made := window_builder lookup built
+  have op : orig.windowOp = some row.op := by
+    unfold supplyWindow at made
+    dsimp only at made
+    split at made
+    · split at made
+      · split at made <;> cases made <;> rfl
+      · split at made <;> cases made <;> rfl
+    · cases made
+  simp [Code.windowEntry, suppliedPoint?, suppliedPt, resumePt, hd, Definition.windowEntry,
+    op, supply_declaration built]
+
+#print axioms LinkedSites.window_operation
+
 theorem LinkedSites.window_entry {c : LinkedSites} {inv : Inventory} {inputs : Inputs}
     {apps : List Application} {i : Nat} {app : Application} {sel : Specialization} {row : WindowRow}
     (linked : sourceDefinitions inv inputs apps = some c.definitions)

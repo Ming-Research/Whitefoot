@@ -70,6 +70,29 @@ private theorem pairs (xs : List (String × Held)) :
   | nil => rfl
   | cons x xs ih => simp [ih]
 
+private theorem passedModes {ps : List (BoundaryParam Ty)} {vs : List Held}
+    {xs : List (String × Held)}
+    (pass : passArgs (ps.map fun p => (p.name, p.mode)) vs = .ok xs) :
+    ∀ p h, (p, h) ∈ ps.zip (xs.map Prod.snd) → Reader.operandMode p h := by
+  induction ps generalizing vs xs with
+  | nil => simp
+  | cons p ps ih =>
+    cases vs with
+    | nil => cases pass
+    | cons h hs =>
+      rw [List.map_cons, passArgs] at pass
+      split at pass
+      · cases pass
+      · rename_i tail rest
+        cases mode : p.mode <;> rw [mode] at pass <;> cases h <;> cases pass
+        all_goals
+          intro q v mem
+          rcases List.mem_cons.mp mem with eq | later
+          · cases eq
+            unfold Reader.operandMode
+            rw [mode] <;> rfl
+          · exact ih rest q v later
+
 /-- The static token may come from either an ordinary or a relocated
 member call. Use its binding proof on the actual refreshed target. -/
 theorem installedCall {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSites}
@@ -97,7 +120,8 @@ theorem installedCall {R : Reader} {src : SourceProgram} {env : Env} {c : Linked
       supply (executionCells r.built.parts.inv env.inputs) env.inputs sel.fn app.types sel.consts
         (suppliedPt i) (resumePt i) = some (orig : Definition SourcePt) ∧
       target = suppliedTarget (executionCells r.built.parts.inv env.inputs) app i { sel.fn with name := app.id } ∧
-      Code.rowAt (R.startedFor src env start formed prepared) entry act = orig.first act := by
+      Code.rowAt (R.startedFor src env start formed prepared) entry act = orig.first act ∧
+      ∀ p h, (p, h) ∈ sel.fn.boundary.params.zip sent → Reader.operandMode p h := by
   have present := targetPresent read library params prepared caller off
   rw [lookup] at present
   obtain ⟨target, actual⟩ := Option.isSome_iff_exists.mp present
@@ -117,10 +141,12 @@ theorem installedCall {R : Reader} {src : SourceProgram} {env : Env} {c : Linked
     rw [← names, pairs]
     exact bound
   refine ⟨target, xs.map Prod.snd, i, app, sel, orig, actual, ?_, order, ?_, point, idx,
-    named, chosen, made, selected, row act⟩
+    named, chosen, made, selected, row act, ?_⟩
   · simpa only [List.length_map] using congrArg List.length names
   · rw [← order]
     exact (begins.callBindings ran).2
+  · rw [selected] at pass
+    exact passedModes (ps := sel.fn.boundary.params) pass
 
 /-- Recover the token and all bindings from the ordinary caller's
 actual call. A relocated member can instead supply its token to
@@ -153,7 +179,8 @@ theorem installedOrdinary {R : Reader} {src : SourceProgram} {env : Env} {c : Li
       supply (executionCells r.built.parts.inv env.inputs) env.inputs sel.fn app.types sel.consts
         (suppliedPt i) (resumePt i) = some (orig : Definition SourcePt) ∧
       target = suppliedTarget (executionCells r.built.parts.inv env.inputs) app i { sel.fn with name := app.id } ∧
-      Code.rowAt (R.startedFor src env start formed prepared) entry act = orig.first act := by
+      Code.rowAt (R.startedFor src env start formed prepared) entry act = orig.first act ∧
+      ∀ p h, (p, h) ∈ sel.fn.boundary.params.zip sent → Reader.operandMode p h := by
   obtain ⟨off, path, old, token, lookup, kind, binds⟩ :=
     issuedToken read library params prepared accepts reads caller outside atCall ran
       (.inl ⟨dests, next, rfl⟩)
