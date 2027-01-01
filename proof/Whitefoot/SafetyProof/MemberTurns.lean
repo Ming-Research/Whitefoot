@@ -149,11 +149,33 @@ theorem history_static (h : A.run.Static) : (Q).Static :=
 
 #print axioms history_static
 
+/-- Even an intermediate step uses the capture evidence for the
+actual pair it expands. No evidence is needed for an edge out of last. -/
+theorem history_carries
+    (checked : ∀ y zs, y :: zs <:+ last :: xs → MemberBoundary A sizes y)
+    (kept : ∀ u v ys src, v :: u :: ys <:+ last :: xs → stepAt A.code A.env u src = some v →
+      CapturesKeptOn A.code A.env A.tc A.pr A.prog A.nodeOf A.val u v src)
+    (a : Machine (Point SourcePt)) (src : StepSource) (b : Machine (Point SourcePt)) :
+    (Q).Carries a src b := by
+  apply captures_of_turn (R := A) (sizes := sizes) (last := last) (goes := edges)
+  rintro ⟨u, v, ys, sub, turn⟩
+  have before := checked u ys ((List.suffix_cons v _).trans sub)
+  have after := checked v _ sub
+  have step : stepAt A.code A.env u src = some v := by
+    rcases turn with direct | ⟨t, piece⟩
+    · exact direct.1.1
+    · rw [piece.2.2.2.1]
+      exact piece.2.1.1
+  refine ⟨u, v, originalPath A sizes before.path, step, before.stacks, after.stacks,
+    after.limit, kept u v ys src sub step, ?_⟩
+  exact turn.imp_left fun direct => ⟨direct.2.1, direct.2.2.1⟩
+
+#print axioms history_carries
+
 /-- Checks still needed on the projected path. There is no choice
 of an unrelated transition relation in these obligations. -/
 structure HistoryChecks : Prop where
   rows : ∀ y, (Q).StrictlyBefore (view last) y → (Q).RealizesAt y
-  links : ∀ a src b, (Q).Crossed (view last) a src b → (Q).Carries a src b
   current : (Q).RealizesAt (view last)
 
 theorem history_reached (ex : Execution A.code A.env (last :: xs))
@@ -161,12 +183,15 @@ theorem history_reached (ex : Execution A.code A.env (last :: xs))
     (checked : ∀ y zs, y :: zs <:+ last :: xs → MemberBoundary A sizes y)
     (checks : A.run.Static)
     (constants : constantsHeld A.tc A.prog (Machine.start A.code).store = true)
+    (kept : ∀ u v ys src, v :: u :: ys <:+ last :: xs → stepAt A.code A.env u src = some v →
+      CapturesKeptOn A.code A.env A.tc A.pr A.prog A.nodeOf A.val u v src)
     (h : HistoryChecks A sizes last xs) :
     (Q).ReachedWith (fun _ => True) (view last) := by
   have path := history_passes A sizes last xs ex timed checked (List.suffix_refl _)
   have sound := history_sound A sizes last xs ex timed checked
   have static := history_static A sizes last xs checks
-  have arrived := SeqRun.Arrived.of_past static ⟨sound, path⟩ constants h.rows h.links
+  have arrived := SeqRun.Arrived.of_past static ⟨sound, path⟩ constants h.rows
+    (fun a src b _ => history_carries A sizes last xs checked kept a src b)
   exact arrived.source h.current trivial (fun _ _ _ _ _ _ => trivial)
 
 #print axioms history_reached

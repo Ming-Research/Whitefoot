@@ -305,6 +305,11 @@ theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event �
     (checks : letI := R.bodyTypes i.src; (i.real d).run.Static)
     (constants : letI := R.bodyTypes i.src;
       constantsHeld (R.cells i.src) (R.bodies i.src) (Machine.start i.code : Machine SourcePt).store = true)
+    (kept :
+      letI := R.bodyTypes i.src
+      let A := i.real d
+      ∀ u v ys src, v :: u :: ys <:+ xs → stepAt A.code A.env u src = some v →
+        CapturesKeptOn A.code A.env A.tc A.pr A.prog A.nodeOf A.val u v src)
     (members : ∀ u ys, u :: ys <:+ xs →
       (∃ y st g act, RunningFrame i.code i.env u y st g ∧ g.point.caller = some (.call act)) →
       RowEvidence i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal u)
@@ -343,7 +348,7 @@ theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event �
   have sub := before.trans (List.suffix_cons m xs)
   have reach := InOrder.history_reached A sizes n later (execution_suffix _ n later ex sub)
     (timed.suffix sub) (fun y zs part => boundaries y zs (part.trans before))
-    checks constants localChecks
+    checks constants (fun y z zs source part => kept y z zs source (part.trans before)) localChecks
   have boundary := boundaries n later before
   have startAt := InOrder.originalPath A sizes boundary.path
   have rows := atRow n later before
