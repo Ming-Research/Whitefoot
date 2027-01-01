@@ -1799,25 +1799,45 @@ theorem atomic_steps (inv : FrameStep.Inv m) (mem : x ∈ m.strands) (hend : m.e
   · split at h
     · cases h
     · split at h
-      · cases h
-      · cases h
-        have fields := goto_fields ({ x with
-          steps := x.steps + 1, mode := .run, holding := header.held o, readOnly := header.readOnly } : Strand P) next
-        exact Steps.keep inv mem live (X := ({ x with
-            steps := x.steps + 1, mode := .run, holding := header.held o, readOnly := header.readOnly } : Strand P).goto next)
-          (by (simp only [Strands.setStrand_strands, Machine.emit_strands, hp, live]) <;> rfl) (StepWalk.goto_id _ _) fields.1
-          (fields.2.1.trans live) fields.2.2.1 (keys_goto _ _) (by rw [StepWalk.goto_pending])
-          (by rw [fields.2.2.2, hm]; exact fun _ => rfl) (fun org => org_goto next org)
-          (by show (Machine.emit _ _ _).store.acts = _; rw [Machine.emit_store])
-          (fun _ => by show Still _ (Machine.emit _ _ _).store; rw [Machine.emit_store]; exact .refl)
-          (fun _ k d w nx v h => by rw [fields.2.2.2] at h; cases h)
+      · rename_i name _
+        split at h
+        · cases h
+        · split at h
+          · cases h
+          · rename_i f _ _
+            cases h
+            let running : Strand P := { x with
+              steps := x.steps + 1, mode := .run, holding := header.held o, readOnly := true
+              waitStates := none, waitTurn := none
+              attempt := some { target := o, header, entry := next, frames := x.frames,
+                receiver := f.act, name, origin := f.origin, base := m.counts f.origin } }
+            have fields := goto_fields running next
+            exact Steps.keep inv mem live (X := running.goto next)
+              (by (simp only [Strands.setStrand_strands, hp, live]) <;> rfl)
+              (StepWalk.goto_id _ _) fields.1 (fields.2.1.trans live) fields.2.2.1
+              (keys_goto _ _) (by rw [StepWalk.goto_pending])
+              (by rw [fields.2.2.2, hm]; exact fun _ => rfl) (fun org => org_goto next org)
+              rfl (fun _ => .refl) (fun _ k d w nx v h => by rw [fields.2.2.2] at h; cases h)
       · split at h
         · cases h
-          exact Steps.keep inv mem live (X := { x with steps := x.steps + 1, mode := .atomic o header [] next })
-            (by (simp only [Strands.setStrand_strands, hp, live]) <;> rfl) rfl rfl live rfl rfl rfl (by rw [hm]; exact fun _ => rfl) (fun h => h)
-            rfl (fun _ => .refl)
-            (fun _ k d w nx v h => by cases h)
         · cases h
+          have fields := goto_fields ({ x with
+            steps := x.steps + 1, mode := .run, holding := header.held o, readOnly := header.readOnly } : Strand P) next
+          exact Steps.keep inv mem live (X := ({ x with
+              steps := x.steps + 1, mode := .run, holding := header.held o, readOnly := header.readOnly } : Strand P).goto next)
+            (by (simp only [Strands.setStrand_strands, Machine.emit_strands, hp, live]) <;> rfl) (StepWalk.goto_id _ _) fields.1
+            (fields.2.1.trans live) fields.2.2.1 (keys_goto _ _) (by rw [StepWalk.goto_pending])
+            (by rw [fields.2.2.2, hm]; exact fun _ => rfl) (fun org => org_goto next org)
+            (by show (Machine.emit _ _ _).store.acts = _; rw [Machine.emit_store])
+            (fun _ => by show Still _ (Machine.emit _ _ _).store; rw [Machine.emit_store]; exact .refl)
+            (fun _ k d w nx v h => by rw [fields.2.2.2] at h; cases h)
+        · split at h
+          · cases h
+            exact Steps.keep inv mem live (X := { x with steps := x.steps + 1, mode := .atomic o header [] next })
+              (by (simp only [Strands.setStrand_strands, hp, live]) <;> rfl) rfl rfl live rfl rfl rfl (by rw [hm]; exact fun _ => rfl) (fun h => h)
+              rfl (fun _ => .refl)
+              (fun _ k d w nx v h => by cases h)
+          · cases h
 
 /-- What a value a control passes on names, traced to the frame before the
 row. -/
@@ -2465,12 +2485,13 @@ theorem lends_reaches (reach : Reaches c env (Machine.start c) m) {d : ActId} (l
   · rintro a b src before ⟨al, alive, none'⟩ step
     have w := struct_reaches before
     have rel := FrameStep.stepAt_rel w.inv step
-    have al' : Allocated b d :=
-      ⟨Nat.lt_of_lt_of_le al.1 (rel.grow d.1).1, FrameStep.reservedGrow al.2 fun y => (rel.grow y).2⟩
     rcases taken w.inv w.nd w.org step with ⟨hs, ht⟩ | ⟨x, X, new, gone, B, look, moved, _⟩
-    · exact ⟨al', by rw [ht]; exact alive, by rw [hs]; exact none'⟩
+    · have kept : d ∈ b.store.acts := by rw [ht]; exact alive
+      exact ⟨rel.now.acts d kept, kept, by rw [hs]; exact none'⟩
     · have mem : x ∈ a.strands := List.mem_of_find?_eq_some look
-      refine ⟨al', (moved.acts d).mpr (.inr (.inr ⟨alive, fun ends => ?_⟩)), fun y hy own => ?_⟩
+      suffices d ∈ b.store.acts ∧ (∀ y ∈ b.strands, d ∉ owned y) from
+        ⟨rel.now.acts d this.1, this⟩
+      refine ⟨(moved.acts d).mpr (.inr (.inr ⟨alive, fun ends => ?_⟩)), fun y hy own => ?_⟩
       · rcases moved.turn.gone_owned (w.once x mem) d ends with ⟨own, _⟩ | ⟨i, e, joins, _⟩
         · exact none' x mem own
         · refine kids_named before x mem i (.inl joins) ?_
