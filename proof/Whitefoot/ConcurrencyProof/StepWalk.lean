@@ -311,6 +311,14 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   counts : ∀ {a m : Machine P} {o : StrandId} {k : Counts}, R a m → a.originOf s = o →
     k.acts = (m.counts o).acts → k.started = (m.counts o).started →
     (m.counts o).creations ≤ k.creations → R a (m.setCounts o k)
+  /-- A guard's final return, after dropping the callee and writing the
+  answer. The attempt and the stack come from the stepping strand. -/
+  guardReturn : ∀ {a m n : Machine P} {x st : Strand P} {g : GuardAttempt P}
+    {f : Frame P} {eff es : List Effect},
+    R a m → a.strand? s = some x → st.id = s → x.attempt = some g →
+    st.attempt = x.attempt → x.frames = f :: st.frames → st.pending = [] →
+    st.steps = x.steps + 1 → st.mode = .run → st.resultRelease = x.resultRelease →
+    st.holding = x.holding → finishGuard env.inputs.sharedOrder eff m st g = .next n es → Q a n
   /-- The activation a call begins, its events and its counts. -/
   call : ∀ {a m : Machine P} {y o : StrandId} {args : List (String × Held)}, R a m → a.originOf s = o →
     (∃ x, a.strand? s = some x) → R a ((({ m with store := bindArgs m.store (o, (m.counts o).acts) args } : Machine P).emit y
@@ -743,6 +751,25 @@ private theorem redirected_release {st : Strand P} {p : Place} {w : Owned → Li
   cases eq
   exact ⟨_, h⟩
 
+theorem resume (w : ControlWalk c env s R Q) (h : R a m)
+    (hs : a.strand? s = some x) {f : Frame P} {eff : List Effect} {dests : List Place}
+    (ok : resumeCaller env.inputs.sharedOrder eff m st dests = .next n es)
+    (hid : st.id = s) (e : x.frames = f :: st.frames) (hp : st.pending = [])
+    (steps : st.steps = x.steps + 1) (mode : st.mode = .run)
+    (release : st.resultRelease = x.resultRelease) (held : st.holding = x.holding)
+    (attempt : st.attempt = x.attempt) : Q a n := by
+  have ordinary : Q a (m.setStrand st) :=
+    w.set h hs hid (noLife_of_nil hp) (.tail e) (admitted_of_nil hp)
+      (.of_cons steps e) (.run mode hp release) (fun _ mem => .inl (held ▸ mem))
+  unfold resumeCaller at ok
+  rw [attempt] at ok
+  split at ok
+  · rename_i g current
+    split at ok
+    · exact w.guardReturn h hs hid current attempt e hp steps mode release held ok
+    · cases ok; exact ordinary
+  · cases ok; exact ordinary
+
 theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = some x)
     {f : Frame P} {callers : List (Frame P)} (e : x.frames = f :: callers)
     {ctl : Control P} {accs : List Access} {eff : List Effect}
@@ -753,7 +780,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
     (live : st.completed = false) (hr : st.reach = x.reach) (hh : st.holding = x.holding)
     (counted : ∀ y, m.counts y = a.counts y)
     (owed : x.pending = []) (before : x.mode = .run)
-    (redirect : st.redirect = x.redirect) : Q a n := by
+    (redirect : st.redirect = x.redirect) (attempt : st.attempt = x.attempt) : Q a n := by
   have leave : Drops a s f.act := ⟨x, hs, .inr (.inr ⟨owed, before, f, callers, e, rfl⟩)⟩
   have writes : st.writes = x.writes := by unfold Strand.writes; rw [hr]
   have own : ∃ x, a.strand? s = some x ∧ st.writes = x.writes := ⟨x, hs, writes⟩
@@ -806,12 +833,8 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
           (admitted rfl) (adv rfl) (.run running hp same) (take rfl))
       | (rename_i _ hw; have out := w.writes (w.drop exit leave (by
            rw [Machine.emit_store]
-           exact checked (fun none => by first | (cases none; done) | simp_all) (by assumption))) hw own; cases ok
-         first
-           | exact w.set out hs hid owesNone (.tail e)
-               (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
-           | (subst_vars; exact w.set out hs rfl owesNone (.tail e)
-               (admitted rfl) (adv rfl) (.run running hp same) (take rfl)))
+           exact checked (fun none => by first | (cases none; done) | simp_all) (by assumption))) hw own
+         exact w.resume out hs ok hid e hp hsteps running same hh attempt)
   case tail entry args rel =>
     split at ok
     · cases ok
@@ -993,42 +1016,61 @@ theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a a) (hs : a.strand? s 
     · cases ok
     · rename_i free
       split at ok
-      · cases ok
-      · rename_i reads test
-        cases ok
-        refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames hsteps hfr) ?_ ?_
-        · refine w.emit h ?_ ?_
-          · intro k hk
-            rcases List.mem_append.mp hk with hk | hm
-            · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
-              rfl
-            · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hm
-              exact testReads_claim test (by simp) r hr
-          · intro k hk
-            rcases List.mem_append.mp hk with hk | hm
-            · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
-              rfl
-            · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hm
-              have read : r.kind = .read := evalTest_reads test (by simp) r hr
-              simp [EvKind.writes, Access.writes, read]
-        · rw [goto_id]; exact hid
-        · rw [goto_pending]; exact owesNone
-        · refine FramesFrom.goto ?_ _
-          exact .of_eq hfr
-        · exact admitted_of_nil (by rw [goto_pending]; exact hp)
-        · apply FunctionsFrom.run
-          · unfold Strand.goto; split <;> rfl
-          · rw [goto_pending]; exact hp
-          · rw [goto_resultRelease]; exact same
-        · intro q hq
-          rw [goto_holding] at hq
-          exact .inr fun y hy ne held => free (List.any_eq_true.mpr
-            ⟨q, hq, List.any_eq_true.mpr ⟨y, hy, by simp [hid, ne, held]⟩⟩)
       · split at ok
         · cases ok
-          exact w.set h hs hid owesNone (.of_eq hfr) (admitted_of_nil (by exact hp)) adv
-            (.again old rfl hfr hp same) (take rfl)
+        · split at ok
+          · cases ok
+          · cases ok
+            refine w.set h hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames hsteps hfr) ?_ ?_
+            · rw [goto_id]; exact hid
+            · rw [goto_pending]; exact owesNone
+            · exact FramesFrom.goto (.of_eq hfr) _
+            · exact admitted_of_nil (by rw [goto_pending]; exact hp)
+            · apply FunctionsFrom.run
+              · unfold Strand.goto; split <;> rfl
+              · rw [goto_pending]; exact hp
+              · rw [goto_resultRelease]; exact same
+            · intro q hq
+              rw [goto_holding] at hq
+              exact .inr fun y hy ne held => free (List.any_eq_true.mpr
+                ⟨q, hq, List.any_eq_true.mpr ⟨y, hy, by simp [hid, ne, held]⟩⟩)
+      · split at ok
         · cases ok
+        · rename_i reads test
+          cases ok
+          refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames hsteps hfr) ?_ ?_
+          · refine w.emit h ?_ ?_
+            · intro k hk
+              rcases List.mem_append.mp hk with hk | hm
+              · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+                rfl
+              · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hm
+                exact testReads_claim test (by simp) r hr
+            · intro k hk
+              rcases List.mem_append.mp hk with hk | hm
+              · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+                rfl
+              · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hm
+                have read : r.kind = .read := evalTest_reads test (by simp) r hr
+                simp [EvKind.writes, Access.writes, read]
+          · rw [goto_id]; exact hid
+          · rw [goto_pending]; exact owesNone
+          · refine FramesFrom.goto ?_ _
+            exact .of_eq hfr
+          · exact admitted_of_nil (by rw [goto_pending]; exact hp)
+          · apply FunctionsFrom.run
+            · unfold Strand.goto; split <;> rfl
+            · rw [goto_pending]; exact hp
+            · rw [goto_resultRelease]; exact same
+          · intro q hq
+            rw [goto_holding] at hq
+            exact .inr fun y hy ne held => free (List.any_eq_true.mpr
+              ⟨q, hq, List.any_eq_true.mpr ⟨y, hy, by simp [hid, ne, held]⟩⟩)
+        · split at ok
+          · cases ok
+            exact w.set h hs hid owesNone (.of_eq hfr) (admitted_of_nil (by exact hp)) adv
+              (.again old rfl hfr hp same) (take rfl)
+          · cases ok
 
 /-- The step of a strand that owes nothing and runs no row: a join, the
 return of a host call or a step at an atomic statement. -/
@@ -1108,7 +1150,7 @@ theorem rows (w : StepWalk c env s R Q) (h : R a a) (ok : rowStep c env a st = .
     (hfr : st.frames = x.frames) (hsteps : st.steps = x.steps + 1) (running : st.mode = .run)
     (same : st.resultRelease = x.resultRelease) (live : st.completed = false)
     (hr : st.reach = x.reach) (hh : st.holding = x.holding)
-    (owed : x.pending = []) (before : x.mode = .run) (redirect : st.redirect = x.redirect) : Q a n := by
+    (owed : x.pending = []) (before : x.mode = .run) (redirect : st.redirect = x.redirect) (attempt : st.attempt = x.attempt) : Q a n := by
   unfold rowStep at ok
   split at ok
   · cases ok
@@ -1123,7 +1165,7 @@ theorem rows (w : StepWalk c env s R Q) (h : R a a) (ok : rowStep c env a st = .
       exact w.controls (st := windowStrand st callers ctl b)
         (w.row (stamp := rowStamp c a store st f callers ctl) h hrow ⟨x, hs, hr⟩) hs e ok hid hp hfr ho hsteps running same
         (fun _ hall => own_execRow_finishes _ hall hrow) live hr hh
-        (fun y => by rw [Strands.noteClaims_counts, counts_emit] <;> rfl) owed before redirect
+        (fun y => by rw [Strands.noteClaims_counts, counts_emit] <;> rfl) owed before redirect attempt
 
 theorem strandStep (w : StepWalk c env s R Q) (h : R m m) (ok : stepStrand c env m s = .next n es) : Q m n := by
   obtain ⟨live, ⟨x, hs, active⟩, room⟩ := stepStrand_next_shape ok
@@ -1137,7 +1179,7 @@ theorem strandStep (w : StepWalk c env s R Q) (h : R m m) (ok : stepStrand c env
     by_cases mode : x.mode = .run
     · simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at ok
       simp only [hp, mode] at ok
-      exact w.rows h ok hid (by simp) hs rfl rfl rfl rfl rfl rfl rfl hp mode rfl
+      exact w.rows h ok hid (by simp) hs rfl rfl rfl rfl rfl rfl rfl hp mode rfl rfl
     · exact w.modes h hs hp mode ok
 
 /-- A step of `s` from `m` ends in a machine `Q m` relates to, where `R m m`

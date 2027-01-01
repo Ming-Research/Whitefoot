@@ -679,6 +679,16 @@ def finishGuard (order : List StrandId) (eff : List Effect) (m : Machine P) (st 
         waitTurn := if answer then some m.shared else none }
       .next ((a.retire m).setStrand retry) eff
 
+/-- A return to the guard's result binding decides the attempt. Every other
+return, including one nested inside the guard, resumes its caller. -/
+def resumeCaller (order : List StrandId) (eff : List Effect) (m : Machine P)
+    (st : Strand P) (dests : List Place) : StrandStep P :=
+  match st.attempt with
+  | some a =>
+    if dests.any (fun d => d.root == a.result) then finishGuard order eff m st a
+    else .next (m.setStrand st) eff
+  | none => .next (m.setStrand st) eff
+
 -- spec WAIT-2 6bb521decb5702e9
 -- spec WAIT-2 37c1d559b090ed8b
 -- spec WAIT-3 b831ecc6b88c2509
@@ -800,13 +810,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
         let m := m.dropActivation f.act
         match writePairs m s st.writes (if received then (dests.map st.reached).zip (results.map Held.owned) else []) with
         | .ok m =>
-          let resumed := { st with frames := g :: rest }
-          match st.attempt with
-          | some a =>
-            if dests.any (fun d => d.root == a.result) then
-              finishGuard env.inputs.sharedOrder eff m resumed a
-            else .next (m.setStrand resumed) eff
-          | none => .next (m.setStrand resumed) eff
+          resumeCaller env.inputs.sharedOrder eff m { st with frames := g :: rest } dests
         | .error e => .stop (.stuck e)
       | [] =>
         .next ((m.lastReturn s f.act).setStrand

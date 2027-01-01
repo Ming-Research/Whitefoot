@@ -312,9 +312,9 @@ theorem ArrivalState.get_surviving {P : Type} (w : ArrivalState P) (m n : Machin
     | nil => simp [get]
     | cons e rest ih =>
       by_cases same : e.1 = key
-      · cases h : a.ownsRecord key <;> simp [get, same, h, List.find?_cons, Option.any] at ih ⊢
+      · cases h : a.ownsRecord key <;> simp [get, same, h, Option.any] at ih ⊢
         exact ih
-      · cases h : a.ownsRecord e.1 <;> simp [get, same, h, List.find?_cons] at ih ⊢ <;> exact ih
+      · cases h : a.ownsRecord e.1 <;> simp [get, same, h] at ih ⊢ <;> exact ih
 
 /-- The records after each step of an execution, from machine `m` on to the
 machines `rest`, from the records `w` after the step into `m`. -/
