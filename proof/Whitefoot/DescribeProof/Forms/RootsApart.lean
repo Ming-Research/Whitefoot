@@ -10,7 +10,7 @@ A state's root is a binding of the function, the referent of one, the slot of a
 value a part move holds, or a root an edge's acts make for themselves
 (`RootTypes.Kinds`). None has the name of the temporary an assignment keeps a
 displaced value in, nor that of the slot of a call's result (`slots_apart`), nor
-that of the copy kept of a parameter's reference (`entries_apart`).
+that of the copy kept of a parameter's reference (`declared_entries_apart`).
 -/
 
 @[expose] public section
@@ -71,7 +71,7 @@ theorem slots_apart {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {p
   · exact .inl slot
   · exact .inr (want.kind slot)
 
-theorem entry_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+theorem declared_entry_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} {f : SourceFn} (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String}
     (known : Slot r ∨ Kinds f r) {y : String} (param : y ∈ f.params) : r ≠ entryName y := by
   have parts : (entryName y).toList = "$in".toList ++ y.toList := by
@@ -99,7 +99,7 @@ theorem entry_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : S
   · exact keyed _ _ eq
 
 /-- No root of a point's state is a parameter's entry copy. -/
-theorem entries_apart {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
+theorem declared_entries_apart {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) {fn : SourceFn} (hf : fn ∈ (R.source src).fns) {p : SourcePt}
     (named : p.fn = fn.name) (caller : p.caller = none) {st : State (R.setting src)}
     (state : R.stateAt src (SPt.of p) = some st) {r : String × String} (mem : r ∈ st.roots) {y : String}
@@ -108,7 +108,7 @@ theorem entries_apart {R : Reader} {src : SourceProgram} (accepts : R.Accepts sr
   obtain ⟨ver, found⟩ := Option.isSome_iff_exists.1 (ExitProof.lookup_isSome_of_mem (b := r.2) mem)
   obtain ⟨ty, there⟩ := StateProof.Writes.version_typed wf found
   have want := typed r.1 ty (rootTyOf_some found there)
-  refine entry_apart reads hf ?_ param
+  refine declared_entry_apart reads hf ?_ param
   by_cases slot : Slot r.1
   · exact .inl slot
   · exact .inr (want.kind slot)

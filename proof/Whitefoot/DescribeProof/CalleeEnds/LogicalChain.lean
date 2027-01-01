@@ -88,7 +88,7 @@ private theorem logical_chain_aux (pr : DescribePremises w permits src env start
       refine ⟨n, later, h, segment.starts, List.suffix_refl _, own.trans same, initial, ?_⟩
       have viewed : contractHistory W.call.act h.act a.trace atEnd.trace = atEnd.trace := by
         unfold contractHistory
-        rw [if_pos same]
+        rw [ite_eq_left same]
       rw [viewed, ← same]
       exact final
     · obtain ⟨a', b', since', old, z', g', store, events, args', rel, P, rest⟩ :=

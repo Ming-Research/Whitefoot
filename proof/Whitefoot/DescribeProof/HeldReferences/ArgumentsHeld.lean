@@ -172,7 +172,7 @@ theorem argument_scope (reads : R.Reads src) {pt : SourcePt} (plain : pt.caller 
     ⟨_, _, _, _, _, _, place, measure, names, _, _, _, _, _, _, dc, _, _, _, _, _, made, called', read⟩ |
     ⟨joins, _⟩ | ⟨_, _, _, _, _, ⟨place, measure⟩, ⟨_, names, _⟩, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
   · obtain rfl := Option.some.inj (called.symm.trans called')
-    have one := CallEdges.given_of measure (CallEdges.declared_tail made).1 read
+    have one := CallEdges.given_of measure (CallEdges.declared_tail made).1 read.1
     rw [place, names.names] at one
     rw [acts, given]
     exact ⟨_, dc, EntryCalls.rowNames_own own _ _, one⟩

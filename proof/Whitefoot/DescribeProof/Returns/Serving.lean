@@ -157,7 +157,7 @@ theorem Serving.valid (pr : DescribePremises w permits src env start received)
   refine ⟨?_, fun q ks eq => ?_⟩
   · refine (pr.validity _ _).1.trans ?_
     unfold contractHistory
-    rw [if_neg moved]
+    rw [ite_eq_right moved]
     exact S.ready.valid _ held ts copy targets
   subst eq
   cases targets

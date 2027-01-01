@@ -182,7 +182,7 @@ theorem transfer_end (pr : DescribePremises w permits src env start received)
     have same : Root.binding W.call.act (entryName y) = Root.binding old.readAct r'.1 := by
       rw [eq, whole]
       rfl
-    exact entries_apart pr.accepts pr.reads pr.laws mem named.symm plainM at_.state hr' hy (Root.binding.inj same).2.symm
+    exact declared_entries_apart pr.accepts pr.reads pr.laws mem named.symm plainM at_.state hr' hy (Root.binding.inj same).2.symm
   obtain ⟨hist, out', taken, keeps⟩ := taken_leaves_keeping pr.validity
     (fn.params.map fun y => Root.binding W.call.act (entryName y)) roots a2 T
     (FromCall (σ.applyAll before) info a1 a2 (bodyResult info h.act rs).held values) apart

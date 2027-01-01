@@ -520,7 +520,7 @@ theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (
   rcases CallEdges.symEdges_sited stands here (.inl call) with
       ⟨_, _, _, _, _, _, _, measure, _, _, _, _, _, _, _, _, _, _, _, _, _, made, _, read⟩ | ⟨_, _, empty⟩ | ⟨_, _, _, _, _, ⟨_, measure⟩, _, x, sited, _, same, acts⟩ |
       ⟨_, _, _, stage⟩
-  · exact (CallEdges.given_of measure (CallEdges.declared_tail made).1 read).rootless
+  · exact (CallEdges.given_of measure (CallEdges.declared_tail made).1 read.1).rootless
   · rw [empty]
     exact rootless_nil
   · rw [called] at same
@@ -550,7 +550,7 @@ theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (
       ⟨_, _, _, _, _, ⟨place, measure⟩, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
   · rw [called] at called'
     cases called'
-    have one := CallEdges.given_of measure (CallEdges.declared_tail made).1 read
+    have one := CallEdges.given_of measure (CallEdges.declared_tail made).1 read.1
     rw [place] at one
     rw [acts, given]
     exact ⟨_, _, one⟩

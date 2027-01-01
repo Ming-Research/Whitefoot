@@ -80,7 +80,7 @@ theorem history_leaves_keeping {hist : Array Event → σ.History} (reads : Read
       !(a.store.get? ⟨r, []⟩).any fun held => held.endedBy (.scopeEnd (a.leaving root)))
     ((st.roots.filterMap fun x => (a.place x.1).map (·.root)) ++ E)
   refine ⟨hist t, ?_, fun r mem => by
-    rw [(reads t r).1, valid r (List.mem_append_right _ mem), if_pos mem]⟩
+    rw [(reads t r).1, valid r (List.mem_append_right _ mem), ite_eq_left mem]⟩
   simp only [historyLeft, validAfter, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true, beq_iff_eq]
   intro r mem q at_
   refine .inr fun held there => ?_
@@ -106,7 +106,7 @@ theorem history_leaves_keeping {hist : Array Event → σ.History} (reads : Read
           | _ => simp [Store.get?, found] at there
     subst whole
     have now := valid qr (List.mem_append_left _ (List.mem_filterMap.2 ⟨r, mem, by simp [at_]⟩))
-    rw [if_neg (apart r mem ⟨qr, []⟩ at_)] at now
+    rw [ite_eq_right (apart r mem ⟨qr, []⟩ at_)] at now
     show σ.refValid (hist t) qr = (σ.refValid a.history qr && !held.endedBy (.scopeEnd (a.leaving root)))
     rw [(reads t qr).1, now]
     simp only [there, Option.any_some]

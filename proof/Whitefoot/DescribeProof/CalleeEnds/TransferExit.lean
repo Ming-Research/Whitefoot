@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.CalleeEnds.FinalStep
 public import Whitefoot.DescribeProof.EntryCalls
 public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.Forms.Carrying
 
 /-!
 # The end the code records after a transfer's call (part L8) [CALL-6]
@@ -94,7 +95,7 @@ theorem transfer_row (accepts : R.Accepts src) (reads : R.Reads src) (laws : Sta
       ∀ ty, ((R.stateParams src).declared f.name).map (·.resultTy) = some ty →
         Forwards (⟨x.value, x.info⟩ : SymExit) ty info := by
   obtain ⟨f, hf, named, s0, stands, fired⟩ := EntryCalls.row_fired accepts reads caller state
-    (EntryRows.source_begins (ph := 0) caller (fun no => no) ran)
+    (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) ran)
   obtain ⟨_, s, e, rowed, joins, kind, at_, transfers⟩ := fired
   obtain ⟨ck, kids, _, resolved⟩ := id transfers
   obtain ⟨ck0, own, same⟩ := EntryCalls.rowCall_own rowed.rewritten.carries at_ kids
