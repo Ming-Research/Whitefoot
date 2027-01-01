@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.CapturePrefix
+public import Whitefoot.OwnProofs.CountedRuns
 public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.OwnProofs.MemberRows
 public import Whitefoot.OwnProofs.Strands
@@ -331,6 +332,79 @@ theorem headerStoresOnEdge (d : RowPart C P T) {out : Store} {es : List RowEvent
 
 #print axioms headerStoresOnEdge
 
+section Projection
+
+open Strands
+
+variable {S : SeqRun C P T} {qs : Nat → Machine P} {sources : Nat → StepSource} {limit cut : Nat}
+
+/-- The row obligations at one index, including all other ready strands.
+The shared object facts are derived by the count induction. -/
+structure ProjectedTurn (S : SeqRun C P T) (q : Machine P) : Prop where
+  real : S.RealizesAt q
+  answers : S.AnswersAt q
+  keeps : S.RowsKeepHandlesAt q
+  quiet : S.HostValuesHoldNoHandleAt q
+  exits : S.ExitsWalkTheirTypeAt q
+  starts : S.StartsWalkTheirTypeAt q
+  types : S.RowsKeepHandleTypesAt q
+
+private theorem traceReached (start : S.At (qs 0)) (edges : S.Goes = CapturePrefix.traceEdges qs sources limit)
+    (upto : cut ≤ limit) (checks : S.Static)
+    (constants : constantsHeld S.tc S.prog (Machine.start S.code).store = true)
+    (waiting : ∃ waits, WaitsFormed waits S.prog) (plain : literalsWithoutHandles S.prog = true)
+    (turns : ∀ i ≤ cut, ProjectedTurn S (qs i))
+    (captures : ∀ i < cut, S.Carries (qs i) (sources i) (qs (i + 1))) : S.Reached (qs cut) := by
+  have reach : S.At (qs cut) :=
+    ⟨start.1, start.2.trans (CapturePrefix.tracePath edges (Nat.zero_le _) upto)⟩
+  have rows : ∀ u, S.UpTo (qs cut) u → ProjectedTurn S u := by
+    intro u here
+    obtain ⟨i, le, rfl⟩ := (CapturePrefix.traceUpTo start edges upto).mp here
+    exact turns i le
+  have crossed : ∀ u t v, S.Crossed (qs cut) u t v → S.Carries u t v := by
+    intro u t v edge
+    obtain ⟨i, lt, rfl, rfl, rfl⟩ := (CapturePrefix.traceCrossed start edges upto).mp edge
+    exact captures i lt
+  exact CountedRuns.reachedOn reach (checks.realizes (fun u h => (rows u h).real) crossed)
+    (fun u h => (rows u h).answers) constants (fun u h => (rows u h).keeps)
+    (fun u h => (rows u h).quiet) (fun u h => (rows u h).exits) (fun u h => (rows u h).starts)
+    waiting (fun u h => (rows u h).types) plain
+
+/-- Before judging the row at the cut, count handles using only rows at
+smaller indices and captures on edges already crossed. -/
+theorem countedAtCut (start : S.At (qs 0)) (edges : S.Goes = CapturePrefix.traceEdges qs sources limit)
+    (upto : cut ≤ limit) (checks : S.Static)
+    (constants : constantsHeld S.tc S.prog (Machine.start S.code).store = true)
+    (waiting : ∃ waits, WaitsFormed waits S.prog) (plain : literalsWithoutHandles S.prog = true)
+    (turns : ∀ i < cut, ProjectedTurn S (qs i))
+    (captures : ∀ i < cut, S.Carries (qs i) (sources i) (qs (i + 1)))
+    (live : (qs cut).ended = none) : HandlesCountedIn (qs cut) := by
+  have reach : S.At (qs cut) :=
+    ⟨start.1, start.2.trans (CapturePrefix.tracePath edges (Nat.zero_le _) upto)⟩
+  have rows : ∀ u, S.StrictlyBefore (qs cut) u → ProjectedTurn S u := by
+    intro u before
+    obtain ⟨i, lt, rfl⟩ := (CapturePrefix.traceBefore start edges upto).mp before
+    exact turns i lt
+  have arrived : S.Arrived (qs cut) := by
+    apply SeqRun.Arrived.of_past checks reach constants (fun u h => (rows u h).real)
+    intro u t v edge
+    obtain ⟨i, lt, rfl, rfl, rfl⟩ := (CapturePrefix.traceCrossed start edges upto).mp edge
+    exact captures i lt
+  have past : CountSteps.EvidenceBefore S (qs cut) := by
+    intro u v t atU step rest
+    obtain ⟨i, lt, rfl⟩ := (CapturePrefix.traceBefore start edges upto (u := u)).mp ⟨atU, v, t, step, rest⟩
+    have here := traceReached start edges (Nat.le_trans (Nat.le_of_lt lt) upto) checks constants waiting plain
+      (fun j le => turns j (Nat.lt_of_le_of_lt le lt)) (fun j h => captures j (Nat.lt_trans h lt))
+    have row := turns i lt
+    exact ⟨here, allAgree_of_agreeing returnAgrees S _ here, row.keeps, row.exits, row.quiet, row.starts⟩
+  obtain ⟨_, trail⟩ := HandleTypes.Trail.of_reaches reach
+  exact (CountSteps.trailed plain trail arrived past
+    (fun u v t atU step rest => (rows u ⟨atU, v, t, step, rest⟩).types) live).counted
+
+#print axioms countedAtCut
+
+end Projection
+
 /-- Recover the node and its original tape at an earlier header edge.
 The physical header has reached its destination. The subsequent
 launch need not have executed. -/
@@ -344,7 +418,7 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
     {names : List String} (physical : Valuation)
     {q : Machine P} {z : Strand P} {g : Frame P} {out : Store}
     {after : List RowEvent} {dest : SourcePt}
-    (reached : S.Reached q) (running : S.Running q s z g)
+    (running : S.Running q s z g)
     (actual : execRow st.reach (Code.rowAt started f.point f.act) m.store [] =
       .ok out after (.goto dest))
     (typed : SourceTyped x started.code S.tc S.pr S.prog nodes fns site)
@@ -366,6 +440,11 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
     {sources : Nat → StepSource}
     (first : qs 0 = Machine.start S.code) (atCut : q = qs cut) (upto : cut ≤ limit)
     (edges : S.Goes = CapturePrefix.traceEdges qs sources limit)
+    (checks : S.Static)
+    (constants : constantsHeld S.tc S.prog (Machine.start S.code).store = true)
+    (waiting : ∃ waits, WaitsFormed waits S.prog) (plain : literalsWithoutHandles S.prog = true)
+    (turns : ∀ i ≤ cut, ProjectedTurn S (qs i))
+    (captures : ∀ i < cut, S.Carries (qs i) (sources i) (qs (i + 1)))
     (history : ∀ i < limit, i < cut → HeaderStore ms turn (qs i).store)
     (physicalBounds : ∀ i ≤ turn, ∀ loc h, (ms i).store.get? loc = some h → h.counted)
     (retained : RetainedAt ms turn k)
@@ -381,12 +460,15 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
       nodeAt? S.tc S.prog S.pr n j = some (c, a, node) ∧
       RowAnswers S.tc st.reach (started.code.rowAt f.point f.act)
       (nodeTape (keyWidths physical).key c (x.runs n) a node) m.store := by
+  have start : S.At (qs 0) := by
+    rw [first]
+    exact running.1.1.start
+  have reached : S.Reached q := by
+    rw [atCut]
+    exact traceReached start edges upto checks constants waiting plain turns captures
   have prior : ∀ u, S.StrictlyBefore q u → ∀ loc h, u.store.get? loc = some h → h.counted := by
     intro u earlier
     rw [atCut] at earlier
-    have start : S.At (qs 0) := by
-      rw [first]
-      exact reached.2.2.1.start
     obtain ⟨i, lt, rfl⟩ := (CapturePrefix.traceBefore start edges upto).mp earlier
     exact (history i (Nat.lt_of_lt_of_le lt upto) lt).counts physicalBounds
   have physicalCounts : ∀ loc h, m.store.get? loc = some h → h.counted := by
