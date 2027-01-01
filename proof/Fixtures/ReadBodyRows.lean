@@ -133,6 +133,10 @@ def programs : List (String × String) := [
   ("a call in a result list", withMain ("fn same(x: u64) -> result: u64 pure { return x; } " ++
       "fn pair(n: u64) -> (x: u64, y: u64) pure { return same(x: n), n; }")
     "let (a, b) = pair(n: 3_u64);"),
+  ("owners and a call in a result list", withMain ("fn same(h: Shared<u64>) -> result: Shared<u64> pure { return move h; } " ++
+      "fn f(h: Shared<u64>, k: Shared<u64>) -> (x: Shared<u64>, y: Shared<u64>) pure { return same(h: move h), move k; }")
+    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
+      "let (c, d) = f(h: move a, k: move b);")),
   ("a call assigned and delivered", withMain ("fn same(x: u64) -> result: u64 pure { return x; } " ++
       "fn f(a: u64) -> result: u64 pure { let b = 2_u64; set b = same(x: a); " ++
       "let c = if b < 1_u64 { give same(x: b); } else { give b; } return c; }")
