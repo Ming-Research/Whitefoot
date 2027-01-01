@@ -102,7 +102,9 @@ theorem written_of_derived {ks : List Tree} (formed : Each GrammarTree (.node "p
   have below : Each GrammarTree s := formed.kid (List.mem_of_mem_drop mem)
   refine ⟨suffix, fun a offset => ?_⟩
   cases s with
-  | leaf t => cases suffix
+  | leaf t =>
+    have no : ("" : String) = "psuffix" := suffix
+    exact absurd no (by decide +kernel)
   | node prod sk =>
     cases (suffix : prod = "psuffix")
     cases offset with

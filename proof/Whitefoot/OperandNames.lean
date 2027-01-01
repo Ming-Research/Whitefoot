@@ -22,7 +22,7 @@ member's copy of a cell (`Reads.opened`), so each counts as itself
 
 namespace Kernel.PlaceWalk
 
-open ReferenceSelection (Hop Walk Holds)
+open ReferenceSelection (Hop)
 
 /-! ## The activation of each name -/
 
@@ -106,13 +106,14 @@ theorem hop_open {v : Valuation} {x z : Sel} {s : StepR String} {ds : List Place
   | element _ _ _ _ _ _ here => exact from_ _ (List.mem_of_getElem? here)
   | slice => exact fun q mem => from_ q (List.mem_of_mem_drop (List.mem_of_mem_take mem))
 
-theorem walk_open {v : Valuation} {x z : Sel} {ss : List (StepR String)} {ds : List Place} (walk : Walk v x ss z ds)
+theorem walk_open {v : Valuation} {x z : Sel} {ss : List (StepR String)} {ds : List Place}
+    (walk : ReferenceSelection.Walk v x ss z ds)
     (from_ : SelOpen x) : SelOpen z := by
   induction walk with
   | nil => exact from_
   | cons head _ ih => exact ih (hop_open head from_)
 
-theorem holds_open {h : Held} {x : Sel} (plain : h.Plain) (holds : Holds h x) : SelOpen x := by
+theorem holds_open {h : Held} {x : Sel} (plain : h.Plain) (holds : ReferenceSelection.Holds h x) : SelOpen x := by
   cases h with
   | owned v => exact holds.elim
   | ref p ks =>
