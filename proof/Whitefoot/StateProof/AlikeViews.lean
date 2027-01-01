@@ -150,6 +150,7 @@ theorem lengthAt_alike (h : FactsDiffer s t) (p : ActPath) : (t.lengthAt p).isSo
       cases path with
       | cons _ _ => exact whole
       | nil =>
+        dsimp only
         cases (s.targetsOf s.nodes.length ref).isEmpty with
         | true => rfl
         | false =>
@@ -166,6 +167,7 @@ theorem lengthAt_alike (h : FactsDiffer s t) (p : ActPath) : (t.lengthAt p).isSo
     cases path with
     | cons _ _ => exact whole
     | nil =>
+      dsimp only
       cases (s.targetsOf s.nodes.length ref).isEmpty with
       | true => rfl
       | false =>

@@ -89,7 +89,7 @@ theorem apply_selected {inv : Inventory} {ctx : List Bound} {o : Op} {targs tys 
       exact applied
     have there := List.mem_of_find?_eq_some found
     have decoded : (other.decode o targs ws).isSome = true :=
-      List.find?_some (p := fun row => (row.decode o targs ws).isSome) found
+      List.find?_some (p := fun row : ScalarRow => (row.decode o targs ws).isSome) found
     have here : row ∈ o.rows := by
       obtain ⟨inside, has, _⟩ := Op.select?_some selected
       exact List.mem_filter.mpr ⟨inside, has⟩

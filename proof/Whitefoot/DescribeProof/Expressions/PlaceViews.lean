@@ -383,8 +383,9 @@ theorem length_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     exact tyOf_of_mem (wf_parts wellS).1 mem
   rw [called] at content
   subst view
-  refine ⟨V, ⟨[], fun _ _ => rfl, wellS, readSpec_covers laws well wellS named.spec (by rw [content]; rfl) covers, content,
-    type, fun x h holds => ?_⟩, typed, long⟩
+  refine ⟨V, ⟨[], fun _ _ => rfl, wellS, readSpec_covers laws well wellS named.spec
+    (show (contentIn (evalAll σ v _) _).isSome = true by rw [content]; rfl) covers, content, type, fun x h holds => ?_⟩,
+    typed, long⟩
   obtain ⟨here, t, typeX, typedX⟩ := holds
   have has_ := has_of_tyOf typeX
   have apart : x ≠ st.unused "the base read" := by
@@ -421,8 +422,9 @@ theorem length_root (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     obtain ⟨ver, _, at_, _, _⟩ := versionType_spec type
     obtain ⟨node, V, mem, called, ofType, content, typedV, same⟩ :=
       private_held laws well made.new made.free named wellS (subscripts_has subs) at_ type unread known held
-    exact length_read laws well covers rfl made.new made.free named wellS mem called ofType content typedV
-      (same.trans long)
+    exact length_read laws well covers (p := ⟨.root root, path⟩)
+      (S := st.readMeasured (st.unused "the base read") root path "len") rfl made.new made.free named wellS mem called
+      ofType content typedV (same.trans long)
 
 /-- The judgments of a subscript below a place a reference leads to read the length of what
 the store has there. -/
@@ -478,8 +480,9 @@ theorem length_through (laws : StateLaws σ) {st : State σ} (well : st.WellForm
       obtain ⟨node, V, mem, called, ofType, content, typedV, same⟩ :=
         through_private laws well runs covers made.new made.free named wellS held refers one resolves kept leads got version
           measured whole typed long
-      exact length_read laws well covers rfl made.new made.free named wellS mem called ofType content typedV
-        (same.trans long)
+      exact length_read laws well covers (p := ⟨.through ref, path⟩)
+        (S := st.readMeasuredThrough (st.unused "the base read") ref path "len") rfl made.new made.free named wellS mem called
+        ofType content typedV (same.trans long)
 
 /-- A comparison of an operand with the length at a place holds of the operand's value and
 the length of what the store has there. -/
