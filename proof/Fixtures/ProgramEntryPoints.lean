@@ -38,8 +38,20 @@ def withHosts (source : SourceProgram) : SourceProgram :=
 
 def processGraph : SourceProgram := withHosts privateGraph
 
--- The other invocation form, on the private function of the same graph.
-def inputsGraph : SourceProgram := withHosts privateInputs
+/-- The other invocation form. The invocation value holds open directories,
+so a private entry that takes it must close them [PROV-6]. -/
+def inputsGraph (close : Bool := true) : SourceProgram :=
+  let source := entryGraph "std::process::ExitStatus" ("\nfn main(inputs: std::process::Inputs)" ++
+    if close then " -> status: std::process::ExitStatus pure waits {\n" ++
+      "  let std::process::Inputs(cwd: cwd_directory, handles: handles, ..) = move inputs;\n" ++
+      "  let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;\n" ++
+      "  std::fs::close_directory(factory: &handles, directory: move cwd);\n" ++
+      "  std::fs::close_directory_write(factory: &handles, directory: move cwd_write);\n" ++
+      "  return std::process::exit_status(code: 0_u8);\n}\n"
+    else Process.statusBody)
+  let graph := "pkg: [std::fs, std::process];\n\nentry one = pkg::first;\n\nentry two = pkg::second;\n"
+  withHosts { source with records := source.records.map fun r =>
+    if r.1 == ([], "modules.wfg") then (r.1, .graph, bytesOf graph) else r }
 
 def processPoint (name : String) (p : SourceProgram := processGraph) :=
   let choice := (selecting name).entry
@@ -60,6 +72,8 @@ def processPoint (name : String) (p : SourceProgram := processGraph) :=
 
 #guard hostRecords inputsGraph && inputsGraph.binds && inputsGraph.records.all record
 #guard processPoint "main" inputsGraph == (true, "main", "main", some (0, 0), some ("main", 0))
+-- Omitting the closes leaves the signature and the point, and acceptance fails.
+#guard processPoint "main" (inputsGraph false) == (false, "main", "main", some (0, 0), some ("main", 0))
 
 #guard moduleVerdict { programReader processGraph (selecting "main").entry 64 with selectedEntry := none }
   processGraph == .accept
