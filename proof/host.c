@@ -142,7 +142,7 @@ static void io_error(wf_io_error e) {
 
 /* Native objects are addressed by invocation-local numbers. A close
  * consumes its entry even when the operation reports an error. */
-enum kind { CLOSED, ADDRESS, LISTENER, STRING, PATH, FILE_READ };
+enum kind { CLOSED, ADDRESS, LISTENER, RECEIVE, SEND, STRING, PATH, FILE_READ };
 struct resource {
     uint64_t id;
     enum kind kind;
@@ -210,6 +210,13 @@ static void sleep_until(void) {
     fputs(result.tag ? "cancelled" : "unit", answers);
 }
 
+/* Match the leaf order of TcpConnection and AcceptedConnection. */
+static void connection(uint64_t id, wf_connection pair) {
+    retain(id, RECEIVE, pair.receive);
+    retain(id + 1, SEND, pair.send);
+    fputs("connection", answers);
+}
+
 static void dispatch_native(const char *fn) {
     if (!strcmp(fn, "net.socket_address_v4")) {
         uint64_t id = number();
@@ -219,25 +226,80 @@ static void dispatch_native(const char *fn) {
         wf__body_socket_address_v4(&address, octets[0], octets[1], octets[2], octets[3], (uint16_t)number());
         retain(id, ADDRESS, address);
         fputs("address", answers);
+    } else if (!strcmp(fn, "net.socket_address_v6")) {
+        uint64_t id = number();
+        uint16_t g[8];
+        for (int i = 0; i < 8; ++i) g[i] = (uint16_t)number();
+        wf_value address;
+        wf__body_socket_address_v6(&address, g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7],
+                                   (uint16_t)number());
+        retain(id, ADDRESS, address);
+        fputs("address", answers);
     } else if (!strcmp(fn, "net.tcp_listen")) {
         uint64_t id = number();
         wf_open_result r;
         wf__body_tcp_listen(&r, &inputs.handles, &lookup(ADDRESS)->value);
         opened(id, LISTENER, r);
+    } else if (!strcmp(fn, "net.socket_address_port")) {
+        fprintf(answers, "port %u", (unsigned)wf__body_socket_address_port(&lookup(ADDRESS)->value));
+    } else if (!strcmp(fn, "net.socket_address_ip")) {
+        wf_ip_address ip;
+        wf__body_socket_address_ip(&ip, &lookup(ADDRESS)->value);
+        if (ip.tag == WF_IP_ADDRESS_V4) {
+            fputs("ipv4", answers);
+            for (int i = 0; i < 4; ++i) fprintf(answers, " %u", (unsigned)ip.v4.octets[i]);
+        } else {
+            fputs("ipv6", answers);
+            for (int i = 0; i < 8; ++i) fprintf(answers, " %u", (unsigned)ip.v6.groups[i]);
+        }
+    } else if (!strcmp(fn, "net.listener_address") || !strcmp(fn, "net.local_address")) {
+        uint64_t id = number();
+        wf_open_result r;
+        if (!strcmp(fn, "net.listener_address"))
+            wf__body_listener_address(&r, &lookup(LISTENER)->value);
+        else
+            wf__body_local_address(&r, &lookup(RECEIVE)->value);
+        if (r.tag) io_error(r.err.error);
+        else {
+            retain(id, ADDRESS, r.ok.value);
+            fputs("endpoint", answers);
+        }
+    } else if (!strcmp(fn, "net.tcp_connect")) {
+        uint64_t id = number();
+        wf_value *address = &lookup(ADDRESS)->value;
+        wf_deadline deadline = bound();
+        wf_cancel_handle watch;
+        wf__body_cancel_never(&watch);
+        wf_connect_result r;
+        wf__body_tcp_connect(&r, &inputs.handles, address, &deadline, &watch);
+        wf__body_close_cancel_watch(&watch);
+        if (r.tag) io_error(r.err.error);
+        else connection(id, r.ok.value);
     } else if (!strcmp(fn, "net.tcp_accept")) {
+        uint64_t id = number();
         wf_value *listener = &lookup(LISTENER)->value;
         wf_deadline deadline = bound();
-        wf_cancel_handle watch = {wf__cancel_never()};
+        wf_cancel_handle watch;
+        wf__body_cancel_never(&watch);
         wf_accept_result r;
         wf__body_tcp_accept(&r, &inputs.handles, listener, &deadline, &watch);
-        if (wf__shared_release(watch.state)) wf__shared_free(watch.state);
-        if (!r.tag) fail("unhandled accepted connection");
-        io_error(r.err.error);
-    } else if (!strcmp(fn, "net.close_listener")) {
-        struct resource *listener = lookup(LISTENER);
+        wf__body_close_cancel_watch(&watch);
+        if (r.tag) io_error(r.err.error);
+        else {
+            connection(id, r.ok.value.connection);
+            retain(id + 2, ADDRESS, r.ok.value.peer);
+            fputs(" peer", answers);
+        }
+    } else if (!strcmp(fn, "net.close_listener") || !strcmp(fn, "net.close_send") ||
+               !strcmp(fn, "net.close_receive")) {
+        enum kind kind = !strcmp(fn, "net.close_listener") ? LISTENER :
+                         !strcmp(fn, "net.close_send") ? SEND : RECEIVE;
+        struct resource *socket = lookup(kind);
         wf_close_result r;
-        wf__body_close_listener(&r, &inputs.handles, &listener->value);
-        listener->kind = CLOSED;
+        if (kind == LISTENER) wf__body_close_listener(&r, &inputs.handles, &socket->value);
+        else if (kind == SEND) wf__body_close_send(&r, &inputs.handles, &socket->value);
+        else wf__body_close_receive(&r, &inputs.handles, &socket->value);
+        socket->kind = CLOSED;
         if (r.tag) io_error(r.err.error);
         else fputs("unit", answers);
     } else if (!strcmp(fn, "text.host_bytes_len")) {

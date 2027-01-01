@@ -67,7 +67,7 @@ jobs:
           fs.close_read 12
           net.socket_address_v4 1 127 0 0 1 0
           net.tcp_listen 2 1
-          net.tcp_accept 2 1 1
+          net.tcp_accept 3 2 1 1
           net.close_listener 2
           end
           IN

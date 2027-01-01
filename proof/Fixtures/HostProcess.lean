@@ -64,12 +64,32 @@ private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
     return s!"{fn} {ticks} {ns}"
   | "net.socket_address_v4", [Owned.int 8 false a, Owned.int 8 false b, Owned.int 8 false c, Owned.int 8 false d, Owned.int 16 false port] =>
     return s!"{fn} {serial} {a} {b} {c} {d} {port}"
+  | "net.socket_address_v6", groups =>
+    unless groups.length == 9 do throw (IO.userError "IPv6 address arity")
+    let parts ← groups.mapM fun v => do
+      let Owned.int 16 false n := v | throw (IO.userError "IPv6 component")
+      pure (toString n)
+    return s!"{fn} {serial} {String.intercalate " " parts}"
+  | "net.socket_address_ip", [] | "net.socket_address_port", [] =>
+    let address ← refId "address" "net::SocketAddress"
+    return s!"{fn} {address}"
+  | "net.local_address", [] =>
+    let receiver ← refId "receive" "net::TcpReceive"
+    return s!"{fn} {serial} {receiver}"
+  | "net.listener_address", [] =>
+    let listener ← refId "listener" "net::TcpListener"
+    return s!"{fn} {serial} {listener}"
   | "net.tcp_listen", [] =>
     let address ← refId "address" "net::SocketAddress"
     return s!"{fn} {serial} {address}"
-  | "net.tcp_accept", [limit] =>
-    let listener ← refId "listener" "net::TcpListener"
-    return s!"{fn} {listener} {← deadline limit}"
+  | "net.tcp_accept", [limit] | "net.tcp_connect", [limit] =>
+    let some (_, false) := r.cancellation | throw (IO.userError "unsupported TCP cancellation")
+    let endpoint ← if name == "tcp_accept" then refId "listener" "net::TcpListener"
+      else refId "address" "net::SocketAddress"
+    return s!"{fn} {serial} {endpoint} {← deadline limit}"
+  | "net.close_receive", [v] | "net.close_send", [v] =>
+    let item ← resource ids v (if name == "close_send" then "net::TcpSend" else "net::TcpReceive")
+    return s!"{fn} {item.id}"
   | "net.close_listener", [v] | "fs.close_read", [v] =>
     let item ← resource ids v (if name == "close_read" then "fs::ReadFile" else "net::TcpListener")
     return s!"{fn} {item.id}"
@@ -154,6 +174,26 @@ private def answer (ids : Identities) (r : Request SourcePt) (serial : Nat) (wor
   | ["read", n, encoded] =>
     let 'x' :: chars := encoded.toList | throw (IO.userError "missing read bytes")
     readAnswer ids r (← readNat n) (← IO.ofExcept (Conformance.Arrangement.pairs chars))
+  | ["port", n] => return make (.int 16 false (← readNat n)) []
+  | "ipv4" :: parts | "ipv6" :: parts =>
+    let v4 := words.head? == some "ipv4"
+    unless parts.length == (if v4 then 4 else 8) do throw (IO.userError "bad IP address")
+    let fields ← parts.mapM fun n => do
+      pure (Owned.int (if v4 then 8 else 16) false (← readNat n))
+    return make (pack fields (if v4 then 0 else 1)) []
+  | ["endpoint"] =>
+    return make (pack [pack []] okTag) [item [0] "std::net::SocketAddress" (.resource serial)]
+  | ["connection"] | ["connection", "peer"] =>
+    let accepted := words.length == 2
+    let base : Path := if accepted then [0, 0] else [0]
+    let pair := pack [pack [], pack []]
+    let result := if accepted then pack [pair, pack []] else pair
+    let receive := item (base ++ [0]) "std::net::TcpReceive" (.resource serial)
+    let sender := Identity.mk (.result r.origin r.call) ⟨base ++ [1], "std::net::TcpSend"⟩
+      (serial + 1) (some (.resource serial))
+    let peer := Identity.mk (.result r.origin r.call) ⟨[0, 1], "std::net::SocketAddress"⟩
+      (serial + 2) (some (.resource (serial + 2)))
+    return make (pack [result] okTag) (if accepted then [receive, sender, peer] else [receive, sender])
   | ["address"] => return make (pack []) [item [] "std::net::SocketAddress" (.resource serial)]
   | ["path"] => return make (pack [pack []] okTag) [item [0] "std::fs::RelativePath" (.resource serial)]
   | ["opened"] =>
@@ -234,7 +274,7 @@ def run (executable : String) (inv : Invocation) (limit : Nat) : IO Frozen := do
           let reply ← exchange (← command inv (← objects.get) (← serial.get) r)
           let a ← answer (← objects.get) r (← serial.get) reply
           objects.modify (a.result.identities ++ ·)
-          serial.modify (· + 1)
+          serial.modify (· + max 1 a.result.identities.length)
           responses.modify (a :: ·)
         receive := fun r _ => do
           let matchesKey := fun (a : Answer) => a.origin == r.origin && a.call == r.call
