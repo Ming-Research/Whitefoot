@@ -240,7 +240,7 @@ theorem ExchangePrefix.whole_points (c : ExchangePrefix u) (h : DescribePremises
       (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) = [t])
     (same : t.root = c.root) (other : t.capture ≠ .plain) (ordinary : t.entriesLength = false)
     (content : contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g)
-    (typed : c.T.tyOf (c.T.canon c.ref) = some tr) (refer : (R.setting src).referent tr = some ty)
+    (typed : c.T.tyOf (c.T.canon c.ref) = some tr)
     (resolves : targetAt (R.setting src) c.T c.v u.endWalk.store t g ty = true) {steps : SPath} {k : Path}
     (found : rangeAddress (R.setting src) c.T c.z
       (c.T.rangeSource c.root (t.capture.source (c.T.canon c.ref))) steps = some (u.q,k)) :
@@ -375,7 +375,7 @@ theorem ExchangePrefix.address (c : ExchangePrefix u)
       · rw [same,c.write.rooted.canon,exchange_range_same h.laws wf c.write loc u.safe has_ indices addr
           (fun _ _ => exchange_capture_types h.laws srcs.live.aligned led c.memo settled ne content'
             (by rw [typed']; exact refer') sel' got loc c.write.lands addr off)
-          (fun nil => c.whole_points h nil only same ne unmarked content' typed' refer' settled.at_ addr)]
+          (fun nil => c.whole_points h nil only same ne unmarked content' typed' settled.at_ addr)]
         rfl
       let U := c.T.perform u.c
       by_cases empty : (U.writeSource (U.locationsOf t) t.root (t.capture.source (U.canon c.ref))).locs = []
