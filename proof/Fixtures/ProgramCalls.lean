@@ -1207,9 +1207,10 @@ private def repeatedAccesses (update : Bool) (keys : Prelude.KeySet) : Except St
   let number := Held.owned (.int 64 false 7)
   let refs := boundArgs ["m", "keys", "alias"]
     [("m", .ref table), ("keys", .ref set), ("alias", .ref set)]
-  let absent : Store := { acts := [act, caller], roots :=
-    [(table.root, .owned (.emptyMap 0)), (set.root, .owned keys.owned)] ++
-      refs.map (fun (x, h) => (Root.binding act x, h)) }
+  let owners : List (Root × Held) :=
+    [(table.root, .owned (.emptyMap 0)), (set.root, .owned keys.owned)]
+  let bindings := refs.map (fun (x, h) => (Root.binding act x, h))
+  let absent : Store := { acts := [act, caller], roots := owners ++ bindings }
   let n := Place.binding act "n"
   let start := { absent with roots := (n.root, number) :: absent.roots }
   let row := Code.rowAt ps.code pt act
@@ -1226,9 +1227,9 @@ private def repeatedAccesses (update : Bool) (keys : Prelude.KeySet) : Except St
   unless want.length == expected.length && got.map (·.place.root) == expected do
     throw s!"expected seven reads, node {reprStr (want.map (·.kind))}, row {reprStr (got.map (·.place.root))}"
   let before := fun i => Row.storeBefore {} pt row start i
-  let matches := fun xs => accessesMatch data.cells val start before act dests xs want
-  if matches (got.drop 1 ++ got.take 1) || matches (got.take 4 ++ got) ||
-      matches (got.take 3 ++ got.drop 4) then
+  let matchesNode := fun xs => accessesMatch data.cells val start before act dests xs want
+  if matchesNode (got.drop 1 ++ got.take 1) || matchesNode (got.take 4 ++ got) ||
+      matchesNode (got.take 3 ++ got.drop 4) then
     throw "accepted reordered, repeated or missing accesses"
   for i in List.range (expected.length + 1) do
     let .ok _ es _ := execRow {} (Row.beforeAccess pt i row) start [] | throw s!"stopped at {i}"
