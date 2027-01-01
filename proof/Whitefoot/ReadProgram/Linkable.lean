@@ -198,7 +198,8 @@ theorem boxedResult {inv : Inventory} {app : Application} {sel : Specialization}
     obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
     cases Option.some.inj built
     have eq : ty = t := (List.cons.inj result).1
-    simp only [declaredBox, found, Option.bind_some, slots, List.head?_cons, parsed] at header
+    simp only [declaredBox, found, Option.bind_eq_bind, Option.bind_some, slots,
+      List.head?_cons, parsed] at header
     rw [← eq, ← Option.some.inj substTy]
     unfold boxContent at header
     split at header
