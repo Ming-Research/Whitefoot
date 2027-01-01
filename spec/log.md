@@ -21,6 +21,12 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2027-01-01 Repeatable evaluations exclude starting calls
+
+Rules: changed REP-1
+
+Summary: The owner chose to exclude starting calls [WAIT-3] from repeatable evaluations (#2454). The former wording excluded every strand start, including members that start together under WAIT-2. Independent work inside a repeatable function retains the ordinary overlap permission [PAR-1, PAR-2]. The body checks and source verdicts are unchanged.
+
 ## 2026-12-31 Atomic guards call only functions that declare `repeatable`
 
 Rules: added REP-1; changed GRAM-2, FN-1, FN-4, FN-5, SHARE-2, SHARE-3, TYPE-12, PRE-1, PRE-2

@@ -1780,7 +1780,7 @@ Rejection: [WAIT-1] at the waiting call or atomic statement in a function that d
 
 [REP-1] A function that declares that it is repeatable [GRAM-2] is a repeatable function: a call of it with the same argument values, made where every place it reads holds the same value, gives the same results and writes the same values, or runs without end alike, however often it is made.
 The declaration is part of the callable boundary [FN-1] and is not an effect entry [EFF-1]; a function that does not declare it may be one whose calls repeat all the same, and no judgment infers that it is.
-An evaluation is repeatable when it takes no input of the execution [EXEC-7], makes no host call [HOST-2] and starts no strand, reads, claims and makes no one-word cell [SHARE-3], and makes, grows and releases no storage of the heap, no object and no handle [EXEC-2, STOR-8]. The storage of its own bindings is not the heap's, and it may read and write what the heap already holds.
+An evaluation is repeatable when it takes no input of the execution [EXEC-7], makes no host call [HOST-2] and executes no starting call [WAIT-3], reads, claims and makes no one-word cell [SHARE-3], and makes, grows and releases no storage of the heap, no object and no handle [EXEC-2, STOR-8]. The storage of its own bindings is not the heap's, and it may read and write what the heap already holds.
 The body of a repeatable function has none of these, on any path:
 
 1. a call whose callee's boundary is not repeatable, a call of a function parameter reading the instantiated formal's boundary [FN-5] and a recursive call the declared one;

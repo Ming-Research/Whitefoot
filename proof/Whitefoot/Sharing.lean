@@ -251,7 +251,7 @@ def atomicRejection (a : AtomicStmt) : Option PermissionRejection :=
   (atomicInWaitingFunction a).orElse fun _ => atomicStatement a
 
 -- spec REP-1 58438c2f46aa2f6c
--- spec REP-1 883f9148c4d1bbc6
+-- spec REP-1 c922a885eafe43a4
 /-- The body of a function that declares that it is repeatable, as the judgment
 of [REP-1] reads it: the calls whose callee's boundary is not repeatable, a
 call of a function parameter reading the instantiated formal and a recursive
