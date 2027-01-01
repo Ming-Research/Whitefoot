@@ -358,7 +358,7 @@ private theorem cell_known (ty : Option MT) : (siteRangeKind (sequenceCell ty)).
   unfold sequenceCell
   split <;> rfl
 
-private theorem range_kids {s lo hi : Tree} (ends : rangeEnds? s = some (lo, hi)) :
+theorem range_kids {s lo hi : Tree} (ends : rangeEnds? s = some (lo, hi)) :
     ∃ o more, s.kids = .leaf o :: lo :: more ∧ hasNode more "range_tail" = true := by
   unfold rangeEnds? at ends
   split at ends
