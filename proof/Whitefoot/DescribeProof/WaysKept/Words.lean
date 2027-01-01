@@ -36,7 +36,10 @@ theorem word_take (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.acces
     (storage : RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) p = some T)
     (word : i ≠ Layout.slots) (place : x.access.place = p.below [i]) :
     i = Layout.len ∧ ∃ pre op dest s prior, ∃ k : d.toRowRun.TakeAccesses pre op dest s prior,
-      p = k.window ∧ (RowEvent.accesses x.prior).length = k.start + 4 := by
+      p = k.window ∧ (RowEvent.accesses x.prior).length = k.start + 4 ∧
+      (∃ post, d.node.evs = pre ++ .pop op dest :: post) ∧
+      k.start = (d.captures pre).accesses + (resolveAccesses d.widths d.context (d.captures pre).input op).length ∧
+      k.len.access.place = k.window.below [Layout.len] := by
   have untyped : ∀ {t : Ty},
       RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = some t → False := by
     intro t typed
@@ -49,7 +52,7 @@ theorem word_take (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.acces
   · have path := congrArg Place.path (place.symm.trans whole)
     simp [Place.below, Place.binding] at path
   · obtain ⟨s, prior, boundary⟩ := d.toRowRun.boundary_exists pre ⟨_, events.symm⟩
-    obtain ⟨k⟩ := d.toRowRun.take_accesses pre op dest post events s prior boundary
+    obtain ⟨k, start, lenPlace⟩ := d.toRowRun.take_accesses_indexed pre op dest post events s prior boundary
     rcases k.accesses x sa atEvent nonread written with take | shorten
     · obtain ⟨before, access⟩ := RowPop.matching_access (take.trans k.takeIndex.symm)
       obtain ⟨_, _, _, _, typed⟩ := k.takeOperand (op.extend [.part k.windowTy .last]) rfl
@@ -60,7 +63,8 @@ theorem word_take (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.acces
     · obtain ⟨_, access⟩ := RowPop.matching_access (shorten.trans k.shortenIndex.symm)
       have eq : p.below [i] = k.window.below [Layout.len] :=
         place.symm.trans ((congrArg Access.place access).trans k.shortenPlace)
-      exact ⟨(below_one_inj eq).2, pre, op, dest, s, prior, k, (below_one_inj eq).1, shorten⟩
+      exact ⟨(below_one_inj eq).2, pre, op, dest, s, prior, k, (below_one_inj eq).1, shorten,
+        ⟨post, events⟩, start, lenPlace⟩
 
 /-- A write of a row at a word of a storage is at its length. -/
 theorem word_length (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)

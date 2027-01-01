@@ -1,6 +1,8 @@
 module
 
+public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.DescribeProof.WaysKept.Words
+public import Whitefoot.OwnProofs.RowWrites
 
 /-! # Slots crossed before an access of the returning row -/
 
@@ -39,25 +41,6 @@ theorem CrossedSlots.trans (left : CrossedSlots sub evs i q s mid) (right : Cros
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- Recover the indexed end take from the write itself. The typing
-witness belongs to the store immediately before that access. -/
-theorem EarlierWrite.take (d : RowInput C P Ty) {n : Nat}
-    (write : EarlierWrite d.events i (q.below [n])) (word : n ≠ Layout.slots)
-    (typed : ∀ x : RowAccess d.toRowRun, (RowEvent.accesses x.prior).length < i →
-      x.access.kind ≠ .read → x.access.place = q.below [n] →
-      ∃ t, RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) q = some t) :
-    n = Layout.len ∧ ∃ pre op dest before prior, ∃ k : d.toRowRun.TakeAccesses pre op dest before prior,
-      q = k.window ∧ k.start + 4 < i := by
-  obtain ⟨j, earlier, a, at_, writes, place⟩ := write
-  obtain ⟨x, idx⟩ := d.toRowRun.access_at j (List.getElem?_eq_some_iff.mp at_).1
-  have listed := x.traceAccess
-  rw [idx] at listed
-  obtain rfl := Option.some.inj (at_.symm.trans listed)
-  have nr : x.access.kind ≠ .read := by simpa [Access.writes] using writes
-  obtain ⟨_, storage⟩ := typed x (by rw [idx]; exact earlier) nr place
-  obtain ⟨len, pre, op, dest, before, prior, k, eq, pos⟩ := WaysKept.word_take d x nr storage word place
-  exact ⟨len, pre, op, dest, before, prior, k, eq, by omega⟩
-
 /-- The end take's consumption precedes its length write. The window
 can wrap, so compute the slot with the take's own subscript. -/
 theorem CrossedSlots.take {d : RowRun C P Ty} {pre : List (Ev Ty)} {op : RPlace Ty}
@@ -86,5 +69,114 @@ theorem CrossedSlots.take {d : RowRun C P Ty} {pre : List (Ev Ty)} {op : RPlace 
     omega
   · rw [Access.writes, k.takeKind]
     rfl
+
+private theorem pop_length {d : RowRun C P Ty} {pre post : List (Ev Ty)} {op : RPlace Ty}
+    {dest : String} {prior : List RowEvent} (k : d.TakeAccesses pre op dest s prior)
+    (events : d.node.evs = pre ++ .pop op dest :: post)
+    (start : k.start = (d.captures pre).accesses +
+      (resolveAccesses d.widths d.context (d.captures pre).input op).length)
+    (atLen : k.len.access.place = k.window.below [Layout.len]) :
+    k.shorten.after.get? (k.window.below [Layout.len]) =
+      heldPred (s.get? (k.window.below [Layout.len])) := by
+  have writes := (d.event_writes events).2
+  have quiet := RowOwners.noWrites_resolve (kw := d.widths) d.context (d.captures pre).input op
+  simp only [evWrites, evAccesses, List.length_append, List.length_cons, List.length_nil] at writes
+  rw [RowWrites.held_skip quiet, ← start] at writes
+  have left : (Written.value (heldPred (foundAt d.snapshot (RowEvent.accesses d.events) k.start)) : Written Ty).leaves
+      d.R.tc (leftAt d.snapshot (RowEvent.accesses d.events) (k.start + 4)) = true := by
+    have stop : (d.captures pre).accesses +
+        ((resolveAccesses d.widths d.context (d.captures pre).input op).length + 6) - 6 = k.start := by omega
+    rw [stop] at writes
+    exact (Bool.and_eq_true_iff.mp writes).1
+  have found := k.len.found
+  rw [k.lenIndex, k.lenStore, atLen] at found
+  have after := k.shorten.left
+  rw [k.shortenIndex, k.shortenPlace] at after
+  rw [found, after] at left
+  exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp left).2
+
+private theorem pop_descriptor {d : RowRun C P Ty} {pre : List (Ev Ty)} {op : RPlace Ty}
+    {dest : String} {prior : List RowEvent} (k : d.TakeAccesses pre op dest s prior)
+    (length : k.shorten.after.get? (k.window.below [Layout.len]) =
+      heldPred (s.get? (k.window.below [Layout.len]))) :
+    ∃ len head cap, descriptor s k.window = some (len + 1, head, cap) ∧
+      descriptor k.shorten.after k.window = some (len, head, cap) := by
+  obtain ⟨last, selected, mem⟩ := k.slot
+  obtain ⟨j, slot⟩ := last_slot selected mem
+  have adjacent : k.shorten.before = k.take.after := by
+    have after := k.take.snapshot_after
+    rw [k.takeIndex] at after
+    have before : d.snapshot (RowEvent.accesses k.shorten.prior).length = some k.shorten.before :=
+      k.shorten.path.storeBefore
+    rw [k.shortenIndex] at before
+    exact Option.some.inj (before.symm.trans after)
+  have words (n : Nat) (off : Layout.len ≠ n) (outside : Layout.slots ≠ n) :
+      wordAt k.shorten.after k.window n = wordAt s k.window n := by
+    unfold wordAt
+    have same : k.shorten.after.get? (k.window.below [n]) = s.get? (k.window.below [n]) := by
+      refine Eq.trans (b := k.shorten.before.get? (k.window.below [n])) ?_ ?_
+      · rcases k.shorten.advance.storeEffect with ⟨eq, _⟩ | ⟨_, put, _⟩
+        · rw [eq]
+        rw [k.shortenPlace] at put
+        exact FrameStep.get?_put_apart put (ov_below_apart k.window [] [] [] off)
+      · rw [adjacent]
+        refine Eq.trans (b := k.take.before.get? (k.window.below [n])) ?_ (by rw [k.takeStore])
+        rcases k.take.advance.storeEffect with ⟨eq, _⟩ | ⟨_, put, _⟩
+        · rw [eq]
+        rw [slot] at put
+        exact FrameStep.get?_put_apart put (ov_below_apart k.window [] [j] [] outside)
+    rw [same]
+  have step := (formation_ok selected).1
+  rw [ov_step_some] at step
+  cases h : descriptor s k.window with
+  | none => simp [selStep, h] at step
+  | some triple =>
+    obtain ⟨n, head, cap⟩ := triple
+    cases n with
+    | zero =>
+      simp only [selStep, h, Option.map_some, Option.some.injEq] at step
+      rw [← step] at mem
+      simp [Sel.places, partOffsets, slotPlaces] at mem
+    | succ n =>
+      refine ⟨n, head, cap, rfl, ?_⟩
+      have old := (ov_desc_words h).1
+      have new : wordAt k.shorten.after k.window Layout.len = some n := by
+        unfold wordAt at old ⊢
+        rw [length]
+        split at old <;> try contradiction
+        rename_i bits sign v hv
+        rw [hv]
+        change some (v - 1).toNat = some n
+        have hv' := Option.some.inj old
+        congr 1
+        omega
+      unfold descriptor at h ⊢
+      rw [old] at h
+      rw [new, words Layout.head (by decide) (by decide), words Layout.cap (by decide) (by decide)]
+      cases hh : wordAt s k.window Layout.head <;> cases hc : wordAt s k.window Layout.cap <;>
+        rw [hh, hc] at h <;> cases h <;> rfl
+
+/-- Recover the indexed end take from the write itself. The typing
+witness belongs to the store immediately before that access. -/
+theorem EarlierWrite.take (d : RowInput C P Ty) {n : Nat}
+    (write : EarlierWrite d.events i (q.below [n])) (word : n ≠ Layout.slots)
+    (typed : ∀ x : RowAccess d.toRowRun, (RowEvent.accesses x.prior).length < i →
+      x.access.kind ≠ .read → x.access.place = q.below [n] →
+      ∃ t, RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) q = some t) :
+    n = Layout.len ∧ ∃ pre op dest before prior, ∃ k : d.toRowRun.TakeAccesses pre op dest before prior,
+      q = k.window ∧ k.start + 4 < i ∧
+      CrossedSlots (d.R.tc.subscript k.windowTy) d.events i k.window before k.shorten.after := by
+  obtain ⟨j, earlier, a, at_, writes, place⟩ := write
+  obtain ⟨x, idx⟩ := d.toRowRun.access_at j (List.getElem?_eq_some_iff.mp at_).1
+  have listed := x.traceAccess
+  rw [idx] at listed
+  obtain rfl := Option.some.inj (at_.symm.trans listed)
+  have nr : x.access.kind ≠ .read := by simpa [Access.writes] using writes
+  obtain ⟨_, storage⟩ := typed x (by rw [idx]; exact earlier) nr place
+  obtain ⟨len, pre, op, dest, before, prior, k, eq, pos, ⟨post, events⟩, start, atLen⟩ :=
+    WaysKept.word_take d x nr storage word place
+  have lt : k.start + 4 < i := by omega
+  obtain ⟨_, _, _, input, output⟩ := pop_descriptor k (pop_length k events start atLen)
+  exact ⟨len, pre, op, dest, before, prior, k, eq, lt, CrossedSlots.take k lt input output⟩
 
 end Kernel.DescribeProof.Returns
