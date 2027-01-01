@@ -328,6 +328,52 @@ section MemberInterval
 variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   {T : CellDomain} {t : Strand P}
 
+/-- A deciding return can remove keys but cannot be mistaken for a
+launch, even when the same key was present in an earlier attempt. -/
+theorem Decides.keys (decision : Decides c env last m n st) :
+    ∀ d ∈ n.members, d ∈ m.members := by
+  obtain ⟨u, f, g, gs, results, eff, b, w, a, r, ret, q⟩ := decision
+  obtain ⟨answer, reads, _, run⟩ := ret.decision
+  have emit : ∀ (v : Machine P) s ks, (v.emit s ks).members = v.members := by
+    intro v s ks
+    unfold Machine.emit
+    split <;> rfl
+  have keys : (guardCut w st.id a reads).members = m.members := by
+    rw [guardCut, emit]
+    change w.members = _
+    rw [q.members]
+    change (u.emit st.id (activationEnd u f.act)).members = _
+    rw [emit, r.quiet.members]
+  intro d mem
+  simp only [settleGuard] at run
+  split at run
+  · simp only [Yields] at run
+    rw [run] at mem
+    change d ∈ ((guardCut w st.id a reads).emit st.id (a.header.effects a.target)).members at mem
+    rw [emit, keys] at mem
+    exact mem
+  · split at run
+    · simp only [Yields] at run
+      rw [run] at mem
+      change d ∈ (guardCut w st.id a reads).members.filter (fun e => !a.child e.1) at mem
+      rw [← keys]
+      exact (List.mem_filter.mp mem).1
+    · cases run
+
+/-- Recover the launch at its own historical cut without requiring its
+member to survive to the end of the execution. -/
+theorem launchAtBirth (facts : MemberFacts c env J V den T last)
+    (running : last.ended = none) (birth : MemberStart c env last y k m) :
+    ∃ b : MemberSite P, b.Occurs c env last ∧ b.start = m ∧ b.Starts y k := by
+  obtain ⟨u, s, before, step, after, absent, present, taken⟩ := birth
+  have state := (trackedPrefix (n := u) facts.faithful.stayLocal facts.faithful.sites
+    facts.permitted running ⟨before, .step _ _ _ (.strand s) step after⟩).state
+  obtain ⟨t, id, turn⟩ := turnOfStep (s := s) state before step after
+  rcases turn.scheduledCases facts.faithful.stayLocal facts.faithful.sites facts.permitted
+      running (by rw [id]; exact step) with ordinary | ⟨_, _, decision⟩
+  · exact ordinary.born y k ⟨present, taken⟩ absent
+  · exact False.elim (absent (decision.keys _ present))
+
 /-- On its own turn a member has the ordinary update. On another turn
 its live record survives even a retry by the other strand. -/
 theorem member_continues (facts : MemberFacts c env J V den T last)
@@ -492,7 +538,7 @@ theorem SameInstallation.ancestors (same : SameInstallation m last y)
   have atU := (trackedPrefix facts.faithful.stayLocal facts.faithful.sites facts.permitted
     running ⟨append before early, late⟩).state
   apply held.joining atU hw unfinished
-  rw [← reachRedirect w, eq, reachRedirect, ← reach, reachRedirect]
+  rw [← reachRedirect v, eq, reachRedirect, ← reach, reachRedirect]
   exact suffix
 
 end MemberInterval
