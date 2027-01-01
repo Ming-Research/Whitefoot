@@ -581,6 +581,6 @@ theorem named_at (ok : (reader g std).Accepts p) {pt : SourcePt} {k j : Nat}
   intro fn host
   let r := project g p
   change (r.calls.points.layout r.built r.outer).supplied pt = some fn at host
-  simp [Points.layout, pointLayout, Prelude.LinkedPoints.linkedAt, ne] at host
+  simp [Points.layout, pointLayout, Prelude.LinkedPoints.linkedAt, Prelude.suppliedPoint?, ne] at host
 
 end Kernel.ReadProgram
