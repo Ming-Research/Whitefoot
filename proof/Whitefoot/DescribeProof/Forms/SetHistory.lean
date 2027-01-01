@@ -154,7 +154,7 @@ private theorem handle_arrived (h : DescribePremises w permits src env start rec
       exact absurd one (away _ goes)
   obtain ⟨⟨o, holds⟩, owes⟩ := handle_left h free reachMade left.2.1 running row writes step
   obtain ⟨st1, g1, callers, found, mode, frames, act, cleanup⟩ :=
-    runs_after (c := R.started src start received) left.2.1 running row step (writes_once writes)
+    runs_after (c := R.started src start received) (reached_bare reachMade) left.2.1 running row step (writes_once writes)
   have reach : ∀ {x rest}, (x :: rest) <:+ prior →
       Reaches (R.started src start received) env (Machine.start (R.started src start received)) x := fun {x rest} there =>
     newest_reached (execution_suffix (m :: prior) x rest ex (there.trans (List.suffix_cons m prior)))

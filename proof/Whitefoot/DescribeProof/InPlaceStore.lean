@@ -31,7 +31,7 @@ private theorem holding_after (bare : made.unrecorded = made) (row : CallRow R s
     (leads : Leads [] roots dst ctl)
     (step : stepBy (R.started src start received) env made s = some n) (found : n.strand? s = some st) :
     st.holding = strand.holding := by
-  obtain ⟨sid, _, _, _, _, _, _, raw, rfl⟩ := bare_step bare row.ready row.running row.row step
+  obtain ⟨sid, _, _, _, _, _, _, _, raw, rfl⟩ := bare_step bare row.ready row.running row.row step
   rw [ExitOthers.commit_strand?] at found
   have holds : ∀ (u : Machine SourcePt) (x : Strand SourcePt), (u.setStrand x).strand? s = some st →
       u.strands = made.strands → x.id = s → x.holding = strand.holding →
@@ -76,9 +76,10 @@ theorem operation_since {w : Witness R} {permits : HostPermits}
     rw [owedPlaces_eq, none_]
     rfl
   by_cases once : GoesAtOnce ctl
-  · obtain ⟨z, k, callers, here, mode, frames, act, plain⟩ := runs_after row.ready row.running row.row step once
+  · have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
+    obtain ⟨z, k, callers, here, mode, frames, act, plain⟩ :=
+      runs_after (reached_bare reach) row.ready row.running row.row step once
     obtain rfl := Option.some.inj (found.symm.trans here)
-    have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
     have own := (read_ready (h.runsAt free reach).toLandsAt row.ready).symm.trans row.own
     obtain ⟨last, atLast, _, stack, _, _, same⟩ :=
       store_since (R := w.realized src env start received) here mode frames plain prior m ex (h.lands free ex).landed sub ready.1
@@ -381,7 +382,7 @@ theorem operation_held_unselected
   simp only [execRow, List.nil_append] at ran
   obtain ⟨pre, val, more, splitAt, quiet⟩ := spends _ _ _ _ _ ran
   rw [splitAt, List.append_assoc, List.cons_append]
-  refine unselected_emit recorded rfl rfl rfl ?_
+  refine unselected_emit recorded rfl rfl rfl rfl ?_
   intro ev mem
   exact (List.mem_append.1 mem).elim (quiet ev) (later ev)
 

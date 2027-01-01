@@ -229,12 +229,12 @@ theorem storageAncestor {v : Valuation} {s : Store} {act : ActId} {p : RPlace St
     exact ⟨fun y hy => .of_mem hy (ov_covers_refl y), fun b hb => by
       cases x with
       | one => cases hb
-      | elems a es => cases hb; exact .inr ⟨es, rfl⟩⟩
+      | elems a es => cases hb; exact .inr ⟨b, es, rfl, rfl, rfl⟩⟩
   have under : Joins.Under (some (.one q)) x.storage := by
     cases x with
     | one y => exact enclosed.1 y (List.mem_singleton_self _)
     | elems b es =>
-      rcases enclosed.2 b rfl with h | ⟨_, eq⟩
+      rcases enclosed.2 b rfl with h | ⟨_, _, eq, _⟩
       · exact h
       · cases eq
   obtain ⟨y, cell, cover⟩ := under

@@ -168,7 +168,7 @@ theorem comes_walk {α : Type} {act : ActId} {y : String} {W : (α → Row P) �
     obtain ⟨pre, v, more, split, silent⟩ := spends c _ _ _ _ _ alone
     refine rest x _ _ (prefix_after path (pass k)) ?_ _ _ _ ran
     rw [split]
-    exact unselected_emit recording rfl rfl rfl silent
+    exact unselected_emit recording rfl rfl rfl rfl silent
 
 end Rows
 

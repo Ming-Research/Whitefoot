@@ -731,6 +731,6 @@ theorem Here.spent_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
         (moveOf z.1) onward) := spends_move h.reach_plain named quiet
   obtain ⟨pre, v, more, rfl, silent⟩ := spends _ _ _ _ _ ran'
   rw [after_trace]
-  exact unselected_emit (ExitHistory.recording (row_runs (premises.runsAt free reach) h.ready h.at_).1) rfl rfl rfl silent
+  exact unselected_emit (ExitHistory.recording (row_runs (premises.runsAt free reach) h.ready h.at_).1) rfl rfl rfl rfl silent
 
 end Kernel.FormsProof

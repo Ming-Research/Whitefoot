@@ -130,7 +130,7 @@ theorem replay : ∃ r, StepSquare.Side SameStrand c env a m p q r := by
     rw [window] at use
     cases use
   · have host := (stepCountsFromEvents C P c env.unordered m q b F.reach F.right).2.1
-    rw [silent_host F.silent] at host
+    rw [List.countP_eq_length_filter, silent_host F.silent] at host
     simp [host]
 
 theorem independent (running : p.ended = none) :

@@ -43,8 +43,8 @@ theorem descriptor_slots {base el target : σ.Ty} (storage : st.versionType root
     (ref : σ.referent ty = some target) (same : σ.element target = some el)
     (p : Place) (sub : Subscript) (h c lo hi : Nat) (keys : List Place) :
     TakesSlots σ (st.versionType root path) (some ty)
-      (some (.range p.run (slotPlaces sub p h c (offsets lo hi)) keys)) := by
-  refine ⟨base,el,p.run,_,keys,storage,elements,?_,rfl,?_⟩
+      (some (.range (p.run.advance lo) (slotPlaces sub p h c (offsets lo hi)) keys)) := by
+  refine ⟨base,el,p.run.advance lo,_,keys,storage,elements,?_,rfl,?_⟩
   · rw [Option.bind_some,ref,Option.bind_some,same]
   · intro e mem
     obtain ⟨j,_,rfl⟩ := List.mem_map.mp mem

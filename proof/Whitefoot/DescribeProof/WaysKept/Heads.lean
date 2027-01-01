@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.RowKept
 public import Whitefoot.RowPrefix
+public import Whitefoot.StampedRow
 public import Whitefoot.LedPlaces
 
 /-! # What a step keeps above a place it does not write

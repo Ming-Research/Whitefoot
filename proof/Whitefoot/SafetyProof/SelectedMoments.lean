@@ -155,7 +155,7 @@ theorem momentBack {R : Reader} {w : Witness R} {permits : HostPermits} {src : S
     exact turn.inputs.free.stack turn.inputs.path.reaches found g mem
   · intro u xs g st store events c row
     obtain ⟨i, lt, rfl, rfl, _, step, _, _, sub⟩ := h.leftOn ready arrives row
-    exact ⟨ExitHistory.recording (h.inputs.reached lt), ms (i+1), sub, step⟩
+    exact ⟨ExitHistory.recording (h.inputs.reached lt), SeqRun.ReachedOver.unrecorded (h.inputs.reached lt), ms (i+1), sub, step⟩
   · intro u xs st g callers found mode frames own sub none_
     exact h.inputs.runsSince found mode frames own (prior ms n) (ms n) (actual h.inputs.path.run)
       (List.suffix_refl _) sub ready.1 none_

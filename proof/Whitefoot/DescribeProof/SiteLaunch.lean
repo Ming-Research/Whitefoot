@@ -272,7 +272,7 @@ private theorem launch_own {b : Started SiteCode} {last : Machine SourcePt} (kno
         · cases h
         · rename_i store evs ctl row
           have held := reached_bare reach
-          have plain := (rowStep_bare b env (Machine.bare_members held)
+          have bareRow := (rowStep_bare b env (Machine.bare_members held)
             (st := { x with steps := x.steps + 1, completed := false }) (Machine.bare_strand (st := x) held hs) fr row).symm.trans whole
           replace h : ∃ M : Machine SourcePt, M.strands = a.strands ∧ M.store = store ∧
               (evs = [] → M.trace = a.trace) ∧
@@ -290,7 +290,7 @@ private theorem launch_own {b : Started SiteCode} {last : Machine SourcePt} (kno
                   cases this
                 refine eq.trans ?_
                 rw [none_]
-                simp, plain⟩
+                simp, bareRow⟩
           obtain ⟨M, strands, stored, quiet, h⟩ := h
           have running : RunningFrame b env a s x f := ⟨reach, live, hs, owes, mode, callers, fr⟩
           cases caller : f.point.callAct? with

@@ -127,8 +127,8 @@ theorem agree {env : Env} {s : StrandId} (ag : ReadsAgree env m n m' s)
     intro e he a kind
     rw [events] at he
     obtain ⟨d, inside, rfl⟩ := mem_unrecorded he
-    obtain ⟨b, kind, rfl⟩ := access_unrecorded kind
-    exact ag.places d inside b kind
+    obtain ⟨b, raw, rfl⟩ := access_unrecorded kind
+    exact ag.places d inside b raw
   activations := by
     intro act mem
     rw [acts_unrecorded] at mem
@@ -137,8 +137,8 @@ theorem agree {env : Env} {s : StrandId} (ag : ReadsAgree env m n m' s)
     intro e he a w kind root
     rw [events] at he
     obtain ⟨d, inside, rfl⟩ := mem_unrecorded he
-    obtain ⟨b, kind, rfl⟩ := access_unrecorded kind
-    exact ag.claims d inside b w kind root
+    obtain ⟨b, raw, rfl⟩ := access_unrecorded kind
+    exact ag.claims d inside b w raw root
   added := by
     intro e he o use
     rw [events] at he

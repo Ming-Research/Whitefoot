@@ -38,6 +38,7 @@ def spares (old : Root → Bool) (chosen : List Place) (e : Event) : Bool :=
   | .refBind r _ _ => !old r
   | .scopeEnd rs => rs.all fun r => !old r
   | .atomicEnd o => !old (.state o)
+  | .window b => b.holders.all fun r => !old r
   | .access a =>
     decide (a.kind = .read) || !old a.place.root || chosen.any fun c =>
       c.covers a.place &&
@@ -55,6 +56,10 @@ theorem spares_sound {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P
     have at_ := List.all_eq_true.mp h r hr
     simp [kept r k] at at_
   completes o kind k := by simp [spares, kind, kept _ k] at h
+  windows b kind r hr k := by
+    simp only [spares, kind] at h
+    have at_ := List.all_eq_true.mp h r hr
+    simp [kept r k] at at_
   changes a kind ne old' := by
     simp only [spares, kind, kept _ (.inl old'), decide_eq_false ne, Bool.not_true, Bool.false_or] at h
     obtain ⟨c, hc, both⟩ := List.any_eq_true.mp h

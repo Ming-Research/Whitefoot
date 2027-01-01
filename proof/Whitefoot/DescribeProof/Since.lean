@@ -694,7 +694,7 @@ theorem exit_step {C P : Type} [Code C P] [RecordFree C P] {c : C} {n n1 : Machi
       ∃ new : List Event, n1.trace = (n.afterRow s store events).trace ++ new.toArray ∧
         (∀ e ∈ new, Unbinding e) ∧
         (gone ≠ [] → ∃ e ∈ new, e.kind = .scopeEnd (gone.map (Root.binding g.act))) := by
-  obtain ⟨sid, mode, pending, callers, eff, N, es, raw, rfl⟩ := bare_step bare ready running row step
+  obtain ⟨sid, mode, pending, callers, eff, N, es, _, raw, rfl⟩ := bare_step bare ready running row step
   have strands : ∀ M : Machine P, M.strands = n.strands → M.strand? s = some strand := by
     intro M same
     unfold Machine.strand?

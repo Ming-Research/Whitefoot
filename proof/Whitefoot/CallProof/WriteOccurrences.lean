@@ -81,7 +81,7 @@ theorem destination_at {ds : List Place} {vs : List Held} {st : Strand P}
 def pairAccess (pair : Place × Held) : Access :=
   { kind := .write, place := pair.1 }
 
-private theorem written_accesses (s : StrandId) (p : Place) (v : Held) :
+private theorem written_accesses (p : Place) (v : Held) :
     (EvKind.ofWrite { kind := .write, place := p } p v).filterMap access? =
       [{ kind := .write, place := p }] := by
   unfold EvKind.ofWrite RowEvent.ofWrite

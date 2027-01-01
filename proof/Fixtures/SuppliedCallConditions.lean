@@ -584,12 +584,13 @@ private def entryChecks (p : Prog) (fn : String) (full ended : Bool) : Option (B
 #guard (entryChecks placingVariable "place_back#1" false true).any fun r => !r.1
 #guard entryChecks (metered "spawn " true) "shared_close#1" false false == some (true, true, true)
 
-/-- Check the five fields of PreservesRef on the actual event. -/
+/-- Check the fields of PreservesRef on the actual event. -/
 private def eventFits (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Bool :=
   match e.kind with
   | .refBind q .. => decide (q ≠ r)
   | .scopeEnd rs => rs.all fun x => decide (x ≠ r) && (ts ++ base.places).all fun q => decide (q.root ≠ x)
   | .atomicEnd o => (ts ++ base.places).all fun q => decide (q.root ≠ .state o)
+  | .window b => !b.holders.contains r
   | .access a =>
     (if a.kind ≠ .read then
       (ts.all fun q => decide (machineRel.properPrefix a.place q = false)) &&
@@ -608,6 +609,8 @@ private theorem eventFits_sound {r : Root} {ts : List Place} {base : RefSupport}
     simpa only [eventFits, kind, List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq] using ok
   · intro o kind
     simpa only [eventFits, kind, List.all_eq_true, decide_eq_true_eq] using ok
+  · intro b kind
+    simpa only [eventFits, kind, Bool.not_eq_true'] using ok
   · intro a kind writes
     simp only [eventFits, kind, Bool.and_eq_true] at ok
     simpa only [ite_eq_left writes, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] using ok.1

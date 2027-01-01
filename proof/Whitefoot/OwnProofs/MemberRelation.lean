@@ -230,7 +230,7 @@ theorem Ordered.supplied_source (h : Ordered R sizes last)
       SuppliedTurn R u st f ∧ g = own f ∧
       (S).nodeOf.supplied g.point = R.nodeOf.supplied f.point := by
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
-  rcases h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames with
+  rcases (h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames).2 with
     ⟨fn, j, _, _, _, at_, _⟩ | ⟨below, tail, eq, ends⟩ | turn
   · have no : R.nodeOf f.point = none := k.node.symm.trans absent
     rw [at_] at no

@@ -70,13 +70,14 @@ theorem step (seen : NamedAs g ok s t) (inj : ∀ a b, g a = g b → a = b)
     cases a with
     | index => exact index seen tc v _ _ _
     | range =>
-      simp only [renamed, selStep, RunBase.keyed]
-      split
-      · rfl
-      · simp only [Option.map_some, renamed, List.map_take, List.map_drop, RunBase.advance] <;> rfl
-    | measure =>
-      simp only [renamed, selStep, List.length_map, RunBase.keyed]
-      split <;> rfl
+      obtain ⟨p, start⟩ := b
+      cases start with
+      | none => rfl
+      | some n => simp [renamed, selStep, RunBase.keyed, RunBase.advance, List.map_take, List.map_drop]
+    | measure m =>
+      obtain ⟨p, start⟩ := b
+      cases start <;> cases len : m == Layout.len <;>
+        simp [renamed, selStep, RunBase.keyed, len, Place.renamed, Place.below]
     | _ => rfl
   | one p =>
     cases a with

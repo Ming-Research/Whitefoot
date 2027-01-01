@@ -177,12 +177,14 @@ theorem finalRange (old : Valuation) (s : Store) (rt : Root → Option T) (act :
   exact ⟨v, (carry reboundRange List.mem_cons_self rfl).1 List.mem_cons_self selected,
     layout reboundRange List.mem_cons_self rfl List.mem_cons_self located⟩
 
--- Distinct witnesses for the two premises on one empty range.
-#guard holderSelected cells (ArrivalValues.emptyAt 0) ArrivalValues.emptyStore
-  ArrivalValues.a reboundRange
-#guard holderLocated cells (ArrivalValues.emptyAt 1) ArrivalValues.emptyStore
-  (fun r => if r == ArrivalValues.xs.root then some "Array<u64>" else none)
-  ArrivalValues.a reboundRange
+-- An empty range keeps its start, so one that starts elsewhere witnesses neither premise.
+private def startsAt (n : Nat) : Bool × Bool :=
+  (holderSelected cells (ArrivalValues.emptyAt n) (ArrivalValues.emptyStore 0) ArrivalValues.a reboundRange,
+    holderLocated cells (ArrivalValues.emptyAt n) (ArrivalValues.emptyStore 0)
+      (fun r => if r == ArrivalValues.xs.root then some "Array<u64>" else none) ArrivalValues.a reboundRange)
+
+#guard startsAt 0 == (true, true)
+#guard startsAt 1 == (false, false)
 
 #print axioms finalRange
 #print axioms Kernel.CaptureArrival.Chosen.finish

@@ -30,6 +30,7 @@ jobs:
             proof
             spec
             tests
+            lib
       - name: Restore the kept module timings
         uses: actions/cache/restore@v6
         with:

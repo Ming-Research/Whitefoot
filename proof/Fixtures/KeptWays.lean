@@ -51,8 +51,8 @@ structure Case where
 holds: whether an event of the call ends it, and whether its offset leads to
 its slot still. None where the call has no execution. -/
 def refs (c : Case) : Option (List (Bool × Bool)) :=
-  (c.roots.flatMap fun (x, t, w) => (List.range 8).filterMap fun z => (way t w z).map (x, t, w, ·)).mapM
-    fun (x, t, w, q) => do
+  (c.roots.flatMap fun (x, t, w) => (List.range 8).filterMap fun z => (way t w z).map (x, t, w, z, ·)).mapM
+    fun (x, t, w, z, q) => do
       let at_ := (here x).below q
       -- The caller holds the reference in a binding of its own: a window
       -- operation ends the references of the bindings its record names.

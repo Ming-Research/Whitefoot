@@ -76,7 +76,8 @@ def declaredPartAt (row : EffRow) (parts : List ComparedPart) (index number : Na
       a.writes && writingPart part a.place && projectedWrite row number part.argument region
 
 /-- Use the operation's actual row lookup to retain the actor and
-ordinal, then check its selected part against the instance row. -/
+ordinal, then check its selected part against the instance row. The step
+lists the access with the holders a boundary of the row defers. -/
 theorem operation_part_at {C Q : Type} [Code C Q] {code : C} {env : Env}
     {ms : Nat → Machine Q} {turn ordinal index number : Nat} {who : StrandId}
     {st : Strand Q} {f : Frame Q} {callers : List (Frame Q)}
@@ -90,11 +91,11 @@ theorem operation_part_at {C Q : Type} [Code C Q] {code : C} {env : Env}
     (event : (RowEvent.accesses events)[ordinal]? = some a)
     (comparison : comparisonParts σ sig initial params = some parts)
     (checked : declaredPartAt row parts index number a = true) :
-    MadeAt ms turn ordinal who f.act a ∧ a.writes = true ∧
+    MadeAt ms turn ordinal who f.act ((rowStamp code (ms turn) store st f callers ctl).access a) ∧ a.writes = true ∧
     ∃ part region, (comparisonParts σ sig initial params).bind (fun ps => ps[index]?) = some part ∧
       part.declared = some region ∧ writingPart part a.place = true ∧
       projectedWrite row number part.argument region = true := by
-  have made : MadeAt ms turn ordinal who f.act a :=
+  have made : MadeAt ms turn ordinal who f.act ((rowStamp code (ms turn) store st f callers ctl).access a) :=
     ⟨row_listed reach step lookup ran event, st, lookup,
       by rw [Strand.actor, ran.owes, ran.frames]; rfl⟩
   unfold declaredPartAt at checked

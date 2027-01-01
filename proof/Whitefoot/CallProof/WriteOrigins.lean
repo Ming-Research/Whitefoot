@@ -170,7 +170,10 @@ theorem MadeAt.of_row (made : MadeAt ms u m z a b) (reach : Reaches c env (Machi
     MadeOwn c ms g fn pos u m z b := by
   obtain ⟨store, ran⟩ := issued.ran
   have here := row_listed reach step issued.look ran (List.getElem?_eq_getElem lt)
-  have same : (RowEvent.accesses evs)[m] = b := congrArg Prod.snd (Option.some.inj (here.symm.trans made.listed))
+  have bare := reached_bare reach
+  rw [rowStamp_bare c (Machine.bare_members bare) store (Machine.bare_strand bare issued.look) f rest ctl] at here
+  have same : (RowEvent.accesses evs)[m] = b := by
+    simpa [WindowStamp.access] using congrArg Prod.snd (Option.some.inj (here.symm.trans made.listed))
   exact .row issued (by rw [List.getElem?_eq_getElem lt, same])
 
 /-- A returned result is written at the destination that stands at its place

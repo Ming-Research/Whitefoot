@@ -276,7 +276,7 @@ theorem deferred_at_ready {R : Reader} {w : Witness R} {permits : HostPermits} {
   obtain ⟨point, same⟩ := operation_slots_since h free ex ready arrives row leads sub step found
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have recording := ExitHistory.recording (h.runsAt free reach).source
-  have after := leads.store (R := R) (src := source) recording row.ready row.running here.reach_plain
+  have after := leads.store (R := R) (src := source) recording (reached_bare reach) row.ready row.running here.reach_plain
     row.row ((stepBy_started (R.started source start received) env made s).trans step) found
   have later : ∀ rs, ctl ≠ .ret rs := by
     rcases leads with ⟨rfl | rfl, _⟩ | ⟨_, rfl⟩ <;> intro rs <;> nofun
