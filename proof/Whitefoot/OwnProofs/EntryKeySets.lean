@@ -459,6 +459,21 @@ theorem entry_sets (d : RowInput C P Ty)
   have out := (apart q (key q hq)).1
   simp [outsideAct, same] at out
 
+omit [Code C P] in
+/-- The saved name identifies the original argument even after the
+parameter itself has been rebound. -/
+theorem saved_original {b : Body Ty} {start : EntryStart} {tc : TypeCells Ty} {val : Valuation}
+    {initial now : Store} {trace : History} {rt : Root → Option Ty} {a : ActId}
+    (frame : EntryAnchors.InitialFrame tc val initial trace rt b start)
+    (act : a = start.act) (came : EntriesFrom initial now a)
+    {x : String} {ty : Ty} (param : (x, ty, BindMode.ref) ∈ b.params)
+    {e : Held} (saved : now.root? (.binding a (entryName x)) = some e)
+    {ts : List Place} (target : e.targets = some ts) : (x, e) ∈ start.args := by
+  obtain ⟨v, arg, _, copy, _⟩ := frame.2 x ty param
+  have old := came x e ts saved target
+  rw [act, copy] at old
+  exact Option.some.inj old ▸ arg
+
 /-- Recover the actual original argument under the saved name. A different
 parameter with an equal value cannot supply this use. -/
 theorem external_sets (d : RowInput C P Ty) {start : EntryStart}
@@ -470,13 +485,6 @@ theorem external_sets (d : RowInput C P Ty) {start : EntryStart}
       ∀ x ty, (x, ty, BindMode.ref) ∈ d.b.params → ∀ e,
         d.m.store.root? (.binding d.f.act (entryName x)) = some e →
         EntryAnchors.Uses d.b start d.m.store x e := by
-  have original (x : String) (ty : Ty) (param : (x, ty, BindMode.ref) ∈ d.b.params)
-      (e : Held) (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some e)
-      (ts : List Place) (target : e.targets = some ts) : (x, e) ∈ start.args := by
-    obtain ⟨v, arg, _, copy, _⟩ := frame.2 x ty param
-    have old := came x e ts saved target
-    rw [act, copy] at old
-    exact Option.some.inj old ▸ arg
   constructor
   · intro p hp e saved
     have passed : Passed d.R d.m.store d.f e := ⟨d.fn, d.j, d.b, d.point, d.body, p, hp, saved⟩
@@ -485,7 +493,7 @@ theorem external_sets (d : RowInput C P Ty) {start : EntryStart}
     · rcases demand with ordinary | ⟨⟨ty, param⟩, read⟩
       · exact .inl ordinary
       obtain ⟨ts, target⟩ := selectors_targets member
-      exact .inr ⟨p.1, e, passed, ⟨ty, param⟩, original _ _ param e saved ts target, saved, member, read⟩
+      exact .inr ⟨p.1, e, passed, ⟨ty, param⟩, saved_original frame act came param saved target, saved, member, read⟩
     · obtain ⟨_, _, _, apart⟩ := d.shared
       have out := (apart q ⟨p, hp, e, saved, member⟩).1
       simp [outsideAct, same] at out
@@ -493,7 +501,7 @@ theorem external_sets (d : RowInput C P Ty) {start : EntryStart}
     have passed : Passed d.R d.m.store d.f e :=
       ⟨d.fn, d.j, d.b, d.point, d.body, (x, ty, .ref), param, saved⟩
     cases target : e.targets with
-    | some ts => exact (keys.anchored _ mem e passed).2 x ty param (original x ty param e saved ts target)
+    | some ts => exact (keys.anchored _ mem e passed).2 x ty param (saved_original frame act came param saved target)
     | none =>
       cases e with
       | owned =>
@@ -528,15 +536,71 @@ theorem running_live (live : ∀ e, Passed d.R d.m.store d.f e → selectorRoots
   obtain rfl := Option.some.inj body
   exact (after.keys p hp e saved).1
 
-/-- An ordinary row writes no entry binding of its activation. -/
-theorem running_entries : EntriesFrom d.m.store d.store d.f.act := by
-  have same := d.toRowRun.boundary_invariant
-    (Q := fun v => ∀ name, v.root? (.binding d.f.act (entryName name)) =
-      d.m.store.root? (.binding d.f.act (entryName name)))
-    (fun _ => rfl) (fun x before name => (RowPrefixReferencesProof.entry_binding d.toRowContext.toInput x name).trans (before name))
-    d.finalBoundary
+/-- No cut of a row changes the binding of a saved parameter. -/
+theorem boundary_entries (r : RowInput C P Ty) {pre : List (Ev Ty)} {u : Store} {prior : List RowEvent}
+    (cut : r.boundary pre u prior) : EntriesFrom r.m.store u r.f.act := by
+  have same := r.toRowRun.boundary_invariant
+    (Q := fun v => ∀ name, v.root? (.binding r.f.act (entryName name)) =
+      r.m.store.root? (.binding r.f.act (entryName name)))
+    (fun _ => rfl) (fun x before name => (RowPrefixReferencesProof.entry_binding r x name).trans (before name)) cut
   intro x w ts saved _
   exact (same x).symm.trans saved
+
+theorem running_entries : EntriesFrom d.m.store d.store d.f.act :=
+  boundary_entries d.toRowContext.toInput d.finalBoundary
+
+/-- Recover both the call's live-selector check and the particular caller
+handle at the point of use. A later failure of the row is immaterial. -/
+theorem external_live (r : RowContext C P Ty)
+    {tc : TypeCells Ty} {val : Valuation} {initial : Store} {trace : History} {rt : Root → Option Ty}
+    (frame : EntryAnchors.InitialFrame tc val initial trace rt r.b (Code.entryStart r.R.code))
+    (act : r.f.act = (Code.entryStart (P := P) r.R.code).act)
+    (came : EntriesFrom initial r.m.store r.f.act)
+    (entry : r.R.prog[0]? = some r.b) (kept : FrozenKept r.b (Code.entryStart (P := P) r.R.code))
+    {stack : List (Frame P)} (keys : ExternalKeys r.R r.b (Code.entryStart r.R.code) r.m.store stack)
+    (mem : r.f ∈ stack) {pre : List (Ev Ty)} {u : Store} {prior : List RowEvent} (cut : r.boundary pre u prior)
+    {x : String} {ty : Ty} {e : Held} {ts : List Place}
+    (param : (x, ty, BindMode.ref) ∈ r.b.params) (read : r.b.inRow x = true)
+    (saved : u.root? (.binding r.f.act (entryName x)) = some e) (target : e.targets = some ts) :
+    KeySetsHeld r.toInput u e ∧ ∀ p ∈ e.named, ∀ i, p.root = .frozen i →
+      ∃ q k, EntryAnchors.ProtectedBy r.b (Code.entryStart r.R.code) x u q k p := by
+  have old := boundary_entries r.toInput cut x e ts saved target
+  have arg := saved_original frame act came param old target
+  obtain ⟨backed, uses⟩ := external_sets r.toInput frame act came keys mem
+  obtain ⟨support, outside⟩ := RowBoundary.saved_keys r.toInput backed cut (x, ty, .ref) param e saved
+  refine ⟨⟨?_, outside⟩, ?_⟩
+  · change LiveSupport (lentObjects r.R.prog[0]? (Code.entryStart (P := P) r.R.code)) u x e
+    rw [entry]
+    exact EntryAnchors.live_of_used kept param arg read
+      (fun q hq => support q hq (.inr ⟨⟨ty, param⟩, read⟩))
+  · have same := r.toRowRun.boundary_invariant (Q := fun v => v.frozenRoots = r.m.store.frozenRoots) rfl
+      (fun a before => (RowEdit.advance_frozen a.advance).trans before) cut
+    exact (uses x ty param e old).moved (.of_roots same) (r.sparesLent cut r.b entry) read
+
+/-- Forwarding below the saved selection may cross further frozen
+handles without adding a selector. Keep the caller address as well as
+the live-selector check the receiving activation uses. -/
+theorem forward_external (r : RowContext C P Ty) {pre : List (Ev Ty)} {u : Store} {prior : List RowEvent}
+    (cut : r.boundary pre u prior) {x : String} {e next : Held}
+    (current : KeySetsHeld r.toInput u e ∧ ∀ p ∈ e.named, ∀ i, p.root = .frozen i →
+      ∃ q k, EntryAnchors.ProtectedBy r.b (Code.entryStart r.R.code) x u q k p)
+    (selectors : next.selectors = e.selectors)
+    (below : ∀ z ∈ next.named, z.root.isFrozen = true →
+      ∃ p ∈ e.named, ∃ i, p.root = .frozen i ∧ (p.covers z = true ∨ EnteredFrom u p z)) :
+    KeySetsHeld r.toInput u next ∧ ∀ z ∈ next.named, ∀ o, z.root = .frozen o →
+      ∃ q k, EntryAnchors.ProtectedBy r.b (Code.entryStart r.R.code) x u q k z := by
+  obtain ⟨⟨live, outside⟩, sources⟩ := current
+  obtain ⟨backed, anchors⟩ := Anchors.live_iff.mp live
+  refine ⟨⟨Anchors.live_iff.mpr ⟨by rw [selectors]; exact backed, Anchors.anchored_iff.mpr ?_⟩,
+    by rw [selectors]; exact outside⟩, ?_⟩
+  · intro z named frozen
+    obtain ⟨p, mem, i, root, path⟩ := below z named frozen
+    have stands := Anchors.anchored_iff.mp anchors p mem (by rw [root]; rfl)
+    exact (stands.on (r.lentKept cut).lentIn.closed path).more (fun q hq => by rw [selectors]; exact hq)
+  · intro z named o dest
+    obtain ⟨p, mem, i, root, path⟩ := below z named (by rw [dest]; rfl)
+    obtain ⟨q, k, source⟩ := sources p mem i root
+    exact ⟨q, k, source.forward path⟩
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame below the top of a stack has one directly above it. -/
