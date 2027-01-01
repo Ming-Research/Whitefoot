@@ -1084,4 +1084,44 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
       KeepsInputs (siteActs s acts) u w ∧ ∀ node ∈ s.nodes, node ∈ start.nodes :=
   MemberEntry.guardHeader values inputs atSite loop found lookup caller counter
 
+/-- A consumed local still has a home. A redirected one uses the copy's activation. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting code.code.base.source))} {h : HeaderInfo}
+    (lookup : (siteSym code.code.base.params code.code.base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {n : Counted} (counter : h.counted = some n) {lo hi : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lo,hi)) refs inside))
+    {i : Fin j} {parent : Strand SourcePt} (here : (ms i.val).strand? st.id = some parent)
+    (changed : parent ≠ st) (stable : ∀ l, i.val < l → l < j → (ms l).strand? st.id = some st) :
+    ∀ x, (ms i.val).store.rootExists
+      (parent.reached (Place.binding (homeIn inside g.act x) x)).root = true :=
+  MemberEntry.guardLiveAt inputs run L atSite loop found lookup counter caller here changed stable
+
+/-- Other binding roots may be witnessed by an earlier word in the same activation. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting code.code.base.source))} {h : HeaderInfo}
+    (lookup : (siteSym code.code.base.params code.code.base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {n : Counted} (counter : h.counted = some n) {lo hi : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lo,hi)) refs inside))
+    {i : Fin j} {parent : Strand SourcePt} (here : (ms i.val).strand? st.id = some parent)
+    (changed : parent ≠ st) (stable : ∀ l, i.val < l → l < j → (ms l).strand? st.id = some st) :
+    ∀ d : Place, (∀ act name, d.root = .binding act name →
+      (∃ x, d.root = (parent.reached (Place.binding (homeIn inside g.act x) x)).root) ∨
+      ∃ l ≤ i.val, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) →
+    ∃ l ≤ j, (ms l).store.rootExists d.root = true :=
+  MemberEntry.guardPast inputs run L atSite loop found lookup counter caller here changed stable
+
 end LaunchRun
