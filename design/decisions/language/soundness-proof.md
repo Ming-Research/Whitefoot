@@ -1127,8 +1127,8 @@ The third Lean case uses the unchanged heap_run program for its boxed window, li
 - rejected: an agent proposed a new example combining all four features; the architect rejected it for the owner, because it would need the same three additions and give up an existing program (data: `research/investigations/places-and-progress/THIRD-CASE.md`).
 
 ### decision self-tail-contract-reads-use-the-activation-entry
-A replaced activation's contract uses its ordinary references at first readiness. Lean separately proves that the selected places and their support survive through return.
-- rejected: an agent proposed a separate kind of reference for contract reads; the owner rejected it, because two invalidation rules would need maintenance and a proof that they agree.
+Lean reads a replaced activation's contract through the ordinary references it was entered with, and proves apart that what they select lasts to the return.
+- rejected: an agent proposed a separate kind of reference for contract reads; the architect rejected it for the owner, because two invalidation rules would need maintenance and a proof that they agree.
 
 ### decision heap-case-separates-acceptance-and-execution
 The heap case separates the window model, the statements, the acceptance and execution proofs and their composition, with both proofs using the same statements.
