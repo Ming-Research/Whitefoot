@@ -164,6 +164,12 @@ private theorem finishStart {e r : P} {args : List (String × Held)} {dest : Opt
     RowReach T Got fresh (.finish (.start e args dest r walk)) :=
   .finish ⟨fun p hp => hd p (Option.mem_toList.mp hp), argValues h, rfl, trivial⟩
 
+private theorem noDest : ∀ p, (none : Option Place) = some p → T p := fun _ no => by cases no
+
+private theorem someDest {q : Place} (h : T q) : ∀ p, some q = some p → T p := fun _ e => by
+  cases e
+  exact h
+
 private theorem finishExit {ends : List String} {rel : List (Place × (Owned → List ObjId))} {next : P}
     (hr : ∀ e ∈ rel, T e.1) : RowReach T Got fresh (.finish (.scopeExit ends rel next)) := by
   refine .finish ⟨fun p hp => ?_, noValues, rfl, trivial⟩
@@ -188,7 +194,7 @@ private theorem finishJoinOne {dest : Place} {next : P} (h : T dest) :
   .finish ⟨oneDest h, noValues, rfl, trivial⟩
 
 private theorem finishRet {vs : List Owned} : RowReach (P := P) T Got fresh (.finish (.ret vs)) := by
-  refine .finish ⟨fun _ no => by cases no, fun v hv => ?_, rfl, trivial⟩
+  refine .finish ⟨fun _ no => (by cases no), fun v hv => ?_, rfl, trivial⟩
   obtain ⟨w, _, rfl⟩ := List.mem_map.mp hv
   exact owned_within w
 
@@ -205,7 +211,7 @@ private theorem fresh_mem {o : ObjId} : ∀ {os seen : List ObjId}, o ∈ freshO
 private theorem finishBegin {os : List ObjId} {k : Nat} {o : ObjId} {h : Atomic} {next : P} (got : ∀ i ∈ os, Got i)
     (at_ : os[k]? = some o) (words : h.words = []) (beside : h.beside = os.eraseIdx k) :
     RowReach T Got fresh (.finish (.atomicBegin o h next)) := by
-  refine .finish ⟨fun _ no => by cases no, noValues, words, fun i hi => ?_⟩
+  refine .finish ⟨fun _ no => (by cases no), noValues, words, fun i hi => ?_⟩
   rcases List.mem_cons.mp hi with rfl | hi
   · exact got _ (List.mem_of_getElem? at_)
   · have mem := fresh_mem hi
@@ -996,8 +1002,8 @@ private theorem stmtRow_reach (S : Names T act N) (rd : ReleasesNamed prm) {pt :
          | with_reducible exact finishExit noReleases
          | exact finishQuiet rfl rfl rfl trivial
          | exact finishJoinOne (by place_reach S at_)
-         | exact finishStart (by assumption) (fun _ no => (by cases no))
-         | exact finishStart (by assumption) (fun _ e => (by cases e; place_reach S at_))
+         | exact finishStart (by assumption) noDest
+         | exact finishStart (by assumption) (someDest (by place_reach S at_))
          | exact finishExit (oneRelease (by place_reach S at_))
          | exact finishExit (released S rd (return_names S at_))
          | exact finishBegin (by assumption) (by assumption) rfl rfl
@@ -1025,8 +1031,8 @@ private theorem stmtRow_reach (S : Names T act N) (rd : ReleasesNamed prm) {pt :
        place_reach S at_)
     | (with_reducible refine reach_startTargetRow S hs ?_
        first
-         | exact fun _ no => (by cases no)
-         | exact fun _ e => (by cases e; place_reach S at_))
+         | exact noDest
+         | exact someDest (by place_reach S at_))
     | with_reducible exact reach_targetUpdateRow S hs
     | (with_reducible refine reach_apply ?_ ?_
        · assumption

@@ -3,6 +3,7 @@ module
 public import Whitefoot.RowReach
 public import Whitefoot.OwnProofs.CallReplay
 public import Whitefoot.OwnProofs.TypedHandles
+public import Whitefoot.StateProof.Beside
 
 /-!
 # What a row records when its places are of a set
@@ -155,7 +156,7 @@ theorem RowReach.run {r : StrandReach} (straight : r.redirect = []) {start : Sto
     split at ran
     · rename_i h _ get
       have mem := accesses_mem (grown ran _ (List.mem_append_right _ List.mem_cons_self))
-      have within := met quiet at_ ⟨_, mem, rfl, by decide⟩ get
+      have within := met quiet at_ ⟨_, mem, rfl, fun no => by cases no⟩ get
       obtain ⟨c, q, _, es⟩ := ih h within
         (fun now o eq => handles p o at_ mem (kept now p o (by rw [get, eq]))) quiet kept ran
       refine ⟨c, q, fun e he => grown ran e (List.mem_append_left _ he), added ?_ es⟩
@@ -167,7 +168,7 @@ theorem RowReach.run {r : StrandReach} (straight : r.redirect = []) {start : Sto
     split at ran
     · rename_i h u _ get put
       have mem := accesses_mem (grown ran _ (List.mem_append_right _ List.mem_cons_self))
-      have within := met quiet at_ ⟨_, mem, rfl, by decide⟩ get
+      have within := met quiet at_ ⟨_, mem, rfl, fun no => by cases no⟩ get
       have quiet' : FrameReach.Quiet (Within T) start u :=
         quiet.trans (.put put fun _ e => by cases e)
       obtain ⟨c, q, more, es⟩ := ih h within quiet'
