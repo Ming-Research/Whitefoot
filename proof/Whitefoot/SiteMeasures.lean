@@ -442,7 +442,7 @@ theorem performs_separate (laws : StateLaws (siteStateSetting src)) (cells : Sou
     exact ih (fun x mem => shape x (List.mem_cons_of_mem _ mem)) m types
       (step_separate laws h.wf.wellFormed formed step sep)
 
-private theorem taken_writes (s : SiteState src) (act : Act (siteStateSetting src)) :
+theorem taken_writes (s : SiteState src) (act : Act (siteStateSetting src)) :
     (taken s act).writes = act.writes := by
   cases act with
   | row =>

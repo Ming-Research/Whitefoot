@@ -89,6 +89,7 @@ theorem support_writes (laws : StateLaws (siteStateSetting src)) (cells : Source
   refine ⟨here.separate, α, body, d.entry, rfl, here.apart, ?_⟩
   intro before action after split_ writes c e inputs prefixRun x batch given fresh cover u step output afterCover
   obtain ⟨rfl, rfl, rfl⟩ := one_split split_
+  rw [taken_writes] at writes
   cases prefixRun
   have ready := formed.formed pre act post eq
   have selected := (rows pre act post eq).2
@@ -106,14 +107,6 @@ theorem support_writes (laws : StateLaws (siteStateSetting src)) (cells : Source
     simp only [Act.formedIn, Bool.and_eq_true] at ready
     exact ⟨(here.rows laws selected cover ready.1.2).1,
       through pre ref path wk ver post eq d mid run [] _ [] rfl rfl d e mid (.nil _ _ _) x batch given fresh cover step⟩
-  | row n r args ty =>
-    unfold taken at writes
-    dsimp only at writes
-    split at writes
-    · split at writes
-      · split at writes <;> cases writes
-      · cases writes
-    · cases writes
   | _ => cases writes
 
 /-- A write directly into a binding cannot change a parameter's referent. -/
