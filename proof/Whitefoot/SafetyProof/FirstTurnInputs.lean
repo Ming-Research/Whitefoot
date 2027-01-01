@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.DescriptorCases
+public import Whitefoot.DescribeProof.Expressions.Operations
 public import Whitefoot.SitePoints
 import Whitefoot.StateProof.AlikeViews
 public import Whitefoot.SafetyProof.EntryPaths
@@ -525,5 +526,75 @@ theorem FirstCut.measuredAt (c : FirstCut w src start received env m b y k row)
 #print axioms SiteEdges.ResultsTyped.ofRowFree
 #print axioms FirstCut.measuredPrefix
 #print axioms FirstCut.measuredAt
+
+/-- For an integer result the value fixes both width and signedness.
+Checked rows can return an error with no payload of the result type. -/
+theorem _root_.Kernel.SiteEdges.ResultsTyped.ofRan {u : SValuation} {source : Source} {st : SiteState source} {acts : List (Act (siteStateSetting source))}
+    (laws : StateLaws (siteStateSetting source)) (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true) (ran : RowsRan st acts u)
+    (typed : ∀ xs name r args ty ys, acts = xs ++ .row name r args ty :: ys →
+      ValueTyped ((st.applyAll xs).perform (.row name r args ty)) u name)
+    (checked : ∀ xs name r args ty ys occ selected rt,
+      acts = xs ++ .row name r args ty :: ys →
+      readOccurrence (σ := siteStateSetting source) MT.ownedTy? (st.applyAll xs) r args = some occ →
+      occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (selected, rt) →
+      occ.op.isChecked = true → ty = MT.owned rt) : ResultsTyped st acts := by
+  intro xs name r args ty ys occ selected rt eq read pick loud
+  by_cases check : occ.op.isChecked = true
+  · exact checked xs name r args ty ys occ selected rt eq read pick check
+  have integer : ∃ bits signed, rt = Ty.int bits signed := by
+    have plain := Bool.eq_false_iff.mpr check
+    cases rt <;> simp [silent, plain] at loud
+    exact ⟨_, _, rfl⟩
+  obtain ⟨bits, signed, rfl⟩ := integer
+  have numeric := (OperationFacts.loud_types pick (.inr (by intro h; cases h))).1
+  obtain ⟨ws, z, count, holds, applied, content⟩ :=
+    ran xs _ ys eq name r args ty rfl
+  have operands := SiteSteps.operands_typed read numeric count holds
+  obtain ⟨spelled, targs, _⟩ := readOccurrence_spec read
+  have table : (tableOperation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption = some z := applied
+  have result := resultsInResultType [] _ _ _ _ _ _ _ pick operands
+    (apply_selected pick (table_family table spelled targs))
+  have formed' := formed
+  rw [eq, FormsProof.actsFormed_append] at formed'
+  simp only [State.actsFormed, Bool.and_eq_true] at formed'
+  have before := (Identities.acts_ok laws xs st wf formed'.1).2
+  have given := typed xs name r args ty ys eq (.owned z) ty content
+    (applyRow_type laws before formed'.2.1)
+  cases result with
+  | int => exact ChapterInput.int_type (I := siteInput source) (typedHeld_owned given)
+  | handle _ _ bad =>
+    have release : (rowOf (Inventory.of []) (.int bits signed)).release = .no := by
+      unfold rowOf
+      split <;> first | contradiction | rfl
+    rw [release] at bad
+    cases bad
+
+/-- The ordinary execution supplies the witness before any use of
+result typing to transfer the prefix to the member's states. -/
+theorem _root_.Kernel.SiteEdges.ResultsTyped.ofTaken {source : Source} {prm : RowParams} {fn : SourceFn} {members : List SoloMember} {pt : SPt}
+    {st : SiteState source} {acts rest : List (Act (siteStateSetting source))}
+    {first last : ArrivalAt (siteStateSetting source)} {out : SValuation → Prop}
+    (laws : StateLaws (siteStateSetting source))
+    (edge : SiteEdges.SiteEdge prm source fn members D pt st (acts ++ rest))
+    (initial : Measured st first prior v)
+    (taken : ActsTaken _ st acts first last prior out)
+    (ran : ∀ u, out u → CoversUnder _ (st.applyAll acts) last u → RowsRan st acts u)
+    (typed : ∀ u, out u → CoversUnder _ (st.applyAll acts) last u →
+      ∀ xs name r args ty ys, acts = xs ++ .row name r args ty :: ys →
+      ValueTyped ((st.applyAll xs).perform (.row name r args ty)) u name)
+    (checked : ∀ xs name r args ty ys occ selected rt,
+      acts = xs ++ .row name r args ty :: ys →
+      readOccurrence (σ := siteStateSetting source) MT.ownedTy? (st.applyAll xs) r args = some occ →
+      occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (selected, rt) →
+      occ.op.isChecked = true → ty = MT.owned rt) : ResultsTyped st acts := by
+  have formed := (edge_differ (SiteEdges.EdgeFormed.first edge.steps)
+    (fun act mem => edge.batch act (List.mem_append_left _ mem)) (.refl _)).1
+  have wf := initial.wf.wellFormed
+  obtain ⟨u, input, cover, _⟩ := acts_on laws taken wf formed v initial.input initial.covered
+  exact SiteEdges.ResultsTyped.ofRan laws wf formed (ran u input cover) (typed u input cover) checked
+
+#print axioms SiteEdges.ResultsTyped.ofRan
+#print axioms SiteEdges.ResultsTyped.ofTaken
 
 end Kernel.MemberEntry
