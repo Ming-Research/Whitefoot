@@ -455,11 +455,12 @@ theorem clearing_installation {w : Witness R} {permits : HostPermits} {g : Frame
       apply (preserved live0).trans
       obtain ⟨new, grows, safe⟩ := source_apart owned run next step live1 own away found (by rw [top]; simp)
       refine ⟨fun r hr => kept.root r hr.1, new, grows, fun e he => ?_⟩
-      obtain ⟨binds, writes, ends, finishes⟩ := safe e he
+      obtain ⟨binds, writes, ends, finishes, windows⟩ := safe e he
       exact ⟨fun r ts b kind hr => binds r ts b kind hr.1,
         fun access kind edit hr => writes access kind edit hr.1,
         fun rs kind r hr keptRoot => ends rs kind r hr keptRoot.1,
-        fun o kind hr => finishes o kind hr.1⟩
+        fun o kind hr => finishes o kind hr.1,
+        fun b kind r mem hr => windows b kind r mem hr.1⟩
 
 /-- The last binding of each reference at first readiness still comes from
 the transfer, even when another strand ran during the releases. -/
