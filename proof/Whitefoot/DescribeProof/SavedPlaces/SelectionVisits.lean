@@ -1,6 +1,7 @@
 module
 
-public import Whitefoot.DescribeProof.SavedPlaces.FirstSelection
+public import Whitefoot.DescribeProof.SavedPlaces.NextValue
+public import Whitefoot.StateProof.CallWrites.Roots
 public import Whitefoot.DescribeProof.SavedPlaces.SelectionCut
 public import Whitefoot.StateProof.Header.SelectionOverlay
 
@@ -48,26 +49,27 @@ theorem SelectionOrigin.first_placed (origin : SelectionOrigin S v a ver t p el 
   selection_entering laws wf formed inputs describes origin.1 (origin.layout laws wf cover formal).1
     hr hl hv root empty projection ordinary (origin.apart laws cover) keys selectors
 
-/-- On a partial back edge both map parents come from the same incoming
-capture. Obtain the entering type and projection from header formation. -/
+/-- Read the actual header version on a back edge. A whole write uses
+storage directly. For a partial overlay both map parents come from the
+same incoming capture. -/
 theorem SelectionOrigin.next_placed (origin : SelectionOrigin S v a ver t p el ev)
     (laws : StateLaws I.chapterSetting) (wf : E.WellFormed = true) (wi : S.WellFormed = true)
     (cover : CoversUnder I.chapterSetting S a v)
     (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d)
     (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true)
-    (next : S ∈ nexts) (part : h.takesPart t.root = true)
+    (next : S ∈ nexts) (uncounted : h.counted.map (·.root) ≠ some t.root)
     (describes : h.describesInput S = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : S.rootVer r = some ver)
     (root : t.root = l.root) (empty : l.suffix = []) (projection : target.projection = t.projection)
-    (ordinary : target.entriesLength = false) {z : Option Owned}
-    (value : ∀ old ty o x, E.rootVer t.root = some old → E.tyOf old = some ty →
-      contentValue (evalAll I.chapterSetting v E) old = some o →
-      ownedOf (rootContent S a t.root) = some x →
-      z = some (headerOverlay I.chapterSetting t.projection.isSome o x ty (h.placesOf t.root)))
+    (ordinary : target.entriesLength = false)
     (keys : Prelude.KeySet) (selectors : List Place) :
+    let T := headerSummaries E h
+    let bv := ((headerBases E h).rootVer t.root).getD ""
+    let arrived := h.atArrival E S a v (h.indexValues S v)
     ∀ e ∈ heldPlaces ((Sel.entries p keys).capture selectors),
       target.placed I.chapterSetting l (v.place t.root)
-        (t.projection.bind (contentIn (evalAll I.chapterSetting v S))) (S.tyOf ev) z (some el) e = true := by
+        (t.projection.bind (contentIn (evalAll I.chapterSetting v S))) (T.tyOf bv)
+        (contentValue (evalAll I.chapterSetting arrived T) bv) (some el) e = true := by
   have ok := headerFormed_of formed
   obtain ⟨old, first⟩ := ok.located r ls hr l hl
   rw [← root] at first
@@ -83,12 +85,21 @@ theorem SelectionOrigin.next_placed (origin : SelectionOrigin S v a ver t p el e
   obtain ⟨_, _, _, _, _, _, _, _, _, all⟩ := witnesses
   obtain ⟨y, finish, _⟩ := all _ List.mem_cons_self
   obtain ⟨x, stored, _⟩ := all _ (List.mem_cons_of_mem _ List.mem_cons_self)
-  rw [current, finish, stored] at named
-  rw [finish, stored] at tags
-  rw [current]
+  have unsummed := owned_unsummed laws wf wi formed next cover first typed origin.1 current finish
+  obtain ⟨bv, base, type, summed⟩ := HeaderBinder.typed_base laws wf formed first typed
+  have inputs := (atArrival_inputs (input := S) ok (h.indexValues S v) cover.1 cover.2.1).1
+  dsimp only
+  rw [base, Option.getD_some, type]
+  rw [current] at named
+  rcases next_value laws wf wi formed next inputs first typed unsummed uncounted base
+      (summed unsummed) with whole | ⟨part, value⟩
+  · exact named.placed laws wi ok describes hr hl hv root empty projection ordinary
+      (origin.apart laws cover) (.inr (.inl whole)) keys selectors
+  rw [finish, stored] at named tags
+  rw [proj] at value
   refine named.backedge_placed laws wf wi formed kept next cover part first origin.1 typed finish
     proj ?_ describes hr hl hv root empty projection ordinary (origin.apart laws cover)
-    (fun o start => value old ty o x first typed start stored) keys selectors
+    (fun o start => value o x start (CallWrites.owned_of_some stored)) keys selectors
   intro q lands
   exact ⟨tags q lands y List.mem_cons_self, tags q lands x (List.mem_cons_of_mem _ List.mem_cons_self)⟩
 

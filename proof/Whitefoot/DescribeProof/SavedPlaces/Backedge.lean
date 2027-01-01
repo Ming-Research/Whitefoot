@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.SavedPlaces.NextValue
 public import Whitefoot.StateProof.CallWrites.Roots
 public import Whitefoot.StateProof.Header.NamedOverlay
 public import Whitefoot.StateProof.Header.Present
@@ -44,22 +45,6 @@ theorem shared_named (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {ne
   exact ⟨o, start, NamedPlaces.Named.overlay laws ok ends same ny nx⟩
 
 open StateProof.SavedInput StateProof.Iterations
-
-/-- A partial header version can retain the old node when the list
-is empty. Otherwise the header node takes its listed parts from the
-arrival. Both cases give the same overlay expression. -/
-theorem partial_value {S : State σ} {w : SValuation} {old name : String}
-    {pj : Bool} {ty : σ.Ty} {cs : List ChangedPlace} {o x : Owned}
-    (wf : S.WellFormed = true) (typed : S.tyOf old = some ty)
-    (start : contentValue (evalAll σ w S) old = some o)
-    (partial_ : cs.any ChangedPlace.whole = false)
-    (made : (name = old ∧ cs = []) ∨
-      ((⟨name, .ver (.header old cs pj), ty⟩ : SNode σ) ∈ S.nodes ∧ w.own name = some (.owned x))) :
-    contentValue (evalAll σ w S) name = some (headerOverlay σ pj o x ty cs) := by
-  rcases made with ⟨rfl, rfl⟩ | ⟨node, own⟩
-  · exact start
-  · rw [Writes.contentValue_eq, header_over wf w node (by simp [partial_]) start typed own]
-    rfl
 
 /-- Ask for a content only after choosing a held place, so an empty
 range needs no occupied slot. -/
