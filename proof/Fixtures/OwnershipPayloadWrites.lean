@@ -198,6 +198,28 @@ rows cover every write. -/
     | _ => false
   | _, _, _ => false)
 
+/-- `main` calls a function that writes a word and a field of it, and the call
+records both. Where the call goes through a formal, `formal` is its index. -/
+def recordedWord (formal : Option Nat) : Lowered :=
+  { prog := [
+      { locals := [("x", "u64", .own)],
+        nodes := [
+          nd [.init "x" (.leaf (lit (u 1)))] [1],
+          { nd [.call 1 [.ref (B "x")] [B "x", at_ "x" [.field 0]] [] false] [2] with formalRow := formal },
+          nd [.scopeExit [["x"]]] [3],
+          nd [retStatus 0] []] },
+      { params := [("q", "u64", .ref)], row := [rowWrites "q", rowWrites "q" [.field 0]],
+        nodes := [nd [retUnit] []] }] }
+
+/- A primitive path recorded above a structural write matters only through a
+formal, whose row can stop above what the function entered writes. A direct
+call records that function's own writes. Both calls record both writes. -/
+#eval expectEq "a primitive path recorded above a field"
+  ([none, some 1].map fun formal =>
+    let L := recordedWord formal
+    (structuralWritesCovered partedCells L.pr L.prog, writesFromRows L.prog))
+  [(true, true), (false, true)]
+
 /-- A function whose row writes the word `p` names and whose first node makes
 event `e`. The other function, of no row, is what an update calls. -/
 def wordRow (e : Ev T) : Lowered :=
