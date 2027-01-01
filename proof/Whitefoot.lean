@@ -1374,6 +1374,7 @@ public import Whitefoot.StateProof.ActMeasures
 public import Whitefoot.StateProof.AtomicMeasures
 public import Whitefoot.StateProof.SourceMeasures
 public import Whitefoot.DescribeProof.EdgeMeasures
+public import Whitefoot.DescribeProof.TransferRows
 public import Whitefoot.DescribeProof.TransferShapes
 public import Whitefoot.DescribeProof.SourceEdgeShapes
 public import Whitefoot.DescribeProof.MeasureCells

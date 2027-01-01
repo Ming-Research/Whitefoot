@@ -70,6 +70,28 @@ def programs : List (String × String × String × Found) :=
 #eval expectNone "a self-tail call" <|
   programs.flatMap fun (what, clause, next, expected) => differs what (walk true clause next) expected
 
+/-- How many edges at the return of `walk` hold a call and end the function at
+once, which only a transfer to the function's own entry does. -/
+private def terminalEdges (text : String) : Option Nat := do
+  let tree ← DeclaredPlaces.treeOf text
+  let src := readSource tree
+  let f ← src.fn? "walk"
+  let d := typeDeclsOf tree
+  let sp := sourceParams src (fnInfos tree src d) d
+  let edges := [0, 1, 2].flatMap fun i => [0, afterPartMove, 16].flatMap fun phase =>
+    symEdgesOf (paramsFor []) sp src f { fn := "walk", pos := [i], phase }
+  return (edges.filter fun e => e.exit.isSome && e.call.isSome).length
+
+private def walkInto (callee mark : String) : String := DeclaredPlaces.program (textOf
+  ["fn other(n: u64) -> r: u64 pure {", "  return n;", "}", "",
+   "fn walk(n: u64) -> r: u64 pure {", "  if n == 0_u64 {", "    return 0_u64;", "  }", "  let next = n - 1_u64;",
+   s!"  return {mark}{callee}(n: next);", "}", ""]) []
+
+#guard terminalEdges (walkInto "walk" "musttail ") == some 1
+#guard terminalEdges (walkInto "walk" "") == some 0
+#guard terminalEdges (walkInto "other" "musttail ") == some 0
+#guard terminalEdges (walkInto "other" "") == some 0
+
 /-! ## A returned referent [CALL-6, MSR-3, STATE-3] -/
 
 private def fillDecl (marked : Bool) : String := textOf

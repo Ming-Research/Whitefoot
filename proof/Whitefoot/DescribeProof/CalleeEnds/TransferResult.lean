@@ -3,6 +3,8 @@ module
 public import Whitefoot.DescribeProof.CalleeEnds.BodyEntry
 public import Whitefoot.DescribeProof.CalleeEnds.TransferExit
 public import Whitefoot.DescribeProof.Forms.RootsApart
+public import Whitefoot.DescribeProof.ResultDeclaration
+public import Whitefoot.DescribeProof.ReturnSlots
 public import Whitefoot.DescribeProof.Returns.Serving
 
 /-!
