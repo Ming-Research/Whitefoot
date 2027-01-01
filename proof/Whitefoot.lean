@@ -1460,6 +1460,8 @@ public import Whitefoot.CallProof.RowNodes
 public import Whitefoot.CallProof.Kept
 public import Whitefoot.CallProof.RangeVerdict
 public import Whitefoot.CallProof.RangeElements
+public import Whitefoot.PresentWalks
+public import Whitefoot.CallProof.PresentApart
 public import Whitefoot.CallProof.OwnEntries
 public import Whitefoot.CallProof.Arguments
 public import Whitefoot.CallProof.RowComposes
