@@ -139,6 +139,51 @@ private def missingOperandEnd : Option (Nat × Bool) := do
 #eval expectEq "omitting the saved operand exit breaks the branch join"
   missingOperandEnd (some (1, false))
 
+/-- Start at the typed function with distinct boxes in all four fields.
+The machine's final values expose both the widths and the order. -/
+private def boxResults (helpers params results body : String) (whole : Bool := false) :
+    Option (List (Nat × Int)) := do
+  let inp ← inputsOf ("struct Two { left: Box<u64>; right: Box<u8>; } " ++ helpers ++
+    "fn f(p: Two, q: " ++ params ++ ") -> (" ++ results ++ ") pure { return " ++ body ++ "; }")
+  let r ← (readBodies inp).toOption
+  guard (checkOwnership inp.tc inRange r.prog).isEmpty
+  guard (scopesClosed inp.tc inRange r.prog)
+  let fn ← inp.src.fn? "f"
+  let box := fun (bits : Nat) (n : Int) => Owned.agg true 0 (.full (.int bits false n) .nil)
+  let pair := fun a b => Owned.agg false 0 (.full (box 64 a) (.full (box 8 b) .nil))
+  let start : EntryStart := { args := [("p", .owned (pair 11 22)),
+    ("q", .owned (if whole then box 8 44 else pair 33 44))] }
+  let code : SourceCodeK := { source := inp.src, params := r.params inp.tc inp.prm }
+  let last ← (FirstCaseProbe.picked code {} 100 (Machine.startAt (entryOf fn) [] start)).getLast?
+  let values ← last.ended
+  values.mapM fun
+    | .owned (.agg true 0 (.full (.int bits false n) .nil)) => some (bits, n)
+    | _ => none
+
+private def boxCalls :=
+  "fn g(a: Box<u64>) -> result: Box<u64> pure { return move a; } " ++
+  "fn h(a: Box<u8>) -> result: Box<u8> pure { return move a; } "
+
+#eval expectEq "direct box results"
+  (boxResults "" "Two" "x: Box<u64>, y: Box<u8>" "move p.left, move q.right")
+  (some [(64, 11), (8, 44)])
+
+#eval expectEq "the first box survives the second call"
+  (boxResults boxCalls "Two" "x: Box<u64>, y: Box<u8>" "g(a: move p.left), h(a: move q.right)")
+  (some [(64, 11), (8, 44)])
+
+#eval expectEq "reversed box calls preserve source order"
+  (boxResults boxCalls "Two" "x: Box<u8>, y: Box<u64>" "h(a: move q.right), g(a: move p.left)")
+  (some [(8, 44), (64, 11)])
+
+#eval expectEq "a whole box after a partial move"
+  (boxResults boxCalls "Box<u8>" "x: Box<u64>, y: Box<u8>" "g(a: move p.left), h(a: move q)" true)
+  (some [(64, 11), (8, 44)])
+
+#eval expectEq "a direct item after a call"
+  (boxResults boxCalls "Two" "x: Box<u64>, y: Box<u8>" "g(a: move p.left), move q.right")
+  (some [(64, 11), (8, 44)])
+
 private def moveParts (body : String) := withMain
   ("struct Two { left: Shared<u64>; right: Shared<u8>; } " ++ body)
   ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u8>(value: 2_u8); " ++
@@ -207,6 +252,12 @@ def programs : List (String × String) := [
   ("a match on an integer", withMain
       "fn f(a: u64) -> result: u64 pure { match a { 0_u64 => { return 1_u64; } else => { } } return a; }"
     "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
+  ("a fresh partial move at each loop iteration", withMain
+    ("struct Two { left: Shared<u64>; right: Shared<u8>; } " ++
+     "fn f(n: u64) -> result: unit pure { for (i in 0_u64 .. n) { " ++
+     "let a = shared_new::<u64>(value: i); let b = shared_new::<u8>(value: 2_u8); " ++
+     "let p = Two(left: move a, right: move b); let l = move p.left; } return unit; }")
+    "f(n: 2_u64);"),
   ("a counted loop", withMain
       "fn f(n: u64) -> result: u64 pure { let s = 0_u64; for (i in 0_u64 .. n) { set s = s +wrap i; } return s; }"
     "let x = f(n: 2_u64);"),

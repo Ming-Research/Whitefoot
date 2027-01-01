@@ -645,7 +645,7 @@ def letNodes (at_ : At Ty) : Rd Ty Unit := do
           if ← intoBinding at_ e (name x) then resume at_ at_.next
           else
             bindValue (name x) mode (← valueOf at_ e)
-            go at_ at_.next [] (operandEnds at_.inp.info at_.f at_.pos at_.scope)
+            go at_ at_.next [] (savedOperandEnds at_.inp.info at_.f at_.pos at_.scope)
     | none, some rhs =>
       let e ← need (expr? rhs) (.form "a propagation with no expression")
       if at_.phase == 0 then

@@ -1456,7 +1456,7 @@ def PartMove.names (m : PartMove) (pos : SPos) : List (String × String) :=
 
 /-- A rewritten statement extends the position's scope at the front.
 End those bindings newest first, without repeating the operand rewrite. -/
-def operandEnds (info : PosLookup) (f : SourceFn) (pos : SPos) (scope : List (String × String)) : List String :=
+def savedOperandEnds (info : PosLookup) (f : SourceFn) (pos : SPos) (scope : List (String × String)) : List String :=
   match info f pos with
   | none => []
   | some pi => ((scope.take (scope.length - pi.scope.length)).map Prod.snd).reverse
@@ -2786,7 +2786,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
               | some (t, as), _ => targetRow mk prm src act scope fuel t as place (next.map resumePoint)
               | none, some (t, as) => startTargetRow mk prm src act scope fuel t as (some place) (next.map point)
               | none, none => withExpr prm src act scope fuel e fun h =>
-                .write place h (edge mk prm info f act pt.pos pt.phase [] next [] (operandEnds info f pt.pos scope))
+                .write place h (edge mk prm info f act pt.pos pt.phase [] next [] (savedOperandEnds info f pt.pos scope))
           | none => .outside "a binding with no expression"
       | none, some rhs =>
         let settle : Held → Row Q :=
