@@ -556,6 +556,28 @@ not granted. A certificate that does not hold rejects the program
 def Judges.certifiedPermits (J : Judges Q) (l : CertifiedLoop Q) : Bool :=
   (J.certificate l).isNone && !l.iteration.barred J
 
+/-- Selection needs only the verdict. Constructing the diagnostic would
+ask for separation of the first overlapping pair again to name its
+disposition. Keep that work for callers of `certificate`. -/
+def Judges.certifiedPermitsOnly (J : Judges Q) (l : CertifiedLoop Q) : Bool :=
+  let acc := J.accOf .certificate [l.iteration]
+  let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .unproved
+  match judgeProofSteps (J.steps l) (firstOverlapping byBasis acc l.iteration).isNone l.steps with
+  | .error _ => false
+  | .ok rels =>
+    (firstOverlapping (J.separateWith rels) acc l.iteration).isNone && !l.iteration.barred J
+
+@[csimp] theorem Judges.certifiedPermits_eq_only : @Judges.certifiedPermits = @Judges.certifiedPermitsOnly := by
+  funext Q J l
+  let acc := J.accOf .certificate [l.iteration]
+  let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .unproved
+  unfold Judges.certifiedPermits Judges.certificate Judges.certifiedPermitsOnly
+  dsimp only [rejectCertificate]
+  cases judgeProofSteps (J.steps l) (firstOverlapping byBasis acc l.iteration).isNone l.steps with
+  | error _ => rfl
+  | ok rels =>
+    cases firstOverlapping (J.separateWith rels) acc l.iteration <;> rfl
+
 /-- An overlap site as the judgment reads it: a run of adjacent statements,
 a counted loop, or a counted loop that carries a certificate. -/
 inductive SiteView (Q : Type) where
