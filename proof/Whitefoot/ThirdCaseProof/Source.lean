@@ -1,6 +1,7 @@
 module
 
 public meta import Whitefoot.ThirdCase
+public meta import Whitefoot.SecondCaseProof.Parses
 public import Whitefoot.ThirdCaseStatements
 public import Whitefoot.SecondCaseProof.Parses
 
@@ -18,8 +19,7 @@ private def cuts : List Bool → List Nat
 private def ranges : List (Nat × Nat) :=
   ((startChoices words.length).flatMap fun c => adjacent (cuts c)).eraseDups
 
-private def offsets : List Nat :=
-  nats% ((segsBy words [true, true] thirdCaseBytes).map Prod.fst ++ [thirdCaseBytes.length])
+private def offsets : List Nat := nats% itemOffsets thirdCaseBytes
 
 set_option maxHeartbeats 4000000 in
 private theorem facts : LitFacts thirdCaseBytes thirdCaseItems words offsets ranges cuts := by
