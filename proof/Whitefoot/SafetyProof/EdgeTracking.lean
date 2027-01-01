@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.CallProof.Standing
 public import Whitefoot.ConcurrencyProof.StrandTrace
 public import Whitefoot.DescribeProof.Entries
 public import Whitefoot.DescribeProof.MemberFrames
@@ -32,7 +33,7 @@ private theorem reading_owner (ex : Execution (R.started src start received) env
     (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
     {n : Machine SourcePt} {ys : List (Machine SourcePt)} (sub : n :: ys <:+ m :: xs)
     {f : Frame SourcePt} (ready : Ready n s f) (same : f.readAct = act) :
-    Lineage.Present m s ∧ Lineage.Owner m s act.1 := by
+    Lineage.Present m s ∧ Lineage.Owner m s act.1 ∧ FrameStep.Allocated m act := by
   have reach := newest_reached (execution_suffix _ n ys ex sub)
   have growth := StrandTrace.growth reach (ObjectsMade.reaches_between xs m ex sub)
   have members := memberFrames_reached (b := R.started src start received) accepts.contexts formed texts once reach
@@ -48,9 +49,24 @@ private theorem reading_owner (ex : Execution (R.started src start received) env
       obtain ⟨h, below, eq⟩ := members.waits st mem [] f rest frames fn p root member
       exact ⟨h, List.mem_cons_of_mem _ below, eq.trans ((MemberStacks.readAct_of_some member).symm.trans same)⟩
   obtain ⟨h, here, eq⟩ := base
-  refine ⟨growth.present s ⟨st, found⟩, growth.owner ?_⟩
+  have alloc := CallProof.frame_allocated reach mem (CallProof.mem_framed.mpr ⟨h, here, eq⟩)
+  refine ⟨growth.present s ⟨st, found⟩, growth.owner ?_,
+    CallProof.allocated_along reach (ObjectsMade.reaches_between xs m ex sub) alloc⟩
   rw [← eq, (FrameReach.struct_reaches reach).org st mem h here]
   exact StrandOrigins.frameOwner reach found here
+
+/-- A trace already has an allocated activation, even when the
+machine currently waits and the first reading was by a member. -/
+theorem traced_allocated (know : RunsKnown R src)
+    (ex : Execution (R.started src start received) env (m :: xs))
+    (none_ : NoneTaken m) (accepts : R.Accepts src) (formed : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    (trace : R.Traced src s act (m :: xs) p a inputs) :
+    FrameStep.Allocated m act := by
+  obtain ⟨_, _, _, _, began⟩ := (traced_places know accepts ex trace (List.suffix_refl _)).1
+  exact (reading_owner ex none_ accepts formed texts once began.sub began.ready began.act_).2.2
 
 private theorem first_suffix {n k : Machine SourcePt} {ys zs : List (Machine SourcePt)}
     {f g : Frame SourcePt} (ex : Execution (R.started src start received) env (m :: xs))
@@ -72,8 +88,8 @@ theorem same_first_reading (ex : Execution (R.started src start received) env (m
     (left : BeganWith R src s act (m :: xs) p a n ys f e)
     (right : BeganWith R src t act (m :: xs) q b k zs g d) :
     s = t ∧ n = k ∧ ys = zs ∧ f = g ∧ p.fn = q.fn ∧ a.entry = b.entry := by
-  obtain ⟨hs, own⟩ := reading_owner ex none_ accepts formed texts once left.sub left.ready left.act_
-  obtain ⟨ht, other⟩ := reading_owner ex none_ accepts formed texts once right.sub right.ready right.act_
+  obtain ⟨hs, own, _⟩ := reading_owner ex none_ accepts formed texts once left.sub left.ready left.act_
+  obtain ⟨ht, other, _⟩ := reading_owner ex none_ accepts formed texts once right.sub right.ready right.act_
   obtain rfl := own.unique other hs ht
   have same := left.act_.trans right.act_.symm
   have eq : n :: ys = k :: zs := by

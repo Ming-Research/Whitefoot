@@ -74,9 +74,12 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
         (FromCall (st.applyAll pre) info a1 a2 result.held args))
     (ex : Execution (R.started src start received) env (m :: xs))
     (validity : ReadsTrace (R.setting src) (R.history src))
+    (none_ : NoneTaken m) (formed : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
     (bindings : ∀ s f, Ready n s f ∨ Reader.WaitsAtGuard n s f →
       ∀ r d, (track f.readAct).used r → (track f.readAct).known.lookup r = some d →
-        BindingHistory R src n ys s f d.parameter) :
+        BindingCuts R src n ys s f d.parameter ∧ FixedSteps R src n ys s f.readAct d.parameter) :
     EdgeSupport R src track n ys := by
   have casesAt : ∀ s act p a inputs, R.Traced src s act (n :: ys) p a inputs →
       ∀ st, R.stateAt src p = some st →
@@ -123,7 +126,11 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
         u params result given cover returned))⟩
   · intro s f ready act same a inputs walk settles
     subst act
-    exact rows.settlement know accepts ex validity sub walk settles.2.1 (bindings s f ready)
+    apply rows.settlement know accepts ex validity sub walk settles.2.1
+    intro r d used found
+    obtain ⟨cuts, steps⟩ := bindings s f ready r d used found
+    exact BindingHistory.of_steps know accepts formed texts once (execution_suffix _ n ys ex sub)
+      (noneTaken_suffix xs m n ys ex none_ sub) cuts steps
 
 #print axioms HistoryRows.support
 

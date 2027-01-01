@@ -21,12 +21,8 @@ variable {R : Reader} {src : SourceProgram} {m : Event} {xs : Path}
 
 /-- Only bindings of fixed parameters need to be followed. A return
 with a plain point cannot end a walk at that point. -/
-structure BindingHistory (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
+structure BindingCuts (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
     (s : StrandId) (f : Frame SourcePt) (x : String) : Prop where
-  since : ∀ u ys, u :: ys <:+ xs → ∀ g, Ready u s g ∨ Reader.WaitsAtGuard u s g →
-    g.readAct = f.readAct → (∃ p a inputs, R.Traced src s f.readAct (u :: ys) p a inputs) →
-    Kernel.refValid m.trace (.binding f.readAct x) = true →
-    Kernel.refValid u.trace (.binding f.readAct x) = true
   moment : ∀ u ys, u :: ys <:+ m :: xs → ∀ g, Ready u s g → Reader.Arrives (u :: ys) s g →
     g.readAct = f.readAct → ∀ t ends, R.Moment src u ys s g t ends →
     ∀ st, R.stateAt src (SPt.of f.point) = some st → BindingBack u g t ends st x
@@ -37,6 +33,77 @@ structure BindingHistory (R : Reader) (src : SourceProgram) (m : Event) (xs : Pa
       R.CallEnded src s f.readAct ms q (SPt.of f.point) b a1 args a2 →
       Kernel.refValid m.trace (.binding f.readAct x) = true →
       (R.setting src).refValid c.history (.binding f.readAct x) = true
+
+/-- A step is relevant only after an actual trace for this activation
+has begun. Its number has already been allocated at the source. -/
+def FixedSteps (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
+    (s : StrandId) (act : ActId) (x : String) : Prop :=
+  ∀ v u ys, v :: u :: ys <:+ m :: xs →
+    (∃ p a inputs, R.Traced src s act (u :: ys) p a inputs) →
+    FrameStep.Allocated u act →
+    ∀ e ∈ stepEvents u v, ∀ ts b, e.kind ≠ .refBind (.binding act x) ts b
+
+private theorem fixed_since {env : Env} {start : EntryStart} {received : start.Formed}
+    (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (formed : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    {x : String} (steps : FixedSteps R src m xs s act x)
+    (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
+    {u : Event} {ys : Path} (sub : u :: ys <:+ m :: xs)
+    (trace : R.Traced src s act (u :: ys) p a inputs)
+    (now : Kernel.refValid m.trace (.binding act x) = true) :
+    Kernel.refValid u.trace (.binding act x) = true := by
+  induction xs generalizing m with
+  | nil =>
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · cases eq
+      exact now
+    exact (List.cons_ne_nil _ _ (List.suffix_nil.mp shorter)).elim
+  | cons n zs ih =>
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · cases eq
+      exact now
+    have prev := noneTaken_suffix (n :: zs) m n zs ex none_ (List.suffix_cons _ _)
+    obtain ⟨⟨_, step⟩, earlier⟩ := ex
+    have atSource : R.Traced src s act (n :: zs) p a inputs := by
+      obtain ⟨more, eq⟩ := shorter
+      rw [← eq]
+      exact traced_later trace more
+    have allocated := traced_allocated know earlier prev accepts formed texts once atSource
+    have quiet := steps m n zs (List.suffix_refl _) ⟨_, _, _, atSource⟩ allocated
+    obtain ⟨events, append⟩ := StateOrder.step_pre (newest_reached earlier) step
+    rw [StepCounts.stepEvents_append append.symm] at quiet
+    have grows : m.trace = n.trace ++ events.toArray := by
+      rw [← FrameStep.trace_toList_append] at append
+      simpa using congrArg List.toArray append.symm
+    rw [grows] at now
+    have old := (valid_since events n.trace (r := .binding act x)
+      (fun e mem q ts b bind eq => quiet e mem ts b (eq ▸ bind)) now).1
+    exact ih (fun v w rest sub' => steps v w rest (sub'.trans (List.suffix_cons _ _)))
+      earlier prev shorter old
+
+structure BindingHistory (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
+    (s : StrandId) (f : Frame SourcePt) (x : String) : Prop extends BindingCuts R src m xs s f x where
+  since : ∀ u ys, u :: ys <:+ xs → ∀ g, Ready u s g ∨ Reader.WaitsAtGuard u s g →
+    g.readAct = f.readAct → (∃ p a inputs, R.Traced src s f.readAct (u :: ys) p a inputs) →
+    Kernel.refValid m.trace (.binding f.readAct x) = true →
+    Kernel.refValid u.trace (.binding f.readAct x) = true
+
+theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : start.Formed}
+    (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (formed : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
+    {x : String} (cuts : BindingCuts R src m xs s f x)
+    (steps : FixedSteps R src m xs s f.readAct x) : BindingHistory R src m xs s f x := by
+  refine ⟨cuts, ?_⟩
+  rintro u ys sub _ _ _ ⟨p, a, inputs, trace⟩
+  exact fixed_since know accepts formed texts once steps ex none_
+    (sub.trans (List.suffix_cons _ _)) trace
+
+#print axioms BindingHistory.of_steps
 
 private theorem BindingHistory.at_reading {x : String} (h : BindingHistory R src m xs s f x)
     {u : Event} {ys : Path} (sub : u :: ys <:+ m :: xs) {g : Frame SourcePt}
