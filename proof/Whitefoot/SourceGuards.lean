@@ -309,9 +309,12 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
           exact (Bool.and_eq_true_iff.mp ok).1
         rw [withSteps]
         split
-        · split
-          · exact steps _ _ _ tail hk
-          · exact .outside _ (by decide +kernel)
+        · unfold withField
+          repeat' first
+            | exact steps _ _ _ tail hk
+            | exact .outside _ (by decide +kernel)
+            | (refine .read _ _ fun _ => ?_)
+            | split
         · split
           · exact steps _ _ _ tail hk
           · exact .outside _ (by decide +kernel)

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.RowProgress
+public import Whitefoot.RowTypeTables
 
 /-! # Following atoms, places, selections and borrows through the same walk -/
 

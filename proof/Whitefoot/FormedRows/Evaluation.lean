@@ -292,10 +292,12 @@ private theorem steps_ends (ih : Evaluation K prm src act scope fuel) {ss} (step
     cases steps.head with
     | deref t => exact deref_ends ih tail rest hk
     | field | payload =>
-      simp only [withSteps, Tree.kids]
-      split
-      · exact ih.steps tail (by omega) hk
-      · exact .outside _ (by decide +kernel)
+      simp only [withSteps, Tree.kids, withField]
+      repeat' first
+        | exact ih.steps tail (by omega) hk
+        | exact .outside _ (by decide +kernel)
+        | (apply RowEnds.read; intro)
+        | split
     | index l u a =>
       obtain ⟨_, rfl⟩ := a.node
       simp only [Tree.tokensList, Tree.tokens, List.length_append, List.length_cons, List.length_nil] at le

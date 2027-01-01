@@ -129,6 +129,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a float literal that denotes no float of its format",
      .exact "a capacity that is no u64",
      .exact "a head that is no u64",
+     .exact "a frozen projection requires a handle",
      .exact "a referent step of a value that is no reference",
      .exact "a range reference's referent read by a step other than a subscript",
      .exact "a range reference's referent read whole",

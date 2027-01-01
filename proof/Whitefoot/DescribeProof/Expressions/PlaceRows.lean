@@ -223,17 +223,19 @@ theorem withRangeStep_zero (base : Held) (s : Tree) (rest : List Tree) (k : Keye
     withRangeStep prm source act names 0 base s rest k = .outside "a place nested deeper than its tokens" := by
   rw [withRangeStep]
 
-/-- The row takes a field, or a payload field, as its parameters give it, whatever is after it. -/
-theorem withSteps_wild {s : Tree} {step : SStep} (wild : wildStep s = some step) (plain : ∀ i, step ≠ .index i) :
-    ∃ why, ∀ (fuel : Nat) (base : KeyedPlace) (rest : List Tree) (k : KeyedPlace → Row Q),
+/-- A two-token field can read a handle. Both field forms pass their
+selected place to the suffix without inspecting the continuation. -/
+theorem withSteps_wild {s : Tree} {step : SStep} (wild : wildStep s = some step) (plain : ∀ i, step ≠ .index i)
+    (base : KeyedPlace) :
+    ∃ select : (KeyedPlace → Row Q) → Row Q, ∀ (fuel : Nat) (rest : List Tree) (k : KeyedPlace → Row Q),
       withSteps prm source act names (fuel + 1) base (s :: rest) k =
-        match prm.step source s with
-        | some i => withSteps prm source act names fuel (base.below [i]) rest k
-        | none => .outside why := by
+        select fun q => withSteps prm source act names fuel q rest k := by
   rcases wild_shape wild plain with ⟨o, f, kids, _⟩ | ⟨o, v, o', f, kids, _⟩
-  · refine ⟨"a field place waits for part L4", fun fuel base rest k => ?_⟩
-    rw [withSteps, kids] <;> (cases prm.step source s <;> rfl)
-  · refine ⟨"a payload field place waits for part L4", fun fuel base rest k => ?_⟩
+  · refine ⟨withField (prm.throughFrozen source s) (prm.step source s) base, fun fuel rest k => ?_⟩
+    rw [withSteps, kids]
+  · refine ⟨fun next => match prm.step source s with
+      | some i => next (base.below [i])
+      | none => .outside "a payload field place waits for part L4", fun fuel rest k => ?_⟩
     rw [withSteps, kids] <;> (cases prm.step source s <;> rfl)
 
 theorem afterOffset_other {fuel : Nat} {base : KeyedPlace} {s : Tree} {rest : List Tree} {h : Held}
@@ -290,11 +292,10 @@ theorem withSteps_append : ∀ (xs ys : List Tree) (fuel : Nat) (base : KeyedPla
             refine congrArg (withSlot sub base.place z.toNat) (funext fun q => ?_)
             exact withSteps_append xs ys fuel _ k rest
         · rw [afterOffset_other word, afterOffset_other word]
-    · obtain ⟨why, walk⟩ := withSteps_wild (Q := Q) (prm := prm) (source := source) (act := act) (names := names) wild no
+    · obtain ⟨select, walk⟩ := withSteps_wild (Q := Q) (prm := prm) (source := source)
+        (act := act) (names := names) wild no base
       rw [walk, walk]
-      cases prm.step source s with
-      | none => rfl
-      | some i => exact withSteps_append xs ys fuel _ k rest
+      exact congrArg select (funext fun q => withSteps_append xs ys fuel q k rest)
 
 /-- The same after a run, whose first step takes an element. -/
 theorem withElement_append (s : Tree) (xs ys : List Tree) (fuel : Nat) (run : Held) (k : KeyedPlace → Row Q)

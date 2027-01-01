@@ -1,3 +1,4 @@
+import Fixtures.KernelRfl
 import Whitefoot.FrozenField
 import Whitefoot.ReadProgram.RowInputs
 import Fixtures.RowPlaces
@@ -750,8 +751,14 @@ def store : Store :=
               (.frozen ([], 1), .owned (.int 64 false 7))]
     acts := [([], 0)] }
 
+def inner : Tree := .node "psuffix" [.leaf ⟨.oper, ".", 1, 2⟩, .leaf ⟨.lower, "inner", 2, 7⟩]
+
 def fetch (t : Ty) : Row Nat :=
-  withField (frozenProjection actual t "inner") (some 3) handlePlace fun q =>
+  let prm := { code.base.params with
+    step := fun _ _ => some 3
+    measure := fun _ _ => none
+    frozenInner := fun _ _ => frozenProjection actual t "inner" }
+  withSteps prm code.base.source ([], 0) [] 2 handlePlace [inner] fun q =>
     .read q.place fun _ => .finish (.ret [])
 
 theorem frozen :

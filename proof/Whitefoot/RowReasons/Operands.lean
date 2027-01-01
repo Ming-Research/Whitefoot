@@ -191,7 +191,7 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
         rw [withSteps]
         exact hk p
       | cons s rest =>
-        simp only [withSteps, withSlot]
+        simp only [withSteps, withField, withSlot]
         repeat' first
           | exact .outside _ (by decide +kernel)
           | exact steps _ _ _ hk

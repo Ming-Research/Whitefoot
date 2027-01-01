@@ -357,9 +357,12 @@ theorem steps_taken (act : ActId) : ∀ (fuel : Nat),
         split
         · rename_i kids
           have later := key.resolve_left fun m => m.no_name kids
-          split
-          · exact steps _ _ _ later
-          · exact .outside _
+          unfold withField
+          repeat' first
+            | exact steps _ _ _ later
+            | exact .outside _
+            | (refine .read _ _ fun _ => ?_)
+            | split
         · rename_i kids
           have later := key.resolve_left fun m => m.no_payload kids
           split

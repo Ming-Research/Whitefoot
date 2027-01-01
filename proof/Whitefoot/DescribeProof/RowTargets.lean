@@ -595,7 +595,7 @@ private theorem operands (prm : RowParams) (src : Source) (act : ActId) {scope :
         simp only [withSteps, withField, withSlot]
         repeat' first
           | exact .outside _
-          | exact steps M sub _ _ _ (ref_only (fun _ _ eq => nomatch eq) (Only.keys hp))
+          | exact steps M sub _ _ _ (ref_only (q := ⟨.frozen _, []⟩) (fun _ _ eq => nomatch eq) (Only.keys hp))
               fun q hq more => hk q hq (skipped (plain_two (by assumption)) more)
           | exact steps M sub _ _ _ (keyed (p := p) rfl hp)
               fun q hq more => hk q hq (skipped (plain_two (by assumption)) more)

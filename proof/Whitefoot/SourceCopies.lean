@@ -402,7 +402,7 @@ private theorem closed_operands (cl : WalkClosed G) (prm : RowParams) (src : Sou
         simp only [withSteps, withField, withSlot]
         repeat' first
           | exact cl.outside _
-          | exact steps _ _ _ (keyed_plain ⟨fun _ _ eq => nomatch eq⟩ (keys_plain hp)) hk
+          | exact steps _ _ _ (keyed_plain (q := ⟨.frozen _, []⟩) ⟨fun _ _ eq => nomatch eq⟩ (keys_plain hp)) hk
           | exact steps _ _ _ (keyed_plain (Place.open_of_root (p := p.place) rfl (ref_place hp)) (keys_plain hp)) hk
           | exact steps _ _ _
               (keyed_plain (deref_plain (by assumption) (by assumption)) (keys_plain (by assumption))) hk
