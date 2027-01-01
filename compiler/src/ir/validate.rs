@@ -307,6 +307,17 @@ fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
     }
 }
 
+/// A misplaced mark would let the intended call enter a splitting callee.
+/// Check just this invariant after final numbering in every build.
+pub(crate) fn validate_sequential_calls(function: &IrFunction) -> Result<(), IrViolation> {
+    for &marked in &function.sequential_calls {
+        if !calls(function, marked) {
+            return Err(violation(IrInvariant::Phase, None, Some(marked)));
+        }
+    }
+    Ok(())
+}
+
 /// Whether `value` is the result of a call in `function`.
 fn calls(function: &IrFunction, value: IrValueId) -> bool {
     function
@@ -388,15 +399,7 @@ fn phase(function: &IrFunction) -> Result<(), IrViolation> {
         if !function.analysis.only_nodes() {
             return fail(None, None);
         }
-        // A mark on anything but a call would leave the call it was meant
-        // for entering the version of its callee that splits.
-        if let Some(marked) = function
-            .sequential_calls
-            .iter()
-            .find(|marked| !calls(function, **marked))
-        {
-            return fail(None, Some(*marked));
-        }
+        validate_sequential_calls(function)?;
     }
     for (index, block) in function.blocks.iter().enumerate() {
         if !block.parameters.iter().all(|(_, ty)| admitted(*ty))
