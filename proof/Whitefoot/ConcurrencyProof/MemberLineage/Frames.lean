@@ -482,6 +482,50 @@ theorem FrameAt.retire (h : FrameAt m s f) (ready : a.canRetire m x = true)
   exact ⟨h.owner.retire origin, h.origin, number, h.live, h.dest, fun y hy =>
     ⟨present_retire.mpr ⟨(h.children y hy).1, kept y hy⟩, (h.children y hy).2⟩⟩
 
+/-- A different surviving strand cannot own a private origin, nor can
+one of its immediate children be private. In either case its id and the
+first private edge are prefixes of the same path. -/
+theorem Owner.outsideAttempt {y : StrandId} (h : Owner m y o)
+    (issuer : Owner m s a.origin) (hs : Present m s) (hy : Present m y)
+    (diff : y ≠ s) (kept : a.child y = false)
+    (below : o <+: x) (depth : x.length ≤ o.length + 1) : a.child x = false := by
+  cases hit : a.child x with
+  | false => rfl
+  | true =>
+    obtain ⟨i, bound, edge⟩ := (StepWalk.child_iff a x).mp hit
+    have len := lengthLe edge
+    simp only [List.length_append, List.length_cons, List.length_nil] at len
+    have root : a.origin <+: o :=
+      shorter (chain (List.prefix_append a.origin [i]) edge) below (by omega)
+    have sy := h.longest s hs (chain issuer.under root)
+    by_cases le : y.length ≤ a.origin.length
+    · exact False.elim (diff (equal (issuer.longest y hy (shorter h.under root le)) (lengthLe sy)))
+    · have pre := shorter edge (chain h.under below)
+        (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
+      exact False.elim (Bool.false_ne_true (kept.symm.trans
+        ((StepWalk.child_iff a y).mpr ⟨i, bound, pre⟩)))
+
+theorem Sound.retireOther (h : Sound m st) (ready : a.canRetire m s = true)
+    (issuer : Owner m s a.origin) (hs : Present m s) (hy : Present m st.id)
+    (diff : st.id ≠ s) (kept : a.child st.id = false) : Sound (a.retire m) st := by
+  have children : ∀ o y, Owner m st.id o → Child m o y → a.child y = false := by
+    rintro o y owner ⟨_, i, rfl⟩
+    exact owner.outsideAttempt issuer hs hy diff kept (List.prefix_append o [i]) (by simp)
+  refine ⟨FrameStep.reserved_retire h.used kept, ?_, h.result, h.redirects, h.within,
+    h.empty, ⟨h.stack.nodup, ?_⟩, h.draining, h.finished, h.pending, h.host, h.atomic, ?_⟩
+  · intro e mem
+    have owner := h.windowOwners e mem
+    exact owner.retire (owner.outsideAttempt issuer hs hy diff kept (self _) (by omega))
+  · intro f mem
+    have frame := h.stack.frame f mem
+    exact frame.retire ready fun y hy => children _ _ frame.owner (frame.children y hy)
+  · intro js cells next mode
+    obtain ⟨kids, localCells⟩ := h.joining js cells next mode
+    refine ⟨?_, localCells⟩
+    intro y mem
+    have kid := kids y mem
+    exact ⟨present_retire.mpr ⟨kid.1, children _ _ h.owner kid⟩, kid.2⟩
+
 /-- At a guard return, lookup and member keys are restricted by the
 same predicate. This is the cut before installing the returning context.
 It need not itself be reachable by a separate machine step. -/
@@ -600,17 +644,41 @@ theorem Turn.afterReturn (d : Turn c env last m n st)
     rw [foundId wait.lookup] at held
     exact ⟨b, occ, starts, append path (d.follow (.refl _)), p, js, wait.ofLookup held mem (.refl _)⟩
 
-theorem Turn.installReturn (d : Turn c env last m n st)
-    (ctx : st.member = false) (cut : Retained m v keep) (roots : Roots v.store)
-    (eq : n = commit (v.setStrand t) eff) (id : t.id = st.id) (context : t.member = false)
-    (sound : ∀ y : Strand P, n.strand? y.id = some y → Sound n y) :
-    State c env last n := by
-  have upd : Update v n t [] := by
+theorem Executing.installRetry (r : Executing c env last m n u st f fs ctl)
+    (ctx : st.member = false) (issuer : Owner m st.id a.origin)
+    (strands : v.strands = m.strands) (keys : v.members = m.members)
+    (counts : ∀ x, v.counts x = m.counts x) (roots : Roots v.store)
+    (acts : v.store.acts = (m.store.dropActivation f.act).acts)
+    (ready : a.canRetire v st.id = true)
+    (eq : n = commit ((a.retire v).setStrand t) eff) (id : t.id = st.id)
+    (context : t.member = false) (here : ∀ y, n.strand? st.id = some y → Sound n y) : State c env last n := by
+  have all := Retained.all strands keys counts
+  have cut := all.retry ready
+  have upd : Update (a.retire v) n t [] := by
     refine ⟨by rw [eq]; simp [commit, Machine.setStrand], ?_, by simp⟩
     rw [id]
-    exact ⟨_, (cut.lookup _ _).mpr ⟨d.get, cut.live _ ⟨_, d.get, d.live⟩⟩⟩
-  exact d.afterReturn ctx cut upd id context (by subst n; rfl) (fun _ => by subst n; rfl)
-    (by rw [eq]; exact roots) (sound t upd.here) (fun y get diff => sound y (upd.other get diff))
+    exact ⟨_, (cut.lookup _ _).mpr ⟨r.turn.get, cut.live _ ⟨_, r.turn.get, r.turn.live⟩⟩⟩
+  refine r.turn.afterReturn ctx cut upd id context (by subst n; rfl) (fun _ => by subst n; rfl)
+    (by rw [eq]; exact roots) (here t (by rw [← id]; exact upd.here)) ?_
+  intro y get diff
+  rw [id] at diff
+  obtain ⟨old, kept⟩ := (cut.lookup _ _).mp get
+  have growth : Growth m v := by
+    refine ⟨fun x => by simp [counts], fun x => by simp [counts], ?_, ?_⟩
+    · rintro x ⟨z, hz⟩
+      exact ⟨_, (all.lookup _ _).mpr ⟨hz, trivial⟩⟩
+    · rintro x _ ⟨z, hz⟩
+      exact ⟨_, ((all.lookup _ _).mp hz).1⟩
+  have keep : ∀ b, b ≠ f.act → (b ∈ m.store.acts ↔ b ∈ v.store.acts) := by
+    intro b ne
+    simp [acts, Store.dropActivation, ne]
+  have ok := (r.turn.state.sound y old).move growth fun _ =>
+    survivesPop r.stack.head.act r.turn.present ⟨_, old⟩ diff keep
+  have survivor := ok.retireOther ready (growth.owner issuer) (growth.present _ r.turn.present)
+    (growth.present _ ⟨_, old⟩) diff kept
+  have install := upd.growth (fun _ => by rw [eq]; exact Nat.le_refl _)
+    (fun _ => by rw [eq]; exact Nat.le_refl _)
+  exact survivor.move install fun _ _ _ live => by rw [eq]; exact live
 
 end Return
 
@@ -642,8 +710,10 @@ theorem Executing.publish {g : Frame P} {v : Machine P}
     (counts : ∀ x, v.counts x = m.counts x) (roots : Roots v.store)
     (acts : v.store.acts = (m.store.dropActivation f.act).acts)
     (ro : Bool)
-    (eq : n = commit (v.setStrand { resumeWith st (g :: fs) with windows := ws,
-      attempt := none, readOnly := ro }) eff) : State c env last n := by
+    (eq : n = commit (v.setStrand { resumeWith st (g :: fs) with
+      windows := ws
+      attempt := none
+      readOnly := ro }) eff) : State c env last n := by
   let t := { resumeWith st (g :: fs) with windows := ws, attempt := none, readOnly := ro }
   have upd : Update m n t [] := by
     refine ⟨?_, r.turn.present, by simp⟩
@@ -666,7 +736,7 @@ theorem Executing.publish {g : Frame P} {v : Machine P}
     ⟨h.used, h.windowOwners, h.result, h.redirects, h.within, h.empty, h.stack,
       h.draining, h.finished, h.pending, h.host, h.atomic, h.joining⟩
   refine r.turn.afterReturn ctx (Retained.all (v := m) rfl rfl (fun _ => rfl)) upd rfl ctx
-    (by rw [eq]; exact keys) same (by rw [eq]; exact roots) here ?_
+    (by rw [eq]; exact keys) same (by rw [eq]; exact roots) (here t (by rw [← id]; exact upd.here)) ?_
   intro y get diff
   exact (r.turn.state.sound y get).move growth fun _ =>
     survivesPop r.stack.head.act r.turn.present ⟨_, get⟩ diff keep
@@ -680,6 +750,7 @@ theorem Executing.guardState {g : Frame P} {results : List Owned} {ws : List (Ac
     (returned : GuardReturn env n u st f (g :: fs) results eff ws w a)
     (q : Quiet Any st.origin [] (popped u st.id f.act) w)
     (owners : ∀ e ∈ ws, Owner m st.id e.1.1)
+    (issuer : Owner m st.id a.origin)
     (retrySound : ∀ answer reads,
       evalTest st.holding (a.header.test []) w.store [] = .ok (answer, reads) →
       a.canRetire (guardCut w st.id a reads) st.id = true →
@@ -692,7 +763,7 @@ theorem Executing.guardState {g : Frame P} {results : List Owned} {ws : List (Ac
           readOnly := false
           waitStates := if answer then none else some (guardStates (guardCut w st.id a reads) st.holding)
           waitTurn := if answer then some (guardCut w st.id a reads).shared else none }) eff →
-      ∀ y : Strand P, n.strand? y.id = some y → Sound n y) :
+      ∀ y : Strand P, n.strand? st.id = some y → Sound n y) :
     State c env last n := by
   have first : Quiet Any st.origin [] m (u.emit st.id (activationEnd u f.act)) :=
     r.quiet.trans (.emit _ _ _ (scopeKinds _ _ (.inl (r.stack.head.origin.trans r.origin.symm))))
@@ -713,6 +784,11 @@ theorem Executing.guardState {g : Frame P} {results : List Owned} {ws : List (Ac
     suffices v.counts x = w.counts x from this.trans ((q.count x).trans (first.count x))
     unfold v guardCut Machine.emit
     split <;> rfl
+  have acts : v.store.acts = (m.store.dropActivation f.act).acts := by
+    unfold v
+    rw [(guardCut_roots st.id a reads roots).2, (q.store ((first.store r.turn.state.roots).1.drop f.act)).2]
+    change ((u.emit st.id (activationEnd u f.act)).store.dropActivation f.act).acts = _
+    simp only [Store.dropActivation, (first.store r.turn.state.roots).2]
   simp only [settleGuard] at run
   split at run
   · simp only [Yields] at run
@@ -728,16 +804,13 @@ theorem Executing.guardState {g : Frame P} {results : List Owned} {ws : List (Ac
       split <;> exact counts x
     · rw [Machine.emit_store]
       exact valid
-    · rw [Machine.emit_store, (guardCut_roots st.id a reads roots).2,
-        (q.store ((first.store r.turn.state.roots).1.drop f.act)).2]
-      change ((u.emit st.id (activationEnd u f.act)).store.dropActivation f.act).acts = _
-      simp only [Store.dropActivation, (first.store r.turn.state.roots).2]
+    · rw [Machine.emit_store]
+      exact acts
   · split at run
     · rename_i ready
       simp only [Yields] at run
-      have all := Retained.all strands keys counts
-      exact r.turn.installReturn returned.context (all.retry ready) valid run rfl returned.context
-        (retrySound answer reads evaluated ready run)
+      refine r.installRetry returned.context issuer strands keys counts valid acts ready run rfl
+        returned.context (retrySound answer reads evaluated ready run)
     · cases run
 
 theorem resume_cases {order : List StrandId} {ds : List Place} {w : Machine P}
