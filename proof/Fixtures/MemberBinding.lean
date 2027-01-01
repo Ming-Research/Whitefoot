@@ -459,12 +459,21 @@ def nestedIndex : Source :=
   DerivedSites.mainOf ([DerivedSites.array "a" 3, "  let s = 10_u64;"] ++
     DerivedSites.times 2 ["    for (j in 0_u64..3_u64) {", "      set s = s +wrap a[j];", "    }"])
 
+def nestedEnv : Env := { overlap := fun _ site => site == 1 }
+
+def loopLaunch (c : SiteCode) : Nat → Machine SourcePt → Option (Machine SourcePt × Frame SourcePt)
+  | 0, _ => none
+  | fuel + 1, u => do
+    if let some (_, g) := SharedOffsets.launchFrom c 1 u then
+      if g.point.pos == [2] then return (u, g)
+    loopLaunch c fuel (← stepBy c nestedEnv u [])
+
 def readsAt (c : SiteCode) (y : StrandId) (p : SitePlace) :
     Nat → Machine SourcePt → List (List (Option Nat))
   | 0, _ => []
   | fuel + 1, u =>
     let now := if standsAt y p.fn p.here u then [p.offsets.map (offsetAt y p.fn u)] else []
-    match stepBy c SharedOffsets.env.solo u y with
+    match stepBy c nestedEnv.solo u y with
     | none => now
     | some w => now ++ readsAt c y p fuel w
 
@@ -472,8 +481,8 @@ def nestedReads : Option (List SPos × List (Bool × List (List (Option Nat)))) 
   let prm := DerivedSites.params
   let sites := sitesOf prm nestedIndex
   let c : SiteCode := ⟨{ source := nestedIndex, params := prm }, sites⟩
-  let (m, frame) ← SharedOffsets.launched c
-  let first ← stepBy c SharedOffsets.env m []
+  let (m, frame) ← loopLaunch c 100 (Machine.start c)
+  let first ← stepBy c nestedEnv m []
   let (y, _) ← first.members.find? fun x => x.2.taken && x.2.index == 0
   let ps := ((c.launchView frame.point).member 0).accesses.filterMap (·.place)
   return (sites.map (·.first), (ps.filter (·.ranged)).map fun p =>
@@ -481,6 +490,6 @@ def nestedReads : Option (List SPos × List (Bool × List (List (Option Nat)))) 
 
 #eval show IO Unit from do
   let result := nestedReads
-  unless result == some ([[2], [2,0,0]], [(true, [[some 0], [some 1], [some 2]])]) do
+  unless result == some ([[0], [2], [2,0,0]], [(true, [[some 0], [some 1], [some 2]])]) do
     throw (IO.userError s!"inner offset observations: {repr result}")
 end MemberBinding
