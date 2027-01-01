@@ -390,7 +390,7 @@ the library that has no list of its own the check asks what the library supplies
 and the conversions among them, and 27 that must pass.
 `.github/test-proof-cache.sh` holds 9 more, each with a false statement that then
 holds by `rfl`, and 3 that must pass. The check of main refuses none of these 46
-([53056638719](https://github.com/Ming-Research/Whitefoot/actions/runs/53056638719)).
+([53061806129](https://github.com/Ming-Research/Whitefoot/actions/runs/53061806129)).
 The whole model passes with no exemption
 ([53056637912](https://github.com/Ming-Research/Whitefoot/actions/runs/53056637912)).
 A first form of the rule let 6 of them pass, which have a type parameter inside a
