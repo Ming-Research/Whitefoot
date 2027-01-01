@@ -158,7 +158,6 @@ abbrev ExternalKeys (R : SeqRun C P Ty) (b : Body Ty) (start : EntryStart) (s : 
     (gs : List (Frame P)) :=
   StackKeys R s gs (fun _ => External b start s) (ExternalKey R b start s)
 
-omit [Code C P] in
 /-- At the entry frame, backing still applies to every selector. An
 external handle is required to persist only for a used parameter. -/
 theorem StackKeys.external {s : Store} {g : Frame P} {b : Body Ty} {start : EntryStart}
@@ -1009,14 +1008,14 @@ theorem ExternalKey.back {s t : Store} {g : Frame P} {b : Body Ty} {start : Entr
   obtain ⟨ts, targets⟩ := selectors_targets mem
   exact ⟨x, e, passed.back came targets, param, arg, came x e ts saved targets, mem, used⟩
 
-omit [Code C P] [DecidableEq Ty] in
+omit [DecidableEq Ty] in
 theorem StackKeys.external_used {s : Store} {b : Body Ty} {start : EntryStart}
     (h : ExternalKeys R b start s gs) {g : Frame P} (hg : g ∈ gs)
     {x : String} {e : Held} {q : Place} (passed : Passed R s g e)
     (use : UsedSelector b start s g.act x e q) : Backed s q :=
   h.live g hg q ⟨passed.key use.2.2.2.1, .inr ⟨x, e, passed, use⟩⟩
 
-omit [Code C P] [DecidableEq Ty] in
+omit [DecidableEq Ty] in
 /-- Preserve backing through a release as well as through writes. The
 used occurrence itself supplies the handle protecting its frozen key. -/
 theorem StackKeys.external_keep {s t : Store} {b : Body Ty} {start : EntryStart}
@@ -1330,7 +1329,7 @@ theorem saved_at_boundary (d : RowInput C P Ty) {val : Valuation} {initial : Sto
     (Q := fun s => s.root? (.binding d.f.act (entryName name)) = some h) saved
     (fun x before => (RowPrefixReferencesProof.entry_binding d x name).trans before) cut
 
-omit [Code C P] [DecidableEq Ty] in
+omit [DecidableEq Ty] in
 /-- A write below an entry write cannot replace the external handle of a
 used parameter. An unused copy needs no such guarantee. -/
 theorem StackKeys.external_written {b : Body Ty} {start : EntryStart} {s t : Store}
@@ -1612,7 +1611,7 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
           have first : EntriesFrom m.store u f.act := base.entries
           rw [stack]
           refine base.held.keep after
-      (fun g hg => control_entries reach S.toRowRan vals hss S.hmem (by rw [stack]; exact hg)) frozen
+            (fun g hg => control_entries reach S.toRowRan vals hss S.hmem (by rw [stack]; exact hg)) frozen
             fun g hg q key _ => ?_
           obtain rfl := List.mem_singleton.mp hg
           exact last_stays S.toRowRan hss (key_off_top reach run live S.hmem S.hfr S.hmem top (key.back first))

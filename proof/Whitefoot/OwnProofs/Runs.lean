@@ -90,15 +90,18 @@ inductive PathAbove {P : Type} (goes : Machine P → StepSource → Machine P �
       goes m src m' → (∀ st, m'.strand? s = some st → d < st.frames.length) →
       PathAbove goes s d m' n → PathAbove goes s d m n
 
+/-- The frozen objects of which the caller of the run's entry keeps a handle in
+storage the entry does not write (`lentObjects`). -/
+noncomputable def Realized.lent {C P Ty : Type} [Code C P] (R : Realized C P Ty) : ObjId → Bool :=
+  lentObjects R.prog[0]? (Code.entryStart (P := P) R.code)
+
 namespace SeqRun
 
 section
 variable {C P Ty : Type}
 
-/-- The frozen objects of which the caller of the run's entry keeps a handle in
-storage the entry does not write (`lentObjects`). -/
-noncomputable def lent [Code C P] (R : SeqRun C P Ty) : ObjId → Bool :=
-  lentObjects R.prog[0]? (Code.entryStart (P := P) R.code)
+noncomputable abbrev lent [Code C P] (R : SeqRun C P Ty) : ObjId → Bool :=
+  R.toRealized.lent
 
 /-- The run goes from one machine to another. -/
 def Passes (R : SeqRun C P Ty) : Machine P → Machine P → Prop := StepPath R.Goes

@@ -208,7 +208,7 @@ omit [DecidableEq Ty] in
 theorem SeqRun.lent_iff {o : ObjId} : R.lent o = true ↔
     ∃ b, R.prog[0]? = some b ∧
       HandleKept (Code.entryStart (P := P) R.code) (startWrites b (Code.entryStart (P := P) R.code)) o := by
-  unfold SeqRun.lent lentObjects
+  unfold SeqRun.lent Realized.lent lentObjects
   exact @decide_eq_true_iff _ (Classical.propDecidable _)
 
 /-- Each handle of the entry's caller that the entry's row spares is where the
