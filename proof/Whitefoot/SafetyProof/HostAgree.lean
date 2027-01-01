@@ -108,15 +108,17 @@ theorem host_entered {reach : StrandReach} {pt : SourcePt} {act : ActId} {t : Ca
         | true =>
           have row : (∃ why, enterTarget (fun q _ => q) t hs dest (some r) = .outside why) ∨
               ∃ vs v, enterTarget (fun q _ => q) t hs dest (some r) = .finish (.endExecution g vs v (some dest)) := by
-            let given := hs.filterMap fun h => match h with | .owned v => some v | _ => none
+            obtain ⟨given, same⟩ : ∃ given : List Owned,
+                given = hs.filterMap fun h => match h with | .owned v => some v | _ => none := ⟨_, rfl⟩
             have eq : enterTarget (fun q _ => q) t hs dest (some r) = (match given with
                 | [status] => .finish (.endExecution g given (.owned status) (some dest))
                 | _ => .outside "the end of the execution by a call without one status") := by
               unfold enterTarget withPassed
-              rw [pass, kind]
+              rw [pass, kind, same]
               rfl
             rw [eq]
-            split
+            rcases given with _ | ⟨status, _ | ⟨other, rest⟩⟩
+            · exact .inl ⟨_, rfl⟩
             · exact .inr ⟨_, _, rfl⟩
             · exact .inl ⟨_, rfl⟩
           rcases row with ⟨why, row⟩ | ⟨vs, v, row⟩ <;> rw [row] at ran <;> unfold asRun at ran <;>

@@ -1,10 +1,11 @@
 import Fixtures.ProgramFilesDefs
+import Fixtures.ProgramBodiesDefs
 import Whitefoot.SafetyProof.HostAgree
 
 /-! # The operands the reader's check of a host call admits [OWN-16, GRAM-13] -/
 
 namespace ProgramReader
-open Kernel Kernel.ReadProgram
+open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 
 /-- A close of what a function was passed, and a reading of the clock that replaces
 itself. -/
