@@ -187,7 +187,7 @@ theorem hostAtTarget {R : Reader} {program : SourceProgram} {Q : Type}
         hs[k]? = some v ∧ readHostAtom prm src pt act scope fuel after (x,mode) atom = some v)
     (shape : names.Pairwise fun x _ => (sig.ranges.lookup x).isSome = false)
     (kept : String → Prop)
-    (recover : ∀ x, kept x → ∃ (k : Nat) u label atom w,
+    (recover : ∀ x, kept x → ∃ k : Nat, ∃ u label atom w,
       sig.params[k]? = some (x,u,false) ∧ t.params[k]? = some (x,.owned) ∧
       atoms[k]? = some (label,atom) ∧ hs[k]? = some (.owned w) ∧
       readHostAtom prm src pt act scope fuel after (x,.owned) atom = some (.owned w))
