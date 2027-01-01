@@ -203,6 +203,8 @@ example {st : SiteState ctx.src} {pre : List (Act (siteStateSetting ctx.src))}
 example (c : FirstCut w src start received env m b y k row)
     {st : SiteState ctx.src} {pre post : List (Act (siteStateSetting ctx.src))}
     {pt : SPt} {finish : ArrivalAt (siteStateSetting ctx.src)} {held : SValuation → Prop}
+    (undeclared : ∀ path row, ctx.prm.callee ctx.src path = .operation row →
+      ∀ o, OpFamily.ofSpelling? row = some (.op o) → secondCaseDeclared ctx.src row = none)
     (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
     (hf : ctx.f ∈ ctx.src.fns)
     (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
@@ -212,28 +214,27 @@ example (c : FirstCut w src start received env m b y k row)
     (initial : Measured st a prior v)
     (typed : ∀ u, prior u → CoversUnder _ st a u → RowsTyped st u)
     (taken : ActsTaken _ st pre a { finish with store := c.t } prior held)
-    (ran : ∀ u, held u → CoversUnder _ (st.applyAll pre) { finish with store := c.t } u → RowsRan st pre u)
-    (results : ResultsTyped st pre) :
+    (ran : ∀ u, held u → CoversUnder _ (st.applyAll pre) { finish with store := c.t } u → RowsRan st pre u) :
     Published (siteActs st pre).facts ∧
     ∃ out z, Performs st pre a { finish with store := c.t } prior out ∧
       SiteBeside held out (st.applyAll pre) (siteActs st pre) { finish with store := c.t } ∧
       Measured (siteActs st pre) { finish with store := c.t } out z ∧
       RowsTyped (siteActs st pre) z ∧ KeepsInputs st v z ∧ held z ∧
       CoversUnder _ (st.applyAll pre) { finish with store := c.t } z :=
-  c.measuredPrefix (finish := finish) reads rules hf starts formed edge initial typed taken ran results
+  c.measuredPrefix (finish := finish) undeclared reads rules hf starts formed edge initial typed taken ran
 
 example (c : FirstCut w src start received env m b y k row)
     {ordinary : SiteState ctx.src} {acts : List (Act (siteStateSetting ctx.src))}
     {pt : SPt} {finish : ArrivalAt (siteStateSetting ctx.src)} {held : SValuation → Prop}
     {whereRow : List RowEvent → List (Act (siteStateSetting ctx.src)) → SiteState ctx.src →
       ArrivalAt (siteStateSetting ctx.src) → (SValuation → Prop) → Prop}
+    (undeclared : ∀ path row, ctx.prm.callee ctx.src path = .operation row →
+      ∀ o, OpFamily.ofSpelling? row = some (.op o) → secondCaseDeclared ctx.src row = none)
     (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
     (hf : ctx.f ∈ ctx.src.fns)
     (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
     (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
       (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
-    (results : ∀ st xs, SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st xs →
-      ResultsTyped st xs)
     (atCut : (siteSource ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt
       (fun st start inputs => ∃ u, Measured st start inputs u) whereRow).At
         acts ordinary { finish with store := c.t } held) :
@@ -243,66 +244,6 @@ example (c : FirstCut w src start received env m b y k row)
       SiteBeside held out ordinary (siteActs st pre) { finish with store := c.t } ∧
       Measured (siteActs st pre) { finish with store := c.t } out z ∧ held z ∧
       CoversUnder _ ordinary { finish with store := c.t } z :=
-  c.measuredAt (finish := finish) reads rules hf starts formed results atCut
-
-example {u : SValuation} {source : Source} {st : SiteState source} {acts : List (Act (siteStateSetting source))}
-    (laws : StateLaws (siteStateSetting source)) (wf : st.WellFormed = true)
-    (formed : st.actsFormed acts = true) (ran : RowsRan st acts u)
-    (typed : ∀ xs name r args ty ys, acts = xs ++ .row name r args ty :: ys →
-      ValueTyped ((st.applyAll xs).perform (.row name r args ty)) u name)
-    (checked : ∀ xs name r args ty ys occ selected rt,
-      acts = xs ++ .row name r args ty :: ys →
-      readOccurrence (σ := siteStateSetting source) MT.ownedTy? (st.applyAll xs) r args = some occ →
-      occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (selected, rt) →
-      occ.op.isChecked = true → ty = MT.owned rt) : ResultsTyped st acts :=
-  SiteEdges.ResultsTyped.ofRan laws wf formed ran typed checked
-
-example {source : Source} {prm : RowParams} {fn : SourceFn} {members : List SoloMember} {pt : SPt}
-    {st : SiteState source} {acts rest : List (Act (siteStateSetting source))}
-    {first last : ArrivalAt (siteStateSetting source)} {out : SValuation → Prop}
-    (laws : StateLaws (siteStateSetting source))
-    (edge : SiteEdges.SiteEdge prm source fn members D pt st (acts ++ rest))
-    (initial : Measured st first prior v)
-    (taken : ActsTaken _ st acts first last prior out)
-    (ran : ∀ u, out u → CoversUnder _ (st.applyAll acts) last u → RowsRan st acts u)
-    (typed : ∀ u, out u → CoversUnder _ (st.applyAll acts) last u →
-      ∀ xs name r args ty ys, acts = xs ++ .row name r args ty :: ys →
-      ValueTyped ((st.applyAll xs).perform (.row name r args ty)) u name)
-    (checked : ∀ xs name r args ty ys occ selected rt,
-      acts = xs ++ .row name r args ty :: ys →
-      readOccurrence (σ := siteStateSetting source) MT.ownedTy? (st.applyAll xs) r args = some occ →
-      occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (selected, rt) →
-      occ.op.isChecked = true → ty = MT.owned rt) : ResultsTyped st acts :=
-  SiteEdges.ResultsTyped.ofTaken laws edge initial taken ran typed checked
-
-example {σ : StateSetting} {st : State σ} {acts xs ys : List (Act σ)}
-    {first last : ArrivalAt σ} {prior out : SValuation → Prop} {u : SValuation}
-    {name r : String} {args : List String} {ty : σ.Ty}
-    (laws : StateLaws σ) (well : st.WellFormed = true) (formed : st.actsFormed acts = true)
-    (taken : ActsTaken σ st acts first last prior out) (held : out u)
-    (eq : acts = xs ++ .row name r args ty :: ys)
-    (old : ∀ n ∈ (st.applyAll xs).nodes, ∀ zs, n.kind = .val (.row r zs) → n.ty = ty →
-      ∀ h, contentIn (evalAll σ u (st.applyAll xs)) n.name = some h → typedHeld σ h n.ty = true) :
-    ValueTyped ((st.applyAll xs).perform (.row name r args ty)) u name :=
-  rowValueAt laws well formed taken held eq old
-
-example {source : Source} {prm : RowParams} {fn : SourceFn} {members : List SoloMember} {pt : SPt}
-    {st : SiteState source} {acts rest : List (Act (siteStateSetting source))}
-    {first last : ArrivalAt (siteStateSetting source)} {out : SValuation → Prop}
-    (laws : StateLaws (siteStateSetting source))
-    (edge : SiteEdges.SiteEdge prm source fn members D pt st (acts ++ rest))
-    (initial : Measured st first prior v)
-    (taken : ActsTaken _ st acts first last prior out)
-    (ran : ∀ u, out u → CoversUnder _ (st.applyAll acts) last u → RowsRan st acts u)
-    (typed : ∀ u, out u → CoversUnder _ (st.applyAll acts) last u →
-      ∀ xs name r args ty ys, acts = xs ++ .row name r args ty :: ys →
-      ∀ n ∈ (st.applyAll xs).nodes, ∀ zs, n.kind = .val (.row r zs) → n.ty = ty →
-      ∀ h, contentIn (evalAll (siteStateSetting source) u (st.applyAll xs)) n.name = some h → typedHeld (siteStateSetting source) h n.ty = true)
-    (checked : ∀ xs name r args ty ys occ selected rt,
-      acts = xs ++ .row name r args ty :: ys →
-      readOccurrence (σ := siteStateSetting source) MT.ownedTy? (st.applyAll xs) r args = some occ →
-      occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (selected, rt) →
-      occ.op.isChecked = true → ty = MT.owned rt) : ResultsTyped st acts :=
-  SiteEdges.ResultsTyped.ofReused laws edge initial taken ran typed checked
+  c.measuredAt (finish := finish) undeclared reads rules hf starts formed atCut
 
 end Kernel.MemberEntry
