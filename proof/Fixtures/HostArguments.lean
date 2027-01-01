@@ -58,7 +58,7 @@ private def provider (inv : HostReplay.Invocation) : HostReplay.Provider where
       return make (pack []) [identity [] "std::process::ExitStatus" (.status i.toNat.toUInt8)]
     | _, _, _ => throw (IO.userError s!"unexpected call {name}")
 
-private def refuses (inv : HostReplay.Invocation) (record : HostReplay.Frozen) (reason : String) :
+def refuses (inv : HostReplay.Invocation) (record : HostReplay.Frozen) (reason : String) :
     IO Unit := do
   try
     let _ ← HostReplay.verify inv record
