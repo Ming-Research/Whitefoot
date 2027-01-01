@@ -844,3 +844,31 @@ fn main() -> status: std::process::ExitStatus pure {{
         }
     }
 }
+
+/// [OP-17, OP-18] Each trial fixes y, but the state before trials does
+/// not. The negative domain atom in a fact therefore stays symbolic.
+#[test]
+fn trial_divisors_cannot_fold_a_domain_fact() {
+    let source = r#"fn need(x: u64) -> result: unit pure contract {
+  requires x <= 4_u64;
+} {
+  return unit;
+}
+
+fn probe(x: u64, y: u64) -> result: unit pure contract {
+  requires bor(y == 2_u64, y == 3_u64);
+  requires bor(bnot(5_u64 /defined y), x <= 4_u64);
+} {
+  need(x: x);
+  return unit;
+}
+"#;
+    let issue = super::undischarged(source.as_bytes());
+    assert_eq!(issue.place, crate::RelationPlace::Requirement);
+    assert_eq!(issue.instance, "x <= 4_u64");
+    assert_eq!(issue.disposition, DerivedDisposition::Unproved);
+    for choice in ["y == 2_u64", "y == 3_u64"] {
+        let fixed = source.replace("bor(y == 2_u64, y == 3_u64)", choice);
+        assert_accepts(fixed.as_bytes());
+    }
+}

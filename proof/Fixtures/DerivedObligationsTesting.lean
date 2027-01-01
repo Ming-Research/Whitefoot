@@ -309,6 +309,17 @@ def over (z : Int) : Stated := .rel (.bare (.row "/defined" ["u64"] (.cons (lit 
 #guard derived (base []) (over 2)
 #guard !derived (base []) (over 0)
 
+/- OP-18 fixes neither operand from a trial. With a fixed divisor in
+the state instead, each alternative separately implies the bound. -/
+private def trialDivisor (choice : Rel) : State cfg :=
+  let q := Rel.bare (.row "/defined" ["u64"] (.cons (lit 5) (.cons (n "y") .nil)))
+  base [.rel choice, .rel (.truth2 .bor (.truth1 .bnot q) (le (n "x") (lit 4)))]
+
+#guard (let st := trialDivisor (.truth2 .bor (eq (n "y") (lit 2)) (eq (n "y") (lit 3)))
+        st.WellFormed && !derived st (.rel (le (n "x") (lit 4))))
+#guard [2, 3].all fun z =>
+  derived (trialDivisor (eq (n "y") (lit z))) (.rel (le (n "x") (lit 4)))
+
 /-- `5 /defined y` in a requirement, `y` a value the state's facts fix: a
 disjunction with it is what is left of it there, and the query asked by itself
 is decided, whichever fact comes first. -/
