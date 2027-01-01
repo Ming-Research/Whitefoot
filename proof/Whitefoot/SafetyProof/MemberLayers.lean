@@ -174,9 +174,37 @@ theorem unscaledTransfer {src : Source} (code : SrcCode (siteStateSetting src)) 
       State.localInvariant (siteDerives src) st inv site := by
   have goal : siteDerivationFor src code st (.holds .localInvariant 0 (.rel inv.rel) (some steps)) =
       siteDerives src st (.holds .localInvariant 0 (.rel inv.rel) (some steps)) := by
-    simp only [siteDerivationFor, plain, Bool.false_eq_true, ↓reduceIte]
+    unfold siteDerivationFor
+    dsimp only
+    split
+    · rename_i scaled
+      exact False.elim (Bool.false_ne_true (plain.symm.trans scaled))
+    · rfl
   simp only [State.localInvariant, owedAtInvariant, List.all_append, List.all_map, List.all_cons,
-    selectionDerivation, cert, goal]
+    List.all_nil, selectionDerivation, cert, goal]
+
+private theorem withoutCertificate {src : Source} (code : SrcCode (siteStateSetting src))
+    (st : SiteState src) (k : PlaceKind) (i : Nat) (s : Stated) :
+    siteDerivationFor src code st (.holds k i s none) = siteDerives src st (.holds k i s none) := rfl
+
+private theorem batchDerivation {src : Source} (code : SrcCode (siteStateSetting src))
+    (st : SiteState src) (i : Nat) (ss : List Stated) :
+    (owedFrom .headerInvariant i ss).all (siteDerivationFor src code st) =
+      (owedFrom .headerInvariant i ss).all (siteDerives src st) := by
+  induction ss generalizing i with
+  | nil => rfl
+  | cons s ss ih =>
+    simp only [owedFrom, List.all_append, List.all_map, List.all_cons, List.all_nil,
+      selectionDerivation, withoutCertificate, ih]
+
+/-- Neither the binder bound nor the header batch carries a local certificate. -/
+theorem headerDerivation {src : Source} (code : SrcCode (siteStateSetting src))
+    (st : SiteState src) (h : HeaderInfo) :
+    header _ (siteDerivationFor src code) st h = header _ (siteDerives src) st h := by
+  have values : headerValues _ (siteDerivationFor src code) st h =
+      headerValues _ (siteDerives src) st h := by
+    simp only [headerValues, withoutCertificate]
+  simp only [header, values, HeaderInfo.batch, batchDerivation]
 
 /-- When a transfer admits its invariant, every matching history must
 discharge its scaled certificate, including the one of the actual run. -/
@@ -191,6 +219,7 @@ theorem scaledTransfer {src : Source} {code : SrcCode (siteStateSetting src)} {s
   exact List.all_eq_true.mp accepted _ (by simp [owedAtInvariant, cert])
 
 #print axioms unscaledTransfer
+#print axioms headerDerivation
 #print axioms scaledTransfer
 #print axioms scaledHistory
 
