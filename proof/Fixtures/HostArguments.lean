@@ -109,7 +109,7 @@ private def exercise (make : Conformance.Arrangement → Except String HostRepla
 #eval exercise (fun a => .ok (invocation a))
 
 #eval show IO Unit from do
-  match readParallel given program with
+  match readParallel (ReadProgram.inputs program none 64) program with
   | .error forms => throw (IO.userError s!"unread argument program: {reprStr forms}")
   | .ok r => exercise (HostReplay.Invocation.ofReading "run-sysarg-count-and-get" r)
 
