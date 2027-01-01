@@ -19,7 +19,7 @@ private def program (text : String) : SourceProgram :=
                 ("process", include_str "../../lib/std/process/module.wfm")]
   let graph := String.intercalate "\n" (((include_str "../../lib/std/modules.wfg").splitOn "\n").take 6) ++ "\n"
   inputOf (.bundle [mainFile]) ([[], std] ++ faces.map fun p => std ++ [p.1])
-    ([(mainFile, text), ((std, "modules.wfg"), graph)] ++ faces.map fun p => (libFile p.1 "module.wfm", p.2))
+    ([(mainFile, text), ((std, "modules.wfg"), graph), Prelude.timeImplementation std] ++ faces.map fun p => (libFile p.1 "module.wfm", p.2))
 
 private def check (label text : String) (names : List String) : IO Unit := do
   let src := program text
