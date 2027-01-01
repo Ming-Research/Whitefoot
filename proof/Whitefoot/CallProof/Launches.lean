@@ -170,6 +170,23 @@ theorem launched_together (run : RunTo c env ms n) {j j' : Nat} {st st' : Strand
   obtain ⟨rfl, rfl⟩ := LaunchViews.atSite_unique (run.started (Nat.le_of_lt h.begins.lt)) h.site h'.site one
   exact ⟨rfl, rfl, rfl⟩
 
+/-- Recover both sides of a comparison with the same launch data,
+before asking whether either has accessed its argument. -/
+theorem common_launch (run : RunTo c env ms n) {v y : StrandId} {l k : MemberKey}
+    (mv : (v, l) ∈ (ms n).members) (my : (y, k) ∈ (ms n).members)
+    (tl : l.taken = true) (tk : k.taken = true) (origin : l.origin = k.origin) (site : l.site = k.site) :
+    ∃ j st g members cells next, MemberLaunch c env ms n j st g members cells next v l ∧
+      MemberLaunch c env ms n j st g members cells next y k := by
+  obtain ⟨j, st, g, members, cells, next, L⟩ := member_launched run my tk
+  obtain ⟨j', st', g', members', cells', next', R⟩ := member_launched run mv tl
+  obtain ⟨sameTime, sameStrand, sameFrame⟩ := launched_together run R L origin site
+  subst j' st' g'
+  obtain ⟨_, _, _, _, _, _, row⟩ := L.site
+  obtain ⟨_, _, _, _, _, _, row'⟩ := R.site
+  rw [row] at row'
+  cases row'
+  exact ⟨_, _, _, _, _, _, R, L⟩
+
 /-- The view a later machine gives a run is that of the point it was launched
 from. -/
 theorem launch_view (run : RunTo c env ms n) {views : P → SiteView Q} {j : Nat} {st : Strand P} {g : Frame P}

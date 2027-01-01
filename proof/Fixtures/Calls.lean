@@ -243,7 +243,7 @@ def valP (n : String) (t : FTy := .u64) : BoundaryParam FTy := { name := n, mode
 /-- A boundary. -/
 def bnd (params : List (BoundaryParam FTy)) (row : EffRow) (waits : Bool := false)
     (reqs : List Clause := []) (results : List FTy := []) : Boundary FTy Clause :=
-  ⟨params, results, row, waits, reqs, [], false⟩
+  ⟨params, results, row, waits, reqs, [], false, false⟩
 
 /-- A place of the caller's own storage. -/
 def loc (n : String) (steps : List RStep := []) : CodePath := { root := .binding n, steps }
@@ -720,7 +720,7 @@ def relEns : RelClause :=
 /-- `h(a, b, i)` writes `a.items` and has the contract clauses given. -/
 def relCallee (reqs ens : List RelClause) : Boundary FTy RelClause :=
   ⟨[refP "a" .u8, refP "b" .u8, valP "i"], [.u64], [ent .writes "a" [.field "items"]], false, reqs, ens,
-    false⟩
+    false, false⟩
 
 /-- `h(x, y, k)`. -/
 def relArgs (a b : String) : List CallArg := [.ref [loc a], .ref [loc b], .byValue false none [] "k"]
@@ -758,7 +758,7 @@ writes `other.value`, at a caller that has proved the pairs `facts`
 distinct. `held` are the paths of the first argument. -/
 def ownIndexCall (facts : List (String × String)) (held : List CodePath := [loc "x"]) : Option Eff5Fail :=
   eff5Check (overlapAt facts)
-    (⟨[refP "c", refP "other"], [], [ent .writes "other" [.field "value"]], false, [relOwnIndex], [], false⟩ :
+    (⟨[refP "c", refP "other"], [], [ent .writes "other" [.field "value"]], false, [relOwnIndex], [], false, false⟩ :
       Boundary FTy RelClause)
     { callee := "h", args := [.ref held, .ref [loc "x" [.field "items", .index "j"]]] }
 

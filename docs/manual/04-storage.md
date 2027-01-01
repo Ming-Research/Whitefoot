@@ -19,26 +19,26 @@
 能过：`clear` 清的是窗口。
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let a = array_filled::<u8, 4>(value: 0_u8);
   set a[1_u64] = 7_u8;
   let w = slots_new::<u8, 4>();
   place_back(window: &w, value: a[1_u64]);
   clear(window: &w);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：`clear` 清数组。
 
 ```whitefoot reject OP-10
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let a = array_filled::<u8, 4>(value: 0_u8);
   set a[1_u64] = 7_u8;
   let w = slots_new::<u8, 4>();
   place_back(window: &w, value: a[1_u64]);
   clear(window: &a);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -49,22 +49,22 @@ fn main() -> status: std::process::ExitStatus pure {
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let r = slots_new::<u64, 4>();
   place_back(window: &r, value: 11_u64);
   let seen = r[0_u64];
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：`r[2]` 在 `cap` 以内，却不在 `len` 以内。
 
 ```whitefoot reject OP-4
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let r = slots_new::<u64, 4>();
   place_back(window: &r, value: 11_u64);
   let seen = r[2_u64];
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -136,10 +136,6 @@ fn first(count: u64, data: &[u64]) -> result: u64 reads(data) contract {
   }
   return 0_u64;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 ```
 
 被拒：只知道至少有一个元素，`k` 却可以是区间里任何一个值。
@@ -156,10 +152,6 @@ fn first(count: u64, data: &[u64]) -> result: u64 reads(data) contract {
   }
   return 0_u64;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 ```
 
 ## 往窗口放元素以前，要证明有空槽
@@ -169,23 +161,23 @@ fn main() -> status: std::process::ExitStatus pure {
 能过：两个槽，放两个。
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let r = slots_new::<u64, 2>();
   place_back(window: &r, value: 1_u64);
   place_back(window: &r, value: 2_u64);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：放第三个时已经满了。
 
 ```whitefoot reject REL-6
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let r = slots_new::<u64, 2>();
   place_back(window: &r, value: 1_u64);
   place_back(window: &r, value: 2_u64);
   place_back(window: &r, value: 3_u64);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -196,20 +188,20 @@ fn main() -> status: std::process::ExitStatus pure {
 能过：`Paged` 末尾放一个。
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let p = box_paged_new::<u64>(capacity: 2_u64);
   place_back(window: &p.inner, value: 1_u64);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：`Paged` 不能在中间插入。
 
 ```whitefoot reject OP-10
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let p = box_paged_new::<u64>(capacity: 2_u64);
   insert_at(window: &p.inner, index: 0_u64, value: 1_u64);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -220,22 +212,22 @@ fn main() -> status: std::process::ExitStatus pure {
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let heap = box_slots_new::<u8>(capacity: 4_u64);
   place_back(window: &heap.inner, value: 9_u8);
   let first = heap.inner[0_u64];
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：把内容移出 `Box`。
 
 ```whitefoot reject TYPE-9
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let heap = box_slots_new::<u8>(capacity: 4_u64);
   place_back(window: &heap.inner, value: 9_u8);
   let n = move heap.inner;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -254,22 +246,22 @@ fn count(segments: Segments<u64>) -> result: u64 pure {
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let heap = box_slots_new::<u8>(capacity: 4_u64);
   grow(cell: &heap, capacity: 8_u64);
   place_back(window: &heap.inner, value: 1_u8);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：新容量 2 比旧容量 4 小。
 
 ```whitefoot reject REL-6
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let heap = box_slots_new::<u8>(capacity: 4_u64);
   grow(cell: &heap, capacity: 2_u64);
   place_back(window: &heap.inner, value: 1_u8);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -312,26 +304,26 @@ fn element(values: &Box<Segments<u64>>, item: u64, slot: u64) -> result: u64 rea
 能过：增长以后再取。
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let p = box_paged_new::<u64>(capacity: 1_u64);
   place_back(window: &p.inner, value: 3_u64);
   grow_paged(cell: &p, capacity: 1_u64);
   let selected = &p.inner[0_u64];
   let seen = selected^;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：增长以前取的引用，增长以后再读。
 
 ```whitefoot reject REF-2
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let p = box_paged_new::<u64>(capacity: 1_u64);
   place_back(window: &p.inner, value: 3_u64);
   let selected = &p.inner[0_u64];
   grow_paged(cell: &p, capacity: 1_u64);
   let seen = selected^;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -346,14 +338,14 @@ nodrop struct Token {
   value: u64;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let b = box_slots_new::<Token>(capacity: 2_u64);
   let t = Token(value: 1_u64);
   place_back(window: &b.inner, value: move t);
   let back = take_back(window: &b.inner);
   let Token(value: v) = move back;
   free_empty(window: move b);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -364,12 +356,12 @@ nodrop struct Token {
   value: u64;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let b = box_slots_new::<Token>(capacity: 2_u64);
   let t = Token(value: 1_u64);
   place_back(window: &b.inner, value: move t);
   free_empty(window: move b);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 

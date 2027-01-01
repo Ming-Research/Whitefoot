@@ -341,8 +341,6 @@ structure CallFrameFacts (prog : Prog T K) (c : Started SiteCode) (env : Env)
   waits : CallWaits prog c env r ms p y ((view.views g.point).member index)
   opens : OpensOnlyWhereWaiting prog r
   frames : FrameContributions prog c env r view ms p j g y index t x a
-  keeps : ∀ u, u ≤ t → ∀ act, BegunFrom c env ms p (y, 0) act → InUse c env ms u act →
-    ActivationKeepsArguments c env prog r ms u act
   readings : ∀ q u s' z fr fn i f b, j < q → q ≤ u → u ≤ t → RunningFrame c env (ms q) s' z fr →
     fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
     NodeReadings prog r view ms j q u g fr index fn i b (if q = u then a.writes else false) a.place
@@ -479,6 +477,7 @@ theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberEndpoint c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (kept : ∀ u, u ≤ p → ∀ act, InUse c env ms u act → ActivationKeepsArguments c env prog r ms u act)
     (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
     (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
     (mutable : a.place.root.immutableB = false)
@@ -497,7 +496,8 @@ theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
   · exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
   · have inside := returns _ _ _ _ _ _ _ _ L form frame.calls t n s x a lt (end_.actor R.run L jt lt ys made)
     exact I.passed_step R cut end_ tails lt made named history L jt ys fresh outer passed free
-      frame.calls frame.frames frame.keeps frame.readings functionRow
+      frame.calls frame.frames (fun u le act _ => kept u (Nat.le_trans le (Nat.le_of_lt lt)) act)
+      frame.readings functionRow
       (fun back d name place out => (out (inside back d name place)).elim) frame.join
       (fun z o h seen pc look mode => (end_.no_guard R.run L jt (Nat.le_of_lt lt) ys
         z o h seen pc look mode).elim) (fun z fr fn i f b run own at_ => (frame.operands z fr fn i f b run own at_).summary)
