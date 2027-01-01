@@ -132,7 +132,7 @@ JUnit; this script reads what libtest and cargo print and writes it.
   junit.py lean-files --files FILE --logs DIR --out FILE
 
     One case per requested Lake source, with diagnostics from its imports.
-    FILE is the output of proof-sources.pl report.
+    FILE holds, as JSON, what each needs and whether this run built it.
 
   junit.py lean-part --job NAME --proof DIR --out FILE --log FILE...
 
