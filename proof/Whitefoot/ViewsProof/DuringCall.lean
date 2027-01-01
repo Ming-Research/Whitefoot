@@ -391,6 +391,80 @@ theorem locationsApart_duringCall {targets : Nat × String → Option Sel} (cell
 
 open RowComparison Joins
 
+/-- With no crossing, each step stays below its starting storage.
+A run retains its base even if the selected list is empty. -/
+private theorem plain_storage {ss : List (StepR T)} {x z : Sel}
+    (ranges : rangesWellFormed st = true) (formed : SibsO (some z))
+    (nd : .deref ∉ ss) (nc : .content ∉ ss)
+    (walk : ss.foldl (ovStep tc val st) (some z) = some x) :
+    z.storage.covers x.storage = true := by
+  induction ss generalizing z with
+  | nil =>
+    cases walk
+    exact ov_covers_refl _
+  | cons a ss ih =>
+    rw [List.foldl_cons] at walk
+    cases step : ovStep tc val st (some z) a with
+    | none => rw [step, ov_none] at walk; cases walk
+    | some u =>
+      have plain : a ≠ .deref := fun e => nd (e ▸ List.mem_cons_self)
+      have no : a ≠ .content := fun e => nc (e ▸ List.mem_cons_self)
+      have ok := ov_sibs_step (tc := tc) (val := val) ranges formed a
+      rw [step] at walk ok
+      refine ov_covers_trans ?_ (ih ok (fun h => nd (List.mem_cons_of_mem _ h))
+        (fun h => nc (List.mem_cons_of_mem _ h)) walk)
+      cases u with
+      | one q =>
+        obtain ⟨i, tail, eq⟩ := ov_below_step (tc := tc) (val := val) (st := st)
+          formed plain no q (by rw [step]; exact ov_reach_one.mpr rfl)
+        change z.storage.covers q = true
+        rw [eq]
+        exact ov_covers_below _ _
+      | elems b es =>
+        change z.storage.covers b.toPlace = true
+        rw [ov_step_base (.inl plain) step]
+        exact ov_covers_refl _
+
+private theorem plain_cuts {p : RPlace T} {x y : Sel}
+    (ranges : rangesWellFormed st = true) (nd : .deref ∉ p.steps) (nc : .content ∉ p.steps)
+    (end_ : concretize tc val st act p = some x) (apart : x.Apart y)
+    (k : Nat) (z : Sel) (hit : concretize tc val st act (p.take k) = some z) : y.clears z := by
+  have prefix_ : (p.steps.take k).foldl (ovStep tc val st) (rootSel st act p.root) = some z := hit
+  have ok := ov_sibs_fold (tc := tc) (val := val) ranges (p.steps.take k)
+    (ov_root_sibs (act := act) ranges p.root).1
+  rw [prefix_] at ok
+  rw [ov_conc_fold, ← List.take_append_drop k p.steps, List.foldl_append, prefix_] at end_
+  have above := plain_storage ranges ok (fun h => nd (List.mem_of_mem_drop h))
+    (fun h => nc (List.mem_of_mem_drop h)) end_
+  refine clears_iff.mpr fun w hw => ov_outside_of fun nf => Bool.eq_false_iff.mpr fun cov => ?_
+  exact Bool.eq_false_iff.mp (ov_unfrozen nf (clears_iff.mp (clears_of_apart apart.swap) w hw))
+    (ov_covers_trans cov above)
+
+/-- On the paths available before content steps, the original apart
+answer already protects both walks. Apply this at either width of the
+comparison, with the joined valuation of the two members. -/
+theorem launchApart_of_plain {l r : Loc T} {targets : Nat × String → Option Sel}
+    (held : heldWellFormed st act = true)
+    (hl : l.heldAt tc val st act targets = true) (hr : r.heldAt tc val st act targets = true)
+    (left : .content ∉ l.known.steps) (right : .content ∉ r.known.steps)
+    (old : (Query.apart (comparedPaths l r).1 (comparedPaths l r).2).holds tc val st act = true) :
+    LaunchApart tc val st act (comparedPaths l r) := by
+  have ranges := (Bool.and_eq_true_iff.mp held).2
+  let plain (p : RPlace T) : Prop := StepR.deref ∉ p.steps ∧ StepR.content ∉ p.steps
+  have trim {p : RPlace T} (h : plain p) (n : Nat) : plain (p.take n) :=
+    ⟨fun mem => h.1 (List.mem_of_mem_take mem), fun mem => h.2 (List.mem_of_mem_take mem)⟩
+  have a : plain l.known := ⟨fun h => noDeref (held_known hl) _ h rfl, left⟩
+  have b : plain r.known := ⟨fun h => noDeref (held_known hr) _ h rfl, right⟩
+  have both : plain (comparedPaths l r).1 ∧ plain (comparedPaths l r).2 := by
+    cases l <;> cases r
+    · exact ⟨a, b⟩
+    · exact ⟨trim b _, trim a _⟩
+    · exact ⟨trim a _, trim b _⟩
+    · exact ⟨trim a _, trim b _⟩
+  refine ⟨old, fun x y hx hy => ?_⟩
+  have apart := query_apart old hx hy
+  exact ⟨plain_cuts ranges both.1.1 both.1.2 hx apart, plain_cuts ranges both.2.1 both.2.2 hy apart.swap⟩
+
 /-- Retain exactly the separation answers that also protect the two
 walks. A cover's selected places inherit clearance from its known prefix. -/
 theorem launchComparison (cells : LawfulCells tc)

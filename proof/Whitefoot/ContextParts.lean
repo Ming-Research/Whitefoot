@@ -49,8 +49,9 @@ for at the site's launch. -/
 def LaunchesSeparate : Prop :=
   AfterRaceFree c env fun m => SeparationSound J (viewsAt c views m) (denotesAt c env den m)
 
-/-- No place a view writes overlaps a word another member's reads of the site
-find their places through, both read at the site's launch. -/
+/-- At launch a positioning word can overlap a listed write of another
+member or the place it finds only inside frozen storage. Actual writes
+and single binding cells have ordinary roots. -/
 def LaunchWordsApart : Prop :=
   AfterRaceFree c env fun m => PositionReadsApart J (viewsAt c views m) (denotesAt c env den m)
 

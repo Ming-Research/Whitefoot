@@ -35,14 +35,16 @@ a counted loop and one with a certificate alike:
 - `SeparatesAsOwn7`: where the judges separate two places of a site, OWN-7's
   judgment separates them by the answers to its questions there;
 - `LaunchFactsHold`: at a launching machine the cells are lawful, those
-  answers are true of the values two members give, and the references are well
-  formed;
+  answers are true of the values two members give, apart answers protect
+  both walks at every successful cut, and the references are well formed;
 - `WidenedApartHolds`: where two places of different roots are separated by
-  the answer that they are apart, that answer is true of the paths
-  `Loc.duringCall` gives too.
+  the answer that they are apart, the answer and both directions of
+  clearance hold for the paths `Loc.duringCall` gives too.
 
-`launchWordsApart` proves from the same and `WritesSpareWords` that no place
-one member writes overlaps a word another finds its places through.
+`launchWordsApart` compares positioning words with opposing listed writes
+and with the places found through those words. Both comparisons allow
+overlap only in frozen storage. The proof also uses `WritesSpareWords`
+to exclude a write at or below the word itself.
 
 That two places of different roots are apart is itself a statement of
 non-overlap, whose ground is the function's effect row and what every caller
