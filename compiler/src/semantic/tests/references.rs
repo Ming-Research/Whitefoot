@@ -850,8 +850,9 @@ fn two_overlapping_substituted_writes_are_refused() {
 
 #[test]
 fn a_borrow_offset_conflict_suggests_binding_the_offset_first() {
-    let source =
-        include_str!("../../../../tests/conformance/cases/eff5-neg-borrow-offset-beside-a-field-move.wf");
+    let source = include_str!(
+        "../../../../tests/conformance/cases/eff5-neg-borrow-offset-beside-a-field-move.wf"
+    );
     assert_rule_kind(source.as_bytes(), SemanticRule::Eff5, |kind| {
         matches!(kind, SemanticIssueKind::OverlappingCallEffects { mechanical_fix, .. }
             if mechanical_fix.contains("before the call"))

@@ -84,12 +84,12 @@ def nodeCheck [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K)
 /-- The first access of a call or exchange at this node that the enclosing
 row does not state. Borrowed offsets are evaluated at the call. -/
 def undeclaredAt (prog : Prog T K) (self : Boundary T K) (b : BodyView T) (i : Nat) : Option PathAccess :=
-  let accesses := match (b.node i).callSite? with
+  let accesses : List CallEffect := match (b.node i).callSite? with
     | some site =>
       borrowOffsetEffects site.borrowOffsets ++
         ((boundaryOf prog site.callee).toList.flatMap fun callee => callAccesses callee site.args)
     | none =>
-      ((b.exchanges.lookup i).toList.flatMap fun exchange =>
+      ((b.exchanges.lookup i).toList.flatMap fun (exchange : ExchangeOperands) =>
         borrowOffsetEffects exchange.offsets ++ exchangeEffects exchange)
   (accesses.filterMap fun e => project self.valueParams (b.rowAccess i e.access)).find?
     fun a => !self.row.any (·.states a)
