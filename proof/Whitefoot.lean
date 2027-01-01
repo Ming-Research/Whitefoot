@@ -1817,6 +1817,8 @@ public import Whitefoot.OwnProofs.EventReadsTyped
 public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.OwnProofs.ReferenceKinds
 public import Whitefoot.OwnProofs.ReferenceTracking
+public import Whitefoot.OwnProofs.LocalKeySets
+public import Whitefoot.OwnProofs.ConsumedNumbers
 public import Whitefoot.OwnProofs.LeftNode
 public import Whitefoot.OwnProofs.ObjectWalks
 public import Whitefoot.OwnProofs.Stops
@@ -3158,6 +3160,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeSiteHeld
 public import Whitefoot.DescribeProof.Expressions.ExchangeSecond
 public import Whitefoot.DescribeProof.Expressions.ExchangeOrdinary
 public import Whitefoot.DescribeProof.Expressions.ExchangeBefore
+public import Whitefoot.DescribeProof.Expressions.ExchangeLocalKeys
 public import Whitefoot.DescribeProof.Expressions.ExchangeComposition
 public import Whitefoot.DescribeProof.Expressions.ExchangePoints
 public import Whitefoot.DescribeProof.Expressions.ExchangeTemporaryRoot
