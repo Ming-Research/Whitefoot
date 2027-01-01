@@ -1427,3 +1427,43 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   MemberEntry.siteRootLive inputs run L history r origin
 
 end LaunchRun
+
+namespace LaunchRun
+open Kernel Kernel.CallProof Kernel.SiteSteps Kernel.StateProof
+
+/-- Transfer a guard word when the physical home still holds its read.
+No other binding or strand has to be unchanged. -/
+example {code : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} {parent : Strand SourcePt} {before : Store} {x : String} {z : Int}
+    (history : Machine SourcePt → Ledger) (plain : openingKey g.act (.binding g.act x) = false)
+    (read : before.get? (parent.reached (Place.binding (homeIn g.point.inside g.act x) x)) =
+      some (.owned (.int 64 false z)))
+    (kept : m.store.root? (.binding (homeIn g.point.inside g.act x) x) =
+      before.get? (parent.reached (Place.binding (homeIn g.point.inside g.act x) x))) :
+    (siteLaunchStore code env m g history).get? (Place.binding g.act x) = some (.owned (.int 64 false z)) :=
+  MemberEntry.launchWord history plain read kept
+
+/-- Freshness at the launch store, whose binding names may differ from
+the physical guard store. Only missing foreign bindings need a source. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k) (history : Machine SourcePt → Ledger)
+    {src : Source} {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
+    {b : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
+    {h : HeaderInfo} (rules : SiteRules src) (point : SitePoint row alive s b prior v)
+    (formed : h.formedIn s [] = true)
+    (store : b.store = siteLaunchStore code env (ms j) g history)
+    {t : Nat} (earlier : t ≤ j) (entry : b.entry = (ms t).store)
+    (ordinary : ∀ r ∈ s.roots, s.formal? r.1 = none → ∀ d, b.place r.1 = some d →
+      ∀ act name, d.root = .binding act name → b.store.root? d.root = none →
+      act = g.act ∨ act = homeIn g.point.inside g.act name)
+    (empty : ∀ r ∈ s.roots, ∀ d, s.formal? r.1 = some d → ∀ base keys,
+      b.capture d = some (.range base [] keys) → ∀ act name, base.root = .binding act name →
+      act ≠ g.act → act ≠ homeIn g.point.inside g.act name → b.store.root? base.root = none →
+      ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) :
+    ∀ name, FreshPlacement s b (.binding (y,0) name) :=
+  MemberEntry.launchFresh inputs run L history rules point formed store earlier entry ordinary empty
+
+end LaunchRun
