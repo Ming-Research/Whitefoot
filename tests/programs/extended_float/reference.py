@@ -606,6 +606,11 @@ def corners():
                             settle(-power2(-8445 - down), 0))
             yield operation('/', settle(F(n) * power2(-8000), 1),
                             settle(power2(8445 + down), 0))
+    # A product of 65 bits, 2^64 + 1, about the least number: just above half of
+    # it where the powers add up to -16510.
+    for power in range(-8227, -8221):
+        yield operation('*', settle(274177 * power2(power), 0),
+                        settle(67280421310721 * power2(-8285), 1))
     # Quotients of neighbours, and products next to the greatest number.
     for a in (LEADING, LEADING + 1, ALL_ONES - 1, ALL_ONES):
         for b in (LEADING, LEADING + 1, ALL_ONES - 1, ALL_ONES):

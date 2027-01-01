@@ -541,7 +541,7 @@ fn round_line(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), wri
   ensures length <= 37_u64;
 } {
   doc "Rounds a magnitude given as a sign, sixteen hexadecimal digits each of its high and its low word, its sticky note as 0 or 1, a space and the exponent in decimal. A request outside extended_round's contract is unknown.";
-  if 38_u64 <= end {
+  if 37_u64 <= end {
     let high = parse_hex(line: line, start: 2_u64, end: 18_u64);
     let low = parse_hex(line: line, start: 18_u64, end: 34_u64);
     let sticky = line^[34_u64] == 49_u8;

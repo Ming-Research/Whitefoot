@@ -55,6 +55,35 @@ static void print_integer(volatile long double value) {
     printf("%016llx", (unsigned long long)integer);
 }
 
+/* A magnitude of 128 bits and a note of more below, in units of the last bit of
+ * its high word, rounded by one x87 addition. A power of two added first puts
+ * the last bit of the sum where the result's last bit is: one unit up for each
+ * exponent field below 1. The bits under that place keep their first 64, with
+ * any further one noted in the last, so the sum compares them with a half as
+ * it would the whole. strtold cannot answer this: glibc 2.39 as released drops
+ * the bit after the first 64 of some subnormal numbers (glibc bug 30220). */
+static long double rounded_sum(const char *number, long long exponent) {
+    unsigned __int128 rest;
+    uint64_t high, low, top, under;
+    volatile long double base, sum;
+    int down = exponent >= 1 ? 0 : exponent < -99 ? 100 : (int)(1 - exponent);
+    char word[17] = {0};
+    high = strtoull(memcpy(word, number + 1, 16), NULL, 16);
+    low = strtoull(memcpy(word, number + 17, 16), NULL, 16) | (number[33] == '1');
+    top = down >= 64 ? 0 : high >> down << down;
+    rest = (unsigned __int128)(high - top) << 64 | low;
+    under = (uint64_t)(rest >> down);
+    if (((unsigned __int128)under << down) != rest) under |= 1;
+    base = down == 0 ? 0.0L : ldexpl(1.0L, 63 + down);
+    sum = base + (long double)top;
+    sum = sum + ldexpl((long double)under, down - 64);
+    sum = sum - base;
+    if (exponent > 40000) exponent = 40000;
+    if (exponent < -40000) exponent = -40000;
+    sum = ldexpl(sum, (int)exponent - 16446);
+    return number[0] == '-' ? -sum : sum;
+}
+
 static void print_fixed(long double value, int places) {
     if (isnan(value)) {
         printf("nan");
@@ -118,14 +147,9 @@ static void answer(char *line, size_t length) {
         print_fixed(left + right, 17);
         return;
     }
-    case 'B': {
-        /* The same magnitude as hexadecimal text, which strtold rounds once. */
-        char number[80];
-        snprintf(number, sizeof number, "%c0x%.33sp%lld", rest[0], rest + 1,
-                 atoll(space) - 16446 - 68);
-        print_value(strtold(number, NULL));
+    case 'B':
+        print_value(rounded_sum(rest, atoll(space)));
         return;
-    }
     case 'Z':
         print_value(rest[0] == '-' ? -0.0L : 0.0L);
         return;
