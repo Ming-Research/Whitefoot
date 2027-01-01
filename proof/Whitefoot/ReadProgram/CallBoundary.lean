@@ -75,13 +75,13 @@ private theorem skip_callables {b : Built} {o : Outer} {name : String}
   | nil => rfl
   | cons c cs ih =>
     cases check : c.name == name with
-    | true => simp [List.find?_cons, check] at absent
+    | true => simp [check] at absent
     | false =>
       have tail : cs.find? (·.name == name) = none := by simpa [List.find?_cons, check] using absent
       rw [List.filterMap_cons]
       unfold Built.hostFn
       cases c.bodied <;> cases b.boundary? c <;>
-        simp [boundary_cons, check, ih tail]
+        simp [boundary_cons, check] <;> exact ih tail
 
 /-- The installed declaration cannot be shadowed by a source or host
 function. No acceptance or argument-label judgment is needed. -/
@@ -106,5 +106,56 @@ theorem supplied_boundary {g : Given} {src : SourceProgram} {sites : List Source
   · obtain ⟨_, key, _⟩ := host
     rw [named] at key
     cases key
+
+/-- Keep the actual callee token and the untouched argument list together.
+The instance reader does not require the written labels to be correct. -/
+theorem instance_tokens {prm : RowParams} {src : Source} {caller : String}
+    {marked : Option String} {e : Tree} {target : CallTarget} {args : List Tree}
+    (inst : instanceOf? prm src caller marked e = some (target, args)) :
+    ∃ ck callee tok, e.kids = [.node "call" ck] ∧
+      ck.find? (·.prod == "callee") = some callee ∧ callee.tokens.head? = some tok ∧
+      prm.target caller tok.start = some target ∧ args = (callArgs ck).map Prod.snd := by
+  unfold instanceOf? at inst
+  split at inst <;> try contradiction
+  rename_i ck kids
+  split at inst <;> try contradiction
+  split at inst <;> try contradiction
+  obtain ⟨t, atCall, eq⟩ := Option.map_eq_some_iff.mp inst
+  cases eq
+  unfold instanceAt at atCall
+  obtain ⟨tok, first, found⟩ := Option.bind_eq_some_iff.mp atCall
+  obtain ⟨callee, picked, head⟩ := Option.bind_eq_some_iff.mp first
+  exact ⟨ck, callee, tok, kids, picked, head, found, rfl⟩
+
+/-- Recover the installed index from the entry of the evaluation row.
+Neither an independent instance lookup nor successful name checking is a
+premise. The operands come from the very call whose token selects the row. -/
+theorem instance_boundary {g : Given} {src : SourceProgram} {sites : List SourceSite}
+    {calls : CallReading} {sel : Selected} {caller : String} {entry : SourcePt}
+    {marked : Option String} {e : Tree} {target : CallTarget} {args : List Tree}
+    (read : readCallsChecked (builtOf g src) (outerOf (builtOf g src)) sites = .ok calls)
+    (inst : instanceOf? (rowInputs (builtOf g src) (outerOf (builtOf g src)) sel)
+      (builtOf g src).source caller marked e = some (target, args))
+    (kind : target.kind = .supplied entry) :
+    let b := builtOf g src
+    let o := outerOf b
+    ∃ ck callee tok i a s, e.kids = [.node "call" ck] ∧
+      ck.find? (·.prod == "callee") = some callee ∧ callee.tokens.head? = some tok ∧
+      args = (callArgs ck).map Prod.snd ∧ entry = Prelude.suppliedPt i ∧
+      (o.names b).lookup (caller, tok.start) = some (.supplied i) ∧
+      o.apps[i]? = some (a,s) ∧ o.app? target.name = some (a,s) ∧
+      target.name = a.id ∧ boundaryOf calls.functions target.name = some s.fn.boundary ∧
+      target.params = s.fn.boundary.params.map (fun p => (p.name, p.mode)) := by
+  obtain ⟨ck, callee, tok, kids, picked, head, row, operands⟩ := instance_tokens inst
+  obtain ⟨fn, _, _, supplied | host⟩ := row_target_origin row
+  · obtain ⟨i, _, _, named, _, _, _, eq⟩ := supplied
+    rw [eq] at kind
+    change TargetKind.supplied (Prelude.suppliedPt i) = .supplied entry at kind
+    obtain ⟨a, s, app, rest⟩ := supplied_boundary read row named
+    exact ⟨ck, callee, tok, i, a, s, kids, picked, head, operands,
+      (TargetKind.supplied.inj kind).symm, named, app, rest⟩
+  · obtain ⟨_, _, eq⟩ := host
+    rw [eq] at kind
+    cases kind
 
 end Kernel.ReadProgram
