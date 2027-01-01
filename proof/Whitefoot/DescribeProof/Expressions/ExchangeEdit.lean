@@ -1,0 +1,110 @@
+module
+
+public import Whitefoot.StateProof.Follows
+public import Whitefoot.DescribeProof.Expressions.RowReads
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.Forms.Writing
+
+/-!
+# The first edit and its effect on versions [OP-11]
+-/
+
+@[expose] public section
+
+namespace Kernel.DescribeProof
+
+open StateProof StateProof.Extend StateProof.Writes StateProof.FollowsProof
+
+variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {held out : SValuation → Prop}
+  {i : Act σ} {l : PlaceAt} {right fst : String} {p : Place} {y : Held} {z : SValuation}
+
+/-- The output valuation gives the original nodes the same contents.
+Use it to compute the new versions, including the selected version of
+a write through a reference. -/
+theorem exchange_wrote (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (wi : l.writing right fst = some i) (formed : i.formedIn st = true)
+    (taken : ActsTaken σ st [i] a b held out) (places : b.place = a.place)
+    (put : a.store.put p (some y) = some b.store)
+    (written : ∀ v, held v → CoversUnder σ st a v → WrittenAt st v a p (some y) i)
+    (hz : out z) (after : CoversUnder σ (st.perform i) b z) :
+    ∃ v, held v ∧ CoversUnder σ st a v ∧ evalAll σ z st = evalAll σ v st ∧
+      z.place = v.place ∧ z.took = v.took ∧
+      ∃ root, ((∃ steps, placeAtPath σ st z root steps = some p) ∨
+        (∃ ref t, l.through = some ref ∧
+          (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+          t.root = root ∧ throughPlace σ st v a.store ref t l.path = some p)) ∧
+        ∃ old ty base path, Wrote st (st.perform i) a z root old ty base p path (some y) := by
+  have from_ : FromAct st i a b held z := by
+    cases taken with
+    | cons _ _ _ _ _ _ _ _ _ rest => cases rest; exact hz
+    | known _ _ _ _ _ _ _ _ _ _ _ _ rest => cases rest; exact hz.1
+  obtain ⟨v, hv, before, keeps⟩ := FormsProof.fromAct_keeps from_
+  have same := evalAll_kept (wellFormed_iff.1 wf) keeps
+  have at_ := after.2.1.trans (places.trans before.2.1.symm)
+  have took := after.1.trans ((FormsProof.acts_back taken ⟨z, hz, after⟩).2.2.1.trans before.1.symm)
+  have covers := coversUnder_same same took at_ before
+  have target := written v hv before
+  refine ⟨v, hv, before, same, at_, took, ?_⟩
+  cases through : l.through with
+  | none =>
+    cases root : l.root with
+    | none => simp [PlaceAt.writing, through, root] at wi
+    | some name =>
+      simp only [PlaceAt.writing, through, root, Option.map_some, Option.some.injEq] at wi
+      subst i
+      obtain ⟨place, value⟩ := target
+      refine ⟨name, .inl ⟨l.path.canonical st.canon, ?_⟩,
+        write_wrote laws wf covers formed same at_ place value (by intro e; cases e) put⟩
+      rw [placeAtPath_val at_ same]
+      exact place
+  | some ref =>
+    simp only [PlaceAt.writing, through, Option.some.injEq] at wi
+    subst i
+    obtain ⟨⟨t, one, place⟩, value⟩ := target
+    have selected := (List.mem_filter.1 (show t ∈
+      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) by
+        rw [one]; exact List.mem_singleton_self _)).2
+    obtain ⟨pre, post, split_, others⟩ := selected_split one
+    have holds : z.holds = v.holds := by
+      funext c
+      unfold SValuation.holds
+      rw [took]
+    refine ⟨t.root, ?_, through_wrote wf covers formed split_ selected others same at_ holds place value
+      (by intro e; cases e) put⟩
+    rcases throughPlace_at place with ⟨_, path⟩ | _
+    · exact .inl ⟨_, (placeAtPath_val at_ same _ _).trans path⟩
+    · exact .inr ⟨ref, t, rfl, one, rfl, place⟩
+
+end Kernel.DescribeProof
+
+namespace Kernel.DescribeProof
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt}
+  {strand : Strand SourcePt} {acc : List RowEvent} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
+
+/-- Consume one of the two records. Transport the placement of roots
+through the write using its postcondition, without assuming equal stores. -/
+theorem exchange_write {prior : List (Machine SourcePt)} (writes : WritesTake R src env start m prior)
+    (ready : Ready m s f) (found : m.strand? s = some strand)
+    {act : Act (R.setting src)} {rest : List (Act (R.setting src))} {held : SValuation → Prop}
+    (edge : InRow R src m prior s f acc (act :: rest) st a held) (typed : act.WritesTyped st)
+    {p : Place} {x : Held} {t u : Store}
+    (written : ∀ v, held v → CoversUnder (R.setting src) st a v →
+      WrittenAt st v a p (some x) act ∧ WriteStands st v a act)
+    (made : RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p (some x) u)
+    (kept : KeepsReferences (st.perform act) f.readAct u t) (put : a.store.put p (some x) = some t) :
+    ∃ b out, ActsTaken (R.setting src) st [act] a b held out ∧ b.store = t ∧ b.place = a.place ∧
+      ValidOn m s f.readAct acc (changeRecords p (some x)) st a (st.perform act) b ∧
+      InRow R src m prior s f (acc ++ changeRecords p (some x)) rest (st.perform act) b out := by
+  have on : OnEdge R src m prior s f ([act] ++ rest) st a held := edge.1
+  obtain ⟨b, out, taken, store, places, valid⟩ := writes.takes s f strand ready found act st a held acc
+    ⟨onEdge_first on, edge.2⟩ typed p (some x) t written (fun _ => ⟨u, made⟩) put
+  have after := valid u made kept
+  refine ⟨b, out, taken, store, places, after, onEdge_after on taken, after.1, ?_⟩
+  intro v hv covers r
+  obtain ⟨⟨w, hw, before⟩, _⟩ := FormsProof.acts_back taken ⟨v, hv, covers⟩
+  rw [places]
+  exact edge.2.2 w hw before r
+
+end Kernel.DescribeProof

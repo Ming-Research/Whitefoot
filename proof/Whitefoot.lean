@@ -3344,6 +3344,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeCuts
 public import Whitefoot.DescribeProof.Expressions.ExchangeApart
 public import Whitefoot.DescribeProof.Expressions.ExchangeKept
 public import Whitefoot.DescribeProof.Expressions.ExchangeLocated
+public import Whitefoot.DescribeProof.Expressions.ExchangeEdit
 public import Whitefoot.DescribeProof.Expressions.ExchangeMiddle
 public import Whitefoot.DescribeProof.Expressions.ExchangeOperands
 public import Whitefoot.DescribeProof.Expressions.ExchangeOperandTypes

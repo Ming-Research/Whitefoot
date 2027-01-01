@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.Exchange
 public import Whitefoot.DescribeProof.Complete
+public import Whitefoot.DescribeProof.Expressions.ExchangeEdit
 
 /-!
 # The records of both writes of an exchange [OP-11]
@@ -104,29 +105,5 @@ theorem exchange_records (h : DescribePremises w permits src env start received)
   obtain ⟨v, two, refs', done⟩ := crossed_record plain cut (row_goes (h.runsAt free reach) (h.tries free) ready found cut)
     refs (alike x left) second
   exact ⟨u, v, one, fun _ _ _ => refs _, two, fun _ _ _ => refs' _, done⟩
-
-/-- Consume one of the two records. Transport the placement of roots
-through the write using its postcondition, without assuming equal stores. -/
-theorem exchange_write {prior : List (Machine SourcePt)} (writes : WritesTake R src env start m prior)
-    (ready : Ready m s f) (found : m.strand? s = some strand)
-    {act : Act (R.setting src)} {rest : List (Act (R.setting src))} {held : SValuation → Prop}
-    (edge : InRow R src m prior s f acc (act :: rest) st a held) (typed : act.WritesTyped st)
-    {p : Place} {x : Held} {t u : Store}
-    (written : ∀ v, held v → CoversUnder (R.setting src) st a v →
-      WrittenAt st v a p (some x) act ∧ WriteStands st v a act)
-    (made : RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p (some x) u)
-    (kept : KeepsReferences (st.perform act) f.readAct u t) (put : a.store.put p (some x) = some t) :
-    ∃ b out, ActsTaken (R.setting src) st [act] a b held out ∧ b.store = t ∧ b.place = a.place ∧
-      ValidOn m s f.readAct acc (changeRecords p (some x)) st a (st.perform act) b ∧
-      InRow R src m prior s f (acc ++ changeRecords p (some x)) rest (st.perform act) b out := by
-  have on : OnEdge R src m prior s f ([act] ++ rest) st a held := edge.1
-  obtain ⟨b, out, taken, store, places, valid⟩ := writes.takes s f strand ready found act st a held acc
-    ⟨onEdge_first on, edge.2⟩ typed p (some x) t written (fun _ => ⟨u, made⟩) put
-  have after := valid u made kept
-  refine ⟨b, out, taken, store, places, after, onEdge_after on taken, after.1, ?_⟩
-  intro v hv covers r
-  obtain ⟨⟨w, hw, before⟩, _⟩ := FormsProof.acts_back taken ⟨v, hv, covers⟩
-  rw [places]
-  exact edge.2.2 w hw before r
 
 end Kernel.DescribeProof

@@ -89,6 +89,8 @@ theorem finish_suffix {σ : StateSetting} {s : ExchangeOrigin.Site σ} {mid out}
   have last : ActsTaken.At p.cut [s.last] b := ⟨[.finish s], rfl, finish⟩
   exact ⟨prefixRun.append last, last.pending_one.2.2⟩
 
+#print axioms Kernel.DescribeProof.exchange_wrote
+#print axioms Kernel.DescribeProof.exchange_write
 #print axioms Kernel.DescribeProof.exchange_finish
 #print axioms finish_interface
 #print axioms finish_suffix
