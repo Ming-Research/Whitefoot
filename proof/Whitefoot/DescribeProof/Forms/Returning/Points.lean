@@ -27,7 +27,7 @@ theorem returning_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn
     (stands : stmtAt fn.body pt.pos = some s0) (group : pointGroup prm sp src pt = .returning) :
     (∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written ∧
       (DescribeProof.RootTypes.rowStmt fn pt.pos s0 = pi.stmt ∨
-        (stagedList? prm src pt.fn s0.stmt).isSome = true ∧ pi.stmt = s0.stmt) ∧
+        pt.phase ≠ 0 ∧ (stagedList? prm src pt.fn s0.stmt).isSome = true ∧ pi.stmt = s0.stmt) ∧
       (pt.phase = 0 → rd = actReads prm sp src fn pt)) ∨
       (∃ x, listStage? prm src pt.fn s0.stmt pt.phase = some x ∧ pt.phase = 0 ∧ ∀ e, x.1.head? = some e →
         partMove? (scopeAt fn pt.pos) (.node "return_stmt" [e]) = none ∧ objectOf prm src e = none) ∨
@@ -72,7 +72,11 @@ theorem returning_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn
         refine ⟨pi, _, _, _, read, ?_, fun _ => rfl⟩
         unfold statementMove? at moved
         split at moved
-        · exact .inr ⟨by assumption, eq⟩
+        · next active =>
+          refine .inr ⟨?_, active, eq⟩
+          intro zero
+          obtain ⟨es, present⟩ := Option.isSome_iff_exists.mp active
+          simp [listStage?, zero, present] at listed
         · exact .inl ((DescribeProof.RootTypes.rowStmt_none moved).trans eq.symm)
       | some pm =>
         have first : pt.phase ≠ 0 := by

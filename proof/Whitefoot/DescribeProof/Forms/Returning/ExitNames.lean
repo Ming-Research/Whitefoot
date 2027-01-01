@@ -89,6 +89,15 @@ theorem staged_counts {prm : RowParams} {sp : SourceStateParams σ} {src : Sourc
         (fun e he => by simpa using all e he)).symm)
   exact ⟨kind, many, count⟩
 
+/-- Packing a staged list names the same exit as the source row. -/
+theorem staged_exit {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
+    {bound : List (String × Owned)} {pos : SPos} (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
+    (stands : stmtAt fn.body pos = some s0) (listed : (stagedList? prm src fn.name s0.stmt).isSome = true) :
+    statementExit prm sp src fn pos (RootTypes.rowStmt fn pos s0) = statementExit prm sp src fn pos s0.stmt := by
+  obtain ⟨kind, many, count⟩ := staged_counts reads hf stands listed
+  exact (many_exit prm sp src fn pos ((RootTypes.rowStmt_prod fn pos s0).trans kind) count).trans
+    (many_exit prm sp src fn pos kind many).symm
+
 theorem symEdges_exit {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
     {bound : List (String × Owned)} (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
     (stands : stmtAt fn.body pt.pos = some s0) :
@@ -103,9 +112,7 @@ theorem symEdges_exit {prm : RowParams} {sp : SourceStateParams σ} {src : Sourc
       unfold statementMove? at move
       split at move
       · next listed =>
-        obtain ⟨kind, many, count⟩ := staged_counts reads hf stands listed
-        rw [many_exit _ _ _ _ _ ((RootTypes.rowStmt_prod fn pt.pos s0).trans kind) count,
-          ← many_exit prm sp src fn pt.pos kind many]
+        rw [staged_exit reads hf stands listed]
         exact stmtEdges_exit _ _ _ _ _
       · rw [RootTypes.rowStmt_none move]
         exact stmtEdges_exit _ _ _ _ _

@@ -405,7 +405,7 @@ theorem Here.second_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     obtain ⟨z, _, rfl⟩ := held_name mem
     exact binder_own _ _
   have ret := h.returns_at premises free ex point (by decide) (by decide) (by decide) (by decide)
-    (second_scope h.stands plain) kind statement after
+    (second_scope h.stands plain) kind (.inl statement) after
     (ends_held h premises free (newest_reached ex) others away image bound fun t acc rs ran => spent t acc _ ran)
   have begun : Begun R src m prior s f st0 inputs strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi []
       (R.reading src m prior s f) inputs := by

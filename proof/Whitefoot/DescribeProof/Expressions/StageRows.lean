@@ -294,7 +294,7 @@ theorem stage_call (reads : R.Reads src) {p : SourcePt} (caller : p.caller = non
     refine ⟨pi, es, i, second, .node "return_stmt" [e0], { p with phase := afterListed es.length i }, info,
       stage', by rw [sc]; exact listed, ?_, ?_, fun act => ⟨whole act, row act⟩⟩
     · unfold statementRead
-      simp only [info, Option.bind_eq_bind, Option.bind_some, stage', there, Option.map_some, Option.pure_def, sc, listedItem,
+      simp only [info, Option.bind_eq_bind, Option.bind_some, stage', there, Option.pure_def, sc, listedItem,
         moved] <;> rfl
     · have h := List.mem_of_getElem? there
       rw [list] at h
@@ -306,7 +306,7 @@ theorem stage_call (reads : R.Reads src) {p : SourcePt} (caller : p.caller = non
     refine ⟨pi, es, i, true, m.stmt, { p with phase := afterListed es.length i }, info, stage',
       by rw [sc]; exact listed, ?_, ?_, fun act => ⟨whole act, row act⟩⟩
     · unfold statementRead
-      simp only [info, Option.bind_eq_bind, Option.bind_some, stage', there, Option.map_some, Option.pure_def, sc, listedItem,
+      simp only [info, Option.bind_eq_bind, Option.bind_some, stage', there, Option.pure_def, sc, listedItem,
         moved] <;> rfl
     · have h := List.mem_of_getElem? there
       rw [list] at h

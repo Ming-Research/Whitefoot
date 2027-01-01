@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Forms.Returning.ResumedReturn
 public import Whitefoot.DescribeProof.Formed.Released
+public import Whitefoot.DescribeProof.TransferRows
 
 /-!
 # Phase 1 of a returning statement (#2124)
@@ -53,7 +54,8 @@ theorem list_target {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
       · exact to_nil
   split
   · exact to_nil
-  · split
+  · dsimp only [listedItem, ListedItem.resume]
+    split
     · exact values _ _ _
     · split
       · exact values _ _ _
@@ -76,6 +78,7 @@ private theorem return_from_edge {σ : StateSetting} {prm : RowParams} {sp : Sou
   rw [same] at hs ⊢
   unfold RootTypes.evalPhase at first
   rw [hs, Option.bind_some] at first
+  have edges := List.ne_nil_of_mem he
   unfold symEdgesOf at he
   rw [hs] at he
   dsimp only at he
@@ -92,14 +95,16 @@ private theorem return_from_edge {σ : StateSetting} {prm : RowParams} {sp : Sou
     dsimp only at he
     cases moves : partMove? (scopeAt fn pt.pos) s0.stmt with
     | none =>
-      rw [moves] at he first
+      rw [statementMove_none moves] at he
+      rw [moves] at first
       rw [RootTypes.rowStmt_none moves]
       exact return_origin first kind he live same one
     | some m =>
-      rw [moves] at he first
+      rw [moves] at first
       have first : pt.phase = afterPartMove := first
+      have ordinary := CallEdges.ordinary_at_row (s := m.stmt) hs stage (.inr ⟨first, m, moves, rfl⟩) edges
+      simp only [statementMove?, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, moves] at he
       rw [RootTypes.rowStmt_some moves]
-      dsimp only at he
       rw [ite_eq_right (by rw [first]; decide), ite_eq_left (by rw [first]; rfl)] at he
       obtain ⟨e0, mem, rfl⟩ := List.mem_map.1 he
       have before : e0.exit = none ∧ e0.dst.pos = pt.pos ∧ e0.dst.phase = 1 := by
@@ -134,18 +139,28 @@ theorem Here.resumed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
     {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
-    (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
+    (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt ∨
+      f.point.phase ≠ 0 ∧ (stagedList? (R.params src) (R.source src) fn.name s0.stmt).isSome = true ∧ pi.stmt = s0.stmt)
     (one : f.point.phase = 1) (kind : pi.stmt.prod = "return_stmt" ∨ (propagated? pi.stmt).isSome = true)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
-  rcases kind with ret | prop
-  · refine h.resumed_return premises free ex expressions writes read statement one ret ?_ jumps
+  have resumed : s0.stmt.prod = "return_stmt" →
+      ResumesReturn (R.params src) (R.stateParams src) (R.source src) fn.name (RootTypes.rowStmt fn f.point.pos s0) := by
+    intro ret
     obtain ⟨e, he, dst⟩ := h.incoming_edge premises.accepts premises.reads premises.laws (by omega)
     obtain ⟨mem, live⟩ := live_edge he
     have source := (edge_at _ _ _ fn mem).1
-    have origin := return_from_edge (s0 := s0) source live (by rw [dst]; exact one) (by rw [dst]; exact h.stands)
-      (read.kind.symm.trans ret)
-    rw [dst, statement] at origin
+    have origin := return_from_edge (s0 := s0) source live (by rw [dst]; exact one) (by rw [dst]; exact h.stands) ret
+    rw [dst] at origin
     exact origin
+  have statement := statement.resolve_right fun ⟨_, listed, _⟩ => by
+    obtain ⟨ret, _, many⟩ := staged_counts premises.reads h.mem h.stands listed
+    obtain ⟨_, only, _⟩ := resumed ret
+    rw [only] at many
+    simp at many
+  rcases kind with ret | prop
+  · refine h.resumed_return premises free ex expressions writes read statement one ret ?_ jumps
+    rw [← statement]
+    exact resumed (read.kind.symm.trans ret)
   · exact h.resumed_outcome premises free ex others expressions writes read statement one prop jumps
 
 end Kernel.FormsProof
