@@ -97,20 +97,37 @@ structure Renames (T : Row SourcePt → Row SourcePt) (place : Place → Place) 
   read : ∀ p k, T (.read p k) = .read (place p) fun h => T (k h)
   consume : ∀ p k mark, T (.consume p k mark) = .consume (place p) (fun h => T (k h)) mark
 
-theorem asRun_renames (pt : SourcePt) (act : ActId) : ∃ place, Renames (asRun pt act) place := by
-  unfold asRun
-  split
-  · rename_i w _
-    exact ⟨w.place act, ⟨fun _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩⟩
-  · exact ⟨id, ⟨fun _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩⟩
+/-- The place a row of the point names, as the strand there runs it. -/
+def placeAs (pt : SourcePt) (act : ActId) : Place → Place :=
+  match pt.caller with
+  | some (.member w) => w.place act
+  | _ => id
+
+theorem asRun_renames (pt : SourcePt) (act : ActId) : Renames (asRun pt act) (placeAs pt act) := by
+  unfold asRun placeAs
+  split <;> exact ⟨fun _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
+
+/-- The row reads places of one kind and takes places of another, and makes no
+other access. -/
+inductive Touches (R C : Place → Prop) : Row SourcePt → Prop
+  | outside (why : String) : Touches R C (.outside why)
+  | finish (c : Control SourcePt) : Touches R C (.finish c)
+  | read (p : Place) (k : Held → Row SourcePt) : R p → (∀ h, Touches R C (k h)) → Touches R C (.read p k)
+  | consume (p : Place) (k : Held → Row SourcePt) (mark : Bool) : C p → (∀ h, Touches R C (k h)) →
+      Touches R C (.consume p k mark)
+
+/-- The event is such an access, of the place under its name in the strand. -/
+def Within (place : Place → Place) (R C : Place → Prop) (e : RowEvent) : Prop :=
+  ∃ a v p, e = .access a v ∧ a.place = place p ∧ (a.kind = .read ∧ R p ∨ a.kind = .consume ∧ C p)
 
 /-- A row that runs to its end passes a value to its continuation. Where its
 accesses up to there can be read again, the probe comes to the same value in
-the later store. -/
-def Replays (r : StrandReach) (T : Row SourcePt → Row SourcePt) (k mark : Held → Row SourcePt)
-    (row probe : Row SourcePt) : Prop :=
+the later store. They are among those of the probe. -/
+def Replays (r : StrandReach) (T : Row SourcePt → Row SourcePt) (place : Place → Place)
+    (k mark : Held → Row SourcePt) (row probe : Row SourcePt) : Prop :=
   ∀ s acc after evs c, execRow r (T row) s acc = .ok after evs c →
     ∃ h mid own, execRow r (T (k h)) mid (acc ++ own) = .ok after evs c ∧ Left s mid own ∧
+      (∀ R C, Touches R C probe → ∀ e ∈ own, Within place R C e) ∧
       ∀ final, ReadAgain s final own → ∀ acc', ∃ ev,
         execRow { holding := statesIn final } (T probe) final acc' =
           execRow { holding := statesIn final } (T (mark h)) final ev
@@ -121,7 +138,7 @@ variable {r : StrandReach} {T : Row SourcePt → Row SourcePt} {place : Place �
   {k mark : Held → Row SourcePt}
 
 theorem replays_operands (straight : r.redirect = []) (names : Renames T place) :
-    OperandRelation (Replays r T k mark) where
+    OperandRelation (Replays r T place k mark) where
   outside := by
     intro why s acc after evs c ran
     rw [names.outside] at ran
@@ -132,11 +149,17 @@ theorem replays_operands (straight : r.redirect = []) (names : Renames T place) 
     dsimp only [Place.redirectBy, List.find?] at ran
     split at ran
     · rename_i v ok there
-      obtain ⟨h, mid, own, rest, left, again⟩ := ih v _ _ _ _ _ ran
-      refine ⟨h, mid, .access { kind := .read, place := place p } none :: own, ?_, ?_, ?_⟩
+      obtain ⟨h, mid, own, rest, left, within, again⟩ := ih v _ _ _ _ _ ran
+      refine ⟨h, mid, .access { kind := .read, place := place p } none :: own, ?_, ?_, ?_, ?_⟩
       · rw [List.append_assoc] at rest
         exact rest
       · exact ⟨left.1, fun q apart => left.2 q fun a v mem => apart a v (List.mem_cons_of_mem _ mem)⟩
+      · intro R C touches e mem
+        cases touches with
+        | read _ _ here more =>
+          rcases List.mem_cons.1 mem with rfl | mem
+          · exact ⟨_, _, p, rfl, rfl, .inl ⟨rfl, here⟩⟩
+          · exact within R C (more v) e mem
       · intro final kept acc'
         have got : final.get? (place p) = some v :=
           ((kept.2 _ List.mem_cons_self).2 _ _ rfl).trans there
@@ -155,60 +178,77 @@ theorem replays_operands (straight : r.redirect = []) (names : Renames T place) 
     dsimp only [Place.redirectBy, List.find?] at ran
     split at ran
     · rename_i v t ok there put
-      obtain ⟨h, mid, own, rest, left, _⟩ := ih v _ _ _ _ _ ran
+      obtain ⟨h, mid, own, rest, left, within, _⟩ := ih v _ _ _ _ _ ran
       refine ⟨h, mid, .access { kind := .consume, place := place p, updateTarget := m } (if m then some v else none) :: own,
-        ?_, ?_, ?_⟩
+        ?_, ?_, ?_, ?_⟩
       · rw [List.append_assoc] at rest
         exact rest
       · refine ⟨left.1.trans (FrameStep.put_acts put), fun q apart => ?_⟩
         refine (left.2 q fun a v mem => apart a v (List.mem_cons_of_mem _ mem)).trans ?_
         exact StateProof.get?_put_apart put (apart _ _ List.mem_cons_self fun h => nomatch (show AccessKind.consume = .read from h))
+      · intro R C touches e mem
+        cases touches with
+        | consume _ _ _ here more =>
+          rcases List.mem_cons.1 mem with rfl | mem
+          · exact ⟨_, _, p, rfl, rfl, .inr ⟨rfl, here⟩⟩
+          · exact within R C (more v) e mem
       · intro final kept
         have bad : AccessKind.consume = .read := (kept.2 _ List.mem_cons_self).1
         cases bad
     · cases ran
 
-theorem replays_here (h : Held) : Replays r T k mark (k h) (mark h) := fun s acc _ _ _ ran =>
-  ⟨h, s, [], by rw [List.append_nil]; exact ran, .refl s, fun _ _ acc' => ⟨acc', rfl⟩⟩
+theorem replays_here (h : Held) : Replays r T place k mark (k h) (mark h) := fun s acc _ _ _ ran =>
+  ⟨h, s, [], by rw [List.append_nil]; exact ran, .refl s, fun _ _ _ _ none_ => absurd none_ List.not_mem_nil,
+    fun _ _ acc' => ⟨acc', rfl⟩⟩
 
 variable {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)} {fuel : Nat}
 
 /-- Each operand of a list has its own segment of the row's events. Where
 that can be read again, a probe of the operand alone gives the value the row
-found. -/
+found. Each event is of one of the segments. -/
 theorem atoms_replay (straight : r.redirect = []) (names : Renames T place) :
     ∀ (as : List Tree) (marks : Nat → Held → Row SourcePt) (K : List Held → Row SourcePt) (s : Store)
       (acc : List RowEvent) (after : Store) (evs : List RowEvent) (c : Control SourcePt),
       execRow r (T (withAtoms prm src act scope fuel as K)) s acc = .ok after evs c →
       ∃ hs mid own, hs.length = as.length ∧ execRow r (T (K hs)) mid (acc ++ own) = .ok after evs c ∧
-        Left s mid own ∧ ∀ (i : Nat) a h, as[i]? = some a → hs[i]? = some h →
+        Left s mid own ∧
+        (∀ e ∈ own, ∃ (i : Nat) (a : Tree), as[i]? = some a ∧
+          ∀ R C, Touches R C (withAtom prm src act scope fuel a (marks i)) → Within place R C e) ∧
+        ∀ (i : Nat) a h, as[i]? = some a → hs[i]? = some h →
           ∃ before pre mine post, own = pre ++ mine ++ post ∧ Left before mid (mine ++ post) ∧
+            (∀ R C, Touches R C (withAtom prm src act scope fuel a (marks i)) → ∀ e ∈ mine, Within place R C e) ∧
             ∀ final, ReadAgain before final mine → ∀ acc', ∃ ev,
               execRow { holding := statesIn final } (T (withAtom prm src act scope fuel a (marks i))) final acc' =
                 execRow { holding := statesIn final } (T (marks i h)) final ev
   | [], _, _, s, _, _, _, _, ran =>
-    ⟨[], s, [], rfl, by rw [List.append_nil]; exact ran, .refl s, fun _ _ _ none_ => by simp at none_⟩
+    ⟨[], s, [], rfl, by rw [List.append_nil]; exact ran, .refl s,
+      fun _ none_ => absurd none_ List.not_mem_nil, fun _ _ _ none_ => by simp at none_⟩
   | a :: as, marks, K, s, acc, after, evs, c, ran => by
     rw [withAtoms] at ran
-    obtain ⟨h, t, mine, next, left, again⟩ :=
+    obtain ⟨h, t, mine, next, left, within, again⟩ :=
       ((replays_operands (k := fun v => withAtoms prm src act scope fuel as fun vs => K (v :: vs)) (mark := marks 0)
         straight names).operands prm src act scope fuel).1 a _ _ (fun h => replays_here h) _ _ _ _ _ ran
-    obtain ⟨hs, mid, own, len, rest, left', each⟩ :=
+    obtain ⟨hs, mid, own, len, rest, left', whose, each⟩ :=
       atoms_replay straight names as (fun i => marks (i + 1)) (fun vs => K (h :: vs)) _ _ _ _ _ next
-    refine ⟨h :: hs, mid, mine ++ own, by rw [List.length_cons, List.length_cons, len], ?_, left.append left', ?_⟩
+    refine ⟨h :: hs, mid, mine ++ own, by rw [List.length_cons, List.length_cons, len], ?_, left.append left', ?_, ?_⟩
     · rw [← List.append_assoc]
       exact rest
+    · intro e mem
+      rcases List.mem_append.1 mem with mem | mem
+      · exact ⟨0, a, rfl, fun R C touches => within R C touches e mem⟩
+      · obtain ⟨i, b, at_, touches⟩ := whose e mem
+        exact ⟨i + 1, b, at_, touches⟩
     · intro i a' h' arg value
       cases i with
       | zero =>
         rw [List.getElem?_cons_zero] at arg value
         cases arg
         cases value
-        exact ⟨s, [], mine, own, rfl, left.append left', again⟩
+        exact ⟨s, [], mine, own, rfl, left.append left', within, again⟩
       | succ i =>
         rw [List.getElem?_cons_succ] at arg value
-        obtain ⟨before, pre, part, post, eq, later, found⟩ := each i a' h' arg value
-        exact ⟨before, mine ++ pre, part, post, by rw [eq]; simp only [List.append_assoc], later, found⟩
+        obtain ⟨before, pre, part, post, eq, later, inside, found⟩ := each i a' h' arg value
+        exact ⟨before, mine ++ pre, part, post, by rw [eq]; simp only [List.append_assoc], later, inside, found⟩
 
 end Operand
 
@@ -308,71 +348,79 @@ private theorem enters_still {t : CallTarget} {hs : List Held} {dest : Place} {r
     · cases ran
       exact ⟨rfl, rfl, pass⟩
 
-/-- Each operand of a call, with its own segment of the row's events. Where
-that segment can be read again, the reader finds the value the row passed. -/
-theorem operands_again (straight : r.redirect = []) {t : CallTarget} {as : List Tree} {first : List Held}
+/-- The evaluation of the atom reads places of one kind and takes places of
+another, whatever the row does after it. -/
+def AtomTouches (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat)
+    (R C : Place → Prop) (a : Tree) : Prop :=
+  ∀ k : Held → Row SourcePt, (∀ h, Touches R C (k h)) → Touches R C (withAtom prm src act scope fuel a k)
+
+private theorem probe_touches {R C : Place → Prop} (p : String × PassMode) (h : Held) : Touches R C (probe pt p h) := by
+  unfold probe withPassed
+  split
+  · exact .finish _
+  · exact .outside _
+
+/-- Each operand of a call that takes nothing, and reads nothing an operand of
+the call takes, is found again by the reader. -/
+theorem operands_kept (straight : r.redirect = []) {t : CallTarget} {as : List Tree}
     {dest : Place} {resume : Option SourcePt} {mk : SourcePt → List Passed → SourcePt} {s after : Store}
     {acc evs : List RowEvent} {c : Control SourcePt}
     (ran : execRow r (asRun pt act (withAtoms prm src act scope fuel as fun hs =>
-      enterTarget mk t (first ++ hs) dest resume)) s acc = .ok after evs c) :
-    ∃ hs own, hs.length = as.length ∧ evs = acc ++ own ∧ Left s after own ∧
-      execRow r (asRun pt act (enterTarget mk t (first ++ hs) dest resume)) after evs = .ok after evs c ∧
-      ∀ (i : Nat) a h p, as[i]? = some a → hs[i]? = some h → t.params[first.length + i]? = some p →
-        ∃ before pre mine post, own = pre ++ mine ++ post ∧ Left before after (mine ++ post) ∧
-          (ReadAgain before after mine →
-            readHostAtom prm src pt act scope fuel after p a = some (heldAs pt act h)) := by
-  obtain ⟨_, names⟩ := asRun_renames pt act
-  let marks : Nat → Held → Row SourcePt := fun i => match t.params[first.length + i]? with
+      enterTarget mk t hs dest resume)) s acc = .ok after evs c) :
+    ∃ hs args, hs.length = as.length ∧ passArgs t.params hs = .ok args ∧
+      execRow r (asRun pt act (enterTarget mk t hs dest resume)) after evs = .ok after evs c ∧
+      ∀ (i : Nat) a h p, as[i]? = some a → hs[i]? = some h → t.params[i]? = some p →
+        ∀ R : Place → Prop, AtomTouches prm src act scope fuel R (fun _ => False) a →
+        (∀ b ∈ as, ∃ R' C, AtomTouches prm src act scope fuel R' C b ∧
+          ∀ q q', R q → C q' → (placeAs pt act q').overlaps (placeAs pt act q) = false) →
+        readHostAtom prm src pt act scope fuel after p a = some (heldAs pt act h) := by
+  let marks : Nat → Held → Row SourcePt := fun i => match t.params[i]? with
     | some p => probe pt p
     | none => fun _ => .outside ""
-  obtain ⟨hs, mid, own, len, rest, left, each⟩ :=
-    atoms_replay straight names as marks (fun hs => enterTarget mk t (first ++ hs) dest resume) _ _ _ _ _ ran
+  have marked : ∀ R C i h, Touches R C (marks i h) := by
+    intro R C i h
+    simp only [marks]
+    split
+    · exact probe_touches _ _
+    · exact .outside _
+  obtain ⟨hs, mid, own, len, rest, left, whose, each⟩ :=
+    atoms_replay straight (asRun_renames pt act) as marks (fun hs => enterTarget mk t hs dest resume) _ _ _ _ _ ran
   obtain ⟨rfl, rfl, args, pass⟩ := enters_still rest
-  refine ⟨hs, own, len, rfl, left, rest, ?_⟩
-  intro i a h p arg value param
-  obtain ⟨before, pre, mine, post, eq, later, again⟩ := each i a h arg value
-  refine ⟨before, pre, mine, post, eq, later, fun kept => ?_⟩
-  have fits := passed_fits pass param (h := h) (by
-    rw [List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
-    exact value)
+  refine ⟨hs, args, len, pass, rest, ?_⟩
+  intro i a h p arg value param R reads others
+  obtain ⟨before, pre, mine, post, eq, later, inside, again⟩ := each i a h arg value
   have mark : marks i = probe pt p := by
     simp only [marks, param]
   rw [mark] at again
-  exact readHostAtom_of fits (again _ kept)
-
-/-- Where the whole row read alone, the reader finds every operand. -/
-theorem operands_read (straight : r.redirect = []) {t : CallTarget} {as : List Tree} {first : List Held}
-    {dest : Place} {resume : Option SourcePt} {mk : SourcePt → List Passed → SourcePt} {s after : Store}
-    {acc evs : List RowEvent} {c : Control SourcePt} (reads : ∀ e ∈ evs, e.IsRead)
-    (ran : execRow r (asRun pt act (withAtoms prm src act scope fuel as fun hs =>
-      enterTarget mk t (first ++ hs) dest resume)) s acc = .ok after evs c) :
-    ∃ hs, hs.length = as.length ∧
-      execRow r (asRun pt act (enterTarget mk t (first ++ hs) dest resume)) after evs = .ok after evs c ∧
-      ∀ (i : Nat) a h p, as[i]? = some a → hs[i]? = some h → t.params[first.length + i]? = some p →
-        readHostAtom prm src pt act scope fuel after p a = some (heldAs pt act h) := by
-  obtain ⟨hs, own, len, rfl, _, enters, each⟩ := operands_again straight ran
-  refine ⟨hs, len, enters, fun i a h p arg value param => ?_⟩
-  obtain ⟨before, pre, mine, post, rfl, later, found⟩ := each i a h p arg value param
-  have mine_ : ∀ e ∈ mine, e ∈ acc ++ (pre ++ mine ++ post) := fun e mem =>
-    List.mem_append_right _ (List.mem_append_left _ (List.mem_append_right _ mem))
-  have post_ : ∀ e ∈ post, e ∈ acc ++ (pre ++ mine ++ post) := fun e mem =>
-    List.mem_append_right _ (List.mem_append_right _ mem)
-  have same := later.reads fun e mem => (List.mem_append.1 mem).elim (fun h => reads e (mine_ e h)) fun h =>
-    reads e (post_ e h)
-  exact found ⟨later.1, fun e mem => ⟨reads e (mine_ e mem), fun a _ _ => same a.place⟩⟩
+  refine readHostAtom_of (passed_fits pass param value) (again _ ⟨later.1, fun e mem => ?_⟩)
+  obtain ⟨d, w, q, rfl, at_, kind⟩ := inside R _ (reads _ fun h => marked _ _ i h) e mem
+  rcases kind with ⟨read, here⟩ | ⟨_, no⟩
+  · refine ⟨read, fun d' w' same => ?_⟩
+    cases same
+    refine later.2 _ fun b v there other => ?_
+    obtain ⟨j, atom, listed, touches⟩ := whose _ (by
+      rw [eq, List.append_assoc]
+      exact List.mem_append_right _ there)
+    obtain ⟨R', C, makes, apart⟩ := others atom (List.mem_of_getElem? listed)
+    obtain ⟨b', v', q', is, place, kind⟩ := touches R' C (makes _ fun h => marked _ _ j h)
+    cases is
+    rcases kind with ⟨read', _⟩ | ⟨_, takes⟩
+    · exact absurd read' other
+    · rw [place, at_]
+      exact apart q q' here takes
+  · exact no.elim
 
 /-- An execution that ends in a host call evaluated the operands of the call
 the reader selects, or those after the target of an in-place update. -/
 theorem HostEnters.ran {caller : String} {evaluates : Tree → List (String × String) → Nat → Prop}
-    {row : Row SourcePt} (enters : HostEnters prm src act caller evaluates row) {s after : Store}
+    {updates : Tree → Prop} {row : Row SourcePt} (enters : HostEnters prm src act caller evaluates updates row) {s after : Store}
     {acc evs : List RowEvent} {c : Control SourcePt} (out : CallsOut c)
     (ran : execRow r (asRun pt act row) s acc = .ok after evs c) :
     (∃ e scope fuel t as dest resume, evaluates e scope fuel ∧ instanceOf? prm src caller none e = some (t, as) ∧
       execRow r (asRun pt act (withAtoms prm src act scope fuel as fun hs =>
         enterTarget (fun q _ => q) t hs dest resume)) s acc = .ok after evs c) ∨
-    ∃ e scope fuel u a resume, evaluates e scope fuel ∧
+    ∃ s' e scope fuel u a resume, evaluates e scope fuel ∧ updates s' ∧ targetUpdateOf? prm src caller s' = some u ∧
       instanceOf? prm src caller none e = some (u.target, a :: u.rest) ∧
-      updatedPlace? a = some (u.place, u.moves) ∧
       execRow r (asRun pt act (targetUpdateRow (fun q _ => q) prm src act scope fuel u resume)) s acc =
         .ok after evs c := by
   cases enters with
@@ -387,11 +435,11 @@ theorem HostEnters.ran {caller : String} {evaluates : Tree → List (String × S
       · exact none
     exact own_execRow_finishes _ moved ran out
   | target at_ found => exact .inl ⟨_, _, _, _, _, _, _, at_, found, ran⟩
-  | update at_ found place => exact .inr ⟨_, _, _, _, _, _, at_, found, place, ran⟩
+  | update at_ of_ updated found => exact .inr ⟨_, _, _, _, _, _, _, at_, of_, updated, found, ran⟩
 
 end Call
 
 end Kernel.MemberEntry
 
-#print axioms Kernel.MemberEntry.operands_read
+#print axioms Kernel.MemberEntry.operands_kept
 #print axioms Kernel.MemberEntry.HostEnters.ran

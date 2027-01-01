@@ -22,33 +22,34 @@ def CallsOut {P : Type} : Control P → Prop
 
 /-- A row that can call the host is the evaluation of a call's operands, or
 of an in-place update's. The expression, its names and its nesting bound are
-those `evaluates` admits. -/
+those `evaluates` admits, and the statement of an update is one `updates`
+admits. -/
 inductive HostEnters (prm : RowParams) (src : Source) (act : ActId) (caller : String)
-    (evaluates : Tree → List (String × String) → Nat → Prop) : Row SourcePt → Prop
-  | apart {row} (none : RowFinishes (fun c => ¬ CallsOut c) row) : HostEnters prm src act caller evaluates row
+    (evaluates : Tree → List (String × String) → Nat → Prop) (updates : Tree → Prop) : Row SourcePt → Prop
+  | apart {row} (none : RowFinishes (fun c => ¬ CallsOut c) row) : HostEnters prm src act caller evaluates updates row
   | target {e scope fuel t as dest resume} (at_ : evaluates e scope fuel)
       (found : instanceOf? prm src caller none e = some (t, as)) :
-      HostEnters prm src act caller evaluates
+      HostEnters prm src act caller evaluates updates
         (targetRow (fun q _ => q) prm src act scope fuel t as dest resume)
-  | update {e scope fuel u a resume} (at_ : evaluates e scope fuel)
-      (found : instanceOf? prm src caller none e = some (u.target, a :: u.rest))
-      (place : updatedPlace? a = some (u.place, u.moves)) :
-      HostEnters prm src act caller evaluates
+  | update {s e scope fuel u a resume} (at_ : evaluates e scope fuel) (of_ : updates s)
+      (updated : targetUpdateOf? prm src caller s = some u)
+      (found : instanceOf? prm src caller none e = some (u.target, a :: u.rest)) :
+      HostEnters prm src act caller evaluates updates
         (targetUpdateRow (fun q _ => q) prm src act scope fuel u resume)
 
 section Rows
 
 variable {prm : RowParams} {src : Source} {info : PosLookup} {pt : SourcePt} {act : ActId} {f : SourceFn}
   {pi : PosInfo} {caller : String} {scope : List (String × String)} {fuel : Nat}
-  {evaluates other : Tree → List (String × String) → Nat → Prop} {row : Row SourcePt}
+  {evaluates other : Tree → List (String × String) → Nat → Prop} {updates updates' : Tree → Prop} {row : Row SourcePt}
 
-theorem HostEnters.mono (h : HostEnters prm src act caller evaluates row)
-    (weaker : ∀ e scope fuel, evaluates e scope fuel → other e scope fuel) :
-    HostEnters prm src act caller other row := by
+theorem HostEnters.mono (h : HostEnters prm src act caller evaluates updates row)
+    (weaker : ∀ e scope fuel, evaluates e scope fuel → other e scope fuel) (more : ∀ s, updates s → updates' s) :
+    HostEnters prm src act caller other updates' row := by
   cases h with
   | apart none => exact .apart none
   | target at_ found => exact .target (weaker _ _ _ at_) found
-  | update at_ found place => exact .update (weaker _ _ _ at_) found place
+  | update at_ of_ updated found => exact .update (weaker _ _ _ at_) (more _ of_) updated found
 
 private theorem callRow_silent {g : SourceFn} {as : List (String × Tree)} {dests : List Place}
     {resume : Option SourcePt} :
@@ -59,21 +60,15 @@ private theorem updateRow_silent {u : UpdateCall} {resume : Option SourcePt} :
     RowFinishes (fun c => ¬ CallsOut c) (updateRow (fun q _ => q) prm src act scope fuel u resume) := by
   unfold updateRow takeUpdated
   refine RowFinishes.of_withPlace fun q => ?_
-  have rest : ∀ v, RowFinishes (fun c : Control SourcePt => ¬ CallsOut c)
-      (withArgs prm src act scope fuel u.rest fun args =>
-        match resume with
-        | some r =>
-          let (e, passed) := entryWith u.fn
-          .finish (.call ((fun q _ => q) e passed) (boundArgs u.fn.refParams ((u.param, v) :: args)) [q.place] r)
-        | none => .outside whyNormalExit) := by
-    intro v
-    refine RowFinishes.of_withArgs fun args => ?_
+  split
+  · refine .consume _ _ fun v => RowFinishes.of_withArgs fun args => ?_
     cases resume with
     | none => exact .outside _
     | some r => exact .finish _ id
-  split
-  · exact .consume _ _ rest
-  · exact .read _ _ rest
+  · refine .read _ _ fun v => RowFinishes.of_withArgs fun args => ?_
+    cases resume with
+    | none => exact .outside _
+    | some r => exact .finish _ id
 
 private theorem targetUpdate_found {s : Tree} {u : TargetUpdate}
     (found : targetUpdateOf? prm src caller s = some u) :
@@ -103,28 +98,28 @@ private theorem boundTarget_enters {t : CallTarget} (kind : pi.stmt.prod = "let_
     (form : (formOf pi.stmt).map (·.2) = some "tuple") {ts : List Tree}
     (found : ((pi.stmt.kids.find? (·.prod == "call")).bind fun c => instanceOf? prm src caller none (.node "expr" [c])) =
       some (t, ts)) {dest : Place} {resume : Option SourcePt} :
-    HostEnters prm src act caller (FirstCall pi)
+    HostEnters prm src act caller (FirstCall pi) (· = pi.stmt)
       (targetRow (fun q _ => q) prm src act pi.scope pi.fuel t ts dest resume) := by
   obtain ⟨c, call, found⟩ := Option.bind_eq_some_iff.1 found
   exact .target (stands (.tuple kind form call) kind (by decide)) found
 
 private theorem update_enters {u : TargetUpdate} (kind : pi.stmt.prod = "set_stmt")
     (found : targetUpdateOf? prm src caller pi.stmt = some u) {resume : Option SourcePt} :
-    HostEnters prm src act caller (FirstCall pi)
+    HostEnters prm src act caller (FirstCall pi) (· = pi.stmt)
       (targetUpdateRow (fun q _ => q) prm src act pi.scope pi.fuel u resume) := by
-  obtain ⟨e, a, expr, called, place⟩ := targetUpdate_found found
-  exact .update (stands (.assigned kind expr) kind (by decide)) called place
+  obtain ⟨e, a, expr, called, _⟩ := targetUpdate_found found
+  exact .update (stands (.assigned kind expr) kind (by decide)) rfl found called
 
 private theorem either {c : Prop} [Decidable c] {a b : Row SourcePt}
-    (yes : c → HostEnters prm src act caller evaluates a) (no : ¬ c → HostEnters prm src act caller evaluates b) :
-    HostEnters prm src act caller evaluates (if c then a else b) := by
+    (yes : c → HostEnters prm src act caller evaluates updates a) (no : ¬ c → HostEnters prm src act caller evaluates updates b) :
+    HostEnters prm src act caller evaluates updates (if c then a else b) := by
   split
   · exact yes ‹_›
   · exact no ‹_›
 
 set_option maxHeartbeats 8000000 in
 theorem stmtRow_hosts :
-    HostEnters prm src act pt.fn (FirstCall pi) (stmtRow (fun q _ => q) prm src info pt act f pi) := by
+    HostEnters prm src act pt.fn (FirstCall pi) (· = pi.stmt) (stmtRow (fun q _ => q) prm src info pt act f pi) := by
   have jump : ∀ {est own : List String} {first : List (Place × (Owned → List ObjId))} {ph : Nat}
       {target : Option Arrival}, RowFinishes (fun c => ¬ CallsOut c)
         (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
@@ -134,7 +129,7 @@ theorem stmtRow_hosts :
   repeat' first
     | with_reducible exact .apart (.outside _)
     | with_reducible exact .apart jump
-    | (with_reducible show HostEnters _ _ _ _ _ (targetRow _ _ _ _ _ _ _ _ _ _)
+    | (with_reducible show HostEnters _ _ _ _ _ _ (targetRow _ _ _ _ _ _ _ _ _ _)
        first
          | exact .target (stands (.tuple (by assumption) (by simp only [*, Option.map_some]) (by assumption))
              (by assumption) (by decide)) (by assumption)
@@ -159,7 +154,7 @@ theorem stmtRow_hosts :
          | exact .target (stands (.returned (by assumption) (by assumption)) (by assumption) (by decide))
              (by assumption)
          | exact boundTarget_enters (by assumption) (by simp only [*, Option.map_some]) (by assumption))
-    | (with_reducible show HostEnters _ _ _ _ _ (targetUpdateRow _ _ _ _ _ _ _ _)
+    | (with_reducible show HostEnters _ _ _ _ _ _ (targetUpdateRow _ _ _ _ _ _ _ _)
        exact update_enters (by assumption) (by assumption))
     -- Each other row with a known head reaches no host.
     | (with_reducible refine .apart ?_
@@ -216,14 +211,14 @@ def StageCall (pt : SourcePt) (pi : PosInfo) (es : List Tree) (i : Nat) (second 
         e = (rowExprs m.stmt).headD e₀ ∧ scope = m.names pt.pos ++ pi.scope)
 
 theorem listRow_hosts {es : List Tree} {i : Nat} {second : Bool} :
-    HostEnters prm src act pt.fn (StageCall pt pi es i second)
+    HostEnters prm src act pt.fn (StageCall pt pi es i second) updates
       (listRow (fun q _ => q) prm src pt act pi es i second) := by
   unfold listRow
   split
   · exact .apart (.outside _)
   · rename_i e₀ there
     have value : ∀ (scope : List (String × String)) (e : Tree) (next : SourcePt),
-        StageCall pt pi es i second e scope pi.fuel → HostEnters prm src act pt.fn (StageCall pt pi es i second)
+        StageCall pt pi es i second e scope pi.fuel → HostEnters prm src act pt.fn (StageCall pt pi es i second) updates
           (match callOf prm src e with
           | some (g, as) => callRow (fun q _ => q) prm src act scope pi.fuel g as [listSlot act i] (some next)
           | none =>
@@ -258,13 +253,18 @@ theorem listRow_hosts {es : List Tree} {i : Nat} {second : Bool} :
 /-- At most one part of a binding statement holds its expression. -/
 def OneSide (s : Tree) : Prop := s.prod = "let_stmt" → (RootTypes.among RootTypes.letParts s.kids).length ≤ 1
 
+/-- The statement a row of the point is of: the one written there, or the one
+after it took a part. -/
+def RowStatement (f : SourceFn) (pt : SourcePt) (s : Tree) : Prop :=
+  ∃ pi, posInfo f pt.pos = some pi ∧ (s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt)
+
 /-- A source row calls the host only after evaluating the expression the
 reader selects at the same point. -/
 theorem sourceRow_hosts (fn : src.fn? pt.fn = some f) (plain : pt.caller = none)
     (one : ∀ pi, posInfo f pt.pos = some pi → OneSide pi.stmt)
     (moved : ∀ pi m, posInfo f pt.pos = some pi → partMove? pi.scope pi.stmt = some m → OneSide m.stmt) :
     HostEnters prm src act pt.fn (fun e scope fuel => expressionAt prm src f pt = some (e, scope, fuel))
-      (sourceRowOf prm src posInfo pt act) := by
+      (RowStatement f pt) (sourceRowOf prm src posInfo pt act) := by
   cases here : posInfo f pt.pos with
   | none =>
     simp only [sourceRowOf, sourceRowWith, plain, fn, here]
@@ -274,7 +274,7 @@ theorem sourceRow_hosts (fn : src.fn? pt.fn = some f) (plain : pt.caller = none)
     | some listed =>
       obtain ⟨es, i, second⟩ := listed
       simp only [sourceRowOf, sourceRowWith, plain, fn, here, stage]
-      refine listRow_hosts.mono ?_
+      refine (listRow_hosts (updates := fun _ => False)).mono ?_ fun _ no => no.elim
       rintro e scope fuel ⟨rfl, e₀, there, ⟨whole, rfl, rfl⟩ | ⟨m, whole, rfl, rfl, rfl⟩⟩
       · simp [expressionAt, here, stage, there, whole, guard]
       · simp [expressionAt, here, stage, there, whole, guard]
@@ -282,13 +282,13 @@ theorem sourceRow_hosts (fn : src.fn? pt.fn = some f) (plain : pt.caller = none)
       cases moves : partMove? pi.scope pi.stmt with
       | none =>
         simp only [sourceRowOf, sourceRowWith, plain, fn, here, stage, moves]
-        refine stmtRow_hosts.mono ?_
+        refine stmtRow_hosts.mono ?_ fun s is => ⟨pi, here, .inl is⟩
         rintro e scope fuel ⟨call, outside, rfl, rfl⟩
         have first := CallShape.first_expression (one pi here) call outside
         simp [expressionAt, here, stage, moves, first]
       | some m =>
         by_cases start : pt.phase = 0
-        · simp only [sourceRowOf, sourceRowWith, plain, fn, here, stage, moves, if_pos start]
+        · simp only [sourceRowOf, sourceRowWith, plain, fn, here, stage, moves, ite_eq_left start]
           exact .apart holdRow_silent
         · have row := (stmtRow_hosts (prm := prm) (src := src) (info := posInfo) (act := act) (f := f)
             (pt := { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase })
@@ -297,7 +297,8 @@ theorem sourceRow_hosts (fn : src.fn? pt.fn = some f) (plain : pt.caller = none)
                 rintro e scope fuel ⟨call, outside, rfl, rfl⟩
                 have first := CallShape.first_expression (moved pi m here moves) call outside
                 simp [expressionAt, here, stage, moves, start, first, guard])
-          simp only [sourceRowOf, sourceRowWith, plain, fn, here, stage, moves, if_neg start]
+              (fun s is => ⟨pi, here, .inr ⟨m, moves, is⟩⟩)
+          simp only [sourceRowOf, sourceRowWith, plain, fn, here, stage, moves, ite_eq_right start]
           simpa only [plain] using row
 
 end Rows

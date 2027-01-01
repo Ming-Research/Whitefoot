@@ -12,8 +12,7 @@ def listedHosts := files "fn main(first: &std::time::Clock, second: &std::time::
 "
 
 /-- The bounds of the written run are read from the object held. -/
-def heldState := files "fn main(error: &std::io::IoError, destination: &[u8]) -> result: u64 reads(error), writes(destination) waits {
-  let owner = shared_new::<u64>(value: 0_u64);
+def heldState := files "fn main(owner: Shared<u64>, error: &std::io::IoError, destination: &[u8]) -> result: u64 reads(error), writes(destination) waits {
   let n = 0_u64;
   atomic s = &owner {
     if s^ <= destination^.len {
@@ -67,9 +66,10 @@ def starting (args : List (String × Held)) (refs : List String) (caller : List 
 def clocksAt : EntryStart := starting [("first", .ref (callerPlace "a")), ("second", .ref (callerPlace "b"))]
   ["first", "second"] [("a", .unit), ("b", .unit)]
 
-def stateAt : EntryStart := starting
-  [("error", .ref (callerPlace "e")), ("destination", .range (callerPlace "b").run [])]
-  ["error", "destination"] [("e", .unit), ("b", .unit)]
+def stateAt : EntryStart := { starting
+  [("owner", .owned (.handle ([], 0))), ("error", .ref (callerPlace "e")),
+   ("destination", .range (callerPlace "b").run [])] ["error", "destination"] [("e", .unit), ("b", .unit)] with
+  objects := [⟨.shared, 1, .int 64 false 0, fun _ => []⟩] }
 
 def clockArray : EntryStart :=
   starting [("clocks", .owned (.agg false 0 (Parts.ofList [some .unit, some .unit])))] [] []

@@ -2251,6 +2251,8 @@ public import Whitefoot.SafetyProof.HostPosts
 public import Whitefoot.SafetyProof.HostSourceRow
 public import Whitefoot.SafetyProof.HostReplay
 public import Whitefoot.SafetyProof.HostCode
+public import Whitefoot.SafetyProof.HostAtoms
+public import Whitefoot.SafetyProof.HostAgree
 public import Whitefoot.SafetyProof.FirstLaunch
 public import Whitefoot.SafetyProof.LaunchBindings
 public import Whitefoot.SafetyProof.LaunchPositions
@@ -3749,6 +3751,7 @@ public import Whitefoot.ReadProgram.HostEntries
 public import Whitefoot.ReadProgram.HostDeclared
 public import Whitefoot.ReadProgram.HostOccurrence
 public import Whitefoot.ReadProgram.DeclarationChecks
+public import Whitefoot.ReadProgram.HostChecks
 public import Whitefoot.ReadProgram.ReferenceChecks
 public import Whitefoot.ReadProgram.ReferenceReading
 public import Whitefoot.ReadProgram.EncodedTypes

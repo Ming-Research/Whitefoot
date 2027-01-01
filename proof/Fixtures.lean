@@ -862,6 +862,7 @@ import Fixtures.ProgramInventory
 import Fixtures.ProgramFilesDefs
 import Fixtures.ProgramFiles
 import Fixtures.HostSelection
+import Fixtures.HostOperandForms
 import Fixtures.ProgramAliasesDefs
 import Fixtures.ProgramAliases
 import Fixtures.ProgramFileTypes

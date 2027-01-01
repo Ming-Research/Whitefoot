@@ -47,6 +47,7 @@ inductive HostBound (σ : StateSetting) (read passed : List (RootEntry σ.toRelS
   | literal b s z : HostBound σ read passed result (.lit b s z)
   | resultName : HostBound σ read passed result (.name result)
   | payload v k : HostBound σ read passed result (.payload (.name result) v k)
+  | field k : HostBound σ read passed result (.field (.name result) k)
   | parameter (x : String) (a b : RootEntry σ.toRelSetting)
       (left : read.find? (·.name == x) = some a)
       (right : passed.find? (·.name == x) = some b)
@@ -86,7 +87,7 @@ private theorem boundValue (res : RootEntry σ.toRelSetting) (before after : Sto
     evalVal σ.toRelSetting (returnFrame σ passed res before after history) (t.norm.withCounts ds) := by
   cases bound with
   | literal => rfl
-  | resultName | payload =>
+  | resultName | payload | field =>
     simp only [Term.norm, Term.normAt, Bool.false_eq_true, ↓reduceIte, Term.withCounts,
       evalVal, readAt, StateProof.returnFrame_lookup_result]
     <;> rfl
@@ -168,6 +169,7 @@ inductive BoundFrom (result : String) (kept : String → Prop) : Term → Prop w
   | literal b s z : BoundFrom result kept (.lit b s z)
   | resultName : BoundFrom result kept (.name result)
   | payload v k : BoundFrom result kept (.payload (.name result) v k)
+  | field k : BoundFrom result kept (.field (.name result) k)
   | parameter x : kept x → BoundFrom result kept (.name x)
 
 /-- One invocation supplies both the values observed by the contract and
@@ -221,6 +223,7 @@ theorem hostAtTarget {R : Reader} {program : SourceProgram} {Q : Type}
   | literal => exact .literal _ _ _
   | resultName => exact .resultName
   | payload => exact .payload _ _
+  | field => exact .field _
   | parameter x hx =>
     obtain ⟨_,_,_,_,decl,param,arg,slot,value⟩ := recover x hx
     exact hostParameterBound agrees.formed passed control.2 decl param arg slot value
