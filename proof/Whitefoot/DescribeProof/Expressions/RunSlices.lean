@@ -203,6 +203,67 @@ theorem bare_slice_facts (given : OperandPremises env start received m prior s f
   exact ⟨b, bound, kind, elems, fun w hw cw =>
     SliceAt.bare given targets P cut empty hw cw (content w hw cw) type baseType elems⟩
 
+/-- The length check observes the selected target's version. Only a
+plain path can answer with the length alone. A saved entries count
+cannot serve as the storage of a slice. -/
+theorem SliceAt.observed {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
+    (well : S.WellFormed = true) {c : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ S c v)
+    {b : σ.Ty} (at_ : SliceAt S c v ref p ks b) {t : RefTarget}
+    (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t])
+    (binds : (S.bindMeasured ⟨.through ref, []⟩ "len").isSome = true) :
+    (t.capture = .plain → t.path.subscripts.all S.readsVal = true) ∧
+      (S.versionRead t.root t.path = true ∨
+        t.capture = .plain ∧ S.measureKnown t.root t.path "len" = true) := by
+  obtain ⟨m, ty, selection, reads, allowed, read⟩ : ∃ m ty selection reads,
+      (m = none ∨ m = some "len") ∧ S.refReads ref [] m = some (ty, selection, reads) := by
+    cases whole : S.refReads ref [] with
+    | some val =>
+      obtain ⟨ty, sel, rs⟩ := val
+      exact ⟨none, ty, sel, rs, .inl rfl, whole⟩
+    | none =>
+      cases measured : S.refReads ref [] (some "len") with
+      | none => exact (no_length_read laws binds whole measured).elim
+      | some val =>
+        obtain ⟨ty, sel, rs⟩ := val
+        exact ⟨some "len", ty, sel, rs, .inr rfl, measured⟩
+  obtain ⟨cond, _, chosen⟩ := readTargets_selected well covers.2.2.1 one (at_.known.kept t one)
+  obtain ⟨r, listed, target, _⟩ := reads_chosen read chosen
+  obtain ⟨origin, atTarget⟩ := (refReads_parts read).2 r listed
+  rw [target] at atTarget
+  dsimp only [State.refReadAt, State.refReadVersion] at atTarget
+  obtain ⟨_, _, checked⟩ := Option.bind_eq_some_iff.1 atTarget
+  split at checked
+  · next plain =>
+    have plain : t.capture = .plain := by simpa using plain
+    obtain ⟨_, _, checked⟩ := Option.bind_eq_some_iff.1 checked
+    obtain ⟨_, guard_, _⟩ := Option.bind_eq_some_iff.1 checked
+    have checks := of_guard_some guard_
+    have nil : SPath.canonical [] S.canon = [] := rfl
+    simp only [nil, List.append_nil, Bool.and_eq_true, Bool.or_eq_true] at checks
+    obtain ⟨⟨_, vals⟩, known⟩ := checks
+    constructor
+    · intro _
+      refine List.all_eq_true.2 fun x hx => ?_
+      have val := List.all_eq_true.1 vals x hx
+      unfold State.readsVal
+      rw [canon_of_has well (StateProof.has_of_isVal val)]
+      exact val
+    · rcases known with full | measured
+      · exact .inl full
+      · rcases allowed with rfl | rfl
+        · cases measured
+        · exact .inr ⟨plain, measured⟩
+  · next other =>
+    have other : t.capture ≠ .plain := by simpa using other
+    have no := heldWithin_ordinary (at_.known.within t one other)
+    obtain ⟨_, guard_, _⟩ := Option.bind_eq_some_iff.1 checked
+    have checks := of_guard_some guard_
+    obtain ⟨_, known⟩ := Bool.and_eq_true_iff.1 checks
+    refine ⟨fun eq => (other eq).elim, .inl ?_⟩
+    rcases Bool.or_eq_true_iff.1 known with full | special
+    · exact full
+    · exact False.elim (Bool.false_ne_true (no.symm.trans (Bool.and_eq_true_iff.1 special).2))
+
 theorem SliceAt.storage (given : OperandPremises env start received m prior s f K fn rd q written)
     (versions : VersionsHeld R src m prior s f)
     (edge : OnEdge R src m prior s f (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) :: later) st a out)
